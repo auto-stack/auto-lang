@@ -272,6 +272,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | [mobile-jetpack-strategy](strategy/mobile-jetpack-strategy.md) | 移动：Android+iOS 统一 Jetpack Compose（不做 SwiftUI），排鸿蒙后 | 📝 Draft 骨架（2026-09-06，待扩充） |
 | [ros2-ecosystem-strategy](strategy/ros2-ecosystem-strategy.md) | 实际工作Auto ROS2 SDK当前入口；旧通信/bridge/C绑定方案留档 | 2026-11-12；1007-A已开工，B及官方首组/其余计划未实施 |
 | [ros2-sdk-delivery-roadmap](strategy/ros2-sdk-delivery-roadmap.md) | R0–R5：平台/provider、类型、运行时、双端工具、真实任务/UI、Autonix终验 | r5；1007共17项（A01/A04已完成），1008–1012各6项，1018/1019共17项；8包合计64项；ROS数据适配/计量为本版义务 |
+| [ROS2 provider与传感器数据边界](ros2/provider-feasibility.md) | 原生rclrs候选、ROSIDL/二进制缓冲区、QoS/时钟与Autonix部署准入 | PLAN-1007 r2 A批；分支研究合同，未合并、非ACE/SDK交付 |
 | [native-backend-strategy](strategy/native-backend-strategy.md) | Native 战略：当前 AC/ACC/Cranelift 分期 + 历史自主生态/开发形态/fork-rustc 论证 | 2026-10-04 文首对齐新路线；旧阶段顺序保留为历史 |
 | [thirdgen-internet-strategy](strategy/thirdgen-internet-strategy.md) | 第三代互联网（AI+XR）：AutoGraphics/创造入口；Godot参考/可选实验，旧静态缝合论证留档 | 📝 2026-10-16对齐后续讨论，阶段见autographics-forge-v06 |
 | [script-mode-interop](strategy/script-mode-interop.md) | 脚本模式互操作（AutoScript .as 糖→py 桥 lowering/错误模型/null 体系） | 📝 Draft（裁决闭环，待立项） |
