@@ -26,10 +26,20 @@ pub struct WidgetTimer {
 pub struct WidgetElement {
     pub tag: String,
     pub site: usize,
+    pub loop_key: Option<String>,
     pub label: Option<String>,
     pub properties: Vec<(String, String)>,
     pub events: Vec<WidgetEvent>,
     pub children: Vec<WidgetViewItem>,
+}
+
+impl WidgetElement {
+    pub fn identity_key(&self) -> Option<&str> {
+        self.loop_key.as_deref().or_else(|| {
+            self.properties.iter().rev()
+                .find_map(|(name, value)| (name == "key").then_some(value.as_str()))
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,6 +348,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                 frames.push(WidgetElement {
                     tag,
                     site,
+                    loop_key: None,
                     label: None,
                     properties: Vec::new(),
                     events: Vec::new(),
@@ -362,12 +373,13 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     .ok_or_else(|| invalid("invalid timer interval"))?;
                 root.push(WidgetViewItem::Timer(WidgetTimer { message, every_ms }));
             }
-            "label" | "property" | "event" | "image-surface-event" => {
+            "label" | "loop-key" | "property" | "event" | "image-surface-event" => {
                 let current = frames
                     .last_mut()
                     .ok_or_else(|| invalid("attribute without an element"))?;
                 match operation {
                     "label" => current.label = Some(next(&mut cells)?.to_owned()),
+                    "loop-key" => current.loop_key = Some(next(&mut cells)?.to_owned()),
                     "property" => current
                         .properties
                         .push((next(&mut cells)?.to_owned(), next(&mut cells)?.to_owned())),

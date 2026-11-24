@@ -166,6 +166,9 @@ impl ListEscapes {
                     }
                     ComponentViewItem::For(iteration) => {
                         self.expression(&iteration.iter, true);
+                        if let Some(key) = &iteration.key {
+                            self.expression(key, false);
+                        }
                         pending.push(&iteration.items);
                     }
                     ComponentViewItem::Cond(branch) => {

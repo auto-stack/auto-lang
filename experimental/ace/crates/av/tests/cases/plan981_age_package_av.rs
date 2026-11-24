@@ -442,6 +442,66 @@ fn p122_collection_reads_keep_records_and_return_owned_text() {
 }
 
 #[test]
+fn p122_view_loop_keys_follow_the_records_and_event_arguments_on_reorder() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+type Row { id str }
+widget Keyed {
+    msg { Swap, Select(str, int) }
+    model {
+        rows List<Row> = [{ id: "目录" }, { id: "任务" }]
+        var selection Str = ""
+    }
+    on {
+        .Swap -> { .rows = [{ id: "任务" }, { id: "目录" }] }
+        .Select(id, position) -> { .selection = f"${id}:${position}" }
+    }
+    view {
+        text .selection {}
+        for position, row in .rows key: row.id {
+            if row.id != "" {
+                button (key: "button", onclick: .Select(row.id, position)) { text row.id {} }
+            }
+        }
+    }
+}
+"#;
+    let compile = |source| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("check a view loop key in its item scope");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let inspect = |expected: [&str; 2]| {
+        let items = session.view(&limits).unwrap();
+        let [WidgetViewItem::Text(_), WidgetViewItem::Element(a), WidgetViewItem::Element(b)] =
+            items.as_slice() else { panic!("{items:?}") };
+        assert_eq!(a.site, b.site);
+        for (index, (row, id)) in [a, b].into_iter().zip(expected).enumerate() {
+            assert_eq!(row.identity_key(), Some(id));
+            assert_eq!(row.properties, [("key".into(), "button".into())]);
+            assert_eq!(row.events[0].args, [
+                ComponentFieldValue::Str(id.into()), ComponentFieldValue::Int(index as i32),
+            ]);
+        }
+        b.events[0].args.clone()
+    };
+    inspect(["目录", "任务"]);
+    session.dispatch("Swap", &[], &limits).unwrap();
+    let args = inspect(["任务", "目录"]);
+    session.dispatch("Select", &args, &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap()[0], WidgetViewItem::Text("目录:1".into()));
+
+    let invalid = source.replace("key: row.id", "key: absent.id");
+    let diagnostics = compile(&invalid).err().expect("reject an unbound loop key");
+    assert!(diagnostics.iter().any(|diagnostic| diagnostic.code == "source.undefined"), "{diagnostics:?}");
+}
+
+#[test]
 fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

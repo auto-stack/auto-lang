@@ -7332,6 +7332,9 @@ impl<'a> Engine<'a> {
                 let value_leaf = self.cx.field_child(item, "value").expect("for value");
                 let iter_node = self.cx.field_child(item, "iter").expect("for iter");
                 let iter = self.project_expr_sync(iter_node);
+                let key = self.cx.field_child(item, "key")
+                    .and_then(|clause| self.cx.field_child(clause, "value"))
+                    .map(|value| self.project_expr_sync(value));
                 let mut sink = Vec::new();
                 let items = self.collect_view_items(item, &mut sink, text_role);
                 out.push(ComponentViewItem::For(
@@ -7339,6 +7342,7 @@ impl<'a> Engine<'a> {
                         index,
                         value: self.cx.spelling(value_leaf),
                         iter,
+                        key,
                         items,
                         span: self.cx.span_of(item),
                     },

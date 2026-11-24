@@ -250,7 +250,7 @@ pub(super) fn build_view(
         emitted_cells: 0,
         fragments: Vec::new(),
     };
-    build.items(&node.view.tree, &scope, &mut stmts, "", false)?;
+    build.items(&node.view.tree, &scope, &mut stmts, "", false, None)?;
     for timer in node.members.iter().filter(|member| member.role == "timer") {
         let period = timer.num.filter(|ms| (1..=i64::from(i32::MAX)).contains(ms))
             .ok_or_else(|| view_error("a timer outside the host interval range", timer.span))?;
@@ -305,6 +305,24 @@ struct ViewBody<'a> {
     fragments: Vec<Item>,
 }
 
+struct ViewLoopKey {
+    local: Ident,
+    authored: bool,
+}
+
+fn has_sibling_loop_key(items: &[ComponentViewItem]) -> bool {
+    items.iter().any(|item| match item {
+        ComponentViewItem::For(loop_) => loop_.key.is_some() || has_sibling_loop_key(&loop_.items),
+        ComponentViewItem::Cond(branch) => {
+            has_sibling_loop_key(&branch.then_items) || has_sibling_loop_key(&branch.else_items)
+        }
+        ComponentViewItem::Element(element) if element.tag == "memo" => {
+            has_sibling_loop_key(&element.items)
+        }
+        _ => false,
+    })
+}
+
 impl ViewBody<'_> {
     fn items(
         &mut self,
@@ -313,6 +331,7 @@ impl ViewBody<'_> {
         stmts: &mut Vec<Stmt>,
         element_tag: &str,
         skip_entries: bool,
+        loop_key: Option<&ViewLoopKey>,
     ) -> Result<(), Vec<Diagnostic>> {
         let mut start = stmts.len();
         let mut cells_before = self.emitted_cells;
@@ -343,7 +362,7 @@ impl ViewBody<'_> {
                         }
                         // The checked view already reevaluates after model changes.
                         // Keep the children and ignore the legacy VM cache hint.
-                        self.items(&element.items, scope, stmts, element_tag, true)?;
+                        self.items(&element.items, scope, stmts, element_tag, true, loop_key)?;
                         continue;
                     }
                     let tag = site.map_or(element.tag.as_str(), |site| site.authored_node.as_str());
@@ -366,7 +385,10 @@ impl ViewBody<'_> {
                             matches!(property, AgeWidgetProperty::ScopedValue { .. })
                         })
                     });
-                    self.items(&element.items, scope, stmts, &element.tag, closed)?;
+                    if let Some(key) = loop_key.filter(|key| key.authored) {
+                        self.emit(stmts, "loop-key", [display(read(&key.local))]);
+                    }
+                    self.items(&element.items, scope, stmts, &element.tag, closed, None)?;
                     self.emit(stmts, "end", [literal(tag, span)]);
                 }
                 ComponentViewItem::Entry(entry) if !skip_entries => {
@@ -376,12 +398,12 @@ impl ViewBody<'_> {
                 ComponentViewItem::Cond(branch) => {
                     let mut then = Vec::new();
                     let mut els = Vec::new();
-                    self.items(&branch.then_items, scope, &mut then, element_tag, false)?;
-                    self.items(&branch.else_items, scope, &mut els, element_tag, false)?;
+                    self.items(&branch.then_items, scope, &mut then, element_tag, false, loop_key)?;
+                    self.items(&branch.else_items, scope, &mut els, element_tag, false, loop_key)?;
                     stmts.push(if_stmt(scope.rename(&branch.cond)?, then, els, branch.span));
                 }
                 ComponentViewItem::For(iteration) => {
-                    self.iteration(iteration, scope, stmts, element_tag)?;
+                    self.iteration(iteration, scope, stmts, element_tag, loop_key)?;
                 }
             }
             // Loop bodies reference generated row/index locals. Keep those
@@ -432,6 +454,7 @@ impl ViewBody<'_> {
         scope: &ViewScope<'_>,
         stmts: &mut Vec<Stmt>,
         element_tag: &str,
+        parent_key: Option<&ViewLoopKey>,
     ) -> Result<(), Vec<Diagnostic>> {
         let span = iteration.span;
         let source = ident(&format!("{}_source_{}", self.symbol, self.loops), span);
@@ -444,10 +467,48 @@ impl ViewBody<'_> {
             span,
         });
         let mut inside = scope.clone();
-        let (value, index) = inside.bind_loop_names(self.symbol, iteration, self.loops);
+        let number = self.loops;
+        let (value, mut index) = inside.bind_loop_names(self.symbol, iteration, number);
         self.loops += 1;
         let mut body = Vec::new();
-        self.items(&iteration.items, &inside, &mut body, element_tag, false)?;
+        let key_value = if let Some(key) = &iteration.key {
+            Some(inside.rename(key)?)
+        } else if parent_key.is_some() || has_sibling_loop_key(&iteration.items) {
+            let index = index.get_or_insert_with(|| ident(&format!("{}_ordinal_{number}", self.symbol), span));
+            Some(read(index))
+        } else {
+            None
+        };
+        let key = key_value.map(|value| {
+            let local = ident(&format!("{}_key_{number}", self.symbol), value.span);
+            let value = if let Some(parent) = parent_key {
+                // Length-prefix the enclosing identity to keep adjacent key parts distinct.
+                let length = Expr {
+                    kind: ExprKind::Method {
+                        recv: Box::new(read(&parent.local)), name: ident("len", span), args: Vec::new(),
+                    },
+                    span,
+                };
+                Expr {
+                    kind: ExprKind::Call {
+                        callee: ident("__fstr", span),
+                        args: vec![length, literal(":", span), read(&parent.local), value]
+                            .into_iter().map(Arg::Pos).collect(),
+                    },
+                    span,
+                }
+            } else {
+                display(value)
+            };
+            body.push(Stmt::Let {
+                kw: span, name: local.clone(), ann: None, mutable: false, value, span,
+            });
+            ViewLoopKey {
+                local,
+                authored: iteration.key.is_some() || parent_key.is_some_and(|parent| parent.authored),
+            }
+        });
+        self.items(&iteration.items, &inside, &mut body, element_tag, false, key.as_ref())?;
         if let Some(index) = index {
             stmts.push(Stmt::Let {
                 kw: span,

@@ -584,14 +584,9 @@ impl Draw<'_> {
                 continue;
             };
             let occurrence = occurrences.entry(element.site).or_insert(0);
-            let key = element
-                .properties
-                .iter()
-                .rev()
-                .find(|(name, _)| name == "key")
-                .map_or(SiteKey::Index(*occurrence), |(_, key)| {
-                    SiteKey::Authored(key.clone())
-                });
+            let key = element.identity_key().map_or(SiteKey::Index(*occurrence), |key| {
+                SiteKey::Authored(key.to_owned())
+            });
             *occurrence += 1;
             self.path.push((element.site, key));
             self.position.push(index);

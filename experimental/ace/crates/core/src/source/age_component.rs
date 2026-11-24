@@ -450,6 +450,8 @@ pub struct ComponentViewFor {
     pub value: String,
     /// 迭代式（` .faqs`——视图数据字段的点引用；惰性不求值）。
     pub iter: Expr,
+    /// The package view key, evaluated in the loop value and index scope.
+    pub key: Option<Expr>,
     /// 循环体（view 项；文本叶不入 texts——见枚举注释）。
     pub items: Vec<ComponentViewItem>,
     pub span: Span,
@@ -1262,6 +1264,9 @@ fn rewrite_store_view_items(
             }
             ComponentViewItem::For(f) => {
                 rewrite_store_expr(&mut f.iter, map)?;
+                if let Some(key) = &mut f.key {
+                    rewrite_store_expr(key, map)?;
+                }
                 rewrite_store_view_items(&mut f.items, map)?;
             }
         }
@@ -1419,6 +1424,9 @@ fn inline_computed_view_items(
             }
             ComponentViewItem::For(f) => {
                 inline_computed_expr(&mut f.iter, computed, 0)?;
+                if let Some(key) = &mut f.key {
+                    inline_computed_expr(key, computed, 0)?;
+                }
                 inline_computed_view_items(&mut f.items, computed)?;
             }
         }
