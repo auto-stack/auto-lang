@@ -113,6 +113,9 @@ mod plan116_app_init_gap;
 // PLAN-116（U05 030 真语料）：布尔类型的属性值不得被 `__fstr` 包住。
 #[path = "cases/plan116_bool_property.rs"]
 mod plan116_bool_property;
+// PLAN-116（U05 030 真语料）：顶层 helper 的 `str` 结果位是借用（边界钉住）。
+#[path = "cases/plan116_helper_fn.rs"]
+mod plan116_helper_fn;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
