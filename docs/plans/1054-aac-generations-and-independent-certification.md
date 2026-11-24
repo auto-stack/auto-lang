@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 14 | from: work | to: work | status: executing | outcome: progress（Gen1 对 S 的全树解析越过原 `source.syntax 11 71523..71542`，T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | source fix: `e46d6076ecdb81cd801f5114c4e077bc8af5faec`。
+  - 在搭接 worktree 用 contextual `|` 的冷路径实现准备 Gen1，随后运行 `gen-next <parent-prep-dir> <child-output-dir> 900`。冻结输入为 85 模块、1,706,869 B，项目物化到报告约 534.157 s。Gen1 编译器 SHA-256 `7840dd8ef205f65a06372379d83949b1f22cd00b0e0a11040e7a57cfdb887ee8`，启动程序 SHA-256 `0c85c6d5d3262d417353b254f1bfe111f6371b4fe77e42301ffc21b5b9bbac8e`。实验先于该提交的增量收尾，身份以产物与物化源码为据。
+  - 退出 1（`gen-next.refused`），报告 SHA-256 `68a3db38bb9fcc000a9024cc5785b385e163da8e35477fcccf40e580f144feb6`。`aac.pending-work/1` 六项均为 `PENDING 2`，对应 `std/env` 338..824、`std/file` 713..2561、`std/path` 73..221、`std/process` 720..1554、`std/rand` 659..957、`std/time` 218..518 中的 `#in sys is current`。报告和输入位于 `D:/autostack/plan-artifacts/plan-1054/contextual-pipe-gen2-r1/`。未产 ABC，Gen2/Gen3、G2 与独立认证继续未验；1068 T-16/T-17 处理目标平台分支准入。
+
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 13 | from: work | to: work | status: executing | outcome: pass（完整 `std/json` 经 Auto AAC 编译并被独立 AV 执行；T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 858e905a489a62f131090feff38d4394894e9236 | next: work（T-17 全树词法门、Gen2/Gen3、G2）
   - 完整未改 `stdlib/ace/std/json.at` 通过 T-16 模块验证。实样一覆盖 `!json_is_valid` 的合法/非法输入，MIR/ABC 87,704B，独立 AV 返回 42。实样二覆盖对象成员解码 CR/Unicode 代理对、实际 `json_escape`，MIR/ABC 88,978B，独立 AV 返回 42。两次项目重放使用已有 gen-next runner 设定，分别耗时 18.276s / 17.024s。最终 `aac1050_mir` 34/34；明细与身份在 PLAN-1068 §9。此轮未重备 Gen1、未宣称 Gen2 或全树通过。最近一次整树实测的 `|` 与 AGE 行文本冲突仍待关闭。
 
