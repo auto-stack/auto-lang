@@ -592,6 +592,10 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `aa6938b78` 为带文本的 owned ABC 声明 `ac.runtime.text.v1`，AV 真实解码和执行兼容。`aac1050_mir` 48/48（49.67 s）。`40ecdc4ba` 由真实桥回包选文本/集合运行库并保留逐项错误，原样 CL 文本两例真实 PE 恢复匹配；矩阵总项仍红，详情见 PLAN-1054 §9。首个实现写法的 `else if` 触发引导语法拒绝，改成嵌套 `if` 后才记录最终通过的语义组及原生结果。
+
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `36f5bce28` 将新鲜文本字面量放入 `List<Str>` 的 `push`/`set` 接入已有 owned 转移。独立 AV 验证转义双引号和替换后的文本，返回 42；借用变量仍报 `type.unresolved`。`aac1050_mir` 48/48（46.93 s），`semantic_conformance` 73/73（80.52 s），驱动 `list-owned-literal-r1`。PLAN-1054 全树复验使用该修订。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `5106c0f58` 将已定型的整数 `.shl()`、`.shr()` 接入已有 `BIN_NUM`，保留计数受检查的语义。独立 AV 联合右移和左移返回 42，u32 计数 32 得 `ShiftOutOfRange`。同源语义驱动 `integer-shift-r1` 下 `aac1050_mir` 47/47（49.73 s），`semantic_conformance` 73/73（93.89 s）。原生位移矩阵仍待实测。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `613226ff8e92ec450b6f4b2d241ee768511482cf` 把 `T { field: expr }` 的类型绑定、字段映射、类型核验及 MIR 接入已有记录构造，保持源码求值及声明槽顺序。错名、缺字段、重名、错类型均拒；反序字段及混合 `Str`/嵌套集合记录产物在独立 AV 返回 42。`aac1050_mir` 46/46（44.26 s），`semantic_conformance` 73/73（82.76 s）。已重备该修订 Gen1，boot 1957214666，使用全树 `braces-gen2-r1` 续验 PLAN-1054。
