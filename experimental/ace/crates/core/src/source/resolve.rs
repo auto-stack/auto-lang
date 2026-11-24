@@ -14178,6 +14178,33 @@ impl<'a, 's> FnResolver<'a, 's> {
         if !matches!(src_elem, VT::Str | VT::StrOwned) {
             return value;
         }
+        self.convert_list_elements(value, src_elem, want_li, None, span)
+    }
+
+    // A legacy widget property can carry an authored bare List of objects.
+    // Use the receiver's nominal field declarations to check each value.
+    fn coerce_widget_record_list(&mut self, value: ResolvedExpr, want: VT) -> ResolvedExpr {
+        let (VT::List(want_li), VT::List(src_li)) = (want, value.vt) else {
+            return value;
+        };
+        let VT::Rec(record) = self.coll.lists[want_li] else {
+            return value;
+        };
+        if self.coll.lists[src_li] != VT::Dyn {
+            return value;
+        }
+        let span = value.span;
+        self.convert_list_elements(value, VT::Dyn, want_li, Some(record), span)
+    }
+
+    fn convert_list_elements(
+        &mut self,
+        value: ResolvedExpr,
+        src_elem: VT,
+        want_li: usize,
+        record: Option<usize>,
+        span: Span,
+    ) -> ResolvedExpr {
         let expr = |vt, kind| ResolvedExpr { span, vt, kind };
         let src = self.eval_once(value);
         let conv = self.agg_temp("__dyn_list", VT::List(want_li), true, span);
@@ -14200,7 +14227,31 @@ impl<'a, 's> FnResolver<'a, 's> {
         });
         let read_index = || expr(VT::I32, RExprKind::ReadLocal(index));
         let read_conv = || expr(VT::List(want_li), RExprKind::ReadLocal(conv));
-        let element = if src_elem == VT::StrOwned {
+        let mut body = Vec::new();
+        let element = if let Some(record) = record {
+            let element = expr(
+                VT::Dyn,
+                RExprKind::ListGet {
+                    list: Box::new(src.clone()),
+                    index: Box::new(read_index()),
+                },
+            );
+            let object_type = VT::Object(self.coll.intern_object(VT::Dyn));
+            let object = self.agg_temp("__widget_item", object_type, false, span);
+            body.push(RStmt::Let {
+                local: object,
+                value: Self::coerce_dynamic(element, object_type),
+                span,
+            });
+            let fields = self.records[record].fields.iter().map(|field| {
+                let key = expr(VT::Str, RExprKind::StrLit(field.name.clone()));
+                let field_value = Self::object_get(
+                    expr(object_type, RExprKind::ReadLocal(object)), key, VT::Dyn, span,
+                );
+                (field.name.clone(), Self::coerce_dynamic(field_value, field.vt))
+            }).collect();
+            expr(VT::Rec(record), RExprKind::CtorNamed { rec: record, fields })
+        } else if src_elem == VT::StrOwned {
             Self::coerce_dynamic(
                 Self::clone_owned_text(expr(
                     src_elem,
@@ -14224,6 +14275,31 @@ impl<'a, 's> FnResolver<'a, 's> {
                 VT::Dyn,
             )
         };
+        body.extend([
+            RStmt::ExprStmt {
+                value: expr(
+                    VT::Unit,
+                    RExprKind::ListPush {
+                        list: Box::new(read_conv()),
+                        value: Box::new(element),
+                    },
+                ),
+                span,
+            },
+            RStmt::Assign {
+                local: index,
+                path: Vec::new(),
+                value: expr(
+                    VT::I32,
+                    RExprKind::Binary {
+                        op: BinOp::Add,
+                        lhs: Box::new(read_index()),
+                        rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
+                    },
+                ),
+                span,
+            },
+        ]);
         let target = LoopRef(self.loop_count);
         self.loop_count += 1;
         self.emit_stmt(RStmt::While {
@@ -14236,34 +14312,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     rhs: Box::new(length),
                 },
             ),
-            body: RBlock {
-                stmts: vec![
-                    RStmt::ExprStmt {
-                        value: expr(
-                            VT::Unit,
-                            RExprKind::ListPush {
-                                list: Box::new(read_conv()),
-                                value: Box::new(element),
-                            },
-                        ),
-                        span,
-                    },
-                    RStmt::Assign {
-                        local: index,
-                        path: Vec::new(),
-                        value: expr(
-                            VT::I32,
-                            RExprKind::Binary {
-                                op: BinOp::Add,
-                                lhs: Box::new(read_index()),
-                                rhs: Box::new(expr(VT::I32, RExprKind::IntLit(1))),
-                            },
-                        ),
-                        span,
-                    },
-                ],
-                span,
-            },
+            body: RBlock { stmts: body, span },
             span,
         });
         expr(
@@ -16845,6 +16894,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
 
                     let mut value = self.expr_with_expect(value, ann_vt);
+                    if self.coll.age_package && name.name == super::age_package::WIDGET_PROPERTY_VALUE {
+                        if let Some(target) = ann_vt {
+                            value = self.coerce_widget_record_list(value, target);
+                        }
+                    }
                     // PLAN-117（round-38 ②）：view-data 读物化局部（`__age_s_*`
                     // 只读常量）的读取一律克隆（`var source = .photos` 的
                     // owned move 会消费只读常量，后续读者撞 use-after-move）。

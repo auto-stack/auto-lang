@@ -22,6 +22,8 @@ enum LocalKind {
 struct Builder {
     element: Option<BuilderElement>,
     mixed: bool,
+    explicit_list: bool,
+    object_elements: bool,
 }
 
 impl Builder {
@@ -126,19 +128,23 @@ pub(super) fn infer_built_lists(
             continue;
         };
         let mut elements = ids.iter().map(|id| facts.builders[id].element());
-        let Some(Some(element)) = elements.next() else {
-            continue;
-        };
-        if !elements.all(|other| other.is_some_and(|other| element.same_as(other))) {
-            continue;
-        }
+        let element = elements.next().flatten()
+            .filter(|element| elements.all(|other| other.is_some_and(|other| element.same_as(other))));
         let ann = match element {
-            BuilderElement::Scalar(word) => list_type(TypeRef::Builtin(*word), field.ty_span),
-            BuilderElement::Record(row) => {
+            Some(BuilderElement::Scalar(word)) => list_type(TypeRef::Builtin(*word), field.ty_span),
+            Some(BuilderElement::Record(row)) => {
                 let record = intern_record(node, field.span, row.values().cloned().collect(), records, false);
                 field.ty = format!("List<{}>", record.name);
                 list_of(record, field.ty_span)
             }
+            None if ids.iter().all(|id| facts.builders[id].explicit_list && facts.builders[id].object_elements) => {
+                // Object fields may contain collections that scalar record inference cannot resolve.
+                TypeAnn {
+                    kind: TypeRef::Record(Ident { name: "List".into(), span: field.ty_span }),
+                    span: field.ty_span,
+                }
+            }
+            None => continue,
         };
         field.collection_type = Some(ann.clone());
         annotations.extend(ids.iter().map(|id| (*id, ann.clone())));
@@ -164,7 +170,10 @@ impl HandlerLists {
                         |ann| matches!(&ann.kind, TypeRef::Record(name) if name.name == "List"),
                     );
                     let kind = if *mutable && bare_list && is_empty_list(value) {
-                        self.builders.insert(name.span.start, Builder::default());
+                        self.builders.insert(name.span.start, Builder {
+                            explicit_list: ann.is_some(),
+                            ..Builder::default()
+                        });
                         Some(LocalKind::Builder(name.span.start))
                     } else if let Some(ann) = ann {
                         annotation_kind(ann)
@@ -193,10 +202,10 @@ impl HandlerLists {
                         [Arg::Pos(value)] => self.builder_element(value, state, &scope),
                         _ => None,
                     };
-                    self.builders
-                        .get_mut(id)
-                        .expect("local builder")
-                        .observe(element);
+                    let builder = self.builders.get_mut(id).expect("local builder");
+                    builder.object_elements |= matches!(args.as_slice(),
+                        [Arg::Pos(Expr { kind: ExprKind::ObjectLit { .. }, .. })]);
+                    builder.observe(element);
                 }
                 ComponentStmt::Assign(assign) => {
                     if let ExprKind::Var(name) = &assign.rhs.kind {

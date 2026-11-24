@@ -63,6 +63,7 @@ pub use super::age_component::ComponentScenario as AgePackageScenario;
 pub const AGE_PACKAGE_DOMAIN: &str = "ace.age.package/v1";
 /// 隐藏求值函数前缀（用户顶层名含此前缀 = 具名冲突）。
 pub const AGE_PACKAGE_HIDDEN_PREFIX: &str = "__age_p_hidden_";
+pub(super) const WIDGET_PROPERTY_VALUE: &str = "__age_p_hidden_property_value";
 pub(crate) const AGE_PACKAGE_HANDLER_PREFIX: &str = "__age_p_hidden_hv_";
 /// 脱糖生成的保留名族（隐藏求值函数；用户顶层名不得占用）。
 const RESERVED: [&str; 1] = [AGE_PACKAGE_HIDDEN_PREFIX];
@@ -3064,7 +3065,7 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             },
         };
     }
-    let local = Ident { name: "__age_value".into(), span };
+    let local = Ident { name: WIDGET_PROPERTY_VALUE.into(), span };
     let returned = Expr { kind: ExprKind::Var(local.clone()), span };
     let Item::Fn(mut function) = computed_fn(name, returned) else { unreachable!() };
     // A default lives in the declaration's module. The caller's type is

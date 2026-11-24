@@ -581,6 +581,62 @@ fn p122_widget_uuid_is_fresh_owned_text_with_the_standard_layout() {
 }
 
 #[test]
+fn p122_legacy_widget_object_list_is_checked_at_the_typed_property_boundary() {
+    use ace_av::age_package::{evaluate_package_view, ExecLimits, WidgetViewItem};
+
+    let page = r#"
+widget App {
+    use { package: cards from "./cards" }
+    msg { Load }
+    model { var source List = [] }
+    on {
+        .Load -> {
+            var batch List = []
+            batch.push({ active: true, id: "目录", keywords: [] })
+            batch.push({ id: "任务", keywords: ["关键词"], active: true })
+            .source = batch
+        }
+    }
+    view { CardList (records: .source) {} }
+}
+"#;
+    let child = PackageModuleInput {
+        package: "cards".into(),
+        ..input("card_list", r#"
+type Row {
+    id str
+    keywords List<str>
+    active bool
+}
+widget CardList (records: List<Row>) {
+    view {
+        for row in .records key: row.id {
+            if row.active { text f"${row.id}:${row.keywords.len()}" {} }
+        }
+    }
+}
+"#)
+    };
+    let compile = |source: &str| compile_age_package_with_scenario(
+        &[input("app", source), child.clone()], "app::app", LegacyWidgetAlias::Accept, &caps(),
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Load".into() }],
+        },
+    );
+    let compiled = compile(page).expect("bind legacy records at the checked widget input");
+    let limits = ExecLimits::default();
+    let items = evaluate_package_view(&compiled, 0, &limits).unwrap();
+    let [WidgetViewItem::Element(child)] = items.as_slice() else { panic!("{items:?}") };
+    assert_eq!(child.children, [WidgetViewItem::Text("目录:0".into()), WidgetViewItem::Text("任务:1".into())]);
+
+    let wrong = page.replace("active: true", "active: 1");
+    let compiled = compile(&wrong).expect("input values are checked when the widget is evaluated");
+    let error = evaluate_package_view(&compiled, 0, &limits).expect_err("reject a non-boolean field");
+    assert!(error.contains("DynTypeMismatch"), "{error}");
+}
+
+#[test]
 fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;
