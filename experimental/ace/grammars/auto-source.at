@@ -806,6 +806,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // array 元素不支持换行起始的对象字面量）。置于通用赋值之前。
             alt { age-view-assign-viewdata-stmt() {} }
             alt { age-view-assign-stmt() {} }
+            alt(profiles: [age-package]) { age-on-return() {} }
             alt(profiles: [age-package]) { age-on-assign() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
             // PLAN-117（U05 029 真语料）：索引赋值（`used[best] = true`）须先于
@@ -1254,6 +1255,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 落，防平铺 handler_assigns 双支静默重放）。
         age-on-stmt(profiles: [age-component, age-package], expect: "an `on` handler statement (`<field> = <expr>`; hook-local `let` / `if-else` allowed on both faces)") {
             alt { age-on-assign() {} }
+            alt(profiles: [age-package]) { age-on-return() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
             // 并集注记（F-R21-3）：980 on-if 刀先开组件面 if（let 仍包面专属）；
             // 本刀（排程⑤）两面同开 let+if——980 的「let 仍拒」G2 负控修订
@@ -1271,6 +1273,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // ——组件的宿主/解析类失败恢复（json.parse 坏串、Http 未就绪）。
             // 体语句复用分支面（与 if/while 同集），catch 体同形。
             alt(profiles: [age-component, age-package]) { age-on-try() {} }
+        }
+        age-on-return(profiles: [age-package]) {
+            return() {}
+            opt { pratt(of: "wide-ops", field: "value", same-line: true) {} }
+            opt { age-stmt-semi() {} }
         }
         // PLAN-105 T-02（U03 真语料 012）：裸名赋值也支持**复合算子**
         // （`civil_y += 1`——日历换算段），与 `.field +=` 同形脱糖为二元。
@@ -1343,8 +1350,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             comma() {}
             pratt(of: "wide-ops", field: "value") {}
         }
-        // PLAN-981（G2）：`on` 体分支。then/else 体仍是 age-on-stmt 面
-        //（不向下开放 return/for 等普通语句面）。
+        // PLAN-981（G2）：`on` 体分支。then/else 使用 handler 的语句规则。
         age-on-if(profiles: [age-component, age-package], expect: "an `on` handler `if <cond> { … } [else { … }]`") {
             if(field: "kw") {}
             if-cond(field: "cond") {}
@@ -1376,6 +1382,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-view-assign-viewdata-stmt() {} }
             alt { age-on-assign() {} }
             alt { age-view-assign-stmt() {} }
+            alt(profiles: [age-package]) { age-on-return() {} }
             // PLAN-105 T-02（U03 真语料 013）：分支/循环体里的调用语句
             // （`update_todo(…)` / `.Recompute()`）——与 handler 顶层同一条
             // 调用语句规则（PEG 序在赋值后，避免 `a.b(…)` 被误读为赋值）。

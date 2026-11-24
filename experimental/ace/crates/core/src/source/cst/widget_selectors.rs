@@ -146,6 +146,7 @@ impl ListEscapes {
                         pending.push(body);
                         pending.push(catch);
                     }
+                    ComponentStmt::Return { .. } => {}
                 }
             }
         }
@@ -354,6 +355,7 @@ fn specialize_body(
                 specialize_body(body, inputs, writes, locals.clone());
                 specialize_body(catch, inputs, writes, locals.clone());
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
 }

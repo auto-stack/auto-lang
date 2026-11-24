@@ -108,6 +108,8 @@ pub enum ComponentStmt {
         args: Vec<Expr>,
         span: Span,
     },
+    /// End the current handler and publish its effects up to this point.
+    Return { span: Span },
     /// Request focus in this widget when the host publishes the frame.
     Focus { target: Expr, span: Span },
     /// PLAN-117（U05 029 真语料）：`try { … } catch { … }`——宿主/解析类
@@ -207,7 +209,8 @@ fn specialize_legacy_vm_handlers(
             | ComponentStmt::While { span, .. } | ComponentStmt::Send { span, .. }
             | ComponentStmt::Focus { span, .. } | ComponentStmt::For { span, .. }
             | ComponentStmt::AssignLocal { span, .. } | ComponentStmt::Effect { span, .. }
-            | ComponentStmt::Call { span, .. } | ComponentStmt::Try { span, .. } => *span,
+            | ComponentStmt::Call { span, .. } | ComponentStmt::Try { span, .. }
+            | ComponentStmt::Return { span } => *span,
         }
     }
 
@@ -1095,6 +1098,7 @@ fn rewrite_store_stmts(
                 rewrite_store_stmts(body, map)?;
                 rewrite_store_stmts(catch, map)?;
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1224,6 +1228,7 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
                 subst_params_stmts(body, subs);
                 subst_params_stmts(catch, subs);
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
 }
@@ -1381,6 +1386,7 @@ fn inline_computed_stmts(
                 inline_computed_stmts(body, computed)?;
                 inline_computed_stmts(catch, computed)?;
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1733,6 +1739,7 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             ComponentStmt::For { iter, body, .. } => needs_collections_face_expr(iter) || body.iter().any(stmt_needs),
             ComponentStmt::While { cond, body, .. } => needs_collections_face_expr(cond) || body.iter().any(stmt_needs),
             ComponentStmt::Try { body, catch, .. } => body.iter().any(stmt_needs) || catch.iter().any(stmt_needs),
+            ComponentStmt::Return { .. } => false,
         }
     }
     node.handlers.iter().any(|h| h.stmts.iter().any(stmt_needs))
@@ -1930,6 +1937,7 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                 }
                 let _ = span;
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
     None
@@ -3402,7 +3410,8 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     }
                     ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
                     | ComponentStmt::Call { .. } | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } => {}
+                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Return { .. } => {}
                 }
             }
         }
@@ -3426,7 +3435,8 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     | ComponentStmt::AssignLocal { .. }
                     | ComponentStmt::Call { .. }
                     | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } => {}
+                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Return { .. } => {}
                     ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => collect_local_names(body, out),
                     ComponentStmt::Try { body, catch, .. } => {
                         collect_local_names(body, out);
@@ -3563,6 +3573,7 @@ fn walk_stmt_exprs(
                 walk_stmt_exprs(body, f)?;
                 walk_stmt_exprs(catch, f)?;
             }
+            ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -3826,7 +3837,7 @@ fn behavior_check_fn(
     if has_focus {
         stmts.push(outbound::empty_queue(outbound::FOCUS_FIELD, behavior.span));
     }
-    if let Err(ds) = hook_stmts_lower(
+    if let Err(ds) = hook_handler_lower(
         binding,
         handler_index,
         node,
@@ -4090,7 +4101,7 @@ pub(crate) fn lambda_value_fn(
                 }
                 ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
                 | ComponentStmt::Effect { .. } | ComponentStmt::Send { .. }
-                | ComponentStmt::Focus { .. } => return None,
+                | ComponentStmt::Focus { .. } | ComponentStmt::Return { .. } => return None,
                 // View inline lambdas have no try/catch in the view-stmt grammar;
                 // treat as not-wired (fail-closed, same as the other lambda gaps).
                 ComponentStmt::Try { span, .. } => {
@@ -4133,6 +4144,7 @@ pub(crate) fn lambda_value_fn(
             | ComponentStmt::Effect { span, .. }
             | ComponentStmt::Send { span, .. }
             | ComponentStmt::Focus { span, .. }
+            | ComponentStmt::Return { span }
             | ComponentStmt::Try { span, .. } => *span,
         })
         .unwrap_or(first_field.span);
@@ -4265,6 +4277,7 @@ struct HandlerLocals {
     calls: Vec<(usize, Span)>,
     allow_outbound: bool,
     allow_focus: bool,
+    exit_flag: Option<Ident>,
 }
 
 impl HandlerLocals {
@@ -4336,6 +4349,91 @@ fn mark_lets_mutable(stmts: &mut [Stmt], targets: &[String]) {
             _ => {}
         }
     }
+}
+
+/// Keep state write-back and event publication after the handler body.
+/// Each synchronous message call has its own exit flag.
+fn hook_handler_lower(
+    binding: FieldBinding<'_>,
+    seq: usize,
+    node: &ComponentNode,
+    body: &[ComponentStmt],
+    scope: &[(String, String, Span)],
+    out: &mut Vec<Stmt>,
+    locals: &mut HandlerLocals,
+) -> Result<(), Vec<Diagnostic>> {
+    let caller_exit = locals.exit_flag.take();
+    let mut stmts = Vec::new();
+    let result = hook_stmts_lower(binding, seq, node, body, scope, &mut stmts, locals);
+    let exit = std::mem::replace(&mut locals.exit_flag, caller_exit);
+    result?;
+    if let Some(flag) = exit {
+        let span = flag.span;
+        guard_handler_exit(&mut stmts, &flag);
+        out.push(Stmt::Let {
+            kw: span,
+            name: flag,
+            ann: None,
+            mutable: true,
+            value: Expr { kind: ExprKind::BoolLit(false), span },
+            span,
+        });
+    }
+    out.extend(stmts);
+    Ok(())
+}
+
+/// Guard each suffix as a block so its local bindings keep their scope.
+/// End exited loops before their next condition or element evaluation.
+fn guard_handler_exit(stmts: &mut Vec<Stmt>, flag: &Ident) -> bool {
+    let read_flag = |span| Expr { kind: ExprKind::Var(flag.clone()), span };
+    let mut guarded_tail = None;
+    for (index, stmt) in stmts.iter_mut().enumerate() {
+        let exits = match stmt {
+            Stmt::Assign { target, .. } => target.base.name == flag.name,
+            Stmt::If { then, els, .. } => {
+                let then_exits = guard_handler_exit(&mut then.stmts, flag);
+                let else_exits = els.as_mut().is_some_and(|block| guard_handler_exit(&mut block.stmts, flag));
+                then_exits || else_exits
+            }
+            Stmt::While { body, .. } | Stmt::ForIn { body, .. } => {
+                let exits = guard_handler_exit(&mut body.stmts, flag);
+                if exits {
+                    let span = body.span;
+                    body.stmts.push(Stmt::If {
+                        cond: read_flag(span),
+                        then: Block { stmts: vec![Stmt::Break { span }], span },
+                        els: None,
+                        span,
+                    });
+                }
+                exits
+            }
+            Stmt::Try { body, catch, .. } => {
+                let body_exits = guard_handler_exit(&mut body.stmts, flag);
+                let catch_exits = catch.as_mut().is_some_and(|clause| guard_handler_exit(&mut clause.body.stmts, flag));
+                body_exits || catch_exits
+            }
+            _ => false,
+        };
+        if exits {
+            guarded_tail = Some(index + 1);
+            break;
+        }
+    }
+    let Some(tail_start) = guarded_tail else { return false };
+    if tail_start < stmts.len() {
+        let mut tail = stmts.split_off(tail_start);
+        let span = flag.span;
+        guard_handler_exit(&mut tail, flag);
+        stmts.push(Stmt::If {
+            cond: read_flag(span),
+            then: Block { stmts: Vec::new(), span },
+            els: Some(Block { stmts: tail, span }),
+            span,
+        });
+    }
+    true
 }
 
 fn hook_stmts_lower(
@@ -4642,6 +4740,21 @@ fn hook_stmts_lower(
                 let name = locals.bind(inst, seq, "focus_target");
                 outbound::append_focus(target, &name, out);
             }
+            ComponentStmt::Return { span } => {
+                let flag = match &locals.exit_flag {
+                    Some(flag) => flag.clone(),
+                    None => {
+                        let flag = Ident { name: locals.bind(inst, seq, "handler_return"), span: *span };
+                        locals.exit_flag = Some(flag.clone());
+                        flag
+                    }
+                };
+                out.push(Stmt::Assign {
+                    target: crate::source::ast::AssignTarget { base: flag, path: Vec::new() },
+                    value: Expr { kind: ExprKind::BoolLit(true), span: *span },
+                    span: *span,
+                });
+            }
             ComponentStmt::Send { message, args, span } => {
                 let diagnostic = |code, message| vec![text_diag(code, message, *span)];
                 let variant = node.messages.iter().find(|v| v.name == *message)
@@ -4751,7 +4864,7 @@ fn hook_stmts_lower(
                     }
                 }
                 locals.calls.push((ordinal, *span));
-                let lowered = hook_stmts_lower(binding, seq, node, &target.stmts, &params, &mut stmts, locals);
+                let lowered = hook_handler_lower(binding, seq, node, &target.stmts, &params, &mut stmts, locals);
                 locals.calls.pop();
                 lowered?;
                 // Keep the argument bindings and callee locals inside their call.
@@ -5414,7 +5527,7 @@ pub(crate) fn instance_stmts(
                 });
             }
         }
-        hook_stmts_lower(
+        hook_handler_lower(
             binding,
             seq,
             node,
@@ -6001,6 +6114,7 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
             body.iter().any(|s| event_stmt_collections(s, vd))
                 || catch.iter().any(|s| event_stmt_collections(s, vd))
         }
+        ComponentStmt::Return { .. } => false,
     }
 }
 
@@ -6092,6 +6206,7 @@ pub(super) fn handler_reads_view_data(
                     stmt_reads(body, vd, hits);
                     stmt_reads(catch, vd, hits);
                 }
+                ComponentStmt::Return { .. } => {}
             }
         }
     }
@@ -6196,6 +6311,7 @@ fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataF
                     rewrite_stmts(body, vd);
                     rewrite_stmts(catch, vd);
                 }
+                ComponentStmt::Return { .. } => {}
             }
         }
     }
@@ -6690,7 +6806,7 @@ pub fn compile_component_event_program(
             }
         }
         // 业务语句：与场景重放/检查函数共用同一条脱糖（无第二求值器）。
-        hook_stmts_lower(
+        hook_handler_lower(
             FieldBinding::Local(0), hi, &node, &h.stmts, &param_locals, &mut stmts,
             &mut HandlerLocals::default(),
         )?;

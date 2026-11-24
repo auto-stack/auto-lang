@@ -7541,6 +7541,7 @@ impl<'a> Engine<'a> {
                 | crate::source::age_component::ComponentStmt::Call { .. }
                 | crate::source::age_component::ComponentStmt::Effect { .. }
                 | crate::source::age_component::ComponentStmt::Send { .. }
+                | crate::source::age_component::ComponentStmt::Return { .. }
                 | crate::source::age_component::ComponentStmt::Focus { .. } => {}
             }
         }
@@ -9660,6 +9661,18 @@ impl<'a> Engine<'a> {
             "age-view-call-stmt" => {
                 let call_node = self.cx.field_child(inner, "call")?;
                 Some(self.project_handler_call(inner, call_node))
+            }
+            "age-on-return" => {
+                if let Some(value) = self.cx.field_child(inner, "value") {
+                    let span = self.cx.span_of(value);
+                    self.cx.reject(span, || Diagnostic::new(
+                        Stage::Text,
+                        "source.age.handler-return-value",
+                        "a widget handler cannot return a value",
+                        span,
+                    ));
+                }
+                Some(ComponentStmt::Return { span: self.cx.span_of(inner) })
             }
             "age-on-assign" => {
                 let field_leaf = self

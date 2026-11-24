@@ -727,6 +727,7 @@ fn anchor_imported_store(
                     }
                     span
                 }
+                ComponentStmt::Return { span } => span,
                 ComponentStmt::Effect { value, span }
                 | ComponentStmt::Call { call: value, span }
                 | ComponentStmt::Focus { target: value, span } => {

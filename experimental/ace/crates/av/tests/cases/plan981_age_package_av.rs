@@ -137,6 +137,64 @@ widget Gallery {
 }
 
 #[test]
+fn p122_handler_return_commits_state_and_stops_only_the_current_message() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Demo {
+    msg { Run(bool), Step(bool) }
+    model { var count int = 0 }
+    on {
+        .Run(stop bool) -> {
+            .count = 0
+            .Step(stop)
+            .count += 100
+        }
+        .Step(stop bool) -> {
+            var n int = 0
+            while n < 3 {
+                n += 1
+                .count += 1
+                if stop {
+                    if n == 2 { return }
+                }
+                .count += 10
+            }
+            .count += 1000
+            return
+            .count += 10000
+        }
+    }
+    view { text f"${.count}" {} }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check handler-local early return");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    for (stop, expected) in [(true, "112"), (false, "1133")] {
+        session.dispatch("Run", &[ComponentFieldValue::Bool(stop)], &limits).unwrap();
+        assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text(expected.into())]);
+    }
+}
+
+#[test]
+fn p122_handler_return_rejects_a_value_at_its_source_span() {
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = "widget Demo {\nmsg { Go }\nmodel { var count int = 0 }\non { .Go -> { return 7 } }\n}";
+    let failure = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect_err("handlers have no result value");
+    assert!(failure.iter().any(|d| d.code == "source.age.handler-return-value"
+        && d.span.slice(source) == "7"), "{failure:?}");
+}
+
+#[test]
 fn live_age_package_catches_errors_in_dynamic_handlers() {
     use ace_av::age_package::{
         live_session::WidgetProgram, ExecLimits, WidgetViewItem,
