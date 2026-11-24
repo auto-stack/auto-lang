@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-24 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 9 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: eaca331f5 | next: work
+  - 用户裁定（2026-11-24）：新增 collections 线代；宿主面维持具名分期。1068 T-16 落地切片 1：列表值进入 AAC base HIR，`List<T>.new()`/`xs.len()` 经 collections 代（版本 3 / profile 4）在 AV 执行。对 1054 的意义：S 树里依赖 `List` 的模块从此有了可降的线代（此前 `hir.unsupported`）；后续切片 for-in / `remove` / `Option` 完成后 T-17 全树门才能如实出清单。1054 树本轮仍未改，gen-next 与 `ace-aac-gen1`/`ace-aac` 未重跑；G2 仍为具名外部 pending。
+
 - 2026-11-24 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 8 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 84b42229e | next: work
   - 接第 7 轮：1068 T-16 的 checker 链式 `.len()` 缺口关闭（`f().len()` 等在 CL 源码中常见，直接关系 T-17 全树门的拒绝清单）；`json` 的驱动 trap 刻画为规模相关、与步数无关的存量缺陷，未定位。1054 仍未重跑 gen-next 与 `ace-aac-gen1`/`ace-aac`（1054 树本轮未改）。**1054 的下一步不变**：等 1068 交付 CL 面后在合并树上重绑 S 身份，续跑 T-02..T-09；G2 仍为具名外部 pending。
 
