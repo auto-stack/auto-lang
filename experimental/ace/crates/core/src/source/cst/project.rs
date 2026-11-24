@@ -7050,6 +7050,7 @@ impl<'a> Engine<'a> {
         let text_line = self.rule_kind_of("age-text-line");
         let text_props = self.rule_kind_of("age-text-props");
         let text_literal_props = self.rule_kind_of("age-text-literal-props");
+        let text_literal_body = self.rule_kind_of("age-text-literal-body");
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
         let cond_kind = self.rule_kind_of("age-view-if");
@@ -7066,6 +7067,7 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == text_line
                 || Some(raw_kind) == text_props
                 || Some(raw_kind) == text_literal_props
+                || Some(raw_kind) == text_literal_body
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
                 || Some(raw_kind) == cond_kind
@@ -7080,7 +7082,11 @@ impl<'a> Engine<'a> {
                 self.unwrap_child(raw)
             };
             let kind = self.cx.tree.kind(item);
-            if Some(kind) == text_item || Some(kind) == text_bare || Some(kind) == text_line {
+            if Some(kind) == text_item
+                || Some(kind) == text_bare
+                || Some(kind) == text_line
+                || Some(kind) == text_literal_body
+            {
                 let comp = self
                     .cx
                     .field_child(item, "component")
@@ -7090,6 +7096,14 @@ impl<'a> Engine<'a> {
                     let raw = self.cx.spelling(expr_node);
                     Expr {
                         kind: ExprKind::StrLit(raw[1..].trim().to_owned()),
+                        span: self.cx.span_of(expr_node),
+                    }
+                } else if Some(kind) == text_literal_body {
+                    // PLAN-116（U05 020 真语料）：`text { "<label>" }`——标签是花括号
+                    // 里的字符串字面量叶，与 `text "<label>" { }` 同义。
+                    let raw = self.cx.spelling(expr_node);
+                    Expr {
+                        kind: ExprKind::StrLit(lex::decode_str_value(&raw.as_bytes()[1..raw.len() - 1])),
                         span: self.cx.span_of(expr_node),
                     }
                 } else {

@@ -116,6 +116,9 @@ mod plan116_bool_property;
 // PLAN-116（U05 030 真语料）：顶层 helper 的 `str` 结果位是借用（边界钉住）。
 #[path = "cases/plan116_helper_fn.rs"]
 mod plan116_helper_fn;
+// PLAN-116（U05 020 真语料）：`text { "<label>" }` 文本叶简写。
+#[path = "cases/plan116_text_literal_body.rs"]
+mod plan116_text_literal_body;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]

@@ -1616,6 +1616,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-view-entry() {} }
             alt { age-text-line() {} }
             alt { age-text-literal-props() {} }
+            // PLAN-116（U05 020 真语料）：`text { "<label>" }` 简写——须先于
+            // age-text-item（后者要求花括号体为空，否则只看得到项首回退）。
+            alt { age-text-literal-body() {} }
             alt { age-text-item() {} }
             alt { age-text-props() {} }
             alt { age-text-bare() {} }
@@ -1662,6 +1665,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             list-nl { age-view-entry() {} }
             rparen() {}
             opt { age-element-props-body() {} }
+        }
+        // PLAN-116（U05 020 真语料）：`text { "<label>" }`——标签字面量写在花括号
+        // 体内的简写（mini 视图四个按钮的图标文案）。与 `text "<label>" { }` 同义：
+        // 标签投影为文本叶，属性体为空。花括号里另有属性行的形不在本臂（语料无
+        // 此形，保持具名拒）。
+        age-text-literal-body(profiles: [age-component, age-package], expect: "a `text { label }` leaf") {
+            name(of: "age-text-head", field: "component")
+            lbrace(same-line: true) {}
+            str-lit(field: "text") {}
+            rbrace() {}
         }
         // `text <label> { props }`——带属性体的文本（001 形；空括号形走
         // age-text-item，裸标签形走 age-text-bare）。
