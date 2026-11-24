@@ -23354,10 +23354,14 @@ impl<'a, 's> FnResolver<'a, 's> {
                         },
                     };
                 }
-                "str" if args.is_empty() => {
+                "str" | "to_string" if args.is_empty() => {
                     // PLAN-117（round-22，029 真语料②）：数值接收者的
                     // `.str()` = 显示物化（PLAN-105 TextDisplay 同节点——
                     // `text .n` 的 int→str 显示）。
+                    // PLAN-116（U05 020/030 真语料）：同一显示物化也接受
+                    // `.to_string()` 拼写——020 `PlayerStore` 的
+                    // `.item_count.to_string()`、`fmt_clock` 的
+                    // `mm.to_string()` 都是这个形；两拼写同一节点，不新增语义。
                     return ResolvedExpr {
                         span,
                         vt: VT::StrOwned,

@@ -1532,7 +1532,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             node.stores[1].span,
         )]);
     }
-    let store = node.stores.remove(0);
+    let mut store = node.stores.remove(0);
     // 字段映射：组件已有**同名字段** = 作者刻意镜像（016 App 的 dark_mode 镜像
     // store 同名状态）——直接复用该字段；否则加 `st_` 前缀新字段。前缀名相撞
     // 仍具名拒（不静默覆盖）。
@@ -1560,6 +1560,44 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     }
     if let Some(binding) = &mut node.imported_store {
         binding.fields = map.iter().map(|(_, field)| field.clone()).collect();
+    }
+    // PLAN-116（U05 020 真语料）：store 可以**只写 `on` 而不写 `msg` 块**
+    // （020 `PlayerStore` 的形态；030 有 `msg`）——`on` 处理器即该 store 的
+    // API。缺的消息声明按 handler 的**参数注解**补出；参数无注解时不猜类型，
+    // 具名拒（fail-closed）。
+    if !store.handlers.is_empty() {
+        let mut derived = Vec::new();
+        for h in &store.handlers {
+            if store.messages.iter().any(|m| m.name == h.msg) {
+                continue;
+            }
+            let mut payload = Vec::with_capacity(h.params.len());
+            for (idx, (param, span)) in h.params.iter().enumerate() {
+                let Some((ty, _)) = h
+                    .param_annotations
+                    .get(idx)
+                    .and_then(|annotation| annotation.as_ref())
+                else {
+                    return Err(vec![text_diag(
+                        "source.age.component-unsupported",
+                        format!(
+                            "store `{}` handler `{}` parameter `{param}` has no type annotation \
+                             and the store declares no `msg` block to take the payload from",
+                            store.name.name, h.msg
+                        ),
+                        *span,
+                    )]);
+                };
+                payload.push(ty.clone());
+            }
+            derived.push(ComponentMsgVariant {
+                name: h.msg.clone(),
+                outbound: false,
+                payload,
+                span: h.span,
+            });
+        }
+        store.messages.extend(derived);
     }
     // 消息并入。
     for m in &store.messages {

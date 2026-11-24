@@ -92,6 +92,9 @@ mod plan118_package_surface;
 // PLAN-116（U05 020 真语料）：handler 体裸 `return` 早退（守卫臂形）。
 #[path = "cases/plan116_handler_return.rs"]
 mod plan116_handler_return;
+// PLAN-116（U05 020/030 真语料）：跨单元 store 导入的最小复现。
+#[path = "cases/plan116_store_import.rs"]
+mod plan116_store_import;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
