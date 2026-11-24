@@ -260,7 +260,7 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 |---|---|---|---|---|
 | V-G1a | AC-G1 / work | >64KiB 纯注释+单 fn（行极少，源字节 list 考验） | 自举 1047 driver（重备后） | 真编译通过（装载不触顶）；前 Trap=ListIndex |
 | V-G1b | AC-G1 / work | 59,546B 密集代码（bytes<64K、token/行 list 考验） | 同上 | 真编译通过；前 Trap=ListIndex |
-| V-G1c | AC-G1 / work | atom_data.at 全量 66,236B（S 唯一超限模块） | 同上 mir 模式 | 报告头自洽+ABC 产出 |
+| V-G1c | AC-G1 / work | atom_data.at 全量（立项 66,236 B，实测修订 66,576 B） | 同上 mir 模式 | 已通过。报告与 178,467 B ABC 一致，独立 AV 返回 42，见 §9 |
 | V-G1d | AC-G1 / work | 全树 S project 模式 64 模块 | gen-next 链（Gen1 工具集） | ABC→bridge→COFF→link→Gen2 PE；boot 退出码=681978131=Gen1；父子产物 hash 不同 |
 | V-G1e | AC-G1 / work | 合同负控 | 既有 conformance 资源测试 | `av.resource.list-elems` 仍断言 65536——合同未被暗中放宽；driver 65,536B 边界 ±1 准入 case 判别 |
 
@@ -314,6 +314,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 | [ ] T-08 合入沉淀与清理 | merge | T-07 pass | 按原merge范式核已落主身份、受影响证据、Spec增量；核真实T-07 review及实际同源代际身份后发布正式AAC独立验收结论/证书，再归档本Plan；所有输出路径逐项对账，必要证据折叠计划后清空材料scope，wt-guard clean再移树/分支 | 独立交付摘要/后继输入及清理结果；AC-06，M2/AAC总出口按各自合同 |
 
 ## 9. 复审记录
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-10 V-G1c 通过 | `atom-gen1-r1` 在 PLAN-1068 `2d942cf6d` 重备，原生 boot 1957214666。用该 Gen1 的 `aac1053-compile.exe` 编译 `atom-project-r1` 的 main、原样 `atom_data.at`（当前修订 66,576 B）及 `std/bytes`，Windows project MIR 模式。壁钟 52.393 s、exit 0，报告 `MIR aac.base-mir/1 178467` 与文件长度一致。独立 AV 校验并执行 Atom canonicalize 样本，返回 42（2,733 步）。Gen1 编译器 SHA-256 `2751a17c22f1f9d4e82c00adc9f6a1ed874a110d6ead9b2f042aa58cf9f15e44`，ABC `83a25510e8a3093837e1789efa2e2f34a51828a3b1866ec3577e1331120bbbab`，原样 Atom 源 `0c7accb00ee471c263bc03dabd4813d5913bd1d0b133a4d3ef550dc5f0b8100c`。V-G1d 和 AC-G1 总项仍待闭合。
 
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 五次整树 | status: executing | `collection-gen1-r1` → `collection-gen2-r1` 绑定 1068 `747475b39`，真实编译 86 模块、1,760,438 B，壁钟 1,151.035 s，exit 1。父编译器 SHA-256 `647d3f813518be423ee55a16a70b04877fddd277d55b8fcef03bbd067ab5cc01`，boot SHA-256 `76abfd6f96ae642d90782a5e4504cb33c7bc4e4c718f8a4c52991901ccdc3385`，报告 SHA-256 `ce6257dd1d31bca03b53b97ed68c21f364cbaabef21ba91169f6c107ddda6564`。Gen1 boot 实测 1957214666。全树越过 `atom_data.at` 的 `List.set`，首拒 `ERROR type.unresolved 7 900..969` 对应 `client.at:31` 的 `BridgeReply { status: status, frame: paged_new(), outcome_offset: 0 }`。已在只含两 int 字段的记录最小样本复现。原样输入还未产 ABC。
 
