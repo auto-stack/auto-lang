@@ -1794,10 +1794,24 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             str-lit(same-line: true, field: "quoted") {}
         }
         age-event-binding(profiles: [age-component, age-package]) {
-            dot() {}
-            ident(field: "msg")
-            // PLAN-105 T-02：括号必填（见 age-entry-value 注）。
-            age-event-binding-args(field: "args") {}
+            // PLAN-116（U05 020 真语料）：视图回调的**显式空参数表**
+            // `.SeekFraction()`——与 `$0`/`$event` 同义（不写作者实参=宿主
+            // 供载荷）。两面同开，镜像 118 的 `age-on-handler-params-empty`。
+            alt {
+                dot() {}
+                ident(field: "msg")
+                age-event-binding-args-empty(field: "args") {}
+            }
+            alt {
+                dot() {}
+                ident(field: "msg")
+                // PLAN-105 T-02：括号必填（见 age-entry-value 注）。
+                age-event-binding-args(field: "args") {}
+            }
+        }
+        age-event-binding-args-empty(profiles: [age-component, age-package]) {
+            lparen(same-line: true) {}
+            rparen() {}
         }
         age-event-binding-args(profiles: [age-component, age-package]) {
             lparen(same-line: true) {}

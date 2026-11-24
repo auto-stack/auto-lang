@@ -147,8 +147,7 @@ fn p116_package_view_event_arg_placeholder_parses() {
 }
 
 #[test]
-fn p116_event_arg_placeholder_outside_a_view_callback_stays_refused() {
-    // 负控：`$0` 不是通用事件变量——handler 体里用它仍是语法拒绝。
+fn p116_event_arg_placeholder_outside_a_view_callback_stays_refused() {    // 负控：`$0` 不是通用事件变量——handler 体里用它仍是语法拒绝。
     let source = COMPONENT_WITH_EVENT_ARG.replace(
         "        .OnEnded -> {\n            .ended = .ended + 1\n        }",
         "        .OnEnded -> {\n            .ended = $0\n        }",
@@ -162,4 +161,47 @@ fn p116_event_arg_placeholder_outside_a_view_callback_stays_refused() {
             .map(|d| (d.code.clone(), d.message.clone()))
             .collect::<Vec<_>>()
     );
+}
+
+/// R-06：020 `controls.at` 的写法是**显式空参数表** `onseek: .SeekFraction()`，
+/// 与 030 的 `($0)` 同义——不写作者实参=宿主供载荷。此形此前整项回退
+///（`expected expression, found ')'`）。
+const COMPONENT_WITH_EMPTY_CALLBACK: &str = "widget Deck {\n\
+    \x20   msg {\n\
+    \x20       SeekFraction(float),\n\
+    \x20       TogglePlay\n\
+    \x20   }\n\
+    \x20   model {\n\
+    \x20       var last_seek float = 0.0\n\
+    \x20       var playing bool = false\n\
+    \x20   }\n\
+    \x20   view {\n\
+    \x20       progress {\n\
+    \x20           value: 0\n\
+    \x20           max: 100\n\
+    \x20           onseek: .SeekFraction()\n\
+    \x20       }\n\
+    \x20   }\n\
+    \x20   on {\n\
+    \x20       .SeekFraction(f) -> {\n\
+    \x20           .last_seek = f\n\
+    \x20       }\n\
+    \x20       .TogglePlay -> {\n\
+    \x20           .playing = !.playing\n\
+    \x20       }\n\
+    \x20   }\n\
+    }\n";
+
+#[test]
+fn p116_empty_parentheses_callback_is_a_host_channel() {
+    let compiled = compile(COMPONENT_WITH_EMPTY_CALLBACK).unwrap_or_else(|ds| {
+        panic!(
+            "`onseek: .SeekFraction()` failed: {}",
+            ds.iter()
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        )
+    });
+    assert_eq!(compiled.description.components.len(), 1);
 }

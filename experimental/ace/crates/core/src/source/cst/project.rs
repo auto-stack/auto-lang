@@ -7308,24 +7308,46 @@ impl<'a> Engine<'a> {
                             kind: ExprKind::Var(Ident { name: "$event".into(), span }),
                         }));
                     }
-                    ComponentEntryValue::Expr(Expr {
-                        span,
-                        kind: ExprKind::MethodCall {
-                            recv: Box::new(Expr {
-                                span: msg_span,
-                                kind: ExprKind::Var(Ident {
-                                    name: "self".to_string(),
+                    // PLAN-116（U05 020 真语料）：显式空参数表 `.Msg()` 与裸
+                    // `.Msg` 同义——不写作者实参=宿主供载荷，投影为裸消息引用
+                    //（不是"零实参方法调用"，否则与消息载荷 arity 相撞）。
+                    if args.is_empty() {
+                        ComponentEntryValue::Expr(Expr {
+                            span,
+                            kind: ExprKind::Field {
+                                base: Box::new(Expr {
                                     span: msg_span,
+                                    kind: ExprKind::Var(Ident {
+                                        name: "self".to_string(),
+                                        span: msg_span,
+                                    }),
                                 }),
-                            }),
-                            name: Ident {
-                                name: self.cx.spelling(msg),
-                                span: msg_span,
+                                name: Ident {
+                                    name: self.cx.spelling(msg),
+                                    span: msg_span,
+                                },
                             },
-                            args,
-                            instance: None,
-                        },
-                    })
+                        })
+                    } else {
+                        ComponentEntryValue::Expr(Expr {
+                            span,
+                            kind: ExprKind::MethodCall {
+                                recv: Box::new(Expr {
+                                    span: msg_span,
+                                    kind: ExprKind::Var(Ident {
+                                        name: "self".to_string(),
+                                        span: msg_span,
+                                    }),
+                                }),
+                                name: Ident {
+                                    name: self.cx.spelling(msg),
+                                    span: msg_span,
+                                },
+                                args,
+                                instance: None,
+                            },
+                        })
+                    }
                 } else {
                     let mut expr = self.project_expr_sync(inner);
                     // The ordinary value projector spells `.Msg(...)` as a

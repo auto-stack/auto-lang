@@ -104,6 +104,9 @@ mod plan116_view_if_cond;
 // PLAN-116（U05 030 真语料）：`use.web component` 导入与宿主元素准入。
 #[path = "cases/plan116_web_component.rs"]
 mod plan116_web_component;
+// PLAN-116（U05 030 真语料）：store 括号列表字段的视图可观察性。
+#[path = "cases/plan116_store_list_view.rs"]
+mod plan116_store_list_view;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
