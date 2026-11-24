@@ -8,8 +8,8 @@ use super::{
     AgeWidgetRef, AgeWidgetRefs, Arg, BinOp,
     Block, ComponentNode, ComponentViewEntry, ComponentViewFor, ComponentViewItem, Diagnostic,
     Expr, ExprKind, FnItem, Ident, Item, PackagedAgeComponent, Receiver, Span, Stmt, TypeAnn,
-    TypeRef, TypeWord, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, FILE_LIST_BINDING, FILE_MUTATE_BINDING,
-    FILE_OPEN_BINDING, TODO_SERVICE_BINDING, WIDGET_CONTEXT_BINDING,
+    TypeRef, TypeWord, UnaryOp, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, FILE_LIST_BINDING,
+    FILE_MUTATE_BINDING, FILE_OPEN_BINDING, TODO_SERVICE_BINDING, WIDGET_CONTEXT_BINDING,
 };
 use crate::source::{
     age_component::{
@@ -569,7 +569,9 @@ impl ViewBody<'_> {
         }
         let boolean = matches!((element_tag, entry.key.as_str()),
             ("drawer" | "alert-dialog" | "dialog", "open") | ("dialog", "closeOnOutside") | ("button" | "input", "disabled")
-            | ("sidebar_menu_button", "active") | (_, "checked"));
+            | ("sidebar_menu_button", "active") | (_, "checked"))
+            || matches!(&entry.value,
+                ComponentEntryValue::Expr(expr) if is_bool_value(expr, scope.node));
         match &entry.value {
             ComponentEntryValue::Expr(expr) => {
                 self.value_property(entry, expr, scope, stmts, boolean)?;
@@ -824,6 +826,28 @@ fn ident(name: &str, span: Span) -> Ident {
     Ident {
         name: name.to_owned(),
         span,
+    }
+}
+
+/// Whether an authored property value is bool-typed by shape. The key table
+/// above only names `open`/`disabled`/`active`/`checked`; a bool authored on
+/// another key (`state: .store.show_playlist`, `paused: .is_playing == false`)
+/// would otherwise be displayed, and display admits only text and numbers.
+/// A call result or a loop row member has no decidable type here and keeps
+/// the named display refusal.
+fn is_bool_value(expr: &Expr, node: &ComponentNode) -> bool {
+    match &expr.kind {
+        ExprKind::BoolLit(_) => true,
+        ExprKind::Binary { op, .. } => matches!(op,
+            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne
+            | BinOp::And | BinOp::Or),
+        ExprKind::Unary { op: UnaryOp::Not, .. } => true,
+        ExprKind::Field { base, name }
+            if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") =>
+        {
+            node.fields.iter().any(|field| field.name == name.name && field.ty == "bool")
+        }
+        _ => false,
     }
 }
 

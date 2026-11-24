@@ -110,6 +110,9 @@ mod plan116_store_list_view;
 // PLAN-116（U05 020 真语料）：`.Init` 形（裸名赋值 + 跨行字符串）的最小复现。
 #[path = "cases/plan116_app_init_gap.rs"]
 mod plan116_app_init_gap;
+// PLAN-116（U05 030 真语料）：布尔类型的属性值不得被 `__fstr` 包住。
+#[path = "cases/plan116_bool_property.rs"]
+mod plan116_bool_property;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
