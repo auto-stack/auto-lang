@@ -421,6 +421,30 @@ pub fn check(id int) Str {
 }
 
 #[test]
+fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", include_str!("../fixtures/age_json_rebuild_122.at"))],
+        "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check JSON reads as named record initializers");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Read", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text(
+        r#"{"id":"目录","keywords":["docs","工作"],"disabled":true}"#.into(),
+    )]);
+    session.dispatch("Fallback", &[], &limits).unwrap();
+    let fallback = [WidgetViewItem::Text(r#"{"id":"","keywords":[],"disabled":false}"#.into())];
+    assert_eq!(session.view(&limits).unwrap(), fallback);
+    let failure = session.dispatch("Reject", &[], &limits).unwrap_err();
+    assert!(failure.contains("DynTypeMismatch"), "{failure}");
+    assert_eq!(session.view(&limits).unwrap(), fallback);
+}
+
+#[test]
 fn p122_json_stringify_serializes_record_elements_and_lists() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

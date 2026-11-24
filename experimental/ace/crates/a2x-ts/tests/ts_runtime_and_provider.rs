@@ -192,6 +192,60 @@ assert.deepEqual(a2x_rt_snapshot().live_strs, []);
 }
 
 #[test]
+fn checked_widget_json_rebuilds_fields_with_a_checked_dynamic_take() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
+    use ace_core::source::age_component::ComponentScenario;
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_with_scenario;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let compiled = compile_age_package_with_scenario(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: include_str!("../../av/tests/fixtures/age_json_rebuild_122.at").into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario { instances: 1, ops: Vec::new() },
+    ).expect("check the JSON reconstruction fixture");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let symbol = compiled.symbol_of_in("app::main", "rebuild").unwrap();
+    let function = view.functions().iter()
+        .find(|function| function.source_name == symbol).unwrap();
+    let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+    let param = body.locals.iter().find(|local| local.role == "param").unwrap();
+    let script = format!(
+        "import assert from 'node:assert/strict';\n{}\nfunction rebuild({}) {{\n{}\n}}\n{}",
+        ace_a2x_ts::script_widget_runtime_body(),
+        param.emitted_name,
+        body.text.join("\n"),
+        r#"
+const read = raw => {
+  const value = rebuild(a2x_str_lit(raw));
+  return [a2x_str_utf8(value.id), value.keywords.items.map(a2x_str_utf8), value.disabled];
+};
+assert.deepEqual(read('{"id":"目录","keywords":["docs","工作"],"disabled":true}'),
+  ["目录", ["docs", "工作"], true]);
+assert.deepEqual(read('{}'), ["", [], false]);
+assert.throws(() => read('{"id":7}'), error =>
+  error instanceof A2xTrap && error.code === "DynTypeMismatch");
+"#,
+    );
+    let dir = scratch_dir("widget-json-rebuild");
+    let entry = dir.join("rebuild.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn checked_widget_json_stringify_uses_checked_record_fields() {
     use ace_a2x_core::SemanticView;
     use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};

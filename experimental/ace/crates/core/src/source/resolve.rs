@@ -19229,6 +19229,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             {
                 Some(fi) => {
                     let want = self.records[ri].fields[fi].vt;
+                    if self.coll.age_package && v.vt == VT::Dyn && want != VT::Dyn {
+                        v = self.coerce_expected_dynamic(v, want);
+                    }
                     // PLAN-782: an owning Str field promotes a borrowing
                     // string literal exactly like `let s Str = "..."` does
                     // (the owning context constructs, AP-4).

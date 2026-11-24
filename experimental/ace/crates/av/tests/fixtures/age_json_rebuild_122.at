@@ -1,0 +1,27 @@
+type Command {
+    id str
+    keywords List<str>
+    disabled bool
+}
+
+fn rebuild(raw str) Command {
+    let fields = json.parse(raw)
+    return Command {
+        id: if json.has_key(fields, "id") { fields.id } else { "" },
+        keywords: if json.has_key(fields, "keywords") { fields.keywords } else { [] },
+        disabled: if json.has_key(fields, "disabled") { fields.disabled } else { false }
+    }
+}
+
+widget JsonRebuild {
+    msg { Read, Fallback, Reject }
+    model { var result Str = "" }
+    on {
+        .Read -> {
+            .result = json.stringify(rebuild("{\"id\":\"目录\",\"keywords\":[\"docs\",\"工作\"],\"disabled\":true}"))
+        }
+        .Fallback -> { .result = json.stringify(rebuild("{}")) }
+        .Reject -> { .result = json.stringify(rebuild("{\"id\":7}")) }
+    }
+    view { text .result {} }
+}

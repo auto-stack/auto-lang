@@ -13,13 +13,6 @@ impl Cx<'_, '_> {
                 .any(|cap| cap == JSON_CAPABILITY)
     }
 
-    pub(super) fn widget_json_needs_record_shape(&self, mut ty: Ty) -> Result<bool, A2xReject> {
-        while let Ty::List(id) = ty {
-            ty = self.view.list_elem(id)?;
-        }
-        Ok(matches!(ty, Ty::Record(_)))
-    }
-
     pub(super) fn lower_widget_json_expr(
         &mut self,
         id: hir::ExprId,
