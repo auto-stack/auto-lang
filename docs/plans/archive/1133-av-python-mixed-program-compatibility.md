@@ -1,6 +1,7 @@
 ---
 plan_id: PLAN-1133
-status: reviewed
+status: archived
+completion_kind: delivered
 feature_name: "AV/Python 混合程序兼容"
 author: [Codex]
 created_at: 2026-11-24
@@ -39,7 +40,7 @@ affects: [auto-av, auto-a2x, auto-semantics]
 
 ## 4. 需求分析与背景调查
 
-取材基线 `816585732`，仓库背景见 [总览](../specs/overview.md)，行为依据为 [AV Python 互操作](../specs/auto-av/python-interop.md)、[A2PY Python 生态](../specs/auto-a2x/python-ecosystem-integration.md)、[1120](archive/1120-av-generic-list-hof.md)、[1129](archive/1129-ace-python-runtime-float-arguments.md) 及 [已知债务](KNOWN-DEBT-AND-RISKS.md)。`py.rs` 的 `__py_dlen` 和 `__py_chunk_i` 对负整数遗漏符号位，已证帧长度与实值不符。1129 还记录了对象按整数处理的实测与 `use.py` 触发 List 闭包绑定异常，后者的根因待 T-01 上当前树观察受检事实。
+取材基线 `816585732`，仓库背景见 [总览](../../specs/overview.md)，行为依据为 [AV Python 互操作](../../specs/auto-av/python-interop.md)、[A2PY Python 生态](../../specs/auto-a2x/python-ecosystem-integration.md)、[1120](1120-av-generic-list-hof.md)、[1129](1129-ace-python-runtime-float-arguments.md) 及 [已知债务](../KNOWN-DEBT-AND-RISKS.md)。`py.rs` 的 `__py_dlen` 和 `__py_chunk_i` 对负整数遗漏符号位，已证帧长度与实值不符。1129 还记录了对象按整数处理的实测与 `use.py` 触发 List 闭包绑定异常，后者的根因待 T-01 上当前树观察受检事实。
 
 用户授权创建本计划草案，范围为 auto-lang 的三项互操作收尾及同源验收。使用已有 Python 准备和依赖；拟验主体用 builtins 或 Python 标准库。
 
@@ -70,7 +71,7 @@ affects: [auto-av, auto-a2x, auto-semantics]
 | V-03 | T-04 / AC-03 | 同一 Auto List/闭包在有无 `use.py builtins: repr` 时执行，导入版本还运行真实 `repr`；加回调错型和短路对照 | `List<Str>` 输入 `["a", "bb"]` 的映射长度为 `1,2`；两种导入状态下过滤、查找、真假及短路结果一致；错型得到 Auto 回调类型诊断；Python 调用有独立结果 |
 | V-04 | T-02～T-04 / AC-01～AC-03 | 复用 1107/1129 合法对象操作、浮点传递、畸形帧/撤权，以及 1120 普通列表近邻 | 合法用例保原值和求值次数；拒绝仍在约定阶段且无外部副作用 |
 
-V-01～V-03 从 [共享语言语料](../design/testing/ace-feature-organized-autodown-corpus.md) 新增或扩展具名 Case，并在 AV 与 A2PY 运行。冻结并集 `cargo t ace-source ace-semantics ace-lowering ace-abi ace-av ace-python ace-a2x case-av-language-parity case-a2py-language-parity`。若改到帧合同或实际 SDK 编解码，按真实消费面加入 `ace-foreign-contract`、`auto-bindgen` 或 `ace-m2-build`。Windows 适用腿实跑，原依赖重例和基线失败具名记录。起草时均未执行，实测见 §7 和 §9。
+V-01～V-03 从 [共享语言语料](../../design/testing/ace-feature-organized-autodown-corpus.md) 新增或扩展具名 Case，并在 AV 与 A2PY 运行。冻结并集 `cargo t ace-source ace-semantics ace-lowering ace-abi ace-av ace-python ace-a2x case-av-language-parity case-a2py-language-parity`。若改到帧合同或实际 SDK 编解码，按真实消费面加入 `ace-foreign-contract`、`auto-bindgen` 或 `ace-m2-build`。Windows 适用腿实跑，原依赖重例和基线失败具名记录。起草时均未执行，实测见 §7 和 §9。
 
 ## 7. 验收标准
 
@@ -156,6 +157,63 @@ V-04 重放 1120 十一条 List 正负与资源近邻、1107 受检对象和实�
 2026-11-25 · `stage: goal | plan_id: PLAN-1133 | plan_revision: r1 | round: 7 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1133/auto-lang | commit: 8a81fcbb7715fedfc06f01e30776ab809563e40a | next: merge`。
 
 2026-11-25 · `stage: merge | PLAN-1133 r1 | checkpoint: prepared | delivery_candidate: 8a81fcbb7 | gate: awaiting machine availability`。规范差异和依赖身份已核。冻结组配置 SHA-256 `a560d21924cbef243572962499fb7a0eff661b1614767a469118ec3009df8a5f`。分别准备七个 nextest 组（`--prepare-only --debug-tools`）和两个 Case 视图，再用各自清单 `--run-prepared`。每阶段开工先复核进程。首轮等待见计划暂存区 `merge-occupancy.log`，已确认部分阻塞来自其他工作树的真实测试进程。
+
+**冻结原生组**。复审提交 `8a81fcbb7715fedfc06f01e30776ab809563e40a`，依赖 `auto-down@456c86ac886f9781e56f6153ce9aa41cd59e5c8e`，源状态 `347063e0ace97ca6c2b475b75961f0282c6c9bcbcf22b4bcc78fe41d75edbd3d`，配置 SHA-256 `a560d21924cbef243572962499fb7a0eff661b1614767a469118ec3009df8a5f`。阅读全部七个 nextest 调试归档，经 `cargo t ace-source ace-semantics ace-lowering ace-abi ace-av ace-python ace-a2x --prepare-only --debug-tools` 后消费同一 `--run-prepared` 清单。准备 exit 0、整命令 412.402 s（运行器 411.080 s）；运行 exit 1、整命令 279.852 s（运行器 278.015 s）。
+
+| 固定组 | 执行 | PASS | FAIL | 原条件排除 | 发现（s） | nextest 命令含启动和回收（s） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ace-source` | 1035 | 1030 | 5 | 1 | 2.422 | 12.440 |
+| `ace-semantics` | 295 | 295 | 0 | 0 | 12.230 | 16.790 |
+| `ace-lowering` | 9 | 9 | 0 | 0 | 1.757 | 1.755 |
+| `ace-abi` | 369 | 341 | 28 | 0 | 4.339 | 69.932 |
+| `ace-av` | 1757 | 1706 | 51 | 0 | 5.215 | 42.578 |
+| `ace-python` | 12 | 12 | 0 | 0 | 1.906 | 4.047 |
+| `ace-a2x` | 390 | 390 | 0 | 4 | 10.126 | 91.832 |
+| 合计 | 3867 | 3783 | 84 | 5 | | |
+
+原生组无已选未执行项。五项按原 ignore 条件排除：`ace-source` 的 60 秒子进程守卫，以及 `ace-a2x` 的两条 941 inventory 与两条 1116 生成器探针。Windows 的 Linux 腿及 WSL 按用户裁定排除，归专用 Linux 环境。原生清理未独立计时。1133 worker 七格拒绝用例在调试档 3.355 s，三组保留原输入的对象矩阵分别 0.202/0.216/0.226 s，均通过。
+
+`ace-source` 五红为 `text_record_source::{flagship_combination_compiles_and_verifies,generated_atom_carries_the_combination_surface,move_arguments_transfer_whole_roots_not_views,named_ctor_source_order_is_the_written_order,positional_ctor_and_owning_contexts_promote_literals}`，报 `verify.double-move`，与 PLAN-1124 逐名基线及 PLAN-1129 的 5/5 对照吻合。`ace-abi` 的 28 红全部属于 `source_foreign`，与 PLAN-1129 的同组范围、失败族数量和运行时身份基线相符（D-1125-05 等）。`ace-av` 的 51 红包含 PLAN-1132 冻结记录的 46 红模块计数，另 5 个是 PLAN-1124、1129 更早的具名同族红：`av_method_modes::use_after_move_of_method_arg_rejected` 及 `av_method_owned::{v03_flagship_value_thirty,v03_token_microprogram_fifty_seven,v10_method_field_borrow_return_zero_alloc,v10_second_alloc_failure_rolls_back_partially_built_output}`。这五个 TextRecord 用例走未改动的 TextRecord verifier；现象为四个 `verify.double-move` 与一个分配预期 1 实得 2。其余 AV 失败为 `stdlib_asm_972` 13、`stdlib_sys_973` 11、`bstr_1064` 5、`kv_zip_1064` 4、`resource_915` 3、`sys_d01_d06_1064` 3，另 `av_owned_first_case`、`av_owned_recipe`、`av_test_batch`、`component_event_sessions_1106`、`layout`、`probe972`、`v10_layers_972` 各 1。以上组保留 FAIL。
+
+原生清单 `frozen-native-prep/prepared.json` SHA-256 `83987b112bdfe81b4c87fd3498f17a76a34dca037a6a3d7c3e6ae40c388b0261`，结果 `frozen-native-run/results.json` SHA-256 `8980e9105e847fe74458dd5caadc40ee6c96914dcf66e42daa4923977b158c69`。置于计划暂存区，合并清理前折叠到本节。
+
+**冻结 Case 视图**。执行 `cargo t case-av-language-parity case-a2py-language-parity --prepare-only` 后消费同一 `--run-prepared` 清单，准备 exit 0、整命令 3.618 s（运行器 3.257 s），运行 exit 1、整命令 154.367 s（运行器 152.966 s）。两视图使用预建 debug AV/A2PY worker 和 provider。同一冻结源状态及固定组配置见原生收据。两个短路径 `tmcase-*` 运行目录的 artifact-copy 收据均记 `runtime_cleanup_complete=true`，现场也复核了原路径已不存在。运行清理计入外层测试命令，未独立计时。
+
+| Case 视图 | 执行 | PASS | FAIL | ERROR | SKIP | 其他视图 NOT_RUN | 发现（s） | 执行（s） |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `case-av-language-parity` | 585 | 581 | 2 | 2 | 161 | 218 | 1.238 | 87.282 |
+| `case-a2py-language-parity` | 32 | 32 | 0 | 0 | 0 | 932 | 1.287 | 54.771 |
+
+AV 运行 exit 2，四项与 PLAN-1132 同名。两条 FAIL 为 `av.parity.1082.empty-array-rejects`（期望错误完成，实得正常完成）及 `av.parity.1084.boxed-nil-arithmetic-script-catch`（期望正常完成，实得 `av.trap.dyn-type`）。两条 ERROR 为 `py.slicing.1127.numpy-torch`（外部调用超窗）和 `py.float-args.1129.torch-lr-computed`（console 准备超窗），同为 `av.resource.execution-wall`。四项仍按 FAIL/ERROR 原样保留，见 D-1129-04、D-1129-12、D-1132-BASELINE-REDS。A2PY 在按 check 选择时 Case 父进程因其他视图 NOT_RUN 返回 1，固定位按实际选中检查判定为 PASS。
+
+| 新 Case（`py.mixed.1133.*`） | AV 调试（s） | A2PY 调试（s） |
+| --- | ---: | ---: |
+| signed-int | 1.008 | 1.348 |
+| explicit-extraction | 1.004 | 1.446 |
+| list-pure | 1.395 | 1.309 |
+| list-mixed | 1.317 | 1.382 |
+| object-local | 1.036 | 同源 worker |
+| object-attribute | 1.071 | 同源 worker |
+| object-call | 1.192 | 同源 worker |
+| object-chain | 1.954 | 同源 worker |
+| object-keyword | 1.013 | 同源 worker |
+| list-wrong-pure | 1.024 | 同源 worker |
+| list-wrong-mixed | 1.060 | 同源 worker |
+
+15 条 Case 检查均通过。表中七条 A2PY 拒绝输入由 `ace-a2x` 的真实 worker 用例执行，响应带具名源诊断且没有生成目录。
+
+冻结阶段依次等待 1983.994 / 170.573 / 0.152 / 268.599 s，合计 2423.318 s。等待跨工作树测试和编译释放机器，含 AutoUI 116、114 及 1068；各阶段启动前复核活动进程，未与这些任务并行启动。Case 清单 `frozen-case-prep/prepared.json` SHA-256 `df36ca4306b4a47bc54112120bda54f9e6e9c6ea900cee2eb935977bc864e381`，结果 `frozen-case-run/results.json` SHA-256 `a71345cfd4b42d80f2ee1df3837bcb3d1360e6479f1a3dc2608ff7b0aa6ecdb3`，等待日志 SHA-256 `d0a44c949d409aebd67622c01b38f5c05d90bce042c41457b0de8b7d09ddeffd`。原始 runner 门为非零，冻结门以已归因存量红和实际通过的新增验收收口。
+
+**`landed`、`canonical_verified`**。交付提交 `051dc323700367904e42debdd718366ca0eece11` 从 `46a8efd6a6238e057cb75fc38ccf45c3c203955b` 经 `git merge --ff-only plan-1133-dev` 合入 master。变基 `git range-diff` 两条全等，`da08778eb` → `614aeabf2`，`8a81fcbb7` → `051dc3237`。已运行输入和规范与冻结提交零差异，差异仅为主检出的 ROS2 设计/计划与 1133 复审簿记。两仓工作树清洁且 `wt-guard.ps1` 通过。
+
+- `docs/specs/auto-av/python-interop.md`，SHA-256 `2a05b647991377b04023a889d6ef313eadf5af2b5578a99db5e82ef30b0fe989`。
+- `docs/specs/auto-a2x/python-ecosystem-integration.md`，SHA-256 `d3471abdbadd3193162d1038d91ef3203dc62bdaa85abd84905f6007c34a74c1`。
+- 同一 Spec diff Git 哈希 `e65358fe5f2d1040b2a7f3d0734f1049d848868d`。应用索引由规范源派生，未写索引或旧 ledger。
+
+主检出的 `language.suite.ad` 用冻结 debug 工具按真实 Case 入口执行冒烟。运行时负整数位置及命名实参（AV/A2PY）、Python 局部对象拒绝（AV）、带导入 List 闭包及真实 Python 值（AV/A2PY）合计 5/5。三个整命令 4.311 / 2.864 / 4.193 s，沿用冻结工具无单独准备，等待 AutoUI 116 项目探针释放 12.475 s。发现及清理包含在上述墙钟，未单独计时。定向 Case 父进程 exit 1 由未选中的条目产生；已选中断言全为 PASS，无加载错误。
+主检出冒烟收据 SHA-256 `f1a17fd059a1348c34982882f6a145b8c16c18912c366b1e35188e8184233ee2`。
+
+**`archived`**。以 `git mv` 归档到 `docs/plans/archive/1133-av-python-mixed-program-compatibility.md`，标记 `status: archived` 和 `completion_kind: delivered`。复核 T-01～05、AC-01～04 的收据，T-06/AC-05 待下节完成清理，归档目录下的相对引用核对通过。D-1129-01、D-1129-08、D-1129-09 根据本计划验证关闭。
 
 ## 10. 待澄清事项
 

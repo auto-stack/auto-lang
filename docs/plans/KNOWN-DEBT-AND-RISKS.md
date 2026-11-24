@@ -5083,7 +5083,9 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 - **关闭条件**：dense mir 全链产出 ABC + gen-next 全树 S 单包编译通过 + 上述组原样绿。
 - **登记**：2026-11-23，PLAN-1054 work 阶段，owner=下一会话 work（handoff 轮 60-61 全文）。
 
-## D-1129-01 — AV 上程序算出的负 `int` 实参生成畸形帧，派发前失败（OPEN，2026-11-24 PLAN-1129 修复轮 1 探针发现，早于本计划）
+## D-1129-01 — AV 上程序算出的负 `int` 实参生成畸形帧，派发前失败（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 修复轮 1 探针发现，早于本计划）
+
+- **关闭记录**：[PLAN-1133](archive/1133-av-python-mixed-program-compatibility.md) §7/§9。实际位置与命名 payload 按渲染后的字节数入帧，包含 i32 最小值。双端符号用例及 AV 真实派发通过。
 
 - **现象**：AV 上，Python 调用的 `int` 实参只要在运行时为负，运行就以 `foreign.frame: p967.frame/2 rejected: payload not LF-terminated` 结束，Python 未被调用。与由哪种表达式得出负数无关：`var a = 1`、`var b = 2`、`repr(a - b)`，返回负数的函数，先绑定到局部变量，一元负号 `repr(-n)`，结果为 -10 或 i32 最小值，全部相同。非负的运行时整数与负整数字面量（`repr(-3)`）正常。A2PY 传递负数本身。
 - **根因**：冻结 helper `__py_dlen`（`experimental/ace/crates/core/src/source/py.rs`）只数非负值的十进制位数；`__py_chunk_i` 用它声明 payload 长度，而 `$n` 渲染出 `-3`（2 字节），声明比实际少一位。1026 的注释假设帧线路只携带非负 i32；1107 放行运行时整数实参后该假设不再成立。PLAN-1129 没有改这两个 helper。
@@ -5115,14 +5117,18 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 
 `a2x_py_text` 在 `PY_OBJECT_HELPERS`，其内容哈希只在工程入口（m2-build 的 `python-object-runtime` 轴）进入身份；worker 的 `run-py` 身份只含运行时正文哈希（运行时每次重新发射）。对象 helper 单独变化时 worker 一侧没有身份轴。PLAN-1129 两个 helper 同时变化且正文哈希已变，不受影响。owner=A2PY 运行时身份；关闭条件=worker 侧为对象 helper 建立独立身份轴，或 owner 明文接受「worker 每次重新发射运行时，故不需要缓存身份」并写入规范。
 
-## D-1129-08 — 带 `use.py` 的程序里，带闭包实参的列表高阶调用在 bind 阶段失败（OPEN，2026-11-24 PLAN-1129 复审 r3 探针发现，早于本计划）
+## D-1129-08 — 带 `use.py` 的程序里，带闭包实参的列表高阶调用在 bind 阶段失败（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 复审 r3 探针发现，早于本计划）
+
+- **关闭记录**：[PLAN-1133](archive/1133-av-python-mixed-program-compatibility.md) §7/§9。闭包局部索引与外层 Python 对象事实隔离，真实捕获按闭包槽重映射。两个后端的 map/filter/find/any/all 与短路用例通过，含 List<int> 对照。
 
 - **现象**：不带 `use.py` 时，`let xs = ["a", "bb"]` 加 `xs.all((s Str) => s.len() > 0)` 在 AV 上正常输出。加上 `use.py builtins: repr` 后同一写法在 bind 阶段失败：`xs.all(…)`、`xs.filter(…)` 报 `source.py-domain: this operator on a Python object is outside the v1 op set (add/sub/mul/truediv)`，接着报「`all`/`filter` expects a callback … returning bool」，也就是闭包体里的比较被当成了对 Python 对象的运算；`xs.map((s Str) => s.len())` 在 A2PY 上报 `verify.type-mismatch: expr e2: param 0 (i32) does not match eval_args[0] (Str)`。AV 对 `all` 给出同样的 bind 诊断。
 - **根因**：没有确立。PLAN-1129 没有改解析器里处理闭包与 Python 对象的代码。
 - **owner**：py 车道前门与 1120 列表高阶调用的交互。
 - **关闭条件**：带 `use.py` 的程序里，`map/filter/find/any/all` 的闭包实参在两端的结果与不带 `use.py` 时相同，或前门给出原因准确的具名拒绝。
 
-## D-1129-09 — 对 Python 对象取负被前门放行并按 i32 处理（OPEN，2026-11-24 PLAN-1129 复审 r3 探针发现，早于本计划）
+## D-1129-09 — 对 Python 对象取负被前门放行并按 i32 处理（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 复审 r3 探针发现，早于本计划）
+
+- **关闭记录**：[PLAN-1133](archive/1133-av-python-mixed-program-compatibility.md) §7/§9。两端共享绑定层对对象一元负号报 source.py-domain，指出先提取 Auto 数值。合法转换、原对象输入矩阵、两端源位置，以及负例的 AV 零派发和 A2PY 零发射均有验证。
 
 - **现象**：`var o = complex(0.25d, 0.0d)` 时 `repr(-o.real)` 原生得 `-0.25`；AV 上以 `foreign.frame: p967.frame/2 rejected: payload not LF-terminated` 失败，A2PY 上得 `0`。不跨界的 `print(-r)`（`r = sqrt(0.25d)`）在 AV 上打印句柄的相反数（实测 `-2`），A2PY 报 `a2x.unsupported-expr`。`repr(-o)`（复数）在 A2PY 上以未归类的 `TypeError: int() argument must be … not 'complex'` 退出 1。先提取再取负是对的：`repr(-sqrt(0.25d).to(double))` 得 `-0.5`。
 - **根因**：解析器只对数值操作数做带类型的一元负号，其余操作数回退为 i32 且不拒绝（`experimental/ace/crates/core/src/source/resolve.rs` 的 `Task::UnaryOut`，来自 `a505011bd7`）。Python 对象是 i32 形状的句柄，所以 AV 读到的是句柄本身；A2PY 的 `NegI32` 发射 `a2x_neg(对象)`，即 `-int(对象)`。
