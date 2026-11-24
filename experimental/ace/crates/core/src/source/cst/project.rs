@@ -5561,21 +5561,52 @@ impl<'a> Engine<'a> {
                         if !is_field {
                             continue;
                         }
-                        let Some(ty_node) = self.cx.field_child(field, "ty") else {
-                            // 视图数据字段（无类型列表字面量）——store 场合同样只读。
-                            continue;
-                        };
-                        let ty_leaf = self
-                            .cx
-                            .children(ty_node)
-                            .into_iter()
-                            .find(|&c| self.cx.tree.node(c).flags & FLAG_TRIVIA == 0)
-                            .unwrap_or(ty_node);
                         let init_node = self
                             .cx
                             .field_child(field, "init")
                             .expect("store model field init");
-                        let init = self.project_expr_sync(init_node);
+                        // PLAN-116（U05 030 真语料，R-04b）：store 的**无类型列表
+                        // 字面量**字段（`var playlist = []`）投影为可变集合字段，
+                        // 元素型沿用 117 round-20 的 `List(Dyn)` 缺省——030 既读又
+                        // 写这类字段（`.playlist = data.entries ?? []`），旧的"只读
+                        // view-data"跳过会把它变成 undeclared field。
+                        //
+                        let untyped_empty_list = self.cx.field_child(field, "ty").is_none()
+                            && self.cx.spelling(init_node).trim() == "[]";
+                        // 先定型（无类型的其余形态在这里就跳过），再投影初值——
+                        // 无类型初值是 view-data 文本节点，project_expr_sync 不承载。
+                        let field_ty = match self.cx.field_child(field, "ty") {
+                            Some(ty_node) => {
+                                let ty_leaf = self
+                                    .cx
+                                    .children(ty_node)
+                                    .into_iter()
+                                    .find(|&c| self.cx.tree.node(c).flags & FLAG_TRIVIA == 0)
+                                    .unwrap_or(ty_node);
+                                Some((
+                                    self.cx.spelling(ty_leaf),
+                                    self.cx.span_of(ty_leaf),
+                                    self.cx
+                                        .field_child(ty_node, "generic")
+                                        .map(|generic| self.project_generic_ty(generic)),
+                                ))
+                            }
+                            None if untyped_empty_list => {
+                                ("List".to_string(), self.cx.span_of(field), None).into()
+                            }
+                            None => None,
+                        };
+                        let Some((ty, ty_span, collection_type)) = field_ty else {
+                            continue;
+                        };
+                        let init = if untyped_empty_list {
+                            crate::source::ast::Expr {
+                                kind: crate::source::ast::ExprKind::ArrayLit(Vec::new()),
+                                span: self.cx.span_of(init_node),
+                            }
+                        } else {
+                            self.project_expr_sync(init_node)
+                        };
                         let mutable = self
                             .cx
                             .field_child(field, "kw")
@@ -5587,9 +5618,9 @@ impl<'a> Engine<'a> {
                             .expect("store model field name");
                         fields.push(crate::source::age_component::ComponentField {
                             name: self.cx.spelling(name_leaf),
-                            ty: self.cx.spelling(ty_leaf),
-                            ty_span: self.cx.span_of(ty_leaf),
-                            collection_type: self.cx.field_child(ty_node, "generic").map(|generic| self.project_generic_ty(generic)),
+                            ty,
+                            ty_span,
+                            collection_type,
                             init,
                             mutable,
                             span: self.cx.span_of(field),
