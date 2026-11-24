@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `d497cc3cb` 固定 `main.at` 为 source id 0，并将成功消息限定为 boot 验证。用本树同源 `output-control-gen1` 对真实 `gen-next` 做负控，外层设置取消及 worksheet 两变量。第一次 2.025739 s 到期，exit 1、`gen-next.compile`。重用同一目录得到 exit 1、`gen-next.output`，无 `gen2.manifest`。旧预备包因源码指纹失配在更早的 `gen-next.preparation` 拒绝。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | `collection-gen1-r1` 由 1068 `747475b39` 同源重备，boot 1957214666。已启动第五次真实 Gen1 全树重放 `collection-gen2-r1`。局部证据已关闭宽整数跨页和原样 `std/bytes` AV 执行，分别有真实返回 42。旧全树所用源码修订未包含这两处新增修复。
 
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | PLAN-1068 `747475b39` 完成 `List.set` 定型与 MIR，回归共 116 例。用原样 `atom_data.at`（66,576 B）和 `std/bytes` 组成 3 模块工程，越过 `errs.set(0, 6)`，出类型报告（101.911 s，exit 0）。`collection-gen1-r1` 正重备同源码的实际 Gen1，后续复跑全树。仍未交付 Gen2/Gen3。
