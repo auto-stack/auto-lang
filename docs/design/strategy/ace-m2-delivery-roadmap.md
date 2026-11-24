@@ -1,6 +1,8 @@
 # ACE M2执行路线：完整语言到全部产品替换
 
-2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，正式 W2 由 [1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交付，1074 消费 W2。AGE 领域来源见[AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费)。1068 接收正式证据并执行最终三端验收。 普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
+2026-11-24，AutoUI U04–U06 的 17 项中已归档 7 项，剩余 10 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。117 已双端交付归档，118 已接其正式版本，继续 Paint 的 list.join 和画布验收；112 按裁定走原样 025 的 VM 桌面验收。116 仍阻塞，先按 117 后基线复测原样 AV 包。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
+
+[983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。982 整包继续执行，图形 CLI 按所用宿主和工程接口联验。
 
 ## 2026-11-19 · 先行AV完整语言路线
 
@@ -12,7 +14,7 @@
 
 ## 2026-11-19 · AutoMan UI 双端与 C 导出
 
-[982](../../plans/982-ace-m2-man-gen.md) 优先交 `auto gen` / `auto build` / `auto run` 的真实 Vue Web（含 A2TS/JS）和 A2R/Iced 工程，分别与 [1072](../../plans/1072-autoui-vue-web.md) 和 [1074](../../plans/1074-autoui-w3-a2r.md) 对接。1071 的 VM/AV 入口按所用实际接口交接。C 输出只排 CMake 与 Ninja，IAR/GHS 延期。A2Ark/A2Jet Demo 留历史，产品支持待 v0.7 或 v0.8 重新规划。Tauri 走 1073 独立交付。985/986/987 按此消费，A 已签阶段来源保持。
+[982](../../plans/982-ace-m2-man-gen.md) 优先交 `auto gen` / `auto build` / `auto run` 的真实 Vue Web（含 A2TS/JS）和 A2R/Iced 工程，分别与 [1072](../../plans/archive/1072-autoui-vue-web.md) 和 [1074](../../plans/1074-autoui-w3-a2r.md) 对接。1071 的 VM/AV 入口按所用实际接口交接。C 输出只排 CMake 与 Ninja，IAR/GHS 延期。A2Ark/A2Jet Demo 留历史，产品支持待 v0.7 或 v0.8 重新规划。Tauri 走 1073 独立交付。985/986/987 按此消费，A 已签阶段来源保持。
 
 ## 配置文档求值的B承接与第二批顺序（2026-11-17，当前）
 
@@ -23,8 +25,8 @@
 | 首批三实施位 | 971/B工具、977/B REVERSE、1067 AC异步 | 三者按各自全合同独立final→合入归档；不等985/B最终 |
 | 第二批三实施位 | **982/B、1066/B、1030** | CONFIG在982内首先补真实全链，I/V→独立R→原T-06 CONFIG phase fold正式交IF-982-CONFIG-ACE；随后本包EXEC/TEMPLATE/目标/EXPORT/DEVSDK与全包收口。1066/1030依已交来源可提前占空位，不必人为等首批全齐 |
 | 研究并行 | 1038原六go/no-go/保留决定可按资源并行 | 可整包交研究结果，但不冒第三个产品实施位；不为配置再新立研究/能力Plan |
-| UI/AGE | 980/981基础与EVENT-B→1071与AutoUI104–108完整AV/W1→1097图形AC/W2→1074公共A2R/W3 | CONFIG能力不等待这些整波；原业务图形三波规则保持。非图形982/983生成服务或1066编译门不一律拖到W3 |
-| 产品汇合 | 983 CONSUMERS等982/EXEC＋980/WEB；984各产品等原CLI/构建接口，OS064在三UI波后→984/985 B候选→986安装默认→987退役 | 下游不反等985/B最终才开始，也不反卡982 CONFIG。985按已交来源滚动接收，全部required齐才最终签 |
+| UI/AGE | 980/981 基础与 EVENT-B→1071 适用交付及 [AutoUI U02–U06 原例](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 完整 AV/W1→1097 AC/W2→1074 A2R/W3 | 982 配置/非图形目标、Web 服务及 1066 编译门按各自实际接口推进。 |
+| 产品汇合 | [983 CONSUMERS](../../plans/archive/983-ace-m2-web.md) 已接 982/EXEC＋980/WEB 并归档；984 各产品接实际 CLI/构建/Web 接口，OS064 在完整 UI 三波后交 984/985 B 候选→986→987 | 985 按正式来源滚动接收并核齐原 required。见 [当前 UI 与 Web 交接](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。 |
 
 982 CONFIG除M2A-08和已交基础外无新整包外部等待；982整包仍需971工具、977逆向等原批次接口。语言能力扩充写在982合同的实际改面/Case/AC/SD内，不以“新语言能力应另有人做”留下无owner，也不能因这次承接就把原CLI/目标验收缩成一个pac示例。所有计划的实施启动仍须后续用户指令，本次不创建/恢复工作目标。
 

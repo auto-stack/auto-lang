@@ -1,6 +1,6 @@
 # ASE M0：AutoScape 最小原型实施路线
 
-> 2026-11-20 · r5 · 1020–1023 已归档，[PLAN-1106](../../plans/archive/1106-ase-incremental-event-sessions-and-replay-audit-repair.md) 已修复历史重放并闭合 M0 的增量会话与释放子门。M0 后继为 [PLAN-1109 原生 Clock 页签生命周期](../../plans/archive/1109-ase-clock-tab-lifecycle.md)，已完成原生窗口和生命周期验收。
+> 2026-11-23 · r9 · 1111/1112 的本地 Todo 服务和原生持久化、1118/1119 的七区外壳和 HTTPS 只读访问均已归档。下一实施入口为 [1128 AutoScape 原生 Gallery 首批整合](../../plans/1128-autoscape-native-gallery-first-integration.md)。[AGE 1099](../../plans/1099-age-av-mixed-showcase.md) 可并行推进；混合样例等其接口正式交付后再接入。实施顺序见 §4.2。
 > 上位：[Design31](../31-autoscape-autoweb.md)、[原生 Gallery 设计](autoscape-native-gallery.md)。各 Plan §5–8 为任务/验收权威，本路线只组织依赖与完成边界。
 
 ## 1. 命名与范围
@@ -32,16 +32,21 @@
 
 M0 不切换现有 Gallery 默认入口，不启动专用 HTTP 服务，不修改旧演示业务以制造可比收益。单原生验证宿主可由 Rust/Iced 提供控制按钮，但子应用文字/计数业务必须来自普通 Auto 源与 ACE，不能由 Rust 或旧 VM 代算。这里是验证工具，尚非完整 AutoUI 编写的浏览器产品。
 
-## 3. M0 与首个后继 Plan
+## 3. M0 与后继计划
 
-| Plan | 独立交付 | 现在可进入的范围 | 进入实施的真实前置 |
+| Plan | 独立交付 | 当前状态 | 后继消费与进入条件 |
 |---|---|---|---|
 | [1020：基线与接口就绪调查](../../plans/archive/1020-ase-m0-baseline-and-interface-readiness.md) | 历史 Gallery 路径/实测与接口调查 | 已归档8/8，不重开 | 旧版本基线只证明当时结果；未来性能对照另测适用版本 |
 | [1021：Resolver 与无窗口 AV](../../plans/archive/1021-ase-m0-resolver-and-headless-av.md) | 两身份解析、真实AV冷执行、拒绝与编辑恢复 | 已归档9/9，不重做 | 后续在专属树消费当前ACE时，定向复验现有完整`cargo t ase-m0`；由1022/T-01负责，不回写1021完成记录 |
 | [1022：文字浏览器与公共嵌入](../../plans/archive/1022-ase-m0-text-browser-and-embedding.md) | Node A/B文字、同宿主frame切换/关闭，1021当前兼容复验 | 已归档9/9，保持交付身份 | 实际消费Spec与收据可复用，未承诺页内业务增量执行 |
 | [1023：交互会话与M0验收](../../plans/archive/1023-ase-m0-interactive-sessions-and-acceptance.md) | 双应用对象、3/7行为、同app隔离、代次/限额/关闭与UI差量 | 已归档10/10，原收据及更正保留 | 增量执行与状态根释放子门以1106证据为准 |
-| [1106：真实增量事件与验收修复](../../plans/archive/1106-ase-incremental-event-sessions-and-replay-audit-repair.md) | 保留受检程序/模型、仅执行新handler、执行层反例与闭合收据 | 已交付（2026-11-20 归档） | 交付、冻结组与预存红详见归档 §9；1023 子门按证据恢复 |
-| [1109：原生 Clock 页签生命周期](../../plans/archive/1109-ase-clock-tab-lifecycle.md) | 原生同窗 Clock＋Counter，隐藏停更、切回校时、关闭撤销 | 已交付 | [可见页签定时规范](../../specs/ase/visible-tab-timers.md)记录单槽唤醒、真实 AV 派发及关闭释放 |
+| [1106：真实增量事件与验收修复](../../plans/archive/1106-ase-incremental-event-sessions-and-replay-audit-repair.md) | 保留受检程序/模型、仅执行新handler、执行层反例与闭合收据 | 已归档 10/10（2026-11-20） | 交付、冻结组与预存红详见归档 §9；1023 子门按证据恢复 |
+| [1109：原生 Clock 页签生命周期](../../plans/archive/1109-ase-clock-tab-lifecycle.md) | 原生同窗 Clock＋Counter，隐藏停更、切回校时、关闭撤销 | 已归档 7/7（2026-11-20） | [可见页签定时规范](../../specs/ase/visible-tab-timers.md)记录单槽唤醒、真实 AV 派发及关闭释放 |
+| [1111：本地 Todo 服务绑定](../../plans/archive/1111-ase-local-todo-service.md) | 无窗口、真实 013 后端，typed 调用、按需激活、租约与零 demo listener | 已归档 7/7（2026-11-23） | [本地绑定规范](../../specs/ase/local-service-binding.md)记录 Realm 复用、首次请求激活和末租约回收 |
+| [1112：原生 Todo 页签与持久化](../../plans/archive/1112-ase-native-todo-and-persistence.md) | 同源原生 013、真实重启恢复、可比的 Gallery 成本数据 | 已归档 8/8（2026-11-23） | [原生 Todo 持久化规范](../../specs/ase/native-todo-persistence.md)记录独立验证窗口中的真实输入、共享 Store、typed 完成和显式数据根 |
+| [1118：本地浏览器七区外壳](../../plans/archive/1118-autoscape-native-browser-shell.md) | Windows 真窗用 Counter、Clock、Gallery 验地址栏、历史、收藏及导航生命周期 | 已归档 8/8（2026-11-22） | [本地浏览器外壳规范](../../specs/ase/local-browser-shell.md)记录公共导航、取消和视口；真窗自动面已验，物理输入和真人走查按原收据 |
+| [1119：HTTPS 只读访问](../../plans/archive/1119-autoweb-https-readonly-navigation.md) | 真实 HTTPS 与 `autoweb://`、部署描述、原生 AutoDown 文档、条件缓存及取消 | 已归档 8/8（2026-11-23） | [HTTPS 只读导航规范](../../specs/ase/autoweb-https-readonly.md)记录 Windows TLS、只读准入、`304` 复验和取消边界。远程制品与业务服务按后继合同 |
+| [1128：AutoScape 原生 Gallery 首批整合](../../plans/1128-autoscape-native-gallery-first-integration.md) | 七区同窗打开原 013 Todo、按需装载、持久化和真实教程/源码版本核验 | 草案 0/8 | 复用 1112 原生 Todo、1118/1119 外壳。T-01 核实际包视图与原生输入接缝；1099 可并行 |
 
 ASE 原型计划正文由语言仓持有，UI 宿主实现归 AutoUI，实验样例在语言仓实验 workspace。AutoOS 桌面、安装与原 Gallery 产品接线由后续产品计划在主责仓登记。
 
@@ -61,15 +66,20 @@ ASE 原型计划正文由语言仓持有，UI 宿主实现归 AutoUI，实验样
 | 980/MIN-A-UI、1023、1106 | `NodeDesktopBridge`、`ui_open/ui_apply_*/ui_poll_event/ui_close`、typed 队列、选中车道和真实 AV 增量会话 | 1109 验显式定时事件、可见代次和撤销；沿用选中车道与执行层观察 |
 | 968、970 | 公共调度/取消、`ace_session_create/op`与单owner、变量携带/关闭 | 970参考宿主限scalar int/bool、携带与恢复有具体机制，不证明任意Node对象图或UI会话已接入 |
 | 981/980 当前事件消费 | 无参与已交载荷支持以正式 Spec 和源码为准 | M0 Counter 用 Inc/Dec/Reset；1109 的整数 Tick 走真实 typed 派发，接线已在原生窗和 AV 审计验证 |
+| [AutoUI 105 归档](../../../../auto-ui/docs/plans/archived/105-autoui-u03-local-interactive-apps-av-vue.md)、1112 | 105 验了原 013 装载和 `ToggleAll`；1112 r2 补齐共享 Store、原生交互及本地 typed 回传 | 1128 消费 1112 落地后的真实包宿主和原生输入，验证七区入口 |
+| 1118、1119 | 本地七区导航及只读 HTTPS AutoDown 已交。网络结果按页签和代次提交，缓存限当前会话 | 1128 接入 Todo、目录与真实教程/源码。远程执行、认证和服务调用保留各自进入条件 |
 
 ### 4.2 现在的实施排序
 
 | 上游前沿 | ASE 排程 | 不新增的等待 |
 |---|---|---|
 | 1020–1023 和 1106 已交 | 双 Counter 原型与执行层审计作为后继基线 | 原 M0 验收收据按适用版本复用 |
-| 1109，M0 后首个 Gallery 切片 | T-01 先证定时样本→真实 AV handler→frame；再做可见代次、取消、切回校时、资源与真窗验证 | 可基于当前 ACE/AGE AV 开始；完整 M2、AC/A2R、混合图形及 AutoUI PLAN-105 全部完成均非前置 |
-| AutoUI PLAN-105 在途 | 保持 012 原应用与通用语言/计时接缝的主责。1109 若需要其特定接口，认领消费并固定实际落地版本 | 仅有缺口的任务等待该接口 |
-| Clock 之后 | 按 Gallery 路线接 Todo/Notes 的绑定和持久化，再验混合应用嵌入与完整产品扩面 | 各应用按实际用到的 AV、服务、图形或产品证明另立 Plan |
+| 1109 已交 | 原生 Clock 定时、可见代次、切回校时和释放已验，结束 ASG-09 的 Clock 子项 | 自动真窗证据已落，物理前台/真人档沿原收据 |
+| 1118 → 1119 已完成 | 七区外壳正式交付后完成 HTTPS 只读导航，保留相同地址栏、历史、收藏和内容区 | 对应归档和已验规范作为后继起点 |
+| 1111 → 1112 已完成 | 013 服务绑定、共享 Realm、原生 Todo 与真实重启恢复均已验收 | 1128 沿已交包视口、原生输入和数据根合同整合 |
+| 1128/T-01 | 在七区窗口先证原 013 的真实包视图及本地完成回传，随后接三项目录、懒装载和教程/源码身份 | 消费已交 ACE AV、AGE/AutoUI 与 ASE 宿主接口。无需等待 1099、完整 M2 或 AutoOS 默认入口切换 |
+| AGE 1099 | 草案 0/5，可与 1128 独立并行推进 | 混合样例在 1099 正式交付适用的图形组合、输入和生命周期接口后另行接入 |
+| Gallery 与浏览器后继 | 全目录、默认入口及远程制品/服务按各自合同进入 | 1128 验首批本地样例，混合样例和远程能力各按对应验收 |
 
 图示只标关键交接，不省略上游原有依赖：
 
@@ -78,9 +88,16 @@ flowchart TD
     H[1020–1023 原生双 Counter 基线] --> D[1106 增量执行与状态释放 已交付]
     D --> C[1109 原生 Clock 页签已交付]
     U[980/981 已交 AV 与 UI 接缝] --> C
-    B[AutoUI 105 通用接口] -. 有实际缺口时按接口交接 .-> C
-    C --> T[Todo / Notes 服务与持久化 验证候选]
-    T --> A[混合应用与 Gallery 产品扩面]
+    C --> T[1111 本地 Todo 绑定 已归档]
+    C --> L[1118 本地浏览器外壳 已归档]
+    L --> N[1119 HTTPS 只读访问 已归档]
+    B[AutoUI 105 已交 013 AV 基础] --> P[1112 原生 Todo 与持久化 已归档]
+    T --> P
+    S[973/1064 AV 存储接缝] --> P
+    N --> Q[1128 原生 Gallery 首批整合 草案]
+    P --> Q
+    G[AGE 1099 混合场景 可并行] --> M[接口交付后接入混合样例]
+    Q --> M
 ```
 
 没有“ASE 全部完成→ACE/AGE 才验收”的反向依赖。需要的最小公共能力在原967–981中交付，本批只实现消费适配和验证工具；发现需要扩展上游语义时修订原owner合同，不能在ASE复制实现。冻结已审分支仅在原合同允许时供准备，正式验收仍取已落地来源，不能借新集成分支跳过门。
@@ -99,6 +116,8 @@ flowchart TD
 
 1109 已交付前台定时事件。验收同时对账时间唤醒、可见代次、真实 AV handler、frame 差量和资源释放。切回产生一条新的校时事件，隐藏时的旧工作没有业务或显示效果。采用 012 的数字时钟行为作为样例来源，原项目的完整 AV/A2Vue 迁移继续由 AutoUI PLAN-105 负责。标准为 [1109 §5–8](../../plans/archive/1109-ase-clock-tab-lifecycle.md)。
 
+013 Todo 的原后端为内存服务。1111 已验证本地绑定与服务生命周期；1112 使用同一业务交付原生 Store、视图及显式持久根。1128 验证七区入口的按需装载与重启恢复。性能对照按实际可比业务和拓扑计数，耐久写入成本单列。
+
 ## 6. M0 的完成与后续边界
 
 | 门 | 最低实际结果 | 现值与关闭责任 |
@@ -111,12 +130,12 @@ flowchart TD
 
 1106 已关闭以上待修子门并落地相关规范。真人鼠标/键盘、完整 IME/DPI 等仍以原收据的待验证与排除范围为准。
 
-Clock 计时恢复进入 M0 后的 PLAN-1109，只覆盖 Gallery ASG-09 的 Clock 子项。Todo/Notes 服务与持久化、AutoDown 教程、全量 Gallery、2D/3D 混合、Native/RQ 发行、网络代码与沙箱继续按上位设计及实际接口排程。
+1109 已交付 ASG-09 的 Clock 子项，1111/1112 已交付 Todo 本地服务与持久化，1118/1119 已交付本地浏览器外壳和 HTTPS 只读访问。1128 承接首批本地整合和 ASG-11 的 Todo 教程/源码版本对应。全量 Gallery、混合样例、Native/RQ 发行与远程应用依对应计划扩展。
 
 M0测量报告分阶段编译/初始化/首交互、进程/线程/listener、资源与关闭走势，不预设无依据的速度倍数。新样例与复杂旧demo不可直接作总体提速对照；只比较相同业务的有效格。自动注入和人工原生输入分别记录，未执行/缺环境/pending不算PASS。
 
 ## 7. 本轮交付与下一动作
 
-PLAN-1111 已交付 Windows x64 的 013 Todo 本地服务绑定和租约。 同 Realm 共享一个受检 AV 实例，最后租约释放后回到原种子。 本地执行验证了 20 轮回收及零 demo listener/子进程。 [绑定规范](../../specs/ase/local-service-binding.md)和[交付记录](../../plans/archive/1111-ase-local-todo-service.md)供 PLAN-1112 接真实前端和持久化。
+2026-11-12 r1 建路线，11-17 r2 刷新 M2-A 接口，11-19 的 1022/1023 形成可视交互原型；r3 增加 1106 修复计划，保留 1023 归档及验收更正。2026-11-20 r4–r7 依次记录 1106 落地、1109 交付，并登记 1111/1112、1118/1119。2026-11-23 r8 同步 1118/1119 归档，r9 同步 1111/1112 归档并登记 1128。
 
-2026-11-12 r1 建路线，11-17 r2 刷新 M2-A 接口，11-19 的 1022/1023 形成可视交互原型；r3 增加 1106 修复计划，保留 1023 归档及验收更正。2026-11-20 r4 记录 1106 落地并登记 1109。r5 记录 1109 的实际交付和独立复审。ASG-09 的其余子项按上位 Gallery 合同验收。
+本地 Gallery 的下一入口为 1128/T-01。1099 可并行推进；混合样例的 Gallery 接线等 1099 正式接口验收后进入。1128 当前仅起草。

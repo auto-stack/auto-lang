@@ -1,18 +1,20 @@
 # AGE M2三路线统一strategy
 
-2026-11-19，W1 按 1071 原子面和 AutoUI 104–108 剩余 AV 分母验齐，1097 交完整 W2，1074 消费 W2。AGE 逐域交付见下表。1068 接收正式证据并执行最终三端验收。
+2026-11-24，AutoUI U04–U06 的 17 项中已归档 7 项，剩余 10 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。117 已双端交付归档，118 已接其正式版本，继续 Paint 的 list.join 和画布验收；112 按裁定走原样 025 的 VM 桌面验收。116 仍阻塞，先按 117 后基线复测原样 AV 包。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收正式证据并执行最终三端验收。
 
 2026-11-17，target-state v1；**仅规划，未实施/测试/建树/素材/真实模型调用/发布**。本页是三路线的当前统一策略，替代旧M3/M4排期，历史文件名/标签/已交范围保持。架构与任务数据流见[共同设计](../autographics/age-m2-three-route-architecture.md)，引擎详细实现边界见[引擎合同](../../../../auto-ui/docs/design/autographics/age-m2-engine-extension-contract.md)，产品见[AutoForge架构](../../../../auto-forge/docs/design/architecture.md)。980/981 收基础能力，原产品义务按下列计划继续，已交来源沿原身份复用。
 
 ## 后继交付与消费
 
-[980 基础](../../plans/archive/980-ace-m2-autoui.md)和[981 基础](../../plans/archive/981-ace-m2-age.md)收口自身的基础接口和当前联合修复。完整 UI 基线按 [1071 AV 子面](../../plans/archive/1071-autoui-w1-av.md)及 AutoUI 104–108 完整 AV 证据 → [1097 AC](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) → [1074 A2R](../../plans/1074-autoui-w3-a2r.md) 签三个独立交付。1068 的最终三端汇总和 985/B 仍接收各后端正式证据。
+[980 基础](../../plans/archive/980-ace-m2-autoui.md)和[981 基础](../../plans/archive/981-ace-m2-age.md)收口自身的基础接口和当前联合修复。完整 UI 基线按 [1071 AV 子面](../../plans/archive/1071-autoui-w1-av.md)及 [AutoUI U02–U06 交付表](../../../../auto-ui/docs/plans/README.md#u04u06-逐例交付) 对应完整 AV 证据 → [1097 AC](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) → [1074 A2R](../../plans/1074-autoui-w3-a2r.md) 签三个独立交付。1068 的最终三端汇总和 985/B 仍接收各后端正式证据。
 
-生产 Vue/Tauri 分别由 [1072](../../plans/1072-autoui-vue-web.md)、[1073](../../plans/1073-autoui-tauri.md) 交付。OS064 消费实际 UI 三波，实际使用的 AGE 能力按下表接对应版本。AG031、1068 和 985/B 各按原合同核收。
+生产 Vue/Tauri 分别由 [1072](../../plans/archive/1072-autoui-vue-web.md)、[1073](../../plans/1073-autoui-tauri.md) 交付。OS064 消费实际 UI 三波，实际使用的 AGE 能力按下表接对应版本。AG031、1068 和 985/B 各按原合同核收。
+
+Web 线的 [983](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。983 CONSUMERS 接收了 982/EXEC、980/WEB 的适用接口和 980×982 的 002-counter Vue U0 收据，1072 沿同一产物身份接收。982 整包仍在执行，图形 CLI 接所用的 1071 VM/AV 宿主和 1074 A2R 工程接口。见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。
 
 | 范围 | AV | AC | A2R 与发行 |
 |---|---|---|---|
-| AutoUI / Widgets | 1071 U01 ＋ AutoUI 104–108 的 AV/Iced 阶段 | [1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 原生 AC 宿主及完整 W2 | [1074](../../plans/1074-autoui-w3-a2r.md) 交完整 W3 和 Iced 工程接口。982 接该接口联合验真实 CLI |
+| AutoUI / Widgets | 1071 U01 ＋ AutoUI U02–U06 逐 demo/Widget 的 AV/Iced 阶段收据 | [1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 原生 AC 宿主及完整 W2 | [1074](../../plans/1074-autoui-w3-a2r.md) 交完整 W3 和 Iced 工程接口。982 接该接口联合验真实 CLI |
 | Gallery 小 demo 与公共 AGE 场景 | [1075](../../plans/1075-age-av-content-and-fusion.md) G01–G12/原 22 入口和公共会话 | [1102](../../plans/1102-age-ac-gallery-fusion-and-capabilities.md) | [1103](../../plans/1103-age-a2r-gallery-fusion-and-capabilities.md) |
 | UI/2D/3D 混合 Showcase | [1099](../../plans/1099-age-av-mixed-showcase.md) | [1102](../../plans/1102-age-ac-gallery-fusion-and-capabilities.md) 对应场景 | [1103](../../plans/1103-age-a2r-gallery-fusion-and-capabilities.md) 对应场景 |
 | MAP/ASSET/PBR/CLIP | AutoUI 099–102 各自正式 AV | [1102](../../plans/1102-age-ac-gallery-fusion-and-capabilities.md) 对应能力 | [1103](../../plans/1103-age-a2r-gallery-fusion-and-capabilities.md) 对应能力 |
@@ -48,7 +50,7 @@ AGE 内容按小 demo、混合场景、完整游戏安排。两游戏各自等�
 | 门/阶段 | 允许/交付 | 不等待/不可冒领 |
 |---|---|---|
 | ACE M2-A | 沿985现行冻结合同的原基础、MIN-A和正式收据；本轮新增图形扩展/Forge不进入A分母 | 不用图形新特性或Forge完成反卡M2A-08；不把本页当已签A |
-| A后 W1-AV | 1071 加 AutoUI 104–108 验完整 UI AV；1075 Gallery 后推进 1099 混合，1100/1101 完整游戏最后；扩展按所用正式 host/Schema 字段推进；Forge001需最小文本/按钮/输入/列表/场景端口与事件payload/参数B接口正式齐 | 不等完整UI-W1才交所用早期子集；UI-W1不等全部新引擎扩展/Forge；原暂停任务不自动恢复 |
+| A后 W1-AV | 1071 加 AutoUI U02–U06 逐例证据验完整 UI AV；1075 Gallery 后推进 1099 混合，1100/1101 完整游戏最后；扩展按所用正式 host/Schema 字段推进；Forge001需最小文本/按钮/输入/列表/场景端口与事件payload/参数B接口正式齐 | 不等完整UI-W1才交所用早期子集；UI-W1不等全部新引擎扩展/Forge；原暂停任务不自动恢复 |
 | W2-AC | 原 UI-W1 后由 1097 交 UI-W2-AC；1102/1104/1105 各接自身 AV 并交对应域 AC；各新图形包在该收据及自己AV/所用域AC接口齐后补同源AC，Forge004 AC同理 | UI-W2不等全部新扩展AC才签；全AAC自举/1068最终T-06不是前置；AV≠AC |
 | W3-A2R | UI-W2后1074真实生成/编译交UI-W3-A2R；新扩展和Forge输出在该基础及自身AC/域A2R接口齐后验证 | AV批次不反复编整套A2R图形；现UI080/旧游戏A2R只复用原证据，不据此认全新功能 |
 | AGE联合与产品 | AG031原门＋四扩展AV/AC/A2R独立oracle/真实混合/资源/包全齐→AGE M2-ready；Forge AV产品与三端输出分别独立review/fold | 不等ACE整个M2标签或非AGE生态全部迁完；AGE和Forge不互等最终签章 |
@@ -86,9 +88,9 @@ A先由原owner收口；本次只规划。之后优先R1 AV最小编辑组件与
 | 波次/窗口 | 建议顺序 | 可并行/阶段结束 |
 |---|---|---|
 | A收口 | 原A-required→985 T-A03→独立T-A04→T-A05正式M2A-08 | 当前规划不启动任何work；中立设计/既有准备权限按原合同，不自动恢复AG029 |
-| B-AV优先 | 981 EVENT-B/源/资源、980 最小组件→1071 及 AutoUI 104–108；AGE 依次 1075→1099→1100/1101 | UI058 AV→AG023 AV→AG029 AV；080已交→AG030 AV；UI100 AV可与058/030并行；UI099 AV等058 AV；UI101与102等100 AV后可按renderer写面短窗并行。它们不等W1全交，但均需各自实际typed接口 |
+| B-AV优先 | 981 EVENT-B/源/资源、980 最小组件→1071 及 AutoUI U02–U06 原例与 Widget AV 收据；AGE 依次 1075→1099→1100/1101 | UI058 AV→AG023 AV→AG029 AV；080已交→AG030 AV；UI100 AV可与058/030并行；UI099 AV等058 AV；UI101与102等100 AV后可按renderer写面短窗并行。它们不等W1全交，但均需各自实际typed接口 |
 | Forge首批AV | 所用早期AV编辑组件/事件/源描述齐→Forge001→002→003；003另等058/AG023 AV | 001/002不等完整W1或新四cap；003不等AG029全游戏/地图/PBR。前三包各自完整review/落主/归档清树 |
-| B-AC | 1071 U01＋AutoUI 104–108 AV/Iced→1097→UI-W2-AC | 1102、1104、1105 在对应 AV＋W2＋最小域接口后分别交 AC；Forge004 AC只等003、W2及实际G2 AC，不等其未使用的新cap |
+| B-AC | 1071 U01＋AutoUI U02–U06 逐例 AV/Iced→1097→UI-W2-AC | 1102、1104、1105 在对应 AV＋W2＋最小域接口后分别交 AC；Forge004 AC只等003、W2及实际G2 AC，不等其未使用的新cap |
 | B-A2R | 原UI-W2-AC→1074第三波→UI-W3-A2R | 1103、1076、1077 在对应 AC＋W3＋实际所用 A2R 端口后真实 rustc/运行；Forge004 A2R等自身AC阶段及实际G2 A2R。原已有A2R证据复用，不反复重编 |
 | 产品/联合收口 | W3后OS064全量迁移→984/985 B候选→986安装→987旧链退役；AG031原门＋四cap三端＋真实OS齐后独立签AGE | AGE不等Forge总产品；Forge不等AG031最终签；985 B不反等986/987完成后才给候选。实际安装/默认/退役门不被候选或AGE-ready冒领 |
 

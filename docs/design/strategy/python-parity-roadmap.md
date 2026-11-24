@@ -1,6 +1,8 @@
 # Auto 语言 Python Parity 验证路线图
 
 > 2026-10-21 版本范围更新：按[月度滚动规划](../../roadmap.md)，v0.6 仅保留工程重构、ACE、AutoGraphics/Forge 雏形与 Linux 四条主线。本文下方旧 v0.6/v0.7 版次和日历按历史排期读取；其余目标进入[远期 TODO](../../roadmap-future.md)，不自动承诺 v0.7 全部交付。技术合同与已批准在途 Plan 的范围/验收保持，四线所需局部能力随所属主线验收。
+>
+> 2026-11-24 方向更新。本文保留早期 Python parity 的方法与历史证据。本版优先使用 ACE AV＋PyO3 直接调用 Python，支持日常代码开发和快速迭代，A2PY 保留同源验证。未来分别规划 [Auto 原生张量与训练](ace-route-plan-map.md#51-未来方向auto-原生张量与训练) 与 [同源开发及原生发布](ace-route-plan-map.md#52-未来方向同源开发与原生发布)。
 
 ## v0.6 高级生态支持与拆分边界（2026-10-16）
 
@@ -402,8 +404,10 @@ helper setattr lambda（真函数）——双轨绑定语义同律。
 | ⑦ | ~~a2py 语义修补批~~ ✅ 已交付（2026-09-09, [Plan 598](../../plans/archive/598-a2py-semantic-fix-batch.md)）；其"句柄裸 id 面的 Python 侧回调消费"归 W3 尾巴已由 [PLAN-602](../../plans/602-py-subclass-class-factory.md) 交付（py_subclass 类工厂 + 多参回调 ABI + §7.3 契约化，2026-09-11）✅ 核销：P539-D3 糖族恒括号纪律七臂（py_call/py_call_may/py_getattr/py_matmul/py_getitem/py_setitem/py_call0——审计较原清单扩容）；DIV-PY-CLOSURE-1 双面清偿（a2py 语句体闭包 set 字面量 → 单表达式块 lambda 化 + 含语句块显式诊断；**VM 侧实勘扩面**——collect_free_vars 块内 let 误判捕获 + 闭包局部帧无预留，双根因修复，闭包内 let/py 调用首次全绿）；p5-p9 全相位 179 case 零回归。原"句柄裸 id 面回调消费归 W3（P539-D4）"尾巴已随 602 交付核销（见上） | KNOWN-DEBT P539-D3 ✅ + DIV-PY-CLOSURE-1 大面 ✅ + P539-D4 尾巴 ✅（602 拆面：多线程泵仍 open 归长期） |
 | ⑧ | 条件立项 | GPU/CUDA device 路径验证专项（539 只断言确定性 CPU）；transformers/datasets 上层生态套件（沿用 461/539 三方方法论） | 需求触发 |
 
-### 7.5 长期方向：Auto→C（libtorch）替代热路径
+### 7.5 长期方向：无 Python 的 Auto 训练框架
 
-`use.py torch` 的热路径（matmul/conv/reduction）有 C 底层（libtorch），
-§4.5 调研线的延伸：`use.c` + libtorch 绑定可作 PyFFI 之外的免-GIL 高
-性能替代路径——与 §6-D 数据分析类同轨，暂不立项，需求驱动再调研。
+早期 §4.5 将原生调用用于个别 PyTorch 热路径。现行方向将 LibTorch C++ API 用作 Auto 张量框架的首个执行后端。Auto 定义模型和训练接口，经 ACE C ABI shim 消费 LibTorch 算子和自动求导。首个候选为无 Python 的 CPU 训练闭环。后续由 ACE 编译张量图并验证 Triton 生成的融合 kernel。原生 Python/PyTorch 继续提供独立结果和性能对照。[Design 58 §10](../58-python-standard-syntax-interop.md#10-auto-原生张量与训练框架)
+
+### 7.6 长期方向：同源开发与原生发布
+
+保留 Auto 调用与原生 Python 的结果对照，在此基础上增加原生发布配置。同一份 Auto 源开发时用 AV＋PyO3 运行，发布时 AOT 编译胶水逻辑，按受检映射调用独立 C/C++ 库，后续评估 JIT 特化。验证同时覆盖两种配置的结果、发布物依赖和与原生 C++ 的性能差异。[Design 58 §11](../58-python-standard-syntax-interop.md#11-同源开发与原生发布)

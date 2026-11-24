@@ -1,5 +1,7 @@
 # 31 — AutoScape / AutoWeb：Auto 原生浏览器与统一应用寻址运行时
 
+> 2026-11-20 专题设计：[AutoScape 浏览器外壳](autoscape/browser-shell.md)核对现有原生窗口并定义七个界面区域。[AutoWeb 服务与访问协议](autoscape/autoweb-service-protocol.md)在 HTTPS 上定义原生资源发现、验证和服务绑定，包含待评审的 `autoweb://` 原生专用地址写法。
+
 > 2026-11-12 ASE 命名/首批规划：**Auto Scape Engine（ASE）** 为包括前后台技术的整体框架，AutoScape 保留为浏览器产品名；共享应用运行时归 ASE，AutoWeb 网络体系及 auto-web 服务仓职责保留。新增 [ASE M0 路线](strategy/ase-m0-delivery-roadmap.md)与 PLAN-1020–1023：基线→无窗口AV→文字嵌入→交互会话，按 ACE/AGE 最小正式接口进入，不等整个 M2，也不先实现完整旧引擎版。本轮仅规划，未施工。
 
 > 2026-11-12 本地原型设计补充：[基于 ACE / AGE 的原生 UI Gallery](strategy/autoscape-native-gallery.md)。用户确认以 v0.6 调研与有限原型为方向：独立制品/会话、逻辑服务本地绑定、AutoFrame 与 AGE 可见性调度；本文旧执行器对照及历史排期保留，实际接口按 ACE/AGE 当前交付核验。本次仅补设计，不启动实施或提前承诺完整浏览器产品化。
@@ -272,6 +274,8 @@ App、WM 持位、命中分区）。AutoFrame 可建模为**固定 rect 的轻�
 L2/L3 迁移语义）。
 
 ## 8. AutoScape 浏览器 Shell（薄壳）
+
+[浏览器外壳专题](autoscape/browser-shell.md)定义界面布局、导航提交、收藏和首期验收。
 
 AutoScape 本身是**普通 AutoUI 应用**（薄 Shell）；核心 App loading 能力来自 AutoWeb Runtime
 （R8 "shell 组件 = 特权 AutoUI App" 的同型延伸）：
@@ -565,11 +569,9 @@ E≈2–4 / F≈2–3 / G≈2–3；合计 ~14–24 周，双轨并行三个月�
 - **（新增）Launcher 迁移时序**：统一 launch(Intent) 是 M1 内完成还是 M2（影响 028-launcher 与
   desktop_registry 的改造排期）。
 
-## 16. 文档分层（下一份文档建议）
+## 16. 文档分层
 
-AutoWeb Service / Protocol 应**尽早独立成文**——它已是独立平台层：AutoScape 只是客户端之一，
-AutoFrame、AutoOS Launcher、CLI、AutoWiki、未来 RemoteProvider 都直接消费它。推荐命名
-**《AutoWeb Service & Protocol Specification》**，至少包含：
+[AutoWeb 服务与访问协议](autoscape/autoweb-service-protocol.md)是该平台层的独立草案。AutoScape、AutoFrame、AutoOS Launcher、CLI、AutoWiki 和未来 RemoteProvider 都可消费它。下表保留完整协议的设计范围，草案按只读访问、原生制品和服务接入分段：
 
 | 章节 | 应定义内容 |
 |---|---|

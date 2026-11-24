@@ -224,7 +224,11 @@ Counter→Clock→Todo/Notes→混合样例是建议的验证顺序，不把下�
 
 ### 8.4 分期与现有上游职责
 
-[ASE M0 路线](ase-m0-delivery-roadmap.md)已完成 1020 基线/接口 → 1021 无窗口 AV → 1022 两页文字 → 1023 双 Counter，1106 已交付增量事件会话与释放修复。M0 为下表 G0/G1 的有界子集。M0 后首个切片是 [已交付的 PLAN-1109 原生 Clock 页签生命周期](../../plans/archive/1109-ase-clock-tab-lifecycle.md)，使用现有 ACE/AGE AV 接缝验证隐藏停更、切回校时和关闭撤销。该切片以 012 的数字时间行为为来源，并完成 ASG-09 的 Clock 子项。[可见页签定时规范](../../specs/ase/visible-tab-timers.md)记录冻结的支持范围。完整 012 原应用与 G2 全栈、混合图形、Gallery 教程区各按原主责推进。
+[ASE M0 路线](ase-m0-delivery-roadmap.md)已完成 1020 基线/接口 → 1021 无窗口 AV → 1022 两页文字 → 1023 双 Counter，1106 已交付增量事件会话与释放修复。M0 为下表 G0/G1 的有界子集。[PLAN-1109 原生 Clock 页签生命周期](../../plans/archive/1109-ase-clock-tab-lifecycle.md)已交付，完成 ASG-09 的 Clock 子项。[可见页签定时规范](../../specs/ase/visible-tab-timers.md)记录冻结的支持范围。
+
+[PLAN-1118 七区外壳](../../plans/archive/1118-autoscape-native-browser-shell.md) 和 [PLAN-1119 HTTPS 只读访问](../../plans/archive/1119-autoweb-https-readonly-navigation.md) 已归档。轻量 Gallery 目录、本地历史和收藏、受控服务器的只读 AutoDown 文档均有原生验收。完整 Gallery 教程、源码与版本对应和默认入口切换仍待后续产品接线。
+
+G2 的首个全栈样例是原 013 Todo。[PLAN-1111](../../plans/archive/1111-ase-local-todo-service.md) 已验证真实后端的本地 typed 调用、按需激活与租约回收。[PLAN-1112](../../plans/archive/1112-ase-native-todo-and-persistence.md) 已验收 013 原生页签、完整 Todo 操作和独立进程重启后的持久化。AutoUI 105 已归档，013 的 AV 装载与 `ToggleAll` 收据可复用。混合视图按 AGE 已交组合接口排程。
 
 | 阶段 | 必需结果 | 进入条件与边界 |
 |---|---|---|
@@ -234,7 +238,7 @@ Counter→Clock→Todo/Notes→混合样例是建议的验证顺序，不把下�
 | G3 对照/评估 | 同业务基线对照、生命周期/隔离反例、可行性裁决与剩余差额 | 不用删功能/减少样本规模制造提升；不把局部成功称完整 Gallery 迁移 |
 | 后续条件阶段 | 原生 Provider/RQ、扩展 demo、安装发行、网络加载 | 各自独立能力/发布/安全门，不成为前面纯解析研究的前置 |
 
-首批建议 Counter、Clock、Todo 或 Notes、一个既有 UI+2D/3D 混合样例。样例以真实来源和原功能为准，正式 Plan 冻结数量与必需操作；不另写空壳替代原应用。Gallery 教程/源码区至少在原型中有一条真实文档显示、源码切换及版本对应闭环，其 AutoDown 原生组件能力另核，不把演示视口成功等同全 Gallery 可用。
+[PLAN-1128 原生 Gallery 首批整合](../../plans/1128-autoscape-native-gallery-first-integration.md) 冻结 Counter、Clock 与原 013 Todo，使用已交 ACE/AGE 把 Todo 接入七区外壳，验收按需装载、持久化与真实教程/源码预览的运行版本一致性。AGE 1099 可并行推进；混合样例的 Gallery 接线等 1099 正式交付适用的组合、输入与生命周期接口后进入。全 Gallery 与默认入口切换按后续产品合同。
 
 与既有计划的关系：969/970 对应 facade/session，967/968 对应宿主/调度，973/974/975 对应实际使用的 IO/网络/数据服务，978 对应构建制品，979/980/981 对应领域前门与 UI/AGE，983 对应 Web 迁移；这些是职责定位，不表示必须整包完成才能做任一切片。各正式接口可以分段消费，实际依赖和源码身份在新 Plan 冻结。
 
@@ -299,4 +303,4 @@ G1/G2/G3 分别选择对应矩阵，未执行项记录 pending，不强填 PASS�
 
 本轮完成的是架构与验收设计：新增本专题，在 Design31 与设计总索引登记；r2 补实施时序与旧引擎实验边界；r3 确认 ASE 命名，关联 M0 路线及首批1020–1023草案。没有性能结果、没有真实 Session/服务/图形运行证据，也未修改 canonical Specs 为已支持。
 
-PLAN-1111 已交付无窗口 Todo 绑定，见[当前规范](../../specs/ase/local-service-binding.md)。 原生 Todo 页签、完整输入与耐久数据由 PLAN-1112 验收。
+1111 已交付[本地 Todo 绑定](../../specs/ase/local-service-binding.md)，1112 已交付[原生 Todo 与持久化](../../specs/ase/native-todo-persistence.md)。七区外壳内的首批整合进入 1128。
