@@ -1289,7 +1289,42 @@ fn rewrite_store_view_items(
                 ComponentEntryValue::Lambda { stmts, .. } => {
                     rewrite_store_stmts(stmts, map)?;
                 }
-                _ => {}
+                // PLAN-116（U05 030 `playlist.at`）：**条件样式值**的分支与条件
+                // 同样要重写 `.store.*`；此前 Entry 只处理 Expr/Lambda，条件样式的
+                // `.store.current_id` 留在原样，最终落到隐藏函数的
+                // "no local named `self`"。
+                ComponentEntryValue::If {
+                    cond,
+                    then_value,
+                    else_chain,
+                    else_value,
+                } => {
+                    rewrite_store_expr(cond, map)?;
+                    rewrite_store_expr(then_value, map)?;
+                    for (chain_cond, chain_value) in else_chain.iter_mut() {
+                        rewrite_store_expr(chain_cond, map)?;
+                        rewrite_store_expr(chain_value, map)?;
+                    }
+                    rewrite_store_expr(else_value, map)?;
+                }
+                // 类名列表里的条件样式同理（`[ "a", if c { "b" } else { "c" } ]`）。
+                ComponentEntryValue::ClassList(parts) => {
+                    for part in parts.iter_mut() {
+                        match part {
+                            ComponentClassPart::Value(value) => rewrite_store_expr(value, map)?,
+                            ComponentClassPart::If {
+                                cond,
+                                then_value,
+                                else_value,
+                            } => {
+                                rewrite_store_expr(cond, map)?;
+                                rewrite_store_expr(then_value, map)?;
+                                rewrite_store_expr(else_value, map)?;
+                            }
+                        }
+                    }
+                }
+                ComponentEntryValue::ChildEvent(_) => {}
             },
             ComponentViewItem::Cond(c) => {
                 rewrite_store_expr(&mut c.cond, map)?;
