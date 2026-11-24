@@ -1349,6 +1349,18 @@ fn inline_computed_expr(
             }
             Ok(())
         }
+        ExprKind::If { cond, then, else_chain, els, .. } => {
+            inline_computed_expr(cond, computed, depth)?;
+            inline_computed_expr(then, computed, depth)?;
+            for (condition, value) in else_chain {
+                inline_computed_expr(condition, computed, depth)?;
+                inline_computed_expr(value, computed, depth)?;
+            }
+            if let Some(value) = els {
+                inline_computed_expr(value, computed, depth)?;
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }

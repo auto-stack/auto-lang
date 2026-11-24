@@ -833,17 +833,22 @@ widget App {
     model {
         var error str = "invalid view"
         var count int = 0
+        var notice Str = ""
     }
-    computed { can_move => .error == "" }
+    computed {
+        can_move => .error == ""
+        message => if .can_move { "ready" } else { "invalid" }
+    }
     on {
         .Enable -> { .error = "" }
         .Attempt -> {
             var snapshots List = []
             snapshots.push({allowed: .can_move})
             if .can_move && (snapshots[0].allowed ?? false) { .count = .count + 1 }
+            .notice = if .can_move { json.stringify({message: .message}) } else { "" }
         }
     }
-    view { text .count {} }
+    view { text .count {} text .notice {} }
 }
 "#;
     let checked = compile_age_package_with_scenario(
@@ -863,7 +868,7 @@ widget App {
     ).expect("bind a computed predicate in the authored handler");
     let observed = ace_av::age_package::observe_age_package(&checked, 2)
         .expect("execute both instances with their current state");
-    assert_eq!(observed.components[0].instance_texts, [vec!["0"], vec!["1"]]);
+    assert_eq!(observed.components[0].instance_texts, [vec!["0", ""], vec!["1", r#"{"message":"ready"}"#]]);
 }
 
 #[test]
