@@ -878,6 +878,13 @@ impl Ctx {
                     Some("right") => Assoc::Right,
                     _ => Assoc::Left,
                 };
+                let rhs_newline = o.kids_iter().any(|(_, kid)| {
+                    let auto_val::Kid::Node(option) = kid else {
+                        return false;
+                    };
+                    option.name.as_str() == "rhs-newline"
+                        && self.gate_allows(option.as_ref(), &format!("{path}.op.rhs-newline"))
+                });
                 if binding == 0 || binding > 100 {
                     self.err(&path, format!("op binding {binding} out of (0,100]"));
                 }
@@ -887,6 +894,7 @@ impl Ctx {
                         op: t,
                         binding,
                         assoc,
+                        rhs_newline,
                     }),
                     None => self.err(&path, format!("op literal `{lit}` has no token")),
                 }

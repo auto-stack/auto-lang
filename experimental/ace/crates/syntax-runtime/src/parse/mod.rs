@@ -2188,12 +2188,9 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                     self.finish_pratt();
                     return Ok(());
                 }
-                let assoc = table
-                    .ops
-                    .iter()
-                    .find(|o| o.op == pk.token)
-                    .map(|o| o.assoc)
-                    .unwrap_or(Assoc::Left);
+                let op = table.ops.iter().find(|o| o.op == pk.token);
+                let assoc = op.map_or(Assoc::Left, |o| o.assoc);
+                let anchor_rhs = !op.is_some_and(|o| o.rhs_newline);
                 loop {
                     let top = self
                         .stack
@@ -2234,7 +2231,7 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                 let f = self.stack.last_mut().unwrap();
                 f.pratt_ops.push((b as u8, assoc, op_leaf, op_tok, trivia));
                 f.pratt_stage = PrattStage::WantPrimary {
-                    anchor: Some(self.last_line),
+                    anchor: anchor_rhs.then_some(self.last_line),
                 };
                 Ok(())
             }
@@ -2796,6 +2793,7 @@ mod tests {
             op: 9,
             binding: 1,
             assoc: crate::program::Assoc::Left,
+            rhs_newline: false,
         }];
         match FirstSets::compute(&bad_op) {
             Err(RtError::InvalidProgram(m)) => assert!(m.contains("pratt op"), "{m}"),

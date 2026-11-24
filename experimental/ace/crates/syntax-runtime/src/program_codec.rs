@@ -104,10 +104,12 @@ pub fn encode_canonical(p: &GrammarProgram) -> Vec<u8> {
         for op in &t.ops {
             w.extend_from_slice(&op.op.to_le_bytes());
             w.push(op.binding);
-            w.push(match op.assoc {
+            let assoc = match op.assoc {
                 Assoc::Left => 0,
                 Assoc::Right => 1,
-            });
+            };
+            // Existing associativity tags 0 and 1 retain their bytes.
+            w.push(assoc | ((op.rhs_newline as u8) << 1));
         }
         put_opt_tok(&mut w, t.group_open);
         put_opt_tok(&mut w, t.group_close);
@@ -366,12 +368,18 @@ pub fn decode_program(bytes: &[u8], budget: LoadBudget) -> Result<GrammarProgram
         for _ in 0..no {
             let op = r.u32()?;
             let binding = r.u8()?;
-            let assoc = match r.u8()? {
+            let flags = r.u8()?;
+            let assoc = match flags & !2 {
                 0 => Assoc::Left,
                 1 => Assoc::Right,
                 t => return Err(RtError::InvalidProgram(format!("bad assoc tag {t}"))),
             };
-            ops.push(PrattOp { op, binding, assoc });
+            ops.push(PrattOp {
+                op,
+                binding,
+                assoc,
+                rhs_newline: flags & 2 != 0,
+            });
         }
         let group_open = opt_tok(&mut r)?;
         let group_close = opt_tok(&mut r)?;
@@ -731,6 +739,18 @@ mod tests {
         let mut trailing = bytes.clone();
         trailing.push(0);
         assert!(program_codec::decode_canonical(&trailing).is_err());
+    }
+
+    #[test]
+    fn pratt_rhs_newline_roundtrips_with_associativity() {
+        let mut program = testkit::mini_program();
+        let op = &mut program.pratt[0].ops[0];
+        op.assoc = crate::program::Assoc::Right;
+        op.rhs_newline = true;
+        let bytes = program_codec::encode_canonical(&program);
+        let recovered = program_codec::decode_canonical(&bytes).unwrap();
+        assert_eq!(program.pratt[0].ops, recovered.pratt[0].ops);
+        assert_eq!(bytes, program_codec::encode_canonical(&recovered));
     }
 
     #[test]

@@ -8,7 +8,8 @@ fn word_is(keyword str, query str) bool {
 
 fn rank(item Row, query str) int {
     for keyword in item.keywords {
-        if word_is(keyword, query) { return 1 }
+        if word_is(keyword, query) &&
+            query != "" { return 1 }
     }
     return 0
 }
@@ -28,6 +29,10 @@ widget CollectionValues {
         var first Str = ""
         var second Str = ""
     }
+    computed {
+        results_match => .matches == 2 &&
+            .first != .second
+    }
     on {
         .Run -> {
             var rows List<Row> = []
@@ -45,7 +50,9 @@ widget CollectionValues {
     }
     view {
         text f"${.matches}" {}
-        text .first {}
-        text .second {}
+        if .results_match {
+            text .first {}
+            text .second {}
+        }
     }
 }

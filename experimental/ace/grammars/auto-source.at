@@ -4116,8 +4116,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
     }
     pratt(condition-ops, profiles: [record, record-instances, text-record, age-h0, age-component, text-record-instances, collections, closures, age-package, packages-modules, config-document]) {
         primary: "condition-unary"
-        op(binding: 1, assoc: "left") { of: "||" }
-        op(binding: 2, assoc: "left") { of: "&&" }
+        op(binding: 1, assoc: "left") {
+            of: "||"
+            rhs-newline(profiles: [age-package]) {}
+        }
+        op(binding: 2, assoc: "left") {
+            of: "&&"
+            rhs-newline(profiles: [age-package]) {}
+        }
         // PLAN-117（U05 029 真语料）：`??` 空值合并（条件面同 wide-ops 口径）。
         op(profiles: [age-component, age-package], binding: 3, assoc: "right") { of: "??" }
         op(binding: 3, assoc: "left") { of: "==" }
@@ -4173,8 +4179,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
     }
     pratt(wide-ops, profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, collections, closures, scalar-modules, packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document]) {
         primary: "unary-expr"
-        op(binding: 1, assoc: "left") { of: "||" }
-        op(binding: 2, assoc: "left") { of: "&&" }
+        op(binding: 1, assoc: "left") {
+            of: "||"
+            rhs-newline(profiles: [age-package]) {}
+        }
+        op(binding: 2, assoc: "left") {
+            of: "&&"
+            rhs-newline(profiles: [age-package]) {}
+        }
         // PLAN-117（U05 029 真语料）：`??` 空值合并（`q.id ?? ""` 等 handler/
         // computed RHS）——与 aggregates-ops 同语义（right-assoc；== 同级
         // 共存：作者面不出现 `==`/`??` 混用链）。

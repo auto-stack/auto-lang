@@ -197,6 +197,8 @@ pub struct PrattOp {
     /// 0=禁用（保留），值越大绑定越紧。core：`<`=1 `+`=2 `*`=3。
     pub binding: u8,
     pub assoc: Assoc,
+    /// An explicit operator may continue with its right operand on a later line.
+    pub rhs_newline: bool,
 }
 
 /// Pratt 表达式入口：主规则 + 运算符表（表可为空 = 纯 primary）。
