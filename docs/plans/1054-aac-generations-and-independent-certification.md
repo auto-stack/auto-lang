@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 五次整树 | status: executing | `collection-gen1-r1` → `collection-gen2-r1` 绑定 1068 `747475b39`，真实编译 86 模块、1,760,438 B，壁钟 1,151.035 s，exit 1。父编译器 SHA-256 `647d3f813518be423ee55a16a70b04877fddd277d55b8fcef03bbd067ab5cc01`，boot SHA-256 `76abfd6f96ae642d90782a5e4504cb33c7bc4e4c718f8a4c52991901ccdc3385`，报告 SHA-256 `ce6257dd1d31bca03b53b97ed68c21f364cbaabef21ba91169f6c107ddda6564`。Gen1 boot 实测 1957214666。全树越过 `atom_data.at` 的 `List.set`，首拒 `ERROR type.unresolved 7 900..969` 对应 `client.at:31` 的 `BridgeReply { status: status, frame: paged_new(), outcome_offset: 0 }`。已在只含两 int 字段的记录最小样本复现。原样输入还未产 ABC。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `d497cc3cb` 固定 `main.at` 为 source id 0，并将成功消息限定为 boot 验证。用本树同源 `output-control-gen1` 对真实 `gen-next` 做负控，外层设置取消及 worksheet 两变量。第一次 2.025739 s 到期，exit 1、`gen-next.compile`。重用同一目录得到 exit 1、`gen-next.output`，无 `gen2.manifest`。旧预备包因源码指纹失配在更早的 `gen-next.preparation` 拒绝。
 
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | `collection-gen1-r1` 由 1068 `747475b39` 同源重备，boot 1957214666。已启动第五次真实 Gen1 全树重放 `collection-gen2-r1`。局部证据已关闭宽整数跨页和原样 `std/bytes` AV 执行，分别有真实返回 42。旧全树所用源码修订未包含这两处新增修复。
