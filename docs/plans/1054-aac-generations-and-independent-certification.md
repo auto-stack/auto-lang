@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 二次整树 | status: executing | `sys-gen1-r1` → `sys-gen2-r1` 复跑 85 模块、1,717,994 B，命令壁钟 631.995 s，exit 1。Gen1 编译器 SHA-256 `a57b78815840bb573f14e9f2cf1fe2a6b6885cc48238286ce5d897d74f43cf6a`；报告 SHA-256 `abc1c692612a829716c370fc3f45262ee4460c921a533c8401cdf41a8545b082`。六处平台 CT 准入已通过，首拒 `ERROR bind.unresolved 43 2897..2909` 对应 `paged_file` 的 `mem_write_u8`。Gen1 原生 boot 退出 1957214666。`c35f34dc5` 补平台签名及条件值 checker 后，正在重备 `platform-gen1-r1` 并准备同车道重跑。
+  - PLAN-1054 worktree `5fac7ae0a7d9ad4f698d835f0f03f6443ac30aef` 接 collections/closures 的 `NativeCollections` 服务、按回包 runtime 选链接库并绑定库 digest。`cargo check -p ace-aac-gen1-conformance --bin gen-next` 通过；既有 `native_bridge_runs_canonical_object_source_cases` 的 COFF→PE→运行控制通过（0.72 s）。真实 S 未到桥，宿主导入准入、mn 容量以及 Gen2/Gen3 仍待实测。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | status: executing | 1068 `2885c22bef6d53e7ad2d46b537fe0cf0a57d9618` 接入显式 Windows 选支。`gen-next` 将 `main` 置于编译器要求的 source id 0。原始三模块工程产 310 B ABC，独立 AV 返回 42（4 步）。完整 std 闭包单独运行到 `ERROR bind.unresolved 5 3724..3735`，对应 `std/file` 的 `mem_read_u8`。新一轮全树 `sys-gen1-r1` → `sys-gen2-r1` 使用 1800 s runner 窗。Gen1 固定组准备遇到正在运行的 `gen-next.exe` 拒绝替换，待进程退出后重备对应身份。
 
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 14 | from: work | to: work | status: executing | outcome: progress（Gen1 对 S 的全树解析越过原 `source.syntax 11 71523..71542`，T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | source fix: `e46d6076ecdb81cd801f5114c4e077bc8af5faec`。
