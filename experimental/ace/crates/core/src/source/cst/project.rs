@@ -9907,22 +9907,49 @@ impl<'a> Engine<'a> {
                     (tail, self.rule_name_of(variant) == "age-on-let-var")
                 };
                 let name_leaf = self.cx.field_child(let_node, "name").expect("on let name");
+                let value = self
+                    .cx
+                    .field_child(let_node, "value")
+                    .map(|value| self.project_expr_sync(value))
+                    .unwrap_or_else(|| unreachable!("on let value"));
                 let ann = self
                     .cx
                     .field_child(let_node, "ann")
                     // 增量同步适配（982 aggregates 文本入口刀）：classify_word
                     // 增第三参 param_pos——hook-local let 注解位非入口参数位，
                     // 恒 false（982 主线同点位同值）。
-                    .map(|a| self.classify_word(a, false, false));
-                let value_node = self
-                    .cx
-                    .field_child(let_node, "value")
-                    .expect("on let value");
+                    .map(|a| {
+                        // PLAN-116（U05 020 真语料 `ToggleLike`）：包面 hook-local 的
+                        // "动态列表拼写 + 空字面量初值"（`var kept []str = []`）与同拼写
+                        // 的 model 字段同律（`model_type`）——元素型取包面动态缺省。否则
+                        // 局部量是 `List<Str>` 而 `.ids` 是 `List(Dyn)`，循环体里把循环
+                        // 变量 push 进局部量会被 MIR 校验拒（list-push 元素型不等）。
+                        let dynamic_bracket_list = self
+                            .cx
+                            .field_child(a, "list")
+                            .is_some_and(|list| {
+                                self.rule_name_of(list) == "age-list-ty"
+                                    && self.cx.field_child(list, "len").is_none()
+                            });
+                        let empty_literal = matches!(&value.kind, ExprKind::ArrayLit(items) if items.is_empty());
+                        if self.cx.profile == SourceProfile::AgePackage
+                            && dynamic_bracket_list
+                            && empty_literal
+                        {
+                            let span = self.cx.span_of(a);
+                            TypeAnn {
+                                kind: TypeRef::Record(Ident { name: "List".to_string(), span }),
+                                span,
+                            }
+                        } else {
+                            self.classify_word(a, false, false)
+                        }
+                    });
                 Some(ComponentStmt::Let {
                     name: ident_of(&mut self.cx, name_leaf),
                     mutable,
                     ann,
-                    value: self.project_expr_sync(value_node),
+                    value,
                     span: self.cx.span_of(inner),
                 })
             }

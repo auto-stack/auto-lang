@@ -1074,6 +1074,57 @@ store PlayerStore {
         }
     }
 
+    /// PLAN-116（U05 020 真语料 `ToggleLike`）：hook 局部量 `var kept []str = []` 与同拼写的
+    /// model 字段必须同一种元素型。model 字段按既有规则是包面动态缺省（`List(Dyn)`）；
+    /// 局部量此前却是 `List<Str>`——把循环变量 push 进去时 MIR 校验拒
+    /// （`mir.list-type: list-push value != element type`），整个 live 包装载失败。
+    #[test]
+    fn a_hook_local_list_shares_the_dynamic_element_type_of_the_same_spelling() {
+        let input = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let app = r#"
+widget App {
+    msg { Init }
+    model {
+        var ids []str = []
+        var count int = 0
+    }
+    on {
+        .Init -> {
+            .ids = []
+            .ids.push("a")
+            .ids.push("b")
+            var kept []str = []
+            for id in .ids {
+                kept.push(id)
+            }
+            .count = kept.len()
+        }
+    }
+    view { text .count {} }
+}
+"#;
+        let compiled = compile_age_package_widget_runtime(
+            &[input("main", app)],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap_or_else(|diagnostics| panic!("the live runtime must compile: {diagnostics:?}"));
+        let program = WidgetProgram::prepare(&compiled, "app::main")
+            .unwrap_or_else(|error| panic!("the widget runtime MIR must verify: {error}"));
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap();
+        let view = format!("{view:?}");
+        assert!(view.contains("2"), "{view}");
+    }
+
     /// 负控：接收者不是本 store 的名字时，调用语句原样保留——handler 仍属域外体，
     /// live 运行时具名拒，不把未知调用静默吞掉。
     #[test]
