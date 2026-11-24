@@ -670,7 +670,14 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 ## 10. 待澄清事项
 
-**2026-11-24 T-16 两项待用户裁定（阻塞 T-16 关闭，间接阻塞 T-17 全树门）**：
+**2026-11-24 T-16 两项已由用户裁定**（原文与选项保留在下方备查）：
+
+- **裁定 1（list 集合车道）：新增 collections 线代。** 给 AAC base 编码器增加 collections profile（头/版本/schema、`TY_LIST` 类型表、`LIST_*` 指令与 `verify_base` 配套规则），for-in 在其上降为索引循环。开工于 `plan-1068-dev`，分片推进，每片在最终修订上重取证据。
+- **裁定 2（宿主声明通道）：维持具名分期。** 三模块保持 `bind.unresolved`，分期清单为 `plan-artifacts/plan-1068/t16-host-staging.md`；声明页与 `HOST_CALL` 编码另立任务，不入本包。
+
+以下为裁定前的原始问题记录：
+
+**2026-11-24 T-16 两项待裁定（阻塞 T-16 关闭，间接阻塞 T-17 全树门）**：
 
 1. **list 的集合车道走哪条线族**。事实：AV 的 `TY_LIST` 只在 Collections/Closures/Dynamic 线族准入，AAC base ABC 是 Owned 线族（profile 3）。选项：
    (a) 给 AAC base 编码器新增 collections profile 线代（独立 schema/版本，`LIST_*` 指令与 `TY_LIST` 类型表，`verify_base` 配套规则）——list.at 及 S 树里所有用到 `List`/for-in 的模块都靠它；工作量为多轮；
