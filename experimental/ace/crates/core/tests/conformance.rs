@@ -107,6 +107,9 @@ mod plan116_web_component;
 // PLAN-116（U05 030 真语料）：store 括号列表字段的视图可观察性。
 #[path = "cases/plan116_store_list_view.rs"]
 mod plan116_store_list_view;
+// PLAN-116（U05 020 真语料）：`.Init` 形（裸名赋值 + 跨行字符串）的最小复现。
+#[path = "cases/plan116_app_init_gap.rs"]
+mod plan116_app_init_gap;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
