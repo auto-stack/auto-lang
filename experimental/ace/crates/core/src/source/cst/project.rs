@@ -7476,13 +7476,17 @@ impl<'a> Engine<'a> {
                     .map(|l| self.project_expr_sync(l));
                 let mut items = self.collect_view_items(variant, texts, text_role);
                 let tag_name = self.cx.spelling(tag);
-                // PLAN-116（U05 030 `viewport.at`）：**宿主元素**（小写标签：
-                // `video`/`progress`/…）上的 `$0`/`$event` 实参是**宿主事件
-                // 通道**——载荷由宿主供给，不是声明的子 widget 事件。包面此前
-                // 一律投影成 `ChildEvent`，语义层因此按"未声明子 widget"拒。
-                // 按标签大小写分界（AGE 子 widget 是 CamelCase）：小写=宿主元素，
-                // 其 ChildEvent 与裸 `.Msg` 同义。
-                if tag_name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+                // PLAN-116（U05 030 `viewport.at`）：受控媒体宿主元素（`video`/`progress`）
+                // 的事件载荷由**宿主**供给——其上的 `$0`/`$event` 是宿主回调，不是声明
+                // 子 widget 的事件。包面此前一律投影成 `ChildEvent`，语义层因此按"未声明
+                // 子 widget"拒。这两个标签上的 ChildEvent 与裸 `.Msg` 同义。
+                // 只对这两个标签放行：既定合同不变——`$event` 只属于声明的子 widget
+                // （其余元素上由语义层具名拒 `source.age.child-event-site`，含 `button`
+                // 这类宿主元素与子 widget 的小写别名，别名仍交给语义层按声明解析）。
+                // 标签集与桌面宿主的受控媒体元素同源（auto-ui `widgets/media.rs`：
+                // `video` 的上行事件与 `progress` 的 `onseek`）。
+                let host_payload_element = matches!(tag_name.as_str(), "video" | "progress");
+                if host_payload_element {
                     for item in &mut items {
                         let ComponentViewItem::Entry(entry) = item else {
                             continue;

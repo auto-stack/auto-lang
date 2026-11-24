@@ -93,10 +93,9 @@ fn p116_component_view_event_arg_placeholder_parses() {
 
 #[test]
 fn p116_host_element_event_arg_is_a_host_callback() {
-    // R-03b（2026-11-24 闭合）：`video`/`progress` 是**受控宿主元素**，不是声明的
-    // 子 widget——它们上面的 `.Msg($0)` 与裸 `.Msg` 同义（载荷宿主供给）。
-    // 投影按标签大小写分界（AGE 子 widget 为 CamelCase），小写标签的
-    // ChildEvent 改投影为裸消息引用。
+    // R-03b（2026-11-24 闭合，R-27 收正）：`video`/`progress` 是**受控媒体宿主
+    // 元素**，不是声明的子 widget——它们上面的 `.Msg($0)` 与裸 `.Msg` 同义（载荷
+    // 宿主供给）。只对这两个标签放行（见下一条负控）。
     let compiled = compile(COMPONENT_WITH_EVENT_ARG).unwrap_or_else(|ds| {
         panic!(
             "a host element `$0` callback must project as a host callback: {}",
@@ -107,6 +106,36 @@ fn p116_host_element_event_arg_is_a_host_callback() {
         )
     });
     assert_eq!(compiled.description.components.len(), 1);
+}
+
+#[test]
+fn p116_event_arg_on_an_ordinary_host_element_keeps_its_named_refusal() {
+    // R-27（PLAN-114 合同的负控）：`$event`/`$0` 只属于声明的子 widget，外加两个
+    // 受控媒体元素。其它宿主元素（`button`）上照旧由语义层具名拒——此前按"标签
+    // 首字母小写"放行，`button (onclick: .Msg($0))` 被静默当成了宿主回调。
+    let source = "widget Deck {\n\
+        \x20   msg { Go(float) }\n\
+        \x20   model { var n int = 0 }\n\
+        \x20   view {\n\
+        \x20       col {\n\
+        \x20           button (onclick: .Go($0)) {\n\
+        \x20               text \"x\" { }\n\
+        \x20           }\n\
+        \x20       }\n\
+        \x20   }\n\
+        \x20   on { .Go(f) -> { .n = 1 } }\n\
+        }\n";
+    let refused = compile(source)
+        .err()
+        .expect("`$0` on an ordinary host element must stay refused");
+    let refused: Vec<String> = refused
+        .iter()
+        .map(|d| format!("{}: {}", d.code, d.message))
+        .collect();
+    assert!(
+        refused.iter().any(|d| d.contains("source.age.child-event-site")),
+        "expected the named refusal, got {refused:?}"
+    );
 }
 
 #[test]

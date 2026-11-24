@@ -1074,6 +1074,60 @@ store PlayerStore {
         }
     }
 
+    /// PLAN-116（R-03b 回归）：声明的子 widget 可以用**小写别名**引用
+    /// （`collection-picker` → `widget CollectionPicker`）。别名元素上的 `$event` 是
+    /// 子 widget 事件，载荷必须照常送到父消息。此前按"标签首字母小写"把宿主元素与
+    /// 子 widget 分界，别名元素被误当成宿主元素，载荷被丢掉。
+    #[test]
+    fn a_kebab_alias_of_a_declared_child_still_passes_its_event_payload() {
+        let input = |package: &str, id: &str, source: &str| PackageModuleInput {
+            package: package.into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let parent = r#"
+widget App {
+    use { package: official from "./official" }
+    msg { Selected(str) }
+    model { var selected str = "" }
+    on { .Selected(payload) -> { .selected = payload } }
+    view {
+        col {
+            collection-picker (onselectionRequested: .Selected($event)) {}
+            text f"Selected: ${.selected}" {}
+        }
+    }
+}
+"#;
+        let child = r#"
+widget CollectionPicker {
+    msg { "selectionRequested"(str) }
+    view { button "Select" { onclick: .selectionRequested("docs/计划") } }
+}
+"#;
+        let compiled = compile_age_package_widget_runtime(
+            &[input("app", "main", parent), input("official", "collection", child)],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap_or_else(|diagnostics| panic!("the live runtime must compile: {diagnostics:?}"));
+        // 该别名元素是子 widget 站点：父视图引用了它，事件带着载荷接到父消息上。
+        let site = compiled
+            .widget_refs
+            .values()
+            .flatten()
+            .find(|site| site.node == "CollectionPicker")
+            .unwrap_or_else(|| panic!("the alias names the declared child: {:?}", compiled.widget_refs));
+        assert!(
+            site.events.iter().any(|event| event.name == "selectionRequested" && event.target == "Selected"),
+            "the child event reaches the parent message: {:?}",
+            site.events
+        );
+    }
+
     /// PLAN-116（U05 020 真语料 `ToggleLike`）：hook 局部量 `var kept []str = []` 与同拼写的
     /// model 字段必须同一种元素型。model 字段按既有规则是包面动态缺省（`List(Dyn)`）；
     /// 局部量此前却是 `List<Str>`——把循环变量 push 进去时 MIR 校验拒
