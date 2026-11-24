@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `613226ff8e92ec450b6f4b2d241ee768511482cf` 把 `T { field: expr }` 的类型绑定、字段映射、类型核验及 MIR 接入已有记录构造，保持源码求值及声明槽顺序。错名、缺字段、重名、错类型均拒；反序字段及混合 `Str`/嵌套集合记录产物在独立 AV 返回 42。`aac1050_mir` 46/46（44.26 s），`semantic_conformance` 73/73（82.76 s）。已重备该修订 Gen1，boot 1957214666，使用全树 `braces-gen2-r1` 续验 PLAN-1054。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `33ce2ef7cd12831c83691d1e02d02d685ef4a1ce` 收口跨页宽整、临时切片借用、`List.push`/`List.set` 的 unit `eval` 和普通调用丢弃结果。列表副作用的真实 Atom 输出经独立 verifier 及 AAC 回读，AV 验证运行、越界和无效结果引用。`aac1050_mir` 45/45（45.58 s），`semantic_conformance` 73/73（87.49 s）。完整原样 `std/bytes` 用该驱动复跑仍返回 42（1,265 步）。Atom 三模块工程越过 `copy_ints(elems, seq)`，首 HIR 拒更新为 `atom_data.at:1717` 的 `stack.remove(stack.len() - 1)`（`hir.unsupported 1 57256..57285`），丢弃 Copy 元素的语句路径正在验证。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `slice-loan-r1` 为被读完的临时 `STR_SLICE` 结果发出 `BORROW_END`。原样 `std/bytes` 与 UTF-8 哈希/十六进制解码测试工程生成 53,720 B ABC，SHA-256 `d26aaafd49884af64a7cdf25943e4b6b5b871260cea03e9c49d1a6156ebc4f8a`，独立 AV 成功返回 42（1,271 步），编译 13.471 s。`paged-literal-r1` 去掉对已分页源字节总量的旧 60,000 B 拦截，原始 span 解码。70,000 B 注释后的 i64/u64 数值经独立 AV 返回 42。完整 `aac1050_mir` 45/45（44.66 s），`semantic_conformance` 73/73（91.17 s）。三模块 Atom 工程的 HIR 拒绝移至原样 `atom_data.at:664` 的 `copy_ints(elems, seq)`（`hir.unsupported 1 25685..25706`，56.037 s）。现有 HIR 对普通独立调用丢弃返回值的降级待补。

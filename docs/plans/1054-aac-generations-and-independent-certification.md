@@ -258,11 +258,11 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 | Case ID | AC / owner | 输入/状态 | 入口 | 独立预期与边界 |
 |---|---|---|---|---|
-| V-G1a | AC-G1 / work | >64KiB 纯注释+单 fn（行极少，源字节 list 考验） | 自举 1047 driver（重备后） | 真编译通过（装载不触顶）；前 Trap=ListIndex |
-| V-G1b | AC-G1 / work | 59,546B 密集代码（bytes<64K、token/行 list 考验） | 同上 | 真编译通过；前 Trap=ListIndex |
+| V-G1a | AC-G1 / work | >64KiB 纯注释+单 fn（行极少，源字节 list 考验） | 自举 1047 driver（重备后） | 已通过。140 B ABC，独立 AV 返回 7，见 §9 |
+| V-G1b | AC-G1 / work | 59,546B 密集代码（bytes<64K、token/行 list 考验） | 同上 | 已通过。1,062,700 B ABC，独立 AV 返回 0，见 §9 |
 | V-G1c | AC-G1 / work | atom_data.at 全量（立项 66,236 B，实测修订 66,576 B） | 同上 mir 模式 | 已通过。报告与 178,467 B ABC 一致，独立 AV 返回 42，见 §9 |
 | V-G1d | AC-G1 / work | 全树 S project 模式 64 模块 | gen-next 链（Gen1 工具集） | ABC→bridge→COFF→link→Gen2 PE；boot 退出码=681978131=Gen1；父子产物 hash 不同 |
-| V-G1e | AC-G1 / work | 合同负控 | 既有 conformance 资源测试 | `av.resource.list-elems` 仍断言 65536——合同未被暗中放宽；driver 65,536B 边界 ±1 准入 case 判别 |
+| V-G1e | AC-G1 / work | 合同负控 | 既有 conformance 资源测试 | 已通过。AV 65,536 元素边界与当前 driver 524,288 B/524,289 B 准入，见 §9 |
 
 ### 当前阶段交接验证（未执行）
 
@@ -314,6 +314,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 | [ ] T-08 合入沉淀与清理 | merge | T-07 pass | 按原merge范式核已落主身份、受影响证据、Spec增量；核真实T-07 review及实际同源代际身份后发布正式AAC独立验收结论/证书，再归档本Plan；所有输出路径逐项对账，必要证据折叠计划后清空材料scope，wt-guard clean再移树/分支 | 独立交付摘要/后继输入及清理结果；AC-06，M2/AAC总出口按各自合同 |
 
 ## 9. 复审记录
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-10 V-G1a/b/e 复验 | 真 Gen1 `atom-gen1-r1` 编译原 70,059 B 注释样本，得 140 B ABC，独立 AV 返回 7（2 步）。原 59,546 B CRLF 密集样本实编 143.703 s、exit 0、1,062,700 B ABC，独立 AV 返回 0（34,004 步）。分开重放 524,288 B 与 524,289 B，前者产 140 B ABC 且 AV 返回 7，后者 `ERROR resource.source` 且无 ABC。`cargo test -p ace-av --test conformance av_collections_resources::av_collections_resources_list_cap_both_sides -- --exact` 1/1，合同仍以 65,536 为 AV 元素上限。材料 `g1-boundary-gen1-r1/`。V-G1d 与当前修订最终并集尚未通过。
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `b8bc5ce24` 接 `gen-next --compiler-entry`，使用规范 `semantic_modules` 与原 `semantic_driver.at` 作为子代编译入口，共用父代源码编译、桥及链接路径。发出可作下一代输入的 compile manifest 前，由实际候选编译小工程并经独立 AV 返回 42，同时重核并带走已准入桥/worker。`gen-next` 3/3（0.94 s），用同源已备 Gen1 工具通过编译入口控制，现有 boot PE 在该控制拒绝。实际 CLI 2 s 时限控制核对物化 `main.at` 与编译驱动 SHA-256 一致（`1d7726a45fef5f5b87cb4bc647d5e54821196094d02c9428140f01de73b49ac0`），未发布 `compile.manifest`。仍未生成真实 Gen2 编译器。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/V-G1c 下游实证 | 对 `atom-project-r1/program.abc` 调用 `atom-gen1-r1` 实备 1051 `NativeCollections` 服务，capability `av.aggregates/1`，服务原窗 5 s。生产 96 个函数对象与入口包装，共 563,011 B。`link_only` 按回包 `Collections` runtime 链接，原生 Windows PE exit 42。链接收据记录 98 个对象输入（函数、入口、CRT stub）。PE SHA-256 `eb73315f2737f34ac85a8a108f44ba18323d2842abcfc6d8495ef5c49245b4c1`，收据 `fc45e924218f47ac00dbd2bb698b781b2bab13c2221bc3e984621b30f6d0bfbf`，材料 `atom-native-bridge-r1/`。真实 Atom 子工程走通 ABC→COFF→PE，整棵 S 的桥准入、G2、Gen2/Gen3 未闭。
 
