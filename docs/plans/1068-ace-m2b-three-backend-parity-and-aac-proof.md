@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | commit: `01df5e7aa87540c4e6830cdfbafcf5b2f76ede8d` | 未注解的裸文本字面量局部量按 Gen0 collections 推断为 owned `Str`，直接调用的 `Str→str` 参数作为显式 HIR 借用，以 VIEW/CALL/BORROW_END 配平。已有借用文本正例经独立 HIR verifier。Option 的两支 `is` 通过受守卫的 AV 载荷投影，Some 读取 33、None 回落 9，同一用例返回 42。完整 `aac1050_mir` 40/40（36.03 s），`semantic_conformance` 73/73（82.23 s），目录 `contextual-pipe/option-semantic-r2/`，驱动 SHA-256 `c07832c9a90d7bad0426e99e4d25bd16e9aec929757b2f68237164b5a9c5185f`。原样 `std/bytes` 单模块越过 Some/None 分支，首个 HIR 拒绝为第 108 行 `b.to(i64)` 所在表达式（`hir.unsupported 0 2946..2972`）。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | task_id: T-16 | commit: `76ded6f9d3779e627d04f6cf3363a04b98d20440` | `.move` 保存受检查的 HIR 所有权操作，经现有 MOVE 真正消耗源槽。MIR 自有校验在分支数据流中清除已移动槽，重读负控报 `mir.uninitialized`，原 raw ABC 控制经独立 AV 拒 `mir.use-after-move`。直接参数与向 `List<Str>` 插入各返回 42；命名测试 1.26 s。Atom 原文与准入实测 `expr move` / `ADMITTED text-record-i32-draft`。完整 `aac1050_mir` 38/38（41.40 s），`semantic_conformance` 73/73（89.30 s）。完整 `std/bytes` 越过定型，首 HIR 拒为 `0 13864..13878` 的 `decode_utf8(b)`，`b` 来自 `is bs { Some(b) ... }`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | task_id: T-16 | commit: `30326d8f885464bc653e6fceb61b0bd859d4c8dc` | progress: 开放源码 `List.get` 定型与 HIR，复用已有 `LIST_GET` 校验和指令。两次读取同一 owned list 的独立 AV 样本返回 42；命名测试 0.47 s，`aac1050_mir` 37/37（40.59 s）。完整 `std/bytes` 单模块在同一真实输入上越过 `bytes.get(i + 1)`，报下一个 `ERROR type.unresolved 0 8591..8613`（`chunks.push(leaf.move)`）。

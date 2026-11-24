@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `dd767b48e` 共用独立 Rust 参考计算，启动结果与预期失配即拒绝发布 child PE/manifest。`6249cd4a8` 把实际工程模块名与字节、grammar、标准库、已准入编译器、桥、Cargo.lock、执行域绑定为 bridge request 身份，并在读 ABC 前复核工程及工具。子代输出要求新目录。`cargo test -p ace-aac-gen1-conformance --bin gen-next` 2/2，覆盖启动偏差和身份分帧反控，执行 0.10 s。全树尚未走到桥，实际对象及子代编译入口仍待验证。
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | 依赖 PLAN-1068 `01df5e7aa` 修复 owned 文本局部量推断和 Option 匹配，语义 73/73，MIR 40/40。已重备该源码的真实 Gen1，启动退出码 1957214666，并启动 `option-gen1-r1` → `option-gen2-r1` 全树重放。复跑此次采用 1068 的全树工程组装和 Windows target 选择，未搭接 1054 本轮独立的桥身份改动。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 三次整树 | status: executing | `platform-gen1-r1` → `platform-gen2-r1` 实编 86 模块、1,727,035 B，壁钟 765.327 s，exit 1。父编译器 SHA-256 `12ddb3fb4a0a9cf1eaa937b349d8a54b7a05614a3738399845ca471d41e184d7`，报告 SHA-256 `6c99684acee8506fcc4d1c7027e0b04d8df6296763598ae5f07139f2c784ea5b`。全树已经越过绑定，首拒 `ERROR type.operator 83 12075..12105` 为 `typecheck.at` 的 `kind(pg, ast, at) == tail_name`，左侧是 `Str` 返回值，右侧是未注解字面量局部。Gen0 collections/aggregates 的分配规则明确将其定型为 owned；本计划通过 1068 补齐并核对已有借用文本负控。未产真实 Gen2 ABC。
 
 - 2026-11-25 stage: work | task_id: T-02/T-09 | branch: plan-1054-dev | commit: `a5abe8952c705df2499e6ece3d64c742dcd81594` | `gen-next` 复用 Gen1 准入规则，同时校对父编译器源码指纹、可执行文件 digest、桥工具类型与 digest。构建后让本树 CLI 消费内部完整但属于另一源码修订的 `sys-gen1-r1`，得 `gen-next.preparation` 源码失配、exit 1、未创建子代目录。该控制只证明准入，不能替代 §6 同源代际控制。
