@@ -34,6 +34,7 @@ const P_TEXT: &[VT] = &[VT::Str];
 /// PLAN-117（round-23，029 真语料④）：`json.stringify(value)` 的参数是
 /// json 值域任意值（Dyn 承载；Object/List/标量在调用点 coerce）。
 const P_VALUE: &[VT] = &[VT::Dyn];
+const P_VALUE_KEY: &[VT] = &[VT::Dyn, VT::Str];
 
 /// A typed AGE binding can materialize a finite JSON number at f32 precision.
 pub const JSON_NUMBER_F32: JsonSourceOp = JsonSourceOp {
@@ -43,7 +44,7 @@ pub const JSON_NUMBER_F32: JsonSourceOp = JsonSourceOp {
     result: VT::F32,
 };
 
-/// json 值原语目录（闭合族：parse + stringify）。
+/// Source operations on checked JSON values.
 pub const JSON_SOURCE_OPS: &[JsonSourceOp] = &[
     JsonSourceOp {
         callee: "json.parse",
@@ -56,6 +57,12 @@ pub const JSON_SOURCE_OPS: &[JsonSourceOp] = &[
         symbol: "auto.json.stringify.v1",
         params: P_VALUE,
         result: VT::StrOwned,
+    },
+    JsonSourceOp {
+        callee: "json.has_key",
+        symbol: "auto.json.has-key.v1",
+        params: P_VALUE_KEY,
+        result: VT::Bool,
     },
     // PLAN-117：VM 方言别名 `json.encode`（029 真语料拼写）——与 stringify
     // 同一符号/签名。
@@ -81,7 +88,7 @@ fn vt_admits(expected: VT, actual: VT) -> bool {
     // 文本参数接 `str`/`Str` 两种文本值（借/自有同一语义）。
     match expected {
         VT::Str => matches!(actual, VT::Str | VT::StrOwned),
-        other => expected == actual,
+        _ => expected == actual,
     }
 }
 
@@ -95,6 +102,17 @@ pub fn lookup_callee(name: &str, args: &[VT]) -> Option<&'static JsonSourceOp> {
                 .iter()
                 .zip(args.iter())
                 .all(|(p, a)| vt_admits(*p, *a))
+    })
+}
+
+/// Find an overload that can pack values into its dynamic parameter slots.
+pub(crate) fn lookup_callee_with_dynamic_args(name: &str, args: &[VT]) -> Option<&'static JsonSourceOp> {
+    JSON_SOURCE_OPS.iter().find(|op| {
+        op.callee == name
+            && op.params.len() == args.len()
+            && op.params.iter().zip(args).all(|(&expected, &actual)| {
+                expected == VT::Dyn || vt_admits(expected, actual)
+            })
     })
 }
 

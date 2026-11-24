@@ -9559,7 +9559,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             self.bind_err(
                 "source.json-unsupported",
                 format!(
-                    "unsupported json value primitive `{dotted}` (closed set: parse;                      stringify lands with the B-05 record-serialization slice)"
+                    "unsupported json value primitive `{dotted}`"
                 ),
                 e.span,
             );
@@ -9592,75 +9592,29 @@ impl<'a, 's> FnResolver<'a, 's> {
             };
             rargs.push(self.expr_iterative(x));
         }
-        // PLAN-117（round-23④）：先按原始 VT 选重载（json.parse 的文本参
-        // 不动）；无匹配时按 **Dyn 期望** coerce 后重试（json.stringify 的
-        // 对象字面量 Object/标量 → Dyn）。
+        // Prefer the original argument types. Pack only arguments whose
+        // declared parameter is dynamic; text keys retain their text type.
         let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
-        let folded = |rs: &mut Vec<ResolvedExpr>| {
-            for arg in rs.iter_mut() {
-                if arg.vt != VT::Dyn {
-                    *arg = Self::coerce_dynamic(arg.clone(), VT::Dyn);
-                }
-            }
-            let cts: Vec<VT> = rs.iter().map(|r| r.vt).collect();
-            super::json_ops::lookup_callee(&dotted, &cts)
+        let Some(op) = super::json_ops::lookup_callee(&dotted, &vts)
+            .or_else(|| super::json_ops::lookup_callee_with_dynamic_args(&dotted, &vts))
+        else {
+            let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+            self.bind_err(
+                "source.json-argument",
+                format!("json value primitive `{dotted}` has no overload for ({got})"),
+                e.span,
+            );
+            return Some(ResolvedExpr { span: e.span, vt: VT::Dyn, kind: RExprKind::Unit });
         };
-        match super::json_ops::lookup_callee(&dotted, &vts) {
-            Some(op) => {
-                self.used_intrinsics.insert(op.symbol);
-                Some(ResolvedExpr {
-                    span: e.span,
-                    vt: op.result,
-                    kind: RExprKind::CallIntrinsic {
-                        symbol: op.symbol,
-                        args: rargs,
-                    },
-                })
-            }
-            None if !vts.is_empty() => match folded(&mut rargs) {
-                Some(op) => {
-                    self.used_intrinsics.insert(op.symbol);
-                    Some(ResolvedExpr {
-                        span: e.span,
-                        vt: op.result,
-                        kind: RExprKind::CallIntrinsic {
-                            symbol: op.symbol,
-                            args: rargs,
-                        },
-                    })
-                }
-                None => {
-                    let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
-                    self.bind_err(
-                        "source.json-argument",
-                        format!("json value primitive `{dotted}` has no overload for ({got})"),
-                        e.span,
-                    );
-                    Some(ResolvedExpr {
-                        span: e.span,
-                        vt: VT::Dyn,
-                        kind: RExprKind::Unit,
-                    })
-                }
-            }
-            None => {
-                let got = vts
-                    .iter()
-                    .map(|v| v.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                self.bind_err(
-                    "source.json-argument",
-                    format!("json value primitive `{dotted}` has no overload for ({got})"),
-                    e.span,
-                );
-                Some(ResolvedExpr {
-                    span: e.span,
-                    vt: VT::Dyn,
-                    kind: RExprKind::Unit,
-                })
-            }
-        }
+        let args = rargs.into_iter().zip(op.params).map(|(arg, &param)| {
+            if param == VT::Dyn { Self::coerce_dynamic(arg, param) } else { arg }
+        }).collect();
+        self.used_intrinsics.insert(op.symbol);
+        Some(ResolvedExpr {
+            span: e.span,
+            vt: op.result,
+            kind: RExprKind::CallIntrinsic { symbol: op.symbol, args },
+        })
     }
 
     fn try_resolve_http_effect(&mut self, e: &ast::Expr) -> Option<ResolvedExpr> {

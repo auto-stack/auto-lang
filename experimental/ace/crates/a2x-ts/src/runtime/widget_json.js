@@ -191,6 +191,13 @@ function a2x_json_parse(input) {
   return parsed;
 }
 
+function a2x_json_has_key(input, key) {
+  const object = input instanceof A2xDyn ? input.value : input;
+  if (!(object instanceof A2xObject)) return false;
+  const wanted = a2x_str_utf8(key);
+  return _json_entries(object).some(([candidate]) => candidate === wanted);
+}
+
 function a2x_json_number_f32(input) {
   if (input instanceof A2xDyn && ['i32', 'f32', 'f64'].includes(input.type)) {
     const value = Math.fround(input.value);

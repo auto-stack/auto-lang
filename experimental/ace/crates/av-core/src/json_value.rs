@@ -12,9 +12,9 @@
 //! 由既有 `MirInstr::ObjectGet` 消费侧承载——PLAN-964 object 读取在键缺席时
 //! 按 elem 的 Nil 形返回（S1a resolve 侧 ObjectGetOpt 语义的执行底座）。
 
-use crate::contract::{
-    ListHandle, ObjectData, ObjectKey, StrHandle, Value,
-};
+use std::borrow::Cow;
+
+use crate::contract::{ListHandle, ObjectData, ObjectKey, StrHandle, StrViewSrc, Value};
 use crate::host::HostError;
 use crate::mir::{MirHostImport, MirType};
 
@@ -38,7 +38,7 @@ fn spec_of(symbol: &str) -> Option<()> {
     let rest = symbol.strip_prefix("auto.json.")?;
     let rest = rest.strip_suffix(".v1")?;
     match rest {
-        "parse" | "stringify" | "number-f32" => Some(()),
+        "parse" | "stringify" | "has-key" | "number-f32" => Some(()),
         _ => None,
     }
 }
@@ -74,12 +74,20 @@ pub fn validate_import(
         && h.capability == CAPABILITY
         && h.max_call_bytes == MAX_CALL_BYTES as u32
         && signature.is_some_and(|sig| {
-            if h.symbol != "auto.json.number-f32.v1" {
-                return true;
+            let result = module.types.get(sig.result as usize);
+            match (h.symbol.as_str(), sig.params.as_slice()) {
+                ("auto.json.number-f32.v1", [number]) => {
+                    module.types.get(*number as usize) == Some(&MirType::Dyn)
+                        && result == Some(&MirType::F32)
+                }
+                ("auto.json.has-key.v1", [object, key]) => {
+                    module.types.get(*object as usize) == Some(&MirType::Dyn)
+                        && matches!(module.types.get(*key as usize), Some(MirType::Str | MirType::StrView))
+                        && result == Some(&MirType::Bool)
+                }
+                ("auto.json.number-f32.v1" | "auto.json.has-key.v1", _) => false,
+                _ => true,
             }
-            let [parameter] = sig.params.as_slice() else { return false };
-            module.types.get(*parameter as usize) == Some(&MirType::Dyn)
-                && module.types.get(sig.result as usize) == Some(&MirType::F32)
         });
     if !ok {
         return Err(crate::host::AdmissionError {
@@ -168,6 +176,19 @@ fn serialize_value(v: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), Hos
 /// 执行分派：`auto.json.parse.v1(text) -> Value`。
 pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
     match symbol {
+        "auto.json.has-key.v1" => {
+            let [Value::Dyn(object), key] = args else {
+                return Err(HostError::Io("json.has_key: expected a JSON value and text key".into()));
+            };
+            let key = text_bytes(key, "json.has_key")?;
+            let present = match object.as_value() {
+                Value::Object(object) => object.borrow().entries.iter().any(|(entry, _)| {
+                    entry.text_bytes() == Some(key.as_ref())
+                }),
+                _ => false,
+            };
+            Ok(Value::Bool(present))
+        }
         "auto.json.number-f32.v1" => {
             let invalid = || HostError::Io("expected a finite f32 JSON number".into());
             let [Value::Dyn(number)] = args else { return Err(invalid()) };
@@ -194,43 +215,12 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
             let Some(text) = args.first() else {
                 return Err(HostError::Io("json.parse: missing argument".into()));
             };
-            let owned: Vec<u8>;
-            let bytes: &[u8] = match text {
-                Value::Str(h) => h.bytes(),
-                Value::StrView(view) => match &view.src {
-                    crate::contract::StrViewSrc::Static { buf } => {
-                        let (s, e) = crate::owned_text::scalar_range_to_bytes(
-                            buf,
-                            view.start as i32,
-                            view.end as i32,
-                        )
-                        .map_err(|_| HostError::Io("json.parse: invalid text range".into()))?;
-                        &buf[s..e]
-                    }
-                    crate::contract::StrViewSrc::Share(_) => {
-                        let resolved = crate::place::resolve_share_view(view).ok_or_else(|| {
-                            HostError::Io("json.parse: stale text view".into())
-                        })?;
-                        owned = resolved
-                            .handle
-                            .bytes()
-                            [project_range(resolved.handle.bytes(), &view)]
-                            .to_vec();
-                        &owned
-                    }
-                },
-                other => {
-                    return Err(HostError::Io(format!(
-                        "json.parse: argument holds {} (expected text)",
-                        other.type_name()
-                    )));
-                }
-            };
+            let bytes = text_bytes(text, "json.parse")?;
             if bytes.len() > MAX_TEXT_BYTES {
                 return Err(HostError::Resource);
             }
             let mut p = Parser {
-                b: bytes,
+                b: bytes.as_ref(),
                 i: 0,
                 nodes: 0,
             };
@@ -299,10 +289,28 @@ fn erase_value(v: Value) -> Result<Value, HostError> {
     Ok(Value::Dyn(std::rc::Rc::new(packed)))
 }
 
-fn project_range(bytes: &[u8], view: &crate::contract::StrView) -> std::ops::Range<usize> {
-    match crate::owned_text::scalar_range_to_bytes(bytes, view.start as i32, view.end as i32) {
-        Ok((s, e)) => s..e,
-        Err(_) => 0..bytes.len(),
+fn text_bytes<'a>(text: &'a Value, op: &str) -> Result<Cow<'a, [u8]>, HostError> {
+    match text {
+        Value::Str(text) => Ok(Cow::Borrowed(text.bytes())),
+        Value::StrView(view) => {
+            let range = |bytes: &[u8]| {
+                crate::owned_text::scalar_range_to_bytes(bytes, view.start as i32, view.end as i32)
+                    .map(|(start, end)| start..end)
+                    .map_err(|_| HostError::Io(format!("{op}: invalid text range")))
+            };
+            match &view.src {
+                StrViewSrc::Static { buf } => Ok(Cow::Borrowed(&buf[range(buf)?])),
+                StrViewSrc::Share(_) => {
+                    let resolved = crate::place::resolve_share_view(view)
+                        .ok_or_else(|| HostError::Io(format!("{op}: stale text view")))?;
+                    let bytes = resolved.handle.bytes();
+                    Ok(Cow::Owned(bytes[range(bytes)?].to_vec()))
+                }
+            }
+        }
+        other => Err(HostError::Io(format!(
+            "{op}: argument holds {} (expected text)", other.type_name(),
+        ))),
     }
 }
 

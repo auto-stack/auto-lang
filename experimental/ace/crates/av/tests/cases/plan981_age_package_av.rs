@@ -421,6 +421,44 @@ pub fn check(id int) Str {
 }
 
 #[test]
+fn p122_json_has_key_distinguishes_null_from_absence() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Sample {
+    msg { Run }
+    model { var mask int = 0 }
+    on {
+        .Run -> {
+            let data = json.parse("{\"空\":null,\"ordinary\":false}")
+            var key Str = "空"
+            if json.has_key(data, key) { .mask = .mask + 1 }
+            if json.has_key(data, "ordinary") { .mask = .mask + 2 }
+            if json.has_key(data, "missing") { .mask = .mask + 4 }
+            if json.has_key(json.parse("[null]"), "0") { .mask = .mask + 8 }
+            if json.has_key({own: null}, "own") { .mask = .mask + 16 }
+        }
+    }
+    view { text f"${.mask}" {} }
+}
+"#;
+    let compile = |source| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("key presence in checked JSON");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Run", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("19".into())]);
+
+    let bad = source.replace("json.has_key(data, key)", "json.has_key(data, 1)");
+    let errors = compile(&bad).expect_err("a JSON object key must be text");
+    assert!(errors.iter().any(|error| error.code == "source.json-argument"), "{errors:?}");
+}
+
+#[test]
 fn live_age_package_checks_view_revisions_and_materializes_json_numbers() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

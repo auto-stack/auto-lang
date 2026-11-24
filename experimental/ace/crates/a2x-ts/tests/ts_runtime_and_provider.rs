@@ -160,6 +160,10 @@ assert.equal(a2x_dyn_take(parse('1.0'), 'f64'), 1);
 assert.throws(() => a2x_dyn_take(parse('1.0'), 'i32'), errorCode('DynTypeMismatch'));
 assert.equal(a2x_str_utf8(a2x_dyn_take(get(get(source, '__proto__'), 'title'), 'Str')), '图😀');
 assert.equal(a2x_dyn_is_nil(get(source, 'none')), true);
+assert.equal(a2x_json_has_key(source, text('none')), true);
+assert.equal(a2x_json_has_key(source, text('missing')), false);
+assert.equal(a2x_json_has_key(source, text('__proto__')), true);
+assert.equal(a2x_json_has_key(parse('[null]'), text('0')), false);
 assert.equal(a2x_dyn_is_nil(parse('false')), false);
 assert.throws(() => get(source, 'missing'), errorCode('ObjectMissing'));
 const rows = a2x_dyn_take(get(source, 'rows'), ['list', 'i32']);
@@ -184,6 +188,64 @@ assert.deepEqual(a2x_rt_snapshot().live_strs, []);
         .current_dir(dir)
         .output()
         .expect("run widget JSON on Node");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn checked_widget_json_has_key_executes_with_the_runtime_helper() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::{emit_function_body_fragment, FragmentProgramContext};
+    use ace_core::source::age_component::{state_fn_name_at, ComponentScenario, ScenarioOp};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_with_scenario;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let source = r#"
+widget Sample {
+    msg { Check }
+    model { found bool = false }
+    on {
+        .Check -> {
+            let obj = json.parse("{\"空\":null}")
+            let key = "空"
+            .found = json.has_key(obj, key) && !json.has_key(obj, "missing")
+        }
+    }
+}
+"#;
+    let compiled = compile_age_package_with_scenario(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: source.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Check".into() }],
+        },
+    ).expect("checked key presence fixture");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let name = state_fn_name_at(0, 0, "found");
+    let symbol = compiled.symbol_of_in("app::main", &name).unwrap();
+    let function = view.functions().iter().find(|function| function.source_name == symbol).unwrap();
+    let body = emit_function_body_fragment(ScriptLang::JavaScript, &view, function, &context)
+        .expect("JavaScript for checked key presence");
+    let script = format!(
+        "import assert from 'node:assert/strict';\n{}\nfunction found() {{\n{}\n}}\nassert.equal(found(), true);\n",
+        ace_a2x_ts::script_widget_runtime_body(),
+        body.text.join("\n"),
+    );
+    let dir = scratch_dir("widget-json-has-key");
+    let entry = dir.join("has-key.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 

@@ -1220,14 +1220,16 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let helper = match op.symbol {
                     "auto.json.parse.v1" => "a2x_json_parse",
                     "auto.json.stringify.v1" => "a2x_json_stringify",
+                    "auto.json.has-key.v1" => "a2x_json_has_key",
                     "auto.json.number-f32.v1" => "a2x_json_number_f32",
                     _ => return Err(A2xReject::unsupported_expr(op.symbol)),
                 };
-                let [arg] = eval_args else {
+                if eval_args.len() != op.params.len() {
                     return Err(A2xReject::new("a2x.internal", "invalid JSON argument count"));
-                };
-                let arg = self.lower_expr(*arg)?;
-                return Ok(format!("{helper}({arg})"));
+                }
+                let args = eval_args.iter().map(|&arg| self.lower_expr(arg))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(format!("{helper}({})", args.join(", ")));
             }
         }
         // 1) trace marks
