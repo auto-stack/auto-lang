@@ -1700,6 +1700,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                     } else {
                                         loops.push(f);
                                         checks.push(ScopedViewCheck::Iteration, loops);
+                                        if let Some(key) = &f.key {
+                                            checks.push(ScopedViewCheck::Key(key), loops);
+                                        }
                                         collect_item_exprs(&f.items, msgs, view_data, loops, false, checks)?;
                                         loops.pop();
                                     }
@@ -1748,7 +1751,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                         ComponentEntryValue::Expr(x) => {
                                             let kind = match en.key.as_str() {
                                                 "key" => ScopedViewCheck::Key(x),
-                                                "text" | "label" | "class" | "style" | "d" | "fill" | "stroke"
+                                                "text" | "label" | "placeholder" | "class" | "style" | "d" | "fill" | "stroke"
                                                     if !loops.is_empty() => ScopedViewCheck::Text(x),
                                                 _ => ScopedViewCheck::Value(x),
                                             };
