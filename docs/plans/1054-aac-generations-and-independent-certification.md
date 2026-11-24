@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 四次整树 | status: executing | `option-gen1-r1` → `option-gen2-r1` 实编 86 模块、1,739,383 B，壁钟 1,020.510 s，exit 1。父 Gen1 编译器 SHA-256 `a115546dd04383e0791c98f98f81c70a06cbe2955e900ba8195e9f75fb060dce`，boot PE SHA-256 `d8881eb3368a762a700b5824c6924eaaf09f7ef26d68ece2c4ba64c3df5825aa`，实际 boot 退出 1957214666，报告 SHA-256 `206c6415c4a8a97973fa068901e1d379175eafb818ed14f4213f13cb50a5214b`。文本定型已通过。首拒 `ERROR type.unresolved 1 23854..23868`，对应 `atom_data.at:591` 的 `errs.set(0, 6)`。待 1068 实现 List.set 后原样续行。未产 ABC。
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-04/T-09 | `9b6b043d6` 复用 native link 事务配对发布通过 boot 校验的 PE 与身份清单，清单绑定实际链接收据摘要。`e0cdc925b` 隔绝外层测试和取消变量。用实备 `option-gen1-r1` 编译器按同一环境投影跑小工程，父进程设置 `AAC1048_WORKSHEET=1` 和 `A2X_RT_CANCEL=1`，实际 exit 0，`MIR aac.base-mir/1 140`。最终 `gen-next` 单测 2/2。这个控制验证环境投影，整树重放还未使用这两个 1054 提交。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `dd767b48e` 共用独立 Rust 参考计算，启动结果与预期失配即拒绝发布 child PE/manifest。`6249cd4a8` 把实际工程模块名与字节、grammar、标准库、已准入编译器、桥、Cargo.lock、执行域绑定为 bridge request 身份，并在读 ABC 前复核工程及工具。子代输出要求新目录。`cargo test -p ace-aac-gen1-conformance --bin gen-next` 2/2，覆盖启动偏差和身份分帧反控，执行 0.10 s。全树尚未走到桥，实际对象及子代编译入口仍待验证。
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | 依赖 PLAN-1068 `01df5e7aa` 修复 owned 文本局部量推断和 Option 匹配，语义 73/73，MIR 40/40。已重备该源码的真实 Gen1，启动退出码 1957214666，并启动 `option-gen1-r1` → `option-gen2-r1` 全树重放。复跑此次采用 1068 的全树工程组装和 Windows target 选择，未搭接 1054 本轮独立的桥身份改动。
 
