@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-04/T-09 局部同源固定点与真实变更反控 | `atom-project-r1` 和异路径 `atom-repro-r1` 三个源文件逐字节相同，均由已备 `atom-gen1-r1` 生成同一 178,467 B ABC（SHA-256 `83a25510e8a3093837e1789efa2e2f34a51828a3b1866ec3577e1331120bbbab`）。1051 对象批逐字节一致（563,011 B，SHA-256 `a4ff4c460e02a435852426185a9db1b4b04f46e5db164f3480efc1030cdaa23f`）。两张 PE 仅偏移 `0x80` 不同，属于 COFF TimeDateStamp 的 `0x80..0x84`。`atom-edited-r1` 仅把真实 `return 42` 改为 `return 43`，独立 AV 与 PE 各得 43，ABC、对象及仅归零 TimeDateStamp 后的 PE 均变化。原像换目录仅带单一 PE，环境清为 SystemRoot 后仍 exit 42，`dumpbin /imports` 只列 KERNEL32.dll。材料 `atom-native-repro-r1/comparison.log`、`atom-relocated-native-r1/`。此切片未关闭完整代际/发行包固定点。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-10 V-G1a/b/e 复验 | 真 Gen1 `atom-gen1-r1` 编译原 70,059 B 注释样本，得 140 B ABC，独立 AV 返回 7（2 步）。原 59,546 B CRLF 密集样本实编 143.703 s、exit 0、1,062,700 B ABC，独立 AV 返回 0（34,004 步）。分开重放 524,288 B 与 524,289 B，前者产 140 B ABC 且 AV 返回 7，后者 `ERROR resource.source` 且无 ABC。`cargo test -p ace-av --test conformance av_collections_resources::av_collections_resources_list_cap_both_sides -- --exact` 1/1，合同仍以 65,536 为 AV 元素上限。材料 `g1-boundary-gen1-r1/`。V-G1d 与当前修订最终并集尚未通过。
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-09 | `b8bc5ce24` 接 `gen-next --compiler-entry`，使用规范 `semantic_modules` 与原 `semantic_driver.at` 作为子代编译入口，共用父代源码编译、桥及链接路径。发出可作下一代输入的 compile manifest 前，由实际候选编译小工程并经独立 AV 返回 42，同时重核并带走已准入桥/worker。`gen-next` 3/3（0.94 s），用同源已备 Gen1 工具通过编译入口控制，现有 boot PE 在该控制拒绝。实际 CLI 2 s 时限控制核对物化 `main.at` 与编译驱动 SHA-256 一致（`1d7726a45fef5f5b87cb4bc647d5e54821196094d02c9428140f01de73b49ac0`），未发布 `compile.manifest`。仍未生成真实 Gen2 编译器。
 
