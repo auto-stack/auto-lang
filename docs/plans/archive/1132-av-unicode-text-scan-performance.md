@@ -238,6 +238,20 @@ affects: [auto-av, stdlib]
 
 `stage: merge | plan_id: PLAN-1132 | key: PLAN-1132:r1 | outcome: pass（待清理） | delivery_commit: cf6a84d70a012a1c32c02d5731dedea2f7ee6d0d | review_mapping: 76bdc8ed1 → 2b1b6e3e7 | canonical: docs/specs/auto-av/project.md@96c3b70d2002e4e1, docs/specs/ace-migration/m2-stdlib-data.md@19783b08536f1b36 | archive: docs/plans/archive/1132-av-unicode-text-scan-performance.md | gates: 冻结并集三组无新红，存量红 46 + 4 原样列明 | next: cleaned`
 
+归档簿记（计划归档 + 债务台账 D-1132-* 四条）提交为 master `2c979dac6`。
+
+**`cleaned`**（2026-11-25 00:05 +08:00）。移除前复核：`plan-1132-dev` 尖端 `cf6a84d70` 已是 master 祖先，实施树 `git status` 为空；`wt-guard.ps1` 对 `D:/autostack/.wt/lang-1132/auto-lang` 与 `…/auto-down` 再次报 clean。随后 `git worktree remove` 两个树（均 exit 0，组内 26 GB 构建中间产物随之删除、不回收）、`git branch -d plan-1132-dev`（was `cf6a84d70`）、`rmdir` 组目录。复核：两仓 `git worktree list` 均无 `lang-1132`，`git branch --list 'plan-1132*'` 为空，组目录不存在。
+
+**路径对账**。本计划的输出只落在三处：实施树内 `target/`（含 `test-groups/run-*`，随实施树删除）、材料目录 `D:/autostack/plan-artifacts/plan-1132/`、系统临时目录里的一个收尾脚本（已删）。没有其他盘符或散落的 `planNNN-*` 目录，未建 `D:/autostack-build`。证据已全部折叠进本文件 §9，材料目录整目录删除：36 个文件、74,897 字节，无具名持有。
+
+**登记表**：`.retention/policy.json` 新增 `plan-1132` 的计划条目与 scope 条目（`status: deleted-at-merge`、`cleanup_status: cleaned`、`holds: []`）及一条 merge closeout，`last_merge_closeout` 更新；写入前留 `policy.json.bak-plan1132`。流程疏漏如实记录：该 scope 开工时没有登记为在途，于收尾直接登记为已删除。
+
+主检出上与本计划相关的改动为零；仍留有其他会话未提交的 `experimental/ace/aac/mir/*.at` 与 `tests/aac-syntax/semantic_driver.at`，未触碰，归其所有者。
+
+`stage: merge | plan_id: PLAN-1132 | plan_revision: r1 | outcome: pass | delivery_commit: cf6a84d70a012a1c32c02d5731dedea2f7ee6d0d | canonical: docs/specs/auto-av/project.md, docs/specs/ace-migration/m2-stdlib-data.md | archive: docs/plans/archive/1132-av-unicode-text-scan-performance.md（2c979dac6） | cleanup: worktree ×2、分支、组目录、plan-artifacts/plan-1132 均已移除，wt-guard clean | pending_merge_gates: 无 | holds: 无`
+
+`stage: goal | plan_id: PLAN-1132 | plan_revision: r1 | round: 3 | from: reviewed | to: archived | status: archived | outcome: pass | worktree: 已移除（原 D:/autostack/.wt/lang-1132/auto-lang） | commit: cf6a84d70 | next: done`
+
 ## 10. 待澄清事项
 
 优化结构及量化口径由 T-01 根据实测选择。若可行方案需要新增公共操作、修改现有预算或改变共享类型布局，记录差异及下游影响供该项实施决策。
