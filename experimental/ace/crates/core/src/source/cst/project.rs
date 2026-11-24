@@ -16,6 +16,7 @@ use super::lex;
 use crate::atom_text::{Diagnostic, Span, Stage, SurfaceFact};
 use crate::source::age_package::widget_lists::WidgetListProjection;
 use crate::source::ast::*;
+use crate::source::parser::unary_expr;
 use crate::source::SourceProfile;
 // PLAN-980（B-DIALECT-I 完整批）：组件面 widget 成员槽位的结构类型。
 use crate::source::age_component::{
@@ -4180,6 +4181,7 @@ enum Frame {
     },
     UnaryPost {
         op: UnaryOp,
+        operator_span: Span,
     },
     /// PLAN-968: `await`/`go` prefix wrap-up (scheduler face).
     AsyncBlockFinish {
@@ -4228,20 +4230,20 @@ enum CalleePlan {
     /// 纯名字调用（ident 叶）+ 外→内一元链。
     Plain {
         ident: Ident,
-        unary_ops: Vec<UnaryOp>,
+        unary_ops: Vec<(UnaryOp, Span)>,
     },
     /// PLAN-928（T-07）：表达式被调（括号组/λ 等值位 callee）→ 间接调用
     /// `CallValue`（镜像旧 CallFrame callee_expr；callee 名 "<closure>"）。
     Value {
         callee_n: u32,
-        unary_ops: Vec<UnaryOp>,
+        unary_ops: Vec<(UnaryOp, Span)>,
     },
     /// 方法链：base（接收者求值任务节点）+ 中间步 + 链尾成员叶。
     Method {
         base: u32,
         member: u32,
         mids: Vec<u32>,
-        unary_ops: Vec<UnaryOp>,
+        unary_ops: Vec<(UnaryOp, Span)>,
     },
 }
 
@@ -11734,6 +11736,17 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn unary_operator(&self, node: u32) -> Option<(UnaryOp, Span)> {
+        self.cx
+            .child_of_kind(node, self.cx.k.tok_bang)
+            .map(|token| (UnaryOp::Not, self.cx.span_of(token)))
+            .or_else(|| {
+                self.cx
+                    .child_of_kind(node, self.cx.k.tok_minus)
+                    .map(|token| (UnaryOp::Neg, self.cx.span_of(token)))
+            })
+    }
+
     fn enter_expr(&mut self, node: u32) {
         let kind = self.cx.expression_kind(node);
         if Some(kind) == self.cx.k.async_block {
@@ -11806,10 +11819,7 @@ impl<'a> Engine<'a> {
                 }
                 return;
             }
-            let has_minus = self.cx.child_of_kind(node, self.cx.k.tok_minus).is_some();
-            let has_bang = self.cx.child_of_kind(node, self.cx.k.tok_bang).is_some();
-            if has_minus || has_bang {
-                let op = if has_bang { UnaryOp::Not } else { UnaryOp::Neg };
+            if let Some((op, operator_span)) = self.unary_operator(node) {
                 let operand = self
                     .cx
                     .child_of_kind(node, self.cx.k.unary_expr)
@@ -11817,7 +11827,7 @@ impl<'a> Engine<'a> {
                 match operand {
                     Some(o) => {
                         // 内→外包裹：UnaryPost 先压（后弹）。
-                        self.stack.push(Frame::UnaryPost { op });
+                        self.stack.push(Frame::UnaryPost { op, operator_span });
                         self.stack.push(Frame::ExprEnter(o));
                     }
                     None => {
@@ -13293,15 +13303,13 @@ impl<'a> Engine<'a> {
         // 就是 unary_expr（pratt 把 primary 的 unary 节点作 callee——`!f(x)`
         // 的 Not/Neg 在此先收，is-digit 差分）；随后与原路径一致地下钻。
         let plan = {
-            let mut unary_pre: Vec<UnaryOp> = Vec::new();
+            let mut unary_pre = Vec::new();
             let mut wrap = callee_n;
             while self.cx.expression_kind(wrap) == self.cx.k.unary_expr {
-                let hm = self.cx.child_of_kind(wrap, self.cx.k.tok_minus).is_some();
-                let hb = self.cx.child_of_kind(wrap, self.cx.k.tok_bang).is_some();
-                if !hm && !hb {
+                let Some(prefix) = self.unary_operator(wrap) else {
                     break;
-                }
-                unary_pre.push(if hb { UnaryOp::Not } else { UnaryOp::Neg });
+                };
+                unary_pre.push(prefix);
                 match self
                     .cx
                     .child_of_kind(wrap, self.cx.k.unary_expr)
@@ -13383,15 +13391,13 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            let mut unary_ops: Vec<UnaryOp> = unary_pre;
+            let mut unary_ops = unary_pre;
             loop {
                 if self.cx.expression_kind(wrap) == self.cx.k.unary_expr {
-                    let has_minus = self.cx.child_of_kind(wrap, self.cx.k.tok_minus).is_some();
-                    let has_bang = self.cx.child_of_kind(wrap, self.cx.k.tok_bang).is_some();
-                    if !has_minus && !has_bang {
+                    let Some(prefix) = self.unary_operator(wrap) else {
                         break;
-                    }
-                    unary_ops.push(if has_bang { UnaryOp::Not } else { UnaryOp::Neg });
+                    };
+                    unary_ops.push(prefix);
                     let inner2 = self
                         .cx
                         .child_of_kind(wrap, self.cx.k.unary_expr)
@@ -14915,16 +14921,14 @@ impl<'a> Engine<'a> {
                     },
                 }));
             }
-            Frame::UnaryPost { op } => {
+            Frame::UnaryPost { op, operator_span } => {
                 let operand = self.pop_e();
-                let span = operand.span;
-                self.vals.push(Val::E(Expr {
-                    span,
-                    kind: ExprKind::Unary {
-                        op,
-                        operand: Box::new(operand),
-                    },
-                }));
+                self.vals.push(Val::E(unary_expr(
+                    self.cx.profile,
+                    op,
+                    operator_span,
+                    operand,
+                )));
             }
             Frame::GoStmtFinish { kw } => {
                 let operand = self.pop_e();
@@ -15049,15 +15053,8 @@ impl<'a> Engine<'a> {
                         args,
                     },
                 };
-                for op in unary_ops.iter().rev() {
-                    let sp = e.span;
-                    e = Expr {
-                        span: sp,
-                        kind: ExprKind::Unary {
-                            op: *op,
-                            operand: Box::new(e),
-                        },
-                    };
+                for (op, operator_span) in unary_ops.into_iter().rev() {
+                    e = unary_expr(self.cx.profile, op, operator_span, e);
                 }
                 e
             }
@@ -15073,15 +15070,8 @@ impl<'a> Engine<'a> {
                         args,
                     },
                 };
-                for op in unary_ops.iter().rev() {
-                    let sp = e.span;
-                    e = Expr {
-                        span: sp,
-                        kind: ExprKind::Unary {
-                            op: *op,
-                            operand: Box::new(e),
-                        },
-                    };
+                for (op, operator_span) in unary_ops.into_iter().rev() {
+                    e = unary_expr(self.cx.profile, op, operator_span, e);
                 }
                 e
             }
@@ -15177,15 +15167,8 @@ impl<'a> Engine<'a> {
                         },
                     }
                 };
-                for op in unary_ops.iter().rev() {
-                    let sp = e.span;
-                    e = Expr {
-                        span: sp,
-                        kind: ExprKind::Unary {
-                            op: *op,
-                            operand: Box::new(e),
-                        },
-                    };
+                for (op, operator_span) in unary_ops.into_iter().rev() {
+                    e = unary_expr(self.cx.profile, op, operator_span, e);
                 }
                 e
             }

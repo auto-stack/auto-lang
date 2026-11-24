@@ -50,6 +50,30 @@ use super::SourceProfile;
 use crate::atom_text::Stage;
 use crate::atom_text::{Diagnostic, Span};
 
+pub(super) fn unary_expr(
+    profile: SourceProfile,
+    op: UnaryOp,
+    operator_span: Span,
+    operand: Expr,
+) -> Expr {
+    // The Python-capable source faces need the negation's own span for
+    // binding diagnostics. The pinned narrow faces retain their coordinates.
+    let span = if op == UnaryOp::Neg
+        && matches!(profile, SourceProfile::Auto | SourceProfile::Aggregates)
+    {
+        operator_span.join(operand.span)
+    } else {
+        operand.span
+    };
+    Expr {
+        span,
+        kind: ExprKind::Unary {
+            op,
+            operand: Box::new(operand),
+        },
+    }
+}
+
 /// Full-language top-level starter words that this profile rejects with
 /// `source.unsupported` (rather than a plain syntax error) when they appear
 /// in item position. Anything else that is not `fn` is a syntax error.
@@ -510,7 +534,7 @@ enum OpFrame {
     },
     /// Pending unary operator; applied as soon as a complete primary value
     /// is available (unary binds tighter than every binary operator).
-    Unary(UnaryOp),
+    Unary(UnaryOp, Span),
     Paren,
 }
 
@@ -3191,7 +3215,7 @@ impl<'s> Parser<'s> {
             && frames.last().is_some_and(|f| {
                 matches!(
                     f,
-                    Frame::Op(OpFrame::Bin { .. }) | Frame::Op(OpFrame::Unary(_))
+                    Frame::Op(OpFrame::Bin { .. }) | Frame::Op(OpFrame::Unary(..))
                 )
             })
     }
@@ -3199,20 +3223,13 @@ impl<'s> Parser<'s> {
     /// Pop and apply all pending unary frames on top of the stack (they
     /// bind tighter than any binary operator). Called whenever a complete
     /// value is available: entering the operator/close loop.
-    fn apply_unaries(frames: &mut Vec<Frame>, vals: &mut Vec<Expr>) {
-        while matches!(frames.last(), Some(Frame::Op(OpFrame::Unary(_)))) {
-            let Some(Frame::Op(OpFrame::Unary(op))) = frames.pop() else {
+    fn apply_unaries(&self, frames: &mut Vec<Frame>, vals: &mut Vec<Expr>) {
+        while matches!(frames.last(), Some(Frame::Op(OpFrame::Unary(..)))) {
+            let Some(Frame::Op(OpFrame::Unary(op, operator_span))) = frames.pop() else {
                 unreachable!("guarded by the while condition")
             };
             let operand = vals.pop().expect("unary operand");
-            let span = operand.span;
-            vals.push(Expr {
-                span,
-                kind: ExprKind::Unary {
-                    op,
-                    operand: Box::new(operand),
-                },
-            });
+            vals.push(unary_expr(self.surface, op, operator_span, operand));
         }
     }
 
@@ -3528,7 +3545,7 @@ impl<'s> Parser<'s> {
                                 // pending-unary frame discipline)
                                 self.pos += 1;
                                 self.last_line = line;
-                                frames.push(Frame::Op(OpFrame::Unary(UnaryOp::Neg)));
+                                frames.push(Frame::Op(OpFrame::Unary(UnaryOp::Neg, span)));
                                 continue 'outer;
                             }
                             Some(Token {
@@ -3584,7 +3601,7 @@ impl<'s> Parser<'s> {
                         if self.surface.surface_is_scalar_or_wider() {
                             self.pos += 1;
                             self.last_line = line;
-                            frames.push(Frame::Op(OpFrame::Unary(UnaryOp::Not)));
+                            frames.push(Frame::Op(OpFrame::Unary(UnaryOp::Not, span)));
                             continue 'outer;
                         }
                         return Err(
@@ -3907,7 +3924,7 @@ impl<'s> Parser<'s> {
                 // A complete value is on top of `vals`: every pending unary
                 // frame applies now, before any binary operator or closing
                 // bracket can claim the value (unary binds tightest).
-                Self::apply_unaries(&mut frames, &mut vals);
+                self.apply_unaries(&mut frames, &mut vals);
                 // PLAN-771: the dot postfix (field read / method call /
                 // `p.mut`) binds tighter than any binary operator; it is
                 // consumed here, before the operator table is consulted.

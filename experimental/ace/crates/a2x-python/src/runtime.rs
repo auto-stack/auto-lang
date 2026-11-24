@@ -16,9 +16,7 @@ pub fn runtime_body_sha256() -> String {
 }
 
 /// PLAN-1107 T-03: the native Python object-operation helpers. Appended to the
-/// runtime ONLY for modules whose verified `py_ops` plan is present, so every
-/// non-Python module keeps the frozen runtime bytes (and therefore its
-/// identity) unchanged.
+/// runtime only for modules whose verified `py_ops` plan is present.
 pub const PY_OBJECT_HELPERS: &str = r#"
 # ---- PLAN-1107: native Python object operations -------------------------
 # The A2PY lane implements the shared Python op set directly on the running
@@ -141,7 +139,9 @@ def a2x_py_text(v) -> str:
     # An Auto text VALUE reaches Python as the `str` it holds — never as the
     # runtime's own Str wrapper or its raw bytes (PLAN-1129).
     return a2x_as_bytes(v).decode("utf-8")
+"#;
 
+pub(crate) const PY_CONSOLE_HELPERS: &str = r#"
 # ---- console print lanes (Plan 403 formatting parity) --------------------
 # Same spellings the AV console lane uses: NaN/Infinity, whole numbers without
 # a decimal part, shortest round-trip otherwise; one line per call.

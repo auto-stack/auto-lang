@@ -304,6 +304,10 @@ fn collect_expr(
                 ops.insert("move");
                 stack.push((*inner, d + 1));
             }
+            hir::ExprKind::OwnedClone { operand } => {
+                ops.insert("owned_clone");
+                stack.push((*operand, d + 1));
+            }
             // ---- PLAN-904 collections surface (new tags never appear for
             // scalar/902 functions) ----
             hir::ExprKind::ListNew { .. } => {
@@ -934,6 +938,11 @@ fn ser_expr(
         hir::ExprKind::Move { inner } => {
             out.push_str("move(");
             ser_expr(view, f, *inner, canon, next, out, depth + 1)?;
+            out.push(')');
+        }
+        hir::ExprKind::OwnedClone { operand } => {
+            out.push_str("owned_clone(");
+            ser_expr(view, f, *operand, canon, next, out, depth + 1)?;
             out.push(')');
         }
         // ---- PLAN-904 collections surface ----

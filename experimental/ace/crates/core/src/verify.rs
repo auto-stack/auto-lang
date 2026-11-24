@@ -2455,6 +2455,16 @@ pub fn verify_foreign_closures(
     verify_collection_family_impl(bundle, HirDomain::Closures, true, false, false)
 }
 
+/// Ordinary Auto with the same admitted foreign declarations as the
+/// closures lane and the ordinary Auto collection rules.
+pub(crate) fn verify_foreign_auto_language(
+    bundle: hir::Bundle,
+    environment: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<CheckedModule, Vec<Diagnostic>> {
+    check_foreign_declarations(&bundle, environment)?;
+    verify_collection_family_impl(bundle, HirDomain::Closures, true, true, false)
+}
+
 fn verify_collection_family(
     bundle: hir::Bundle,
     expected: HirDomain,

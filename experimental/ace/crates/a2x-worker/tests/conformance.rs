@@ -128,5 +128,7 @@ mod p977_cover_certify;
 mod p977_py_public_surface;
 #[path = "cases/pyready_1042.rs"]
 mod pyready_1042;
+#[path = "cases/python_mixed_1133.rs"]
+mod python_mixed_1133;
 #[path = "cases/record_field_writes_941.rs"]
 mod record_field_writes_941;

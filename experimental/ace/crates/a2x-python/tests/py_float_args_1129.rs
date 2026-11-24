@@ -633,24 +633,12 @@ fn generated_python_negates_an_int_argument() {
 const MATRIX_PROLOGUE: &str = "use.py struct: pack\nuse.py builtins: repr, complex, len\nuse.py math: sqrt\n\nfn twice_d(v double) double {\n    return v * 2.0d\n}\n\nfn twice_f(v float) float {\n    return v * 2.0\n}\n\nfn inc_i(v int) int {\n    return v + 1\n}\n\nfn main() int {\n    var rate = 0.2d\n    var seed = 0.4\n    var n = 3\n    var o = complex(0.25d, 0.5d)\n";
 
 /// How the minus shows in the argument of the observed call.
-#[derive(Clone, Copy)]
-enum Shape {
-    /// The lookup hands the call a negated value.
-    Negated,
-    /// The lookup hands the call the operand as it stands.
-    Operand,
-    /// The minus sits under an extraction (`float(a2x_neg(..))`), where the
-    /// wrapper count does not reach it: only the printed output is asserted.
-    UnderExtraction,
-}
-
 /// One cell: what the program prints, and how the minus must show in the
 /// argument of the observed call.
 struct Cell {
     name: &'static str,
     statements: &'static str,
     expect: &'static str,
-    shape: Shape,
 }
 
 /// Auto values under the unary minus, each in the positional and the keyword
@@ -662,190 +650,146 @@ const AUTO_VALUE_CELLS: [Cell; 19] = [
         name: "A1p f64 local",
         statements: "print(pack(\">d\", -rate).hex().to(str))",
         expect: "bfc999999999999a",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A1k f64 local",
         statements: "print(complex(real: -rate, imag: 0.0d))",
         expect: "(-0.2+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A2p f32 local",
         statements: "print(pack(\">f\", -seed).hex().to(str))",
         expect: "becccccd",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A2k f32 local",
         statements: "print(complex(real: -seed, imag: 0.0d))",
         expect: "(-0.4000000059604645+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A3p i32 local",
         statements: "print(repr(-n).to(str))",
         expect: "-3",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A3k i32 local",
         statements: "print(complex(real: -n, imag: 0.0d))",
         expect: "(-3+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A4p f64 function result",
         statements: "print(pack(\">d\", -twice_d(1.0d)).hex().to(str))",
         expect: "c000000000000000",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A4k f64 function result",
         statements: "print(complex(real: -twice_d(1.0d), imag: 0.0d))",
         expect: "(-2+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A5p f32 function result",
         statements: "print(pack(\">f\", -twice_f(1.0)).hex().to(str))",
         expect: "c0000000",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A5k f32 function result",
         statements: "print(complex(real: -twice_f(1.0), imag: 0.0d))",
         expect: "(-2+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A6p i32 function result",
         statements: "print(repr(-inc_i(4)).to(str))",
         expect: "-5",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A6k i32 function result",
         statements: "print(complex(real: -inc_i(4), imag: 0.0d))",
         expect: "(-5+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A7p .to(double) of an attribute",
         statements: "print(pack(\">d\", -o.real.to(double)).hex().to(str))",
         expect: "bfd0000000000000",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A7k .to(double) of an attribute",
         statements: "print(complex(real: -o.real.to(double), imag: 0.0d))",
         expect: "(-0.25+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A8p .to(float) of an attribute",
         statements: "print(pack(\">f\", -o.real.to(float)).hex().to(str))",
         expect: "be800000",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A8k .to(float) of an attribute",
         statements: "print(complex(real: -o.real.to(float), imag: 0.0d))",
         expect: "(-0.25+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A9p .to(int), bound to a local",
         statements: "var k = len(\"abc\").to(int)\n    print(repr(-k).to(str))",
         expect: "-3",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A9k .to(int), bound to a local",
         statements: "var k = len(\"abc\").to(int)\n    print(complex(real: -k, imag: 0.0d))",
         expect: "(-3+0j)",
-        shape: Shape::Negated,
     },
     Cell {
         name: "A10p .to(double), bound to a local",
         statements: "var x = o.real.to(double)\n    print(pack(\">d\", -x).hex().to(str))",
         expect: "bfd0000000000000",
-        shape: Shape::Negated,
     },
 ];
 
-/// Python objects under the unary minus. The v1 op set has no unary minus on
-/// an object and the front door types it as an i32, so every cell here is a
-/// known-wrong form (D-1129-09). `expect` is the output MEASURED on the
-/// lookup before the R-01 repair: the lookup must keep giving exactly that
-/// for these operands, instead of changing what an admitted program does
-/// (review R-11 — the first repair turned the call result and the object
-/// local into `a2x_neg(<object>)`: a float truncated to 0, a complex raising
-/// a raw `TypeError`). `shape` says where the minus is applied: the operand
-/// itself is the argument for a call result, an object local and an operator
-/// result; a path outside the lookup lowers the node for an attribute read;
-/// and for a call followed by `.to()` the parser attaches the minus to the
-/// call first, so it sits under the extraction.
-const PYTHON_OBJECT_CELLS: [Cell; 10] = [
-    Cell {
+/// An object operand that the shared front door must reject before emission.
+struct RejectedCell {
+    name: &'static str,
+    statements: &'static str,
+}
+
+/// The operand classes exercised by the PLAN-1129 single-minus matrix.
+const PYTHON_OBJECT_CELLS: [RejectedCell; 10] = [
+    RejectedCell {
         name: "B1p call result",
         statements: "print(pack(\">d\", -sqrt(0.25d)).hex().to(str))",
-        expect: "3fe0000000000000",
-        shape: Shape::Operand,
     },
-    Cell {
+    RejectedCell {
         name: "B1k call result",
         statements: "print(complex(real: -sqrt(0.25d), imag: 0.0d))",
-        expect: "(0.5+0j)",
-        shape: Shape::Operand,
     },
-    Cell {
+    RejectedCell {
         name: "B2p attribute read",
         statements: "print(repr(-o.real).to(str))",
-        expect: "0",
-        shape: Shape::Negated,
     },
-    Cell {
+    RejectedCell {
         name: "B2k attribute read",
         statements: "print(complex(real: -o.real, imag: 0.0d))",
-        expect: "0j",
-        shape: Shape::Negated,
     },
-    Cell {
+    RejectedCell {
         name: "B3p local",
         statements: "print(repr(-o).to(str))",
-        expect: "(0.25+0.5j)",
-        shape: Shape::Operand,
     },
-    Cell {
+    RejectedCell {
         name: "B4p operator result",
         statements: "print(repr(-(o.real * 2.0d)).to(str))",
-        expect: "0.5",
-        shape: Shape::Operand,
     },
-    Cell {
+    RejectedCell {
         name: "B5p call result then .to(double)",
         statements: "print(pack(\">d\", -sqrt(0.25d).to(double)).hex().to(str))",
-        expect: "0000000000000000",
-        shape: Shape::UnderExtraction,
     },
-    Cell {
+    RejectedCell {
         name: "B5k call result then .to(double)",
         statements: "print(complex(real: -sqrt(0.25d).to(double), imag: 0.0d))",
-        expect: "0j",
-        shape: Shape::UnderExtraction,
     },
-    Cell {
+    RejectedCell {
         name: "B6p call result then .to(float)",
         statements: "print(pack(\">f\", -sqrt(0.25d).to(float)).hex().to(str))",
-        expect: "00000000",
-        shape: Shape::UnderExtraction,
     },
-    Cell {
+    RejectedCell {
         name: "B7p call result then .to(int)",
         statements: "print(repr(-len(\"abc\").to(int)).to(str))",
-        expect: "-3",
-        shape: Shape::UnderExtraction,
     },
 ];
 
@@ -893,23 +837,11 @@ fn run_matrix(cells: &[Cell], label: &str) {
         let (head, tail) = observed_slot(cell.statements);
         let arg = observed_argument(&generated, head, tail);
         let depth = negation_depth(&generated, &arg);
-        match cell.shape {
-            Shape::Negated => {
-                assert_eq!(
-                    depth, 1,
-                    "{}: the observed call is handed `{arg}`",
-                    cell.name
-                )
-            }
-            Shape::Operand => {
-                assert_eq!(
-                    depth, 0,
-                    "{}: the observed call is handed `{arg}`",
-                    cell.name
-                )
-            }
-            Shape::UnderExtraction => {}
-        }
+        assert_eq!(
+            depth, 1,
+            "{}: the observed call is handed `{arg}`",
+            cell.name
+        );
         assert_eq!(
             run_generated(&dir),
             format!("{}\nvalue:0\n", cell.expect),
@@ -927,14 +859,45 @@ fn generated_python_negates_every_auto_value_operand_class() {
     run_matrix(&AUTO_VALUE_CELLS, "auto");
 }
 
-/// Review R-11: for a Python OBJECT under a unary minus the lookup keeps the
-/// behaviour measured before the R-01 repair — the operand itself — and
-/// never emits `a2x_neg(<object>)` on that path. The outputs are the
-/// known-wrong ones of D-1129-09; a change here means the lookup (or the
-/// front door) altered what an admitted program does.
+fn reject_object_negation(cells: &[RejectedCell]) {
+    let contract = py_declaration_contract().expect("declaration contract");
+    let caps = vec![SOURCE_CAP.to_string(), RESOURCE_CAP.to_string()];
+    for cell in cells {
+        let source = format!(
+            "{MATRIX_PROLOGUE}    {}\n    return 0\n}}\n",
+            cell.statements
+        );
+        let diagnostics = match ace_core::source::compile_language_source_with_foreign(
+            &source, "main.as", &caps, &contract,
+        ) {
+            Ok(_) => panic!("{}: object negation reached checked HIR", cell.name),
+            Err(diagnostics) => diagnostics,
+        };
+        let diagnostic = diagnostics.first().expect("primary diagnostic");
+        assert_eq!(
+            diagnostic.stage,
+            ace_core::atom_text::Stage::Bind,
+            "{}",
+            cell.name
+        );
+        assert_eq!(diagnostic.code, "source.py-domain", "{}", cell.name);
+        assert!(
+            diagnostic.message.contains("extract an Auto number"),
+            "{}",
+            cell.name
+        );
+        let expression = diagnostic.span.slice(&source);
+        assert!(
+            expression.starts_with('-') && expression.len() > 1,
+            "{}: {expression}",
+            cell.name
+        );
+    }
+}
+
 #[test]
-fn generated_python_keeps_the_earlier_behaviour_for_object_operands() {
-    run_matrix(&PYTHON_OBJECT_CELLS, "object");
+fn rejects_python_object_operands_before_lowering() {
+    reject_object_negation(&PYTHON_OBJECT_CELLS);
 }
 
 // ---- the unary minus stacked more than once (review R-15) ----------------------
@@ -983,151 +946,95 @@ fn chain_depth(generated: &str, arg: &str) -> usize {
     0
 }
 
-/// A Python OBJECT under two or three unary minuses, each in the positional
-/// and the keyword slot (review R-15). `expect` is the output MEASURED on the
-/// lookup before the R-01 repair, and `depth` the node it picked: the call
-/// result or the object local itself (0); for an attribute read the innermost
-/// negation (1), because the attribute node's span covers only the attribute
-/// name and the negations are the lookup's only candidates there. The outputs
-/// are the known-wrong ones of D-1129-09. A unary candidate is judged by the
-/// bottom of its whole chain, so no depth changes what an admitted program
-/// does: the first repair negated every depth, the second every depth but
-/// the first.
-const OBJECT_CHAIN_CELLS: [ChainCell; 12] = [
-    ChainCell {
+/// The same rejection for object operands under a chain of minuses.
+const OBJECT_CHAIN_CELLS: [RejectedCell; 12] = [
+    RejectedCell {
         name: "C1p call result x2",
         statements: "print(repr(- -sqrt(0.25d)).to(str))",
-        expect: "0.5",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C1k call result x2",
         statements: "print(complex(real: - -sqrt(0.25d), imag: 0.0d))",
-        expect: "(0.5+0j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C2p call result x3",
         statements: "print(repr(- - -sqrt(0.25d)).to(str))",
-        expect: "0.5",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C2k call result x3",
         statements: "print(complex(real: - - -sqrt(0.25d), imag: 0.0d))",
-        expect: "(0.5+0j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C3p object local x2",
         statements: "print(repr(- -o).to(str))",
-        expect: "(0.25+0.5j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C3k object local x2",
         statements: "print(complex(real: - -o, imag: 0.0d))",
-        expect: "(0.25+0.5j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C4p object local x3",
         statements: "print(repr(- - -o).to(str))",
-        expect: "(0.25+0.5j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C4k object local x3",
         statements: "print(complex(real: - - -o, imag: 0.0d))",
-        expect: "(0.25+0.5j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C5p attribute read x2",
         statements: "print(repr(- -o.real).to(str))",
-        expect: "0",
-        depth: 1,
     },
-    ChainCell {
+    RejectedCell {
         name: "C5k attribute read x2",
         statements: "print(complex(real: - -o.real, imag: 0.0d))",
-        expect: "0j",
-        depth: 1,
     },
-    ChainCell {
+    RejectedCell {
         name: "C6p attribute read x3",
         statements: "print(repr(- - -o.real).to(str))",
-        expect: "0",
-        depth: 1,
     },
-    ChainCell {
+    RejectedCell {
         name: "C6k attribute read x3",
         statements: "print(complex(real: - - -o.real, imag: 0.0d))",
-        expect: "0j",
-        depth: 1,
     },
 ];
 
-/// The sibling shapes of the same cause (review R-15): an object read out of
-/// an attribute and bound to a local, an operator result, a negation that
-/// sits under an extraction, and an int call result, under two minuses.
-/// `expect` and `depth` as above. The two cells under an extraction do not
-/// pass through the unary preference at all: the lookup's span there holds
-/// only the extraction node, at every depth.
-const SIBLING_CHAIN_CELLS: [ChainCell; 9] = [
-    ChainCell {
+/// Object-producing aliases, operators, and a minus before extraction.
+const SIBLING_CHAIN_CELLS: [RejectedCell; 9] = [
+    RejectedCell {
         name: "C7p object local from an attribute x2",
         statements: "var q = o.real\n    print(repr(- -q).to(str))",
-        expect: "0.25",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C7k object local from an attribute x2",
         statements: "var q = o.real\n    print(complex(real: - -q, imag: 0.0d))",
-        expect: "(0.25+0j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C8p operator result x2",
         statements: "print(repr(- -(o.real * 2.0d)).to(str))",
-        expect: "0.5",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C8k operator result x2",
         statements: "print(complex(real: - -(o.real * 2.0d), imag: 0.0d))",
-        expect: "(0.5+0j)",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C9p call result then .to(double) x2",
         statements: "print(pack(\">d\", - -sqrt(0.25d).to(double)).hex().to(str))",
-        expect: "0000000000000000",
-        depth: 2,
     },
-    ChainCell {
+    RejectedCell {
         name: "C9k call result then .to(double) x2",
         statements: "print(complex(real: - -sqrt(0.25d).to(double), imag: 0.0d))",
-        expect: "0j",
-        depth: 2,
     },
-    ChainCell {
+    RejectedCell {
         name: "C10p call result then .to(int) x2",
         statements: "print(repr(- -len(\"abc\").to(int)).to(str))",
-        expect: "3",
-        depth: 2,
     },
-    ChainCell {
+    RejectedCell {
         name: "C11p int call result x2",
         statements: "print(repr(- -len(\"abc\")).to(str))",
-        expect: "3",
-        depth: 0,
     },
-    ChainCell {
+    RejectedCell {
         name: "C11k int call result x2",
         statements: "print(complex(real: - -len(\"abc\"), imag: 0.0d))",
-        expect: "(3+0j)",
-        depth: 0,
     },
 ];
 
@@ -1231,19 +1138,14 @@ fn run_chain(cells: &[ChainCell], label: &str) {
     }
 }
 
-/// Review R-15: a unary minus stacked on a Python OBJECT keeps the behaviour
-/// measured before the R-01 repair at every depth. A change here means an
-/// admitted program changed what it does (the complex local went from
-/// printing to an unclassified `TypeError`).
 #[test]
-fn generated_python_keeps_the_earlier_behaviour_for_a_unary_chain_over_an_object() {
-    run_chain(&OBJECT_CHAIN_CELLS, "chain-object");
+fn rejects_unary_chains_over_python_objects() {
+    reject_object_negation(&OBJECT_CHAIN_CELLS);
 }
 
-/// Review R-15, the sibling shapes of the same cause.
 #[test]
-fn generated_python_keeps_the_earlier_behaviour_for_the_sibling_object_chains() {
-    run_chain(&SIBLING_CHAIN_CELLS, "chain-sibling");
+fn rejects_sibling_unary_chains_over_python_objects() {
+    reject_object_negation(&SIBLING_CHAIN_CELLS);
 }
 
 /// Review R-01 on a chain: an Auto VALUE keeps its sign under two or three

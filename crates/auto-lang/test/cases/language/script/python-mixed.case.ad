@@ -1,0 +1,496 @@
+# AV/Python mixed programs
+
+The AV and A2PY run checks share each case's Auto source. The A2PY worker
+conformance test also runs the rejection cases from this file and checks the
+original source spans.
+
+## Case: signed-int
+id: "py.mixed.1133.signed-int"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: repr, round
+
+fn main() int {
+    var a = 1
+    var b = 2
+    var n = 3
+    var digits = 1
+    var edge = 10
+    var high = 2147483647
+    var low = -high - 1
+    print(repr(-3).to(str))
+    print(repr(a).to(str))
+    print(repr(0.25d).to(str))
+    print(repr(a - b).to(str))
+    print(repr(-n).to(str))
+    print(repr(-edge).to(str))
+    print(repr(low).to(str))
+    print(round(2.5d, ndigits: -digits).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+-3
+1
+0.25
+-1
+-3
+-10
+-2147483648
+0.0
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+-3
+1
+0.25
+-1
+-3
+-10
+-2147483648
+0.0
+value:0
+```
+
+## Case: explicit-extraction
+id: "py.mixed.1133.explicit-extraction"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    print(repr(-o.real.to(double)).to(str))
+    print(repr(-(o.real.to(double))).to(str))
+    print(repr(-(-3)).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+-0.25
+-0.25
+3
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+-0.25
+-0.25
+3
+value:0
+```
+
+## Case: list-pure
+id: "py.mixed.1133.list-pure"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+fn main() int {
+    let words = ["a", "bb"]
+    let lens = words.map((s Str) => s.len())
+    print(lens.get(0))
+    print(lens.get(1))
+    let long = words.filter((s Str) => s.len() > 1)
+    print(long.get(0).len())
+    print(words.any((s Str) => { print("any"); return s.len() == 1 }))
+    print(words.all((s Str) => { print("all"); return s.len() > 1 }))
+    let hit = words.find((s Str) => { print("find"); return s.len() == 2 })
+    is hit {
+        Some(s) -> { print(s.len()) }
+        None -> { print("miss") }
+    }
+    let nums = [2, 3]
+    let negs = nums.map((n int) => -n)
+    print(negs.get(0))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+1
+2
+2
+any
+true
+all
+false
+find
+find
+2
+-2
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+1
+2
+2
+any
+true
+all
+false
+find
+find
+2
+-2
+value:0
+```
+
+## Case: list-mixed
+id: "py.mixed.1133.list-mixed"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: repr
+
+fn main() int {
+    let words = ["a", "bb"]
+    let lens = words.map((s Str) => s.len())
+    print(lens.get(0))
+    print(lens.get(1))
+    let long = words.filter((s Str) => s.len() > 1)
+    print(long.get(0).len())
+    print(words.any((s Str) => { print("any"); return s.len() == 1 }))
+    print(words.all((s Str) => { print("all"); return s.len() > 1 }))
+    let hit = words.find((s Str) => { print("find"); return s.len() == 2 })
+    is hit {
+        Some(s) -> { print(s.len()) }
+        None -> { print("miss") }
+    }
+    let nums = [2, 3]
+    let negs = nums.map((n int) => -n)
+    print(negs.get(0))
+    print(repr(lens.get(1)).to(str))
+    print(repr(23).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+1
+2
+2
+any
+true
+all
+false
+find
+find
+2
+-2
+2
+23
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+1
+2
+2
+any
+true
+all
+false
+find
+find
+2
+-2
+2
+23
+value:0
+```
+
+## Case: object-local
+id: "py.mixed.1133.object-local"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    print(-o)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+## Case: object-attribute
+id: "py.mixed.1133.object-attribute"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    print(repr(-o.real).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+## Case: object-call
+id: "py.mixed.1133.object-call"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    print(repr(-sqrt(0.25d)).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+## Case: object-chain
+id: "py.mixed.1133.object-chain"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    print(repr(-(-sqrt(0.25d))).to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+## Case: object-keyword
+id: "py.mixed.1133.object-keyword"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: complex, repr
+use.py math: sqrt
+
+fn main() int {
+    let o = complex(0.25d, 0.5d)
+    let candidate = complex(real: -o.real, imag: 0.0d)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.py-domain"
+message-contains: "extract an Auto number"
+
+## Case: list-wrong-pure
+id: "py.mixed.1133.list-wrong-pure"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+fn main() int {
+    let words = ["a", "bb"]
+    let filtered = words.filter((s Str) => s.len())
+    return filtered.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "predicate taking one Str element and returning bool"
+
+## Case: list-wrong-mixed
+id: "py.mixed.1133.list-wrong-mixed"
+tags: ["av-language-parity", "plan-1133"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py builtins: repr
+
+fn main() int {
+    let words = ["a", "bb"]
+    let filtered = words.filter((s Str) => s.len())
+    return filtered.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "foreign.scalar", "foreign.resource"]
+foreign: { kind: "rust", provider: "py" }
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "predicate taking one Str element and returning bool"

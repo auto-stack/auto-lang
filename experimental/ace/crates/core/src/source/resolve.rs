@@ -4985,7 +4985,14 @@ pub(crate) fn resolve_lambda_in_context(
             expr_diverged: false,
             gen_try_finals: Vec::new(),
         };
-        r.lambda_body(params, result.as_ref(), body, &site.capture_decls, expr.span)
+        r.lambda_body(
+            params,
+            result.as_ref(),
+            body,
+            &site.capture_decls,
+            BTreeSet::new(),
+            expr.span,
+        )
     };
     if !nested_defs.is_empty() {
         return Err(LambdaReResolve::NonFast(LambdaNonFast::NestedLambdas));
@@ -8047,7 +8054,23 @@ impl<'a, 's> FnResolver<'a, 's> {
         // keeps that order byte-for-byte and only records the site facts
         // alongside.
         let count_before = self.closure_count;
-        let lb = self.lambda_body(params_ast, result_ast, body_ast, &capture_decls, span);
+        let py_captures = capture_bindings
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (source, _))| {
+                self.py_locals
+                    .contains(source)
+                    .then_some(LocalRef(params_ast.len() + index))
+            })
+            .collect();
+        let lb = self.lambda_body(
+            params_ast,
+            result_ast,
+            body_ast,
+            &capture_decls,
+            py_captures,
+            span,
+        );
         let nested = self.closure_count - count_before;
         let type_index = self.coll.intern_function(ClosureFnType {
             params: lb.param_types.clone(),
@@ -8120,9 +8143,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         result_ast: Option<&ast::TypeAnn>,
         body_ast: &ast::ClosureBody,
         capture_decls: &[(String, VT, crate::hir::CaptureMode, bool, bool)],
+        py_captures: BTreeSet<LocalRef>,
         span: Span,
     ) -> LambdaBodyOut {
         let old_locals = std::mem::replace(&mut self.locals, Vec::new());
+        // Local indices are function-relative. Seed the fresh namespace only
+        // with Python objects explicitly captured by this closure.
+        let old_py_locals = std::mem::replace(&mut self.py_locals, py_captures);
         let old_scopes = std::mem::replace(
             &mut self.scopes,
             vec![Scope {
@@ -8248,6 +8275,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             }
         };
         let synthetic_locals = std::mem::replace(&mut self.locals, old_locals);
+        self.py_locals = old_py_locals;
         self.scopes = old_scopes;
         self.declared_names = old_declared;
         let used_intrinsics = std::mem::replace(&mut self.used_intrinsics, old_intrinsics);
@@ -22167,6 +22195,15 @@ impl<'a, 's> FnResolver<'a, 's> {
                     dest,
                 } => {
                     let o = std::mem::replace(&mut out[oslot], dummy_resolved());
+                    if op == UnaryOp::Neg && self.py_is_object(&o) {
+                        self.bind_err(
+                            "source.py-domain",
+                            "unary `-` on a Python object requires you to extract an Auto number first with `.to(double)` or `.to(int)`",
+                            span,
+                        );
+                        out[dest] = self.dummy_of(VT::I32, span);
+                        continue;
+                    }
                     if op == UnaryOp::Neg && o.vt == VT::Nil && self.profile.is_auto_language() {
                         if self.coll.script_errors {
                             self.eval_for_effect(o);

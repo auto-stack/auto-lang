@@ -2015,6 +2015,7 @@ pub fn compile_aggregates_source_with_foreign(
         capabilities,
         foreign,
         SourceProfile::Aggregates,
+        true,
     )
 }
 
@@ -2025,7 +2026,23 @@ pub fn compile_language_source_with_foreign(
     capabilities: &[String],
     foreign: &ace_foreign_contract::manual::AdmittedForeign,
 ) -> Result<CompiledSource, Vec<Diagnostic>> {
-    compile_source_with_foreign(src, module_path, capabilities, foreign, SourceProfile::Auto)
+    compile_source_with_foreign(
+        src, module_path, capabilities, foreign, SourceProfile::Auto, true,
+    )
+}
+
+/// The A2PY script source admits the Python provider only for an actual
+/// `use.py` import. Pure Auto scripts use the same List graft and source
+/// coordinates without carrying unused Python declarations into the view.
+pub fn compile_python_script_source(
+    src: &str,
+    module_path: &str,
+    capabilities: &[String],
+    foreign: &ace_foreign_contract::manual::AdmittedForeign,
+) -> Result<CompiledSource, Vec<Diagnostic>> {
+    compile_source_with_foreign(
+        src, module_path, capabilities, foreign, SourceProfile::Auto, false,
+    )
 }
 
 fn compile_source_with_foreign(
@@ -2034,6 +2051,7 @@ fn compile_source_with_foreign(
     capabilities: &[String],
     foreign: &ace_foreign_contract::manual::AdmittedForeign,
     profile: SourceProfile,
+    explicit_foreign: bool,
 ) -> Result<CompiledSource, Vec<Diagnostic>> {
     // PLAN-1107 T-02: arm the shared py-op recorder for this compile. The
     // recorder is thread-local and only records while armed, so every other
@@ -2046,10 +2064,27 @@ fn compile_source_with_foreign(
             Ok(p) => p,
             Err(d) => return Err(vec![d]),
         };
-        // PLAN-1026: the use.py front door (helper injection + hoisted member
-        // imports) — a no-op without use.py items. The user source length
-        // re-bases the injected helpers' spans past the user bytes.
-        super::py::front_door(&mut program, src.len());
+        let foreign = (explicit_foreign || super::py::has_use_py(&program)).then_some(foreign);
+        let mut helper_start = src.len();
+        if profile.is_auto_language() && needs_stdlib_list_graft(src) {
+            let grafted = graft_stdlib_list(src);
+            // Parse the declarations separately because a script consumes
+            // its statement tail. Both sets of helpers get disjoint spans.
+            let suffix = &grafted[src.len()..];
+            let helpers = super::parse_program_with(suffix, profile).map_err(|mut d| {
+                d.span.start += src.len();
+                d.span.end += src.len();
+                vec![d]
+            })?;
+            for mut item in helpers.items {
+                if let super::ast::Item::Fn(helper) = &mut item {
+                    super::cst::shift_fn_item(helper, src.len());
+                }
+                program.items.push(item);
+            }
+            helper_start = grafted.len();
+        }
+        super::py::front_door(&mut program, helper_start);
         let parts = compile_program_observed_with_age(
             &program,
             src,
@@ -2057,10 +2092,16 @@ fn compile_source_with_foreign(
             capabilities,
             profile,
             None,
-            Some(foreign),
+            foreign,
             false,
         )?;
-        let checked = crate::verify::verify_foreign_closures(parts.bundle, foreign)?;
+        let checked = match foreign {
+            Some(env) if profile.is_auto_language() => {
+                crate::verify::verify_foreign_auto_language(parts.bundle, env)?
+            }
+            Some(env) => crate::verify::verify_foreign_closures(parts.bundle, env)?,
+            None => crate::verify::verify_auto_language(parts.bundle)?,
+        };
         Ok(CompiledSource {
             profile: if profile.is_auto_language() {
                 super::AUTO_SOURCE_PROFILE

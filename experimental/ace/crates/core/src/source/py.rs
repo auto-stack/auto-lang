@@ -4,9 +4,9 @@
 //! compile entry calls it when the program carries `use.py` items). It
 //! injects, in source order:
 //!
-//! * the frozen runtime helper (`__py_dlen` — a plain if-chain fn; the
-//!   frame wire only carries NON-NEGATIVE i32 patterns, so the negative
-//!   domain is unreachable by construction) — the f64/text reconstruction
+//! * the frozen runtime chunk helpers. Object handles use the non-negative
+//!   decimal length helper; signed integers use the byte length of their
+//!   rendered payload, including any minus sign. The f64/text reconstruction
 //!   lives in the lowering emitters (`__py_f64_bits`/`__py_staged_text`
 //!   intrinsics), NOT in user-surface helpers;
 //! * the frozen float helpers `__py_chunk_*` (PLAN-1129). A float operand
@@ -47,7 +47,8 @@ return d }
 fn __py_chunk_o(n int) Str {
 return f"o ${__py_dlen(n)}\n$n\n" }
 fn __py_chunk_i(n int) Str {
-return f"i ${__py_dlen(n)}\n$n\n" }
+var p = f"$n"
+return f"i ${p.len_bytes()}\n$p\n" }
 fn __py_chunk_b(n int) Str {
 return f"b 1\n$n\n" }
 fn __py_chunk_t(v Str) Str {

@@ -130,10 +130,12 @@ impl TargetProvider for PythonTargetProvider {
             }
         };
         let mut src = python_runtime_source(marks);
-        // PLAN-1107 T-03: native Python object helpers for the py lane only
-        // (a non-Python module keeps the frozen runtime bytes/identity).
-        if view.py_ops().is_some() {
+        let py_lane = view.py_ops().is_some();
+        if py_lane {
             src.push_str(crate::runtime::py_object_helpers_source());
+        }
+        if py_lane || view.has_console_ops() {
+            src.push_str(crate::runtime::PY_CONSOLE_HELPERS);
         }
         // PLAN-967 (A2PY ctypes leg): the ctypes bridge rides the runtime
         let bridge = crate::foreign_bridge::bridge_source(view)?;

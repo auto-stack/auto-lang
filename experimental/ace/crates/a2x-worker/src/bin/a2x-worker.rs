@@ -1534,7 +1534,9 @@ fn emit_py(v: &serde_json::Value) -> (EmitOutcome, ace_a2x_core::FileSet) {
             }
             let foreign = ace_a2x_python::py_contract::py_declaration_contract()
                 .unwrap_or_else(|e| fail(&format!("a2py.admission: {e}")));
-            ace_core::source::compile_language_source_with_foreign(&src, user_path, &caps, &foreign)
+            ace_core::source::adapter::compile_python_script_source(
+                &src, user_path, &caps, &foreign,
+            )
         }
         "core" => compile_source(&src, "a2x-worker", &caps),
         "scalar" => compile_scalar_product_934(&src, &caps),

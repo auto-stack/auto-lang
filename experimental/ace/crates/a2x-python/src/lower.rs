@@ -921,32 +921,10 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
     /// py-lane frame helper) are not values and are skipped; a py-op call
     /// outranks a local read, which outranks a literal.
     ///
-    /// PLAN-1129 (review R-01): the parser gives a unary node the span of
-    /// its own operand, so `-rate` and `rate` are candidates at the SAME
-    /// span — as are `-twice(1.0d)` and its call, `-(a * b)` and its
-    /// product. The unary node is the value; the operand alone is the value
-    /// with its sign flipped away. So a unary candidate outranks everything
-    /// else at its span, and among unary candidates the LAST one wins: the
-    /// checked body lists an expression after all of its children, so the
-    /// last is the outermost wrapper (`-(-x)`).
-    ///
-    /// PLAN-1129 (review R-11): that holds for an Auto VALUE only. The front
-    /// door admits unary `-` on a Python object too and types it as an i32
-    /// (the PLAN-961 fallback for a non-numeric operand), so lowering such
-    /// a node emits `a2x_neg(<object>)`: a float truncates to 0 and a
-    /// complex raises a raw `TypeError`. The v1 op set has no unary minus on
-    /// an object; until the front door names that rejection (D-1129-09) the
-    /// lookup keeps its earlier behaviour for these operands — the operand
-    /// itself is the value — instead of changing what an admitted program
-    /// does.
-    ///
-    /// PLAN-1129 (review R-15): "these operands" is judged at the bottom of
-    /// the WHOLE chain, not one level down. In `- -o` the outer node's own
-    /// operand is the inner negation, which is not an object; judging one
-    /// level down preferred the outer node and emitted `a2x_neg(a2x_neg(o))`,
-    /// the very behaviour R-11 set out to keep. No node of a chain that
-    /// bottoms out in an object is preferred, so at any depth the lookup
-    /// returns what it returned before the R-01 repair.
+    /// An Auto unary value outranks other nodes at its span. Among several
+    /// unary candidates the last is outermost, because the checked body
+    /// lists children before parents. The source binder rejects unary minus
+    /// on a Python object before this lookup (PLAN-1133).
     fn py_find_value(&self, span: (u32, u32)) -> Option<hir::ExprId> {
         let mut best: Option<(u8, hir::ExprId)> = None;
         let mut unary: Option<hir::ExprId> = None;
@@ -1459,6 +1437,37 @@ impl<'v, 'a> PyLowerCtx<'v, 'a> {
                 let t = self.fresh_temp();
                 self.emit_line(&format!("{t} = a2x_str_clone({o})"));
                 Ok(t)
+            }
+            hir::ExprKind::OwnedClone { operand } => {
+                let ty = self.expr_ty(*operand)?;
+                let function = match ty {
+                    Ty::StrOwned => "a2x_str_clone".to_string(),
+                    Ty::List(list) => {
+                        let tag = self.list_elem_tag(self.view.list_elem(list)?);
+                        format!("a2x_py_list_clone_{tag}")
+                    }
+                    Ty::Record(record) => {
+                        let record = self.view.record(record).ok_or_else(|| {
+                            A2xReject::new("a2x.internal", "unknown owned-clone record")
+                        })?;
+                        format!("a2x_py_rec_clone_{}", sanitize(&record.name))
+                    }
+                    Ty::Variant(variant) => {
+                        let variant = self.view.variant(variant).ok_or_else(|| {
+                            A2xReject::new("a2x.internal", "unknown owned-clone variant")
+                        })?;
+                        format!("a2x_py_var_clone_{}", sanitize(&variant.name))
+                    }
+                    other => {
+                        return Err(A2xReject::unsupported_type(format!(
+                            "Python owned clone does not serve {other:?}"
+                        )));
+                    }
+                };
+                let value = self.lower_expr(*operand)?;
+                let temp = self.fresh_temp();
+                self.emit_line(&format!("{temp} = {function}({value})"));
+                Ok(temp)
             }
             hir::ExprKind::TextToBorrowed { operand } => {
                 let o = self.lower_expr(*operand)?;
