@@ -109,3 +109,31 @@ fn sqrt_newton(x float, guess float, left int) float {
     if left == 0 { return guess }
     return sqrt_newton(x, (guess + x / guess) * 0.5, left - 1)
 }
+
+/// PLAN-116（U05 020/030 真语料）：`math.floor` 是 VM/TS 车道的数值内建，checked
+/// AGE 面没有实现——020/030 的 `fmt_clock` 用它把秒数取整到分/秒。
+///
+/// 纯 Auto、**只用 float 运算**（该面没有 int→float 转换拼写）：按二进制位
+/// 累加出 ≤ x 的最大整数值（float32 尾数 24 位，循环有界）；负数按
+/// `-floor(-x)` 再对非整数退一（floor 向负无穷，与内建同语义）。
+pub fn floor(x float) float {
+    if x < 0.0 {
+        let p float = floor(0.0 - x)
+        if p == 0.0 - x {
+            return 0.0 - p
+        }
+        return 0.0 - (p + 1.0)
+    }
+    var scale float = 1.0
+    while scale * 2.0 <= x {
+        scale = scale * 2.0
+    }
+    var acc float = 0.0
+    while scale >= 1.0 {
+        if acc + scale <= x {
+            acc = acc + scale
+        }
+        scale = scale / 2.0
+    }
+    return acc
+}
