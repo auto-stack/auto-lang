@@ -5220,3 +5220,21 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 ## D-1131-PKG-DIAGNOSTICS — 包面两条诊断的提示质量（OPEN，2026-11-24）
 
 [PLAN-1131](archive/1131-av-stdlib-public-types-and-legacy-imports.md) r2 复审 R2-1131-05 发现，非阻塞。(i) 跨模块类型冲突报 `Verify:source.type-mismatch: expected record, found record`，不给出任一类型名；(ii) `use auto.str`（不带成员）报 `source.module-missing: unknown module 'auto'`，而 `auto::str` 其实已并入。两条都是具名拒绝，合同内；关闭条件=诊断给出类型名/准确的模块路径。
+
+## D-1132-CHARAT-VIEW-BOUND — 视图上的 `char_at` 以存储为界而不是视图末端（OPEN，2026-11-24）
+
+[PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) 复审确认，早于本计划。`"A中😀e".slice(1, 3).char_at(2)` 返回 `e`（存储索引 3），不报 `StrIndex`：执行器把视图起点加上索引后只对底层缓冲做界检查，而 `slice` 的区间按视图末端检查。PLAN-1132 按「保持现行合同」原样保留，并用 `plan1132_v01_out_of_domain_access_keeps_the_str_index_result` 固定该结果。关闭条件=裁定 `char_at` 是否应以视图为界；若收紧，改 `StrCharAt` 并在 lowered 源入口加负例，同时更新上述固定用例。
+
+## D-1132-JSON-LONG-TEXT-COST — `std.json` 对长字符串超线性（OPEN，2026-11-24）
+
+[PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) T-01/T-03 测量发现，早于本计划，不在标量扫描路径上。`encode` 对长度 n 的字符串约花 1.1·n² 步（4096→1960 万，8192→7550 万，16384→2.98 亿），默认 100 万步预算下几千字符即耗尽；`parse` 步数线性但墙钟超线性（4096→0.14s，16384→1.85s），根因未定位。入口的文本投影每次调用只做一次，已是 O(n)。关闭条件=定位 `encode` 的平方来源与 `parse` 的墙钟来源并给出线性方案，或在规范中把长字符串的步数口径写成显式限额。
+
+## D-1132-BASELINE-REDS — 文本相关范围内的九个存量红（OPEN，2026-11-24）
+
+[PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) work 阶段发现，逐一在基线 `27a572afb` 上重跑并以相同报错失败，非本计划引入。(i) `ace-av-core layout::tests::layout_rejects_non_record_and_empty`：空记录布局现在返回 `Ok`；(ii) `av_owned_first_case_whole_path_and_live_zero`：期望 2 次分配实得 3；(iii) `av_owned_r1_worker_memory_hard_gate_parent_sampled`：裸 nextest 下 `AC_AV_CASE_WORKER` 未准备（经 `cargo t` 固定组应已备好，待并集确认）；(iv) `bstr_1064` 五例（`t01_failure_recovery`、`t01_illegal_scalar_neighbor`、`t01_longest_chain_probe`、`v01_decode_utf8_and_region`、`v01_large_64k_a2r`）：`std::list` 模块的 `fn` 被报「不在源 profile」；(v) `av_owned_recipe_fixture_face_matches_hand_audit`。关闭条件=各所有者修复或更新期望后在 `cargo t ace-av` 下转绿。
+
+merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基线 master `e9951b370` 上各跑一次 `ace-av` / `ace-stdlib` / `case-av-language-parity`，按用例名比较新增 0、消失 0。`ace-av` 共 46 个存量红（`stdlib_asm_972` 13、`stdlib_sys_973` 11、`bstr_1064` 5、`kv_zip_1064` 4、`resource_915` 3、`sys_d01_d06_1064` 3、其余 7 个模块各 1），`case-av-language-parity` 的 AV 腿 4 个（`av.parity.1082.empty-array-rejects`、`av.parity.1084.boxed-nil-arithmetic-script-catch` 为 FAIL；`py.slicing.1127.numpy-torch`、`py.float-args.1129.torch-lr-computed` 为 ERROR，报 `av.resource.execution-wall: foreign call exceeded wall budget`，机器负载重时同族的 torch 用例也会跟着 ERROR）。完整清单见 [PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) §9 merge 收据。
+
+## D-1132-ACE-WORKSPACE-CHECK — ACE 工作区全目标类型检查被 no_std 配置挡住（OPEN，2026-11-24）
+
+[PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) 复审发现，早于本计划。在 `experimental/ace` 跑 `cargo check --workspace --all-targets` 在 `ace-text-runtime` 处失败（「unwinding panics are not supported without std」，需 panic=abort 专用 profile），因此没有一条命令能一次覆盖全部下游；本计划改为逐包检查 `av-core` 的 15 个消费者包与 `ase-m0`。关闭条件=工作区级检查在既有 panic-abort profile 下可一次跑通，或在仓规中写明逐包检查的固定清单。
