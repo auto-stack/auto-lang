@@ -7,7 +7,7 @@ author: [Codex]
 created_at: 2026-11-24
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1107, PLAN-1120, PLAN-1129]
 supersedes_spec_components: [docs/specs/auto-av/python-interop.md, docs/specs/auto-a2x/python-ecosystem-integration.md]
@@ -79,7 +79,7 @@ V-01～V-03 从 [共享语言语料](../../design/testing/ace-feature-organized-
 - [x] AC-02 · owner_stage=`work`。V-02 和对象近邻通过，两端对对象给出具名源诊断，合法提取、数值和对象操作通过。
 - [x] AC-03 · owner_stage=`work`。V-03 与 List/FFI 近邻通过，复现实参、真实解码、高阶方法和短路分别有断言。
 - [x] AC-04 · owner_stage=`review`。独立复核 AV/A2PY 实际派发、前门诊断与闭包绑定，重放三项前后对照并核定规范增量。
-- [ ] AC-05 · owner_stage=`merge`。冻结组收据和规范回写经核对，合入归档与清理完成。
+- [x] AC-05 · owner_stage=`merge`。冻结组收据和规范回写经核对，合入归档与清理完成。
 
 **T-01 基线（`1dd0991d3`）**。`prepare-replay.py` 分开准备 debug AV、A2PY、provider、Case parent，分别 42.51/45.22/20.70/117.52 秒，provider warm 1.49 秒。Case worker 定向复现与 A2PY `run-py` 结构化响应保存在计划暂存区 `baseline-cases` / `baseline-a2py`。
 
@@ -123,7 +123,7 @@ V-04 重放 1120 十一条 List 正负与资源近邻、1107 受检对象和实�
   - owner_stage=`work`。修复受影响的类型判定，重放 V-03 和 1120 的高阶方法近邻；对应 AC-03、SD-01/02。
 - [x] T-05 独立复审
   - owner_stage=`review`。重放 V-01～V-04 关键对照，查 ABI、源诊断、资源和共享规范；对应 AC-04。
-- [ ] T-06 冻结验证与归档
+- [x] T-06 冻结验证与归档
   - owner_stage=`merge`。核冻结并集、规范、旧债关闭依据及工作树清理；对应 AC-05。
 
 ## 9. 复审记录
@@ -184,7 +184,7 @@ V-04 重放 1120 十一条 List 正负与资源近邻、1107 受检对象和实�
 | `case-av-language-parity` | 585 | 581 | 2 | 2 | 161 | 218 | 1.238 | 87.282 |
 | `case-a2py-language-parity` | 32 | 32 | 0 | 0 | 0 | 932 | 1.287 | 54.771 |
 
-AV 运行 exit 2，四项与 PLAN-1132 同名。两条 FAIL 为 `av.parity.1082.empty-array-rejects`（期望错误完成，实得正常完成）及 `av.parity.1084.boxed-nil-arithmetic-script-catch`（期望正常完成，实得 `av.trap.dyn-type`）。两条 ERROR 为 `py.slicing.1127.numpy-torch`（外部调用超窗）和 `py.float-args.1129.torch-lr-computed`（console 准备超窗），同为 `av.resource.execution-wall`。四项仍按 FAIL/ERROR 原样保留，见 D-1129-04、D-1129-12、D-1132-BASELINE-REDS。A2PY 在按 check 选择时 Case 父进程因其他视图 NOT_RUN 返回 1，固定位按实际选中检查判定为 PASS。
+AV 运行 exit 2，四项与 PLAN-1132 同名。两条 FAIL 为 `av.parity.1082.empty-array-rejects`（期望错误完成，实得正常完成）及 `av.parity.1084.boxed-nil-arithmetic-script-catch`（期望正常完成，实得 `av.trap.dyn-type`）。两条 ERROR 为 `py.slicing.1127.numpy-torch`（外部调用超窗）和 `py.float-args.1129.torch-lr-computed`（console 准备超窗），同为 `av.resource.execution-wall`。四项仍按 FAIL/ERROR 原样保留，见 D-1129-04、D-1129-12、D-1132-BASELINE-REDS。A2PY 在按 check 选择时 Case 父进程因其他视图 NOT_RUN 返回 1，固定组按实际选中检查判定为 PASS。
 
 | 新 Case（`py.mixed.1133.*`） | AV 调试（s） | A2PY 调试（s） |
 | --- | ---: | ---: |
@@ -214,6 +214,16 @@ AV 运行 exit 2，四项与 PLAN-1132 同名。两条 FAIL 为 `av.parity.1082.
 主检出冒烟收据 SHA-256 `f1a17fd059a1348c34982882f6a145b8c16c18912c366b1e35188e8184233ee2`。
 
 **`archived`**。以 `git mv` 归档到 `docs/plans/archive/1133-av-python-mixed-program-compatibility.md`，标记 `status: archived` 和 `completion_kind: delivered`。复核 T-01～05、AC-01～04 的收据，T-06/AC-05 待下节完成清理，归档目录下的相对引用核对通过。D-1129-01、D-1129-08、D-1129-09 根据本计划验证关闭。
+
+**`cleaned`**。归档提交 `7563c10201a2f906ad5f7cc0495cdc0b08b06084`。两树被移除前均再次通过 `wt-guard.ps1`，本地分支尖端已可由 master 到达。两个 `git worktree remove` 与 `git branch -d plan-1133-dev` 均成功。复核两个 Git 工作树登记、分支及空组目录 `D:/autostack/.wt/lang-1133` 均已移除。
+
+路径对账确认调试产物、nextest 归档工具与 provider 缓存在实施树的 `target` 及 `experimental/ace/target`，随工作树移除。auto-lang 树删除前计 79,116 文件、31,545,368,121 字节，auto-down 树计 1,333 文件、27,162,752 字节。全部原始复现、收据与冒烟输出保存在 `D:/autostack/plan-artifacts/plan-1133`，摘要已提交，此目录通过路径、归属和 reparse 核对后整目录移除（2,350 文件，435,859,628 字节）。`C:/Users/zhaop/AppData/Local/Temp/fixed-admission-4754m8ty` 由 Case admission 创建，已用收据核定归属并删除（3 文件，792 字节，接纳记录 SHA-256 `5865aed03b0de887b6c48016dd3b3494fb44a37d19c708fdaf40bb3c3176cf43`）。`tmcase-eabffuyr` 和 `tmcase-acrirh0d` 已由运行器清理。以上路径逐一复核不存在，未发现其他可归属的输出根。留存登记将 scope 标为 `deleted-at-merge`，无具名保留。
+
+产物检查显示主检出的 release `av-worker.exe`（2026-11-22 20:52 本地时间）与 `a2x-worker.exe`（11-24 15:42）早于本次交付。PATH 上的 `D:/autostack/auto-man/target/debug/auto.exe` 时间为 11-19 12:27。本次执行调试验证、合入及归档，未构建发行包或部署。定期批量回归收据覆盖到 1126，UTC 2026-11-23 00:03:39，收尾时约 42.74 小时，期间已归档计划没有 ID 能被 5 整除，批量门未到期。
+
+`stage: merge | plan_id: PLAN-1133 | plan_revision: r1 | checkpoint: cleaned | outcome: pass | delivery_commit: 051dc323700367904e42debdd718366ca0eece11 | archive_commit: 7563c10201a2f906ad5f7cc0495cdc0b08b06084 | canonical: docs/specs/auto-av/python-interop.md, docs/specs/auto-a2x/python-ecosystem-integration.md | cleanup: two worktrees, merged branch, group, artifact scope and owned temporary diagnostics removed | pending_merge_gates: none | holds: none`
+
+2026-11-25 · `stage: goal | plan_id: PLAN-1133 | plan_revision: r1 | round: 8 | from: merge | to: done | status: archived | outcome: pass | worktree: removed | commit: 051dc323700367904e42debdd718366ca0eece11 | next: done`。
 
 ## 10. 待澄清事项
 
