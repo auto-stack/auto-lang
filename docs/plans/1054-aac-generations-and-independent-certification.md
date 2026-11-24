@@ -314,6 +314,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 | [ ] T-08 合入沉淀与清理 | merge | T-07 pass | 按原merge范式核已落主身份、受影响证据、Spec增量；核真实T-07 review及实际同源代际身份后发布正式AAC独立验收结论/证书，再归档本Plan；所有输出路径逐项对账，必要证据折叠计划后清空材料scope，wt-guard clean再移树/分支 | 独立交付摘要/后继输入及清理结果；AC-06，M2/AAC总出口按各自合同 |
 
 ## 9. 复审记录
+- 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 10 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 863674382 | next: work
+  - 1068 T-16 的 collections 线代切片 2–3 落地：for-in、push、remove、`Some`/`None` 构造均降到 AV 并执行；std 绑定/定型门 4/8。对 1054 的意义：S 树里用 `List`/for-in/`Option` 构造的模块有了可降路径；V-G1d 全树门的 std 面只剩 `json`（驱动 trap，存量）与宿主三模块（按裁定分期）。1054 树本轮仍未改，gen-next 与 `ace-aac-gen1`/`ace-aac` 未重跑；G2 仍为具名外部 pending。
 
 - 2026-11-24 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 9 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: eaca331f5 | next: work
   - 用户裁定（2026-11-24）：新增 collections 线代；宿主面维持具名分期。1068 T-16 落地切片 1：列表值进入 AAC base HIR，`List<T>.new()`/`xs.len()` 经 collections 代（版本 3 / profile 4）在 AV 执行。对 1054 的意义：S 树里依赖 `List` 的模块从此有了可降的线代（此前 `hir.unsupported`）；后续切片 for-in / `remove` / `Option` 完成后 T-17 全树门才能如实出清单。1054 树本轮仍未改，gen-next 与 `ace-aac-gen1`/`ace-aac` 未重跑；G2 仍为具名外部 pending。
