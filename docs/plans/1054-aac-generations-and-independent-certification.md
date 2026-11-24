@@ -4,7 +4,7 @@ status: executing
 feature_name: AAC同源代际自编译与独立认证发行
 author: [Codex]
 created_at: 2026-11-14
-updated_at: 2026-11-24
+updated_at: 2026-11-25
 plan_revision: 9
 current_step: 1
 total_steps: 10
@@ -314,6 +314,16 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 | [ ] T-08 合入沉淀与清理 | merge | T-07 pass | 按原merge范式核已落主身份、受影响证据、Spec增量；核真实T-07 review及实际同源代际身份后发布正式AAC独立验收结论/证书，再归档本Plan；所有输出路径逐项对账，必要证据折叠计划后清空材料scope，wt-guard clean再移树/分支 | 独立交付摘要/后继输入及清理结果；AC-06，M2/AAC总出口按各自合同 |
 
 ## 9. 复审记录
+
+- 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 11 | from: work | to: work | status: executing | outcome: pass（依赖施工与代际局部复验；T-02/T-10 验收未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: c5d58295e43c30973f99351e7a21d804575fbad1 | next: work（1068 T-17 组合词法冲突；1054 等整树 ABC 后验证实际 G2）
+  - 最终 Gen1 准备 162.546s。固定组 `ace-aac-gen1` 依次经 `fixed-tests.py ace-aac-gen1 --prepare-only --debug-tools` / `--run-prepared`，9/9 PASS，原有手动全 CL 回放 1 例排除。准备 13.309s，发现 0.700s，执行命令 3.471s（Nextest 测试 2.736s），运行总计 4.978s，清理未单计。真实 PE 退出用例、身份错配反控均通过；固定组收据在 `plan-artifacts/plan-1054/group-gen1-r2-run/results.json`。
+  - 同一合并树实际 `gen-next` 136.670s，rc=1，85 模块全树在 parse 拒绝，根因与关闭条件见 §10。无 Gen2/Gen3 产物。未签章，未进入整包复审。1054 专用树仍为 `07aa3b54d`。
+
+- 2026-11-25 stage: work | PLAN-1054 | r9 | task_ids: T-02、T-10 | dependency: PLAN-1068 `c5d58295e43c30973f99351e7a21d804575fbad1` | progress: 合并树显式用 `ace-collections-runtime --profile runtime-dev`（1.086s）及自举工具 debug 配置（构建 4.693s）重备 Gen1。初次准备仅产出 boot PE（136.488s），编译工具的 A2R 构建缓存 `a2x.resource`（16,798,054B > 16,777,216B）。将编译入口构建缓存配额对齐语义驱动的 64MiB 后，boot、compile、bridge、worker 均产出；mn 验证限额和程序资源预算维持原合同。
+  - 旧 boot 参考中的 427 块对应 1054 原文法。合并后独立 Rust 文法编译与分块数据逐字节一致（auto 431 块），由同源 Rust 文法字节推导分块数，boot 独立对照 **1/1 PASS**（构建 12.37s、执行 0.680s、9 过滤），实测退出码 **1957214666**。Gen1 S BLAKE3 `a733e4e5796020bb41b9aab3a292f746469c53ded4ac091a399e97754ad041e1`，boot `f0d33b66fe57df3ecfb8753c4439cc49cdd03315c122926a075a77e7b160248b`，compile `f2953f1052ff0128598ac27f7216f53f354124b6ca47146b340cb616f5a50103`，runtime `ba2fbd352e7bc3ed50b5f76cd6615a9eb74b336ec1c6730bda7254fa556c840e`。
+  - 用该 Gen1 compile 对完整 `json.at` 运行 MIR 路径（18.238s），首报 `type.unresolved 0 28443..28476`，与 debug 语义驱动一致。现有拒绝在 HIR/ABC 前。日志在 `plan-artifacts/plan-1054/gen1-on-1068-r2*`。
+
+- 2026-11-25 stage: work | PLAN-1054 | r9 | task_ids: T-10、T-02 依赖验证 | plan-1054-dev: `07aa3b54d` | dependency: PLAN-1068 `3db04f886`（含分页合并 `eeed69aca`） | progress: 在生产归属工作树完成一元运算修复与 AV 回归。完整 `json.at` 越过 `!json_is_valid(s)` 的 `type.operator`，首个拒绝更新为第 976 行的 `type.unresolved`（`char.from_codepoint(full).to(Str)`）；完整的 `aac1050_mir` 目标 26/26 PASS，执行 21.523s。详细命令、逐例耗时和准备身份见 PLAN-1068 §9。此验证未关闭 V-G1c/d 或 T-02。
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 10 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 863674382 | next: work
   - 1068 T-16 的 collections 线代切片 2–3 落地：for-in、push、remove、`Some`/`None` 构造均降到 AV 并执行；std 绑定/定型门 4/8。对 1054 的意义：S 树里用 `List`/for-in/`Option` 构造的模块有了可降路径；V-G1d 全树门的 std 面只剩 `json`（驱动 trap，存量）与宿主三模块（按裁定分期）。1054 树本轮仍未改，gen-next 与 `ace-aac-gen1`/`ace-aac` 未重跑；G2 仍为具名外部 pending。
 
@@ -383,6 +393,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 未施工、未执行独立代码review、未合入。当前文档仅作需求/依赖静态预检，实施进度0/9；所有验证用例为拟议合同，具体结果在未来work/review/merge补齐。此前用户批准规划不等于本Plan代码实施授权。
 
 ## 10. 待澄清事项
+
+2026-11-25 合并树代际重放（1068 `c5d58295e`）：Gen1 工具集准备通过。全树输入 85 模块 / 1,692,109B，`gen-next` 136.670s 后 rc=1，`gen-next.refused: ERROR source.syntax 11 71523..71542`，未生成 ABC。模块 11 是 `core_hir.at`，第 1404 行后的恢复位置；独立整模块复现 `source.syntax 0 71523..71542`（54.365s），并缩到 `fn main() int { return 4 | 1 }`。组合 `aac` profile 将 `| 1 ` 识别为 `age-line-text` 25..29，`auto` profile 识别为 `vbar` 25..26；`&`、`^` 及括号算术对照可定型。关闭条件由 1068 T-17 承接：组合 profile 内保留 AGE 行文本并正确识别按位或，随后重跑整树 Gen1→Gen2。G2 的 mn 验证路径尚未触发。探针和原始报告在 `plan-artifacts/plan-1054/gen2-on-1068-r2/`。
 2026-11-25：**T-10 分页前端的价值已被下游实测确认**——PLAN-1068 的树（无分页）上 `stdlib/ace/std/json.at`(33KB) 在解析阶段 `trap:ListIndex`（规模阈值 ≈13.8KB，与函数无关），而本分支的分页前端驱动能把它完整解析到具名拒绝。**用户 2026-11-25 裁定：T-10 先并入 1068**（在 `plan-1068-dev` 上并入本分支的 T-10 分页前端）。详见 1068 §10。
 
 

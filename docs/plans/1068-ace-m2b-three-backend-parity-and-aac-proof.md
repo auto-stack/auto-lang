@@ -4,7 +4,7 @@ status: executing
 feature_name: ACE M2-B 三端能力对齐与AAC实证收口
 author: [Codex]
 created_at: 2026-11-16
-updated_at: 2026-11-24
+updated_at: 2026-11-25
 plan_revision: 12
 current_step: 5
 total_steps: 17
@@ -591,6 +591,15 @@ T-01 冻结验收分母。T-02–05 按实际输入签收，T-06/07 最终复验
 T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 → T-12 parser → T-13 checker（可与 T-12 并行）→ T-14 HIR → T-15 MIR/ABC → T-16 std 闭包 → T-17 全树门；其证据随 T-08 汇总、T-09 独立复审、T-10 落主交接，供 PLAN-1054 重绑 S 身份续跑 T-02..T-09 消费。
 
 ## 9. 复审记录
+
+- 2026-11-25 stage: work | PLAN-1068 | task_ids: T-16、T-17 前置 | commits: `bc9f01e51`（HIR transport）、`c5d58295e`（Gen1 准备） | progress: 序列化用共享 atom schema 的 `unary` / `not_bool` / `neg_i32`，descriptor 路径重绑操作数和操作码并交给同一校验器。新回归 `aac1068_t16_unary_hir_round_trips_through_descriptor_admission` 断言正常往返和错操作数类型拒绝，0.818s。
+  - 最终语义驱动显式准备耗时 108.156s，源码 BLAKE3 `781980c571656c040d64f96fdfd563de7ac9644000eeb9d9ff71c05b41aed861`、exe `0eb8e5701ac3a84eab630ceb0c9469f0dfefe8a51a4a3fadf523a14254769db9`。锁定配置复跑 `aac1050_mir` 全部 27 例及 `aac1046_grammar_data_identity_binding` 1 例，**28/28**，50 例过滤，构建 2.11s、执行 22.914s、总 25.594s。其他五个新增用例按上一条同顺序重测分别为 0.451s / 0.473s / 0.349s / 0.434s / 0.683s。文法单例的初次尝试遇 Windows 正在运行的准备 exe 文件锁，未执行测试，后续与 MIR 合并执行通过。
+  - Gen1 的构建 store 配额单独从 16MiB 对齐 64MiB，启动 oracle 改从独立编译的同源文法字节取分块数。新身份启动通过，完整 `json.at` 用重建的 Gen1 compile 重放仍停第 976 行的文本转换。T-17 仍需要整树结果和规定门。代际侧证据身份及边界见 PLAN-1054 §9。
+
+- 2026-11-25 stage: work | PLAN-1068 | task_ids: T-16 | worktree: D:/autostack/.wt/lang-1068/auto-lang | branch: plan-1068-dev | code_commit: `3db04f886f4e9d3c1f4a0c77d7b3289b295beb76` | progress: AAC 前缀操作按 `operand` 投影绑定并定型，`!bool`/动态 `-int` 经 HIR/MIR/ABC 给独立 AV 执行；支持调用结果、嵌套前缀和括号，保留带符号字面量。分页前端来自合并提交 `eeed69aca`（1054 T-10）。
+  - 显式 debug `prepare-native … semantic` 约 111s，驱动源码 BLAKE3 `2b9b829239cf8f9254e7f35ddc668f99ef8af7582e2b5f6d6e18cf2d13b904a6`、exe `20b328d6869c2021921ad9b1c4d73a5d39c148f875023423133ffd75424ac0a0`。初次准备拒绝 `source.view-escape`（分页槽表误用平面读，已改 `paged_get`）；第一次重试因本机 sccache 拒绝显式增量开关未启动驱动构建，沿用仓内 debug 配置重跑成功。
+  - `cargo nextest run --manifest-path experimental/ace/Cargo.toml -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir --test-threads 1` **26/26，0 跳过**（构建 0.20s、执行 21.523s；发现和清理未单计）。先跑定向 5/5、21 过滤（构建 1.97s，执行 2.379s，命令 5.986s）。全目标复验的五例分别为 `logical_not_applies_to_call_result_in_av`（条件、双重取反及括号调用，0.427s）、`logical_not_controls_branch_polarity_in_av`（变量真及字面量假，0.374s）、`numeric_negation_checks_i32_overflow_in_av`（最小值运行期 trap，0.421s）、`numeric_negation_preserves_signed_literals_and_calls_in_av`（变量、字面量、函数及方法返回值，0.508s）、`prefix_checks_call_result_type`（两个错类型诊断，0.632s）。均为 `aac1068_t16_` 前缀，均符合 10s 门。原始收据在 `plan-artifacts/plan-1068/merge/unary-resume-probes/`。
+  - 完整 `stdlib/ace/std/json.at` 在旧分页驱动报 `type.operator 0 30200..30214`（第 1017 行），新驱动 `typed`（12.570s）与 `mir`（12.772s）均转为 `type.unresolved 0 28443..28476`（第 976 行 `char.from_codepoint(full).to(Str)`），零 trap、未产出 ABC。最小探针区分两层缺口：`char.from_codepoint(65)` 可定型、MIR 车道 `hir.unsupported`；`char.to(Str)` 与 `str.to(Str)` 均拒 `type.unresolved`。T-16/T-17 及固定组收尾仍待验证。
 - 2026-11-25 stage: work | PLAN-1068 | r27 | **collections 线代切片 2–3 落地**（worktree `cabc1d335`、`863674382`） | outcome: pass（增量；**std 绑定/定型门 4/8**：list、math、text、url） |
   - **切片 2（`cabc1d335`）**：`for x in xs { }` 降为索引循环（`__i = 0; __n = xs.len(); loop { if (__i < __n) { x = xs[__i]; __i = __i + 1; 体 } else break }`，取元素与自增在进入循环体之前，故 `continue` 回到循环头时用的是新下标）；循环行本身就是循环变量的声明行（块前缀不再把它当初始化语句；绑定名不是读取）；`xs.push(v)` 语句形态由 checker 定型（占位 int）、绑到 scratch 局部、降为 `LIST_PUSH`(0x21)。
   - **切片 3（`863674382`）**：`?T` 作为标记行进记录表，`Some(x)`/`None` 降为 `VARIANT_PACK`(0x27)，类型表写两臂变体 `TY_VARIANT`（None 无载荷、Some 一个载荷）；`xs.remove(i)` → `LIST_REMOVE`(0x24)；带括号的 `if (cond)` / `for (cond)` 条件取后代表达式（存量限制，std 里仅 `list.at` 一处）。
@@ -677,6 +686,8 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 本轮规划静态预检：14份计划/设计/路线文档，8份Plan共230个当前任务；仅980新增B-AV-I/V/R三项并按完整W3范围重开原RUST三项，旧AXR0收据保留；981仅核正原SOURCE三项已交的滞后计数。全部原任务ID/其余勾选、各Plan状态与整包依赖列表保留；新增本地链接/锚点15处、章节/表格/元数据计数/验收任务映射及行尾检查通过，A最小→A出口→W1→W2独立交接→W3→OS→候选/安装/退役阶段图16节点18边无环。原GUI/Widgets/Notes-Clock/语言/库/产品义务有具名阶段与原owner，不以延期冒PASS。仅文档预检，未实施/建树/运行测试或窗口/签阶段/合入/清理/恢复目标，未写源码、测试资产、canonical Specs或取号计数器；他会话并发修改不由本轮回退。
 
 ## 10. 待澄清事项
+
+2026-11-25（T-17）：分页前端已并入 `eeed69aca`，Gen1 完整工具集在 `c5d58295e` 可备。85 模块 project 首拒 `source.syntax` 已缩为 `return 4 | 1`，由 `aac` 的 AGE 行文本与按位或共用单字符 `|` 引起。Auto 投影已对照 `aac` 的 `age-line-text` 25..29 与 `auto` 的 `vbar` 25..26。保留 `age-text-line` 的同一行组件语法并回归 `|` / `||` / `|>` 分流，确认共享 Rust oracle 与 Auto 词法消费者一致后，再跑完整 V-17。另保留 T-16 `json.at` 第 976 行文本转换、独立 `char.from_codepoint` HIR 缺口。外部 G2 验证门沿用既有归属。
 **2026-11-25 `json` 的墙已定性 = 已知的解析器容量问题，解法在 1054 分支（待裁定并入顺序）**：
 
 - **实测**（驱动 `plan-1068-dev@863674382`）：`json.at` 的 `trap:ListIndex` 发生在**解析/绑定阶段**（未到 HIR；不带 HIR 模式同样 trap）。它与具体函数无关，是**规模阈值**：能过的 18 函数前缀（13,639B / 522 行）加 2 个无害填充函数（13,721B）仍 OK，加 6 个（13,885B / 546 行）即 trap。降低步数预算得到的是具名 `resource.semantic` 而非 trap，故不是燃料耗尽路径。这与 `parse-trap-issue-report.md` 记录的 `file.at`(15.4KB) 等同症，即约束 T-17 的“全树 parse 问题”。
