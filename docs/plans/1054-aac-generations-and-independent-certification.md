@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 12 | from: work | to: work | status: executing | outcome: pass（依赖施工与具名拒绝前移，T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: da6a229093b559cd6f3cc7b044e586d4bb382cd2 | next: work（1068 T-16 文本字面量，T-17 组合扫描器；后续重备 Gen1 重跑 T-02）
+  - 生产归属树补齐 `char.from_codepoint(int)`、`char.to(Str)`、`str.to(Str)` 的 checker→HIR→MIR→ABC→AV，复用现 AV 指令。最终 debug 语义驱动准备 100.090s，`aac1050_mir` **31/31 PASS**，构建 1.61s、执行 28.398s、命令 30.693s。完整 `json.at` 从第 976 行 `type.unresolved` 前移至 HIR 的第 942 行 `""`（`hir.unsupported 0 26202..26206`，16.103s，无 ABC）。此轮未重跑 Gen1 / Gen2，V-G1c/d、G2 仍待验证。
+  - T-17 的单字符 `|` 冲突在当前 Auto 投影与独立 Rust 扫描结果一致，`return text | 1` 与函数尾表达式 `text | 1` 也均误扫。`view` 中嵌套同行 `text | literal text` 和 `||` 两个合法对照保持；仅检查前一词是否是 `text` 会重留已复现的误扫。可重放输入/投影在 `plan-artifacts/plan-1068/json-conversions/`。
+
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 11 | from: work | to: work | status: executing | outcome: pass（依赖施工与代际局部复验；T-02/T-10 验收未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: c5d58295e43c30973f99351e7a21d804575fbad1 | next: work（1068 T-17 组合词法冲突；1054 等整树 ABC 后验证实际 G2）
   - 最终 Gen1 准备 162.546s。固定组 `ace-aac-gen1` 依次经 `fixed-tests.py ace-aac-gen1 --prepare-only --debug-tools` / `--run-prepared`，9/9 PASS，原有手动全 CL 回放 1 例排除。准备 13.309s，发现 0.700s，执行命令 3.471s（Nextest 测试 2.736s），运行总计 4.978s，清理未单计。真实 PE 退出用例、身份错配反控均通过；固定组收据在 `plan-artifacts/plan-1054/group-gen1-r2-run/results.json`。
   - 同一合并树实际 `gen-next` 136.670s，rc=1，85 模块全树在 parse 拒绝，根因与关闭条件见 §10。无 Gen2/Gen3 产物。未签章，未进入整包复审。1054 专用树仍为 `07aa3b54d`。
