@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-24 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 8 | from: work | to: work | status: executing | outcome: pass（经 1068 推进；1054 自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 84b42229e | next: work
+  - 接第 7 轮：1068 T-16 的 checker 链式 `.len()` 缺口关闭（`f().len()` 等在 CL 源码中常见，直接关系 T-17 全树门的拒绝清单）；`json` 的驱动 trap 刻画为规模相关、与步数无关的存量缺陷，未定位。1054 仍未重跑 gen-next 与 `ace-aac-gen1`/`ace-aac`（1054 树本轮未改）。**1054 的下一步不变**：等 1068 交付 CL 面后在合并树上重绑 S 身份，续跑 T-02..T-09；G2 仍为具名外部 pending。
+
 - 2026-11-24 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 7 | from: work | to: work | status: executing | outcome: pass（经 1068 的 CL 面推进；本包自身无新证据，AC 未闭合） | worktree: D:/autostack/.wt/lang-1068/auto-lang（CL 实现 owner，见 §10 第 1 项）| commit: 72da50b38 | next: work
   - 本轮按 §10 第 1 项裁定在 PLAN-1068 的 T-16 上施工（1054 自身仍等 1068 交付后重绑 S 身份）。结果：std 8 模块绑定/定型门 **3/8**（math/text/url）；文本三原语（`STR_CMP`/`STR_CONCAT`/`STR_SLICE`）+ BORROW_END 配平落地并经 AV 执行；宿主面 net/redis/sqlite 出具名分期清单。对 1054 的直接影响：V-G1d 全树 project 的 std 面墙从 `std/text`、`std/url` 的 `hir.type` 解除，剩余 = `list`（Option/remove HIR）、`json`（驱动 trap，存量）、宿主三模块（`bind.unresolved`）与 CL 原语面/G2。证据与缺口全文见 1068 §8 T-16 行与 §9 r24；原始证据 `plan-artifacts/plan-1068/t178/`。未重跑：1054 的 gen-next 与 `ace-aac-gen1`/`ace-aac` 固定组（本轮未改 1054 树，留待 T-17 续跑时在合并后的树上重取）。
 
