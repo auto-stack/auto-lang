@@ -92,22 +92,21 @@ fn p116_component_view_event_arg_placeholder_parses() {
 }
 
 #[test]
-fn p116_host_element_event_arg_is_a_named_gap() {
-    // R-03b（未闭合）：`video`/`progress` 是**受控宿主元素**，不是声明的子 widget；
-    // 包面把 `.Msg($0)` 投影成 ChildEvent，语义层按"子 widget 事件"拒绝
-    //（`source.age.child-event-site`）。宿主元素上的 `$0` 应等价于裸 `.Msg`
-    //（载荷由宿主供给），归 R-03b。本用例钉住当前具名拒绝，闭合后翻转。
-    let refused = compile(COMPONENT_WITH_EVENT_ARG)
-        .err()
-        .unwrap_or_else(|| panic!("a host element `$0` callback is still a named gap (R-03b)"));
-    assert!(
-        refused.iter().any(|d| d.code == "source.age.child-event-site"),
-        "expected the pinned `child-event-site` rejection, got {:?}",
-        refused
-            .iter()
-            .map(|d| (d.code.clone(), d.message.clone()))
-            .collect::<Vec<_>>()
-    );
+fn p116_host_element_event_arg_is_a_host_callback() {
+    // R-03b（2026-11-24 闭合）：`video`/`progress` 是**受控宿主元素**，不是声明的
+    // 子 widget——它们上面的 `.Msg($0)` 与裸 `.Msg` 同义（载荷宿主供给）。
+    // 投影按标签大小写分界（AGE 子 widget 为 CamelCase），小写标签的
+    // ChildEvent 改投影为裸消息引用。
+    let compiled = compile(COMPONENT_WITH_EVENT_ARG).unwrap_or_else(|ds| {
+        panic!(
+            "a host element `$0` callback must project as a host callback: {}",
+            ds.iter()
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        )
+    });
+    assert_eq!(compiled.description.components.len(), 1);
 }
 
 #[test]

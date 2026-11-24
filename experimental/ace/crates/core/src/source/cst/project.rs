@@ -7397,6 +7397,36 @@ impl<'a> Engine<'a> {
                     .map(|l| self.project_expr_sync(l));
                 let mut items = self.collect_view_items(variant, texts, text_role);
                 let tag_name = self.cx.spelling(tag);
+                // PLAN-116（U05 030 `viewport.at`）：**宿主元素**（小写标签：
+                // `video`/`progress`/…）上的 `$0`/`$event` 实参是**宿主事件
+                // 通道**——载荷由宿主供给，不是声明的子 widget 事件。包面此前
+                // 一律投影成 `ChildEvent`，语义层因此按"未声明子 widget"拒。
+                // 按标签大小写分界（AGE 子 widget 是 CamelCase）：小写=宿主元素，
+                // 其 ChildEvent 与裸 `.Msg` 同义。
+                if tag_name.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+                    for item in &mut items {
+                        let ComponentViewItem::Entry(entry) = item else {
+                            continue;
+                        };
+                        let ComponentEntryValue::ChildEvent(ident) = &entry.value else {
+                            continue;
+                        };
+                        let ident = ident.clone();
+                        entry.value = ComponentEntryValue::Expr(Expr {
+                            span: entry.span,
+                            kind: ExprKind::Field {
+                                base: Box::new(Expr {
+                                    span: ident.span,
+                                    kind: ExprKind::Var(crate::source::ast::Ident {
+                                        name: "self".to_string(),
+                                        span: ident.span,
+                                    }),
+                                }),
+                                name: ident,
+                            },
+                        });
+                    }
+                }
                 if self.cx.profile == SourceProfile::AgePackage && tag_name == "text" && label.is_none() {
                     let text_entry = items.iter().position(|item| matches!(item,
                         ComponentViewItem::Entry(entry)
