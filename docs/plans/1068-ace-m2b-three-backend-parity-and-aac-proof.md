@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `5106c0f58` 将已定型的整数 `.shl()`、`.shr()` 接入已有 `BIN_NUM`，保留计数受检查的语义。独立 AV 联合右移和左移返回 42，u32 计数 32 得 `ShiftOutOfRange`。同源语义驱动 `integer-shift-r1` 下 `aac1050_mir` 47/47（49.73 s），`semantic_conformance` 73/73（93.89 s）。原生位移矩阵仍待实测。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `613226ff8e92ec450b6f4b2d241ee768511482cf` 把 `T { field: expr }` 的类型绑定、字段映射、类型核验及 MIR 接入已有记录构造，保持源码求值及声明槽顺序。错名、缺字段、重名、错类型均拒；反序字段及混合 `Str`/嵌套集合记录产物在独立 AV 返回 42。`aac1050_mir` 46/46（44.26 s），`semantic_conformance` 73/73（82.76 s）。已重备该修订 Gen1，boot 1957214666，使用全树 `braces-gen2-r1` 续验 PLAN-1054。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `33ce2ef7cd12831c83691d1e02d02d685ef4a1ce` 收口跨页宽整、临时切片借用、`List.push`/`List.set` 的 unit `eval` 和普通调用丢弃结果。列表副作用的真实 Atom 输出经独立 verifier 及 AAC 回读，AV 验证运行、越界和无效结果引用。`aac1050_mir` 45/45（45.58 s），`semantic_conformance` 73/73（87.49 s）。完整原样 `std/bytes` 用该驱动复跑仍返回 42（1,265 步）。Atom 三模块工程越过 `copy_ints(elems, seq)`，首 HIR 拒更新为 `atom_data.at:1717` 的 `stack.remove(stack.len() - 1)`（`hir.unsupported 1 57256..57285`），丢弃 Copy 元素的语句路径正在验证。
