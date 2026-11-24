@@ -4,8 +4,8 @@ status: drafting
 feature_name: ROS2接口包与Auto类型生成
 author: [Codex]
 created_at: 2026-11-12
-updated_at: 2026-11-12
-plan_revision: 3
+updated_at: 2026-11-25
+plan_revision: 4
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1007]
@@ -17,6 +17,8 @@ touched_goals: []
 # [PLAN-1008] ROS2接口包与Auto类型生成
 
 ## 0. 变更摘要
+
+2026-11-25 r4：将小消息Auto原生 `type`、大载荷类型化视图和序列化消息分型写入生成合同，细化V-DATA、AC-DATA、SD-DATA及原T-01..04。状态仍为drafting 0/6。
 
 2026-11-12 r3数据路径增补：用户要求针对ROS2数据专门适配并减少复制/序列化，纳入Design57 §12 DP-01..08。本轮只修合同，不运行新探针、不改ACE核心/上游，不放宽M1-TAG或当前不合并限制；原任务/AC与历史证据保留，旧功能绿不核销新增计量/生命周期义务。
 
@@ -44,6 +46,8 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 ## 4. 需求分析与背景调查
 
+2026-11-25授权仅限设计与计划修订。核查基线 `1dd0991d3`。1007-A的ROSIDL对照已覆盖Image、PointCloud2等原生schema，见[1007-A收据](1007-ros2-sdk-platform-and-provider-contract.md#1007-a-首轮执行收据2026-11-12)。[ACE FFI规范](../specs/ace-migration/m2-host.md#t-frame受检可写输出借用帧plan-1064-sd-frame2026-11-17)的OutBytes使用有守卫的暂存区。通用只读视图、生成绑定和Linux消费能力由T-01按正式接口另核。
+
 授权：2026-11-12本轮只规划、暂无实施授权，未指定工期、模型或预算。调查语言HEAD e6fb5855bab3fa103e41502833d37c6b440c00be；主检出存在他方文档WIP，不能将其统称本Plan改动或已交来源。
 
 取材：[Specs总览](../specs/overview.md)、[ABI事实](../specs/auto-abi/shared-interface-and-scalar-bridge.md)、[装配现状](../specs/stdlib/design/ace-binding-and-assembly.md)、[M2分母](../specs/ace-migration/m2-denominator.md)。现状仅有限模块/Windows ABI；Linux/ROS完整能力不能从旧Spec推导。已实读宿主入口experimental/ace/crates/av-core/src/host.rs（console/1）和experimental/ace/crates/a2x-rust/src/provider.rs（a2r.foreign-unsupported）；它们是未来接入锚，不宣称今天已接ROS。
@@ -58,18 +62,20 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 新增1018/1019消费者固定语料：std_msgs/msg/String、example_interfaces/srv/AddTwoInts、example_interfaces/action/Fibonacci、geometry_msgs/msg/Twist、turtlesim/msg/Pose、srv/Spawn/Kill/SetPen、action/RotateAbsolute、std_srvs/srv/Empty及所需依赖。由T-02/03生成/对拍，T-04负责错包/错版/字段和缓存反例；沿已有通用生成入口，不新建示例特判。对照action_tutorials_interfaces/Fibonacci保留不同类型身份：不能因同名把sequence与partial_sequence或各自结果布局混用。Pose/Spawn/RotateAbsolute含float32，Twist含嵌套float64；宽度/字段/布局须真实受检。新语料与原标准/项目接口、传感器语料并集，不挤掉原范围。
 
-### ROS数据路径专门适配（本轮仅规划）
+### ROS数据表示与类型支持
 
-类型/表示生成：Image/PointCloud2采用元数据＋连续bytes/视图，生成原生type support到owner/布局描述的受检映射；固定数值数组保留批量typed表示，不逐像素/点装箱。长度/stride/padding/field offsets/endianness/alignment与宽整数溢出在访问前检查，合法padding不误拒。typed与serialized envelope明确分型，CDR载荷不能当本地struct直接解引用。源buffer访问、转换/分配发生点及生成器版本纳入身份与缓存，显式物化可观察。
+- 接口包及依赖 → ROSIDL解析模型 → 同一生成规则产出Auto类型/访问器、原生type support绑定和身份清单。小消息及小型Service请求/响应生成可直接访问字段的原生 `type`。保留数值位宽、嵌套、固定数组、有界与无界sequence、字符串上限、常量和默认值。T-01冻结接口或字段的表示、尺度预算和准入规则，同一字段在AV/A2R和不同帧中保持同一公开类型，超预算返回具名错误。
+- Image、PointCloud2和大数值载荷生成类型化元数据与只读布局描述。描述含受检owner引用、所属代次、payload范围、元素类型、维度、步长、字段偏移、字节序和访问权限中适用的事实。访问前校验 `step × height` 或 `row_step × height` 与有效长度、通道/字段宽度、乘加溢出及范围。保留合法padding和跨步。兼容布局可以借用原缓冲区，合法非对齐或异端序选择受检读取，需连续数组或可写值时允许显式物化。按行、列或块访问，大载荷不逐元素装箱。
+- 原生typed表示与带类型/编码身份的序列化表示分型。序列化字节进入明确解码或原样转发入口。类型名、接口内容、依赖闭包、生成器、字段表示规则、目标和type support身份共同参与产物准入与缓存。1008产出视图描述与访问接口，1009负责借用作用域、跨 `await` 持有owner及复制回退，1010核对双端消费。
 
-按[Design57 §12](../design/57-auto-ros2-sdk.md#12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划)核DP-01..08，元数据/payload、provider转换/FFI/队列/应用变换/RMW编码分账；unobserved标unknown。借用不能牺牲所有权/取消安全，RMW零拷贝仅对实际消息/profile证明，不普遍承诺。
+完整计量口径沿[Design57 §12](../design/57-auto-ros2-sdk.md#12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划)。1008核生成产物和读取边界，1009/1010核实际生命周期及整条路径的计量。
 
 ### 规范增量
 
 | delta_id | add/modify/retire | target | before/after rule | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-01 | add | docs/specs/ros2-sdk/interfaces-and-type-support.md（拟新增） | 当前无此已交SDK规范；交付后记录本包受验行为/支持与拒绝集、owner/真实入口/证据 | 仅沉淀实际通过能力，不把规划伪装current-state | AC-01..06 |
-| SD-DATA | add | docs/specs/ros2-sdk/interfaces-and-type-support.md（拟新增部分） | 增加本包负责的DP数据表示/复制编码账/所有权/能力与拒绝模式，仅实际交付后沉淀 | 防SDK适配退化成重复转换或不安全借用 | AC-DATA |
+| SD-DATA | add | docs/specs/ros2-sdk/interfaces-and-type-support.md（拟新增部分） | 记录小消息原生type、大载荷视图描述、批量/异布局读取、序列化分型、生成身份与拒绝规则，及与1009 owner合同的交接 | 同一schema双端稳定生成，数据与布局受检 | AC-DATA |
 
 目前不修改canonical Specs。若1007最终另定SDK承载仓，开工前修订SD-01为实际owner的canonical目标，保留本仓引用指针，不能双份手维护；review核最终增量与来源。touched_goals留空：未在现有goals.md核到ROS正式目标ID，不凭旧伞形文档的GOAL-021写不存在关联。
 
@@ -79,7 +85,8 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 | Case ID / AC | invariant / input | entrypoint / producer→consumer | observable oracle | coverage boundary |
 |---|---|---|---|---|
-| V-DATA / AC-DATA | 连续大bytes、合法stride/row padding、非对齐/反字节序布局、空数据及越界字段；payload与原生oracle一致，非法访问受控，逐元素动态展开或额外转换被计量发现 | T-02/03通用生成/类型支持与原生buffer消费者，T-04拒绝/缓存反例 | DP规定的实际数据/资源/调用与独立负控观察；禁止只自报计数或模式flag | 当前未执行；不以既有小消息/原生绿核销 |
+| V-DATA / AC-DATA | Image/PointCloud2覆盖连续与带padding布局、合法非对齐/异端序、合法空载荷、长度溢出/越界字段、原生和序列化类型混用 | T-02生成→T-03原生type support和实际批量访问器→T-04注入坏布局/错身份 | 独立原生端核原始字节和访问结果。示例2×2 mono8、step=3、字节`[1,2,0xAA,3,4,0xBB]`时第二行有效像素为`[3,4]`，保留原padding。异端序点云的数值正确，坏布局和错模式在读取前具名拒绝 | 生成与布局端未执行，跨挂起与整链复制量由1009/1010验 |
+| V-DATA-NATIVE / AC-DATA | Twist、Imu及小型Service请求/响应，检查同一schema的原生字段、嵌套、位宽及默认值；切换生成表示规则或原生type support身份 | T-02生成→T-03普通Auto字段访问及双向原生C++/Python对照，T-04喂旧产物 | 小消息字段编译受检，合法值与独立对端一致；身份变更导致失效或派发前拒绝，未变输入可复用 | 拟议正反例；不取代V-01/V-07 |
 | V-01 / AC-02 | 双向值保真：宽整数边界、float特殊值、嵌套/空/定长/有界与无界sequence、项目action | T-02生成器→T-03原生C++/Python对端 | 独立原生端读回匹配类型和值/位规则；不能双方共用Auto codec自证 | 冻结类型语法/资源限额 |
 | V-02 / AC-03 | 可信类型身份：同名接口改字段、换依赖、旧缓存或ABI | T-03产物准入/真实消费者 | 旧产物失效或命名拒绝；合法未变依赖继续可用 | 冻结接口包闭包 |
 | V-03 / AC-04 | 拒绝与资源：越界长度/截断/缺依赖/非法文本 | T-04生成及decode前门 | 受控拒绝，不越界分配、不输出可误用半产物 | 不保证无限消息大小 |
@@ -91,12 +98,12 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 | AC | owner_stage | outcome / method |
 |---|---|---|
-| AC-DATA | work | T-02/03/04落实本包§5/§6与DP责任；有真实payload/复制分配编码/生命周期/模式及正负控证据；未测项不写0，多次复制差额保留，阶段review与最终review均核覆盖 |
+| AC-DATA | work | T-02/03/04通过V-DATA和V-DATA-NATIVE。生成小消息原生字段可双向对照，大载荷批量读取值和字节正确，错布局/错类型/错表示在读取前拒绝。交1009/1010同一生成产物、身份和测试语料，记录本包观测到的转换/分配。未观测填unknown |
 | AC-01 | work | T-01前置、真实路径/命令、版本/拒绝集与分母已冻结；有具名可消费来源，无未决事实被默认成通过 |
 | AC-02 | work | T-02结果按§8产生真实输入→输出/状态证据，V-01及相应正控可重放 |
 | AC-03 | work | T-03结果按§8及V-02实际消费者核验，不能只schema/emit/mock通过 |
 | AC-04 | work | T-04/V-03及本包所有必需反例、资源预算/完整职责组与必要集成实际通过；未执行项不计PASS |
-| AC-05 | review | 独立核AC-01..04与所承R06行、实际diff/候选，遗漏/延期/workaround、warning/format/debug print及SD-01逐项有结论；未批准缺项不得pass |
+| AC-05 | review | 独立核AC-01..04、AC-07、AC-DATA及所承R06行、实际diff/候选，遗漏/延期/workaround、warning/format/debug print及SD-01/SD-DATA逐项有结论；未批准缺项不得pass |
 | AC-06 | merge | 合入来源与受验身份一致，规范和Plan摘要可追踪，产物路径对账/guard/清理完成；不以merge阶段补做实现正确性 |
 | AC-07 | work | §5官方首组接洽与V-07在原T-02/03/04范围通过；T-05独立核它与原AC，原职责不缩减 |
 
@@ -104,18 +111,22 @@ Auto/ACE AV、新A2R、Rust/C-compatible宿主shim、ROSIDL与原生ROS工具；
 
 ## 8. 执行步骤
 
+实施前如有原生TODO工具，登记下表任务ID。
+
 | Task | owner_stage | dependencies | action / affected paths / result | AC / verification |
 |---|---|---|---|---|
-| [ ] T-01 | work | §2正式前置；未来实施授权 | 消费1007的接口包/限制/路径与工具版本，冻结ROSIDL解析模型、Auto类型和native类型支持的映射；实现路径及generator CLI由此明确，拒绝集不得吃掉R06-02必做形态；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-01；核合同/实际路径/命令/正式来源 |
-| [ ] T-02 | work | T-01 | 实现标准及项目.msg/.srv/.action与包依赖的生成、宽度/符号/float/有界与无界UTF-8 string/数组/sequence/嵌套/常量与默认值映射、type support和带来源的产物；复用ROSIDL解析机制，不另造不兼容的接口语法；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-02；§6对应真实入口与V-01；本行结果不凭勾选核销 |
-| [ ] T-03 | work | T-02 | 接通原生C++/Python消息值双向oracle；类型名/包内容/依赖闭包/生成器/目标参与缓存和重建，接口变更只失效真实消费者，不接受同名错版；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-03；§6对应真实入口与V-02；本行结果不凭勾选核销 |
-| [ ] T-04 | work | T-03 | 验证边界值、无效UTF-8/超界/超资源/依赖缺失/类型错配、float特殊值规则与缓存失效；落实有界bytes而非JSON膨胀，跑受影响完整职责组和必要消费者；新SDK路径以1007冻结为准，通用接入锚见§4 | AC-04；§6对应真实入口与V-03；本行结果不凭勾选核销 |
+| [ ] T-01 | work | §2正式前置；未来实施授权 | 消费1007的接口包/限制/路径与工具版本，冻结ROSIDL映射、字段表示、预算、布局和绑定合同；用一个小消息和一个大载荷核实际可消费接缝，记录缺失能力与上游owner；实现路径及generator CLI由此明确，保R06-02全部必做形态 | AC-01；核合同/实际路径/命令/正式来源 |
+| [ ] T-02 | work | T-01 | 复用ROSIDL生成标准及项目.msg/.srv/.action与包依赖，保原位宽/浮点/UTF-8/数组/sequence/嵌套/常量与默认值映射；产出原生type、视图描述、批量访问器及带来源的type support绑定 | AC-02、AC-DATA；V-01、V-DATA、V-DATA-NATIVE |
+| [ ] T-03 | work | T-02 | 接通原生C++/Python消息双向oracle；核类型/包内容/依赖/表示规则/生成器/目标/type support身份参与缓存，变更只失效真实消费者；交1009同一产物和布局语料 | AC-03、AC-DATA；V-02、V-DATA、V-DATA-NATIVE |
+| [ ] T-04 | work | T-03 | 验证边界值、无效UTF-8/超界/超资源/依赖缺失/类型错配、float特殊值与缓存失效，补错误布局/序列化分型反例；跑受影响完整职责组和必要消费者 | AC-04、AC-DATA；V-03、V-DATA、V-DATA-NATIVE |
 | [ ] T-05 | review | T-01..04 | 在同一权威实施树独立审查全部AC/R06责任与SD-01；扫描未经批准延期/workaround，新增具名债候选记入docs/plans/KNOWN-DEBT-AND-RISKS.md；运行必要定向反例，记录冻结revision/commit | AC-05；独立review收据，不能由实现者自测替代 |
 | [ ] T-06 | merge | T-05 pass及后续merge授权 | 核已审来源合入、沉淀受验规范/Plan摘要，交下游；材料全路径对账，guard clean后清理唯一树/分支与scope，按本仓archive路径归档 | AC-06；来源/摘要/hash/清理收据 |
 
 未来唯一语言worktree：D:/autostack/.wt/lang-1008/auto-lang，分支plan-1008-dev；本轮不创建。跨仓若需实现，由1007绑定同组真实仓/当地Plan与owner后再建，禁止junction/symlink。测试/生成代码等计划材料仅D:/autostack/plan-artifacts/plan-1008/，开工登记owner/用途/在途；正常构建可在专属worktree，确需外置target只在该scope。收尾摘要折叠进Plan后删scope，未知归属fail-closed，不创建attachments或其他证据目录。
 
 ## 9. 复审记录
+
+2026-11-25 stage=new，PLAN-1008 r4，outcome=pass（规划静态核查）。细化T-01..04、AC-DATA、V-DATA、V-DATA-NATIVE、SD-DATA。原任务、AC/SD身份和前置未变，全部功能验收待执行。下一步待1007正式切片及实施授权后核T-01。
 
 2026-11-12数据合同交接：stage=new，revision=3，仅文档修订；新增V-DATA/AC-DATA/SD-DATA，全部未执行。保留历史完成标记/原红/限制；不声明新计量、零拷贝或安全借用通过。
 

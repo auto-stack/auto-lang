@@ -15,9 +15,9 @@ v0.6 在拆分重构M1、ACE M2、AGE M2和Linux发行版主线基础上追加 R
 | 阶段 / Plan | 独立结果 | 实际进入条件 | 出口 / 下游 | 状态 |
 |---|---|---|---|---|
 | R0 [1007 环境/provider合同](../../plans/1007-ros2-sdk-platform-and-provider-contract.md) | A原生验证/类型与部署研究，B正式ACE接缝和最终业务平台合同；原required保留 | A已授权且不依赖M1 tag；B等新授权/M1正式tag及所需正式接口，不改ACE核心 | A保留独立分支不合并，不作为下游已交依赖；官方示例可消费B05/06/07有限正式来源，完整R0仍保留 | executing r5，2/17；进度见Plan |
-| R1 [1008 接口生成](../../plans/1008-ros2-sdk-interface-generation.md) | 标准/项目接口包→受检Auto类型、类型支持、缓存/拒绝；R06-02 | 1007官方示例输入正式切片；960/962/963相关能力切片 | 接口生成和双向原生值oracle；供1009/1010 | drafting r3，0/6 |
-| R2 [1009 运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | Node/Topic/Service/Action/参数/时间/资源语义；R06-03..07 | 1007官方示例输入正式切片；967/968/969及库的所需切片；类型合同可与1008并行，最终联调等其正式来源 | 有界队列、取消/close/重启等正负控通过；供1010 | drafting r3，0/6 |
-| R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008/1009正式来源，967 A2R/978装配及Linux目标接口 | 干净工程同源两端真实运行，原生CLI/工具检查；供1018/1019及1011/1012 | drafting r3，0/6 |
+| R1 [1008 接口生成](../../plans/1008-ros2-sdk-interface-generation.md) | 生成小消息Auto原生 `type`、大载荷类型化视图和ROS type support绑定；R06-02 | 1007官方示例输入正式切片；960/962/963相关能力切片 | 公共类型、布局描述与原生双向值/字节对照；供1009/1010 | drafting r4，0/6 |
+| R2 [1009 运行时语义](../../plans/1009-ros2-sdk-runtime-and-task-semantics.md) | Node/Topic/Service/Action/参数/时间；帧借用、owner跨挂起、复制回退和发布转移；R06-03..07 | 1007官方示例输入正式切片；967/968/969及库的所需切片；类型合同可与1008并行，最终联调等其正式来源 | 跨挂起重借、一次物化回退、有界队列、取消/close/重启及资源终态；供1010 | drafting r4，0/6 |
+| R3 [1010 双端与工具](../../plans/1010-ros2-sdk-ace-dual-backend-and-tooling.md) | AV开发、新A2R安装发布、colcon/ament/run/launch/录放；R06-01/08/09 | 1008/1009正式来源，967 A2R/978装配及Linux目标接口 | 干净Linux工程同源双端实跑、借用/回退与收发复制计量、原生工具对照；供1018/1019及1011/1012 | drafting r4，0/6 |
 | E1 [1018 官方基础示例](../../plans/1018-ros2-sdk-official-examples-conformance.md) | OF-01..05：公开Auto SDK对接官方双向Topic/Service/Action、参数与干净工程，两端教程 | 1010正式来源；间接核1007有限输入/1008类型/1009运行时，不等真实设备或AGE | 原版独立节点与普通Auto源码双端互验；供1019 | drafting r1，0/9 |
 | E2 [1019 turtlesim综合教程](../../plans/1019-ros2-sdk-turtlesim-tutorial-and-interoperability.md) | TS-01..05：运动/Pose、服务、RotateAbsolute/取消、实例与恢复、AV/A2R教程 | 1018已交；官方Qt/显示环境实际准入，普通CLI不等AutoUI/AGE | 数据/错误/必要画面分别验；供1011，不代传感器生产 | drafting r1，0/8 |
 | R4 [1011 工作流与控制台](../../plans/1011-ros2-sdk-workflow-and-autoui-console.md) | 一个真实工作任务＋AutoUI、项目所需tf2等；R06-10 | 1010/1019正式来源、980/auto-ui的所需Linux UI/事件切片、1007冻结业务/设备 | 真实对端任务/反馈/取消/失败恢复/回放；供1012 | drafting r3，0/6 |
@@ -70,11 +70,13 @@ v0.6必做以Design57 R06-01..12为准：标准/自定义类型、Topic/Service/
 
 ### ROS数据专门适配（v0.6必做）
 
-用户要求尽量减少ROS数据复制与序列化，按[Design57 §12 DP-01..08](../57-auto-ros2-sdk.md#12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划)实施：1007新增A08原生数据路径/计量调查（本轮未执行）；1008负责类型化metadata＋连续buffer/视图，1009负责provider/FFI/队列owner与安全loan/owned模式，1010负责AV/A2R批量访问和同源copy/encode账，1011测传感器工作流，1012核实际部署与独立负控。
+采用小消息Auto原生 `type`、大载荷类型化视图，执行[Design57 §12 DP-01..08](../57-auto-ros2-sdk.md#12-ros2传感器数据的专门适配与低复制合同2026-11-12仅规划)。
 
-普通热路径优先安全借用/owner转移，不为穿越FFI额外JSON/CDR往返，不逐像素/点动态展开；不可借用时显式计量物化。普通无变换SDK路径以最多一次payload物化为目标，多次必要复制需保留差额和具名原因/审查。callback借用不能越过有效期进入await/队列，slow consumer/取消/drop/close必须有界且正确归还资源。所有provider的C↔Rust转换计入，未知计数不能写0。
+1. **1007 → 1008/1009。** 1007冻结正式输入、平台、计量窗口与预算。1008从ROSIDL生成类型、表示和布局事实。1009可按同一合同并行准备，真实联调消费1008已审已落主的产物。
+2. **1009 → 1010。** 1009交借用作用域、跨 `await` 持有owner并重借、收发和释放合同。原生buffer不能保活时，由允许复制的策略物化一次，其他队列或FFI边界复用这份载荷。仅借用的请求在无法保留时具名拒绝。
+3. **1010 → 1011/1012。** 用同一普通Auto源码在Linux真实运行AV和新A2R，双向对照独立原生ROS节点。分别核字段/字节、过期访问、取消/关闭和资源终态，并记录实际载荷复制、分配、编码和批量调用。借用/保留案核零额外载荷复制，强制回退案核一次，正常typed路径核SDK额外重编码为零。1011用真实传感器工作负载测量，1012汇总发行与独立反例证据。
 
-SDK的低复制表示、计量和消除重复转换不再推迟到后续版本。RMW loan/shared-memory按实际Image/PointCloud2及配置/部署验证；不支持时安全owned模式仍可用并披露代价，不能由固定POD例子声称传感器端到端零拷贝。完整跨部署/GPU零拷贝继续是扩面。原native小消息结果和OF/TS绿不核销DP大数据/资源门；不因此本轮修改ACE/系统配置或运行探针。
+RMW loan/shared-memory按Image/PointCloud2的实际profile验证，SDK收到原生载荷后的本地视图另行计量。小消息、原生探针和官方OF/TS结果只覆盖各自已验证范围。1007-B仍需正式Linux ACE接口和现有授权，任何缺口回上游owner。当前仅更新合同。
 
 ## 6. 验收和执行纪律
 
@@ -91,3 +93,5 @@ r1历史文档检查：8份新增设计/路线/Plan的本地引用、6个唯一�
 2026-11-12 r4数据合同检查：8份Plan共64任务，保留1007原2项完成；R06十二行、DP八行、各基础计划AC-DATA/V-DATA/SD-DATA映射、本地引用/表格/依赖DAG通过。新增A08及数据计量/借用/loan负控均未执行；1007 worktree保持原干净提交，无ACE核心或上游改动。本轮仅规划，不合并。
 
 2026-11-13 r5：1007整体depends_on已登记967/968/969/978；它描述整项完成依赖，不阻独立A批。B按实际能力切片核已审已落主来源，M1 tag/F0有限切片均不替所需能力；无需反等ACE整个M2最终签章。任务总数64、已完成2项保持，无运行/代码/merge动作。
+
+2026-11-25：Design57 §12与1008/1009/1010 r4更新数据表示、借用与所有权、复制回退及Linux AV/A2R验收合同。计划进度和既有任务/依赖保持，新增测试义务全部待实施。
