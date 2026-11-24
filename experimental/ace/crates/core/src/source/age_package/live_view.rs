@@ -566,7 +566,7 @@ impl ViewBody<'_> {
             return self.event(entry, element_tag, scope, stmts);
         }
         let boolean = matches!((element_tag, entry.key.as_str()),
-            ("drawer" | "alert-dialog", "open") | ("button" | "input", "disabled")
+            ("drawer" | "alert-dialog" | "dialog", "open") | ("dialog", "closeOnOutside") | ("button" | "input", "disabled")
             | ("sidebar_menu_button", "active") | (_, "checked"));
         match &entry.value {
             ComponentEntryValue::Expr(expr) => {
