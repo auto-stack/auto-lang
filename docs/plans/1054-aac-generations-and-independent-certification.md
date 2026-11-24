@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | PLAN-1068 `747475b39` 完成 `List.set` 定型与 MIR，回归共 116 例。用原样 `atom_data.at`（66,576 B）和 `std/bytes` 组成 3 模块工程，越过 `errs.set(0, 6)`，出类型报告（101.911 s，exit 0）。`collection-gen1-r1` 正重备同源码的实际 Gen1，后续复跑全树。仍未交付 Gen2/Gen3。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 四次整树 | status: executing | `option-gen1-r1` → `option-gen2-r1` 实编 86 模块、1,739,383 B，壁钟 1,020.510 s，exit 1。父 Gen1 编译器 SHA-256 `a115546dd04383e0791c98f98f81c70a06cbe2955e900ba8195e9f75fb060dce`，boot PE SHA-256 `d8881eb3368a762a700b5824c6924eaaf09f7ef26d68ece2c4ba64c3df5825aa`，实际 boot 退出 1957214666，报告 SHA-256 `206c6415c4a8a97973fa068901e1d379175eafb818ed14f4213f13cb50a5214b`。文本定型已通过。首拒 `ERROR type.unresolved 1 23854..23868`，对应 `atom_data.at:591` 的 `errs.set(0, 6)`。待 1068 实现 List.set 后原样续行。未产 ABC。
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-04/T-09 | `9b6b043d6` 复用 native link 事务配对发布通过 boot 校验的 PE 与身份清单，清单绑定实际链接收据摘要。`e0cdc925b` 隔绝外层测试和取消变量。用实备 `option-gen1-r1` 编译器按同一环境投影跑小工程，父进程设置 `AAC1048_WORKSHEET=1` 和 `A2X_RT_CANCEL=1`，实际 exit 0，`MIR aac.base-mir/1 140`。最终 `gen-next` 单测 2/2。这个控制验证环境投影，整树重放还未使用这两个 1054 提交。
 
