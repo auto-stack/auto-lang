@@ -1,0 +1,51 @@
+type Row {
+    keywords List<str>
+}
+
+fn word_is(keyword str, query str) bool {
+    return keyword == query
+}
+
+fn rank(item Row, query str) int {
+    for keyword in item.keywords {
+        if word_is(keyword, query) { return 1 }
+    }
+    return 0
+}
+
+fn pick(indexed bool) Str {
+    var ids List<str> = []
+    ids.push("目录")
+    ids.push("任务")
+    if indexed { return ids[0] }
+    return ids.get(1)
+}
+
+widget CollectionValues {
+    msg { Run }
+    model {
+        var matches int = 0
+        var first Str = ""
+        var second Str = ""
+    }
+    on {
+        .Run -> {
+            var rows List<Row> = []
+            rows.push(Row { keywords: ["目录", "工作"] })
+            let empty List<str> = []
+            rows.push(Row { keywords: empty.move })
+            for row in rows {
+                .matches = .matches + rank(row, "工作")
+                .matches = .matches + rank(row, "目录")
+            }
+            .matches = .matches + rank(rows[0], "缺失")
+            .first = pick(true)
+            .second = pick(false)
+        }
+    }
+    view {
+        text f"${.matches}" {}
+        text .first {}
+        text .second {}
+    }
+}

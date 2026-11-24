@@ -17206,6 +17206,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                             }
                             continue;
                         }
+                        if self.coll.age_package && self.fn_result == VT::StrOwned {
+                            value = Self::clone_text_element(Self::own_dynamic_text(value));
+                        }
                         self.reject_elem_view_use(&value, "the returned value");
                         if self.owned_spec_result && self.fn_result == VT::StrOwned {
                             value = Self::own_dynamic_text(value);
@@ -17890,8 +17893,15 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .extend(prologue);
                         continue;
                     }
-                    let is_list_var = matches!(&iter.kind, ast::ExprKind::Var(id) if matches!(self.lookup(&id.name).map(|l| self.locals[l.0].vt), Some(VT::List(_))));
-                    if self.profile.is_aggregates() && !is_list_var {
+                    let list_var = match &iter.kind {
+                        ast::ExprKind::Var(id) => self.lookup(&id.name)
+                            .filter(|local| matches!(self.locals[local.0].vt, VT::List(_))),
+                        _ => None,
+                    };
+                    let mut prologue = Vec::new();
+                    let xsl = if let Some(local) = list_var {
+                        local
+                    } else if self.profile.is_aggregates() {
                         let old_site = self.scoped_iter_site;
                         self.scoped_iter_site =
                             matches!(&iter.kind, ast::ExprKind::Call { .. }).then_some(iter.span);
@@ -17910,49 +17920,61 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                         if let VT::Rec(ri) = iter_val.vt {
                             if self.iter_info.contains_key(&ri) {
-                                let stmts =
-                                    self.resolve_iter_for_in(var, iter_val, ri, body, *span);
+                                let stmts = self.resolve_iter_for_in(var, iter_val, ri, body, *span);
                                 stack.last_mut().expect("resolve frame").stmts.extend(stmts);
                                 continue;
                             }
                         }
-                        self.bind_err(
-                            "source.iterate-scrutinee",
-                            format!(
-                                "`for` requires a Range, List, or Iter<T>, found `{}`",
-                                iter_val.vt.as_str()
+                        if self.coll.age_package && matches!(iter_val.vt, VT::List(_)) {
+                            // Evaluate a computed list once and keep its storage
+                            // alive for the element views in this loop.
+                            let value = self.clone_collection_value(iter_val);
+                            let local = self.fresh_local("__for_list", value.vt, false);
+                            prologue.push(RStmt::Let {
+                                local,
+                                value,
+                                span: iter.span,
+                            });
+                            local
+                        } else {
+                            self.bind_err(
+                                "source.iterate-scrutinee",
+                                format!(
+                                    "`for` requires a Range, List, or Iter<T>, found `{}`",
+                                    iter_val.vt.as_str()
+                                ),
+                                iter.span,
+                            );
+                            continue;
+                        }
+                    } else {
+                        match &iter.kind {
+                            ast::ExprKind::Var(id) => match self.lookup(&id.name) {
+                                Some(local) => self.bind_err(
+                                    "source.iterate-scrutinee",
+                                    format!(
+                                        "`for x in {}` requires a List-typed local, found `{}`",
+                                        id.name,
+                                        self.locals[local.0].vt.as_str()
+                                    ),
+                                    id.span,
+                                ),
+                                None => self.bind_err(
+                                    "source.undefined",
+                                    format!("no local named `{}` in scope", id.name),
+                                    id.span,
+                                ),
+                            },
+                            _ => self.bind_err(
+                                "source.iterate-scrutinee",
+                                "for-in iterates a List local in this profile".to_string(),
+                                iter.span,
                             ),
-                            iter.span,
-                        );
-                        continue;
-                    }
-                    let ast::ExprKind::Var(id) = &iter.kind else {
-                        self.bind_err(
-                            "source.iterate-scrutinee",
-                            "for-in iterates a List local in this profile".to_string(),
-                            iter.span,
-                        );
-                        continue;
-                    };
-                    let Some(xsl) = self.lookup(&id.name) else {
-                        self.bind_err(
-                            "source.undefined",
-                            format!("no local named `{}` in scope", id.name),
-                            id.span,
-                        );
+                        }
                         continue;
                     };
                     let VT::List(li) = self.locals[xsl.0].vt else {
-                        self.bind_err(
-                            "source.iterate-scrutinee",
-                            format!(
-                                "`for x in {}` requires a List-typed local, found `{}`",
-                                id.name,
-                                self.locals[xsl.0].vt.as_str()
-                            ),
-                            iter.span,
-                        );
-                        continue;
+                        unreachable!("for-in list local must have a list type");
                     };
                     let elem = self.coll.lists[li];
                     let owned = self.vt_is_coll_owned(elem);
@@ -17987,7 +18009,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             list: Box::new(xs_read),
                         },
                     };
-                    let mut prologue: Vec<RStmt> = vec![
+                    prologue.extend([
                         RStmt::Let {
                             local: i_lref,
                             value: zero,
@@ -17998,7 +18020,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             value: len_expr,
                             span: *span,
                         },
-                    ];
+                    ]);
                     // PLAN-1036 (F28): the List latch is the hidden index
                     // advance; `i < n` bounds it, so the step cannot
                     // overflow (i <= n - 1 <= MAX).
@@ -24283,7 +24305,23 @@ impl<'a, 's> FnResolver<'a, 's> {
                             },
                         };
                     }
-                    self.adapt_argument_type(&mut a.value, sig.params[pos]);
+                    let want = sig.params[pos];
+                    if self.coll.age_package && !a.moved && Self::is_whole_elem_view(&a.value)
+                    {
+                        let actual = a.value.vt;
+                        if (matches!(actual, VT::Rec(_)) && actual == want)
+                            || (actual == VT::StrOwned && matches!(want, VT::Str | VT::StrOwned))
+                        {
+                            let placeholder = instances::pending_expression(a.value.span);
+                            let element = std::mem::replace(&mut a.value, placeholder);
+                            a.value = if actual == VT::StrOwned {
+                                Self::clone_text_element(element)
+                            } else {
+                                self.copy_age_record_element(element)
+                            };
+                        }
+                    }
+                    self.adapt_argument_type(&mut a.value, want);
                 }
             }
             self.check_args(

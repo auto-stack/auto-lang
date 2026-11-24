@@ -265,6 +265,7 @@ pub(crate) struct Cx<'v, 'a> {
     facts: &'v FnFacts<'a>,
     family: LowerFamily,
     widget_http: bool,
+    widget_host: bool,
     pub(crate) local_names: HashMap<u32, String>,
     pub(crate) local_tys: HashMap<u32, Ty>,
     pub(crate) owned_locals: BTreeSet<u32>,
@@ -842,6 +843,10 @@ impl<'v, 'a> Cx<'v, 'a> {
                     .record(record.0)
                     .ok_or_else(|| A2xReject::new("a2x.internal", "record index out of range"))?;
                 Ok(m(self, format!("{}({b})", rec_clone_helper(&rec.name))))
+            }
+            hir::ExprKind::OwnedClone { operand } if self.widget_host => {
+                let value = self.lower_expr(operand)?;
+                Ok(m(self, format!("a2x_widget_copy_state({value})")))
             }
             hir::ExprKind::ListNew { list } => {
                 let elem = self.view.list_elem(list.0)?;
@@ -1503,6 +1508,7 @@ pub(crate) fn prepare_body_cx<'v, 'a>(
         facts,
         family,
         widget_http: false,
+        widget_host: false,
         local_names: HashMap::new(),
         local_tys: HashMap::new(),
         owned_locals: BTreeSet::new(),
@@ -1627,7 +1633,7 @@ pub(crate) fn lower_single_fn_in_host(
     view: &SemanticView<'_>,
     facts: &FnFacts<'_>,
     family: LowerFamily,
-    widget_http: bool,
+    widget_host: bool,
 ) -> Result<ScriptFn, A2xReject> {
     let body = facts.body;
     let BodyCx {
@@ -1635,7 +1641,8 @@ pub(crate) fn lower_single_fn_in_host(
         params,
         has_env,
     } = prepare_body_cx(lang, view, facts, family, true)?;
-    cx.widget_http = widget_http && view.age_http_suspends(facts.def_index);
+    cx.widget_host = widget_host;
+    cx.widget_http = widget_host && view.age_http_suspends(facts.def_index);
 
     let has_cleanup = !cx.owned_locals.is_empty();
     if has_cleanup {

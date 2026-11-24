@@ -421,6 +421,27 @@ pub fn check(id int) Str {
 }
 
 #[test]
+fn p122_collection_reads_keep_records_and_return_owned_text() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = include_str!("../fixtures/age_collection_values_122.at");
+    let compile = |source| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("checked records, field iteration, and owned text results");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Run", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [
+        WidgetViewItem::Text("2".into()),
+        WidgetViewItem::Text("目录".into()),
+        WidgetViewItem::Text("任务".into()),
+    ]);
+}
+
+#[test]
 fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

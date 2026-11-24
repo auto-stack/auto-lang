@@ -192,6 +192,66 @@ assert.deepEqual(a2x_rt_snapshot().live_strs, []);
 }
 
 #[test]
+fn checked_widget_collection_reads_keep_input_and_return_owned_text() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, ts_fn_name, FragmentProgramContext};
+    use ace_core::source::age_component::{state_fn_name_at, ComponentScenario, ScenarioOp};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_with_scenario;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let compiled = compile_age_package_with_scenario(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: include_str!("../../av/tests/fixtures/age_collection_values_122.at").into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Run".into() }],
+        },
+    ).expect("check collection value boundaries for the script target");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let seed = decode_coll_seed(&encode_coll_seed(&view).unwrap()).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&render_coll_seed_helpers(&seed, false));
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    let mut emit = |source_name: &str| {
+        let symbol = compiled.symbol_of_in("app::main", source_name).unwrap();
+        let function = view.functions().iter()
+            .find(|function| function.source_name == symbol).unwrap();
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        let params = body.locals.iter().filter(|local| local.role == "param")
+            .map(|local| local.emitted_name.as_str()).collect::<Vec<_>>().join(", ");
+        let name = ts_fn_name(&symbol);
+        script.push_str(&format!("function {name}({params}) {{\n{}\n}}\n", body.text.join("\n")));
+        name
+    };
+    emit("word_is");
+    emit("rank");
+    emit("pick");
+    let matches = emit(&state_fn_name_at(0, 0, "matches"));
+    let first = emit(&state_fn_name_at(0, 0, "first"));
+    let second = emit(&state_fn_name_at(0, 0, "second"));
+    script.push_str(&format!(
+        "assert.equal({matches}(), 2);\nassert.equal(a2x_str_utf8({first}()), '目录');\nassert.equal(a2x_str_utf8({second}()), '任务');\n",
+    ));
+    let dir = scratch_dir("widget-collection-values");
+    let entry = dir.join("collections.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn checked_widget_json_rebuilds_fields_with_a_checked_dynamic_take() {
     use ace_a2x_core::SemanticView;
     use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
