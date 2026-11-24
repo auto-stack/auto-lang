@@ -315,6 +315,9 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 13 | from: work | to: work | status: executing | outcome: pass（完整 `std/json` 经 Auto AAC 编译并被独立 AV 执行；T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: 858e905a489a62f131090feff38d4394894e9236 | next: work（T-17 全树词法门、Gen2/Gen3、G2）
+  - 完整未改 `stdlib/ace/std/json.at` 通过 T-16 模块验证。实样一覆盖 `!json_is_valid` 的合法/非法输入，MIR/ABC 87,704B，独立 AV 返回 42。实样二覆盖对象成员解码 CR/Unicode 代理对、实际 `json_escape`，MIR/ABC 88,978B，独立 AV 返回 42。两次项目重放使用已有 gen-next runner 设定，分别耗时 18.276s / 17.024s。最终 `aac1050_mir` 34/34；明细与身份在 PLAN-1068 §9。此轮未重备 Gen1、未宣称 Gen2 或全树通过。最近一次整树实测的 `|` 与 AGE 行文本冲突仍待关闭。
+
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 12 | from: work | to: work | status: executing | outcome: pass（依赖施工与具名拒绝前移，T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | commit: da6a229093b559cd6f3cc7b044e586d4bb382cd2 | next: work（1068 T-16 文本字面量，T-17 组合扫描器；后续重备 Gen1 重跑 T-02）
   - 生产归属树补齐 `char.from_codepoint(int)`、`char.to(Str)`、`str.to(Str)` 的 checker→HIR→MIR→ABC→AV，复用现 AV 指令。最终 debug 语义驱动准备 100.090s，`aac1050_mir` **31/31 PASS**，构建 1.61s、执行 28.398s、命令 30.693s。完整 `json.at` 从第 976 行 `type.unresolved` 前移至 HIR 的第 942 行 `""`（`hir.unsupported 0 26202..26206`，16.103s，无 ABC）。此轮未重跑 Gen1 / Gen2，V-G1c/d、G2 仍待验证。
   - T-17 的单字符 `|` 冲突在当前 Auto 投影与独立 Rust 扫描结果一致，`return text | 1` 与函数尾表达式 `text | 1` 也均误扫。`view` 中嵌套同行 `text | literal text` 和 `||` 两个合法对照保持；仅检查前一词是否是 `text` 会重留已复现的误扫。可重放输入/投影在 `plan-artifacts/plan-1068/json-conversions/`。
