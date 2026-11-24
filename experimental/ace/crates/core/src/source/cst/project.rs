@@ -7081,7 +7081,7 @@ impl<'a> Engine<'a> {
                     .field_child(item, "component")
                     .expect("text head leaf");
                 let expr_node = self.cx.field_child(item, "text").expect("text expression");
-                let expr = if Some(kind) == text_line {
+                let mut expr = if Some(kind) == text_line {
                     let raw = self.cx.spelling(expr_node);
                     Expr {
                         kind: ExprKind::StrLit(raw[1..].trim().to_owned()),
@@ -7090,15 +7090,48 @@ impl<'a> Engine<'a> {
                 } else {
                     self.project_expr_sync(expr_node)
                 };
+                // PLAN-116（U05 030 真语料）：`text g { … }` 在 age-package 面被解析成
+                // 构造字面量 `g { … }`（ctor），`g` 随后被当类型名。这里还原标签为
+                // `g`，属性项交给下面的 text_props 分支之外的通道（本分支是空体形，
+                // ctor 字段即被吞掉的属性体）。
+                let mut swallowed: Vec<(String, Expr, Span)> = Vec::new();
+                if let ExprKind::CtorNamed { ty, args, fields } = &expr.kind {
+                    if args.is_empty() && !fields.is_empty() {
+                        swallowed = fields
+                            .iter()
+                            .map(|f| (f.name.name.clone(), f.value.clone(), f.span))
+                            .collect();
+                        expr = Expr { span: ty.span, kind: ExprKind::Var(ty.clone()) };
+                    }
+                }
                 let leaf = crate::source::age_h0::AgeTextLeaf {
                     role: text_role.to_string(),
                     spelling: self.cx.spelling(comp),
                     component_span: self.cx.span_of(comp),
-                    expr,
+                    expr: expr.clone(),
                     span: self.cx.span_of(item),
                 };
                 texts.push(leaf.clone());
-                out.push(ComponentViewItem::Text(leaf));
+                if swallowed.is_empty() {
+                    out.push(ComponentViewItem::Text(leaf));
+                } else {
+                    let mut items = Vec::new();
+                    for (key, value, span) in swallowed {
+                        let is_event = key.starts_with("on");
+                        items.push(ComponentViewItem::Entry(ComponentViewEntry {
+                            key,
+                            is_event,
+                            value: ComponentEntryValue::Expr(value),
+                            span,
+                        }));
+                    }
+                    out.push(ComponentViewItem::Element(ComponentViewElement {
+                        tag: "text".to_string(),
+                        label: Some(expr),
+                        items,
+                        span: self.cx.span_of(item),
+                    }));
+                }
             } else if Some(kind) == text_props || Some(kind) == text_literal_props {
                 // 带属性体的文本（001 形）：tag=text 的元素 + label 表达式同时
                 // 入 texts（绑定验证通道与其它文本叶一致）。
@@ -7107,7 +7140,7 @@ impl<'a> Engine<'a> {
                     .field_child(item, "component")
                     .expect("text head leaf");
                 let expr_node = self.cx.field_child(item, "text").expect("text expression");
-                let label = if Some(kind) == text_literal_props {
+                let mut label = if Some(kind) == text_literal_props {
                     let raw = self.cx.spelling(expr_node);
                     Expr {
                         kind: ExprKind::StrLit(lex::decode_str_value(&raw.as_bytes()[1..raw.len() - 1])),
@@ -7116,6 +7149,24 @@ impl<'a> Engine<'a> {
                 } else {
                     self.project_expr_sync(expr_node)
                 };
+                // PLAN-116（U05 030 真语料）：age-package 面把 `g { … }` 解析成构造
+                // 字面量（ctor），于是 `text g { style: … }` 的标签被吞成 `g {…}`、
+                // 属性体落进 ctor 字段，绑定期再把 `g` 当类型名
+                //（`unknown type `g``）。这里把它**还原**成"标签 + 属性项"：
+                // 作者写的就是文本叶，ctor 只是形状竞争的结果。
+                let mut restored_props: Vec<(String, Expr, Span)> = Vec::new();
+                if let ExprKind::CtorNamed { ty, args, fields } = &label.kind {
+                    if args.is_empty() && !fields.is_empty() {
+                        restored_props = fields
+                            .iter()
+                            .map(|f| (f.name.name.clone(), f.value.clone(), f.span))
+                            .collect();
+                        label = Expr {
+                            span: ty.span,
+                            kind: ExprKind::Var(ty.clone()),
+                        };
+                    }
+                }
                 texts.push(crate::source::age_h0::AgeTextLeaf {
                     role: text_role.to_string(),
                     spelling: self.cx.spelling(comp),
@@ -7123,7 +7174,16 @@ impl<'a> Engine<'a> {
                     expr: label.clone(),
                     span: self.cx.span_of(item),
                 });
-                let items = self.collect_view_items(item, texts, text_role);
+                let mut items = self.collect_view_items(item, texts, text_role);
+                for (key, value, span) in restored_props {
+                    let is_event = key.starts_with("on");
+                    items.push(ComponentViewItem::Entry(ComponentViewEntry {
+                        key,
+                        is_event,
+                        value: ComponentEntryValue::Expr(value),
+                        span,
+                    }));
+                }
                 out.push(ComponentViewItem::Element(ComponentViewElement {
                     tag: "text".to_string(),
                     label: Some(label),
