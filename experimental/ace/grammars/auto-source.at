@@ -1627,7 +1627,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 包装下钻误并入 then）。
         age-view-if(profiles: [age-component, age-package], expect: "a view-level conditional `if <expr> { … } [else …]`") {
             if(field: "kw")
-            pratt(of: "wide-ops", field: "cond")
+            // PLAN-116（U05 030 真语料）：条件走 `if-cond`（与 `age-on-if` 同一条
+            // 条件面）——裸 `pratt` 会把 `if item.rel_dir == g { … }` 里 ident 后的
+            // `{` 当成结构字面量吞掉整个分支体，于是整项回退。030/playlist 的
+            // 分组过滤正是这个形。
+            if-cond(field: "cond")
             age-view-if-then(field: "then")
             opt { age-view-else(field: "else") {} }
         }
@@ -1721,6 +1725,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-conditional-class-list() {} }
             alt(profiles: [age-package]) { age-child-event-binding() {} }
             alt(profiles: [age-package]) { age-input-event-binding() {} }
+            // PLAN-116（U05 030 真语料）：包面视图回调的**作者实参**形
+            //（`onclick: .SelectIndex(i)`——循环下标/字段载荷）。占位形
+            //（`$event`/`$0`）在上一条臂先匹配，故二者不冲突；本臂与组件面
+            // 同一条 `age-event-binding`（投影为 self 方法调用，实参保留）。
+            alt(profiles: [age-package]) { age-event-binding() {} }
             alt { pratt(of: "wide-ops") {} }
         }
         age-child-event-binding(profiles: [age-package]) {
@@ -1779,7 +1788,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             name(of: "age-format-prefix", field: "prefix") {}
             str-lit(same-line: true, field: "quoted") {}
         }
-        age-event-binding(profiles: [age-component]) {
+        age-event-binding(profiles: [age-component, age-package]) {
             dot() {}
             ident(field: "msg")
             // PLAN-105 T-02：括号必填（见 age-entry-value 注）。

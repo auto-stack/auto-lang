@@ -98,6 +98,9 @@ mod plan116_store_import;
 // PLAN-116（U05 030 真语料）：视图回调实参占位 `$0`。
 #[path = "cases/plan116_view_event_arg.rs"]
 mod plan116_view_event_arg;
+// PLAN-116（U05 030 真语料）：视图条件与包面回调实参解析。
+#[path = "cases/plan116_view_if_cond.rs"]
+mod plan116_view_if_cond;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
