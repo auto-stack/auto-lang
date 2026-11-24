@@ -15,6 +15,7 @@
 use std::borrow::Cow;
 
 use crate::contract::{ListHandle, ObjectData, ObjectKey, StrHandle, StrViewSrc, Value};
+use crate::dynamic::DynType;
 use crate::host::HostError;
 use crate::mir::{MirHostImport, MirType};
 
@@ -104,9 +105,18 @@ pub fn validate_import(
     Ok(())
 }
 
-/// JSON 序列化（PLAN-117 round-23④）：Value → JSON 文本。Dyn 值解包其
-/// 载荷；Object 键按 `ObjectKey`（Text 原样、Int/Bool 转字符串键）。
-fn serialize_value(v: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), HostError> {
+fn serialize_text(text: &str, out: &mut Vec<u8>) -> Result<(), HostError> {
+    serde_json::to_writer(out, text).map_err(|error| HostError::Io(format!("json.stringify: {error}")))
+}
+
+/// Carry the checked dynamic descriptor into lists and records so record
+/// fields can be emitted with their declared names.
+fn serialize_value(
+    v: &Value,
+    ty: Option<&DynType>,
+    out: &mut Vec<u8>,
+    depth: usize,
+) -> Result<(), HostError> {
     if depth > MAX_DEPTH {
         return Err(HostError::Resource);
     }
@@ -116,32 +126,43 @@ fn serialize_value(v: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), Hos
         Value::I32(x) => out.extend_from_slice(x.to_string().as_bytes()),
         Value::I64(x) => out.extend_from_slice(x.to_string().as_bytes()),
         Value::F64(x) => out.extend_from_slice(format!("{x}").as_bytes()),
-        Value::Str(h) => {
-            out.push(b'"');
-            for &b in h.bytes() {
-                match b {
-                    0x22 | 0x5c => {
-                        out.push(0x5c);
-                        out.push(b);
-                    }
-                    0x0a => out.extend_from_slice(b"\n"),
-                    0x0d => out.extend_from_slice(b"\r"),
-                    0x09 => out.extend_from_slice(b"\t"),
-                    _ => out.push(b),
-                }
-            }
-            out.push(b'"');
-        }
+        Value::Str(h) => serialize_text(
+            std::str::from_utf8(h.bytes())
+                .map_err(|_| HostError::Io("json.stringify: invalid UTF-8 text".into()))?,
+            out,
+        )?,
         Value::List(h) => {
             out.push(b'[');
+            let element_type = match ty {
+                Some(DynType::List(element)) => Some(element.as_ref()),
+                _ => None,
+            };
             let buf = h.rc.borrow();
             for (i, e) in buf.elems.iter().enumerate() {
                 if i > 0 {
                     out.push(b',');
                 }
-                serialize_value(e, out, depth + 1)?;
+                serialize_value(e, element_type, out, depth + 1)?;
             }
             out.push(b']');
+        }
+        Value::Record(record) => {
+            let Some(DynType::Record { fields, .. }) = ty else {
+                return Err(HostError::Io("json.stringify: missing checked record fields".into()));
+            };
+            if fields.len() != record.fields.len() {
+                return Err(HostError::Io("json.stringify: record descriptor does not match its value".into()));
+            }
+            out.push(b'{');
+            for (index, (field, value)) in fields.iter().zip(&record.fields).enumerate() {
+                if index != 0 {
+                    out.push(b',');
+                }
+                serialize_text(&field.name, out)?;
+                out.push(b':');
+                serialize_value(value, Some(&field.ty), out, depth + 1)?;
+            }
+            out.push(b'}');
         }
         Value::Object(cell) => {
             out.push(b'{');
@@ -151,18 +172,17 @@ fn serialize_value(v: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), Hos
                     out.push(b',');
                 }
                 let key_text = match k {
-                    ObjectKey::Text(h) => String::from_utf8_lossy(h.bytes()).into_owned(),
-                    ObjectKey::Int(x) => x.to_string(),
-                    ObjectKey::Bool(b) => b.to_string(),
+                    ObjectKey::Text(h) => String::from_utf8_lossy(h.bytes()),
+                    ObjectKey::Int(x) => Cow::Owned(x.to_string()),
+                    ObjectKey::Bool(b) => Cow::Borrowed(if *b { "true" } else { "false" }),
                 };
-                out.push(b'"');
-                out.extend_from_slice(key_text.as_bytes());
-                out.extend_from_slice(b"\":");
-                serialize_value(val, out, depth + 1)?;
+                serialize_text(&key_text, out)?;
+                out.push(b':');
+                serialize_value(val, None, out, depth + 1)?;
             }
             out.push(b'}');
         }
-        Value::Dyn(d) => serialize_value(d.as_value(), out, depth + 1)?,
+        Value::Dyn(d) => serialize_value(d.as_value(), Some(d.ty()), out, depth + 1)?,
         other => {
             return Err(HostError::Io(format!(
                 "json.stringify: cannot serialize {}",
@@ -208,7 +228,7 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<Value, HostError> {
                 return Err(HostError::Io("json.stringify: missing argument".into()));
             };
             let mut out = Vec::new();
-            serialize_value(v, &mut out, 0usize)?;
+            serialize_value(v, None, &mut out, 0)?;
             Ok(Value::Str(StrHandle::detached(out.into_boxed_slice())))
         }
         "auto.json.parse.v1" => {

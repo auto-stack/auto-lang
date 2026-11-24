@@ -192,6 +192,59 @@ assert.deepEqual(a2x_rt_snapshot().live_strs, []);
 }
 
 #[test]
+fn checked_widget_json_stringify_uses_checked_record_fields() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
+    use ace_core::source::age_component::{state_fn_name_at, ComponentScenario, ScenarioOp};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_with_scenario;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let source = include_str!("../../av/tests/fixtures/age_json_records_122.at");
+    let compiled = compile_age_package_with_scenario(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: source.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Run".into() }],
+        },
+    ).expect("check the AV fixture for the browser target");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let seed = decode_coll_seed(&encode_coll_seed(&view).unwrap()).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&render_coll_seed_helpers(&seed, false));
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    let row = r#"{"id":"中","meta":{"active":true},"keywords":["tag","two"]}"#;
+    for (field, expected) in [("one", row.to_owned()), ("many", format!("[{row}]"))] {
+        let state = state_fn_name_at(0, 0, field);
+        let symbol = compiled.symbol_of_in("app::main", &state).unwrap();
+        let function = view.functions().iter()
+            .find(|function| function.source_name == symbol).unwrap();
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        script.push_str(&format!(
+            "function {field}() {{\n{}\n}}\nassert.equal(a2x_str_utf8({field}()), JSON.stringify({expected}));\n",
+            body.text.join("\n"),
+        ));
+    }
+    let dir = scratch_dir("widget-json-records");
+    let entry = dir.join("records.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn checked_widget_json_has_key_executes_with_the_runtime_helper() {
     use ace_a2x_core::SemanticView;
     use ace_a2x_ts::{emit_function_body_fragment, FragmentProgramContext};

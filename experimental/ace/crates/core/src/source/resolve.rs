@@ -9607,6 +9607,11 @@ impl<'a, 's> FnResolver<'a, 's> {
             return Some(ResolvedExpr { span: e.span, vt: VT::Dyn, kind: RExprKind::Unit });
         };
         let args = rargs.into_iter().zip(op.params).map(|(arg, &param)| {
+            let arg = if op.symbol == "auto.json.stringify.v1" {
+                self.copy_age_record_element(arg)
+            } else {
+                arg
+            };
             if param == VT::Dyn { Self::coerce_dynamic(arg, param) } else { arg }
         }).collect();
         self.used_intrinsics.insert(op.symbol);
@@ -13119,6 +13124,18 @@ impl<'a, 's> FnResolver<'a, 's> {
         matches!(&e.kind, RExprKind::ElemView { path, .. } if path.is_empty())
     }
 
+    fn copy_age_record_element(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if self.coll.age_package && matches!(value.vt, VT::Rec(_)) && Self::is_whole_elem_view(&value) {
+            ResolvedExpr {
+                span: value.span,
+                vt: value.vt,
+                kind: RExprKind::RecordClone { base: Box::new(value) },
+            }
+        } else {
+            value
+        }
+    }
+
     fn clone_text_element(value: ResolvedExpr) -> ResolvedExpr {
         let view = match &value.kind {
             RExprKind::ElemView { .. } | RExprKind::ListFieldGet { .. } => true,
@@ -13759,11 +13776,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 if self.coll.age_package && value.vt == elem && Self::is_whole_elem_view(&value) {
                     value = match elem {
                         VT::StrOwned => Self::clone_owned_text(value),
-                        VT::Rec(_) => ResolvedExpr {
-                            span: value.span,
-                            vt: value.vt,
-                            kind: RExprKind::RecordClone { base: Box::new(value) },
-                        },
+                        VT::Rec(_) => self.copy_age_record_element(value),
                         _ => value,
                     };
                 }

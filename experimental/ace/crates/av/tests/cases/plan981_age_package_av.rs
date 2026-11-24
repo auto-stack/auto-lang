@@ -421,6 +421,26 @@ pub fn check(id int) Str {
 }
 
 #[test]
+fn p122_json_stringify_serializes_record_elements_and_lists() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", include_str!("../fixtures/age_json_records_122.at"))],
+        "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check record serialization and preserve the input list");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Run", &[], &limits).unwrap();
+    let row = r#"{"id":"中","meta":{"active":true},"keywords":["tag","two"]}"#;
+    assert_eq!(session.view(&limits).unwrap(), [
+        WidgetViewItem::Text(row.into()),
+        WidgetViewItem::Text(format!("[{row}]")),
+    ]);
+}
+
+#[test]
 fn p122_json_has_key_distinguishes_null_from_absence() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

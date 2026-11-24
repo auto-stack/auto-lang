@@ -13,6 +13,13 @@ impl Cx<'_, '_> {
                 .any(|cap| cap == JSON_CAPABILITY)
     }
 
+    pub(super) fn widget_json_needs_record_shape(&self, mut ty: Ty) -> Result<bool, A2xReject> {
+        while let Ty::List(id) = ty {
+            ty = self.view.list_elem(id)?;
+        }
+        Ok(matches!(ty, Ty::Record(_)))
+    }
+
     pub(super) fn lower_widget_json_expr(
         &mut self,
         id: hir::ExprId,
@@ -75,15 +82,33 @@ impl Cx<'_, '_> {
     }
 
     fn widget_json_type(&self, ty: Ty) -> Result<String, A2xReject> {
+        self.widget_json_type_in(ty, &mut Vec::new())
+    }
+
+    fn widget_json_type_in(&self, ty: Ty, records: &mut Vec<u32>) -> Result<String, A2xReject> {
         match ty {
             Ty::List(id) => Ok(format!(
                 "[\"list\", {}]",
-                self.widget_json_type(self.view.list_elem(id)?)?
+                self.widget_json_type_in(self.view.list_elem(id)?, records)?
             )),
             Ty::Object(id) => Ok(format!(
                 "[\"object\", {}]",
-                self.widget_json_type(self.view.object_elem(id)?)?
+                self.widget_json_type_in(self.view.object_elem(id)?, records)?
             )),
+            Ty::Record(id) => {
+                if records.contains(&id) {
+                    return Err(A2xReject::unsupported_expr("recursive record in widget JSON"));
+                }
+                let record = self.view.record(id)
+                    .ok_or_else(|| A2xReject::new("a2x.internal", "record index out of range"))?;
+                records.push(id);
+                let fields = record.fields.iter().map(|field| {
+                    Ok(format!("[{}, {}]", js_string(&field.name),
+                        self.widget_json_type_in(field.ty, records)?))
+                }).collect::<Result<Vec<_>, A2xReject>>()?;
+                records.pop();
+                Ok(format!("[\"record\", {}, [{}]]", js_string(&record.name), fields.join(", ")))
+            }
             Ty::Bool
             | Ty::Char
             | Ty::I8

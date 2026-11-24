@@ -213,11 +213,14 @@ function a2x_json_stringify(input) {
     a2x_bill(text.length);
     output.push(text);
   }
-  function value(item, depth) {
+  function value(item, depth, type) {
     if (depth > _jsonMaxDepth || ++nodes > _jsonMaxNodes) {
       _trap("Budget", "json.stringify: value limit exceeded");
     }
-    if (item instanceof A2xDyn) item = item.value;
+    if (item instanceof A2xDyn) {
+      type = item.type;
+      item = item.value;
+    }
     if (item instanceof A2xObject) {
       append("{");
       for (const [index, [key, entry]] of item.entries.entries()) {
@@ -227,11 +230,23 @@ function a2x_json_stringify(input) {
         value(entry, depth + 1);
       }
       append("}");
+    } else if (type?.[0] === "record") {
+      append("{");
+      for (const [index, [key, fieldType]] of type[2].entries()) {
+        if (item === null || !Object.hasOwn(item, key)) {
+          _trap("Fail", "json.stringify: record descriptor does not match its value");
+        }
+        if (index !== 0) append(",");
+        append(JSON.stringify(key));
+        append(":");
+        value(item[key], depth + 1, fieldType);
+      }
+      append("}");
     } else if (item instanceof A2xList) {
       append("[");
       for (const [index, entry] of item.items.entries()) {
         if (index !== 0) append(",");
-        value(entry, depth + 1);
+        value(entry, depth + 1, type?.[0] === "list" ? type[1] : undefined);
       }
       append("]");
     } else if (item instanceof A2xOwnedStr || item instanceof Uint8Array) {

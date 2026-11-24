@@ -1,0 +1,35 @@
+type Meta {
+    active bool
+}
+
+type Row {
+    id str
+    meta Meta
+    keywords List<str>
+}
+
+widget JsonRecords {
+    msg { Run }
+    model {
+        var one Str = ""
+        var many Str = ""
+    }
+    on {
+        .Run -> {
+            var rows List<Row> = []
+            rows.push(Row {
+                id: "中",
+                meta: Meta { active: true },
+                keywords: ["tag", "two"]
+            })
+            for row in rows {
+                .one = json.stringify(row)
+            }
+            .many = json.stringify(rows)
+        }
+    }
+    view {
+        text .one {}
+        text .many {}
+    }
+}
