@@ -47,6 +47,7 @@ pub struct WidgetEvent {
     pub key: String,
     pub message: String,
     pub args: Vec<ComponentFieldValue>,
+    pub input_text: Option<usize>,
     pub image_surface_payload: Option<ImageSurfaceEventPayload>,
 }
 
@@ -383,7 +384,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     "property" => current
                         .properties
                         .push((next(&mut cells)?.to_owned(), next(&mut cells)?.to_owned())),
-                    "event" => current.events.push(event(&mut cells)?),
+                    "event" => current.events.push(event(&current.tag, &mut cells)?),
                     "image-surface-event" => {
                         let key = next(&mut cells)?.to_owned();
                         let message = next(&mut cells)?.to_owned();
@@ -393,6 +394,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                             key,
                             message,
                             args: Vec::new(),
+                            input_text: None,
                             image_surface_payload: Some(payload),
                         });
                     }
@@ -417,16 +419,27 @@ fn children<'a>(
         .map_or(root, |element| &mut element.children)
 }
 
-fn event<'a>(cells: &mut impl Iterator<Item = &'a Value>) -> Result<WidgetEvent, String> {
+fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<WidgetEvent, String> {
     let key = next(cells)?.to_owned();
     let message = next(cells)?.to_owned();
     let count = number(next(cells)?)?;
     let mut args = Vec::new();
+    let mut input_text = None;
     for _ in 0..count {
         let ty = next(cells)?;
-        args.push(scalar(ty, next(cells)?)?);
+        let value = next(cells)?;
+        if ty == "input-text" {
+            if input_text.replace(args.len()).is_some() || !value.is_empty()
+                || tag != "input" || key != "oninput"
+            {
+                return Err(invalid("invalid input event placeholder"));
+            }
+            args.push(ComponentFieldValue::Str(String::new()));
+        } else {
+            args.push(scalar(ty, value)?);
+        }
     }
-    Ok(WidgetEvent { key, message, args, image_surface_payload: None })
+    Ok(WidgetEvent { key, message, args, input_text, image_surface_payload: None })
 }
 
 pub(super) fn payload<'a, 'b>(

@@ -502,6 +502,46 @@ widget Keyed {
 }
 
 #[test]
+fn p122_input_event_checks_captured_and_host_text_arguments() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Editor {
+    msg { Edit(str, str) }
+    model {
+        var mounts List<str> = ["计划"]
+        var result Str = ""
+    }
+    on { .Edit(mount, value) -> { .result = f"${mount}:${value}" } }
+    view {
+        text .result {}
+        for mount in .mounts key: mount {
+            input (value: "", oninput: .Edit(mount, $event)) {}
+        }
+    }
+}
+"#;
+    let compile = |source: &str| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("check the capture alongside the input placeholder");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let view = session.view(&limits).unwrap();
+    let [WidgetViewItem::Text(_), WidgetViewItem::Element(input)] = view.as_slice() else { panic!("{view:?}") };
+    let [event] = input.events.as_slice() else { panic!("{input:?}") };
+    assert_eq!(event.input_text, Some(1));
+    assert_eq!(event.args, [ComponentFieldValue::Str("计划".into()), ComponentFieldValue::Str("".into())]);
+    for invalid in [source.replace("Edit(str, str)", "Edit(str, int)"), source.replace("oninput:", "onclick:")] {
+        let diagnostics = compile(&invalid).err().expect("reject misplaced input payload");
+        assert!(diagnostics.iter().any(|d| d.code == "source.age.input-event-payload"), "{diagnostics:?}");
+    }
+}
+
+#[test]
 fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

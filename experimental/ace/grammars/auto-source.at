@@ -1715,6 +1715,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { age-if-expr() {} }
             alt(profiles: [age-package]) { age-conditional-class-list() {} }
             alt(profiles: [age-package]) { age-child-event-binding() {} }
+            alt(profiles: [age-package]) { age-input-event-binding() {} }
             alt { pratt(of: "wide-ops") {} }
         }
         age-child-event-binding(profiles: [age-package]) {
@@ -1723,6 +1724,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             lparen(same-line: true) {}
             child-event-payload() {}
             rparen() {}
+        }
+        age-input-event-binding(profiles: [age-package]) {
+            dot() {}
+            ident(field: "msg")
+            lparen(same-line: true) {}
+            age-input-event-arg() {}
+            many { age-input-event-arg() {} }
+            child-event-payload(field: "input") {}
+            rparen() {}
+        }
+        age-input-event-arg(profiles: [age-package]) {
+            pratt(of: "wide-ops", field: "value")
+            comma() {}
         }
         // A required conditional keeps ordinary array literals on the expression arm.
         age-conditional-class-list(profiles: [age-package]) {

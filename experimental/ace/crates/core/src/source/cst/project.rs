@@ -7106,6 +7106,7 @@ impl<'a> Engine<'a> {
                 let lambda_kind = self.rule_kind_of("age-inline-lambda");
                 let event_binding_kind = self.rule_kind_of("age-event-binding");
                 let child_event_kind = self.rule_kind_of("age-child-event-binding");
+                let input_event_kind = self.rule_kind_of("age-input-event-binding");
                 let if_expr_kind = self.rule_kind_of("age-if-expr");
                 let if_else_kind = self.rule_kind_of("age-if-else");
                 let class_list_kind = self.rule_kind_of("age-conditional-class-list");
@@ -7195,7 +7196,7 @@ impl<'a> Engine<'a> {
                         name: self.cx.spelling(msg),
                         span: self.cx.span_of(msg),
                     })
-                } else if Some(inner_kind) == event_binding_kind {
+                } else if Some(inner_kind) == event_binding_kind || Some(inner_kind) == input_event_kind {
                     // PLAN-980 WEB #6m：事件绑定调用形 `.Msg(args)`。旧行为把
                     // 实参一律当宿主（DOM `$event`）通道丢弃为裸 `.Msg` Field
                     // ——014 真语料的**作者载荷**（`SelectCity("beijing")`）也
@@ -7210,7 +7211,7 @@ impl<'a> Engine<'a> {
                     let msg_span = self.cx.span_of(msg);
                     let span = self.cx.span_of(inner);
                     let arg_kind = self.rule_kind_of("age-event-arg");
-                    let args = self
+                    let mut args = self
                         .cx
                         .field_child(inner, "args")
                         .map(|args_node| {
@@ -7227,6 +7228,21 @@ impl<'a> Engine<'a> {
                                 .collect::<Vec<_>>()
                         })
                         .unwrap_or_default();
+                    if Some(inner_kind) == input_event_kind {
+                        let argument = self.rule_kind_of("age-input-event-arg");
+                        for child in self.cx.children(inner) {
+                            if Some(self.cx.tree.kind(child)) == argument {
+                                let value = self.cx.field_child(child, "value").expect("captured input argument");
+                                args.push(crate::source::ast::Arg::Pos(self.project_expr_sync(value)));
+                            }
+                        }
+                        let input = self.cx.field_child(inner, "input").expect("input placeholder");
+                        let span = self.cx.span_of(input);
+                        args.push(crate::source::ast::Arg::Pos(Expr {
+                            span,
+                            kind: ExprKind::Var(Ident { name: "$event".into(), span }),
+                        }));
+                    }
                     ComponentEntryValue::Expr(Expr {
                         span,
                         kind: ExprKind::MethodCall {

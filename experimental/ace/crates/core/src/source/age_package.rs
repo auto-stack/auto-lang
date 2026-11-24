@@ -1999,6 +1999,16 @@ pub(crate) fn check_view_message_call(
                 expr.span,
             )]);
         };
+        if live_view::is_input_text_argument(expr) {
+            if element_tag != "input" || entry.key != "oninput" || ty != TypeWord::StrOwned {
+                return Err(vec![text_diag(
+                    "source.age.input-event-payload",
+                    "`$event` requires a text argument on an input's `oninput` binding",
+                    expr.span,
+                )]);
+            }
+            continue;
+        }
         let value = rename_expr_with_params(expr, binding, &node.fields, &visible)?;
         let span = expr.span;
         // Give a dynamic value the declared text context before checking it.

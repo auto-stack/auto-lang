@@ -28,6 +28,10 @@ pub fn widget_timer_fn_name_at(node: usize, instance: usize, timer: usize) -> St
     format!("{AGE_PACKAGE_HIDDEN_PREFIX}widget_timer_{node}_{instance}_{timer}")
 }
 
+pub(super) fn is_input_text_argument(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Var(id) if id.name == "$event")
+}
+
 /// Input supplied by the native image surface when the event fires.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageSurfaceEventPayload {
@@ -729,6 +733,10 @@ impl ViewBody<'_> {
                 let Arg::Pos(value) = arg else {
                     return Err(view_error("a named event argument", span));
                 };
+                if is_input_text_argument(value) {
+                    self.emit(stmts, "input-text", [literal("", value.span)]);
+                    continue;
+                }
                 let value = scope.rename(value)?;
                 match payload_type(ty) {
                     Some(TypeWord::Bool) => {
