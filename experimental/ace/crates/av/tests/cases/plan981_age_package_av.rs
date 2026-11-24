@@ -195,6 +195,93 @@ fn p122_handler_return_rejects_a_value_at_its_source_span() {
 }
 
 #[test]
+fn p122_module_helpers_execute_while_and_else_if_without_a_list() {
+    let helper = r#"
+pub fn classify(limit int) int {
+    var n int = 0
+    var score int = 0
+    while n < limit {
+        if n == 0 {
+            score = score + 1
+        } else if n == 1 {
+            score = score + 10
+        } else {
+            score = score + 100
+        }
+        n = n + 1
+    }
+    return score
+}
+"#;
+    let panel = r#"
+use helper.classify
+node Panel {
+    model { score int = classify(3) }
+    view { text f"${score}" {} }
+}
+"#;
+    let package = compile_age_package_with_scenario(
+        &[input("helper", helper), input("panel", panel)],
+        "app::panel", LegacyWidgetAlias::Reject, &caps(),
+        &ComponentScenario { instances: 1, ops: Vec::new() },
+    ).expect("checked scalar helper with a loop and a branch chain");
+    let observed = ace_av::age_package::observe_age_package(&package, 1).unwrap();
+    assert_eq!(observed.components[0].instance_texts, [vec!["111"]]);
+}
+
+#[test]
+fn p122_module_helpers_iterate_lists_and_keep_condition_and_range_loops() {
+    let helper = r#"
+pub fn total(values List<int>) int {
+    var sum int = 0
+    for value in values {
+        if value == 8 { break }
+        for i in 0..value {
+            sum = sum + 1
+        }
+        if sum > 4 { return sum }
+    }
+    for sum < 2 {
+        sum = sum + 1
+    }
+    return sum
+}
+"#;
+    let panel = r#"
+use helper.total
+widget Panel {
+    model {
+        var empty List<int> = []
+        var stopped List<int> = [1, 8, 99]
+        var reached List<int> = [1, 2, 3, 4]
+        var empty_total int = 0
+        var stopped_total int = 0
+        var reached_total int = 0
+    }
+    msg { Run }
+    on {
+        .Run -> {
+            .empty_total = total(.empty)
+            .stopped_total = total(.stopped)
+            .reached_total = total(.reached)
+        }
+    }
+    view { text f"${.empty_total}/${.stopped_total}/${.reached_total}" {} }
+}
+"#;
+    let package = compile_age_package_with_scenario(
+        &[input("helper", helper), input("panel", panel)],
+        "app::panel", LegacyWidgetAlias::Accept, &caps(),
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Run".into() }],
+        },
+    ).expect("checked collection, range, and conditional loops in one helper");
+    let observed = ace_av::age_package::observe_age_package(&package, 1).unwrap();
+    assert_eq!(observed.components[0].instance_texts, [vec!["2/2/6"]]);
+}
+
+#[test]
 fn live_age_package_catches_errors_in_dynamic_handlers() {
     use ace_av::age_package::{
         live_session::WidgetProgram, ExecLimits, WidgetViewItem,

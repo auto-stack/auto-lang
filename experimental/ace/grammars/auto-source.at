@@ -3166,6 +3166,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-118：包面范围循环必须先于 for-cond 备选（`for i in a..n`
             // 会被 for-cond 吞掉 `for i` 后撞 `in` 硬错，不回退）；仅包面。
             alt(profiles: [age-package]) { for-range-stmt() {} }
+            alt(profiles: [age-package]) { for-in-stmt() {} }
             alt(profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, scalar-modules, packages-modules, packages-ct, aggregates, auto, scheduler, packages-aggregates-ct, age-package, config-document, auto-packages]) { for-cond-stmt() {} }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { for-in-stmt() {} }
             // PLAN-962：`for i in a..b / a..=b { }`（i32 计数循环）。
@@ -3329,7 +3330,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [core, scalar, scalar-instances, scalar-ct, text, entry-unit, host-console, scalar-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { expr() {} }
         }
         else-block {
-            alt(profiles: [auto, auto-packages]) { else() {} if-stmt() {} }
+            alt(profiles: [auto, auto-packages, age-package]) { else() {} if-stmt() {} }
             alt { else() {} block() {} }
         }
         while-stmt(profiles: [core, age-package]) {
@@ -3353,14 +3354,14 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             block(field: "body")
         }
         // PLAN-928（T-03）：PLAN-864 `for x in <List 局部> { .. }`。
-        for-in-stmt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) {
+        for-in-stmt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages, age-package]) {
             for(field: "kw")
             ident(field: "var")
             in(field: "in")
             // PLAN-946: the packages-aggregates face iterates a plain List
             // local (the collections shape; condition-expr stays aggregates, auto).
             ident(profiles: [collections, closures, numeric, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct], field: "iter")
-            condition-expr(profiles: [aggregates, auto, scheduler, auto-packages], field: "iter")
+            condition-expr(profiles: [aggregates, auto, scheduler, auto-packages, age-package], field: "iter")
             block(field: "body")
         }
         // PLAN-962：范围迭代（L-19）——`for i in a..b { }` / `a..=b`；解析
@@ -3378,7 +3379,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) {
                 condition-expr(field: "start") range-dots(field: "dots") condition-expr(field: "end")
             }
-            alt { expr(field: "start") range-dots(field: "dots") expr(field: "end") }
+            // Keep the wide-expression constructor cut out of AGE range
+            // lookahead so `for item in items { … }` reaches the list rule.
+            alt(profiles: [aggregates, auto, scheduler, auto-packages]) {
+                expr(field: "start") range-dots(field: "dots") expr(field: "end")
+            }
         }
         range-dots(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dotdoteq() {} }
