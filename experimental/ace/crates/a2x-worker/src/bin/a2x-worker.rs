@@ -33,8 +33,8 @@ use ace_a2x_rust::{
     lower_language_program, lower_program, LANG_RECIPE,
 };
 use ace_core::source::{
-    compile_collections_source, compile_language_source, compile_record_source, compile_source,
-    compile_text_record_source, compile_text_source,
+    compile_collections_source, compile_record_source, compile_source, compile_text_record_source,
+    compile_text_source,
 };
 
 /// PLAN-934 T-08: ordinary scalar source rides the SQ-A fact entry (the
