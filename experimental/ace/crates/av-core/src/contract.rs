@@ -556,6 +556,9 @@ pub struct StrBuf {
     pub id: u64,
     pub bytes: Box<[u8]>,
     error_origin: Option<LanguageErrorOrigin>,
+    /// PLAN-1132: the buffer's reusable scalar-scan state (travels with the
+    /// payload, so every view sharing this buffer continues the same walk).
+    scan: crate::owned_text::TextScan,
 }
 
 /// Owning handle to an [`StrBuf`] (the `Value::Str` payload). Cloning adds
@@ -577,6 +580,7 @@ impl StrHandle {
                 id: 0,
                 bytes,
                 error_origin: None,
+                scan: crate::owned_text::TextScan::new(),
             }),
             hook: None,
         }
@@ -593,12 +597,17 @@ impl StrHandle {
                 id,
                 bytes,
                 error_origin: None,
+                scan: crate::owned_text::TextScan::new(),
             }),
             hook: Some(hook),
         }
     }
     pub fn bytes(&self) -> &[u8] {
         &self.rc.bytes
+    }
+    /// PLAN-1132: the buffer's scalar-scan state, for [`crate::owned_text::TextScan::seek`].
+    pub fn scan(&self) -> &crate::owned_text::TextScan {
+        &self.rc.scan
     }
     pub(crate) fn set_error_origin(&mut self, origin: LanguageErrorOrigin) {
         std::rc::Rc::get_mut(&mut self.rc)
@@ -655,7 +664,44 @@ pub enum StrViewSrc {
     /// OWNING unit's constant — a bare const INDEX resolves against the
     /// wrong table when the view crosses function-unit boundaries (each
     /// unit has an independent const index domain).
-    Static { buf: std::rc::Rc<Box<[u8]>> },
+    Static { buf: std::rc::Rc<StaticText> },
+}
+
+/// PLAN-1132: a module constant's resolved literal bytes with their
+/// reusable scalar-scan state (same role as the owned `StrBuf`'s).
+#[derive(Debug)]
+pub struct StaticText {
+    bytes: Box<[u8]>,
+    scan: crate::owned_text::TextScan,
+}
+
+impl StaticText {
+    pub fn new(bytes: Box<[u8]>) -> Self {
+        StaticText {
+            bytes,
+            scan: crate::owned_text::TextScan::new(),
+        }
+    }
+
+    /// The literal's scalar-scan state, for [`crate::owned_text::TextScan::seek`].
+    pub fn scan(&self) -> &crate::owned_text::TextScan {
+        &self.scan
+    }
+}
+
+/// Compared by content, as the bare byte buffers were.
+impl PartialEq for StaticText {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+impl Eq for StaticText {}
+
+impl std::ops::Deref for StaticText {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 /// The `Value::StrView` payload: source + Unicode-scalar range `[start, end)`.

@@ -18,6 +18,8 @@ mod plan1120_generic_list_hof;
 mod plan1121_map_set;
 #[path = "cases/plan1124_json_csv.rs"]
 mod plan1124_json_csv;
+#[path = "cases/plan1132_text_scan.rs"]
+mod plan1132_text_scan;
 #[path = "cases/plan1131_public_types.rs"]
 mod plan1131_public_types;
 #[path = "cases/plan1131_multi_module.rs"]

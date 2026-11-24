@@ -124,7 +124,7 @@ fn av_owned_recipe_canonical_face_shapes() {
     // refuses them (the worker treats that as a protocol violation).
     let view = ace_av_core::contract::StrView {
         src: ace_av_core::contract::StrViewSrc::Static {
-            buf: std::rc::Rc::new(Box::from(&b"abc"[..])),
+            buf: std::rc::Rc::new(ace_av_core::contract::StaticText::new(Box::from(&b"abc"[..]))),
         },
         start: 0,
         end: 1,

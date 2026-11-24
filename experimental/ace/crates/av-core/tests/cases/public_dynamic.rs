@@ -635,7 +635,7 @@ mod tests {
         let direct = DynValue::pack(
             Value::StrView(StrView {
                 src: StrViewSrc::Static {
-                    buf: Rc::new(b"const".to_vec().into_boxed_slice()),
+                    buf: Rc::new(ace_av_core::contract::StaticText::new(b"const".to_vec().into_boxed_slice())),
                 },
                 start: 0,
                 end: 1,

@@ -269,6 +269,155 @@ pub fn char_at(bytes: &[u8], index: i32) -> Result<char, TrapKind> {
     Ok(chars[index as usize])
 }
 
+/// The number of Unicode scalars in `bytes` (0 for invalid UTF-8) — the
+/// same domain as [`scalars`], without materializing it.
+pub fn scalar_len(bytes: &[u8]) -> usize {
+    std::str::from_utf8(bytes).map_or(0, |s| s.chars().count())
+}
+
+thread_local! {
+    /// Observation counter: bytes stepped by every [`TextScan::seek`] on this
+    /// thread (read with [`scan_bytes_walked`]). Like the arena ledger it
+    /// only reports; nothing branches on it.
+    static SCAN_BYTES_WALKED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Bytes stepped by all storage-cursor seeks on this thread since the last
+/// [`reset_scan_walked`].
+pub fn scan_bytes_walked() -> u64 {
+    SCAN_BYTES_WALKED.with(std::cell::Cell::get)
+}
+
+/// Zero the seek observation counter.
+pub fn reset_scan_walked() {
+    SCAN_BYTES_WALKED.with(|c| c.set(0));
+}
+
+/// PLAN-1132: the reusable scalar→byte traversal state of ONE text storage
+/// (owned `StrBuf` and a constant's static bytes). It holds the last
+/// boundary a seek landed on, so a forward read pays only the distance from
+/// the previous one instead of re-decoding the whole text; a backward read
+/// restarts from the top. Fixed size, no allocation, dies with the storage
+/// (never charged: it is not an arena buffer), and valid only while the
+/// storage bytes are unchanged — both storages are immutable after mint.
+#[derive(Debug)]
+pub struct TextScan {
+    /// `(scalar index, byte offset)` of the last boundary visited.
+    cursor: std::cell::Cell<(u32, u32)>,
+    /// Lazily cached UTF-8 validity of the storage bytes.
+    utf8: std::cell::Cell<Option<bool>>,
+    /// Lazily cached `(scalar count, byte length)` at the end of the text.
+    len: std::cell::Cell<Option<(u32, u32)>>,
+}
+
+impl Default for TextScan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextScan {
+    pub const fn new() -> Self {
+        TextScan {
+            cursor: std::cell::Cell::new((0, 0)),
+            utf8: std::cell::Cell::new(None),
+            len: std::cell::Cell::new(None),
+        }
+    }
+
+    fn valid_utf8(&self, bytes: &[u8]) -> bool {
+        if self.utf8.get().is_none() {
+            self.utf8.set(Some(std::str::from_utf8(bytes).is_ok()));
+        }
+        self.utf8.get() == Some(true)
+    }
+
+    /// The scalar count of `bytes` (`None` for invalid UTF-8), decoded at
+    /// most once per storage.
+    pub fn scalar_len(&self, bytes: &[u8]) -> Option<u32> {
+        if !self.valid_utf8(bytes) {
+            return None;
+        }
+        Some(self.end_of(bytes).0)
+    }
+
+    /// `end_of` with the validity check already done: walk to the byte end
+    /// once and remember it (a backward seek may move the cursor off it).
+    fn end_of(&self, bytes: &[u8]) -> (u32, u32) {
+        if let Some(end) = self.len.get() {
+            return end;
+        }
+        let mut byte = self.cursor.get().1 as usize;
+        let mut scalar = self.cursor.get().0;
+        while let Some(&b) = bytes.get(byte) {
+            byte += scalar_width(b);
+            scalar += 1;
+        }
+        self.len.set(Some((scalar, bytes.len() as u32)));
+        (scalar, bytes.len() as u32)
+    }
+
+    /// Byte offset of scalar boundary `index` (`index` may equal the
+    /// scalar count, giving the byte length). `None` when the storage is
+    /// not valid UTF-8 or `index` is past the end — the caller then keeps
+    /// the legacy helper for its exact diagnostic.
+    pub fn seek(&self, bytes: &[u8], index: u32) -> Option<usize> {
+        if !self.valid_utf8(bytes) {
+            return None;
+        }
+        let (cursor_scalar, cursor_byte) = self.cursor.get();
+        // A backward read pays the shorter of the two distances: stepping
+        // back from the cursor (adjacent windows overlap by a scalar or
+        // two) or restarting from the top.
+        let (mut scalar, mut byte, backward) = if index >= cursor_scalar {
+            (cursor_scalar, cursor_byte as usize, false)
+        } else if cursor_scalar - index <= index {
+            (cursor_scalar, cursor_byte as usize, true)
+        } else {
+            (0, 0, false)
+        };
+        let from = byte;
+        if backward {
+            while scalar > index {
+                let mut lead = byte - 1;
+                while bytes[lead] & 0xC0 == 0x80 {
+                    lead -= 1;
+                }
+                byte = lead;
+                scalar -= 1;
+            }
+        } else {
+            while scalar < index {
+                match bytes.get(byte) {
+                    Some(&b) => byte += scalar_width(b),
+                    None => break,
+                }
+                scalar += 1;
+            }
+        }
+        SCAN_BYTES_WALKED.with(|c| c.set(c.get() + byte.abs_diff(from) as u64));
+        self.cursor.set((scalar, byte as u32));
+        // Valid UTF-8 always lands on the byte end; a shorter walk ran out
+        // of scalars, which `end_of` then remembers.
+        if scalar < index {
+            self.len.set(Some((scalar, bytes.len() as u32)));
+            return None;
+        }
+        Some(byte)
+    }
+}
+
+/// The UTF-8 encoded width of a scalar from its lead byte (1 for every
+/// continuation byte, which the walk never lands on in valid UTF-8).
+fn scalar_width(lead: u8) -> usize {
+    match lead {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        _ => 4,
+    }
+}
+
 /// Materialize the byte slice a view denotes over `bytes`. The scalar
 /// range is re-projected here so a stored view is just (source, range).
 pub fn view_bytes<'a>(bytes: &'a [u8], view: &StrView) -> Result<&'a [u8], TrapKind> {
@@ -319,5 +468,111 @@ mod tests {
         assert!(scalar_range_to_bytes(bytes, 2, 1).is_err());
         // Composed scalar: e + U+0301 = 2 scalars (not a grapheme merge).
         assert_eq!(scalars("e\u{0301}".as_bytes()).len(), 2);
+        assert_eq!(scalar_len("e\u{0301}".as_bytes()), 2);
+        assert_eq!(scalar_len(b"\xff"), 0, "invalid UTF-8 has no scalars");
+    }
+
+    /// Every boundary of each text, reached from every other boundary in
+    /// both directions — against `str`'s own boundary table.
+    #[test]
+    fn text_scan_seek_lands_on_str_boundaries_from_any_cursor() {
+        for text in [
+            "",
+            "a",
+            "ab",
+            "A中😀e\u{301}",
+            "中文字节中文字节",
+            "😀😀😀",
+            "e\u{301}e\u{301}",
+        ] {
+            let bytes = text.as_bytes();
+            let scan = TextScan::new();
+            let table: Vec<usize> = std::str::from_utf8(bytes)
+                .unwrap()
+                .char_indices()
+                .map(|(offset, _)| offset)
+                .chain(std::iter::once(bytes.len()))
+                .collect();
+            let count = table.len() - 1;
+            assert_eq!(scan.scalar_len(bytes), Some(count as u32), "{text:?}");
+            for cursor in 0..=count {
+                for target in 0..=count {
+                    assert_eq!(
+                        scan.seek(bytes, cursor as u32),
+                        Some(table[cursor]),
+                        "{text:?} @{cursor}"
+                    );
+                    assert_eq!(
+                        scan.seek(bytes, target as u32),
+                        Some(table[target]),
+                        "{text:?} {cursor}->{target}"
+                    );
+                }
+            }
+            assert_eq!(
+                scan.seek(bytes, count as u32),
+                Some(bytes.len()),
+                "{text:?} end"
+            );
+            assert_eq!(
+                scan.seek(bytes, count as u32 + 1),
+                None,
+                "{text:?} past end"
+            );
+            assert_eq!(scan.seek(bytes, u32::MAX), None, "{text:?} far past end");
+        }
+    }
+
+    #[test]
+    fn text_scan_state_belongs_to_one_storage_and_reports_its_steps() {
+        // Same content, two owners: each walks its own cursor. A read pays
+        // the shorter way round — one byte forward to restart is cheaper
+        // than seven bytes back.
+        let first = crate::contract::StrHandle::detached(Box::from("A中😀e".as_bytes()));
+        let second = crate::contract::StrHandle::detached(Box::from("A中😀e".as_bytes()));
+        reset_scan_walked();
+        assert_eq!(first.scan().seek(first.bytes(), 3), Some(8), "A 中 😀");
+        assert_eq!(first.scan().seek(first.bytes(), 1), Some(1));
+        assert_eq!(
+            scan_bytes_walked(),
+            8 + 1,
+            "forward 8 bytes, then a 1-byte restart"
+        );
+        assert_eq!(second.scan().seek(second.bytes(), 1), Some(1));
+        assert_eq!(
+            scan_bytes_walked(),
+            8 + 1 + 1,
+            "the other owner steps its own byte"
+        );
+        // An adjacent window steps back the short way: one scalar, 3 bytes.
+        let long = crate::contract::StrHandle::detached(Box::from("中文字节中文字节".as_bytes()));
+        assert_eq!(long.scan().seek(long.bytes(), 5), Some(15));
+        reset_scan_walked();
+        assert_eq!(
+            long.scan().seek(long.bytes(), 4),
+            Some(12),
+            "one scalar back"
+        );
+        assert_eq!(scan_bytes_walked(), 3, "stepped back, not restarted");
+        assert_eq!(long.scan().seek(long.bytes(), 6), Some(18));
+        assert_eq!(scan_bytes_walked(), 3 + 6, "then on two scalars");
+        // Far back, a restart is the shorter way again.
+        reset_scan_walked();
+        assert_eq!(long.scan().seek(long.bytes(), 1), Some(3));
+        assert_eq!(scan_bytes_walked(), 3, "restarted from the top");
+        reset_scan_walked();
+        assert_eq!(scan_bytes_walked(), 0);
+    }
+
+    #[test]
+    fn text_scan_refuses_invalid_utf8_storage() {
+        let scan = TextScan::new();
+        let bytes = b"A\xff\xfe";
+        assert_eq!(scan.seek(bytes, 0), None);
+        assert_eq!(scan.seek(bytes, 1), None);
+        assert_eq!(scan.scalar_len(bytes), None);
+        // The verdict is cached: a later valid text on the same state is
+        // not re-admitted.
+        assert_eq!(scan.seek("A中".as_bytes(), 1), None);
     }
 }

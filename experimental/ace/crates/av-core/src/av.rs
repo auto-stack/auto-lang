@@ -2545,7 +2545,7 @@ pub(crate) fn typed_zero(t: Option<&MirType>) -> Value {
             // Never observed (definite initialization gates every read):
             // an empty immortal buffer (F821-R1-03 shape).
             src: crate::contract::StrViewSrc::Static {
-                buf: std::rc::Rc::new(Box::from([])),
+                buf: std::rc::Rc::new(crate::contract::StaticText::new(Box::from([]))),
             },
             start: 0,
             end: 0,
@@ -3431,7 +3431,7 @@ fn resolve_view_bytes<V: ModuleView>(
         Value::Str(h) => crate::contract::StrView {
             src: crate::contract::StrViewSrc::Share(h.clone()),
             start: 0,
-            end: crate::owned_text::scalars(h.bytes()).len() as u32,
+            end: h.scan().scalar_len(h.bytes()).unwrap_or(0) as u32,
         },
         v => v
             .as_strview()
@@ -3457,6 +3457,71 @@ fn resolve_view_bytes<V: ModuleView>(
             Ok((resolved.handle.bytes().to_vec(), view.clone()))
         }
     }
+}
+
+/// PLAN-1132: a scalar-indexed text operand, borrowed in place — the
+/// storage bytes, the storage's reusable scan state and the view's scalar
+/// range. An owned Str is its own full-length view. No copy, no per-read
+/// decode of the whole text.
+struct IndexedText<'a> {
+    bytes: &'a [u8],
+    scan: &'a crate::owned_text::TextScan,
+    start: u32,
+    end: u32,
+}
+
+fn indexed_text_source(value: &Value) -> Result<IndexedText<'_>, ExecOutcome> {
+    match value {
+        Value::Str(h) => {
+            // Same end as the view this operand used to be normalized to.
+            let end = h.scan().scalar_len(h.bytes()).unwrap_or(0);
+            Ok(IndexedText {
+                bytes: h.bytes(),
+                scan: h.scan(),
+                start: 0,
+                end,
+            })
+        }
+        Value::StrView(view) => {
+            let (bytes, scan) = match &view.src {
+                crate::contract::StrViewSrc::Static { buf } => (&buf[..], buf.scan()),
+                crate::contract::StrViewSrc::Share(handle) => (handle.bytes(), handle.scan()),
+            };
+            Ok(IndexedText {
+                bytes,
+                scan,
+                start: view.start,
+                end: view.end,
+            })
+        }
+        other => Err(ExecOutcome::Infra(format!(
+            "str operand holds {} (admission violation)",
+            other.type_name()
+        ))),
+    }
+}
+
+/// The scalar at byte offset `offset` (a boundary `TextScan::seek` landed on).
+fn scalar_at(bytes: &[u8], offset: usize) -> Option<char> {
+    let width = match bytes.get(offset)? {
+        0x00..=0x7F => 1,
+        0xC0..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        _ => 4,
+    };
+    std::str::from_utf8(bytes.get(offset..offset + width)?)
+        .ok()?
+        .chars()
+        .next()
+}
+
+/// The view's `[start, end)` byte range over its storage through the
+/// reusable scan state; `None` hands the caller back to the legacy helper
+/// for its exact diagnostic (invalid UTF-8, out-of-domain range).
+fn indexed_range(text: &IndexedText<'_>, start: u32, end: u32) -> Option<(usize, usize)> {
+    let byte_start = text.scan.seek(text.bytes, start)?;
+    let byte_end = text.scan.seek(text.bytes, end)?;
+    Some((byte_start, byte_end))
 }
 
 // A text key can be borrowed while comparing. Only upsert of a new key
@@ -5098,15 +5163,16 @@ fn dispatch_with_host<V: ModuleView>(
                         crate::mir::MirConst::Nil => Value::Nil,
                         crate::mir::MirConst::Str(bytes) => {
                             if v.is_strview_type(func_idx, dst_ty) {
-                                let n = crate::owned_text::scalars(&bytes).len() as u32;
                                 // F821-R1-03: bind the OWNING unit's
                                 // resolved literal bytes — the view may
                                 // cross unit boundaries (its const index
                                 // must not).
+                                let buf = std::rc::Rc::new(crate::contract::StaticText::new(
+                                    bytes.clone(),
+                                ));
+                                let n = buf.scan().scalar_len(&buf).unwrap_or(0);
                                 Value::StrView(crate::contract::StrView {
-                                    src: crate::contract::StrViewSrc::Static {
-                                        buf: std::rc::Rc::new(bytes.clone()),
-                                    },
+                                    src: crate::contract::StrViewSrc::Static { buf },
                                     start: 0,
                                     end: n,
                                 })
@@ -5704,7 +5770,7 @@ fn dispatch_with_host<V: ModuleView>(
                                 let fr = st.frames.last().expect("frame present");
                                 match &fr.slots[c.src as usize] {
                                     Value::Str(h) => {
-                                        let n = crate::owned_text::scalars(h.bytes()).len() as u32;
+                                        let n = h.scan().scalar_len(h.bytes()).unwrap_or(0) as u32;
                                         Value::StrView(crate::contract::StrView {
                                             src: crate::contract::StrViewSrc::Share(h.clone()),
                                             start: 0,
@@ -5718,7 +5784,9 @@ fn dispatch_with_host<V: ModuleView>(
                                     // total instead of panicking mid-dispatch.
                                     _ => Value::StrView(crate::contract::StrView {
                                         src: crate::contract::StrViewSrc::Static {
-                                            buf: std::rc::Rc::new(Box::from(&b""[..])),
+                                            buf: std::rc::Rc::new(crate::contract::StaticText::new(
+                                                Box::from(&b""[..]),
+                                            )),
                                         },
                                         start: 0,
                                         end: 0,
@@ -6371,7 +6439,7 @@ fn dispatch_with_host<V: ModuleView>(
                         match &fr.slots[*src as usize] {
                             Value::Str(h) => (
                                 h.clone(),
-                                crate::owned_text::scalars(h.bytes()).len() as u32,
+                                h.scan().scalar_len(h.bytes()).unwrap_or(0) as u32,
                             ),
                             other => {
                                 return Some(ExecOutcome::Infra(format!(
@@ -6475,25 +6543,31 @@ fn dispatch_with_host<V: ModuleView>(
                         let fr = st.frames.last().expect("frame present");
                         fr.slots[*view as usize].clone()
                     };
-                    let (bytes, sv) = match resolve_view_bytes(v, func_idx, &vv) {
+                    let text = match indexed_text_source(&vv) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
                     let res = match instr {
-                        MirInstr::StrLen { .. } => (sv.end - sv.start) as i32,
+                        MirInstr::StrLen { .. } => (text.end - text.start) as i32,
                         _ => {
-                            let (bs, be) = match crate::owned_text::scalar_range_to_bytes(
-                                &bytes,
-                                sv.start as i32,
-                                sv.end as i32,
-                            ) {
-                                Ok(r) => r,
-                                Err(kind) => {
-                                    return Some(ExecOutcome::Trap {
-                                        kind,
-                                        span: span_of(func, flat)
-                                            .map(|sp| v.map_span(func_idx, sp)),
-                                    })
+                            // `None` (invalid UTF-8 storage, out-of-domain
+                            // stored range) and a reversed range keep the
+                            // legacy rule and its diagnostic.
+                            let (bs, be) = match indexed_range(&text, text.start, text.end) {
+                                Some(range @ (bs, be)) if bs <= be => range,
+                                _ => match crate::owned_text::scalar_range_to_bytes(
+                                    text.bytes,
+                                    text.start as i32,
+                                    text.end as i32,
+                                ) {
+                                    Ok(r) => r,
+                                    Err(kind) => {
+                                        return Some(ExecOutcome::Trap {
+                                            kind,
+                                            span: span_of(func, flat)
+                                                .map(|sp| v.map_span(func_idx, sp)),
+                                        })
+                                    }
                                 }
                             };
                             (be - bs) as i32
@@ -6750,7 +6824,7 @@ fn dispatch_with_host<V: ModuleView>(
                             fr.slots[*index as usize].clone(),
                         )
                     };
-                    let (bytes, sv) = match resolve_view_bytes(v, func_idx, &vv) {
+                    let text = match indexed_text_source(&vv) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
@@ -6763,7 +6837,19 @@ fn dispatch_with_host<V: ModuleView>(
                             )))
                         }
                     };
-                    match crate::owned_text::char_at(&bytes, sv.start as i32 + idx) {
+                    let found = i64::try_from(text.start)
+                        .ok()
+                        .and_then(|start| Some(start + idx as i64))
+                        .and_then(|absolute| u32::try_from(absolute).ok())
+                        .and_then(|absolute| text.scan.seek(text.bytes, absolute))
+                        .and_then(|offset| scalar_at(text.bytes, offset));
+                    let scalar = match found {
+                        Some(c) => Ok(c),
+                        // Same diagnostic as before the scan state: the
+                        // legacy index rule over the storage bytes.
+                        None => crate::owned_text::char_at(text.bytes, text.start as i32 + idx),
+                    };
+                    match scalar {
                         Ok(c) => {
                             let res = Value::Char(c);
                             if let Err(out) = commit_slot_write(st, *dst as usize, res, limits) {
@@ -6792,7 +6878,7 @@ fn dispatch_with_host<V: ModuleView>(
                             fr.slots[*end as usize].clone(),
                         )
                     };
-                    let (bytes, sv) = match resolve_view_bytes(v, func_idx, &vv) {
+                    let text = match indexed_text_source(&vv) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
@@ -6805,7 +6891,11 @@ fn dispatch_with_host<V: ModuleView>(
                         }
                     };
                     // Validate against THIS view's range, then rebases.
-                    if s_i < 0 || e_i < 0 || s_i > e_i || sv.start as i32 + e_i > sv.end as i32 {
+                    if s_i < 0
+                        || e_i < 0
+                        || s_i > e_i
+                        || text.start as i32 + e_i > text.end as i32
+                    {
                         return Some(ExecOutcome::Trap {
                             kind: crate::contract::TrapKind::StrIndex,
                             span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
@@ -6813,10 +6903,9 @@ fn dispatch_with_host<V: ModuleView>(
                     }
                     let sliced = Value::StrView(crate::contract::StrView {
                         src: vv.as_strview().unwrap().src.clone(),
-                        start: sv.start + s_i as u32,
-                        end: sv.start + e_i as u32,
+                        start: text.start + s_i as u32,
+                        end: text.start + e_i as u32,
                     });
-                    let _ = bytes;
                     if let Err(out) = commit_slot_write(st, *dst as usize, sliced, limits) {
                         return Some(out);
                     }
@@ -7573,7 +7662,7 @@ fn dispatch_with_host<V: ModuleView>(
                     };
                     let view = match got {
                         Some(Value::Str(h)) => {
-                            let n = crate::owned_text::scalars(h.bytes()).len() as u32;
+                            let n = h.scan().scalar_len(h.bytes()).unwrap_or(0) as u32;
                             Value::StrView(crate::contract::StrView {
                                 src: crate::contract::StrViewSrc::Share(h),
                                 start: 0,
@@ -9470,7 +9559,7 @@ fn dispatch_with_host<V: ModuleView>(
                                 ))
                             }
                         };
-                        let n = crate::owned_text::scalars(share.bytes()).len() as u32;
+                        let n = share.scan().scalar_len(share.bytes()).unwrap_or(0) as u32;
                         // 774 snapshot: the view shares the FIELD's buffer —
                         // a later replace leaves it reading the old bytes.
                         let view = Value::StrView(crate::contract::StrView {
