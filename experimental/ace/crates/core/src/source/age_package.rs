@@ -42,6 +42,9 @@ pub use widget_runtime::{
     AgeWidgetRuntimeWatch, AgeWidgetWatchSource,
 };
 pub use live_view::{widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
+
+pub const WIDGET_UUID_SYMBOL: &str = "auto.widget.uuid.v1";
+pub const WIDGET_UUID_CAPABILITY: &str = "widget.identity/1";
 pub use super::age_component::outbound::FIELD as WIDGET_OUTBOUND_FIELD;
 pub use super::age_component::outbound::FOCUS_FIELD as WIDGET_FOCUS_FIELD;
 

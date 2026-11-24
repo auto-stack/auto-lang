@@ -728,6 +728,7 @@ fn execute_module_impl_with_host(
             // PlatformCall 分流（json_value::dispatch 进程内），无外部
             // provider 语义；其缺席在执行点具名 fail-closed。
             && !crate::json_value::is_json_symbol(&h.symbol)
+            && h.symbol != crate::widget_identity::SYMBOL
     });
     let needs_platform = m
         .host_imports
@@ -4443,6 +4444,7 @@ fn dispatch_with_host<V: ModuleView>(
             // PLAN-117（round-45 ②）：json 原语同律（本域 PlatformCall
             // 分流；进程内执行无外部 provider 语义）。
             && !crate::json_value::is_json_symbol(&h.symbol)
+            && h.symbol != crate::widget_identity::SYMBOL
     });
     let needs_platform = v
         .host_imports()
@@ -9374,6 +9376,19 @@ fn dispatch_with_host<V: ModuleView>(
                             "host.reference: missing platform declaration".into(),
                         ));
                     };
+                    if h.symbol == crate::widget_identity::SYMBOL {
+                        match crate::widget_identity::generate_uuid() {
+                            Ok(bytes) => {
+                                let frame = st.frames.last_mut().expect("frame present");
+                                frame.slots[*dst as usize] = Value::Str(crate::contract::StrHandle::detached(bytes));
+                            }
+                            Err(error) => return Some(ExecOutcome::Error {
+                                message: format!("widget.identity: {error:?}"),
+                                span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                            }),
+                        }
+                        continue;
+                    }
                     // PLAN-117（B-05 S1b）：json 值原语复用同一 PlatformCall
                     // 指令——执行=本文件内解析器（返回真实 Value：Object/
                     // List/Str/标量/Nil）。必须在平台 op 表查询之前分流。

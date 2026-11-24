@@ -730,13 +730,22 @@ fn lower_checked_collection_family(
                     if !out.capabilities.iter().any(|value| value == "http.client/1") {
                         out.capabilities.push("http.client/1".into());
                     }
-                } else if ace_av_core::json_value::is_json_symbol(symbol) {
+                } else if ace_av_core::json_value::is_json_symbol(symbol)
+                    || symbol == ace_av_core::widget_identity::SYMBOL
+                {
                     // PLAN-117（round-35 ②）：json 值原语随内联体进入
                     // collections 车道——同 http：目录声明 + PlatformCall
                     // 归入 json 族 host imports（线族门已按 json 族放行）。
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
-                    let h = ace_av_core::json_value::declaration(symbol, sig)
-                        .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                    let h = if symbol == ace_av_core::widget_identity::SYMBOL {
+                        ace_av_core::widget_identity::declaration(sig)
+                    } else {
+                        ace_av_core::json_value::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?
+                    };
+                    if !out.capabilities.contains(&h.capability) {
+                        out.capabilities.push(h.capability.clone());
+                    }
                     out.host_imports.push(h);
                     def_map.insert(di as u32, CalleeRef::Import(out.imports.len() as u32));
                     out.imports.push(MirImport {
@@ -745,9 +754,6 @@ fn lower_checked_collection_family(
                         sig,
                         env: None,
                     });
-                    if !out.capabilities.iter().any(|value| value == "json.value/1") {
-                        out.capabilities.push("json.value/1".into());
-                    }
                 } else if symbol.starts_with("__sched_") {
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
                     let idx = out.intern_import(MirImport {
@@ -1720,6 +1726,12 @@ fn lower_checked_owned_module(
             }
             // PLAN-117（B-05 S1b）：json 值原语声明（类别/签名/预算由 av-core
             // json_value 目录给出；调用点走 PlatformCall，与 config 同通道）。
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if symbol == ace_av_core::widget_identity::SYMBOL =>
+            {
+                let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
+                out.host_imports.push(ace_av_core::widget_identity::declaration(sig));
+            }
             hir::DefKind::Intrinsic { symbol, ty, .. }
                 if ace_av_core::json_value::is_json_symbol(symbol) =>
             {
@@ -5461,10 +5473,11 @@ k 0
                     );
                     // PLAN-117（B-05 S1b）：json 值原语 callee 走 host-import
                     // 路径（PlatformCall 发射，见下）。
-                    let json_callee = matches!(
+                    let host_value_callee = matches!(
                         &self.hir_module.defs[callee.0 as usize].kind,
                         hir::DefKind::Intrinsic { symbol, .. }
                             if ace_av_core::json_value::is_json_symbol(symbol)
+                                || symbol == ace_av_core::widget_identity::SYMBOL
                     );
                     if self.out.is_host_console_profile()
                         || sched_module
@@ -5472,7 +5485,7 @@ k 0
                         || config_callee
                         || console_callee
                         || http_callee
-                        || json_callee
+                        || host_value_callee
                         // PLAN-1026: the py lane — console/py intrinsics in
                         // a foreign-carrying closures module.
                         || self
@@ -5547,7 +5560,8 @@ k 0
                             if !(symbol.starts_with("auto.console.")
                                 || symbol.starts_with("auto.platform.")
                                 || ace_av_core::config_document::is_config_symbol(symbol)
-                                || ace_av_core::json_value::is_json_symbol(symbol))
+                                || ace_av_core::json_value::is_json_symbol(symbol)
+                                || symbol == ace_av_core::widget_identity::SYMBOL)
                             {
                                 // fall through to the generic call path
                             } else {
@@ -5578,7 +5592,9 @@ k 0
                                 }
                                 // PLAN-117（B-05 S1b）：json 值原语 PlatformCall——
                                 // dst 按声明的结果类型（parse → Dyn 槽）。
-                                if ace_av_core::json_value::is_json_symbol(symbol) {
+                                if ace_av_core::json_value::is_json_symbol(symbol)
+                                    || symbol == ace_av_core::widget_identity::SYMBOL
+                                {
                                     let dst = self.temp_ty(ty)?;
                                     self.emit(
                                         MirInstr::PlatformCall {

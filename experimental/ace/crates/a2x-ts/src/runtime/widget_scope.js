@@ -1,5 +1,13 @@
 const _widgetModuleConstants = new Map();
 
+function a2x_widget_uuid() {
+  const crypto = globalThis.crypto;
+  if (typeof crypto?.randomUUID !== 'function') {
+    _trap('Internal', 'widget.identity: UUID provider is unavailable');
+  }
+  return a2x_str_to_owned(a2x_str_lit(crypto.randomUUID()));
+}
+
 function a2x_widget_global_init(symbol, value, text) {
   if (_widgetModuleConstants.has(symbol)) {
     _trap('Internal', `module constant ${symbol} was initialized twice`);

@@ -1,0 +1,6 @@
+widget WidgetIdentity {
+    msg { Generate }
+    model { var token Str = "" }
+    on { .Generate -> { .token = str.uuid() } }
+    view { text .token {} }
+}

@@ -1204,6 +1204,12 @@ impl<'v, 'a> Cx<'v, 'a> {
         eval_args: &[hir::ExprId],
         bindings: &[hir::CallBinding],
     ) -> Result<String, A2xReject> {
+        if self.view.is_age_widget_uuid(target) {
+            if self.widget_host && self.lang == ScriptLang::JavaScript && eval_args.is_empty() {
+                return Ok("a2x_widget_uuid()".into());
+            }
+            return Err(A2xReject::unsupported_expr("UUID requires the checked widget host"));
+        }
         if let Some(op) = self.view.age_widget_http_op(target) {
             if !self.widget_http {
                 return Err(A2xReject::unsupported_expr(

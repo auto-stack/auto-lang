@@ -862,6 +862,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 调用点按符号分流到 host import 通道）。
                         || crate::http_client::is_http_symbol(&imp.symbol)
                         || crate::json_value::is_json_symbol(&imp.symbol)
+                        || imp.symbol == crate::widget_identity::SYMBOL
                         || matches!(
                             imp.symbol.as_str(),
                             "age.material2d.color.v1"
@@ -1016,6 +1017,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // （`json.value/1` 目录=已知准入；解析纯本域无宿主
                         // 依赖，执行在 PlatformCall 分流内）。
                         | crate::json_value::CATEGORY
+                        | crate::widget_identity::CAPABILITY
                 )
             };
             if !known {
@@ -2996,6 +2998,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         .all(|h| {
                             crate::http_client::is_http_symbol(&h.symbol)
                                 || crate::json_value::is_json_symbol(&h.symbol)
+                                || h.symbol == crate::widget_identity::SYMBOL
                         });
                 if !self.module.is_host_console_profile()
                     && !sys_platform_module
@@ -3021,6 +3024,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // PLAN-117（B-05 S1b）：json 值原语第三条 PlatformCall
                     // 类别（符号/签名由 json_value 目录核）。
                     && !crate::json_value::is_json_symbol(&h.symbol)
+                    && h.symbol != crate::widget_identity::SYMBOL
                 {
                     return Err(err(
                         "host.category",

@@ -9719,6 +9719,33 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    fn try_resolve_widget_uuid(&mut self, expr: &ast::Expr) -> Option<ResolvedExpr> {
+        if !self.coll.age_package {
+            return None;
+        }
+        let ExprKind::MethodCall { recv, name, args, instance: None } = &expr.kind else {
+            return None;
+        };
+        let ExprKind::Var(receiver) = &recv.kind else {
+            return None;
+        };
+        if name.name != "uuid" || !matches!(receiver.name.as_str(), "str" | "Str")
+            || self.lookup(&receiver.name).is_some() || self.rec_index.contains_key(&receiver.name)
+            || self.coll.variant_by_name(&receiver.name).is_some()
+        {
+            return None;
+        }
+        let symbol = super::age_package::WIDGET_UUID_SYMBOL;
+        let kind = if args.is_empty() {
+            self.used_intrinsics.insert(symbol);
+            RExprKind::CallIntrinsic { symbol, args: Vec::new() }
+        } else {
+            self.bind_err("source.argument", "str.uuid() takes no arguments", expr.span);
+            RExprKind::Unit
+        };
+        Some(ResolvedExpr { span: expr.span, vt: VT::StrOwned, kind })
+    }
+
     fn admits_age_host_primitives(&self) -> bool {
         matches!(
             self.profile,
@@ -13576,6 +13603,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         // PLAN-117（B-05 S1a）：checked 域 JSON 值语义拦截（`json.<verb>(…)`）。
         if let Some(json) = self.try_resolve_json_value(v) {
             return json;
+        }
+        if let Some(uuid) = self.try_resolve_widget_uuid(v) {
+            return uuid;
         }
         if self.profile.is_aggregates()
             || self.profile.is_text()
@@ -20692,6 +20722,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         if let Some(host_call) = self
                             .try_resolve_http_effect(node)
                             .or_else(|| self.try_resolve_json_value(node))
+                            .or_else(|| self.try_resolve_widget_uuid(node))
                         {
                             out[slot] = host_call;
                             continue;

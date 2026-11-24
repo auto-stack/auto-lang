@@ -776,6 +776,12 @@ impl<'a> SemanticView<'a> {
         self.age_package.then(|| widget_http_op(self.module, def_index)).flatten()
     }
 
+    pub fn is_age_widget_uuid(&self, def_index: usize) -> bool {
+        self.age_package && matches!(self.module.defs.get(def_index).map(|def| &def.kind),
+            Some(hir::DefKind::Intrinsic { symbol, .. })
+                if symbol == ace_core::source::age_package::WIDGET_UUID_SYMBOL)
+    }
+
     /// Checked direct call paths that can suspend for a browser HTTP read.
     pub fn age_http_suspends(&self, def_index: usize) -> bool {
         self.http_suspending.contains(&def_index)
@@ -1273,6 +1279,7 @@ impl<'a> SemanticView<'a> {
                     // PLAN-1115 (T-05): the whole checked text-scan family.
                     || self.text_scan_symbol(target).is_some()
                     || self.age_json_op(target).is_some()
+                    || self.is_age_widget_uuid(target)
                     || self.age_widget_http_op(target).is_some()
                     || self.external_by_def(target).is_some()
                     || self.foreign_by_def(target).is_some()
@@ -1862,6 +1869,15 @@ fn collect_trace_defs(
     let mut global_defs: Vec<(usize, String, bool)> = Vec::new();
     for (def_index, def) in module.defs.iter().enumerate() {
         if let hir::DefKind::Intrinsic { symbol, .. } = &def.kind {
+            use ace_core::source::age_package::{WIDGET_UUID_CAPABILITY, WIDGET_UUID_SYMBOL};
+            if age_package && symbol == WIDGET_UUID_SYMBOL {
+                if !bundle.requires.iter().any(|capability| capability == WIDGET_UUID_CAPABILITY) {
+                    return Err(A2xReject::unauthorized_intrinsic(format!(
+                        "Widget identity intrinsic `{symbol}` requires `{WIDGET_UUID_CAPABILITY}`",
+                    )));
+                }
+                continue;
+            }
             if age_package && http_ops::is_widget_http_symbol(symbol) {
                 for required in std::iter::once(http_ops::HTTP_CAPABILITY)
                     .chain(http_ops::is_get_json_symbol(symbol).then_some(json_ops::JSON_CAPABILITY))

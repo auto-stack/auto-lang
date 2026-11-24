@@ -147,6 +147,7 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
         .all(|h| {
             crate::http_client::is_http_symbol(&h.symbol)
                 || crate::json_value::is_json_symbol(&h.symbol)
+                || h.symbol == crate::widget_identity::SYMBOL
         })
         && !module.host_imports.is_empty();
     if !module.is_host_console_profile()
@@ -228,6 +229,10 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
         // 由 http_client 目录核（签名结构已由 mir_verify 的 HttpCall 臂核）。
         // PLAN-117（B-05 S1b）：json 值原语族第四条声明类别——类别/能力/
         // 预算由 json_value 目录核（调用点走 PlatformCall，与 config 同通道）。
+        if h.symbol == crate::widget_identity::SYMBOL {
+            crate::widget_identity::validate_import(module, h)?;
+            continue;
+        }
         if crate::json_value::is_json_symbol(&h.symbol) {
             if h.category != crate::json_value::CATEGORY
                 || h.capability != crate::json_value::CAPABILITY

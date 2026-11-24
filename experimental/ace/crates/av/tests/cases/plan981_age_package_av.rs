@@ -542,6 +542,45 @@ widget Editor {
 }
 
 #[test]
+fn p122_widget_uuid_is_fresh_owned_text_with_the_standard_layout() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = include_str!("../fixtures/age_widget_uuid_122.at");
+    let compile = |source: &str| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("check a widget UUID generator");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let token = || {
+        let view = session.view(&limits).unwrap();
+        let [WidgetViewItem::Text(value)] = view.as_slice() else { panic!("{view:?}") };
+        value.clone()
+    };
+    session.dispatch("Generate", &[], &limits).unwrap();
+    let before = token();
+    assert_eq!(before.len(), 36);
+    assert_eq!(&before[14..15], "4");
+    assert!(matches!(before.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
+    for (index, byte) in before.bytes().enumerate() {
+        if matches!(index, 8 | 13 | 18 | 23) {
+            assert_eq!(byte, b'-');
+        } else {
+            assert!(byte.is_ascii_hexdigit());
+        }
+    }
+    assert_eq!(token(), before, "reading a live widget does not generate a new identity");
+    session.dispatch("Generate", &[], &limits).unwrap();
+    assert_ne!(token(), before);
+
+    let wrong = source.replace("uuid()", "uuid(1)");
+    let diagnostics = compile(&wrong).err().expect("reject invalid UUID arity");
+    assert!(diagnostics.iter().any(|d| d.code == "source.argument"), "{diagnostics:?}");
+}
+
+#[test]
 fn p122_json_rebuild_checks_selected_fields_and_preserves_previous_state_on_error() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;

@@ -192,6 +192,53 @@ assert.deepEqual(a2x_rt_snapshot().live_strs, []);
 }
 
 #[test]
+fn checked_widget_uuid_uses_the_script_host_and_returns_owned_text() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
+    use ace_core::source::age_component::{state_fn_name_at, ComponentScenario, ScenarioOp};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_with_scenario;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let compiled = compile_age_package_with_scenario(
+        &[PackageModuleInput {
+            package: "app".into(), version: "1.0.0".into(), id: "main".into(), provider: None,
+            source: include_str!("../../av/tests/fixtures/age_widget_uuid_122.at").into(),
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario {
+            instances: 1,
+            ops: vec![ScenarioOp::Send { instance: 0, msg: "Generate".into() }],
+        },
+    ).expect("check widget UUID for the script target");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let state = state_fn_name_at(0, 0, "token");
+    let symbol = compiled.symbol_of_in("app::main", &state).unwrap();
+    let function = view.functions().iter().find(|function| function.source_name == symbol).unwrap();
+    let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&format!("\nfunction generate() {{\n{}\n}}\n", body.text.join("\n")));
+    script.push_str(r#"
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+globalThis.crypto ??= webcrypto;
+const first = a2x_str_utf8(generate());
+const second = a2x_str_utf8(generate());
+assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+assert.notEqual(first, second);
+"#);
+    let dir = scratch_dir("widget-uuid");
+    let entry = dir.join("uuid.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn checked_widget_collection_reads_keep_input_and_return_owned_text() {
     use ace_a2x_core::SemanticView;
     use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
