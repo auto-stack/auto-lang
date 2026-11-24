@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 三次整树 | status: executing | `platform-gen1-r1` → `platform-gen2-r1` 实编 86 模块、1,727,035 B，壁钟 765.327 s，exit 1。父编译器 SHA-256 `12ddb3fb4a0a9cf1eaa937b349d8a54b7a05614a3738399845ca471d41e184d7`，报告 SHA-256 `6c99684acee8506fcc4d1c7027e0b04d8df6296763598ae5f07139f2c784ea5b`。全树已经越过绑定，首拒 `ERROR type.operator 83 12075..12105` 为 `typecheck.at` 的 `kind(pg, ast, at) == tail_name`，左侧是 `Str` 返回值，右侧是未注解字面量局部。Gen0 collections/aggregates 的分配规则明确将其定型为 owned；本计划通过 1068 补齐并核对已有借用文本负控。未产真实 Gen2 ABC。
+
+- 2026-11-25 stage: work | task_id: T-02/T-09 | branch: plan-1054-dev | commit: `a5abe8952c705df2499e6ece3d64c742dcd81594` | `gen-next` 复用 Gen1 准入规则，同时校对父编译器源码指纹、可执行文件 digest、桥工具类型与 digest。构建后让本树 CLI 消费内部完整但属于另一源码修订的 `sys-gen1-r1`，得 `gen-next.preparation` 源码失配、exit 1、未创建子代目录。该控制只证明准入，不能替代 §6 同源代际控制。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 二次整树 | status: executing | `sys-gen1-r1` → `sys-gen2-r1` 复跑 85 模块、1,717,994 B，命令壁钟 631.995 s，exit 1。Gen1 编译器 SHA-256 `a57b78815840bb573f14e9f2cf1fe2a6b6885cc48238286ce5d897d74f43cf6a`；报告 SHA-256 `abc1c692612a829716c370fc3f45262ee4460c921a533c8401cdf41a8545b082`。六处平台 CT 准入已通过，首拒 `ERROR bind.unresolved 43 2897..2909` 对应 `paged_file` 的 `mem_write_u8`。Gen1 原生 boot 退出 1957214666。`c35f34dc5` 补平台签名及条件值 checker 后，正在重备 `platform-gen1-r1` 并准备同车道重跑。
   - PLAN-1054 worktree `5fac7ae0a7d9ad4f698d835f0f03f6443ac30aef` 接 collections/closures 的 `NativeCollections` 服务、按回包 runtime 选链接库并绑定库 digest。`cargo check -p ace-aac-gen1-conformance --bin gen-next` 通过；既有 `native_bridge_runs_canonical_object_source_cases` 的 COFF→PE→运行控制通过（0.72 s）。真实 S 未到桥，宿主导入准入、mn 容量以及 Gen2/Gen3 仍待实测。
 

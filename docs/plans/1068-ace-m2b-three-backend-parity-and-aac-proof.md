@@ -592,6 +592,10 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | task_id: T-16 | commit: `76ded6f9d3779e627d04f6cf3363a04b98d20440` | `.move` 保存受检查的 HIR 所有权操作，经现有 MOVE 真正消耗源槽。MIR 自有校验在分支数据流中清除已移动槽，重读负控报 `mir.uninitialized`，原 raw ABC 控制经独立 AV 拒 `mir.use-after-move`。直接参数与向 `List<Str>` 插入各返回 42；命名测试 1.26 s。Atom 原文与准入实测 `expr move` / `ADMITTED text-record-i32-draft`。完整 `aac1050_mir` 38/38（41.40 s），`semantic_conformance` 73/73（89.30 s）。完整 `std/bytes` 越过定型，首 HIR 拒为 `0 13864..13878` 的 `decode_utf8(b)`，`b` 来自 `is bs { Some(b) ... }`。
+
+- 2026-11-25 stage: work | PLAN-1068 r12 | task_id: T-16 | commit: `30326d8f885464bc653e6fceb61b0bd859d4c8dc` | progress: 开放源码 `List.get` 定型与 HIR，复用已有 `LIST_GET` 校验和指令。两次读取同一 owned list 的独立 AV 样本返回 42；命名测试 0.47 s，`aac1050_mir` 37/37（40.59 s）。完整 `std/bytes` 单模块在同一真实输入上越过 `bytes.get(i + 1)`，报下一个 `ERROR type.unresolved 0 8591..8613`（`chunks.push(leaf.move)`）。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | task_ids: T-16, T-17 | commit: `c35f34dc5af5e988e5226401c305d722c227799e` | progress: 从现有 `PLATFORM_SOURCE_OPS` 物化 Auto 绑定和定型用签名数据，普通名字及外部声明仍先于固有名解析。整数、借用文本参数做精确位置与类型核对。共享 grammar 的完整 `age-if-expr` 接通条件值定型。新平台三对照 1.06 s；`semantic_conformance` 73/73（95.36 s），`aac1050_mir` 36/36（40.91 s），零排除。接签名后的完整 std 项目越过绑定，停在 `ERROR type.unresolved 1 7180..7196`，对应 `std/bytes` 的 `bytes.get(i + 1)`。平台调用 HIR/ABC 执行未在本切片签章。证据见 `contextual-pipe/platform-semantic-r1/` 与 `sys-stdlib-all/report-platform-r1.txt`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | task_ids: T-16, T-17 | branch: plan-1068-dev | commit: `2885c22bef6d53e7ad2d46b537fe0cf0a57d9618` | progress: 所有分支先经语法校验，再按显式 `sys.current` 目标选简单导入。投影用同宽空白保留字节位置和换行，引用绑定及事实继续使用原源码。`gen-next` 显式传入 Windows 目标，把 `main` 放在 source id 0。缺目标和重复选臂保原位诊断。三模块工程产生 310 B ABC，独立 AV 执行 `I32(42)`、4 步。六个真实 std 模块的未定目标对照复现六项 PENDING，目标版已进入绑定；完整 std 单独车道停 `ERROR bind.unresolved 5 3724..3735`（`std/file` 的 `mem_read_u8` 调用点）。证据位于 `contextual-pipe/sys-target-probe/`、`sys-stdlib-six/`、`sys-stdlib-all/`。
