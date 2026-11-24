@@ -107,7 +107,7 @@ mod plan116_web_component;
 // PLAN-116（U05 030 真语料）：store 括号列表字段的视图可观察性。
 #[path = "cases/plan116_store_list_view.rs"]
 mod plan116_store_list_view;
-// PLAN-116（U05 020 真语料）：`.Init` 形（裸名赋值 + 跨行字符串）的最小复现。
+// PLAN-116（U05 020 真语料）：跨行字符串作二元运算右操作数的 parser 边界（钉住）。
 #[path = "cases/plan116_app_init_gap.rs"]
 mod plan116_app_init_gap;
 // PLAN-116（U05 030 真语料）：布尔类型的属性值不得被 `__fstr` 包住。
