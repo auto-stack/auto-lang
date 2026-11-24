@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `688d3d483` 把内层列表读取接在已注册的 `LIST_PLACE` / `PLACE_GET`，按实际 list element 编 `TY_PLACE` 和临时槽；原复制元素读取保持原 opcode。对同一个外层列表的可见更新独立 AV 返回 42，越界得 `ListIndex`。`aac1050_mir` 49/49（49.06 s），`semantic_conformance` 73/73（89.24 s）。转义文本子工程的现行 AAC 原始 ABC 经独立 AV 返回 42（3,980 步），同工程原生执行仍在运行库报具名拒绝。材料 `contextual-pipe/quote-atom-text-places-r1/`、PLAN-1054 §9。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `aa6938b78` 为带文本的 owned ABC 声明 `ac.runtime.text.v1`，AV 真实解码和执行兼容。`aac1050_mir` 48/48（49.67 s）。`40ecdc4ba` 由真实桥回包选文本/集合运行库并保留逐项错误，原样 CL 文本两例真实 PE 恢复匹配；矩阵总项仍红，详情见 PLAN-1054 §9。首个实现写法的 `else if` 触发引导语法拒绝，改成嵌套 `if` 后才记录最终通过的语义组及原生结果。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `36f5bce28` 将新鲜文本字面量放入 `List<Str>` 的 `push`/`set` 接入已有 owned 转移。独立 AV 验证转义双引号和替换后的文本，返回 42；借用变量仍报 `type.unresolved`。`aac1050_mir` 48/48（46.93 s），`semantic_conformance` 73/73（80.52 s），驱动 `list-owned-literal-r1`。PLAN-1054 全树复验使用该修订。

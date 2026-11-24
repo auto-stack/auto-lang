@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第七次整树终态 | `owned-elements-gen2-r2` 真实 Gen1 编 86 模块、1,771,488 B，壁钟 1,155.024 s、exit 1。越过 `core_hir.at` 两处 `List<Str>.push`，首拒 `ERROR type.unresolved 62 11135..11157` 对应 `std/process.at:352` 的 `acc + st.value.clone()`。报告 SHA-256 `c14c96cd154a5582e232f2992f8dace94333eaf2e271cf62ef6d1b464d56175f`。提取的单文件最小样本复现 `ERROR type.unresolved 0 136..158`（`record-clone-before-r1`）。未产 ABC/Gen2。
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 页表读取子工程 | 1068 `688d3d483` 产原样函数转义子工程 73,364 B ABC，独立 AV 返回 42（3,980 步）。真实 1051 对象服务产 51 个 COFF 函数对象（240,491 B），链接后 Windows PE exit 70，实际 `MN-COLL-TRAP code=23`，待排查运行时。该产物来自语义驱动，不充 Gen1。该修订的真实 Gen1 `nested-places-gen1-r1` boot exit 1957214666，编译器 SHA-256 `9bcd374766e8bb02766098ad90af346e28838304fadbd7939c2bbe6571b062e3`，编出的缩小页读取工程 66,872 B ABC 经真实桥和 PE 执行返回 42。材料 `nested-places-native-semantic-r1/`、`nested-places-gen1-minimal-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03 CL 文本原生复验 | `text-runtime-gen1-r2` 真实编译器 SHA-256 `62bd4654177cc973920873cae77ee274cbfcf481a029430142e6138c1e28e6fa`。1068 `aa6938b78` 声明已有文本 runtime capability，`40ecdc4ba` 将实际桥回包要求传入链接。手动 CL 实跑 123.400 s，10/10 PE 对上 AV 退出码（含此前两项文本链接错误），274 个前端拒绝、1 个链路错误、20 个多文件、246 个无单文件退出 oracle。`checked-u64` 在冻结窗继续 `trap:Budget`，测试 exit 101。材料 `text-runtime-cl-r2/matrix.log`，SHA-256 `aba6f0982d4ea7ec2b01e7ec180887ad8a0c0ac8e4c4f07031d71d679f80b5ce`。CL 总项仍未闭合。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第七次整树已启动 | 使用 1068 `36f5bce28` 的 `owned-elements-gen1-r2`，父编译器 SHA-256 `aab76498dc8a24c429b3e677c408d6ebfb273b9d44e8b6a20ad7e78054205600`，boot exit 1957214666。现行 `cargo t ace-aac-gen1` 固定组 9/9，执行命令 4.607 s（`run-9rn_pab1/results.json`）。本轮首次从跨目录复制的准备工具运行时未显式定位桥，准备程序报告只产 boot；指定 `ACE_AAC1053_BRIDGE`、`ACE_AAC1053_WORKER` 后完成同源四工具准备并开跑 `owned-elements-gen2-r2`。实际整树终态待验。
