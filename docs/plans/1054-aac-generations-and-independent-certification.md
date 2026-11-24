@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | `collection-gen1-r1` 由 1068 `747475b39` 同源重备，boot 1957214666。已启动第五次真实 Gen1 全树重放 `collection-gen2-r1`。局部证据已关闭宽整数跨页和原样 `std/bytes` AV 执行，分别有真实返回 42。旧全树所用源码修订未包含这两处新增修复。
+
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | PLAN-1068 `747475b39` 完成 `List.set` 定型与 MIR，回归共 116 例。用原样 `atom_data.at`（66,576 B）和 `std/bytes` 组成 3 模块工程，越过 `errs.set(0, 6)`，出类型报告（101.911 s，exit 0）。`collection-gen1-r1` 正重备同源码的实际 Gen1，后续复跑全树。仍未交付 Gen2/Gen3。
 
 - 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 四次整树 | status: executing | `option-gen1-r1` → `option-gen2-r1` 实编 86 模块、1,739,383 B，壁钟 1,020.510 s，exit 1。父 Gen1 编译器 SHA-256 `a115546dd04383e0791c98f98f81c70a06cbe2955e900ba8195e9f75fb060dce`，boot PE SHA-256 `d8881eb3368a762a700b5824c6924eaaf09f7ef26d68ece2c4ba64c3df5825aa`，实际 boot 退出 1957214666，报告 SHA-256 `206c6415c4a8a97973fa068901e1d379175eafb818ed14f4213f13cb50a5214b`。文本定型已通过。首拒 `ERROR type.unresolved 1 23854..23868`，对应 `atom_data.at:591` 的 `errs.set(0, 6)`。待 1068 实现 List.set 后原样续行。未产 ABC。
