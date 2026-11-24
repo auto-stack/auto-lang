@@ -174,6 +174,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         sep-tok(profiles: [age-component, age-package]) { literal: "sep" }
         outlet-tok(profiles: [age-component, age-package]) { literal: "outlet" }
         child-event-payload(profiles: [age-package]) { literal: "$event" }
+        // PLAN-116（U05 030 真语料）：事件实参**位置占位** `$0`（`onseek:
+        // .SeekFraction($0)`、`ontimeupdate: .OnTime($0)`）。与 `$event` 同族：
+        // 只作视图回调的实参占位，载荷由宿主供给，投影层丢弃该实参
+        //（与既有 `age-event-binding` 实参同规则，不求值）。
+        event-index-tok(profiles: [age-component, age-package]) { literal: "$0" }
         static { literal: "static" }
         mut { literal: "mut" }
         enum { literal: "enum" }
@@ -1722,7 +1727,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             dot() {}
             ident(field: "msg")
             lparen(same-line: true) {}
-            child-event-payload() {}
+            age-child-event-payload() {}
             rparen() {}
         }
         age-input-event-binding(profiles: [age-package]) {
@@ -1737,6 +1742,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-input-event-arg(profiles: [age-package]) {
             pratt(of: "wide-ops", field: "value")
             comma() {}
+        }
+        // PLAN-116：包面视图回调实参接受 `$event`（既有）与 `$0`（030 真语料）。
+        age-child-event-payload(profiles: [age-package]) {
+            alt { child-event-payload() {} }
+            alt { event-index-tok() {} }
         }
         // A required conditional keeps ordinary array literals on the expression arm.
         age-conditional-class-list(profiles: [age-package]) {
@@ -1784,7 +1794,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // `$event` 宿主占位由 UI 侧同长归一化（`$event`→`nevent`，与
             // state→model 同法）承担——本面实参=普通 pratt 表达式（归一化
             // 后的 ident 字面量；投影层丢弃实参=宿主通道，不求值）。
-            pratt(of: "wide-ops") {}
+            // PLAN-116：事件实参位同样接受 `$0` 占位（030 真语料）。
+            alt { event-index-tok() {} }
+            alt { pratt(of: "wide-ops") {} }
         }
         age-inline-lambda(profiles: [age-component, age-package]) {
             lparen() {} rparen() {} fat-arrow() {}

@@ -95,6 +95,9 @@ mod plan116_handler_return;
 // PLAN-116（U05 020/030 真语料）：跨单元 store 导入的最小复现。
 #[path = "cases/plan116_store_import.rs"]
 mod plan116_store_import;
+// PLAN-116（U05 030 真语料）：视图回调实参占位 `$0`。
+#[path = "cases/plan116_view_event_arg.rs"]
+mod plan116_view_event_arg;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
