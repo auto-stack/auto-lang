@@ -5592,7 +5592,12 @@ impl<'a> Engine<'a> {
                                 ))
                             }
                             None if untyped_empty_list => {
-                                ("List".to_string(), self.cx.span_of(field), None).into()
+                                // PLAN-116（R-17）：无类型空列表字段（`var playlist = []`）
+                                // 必须是**动态**列表——拼 `"List"` 会落进 `model_type` 的
+                                // 旧拼写分支（`List<str>`），于是 `item.id` 之类成员访问
+                                // 撞上 `Str`。拼 `"[]"` 走"动态列表 + 空字面量"分支 →
+                                // `List(Dyn)`（与空字面量自身的推断一致）。
+                                ("[]".to_string(), self.cx.span_of(field), None).into()
                             }
                             None => None,
                         };
