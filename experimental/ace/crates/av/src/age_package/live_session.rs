@@ -334,6 +334,31 @@ impl WidgetProgram {
         viewport_width: i32,
         limits: &ExecLimits,
     ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.start(limits)?;
+        Ok(session)
+    }
+
+    /// Open with a host HTTP provider in scope. The initializer and `Init` run
+    /// inside the worker scope, so a start-up handler may wait for a reply. This
+    /// call can block for the reply and must stay off the UI thread.
+    pub fn open_with_http_worker(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        limits: &ExecLimits,
+        provider: Arc<Mutex<dyn HttpProvider>>,
+        timeout: Duration,
+    ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.with_http_worker(provider, Arc::new(CancelFlag::new(false)), timeout, || {
+            session.start(limits)
+        })?;
+        Ok(session)
+    }
+
+    /// Link a generation-local session without running any entry.
+    fn link(self: &Arc<Self>, generation: u64, viewport_width: i32) -> Result<WidgetSession, String> {
         let inits = self
             .mir
             .init
@@ -354,25 +379,30 @@ impl WidgetProgram {
             &inits,
             &host_inputs,
         )?;
-        let session = WidgetSession {
+        Ok(WidgetSession {
             program: Arc::clone(self),
             snapshot,
             children: RefCell::new(Children::default()),
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
-        };
-        session.execute(&self.init, &[], limits)?;
-        if self.handlers.contains_key("Init") {
-            session.dispatch("Init", &[], limits)?;
-        } else {
-            session.apply_root_context(limits)?;
-        }
-        Ok(session)
+        })
     }
 }
 
 impl WidgetSession {
+    /// Run the initializer, then `Init` when the package declares it.
+    fn start(&self, limits: &ExecLimits) -> Result<(), String> {
+        let program = &self.program;
+        self.execute(&program.init, &[], limits)?;
+        if program.handlers.contains_key("Init") {
+            self.dispatch("Init", &[], limits)?;
+        } else {
+            self.apply_root_context(limits)?;
+        }
+        Ok(())
+    }
+
     /// Run a package operation on a host worker with a generation-scoped HTTP provider.
     /// This call can wait for an HTTP reply and must stay off the UI thread.
     pub fn with_http_worker<T>(
@@ -941,6 +971,77 @@ mod tests {
     use ace_core::source::age_h0::LegacyWidgetAlias;
     use ace_core::source::age_package::compile_age_package_widget_runtime;
     use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    /// PLAN-116（U05 020 真语料）：`Init` 里就读后端（`store.Load()` → `Http.get_json`）。
+    /// 打开会话时 `Init` 在 `open` 内部派发，宿主无法在它之前装 worker——带 worker 的
+    /// 打开入口让初始化与 `Init` 都在 worker 作用域内执行；没有 worker 时照旧 fail-closed。
+    #[test]
+    fn init_can_wait_for_an_http_reply_when_the_host_opens_with_a_worker() {
+        use ace_av_core::http_client::{HttpFailure, HttpProvider};
+        let input = PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: r#"
+widget App {
+    msg { Init }
+    model {
+        var rows []str = []
+        var count int = -1
+    }
+    on {
+        .Init -> {
+            try {
+                let data = Http.get_json("/api/scan")
+                .rows = data.entries ?? []
+                .count = .rows.len()
+            } catch {
+                .count = -2
+            }
+        }
+    }
+    view { text .count {} }
+}
+"#
+            .into(),
+            provider: None,
+        };
+        let compiled = compile_age_package_widget_runtime(
+            std::slice::from_ref(&input),
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::main").unwrap();
+        let limits = ExecLimits::default();
+        // 没有 worker：照旧 fail-closed（不会把缺 provider 当成成功）。
+        let error = program.open(1, &limits).err().expect("Init needs a provider");
+        assert!(error.contains("no http provider installed"), "{error}");
+
+        #[derive(Default)]
+        struct Provider {
+            polls: usize,
+        }
+        impl HttpProvider for Provider {
+            fn http_start(&mut self, _: &str, _: &str, _: Option<&str>) -> u64 {
+                self.polls = 0;
+                1
+            }
+            fn http_poll(&mut self, _: u64) -> Option<Result<String, HttpFailure>> {
+                self.polls += 1;
+                (self.polls > 2).then(|| Ok(r#"{"entries":[1,2,3]}"#.into()))
+            }
+        }
+        let provider = Arc::new(Mutex::new(Provider::default()));
+        let session = program
+            .open_with_http_worker(2, 0, &limits, provider.clone(), Duration::from_secs(1))
+            .unwrap();
+        let view = session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap();
+        let view = format!("{view:?}");
+        assert!(view.contains("3"), "{view}");
+        assert!(provider.lock().unwrap().polls > 2, "the Init call waited for the reply");
+    }
 
     #[test]
     fn imported_store_is_shared_by_root_and_child_only_within_one_mount() {
