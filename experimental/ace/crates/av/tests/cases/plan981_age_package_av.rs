@@ -597,7 +597,7 @@ widget App {
             .source = batch
         }
     }
-    view { CardList (records: .source) {} }
+    view { CardList (records: .source) { text "Provided" {} } }
 }
 "#;
     let child = PackageModuleInput {
@@ -610,6 +610,7 @@ type Row {
 }
 widget CardList (records: List<Row>) {
     view {
+        slot { text "Fallback" {} }
         for row in .records key: row.id {
             if row.active { text f"${row.id}:${row.keywords.len()}" {} }
         }
@@ -624,16 +625,77 @@ widget CardList (records: List<Row>) {
             ops: vec![ScenarioOp::Send { instance: 0, msg: "Load".into() }],
         },
     );
-    let compiled = compile(page).expect("bind legacy records at the checked widget input");
+    let nominal = format!("type Incoming {{\n    active bool\n    keywords List<str>\n    id str\n}}\n{page}")
+        .replace("source List =", "source List<Incoming> =")
+        .replace("var batch List = []", "var batch List<Incoming> = []\n            let empty List<str> = []")
+        .replace("batch.push({", "batch.push(Incoming {")
+        .replace("keywords: []", "keywords: empty.move");
     let limits = ExecLimits::default();
-    let items = evaluate_package_view(&compiled, 0, &limits).unwrap();
-    let [WidgetViewItem::Element(child)] = items.as_slice() else { panic!("{items:?}") };
-    assert_eq!(child.children, [WidgetViewItem::Text("目录:0".into()), WidgetViewItem::Text("任务:1".into())]);
+    for source in [page, nominal.as_str()] {
+        let compiled = compile(source).expect("bind legacy records at the checked widget input");
+        let items = evaluate_package_view(&compiled, 0, &limits).unwrap();
+        let [WidgetViewItem::Element(child)] = items.as_slice() else { panic!("{items:?}") };
+        let [WidgetViewItem::Element(slot), first, second] = child.children.as_slice() else { panic!("{child:?}") };
+        assert!(slot.projected_slot);
+        assert_eq!(slot.children, [WidgetViewItem::Text("Provided".into())]);
+        assert_eq!(first, &WidgetViewItem::Text("目录:0".into()));
+        assert_eq!(second, &WidgetViewItem::Text("任务:1".into()));
+    }
 
     let wrong = page.replace("active: true", "active: 1");
     let compiled = compile(&wrong).expect("input values are checked when the widget is evaluated");
     let error = evaluate_package_view(&compiled, 0, &limits).expect_err("reject a non-boolean field");
     assert!(error.contains("DynTypeMismatch"), "{error}");
+}
+
+#[test]
+fn p122_widget_list_value_reads_leave_the_state_available() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+type Row { id str }
+fn count(rows List<Row>) int { return rows.len() }
+fn collect_rows(rows List<Row>) List<Row> {
+    var collected List<Row> = []
+    for row in rows { collected.push(Row { id: row.id }) }
+    return collected
+}
+widget Sample {
+    msg { Add, Read(bool) }
+    model {
+        var rows List<Row> = []
+        var binding str = ""
+        var bindings List<str> = []
+        var total int = 0
+    }
+    on {
+        .Add -> {
+            .rows.push(Row { id: "目录" })
+            .binding = "目录"
+            .bindings = [.binding]
+        }
+        .Read(use_copy) -> {
+            let before = count(.rows)
+            let selected = if use_copy { collect_rows(.rows) } else { .rows }
+            .total = before + count(selected) + count(.rows)
+        }
+    }
+    view { text f"${.total}:${.rows.len()}:${.binding}:${.bindings[0]}" {} }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("compile handler reads from the same list state");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Add", &[], &limits).unwrap();
+    for choice in [false, true] {
+        session.dispatch("Read", &[ComponentFieldValue::Bool(choice)], &limits).unwrap();
+        assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("3:1:目录:目录".into())]);
+    }
 }
 
 #[test]

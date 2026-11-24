@@ -2810,18 +2810,27 @@ impl WidgetArgumentSite<'_> {
             let ComponentViewItem::Entry(entry) = item else {
                 continue;
             };
-            let ComponentEntryValue::ChildEvent(target) = &entry.value else {
-                continue;
+            let event_name = legacy_widget_event(&child.node, &entry.key)
+                .or_else(|| entry.key.strip_prefix("on"));
+            let event = event_name.and_then(|name| {
+                child.node.messages.iter().find(|message| message.outbound && message.name == name)
+            });
+            let target = match &entry.value {
+                ComponentEntryValue::ChildEvent(target) => target,
+                // The authoring Widget face uses `onEvent: .ParentMessage`
+                // to forward the child payload. Resolve this only at a known
+                // child whose matching outbound message is declared.
+                ComponentEntryValue::Expr(Expr { kind: ExprKind::Field { base, name }, .. })
+                    if self.component.node.legacy_widget && event.is_some()
+                        && !child.node.params.iter().any(|param| param.name == entry.key)
+                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => name,
+                _ => continue,
             };
             let error = |code, message| super::packages::PackageDiagnostic {
                 module: self.component.module.clone(),
                 diagnostic: text_diag(code, message, entry.span),
             };
-            let event_name = legacy_widget_event(&child.node, &entry.key)
-                .or_else(|| entry.key.strip_prefix("on"));
-            let Some(event) = event_name.and_then(|name| {
-                child.node.messages.iter().find(|message| message.outbound && message.name == name)
-            }) else {
+            let Some(event) = event else {
                 return Err(error("source.age.child-event-unknown", format!(
                     "widget `{}` has no declared outbound event for `{}`", child.node.name.name, entry.key,
                 )));

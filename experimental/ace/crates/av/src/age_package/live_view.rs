@@ -27,6 +27,7 @@ pub struct WidgetElement {
     pub tag: String,
     pub site: usize,
     pub loop_key: Option<String>,
+    pub projected_slot: bool,
     pub label: Option<String>,
     pub properties: Vec<(String, String)>,
     pub events: Vec<WidgetEvent>,
@@ -262,7 +263,7 @@ where
         active: vec![owner.clone()],
         scoped: BTreeMap::new(),
     };
-    view.expand(&owner, &mut items)?;
+    view.expand(&owner, &mut items, None)?;
     Ok(items)
 }
 
@@ -280,6 +281,12 @@ struct ScopedSite {
     properties: Vec<(String, String)>,
 }
 
+struct SuppliedSlot<'a> {
+    owner: &'a (String, String),
+    items: Vec<WidgetViewItem>,
+    outer: Option<&'a SuppliedSlot<'a>>,
+}
+
 impl<F> Composition<'_, F>
 where
     F: FnMut(&AgeWidgetRef, &[(String, String)]) -> Result<Vec<WidgetViewItem>, String>,
@@ -288,11 +295,18 @@ where
         &mut self,
         owner: &(String, String),
         items: &mut [WidgetViewItem],
+        supplied_slot: Option<&SuppliedSlot<'_>>,
     ) -> Result<(), String> {
         for item in items {
             let WidgetViewItem::Element(element) = item else {
                 continue;
             };
+            if let Some(slot) = supplied_slot.filter(|_| element.tag == "slot") {
+                element.children = slot.items.clone();
+                element.projected_slot = true;
+                self.expand(slot.owner, &mut element.children, slot.outer)?;
+                continue;
+            }
             let site = self
                 .widget_refs
                 .get(owner)
@@ -300,14 +314,9 @@ where
                 .flatten()
                 .find(|site| site.span.start == element.site && site.authored_node == element.tag);
             let Some(site) = site else {
-                self.expand(owner, &mut element.children)?;
+                self.expand(owner, &mut element.children, supplied_slot)?;
                 continue;
             };
-            if !element.children.is_empty() {
-                return Err(invalid(
-                    "projecting child content through a widget slot is unsupported",
-                ));
-            }
             let target = (site.module.clone(), site.node.clone());
             if self.active.contains(&target) {
                 return Err(invalid("recursive widget composition"));
@@ -317,16 +326,26 @@ where
                 site: element.site,
                 properties: element.properties.clone(),
             };
-            if let Some(items) = self.scoped.get(&key) {
-                element.children = items.clone();
-                continue;
+            if element.children.is_empty() {
+                if let Some(items) = self.scoped.get(&key) {
+                    element.children = items.clone();
+                    continue;
+                }
             }
             let mut items = (self.child_view)(site, &element.properties)?;
+            let provided = SuppliedSlot {
+                owner,
+                items: std::mem::take(&mut element.children),
+                outer: supplied_slot,
+            };
+            let slot = (!provided.items.is_empty()).then_some(&provided);
             self.active.push(target.clone());
-            self.expand(&target, &mut items)?;
+            self.expand(&target, &mut items, slot)?;
             self.active.pop();
-            element.children = items.clone();
-            self.scoped.insert(key, items);
+            if slot.is_none() {
+                self.scoped.insert(key, items.clone());
+            }
+            element.children = items;
         }
         Ok(())
     }
@@ -350,6 +369,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     tag,
                     site,
                     loop_key: None,
+                    projected_slot: false,
                     label: None,
                     properties: Vec::new(),
                     events: Vec::new(),

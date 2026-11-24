@@ -9211,7 +9211,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         let store = |(mut stmts, value, diverges): (Vec<RStmt>, ResolvedExpr, bool)| {
             let span = value.span;
             if !diverges {
-                let mut value = Self::own_dynamic_text(value);
+                let mut value = Self::own_dynamic_text(self.snapshot_age_state_read(value));
                 retag_literal(&mut value, result_vt);
                 let value = Self::coerce_dynamic(value, result_vt);
                 stmts.push(RStmt::Assign { local: result, path: Vec::new(), value, span });
@@ -14181,8 +14181,8 @@ impl<'a, 's> FnResolver<'a, 's> {
         self.convert_list_elements(value, src_elem, want_li, None, span)
     }
 
-    // A legacy widget property can carry an authored bare List of objects.
-    // Use the receiver's nominal field declarations to check each value.
+    // Legacy widget properties can carry a bare List of objects or rows whose
+    // inferred name belongs to the caller. Check against the receiver's fields.
     fn coerce_widget_record_list(&mut self, value: ResolvedExpr, want: VT) -> ResolvedExpr {
         let (VT::List(want_li), VT::List(src_li)) = (want, value.vt) else {
             return value;
@@ -14190,11 +14190,19 @@ impl<'a, 's> FnResolver<'a, 's> {
         let VT::Rec(record) = self.coll.lists[want_li] else {
             return value;
         };
-        if self.coll.lists[src_li] != VT::Dyn {
-            return value;
+        let src_elem = self.coll.lists[src_li];
+        match src_elem {
+            VT::Dyn => {}
+            VT::Rec(source) if source != record
+                && self.records[record].fields.iter().all(|field| {
+                    self.records[source].fields.iter().any(|candidate| {
+                        candidate.name == field.name && candidate.vt == field.vt
+                    })
+                }) => {}
+            _ => return value,
         }
         let span = value.span;
-        self.convert_list_elements(value, VT::Dyn, want_li, Some(record), span)
+        self.convert_list_elements(value, src_elem, want_li, Some(record), span)
     }
 
     fn convert_list_elements(
@@ -14228,7 +14236,27 @@ impl<'a, 's> FnResolver<'a, 's> {
         let read_index = || expr(VT::I32, RExprKind::ReadLocal(index));
         let read_conv = || expr(VT::List(want_li), RExprKind::ReadLocal(conv));
         let mut body = Vec::new();
-        let element = if let Some(record) = record {
+        let element = if let (Some(record), VT::Rec(source)) = (record, src_elem) {
+            let fields = self.records[record].fields.iter().map(|field| {
+                let index = self.records[source].fields.iter().position(|candidate| candidate.name == field.name)
+                    .expect("widget property checks the row shape before conversion");
+                let path = vec![(source, index)];
+                let list = Box::new(src.clone());
+                let index = Box::new(read_index());
+                let value = if field.vt == VT::StrOwned {
+                    Self::clone_text_element(expr(field.vt, RExprKind::ElemView { list, index, path }))
+                } else {
+                    let value = expr(field.vt, RExprKind::ListFieldGet { list, index, path });
+                    if self.vt_is_coll_owned(field.vt) {
+                        self.clone_collection_value(value)
+                    } else {
+                        value
+                    }
+                };
+                (field.name.clone(), value)
+            }).collect();
+            expr(VT::Rec(record), RExprKind::CtorNamed { rec: record, fields })
+        } else if let Some(record) = record {
             let element = expr(
                 VT::Dyn,
                 RExprKind::ListGet {
@@ -14323,12 +14351,29 @@ impl<'a, 's> FnResolver<'a, 's> {
         )
     }
 
-    fn clone_collection_value(&self, value: ResolvedExpr) -> ResolvedExpr {        ResolvedExpr {
+    fn clone_collection_value(&self, value: ResolvedExpr) -> ResolvedExpr {
+        ResolvedExpr {
             span: value.span,
             vt: value.vt,
             kind: RExprKind::OwnedClone {
                 operand: Box::new(value),
             },
+        }
+    }
+
+    // A value taken from a synthesized widget state slot must leave the
+    // slot available for later handler reads and state writeback.
+    fn snapshot_age_state_read(&self, value: ResolvedExpr) -> ResolvedExpr {
+        if !self.is_checked_age_execution()
+            || !matches!(&value.kind, RExprKind::ReadLocal(local)
+                if self.locals.get(local.0).is_some_and(|def| def.name.starts_with("__age_s_")))
+        {
+            return value;
+        }
+        match value.vt {
+            VT::List(_) => self.clone_collection_value(value),
+            VT::StrOwned => Self::clone_owned_text(value),
+            _ => value,
         }
     }
 
@@ -15497,7 +15542,11 @@ impl<'a, 's> FnResolver<'a, 's> {
     }
 
     fn check_push_value(&mut self, elem: &VT, value: &mut ResolvedExpr, span: Span) {
-        let _ = span;
+        if self.coll.age_package && matches!(value.vt, VT::StrOwned | VT::List(_)) {
+            let placeholder = instances::pending_expression(value.span);
+            let original = std::mem::replace(value, placeholder);
+            *value = self.snapshot_age_state_read(original);
+        }
         // PLAN-962: storing a whole-element view would alias an owned
         // element into another container.
         self.reject_elem_view_use(value, "the stored value");
@@ -15514,6 +15563,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         match &value.kind {
             RExprKind::Move { .. } => {}
+            RExprKind::OwnedClone { .. } if self.coll.age_package => {}
             RExprKind::RecordClone { .. } if self.coll.age_package => {}
             // An ordinary call returning the exact nominal record creates an
             // owned result slot. The list can take that temporary directly.
@@ -24369,28 +24419,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                     Some(i)
                 };
                 if let Some(pos) = pos.filter(|&p| p < sig.params.len()) {
-                    // A materialized AGE state read is a snapshot. The original
-                    // state cell must remain available to subsequent readers.
-                    let age_state_read = matches!(&a.value.kind, RExprKind::ReadLocal(local)
-                        if self.locals.get(local.0).is_some_and(|def| def.name.starts_with("__age_s_")));
-                    if self.is_checked_age_execution()
-                        && !a.moved
-                        && age_state_read
-                        && sig.params[pos] == VT::StrOwned
-                        && a.value.vt == VT::StrOwned
-                    {
-                        a.value = ResolvedExpr {
-                            span: a.value.span,
-                            vt: VT::StrOwned,
-                            kind: RExprKind::Method {
-                                recv: Box::new(a.value.clone()),
-                                method: BuiltinMethod::Clone,
-                                to: None,
-                                args: Vec::new(),
-                            },
-                        };
-                    }
                     let want = sig.params[pos];
+                    if !a.moved && a.value.vt == want && matches!(want, VT::List(_) | VT::StrOwned) {
+                        let placeholder = instances::pending_expression(a.value.span);
+                        let value = std::mem::replace(&mut a.value, placeholder);
+                        a.value = self.snapshot_age_state_read(value);
+                    }
                     if self.coll.age_package && !a.moved && Self::is_whole_elem_view(&a.value)
                     {
                         let actual = a.value.vt;

@@ -445,7 +445,7 @@ impl ChildrenProgram {
             position: Vec::new(),
             remaining: limits.max_slot_bytes,
         };
-        draw.items(self.root, &Vec::new(), &mut items)?;
+        draw.items(self.root, &Vec::new(), &mut items, None)?;
         session.snapshot.install_saved_global_cells(&scratch)?;
         Ok((items, draw.next))
     }
@@ -571,12 +571,20 @@ struct Draw<'a> {
     remaining: usize,
 }
 
+struct SuppliedSlot<'a> {
+    owner: usize,
+    parent: &'a MountPath,
+    items: Vec<WidgetViewItem>,
+    outer: Option<&'a SuppliedSlot<'a>>,
+}
+
 impl Draw<'_> {
     fn items(
         &mut self,
         owner: usize,
         parent: &MountPath,
         items: &mut [WidgetViewItem],
+        supplied_slot: Option<&SuppliedSlot<'_>>,
     ) -> Result<(), String> {
         let mut occurrences = BTreeMap::new();
         for (index, item) in items.iter_mut().enumerate() {
@@ -591,20 +599,25 @@ impl Draw<'_> {
             self.path.push((element.site, key));
             self.position.push(index);
             let site_key = (owner, element.site);
-            if let Some(site) = self.program.sites.get(&site_key) {
-                if !element.children.is_empty() {
-                    return Err("ace.desktop.widget-view: unexpected widget slot content".into());
-                }
+            if let Some(slot) = supplied_slot.filter(|_| element.tag == "slot") {
+                element.children = slot.items.clone();
+                element.projected_slot = true;
+                self.items(slot.owner, slot.parent, &mut element.children, slot.outer)?;
+            } else if let Some(site) = self.program.sites.get(&site_key) {
                 if !self.active.insert(site.node) {
                     return Err("ace.desktop.widget-view: recursive widget composition".into());
                 }
                 let path = self.path.clone();
+                let provided = SuppliedSlot {
+                    owner, parent, items: std::mem::take(&mut element.children), outer: supplied_slot,
+                };
+                let slot = (!provided.items.is_empty()).then_some(&provided);
                 element.children =
                     self.child(site_key, site, &path, parent, &element.properties)?;
-                self.items(site.node, &path, &mut element.children)?;
+                self.items(site.node, &path, &mut element.children, slot)?;
                 self.active.remove(&site.node);
             } else {
-                self.items(owner, parent, &mut element.children)?;
+                self.items(owner, parent, &mut element.children, supplied_slot)?;
             }
             self.position.pop();
             self.path.pop();
