@@ -89,6 +89,9 @@ mod plan981_age_package_modules;
 // PLAN-118（用户裁定①）：显式空参数 handler + 包模块 fn 范围循环两件表面。
 #[path = "cases/plan118_package_surface.rs"]
 mod plan118_package_surface;
+// PLAN-116（U05 020 真语料）：handler 体裸 `return` 早退（守卫臂形）。
+#[path = "cases/plan116_handler_return.rs"]
+mod plan116_handler_return;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
