@@ -101,6 +101,9 @@ mod plan116_view_event_arg;
 // PLAN-116（U05 030 真语料）：视图条件与包面回调实参解析。
 #[path = "cases/plan116_view_if_cond.rs"]
 mod plan116_view_if_cond;
+// PLAN-116（U05 030 真语料）：`use.web component` 导入与宿主元素准入。
+#[path = "cases/plan116_web_component.rs"]
+mod plan116_web_component;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]

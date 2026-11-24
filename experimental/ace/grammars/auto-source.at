@@ -383,6 +383,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             //前门（aggregates py 训练面；lang 叶必须恰为 py，点路径与成员
             //清单在投影/解析期校验）。
             alt(profiles: [aggregates, auto, auto-packages]) { use-py-item() {} }
+            // PLAN-116（U05 030 真语料）：`use.web component <Name> from "<path>"`——
+            //手写 Vue 组件导入（030 `file_picker.vue`）。AGE/AV 面**不渲染** web
+            //组件：030 自带的设计就是"size: 0 占位、onready 不触发、
+            //local_pick_ready 恒 false 的诚实降级"，故本面只记录名字与来源。
+            alt(profiles: [age-package]) { age-use-web-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-rs-item() {} }
             alt(profiles: [text-record, age-h0, age-component, age-package, config-document, aggregates, auto, auto-packages]) { use-c-item() {} }
             // PLAN-980：`use themes.themes: Auto, Solarized` 模块成员导入
@@ -2151,6 +2156,17 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             colon() {}
             ident(field: "head") {}
             many { age-use-sym-tail() {} }
+        }
+        // PLAN-116（U05 030 真语料）：web 组件导入形。`kind`/`decl` 的具体拼写
+        //（`web` / `component`）在投影期校验：不是这两个词就具名拒。
+        age-use-web-item(profiles: [age-package], expect: "a `use.web component <Name> from \"<path>\"` import") {
+            r-use(field: "kw") {}
+            dot(same-line: true) {}
+            ident(field: "kind") {}
+            ident(field: "decl") {}
+            ident(field: "name") {}
+            name(of: "age-package-import-from", field: "source") {}
+            str-lit(field: "path") {}
         }
         age-use-sym-tail(profiles: [age-package, auto-packages]) {
             comma() {}
