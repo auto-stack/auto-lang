@@ -591,6 +591,7 @@ T-01 冻结验收分母。T-02–05 按实际输入签收，T-06/07 最终复验
 T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 → T-12 parser → T-13 checker（可与 T-12 并行）→ T-14 HIR → T-15 MIR/ABC → T-16 std 闭包 → T-17 全树门；其证据随 T-08 汇总、T-09 独立复审、T-10 落主交接，供 PLAN-1054 重绑 S 身份续跑 T-02..T-09 消费。
 
 ## 9. 复审记录
+- 2026-11-24 stage: work | PLAN-1068 | r26 | **用户裁定落地**：collections 线代切片 1（worktree `eaca331f5`） | outcome: pass（增量；T-16 未关闭） | **列表值进入 AAC base HIR**：列表类型作为标记行搭在记录表上（值类型准入自动放行，字段链/实参借用等 4 处按“真记录”排除），`List<T>.new()` → `LIST_NEW`(0x1D)、`xs.len()` → `LIST_LEN`(0x1E)；模块含列表类型时 base 编码器写**版本 3 / profile 4（collections 代）且不带 HOST 段**（`carries_host_section` 只含 Owned/Closures/HostConsole），类型索引按行宽累加（记录 2、列表 1），列表行追加在记录行之后 | 证据：`aac1050_mir` **16/16**（新增：`new`+`len`=0；列表传给被调函数再读长度=7，断言头为 3/4 并以 collections schema 准入）；全量 **133/138**（5 红=2 bridge 环境 + 3 基线既知）；固定组 **50/51**（`corpus_text` 隔离复放 PASS 5.2s）；std/list 首拒绝点由 `remove`(922..930) 推进到 for-in 循环(912..935) | 余量：切片 2 for-in → 索引循环（需在 HIR 块表合成长度缓存/计数器/分支/`LIST_GET`）；切片 3 `List.remove` → `LIST_REMOVE`；切片 4 `Option`（`Some`/`None`）；另 `.push()` 在 checker 未定型（语句级调用） | next: work（切片 2）
 
 - 2026-11-24 stage: work | PLAN-1068 | r25 | T-16 checker 链式 `.len()` + json trap 刻画（worktree `84b42229e`） | outcome: pass（增量；T-16 未关闭） | `f().len()`/`x.slice(..).len()`/`x.clone().len()` 定型并执行 | 证据：`aac1050_mir` **15/15**；全量 **132/137**（5 红=2 bridge 环境 + 3 基线既知）；固定组 **50/51**（`corpus_text` 隔离复放 PASS 5.0s）；std 表不变 3/8 | blockers: 宿主三模块分期；`list` 的 Option/remove HIR；`json` 规模相关驱动 trap（存量，未定位） | next: work（T-16 余量 → T-17）
 
