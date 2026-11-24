@@ -1180,6 +1180,37 @@ fn store_call_parts(call: &Expr) -> Option<(String, Vec<Expr>)> {
     }
 }
 
+/// `<Store>.<Msg>(args)` 调用语句归一成 `store.<Msg>(args)`：只认接收者是**本 store
+/// 名字**的裸标识符，其它接收者（局部量、别的 store、未知名字）原样保留。
+fn normalize_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str) {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Call { call, .. } => {
+                if let ExprKind::MethodCall { recv, .. } = &mut call.kind {
+                    if matches!(&recv.kind, ExprKind::Var(v) if v.name == store) {
+                        let span = recv.span;
+                        recv.kind = ExprKind::Var(Ident { name: "store".to_string(), span });
+                    }
+                }
+            }
+            ComponentStmt::If { then, els, .. } => {
+                normalize_qualified_store_calls(then, store);
+                if let Some(els) = els {
+                    normalize_qualified_store_calls(els, store);
+                }
+            }
+            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                normalize_qualified_store_calls(body, store);
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                normalize_qualified_store_calls(body, store);
+                normalize_qualified_store_calls(catch, store);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// 把 store handler 的形参替换成调用实参（只换 `Var(param)`）。
 fn subst_params_expr(e: &mut Expr, subs: &[(String, Expr)]) {
     match &mut e.kind {
@@ -1568,6 +1599,15 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         )]);
     }
     let mut store = node.stores.remove(0);
+    // PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**
+    // `PlayerStore.SelectIndex(0)`（以及消费方直接写 store 名的 `AuthStore.Init()`）
+    // 与 `store.<Msg>(…)` 是同一件事——先把接收者归一成 `store`，让下方的调用展开
+    // 与 `body_foreign` 复位对两种拼写一致。此前只有后者被识别：限定形原样留在
+    // 调用方 handler 里，`body_foreign` 不复位，live 运行时因此拒为它铸过渡函数。
+    let store_name = store.name.name.clone();
+    for h in store.handlers.iter_mut().chain(node.handlers.iter_mut()) {
+        normalize_qualified_store_calls(&mut h.stmts, &store_name);
+    }
     // 字段映射：组件已有**同名字段** = 作者刻意镜像（016 App 的 dark_mode 镜像
     // store 同名状态）——直接复用该字段；否则加 `st_` 前缀新字段。前缀名相撞
     // 仍具名拒（不静默覆盖）。

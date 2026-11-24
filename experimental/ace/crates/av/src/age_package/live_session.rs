@@ -1010,6 +1010,105 @@ store CounterStore {
         assert!(separate.contains("root 0") && separate.contains("child 0 draft 0"), "{separate}");
     }
 
+    /// PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**
+    /// `PlayerStore.SelectIndex(0)`，经消费方的 `store.Load()` 展开后必须真的执行。
+    /// 此前只有 `store.<Msg>(…)` 一种拼写被识别：限定形原样留在调用方 handler 里，
+    /// 该 handler 一直带 `body_foreign`，live 运行时因此拒为它铸过渡函数。
+    #[test]
+    fn qualified_store_self_call_runs_through_the_live_transition() {
+        let store = r#"
+store PlayerStore {
+    model {
+        var count int = 0
+        var index int = -1
+    }
+    msg { SelectIndex(int) }
+    on {
+        .Load -> {
+            .count = .count + 1
+            if .count > 0 {
+                PlayerStore.SelectIndex(.count - 1)
+            }
+        }
+        .SelectIndex(i int) -> {
+            .index = i
+        }
+    }
+}
+"#;
+        for (name, call) in [
+            ("store.Load()", "store.Load()"),
+            ("PlayerStore.Load()", "PlayerStore.Load()"),
+        ] {
+            let input = |id: &str, source: &str| PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: id.into(),
+                source: source.into(),
+                provider: None,
+            };
+            let app = format!(
+                "use player_store: PlayerStore\n\
+                 widget App {{\n\
+                 \x20   msg {{ Init }}\n\
+                 \x20   model {{ var draft int = 0 }}\n\
+                 \x20   on {{ .Init -> {{ {call} }} }}\n\
+                 \x20   view {{ text f\"count ${{.store.count}} index ${{.store.index}}\" {{}} }}\n\
+                 }}\n"
+            );
+            let compiled = compile_age_package_widget_runtime(
+                &[input("main", &app), input("player_store", store)],
+                "app::main",
+                LegacyWidgetAlias::Accept,
+                &[PACKAGES_CAPABILITY.into()],
+            )
+            .unwrap_or_else(|diagnostics| panic!("{name}: the live runtime must compile: {diagnostics:?}"));
+            let program = WidgetProgram::prepare(&compiled, "app::main").unwrap();
+            let limits = ExecLimits::default();
+            // 打开即派发 `Init`；`Load` 体里的限定自调用必须随之执行，实参里的
+            // store 字段引用（`.count`）也要落到内联后的字段上。
+            let session = program.open(1, &limits).unwrap();
+            let view = session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap();
+            let view = format!("{view:?}");
+            assert!(view.contains("count 1 index 0"), "{name}: {view}");
+        }
+    }
+
+    /// 负控：接收者不是本 store 的名字时，调用语句原样保留——handler 仍属域外体，
+    /// live 运行时具名拒，不把未知调用静默吞掉。
+    #[test]
+    fn a_call_on_another_receiver_stays_outside_the_checked_domain() {
+        let input = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let app = r#"
+use player_store: PlayerStore
+widget App {
+    msg { Init }
+    model { var draft int = 0 }
+    on { .Init -> { OtherStore.Load() } }
+    view { text "x" {} }
+}
+"#;
+        let refused = compile_age_package_widget_runtime(
+            &[input("main", app), input("player_store", "store PlayerStore {\n    model { var count int = 0 }\n    msg { Load }\n    on { .Load -> { .count = .count + 1 } }\n}\n")],
+            "app::main",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .err()
+        .expect("a call on an unknown receiver must stay refused");
+        assert!(
+            refused.iter().any(|d| d.code == "source.age.widget-runtime-handler"
+                && d.message.contains("handler `Init`")),
+            "{refused:?}"
+        );
+    }
+
     #[test]
     fn todo_host_reply_matches_its_checked_channel_and_mount() {
         let input = PackageModuleInput {
