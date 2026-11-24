@@ -9555,7 +9555,11 @@ impl<'a, 's> FnResolver<'a, 's> {
             return None;
         }
         let dotted = super::json_ops::dotted(&id.name, &name.name);
-        if !super::json_ops::is_callee(&dotted) {
+        // PLAN-116（U05 020 真语料）：VM 方言的 `json.to_value(x)` 把值带进 json
+        // 值域（Obj → Value）。受检面的入域就是既有的 Dyn coerce——值已在域内时是
+        // 恒等，所以不新增原语或符号，直接返回入域后的实参。
+        let to_value = dotted == "json.to_value";
+        if !super::json_ops::is_callee(&dotted) && !to_value {
             self.bind_err(
                 "source.json-unsupported",
                 format!(
@@ -9591,6 +9595,28 @@ impl<'a, 's> FnResolver<'a, 's> {
                 _ => unreachable!("positional checked above"),
             };
             rargs.push(self.expr_iterative(x));
+        }
+        if to_value {
+            // 只收一个值实参；入域沿用 stringify 实参的那条 coerce。
+            if let [value] = rargs.as_slice() {
+                let mut value = if value.vt == VT::Dyn {
+                    value.clone()
+                } else {
+                    Self::coerce_dynamic(value.clone(), VT::Dyn)
+                };
+                value.span = e.span;
+                return Some(value);
+            }
+            self.bind_err(
+                "source.json-argument",
+                format!("json value primitive `{dotted}` takes exactly one value argument"),
+                e.span,
+            );
+            return Some(ResolvedExpr {
+                span: e.span,
+                vt: VT::Dyn,
+                kind: RExprKind::Unit,
+            });
         }
         // Prefer the original argument types. Pack only arguments whose
         // declared parameter is dynamic; text keys retain their text type.

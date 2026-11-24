@@ -119,6 +119,9 @@ mod plan116_helper_fn;
 // PLAN-116（U05 020 真语料）：`text { "<label>" }` 文本叶简写。
 #[path = "cases/plan116_text_literal_body.rs"]
 mod plan116_text_literal_body;
+// PLAN-116（U05 020 真语料）：VM 方言 `json.to_value(x)` = 值入 json 值域。
+#[path = "cases/plan116_json_to_value.rs"]
+mod plan116_json_to_value;
 #[path = "cases/plan981_age_ref.rs"]
 mod plan981_age_ref;
 #[path = "cases/plan981_age_resources.rs"]
