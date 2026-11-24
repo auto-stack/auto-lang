@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: goal | PLAN-1054 r9 | round: 14 续 | status: executing | 1068 `2885c22bef6d53e7ad2d46b537fe0cf0a57d9618` 接入显式 Windows 选支。`gen-next` 将 `main` 置于编译器要求的 source id 0。原始三模块工程产 310 B ABC，独立 AV 返回 42（4 步）。完整 std 闭包单独运行到 `ERROR bind.unresolved 5 3724..3735`，对应 `std/file` 的 `mem_read_u8`。新一轮全树 `sys-gen1-r1` → `sys-gen2-r1` 使用 1800 s runner 窗。Gen1 固定组准备遇到正在运行的 `gen-next.exe` 拒绝替换，待进程退出后重备对应身份。
+
 - 2026-11-25 stage: goal | plan_id: PLAN-1054 | plan_revision: r9 | round: 14 | from: work | to: work | status: executing | outcome: progress（Gen1 对 S 的全树解析越过原 `source.syntax 11 71523..71542`，T-02/T-10 未闭） | worktree: D:/autostack/.wt/lang-1068/auto-lang | source fix: `e46d6076ecdb81cd801f5114c4e077bc8af5faec`。
   - 在搭接 worktree 用 contextual `|` 的冷路径实现准备 Gen1，随后运行 `gen-next <parent-prep-dir> <child-output-dir> 900`。冻结输入为 85 模块、1,706,869 B，项目物化到报告约 534.157 s。Gen1 编译器 SHA-256 `7840dd8ef205f65a06372379d83949b1f22cd00b0e0a11040e7a57cfdb887ee8`，启动程序 SHA-256 `0c85c6d5d3262d417353b254f1bfe111f6371b4fe77e42301ffc21b5b9bbac8e`。实验先于该提交的增量收尾，身份以产物与物化源码为据。
   - 退出 1（`gen-next.refused`），报告 SHA-256 `68a3db38bb9fcc000a9024cc5785b385e163da8e35477fcccf40e580f144feb6`。`aac.pending-work/1` 六项均为 `PENDING 2`，对应 `std/env` 338..824、`std/file` 713..2561、`std/path` 73..221、`std/process` 720..1554、`std/rand` 659..957、`std/time` 218..518 中的 `#in sys is current`。报告和输入位于 `D:/autostack/plan-artifacts/plan-1054/contextual-pipe-gen2-r1/`。未产 ABC，Gen2/Gen3、G2 与独立认证继续未验；1068 T-16/T-17 处理目标平台分支准入。

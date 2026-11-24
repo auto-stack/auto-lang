@@ -592,6 +592,11 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | task_ids: T-16, T-17 | branch: plan-1068-dev | commit: `2885c22bef6d53e7ad2d46b537fe0cf0a57d9618` | progress: 所有分支先经语法校验，再按显式 `sys.current` 目标选简单导入。投影用同宽空白保留字节位置和换行，引用绑定及事实继续使用原源码。`gen-next` 显式传入 Windows 目标，把 `main` 放在 source id 0。缺目标和重复选臂保原位诊断。三模块工程产生 310 B ABC，独立 AV 执行 `I32(42)`、4 步。六个真实 std 模块的未定目标对照复现六项 PENDING，目标版已进入绑定；完整 std 单独车道停 `ERROR bind.unresolved 5 3724..3735`（`std/file` 的 `mem_read_u8` 调用点）。证据位于 `contextual-pipe/sys-target-probe/`、`sys-stdlib-six/`、`sys-stdlib-all/`。
+  - `aac1050_mir` 36/36（36.04 s），`semantic_conformance` 71/72（81.59 s）。存量失败 `rejects_wrong_return_and_conflicting_branch_types` 在 `858e905a4`、`af3ccfc9f`、`2885c22be` 三个驱动重放均为 `ERROR type.unresolved 0 23..48`。CST 确认常规条件值在共享语法里落到 `age-if-expr`。checker 接通该形态后原测试独立重放通过（1.01 s），完整段随平台签名切片复核。
+
+- 2026-11-25 stage: work | PLAN-1068 r12 | task_ids: T-17 | branch: plan-1068-dev | commit: `af3ccfc9f2037163b3a4ad143541abfa2947f6d8` | progress: `&`、`|`、`^` 从 source HIR 降为数值位算符，并以既有 ABC `BIN_NUM` 携带真实整数 lane。纯数值和含文本的输出 HIR 使用既有 numeric / aggregates 身份。独立 AV 验证执行的三个样本分别返回 44、42、43，覆盖组合 `i32`、`u32` 及 owned 文本取长参与位算。两个新增用例 3.33 s，`aac1050_mir` 串行 36/36，37.10 s，零排除。语义驱动 SHA-256 `1e0d191dba8626b17911b78cefed011e77c81ad1cc641307eb6eea7bef4f5146` ，对应 `contextual-pipe/bitwise-semantic-r2/aac1047-driver.exe`。Gen2 实测下一关仍为平台编译期分支。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | task_ids: T-16, T-17 | branch: plan-1068-dev | commit: `e46d6076ecdb81cd801f5114c4e077bc8af5faec` | progress: Rust 参考 parser 与 Auto parser 在普通词法流上按 AGE 原文槽位请求重扫，保持同一 `aac` profile 的 `|`、`||` 和 AGE 原文；普通 `text` 标识符无特殊词法规则。混合文件的 CRLF、未闭合引号、嵌套视图与 UTF-8 原文字节通过 CST 对照。普通按位表达式编辑仍使用局部重扫和声明复用，涉及 AGE 原文槽位的扫描回退记录具名原因。冷重扫复用现有工作额度限制累计重扫字节。
   - `cargo t ace-syntax` 163/163，`NEXTEST_TEST_THREADS=1 cargo t ace-aac-syntax` 53/53，均零排除。前一版并行组 51/52，唯一 `aac1046_corpus_text` 触发宿主运行超时，原驱动隔离重放 6.60 s 通过。Auto 冷热两个新增对照合计 2.43 s。证据目录 `D:/autostack/plan-artifacts/plan-1068/contextual-pipe/`。
   - 真实 Gen1→S 在 85 模块输入上越过原语法拒绝，停在 `std/env`、`std/file`、`std/path`、`std/process`、`std/rand`、`std/time` 的 `#in sys is current` 六项 `PENDING 2`。完整身份与字节位置见 PLAN-1054 §9 round 14。最小 `return 40 | 2` 独立停在 `hir.unsupported 0 16..29`，已进入下一处整数位算符降级施工。T-16/T-17 保持进行中。
