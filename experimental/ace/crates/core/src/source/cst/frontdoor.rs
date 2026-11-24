@@ -1421,7 +1421,14 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         // Bracket-annotated component lists are internal to the
                         // view and handlers. Explicit package List types also have
                         // checked state functions for view expressions and loops.
-                        if f.ty.trim_start().starts_with('[') {
+                        //
+                        // PLAN-116（U05 030 `playlist.at`）：**动态**列表拼写
+                        // `[]T`（`var groups []str = []`）与 `List<T>` 同值域，
+                        // 同样需要一条视图可调的具名访问器——否则子 widget 的
+                        // live_view（`evaluate_widget_view` 只传 inputs）在
+                        // `for g in .groups` 处无通道可调。定长 `[N]T` 仍不发。
+                        let ty_text = f.ty.trim_start();
+                        if ty_text.starts_with('[') && !ty_text.starts_with("[]") {
                             continue;
                         }
                         let mut stmts = match crate::source::age_component::instance_stmts(

@@ -61,14 +61,11 @@ fn widget_with(list_ty: &str) -> String {
 }
 
 #[test]
-fn p116_bracket_list_field_is_a_named_gap() {
-    // R-12（未闭合）：`[]str` 字段的视图循环观察仍被具名拒绝。
+fn p116_bracket_list_field_is_observable_in_a_view() {
+    // R-12（2026-11-24 闭合）：`[]T` 字段有具名状态访问器，视图循环可直接观察。
     let units = [unit("main", &widget_with("[]str"))];
-    let refused = compile(&units).expect_err("a `[]str` view loop is still a named gap (R-12)");
-    assert!(
-        refused.contains("package view cannot observe bracket list model field"),
-        "expected the pinned bracket-list rejection, got {refused}"
-    );
+    compile(&units)
+        .unwrap_or_else(|e| panic!("`[]str` view loop must be observable now: {e}"));
 }
 
 #[test]

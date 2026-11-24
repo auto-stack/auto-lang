@@ -5715,7 +5715,11 @@ impl<'a> FieldBinding<'a> {
                 field_type(field) == Some(TypeWord::StrOwned),
             ));
         }
-        if field.ty.trim_start().starts_with('[') {
+        // PLAN-116（U05 030 真语料）：**动态**列表 `[]T` 有具名访问器（包前门按
+        // 与内建类型同一个 `__age_state_*` 名字通道发，返回列表本身），故视图
+        // 循环可直接观察；定长数组 `[N]T` 无访问器，保持具名拒。
+        let ty_text = field.ty.trim_start();
+        if ty_text.starts_with('[') && !ty_text.starts_with("[]") {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
                 format!("package view cannot observe bracket list model field `{}`", field.name),
@@ -6095,7 +6099,18 @@ pub(crate) fn model_type(
     package_lists: bool,
 ) -> Result<TypeAnn, Vec<Diagnostic>> {
     let span = field.ty_span;
+    // PLAN-116（U05 030 `playlist.at`）：**动态列表拼写 + 空字面量初值**
+    //（`var groups []str = []`）的字段，元素型取包面的动态缺省（裸 `List` →
+    // `List(Dyn)`）——与 `var x = []` 字面量推出的元素型一致。否则声明型
+    // `List<T>` 会与空字面量推出的 `List(Dyn)` 在模型构造与视图循环处冲突
+    //（`expected list, found list`）。非空字面量仍按声明型。
+    let empty_dynamic_list = field.ty.trim_start().starts_with("[]")
+        && matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
     let kind = field_type(field).map(TypeRef::Builtin)
+        .or_else(|| empty_dynamic_list.then(|| TypeRef::Record(Ident {
+            name: "List".to_string(),
+            span,
+        })))
         .or_else(|| (package_lists || field.ty.trim() == "List").then(|| model_list_type(field)).flatten())
         .or_else(|| field_ann(field).map(|ty| ty.kind))
         .ok_or_else(|| vec![text_diag(
