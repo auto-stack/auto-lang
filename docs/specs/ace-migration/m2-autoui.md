@@ -817,3 +817,13 @@ Store 改动并回同一根。独立挂载各持有一份 AV 模型。绑定或�
 受信宿主的 `service:todo` 回传绑定进入受检 handler。字段、类型、挂载与
 绑定匹配后才执行，普通 widget 输入无法调用这个完成入口。已验真实 013 的两组件
 共享、动态列表和 typed 完成，细节见 [ASE 原生 Todo 与本地持久化](../ase/native-todo-persistence.md)。
+
+## 028 Launcher 与 CommandPalette（AutoUI PLAN-122）
+
+028 通过包导入装配 096 CommandPalette 和两个原辅助模块。AV/Iced 与 A2Vue 消费同一受检包描述。列表重排时使用声明的键关联组件实例与动作。传入的分类和网格控件保持 Launcher 的消息归属，CommandPalette 在当前挂载内处理输入、方向键、确认和关闭。
+
+Iced 在可编辑输入进入活动视图时处理 Launcher 的聚焦请求，通过输入控件已注册的按键通道派发上下键和提交。Escape 由活动模态收到，显式禁止外部关闭的模态隔离外部点击。受检网格消费声明的列数和像素间距。
+
+A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可取回原有焦点。浏览器的静态图标按名称导入，动态名称从本地图标目录解析。已检查的包入口可把旧字面量存储键接到浏览器宿主的存储绑定，Launcher 在初始化业务模型前恢复最近使用项。
+
+独立模式的 palette 将确认请求交给 Launcher 校验实例、会话和结果版本。宿主缺席时，组件显示 Launcher 返回的拒绝信息并返回编辑。成功的网格动作写出原 `__desktop_cmd` 请求格式。关闭和重挂载以当前实例处理后续事件。可复跑入口为 `ace_node_desktop_window --source src/front/app.at` 和启用 `AUTO_UI_ACE_VUE=1` 的 `auto build --render vue --gen-only`。
