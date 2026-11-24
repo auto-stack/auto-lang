@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-06 第八次整树与标准库切片 | 使用 1068 `9873e8e76` 加原生 `47cb73caf` 对应源码的 `record-clone-gen1-r1`，boot exit 1957214666。当前 `cargo t ace-aac-gen1` 11/11（4.895 s，`run-5ffxch4o/results.json`），新增两例实际 Gen1 ABC→COFF→PE。已启动 `record-clone-gen2-r1`，终态待验。另以同改动的语义驱动编原 Windows 标准库闭包 19 模块、186,400 B，138.861 s。已通过定型，首个 HIR 拒绝 `ERROR hir.unsupported 15 19280..19308` 对应 `std/sysplat_win.at:699 proc_cmdline_w16(reg, 32768)`。驱动进程 0，无 ABC，材料 `record-clone-std-closure-r1/`。
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 原生页读取与文本复制复验 | 原样 `paged.at` 子工程由 `nested-places-gen1-r1` 编出 66,622 B ABC，独立 AV 42（271 步）。固定 ABC、桥和输入，仅重链更正 `PLACE_GET` 引用计数的运行库，原 PE exit 70（`MN-COLL-TRAP code=23`），新 PE exit 42（分配/释放 2/2）。同源真实 Gen1 的文本递归探针独立 AV 42、原 PE exit 70，收窄到原生 `StrToOwned` 将借用 cell 等同标量复制。原生使用真实文本副本后，递归探针和转义子工程的原 ABC 经实际桥重新生成 COFF/PE，均 exit 42（分配/释放 12/12、33/33），两者 `live=0`、`invalid=0`，分页正例继续 42。递归 ABC SHA-256 `9a8e75235d51fed0488ce57c287ea3b15f2d333dabd55db4f1f3aea0d8b7998d`，新桥 `853321e1ccb4e239eba9d865b9b4c4edf7bcad93772c05d000c02238da3e47f5`，运行库 `7a17d304898cf57b592ffaf72c17f197f7b73b86710317e228cb5b2e1c4e07be`。材料 `native-owned-text-fix-r1/`。此处以原 ABC 分离后端行为，未产整树 Gen2。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第七次整树终态 | `owned-elements-gen2-r2` 真实 Gen1 编 86 模块、1,771,488 B，壁钟 1,155.024 s、exit 1。越过 `core_hir.at` 两处 `List<Str>.push`，首拒 `ERROR type.unresolved 62 11135..11157` 对应 `std/process.at:352` 的 `acc + st.value.clone()`。报告 SHA-256 `c14c96cd154a5582e232f2992f8dace94333eaf2e271cf62ef6d1b464d56175f`。提取的单文件最小样本复现 `ERROR type.unresolved 0 136..158`（`record-clone-before-r1`）。未产 ABC/Gen2。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 页表读取子工程 | 1068 `688d3d483` 产原样函数转义子工程 73,364 B ABC，独立 AV 返回 42（3,980 步）。真实 1051 对象服务产 51 个 COFF 函数对象（240,491 B），链接后 Windows PE exit 70，实际 `MN-COLL-TRAP code=23`，待排查运行时。该产物来自语义驱动，不充 Gen1。该修订的真实 Gen1 `nested-places-gen1-r1` boot exit 1957214666，编译器 SHA-256 `9bcd374766e8bb02766098ad90af346e28838304fadbd7939c2bbe6571b062e3`，编出的缩小页读取工程 66,872 B ABC 经真实桥和 PE 执行返回 42。材料 `nested-places-native-semantic-r1/`、`nested-places-gen1-minimal-r1/`。

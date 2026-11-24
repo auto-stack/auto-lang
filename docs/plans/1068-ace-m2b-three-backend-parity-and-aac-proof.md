@@ -592,6 +592,10 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `47cb73caf` 在实际 collections 运行库为 `PLACE_GET` 取得独立引用，`StrToOwned` 复用文本节点复制并创建独立 owner。原 Gen1 ABC 不改，旧/新运行库对照在分页、文本递归实测纠正 native trap；完整转义文本子工程亦 exit 42。真实 Gen1 固定组新增两条跨帧 NativeCollections 反例后 11/11。字段克隆同源语义组 `semantic_conformance` 73/73（85.82 s）。平台调用首 HIR 拒及产物身份见 PLAN-1054 §9。
+
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-16/T-17 | `9873e8e76` 保留 `st.value.clone()` 的实际字段投影，MIR 先取字段视图，再复制独立文本并结束临时借用。托管字段的记录按传递资源分类使用 MOVE。表达式和条件中重复读取同一字段均能在独立 AV 正确运行，显式多余实参报 `type.argument`。`aac1050_mir` 50/50（48.79 s）。首两版先后暴露 `hir.type`（函数型 postfix 行未降字段）和 `mir.copy-owned`（记录绑定还用 COPY），均经原探针复验。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `688d3d483` 把内层列表读取接在已注册的 `LIST_PLACE` / `PLACE_GET`，按实际 list element 编 `TY_PLACE` 和临时槽；原复制元素读取保持原 opcode。对同一个外层列表的可见更新独立 AV 返回 42，越界得 `ListIndex`。`aac1050_mir` 49/49（49.06 s），`semantic_conformance` 73/73（89.24 s）。转义文本子工程的现行 AAC 原始 ABC 经独立 AV 返回 42（3,980 步），同工程原生执行仍在运行库报具名拒绝。材料 `contextual-pipe/quote-atom-text-places-r1/`、PLAN-1054 §9。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `aa6938b78` 为带文本的 owned ABC 声明 `ac.runtime.text.v1`，AV 真实解码和执行兼容。`aac1050_mir` 48/48（49.67 s）。`40ecdc4ba` 由真实桥回包选文本/集合运行库并保留逐项错误，原样 CL 文本两例真实 PE 恢复匹配；矩阵总项仍红，详情见 PLAN-1054 §9。首个实现写法的 `else if` 触发引导语法拒绝，改成嵌套 `if` 后才记录最终通过的语义组及原生结果。
