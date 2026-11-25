@@ -41,6 +41,8 @@ use children::{Children, ChildrenProgram};
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
+type BtreePayload = BTreeMap<String, (String, Vec<String>)>;
+
 pub struct WidgetProgram {
     mir: MirModule,
     codes: Vec<Arc<FunctionCode>>,
@@ -54,6 +56,8 @@ pub struct WidgetProgram {
     children: Option<ChildrenProgram>,
     /// PLAN-110：`input (value: .field)` 的受检回写入口，按（模型单元, 字段）索引。
     input_setters: BTreeMap<(u32, String), String>,
+    /// PLAN-110（Q8）：记录载荷的根消息 → （构造入口, 记录字段名，按声明序）。
+    payload_ctors: BtreePayload,
     uses_http: bool,
     fields: Vec<(String, String)>,
     model_cell: usize,
@@ -300,6 +304,45 @@ impl WidgetProgram {
                 .map(|name| find_function(&mir, name))
                 .collect::<Result<Vec<_>, _>>()?,
         );
+        // PLAN-110（Q8）：恰有一个标量字段记录作为载荷的根 handler。
+        let mut payload_ctors = BTreeMap::new();
+        let text_view = mir.intern_type(MirType::StrView);
+        let str_ty = mir.intern_type(MirType::Str);
+        for (message, entry) in &handlers {
+            let Some(index) = mir.funcs.iter().position(|function| &function.name == entry) else {
+                continue;
+            };
+            // 先把形状取成自有数据，再动 `mir`。
+            let shape = mir.sig_of(mir.funcs[index].sig).and_then(|signature| {
+                let [record] = signature.params.as_slice() else { return None };
+                let MirType::Record(layout) = &mir.types[*record as usize] else { return None };
+                let fields: Option<Vec<(&str, u32)>> = layout
+                    .fields
+                    .iter()
+                    .map(|field| match mir.types[field.ty as usize] {
+                        MirType::Str => Some((field.name.as_str(), text_view)),
+                        MirType::I32 | MirType::Bool | MirType::F32 => Some((field.name.as_str(), field.ty)),
+                        _ => None,
+                    })
+                    .collect();
+                Some((*record, signature.result, fields?))
+            });
+            let Some((record, result, fields)) = shape else { continue };
+            let names: Vec<String> = fields.iter().map(|(name, _)| (*name).to_owned()).collect();
+            let params: Vec<u32> = fields.iter().map(|(_, ty)| *ty).collect();
+            let owned_text: Vec<bool> = fields
+                .iter()
+                .map(|(_, ty)| mir.types[*ty as usize] == MirType::StrView)
+                .collect();
+            let ctor = add_payload_ctor(&mut mir, index, record, &params, &owned_text, str_ty, result)?;
+            payload_ctors.insert(message.clone(), (ctor, names));
+        }
+        entries.extend(
+            payload_ctors
+                .values()
+                .map(|(ctor, _)| find_function(&mir, ctor))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
         live_view::retain_closures(&mut mir, &entries)?;
         let uses_http = mir.funcs.iter().flat_map(|function| &function.blocks)
             .flat_map(|block| &block.instrs)
@@ -342,6 +385,7 @@ impl WidgetProgram {
             child_views,
             children,
             input_setters: program_input_setters,
+            payload_ctors,
             uses_http,
             fields: root.fields.clone(),
             model_cell,
@@ -728,6 +772,37 @@ impl WidgetSession {
         self.queue_root_forwards.set(true);
     }
 
+    /// PLAN-110（Q8）：该根消息的记录载荷字段名（声明序）；无记录载荷入口时为 None。
+    pub fn payload_fields(&self, message: &str) -> Option<&[String]> {
+        self.program.payload_ctors.get(message).map(|(_, names)| names.as_slice())
+    }
+
+    /// PLAN-110（Q8）：以记录载荷派发根消息——字段值按 [`Self::payload_fields`] 的顺序。
+    pub fn dispatch_fields(
+        &self,
+        message: &str,
+        fields: &[ComponentFieldValue],
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let (ctor, names) = self
+                .program
+                .payload_ctors
+                .get(message)
+                .ok_or_else(|| format!("ace.desktop.widget-payload: `{message}` takes no record payload"))?;
+            if names.len() != fields.len() {
+                return Err(format!(
+                    "ace.desktop.widget-payload: `{message}` needs {} fields, got {}",
+                    names.len(),
+                    fields.len()
+                ));
+            }
+            self.apply_root_context(limits)?;
+            let args: Vec<_> = fields.iter().map(field_value_to_arg).collect();
+            self.execute(ctor, &args, limits).map(|_| ())
+        })
+    }
+
     /// PLAN-110：取走子→父转发进来的根消息（桥统一重放，HTTP 过渡走 worker）。
     pub fn take_root_forwards(&self) -> Vec<(String, Vec<ComponentFieldValue>)> {
         self.children.borrow_mut().take_root_forwards()
@@ -1093,6 +1168,62 @@ fn add_cell_call(
             instrs,
             term: Terminator::Return { value: returned },
         }],
+    });
+    Ok(name)
+}
+
+/// PLAN-110（Q8）：合成「记录载荷入口」——字段按声明序以入口合法形参
+/// （文本=借用 `str` 视图、其余标量）传入，在受检代码里构造记录并调用该
+/// handler 的会话入口。宿主因此能以记录载荷派发消息（SSE 事件的
+/// `NewMessage(Message)`、`Typing(TypingEvent)`）。
+fn add_payload_ctor(
+    mir: &mut MirModule,
+    entry: usize,
+    record_ty: u32,
+    params: &[u32],
+    owned_text: &[bool],
+    str_ty: u32,
+    result: u32,
+) -> Result<String, String> {
+    let name = format!("d_{AGE_PACKAGE_HIDDEN_PREFIX}session_payload_{}", mir.funcs.len());
+    let mut slots: Vec<MirSlot> = params
+        .iter()
+        .map(|&ty| MirSlot { kind: SlotKind::Param, ty, name: None })
+        .collect();
+    let mut operands = Vec::with_capacity(params.len());
+    let mut instrs = Vec::new();
+    for (index, (&ty, &owned)) in params.iter().zip(owned_text).enumerate() {
+        let source = index as u32;
+        if owned {
+            let dst = slots.len() as u32;
+            slots.push(MirSlot { kind: SlotKind::Temp, ty: str_ty, name: None });
+            instrs.push(MirInstr::StrToOwned { dst, view: source });
+            operands.push(dst);
+        } else {
+            operands.push(source);
+        }
+    }
+    let record = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: record_ty, name: None });
+    instrs.push(MirInstr::Aggregate { dst: record, record_ty, operands });
+    let output = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: result, name: None });
+    instrs.push(MirInstr::Call {
+        callee: CalleeRef::Func(entry as u32),
+        dst: output,
+        args: vec![record],
+    });
+    let sig = mir.intern_type(MirType::Fn(FnSig { params: params.to_vec(), result }));
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: name.clone(),
+        sig,
+        slots,
+        entry: 0,
+        source_snapshot: 0,
+        spans: Vec::new(),
+        env: None,
+        blocks: vec![MirBlock { instrs, term: Terminator::Return { value: output } }],
     });
     Ok(name)
 }
@@ -2005,4 +2136,75 @@ widget Child (on_send: msg) {
         assert!(rolled_back.contains("draft ") && !rolled_back.contains("draft hi"), "{rolled_back}");
         assert!(session.take_root_forwards().is_empty(), "an inline forward leaves nothing to replay");
     }
+    /// PLAN-110（Q8）：宿主以记录载荷派发根消息（SSE 的 `NewMessage(Message)`、
+    /// `Typing(TypingEvent)` 形）；字段按声明序，文本字段经受检的 owned 转换。
+    #[test]
+    fn plan110_host_dispatches_a_root_message_with_a_record_payload() {
+        let inputs = [PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: r#"
+type Note {
+    name str
+    count int
+    marked bool
 }
+widget App {
+    msg { Note(Note), Ping }
+    model {
+        var last str = ""
+        var hits int = 0
+        var seen bool = false
+    }
+    on {
+        .Note(evt) -> {
+            .last = evt.name
+            .hits = evt.count
+            .seen = evt.marked
+        }
+        .Ping -> { .hits = .hits + 100 }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            text f"hits ${.hits}" {}
+            if .seen { text "seen yes" {} } else { text "seen no" {} }
+        }
+    }
+}
+"#
+            .into(),
+            provider: None,
+        }];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        assert_eq!(session.payload_fields("Note"), Some(["name".to_string(), "count".to_string(), "marked".to_string()].as_slice()));
+        assert_eq!(session.payload_fields("Ping"), None, "a unit message has no record payload entry");
+
+        session
+            .dispatch_fields(
+                "Note",
+                &[ComponentFieldValue::Str("ann".into()), ComponentFieldValue::Int(3), ComponentFieldValue::Bool(true)],
+                &limits,
+            )
+            .unwrap();
+        let view = view(&session);
+        assert!(view.contains("last ann") && view.contains("hits 3") && view.contains("seen yes"), "{view}");
+
+        let short = session.dispatch_fields("Note", &[ComponentFieldValue::Str("x".into())], &limits);
+        assert!(short.as_ref().unwrap_err().contains("needs 3 fields, got 1"), "{short:?}");
+        let unit = session.dispatch_fields("Ping", &[], &limits);
+        assert!(unit.as_ref().unwrap_err().contains("takes no record payload"), "{unit:?}");
+        let unknown = session.dispatch_fields("Missing", &[], &limits);
+        assert!(unknown.as_ref().unwrap_err().contains("takes no record payload"), "{unknown:?}");
+    }
+}
+
