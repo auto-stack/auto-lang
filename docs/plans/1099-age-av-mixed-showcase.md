@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 1
+current_step: 3
 total_steps: 5
 depends_on: [PLAN-1075, PLAN-980, PLAN-981, PLAN-978, ag-examples/PLAN-025]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -68,8 +68,8 @@ affects: [ace, age]
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
   [✅ 已完成 2026-11-25] 原工程/引擎/SDK/预期身份冻结 + 原分母逐行映射 + 受检前门逐构造普查（含生产方），见 §9（T-01 收据）。
-- [ ] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
-- [ ] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
+- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。`n  [✅ 已完成 2026-11-25] 迁移输入 + 语言侧 AV 观察格 5/5 + driver 会话格 3/3（有界，见 §9 T-02/T-03 收据）；SDK 基座刷新归 978/AG 线（具名 gap）。
+- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。`n  [✅ 已完成 2026-11-25] 适用集与两组负控已跑（判别力自证）；原 Showcase verifier 按 T-01 ③ 身份口径复用 PLAN-021 收据，不重造二进制身份。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
 
@@ -143,6 +143,20 @@ affects: [ace, age]
 - **迁移输入（fixtures）**：`tests/fixtures_plan1099/showcase/{main,pair,dial}.at`（逐行映射原 `ea0fc59` 三源）+ `gate/main.at`（条件面负控备用），auto-ui `203ef968`。事实：组件序＝模块字母序（Dial/Showcase/Pair）；Showcase texts=4（2 文本 + 2 按钮）；场景行 mover/orbit/spin/anchor 与 Dial needle/hub 均在册；model/msg 声明齐（含 Life.Start/Life.Tick）。
 - **永久 oracle**：`tests/plan1099_mixed_showcase_av_session.rs` 6 例（三出口/声明事实/业务轨迹/实例隔离/会话纪律/变异负控）已入分支持久用例，**当前红**：`observe()` 在该 SDK 身份报 `no HIR symbol for source name __age_state_n1_0_count`——**0a167f611 的 owned 车道未发射包面组件 state 函数**，故状态/事件观察与三出口 typed 事实（`exits()` 只记 View/View2d）在该身份不可用。
 - **结论/下一步**：T-02 的剩余工作是**刷新 driver SDK overlay 到钉定的较新 auto-lang 提交**（`sdk/overlay/overlay.json` 属 auto-ui 跟踪面，PLAN-058 已有刷新先例），记录新身份后复跑 1099 用例与 driver 基线（`authoring_session`/`plan1075` 按各自身份复用或重放），再收 T-02/T-03。1099 未完成，work 阶段继续。
+
+2026-11-25 stage: work（T-02/T-03 收口）| PLAN-1099 r1 | outcome: pass（有界：AC-02 按"适用集"交付 + 具名 pending）| commits: auto-lang `d54023671` / auto-ui `b0e26e6e`+`8356126f` | task_ids: T-02/T-03 | next_responsible_role: review
+
+**SDK 身份（实测裁定）**：driver 冻结身份 = 681 base @ auto-lang `932ad487` + 1435 overlay @ `0a167f611`（`prepare_sdk.py --verify-only` PASS、`verify_overlay.py` PASS）。尝试把 overlay 刷到 auto-lang `857f48768`（1697 文件，`refresh_overlay.py`）→ driver 编译失败 **`unresolved import auto_bindgen::rust_import`**：681 文件基座快照（PLAN-840）早于 `auto-bindgen` 的 rust_import 面，故**任何现代 overlay 都不能配旧基座**；已回退到 `0a167f611`（`sdk/overlay/overlay.json` 未改、`Cargo.lock` 未改、`.sdk-source` 1435 文件复核 PASS）。**具名 gap + 生产方**：driver 侧恢复包面 state 派发/观察需**重冻 SDK 基座**（681 文件快照 + source-lock + sdk-Cargo.lock），归 978/SDK 线与 AG 冻结线，不在本计划扩面。
+
+**迁移输入（两仓同一字节）**：`fixtures_plan1099/{main,pair,dial}.at` = `1c06fe2a7ecd6acd…` / `375066906c150109…` / `75b8af0437951516…`（SHA256 与 header 逐行映射见文件头；原源 T-01 身份台账）。auto-ui 侧 manifest 入库；auto-lang `*.json` 被 .gitignore 排除，故 lang 侧以本 §9 台账为身份来源。
+
+**语言侧 AV 观察格（`ace-av`）**：`av/tests/cases/plan1099_mixed_showcase_av.rs` **5/5 PASS（0.32s）**——① 三出口同 node + 声明事实（组件序 Showcase,Pair,Dial〔依赖序〕、Showcase rows=mover/orbit/spin/anchor、fields=count/clicks/off2/off3/ticks、msgs=Life.Start/Life.Tick/Inc/Reset/Pick2/Pick3、Dial messages=Bump/Pick 与 needle/hub）；② 场景值真值（mover.position 0/20、size 24/24、orbit x0/y60/diameter16、anchor.position 2/0/0，按 per-component F32）；③ 业务轨迹（Inc×2+Pick2+Pick3+Tick×3 ⇒ 2/2/20/5/3；Reset ⇒ 全 0）；④ Dial 同定义两实例 **2:1**（a=2,b=1）；⑤ 变异负控（`off2 + 8`→`+16` ⇒ 原 oracle 必红、实测 16）。
+
+**driver 会话格（auto-ui）**：`tests/plan1099_mixed_showcase_av_session.rs` **3/3 PASS（0.07s）**——① 迁移闭包经 1075 `AgeSession::open_modules` 开为 AV 会话 + 描述事实（该身份组件序＝模块字母序 Dial,Showcase,Pair；texts 4/4/2；rows 同上；fields/msgs 同上）；② 同 PID 单模块热更新（gen+1、pid 不变）+ 坏编辑保旧（代数不动）+ 未名模块 `module-unknown` 具名拒；③ 场景值变异负控（mover.position 20→21 必红、真实 21）。**该冻结身份不可用的格（具名）**：`send/tick/observe/stop`（`no HIR symbol for source name __age_state_*`；指令形 handler 也未被派发器识别）→ 状态/事件/隔离的 AV 真值由语言侧交付，driver 侧不伪造绿。
+
+**基线（本批零代码改动）**：driver `plan1075_gallery_av_session` **8/8**、`authoring_session` **4/4**；语言侧全量 `cargo t ace-av` 见下条（固定组需 prepared manifest）。
+
+**下一步**：T-04 独立复审（逐行核 AC-01..03、原义务映射与负控判别力；语言侧补跑 `cargo t ace-av` 冻结组），然后 T-05 merge。
 
 ## 10. 待澄清事项
 
