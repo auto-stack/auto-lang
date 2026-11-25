@@ -759,6 +759,17 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 020 Music Player | 11 项检查通过，覆盖曲库、播放、暂停恢复、进度定位、音量和静音、换曲、循环模式、曲末续播及页面异常检测。 |
 | 030 Video Player | 10 项检查通过，覆盖视频分组、真实解码、暂停、进度定位、倍速与音量控制、坏媒体恢复及本地文件选择器的 Blob URL。 |
 
+### PLAN-121 的 U06 接收（A2Vue / Chromium）
+
+两个原入口都通过 `auto build --render vue --strict --gen-only` 和 Vite 生产构建。原输入、依赖版本和双端验收见 [AutoUI PLAN-121](../../../../auto-ui/docs/plans/archived/121-autoui-blog-viewer-av-vue.md)。
+
+| 原入口 | 浏览器接收结果 |
+|---|---|
+| 021 Blog Viewer | 原 VM 后端与受检路由外壳配合运行。原八项验证覆盖筛选、详情、双向点赞、发布校验与成功发布、确认删除和跨路由主题。同时验证离页取消请求、返回原卡片焦点、GET 断线恢复及已发出写请求后的重试保护。 |
+| AutoOS Widgets Gallery `/navigationmenu` | 原路由使用已注册的 Vue NavigationMenu 控件，保留 `#overview` 与 `#buttons`。键盘能打开和激活链接，Escape 和链接激活恢复触发器焦点。离页卸载控件，重新进入从关闭态开始。 |
+
+双应用对照验证了应用级 Store 跨路由保留、页面本地状态随路由新建、并行应用隔离及卸载后旧事件拒绝。同一路由上的请求错误显示和清除保留当前页面实例及本地状态。
+
 ## 16. U03 本地应用语义批（PLAN-105，2026-11-21 已交付）
 
 > 来源：[PLAN-105](../../plans/archive/105-autoui-u03-local-interactive-apps-av-vue.md)
