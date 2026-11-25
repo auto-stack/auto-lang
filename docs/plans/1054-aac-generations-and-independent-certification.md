@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03 | PLAN-1068 `7bf774ec2` 的真实 1051 重放同一原样 `std/conv` 工件（ABC BLAKE3 `e9085e1c55a9cea0f2005d7984a1cd47674ab0e76b417bf852897e7edfa27a28`），产 15 COFF（51,111 B），Windows PE BLAKE3 `c70704ba052f0ddf64572c1669e229cbaeff0331b31a5c150ef54c7df330912c`，退出 42，文本 8/8、live/invalid 0。新桥 SHA-256 `091a2cb9ca3596ae3ef8698b79e07c92ed9a7784b0ced676b6760de4a7807918`。原两行用现有 Gen1 诊断预算复跑：`checked-u64` 在 `result` 处报 `type.pattern 69..75`，`text-nul-and-format` 在 `print` 处报 `bind.unresolved 17..22`，无 ABC。局部 `x.?(0u64)` 在严格组合语法通过后报 `type.unresolved 35..44`。这些诊断保留完整 CL 未通过。材料 `collection-u64-native-r1/`、`gen1-format-projection-r1/original-*/`、`option-fallback-shape-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-10 | PLAN-1068 `f96598818` 将规格化插值的原始片段带入语义投影，保留 CST 与作者标识符。实备 Gen1 编译器 SHA-256 `ef11acae7b49714521c1098047b2a7ff2f1478ff8460152d886577515d617833`，编译 Unicode、转义、整数展示及两次列表副作用组合探针。ABC 2,657 B，BLAKE3 `d224ed7580ab4b5c9fec6769e73899b347802717a1975fca8fdfb3d7ee97bfb7`，独立 AV 247 步返回 42。真实 1051 产 2 个 COFF（11,964 B），Windows PE BLAKE3 `7d7bf239c8560f3c426745b8c5b703d3fbfc884656b45386228857e8f8fb87d7`，退出 42，集合 live/invalid 0、文本 12/12。固定 `ace-aac-gen1` 11/11（1 项既有跳过）。原 `text-nul-and-format` 的控制台输出行仍待真实准入及字节检查。材料 `gen1-format-projection-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03 | 直接导入已发布 `std/conv.parse_u64` 的诊断探针，以原样 `stdlib/ace/asm/conv.at`（SHA-256 `28235956de81c3600d41a203ee549ed18b3891c88105746be62f098fddc56224`）编出 13,810 B ABC。独立 AV 按四个判据返回 42（2,784 步），覆盖带符号前缀的前导零、`u64::MAX`、溢出及非数字拒绝。相同工件在真实 1051 得 `mn.unsupported.instruction`，0 COFF 字节，定位到集合后端的无符号算术实现缺口。此探针保留相同库源码，方法绑定及 `.?` 原用例仍待交。材料 `conv-stdlib-original-r1/`。

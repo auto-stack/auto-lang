@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `7bf774ec2` 集合原生后端对 U64 生成受检加减乘除余，保留数值域、溢出与除零合同。定向 `u64_checked_arithmetic_matches_av_and_native` 共 10 个独立 ABC/PE 对照，覆盖上限结果、加乘溢出、减下溢、除零与余零，全部匹配（1.97 s）。同一原样 `std/conv` 项目 ABC 经新桥由具名拒转为 Windows PE 42，原始记录在 1054 的 `collection-u64-native-r1/`，专项日志 SHA-256 `fe3101be5eb8e5c4f70fa89fa31101c4c93dc85839487bd5ed6a25a6c2b79842`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `f96598818` 定型并生成字符串插值，片段保留原始 UTF-8 边界，空串、Unicode、美元转义、宽整数及两次有副作用的调用按原序验证。作者定义的 `__fstr` 可正常调用，未声明调用为 `bind.unresolved`，布尔插值为 `type.argument`。`ace-aac-syntax` 53/53（49.967 s）、`ace-aac-gen1` 11/11（4.884 s，1 项既有跳过）、`aac1050_mir` 58/58（63.50 s）、`semantic_conformance` 73/73（89.42 s）。Windows 语法准备先遇到运行中 `prepare-native.exe` 的文件锁，串行重放通过。固定组结果 SHA-256 分别为 `997da41fe3896f35e0186b42944d2078ad22edf8c4adf9e0c408085820ca60fd`、`76e851ce7ea97a9483fc49a7a24b3ec2837dd002d1262e459bb552fcf563df30`。实备 Gen1 端到端材料与当前 CL 范围见 PLAN-1054 §9。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `72ea48335` 收敛父提交复现的原生所有权五项：构造器消费新产出的文本临时槽，保留对重复使用局部的克隆；源调用对一个显式 `.move` 保留一个 HIR 转移标记，校验按绑定的实参索引取标记；普通 owned 记录字段按 owned 规则生成。原测试和计数原样重放，`ace-native` 330/330（19 项原条件跳过，Nextest 执行 56.119 s），`ace-aac-bridge` 8/8（0.906 s），`ace-source --test-name text_hir` 16/16，涵盖真实双重移动负控。Windows 固定组结果 SHA-256 `a01057fe7deded167e744a0d97f821592eb1330c52f07492bed1da21597c7ff6` 与 `63529b4a3d2dce228801c5b211c54c26723c9644afe5c0922e71c2e35254ee28`。材料在 1054 的 `native-ownership-repair-r1/`、`native-ownership-source-r1/`。
