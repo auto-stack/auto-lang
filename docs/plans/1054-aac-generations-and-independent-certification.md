@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第八次整树终态 | `record-clone-gen1-r1` → `record-clone-gen2-r1`，86 模块、1,779,047 B，壁钟 1,204.698 s，exit 1。真实 Gen1 首次对整树通过绑定和定型，首拒 `ERROR hir.unsupported 66 19280..19308` 对应 `std/sysplat_win.at:699 proc_cmdline_w16(reg, 32768)`，与 19 模块标准库对照一致。父编译器 SHA-256 `0ee18c40daafe4e8bb58c38f84c8a1c72deef56095e776bd50aed55a519b5ec5`，报告 `91dbfbeeaa0809134ad7c029fbd48703254cc4078ab5318e849b38beef4ba84c`。无 ABC/Gen2。现有 AV 平台调用和 Windows 原生 shim 是下一段实际消费入口。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02 平台闭包测量 | `platform-inventory-r2` 以实备 Gen0 的现有 assembler/lowering 降同源启动/编译入口，只检查产生的 MIR 声明和直接调用图。启动有 2,164 个单元、直接可达 152 个、无可达的平台调用，编译入口有 1,998 个单元、直接可达 1,400 个，16 个可达平台导入。两者原完整 MIR 各带 56 个已声明 host import。实际可达的编译器平台调用均用 i32 carrier，落在现有 Windows hosted collections shim。ABC 固定 host import 上限 24，保原合同，执行产物按已检查入口提取闭包。此为 Gen0 对照，不充自举结果或 G2 解除。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-06 canonical TestCase 接线 | `case-aac-gen1-language-parity` 首次准备报 `unmapped probe tool recipe: ac-aac-gen1/native-run-v1`。修在本树 `72151df91`，结合树 `bba6d6b4f`；case-parent 仍从显式 `AAC1053_GEN1_DIR` 验证 worker 准备与 digest。Python 定向选择通过，实际套件准备已越过未映射问题；随后编译器工作树继续变化，固定执行入口拒用旧 prepared manifest。最终结果待冻结修订同源重跑。
