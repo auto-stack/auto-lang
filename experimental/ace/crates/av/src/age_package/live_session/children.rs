@@ -451,6 +451,22 @@ impl ChildrenProgram {
         &self.entries
     }
 
+    pub(super) fn model_cells(&self) -> impl Iterator<Item = u32> + '_ {
+        self.components.values().filter_map(|child| child.model)
+    }
+
+    /// PLAN-110：实例路径当前挂载的子模型单元。
+    pub(super) fn model_at(&self, position: &[usize], children: &Children) -> Result<u32, String> {
+        let path = children
+            .positions
+            .get(position)
+            .ok_or("ace.desktop.widget-event-stale: child instance is no longer mounted")?;
+        let site = &self.sites[&children.mounts.get(path).ok_or("missing checked child instance")?.site];
+        self.components[&site.node]
+            .model
+            .ok_or_else(|| "ace.desktop.widget-input: the checked child owns no model".to_owned())
+    }
+
     pub(super) fn compose(
         &self,
         session: &WidgetSession,
@@ -462,6 +478,8 @@ impl ChildrenProgram {
             focus: previous.focus.clone(),
             navigation: previous.navigation.clone(),
             next_timer_mount: previous.next_timer_mount,
+            // Pending root forwards outlive a compose: only the bridge drains them.
+            root_forwards: previous.root_forwards.clone(),
             ..Children::default()
         };
         let observed_root = if self.root_watches.is_empty() {
@@ -501,6 +519,7 @@ impl ChildrenProgram {
         payload: &[ComponentFieldValue],
         children: &mut Children,
         limits: &ExecLimits,
+        input: Option<(&str, &str)>,
     ) -> Result<(), String> {
         let path = children
             .positions
@@ -517,6 +536,7 @@ impl ChildrenProgram {
             children,
             limits,
             &mut remaining,
+            input,
         )?;
         session.snapshot.install_saved_global_cells(&scratch)?;
         Ok(())
@@ -531,6 +551,8 @@ impl ChildrenProgram {
         children: &mut Children,
         limits: &ExecLimits,
         remaining: &mut usize,
+        // PLAN-110：宿主键入的（setter 入口, 全文），只在目标实例上执行一次。
+        input: Option<(&str, &str)>,
     ) -> Result<(), String> {
         *remaining = remaining
             .checked_sub(1)
@@ -575,9 +597,23 @@ impl ChildrenProgram {
                     }
                 })
                 .collect();
+            // PLAN-110：纯转发 handler 上的键入绑定——转发本身不装模型，但
+            // `value: .field` 的回写仍要落到这个实例的模型上。
+            if let Some(((setter, text), model)) = input.zip(child.model) {
+                session.snapshot.install_saved_global_cells(&mount.inputs)?;
+                if let Some(saved) = &mount.model {
+                    session.snapshot.install_saved_global_cells(saved)?;
+                }
+                session.execute(
+                    setter,
+                    &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+                    limits,
+                )?;
+                mount.model = Some(session.snapshot.save_global_cells(&[model])?);
+            }
             let parent = mount.parent.clone();
             return self.deliver(
-                session, &parent, target, &literals, children, limits, remaining,
+                session, &parent, target, &literals, children, limits, remaining, None,
             );
         }
         let entry = child.handlers.get(message).ok_or_else(|| {
@@ -586,6 +622,14 @@ impl ChildrenProgram {
         session.snapshot.install_saved_global_cells(&mount.inputs)?;
         if let Some(model) = &mount.model {
             session.snapshot.install_saved_global_cells(model)?;
+        }
+        if let Some((setter, text)) = input {
+            // 绑定回写落在模型装入之后、handler 执行之前；收尾的保存把它带回挂载模型。
+            session.execute(
+                setter,
+                &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+                limits,
+            )?;
         }
         if let Some(fields) = &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
@@ -609,7 +653,7 @@ impl ChildrenProgram {
         for (name, payload) in events {
             if let Some(message) = site.channels.get(&name) {
                 self.deliver(
-                    session, &parent, message, &payload, children, limits, remaining,
+                    session, &parent, message, &payload, children, limits, remaining, None,
                 )?;
             }
         }

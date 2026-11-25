@@ -52,6 +52,8 @@ pub struct WidgetProgram {
     host_replies: BTreeMap<&'static str, HostEntry>,
     child_views: BTreeMap<(String, String), String>,
     children: Option<ChildrenProgram>,
+    /// PLAN-110：`input (value: .field)` 的受检回写入口，按（模型单元, 字段）索引。
+    input_setters: BTreeMap<(u32, String), String>,
     uses_http: bool,
     fields: Vec<(String, String)>,
     model_cell: usize,
@@ -266,6 +268,19 @@ impl WidgetProgram {
         }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;
+        // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
+        // 再跑 handler 体」同语义）。入口是合成并受检的 MIR 函数，不是宿主直写单元。
+        let mut program_input_setters = BTreeMap::new();
+        let mut input_model_cells = vec![model_cell as u32];
+        if let Some(children) = &children {
+            input_model_cells.extend(children.model_cells());
+        }
+        for cell in input_model_cells {
+            for (field, index) in model_text_fields(&mir, cell) {
+                let setter = add_model_text_setter(&mut mir, cell, index)?;
+                program_input_setters.insert((cell, field), setter);
+            }
+        }
         let mut entries = handlers
             .values()
             .chain(timers.iter().flatten())
@@ -277,6 +292,12 @@ impl WidgetProgram {
         if let Some(children) = &children {
             entries.extend_from_slice(children.entries());
         }
+        entries.extend(
+            program_input_setters
+                .values()
+                .map(|name| find_function(&mir, name))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
         live_view::retain_closures(&mut mir, &entries)?;
         let uses_http = mir.funcs.iter().flat_map(|function| &function.blocks)
             .flat_map(|block| &block.instrs)
@@ -318,6 +339,7 @@ impl WidgetProgram {
             host_replies,
             child_views,
             children,
+            input_setters: program_input_setters,
             uses_http,
             fields: root.fields.clone(),
             model_cell,
@@ -636,6 +658,61 @@ impl WidgetSession {
         self.children.borrow_mut().take_focus_requests()
     }
 
+    /// PLAN-110：宿主键入先写 `value: .field` 绑定的模型字段（限定在该实例路径
+    /// 归属的模型上），随后照常派发。没有文本 setter 的字段不写（保持原行为）。
+    pub fn dispatch_input(
+        &self,
+        position: &[usize],
+        message: &str,
+        payload: &[ComponentFieldValue],
+        input: Option<(&str, &str)>,
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let model = if position.is_empty() {
+                self.program.model_cell as u32
+            } else {
+                self.program
+                    .children
+                    .as_ref()
+                    .ok_or("widget has no live child transitions")?
+                    .model_at(position, &self.children.borrow())?
+            };
+            let setter = self.input_setter(model, input);
+            if position.is_empty() {
+                if let Some((setter, text)) = setter.as_ref().map(|(name, text)| (name.as_str(), *text)) {
+                    self.write_input(setter, text, limits)?;
+                }
+                let focus = self.transition_root(message, payload, limits)?;
+                return Ok(self.children.borrow_mut().request_root_focus(focus));
+            }
+            self.program
+                .children
+                .as_ref()
+                .ok_or("widget has no live child transitions")?
+                .dispatch(
+                    self, position, message, payload, &mut self.children.borrow_mut(), limits,
+                    setter.as_ref().map(|(name, text)| (name.as_str(), *text)),
+                )
+        })
+    }
+
+    /// The verified text setter for a bound field, when the model owns one.
+    fn input_setter<'a>(&self, model: u32, input: Option<(&str, &'a str)>) -> Option<(String, &'a str)> {
+        let (field, text) = input?;
+        let setter = self.program.input_setters.get(&(model, field.to_owned()))?;
+        Some((setter.clone(), text))
+    }
+
+    fn write_input(&self, setter: &str, text: &str, limits: &ExecLimits) -> Result<(), String> {
+        self.execute(
+            setter,
+            &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+            limits,
+        )
+        .map(|_| ())
+    }
+
     /// PLAN-110：取走子→父转发进来的根消息（桥统一重放，HTTP 过渡走 worker）。
     pub fn take_root_forwards(&self) -> Vec<(String, Vec<ComponentFieldValue>)> {
         self.children.borrow_mut().take_root_forwards()
@@ -655,7 +732,7 @@ impl WidgetSession {
         limits: &ExecLimits,
     ) -> Result<(), String> {
         let program = self.program.children.as_ref().ok_or("widget has no live child transitions")?;
-        self.transaction(|| program.dispatch(self, position, message, payload, &mut self.children.borrow_mut(), limits))
+        self.transaction(|| program.dispatch(self, position, message, payload, &mut self.children.borrow_mut(), limits, None))
     }
 
     /// Evaluate the authored root tree against the current model. Child sites remain in the tree.
@@ -1001,6 +1078,54 @@ fn add_cell_call(
             instrs,
             term: Terminator::Return { value: returned },
         }],
+    });
+    Ok(name)
+}
+
+/// PLAN-110：模型单元里的文本字段（字段名, 声明序号）。
+fn model_text_fields(mir: &MirModule, cell: u32) -> Vec<(String, u16)> {
+    let MirType::Record(layout) = &mir.types[mir.globals[cell as usize].ty as usize] else {
+        return Vec::new();
+    };
+    layout
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| mir.types[field.ty as usize] == MirType::Str)
+        .filter_map(|(index, field)| Some((field.name.clone(), u16::try_from(index).ok()?)))
+        .collect()
+}
+
+/// PLAN-110：合成「写模型文本字段」的受检入口，与 [`add_scalar_setter`] 同形。
+fn add_model_text_setter(mir: &mut MirModule, cell: u32, field: u16) -> Result<String, String> {
+    let name = format!("d_{AGE_PACKAGE_HIDDEN_PREFIX}session_input_{}", mir.funcs.len());
+    let view = mir.intern_type(MirType::StrView);
+    let result = mir.intern_type(MirType::I32);
+    let mut slots = vec![
+        MirSlot { kind: SlotKind::Param, ty: view, name: None },
+        MirSlot { kind: SlotKind::Temp, ty: mir.intern_type(MirType::Str), name: None },
+    ];
+    let record = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: mir.globals[cell as usize].ty, name: None });
+    let output = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: result, name: None });
+    let instrs = vec![
+        MirInstr::StrToOwned { dst: 1, view: 0 },
+        MirInstr::GlobalGet { dst: record, global: cell },
+        MirInstr::FieldSet { root: record, path: vec![field], value: 1 },
+        MirInstr::GlobalSet { dst: output, global: cell, src: record },
+    ];
+    let sig = mir.intern_type(MirType::Fn(FnSig { params: vec![view], result }));
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: name.clone(),
+        sig,
+        slots,
+        entry: 0,
+        source_snapshot: 0,
+        spans: Vec::new(),
+        env: None,
+        blocks: vec![MirBlock { instrs, term: Terminator::Return { value: output } }],
     });
     Ok(name)
 }
