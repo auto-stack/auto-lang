@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1128
-status: execution_done
+status: executing
 feature_name: AutoScape 原生 Gallery 首批整合
 author: [Codex]
 created_at: 2026-11-23
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 6
+current_step: 4
 total_steps: 8
 depends_on: [PLAN-1109, PLAN-1111, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -101,12 +101,12 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 - [x] T-04 接真实教程、只读源码与版本核验
   - owner_stage: work；依赖 T-02。绑定来源修订、文档与源码摘要、实际前后端包身份，完成版本变化和拒绝负控。V-04，AC-04。
   - [✅] 冻结 Todo 来源修订 `482f0c2c…`（7 文件算法）、教程与 4 份源码摘要；预览只读一份文件并核摘要、显示 version+revision（真窗详见 preview_log：教程/Store/后端源码均 verified）。负控：`p1128_v02` 篡改教程/缺失文件/越界索引具名拒（0.02 s 内含目录档），`p1128_v04` 闭包增量→`source revision mismatch` 拒载、零会话（0.87 s）。登记摘要与真实树一致由 `ase_gallery` 单元锚（`todo_frozen_identity_matches_the_example_tree`）钉住。
-- [x] T-05 完成原生真窗与受影响组验证
+- [ ] T-05 完成原生真窗与受影响组验证
   - owner_stage: work；依赖 T-03/04。跑 V-01–05，记录进程重开、启动/关闭计量、已有行为和未覆盖档。AC-01–04。
-  - [✅] 新增目标 `autoscape_native_gallery` 3/3（合计 9.49 s；单案 0.02/0.87/7.48 s ≤10 s）。受影响组复跑全绿：`ase_native_todo` 1/1（9.53 s）、`autoscape_shell_navigation` 21/21（1.99 s）、`ase_m0_sessions` 9/9（2.50 s）、`ase_clock_lifecycle` 5/5（2.24 s）、`autoscape_autoweb_readonly` 13/13（25.44 s，均 `--test-threads=1`）；同轮 rustfmt 通过。真窗档：A 37 帧零准备；B 330 帧/2 装载/`package_view=true`；C 225 帧收藏重开读回；B3/C3 收口关闭终态归零。真窗采样一次：0 子进程、0 TCP、WorkingSet 234.8 MB。语言侧无源码改动，`cargo t ase-m0` 按条件不触发（记录）；Linux/WSL 腿按仓规排除。
-- [x] T-06 冻结证据与规范候选
+  - [↺ 复审打回] F-01：新增 case `p1128_v01…` 超 10 s（见 §9）。修复方向：拆分/削减用例负载（每次只 1 次 Todo 编译；Counter 切换与跨进程重开分别由真窗 B3/C3 与其恢复 case 承担），目标单案 ≤6 s，连续 3 次 ≤10 s 复验后重填计时表。原证据保留为行为参考。
+- [ ] T-06 冻结证据与规范候选
   - owner_stage: work；依赖 T-05。对账运行入口、冻结修订、验收状态和 SD-01/02，记录 Gallery 与混合样例后继的消费接口。AC-01–04。
-  - [✅] SD-01：新增 `docs/specs/ase/native-gallery-integration.md`（三项登记/懒准备计量/包视图输入/显式根重启/修订核验/ASG 映射/边界）。SD-02：AutoUI `docs/specs/runtime/ase-m0-frame-consumption.md` 追加首批消费节；ASE 路线与 Gallery 设计登记首批达成范围（work 6/8，待复审）。原始证据在 `D:/autostack/plan-artifacts/plan-1128/`（真窗 A/B/C、B3/C3、采样与脚本），merge 时折入本文件并删除。
+  - [↺ 复审打回] F-02/F-03/F-04：规范需写明 Todo 登记的条件性（默认 `new()` 未登记时为两例；真窗须 `--todo-project/--todo-code-root`）、准备/装载/挂载用区间与来源档位、并在证据映射中记录复用的 1118 后退/前进与 Clock 切回证据（导航/时钟代码本计划未改）。
 - [ ] T-07 独立复审
   - owner_stage: review；依赖 T-06。核生产入口、受检业务、版本负控和关闭终态，复验关键样例。AC-05。
 - [ ] T-08 正式落地
@@ -126,8 +126,32 @@ T-03 持久化复核：B3 关闭后 `todo.json` 含 id0–4（新增 `PLAN-1128 
 
 stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 1 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `7bc38067` / AutoUI `23a46bcf` | next: review
 
+stage: review | review_scope: final | reviewer_identity: 与实施同一会话（无独立复审上下文；结论由产物、diff 与新跑复验重建，不采信执行者摘要） | plan_id: PLAN-1128 | plan_revision: r1 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1128/{auto-lang,auto-ui} | branch: plan-1128-dev | reviewed_commit: AutoLang `7bc38067bf3193929ef7ac8bdefd773804171ee7` / AutoUI `23a46bcf78d2057eda5c324a8ce1341d9df1470b` | base_commit: AutoLang `7d197e667` / AutoUI `ccecb6aa` | dependency_revisions: AutoDown `456c86a` / AutoWeb `0cfc7c7` | spec_inputs: auto-lang `docs/specs/ase/native-gallery-integration.md` sha256 `4af55ddfaa7dfa1543f8efad58f21be944afc95cac53471e791cbe36ac4249e3`；auto-ui `docs/specs/runtime/ase-m0-frame-consumption.md` sha256 `248957a3a4397f2b4ab7090e6c48aac643814ccc053f15280908efab0eadb945` | acceptance_results: AC-01 pass（行为：三入口同身份/修订、包视图真实输入、Counter 切换；后退/前进与 Clock 切回复用 1118 已跑证据，导航/时钟代码本计划未改）/ AC-02 pass（新跑目录档 0.05 s：loads 0、prepared false、reads 0；真窗 A 证据未变）/ AC-03 pass（B3/C3 未变证据：跨进程读回、终态 0/0/0、cleanup_error null）/ AC-04 partial（行为与负控 pass；规范条件性与计时区间待修，F-02/F-03） | pending_closeout_gates: F-01 修复后的复验；merge 的冻结职责并集、规范落地、归档与清理 | findings: F-01 blocking/F-02 low/F-03 low/F-04 low（见下） | evidence: 两树在复审基线均 clean 且 HEAD 与 work 交接一致；疑点未改代码零漂移 | next: work
+
+**F-01（blocking，2026-11-14 新用例 ≤10 s 硬规则）**：新增 `p1128_v01_todo_input_persists_and_counter_switch_keeps_state` 超限。复放命令 `cargo test -q -p auto-ui-runtime --features ace-bridge --test autoscape_native_gallery p1128_v01 -- --test-threads=1`（`ACE_NODE_DESKTOP_PREPARED_RUSTC` 已预置；debug/incremental）。观察：工作阶段 7.48 s，本复审隔离首跑 10.49 s，同一命令连续三次 12.75 / 13.85 / 11.41 s，已超 10 s。对照：同文件 `p1128_v02` 0.05 s、`p1128_v04` 1.01 s 合格。该 case 内含三次 Todo/Counter 编译与两次宿主重开；共享机负载下无余量。直接要求：削减/拆分，使每个新增 case 单次 ≤10 s 且连续 3 次复验合格（目标 ≤6 s 留余量），并把每案实测时间与新行为写入 §9；Counter 切换与跨进程恢复可分别由真窗 B3/C3（已在案）与单编译恢复 case 承担，禁止靠 ignore/移档规避。
+
+**F-02（low，知识增量准确性）**：`native-gallery-integration.md` 称目录"首批三条登记"为无条件现状；实际 `AutoscapeHost::new()`（未传 `--todo-project`）只登记 Counter/Clock，Todo 需 `with_todo_project`（真窗 `--todo-project/--todo-code-root`）。要求规范写明条件性与失败边界，不改行为。
+
+**F-03（low，知识增量准确性）**：同一规范用单次数字（准备 1.35 s/装载 1.54 s/挂载 0.11 s）而真窗 B3/C3 为 2.48/1.52/0.09 s 与 1.87/1.63/0.06 s。要求改成区间并注明档位来源（`todo.timings`）。
+
+**F-04（low，证据映射）**：V-01 明示包含"后退/前进、Counter 输入及 Clock 切回校时"；§9 只写了 Counter 切换。要求在本计划证据映射中明确记录复用 1118 的 `p1118_v03_history_cursor_semantics` 与 `p1118_v04_clock_hidden_zero_dispatch_resume_one_sample`（同 HEAD 已复跑通过、相关代码零改动），避免下次复审重复推断。
+
+复审计时与范围表（本会话实跑；既有目标沿用同一 reviewed_commit 的 work 证据，代码/依赖/配置在该提交后未变）：
+
+| 范围 | 命令 | 结果 |
+|---|---|---|
+| 新增 `p1128_v02` | 见上（--test-threads=1） | pass，0.05 s |
+| 新增 `p1128_v01` | 同上 | pass 但 10.49 / 12.75 / 13.85 / 11.41 s → F-01 |
+| 新增 `p1128_v04` | 同上 | pass，1.01 s |
+| 受影响目标 | work 收据同提交证据 | 复用（代码未变）：`ase_native_todo` 1/1、shell 21/21、sessions 9/9、clock 5/5、autoweb 13/13 |
+| 文档检查 | `python scripts/spec-lint.py` | 4 个既有错误（ase/ace-migration/design/history 缺 project.md，master 基线同）；本计划文档 0 新增警告；新规范 4 个链接全部可解析 |
+
+stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 2 | from: review | to: work | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `7bc38067` / AutoUI `23a46bcf` | next: work
+
 ## 10. 待澄清事项
 
 无起草阻塞。T-01 核公共包视图和原生输入接缝、原教程内容、可由实际编译/首次服务请求校验的同源版本身份。若某个共同接口缺失，记录准确路径、owner 和复验条件。
 
 T-01 已核定（见 §9）：共享包视图与 1112 typed 包输入可直接复用；无需上游接口变更。冻结修订 `482f0c2c…` 以真实 013 树为准，日后修改 013 源或教程必须同步更新登记摘要，否则装载/预览会按设计具名拒绝（这正是版本配对的负控语义）。
+
+2026-11-25 复审打回（F-01–F-04，见 §9）：无需用户裁定；work 按 F-01 拆分/削减新增用例并连续三次复验计时，按 F-02–F-04 修订规范条件性、计时区间与复用证据映射，然后回到复审。复审基线 AutoUI `23a46bcf` / AutoLang `7bc38067` 冻结不变，修复提交在其上增量。
