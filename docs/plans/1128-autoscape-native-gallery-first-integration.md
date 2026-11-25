@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1128
-status: drafting
+status: execution_done
 feature_name: AutoScape 原生 Gallery 首批整合
 author: [Codex]
 created_at: 2026-11-23
-updated_at: 2026-11-23
+updated_at: 2026-11-25
 plan_revision: 1
-current_step: 0
+current_step: 6
 total_steps: 8
 depends_on: [PLAN-1109, PLAN-1111, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -89,18 +89,24 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 
 有原生任务工具时，开始实施前按以下 ID 登记任务。
 
-- [ ] T-01 核定七区窗口到真实 Todo 的接口
+- [x] T-01 核定七区窗口到真实 Todo 的接口
   - owner_stage: work。核 `AutoscapeHost`、`AseSessionHost`、1112 原生视图消费与真实样例来源，跑 V-01 最短链，冻结版本和数据授予。AC-01/04。
-- [ ] T-02 接三项目录和按需装载
+  - [✅] 七区内容视口改接共享包视图 `selected_package_view()` + `ShellMsg::Package(NodeDesktopMsg)`（真实标签/事件/文本输入入 980 typed 队列；文字投影仅回退）；Todo 身份 `auto.demo.todo` ↔ 会话 key `todo` 单点映射。会话层 `with_todo_project` 降为轻量登记，首次导航才读闭包/建服务。V-01 最短链：CPU `p1128_v01…`（7.48 s，SetInput+AddTodo→受检 Store→帧回读含 Unicode 行）；真窗 B3（228 帧）完成同链。数据授予 `--todo-data` 显式根（None=内存），与收藏配置根分开。
+- [x] T-02 接三项目录和按需装载
   - owner_stage: work；依赖 T-01。扩展现有登记、搜索和统一导航，把前端闭包准备延至 Todo 导航，保证目录和只读预览的零激活计量。V-02，AC-02。
-- [ ] T-03 接原生包视图和 Realm 持久化
+  - [✅] 新增 `ase_gallery.rs`：三项登记（Counter/Clock/Todo，标题/分类/关键词/版本/来源修订/教程/源码摘要）+ 关键词筛选 + 预览读取与摘要核验；`app://auto.gallery/` 索引零 guest。零装载证据：CPU `p1128_v02`（0.02 s，loads 0 / prepared false / reads 0）；真窗 A 档 37 帧（loads 0、prepared false、3 次预览核验 12,145 字节）。首次 Todo 导航才准备 7 文件 25,844 字节并编译（loads 1）；切回仍驻留会话零额外装载。两活容量上限沿用。
+- [x] T-03 接原生包视图和 Realm 持久化
   - owner_stage: work；依赖 T-02。接 1112 真实视图、输入、会话和本地回传，复用显式数据根，核关页代次/重新打开。V-01/03，AC-01–03。
-- [ ] T-04 接真实教程、只读源码与版本核验
+  - [✅] 包视图真实输入/按钮与 1112 本地回传同队列（真窗 B 330 帧、2 次装载、4 次受检派发、1 次耐久写，可见帧含新增行与 `4 items left`）。显式数据根跨宿主重开：CPU `p1128_v01…` 与真窗 B3→C3（新进程经收藏重开读回 `PLAN-1128 关窗 ✓` 并追加 `关窗重启保留`；`todo.json` rows id0–5、next_id 6）。关窗终态 leases/workers/owners=0、cleanup_error null。双页签/同 Realm 共享与末次租约回收由 `ase_native_todo` 复跑（1/1，9.53 s）。
+- [x] T-04 接真实教程、只读源码与版本核验
   - owner_stage: work；依赖 T-02。绑定来源修订、文档与源码摘要、实际前后端包身份，完成版本变化和拒绝负控。V-04，AC-04。
-- [ ] T-05 完成原生真窗与受影响组验证
+  - [✅] 冻结 Todo 来源修订 `482f0c2c…`（7 文件算法）、教程与 4 份源码摘要；预览只读一份文件并核摘要、显示 version+revision（真窗详见 preview_log：教程/Store/后端源码均 verified）。负控：`p1128_v02` 篡改教程/缺失文件/越界索引具名拒（0.02 s 内含目录档），`p1128_v04` 闭包增量→`source revision mismatch` 拒载、零会话（0.87 s）。登记摘要与真实树一致由 `ase_gallery` 单元锚（`todo_frozen_identity_matches_the_example_tree`）钉住。
+- [x] T-05 完成原生真窗与受影响组验证
   - owner_stage: work；依赖 T-03/04。跑 V-01–05，记录进程重开、启动/关闭计量、已有行为和未覆盖档。AC-01–04。
-- [ ] T-06 冻结证据与规范候选
+  - [✅] 新增目标 `autoscape_native_gallery` 3/3（合计 9.49 s；单案 0.02/0.87/7.48 s ≤10 s）。受影响组复跑全绿：`ase_native_todo` 1/1（9.53 s）、`autoscape_shell_navigation` 21/21（1.99 s）、`ase_m0_sessions` 9/9（2.50 s）、`ase_clock_lifecycle` 5/5（2.24 s）、`autoscape_autoweb_readonly` 13/13（25.44 s，均 `--test-threads=1`）；同轮 rustfmt 通过。真窗档：A 37 帧零准备；B 330 帧/2 装载/`package_view=true`；C 225 帧收藏重开读回；B3/C3 收口关闭终态归零。真窗采样一次：0 子进程、0 TCP、WorkingSet 234.8 MB。语言侧无源码改动，`cargo t ase-m0` 按条件不触发（记录）；Linux/WSL 腿按仓规排除。
+- [x] T-06 冻结证据与规范候选
   - owner_stage: work；依赖 T-05。对账运行入口、冻结修订、验收状态和 SD-01/02，记录 Gallery 与混合样例后继的消费接口。AC-01–04。
+  - [✅] SD-01：新增 `docs/specs/ase/native-gallery-integration.md`（三项登记/懒准备计量/包视图输入/显式根重启/修订核验/ASG 映射/边界）。SD-02：AutoUI `docs/specs/runtime/ase-m0-frame-consumption.md` 追加首批消费节；ASE 路线与 Gallery 设计登记首批达成范围（work 6/8，待复审）。原始证据在 `D:/autostack/plan-artifacts/plan-1128/`（真窗 A/B/C、B3/C3、采样与脚本），merge 时折入本文件并删除。
 - [ ] T-07 独立复审
   - owner_stage: review；依赖 T-06。核生产入口、受检业务、版本负控和关闭终态，复验关键样例。AC-05。
 - [ ] T-08 正式落地
@@ -110,6 +116,18 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 
 stage: new | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass（起草交接） | next: 获实施指令后从 T-01 先证真窗和真实受检 Todo。拟议验证均未执行。
 
+stage: work | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1128/{auto-lang,auto-ui} | branch: plan-1128-dev | base_commit: AutoLang `7d197e667` / AutoUI `ccecb6aa` | code_commit: AutoLang `7bc38067` / AutoUI `23a46bcf` | dependency_revisions: AutoDown `456c86a` / AutoWeb `0cfc7c7` | task_ids: T-01–T-06 | evidence: 新增目标 `autoscape_native_gallery` 3/3（9.49 s）；受影响目标 `ase_native_todo` 1/1、`autoscape_shell_navigation` 21/21、`ase_m0_sessions` 9/9、`ase_clock_lifecycle` 5/5、`autoscape_autoweb_readonly` 13/13；真窗 A/B/C 与 B3/C3 证据在 `D:/autostack/plan-artifacts/plan-1128/{run-a,run-b,run-c,clean-b,clean-c}/evidence.json`，采样 0 子进程/0 TCP/234.8 MB | blockers: 无 | next_responsible_role: review
+
+T-01 核定：七区内容视口原先把 980 显示模型投影成文字与按钮，不满足 Todo 的真实文本/载荷输入。共享包视图 `selected_package_view()`（同 1112 `ase_m0_sessions_window` 消费面）可直接接入，消息类型 `NodeDesktopMsg` 经 `ShellMsg::Package` 映射；会话层已有 `package_input`/typed 队列。改动面限定在外壳内容视口、会话登记的懒准备与人机输入消息面，未改 980/981 或 ACE/AGE 生产者。数据授予沿 1112 的 `ServiceBinding::with_persistence`（显式既存绝对目录；None=内存），收藏配置根独立。
+
+T-02 计量（真窗 A 档 37 帧）：`session_host.metrics.loads = 0`、`session_host.todo_plan.prepared = false`、`catalog_reads = 3`/`catalog_bytes = 12,145`（三次预览：Todo 教程 README、Todo `src/front/todo_store.at`、Counter `counter-a/main.at`，均 verified=true）；`preview_log` 逐次记录身份/类别/路径/摘要。首次打开（B 档）才 `source_files = 7`/`source_bytes = 25,844`、`source_digest = 482f0c2c…` 与登记一致；准备/装载/挂载时序见 `todo.timings`（B3：2.48 s/1.52 s/0.09 s；C3：1.87 s/1.63 s/0.06 s）。
+
+T-03 持久化复核：B3 关闭后 `todo.json` 含 id0–4（新增 `PLAN-1128 关窗 ✓`），C3 新进程同 config/数据根经收藏重开读回并追加 `关窗重启保留`（id5，next_id=6，Unicode 原样）；两档 `shutdown.done = true`、`cleanup_error = null`、终态 `leases/workers/owners/queued/active = 0`；B3 采样 0 子进程、0 TCP、WorkingSet 234.8 MB。
+
+stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 1 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `7bc38067` / AutoUI `23a46bcf` | next: review
+
 ## 10. 待澄清事项
 
 无起草阻塞。T-01 核公共包视图和原生输入接缝、原教程内容、可由实际编译/首次服务请求校验的同源版本身份。若某个共同接口缺失，记录准确路径、owner 和复验条件。
+
+T-01 已核定（见 §9）：共享包视图与 1112 typed 包输入可直接复用；无需上游接口变更。冻结修订 `482f0c2c…` 以真实 013 树为准，日后修改 013 源或教程必须同步更新登记摘要，否则装载/预览会按设计具名拒绝（这正是版本配对的负控语义）。
