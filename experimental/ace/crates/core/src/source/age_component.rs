@@ -6399,11 +6399,29 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
             span: f.ty_span,
         });
     }
-    let word = field_type(f)?;
+    let Some(word) = field_type(f) else {
+        // PLAN-111：必填记录字段（023 的 `var me User = User { … }）。类型名是
+        // 包内声明的记录，与可选记录 `?T` 同一值域，只是不空。
+        let name = f.ty.trim();
+        return is_record_name(name).then(|| TypeAnn {
+            kind: TypeRef::Record(Ident {
+                name: name.to_string(),
+                span: f.ty_span,
+            }),
+            span: f.ty_span,
+        });
+    };
     Some(TypeAnn {
         kind: TypeRef::Builtin(word),
         span: f.ty_span,
     })
+}
+
+/// A bare type name that can only be a record declared in the package.
+fn is_record_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 pub fn field_type(f: &ComponentField) -> Option<TypeWord> {
