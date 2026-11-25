@@ -147,6 +147,10 @@ CPython）；普通无 `use.py` 程序不构建/不加载 CPython；新 A2PY 与
 - **有效期**：状态只在存储字节不变时有效；两种存储造出后都没有写字节的入口。输入替换产生新缓冲，自带新状态；旧视图按快照规则继续读旧缓冲和它的状态。视图作废、失败、分配故障与取消的路径未改：单次读最坏仍是一次 O(字节数) 定位，没有新增轮询点。
 - **合同不变**：Unicode 标量索引、半开区间、`StrIndex` 陷阱与回退规则照旧。存储不是合法 UTF-8 时状态拒绝服务，调用方回落到 `char_at` / `scalar_range_to_bytes` 取得原有诊断；存储区间反向时 `len_bytes` 同样回落。
 
+- **观测**：线程局部的 `scan_bytes_walked()` 累计游标走过的字节数，`reset_scan_walked()` 清零；它只报告，执行不读它。规模用例在 `::performance::`（`cargo t ace-perf`），以步进数对字节数的上界为主判据。
+
+来源：[PLAN-1132](../../plans/archive/1132-av-unicode-text-scan-performance.md)。
+
 ## PLAN-1139：视图上的 `char_at` 以视图自身为界
 
 `char_at` 的索引域是**它自己的视图**，与 `slice` 的 `[start, end)` 校验同一域，也与 native / mn 两条腿既有的行为一致（`ac_rt_char_at(ptr, view_len, idx)` 与 `mn_coll_str_char_at` 都在视图自己的字节范围上解码）。`0 <= i < view.len()` 成立后才把索引定位到原存储；越界即 `StrIndex` 陷阱，不读视图末尾之后的存储。
@@ -155,6 +159,3 @@ CPython）；普通无 `use.py` 程序不构建/不加载 CPython；新 A2PY 与
 - **与旧行为的差异**：PLAN-1132 之前（并保留到 1132 交付）视图索引按**存储**判界，`"A中😀e".slice(1, 3).char_at(2)` 会读到存储标量 3 的 `e`。该结果与 native/mn 两条腿不一致，见 `KNOWN-DEBT-AND-RISKS.md` 的 D-1132-CHARAT-VIEW-BOUND；本计划关闭该条。
 - **扫描成本不受影响**：边界检查只看视图的标量跨度，`TextScan` 的定位/回退规则与步数计费未改；子视图按索引顺序读仍与字节数成正比（前向与反向两遍读 8,188 标量子视图均在预算内）。
 - **验证**：指令级（手写 MIR 的 `StrCharAt` 打在 `StrSlice` 子视图上）与普通源码入口各一组，`experimental/ace/crates/av/tests/cases/plan1139_char_at_view_bounds.rs`；原 1132 固定用例同步改为新合同（`plan1132_v01_out_of_domain_access_keeps_the_str_index_result`）。
-- **观测**：线程局部的 `scan_bytes_walked()` 累计游标走过的字节数，`reset_scan_walked()` 清零；它只报告，执行不读它。规模用例在 `::performance::`（`cargo t ace-perf`），以步进数对字节数的上界为主判据。
-
-来源：[PLAN-1132](../../plans/archive/1132-av-unicode-text-scan-performance.md)。

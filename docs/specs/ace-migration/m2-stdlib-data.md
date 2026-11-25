@@ -103,14 +103,16 @@ JSON 与 CSV 入口对文本的使用是**每次调用一次**区间投影：按
 
 ### 5. 长字符串的成本口径（PLAN-1139 定稿，取代上面的 1.1·n² 记录）
 
-**编码是线性的。** 普通 Auto 面（`json.at` + `json_auto.at`）的字符串值/对象键现在经 `__json_quote`：先扫一遍判断是否需要转义，不需要时只做两次拼接（`"\"" + value + "\""`）；需要转义时把「免转义片段」和「转义片段」收进 `List<Str>`，再按相邻两两折叠，代价是 O(字节 · log 片段数)。实测（debug、Windows、`cargo t ace-perf` 的 `plan1139_v04_encode_scale_inside_the_default_budget`，4,096 / 8,192 / 16,384 标量）：纯 ASCII 395,148 / 722,828 / 1,378,188 步，混合文本（`A中😀e`，2.2 字节/标量）512,881 / 876,401 / 1,603,441 步——都是线性，**远在默认 100 万步预算内**；改前同一路径是 1.1·n²（4,096 → 约 1,900 万步，16,384 → 约 2.98 亿步）。`json.at` 的 `json_str`/`json_escape` 保持原样，供 AGE/plain 面使用，公共语义不变。
+**编码是线性的。** 普通 Auto 面（`json.at` + `json_auto.at`）的字符串值/对象键现在经 `__json_quote`：先扫一遍判断是否需要转义，不需要时只做两次拼接（`"\"" + value + "\""`）；需要转义时把「免转义片段」和「转义片段」收进 `List<Str>`，再按相邻两两折叠，代价是 O(字节 · log 片段数)。实测（debug、Windows；纯 ASCII 三档 4,096 / 8,192 / 16,384 由 `cargo t ace-perf` 的 `plan1139_v04_encode_scale_inside_the_default_budget` 每次复验，混合文本的三档取自本计划的测量记录）：纯 ASCII 395,148 / 722,828 / 1,378,188 步，混合文本（`A中😀e`，2.2 字节/标量）512,881 / 876,401 / 1,603,441 步——都是线性，**远在默认 100 万步预算内**；改前同一路径是 1.1·n²（4,096 → 约 1,900 万步，16,384 → 约 2.98 亿步）。`json.at` 的 `json_str`/`json_escape` 保持原样，供 AGE/plain 面使用，公共语义不变。
 
 **解析的步数是线性的，墙钟的增速高于步数。** 同一个 `parse_strict` 在 1,024 / 2,048 / 4,096 个 16 字节字符串值的数组上分别花 1,305,655 / 2,610,231 / 5,219,383 步（严格 2× 斜率）；墙钟约 0.9 / 3.0 / 11 s，按每个步进计的墙钟从约 0.7 µs 涨到约 2.1 µs。同样的对照显示这不是 JSON 算法热点：换成 4,096 个数字值时步数次线性为 2.7M / 5.4M / 10.8M，墙钟 4.6 / 9.8 / 23.4 s，每步墙钟同样随存活堆增长；把同样字节量的文档换成「1,024 个 64 字节值」（68.6 KB，3.65 s）后比「4,096 个 16 字节值」（77.8 KB，6.88 s）更快，说明主导项是**每个值的解释器开销随存活对象增长**，不是每个字节的 JSON 处理。
 
 **每个操作数的整存储拷贝已去掉。** 改前 `StrConcat` / `StrToOwned` 对每个操作数把**整个存储**复制成 `Vec`（`resolve_view_bytes` 的 `to_vec()`）却只按拼接宽度计费，等于把未计费的宿主拷贝藏在步数之外；现在改为借用（`resolve_view_storage`），宿主工作量与实际复制的宽度成正比。这一项在这两档实测里不是主导项（改前/改后同样的同输入复测无显著差异），但它让「步数线性」与「宿主工作量线性」对齐，后续定位墙钟时不再被它干扰。
 
-**可验口径**：长字符串的验收看 (a) `plan1139_v04_encode_scale_inside_the_default_budget` 的三档步数在固定 4M 预算内且翻倍斜率 ≤ 2.5；(b) `plan1139_v04_encode_canonical_escapes_roundtrip_byte_exactly` 的规范转义文档逐字节往返；(c) `plan1139_v04_parse_many_values_scale` 的步数 2× 斜率与打印的墙钟（墙钟只作对照记录，不作阈值）。仍留在 `KNOWN-DEBT-AND-RISKS.md` 的只有「逐值解释器开销随存活堆增长」这一条平台级观察，其 owner 是 AV 执行器整体性能线，不是 `std.json`。
+**可验口径**：长字符串的验收看 (a) `plan1139_v04_encode_scale_inside_the_default_budget`——纯 ASCII 三档与混合文本 4,096 档的步数在固定 4M 预算内且翻倍斜率 ≤ 2.5（混合 8,192 / 16,384 档按上面的测量记录，用例只复验 4,096 档以控制单例成本）；(b) `plan1139_v04_encode_canonical_escapes_roundtrip_byte_exactly` 的规范转义文档逐字节往返；(c) `plan1139_v04_parse_many_values_scale` 在 256 / 512 / 1,024 个值上的步数 2× 斜率（327K / 653K / 1.31M 步）与打印的墙钟（墙钟只作对照记录，不作阈值）。新增用例单例都控制在 10 秒以内。仍留在 `KNOWN-DEBT-AND-RISKS.md` 的只有「逐值解释器开销随存活堆增长」这一条平台级观察，其 owner 是 AV 执行器整体性能线，不是 `std.json`。
 
 ## 具名边界与跨 Plan 承接（不冒已支持）
 
 - **外部归属边界**：SQLite 宿主磁盘文件持久化/崩溃恢复归 **`PLAN-973`/`PLAN-1064`**；`packages` 跨模块 `p967_*` provider 执行装配归 **`PLAN-1043`**；schema 迁移策略归 **`PLAN-986`**；Linux 实跑 `L-01..L-05` 归 **`PLAN-1063`**（`deferred-required / NOT_RUN`，不在 Windows 跑）；`KNOWN-DEBT-AND-RISKS.md` 记录跨仓待办，旧 `stdlib/auto/encoding/csv.at` 注释占位不参与 AV 加载。
+
+
