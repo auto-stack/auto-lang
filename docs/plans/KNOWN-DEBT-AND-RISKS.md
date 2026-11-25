@@ -5287,5 +5287,12 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - `ace-native`（默认工具档）：27 条，基线 `035cffa52` 与带本计划 `f4015b371` 的失败集合按用例名双向差集为空。其中 22 条 `sched_m2_1067` 是已记的 D-1129-06（默认档链接失败）；另 5 条此前未按名登记：`record_method_tier::mn_method_token_microprogram` 与 `shadow_tier::shadow871_text_record` 是 text-record 面的 `verify.double-move`（与上面 `ace-source` 的 5 条同族），`gap_closure::gap_hp01_text_record_hir_entry_runs` 是 `mir.field-type: field-get of a Str field must land in a StrView slot`，`data_owned_tier::mn_owned_mut_writethrough_wrapper_three_paths` 的分配流计数断言为 `[1, 1]` 对 `[1]`，`collections_source_tier::collections_original_owned_first_cases` 依赖 `ACE_COLLECTIONS_RUNTIME_LIB`。
 - `ace-abi`：28 条，基线 369 个用例与带本计划 372 个用例（多出的 3 个是本计划的且通过）的失败集合双向差集为空；即已记的 D-1109-ABI-C-RUNTIME-PIN（`source_foreign`，`foreign.authority.runtime-or-emitter`）与 D-1125-05。
 - `ace-av`：46 条（`stdlib_asm_972` 13、`stdlib_sys_973` 11、`bstr_1064` 5、`kv_zip_1064` 4、其余 13），数量与分布同已记的 D-1132-BASELINE-REDS；本计划未单独重跑该组基线。
+- `plan116_handler_return::p116_bare_return_at_handler_top_level_compiles`（`ace-source`）：在 master `04391169d` 单独检出后同样失败（`source.syntax: expected `fn`, found `widget``，span 0..6），属 PLAN-116 的 AGE 包入口问题，随 rebase 进入 PLAN-1136 的并集；owner PLAN-116。
 - owner：各原 owner；A2R 语言视图的红尚无专门计划。
 - 关闭条件：上述用例在各自车道转绿或由原 owner 以具名裁定排除，并更新本条。
+
+### D-1136-04 — A2R 语言视图的语料探针在 rebase 后的基面上不可复现通过（OPEN，2026-11-25 PLAN-1136 merge）
+- 现象：`cargo t case-a2r-language-parity` 在 `04391169d`+PLAN-1136 的并集里，本计划 `ops.methods.1136.int-tensor-native:a2r` 先为 ERROR（`link.exe` `LNK1104` 打不开输出 exe；隔离重放一次为 `could not write output to …\a2x_lang_run.main.…rcgu.o: permission denied`），把 `TEMP` 指向可写目录后真正执行但输出 `value:42`（期望 `6\n7\n2\nvalue:0`）。同一基面上 A2R 语言视图整体为 35–37 PASS / 134–137 ERROR / 14–19 FAIL（186 选中、按用例名不稳定，另有多条无关用例的 `value:` 值不符），属该车道的存量红族（见 D-1136-BASELINE-REDS），尚无专门 owner 计划。
+- 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
+- owner：A2R 语言车道（PLAN-1115）。
+- 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
