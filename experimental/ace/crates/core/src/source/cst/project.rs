@@ -5911,7 +5911,7 @@ impl<'a> Engine<'a> {
                         .collect();
                     let mut stmts = self.project_on_stmts(&body_children);
                     Self::resolve_handler_scope(&mut stmts, &mut BTreeSet::new(), false);
-                    let body_foreign = Self::stmts_have_foreign_call(&stmts);
+                    let body_foreign = crate::source::age_component::has_foreign_handler_calls(&stmts);
                     // 兼容面：赋值子集=**全深度**收平（含 if/else 分支里的赋值，
                     // 源序）——"写了哪些字段"不因藏在分支里而消失；**执行语义**
                     // （条件/顺序）以 `stmts` 为准，assign-only 消费者见 Let/If
@@ -5926,6 +5926,7 @@ impl<'a> Engine<'a> {
                         empty_params: false,
                         from_widget: false,
                         body_foreign,
+                        unprojected_body: false,
                         // 979 形态无 widget 头参数——无通道面。
                         channel_calls: Vec::new(),
                         stmts,
@@ -7952,53 +7953,6 @@ impl<'a> Engine<'a> {
         out
     }
 
-    /// PLAN-105 T-02：语句面里是否有**非列表方法**的调用语句（→ 域外体）。
-    fn stmts_have_foreign_call(
-        stmts: &[crate::source::age_component::ComponentStmt],
-    ) -> bool {
-        fn list_method(call: &crate::source::ast::Expr) -> bool {
-            match &call.kind {
-                crate::source::ast::ExprKind::MethodCall { name, .. } => {
-                    let ok = matches!(
-                        name.name.as_str(),
-                        // PLAN-119（用户 G6 裁定①）：纯函数式转换（无副作用、返回值语义）
-                        // 与列表方法同列——038 在循环体内逐格 `x.to(Str)` 生成显示文本，
-                        // 此前一律判域外导致 transition 发不出来。
-                        "push"
-                            | "get"
-                            | "len"
-                            | "pop"
-                            | "clear"
-                            | "set"
-                            | "to"
-                            | "to_string"
-                            | "to_str"
-                    );
-                    if !ok {
-                    }
-                    ok
-                }
-                _ => false,
-            }
-        }
-        fn walk(stmts: &[crate::source::age_component::ComponentStmt]) -> bool {
-            #[allow(clippy::needless_return)]
-            stmts.iter().any(|st| match st {
-                crate::source::age_component::ComponentStmt::Call { call, .. } => !list_method(call),
-                crate::source::age_component::ComponentStmt::If { then, els, .. } => {
-                    walk(then) || els.as_ref().is_some_and(|e| walk(e))
-                }
-                crate::source::age_component::ComponentStmt::For { body, .. }
-                | crate::source::age_component::ComponentStmt::While { body, .. } => walk(body),
-                crate::source::age_component::ComponentStmt::Try { body, catch, .. } => {
-                    walk(body) || walk(catch)
-                }
-                _ => false,
-            })
-        }
-        walk(stmts)
-    }
-
     fn collect_widget_handlers(
         &mut self,
         member: u32,
@@ -8064,7 +8018,9 @@ impl<'a> Engine<'a> {
             Self::flat_handler_assigns(&stmts, &mut assigns);
             // PLAN-105 T-02：分支/循环体里出现的**非列表方法**调用仍然是域外
             // 体（980 on-if 合同的负控：`side_effect()` 让 handler 落 foreign）。
-            let body_foreign = body_foreign || Self::stmts_have_foreign_call(&stmts);
+            let unprojected_body = body_foreign;
+            let body_foreign = unprojected_body
+                || crate::source::age_component::has_foreign_handler_calls(&stmts);
             handlers.push(ComponentHandler {
                 msg: self.cx.spelling(msg),
                 params,
@@ -8073,6 +8029,7 @@ impl<'a> Engine<'a> {
                 empty_params: self.cx.field_child(c, "empty_params").is_some(),
                 from_widget: true,
                 body_foreign,
+                unprojected_body,
                 channel_calls,
                 stmts,
                 assigns,

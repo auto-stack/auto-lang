@@ -158,6 +158,8 @@ pub struct ComponentHandler {
     /// （`channel_calls` 行承载）；外部调用进受检体=976 后继目标域决策
     ///（§13.16）。
     pub body_foreign: bool,
+    /// Some authored statements could not be represented in `stmts`.
+    pub(crate) unprojected_body: bool,
     /// PLAN-980 WEB #6p：通道调用行（源序）。
     pub channel_calls: Vec<ComponentChannelCall>,
     /// PLAN-981（G2）：`on` 体**完整语句面**（源序）。`assigns` 是其中的
@@ -167,32 +169,49 @@ pub struct ComponentHandler {
     pub span: Span,
 }
 
+const CHECKED_TRACK: &str = "ace";
+
+pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        ComponentStmt::Call { call, .. } => !matches!(
+            &call.kind,
+            ExprKind::MethodCall { name, .. } if matches!(name.name.as_str(),
+                "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str")
+        ),
+        ComponentStmt::If { then, els, .. } => {
+            has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
+        }
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => has_foreign_handler_calls(body),
+        ComponentStmt::Try { body, catch, .. } => has_foreign_handler_calls(body) || has_foreign_handler_calls(catch),
+        _ => false,
+    })
+}
+
+fn is_legacy_track(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Method { recv, name, args } | ExprKind::MethodCall { recv, name, args, .. } => {
+            name.name == "track" && args.is_empty()
+                && matches!(&recv.kind, ExprKind::Var(name) if name.name == "Env")
+        }
+        _ => false,
+    }
+}
+
 fn checked_guard(expr: &Expr) -> Option<bool> {
     use super::ast::BinOp;
-    fn is_legacy_track(expr: &Expr) -> bool {
-        match &expr.kind {
-            ExprKind::Method { recv, name, args } | ExprKind::MethodCall { recv, name, args, .. } => {
-                name.name == "track" && args.is_empty()
-                    && matches!(&recv.kind, ExprKind::Var(name) if name.name == "Env")
-            }
-            _ => false,
-        }
-    }
-
     let ExprKind::Binary { op, lhs, rhs } = &expr.kind else { return None };
     if matches!(op, BinOp::And | BinOp::Or) {
         let left = checked_guard(lhs)?;
         let right = checked_guard(rhs)?;
         return Some(if *op == BinOp::And { left && right } else { left || right });
     }
-    if !is_legacy_track(lhs)
-        || !matches!(&rhs.kind, ExprKind::StrLit(value) if matches!(value.as_str(), "vm" | "vue"))
-    {
+    let ExprKind::StrLit(track) = &rhs.kind else { return None };
+    if !is_legacy_track(lhs) || !matches!(track.as_str(), "vm" | "vue" | CHECKED_TRACK) {
         return None;
     }
     match op {
-        BinOp::Eq => Some(false),
-        BinOp::Ne => Some(true),
+        BinOp::Eq => Some(track == CHECKED_TRACK),
+        BinOp::Ne => Some(track != CHECKED_TRACK),
         _ => None,
     }
 }
@@ -217,7 +236,18 @@ fn specialize_legacy_vm_handlers(
     fn visit(stmts: &mut [ComponentStmt], mut shadowed: bool, inactive: &mut Vec<Span>) {
         for stmt in stmts {
             match stmt {
-                ComponentStmt::Let { name, .. } => shadowed |= name.name == "Env",
+                ComponentStmt::Assign(assign) if !shadowed && is_legacy_track(&assign.rhs) => {
+                    assign.rhs.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                }
+                ComponentStmt::AssignLocal { value, .. } if !shadowed && is_legacy_track(value) => {
+                    value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                }
+                ComponentStmt::Let { name, value, .. } => {
+                    if !shadowed && is_legacy_track(value) {
+                        value.kind = ExprKind::StrLit(CHECKED_TRACK.into());
+                    }
+                    shadowed |= name.name == "Env";
+                }
                 ComponentStmt::While { body, .. } => visit(body, shadowed, inactive),
                 ComponentStmt::For { name, body, .. } => {
                     visit(body, shadowed || name.name == "Env", inactive);
@@ -250,7 +280,11 @@ fn specialize_legacy_vm_handlers(
 
     for handler in handlers {
         let shadowed = model_shadows || handler.params.iter().any(|(name, _)| name == "Env");
+        let before = inactive.len();
         visit(&mut handler.stmts, shadowed, inactive);
+        if inactive.len() != before {
+            handler.body_foreign = handler.unprojected_body || has_foreign_handler_calls(&handler.stmts);
+        }
     }
 }
 

@@ -502,6 +502,39 @@ widget Keyed {
 }
 
 #[test]
+fn p122_checked_widget_can_record_its_track_without_calling_legacy_hosts() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Settings {
+    msg { Init, Exit }
+    model { var runtime_track str = "" }
+    on {
+        .Init -> { .runtime_track = Env.track() }
+        .Exit -> { if Env.track() == "vm" { Process.exit(0) } }
+    }
+    view { if Env.track() == "ace" { text .runtime_track {} } }
+}
+"#;
+    let compile = |source| compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    );
+    let compiled = compile(source).expect("compile the unshadowed legacy track read");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Init", &[], &limits).unwrap();
+    session.dispatch("Exit", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("ace".into())]);
+
+    let shadowed = source.replace(".Init -> {", ".Init -> { let Env str = \"local\";");
+    assert!(compile(&shadowed).is_err(), "a caller's local Env does not expose the track primitive");
+    let unguarded = source.replace("if Env.track() == \"vm\" { Process.exit(0) }", "Process.exit(0)");
+    assert!(compile(&unguarded).is_err(), "the checked track does not admit active legacy host calls");
+}
+
+#[test]
 fn p122_multiline_computed_short_circuits_a_trapping_operand() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;
