@@ -29,7 +29,7 @@ impl PackageModuleInput {
         Self { package, version, id: "package".into(), source: String::new(), provider: None }
     }
 
-    fn is_component_manifest(&self) -> bool {
+    pub(super) fn is_component_manifest(&self) -> bool {
         self.id == "package" && self.source.is_empty()
     }
 }
@@ -236,6 +236,18 @@ pub fn fn_symbol(package: &str, module: &str, name: &str, entry: &str) -> String
             name
         )
     }
+}
+
+pub(crate) fn is_age_state_getter_symbol(symbol: &str) -> bool {
+    let unqualified = || {
+        let (size, suffix) = symbol.strip_prefix('p')?.split_once('_')?;
+        let module = suffix.get(size.parse::<usize>().ok()?..)?.strip_prefix('m')?;
+        let (encoded, module) = module.strip_prefix('h').map_or((false, module), |rest| (true, rest));
+        let (size, suffix) = module.split_once('_')?;
+        let size = size.parse::<usize>().ok()?.checked_mul(if encoded { 2 } else { 1 })?;
+        suffix.get(size..)?.strip_prefix('_')
+    };
+    unqualified().unwrap_or(symbol).starts_with("__age_state_")
 }
 /// type 符号：`t{包长}_{包}m{模块长}_{模块}_{名}`。
 pub fn type_symbol(package: &str, module: &str, name: &str) -> String {
@@ -491,21 +503,17 @@ fn bind_packages_face_with(
     let mut component_manifests = BTreeSet::new();
     let mut total = 0usize;
     let mut age_stores = BTreeMap::new();
+    let mut age_modules = BTreeSet::new();
     if face == Faces::Age {
         for input in inputs {
             if input.source.len() > budget.work_bytes {
                 return Err(fail(&unit_key(&input.package, &input.id), "source.resource", "module input byte budget", zero));
             }
-            if input.is_component_manifest()
-                || !input.source.match_indices("store").any(|(offset, token)| {
-                    input.source[offset + token.len()..].starts_with(char::is_whitespace)
-                        && input.source[..offset].chars().next_back()
-                            .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
-                })
-            {
+            let key = unit_key(&input.package, &input.id);
+            age_modules.insert(key.clone());
+            if !declares_age_store(input) {
                 continue;
             }
-            let key = unit_key(&input.package, &input.id);
             let stores = crate::source::cst::parse_age_store_declarations(&input.source, budget)
                 .map_err(|mut diagnostics| PackageDiagnostic {
                     module: key.clone(), diagnostic: diagnostics.remove(0),
@@ -586,7 +594,12 @@ fn bind_packages_face_with(
                     scenario,
                     node_base,
                     input.package != split_key(entry).0,
-                    Some(super::AgeStoreImports { package: &input.package, stores: &age_stores }),
+                    Some(super::AgeStoreImports {
+                        package: &input.package,
+                        modules: &age_modules,
+                        stores: &age_stores,
+                        projection_errors: None,
+                    }),
                 )
             }
             Faces::Plain => parse_package_source(&input.source, caps, budget),
@@ -750,6 +763,9 @@ fn bind_packages_face_with(
     // 序）。逐模块做会误拒跨模块定向（UI058 T-05 实测：两模块各一个 node 时
     // `ForNode{1}` 报 "package declares 1 component(s)"）。
     if let Some(out) = age_out.as_mut() {
+        if out.runtime_components.is_some() {
+            crate::source::age_package::text_input::bind(out.components);
+        }
         let available_packages = inputs.iter().map(|unit| unit.package.as_str()).collect();
         let sites = crate::source::age_package::widget_lists::bind(
             out.components, &mut units, entry, scenario, &available_packages,
@@ -3005,7 +3021,7 @@ impl<'a> Walker<'a> {
             }
             // PLAN-946（T-02）：aggregates 面按 962 域放行 `?T`（Option）类型
             // 位；函数/Result!/Stream 类型仍属后续包（plain/ct 面具名拒）。
-            TypeRef::Optional(inner) if self.aggregates => {
+            TypeRef::Optional(inner) if self.aggregates || self.age => {
                 self.walk_ann(inner)?;
                 Ok(())
             }

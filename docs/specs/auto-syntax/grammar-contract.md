@@ -41,6 +41,10 @@
 - 共享扫描行为：规则程序含字面 token `..` 时，以 ASCII 数字起始的字符集匹配
   在首个相邻双点前结束。扫描器下步继续消费区间标点（含适用的 `..=`），
   单点小数保持原匹配。相关规则由实际编译的 program 决定。
+- `tokens-like: "<charset token>"` 生成空体规则的备选项，收该字符集 token
+  以及当前 profile 中拼写被同一字符集覆盖的非 trivia 字面 token。
+  `adjacent: true` 要求命中的 token 紧邻前一 token。编译产物由已有 token
+  步组成，词法器继续按原规则选取 token。
 
 ## 身份与版本
 

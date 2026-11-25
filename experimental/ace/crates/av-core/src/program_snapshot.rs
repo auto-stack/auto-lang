@@ -29,6 +29,8 @@ use std::sync::Arc;
 
 mod host_input;
 mod saved_cells;
+mod store;
+pub use store::{StoreLayout, StoreState};
 pub use host_input::HostInput;
 pub use saved_cells::SavedGlobalCells;
 

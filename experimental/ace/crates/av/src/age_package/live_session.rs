@@ -20,22 +20,25 @@ use ace_av_core::mir::{
 };
 use ace_av_core::mir_verify::MirVerifyError;
 pub use ace_av_core::program_snapshot::HostInput;
-use ace_av_core::program_snapshot::{PreparedGlobalUpdate, ProgramSnapshot};
+use ace_av_core::program_snapshot::{PreparedGlobalUpdate, ProgramSnapshot, StoreLayout};
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
     execute_program_entry_args, execute_program_http_resumable, EntryArg, HttpEntryOutcome,
 };
 use ace_core::source::age_package::{
     AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
-    FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_FOCUS_FIELD,
+    FILE_LIST_BINDING, TODO_SERVICE_BINDING, WIDGET_NAVIGATION_FIELD,
 };
+use ace_core::source::age_component::ImportedStore;
 
 use super::{live_view, CancelFlag, ComponentFieldValue, ExecLimits, WidgetViewItem};
 use crate::component_event_sessions::field_value_to_arg;
 
 mod children;
+mod store;
 mod watch;
 use children::{Children, ChildrenProgram};
+pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
 pub struct WidgetProgram {
@@ -54,6 +57,8 @@ pub struct WidgetProgram {
     model_cell: usize,
     outbound: bool,
     focus_field: Option<usize>,
+    navigation_field: Option<usize>,
+    store: Option<ImportedStore>,
 }
 
 pub struct WidgetSession {
@@ -63,6 +68,8 @@ pub struct WidgetSession {
     context_token: Option<String>,
     viewport_width: Cell<i32>,
     http_worker: RefCell<Option<WidgetHttpWorker>>,
+    store: Option<(StoreLayout, Arc<WidgetStoreLease>)>,
+    store_version: Cell<Option<u64>>,
 }
 
 struct WidgetHttpWorker {
@@ -93,6 +100,13 @@ fn fresh_context_token() -> String {
 pub struct WidgetFocusRequest {
     pub component: Vec<usize>,
     pub target: String,
+}
+
+/// A navigation intent emitted by a successfully committed widget transition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WidgetNavigationRequest {
+    Push(String),
+    Back,
 }
 
 /// An enabled timer belonging to a child in the current composed package view.
@@ -247,7 +261,7 @@ impl WidgetProgram {
             return Err("a host reply binding has no checked handler".into());
         }
         let children = (root.imported_store.is_some() || compiled.widget_runtime.iter().any(|runtime| {
-            runtime.outbound || runtime.focus || runtime.context_handler.is_some()
+            runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
                 || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
         }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
@@ -309,6 +323,10 @@ impl WidgetProgram {
             model_cell,
             outbound: runtime.outbound,
             focus_field: runtime.focus.then_some(root.fields.len() + usize::from(runtime.outbound)),
+            navigation_field: runtime.navigation.then_some(
+                root.fields.len() + usize::from(runtime.outbound) + usize::from(runtime.focus),
+            ),
+            store: root.imported_store.clone(),
         }))
     }
 
@@ -357,6 +375,22 @@ impl WidgetProgram {
         Ok(session)
     }
 
+    /// Link a routed mount, so its Store can be installed before the Init message.
+    pub fn link_routed(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        owner: &WidgetStoreOwner,
+        instance: &str,
+    ) -> Result<WidgetSession, String> {
+        let mut session = self.link(generation, viewport_width)?;
+        if let Some(store) = &self.store {
+            let layout = StoreLayout::new(&self.mir, self.model_cell as u32, &store.fields)?;
+            session.store = Some((layout, owner.borrow(instance, store)?));
+        }
+        Ok(session)
+    }
+
     /// Link a generation-local session without running any entry.
     fn link(self: &Arc<Self>, generation: u64, viewport_width: i32) -> Result<WidgetSession, String> {
         let inits = self
@@ -386,6 +420,8 @@ impl WidgetProgram {
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
+            store: None,
+            store_version: Cell::new(None),
         })
     }
 }
@@ -393,9 +429,25 @@ impl WidgetProgram {
 impl WidgetSession {
     /// Run the initializer, then `Init` when the package declares it.
     fn start(&self, limits: &ExecLimits) -> Result<(), String> {
-        let program = &self.program;
-        self.execute(&program.init, &[], limits)?;
-        if program.handlers.contains_key("Init") {
+        self.execute(&self.program.init, &[], limits)?;
+        self.start_ready(limits)
+    }
+
+    /// Initialize a routed view and commit its first accepted frame with its Store.
+    pub fn start_routed<T>(
+        &self,
+        limits: &ExecLimits,
+        frame: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.execute(&self.program.init, &[], limits)?;
+        self.routed_transaction(limits, || {
+            self.start_ready(limits)?;
+            frame()
+        })
+    }
+
+    fn start_ready(&self, limits: &ExecLimits) -> Result<(), String> {
+        if self.program.handlers.contains_key("Init") {
             self.dispatch("Init", &[], limits)?;
         } else {
             self.apply_root_context(limits)?;
@@ -518,8 +570,8 @@ impl WidgetSession {
         limits: &ExecLimits,
     ) -> Result<(), String> {
         self.transaction(|| {
-            let focus = self.transition_root(message, payload, limits)?;
-            self.children.borrow_mut().request_root_focus(focus);
+            self.transition_root(message, payload, limits)?;
+            self.children.borrow_mut().collect_root_effects(self)?;
             Ok(())
         })
     }
@@ -529,7 +581,7 @@ impl WidgetSession {
         message: &str,
         payload: &[ComponentFieldValue],
         limits: &ExecLimits,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<(), String> {
         if self.program.context_handler.as_deref() == Some(message) {
             return Err("ace.desktop.widget-context: only the host can deliver widget context".into());
         }
@@ -540,22 +592,43 @@ impl WidgetSession {
             .ok_or_else(|| format!("source.age.component-event: unknown widget message {message:?}"))?;
         let args = payload.iter().map(field_value_to_arg).collect::<Vec<_>>();
         self.apply_root_context(limits)?;
-        self.execute(name, &args, limits)?;
-        self.focus_targets(self.program.model_cell as u32, self.program.focus_field)
+        self.execute(name, &args, limits).map(|_| ())
     }
 
-    fn focus_targets(&self, model: u32, field: Option<usize>) -> Result<Vec<String>, String> {
+    fn text_queue(
+        &self, model: u32, field: Option<usize>, name: &str, code: &str,
+    ) -> Result<Vec<String>, String> {
         let Some(field) = field else { return Ok(Vec::new()) };
         let cells = self.snapshot.global_cells();
         let Some(Value::Record(record)) = cells.get(model as usize) else {
-            return Err("ace.desktop.widget-focus: missing checked model".into());
+            return Err(format!("{code}: missing checked model"));
         };
         let Some(Value::List(queue)) = record.fields.get(field) else {
-            return Err(format!("ace.desktop.widget-focus: invalid {WIDGET_FOCUS_FIELD}"));
+            return Err(format!("{code}: invalid {name}"));
         };
-        let targets = queue.rc.borrow().elems.iter()
+        let values = queue.rc.borrow().elems.iter()
             .map(|value| live_view::text(value).map(str::to_owned)).collect();
-        targets
+        values
+    }
+
+    fn navigation_requests(&self, model: u32, field: Option<usize>) -> Result<Vec<WidgetNavigationRequest>, String> {
+        let mut queue = self.text_queue(model, field, WIDGET_NAVIGATION_FIELD, "ace.desktop.widget-navigation")?.into_iter();
+        let mut requests = Vec::new();
+        while let Some(kind) = queue.next() {
+            let request = match kind.as_str() {
+                "push" => WidgetNavigationRequest::Push(
+                    queue.next().ok_or("ace.desktop.widget-navigation: missing destination")?,
+                ),
+                "back" => WidgetNavigationRequest::Back,
+                _ => return Err(format!("ace.desktop.widget-navigation: unknown request {kind:?}")),
+            };
+            requests.push(request);
+        }
+        Ok(requests)
+    }
+
+    pub fn take_navigation_requests(&self) -> Vec<WidgetNavigationRequest> {
+        std::mem::take(&mut self.children.borrow_mut().navigation)
     }
 
     /// Take the focus requests resolved against the latest composed package view.
@@ -647,9 +720,7 @@ impl WidgetSession {
             self.snapshot
                 .with_host_input(&reply.entry, reply.cell, value, limits, || {
                     self.execute(&reply.entry, &[], limits)?;
-                    let focus = self.focus_targets(self.program.model_cell as u32, self.program.focus_field)?;
-                    self.children.borrow_mut().request_root_focus(focus);
-                    Ok(())
+                    self.children.borrow_mut().collect_root_effects(self)
                 })
         })
     }
@@ -710,7 +781,8 @@ impl WidgetSession {
             return Err("widget model cell is not initialized".into());
         };
         if self.program.fields.len() + usize::from(self.program.outbound)
-            + usize::from(self.program.focus_field.is_some()) != model.fields.len()
+            + usize::from(self.program.focus_field.is_some())
+            + usize::from(self.program.navigation_field.is_some()) != model.fields.len()
         {
             return Err("widget model cell does not match its checked field layout".into());
         }

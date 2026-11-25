@@ -606,6 +606,83 @@ fn p105_hyphenated_element_tags_project() {
     assert!(compiles(src), "package face admits hyphenated tags");
 }
 
+#[test]
+fn p121_compound_tags_keep_their_full_spelling_in_both_faces() {
+    use ace_core::source::ast::{BinOp, ExprKind};
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::parse_package_source_age;
+
+    let source = r##"widget App {
+    model { var a int = 7
+            var b int = 3 }
+    view {
+        navigation-menu-link (href: "#overview") { text "Overview" {} }
+        nav-link-item { value: .a-.b }
+        nav-return-item "Return" {}
+        return-menu-item "Bare label"
+        text-link { text "Text link" {} }
+        if-menu-item {}
+        link (to: "/detail") { text "Detail" {} }
+    }
+}"##;
+    let component = ace_core::source::age_component::project_component_candidates(source).unwrap();
+    let package = parse_package_source_age(
+        source,
+        &[PACKAGES_CAPABILITY.into()],
+        FrontBudget::WORK_OWNED_64MIB,
+        &ComponentScenario { instances: 0, ops: Vec::new() },
+        0,
+    )
+    .unwrap();
+    for node in [&component[0], &package.age_components[0].0] {
+        let elements: Vec<_> = node.view.tree.iter().map(|item| {
+            let ComponentViewItem::Element(element) = item else { panic!("expected element: {item:?}") };
+            element
+        }).collect();
+        let tags: Vec<_> = elements.iter().map(|element| element.tag.as_str()).collect();
+        assert_eq!(tags, ["navigation-menu-link", "nav-link-item", "nav-return-item", "return-menu-item", "text-link", "if-menu-item", "link"]);
+        let property = |index: usize, name: &str| {
+            elements[index].items.iter().find_map(|item| match item {
+                ComponentViewItem::Entry(entry) if entry.key == name => match &entry.value {
+                    ComponentEntryValue::Expr(expr) => Some(&expr.kind),
+                    _ => None,
+                },
+                _ => None,
+            }).unwrap_or_else(|| panic!("missing {name} on {}", elements[index].tag))
+        };
+        assert!(matches!(property(0, "href"), ExprKind::StrLit(value) if value == "#overview"));
+        assert!(matches!(property(1, "value"), ExprKind::Binary { op: BinOp::Sub, .. }));
+        assert!(matches!(property(6, "to"), ExprKind::StrLit(value) if value == "/detail"));
+    }
+}
+
+#[test]
+fn p121_spaces_and_trivia_do_not_join_view_tag_names() {
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::parse_package_source_age;
+
+    for spelling in ["navigation - menu - entry", "navigation- menu-entry", "navigation -menu-entry"] {
+        let source = format!("widget App {{ view {{ {spelling} {{}} }} }}");
+        let verify = |tree: &[ComponentViewItem]| {
+            assert!(tree.iter().all(|item| !matches!(item,
+                ComponentViewItem::Element(element) if element.tag != "navigation"
+            )), "spelling {spelling:?} produced a compound tag: {tree:?}");
+        };
+        if let Ok(nodes) = ace_core::source::age_component::project_component_candidates(&source) {
+            verify(&nodes[0].view.tree);
+        }
+        if let Ok(package) = parse_package_source_age(
+            &source,
+            &[PACKAGES_CAPABILITY.into()],
+            FrontBudget::WORK_OWNED_64MIB,
+            &ComponentScenario { instances: 0, ops: Vec::new() },
+            0,
+        ) {
+            verify(&package.age_components[0].0.view.tree);
+        }
+    }
+}
+
 /// 012 真语料形：handler 内的**复合赋值**（`civil_y += 1` / `if … { civil_m = mp - 9 }`）。
 #[test]
 fn p105_handler_compound_assign() {

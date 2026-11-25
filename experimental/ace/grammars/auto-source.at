@@ -815,6 +815,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // `let`/`if`（与直接形 age-on-stmt 同两条规则）。投影进
         // handler.stmts（Let/If 全深度），执行/校验走共享 hook_stmts_lower。
         age-on-widget-stmt(profiles: [age-component, age-package], expect: "a handler statement (`<field> = <expr>` / a channel call / hook-local `let` / `if-else`)") {
+            alt(profiles: [age-package]) { age-on-member-assign() {} }
             // PLAN-106（014 真语料）：handler 重写无类型记录列表（`.hourly = [
             // { time: "现在", … } ]`）——专用语句面：RHS 走 view-data 多行
             // 列表字面量（与 model 无类型字段声明同构），不经 pratt（pratt 的
@@ -949,6 +950,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-assign-op(field: "op") {}
             pratt(of: "wide-ops", field: "rhs")
             opt { age-stmt-semi() {} }
+        }
+        age-on-member-assign(profiles: [age-package]) {
+            dot() {}
+            ident(field: "field")
+            age-on-assigned-member() {}
+            many { age-on-assigned-member() {} }
+            assign() {}
+            pratt(of: "wide-ops", field: "rhs")
+            opt { age-stmt-semi() {} }
+        }
+        age-on-assigned-member(profiles: [age-package]) {
+            dot() {}
+            ident(field: "name")
         }
         age-view-call-stmt(profiles: [age-component, age-package]) {
             pratt(of: "wide-ops", field: "call") {}
@@ -1243,6 +1257,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-model-ty(profiles: [age-component, age-package, auto-packages]) {
             alt(profiles: [age-package]) { generic-ty(field: "generic") }
+            alt(profiles: [age-package]) { optional-ty(field: "optional") }
             alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") {} }
             alt { int-kw() {} }
             alt { i32() {} }
@@ -1276,6 +1291,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // Let/If 消费门未实装**（见计划收据的窗口声明——fold 前 980 须先
         // 落，防平铺 handler_assigns 双支静默重放）。
         age-on-stmt(profiles: [age-component, age-package], expect: "an `on` handler statement (`<field> = <expr>`; hook-local `let` / `if-else` allowed on both faces)") {
+            alt(profiles: [age-package]) { age-on-member-assign() {} }
             alt { age-on-assign() {} }
             alt(profiles: [age-component, age-package]) { age-on-return() {} }
             alt(profiles: [age-package]) { age-on-var() {} }
@@ -1397,6 +1413,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 都接受，外加 hook-local let 与嵌套 if。分支归属哪种外层形式由作者
         // 决定，两拼写不互斥（同一体内混用也解析——字段语义同一条检查链）。
         age-on-branch-stmt(profiles: [age-component, age-package], expect: "a branch statement (`<field> = <expr>` / `.field = <expr>` / hook-local `let` / nested `if` / `for`)") {
+            alt(profiles: [age-package]) { age-on-member-assign() {} }
             // PLAN-113（026 真语料）：分支/循环体内的 view-data 列表重写
             // （`.schemaColumns = [ { … } ]`——SelectTable/SelectView 每表
             // 分支）——与 handler 顶层同一条专用语句面（PEG 序同
@@ -1618,6 +1635,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // PLAN-981（IF-981-REF）：节点实例引用只在包面存在。
             alt(profiles: [age-package]) { age-node-ref() {} }
             alt { age-view-entry() {} }
+            alt { age-view-compound-element() {} }
             alt { age-text-line() {} }
             alt { age-text-literal-props() {} }
             // PLAN-116（U05 020 真语料）：`text { "<label>" }` 简写——须先于
@@ -1934,20 +1952,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { sep-tok() {} }
             alt { r-link() {} }
         }
-        // PLAN-105 T-02（U03 真语料 016）：**连字符标签**（`grid-item` 这类
-        // 自定义元素名）——标签位收 `ident ('-' ident)*`；投影按键节点源文本
-        // 取整名（`spelling(tag)`）。
         age-element-tag(profiles: [age-component, age-package]) {
             ident(field: "base") {}
-            many { age-element-tag-dash() {} }
-        }
-        age-element-tag-dash(profiles: [age-component, age-package]) {
-            minus() {}
-            ident(field: "segment") {}
         }
         age-element-labeled(profiles: [age-component, age-package]) {
             age-element-tag(field: "tag")
             pratt(of: "wide-ops", field: "label")
+        }
+        age-element-tag-dash(profiles: [age-component, age-package]) {
+            minus(adjacent: true) {}
+            age-element-tag-segment() {}
         }
         // ---- 声明 ----
         fn-item(recover: true) {
@@ -2562,6 +2576,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // AGE package helpers use the same f32 type under both names as model fields.
             alt(profiles: [age-package]) { float-kw(field: "word") }
             alt(profiles: [age-package]) { f32-kw(field: "word") }
+            alt(profiles: [age-package]) { optional-ty(field: "optional") }
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
             alt(profiles: [age-component, age-package, auto-packages]) { age-list-ty(field: "list") }
@@ -2595,6 +2610,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // Keep parameter and local annotations aligned with return types.
             alt(profiles: [age-package]) { float-kw(field: "word") }
             alt(profiles: [age-package]) { f32-kw(field: "word") }
+            alt(profiles: [age-package]) { optional-ty(field: "optional") }
             // PLAN-105 T-02（U03 真语料 012）：三层面的注解类型也收列表形
             //（`var rows []str = []` 在 handler 体里）与泛型形（`List<str>`）。
             alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
@@ -2682,11 +2698,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { ident(field: "word") }
         }
         // PLAN-928（T-03）：`?T` 可选糖（Option<T> 名义变体）。
-        optional-ty(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) {
+        optional-ty(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages, age-package]) {
             question(field: "q")
             optional-inner(field: "inner")
         }
-        optional-inner(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, auto-packages]) {
+        optional-inner(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, auto-packages, age-package]) {
 
             // PLAN-105 T-02（U03 真语料 012）：注解类型也收列表形/泛型形。
             alt(profiles: [age-component, age-package]) { age-list-ty(field: "list") }
@@ -4172,6 +4188,41 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             colon() {}
             expr(field: "value")
         }
+
+        // Match compound names before contextual heads such as `text`.
+        age-view-compound-element(profiles: [age-component, age-package]) {
+            age-compound-tag(field: "tag") {}
+            age-compound-element-tail(field: "tail") {}
+        }
+        age-compound-element-tail(profiles: [age-component, age-package]) {
+            alt {
+                pratt(of: "wide-ops", field: "label")
+                lbrace(same-line: true, cut: true) {}
+                many { age-view-item() {} }
+                rbrace() {}
+            }
+            alt {
+                lbrace(same-line: true, cut: true) {}
+                many { age-view-item() {} }
+                rbrace() {}
+            }
+            alt {
+                lparen(same-line: true, cut: true) {}
+                list-nl { age-view-entry() {} }
+                rparen() {}
+                opt { age-element-props-body() {} }
+            }
+            alt { pratt(of: "wide-ops", field: "label") }
+        }
+        // Identifier-shaped keywords can appear anywhere in a compound tag.
+        // Adjacency keeps whitespace and comments out of the name's source span.
+        age-compound-tag(profiles: [age-component, age-package]) {
+            age-element-tag-word() {}
+            age-element-tag-dash() {}
+            many { age-element-tag-dash() {} }
+        }
+        age-element-tag-word(profiles: [age-component, age-package], tokens-like: "ident") {}
+        age-element-tag-segment(profiles: [age-component, age-package], tokens-like: "ident", adjacent: true) {}
     }
     pratt(core-ops, profiles: [core]) {
         primary: "unary-expr"

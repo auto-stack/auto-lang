@@ -7,6 +7,23 @@ use super::{
 
 pub const FIELD: &str = "__age_p_hidden_outbound";
 pub const FOCUS_FIELD: &str = "__age_p_hidden_focus";
+pub const NAVIGATION_FIELD: &str = "__age_p_hidden_navigation";
+
+pub(crate) fn has_navigation(node: &ComponentNode) -> bool {
+    fn requests(stmts: &[ComponentStmt]) -> bool {
+        stmts.iter().any(|stmt| match stmt {
+            ComponentStmt::Navigate { .. } => true,
+            ComponentStmt::If { then, els, .. } => {
+                requests(then) || els.as_deref().is_some_and(requests)
+            }
+            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => requests(body),
+            ComponentStmt::Try { body, catch, .. } => requests(body) || requests(catch),
+            _ => false,
+        })
+    }
+    node.handlers.iter().any(|handler| requests(&handler.stmts))
+        || node.members.iter().any(|row| row.watch_body.as_deref().is_some_and(requests))
+}
 
 pub(crate) fn has_focus(node: &ComponentNode) -> bool {
     fn requests(stmts: &[ComponentStmt]) -> bool {
@@ -139,14 +156,29 @@ pub(super) fn append(
     Ok(())
 }
 
-pub(super) fn append_focus(mut target: Expr, local: &str, stmts: &mut Vec<Stmt>) {
+pub(super) fn append_text(field: &str, target: Expr, local: &str, stmts: &mut Vec<Stmt>) {
+    let name = bind_text(target, local, stmts);
+    stmts.push(push(field, owned(name)));
+}
+
+fn bind_text(mut target: Expr, local: &str, stmts: &mut Vec<Stmt>) -> Ident {
     let span = target.span;
     if matches!(target.kind, ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }) {
         target = clone_handler_value(target, span);
     }
     let name = ident(local, span);
     stmts.push(binding(name.clone(), TypeWord::StrOwned, target));
-    stmts.push(push(FOCUS_FIELD, owned(name)));
+    name
+}
+
+pub(super) fn append_navigation(destination: Option<Expr>, local: &str, span: Span, stmts: &mut Vec<Stmt>) {
+    if let Some(destination) = destination {
+        let name = bind_text(destination, local, stmts);
+        stmts.push(push(NAVIGATION_FIELD, literal("push", span)));
+        stmts.push(push(NAVIGATION_FIELD, owned(name)));
+    } else {
+        stmts.push(push(NAVIGATION_FIELD, literal("back", span)));
+    }
 }
 
 fn ident(name: &str, span: Span) -> Ident {

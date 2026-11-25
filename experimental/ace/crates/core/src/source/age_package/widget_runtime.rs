@@ -33,6 +33,7 @@ pub struct AgeWidgetRuntimeComponent {
     /// The model returned by a transition includes an ordered outbound queue.
     pub outbound: bool,
     pub focus: bool,
+    pub navigation: bool,
     /// Host-only transition for a mount token and logical viewport width.
     pub context_handler: Option<String>,
 }
@@ -322,6 +323,7 @@ fn add_model(
         watches: Vec::new(),
         outbound: outbound::has_messages(node),
         focus: outbound::has_focus(node),
+        navigation: outbound::has_navigation(node),
         context_handler: context_handler(node)?,
     };
     let model_param = runtime_model_param(node, index);
@@ -355,7 +357,9 @@ fn add_model(
             }
         }
     }
-    if node.fields.is_empty() && node.handlers.iter().all(|handler| unit_callback(node, handler).is_some()) {
+    if node.fields.is_empty() && !output.navigation
+        && node.handlers.iter().all(|handler| unit_callback(node, handler).is_some())
+    {
         return Ok(output);
     }
     let prefix = format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_");
@@ -371,7 +375,11 @@ fn add_model(
     let TypeRef::Record(model) = &model_type_ann.kind else {
         unreachable!("widget model is a record")
     };
-    let queues = [(output.outbound, outbound::FIELD), (output.focus, outbound::FOCUS_FIELD)]
+    let queues = [
+        (output.outbound, outbound::FIELD),
+        (output.focus, outbound::FOCUS_FIELD),
+        (output.navigation, outbound::NAVIGATION_FIELD),
+    ]
         .into_iter().filter_map(|(used, field)| used.then_some(field)).collect::<Vec<_>>();
     items.push(Item::Type(model_record(node, model, &queues)?));
 
@@ -545,7 +553,7 @@ fn model_transition(
 
 pub(super) fn runtime_model_param(node: &ComponentNode, index: usize) -> Option<Param> {
     let span = node.head_span;
-    (!node.fields.is_empty()).then(|| Param {
+    (!node.fields.is_empty() || outbound::has_navigation(node)).then(|| Param {
         name: ident(format!("{AGE_PACKAGE_HIDDEN_PREFIX}runtime_model"), span),
         ty: TypeAnn {
             kind: TypeRef::Record(ident(

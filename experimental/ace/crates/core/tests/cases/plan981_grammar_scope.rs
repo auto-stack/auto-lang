@@ -219,7 +219,8 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // `.Msg() ->`（age-on-handler-params-empty，两面共用）——
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
-            "a73ba1367d1fba89376ec3e5cccb7e878ac2c575517472ca5f698fbc1c53e8a8",
+            // AutoUI PLAN-121: contiguous compound view tag names.
+            "43696578697bf9f9099b832d25e23b3926b1374a4a3ce3deb93942b4828c7340",
         ),
         (
             SourceProfile::AgeH0,
@@ -365,6 +366,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // loops and else-if, captured input arguments before `$event`, and
         // logical right-hand-side line continuation on the AGE package profile.
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
-        "08082239308af1ab991b0b1d1e39fdced400603ac8d3b3ff18ebd5afde61ac6e"
+        // AutoUI PLAN-121: contiguous compound view tag names.
+        // PLAN-121 r2: optional AGE package model field annotations.
+        "5554fc45031646c6f2a96dd4586489949c842daaf8a204bad7aa13aaea0570b7"
     );
 }

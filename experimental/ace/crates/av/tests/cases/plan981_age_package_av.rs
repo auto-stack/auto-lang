@@ -612,6 +612,60 @@ widget Editor {
 }
 
 #[test]
+fn p121_bound_text_updates_model_before_calling_unit_handler() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Editor {
+    msg { Changed, Explicit(str) }
+    model {
+        var title Str = ""
+        var body str = ""
+        var result str = ""
+    }
+    on {
+        .Changed -> { .result = f"${.title}:${.body}" }
+        .Explicit(value) -> { .result = value }
+    }
+    view {
+        input {
+            value: .title
+            oninput: .Changed
+        }
+        textarea {
+            value: .body
+            oninput: .Changed
+        }
+        textarea {
+            value: .body
+            oninput: .Explicit($event)
+        }
+        text .result {}
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).unwrap();
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let view = session.view(&limits).unwrap();
+    for (index, text) in ["标题", "正文\n第二行", "explicit"].into_iter().enumerate() {
+        let WidgetViewItem::Element(control) = &view[index] else { panic!("{view:?}") };
+        let [event] = control.events.as_slice() else { panic!("{control:?}") };
+        assert_eq!(event.input_text, Some(0));
+        session.dispatch(&event.message, &[ComponentFieldValue::Str(text.into())], &limits).unwrap();
+        let expected = ["标题:", "标题:正文\n第二行", "explicit"][index];
+        assert_eq!(session.view(&limits).unwrap()[3], WidgetViewItem::Text(expected.into()));
+    }
+    session.dispatch("Changed", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap()[3], WidgetViewItem::Text("标题:正文\n第二行".into()));
+}
+
+#[test]
 fn p122_widget_uuid_is_fresh_owned_text_with_the_standard_layout() {
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
     use ace_core::source::age_package::compile_age_package_widget_runtime;
@@ -793,6 +847,192 @@ widget Sample {
         session.dispatch("Read", &[ComponentFieldValue::Bool(choice)], &limits).unwrap();
         assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("3:1:目录:目录".into())]);
     }
+}
+
+#[test]
+fn p121_checked_navigation_uses_payload_and_commits_only_successful_handlers() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::{WidgetNavigationRequest, WidgetProgram}, ExecLimits};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Demo {
+    msg { Open(int), Publish(int), Broken(int) }
+    model { var count int = 0 }
+    on {
+        .Open(id int) -> {
+            router.push("/post/" + id.to_string())
+        }
+        .Publish(id int) -> {
+            if id > 0 {
+                .count = id
+                router.push("/")
+                router.back()
+            }
+        }
+        .Broken(divisor int) -> {
+            router.push("/uncommitted")
+            .count = .count / divisor
+        }
+    }
+    view { text f"${.count}" {} }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check navigation in the live handlers");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let dispatch = |name, value| session.dispatch(name, &[ComponentFieldValue::Int(value)], &limits);
+
+    dispatch("Open", 17).unwrap();
+    assert_eq!(session.take_navigation_requests(), [WidgetNavigationRequest::Push("/post/17".into())]);
+    dispatch("Publish", 0).unwrap();
+    assert!(session.take_navigation_requests().is_empty());
+    dispatch("Publish", 7).unwrap();
+    assert_eq!(session.take_navigation_requests(), [
+        WidgetNavigationRequest::Push("/".into()),
+        WidgetNavigationRequest::Back,
+    ]);
+    assert!(dispatch("Broken", 0).is_err());
+    assert!(session.take_navigation_requests().is_empty());
+    assert_eq!(session.scalar_states().unwrap(), [("count".into(), ComponentFieldValue::Int(7))]);
+}
+
+#[test]
+fn p121_released_or_superseded_routed_store_operations_roll_back() {
+    use ace_av::age_package::{
+        live_session::{WidgetProgram, WidgetStoreOwner}, ExecLimits, WidgetViewItem,
+    };
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+use counter: Tally
+widget Page {
+    msg { Increment }
+    model { var count int = 0 }
+    on {
+        .Increment -> {
+            .count += 1
+            store.Bump(.count)
+        }
+    }
+    view { text f"${.store.count}:${.count}:${.store.labels.len()}" {} }
+}
+"#;
+    let counter = r#"
+store Tally {
+    model {
+        var count int = 0
+        var labels List = []
+    }
+    msg { Bump(int) }
+    on {
+        .Bump(step) -> {
+            .count += step
+            .labels.push("event")
+        }
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source), input("counter", counter)],
+        "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).unwrap();
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let owner = WidgetStoreOwner::default();
+    let open = |generation| {
+        let session = program.link_routed(generation, 0, &owner, "i0").unwrap();
+        session.start_routed(&limits, || session.view(&limits)).unwrap();
+        session
+    };
+    let a = open(1);
+    let b = open(2);
+    let conflict = a.routed_transaction(&limits, || {
+        a.dispatch("Increment", &[], &limits)?;
+        b.routed_transaction(&limits, || b.dispatch("Increment", &[], &limits))
+    }).unwrap_err();
+    assert!(conflict.contains("Store changed"), "{conflict}");
+    assert_eq!(a.view(&limits).unwrap(), [WidgetViewItem::Text("0:0:0".into())]);
+    let synchronized = a.routed_transaction(&limits, || a.view(&limits)).unwrap();
+    assert_eq!(synchronized, [WidgetViewItem::Text("1:0:1".into())]);
+
+    let lease = a.store_lease().unwrap();
+    let retired = a.routed_transaction(&limits, || {
+        a.dispatch("Increment", &[], &limits)?;
+        // Revocation can occur on the host while the checked operation is on a worker.
+        std::thread::spawn(move || lease.close()).join().unwrap();
+        Ok(())
+    }).unwrap_err();
+    assert!(retired.contains("is released"), "{retired}");
+    assert_eq!(a.view(&limits).unwrap(), [WidgetViewItem::Text("1:0:1".into())]);
+    assert_eq!(open(3).view(&limits).unwrap(), [WidgetViewItem::Text("1:0:1".into())]);
+    owner.close();
+    assert!(b.routed_transaction(&limits, || Ok(())).unwrap_err().contains("is released"));
+}
+
+#[test]
+fn p121_navigation_only_widget_needs_no_authored_model() {
+    use ace_av::age_package::{live_session::{WidgetNavigationRequest, WidgetProgram}, ExecLimits};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Demo {
+    msg { Back }
+    on { .Back -> { router.back() } }
+    view { button "Back" { onclick: .Back } }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check a navigation-only widget");
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Back", &[], &limits).unwrap();
+    assert_eq!(session.take_navigation_requests(), [WidgetNavigationRequest::Back]);
+    assert!(session.scalar_states().unwrap().is_empty());
+}
+
+#[test]
+fn p121_optional_record_member_update_preserves_the_live_model() {
+    use ace_av::age_component::ComponentFieldValue;
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", include_str!("../fixtures/age_option_record_121.at"))],
+        "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check the handlers and view");
+    let program = WidgetProgram::prepare(&compiled, "app::app").expect("link the checked AV program");
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let expect_view = |text: &str| {
+        let view = session.view(&limits).unwrap();
+        let [WidgetViewItem::Element(col)] = view.as_slice() else {
+            panic!("expected a column in the view, got {view:?}");
+        };
+        assert_eq!(col.children, [WidgetViewItem::Text(text.into())]);
+    };
+    let clap = |id| session.dispatch("Clap", &[ComponentFieldValue::Int(id)], &limits).unwrap();
+    clap(7);
+    expect_view("empty");
+    session.dispatch("Load", &[ComponentFieldValue::Int(7)], &limits).unwrap();
+    expect_view("7:2:keep");
+    clap(8);
+    expect_view("7:2:keep");
+    clap(7);
+    expect_view("7:42:keep");
+    assert_eq!(session.scalar_states().unwrap(), [("seen".into(), ComponentFieldValue::Int(42))]);
+    session.dispatch("Split", &[], &limits).unwrap();
+    expect_view("7:42:keep");
+    assert_eq!(session.scalar_states().unwrap(), [("seen".into(), ComponentFieldValue::Int(3))]);
+    session.dispatch("Clear", &[], &limits).unwrap();
+    expect_view("empty");
+    assert_eq!(program.open(2, &limits).unwrap().scalar_states().unwrap(),
+        [("seen".into(), ComponentFieldValue::Int(0))]);
 }
 
 #[test]

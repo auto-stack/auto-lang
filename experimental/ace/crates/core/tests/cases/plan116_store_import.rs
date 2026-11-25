@@ -89,6 +89,197 @@ fn p116_cross_unit_store_without_import_is_refused_by_name() {
     );
 }
 
+#[test]
+fn p121_route_projection_and_package_bind_the_same_store() {
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::project_age_package_unit;
+
+    let legacy = CONSUMER_UNIT.replace("use player_store:", "use store:");
+    let units = [unit("player_store", STORE_UNIT), unit("main", &legacy)];
+    let compiled = compile(&units).expect("the legacy import binds within the package");
+    let store = compiled.description.components[0].imported_store.as_ref().unwrap();
+    assert_eq!(store.module, "app::player_store");
+
+    let mut routes = units.to_vec();
+    routes.push(unit("broken_page", "widget Broken {\n// store syntax error"));
+    let project = |units: &[PackageModuleInput]| {
+        project_age_package_unit(&legacy, "app", units, &caps(), FrontBudget::WORK_OWNED_64MIB)
+    };
+    let syntax = project(&routes).expect("a broken sibling page does not block projection");
+    assert_eq!(syntax.imports[0].path, ["player_store", "PlayerStore"]);
+    assert!(syntax.age_components[0].0.fields.iter().any(|field| field.name == "st_count"));
+
+    routes.push(unit("other_store", STORE_UNIT));
+    let ambiguous = project(&routes).expect_err("an ambiguous legacy Store is refused");
+    assert_eq!(ambiguous[0].code, "source.age.store-import");
+    assert!(ambiguous[0].message.contains("ambiguous"));
+
+    routes.push(unit("store", STORE_UNIT));
+    let explicit = project(&routes).expect("an actual module takes precedence over the legacy alias");
+    assert_eq!(explicit.imports[0].path, ["store", "PlayerStore"]);
+
+    let missing = project(&[]).expect_err("a missing legacy Store is refused");
+    assert_eq!(missing[0].code, "source.age.store-import");
+    assert!(missing[0].message.contains("missing"));
+
+    let invalid = project(&[unit("player_store", "store PlayerStore {")])
+        .expect_err("invalid Store syntax must remain diagnosable");
+    assert_eq!(invalid[0].code, "source.age.store-import");
+    assert!(invalid[0].message.contains("app::player_store"));
+    assert!(invalid[0].message.contains("source.syntax"));
+}
+
+#[test]
+fn p121_store_model_accepts_optional_record_types() {
+    let store = format!(
+        "use article_types: Article\n{}",
+        STORE_UNIT.replace("var count int = 0", "var count int = 0\n        var current ?Article = None")
+            .replace("\"n=\" + .count.to_string()", "if .count == 0 { \"\" } else { .label }")
+    );
+    let units = [
+        unit("article_types", "pub type Article { id int }"),
+        unit("player_store", &store),
+        unit("main", CONSUMER_UNIT),
+    ];
+    let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+    let imported = package.description.components[0].imported_store.as_ref().unwrap();
+    assert!(imported.fields.iter().any(|field| field == "st_current"));
+
+    let live = ace_core::source::age_package::compile_age_package_widget_runtime(
+        &units, "app::main", LegacyWidgetAlias::Accept, &caps(),
+    ).unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
+    assert_eq!(live.description.components[0].imported_store.as_ref().unwrap().fields, imported.fields);
+}
+
+#[test]
+fn p121_store_call_binds_arguments_in_conditional_values() {
+    let store = STORE_UNIT
+        .replace("var count int = 0", "var count int = 0\n        var entries []str = []")
+        .replace(".Bump -> {", r#"
+        .Choose(category str) -> {
+            let selected = if category == "All" { "" } else { category }
+            .label = selected
+        }
+        .Bump -> {"#);
+    let consumer = CONSUMER_UNIT.replace(".store.Bump()", ".store.Choose(\"Rust\")");
+    let units = [unit("player_store", &store), unit("main", &consumer)];
+    compile(&units).expect("bind the conditional in the forwarded Store handler");
+    ace_core::source::age_package::compile_age_package_widget_runtime(
+        &units, "app::main", LegacyWidgetAlias::Accept, &caps(),
+    ).expect("check the forwarded handler for the live package");
+}
+
+#[test]
+fn p121_views_compare_optional_model_fields_with_none() {
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+type Entry { id int }
+widget App {
+    model { var current ?Entry = None }
+    view {
+        col {
+            if .current == None {
+                text "empty" {}
+            } else {
+                text "present" {}
+            }
+        }
+    }
+}
+"#;
+    for source in [source.to_owned(), source.replace("id int", "id int\n    title Str")] {
+        let units = [unit("main", &source)];
+        compile(&units).expect("check the tag of a model field returned by a state function");
+        compile_age_package_widget_runtime(&units, "app::main", LegacyWidgetAlias::Accept, &caps())
+            .expect("check the tag of a field of the live model");
+    }
+}
+
+#[test]
+fn p121_optional_record_members_follow_the_checked_branch() {
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = include_str!("../../../av/tests/fixtures/age_option_record_121.at");
+    let live = |src: &str| compile_age_package_widget_runtime(
+        &[unit("main", src)], "app::main", LegacyWidgetAlias::Accept, &caps(),
+    );
+    compile(&[unit("main", source)]).expect("check member access in the package scene");
+    live(source).expect("check both the handler and the live view");
+    let copy_payload = source.replace("    title Str\n", "")
+        .replace(", \"keep\"", "").replace(":${.current.title}", "")
+        .replace(".current.title.split(\"e\")", "\"keep\".split(\"e\")");
+    live(&copy_payload).expect("an optional record with Copy members uses the same guard");
+    let value_if = source.replace("let new_claps = 42",
+        "let new_claps = if .current == None { 0 } else { .current.claps + 40 }");
+    live(&value_if).expect("an if value can read from its present branch");
+    let guarded_view = "                h1 .current.title {}\n".repeat(36);
+    let wide_view = source.replace("                text f", &format!("{guarded_view}                text f"));
+    live(&wide_view).expect("splitting a wide checked view retains its presence guard");
+    let loop_view = source.replace("var seen int = 0", "var seen int = 0\n        var ids []int = [1]")
+        .replace("                text f", "                for id in .ids { h1 .current.title {} }\n                text f");
+    live(&loop_view).expect("a view loop does not invalidate its readonly model");
+
+    let no_guard = source.replace("if .current != None", "if id != 0");
+    let loses_guard = source.replace(
+        "if .current.id == id",
+        "if id == 0 { .current = None }\n                if .current.id == id",
+    );
+    let stale_write = source.replace(".current.claps = new_claps",
+        ".current = None\n                    .current.claps = new_claps");
+    let wrong_receiver = source.replace("var seen int = 0", "var seen int = 0\n        var other ?Entry = None")
+        .replace("if .current != None", "if .other != None");
+    for case in [&no_guard, &loses_guard, &stale_write, &wrong_receiver] {
+        let diagnostics = live(case).expect_err("a stale or missing check is refused");
+        assert!(diagnostics.iter().any(|d| d.code == "source.age.option-presence" && d.span.start < d.span.end),
+            "{diagnostics:?}");
+    }
+    let unknown_field = source.replace(".current.claps = new_claps", ".current.missing = new_claps");
+    let wrong_type = source.replace(".current.claps = new_claps", ".current.claps = \"bad\"");
+    for (case, expected) in [(unknown_field, "source.undefined"), (wrong_type, "source.type-mismatch")] {
+        let diagnostics = live(&case).expect_err("the projected payload remains a typed record");
+        assert!(diagnostics.iter().any(|d| d.code == expected && d.span.start < d.span.end),
+            "{diagnostics:?}");
+    }
+}
+
+#[test]
+fn p121_store_record_member_writes_keep_the_projected_path() {
+    use ace_core::source::age_component::ComponentStmt;
+    use ace_core::source::cst::FrontBudget;
+    use ace_core::source::packages::project_age_package_unit;
+
+    let store = format!(
+        "use entry_types: Entry\n{}",
+        STORE_UNIT
+            .replace("var count int = 0", "var count int = 0\n        var entry ?Entry = None")
+            .replace(".count = .count + 1", "if .count == 0 {\n            .entry.stats.count = 4\n        }"),
+    );
+    let units = [
+        unit("entry_types", "pub type Stats { count int }\npub type Entry { stats Stats }"),
+        unit("player_store", &store),
+        unit("main", CONSUMER_UNIT),
+    ];
+    let projection = project_age_package_unit(
+        CONSUMER_UNIT, "app", &units, &caps(), FrontBudget::WORK_OWNED_64MIB,
+    ).expect("project the imported Store and preserve its assignment path");
+    let component = &projection.age_components[0].0;
+    let handler = component.handlers.iter().find(|handler| handler.msg.contains("Bump")).unwrap();
+    let ComponentStmt::If { then, .. } = &handler.stmts[0] else {
+        panic!("expected a branch, got {:?}", handler.stmts);
+    };
+    let ComponentStmt::Assign(assign) = &then[0] else {
+        panic!("expected a member assignment, got {then:?}");
+    };
+    assert_eq!(assign.field, "st_entry");
+    assert_eq!(assign.path.iter().map(|member| member.name.as_str()).collect::<Vec<_>>(), ["stats", "count"]);
+    assert!(handler.assigns.iter().all(|assign| assign.field != "st_entry"));
+
+    let diagnostics = compile(&units).expect_err("the entry lacks a matching presence guard");
+    assert!(diagnostics.iter().any(|diagnostic| diagnostic.code == "source.age.option-presence"),
+        "{diagnostics:?}");
+}
+
 /// 030 `player_store.at` 的两个额外形态：**无类型列表字段**（`var playlist = []`）
 /// 与消费者用**裸 `store.<Msg>()`**（无前导点）调用。
 ///

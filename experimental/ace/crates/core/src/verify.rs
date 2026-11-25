@@ -3295,6 +3295,11 @@ impl Verifier {
                             // Expression graph verification diagnoses invalid operands.
                             continue;
                         };
+                        // Variant slots have identity on the collections
+                        // targets even when their payload is a Copy value.
+                        let age_variant_slot = self.elem_view_owned && matches!(&source.ty, hir::TypeUse::Ref(id)
+                            if matches!(m.types.get(id.0 as usize).map(|ty| &ty.kind),
+                                Some(hir::TypeKind::Variant { .. })));
                         // PLAN-117（round-40 ②）：元素视图面（collections 域
                         // AGE 场景/事件道）的 OwnedClone 同样放行——view-data
                         // 快照常量的 List 克隆（普通 Clone 指令下沉）。
@@ -3305,10 +3310,10 @@ impl Verifier {
                                 e.span,
                             );
                         } else if source.ty != e.ty
-                            || clone_types
+                            || (!age_variant_slot && clone_types
                                 .get_or_init(|| crate::collections_facts::TypeClassifier::build(m))
                                 .owned_of(&source.ty)
-                                .is_none()
+                                .is_none())
                         {
                             self.error(
                                 "verify.type-mismatch",

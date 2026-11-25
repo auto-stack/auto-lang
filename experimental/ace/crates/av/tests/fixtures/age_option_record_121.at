@@ -1,0 +1,43 @@
+type Entry {
+    id int
+    claps int
+    title Str
+}
+
+fn load_entry(id int) ?Entry { return Some(Entry(id, 2, "keep")) }
+
+widget App {
+    msg { Load(int), Clap(int), Split, Clear }
+    model {
+        var current ?Entry = None
+        var seen int = 0
+    }
+    view {
+        col {
+            if .current == None {
+                text "empty" {}
+            } else {
+                text f"${.current.id}:${.current.claps}:${.current.title}" {}
+            }
+        }
+    }
+    on {
+        .Load(id int) -> { .current = load_entry(id) }
+        .Clap(id int) -> {
+            let new_claps = 42
+            if .current != None {
+                if .current.id == id {
+                    .current.claps = new_claps
+                    .seen = .current.claps
+                }
+            }
+        }
+        .Split -> {
+            if .current != None {
+                let parts = .current.title.split("e")
+                .seen = parts.len()
+            }
+        }
+        .Clear -> { .current = None }
+    }
+}

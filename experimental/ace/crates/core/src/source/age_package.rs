@@ -33,6 +33,7 @@ use crate::atom_text::{Diagnostic, Span};
 use crate::verify::CheckedModule;
 
 mod live_view;
+pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
 pub(crate) use widget_runtime::add_widget_runtime_state;
@@ -47,6 +48,7 @@ pub const WIDGET_UUID_SYMBOL: &str = "auto.widget.uuid.v1";
 pub const WIDGET_UUID_CAPABILITY: &str = "widget.identity/1";
 pub use super::age_component::outbound::FIELD as WIDGET_OUTBOUND_FIELD;
 pub use super::age_component::outbound::FOCUS_FIELD as WIDGET_FOCUS_FIELD;
+pub use super::age_component::outbound::NAVIGATION_FIELD as WIDGET_NAVIGATION_FIELD;
 
 /// The source literal identifying a host-owned directory listing binding.
 pub const FILE_LIST_BINDING: &str = "\"file:list\"";
@@ -170,6 +172,8 @@ pub struct AgePackageComponent {
     pub has_watches: bool,
     /// A checked transition can request focus from the widget host.
     pub requests_focus: bool,
+    /// A checked transition can request navigation from a routed widget host.
+    pub requests_navigation: bool,
     /// PLAN-981（B-LANGUAGE-I / AGE-L01）：`msg` 变体（名字 + payload 类型拼写，按声明序）。
     pub messages: Vec<AgeMessageVariant>,
     /// PLAN-981（B-LANGUAGE-I / AGE-L02）：其余成员槽位的结构化行（按声明序）。
@@ -865,7 +869,12 @@ fn compile_age_package_mode(
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
     expand_model_record_literals(&mut product.bound.program)
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
-    let uses_checked_text_methods = inputs.iter().any(|unit| {
+    let uses_text_split = inputs.iter().any(|unit| {
+        unit.source.match_indices(".split").any(|(index, name)| {
+            unit.source[index + name.len()..].trim_start().starts_with('(')
+        })
+    });
+    let uses_checked_text_methods = uses_text_split || inputs.iter().any(|unit| {
         super::adapter::needs_text_predicates(&unit.source)
             || [".to_lower", ".lower"].into_iter().any(|method| {
                 unit.source.match_indices(method).any(|(index, name)| {
@@ -873,10 +882,10 @@ fn compile_age_package_mode(
                 })
             })
     });
-    if inputs.iter().any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
+    if uses_text_split || inputs.iter().any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
         || inputs.iter().any(|unit| unit.source.contains(".substr("))
     {
-        let source = super::adapter::graft_package_text_predicates(&mut product.bound)
+        let source = super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
         product.sources.push(source);
     }
@@ -894,7 +903,8 @@ fn compile_age_package_mode(
     // and collection verifier.
     let auto_type = |ann: &TypeAnn| {
         is_list_annotation(ann)
-            || matches!(ann.kind, TypeRef::Builtin(TypeWord::U64 | TypeWord::I64))
+            || matches!(ann.kind, TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64))
+            || matches!(&ann.kind, TypeRef::Generic { name, args } if name.name == "Option" && args.len() == 1)
     };
     let profile = if uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| {
@@ -1616,7 +1626,7 @@ fn read_back_components(
                 .enumerate()
                 .filter(|(_, handler)| {
                     (!handler.params.is_empty() || handler.stmts.iter().any(|stmt| {
-                        !matches!(stmt, crate::source::age_component::ComponentStmt::Assign(_))
+                        !matches!(stmt, crate::source::age_component::ComponentStmt::Assign(assign) if assign.path.is_empty())
                     }))
                         && !handler.body_foreign
                         && handler.channel_calls.is_empty()
@@ -1636,6 +1646,7 @@ fn read_back_components(
             emits_outbound: super::age_component::outbound::has_messages(&p.node),
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),
             requests_focus: super::age_component::outbound::has_focus(&p.node),
+            requests_navigation: super::age_component::outbound::has_navigation(&p.node),
             handler_assigns: p
                 .node
                 .handlers
@@ -1865,12 +1876,107 @@ fn read_back_components(
 /// 形状：`fn <name>() int { let __v = (<expr>); return 0 }`——返回值固定 int，
 /// 让任意类型的表达式都能被**唯一 verify** 检查（名字解析/类型/可见性），
 /// 同时不引入第二套判据。表达式 span 原样保留，诊断落回作者源。
+/// The standalone package checks retain a view's optional-model guards.
+/// Otherwise the same leaf is checked both in the live branch and outside it.
+pub(crate) struct ViewOptionGuard<'a> {
+    branch: Span,
+    condition: &'a Expr,
+    then_branch: bool,
+}
+
+pub(crate) fn view_option_guards(node: &ComponentNode) -> Vec<ViewOptionGuard<'_>> {
+    use super::age_component::ComponentViewItem;
+    use super::ast::BinOp;
+    fn item_span(item: &ComponentViewItem) -> Span {
+        match item {
+            ComponentViewItem::Text(text) => text.span,
+            ComponentViewItem::Element(element) => element.span,
+            ComponentViewItem::Entry(entry) => entry.span,
+            ComponentViewItem::Cond(cond) => cond.span,
+            ComponentViewItem::For(loop_) => loop_.span,
+        }
+    }
+    fn is_model_guard(condition: &Expr, optional: &[&str]) -> bool {
+        let ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, lhs, rhs } = &condition.kind else {
+            return false;
+        };
+        let is_none = |expr: &Expr| matches!(&expr.kind, ExprKind::Var(name) if name.name == "None");
+        let model_field = |expr: &Expr| matches!(&expr.kind, ExprKind::Field { base, name }
+            if matches!(&base.kind, ExprKind::Var(root) if root.name == "self")
+                && optional.contains(&name.name.as_str()));
+        (is_none(lhs) && model_field(rhs)) || (is_none(rhs) && model_field(lhs))
+    }
+    fn collect<'a>(
+        items: &'a [ComponentViewItem],
+        optional: &[&str],
+        guards: &mut Vec<ViewOptionGuard<'a>>,
+    ) {
+        for item in items {
+            match item {
+                ComponentViewItem::Cond(cond) => {
+                    let guarded = is_model_guard(&cond.cond, optional);
+                    for (then_branch, arm) in [(true, &cond.then_items), (false, &cond.else_items)] {
+                        if guarded {
+                            if let (Some(first), Some(last)) = (arm.first(), arm.last()) {
+                                guards.push(ViewOptionGuard {
+                                    branch: Span { start: item_span(first).start, end: item_span(last).end },
+                                    condition: &cond.cond,
+                                    then_branch,
+                                });
+                            }
+                        }
+                        collect(arm, optional, guards);
+                    }
+                }
+                ComponentViewItem::Element(element) => collect(&element.items, optional, guards),
+                ComponentViewItem::For(loop_) => collect(&loop_.items, optional, guards),
+                ComponentViewItem::Text(_) | ComponentViewItem::Entry(_) => {}
+            }
+        }
+    }
+
+    let optional = node.fields.iter().filter_map(|field| {
+        let ty = super::age_component::model_type(field, true).ok()?.kind;
+        (matches!(ty, TypeRef::Optional(_))
+            || matches!(ty, TypeRef::Generic { name, args } if name.name == "Option" && args.len() == 1))
+            .then_some(field.name.as_str())
+    }).collect::<Vec<_>>();
+    let mut guards = Vec::new();
+    if !optional.is_empty() {
+        collect(&node.view.tree, &optional, &mut guards);
+        for (_, items) in &node.view.named_trees {
+            collect(items, &optional, &mut guards);
+        }
+    }
+    guards
+}
+
+pub(crate) fn wrap_view_option_guards(
+    mut stmts: Vec<Stmt>,
+    guards: &[ViewOptionGuard<'_>],
+    span: Span,
+    mut rename: impl FnMut(&Expr) -> Result<Expr, Vec<Diagnostic>>,
+) -> Result<Vec<Stmt>, Vec<Diagnostic>> {
+    for guard in guards.iter().rev().filter(|g| g.branch.start <= span.start && span.end <= g.branch.end) {
+        let cond = rename(guard.condition)?;
+        let block = Block { stmts, span };
+        let (then, els) = if guard.then_branch {
+            (block, None)
+        } else {
+            (Block { stmts: Vec::new(), span }, Some(block))
+        };
+        stmts = vec![Stmt::If { cond, then, els, span }];
+    }
+    Ok(stmts)
+}
+
 pub(crate) fn hidden_value_fn(
     name: &str,
     node: &ComponentNode,
     node_index: usize,
     expr: &Expr,
     loops: &[&ComponentViewFor],
+    guards: &[ViewOptionGuard<'_>],
 ) -> Result<FnItem, Vec<Diagnostic>> {
     use super::age_component::{rename_expr_with_params, FieldBinding};
 
@@ -1899,7 +2005,10 @@ pub(crate) fn hidden_value_fn(
         span,
         kind: ExprKind::IntLit(0),
     };
-    let mut stmts = wrap_view_check_loops(vec![let_stmt], loop_sources);
+    let checked = wrap_view_option_guards(vec![let_stmt], guards, span, |cond| {
+        rename_expr_with_params(cond, binding, &node.fields, &visible)
+    })?;
+    let mut stmts = wrap_view_check_loops(checked, loop_sources);
     stmts.push(Stmt::Return { value: zero, span });
     Ok(FnItem {
         name: Ident {
@@ -2004,10 +2113,10 @@ pub(crate) fn check_view_message_call(
             )]);
         };
         if live_view::is_input_text_argument(expr) {
-            if element_tag != "input" || entry.key != "oninput" || ty != TypeWord::StrOwned {
+            if !matches!(element_tag, "input" | "textarea") || entry.key != "oninput" || ty != TypeWord::StrOwned {
                 return Err(vec![text_diag(
                     "source.age.input-event-payload",
-                    "`$event` requires a text argument on an input's `oninput` binding",
+                    "`$event` requires a text argument on an `input` or `textarea` `oninput` binding",
                     expr.span,
                 )]);
             }
@@ -2277,6 +2386,7 @@ pub(crate) fn check_scoped_view_value(
     node_index: usize,
     loops: &[&ComponentViewFor],
     check: ScopedViewCheck<'_>,
+    guards: &[ViewOptionGuard<'_>],
 ) -> Result<Item, Vec<Diagnostic>> {
     let scope = ViewScope::new(&symbol, node, node_index, 0, loops)?;
     let (span, body) = match check {
@@ -2302,6 +2412,7 @@ pub(crate) fn check_scoped_view_value(
             (span, vec![Stmt::ExprStmt { value, span }])
         }
     };
+    let body = wrap_view_option_guards(body, guards, span, |cond| scope.rename(cond))?;
     let mut body = scope.wrap(body);
     body.push(Stmt::Return {
         value: Expr { kind: ExprKind::IntLit(0), span },

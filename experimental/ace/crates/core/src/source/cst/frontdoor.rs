@@ -608,6 +608,11 @@ pub(crate) fn parse_age_store_declarations(
     let pages = std::rc::Rc::new(PageStore::new());
     let snap = Snapshot::from_text(&pages, src);
     let parsed = parse_package_tree(face, cached, &snap, src.len(), budget)?;
+    if parsed.tree.has_error_nodes() {
+        project::project_program_deferring_templates(
+            &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::TextRecord, true,
+        )?;
+    }
     let mut stores = project::project_component_stores(
         &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::AgePackage,
     )?;
@@ -727,10 +732,11 @@ fn anchor_imported_store(
                     }
                     span
                 }
-                ComponentStmt::Return { span } => span,
+                ComponentStmt::Navigate { destination: None, span } | ComponentStmt::Return { span } => span,
                 ComponentStmt::Effect { value, span }
                 | ComponentStmt::Call { call: value, span }
-                | ComponentStmt::Focus { target: value, span } => {
+                | ComponentStmt::Focus { target: value, span }
+                | ComponentStmt::Navigate { destination: Some(value), span } => {
                     anchor_expr(value, anchor);
                     span
                 }
@@ -1128,6 +1134,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
     let mut imports = Vec::new();
     // PLAN-980 ④-A：导入项自身的 span（引用集要把导入拼写排除在外）。
     let mut import_spans: Vec<(usize, usize)> = Vec::new();
+    let mut store_import_modules = std::collections::BTreeMap::new();
     let mut inactive_hosts = Vec::new();
     // PLAN-980 P3：style 字面量表（用法投影期替换用）与待解析的 ident 复制。
     let mut style_lits: std::collections::BTreeMap<String, String> =
@@ -1284,15 +1291,15 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         continue;
                     }
                     let module = text(tree, field(tree, node, "module").expect("use module"));
-                    let key = crate::source::packages::unit_key(scope.package, &module);
-                    let Some(declared) = scope.stores.get(&key) else { continue };
                     let head = field(tree, node, "head").expect("use head");
                     let names = std::iter::once(head).chain(tree.children(node).into_iter()
                         .filter(|&child| Some(tree.kind(child)) == age_use_sym_tail)
                         .filter_map(|child| field(tree, child, "sym")));
-                    for name in names {
-                        let name = text(tree, name);
-                        let Some(store) = declared.iter().find(|store| store.name.name == name) else {
+                    for symbol in names {
+                        let name = text(tree, symbol);
+                        let Some((key, store)) = scope.resolve(&module, &name).map_err(|message| {
+                            err("source.age.store-import", message, node_span(tree, symbol))
+                        })? else {
                             continue;
                         };
                         if !stores.is_empty() || imported.is_some() {
@@ -1301,7 +1308,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         }
                         let mut store = store.clone();
                         anchor_imported_store(&mut store, node_span(tree, node));
-                        imported = Some((key.clone(), store));
+                        let (_, owner_module) = key.split_once("::").expect("qualified Store module");
+                        store_import_modules.insert(tree.abs_range(symbol).0, owner_module.to_string());
+                        imported = Some((key, store));
                     }
                 }
             }
@@ -1482,6 +1491,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 // 文本叶：每个实例一份求值函数（字段引用 → 该实例状态函数调用）。
                 // 静态面同样按实例 0 生成（与上面的状态函数一致：有 model 就有状态，
                 // "静态"只表示不复制实例，不表示叶可以无绑定地脱离 model）。
+                let view_option_guards = crate::source::age_package::view_option_guards(&node);
                 for inst in 0..state_instances {
                     let binding = crate::source::age_component::FieldBinding::state_at(
                         node_index, inst, &node,
@@ -1510,9 +1520,8 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             Ok(b) => b,
                             Err(ds) => return Err(ds),
                         };
-                        items.push(crate::source::ast::Item::Fn(
-                            // PLAN-105 T-02（U03）：int 文本叶走 TextDisplay。
-                            crate::source::age_package::hidden_fn(
+                        // PLAN-105 T-02（U03）：int 文本叶走 TextDisplay。
+                        let mut text = crate::source::age_package::hidden_fn(
                                 &name,
                                 &bound,
                                 leaf.expr.span,
@@ -1520,8 +1529,25 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                     &leaf.expr,
                                     &node.fields,
                                 ),
-                            ),
-                        ));
+                            );
+                        let body = std::mem::take(&mut text.body.stmts);
+                        text.body.stmts = crate::source::age_package::wrap_view_option_guards(
+                            body, &view_option_guards, leaf.expr.span, |cond| {
+                                crate::source::age_component::rename_expr(cond, binding, &node.fields)
+                            },
+                        )?;
+                        // The flat projection has no visibility result.
+                        // A conditional text evaluator has an empty inactive value.
+                        if matches!(text.body.stmts.first(), Some(crate::source::ast::Stmt::If { .. })) {
+                            let span = leaf.expr.span;
+                            text.body.stmts.push(crate::source::ast::Stmt::Return {
+                                value: crate::source::ast::Expr {
+                                    span, kind: crate::source::ast::ExprKind::StrLit(String::new()),
+                                },
+                                span,
+                            });
+                        }
+                        items.push(crate::source::ast::Item::Fn(text));
                         text_fns.push((name, leaf.span));
                     }
                 }
@@ -1543,7 +1569,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         value_fns += 1;
                         items.push(crate::source::ast::Item::Fn(
                             crate::source::age_package::hidden_value_fn(
-                                &name, &node, node_index, expr, loops,
+                                &name, &node, node_index, expr, loops, &view_option_guards,
                             )?,
                         ));
                         Ok(())
@@ -1847,7 +1873,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             component_index, index,
                         );
                         crate::source::age_package::check_scoped_view_value(
-                            symbol, &node, node_index, &loops, value,
+                            symbol, &node, node_index, &loops, value, &view_option_guards,
                         )
                     }).collect::<Result<Vec<_>, _>>()?;
                     let mut event_items = Vec::new();
@@ -2500,7 +2526,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         ));
                     }
                     imports.push(PackageImport {
-                        path: vec![module.clone(), sym],
+                        path: vec![store_import_modules.remove(&at).unwrap_or_else(|| module.clone()), sym],
                         alias: None,
                         reexport: false,
                         span,

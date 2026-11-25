@@ -253,6 +253,8 @@ pub(super) fn build_view(
         output_ty: &ret,
         emitted_cells: 0,
         fragments: Vec::new(),
+        option_guards: super::view_option_guards(node),
+        in_option_branch: false,
     };
     build.items(&node.view.tree, &scope, &mut stmts, "", false, None)?;
     for timer in node.members.iter().filter(|member| member.role == "timer") {
@@ -307,6 +309,8 @@ struct ViewBody<'a> {
     output_ty: &'a TypeAnn,
     emitted_cells: usize,
     fragments: Vec<Item>,
+    option_guards: Vec<super::ViewOptionGuard<'a>>,
+    in_option_branch: bool,
 }
 
 struct ViewLoopKey {
@@ -404,8 +408,12 @@ impl ViewBody<'_> {
                 ComponentViewItem::Cond(branch) => {
                     let mut then = Vec::new();
                     let mut els = Vec::new();
+                    let enclosing = self.in_option_branch;
+                    self.in_option_branch |= self.option_guards.iter()
+                        .any(|guard| guard.condition.span == branch.cond.span);
                     self.items(&branch.then_items, scope, &mut then, element_tag, false, loop_key)?;
                     self.items(&branch.else_items, scope, &mut els, element_tag, false, loop_key)?;
+                    self.in_option_branch = enclosing;
                     stmts.push(if_stmt(scope.rename(&branch.cond)?, then, els, branch.span));
                 }
                 ComponentViewItem::For(iteration) => {
@@ -414,7 +422,11 @@ impl ViewBody<'_> {
             }
             // Loop bodies reference generated row/index locals. Keep those
             // scopes intact and split around the complete loop instead.
-            if scope.visible.is_empty() && self.emitted_cells - cells_before >= VIEW_FRAGMENT_CELLS {
+            // A fragment may carry a guarded branch as a unit. Splitting
+            // inside the branch would separate its reads from their guard.
+            if !self.in_option_branch && scope.visible.is_empty()
+                && self.emitted_cells - cells_before >= VIEW_FRAGMENT_CELLS
+            {
                 let body = stmts.split_off(start);
                 stmts.push(self.fragment(body));
                 self.emitted_cells = cells_before + 1;

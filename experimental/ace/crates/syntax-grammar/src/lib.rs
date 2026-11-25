@@ -810,7 +810,19 @@ impl Ctx {
                 .node
                 .kids_iter()
                 .any(|(_k, kid)| matches!(kid, auto_val::Kid::Node(n) if n.name.as_str() == "alt"));
-            if has_alt_children {
+            if let Some(name) = pstr(&r.node, "tokens-like") {
+                if r.node.kids_iter().next().is_some() {
+                    self.err(&path, "tokens-like cannot have rule children".into());
+                }
+                let adjacent = pbool(&r.node, "adjacent").unwrap_or(false);
+                if let Some(variants) = tok_of_name(&name)
+                    .and_then(|token| charset_token_alts(&scan_rules, token, adjacent))
+                {
+                    alts = variants;
+                } else {
+                    self.err(&path, format!("tokens-like `{name}` must reference a non-trivia charset token"));
+                }
+            } else if has_alt_children {
                 for (_k, kid) in r.node.kids_iter() {
                     let auto_val::Kid::Node(a) = kid else {
                         continue;
@@ -1236,6 +1248,39 @@ fn as_str_list(v: &auto_val::Value) -> Option<Vec<String>> {
 }
 
 /// 字符集语法：`a-zA-Z0-9_ \t` —— 区间与显式字符（受限集合，非任意 regex）。
+fn charset_token_alts(scan_rules: &[ScanRule], token: u32, adjacent: bool) -> Option<Vec<Alt>> {
+    let reference = scan_rules.get(token as usize)?;
+    let Matcher::Charset { first, cont, min_len } = &reference.matcher else {
+        return None;
+    };
+    if reference.trivia {
+        return None;
+    }
+
+    // Keyword literals can match the same spelling as the charset. Use ordinary
+    // token steps so the choice affects just this parser slot.
+    let matches = |rule: &ScanRule| {
+        if rule.token == token {
+            return true;
+        }
+        let Matcher::Literal(value) = &rule.matcher else { return false };
+        value.as_bytes().split_first().is_some_and(|(&head, tail)| {
+            value.len() >= *min_len as usize
+                && first.contains(head)
+                && tail.iter().all(|&byte| cont.contains(byte))
+        })
+    };
+    Some(scan_rules.iter().filter(|rule| !rule.trivia && matches(rule)).map(|rule| Alt {
+        steps: vec![Step {
+            atom: if adjacent { Atom::TokAdjacent(rule.token) } else { Atom::Tok(rule.token) },
+            field: None,
+            repeat: Repeat::Once,
+            same_line: false,
+            cut: false,
+        }],
+    }).collect())
+}
+
 pub fn parse_charset(spec: &str) -> CharSet {
     let mut cs = CharSet::empty();
     let ch: Vec<char> = spec.chars().collect();

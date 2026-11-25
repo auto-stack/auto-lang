@@ -450,7 +450,7 @@ fn event<'a>(tag: &str, cells: &mut impl Iterator<Item = &'a Value>) -> Result<W
         let value = next(cells)?;
         if ty == "input-text" {
             if input_text.replace(args.len()).is_some() || !value.is_empty()
-                || tag != "input" || key != "oninput"
+                || !matches!(tag, "input" | "textarea") || key != "oninput"
             {
                 return Err(invalid("invalid input event placeholder"));
             }

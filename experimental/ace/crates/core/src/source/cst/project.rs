@@ -5544,7 +5544,10 @@ impl<'a> Engine<'a> {
         let collection_type = self
             .cx
             .field_child(node, "generic")
-            .map(|generic| self.project_generic_ty(generic));
+            .map(|generic| self.project_generic_ty(generic))
+            .or_else(|| {
+                self.cx.field_child(node, "optional").map(|optional| self.project_optional_ty(optional))
+            });
         (spelling, self.cx.span_of(leaf), collection_type)
     }
 
@@ -7063,6 +7066,7 @@ impl<'a> Engine<'a> {
         let text_literal_body = self.rule_kind_of("age-text-literal-body");
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
+        let compound_element_kind = self.rule_kind_of("age-view-compound-element");
         let cond_kind = self.rule_kind_of("age-view-if");
         let cond_block_kind = self.rule_kind_of("age-view-if-then");
         let cond_else_kind = self.rule_kind_of("age-view-else");
@@ -7080,6 +7084,7 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == text_literal_body
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
+                || Some(raw_kind) == compound_element_kind
                 || Some(raw_kind) == cond_kind
                 || Some(raw_kind) == for_kind;
             // PLAN-980 B-AV U01（#6m 投影缺口根因）：先按自身 kind 匹配
@@ -7468,9 +7473,9 @@ impl<'a> Engine<'a> {
                     value,
                     span: self.cx.span_of(item),
                 }));
-            } else if Some(kind) == element_kind {
+            } else if Some(kind) == element_kind || Some(kind) == compound_element_kind {
                 // 元素具体形（labeled-block/block/labeled）在子节点上——解包后取字段。
-                let variant = self.unwrap_child(item);
+                let variant = if Some(kind) == compound_element_kind { item } else { self.unwrap_child(item) };
                 if Some(self.cx.tree.kind(variant)) == self.rule_kind_of("age-route-link-block") {
                     let link = self.project_route_link(variant, texts, text_role);
                     out.push(ComponentViewItem::Element(link));
@@ -7480,23 +7485,18 @@ impl<'a> Engine<'a> {
                     .cx
                     .field_child(variant, "tag")
                     .expect("element tag ident");
+                let content = self.cx.field_child(variant, "tail").unwrap_or(variant);
                 let mut label = self
                     .cx
-                    .field_child(variant, "label")
+                    .field_child(content, "label")
                     .map(|l| self.project_expr_sync(l));
-                let mut items = self.collect_view_items(variant, texts, text_role);
+                let mut items = self.collect_view_items(content, texts, text_role);
                 let tag_name = self.cx.spelling(tag);
-                // PLAN-116（U05 030 `viewport.at`）：受控媒体宿主元素（`video`/`progress`）
-                // 的事件载荷由**宿主**供给——其上的 `$0`/`$event` 是宿主回调，不是声明
-                // 子 widget 的事件。包面此前一律投影成 `ChildEvent`，语义层因此按"未声明
-                // 子 widget"拒。这两个标签上的 ChildEvent 与裸 `.Msg` 同义。
-                // 只对这两个标签放行：既定合同不变——`$event` 只属于声明的子 widget
-                // （其余元素上由语义层具名拒 `source.age.child-event-site`，含 `button`
-                // 这类宿主元素与子 widget 的小写别名，别名仍交给语义层按声明解析）。
-                // 标签集与桌面宿主的受控媒体元素同源（auto-ui `widgets/media.rs`：
-                // `video` 的上行事件与 `progress` 的 `onseek`）。
-                let host_payload_element = matches!(tag_name.as_str(), "video" | "progress");
-                if host_payload_element {
+                // Media hosts supply their declared arguments. Text editors
+                // supply the document at the explicit oninput placeholder.
+                let media = matches!(tag_name.as_str(), "video" | "progress");
+                let editor = matches!(tag_name.as_str(), "input" | "textarea");
+                if media || editor {
                     for item in &mut items {
                         let ComponentViewItem::Entry(entry) = item else {
                             continue;
@@ -7504,19 +7504,28 @@ impl<'a> Engine<'a> {
                         let ComponentEntryValue::ChildEvent(ident) = &entry.value else {
                             continue;
                         };
-                        let ident = ident.clone();
+                        let receiver = Box::new(Expr {
+                            span: ident.span,
+                            kind: ExprKind::Var(Ident { name: "self".into(), span: ident.span }),
+                        });
+                        let kind = if editor && entry.key == "oninput" {
+                            ExprKind::MethodCall {
+                                recv: receiver,
+                                name: ident.clone(),
+                                args: vec![crate::source::ast::Arg::Pos(Expr {
+                                    span: entry.span,
+                                    kind: ExprKind::Var(Ident { name: "$event".into(), span: entry.span }),
+                                })],
+                                instance: None,
+                            }
+                        } else if media {
+                            ExprKind::Field { base: receiver, name: ident.clone() }
+                        } else {
+                            continue;
+                        };
                         entry.value = ComponentEntryValue::Expr(Expr {
                             span: entry.span,
-                            kind: ExprKind::Field {
-                                base: Box::new(Expr {
-                                    span: ident.span,
-                                    kind: ExprKind::Var(crate::source::ast::Ident {
-                                        name: "self".to_string(),
-                                        span: ident.span,
-                                    }),
-                                }),
-                                name: ident,
-                            },
+                            kind,
                         });
                     }
                 }
@@ -7751,7 +7760,9 @@ impl<'a> Engine<'a> {
     ) {
         for st in stmts {
             match st {
-                crate::source::age_component::ComponentStmt::Assign(a) => out.push(a.clone()),
+                crate::source::age_component::ComponentStmt::Assign(a) if a.path.is_empty() => {
+                    out.push(a.clone());
+                }
                 crate::source::age_component::ComponentStmt::If { then, els, .. } => {
                     Self::flat_handler_assigns(then, out);
                     if let Some(e) = els {
@@ -7766,13 +7777,15 @@ impl<'a> Engine<'a> {
                     Self::flat_handler_assigns(body, out);
                     Self::flat_handler_assigns(catch, out);
                 }
-                crate::source::age_component::ComponentStmt::Let { .. }
+                crate::source::age_component::ComponentStmt::Assign(_)
+                | crate::source::age_component::ComponentStmt::Let { .. }
                 | crate::source::age_component::ComponentStmt::AssignLocal { .. }
                 | crate::source::age_component::ComponentStmt::Call { .. }
                 | crate::source::age_component::ComponentStmt::Effect { .. }
                 | crate::source::age_component::ComponentStmt::Send { .. }
                 | crate::source::age_component::ComponentStmt::Return { .. }
-                | crate::source::age_component::ComponentStmt::Focus { .. } => {}
+                | crate::source::age_component::ComponentStmt::Focus { .. }
+                | crate::source::age_component::ComponentStmt::Navigate { .. } => {}
             }
         }
     }
@@ -7786,12 +7799,13 @@ impl<'a> Engine<'a> {
     ) -> bool {
         use crate::source::age_component::ComponentStmt;
         let mut host_command = false;
-        stmts.retain_mut(|stmt| {
+        for stmt in stmts {
             match stmt {
                 ComponentStmt::Let { name, .. } => { locals.insert(name.name.clone()); }
                 ComponentStmt::AssignLocal { name, value, span } if !locals.contains(&name.name) => {
                     *stmt = ComponentStmt::Assign(ComponentAssign {
                         field: name.name.clone(),
+                        path: Vec::new(),
                         bare: true,
                         rhs: value.clone(),
                         span: *span,
@@ -7811,20 +7825,33 @@ impl<'a> Engine<'a> {
                 ComponentStmt::While { body, .. } => {
                     host_command |= Self::resolve_handler_scope(body, &mut locals.clone(), widget);
                 }
-                ComponentStmt::Effect { value, .. } if widget => {
-                    if let ExprKind::Method { recv, name, .. } = &value.kind {
-                        if name.name == "push" && matches!(&recv.kind,
-                            ExprKind::Var(id) if id.name == "router" && !locals.contains(&id.name))
-                        {
-                            host_command = true;
-                            return false;
+                ComponentStmt::Try { body, catch, .. } => {
+                    host_command |= Self::resolve_handler_scope(body, &mut locals.clone(), widget);
+                    host_command |= Self::resolve_handler_scope(catch, &mut locals.clone(), widget);
+                }
+                ComponentStmt::Effect { value, span } | ComponentStmt::Call { call: value, span }
+                    if widget && !locals.contains("router") =>
+                {
+                    if let ExprKind::Method { recv, name, args }
+                        | ExprKind::MethodCall { recv, name, args, .. } = &value.kind
+                    {
+                        if matches!(&recv.kind, ExprKind::Var(id) if id.name == "router") {
+                            let destination = match (name.name.as_str(), args.as_slice()) {
+                                ("push", [Arg::Pos(path)]) => Some(Some(path.clone())),
+                                ("back", []) => Some(None),
+                                _ => None,
+                            };
+                            if let Some(destination) = destination {
+                                *stmt = ComponentStmt::Navigate { destination, span: *span };
+                            } else if matches!(name.name.as_str(), "push" | "back") {
+                                host_command = true;
+                            }
                         }
                     }
                 }
                 _ => {}
             }
-            true
-        });
+        }
         host_command
     }
 
@@ -7963,6 +7990,7 @@ impl<'a> Engine<'a> {
         let bare = self.cx.field_child(stmt, "dot").is_none();
         assigns.push(ComponentAssign {
             field: field_name,
+            path: Vec::new(),
             bare,
             rhs,
             span,
@@ -9942,6 +9970,27 @@ impl<'a> Engine<'a> {
     ) -> Option<crate::source::age_component::ComponentStmt> {
         use crate::source::age_component::{ComponentAssign, ComponentStmt};
         match self.rule_name_of(inner).as_str() {
+            "age-on-member-assign" => {
+                let field = self.cx.field_child(inner, "field")?;
+                let rhs = self.cx.field_child(inner, "rhs")?;
+                let path = self.cx.children(inner).into_iter()
+                    .filter(|&child| self.rule_name_of(child) == "age-on-assigned-member")
+                    .map(|child| {
+                        let name = self.cx.field_child(child, "name").expect("member name");
+                        Ident {
+                            name: self.cx.spelling(name),
+                            span: self.cx.span_of(name),
+                        }
+                    })
+                    .collect();
+                Some(ComponentStmt::Assign(ComponentAssign {
+                    field: self.cx.spelling(field),
+                    path,
+                    bare: false,
+                    rhs: self.project_expr_sync(rhs),
+                    span: self.cx.span_of(inner),
+                }))
+            }
             // Direct and nested handlers share the view-assignment projector.
             "age-view-assign-stmt" | "age-view-assign-viewdata-stmt" => {
                 let mut tmp = Vec::new();
@@ -10027,6 +10076,7 @@ impl<'a> Engine<'a> {
                 } else {
                     Some(ComponentStmt::Assign(ComponentAssign {
                         field: field_name,
+                        path: Vec::new(),
                         bare: true,
                         rhs,
                         span,

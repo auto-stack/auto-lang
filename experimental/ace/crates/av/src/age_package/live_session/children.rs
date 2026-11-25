@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ace_av_core::program_snapshot::SavedGlobalCells;
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, WIDGET_OUTBOUND_FIELD,
+    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
 };
 
 use super::{
     add_cell_call, add_scalar_setter, field_value_to_arg, find_function, fresh_context_token, live_view,
     ComponentFieldValue, ExecLimits, MirGlobal, MirModule, Value, WidgetChildTimer, WidgetFocusRequest,
-    WidgetSession, WidgetViewItem, AGE_PACKAGE_HIDDEN_PREFIX,
+    WidgetNavigationRequest, WidgetSession, WidgetViewItem, AGE_PACKAGE_HIDDEN_PREFIX,
 };
 use super::watch::{self, Watch, Watched};
 
@@ -35,6 +35,7 @@ struct Child {
     forwards: BTreeMap<String, String>,
     outbound: Option<Outbound>,
     focus_field: Option<usize>,
+    navigation_field: Option<usize>,
     store: Option<StoreFields>,
 }
 
@@ -94,17 +95,31 @@ pub(super) struct Children {
     positions: BTreeMap<Vec<usize>, MountPath>,
     observed_root: Option<SavedGlobalCells>,
     focus: Vec<(MountPath, String)>,
+    pub(super) navigation: Vec<WidgetNavigationRequest>,
     pub(super) timers: Vec<WidgetChildTimer>,
     next_timer_mount: u64,
 }
 
 impl Children {
-    pub(super) fn request_root_focus(&mut self, requests: Vec<String>) {
-        self.request_focus(&[], requests);
+    pub(super) fn collect_root_effects(&mut self, session: &WidgetSession) -> Result<(), String> {
+        self.collect_effects(
+            session, &[], session.program.model_cell as u32, session.program.focus_field, session.program.navigation_field,
+        )
     }
 
-    fn request_focus(&mut self, path: &[(usize, SiteKey)], requests: Vec<String>) {
-        self.focus.extend(requests.into_iter().map(|target| (path.to_vec(), target)));
+    fn collect_effects(
+        &mut self,
+        session: &WidgetSession,
+        path: &[(usize, SiteKey)],
+        model: u32,
+        focus_field: Option<usize>,
+        navigation_field: Option<usize>,
+    ) -> Result<(), String> {
+        let focus = session.text_queue(model, focus_field, WIDGET_FOCUS_FIELD, "ace.desktop.widget-focus")?;
+        let navigation = session.navigation_requests(model, navigation_field)?;
+        self.focus.extend(focus.into_iter().map(|target| (path.to_vec(), target)));
+        self.navigation.extend(navigation);
+        Ok(())
     }
 
     pub(super) fn take_focus_requests(&mut self) -> Vec<WidgetFocusRequest> {
@@ -252,6 +267,9 @@ impl ChildrenProgram {
                     timers,
                     outbound,
                     focus_field: runtime.focus.then_some(component.fields.len() + usize::from(runtime.outbound)),
+                    navigation_field: runtime.navigation.then_some(
+                        component.fields.len() + usize::from(runtime.outbound) + usize::from(runtime.focus),
+                    ),
                     forwards: component.handler_forwards.clone(),
                     store,
                 },
@@ -417,6 +435,7 @@ impl ChildrenProgram {
         let scratch = session.snapshot.save_global_cells(&self.scratch)?;
         let mut next = Children {
             focus: previous.focus.clone(),
+            navigation: previous.navigation.clone(),
             next_timer_mount: previous.next_timer_mount,
             ..Children::default()
         };
@@ -427,8 +446,7 @@ impl ChildrenProgram {
             let previous = previous.observed_root.as_ref().map(|model| Watched { inputs: None, model });
             watch::run(&self.root_watches, previous, Watched { inputs: None, model: &model }, |entry| {
                 session.execute(entry, &[], limits)?;
-                next.request_root_focus(session.focus_targets(self.root_model, session.program.focus_field)?);
-                Ok(())
+                next.collect_root_effects(session)
             })?;
             Some(session.snapshot.save_global_cells(&[self.root_model])?)
         };
@@ -498,7 +516,8 @@ impl ChildrenProgram {
                     "ace.desktop.widget-outbound: a host binding owns the target message".into(),
                 );
             }
-            children.request_root_focus(session.transition_root(message, payload, limits)?);
+            session.transition_root(message, payload, limits)?;
+            children.collect_root_effects(session)?;
             return Ok(());
         }
         let mount = children
@@ -541,13 +560,11 @@ impl ChildrenProgram {
             session.snapshot.copy_model_fields(&session.program.mir, model, self.root_model, &fields.to_root)?;
         }
         let events = outgoing(session, child)?;
-        let mut focus = Vec::new();
+        let parent = mount.parent.clone();
         if let Some(model) = child.model {
             mount.model = Some(session.snapshot.save_global_cells(&[model])?);
-            focus = session.focus_targets(model, child.focus_field)?;
+            children.collect_effects(session, path, model, child.focus_field, child.navigation_field)?;
         }
-        let parent = mount.parent.clone();
-        children.request_focus(path, focus);
         for (name, payload) in events {
             if let Some(message) = site.channels.get(&name) {
                 self.deliver(
@@ -665,7 +682,7 @@ impl Draw<'_> {
             if let Some(init) = child.handlers.get("Init") {
                 self.session.execute(init, &[], self.limits)?;
                 if let Some(model) = child.model {
-                    self.next.request_focus(path, self.session.focus_targets(model, child.focus_field)?);
+                    self.next.collect_effects(self.session, path, model, child.focus_field, child.navigation_field)?;
                 }
                 if outgoing(self.session, child)?
                     .iter()
@@ -692,8 +709,7 @@ impl Draw<'_> {
             }));
             watch::run(&child.watches, previous, Watched { inputs: Some(&inputs), model: &model }, |entry| {
                 self.session.execute(entry, &[], self.limits)?;
-                self.next.request_focus(path, self.session.focus_targets(cell, child.focus_field)?);
-                Ok(())
+                self.next.collect_effects(self.session, path, cell, child.focus_field, child.navigation_field)
             })?;
         }
         let model = child

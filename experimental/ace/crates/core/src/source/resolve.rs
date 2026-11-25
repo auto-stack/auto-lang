@@ -4941,6 +4941,8 @@ pub(crate) fn resolve_lambda_in_context(
             source_fn_count: 0,
             diags: &mut diags,
             locals: Vec::new(),
+            age_option_receivers: BTreeMap::new(),
+            age_option_presence: BTreeMap::new(),
             scopes: vec![Scope {
                 names: BTreeMap::new(),
                 views: BTreeMap::new(),
@@ -6459,6 +6461,22 @@ enum MapsetRewrite {
     Drop,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum AgeOptionPlace {
+    Local(LocalRef, Vec<(usize, usize)>),
+    StateRead(usize, Vec<LocalRef>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AgeOptionPresence {
+    observed: LocalRef,
+    variant: usize,
+    some: u32,
+    payload: VT,
+}
+
+type AgeOptionFacts = BTreeMap<AgeOptionPlace, AgeOptionPresence>;
+
 struct FnResolver<'a, 's> {
     instance_probe: Option<&'a instances::InstanceProbe<'a>>,
     sigs: &'a BTreeMap<String, FnSig>,
@@ -6482,6 +6500,8 @@ struct FnResolver<'a, 's> {
     nested: NestedCtx,
     diags: &'a mut Vec<Diagnostic>,
     locals: Vec<LocalDecl>,
+    age_option_receivers: BTreeMap<LocalRef, AgeOptionPlace>,
+    age_option_presence: AgeOptionFacts,
     scopes: Vec<Scope>,
     /// PLAN-771: the module's record table (read-only here).
     records: &'a [ResolvedRecord],
@@ -6758,6 +6778,8 @@ fn resolve_fn_reuse<'a, 's>(
         nested,
         diags,
         locals: Vec::new(),
+        age_option_receivers: BTreeMap::new(),
+        age_option_presence: BTreeMap::new(),
         scopes: vec![Scope {
             names: BTreeMap::new(),
             views: BTreeMap::new(),
@@ -9191,14 +9213,30 @@ impl<'a, 's> FnResolver<'a, 's> {
         // Retain every condition and value prelude in its own branch. An
         // unselected condition or value can contain a checked host effect.
         let mut branches = Vec::with_capacity(else_chain.len() + 1);
+        let mut completed_presence: Option<AgeOptionFacts> = None;
         for (condition, expression) in std::iter::once((cond, then))
             .chain(else_chain.iter().map(|(condition, expression)| (condition, expression.as_ref())))
         {
             let (prelude, test, _) =
                 self.resolve_in_branch(|resolver| resolver.resolve_condition(condition));
-            branches.push((prelude, test, self.resolve_expr_in_branch(expression, None)));
+            let mut remaining = self.age_option_presence.clone();
+            self.age_option_branch(&test, false, &mut remaining);
+            let mut taken = std::mem::take(&mut self.age_option_presence);
+            self.age_option_branch(&test, true, &mut taken);
+            self.age_option_presence = taken;
+            let value = self.resolve_expr_in_branch(expression, None);
+            let arm = std::mem::replace(&mut self.age_option_presence, remaining);
+            if let Some(common) = &mut completed_presence {
+                common.retain(|place, fact| arm.get(place) == Some(fact));
+            } else {
+                completed_presence = Some(arm);
+            }
+            branches.push((prelude, test, value));
         }
         let fallback = self.resolve_expr_in_branch(els, None);
+        if let Some(common) = completed_presence {
+            self.age_option_presence.retain(|place, fact| common.get(place) == Some(fact));
+        }
         let result_vt = branches.iter().map(|(_, _, value)| value)
             .chain(std::iter::once(&fallback))
             .find(|(_, _, diverges)| !diverges)
@@ -9230,18 +9268,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         ResolvedExpr { span, vt: result_vt, kind: RExprKind::ReadLocal(result) }
     }
 
-    /// Comparing a local Option with its empty constructor reads the tag
-    /// without transferring or materializing its payload.
+    /// Compare an Option with its empty constructor through the checked tag.
     fn compare_empty_option(
-        &self,
+        &mut self,
         value: &ResolvedExpr,
         empty: &ResolvedExpr,
         op: BinOp,
         span: Span,
     ) -> Option<ResolvedExpr> {
-        let RExprKind::ReadLocal(local) = value.kind else {
-            return None;
-        };
         let RExprKind::VariantCtor {
             variant: empty_variant,
             disc,
@@ -9264,6 +9298,21 @@ impl<'a, 's> FnResolver<'a, 's> {
         {
             return None;
         }
+        let disc = self.coll.variants[variant].arms.iter()
+            .position(|(name, payload)| name == "None" && payload.is_none())? as u32;
+        let receiver = self.coll.age_package.then(|| self.age_option_place(value)).flatten();
+        let local = match value.kind {
+            RExprKind::ReadLocal(local) => local,
+            _ if self.coll.age_package => {
+                let local = self.agg_temp("age_option", value.vt, false, value.span);
+                self.emit_stmt(RStmt::Let { local, value: value.clone(), span: value.span });
+                local
+            }
+            _ => return None,
+        };
+        if let Some(receiver) = receiver {
+            self.age_option_receivers.insert(local, receiver);
+        }
         let guard = ResolvedExpr {
             span,
             vt: VT::Bool,
@@ -9285,6 +9334,222 @@ impl<'a, 's> FnResolver<'a, 's> {
                 },
             }
         })
+    }
+
+    fn age_option_place(&self, value: &ResolvedExpr) -> Option<AgeOptionPlace> {
+        match &value.kind {
+            RExprKind::ReadLocal(local) => Some(AgeOptionPlace::Local(*local, Vec::new())),
+            RExprKind::FieldGet { base, path } => {
+                let AgeOptionPlace::Local(local, mut prefix) = self.age_option_place(base)? else {
+                    return None;
+                };
+                prefix.extend(path);
+                Some(AgeOptionPlace::Local(local, prefix))
+            }
+            RExprKind::CallFn { fn_index, args } if self.sigs.iter().any(|(name, sig)| {
+                sig.index == *fn_index
+                    && super::packages::is_age_state_getter_symbol(name)
+            }) => {
+                let inputs = args.iter().map(|arg| {
+                    let input = match &arg.value.kind {
+                        RExprKind::Method { recv, method: BuiltinMethod::Clone, args, .. }
+                            if args.is_empty() => recv.as_ref(),
+                        _ => &arg.value,
+                    };
+                    match input.kind {
+                        RExprKind::ReadLocal(local) => Some(local),
+                        _ => None,
+                    }
+                }).collect::<Option<Vec<_>>>()?;
+                Some(AgeOptionPlace::StateRead(*fn_index, inputs))
+            }
+            _ => None,
+        }
+    }
+
+    fn age_option_branch(
+        &self,
+        condition: &ResolvedExpr,
+        taken: bool,
+        facts: &mut AgeOptionFacts,
+    ) {
+        let (test, equality) = match &condition.kind {
+            RExprKind::Unary { op: UnaryOp::Not, operand } => (operand.as_ref(), false),
+            _ => (condition, true),
+        };
+        let RExprKind::VariantGuardTest { local, variant, disc } = test.kind else {
+            return;
+        };
+        let Some(place) = self.age_option_receivers.get(&local) else { return };
+        let Some(info) = agg_lower::variant_unwrap_info(VT::Variant(variant), self.coll) else {
+            return;
+        };
+        if !info.is_option
+            || !matches!(info.success_vt, VT::Rec(_))
+            || self.coll.variants[variant].arms.get(disc as usize)
+                .is_none_or(|(name, payload)| name != "None" || payload.is_some())
+        {
+            return;
+        }
+        if taken != equality {
+            facts.insert(place.clone(), AgeOptionPresence {
+                observed: local, variant, some: info.success_disc, payload: info.success_vt,
+            });
+        } else {
+            facts.remove(place);
+        }
+    }
+
+    fn invalidate_age_option(&mut self, root: LocalRef, path: &[(usize, usize)]) {
+        if self.age_option_presence.is_empty() {
+            return;
+        }
+        self.age_option_presence.retain(|place, _| match place {
+            AgeOptionPlace::Local(local, members) => *local != root || !members.starts_with(path),
+            AgeOptionPlace::StateRead(_, args) => !args.contains(&root),
+        });
+    }
+
+    fn keep_immutable_age_options(&mut self) {
+        let immutable = |local: &LocalRef| !self.locals[local.0].mutable;
+        self.age_option_presence.retain(|place, _| match place {
+            AgeOptionPlace::Local(local, _) => immutable(local),
+            AgeOptionPlace::StateRead(_, args) => args.iter().all(immutable),
+        });
+    }
+
+    fn project_age_option_record(
+        &mut self,
+        presence: AgeOptionPresence,
+        mutable: bool,
+        span: Span,
+    ) -> LocalRef {
+        let vt = VT::Variant(presence.variant);
+        let observed = ResolvedExpr { span, vt, kind: RExprKind::ReadLocal(presence.observed) };
+        // The checked projection can move the payload. Project a private
+        // snapshot so the source slot remains live for later state reads.
+        let snapshot = self.agg_temp("age_option_copy", vt, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: snapshot, value: self.clone_collection_value(observed), span,
+        });
+        let checked = self.agg_temp("age_option_tag", VT::Bool, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: checked,
+            value: ResolvedExpr {
+                span, vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: snapshot, variant: presence.variant, disc: presence.some,
+                },
+            },
+            span,
+        });
+        let record = self.agg_temp("age_option_record", presence.payload, mutable, span);
+        self.emit_stmt(RStmt::Let {
+            local: record,
+            value: ResolvedExpr {
+                span, vt: presence.payload,
+                kind: RExprKind::VariantProject {
+                    local: snapshot, variant: presence.variant, disc: presence.some,
+                },
+            },
+            span,
+        });
+        record
+    }
+
+    fn age_option_record_type(&self, vt: VT) -> Option<VT> {
+        if !self.coll.age_package {
+            return None;
+        }
+        let info = agg_lower::variant_unwrap_info(vt, self.coll)?;
+        (info.is_option && matches!(info.success_vt, VT::Rec(_))).then_some(info.success_vt)
+    }
+
+    fn resolve_age_option_member_assign(
+        &mut self,
+        target: &ast::AssignTarget,
+        value: &Expr,
+        span: Span,
+    ) -> bool {
+        if target.path.is_empty() || !self.coll.age_package {
+            return false;
+        }
+        let Some(owner) = self.lookup(&target.base.name) else { return false };
+        let Some(mut field_ty) = self.age_option_record_type(self.locals[owner.0].vt) else {
+            return false;
+        };
+        let place = AgeOptionPlace::Local(owner, Vec::new());
+        let mut path = Vec::with_capacity(target.path.len());
+        for member in &target.path {
+            let VT::Rec(ri) = field_ty else {
+                self.bind_err(
+                    "source.type-mismatch",
+                    "an optional record member path must continue through a record",
+                    member.span,
+                );
+                return true;
+            };
+            let Some(fi) = self.records[ri].fields.iter().position(|f| f.name == member.name) else {
+                self.bind_err(
+                    "source.undefined",
+                    format!("record `{}` has no field named `{}`", self.records[ri].name, member.name),
+                    member.span,
+                );
+                return true;
+            };
+            field_ty = self.records[ri].fields[fi].vt;
+            path.push((ri, fi));
+        }
+        let mut value = self.expr_with_expect(value, Some(field_ty));
+        self.reject_elem_view_use(&value, "the assigned value");
+        retag_literal(&mut value, field_ty);
+        if field_ty == VT::StrOwned && value.vt == VT::Str {
+            value = Self::own_dynamic_text(value);
+        }
+        if matches!(field_ty, VT::List(_)) {
+            value = self.coerce_assigned_list(value, field_ty, span);
+        }
+        let Some(presence) = self.age_option_presence.get(&place).copied() else {
+            self.bind_err(
+                "source.age.option-presence",
+                "writing an optional record member requires a presence check for that value",
+                target.path[0].span,
+            );
+            return true;
+        };
+        if value.vt != field_ty {
+            self.bind_err(
+                "source.type-mismatch",
+                format!("cannot assign `{}` to a record field of type `{}`", value.vt.as_str(), field_ty.as_str()),
+                value.span,
+            );
+            return true;
+        }
+        let rhs = self.agg_temp("age_option_rhs", field_ty, false, value.span);
+        self.emit_stmt(RStmt::Let { local: rhs, span: value.span, value });
+        let record = self.project_age_option_record(presence, true, span);
+        self.emit_stmt(RStmt::Assign {
+            local: record, path,
+            value: ResolvedExpr { span, vt: field_ty, kind: RExprKind::ReadLocal(rhs) },
+            span,
+        });
+        self.emit_stmt(RStmt::Assign {
+            local: owner,
+            path: Vec::new(),
+            value: ResolvedExpr {
+                span,
+                vt: VT::Variant(presence.variant),
+                kind: RExprKind::VariantCtor {
+                    variant: presence.variant,
+                    disc: presence.some,
+                    payload: Some(Box::new(ResolvedExpr {
+                        span, vt: presence.payload, kind: RExprKind::ReadLocal(record),
+                    })),
+                },
+            },
+            span,
+        });
+        true
     }
 
     fn resolve_condition(&mut self, expression: &ast::Expr) -> ResolvedExpr {
@@ -15734,11 +15999,13 @@ impl<'a, 's> FnResolver<'a, 's> {
             ThenArm {
                 cond: ResolvedExpr,
                 els: Option<&'a ast::Block>,
+                else_presence: AgeOptionFacts,
                 span: Span,
             },
             ElseArm {
                 cond: ResolvedExpr,
                 then: RBlock,
+                then_presence: AgeOptionFacts,
                 span: Span,
             },
             WhileArm {
@@ -15807,6 +16074,11 @@ impl<'a, 's> FnResolver<'a, 's> {
             let Some(s) = action else {
                 let frame = stack.pop().expect("resolve frame");
                 self.scopes.pop();
+                if matches!(frame.cont, RCont::WhileArm { .. } | RCont::LoopArm { .. }
+                    | RCont::TryBody { .. } | RCont::TryCatch { .. })
+                {
+                    self.keep_immutable_age_options();
+                }
                 let mut block = RBlock {
                     stmts: frame.stmts,
                     span: frame.src.span,
@@ -15820,8 +16092,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 match frame.cont {
                     RCont::FnBody => return block,
-                    RCont::ThenArm { cond, els, span } => match els {
+                    RCont::ThenArm { cond, els, else_presence, span } => match els {
                         Some(eb) => {
+                            let then_presence = std::mem::replace(&mut self.age_option_presence, else_presence);
                             self.scopes.push(Scope {
                                 names: BTreeMap::new(),
                                 views: BTreeMap::new(),
@@ -15834,11 +16107,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 cont: RCont::ElseArm {
                                     cond,
                                     then: block,
+                                    then_presence,
                                     span,
                                 },
                             });
                         }
                         None => {
+                            self.age_option_presence.retain(|place, fact| else_presence.get(place) == Some(fact));
                             stack
                                 .last_mut()
                                 .expect("parent frame")
@@ -15851,7 +16126,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 });
                         }
                     },
-                    RCont::ElseArm { cond, then, span } => {
+                    RCont::ElseArm { cond, then, then_presence, span } => {
+                        self.age_option_presence.retain(|place, fact| then_presence.get(place) == Some(fact));
                         stack
                             .last_mut()
                             .expect("parent frame")
@@ -16018,6 +16294,13 @@ impl<'a, 's> FnResolver<'a, 's> {
             let pre_len = stack.last().expect("resolve frame").stmts.len();
             pending_splice = Some((stack.len(), pre_len));
             self.push_sink();
+            // These control-flow forms can revisit a statement or continue
+            // through a different exit. Keep facts only for readonly inputs.
+            if matches!(s, Stmt::Try { .. } | Stmt::Loop { .. } | Stmt::While { .. }
+                | Stmt::ForIn { .. } | Stmt::IsMatch { .. } | Stmt::AggIsMatch { .. })
+            {
+                self.keep_immutable_age_options();
+            }
             match s {
                 Stmt::AggIsMatch {
                     scrutinee,
@@ -16536,6 +16819,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                 // temp exactly once (PLACE-SIDE-EFFECT contract).
                 Stmt::PlaceAssign(pa) => {
                     self.resolve_place_assign(pa);
+                    if let Some(local) = self.lookup(&pa.base.name) {
+                        self.invalidate_age_option(local, &[]);
+                    }
                 }
                 Stmt::Let {
                     name,
@@ -17253,6 +17539,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                             target.base.span,
                         );
                     }
+                    if self.resolve_age_option_member_assign(target, value, *span) {
+                        continue;
+                    }
                     if let Some(stmt) = self.resolve_object_field_assign(target, value, *span) {
                         self.emit_stmt(stmt);
                         continue;
@@ -17381,6 +17670,9 @@ impl<'a, 's> FnResolver<'a, 's> {
                             }
                         }
                     };
+                    if let RStmt::Assign { local, path, .. } = &rstmt {
+                        self.invalidate_age_option(*local, path);
+                    }
                     stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                 }
                 Stmt::Return { value, span } => {
@@ -17546,6 +17838,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     span,
                 } => {
                     let cond = self.resolve_condition(cond);
+                    let mut then_presence = self.age_option_presence.clone();
+                    let mut else_presence = self.age_option_presence.clone();
+                    self.age_option_branch(&cond, true, &mut then_presence);
+                    self.age_option_branch(&cond, false, &mut else_presence);
+                    self.age_option_presence = then_presence;
                     self.scopes.push(Scope {
                         names: BTreeMap::new(),
                         views: BTreeMap::new(),
@@ -17558,6 +17855,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         cont: RCont::ThenArm {
                             cond,
                             els: els.as_ref(),
+                            else_presence,
                             span: *span,
                         },
                     });
@@ -19288,6 +19586,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             ExprKind::MutArg { name } => match self.lookup(&name.name) {
                 Some(l) => {
                     let vt = self.locals[l.0].vt;
+                    self.invalidate_age_option(l, &[]);
                     if !matches!(vt, VT::Rec(_)) {
                         self.bind_err(
                             "source.type-mismatch",
@@ -21556,6 +21855,22 @@ impl<'a, 's> FnResolver<'a, 's> {
                     dest,
                 } => {
                     let mut base = std::mem::replace(&mut out[bslot], dummy_resolved());
+                    if self.age_option_record_type(base.vt).is_some() {
+                        let presence = self.age_option_place(&base)
+                            .and_then(|place| self.age_option_presence.get(&place).copied());
+                        let Some(presence) = presence else {
+                            self.bind_err(
+                                "source.age.option-presence",
+                                "reading an optional record member requires a presence check for that value",
+                                name.span,
+                            );
+                            out[dest] = dummy_resolved();
+                            continue;
+                        };
+                        let record = self.project_age_option_record(presence, false, base.span);
+                        base.vt = presence.payload;
+                        base.kind = RExprKind::ReadLocal(record);
+                    }
                     // PLAN-1026: attribute read on a Python object —
                     // py_getattr(receiver, name); the result is a Python
                     // object (never an early field projection).

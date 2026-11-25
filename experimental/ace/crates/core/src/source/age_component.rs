@@ -41,6 +41,8 @@ pub struct ComponentField {
 #[derive(Clone, Debug)]
 pub struct ComponentAssign {
     pub field: String,
+    /// Members of an explicitly named model field, in source order.
+    pub path: Vec<Ident>,
     /// PLAN-105 T-02（U03 真语料 012）：源形是否为**裸名**赋值（无 `.`）。
     /// 裸名先查 handler 执行路径绑定表（hook-local/形参遮蔽同拼写 model 字段），
     /// 未命中才落模型字段；`.field =` 恒指实例字段。
@@ -112,6 +114,8 @@ pub enum ComponentStmt {
     Return { span: Span },
     /// Request focus in this widget when the host publishes the frame.
     Focus { target: Expr, span: Span },
+    /// Request navigation after a checked transition commits.
+    Navigate { destination: Option<Expr>, span: Span },
     /// PLAN-117（U05 029 真语料）：`try { … } catch { … }`——宿主/解析类
     /// 失败恢复（json.parse 坏串、Http 未就绪）。try 体语句失败时执行
     /// catch 体；两体共用分支面（赋值/let/if/for/while/调用）。
@@ -226,7 +230,7 @@ fn specialize_legacy_vm_handlers(
             ComponentStmt::Assign(assign) => assign.span,
             ComponentStmt::Let { span, .. } | ComponentStmt::If { span, .. }
             | ComponentStmt::While { span, .. } | ComponentStmt::Send { span, .. }
-            | ComponentStmt::Focus { span, .. } | ComponentStmt::For { span, .. }
+            | ComponentStmt::Focus { span, .. } | ComponentStmt::Navigate { span, .. } | ComponentStmt::For { span, .. }
             | ComponentStmt::AssignLocal { span, .. } | ComponentStmt::Effect { span, .. }
             | ComponentStmt::Call { span, .. } | ComponentStmt::Try { span, .. }
             | ComponentStmt::Return { span } => *span,
@@ -995,20 +999,36 @@ fn is_store_base(base: &Expr) -> bool {
     }
 }
 
-fn rewrite_store_expr(e: &mut Expr, map: &[(String, String)]) -> Result<(), Vec<Diagnostic>> {
+struct StoreFieldMap<'a> {
+    names: &'a [(String, String)],
+    local_names: &'a [String],
+}
+
+impl StoreFieldMap<'_> {
+    fn qualified(&self, name: &str) -> Option<&str> {
+        self.names.iter().find(|(field, _)| field == name).map(|(_, field)| field.as_str())
+    }
+
+    fn unqualified(&self, name: &str) -> Option<&str> {
+        if self.local_names.iter().any(|local| local == name) {
+            return None;
+        }
+        self.qualified(name)
+    }
+}
+
+fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<Diagnostic>> {
     match &mut e.kind {
         ExprKind::Field { base, name } => {
-            // store handler 体内的点前导字段（`.total` → `self.total`）与
-            // 组件 handler 的 app 字段（不在 map 内）共用同一形状：命中 map 才
-            // 前缀化，未命中原样保留。
+            // A widget's own field takes precedence over the implicit import.
             if matches!(&base.kind, ExprKind::Var(v) if v.name == "self") {
-                if let Some((_, prefixed)) = map.iter().find(|(f, _)| *f == name.name) {
-                    name.name = prefixed.clone();
+                if let Some(prefixed) = map.unqualified(&name.name) {
+                    name.name = prefixed.to_owned();
                 }
                 return Ok(());
             }
             if is_store_base(base) {
-                let Some((_, prefixed)) = map.iter().find(|(f, _)| *f == name.name) else {
+                let Some(prefixed) = map.qualified(&name.name) else {
                     return Err(vec![text_diag(
                         "source.age.component-unsupported",
                         format!(
@@ -1028,7 +1048,7 @@ fn rewrite_store_expr(e: &mut Expr, map: &[(String, String)]) -> Result<(), Vec<
                         }),
                     }),
                     name: Ident {
-                        name: prefixed.clone(),
+                        name: prefixed.to_owned(),
                         span,
                     },
                 };
@@ -1055,6 +1075,18 @@ fn rewrite_store_expr(e: &mut Expr, map: &[(String, String)]) -> Result<(), Vec<
         ExprKind::Binary { lhs, rhs, .. } => {
             rewrite_store_expr(lhs, map)?;
             rewrite_store_expr(rhs, map)
+        }
+        ExprKind::If { cond, then, else_chain, els, .. } => {
+            rewrite_store_expr(cond, map)?;
+            rewrite_store_expr(then, map)?;
+            for (condition, value) in else_chain {
+                rewrite_store_expr(condition, map)?;
+                rewrite_store_expr(value, map)?;
+            }
+            if let Some(value) = els {
+                rewrite_store_expr(value, map)?;
+            }
+            Ok(())
         }
         ExprKind::Index { base, index } => {
             rewrite_store_expr(base, map)?;
@@ -1084,7 +1116,7 @@ fn rewrite_store_expr(e: &mut Expr, map: &[(String, String)]) -> Result<(), Vec<
     }
 }
 
-fn rewrite_store_arg(a: &mut crate::source::ast::Arg, map: &[(String, String)]) -> Result<(), Vec<Diagnostic>> {
+fn rewrite_store_arg(a: &mut crate::source::ast::Arg, map: &StoreFieldMap<'_>) -> Result<(), Vec<Diagnostic>> {
     match a {
         crate::source::ast::Arg::Pos(e) | crate::source::ast::Arg::MovePos(e) => rewrite_store_expr(e, map),
         crate::source::ast::Arg::Named { value, .. } => rewrite_store_expr(value, map),
@@ -1093,13 +1125,13 @@ fn rewrite_store_arg(a: &mut crate::source::ast::Arg, map: &[(String, String)]) 
 
 fn rewrite_store_stmts(
     stmts: &mut [ComponentStmt],
-    map: &[(String, String)],
+    map: &StoreFieldMap<'_>,
 ) -> Result<(), Vec<Diagnostic>> {
     for st in stmts {
         match st {
             ComponentStmt::Assign(a) => {
-                if let Some((_, prefixed)) = map.iter().find(|(f, _)| *f == a.field) {
-                    a.field = prefixed.clone();
+                if let Some(prefixed) = map.unqualified(&a.field) {
+                    a.field = prefixed.to_owned();
                 }
                 rewrite_store_expr(&mut a.rhs, map)?;
             }
@@ -1107,6 +1139,7 @@ fn rewrite_store_stmts(
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
+            | ComponentStmt::Navigate { destination: Some(value), .. }
             | ComponentStmt::AssignLocal { value, .. } => rewrite_store_expr(value, map)?,
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1134,7 +1167,7 @@ fn rewrite_store_stmts(
                 rewrite_store_stmts(body, map)?;
                 rewrite_store_stmts(catch, map)?;
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1242,6 +1275,17 @@ fn subst_params_expr(e: &mut Expr, subs: &[(String, Expr)]) {
             subst_params_expr(lhs, subs);
             subst_params_expr(rhs, subs);
         }
+        ExprKind::If { cond, then, else_chain, els, .. } => {
+            subst_params_expr(cond, subs);
+            subst_params_expr(then, subs);
+            for (condition, value) in else_chain {
+                subst_params_expr(condition, subs);
+                subst_params_expr(value, subs);
+            }
+            if let Some(value) = els {
+                subst_params_expr(value, subs);
+            }
+        }
         ExprKind::Index { base, index } => {
             subst_params_expr(base, subs);
             subst_params_expr(index, subs);
@@ -1268,6 +1312,7 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
+            | ComponentStmt::Navigate { destination: Some(value), .. }
             | ComponentStmt::AssignLocal { value, .. } => subst_params_expr(value, subs),
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1295,7 +1340,7 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
                 subst_params_stmts(body, subs);
                 subst_params_stmts(catch, subs);
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
 }
@@ -1304,7 +1349,7 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
 /// 叶不进 `texts`，必须单独走）。
 fn rewrite_store_view_items(
     items: &mut [ComponentViewItem],
-    map: &[(String, String)],
+    map: &StoreFieldMap<'_>,
 ) -> Result<(), Vec<Diagnostic>> {
     for item in items {
         match item {
@@ -1476,6 +1521,7 @@ fn inline_computed_stmts(
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
+            | ComponentStmt::Navigate { destination: Some(value), .. }
             | ComponentStmt::AssignLocal { value, .. } => inline_computed_expr(value, computed, 0)?,
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1503,7 +1549,7 @@ fn inline_computed_stmts(
                 inline_computed_stmts(body, computed)?;
                 inline_computed_stmts(catch, computed)?;
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1611,6 +1657,11 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     // 字段映射：组件已有**同名字段** = 作者刻意镜像（016 App 的 dark_mode 镜像
     // store 同名状态）——直接复用该字段；否则加 `st_` 前缀新字段。前缀名相撞
     // 仍具名拒（不静默覆盖）。
+    let local_names = if node.imported_store.is_some() {
+        node.fields.iter().map(|field| field.name.clone()).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
     let mut map: Vec<(String, String)> = Vec::new();
     for f in &store.fields {
         if node.imported_store.is_none() && node.fields.iter().any(|cf| cf.name == f.name) {
@@ -1682,18 +1733,19 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     }
     // store handler：改名 + 重写体内引用；同时保留一份**原始消息名**的体，
     // 供 `store.<Msg>()` 调用展开。
+    let store_fields = StoreFieldMap { names: &map, local_names: &[] };
     let mut store_bodies: Vec<(String, Vec<ComponentStmt>, Vec<(String, Span)>)> = Vec::new();
     for h in &store.handlers {
         let mut nh = h.clone();
         nh.msg = store_msg_prefixed(&h.msg);
-        rewrite_store_stmts(&mut nh.stmts, &map)?;
+        rewrite_store_stmts(&mut nh.stmts, &store_fields)?;
         qualify_store_messages(&mut nh.stmts);
         store_bodies.push((h.msg.clone(), nh.stmts.clone(), h.params.clone()));
         for a in &mut nh.assigns {
-            if let Some((_, prefixed)) = map.iter().find(|(f, _)| *f == a.field) {
-                a.field = prefixed.clone();
+            if let Some(prefixed) = store_fields.qualified(&a.field) {
+                a.field = prefixed.to_owned();
             }
-            rewrite_store_expr(&mut a.rhs, &map)?;
+            rewrite_store_expr(&mut a.rhs, &store_fields)?;
         }
         node.handlers.push(nh);
     }
@@ -1857,7 +1909,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         fn flat(stmts: &[ComponentStmt], out: &mut Vec<ComponentAssign>) {
             for s in stmts {
                 match s {
-                    ComponentStmt::Assign(a) => out.push(a.clone()),
+                    ComponentStmt::Assign(a) if a.path.is_empty() => out.push(a.clone()),
                     ComponentStmt::If { then, els, .. } => {
                         flat(then, out);
                         if let Some(e) = els {
@@ -1873,18 +1925,19 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         h.assigns = assigns;
     }
     // 组件侧 handler 与文本叶。
+    let widget_fields = StoreFieldMap { names: &map, local_names: &local_names };
     for h in &mut node.handlers {
-        rewrite_store_stmts(&mut h.stmts, &map)?;
+        rewrite_store_stmts(&mut h.stmts, &widget_fields)?;
         for a in &mut h.assigns {
-            rewrite_store_expr(&mut a.rhs, &map)?;
+            rewrite_store_expr(&mut a.rhs, &widget_fields)?;
         }
     }
     for t in &mut node.view.texts {
-        rewrite_store_expr(&mut t.expr, &map)?;
+        rewrite_store_expr(&mut t.expr, &widget_fields)?;
     }
-    rewrite_store_view_items(&mut node.view.tree, &map)?;
+    rewrite_store_view_items(&mut node.view.tree, &widget_fields)?;
     for (_, items) in &mut node.view.named_trees {
-        rewrite_store_view_items(items, &map)?;
+        rewrite_store_view_items(items, &widget_fields)?;
     }
     Ok(())
 }
@@ -1898,6 +1951,7 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
+            | ComponentStmt::Navigate { destination: Some(value), .. }
             | ComponentStmt::AssignLocal { value, .. } => needs_collections_face_expr(value),
             ComponentStmt::Send { args, .. } => args.iter().any(needs_collections_face_expr),
             ComponentStmt::If { cond, then, els, .. } => {
@@ -1906,7 +1960,7 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             ComponentStmt::For { iter, body, .. } => needs_collections_face_expr(iter) || body.iter().any(stmt_needs),
             ComponentStmt::While { cond, body, .. } => needs_collections_face_expr(cond) || body.iter().any(stmt_needs),
             ComponentStmt::Try { body, catch, .. } => body.iter().any(stmt_needs) || catch.iter().any(stmt_needs),
-            ComponentStmt::Return { .. } => false,
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => false,
         }
     }
     node.handlers.iter().any(|h| h.stmts.iter().any(stmt_needs))
@@ -2059,6 +2113,7 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
             | ComponentStmt::Let { value, span, .. }
             | ComponentStmt::Effect { value, span }
             | ComponentStmt::Focus { target: value, span }
+            | ComponentStmt::Navigate { destination: Some(value), span }
             | ComponentStmt::AssignLocal { value, span, .. } => {
                 if expr_refs_store(value) {
                     return Some(*span);
@@ -2104,7 +2159,7 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                 }
                 let _ = span;
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
     None
@@ -3577,7 +3632,7 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     }
                     ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
                     | ComponentStmt::Call { .. } | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. }
                     | ComponentStmt::Return { .. } => {}
                 }
             }
@@ -3602,7 +3657,7 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     | ComponentStmt::AssignLocal { .. }
                     | ComponentStmt::Call { .. }
                     | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. }
                     | ComponentStmt::Return { .. } => {}
                     ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => collect_local_names(body, out),
                     ComponentStmt::Try { body, catch, .. } => {
@@ -3731,7 +3786,8 @@ fn walk_stmt_exprs(
                     }
                 }
             }
-            ComponentStmt::Focus { target, .. } => {
+            ComponentStmt::Focus { target, .. }
+            | ComponentStmt::Navigate { destination: Some(target), .. } => {
                 if let Some(ds) = f(target) {
                     return Err(ds);
                 }
@@ -3740,7 +3796,7 @@ fn walk_stmt_exprs(
                 walk_stmt_exprs(body, f)?;
                 walk_stmt_exprs(catch, f)?;
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -3886,9 +3942,10 @@ fn behavior_check_fn(
     behavior: Behavior<'_>,
 ) -> Option<Result<Item, Vec<Diagnostic>>> {
     let first_field = node.fields.iter().find(|field| package_lists || field_type(field).is_some());
-    if first_field.is_none() {
+    let has_navigation = package_lists && outbound::has_navigation(node);
+    if first_field.is_none() && !has_navigation {
+        return None;
     }
-    let first_field = first_field?;
     // 形参类型必须可承载；不可承载的载荷车道由派发守卫具名拒，这里不造假类型。
     let mut params = Vec::new();
     for (i, ((_name, span), spelling)) in behavior.params.iter().zip(behavior.payload).enumerate() {
@@ -3996,6 +4053,7 @@ fn behavior_check_fn(
     let mut locals = HandlerLocals {
         allow_outbound: has_outbound && behavior.allow_outbound,
         allow_focus: has_focus,
+        allow_navigation: has_navigation,
         ..Default::default()
     };
     if has_outbound {
@@ -4003,6 +4061,9 @@ fn behavior_check_fn(
     }
     if has_focus {
         stmts.push(outbound::empty_queue(outbound::FOCUS_FIELD, behavior.span));
+    }
+    if has_navigation {
+        stmts.push(outbound::empty_queue(outbound::NAVIGATION_FIELD, behavior.span));
     }
     if let Err(ds) = hook_handler_lower(
         binding,
@@ -4052,20 +4113,21 @@ fn behavior_check_fn(
             });
         }
     }
-    stmts.push(Stmt::Return {
-        value: Expr {
-            span: first_field.span,
-            kind: ExprKind::Var(Ident {
-                name: local_name(inst, &first_field.name),
-                span: first_field.span,
-            }),
-        },
-        span: first_field.span,
-    });
-    let ret_ty = match model_type(first_field, package_lists) {
-        Ok(ty) => ty,
-        Err(ds) => return Some(Err(ds)),
+    let (span, value, ret_ty) = if let Some(field) = first_field {
+        let ty = match model_type(field, package_lists) {
+            Ok(ty) => ty,
+            Err(ds) => return Some(Err(ds)),
+        };
+        (field.span, ExprKind::Var(Ident { name: local_name(inst, &field.name), span: field.span }), ty)
+    } else {
+        let span = behavior.span;
+        // The live transition replaces this check-only return with its model.
+        (span, ExprKind::IntLit(0), TypeAnn { kind: TypeRef::Builtin(TypeWord::I32), span })
     };
+    stmts.push(Stmt::Return {
+        value: Expr { kind: value, span },
+        span,
+    });
     Some(Ok(Item::Fn(FnItem {
         name: Ident {
             name: format!("{prefix}{node_index}_{handler_index}"),
@@ -4221,7 +4283,7 @@ pub(crate) fn lambda_value_fn(
                                 name: local_name(inst, &field.name),
                                 span: assign.span,
                             },
-                            path: Vec::new(),
+                            path: assign.path.clone(),
                         },
                         value: renamed,
                         span: assign.span,
@@ -4268,7 +4330,7 @@ pub(crate) fn lambda_value_fn(
                 }
                 ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
                 | ComponentStmt::Effect { .. } | ComponentStmt::Send { .. }
-                | ComponentStmt::Focus { .. } | ComponentStmt::Return { .. } => return None,
+                | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. } | ComponentStmt::Return { .. } => return None,
                 // View inline lambdas have no try/catch in the view-stmt grammar;
                 // treat as not-wired (fail-closed, same as the other lambda gaps).
                 ComponentStmt::Try { span, .. } => {
@@ -4311,6 +4373,7 @@ pub(crate) fn lambda_value_fn(
             | ComponentStmt::Effect { span, .. }
             | ComponentStmt::Send { span, .. }
             | ComponentStmt::Focus { span, .. }
+            | ComponentStmt::Navigate { span, .. }
             | ComponentStmt::Return { span }
             | ComponentStmt::Try { span, .. } => *span,
         })
@@ -4444,6 +4507,7 @@ struct HandlerLocals {
     calls: Vec<(usize, Span)>,
     allow_outbound: bool,
     allow_focus: bool,
+    allow_navigation: bool,
     exit_flag: Option<Ident>,
 }
 
@@ -4658,7 +4722,7 @@ fn hook_stmts_lower(
                 let Some(field) = node.fields.iter().find(|f| f.name == assign.field) else {
                     // PLAN-106（014 真语料）：view-data 字段写=惰性收据（展示读
                     // view_data 初值，不落 state cell）——bind 已核，这里跳过发射。
-                    if node.view_data.iter().any(|f| f.name == assign.field) {
+                    if assign.path.is_empty() && node.view_data.iter().any(|f| f.name == assign.field) {
                         continue;
                     }
                     return Err(vec![text_diag(
@@ -4670,23 +4734,21 @@ fn hook_stmts_lower(
                         assign.span,
                     )]);
                 };
+                let value = rename_expr_with_params(&assign.rhs, binding, &node.fields, &scope)?;
+                let value = if assign.path.is_empty() {
+                    wrap_owned_transfer(value, field)
+                } else {
+                    value
+                };
                 out.push(Stmt::Assign {
                     target: crate::source::ast::AssignTarget {
                         base: Ident {
                             name: local_name(inst, &field.name),
                             span: assign.span,
                         },
-                        path: Vec::new(),
+                        path: assign.path.clone(),
                     },
-                    value: wrap_owned_transfer(
-                        rename_expr_with_params(
-                            &assign.rhs,
-                            binding,
-                            &node.fields,
-                            &scope,
-                        )?,
-                        field,
-                    ),
+                    value,
                     span: assign.span,
                 });
             }
@@ -4905,7 +4967,19 @@ fn hook_stmts_lower(
                 }
                 let target = rename_expr_with_params(target, binding, &node.fields, &scope)?;
                 let name = locals.bind(inst, seq, "focus_target");
-                outbound::append_focus(target, &name, out);
+                outbound::append_text(outbound::FOCUS_FIELD, target, &name, out);
+            }
+            ComponentStmt::Navigate { destination, span } => {
+                if !locals.allow_navigation {
+                    return Err(vec![text_diag(
+                        "source.age.handler-navigation", "router navigation requires a checked widget host", *span,
+                    )]);
+                }
+                let destination = destination.as_ref()
+                    .map(|value| rename_expr_with_params(value, binding, &node.fields, &scope))
+                    .transpose()?;
+                let name = locals.bind(inst, seq, "route_destination");
+                outbound::append_navigation(destination, &name, *span, out);
             }
             ComponentStmt::Return { span } => {
                 let flag = match &locals.exit_flag {
@@ -6077,6 +6151,13 @@ fn list_new_from_array(value: Expr, elem: &TypeAnn) -> Expr {
     }
 }
 pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
+    if let Some(ann) = &f.collection_type {
+        if matches!(&ann.kind, TypeRef::Optional(_))
+            || matches!(&ann.kind, TypeRef::Generic { name, args } if name.name == "Option" && args.len() == 1)
+        {
+            return Some(ann.clone());
+        }
+    }
     let ty = f.ty.trim();
     let elem = ty
         .strip_prefix("[]")
@@ -6282,6 +6363,7 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
         | ComponentStmt::Let { value: call, .. }
         | ComponentStmt::Effect { value: call, .. }
         | ComponentStmt::Focus { target: call, .. }
+        | ComponentStmt::Navigate { destination: Some(call), .. }
         | ComponentStmt::AssignLocal { value: call, .. } => needs_collections_face_expr(call),
         ComponentStmt::Send { args, .. } => args.iter().any(needs_collections_face_expr),
         ComponentStmt::If { cond, then, els, .. } => {
@@ -6298,7 +6380,7 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
             body.iter().any(|s| event_stmt_collections(s, vd))
                 || catch.iter().any(|s| event_stmt_collections(s, vd))
         }
-        ComponentStmt::Return { .. } => false,
+        ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => false,
     }
 }
 
@@ -6370,7 +6452,8 @@ pub(super) fn handler_reads_view_data(
                 ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
                     expr_reads(call, vd, hits)
                 }
-                ComponentStmt::Focus { target, .. } => expr_reads(target, vd, hits),
+                ComponentStmt::Focus { target, .. }
+                | ComponentStmt::Navigate { destination: Some(target), .. } => expr_reads(target, vd, hits),
                 ComponentStmt::Send { args, .. } => {
                     args.iter().for_each(|a| expr_reads(a, vd, hits))
                 }
@@ -6390,7 +6473,7 @@ pub(super) fn handler_reads_view_data(
                     stmt_reads(body, vd, hits);
                     stmt_reads(catch, vd, hits);
                 }
-                ComponentStmt::Return { .. } => {}
+                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
             }
         }
     }
@@ -6474,7 +6557,8 @@ fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataF
                 ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
                     rewrite_expr(call, vd)
                 }
-                ComponentStmt::Focus { target, .. } => rewrite_expr(target, vd),
+                ComponentStmt::Focus { target, .. }
+                | ComponentStmt::Navigate { destination: Some(target), .. } => rewrite_expr(target, vd),
                 ComponentStmt::Send { args, .. } => {
                     for a in args.iter_mut() {
                         rewrite_expr(a, vd);
@@ -6495,7 +6579,7 @@ fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataF
                     rewrite_stmts(body, vd);
                     rewrite_stmts(catch, vd);
                 }
-                ComponentStmt::Return { .. } => {}
+                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
             }
         }
     }

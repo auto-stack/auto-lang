@@ -798,16 +798,22 @@ pub(super) fn needs_text_predicates(src: &str) -> bool {
     needs_linked_text_predicates(src) || src.contains(".contains")
 }
 
-/// AGE uses the ordinary text predicates with the package binder's source
-/// coordinates. Keep the frozen implementation and its private callees.
+/// Link ordinary text methods with the package binder's source coordinates.
 pub(super) fn graft_package_text_predicates(
     bound: &mut super::packages::BoundPackages,
+    split: bool,
 ) -> Result<super::age_package::AgeModuleSource, Diagnostic> {
-    let source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &graft_fns(), STDLIB_TEXT_MANGLE);
+    let mut source = mangle_stdlib_functions(STDLIB_ASM_TEXT_AT, &graft_fns(), STDLIB_TEXT_MANGLE);
+    if split {
+        source.push_str(AV_TEXT_HELPERS);
+    }
     let mut helpers = super::parse_program_with(&source, SourceProfile::Auto)?;
     let flat_start = bound.source_len() + 1;
     for item in &mut helpers.items {
         if let super::ast::Item::Fn(function) = item {
+            if split && function.name.name == "__av_text_split" {
+                function.name.name = format!("{STDLIB_TEXT_MANGLE}split");
+            }
             if function.name.name.starts_with(STDLIB_TEXT_MANGLE) {
                 super::cst::shift_fn_item(function, flat_start);
             }

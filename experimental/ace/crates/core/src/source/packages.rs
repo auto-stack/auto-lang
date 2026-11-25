@@ -449,7 +449,100 @@ pub fn parse_package_source_age(
 
 pub(crate) struct AgeStoreImports<'a> {
     pub package: &'a str,
+    pub modules: &'a BTreeSet<String>,
     pub stores: &'a BTreeMap<String, Vec<super::age_component::ComponentStore>>,
+    pub projection_errors: Option<&'a BTreeMap<String, String>>,
+}
+
+impl AgeStoreImports<'_> {
+    pub fn resolve(
+        &self,
+        module: &str,
+        name: &str,
+    ) -> Result<Option<(String, &super::age_component::ComponentStore)>, String> {
+        let key = unit_key(self.package, module);
+        if module != "store" || self.modules.contains(&key) {
+            if let Some(error) = self.projection_errors.and_then(|errors| errors.get(&key)) {
+                return Err(format!("cannot project Store declarations in `{key}`: {error}"));
+            }
+            return Ok(self.stores.get(&key)
+                .and_then(|stores| stores.iter().find(|store| store.name.name == name))
+                .map(|store| (key, store)));
+        }
+
+        let mut matches = self.stores.iter()
+            .filter(|(key, _)| key.split_once("::").is_some_and(|(package, _)| package == self.package))
+            .flat_map(|(key, stores)| stores.iter().map(move |store| (key, store)))
+            .filter(|(_, store)| store.name.name == name);
+        let Some((owner, store)) = matches.next() else {
+            return Err(
+                if let Some((key, error)) = self.projection_errors.and_then(BTreeMap::first_key_value) {
+                    format!("cannot bind Store `{name}` in package `{}`: `{key}`: {error}", self.package)
+                } else {
+                    format!("Store `{name}` is missing from package `{}`", self.package)
+                },
+            );
+        };
+        if let Some((other, _)) = matches.next() {
+            return Err(format!("Store `{name}` is ambiguous between `{owner}` and `{other}`"));
+        }
+        Ok(Some((owner.clone(), store)))
+    }
+}
+
+pub(crate) fn declares_age_store(input: &PackageModuleInput) -> bool {
+    !input.is_component_manifest()
+        && input.source.match_indices("store").any(|(offset, token)| {
+            input.source[offset + token.len()..].starts_with(char::is_whitespace)
+                && input.source[..offset].chars().next_back()
+                    .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
+        })
+}
+
+/// Project one route unit with the same Store bindings as package compilation.
+/// A route admits its selected unit independently of invalid sibling pages.
+/// The complete selected closure must still pass ordinary package binding.
+pub fn project_age_package_unit(
+    source: &str,
+    package: &str,
+    units: &[PackageModuleInput],
+    capabilities: &[String],
+    budget: FrontBudget,
+) -> Result<PackageSyntax, Vec<Diagnostic>> {
+    require_packages_capabilities(capabilities)?;
+    let mut modules = BTreeSet::new();
+    let mut stores = BTreeMap::new();
+    let mut projection_errors = BTreeMap::new();
+    for input in units.iter().filter(|input| input.package == package) {
+        let key = unit_key(package, &input.id);
+        modules.insert(key.clone());
+        if declares_age_store(input) && input.source.len() <= budget.work_bytes {
+            match super::cst::parse_age_store_declarations(&input.source, budget) {
+                Ok(declarations) if !declarations.is_empty() => {
+                    stores.insert(key, declarations);
+                }
+                Err(errors) => {
+                    if let Some(error) = errors.first() {
+                        projection_errors.insert(key, format!("{}: {}", error.code, error.message));
+                    }
+                }
+                Ok(_) => {}
+            }
+        }
+    }
+    super::cst::parse_packages_front_age(
+        source,
+        budget,
+        &super::age_component::ComponentScenario { instances: 0, ops: Vec::new() },
+        0,
+        false,
+        Some(AgeStoreImports {
+            package,
+            modules: &modules,
+            stores: &stores,
+            projection_errors: Some(&projection_errors),
+        }),
+    )
 }
 
 pub(crate) fn parse_package_source_age_with_style_dependencies(
@@ -468,7 +561,7 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
 }
 
 mod binding;
-pub(crate) use binding::{assemble_standalone_auto, bind_packages_age_mode};
+pub(crate) use binding::{assemble_standalone_auto, bind_packages_age_mode, is_age_state_getter_symbol};
 pub use binding::{
     bind_package_syntax, bind_package_syntax_aggregates, bind_package_syntax_assembled,
     bind_package_syntax_assembled_aggregates, bind_packages, bind_packages_age,

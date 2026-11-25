@@ -121,6 +121,7 @@ impl ListEscapes {
                     | ComponentStmt::AssignLocal { value, .. }
                     | ComponentStmt::Effect { value, .. }
                     | ComponentStmt::Focus { target: value, .. }
+                    | ComponentStmt::Navigate { destination: Some(value), .. }
                     | ComponentStmt::Call { call: value, .. } => self.expression(value, false),
                     ComponentStmt::Send { args, .. } => {
                         for arg in args {
@@ -146,7 +147,7 @@ impl ListEscapes {
                         pending.push(body);
                         pending.push(catch);
                     }
-                    ComponentStmt::Return { .. } => {}
+                    ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
                 }
             }
         }
@@ -310,6 +311,7 @@ fn specialize_body(
             ComponentStmt::AssignLocal { value, .. }
             | ComponentStmt::Effect { value, .. }
                     | ComponentStmt::Focus { target: value, .. }
+                    | ComponentStmt::Navigate { destination: Some(value), .. }
             | ComponentStmt::Call { call: value, .. } => {
                 specialize_expr(value, inputs, &locals);
             }
@@ -358,7 +360,7 @@ fn specialize_body(
                 specialize_body(body, inputs, writes, locals.clone());
                 specialize_body(catch, inputs, writes, locals.clone());
             }
-            ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
         }
     }
 }
