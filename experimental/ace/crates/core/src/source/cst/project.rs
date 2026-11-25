@@ -5515,9 +5515,37 @@ impl<'a> Engine<'a> {
         }
     }
 
+    fn project_model_field_type(&mut self, node: u32) -> (String, Span, Option<TypeAnn>) {
+        let leaf = self
+            .cx
+            .children(node)
+            .into_iter()
+            .find(|&child| self.cx.tree.node(child).flags & FLAG_TRIVIA == 0)
+            .unwrap_or(node);
+        // Use the parsed parts of bracket types so trivia is never part of
+        // the element name, and keep the source span for diagnostics.
+        let spelling = self
+            .cx
+            .field_child(node, "list")
+            .and_then(|list| {
+                let elem = self.cx.field_child(list, "elem")?;
+                let len = self
+                    .cx
+                    .field_child(list, "len")
+                    .map(|len| self.cx.spelling(len))
+                    .unwrap_or_default();
+                Some(format!("[{len}]{}", self.cx.spelling(elem)))
+            })
+            .unwrap_or_else(|| self.cx.spelling(leaf));
+        let collection_type = self
+            .cx
+            .field_child(node, "generic")
+            .map(|generic| self.project_generic_ty(generic));
+        (spelling, self.cx.span_of(leaf), collection_type)
+    }
+
     /// PLAN-105 T-02（U03 真语料 013/016）：`store <Name> { … }` → `ComponentStore`
-    /// 结构候选（字段/消息/处理器与 span）。字段投影沿用 model 字段规则（与
-    /// 组件 node 同一条拼写/初值/可变位判定；此处内联复制以免动摇既有大 match）。
+    /// 结构候选（字段/消息/处理器与 span）。
     fn run_component_store_item(
         &mut self,
         node: u32,
@@ -5576,21 +5604,7 @@ impl<'a> Engine<'a> {
                         // 先定型（无类型的其余形态在这里就跳过），再投影初值——
                         // 无类型初值是 view-data 文本节点，project_expr_sync 不承载。
                         let field_ty = match self.cx.field_child(field, "ty") {
-                            Some(ty_node) => {
-                                let ty_leaf = self
-                                    .cx
-                                    .children(ty_node)
-                                    .into_iter()
-                                    .find(|&c| self.cx.tree.node(c).flags & FLAG_TRIVIA == 0)
-                                    .unwrap_or(ty_node);
-                                Some((
-                                    self.cx.spelling(ty_leaf),
-                                    self.cx.span_of(ty_leaf),
-                                    self.cx
-                                        .field_child(ty_node, "generic")
-                                        .map(|generic| self.project_generic_ty(generic)),
-                                ))
-                            }
+                            Some(ty_node) => Some(self.project_model_field_type(ty_node)),
                             None if untyped_empty_list => {
                                 // PLAN-116（R-17）：无类型空列表字段（`var playlist = []`）
                                 // 必须是**动态**列表——拼 `"List"` 会落进 `model_type` 的
@@ -5868,15 +5882,7 @@ impl<'a> Engine<'a> {
                             });
                             continue;
                         };
-                        let ty_leaf = self
-                            .cx
-                            .children(ty_node)
-                            .into_iter()
-                            .find(|&c| self.cx.tree.node(c).flags & FLAG_TRIVIA == 0)
-                            .unwrap_or(ty_node);
-                        let ty_spelled = self.cx.spelling(ty_leaf);
-                        let collection_type = self.cx.field_child(ty_node, "generic")
-                            .map(|generic| self.project_generic_ty(generic));
+                        let (ty, ty_span, collection_type) = self.project_model_field_type(ty_node);
                         // PLAN-113（026 真语料）：**裸 `List`**（无泛型实参）且
                         // 初值是列表字面量的字段（`dbNodesFull List = [{ … }]`、
                         // `dbExpanded List = ["a"]`）按**惰性 view-data** 承载——
@@ -5890,7 +5896,7 @@ impl<'a> Engine<'a> {
                         // 不落状态单元、不发射初值；异构记录字段无法经共享 resolver
                         // 定型（object-elem）。纯标量元素的裸 `List`（`ids List =
                         // ["a","b"]`，p114 合同）保持真实类型化状态（List<str>）。
-                        let is_inert_record_list = ty_spelled == "List"
+                        let is_inert_record_list = ty == "List"
                             && collection_type.is_none()
                             && matches!(&init.kind, ExprKind::ArrayLit(items)
                                 if items.iter().any(|e| matches!(
@@ -5915,8 +5921,8 @@ impl<'a> Engine<'a> {
                             .unwrap_or(false);
                         fields.push(ComponentField {
                             name: self.cx.spelling(name_leaf),
-                            ty: self.cx.spelling(ty_leaf),
-                            ty_span: self.cx.span_of(ty_leaf),
+                            ty,
+                            ty_span,
                             collection_type,
                             init,
                             mutable,

@@ -4,21 +4,98 @@ use ace_core::source::age_package::compile_age_package_widget_runtime;
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 use std::sync::Arc;
 
-fn prepare(source: &str) -> Arc<WidgetProgram> {
+fn unit(id: &str, source: &str) -> PackageModuleInput {
+    PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: id.into(),
+        source: source.into(),
+        provider: None,
+    }
+}
+
+fn prepare_units(inputs: &[PackageModuleInput]) -> Arc<WidgetProgram> {
     let compiled = compile_age_package_widget_runtime(
-        &[PackageModuleInput {
-            package: "app".into(),
-            version: "1.0.0".into(),
-            id: "main".into(),
-            source: source.into(),
-            provider: None,
-        }],
+        inputs,
         "app::main",
         LegacyWidgetAlias::Accept,
         &[PACKAGES_CAPABILITY.to_string()],
     )
     .unwrap();
     WidgetProgram::prepare(&compiled, "app::main").unwrap()
+}
+
+fn prepare(source: &str) -> Arc<WidgetProgram> {
+    prepare_units(&[unit("main", source)])
+}
+
+#[test]
+fn widget_model_text_list_ignores_type_trivia() {
+    let source = r#"
+widget Groups {
+    msg { Init }
+    model {
+        var groups LIST_TYPE = []
+        var count int = 0
+    }
+    on {
+        .Init -> {
+            .groups.push("图😀")
+            let row = json.parse("{\"label\":\"图😀\"}")
+            for group in .groups {
+                if group == row.label { .count = .count + 1 }
+            }
+        }
+    }
+    view { text .count {} }
+}
+"#;
+    let limits = ExecLimits::default();
+    for spelling in ["[] /* element */ str", "[ /* unsized */ ] /* element */ Str"] {
+        let program = prepare(&source.replace("LIST_TYPE", spelling));
+        let session = program.open(1, &limits).unwrap();
+        assert_eq!(
+            session.view(&limits).unwrap(),
+            [WidgetViewItem::Text("1".into())],
+            "{spelling}"
+        );
+    }
+}
+
+#[test]
+fn imported_store_text_list_ignores_type_trivia() {
+    let source = r#"
+use group_store: Groups
+widget App {
+    msg { Init }
+    on { .Init -> { store.Load() } }
+    view { text .store.count {} }
+}
+"#;
+    let store = r#"
+store Groups {
+    msg { Load }
+    model {
+        var groups [] /* element */ str = []
+        var count int = 0
+    }
+    on {
+        .Load -> {
+            .groups.push("图😀")
+            var kept []str = []
+            let row = json.parse("{\"label\":\"图😀\"}")
+            for group in .groups { kept.push(group) }
+            for group in kept {
+                if group == row.label { .count = .count + 1 }
+            }
+        }
+    }
+}
+"#;
+    let program = prepare_units(&[unit("main", source), unit("group_store", store)]);
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("1".into())]);
 }
 
 #[test]

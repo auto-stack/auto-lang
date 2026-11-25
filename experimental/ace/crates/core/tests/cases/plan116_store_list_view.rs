@@ -76,3 +76,13 @@ fn p116_bare_list_field_is_observable_in_a_view() {
     compile(&units)
         .unwrap_or_else(|e| panic!("bare `List` view loop must stay observable: {e}"));
 }
+
+#[test]
+fn p116_fixed_length_list_with_trivia_stays_unobservable() {
+    let units = [unit("main", &widget_with("[ /* length */ 2 ] str"))];
+    let diagnostic = compile(&units).expect_err("a fixed-length field became observable");
+    assert!(
+        diagnostic.contains("package view cannot observe bracket list model field `groups`"),
+        "{diagnostic}"
+    );
+}
