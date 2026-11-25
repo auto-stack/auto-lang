@@ -11,7 +11,12 @@ pub fn zero64() i64 {
     return 0i64
 }
 
-pub fn empty_ints() List<int> {
+pub fn empty_ints() List<List<int>> {
+    return List<List<int>>.new()
+}
+
+/// Flat empty byte vector (the host-surface consumers are flat/bounded).
+pub fn empty_flat() List<int> {
     return List<int>.new()
 }
 

@@ -19,13 +19,14 @@
 #![no_builtins]
 
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
-use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
 
 /// PLAN-1067: the probe trace channel (CLONE/CONCAT/DISPLAY/FREE/RT-FAIL
 /// lines) is an OBSERVATION aid, not language output. It stays on (this
 /// runtime's own lanes depend on it) and the scheduler lane's startup
 /// wrapper switches it off so that lane's stderr is byte-identical to AV's.
 static TRACE_ON: AtomicBool = AtomicBool::new(true);
+static RESOURCE_DIAGNOSTICS: AtomicU8 = AtomicU8::new(0);
 
 // ---------------------------------------------------------------------------
 // kernel32 surface (the only OS dependency, same as ac-core test-support)
@@ -35,6 +36,7 @@ const STD_ERROR_HANDLE: i32 = -12;
 
 extern "system" {
     fn GetStdHandle(n_std_handle: i32) -> isize;
+    fn GetEnvironmentVariableA(name: *const u8, buffer: *mut u8, size: u32) -> u32;
     fn WriteFile(
         h_file: isize,
         lp_buffer: *const u8,
@@ -263,6 +265,13 @@ fn led_state() -> (*mut LedgerEntry, usize, usize) {
     }
 }
 
+#[inline]
+fn ledger_slot_hash(ptr: usize) -> usize {
+    let mut x = (ptr >> 3) as u64;
+    x = x.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (x ^ (x >> 32)) as usize
+}
+
 // Counting boundary (r2 P774-R2-03): ledger metadata allocations are
 // INTERNAL bookkeeping — they are NOT counted in attempts/allocs/frees,
 // which count USER resource requests only. Their failures have a dedicated
@@ -271,8 +280,8 @@ fn led_state() -> (*mut LedgerEntry, usize, usize) {
 fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bool {
     unsafe {
         let (base, cap, len_n) = led_state();
-        if len_n == cap {
-            let new_cap = if cap == 0 { 16 } else { cap * 2 };
+        if cap == 0 || (len_n + 1) * 2 > cap {
+            let new_cap = if cap == 0 { 32 } else { cap * 2 };
             let nbytes = new_cap * core::mem::size_of::<LedgerEntry>();
             counters.ledger_seq += 1;
             if counters.fail_ledger_nth != 0 && counters.ledger_seq == counters.fail_ledger_nth {
@@ -282,10 +291,26 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
             if fresh.is_null() {
                 return false; // real metadata allocation failure
             }
-            for i in 0..len_n {
-                write_volatile(fresh.add(i) as *mut LedgerEntry, read_volatile(base.add(i)));
+            let empty = LedgerEntry {
+                ptr: core::ptr::null_mut(),
+                len: 0,
+                id: 0,
+            };
+            for i in 0..new_cap {
+                write_volatile(fresh.add(i), empty);
             }
+            let mask = new_cap - 1;
             if !base.is_null() {
+                for i in 0..cap {
+                    let e = read_volatile(base.add(i));
+                    if !e.ptr.is_null() {
+                        let mut idx = ledger_slot_hash(e.ptr as usize) & mask;
+                        while !read_volatile(fresh.add(idx)).ptr.is_null() {
+                            idx = (idx + 1) & mask;
+                        }
+                        write_volatile(fresh.add(idx), e);
+                    }
+                }
                 let freed = memory_free(base as *mut core::ffi::c_void);
                 if freed == 0 {
                     // the old table release failed: surface through the
@@ -300,11 +325,14 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
             core::ptr::addr_of_mut!(LED_CAP).write(new_cap);
         }
         let base = core::ptr::addr_of_mut!(LEDGER).read();
+        let cur_cap = core::ptr::addr_of_mut!(LED_CAP).read();
+        let mask = cur_cap - 1;
+        let mut idx = ledger_slot_hash(ptr as usize) & mask;
+        while !read_volatile(base.add(idx)).ptr.is_null() {
+            idx = (idx + 1) & mask;
+        }
+        write_volatile(base.add(idx), LedgerEntry { ptr, len, id });
         let at = core::ptr::addr_of_mut!(LED_LEN).read();
-        write_volatile(
-            base.add(at) as *mut LedgerEntry,
-            LedgerEntry { ptr, len, id },
-        );
         core::ptr::addr_of_mut!(LED_LEN).write(at + 1);
         true
     }
@@ -313,18 +341,47 @@ fn ledger_insert(ptr: *mut u8, len: u32, id: u32, counters: &mut Counters) -> bo
 /// Remove the entry for `ptr`; returns (len, id) when found.
 fn ledger_take(ptr: *mut u8) -> Option<(u32, u32)> {
     unsafe {
-        let (base, _cap, len_n) = led_state();
-        for i in 0..len_n {
-            let e = read_volatile(base.add(i));
+        let (base, cap, len_n) = led_state();
+        if base.is_null() || cap == 0 || len_n == 0 {
+            return None;
+        }
+        let mask = cap - 1;
+        let mut idx = ledger_slot_hash(ptr as usize) & mask;
+        loop {
+            let e = read_volatile(base.add(idx));
+            if e.ptr.is_null() {
+                return None;
+            }
             if e.ptr == ptr {
-                let last = len_n - 1;
-                let tail = read_volatile(base.add(last));
-                write_volatile(base.add(i) as *mut LedgerEntry, tail);
-                core::ptr::addr_of_mut!(LED_LEN).write(last);
+                let mut empty = idx;
+                let mut cur = (idx + 1) & mask;
+                loop {
+                    let item = read_volatile(base.add(cur));
+                    if item.ptr.is_null() {
+                        break;
+                    }
+                    let home = ledger_slot_hash(item.ptr as usize) & mask;
+                    let dist_empty = cur.wrapping_sub(empty) & mask;
+                    let dist_home = cur.wrapping_sub(home) & mask;
+                    if dist_home >= dist_empty {
+                        write_volatile(base.add(empty), item);
+                        empty = cur;
+                    }
+                    cur = (cur + 1) & mask;
+                }
+                write_volatile(
+                    base.add(empty),
+                    LedgerEntry {
+                        ptr: core::ptr::null_mut(),
+                        len: 0,
+                        id: 0,
+                    },
+                );
+                core::ptr::addr_of_mut!(LED_LEN).write(len_n - 1);
                 return Some((e.len, e.id));
             }
+            idx = (idx + 1) & mask;
         }
-        None
     }
 }
 
@@ -513,11 +570,39 @@ impl Line {
 mod freestanding_memory;
 pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
 
-fn trace_line(f: impl FnOnce(&mut Line)) {
+/// Runtime probes default to resource diagnostics. A PE run can turn those
+/// diagnostics off in its startup environment before the first operation.
+pub fn resource_diagnostics_enabled() -> bool {
+    match RESOURCE_DIAGNOSTICS.load(AtomicOrdering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let mut value = [0u8; 2];
+            let written = unsafe {
+                GetEnvironmentVariableA(
+                    b"ACE_NATIVE_RESOURCE_DIAGNOSTICS\0".as_ptr(),
+                    value.as_mut_ptr(),
+                    value.len() as u32,
+                )
+            };
+            let enabled = written != 1 || value[0] != b'0';
+            RESOURCE_DIAGNOSTICS.store(if enabled { 1 } else { 2 }, AtomicOrdering::Relaxed);
+            enabled
+        }
+    }
+}
+
+fn emit_line(f: impl FnOnce(&mut Line)) {
     let mut line = Line::new();
     f(&mut line);
     line.b(b'\n');
     line.emit();
+}
+
+fn trace_line(f: impl FnOnce(&mut Line)) {
+    if resource_diagnostics_enabled() {
+        emit_line(f);
+    }
 }
 
 /// PLAN-770: every negative status return writes one `RT-FAIL code=<n>`
@@ -525,7 +610,7 @@ fn trace_line(f: impl FnOnce(&mut Line)) {
 /// explicit ExitProcess(70) path is attributable per failure class (the
 /// range trap vs the allocation failure distinction the plan freezes).
 fn rt_fail(code: i32) {
-    trace_line(|l| {
+    emit_line(|l| {
         l.s("RT-FAIL code=");
         l.i(code);
     });
@@ -717,43 +802,43 @@ pub extern "system" fn ac_rt_own_concat(
     }
 }
 
-/// PLAN-964 (L-22/FStr): render an i32 as a decimal owned Str. The M2-A
-/// display domain is I32 only (the general format algorithms belong to
-/// 972); a negative value carries a leading `-`. Deterministic itoa —
-/// no host-locale dependence.
+/// PLAN-964 (L-22/FStr): render an i32 as a decimal owned Str.
 #[no_mangle]
 pub extern "system" fn ac_rt_own_display_i32(value: i32, out_len: *mut i32) -> *mut u8 {
-    let mut buf = [0u8; 12];
-    let mut len = 0usize;
-    if value == i32::MIN {
-        let lit = b"-2147483648";
-        for b in lit {
-            buf[len] = *b;
-            len += 1;
+    display_integer(u64::from(value.unsigned_abs()), value < 0, out_len)
+}
+
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_i64(value: i64, out_len: *mut i32) -> *mut u8 {
+    display_integer(value.unsigned_abs(), value < 0, out_len)
+}
+
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_u64(value: u64, out_len: *mut i32) -> *mut u8 {
+    display_integer(value, false, out_len)
+}
+
+fn display_integer(mut magnitude: u64, negative: bool, out_len: *mut i32) -> *mut u8 {
+    // Twenty-one bytes fit u64::MAX plus a sign; raw pointer writes avoid pulling
+    // core::panicking::panic_bounds_check into no-CRT links.
+    let mut buf = [0u8; 24];
+    let mut start = buf.len();
+    loop {
+        if start == 0 {
+            break;
         }
-    } else {
-        let neg = value < 0;
-        let mut m = if neg { -(value as i64) } else { value as i64 };
-        let mut digits = [0u8; 11];
-        let mut nd = 0usize;
-        loop {
-            digits[nd] = b'0' + (m % 10) as u8;
-            nd += 1;
-            m /= 10;
-            if m == 0 {
-                break;
-            }
-        }
-        if neg {
-            buf[len] = b'-';
-            len += 1;
-        }
-        while nd > 0 {
-            nd -= 1;
-            buf[len] = digits[nd];
-            len += 1;
+        start -= 1;
+        unsafe { write_volatile(buf.as_mut_ptr().add(start), b'0' + (magnitude % 10) as u8) };
+        magnitude /= 10;
+        if magnitude == 0 {
+            break;
         }
     }
+    if negative && start > 0 {
+        start -= 1;
+        unsafe { write_volatile(buf.as_mut_ptr().add(start), b'-') };
+    }
+    let len = buf.len() - start;
     trace_line(|l| {
         l.s("DISPLAY len=");
         l.i(len as i32);
@@ -766,7 +851,7 @@ pub extern "system" fn ac_rt_own_display_i32(value: i32, out_len: *mut i32) -> *
         Ok((p, id)) => {
             let mut w = 0usize;
             while w < len {
-                let byte = unsafe { read_volatile(buf.as_ptr().add(w)) };
+                let byte = unsafe { read_volatile(buf.as_ptr().add(start + w)) };
                 unsafe { write_volatile(p.add(w), byte) };
                 w += 1;
             }
@@ -946,9 +1031,31 @@ pub extern "system" fn ac_rt_own_from_char(ch: i32, out_len: *mut i32) -> *mut u
         unsafe { write_volatile(out_len, ERR_INVALID_SCALAR) };
         return core::ptr::null_mut();
     }
-    let scalar = char::from_u32(ch as u32).expect("validated above");
+    let cp = ch as u32;
     let mut buf = [0u8; 4];
-    let bytes = scalar.encode_utf8(&mut buf).as_bytes();
+    let byte_len: usize = unsafe {
+        let p = buf.as_mut_ptr();
+        if cp < 0x80 {
+            write_volatile(p, cp as u8);
+            1
+        } else if cp < 0x800 {
+            write_volatile(p, 0xC0 | ((cp >> 6) as u8));
+            write_volatile(p.add(1), 0x80 | ((cp & 0x3F) as u8));
+            2
+        } else if cp < 0x10000 {
+            write_volatile(p, 0xE0 | ((cp >> 12) as u8));
+            write_volatile(p.add(1), 0x80 | (((cp >> 6) & 0x3F) as u8));
+            write_volatile(p.add(2), 0x80 | ((cp & 0x3F) as u8));
+            3
+        } else {
+            write_volatile(p, 0xF0 | ((cp >> 18) as u8));
+            write_volatile(p.add(1), 0x80 | (((cp >> 12) & 0x3F) as u8));
+            write_volatile(p.add(2), 0x80 | (((cp >> 6) & 0x3F) as u8));
+            write_volatile(p.add(3), 0x80 | ((cp & 0x3F) as u8));
+            4
+        }
+    };
+    let bytes = unsafe { core::slice::from_raw_parts(buf.as_ptr(), byte_len) };
     trace_line(|l| {
         l.s("FROMCHAR len=");
         l.i(bytes.len() as i32);

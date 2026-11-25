@@ -13,9 +13,16 @@ pub const DRIVER_MANIFEST: &str = "driver.manifest";
 pub const SEMANTIC_DRIVER_SOURCE: &str = include_str!("../semantic_driver.at");
 pub const SEMANTIC_DRIVER_EXE: &str = "aac1047-driver.exe";
 
+pub fn builtin_source_module() -> String {
+    let source = ace_core::source::adapter::stdlib_u64_parse_source();
+    format!("pub fn u64_parser_source() Str {{ return {source:?} }}\n")
+}
+
 pub fn semantic_modules() -> Vec<(String, String)> {
     let mut files = syntax_av_modules();
     files.extend([
+        ("builtin_source.at".into(), builtin_source_module()),
+        ("platform_data.at".into(), crate::platform_signatures_source()),
         (
             "atom_data.at".into(),
             include_str!("../../../aac/support/atom_data.at").into(),
@@ -27,6 +34,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
         (
             "binding.at".into(),
             include_str!("../../../aac/semantics/binding.at").into(),
+        ),
+        (
+            "core_index.at".into(),
+            include_str!("../../../aac/support/core_index.at").into(),
         ),
         (
             "initializers.at".into(),
@@ -149,16 +160,40 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/hir/core_atom_bound.at").into(),
         ),
     ]);
-    files.push((
-        "hir_schema_data.at".into(),
-        format!(
-            "pub fn core_schema() Str {{ return {:?} }}\npub fn scalar_schema() Str {{ return {:?} }}\npub fn global_schema() Str {{ return {:?} }}\n",
-            include_str!("../../../crates/core/schema/core-i32.atom"),
-            include_str!("../../../crates/core/schema/scalar-i32.atom"),
-            include_str!("../../../crates/core/schema/text-record.atom")
-        ),
-    ));
+    files.push(("hir_schema_data.at".into(), hir_schema_source()));
     files
+}
+
+/// Build the descriptor module shared by the native stage and boot inputs.
+pub fn hir_schema_source() -> String {
+    [
+        ("core_schema", include_str!("../../../crates/core/schema/core-i32.atom")),
+        ("scalar_schema", include_str!("../../../crates/core/schema/scalar-i32.atom")),
+        ("global_schema", include_str!("../../../crates/core/schema/text-record.atom")),
+    ]
+    .into_iter()
+    .map(|(name, source)| (name, source.to_owned()))
+    .chain([
+        (
+            "numeric_schema",
+            schema_nodes(include_str!("../../../crates/core/schema/numeric.atom")),
+        ),
+        (
+            "aggregates_schema",
+            schema_nodes(include_str!("../../../crates/core/schema/aggregates.atom")),
+        ),
+    ])
+    .map(|(name, source)| format!("pub fn {name}() Str {{ return {source:?} }}\n"))
+    .collect()
+}
+
+// Atom's structural validator consumes the canonical descriptor's node
+// tags and field keys. The HIR binder below it owns variant and type rules.
+fn schema_nodes(descriptor: &str) -> String {
+    let (header, _) = descriptor.split_once("\n    enums {").expect("descriptor header");
+    let (_, rest) = descriptor.split_once("\n    nodes {").expect("descriptor nodes");
+    let (nodes, _) = rest.split_once("\n    branches {").expect("descriptor branches");
+    format!("{header}\n    nodes {{{nodes}\n}}\n")
 }
 
 fn fingerprint_part(hash: &mut blake3::Hasher, value: &[u8]) {
@@ -574,6 +609,24 @@ pub fn observe_hir_publication(
     })
 }
 
+/// Harness work budget of every prepared native driver, in A2X work units.
+/// This is a HARNESS budget only — the frozen stage resource profile
+/// (depth, work bytes, semantic steps and wall) is asserted inside the
+/// driver's own budget parameters, never here. The 2^24 runtime default no
+/// longer covers the grammar-scale tables since the grammar grew (Plan
+/// 1094), and paged table access bills a call frame per element
+/// (PLAN-1054 T-10), so one raised window is set for every lane alike.
+const NATIVE_WORK_BUDGET: &str = "536870912";
+
+/// A driver process carrying the harness work budget. Every launch of a
+/// prepared native driver starts here, in the harness and in test-local
+/// runs alike, so no lane can fall back to the runtime default by accident.
+pub fn native_command(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.env("A2X_RT_BUDGET", NATIVE_WORK_BUDGET);
+    cmd
+}
+
 fn semantic_command(
     exe: &Path,
     root: &Path,
@@ -583,7 +636,7 @@ fn semantic_command(
     typed: bool,
     hir_mode: Option<&str>,
 ) -> Command {
-    let mut cmd = Command::new(exe);
+    let mut cmd = native_command(exe);
     cmd.current_dir(root)
         .env("AAC1047_INPUT", input)
         .env("AAC1047_OUTPUT", output)
@@ -591,6 +644,7 @@ fn semantic_command(
         .env_remove("AAC1047_HIR")
         .env_remove("AAC1047_PROJECT")
         .env_remove("AAC1047_STEPS")
+        .env_remove("AAC1047_SYS_TARGET")
         .env_remove("AAC1047_ARTIFACT")
         .env_remove("AAC1047_STAGED")
         .env_remove("AAC1047_FOREIGN_PATH")
@@ -621,15 +675,19 @@ fn run_semantic_source(
 }
 
 pub fn run_semantic_project(modules: &[(&str, &str)]) -> Result<String, String> {
-    run_project(modules, false, None, None)
+    run_project(modules, false, None, None, None)
 }
 
 pub fn run_type_project(modules: &[(&str, &str)]) -> Result<String, String> {
-    run_project(modules, true, None, None)
+    run_project(modules, true, None, None, None)
 }
 
 pub fn run_core_hir_project(modules: &[(&str, &str)]) -> Result<String, String> {
-    run_project(modules, true, Some("verify"), None)
+    run_project(modules, true, Some("verify"), None, None)
+}
+
+pub fn run_core_hir_sys_project(modules: &[(&str, &str)], target: &str) -> Result<String, String> {
+    run_project(modules, true, Some("verify"), None, Some(target))
 }
 
 pub fn observe_project_inventory(inventory: &str) -> Result<String, String> {
@@ -638,6 +696,7 @@ pub fn observe_project_inventory(inventory: &str) -> Result<String, String> {
         true,
         Some("verify"),
         Some(inventory),
+        None,
     )
 }
 
@@ -646,6 +705,7 @@ fn run_project(
     typed: bool,
     hir_mode: Option<&str>,
     inventory: Option<&str>,
+    sys_target: Option<&str>,
 ) -> Result<String, String> {
     let exe = prepared_semantic()?;
     with_fixture("semantic-project", |root| {
@@ -667,7 +727,7 @@ fn run_project(
         let declared = inventory
             .map(str::to_owned)
             .unwrap_or_else(|| names.join("\n"));
-        let mut cmd = Command::new(exe);
+        let mut cmd = native_command(exe);
         cmd.current_dir(root)
             .env("AAC1047_PROJECT", root)
             .env("AAC1047_PACKAGE", "app")
@@ -676,12 +736,16 @@ fn run_project(
             .env("AAC1047_TYPED", if typed { "1" } else { "0" })
             .env_remove("AAC1047_HIR")
             .env_remove("AAC1047_STEPS")
+            .env_remove("AAC1047_SYS_TARGET")
             .env_remove("AAC1047_ARTIFACT")
             .env_remove("AAC1047_STAGED")
             .env_remove("AAC1047_FOREIGN_PATH")
             .env_remove("AAC1047_FOREIGN_AUTHORITY");
         if let Some(mode) = hir_mode {
             cmd.env("AAC1047_HIR", mode);
+        }
+        if let Some(target) = sys_target {
+            cmd.env("AAC1047_SYS_TARGET", target);
         }
         execute_report(cmd, &output, "semantic-project")
     })
@@ -792,7 +856,7 @@ pub fn run_instance_project(modules: &[(&str, &str)]) -> Result<(String, String)
             std::fs::write(input, source).map_err(|err| err.to_string())?;
             names.push(*name);
         }
-        let mut cmd = Command::new(exe);
+        let mut cmd = native_command(exe);
         cmd.current_dir(root)
             .env("AAC1047_PROJECT", root)
             .env("AAC1047_PACKAGE", "app")
@@ -879,12 +943,8 @@ fn run_in(
     std::fs::write(&input, sample).map_err(|err| format!("write fixture input: {err}"))?;
     std::fs::write(&insert_path, insert).map_err(|err| format!("write fixture edit: {err}"))?;
 
-    let mut cmd = Command::new(exe);
+    let mut cmd = native_command(exe);
     cmd.current_dir(root)
-        // The 1046 lane's runtime work budget follows the current grammar:
-        // the frozen 2^24 default no longer covers the text-corpus parse
-        // after the grammar grew (Plan 1094). Raised per driver run.
-        .env("A2X_RT_BUDGET", "33554432")
         .env("AAC1046_CASE", case)
         .env("AAC1046_PROFILE", profile)
         .env("AAC1046_INPUT", &input)
@@ -919,7 +979,7 @@ pub fn run_native_catalog(
         let input = root.join("inventory.txt");
         let output = root.join("report.txt");
         std::fs::write(&input, inventory.join("\n")).map_err(|err| err.to_string())?;
-        let mut cmd = Command::new(exe);
+        let mut cmd = native_command(exe);
         cmd.current_dir(root)
             .env("AAC1046_CASE", "catalog")
             .env("AAC1046_PROFILE", profile)

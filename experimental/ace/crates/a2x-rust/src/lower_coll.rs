@@ -1269,6 +1269,39 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                 });
             }
+            // PLAN-1054 T-10: an owned-element read (`chunks.get(i)`) used as
+            // the operand of an outer list operation materializes the
+            // runtime's checked borrow view — the exact same
+            // `a2x_coll_list_borrow_elem` contract as a standalone owned
+            // element read — and the operand receives a reference to that
+            // temp. Only the shared borrow exists: a nested element cannot
+            // be mutated through the view (the source discipline already
+            // routes mutation through `remove`/push-back).
+            hir::ExprKind::ListGet { list, index } => {
+                let l = self.place_ref(*list, false, out)?;
+                let i = self.expr(*index, out)?;
+                let elem = self.list_elem_of(*list)?;
+                let call = RExpr::CollCall {
+                    func: "a2x_coll_list_borrow_elem".into(),
+                    turbo: None,
+                    args: vec![l, i],
+                };
+                let name = format!("e{}", e.0);
+                out.push(RStmt::CollLet {
+                    name: name.clone(),
+                    ty_str: format!("&{}", rust_ty_str(self.view, elem)),
+                    mutable: false,
+                    init: self.wrap(e, call),
+                });
+                if mut_ {
+                    return Err(A2xReject::unsupported_expr(
+                        "nested list element is immutable through a borrow view; take it out with `remove`, mutate, and push back",
+                    ));
+                }
+                return Ok(RExpr::Ref {
+                    inner: Box::new(RExpr::Local(name)),
+                });
+            }
             _ => {
                 return Err(A2xReject::unsupported_expr(
                     "list operand must be a whole-local read",

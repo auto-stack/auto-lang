@@ -1,0 +1,100 @@
+// Chunked file IO for paged element stores (PLAN-1054 T-10).
+//
+// Kept apart from paged.at on purpose: these two functions need the host
+// platform calls (std.sysplat_win / std.syscommon), which the AV assembly
+// lane does not carry, while every converted module imports the pure store.
+// Only the native stage drivers import this module.
+use app.paged.paged_append_range
+use app.paged.paged_get
+use app.paged.paged_len
+use std.sysplat_win.OPEN_CREATE
+use std.sysplat_win.OPEN_READ
+use std.sysplat_win.buf_alloc
+use std.sysplat_win.buf_free
+use std.sysplat_win.pf_close
+use std.sysplat_win.pf_open
+use std.sysplat_win.OPEN_TRUNCATE
+use std.sysplat_win.OPEN_WRITE
+use std.sysplat_win.pf_flush
+use std.sysplat_win.pf_write_some
+use std.sysplat_win.pf_read_some
+use std.syscommon.read_region_bytes
+
+/// Chunked file load into a paged store: the flat std.file.read_bytes
+/// cannot carry inputs above the per-list element contract, so the raw
+/// platform file is drained through 16KiB bounded reads. Returns 0 on
+/// success and -1 on any open/read/allocation/close failure.
+pub fn paged_read_file(path Str, out List<List<int>>) int {
+    let handle = pf_open(path, OPEN_READ())
+    if (handle <= 0) { return -1 }
+    let region = buf_alloc(16384)
+    if (region < 0) {
+        pf_close(handle)
+        return -1
+    }
+    var status = 0
+    for (status == 0) {
+        let count = pf_read_some(handle, region, 0, 16384)
+        if (count < 0) {
+            status = -1
+        } else {
+            if (count == 0) {
+                status = 1
+            } else {
+                var chunk = List<int>.new()
+                if (read_region_bytes(region, 0, count, chunk) != 0) {
+                    status = -1
+                } else {
+                    paged_append_range(out, chunk, 0, count)
+                }
+            }
+        }
+    }
+    let freed = buf_free(region)
+    let closed = pf_close(handle)
+    if (freed < 0 || closed < 0) { return -1 }
+    if (status < 0) { return -1 }
+    return 0
+}
+
+/// Chunked file write from a paged store: drains 16KiB staging windows
+/// through the raw platform file (the flat std.file.write_bytes cannot
+/// carry outputs above the per-list element contract). Returns 0 on
+/// success, -1 on any failure.
+pub fn paged_write_file(path Str, src List<List<int>>) int {
+    // Create-or-truncate, like the flat writer the small outputs use:
+    // the output path usually does not exist yet.
+    let handle = pf_open(path, OPEN_WRITE() | OPEN_TRUNCATE() | OPEN_CREATE())
+    if (handle <= 0) { return -1 }
+    let region = buf_alloc(16384)
+    if (region < 0) {
+        pf_close(handle)
+        return -1
+    }
+    let total = paged_len(src)
+    var off = 0
+    var status = 0
+    for (off < total && status == 0) {
+        var want = total - off
+        if (want > 16384) { want = 16384 }
+        var i = 0
+        for (i < want) {
+            if (mem_write_u8(region, i, paged_get(src, off + i)) != 0) { status = -1 }
+            i = i + 1
+        }
+        if (status == 0) {
+            var wrote = 0
+            for (wrote < want && status == 0) {
+                let w = pf_write_some(handle, region, wrote, want - wrote)
+                if (w <= 0) { status = -1 } else { wrote = wrote + w }
+            }
+        }
+        off = off + want
+    }
+    let flushed = pf_flush(handle)
+    let freed = buf_free(region)
+    let closed = pf_close(handle)
+    if (flushed < 0 || freed < 0 || closed < 0) { return -1 }
+    if (status != 0) { return -1 }
+    return 0
+}

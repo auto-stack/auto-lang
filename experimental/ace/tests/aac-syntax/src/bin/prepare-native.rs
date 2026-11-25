@@ -58,13 +58,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         TargetOs::Windows,
     );
     let inputs = assemble_stdlib_sys_inputs(&files, entry, &mut context)?;
+    if std::env::var_os("AAC_DUMP_PACKAGE_SOURCE").is_some() {
+        let mut dump = String::new();
+        for input in &inputs {
+            dump.push_str(&format!("// ===== module {} {}\n", input.package, input.id));
+            dump.push_str(&input.source);
+            dump.push_str("\n");
+        }
+        std::fs::write(root.join("package_source.txt"), dump)?;
+    }
     let product = compile_assembled_aggregates_inputs(&inputs, entry, BUDGET, &context)
         .map_err(|diagnostics| format!("compile AAC driver: {diagnostics:?}"))?;
+    // The driver's own fragments fill one store namespace. The paged front
+    // end (PLAN-1054 T-10) and the collections lane (PLAN-1068 T-16) together
+    // outgrew the former 16 MiB, so the build store allows 64 MiB.
     let target = PackageA2xTarget::cold_aggregates(
         &root.join("store"),
         store_key,
         "app",
-        16 << 20,
+        64 << 20,
         RustTargetProvider::v1(),
         &product,
     )

@@ -199,6 +199,16 @@ pub(crate) fn admit_layouts(
                 scalar_platform_import(m, *host, args.len())?;
                 continue;
             }
+            if let MirInstr::TextDisplay { src, .. } = i {
+                let ty = m.funcs[0].slots[*src as usize].ty;
+                if !matches!(
+                    m.types[ty as usize],
+                    MirType::I8 | MirType::U8 | MirType::I32 | MirType::U32 | MirType::I64 | MirType::U64
+                ) {
+                    return Err(unsupported("text-display", "native text display requires an integer input"));
+                }
+                continue;
+            }
             if !matches!(
                 i,
                 MirInstr::Const { .. }
@@ -332,18 +342,22 @@ fn signature(count: usize) -> Signature {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts)
+    emit_admitted(m, &layouts, emit::make_isa()?)
+}
+pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts(m)?;
+    emit_admitted(m, &layouts, emit::make_isa_speed()?)
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
-    emit_admitted(checked.module(), checked.layouts())
+    emit_admitted(checked.module(), checked.layouts(), emit::make_isa()?)
 }
 fn emit_admitted(
     m: &MirModule,
     layouts: &[crate::collections_layout::Descriptor],
+    isa: cranelift_codegen::isa::OwnedTargetIsa,
 ) -> Result<emit::UnitObject, MnError> {
     let mut om = ObjectModule::new(
-        ObjectBuilder::new(emit::make_isa()?, "mn-collections", default_libcall_names())
-            .map_err(backend)?,
+        ObjectBuilder::new(isa, "mn-collections", default_libcall_names()).map_err(backend)?,
     );
     let f = &m.funcs[0];
     let sig = signature(
@@ -765,6 +779,7 @@ impl Lower<'_, '_> {
             | StrSlice { dst, .. }
             | StrConcat { dst, .. }
             | StrFromChar { dst, .. }
+            | TextDisplay { dst, .. }
             | StrToOwned { dst, .. } => Some(*dst),
             VariantSwitch { root, .. } => Some(*root),
             _ => None,
@@ -791,6 +806,7 @@ impl Lower<'_, '_> {
                     | StrSlice { .. }
                     | StrConcat { .. }
                     | StrFromChar { .. }
+                    | TextDisplay { .. }
                     | StrToOwned { .. }
             );
             self.check_slot(dst, bind)?;
@@ -1095,16 +1111,36 @@ impl Lower<'_, '_> {
                 )?;
             }
             StrToOwned { dst, view } => {
-                // the owned copy of a view cell's current bytes — the same
-                // deep-copy mn_coll_clone provides for TEXT cells.
                 let d = self.addr(*dst);
-                let v = self.addr(*view);
-                self.checked("mn_coll_clone", &[(d, types::I64), (v, types::I64)])?;
+                let v = self.bits(*view);
+                self.checked("mn_coll_str_to_owned", &[(d, types::I64), (v, types::I64)])?;
             }
             StrFromChar { dst, ch } => {
                 let d = self.addr(*dst);
                 let c = self.scalar(*ch);
                 self.checked("mn_coll_str_from_char", &[(d, types::I64), (c, types::I32)])?;
+            }
+            TextDisplay { dst, src } => {
+                let target = self.addr(*dst);
+                let ty = self.m.funcs[0].slots[*src as usize].ty;
+                let (word, signed) = match self.m.types[ty as usize] {
+                    MirType::I8 | MirType::I32 => {
+                        let value = self.scalar(*src);
+                        (self.fb.ins().sextend(types::I64, value), true)
+                    }
+                    MirType::U8 | MirType::U32 => {
+                        let value = self.scalar(*src);
+                        (self.fb.ins().uextend(types::I64, value), false)
+                    }
+                    MirType::I64 => (self.bits(*src), true),
+                    MirType::U64 => (self.bits(*src), false),
+                    _ => return Err(unsupported("text-display", "native text display requires an integer input")),
+                };
+                let signed = self.fb.ins().iconst(types::I32, i64::from(signed));
+                self.checked(
+                    "mn_coll_str_display",
+                    &[(target, types::I64), (word, types::I64), (signed, types::I32)],
+                )?;
             }
             CharToCodepoint { dst, ch } => {
                 let v = self.scalar(*ch);
@@ -1666,9 +1702,8 @@ impl Lower<'_, '_> {
     }
     fn binary(&mut self, op: BinOp, dst: u32, lhs: u32, rhs: u32) -> Result<(), MnError> {
         // PLAN-972 (T-03): the 961 typed numeric surface — integer
-        // compares over every int width + checked I64 arithmetic ride the
-        // collections emitter; narrow arith, floats and shifts stay with
-        // the numeric backend unit (named rejection below).
+        // compares over every integer width and checked I64/U64 arithmetic
+        // use the collections emitter.
         // PLAN-1069: the i32 lane itself is emitted by the family-shared
         // `lower_arith` owner (byte-identical emission).
         if let BinOp::Num { op, ty } = op {
@@ -1682,7 +1717,7 @@ impl Lower<'_, '_> {
         Ok(())
     }
 
-    /// PLAN-972 (T-03): typed integer compares (all widths) + checked I64
+    /// Typed integer compares (all widths) and checked I64/U64
     /// add/sub/mul/div/rem. Values live in the cell word; narrow loads
     /// reduce with the operand's signedness.
     fn binary_num(
@@ -1809,20 +1844,37 @@ impl Lower<'_, '_> {
             self.scalar_to(dst, r);
             return Ok(());
         }
-        if matches!(op, And | Or | Xor) && ty == I32 {
+        if ty == U64 {
+            let value = self.binary_u64(op, a, b)?;
+            self.word_to(dst, value);
+            return Ok(());
+        }
+        if matches!(op, And | Or | Xor | Shl | Shr) && ty == I32 {
             // PLAN-1045 T-02: the typed I32 bit ops this lane's AAC hosted
-            // consumption needs (digest.at folds chunk flags as i32
-            // `flags | chunk_flag`; the packages-aggregates-ct face has no
-            // shift operators). Narrow discipline: both operands are
-            // already ireduce'd to I32 above (the lane's narrow read), the
-            // op runs at I32 width and the result stores as a narrow
-            // scalar — cell reads truncate, so this mirrors AV
-            // `wrap_int(I32, a op b)` exactly. I8/U8/U32 and the shifts
-            // stay named rejections below.
+            // consumption needs (`digest.at` folds chunk flags as i32
+            // `flags | chunk_flag`, and page/UTF-8 indexing uses checked I32
+            // shifts `0 <= b < 32`). Both operands are already ireduce'd to
+            // I32 above (the lane's narrow read), the op runs at I32 width and
+            // stores via `scalar_to` cleanly mirroring AV `eval_num`.
             let v = match op {
                 And => self.fb.ins().band(a, b),
                 Or => self.fb.ins().bor(a, b),
-                _ => self.fb.ins().bxor(a, b),
+                Xor => self.fb.ins().bxor(a, b),
+                Shl | Shr => {
+                    let zero = self.fb.ins().iconst(types::I32, 0);
+                    let width = self.fb.ins().iconst(types::I32, 32);
+                    let ge_zero = self.fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, b, zero);
+                    let lt_width = self.fb.ins().icmp(IntCC::SignedLessThan, b, width);
+                    let good = self.fb.ins().band(ge_zero, lt_width);
+                    let e = self.i32(-30);
+                    self.guard(good, e);
+                    if op == Shl {
+                        self.fb.ins().ishl(a, b)
+                    } else {
+                        self.fb.ins().sshr(a, b)
+                    }
+                }
+                _ => unreachable!(),
             };
             self.scalar_to(dst, v);
             return Ok(());
@@ -1904,6 +1956,35 @@ impl Lower<'_, '_> {
         self.word_to(dst, value);
         Ok(())
     }
+
+    fn binary_u64(&mut self, op: NumOp, lhs: Value, rhs: Value) -> Result<Value, MnError> {
+        use NumOp::*;
+        if matches!(op, Div | Rem) {
+            let nonzero = self.fb.ins().icmp_imm(IntCC::NotEqual, rhs, 0);
+            let error = self.i32(-31);
+            self.guard(nonzero, error);
+            return Ok(match op {
+                Div => self.fb.ins().udiv(lhs, rhs),
+                _ => self.fb.ins().urem(lhs, rhs),
+            });
+        }
+
+        let (value, overflow) = match op {
+            Add => self.fb.ins().uadd_overflow(lhs, rhs),
+            Sub => self.fb.ins().usub_overflow(lhs, rhs),
+            Mul => self.fb.ins().umul_overflow(lhs, rhs),
+            _ => {
+                return Err(unsupported(
+                    "instruction",
+                    "U64 bit/shift emission is unsupported",
+                ))
+            }
+        };
+        let fits = self.fb.ins().icmp_imm(IntCC::Equal, overflow, 0);
+        let error = self.i32(-30);
+        self.guard(fits, error);
+        Ok(value)
+    }
 }
 
 /// PLAN-919: the R06 exit knobs + observation switch baked into the entry
@@ -1931,10 +2012,33 @@ pub struct WrapperKnobs {
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
 /// i32 process result. No expected value is supplied to the child.
 pub fn emit_wrapper_coff(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, knobs, &[], 0)
+    emit_wrapper(entry_symbol, knobs, None, &[], 0)
+}
+
+pub fn emit_wrapper_coff_hosted(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(entry_symbol, knobs, hosted_caps, &[], 0)
 }
 
 pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
+    emit_program_wrapper_coff_with_knobs(module, &WrapperKnobs::default())
+}
+
+pub fn emit_program_wrapper_coff_with_knobs(
+    module: &MirModule,
+    knobs: &WrapperKnobs,
+) -> Result<Vec<u8>, MnError> {
+    emit_program_wrapper_coff_hosted(module, knobs, None)
+}
+
+pub fn emit_program_wrapper_coff_hosted(
+    module: &MirModule,
+    knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
+) -> Result<Vec<u8>, MnError> {
     let entry = module
         .funcs
         .get(module.entry as usize)
@@ -1958,7 +2062,8 @@ pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError>
     }
     emit_wrapper(
         &symbols::function_symbol(&module.owner, &entry.name),
-        &WrapperKnobs::default(),
+        knobs,
+        hosted_caps,
         &initializers,
         module.globals.len(),
     )
@@ -1967,6 +2072,7 @@ pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError>
 fn emit_wrapper(
     entry_symbol: &str,
     knobs: &WrapperKnobs,
+    hosted_caps: Option<(u64, u64)>,
     initializers: &[String],
     globals: usize,
 ) -> Result<Vec<u8>, MnError> {
@@ -2044,6 +2150,20 @@ fn emit_wrapper(
                 let r = om.declare_func_in_func(f, fb.func);
                 let off = fb.ins().iconst(types::I32, 0);
                 fb.ins().call(r, &[off]);
+            }
+            if let Some((guest, managed)) = hosted_caps {
+                let sig = Signature {
+                    call_conv: CallConv::WindowsFastcall,
+                    params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+                    returns: vec![],
+                };
+                let f = om
+                    .declare_function("mn_coll_set_hosted_caps", Linkage::Import, &sig)
+                    .map_err(backend)?;
+                let r = om.declare_func_in_func(f, fb.func);
+                let g = fb.ins().iconst(types::I64, guest as i64);
+                let m = fb.ins().iconst(types::I64, managed as i64);
+                fb.ins().call(r, &[g, m]);
             }
             if let Some(b) = knobs.budget_bytes {
                 knob_u64(&mut om, &mut fb, "mn_coll_set_budget", b)?;
@@ -2212,5 +2332,67 @@ mod checked_unit_tests {
             .remove(0);
         unit.profile = ace_av_core::contract::AV_PROFILE.into();
         assert!(CheckedCollectionUnit::admit(std::rc::Rc::new(unit)).is_err());
+    }
+    #[test]
+    fn checked_i32_shift_emits_coff_and_rejects_narrow_variants() {
+        let mut unit = crate::collections_frontend::cold("fn main() int { return 42 }", "mn.at")
+            .unwrap()
+            .units
+            .remove(0);
+        let t_i32 = unit.intern_type(MirType::I32);
+        let c1 = unit.consts.len() as u32;
+        unit.consts.push(ace_av_core::mir::MirConst::I32(21));
+        let c2 = unit.consts.len() as u32;
+        unit.consts.push(ace_av_core::mir::MirConst::I32(1));
+        unit.funcs[0].slots = vec![
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+        ];
+        unit.funcs[0].blocks[0].instrs = vec![
+            MirInstr::Const { dst: 0, value: c1 },
+            MirInstr::Const { dst: 1, value: c2 },
+            MirInstr::Bin {
+                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::I32 },
+                dst: 2,
+                lhs: 0,
+                rhs: 1,
+            },
+        ];
+        unit.funcs[0].blocks[0].term = ace_av_core::mir::Terminator::Return { value: 2 };
+        let coff = emit_unit_coff(&unit).expect("i32 Shl emits COFF");
+        assert!(!coff.bytes.is_empty());
+        unit.funcs[0].blocks[0].instrs[2] = MirInstr::Bin {
+            op: BinOp::Num { op: NumOp::Shr, ty: NumTy::I32 },
+            dst: 2,
+            lhs: 0,
+            rhs: 1,
+        };
+        assert!(!emit_unit_coff(&unit).expect("i32 Shr emits COFF").bytes.is_empty());
+        let t_u32 = unit.intern_type(MirType::U32);
+        let u1 = unit.consts.len() as u32;
+        unit.consts.push(ace_av_core::mir::MirConst::U32(21));
+        let u2 = unit.consts.len() as u32;
+        unit.consts.push(ace_av_core::mir::MirConst::U32(1));
+        unit.funcs[0].slots = vec![
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+        ];
+        unit.funcs[0].blocks[0].instrs = vec![
+            MirInstr::Const { dst: 0, value: u1 },
+            MirInstr::Const { dst: 1, value: u2 },
+            MirInstr::Bin {
+                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::U32 },
+                dst: 2,
+                lhs: 0,
+                rhs: 1,
+            },
+            MirInstr::Const { dst: 3, value: c1 },
+        ];
+        unit.funcs[0].blocks[0].term = ace_av_core::mir::Terminator::Return { value: 3 };
+        let err = emit_unit_coff(&unit).expect_err("U32 shift remains named unsupported");
+        assert_eq!(err.code(), "mn.unsupported.instruction");
     }
 }

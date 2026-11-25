@@ -1,10 +1,46 @@
+use app.paged.paged_get
+use app.paged.paged_pop
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.core_index.index_add
+use app.core_index.index_open
+use app.core_index.index_range
 use app.base_ir.account
 use app.base_ir.aggregate_instruction
 use app.base_ir.binary_instruction
+use app.base_ir.list_len_instruction
+use app.base_ir.list_get_instruction
+use app.base_ir.list_place_instruction
+use app.base_ir.list_place_slot
+use app.base_ir.platform_call_instruction
+use app.base_ir.create_closure_instruction
+use app.base_ir.call_closure_instruction
+use app.base_ir.platform_capability_operations
+use app.base_ir.place_get_instruction
+use app.base_ir.temporary_slot
+use app.base_ir.list_new_instruction
+use app.base_ir.variant_pack_instruction
+use app.base_ir.unary_instruction
+use app.base_ir.typed_neg_detail
+use app.base_ir.list_remove_instruction
+use app.base_ir.list_push_instruction
+use app.base_ir.list_set_instruction
+use app.base_ir.borrow_end_instruction
 use app.base_ir.block_stride
 use app.base_ir.branch_terminator
 use app.base_ir.call_instruction
 use app.base_ir.constant_instruction
+use app.base_ir.move_instruction
+use app.base_ir.view_instruction
+use app.base_ir.char_to_codepoint_instruction
+use app.base_ir.char_from_codepoint_instruction
+use app.base_ir.str_from_char_instruction
+use app.base_ir.text_display_instruction
+use app.types.integer_type
+use app.base_ir.str_len_bytes_instruction
+use app.base_ir.str_to_owned_instruction
 use app.base_ir.copy_instruction
 use app.base_ir.field_get_instruction
 use app.base_ir.function_stride
@@ -17,34 +53,58 @@ use app.base_ir.record_view_wire_tag
 use app.base_ir.record_wire_tag
 use app.base_ir.return_terminator
 use app.base_ir.slot_stride
+use app.base_ir.str_char_at_instruction
+use app.base_ir.str_cmp_instruction
+use app.base_ir.str_concat_instruction
+use app.base_ir.str_slice_instruction
 use app.base_ir.str_len_instruction
 use app.binding.bind_budget
 use app.binding.decl_name
+use app.core_records.option_marker
 use app.core_records.record_at
+use app.core_records.record_shape_at
 use app.core_records.record_next
+use app.core_records.marker_row_count
+use app.core_records.closure_marker
+use app.core_records.list_marker
+use app.core_records.list_element_uses_place
+use app.platform_data.platform_args_word
+use app.platform_data.platform_call_limit
+use app.platform_data.platform_capability
+use app.platform_data.platform_category
+use app.platform_data.platform_import_limit
+use app.platform_data.platform_symbol
+use app.types.i8_type
+use app.types.unit_type
+use app.types.u8_type
+use app.types.u32_type
 use app.numeric_literal.exact_literal_stride
+use app.core_ops.bitwise_op
+use app.base_ir.variant_guard_instruction
+use app.base_ir.variant_project_instruction
+use app.base_ir.numeric_conversion_instruction
 use app.semantic_tree.end_of
 use app.semantic_tree.row_count
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use std.conv.from_int
 
-fn word(out List<int>, value int, length int) int {
+fn word(out List<List<int>>, value int, length int) int {
     var remainder = value
     var at = 0
     for (at < length) {
-        out.push(remainder % 256)
+        paged_push(out, remainder % 256)
         remainder = remainder / 256
         at = at + 1
     }
     return 0
 }
 
-fn append_string(out List<int>, text Str) int {
+fn append_string(out List<List<int>>, text Str) int {
     word(out, text.len(), 2)
     var at = 0
     for (at < text.len()) {
-        out.push(text.char_at(at).to_codepoint())
+        paged_push(out, text.char_at(at).to_codepoint())
         at = at + 1
     }
     return 0
@@ -59,127 +119,265 @@ fn type_index(lane int) int {
 // recs-table order a Record entry followed by a RecordView entry, then
 // per-function Fn entries. Indices are positional; the decoder assigns
 // types by position.
-fn record_index(recs List<int>, lane int) int {
+fn record_index(recs List<List<int>>, lane int, extra int) int {
     var at = 0
-    var ordinal = 0
-    for (at < recs.len()) {
-        if (recs.get(at) == lane) { return 9 + ordinal * 2 }
-        ordinal = ordinal + 1
+    var width = 0
+    for (at < paged_len(recs)) {
+        if (paged_get(recs, at) == lane) { return 9 + extra + width }
+        width = width + row_type_width(recs, at)
         at = record_next(recs, at)
     }
     return -1
+}
+
+// Lists of owned elements also encode a Place for that element.
+fn has_place_type(recs List<List<int>>, at int) bool {
+    return paged_get(recs, at + 2) == list_marker() && list_element_uses_place(recs, paged_get(recs, at + 4))
+}
+
+fn row_type_width(recs List<List<int>>, at int) int {
+    if (has_place_type(recs, at)) { return 2 }
+    if (paged_get(recs, at + 2) < 0) { return 1 }
+    return 2
 }
 
 // Type-table layout: 9 scalars, then per record a Record+RecordView pair,
 // then (with text present) StrView followed by Str, then per-function Fn
 // entries. The base offset for the first Fn entry depends on all of these.
-fn scalar_and_record_type_count(recs List<int>) int {
-    return 9 + record_count(recs) * 2
+fn scalar_and_record_type_count(recs List<List<int>>, extra int) int {
+    var at = 0
+    var count = 9 + extra
+    for (at < paged_len(recs)) {
+        count = count + row_type_width(recs, at)
+        at = record_next(recs, at)
+    }
+    return count
 }
 
-fn text_type_base(recs List<int>) int {
-    return scalar_and_record_type_count(recs)
+fn text_type_base(recs List<List<int>>, extra int) int {
+    return scalar_and_record_type_count(recs, extra)
 }
 
-fn wire_lane_type(recs List<int>, lane int, text_count int) int {
-    let base = record_index(recs, lane)
+fn wire_lane_type(recs List<List<int>>, lane int, text_count int, extra int) int {
+    let base = record_index(recs, lane, extra)
     if (base >= 0) { return base }
-    if (lane == 4) { return text_type_base(recs) }
-    if (lane == 3) { return text_type_base(recs) + 1 }
+    if (lane == 4) { return text_type_base(recs, extra) }
+    if (lane == 3) { return text_type_base(recs, extra) + 1 }
+    if (lane == unit_type() && has_closure_types(recs)) { return text_type_base(recs, extra) + text_count }
+    // PLAN-1068 T-15: char occupies the entry right after the 9 scalars.
+    if (lane == 5 && extra > 0) { return 9 }
     return type_index(lane)
 }
 
-fn wire_type_of(recs List<int>, lane int, as_view bool, text_count int) int {
-    let base = record_index(recs, lane)
+fn wire_type_of(recs List<List<int>>, lane int, as_view bool, text_count int, extra int) int {
+    let base = record_index(recs, lane, extra)
     if (base >= 0) {
-        if (as_view) { return base + 1 }
+        if (as_view && record_shape_at(recs, lane) >= 0) { return base + 1 }
         return base
     }
-    return wire_lane_type(recs, lane, text_count)
+    return wire_lane_type(recs, lane, text_count, extra)
 }
 
-fn record_count(recs List<int>) int {
+fn record_count(recs List<List<int>>) int {
     var at = 0
     var count = 0
-    for (at < recs.len()) {
+    for (at < paged_len(recs)) {
         count = count + 1
         at = record_next(recs, at)
     }
     return count
 }
 
-fn text_type_count(texts List<int>) int {
-    if (texts.len() == 0) { return 0 }
-    return 2
-}
-
-fn text_row_count(texts List<int>) int {
+fn text_row_count(texts List<List<int>>) int {
     var at = 0
     var count = 0
-    for (at < texts.len()) {
+    for (at < paged_len(texts)) {
         count = count + 1
-        at = at + 2 + texts.get(at + 1)
+        at = at + 2 + paged_get(texts, at + 1)
     }
     return count
 }
 
-fn text_row_at(texts List<int>, row int) int {
+fn text_row_at(texts List<List<int>>, row int) int {
     var at = 0
-    for (at < texts.len()) {
-        if (texts.get(at) == row) { return at }
-        at = at + 2 + texts.get(at + 1)
+    for (at < paged_len(texts)) {
+        if (paged_get(texts, at) == row) { return at }
+        at = at + 2 + paged_get(texts, at + 1)
     }
     return -1
 }
 
-fn text_ordinal(texts List<int>, row int) int {
+fn text_ordinal(texts List<List<int>>, row int) int {
     var at = 0
     var ordinal = 0
-    for (at < texts.len()) {
-        if (texts.get(at) == row) { return ordinal }
+    for (at < paged_len(texts)) {
+        if (paged_get(texts, at) == row) { return ordinal }
         ordinal = ordinal + 1
-        at = at + 2 + texts.get(at + 1)
+        at = at + 2 + paged_get(texts, at + 1)
     }
     return -1
 }
 
-fn write_text_const(out List<int>, texts List<int>, at int) int {
-    out.push(7)
-    let count = texts.get(at + 1)
+fn write_text_const(out List<List<int>>, texts List<List<int>>, at int) int {
+    paged_push(out, 7)
+    let count = paged_get(texts, at + 1)
     word(out, count, 4)
     var offset = at + 2
     var index = 0
     for (index < count) {
-        out.push(texts.get(offset + index))
+        paged_push(out, paged_get(texts, offset + index))
         index = index + 1
     }
     return 0
 }
 
-fn write_record_entry(out List<int>, recs List<int>, ast List<int>, src List<int>, declarations List<int>, at int, wire_tag int) int {
-    out.push(wire_tag)
-    let fields = recs.get(at + 1)
+// A list row is TY_LIST + element; an option row is TY_VARIANT with two
+// arms: None (no payload) then Some (one payload).
+fn write_marker_entry(out List<List<int>>, recs List<List<int>>, at int, text_types int, extra int) int {
+    let marker = paged_get(recs, at + 2)
+    let payload = wire_type_of(recs, paged_get(recs, at + 4), false, text_types, extra)
+    if (marker == closure_marker()) {
+        let arity = paged_get(recs, at + 1) - 1
+        paged_push(out, 17)
+        word(out, arity, 4)
+        var index = 0
+        for (index < arity) {
+            let lane = paged_get(recs, at + 6 + index * 2)
+            word(out, wire_type_of(recs, lane, true, text_types, extra), 4)
+            index = index + 1
+        }
+        word(out, payload, 4)
+        return 0
+    }
+    if (marker == option_marker()) {
+        paged_push(out, 14)
+        append_string(out, "m")
+        append_string(out, "Option")
+        word(out, 2, 2)
+        append_string(out, "None")
+        paged_push(out, 0)
+        append_string(out, "Some")
+        paged_push(out, 1)
+        word(out, payload, 4)
+        return 0
+    }
+    paged_push(out, 13)
+    word(out, payload, 4)
+    if (has_place_type(recs, at)) {
+        paged_push(out, 15)
+        word(out, payload, 4)
+    }
+    return 0
+}
+
+/// The frozen ABC budget is per function (av-core `MAX_TABLE_ENTRIES`): the
+/// slot, block and instruction tables of ONE function must fit 65536 entries
+/// together, and the consumer refuses the unit otherwise. Enforce it here,
+/// in one pass per table, before an artifact the consumer must reject is
+/// written. Only reachable blocks (`block_map`) reach the wire.
+fn check_function_budget(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, block_map List<List<int>>, instrs List<List<int>>, fuel List<int>, deadline i64) int {
+    let count = paged_len(functions) / function_stride()
+    var fn_slots = paged_new()
+    var fn_blocks = paged_new()
+    var fn_instrs = paged_new()
+    var at = 0
+    for (at < count) {
+        if (!account(fuel, deadline, 3)) { return bind_budget() }
+        paged_push(fn_slots, 0)
+        paged_push(fn_blocks, 0)
+        paged_push(fn_instrs, 0)
+        at = at + 1
+    }
+    at = 0
+    for (at < paged_len(slots)) {
+        if (!account(fuel, deadline, 1)) { return bind_budget() }
+        let owner = paged_get(slots, at)
+        if (owner < 0 || owner >= count) { return invalid_mir_reference() }
+        paged_set(fn_slots, owner, paged_get(fn_slots, owner) + 1)
+        at = at + slot_stride()
+    }
+    at = 0
+    for (at < paged_len(blocks)) {
+        if (!account(fuel, deadline, 1)) { return bind_budget() }
+        let owner = paged_get(blocks, at)
+        if (owner < 0 || owner >= count) { return invalid_mir_reference() }
+        if (paged_get(block_map, at / block_stride()) >= 0) {
+            paged_set(fn_blocks, owner, paged_get(fn_blocks, owner) + 1)
+        }
+        at = at + block_stride()
+    }
+    at = 0
+    for (at < paged_len(instrs)) {
+        if (!account(fuel, deadline, 1)) { return bind_budget() }
+        let block = paged_get(instrs, at)
+        if (block < 0 || block >= paged_len(blocks) / block_stride()) { return invalid_mir_reference() }
+        let owner = paged_get(blocks, block * block_stride())
+        if (owner < 0 || owner >= count) { return invalid_mir_reference() }
+        paged_set(fn_instrs, owner, paged_get(fn_instrs, owner) + 1)
+        at = at + instruction_stride()
+    }
+    at = 0
+    for (at < count) {
+        if (paged_get(fn_slots, at) + paged_get(fn_blocks, at) + paged_get(fn_instrs, at) > 65536) { return bind_budget() }
+        at = at + 1
+    }
+    return 0
+}
+
+fn write_record_entry(out List<List<int>>, recs List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, at int, wire_tag int, extra int) int {
+    paged_push(out, wire_tag)
+    let fields = paged_get(recs, at + 1)
     append_string(out, "m")
-    append_string(out, "t" + from_int(recs.get(at)))
+    append_string(out, "t" + from_int(paged_get(recs, at)))
     word(out, fields, 2)
     var field = at + 3
     for (field < record_next(recs, at)) {
-        let name = spelling(src, ast, decl_name(declarations, recs.get(field)))
+        let name = spelling(src, ast, decl_name(declarations, paged_get(recs, field)))
         append_string(out, name)
-        word(out, wire_type_of(recs, recs.get(field + 1), false, 0), 4)
+        word(out, wire_type_of(recs, paged_get(recs, field + 1), false, 0, extra), 4)
         field = field + 2
     }
     return 0
 }
 
-fn write_const(out List<int>, exact List<int>, at int) int {
-    let lane = exact.get(at)
+// The family and type-table offsets come from all lanes that the module
+// references, including record fields and collection payloads.
+fn has_wire_lane(functions List<List<int>>, slots List<List<int>>, recs List<List<int>>, first int, second int) bool {
+    var at = 0
+    for (at < paged_len(slots)) {
+        let lane = paged_get(slots, at + 1)
+        if (lane == first || lane == second) { return true }
+        at = at + slot_stride()
+    }
+    at = 0
+    for (at < paged_len(functions)) {
+        let lane = paged_get(functions, at + 1)
+        if (lane == first || lane == second) { return true }
+        at = at + function_stride()
+    }
+    at = 0
+    for (at < paged_len(recs)) {
+        let limit = record_next(recs, at)
+        var field = at + 3
+        for (field < limit) {
+            let lane = paged_get(recs, field + 1)
+            if (lane == first || lane == second) { return true }
+            field = field + 2
+        }
+        at = limit
+    }
+    return false
+}
+
+fn write_const(out List<List<int>>, exact List<List<int>>, at int) int {
+    let lane = paged_get(exact, at)
     var wire_tag = 0
     var width = 4
     if (lane == 2) {
         wire_tag = 1
         width = 1
     }
+    if (lane == 5) { wire_tag = 6 }
     if (lane == 7) {
         wire_tag = 8
         width = 1
@@ -202,12 +400,12 @@ fn write_const(out List<int>, exact List<int>, at int) int {
         wire_tag = 5
         width = 8
     }
-    out.push(wire_tag)
-    let negative = exact.get(at + 1) == 1
+    paged_push(out, wire_tag)
+    let negative = paged_get(exact, at + 1) == 1
     var carry = 1
     var position = 0
     for (position < width) {
-        let limb = exact.get(at + 2 + position / 2)
+        let limb = paged_get(exact, at + 2 + position / 2)
         var value = limb % 256
         if (position % 2 != 0) { value = limb / 256 }
         if (negative) {
@@ -215,7 +413,7 @@ fn write_const(out List<int>, exact List<int>, at int) int {
             value = twos % 256
             carry = twos / 256
         }
-        out.push(value)
+        paged_push(out, value)
         position = position + 1
     }
     return 0
@@ -235,70 +433,207 @@ fn binary_tag(op int) int {
 // Number function-local slots and reachable blocks. Structured lowering can
 // reserve a join before finding that both arms terminate; that unused
 // reservation never acquires an instruction or appears on the wire.
-fn build_indices(functions List<int>, slots List<int>, blocks List<int>, slot_map List<int>, block_map List<int>, fuel List<int>, deadline i64) int {
+fn slots_by_function() int { return 0 }
+fn blocks_by_function() int { return 1 }
+fn instructions_by_block() int { return 2 }
+
+fn build_indices(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64) int {
     var at = 0
-    for (at < slots.len()) {
-        slot_map.push(-1)
+    for (at < paged_len(slots)) {
+        paged_push(slot_map, -1)
         at = at + slot_stride()
     }
     at = 0
-    for (at < blocks.len()) {
-        block_map.push(-1)
+    for (at < paged_len(blocks)) {
+        paged_push(block_map, -1)
         at = at + block_stride()
     }
+    var slot_rows = List<int>.new()
+    slot_rows.push(0)
+    slot_rows.push(0)
+    var block_rows = List<int>.new()
+    block_rows.push(0)
+    block_rows.push(0)
     var func = 0
-    let count = functions.len() / function_stride()
+    let count = paged_len(functions) / function_stride()
     for (func < count) {
-        if (!account(fuel, deadline, slots.len() / slot_stride() + blocks.len() / block_stride())) { return bind_budget() }
-        at = 0
+        index_range(views, slots_by_function(), func, slot_rows)
+        index_range(views, blocks_by_function(), func, block_rows)
+        if (!account(fuel, deadline, slot_rows.get(1) + block_rows.get(1))) { return bind_budget() }
         var local = 0
-        for (at < slots.len()) {
-            if (slots.get(at) == func) {
-                slot_map.set(at / slot_stride(), local)
-                local = local + 1
-            }
-            at = at + slot_stride()
+        for (local < slot_rows.get(1)) {
+            let slot = paged_get(views, slot_rows.get(0) + local) / slot_stride()
+            paged_set(slot_map, slot, local)
+            local = local + 1
         }
-        var pending = List<int>.new()
-        pending.push(functions.get(func * function_stride() + 3))
-        for (pending.len() > 0) {
+        var pending = paged_new()
+        paged_push(pending,  paged_get(functions, func * function_stride() + 3))
+        for (paged_len(pending) > 0) {
             if (!account(fuel, deadline, 0)) { return bind_budget() }
-            let block = pending.remove(pending.len() - 1)
-            if (block < 0 || block >= block_map.len()) { return invalid_mir_reference() }
-            if (blocks.get(block * block_stride()) != func) { return invalid_mir_reference() }
-            if (block_map.get(block) >= 0) { continue }
-            block_map.set(block, 0)
+            let block = paged_pop(pending)
+            if (block < 0 || block >= paged_len(block_map)) { return invalid_mir_reference() }
+            if (paged_get(blocks, block * block_stride()) != func) { return invalid_mir_reference() }
+            if (paged_get(block_map, block) >= 0) { continue }
+            paged_set(block_map, block, 0)
             let row = block * block_stride()
-            let term = blocks.get(row + 1)
+            let term = paged_get(blocks, row + 1)
             if (term == jump_terminator() || term == branch_terminator()) {
-                pending.push(blocks.get(row + 3))
-                if (term == branch_terminator()) { pending.push(blocks.get(row + 4)) }
+                paged_push(pending,  paged_get(blocks, row + 3))
+                if (term == branch_terminator()) { paged_push(pending,  paged_get(blocks, row + 4)) }
             } else {
                 if (term != return_terminator()) { return invalid_mir_reference() }
             }
         }
-        at = 0
+        var row = 0
         local = 0
-        for (at < blocks.len()) {
-            let block = at / block_stride()
-            if (blocks.get(at) == func && block_map.get(block) >= 0) {
-                block_map.set(block, local)
+        for (row < block_rows.get(1)) {
+            let block = paged_get(views, block_rows.get(0) + row) / block_stride()
+            if (paged_get(block_map, block) >= 0) {
+                paged_set(block_map, block, local)
                 local = local + 1
             }
-            at = at + block_stride()
+            row = row + 1
         }
         func = func + 1
     }
     return 0
 }
 
-fn write_instr(out List<int>, instrs List<int>, at int, slots List<int>, slot_map List<int>, operands List<int>, recs List<int>, texts List<int>, exact List<int>) int {
-    let op = instrs.get(at + 1)
-    let dst = slot_map.get(instrs.get(at + 2))
-    let first = instrs.get(at + 3)
-    let second = instrs.get(at + 4)
-    let detail = instrs.get(at + 5)
-    out.push(op)
+fn platform_index(operations List<int>, operation int) int {
+    var at = 0
+    for (at < operations.len()) {
+        if (operations.get(at) == operation) { return at }
+        at = at + 1
+    }
+    return -1
+}
+
+fn platform_operations(instrs List<List<int>>, block_map List<List<int>>) List<int> {
+    var operations = List<int>.new()
+    var at = 0
+    for (at < paged_len(instrs)) {
+        let block = paged_get(instrs, at)
+        if (paged_get(block_map, block) >= 0 && paged_get(instrs, at + 1) == platform_call_instruction()) {
+            let operation = paged_get(instrs, at + 3)
+            if (platform_index(operations, operation) < 0) { operations.push(operation) }
+        }
+        at = at + instruction_stride()
+    }
+    return operations
+}
+
+fn has_wide_display(instrs List<List<int>>, slots List<List<int>>, block_map List<List<int>>) bool {
+    var at = 0
+    for (at < paged_len(instrs)) {
+        if (paged_get(instrs, at + 1) == text_display_instruction() && paged_get(block_map, paged_get(instrs, at)) >= 0) {
+            let source = paged_get(instrs, at + 3)
+            if (source >= 0 && source < paged_len(slots) / slot_stride() && paged_get(slots, source * slot_stride() + 1) != integer_type()) { return true }
+        }
+        at = at + instruction_stride()
+    }
+    return false
+}
+
+fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<List<int>>, slot_map List<List<int>>, operands List<List<int>>, recs List<List<int>>, texts List<List<int>>, exact List<List<int>>, extra int, platform List<int>) int {
+    let op = paged_get(instrs, at + 1)
+    let dst = paged_get(slot_map, paged_get(instrs, at + 2))
+    let first = paged_get(instrs, at + 3)
+    let second = paged_get(instrs, at + 4)
+    let detail = paged_get(instrs, at + 5)
+    paged_push(out, op)
+    if (op == create_closure_instruction()) {
+        word(out, dst, 4)
+        paged_push(out, 0)
+        word(out, first, 4)
+        paged_push(out, 0)
+        return 0
+    }
+    if (op == platform_call_instruction() || op == call_closure_instruction()) {
+        var base = -1
+        if (op == platform_call_instruction()) {
+            base = platform_index(platform, first)
+        } else {
+            base = paged_get(slot_map, first)
+        }
+        if (base < 0 || detail > 255) { return invalid_mir_reference() }
+        word(out, dst, 4)
+        word(out, base, 4)
+        paged_push(out, detail)
+        var argument = 0
+        for (argument < detail) {
+            word(out, paged_get(slot_map, paged_get(operands, second + argument)), 4)
+            argument = argument + 1
+        }
+        return 0
+    }
+    if (op == move_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == variant_pack_instruction()) {
+        word(out, dst, 4)
+        word(out, wire_type_of(recs, first, false, 0, extra), 4)
+        word(out, detail, 4)
+        if (second >= 0) {
+            paged_push(out, 1)
+            word(out, paged_get(slot_map, second), 4)
+        } else {
+            paged_push(out, 0)
+        }
+        return 0
+    }
+    if (op == variant_guard_instruction() || op == variant_project_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, detail, 4)
+        return 0
+    }
+    if (op == list_remove_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == list_set_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, second), 4)
+        word(out, paged_get(slot_map, detail), 4)
+        return 0
+    }
+    if (op == list_push_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == list_get_instruction() || op == list_place_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == list_new_instruction()) {
+        word(out, dst, 4)
+        word(out, wire_type_of(recs, first, false, 0, extra), 4)
+        word(out, 0, 4)
+        return 0
+    }
+    if (op == list_len_instruction() || op == place_get_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == borrow_end_instruction()) {
+        word(out, dst, 4)
+        return 0
+    }
+    if (op == view_instruction()) {
+        // PLAN-1068 T-16: a text borrow is a two-word instruction
+        // (dst StrView, src Str) on the wire.
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
     if (op == constant_instruction()) {
         word(out, dst, 4)
         if (detail == 1) {
@@ -306,77 +641,140 @@ fn write_instr(out List<int>, instrs List<int>, at int, slots List<int>, slot_ma
             // literal's ordinal in the text table.
             let ordinal = text_ordinal(texts, first)
             if (ordinal < 0) { return invalid_mir_reference() }
-            word(out, exact.len() / exact_literal_stride() + ordinal, 4)
+            word(out, paged_len(exact) / exact_literal_stride() + ordinal, 4)
             return 0
         }
         word(out, first, 4)
         return 0
     }
-    if (op == copy_instruction()) {
+    if (op == copy_instruction() || op == numeric_conversion_instruction()) {
         word(out, dst, 4)
-        word(out, slot_map.get(first), 4)
+        word(out, paged_get(slot_map, first), 4)
         return 0
     }
     if (op == str_len_instruction()) {
         word(out, dst, 4)
-        word(out, slot_map.get(first), 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == text_display_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == str_len_bytes_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == str_to_owned_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == str_char_at_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == str_cmp_instruction()) {
+        // A subcode byte (1 = eq, 2 = ne) precedes the three slot words.
+        if (detail == 1) { word(out, 1, 1) } else { word(out, 2, 1) }
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == str_concat_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        return 0
+    }
+    if (op == str_slice_instruction()) {
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
+        word(out, paged_get(slot_map, detail), 4)
         return 0
     }
     if (op == field_get_instruction()) {
         word(out, dst, 4)
-        word(out, slot_map.get(first), 4)
+        word(out, paged_get(slot_map, first), 4)
         word(out, 1, 2)
         word(out, detail, 2)
         return 0
     }
     if (op == aggregate_instruction()) {
         if (detail > 65535) { return invalid_mir_reference() }
-        let record_ty = record_index(recs, first)
+        let record_ty = record_index(recs, first, extra)
         if (record_ty < 0) { return invalid_mir_reference() }
         word(out, dst, 4)
         word(out, record_ty, 4)
         word(out, detail, 2)
         var arg = 0
         for (arg < detail) {
-            word(out, slot_map.get(operands.get(second + arg)), 4)
+            word(out, paged_get(slot_map, paged_get(operands, second + arg)), 4)
             arg = arg + 1
         }
         return 0
     }
-    if (op == binary_instruction()) {
-        let base = binary_tag(detail)
-        if (base < 0) { return invalid_mir_reference() }
-        let lane = slots.get(first * slot_stride() + 1)
-        if (lane <= 2) {
-            out.push(base)
-        } else {
-            out.push(12)
-            var typed = base
-            if (base >= 6) { typed = base + 5 }
-            out.push(typed)
-            var wire_tag = type_index(lane)
-            if (lane == 7) { wire_tag = 1 }
-            out.push(wire_tag)
+    if (op == unary_instruction()) {
+        paged_push(out, detail)
+        if (detail == typed_neg_detail()) {
+            let lane = paged_get(slots, first * slot_stride() + 1)
+            paged_push(out, numeric_lane_tag(lane))
         }
         word(out, dst, 4)
-        word(out, slot_map.get(first), 4)
-        word(out, slot_map.get(second), 4)
+        word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    if (op == binary_instruction()) {
+        let lane = paged_get(slots, first * slot_stride() + 1)
+        if (bitwise_op(detail)) {
+            // BIN_NUM uses NumOp 6..10 for the five integer bitwise ops.
+            paged_push(out, 12)
+            paged_push(out, detail - 40 + 6)
+            paged_push(out, numeric_lane_tag(lane))
+        } else {
+            let base = binary_tag(detail)
+            if (base < 0) { return invalid_mir_reference() }
+            if (lane <= 2) {
+                paged_push(out, base)
+            } else {
+                paged_push(out, 12)
+                var typed = base
+                if (base >= 6) { typed = base + 5 }
+                paged_push(out, typed)
+                paged_push(out, numeric_lane_tag(lane))
+            }
+        }
+        word(out, dst, 4)
+        word(out, paged_get(slot_map, first), 4)
+        word(out, paged_get(slot_map, second), 4)
         return 0
     }
     if (op != call_instruction() || detail > 255) { return invalid_mir_reference() }
-    out.push(0)
+    paged_push(out, 0)
     word(out, first, 4)
     word(out, dst, 4)
-    out.push(detail)
+    paged_push(out, detail)
     var arg = 0
     for (arg < detail) {
-        word(out, slot_map.get(operands.get(second + arg)), 4)
+        word(out, paged_get(slot_map, paged_get(operands, second + arg)), 4)
         arg = arg + 1
     }
     return 0
 }
 
-fn source_row(ast List<int>, origin int) int {
+fn numeric_lane_tag(lane int) int {
+    if (lane == 1) { return 2 }
+    if (lane == 7) { return 1 }
+    return type_index(lane)
+}
+
+fn source_row(ast List<List<int>>, origin int) int {
     let count = row_count(ast)
     if (origin < count) { return origin }
     if (origin < count * 3) { return (origin - count) / 2 }
@@ -384,76 +782,89 @@ fn source_row(ast List<int>, origin int) int {
     return 0
 }
 
-fn write_function(out List<int>, sidecar List<int>, ast List<int>, src List<int>, declarations List<int>, recs List<int>, texts List<int>, function int, functions List<int>, slots List<int>, blocks List<int>, instrs List<int>, operands List<int>, exact List<int>, slot_map List<int>, block_map List<int>, fuel List<int>, deadline i64) int {
-    if (!account(fuel, deadline, slots.len() / slot_stride() * 2 + blocks.len() / block_stride() * 2)) { return bind_budget() }
+fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int) int {
+    var slot_rows = List<int>.new()
+    slot_rows.push(0)
+    slot_rows.push(0)
+    var block_rows = List<int>.new()
+    block_rows.push(0)
+    block_rows.push(0)
+    index_range(views, slots_by_function(), function, slot_rows)
+    index_range(views, blocks_by_function(), function, block_rows)
+    if (!account(fuel, deadline, slot_rows.get(1) + block_rows.get(1) * 2)) { return bind_budget() }
     let info = function * function_stride()
-    word(out, scalar_and_record_type_count(recs) + text_type_count(texts) + function, 4)
-    append_string(out, "d" + from_int(functions.get(info)))
-    var at = 0
-    var local_count = 0
-    for (at < slots.len()) {
-        if (slots.get(at) == function) { local_count = local_count + 1 }
-        at = at + slot_stride()
-    }
-    word(out, local_count, 4)
-    at = 0
-    for (at < slots.len()) {
-        if (slots.get(at) == function) {
-            out.push(slots.get(at + 2))
-            word(out, wire_type_of(recs, slots.get(at + 1), slots.get(at + 2) == parameter_slot(), text_type_count(texts)), 4)
+    word(out, function_types + function, 4)
+    append_string(out, "d" + from_int(paged_get(functions, info)))
+    word(out, slot_rows.get(1), 4)
+    var row_index = 0
+    for (row_index < slot_rows.get(1)) {
+        let row = paged_get(views, slot_rows.get(0) + row_index)
+        let role = paged_get(slots, row + 2)
+        let lane = paged_get(slots, row + 1)
+        if (role == list_place_slot()) {
+            paged_push(out, temporary_slot())
+            word(out, record_index(recs, lane, extra) + 1, 4)
+        } else {
+            paged_push(out, role)
+            word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra), 4)
         }
-        at = at + slot_stride()
+        row_index = row_index + 1
     }
-    word(out, block_map.get(functions.get(info + 3)), 4)
-    at = 0
+    word(out, paged_get(block_map, paged_get(functions, info + 3)), 4)
+    row_index = 0
     var block_count = 0
-    for (at < blocks.len()) {
-        if (blocks.get(at) == function && block_map.get(at / block_stride()) >= 0) { block_count = block_count + 1 }
-        at = at + block_stride()
+    for (row_index < block_rows.get(1)) {
+        let row = paged_get(views, block_rows.get(0) + row_index)
+        if (paged_get(block_map, row / block_stride()) >= 0) { block_count = block_count + 1 }
+        row_index = row_index + 1
     }
     word(out, block_count, 4)
-    var spans = List<int>.new()
+    var spans = paged_new()
+    var instruction_rows = List<int>.new()
+    instruction_rows.push(0)
+    instruction_rows.push(0)
     var ordinal = 0
-    at = 0
-    for (at < blocks.len()) {
+    row_index = 0
+    for (row_index < block_rows.get(1)) {
+        let at = paged_get(views, block_rows.get(0) + row_index)
         let block = at / block_stride()
-        if (blocks.get(at) == function && block_map.get(block) >= 0) {
-            if (!account(fuel, deadline, instrs.len() / instruction_stride() * 2)) { return bind_budget() }
-            var index = 0
-            var instr_count = 0
-            for (index < instrs.len()) {
-                if (instrs.get(index) == block) { instr_count = instr_count + 1 }
-                index = index + instruction_stride()
-            }
+        if (paged_get(block_map, block) >= 0) {
+            index_range(views, instructions_by_block(), block, instruction_rows)
+            let instr_count = instruction_rows.get(1)
             word(out, instr_count, 4)
-            index = 0
-            for (index < instrs.len()) {
-                if (instrs.get(index) == block) {
-                    if (out.len() > 4194304 - 1032 || !account(fuel, deadline, 0)) { return bind_budget() }
-                    let status = write_instr(out, instrs, index, slots, slot_map, operands, recs, texts, exact)
-                    if (status != 0) { return status }
-                    let row = source_row(ast, instrs.get(index + 6))
-                    word(spans, ordinal, 4)
-                    word(spans, function, 4)
-                    word(spans, start_of(ast, row), 4)
-                    word(spans, end_of(ast, row), 4)
-                    ordinal = ordinal + 1
-                }
-                index = index + instruction_stride()
+            var instruction = 0
+            for (instruction < instr_count) {
+                let index = paged_get(views, instruction_rows.get(0) + instruction)
+                if (paged_len(out) > 4194304 - 1032 || !account(fuel, deadline, 0)) { return bind_budget() }
+                let status = write_instr(out, instrs, index, slots, slot_map, operands, recs, texts, exact, extra, platform)
+                if (status != 0) { return status }
+                let row = source_row(ast, paged_get(instrs, index + 6))
+                word(spans, ordinal, 4)
+                word(spans, function, 4)
+                word(spans, start_of(ast, row), 4)
+                word(spans, end_of(ast, row), 4)
+                ordinal = ordinal + 1
+                instruction = instruction + 1
             }
-            let term = blocks.get(at + 1)
-            out.push(term)
-            if (term != jump_terminator()) { word(out, slot_map.get(blocks.get(at + 2)), 4) }
-            if (term != return_terminator()) { word(out, block_map.get(blocks.get(at + 3)), 4) }
-            if (term == branch_terminator()) { word(out, block_map.get(blocks.get(at + 4)), 4) }
+            let term = paged_get(blocks, at + 1)
+            paged_push(out, term)
+            if (term != jump_terminator()) { word(out, paged_get(slot_map, paged_get(blocks, at + 2)), 4) }
+            if (term != return_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 3)), 4) }
+            if (term == branch_terminator()) { word(out, paged_get(block_map, paged_get(blocks, at + 4)), 4) }
         }
-        at = at + block_stride()
+        row_index = row_index + 1
+    }
+    // In the Closures family, a CREATE_CLOSURE target declares an empty
+    // environment. Other functions carry the wire's absent declaration.
+    if (environment >= 0) {
+        paged_push(out, environment)
+        if (environment == 1) { paged_push(out, 0) }
     }
     word(sidecar, 0, 8)
     word(sidecar, ordinal, 4)
-    at = 0
-    for (at < spans.len()) {
-        sidecar.push(spans.get(at))
+    var at = 0
+    for (at < paged_len(spans)) {
+        paged_push(sidecar, paged_get(spans, at))
         at = at + 1
     }
     return 0
@@ -461,15 +872,15 @@ fn write_function(out List<int>, sidecar List<int>, ast List<int>, src List<int>
 
 // FNV-1a-64 of the exact ABC body. Work in two 32-bit limbs so checked
 // Auto arithmetic implements the specified modulo-2^64 multiplication.
-fn checksum(out List<int>, fuel List<int>, deadline i64) int {
+fn checksum(out List<List<int>>, fuel List<int>, deadline i64, extra int) int {
     var lo = 2216829733i64
     var hi = 3421674724i64
     let base = 4294967296i64
-    let limit = out.len()
+    let limit = paged_len(out)
     var at = 0
     for (at < limit) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
-        lo = lo ^ out.get(at).to(i64)
+        lo = lo ^ paged_get(out, at).to(i64)
         let product = lo * 435i64
         hi = (hi * 435i64 + lo * 256i64 + product / base) % base
         lo = product % base
@@ -477,113 +888,255 @@ fn checksum(out List<int>, fuel List<int>, deadline i64) int {
     }
     at = 0
     for (at < 4) {
-        out.push((lo % 256i64).to(int))
+        paged_push(out, (lo % 256i64).to(int))
         lo = lo / 256i64
         at = at + 1
     }
     at = 0
     for (at < 4) {
-        out.push((hi % 256i64).to(int))
+        paged_push(out, (hi % 256i64).to(int))
         hi = hi / 256i64
         at = at + 1
     }
     return 0
 }
 
-pub fn encode_base_abc(out List<int>, ast List<int>, src List<int>, declarations List<int>, recs List<int>, texts List<int>, entry int, functions List<int>, slots List<int>, blocks List<int>, instrs List<int>, operands List<int>, exact List<int>, fuel List<int>, deadline i64) int {
-    let count = functions.len() / function_stride()
-    let literals = exact.len() / exact_literal_stride()
+// PLAN-962 admits nested lists and narrow scalar elements through the
+// aggregates capability on the existing collections wire family.
+fn needs_aggregate_elements(recs List<List<int>>) bool {
+    var at = 0
+    for (at < paged_len(recs)) {
+        if (paged_get(recs, at + 2) < 0) {
+            let elem = paged_get(recs, at + 4)
+            if (list_element_uses_place(recs, elem) || elem == i8_type() || elem == u8_type() || elem == u32_type()) { return true }
+        }
+        at = record_next(recs, at)
+    }
+    return false
+}
+
+fn has_closure_types(recs List<List<int>>) bool {
+    var at = 0
+    for (at < paged_len(recs)) {
+        if (paged_get(recs, at + 2) == closure_marker()) { return true }
+        at = record_next(recs, at)
+    }
+    return false
+}
+
+fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggregates bool) int {
+    let operations = platform_capability_operations(platform)
+    var count = operations.len()
+    if (text) { count = count + 1 }
+    if (aggregates) { count = count + 1 }
+    word(out, count, 2)
+    if (text) { append_string(out, "ac.runtime.text.v1") }
+    if (aggregates) { append_string(out, "av.aggregates/1") }
+    for operation in operations { append_string(out, platform_capability(operation)) }
+    return 0
+}
+
+pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+    let count = paged_len(functions) / function_stride()
+    let literals = paged_len(exact) / exact_literal_stride()
     let rec_count = record_count(recs)
-    let text_types = text_type_count(texts)
-    if (count > 65527 || literals > 65536 || slots.len() / slot_stride() > 65536 || blocks.len() / block_stride() > 65536 || rec_count > 32767 || text_types > 2) { return bind_budget() }
-    var slot_indices = List<int>.new()
-    var block_indices = List<int>.new()
-    let indexed = build_indices(functions, slots, blocks, slot_indices, block_indices, fuel, deadline)
+    // The slot and block stores span the compiler run. Their wire budget
+    // applies per function after counting reachable rows below.
+    if (count > 65527 || literals > 65536 || rec_count > 32767) { return bind_budget() }
+    var text_types = 0
+    if (paged_len(texts) > 0 || has_wire_lane(functions, slots, recs, 3, 4)) { text_types = 2 }
+    var extra = 0
+    if (has_wire_lane(functions, slots, recs, 5, 5)) { extra = 1 }
+    var slot_indices = paged_new()
+    var block_indices = paged_new()
+    var views = index_open()
+    index_add(views, slots_by_function(), slots, slot_stride(), 0, fuel, deadline)
+    index_add(views, blocks_by_function(), blocks, block_stride(), 0, fuel, deadline)
+    index_add(views, instructions_by_block(), instrs, instruction_stride(), 0, fuel, deadline)
+    let indexed = build_indices(functions, slots, blocks, views, slot_indices, block_indices, fuel, deadline)
     if (indexed != 0) { return indexed }
+    let budgeted = check_function_budget(functions, slots, blocks, block_indices, instrs, fuel, deadline)
+    if (budgeted != 0) { return budgeted }
+    let platform = platform_operations(instrs, block_indices)
+    if (platform.len() > platform_import_limit()) { return bind_budget() }
+    let closure_types = has_closure_types(recs)
+    var closures = platform.len() > 0 || closure_types
+    if (!closures) {
+        if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
+        closures = has_wide_display(instrs, slots, block_indices)
+    }
+    var environments = paged_new()
+    if (closure_types) {
+        if (!account(fuel, deadline, count + paged_len(instrs) / instruction_stride())) { return bind_budget() }
+        var index = 0
+        for (index < count) {
+            paged_push(environments, 0)
+            index = index + 1
+        }
+        var instruction = 0
+        for (instruction < paged_len(instrs)) {
+            if (paged_get(instrs, instruction + 1) == create_closure_instruction()) {
+                let target = paged_get(instrs, instruction + 3)
+                if (target < 0 || target >= count) { return invalid_mir_reference() }
+                paged_set(environments, target, 1)
+            }
+            instruction = instruction + instruction_stride()
+        }
+    }
     // AVAD v1 data (profile 2) for the scalar base; v2 owned (profile 3)
     // when records or text are present (the data domains lower through the
     // owned generation: Record/RecordView/Str/StrView types and opcodes).
-    out.push(65)
-    out.push(86)
-    out.push(65)
-    out.push(68)
+    paged_push(out, 65)
+    paged_push(out, 86)
+    paged_push(out, 65)
+    paged_push(out, 68)
     word(out, 1, 2)
     word(out, 2, 2)
     word(out, 1, 2)
     word(out, 0, 2)
-    if (rec_count > 0 || text_types > 0) {
-        out.set(4, 2)
-        out.set(6, 3)
+    let needs_owned_family = rec_count > 0 || text_types > 0 || extra > 0
+    if (needs_owned_family) {
+        paged_set(out, 4, 2)
+        paged_set(out, 6, 3)
     }
-    word(out, 9 + rec_count * 2 + text_types + count, 4)
-    word(out, literals + text_row_count(texts), 4)
+    // PLAN-1068 T-16: a list value is typed only in the collections
+    // generation (version 3 / profile 4), which also carries the owned tags.
+    if (marker_row_count(recs) > 0) {
+        paged_set(out, 4, 3)
+        paged_set(out, 6, 4)
+    }
+    if (closures) {
+        // The closures wire family carries function values and platform declarations.
+        paged_set(out, 4, 5)
+        paged_set(out, 6, 6)
+    }
+    var function_types = scalar_and_record_type_count(recs, extra) + text_types
+    if (closure_types) { function_types = function_types + 1 }
+    let types = function_types + count + platform.len()
+    let constants = literals + text_row_count(texts)
+    if (types + constants + count > 65536) { return bind_budget() }
+    word(out, types, 4)
+    word(out, constants, 4)
     word(out, 0, 4)
     word(out, count, 4)
     word(out, entry, 4)
-    word(out, 0, 2)
-    out.push(0)
-    out.push(1)
-    out.push(19)
-    out.push(20)
-    out.push(21)
-    out.push(3)
-    out.push(4)
-    out.push(5)
-    out.push(6)
+    let markers = marker_row_count(recs)
+    write_capabilities(out, platform, text_types > 0 && markers == 0, needs_aggregate_elements(recs) || (closures && markers > 0))
+    // PLAN-1068 T-15: the owned wire family (records/text) always carries a
+    // HOST section after the capabilities, even with zero host imports
+    // (av-core WireFamily::carries_host_section). The collections
+    // generation carries none.
+    if (closures || (needs_owned_family && markers == 0)) {
+        paged_push(out, 72)
+        paged_push(out, 79)
+        paged_push(out, 83)
+        paged_push(out, 84)
+        word(out, platform.len(), 2)
+        var host = 0
+        for (host < platform.len()) {
+            let operation = platform.get(host)
+            append_string(out, platform_category(operation))
+            append_string(out, platform_symbol(operation))
+            append_string(out, platform_capability(operation))
+            word(out, function_types + count + host, 4)
+            word(out, platform_call_limit(operation), 4)
+            host = host + 1
+        }
+    }
+    paged_push(out, 0)
+    paged_push(out, 1)
+    paged_push(out, 19)
+    paged_push(out, 20)
+    paged_push(out, 21)
+    paged_push(out, 3)
+    paged_push(out, 4)
+    paged_push(out, 5)
+    paged_push(out, 6)
+    if (extra > 0) { paged_push(out, 8) }
     var rec_at = 0
-    for (rec_at < recs.len()) {
+    for (rec_at < paged_len(recs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
-        let status = write_record_entry(out, recs, ast, src, declarations, rec_at, record_wire_tag())
+        if (paged_get(recs, rec_at + 2) < 0) {
+            write_marker_entry(out, recs, rec_at, text_types, extra)
+            rec_at = record_next(recs, rec_at)
+            continue
+        }
+        let status = write_record_entry(out, recs, ast, src, declarations, rec_at, record_wire_tag(), extra)
         if (status != 0) { return status }
-        let status_view = write_record_entry(out, recs, ast, src, declarations, rec_at, record_view_wire_tag())
+        let status_view = write_record_entry(out, recs, ast, src, declarations, rec_at, record_view_wire_tag(), extra)
         if (status_view != 0) { return status_view }
         rec_at = record_next(recs, rec_at)
     }
     if (text_types > 0) {
-        out.push(10)
-        out.push(9)
+        paged_push(out, 10)
+        paged_push(out, 9)
     }
+    if (closure_types) { paged_push(out, 18) }
+    var slot_rows = List<int>.new()
+    slot_rows.push(0)
+    slot_rows.push(0)
     var func = 0
     for (func < count) {
-        if (!account(fuel, deadline, slots.len() / slot_stride())) { return bind_budget() }
+        index_range(views, slots_by_function(), func, slot_rows)
+        if (!account(fuel, deadline, slot_rows.get(1))) { return bind_budget() }
         let info = func * function_stride()
-        out.push(function_wire_tag())
-        word(out, functions.get(info + 2), 4)
-        var at = 0
-        for (at < slots.len()) {
-            if (slots.get(at) == func && slots.get(at + 2) == parameter_slot()) {
-                word(out, wire_type_of(recs, slots.get(at + 1), true, text_types), 4)
+        paged_push(out, function_wire_tag())
+        word(out, paged_get(functions, info + 2), 4)
+        var index = 0
+        for (index < slot_rows.get(1)) {
+            let at = paged_get(views, slot_rows.get(0) + index)
+            if (paged_get(slots, at + 2) == parameter_slot()) {
+                word(out, wire_type_of(recs, paged_get(slots, at + 1), true, text_types, extra), 4)
             }
-            at = at + slot_stride()
+            index = index + 1
         }
-        word(out, wire_type_of(recs, functions.get(info + 1), false, text_types), 4)
+        word(out, wire_type_of(recs, paged_get(functions, info + 1), false, text_types, extra), 4)
         func = func + 1
     }
+    for operation in platform {
+        let shape = platform_args_word(operation)
+        let arity = shape / 256
+        var mask = shape % 256
+        paged_push(out, function_wire_tag())
+        word(out, arity, 4)
+        var argument = 0
+        for (argument < arity) {
+            var lane = 0
+            if (mask % 2 == 1) { lane = text_type_base(recs, extra) }
+            word(out, lane, 4)
+            mask = mask / 2
+            argument = argument + 1
+        }
+        word(out, 0, 4)
+    }
     var at = 0
-    for (at < exact.len()) {
+    for (at < paged_len(exact)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
         write_const(out, exact, at)
         at = at + exact_literal_stride()
     }
     at = 0
-    for (at < texts.len()) {
+    for (at < paged_len(texts)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
         write_text_const(out, texts, at)
-        at = at + 2 + texts.get(at + 1)
+        at = at + 2 + paged_get(texts, at + 1)
     }
-    var sidecar = List<int>.new()
+    var sidecar = paged_new()
     func = 0
     for (func < count) {
-        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, slot_indices, block_indices, fuel, deadline)
+        var environment = -1
+        if (closures) { environment = 0 }
+        if (closure_types) { environment = paged_get(environments, func) }
+        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment)
         if (status != 0) { return status }
         func = func + 1
     }
-    if (out.len() > 4194304 - sidecar.len() - 12 || !account(fuel, deadline, sidecar.len())) { return bind_budget() }
-    word(out, sidecar.len(), 4)
+    if (paged_len(out) > 4194304 - paged_len(sidecar) - 12 || !account(fuel, deadline, paged_len(sidecar))) { return bind_budget() }
+    word(out, paged_len(sidecar), 4)
     at = 0
-    for (at < sidecar.len()) {
-        out.push(sidecar.get(at))
+    for (at < paged_len(sidecar)) {
+        paged_push(out, paged_get(sidecar, at))
         at = at + 1
     }
-    return checksum(out, fuel, deadline)
+    return checksum(out, fuel, deadline, extra)
 }

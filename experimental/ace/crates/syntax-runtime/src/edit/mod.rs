@@ -11,9 +11,12 @@
 
 use crate::cst::CstTree;
 use crate::lexer::{CompiledScanner, LexDiag, ScanCheckpoint, Token};
-use crate::parse::parse_tokens;
+use crate::parse::{
+    parse_ordinary_edit, parse_snapshot_measured, parse_tokens_with_graft, SnapshotTokenText,
+};
 use crate::program::*;
 use crate::snapshot::{Edit, Snapshot};
+use std::collections::BTreeMap;
 
 /// 重扫窗上限（V-06 必验负载的验收界）。
 pub const RESCAN_WINDOW: u64 = 64 * 1024;
@@ -28,6 +31,8 @@ pub enum FallbackReason {
     NoConvergence,
     /// 多编辑跨声明同步点等复杂形态（保守回退）。
     ComplexEdits,
+    /// The affected declaration requires grammar-directed lexing of raw text.
+    ContextualLineText,
 }
 
 #[derive(Clone, Debug)]
@@ -59,6 +64,18 @@ pub fn incremental_lex(
     old_snap: &Snapshot,
     new_snap: &Snapshot,
     edits: &[Edit],
+) -> Result<Splice, FallbackReason> {
+    incremental_lex_with_policy(p, cs, old_tokens, old_snap, new_snap, edits, false)
+}
+
+fn incremental_lex_with_policy(
+    p: &GrammarProgram,
+    cs: &CompiledScanner,
+    old_tokens: &[Token],
+    old_snap: &Snapshot,
+    new_snap: &Snapshot,
+    edits: &[Edit],
+    contextual: bool,
 ) -> Result<Splice, FallbackReason> {
     if edits.is_empty() {
         return Ok(Splice {
@@ -144,6 +161,10 @@ pub fn incremental_lex(
         .min(new_snap.len());
     let mut sc = crate::lexer::Scanner::start_bounded(p, cs, new_snap, &cp, Some(scan_limit))
         .map_err(|_| FallbackReason::NoConvergence)?;
+    let slots = BTreeMap::new();
+    if contextual {
+        sc.use_line_text_slots(&slots);
+    }
     let mut new_head: Vec<Token> = Vec::new();
     // 流式 K 连续对齐（原实现先全量扫再回头验证——停不下来）：
     // token j 匹配旧流 start==j.start-delta 的同 kind/同长 token 且连续 → run+1。
@@ -263,25 +284,43 @@ pub fn incremental_reparse(
     edits: &[Edit],
     budget: &Budget,
 ) -> Result<IncrementalResult, RtError> {
-    // 1) token splice（失败 → 记录原因的全文 fresh 回退，结果与 fresh 一致）。
-    let sp = match incremental_lex(p, cs, &old.tokens, old_snap, new_snap, edits) {
-        Ok(sp) => Some(sp),
-        Err(reason) => {
-            let lx = crate::lexer::lex_all(p, cs, new_snap)?;
-            let out = parse_tokens(p, lx.tokens, lx.diags, budget)?;
-            let decls = out.tree.decls.len();
-            return Ok(IncrementalResult {
-                tree: out.tree,
-                tokens: out.tokens,
-                lex_diags: out.lex_diags,
-                rescan_bytes: new_snap.len(),
-                reparsed_decls: decls,
-                reused_decls: 0,
-                fallback: Some(reason),
-            });
-        }
+    let contextual = cs.has_line_text_alternatives();
+    let cold = |reason, prior_scanned: u64| {
+        let ctx = SnapshotTokenText(new_snap);
+        let ctx = contextual.then_some(&ctx as &dyn crate::parse::CtxTokenText);
+        let (out, scanned) = parse_snapshot_measured(p, cs, new_snap, budget, ctx)?;
+        let reparsed_decls = out.tree.decls.len();
+        Ok(IncrementalResult {
+            tree: out.tree,
+            tokens: out.tokens,
+            lex_diags: out.lex_diags,
+            rescan_bytes: prior_scanned.saturating_add(scanned),
+            reparsed_decls,
+            reused_decls: 0,
+            fallback: Some(reason),
+        })
     };
-    let Some(sp) = sp else { unreachable!() };
+    if contextual
+        && old
+            .tokens
+            .iter()
+            .any(|token| cs.is_ambiguous_line_text(token.token))
+    {
+        return cold(FallbackReason::ContextualLineText, 0);
+    }
+    // 1) token splice（失败 → 记录原因的全文 fresh 回退，结果与 fresh 一致）。
+    let sp = match incremental_lex_with_policy(
+        p,
+        cs,
+        &old.tokens,
+        old_snap,
+        new_snap,
+        edits,
+        contextual,
+    ) {
+        Ok(sp) => sp,
+        Err(reason) => return cold(reason, 0),
+    };
 
     // 2) 受影响字节区（旧坐标）：checkpoint..对齐点。
     let first_edit_start = edits.first().map(|e| e.start).unwrap_or(0);
@@ -339,45 +378,36 @@ pub fn incremental_reparse(
         );
     }
 
-    if by_old_tok.is_empty() {
-        // 无可复用 → 等价 fresh。
-        let out = parse_tokens(p, sp.tokens.clone(), Vec::new(), budget)?;
-        let decls = out.tree.decls.len();
-        return Ok(IncrementalResult {
-            tree: out.tree,
-            tokens: out.tokens,
-            lex_diags: out.lex_diags,
-            rescan_bytes: sp.rescan_bytes,
-            reparsed_decls: decls,
-            reused_decls: 0,
-            fallback: None,
-        });
-    }
-
     // 4) 带嫁接的解析：对齐区 token 直接换算旧 token 下标。
     let shifts: Vec<(u64, i64)> = edits
         .iter()
         .map(|e| (e.end, e.insert.len() as i64 - (e.end - e.start) as i64))
         .collect();
-    let graft = crate::parse::GraftInput {
+    let graft = (!by_old_tok.is_empty()).then_some(crate::parse::GraftInput {
         old_tree: &old.tree,
         new_base: sp.new_base,
         old_base: sp.old_base,
         prefix_len: sp.prefix_len,
         candidates: by_old_tok,
         shifts,
+    });
+    let has_graft = graft.is_some();
+    let out = if contextual {
+        let Some(out) = parse_ordinary_edit(p, cs, new_snap, sp.tokens, budget, graft)? else {
+            return cold(FallbackReason::ContextualLineText, sp.rescan_bytes);
+        };
+        out
+    } else {
+        parse_tokens_with_graft(p, sp.tokens, Vec::new(), budget, graft)?
     };
-    let out = crate::parse::parse_tokens_with_graft(
-        p,
-        sp.tokens.clone(),
-        Vec::new(),
-        budget,
-        Some(graft),
-    )?;
     // 复用计量 = 实际嫁接（共享采纳）次数（F787-R1-04：候选命中才算，
     // 未命中的声明被重解析——如实计数）。
     let reused_actual = out.grafted_decls;
-    let reparsed_actual = old.tree.decls.len().saturating_sub(reused_actual);
+    let reparsed_actual = if has_graft {
+        old.tree.decls.len().saturating_sub(reused_actual)
+    } else {
+        out.tree.decls.len()
+    };
     Ok(IncrementalResult {
         tree: out.tree,
         tokens: out.tokens,

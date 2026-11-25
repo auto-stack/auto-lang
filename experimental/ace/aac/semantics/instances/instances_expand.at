@@ -4,6 +4,11 @@
 // function texts and the per-module instance assignment, and drives the
 // whole pass (worksheet included).
 
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.call_parameter_slots
 use app.binding.take_step
 use app.digest.utf8_bytes
@@ -37,6 +42,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.kind
 use app.semantic_tree.module_name_at
+use app.semantic_tree.parent
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.spelling
@@ -51,42 +57,42 @@ use std.conv.from_int
 
 fn edit_stride() int { return 4 }
 
-fn insert_edit(edits List<int>, start int, end int, ofs int, len int, fuel List<int>, deadline i64) int {
+fn insert_edit(edits List<List<int>>, start int, end int, ofs int, len int, fuel List<int>, deadline i64) int {
     var at = 0
-    for (at < edits.len()) {
+    for (at < paged_len(edits)) {
         if (!take_step(fuel, deadline)) { return -100 }
-        if (edits.get(at) > start) { break }
+        if (paged_get(edits, at) > start) { break }
         at = at + edit_stride()
     }
-    edits.push(0)
-    edits.push(0)
-    edits.push(0)
-    edits.push(0)
-    var move_at = edits.len() - edit_stride()
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    var move_at = paged_len(edits) - edit_stride()
     for (move_at > at) {
         if (!take_step(fuel, deadline)) { return -100 }
-        edits.set(move_at, edits.get(move_at - edit_stride()))
-        edits.set(move_at + 1, edits.get(move_at - edit_stride() + 1))
-        edits.set(move_at + 2, edits.get(move_at - edit_stride() + 2))
-        edits.set(move_at + 3, edits.get(move_at - edit_stride() + 3))
+        paged_set(edits, move_at, paged_get(edits, move_at - edit_stride()))
+        paged_set(edits, move_at + 1, paged_get(edits, move_at - edit_stride() + 1))
+        paged_set(edits, move_at + 2, paged_get(edits, move_at - edit_stride() + 2))
+        paged_set(edits, move_at + 3, paged_get(edits, move_at - edit_stride() + 3))
         move_at = move_at - edit_stride()
     }
-    edits.set(at, start)
-    edits.set(at + 1, end)
-    edits.set(at + 2, ofs)
-    edits.set(at + 3, len)
+    paged_set(edits, at, start)
+    paged_set(edits, at + 1, end)
+    paged_set(edits, at + 2, ofs)
+    paged_set(edits, at + 3, len)
     return 0
 }
 
-fn apply_edits(src List<int>, lo int, hi int, edits List<int>, arena List<int>) Str {
+fn apply_edits(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
     var out = ""
     var cursor = lo
     var i = 0
-    for (i < edits.len() / edit_stride()) {
-        let start = edits.get(i * edit_stride())
-        let end = edits.get(i * edit_stride() + 1)
-        let ofs = edits.get(i * edit_stride() + 2)
-        let len = edits.get(i * edit_stride() + 3)
+    for (i < paged_len(edits) / edit_stride()) {
+        let start = paged_get(edits, i * edit_stride())
+        let end = paged_get(edits, i * edit_stride() + 1)
+        let ofs = paged_get(edits, i * edit_stride() + 2)
+        let len = paged_get(edits, i * edit_stride() + 3)
         if (start < cursor || end < start || end > hi) { return "" }
         out = out + span_text(src, cursor, start)
         if (len > 0) { out = out + span_text(arena, ofs, ofs + len) }
@@ -99,15 +105,15 @@ fn apply_edits(src List<int>, lo int, hi int, edits List<int>, arena List<int>) 
 
 
 // Same rewrite, restricted to [lo, hi): edits outside the range are ignored.
-fn apply_edits_range(src List<int>, lo int, hi int, edits List<int>, arena List<int>) Str {
+fn apply_edits_range(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
     var out = ""
     var cursor = lo
     var i = 0
-    for (i < edits.len() / edit_stride()) {
-        let start = edits.get(i * edit_stride())
-        let end = edits.get(i * edit_stride() + 1)
-        let ofs = edits.get(i * edit_stride() + 2)
-        let len = edits.get(i * edit_stride() + 3)
+    for (i < paged_len(edits) / edit_stride()) {
+        let start = paged_get(edits, i * edit_stride())
+        let end = paged_get(edits, i * edit_stride() + 1)
+        let ofs = paged_get(edits, i * edit_stride() + 2)
+        let len = paged_get(edits, i * edit_stride() + 3)
         if (end <= lo) { i = i + 1; continue }
         if (start >= hi) { break }
         if (start < lo || end > hi) { return "" }
@@ -122,7 +128,7 @@ fn apply_edits_range(src List<int>, lo int, hi int, edits List<int>, arena List<
 }
 
 // Public entry for the driver: rewrite one module's byte range.
-pub fn rewrite_range(src List<int>, lo int, hi int, edits List<int>, arena List<int>) Str {
+pub fn rewrite_range(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena List<List<int>>) Str {
     return apply_edits_range(src, lo, hi, edits, arena)
 }
 
@@ -132,7 +138,7 @@ pub fn rewrite_range(src List<int>, lo int, hi int, edits List<int>, arena List<
 // concretized and const-param references replaced by their values.
 // ---------------------------------------------------------------------------
 
-fn concretize_annotation(pg List<int>, ast List<int>, links List<int>, src List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, tpl int, values List<int>, ann int, edits List<int>, arena List<int>, fuel List<int>, deadline i64) int {
+fn concretize_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, ann int, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return -100 }
     // The annotation node's span may include trivia; the type token itself
     // is the "word" child, whose span is the exact substitution site.
@@ -141,17 +147,17 @@ fn concretize_annotation(pg List<int>, ast List<int>, links List<int>, src List<
     if (word >= 0) { token = word }
     let spelling_at = spelling(src, ast, token)
     var position = 0
-    let decl_count = tpls.get(tpl * tpl_stride() + 2)
+    let decl_count = paged_get(tpls, tpl * tpl_stride() + 2)
     for (position < decl_count) {
         if (!take_step(fuel, deadline)) { return -100 }
         if (decl_kind(decl_order, tpl, position) == tp_type() && spelling(src, ast, decl_name_token(decl_names, tpl, position)) == spelling_at) {
-            let concrete = concrete_type_spelling(values.get(position))
+            let concrete = concrete_type_spelling(paged_get(values, position))
             if (concrete.len() == 0) { return instance_arity() }
-            let ofs = arena.len()
+            let ofs = paged_len(arena)
             let bytes = utf8_bytes(concrete)
             var b = 0
             for (b < bytes.len()) {
-                arena.push(bytes.get(b))
+                paged_push(arena, bytes.get(b))
                 b = b + 1
             }
             let inserted = insert_edit(edits, start_of(ast, token), end_of(ast, token), ofs, bytes.len(), fuel, deadline)
@@ -163,48 +169,48 @@ fn concretize_annotation(pg List<int>, ast List<int>, links List<int>, src List<
     return 0
 }
 
-fn concrete_fn_text(pg List<int>, ast List<int>, links List<int>, src List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, tpl int, values List<int>, fuel List<int>, deadline i64) Str {
-    let fn_row = tpls.get(tpl * tpl_stride())
-    let sig_start = tpls.get(tpl * tpl_stride() + 3)
-    let sig_end = tpls.get(tpl * tpl_stride() + 4)
-    let body_end = tpls.get(tpl * tpl_stride() + 5)
-    var sig = List<int>.new()
-    sig.push(fn_row)
-    sig.push(-1)
+fn concrete_fn_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>, constant_uses List<List<int>>, fuel List<int>, deadline i64) Str {
+    let fn_row = paged_get(tpls, tpl * tpl_stride())
+    let sig_start = paged_get(tpls, tpl * tpl_stride() + 3)
+    let sig_end = paged_get(tpls, tpl * tpl_stride() + 4)
+    let body_end = paged_get(tpls, tpl * tpl_stride() + 5)
+    var sig = paged_new()
+    paged_push(sig, fn_row)
+    paged_push(sig, -1)
     let tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
-    if (tail >= 0) { sig.set(0, tail) }
-    var edits = List<int>.new()
-    var arena = List<int>.new()
-    let tp_node = child_with_role(pg, ast, links, sig.get(0), "type_params")
+    if (tail >= 0) { paged_set(sig, 0, tail) }
+    var edits = paged_new()
+    var arena = paged_new()
+    let tp_node = child_with_role(pg, ast, links, paged_get(sig, 0), "type_params")
     if (tp_node >= 0) {
         let inserted = insert_edit(edits, start_of(ast, tp_node), end_of(ast, tp_node), 0, 0, fuel, deadline)
         if (inserted != 0) { return "" }
     }
-    let name = child_with_role(pg, ast, links, sig.get(0), "name")
+    let name = child_with_role(pg, ast, links, paged_get(sig, 0), "name")
     if (name >= 0) {
         let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
-        let ofs = arena.len()
+        let ofs = paged_len(arena)
         let bytes = utf8_bytes(concrete)
         var b = 0
         for (b < bytes.len()) {
-            arena.push(bytes.get(b))
+            paged_push(arena, bytes.get(b))
             b = b + 1
         }
         let inserted = insert_edit(edits, start_of(ast, name), end_of(ast, name), ofs, bytes.len(), fuel, deadline)
         if (inserted != 0) { return "" }
     }
-    var slots = call_parameter_slots(pg, ast, links, sig.get(0))
+    var slots = call_parameter_slots(pg, ast, links, paged_get(sig, 0))
     var slot = 0
-    for (slot < slots.len()) {
+    for (slot < paged_len(slots)) {
         if (!take_step(fuel, deadline)) { return "" }
-        let ann = child_with_role(pg, ast, links, slots.get(slot), "ty")
+        let ann = child_with_role(pg, ast, links, paged_get(slots, slot), "ty")
         if (ann >= 0) {
             let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ann, edits, arena, fuel, deadline)
             if (status != 0) { return "" }
         }
         slot = slot + 1
     }
-    let ret = child_with_role(pg, ast, links, sig.get(0), "ty")
+    let ret = child_with_role(pg, ast, links, paged_get(sig, 0), "ty")
     if (ret >= 0) {
         let status = concretize_annotation(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, ret, edits, arena, fuel, deadline)
         if (status != 0) { return "" }
@@ -214,19 +220,19 @@ fn concrete_fn_text(pg List<int>, ast List<int>, links List<int>, src List<int>,
         if (!take_step(fuel, deadline)) { return "" }
         let start = start_of(ast, row)
         let end = end_of(ast, row)
-        if (start >= sig_end && end <= body_end && kind(pg, ast, row) == "ident") {
-            let spelling_at = spelling(src, ast, row)
+        let bound_name = paged_get(constant_uses, row)
+        if (bound_name >= 0 && start >= sig_end && end <= body_end) {
             var position = 0
-            let decl_count = tpls.get(tpl * tpl_stride() + 2)
+            let decl_count = paged_get(tpls, tpl * tpl_stride() + 2)
             for (position < decl_count) {
                 if (!take_step(fuel, deadline)) { return "" }
-                if (decl_kind(decl_order, tpl, position) == tp_const() && spelling(src, ast, decl_name_token(decl_names, tpl, position)) == spelling_at) {
-                    let ofs = arena.len()
-                    let value = from_int(values.get(position))
+                if (decl_kind(decl_order, tpl, position) == tp_const() && decl_name_token(decl_names, tpl, position) == bound_name) {
+                    let ofs = paged_len(arena)
+                    let value = from_int(paged_get(values, position))
                     let bytes = utf8_bytes(value)
                     var b = 0
                     for (b < bytes.len()) {
-                        arena.push(bytes.get(b))
+                        paged_push(arena, bytes.get(b))
                         b = b + 1
                     }
                     let inserted = insert_edit(edits, start, end, ofs, bytes.len(), fuel, deadline)
@@ -244,69 +250,69 @@ fn concrete_fn_text(pg List<int>, ast List<int>, links List<int>, src List<int>,
 // The main pass.
 // ---------------------------------------------------------------------------
 
-fn module_count(names List<int>) int {
+fn module_count(names List<List<int>>) int {
     var offset = 0
     var id = 0
-    for (offset < names.len()) {
-        offset = offset + 1 + names.get(offset)
+    for (offset < paged_len(names)) {
+        offset = offset + 1 + paged_get(names, offset)
         id = id + 1
     }
     return id
 }
 
-fn first_demand_of(demands List<int>, demand_instance List<int>, inst int) int {
+fn first_demand_of(demands List<List<int>>, demand_instance List<List<int>>, inst int) int {
     var at = 0
     var di = 0
-    for (at < demands.len()) {
-        if (demand_instance.get(di) == inst) { return at }
+    for (at < paged_len(demands)) {
+        if (paged_get(demand_instance, di) == inst) { return at }
         at = at + demand_stride_of(demands, at)
         di = di + 1
     }
     return -1
 }
 
-fn demand_values_into(demands List<int>, at int, out List<int>) int {
-    let count = demands.get(at + 3)
+fn demand_values_into(demands List<List<int>>, at int, out List<List<int>>) int {
+    let count = paged_get(demands, at + 3)
     var i = 0
     for (i < count) {
-        out.push(demand_value(demands, at, i))
+        paged_push(out, demand_value(demands, at, i))
         i = i + 1
     }
     return 0
 }
 
-pub fn run_instance_pass(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, package Str, edits List<int>, arena List<int>, inst_texts List<int>, inst_meta List<int>, mod_insts List<int>, lines List<Str>, fuel List<int>, deadline i64) int {
-    var tpls = List<int>.new()
-    var decl_order = List<int>.new()
-    var decl_names = List<int>.new()
+pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
+    var tpls = paged_new()
+    var decl_order = paged_new()
+    var decl_names = paged_new()
     let collected = collect_templates(pg, ast, links, src, modules, tpls, decl_order, decl_names, fuel, deadline)
     if (collected != 0) { return collected }
     let count = tpl_count(tpls)
     if (count == 0) { return 0 }
-    var hex_bytes = List<int>.new()
+    var hex_bytes = paged_new()
     var z = 0
     for (z < count * 192) {
-        hex_bytes.push(0)
+        paged_push(hex_bytes, 0)
         z = z + 1
     }
     let identified = template_identities(pg, ast, links, src, modules, tpls, hex_bytes, fuel, deadline)
     if (identified != 0) { return identified }
-    var demands = List<int>.new()
-    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, demands, fuel, deadline)
+    var demands = paged_new()
+    let discovered = discover_demands(pg, ast, links, src, tpls, decl_order, targets, demands, fuel, deadline)
     if (discovered != 0) { return discovered }
-    var keys = List<int>.new()
-    var inst_tpl = List<int>.new()
-    var demand_instance = List<int>.new()
+    var keys = paged_new()
+    var inst_tpl = paged_new()
+    var demand_instance = paged_new()
     var at = 0
-    for (at < demands.len()) {
+    for (at < paged_len(demands)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let tpl = demand_tpl(demands, at)
-        var values = List<int>.new()
+        var values = paged_new()
         demand_values_into(demands, at, values)
         let key = sq_hash_bytes("ac935/instance-key/v1", key_parts_for(hex_bytes, tpls, decl_order, decl_names, src, ast, tpl, values))
         let idx = instance_index(keys, inst_tpl, key, tpl, fuel, deadline)
         if (idx == -100) { return -100 }
-        demand_instance.push(idx)
+        paged_push(demand_instance, idx)
         at = at + demand_stride_of(demands, at)
     }
     let mcount = module_count(modules)
@@ -319,22 +325,22 @@ pub fn run_instance_pass(pg List<int>, ast List<int>, links List<int>, src List<
         t = t + 1
     }
     var inst = 0
-    for (inst < keys.len() / 32) {
+    for (inst < paged_len(keys) / 32) {
         if (!take_step(fuel, deadline)) { return -100 }
-        let tpl = inst_tpl.get(inst)
+        let tpl = paged_get(inst_tpl, inst)
         let first = first_demand_of(demands, demand_instance, inst)
         if (first < 0) { return instance_arity() }
-        var values = List<int>.new()
+        var values = paged_new()
         demand_values_into(demands, first, values)
         lines.push("INSTANCE " + key_hex(keys, inst) + " " + hex_text(hex_bytes, tpl, 0) + " " + template_spelling(src, ast, tpls, tpl) + " " + args_text(src, ast, tpls, decl_order, decl_names, tpl, values) + " " + concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values))
         inst = inst + 1
     }
     var d = 0
     var di = 0
-    for (d < demands.len()) {
+    for (d < paged_len(demands)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let call = demand_call(demands, d)
-        let inst = demand_instance.get(di)
+        let inst = paged_get(demand_instance, di)
         let key = key_hex(keys, inst)
         let module = module_name_at(modules, source_id(ast, call))
         lines.push("CALL " + key + " " + module + " " + from_int(start_of(ast, call)) + ".." + from_int(end_of(ast, call)))
@@ -343,78 +349,67 @@ pub fn run_instance_pass(pg List<int>, ast List<int>, links List<int>, src List<
     }
     var m = 0
     for (m < mcount) {
-        mod_insts.push(0)
+        let header = paged_len(mod_insts)
+        paged_push(mod_insts, 0)
+        inst = 0
+        for (inst < paged_len(inst_tpl)) {
+            if (!take_step(fuel, deadline)) { return -100 }
+            if (template_module(ast, tpls, paged_get(inst_tpl, inst)) == m) {
+                paged_push(mod_insts, inst)
+            }
+            inst = inst + 1
+        }
+        paged_set(mod_insts, header, paged_len(mod_insts) - header - 1)
         m = m + 1
     }
-    d = 0
-    di = 0
-    for (d < demands.len()) {
-        if (!take_step(fuel, deadline)) { return -100 }
-        let call = demand_call(demands, d)
-        let module = source_id(ast, call)
-        let inst = demand_instance.get(di)
-        var seen = false
-        var cursor = 0
-        var mi = 0
-        for (mi < module) {
-            cursor = cursor + 1 + mod_insts.get(cursor)
-            mi = mi + 1
-        }
-        let limit = cursor + 1 + mod_insts.get(cursor)
-        var check = cursor + 1
-        for (check < limit) {
-            if (mod_insts.get(check) == inst) { seen = true }
-            check = check + 1
-        }
-        if (!seen) {
-            mod_insts.set(cursor, mod_insts.get(cursor) + 1)
-            mod_insts.push(inst)
-        }
-        d = d + demand_stride_of(demands, d)
-        di = di + 1
-    }
     inst = 0
-    for (inst < keys.len() / 32) {
+    for (inst < paged_len(keys) / 32) {
         if (!take_step(fuel, deadline)) { return -100 }
-        let tpl = inst_tpl.get(inst)
+        let tpl = paged_get(inst_tpl, inst)
         let first = first_demand_of(demands, demand_instance, inst)
         if (first < 0) { return instance_arity() }
-        var values = List<int>.new()
+        var values = paged_new()
         demand_values_into(demands, first, values)
-        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, fuel, deadline)
+        let text = concrete_fn_text(pg, ast, links, src, tpls, decl_order, decl_names, tpl, values, constant_uses, fuel, deadline)
         if (text.len() == 0) { return instance_arity() }
-        let ofs = inst_texts.len()
+        let ofs = paged_len(inst_texts)
         let bytes = utf8_bytes(text)
         var b = 0
         for (b < bytes.len()) {
-            inst_texts.push(bytes.get(b))
+            paged_push(inst_texts, bytes.get(b))
             b = b + 1
         }
-        inst_meta.push(ofs)
-        inst_meta.push(bytes.len())
+        paged_push(inst_meta, ofs)
+        paged_push(inst_meta, bytes.len())
         inst = inst + 1
     }
     t = 0
     for (t < count) {
         if (!take_step(fuel, deadline)) { return -100 }
-        let fn_row = tpls.get(t * tpl_stride())
-        let inserted = insert_edit(edits, start_of(ast, fn_row), end_of(ast, fn_row), 0, 0, fuel, deadline)
+        let fn_row = paged_get(tpls, t * tpl_stride())
+        var removed = fn_row
+        let wrapper = parent(ast, fn_row)
+        if (wrapper >= 0 && kind(pg, ast, wrapper) == "public-body") {
+            let item = parent(ast, wrapper)
+            if (item >= 0 && kind(pg, ast, item) == "public-item") { removed = item }
+        }
+        let inserted = insert_edit(edits, start_of(ast, removed), end_of(ast, removed), 0, 0, fuel, deadline)
         if (inserted != 0) { return inserted }
         t = t + 1
     }
     d = 0
     di = 0
-    for (d < demands.len()) {
+    for (d < paged_len(demands)) {
         if (!take_step(fuel, deadline)) { return -100 }
         let tpl = demand_tpl(demands, d)
-        var values = List<int>.new()
+        var values = paged_new()
         demand_values_into(demands, d, values)
         let concrete = concrete_name(src, ast, tpls, decl_order, decl_names, tpl, values)
-        let ofs = arena.len()
+        let ofs = paged_len(arena)
         let bytes = utf8_bytes(concrete)
         var b = 0
         for (b < bytes.len()) {
-            arena.push(bytes.get(b))
+            paged_push(arena, bytes.get(b))
             b = b + 1
         }
         let callee = demand_callee(demands, d)

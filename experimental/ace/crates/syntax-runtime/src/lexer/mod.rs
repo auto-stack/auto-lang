@@ -8,6 +8,7 @@
 
 use crate::program::{GrammarProgram, Matcher, RtError, TokenId};
 use crate::snapshot::Snapshot;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {
@@ -69,6 +70,8 @@ pub struct CompiledScanner {
     /// first_byte(0..=255) -> 规则索引（literal 按长度降序在前，其余声明序）。
     buckets: Vec<Vec<u32>>,
     has_range_token: bool,
+    line_text_collisions: HashSet<(TokenId, TokenId)>,
+    contextual_line_text: Vec<bool>,
 }
 
 impl CompiledScanner {
@@ -156,16 +159,49 @@ impl CompiledScanner {
             .rules
             .iter()
             .any(|rule| matches!(&rule.matcher, Matcher::Literal(literal) if literal == ".."));
+        let mut line_text_collisions = HashSet::new();
+        let mut contextual_line_text = vec![false; p.scanner.rules.len()];
+        for (index, raw) in p.scanner.rules.iter().enumerate() {
+            let Matcher::LineText { start, .. } = &raw.matcher else {
+                continue;
+            };
+            for literal in &p.scanner.rules {
+                if raw.mode == literal.mode
+                    && matches!(&literal.matcher, Matcher::Literal(s) if s == start)
+                {
+                    line_text_collisions.insert((raw.token, literal.token));
+                    contextual_line_text[index] = true;
+                }
+            }
+        }
         Ok(CompiledScanner {
             buckets,
             has_range_token,
+            line_text_collisions,
+            contextual_line_text,
         })
+    }
+
+    pub(crate) fn line_text_alternative(&self, raw: TokenId, literal: TokenId) -> bool {
+        self.line_text_collisions.contains(&(raw, literal))
+    }
+
+    pub(crate) fn has_line_text_alternatives(&self) -> bool {
+        !self.line_text_collisions.is_empty()
+    }
+
+    pub(crate) fn is_ambiguous_line_text(&self, token: TokenId) -> bool {
+        self.line_text_collisions
+            .iter()
+            .any(|&(raw, _)| raw == token)
     }
 }
 
 fn lit_len(m: &Matcher) -> usize {
     match m {
-        Matcher::Literal(s) | Matcher::LineComment(s) | Matcher::LineText { start: s, .. } => s.len(),
+        Matcher::Literal(s) | Matcher::LineComment(s) | Matcher::LineText { start: s, .. } => {
+            s.len()
+        }
         Matcher::BlockComment { start, .. } => start.len(),
         _ => 0,
     }
@@ -253,6 +289,7 @@ pub struct Scanner<'p, 's> {
     w: Window<'s>,
     mode: u32,
     mid: Option<MidToken>,
+    line_text_slots: Option<&'p BTreeMap<u64, TokenId>>,
 }
 
 impl<'p, 's> Scanner<'p, 's> {
@@ -281,6 +318,7 @@ impl<'p, 's> Scanner<'p, 's> {
             w,
             mode: cp.mode,
             mid: cp.mid.clone(),
+            line_text_slots: None,
         })
     }
 
@@ -291,6 +329,10 @@ impl<'p, 's> Scanner<'p, 's> {
             mid: self.mid.clone(),
             line: self.w.line,
         }
+    }
+
+    pub(crate) fn use_line_text_slots(&mut self, slots: &'p BTreeMap<u64, TokenId>) {
+        self.line_text_slots = Some(slots);
     }
 
     /// 扫描硬限（F787-R1-03）：增量重扫的有界窗口；越界字节视为 EOF。
@@ -368,11 +410,13 @@ impl<'p, 's> Scanner<'p, 's> {
             None => return Ok(None),
         };
         let mut best: Option<Matched> = None;
+        let mut selected_line_text = false;
         for &ri in self.cs.buckets[first as usize].iter() {
             let r = &self.p.scanner.rules[ri as usize];
             if r.mode != self.mode {
                 continue;
             }
+            let mut select_line_text = false;
             if let Matcher::LineText { start, .. } = &r.matcher {
                 // A longer operator such as `||` has already been tried in this bucket.
                 if best.as_ref().is_some_and(|matched| {
@@ -384,14 +428,27 @@ impl<'p, 's> Scanner<'p, 's> {
                 }) {
                     continue;
                 }
+                if self.cs.contextual_line_text[ri as usize] {
+                    if let Some(slots) = self.line_text_slots {
+                        if slots.get(&at) != Some(&r.token) {
+                            continue;
+                        }
+                        select_line_text = true;
+                    }
+                }
             }
             if let Some(m) = self.try_rule(ri, at)? {
                 let better = match &best {
                     None => true,
-                    Some(b) => m.len > b.len || (m.len == b.len && ri < b.rule),
+                    Some(b) => {
+                        select_line_text
+                            || (!selected_line_text
+                                && (m.len > b.len || (m.len == b.len && ri < b.rule)))
+                    }
                 };
                 if better {
                     best = Some(m);
+                    selected_line_text = select_line_text;
                 }
             }
         }
@@ -736,8 +793,19 @@ pub fn lex_from(
     snap: &Snapshot,
     cp: ScanCheckpoint,
 ) -> Result<LexOutput, RtError> {
+    lex_with_slots(p, cs, snap, cp, None)
+}
+
+pub(crate) fn lex_with_slots(
+    p: &GrammarProgram,
+    cs: &CompiledScanner,
+    snap: &Snapshot,
+    cp: ScanCheckpoint,
+    slots: Option<&BTreeMap<u64, TokenId>>,
+) -> Result<LexOutput, RtError> {
     let mut out = LexOutput::default();
     let mut sc = Scanner::start(p, cs, snap, &cp)?;
+    sc.line_text_slots = slots;
     loop {
         let t = match sc.next_token()? {
             Some(t) => t,

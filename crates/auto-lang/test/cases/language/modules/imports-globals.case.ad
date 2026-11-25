@@ -25,6 +25,11 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ## Case: module-global-once
 id: "av.parity.1085.module-global-once"
 tags: ["av-language-parity", "plan-1085"]
@@ -102,6 +107,11 @@ pub fn answer() int { return 42 }
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
 exit: 42
 
 ## Case: private-import

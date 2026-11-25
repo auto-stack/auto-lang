@@ -109,6 +109,11 @@ final-newline: false
 7
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 7
+
 ### Notes
 
 Named arguments bind by NAME (a=1, b=2) while the argument EXPRESSIONS
@@ -156,6 +161,11 @@ final-newline: false
 ```text
 26
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 26
 
 ### Notes
 
@@ -326,6 +336,11 @@ final-newline: false
 14
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 14
+
 ### Notes
 
 legacy.09_functions.001_fn_simple (source SHA16 3003be71e06cd3de): the
@@ -373,6 +388,11 @@ final-newline: false
 3
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 3
+
 ### Notes
 
 legacy.09_functions.002_fn_named_args (a44435fd2df153ef).
@@ -418,6 +438,11 @@ final-newline: false
 ```text
 10
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 10
 
 ### Notes
 
@@ -467,6 +492,11 @@ final-newline: false
 26
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 26
+
 ### Notes
 
 legacy.09_functions.004_fn_nested (ef3e2742964f35f2).
@@ -512,6 +542,11 @@ final-newline: false
 ```text
 18
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 18
 
 ### Notes
 
@@ -559,6 +594,11 @@ final-newline: false
 ```text
 10
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 10
 
 ### Notes
 
@@ -611,6 +651,11 @@ final-newline: false
 42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 legacy.09_functions.009_forward_decl (ed852c1e296ac424): the
@@ -662,6 +707,11 @@ final-newline: false
 ```text
 7
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 7
 
 ### Notes
 
@@ -717,6 +767,11 @@ final-newline: false
 ```text
 103
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 103
 
 ### Notes
 
@@ -811,6 +866,11 @@ exit: 0
 ```text
 value:3
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 3
 
 ### Notes
 

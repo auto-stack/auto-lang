@@ -1,7 +1,16 @@
+use app.paged.paged_read_range
+use app.paged.paged_utf8_valid
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.source_ast.ast_end
 use app.source_ast.ast_field
+use app.source_ast.ast_flags
 use app.source_ast.ast_kind
 use app.source_ast.ast_kind_name
+use app.source_ast.ast_origin
 use app.source_ast.ast_parent
 use app.source_ast.ast_source
 use app.source_ast.ast_start
@@ -9,33 +18,36 @@ use app.source_ast.ast_stride
 use app.source_ast.project_ast
 use app.syntax_cst.assert_lossless
 use app.syntax_cst.has_error_nodes
-use app.syntax_frontend.parse_cst
+use app.syntax_frontend.parse_cst_for_semantics
 use app.syntax_frontend.str_to_bytes
+use app.syntax_fstr.project_format_text
 use app.syntax_program.field_name
 use std.bytes.decode_utf8
 use std.text.split
 
-pub fn row_count(ast List<int>) int { return ast.len() / ast_stride() }
-pub fn parent(ast List<int>, row int) int { return ast.get(row * ast_stride() + ast_parent()) }
-pub fn source_id(ast List<int>, row int) int { return ast.get(row * ast_stride() + ast_source()) }
-pub fn start_of(ast List<int>, row int) int { return ast.get(row * ast_stride() + ast_start()) }
-pub fn end_of(ast List<int>, row int) int { return ast.get(row * ast_stride() + ast_end()) }
+pub fn row_count(ast List<List<int>>) int { return paged_len(ast) / ast_stride() }
+pub fn parent(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_parent()) }
+pub fn source_id(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_source()) }
+pub fn start_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_start()) }
+pub fn end_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_end()) }
+pub fn flags_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_flags()) }
+pub fn origin_of(ast List<List<int>>, row int) int { return paged_get(ast, row * ast_stride() + ast_origin()) }
 
-pub fn kind(pg List<int>, ast List<int>, row int) Str {
-    return ast_kind_name(pg, ast.get(row * ast_stride() + ast_kind()))
+pub fn kind(pg List<int>, ast List<List<int>>, row int) Str {
+    return ast_kind_name(pg, paged_get(ast, row * ast_stride() + ast_kind()))
 }
 
-pub fn role(pg List<int>, ast List<int>, row int) Str {
-    let field = ast.get(row * ast_stride() + ast_field())
+pub fn role(pg List<int>, ast List<List<int>>, row int) Str {
+    let field = paged_get(ast, row * ast_stride() + ast_field())
     if (field < 0) { return "" }
     return field_name(pg, field)
 }
 
-pub fn span_text(src List<int>, start int, end int) Str {
+pub fn span_text(src List<List<int>>, start int, end int) Str {
     var bytes = List<int>.new()
     var offset = start
     for (offset < end) {
-        bytes.push(src.get(offset))
+        bytes.push(paged_get(src, offset))
         offset = offset + 1
     }
     let decoded = decode_utf8(bytes)
@@ -46,27 +58,27 @@ pub fn span_text(src List<int>, start int, end int) Str {
     return ""
 }
 
-pub fn spelling(src List<int>, ast List<int>, row int) Str {
+pub fn spelling(src List<List<int>>, ast List<List<int>>, row int) Str {
     return span_text(src, start_of(ast, row), end_of(ast, row))
 }
 
 // Module names share a length-prefixed byte directory in source-id order.
-pub fn add_module_name(names List<int>, name Str) int {
+pub fn add_module_name(names List<List<int>>, name Str) int {
     let bytes = str_to_bytes(name)
-    names.push(bytes.len())
+    paged_push(names, bytes.len())
     var i = 0
     for (i < bytes.len()) {
-        names.push(bytes.get(i))
+        paged_push(names, bytes.get(i))
         i = i + 1
     }
     return 0
 }
 
-pub fn find_module_name(names List<int>, name Str) int {
+pub fn find_module_name(names List<List<int>>, name Str) int {
     var offset = 0
     var id = 0
-    for (offset < names.len()) {
-        let end = offset + 1 + names.get(offset)
+    for (offset < paged_len(names)) {
+        let end = offset + 1 + paged_get(names, offset)
         if (span_text(names, offset + 1, end) == name) { return id }
         offset = end
         id = id + 1
@@ -74,11 +86,11 @@ pub fn find_module_name(names List<int>, name Str) int {
     return -1
 }
 
-pub fn module_name_at(names List<int>, id int) Str {
+pub fn module_name_at(names List<List<int>>, id int) Str {
     var offset = 0
     var current = 0
-    for (offset < names.len()) {
-        let end = offset + 1 + names.get(offset)
+    for (offset < paged_len(names)) {
+        let end = offset + 1 + paged_get(names, offset)
         if (current == id) { return span_text(names, offset + 1, end) }
         offset = end
         current = current + 1
@@ -86,22 +98,22 @@ pub fn module_name_at(names List<int>, id int) Str {
     return ""
 }
 
-pub fn module_package_at(names List<int>, id int) Str {
+pub fn module_package_at(names List<List<int>>, id int) Str {
     var parts = split(module_name_at(names, id), ".")
     return parts.remove(0)
 }
 
 // The index only contains navigation within the 1046 preorder projection.
 // Source coordinates and identity remain on the input rows.
-pub fn build_child_index(ast List<int>, links List<int>) bool {
+pub fn build_child_index(ast List<List<int>>, links List<List<int>>) bool {
     let count = row_count(ast)
-    if (count == 0 || count > 1000000 || ast.len() % ast_stride() != 0 || links.len() != 0) {
+    if (count == 0 || count > 16777216 || paged_len(ast) % ast_stride() != 0 || paged_len(links) != 0) {
         return false
     }
     var row = 0
     for (row < count) {
-        links.push(-1)
-        links.push(-1)
+        paged_push(links, -1)
+        paged_push(links, -1)
         row = row + 1
     }
     row = count - 1
@@ -112,18 +124,18 @@ pub fn build_child_index(ast List<int>, links List<int>) bool {
         }
         if (owner >= 0) {
             if (source_id(ast, owner) != source_id(ast, row)) { return false }
-            links.set(row * 2 + 1, links.get(owner * 2))
-            links.set(owner * 2, row)
+            paged_set(links, row * 2 + 1, paged_get(links, owner * 2))
+            paged_set(links, owner * 2, row)
         }
         row = row - 1
     }
     return true
 }
 
-pub fn first_child(links List<int>, row int) int { return links.get(row * 2) }
-pub fn next_sibling(links List<int>, row int) int { return links.get(row * 2 + 1) }
+pub fn first_child(links List<List<int>>, row int) int { return paged_get(links, row * 2) }
+pub fn next_sibling(links List<List<int>>, row int) int { return paged_get(links, row * 2 + 1) }
 
-pub fn child_with_role(pg List<int>, ast List<int>, links List<int>, row int, name Str) int {
+pub fn child_with_role(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, name Str) int {
     var child = first_child(links, row)
     for (child >= 0) {
         if (role(pg, ast, child) == name) { return child }
@@ -132,7 +144,7 @@ pub fn child_with_role(pg List<int>, ast List<int>, links List<int>, row int, na
     return -1
 }
 
-pub fn child_with_kind(pg List<int>, ast List<int>, links List<int>, row int, name Str) int {
+pub fn child_with_kind(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, name Str) int {
     var child = first_child(links, row)
     for (child >= 0) {
         if (kind(pg, ast, child) == name) { return child }
@@ -141,46 +153,63 @@ pub fn child_with_kind(pg List<int>, ast List<int>, links List<int>, row int, na
     return -1
 }
 
+// An operator in a call's callee uses the call's result. Stop at any
+// edge outside the prefix chain, including a parenthesized expression.
+pub fn prefix_call(pg List<int>, ast List<List<int>>, row int) int {
+    var child = row
+    var enclosing = parent(ast, child)
+    for (enclosing >= 0 && role(pg, ast, child) == "operand") {
+        child = enclosing
+        enclosing = parent(ast, child)
+    }
+    if (enclosing >= 0 && kind(pg, ast, enclosing) == "call") { return enclosing }
+    return -1
+}
+
 // Strict admission for standalone staged semantic consumers. It uses the
 // existing Auto grammar executor and AST projection, leaving recovery queries
 // to the syntax surface. Negative statuses belong to the source stage.
-pub fn parse_semantic_source(pg List<int>, mode int, src List<int>, id int, origin int, ast List<int>, diagnostic List<int>) int {
-    if (src.len() > 67108864) { return -3 }
-    let decoded = decode_utf8(src)
-    is decoded {
-        Some(_) -> {}
-        None -> { return -4 }
-    }
-    var tree = List<int>.new()
-    var edges = List<int>.new()
-    var decls = List<int>.new()
-    let root = parse_cst(pg, mode, src, tree, edges, decls, diagnostic, 1048576, 67108864)
+pub fn parse_semantic_source(pg List<int>, mode int, src List<List<int>>, id int, origin int, rows List<List<int>>, diagnostic List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    // Both size limits are resource refusals (-3): the 64 MiB front door and
+    // the 512 KiB per-module admission (raised from 256 KiB on the user ruling
+    // of 2026-11-24 so the largest subject module, syntax_grammar_data.at at
+    // ~334 KiB, is admitted). Only malformed UTF-8 is -4.
+    if (paged_len(src) > 67108864 || paged_len(src) > 524288) { return -3 }
+    if (!paged_utf8_valid(src)) { return -4 }
+    var tree = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var captures = paged_new()
+    // Work budget scales with the paged admission (512KiB/module): dense
+    // sources legitimately exceed the old flat-era 64MiB estimate.
+    let root = parse_cst_for_semantics(pg, mode, src, tree, edges, decls, diagnostic, 1048576, 1073741824, captures, firsts, nullable)
     if (root < 0) { return root }
-    if (diagnostic.len() != 0 || has_error_nodes(tree, edges, root)) { return -7 }
-    if (assert_lossless(tree, edges, decls, root, src.len()) != 0) { return -8 }
-    return project_ast(tree, edges, decls, root, src.len(), id, origin, ast)
+    if (paged_len(diagnostic) != 0 || has_error_nodes(tree, edges, root)) { return -7 }
+    if (assert_lossless(tree, edges, decls, root, paged_len(src)) != 0) { return -8 }
+    project_format_text(tree, decls, captures)
+    return project_ast(tree, edges, decls, root, paged_len(src), id, origin, rows)
 }
 
 // A project uses one node index and one byte arena. Per-source offsets
 // are recovered with the corresponding byte base when reporting facts.
-pub fn append_source(src List<int>, rows List<int>, project_bytes List<int>, project_ast List<int>, bases List<int>, roots List<int>) bool {
-    let byte_base = project_bytes.len()
+pub fn append_source(src List<List<int>>, rows List<List<int>>, project_bytes List<List<int>>, project_ast List<List<int>>, bases List<List<int>>, roots List<List<int>>) bool {
+    let byte_base = paged_len(project_bytes)
     let row_base = row_count(project_ast)
-    if (src.len() > 67108864 - byte_base || row_count(rows) > 1000000 - row_base) { return false }
-    bases.push(byte_base)
-    roots.push(row_base)
+    if (paged_len(src) > 67108864 - byte_base || paged_len(rows) / ast_stride() > 16777216 - row_base) { return false }
+    paged_push(bases, byte_base)
+    paged_push(roots, row_base)
     var i = 0
-    for (i < src.len()) {
-        project_bytes.push(src.get(i))
+    for (i < paged_len(src)) {
+        paged_push(project_bytes, paged_get(src, i))
         i = i + 1
     }
     i = 0
-    for (i < rows.len()) {
+    for (i < paged_len(rows)) {
         let field = i % ast_stride()
-        var value = rows.get(i)
+        var value = paged_get(rows, i)
         if (field == ast_parent() && value >= 0) { value = value + row_base }
         if (field == ast_start() || field == ast_end()) { value = value + byte_base }
-        project_ast.push(value)
+        paged_push(project_ast, value)
         i = i + 1
     }
     return true

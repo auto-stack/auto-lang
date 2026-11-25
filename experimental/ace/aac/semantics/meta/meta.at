@@ -9,6 +9,10 @@
 // the ordinary binding/typecheck pipeline, which is the source/hygiene rule:
 // generated text carries no separate authority.
 
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.take_step
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
@@ -26,7 +30,7 @@ use app.semantic_tree.span_text
 pub fn meta_unsupported() int { return -74 }
 
 // The annotation word of one declaration attribute (`@required(...)` etc.).
-pub fn annotation_name(pg List<int>, ast List<int>, links List<int>, src List<int>, entry int) Str {
+pub fn annotation_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, entry int) Str {
     let name = child_with_role(pg, ast, links, entry, "name")
     if (name < 0) { return "" }
     return spelling(src, ast, name)
@@ -34,7 +38,7 @@ pub fn annotation_name(pg List<int>, ast List<int>, links List<int>, src List<in
 
 // Resolve the declaration row an attribute entry belongs to (the owner
 // search is the declarations module's, mirrored here for the meta report).
-fn attribute_owner(pg List<int>, ast List<int>, links List<int>, entry int) int {
+fn attribute_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, entry int) int {
     var node = parent(ast, entry)
     if (kind(pg, ast, node) == "attribute-entry-tail") { node = parent(ast, node) }
     if (kind(pg, ast, node) != "declaration-attribute") { return -1 }
@@ -54,7 +58,7 @@ fn attribute_owner(pg List<int>, ast List<int>, links List<int>, entry int) int 
     return actual
 }
 
-fn declaration_name(pg List<int>, ast List<int>, links List<int>, src List<int>, owner int) Str {
+fn declaration_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, owner int) Str {
     var name = child_with_role(pg, ast, links, owner, "name")
     if (name < 0) {
         let tail = child_with_kind(pg, ast, links, owner, "fn-tail")
@@ -68,7 +72,7 @@ fn declaration_name(pg List<int>, ast List<int>, links List<int>, src List<int>,
 // Function signature projection (no binding, no execution).
 // ---------------------------------------------------------------------------
 
-fn param_spelling(pg List<int>, ast List<int>, links List<int>, src List<int>, param int, out List<Str>) int {
+fn param_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, param int, out List<Str>) int {
     let name = child_with_role(pg, ast, links, param, "name")
     let ann = child_with_role(pg, ast, links, param, "ty")
     var text = ""
@@ -87,7 +91,7 @@ fn param_spelling(pg List<int>, ast List<int>, links List<int>, src List<int>, p
 }
 
 // The structured signature line: "META-FN <module> <name> (<p:t,..>) -> <ret>".
-pub fn fn_signature_line(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, fn_row int, fuel List<int>, deadline i64) Str {
+pub fn fn_signature_line(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fn_row int, fuel List<int>, deadline i64) Str {
     var sig = fn_row
     let tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
     if (tail >= 0) { sig = tail }
@@ -134,11 +138,11 @@ pub fn fn_signature_line(pg List<int>, ast List<int>, links List<int>, src List<
     return line
 }
 
-fn module_name_of(modules List<int>, id int) Str {
+fn module_name_of(modules List<List<int>>, id int) Str {
     var offset = 0
     var current = 0
-    for (offset < modules.len()) {
-        let end = offset + 1 + modules.get(offset)
+    for (offset < paged_len(modules)) {
+        let end = offset + 1 + paged_get(modules, offset)
         if (current == id) { return span_text(modules, offset + 1, end) }
         offset = end
         current = current + 1
@@ -150,7 +154,7 @@ fn module_name_of(modules List<int>, id int) Str {
 // Record shape projection.
 // ---------------------------------------------------------------------------
 
-pub fn record_shape_line(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, type_row int, fuel List<int>, deadline i64) Str {
+pub fn record_shape_line(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, type_row int, fuel List<int>, deadline i64) Str {
     var name = child_with_role(pg, ast, links, type_row, "name")
     var line = "META-REC " + module_name_of(modules, source_id(ast, type_row)) + " "
     if (name < 0) { return "" }
@@ -198,7 +202,7 @@ pub fn record_shape_line(pg List<int>, ast List<int>, links List<int>, src List<
 
 // "META-REQUIRED <owner-name> <label> <args...>" for every attribute entry
 // named "required".
-pub fn required_line(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, entry int, fuel List<int>, deadline i64) Str {
+pub fn required_line(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, entry int, fuel List<int>, deadline i64) Str {
     let label = annotation_name(pg, ast, links, src, entry)
     if (label != "required") { return "" }
     let owner = attribute_owner(pg, ast, links, entry)

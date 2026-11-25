@@ -5,13 +5,15 @@ use std::time::Duration;
 pub const REQUEST_CAP: usize = ace_av_core::contract::MAX_INPUT_BYTES;
 pub const RESPONSE_CAP: usize = ace_native::config::MAX_REQUEST_OBJECTS_BYTES;
 pub const BUILD_BUDGET: Duration = Duration::from_secs(5);
+pub const HOSTED_BUILD_BUDGET: Duration = Duration::from_secs(180);
 pub const CT_BUDGET: Duration = Duration::from_secs(10);
 pub const TARGET: &str = ace_native::config::MN_TARGET;
 
 const HEADER_BYTES: usize = 44;
 // ABC and relocatable COFF are binary tails. Metadata has its own independent
-// bound so a response-sized document cannot be handed to the JSON decoder.
-const MAX_METADATA_BYTES: usize = 64 * 1024;
+// bound so a response-sized document cannot be handed to the JSON decoder
+// while accommodating multi-hundred-unit compiler closures (~1,500+ units).
+const MAX_METADATA_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const REQUEST_MAGIC: [u8; 4] = *b"AQ01";
 pub(crate) const RESPONSE_MAGIC: [u8; 4] = *b"AR01";
 
@@ -20,6 +22,7 @@ pub(crate) const RESPONSE_MAGIC: [u8; 4] = *b"AR01";
 pub enum Mode {
     NativeObjects,
     NativeCollections,
+    NativeHostedCollections,
     NativeScheduler,
     CompileTime,
 }
@@ -28,6 +31,7 @@ impl Mode {
     pub fn budget(self) -> Duration {
         match self {
             Self::NativeObjects | Self::NativeCollections | Self::NativeScheduler => BUILD_BUDGET,
+            Self::NativeHostedCollections => HOSTED_BUILD_BUDGET,
             Self::CompileTime => CT_BUDGET,
         }
     }
@@ -48,6 +52,10 @@ impl Domains {
         let (abi, execution) = match mode {
             Mode::NativeObjects => (ace_native::config::MN_ABI, "native-object"),
             Mode::NativeCollections => (ace_native::collections_lower::ABI, "native-object"),
+            Mode::NativeHostedCollections => (
+                ace_native::collections_lower::ABI,
+                "native-hosted-collections",
+            ),
             Mode::NativeScheduler => ("mn.sched.runtime/1", "native-object"),
             Mode::CompileTime => ("av-value/1", "hosted-av"),
         };

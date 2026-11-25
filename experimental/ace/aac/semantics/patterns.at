@@ -1,3 +1,8 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.decl_name
 use app.binding.take_step
@@ -34,32 +39,32 @@ fn fail(errors List<int>, row int, code int) int {
     return code
 }
 
-fn declaration_variants(pg List<int>, ast List<int>, links List<int>, owner int, variants List<int>, fuel List<int>, deadline i64) int {
+fn declaration_variants(pg List<int>, ast List<List<int>>, links List<List<int>>, owner int, variants List<List<int>>, fuel List<int>, deadline i64) int {
     var part = first_child(links, owner)
     for (part >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let variant = child_with_role(pg, ast, links, part, "arm")
-        if (variant >= 0) { variants.push(variant) }
+        if (variant >= 0) { paged_push(variants, variant) }
         part = next_sibling(links, part)
     }
     return 0
 }
 
-fn variant_slot(ast List<int>, src List<int>, declarations List<int>, variants List<int>, name Str, fuel List<int>, deadline i64) int {
+fn variant_slot(ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, variants List<List<int>>, name Str, fuel List<int>, deadline i64) int {
     var at = 0
-    for (at < variants.len()) {
+    for (at < paged_len(variants)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (spelling(src, ast, decl_name(declarations, variants.get(at))) == name) { return at }
+        if (spelling(src, ast, decl_name(declarations, paged_get(variants, at))) == name) { return at }
         at = at + 1
     }
     return type_pattern_error()
 }
 
-pub fn enum_payload_fields(pg List<int>, ast List<int>, links List<int>, variant int, fields List<int>, fuel List<int>, deadline i64) int {
+pub fn enum_payload_fields(pg List<int>, ast List<List<int>>, links List<List<int>>, variant int, fields List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, variant)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (role(pg, ast, child) == "fields") { fields.push(child) }
+        if (role(pg, ast, child) == "fields") { paged_push(fields, child) }
         child = next_sibling(links, child)
     }
     return 0
@@ -67,7 +72,7 @@ pub fn enum_payload_fields(pg List<int>, ast List<int>, links List<int>, variant
 
 // A named payload uses declaration order. Positional payload elements remain
 // positional even when the first element is itself a tuple.
-fn enum_payload_types(pg List<int>, ast List<int>, links List<int>, facts List<int>, types List<int>, variant int, parameters List<int>, fuel List<int>, deadline i64) int {
+fn enum_payload_types(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, variant int, parameters List<List<int>>, fuel List<int>, deadline i64) int {
     let first_type = child_with_role(pg, ast, links, variant, "payload")
     let multi = child_with_kind(pg, ast, links, variant, "enum-payload-tail") >= 0
     var part = first_child(links, variant)
@@ -77,17 +82,17 @@ fn enum_payload_types(pg List<int>, ast List<int>, links List<int>, facts List<i
         if (part == first_type || role(pg, ast, part) == "fields") { element = part }
         if (kind(pg, ast, part) == "enum-payload-tail") { element = child_with_kind(pg, ast, links, part, "ann-ty") }
         if (element >= 0) {
-            let lane = facts.get(element)
+            let lane = paged_get(facts, element)
             if (lane == 0) { return 0 }
             if (part == first_type && !multi && type_kind(types, lane) == tuple_kind()) {
                 var item = type_first(types, lane)
                 for (item > 0) {
                     if (!take_step(fuel, deadline)) { return bind_budget() }
-                    parameters.push(type_first(types, item))
+                    paged_push(parameters, type_first(types, item))
                     item = type_second(types, item)
                 }
             } else {
-                parameters.push(lane)
+                paged_push(parameters, lane)
             }
         }
         part = next_sibling(links, part)
@@ -95,19 +100,19 @@ fn enum_payload_types(pg List<int>, ast List<int>, links List<int>, facts List<i
     return 1
 }
 
-pub fn enum_member_type(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, lane int, member int, fuel List<int>, deadline i64) int {
+pub fn enum_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, lane int, member int, fuel List<int>, deadline i64) int {
     let owner = type_first(types, lane)
-    var variants = List<int>.new()
+    var variants = paged_new()
     let indexed = declaration_variants(pg, ast, links, owner, variants, fuel, deadline)
     if (indexed != 0) { return indexed }
     let at = variant_slot(ast, src, declarations, variants, spelling(src, ast, member), fuel, deadline)
     if (at < 0) { return at }
-    let variant = variants.get(at)
-    uses.set(member, variant)
-    var parameters = List<int>.new()
+    let variant = paged_get(variants, at)
+    paged_set(uses, member, variant)
+    var parameters = paged_new()
     let loaded = enum_payload_types(pg, ast, links, facts, types, variant, parameters, fuel, deadline)
     if (loaded <= 0) { return loaded }
-    if (parameters.len() == 0) { return lane }
+    if (paged_len(parameters) == 0) { return lane }
     let sequence = intern_sequence(types, parameters, fuel, deadline)
     if (sequence < 0) { return bind_budget() }
     let signature = intern_type(types, function_kind(), lane, sequence, fuel, deadline)
@@ -127,14 +132,14 @@ fn builtin_pattern(kind_id int, name Str) int {
     return type_pattern_error()
 }
 
-fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, types List<int>, facts List<int>, variants List<int>, covered List<int>, lane int, arm int, pattern int, final_pass bool, state List<int>, errors List<int>, fuel List<int>, deadline i64) int {
-    if (pattern < 0 || state.get(0) != 0) { return fail(errors, arm, type_pattern_error()) }
+fn match_pattern(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, types List<List<int>>, facts List<List<int>>, variants List<List<int>>, covered List<List<int>>, lane int, arm int, pattern int, final_pass bool, state List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    if (pattern < 0 || paged_get(state, 0) != 0) { return fail(errors, arm, type_pattern_error()) }
     let guard = child_with_role(pg, ast, links, arm, "guard")
     let keyword = child_with_role(pg, ast, links, pattern, "kw")
     let literal = child_with_role(pg, ast, links, pattern, "lit")
     var slot = -1
     var payload = 0
-    var parameters = List<int>.new()
+    var parameters = paged_new()
     let name = child_with_role(pg, ast, links, pattern, "pattern")
     var wildcard = false
     if (name >= 0) { wildcard = spelling(src, ast, name) == "_" }
@@ -142,7 +147,7 @@ fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, de
         var form = "else"
         if (keyword >= 0) { form = kind(pg, ast, keyword) }
         if (form == "else") {
-            if (guard < 0) { state.set(0, 1) }
+            if (guard < 0) { paged_set(state, 0, 1) }
         } else {
             if (lane != boolean_type()) { return fail(errors, keyword, type_pattern_error()) }
             if (form == "false-kw") { slot = 0 }
@@ -151,19 +156,19 @@ fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, de
     } else {
         if (literal >= 0) {
             if (lane != integer_type()) { return fail(errors, literal, type_pattern_error()) }
-            var decoded = List<int>.new()
-            decoded.push(0)
+            var decoded = paged_new()
+            paged_push(decoded, 0)
             let negative = child_with_kind(pg, ast, links, pattern, "minus") >= 0
             let status = decode_i32_literal(src, start_of(ast, literal), end_of(ast, literal), negative, decoded, fuel, deadline)
             if (status == bind_budget()) { return fail(errors, literal, status) }
             if (status != integer_type()) { return fail(errors, literal, type_pattern_error()) }
             var index = 0
-            for (index < covered.len()) {
+            for (index < paged_len(covered)) {
                 if (!take_step(fuel, deadline)) { return fail(errors, literal, bind_budget()) }
-                if (covered.get(index) == decoded.get(0)) { return fail(errors, literal, type_pattern_error()) }
+                if (paged_get(covered, index) == paged_get(decoded, 0)) { return fail(errors, literal, type_pattern_error()) }
                 index = index + 1
             }
-            if (guard < 0) { covered.push(decoded.get(0)) }
+            if (guard < 0) { paged_push(covered, paged_get(decoded, 0)) }
         } else {
             if (name < 0) { return fail(errors, pattern, type_pattern_error()) }
             let written = spelling(src, ast, name)
@@ -173,8 +178,8 @@ fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, de
                 let token = child_with_role(pg, ast, links, qualifier, "qual")
                 if (token < 0) { return fail(errors, qualifier, type_pattern_error()) }
                 if (family == nominal_kind()) {
-                    let definition = uses.get(token)
-                    if (definition < 0 || facts.get(definition) != lane) { return fail(errors, token, type_pattern_error()) }
+                    let definition = paged_get(uses, token)
+                    if (definition < 0 || paged_get(facts, definition) != lane) { return fail(errors, token, type_pattern_error()) }
                 } else {
                     let owner = spelling(src, ast, token)
                     let optional = family == option_kind() && owner == "Option"
@@ -185,8 +190,8 @@ fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, de
             if (family == nominal_kind()) {
                 slot = variant_slot(ast, src, declarations, variants, written.clone(), fuel, deadline)
                 if (slot < 0) { return fail(errors, name, slot) }
-                let declaration = variants.get(slot)
-                uses.set(name, declaration)
+                let declaration = paged_get(variants, slot)
+                paged_set(uses, name, declaration)
                 let loaded = enum_payload_types(pg, ast, links, facts, types, declaration, parameters, fuel, deadline)
                 if (loaded < 0) { return fail(errors, pattern, loaded) }
                 if (loaded == 0) {
@@ -205,46 +210,46 @@ fn match_pattern(pg List<int>, ast List<int>, links List<int>, src List<int>, de
     }
     let binding = child_with_role(pg, ast, links, pattern, "payload")
     if (binding >= 0) {
-        if (payload > 0) { parameters.push(payload) }
+        if (payload > 0) { paged_push(parameters, payload) }
         let bound = bind_pattern_payload(pg, ast, links, facts, parameters, binding, state, fuel, deadline)
         if (bound != 0) { return fail(errors, binding, bound) }
     }
     if (guard >= 0 && final_pass) {
         let condition = child_with_role(pg, ast, links, guard, "cond")
-        if (condition < 0 || facts.get(condition) != boolean_type()) { return fail(errors, guard, type_pattern_error()) }
+        if (condition < 0 || paged_get(facts, condition) != boolean_type()) { return fail(errors, guard, type_pattern_error()) }
     }
     if (slot >= 0) {
-        if (covered.get(slot) != 0) { return fail(errors, pattern, type_pattern_error()) }
-        if (guard < 0) { covered.set(slot, 1) }
+        if (paged_get(covered, slot) != 0) { return fail(errors, pattern, type_pattern_error()) }
+        if (guard < 0) { paged_set(covered, slot, 1) }
     }
     return 0
 }
 
-fn bind_pattern_payload(pg List<int>, ast List<int>, links List<int>, facts List<int>, parameters List<int>, binding int, state List<int>, fuel List<int>, deadline i64) int {
-    if (parameters.len() == 0) { return type_pattern_error() }
-    if (facts.get(binding) == 0) {
-        facts.set(binding, parameters.get(0))
-        state.set(1, 1)
+fn bind_pattern_payload(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, parameters List<List<int>>, binding int, state List<List<int>>, fuel List<int>, deadline i64) int {
+    if (paged_len(parameters) == 0) { return type_pattern_error() }
+    if (paged_get(facts, binding) == 0) {
+        paged_set(facts, binding, paged_get(parameters, 0))
+        paged_set(state, 1, 1)
     }
     var tail = first_child(links, binding)
     var index = 1
     for (tail >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (kind(pg, ast, tail) == "arm-binding-tail") {
-            if (index >= parameters.len()) { return type_pattern_error() }
-            if (facts.get(tail) == 0) {
-                facts.set(tail, parameters.get(index))
-                state.set(1, 1)
+            if (index >= paged_len(parameters)) { return type_pattern_error() }
+            if (paged_get(facts, tail) == 0) {
+                paged_set(facts, tail, paged_get(parameters, index))
+                paged_set(state, 1, 1)
             }
             index = index + 1
         }
         tail = next_sibling(links, tail)
     }
-    if (index != parameters.len()) { return type_pattern_error() }
+    if (index != paged_len(parameters)) { return type_pattern_error() }
     return 0
 }
 
-fn match_arm(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, types List<int>, facts List<int>, variants List<int>, covered List<int>, lane int, arm int, final_pass bool, state List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+fn match_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, types List<List<int>>, facts List<List<int>>, variants List<List<int>>, covered List<List<int>>, lane int, arm int, final_pass bool, state List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var head = child_with_role(pg, ast, links, arm, "pat")
     if (kind(pg, ast, arm) == "match-arm") { head = arm }
     let checked = match_pattern(pg, ast, links, src, declarations, uses, types, facts, variants, covered, lane, arm, head, final_pass, state, errors, fuel, deadline)
@@ -265,7 +270,7 @@ fn match_arm(pg List<int>, ast List<int>, links List<int>, src List<int>, declar
     return 0
 }
 
-pub fn match_source_patterns(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, final_pass bool, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn match_source_patterns(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, final_pass bool, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     var changed = 0
     for (row < row_count(ast)) {
@@ -275,11 +280,11 @@ pub fn match_source_patterns(pg List<int>, ast List<int>, links List<int>, src L
         if (form == "is-stmt" || form == "agg-is-stmt" || expression) {
             let operand = child_with_role(pg, ast, links, row, "scrutinee")
             if (operand < 0) { return fail(errors, row, type_pattern_error()) }
-            let lane = facts.get(operand)
+            let lane = paged_get(facts, operand)
             if (lane == 0) {
                 if (final_pass) { return fail(errors, operand, type_pattern_error()) }
             } else {
-                var variants = List<int>.new()
+                var variants = paged_new()
                 let family = type_kind(types, lane)
                 var slots = 2
                 if (lane == integer_type()) { slots = 0 }
@@ -288,21 +293,21 @@ pub fn match_source_patterns(pg List<int>, ast List<int>, links List<int>, src L
                     if (kind(pg, ast, owner) != "enum-item") { return fail(errors, operand, type_pattern_error()) }
                     let indexed = declaration_variants(pg, ast, links, owner, variants, fuel, deadline)
                     if (indexed != 0) { return fail(errors, row, indexed) }
-                    slots = variants.len()
+                    slots = paged_len(variants)
                 } else {
                     let scalar = lane == boolean_type() || lane == integer_type()
                     if (!scalar && family != option_kind() && family != result_kind()) { return fail(errors, operand, type_pattern_error()) }
                 }
-                var covered = List<int>.new()
+                var covered = paged_new()
                 var index = 0
                 for (index < slots) {
                     if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
-                    covered.push(0)
+                    paged_push(covered, 0)
                     index = index + 1
                 }
-                var state = List<int>.new()
-                state.push(0)
-                state.push(0)
+                var state = paged_new()
+                paged_push(state, 0)
+                paged_push(state, 0)
                 var arm_type = 0
                 var missing_arm_type = false
                 var arm = first_child(links, row)
@@ -316,7 +321,7 @@ pub fn match_source_patterns(pg List<int>, ast List<int>, links List<int>, src L
                             let body = child_with_role(pg, ast, links, arm, "rhs")
                             let value = child_with_role(pg, ast, links, body, "expr")
                             if (value < 0) { return fail(errors, arm, type_pattern_error()) }
-                            let answer = facts.get(value)
+                            let answer = paged_get(facts, value)
                             if (answer == 0) {
                                 missing_arm_type = true
                             } else {
@@ -327,16 +332,16 @@ pub fn match_source_patterns(pg List<int>, ast List<int>, links List<int>, src L
                     }
                     arm = next_sibling(links, arm)
                 }
-                if (state.get(1) != 0) { changed = 1 }
-                if (expression && arm_type > 0 && !missing_arm_type && facts.get(row) == 0) {
-                    facts.set(row, arm_type)
+                if (paged_get(state, 1) != 0) { changed = 1 }
+                if (expression && arm_type > 0 && !missing_arm_type && paged_get(facts, row) == 0) {
+                    paged_set(facts, row, arm_type)
                     changed = 1
                 }
-                if (expression && final_pass && state.get(0) == 0) {
+                if (expression && final_pass && paged_get(state, 0) == 0) {
                     if (lane == integer_type()) { return fail(errors, row, type_exhaustive_error()) }
                     index = 0
-                    for (index < covered.len()) {
-                        if (covered.get(index) == 0) { return fail(errors, row, type_exhaustive_error()) }
+                    for (index < paged_len(covered)) {
+                        if (paged_get(covered, index) == 0) { return fail(errors, row, type_exhaustive_error()) }
                         index = index + 1
                     }
                 }

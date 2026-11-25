@@ -26,7 +26,6 @@ use crate::MnError;
 use ace_av_core::platform_io::{
     PlatformOpKind, ERR_ALREADY_RELEASED, ERR_BUDGET, ERR_INVALID_BOUNDS, ERR_INVALID_HANDLE,
     ERR_INVALID_VALUE, ERR_OS_FAILED, ERR_TIMEOUT, ERR_WRONG_ORIGIN, MAX_PLATFORM_CALL_BYTES,
-    MAX_PLATFORM_RUN_BYTES,
 };
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{
@@ -882,6 +881,7 @@ pub(crate) fn emit_sys973_win_bodies(
     state: DataId,
     loc: &LocalIds,
     conv: CallConv,
+    run_bytes_cap: i64,
 ) -> Result<(), MnError> {
     debug_assert_eq!(SYS973_WINDOWS_N_KINDS.len(), 14);
     let ids = declare_sys973_imports(om)?;
@@ -891,8 +891,8 @@ pub(crate) fn emit_sys973_win_bodies(
 
     // ---- F-IO -----------------------------------------------------------
     emit_file_open_w16(om, src, conv)?;
-    emit_file_read_some(om, src, conv)?;
-    emit_file_write_some(om, src, conv)?;
+    emit_file_read_some(om, src, conv, run_bytes_cap)?;
+    emit_file_write_some(om, src, conv, run_bytes_cap)?;
     emit_file_seek(om, src, conv)?;
     emit_file_tell(om, src, conv)?;
     emit_file_hi(om, src, conv)?;
@@ -924,11 +924,11 @@ pub(crate) fn emit_sys973_win_bodies(
     emit_clock_mono_ms(om, src, conv)?;
     emit_clock_hi(om, src, conv)?;
     emit_sleep_ms(om, src, conv)?;
-    emit_rand_fill(om, src, conv)?;
+    emit_rand_fill(om, src, conv, run_bytes_cap)?;
 
     // ---- F-PROC ---------------------------------------------------------
     emit_proc_spawn_w16(om, src, conv)?;
-    emit_proc_pipe_read(om, src, conv)?;
+    emit_proc_pipe_read(om, src, conv, run_bytes_cap)?;
     emit_proc_wait(om, src, conv)?;
     emit_proc_release(om, src, conv)?;
     emit_proc_exit(om, src, conv)?;
@@ -1138,7 +1138,12 @@ fn emit_read_call(
     clamped
 }
 
-fn emit_file_read_some(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<(), MnError> {
+fn emit_file_read_some(
+    om: &mut ObjModule,
+    src: Src<'_>,
+    conv: CallConv,
+    run_bytes_cap: i64,
+) -> Result<(), MnError> {
     emit_body(
         om,
         PlatformOpKind::FileReadSome,
@@ -1178,11 +1183,9 @@ fn emit_file_read_some(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Resu
             let rt = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
             let _t64 = fb.ins().iadd(rt, len64);
 
-            let over_run = fb.ins().icmp_imm(
-                IntCC::SignedGreaterThan,
-                _t64,
-                MAX_PLATFORM_RUN_BYTES as i64,
-            );
+            let over_run = fb
+                .ins()
+                .icmp_imm(IntCC::SignedGreaterThan, _t64, run_bytes_cap);
             let (b1, k1) = branch2(fb, over_run);
             fb.switch_to_block(b1);
             ret_code(fb, ERR_BUDGET);
@@ -1195,7 +1198,12 @@ fn emit_file_read_some(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Resu
     )
 }
 
-fn emit_file_write_some(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<(), MnError> {
+fn emit_file_write_some(
+    om: &mut ObjModule,
+    src: Src<'_>,
+    conv: CallConv,
+    run_bytes_cap: i64,
+) -> Result<(), MnError> {
     emit_body(
         om,
         PlatformOpKind::FileWriteSome,
@@ -1235,11 +1243,9 @@ fn emit_file_write_some(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Res
             let wt = fb.ins().load(types::I64, flags, st, H_WRITTEN_TOTAL);
             let _t66 = fb.ins().iadd(wt, len64);
 
-            let over_run = fb.ins().icmp_imm(
-                IntCC::SignedGreaterThan,
-                _t66,
-                MAX_PLATFORM_RUN_BYTES as i64,
-            );
+            let over_run = fb
+                .ins()
+                .icmp_imm(IntCC::SignedGreaterThan, _t66, run_bytes_cap);
             let (b1, k1) = branch2(fb, over_run);
             fb.switch_to_block(b1);
             ret_code(fb, ERR_BUDGET);
@@ -2401,7 +2407,12 @@ fn emit_sleep_ms(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<(),
     )
 }
 
-fn emit_rand_fill(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<(), MnError> {
+fn emit_rand_fill(
+    om: &mut ObjModule,
+    src: Src<'_>,
+    conv: CallConv,
+    run_bytes_cap: i64,
+) -> Result<(), MnError> {
     emit_body(
         om,
         PlatformOpKind::RandFill,
@@ -2437,11 +2448,9 @@ fn emit_rand_fill(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<()
             let rt = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
             let _t194 = fb.ins().iadd(rt, len64);
 
-            let over_run = fb.ins().icmp_imm(
-                IntCC::SignedGreaterThan,
-                _t194,
-                MAX_PLATFORM_RUN_BYTES as i64,
-            );
+            let over_run = fb
+                .ins()
+                .icmp_imm(IntCC::SignedGreaterThan, _t194, run_bytes_cap);
             let (b1, k1) = branch2(fb, over_run);
             fb.switch_to_block(b1);
             ret_code(fb, ERR_BUDGET);
@@ -2738,7 +2747,12 @@ fn emit_proc_spawn_w16(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Resu
     )
 }
 
-fn emit_proc_pipe_read(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Result<(), MnError> {
+fn emit_proc_pipe_read(
+    om: &mut ObjModule,
+    src: Src<'_>,
+    conv: CallConv,
+    run_bytes_cap: i64,
+) -> Result<(), MnError> {
     emit_body(
         om,
         PlatformOpKind::ProcPipeRead,
@@ -2861,11 +2875,9 @@ fn emit_proc_pipe_read(om: &mut ObjModule, src: Src<'_>, conv: CallConv) -> Resu
             let rt = fb.ins().load(types::I64, flags, st, H_READ_TOTAL);
             let _t263 = fb.ins().iadd(rt, want64);
 
-            let over_run = fb.ins().icmp_imm(
-                IntCC::SignedGreaterThan,
-                _t263,
-                MAX_PLATFORM_RUN_BYTES as i64,
-            );
+            let over_run = fb
+                .ins()
+                .icmp_imm(IntCC::SignedGreaterThan, _t263, run_bytes_cap);
             let (br, kr) = branch2(fb, over_run);
             fb.switch_to_block(br);
             ret_code(fb, ERR_BUDGET);

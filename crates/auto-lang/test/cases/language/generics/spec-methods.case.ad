@@ -44,6 +44,21 @@ exit: 0
 value:42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
 ## Case: generic-spec-default
 id: "av.parity.1088.generic-spec-default"
 tags: ["av-language-parity", "plan-1088"]
@@ -301,6 +316,21 @@ exit: 0
 
 ```text
 value:42
+```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
 ```
 
 ## Case: const-out-of-range
@@ -712,6 +742,21 @@ exit: 0
 value:42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
 ## Case: explicit-type-value-order
 id: "av.parity.1088.explicit-type-value-order"
 tags: ["av-language-parity", "plan-1088"]
@@ -742,6 +787,21 @@ exit: 0
 
 ```text
 value:42
+```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
 ```
 
 ## Case: explicit-type-forwarding

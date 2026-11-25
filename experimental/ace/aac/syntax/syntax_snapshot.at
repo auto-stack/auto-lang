@@ -13,6 +13,11 @@
 // (revision counter); the SnapshotId is PURE CONTENT — same text same id,
 // edit changes it, undo restores it.
 
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.digest.blake3_hex_bytes
 use std.bytes.utf8_len
 use std.bytes.byte_of
@@ -81,11 +86,11 @@ fn push_frame_start(dst List<int>, family Str) int {
     return 0
 }
 
-fn page_bytes(snap List<int>, lo int, hi int) List<int> {
+fn page_bytes(snap List<List<int>>, lo int, hi int) List<int> {
     var out = List<int>.new()
     var i = lo
     for (i < hi) {
-        out.push(snap.get(i))
+        out.push(paged_get(snap, i))
         i = i + 1
     }
     return out
@@ -94,7 +99,7 @@ fn page_bytes(snap List<int>, lo int, hi int) List<int> {
 /// Content SnapshotId (hex) over the virtual page directory. `len` is the
 /// LOGICAL length (the physical list may carry a garbage tail after
 /// deletion edits — lists on this lane have no pop).
-pub fn snapshot_id(snap List<int>, len int) Str {
+pub fn snapshot_id(snap List<List<int>>, len int) Str {
     let pc = page_count(len)
     if (pc == 0) {
         return ""
@@ -121,7 +126,7 @@ pub fn snapshot_id(snap List<int>, len int) Str {
     return blake3_hex_bytes(pre)
 }
 
-fn is_scalar_boundary_len(snap List<int>, len int, off int) bool {
+fn is_scalar_boundary_len(snap List<List<int>>, len int, off int) bool {
     if (off == 0) {
         return true
     }
@@ -131,7 +136,7 @@ fn is_scalar_boundary_len(snap List<int>, len int, off int) bool {
         }
         return false
     }
-    let b = snap.get(off)
+    let b = paged_get(snap, off)
     // continuation bytes are 0b10xxxxxx (0x80..0xBF)
     if (b >= 128 && b < 192) {
         return false
@@ -142,7 +147,7 @@ fn is_scalar_boundary_len(snap List<int>, len int, off int) bool {
 /// Apply one edit [start, end) -> insert (transactional). Returns 0 ok or
 /// a refusal code; on ok `out_len`[0] receives the NEW LOGICAL length. On
 /// refusal the logical content is untouched.
-pub fn apply_edit(snap List<int>, cur_len int, start int, end int, insert Str, out_len List<int>) int {
+pub fn apply_edit(snap List<List<int>>, cur_len int, start int, end int, insert Str, out_len List<List<int>>) int {
     if (end < start) {
         return eedit_bounds()
     }
@@ -156,14 +161,14 @@ pub fn apply_edit(snap List<int>, cur_len int, start int, end int, insert Str, o
         return eedit_boundary()
     }
     // splice
-    var ib = List<int>.new()
+    var ib = paged_new()
     var i = 0
     for (i < insert.len()) {
         let c = insert.char_at(i).to_codepoint()
         let n = utf8_len(c)
         var k = 0
         for (k < n) {
-            ib.push(byte_of(c, k))
+            paged_push(ib, byte_of(c, k))
             k = k + 1
         }
         i = i + 1
@@ -171,31 +176,31 @@ pub fn apply_edit(snap List<int>, cur_len int, start int, end int, insert Str, o
     // Build the new byte vector first (an in-place forward splice would
     // overwrite its own source when the insert grows the span), then write
     // back; the physical tail keeps garbage beyond the new logical length.
-    var out = List<int>.new()
+    var out = paged_new()
     i = 0
     for (i < start) {
-        out.push(snap.get(i))
+        paged_push(out, paged_get(snap, i))
         i = i + 1
     }
     i = 0
-    for (i < ib.len()) {
-        out.push(ib.get(i))
+    for (i < paged_len(ib)) {
+        paged_push(out, paged_get(ib, i))
         i = i + 1
     }
     i = end
     for (i < cur_len) {
-        out.push(snap.get(i))
+        paged_push(out, paged_get(snap, i))
         i = i + 1
     }
     i = 0
-    for (i < out.len()) {
-        if (i == snap.len()) {
-            snap.push(out.get(i))
+    for (i < paged_len(out)) {
+        if (i == paged_len(snap)) {
+            paged_push(snap, paged_get(out, i))
         } else {
-            snap.set(i, out.get(i))
+            paged_set(snap, i, paged_get(out, i))
         }
         i = i + 1
     }
-    out_len.set(0, out.len())
+    paged_set(out_len, 0, paged_len(out))
     return eedit_ok()
 }

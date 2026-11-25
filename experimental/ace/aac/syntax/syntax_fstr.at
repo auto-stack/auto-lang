@@ -1,8 +1,14 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.syntax_cst.decl_origin
 use app.syntax_cst.flag_generated
 
 pub fn fstr_default() int { return 1 }
 pub fn fstr_scheduler() int { return 2 }
+pub fn format_text_flag() int { return 16 }
 
 fn ident_start(c int) bool {
     return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
@@ -12,19 +18,19 @@ fn ident_continue(c int) bool {
     return ident_start(c) || (c >= 48 && c <= 57)
 }
 
-fn ident_end(src List<int>, start int, limit int) int {
+fn ident_end(src List<List<int>>, start int, limit int) int {
     var end = start
-    for (end < limit && ident_continue(src.get(end))) {
+    for (end < limit && ident_continue(paged_get(src, end))) {
         end = end + 1
     }
     return end
 }
 
-fn plain_quote_end(src List<int>, start int, limit int) int {
-    let quote = src.get(start)
+fn plain_quote_end(src List<List<int>>, start int, limit int) int {
+    let quote = paged_get(src, start)
     var at = start + 1
     for (at < limit) {
-        let c = src.get(at)
+        let c = paged_get(src, at)
         at = at + 1
         if (c == quote) { return at }
         if (c == 92 && at < limit) { at = at + 1 }
@@ -32,12 +38,12 @@ fn plain_quote_end(src List<int>, start int, limit int) int {
     return -1
 }
 
-fn block_comment_end(src List<int>, start int, limit int) int {
+fn block_comment_end(src List<List<int>>, start int, limit int) int {
     var depth = 1
     var at = start + 2
     for (at + 1 < limit) {
-        let c = src.get(at)
-        let next = src.get(at + 1)
+        let c = paged_get(src, at)
+        let next = paged_get(src, at + 1)
         if (c == 42 && next == 47) {
             depth = depth - 1
             if (depth == 0) { return at + 2 }
@@ -52,15 +58,15 @@ fn block_comment_end(src List<int>, start int, limit int) int {
     return -1
 }
 
-fn ordinary_end(src List<int>, at int, limit int) int {
-    let c = src.get(at)
+fn ordinary_end(src List<List<int>>, at int, limit int) int {
+    let c = paged_get(src, at)
     if (c == 34 || c == 39) { return plain_quote_end(src, at, limit) }
-    if (c == 47 && at + 1 < limit && src.get(at + 1) == 47) {
+    if (c == 47 && at + 1 < limit && paged_get(src, at + 1) == 47) {
         var end = at + 2
-        for (end < limit && src.get(end) != 10) { end = end + 1 }
+        for (end < limit && paged_get(src, end) != 10) { end = end + 1 }
         return end
     }
-    if (c == 47 && at + 1 < limit && src.get(at + 1) == 42) {
+    if (c == 47 && at + 1 < limit && paged_get(src, at + 1) == 42) {
         return block_comment_end(src, at, limit)
     }
     return at + 1
@@ -69,29 +75,29 @@ fn ordinary_end(src List<int>, at int, limit int) int {
 // Ordered interval rows [virtual_start, virtual_end, raw_start, raw_end].
 // Copied intervals retain their exact displacement. A generated interval
 // between copies owns the raw delimiters it replaces.
-fn map_range(map List<int>, vlo int, vhi int, rlo int, rhi int) int {
-    map.push(vlo)
-    map.push(vhi)
-    map.push(rlo)
-    map.push(rhi)
+fn map_range(map List<List<int>>, vlo int, vhi int, rlo int, rhi int) int {
+    paged_push(map, vlo)
+    paged_push(map, vhi)
+    paged_push(map, rlo)
+    paged_push(map, rhi)
     return 0
 }
 
 // The existing backend collection capacity also applies to these lists.
-fn format_room(out List<int>, map List<int>, slots int, bytes int, entries int) bool {
-    return bytes + entries <= slots - out.len() - map.len() && bytes <= 65536 - out.len() && entries <= 65536 - map.len()
+fn format_room(out List<List<int>>, map List<List<int>>, slots int, bytes int, entries int) bool {
+    return bytes + entries <= slots - paged_len(out) - paged_len(map) && bytes <= 65536 - paged_len(out) && entries <= 65536 - paged_len(map)
 }
 
 pub fn format_resource() int { return -2147483646 }
 
-fn copy_bytes(src List<int>, lo int, hi int, out List<int>, map List<int>, slots int) bool {
+fn copy_bytes(src List<List<int>>, lo int, hi int, out List<List<int>>, map List<List<int>>, slots int) bool {
     var vlo = 0
     var rlo = 0
-    if (map.len() > 0) {
-        vlo = map.get(map.len() - 3)
-        rlo = map.get(map.len() - 1)
+    if (paged_len(map) > 0) {
+        vlo = paged_get(map, paged_len(map) - 3)
+        rlo = paged_get(map, paged_len(map) - 1)
     }
-    let start = out.len()
+    let start = paged_len(out)
     var entries = 0
     if (start != vlo || lo != rlo) { entries = entries + 4 }
     if (hi > lo) { entries = entries + 4 }
@@ -101,40 +107,40 @@ fn copy_bytes(src List<int>, lo int, hi int, out List<int>, map List<int>, slots
     }
     var at = lo
     for (at < hi) {
-        out.push(src.get(at))
+        paged_push(out, paged_get(src, at))
         at = at + 1
     }
     if (at > lo) {
-        map_range(map, start, out.len(), lo, hi)
+        map_range(map, start, paged_len(out), lo, hi)
     }
     return true
 }
 
-fn push_call_open(out List<int>) int {
-    out.push(95)
-    out.push(95)
-    out.push(102)
-    out.push(115)
-    out.push(116)
-    out.push(114)
-    out.push(40)
+fn push_call_open(out List<List<int>>) int {
+    paged_push(out, 95)
+    paged_push(out, 95)
+    paged_push(out, 102)
+    paged_push(out, 115)
+    paged_push(out, 116)
+    paged_push(out, 114)
+    paged_push(out, 40)
     return 0
 }
 
-fn separate_part(out List<int>, map List<int>, slots int, parts int) bool {
+fn separate_part(out List<List<int>>, map List<List<int>>, slots int, parts int) bool {
     if (parts > 0) {
         if (!format_room(out, map, slots, 2, 0)) { return false }
-        out.push(44)
-        out.push(32)
+        paged_push(out, 44)
+        paged_push(out, 32)
     }
     return true
 }
 
-fn brace_end(src List<int>, at int, limit int) int {
+fn brace_end(src List<List<int>>, at int, limit int) int {
     var i = at
     var depth = 1
     for (i < limit) {
-        let c = src.get(i)
+        let c = paged_get(src, i)
         if (c == 34) { return -i - 1 }
         if (c == 123) { depth = depth + 1 }
         if (c == 125) {
@@ -146,42 +152,46 @@ fn brace_end(src List<int>, at int, limit int) int {
     return -limit - 1
 }
 
-fn emit_text(src List<int>, start int, end int, out List<int>, map List<int>, slots int) bool {
-    if (!format_room(out, map, slots, 1, 0)) { return false }
-    out.push(34)
+fn emit_text(src List<List<int>>, start int, end int, out List<List<int>>, map List<List<int>>, slots int, fragments List<List<int>>, capture bool) bool {
+    var available = slots - paged_len(fragments)
+    if (capture) { available = available - 4 }
+    if (!format_room(out, map, available, 1, 0)) { return false }
+    let virtual_start = paged_len(out)
+    paged_push(out, 34)
     var copy_from = start
     var at = start
     for (at + 1 < end) {
-        if (src.get(at) == 92) {
-            if (src.get(at + 1) == 36) {
-                if (!copy_bytes(src, copy_from, at, out, map, slots) || !format_room(out, map, slots, 1, 0)) { return false }
-                out.push(92)
+        if (paged_get(src, at) == 92) {
+            if (paged_get(src, at + 1) == 36) {
+                if (!copy_bytes(src, copy_from, at, out, map, available) || !format_room(out, map, available, 1, 0)) { return false }
+                paged_push(out, 92)
                 copy_from = at
             }
             at = at + 1
         }
         at = at + 1
     }
-    if (!copy_bytes(src, copy_from, end, out, map, slots) || !format_room(out, map, slots, 1, 0)) { return false }
-    out.push(34)
+    if (!copy_bytes(src, copy_from, end, out, map, available) || !format_room(out, map, available, 1, 0)) { return false }
+    paged_push(out, 34)
+    if (capture) { map_range(fragments, virtual_start, paged_len(out), start, end) }
     return true
 }
 
 // Return the first raw byte after the literal, or -(first bad byte + 1).
-fn emit_format(src List<int>, start int, limit int, mode int, out List<int>, map List<int>, slots int) int {
-    if (!format_room(out, map, slots, 7, 0)) { return format_resource() }
+fn emit_format(src List<List<int>>, start int, limit int, mode int, out List<List<int>>, map List<List<int>>, slots int, fragments List<List<int>>, capture bool) int {
+    if (!format_room(out, map, slots - paged_len(fragments), 7, 0)) { return format_resource() }
     push_call_open(out)
     var text = start + 2
     var at = text
     var parts = 0
     for (at < limit) {
-        let c = src.get(at)
+        let c = paged_get(src, at)
         if (c == 34) {
             if (text < at || parts == 0) {
-                if (!separate_part(out, map, slots, parts) || !emit_text(src, text, at, out, map, slots)) { return format_resource() }
+                if (!separate_part(out, map, slots - paged_len(fragments), parts) || !emit_text(src, text, at, out, map, slots, fragments, capture)) { return format_resource() }
             }
-            if (!format_room(out, map, slots, 1, 0)) { return format_resource() }
-            out.push(41)
+            if (!format_room(out, map, slots - paged_len(fragments), 1, 0)) { return format_resource() }
+            paged_push(out, 41)
             return at + 1
         }
         if (c == 92) {
@@ -191,7 +201,7 @@ fn emit_format(src List<int>, start int, limit int, mode int, out List<int>, map
             var end = -1
             var after = -1
             if (at + 1 < limit) {
-                let next = src.get(at + 1)
+                let next = paged_get(src, at + 1)
                 if (c == 36 && ident_start(next)) {
                     expr = at + 1
                     end = ident_end(src, expr, limit)
@@ -205,7 +215,7 @@ fn emit_format(src List<int>, start int, limit int, mode int, out List<int>, map
                 }
                 if (mode == fstr_scheduler() && c == 123 && ident_start(next)) {
                     let stop = ident_end(src, at + 1, limit)
-                    if (stop < limit && src.get(stop) == 125) {
+                    if (stop < limit && paged_get(src, stop) == 125) {
                         expr = at + 1
                         end = stop
                         after = stop + 1
@@ -214,16 +224,17 @@ fn emit_format(src List<int>, start int, limit int, mode int, out List<int>, map
             }
             if (expr >= 0) {
                 if (text < at) {
-                    if (!separate_part(out, map, slots, parts) || !emit_text(src, text, at, out, map, slots)) { return format_resource() }
+                    if (!separate_part(out, map, slots - paged_len(fragments), parts) || !emit_text(src, text, at, out, map, slots, fragments, capture)) { return format_resource() }
                     parts = parts + 1
                 }
-                if (!separate_part(out, map, slots, parts) || !copy_bytes(src, expr, end, out, map, slots)) { return format_resource() }
+                let available = slots - paged_len(fragments)
+                if (!separate_part(out, map, available, parts) || !copy_bytes(src, expr, end, out, map, available)) { return format_resource() }
                 parts = parts + 1
                 text = after
                 at = after
             } else {
                 if (c == 36 && text < at) {
-                    if (!separate_part(out, map, slots, parts) || !emit_text(src, text, at, out, map, slots)) { return format_resource() }
+                    if (!separate_part(out, map, slots - paged_len(fragments), parts) || !emit_text(src, text, at, out, map, slots, fragments, capture)) { return format_resource() }
                     parts = parts + 1
                     text = at
                 }
@@ -237,25 +248,33 @@ fn emit_format(src List<int>, start int, limit int, mode int, out List<int>, map
 // Out is filled only if the source contains an authored format string.
 // Format rows are [virtual_start, virtual_end, raw_start, raw_end]. They
 // mark generated names and disallow checkpoints inside a literal.
-pub fn normalize_formats(src List<int>, limit int, mode int, work int, out List<int>, map List<int>, marks List<int>) int {
+pub fn normalize_formats(src List<List<int>>, limit int, mode int, work int, out List<List<int>>, map List<List<int>>, marks List<List<int>>) int {
     return normalize_format_window(src, limit, mode, work, false, out, map, marks)
 }
 
 pub fn format_open_boundary() int { return -2147483647 }
 
-pub fn normalize_format_window(src List<int>, limit int, mode int, work int, must_close bool, out List<int>, map List<int>, marks List<int>) int {
+pub fn normalize_format_window(src List<List<int>>, limit int, mode int, work int, must_close bool, out List<List<int>>, map List<List<int>>, marks List<List<int>>) int {
+    return normalize_window(src, limit, mode, work, must_close, out, map, marks, paged_new(), false)
+}
+
+pub fn normalize_semantic_formats(src List<List<int>>, limit int, mode int, work int, out List<List<int>>, map List<List<int>>, marks List<List<int>>, fragments List<List<int>>) int {
+    return normalize_window(src, limit, mode, work, false, out, map, marks, fragments, true)
+}
+
+fn normalize_window(src List<List<int>>, limit int, mode int, work int, must_close bool, out List<List<int>>, map List<List<int>>, marks List<List<int>>, fragments List<List<int>>, capture bool) int {
     if (mode == 0) { return 0 }
     var copy_from = 0
     var at = 0
     for (at < limit) {
-        let c = src.get(at)
-        if (c == 102 && at + 1 < limit && src.get(at + 1) == 34 && (at == 0 || !ident_continue(src.get(at - 1)))) {
-            let slots = work / 4 - marks.len() - 4
-            if (marks.len() > 65532 || !copy_bytes(src, copy_from, at, out, map, slots)) { return format_resource() }
-            let virtual_start = out.len()
-            let end = emit_format(src, at, limit, mode, out, map, slots)
+        let c = paged_get(src, at)
+        if (c == 102 && at + 1 < limit && paged_get(src, at + 1) == 34 && (at == 0 || !ident_continue(paged_get(src, at - 1)))) {
+            let slots = work / 4 - paged_len(marks) - 4
+            if (paged_len(marks) > 65532 || !copy_bytes(src, copy_from, at, out, map, slots - paged_len(fragments))) { return format_resource() }
+            let virtual_start = paged_len(out)
+            let end = emit_format(src, at, limit, mode, out, map, slots, fragments, capture)
             if (end < 0) { return end }
-            map_range(marks, virtual_start, out.len(), at, end)
+            map_range(marks, virtual_start, paged_len(out), at, end)
             copy_from = end
             at = end
         } else {
@@ -266,69 +285,101 @@ pub fn normalize_format_window(src List<int>, limit int, mode int, work int, mus
             }
         }
     }
-    if (marks.len() == 0) { return 0 }
-    if (!copy_bytes(src, copy_from, limit, out, map, work / 4 - marks.len())) { return format_resource() }
+    if (paged_len(marks) == 0) { return 0 }
+    if (!copy_bytes(src, copy_from, limit, out, map, work / 4 - paged_len(marks) - paged_len(fragments))) { return format_resource() }
     return 1
 }
 
 // Adjacent intervals agree at each shared boundary. For synthesised text,
 // intermediate boundaries are zero-width at the raw delimiters' start.
-pub fn raw_offset(map List<int>, offset int) int {
+pub fn raw_offset(map List<List<int>>, offset int) int {
     var lo = 0
-    var hi = map.len() / 4 - 1
+    var hi = paged_len(map) / 4 - 1
     for (lo < hi) {
         let mid = lo + (hi - lo) / 2
-        if (map.get(mid * 4 + 1) < offset) { lo = mid + 1 } else { hi = mid }
+        if (paged_get(map, mid * 4 + 1) < offset) { lo = mid + 1 } else { hi = mid }
     }
     let row = lo * 4
-    let ve = map.get(row + 1)
-    let rs = map.get(row + 2)
-    let re = map.get(row + 3)
+    let ve = paged_get(map, row + 1)
+    let rs = paged_get(map, row + 2)
+    let re = paged_get(map, row + 3)
     if (offset >= ve) { return re }
-    let vs = map.get(row)
+    let vs = paged_get(map, row)
     if (ve - vs == re - rs) { return rs + offset - vs }
     return rs
 }
 
-fn generated_name(marks List<int>, start int, end int) bool {
-    if (end - start != 6) { return false }
+fn range_at(marks List<List<int>>, start int) int {
     var lo = 0
-    let count = marks.len() / 4
+    let count = paged_len(marks) / 4
     var hi = count
     for (lo < hi) {
         let mid = lo + (hi - lo) / 2
-        if (marks.get(mid * 4) < start) { lo = mid + 1 } else { hi = mid }
+        if (paged_get(marks, mid * 4) < start) { lo = mid + 1 } else { hi = mid }
     }
-    return lo < count && marks.get(lo * 4) == start
+    if (lo < count && paged_get(marks, lo * 4) == start) { return lo * 4 }
+    return -1
 }
 
-pub fn remap_format_tree(map List<int>, marks List<int>, nodes List<int>, decls List<int>, diags List<int>) int {
+pub fn remap_format_tree(map List<List<int>>, marks List<List<int>>, nodes List<List<int>>, decls List<List<int>>, diags List<List<int>>) int {
+    return remap_format_nodes(map, marks, nodes, decls, diags, paged_new(), paged_new())
+}
+
+pub fn remap_format_nodes(map List<List<int>>, marks List<List<int>>, nodes List<List<int>>, decls List<List<int>>, diags List<List<int>>, fragments List<List<int>>, captures List<List<int>>) int {
     var at = 0
-    for (at < nodes.len()) {
-        let ordinal = nodes.get(at + 7)
+    for (at < paged_len(nodes)) {
+        let ordinal = paged_get(nodes, at + 7)
         var base = 0
         if (ordinal > 0) { base = decl_origin(decls, ordinal - 1) }
-        let start = base + nodes.get(at + 1)
-        let end = start + nodes.get(at + 2)
+        let start = base + paged_get(nodes, at + 1)
+        let end = start + paged_get(nodes, at + 2)
         let raw_start = raw_offset(map, start)
         let raw_end = raw_offset(map, end)
-        nodes.set(at + 1, raw_start - raw_offset(map, base))
-        nodes.set(at + 2, raw_end - raw_start)
-        if (nodes.get(at + 4) == 0 && generated_name(marks, start, end)) {
-            nodes.set(at + 6, nodes.get(at + 6) | flag_generated())
+        paged_set(nodes, at + 1, raw_start - raw_offset(map, base))
+        paged_set(nodes, at + 2, raw_end - raw_start)
+        if (paged_get(nodes, at + 4) == 0) {
+            if (end - start == 6 && range_at(marks, start) >= 0) {
+                paged_set(nodes, at + 6, paged_get(nodes, at + 6) | flag_generated())
+            }
+            if (paged_len(fragments) > 0) {
+                let fragment = range_at(fragments, start)
+                if (fragment >= 0 && paged_get(fragments, fragment + 1) == end) {
+                    paged_push(captures, at)
+                    paged_push(captures, paged_get(fragments, fragment + 2))
+                    paged_push(captures, paged_get(fragments, fragment + 3))
+                }
+            }
         }
         at = at + 8
     }
     at = 0
-    for (at < decls.len()) {
-        decls.set(at, raw_offset(map, decls.get(at)))
+    for (at < paged_len(decls)) {
+        paged_set(decls, at, raw_offset(map, paged_get(decls, at)))
         at = at + 3
     }
     at = 0
-    for (at < diags.len()) {
-        diags.set(at + 1, raw_offset(map, diags.get(at + 1)))
-        diags.set(at + 2, raw_offset(map, diags.get(at + 2)))
+    for (at < paged_len(diags)) {
+        paged_set(diags, at + 1, raw_offset(map, paged_get(diags, at + 1)))
+        paged_set(diags, at + 2, raw_offset(map, paged_get(diags, at + 2)))
         at = at + 4
+    }
+    return 0
+}
+
+// The lossless CST covers the format delimiters. Use the authored body ranges
+// for semantic projection after losslessness has been checked.
+pub fn project_format_text(nodes List<List<int>>, decls List<List<int>>, captures List<List<int>>) int {
+    var at = 0
+    for (at < paged_len(captures)) {
+        let node = paged_get(captures, at)
+        let ordinal = paged_get(nodes, node + 7)
+        var base = 0
+        if (ordinal > 0) { base = decl_origin(decls, ordinal - 1) }
+        let start = paged_get(captures, at + 1)
+        paged_set(nodes, node + 1, start - base)
+        paged_set(nodes, node + 2, paged_get(captures, at + 2) - start)
+        paged_set(nodes, node + 6, paged_get(nodes, node + 6) | format_text_flag())
+        at = at + 3
     }
     return 0
 }

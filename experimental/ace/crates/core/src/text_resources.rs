@@ -375,9 +375,8 @@ struct ExprScan {
     moves: Vec<(hir::ExprId, Span)>,
     /// maybe-executed moves (short-circuit RHS under unknown polarity)
     conditional_moves: Vec<(hir::ExprId, Span)>,
-    /// Call nodes with their bindings (param index -> moved flag), for
-    /// mode validation and mut-aliasing checks.
-    call_moves: Vec<(hir::ExprId, Vec<(u32, bool)>, Span)>,
+    /// Call nodes for mode validation and mut-aliasing checks.
+    calls: Vec<(hir::ExprId, Span)>,
     /// PLAN-782 wrapper moves: `Move { ReadLocal }` nodes (definitely
     /// executed) — the combination domain's transfer marker in
     /// let/assign/return/argument positions (CallBinding.moved is
@@ -490,9 +489,7 @@ fn scan_expr(m: &hir::Module, body: &hir::Body, root: hir::ExprId) -> ExprScan {
                         }
                     }
                 }
-                let mut bm = Vec::new();
                 for b in bindings {
-                    bm.push((b.param, b.moved));
                     if b.moved && mode == Mode::Normal && (b.arg as usize) < eval_args.len() {
                         scan.moves.push((eval_args[b.arg as usize], e.span));
                     } else if b.moved
@@ -503,7 +500,7 @@ fn scan_expr(m: &hir::Module, body: &hir::Body, root: hir::ExprId) -> ExprScan {
                             .push((eval_args[b.arg as usize], e.span));
                     }
                 }
-                scan.call_moves.push((id, bm, e.span));
+                scan.calls.push((id, e.span));
                 for a in eval_args.iter().rev() {
                     stack.push((*a, mode));
                 }
@@ -1398,8 +1395,12 @@ impl<'a> ResourceWalk<'a> {
         }
         // Callee-side mode check: each moved binding must target a
         // parameter declared `move Str` in the callee's body.
-        for (callid, bindings, span) in &scan.call_moves {
-            let hir::ExprKind::Call { callee, .. } = &self.body.exprs[callid.0 as usize].kind
+        for (callid, span) in &scan.calls {
+            let hir::ExprKind::Call {
+                callee,
+                eval_args,
+                bindings,
+            } = &self.body.exprs[callid.0 as usize].kind
             else {
                 continue;
             };
@@ -1417,27 +1418,18 @@ impl<'a> ResourceWalk<'a> {
                 Some(hir::TypeKind::Function(sig)) => sig,
                 _ => continue,
             };
-            for (param_idx, is_moved) in bindings {
+            for binding in bindings {
+                let param_idx = binding.param;
                 // PLAN-782: the marker may also be a `Move` wrapper on the
                 // argument itself (CallBinding.moved is domain-forbidden in
                 // the combination profile; the wrapper IS the marker).
-                let hir::ExprKind::Call { eval_args: ea, .. } =
-                    &self.body.exprs[callid.0 as usize].kind
-                else {
-                    continue;
-                };
-                let wrapper_marked = bindings
-                    .iter()
-                    .find(|b| b.0 == *param_idx)
-                    .and_then(|b| ea.get(b.1 as usize))
-                    .map(|a| {
-                        matches!(
-                            self.body.exprs.get(a.0 as usize).map(|e| &e.kind),
-                            Some(hir::ExprKind::Move { .. })
-                        )
-                    })
-                    .unwrap_or(false);
-                let has_marker = *is_moved || wrapper_marked;
+                let wrapper_marked = eval_args.get(binding.arg as usize).is_some_and(|a| {
+                    matches!(
+                        self.body.exprs.get(a.0 as usize).map(|e| &e.kind),
+                        Some(hir::ExprKind::Move { .. })
+                    )
+                });
+                let has_marker = binding.moved || wrapper_marked;
                 let is_owning_type = |u: &hir::TypeUse| match u {
                     hir::TypeUse::Builtin(hir::BuiltinType::StrOwned) => true,
                     // the source adapter emits named text types (t_Str) and
@@ -1454,12 +1446,12 @@ impl<'a> ResourceWalk<'a> {
                 };
                 let param_is_move = sig_text
                     .params
-                    .get(*param_idx as usize)
+                    .get(param_idx as usize)
                     .map(|p| is_owning_type(p))
                     .unwrap_or(false)
                     && callee_body.locals.iter().any(|l| {
                         l.role == hir::LocalRole::Param
-                            && l.index == Some(*param_idx)
+                            && l.index == Some(param_idx)
                             && l.param_mode == hir::ParamMode::MoveOwn
                     });
                 if has_marker && !param_is_move {
@@ -1494,20 +1486,12 @@ impl<'a> ResourceWalk<'a> {
             // constrained slots from its own view/mut parameters re-exports
             // the pair as ITS signature constraint, so no call boundary can
             // re-form a same-source mut/view pair one level up.
-            let hir::ExprKind::Call {
-                eval_args,
-                bindings: call_bindings,
-                ..
-            } = &self.body.exprs[callid.0 as usize].kind
-            else {
-                continue;
-            };
             let pairs = self.excl.get(&(self.mi, cb.0)).cloned().unwrap_or_default();
             if pairs.is_empty() {
                 continue;
             }
             let mut reaches: Vec<(u32, BTreeSet<u32>)> = Vec::new();
-            for b in call_bindings {
+            for b in bindings {
                 if (b.arg as usize) >= eval_args.len() {
                     continue;
                 }

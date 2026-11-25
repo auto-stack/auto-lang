@@ -481,12 +481,21 @@ fn verify_owned_function_impl(
         .iter()
         .filter(|s| matches!(m.types.get(s.ty as usize), Some(MirType::Record(_))))
         .count();
+    let place_count = f
+        .slots
+        .iter()
+        .filter(|s| matches!(m.types.get(s.ty as usize), Some(MirType::Place(_))))
+        .count();
     let mut field_roots = vec![false; n];
+    let mut variant_roots = vec![false; n];
     for instr in f.blocks.iter().flat_map(|block| &block.instrs) {
-        if let MirInstr::FieldMove { root, .. } = instr {
-            field_roots[*root as usize] = true;
+        match instr {
+            MirInstr::FieldMove { root, .. } => field_roots[*root as usize] = true,
+            MirInstr::VariantProject { root, .. } => variant_roots[*root as usize] = true,
+            _ => {}
         }
     }
+    let variant_root_count = variant_roots.iter().filter(|&&root| root).count();
     let field_slots: Vec<_> = field_roots
         .iter()
         .enumerate()
@@ -516,6 +525,7 @@ fn verify_owned_function_impl(
         block_bytes(
             bitset_bytes
                 + field_slots.len() * field_bytes
+                + variant_root_count * std::mem::size_of::<Option<Bitsets>>()
                 + token_slots.len() * std::mem::size_of::<Option<TokenRoots>>()
                 + many * rw * 8,
         )
@@ -532,13 +542,14 @@ fn verify_owned_function_impl(
     } else {
         pessimistic
     };
-    // Checked AGE packages can benefit from single-root accounting. Keep
-    // the original admission bound on the other faces, including oversized
-    // retained places in the collections profile.
+    // Functions with no retained `Place` slots follow sparse `OwnState`
+    // (`variant_moved: BTreeMap`, single-root `TokenRoots`) bounds; checked
+    // AGE packages can also use sparse bounds with places, while non-package
+    // `Place`-bearing functions retain the conservative `legacy_bound` guard.
     let use_package_bound = m.capabilities.iter().any(|cap| {
         cap == crate::contract::SHARED_COLLECTION_ARGS_CAPABILITY
     });
-    let bound = if use_package_bound && legacy_bound > limit {
+    let bound = if place_count == 0 || (use_package_bound && legacy_bound > limit) {
         compact
     } else {
         compact.max(legacy_bound)

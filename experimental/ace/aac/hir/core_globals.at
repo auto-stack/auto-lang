@@ -1,3 +1,7 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.initializers.global_layout_stride
@@ -30,27 +34,27 @@ pub fn global_effect_node(rows int, source int) int {
     return rows * 6 + source
 }
 
-pub fn layout_offset(layouts List<int>, source int) int {
+pub fn layout_offset(layouts List<List<int>>, source int) int {
     var index = 0
-    for (index < layouts.len()) {
-        if (layouts.get(index) == source) { return index }
+    for (index < paged_len(layouts)) {
+        if (paged_get(layouts, index) == source) { return index }
         index = index + global_layout_stride()
     }
     return -1
 }
 
-pub fn build_global_names(ast List<int>, src List<int>, modules List<int>, declarations List<int>, layouts List<int>, names List<int>, fuel List<int>, deadline i64) int {
+pub fn build_global_names(ast List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, layouts List<List<int>>, names List<List<int>>, fuel List<int>, deadline i64) int {
     var index = 0
-    for (index < layouts.len()) {
+    for (index < paged_len(layouts)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let source = layouts.get(index)
+        let source = paged_get(layouts, index)
         let name = str_to_bytes(global_symbol(ast, src, modules, declarations, source))
-        names.push(source)
-        names.push(name.len())
+        paged_push(names, source)
+        paged_push(names, name.len())
         var at = 0
         for (at < name.len()) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
-            names.push(name.get(at))
+            paged_push(names, name.get(at))
             at = at + 1
         }
         index = index + global_layout_stride()
@@ -58,41 +62,41 @@ pub fn build_global_names(ast List<int>, src List<int>, modules List<int>, decla
     return 0
 }
 
-pub fn authorized_global_name(names List<int>, source int) Str {
+pub fn authorized_global_name(names List<List<int>>, source int) Str {
     var at = 0
-    for (at < names.len()) {
-        let end = at + 2 + names.get(at + 1)
-        if (names.get(at) == source) { return span_text(names, at + 2, end) }
+    for (at < paged_len(names)) {
+        let end = at + 2 + paged_get(names, at + 1)
+        if (paged_get(names, at) == source) { return span_text(names, at + 2, end) }
         at = end
     }
     return ""
 }
 
-fn intrinsic_definition(defs List<int>, definition int, output_type int) int {
-    defs.push(definition)
-    defs.push(output_type)
-    defs.push(-1)
-    defs.push(-1)
+fn intrinsic_definition(defs List<List<int>>, definition int, output_type int) int {
+    paged_push(defs, definition)
+    paged_push(defs, output_type)
+    paged_push(defs, -1)
+    paged_push(defs, -1)
     return 0
 }
 
 // The transport uses the existing shared get/set intrinsics. Its setters
 // yield the shared i32 status value. Source mutability is checked at use,
 // since even an immutable slot needs an authorized write during init.
-pub fn add_global_intrinsics(rows int, layouts List<int>, defs List<int>, locals List<int>, fuel List<int>, deadline i64) int {
+pub fn add_global_intrinsics(rows int, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, fuel List<int>, deadline i64) int {
     var index = 0
-    for (index < layouts.len()) {
+    for (index < paged_len(layouts)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let source = layouts.get(index)
-        let lane = layouts.get(index + 1)
+        let source = paged_get(layouts, index)
+        let lane = paged_get(layouts, index + 1)
         let getter = global_definition(rows, source, getter_mode())
         let setter = global_definition(rows, source, setter_mode())
         intrinsic_definition(defs, getter, lane)
         intrinsic_definition(defs, setter, integer_type())
-        locals.push(setter)
-        locals.push(setter)
-        locals.push(lane)
-        locals.push(0)
+        paged_push(locals, setter)
+        paged_push(locals, setter)
+        paged_push(locals, lane)
+        paged_push(locals, 0)
         index = index + global_layout_stride()
     }
     return 0

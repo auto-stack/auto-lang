@@ -1,3 +1,9 @@
+use app.paged.paged_pop
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.builtin_choice_kind
 use app.binding.call_args
@@ -35,13 +41,13 @@ fn initializer(category int) bool {
     return category == local_let_decl() || category == local_var_decl() || category == global_var_decl() || category == constant_decl()
 }
 
-pub fn call_choice(pg List<int>, ast List<int>, links List<int>, uses List<int>, call int) int {
+pub fn call_choice(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, call int) int {
     let name = direct_callee(pg, ast, links, call)
     if (name < 0) { return 0 }
-    return builtin_choice_kind(uses.get(name))
+    return builtin_choice_kind(paged_get(uses, name))
 }
 
-fn expected_payload(types List<int>, expected int, choice int) int {
+fn expected_payload(types List<List<int>>, expected int, choice int) int {
     if (expected <= 0) { return 0 }
     let family = type_kind(types, expected)
     if (family == option_kind() && choice == 2) { return type_first(types, expected) }
@@ -54,9 +60,9 @@ fn expected_payload(types List<int>, expected int, choice int) int {
 
 // Walk only value-preserving wrappers. Nested constructors project their
 // payload type from the enclosing annotated result or binding.
-fn expected_type(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, start int, fuel List<int>, deadline i64) int {
+fn expected_type(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, start int, fuel List<int>, deadline i64) int {
     var row = start
-    var enclosing_choices = List<int>.new()
+    var enclosing_choices = paged_new()
     var expected = 0
     for (row >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -65,7 +71,7 @@ fn expected_type(pg List<int>, ast List<int>, links List<int>, declarations List
         let form = kind(pg, ast, outer)
         let category = decl_category(declarations, outer)
         if (initializer(category) && child_with_role(pg, ast, links, outer, "value") == row) {
-            expected = facts.get(outer)
+            expected = paged_get(facts, outer)
             break
         }
         if (form == "return-stmt" && child_with_role(pg, ast, links, outer, "value") == row) {
@@ -74,7 +80,7 @@ fn expected_type(pg List<int>, ast List<int>, links List<int>, declarations List
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 let scope_kind = decl_category(declarations, scope)
                 if (scope_kind == function_decl() || scope_kind == method_decl()) {
-                    expected = facts.get(scope)
+                    expected = paged_get(facts, scope)
                     break
                 }
                 scope = parent(ast, scope)
@@ -88,28 +94,28 @@ fn expected_type(pg List<int>, ast List<int>, links List<int>, declarations List
             if (call < 0 || kind(pg, ast, call) != "call") { break }
             let choice = call_choice(pg, ast, links, uses, call)
             if (choice <= 1) { break }
-            enclosing_choices.push(choice)
+            paged_push(enclosing_choices, choice)
             row = call
             continue
         }
         if (!transparent(form) || first_child(links, outer) != row || next_sibling(links, row) >= 0) { break }
         row = outer
     }
-    for (expected > 0 && enclosing_choices.len() > 0) {
+    for (expected > 0 && paged_len(enclosing_choices) > 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        expected = expected_payload(types, expected, enclosing_choices.remove(enclosing_choices.len() - 1))
+        expected = expected_payload(types, expected, paged_pop(enclosing_choices))
     }
     return expected
 }
 
-pub fn none_type(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, row int, fuel List<int>, deadline i64) int {
+pub fn none_type(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let expected = expected_type(pg, ast, links, declarations, uses, facts, types, row, fuel, deadline)
     if (expected <= 0) { return expected }
     if (type_kind(types, expected) == option_kind()) { return expected }
     return choice_argument_error()
 }
 
-pub fn is_text_literal(pg List<int>, ast List<int>, links List<int>, value int) bool {
+pub fn is_text_literal(pg List<int>, ast List<List<int>>, links List<List<int>>, value int) bool {
     var row = value
     for (row >= 0) {
         let form = kind(pg, ast, row)
@@ -123,7 +129,7 @@ pub fn is_text_literal(pg List<int>, ast List<int>, links List<int>, value int) 
     return false
 }
 
-pub fn choice_call_type(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, row int, choice int, fuel List<int>, deadline i64) int {
+pub fn choice_call_type(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, choice int, fuel List<int>, deadline i64) int {
     let arguments = call_args(pg, ast, links, row)
     if (arguments < 0) { return choice_argument_error() }
     let first = child_with_kind(pg, ast, links, arguments, "arg")
@@ -134,7 +140,7 @@ pub fn choice_call_type(pg List<int>, ast List<int>, links List<int>, declaratio
     if (first < 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0) { return choice_argument_error() }
     let value = first_child(links, first)
     if (value < 0 || kind(pg, ast, value) == "named-arg") { return choice_argument_error() }
-    let actual = facts.get(value)
+    let actual = paged_get(facts, value)
     if (actual == 0) { return 0 }
     let expected = expected_type(pg, ast, links, declarations, uses, facts, types, row, fuel, deadline)
     if (expected < 0) { return expected }

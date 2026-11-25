@@ -7022,10 +7022,9 @@ k 0
                 // PLAN-105 W105：AGE 文本字面量实参是 StrView 值；owned-Str
                 // 字段位在此收敛为 owned（StrToOwned）——borrowed 视图永不进
                 // 记录字段（`mir.field-borrow` 的镜像约束）。
-                // PLAN-105 W106：owned-Str **位置实参**是拷贝语义（语言无隐式
-                // move，`.move` 显式形走 Move 臂产出新临时）——循环体内的 ctor
-                // 重复读（013 ToggleTodo 的 current_text）不能消耗局部，否则
-                // 回边重读触发 `mir.use-after-move`。
+                // PLAN-105 W106：读取已有的 owned-Str 局部时保留原所有者，
+                // 例如循环中的 013 ToggleTodo。字面量、调用及显式 `.move`
+                // 已产生构造器可以消耗的临时槽。
                 if let Some(MirType::Record(rec)) = self.out.types.get(rec_ty as usize).cloned() {
                     for (fi, f) in rec.fields.iter().enumerate() {
                         if !matches!(self.out.types.get(f.ty as usize), Some(MirType::Str)) {
@@ -7563,7 +7562,10 @@ k 0
             // FieldGet rooted at a ListGet over an OWNED list: the fused
             // LIST_FIELD_GET (scalar terminal — owned terminals only ride
             // TextLen, verify-guaranteed).
-            hir::ExprKind::FieldGet { base, path } if self.collections() => {
+            hir::ExprKind::FieldGet { base, path }
+                if self.collections()
+                    && (!self.out.is_owned_profile() || self.collections_event()) =>
+            {
                 if let Some(root @ hir::ExprKind::ListGet { list, index }) =
                     list_get_root(self.body, *base)
                 {

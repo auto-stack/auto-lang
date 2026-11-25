@@ -17,6 +17,8 @@ extern "system" {
     fn GetStdHandle(which: i32) -> isize;
     fn WriteFile(h: isize, p: *const u8, n: u32, done: *mut u32, over: *mut u8) -> i32;
     fn ExitProcess(code: u32) -> !;
+    fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
+    fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
     fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_clone(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_free(p: *mut u8);
@@ -223,6 +225,8 @@ struct State {
     attempts: u64,
     fail_nth: u64,
     budget: usize,
+    guest_cap: usize,
+    managed_cap: usize,
     /// PLAN-923: per-seam injection. `fail_seam` 0 keeps the legacy global
     /// counter; S1..S8 use their own counters so a fault in one seam never
     /// consumes another seam's attempts (t02-design.md §2).
@@ -238,6 +242,10 @@ struct State {
     /// PLAN-923: the place-token registry (arena-backed, S8 seam).
     place_head: *mut PlaceToken,
     next_place_id: u64,
+    /// Open-addressed hash set mirroring `head` for O(1) handle lookup.
+    node_table: *mut *mut Node,
+    node_cap: usize,
+    node_count: usize,
 }
 static mut STATE: State = State {
     head: null_mut(),
@@ -253,6 +261,8 @@ static mut STATE: State = State {
     attempts: 0,
     fail_nth: 0,
     budget: GUEST_CAP,
+    guest_cap: GUEST_CAP,
+    managed_cap: MANAGED_CAP,
     fail_seam: 0,
     seam_attempts: [0; SEAM_COUNT],
     observe: false,
@@ -262,6 +272,9 @@ static mut STATE: State = State {
     frame_seq: 0,
     place_head: null_mut(),
     next_place_id: 0,
+    node_table: null_mut(),
+    node_cap: 0,
+    node_count: 0,
 };
 fn state() -> &'static mut State {
     unsafe { &mut *core::ptr::addr_of_mut!(STATE) }
@@ -271,11 +284,11 @@ fn precheck(bytes: usize, guest: usize) -> Result<(), i32> {
     let s = state();
     if s.managed
         .checked_add(bytes)
-        .filter(|n| *n <= MANAGED_CAP)
+        .filter(|n| *n <= s.managed_cap)
         .is_none()
         || s.guest
             .checked_add(guest)
-            .filter(|n| *n <= s.budget.min(GUEST_CAP))
+            .filter(|n| *n <= s.budget.min(s.guest_cap))
             .is_none()
     {
         return Err(RESOURCE);
@@ -532,16 +545,107 @@ unsafe fn ev_free(id: u64, bytes: usize) {
     }
 }
 
+#[inline]
+fn node_slot_hash(ptr: usize) -> usize {
+    let mut x = (ptr >> 4) as u64;
+    x = x.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (x ^ (x >> 32)) as usize
+}
+
+unsafe fn node_table_grow() {
+    let s = state();
+    let old_table = s.node_table;
+    let old_cap = s.node_cap;
+    let new_cap = if old_cap == 0 { 2048 } else { old_cap * 2 };
+    let bytes = new_cap * core::mem::size_of::<*mut Node>();
+    let raw = VirtualAlloc(null_mut(), bytes, 0x3000, 4);
+    if raw.is_null() {
+        mn_coll_abort(RESOURCE);
+    }
+    let new_table = raw.cast::<*mut Node>();
+    let mask = new_cap - 1;
+    if !old_table.is_null() {
+        for i in 0..old_cap {
+            let p = *old_table.add(i);
+            if !p.is_null() {
+                let mut idx = node_slot_hash(p as usize) & mask;
+                while !(*new_table.add(idx)).is_null() {
+                    idx = (idx + 1) & mask;
+                }
+                *new_table.add(idx) = p;
+            }
+        }
+        VirtualFree(old_table.cast(), 0, 0x8000);
+    }
+    s.node_table = new_table;
+    s.node_cap = new_cap;
+}
+
+unsafe fn node_table_insert(p: *mut Node) {
+    let s = state();
+    if s.node_cap == 0 || (s.node_count + 1) * 2 > s.node_cap {
+        node_table_grow();
+    }
+    let mask = s.node_cap - 1;
+    let mut idx = node_slot_hash(p as usize) & mask;
+    while !(*s.node_table.add(idx)).is_null() {
+        idx = (idx + 1) & mask;
+    }
+    *s.node_table.add(idx) = p;
+    s.node_count += 1;
+}
+
+unsafe fn node_table_remove(p: *mut Node) {
+    let s = state();
+    if s.node_table.is_null() || s.node_cap == 0 {
+        return;
+    }
+    let mask = s.node_cap - 1;
+    let mut idx = node_slot_hash(p as usize) & mask;
+    while !(*s.node_table.add(idx)).is_null() {
+        if *s.node_table.add(idx) == p {
+            let mut empty = idx;
+            let mut cur = (idx + 1) & mask;
+            while !(*s.node_table.add(cur)).is_null() {
+                let item = *s.node_table.add(cur);
+                let home = node_slot_hash(item as usize) & mask;
+                let dist_empty = cur.wrapping_sub(empty) & mask;
+                let dist_home = cur.wrapping_sub(home) & mask;
+                if dist_home >= dist_empty {
+                    *s.node_table.add(empty) = item;
+                    empty = cur;
+                }
+                cur = (cur + 1) & mask;
+            }
+            *s.node_table.add(empty) = null_mut();
+            s.node_count -= 1;
+            return;
+        }
+        idx = (idx + 1) & mask;
+    }
+}
+
 /// Registry lookup precedes any dereference of a claimed node handle.
 fn node(bits: u64) -> Result<*mut Node, i32> {
-    let mut p = state().head;
-    while !p.is_null() {
-        if p as u64 == bits {
-            return Ok(p);
-        }
-        p = unsafe { (*p).next };
+    let s = state();
+    if bits == 0 || (bits & 15) != 0 || s.node_table.is_null() {
+        return Err(INVALID);
     }
-    Err(INVALID)
+    let target = bits as *mut Node;
+    let mask = s.node_cap - 1;
+    let mut idx = node_slot_hash(bits as usize) & mask;
+    unsafe {
+        loop {
+            let entry = *s.node_table.add(idx);
+            if entry.is_null() {
+                return Err(INVALID);
+            }
+            if entry == target {
+                return Ok(target);
+            }
+            idx = (idx + 1) & mask;
+        }
+    }
 }
 fn of_kind(bits: u64, kind: u32) -> Result<*mut Node, i32> {
     let p = node(bits)?;
@@ -639,6 +743,7 @@ fn release(c: Cell) {
 /// Unlink a zero-ref node from the live list (it stays arena-valid until
 /// freed, so the intrusive drop walk can still reach it).
 unsafe fn detach(p: *mut Node) {
+    node_table_remove(p);
     if (*p).prev.is_null() {
         state().head = (*p).next;
     } else {
@@ -831,6 +936,9 @@ fn new_node(kind: u32, cap: usize, guest: usize) -> Result<*mut Node, i32> {
         }
     }
     state().head = p;
+    unsafe {
+        node_table_insert(p);
+    }
     state().nodes += 1;
     if matches!(kind, DYNAMIC | OBJECT) {
         state().graph_cells += 1;
@@ -1160,6 +1268,37 @@ pub unsafe extern "system" fn mn_coll_str_from_char(dst: *mut Cell, ch: i32) -> 
 }
 
 #[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_display(dst: *mut Cell, bits: u64, signed: i32) -> i32 {
+    status((|| {
+        let mut out = 0i32;
+        let data = if signed != 0 {
+            ac_text_runtime::ac_rt_own_display_i64(bits as i64, &mut out)
+        } else {
+            ac_text_runtime::ac_rt_own_display_u64(bits, &mut out)
+        };
+        if data.is_null() {
+            return Err(if out == ac_text_runtime::ERR_CANCELLED {
+                CANCELLED
+            } else {
+                RESOURCE
+            });
+        }
+        let node = match new_node(TEXT, 0, out as usize) {
+            Ok(node) => node,
+            Err(code) => {
+                ac_text_runtime::ac_rt_own_free(data);
+                return Err(code);
+            }
+        };
+        (*node).data = data;
+        (*node).len = out as usize;
+        commit(dst, owner(node));
+        ev_own(dst, false);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_slice(
     dst: *mut Cell,
     bits: u64,
@@ -1190,6 +1329,17 @@ pub unsafe extern "system" fn mn_coll_str_slice(
         (*n).data = data;
         (*n).len = actual as usize;
         commit(dst, owner(n));
+        ev_own(dst, false);
+        Ok(())
+    })())
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_to_owned(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        let source = of_kind(bits, TEXT)?;
+        let copied = clone_shallow(source)?;
+        commit(dst, owner(copied));
         ev_own(dst, false);
         Ok(())
     })())
@@ -1567,8 +1717,8 @@ pub unsafe extern "system" fn mn_coll_place_mint(
     })())
 }
 
-/// PLACE_GET: read the Copy element a place refers to (verified caller
-/// guarantees the element type is Copy-only).
+/// PLACE_GET: read through a checked place. The aggregates profile also
+/// admits owned elements into a temporary. That cell needs its own reference.
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_place_get(dst: *mut Cell, place_bits: u64) -> i32 {
     status((|| {
@@ -1582,6 +1732,7 @@ pub unsafe extern "system" fn mn_coll_place_get(dst: *mut Cell, place_bits: u64)
                 .cast::<Cell>()
                 .add((*t).index),
         );
+        retain(c)?;
         commit(dst, c);
         Ok(())
     })())
@@ -2077,6 +2228,7 @@ unsafe fn env_publish(prep: *mut Node) -> Result<Cell, i32> {
         (*s.head).prev = prep;
     }
     s.head = prep;
+    node_table_insert(prep);
     (*prep).refs = 1;
     s.next_node_id += 1;
     (*prep).id = s.next_node_id;
@@ -2400,7 +2552,19 @@ pub extern "system" fn mn_coll_fail_nth_seam(seam: u32, n: u64) {
 }
 #[no_mangle]
 pub extern "system" fn mn_coll_set_budget(bytes: u64) {
-    state().budget = (bytes as usize).min(GUEST_CAP);
+    let cap = state().guest_cap;
+    state().budget = (bytes as usize).min(cap);
+}
+#[no_mangle]
+pub extern "system" fn mn_coll_set_hosted_caps(guest: u64, managed: u64) {
+    let g = (guest as usize).clamp(GUEST_CAP, 2048 << 20);
+    let m = (managed as usize).clamp(MANAGED_CAP.max(g), 2048 << 20);
+    if arena::enable_hosted_limit(m) {
+        let s = state();
+        s.guest_cap = g;
+        s.managed_cap = m;
+        s.budget = g;
+    }
 }
 #[no_mangle]
 pub extern "system" fn mn_coll_live_nodes() -> u64 {
@@ -2463,6 +2627,9 @@ fn line(prefix: &[u8], value: u64) {
 #[no_mangle]
 pub extern "system" fn mn_coll_summary() {
     let process = physical::finish();
+    if !ac_text_runtime::resource_diagnostics_enabled() {
+        return;
+    }
     line(b"MN-COLL process_private_base=", process.base);
     line(b"MN-COLL process_private_end=", process.current);
     line(b"MN-COLL process_commit_peak=", process.peak_commit);

@@ -10,6 +10,8 @@
 // `while`/`const`/`else if`; owned Str moves explicit; list elements are
 // owned cells (consumed via remove/iteration, never indexed as values).
 
+use app.paged.paged_new
+use app.paged.paged_push
 use app.digest.identity_hex2
 use app.digest.blake3_hex_bytes
 use app.digest.utf8_bytes
@@ -109,17 +111,17 @@ pub fn publish_code(prepare_ok int, commit_ok int, native_ok int) int {
 /// conformance test compares the whole family byte-exact.
 pub fn store_codes() Str {
     var cs = List<int>.new()
-    cs.push(admit_code(1, 1, 1, 1, 1, 1))
-    cs.push(admit_code(0, 1, 1, 1, 1, 1))
-    cs.push(admit_code(1, 0, 1, 1, 1, 1))
-    cs.push(admit_code(1, 1, 0, 1, 1, 1))
-    cs.push(admit_code(1, 1, 1, 1, 1, 0))
-    cs.push(admit_code(1, 1, 1, 0, 1, 1))
-    cs.push(admit_code(1, 1, 1, 1, 0, 1))
-    cs.push(publish_code(1, 1, 1))
-    cs.push(publish_code(0, 1, 1))
-    cs.push(publish_code(1, 0, 1))
-    cs.push(publish_code(1, 1, 0))
+    cs.push( admit_code(1, 1, 1, 1, 1, 1))
+    cs.push( admit_code(0, 1, 1, 1, 1, 1))
+    cs.push( admit_code(1, 0, 1, 1, 1, 1))
+    cs.push( admit_code(1, 1, 0, 1, 1, 1))
+    cs.push( admit_code(1, 1, 1, 1, 1, 0))
+    cs.push( admit_code(1, 1, 1, 0, 1, 1))
+    cs.push( admit_code(1, 1, 1, 1, 0, 1))
+    cs.push( publish_code(1, 1, 1))
+    cs.push( publish_code(0, 1, 1))
+    cs.push( publish_code(1, 0, 1))
+    cs.push( publish_code(1, 1, 0))
     return hex_bytes(cs)
 }
 

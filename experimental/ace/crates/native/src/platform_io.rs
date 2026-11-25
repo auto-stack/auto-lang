@@ -563,10 +563,21 @@ pub(crate) fn declare_fn(
 /// Emit the standalone checked Win64 platform shim COFF (`mn-platform-shim`).
 /// Zero C runtime, zero `msvcrt`/`ucrtbase`, zero `malloc`/`free`, zero `std::io`.
 pub fn emit_platform_shim_coff() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_with_net(false)
+    emit_platform_shim_inner(false, MAX_PLATFORM_RUN_BYTES as i64)
+}
+
+/// Hosted compiler tier platform shim (PLAN-1054 T-13): keeps identical handle,
+/// origin, per-call and live-region safety invariants while sizing cumulative
+/// per-run read/write byte budget (`64 MiB`) for compiling the whole subject S.
+pub fn emit_hosted_platform_shim_coff() -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_inner(false, 64 << 20)
 }
 
 pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_inner(uses_net, MAX_PLATFORM_RUN_BYTES as i64)
+}
+
+fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8>, MnError> {
     let isa = make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn-platform-shim", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("platform shim builder: {e}")))?;
@@ -812,7 +823,7 @@ pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnE
             let chunk32 = fb.ins().ireduce(types::I32, chunk64);
             let wt = fb.ins().load(types::I64, flags, base, H_WRITTEN_TOTAL);
             let next_wt = fb.ins().iadd(wt, chunk64);
-            let max_run = fb.ins().iconst(types::I64, MAX_PLATFORM_RUN_BYTES as i64);
+            let max_run = fb.ins().iconst(types::I64, run_bytes_cap);
             let over_run = fb.ins().icmp(IntCC::SignedGreaterThan, next_wt, max_run);
             let bad_budget = fb.create_block();
             let do_os = fb.create_block();
@@ -1160,7 +1171,7 @@ pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnE
 
             // cumulative budget: written_total + blen <= MAX_RUN
             let wt = fb.ins().load(types::I64, flags, st, H_WRITTEN_TOTAL);
-            let run_cap = fb.ins().iconst(types::I64, MAX_PLATFORM_RUN_BYTES as i64);
+            let run_cap = fb.ins().iconst(types::I64, run_bytes_cap);
             let nwt = fb.ins().iadd(wt, blen);
             let over_run = fb.ins().icmp(IntCC::SignedGreaterThan, nwt, run_cap);
             let bad_run = fb.create_block();
@@ -1275,13 +1286,9 @@ pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnE
             let next_live = fb.ins().iadd(live, aligned);
             let max_live = fb.ins().iconst(types::I64, MAX_OS_REGION_BYTES as i64);
             let over_mem = fb.ins().icmp(IntCC::SignedGreaterThan, next_live, max_live);
-            let num = fb.ins().load(types::I32, flags, base, H_NUM_SLOTS);
-            let cap = fb.ins().iconst(types::I32, MAX_NATIVE_SLOTS as i64);
-            let over_slots = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, num, cap);
-            let over_b = fb.ins().bor(over_mem, over_slots);
             let bad_bud = fb.create_block();
             let do_va = fb.create_block();
-            fb.ins().brif(over_b, bad_bud, &[], do_va, &[]);
+            fb.ins().brif(over_mem, bad_bud, &[], do_va, &[]);
             fb.seal_block(bad_bud);
             fb.seal_block(do_va);
 
@@ -1318,6 +1325,20 @@ pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnE
             let z32m = fb.ins().iconst(types::I32, 0);
             let ac = fb.ins().call(alloc, &[k, ptr, logical, aligned, z32m]);
             let h = fb.inst_results(ac)[0];
+            let slot_err = fb.ins().icmp(IntCC::SignedLessThanOrEqual, h, z32m);
+            let err_slot = fb.create_block();
+            let ok_slot = fb.create_block();
+            fb.ins().brif(slot_err, err_slot, &[], ok_slot, &[]);
+            fb.seal_block(err_slot);
+            fb.seal_block(ok_slot);
+
+            fb.switch_to_block(err_slot);
+            let rel_ty = fb.ins().iconst(types::I32, MEM_RELEASE);
+            let vf = om.declare_func_in_func(win.virtual_free, fb.func);
+            fb.ins().call(vf, &[ptr, z64, rel_ty]);
+            fb.ins().return_(&[h]);
+
+            fb.switch_to_block(ok_slot);
             fb.ins().store(flags, next_live, base, H_LIVE_MAPPED);
             fb.ins().store(flags, z32, base, H_LAST_OS_ERROR);
             fb.ins().return_(&[h]);
@@ -1617,7 +1638,13 @@ pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnE
     for kind in SYS973_WINDOWS_N_KINDS {
         emit_sys973_stub(&mut om, *kind, WINCALL)?;
     }
-    crate::platform_io_sys973::emit_sys973_win_bodies(&mut om, state, &loc, WINCALL)?;
+    crate::platform_io_sys973::emit_sys973_win_bodies(
+        &mut om,
+        state,
+        &loc,
+        WINCALL,
+        run_bytes_cap,
+    )?;
     if uses_net {
         let state_sig = sig(&[], Some(types::I64));
         let state_address =
@@ -1795,19 +1822,66 @@ pub(crate) fn emit_alloc_slot_body(
     let base = state_ptr(om, state, fb);
     let num = fb.ins().load(types::I32, flags, base, H_NUM_SLOTS);
     let cap = fb.ins().iconst(types::I32, MAX_NATIVE_SLOTS as i64);
-    let full = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, num, cap);
+    let zero32 = fb.ins().iconst(types::I32, 0);
+    let one32 = fb.ins().iconst(types::I32, 1);
+    let hdr = fb.ins().iconst(types::I64, STATE_HEADER_BYTES as i64);
+
+    let scan = fb.create_block();
+    fb.append_block_param(scan, types::I32);
+    let use_slot = fb.create_block();
+    fb.append_block_param(use_slot, types::I32);
+    fb.append_block_param(use_slot, types::I32);
+    let grow_chk = fb.create_block();
     let err_blk = fb.create_block();
-    let ok_blk = fb.create_block();
-    fb.ins().brif(full, err_blk, &[], ok_blk, &[]);
+
+    fb.ins().jump(scan, &[zero32.into()]);
+    fb.switch_to_block(scan);
+    let idx_var = fb.block_params(scan)[0];
+    let done_scan = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, idx_var, num);
+    let inspect = fb.create_block();
+    fb.ins().brif(done_scan, grow_chk, &[], inspect, &[]);
+    fb.seal_block(grow_chk);
+    fb.seal_block(inspect);
+
+    fb.switch_to_block(inspect);
+    let i64v = fb.ins().sextend(types::I64, idx_var);
+    let ioff = fb.ins().imul_imm(i64v, SLOT_BYTES as i64);
+    let soff = fb.ins().iadd(ioff, hdr);
+    let cand = fb.ins().iadd(base, soff);
+    let rel = fb.ins().load(types::I32, flags, cand, S_RELEASED);
+    let bor = fb.ins().load(types::I32, flags, cand, S_BORROW);
+    let is_rel = fb.ins().icmp(IntCC::NotEqual, rel, zero32);
+    let not_bor = fb.ins().icmp(IntCC::Equal, bor, zero32);
+    let reusable = fb.ins().band(is_rel, not_bor);
+    let next_i = fb.ins().iadd(idx_var, one32);
+    fb.ins().brif(
+        reusable,
+        use_slot,
+        &[idx_var.into(), num.into()],
+        scan,
+        &[next_i.into()],
+    );
+    fb.seal_block(scan);
+
+    fb.switch_to_block(grow_chk);
+    let full = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, num, cap);
+    let next_num = fb.ins().iadd(num, one32);
+    fb.ins().brif(
+        full,
+        err_blk,
+        &[],
+        use_slot,
+        &[num.into(), next_num.into()],
+    );
     fb.seal_block(err_blk);
-    fb.seal_block(ok_blk);
+    fb.seal_block(use_slot);
 
     fb.switch_to_block(err_blk);
     ret_err(fb, ERR_BUDGET);
 
-    fb.switch_to_block(ok_blk);
-    let zero32 = fb.ins().iconst(types::I32, 0);
-    let one32 = fb.ins().iconst(types::I32, 1);
+    fb.switch_to_block(use_slot);
+    let slot_idx = fb.block_params(use_slot)[0];
+    let new_num = fb.block_params(use_slot)[1];
     let g0 = fb.ins().load(types::I32, flags, base, H_NEXT_GEN);
     let is_z = fb.ins().icmp(IntCC::Equal, g0, zero32);
     let g = fb.ins().select(is_z, one32, g0);
@@ -1818,11 +1892,14 @@ pub(crate) fn emit_alloc_slot_body(
     let ng = fb.ins().select(ng_z, one32, ng0);
     fb.ins().store(flags, ng, base, H_NEXT_GEN);
 
-    let num64 = fb.ins().sextend(types::I64, num);
-    let off64 = fb.ins().imul_imm(num64, SLOT_BYTES as i64);
-    let hdr = fb.ins().iconst(types::I64, STATE_HEADER_BYTES as i64);
+    let slot_idx64 = fb.ins().sextend(types::I64, slot_idx);
+    let off64 = fb.ins().imul_imm(slot_idx64, SLOT_BYTES as i64);
     let slot_off = fb.ins().iadd(off64, hdr);
     let slot = fb.ins().iadd(base, slot_off);
+    let z64 = fb.ins().iconst(types::I64, 0);
+    for off in (0..SLOT_BYTES as i32).step_by(8) {
+        fb.ins().store(flags, z64, slot, off);
+    }
     fb.ins().store(flags, kind, slot, S_KIND);
     fb.ins().store(flags, zero32, slot, S_RELEASED);
     fb.ins().store(flags, g, slot, S_GEN);
@@ -1832,10 +1909,10 @@ pub(crate) fn emit_alloc_slot_body(
     fb.ins().store(flags, mapped, slot, S_MAPPED_LEN);
     fb.ins().store(flags, extra, slot, S_STREAM_ID);
 
-    let next_num = fb.ins().iadd(num, one32);
-    fb.ins().store(flags, next_num, base, H_NUM_SLOTS);
+    fb.ins().store(flags, new_num, base, H_NUM_SLOTS);
     let hi = fb.ins().ishl_imm(g, 16);
-    let h = fb.ins().bor(hi, next_num);
+    let handle_idx = fb.ins().iadd(slot_idx, one32);
+    let h = fb.ins().bor(hi, handle_idx);
     fb.ins().return_(&[h]);
 }
 

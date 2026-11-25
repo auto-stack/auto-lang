@@ -9,6 +9,8 @@
 // executor runs it; the conformance harness compares byte-exact against
 // independent Rust references. Face notes as host_files.at.
 
+use app.paged.paged_new
+use app.paged.paged_push
 use app.digest.identity_hex2
 use app.digest.hex_bytes
 use std.conv.from_int
@@ -109,14 +111,14 @@ pub fn counter_report(solver_runs int, body_hits int, body_misses int, rejection
 ///   3 negative-flipped   | 4 candidates | neighbour 0,1,2
 pub fn query_codes() Str {
     var cs = List<int>.new()
-    cs.push(reuse_decision(1, 1, 1, 1))
-    cs.push(reuse_decision(0, 1, 1, 1))
-    cs.push(reuse_decision(1, 0, 1, 1))
-    cs.push(reuse_decision(1, 1, 0, 1))
-    cs.push(reuse_decision(1, 1, 1, 0))
-    cs.push(neighbour_decision(1, 0, 0))
-    cs.push(neighbour_decision(0, 1, 0))
-    cs.push(neighbour_decision(1, 1, 1))
+    cs.push( reuse_decision(1, 1, 1, 1))
+    cs.push( reuse_decision(0, 1, 1, 1))
+    cs.push( reuse_decision(1, 0, 1, 1))
+    cs.push( reuse_decision(1, 1, 0, 1))
+    cs.push( reuse_decision(1, 1, 1, 0))
+    cs.push( neighbour_decision(1, 0, 0))
+    cs.push( neighbour_decision(0, 1, 0))
+    cs.push( neighbour_decision(1, 1, 1))
     return hex_bytes(cs)
 }
 

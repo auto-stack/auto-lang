@@ -115,6 +115,11 @@ fn main() int {
 }
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"

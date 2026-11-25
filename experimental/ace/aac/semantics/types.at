@@ -1,3 +1,8 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.decl_category
 use app.binding.type_decl
 use app.binding.take_step
@@ -21,6 +26,13 @@ pub fn i64_type() int { return 10 }
 pub fn u64_type() int { return 11 }
 pub fn f32_type() int { return 12 }
 pub fn f64_type() int { return 13 }
+
+pub fn numeric_type(id int) bool {
+    return id == integer_type() || (id >= i8_type() && id <= f64_type())
+}
+pub fn negatable_type(id int) bool {
+    return id == integer_type() || id == i8_type() || id == i64_type() || id == f32_type() || id == f64_type()
+}
 pub fn option_kind() int { return 20 }
 pub fn result_kind() int { return 21 }
 pub fn future_kind() int { return 22 }
@@ -32,33 +44,33 @@ pub fn tuple_kind() int { return 27 }
 pub fn type_chain_kind() int { return 28 }
 
 pub fn type_stride() int { return 3 }
-pub fn type_kind(types List<int>, type_id int) int { return types.get(type_id * type_stride()) }
-pub fn type_first(types List<int>, type_id int) int { return types.get(type_id * type_stride() + 1) }
-pub fn type_second(types List<int>, type_id int) int { return types.get(type_id * type_stride() + 2) }
+pub fn type_kind(types List<List<int>>, type_id int) int { return paged_get(types, type_id * type_stride()) }
+pub fn type_first(types List<List<int>>, type_id int) int { return paged_get(types, type_id * type_stride() + 1) }
+pub fn type_second(types List<List<int>>, type_id int) int { return paged_get(types, type_id * type_stride() + 2) }
 
-pub fn init_types(types List<int>) int {
+pub fn init_types(types List<List<int>>) int {
     var code = 0
     for (code <= f64_type()) {
-        types.push(code)
-        types.push(0)
-        types.push(0)
+        paged_push(types, code)
+        paged_push(types, 0)
+        paged_push(types, 0)
         code = code + 1
     }
     return 0
 }
 
-pub fn intern_type(types List<int>, code int, left int, right int, fuel List<int>, deadline i64) int {
+pub fn intern_type(types List<List<int>>, code int, left int, right int, fuel List<int>, deadline i64) int {
     var type_id = f64_type() + 1
-    for (type_id < types.len() / type_stride()) {
+    for (type_id < paged_len(types) / type_stride()) {
         if (!take_step(fuel, deadline)) { return -1 }
         if (type_kind(types, type_id) == code && type_first(types, type_id) == left && type_second(types, type_id) == right) {
             return type_id
         }
         type_id = type_id + 1
     }
-    types.push(code)
-    types.push(left)
-    types.push(right)
+    paged_push(types, code)
+    paged_push(types, left)
+    paged_push(types, right)
     return type_id
 }
 
@@ -84,7 +96,7 @@ pub fn annotation_wrapper(node_kind Str) bool {
     return named || node_kind == "fn-type-param" || node_kind == "fn-type-result"
 }
 
-pub fn alias_target(pg List<int>, ast List<int>, links List<int>, declaration int) int {
+pub fn alias_target(pg List<int>, ast List<List<int>>, links List<List<int>>, declaration int) int {
     let tail = child_with_role(pg, ast, links, declaration, "tail")
     if (tail < 0) { return -1 }
     return child_with_role(pg, ast, links, tail, "alias")
@@ -92,19 +104,19 @@ pub fn alias_target(pg List<int>, ast List<int>, links List<int>, declaration in
 
 // Type sequences are interned from the last element back to the first.
 // Empty is 0, with the enclosing tuple/function node preserving its kind.
-pub fn intern_sequence(types List<int>, elements List<int>, fuel List<int>, deadline i64) int {
-    var index = elements.len() - 1
+pub fn intern_sequence(types List<List<int>>, elements List<List<int>>, fuel List<int>, deadline i64) int {
+    var index = paged_len(elements) - 1
     var chain = 0
     for (index >= 0) {
         if (!take_step(fuel, deadline)) { return -1 }
-        chain = intern_type(types, type_chain_kind(), elements.get(index), chain, fuel, deadline)
+        chain = intern_type(types, type_chain_kind(), paged_get(elements, index), chain, fuel, deadline)
         if (chain < 0) { return -1 }
         index = index - 1
     }
     return chain
 }
 
-fn child_types(pg List<int>, ast List<int>, links List<int>, facts List<int>, row int, element_kind Str, tail_kind Str, output List<int>, fuel List<int>, deadline i64) int {
+fn child_types(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, row int, element_kind Str, tail_kind Str, output List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, row)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return -1 }
@@ -115,17 +127,17 @@ fn child_types(pg List<int>, ast List<int>, links List<int>, facts List<int>, ro
             element = child_with_kind(pg, ast, links, child, element_kind.clone())
         }
         if (element >= 0) {
-            let value = facts.get(element)
+            let value = paged_get(facts, element)
             if (value == 0) { return 0 }
-            output.push(value)
+            paged_push(output, value)
         }
         child = next_sibling(links, child)
     }
     return 1
 }
 
-pub fn tuple_type(pg List<int>, ast List<int>, links List<int>, facts List<int>, types List<int>, row int, literal bool, fuel List<int>, deadline i64) int {
-    var items = List<int>.new()
+pub fn tuple_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, literal bool, fuel List<int>, deadline i64) int {
+    var items = paged_new()
     var element_kind = "ann-ty"
     var tail_kind = "tuple-ty-tail"
     if (literal) {
@@ -134,16 +146,16 @@ pub fn tuple_type(pg List<int>, ast List<int>, links List<int>, facts List<int>,
     }
     let found = child_types(pg, ast, links, facts, row, element_kind, tail_kind, items, fuel, deadline)
     if (found <= 0) { return found }
-    if (items.len() < 2) { return 0 }
+    if (paged_len(items) < 2) { return 0 }
     let chain = intern_sequence(types, items, fuel, deadline)
     if (chain < 0) { return -1 }
     return intern_type(types, tuple_kind(), chain, 0, fuel, deadline)
 }
 
-fn function_type(pg List<int>, ast List<int>, links List<int>, facts List<int>, types List<int>, row int, fuel List<int>, deadline i64) int {
+fn function_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let result_row = child_with_role(pg, ast, links, row, "result")
-    if (result_row < 0 || facts.get(result_row) == 0) { return 0 }
-    var items = List<int>.new()
+    if (result_row < 0 || paged_get(facts, result_row) == 0) { return 0 }
+    var items = paged_new()
     let params = child_with_role(pg, ast, links, row, "params")
     if (params >= 0) {
         let found = child_types(pg, ast, links, facts, params, "fn-type-param", "fn-type-param-tail", items, fuel, deadline)
@@ -151,17 +163,17 @@ fn function_type(pg List<int>, ast List<int>, links List<int>, facts List<int>, 
     }
     let chain = intern_sequence(types, items, fuel, deadline)
     if (chain < 0) { return -1 }
-    return intern_type(types, function_kind(), facts.get(result_row), chain, fuel, deadline)
+    return intern_type(types, function_kind(), paged_get(facts, result_row), chain, fuel, deadline)
 }
 
-fn type_arg_at(pg List<int>, ast List<int>, links List<int>, node int) int {
+fn type_arg_at(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
     let node_kind = kind(pg, ast, node)
     if (node_kind == "type-arg") { return node }
     if (node_kind == "type-arg-tail") { return child_with_kind(pg, ast, links, node, "type-arg") }
     return -1
 }
 
-fn apply_type(pg List<int>, ast List<int>, links List<int>, src List<int>, facts List<int>, types List<int>, row int, fuel List<int>, deadline i64) int {
+pub fn apply_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let head = child_with_role(pg, ast, links, row, "name")
     let name = spelling(src, ast, head)
     let args = child_with_role(pg, ast, links, row, "args")
@@ -173,7 +185,7 @@ fn apply_type(pg List<int>, ast List<int>, links List<int>, src List<int>, facts
         if (!take_step(fuel, deadline)) { return -1 }
         let arg = type_arg_at(pg, ast, links, node)
         if (arg >= 0) {
-            let type_id = facts.get(arg)
+            let type_id = paged_get(facts, arg)
             if (type_id <= 0) { return type_id }
             if (count == 0) { left = type_id }
             if (count == 1) { right = type_id }
@@ -191,23 +203,23 @@ fn apply_type(pg List<int>, ast List<int>, links List<int>, src List<int>, facts
     return 0
 }
 
-fn wrapped_annotation(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, facts List<int>, row int) int {
+fn wrapped_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
     let word = child_with_role(pg, ast, links, row, "word")
     if (word >= 0) {
         let primitive_type = primitive(spelling(src, ast, word))
         if (primitive_type > 0) { return primitive_type }
-        let nominal = uses.get(word)
+        let nominal = paged_get(uses, word)
         if (nominal >= 0 && decl_category(declarations, nominal) == type_decl()) {
-            return facts.get(nominal)
+            return paged_get(facts, nominal)
         }
         return 0
     }
     let inner = first_child(links, row)
-    if (inner >= 0) { return facts.get(inner) }
+    if (inner >= 0) { return paged_get(facts, inner) }
     return 0
 }
 
-fn annotation(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, row int, fuel List<int>, deadline i64) int {
+fn annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     if (annotation_wrapper(node_kind.clone())) {
         return wrapped_annotation(pg, ast, links, src, declarations, uses, facts, row)
@@ -217,14 +229,14 @@ fn annotation(pg List<int>, ast List<int>, links List<int>, src List<int>, decla
     if (node_kind == "fn-type") { return function_type(pg, ast, links, facts, types, row, fuel, deadline) }
     if (node_kind == "optional-ty" || node_kind == "err-ty") {
         let inner = child_with_role(pg, ast, links, row, "inner")
-        let payload = facts.get(inner)
+        let payload = paged_get(facts, inner)
         if (payload <= 0) { return payload }
         if (node_kind == "optional-ty") { return intern_type(types, option_kind(), payload, 0, fuel, deadline) }
         return intern_type(types, result_kind(), payload, owned_text_type(), fuel, deadline)
     }
     if (node_kind == "tilde-ty") {
         let inner = child_with_role(pg, ast, links, row, "generic")
-        let value = facts.get(inner)
+        let value = paged_get(facts, inner)
         if (value <= 0) { return value }
         let form = type_kind(types, value)
         if (form == iterator_kind() || form == future_kind()) { return value }
@@ -232,10 +244,10 @@ fn annotation(pg List<int>, ast List<int>, links List<int>, src List<int>, decla
     return 0
 }
 
-pub fn annotation_types(pg List<int>, ast List<int>, links List<int>, src List<int>, declarations List<int>, uses List<int>, facts List<int>, types List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn annotation_types(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
-    var aliases = List<int>.new()
-    for (row < facts.len()) {
+    var aliases = paged_new()
+    for (row < paged_len(facts)) {
         if (!take_step(fuel, deadline)) {
             errors.push(row)
             return -1
@@ -249,26 +261,26 @@ pub fn annotation_types(pg List<int>, ast List<int>, links List<int>, src List<i
                     errors.push(row)
                     return -1
                 }
-                facts.set(row, type_id)
+                paged_set(facts, row, type_id)
             }
         }
-        aliases.push(item)
+        paged_push(aliases, item)
         row = row + 1
     }
     var changed = true
     for (changed) {
         changed = false
-        row = facts.len() - 1
+        row = paged_len(facts) - 1
         for (row >= 0) {
             if (!take_step(fuel, deadline)) {
                 errors.push(row)
                 return -1
             }
-            if (facts.get(row) == 0) {
-                let item = aliases.get(row)
+            if (paged_get(facts, row) == 0) {
+                let item = paged_get(aliases, row)
                 var type_id = 0
                 if (item >= 0) {
-                    type_id = facts.get(item)
+                    type_id = paged_get(facts, item)
                 } else {
                     type_id = annotation(pg, ast, links, src, declarations, uses, facts, types, row, fuel, deadline)
                 }
@@ -277,7 +289,7 @@ pub fn annotation_types(pg List<int>, ast List<int>, links List<int>, src List<i
                     return -1
                 }
                 if (type_id != 0) {
-                    facts.set(row, type_id)
+                    paged_set(facts, row, type_id)
                     changed = true
                 }
             }

@@ -239,6 +239,11 @@ exit: 0
 value:42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ## Case: named-view
 id: "av.parity.1086.named-view"
 tags: ["av-language-parity", "plan-1086"]
@@ -269,6 +274,11 @@ exit: 0
 ```text
 value:42
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
 
 ## Case: borrow-block
 id: "av.parity.1086.borrow-block"

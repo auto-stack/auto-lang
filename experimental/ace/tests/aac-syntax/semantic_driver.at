@@ -1,3 +1,12 @@
+use app.paged.paged_read_range
+use app.paged_file.paged_write_file
+use app.paged_file.paged_read_file
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.facts_report.binding_report
 use app.facts_report.declaration_report
 use app.facts_report.globals_report
@@ -9,11 +18,15 @@ use app.binding.bind_budget
 use app.binding.bind_duplicate
 use app.binding.bind_immutable
 use app.binding.bind_import_cycle
+use app.binding.bind_instance_inputs
 use app.binding.bind_module
 use app.binding.bind_private
 use app.binding.bind_source
 use app.binding.bind_unresolved
+use app.binding.builtin_std_origin
 use app.binding.take_step
+use app.binding.u64_parse_member
+use app.builtin_source.u64_parser_source
 use app.base_ir.invalid_mir_reference
 use app.base_ir.outside_base_profile
 use app.factory.append_ct_entry
@@ -56,6 +69,8 @@ use app.cte.ct_read_tokens
 use app.control.lazy_report_line
 use app.resources.use_after_move
 use app.domains.domain_node_report
+use app.domains.project_sys_imports
+use app.domains.system_target
 use app.nominal_layout.type_recursive_layout_error
 use app.patterns.type_exhaustive_error
 use app.patterns.type_match_branch_error
@@ -87,11 +102,18 @@ use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
 use app.source_catalog.identifier
+use app.source_ast.ast_kind
+use app.source_ast.ast_stride
 use app.syntax_cst.join_rows
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.format_mode
+use app.syntax_frontend.str_to_bytes
 use app.syntax_program.decode_program_parts
+use app.syntax_program.n_rules
+use app.syntax_program.pg_err
 use app.syntax_program.pg_ok
+use app.syntax_program.rule_kind
+use app.syntax_program.rule_name
 use app.typecheck.infer_source
 use app.typecheck.type_argument
 use app.typecheck.type_branch
@@ -177,7 +199,7 @@ fn diagnostic_name(code int) Str {
     return "internal.semantic"
 }
 
-fn collect_literal_facts(pg List<int>, ast List<int>, src List<int>, bases List<int>, facts List<int>, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
+fn collect_literal_facts(pg List<int>, ast List<List<int>>, src List<List<int>>, bases List<List<int>>, facts List<List<int>>, lines List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     var hex = List<Str>.new()
     for (row < row_count(ast)) {
@@ -185,7 +207,7 @@ fn collect_literal_facts(pg List<int>, ast List<int>, src List<int>, bases List<
             errors.push(row)
             return bind_budget()
         }
-        let lane = facts.get(row)
+        let lane = paged_get(facts, row)
         if ((lane == f32_type() || lane == f64_type()) && kind(pg, ast, row) == "affix-num") {
             let negative = negative_source_literal(src, ast, row)
             let status = float_payload(src, start_of(ast, row), end_of(ast, row), negative, lane, hex, fuel, deadline)
@@ -203,13 +225,13 @@ fn collect_literal_facts(pg List<int>, ast List<int>, src List<int>, bases List<
     return 0
 }
 
-fn admit_imports(pg List<int>, ast List<int>, links List<int>, src List<int>, bases List<int>, pending List<int>, names List<int>, signatures List<int>, layouts List<int>, fuel List<int>, deadline i64) Str {
+fn admit_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, bases List<List<int>>, pending List<List<int>>, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) Str {
     var at = 0
-    for (at < pending.len()) {
-        let row = pending.get(at + 1)
+    for (at < paged_len(pending)) {
+        let row = paged_get(pending, at + 1)
         let language = child_with_role(pg, ast, links, row, "lang")
         let provider = child_with_role(pg, ast, links, row, "provider")
-        if (pending.get(at) != pending_foreign() || language < 0 || provider < 0) {
+        if (paged_get(pending, at) != pending_foreign() || language < 0 || provider < 0) {
             return "pending"
         }
         let language_name = spelling(src, ast, language)
@@ -222,16 +244,17 @@ fn admit_imports(pg List<int>, ast List<int>, links List<int>, src List<int>, ba
     let length = size(path.clone())
     if (length < 0i64) { return "ERROR os.read\n" }
     if (length > fuel.get(0).to(i64)) { return "ERROR resource.semantic\n" }
-    let page = read_bytes(path)
-    is page {
+    let page_flat = read_bytes(path)
+    is page_flat {
         Some(bytes) -> {
-            at = 0
-            for (at < pending.len()) {
-                let row = pending.get(at + 1)
+            let page = paged_from_flat(bytes)
+    at = 0
+            for (at < paged_len(pending)) {
+                let row = paged_get(pending, at + 1)
                 let token = child_with_role(pg, ast, links, row, "provider")
                 let provider = spelling(src, ast, token)
                 let language = spelling(src, ast, child_with_role(pg, ast, links, row, "lang"))
-                let status = admit_foreign_provider(bytes, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, fuel, deadline)
+                let status = admit_foreign_provider(page, authority.clone(), provider, language, source_id(ast, row), names, signatures, layouts, fuel, deadline)
                 if (status != 0) {
                     return "ERROR " + diagnostic_name(status) + " " + location(ast, token, bases) + "\n"
                 }
@@ -244,53 +267,72 @@ fn admit_imports(pg List<int>, ast List<int>, links List<int>, src List<int>, ba
     return "ERROR os.read\n"
 }
 
-fn admit_global_artifact(ast List<int>, src List<int>, modules List<int>, declarations List<int>, layouts List<int>, fuel List<int>, deadline i64) Str {
+fn admit_global_artifact(ast List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) Str {
     let path = get("AAC1047_HIR_INPUT")
     let size_bytes = size(path.clone())
     if (size_bytes < 0i64) { return "ERROR os.read\n" }
-    if (size_bytes > 262144i64) { return "ERROR resource.semantic\n" }
-    let data = read_bytes(path)
-    is data {
-        Some(bytes) -> {
+    if (size_bytes > 60000i64) { return "ERROR resource.semantic\n" }
+    var bytes = paged_new()
+    if (paged_read_file(path, bytes) == 0) {
             let result = verify_global_document(bytes, ast, src, modules, declarations, layouts, fuel, deadline)
             if (result == 0) { return "ADMITTED text-record-i32-draft\n" }
             return "ERROR " + diagnostic_name(result) + "\n"
-        }
-        None -> {}
     }
     return "ERROR os.read\n"
 }
 
-fn freeze_report(src List<int>, bases List<int>, modules List<int>, authority Str, report Str, fuel List<int>, deadline i64) Str {
+fn freeze_report(src List<List<int>>, bases List<List<int>>, modules List<List<int>>, authority Str, report Str, fuel List<int>, deadline i64) Str {
     let frozen = semantic_facts(src, bases, modules, authority, report, fuel, deadline)
     if (frozen.len() == 0) { return "ERROR resource.semantic\n" }
     return frozen
 }
 
-fn observe(pg List<int>, src List<int>, ast List<int>, bases List<int>, roots List<int>, modules List<int>, package_source bool, steps int, ct_deadline i64) Str {
-    var links = List<int>.new()
+fn append_builtin_std(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
+    var row = 0
+    for (row < row_count(ast) && !u64_parse_member(pg, ast, src, row)) { row = row + 1 }
+    if (row == row_count(ast)) { return "" }
+    let bytes = paged_from_flat(str_to_bytes(u64_parser_source()))
+    var captured = paged_new()
+    var diagnostic = paged_new()
+    let root = parse_semantic_source(pg, format_mode("aac"), bytes, paged_len(roots), builtin_std_origin(), captured, diagnostic, firsts, nullable)
+    if (root == -2 || root == -3) { return "ERROR resource.source\n" }
+    if (root < 0) { return "ERROR internal.std-source\n" }
+    if (!append_source(bytes, captured, src, ast, bases, roots)) { return "ERROR resource.source\n" }
+    var name = "std.__aac_conv"
+    for (find_module_name(modules, name.clone()) >= 0) { name = name + "_" }
+    add_module_name(modules, name)
+    return ""
+}
+
+fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, modules List<List<int>>, package_source bool, steps int, ct_deadline i64, firsts List<List<int>>, nullable List<List<int>>) Str {
+    let std_source = append_builtin_std(pg, src, ast, bases, roots, modules, firsts, nullable)
+    if (std_source.len() > 0) { return std_source }
+    var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
-    var declarations = List<int>.new()
-    var uses = List<int>.new()
-    var mappings = List<int>.new()
+    var declarations = paged_new()
+    var uses = paged_new()
+    var mappings = paged_new()
     var errors = List<int>.new()
     var fuel = List<int>.new()
-    fuel.push(steps)
+    fuel.push( steps)
     let started = mono_ms()
     if (started < 0i64) { return "ERROR os.clock\n" }
-    var deadline = started + 5000i64
+    // Wall window scales with the paged admission: paged access is far
+    // more billing-heavy per element than the old flat stores, so the
+    // fixed 5s flat-era window refuses large sources mid-phase.
+    var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     if (ct_deadline > 0i64 && ct_deadline < deadline) { deadline = ct_deadline }
-    var metadata = List<int>.new()
-    var pending = List<int>.new()
+    var metadata = paged_new()
+    var pending = paged_new()
     let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
     if (cataloged != 0) {
-        return "ERROR " + diagnostic_name(cataloged) + " " + location(ast, errors.get(0), bases) + "\n"
+        return "ERROR " + diagnostic_name(cataloged) + " " + location(ast, errors.get( 0), bases) + "\n"
     }
-    var foreign_names = List<int>.new()
-    var foreign_signatures = List<int>.new()
-    var foreign_layouts = List<int>.new()
+    var foreign_names = paged_new()
+    var foreign_signatures = paged_new()
+    var foreign_layouts = paged_new()
     let hir_mode = get("AAC1047_HIR")
-    if (pending.len() > 0) {
+    if (paged_len(pending) > 0) {
         let imports = admit_imports(pg, ast, links, src, bases, pending, foreign_names, foreign_signatures, foreign_layouts, fuel, deadline)
         if (imports == "pending") {
             let report = declaration_report(ast, src, bases, metadata, pending)
@@ -301,31 +343,31 @@ fn observe(pg List<int>, src List<int>, ast List<int>, bases List<int>, roots Li
     }
     let status = bind_source(pg, ast, links, src, modules, roots, package_source, foreign_names, declarations, uses, mappings, errors, fuel, deadline)
     if (status != 0) {
-        return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get(0), bases) + "\n"
+        return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + "\n"
     }
-    var initializers = List<int>.new()
-    let ordered = initialize_order(pg, ast, links, src, modules, roots.len(), declarations, uses, initializers, errors, fuel, deadline)
+    var initializers = paged_new()
+    let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), declarations, uses, initializers, errors, fuel, deadline)
     if (ordered != 0) {
-        return "ERROR " + diagnostic_name(ordered) + " " + location(ast, errors.get(0), bases) + "\n"
+        return "ERROR " + diagnostic_name(ordered) + " " + location(ast, errors.get( 0), bases) + "\n"
     }
     var typed_report = ""
     if (get("AAC1047_TYPED") == "1" || hir_mode.len() > 0) {
-        var facts = List<int>.new()
-        var types = List<int>.new()
+        var facts = paged_new()
+        var types = paged_new()
         let typed = infer_source(pg, ast, links, src, declarations, uses, mappings, foreign_signatures, foreign_layouts, facts, types, errors, fuel, deadline)
         if (typed != 0) {
-            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get(0), bases) + "\n"
+            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + "\n"
         }
-        var layouts = List<int>.new()
-        var accesses = List<int>.new()
-        if (initializers.len() > 0) {
+        var layouts = paged_new()
+        var accesses = paged_new()
+        if (paged_len(initializers) > 0) {
             let globals = collect_global_facts(pg, ast, links, declarations, uses, facts, initializers, layouts, accesses, errors, fuel, deadline)
             if (globals != 0) {
-                return "ERROR " + diagnostic_name(globals) + " " + location(ast, errors.get(0), bases) + "\n"
+                return "ERROR " + diagnostic_name(globals) + " " + location(ast, errors.get( 0), bases) + "\n"
             }
         }
         if (hir_mode.len() > 0 && hir_mode != "facts") {
-            if (pending.len() > 0) {
+            if (paged_len(pending) > 0) {
                 return type_report(ast, bases, facts, types) + declaration_report(ast, src, bases, metadata, pending)
             }
             if (hir_mode == "admit-globals") {
@@ -344,67 +386,114 @@ fn observe(pg List<int>, src List<int>, ast List<int>, bases List<int>, roots Li
             if (hir_mode == "mir-uninitialized") { control = 9 }
             if (hir_mode == "mir-aggregate-ty") { control = 10 }
             if (hir_mode == "mir-field-index") { control = 11 }
-            var abc = List<int>.new()
+            if (hir_mode == "mir-raw") { control = 12 }
+            if (hir_mode == "hir-raw") { control = 13 }
+            var abc = paged_new()
             var entry_name = "main"
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
             let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name)
             if (document.len() == 0) {
-                return "ERROR " + diagnostic_name(errors.get(1)) + " " + location(ast, errors.get(0), bases) + "\n"
+                return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
             }
-            if (hir_mode == "ct-mir" && write_bytes(get("AAC1055_CT_SOURCE"), src) != 0) { return "ERROR os.write\n" }
-            if (control >= 4 && write_bytes(get("AAC1055_ABC"), abc) != 0) { return "ERROR os.write\n" }
+            if (hir_mode == "ct-mir") {
+                if (paged_len(src) > 60000) { return "ERROR os.write
+" }
+                var ct_src5 = List<int>.new()
+                paged_read_range(src, 0, paged_len(src), ct_src5)
+                if (write_bytes(get("AAC1055_CT_SOURCE"), ct_src5) != 0) { return "ERROR os.write
+" }
+            }
+            // (control 13 is the unverified HIR text: it emits no ABC).
+            if (control >= 4 && control != 13) {
+                // A large module's ABC exceeds one flat list (65536
+                // elements): drain it through the chunked writer.
+                if (paged_len(abc) > 60000) {
+                    if (paged_write_file(get("AAC1055_ABC"), abc) != 0) { return "ERROR os.write\n" }
+                } else {
+                    var abc_flat = List<int>.new()
+                    paged_read_range(abc, 0, paged_len(abc), abc_flat)
+                    if (write_bytes(get("AAC1055_ABC"), abc_flat) != 0) { return "ERROR os.write\n" }
+                }
+            }
             return document
         }
         var literals = List<Str>.new()
         let extracted = collect_literal_facts(pg, ast, src, bases, facts, literals, errors, fuel, deadline)
         if (extracted != 0) {
-            return "ERROR " + diagnostic_name(extracted) + " " + location(ast, errors.get(0), bases) + "\n"
+            return "ERROR " + diagnostic_name(extracted) + " " + location(ast, errors.get( 0), bases) + "\n"
         }
         typed_report = type_report(ast, bases, facts, types) + globals_report(ast, src, bases, modules, declarations, layouts, accesses) + join_rows(literals, literals.len())
     }
     let report = typed_report + binding_report(ast, src, bases, declarations, uses, mappings, initializers) + declaration_report(ast, src, bases, metadata, pending)
     if (hir_mode == "facts") {
         var authority = ""
-        if (foreign_signatures.len() > 0) { authority = get("AAC1047_FOREIGN_AUTHORITY") }
+        if (paged_len(foreign_signatures) > 0) { authority = get("AAC1047_FOREIGN_AUTHORITY") }
         return freeze_report(src, bases, modules, authority, report, fuel, deadline)
     }
     return report
 }
 
-fn load_source(pg List<int>, path Str, id int, src List<int>, ast List<int>, bases List<int>, roots List<int>, ct_deadline i64, steps int) Str {
+fn load_source(pg List<int>, path Str, id int, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, ct_deadline i64, steps int, sys_target int, firsts List<List<int>>, nullable List<List<int>>) Str {
     let length = size(path.clone())
     if (length < 0i64) { return "ERROR os.read\n" }
-    if (length > 67108864i64 - src.len().to(i64)) { return "ERROR resource.source\n" }
-    let input = read_bytes(path)
-    is input {
-        Some(bytes) -> {
-            if (ct_deadline > 0i64 && id == 0) {
-                let target = get("AAC1055_CT_TARGET")
-                if (target.len() > 0) {
-                    let raw = get("AAC1055_CT_ARGS")
-                    var arguments = List<Str>.new()
-                    if (raw.len() > 0) { arguments = split(raw.move, "\n") }
-                    var fuel = List<int>.new()
-                    fuel.push(steps)
-                    let prepared = append_ct_entry(bytes, target.move, get("AAC1055_CT_RESULT"), arguments, fuel, ct_deadline)
-                    if (prepared != 0) { return "ERROR " + diagnostic_name(prepared) + "\n" }
-                }
-            }
-            var rows = List<int>.new()
-            var diagnostic = List<int>.new()
-            let parsed = parse_semantic_source(pg, format_mode("aac"), bytes, id, 0, rows, diagnostic)
-            if (parsed == -2 || parsed == -3) { return "ERROR resource.source\n" }
-            if (parsed == -4) { return "ERROR source.utf8\n" }
-            if (parsed == -7 && diagnostic.len() >= 3) {
-                return "ERROR source.syntax " + from_int(id) + " " + from_int(diagnostic.get(1)) + ".." + from_int(diagnostic.get(2)) + "\n"
-            }
-            if (parsed < 0) { return "ERROR source.projection\n" }
-            if (!append_source(bytes, rows, src, ast, bases, roots)) { return "ERROR resource.source\n" }
-            return ""
+    if (length > 67108864i64 - paged_len(src).to(i64)) { return "ERROR resource.source\n" }
+    var page = paged_new()
+    if (paged_read_file(path, page) != 0) { return "ERROR os.read\n" }
+    if (ct_deadline > 0i64 && id == 0) {
+        let target = get("AAC1055_CT_TARGET")
+        if (target.len() > 0) {
+            // The CT entry lane still consumes a flat source copy; its
+            // admission stays at the flat contract bound.
+            if (paged_len(page) > 60000) { return "ERROR resource.source\n" }
+            var bytes = List<int>.new()
+            paged_read_range(page, 0, paged_len(page), bytes)
+            let raw = get("AAC1055_CT_ARGS")
+            var arguments = List<Str>.new()
+            if (raw.len() > 0) { arguments = split(raw.move, "\n") }
+            var fuel = List<int>.new()
+            fuel.push( steps)
+            let prepared = append_ct_entry(page, target.move, get("AAC1055_CT_RESULT"), arguments, fuel, ct_deadline)
+            if (prepared != 0) { return "ERROR " + diagnostic_name(prepared) + "\n" }
         }
-        None -> {}
     }
-    return "ERROR os.read\n"
+    var rows = paged_new()
+    let parse_error = source_rows(pg, page, id, rows, firsts, nullable)
+    if (parse_error.len() > 0) { return parse_error }
+    if (sys_target > 0) {
+        var projected = paged_new()
+        var problem = List<int>.new()
+        problem.push(0)
+        problem.push(0)
+        let selected = project_sys_imports(pg, page, rows, sys_target, projected, problem)
+        if (selected < 0) { return domain_error(id, selected, problem) }
+        if (selected > 0) {
+            rows = paged_new()
+            let error = source_rows(pg, projected, id, rows, firsts, nullable)
+            if (error.len() > 0) { return error }
+        }
+    }
+    if (!append_source(page, rows, src, ast, bases, roots)) { return "ERROR resource.source\n" }
+    return ""
+}
+
+fn source_rows(pg List<int>, bytes List<List<int>>, id int, rows List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) Str {
+    var diagnostic = paged_new()
+    let parsed = parse_semantic_source(pg, format_mode("aac"), bytes, id, 0, rows, diagnostic, firsts, nullable)
+    if (parsed == -2 || parsed == -3) { return "ERROR resource.source\n" }
+    if (parsed == -4) { return "ERROR source.utf8\n" }
+    if (parsed == -7 && paged_len(diagnostic) >= 3) {
+        return "ERROR source.syntax " + from_int(id) + " " + from_int(paged_get(diagnostic, 1)) + ".." + from_int(paged_get(diagnostic, 2)) + "\n"
+    }
+    if (parsed < 0) { return "ERROR source.projection\n" }
+    return ""
+}
+
+fn domain_error(id int, status int, span List<int>) Str {
+    if (status == -1) { return "ERROR source.projection\n" }
+    var name = "source.cte.in-name"
+    if (status == -2) { name = "source.cte.in-namespace" }
+    if (status == -4) { name = "source.cte.duplicate-arm" }
+    return "ERROR " + name + " " + from_int(id) + " " + from_int(span.get(0)) + ".." + from_int(span.get(1)) + "\n"
 }
 
 fn has_named_inventory(inventory Str) bool {
@@ -420,95 +509,115 @@ fn has_named_inventory(inventory Str) bool {
     return !separated
 }
 
-// PLAN-1048: the instance pre-pass. When AAC1048_INSTANCES is set, the
-// loaded program is expanded (templates stripped, calls rewritten to
-// concrete instances, concrete functions appended per module) and the
-// rebuilt tables replace the originals before the ordinary pipeline runs.
-// The worksheet is written to AAC1048_WORKSHEET; no templates means the
-// program is copied through untouched.
-fn expand_instances(pg List<int>, src List<int>, ast List<int>, bases List<int>, roots List<int>, names List<int>, package Str, new_src List<int>, new_ast List<int>, new_bases List<int>, new_roots List<int>, steps int) Str {
-    var links = List<int>.new()
+fn contains_instance_template(pg List<int>, ast List<List<int>>) bool {
+    let rules = n_rules(pg)
+    var rule = 0
+    for (rule < rules && rule_name(pg, rule) != "type-params") { rule = rule + 1 }
+    if (rule == rules) { return false }
+    let template = rule_kind(rule)
+    let stride = ast_stride()
+    let end = paged_len(ast)
+    var at = ast_kind()
+    for (at < end) {
+        if (paged_get(ast, at) == template) { return true }
+        at = at + stride
+    }
+    return false
+}
+
+// PLAN-1048: rewrite template declarations and calls to concrete instances,
+// then rebuild the module tables before binding and checking the closure.
+// Explicit instance reports retain their worksheet requirement.
+fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<List<int>>, roots List<List<int>>, names List<List<int>>, package Str, package_source bool, new_src List<List<int>>, new_ast List<List<int>>, new_bases List<List<int>>, new_roots List<List<int>>, steps int, firsts List<List<int>>, nullable List<List<int>>) Str {
+    var links = paged_new()
     if (!build_child_index(ast, links)) { return "ERROR resource.ast\n" }
     var fuel = List<int>.new()
-    fuel.push(steps)
+    fuel.push( steps)
     let started = mono_ms()
     if (started < 0i64) { return "ERROR os.clock\n" }
-    var deadline = started + 5000i64
-    var edits = List<int>.new()
-    var arena = List<int>.new()
-    var inst_texts = List<int>.new()
-    var inst_meta = List<int>.new()
-    var mod_insts = List<int>.new()
+    // Wall window scales with the paged admission: paged access is far
+    // more billing-heavy per element than the old flat stores, so the
+    // fixed 5s flat-era window refuses large sources mid-phase.
+    var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    var targets = paged_new()
+    var constant_uses = paged_new()
+    var errors = List<int>.new()
+    let bound = bind_instance_inputs(pg, ast, links, src, names, roots, package_source, targets, constant_uses, errors, fuel, deadline)
+    if (bound != 0) {
+        return "ERROR " + diagnostic_name(bound) + " " + location(ast, errors.get(0), bases) + "\n"
+    }
+    var edits = paged_new()
+    var arena = paged_new()
+    var inst_texts = paged_new()
+    var inst_meta = paged_new()
+    var mod_insts = paged_new()
     var lines = List<Str>.new()
-    let status = run_instance_pass(pg, ast, links, src, names, package, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
+    let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (lines.len() == 0) {
         var i = 0
-        for (i < src.len()) {
-            new_src.push(src.get(i))
+        for (i < paged_len(src)) {
+            paged_push(new_src, paged_get(src, i))
             i = i + 1
         }
         i = 0
-        for (i < ast.len()) {
-            new_ast.push(ast.get(i))
+        for (i < paged_len(ast)) {
+            paged_push(new_ast, paged_get(ast, i))
             i = i + 1
         }
         i = 0
-        for (i < bases.len()) {
-            new_bases.push(bases.get(i))
+        for (i < paged_len(bases)) {
+            paged_push(new_bases, paged_get(bases, i))
             i = i + 1
         }
         i = 0
-        for (i < roots.len()) {
-            new_roots.push(roots.get(i))
+        for (i < paged_len(roots)) {
+            paged_push(new_roots, paged_get(roots, i))
             i = i + 1
         }
         return ""
     }
     let worksheet = get("AAC1048_WORKSHEET")
-    if (worksheet.len() == 0) { return "ERROR instance.unsupported\n" }
-    var report = ""
-    for (lines.len() > 0) {
-        report = report + lines.remove(0) + "\n"
+    if (worksheet.len() > 0) {
+        var report = ""
+        for (lines.len() > 0) {
+            report = report + lines.remove(0) + "\n"
+        }
+        if (write_text(worksheet, report) != 0) { return "ERROR os.write\n" }
+    } else {
+        if (get("AAC1048_INSTANCES").len() > 0) { return "ERROR instance.unsupported\n" }
     }
-    if (write_text(worksheet, report) != 0) { return "ERROR os.write\n" }
     var module = 0
-    for (module < roots.len()) {
-        let lo = bases.get(module)
-        var hi = src.len()
-        if (module + 1 < bases.len()) { hi = bases.get(module + 1) }
+    for (module < paged_len(roots)) {
+        let lo = paged_get(bases, module)
+        var hi = paged_len(src)
+        if (module + 1 < paged_len(bases)) { hi = paged_get(bases, module + 1) }
         var text = rewrite_range(src, lo, hi, edits, arena)
         var cursor = 0
         var mi = 0
         for (mi < module) {
-            cursor = cursor + 1 + mod_insts.get(cursor)
+            cursor = cursor + 1 + paged_get(mod_insts, cursor)
             mi = mi + 1
         }
-        var count = mod_insts.get(cursor)
+        var count = paged_get(mod_insts, cursor)
         var ii = 0
         for (ii < count) {
-            let inst = mod_insts.get(cursor + 1 + ii)
-            let ofs = inst_meta.get(inst * 2)
-            let len = inst_meta.get(inst * 2 + 1)
+            let inst = paged_get(mod_insts, cursor + 1 + ii)
+            let ofs = paged_get(inst_meta, inst * 2)
+            let len = paged_get(inst_meta, inst * 2 + 1)
             text = text + "\n" + span_text(inst_texts, ofs, ofs + len)
             ii = ii + 1
         }
-        if (text.len() > 0) {
-            let bytes = utf8_bytes(text)
-            var rows = List<int>.new()
-            var diagnostic = List<int>.new()
-            let parsed = parse_semantic_source(pg, format_mode("aac"), bytes, module, 0, rows, diagnostic)
-            if (parsed == -2 || parsed == -3) { return "ERROR resource.source\n" }
-            if (parsed == -4) { return "ERROR source.utf8\n" }
-            if (parsed == -7 && diagnostic.len() >= 3) {
-                return "ERROR source.syntax " + from_int(module) + " " + from_int(diagnostic.get(1)) + ".." + from_int(diagnostic.get(2)) + "\n"
-            }
-            if (parsed < 0) { return "ERROR source.projection\n" }
-            if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
-        }
+        // Keep a root for every original module, even when its only item
+        // was a template with no local demand.
+        let bytes = paged_from_flat(utf8_bytes(text))
+        var rows = paged_new()
+        let parse_error = source_rows(pg, bytes, module, rows, firsts, nullable)
+        if (parse_error.len() > 0) { return parse_error }
+        if (!append_source(bytes, rows, new_src, new_ast, new_bases, new_roots)) { return "ERROR resource.source\n" }
         module = module + 1
     }
-    if (new_roots.len() == 0) { return "ERROR instance.arity\n" }
+    if (paged_len(new_roots) == 0) { return "ERROR instance.arity\n" }
     return ""
 }
 
@@ -532,16 +641,22 @@ fn project(steps int) Str {
         ct_deadline = now + budget.to(i64)
     }
     let pg = decode_program_parts(fetch_parts("aac"))
-    if (!pg_ok(pg)) { return "ERROR internal.grammar\n" }
+    if (!pg_ok(pg)) { return "ERROR internal.grammar " + from_int(pg_err(pg)) + "\n" }
+    // All authored, projected and generated modules use this one grammar.
+    let firsts = paged_new()
+    let nullable = paged_new()
+    let target = get("AAC1047_SYS_TARGET")
+    let sys_target = system_target(target.clone())
+    if (target.len() > 0 && sys_target == 0) { return "ERROR source.cte.target\n" }
     let directory = get("AAC1047_PROJECT")
     var package = "app"
-    var names = List<int>.new()
-    var ast = List<int>.new()
-    var src = List<int>.new()
-    var roots = List<int>.new()
-    var bases = List<int>.new()
+    var names = paged_new()
+    var ast = paged_new()
+    var src = paged_new()
+    var roots = paged_new()
+    var bases = paged_new()
     if (directory.len() == 0) {
-        let result = load_source(pg, get("AAC1047_INPUT"), 0, src, ast, bases, roots, ct_deadline, steps)
+        let result = load_source(pg, get("AAC1047_INPUT"), 0, src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable)
         if (result.len() > 0) { return result }
         add_module_name(names, "app.main")
     } else {
@@ -561,17 +676,17 @@ fn project(steps int) Str {
             let key = owner + "." + module_name
             if (find_module_name(names, key.clone()) >= 0) { return "ERROR source.module-duplicate\n" }
             let path = join(directory.clone(), name.clone() + ".at")
-            let result = load_source(pg, path, roots.len(), src, ast, bases, roots, ct_deadline, steps)
+            let result = load_source(pg, path, paged_len(roots), src, ast, bases, roots, ct_deadline, steps, sys_target, firsts, nullable)
             if (result.len() > 0) { return result }
             add_module_name(names, key)
         }
     }
     let meta_on = get("AAC1048_META")
     if (meta_on == "1") {
-        var links2 = List<int>.new()
+        var links2 = paged_new()
         if (!build_child_index(ast, links2)) { return "ERROR resource.ast\n" }
         var fuel2 = List<int>.new()
-        fuel2.push(steps)
+        fuel2.push( steps)
         let now2 = mono_ms()
         if (now2 < 0i64) { return "ERROR os.clock\n" }
         var meta_report = "aac.meta-report/1\n"
@@ -598,10 +713,10 @@ fn project(steps int) Str {
     if (ct_on == "1") {
         let target = get("AAC1055_CT_TARGET")
         if (target.len() == 0) { return "ERROR ct.entry\n" }
-        var links3 = List<int>.new()
+        var links3 = paged_new()
         if (!build_child_index(ast, links3)) { return "ERROR resource.ast\n" }
         var fuel3 = List<int>.new()
-        fuel3.push(steps)
+        fuel3.push( steps)
         let now3 = mono_ms()
         if (now3 < 0i64) { return "ERROR os.clock\n" }
         var ct_report = "aac.ct-report/1\n"
@@ -613,12 +728,12 @@ fn project(steps int) Str {
                 if (tail >= 0) { sig = tail }
                 let name = child_with_role(pg, ast, links3, sig, "name")
                 if (name >= 0 && spelling(src, ast, name) == target) {
-                    var reads = List<int>.new()
+                    var reads = paged_new()
                     let status = ct_read_tokens(pg, ast, links3, src, row3, reads, fuel3, now3 + 5000i64)
                     if (status != 0) { return "ERROR resource.semantic\n" }
                     var r = 0
-                    for (r < reads.len()) {
-                        ct_report = ct_report + "CT-READ " + spelling(src, ast, reads.get(r)) + "\n"
+                    for (r < paged_len(reads)) {
+                        ct_report = ct_report + "CT-READ " + spelling(src, ast, paged_get(reads, r)) + "\n"
                         r = r + 1
                     }
                     return ct_report
@@ -630,10 +745,10 @@ fn project(steps int) Str {
     }
     let control_on = get("AAC1049_CONTROL")
     if (control_on == "1") {
-        var links4 = List<int>.new()
+        var links4 = paged_new()
         if (!build_child_index(ast, links4)) { return "ERROR resource.ast\n" }
         var fuel4 = List<int>.new()
-        fuel4.push(steps)
+        fuel4.push( steps)
         let now4 = mono_ms()
         if (now4 < 0i64) { return "ERROR os.clock\n" }
         var ctl_report = "aac.control-report/1\n"
@@ -649,33 +764,33 @@ fn project(steps int) Str {
     }
     let resources_on = get("AAC1049_RESOURCES")
     if (resources_on == "1") {
-        var links5 = List<int>.new()
+        var links5 = paged_new()
         if (!build_child_index(ast, links5)) { return "ERROR resource.ast\n" }
         var fuel5 = List<int>.new()
-        fuel5.push(steps)
+        fuel5.push( steps)
         let now5 = mono_ms()
         if (now5 < 0i64) { return "ERROR os.clock\n" }
         var row5 = 0
         for (row5 < row_count(ast)) {
             if (kind(pg, ast, row5) == "fn-item") {
-                var findings = List<int>.new()
+                var findings = paged_new()
                 let status = use_after_move(pg, ast, links5, src, row5, findings, fuel5, now5 + 5000i64)
                 if (status != 0) { return "ERROR resource.semantic\n" }
-                if (findings.len() >= 6) {
-                    let name = span_text(src, findings.get(4), findings.get(4) + findings.get(5))
-                    return "ERROR resource.use-after-move " + name + " " + from_int(findings.get(2)) + ".." + from_int(findings.get(3)) + "\n"
+                if (paged_len(findings) >= 6) {
+                    let name = span_text(src, paged_get(findings, 4), paged_get(findings, 4) + paged_get(findings, 5))
+                    return "ERROR resource.use-after-move " + name + " " + from_int(paged_get(findings, 2)) + ".." + from_int(paged_get(findings, 3)) + "\n"
                 }
             }
             row5 = row5 + 1
         }
-        return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline)
+        return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
     }
     let domains_on = get("AAC1049_DOMAINS")
     if (domains_on == "1") {
-        var links6 = List<int>.new()
+        var links6 = paged_new()
         if (!build_child_index(ast, links6)) { return "ERROR resource.ast\n" }
         var fuel6 = List<int>.new()
-        fuel6.push(steps)
+        fuel6.push( steps)
         let now6 = mono_ms()
         if (now6 < 0i64) { return "ERROR os.clock\n" }
         let lines = domain_node_report(pg, ast, links6, src, names, fuel6, now6 + 5000i64)
@@ -683,30 +798,34 @@ fn project(steps int) Str {
         return "aac.domain-report/1\n" + lines
     }
     let instances_on = get("AAC1048_INSTANCES")
-    if (instances_on.len() > 0 && roots.len() > 0) {
-        var new_src = List<int>.new()
-        var new_ast = List<int>.new()
-        var new_bases = List<int>.new()
-        var new_roots = List<int>.new()
-        let expanded = expand_instances(pg, src, ast, bases, roots, names, package, new_src, new_ast, new_bases, new_roots, steps)
+    if (paged_len(roots) > 0 && (instances_on.len() > 0 || (mode == "mir" && contains_instance_template(pg, ast)))) {
+        var new_src = paged_new()
+        var new_ast = paged_new()
+        var new_bases = paged_new()
+        var new_roots = paged_new()
+        let expanded = expand_instances(pg, src, ast, bases, roots, names, package, directory.len() > 0, new_src, new_ast, new_bases, new_roots, steps, firsts, nullable)
         if (expanded.len() > 0) { return expanded }
         src = new_src
         ast = new_ast
         bases = new_bases
         roots = new_roots
     }
-    return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline)
+    return observe(pg, src, ast, bases, roots, names, directory.len() > 0, steps, ct_deadline, firsts, nullable)
 }
 
+// A serialized HIR document is admitted up to the capacity of its lane: the
+// transport reader keeps the document flat (60000 bytes fit under the
+// 65536-element list cap with room for its tables), so the admission states
+// that same ceiling, and an over-size document is a resource refusal — never
+// a source error and never a trap.
 fn admit_document(path Str, steps int) Str {
     let length = size(path.clone())
     if (length < 0i64) { return "ERROR os.read\n" }
-    if (length > 262144i64 || steps < 1 || steps > 1000000) { return "ERROR resource.semantic\n" }
-    let input = read_bytes(path)
-    is input {
-        Some(bytes) -> {
+    if (length > 60000i64 || steps < 1 || steps > 100000000) { return "ERROR resource.semantic\n" }
+    var bytes = paged_new()
+    if (paged_read_file(path, bytes) == 0) {
             var fuel = List<int>.new()
-            fuel.push(steps)
+            fuel.push( steps)
             let started = mono_ms()
             if (started < 0i64) { return "ERROR os.clock\n" }
             let result = verify_core_document(bytes, fuel, started + 5000i64)
@@ -714,9 +833,8 @@ fn admit_document(path Str, steps int) Str {
             if (result == 1) { return "ADMITTED text-record-i32-draft\n" }
             if (result == 2) { return "ADMITTED scalar-i32-draft\n" }
             if (result == 3) { return "ADMITTED source-numeric-draft\n" }
+            if (result == 4) { return "ADMITTED source-aggregates-draft\n" }
             return "ERROR " + diagnostic_name(result) + "\n"
-        }
-        None -> {}
     }
     return "ERROR os.read\n"
 }

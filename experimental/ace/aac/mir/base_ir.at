@@ -1,5 +1,11 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
+use app.platform_data.platform_capability_id
 
 // The base module is closed. References are dense and carry their owner
 // through the building and verification stages, before ABC remaps them to
@@ -12,8 +18,12 @@ pub fn instruction_stride() int { return 7 }
 pub fn parameter_slot() int { return 0 }
 pub fn local_slot() int { return 1 }
 pub fn temporary_slot() int { return 2 }
+// A MIR-only temporary whose lane names the enclosing list.
+pub fn list_place_slot() int { return 3 }
 pub fn constant_instruction() int { return 1 }
 pub fn copy_instruction() int { return 2 }
+// AV opcode 0x0B (MOVE) — transfer of an owned value; kills the source.
+pub fn move_instruction() int { return 11 }
 pub fn binary_instruction() int { return 3 }
 pub fn call_instruction() int { return 5 }
 pub fn field_get_instruction() int { return 7 }
@@ -22,6 +32,69 @@ pub fn view_instruction() int { return 12 }
 pub fn borrow_end_instruction() int { return 14 }
 pub fn drop_instruction() int { return 15 }
 pub fn str_len_instruction() int { return 19 }
+// PLAN-1068 T-15: AV opcodes 0x15 / 0x1A (av-core instr_spec).
+pub fn str_char_at_instruction() int { return 21 }
+// AV opcode 0x14 (STR_LEN_BYTES).
+pub fn str_len_bytes_instruction() int { return 20 }
+pub fn str_to_owned_instruction() int { return 24 }
+// PLAN-1068 T-16: AV opcodes 0x16 / 0x17 / 0x19 (av-core abc.rs).
+// STR_SLICE carries its end index in the detail word; STR_CMP's detail is
+// 1 for equality and 0 for inequality.
+pub fn str_slice_instruction() int { return 22 }
+pub fn str_concat_instruction() int { return 23 }
+pub fn str_cmp_instruction() int { return 25 }
+// PLAN-1068 T-16: AV opcode 0x1E (LIST_LEN), collections profile only.
+pub fn list_len_instruction() int { return 30 }
+// AV opcode 0x20 (LIST_GET): dst, base, index.
+// AV opcode 0x20 (LIST_GET): dst, base, index.
+pub fn list_get_instruction() int { return 32 }
+pub fn list_place_instruction() int { return 0x2C }
+pub fn place_get_instruction() int { return 0x2D }
+// AV opcode 0x21 (LIST_PUSH): the root rides the destination and first
+// operand words, the value the second.
+// AV opcode 0x21 (LIST_PUSH): the root rides the destination and first
+// operand words, the value the second.
+pub fn list_push_instruction() int { return 33 }
+// AV opcode 0x27 (VARIANT_PACK): the variant lane rides the first operand
+// word, the payload slot the second (-1 when the arm carries none), and the
+// arm index the detail word.
+pub fn variant_pack_instruction() int { return 39 }
+// AV opcodes 0x29 / 0x2A use dst, root and the discriminant word.
+pub fn variant_guard_instruction() int { return 41 }
+pub fn variant_project_instruction() int { return 42 }
+pub fn numeric_conversion_instruction() int { return 0x3A }
+pub fn platform_call_instruction() int { return 0x3C }
+
+// Keep one registered operation per capability in first-use order.
+pub fn platform_capability_operations(operations List<int>) List<int> {
+    var result = List<int>.new()
+    for operation in operations {
+        let identity = platform_capability_id(operation)
+        var index = 0
+        for (index < result.len() && platform_capability_id(result.get(index)) != identity) {
+            index = index + 1
+        }
+        if (index == result.len()) { result.push(operation) }
+    }
+    return result
+}
+// AV opcode 0x04 (OP_UN): dst, operand; the detail word is the subcode
+// (av-core UN_NEG / UN_NOT / UN_NEG_T).
+pub fn unary_instruction() int { return 4 }
+pub fn neg_detail() int { return 1 }
+pub fn not_detail() int { return 2 }
+pub fn typed_neg_detail() int { return 3 }
+pub fn create_closure_instruction() int { return 0x32 }
+pub fn call_closure_instruction() int { return 0x33 }
+// AV opcode 0x24 (LIST_REMOVE): dst, base, index.
+pub fn list_set_instruction() int { return 35 }
+pub fn list_remove_instruction() int { return 36 }
+// AV opcode 0x1D (LIST_NEW); the list lane rides the first operand word.
+pub fn list_new_instruction() int { return 29 }
+pub fn char_to_codepoint_instruction() int { return 26 }
+pub fn char_from_codepoint_instruction() int { return 27 }
+pub fn str_from_char_instruction() int { return 76 }
+pub fn text_display_instruction() int { return 0x3F }
 pub fn jump_terminator() int { return 16 }
 pub fn branch_terminator() int { return 17 }
 pub fn return_terminator() int { return 18 }
@@ -42,76 +115,76 @@ pub fn account(fuel List<int>, deadline i64, count int) bool {
 }
 
 // Function: HIR definition, result lane, arity, entry block.
-pub fn add_function(functions List<int>, definition int, lane int, arity int) int {
-    let index = functions.len() / function_stride()
-    functions.push(definition)
-    functions.push(lane)
-    functions.push(arity)
-    functions.push(-1)
+pub fn add_function(functions List<List<int>>, definition int, lane int, arity int) int {
+    let index = paged_len(functions) / function_stride()
+    paged_push(functions, definition)
+    paged_push(functions, lane)
+    paged_push(functions, arity)
+    paged_push(functions, -1)
     return index
 }
 
 // Slot: function, lane, role, HIR local (or -1 for a temporary).
-pub fn add_slot(slots List<int>, owner int, lane int, role int, local int) int {
-    let index = slots.len() / slot_stride()
-    slots.push(owner)
-    slots.push(lane)
-    slots.push(role)
-    slots.push(local)
+pub fn add_slot(slots List<List<int>>, owner int, lane int, role int, local int) int {
+    let index = paged_len(slots) / slot_stride()
+    paged_push(slots, owner)
+    paged_push(slots, lane)
+    paged_push(slots, role)
+    paged_push(slots, local)
     return index
 }
 
 // Block: function, terminator, operand, two targets, original HIR row.
-pub fn add_block(blocks List<int>, owner int, origin int) int {
-    let index = blocks.len() / block_stride()
-    blocks.push(owner)
-    blocks.push(0)
-    blocks.push(-1)
-    blocks.push(-1)
-    blocks.push(-1)
-    blocks.push(origin)
+pub fn add_block(blocks List<List<int>>, owner int, origin int) int {
+    let index = paged_len(blocks) / block_stride()
+    paged_push(blocks, owner)
+    paged_push(blocks, 0)
+    paged_push(blocks, -1)
+    paged_push(blocks, -1)
+    paged_push(blocks, -1)
+    paged_push(blocks, origin)
     return index
 }
 
-pub fn finish_block(blocks List<int>, block int, term int, operand int, target int, alternate int) int {
+pub fn finish_block(blocks List<List<int>>, block int, term int, operand int, target int, alternate int) int {
     let row = block * block_stride()
-    if (blocks.get(row + 1) != 0) { return invalid_mir_reference() }
-    blocks.set(row + 1, term)
-    blocks.set(row + 2, operand)
-    blocks.set(row + 3, target)
-    blocks.set(row + 4, alternate)
+    if (paged_get(blocks, row + 1) != 0) { return invalid_mir_reference() }
+    paged_set(blocks, row + 1, term)
+    paged_set(blocks, row + 2, operand)
+    paged_set(blocks, row + 3, target)
+    paged_set(blocks, row + 4, alternate)
     return 0
 }
 
 // Instruction: block, operation, destination, two operands, operation
 // detail, original HIR row. Call operands have their own ordered table.
-pub fn add_instruction(instrs List<int>, block int, op int, dst int, first int, second int, detail int, origin int) int {
-    let index = instrs.len() / instruction_stride()
-    instrs.push(block)
-    instrs.push(op)
-    instrs.push(dst)
-    instrs.push(first)
-    instrs.push(second)
-    instrs.push(detail)
-    instrs.push(origin)
+pub fn add_instruction(instrs List<List<int>>, block int, op int, dst int, first int, second int, detail int, origin int) int {
+    let index = paged_len(instrs) / instruction_stride()
+    paged_push(instrs, block)
+    paged_push(instrs, op)
+    paged_push(instrs, dst)
+    paged_push(instrs, first)
+    paged_push(instrs, second)
+    paged_push(instrs, detail)
+    paged_push(instrs, origin)
     return index
 }
 
-pub fn find_id(rows List<int>, stride int, field int, identity int, fuel List<int>, deadline i64) int {
-    if (!account(fuel, deadline, rows.len() / stride)) { return bind_budget() }
+pub fn find_id(rows List<List<int>>, stride int, field int, identity int, fuel List<int>, deadline i64) int {
+    if (!account(fuel, deadline, paged_len(rows) / stride)) { return bind_budget() }
     var pos = 0
-    for (pos < rows.len()) {
-        if (rows.get(pos + field) == identity) { return pos / stride }
+    for (pos < paged_len(rows)) {
+        if (paged_get(rows, pos + field) == identity) { return pos / stride }
         pos = pos + stride
     }
     return invalid_mir_reference()
 }
 
-pub fn local_slot_index(slots List<int>, owner int, local int, fuel List<int>, deadline i64) int {
-    if (!account(fuel, deadline, slots.len() / slot_stride())) { return bind_budget() }
+pub fn local_slot_index(slots List<List<int>>, owner int, local int, fuel List<int>, deadline i64) int {
+    if (!account(fuel, deadline, paged_len(slots) / slot_stride())) { return bind_budget() }
     var pos = 0
-    for (pos < slots.len()) {
-        if (slots.get(pos) == owner && slots.get(pos + 3) == local) { return pos / slot_stride() }
+    for (pos < paged_len(slots)) {
+        if (paged_get(slots, pos) == owner && paged_get(slots, pos + 3) == local) { return pos / slot_stride() }
         pos = pos + slot_stride()
     }
     return invalid_mir_reference()

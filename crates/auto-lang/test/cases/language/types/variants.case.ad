@@ -1471,6 +1471,11 @@ exit: 0
 value:10
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 10
+
 ### Notes
 
 legacy.10_types.008: a nested record instance through named

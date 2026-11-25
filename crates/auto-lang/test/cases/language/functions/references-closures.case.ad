@@ -34,6 +34,11 @@ fn twice(x int) int { return x * 2 }
 fn main() int { let f = twice; return f(21) }
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
@@ -82,6 +87,11 @@ fn twice(x int) int { return x * 2 }
 fn apply(f fn(int)int, x int) int { return f(x) }
 fn main() int { return apply(twice, 21) }
 ```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
 
 ### Probe av
 recipe: "ac-av/language-source-run-v1"

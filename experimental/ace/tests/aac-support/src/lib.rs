@@ -27,6 +27,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const BUDGET: FrontBudget = FrontBudget::WORK_OWNED_64MIB;
 
 /// The frozen support-package sources, by module id (file stem).
+/// PLAN-1054 T-10: the support digest keeps a paged byte-digest surface
+/// (`blake3_hex_bytes_paged`, `blake3_bytes_paged`), so the store module
+/// travels with it.
+pub const PAGED_SOURCE: &str = include_str!("../../../aac/support/paged.at");
 pub const DIGEST_SOURCE: &str = include_str!("../../../aac/support/digest.at");
 pub const CODEC_SOURCE: &str = include_str!("../../../aac/support/codec.at");
 pub const ATOM_DATA_SOURCE: &str = include_str!("../../../aac/support/atom_data.at");
@@ -42,6 +46,7 @@ pub const SUPPORT_VERSION: &str = "1.0.0";
 /// content, which is what this table pins.
 pub fn support_modules() -> Vec<(String, String)> {
     vec![
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
         ("codec.at".to_string(), CODEC_SOURCE.to_string()),
         ("atom_data.at".to_string(), ATOM_DATA_SOURCE.to_string()),

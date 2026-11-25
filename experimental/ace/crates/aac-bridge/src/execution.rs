@@ -83,7 +83,36 @@ pub(crate) fn run(
         }
         None => None,
     };
-    if request.mode != Mode::NativeScheduler
+    if request.mode == Mode::NativeHostedCollections {
+        let grants: BTreeSet<String> = module.capabilities.iter().cloned().collect();
+        let imports_ok = module.host_imports.iter().all(|hi| {
+            ace_av_core::platform_io::lookup_symbol(&hi.symbol).is_some_and(|spec| {
+                spec.category != ace_av_core::platform_io::CATEGORY_NET
+                    && ace_av_core::platform_io::capability_satisfied(
+                        &grants,
+                        spec.capability,
+                        &hi.symbol,
+                    )
+            })
+        });
+        let caps_ok = module.capabilities.iter().all(|cap| {
+            pure_capability(cap)
+                || module.host_imports.iter().any(|hi| {
+                    ace_av_core::platform_io::lookup_symbol(&hi.symbol).is_some_and(|spec| {
+                        spec.category != ace_av_core::platform_io::CATEGORY_NET
+                            && (cap == spec.capability
+                                || (cap == ace_av_core::platform_io::CAP_PROC_ARGV
+                                    && spec.capability == ace_av_core::platform_io::CAP_PROC))
+                    })
+                })
+        });
+        if !imports_ok || !caps_ok {
+            return Err(Failure::admission(
+                "bridge.capability",
+                "hosted collections mode admits only declared non-net platform imports and capabilities",
+            ));
+        }
+    } else if request.mode != Mode::NativeScheduler
         && (!module.host_imports.is_empty()
             || module.capabilities.iter().any(|cap| {
                 !pure_capability(cap)
@@ -161,7 +190,7 @@ pub(crate) fn run(
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
-        Mode::NativeObjects | Mode::NativeCollections => {
+        Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
             native_objects(loaded.module(), request.mode, None)
         }
         Mode::NativeScheduler => native_scheduler(loaded.module()),
@@ -359,7 +388,10 @@ fn native_objects(
     mode: Mode,
     foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
-    let collections = mode == Mode::NativeCollections;
+    let collections = matches!(
+        mode,
+        Mode::NativeCollections | Mode::NativeHostedCollections
+    );
     let stateful = !module.globals.is_empty() || !module.init.is_empty();
     if stateful && !collections {
         emit::admit_program_startup(module).map_err(native_failure)?;
@@ -395,6 +427,8 @@ fn native_objects(
     for unit in &units {
         let object = if let Some(foreign) = foreign {
             emit::emit_foreign_unit_coff(unit, foreign)
+        } else if mode == Mode::NativeHostedCollections {
+            ace_native::collections_lower::emit_hosted_unit_coff(unit)
         } else if collections {
             ace_native::collections_lower::emit_unit_coff(unit)
         } else if stateful {
@@ -405,14 +439,35 @@ fn native_objects(
         .map_err(native_failure)?;
         objects.push(append_object(object, &mut payload)?);
     }
+    if mode == Mode::NativeHostedCollections && !module.host_imports.is_empty() {
+        let shim =
+            ace_native::platform_io::emit_hosted_platform_shim_coff().map_err(native_failure)?;
+        objects.push(append_object(
+            emit::UnitObject {
+                symbol: "mn-platform-shim".into(),
+                imports: Vec::new(),
+                bytes: shim,
+            },
+            &mut payload,
+        )?);
+    }
+    let knobs = ace_native::collections_lower::WrapperKnobs {
+        quiet_text: true,
+        ..Default::default()
+    };
+    let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));
     let wrapper = append_object(
         emit::UnitObject {
             symbol: ace_native::config::START_SYMBOL.into(),
             imports: Vec::new(),
             bytes: if collections && stateful {
-                ace_native::collections_lower::emit_program_wrapper_coff(module)
+                ace_native::collections_lower::emit_program_wrapper_coff_hosted(
+                    module,
+                    &knobs,
+                    hosted_caps,
+                )
             } else if collections {
-                ace_native::collections_lower::emit_wrapper_coff(&entry, &Default::default())
+                ace_native::collections_lower::emit_wrapper_coff_hosted(&entry, &knobs, hosted_caps)
             } else if stateful {
                 emit::emit_program_wrapper_coff(module)
             } else {

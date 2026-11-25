@@ -1,7 +1,15 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.numeric_literal.exact_scalar_type
 use app.numeric_literal.exact_scalar_word
 use app.types.boolean_type
+use app.types.i8_type
 use app.types.integer_type
+use app.types.text_view_type
+use app.types.u64_type
 
 // Operation identities shared by source HIR and the Atom binder. The
 // original core operations retain their identities.
@@ -24,6 +32,11 @@ pub fn binary_code(name Str) int {
     if (name == "ne") { return 19 }
     if (name == "and") { return 20 }
     if (name == "or") { return 21 }
+    if (name == "and_i32") { return 40 }
+    if (name == "or_i32") { return 41 }
+    if (name == "xor_i32") { return 42 }
+    if (name == "shl_i32") { return 43 }
+    if (name == "shr_i32") { return 44 }
     return 0
 }
 
@@ -41,6 +54,11 @@ pub fn source_binary(kind Str) int {
     if (kind == "ne") { return 19 }
     if (kind == "andand") { return 20 }
     if (kind == "oror") { return 21 }
+    if (kind == "amp") { return 40 }
+    if (kind == "vbar") { return 41 }
+    if (kind == "caret") { return 42 }
+    if (kind == "shl") { return 43 }
+    if (kind == "shr") { return 44 }
     return 0
 }
 
@@ -58,11 +76,18 @@ pub fn binary_word(op int) Str {
     if (op == 19) { return "ne" }
     if (op == 20) { return "and" }
     if (op == 21) { return "or" }
+    if (op == 40) { return "and_i32" }
+    if (op == 41) { return "or_i32" }
+    if (op == 42) { return "xor_i32" }
+    if (op == 43) { return "shl_i32" }
+    if (op == 44) { return "shr_i32" }
     return ""
 }
 
-pub fn binary_op(op int) bool { return (op >= 4 && op <= 6) || (op >= 12 && op <= 21) }
-pub fn extended_binary(op int) bool { return op >= 12 && op <= 21 }
+pub fn binary_op(op int) bool { return (op >= 4 && op <= 6) || extended_binary(op) }
+pub fn extended_binary(op int) bool { return (op >= 12 && op <= 21) || bitwise_op(op) }
+pub fn bitwise_op(op int) bool { return op >= 40 && op <= 44 }
+pub fn bitwise_lane(lane int) bool { return lane == integer_type() || (lane >= i8_type() && lane <= u64_type()) }
 pub fn comparison_op(op int) bool { return op == less_than_op() || (op >= 15 && op <= 19) }
 pub fn equality_op(op int) bool { return op == 18 || op == 19 }
 pub fn logical_op(op int) bool { return op == 20 || op == 21 }
@@ -71,6 +96,35 @@ pub fn overflow_op(op int) bool { return op == 5 || op == 6 || op == 12 }
 
 pub fn exact_constant_op() int { return 22 }
 
+// PLAN-1068 T-16: prefix operators on the HIR table (`!x`, `-x`).
+pub fn not_op() int { return 35 }
+pub fn neg_op() int { return 36 }
+
+pub fn char_from_codepoint_op() int { return 37 }
+pub fn text_from_char_op() int { return 38 }
+pub fn text_to_owned_op() int { return 39 }
+pub fn move_value_op() int { return 45 }
+pub fn option_none_op() int { return 32 }
+pub fn option_some_op() int { return 33 }
+pub fn option_guard_op() int { return 46 }
+pub fn option_project_op() int { return 47 }
+pub fn text_to_borrowed_op() int { return 48 }
+pub fn numeric_conversion_op() int { return 49 }
+pub fn list_len_op() int { return 28 }
+pub fn list_new_op() int { return 29 }
+pub fn list_get_op() int { return 30 }
+pub fn list_push_op() int { return 31 }
+pub fn list_remove_op() int { return 34 }
+pub fn list_set_op() int { return 50 }
+pub fn platform_call_op() int { return 51 }
+pub fn create_closure_op() int { return 52 }
+pub fn call_closure_op() int { return 53 }
+pub fn char_literal_op() int { return 54 }
+pub fn text_display_op() int { return 55 }
+pub fn char_to_codepoint_op() int { return 24 }
+pub fn list_mutation_op(op int) bool { return op == list_push_op() || op == list_set_op() }
+pub fn clone_op() int { return 26 }
+
 // Block exits and sequential HIR statements use separate tables.
 pub fn return_exit() int { return -1 }
 pub fn break_exit() int { return -2 }
@@ -78,14 +132,15 @@ pub fn continue_exit() int { return -3 }
 pub fn fallthrough_exit() int { return -4 }
 pub fn loop_statement() int { return 3 }
 pub fn if_statement() int { return 4 }
+pub fn eval_statement() int { return 5 }
 pub fn statement_stride() int { return 5 }
 
-pub fn append_statement(statements List<int>, block int, kind int, first int, second int, alternative int) int {
-    statements.push(block)
-    statements.push(kind)
-    statements.push(first)
-    statements.push(second)
-    statements.push(alternative)
+pub fn append_statement(statements List<List<int>>, block int, kind int, first int, second int, alternative int) int {
+    paged_push(statements, block)
+    paged_push(statements, kind)
+    paged_push(statements, first)
+    paged_push(statements, second)
+    paged_push(statements, alternative)
     return 0
 }
 
@@ -95,6 +150,7 @@ pub fn operator_lane(word Str) int {
     let code = binary_code(word.clone())
     if (logical_op(code)) { return boolean_type() }
     if (equality_op(code)) { return 0 }
+    if (word == "eq_str" || word == "ne_str" || word == "add_str") { return text_view_type() }
     if (code != 0) { return integer_type() }
     var width = 3
     for (width <= 4) {
@@ -110,10 +166,28 @@ pub fn operator_lane(word Str) int {
 
 pub fn typed_binary_code(word Str, lane int) int {
     if (lane < 0) { return 0 }
+    if (word == "eq_str") { return 18 }
+    if (word == "ne_str") { return 19 }
+    if (word == "add_str") { return 5 }
     if (lane <= boolean_type()) { return binary_code(word) }
     let stem = word.slice(0, word.len() - exact_scalar_word(lane).len() - 1).clone()
     if (stem == "eq" || stem == "ne") { return binary_code(stem.move) }
     return binary_code(stem + "_i32")
+}
+
+// Text equality (op 18/19) and concatenation (op 5) on two text views:
+// 1 = comparison, 2 = concatenation, 0 = not a text form.
+pub fn text_binary(op int, lane int) int {
+    if (lane != text_view_type()) { return 0 }
+    if (op == 18 || op == 19) { return 1 }
+    if (op == 5) { return 2 }
+    return 0
+}
+
+pub fn text_binary_word(op int) Str {
+    if (op == 18) { return "eq_str" }
+    if (op == 19) { return "ne_str" }
+    return "add_str"
 }
 
 pub fn typed_binary_word(op int, lane int) Str {

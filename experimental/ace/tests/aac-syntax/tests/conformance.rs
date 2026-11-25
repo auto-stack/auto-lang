@@ -259,6 +259,21 @@ fn aac1046_parse_parity_scalar() {
 }
 
 #[test]
+fn aac_mixed_pipe_roles_match_the_rust_cst() {
+    let sample = concat!(
+        "fn mask(text int) int { return text | 1 }\n",
+        "widget Demo { view {\r\n",
+        "    text | unmatched \" and /* is raw\r\n",
+        "    if (text | 1) > 0 || false { text | 图例 - Slide 2 }\n",
+        "} }\n",
+        "fn last() int { return 4 | 1 }\n",
+    );
+    let expected = rust_oracle("aac", sample);
+    assert!(expected.ends_with("DIAGS\n"), "{expected}");
+    assert_eq!(obs("parse", "aac", sample), expected);
+}
+
+#[test]
 fn aac1055_conditional_for_consumes_one_condition() {
     const SOURCE: &str = "fn main() int {\n    var n = 0\n    for n < 3 { n = n + 1 }\n    return n\n}";
     for profile in ["aac", "scalar"] {
@@ -391,6 +406,37 @@ fn aac1046_edit_incremental_equality() {
 
 
 #[test]
+fn aac_pipe_role_edits_match_cold_parse() {
+    let ordinary = concat!(
+        "fn mask(text int) int { return text | 1 }\n",
+        "widget Demo { view { text \"old\" {} } }\n",
+        "fn footer() int { return 4 | 1 }\n",
+        "fn other() int { return 7 }\n",
+    );
+    let raw = ordinary.replace("\"old\" {}", "| caption");
+    for (before, replace, insert, expected_fallback) in [
+        (ordinary, "| 1", "| 3", " ok=1 fb=0 "),
+        (ordinary, "\"old\" {}", "| caption", " ok=0 fb=4 "),
+        (&raw, "| caption", "\"old\" {}", " ok=0 fb=4 "),
+    ] {
+        let at = before.find(replace).unwrap();
+        let end = i32::try_from(at + replace.len()).unwrap();
+        let start = i32::try_from(at).unwrap();
+        let run = run_native_case("edit", "aac", before, Some((start, end, insert)))
+            .expect("prepared AAC native edit");
+        let (tree, facts) = run.split_once("SPLICE").unwrap_or_else(|| panic!("{run}"));
+        let edited = before.replacen(replace, insert, 1);
+        let expected = rust_oracle("aac", &edited);
+        assert!(expected.ends_with("DIAGS\n"), "{expected}");
+        assert_eq!(tree.strip_prefix("INCR|"), Some(expected.as_str()));
+        assert!(facts.starts_with(expected_fallback), "{facts}");
+        if expected_fallback == " ok=1 fb=0 " {
+            assert!(!facts.contains("grafted=0"), "{facts}");
+        }
+    }
+}
+
+#[test]
 fn aac1046_identity_change_restore() {
     // Insert an ASCII space before the second char (multi-byte α at 1),
     // then undo: the SnapshotId must change and restore.
@@ -499,6 +545,12 @@ fn aac1046_depth_and_work_budget_admission() {
         obs("parse-source-depth", "scalar", &deep),
         "PARSE_ERR 2"
     );
+    let frame_limit = format!(
+        "fn main() int {{ return {}1{} }}",
+        "(".repeat(500),
+        ")".repeat(500)
+    );
+    assert_eq!(obs("parse-source", "scalar", &frame_limit), "PARSE_ERR 5");
     assert_eq!(obs("parse-source-work", "scalar", shallow), "PARSE_ERR 3");
 }
 

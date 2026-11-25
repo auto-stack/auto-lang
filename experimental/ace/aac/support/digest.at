@@ -26,6 +26,11 @@
 //     cross-checked against `ace_artifacts::identity::domain_hash` for the
 //     framed identity below.
 
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_read_range
+use app.paged.paged_set
 use std.bytes.byte_of
 use std.bytes.utf8_len
 
@@ -236,6 +241,18 @@ pub fn hex_bytes(bs List<int>) Str {
     var i = 0
     for (i < bs.len()) {
         acc = acc + hex_byte(bs.get(i))
+        i = i + 1
+    }
+    return acc
+}
+
+/// Lowercase hex over a paged byte arena (report rendering for frames and
+/// payloads above the flat contract).
+pub fn hex_bytes_paged(bs List<List<int>>) Str {
+    var acc = ""
+    var i = 0
+    for (i < paged_len(bs)) {
+        acc = acc + hex_byte(paged_get(bs, i))
         i = i + 1
     }
     return acc
@@ -820,6 +837,77 @@ pub fn blake3_hex_bytes(bs List<int>) Str {
     let out = b3_chunk_output(chunk, last.to(i64), 0)
     let root = b3_fold(stack, out)
     return b3_root_hex(root)
+}
+
+/// BLAKE3-256 over a paged byte arena; lowercase hex. Chunk slices are
+/// materialized as bounded flat ranges (1024 bytes each) so the frozen
+/// flat BLAKE3 core is reused unchanged.
+pub fn blake3_hex_bytes_paged(bs List<List<int>>) Str {
+    var stack = List<int>.new()
+    let n = paged_len(bs)
+    let nchunks = b3_chunk_count(n)
+    var ci = 0
+    for (ci < nchunks - 1) {
+        let lo = ci * 1024
+        var chunk = List<int>.new()
+        paged_read_range(bs, lo, lo + 1024, chunk)
+        let cv = b3_chunk_cv(chunk, ci.to(i64))
+        let merged = b3_merge(stack, cv, ci + 1)
+        stack_push_cv(stack, merged)
+        ci = ci + 1
+    }
+    let last = nchunks - 1
+    let lo = last * 1024
+    let hi = clamp(lo + 1024, n)
+    var chunk = List<int>.new()
+    paged_read_range(bs, lo, hi, chunk)
+    let out = b3_chunk_output(chunk, last.to(i64), 0)
+    let root = b3_fold(stack, out)
+    return b3_root_hex(root)
+}
+
+/// BLAKE3-256 raw digest (32 bytes) over a paged byte arena; the chunk
+/// slices are bounded flat ranges, so the frozen flat core is reused
+/// unchanged (the bridge request frame digests a paged body).
+pub fn blake3_bytes_paged(bs List<List<int>>) List<int> {
+    var stack = List<int>.new()
+    let n = paged_len(bs)
+    let nchunks = b3_chunk_count(n)
+    var ci = 0
+    for (ci < nchunks - 1) {
+        let lo = ci * 1024
+        var chunk = List<int>.new()
+        paged_read_range(bs, lo, lo + 1024, chunk)
+        let cv = b3_chunk_cv(chunk, ci.to(i64))
+        let merged = b3_merge(stack, cv, ci + 1)
+        stack_push_cv(stack, merged)
+        ci = ci + 1
+    }
+    let last = nchunks - 1
+    let lo = last * 1024
+    let hi = clamp(lo + 1024, n)
+    var chunk = List<int>.new()
+    paged_read_range(bs, lo, hi, chunk)
+    let out = b3_chunk_output(chunk, last.to(i64), 0)
+    let root = b3_fold(stack, out)
+    let full = b3_compress(
+        b3_output_cv_field(root),
+        b3_output_block(root),
+        0i64,
+        b3_output_blen(root).to(i64),
+        b3_output_flags(root).to(i64) | b3_root().to(i64)
+    )
+    var bytes = List<int>.new()
+    var k = 0
+    for (k < 8) {
+        let w = uval(full.get(k))
+        bytes.push((w % 256i64).to(i32))
+        bytes.push(((w / 256i64) % 256i64).to(i32))
+        bytes.push(((w / 65536i64) % 256i64).to(i32))
+        bytes.push(((w / 16777216i64) % 256i64).to(i32))
+        k = k + 1
+    }
+    return bytes
 }
 
 pub fn blake3_hex(data Str) Str {

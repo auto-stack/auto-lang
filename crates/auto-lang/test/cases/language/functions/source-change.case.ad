@@ -34,6 +34,11 @@ exit: 63
 ```text
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 63
+
 ### Notes
 
 Final acceptance case: the same fn-value mechanism as the 1095 module-closure

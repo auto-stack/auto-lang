@@ -16,10 +16,10 @@ use crate::cst::{
     CstBlock, CstNode, CstTree, DeclUnit, SynDiag, CST_BLOCK_NODES, FLAG_ERROR, FLAG_MISSING,
     FLAG_TRIVIA, NO_FIELD, UNGRAFTED_DECL,
 };
-use crate::lexer::{CompiledScanner, LexDiag, Token};
+use crate::lexer::{CompiledScanner, LexDiag, ScanCheckpoint, Token};
 use crate::program::*;
 use crate::snapshot::Snapshot;
-use std::rc::Rc;
+use std::{collections::BTreeMap, rc::Rc};
 
 #[derive(Clone, Debug)]
 pub struct ParseOutput {
@@ -48,6 +48,16 @@ pub trait CtxTokenText {
     fn token_equals(&self, start: u64, end: u64, want: &str) -> bool;
 }
 
+pub(crate) struct SnapshotTokenText<'a>(pub &'a Snapshot);
+
+impl CtxTokenText for SnapshotTokenText<'_> {
+    fn token_equals(&self, start: u64, end: u64, want: &str) -> bool {
+        self.0
+            .read_bytes(start, end)
+            .is_ok_and(|b| b == want.as_bytes())
+    }
+}
+
 /// 带槽位拼写事实源的冷解析（统一前门的 AGE/领域 profile 走本入口）。
 pub fn parse_snapshot_with_ctx<'t>(
     p: &GrammarProgram,
@@ -56,8 +66,79 @@ pub fn parse_snapshot_with_ctx<'t>(
     budget: &Budget,
     ctx_text: Option<&'t dyn CtxTokenText>,
 ) -> Result<ParseOutput, RtError> {
-    let lex = crate::lexer::lex_all(p, cs, snap)?;
-    parse_tokens_full(p, lex.tokens, lex.diags, budget, None, ctx_text)
+    Ok(parse_snapshot_measured(p, cs, snap, budget, ctx_text)?.0)
+}
+
+pub(crate) fn parse_snapshot_measured(
+    p: &GrammarProgram,
+    cs: &CompiledScanner,
+    snap: &Snapshot,
+    budget: &Budget,
+    ctx_text: Option<&dyn CtxTokenText>,
+) -> Result<(ParseOutput, u64), RtError> {
+    if !cs.has_line_text_alternatives() {
+        let lex = crate::lexer::lex_all(p, cs, snap)?;
+        let out = parse_tokens_full(p, lex.tokens, lex.diags, budget, None, ctx_text)?;
+        return Ok((out, lex.scanned_bytes));
+    }
+
+    // A colliding literal starts as an ordinary token. Only reaching the
+    // grammar's raw-text terminal enables the competing scanner rule there.
+    // Re-scan from a clean state so quotes and comments inside raw text cannot
+    // hide the closing delimiter or introduce diagnostics beyond the slot.
+    let mut slots = BTreeMap::new();
+    let mut replay_bytes = 0u64;
+    let mut scanned = 0u64;
+    let cp = ScanCheckpoint {
+        offset: 0,
+        mode: 0,
+        mid: None,
+        line: 1,
+    };
+    loop {
+        let lex = crate::lexer::lex_with_slots(p, cs, snap, cp, Some(&slots))?;
+        scanned = scanned.saturating_add(lex.scanned_bytes);
+        let first = FirstSets::compute(p)?;
+        let mut m = Machine::new(p, lex.tokens, lex.diags, first, budget, None, ctx_text)?;
+        m.line_text_scanner = Some(cs);
+        m.run()?;
+        let Some((offset, raw)) = m.line_text_request else {
+            return Ok((m.into_output()?, scanned));
+        };
+        if slots.insert(offset, raw).is_some() {
+            return Err(RtError::InvalidProgram(
+                "line text alternative did not resolve".into(),
+            ));
+        }
+        replay_bytes = replay_bytes.saturating_add(snap.len());
+        if replay_bytes > budget.work_bytes as u64 {
+            return Err(RtError::ResourceExhausted {
+                what: "line text replay bytes",
+                limit: budget.work_bytes,
+            });
+        }
+    }
+}
+
+/// `None` means lexical interpretation changed and the splice must be retried
+/// from the source with the raw-text slot resolved.
+pub(crate) fn parse_ordinary_edit(
+    p: &GrammarProgram,
+    cs: &CompiledScanner,
+    snap: &Snapshot,
+    toks: Vec<Token>,
+    budget: &Budget,
+    graft: Option<GraftInput<'_>>,
+) -> Result<Option<ParseOutput>, RtError> {
+    let ctx = SnapshotTokenText(snap);
+    let first = FirstSets::compute(p)?;
+    let mut m = Machine::new(p, toks, Vec::new(), first, budget, graft, Some(&ctx))?;
+    m.line_text_scanner = Some(cs);
+    m.run()?;
+    if m.line_text_request.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(m.into_output()?))
 }
 
 /// 词法已就绪（增量路径复用）时的解析入口。
@@ -138,23 +219,7 @@ fn parse_tokens_full<'t>(
     let first = FirstSets::compute(p)?;
     let mut m = Machine::new(p, toks, lex_diags, first, budget, graft, ctx_text)?;
     m.run()?;
-    if m.ctx_missing {
-        // 失败关闭：声明了槽位拼写却没有字节事实源，绝不静默接受。
-        return Err(RtError::InvalidProgram(
-            "contextual-name step requires a token text source".into(),
-        ));
-    }
-    let grafted = m.graft_count;
-    let tree = m.finish();
-    // token 流收紧容量（F787-R4-04：倍增松弛是真实驻留——流式构建的
-    // 每块瞬态按实际字节计）。
-    m.toks.shrink_to_fit();
-    Ok(ParseOutput {
-        tree,
-        tokens: m.toks,
-        lex_diags: m.lex_diags,
-        grafted_decls: grafted,
-    })
+    m.into_output()
 }
 
 /// 规则 first 集与可空性（运行期一次计算；编译期校验复用同算法）。
@@ -395,6 +460,8 @@ struct Machine<'p, 'a, 't> {
     /// (声明深度, 诊断) —— 深度优先定位最内层构造。
     hints: Vec<(usize, SynDiag)>,
     ctx_missing: bool,
+    line_text_scanner: Option<&'p CompiledScanner>,
+    line_text_request: Option<(u64, TokenId)>,
     toks: Vec<Token>,
     lex_diags: Vec<LexDiag>,
     i: usize,
@@ -495,6 +562,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             graft,
             ctx_text,
             ctx_missing: false,
+            line_text_scanner: None,
+            line_text_request: None,
             hints: Vec::new(),
             toks,
             lex_diags,
@@ -902,9 +971,10 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
 
     /// 名字形 token（`ident` 或保留字词面）——仅供上下文槽诊断使用。
     fn token_is_name_like(&self, token: TokenId) -> bool {
-        self.p.tokens.get(token as usize).is_some_and(|spec| {
-            spec.name == "ident" || spec.name.starts_with("r-")
-        })
+        self.p
+            .tokens
+            .get(token as usize)
+            .is_some_and(|spec| spec.name == "ident" || spec.name.starts_with("r-"))
     }
 
     fn hint(&mut self, d: SynDiag) {
@@ -950,7 +1020,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
 
     fn adjacent_to_previous(&self, token: Token) -> bool {
         self.pending.is_empty()
-            && self.i
+            && self
+                .i
                 .checked_sub(1)
                 .and_then(|i| self.toks.get(i))
                 .is_some_and(|previous| previous.end == token.start)
@@ -1136,6 +1207,23 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
         });
     }
 
+    fn into_output(mut self) -> Result<ParseOutput, RtError> {
+        if self.ctx_missing {
+            return Err(RtError::InvalidProgram(
+                "contextual-name step requires a token text source".into(),
+            ));
+        }
+        let tree = self.finish();
+        // F787-R4-04 accounts for the capacity actually retained by the token stream.
+        self.toks.shrink_to_fit();
+        Ok(ParseOutput {
+            tree,
+            tokens: self.toks,
+            lex_diags: self.lex_diags,
+            grafted_decls: self.graft_count,
+        })
+    }
+
     fn run(&mut self) -> Result<(), RtError> {
         let mut steps: u64 = 0;
         let trace = std::env::var("AC787_TRACE").is_ok();
@@ -1145,7 +1233,7 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
             .unwrap_or(u64::MAX);
         loop {
             steps += 1;
-            if self.stack.is_empty() {
+            if self.stack.is_empty() || self.line_text_request.is_some() {
                 return Ok(());
             }
             if trace && steps <= cap {
@@ -1231,11 +1319,24 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
 
         match step.repeat {
             Repeat::Once => match step.atom {
-                Atom::Tok(_) | Atom::TokAdjacent(_) => {
-                    let m = self
-                        .peek()
-                        .is_some_and(|pk| self.atom_starts(step.atom, pk));
+                Atom::Tok(expected) | Atom::TokAdjacent(expected) => {
+                    let pk = self.peek();
+                    let m = pk.is_some_and(|pk| self.atom_starts(step.atom, pk));
                     if !m {
+                        if let (Atom::Tok(_), Some(pk), Some(scanner)) =
+                            (step.atom, pk, self.line_text_scanner)
+                        {
+                            if !pk.error
+                                && (!step.same_line
+                                    || !self.p.newline.significant
+                                    || self.bracket > 0
+                                    || pk.line == self.last_line)
+                                && scanner.line_text_alternative(expected, pk.token)
+                            {
+                                self.line_text_request = Some((pk.start, expected));
+                                return Ok(());
+                            }
+                        }
                         self.fail_alt();
                         return Ok(());
                     }
@@ -1599,7 +1700,8 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
         false
     }
 
-    fn end_list_step(&mut self) {        if self.peek().is_none() {
+    fn end_list_step(&mut self) {
+        if self.peek().is_none() {
             // EOF：flush 尾部 trivia 到当前 frame。
             let trivia: Vec<u32> = self.pending.drain(..).collect();
             if !trivia.is_empty() {

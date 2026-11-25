@@ -63,6 +63,7 @@ use app.host_diag.argv_shape
 use app.host_files.nul_count
 use app.factory.ct_entry_name
 use app.boot_lib.zero64
+use app.boot_lib.empty_flat
 use app.boot_lib.empty_ints
 use app.boot_lib.empty_strs
 use app.boot_lib.mix_str
@@ -115,9 +116,9 @@ fn main() int {
     c = mix_str(c, stage_key("s", "p", "v", "g"))
     c = mix_str(c, lock_closure_key("d", "p", "r", "t", "c"))
     // host client surface
-    c = mix_str(c, join_bytes(empty_ints()))
+    c = mix_str(c, join_bytes(empty_flat()))
     c = mix_int(c, argv_shape(empty_strs()))
-    var nul_probe = empty_ints()
+    var nul_probe = empty_flat()
     nul_probe.push(0)
     nul_probe.push(0)
     nul_probe.push(1)

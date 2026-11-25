@@ -3297,15 +3297,39 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard(nl)?;
                 self.replace_owned_text(*dst, np, nl)?;
             }
-            // PLAN-964 (L-22/FStr): I32 → decimal owned Str (the mn FStr
-            // leg; the general format algorithms belong to 972).
+            // Render the checked integer lane as decimal owned text.
             MirInstr::TextDisplay { dst, src } => {
-                if matches!(self.unit.types.get(self.slot_ty(*src) as usize), Some(MirType::F32)) {
-                    return Err("native f32 text display is unsupported".into());
-                }
-                let v = self.v_scalar(*src)?;
-                let x = self.fb.use_var(v);
-                let (np, nl) = self.abic_call("ac_rt_own_display_i32", &[types::I32], &[x])?;
+                let (symbol, ty, value) = match self.unit.types.get(self.slot_ty(*src) as usize) {
+                    Some(MirType::I32) => {
+                        let value = self.v_scalar(*src)?;
+                        ("ac_rt_own_display_i32", types::I32, self.fb.use_var(value))
+                    }
+                    Some(MirType::I8 | MirType::U8) => {
+                        let value = self.v_wide(*src)?;
+                        ("ac_rt_own_display_i32", types::I32, self.fb.use_var(value))
+                    }
+                    Some(MirType::U32) => {
+                        let value = self.v_wide(*src)?;
+                        let bits = self.fb.use_var(value);
+                        let widened = self.fb.ins().uextend(types::I64, bits);
+                        ("ac_rt_own_display_u64", types::I64, widened)
+                    }
+                    Some(MirType::I64 | MirType::U64) => {
+                        let symbol = if matches!(
+                            self.unit.types[self.slot_ty(*src) as usize],
+                            MirType::I64
+                        ) {
+                            "ac_rt_own_display_i64"
+                        } else {
+                            "ac_rt_own_display_u64"
+                        };
+                        let value = self.v_wide(*src)?;
+                        (symbol, types::I64, self.fb.use_var(value))
+                    }
+                    Some(MirType::F32) => return Err("native f32 text display is unsupported".into()),
+                    _ => return Err("native text display requires an integer input".into()),
+                };
+                let (np, nl) = self.abic_call(symbol, &[ty], &[value])?;
                 self.negative_guard(nl)?;
                 self.replace_owned_text(*dst, np, nl)?;
             }

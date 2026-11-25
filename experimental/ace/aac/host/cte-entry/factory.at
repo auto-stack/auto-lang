@@ -1,3 +1,7 @@
+use app.paged.paged_push
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
 use app.binding.bind_budget
 use app.binding.take_step
 use app.numeric_literal.exact_scalar_word
@@ -14,18 +18,18 @@ pub fn ct_entry_name() Str { return "__aac_ct_entry" }
 fn literal_lane(text Str, fuel List<int>, deadline i64) int {
     if (text == "false" || text == "true") { return boolean_type() }
     if (text.len_bytes() == 0) { return invalid_ct_entry() }
-    let bytes = str_to_bytes(text)
-    let negative = bytes.get(0) == 45
+    let bytes = paged_from_flat(str_to_bytes(text))
+    let negative = paged_get(bytes, 0) == 45
     var start = 0
     if (negative) { start = 1 }
-    if (start == bytes.len()) { return invalid_ct_entry() }
-    return numeric_literal_type(bytes, start, bytes.len(), negative, fuel, deadline)
+    if (start == paged_len(bytes)) { return invalid_ct_entry() }
+    return numeric_literal_type(bytes, start, paged_len(bytes), negative, fuel, deadline)
 }
 
 // Assemble only a direct call and lexical literals. The resulting function
 // goes back through the same Auto parser, binder, type checker and HIR
 // verifier. The service never receives source or an untyped argument.
-pub fn append_ct_entry(source List<int>, target Str, result Str, arguments List<Str>, fuel List<int>, deadline i64) int {
+pub fn append_ct_entry(source List<List<int>>, target Str, result Str, arguments List<Str>, fuel List<int>, deadline i64) int {
     if (!identifier(target.clone()) || target == ct_entry_name() || arguments.len() > 255) { return invalid_ct_entry() }
     let lane = primitive(result.clone())
     if (lane != integer_type() && lane != boolean_type() && exact_scalar_word(lane).len() == 0) {
@@ -45,10 +49,10 @@ pub fn append_ct_entry(source List<int>, target Str, result Str, arguments List<
     }
     wrapper = wrapper + ") }\n"
     let bytes = str_to_bytes(wrapper)
-    if (bytes.len() > fuel.get(0) || source.len() > 67108864 - bytes.len()) { return bind_budget() }
+    if (bytes.len() > fuel.get(0) || paged_len(source) > 67108864 - bytes.len()) { return bind_budget() }
     position = 0
     for (position < bytes.len()) {
-        source.push(bytes.get(position))
+        paged_push(source, bytes.get(position))
         position = position + 1
     }
     fuel.set(0, fuel.get(0) - bytes.len())

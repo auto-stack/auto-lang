@@ -53,6 +53,11 @@ exit: 0
 value:42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 i64 arithmetic is exact well past the f64/double 2^53 integer window, so
@@ -121,6 +126,11 @@ exit: 0
 value:42
 ```
 
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 Mixed widths are a type error in the frozen contract, so the only way to move
@@ -171,6 +181,22 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.trap.int-overflow"
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+stage: "run"
+code: "av.trap.int-overflow"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
 
 ### Notes
 

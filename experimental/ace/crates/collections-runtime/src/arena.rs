@@ -8,12 +8,31 @@ extern "system" {
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
 }
+const NUM_BINS: usize = 36;
 #[repr(C)]
 struct Block {
     size: usize,
-    previous: usize,
+    prev_and_avail: usize,
     next_free: *mut Block,
-    available: usize,
+    prev_free: *mut Block,
+}
+impl Block {
+    #[inline]
+    fn previous(&self) -> usize {
+        self.prev_and_avail & !15
+    }
+    #[inline]
+    fn is_available(&self) -> bool {
+        (self.prev_and_avail & 1) != 0
+    }
+    #[inline]
+    fn set_previous(&mut self, previous: usize) {
+        self.prev_and_avail = (previous & !15) | (self.prev_and_avail & 1);
+    }
+    #[inline]
+    fn set_available(&mut self, available: bool) {
+        self.prev_and_avail = (self.prev_and_avail & !15) | usize::from(available);
+    }
 }
 const HEADER: usize = core::mem::size_of::<Block>();
 struct Arena {
@@ -21,11 +40,13 @@ struct Arena {
     used: usize,
     committed: usize,
     peak: usize,
-    free: *mut Block,
+    free_bins: [*mut Block; NUM_BINS],
+    free_mask: u64,
     last_size: usize,
     live: usize,
     invalid: u64,
     limit: usize,
+    reserve_limit: usize,
     external: usize,
     domain_peak: usize,
 }
@@ -34,29 +55,99 @@ static mut ARENA: Arena = Arena {
     used: 0,
     committed: 0,
     peak: 0,
-    free: null_mut(),
+    free_bins: [null_mut(); NUM_BINS],
+    free_mask: 0,
     last_size: 0,
     live: 0,
     invalid: 0,
     limit: LIMIT,
+    reserve_limit: LIMIT,
     external: 0,
     domain_peak: 0,
 };
 fn arena() -> &'static mut Arena {
     unsafe { &mut *core::ptr::addr_of_mut!(ARENA) }
 }
-unsafe fn remove_free(block: *mut Block) {
-    let mut link = core::ptr::addr_of_mut!(arena().free);
-    while !(*link).is_null() {
-        if *link == block {
-            *link = (*block).next_free;
-            return;
-        }
-        link = core::ptr::addr_of_mut!((**link).next_free);
+pub fn enable_hosted_limit(bytes: usize) -> bool {
+    if !arena().base.is_null() || bytes < LIMIT || bytes > (2048 << 20) {
+        return false;
+    }
+    let aligned = bytes & !(PAGE - 1);
+    arena().reserve_limit = aligned;
+    arena().limit = aligned;
+    true
+}
+#[inline]
+fn bin_of(size: usize) -> usize {
+    let units = (size >> 4).max(3);
+    if units <= 16 {
+        units - 3
+    } else {
+        let pow = (usize::BITS - 1 - units.leading_zeros()) as usize;
+        14 + (pow - 4).min(NUM_BINS - 15)
     }
 }
+unsafe fn insert_free(block: *mut Block) {
+    let bin = bin_of((*block).size);
+    let head = arena().free_bins[bin];
+    (*block).set_available(true);
+    (*block).prev_free = null_mut();
+    (*block).next_free = head;
+    if !head.is_null() {
+        (*head).prev_free = block;
+    }
+    arena().free_bins[bin] = block;
+    arena().free_mask |= 1u64 << bin;
+}
+unsafe fn remove_free(block: *mut Block) {
+    let bin = bin_of((*block).size);
+    let prev = (*block).prev_free;
+    let next = (*block).next_free;
+    if !prev.is_null() {
+        (*prev).next_free = next;
+    } else {
+        arena().free_bins[bin] = next;
+        if next.is_null() {
+            arena().free_mask &= !(1u64 << bin);
+        }
+    }
+    if !next.is_null() {
+        (*next).prev_free = prev;
+    }
+    (*block).prev_free = null_mut();
+    (*block).next_free = null_mut();
+    (*block).set_available(false);
+}
+unsafe fn find_free(size: usize) -> *mut Block {
+    let b = bin_of(size);
+    let avail = arena().free_mask & (!0u64 << b);
+    if avail == 0 {
+        return null_mut();
+    }
+    if b >= 14 && (avail & (1u64 << b)) != 0 {
+        let mut cand = arena().free_bins[b];
+        let mut steps = 0usize;
+        while !cand.is_null() && steps < 16 {
+            if (*cand).size >= size {
+                return cand;
+            }
+            cand = (*cand).next_free;
+            steps += 1;
+        }
+    }
+    let next_avail = if b >= 14 {
+        avail & !((1u64 << (b + 1)).wrapping_sub(1))
+    } else {
+        avail
+    };
+    if next_avail == 0 {
+        return null_mut();
+    }
+    let nb = next_avail.trailing_zeros() as usize;
+    arena().free_bins[nb]
+}
 pub unsafe fn allocate(bytes: usize) -> *mut u8 {
-    let limit = arena().limit.min(LIMIT - arena().external);
+    let limit = arena().limit.min(arena().reserve_limit - arena().external);
     let Some(size) = bytes
         .max(1)
         .checked_add(HEADER)
@@ -69,16 +160,13 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
         return null_mut();
     }
     if arena().base.is_null() {
-        let base = VirtualAlloc(null_mut(), LIMIT, 0x2000, 4);
+        let base = VirtualAlloc(null_mut(), arena().reserve_limit, 0x2000, 4);
         if base.is_null() {
             return null_mut();
         }
         arena().base = base;
     }
-    let mut block = arena().free;
-    while !block.is_null() && (*block).size < size {
-        block = (*block).next_free;
-    }
+    let mut block = find_free(size);
     if !block.is_null() {
         remove_free(block);
         let rest = (*block).size - size;
@@ -88,22 +176,23 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
                 tail,
                 Block {
                     size: rest,
-                    previous: size,
-                    next_free: arena().free,
-                    available: 1,
+                    prev_and_avail: size | 1,
+                    next_free: null_mut(),
+                    prev_free: null_mut(),
                 },
             );
-            arena().free = tail;
+            insert_free(tail);
             (*block).size = size;
             let end = tail.cast::<u8>().add(rest);
             if end < arena().base.add(arena().used) {
-                (*end.cast::<Block>()).previous = rest;
+                (*end.cast::<Block>()).set_previous(rest);
             } else {
                 arena().last_size = rest;
             }
         }
-        (*block).available = 0;
+        (*block).set_available(false);
         (*block).next_free = null_mut();
+        (*block).prev_free = null_mut();
     } else {
         let Some(end) = arena().used.checked_add(size).filter(|n| *n <= limit) else {
             return null_mut();
@@ -131,9 +220,9 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
             block,
             Block {
                 size,
-                previous: arena().last_size,
+                prev_and_avail: arena().last_size,
                 next_free: null_mut(),
-                available: 0,
+                prev_free: null_mut(),
             },
         );
         arena().used = end;
@@ -141,8 +230,10 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
     }
     arena().live += (*block).size;
     let data = block.cast::<u8>().add(HEADER);
-    for i in 0..bytes.max(1) {
-        write_volatile(data.add(i), 0);
+    let words = (bytes.max(1) + 7) >> 3;
+    let qwords = data.cast::<u64>();
+    for i in 0..words {
+        write_volatile(qwords.add(i), 0);
     }
     data
 }
@@ -160,7 +251,7 @@ pub unsafe fn release(data: *mut u8) -> bool {
     }
     let mut block = data.sub(HEADER).cast::<Block>();
     let size = (*block).size;
-    if (*block).available != 0
+    if (*block).is_available()
         || size < HEADER + 16
         || size & 15 != 0
         || block.cast::<u8>().add(size) > arena().base.add(arena().used)
@@ -169,11 +260,10 @@ pub unsafe fn release(data: *mut u8) -> bool {
         return false;
     }
     arena().live -= size;
-    (*block).available = 1;
-    let previous = (*block).previous;
+    let previous = (*block).previous();
     if previous != 0 {
         let prev = block.cast::<u8>().sub(previous).cast::<Block>();
-        if (*prev).available == 1 {
+        if (*prev).is_available() {
             remove_free(prev);
             (*prev).size += size;
             block = prev;
@@ -182,7 +272,7 @@ pub unsafe fn release(data: *mut u8) -> bool {
     let end = block.cast::<u8>().add((*block).size);
     if end < arena().base.add(arena().used) {
         let next = end.cast::<Block>();
-        if (*next).available == 1 {
+        if (*next).is_available() {
             remove_free(next);
             (*block).size += (*next).size;
         }
@@ -190,7 +280,7 @@ pub unsafe fn release(data: *mut u8) -> bool {
     let end = block.cast::<u8>().add((*block).size);
     if end == arena().base.add(arena().used) {
         let used = block as usize - arena().base as usize;
-        arena().last_size = (*block).previous;
+        arena().last_size = (*block).previous();
         arena().used = used;
         let commit = (used + PAGE - 1) & !(PAGE - 1);
         if commit < arena().committed {
@@ -201,9 +291,8 @@ pub unsafe fn release(data: *mut u8) -> bool {
             }
         }
     } else {
-        (*end.cast::<Block>()).previous = (*block).size;
-        (*block).next_free = arena().free;
-        arena().free = block;
+        (*end.cast::<Block>()).set_previous((*block).size);
+        insert_free(block);
     }
     true
 }
@@ -224,7 +313,7 @@ pub fn invalid() -> u64 {
 pub fn hold_external(bytes: usize) -> bool {
     let Some(next) = arena().external.checked_add(bytes).filter(|n| {
         n.checked_add(arena().committed)
-            .is_some_and(|total| total <= LIMIT)
+            .is_some_and(|total| total <= arena().reserve_limit)
     }) else {
         return false;
     };
@@ -248,7 +337,7 @@ pub fn domain_peak() -> usize {
 /// Probe seam only tightens the fixed production ceiling; an active domain
 /// cannot set a ceiling below pages that are already committed.
 pub fn tighten_limit(bytes: usize) -> bool {
-    let bytes = (bytes.min(LIMIT)) & !(PAGE - 1);
+    let bytes = (bytes.min(arena().reserve_limit)) & !(PAGE - 1);
     if bytes < arena().committed || bytes > arena().limit {
         return false;
     }

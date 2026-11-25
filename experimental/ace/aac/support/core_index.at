@@ -1,0 +1,274 @@
+// Exact-semantics lookup indexes over paged row tables (PLAN-1054 T-10).
+//
+// The HIR verifier used to find a row by scanning its whole table, so every
+// per-item check cost O(table), and the per-item `has_budget(table / stride)`
+// charges made the fuel bill quadratic as well. These indexes return EXACTLY
+// what the ascending scan returned:
+//
+//   * `index_first` — the row base of the FIRST (lowest) row whose key field
+//                     equals the key, or -1: what `find_row` returned;
+//   * `index_range` — the ascending run of EVERY row whose key field equals
+//                     the key: the matching rows a scan visits, in the order
+//                     it visits them.
+//
+// Keys are direct-addressed while their range stays dense (capacity at most
+// 8 * rows + 1024, all keys >= 0); a sparse or hostile key range takes the
+// stable radix-sorted path with a binary search. Both paths share one
+// interface and cost O(rows) time and memory, for lowered and for
+// serialized tables alike: replacing a scan by an index can change neither an
+// accept/reject decision nor the row a diagnostic names.
+//
+// All indexes of one stage live in ONE paged store (`views`), so they travel
+// as a single List<List<int>> argument and an index is named by its slot:
+//
+//   header (index_header() ints); per slot, at 8 + slot * 4:
+//     +0 path    0 = direct, 1 = sorted
+//     +1 total   row count of the indexed table
+//     +2 cap     direct: key capacity; sorted: count of distinct keys
+//     +3 base    store position of the slot's payload
+//   payload, direct:  [head: cap + 1 run starts][order: total row bases]
+//   payload, sorted:  [order: total row bases][keys: cap][starts: cap + 1]
+//
+// `order` holds row BASE offsets (row * stride), the positions a scan used.
+//
+// Fuel: every row a build visits takes one step, exactly as the scan it
+// replaces charged per row, so the bill stays proportional to real work and
+// an exhausted fuel or deadline surfaces at the caller's next step (a build
+// never reports failure itself and always leaves a complete index).
+
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.binding.take_step
+
+/// Index slots one store carries.
+pub fn index_slots() int { return 16 }
+
+/// Store positions before the first payload.
+pub fn index_header() int { return 8 + index_slots() * 4 }
+
+/// A fresh, empty index store.
+pub fn index_open() List<List<int>> {
+    var views = paged_new()
+    var at = 0
+    for (at < index_header()) {
+        paged_push(views, 0)
+        at = at + 1
+    }
+    return views.move
+}
+
+// One stable LSD radix pass of `source` into `target` by key digit
+// ((key - low) / scale) % 256; equal digits keep their incoming order.
+fn radix_pass(source List<List<int>>, target List<List<int>>, table List<List<int>>, field int, total int, scale i64, low int, digits List<int>, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < 256) {
+        digits.set(at, 0)
+        at = at + 1
+    }
+    at = 0
+    for (at < total) {
+        var _step = take_step(fuel, deadline)
+        let key = paged_get(table, paged_get(source, at) + field)
+        let digit = ((key.to(i64) - low.to(i64)) / scale % 256i64).to(int)
+        digits.set(digit, digits.get(digit) + 1)
+        at = at + 1
+    }
+    var sum = 0
+    at = 0
+    for (at < 256) {
+        let count = digits.get(at)
+        digits.set(at, sum)
+        sum = sum + count
+        at = at + 1
+    }
+    at = 0
+    for (at < total) {
+        var _step = take_step(fuel, deadline)
+        let row = paged_get(source, at)
+        let key = paged_get(table, row + field)
+        let digit = ((key.to(i64) - low.to(i64)) / scale % 256i64).to(int)
+        paged_set(target, digits.get(digit), row)
+        digits.set(digit, digits.get(digit) + 1)
+        at = at + 1
+    }
+    return 0
+}
+
+/// Index `table` (rows of `stride` ints) by `field` into slot `slot` of
+/// `views`. Payloads are appended, so each slot is built once, in any order.
+pub fn index_add(views List<List<int>>, slot int, table List<List<int>>, stride int, field int, fuel List<int>, deadline i64) int {
+    let total = paged_len(table) / stride
+    var top = -1
+    var low = 0
+    var path = 0
+    var at = 0
+    for (at < total) {
+        var _step = take_step(fuel, deadline)
+        let key = paged_get(table, at * stride + field)
+        if (key < 0) { path = 1 }
+        if (key > top) { top = key }
+        if (at == 0 || key < low) { low = key }
+        at = at + 1
+    }
+    let base = paged_len(views)
+    let head = base
+    var cap = 0
+    var spare = paged_new()
+    if (path == 0 && top < 8 * total + 1024) {
+        cap = top + 1
+        // `order` sits behind `head`; a zero is not a usable row base
+        // sentinel (row 0 is), so every slot is pre-filled to length.
+        let order = base + cap + 1
+        at = 0
+        for (at < cap + 1 + total) {
+            var _step = take_step(fuel, deadline)
+            paged_push(views, 0)
+            at = at + 1
+        }
+        // head[key + 1] counts key k and then becomes the run starts; the
+        // cursor (`spare`) keeps each key's next free slot in `order`.
+        at = 0
+        for (at < cap) {
+            var _step = take_step(fuel, deadline)
+            paged_push(spare, 0)
+            at = at + 1
+        }
+        at = 0
+        for (at < total) {
+            var _step = take_step(fuel, deadline)
+            let key = paged_get(table, at * stride + field) + 1
+            paged_set(views, head + key, paged_get(views, head + key) + 1)
+            at = at + 1
+        }
+        var sum = 0
+        at = 0
+        for (at < cap) {
+            var _step = take_step(fuel, deadline)
+            paged_set(spare, at, sum)
+            sum = sum + paged_get(views, head + at + 1)
+            paged_set(views, head + at + 1, sum)
+            at = at + 1
+        }
+        at = 0
+        for (at < total) {
+            var _step = take_step(fuel, deadline)
+            let row = at * stride
+            let key = paged_get(table, row + field)
+            paged_set(views, order + paged_get(spare, key), row)
+            paged_set(spare, key, paged_get(spare, key) + 1)
+            at = at + 1
+        }
+    } else {
+        // Sort the row bases in two scratch stores (four passes end in
+        // `work`), then append order, keys and run starts.
+        path = 1
+        var work = paged_new()
+        at = 0
+        for (at < total) {
+            var _step = take_step(fuel, deadline)
+            paged_push(work, at * stride)
+            paged_push(spare, 0)
+            at = at + 1
+        }
+        var digits = List<int>.new()
+        at = 0
+        for (at < 256) {
+            digits.push(0)
+            at = at + 1
+        }
+        radix_pass(work, spare, table, field, total, 1i64, low, digits, fuel, deadline)
+        radix_pass(spare, work, table, field, total, 256i64, low, digits, fuel, deadline)
+        radix_pass(work, spare, table, field, total, 65536i64, low, digits, fuel, deadline)
+        radix_pass(spare, work, table, field, total, 16777216i64, low, digits, fuel, deadline)
+        at = 0
+        for (at < total) {
+            var _step = take_step(fuel, deadline)
+            paged_push(views, paged_get(work, at))
+            at = at + 1
+        }
+        var starts = paged_new()
+        var previous = 0
+        at = 0
+        for (at < total) {
+            var _step = take_step(fuel, deadline)
+            let key = paged_get(table, paged_get(work, at) + field)
+            if (at == 0 || key != previous) {
+                paged_push(views, key)
+                paged_push(starts, at)
+                previous = key
+                cap = cap + 1
+            }
+            at = at + 1
+        }
+        paged_push(starts, total)
+        at = 0
+        for (at < paged_len(starts)) {
+            var _step = take_step(fuel, deadline)
+            paged_push(views, paged_get(starts, at))
+            at = at + 1
+        }
+    }
+    paged_set(views, 8 + slot * 4, path)
+    paged_set(views, 8 + slot * 4 + 1, total)
+    paged_set(views, 8 + slot * 4 + 2, cap)
+    paged_set(views, 8 + slot * 4 + 3, base)
+    return 0
+}
+
+// Store position and length of key `key`'s run in slot `slot`; the length is
+// 0 when no row carries the key.
+fn run_of(views List<List<int>>, slot int, key int, range List<int>) int {
+    let path = paged_get(views, 8 + slot * 4)
+    let total = paged_get(views, 8 + slot * 4 + 1)
+    let cap = paged_get(views, 8 + slot * 4 + 2)
+    let base = paged_get(views, 8 + slot * 4 + 3)
+    var start = 0
+    var count = 0
+    if (path == 0) {
+        if (key >= 0 && key < cap) {
+            start = paged_get(views, base + key)
+            count = paged_get(views, base + key + 1) - start
+            start = base + cap + 1 + start
+        }
+    } else {
+        let keys = base + total
+        var low = 0
+        var high = cap
+        for (low < high) {
+            let middle = (low + high) / 2
+            if (paged_get(views, keys + middle) < key) {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        if (low < cap && paged_get(views, keys + low) == key) {
+            start = paged_get(views, keys + cap + low)
+            count = paged_get(views, keys + cap + low + 1) - start
+            start = base + start
+        }
+    }
+    range.set(0, start)
+    range.set(1, count)
+    return 0
+}
+
+/// The first row whose key field equals `key` (row base), or -1.
+pub fn index_first(views List<List<int>>, slot int, key int) int {
+    var range = List<int>.new()
+    range.push(0)
+    range.push(0)
+    run_of(views, slot, key, range)
+    if (range.get(1) == 0) { return -1 }
+    return paged_get(views, range.get(0))
+}
+
+/// Every row whose key field equals `key`, ascending, as a run in `views`:
+/// `range[0]` becomes the run's store position and `range[1]` its length.
+/// Walk it with `paged_get(views, range.get(0) + i)` for i below the length.
+pub fn index_range(views List<List<int>>, slot int, key int, range List<int>) int {
+    return run_of(views, slot, key, range)
+}

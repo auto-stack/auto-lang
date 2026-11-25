@@ -1,3 +1,7 @@
+use app.paged.paged_from_flat
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged_file.paged_read_file
 use app.source_catalog.catalog_directory
 use app.source_position.position_report
 use app.syntax_frontend.str_to_bytes
@@ -16,6 +20,7 @@ use app.syntax_smoke.hex_roundtrip_case
 use app.syntax_smoke.identity_case
 use app.syntax_smoke.lex_case
 use app.syntax_smoke.parse_case
+use app.syntax_smoke.parse_paged_case
 use app.syntax_smoke.project_case
 use app.syntax_smoke.parse_byte_case
 use app.syntax_smoke.raw_case
@@ -55,8 +60,8 @@ fn observe(case_name Str, profile Str, sample Str) Str {
         return parse_case(profile, sample)
     }
     if (case_name == "positions") {
-        let bytes = str_to_bytes(sample)
-        return position_report(bytes, bytes.len(), offset("AAC1046_START"), offset("AAC1046_END"))
+        let bytes = paged_from_flat(str_to_bytes(sample))
+        return position_report(bytes, paged_len(bytes), offset("AAC1046_START"), offset("AAC1046_END"))
     }
     if (case_name == "diag-positions") {
         return diagnostic_positions_case(profile, sample)
@@ -101,13 +106,14 @@ fn observe_byte_source(case_name Str, profile Str, path Str) Str {
     let bytes = read_bytes(path)
     is bytes {
         Some(src) -> {
+            let src_paged = paged_from_flat(src)
             if (case_name == "parse-source-depth") {
-                return parse_byte_case(profile, src, 12, 67108864)
+                return parse_byte_case(profile, src_paged, 12, 67108864)
             }
             if (case_name == "parse-source-work") {
-                return parse_byte_case(profile, src, 1048576, 128)
+                return parse_byte_case(profile, src_paged, 1048576, 128)
             }
-            return parse_byte_case(profile, src, 1048576, 67108864)
+            return parse_byte_case(profile, src_paged, 1048576, 67108864)
         }
         None -> {}
     }
@@ -124,6 +130,14 @@ fn main() int {
     }
     if (case_name == "parse-source" || case_name == "parse-source-depth" || case_name == "parse-source-work") {
         let report = observe_byte_source(case_name, profile, input)
+        return write_text(get("AAC1046_OUTPUT"), report)
+    }
+    if (case_name == "parse") {
+        // Chunked load: a module past the per-list element cap (65536) never
+        // fits the flat byte list `str_to_bytes` would build from the text.
+        var srcb = paged_new()
+        if (paged_read_file(input, srcb) != 0) { return write_text(get("AAC1046_OUTPUT"), "SOURCE_ERR READ") }
+        let report = parse_paged_case(profile, srcb)
         return write_text(get("AAC1046_OUTPUT"), report)
     }
     let sample = read_text(input)

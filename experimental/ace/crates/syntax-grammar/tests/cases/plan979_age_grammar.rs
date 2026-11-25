@@ -67,6 +67,114 @@ impl<'s> ace_syntax_runtime::parse::CtxTokenText for TextSource<'s> {
 }
 
 #[test]
+fn aac_pipe_role_is_decided_by_the_raw_text_slot() {
+    let grammar = Grammar::load("aac");
+    let source = concat!(
+        "fn mask(text int) int { return text | 1 }\n",
+        "fn tail(text int) int {\n    text | 1\n}\n",
+        "widget Demo { view {\r\n",
+        "    text | unmatched \" and /* is raw\r\n",
+        "    if (text | 1) > 0 || false { text | 图例 - Slide 2 }\n",
+        "} }\n",
+        "fn last() int { return 4 | 1 }\n",
+    );
+    let parsed = grammar.parse(source);
+    assert!(!parsed.tree.has_errors(), "{:?}", parsed.tree.diags);
+    assert!(parsed.lex_diags.is_empty(), "{:?}", parsed.lex_diags);
+    assert_eq!(parsed.tree.decls.len(), 4);
+    let pipes: Vec<_> = parsed
+        .tokens
+        .iter()
+        .filter_map(|token| {
+            let span = &source[token.start as usize..token.end as usize];
+            span.starts_with('|')
+                .then(|| (grammar.program.token_name(token.token), span))
+        })
+        .collect();
+    assert_eq!(
+        pipes,
+        [
+            ("vbar", "|"),
+            ("vbar", "|"),
+            ("age-line-text", "| unmatched \" and /* is raw"),
+            ("vbar", "|"),
+            ("oror", "||"),
+            ("age-line-text", "| 图例 - Slide 2 "),
+            ("vbar", "|"),
+        ]
+    );
+}
+
+#[test]
+fn aac_edit_preserves_pipe_roles_and_grafts_ordinary_declarations() {
+    use ace_syntax_runtime::edit::{incremental_reparse, FallbackReason};
+    use ace_syntax_runtime::program::Budget;
+    use ace_syntax_runtime::snapshot::{Edit, EditRequest, PageStore, Snapshot};
+
+    let grammar = Grammar::load("aac");
+    let ordinary = concat!(
+        "fn mask(text int) int { return text | 1 }\n",
+        "widget Demo { view { text \"old\" {} } }\n",
+        "fn footer() int { return 4 | 1 }\n",
+        "fn other() int { return 7 }\n",
+    );
+    for (before, replace, insert, fallback) in [
+        (ordinary.to_owned(), "| 1", "| 3", None),
+        (
+            ordinary.to_owned(),
+            "\"old\" {}",
+            "| caption",
+            Some(FallbackReason::ContextualLineText),
+        ),
+        (
+            ordinary.to_owned(),
+            "\"old\" {}",
+            "| unmatched \"",
+            Some(FallbackReason::NoConvergence),
+        ),
+        (
+            ordinary.replace("\"old\" {}", "| unmatched \""),
+            "| unmatched \"",
+            "\"old\" {}",
+            Some(FallbackReason::ContextualLineText),
+        ),
+    ] {
+        let old = grammar.parse(&before);
+        let snap = Snapshot::from_text(&std::rc::Rc::new(PageStore::new()), &before);
+        let at = before.find(replace).unwrap();
+        let edits = vec![Edit {
+            start: at as u64,
+            end: (at + replace.len()) as u64,
+            insert: insert.as_bytes().to_vec(),
+        }];
+        let new = snap
+            .edit(&EditRequest {
+                base_revision: snap.revision(),
+                edits: edits.clone(),
+            })
+            .unwrap();
+        let actual = incremental_reparse(
+            &grammar.program,
+            &grammar.scanner,
+            &old,
+            &snap,
+            &new,
+            &edits,
+            &Budget::default(),
+        )
+        .unwrap();
+        let expected = grammar.parse(&before.replacen(replace, insert, 1));
+        assert_eq!(actual.tree.canonical(), expected.tree.canonical());
+        assert_eq!(actual.tokens, expected.tokens);
+        assert!(!actual.tree.has_errors());
+        assert_eq!(actual.fallback, fallback);
+        if actual.fallback.is_none() {
+            assert!(actual.reused_decls > 0);
+        }
+    }
+}
+
+#[test]
 fn age_package_computed_conditional_accepts_block_branches() {
     let grammar = Grammar::load("age-package");
     let source = r#"widget App {
@@ -84,7 +192,10 @@ fn age_package_computed_conditional_accepts_block_branches() {
     assert_eq!(valid.tree.decls.len(), 1);
 
     let invalid = grammar.parse(&source.replace("else { false }", "else { false"));
-    assert!(invalid.tree.has_errors(), "reject an unclosed computed branch");
+    assert!(
+        invalid.tree.has_errors(),
+        "reject an unclosed computed branch"
+    );
 }
 
 #[test]

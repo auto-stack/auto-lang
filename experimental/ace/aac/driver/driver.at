@@ -9,6 +9,8 @@
 // the conformance harness verifies the driver's decisions byte-exact
 // against independent Rust references. Face notes as host_files.at.
 
+use app.paged.paged_new
+use app.paged.paged_push
 use app.digest.identity_hex2
 use app.digest.hex_bytes
 use app.query.neighbour_decision
@@ -80,17 +82,17 @@ pub fn closure_decision(has_receipt int, identity_same int, affected int, native
 /// case, hex).
 pub fn driver_codes() Str {
     var cs = List<int>.new()
-    cs.push(error_class("success"))
-    cs.push(error_class("language"))
-    cs.push(error_class("resource"))
-    cs.push(error_class("os"))
-    cs.push(error_class("tool"))
-    cs.push(error_class("admission"))
-    cs.push(closure_decision(0, 0, 0, 1))
-    cs.push(closure_decision(1, 1, 0, 1))
-    cs.push(closure_decision(1, 0, 1, 0))
-    cs.push(closure_decision(1, 0, 1, 1))
-    cs.push(closure_decision(1, 0, 0, 1))
+    cs.push( error_class("success"))
+    cs.push( error_class("language"))
+    cs.push( error_class("resource"))
+    cs.push( error_class("os"))
+    cs.push( error_class("tool"))
+    cs.push( error_class("admission"))
+    cs.push( closure_decision(0, 0, 0, 1))
+    cs.push( closure_decision(1, 1, 0, 1))
+    cs.push( closure_decision(1, 0, 1, 0))
+    cs.push( closure_decision(1, 0, 1, 1))
+    cs.push( closure_decision(1, 0, 0, 1))
     return hex_bytes(cs)
 }
 
@@ -121,14 +123,14 @@ pub fn stage_report() Str {
 /// caller-recompute).
 pub fn v01_report() Str {
     var cs = List<int>.new()
-    cs.push(closure_decision(0, 0, 0, 1))
-    cs.push(closure_decision(1, 1, 0, 1))
-    cs.push(closure_decision(1, 0, 1, 0))
-    cs.push(closure_decision(1, 0, 1, 1))
-    cs.push(closure_decision(1, 0, 0, 1))
-    cs.push(neighbour_decision(1, 0, 0))
-    cs.push(neighbour_decision(1, 1, 0))
-    cs.push(neighbour_decision(0, 1, 0))
+    cs.push( closure_decision(0, 0, 0, 1))
+    cs.push( closure_decision(1, 1, 0, 1))
+    cs.push( closure_decision(1, 0, 1, 0))
+    cs.push( closure_decision(1, 0, 1, 1))
+    cs.push( closure_decision(1, 0, 0, 1))
+    cs.push( neighbour_decision(1, 0, 0))
+    cs.push( neighbour_decision(1, 1, 0))
+    cs.push( neighbour_decision(0, 1, 0))
     return hex_bytes(cs)
 }
 

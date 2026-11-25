@@ -893,7 +893,8 @@ fn needs_stdlib_u64_parse(source: &str) -> bool {
     })
 }
 
-fn stdlib_u64_parse_source() -> String {
+/// The checked `str.parse_u64()` helper projected from the released stdlib.
+pub fn stdlib_u64_parse_source() -> String {
     let (_, suffix) = STDLIB_ASM_CONV_AT
         .split_once("pub fn parse_u64")
         .expect("stdlib unsigned parse declaration");
@@ -7363,7 +7364,11 @@ impl<'p> Emitter<'p> {
                                 .iter()
                                 .zip(moved.iter())
                                 .map(|((p, a), m)| {
-                                    if *m {
+                                    let wraps_move = matches!(
+                                        plan.exprs[eval[*a as usize]].kind,
+                                        EKind::Move { .. }
+                                    );
+                                    if *m && !wraps_move {
                                         format!("{{ param: {}u32, arg: {}u32, moved: true }}", p, a)
                                     } else {
                                         format!("{{ param: {}u32, arg: {}u32 }}", p, a)

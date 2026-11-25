@@ -1,96 +1,269 @@
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.decl_category
+use app.binding.direct_callee
+use app.binding.function_decl
 use app.binding.record_fields
 use app.binding.take_step
 use app.binding.type_decl
 use app.semantic_tree.kind
+use app.semantic_tree.parent
 use app.semantic_tree.row_count
 use app.types.boolean_type
+use app.types.char_type
+use app.types.function_kind
 use app.types.integer_type
+use app.types.list_kind
+use app.types.option_kind
 use app.types.nominal_kind
+use app.types.numeric_type
+use app.types.owned_text_type
 use app.types.text_view_type
 use app.types.type_first
+use app.types.type_stride
 use app.types.type_kind
+use app.types.type_second
+use app.types.unit_type
 
 // One row consists of type, field count, nominal declaration identity, then
 // pairs of field identity and field type in declaration order.
-pub fn record_next(records List<int>, position int) int {
-    return position + 3 + records.get(position + 1) * 2
+pub fn record_next(records List<List<int>>, position int) int {
+    return position + 3 + paged_get(records, position + 1) * 2
 }
 
-pub fn record_at(records List<int>, type_id int) int {
+pub fn marker_row_count(recs List<List<int>>) int {
     var at = 0
-    for (at < records.len()) {
-        if (records.get(at) == type_id) { return at }
+    var count = 0
+    for (at < paged_len(recs)) {
+        if (paged_get(recs, at + 2) < 0) { count = count + 1 }
+        at = record_next(recs, at)
+    }
+    return count
+}
+
+pub fn record_at(records List<List<int>>, type_id int) int {
+    var at = 0
+    for (at < paged_len(records)) {
+        if (paged_get(records, at) == type_id) { return at }
         at = record_next(records, at)
     }
     return -1
 }
 
-pub fn record_slot(records List<int>, record int, slot int) int {
-    if (record < 0 || slot < 0 || slot >= records.get(record + 1)) { return -1 }
+// PLAN-1068 T-16: a list lane rides the records table as a marker row —
+// one entry whose declaration identity is the negative list marker and
+// whose single "field" carries the element lane. It is a value type for
+// admission, never a record for field access.
+pub fn list_marker() int { return -2 }
+
+// An option lane (`?T`) rides the same table: the marker is the negative
+// option marker and the single entry is the payload lane.
+pub fn option_marker() int { return -3 }
+
+// Closure marker rows contain the result lane followed by the formal lanes.
+pub fn closure_marker() int { return -4 }
+
+pub fn closure_shape_at(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != closure_marker()) { return -1 }
+    return at
+}
+
+pub fn is_option(records List<List<int>>, type_id int) bool {
+    let at = record_at(records, type_id)
+    return at >= 0 && paged_get(records, at + 2) == option_marker()
+}
+
+// The payload lane of an option lane; -1 for anything else.
+pub fn option_payload(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != option_marker()) { return -1 }
+    return paged_get(records, at + 4)
+}
+
+pub fn is_list(records List<List<int>>, type_id int) bool {
+    let at = record_at(records, type_id)
+    return at >= 0 && paged_get(records, at + 2) == list_marker()
+}
+
+// The element lane of a list lane; -1 for anything else.
+pub fn list_element(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != list_marker()) { return -1 }
+    return paged_get(records, at + 4)
+}
+
+pub fn list_element_uses_place(records List<List<int>>, element int) bool {
+    return element == owned_text_type() || is_list(records, element)
+}
+
+// The record row of a true record lane; -1 for scalars and marker rows.
+pub fn record_shape_at(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) < 0) { return -1 }
+    return at
+}
+
+pub fn record_slot(records List<List<int>>, record int, slot int) int {
+    if (record < 0 || slot < 0 || slot >= paged_get(records, record + 1)) { return -1 }
     return record + 3 + slot * 2
 }
 
-pub fn record_field_number(records List<int>, type_id int, identity int) int {
+// A record carries ownership when one of its transitive fields owns a
+// resource. List and option marker rows are resource leaves.
+pub fn record_owns_resources(records List<List<int>>, type_id int, fuel List<int>, deadline i64) int {
+    let start = record_shape_at(records, type_id)
+    if (start < 0) { return 0 }
+    var work = paged_new()
+    paged_push(work, start)
+    var cursor = 0
+    for (cursor < paged_len(work)) {
+        let row = paged_get(work, cursor)
+        let limit = record_next(records, row)
+        var field = row + 3
+        for (field < limit) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            let lane = paged_get(records, field + 1)
+            if (lane == owned_text_type()) { return 1 }
+            let nested = record_at(records, lane)
+            if (nested >= 0) {
+                if (paged_get(records, nested + 2) < 0) { return 1 }
+                var seen = 0
+                for (seen < paged_len(work)) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    if (paged_get(work, seen) == nested) { break }
+                    seen = seen + 1
+                }
+                if (seen == paged_len(work)) { paged_push(work, nested) }
+            }
+            field = field + 2
+        }
+        cursor = cursor + 1
+    }
+    return 0
+}
+
+pub fn record_field_number(records List<List<int>>, type_id int, identity int) int {
     let origin = record_at(records, type_id)
     if (origin < 0) { return -1 }
     var index = 0
-    for (index < records.get(origin + 1)) {
-        if (records.get(origin + 3 + index * 2) == identity) { return index }
+    for (index < paged_get(records, origin + 1)) {
+        if (paged_get(records, origin + 3 + index * 2) == identity) { return index }
         index = index + 1
     }
     return -1
 }
 
-pub fn core_value_type(records List<int>, type_id int) bool {
-    return type_id == integer_type() || type_id == boolean_type() || type_id == text_view_type() || record_at(records, type_id) >= 0
+pub fn core_value_type(records List<List<int>>, type_id int) bool {
+    return numeric_type(type_id) || type_id == boolean_type() || type_id == text_view_type() || type_id == char_type() || type_id == owned_text_type() || record_at(records, type_id) >= 0
 }
 
-pub fn source_record_shapes(pg List<int>, ast List<int>, declarations List<int>, facts List<int>, types List<int>, records List<int>, fuel List<int>, deadline i64) int {
+pub fn function_value_use(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, row int) int {
+    let target = paged_get(uses, row)
+    if (target < 0 || decl_category(declarations, target) != function_decl()) { return -1 }
+    var outer = parent(ast, row)
+    for (outer >= 0) {
+        let enclosing = kind(pg, ast, outer)
+        if (enclosing == "call") {
+            if (direct_callee(pg, ast, links, outer) == row) { return -1 }
+            return target
+        }
+        if (enclosing == "fn-item") { break }
+        outer = parent(ast, outer)
+    }
+    return target
+}
+
+pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, fuel List<int>, deadline i64) int {
     var definition = 0
     for (definition < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let lane = facts.get(definition)
+        let lane = paged_get(facts, definition)
         if (decl_category(declarations, definition) == type_decl() && kind(pg, ast, definition) == "type-item" && lane > 0 && type_kind(types, lane) == nominal_kind() && type_first(types, lane) == definition) {
-            var fields = List<int>.new()
+            var fields = paged_new()
             let indexed = record_fields(ast, declarations, definition, fields, fuel, deadline)
             if (indexed != 0) { return indexed }
-            records.push(lane)
-            records.push(fields.len())
-            records.push(definition)
+            paged_push(records, lane)
+            paged_push(records, paged_len(fields))
+            paged_push(records, definition)
             var slot = 0
-            for (slot < fields.len()) {
+            for (slot < paged_len(fields)) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
-                let identity = fields.get(slot)
-                records.push(identity)
-                records.push(facts.get(identity))
+                let identity = paged_get(fields, slot)
+                paged_push(records, identity)
+                paged_push(records, paged_get(facts, identity))
                 slot = slot + 1
+            }
+        }
+        if (lane > 0 && type_kind(types, lane) == function_kind()) {
+            let node = kind(pg, ast, definition)
+            if ((node == "fn-type" || (node == "ident" && function_value_use(pg, ast, links, declarations, uses, definition) >= 0)) && closure_shape_at(records, lane) < 0) {
+                let position = paged_len(records)
+                paged_push(records, lane)
+                paged_push(records, 1)
+                paged_push(records, closure_marker())
+                paged_push(records, definition)
+                paged_push(records, type_first(types, lane))
+                var chain = type_second(types, lane)
+                var count = 1
+                for (chain != 0) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    paged_push(records, definition)
+                    paged_push(records, type_first(types, chain))
+                    count = count + 1
+                    chain = type_second(types, chain)
+                }
+                paged_set(records, position + 1, count)
             }
         }
         definition = definition + 1
     }
+    // List and option lanes follow the record rows so record type indexes
+    // keep their positions.
+    var at = 0
+    for (at < paged_len(types)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let lane = at / type_stride()
+        let kind = type_kind(types, lane)
+        var marker = 0
+        if (kind == list_kind()) { marker = list_marker() }
+        if (kind == option_kind()) { marker = option_marker() }
+        if (marker != 0 && record_at(records, lane) < 0) {
+            paged_push(records, lane)
+            paged_push(records, 1)
+            paged_push(records, marker)
+            paged_push(records, lane)
+            paged_push(records, type_first(types, lane))
+        }
+        at = at + type_stride()
+    }
     return 0
 }
 
-pub fn verify_record_shapes(records List<int>, fuel List<int>, deadline i64, error_row List<int>) int {
-    var ready = List<int>.new()
+pub fn verify_record_shapes(records List<List<int>>, fuel List<int>, deadline i64, error_row List<List<int>>) int {
+    var ready = paged_new()
     var position = 0
     var count = 0
-    for (position < records.len()) {
+    for (position < paged_len(records)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let limit = record_next(records, position)
+        let closure = paged_get(records, position + 2) == closure_marker()
         var field = position + 3
         for (field < limit) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
-            let ty = records.get(field + 1)
-            if (ty == text_view_type() || !core_value_type(records, ty)) {
-                error_row.set(0, records.get(field))
+            let ty = paged_get(records, field + 1)
+            let unit_result = closure && field == position + 3 && ty == unit_type()
+            if ((!closure && ty == text_view_type()) || (!unit_result && !core_value_type(records, ty))) {
+                paged_set(error_row, 0, paged_get(records, field))
                 return -33
             }
             field = field + 2
         }
-        ready.push(0)
+        paged_push(ready, 0)
         count = count + 1
         position = limit
     }
@@ -100,22 +273,22 @@ pub fn verify_record_shapes(records List<int>, fuel List<int>, deadline i64, err
         var unresolved = 0
         var index = 0
         position = 0
-        for (position < records.len()) {
+        for (position < paged_len(records)) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
             let limit = record_next(records, position)
-            if (ready.get(index) == 0) {
-                unresolved = records.get(position + 2)
+            if (paged_get(ready, index) == 0) {
+                unresolved = paged_get(records, position + 2)
                 var open = false
                 var field = position + 3
                 for (field < limit) {
-                    let ty = records.get(field + 1)
+                    let ty = paged_get(records, field + 1)
                     if (ty != integer_type() && ty != boolean_type()) {
                         var lookup = 0
                         var check = 0
-                        for (lookup < records.len()) {
+                        for (lookup < paged_len(records)) {
                             if (!take_step(fuel, deadline)) { return bind_budget() }
-                            if (records.get(lookup) == ty) {
-                                if (ready.get(check) == 0) { open = true }
+                            if (paged_get(records, lookup) == ty) {
+                                if (paged_get(ready, check) == 0) { open = true }
                                 break
                             }
                             check = check + 1
@@ -125,7 +298,7 @@ pub fn verify_record_shapes(records List<int>, fuel List<int>, deadline i64, err
                     field = field + 2
                 }
                 if (!open) {
-                    ready.set(index, 1)
+                    paged_set(ready, index, 1)
                     complete = complete + 1
                 }
             }
@@ -133,7 +306,7 @@ pub fn verify_record_shapes(records List<int>, fuel List<int>, deadline i64, err
             position = limit
         }
         if (before == complete) {
-            error_row.set(0, unresolved)
+            paged_set(error_row, 0, unresolved)
             return -33
         }
     }

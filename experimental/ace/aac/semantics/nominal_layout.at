@@ -1,3 +1,9 @@
+use app.paged.paged_pop
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.decl_category
 use app.binding.field_decl
@@ -21,27 +27,27 @@ use app.types.type_second
 
 pub fn type_recursive_layout_error() int { return -50 }
 
-fn layout_dependencies(types List<int>, lane int, owner int, site int, edges List<int>, fuel List<int>, deadline i64) int {
-    var pending = List<int>.new()
-    pending.push(lane)
-    for (pending.len() > 0) {
+fn layout_dependencies(types List<List<int>>, lane int, owner int, site int, edges List<List<int>>, fuel List<int>, deadline i64) int {
+    var pending = paged_new()
+    paged_push(pending, lane)
+    for (paged_len(pending) > 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let child = pending.remove(pending.len() - 1)
+        let child = paged_pop(pending)
         let form = type_kind(types, child)
         if (form == nominal_kind()) {
-            edges.push(owner)
-            edges.push(type_first(types, child))
-            edges.push(site)
+            paged_push(edges, owner)
+            paged_push(edges, type_first(types, child))
+            paged_push(edges, site)
         }
         if (form == option_kind() || form == result_kind()) {
-            pending.push(type_first(types, child))
-            if (form == result_kind()) { pending.push(type_second(types, child)) }
+            paged_push(pending, type_first(types, child))
+            if (form == result_kind()) { paged_push(pending, type_second(types, child)) }
         }
         if (form == tuple_kind()) {
             var use_id = type_first(types, child)
             for (use_id > 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
-                pending.push(type_first(types, use_id))
+                paged_push(pending, type_first(types, use_id))
                 use_id = type_second(types, use_id)
             }
         }
@@ -49,21 +55,21 @@ fn layout_dependencies(types List<int>, lane int, owner int, site int, edges Lis
     return 0
 }
 
-pub fn verify_source_layouts(pg List<int>, ast List<int>, links List<int>, declarations List<int>, facts List<int>, types List<int>, errors List<int>, fuel List<int>, deadline i64) int {
-    var complete = List<int>.new()
-    var edges = List<int>.new()
+pub fn verify_source_layouts(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, facts List<List<int>>, types List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var complete = paged_new()
+    var edges = paged_new()
     var remaining = 0
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let category = decl_category(declarations, row)
-        let lane = facts.get(row)
+        let lane = paged_get(facts, row)
         var ready = 1
         if (category == type_decl() && lane > 0 && type_kind(types, lane) == nominal_kind() && type_first(types, lane) == row) {
             ready = 0
             remaining = remaining + 1
         }
-        complete.push(ready)
+        paged_push(complete, ready)
         var owner = -1
         if (category == field_decl()) {
             let container = parent(ast, row)
@@ -80,8 +86,8 @@ pub fn verify_source_layouts(pg List<int>, ast List<int>, links List<int>, decla
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 if (kind(pg, ast, part) == "enum-payload-tail") {
                     let annotation = child_with_kind(pg, ast, links, part, "ann-ty")
-                    if (annotation >= 0 && facts.get(annotation) > 0) {
-                        let gathered = layout_dependencies(types, facts.get(annotation), owner, annotation, edges, fuel, deadline)
+                    if (annotation >= 0 && paged_get(facts, annotation) > 0) {
+                        let gathered = layout_dependencies(types, paged_get(facts, annotation), owner, annotation, edges, fuel, deadline)
                         if (gathered != 0) { return gathered }
                     }
                 }
@@ -98,22 +104,22 @@ pub fn verify_source_layouts(pg List<int>, ast List<int>, links List<int>, decla
         let before = remaining
         var recursive_site = 0
         row = 0
-        for (row < complete.len()) {
+        for (row < paged_len(complete)) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
-            if (complete.get(row) == 0) {
+            if (paged_get(complete, row) == 0) {
                 var at = 0
                 var blocked = false
-                for (at < edges.len()) {
+                for (at < paged_len(edges)) {
                     if (!take_step(fuel, deadline)) { return bind_budget() }
-                    if (edges.get(at) == row && complete.get(edges.get(at + 1)) == 0) {
-                        recursive_site = edges.get(at + 2)
+                    if (paged_get(edges, at) == row && paged_get(complete, paged_get(edges, at + 1)) == 0) {
+                        recursive_site = paged_get(edges, at + 2)
                         blocked = true
                         break
                     }
                     at = at + 3
                 }
                 if (!blocked) {
-                    complete.set(row, 1)
+                    paged_set(complete, row, 1)
                     remaining = remaining - 1
                 }
             }

@@ -1,0 +1,215 @@
+// AAC paged element storage (PLAN-1054 T-10, r9 G1 fix): a drop-in
+// growth-cap lift for the self-hosted front end's flat arenas.
+//
+// Why: the frozen cross-backend contract caps every `List<int>` at
+// MAX_LIST_ELEMS = 65536 elements (`av-core::contract::MAX_LIST_ELEMS`,
+// resource event `av.resource.list-elems`). The 1046/1047 front end keeps
+// whole-document arenas (CST nodes/edges/decls, tokens, AST rows, source
+// bytes) in single flat lists, so inputs around ~54 KiB trip the cap at
+// parse time. This module shards one logical element vector into fixed
+// chunks of PAGE_ELEMS elements; element indices are GLOBAL and unchanged,
+// so every stride/span computation in the front end stays byte-identical —
+// only the storage accessor goes indirect.
+//
+// Representation: the store IS a `List<List<int>>` chunk directory owned by
+// the caller. Chunks before the last are always full; the element count
+// derives O(1) from the directory and tail lengths. Ownership discipline on
+// this lane: nested-list elements are owned values — the tail chunk is
+// taken out with `remove`, mutated, and moved back (the lane has no
+// insert; a mid-directory set rebuilds the directory, a rare operation).
+//
+// Contract red lines: the language List cap is NOT touched (no runtime,
+// emitter, or contract change); report formats and stage oracles are
+// unchanged; semantics of List as a language type are unchanged (this is
+// front-end-internal storage only). Chunked file IO for a store lives in
+// paged_file.at: it needs the host platform calls, which the AV assembly
+// lane does not carry.
+
+/// Chunk capacity: 2^15 elements per chunk (half the contract cap, leaving
+/// headroom for the accessor's own temporaries on the same budget).
+pub fn page_elems() int { return 32768 }
+
+/// A fresh, empty store.
+pub fn paged_new() List<List<int>> {
+    return List<List<int>>.new()
+}
+
+/// Adopt an existing flat list's CONTENTS into a fresh paged store
+/// (element-wise copy; the caller keeps owning the source list).
+pub fn paged_from_flat(src List<int>) List<List<int>> {
+    var p = paged_new()
+    paged_append_range(p, src, 0, src.len())
+    return p.move
+}
+
+/// O(1) element count derived from the chunk directory.
+pub fn paged_len(p List<List<int>>) int {
+    let pages = p.len()
+    if (pages == 0) { return 0 }
+    return (pages - 1) * 32768 + p.get(pages - 1).len()
+}
+
+// Element access uses the fixed page layout above. Keeping its size
+// literal here avoids a charged compiler call per quotient and remainder.
+pub fn paged_get(p List<List<int>>, i int) int {
+    return p.get(i / 32768).get(i % 32768)
+}
+
+/// Set element i. Fast path: the element lives in the tail chunk. Slow
+/// path (rare — mid-directory chunk): rebuild the directory around it.
+pub fn paged_set(p List<List<int>>, i int, v int) int {
+    let idx = i / 32768
+    let off = i % 32768
+    let last = p.len() - 1
+    if (idx == last) {
+        var tail = p.remove(last)
+        tail.set(off, v)
+        p.push(tail.move)
+        return 0
+    }
+    var head = List<List<int>>.new()
+    var j = 0
+    for (j < idx) {
+        var chunk = p.remove(0)
+        head.push(chunk.move)
+        j = j + 1
+    }
+    var fixed = p.remove(0)
+    fixed.set(off, v)
+    head.push(fixed.move)
+    for (p.len() > 0) {
+        var rest = p.remove(0)
+        head.push(rest.move)
+    }
+    for (head.len() > 0) {
+        var back = head.remove(0)
+        p.push(back.move)
+    }
+    return 0
+}
+
+/// Append one element; allocates a fresh tail chunk when the current tail
+/// is full or absent. The tail chunk leaves the directory only as an owned
+/// `remove` result and returns via `push` — order and identity preserved.
+pub fn paged_push(p List<List<int>>, v int) int {
+    let pages = p.len()
+    if (pages == 0) {
+        var first = List<int>.new()
+        first.push(v)
+        p.push(first.move)
+        return 0
+    }
+    var tail = p.remove(pages - 1)
+    if (tail.len() == page_elems()) {
+        p.push(tail.move)
+        var fresh = List<int>.new()
+        fresh.push(v)
+        p.push(fresh.move)
+        return 0
+    }
+    tail.push(v)
+    p.push(tail.move)
+    return 0
+}
+
+/// Drop all elements at indices >= len. Owned chunks and elements beyond
+/// the new end are released (whole-directory and tail-chunk remove dance;
+/// the lane has no in-place pop).
+pub fn paged_truncate(p List<List<int>>, len int) int {
+    var want_pages = len / page_elems()
+    var tail_len = len % page_elems()
+    for (p.len() > want_pages + 1) {
+        var drop = p.remove(p.len() - 1)
+        var _dead = drop.len()
+    }
+    if (p.len() == want_pages + 1 && tail_len == 0) {
+        var drop2 = p.remove(p.len() - 1)
+        var _dead2 = drop2.len()
+        return 0
+    }
+    if (p.len() == want_pages + 1) {
+        var tail = p.remove(p.len() - 1)
+        for (tail.len() > tail_len) {
+            var x = tail.remove(tail.len() - 1)
+            var _dead3 = x
+        }
+        if (tail.len() > 0) {
+            p.push(tail.move)
+        }
+    }
+    return 0
+}
+
+/// Bulk append of src[lo..hi) — the grafting/assembly fast path.
+pub fn paged_append_range(p List<List<int>>, src List<int>, lo int, hi int) int {
+    var i = lo
+    for (i < hi) {
+        paged_push(p, src.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+/// Copy this store's [lo..hi) element range into `out` (a plain List<int>;
+/// for ranges above the contract cap the caller must shard the read).
+pub fn paged_read_range(p List<List<int>>, lo int, hi int, out List<int>) int {
+    var i = lo
+    for (i < hi) {
+        out.push(paged_get(p, i))
+        i = i + 1
+    }
+    return 0
+}
+
+/// Incremental UTF-8 validation over a paged byte store (no flat
+/// materialization, so modules above the per-list contract stay loadable).
+/// Returns true exactly when the bytes are well-formed UTF-8.
+pub fn paged_utf8_valid(bs List<List<int>>) bool {
+    let n = paged_len(bs)
+    var i = 0
+    var probing = 1
+    for (probing == 1) {
+        if (i >= n) { return true }
+        let b0 = paged_get(bs, i)
+        if (b0 < 128) {
+            i = i + 1
+        } else {
+            if (b0 < 194) { return false }
+            var extra = 1
+            var lowest = 128
+            var highest = 191
+            if (b0 < 224) {
+                extra = 1
+            } else {
+                if (b0 < 240) {
+                    extra = 2
+                    if (b0 == 224) { lowest = 160 }
+                    if (b0 == 237) { highest = 159 }
+                } else {
+                    if (b0 > 244) { return false }
+                    extra = 3
+                    if (b0 == 240) { lowest = 144 }
+                    if (b0 == 244) { highest = 143 }
+                }
+            }
+            if (i + extra >= n) { return false }
+            var k = 1
+            for (k <= extra) {
+                let bk = paged_get(bs, i + k)
+                if (k == 1 && (bk < lowest || bk > highest)) { return false }
+                if (k > 1 && (bk < 128 || bk > 191)) { return false }
+                k = k + 1
+            }
+            i = i + extra + 1
+        }
+    }
+    return true
+}
+
+/// Pop the last element (LIFO stacks on paged stores).
+pub fn paged_pop(p List<List<int>>) int {
+    let last = paged_len(p) - 1
+    let value = paged_get(p, last)
+    paged_truncate(p, last)
+    return value
+}

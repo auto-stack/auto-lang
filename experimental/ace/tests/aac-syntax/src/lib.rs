@@ -37,13 +37,14 @@ pub use native::observe_hir_publication;
 pub use native::observe_project_inventory;
 #[cfg(all(windows, feature = "aac-ct-bootstrap"))]
 pub use native::{prepare_ct_bootstrap, run_ct_bootstrap_case};
-pub use native::run_global_hir_admission;
+pub use native::{hir_schema_source, run_global_hir_admission};
 #[cfg(all(windows, feature = "aac-foreign-semantics"))]
 pub use native::run_semantic_foreign_case;
 
 pub use native::{
-    native_fingerprint, run_base_mir_case, run_base_mir_control, run_core_hir_case,
-    run_core_hir_project, run_control_case, run_ct_report_case, run_domains_case,
+    builtin_source_module,
+    native_command, native_fingerprint, run_base_mir_case, run_base_mir_control, run_core_hir_case,
+    run_core_hir_project, run_core_hir_sys_project, run_control_case, run_ct_report_case, run_domains_case,
     run_instance_case, run_instance_project, run_meta_case, run_native_case,
     run_native_catalog, run_native_projection, run_resources_case, run_semantic_case,
     run_semantic_project, run_type_case, run_type_project, semantic_fingerprint,
@@ -70,6 +71,8 @@ pub const BUDGET: FrontBudget = FrontBudget::WORK_OWNED_64MIB;
 // the stage driver; permanent cases consolidate into `syntax_driver.at` as
 // their tasks land.
 pub const DIGEST_SOURCE: &str = include_str!("../../../aac/support/digest.at");
+pub const PAGED_SOURCE: &str = include_str!("../../../aac/support/paged.at");
+pub const PAGED_FILE_SOURCE: &str = include_str!("../../../aac/support/paged_file.at");
 pub const PROGRAM_SOURCE: &str = include_str!("../../../aac/syntax/syntax_program.at");
 pub const LEXER_SOURCE: &str = include_str!("../../../aac/syntax/syntax_lexer.at");
 pub const CST_SOURCE: &str = include_str!("../../../aac/syntax/syntax_cst.at");
@@ -85,10 +88,97 @@ pub const SOURCE_POSITION: &str = include_str!("../../../aac/source/source_posit
 pub const SOURCE_AST: &str = include_str!("../../../aac/source/source_ast.at");
 pub const SMOKE_SOURCE: &str = include_str!("../../../aac/syntax/syntax_smoke.at");
 
+/// Compile the frozen platform source signatures into ordinary AAC source.
+/// The shape word stores arity above the eight borrowed-text parameter bits.
+pub fn platform_signatures_source() -> String {
+    use ace_core::source::{platform_io::PLATFORM_SOURCE_OPS, resolve::VT};
+    use std::fmt::Write as _;
+
+    let mut identity = String::from("pub fn platform_name_index(name Str) int {\n");
+    let mut shapes = String::from("pub fn platform_args_word(index int) int {\n");
+    let mut symbols = String::from("pub fn platform_symbol(index int) Str {\n");
+    let mut categories = String::from("pub fn platform_category(index int) Str {\n");
+    let mut capabilities = String::from("pub fn platform_capability(index int) Str {\n");
+    let mut limits = String::from("pub fn platform_call_limit(index int) int {\n");
+    let mut cap_ids = String::from("pub fn platform_capability_id(index int) int {\n");
+    let mut symbol_ids = String::from("pub fn platform_symbol_index(symbol Str) int {\n");
+    let mut known_capabilities = std::collections::BTreeMap::new();
+    assert!(PLATFORM_SOURCE_OPS.len() < 700, "platform reference namespace");
+    for (index, operation) in PLATFORM_SOURCE_OPS.iter().enumerate() {
+        assert_eq!(operation.result, VT::I32);
+        assert!(operation.params.len() <= 8);
+        let mut mask = 0;
+        for (position, lane) in operation.params.iter().enumerate() {
+            match lane {
+                VT::I32 => {}
+                VT::Str => mask |= 1 << position,
+                lane => panic!("{} has unsupported AAC parameter {lane:?}", operation.callee),
+            }
+        }
+        let word = operation.params.len() * 256 + mask;
+        writeln!(identity, "    if (name == {:?}) {{ return {index} }}", operation.callee)
+            .expect("write to string");
+        writeln!(shapes, "    if (index == {index}) {{ return {word} }}")
+            .expect("write to string");
+        let spec = ace_av_core::platform_io::lookup_symbol(operation.symbol)
+            .expect("source platform operation has a wire declaration");
+        assert_eq!(spec.capability, operation.capability);
+        let next_capability = known_capabilities.len();
+        let cap_id = known_capabilities
+            .entry(spec.capability)
+            .or_insert(next_capability);
+        writeln!(cap_ids, "    if (index == {index}) {{ return {cap_id} }}")
+            .expect("write to string");
+        writeln!(
+            symbol_ids,
+            "    if (symbol == {:?}) {{ return {index} }}",
+            spec.symbol
+        )
+        .expect("write to string");
+        writeln!(symbols, "    if (index == {index}) {{ return {:?} }}", spec.symbol)
+            .expect("write to string");
+        writeln!(
+            categories,
+            "    if (index == {index}) {{ return {:?} }}",
+            spec.category
+        )
+        .expect("write to string");
+        writeln!(
+            capabilities,
+            "    if (index == {index}) {{ return {:?} }}",
+            spec.capability
+        )
+        .expect("write to string");
+        writeln!(
+            limits,
+            "    if (index == {index}) {{ return {} }}",
+            spec.max_call_bytes
+        )
+        .expect("write to string");
+    }
+    identity.push_str("    return -1\n}\n");
+    shapes.push_str("    return -1\n}\n");
+    cap_ids.push_str("    return -1\n}\n");
+    symbol_ids.push_str("    return -1\n}\n");
+    for strings in [&mut symbols, &mut categories, &mut capabilities] {
+        strings.push_str("    return \"\"\n}\n");
+    }
+    limits.push_str("    return -1\n}\n");
+    writeln!(
+        limits,
+        "pub fn platform_import_limit() int {{ return {} }}",
+        ace_av_core::platform_io::MAX_PLATFORM_IMPORTS
+    )
+    .expect("write to string");
+    identity + &shapes + &symbols + &categories + &capabilities + &limits + &cap_ids + &symbol_ids
+}
+
 /// The AV file set: all syntax modules + the smoke driver.
 pub fn syntax_av_modules() -> Vec<(String, String)> {
     vec![
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
+        ("paged_file.at".to_string(), PAGED_FILE_SOURCE.to_string()),
         ("syntax_program.at".to_string(), PROGRAM_SOURCE.to_string()),
         ("syntax_lexer.at".to_string(), LEXER_SOURCE.to_string()),
         ("syntax_cst.at".to_string(), CST_SOURCE.to_string()),
