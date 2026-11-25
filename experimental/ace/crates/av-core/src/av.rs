@@ -6824,17 +6824,34 @@ fn dispatch_with_host<V: ModuleView>(
                             )))
                         }
                     };
-                    let found = i64::try_from(text.start)
-                        .ok()
-                        .and_then(|start| Some(start + idx as i64))
-                        .and_then(|absolute| u32::try_from(absolute).ok())
-                        .and_then(|absolute| text.scan.seek(text.bytes, absolute))
-                        .and_then(|offset| scalar_at(text.bytes, offset));
+                    // PLAN-1139 T-03 (SD-01): the index domain is THIS view's
+                    // scalar range — the same domain `slice` validates against,
+                    // and the one the native/mn legs already have
+                    // (`ac_rt_char_at` / `mn_coll_str_char_at` decode over the
+                    // view's own byte range). Before this, a view index could
+                    // step past the view's end and land on storage the view
+                    // does not cover (D-1132-CHARAT-VIEW-BOUND).
+                    let view_scalars = text.end.saturating_sub(text.start);
+                    let in_view = idx >= 0 && (idx as u32) < view_scalars;
+                    let found = if in_view {
+                        i64::try_from(text.start)
+                            .ok()
+                            .and_then(|start| Some(start + idx as i64))
+                            .and_then(|absolute| u32::try_from(absolute).ok())
+                            .and_then(|absolute| text.scan.seek(text.bytes, absolute))
+                            .and_then(|offset| scalar_at(text.bytes, offset))
+                    } else {
+                        None
+                    };
                     let scalar = match found {
                         Some(c) => Ok(c),
-                        // Same diagnostic as before the scan state: the
-                        // legacy index rule over the storage bytes.
-                        None => crate::owned_text::char_at(text.bytes, text.start as i32 + idx),
+                        // In-domain position the scan state declined (invalid
+                        // UTF-8, defensive): the legacy helper keeps the exact
+                        // diagnostic for that same in-view position.
+                        None if in_view => {
+                            crate::owned_text::char_at(text.bytes, text.start as i32 + idx)
+                        }
+                        None => Err(crate::contract::TrapKind::StrIndex),
                     };
                     match scalar {
                         Ok(c) => {

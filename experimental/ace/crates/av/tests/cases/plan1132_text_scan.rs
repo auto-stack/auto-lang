@@ -236,7 +236,11 @@ fn plan1132_v01_out_of_domain_access_keeps_the_str_index_result() {
             "fn main() int {{\n{head}    return {text}.slice(2, -1).len()\n}}\n"
         ));
     }
-    // A slice is bounded by its view's end...
+    // PLAN-1139 T-03 (SD-01): `char_at` is bounded by the VIEW, exactly like
+    // `slice` and the native/mn legs. `part` covers storage scalars [1, 3)
+    // (`中`, `😀`), so index 1 is its last scalar and index 2 — storage
+    // scalar 3, `e` — is out of the view's domain and traps. The old rule
+    // (index against the storage) is gone; see D-1132-CHARAT-VIEW-BOUND.
     let head = "    let text Str = \"A中😀e\"\n    let part = text.slice(1, 3)\n";
     assert_str_index(&format!(
         "fn main() int {{\n{head}    return part.slice(0, 3).len()\n}}\n"
@@ -244,16 +248,21 @@ fn plan1132_v01_out_of_domain_access_keeps_the_str_index_result() {
     assert_str_index(&format!(
         "fn main() int {{\n{head}    return part.slice(1, 3).len()\n}}\n"
     ));
-    // ...while `char_at` keeps its existing rule: the index is checked
-    // against the STORAGE, so a view's index may read past the view's end
-    // (`[1, 3)` index 2 is storage index 3, `e`).
     let src = format!(
-        "fn main() int {{\n{head}    return part.char_at(2).to_codepoint() - 101 + part.slice(1, 2).char_at(0).to_codepoint() - 128512\n}}\n"
+        "fn main() int {{\n{head}    return part.char_at(0).to_codepoint() - 20013 + part.char_at(1).to_codepoint() - 128512 + part.slice(1, 2).char_at(0).to_codepoint() - 128512\n}}\n"
     );
     assert_eq!(run_code(&src), 0);
     assert_str_index(&format!(
+        "fn main() int {{\n{head}    return part.char_at(2).to_codepoint()\n}}\n"
+    ));
+    assert_str_index(&format!(
         "fn main() int {{\n{head}    return part.char_at(3).to_codepoint()\n}}\n"
     ));
+    // The storage's own reads are unchanged: the original string's last
+    // scalar (`e`, storage index 3) is still readable and the view boundary
+    // did not narrow it.
+    let src = format!("fn main() int {{\n{head}    return text.char_at(3).to_codepoint() - 101\n}}\n");
+    assert_eq!(run_code(&src), 0);
 }
 
 // ---- V-02: storage sharing, input change, release, failure ------------------
