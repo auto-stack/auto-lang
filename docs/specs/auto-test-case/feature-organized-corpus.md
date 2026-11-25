@@ -245,3 +245,30 @@ PyTorch；`ace-a2x-python` 的 `py_float_args_1129` 把参考输出与两组固�
 全部源码指纹。`torch-lr-computed` 含 torch 导入，AV 端受普通入口 2 秒执行预算约束，
 机器有并行构建时须隔离重放。其他视图（A2R/AC）不选择本文件的检查。
 来源见 [PLAN-1129](../../plans/archive/1129-ace-python-runtime-float-arguments.md)。
+
+## 算术运算符绑定语料（PLAN-1136）
+
+[operator-methods.case.ad](../../../crates/auto-lang/test/cases/language/types/operator-methods.case.ad)
+是扩展运算方法的唯一作者文件，[python-operators.case.ad](../../../crates/auto-lang/test/cases/language/script/python-operators.case.ad)
+是 Python 对象算术的作者文件，均由 `language.suite.ad` 引用。
+
+`operator-methods`：`int-tensor-forward`（`main.as`，AV 与 A2PY `run-py`）和
+`int-tensor-native`（`main.at`，AV 与 A2R 原生运行）是同一份源字节——A2R 运行要求 `.at`、
+A2PY 要求 `.as`，同一 case 不能同时挂两种探针；两者相等由 `ace-a2x-rust` 的
+`operator_methods_1136` 断言。整数 `Tensor` 覆盖四种运算符、`Tensor` 与标量两个 `+` 槽。
+`order-and-once` 以哨兵输出证明左右操作数与方法各按源序执行一次。`tensor-forward` 是
+镜像 PyTorch 输入的 `float` `Tensor`（`6 → 7`、`2.5`，`+`(rhs float) 与 `+`(rhs Tensor)
+两个槽）：A2PY 的 collections seed 尚不接纳记录的 `float` 字段，该 case 只有 AV 探针，
+A2PY 上的按名拒绝（`a2x.unsupported-type`）由 `ace-a2x-python` 的
+`operator_methods_1136` 断言。七个拒绝 case 各带一条 AV 探针（`stage`/`code`/
+`message-contains`）：无适用的右操作数类型、运算符未声明、基础类型左操作数无扩展、点调用
+运算符方法、在类型体中声明、在基础类型上声明、同一槽两处可见定义。
+
+`python-operators`：`gradient` 是用户 PyTorch 梯度示例（`relu(x1 * x2 + 1.0)`、
+`backward()`，输出 `7`、`3`、`2`），AV 与 A2PY 共用；`python-object-on-the-right`
+保 Python 对象只在右侧的 v1 具名拒绝。
+
+[独立参考](../../../crates/auto-lang/test/cases/ace-m2/python-1136/README.md)：
+`tensor_ref.py` 为纯算术，`gradient_ref.py` 直接调用 CPU PyTorch（用户 site，解释器用
+`-P -B`）。AV 视图的 stage 名 `parse`/`resolve` 对应 worker 的 `text`/`bind`。
+来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。

@@ -246,3 +246,5 @@ mod plan980_style_surface;
 mod py_float_args_1129;
 #[path = "cases/py_slicing_1127.rs"]
 mod py_slicing_1127;
+#[path = "cases/operator_methods_1136.rs"]
+mod operator_methods_1136;

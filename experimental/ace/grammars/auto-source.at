@@ -288,6 +288,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-936（T-04）：编译期表达式引入符 `#`（仅 scalar-ct 面规则
         // 引用；其余面不引用 = error 叶，投影按无能力语法错误合同映射）。
         hash { literal: "#" }
+        // PLAN-1136：反引号运算符名（`` `+` ``）——仅 auto 面在 fn 名位引用；内容为
+        // 运算符本体，投影只接受 `+ - * /` 四种，其余在该名位具名拒。其他面不引用
+        // = error 叶（backtick 仍不是任何冻结面的 token）。
+        op-name(profiles: [auto, auto-packages]) { quote: "`" }
         // 文本字面量（所有 profile 都扫描成单 token；非 text 族不被规则引用
         // → error 叶 → 投影按旧 raw-token 合同映射"not part of"拒绝）
         str-lit { quote: "\"", escape: true }
@@ -2431,6 +2435,18 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // `fn` 之后的共享形状（自由函数与方法共用；receiver/owner 由投影
         // 从外层 type-item 上下文恢复）
         fn-tail {
+            // PLAN-1136: an operator method name (`` fn `+`(rhs T) R { … } ``), admitted
+            // only inside an `ext` block by the projection. The four operator
+            // symbols are the whole token; the return type follows the
+            // ordinary method rule (annotation or inference).
+            alt(profiles: [auto, auto-packages]) {
+                op-name(field: "name")
+                lparen() {}
+                params(repeat: "opt", field: "params")
+                rparen() {}
+                opt { ret-ty(field: "ty") }
+                block(field: "body")
+            }
             // Let `double` name an ordinary function or member.
             alt(profiles: [auto, auto-packages]) {
                 double-kw(field: "name")

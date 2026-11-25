@@ -358,3 +358,5 @@ mod plan1090_tasks_actors;
 
 #[path = "cases/plan1095_ordinary_composition.rs"]
 mod plan1095_ordinary_composition;
+#[path = "cases/operator_methods_1136.rs"]
+mod operator_methods_1136;

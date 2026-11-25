@@ -4434,6 +4434,9 @@ struct Engine<'a> {
     /// PLAN-960（T-02）：`run_global_item` 的完成槽（const/var 项一次一 个，
     /// 调用方立即取走；不与 vals 的 Stmt/Fn 流混用）。
     global_item: Option<Item>,
+    /// PLAN-1136: nonzero while an `ext` block's members are projected —
+    /// the only place an operator method may be declared.
+    ext_depth: u32,
 }
 
 fn first_leaf_span(cx: &Cx, node: u32) -> Span {
@@ -5342,6 +5345,7 @@ impl<'a> Engine<'a> {
             stack: Vec::new(),
             vals: Vec::new(),
             global_item: None,
+            ext_depth: 0,
         }
     }
 
@@ -8809,6 +8813,55 @@ impl<'a> Engine<'a> {
         self.run_fn_item_with_params(node, owner, receiver, Vec::new())
     }
 
+    /// PLAN-1136: the name after `fn`. A backtick token names an operator
+    /// method; any other symbol between the backticks is a named rejection.
+    fn fn_name_of(&mut self, leaf: u32) -> Ident {
+        if Some(self.cx.tree.kind(leaf)) != self.cx.k.tok_op_name {
+            let id = ident_of(&mut self.cx, leaf);
+            // The operator method stems belong to the operator syntax.
+            if id.name.starts_with("__operator_") {
+                let span = id.span;
+                self.cx.reject(span, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "names starting with `__operator_` belong to operator methods (write `fn `+`(rhs T) R` in an `ext` block)",
+                        span,
+                    )
+                });
+            }
+            return id;
+        }
+        let spelling = self.cx.spelling(leaf);
+        let symbol = spelling.trim_matches('`').to_string();
+        let span = self.cx.span_of(leaf);
+        let operator = match symbol.as_str() {
+            "+" => Some(BinOp::Add),
+            "-" => Some(BinOp::Sub),
+            "*" => Some(BinOp::Mul),
+            "/" => Some(BinOp::Div),
+            _ => None,
+        };
+        let Some(operator) = operator else {
+            self.cx.reject(span, || {
+                Diagnostic::new(
+                    Stage::Text,
+                    "source.operator-method",
+                    "`+`, `-`, `*` and `/` are the only operator method names",
+                    span,
+                )
+            });
+            return Ident {
+                name: "__operator_invalid".into(),
+                span,
+            };
+        };
+        Ident {
+            name: operator.method_stem().expect("arithmetic").to_string(),
+            span,
+        }
+    }
+
     fn run_fn_item_with_params(
         &mut self,
         node: u32,
@@ -8841,7 +8894,8 @@ impl<'a> Engine<'a> {
             .find(|&c| self.cx.tree.kind(c) == self.cx.k.fn_tail)
             .expect("fn-item carries fn-tail");
         let name_leaf = self.cx.field_child(tail, "name").expect("fn name");
-        let name = ident_of(&mut self.cx, name_leaf);
+        let operator_name = Some(self.cx.tree.kind(name_leaf)) == self.cx.k.tok_op_name;
+        let mut name = self.fn_name_of(name_leaf);
         if receiver.is_instance() && name.name == "self" {
             let span = name.span;
             self.cx.reject(span, || self_method_name(span));
@@ -8893,6 +8947,49 @@ impl<'a> Engine<'a> {
                     let span = prm.name.span;
                     self.cx.reject(span, || self_param(span));
                 }
+            }
+        }
+        // PLAN-1136: an operator method is a readonly instance method with
+        // exactly one right-hand operand, declared inside an `ext` block. Its
+        // name carries the operand type, which keeps the slots of one
+        // operator distinct for every consumer that names a method.
+        let operator = operator_name
+            .then(|| BinOp::of_method_name(&name.name))
+            .flatten();
+        if let Some(operator) = operator {
+            let span = name.span;
+            if receiver != Receiver::View || self.ext_depth == 0 {
+                self.cx.reject(span, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "an operator method is a readonly instance method declared in an `ext` block",
+                        span,
+                    )
+                });
+            }
+            if params.len() != 1 {
+                self.cx.reject(span, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "an operator method takes exactly one right-hand operand",
+                        span,
+                    )
+                });
+            }
+            if !type_params.is_empty() {
+                self.cx.reject(span, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "an operator method cannot be a template",
+                        span,
+                    )
+                });
+            }
+            if let [operand] = params.as_slice() {
+                name.name = operator.method_name_for(&operand.ty);
             }
         }
         // PLAN-968: bare unit-result fns (`fn main() { ... }`) — the ret-ty
@@ -10706,6 +10803,7 @@ impl<'a> Engine<'a> {
         let ty_leaf = self.cx.field_child(node, "ty").expect("ext type");
         let ty = ident_of(&mut self.cx, ty_leaf);
         let mut methods: Vec<FnItem> = Vec::new();
+        self.ext_depth += 1;
         for c_raw in self.cx.children(node) {
             let c = self
                 .cx
@@ -10728,6 +10826,7 @@ impl<'a> Engine<'a> {
                 methods.push(method);
             }
         }
+        self.ext_depth -= 1;
         ExtDecl { ty, methods }
     }
 
@@ -15535,11 +15634,14 @@ fn merge_ext_blocks(items: &mut Vec<Item>, exts: &[ExtDecl]) -> Vec<Diagnostic> 
                 .any(|f| f.name.name == m.name.name && f.receiver == m.receiver)
             {
                 let sp = m.name.span;
-                let mn = m.name.name.clone();
+                let declared = match BinOp::of_method_name(&m.name.name) {
+                    Some(op) => format!("operator method `{}`", op.as_str()),
+                    None => format!("`fn {}`", m.name.name),
+                };
                 diags.push(Diagnostic::new(
                     Stage::Text,
                     "source.duplicate",
-                    format!("`fn {mn}` is declared more than once for type `{owner}`"),
+                    format!("{declared} is declared more than once for type `{owner}`"),
                     sp,
                 ));
                 continue;

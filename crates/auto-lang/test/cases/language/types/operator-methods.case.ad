@@ -1,0 +1,482 @@
+# Operator methods
+
+The ordinary Auto face binds a binary `+ - * /` whose left operand is a record
+that declares operator methods (in an `ext` block) to the one slot declared
+for the right operand's static type.
+
+The AV and A2PY run checks share each case's Auto source. The A2PY target does
+not admit a `float` field in a record type yet (`a2x.unsupported-type`), so
+`tensor-forward` — the float `Tensor` that mirrors the PyTorch inputs — is an
+AV case and the integer `Tensor` cases are the ones both targets run. The
+independent reference is plain arithmetic in `ace-m2/python-1136/tensor_ref.py`.
+
+## Case: int-tensor-forward
+id: "ops.methods.1136.int-tensor-forward"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v int }
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+    fn `-`(rhs Tensor) Tensor { return Tensor { v: .v - rhs.v } }
+    fn `*`(rhs Tensor) Tensor { return Tensor { v: .v * rhs.v } }
+    fn `/`(rhs Tensor) Tensor { return Tensor { v: .v / rhs.v } }
+    fn `+`(rhs int) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2 }
+    var x2 = Tensor { v: 3 }
+    var a = x1 * x2
+    var b = a + 1
+    var c = (x1 + x2) * (x2 - x1) / x1
+    print(a.v)
+    print(b.v)
+    print(c.v)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+6
+7
+2
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+6
+7
+2
+value:0
+```
+
+## Case: int-tensor-native
+id: "ops.methods.1136.int-tensor-native"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+The same source bytes as `int-tensor-forward`, under the `.at` path the A2R
+native run requires (the A2PY run requires `.as`); the equality is asserted
+by `ace-a2x-rust`'s `operator_methods_1136`.
+
+### Auto
+path: "main.at"
+
+```auto
+type Tensor { v int }
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+    fn `-`(rhs Tensor) Tensor { return Tensor { v: .v - rhs.v } }
+    fn `*`(rhs Tensor) Tensor { return Tensor { v: .v * rhs.v } }
+    fn `/`(rhs Tensor) Tensor { return Tensor { v: .v / rhs.v } }
+    fn `+`(rhs int) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2 }
+    var x2 = Tensor { v: 3 }
+    var a = x1 * x2
+    var b = a + 1
+    var c = (x1 + x2) * (x2 - x1) / x1
+    print(a.v)
+    print(b.v)
+    print(c.v)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+6
+7
+2
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+6
+7
+2
+value:0
+```
+
+## Case: order-and-once
+id: "ops.methods.1136.order-and-once"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v int }
+
+fn left() Tensor {
+    print("left")
+    return Tensor { v: 2 }
+}
+
+fn right() Tensor {
+    print("right")
+    return Tensor { v: 3 }
+}
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor {
+        print("add")
+        return Tensor { v: .v + rhs.v }
+    }
+    fn `*`(rhs Tensor) Tensor {
+        print("mul")
+        return Tensor { v: .v * rhs.v }
+    }
+}
+
+fn main() int {
+    var r = left() * right() + left() + right()
+    print(r.v)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+left
+right
+mul
+left
+add
+right
+add
+11
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+left
+right
+mul
+left
+add
+right
+add
+11
+value:0
+```
+
+## Case: tensor-forward
+id: "ops.methods.1136.tensor-forward"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+    fn `-`(rhs Tensor) Tensor { return Tensor { v: .v - rhs.v } }
+    fn `*`(rhs Tensor) Tensor { return Tensor { v: .v * rhs.v } }
+    fn `/`(rhs Tensor) Tensor { return Tensor { v: .v / rhs.v } }
+    fn `+`(rhs float) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2.0 }
+    var x2 = Tensor { v: 3.0 }
+    var a = x1 * x2
+    var b = a + 1.0
+    var c = (x1 + x2) * (x2 - x1) / x1
+    print(a.v)
+    print(b.v)
+    print(c.v)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+6
+7
+2.5
+```
+
+## Case: operand-without-a-slot
+id: "ops.methods.1136.operand-without-a-slot"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+
+ext Tensor {
+    fn `+`(rhs float) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2.0 }
+    var r = x1 + 1
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-unbound"
+message-contains: "no `+` of `Tensor` takes a right operand of type `i32` (declared for f32)"
+
+## Case: operator-not-declared
+id: "ops.methods.1136.operator-not-declared"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2.0 }
+    var x2 = Tensor { v: 3.0 }
+    var r = x1 - x2
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-unbound"
+message-contains: "operator `-` is not defined for `Tensor`"
+
+## Case: no-extension-on-a-builtin-left-operand
+id: "ops.methods.1136.no-extension-on-a-builtin-left-operand"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+
+ext Tensor {
+    fn `+`(rhs Tensor) Tensor { return Tensor { v: .v + rhs.v } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2.0 }
+    var r = 1.0 + x1
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+message-contains: "binary `+` requires same-type numeric operands (f32 vs record)"
+
+## Case: dot-call-of-an-operator-method
+id: "ops.methods.1136.dot-call"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+
+ext Tensor {
+    fn `+`(rhs float) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    var x1 = Tensor { v: 2.0 }
+    var r = x1.__operator_add_float(1.0)
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-method"
+message-contains: "operator method `+` is called by its operator (`a + b`), not by name"
+
+## Case: declared-in-the-type-body
+id: "ops.methods.1136.declared-in-the-type-body"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor {
+    v float
+    fn `+`(rhs float) Tensor { return Tensor { v: .v + rhs } }
+}
+
+fn main() int {
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.operator-method"
+message-contains: "an operator method is a readonly instance method declared in an `ext` block"
+
+## Case: declared-on-a-builtin
+id: "ops.methods.1136.declared-on-a-builtin"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+ext float {
+    fn `+`(rhs float) float { return .v + rhs }
+}
+
+fn main() int {
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.unsupported"
+message-contains: "`ext` is not part of this source profile"
+
+## Case: two-definitions-of-one-slot
+id: "ops.methods.1136.two-definitions-of-one-slot"
+tags: ["av-language-parity", "plan-1136"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+type Tensor { v float }
+type Scalar = float
+
+ext Tensor {
+    fn `+`(rhs float) Tensor { return self }
+    fn `+`(rhs Scalar) Tensor { return self }
+}
+
+fn main() int {
+    var x = Tensor { v: 1.0 }
+    var y = x + 2.0
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.operator-ambiguous"
+message-contains: "operator `+` of `Tensor` for a right operand of type `f32` is declared more than once"

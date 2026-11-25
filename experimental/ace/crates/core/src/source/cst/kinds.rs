@@ -276,6 +276,8 @@ pub struct SourceKinds {
     pub tok_float_kw: Option<u32>,
     pub tok_f32_kw: Option<u32>,
     pub tok_double_kw: Option<u32>,
+    /// PLAN-1136: the backtick operator method name (auto faces only).
+    pub tok_op_name: Option<u32>,
     pub tok_f64_kw: Option<u32>,
     pub tok_r_as: u32,
     pub op_amp: Option<u32>,
@@ -652,6 +654,7 @@ impl SourceKinds {
             tok_float_kw: token_kind(p, "float-kw"),
             tok_f32_kw: token_kind(p, "f32-kw"),
             tok_double_kw: token_kind(p, "double-kw"),
+            tok_op_name: token_kind(p, "op-name"),
             tok_f64_kw: token_kind(p, "f64-kw"),
             tok_r_as: tk("r-as"),
             op_amp: token_kind(p, "amp"),

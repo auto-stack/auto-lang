@@ -81,3 +81,5 @@ mod wide_bridge;
 
 #[path = "cases/f0_t16_mix07.rs"]
 mod f0_t16_mix07;
+#[path = "cases/operator_methods_1136.rs"]
+mod operator_methods_1136;

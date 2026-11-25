@@ -254,7 +254,7 @@ pub fn bin_op_vt(op: BinOp) -> VT {
 }
 
 /// PLAN-961: the source spelling of a type word (diagnostics).
-fn word_text(w: TypeWord) -> &'static str {
+pub(crate) fn word_text(w: TypeWord) -> &'static str {
     match w {
         TypeWord::Int => "int",
         TypeWord::I32 => "i32",
@@ -20014,6 +20014,163 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// One bound instance call of `m` on `recv` with `rargs`: the receiver
+    /// place rule, default arguments, argument retagging and the argument
+    /// check of the ordinary dot call. PLAN-1136: the infix operator binding
+    /// produces the same call through here.
+    fn bind_instance_method(
+        &mut self,
+        m: &ResolvedMethod,
+        recv: Option<Box<ResolvedExpr>>,
+        name: &str,
+        mut rargs: Vec<ResolvedArg>,
+        span: Span,
+    ) -> ResolvedExpr {
+        let recv = recv.map(|mut recv| {
+            if m.is_mut {
+                if let RExprKind::ReadLocal(local) = recv.kind {
+                    recv.kind = RExprKind::BorrowMut { local };
+                } else {
+                    self.bind_err(
+                        "source.mut-receiver-place",
+                        "a mutable method requires a named receiver local",
+                        recv.span,
+                    );
+                }
+            }
+            recv
+        });
+        let sig_params = self.method_sig_params(m.fn_index, 1);
+        let sig_names = self.method_sig_names(m.fn_index, 1);
+        let sig_defaults = self.method_sig_defaults(m.fn_index, 1);
+        self.fill_default_args(&sig_names, &sig_params, &sig_defaults, &mut rargs, span);
+        self.retag_method_args(&mut rargs, m.fn_index, 1);
+        self.check_args(
+            name,
+            &self.method_sig_names(m.fn_index, 1),
+            &sig_params,
+            &rargs,
+            span,
+        );
+        ResolvedExpr {
+            span,
+            vt: self.method_sig_result(m.fn_index),
+            kind: RExprKind::MethodCall {
+                fn_index: m.fn_index,
+                recv,
+                args: rargs,
+            },
+        }
+    }
+
+    /// PLAN-1136: the decision for an infix `a <op> b` whose left operand
+    /// is a record that declares operator methods. `None` when the record
+    /// declares no operator method at all (the operands keep their ordinary
+    /// arithmetic path); otherwise the one method of that operator taking
+    /// the right operand's static type, or the named refusal.
+    fn operator_candidate(
+        &self,
+        op: BinOp,
+        lhs: &ResolvedExpr,
+        rhs: &ResolvedExpr,
+    ) -> Option<Result<ResolvedMethod, (&'static str, String, Span)>> {
+        let VT::Rec(ri) = lhs.vt else {
+            return None;
+        };
+        if !self.records[ri]
+            .methods
+            .iter()
+            .any(|m| BinOp::of_method_name(&m.name).is_some())
+        {
+            return None;
+        }
+        let owner = self.records[ri].name.as_str();
+        let unbound = |message: String| {
+            Some(Err((
+                "source.operator-unbound",
+                message,
+                lhs.span.join(rhs.span),
+            )))
+        };
+        // Declared candidates in source order — every slot of this
+        // operator — each with its parameter types after the receiver.
+        let named: Vec<(&ResolvedMethod, Vec<VT>)> = self.records[ri]
+            .methods
+            .iter()
+            .filter(|m| BinOp::of_method_name(&m.name) == Some(op))
+            .map(|m| (m, self.method_sig_params(m.fn_index, 1)))
+            .collect();
+        if named.is_empty() {
+            return unbound(format!(
+                "operator `{}` is not defined for `{owner}`",
+                op.as_str()
+            ));
+        }
+        let applicable: Vec<&&ResolvedMethod> = named
+            .iter()
+            .filter(|(_, params)| params.len() == 1 && params[0] == rhs.vt)
+            .map(|(m, _)| m)
+            .collect();
+        match applicable.as_slice() {
+            [method] => Some(Ok((**method).clone())),
+            // One slot declared more than once: its first location is named.
+            [first, ..] => Some(Err((
+                "source.operator-ambiguous",
+                format!(
+                    "operator `{}` of `{owner}` for a right operand of type `{}` is declared more than once",
+                    op.as_str(),
+                    rhs.vt.as_str()
+                ),
+                first.span,
+            ))),
+            [] => {
+                let declared: Vec<&str> = named
+                    .iter()
+                    .filter_map(|(_, params)| params.first())
+                    .map(|vt| vt.as_str())
+                    .collect();
+                unbound(format!(
+                    "no `{}` of `{owner}` takes a right operand of type `{}` (declared for {})",
+                    op.as_str(),
+                    rhs.vt.as_str(),
+                    declared.join(", ")
+                ))
+            }
+        }
+    }
+
+    /// PLAN-1136: apply the decision of [`Self::operator_candidate`]: the
+    /// bound instance call — the same one `a.<method>(b)` produces, with `a`
+    /// then `b` in source order — or the refusal as a bind diagnostic.
+    fn bind_operator_slot(
+        &mut self,
+        decision: Result<ResolvedMethod, (&'static str, String, Span)>,
+        lhs: ResolvedExpr,
+        rhs: ResolvedExpr,
+        span: Span,
+    ) -> ResolvedExpr {
+        match decision {
+            Ok(method) => {
+                let rargs = vec![ResolvedArg {
+                    span: rhs.span,
+                    value: rhs,
+                    name: None,
+                    moved: false,
+                }];
+                let name = method.name.clone();
+                self.bind_instance_method(&method, Some(Box::new(lhs)), &name, rargs, span)
+            }
+            Err((code, message, at)) => {
+                self.bind_err(code, message, at);
+                ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
+                }
+            }
+        }
+    }
+
     fn instance_or_static(
         &mut self,
         recv: Option<Box<ResolvedExpr>>,
@@ -20022,6 +20179,23 @@ impl<'a, 's> FnResolver<'a, 's> {
         mut rargs: Vec<ResolvedArg>,
         span: Span,
     ) -> ResolvedExpr {
+        // PLAN-1136: an operator method is reached by its infix expression.
+        if BinOp::of_method_name(&name.name).is_some() {
+            self.bind_err(
+                "source.operator-method",
+                format!(
+                    "operator method `{}` is called by its operator (`a {} b`), not by name",
+                    BinOp::of_method_name(&name.name).map(|op| op.as_str()).unwrap_or("?"),
+                    BinOp::of_method_name(&name.name).map(|op| op.as_str()).unwrap_or("?")
+                ),
+                name.span,
+            );
+            return ResolvedExpr {
+                span,
+                vt: VT::I32,
+                kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
+            };
+        }
         // PLAN-1121: legacy HashMap/HashSet spellings on the grafted
         // migration record types rewrite onto the real methods (with
         // per-receiver value-face tracking for the unified `insert`/`get`).
@@ -20049,43 +20223,7 @@ impl<'a, 's> FnResolver<'a, 's> {
             .iter()
             .find(|m| m.name == name.name)
         {
-            Some(m) if !m.is_static => {
-                let recv = recv.map(|mut recv| {
-                    if m.is_mut {
-                        if let RExprKind::ReadLocal(local) = recv.kind {
-                            recv.kind = RExprKind::BorrowMut { local };
-                        } else {
-                            self.bind_err(
-                                "source.mut-receiver-place",
-                                "a mutable method requires a named receiver local",
-                                recv.span,
-                            );
-                        }
-                    }
-                    recv
-                });
-                let sig_params = self.method_sig_params(m.fn_index, 1);
-                let sig_names = self.method_sig_names(m.fn_index, 1);
-                let sig_defaults = self.method_sig_defaults(m.fn_index, 1);
-                self.fill_default_args(&sig_names, &sig_params, &sig_defaults, &mut rargs, span);
-                self.retag_method_args(&mut rargs, m.fn_index, 1);
-                self.check_args(
-                    &name.name,
-                    &self.method_sig_names(m.fn_index, 1),
-                    &sig_params,
-                    &rargs,
-                    span,
-                );
-                ResolvedExpr {
-                    span,
-                    vt: self.method_sig_result(m.fn_index),
-                    kind: RExprKind::MethodCall {
-                        fn_index: m.fn_index,
-                        recv,
-                        args: rargs,
-                    },
-                }
-            }
+            Some(m) if !m.is_static => self.bind_instance_method(m, recv, &name.name, rargs, span),
             Some(_) => {
                 self.bind_err(
                     "source.not-callable",
@@ -22253,6 +22391,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                             kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
                         };
                         continue;
+                    }
+                    // PLAN-1136: a record that declares operator methods
+                    // binds `+ - * /` to them; `l` and `r` are moved into
+                    // the call in their source order (left first).
+                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div) {
+                        let decision = self.operator_candidate(op, &l, &r);
+                        if let Some(decision) = decision {
+                            out[dest] = self.bind_operator_slot(decision, l, r, span);
+                            continue;
+                        }
                     }
                     if l.vt == VT::Nil || r.vt == VT::Nil {
                         let nil_eq = l.vt == VT::Nil && r.vt == VT::Nil;

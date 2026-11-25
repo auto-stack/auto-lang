@@ -5264,3 +5264,25 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - 现象：auto-ui driver `.sdk-source` 冻结身份 = 681 基座 @ `932ad487` + overlay @ `0a167f611`；该身份不发射包面组件 state 函数（`observe()` 报 `no HIR symbol for source name __age_state_*`），`send/tick/observe/stop` 不可用；overlay 刷新到 `857f48768` 后 driver 因基座过旧（`auto_bindgen::rust_import` unresolved）不可编译。
 - owner：978 SDK + AG 冻结线。
 - 关闭条件：重冻 SDK 基座（681 文件锁 + `research/source-lock.json` + sdk Cargo.lock）到现代 auto-lang，driver 身份可发射包面 state 函数并可用 `send/tick/observe/stop`；按新身份复跑本计划 driver oracle 与既有基线。
+
+### D-1136-01 — A2PY 不接纳记录的 `float` 字段（OPEN，2026-11-25 PLAN-1136 work 发现，早于本计划）
+- 现象：`experimental/ace/crates/a2x-python/src/seed.rs` 的 `seed_field_ty` 只接纳 `I32/Bool/Char/Str/StrOwned/Record` 字段，带 `float`/`double` 字段的记录在装配文件集前以 `a2x.unsupported-type`（`python collections seed does not admit type F32`）拒绝。A2C 的 seed 已有 `F32`。后果：镜像 PyTorch 输入的 `float` `Tensor`（`ops.methods.1136.tensor-forward`）只有 AV 探针，A2PY 一侧只断言按名拒绝；AV 与 A2PY 共跑的是整数 `Tensor`。
+- owner：A2PY 目标准备度（`docs/specs/auto-a2x/python-stdlib-readiness.md` 的 owner；owner 未指派）。
+- 关闭条件：A2PY seed 接纳浮点字段并有具名正反例；届时给 `tensor-forward` 补 `a2py` 探针，并把 `ace-a2x-python` 的 `the_float_tensor_is_refused_by_the_target_by_name` 改为运行对照。
+
+### D-1136-02 — 运算符绑定失败的诊断覆盖整个二元表达式，不指向运算符 token（OPEN，2026-11-25 PLAN-1136 work）
+- 现象：AST 的 `ExprKind::Binary { op, lhs, rhs }` 不携带运算符 token 的范围（`ExprKind::Unary` 有 `operator_span`）。`source.operator-unbound` / `source.operator-ambiguous` 的 span 是 `lhs..rhs` 的整体范围，包含运算符与两个操作数。补该字段需要改约 40 处构造和上百处不带 `..` 的模式。
+- owner：共享前门/AST（`experimental/ace/crates/core/src/source/ast.rs`）。
+- 关闭条件：`Binary` 携带运算符范围（或诊断在 CST 侧收窄到运算符 token），运算符诊断指向运算符本身，语料里的 `stage/code/message-contains` 探针增补运算符范围断言。
+
+### D-1136-03 — A2R 车道没有 `float` 的 console 打印（OPEN，2026-11-25 PLAN-1136 work 发现，早于本计划）
+- 现象：经 `ace_a2x_rust::lower_language_program` 降层含 `print(<float>)` 的普通 Auto 源时，以 `a2x.unsupported-expr`（`console intrinsic auto.console.print.f32.v1 is outside the scheduler surface`）拒绝。与运算符绑定无关：同一源的整数 `Tensor` 在 A2R 原生运行通过。
+- owner：A2R 语言车道（PLAN-1115 的 owner；owner 未指派）。
+- 关闭条件：A2R 语言通道支持 `float` console 打印并有用例；届时给 `tensor-forward` 增补 `.at` twin 的 `a2r` 探针。
+
+### D-1136-BASELINE-REDS — 本计划基线 `035cffa52` 上的存量红，非本计划引入（OPEN，2026-11-25）
+- `ace-source`：`text_record_source::{flagship_combination_compiles_and_verifies, generated_atom_carries_the_combination_surface, move_arguments_transfer_whole_roots_not_views, named_ctor_source_order_is_the_written_order, positional_ctor_and_owning_contexts_promote_literals}` 共 5 条，均为 `verify.double-move`（`local l6 is moved by more than one binding in this statement`）。在同一工作树暂存本计划全部改动后于基线复跑，同样 5 条失败。
+- `case-a2r-language-parity`：基线 151 项非 PASS（`av.parity.1078`–`1088` 等，`link.exe` 退出码 1104、生成代码告警被视为错误、`a2x_runtime::A2xResult` 未解析导入等），带本计划为 150/152 项，按用例名比较新增 0；同一批用例在 ERROR 与 FAIL 之间翻转。本计划的 `ops.methods.1136.int-tensor-native` 的 `a2r` 探针 PASS。
+- `case-av-language-parity`：`av.parity.1082.empty-array-rejects` 与 `av.parity.1084.boxed-nil-arithmetic-script-catch`（已记 D-1129-12）、`py.float-args.1129.torch-lr-computed` 的 torch 冷导入预算错误（已记入 1129）。`py.slicing.1127.numpy-torch` 首跑 infra failure、隔离重放 PASS，按环境归因。
+- owner：各原 owner；A2R 语言视图的红尚无专门计划。
+- 关闭条件：上述用例在各自车道转绿或由原 owner 以具名裁定排除，并更新本条。

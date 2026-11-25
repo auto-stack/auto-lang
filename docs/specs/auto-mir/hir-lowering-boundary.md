@@ -111,3 +111,22 @@ data/owned/mn 行落 sema fallback、cte 行缺 native.toolchain）是 PLAN-868 
 - 机械一致性：`scripts/verify-mir-lowering-868.ps1` 的 identity 段除互核三镜像外，
   还断言 ace crate 常量与镜像一致（单向漂移即失败）；"语义变了但没升版"仍须 review
   逐行 diff 本 crate，非机械可判。
+
+## PLAN-1136 增量（共享算术绑定）
+
+- **无新增 HIR/MIR 节点，版本不变**：内建算术仍是 `Binary`；扩展运算是方法
+  定义上的 `Call`，接收者为只读视图、左操作数在前；Python 左操作数仍是
+  `PyOpFact::BinOp` 经 `py_binop`。三种结果由共享 resolver 一次选定，各目标消费
+  同一个已绑定结果，不在目标内重新解释运算符。
+- **身份**：运算符槽的方法名带右操作数类型，`lower:*` 与方法缓存键
+  （`m.<Record>.<name>`）逐槽区分；可见候选集合变化时，包入口对同一存储的
+  再次编译与冷编译结果一致。
+- **消费者**：AV 普通源入口、A2PY `run-py` 与 A2R 原生运行以同一份作者源
+  实跑整数 `Tensor`，A2R 降出的定义与调用序列同 A2PY。目标自身的准入不在绑定内：
+  A2PY 的 collections seed 不接纳记录的 `float` 字段（装配前
+  `a2x.unsupported-type`），A2R 车道没有 `float` 的 console 打印
+  （`a2x.unsupported-expr`）；带 `float` 字段的接收者因此在 A2PY 按名拒绝。
+- **诊断范围**：AST 的 `Binary` 节点不携带运算符 token 的范围，运算符绑定失败
+  的诊断覆盖整个二元表达式。
+
+来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。
