@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `81c7e7658c5b5105ad76dbe27221b8526a756df2` 复用 Unicode 解码，字符字面量作为既有 HIR scalar 与 `CONST_CHAR` 出线；字符代理区篡改被回读拒绝。`List<Str>` 经 `LIST_PLACE/PLACE_GET` 读取 owned 元素，复用已验证的临时位和 native 资源计数。`std-text-char-r2` 定向 19/19（11.74 s），`aac1050_mir` 56/56（25.80 s），`semantic_conformance` 73/73（39.06 s）。原样 19 模块 Windows 标准库首次全通过前端与入口，原样 `std/list` 的 HOF 和文本迭代经实际 Gen1、独立 AV、1051 桥和 Windows PE 均返回 42，证据见 PLAN-1054 §9。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `f8ad8677d0964b8cf9e175851a2126d55b726de9` 具名零捕获函数使用既有 Closure 类型、具名空环境、`CREATE_CLOSURE` 与 `CALL_CLOSURE`。回归覆盖作为参数传递、间接调用以及篡改签名拒绝，独立 HIR 和 AV 执行均通过。`closures-mir-r3`：`aac1050_mir` 54/54（38.30 s），`semantic_conformance` 73/73（40.06 s）。原样 Windows 标准库进一步到 char 字面量 HIR 缺口，独立 List 模块产物暴露 `List<Str>` owned 读取的 MIR 类型拒绝，见 PLAN-1054 §9。捕获闭包、原生函数值全语料仍待验。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `3866c8e253f50bdd71f7e6b623bdab3278f83794` 保留 i32 的 `UN_NEG`，i8、i64、f32、f64 使用既有 typed unary 线型；checker 具名拒绝 unsigned 一元取负，HIR 回读拒绝错置浮点 lane。`typed-unary-r1` 驱动 SHA-256 `9062a6de47ab306c98a792360d7c255d66df5d15d83b623b5048d907e460caf8`，`aac1050_mir` 53/53（26.05 s），`semantic_conformance` 73/73（46.88 s）。完整原样 math 子工程 AV 42，19 模块 Windows 标准库已越过 math，首拒迁到 `std/list.at` 的函数值调用，见 PLAN-1054 §9。
