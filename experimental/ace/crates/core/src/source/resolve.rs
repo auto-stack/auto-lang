@@ -16870,7 +16870,15 @@ impl<'a, 's> FnResolver<'a, 's> {
                                 (self.profile.is_auto_language(), expected)
                             {
                                 li
-                            } else if self.profile.is_text() || self.profile.is_collections() {
+                            } else if (self.profile.is_text() || self.profile.is_collections())
+                                // PLAN-1139 T-05（D-1082-04）：`List(Dyn)` 默认是
+                                // AGE 执行面的裁定（029 真语料 `var x = []`），
+                                // 不覆盖普通 Auto/AV 面——那一面没有元素型推断，
+                                // 空 `[]` 是具名绑定拒绝（`av.parity.1082.
+                                // empty-array-rejects`），不能静默默认或猜测。
+                                && !(self.profile.is_auto_language()
+                                    && !self.is_checked_age_execution())
+                            {
                                 // PLAN-117（round-20，029 真语料①）：AGE 执行
                                 // 面的空字面量默认 `List(Dyn)`（json 值域容器；
                                 // `var x = []` 无类型局部按此承载）。

@@ -125,7 +125,7 @@ fn av_owned_first_case_whole_path_and_live_zero() {
     assert_eq!(
         allocs.len(),
         2,
-        "exactly two owned allocations: ctor buffer + clone"
+        "exactly two owned allocations: ctor buffer + clone; got {allocs:?}"
     );
     assert_eq!(allocs[0].bytes, 4, "ctor materializes the \"Auto\" literal");
     assert_eq!(allocs[1].bytes, 4, "clone re-buffers independently");
@@ -340,3 +340,5 @@ fn av_owned_first_case_native_channel_retired_after() {
         .join("src/native_reference.rs")
         .exists());
 }
+
+

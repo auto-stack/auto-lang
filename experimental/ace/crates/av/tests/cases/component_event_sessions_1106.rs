@@ -277,20 +277,30 @@ fn v02b_text_leaves_are_pure_reads() {
     );
     assert!(s.audit().text_evals >= 1);
 
-    // f-string 叶（states-only 边界）：状态面照常、文本面具名不可用。
+    // f-string 叶：av.owned/1 现在能 lowering 插值（TextDisplay + TextConcat，
+    // PLAN-964/975 面），所以文本面**可用**——求值同样是纯读（不执行业务
+    // handler），渲染值跟随当前状态。states-only 边界只剩重试兜底。
     let fsrc = "node F {\n    model {\n        count int = 0\n    }\n    on Inc {\n        count = count + 1\n    }\n    view {\n        text `n ${count}` {}\n    }\n}\n";
     let fprog =
         ComponentEventSessionProgram::compile(fsrc, "ase_m0.f.1106", LegacyWidgetAlias::Accept)
             .unwrap();
     assert!(
-        !fprog.texts_available,
-        "f-string leaves stay on the states-only boundary"
+        fprog.texts_available,
+        "f-string leaves lower on the text face now: {:?}",
+        fprog.texts_unavailable_reason
     );
-    assert!(fprog.texts_unavailable_reason.is_some());
+    assert!(fprog.texts_unavailable_reason.is_none());
+    assert_eq!(fprog.compile_count, 1, "no states-only retry needed");
     let mut fs = fprog.open_session(&[]).unwrap();
     fs.dispatch("Inc", &[]).unwrap();
     assert_eq!(field(&fs, "count"), ComponentFieldValue::Int(1));
-    assert!(fs.read_texts().unwrap_err().contains("unavailable"));
-    // 边界内的编译次数留痕（重试一次）。
-    assert_eq!(fprog.compile_count, 2);
+    let before = fs.audit().handler_entries;
+    let texts = fs.read_texts().unwrap();
+    assert_eq!(texts, vec!["n 1".to_string()], "interpolated current state");
+    assert_eq!(
+        fs.audit().handler_entries,
+        before,
+        "f-string text evals are not business handlers"
+    );
+    assert!(fs.audit().text_evals >= 1);
 }

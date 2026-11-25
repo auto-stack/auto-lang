@@ -30,6 +30,13 @@ cell 纯观察（零派发）；关闭 = 释放状态根。
 - `emit_texts=false`（states-only）：f-string 叶在 av.owned/1 不可 lowering
   的既有边界内状态面照常（会话层带文本→states-only 重试并把原因留痕，
   `texts_available=false`）。
+  **PLAN-1139 复核**：av.owned/1 现在能 lowering 插值叶（`TextDisplay` +
+  `TextConcat`，PLAN-964/975 面），所以 f-string 文本叶在本面**可用**——
+  `compile` 一次成功（`compile_count=1`）、`texts_available=true`、
+  `read_texts()` 返回按当前状态渲染的 text（`n 1`），且文本求值仍只读
+  cell、不计业务入口（`text_evals` 增长，`handler_entries` 不变）。上述
+  states-only 重试与 `texts_available=false` 只作为将来 lowering 退化时的
+  兜底保留。验证：`component_event_sessions_1106::v02b_text_leaves_are_pure_reads`。
 
 ### 会话运行时（`ace-av` `component_event_sessions`）
 

@@ -23,7 +23,9 @@ fn c_data_profile_keeps_its_scalar_entry_boundary() {
         ace_av::data_driver::request_data(None, "plan888-c", &source, "d_main", &[])
             .expect_err("data profile must retain its scalar entry boundary");
     assert!(
-        data_boundary.contains("mir.entry-sig") && data_boundary.contains("records do not cross")
+        data_boundary.contains("mir.entry-sig")
+            && data_boundary.contains("do not cross the entry boundary"),
+        "data profile entry boundary: {data_boundary}"
     );
 }
 

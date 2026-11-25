@@ -362,7 +362,12 @@ mod tests {
     }
 
     #[test]
-    fn layout_rejects_non_record_and_empty() {
+    /// A non-record type is rejected; an EMPTY record is a legal zero-size
+    /// layout (`docs/specs/ace-migration/m2-stdlib-data.md` lists 空记录 in
+    /// the JsonEncodable field domain and `encode(Empty()) == "{}"` is a
+    /// live oracle), so it no longer reports `mir.layout-type`.
+    #[test]
+    fn layout_rejects_non_record_and_accepts_empty() {
         let mut m = MirModule::new_data(owner());
         let t_i32 = m.intern_type(MirType::I32);
         assert_eq!(
@@ -374,10 +379,11 @@ mod tests {
             name: "E".into(),
             fields: vec![],
         }));
-        assert_eq!(
-            compute_layout(&m, empty).unwrap_err().code(),
-            "mir.layout-type"
-        );
+        let desc = compute_layout(&m, empty).expect("an empty record has a zero-size layout");
+        assert_eq!(desc.size, 0);
+        assert_eq!(desc.align, 1);
+        assert!(desc.fields.is_empty());
+        assert!(desc.is_copy);
     }
 
     #[test]

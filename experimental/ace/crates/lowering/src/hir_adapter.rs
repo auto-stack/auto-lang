@@ -7046,6 +7046,19 @@ k 0
                                     operands[fi] = owned;
                                 }
                                 Some(MirType::Str) => {
+                                    // PLAN-1139 T-05: the W106 copy exists so a
+                                    // repeated LOOP read of a NAMED local is not
+                                    // consumed by the ctor. A fresh temp (owned
+                                    // literal materialization, concat, explicit
+                                    // clone, `.move` result) is never re-read:
+                                    // its buffer transfers into the record like
+                                    // the Aggregate contract says, so cloning it
+                                    // only bought an extra arena buffer (the
+                                    // first-case/recipe/sweep oracles pin two
+                                    // allocations, not three).
+                                    if op >= self.base_slots {
+                                        continue;
+                                    }
                                     let copy = self.temp_ty(f.ty)?;
                                     self.emit(MirInstr::Clone { dst: copy, src: op }, sp)?;
                                     operands[fi] = copy;

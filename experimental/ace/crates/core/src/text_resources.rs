@@ -1278,6 +1278,15 @@ impl<'a> ResourceWalk<'a> {
         let mut moved = BTreeSet::new();
         let mut all_moves: Vec<(hir::ExprId, Span)> = scan.moves.clone();
         all_moves.extend(scan.wrapper_moves.iter().copied());
+        // PLAN-1139 T-05: one `.move` argument can be recorded BOTH by the
+        // binding flags (`scan.moves`) and by the combination-domain
+        // `Move { ReadLocal }` wrapper scan, because the wrapper scan exists
+        // for the same transfer. The statement-level double-move oracle is
+        // about two DIFFERENT moved expressions resolving to one local, so
+        // dedupe by expression id first; otherwise a single `.move` argument
+        // (e.g. `Token.ident(s.move, 3, 12)`) is reported as a double move.
+        let mut seen_move_ids: BTreeSet<u32> = BTreeSet::new();
+        all_moves.retain(|(id, _)| seen_move_ids.insert(id.0));
         for (argid, span) in &all_moves {
             let Some(local) = resolve_moved_root(self.body, *argid) else {
                 self.error(
