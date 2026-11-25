@@ -9,8 +9,8 @@ plan_revision: 1
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-1075, PLAN-980, PLAN-981, PLAN-978, ag-examples/PLAN-025]
-supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
-new_spec_components: []
+supersedes_spec_components: []
+new_spec_components: [docs/specs/ace-migration/m2-age.md#8]
 touched_goals: [GOAL-002]
 affects: [ace, age]
 ---
@@ -68,8 +68,10 @@ affects: [ace, age]
 
 - [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
   [✅ 已完成 2026-11-25] 原工程/引擎/SDK/预期身份冻结 + 原分母逐行映射 + 受检前门逐构造普查（含生产方），见 §9（T-01 收据）。
-- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。`n  [✅ 已完成 2026-11-25] 迁移输入 + 语言侧 AV 观察格 5/5 + driver 会话格 3/3（有界，见 §9 T-02/T-03 收据）；SDK 基座刷新归 978/AG 线（具名 gap）。
-- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。`n  [✅ 已完成 2026-11-25] 适用集与两组负控已跑（判别力自证）；原 Showcase verifier 按 T-01 ③ 身份口径复用 PLAN-021 收据，不重造二进制身份。
+- [x] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
+  [✅ 已完成 2026-11-25（复审 R1 修复后重验）] 迁移输入 + 语言侧 AV 观察格 5/5 + driver 会话格 3/3（有界，见 §9 T-02/T-03 收据）；SDK 基座刷新归 978/AG 线（具名 gap）。
+- [x] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
+  [✅ 已完成 2026-11-25（复审 R1 修复后重验）] 适用集与两组负控已跑（判别力自证）；原 Showcase verifier 按 T-01 ③ 身份口径复用 PLAN-021 收据，不重造二进制身份。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
 
@@ -171,3 +173,15 @@ T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据
 无裁定前 T-02 不落实现（不写迁移输入、不动前门）。
 
 2026-11-25 stage: work（固定组实跑与归属待办）| PLAN-1099 r1 | outcome: 记录（不作 PASS）| `cargo t ace-av`（prepared `71fe4472f4ef7572`，1762 选中）结果：**红集在 `stdlib_asm_972` / `stdlib_sys_973` / `sys_d01_d06_1064` / `v10_layers_972` / `ace-av-core layout`** 等 stdlib/文件/进程面；**1099 自身 5 例在组内通过**。归属：本批 lang 提交 `d54023671` 只含 tests（1 用例文件 + conformance 注册 + 3 fixtures，零生产代码），不可能触及 stdlib/sys 模块——按预存红处理，**由 T-04 复审用 857f48768 基线重放裁定**（去掉 1099 用例同组复跑），不在 work 阶段冒 PASS。首次 prepare 曾因 rustc `STATUS_ACCESS_VIOLATION` 失败一次，重试成功（记录为环境瞬时）。
+
+2026-11-25 stage: review | review_scope: final | reviewer_identity: 独立子代理（独立上下文，非执行者会话；由工件与自跑复现裁定）| PLAN-1099 r1 | outcome: **needs_fix** | worktree: `D:/autostack/.wt/lang-1099/{auto-lang,auto-ui}` @ plan-1099-dev（clean）| reviewed_commit: lang `d54023671` / ui `8356126f` | base: lang `857f48768` / ui `99ca6c4a` | dependency: driver `.sdk-source` 681@932ad487+1435@0a167f611（prepare/verify PASS）| acceptance: AC-01 pass(bounded)、AC-02 partial、AC-03 partial
+
+**复审自跑**：lang `p1099_` 5/5（0.45s）、ui `plan1099` 3/3（0.09s）；身份哈希独立复核（原源 `832e4e33/9fd87036/780655e6`、两仓 fixtures `1c06fe2a/37506690/75b8af04` 逐仓相同）。**红集归属裁定**：`cargo t ace-av` 红集**预存**（lang 提交仅 tests；复现红在未改动文件 `av-core/src/layout.rs:378`、`av/tests/cases/stdlib_asm_972.rs:123`、`stdlib_sys_973.rs:62`；KNOWN-DEBT:7 记 49 持久失败中 48 在父提交复现）——**不判 1099 回归、不充 PASS**。
+
+**findings**：R1-01（P1 ui:87 断言被注释吞掉=fake-green）、R1-02（P1 ui:120 bad-edit 提交了 pair 源当 dial=控制失效）、R1-03（P2 UI 文字随状态变化通道未交且未列 pending）、R1-04（P2 §6 指定"切断定向事件"负控缺失）、R1-05（P2 规范增量元数据：应为 new `#8` 非整文件 supersede）、R1-06（P3 收据精度：Life 指令形可用却列 pending、Run/Stop 行过度声明、`n 换行损坏、未用 gate 夹具、`mixed_regions_lifecycle_flow` 未记复用）。
+
+2026-11-25 stage: work（R1 修复）| PLAN-1099 r1 | outcome: pass（findings 全闭）| commits: lang `4c9353166` / ui `c482ecf5` | task_ids: T-02/T-03（重验）
+
+**逐项闭合**：R1-01 恢复真实断言（`dial.texts.len()==4`，实测值）→ ui 3/3 复绿；R1-02 bad-edit 改为按 id 取 `dial` 源（真实语法破坏）→ 拒且代数不动；R1-03 语言侧新增 `p1099_bound_text_channel_follows_state`（`text label(count) {}` + 作者 helper，初值 "zero" → Inc 后 "many"，`instance_texts` 真值变化）；R1-04 新增 `p1099_cut_directed_event_breaks_original_oracle`（删 `on Inc` 后定向派发被具名拒 `component-event`、未派发状态停 0 ⇒ 原 2/2/20/5/3 必红）；R1-05 元数据改 `new_spec_components: [docs/specs/ace-migration/m2-age.md#8]` / `supersedes_spec_components: []`；R1-06 删除未用 `gate/` 夹具、修 `n 换行、Life 改记为「指令形 `on Life.Start/Life.Tick` 可用；054 块形 `on { Life.* -> }` 不在前门」、Run/Stop 行改为「driver 冻结身份不可用（具名）」、补跑并记录 `mixed_regions_lifecycle_flow` **7/7（2.42s）**复用。
+**复跑（冻结修复面）**：lang `p1099_` **7/7（0.29s）**、ui `plan1099` **3/3（0.06s）**；driver 基线 `plan1075` 8/8、`authoring_session` 4/4、`mixed_regions_lifecycle_flow` 7/7。**未新增生产代码**（lang 仅 tests，ui 仅 tests+fixtures）。
+**next**：T-04 二次复审（复核 R1 五项 + 新用例判别力）。
