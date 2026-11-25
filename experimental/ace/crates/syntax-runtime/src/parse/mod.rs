@@ -1298,6 +1298,15 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                         self.fail_alt();
                         return Ok(());
                     }
+                    // PLAN-116 follow-up: `pratt(..., same-line: true)` must
+                    // actually constrain the FIRST token like a rule reference
+                    // does. Without this the value parser happily crossed a
+                    // newline: `return` followed by a dot-led statement
+                    // (`.n = 1`) parsed `.n` as the return VALUE, then failed
+                    // on `= 1` and took the whole handler body down with it.
+                    if step.same_line {
+                        self.same_line_pending = true;
+                    }
                     self.push_pratt(x, field);
                 }
             },
@@ -1347,6 +1356,12 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                     let f = self.stack.last_mut().unwrap();
                     f.wait = Wait::Optional;
                     f.opt_save = Some(sv);
+                    // Same-line constraint on an optional pratt step: the
+                    // save/restore pair carries the pending flag, so a
+                    // rejected value leaves the alternation clean.
+                    if step.same_line {
+                        self.same_line_pending = true;
+                    }
                     self.push_pratt(x, field);
                 }
             },
@@ -1509,6 +1524,10 @@ impl<'p, 'a, 't> Machine<'p, 'a, 't> {
                         let f = self.stack.last_mut().unwrap();
                         f.wait = Wait::RepItem { kind };
                         f.rep_save = Some(sv);
+                        // Repeat-item pratt steps honour `same-line` too.
+                        if step.same_line {
+                            self.same_line_pending = true;
+                        }
                         self.push_pratt(x, field);
                     }
                 }
@@ -2820,3 +2839,4 @@ mod tests {
         );
     }
 }
+
