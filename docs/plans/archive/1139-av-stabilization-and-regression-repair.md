@@ -216,20 +216,10 @@ completion_kind: delivered | outcome: pass | worktree: D:/autostack/.wt/lang-113
 **`checkpoint: cleaned`**（2026-11-25）。移除前两树各跑一次 `wt-guard.ps1` 均 clean；`git worktree remove` 两个树（`auto-lang`、`auto-down`）与 `git branch -d plan-1139-dev`（曾指向 `02925113d`）全部成功，`git worktree list` 两仓均不再登记 `1139`，空组目录 `D:/autostack/.wt/lang-1139` 已删除。计划暂存区 `D:/autostack/plan-artifacts/plan-1139/` 在把 T-01～T-07 的收据与哈希折进本文件后整目录删除（7,191 文件，删除前实测 1,195,819,406 字节）；无具名未解决问题持有（四条新债与一条 master 侧红都只引用计划/规范文字，不需要本地件）。收尾路径对账：`D:/autostack` 下无组目录残留、`plan-artifacts` 无 `1139` 目录、系统临时目录无 `plan1139*`/`tmcase*` 残留；构建中间产物（两树的 cargo `target`、prepared 工具与 archive 包）随工作树删除，未回收进暂存区。主检出上另有其他会话的 `docs/design/**`、`docs/plans/.next-id` 等未提交簿记，未触碰。到期批量回归检查：1139 不被 10 整除、无可识别的新完成里程碑，`cargo t all` 未到期。
 
 **`stage: merge | plan_id: PLAN-1139 | plan_revision: r1 | checkpoint: cleaned | outcome: pass | delivery_commit: 02925113debd46b9fbb616a7ac970cbee7f81ed9 | bookkeeping_commit: 281ad293e | canonical: docs/specs/auto-av/project.md, docs/specs/auto-av/language-parity.md, docs/specs/ace-migration/m2-stdlib-data.md, docs/specs/ace-migration/component-event-sessions.md | archive: docs/plans/archive/1139-av-stabilization-and-regression-repair.md | cleanup: two worktrees, merged branch, group dir and plan-artifacts scope removed | pending_merge_gates: none | holds: none`。
+**部署观察（landing ≠ deployment）**：本计划只交付 debug/test 验证，未授权也未执行 release/部署。收尾时核对受影响的生产向工件：`experimental/ace/target/release/av-worker.exe` 时间戳 2026-11-22 20:52、`a2x-worker.exe` 2026-11-24 15:42，均早于本次交付提交 `02925113d`（2026-11-25）；按规程只记录为陈旧工件，未隐式触发 release 构建或重启。若后续要把 AV 的 char_at / JSON / `.as` 语义投放到发行包，需按显式部署授权另行构建。
+
 ## 10. 待澄清事项
 
 V-03 采用视图自身长度作为新的边界规则。V-04 的具体规模判据和其余失败的责任归属以 T-01 的实测核定。涉及改变既有资源预算、公共语言语义或验收范围的额外需求，记录实际差异后走对应决策。
 
 2026-11-25 已裁定的两项（详见 §9 同日记录）：(1) `av.parity.1084.boxed-nil-arithmetic-script-catch` 并入本计划实现可捕获 dyn-type 错误（T-05b / SD-04）；(2) 两条 torch 语料 `av.resource.execution-wall` 记为环境归因，沿用 D-1129-04 的 owner 与关闭条件。
-
-
-
-
-
-
-
-
-
-
-
-
