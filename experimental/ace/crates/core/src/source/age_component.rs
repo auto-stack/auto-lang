@@ -1092,6 +1092,26 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
             rewrite_store_expr(base, map)?;
             rewrite_store_expr(index, map)
         }
+        // PLAN-110：`if` 表达式（computed 的常见形态）此前不在重写面内——分支里的
+        // `.store.*` 原样留下，最终落到隐藏函数的 `no local named self`。
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            rewrite_store_expr(cond, map)?;
+            rewrite_store_expr(then, map)?;
+            for (condition, value) in else_chain {
+                rewrite_store_expr(condition, map)?;
+                rewrite_store_expr(value, map)?;
+            }
+            if let Some(value) = els {
+                rewrite_store_expr(value, map)?;
+            }
+            Ok(())
+        }
         ExprKind::Call { args, .. } => {
             for a in args {
                 rewrite_store_arg(a, map)?;
@@ -1938,6 +1958,15 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     rewrite_store_view_items(&mut node.view.tree, &widget_fields)?;
     for (_, items) in &mut node.view.named_trees {
         rewrite_store_view_items(items, &widget_fields)?;
+    }
+    // PLAN-110: computed/watch member values share the same `.store.*` rewrite.
+    for member in &mut node.members {
+        if let Some(value) = &mut member.value {
+            rewrite_store_expr(value, &map)?;
+        }
+        if let Some(body) = &mut member.watch_body {
+            rewrite_store_stmts(body, &map)?;
+        }
     }
     Ok(())
 }
