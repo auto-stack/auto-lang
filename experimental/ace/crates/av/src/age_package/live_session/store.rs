@@ -112,6 +112,11 @@ impl WidgetStoreLease {
 }
 
 impl WidgetSession {
+    /// The lease of the first bound Store, for a widget that binds one.
+    pub fn store_lease(&self) -> Option<Arc<WidgetStoreLease>> {
+        self.store.first().map(|(_, lease)| lease.clone())
+    }
+
     /// The leases of every Store this widget binds, in `use` order.
     pub fn store_leases(&self) -> Vec<Arc<WidgetStoreLease>> {
         self.store.iter().map(|(_, lease)| lease.clone()).collect()

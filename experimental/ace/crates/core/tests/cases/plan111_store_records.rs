@@ -160,3 +160,25 @@ use auth_store: AuthStore
     let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
     assert_eq!(package.description.components[0].imported_stores.len(), 2);
 }
+
+/// 023 把接口的可选结果整体赋给必填记录字段（`.current_article = get_article(slug)`）。
+#[test]
+fn plan111_an_optional_record_result_replaces_a_required_record_field() {
+    let backend = format!(
+        "use types: Article\npub fn get_article(slug str) ?Article {{\n    if slug == \"none\" {{\n        return None\n    }}\n    return Some(Article {{ slug: \"s\", title: \"t\" }})\n}}\n"
+    );
+    let feed = FEED_STORE.replace("use types: Article\n", "use types: Article\nuse backend: get_article\n")
+        .replace(".current = Article { slug: \"open\", title: \"t\" }", ".current = get_article(slug)");
+    let units = [
+        unit("types", TYPES),
+        unit("auth_store", AUTH_STORE),
+        unit("backend", &backend),
+        unit("feed_store", &feed),
+        unit("main", SHELL),
+    ];
+    compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    ace_core::source::age_package::compile_age_package_widget_runtime(
+        &units, "app::main", LegacyWidgetAlias::Accept, &caps(),
+    )
+    .unwrap_or_else(|diagnostics| panic!("live runtime: {}", text(&diagnostics)));
+}

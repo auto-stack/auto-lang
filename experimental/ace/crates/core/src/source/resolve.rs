@@ -9516,6 +9516,73 @@ impl<'a, 's> FnResolver<'a, 's> {
         record
     }
 
+    /// PLAN-111: an optional record (`?T`) assigned to a required record field
+    /// replaces it only when a record is present. An empty result keeps the
+    /// field, as on the original Vue lane where such a field is never empty
+    /// (023 assigns `get_article(slug)` to `current_article`).
+    fn age_optional_record_replaces(
+        &mut self,
+        local: LocalRef,
+        path: Vec<(usize, usize)>,
+        value: ResolvedExpr,
+        field: VT,
+        span: Span,
+    ) -> bool {
+        if self.age_option_record_type(value.vt) != Some(field) {
+            return false;
+        }
+        let Some(info) = agg_lower::variant_unwrap_info(value.vt, self.coll) else {
+            unreachable!("an optional record has unwrap info");
+        };
+        let vt = value.vt;
+        let option = self.agg_temp("age_option_rhs", vt, false, span);
+        self.emit_stmt(RStmt::Let { local: option, span, value });
+        let checked = self.agg_temp("age_option_tag", VT::Bool, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: checked,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let record = self.agg_temp("age_option_record", field, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: record,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: field,
+                kind: RExprKind::VariantProject {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let then = RBlock {
+            stmts: vec![RStmt::Assign {
+                local,
+                path,
+                value: ResolvedExpr { span, vt: field, kind: RExprKind::ReadLocal(record) },
+                span,
+            }],
+            span,
+        };
+        self.emit_stmt(RStmt::If {
+            cond: ResolvedExpr { span, vt: VT::Bool, kind: RExprKind::ReadLocal(checked) },
+            then,
+            els: None,
+            span,
+        });
+        true
+    }
+
     fn age_option_record_type(&self, vt: VT) -> Option<VT> {
         if !self.coll.age_package {
             return None;
@@ -10744,6 +10811,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             // 运行时列表元素本就是动态值，类型层需要一次显式转换。
             if matches!(cur, VT::List(_)) {
                 value = self.coerce_assigned_list(value, cur, span);
+            }
+            if self.age_optional_record_replaces(xl, path.clone(), value.clone(), cur, span) {
+                return;
             }
             match pa.op {
                 ast::PlaceOp::Set => {
@@ -17697,11 +17767,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if cur == VT::StrOwned && matches!(value.kind, RExprKind::StrLit(_)) {
                                 value.vt = VT::StrOwned;
                             }
-                            RStmt::Assign {
-                                local: l,
-                                path,
-                                value,
-                                span: *span,
+                            if self.age_optional_record_replaces(l, path.clone(), value.clone(), cur, *span) {
+                                // The guarded replacement is already emitted.
+                                None
+                            } else {
+                                Some(RStmt::Assign {
+                                    local: l,
+                                    path,
+                                    value,
+                                    span: *span,
+                                })
                             }
                         }
                         None => {
@@ -17721,18 +17796,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     target.base.span,
                                 );
                             }
-                            RStmt::Assign {
+                            Some(RStmt::Assign {
                                 local: LocalRef(usize::MAX),
                                 path: Vec::new(),
                                 value,
                                 span: *span,
-                            }
+                            })
                         }
                     };
-                    if let RStmt::Assign { local, path, .. } = &rstmt {
-                        self.invalidate_age_option(*local, path);
+                    if let Some(rstmt) = rstmt {
+                        if let RStmt::Assign { local, path, .. } = &rstmt {
+                            self.invalidate_age_option(*local, path);
+                        }
+                        stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                     }
-                    stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                 }
                 Stmt::Return { value, span } => {
                     if self.profile.is_aggregates() {
