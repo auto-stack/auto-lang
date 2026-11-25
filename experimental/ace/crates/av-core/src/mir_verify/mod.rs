@@ -4519,7 +4519,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 }
             }
             MirInstr::StrTrim { dst, view } => {
-                if !self.is_closures
+                // PLAN-110：collections 面（AGE 包面 runtime MIR）同样承载受检 trim。
+                if !(self.is_closures || self.collections_surface())
                     || !self
                         .module
                         .capabilities

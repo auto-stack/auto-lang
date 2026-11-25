@@ -199,6 +199,21 @@ pub fn lower_checked(
         MirModule::new(owner)
     };
     out.capabilities = checked.required_capabilities().to_vec();
+    // PLAN-110：文本扫描内建（grafted trim/find/case）→ `av.text.scan/1`（面无关）。
+    if checked.bundle().modules.iter().any(|module| {
+        module.defs.iter().any(|def| {
+            matches!(
+                &def.kind,
+                hir::DefKind::Intrinsic { symbol, .. }
+                    if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+            )
+        })
+    }) {
+        let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+        if !out.capabilities.iter().any(|value| value == cap) {
+            out.capabilities.push(cap.to_owned());
+        }
+    }
 
     // Pass 1: scan defs — intern imports and fix function indices before any
     // body lowers (calls may reference later defs).
@@ -403,6 +418,21 @@ pub fn lower_checked_data(
     };
     let mut out = MirModule::new_data(owner);
     out.capabilities = checked.required_capabilities().to_vec();
+    // PLAN-110：文本扫描内建（grafted trim/find/case）→ `av.text.scan/1`（面无关）。
+    if checked.bundle().modules.iter().any(|module| {
+        module.defs.iter().any(|def| {
+            matches!(
+                &def.kind,
+                hir::DefKind::Intrinsic { symbol, .. }
+                    if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+            )
+        })
+    }) {
+        let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+        if !out.capabilities.iter().any(|value| value == cap) {
+            out.capabilities.push(cap.to_owned());
+        }
+    }
 
     // Pass 1: defs — intrinsics/imports and function indices first.
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
@@ -629,6 +659,21 @@ fn lower_checked_collection_family(
         MirModule::new_collections(owner)
     };
     out.capabilities = checked.required_capabilities().to_vec();
+    // PLAN-110：文本扫描内建（grafted trim/find/case）→ `av.text.scan/1`（面无关）。
+    if checked.bundle().modules.iter().any(|module| {
+        module.defs.iter().any(|def| {
+            matches!(
+                &def.kind,
+                hir::DefKind::Intrinsic { symbol, .. }
+                    if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+            )
+        })
+    }) {
+        let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+        if !out.capabilities.iter().any(|value| value == cap) {
+            out.capabilities.push(cap.to_owned());
+        }
+    }
     for c in extra_caps {
         out.capabilities.push((*c).to_string());
     }
@@ -640,6 +685,21 @@ fn lower_checked_collection_family(
     {
         out.capabilities
             .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
+    }
+    // PLAN-110：模块里出现文本扫描内建（grafted `text.at`：trim/find/case）时
+    // 业已产出的模块必须声明 `av.text.scan/1`——能力清单在上面被
+    // `required_capabilities()` 覆盖，故按 HIR 实况补一条（面无关）。
+    if module.defs.iter().any(|def| {
+        matches!(
+            &def.kind,
+            hir::DefKind::Intrinsic { symbol, .. }
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+        )
+    }) {
+        let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+        if !out.capabilities.iter().any(|value| value == cap) {
+            out.capabilities.push(cap.to_owned());
+        }
     }
 
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
@@ -677,8 +737,9 @@ fn lower_checked_collection_family(
                 // PLAN-1026: the py encoding intrinsics (the reconstruction
                 // pair and the PLAN-1129 bit-pattern readers) — the call
                 // sites emit their MIR directly; no CalleeRef.
-                if auto_language && ace_core::source::adapter::text_scan_signature(symbol).is_some()
-                {
+                // PLAN-110：AGE 包面同样派生文本能力（grafted `text.at` 的函数体在
+                // 消费单元里出现 `__ace_text_*` 内建时也要声明 `av.text.scan/1`）。
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some() {
                     let cap = if matches!(symbol.as_str(), "__ace_text_upper" | "__ace_text_lower") {
                         ace_av_core::contract::TEXT_CASE_CAPABILITY
                     } else {
@@ -1650,6 +1711,21 @@ fn lower_checked_owned_module(
         MirModule::new_owned(owner)
     };
     out.capabilities = checked.required_capabilities().to_vec();
+    // PLAN-110：文本扫描内建（grafted trim/find/case）→ `av.text.scan/1`（面无关）。
+    if checked.bundle().modules.iter().any(|module| {
+        module.defs.iter().any(|def| {
+            matches!(
+                &def.kind,
+                hir::DefKind::Intrinsic { symbol, .. }
+                    if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+            )
+        })
+    }) {
+        let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+        if !out.capabilities.iter().any(|value| value == cap) {
+            out.capabilities.push(cap.to_owned());
+        }
+    }
     // PLAN-117（round-26）：collections 域事件文档盖**元素视图面标记**——
     // LIST_* 表达式臂与线族 List 类型标签的 owned-profile 准入门按它放行
     // （复用 PLAN-105 既有标记：同一语义=AGE 组件面集合形状在 owned 车道；
