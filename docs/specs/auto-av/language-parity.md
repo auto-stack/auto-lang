@@ -299,6 +299,8 @@ after`（d01 静默失效债闭） | PASS |
 
 列表读下标失败可沿受保护调用传播 `IndexError: index N out of range`。普通 `.as` 已接通的 null TypeError 可穿过调用传播。显式以受准入 Python provider 启动的普通入口，可捕获受审 Python 异常类别与消息。宿主授权、I/O、资源拒绝和取消沿原执行边界传递。旧 `.as` 与 Python 的组合协议由 PLAN-1094 承接。
 
+`.as`（auto-script）车道的 null TypeError 文案与捕获口径（PLAN-1139 复核并回填）：动态运算里出现 `nil` 操作数时，若另一侧是具体类型 T，则在求值两侧后抛**可捕获语言错误**，文案为 `TypeError: unsupported operand type(s) for <op>: 'NoneType' and '<T>'`（操作数顺序照源序：`1 + values.missing` 得 `'int' and 'NoneType'`），`try/catch` 的绑定值就是这段文本，`handled_language_errors` 记一次、`last_language_error.kind = Explicit`；未被捕获时整程序以该文本的 `Error` 结束（不是裸 trap）。覆盖 `+ - * / %`。该守卫必须在单侧 `Dyn` 的 `DYN_TAKE` 强制**之前**执行——PLAN-117 的操作数 coerce 会先把 `Dyn` 取成具体类型，守卫在其后永远看不到 `Dyn`（本轮修的就是这个次序，`av.parity.1084.boxed-nil-arithmetic-script-catch` 由该回归转绿）。边界：**非 nil** 的 `Dyn` 类型不匹配（例如装箱 `str` 落在 `int` 运算位）仍以既有 `av.trap.dyn-type` 结束；给出那类类型名需要运行期 dyn 类型名分支，留作具名后续。验证：`experimental/ace/crates/av/tests/cases/plan1139_script_dyn_type_error.rs`（4 例：五种运算符与反向操作数顺序的可捕获文案、未捕获文本、普通 `.at` 保持 trap、类型正确与判空不受影响）。
+
 值位 `is` 要求穷尽，非穷尽语句 `is` 可继续。Option `.?` 在 Option 返回边界传播 None，默认值和 `??` 均按需计算右侧。在列表构造 `[a, if cond { b }]` 中，条件按源序求值，条件成立才求值并加入对应元素。范围仅准入迭代位置。旧例 04.006、16.007、16.008、16.010 和 05.003 保留各自 VM 预期和同源 AV 诊断。生成器跨挂起与关闭的生命周期由 PLAN-1089 承接。
 
 公共作者为 `language/errors/catch-finally.case.ad`。交付接口为 `IF-AV-PARITY-ERROR`。路径、输入、工具与 provider 证据见 [PLAN-1087](../../plans/archive/1087-av-parity-errors-and-unwinding.md)。

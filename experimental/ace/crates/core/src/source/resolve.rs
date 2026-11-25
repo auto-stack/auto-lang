@@ -22244,6 +22244,42 @@ impl<'a, 's> FnResolver<'a, 's> {
                         out[dest] = self.compare_null(l, r, op, span);
                         continue;
                     }
+                    // PLAN-1139 T-05b（SD-04，用户裁定）：auto-script 车道的
+                    // Python 兼容类型错误守卫必须在 PLAN-117 的单侧 Dyn 强制
+                    // **之前**看操作数——否则 `values.missing` 会先被 DynTake
+                    // 成 i32（`Dyn` 消失），守卫永远够不着，运行期只剩
+                    // `av.trap.dyn-type`（不可捕获）。`null + int` 走这里的
+                    // 运行期 nil 守卫，静态 Nil 操作数仍直接给具名绑定错误。
+                    let script_arithmetic = self.coll.script_errors
+                        && matches!(
+                            op,
+                            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+                        );
+                    let type_error = |lhs, rhs| {
+                        format!(
+                            "TypeError: unsupported operand type(s) for {}: '{}' and '{}'",
+                            op.as_str(),
+                            Self::script_type_name(lhs),
+                            Self::script_type_name(rhs),
+                        )
+                    };
+                    if script_arithmetic && (l.vt == VT::Nil || r.vt == VT::Nil) {
+                        let message = type_error(l.vt, r.vt);
+                        self.eval_for_effect(l);
+                        self.eval_for_effect(r);
+                        out[dest] = self.script_type_error(message, VT::I32, span);
+                        continue;
+                    }
+                    if script_arithmetic && (l.vt == VT::Dyn || r.vt == VT::Dyn) {
+                        l = self.eval_once(l);
+                        r = self.eval_once(r);
+                        if l.vt == VT::Dyn {
+                            self.guard_boxed_nil(l.clone(), type_error(VT::Nil, r.vt), span);
+                        }
+                        if r.vt == VT::Dyn {
+                            self.guard_boxed_nil(r.clone(), type_error(l.vt, VT::Nil), span);
+                        }
+                    }
                     // PLAN-117（round-31 ②）：json 值链操作数位 coerce——单侧
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
@@ -22282,36 +22318,6 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                         if l.vt == VT::I32 {
                             r = self.legacy_text_find_index(r);
-                        }
-                    }
-                    let script_arithmetic = self.coll.script_errors
-                        && matches!(
-                            op,
-                            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
-                        );
-                    let type_error = |lhs, rhs| {
-                        format!(
-                            "TypeError: unsupported operand type(s) for {}: '{}' and '{}'",
-                            op.as_str(),
-                            Self::script_type_name(lhs),
-                            Self::script_type_name(rhs),
-                        )
-                    };
-                    if script_arithmetic && (l.vt == VT::Nil || r.vt == VT::Nil) {
-                        let message = type_error(l.vt, r.vt);
-                        self.eval_for_effect(l);
-                        self.eval_for_effect(r);
-                        out[dest] = self.script_type_error(message, VT::I32, span);
-                        continue;
-                    }
-                    if script_arithmetic && (l.vt == VT::Dyn || r.vt == VT::Dyn) {
-                        l = self.eval_once(l);
-                        r = self.eval_once(r);
-                        if l.vt == VT::Dyn {
-                            self.guard_boxed_nil(l.clone(), type_error(VT::Nil, r.vt), span);
-                        }
-                        if r.vt == VT::Dyn {
-                            self.guard_boxed_nil(r.clone(), type_error(l.vt, VT::Nil), span);
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
@@ -25878,3 +25884,4 @@ pub fn reanchor_env_declarations(
     }
     Ok(())
 }
+
