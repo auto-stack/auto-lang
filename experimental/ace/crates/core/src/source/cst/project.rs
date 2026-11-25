@@ -5862,6 +5862,9 @@ impl<'a> Engine<'a> {
                                     ExprKind::ObjectLit { .. } | ExprKind::ArrayLit(_)
                                 )));
                         if is_inert_record_list {
+                            let mutable = self.cx.field_child(field, "kw")
+                                .is_some_and(|kw| self.cx.spelling(kw) == "var");
+                            view_data_nodes.push((init_node, mutable));
                             view_data.push(crate::source::age_component::ComponentViewDataField {
                                 name: self.cx.spelling(name_leaf),
                                 literal: self.cx.spelling(init_node),
@@ -6339,7 +6342,7 @@ impl<'a> Engine<'a> {
             }
             self.admit_typed_model_data(
                 &name, &handlers, &view, &mut view_data, view_data_nodes, &mut fields,
-                widget_lists.map(|projection| &projection.model_fields),
+                widget_lists,
             )
         } else {
             Vec::new()
@@ -6599,7 +6602,7 @@ impl<'a> Engine<'a> {
         view_data: &mut Vec<crate::source::age_component::ComponentViewDataField>,
         initializers: Vec<(u32, bool)>,
         fields: &mut Vec<ComponentField>,
-        promoted_model_data: Option<&BTreeSet<usize>>,
+        widget_lists: Option<&crate::source::age_package::widget_lists::WidgetListProjection>,
     ) -> Vec<TypeItem> {
         let mut names = BTreeSet::new();
         let mut pending: Vec<_> = handlers.iter().map(|handler| handler.stmts.as_slice()).collect();
@@ -6667,7 +6670,8 @@ impl<'a> Engine<'a> {
         for (index, (data, (initial, mutable))) in
             std::mem::take(view_data).into_iter().zip(initializers).enumerate()
         {
-            let widget_input = promoted_model_data.is_some_and(|spans| spans.contains(&data.span.start));
+            let widget_input = widget_lists.is_some_and(|projection| projection.model_fields.contains(&data.span.start));
+            let dynamic_widget_input = widget_lists.is_some_and(|projection| projection.dynamic_model_fields.contains(&data.span.start));
             if mutable
                 && data.literal.chars().filter(|ch| !ch.is_whitespace()).eq("[]".chars())
                 && (widget_input || handler_reads[index] || view_lists.contains(data.name.as_str()))
@@ -6692,8 +6696,34 @@ impl<'a> Engine<'a> {
             }
             let typed = names.contains(data.name.as_str()) || widget_input
                 || (mutable && view_lists.contains(data.name.as_str()));
-            let inferred = typed.then(|| self.project_iterated_record_list(initial, widget_input)).flatten();
+            let inferred = (typed && !dynamic_widget_input)
+                .then(|| self.project_iterated_record_list(initial, widget_input)).flatten();
             let Some((init, schema, sparse)) = inferred else {
+                if widget_input {
+                    // A sparse or nested literal can still feed a typed widget
+                    // property through checked dynamic rows.
+                    let init = self.project_handler_record_list(initial)
+                        .filter(|expr| matches!(&expr.kind, ExprKind::ArrayLit(items) if !items.is_empty()))
+                        .unwrap_or_else(|| self.project_expr_sync(initial));
+                    if matches!(&init.kind, ExprKind::ArrayLit(items) if !items.is_empty()
+                        && items.iter().all(|row| matches!(&row.kind, ExprKind::ObjectLit { .. })))
+                    {
+                        let span = data.span;
+                        fields.push(ComponentField {
+                            name: data.name,
+                            ty: "List".into(),
+                            ty_span: span,
+                            collection_type: Some(TypeAnn {
+                                kind: TypeRef::Record(Ident { name: "List".into(), span }),
+                                span,
+                            }),
+                            init,
+                            mutable,
+                            span,
+                        });
+                        continue;
+                    }
+                }
                 view_data.push(data);
                 continue;
             };

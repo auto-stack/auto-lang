@@ -502,6 +502,43 @@ widget Keyed {
 }
 
 #[test]
+fn p122_multiline_computed_short_circuits_a_trapping_operand() {
+    use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+
+    let source = r#"
+widget Computed {
+    msg { Enable, MakeSafe }
+    model { var enabled bool = false; var divisor int = 0 }
+    computed {
+        matches => .enabled &&
+            42 / .divisor > 0
+    }
+    on {
+        .Enable -> { .enabled = true }
+        .MakeSafe -> { .divisor = 2 }
+    }
+    view {
+        if .matches { text "matched" {} }
+        else { text "skipped" {} }
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[input("app", source)], "app::app", LegacyWidgetAlias::Accept, &caps(),
+    ).unwrap();
+    let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("skipped".into())]);
+    session.dispatch("Enable", &[], &limits).unwrap();
+    let error = session.view(&limits).expect_err("the enabled right operand divides by zero");
+    assert!(error.contains("DivByZero"), "{error}");
+    session.dispatch("MakeSafe", &[], &limits).unwrap();
+    assert_eq!(session.view(&limits).unwrap(), [WidgetViewItem::Text("matched".into())]);
+}
+
+#[test]
 fn p122_input_event_checks_captured_and_host_text_arguments() {
     use ace_av::age_component::ComponentFieldValue;
     use ace_av::age_package::{live_session::WidgetProgram, ExecLimits, WidgetViewItem};
@@ -613,6 +650,7 @@ widget CardList (records: List<Row>) {
         slot { text "Fallback" {} }
         for row in .records key: row.id {
             if row.active { text f"${row.id}:${row.keywords.len()}" {} }
+            else { text f"${row.id}:inactive:${row.keywords.len()}" {} }
         }
     }
 }
@@ -642,10 +680,36 @@ widget CardList (records: List<Row>) {
         assert_eq!(second, &WidgetViewItem::Text("任务:1".into()));
     }
 
-    let wrong = page.replace("active: true", "active: 1");
-    let compiled = compile(&wrong).expect("input values are checked when the widget is evaluated");
-    let error = evaluate_package_view(&compiled, 0, &limits).expect_err("reject a non-boolean field");
-    assert!(error.contains("DynTypeMismatch"), "{error}");
+    let sparse = page.replace(
+        r#"id: "任务", keywords: ["关键词"], active: true"#,
+        r#"id: "任务""#,
+    );
+    let compiled = compile(&sparse).expect("bind sparse rows at the same property boundary");
+    let items = evaluate_package_view(&compiled, 0, &limits).unwrap();
+    let [WidgetViewItem::Element(child_view)] = items.as_slice() else { panic!("{items:?}") };
+    assert_eq!(child_view.children.last(), Some(&WidgetViewItem::Text("任务:inactive:0".into())));
+
+    let literal = page.replace("var source List = []", r#"var source List = [
+        { id: "目录", keywords: ["关键"], active: true },
+        { id: "任务" }
+    ]"#);
+    let compiled = compile_age_package_with_scenario(
+        &[input("app", &literal), child.clone()], "app::app", LegacyWidgetAlias::Accept, &caps(),
+        &ComponentScenario { instances: 1, ops: Vec::new() },
+    ).expect("bind a nested sparse literal at the widget property boundary");
+    let items = evaluate_package_view(&compiled, 0, &limits).unwrap();
+    let [WidgetViewItem::Element(child_view)] = items.as_slice() else { panic!("{items:?}") };
+    assert_eq!(child_view.children[1..], [
+        WidgetViewItem::Text("目录:1".into()),
+        WidgetViewItem::Text("任务:inactive:0".into()),
+    ]);
+
+    for value in ["1", "null"] {
+        let wrong = page.replace("active: true", &format!("active: {value}"));
+        let compiled = compile(&wrong).expect("input values are checked when the widget is evaluated");
+        let error = evaluate_package_view(&compiled, 0, &limits).expect_err("reject a present non-boolean field");
+        assert!(error.contains("DynTypeMismatch"), "{error}");
+    }
 }
 
 #[test]

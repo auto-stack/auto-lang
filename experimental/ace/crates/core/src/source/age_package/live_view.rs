@@ -395,7 +395,9 @@ impl ViewBody<'_> {
                     self.items(&element.items, scope, stmts, &element.tag, closed, None)?;
                     self.emit(stmts, "end", [literal(tag, span)]);
                 }
-                ComponentViewItem::Entry(entry) if !skip_entries => {
+                // A closed child evaluates its typed props separately, but
+                // its host still needs the authored identity to mount it.
+                ComponentViewItem::Entry(entry) if !skip_entries || entry.key == "key" => {
                     self.entry(entry, element_tag, scope, stmts)?
                 }
                 ComponentViewItem::Entry(_) => {}

@@ -14271,13 +14271,38 @@ impl<'a, 's> FnResolver<'a, 's> {
                 value: Self::coerce_dynamic(element, object_type),
                 span,
             });
-            let fields = self.records[record].fields.iter().map(|field| {
+            let mut fields = Vec::new();
+            for field in self.records[record].fields.clone() {
                 let key = expr(VT::Str, RExprKind::StrLit(field.name.clone()));
-                let field_value = Self::object_get(
-                    expr(object_type, RExprKind::ReadLocal(object)), key, VT::Dyn, span,
-                );
-                (field.name.clone(), Self::coerce_dynamic(field_value, field.vt))
-            }).collect();
+                let object = expr(object_type, RExprKind::ReadLocal(object));
+                let field_value = Self::object_get(object.clone(), key.clone(), VT::Dyn, span);
+                let value = Self::coerce_dynamic(field_value, field.vt);
+                let value = if matches!(field.vt, VT::Str | VT::StrOwned | VT::Bool | VT::List(_)) {
+                    // Legacy object rows can omit empty metadata. A present field
+                    // still goes through the checked conversion, including null.
+                    let has_key = super::json_ops::lookup_callee("json.has_key", &[VT::Dyn, VT::Str])
+                        .expect("checked JSON key presence operation");
+                    self.used_intrinsics.insert(has_key.symbol);
+                    let present = expr(VT::Bool, RExprKind::CallIntrinsic {
+                        symbol: has_key.symbol,
+                        args: vec![Self::coerce_dynamic(object, VT::Dyn), key],
+                    });
+                    let result = self.agg_temp("__widget_field", field.vt, true, span);
+                    body.push(RStmt::Let { local: result, value: self.dummy_of(field.vt, span), span });
+                    body.push(RStmt::If {
+                        cond: present,
+                        then: RBlock { stmts: vec![RStmt::Assign {
+                            local: result, path: Vec::new(), value, span,
+                        }], span },
+                        els: None,
+                        span,
+                    });
+                    expr(field.vt, RExprKind::ReadLocal(result))
+                } else {
+                    value
+                };
+                fields.push((field.name, value));
+            }
             expr(VT::Rec(record), RExprKind::CtorNamed { rec: record, fields })
         } else if src_elem == VT::StrOwned {
             Self::coerce_dynamic(
@@ -16786,7 +16811,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                             elems.push(self.expr_iterative(e));
                         }
                         let mut legacy_text = ann.as_ref().is_some_and(is_legacy_text_list);
-                        let li = if elems.is_empty() {
+                        let dynamic_widget_rows = self.coll.age_package && name.name.starts_with("__age_s_")
+                            && ann.as_ref().is_some_and(super::age_package::is_bare_list_annotation);
+                        let li = if dynamic_widget_rows {
+                            // Keep the projected model's storage and its
+                            // literal at the same checked dynamic row type.
+                            self.coll.intern_list(VT::Dyn)
+                        } else if elems.is_empty() {
                             let explicit = ann.as_ref().map(|ann| {
                                 vt_of_ann_coll(
                                     ann,

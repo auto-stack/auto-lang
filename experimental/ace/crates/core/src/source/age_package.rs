@@ -1083,7 +1083,7 @@ fn is_list_annotation(ann: &TypeAnn) -> bool {
         if name.name == "List")
 }
 
-fn is_bare_list_annotation(ann: &TypeAnn) -> bool {
+pub(super) fn is_bare_list_annotation(ann: &TypeAnn) -> bool {
     matches!(&ann.kind, TypeRef::Record(name) if name.name == "List")
 }
 

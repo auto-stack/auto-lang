@@ -17,6 +17,7 @@ use super::{
 pub(crate) struct WidgetListProjection {
     pub(crate) inputs: BTreeMap<usize, TypeAnn>,
     pub(crate) model_fields: BTreeSet<usize>,
+    pub(crate) dynamic_model_fields: BTreeSet<usize>,
     pub(crate) selectors: BTreeMap<usize, SelectorInput>,
     pub(crate) record_fields: BTreeMap<String, Vec<FieldDecl>>,
     pub(crate) specialized_name: Option<String>,
@@ -118,6 +119,11 @@ fn needs_type(param: &ComponentParam) -> bool {
         && param.default.as_ref().is_none_or(|value| {
             matches!(&value.kind, ExprKind::ArrayLit(items) if items.is_empty())
         })
+}
+
+fn takes_checked_records(param: &ComponentParam) -> bool {
+    param.collection_type.as_ref().and_then(list_element)
+        .is_some_and(|element| matches!(element.kind, TypeRef::Record(_)))
 }
 
 fn supplied_value<'a>(site: &WidgetArgumentSite<'a>, property: &str) -> Option<&'a Expr> {
@@ -232,7 +238,7 @@ pub(crate) fn bind(
     let mut sites = WidgetSiteTargets::new();
     if !components
         .iter()
-        .any(|component| component.node.params.iter().any(needs_type))
+        .any(|component| component.node.params.iter().any(|param| needs_type(param) || takes_checked_records(param)))
     {
         return Ok(sites);
     }
@@ -240,7 +246,7 @@ pub(crate) fn bind(
 
     let mut projections = BTreeMap::<String, WidgetListProjection>::new();
     walk_widget_sites(components, available_packages, scenario.instances.max(1), &sites, |site, target| {
-        for param in target.node.params.iter().filter(|param| needs_type(param)) {
+        for param in target.node.params.iter().filter(|param| needs_type(param) || takes_checked_records(param)) {
             if let Some(field) = supplied_model_field(&site, &param.name) {
                 if let Some(data) = site
                     .component
@@ -249,11 +255,11 @@ pub(crate) fn bind(
                     .iter()
                     .find(|data| data.name == field.name)
                 {
-                    projections
-                        .entry(site.component.module.clone())
-                        .or_default()
-                        .model_fields
-                        .insert(data.span.start);
+                    let projection = projections.entry(site.component.module.clone()).or_default();
+                    projection.model_fields.insert(data.span.start);
+                    if takes_checked_records(param) {
+                        projection.dynamic_model_fields.insert(data.span.start);
+                    }
                 }
             }
         }
@@ -385,11 +391,12 @@ pub(crate) fn bind(
         )?;
     }
     for (module, group) in variants {
-        let model_fields = projections.remove(&module).unwrap_or_default().model_fields;
+        let model_projection = projections.remove(&module).unwrap_or_default();
         for (ordinal, site) in group.into_iter().flatten().enumerate() {
             let variant = components.len();
             let mut projection = WidgetListProjection {
-                model_fields: model_fields.clone(),
+                model_fields: model_projection.model_fields.clone(),
+                dynamic_model_fields: model_projection.dynamic_model_fields.clone(),
                 selectors: site.selectors,
                 specialized_name: (ordinal > 0).then(|| format!("{AGE_PACKAGE_HIDDEN_PREFIX}widget_site_{variant}")),
                 ..Default::default()
