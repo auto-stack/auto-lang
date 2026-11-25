@@ -6174,12 +6174,14 @@ pub(crate) fn model_type(
     package_lists: bool,
 ) -> Result<TypeAnn, Vec<Diagnostic>> {
     let span = field.ty_span;
-    // PLAN-116（U05 030 `playlist.at`）：**动态列表拼写 + 空字面量初值**
-    //（`var groups []str = []`）的字段，元素型取包面的动态缺省（裸 `List` →
-    // `List(Dyn)`）——与 `var x = []` 字面量推出的元素型一致。否则声明型
-    // `List<T>` 会与空字面量推出的 `List(Dyn)` 在模型构造与视图循环处冲突
-    //（`expected list, found list`）。非空字面量仍按声明型。
-    let empty_dynamic_list = field.ty.trim_start().starts_with("[]")
+    // The package Store projection uses `[]` for untyped mutable lists.
+    // Legacy package text lists also keep the dynamic element type used for
+    // values from JSON. Other declarations still use their element annotation.
+    let empty_dynamic_list = package_lists
+        && matches!(
+            field.ty.trim().strip_prefix("[]").map(str::trim),
+            Some("" | "str" | "Str")
+        )
         && matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
     let kind = field_type(field).map(TypeRef::Builtin)
         .or_else(|| empty_dynamic_list.then(|| TypeRef::Record(Ident {

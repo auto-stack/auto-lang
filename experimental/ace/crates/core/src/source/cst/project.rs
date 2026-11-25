@@ -9923,21 +9923,21 @@ impl<'a> Engine<'a> {
                     // 增第三参 param_pos——hook-local let 注解位非入口参数位，
                     // 恒 false（982 主线同点位同值）。
                     .map(|a| {
-                        // PLAN-116（U05 020 真语料 `ToggleLike`）：包面 hook-local 的
-                        // "动态列表拼写 + 空字面量初值"（`var kept []str = []`）与同拼写
-                        // 的 model 字段同律（`model_type`）——元素型取包面动态缺省。否则
-                        // 局部量是 `List<Str>` 而 `.ids` 是 `List(Dyn)`，循环体里把循环
-                        // 变量 push 进局部量会被 MIR 校验拒（list-push 元素型不等）。
-                        let dynamic_bracket_list = self
+                        // An empty package text list uses the same element
+                        // type in a hook local and in a model field.
+                        let text_list = self
                             .cx
                             .field_child(a, "list")
                             .is_some_and(|list| {
                                 self.rule_name_of(list) == "age-list-ty"
                                     && self.cx.field_child(list, "len").is_none()
+                                    && self.cx.field_child(list, "elem").is_some_and(|elem| {
+                                        matches!(self.cx.spelling(elem).trim(), "str" | "Str")
+                                    })
                             });
                         let empty_literal = matches!(&value.kind, ExprKind::ArrayLit(items) if items.is_empty());
                         if self.cx.profile == SourceProfile::AgePackage
-                            && dynamic_bracket_list
+                            && text_list
                             && empty_literal
                         {
                             let span = self.cx.span_of(a);

@@ -1280,6 +1280,56 @@ widget App {
         assert!(view.contains("2"), "{view}");
     }
 
+    #[test]
+    fn package_empty_integer_lists_retain_their_element_annotation() {
+        let source = r#"
+widget App {
+    msg { Init }
+    model {
+        var numbers []int = []
+        var total int = 0
+    }
+    on {
+        .Init -> {
+            .numbers.push(7)
+            var kept []int = []
+            kept.push(9)
+            .total = .numbers.get(0) + kept.get(0)
+        }
+    }
+    view { text .total {} }
+}
+"#;
+        let prepare = |source: &str| {
+            let compiled = compile_age_package_widget_runtime(
+                &[PackageModuleInput {
+                    package: "app".into(),
+                    version: "1.0.0".into(),
+                    id: "main".into(),
+                    source: source.into(),
+                    provider: None,
+                }],
+                "app::main",
+                LegacyWidgetAlias::Accept,
+                &[PACKAGES_CAPABILITY.into()],
+            )
+            .map_err(|diagnostics| format!("{diagnostics:?}"))?;
+            WidgetProgram::prepare(&compiled, "app::main")
+        };
+        let limits = ExecLimits::default();
+        let session = prepare(source).unwrap().open(1, &limits).unwrap();
+        assert_eq!(
+            session.view(&limits).unwrap(),
+            [WidgetViewItem::Text("16".into())],
+        );
+        for value in ["push(7)", "push(9)"] {
+            let invalid = source.replace(value, "push(\"not an integer\")");
+            let diagnostic = prepare(&invalid).err().expect("a text element was accepted");
+            assert!(diagnostic.contains("source.type-mismatch"), "{diagnostic}");
+            assert!(diagnostic.contains("expected i32, found str"), "{diagnostic}");
+        }
+    }
+
     /// 负控：接收者不是本 store 的名字时，调用语句原样保留——handler 仍属域外体，
     /// live 运行时具名拒，不把未知调用静默吞掉。
     #[test]
