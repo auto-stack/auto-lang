@@ -210,3 +210,9 @@ per-op 诊断消费）。
 ## 7. 受检媒体组件的语法与投影（PLAN-117）
 
 受检 AGE 组件表达式支持命名字段记录构造，条件和循环的块边界保持独立。顶层与结构化 handler 块共用列表赋值投影，记录字段表达式按目标列表的模型绑定。旧组件的惰性列表仍由视图数据投影消费。Rust 与 AAC 的 `LineText` 使用相同的 matcher tag，并优先匹配较长的字面运算符。行文本在关闭界符或换行时结束。语法标识以 `plan981_grammar_scope` 冻结值为准。
+
+## 8. 混合 Showcase 的 AV 接管（PLAN-1099）
+
+输入为 AGE 标准方言的**迁移**闭包（`fixtures_plan1099/{main,pair,dial}.at`，逐行映射 age-examples `ea0fc59` `showcases/ui-2d-3d/src/*`；原 054 源不在受检前门可达面）。已验：同一 node 三直属出口（`view`+`view-2d`+`view-3d`）的声明事实与静态场景值；原 Showcase 业务轨迹（Inc×2/Pick2/Pick3/Tick×3 ⇒ 2/2/20/5/3，Reset 归零）；同定义两实例 2:1 隔离；状态驱动的文本真值（`text label(count) {}`：`zero`→`many`）；指令形 `on <Msg> {…}` 与 `on Life.Start/Life.Tick {…}`；AV 会话的热更新同 PID、坏编辑保旧、未名模块具名拒；切断 `on Inc` 后定向派发被具名拒（`component-event`）且状态不推进。永久 oracle：`ace-av` `plan1099_mixed_showcase_av.rs`（7 例）与 driver `plan1099_mixed_showcase_av_session.rs`（3 例，SDK 身份 681@932ad487 + 1435@0a167f611）。
+
+**具名未支持**：区域（内嵌 `view-2d/3d`、区域身份/挂载代次/输入路由/resize）——受检前门与 AV 描述面无 region 概念，需新能力计划（`D-1099-MIXED-AV-01`）；054 块形 `on { Life.* -> … }`、`var` 模型/冒号参数/具名文本叶/`translation`·`color`·`x/y/w/h` 词表（`D-1099-MIXED-AV-02`）；动态场景属性绑定（`D-1099-MIXED-AV-03`）；driver 冻结身份不发射包面 state 函数（`send/tick/observe/stop` 不可用），恢复需重冻 SDK 基座（`D-1099-MIXED-AV-04`，978/AG 线）。原入口 `verify.py` 按 PLAN-021 收据复用，未重造二进制身份；本交付不得读作混合 Showcase 的完整 AV 接管。

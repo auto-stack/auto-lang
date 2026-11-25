@@ -5244,3 +5244,23 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 ## D-1132-ACE-WORKSPACE-CHECK — ACE 工作区全目标类型检查被 no_std 配置挡住（OPEN，2026-11-24）
 
 [PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) 复审发现，早于本计划。在 `experimental/ace` 跑 `cargo check --workspace --all-targets` 在 `ace-text-runtime` 处失败（「unwinding panics are not supported without std」，需 panic=abort 专用 profile），因此没有一条命令能一次覆盖全部下游；本计划改为逐包检查 `av-core` 的 15 个消费者包与 `ase-m0`。关闭条件=工作区级检查在既有 panic-abort profile 下可一次跑通，或在仓规中写明逐包检查的固定清单。
+
+### D-1099-MIXED-AV-01 — 混合 Showcase 的区域组合面（OPEN，2026-11-25 PLAN-1099 merge 登记）
+- 现象：原 `age-examples/showcases/ui-2d-3d` 源是 054 作者方言（`view` 树内嵌 `view-2d/view-3d` 区域、区域身份/挂载代次/输入路由/resize）；受检 AGE 前门与 AV 描述面**无 region 概念**（`grep -i region` 于 age_component/age_package/av 零命中），原源不能直接开为 AV 会话。PLAN-1099 按用户裁定 A 交**迁移输入**的可交格，区域面未交。
+- owner：AGE 区域/组合能力计划（新建；owner 未指派）。
+- 关闭条件：前门 + AV 描述面能表达内嵌区域（区域身份、挂载代次、输入路由、resize），且混合 Showcase **迁移前原源**可直接过门并复跑本计划 oracle。
+
+### D-1099-MIXED-AV-02 — 054 作者方言面（OPEN，2026-11-25）
+- 现象：受检前门不接 054 块形 `on { Life.* -> … }`、`var` 模型、冒号参数 `node X(a: int)`、具名文本叶 `text name { text: .x }`、场景词表 `translation/color/x/y/w/h`。已交：指令形 `on <Msg> {…}`/`on Life.Start/Life.Tick {…}`、类型化 model。
+- owner：981/AGE 语言线。
+- 关闭条件：上述拼写被前门接受，或由该线具名退役并更新规范。
+
+### D-1099-MIXED-AV-03 — 动态场景属性绑定（OPEN，2026-11-25）
+- 现象：`shape2d s { x: .off2 }` 在 AV 车道具名拒（`source.age.scene-value`），混合 Showcase 的"UI/状态改动 2D/3D"只能交静态基线 + 状态/文本观察。
+- owner：981 B-AV。
+- 关闭条件：AV 车道可观察动态场景属性真值并随事件变化，且本计划 oracle 增补对应行。
+
+### D-1099-MIXED-AV-04 — driver SDK 基座与包面 state 发射（OPEN，2026-11-25）
+- 现象：auto-ui driver `.sdk-source` 冻结身份 = 681 基座 @ `932ad487` + overlay @ `0a167f611`；该身份不发射包面组件 state 函数（`observe()` 报 `no HIR symbol for source name __age_state_*`），`send/tick/observe/stop` 不可用；overlay 刷新到 `857f48768` 后 driver 因基座过旧（`auto_bindgen::rust_import` unresolved）不可编译。
+- owner：978 SDK + AG 冻结线。
+- 关闭条件：重冻 SDK 基座（681 文件锁 + `research/source-lock.json` + sdk Cargo.lock）到现代 auto-lang，driver 身份可发射包面 state 函数并可用 `send/tick/observe/stop`；按新身份复跑本计划 driver oracle 与既有基线。
