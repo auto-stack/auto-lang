@@ -420,6 +420,7 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let name = self.local_name(local.0)?;
                 let lty = self.local_ty(local.0);
                 let v = self.lower_into(*value, lty)?;
+                let v = self.transfer_owned_local(*value, v);
                 self.emit(&format!("{name} = {v};"));
             }
             hir::Stmt::Return { value } => {
@@ -499,6 +500,7 @@ impl<'v, 'a> Cx<'v, 'a> {
                         let name = self.local_name(p.local.0)?;
                         let lty = self.local_ty(p.local.0);
                         let v = self.lower_into(*value, lty)?;
+                        let v = if is_owned_ty(lty) { self.transfer_owned_local(*value, v) } else { v };
                         self.assign_local(&name, lty, &v);
                     }
                     hir::PlaceKind::FieldPath(path) => {
@@ -621,6 +623,38 @@ impl<'v, 'a> Cx<'v, 'a> {
             return Ok(t);
         }
         Ok(v)
+    }
+
+    fn clear_transferred_local(&mut self, name: &str) -> String {
+        let value = self.fresh_temp();
+        self.emit(&format!("const {value} = {name};"));
+        let empty = if self.lang.typed() { "null!" } else { "null" };
+        self.emit(&format!("{name} = {empty};"));
+        value
+    }
+
+    /// A raw local used in a checked collections consuming position still
+    /// transfers ownership even when there is no explicit HIR Move node.
+    fn transfer_owned_local(&mut self, id: hir::ExprId, value: String) -> String {
+        if let hir::ExprKind::ReadLocal { local } = self.expr_kind(id) {
+            if is_owned_ty(self.local_ty(local.0))
+                && self.view.body_facts(self.facts).is_some_and(|facts| facts.owned.contains(&local.0))
+            {
+                return self.clear_transferred_local(&value);
+            }
+        }
+        value
+    }
+
+    fn copy_widget_list_record(&self, elem: Ty, value: String) -> String {
+        if let Ty::Record(index) = elem {
+            if self.widget_host && self.view.record(index).is_some_and(|record| record.resource) {
+                // The caller and list each own their record's text. Cleanup
+                // of either value must leave the other value readable.
+                return format!("a2x_widget_copy_state({value})");
+            }
+        }
+        value
     }
 
     fn lower_expr_inner(&mut self, id: hir::ExprId) -> Result<String, A2xReject> {
@@ -770,11 +804,7 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let value = self.lower_expr(inner)?;
                 if let hir::ExprKind::ReadLocal { local } = self.expr_kind(inner) {
                     if is_owned_ty(self.local_ty(local.0)) {
-                        let moved = self.fresh_temp();
-                        self.emit(&format!("const {moved} = {value};"));
-                        let empty = if self.lang.typed() { "null!" } else { "null" };
-                        self.emit(&format!("{value} = {empty};"));
-                        return Ok(moved);
+                        return Ok(self.clear_transferred_local(&value));
                     }
                 }
                 Ok(value)
@@ -873,13 +903,17 @@ impl<'v, 'a> Cx<'v, 'a> {
             }
             hir::ExprKind::ListPush { list, value } => {
                 let l = self.lower_expr(list)?;
-                let v = self.lower_into(value, self.list_elem_ty(list)?)?;
+                let elem = self.list_elem_ty(list)?;
+                let v = self.lower_into(value, elem)?;
+                let v = self.copy_widget_list_record(elem, v);
                 Ok(m(self, format!("a2x_list_push({l}, {v})")))
             }
             hir::ExprKind::ListInsert { list, index, value } => {
                 let l = self.lower_expr(list)?;
                 let i = self.lower_expr(index)?;
-                let v = self.lower_into(value, self.list_elem_ty(list)?)?;
+                let elem = self.list_elem_ty(list)?;
+                let v = self.lower_into(value, elem)?;
+                let v = self.copy_widget_list_record(elem, v);
                 Ok(m(self, format!("a2x_list_insert({l}, {i}, {v})")))
             }
             hir::ExprKind::ListGet { list, index } => {
@@ -890,7 +924,9 @@ impl<'v, 'a> Cx<'v, 'a> {
             hir::ExprKind::ListSet { list, index, value } => {
                 let l = self.lower_expr(list)?;
                 let i = self.lower_expr(index)?;
-                let v = self.lower_into(value, self.list_elem_ty(list)?)?;
+                let elem = self.list_elem_ty(list)?;
+                let v = self.lower_into(value, elem)?;
+                let v = self.copy_widget_list_record(elem, v);
                 Ok(m(self, format!("a2x_list_set({l}, {i}, {v})")))
             }
             hir::ExprKind::ListRemove { list, index } => {
@@ -909,7 +945,10 @@ impl<'v, 'a> Cx<'v, 'a> {
             } => {
                 let _ = variant;
                 let p = match payload {
-                    Some(px) => self.lower_expr(px)?,
+                    Some(px) => {
+                        let value = self.lower_into(px, self.expr_ty(px)?)?;
+                        self.transfer_owned_local(px, value)
+                    }
                     None => "null".to_string(),
                 };
                 Ok(m(self, format!("new A2xVariant({disc}, {p})")))
@@ -1234,6 +1273,10 @@ impl<'v, 'a> Cx<'v, 'a> {
                     let url = self.lower_expr(*url)?;
                     let json = self.lower_expr(*json)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}) }})))"))
+                }
+                ("auto.http.delete.v1", [url]) => {
+                    let url = self.lower_expr(*url)?;
+                    Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), method: 'DELETE' }})))"))
                 }
                 _ => Err(A2xReject::new("a2x.internal", "invalid widget HTTP call")),
             };

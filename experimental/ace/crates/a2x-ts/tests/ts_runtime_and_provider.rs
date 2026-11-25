@@ -258,7 +258,24 @@ fn checked_widget_collection_reads_keep_input_and_return_owned_text() {
             package: "app".into(),
             version: "1.0.0".into(),
             id: "main".into(),
-            source: include_str!("../../av/tests/fixtures/age_collection_values_122.at").into(),
+            source: concat!(include_str!("../../av/tests/fixtures/age_collection_values_122.at"), r#"
+type StoredRow {
+    title Str
+}
+
+fn own_rows() List<StoredRow> {
+    var rows List<StoredRow> = []
+    let original = StoredRow { title: "entry" }
+    rows.push(original)
+    return rows
+}
+
+fn select_text(empty bool) Str {
+    let text Str = "Rust"
+    let selected = if empty { "" } else { text }
+    return selected
+}
+"#).into(),
             provider: None,
         }],
         "app::main",
@@ -289,14 +306,161 @@ fn checked_widget_collection_reads_keep_input_and_return_owned_text() {
     emit("word_is");
     emit("rank");
     emit("pick");
+    let owned_rows = emit("own_rows");
+    let select = emit("select_text");
     let matches = emit(&state_fn_name_at(0, 0, "matches"));
     let first = emit(&state_fn_name_at(0, 0, "first"));
     let second = emit(&state_fn_name_at(0, 0, "second"));
     script.push_str(&format!(
-        "assert.equal({matches}(), 2);\nassert.equal(a2x_str_utf8({first}()), '目录');\nassert.equal(a2x_str_utf8({second}()), '任务');\n",
+        "assert.equal({matches}(), 2);\nassert.equal(a2x_str_utf8({first}()), '目录');\nassert.equal(a2x_str_utf8({second}()), '任务');\n\
+         const rows = {owned_rows}();\nassert.deepEqual(rows.items.map(row => a2x_str_utf8(row.title)), ['entry']);\n\
+         assert.equal(a2x_str_utf8({select}(false)), 'Rust');\nassert.equal(a2x_str_utf8({select}(true)), '');\n",
     ));
     let dir = scratch_dir("widget-collection-values");
     let entry = dir.join("collections.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn checked_widget_optional_record_members_keep_the_live_model() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, ts_fn_name, FragmentProgramContext};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(), version: "1.0.0".into(), id: "main".into(), provider: None,
+            source: include_str!("../../av/tests/fixtures/age_option_record_121.at").into(),
+        }],
+        "app::main", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.to_string()],
+    ).expect("check the live widget");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let runtime = &compiled.widget_runtime[0];
+    let context = FragmentProgramContext::from_view(&view);
+    let seed = decode_coll_seed(&encode_coll_seed(&view).unwrap()).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&render_coll_seed_helpers(&seed, false));
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    let mut emit = |export: &str, original: &str| {
+        let symbol = compiled.symbol_of_in("app::main", original).unwrap_or_else(|| original.to_owned());
+        let function = view.functions().iter().find(|function| function.source_name == symbol).unwrap();
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        let params = body.locals.iter().filter(|local| local.role == "param")
+            .map(|local| local.emitted_name.as_str()).collect::<Vec<_>>().join(", ");
+        let emitted = ts_fn_name(&symbol);
+        script.push_str(&format!("function {emitted}({params}) {{\n{}\n}}\nconst {export} = {emitted};\n",
+            body.text.join("\n")));
+    };
+    emit("initial", runtime.initialize.as_deref().unwrap());
+    emit("render", &runtime.view);
+    emit("loadEntry", "load_entry");
+    emit("splitText", "__std_text_split");
+    for handler in &runtime.handlers {
+        emit(&handler.message, &handler.function);
+    }
+    script.push_str(r#"
+let model = initial();
+const viewText = () => {
+  a2x_widget_begin_frame();
+  const cells = render(model).items.map(a2x_str_utf8);
+  a2x_widget_keep_models([model]);
+  return cells[cells.indexOf('text') + 1];
+};
+const dispatch = (handler, ...args) => {
+  a2x_widget_begin_frame();
+  model = handler(a2x_widget_copy_state(model), ...args);
+};
+dispatch(Clap, 7);
+assert.equal(viewText(), 'empty');
+dispatch(Load, 7);
+assert.equal(viewText(), '7:2:keep');
+dispatch(Clap, 8);
+assert.equal(viewText(), '7:2:keep');
+dispatch(Clap, 7);
+assert.equal(viewText(), '7:42:keep');
+assert.equal(model.seen, 42);
+dispatch(Split);
+assert.equal(viewText(), '7:42:keep');
+assert.equal(model.seen, 3);
+assert.equal(_RT.live_strs.size, 1);
+dispatch(Clear);
+assert.equal(viewText(), 'empty');
+assert.equal(_RT.live_strs.size, 0);
+"#);
+    let dir = scratch_dir("widget-option-model");
+    let entry = dir.join("option.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn checked_widget_variant_payload_transfers_preserve_owned_text() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
+
+    let source = r#"
+type Counter {
+    id int
+    count int
+    name Str
+}
+fn bump(current ?Counter, id int, count int) ?Counter {
+    is current {
+        Some(live) -> {
+            if live.id != id { return Some(live) }
+            var output = live
+            output.count = count
+            return Some(output)
+        }
+        None -> { return None }
+    }
+}
+fn observe(current ?Counter) int {
+    is current {
+        Some(live) -> {
+            if live.id != 7 || live.name != "keep" { return -1 }
+            return live.count
+        }
+        None -> { return 0 }
+    }
+}
+fn main() int { return observe(bump(Some(Counter(7, 10, "keep")), 7, 31)) }
+"#;
+    let compiled = ace_core::source::compile_aggregates_source(source, "variant_transfer.at", &[])
+        .expect("check the two ownership transfers");
+    let view = SemanticView::from_checked(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let seed = decode_coll_seed(&encode_coll_seed(&view).unwrap()).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&render_coll_seed_helpers(&seed, false));
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    for function in view.functions() {
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        let params = body.locals.iter().filter(|local| local.role == "param")
+            .map(|local| local.emitted_name.as_str()).collect::<Vec<_>>().join(", ");
+        script.push_str(&format!(
+            "function {}({params}) {{\n{}\n}}\n",
+            function.source_name,
+            body.text.join("\n"),
+        ));
+    }
+    script.push_str(r#"
+const counter = () => new A2xVariant(0, { id: 7, count: 10, name: a2x_str_to_owned(a2x_str_lit("keep")) });
+assert.equal(observe(bump(counter(), 7, 31)), 31);
+assert.equal(observe(bump(counter(), 4, 31)), 10);
+assert.equal(observe(bump(new A2xVariant(1), 7, 31)), 0);
+"#);
+    let dir = scratch_dir("widget-variant-transfer");
+    let entry = dir.join("transfer.mjs");
     std::fs::write(&entry, script).unwrap();
     let output = Command::new(find_node()).arg(entry).output().unwrap();
     std::fs::remove_dir_all(dir).unwrap();
@@ -541,6 +705,7 @@ widget Compare {
     on {
         .Compare -> {
             let data = json.parse("{\"a\":\"图😀\",\"b\":\"图😀\",\"c\":\"😀图\",\"n\":7}")
+            if data == nil { return }
             if data.a == data.b && data.a != data.c && data.n == data.n { .result = 1 }
         }
         .Mixed -> {
