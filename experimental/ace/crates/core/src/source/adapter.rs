@@ -787,11 +787,16 @@ const TEXT_PREDICATE_FNS: &[&str] = &["starts_with", "ends_with", "eq_at"];
 fn graft_fns() -> Vec<&'static str> {
     let mut fns: Vec<&'static str> = TEXT_PREDICATE_FNS.to_vec();
     fns.push("substr");
+    // PLAN-110：`.trim()` 及其私有闭包（017 的 composer 用 `.draft.trim()`）。
+    fns.push("trim");
+    fns.push("trim_start_at");
+    fns.push("trim_end_at");
+    fns.push("is_ws_cp");
     fns
 }
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
-    src.contains(".starts_with") || src.contains(".ends_with")
+    src.contains(".starts_with") || src.contains(".ends_with") || src.contains(".trim(")
 }
 
 pub(super) fn needs_text_predicates(src: &str) -> bool {
