@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 | 1068 `78032981bd394f0b22500bd2beb7ec6d1c51caee` 接通规范平台调用的 HIR→MIR→ABC，并在整源检查后按入口选取可达定义。独立 AV 链接执行的授权/资源对照返回 `host.unauthorized` 与 42，退出时无活动映射。当前编译入口所需的 16 个平台调用通过独立 ABC 验证，第 17 个以 `resource.semantic` 拒绝。24 为 HOST 同节的总声明上限，其中平台族仍为 16。原样 Windows 标准库对照 `platform-std-closure-r2`（19 模块、186,400 B、150.314 s）越过平台调用，首拒 `ERROR hir.unsupported 9 1855..1857` 对应 `std/math.at:52` 的 double 一元取负。报告 SHA-256 `3f25224348f6bac1fcb49c69bc12617686383891030e7971fd73518763820e2d`。第九次实际整树使用 `platform-gen1-r2`，boot exit 1957214666，资源计数 4822/4822，父编译器 SHA-256 `df7d0997d10ea3984a2f0c216553358ffce768edae45b6f314a4656d75707a1b`，整树终态待验。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第八次整树终态 | `record-clone-gen1-r1` → `record-clone-gen2-r1`，86 模块、1,779,047 B，壁钟 1,204.698 s，exit 1。真实 Gen1 首次对整树通过绑定和定型，首拒 `ERROR hir.unsupported 66 19280..19308` 对应 `std/sysplat_win.at:699 proc_cmdline_w16(reg, 32768)`，与 19 模块标准库对照一致。父编译器 SHA-256 `0ee18c40daafe4e8bb58c38f84c8a1c72deef56095e776bd50aed55a519b5ec5`，报告 `91dbfbeeaa0809134ad7c029fbd48703254cc4078ab5318e849b38beef4ba84c`。无 ABC/Gen2。现有 AV 平台调用和 Windows 原生 shim 是下一段实际消费入口。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02 平台闭包测量 | `platform-inventory-r2` 以实备 Gen0 的现有 assembler/lowering 降同源启动/编译入口，只检查产生的 MIR 声明和直接调用图。启动有 2,164 个单元、直接可达 152 个、无可达的平台调用，编译入口有 1,998 个单元、直接可达 1,400 个，16 个可达平台导入。两者原完整 MIR 各带 56 个已声明 host import。实际可达的编译器平台调用均用 i32 carrier，落在现有 Windows hosted collections shim。ABC 固定 host import 上限 24，保原合同，执行产物按已检查入口提取闭包。此为 Gen0 对照，不充自举结果或 G2 解除。
