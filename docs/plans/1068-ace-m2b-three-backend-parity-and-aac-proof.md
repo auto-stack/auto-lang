@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `3866c8e253f50bdd71f7e6b623bdab3278f83794` 保留 i32 的 `UN_NEG`，i8、i64、f32、f64 使用既有 typed unary 线型；checker 具名拒绝 unsigned 一元取负，HIR 回读拒绝错置浮点 lane。`typed-unary-r1` 驱动 SHA-256 `9062a6de47ab306c98a792360d7c255d66df5d15d83b623b5048d907e460caf8`，`aac1050_mir` 53/53（26.05 s），`semantic_conformance` 73/73（46.88 s）。完整原样 math 子工程 AV 42，19 模块 Windows 标准库已越过 math，首拒迁到 `std/list.at` 的函数值调用，见 PLAN-1054 §9。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `78032981bd394f0b22500bd2beb7ec6d1c51caee` 从 source 与 AV 同源注册表产出平台签名和声明，AAC 完成 HIR 发射/回读、MIR 校验及既有 Closures ABC 的 HOST/PlatformCall。整源检查后按入口提取可执行直接调用闭包。独立包 AV 验证无授权拒、显式授权返回 42、退出映射归零，另有篡改声明效果拒绝。`platform-calls-r4` 首次并发 `aac1050_mir` 49/51（两个旧回读例 8 s 超时），同一驱动限 3 测试线程重放 51/51（19.96 s），`semantic_conformance` 73/73（35.94 s）。冻结平台族上限后 `platform-calls-r5/focused-compiler-ops.log` 2/2（2.73 s），覆盖实际编译入口使用的 16 个注册调用和第 17 个的拒绝。首次边界样本选到只属 host-console 的 `platform.io.stdout`，被独立 Closures verifier 具名拒绝，样本已改用实际编译入口的调用集。原样 Windows 标准库对照越过平台首拒，现停在 `std/math.at` 的 double 一元取负。原生编译入口和整树结果仍待验，见 PLAN-1054 §9。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `47cb73caf` 在实际 collections 运行库为 `PLACE_GET` 取得独立引用，`StrToOwned` 复用文本节点复制并创建独立 owner。原 Gen1 ABC 不改，旧/新运行库对照在分页、文本递归实测纠正 native trap；完整转义文本子工程亦 exit 42。真实 Gen1 固定组新增两条跨帧 NativeCollections 反例后 11/11。字段克隆同源语义组 `semantic_conformance` 73/73（85.82 s）。平台调用首 HIR 拒及产物身份见 PLAN-1054 §9。
