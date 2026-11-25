@@ -185,3 +185,9 @@ T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据
 **逐项闭合**：R1-01 恢复真实断言（`dial.texts.len()==4`，实测值）→ ui 3/3 复绿；R1-02 bad-edit 改为按 id 取 `dial` 源（真实语法破坏）→ 拒且代数不动；R1-03 语言侧新增 `p1099_bound_text_channel_follows_state`（`text label(count) {}` + 作者 helper，初值 "zero" → Inc 后 "many"，`instance_texts` 真值变化）；R1-04 新增 `p1099_cut_directed_event_breaks_original_oracle`（删 `on Inc` 后定向派发被具名拒 `component-event`、未派发状态停 0 ⇒ 原 2/2/20/5/3 必红）；R1-05 元数据改 `new_spec_components: [docs/specs/ace-migration/m2-age.md#8]` / `supersedes_spec_components: []`；R1-06 删除未用 `gate/` 夹具、修 `n 换行、Life 改记为「指令形 `on Life.Start/Life.Tick` 可用；054 块形 `on { Life.* -> }` 不在前门」、Run/Stop 行改为「driver 冻结身份不可用（具名）」、补跑并记录 `mixed_regions_lifecycle_flow` **7/7（2.42s）**复用。
 **复跑（冻结修复面）**：lang `p1099_` **7/7（0.29s）**、ui `plan1099` **3/3（0.06s）**；driver 基线 `plan1075` 8/8、`authoring_session` 4/4、`mixed_regions_lifecycle_flow` 7/7。**未新增生产代码**（lang 仅 tests，ui 仅 tests+fixtures）。
 **next**：T-04 二次复审（复核 R1 五项 + 新用例判别力）。
+
+2026-11-25 stage: work（R2-01 修复与判别力证明）| PLAN-1099 r1 | outcome: pass（单文件修复落地且用变异自证）| commit: ui `$(git -C D:/autostack/.wt/lang-1099/auto-ui log --oneline -1 | ForEach-Object { $_.Split(' ')[0] })`
+
+**R2-01 诊断（同一 finding 第二次未落地）**：前两次修复都经 PowerShell 字符串替换写入注释行，`"`n"` 在双层转义下再次落成**字面 backtick-n**，于是 `assert_eq!(dial.texts.len(), 4, …)` 留在 `//` 行内、ui 3/3 对该事实是空的，而 R1 收据称"已闭"——收据失真成立。改为 `edit` 工具的真多行替换（不经 shell 转义），并存盘复核源码行为独立断言行。
+**判别力自证（红→绿）**：把期望临时改 5 → `cargo test --locked --test plan1099_mixed_showcase_av_session` **FAILED 2 passed/1 failed**，差异行 `left: 4` / `right: 5`；恢复期望 4 → **ok 3 passed**（0.07s）。证明该断言真实执行、且能区分错实现。
+**未改写既有 R1 收据**（append-only）。**next**：T-04 第三次复审（范围限 ui 套件 + 本收据更正；lang 7/7 已验不变）。
