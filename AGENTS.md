@@ -125,8 +125,8 @@ All AI coding assistants working in this repository must strictly adhere to the 
 - `tm`与旧档别名（t除外的tv/tt/tb/th/tf/taa/ta/t3）已整体退役删除（PLAN-898，2026-10-31
   用户裁定豁免2026-11-30兼容期）；888/895目录及tm引擎一并删除，不再有"迁移审计资料"。
   义务由固定原生组承接；UI/Man保原owner入口。
-  周期到期仍为计划号%5、或>48h且有合并、缺收据即到期（`cargo t all`，主检出单实例），
-  不成为每计划全局门。
+- 批量回归在新交付的计划编号为 10 的倍数，或达成具名里程碑（如 AV 路线完成）时触发。
+  按上次批量收据的 `covered_commit` 核对新增交付和里程碑，在主检出单实例执行 `cargo t all`。
 - 非ACE组不得补建ACE worker/实验工程；ACE相关及真实共享修改显式选对应ACE组。ACE宿主接线
   经显式ace组隔离（PLAN-901起语言测试feature拍平：test-ace等七feature退役，ACE桥接测试常驻编译、仅显式ace组选择），普通legacy TestCase保持可用。不得靠计划标题豁免真正必要的ACE验证。
 - AAVM/AA2R仅保代码/测试/夹具/期望与显式手动入口，实验测试默认ignore（2026-10-31用户裁定）；

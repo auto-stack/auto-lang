@@ -92,8 +92,9 @@ PLAN-898（2026-10-31）：tv/tt/tb/th兼容期与tf/taa/ta/t3周期别名已整
 裁定豁免2026-11-30），旧列表/引擎/冻结目录一并退役；历史语义见归档计划888/896/898。
 语言周期批量入口=主检出单实例 `cargo t all`（纯语言侧并集，ace域组all=false，
 ACE显式 `cargo t ace`）；aavm默认ignored、手动 `cargo t aavm --ignored` 重放。
-UI/Man保留owner腿。周期触发仍为计划号%5、或>48h且有合并、缺回执即到期；
-不成为每计划第二个全局门；T3/手动/ignored条件不绕过。显式全仓语言测试使用cargo t all。
+UI/Man保留owner腿。上次批量回归覆盖的提交之后，若新交付的计划编号为 10 的倍数，
+或达成具名里程碑（如 AV 路线完成），触发一次批量回归。T3/手动/ignored条件保持。
+显式全仓语言测试使用 `cargo t all`。
 
 关联：[批量试点](batch-execution.md)、[治理守恒](governance-and-inventory.md)。
 

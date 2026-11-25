@@ -13,8 +13,8 @@
 PLAN-898（2026-10-31）：`tm`公共入口、旧档别名（tv/tt/tb/th/tf/taa/ta/t3）、tm引擎
 （module_command/modules.json/recipes.json/legacy-contract 等冻结目录）与 tier 选择基线
 （full-regression-*-ids.txt、tier-selection-minimums）已整体删除；历史语义见归档计划
-888/895/896/898。周期批量回归=主检出单实例 `cargo t all`（触发条件不变：计划号%5、
-或>48h且有合并、缺收据即到期），UI/Man仍走各自owner入口。
+888/895/896/898。批量回归按[固定组规范](../../docs/specs/auto-test-case/module-selection.md)触发，
+在主检出单实例执行 `cargo t all`，UI/Man仍走各自owner入口。
 
 所有实际命令产生原生Job资源、真实逐项终态及source/config/tool身份收据。缺项、额外执行、重复终态、
 首红/崩溃/超时/清理错误不会变PASS，条件排除/未执行分列。VM/语料包装保持原source/oracle inventory与child check。

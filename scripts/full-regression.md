@@ -1,8 +1,8 @@
 # 固定组周期回归（PLAN-896 / PLAN-898）
 
 普通计划使用cargo t具名固定完整组及必要集成。无参数cargo t为日常范围，cargo t all显式全语言组。
-周期触发和主检出单实例保持：计划号%5、或>48h且有合并（含L0）、缺收据即到期，语言侧在主检出
-单实例执行一次 `cargo t all`；UI/Man各保owner入口。全仓迁移发现只在明确审计运行（--discover-only），
+按[固定组规范](../docs/specs/auto-test-case/module-selection.md)判定批量回归到期。语言侧在主检出
+单实例执行一次 `cargo t all`，UI/Man各保owner入口。全仓迁移发现只在明确审计运行（--discover-only），
 不是每次局部运行前置。慢组/CPU/内存与构建成本如实分列。
 
 PLAN-898（2026-10-31）：旧 `cargo tf --batch` 调度器（run-full-regression.py 与
