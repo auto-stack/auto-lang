@@ -330,6 +330,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         //（同一拼写只在成员槽位有结构含义；普通标识符上下文保持）。
         name(age-msg-head) { spelling: "msg", token: "ident", role: "msg", profiles: [age-component, age-package] }
         name(age-design-head) { spelling: "design", token: "ident", role: "design", profiles: [age-component, age-package] }
+        // PLAN-120（U06 041 真语料）：动作注册表 `actions { action (id: …, handler: …) … }`
+        // ——数据成员：条目按原文切片交给 UI 宿主（快捷键回退 / 工具栏合成），
+        // 不参与受检执行。
+        name(age-actions-head) { spelling: "actions", token: "ident", role: "actions", profiles: [age-component, age-package] }
         name(age-bind-head) { spelling: "bind", token: "ident", role: "bind", profiles: [age-component, age-package] }
         name(age-expose-head) { spelling: "expose", token: "ident", role: "expose", profiles: [age-component, age-package] }
         name(age-lifecycle-head) { spelling: "lifecycle", token: "ident", role: "lifecycle", profiles: [age-component, age-package] }
@@ -647,6 +651,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-component, age-package]) { age-watch-member() {} }
             alt(profiles: [age-component, age-package]) { age-timer-member() {} }
             alt(profiles: [age-package]) { age-scoped-style-member() {} }
+            // PLAN-120：动作注册表成员（见 age-actions-member）。
+            alt(profiles: [age-component, age-package]) { age-actions-member() {} }
             // PLAN-117（U05 029 真语料）：应用面（age-component）的 widget
             // 体同样嵌入包子组件（`use { package: asset_browser … }` + view
             // 里的组件实例）——与包面同一声明/投影规则。
@@ -655,6 +661,33 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-scoped-style-member(profiles: [age-package]) {
             name(of: "style-head") {}
             age-css-block(field: "css") {}
+        }
+        // PLAN-120：`actions { … }` 的条目体按词元序列整体接纳（嵌套的
+        // `toolbar { … }` 同样接纳），投影只取花括号之间的原文。
+        age-actions-member(profiles: [age-component, age-package], expect: "an `actions { action (id: …, handler: …) … }` block") {
+            name(of: "age-actions-head", field: "head") {}
+            age-actions-block(field: "block") {}
+        }
+        age-actions-block(profiles: [age-component, age-package]) {
+            lbrace(field: "open") {}
+            many { age-actions-item() {} }
+            rbrace(field: "close") {}
+        }
+        age-actions-item(profiles: [age-component, age-package]) {
+            alt { age-actions-block() {} }
+            // `sep` 在 AGE 两个 profile 里是专用词元，不落 ident。
+            alt { sep-tok() {} }
+            alt { ident() {} }
+            alt { int-lit() {} }
+            alt { affix-num() {} }
+            alt { str-lit() {} }
+            alt { colon() {} }
+            alt { comma() {} }
+            alt { dot() {} }
+            alt { lparen() {} }
+            alt { rparen() {} }
+            alt { minus() {} }
+            alt { plus() {} }
         }
         age-css-block(profiles: [age-package]) {
             lbrace(field: "open") {}

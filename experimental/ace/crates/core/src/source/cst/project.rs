@@ -6370,6 +6370,26 @@ impl<'a> Engine<'a> {
                         watch_body: None,
                     });
                 }
+                "age-actions-member" => {
+                    // PLAN-120：动作注册表按原文成行，交给 UI 宿主消费。
+                    let block = self.cx.field_child(member, "block").expect("actions block");
+                    let open = self.cx.field_child(block, "open").expect("actions opening brace");
+                    let close = self.cx.field_child(block, "close").expect("actions closing brace");
+                    let start = self.cx.span_of(open).end as u64;
+                    let end = self.cx.span_of(close).start as u64;
+                    member_rows.push(ComponentMemberRow {
+                        role: "actions",
+                        name: String::new(),
+                        value: None,
+                        text: Some(self.cx.spelling_by_range(start, end)),
+                        num: None,
+                        stmts: Vec::new(),
+                        sources: Vec::new(),
+                        source_spans: Vec::new(),
+                        span: self.cx.span_of(member),
+                        watch_body: None,
+                    });
+                }
                 _ => {}
             }
         }
@@ -6398,6 +6418,7 @@ impl<'a> Engine<'a> {
             Vec::new()
         };
         self.reject_duplicate_variants(&messages);
+        self.reject_bad_actions(&member_rows, &handlers);
         let mut component = ComponentNode {
             head_role,
             head_spelling: head_spelling.clone(),
@@ -8015,6 +8036,97 @@ impl<'a> Engine<'a> {
 
     /// R65-1：重复变体必须**跨 `msg` 块**也拒——块内去重会漏掉 `msg { Inc }` +
     /// `msg { Inc }`，并让 payload 的匹配命中错误变体。
+    /// PLAN-120：动作注册表的 `handler` 必须命中本节点的 on 事件，`id` 不得重复。
+    /// 条目体不被受检执行，只在这里按原文核对这两项。
+    fn reject_bad_actions(&mut self, member_rows: &[ComponentMemberRow], handlers: &[ComponentHandler]) {
+        for row in member_rows.iter().filter(|row| row.role == "actions") {
+            let Some(text) = row.text.as_deref() else { continue };
+            let spelling = self.cx.spelling_by_range(row.span.start as u64, row.span.end as u64);
+            let Some(text_at) = spelling.find(text) else { continue };
+            let bytes = text.as_bytes();
+            let position = |offset: usize| Span {
+                start: row.span.start + text_at + offset,
+                end: row.span.start + text_at + offset + 1,
+            };
+            let mut seen: Vec<(String, usize)> = Vec::new();
+            let mut i = 0usize;
+            let mut in_str = false;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'"' => {
+                        in_str = !in_str;
+                        i += 1;
+                    }
+                    _ if in_str => i += 1,
+                    b'a' if text[i..].starts_with("action (") => {
+                        let head = i;
+                        let mut j = i + "action (".len();
+                        let (mut depth, mut entry_str) = (1usize, false);
+                        while j < bytes.len() && depth > 0 {
+                            match bytes[j] {
+                                b'"' => entry_str = !entry_str,
+                                b'(' if !entry_str => depth += 1,
+                                b')' if !entry_str => depth -= 1,
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                        let entry = &text[head..j.min(text.len())];
+                        // `(键位置, 值)`：值截至逗号、右括号或字符串结束。
+                        let field = |key: &str| -> Option<(usize, String)> {
+                            let at = entry.find(key)? + key.len();
+                            let rest = &entry[at..];
+                            let value = rest.trim_start();
+                            // 字符串值取到闭引号，其余取到逗号或右括号。
+                            let end = if let Some(quoted) = value.strip_prefix('"') {
+                                return quoted.find('"').map(|close| {
+                                    (at + rest.len() - quoted.len(), quoted[..close].to_string())
+                                });
+                            } else {
+                                value.find(|c: char| c == ',' || c == ')').unwrap_or(value.len())
+                            };
+                            Some((at + rest.len() - value.len(), value[..end].trim().trim_start_matches('.').to_string()))
+                        };
+                        if let Some((offset, id)) = field("id:") {
+                            if let Some((_, first)) = seen.iter().find(|(name, _)| *name == id) {
+                                let message = format!(
+                                    "duplicate action id `{id}` (first declared at byte {first})"
+                                );
+                                self.cx.reject(position(head + offset), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-duplicate",
+                                        message.clone(),
+                                        position(head + offset),
+                                    )
+                                });
+                            } else {
+                                seen.push((id, position(head + offset).start));
+                            }
+                        }
+                        if let Some((offset, handler)) = field("handler:") {
+                            if !handlers.iter().any(|row| row.msg == handler) {
+                                let message = format!(
+                                    "action handler `.{handler}` does not match any `on` event"
+                                );
+                                self.cx.reject(position(head + offset), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-handler",
+                                        message.clone(),
+                                        position(head + offset),
+                                    )
+                                });
+                            }
+                        }
+                        i = j;
+                    }
+                    _ => i += 1,
+                }
+            }
+        }
+    }
+
     fn reject_duplicate_variants(&mut self, messages: &[ComponentMsgVariant]) {
         let mut seen: Vec<(String, Span)> = Vec::new();
         for v in messages {
