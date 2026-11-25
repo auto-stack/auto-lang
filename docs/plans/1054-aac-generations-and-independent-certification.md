@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | `7c2a08bfd` 将已准入集合后端、退出 70 且整段原始 stderr 恰为已知数值陷阱记录的结果交给诊断判据，仍保留原始字节。程序 stderr 的空值按套件原判据核对；额外字节对照仍失败。实备 1068 `1759b4d87` 编译器 SHA-256 `3dc249631f18b89071a947e5cd441768124af184506f740f4ca7533985d8855b`。冻结同版 33 文档 585 条的完整回放为 25 通过、261 不匹配、108 worker 或覆盖错误、128 adapter 错误、57 入口无支持、5 AV 调用选项无适配、1 无配对 AV 检查，109.902 s，退出 101。原样 `narrow-overflow` 在默认空 stderr 判据下通过；`checked-u64` 仍耗尽常规预算。日志 SHA-256 `7d2c53718d584bceb8895644e7aba6ccd9436c5757ff033e93e65a48ff343405`，材料 `gen1-numeric-trap-oracle-r1/canonical-guest-streams/`。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | 实备 1068 `2c4d93065` 编译器 SHA-256 `4c1b78f4daee0b66062600e4458df64e135a8138ecc6825d64caa7b409309cb0`。冻结 `1107ce03e` 语料的 585 条重放为 24 通过、261 不匹配、107 worker 或覆盖错误、130 adapter 错误、57 入口无支持、5 AV 调用选项无适配、1 无配对 AV 检查，退出 101，169.841 s。8 条此前工作量耗尽的条目到达后续阶段，另保留两条 worker 超时。窄化溢出真实 PE 退出 70 并发出 `MN-COLL-TRAP code=30`。日志 SHA-256 `5dbdabfb44e8a103933dc20458e3f69e83292990b6894f79c3d04c2fe3167fd1`。材料 `gen1-packed-mir-state-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | `577f07460` 用已准入集合运行时的固定 stderr 记录和退出码核对运行时数值陷阱原因。判定器 5/5，手动矩阵入口按原配置跳过。未改写的 `av.parity.1122.narrow-overflow` 正证（源 SHA-256 `a09f8da05022b4f3046dd1f90c1c8863514198d91b55eacb7c8e33a7fb098bf4`）和真实集合程序正常返回 70 均通过。错陷阱码、把正常 70 当溢出、把溢出当正常 70 三次均按预期失败。并发首次五处截止保留，隔离复验 2 PASS/3 FAIL，退出 1，日志 SHA-256 `1558662194b9672c2cc96df8bc4c7d2e02ae503f93626a57410dac37a0296d37`。材料 `gen1-numeric-trap-oracle-r1/`。
