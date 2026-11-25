@@ -162,6 +162,10 @@ fn check_block(
                         // 放行（内容写入；AP-4 字面量提升与 json 值链 coerce
                         // 的 owned 产物落回借用期望位——029 真语料字段写）。
                         && !(age_eq && value.vt.is_text() && want.is_text())
+                        // PLAN-110（Q7）：**动态列表**字段接收 json 值域（Dyn）——
+                        // 运行期 JSON 数组即列表（`Http.get_json` 的顶层数组赋值，
+                        // 017 的 contacts/messages）。非数组由运行期拒绝。
+                        && !(is_dyn_list(program, want) && value.vt == VT::Dyn)
                     {
                         mismatch(diags, want, value.vt, value.span);
                     }
