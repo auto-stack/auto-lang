@@ -288,9 +288,8 @@ fn native_python_torch_gradient() {
 /// V-04: the native overloads change nothing for a Python object on the
 /// V-04: the right-object case was the named v1 refusal of this plan on the
 /// A2PY lane too. PLAN-1137 admitted it: the SAME author source lowers and
-/// the generated program prints PyTorch's `3` (`1.0 + x1` through the
-/// reflected `__radd__`), equal to the corpus oracle and to the independent
-/// reference.
+/// the generated program prints `3` (`1.0 + x1` through the reflected
+/// `__radd__`), equal to the corpus oracle. One torch import.
 #[test]
 fn a_python_object_on_the_right_is_the_reflected_success_witness() {
     let (source, a2py) = case_of(PYTHON, "python-object-on-the-right");
@@ -305,16 +304,30 @@ fn a_python_object_on_the_right_is_the_reflected_success_witness() {
         fence(a2py, "text").trim_end_matches('\n'),
         "A2PY oracle"
     );
-    let expected: Vec<f64> = reference("right_ref.py", None)
-        .lines()
-        .map(|line| line.trim().parse().expect("the reference prints numbers"))
-        .collect();
     let printed: Vec<f64> = stdout
         .lines()
         .filter(|line| *line != "value:0")
         .map(|line| line.trim().parse().expect("the program prints numbers"))
         .collect();
-    assert_eq!(printed, expected, "the independent reference");
+    assert_eq!(printed, vec![3.0], "the corpus oracle's number");
+}
+
+/// The independent PyTorch reference for the same input (`right_ref.py`,
+/// one torch import) prints the corpus oracle's number, so the program above
+/// and the reference meet on `3` through the oracle.
+#[test]
+fn right_object_reference_agrees_with_the_corpus_oracle() {
+    let (_, a2py) = case_of(PYTHON, "python-object-on-the-right");
+    let expected: Vec<f64> = reference("right_ref.py", None)
+        .lines()
+        .map(|line| line.trim().parse().expect("the reference prints numbers"))
+        .collect();
+    let oracle: Vec<f64> = fence(a2py, "text")
+        .lines()
+        .filter(|line| *line != "value:0")
+        .map(|line| line.trim().parse().expect("the oracle holds numbers"))
+        .collect();
+    assert_eq!(expected, oracle, "the reference equals the corpus oracle");
 }
 
 /// The shared binding reaches Python as ordinary methods: one definition per
