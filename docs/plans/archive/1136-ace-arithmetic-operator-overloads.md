@@ -134,7 +134,7 @@ fn main() int {
 - [x] AC-03（owner_stage=work）V-04 在 AV/A2PY 与独立 Python 三方验出前向 `7.0` 与梯度 `3.0/2.0`，Python 反向运算的旧限制保持。
 - [x] AC-04（owner_stage=work）所有执行门走真实入口，目标消费同一受检绑定。核具名下游、缓存失效和原兼容性。
 - [x] AC-05（owner_stage=review）冻结提交检查 AC-01..04、反控、未完项及规范增量。复审记录见 §9（`reviewed_commit: a5adba8e2`，`plan_revision: 2`）。
-- [ ] AC-06（owner_stage=merge）在冻结身份跑完整职责与消费者门，沉淀规范、合入、归档并保护式清理。
+- [x] AC-06（owner_stage=merge）在冻结身份跑完整职责与消费者门，沉淀规范、合入、归档并保护式清理。交付提交 `63988c3ef`（门禁内容 `a5adba8e2`，rebase 后 24 个交付文件逐字节相同），合入为 ff-only；四份规范落 master；归档与材料删除见下。
 
 ## 8. 执行步骤
 
@@ -157,8 +157,9 @@ fn main() int {
 - [x] T-05 独立复审
   - owner_stage: review。前置 T-04。以冻结身份复审 AC-01..04、诊断、输入身份、目标兼容与规范增量。关联 AC-05。
   - 证据（2026-11-25，`reviewed_commit: a5adba8e2`，rebased from 原冻结面 `7426ef4db`，`git range-diff` 三条全等）：两路独立只读复审（实现/绑定语义、语料/证据/规范增量）→ `needs_fix`；合同内修复提交 `a5adba8e2`（声明位保留前缀、右操作数注解种类、类型名点调用、冻结面重复文案、规范与债务更正），定向复验 15+12+6+3+47 条全过。遗留非阻塞项按 D-1136-01..03 与 §9 的复审更正登记；merge 拥有的冻结门（默认档并集、`--debug-tools` 档、A2R 隔离重放、耗时复测、AAC Gen1 取舍）保持 pending。
-- [ ] T-06 合入归档
+- [x] T-06 合入归档
   - owner_stage: merge。前置 T-05 pass。执行冻结门、规范沉淀、归档、材料核对和保护式清理。关联 AC-06。
+  - 证据。**landed**：`04391169d` → rebase（master 期间前进到 `ee18fd802`，新增 7 个纯 docs 提交，与交付文件零重叠）→ 4 条补丁 `git range-diff` 全等、24 个交付文件与门禁提交 `a5adba8e2` 逐字节相同 → 新交付提交 `63988c3ef` → `git merge --ff-only` 落到 master（无 merge commit，tip = `63988c3ef`）。**canonical_verified**：4 个规范目标在 `63988c3ef` 上落地（`grammar-contract.md` sha256 `7dcfc8014aa28bb6…`、`m2-generics.md` `9e162e7a424a378c…`、`hir-lowering-boundary.md` `d3b7c854766acf75…`、`feature-organized-corpus.md` `8cb1fa6bc0373066…`；均含 PLAN-1136 增量段与 `plans/archive/` 来源链接）。**archived**：`docs/plans/archive/1136-ace-arithmetic-operator-overloads.md`（sha256 `83abfbf1d8ea046c…`），frontmatter `status: archived`，18 条相对链接从归档父目录全部可解析（0 断链），`scripts/spec-lint.py` 无 1136 相关告警。**cleaned**：`wt-guard.ps1` 对 auto-lang 与 auto-down 两个 worktree 均报 clean；`git worktree remove` 两者均成功、分支 `plan-1136-dev` `-d` 删除（was `63988c3ef`）、组目录 `D:/autostack/.wt/lang-1136` 已删（无残留项）；计划材料 scope `D:/autostack/plan-artifacts/plan-1136/`（1904 文件 / 65,228,645 B）在把关键数字折叠进本文件后整目录删除，无具名持有；`plan-artifacts/.retention/policy.json` 已登记 `plan-1136: deleted-at-merge`（含归档路径与 sha256、交付提交）。
 
 ## 9. 复审记录
 
@@ -289,7 +290,7 @@ fn main() int {
 - **机器占用**：准备/执行期间同机记录到 `cargo run -p ace-aac-gen1-conformance --bin prepare-gen1`（15:50 起）、auto-ui `017-chat` release 运行（16:03/16:28）、`p110_a2vue_prepare` example 构建（16:23–16:38）等其它 agent 作业；每次并集启动前均检查占用并在上述记录中列明，未终止他人进程。
 - **门结论**：本计划拥有的实现/验收/规范面在冻结身份上全部通过；未通过的项已逐个归因并具名登记（基线红、环境、车道红、基面红），无未归因的失败。`T-06` 剩余步骤：规范沉淀核对、ff-only 合入、归档、保护式清理与材料删除。
 
-`stage: merge | plan_id: PLAN-1136 | plan_revision: r2 | outcome: pass | delivery_commit: 63988c3ef (gated content a5adba8e2, rebased; 24 个交付文件逐字节相同) | prepared: default+debug-tools manifests | landed: 63988c3ef ff-only on master (no merge commit) | canonical_verified: 4 个 docs/specs 目标已落 master | archived: pending | cleaned: pending | gates: default-union 6 PASS/7 FAIL(all attributed), debug-tools 6 PASS/4 FAIL(attributed) | new_case_timing: <=10 s isolated (1.26-3.12 s) | a2r_probe: environment/lane red, D-1136-04 | next: land`
+`stage: merge | plan_id: PLAN-1136 | plan_revision: r2 | outcome: pass | delivery_commit: 63988c3ef (gated content a5adba8e2, rebased; 24 个交付文件逐字节相同) | prepared: default+debug-tools manifests | landed: 63988c3ef ff-only on master (no merge commit) | canonical_verified: 4 个 docs/specs 目标已落 master | archived: docs/plans/archive/1136-...md (sha256 83abfbf1d8ea046c) | cleaned: worktrees+branch+group+scope removed, registry refreshed | gates: default-union 6 PASS/7 FAIL(all attributed), debug-tools 6 PASS/4 FAIL(attributed) | new_case_timing: <=10 s isolated (1.26-3.12 s) | a2r_probe: environment/lane red, D-1136-04 | next: land`
 
 
 ## 10. 待澄清事项
