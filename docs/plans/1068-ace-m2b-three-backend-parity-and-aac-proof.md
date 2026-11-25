@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `e3b20652e` 整数文本展示复用 `TEXT_DISPLAY`，按实参宽度选择原生 ABI。正式 Gen1 产出的纯文本及集合工件都在独立 AV 和 Windows PE 返回 42，边界涵盖 `u64::MAX` 与 `i64::MIN`。Windows `aac1050_mir` 57/57（81.58 s）、`semantic_conformance` 73/73（98.92 s）、`ace-aac-bridge` 8/8。完整 `ace-native` 首跑为 325 通过、5 失败、19 跳过。以父提交 `a0ecd4e04` 重跑复现相同 5 失败：两个构造路径多一次文本克隆，一个 HP01 字段落点应为 `StrView`，两个 Token 构造路径报 `verify.double-move`。失败和跳过仍分列。首跑及基线结果 SHA-256 分别是 `b39323746997d117b157b808e14d0991ac9893bdbb0160e66038e7f2d94ecaad` 与 `9392a599cdaba86f8065549b237fb86a8895259b05a5ca1eadb7e6715159252d`，材料在 1054 的 `integer-display-fixed-native-r1/`、`integer-display-native-baseline-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `a0ecd4e04` 的真实 Gen1 产出 72 模块编译入口 3,475,718 B ABC 并通过独立解码，AV 验证首次实测到 G2 `VerifyMemory`（`d14851`，31,163,040 B > 16,777,216 B），1051 拒 16 个宿主导入。86 模块启动入口继续经真实 1051 并以独立归约相同的 Windows PE 退出。原样 `std/json.at` 逻辑非专项 AV 和 Windows PE 都返回 42，完整动态 JSON CL 仍具名待交。证据和精确身份见 PLAN-1054 §9。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `905572e25`、`f14260489`、`a0ecd4e04` 分别去除 MIR 降级、验证、ABC 编码的整表重复扫描，保留参数求值、语句、块内指令与逐函数槽编号顺序。对真实 72 模块编译入口，专项诊断见降级和 verify 分别成功，定位 ABC 编码把合计 79,316 个槽误作单函数资源的拒绝。编码按 AV 已冻结逐函数 65,536 与模块头合计 65,536 计，保持 4 MiB 工件限额；当前 MIR 56/56、语义 73/73，原样 `std/list` 的 ABC 逐字节一致并由独立 AV 返回 42。正式同源整树双入口复跑进行中，证据见 PLAN-1054 §9。
