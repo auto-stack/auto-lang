@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `d0e1c2e0e` 将入口模块的单个顶层表达式生成独立 HIR 返回块，函数末尾表达式复用定型器选定的末尾节点。检查显式 `main` 与顶层入口冲突及末尾返回类型错误。合成脚本的旧版文本 HIR 经描述符重新准入。原样调用语料 9 条经独立 AV 和实备 Gen1→Windows PE 同值匹配，实备代码工件与独立 AV 所验 ABC 逐字节一致。Windows `aac1050_mir` 60/60（82.22 s）、`semantic_conformance` 73/73（110.37 s），日志 SHA-256 `9e4a0ddf97eeb2b20852ee0a7b1e622c770f67610ddc55fa4e82de968a4db312`。材料在 1054 的 `gen1-script-entry-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `6f30d5d38` 向运行真实 PE 的 1054 worker 提供进程内资源日志开关。用同一源、ABC、COFF 和静态库，文本、集合对照均退出 42，默认 stderr 29/568 字节，关闭资源诊断后两者为 0 字节。U64 除零仍退出 70 并回传 `MN-COLL-TRAP code=31`。旧默认路径的 3 个真实对象/生命周期 hosted 负控均通过，日志 SHA-256 `0d9a27ee9e36a1a21a815abf7f92828c38737e4c8892828dd583d90e04d0d5b8`。使用更新静态库重跑 1054 全量 AV 判据，5 条 stderr 先前不符的原案全部通过。材料在 1054 的 `gen1-cl-full-oracles-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `f1f31a4ec` 将 `.parse_u64()` 的借用/持有文本接回同一发布 stdlib 解析源码。纯 Auto 编译器对标准函数来源做语义绑定，保留真实调用、不产生孤立闭包值。实备 Gen1 产物通过原生及 AV，超范围、非法数字和额外实参负控保留。`aac1050_mir` 59/59（68.57 s）、`semantic_conformance` 73/73（86.70 s）、`ace-aac-gen1` 11/11（4.942 s，1 项既有跳过）。Gen1 结果 SHA-256 `23e948fc4fb54579af200dd5b39cfe76510290c0873cf6f6685dfa93633b5de2`，材料在 1054 的 `aac-stdlib-u64-method-r1/`。
