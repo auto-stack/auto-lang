@@ -24,6 +24,8 @@ mod plan1132_text_scan;
 mod plan1139_list_assembly_join;
 #[path = "cases/plan1139_char_at_view_bounds.rs"]
 mod plan1139_char_at_view_bounds;
+#[path = "cases/plan1139_json_long_text_scale.rs"]
+mod plan1139_json_long_text_scale;
 #[path = "cases/plan1131_public_types.rs"]
 mod plan1131_public_types;
 #[path = "cases/plan1131_multi_module.rs"]

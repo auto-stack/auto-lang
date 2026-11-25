@@ -1993,6 +1993,102 @@ fn __json_indent(depth int) Str {
     return out
 }
 
+// PLAN-1139 T-04（D-1132-JSON-LONG-TEXT-COST）：`json.at` 的 `json_escape`
+// 逐标量累加 `out = out + s.slice(i, i + 1)`，每个 `+` 按已拼字节计费，所以
+// 一个 n 标量字符串要 ~½·字节·n 步（混合文本实测 1.1·n²：4096→1900 万步，
+// 默认 100 万预算下几千字符即耗尽）。普通 Auto 面改走下面三件：
+//   * `__json_quote`：先扫一遍判断是否需要转义；不需要时只做两次拼接
+//     （`"\"" + value + "\""`），线性完成——这是绝大多数文本的路径；
+//   * 需要转义时把「无需转义的片段」和「转义片段」收进 `List<Str>`，再按
+//     相邻两两折叠（`__json_join_pieces`），代价是 O(字节 · log 片段数)，
+//     不再逐标量重拷累加器；
+//   * 转义片段本身复用 `json.at` 的同一张表（引号/反斜杠/\n/\r/\t/小于 32
+//     走 `\u00xx`），字节结果与旧路径逐字节相同。
+// `json_str`（json.at）保持原样：AGE/plain 面只用 json.at，公共语义不变。
+fn __json_quote(value Str) Str {
+    let n = value.len()
+    var needs = false
+    var i = 0
+    for i < n {
+        let cp = value.char_at(i).to_codepoint()
+        if cp == 34 || cp == 92 || cp < 32 {
+            needs = true
+        }
+        i = i + 1
+    }
+    let q Str = "\""
+    if needs {
+        return q + __json_escape_pieces(value) + q
+    }
+    return q + value + q
+}
+
+fn __json_escape_pieces(value Str) Str {
+    var pieces = List<Str>.new()
+    let n = value.len()
+    var run = 0
+    var i = 0
+    for i < n {
+        let cp = value.char_at(i).to_codepoint()
+        if cp == 34 || cp == 92 || cp < 32 {
+            if i > run {
+                pieces.push(value.slice(run, i).clone())
+            }
+            pieces.push(__json_escape_token(cp))
+            run = i + 1
+        }
+        i = i + 1
+    }
+    if i > run {
+        pieces.push(value.slice(run, i).clone())
+    }
+    return __json_join_pieces(pieces)
+}
+
+fn __json_escape_token(code int) Str {
+    if code == 34 {
+        return "\\\""
+    }
+    if code == 92 {
+        return "\\\\"
+    }
+    if code == 10 {
+        return "\\n"
+    }
+    if code == 13 {
+        return "\\r"
+    }
+    if code == 9 {
+        return "\\t"
+    }
+    let prefix Str = "\\u00"
+    let high = code / 16
+    return prefix + json_digit(high) + json_hex_low(code - high * 16)
+}
+
+// 相邻两两折叠：每层拼接的字节量约等于总长，层数 = log2(片段数)。
+fn __json_join_pieces(pieces List<Str>) Str {
+    var k = pieces.len()
+    if k == 0 {
+        return ""
+    }
+    for k > 1 {
+        var w = 0
+        var r = 0
+        for r + 1 < k {
+            pieces.set(w, pieces.get(r).clone() + pieces.get(r + 1).clone())
+            w = w + 1
+            r = r + 2
+        }
+        if r < k {
+            pieces.set(w, pieces.get(r).clone())
+            w = w + 1
+        }
+        k = w
+    }
+    return pieces.get(0).clone()
+}
+
 fn __json_scalar_str(
     node int,
     tags List<int>,
@@ -2021,7 +2117,7 @@ fn __json_scalar_str(
         }
         return __json_f64_str(fvals.get(node))
     }
-    return json_str(svals.get(node).clone())
+    return __json_quote(svals.get(node).clone())
 }
 
 fn __json_serialize(
@@ -2079,9 +2175,9 @@ fn __json_serialize(
             }
             if tags.get(node) == 5 {
                 if pretty {
-                    out = out + json_str(kvals.get(child).clone()) + ": "
+                    out = out + __json_quote(kvals.get(child).clone()) + ": "
                 } else {
-                    out = out + json_str(kvals.get(child).clone()) + ":"
+                    out = out + __json_quote(kvals.get(child).clone()) + ":"
                 }
             }
             stk_child.set(top, next_sibling.get(child))
@@ -2126,3 +2222,4 @@ pub fn __std_json_f64_str(x f64) Str {
 pub fn __std_json_f32_str(x f32) Str {
     return __json_f64_str(x.as(f64))
 }
+

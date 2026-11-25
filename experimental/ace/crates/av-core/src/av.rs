@@ -3445,6 +3445,41 @@ fn resolve_view_bytes<V: ModuleView>(
     }
 }
 
+/// PLAN-1139 T-04: a text operand's storage WITHOUT the per-instruction copy.
+/// `resolve_view_bytes` materialises a `Vec<u8>` of the whole storage for
+/// every operand, so each concat/owned projection copied both operands on the
+/// host while charging only the joined width — that is why `parse_strict`'s
+/// wall clock grew faster than its step count (D-1132-JSON-LONG-TEXT-COST).
+/// The bytes are borrowed through the operand value itself: an owned `Str`
+/// and a `Static` view borrow their own payload, and a share-backed view
+/// borrows the `Rc` handle it already holds (the same handle
+/// `resolve_share_view` would re-clone).
+fn resolve_view_storage(
+    val: &Value,
+) -> Result<(&[u8], crate::contract::StrView), ExecOutcome> {
+    match val {
+        Value::Str(h) => {
+            let view = crate::contract::StrView {
+                src: crate::contract::StrViewSrc::Share(h.clone()),
+                start: 0,
+                end: h.scan().scalar_len(h.bytes()).unwrap_or(0) as u32,
+            };
+            Ok((h.bytes(), view))
+        }
+        Value::StrView(view) => {
+            let bytes = match &view.src {
+                crate::contract::StrViewSrc::Static { buf } => &buf[..],
+                crate::contract::StrViewSrc::Share(h) => h.bytes(),
+            };
+            Ok((bytes, view.clone()))
+        }
+        other => Err(ExecOutcome::Infra(format!(
+            "str operand holds {} (admission violation)",
+            other.type_name()
+        ))),
+    }
+}
+
 /// PLAN-1132: a scalar-indexed text operand, borrowed in place — the
 /// storage bytes, the storage's reusable scan state and the view's scalar
 /// range. An owned Str is its own full-length view. No copy, no per-read
@@ -6922,16 +6957,16 @@ fn dispatch_with_host<V: ModuleView>(
                             fr.slots[*rhs as usize].clone(),
                         )
                     };
-                    let (lb, ls) = match resolve_view_bytes(v, func_idx, &lv) {
+                    let (lb, ls) = match resolve_view_storage(&lv) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
-                    let (rb, rs) = match resolve_view_bytes(v, func_idx, &rv_) {
+                    let (rb, rs) = match resolve_view_storage(&rv_) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
-                    let l = project_bytes(&lb, &ls);
-                    let r = project_bytes(&rb, &rs);
+                    let l = project_bytes(lb, &ls);
+                    let r = project_bytes(rb, &rs);
                     let mut joined = Vec::with_capacity(l.len() + r.len());
                     joined.extend_from_slice(l);
                     joined.extend_from_slice(r);
@@ -6958,11 +6993,11 @@ fn dispatch_with_host<V: ModuleView>(
                         let fr = st.frames.last().expect("frame present");
                         fr.slots[*view as usize].clone()
                     };
-                    let (bytes, sv) = match resolve_view_bytes(v, func_idx, &vv) {
+                    let (bytes, sv) = match resolve_view_storage(&vv) {
                         Ok(x) => x,
                         Err(out) => return Some(out),
                     };
-                    let projected = project_bytes(&bytes, &sv).to_vec();
+                    let projected = project_bytes(bytes, &sv).to_vec();
                     let deep = std::mem::size_of::<Value>() + projected.len();
                     if let Err(out) = owned_alloc_precheck(st, deep, *dst as usize, limits) {
                         return Some(out);
