@@ -1,0 +1,36 @@
+// PLAN-1099（T-02）混合 Showcase 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `showcases/ui-2d-3d/src/pair.at`
+// （sha256 9fd8703610cfb4837a6becaf9a0645f6e6ce36bf9dca146efb43da8fcf529456）。
+//
+// 迁移面：
+//   * `model { var show = true }` → `show int = 1`（AGE model 无 var 形；bool
+//     文字槽在原例只显示 true/false，迁移取 int 1/0 与 `1 - show` 翻转同值域）；
+//   * `on { .Toggle -> {…} }` → 指令形 `on Toggle {…}`；
+//   * 具名文本叶 → `text "show" {}`；
+//   * `if .show { Dial a {…} }` **条件挂卸**：前置门支持 view-if 结构承载，
+//     但 AV 平铺文本观察入口对含条件的包 fail-closed 具名拒（m2-age §3），
+//     故主夹具不含条件；条件面由 `fixtures_plan1099/gate/` 负控夹具证明
+//     `source.age.view-conditional` 具名拒（分支选择真值仍归消费车道，pending）；
+//   * `Dial a { start: 0, step: 1 }` 的**实例参数**：AGE 包面 node 参数在现
+//     切片未开（`node Dial(start int)` 被拒），两实例取同一定义默认值，
+//     实例隔离按同一初值 + 定向派发 2:1 观察（参数化差异 pending）。
+use dial: Dial
+
+node Pair {
+    model {
+        show int = 1
+    }
+    on Toggle {
+        show = 1 - show
+    }
+    view {
+        row {
+            button "显隐"
+            text "show" {}
+            Dial a {
+            }
+            Dial b {
+            }
+        }
+    }
+}

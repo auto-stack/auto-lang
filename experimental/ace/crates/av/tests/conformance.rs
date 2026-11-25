@@ -308,6 +308,8 @@ mod plan979_age_component_cpu;
 mod plan979_age_h0_cpu;
 #[path = "cases/plan980_state_face.rs"]
 mod plan980_state_face;
+#[path = "cases/plan1099_mixed_showcase_av.rs"]
+mod plan1099_mixed_showcase_av;
 #[path = "cases/plan981_age_package_av.rs"]
 mod plan981_age_package_av;
 #[path = "cases/plan118_join.rs"]

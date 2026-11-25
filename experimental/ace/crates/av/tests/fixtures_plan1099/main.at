@@ -1,0 +1,93 @@
+// PLAN-1099（T-02）混合 Showcase 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `showcases/ui-2d-3d/src/main.at`
+// （sha256 832e4e331188e492228d21e5251920ef570c553f6875a5fb1072cc87c27eb437）。
+//
+// 迁移面（逐行映射见 `tests/fixtures_plan1099/manifest.json`）：
+//   * 054 内嵌区域（`view-2d layer2d` / `view-3d layer3d` 写在 `view` 树内）
+//     受检前门无 region 概念 → 同一 node 的三个**直属出口**（view / view-2d /
+//     view-3d）；区域身份/挂载代次/输入路由不在本源可表达范围（pending）。
+//   * 054 `model { var x = 0 }` → AGE `x int = 0`（类型化 model）；
+//   * 054 `on { Life.Start -> {…} }` 块形 → AGE 指令形 `on Life.Start {…}`；
+//   * 054 未声明消息（`.Inc`/`.Pick2` …）→ AGE 指令形事件（host 定向派发）；
+//   * 054 具名文本叶 `text count_text { text: .count }` → `text "count" {}`；
+//   * 054 场景词表（`x/y/w/h/r`、`translation`、`color`）→ AGE 冻结词表
+//     （`position`/`size`/`diameter`；颜色资源化 pending）：数值取原声明处的
+//     **静态基线**（mover x=0.0 = 原 .off2 初值；orbit y=60、r=8 → diameter=16）；
+//   * 054 按钮 `button inc { text/onclick }` → AGE 按钮字面形（**view 事件绑定
+//     在当前 AV 场景切片未开**：`onclick:` 具名 unsupported，pending）；
+//   * 动态场景绑定（`x: .off2`）在 AV 场景切片未开（`source.age.scene-value`），
+//     场景行取静态基线；业务状态变化仍由 model/文本/事件观察。
+use pair: Pair
+
+node Showcase {
+    model {
+        count int = 0
+        clicks int = 0
+        off2 int = 0
+        off3 int = 0
+        ticks int = 0
+    }
+    on Life.Start {
+        count = 0
+        clicks = 0
+        off2 = 0
+        off3 = 0
+        ticks = 0
+    }
+    on Life.Tick {
+        ticks = ticks + 1
+    }
+    on Inc {
+        count = count + 1
+        off2 = off2 + 8
+        off3 = off3 + 2
+    }
+    on Reset {
+        count = 0
+        clicks = 0
+        off2 = 0
+        off3 = 0
+        ticks = 0
+    }
+    on Pick2 {
+        clicks = clicks + 1
+        off2 = off2 + 4
+    }
+    on Pick3 {
+        clicks = clicks + 1
+        off3 = off3 + 1
+    }
+    view {
+        column {
+            text "count" {}
+            text "clicks" {}
+            row {
+                button "推进"
+                button "复位"
+            }
+            Pair pair {
+            }
+        }
+    }
+    view-2d {
+        shape2d mover {
+            kind: quad
+            position: (0.0, 20.0)
+            size: (24.0, 24.0)
+        }
+        shape2d orbit {
+            kind: circle
+            x: 0.0
+            y: 60.0
+            diameter: 16.0
+        }
+    }
+    view-3d {
+        cylinder3d spin {
+            position: (0.0, 0.0, 0.0)
+        }
+        cylinder3d anchor {
+            position: (2.0, 0.0, 0.0)
+        }
+    }
+}

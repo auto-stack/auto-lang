@@ -1,0 +1,52 @@
+// PLAN-1099（T-02）混合 Showcase 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `showcases/ui-2d-3d/src/dial.at`
+// （sha256 780655e6952bb19f5b2a36f003f6a25543f5a44d2258c9965ea225a517bd445c）。
+//
+// 迁移面：
+//   * `node Dial(start: int, step: int)` 的 **node 参数**在 AGE 包面现切片未开
+//     （`node Dial(start int)` 被拒）→ 参数降为 model 默认值（value=0、step=1）；
+//     原例 a/b 的 (start 0/step 1) 与 (start 10/step 2) 参数化差异 pending；
+//   * 054 内嵌区域 `view-2d dial { width/height/onclick + needle/hub }` → 本 node
+//     的 `view-2d` 直属出口（区域宽高/点击路由属 region 面，pending）；
+//   * `needle x: .value` 动态绑定（pending）→ 静态基线 x=0（原 value 初值）；
+//     `hub r: 6` → `diameter: 12`（r → diameter=2r）；
+//   * `text name { text: .label }` / `text value { text: .value }` → AGE 括号属性形；
+//   * `button bump { text: "加", onclick: .Bump }` → 字面按钮（onclick 绑定 pending）；
+//   * `msg { Bump Pick }` 在 AGE 需显式声明（未声明消息具名拒），保留同名变体。
+node Dial {
+    model {
+        value int = 0
+        step int = 1
+        label str = "旋钮"
+    }
+    msg {
+        Bump,
+        Pick
+    }
+    on Bump {
+        value = value + step
+    }
+    on Pick {
+        value = value + 1
+    }
+    view {
+        column {
+            text "旋钮" {}
+            text "value" {}
+            button "加"
+        }
+    }
+    view-2d {
+        shape2d needle {
+            kind: quad
+            position: (0.0, 30.0)
+            size: (16.0, 16.0)
+        }
+        shape2d hub {
+            kind: circle
+            x: 100.0
+            y: 40.0
+            diameter: 12.0
+        }
+    }
+}
