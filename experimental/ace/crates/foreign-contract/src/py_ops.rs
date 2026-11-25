@@ -36,13 +36,24 @@ pub const PY_CONTRACT_LOGICAL: &str = "rust/py";
 /// Content version of the frozen table (bumped only with a semantic change).
 /// v2 (PLAN-1129): `py_call`, `py_getitem` and `py_binop` carry typed float
 /// values (`p967.frame/2`), so their argument domain widened.
-pub const PY_CONTRACT_CONTENT_VERSION: &str = "p1107-py-ops-v2";
+/// v3 (PLAN-1137): `py_binop` speaks `p967.frame/3`, the two-slot numeric
+/// protocol entry (a Python object is admitted on either side), so its
+/// interface identity changed.
+pub const PY_CONTRACT_CONTENT_VERSION: &str = "p1107-py-ops-v3";
 
 /// The wire frame versions a declaration may name (see [`PyOpDecl::frame`]).
 pub const PY_FRAME_V1: &str = "p967.frame/1";
 /// The typed-value superset: adds the float tags `d` (f64) and `f` (f32),
 /// each carrying its exact bit pattern; in it text is text.
 pub const PY_FRAME_V2: &str = "p967.frame/2";
+/// PLAN-1137: the value vocabulary of [`PY_FRAME_V2`] with NO receiver —
+/// `py_binop` alone speaks it. A `/3` frame carries the left and the right
+/// operand as positionals 0 and 1 in source order and the op word as the
+/// `op` kwarg; the provider hands them to the CPython numeric protocol in
+/// that order. It is a new wire version on purpose: an older admission and
+/// an older provider shim refuse the header by name instead of reading a
+/// receiver-less frame as the retired left-object dunder call.
+pub const PY_FRAME_V3: &str = "p967.frame/3";
 
 /// One frozen Python op declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,8 +67,10 @@ pub struct PyOpDecl {
     /// The newest wire frame version the op's single view-text parameter
     /// carries (it also accepts every older one). An op that receives user
     /// VALUES names [`PY_FRAME_V2`]: typed floats cross by their bit
-    /// pattern and a text payload is always text. Bookkeeping and extraction
-    /// ops only ever receive [`PY_FRAME_V1`] frames.
+    /// pattern and a text payload is always text. `py_binop` names
+    /// [`PY_FRAME_V3`] (PLAN-1137) and still decodes `/1` and `/2` frames
+    /// for older artifacts. Bookkeeping and extraction ops only ever receive
+    /// [`PY_FRAME_V1`] frames.
     pub frame: &'static str,
 }
 
@@ -93,11 +106,20 @@ const fn v2(
     op(name, symbol, error, PY_FRAME_V2)
 }
 
+/// The two-slot numeric protocol entry (PLAN-1137).
+const fn v3(
+    name: &'static str,
+    symbol: &'static str,
+    error: Option<(i32, &'static str)>,
+) -> PyOpDecl {
+    op(name, symbol, error, PY_FRAME_V3)
+}
+
 /// The 17 frozen provider ops (PLAN-1026 §4). Order is the declaration order.
 pub const PY_OPS: &[PyOpDecl] = &[
     v1("py_admission", "py_admission_v1", Some((-100, "py.init"))),
     v1("py_alive", "py_alive_v1", None),
-    v2("py_binop", "py_binop_v1", Some((-104, "py.binop"))),
+    v3("py_binop", "py_binop_v1", Some((-104, "py.binop"))),
     v2("py_call", "py_call_v1", Some((-103, "py.call"))),
     v1("py_error_class", "py_error_class_v1", None),
     v1("py_error_stage", "py_error_stage_v1", None),
@@ -287,17 +309,24 @@ mod tests {
     fn exactly_the_value_carrying_ops_speak_the_typed_frame() {
         // PLAN-1129: the three ops that receive user values declare the
         // typed superset; everything else stays on the frozen v1 frames.
+        // PLAN-1137: py_binop moved on to the two-slot /3 entry, so two
+        // ops are left on /2.
         let typed: Vec<&str> = PY_OPS
             .iter()
             .filter(|o| o.frame == PY_FRAME_V2)
             .map(|o| o.name)
             .collect();
-        let mut want = vec!["py_binop", "py_call", "py_getitem"];
+        let mut want = vec!["py_call", "py_getitem"];
         want.sort_unstable();
         assert_eq!(typed, want);
+        assert_eq!(
+            PY_OPS.iter().find(|o| o.name == "py_binop").unwrap().frame,
+            PY_FRAME_V3,
+            "py_binop alone speaks the two-slot numeric protocol frame"
+        );
         for o in PY_OPS {
             assert!(
-                o.frame == PY_FRAME_V1 || o.frame == PY_FRAME_V2,
+                o.frame == PY_FRAME_V1 || o.frame == PY_FRAME_V2 || o.frame == PY_FRAME_V3,
                 "{} names an unknown frame version",
                 o.name
             );

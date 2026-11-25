@@ -266,9 +266,41 @@ A2PY 上的按名拒绝（`a2x.unsupported-type`）由 `ace-a2x-python` 的
 
 `python-operators`：`gradient` 是用户 PyTorch 梯度示例（`relu(x1 * x2 + 1.0)`、
 `backward()`，输出 `7`、`3`、`2`），AV 与 A2PY 共用；`python-object-on-the-right`
-保 Python 对象只在右侧的 v1 具名拒绝。
+（`1.0 + x1`）在本计划交付时保 Python 对象只在右侧的 v1 具名拒绝，PLAN-1137 起以同一份源码
+转为反向成功见证（输出 `3`，AV 与 A2PY 共用，参考 `right_ref.py`），见下文。
 
 [独立参考](../../../crates/auto-lang/test/cases/ace-m2/python-1136/README.md)：
-`tensor_ref.py` 为纯算术，`gradient_ref.py` 直接调用 CPU PyTorch（用户 site，解释器用
-`-P -B`）。AV 视图的 stage 名 `parse`/`resolve` 对应 worker 的 `text`/`bind`。
+`tensor_ref.py` 为纯算术，`gradient_ref.py` 与 `right_ref.py` 直接调用 CPU PyTorch
+（用户 site，解释器用 `-P -B`）。AV 视图的 stage 名 `parse`/`resolve` 对应 worker 的
+`text`/`bind`。
 来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。
+
+## Python 反向算术语料（PLAN-1137）
+
+[python-reflected-arithmetic.case.ad](../../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad)
+是 Python 对象在 `+ - * /` 任一侧的分派矩阵作者文件，由 `language.suite.ad` 引用，共十七个
+Case，分两组：
+
+- **torch 组**（`torch-both-sides`、`torch-runtime-left-values`）：带 `av-language-parity`
+  标签与 `### Probe a2py`，由 `case-av-language-parity` 与 `case-a2py-language-parity` 运行。
+  同一张量在右、在左各写一遍四种运算符，再加运行时 `int`/`f32`/`f64` 左值。
+- **分派组**（十五个 Case）：依赖确定性模块
+  [pyops_1137.py](../../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)
+  （小型类与事件表）。两个语料运行器都无法把模块放进导入路径，所以这些 Case **具名不入选**
+  ——不带 `av-language-parity` 标签、没有 `### Probe a2py`。它们的 `### Probe av` 是
+  **lane 中立的 oracle**：`stdout`、`error-kind`、`error-span` 在 AV 与 A2PY 上必须相同，
+  `error-type` 是 Python 类名。由 `ace-abi` 的 `py_binop_1137`（AV 普通语言入口）与
+  `ace-a2x-python` 的 `py_binop_1137`（生成的原生程序）在同一份作者源上执行（A2PY 侧以
+  SHA-256 钉住源码）。
+
+每个分派 Case 打印各运算的结果（浮点）和随后的事件表；一个正向方法用一条算术规则从自身
+值作答，其反向孪生方法用另一条规则，所以结果本身就指认了运行的方法。未捕获的四个 Case
+各带半开 UTF-8 字节范围，其中 `shifted-positions` 是 `uncaught-type-error` 加一行非 ASCII
+前缀注释：所有偏移随之移动，位移前的范围必然使检查失败。
+
+[夹具与参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1137/README.md)：
+`reflected_ref.py` 是手写的中缀表达式参考（`python -I -B reflected_ref.py <case>`），数值行与
+lane 逐值对照、事件行逐字对照；`torch_ref.py` 直接调用 CPU PyTorch（`-P -B`）。冻结环境：
+Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
+
+来源见 [PLAN-1137](../../plans/1137-ace-python-reflected-arithmetic.md)。

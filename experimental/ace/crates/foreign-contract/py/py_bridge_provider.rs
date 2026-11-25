@@ -12,7 +12,10 @@
 //! (three 21/21/22-bit decimal words) and becomes one Python `float` (an
 //! `f32` is widened exactly); text is text. A version-1 frame keeps the 1026
 //! compile-time `F:` float-literal text decoding, selected by the frame's
-//! version only. Display text
+//! version only. `py_binop` also speaks the receiver-less `p967.frame/3`
+//! (PLAN-1137): its two positionals go to the CPython numeric protocol in
+//! source order, so reflection, subclass priority, `NotImplemented` and the
+//! final `TypeError` are the interpreter's. Display text
 //! crosses word-wise (4 ASCII bytes per i32 lane, cap 256). v1 supported
 //! boundary: one serial session per process, GIL-enabled CPython 3.14,
 //! trusted host.
@@ -340,15 +343,8 @@ pub fn py_getitem(frame: &F0Frame) -> Option<i32> {
     })
 }
 
-// auto-ffi fn py_binop symbol=py.binop.v1 form=fallible errors=py.binop:-104 frame=p967.frame/2
+// auto-ffi fn py_binop symbol=py.binop.v1 form=fallible errors=py.binop:-104 frame=p967.frame/3
 pub fn py_binop(frame: &F0Frame) -> Option<i32> {
-    let token = match &frame.receiver {
-        F0Val::Opaque(o) => *o,
-        _ => {
-            record_domain(CLASS_DOMAIN, "py.binop: receiver token required");
-            return None;
-        }
-    };
     let op = frame
         .kwargs
         .iter()
@@ -357,6 +353,19 @@ pub fn py_binop(frame: &F0Frame) -> Option<i32> {
             F0Val::Text(t) => Some(t.clone()),
             _ => None,
         })?;
+    if frame.version >= 3 {
+        return py_binop_protocol(frame, &op);
+    }
+    // Versions 1 and 2 (older artifacts): the receiver's own dunder method,
+    // kept as the frozen 1026 behaviour. It does NOT reflect, and a
+    // `NotImplemented` return is held as the result.
+    let token = match &frame.receiver {
+        F0Val::Opaque(o) => *o,
+        _ => {
+            record_domain(CLASS_DOMAIN, "py.binop: receiver token required");
+            return None;
+        }
+    };
     let dunder = match op.as_str() {
         "add" => "__add__",
         "sub" => "__sub__",
@@ -377,6 +386,74 @@ pub fn py_binop(frame: &F0Frame) -> Option<i32> {
         let arg = to_python(py, operand, legacy)?;
         let result = method.call1((arg.bind(py),))?;
         Ok(store(py, result) as i32)
+    })
+}
+
+/// PLAN-1137: the `p967.frame/3` two-slot entry. The frame has no receiver;
+/// positionals 0 and 1 are the left and the right operand in SOURCE order
+/// and the `op` word names the operator. Both values cross (an object by its
+/// token, every other admitted class by value) and go to the CPython numeric
+/// protocol in that order, so the interpreter — not this bridge — selects
+/// `__add__` or `__radd__`, gives a right operand's subclass its reflected
+/// method first, consumes `NotImplemented` itself and raises the real
+/// `TypeError` when every candidate refuses. A method that raises propagates
+/// its own exception; nothing here reflects on a user exception. Subtraction
+/// and division are handed over unreversed. `to_python` materializes both
+/// operands inside this call — a non-object value as a fresh object, an
+/// object as a new strong reference to the registry's object — and neither
+/// operand gets a token; both references drop when the call returns. The
+/// result is the only value stored.
+fn py_binop_protocol(frame: &F0Frame, op: &str) -> Option<i32> {
+    match op {
+        "add" | "sub" | "mul" | "truediv" => {}
+        _ => {
+            record_domain(
+                CLASS_DOMAIN,
+                "py.binop: unsupported op (v3: add/sub/mul/truediv)",
+            );
+            return None;
+        }
+    }
+    if !matches!(frame.receiver, F0Val::None) || frame.positionals.len() != 2 {
+        record_domain(
+            CLASS_DOMAIN,
+            "py.binop: a /3 frame carries an empty receiver and exactly two positionals",
+        );
+        return None;
+    }
+    let (lhs, rhs) = match frame.positionals.as_slice() {
+        [lhs, rhs] => (lhs, rhs),
+        _ => unreachable!("the frame carries exactly two positionals"),
+    };
+    let legacy = false;
+    run_guarded(|py| {
+        let lhs = to_python(py, lhs, legacy)?;
+        let rhs = to_python(py, rhs, legacy)?;
+        let (lhs, rhs) = (lhs.bind(py).clone(), rhs.bind(py).clone());
+        // The CPython numeric protocol, unreversed: each call is the native
+        // infix expression `lhs op rhs` (reflection, subclass priority and
+        // `NotImplemented` are resolved inside it). A NULL return means an
+        // exception is pending — the method's own, or the interpreter's
+        // final `TypeError`.
+        let raw = match op {
+            "add" => unsafe { pyo3::ffi::PyNumber_Add(lhs.as_ptr(), rhs.as_ptr()) },
+            "sub" => unsafe { pyo3::ffi::PyNumber_Subtract(lhs.as_ptr(), rhs.as_ptr()) },
+            "mul" => unsafe { pyo3::ffi::PyNumber_Multiply(lhs.as_ptr(), rhs.as_ptr()) },
+            "truediv" => unsafe { pyo3::ffi::PyNumber_TrueDivide(lhs.as_ptr(), rhs.as_ptr()) },
+            _ => unreachable!("the op word was checked"),
+        };
+        // SAFETY: `raw` is either NULL (an exception is pending — restored
+        // below, or named when CPython left none) or a fresh strong
+        // reference the call owns and hands over exactly once.
+        let result = unsafe { Bound::from_owned_ptr_or_opt(py, raw) };
+        match result {
+            Some(result) => Ok(store(py, result) as i32),
+            None => Err(PyErr::take(py).unwrap_or_else(|| {
+                pyo3::exceptions::PyRuntimeError::new_err(
+                    "py.binop: the numeric protocol failed without an exception",
+                )
+            })),
+        }
     })
 }
 

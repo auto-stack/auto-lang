@@ -4,7 +4,8 @@
 //! declares operator methods lowers to ordinary Python methods called by the
 //! shared binding; a Python object on the left of an operator is Python's own
 //! infix expression, so PyTorch computes the gradient; a Python object on the
-//! right only is refused before lowering. Every run is compared with the
+//! right only was refused before lowering by this plan and is admitted since
+//! PLAN-1137 (the same input runs). Every run is compared with the
 //! corpus oracle and with the independent native-Python reference.
 //!
 //! The A2PY target does not admit a `float` field in a record type yet: the
@@ -71,7 +72,7 @@ fn text(bytes: &[u8]) -> String {
 /// instead of the full isolation of `-I`.
 fn reference(script: &str, case: Option<&str>) -> String {
     let mut command = Command::new(declared_python());
-    let flags: [&str; 2] = if script == "gradient_ref.py" {
+    let flags: [&str; 2] = if script == "gradient_ref.py" || script == "right_ref.py" {
         ["-P", "-B"]
     } else {
         ["-I", "-B"]
@@ -285,29 +286,35 @@ fn native_python_torch_gradient() {
 }
 
 /// V-04: the native overloads change nothing for a Python object on the
-/// right — the named v1 refusal stays, before any lowering.
+/// V-04: the right-object case was the named v1 refusal of this plan on the
+/// A2PY lane too. PLAN-1137 admitted it: the SAME author source lowers and
+/// the generated program prints PyTorch's `3` (`1.0 + x1` through the
+/// reflected `__radd__`), equal to the corpus oracle and to the independent
+/// reference.
 #[test]
-fn refuses_a_python_object_on_the_right_before_lowering() {
+fn a_python_object_on_the_right_is_the_reflected_success_witness() {
     let (source, a2py) = case_of(PYTHON, "python-object-on-the-right");
-    assert!(!a2py.contains("exit: 0"), "{a2py}");
-    let diags = if source.contains("use.py") {
-        let contract = py_declaration_contract().expect("declaration contract");
-        let caps = vec![SOURCE_CAP.to_string(), RESOURCE_CAP.to_string()];
-        ace_core::source::compile_language_source_with_foreign(source, "main.as", &caps, &contract)
-            .expect_err("a Python object on the right is refused")
-    } else {
-        unreachable!("the case imports torch")
-    };
-    let diag = diags
-        .iter()
-        .find(|d| d.code == "source.py-domain")
-        .unwrap_or_else(|| panic!("the named v1 refusal: {diags:?}"));
+    assert!(a2py.contains("exit: 0"), "{a2py}");
     assert!(
-        diag.message
-            .contains("a Python object is only admitted on the LEFT of an operator (v1)"),
-        "{diag:?}"
+        source.contains("var r = 1.0 + x1"),
+        "the PLAN-1136 rejection input is kept verbatim"
     );
-    assert_eq!(&source[diag.span.start..diag.span.end], "1.0 + x1");
+    let stdout = run_source("right", source);
+    assert_eq!(
+        stdout.trim_end_matches('\n'),
+        fence(a2py, "text").trim_end_matches('\n'),
+        "A2PY oracle"
+    );
+    let expected: Vec<f64> = reference("right_ref.py", None)
+        .lines()
+        .map(|line| line.trim().parse().expect("the reference prints numbers"))
+        .collect();
+    let printed: Vec<f64> = stdout
+        .lines()
+        .filter(|line| *line != "value:0")
+        .map(|line| line.trim().parse().expect("the program prints numbers"))
+        .collect();
+    assert_eq!(printed, expected, "the independent reference");
 }
 
 /// The shared binding reaches Python as ordinary methods: one definition per

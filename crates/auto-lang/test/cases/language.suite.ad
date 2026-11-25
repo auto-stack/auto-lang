@@ -33,6 +33,7 @@ suite { schema: "autolang.suite/2", id: "language", include: [
   "language/script/python-float-args.case.ad",
   "language/script/python-operators.case.ad",
   "language/script/python-mixed.case.ad",
+  "language/script/python-reflected-arithmetic.case.ad",
   "language/composition/ordinary-projects.case.ad",
   "language/composition/control-effects.case.ad",
   "language/functions/source-change.case.ad",

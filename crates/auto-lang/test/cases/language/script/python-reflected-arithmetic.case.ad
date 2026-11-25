@@ -1,0 +1,849 @@
+# Python reflected arithmetic
+
+A Python object is admitted on EITHER side of `+ - * /` when at least one
+operand is a Python object (PLAN-1137). Both operands cross in source order
+and the CPython numeric protocol picks the method: a right operand's real
+subclass is offered its reflected method first, `NotImplemented` falls
+through to the next candidate, and a method that raises propagates its own
+exception. Subtraction and division keep their direction.
+
+Two groups share this file:
+
+* **torch cases** (`av-language-parity`, both probes) — run by
+  `case-av-language-parity` and `case-a2py-language-parity`.
+* **dispatch cases** (an `### Probe av` oracle only) — need the deterministic
+  module `ace-m2/python-1137/pyops_1137.py`, which neither corpus runner puts
+  on an import path. The lane tests `ace-abi` `py_binop_1137.rs` and
+  `ace-a2x-python` `py_binop_1137.rs` run the SAME author source on both lanes
+  (AV imports the module through `PYTHONPATH`; the generated A2PY program gets
+  a copy beside its entry) and compare both with the probe oracle and with the
+  independent reference `ace-m2/python-1137/reflected_ref.py`. For these cases
+  the probe oracle is lane-neutral: stdout, error kind and error span must be
+  identical on AV and A2PY, and `error-type` names the Python class.
+
+A dispatch case prints each operation's result (a float) and then the
+recorded method events. A forward method answers `L.*`, `B.*`; a refused
+forward method records `<class>.*?`; a reflected method records `<class>.r*`.
+
+## Case: torch-both-sides
+id: "py.reflected.1137.torch-both-sides"
+tags: ["av-language-parity", "plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py torch: tensor
+
+fn main() int {
+    var t = tensor(2.0)
+    var a = 8.0 - t
+    var b = t - 8.0
+    var c = 8.0 / t
+    var d = t / 8.0
+    var e = 8.0 + t
+    var f = 8.0 * t
+    print(a.item().to(float))
+    print(b.item().to(float))
+    print(c.item().to(float))
+    print(d.item().to(float))
+    print(e.item().to(float))
+    print(f.item().to(float))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+6
+-6
+4
+0.25
+10
+16
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+6
+-6
+4
+0.25
+10
+16
+value:0
+```
+
+### Notes
+
+V-01: `8.0 - t = 6`, `t - 8.0 = -6`, `8.0 / t = 4`, `t / 8.0 = 0.25`,
+`8.0 + t = 10`, `8.0 * t = 16` — PyTorch's own numbers for the left-object
+and the right-object spelling of each operator. Swapping the operands, or
+turning true division into floor division, changes `c`, `d` or the sign of
+`a`/`b`.
+
+## Case: torch-runtime-left-values
+id: "py.reflected.1137.torch-runtime-left-values"
+tags: ["av-language-parity", "plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py torch: tensor
+
+fn left_int() int {
+    return 8
+}
+
+fn left_f32() f32 {
+    return 8.0f
+}
+
+fn left_f64() f64 {
+    return 8.0d
+}
+
+fn main() int {
+    var t = tensor(2.0)
+    var a = left_int() - t
+    var b = left_f32() / t
+    var c = left_f64() * t
+    print(a.item().to(float))
+    print(b.item().to(float))
+    print(c.item().to(float))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+6
+4
+16
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+6
+4
+16
+value:0
+```
+
+### Notes
+
+V-01: the left operand is a RUNTIME `int`, `f32` and `f64` value (a function
+result, not a literal), each crossing with its exact value: `8 - t = 6`,
+`8.0f / t = 4`, `8.0d * t = 16`.
+
+## Case: unrelated-forward
+id: "py.reflected.1137.unrelated-forward"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Left, Right, reset, events
+
+fn main() int {
+    reset()
+    var a = Left(5)
+    var b = Right(7)
+    var r1 = a + b
+    var r2 = a - b
+    var r3 = a * b
+    var r4 = a / b
+    print(r1.to(float))
+    print(r2.to(float))
+    print(r3.to(float))
+    print(r4.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+105
+-95
+10
+2.5
+L.add L.sub L.mul L.div
+```
+
+### Notes
+
+V-02: the left operand's forward method succeeds for unrelated types; no
+reflected method of the right operand runs.
+
+## Case: reflect-after-refusal
+id: "py.reflected.1137.reflect-after-refusal"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same, Right, reset, events
+
+fn main() int {
+    reset()
+    var a = Same(5)
+    var b = Right(7)
+    var r1 = a + b
+    var r2 = a - b
+    var r3 = a * b
+    var r4 = a / b
+    print(r1.to(float))
+    print(r2.to(float))
+    print(r3.to(float))
+    print(r4.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+207
+-193
+21
+1.75
+E.add? R.radd E.sub? R.rsub E.mul? R.rmul E.div? R.rdiv
+```
+
+### Notes
+
+V-02: the left operand returns `NotImplemented` and the right operand's
+reflected method takes over — `NotImplemented` is never the result.
+
+## Case: subclass-reflected
+id: "py.reflected.1137.subclass-reflected"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Right, Sub, reset, events
+
+fn main() int {
+    reset()
+    var a = Right(5)
+    var b = Sub(7)
+    var r1 = a + b
+    var r2 = a - b
+    var r3 = a * b
+    var r4 = a / b
+    print(r1.to(float))
+    print(r2.to(float))
+    print(r3.to(float))
+    print(r4.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+307
+-293
+35
+0.875
+S.radd S.rsub S.rmul S.rdiv
+```
+
+### Notes
+
+V-02: the right operand is a real subclass of the left operand's type and
+overrides the reflected method, so its reflected method runs FIRST and
+succeeds; the left forward method never runs.
+
+## Case: subclass-reflected-refuses
+id: "py.reflected.1137.subclass-reflected-refuses"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Base, Kid, reset, events
+
+fn main() int {
+    reset()
+    var a = Base(5)
+    var b = Kid(7)
+    var r1 = a + b
+    var r2 = a - b
+    var r3 = a * b
+    var r4 = a / b
+    print(r1.to(float))
+    print(r2.to(float))
+    print(r3.to(float))
+    print(r4.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+15
+-5
+35
+0.15625
+K.radd? B.add K.rsub? B.sub K.rmul? B.mul K.rdiv? B.div
+```
+
+### Notes
+
+V-02: the subclass reflected method runs first, refuses, and only then does
+the left forward method run — with no second reflection.
+
+## Case: same-type-refuses
+id: "py.reflected.1137.same-type-refuses"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same, reset, events
+
+fn main() int {
+    reset()
+    var a = Same(5)
+    var b = Same(7)
+    try {
+        var r = a - b
+        print("no-error")
+    } catch e { print("caught") }
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+caught
+E.sub?
+```
+
+### Notes
+
+V-02/V-03: one type whose forward method refuses and whose reflected method
+would succeed — Python does NOT reflect between two instances of the same
+type, so the real `TypeError` is raised and caught once.
+
+## Case: both-refuse
+id: "py.reflected.1137.both-refuse"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same, Left, reset, events
+
+fn main() int {
+    reset()
+    var a = Same(5)
+    var b = Left(7)
+    try {
+        var r = a - b
+        print("no-error")
+    } catch e { print("caught") }
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+caught
+E.sub?
+```
+
+### Notes
+
+V-03: the left method refuses and the right operand has no reflected method:
+the fallback is exhausted and Python's `TypeError` is caught once.
+
+## Case: method-raises
+id: "py.reflected.1137.method-raises"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Boom, Left, reset, events
+
+fn main() int {
+    reset()
+    var a = Boom(5)
+    var b = Left(7)
+    try {
+        var r = a - b
+        print("no-error")
+    } catch e { print("caught") }
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+caught
+X.sub!
+```
+
+### Notes
+
+V-03: a method that RAISES propagates its own `ValueError`; it is not a
+`NotImplemented`, so nothing is reflected (the right operand's methods never
+run) and it is caught once.
+
+## Case: uncaught-type-error
+id: "py.reflected.1137.uncaught-type-error"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same
+
+fn main() int {
+    var a = Same(5)
+    var b = Same(7)
+    var r = a - b
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+stage: "run"
+code: "lang.error"
+message-contains: "PyException TypeError"
+error-kind: "python.3"
+error-type: "TypeError"
+error-span: "93..98"
+
+### Notes
+
+V-03: the exhausted fallback is the real, uncaught `TypeError` (`python.3`)
+at the failing expression `a - b`.
+
+## Case: uncaught-method-raise
+id: "py.reflected.1137.uncaught-method-raise"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Boom, Left
+
+fn main() int {
+    var a = Boom(5)
+    var b = Left(7)
+    var r = a - b
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+stage: "run"
+code: "lang.error"
+message-contains: "PyException ValueError"
+error-kind: "python.5"
+error-type: "ValueError"
+error-span: "99..104"
+
+### Notes
+
+V-03: the method's own uncaught `ValueError` (`python.5`) at `a - b`.
+
+## Case: nested-left-fails-first
+id: "py.reflected.1137.nested-left-fails-first"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same, Left, make, reset, events
+
+fn main() int {
+    reset()
+    var outer = (Same(5) - Same(7)) + make("right", 1)
+    print("no-error")
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+stage: "run"
+code: "lang.error"
+message-contains: "PyException TypeError"
+error-kind: "python.3"
+error-type: "TypeError"
+error-span: "97..114"
+
+### Notes
+
+V-03/V-04: the nested LEFT expression fails first; the report names the inner
+`Same(5) - Same(7)` (not the outer `+`), and the right operand's creator
+never runs — observable on the caught twin `left-failure-skips-right`.
+
+## Case: left-failure-skips-right
+id: "py.reflected.1137.left-failure-skips-right"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Same, make, reset, events
+
+fn main() int {
+    reset()
+    try {
+        var r = (Same(5) - Same(7)) + make("right", 1)
+        print("no-error")
+    } catch e { print("caught") }
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+caught
+E.sub?
+```
+
+### Notes
+
+V-04: the left operand fails, so the right operand's creator (`make:right`)
+and the outer operation never run.
+
+## Case: evaluation-order-sub
+id: "py.reflected.1137.evaluation-order-sub"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: make, reset, events
+
+fn main() int {
+    reset()
+    var r = make("left", 5) - make("right", 7)
+    print(r.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+-95
+make:left make:right L.sub
+```
+
+### Notes
+
+V-04 (subtraction): both operands are Python objects created by a Python
+function; each creator runs exactly once, left then right, and the operation
+method runs once after both.
+
+## Case: evaluation-order-div
+id: "py.reflected.1137.evaluation-order-div"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: make, reset, events
+
+fn main() int {
+    reset()
+    var r = make("left", 8) / make("right", 7)
+    print(r.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+4
+make:left make:right L.div
+```
+
+### Notes
+
+V-04 (division): the same single-evaluation order for `/`.
+
+## Case: runtime-left-values
+id: "py.reflected.1137.runtime-left-values"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Right, reset, events
+
+fn left_int() int {
+    return 8
+}
+
+fn left_f32() f32 {
+    return 8.0f
+}
+
+fn left_f64() f64 {
+    return 8.0d
+}
+
+fn main() int {
+    reset()
+    var b = Right(2)
+    var r1 = left_int() - b
+    var r2 = left_f32() / b
+    var r3 = left_f64() * b
+    print(r1.to(float))
+    print(r2.to(float))
+    print(r3.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+-198
+0.5
+6
+R.rsub R.rdiv R.rmul
+```
+
+### Notes
+
+V-01: a RUNTIME `int`, `f32` and `f64` on the left of a Python object; the
+right operand's reflected method computes from its own value (`2 - 200`,
+`2 / 4`, `2 * 3`), so the result proves the left value crossed intact and in
+the left slot.
+
+## Case: shifted-positions
+id: "py.reflected.1137.shifted-positions"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+// 位移：非 ASCII 前缀把后面每个表达式的字节位置推后。
+use.py pyops_1137: Same
+
+fn main() int {
+    var a = Same(5)
+    var b = Same(7)
+    var r = a - b
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+stage: "run"
+code: "lang.error"
+message-contains: "PyException TypeError"
+error-kind: "python.3"
+error-type: "TypeError"
+error-span: "170..175"
+
+### Notes
+
+V-03: the unmodified `uncaught-type-error` program behind a non-ASCII first
+line. Every byte offset moves by the length of that line; the report must name
+the shifted half-open UTF-8 range, so the pre-shift span fails this check.

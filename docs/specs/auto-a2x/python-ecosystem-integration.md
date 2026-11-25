@@ -22,7 +22,8 @@ main.at (use.py …)
   `py_str_word`、`py_admission`、`py_alive`、`py_release`、`py_session_close`、
   `py_error_class`、`py_error_stage`。
 - **声明单一来源**：`ace-foreign-contract::py_ops`（中立契约，review id
-  `p1107/py-language-contract/1`，content `p1107-py-ops-v2`——PLAN-1129 起带浮点实参事实，错误码
+  `p1107/py-language-contract/1`，content `p1107-py-ops-v3`——PLAN-1129 起带浮点实参事实，
+  PLAN-1137 起 `py_binop` 声明无接收者的两槽帧 `p967.frame/3`；错误码
   −100..−111），
   A2PY 只消费该表，不依赖 PyO3/provider 源码；AV provider 声明与中立契约由 abi 一致性
   测试钉住（`py_ops_1107`）。
@@ -204,3 +205,30 @@ AV 从其装配的 CPython 解析同组包。环境配法见
 
 两端执行同一份 [混合程序用例](../../../crates/auto-lang/test/cases/language/script/python-mixed.case.ad)。
 绑定负例由 AV Case 和 A2PY worker conformance 分别核对，A2PY 另校验源字节区间和拒绝时无发射产物。
+
+## Python 反向算术（PLAN-1137，已交并实测）
+
+- **共享操作事实**：Python 对象在 `+ - * /` 的任一侧都受检准入。共享前端只识别 Python
+  运算域并编排操作数，不决定方法。每个运算是一条 `PyOpFact::BinOp`：`Receiver` 是**左**
+  操作数，`Positional(0)` 是**右**操作数，不论各自的值类；每个操作数带自己的类别、源范围和
+  字面量值（仅字面量）。左值先于右值，各求值一次。
+- **A2PY 发射**：目标从同一条事实发射原生中缀协议 `a2x_py_binop("<op>", lhs, rhs)`，由
+  `a2x_py_op(<start>, <end>, …)` 携带运算自身的源码字节范围。操作数顺序不交换，减法与真
+  除法不改写，不发射 dunder 名，也不解码 AV 线路文本（`p967.frame`、`__py_chunk_*`）。
+- **分派矩阵**（实测，与 AV 及手写 Python 逐值一致）：左正向成功时无反向事件；左返回
+  `NotImplemented` 时右的反向方法接手；右是左类型的真实子类且覆盖反向方法时其反向方法先
+  运行；子类反向方法拒绝后才运行左正向方法，且没有第二次反射；同一类型的两个实例之间不
+  反射，由 Python 报 `TypeError`；方法抛出的异常原样传播，不触发反射；Auto 标量在左侧时
+  直接调右对象的反向方法。
+- **异常与范围**：沿 §6 的映射。未捕获时进程非零退出，观测给出原类名与 `python.<N>`
+  （`TypeError`=3、`ValueError`=5），`start..end` 是实际失败表达式的半开 UTF-8 字节区间，
+  嵌套左表达式先失败时取内层；已捕获时 `handled` 为 1。同一份源码在 AV 与 A2PY 上的分类和
+  范围相同。
+- **夹具导入**：分派矩阵导入确定性模块 `pyops_1137`。生成程序以 `-I -B` 运行，`PYTHONPATH`
+  不生效；lane 测试把模块复制到生成入口旁，运行时已把入口目录放进 `sys.path`。
+- **对照**：语料 `python-reflected-arithmetic.case.ad` 的十七个 Case 由 `ace-a2x-python` 的
+  `py_binop_1137` 逐个执行，作者源以 SHA-256 钉住，输出同时对照语料 oracle 与独立参考
+  `reflected_ref.py`/`torch_ref.py`；torch 两例另由 `case-a2py-language-parity` 运行。
+- **已知边界**：文本操作数的既有约束不变（拼接表达式须先绑定局部变量）。
+
+来源见 [PLAN-1137](../../plans/1137-ace-python-reflected-arithmetic.md)。

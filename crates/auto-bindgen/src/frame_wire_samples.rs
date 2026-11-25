@@ -30,6 +30,8 @@ pub enum Verdict {
 
 pub const V1: &str = "p967.frame/1\n";
 pub const V2: &str = "p967.frame/2\n";
+/// PLAN-1137: the receiver-less two-slot version (`py_binop` only).
+pub const V3: &str = "p967.frame/3\n";
 
 const NOT_TRIPLE: &str = "typed float payload is not `<w2> <w1> <w0>`";
 const NOT_DECIMAL: &str = "typed float word is not a decimal";
@@ -229,14 +231,34 @@ pub fn hand_written() -> Vec<(String, Verdict)> {
     add(v2("r n 5\nabc\n\np 0\nk 0\n"), Rejected); // nil with a payload
     add(v2("r x 1\n1\np 0\nk 0\n"), Rejected); // unknown tag
     add(v2("r n 0\n\np 9\nk 0\n"), Rejected); // count over the frame cap
+    add(
+        "p967.frame/4\nr n 0\n\np 0\nk 0\n".to_string(),
+        Reject("bad magic/version header"),
+    );
+    // ---- PLAN-1137: version 3 is the typed vocabulary; the two slots ride
+    // the positionals and the op word a kwarg (the receiver stays empty).
+    add(
+        format!(
+            "{V3}{}",
+            "r n 0\n\np 2\no 1\n7\no 1\n9\nk 1\n2\nopt 3\nsub\n"
+        ),
+        Accept,
+    );
+    add(
+        format!("{V3}{}", positional("d", "2097151 2097151 4194303")),
+        Accept,
+    );
+    add(format!("{V3}{}", positional("f", "0 512 0")), Accept);
+    add(format!("{V3}{}", positional("t", "F:2.5")), Accept);
+    add(
+        format!("{V3}{}", positional("d", "2097152 0 0")),
+        Reject("typed float word is out of range"),
+    );
+    add(format!("{V3}{}", positional("x", "1\n1")), Rejected); // unknown tag
     add(v2("r n 0\n\np 1\nd 40\nabc\nk 0\n"), Rejected); // declared length not met
     add(v2("r n 0\n\np 0\nk 0\ngarbage"), Rejected); // trailing bytes
     add(v2("r n 0\n\np 1\nd +5\n0 0 0\nk 0\n"), Reject("bad length")); // `+` is no length
     add(v2("r f 40\n0 0 0\np 0\nk 0\n"), Rejected); // payload not LF-terminated
-    add(
-        "p967.frame/3\nr n 0\n\np 0\nk 0\n".to_string(),
-        Reject("bad magic/version header"),
-    );
     add(
         "nope\nr n 0\np 0\nk 0\n".to_string(),
         Reject("bad magic/version header"),

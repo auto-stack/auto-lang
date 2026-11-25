@@ -330,16 +330,21 @@ pub const FRAME_MAX_KWARGS: usize = 8;
 pub const FRAME_MAX_TEXT: usize = 4096;
 pub const FRAME_MAX_NAME: usize = 64;
 
-/// The two wire headers of the tag frame, in version order.
-pub const FRAME_HEADERS: [&[u8]; 2] = [b"p967.frame/1\n", b"p967.frame/2\n"];
+/// The three wire headers of the tag frame, in version order.
+pub const FRAME_HEADERS: [&[u8]; 3] = [b"p967.frame/1\n", b"p967.frame/2\n", b"p967.frame/3\n"];
 
-/// Whether `tag` belongs to `version` of the tag-frame vocabulary.
+/// Whether `tag` belongs to `version` of the tag-frame vocabulary (the typed
+/// float tags ride `/2` and its `/3` superset).
 fn frame_tag_ok(tag: u8, version: u8) -> bool {
-    matches!(tag, b'n' | b'i' | b'b' | b't' | b'o') || (version == 2 && matches!(tag, b'd' | b'f'))
+    matches!(tag, b'n' | b'i' | b'b' | b't' | b'o') || (version >= 2 && matches!(tag, b'd' | b'f'))
 }
 
-/// Strictly parse and validate a `p967.frame/1` or `p967.frame/2` wire
-/// frame. Guest-supplied tags/lengths are never trusted: every structural
+/// Strictly parse and validate a `p967.frame/1`, `/2` or `/3` wire frame.
+///
+/// PLAN-1137: `p967.frame/3` is the `/2` vocabulary with NO receiver — only
+/// `py_binop` speaks it (left and right operand as positionals 0 and 1, the
+/// op word as the `op` kwarg; see the provider source). It is a new wire
+/// version so that an older admission or provider shim refuses it by name. Guest-supplied tags/lengths are never trusted: every structural
 /// violation is `Err` with a stable reason (the caller rejects with
 /// `foreign.frame` BEFORE dispatch — callee_count stays unchanged). The
 /// parse is CURSOR-driven: headers are ASCII lines; payloads are read
@@ -542,13 +547,14 @@ fn check_tag_value(tag: u8, payload: &[u8], version: u8) -> Result<(), &'static 
         b'b' if payload == b"0" || payload == b"1" => Ok(()),
         b'b' => Err("tag b payload must be 0 or 1"),
         b't' => Ok(()), // any bytes, capped by take_value
-        // PLAN-1129: typed floats exist in version 2 only.
-        b'd' if version == 2 => check_float_words(payload).map(|_| ()),
+        // PLAN-1129: typed floats exist from version 2 on (`/2`, and the
+        // receiver-less `/3` that shares its vocabulary).
+        b'd' if version >= 2 => check_float_words(payload).map(|_| ()),
         // An f32 is its 32-bit pattern alone: the upper 32 bits of the
         // 64-bit pattern must be zero, so one f32 has exactly one encoding
         // (review R-05). A payload that sets them is a named rejection,
         // never silently truncated.
-        b'f' if version == 2 => check_float_words(payload).and_then(|bits| {
+        b'f' if version >= 2 => check_float_words(payload).and_then(|bits| {
             if bits >> 32 == 0 {
                 Ok(())
             } else {
@@ -2710,6 +2716,24 @@ mod frame_wire_1129_tests {
 
     const V1: &str = "p967.frame/1\n";
     const V2: &str = "p967.frame/2\n";
+    const V3: &str = "p967.frame/3\n";
+
+    /// PLAN-1137: `/3` is the `/2` vocabulary over a receiver-less frame.
+    #[test]
+    fn version_three_admits_the_two_slot_protocol_frame() {
+        ok(V3, "r n 0\n\np 2\no 1\n7\no 1\n9\nk 1\n2\nopt 3\nsub\n");
+        ok(
+            V3,
+            "r n 0\n\np 2\nd 5\n0 0 0\nf 5\n0 0 0\nk 1\n2\nopt 3\nsub\n",
+        );
+        ok(V3, &positional("t", "F:2.5"));
+        bad(V3, &positional("x", "1\n1"), "unknown tag");
+        bad(
+            V3,
+            &positional("d", "2097152 0 0"),
+            "typed float word is out of range",
+        );
+    }
 
     fn ok(version: &str, body: &str) {
         assert_eq!(
@@ -2847,7 +2871,7 @@ mod frame_wire_1129_tests {
 
     #[test]
     fn an_unknown_wire_version_is_rejected_before_its_body() {
-        for header in ["p967.frame/3\n", "p967.frame/12\n", "p967.frame/\n", ""] {
+        for header in ["p967.frame/4\n", "p967.frame/12\n", "p967.frame/\n", ""] {
             bad(header, "r n 0\n\np 0\nk 0\n", "bad magic/version header");
         }
     }

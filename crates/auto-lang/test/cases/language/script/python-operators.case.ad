@@ -1,10 +1,13 @@
 # Python object arithmetic
 
-The AV and A2PY run checks share each case's Auto source. A Python object on
-the left of `+ - * /` keeps its delivered path: the left operand's dunder is
-called and PyTorch computes the gradient. A Python object on the right only
-stays the named v1 rejection (PLAN-1137 owns the reflected path). The
-independent native-Python reference lives in `ace-m2/python-1136/gradient_ref.py`.
+The AV and A2PY run checks share each case's Auto source. A Python object
+on the left of `+ - * /` keeps its result: PyTorch computes the gradient
+through the shared binding. A Python object on the right only (`1.0 + x1`)
+was the named v1 rejection while PLAN-1136 was delivered; PLAN-1137 admitted
+it — the same input is now the reflected-success witness (`1.0 + x1 = 3.0`).
+The reflected and `NotImplemented` matrix lives in
+`python-reflected-arithmetic.case.ad`. The independent native-Python
+reference lives in `ace-m2/python-1136/gradient_ref.py`.
 
 ## Case: gradient
 id: "py.operators.1136.gradient"
@@ -66,7 +69,7 @@ value:0
 
 ## Case: python-object-on-the-right
 id: "py.operators.1136.python-object-on-the-right"
-tags: ["av-language-parity", "plan-1136"]
+tags: ["av-language-parity", "plan-1136", "plan-1137"]
 entry-mode: "program"
 
 ### Auto
@@ -89,6 +92,32 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "py" }
-stage: "resolve"
-code: "source.py-domain"
-message-contains: "a Python object is only admitted on the LEFT of an operator (v1)"
+exit: 0
+
+#### stdout
+
+```text
+3
+```
+
+### Probe a2py
+recipe: "ac-a2py/hir-stdlib-run-v1"
+profile: "python-script"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+exit: 0
+
+#### stdout
+compare: "lf"
+
+```text
+3
+value:0
+```
+
+### Notes
+
+PLAN-1136 V-04 kept this input as the right-object rejection; PLAN-1137
+turns the SAME author source into the reflected-success witness: `1.0 + x1`
+reaches CPython's numeric protocol, which calls `x1.__radd__`, and prints
+`3`.

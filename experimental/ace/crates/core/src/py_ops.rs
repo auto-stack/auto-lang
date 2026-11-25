@@ -92,7 +92,10 @@ pub enum PyOpKind {
     /// Index read with a single key or a constructed slice.
     GetItem,
     /// Arithmetic on a Python object; `member` carries the frozen op word
-    /// (`add`/`sub`/`mul`/`truediv`).
+    /// (`add`/`sub`/`mul`/`truediv`). A Python object is admitted on either
+    /// side (PLAN-1137): the fact's `Receiver` is the LEFT operand and
+    /// `Positional(0)` the RIGHT one, whatever their value classes, and the
+    /// Python numeric protocol — not the resolver — selects the method.
     BinOp,
     /// `.to(float)` / `.to(double)` extraction.
     ToFloat,

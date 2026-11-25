@@ -83,3 +83,5 @@ mod wide_bridge;
 mod f0_t16_mix07;
 #[path = "cases/operator_methods_1136.rs"]
 mod operator_methods_1136;
+#[path = "cases/py_binop_1137.rs"]
+mod py_binop_1137;

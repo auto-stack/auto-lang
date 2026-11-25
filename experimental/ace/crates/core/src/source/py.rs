@@ -99,6 +99,13 @@ pub const FRAME_V1_HEADER: &str = "p967.frame/1\n";
 /// bits from the top) and a text payload is always text (no `F:` literal
 /// decoding).
 pub const FRAME_V2_HEADER: &str = "p967.frame/2\n";
+/// The `p967.frame/3` wire header (PLAN-1137): the binary operation alone
+/// speaks it. It is the `/2` vocabulary with NO receiver — an empty `r n 0`
+/// line, then the left and the right operand as positionals 0 and 1 in
+/// source order, then the `op` word as the one kwarg. A Python object is
+/// admitted on either side, so the frame cannot name a receiver: the
+/// provider hands both slots to the CPython numeric protocol unreversed.
+pub const FRAME_V3_HEADER: &str = "p967.frame/3\n";
 
 /// The AV-lane primitive the frozen float helper calls for a float's sign
 /// bit; the lowering emits it inline. The resolver admits the name only

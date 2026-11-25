@@ -232,7 +232,10 @@ fn p1129_t02_typed_frames_carry_exact_floats_and_text_stays_text() {
     let env = &f0.admitted;
 
     for f in &f0.build.manifest.functions {
-        let want = if VALUE_CARRYING.contains(&f.rust_name.as_str()) {
+        // PLAN-1137: py_binop moved on to the receiver-less `/3` superset.
+        let want = if f.rust_name == "py_binop" {
+            "p967.frame/3"
+        } else if VALUE_CARRYING.contains(&f.rust_name.as_str()) {
             "p967.frame/2"
         } else {
             "p967.frame/1"
@@ -579,7 +582,8 @@ fn p1129_t02_typed_frames_carry_exact_floats_and_text_stays_text() {
         "every malformed frame was rejected with dispatch=0"
     );
     // a header of no admitted version is reported as unknown, never as `/1`
-    let out = call_op(t, env, "py_call", "p967.frame/3\nr n 0\np 0\nk 0\n");
+    // (PLAN-1137 made `/3` an admitted version, so the probe uses `/4`)
+    let out = call_op(t, env, "py_call", "p967.frame/4\nr n 0\np 0\nk 0\n");
     let ExecOutcome::Infra(message) = &out else {
         panic!("an unknown wire version is the named pre-dispatch rejection: {out:?}")
     };
@@ -960,8 +964,9 @@ fn p1129_t02_neutral_frames_match_the_live_provider() {
             .unwrap_or_else(|| panic!("the live provider lacks `{}`", decl.name));
         assert_eq!(live.frame.as_deref(), Some(decl.frame), "{}", decl.name);
     }
+    // PLAN-1137 bumped the content version with py_binop's /3 entry.
     assert_eq!(
         ace_foreign_contract::py_ops::PY_CONTRACT_CONTENT_VERSION,
-        "p1107-py-ops-v2"
+        "p1107-py-ops-v3"
     );
 }

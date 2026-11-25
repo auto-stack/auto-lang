@@ -2,9 +2,10 @@
 //! language entry of the real Python session.
 //!
 //! Each case reads its author source from the shared corpus. A Python object
-//! on the left of `+ - * /` keeps its delivered path: the left operand's
-//! dunder is called and PyTorch computes the gradient. A Python object on the
-//! right only stays the named v1 rejection.
+//! on the left of `+ - * /` keeps its result: PyTorch computes the gradient
+//! through the shared binding. The right-object case was the named v1
+//! rejection of this plan; PLAN-1137 admitted it, and the same input is the
+//! reflected-success witness (see `py_binop_1137.rs` for the matrix).
 #![cfg(windows)]
 
 use ace_av_core::av::ExecLimits;
@@ -30,13 +31,6 @@ fn corpus_case(name: &str) -> (&'static str, &'static str) {
     let source = fence(case, "auto");
     let (_, av) = case.split_once("### Probe av\n").expect("AV probe");
     (source, av)
-}
-
-fn field<'a>(probe: &'a str, key: &str) -> Option<&'a str> {
-    probe
-        .lines()
-        .find_map(|line| line.strip_prefix(key).map(|rest| rest.trim()))
-        .map(|value| value.trim_matches('"'))
 }
 
 fn run_language(source: &str) -> Result<ace_abi::py_session::PyRun, String> {
@@ -75,20 +69,25 @@ fn p1136_av_python_gradient() {
     );
 }
 
-/// V-04: the native overloads change nothing for a Python object on the
-/// right — the named v1 refusal stays, with no output.
+/// V-04: the same `1.0 + x1` that PLAN-1136 kept as its right-object
+/// rejection is the reflected-success witness since PLAN-1137 — the input is
+/// unchanged, CPython's numeric protocol calls `x1.__radd__`, and the run
+/// prints `3`.
 #[test]
 fn p1136_av_python_object_on_the_right() {
     let (source, av) = corpus_case("python-object-on-the-right");
-    let code = field(av, "code:").expect("the refusal names its code");
-    let message = field(av, "message-contains:").expect("the refusal names its text");
-    let Err(error) = run_language(source) else {
-        panic!("a Python object on the right must be refused");
-    };
-    assert!(error.contains(code), "{code}: {error}");
-    assert!(error.contains(message), "{message:?}: {error}");
     assert!(
-        !error.contains("source.operator"),
-        "the native binding stays out of it: {error}"
+        source.contains("var r = 1.0 + x1"),
+        "the PLAN-1136 rejection input is kept verbatim"
+    );
+    assert!(
+        !av.contains("stage: \"resolve\""),
+        "the case is no longer a resolve-stage refusal: {av}"
+    );
+    let run = run_language(source).unwrap_or_else(|e| panic!("{e}"));
+    assert!(run.success_i32().is_some(), "{:?}", run.outcome);
+    assert_eq!(
+        run.stdout_text().lines().collect::<Vec<&str>>(),
+        fence(av, "text").lines().collect::<Vec<&str>>()
     );
 }
