@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02 平台闭包测量 | `platform-inventory-r2` 以实备 Gen0 的现有 assembler/lowering 降同源启动/编译入口，只检查产生的 MIR 声明和直接调用图。启动有 2,164 个单元、直接可达 152 个、无可达的平台调用，编译入口有 1,998 个单元、直接可达 1,400 个，16 个可达平台导入。两者原完整 MIR 各带 56 个已声明 host import。实际可达的编译器平台调用均用 i32 carrier，落在现有 Windows hosted collections shim。ABC 固定 host import 上限 24，保原合同，执行产物按已检查入口提取闭包。此为 Gen0 对照，不充自举结果或 G2 解除。
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-06 canonical TestCase 接线 | `case-aac-gen1-language-parity` 首次准备报 `unmapped probe tool recipe: ac-aac-gen1/native-run-v1`。修在本树 `72151df91`，结合树 `bba6d6b4f`；case-parent 仍从显式 `AAC1053_GEN1_DIR` 验证 worker 准备与 digest。Python 定向选择通过，实际套件准备已越过未映射问题；随后编译器工作树继续变化，固定执行入口拒用旧 prepared manifest。最终结果待冻结修订同源重跑。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-06 第八次整树与标准库切片 | 使用 1068 `9873e8e76` 加原生 `47cb73caf` 对应源码的 `record-clone-gen1-r1`，boot exit 1957214666。当前 `cargo t ace-aac-gen1` 11/11（4.895 s，`run-5ffxch4o/results.json`），新增两例实际 Gen1 ABC→COFF→PE。已启动 `record-clone-gen2-r1`，终态待验。另以同改动的语义驱动编原 Windows 标准库闭包 19 模块、186,400 B，138.861 s。已通过定型，首个 HIR 拒绝 `ERROR hir.unsupported 15 19280..19308` 对应 `std/sysplat_win.at:699 proc_cmdline_w16(reg, 32768)`。驱动进程 0，无 ABC，材料 `record-clone-std-closure-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 原生页读取与文本复制复验 | 原样 `paged.at` 子工程由 `nested-places-gen1-r1` 编出 66,622 B ABC，独立 AV 42（271 步）。固定 ABC、桥和输入，仅重链更正 `PLACE_GET` 引用计数的运行库，原 PE exit 70（`MN-COLL-TRAP code=23`），新 PE exit 42（分配/释放 2/2）。同源真实 Gen1 的文本递归探针独立 AV 42、原 PE exit 70，收窄到原生 `StrToOwned` 将借用 cell 等同标量复制。原生使用真实文本副本后，递归探针和转义子工程的原 ABC 经实际桥重新生成 COFF/PE，均 exit 42（分配/释放 12/12、33/33），两者 `live=0`、`invalid=0`，分页正例继续 42。递归 ABC SHA-256 `9a8e75235d51fed0488ce57c287ea3b15f2d333dabd55db4f1f3aea0d8b7998d`，新桥 `853321e1ccb4e239eba9d865b9b4c4edf7bcad93772c05d000c02238da3e47f5`，运行库 `7a17d304898cf57b592ffaf72c17f197f7b73b86710317e228cb5b2e1c4e07be`。材料 `native-owned-text-fix-r1/`。此处以原 ABC 分离后端行为，未产整树 Gen2。
