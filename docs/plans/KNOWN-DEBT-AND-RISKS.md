@@ -1,3 +1,14 @@
+## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
+
+[python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad)
+的 17 个分派用例依赖确定性模块
+[pyops_1137.py](../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)，两个语料运行器都无法把模块放进
+导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料
+固定为 AV 阶段议题 `AV-ONLY-1078-1096`（owner PLAN-1078），会把这些跳过归到那条议题名下；真实原因是本条。
+用例本身没有欠账：`ace-abi` 的 `py_binop_1137`（AV）与 `ace-a2x-python` 的 `py_binop_1137`（A2PY）在同一份作者源上
+真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器；关闭条件=语料运行器具备夹具导入路径
+（或可声明每用例的导入目录），移除这 17 个 `#ignore` 并由运行器直接运行。
+
 ## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
 
 `std.json` 的解析侧在 1,024 / 2,048 / 4,096 个 16 字节值的文档上步数严格线性（1.31M / 2.61M / 5.22M），但墙钟 0.9 / 3.0 / 11 s，每步墙钟从约 0.7 µs 涨到约 2.1 µs。对照实验把它从 JSON 里摘出去：换数字值（2.70M / 5.41M / 10.82M 步，4.6 / 9.8 / 23.4 s）与数字相同增长；同字节量下「1,024 个 64 字节值」（68.6 KB，3.65 s）比「4,096 个 16 字节值」（77.8 KB，6.88 s）更快，说明主导项是**每个值的解释器开销随存活对象增长**（debug 构建的分配/Rc/arena 工作集效应），不是每字节的 JSON 处理。owner=AV 执行器整体性能线（不是 `std.json` 或某个计划）；关闭条件=定位该增长为具体机制（分配器/arena 账本/缓存行为）并给出可复验的改善，或正式裁定长文档的墙钟口径（本条不改变任何生产预算）。测量见 [PLAN-1139](archive/1139-av-stabilization-and-regression-repair.md) §9 T-04 与 `docs/specs/ace-migration/m2-stdlib-data.md` §5。
@@ -5128,7 +5139,7 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 
 ## D-1129-04 — AV 普通语言入口的 2 秒墙钟含第三方包导入，torch 冷缓存必超（OPEN，2026-11-24 PLAN-1129 复审 r2 观察 R-09）
 
-`torch-lr-computed` 在 torch 冷缓存导入时以 `av.resource.execution-wall` 出错（实测 3055 ms、7770 ms、7960 ms），缓存热后通过。该属性早于本计划，1127 的 torch 用例同样暴露。预算是既有裁定，本计划不改。2026-11-24 修复轮 3 增补：把安静判据放宽到「0 构建/测试进程且 CPU 均值 < 15%」后，3 个安静窗口（CPU 5.2%、13.7%、9.5%）里的重放仍全部越界（2712、3295、8189 ms），安静机器上连跑三次为 7271（冷）、2921、2903 ms；同一轮语料组里 1127 的三个 torch 用例在同一环境下 2308–2861 ms 通过，说明本例的调用量本身就压在 2 秒上，不只是导入冷热。owner=AV 执行预算；关闭条件=预算对导入阶段另有口径，或 owner 明文接受「训练类用例须在空闲且缓存热的环境重放」并写入用例说明，或该用例改到墙钟内（减少训练步数或给语料显式墙钟）。
+`torch-lr-computed` 在 torch 冷缓存导入时以 `av.resource.execution-wall` 出错（实测 3055 ms、7770 ms、7960 ms），缓存热后通过。该属性早于本计划，1127 的 torch 用例同样暴露。预算是既有裁定，本计划不改。2026-11-24 修复轮 3 增补：把安静判据放宽到「0 构建/测试进程且 CPU 均值 < 15%」后，3 个安静窗口（CPU 5.2%、13.7%、9.5%）里的重放仍全部越界（2712、3295、8189 ms），安静机器上连跑三次为 7271（冷）、2921、2903 ms；同一轮语料组里 1127 的三个 torch 用例在同一环境下 2308–2861 ms 通过，说明本例的调用量本身就压在 2 秒上，不只是导入冷热。owner=AV 执行预算；关闭条件=预算对导入阶段另有口径，或 owner 明文接受「训练类用例须在空闲且缓存热的环境重放」并写入用例说明，或该用例改到墙钟内（减少训练步数或给语料显式墙钟）。 2026-11-26 PLAN-1137 merge 增补：范围并入 `py.reflected.1137.torch-both-sides`、`py.reflected.1137.torch-runtime-left-values` 与 1136 的 `py.operators.1136.python-object-on-the-right`——同样只做一次 torch 导入加少量运算；空闲机器串行重放 12 次 2 次 `execution-wall`，全并集负载下偶发 ERROR、空闲并集里通过（约 2.0 s）。
 
 ## D-1129-05 — 浮点字面量不支持指数记法（OPEN，2026-11-24 PLAN-1129 复审 r2 观察，早于本计划）
 

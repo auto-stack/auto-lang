@@ -307,4 +307,4 @@ Case，分两组：
 lane 逐值对照、事件行逐字对照；`torch_ref.py` 直接调用 CPU PyTorch（`-P -B`）。冻结环境：
 Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 
-来源见 [PLAN-1137](../../plans/1137-ace-python-reflected-arithmetic.md)。
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。

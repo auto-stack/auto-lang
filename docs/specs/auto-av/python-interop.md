@@ -360,4 +360,4 @@ PLAN-1136 保留的右侧拒例（`1.0 + x1`）以同一份源码转为反向成
 
 **已知边界**。语料运行器的 torch 例受 2 秒墙钟预算约束（同 PLAN-1129 的 `torch-lr-computed`）。
 
-来源见 [PLAN-1137](../../plans/1137-ace-python-reflected-arithmetic.md)。
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。

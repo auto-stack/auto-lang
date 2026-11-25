@@ -231,4 +231,4 @@ AV 从其装配的 CPython 解析同组包。环境配法见
   `reflected_ref.py`/`torch_ref.py`；torch 两例另由 `case-a2py-language-parity` 运行。
 - **已知边界**：文本操作数的既有约束不变（拼接表达式须先绑定局部变量）。
 
-来源见 [PLAN-1137](../../plans/1137-ace-python-reflected-arithmetic.md)。
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。
