@@ -14,6 +14,11 @@
   `app://auto.demo.counter/`（Counter，应用/示例）、
   `app://auto.demo.clock/`（Clock，应用/示例）、
   `app://auto.demo.todo/`（Todo，应用/待办，原 Gallery 013）。
+- **登记是条件性的**：目录按宿主实际登记构造——默认 `AutoscapeHost::new()`
+  只含 Counter/Clock 两条；Todo 条目在显式 `with_todo_project` 后加入（真窗
+  以 `--todo-project` + `--todo-code-root` 传入原 013 工程）。因此"首批三条"
+  指真窗档；未带工程的启动为两例，打开 `app://auto.demo.todo/` 会按未登记
+  身份具名拒。
 - Todo 登记冻结：发布版本 `1.0.0`；来源修订
   `482f0c2c879055915592bd1b7b99e5f755cb1b8920dc7fc4b8bbfee45d74759a`
   （`pac.at` → `src/front/app.at` → front 模块声明序 → `src/back/{api,db}.at`
@@ -35,7 +40,9 @@
   服务绑定并编译；同一宿主再次切回不重复准备（零额外源读取、零编译）。
 - 实测（Windows x64 debug/incremental，单机）：目录/筛选/预览阶段
   `metrics.loads = 0`、`todo_plan.prepared = false`（真窗档 37 帧）；首次
-  打开准备 1.35 s、装载 1.54 s、挂载 0.11 s，首个真实帧与列表回读约 3.2 s。
+  打开准备 1.35–2.48 s、装载 1.52–1.63 s、挂载 0.06–0.11 s，首个真实帧与列表
+  回读约 3.2–4.4 s（真窗 B、B3、C3 的 `todo.timings`；同一业务在共享机负载下
+  有区间波动，不构成性能承诺）。
 - 会话容量沿用会话层两活上限；超出按 `session.limit` 具名拒并保留已提交页。
   Todo 的服务在首个合法业务请求才初始化（`initializations = 1`），同 Realm
   共享提交；最后 owner 释放后租约/worker/owner 归零（关窗终态见 §资源）。
@@ -77,9 +84,15 @@
 
 - CPU 档：auto-ui `cargo test -p auto-ui-runtime --features ace-bridge
   --test autoscape_native_gallery -- --test-threads=1`（目录/筛选/预览零装载、
-  错修订负控、真实输入与持久重开）；受影响目标 `ase_native_todo`、
+  错修订负控、真实输入与显式根提交、合法快照重开的读取路径；单案 ≤10 s，各
+  单次 Todo 编译）；受影响目标 `ase_native_todo`、
   `autoscape_shell_navigation`、`ase_m0_sessions`、`ase_clock_lifecycle`、
-  `autoscape_autoweb_readonly` 同轮复跑。
+  `autoscape_autoweb_readonly` 同轮复跑。后退/前进与 Clock 切回校时不在本计划
+  新增用例内：导航/历史与时钟代码未改，复用 1118 的
+  `p1118_v03_history_cursor_semantics` 与
+  `p1118_v04_clock_hidden_zero_dispatch_resume_one_sample`（同 HEAD 通过）。
+- Counter 与 Todo 同窗切换、跨进程收藏重开由真窗 B3/C3 覆盖（CPU 档不重复
+  为同一路径付第二次编译成本）。
 - 真窗档：`autoscape_window --todo-project <013 根> --todo-code-root <目录>
   [--todo-data <根>] --evidence <json> --script <tick:动作,…>`；脚本动作含
   `filter`/`tutorial`/`source`/`closepreview`/`baropen`/`favopen`/`press`/`type`；
