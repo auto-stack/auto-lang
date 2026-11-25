@@ -64,7 +64,7 @@ pub struct WidgetProgram {
     outbound: bool,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
-    store: Option<ImportedStore>,
+    store: Vec<ImportedStore>,
 }
 
 pub struct WidgetSession {
@@ -74,8 +74,9 @@ pub struct WidgetSession {
     context_token: Option<String>,
     viewport_width: Cell<i32>,
     http_worker: RefCell<Option<WidgetHttpWorker>>,
-    store: Option<(StoreLayout, Arc<WidgetStoreLease>)>,
-    store_version: Cell<Option<u64>>,
+    /// One lease per Store the root binds, in `use` order.
+    store: Vec<(StoreLayout, Arc<WidgetStoreLease>)>,
+    store_version: RefCell<Option<Vec<u64>>>,
     /// Tests force the queued root-forward path of an HTTP package on a plain fixture.
     queue_root_forwards: Cell<bool>,
 }
@@ -268,7 +269,7 @@ impl WidgetProgram {
         if host_replies.len() != host_messages.len() {
             return Err("a host reply binding has no checked handler".into());
         }
-        let children = (root.imported_store.is_some() || compiled.widget_runtime.iter().any(|runtime| {
+        let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
             runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
                 || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
         }))
@@ -394,7 +395,7 @@ impl WidgetProgram {
             navigation_field: runtime.navigation.then_some(
                 root.fields.len() + usize::from(runtime.outbound) + usize::from(runtime.focus),
             ),
-            store: root.imported_store.clone(),
+            store: root.imported_stores.clone(),
         }))
     }
 
@@ -460,9 +461,9 @@ impl WidgetProgram {
         instance: &str,
     ) -> Result<WidgetSession, String> {
         let mut session = self.link(generation, viewport_width)?;
-        if let Some(store) = &self.store {
+        for store in &self.store {
             let layout = StoreLayout::new(&self.mir, self.model_cell as u32, &store.fields)?;
-            session.store = Some((layout, owner.borrow(instance, store)?));
+            session.store.push((layout, owner.borrow(instance, store)?));
         }
         Ok(session)
     }
@@ -496,8 +497,8 @@ impl WidgetProgram {
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
-            store: None,
-            store_version: Cell::new(None),
+            store: Vec::new(),
+            store_version: RefCell::new(None),
             queue_root_forwards: Cell::new(false),
         })
     }

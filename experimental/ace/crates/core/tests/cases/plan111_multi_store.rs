@@ -1,0 +1,223 @@
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::compile_age_package;
+use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+fn unit(id: &str, source: &str) -> PackageModuleInput {
+    PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: id.into(),
+        source: source.into(),
+        provider: None,
+    }
+}
+
+fn caps() -> Vec<String> {
+    vec![PACKAGES_CAPABILITY.to_string()]
+}
+
+fn compile(
+    units: &[PackageModuleInput],
+) -> Result<
+    ace_core::source::age_package::AgePackageCompilation,
+    Vec<ace_core::atom_text::Diagnostic>,
+> {
+    compile_age_package(units, "app::main", LegacyWidgetAlias::Accept, &caps())
+}
+
+fn text(diagnostics: &[ace_core::atom_text::Diagnostic]) -> String {
+    diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.code, d.message))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+/// The shape of 023-realworld: two Stores, each declaring `Init`, one of them
+/// reading the other's field by Store name.
+const AUTH_STORE: &str = "store AuthStore {\n\
+    \x20   model { var me str = \"\"\n        var token str = \"\" }\n\
+    \x20   msg { Init, Login(str) }\n\
+    \x20   on {\n\
+    \x20       .Init -> { .token = .token }\n\
+    \x20       .Login(name str) -> { .me = name }\n\
+    \x20   }\n\
+}\n";
+
+const FEED_STORE: &str = "use auth_store: AuthStore\n\
+store FeedStore {\n\
+    \x20   model { var items []str = []\n        var owner str = \"\" }\n\
+    \x20   msg { Init, Publish(str) }\n\
+    \x20   on {\n\
+    \x20       .Init -> { .owner = \"seed\" }\n\
+    \x20       .Publish(title str) -> {\n\
+    \x20           .owner = AuthStore.token\n\
+    \x20           .items.push(title)\n\
+    \x20       }\n\
+    \x20   }\n\
+}\n";
+
+fn shell(body: &str) -> String {
+    format!(
+        "use auth_store: AuthStore\nuse feed_store: FeedStore\n\
+widget App {{\n\
+    \x20   msg {{ Start }}\n\
+    \x20   view {{ text .store.owner {{}} }}\n\
+    \x20   on {{ .Start -> {{\n{body}\n    \x20   }} }}\n}}\n"
+    )
+}
+
+fn compiled(body: &str) -> ace_core::source::age_package::AgePackageCompilation {
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", &shell(body)),
+    ];
+    compile(&units).unwrap_or_else(|diagnostics| panic!("two Stores in one unit: {}", text(&diagnostics)))
+}
+
+#[test]
+fn plan111_a_unit_binds_two_stores_and_qualifies_their_same_named_messages() {
+    let package = compiled("        AuthStore.Init()\n        FeedStore.Init()\n        AuthStore.Login(\"ada\")");
+    let app = &package.description.components[0];
+    assert_eq!(
+        app.imported_stores
+            .iter()
+            .map(|store| (store.module.as_str(), store.name.as_str()))
+            .collect::<Vec<_>>(),
+        [("app::auth_store", "AuthStore"), ("app::feed_store", "FeedStore")]
+    );
+    // Each Store lists exactly its own mirrored fields.
+    assert_eq!(app.imported_stores[0].fields, ["st_me", "st_token"]);
+    assert_eq!(app.imported_stores[1].fields, ["st_items", "st_owner"]);
+    let messages = app.messages.iter().map(|message| message.name.as_str()).collect::<Vec<_>>();
+    for expected in ["Start", "St_AuthStore_Init", "St_AuthStore_Login", "St_FeedStore_Init", "St_FeedStore_Publish"] {
+        assert!(messages.contains(&expected), "missing {expected} in {messages:?}");
+    }
+    let handlers = app.handler_msgs.iter().map(|handler| handler.as_str()).collect::<Vec<_>>();
+    for expected in ["St_AuthStore_Init", "St_AuthStore_Login", "St_FeedStore_Init", "St_FeedStore_Publish"] {
+        assert!(handlers.contains(&expected), "missing handler {expected} in {handlers:?}");
+    }
+}
+
+#[test]
+fn plan111_a_store_handler_reads_another_store_field_by_store_name() {
+    // Positive: the Publish body names `AuthStore.token`, a field of another Store.
+    compiled("        FeedStore.Publish(\"hello\")");
+    // Control: a field no bound Store declares keeps its named refusal.
+    let feed = FEED_STORE.replace("AuthStore.token", "AuthStore.absent");
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", &feed),
+        unit("main", &shell("        FeedStore.Publish(\"hello\")")),
+    ];
+    let refused = compile(&units).expect_err("a Store-name read of an unknown field is refused");
+    assert!(
+        refused.iter().any(|d| d.message.contains("`AuthStore.absent`")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_an_unqualified_call_to_a_message_both_stores_declare_is_refused() {
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", &shell("        store.Init()")),
+    ];
+    let refused = compile(&units).expect_err("the callee Store cannot be chosen for the author");
+    assert!(
+        refused.iter().any(|d| d.code == "source.age.component-unsupported"
+            && d.message.contains("store.Init(")
+            && d.message.contains("no store handler")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_an_unqualified_call_reaches_the_only_store_declaring_it() {
+    // Login belongs to AuthStore alone and Publish to FeedStore alone: the bare
+    // `store.` form must expand into each owner's handler.
+    compiled("        store.Login(\"ada\")
+        store.Publish(\"hello\")");
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", &shell("        store.Nobody()")),
+    ];
+    let refused = compile(&units).expect_err("a message no Store declares is refused");
+    assert!(
+        refused.iter().any(|d| d.message.contains("store.Nobody(")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_the_same_field_name_in_two_stores_is_refused_by_name() {
+    let feed = FEED_STORE.replace("var owner str = \"\"", "var token str = \"\"");
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", &feed),
+        unit("main", &shell("        AuthStore.Init()")),
+    ];
+    let refused = compile(&units).expect_err("two Stores cannot mirror one checked field");
+    assert!(
+        refused.iter().any(|d| d.code == "source.age.component-unsupported"
+            && d.message.contains("collides with an existing component field `st_token`")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_a_field_no_bound_store_declares_is_still_refused() {
+    let source = shell("        AuthStore.Init()").replace("text .store.owner", "text .store.missing");
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", &source),
+    ];
+    let refused = compile(&units).expect_err("an unknown Store field stays a named refusal");
+    assert!(
+        refused.iter().any(|d| d.message.contains("`.store.missing`")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_binding_one_store_twice_is_refused() {
+    let source = shell("        AuthStore.Init()")
+        .replace("use feed_store: FeedStore\n", "use auth_store: AuthStore\n");
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", &source),
+    ];
+    let refused = compile(&units).expect_err("a Store is bound once per unit");
+    assert!(
+        refused.iter().any(|d| d.code == "source.age.store-import"
+            && d.message.contains("at most once")),
+        "{}",
+        text(&refused)
+    );
+}
+
+#[test]
+fn plan111_a_single_store_keeps_the_bare_st_message_names() {
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit(
+            "main",
+            "use auth_store: AuthStore\nwidget App {\n    msg { Start }\n    view { text .store.me {} }\n    on { .Start -> { AuthStore.Login(\"ada\") } }\n}\n",
+        ),
+    ];
+    let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    let app = &package.description.components[0];
+    let messages = app.messages.iter().map(|message| message.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(messages, ["Start", "St_Init", "St_Login"]);
+    assert_eq!(app.imported_stores.len(), 1);
+}

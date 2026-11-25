@@ -6419,7 +6419,7 @@ impl<'a> Engine<'a> {
             view_data,
             inferred_records,
             stores: Vec::new(),
-            imported_store: None,
+            imported_stores: Vec::new(),
             span: self.cx.span_of(node),
         };
         if self.cx.profile == SourceProfile::AgePackage {

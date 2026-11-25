@@ -37,7 +37,7 @@ struct Child {
     outbound: Option<Outbound>,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
-    store: Option<StoreFields>,
+    store: Vec<StoreFields>,
 }
 
 struct StoreFields {
@@ -263,12 +263,15 @@ impl ChildrenProgram {
                     condition,
                 });
             }
-            let store = component.imported_store.as_ref().map(|imported| {
-                let root = root_component.imported_store.as_ref().ok_or(
+            // Each Store the child binds is mirrored from the root's copy of the
+            // same Store (matched by module and name), one field map per Store.
+            let store = component.imported_stores.iter().map(|imported| {
+                let root = root_component.imported_stores.iter().find(|root| {
+                    root.module == imported.module && root.name == imported.name
+                }).ok_or(
                     "ace.desktop.shared-store: the root must own the imported Store",
                 )?;
-                if root.module != imported.module || root.name != imported.name || root.fields != imported.fields
-                    || model.is_none()
+                if root.fields != imported.fields || model.is_none()
                 {
                     return Err("ace.desktop.shared-store: incompatible root and child Store bindings");
                 }
@@ -279,7 +282,7 @@ impl ChildrenProgram {
                 }).collect::<Result<Vec<_>, _>>()?;
                 let to_root = from_root.iter().map(|&(source, destination)| (destination, source)).collect();
                 Ok(StoreFields { from_root, to_root })
-            }).transpose()?;
+            }).collect::<Result<Vec<_>, &str>>()?;
             program.components.insert(
                 runtime.node,
                 Child {
@@ -626,7 +629,7 @@ impl ChildrenProgram {
         if let Some(model) = &mount.model {
             session.snapshot.install_saved_global_cells(model)?;
         }
-        if let Some((setter, text)) = input {
+if let Some((setter, text)) = input {
             // 绑定回写落在模型装入之后、handler 执行之前；收尾的保存把它带回挂载模型。
             session.execute(
                 setter,
@@ -634,7 +637,7 @@ impl ChildrenProgram {
                 limits,
             )?;
         }
-        if let Some(fields) = &child.store {
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             session.snapshot.copy_model_fields(&session.program.mir, self.root_model, model, &fields.from_root)?;
         }
@@ -643,7 +646,7 @@ impl ChildrenProgram {
         }
         let payload = payload.iter().map(field_value_to_arg).collect::<Vec<_>>();
         session.execute(entry, &payload, limits)?;
-        if let Some(fields) = &child.store {
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             session.snapshot.copy_model_fields(&session.program.mir, model, self.root_model, &fields.to_root)?;
         }
@@ -782,7 +785,7 @@ impl Draw<'_> {
                 }
             }
         }
-        if let Some(fields) = &child.store {
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             self.session.snapshot.copy_model_fields(
                 &self.session.program.mir, self.program.root_model, model, &fields.from_root,

@@ -170,7 +170,7 @@ pub struct AgePackageComponent {
     pub legacy_widget: bool,
     /// model 字段（名字 + 类型拼写，按声明序）。
     pub fields: Vec<(String, String)>,
-    pub imported_store: Option<super::age_component::ImportedStore>,
+    pub imported_stores: Vec<super::age_component::ImportedStore>,
     /// `on <msg>` 消息名（按声明序；可能带 `.`，如 `Life.Tick`）。
     pub handler_msgs: Vec<String>,
     /// Bound declaration-check functions for payload or structured model handlers.
@@ -1623,7 +1623,7 @@ fn read_back_components(
             name: p.node.name.name.clone(),
             head_span: p.node.head_span,
             legacy_widget: p.node.legacy_widget,
-            imported_store: p.node.imported_store.clone(),
+            imported_stores: p.node.imported_stores.clone(),
             fields: p
                 .node
                 .fields

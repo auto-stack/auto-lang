@@ -1277,7 +1277,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     crate::source::age_component::specialize_legacy_vm_store(store, &mut inactive_hosts);
                 }
             }
-            let mut imported = None;
+            let mut imported: Vec<(String, crate::source::age_component::ComponentStore)> = Vec::new();
             if let Some(scope) = &store_imports {
                 for declaration in &tree.decls {
                     let mut node = declaration.node;
@@ -1302,25 +1302,35 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         })? else {
                             continue;
                         };
-                        if !stores.is_empty() || imported.is_some() {
+                        if imported.iter().any(|(_, seen)| seen.name.name == store.name.name)
+                            || stores.iter().any(|seen| seen.name.name == store.name.name)
+                        {
                             return Err(err("source.age.store-import",
-                                "an AGE unit may bind one Store".into(), node_span(tree, node)));
+                                "an AGE unit may bind each Store at most once".into(), node_span(tree, symbol)));
                         }
                         let mut store = store.clone();
                         anchor_imported_store(&mut store, node_span(tree, node));
                         let (_, owner_module) = key.split_once("::").expect("qualified Store module");
                         store_import_modules.insert(tree.abs_range(symbol).0, owner_module.to_string());
-                        imported = Some((key, store));
+                        imported.push((key, store));
                     }
                 }
             }
-            if let Some((module, store)) = imported {
+            if !imported.is_empty() {
                 for widget in &mut nodes {
-                    widget.payload_records.extend(store.messages.iter().flat_map(|message| message.payload.iter().cloned()));
-                    widget.imported_store = Some(crate::source::age_component::ImportedStore {
-                        module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
-                    });
-                    widget.stores.push(store.clone());
+                    for (module, store) in &imported {
+                        widget.payload_records.extend(store.messages.iter().flat_map(|message| message.payload.iter().cloned()));
+                        widget.imported_stores.push(crate::source::age_component::ImportedStore {
+                            module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
+                        });
+                        widget.stores.push(store.clone());
+                    }
+                    for store in &stores {
+                        // 同源 store 与导入 store 并存时按名去重后再追加。
+                        if !widget.stores.iter().any(|seen| seen.name.name == store.name.name) {
+                            widget.stores.push(store.clone());
+                        }
+                    }
                     crate::source::age_component::inline_store_decl(widget)?;
                 }
             } else if let Some(first) = nodes.first_mut() {

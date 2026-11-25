@@ -112,15 +112,20 @@ impl WidgetStoreLease {
 }
 
 impl WidgetSession {
-    pub fn store_lease(&self) -> Option<Arc<WidgetStoreLease>> {
-        self.store.as_ref().map(|(_, lease)| lease.clone())
+    /// The leases of every Store this widget binds, in `use` order.
+    pub fn store_leases(&self) -> Vec<Arc<WidgetStoreLease>> {
+        self.store.iter().map(|(_, lease)| lease.clone()).collect()
     }
 
     pub fn routed_store_changed(&self) -> Result<bool, String> {
-        let Some((_, lease)) = &self.store else {
-            return Ok(false);
-        };
-        Ok(self.store_version.get() != Some(lease.current()?.0))
+        for (index, (_, lease)) in self.store.iter().enumerate() {
+            if self.store_version.borrow().as_ref().and_then(|v| v.get(index))
+                != Some(&lease.current()?.0)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn routed_transaction<T>(
@@ -129,19 +134,27 @@ impl WidgetSession {
         operation: impl FnOnce() -> Result<T, String>,
     ) -> Result<T, String> {
         self.transaction(|| {
-            let Some((layout, lease)) = &self.store else {
+            if self.store.is_empty() {
                 return operation();
-            };
-            let (version, value) = lease.current()?;
-            if let Some(value) = &value {
-                // Materialize fresh owned fields before the transition. A failed
-                // transition cannot mutate a list retained by the previous frame.
-                self.snapshot
-                    .install_store(&self.program.mir, layout, value)?;
+            }
+            let mut current = Vec::with_capacity(self.store.len());
+            for (layout, lease) in &self.store {
+                let (version, value) = lease.current()?;
+                if let Some(value) = &value {
+                    // Materialize fresh owned fields before the transition. A failed
+                    // transition cannot mutate a list retained by the previous frame.
+                    self.snapshot
+                        .install_store(&self.program.mir, layout, value)?;
+                }
+                current.push(version);
             }
             let result = operation()?;
-            let next = self.snapshot.capture_store(layout, limits.max_slot_bytes)?;
-            self.store_version.set(Some(lease.commit(version, next)?));
+            let mut versions = Vec::with_capacity(self.store.len());
+            for ((layout, lease), version) in self.store.iter().zip(current) {
+                let next = self.snapshot.capture_store(layout, limits.max_slot_bytes)?;
+                versions.push(lease.commit(version, next)?);
+            }
+            *self.store_version.borrow_mut() = Some(versions);
             Ok(result)
         })
     }
