@@ -112,3 +112,32 @@ fn plan111_store_holds_required_records_and_record_lists() {
     .unwrap_or_else(|diagnostics| panic!("live runtime: {}", text(&diagnostics)));
     assert_eq!(live.description.components[0].imported_stores.len(), 2);
 }
+
+/// 023 的 Store 只导入后端函数，记录类型 `User` 没有 `use`。同包唯一的公开
+/// 声明即为该类型；重名时不猜。
+#[test]
+fn plan111_a_store_record_name_without_an_import_binds_the_unique_public_declaration() {
+    let bare = AUTH_STORE.replace("use types: User\n", "");
+    let units = [
+        unit("types", TYPES),
+        unit("auth_store", &bare),
+        unit("feed_store", FEED_STORE),
+        unit("main", SHELL),
+    ];
+    let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    assert!(package.description.components[0].fields.iter().any(|(name, ty)| name == "st_me" && ty == "User"));
+
+    let two = [
+        unit("types", TYPES),
+        unit("other_types", "pub type User {\n    id int\n}\n"),
+        unit("auth_store", &bare),
+        unit("feed_store", FEED_STORE),
+        unit("main", SHELL),
+    ];
+    let refused = compile(&two).expect_err("two public `User` declarations leave the name unresolved");
+    assert!(
+        refused.iter().any(|d| d.code == "source.module-symbol" && d.message.contains("unknown type `User`")),
+        "{}",
+        text(&refused)
+    );
+}

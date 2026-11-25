@@ -1697,6 +1697,19 @@ fn bind_package_syntax_inner(
                 type_symbol(package, module, &name.name)
             } else if let Some(binding) = binds_by_unit[source].get(&name.name).filter(|binding| binding.is_type) {
                 binding.symbol.clone()
+            } else if let [(owner, _)] = decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    declarations.types.contains_key(&name.name) && units[*owner].exports.contains(&name.name)
+                })
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
+                // PLAN-111: a Store names a record it does not import (023's
+                // `var me User` while it only imports the backend functions).
+                // One public declaration of that name in the package binds it.
+                let (package, module) = split_key(owner);
+                type_symbol(package, module, &name.name)
             } else {
                 return Err(fail(source, "source.module-symbol", format!("unknown type `{}`", name.name), name.span));
             };
@@ -3125,6 +3138,25 @@ impl<'a> Walker<'a> {
         // under the same name resolved above and keeps winning.
         if self.auto_language && crate::source::adapter::is_migration_type_name(&name.name) {
             return Ok(name.name.clone());
+        }
+        if !self.auto_language {
+            // PLAN-111: a unit may name a record it does not import (023's
+            // Store declares `var me User` while importing only backend
+            // functions). One public declaration of that name in the package
+            // binds it; a second one leaves the name unresolved.
+            let owners = self
+                .decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    declarations.types.contains_key(&name.name)
+                        && self.units.get(*owner).is_some_and(|unit| unit.exports.contains(&name.name))
+                })
+                .map(|(owner, _)| owner.clone())
+                .collect::<Vec<_>>();
+            if let [owner] = owners.as_slice() {
+                let (package, module) = split_key(owner);
+                return Ok(type_symbol(package, module, &name.name));
+            }
         }
         Err(fail(
             self.key,
