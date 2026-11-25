@@ -657,7 +657,18 @@ fn bind_packages_face_with(
                 unit.referenced.insert(import.bound_name().to_owned());
             }
         }
+        // PLAN-111: an application may declare several Stores and bind only
+        // some of them in one page (023's login page uses the auth Store
+        // alone while the article Store unit is still in the package). A
+        // package that binds no Store at all keeps rejecting every unused one.
+        let binds_any_store = out
+            .components
+            .iter()
+            .any(|component| !component.node.imported_stores.is_empty());
         for (module, stores) in &age_stores {
+            if binds_any_store {
+                continue;
+            }
             if !out.components.iter().any(|component| component.module == *module
                 || component
                     .node

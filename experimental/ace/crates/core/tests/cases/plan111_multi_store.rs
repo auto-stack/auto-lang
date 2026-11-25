@@ -221,3 +221,31 @@ fn plan111_a_single_store_keeps_the_bare_st_message_names() {
     assert_eq!(messages, ["Start", "St_Init", "St_Login"]);
     assert_eq!(app.imported_stores.len(), 1);
 }
+
+/// 023 的登录页只绑定认证 Store，文章 Store 的单元仍在页面包里。
+#[test]
+fn plan111_a_page_may_bind_one_of_the_application_stores() {
+    let page = "use auth_store: AuthStore\n\
+widget login {\n\
+    \x20   msg { Start }\n\
+    \x20   view { text .store.me {} }\n\
+    \x20   on { .Start -> { AuthStore.Login(\"ada\") } }\n\
+}\n";
+    let units = [
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", FEED_STORE),
+        unit("main", page),
+    ];
+    let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    assert_eq!(package.description.components[0].imported_stores.len(), 1);
+
+    // A package that binds no Store at all still rejects the unused ones.
+    let bare = page.replace("use auth_store: AuthStore\n", "").replace("AuthStore.Login(\"ada\")", "");
+    let refused = compile(&[unit("auth_store", AUTH_STORE), unit("main", &bare)])
+        .expect_err("an unused Store without any consumer is refused");
+    assert!(
+        refused.iter().any(|d| d.message.contains("has no checked widget consumer")),
+        "{}",
+        text(&refused)
+    );
+}
