@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | 实备 1068 `2c4d93065` 编译器 SHA-256 `4c1b78f4daee0b66062600e4458df64e135a8138ecc6825d64caa7b409309cb0`。冻结 `1107ce03e` 语料的 585 条重放为 24 通过、261 不匹配、107 worker 或覆盖错误、130 adapter 错误、57 入口无支持、5 AV 调用选项无适配、1 无配对 AV 检查，退出 101，169.841 s。8 条此前工作量耗尽的条目到达后续阶段，另保留两条 worker 超时。窄化溢出真实 PE 退出 70 并发出 `MN-COLL-TRAP code=30`。日志 SHA-256 `5dbdabfb44e8a103933dc20458e3f69e83292990b6894f79c3d04c2fe3167fd1`。材料 `gen1-packed-mir-state-r1/`。
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | `577f07460` 用已准入集合运行时的固定 stderr 记录和退出码核对运行时数值陷阱原因。判定器 5/5，手动矩阵入口按原配置跳过。未改写的 `av.parity.1122.narrow-overflow` 正证（源 SHA-256 `a09f8da05022b4f3046dd1f90c1c8863514198d91b55eacb7c8e33a7fb098bf4`）和真实集合程序正常返回 70 均通过。错陷阱码、把正常 70 当溢出、把溢出当正常 70 三次均按预期失败。并发首次五处截止保留，隔离复验 2 PASS/3 FAIL，退出 1，日志 SHA-256 `1558662194b9672c2cc96df8bc4c7d2e02ae503f93626a57410dac37a0296d37`。材料 `gen1-numeric-trap-oracle-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09/T-10 | 1068 `e05c8f2cd` 实备 Gen1 编译器 SHA-256 `07575ba6efc34df9d17af9a2040aeedb691f74d927db6e04ebd527e9def98c3`。常规 33,554,432 工作量下生成两份惰性对照 ABC（4,819/3,473 B），与独立 AV 已验工件逐字节一致。旧 worker 按 capability 选错原生后端，1054 `75a654f88` 让公开 worker 和代际入口根据闭包类型表路由到现有集合后端。原 worker 的两个后端红保留。修复后真实 Windows PE 均返回 42、两流均空。动态 JSON 原案在同一常规预算具名报告 `aac.pending-work/1`，待办为两个 `try` 跨度 `1278..1396`、`1401..1525`。公开固定组 24/24，报告 SHA-256 `d8bbac1c965716a2546d78af8575f2d2b895f3e15cc05a1f54e1bbd7450a52fa`。材料 `gen1-packed-first-sets-r1/`、`gen1-variant-native-route-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-10 | 1068 `2c4d93065` 将未改写 `checked-u64` 的 Auto MIR 初始化验证工作量从 10,512,318 降为 1,178,300。输出同一份 11,559 B ABC，SHA-256 `527c8abea457dfedb0af4397b27dfc46af548e10bae6f1410396e99e798b89b7`，已在 67,108,864 工作量的诊断运行中生成，独立 AV 11,036 步返回 42。常规预算此前已证实停在生成库的解析阶段，仍待进一步改进。G2 独立验证的准入界限保持原裁定。材料 `gen1-packed-mir-state-r1/`。

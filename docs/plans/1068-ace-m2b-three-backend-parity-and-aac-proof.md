@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `1759b4d87` 减少分页与语法帧固定布局寻址所需的函数调用，页宽仍 32,768、帧 stride 仍 40。真实阶段计量显示原样 `checked-u64` 的工作量从 62,401,406 降到 45,913,758；50,331,648 单位的诊断运行产出逐字节一致的 11,559 B ABC，独立 AV 仍返回 42，常规 33,554,432 工作量仍耗尽。阶段日志 SHA-256 `27e6b0e41d3496a009d3632c94eeee8d8dc1020c2a538da91dd818983561279a`。Windows `aac1050_mir` 61/61、`semantic_conformance` 73/73、`ace-aac-syntax` 53/53，语义合并日志 SHA-256 `c05237d3502d447a2727111c9e9c2fdebde8bffa32e453a17ba01439bcb838e0`，语法固定组结果 `9936aae8d7b18b5ed6419860acda8abebd0482cee7a7390ca7670b88466e34e9`。材料在 1054 的 `gen1-hot-paged-access-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `e05c8f2cd` 将语法 FIRST 表压缩为 32 位词，保留空性、各规则的终结符成员关系和前瞻选择。Windows `ace-aac-syntax` 串行 53/53，`aac1050_mir` 61/61，`semantic_conformance` 73/73。原样 `checked-u64` 的阶段诊断共 71,735,424 A2X 工作单位，两个解析分别耗 20,848,149 和 12,015,802，类型推导 10,370,628，Auto MIR 验证 10,512,318。插桩产物 ABC 与未插桩逐字节一致。实备常规预算的两份惰性对照经过 1054 路由修复并独立验过真实 PE。材料在 1054 的 `gen1-packed-first-sets-r1/`、`gen1-variant-native-route-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `2c4d93065` 压缩 Auto MIR 局部槽初始化状态，保留分支交集、移动失效、逻辑准入上限及燃料计账。相同原样 `checked-u64` 的 Auto MIR 验证工作量为 1,178,300，总计 62,401,406，输出相同 ABC。Windows 并发首跑含三处 `resource.semantic` 截止，留档；隔离串行 `aac1050_mir` 61/61（52.63 s）、`semantic_conformance` 73/73（65.09 s），日志 SHA-256 `e14484a5f832fa0028b3bb85215c6b6be089b8c7ca606c97222ba736a1d2dba3`。插桩阶段日志 SHA-256 `b8d9c8dcd285358fe72314c7d4b6beb475aeae9c453cb7c2397bb384f4c92ed2`。材料在 1054 的 `gen1-packed-mir-state-r1/`。
