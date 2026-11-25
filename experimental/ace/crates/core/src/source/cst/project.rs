@@ -9927,6 +9927,14 @@ impl<'a> Engine<'a> {
                         continue;
                     }
                 }
+                // 分支/循环体里的调用常被投影成单值表达式语句（`Effect`）而不是
+                // `Call`（017 的 `on_send(.draft)` 实证）——同一条通道判定。
+                ComponentStmt::Effect { value, span } => {
+                    if let Some(cc) = Self::channel_call_from_expr(value, *span, channel_names) {
+                        out.push(cc);
+                        continue;
+                    }
+                }
                 _ => {}
             }
             kept.push(stmt);
