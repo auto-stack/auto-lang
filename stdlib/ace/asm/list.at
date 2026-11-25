@@ -41,24 +41,22 @@ pub fn total_len(xs List<Str>) int {
     return total
 }
 
-// PLAN-118：VM 对等 List<Str>.join(sep)——paint 快照格式 `px.join("|")`
-// 命脉；空表得空串。acc 单路径尾移（同 case_at 所有权纪律）。
-pub fn join(xs List<Str>, sep Str) Str {
-    return join_into(xs, sep, 0, "")
-}
-
-fn join_into(xs List<Str>, sep Str, i int, acc Str) Str {
-    if (i == xs.len()) {
-        return acc
-    }
-    if (i + 1 == xs.len()) {
-        let last Str = acc + xs[i].clone()
-        return join_into(xs, sep, i + 1, last)
-    }
-    let mid Str = acc + xs[i].clone()
-    let next Str = mid + sep.clone()
-    return join_into(xs, sep, i + 1, next)
-}
+// PLAN-118 的 `List<Str>.join(sep)`（paint 快照 `px.join("|")` 命脉）由
+// resolver 脱糖承担，不经本模块：列表方法表把 `join` 直接展开成「out = ""，
+// i < len 循环里先补分隔符再拼元素」，`plan118_join.rs` 与
+// `plan1139_list_assembly_join.rs` 分别是 widget 面与装配面的真值回归。
+//
+// PLAN-1139 T-02（D-1125-01）删掉 6c90a3569 遗留的两个不可达函数：
+//   * 它们用索引读 `xs[i]`，而 assembled 聚合面（grammar
+//     `packages-aggregates-ct`，`auto-source.at:3600`）不接受索引读，整模块
+//     因此编译失败，38 个 graft 用例连带红（CST 恢复把诊断报在 `fn` 记号上）；
+//   * 换成 `.get(i).clone()` 也救不回来：本面禁止把整只 owned Str 元素当值读
+//     （`verify.view-escape`，`verify.rs` 的 `text_consumed` 只在 ordinary
+//     Auto / age_eq 车道放行 clone 消费），所以本模块根本写不出非破坏的
+//     `List<Str>` 连接；
+//   * `pub fn join` 还是冻结 11 名 surface 清单之外的第 12 个名字
+//     （`v08_surface_972.rs` 的精确集合断言）。
+// 语言级 `.join(sep)` 语义不变，见上述两个回归。
 
 pub fn reduce(xs List<int>, init int, f fn(int, int) -> int) int {
     var acc = init
