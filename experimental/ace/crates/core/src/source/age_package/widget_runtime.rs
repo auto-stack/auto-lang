@@ -387,8 +387,11 @@ fn add_model(
             }
         }
     }
-    if node.fields.is_empty() && !output.navigation
-        && node.handlers.iter().all(|handler| unit_callback(node, handler).is_some())
+    if node.fields.is_empty()
+        && !output.navigation
+        && node.handlers.iter().all(|handler| {
+            unit_callback(node, handler).is_some() || unit_callback_literal(node, handler).is_some()
+        })
     {
         return Ok(output);
     }
@@ -490,6 +493,15 @@ fn add_model(
                     },
                 },
             };
+            // 作者形参名 → 过渡函数的卫生形参名（`{prefix}{node}_{ordinal}_{i}`）。
+            let param_subs: Vec<(String, String)> = handler
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, (name, _))| {
+                    (name.clone(), format!("{handler_prefix}{index}_{ordinal}_{i}"))
+                })
+                .collect();
             for call in &handler.channel_calls {
                 let span = call.span;
                 tape.push(push(
@@ -497,11 +509,13 @@ fn add_model(
                     span,
                 ));
                 for arg in &call.args {
+                    let mut value = arg.clone();
+                    subst_tape_params(&mut value, &param_subs, Some(model_param.name.name.as_str()));
                     let text = Expr {
-                        span: arg.span,
+                        span: value.span,
                         kind: ExprKind::Call {
-                            callee: ident("__fstr", arg.span),
-                            args: vec![Arg::Pos(arg.clone())],
+                            callee: ident("__fstr", value.span),
+                            args: vec![Arg::Pos(value)],
                         },
                     };
                     tape.push(push(text, arg.span));
@@ -712,5 +726,45 @@ fn variable(name: &Ident) -> Expr {
     Expr {
         span: name.span,
         kind: ExprKind::Var(name.clone()),
+    }
+}
+
+/// PLAN-110：把出站 tape 实参里的作者形参名替换为过渡函数的卫生形参名。
+fn subst_tape_params(
+    e: &mut crate::source::ast::Expr,
+    subs: &[(String, String)],
+    model: Option<&str>,
+) {
+    use crate::source::ast::{Arg, ExprKind};
+    match &mut e.kind {
+        ExprKind::Var(id) => {
+            if let Some((_, local)) = subs.iter().find(|(name, _)| *name == id.name) {
+                id.name = local.clone();
+            }
+        }
+        ExprKind::Field { base, .. } => {
+            // `.field`（self 基座）= 本 widget 的 model 字段 → 过渡函数的 model 形参。
+            if let (ExprKind::Var(id), Some(model)) = (&mut base.kind, model) {
+                if id.name == "self" {
+                    id.name = model.to_string();
+                    return;
+                }
+            }
+            subst_tape_params(base, subs, model)
+        }
+        ExprKind::Index { base, index } => {
+            subst_tape_params(base, subs, model);
+            subst_tape_params(index, subs, model);
+        }
+        ExprKind::Call { args, .. } | ExprKind::MethodCall { args, .. } | ExprKind::Method { args, .. } => {
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        subst_tape_params(value, subs, model)
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
