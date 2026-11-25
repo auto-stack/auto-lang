@@ -1,3 +1,25 @@
+## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
+
+`std.json` 的解析侧在 1,024 / 2,048 / 4,096 个 16 字节值的文档上步数严格线性（1.31M / 2.61M / 5.22M），但墙钟 0.9 / 3.0 / 11 s，每步墙钟从约 0.7 µs 涨到约 2.1 µs。对照实验把它从 JSON 里摘出去：换数字值（2.70M / 5.41M / 10.82M 步，4.6 / 9.8 / 23.4 s）与数字相同增长；同字节量下「1,024 个 64 字节值」（68.6 KB，3.65 s）比「4,096 个 16 字节值」（77.8 KB，6.88 s）更快，说明主导项是**每个值的解释器开销随存活对象增长**（debug 构建的分配/Rc/arena 工作集效应），不是每字节的 JSON 处理。owner=AV 执行器整体性能线（不是 `std.json` 或某个计划）；关闭条件=定位该增长为具体机制（分配器/arena 账本/缓存行为）并给出可复验的改善，或正式裁定长文档的墙钟口径（本条不改变任何生产预算）。测量见 [PLAN-1139](archive/1139-av-stabilization-and-regression-repair.md) §9 T-04 与 `docs/specs/ace-migration/m2-stdlib-data.md` §5。
+
+## D-1139-DYN-NONNIL-MISMATCH — 非 nil 的 `Dyn` 类型不匹配仍是不可捕获 trap（OPEN，2026-11-25 PLAN-1139 T-05b 具名边界）
+
+`.as` 车道的 Python 兼容 TypeError 现覆盖 `nil`（Python `NoneType`）操作数：文案 `TypeError: unsupported operand type(s) for <op>: '<L>' and '<R>'`、可被 `try/catch` 捕获、未捕获时以同文本 `Error` 结束。**非 nil** 的 `Dyn` 不匹配（例如装箱 `str` 落在 `int` 运算位）仍以既有 `av.trap.dyn-type` 结束——要给那类类型名需要运行期 dyn 类型名分支（`DynIs` 多分支或等价机制）。owner=AV 动态错误模型线（与 [D-1129-12] 同一族）；关闭条件=非 nil 的 dyn 不匹配也给出 Python 兼容文案并可捕获，或在规范中正式限定该面只承诺 nil。规范边界已写在 `docs/specs/auto-av/language-parity.md`（PLAN-1087 增量后一段），回归 `plan1139_script_dyn_type_error.rs`。
+
+## D-1139-PARALLEL-SPAWN-WALL — spawn+捕获+超时类用例在同组 20 路并行下偶发 `ExecutionWall`（OPEN，2026-11-25 PLAN-1139 复验）
+
+`stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit` 与 `sys_d01_d06_1064::v02_d06_spawn_with_output_av` 在本计划的整组复跑里各失败过一次，报 `av.resource.execution-wall: platform call exceeded wall budget`；隔离重放 4/4 与 3/3 全绿（3.7–6.6 s），说明是并行负载下的墙钟预算而非代码。owner=AV 执行预算/测试分档（与 [D-1129-04] 同族但对象是 spawn 捕获路径）；关闭条件=该族用例的墙钟口径对并行负载有明确裁定（分档、隔离或改预算），或整组复跑在有记录的负载下连续通过。
+
+## D-1139-JSON-ESCAPE-LADDER-DUP — `json_auto` 复刻了 `json.at` 的转义表（OPEN，2026-11-25 PLAN-1139 T-04 观察）
+
+普通 Auto 面的新编码路径在 `json_auto.at` 里有 `__json_escape_token`（引号/反斜杠/`\n`/`\r`/`\t`/`<32` 的 `\u00xx` 表），与 `json.at` 的 `json_escape` 是同一张表的第二份实现。之所以不共用：`json.at` 是 AGE/plain 面的冻结模块（内容即身份），而 `json.at` 的 `json_escape` 本身是逐标量累加的平方实现，不能直接复用。owner=标准库数据域维护（下次 `json.at` 可改时合一，或让 plain 面也走 `__json_quote`）；关闭条件=只有一份转义表且两面行为逐字节一致（`plan1139_v04_encode_canonical_escapes_roundtrip_byte_exactly` 与 `plan1124_json_csv` 全绿）。
+
+## D-1139-SEEN-P116-HANDLER-RETURN — `plan116_handler_return::p116_bare_return_at_handler_top_level_compiles` 在 master 上红（OPEN，2026-11-25 PLAN-1139 merge 冻结并集发现，不属本计划）
+
+- **现象**：`cargo t ace-source` 在 PLAN-1139 的交付候选上 1092 例 1 红，报 `source.syntax: expected `fn`, found `widget` @0..6`。该用例来自 PLAN-116 线（组件 handler 顶层裸 `return`），随 2026-11-25 master 的前置提交进入 `ace-source` 组（组用例数 1035 → 1092）。
+- **归属证据**：在**主检出 master**（`e6b2d2dcc`，不含本计划）上单独重放同一用例同样失败（0.073 s，同一诊断），故非 PLAN-1139 引入；本计划的 4 个改文件与 master 的差集经 `git patch-id --stable` 逐文件核对，确认交付内容 = 复审内容 + master 既有改动。
+- **owner**：PLAN-116（AutoUI handler 顶层裸 return）；关闭条件=该用例在 master 的 `cargo t ace-source` 下转绿，或该线的语法裁定改写期望；下一次到期批量回归（`cargo t all`）应把它作为已知红或新增红显式列出。
+
 ## D-1075-GALLERY-AV-01 — Gallery 50 闭包的受检前门能力边界（OPEN，2026-11-22）
 
 PLAN-1075 普查：age-examples 56 个 generated 闭包中 50 个（g03 层级嵌套、g04 player3d、g05 查询/character2d、g06 角色、g07/g08 相机、g09 solid2d、g10 纹理/动画、g11 触发、g12 服务）超出受检前门现形状（平面行；45 嵌套语法 + 5 元素种类具名诊断，见 PLAN-1075 §9 T-02）。owner=AutoUI 099–102 MAP/ASSET/PBR/CLIP 及后续 AGE 场景扩展计划；关闭条件=对应能力计划交付元素/嵌套/服务面后，其 Gallery 闭包过门并在本台账销项。1075 已交面（g01 全变体+g02）与永久 oracle 见 m2-age §5。
@@ -5151,14 +5173,18 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 - **owner**：py 车道的出站提取合同。
 - **关闭条件**：两端对出站的非有限值与非正规值给出一致的结果（都具名拒绝，或都按既定规则保留），并在两份规范的出站合同里写明。
 
-## D-1129-12 — master 侧两条 AV 语料红：`av.parity.1082.empty-array-rejects` 与 `av.parity.1084.boxed-nil-arithmetic-script-catch`（OPEN，2026-11-24 PLAN-1129 merge 门发现，早于本计划、不属本计划）
+## D-1129-12 — master 侧两条 AV 语料红：`av.parity.1082.empty-array-rejects` 与 `av.parity.1084.boxed-nil-arithmetic-script-catch`（CLOSED，2026-11-24 PLAN-1129 merge 门发现，早于本计划、不属本计划）
+
+**CLOSED（2026-11-25，PLAN-1139 T-05/T-05b 交付 `7400bd255` / `20ce08c49`）。** `empty-array-rejects`：PLAN-117 给 AGE 执行面定的 `List(Dyn)` 默认被 `is_text() || is_collections()` 带到普通 AV 面（PLAN-1078 又把 Auto 面并进 `is_collections()`），现收窄到 checked AGE execution，AV 面恢复具名 `source.array-lit-empty` 拒绝。`boxed-nil-arithmetic-script-catch`：`.as` 车道的 null TypeError 守卫（`guard_boxed_nil` + `script_type_error`）此前被 PLAN-117 的单侧 `Dyn` coerce 抢在前面而永远够不着（只剩不可捕获的 `av.trap.dyn-type`），现把守卫移到 coerce 之前；语料经真实源入口返回 42，文案 `TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'`。新增 `plan1139_script_dyn_type_error.rs`（4 例）固定文案、未捕获文本与 `.at` 边界。语料冻结并集 584 PASS / 0 FAIL / 1 ERROR（唯一 ERROR 是 D-1129-04 的 torch 负载敏感项）。
 
 - **现象**：PLAN-1129 的 merge 门（`c96bd10cb`）跑语料组时，这两条 AV 用例非 PASS。`empty-array-rejects` 期望 `stage: resolve` 的 `source.array-lit-empty` 具名拒绝，实际 success；`boxed-nil-arithmetic-script-catch` 期望捕获类型错误后 exit 42，实际 `av.trap.dyn-type`。
 - **主检出对照**：用 master-only 工具（从 `365d38772` 单独准备，清单 `7f9566b2ee9959a9`）重放，失败消息逐字相同；PLAN-1129 的 9 个提交不含这两条用例与其解析/求值路径。原始输出在 `D:/autostack/plan-artifacts/plan-1129/t06/m01-master-baseline-cases.txt`（该目录已随 merge 删除，结论已折入归档计划 §9「merge」）。
 - **owner**：PLAN-1068 / PLAN-117 一侧（master 上 `[]` 字面量与 dyn-type 捕获的当前行为），以及语料期望的维护者。
 - **关闭条件**：两条用例在 master 上重新通过，或语料期望按已批准的语义变更改写并记录理由；下一次到期批次回归（`cargo t all`）应把它作为已知红或新增红显式列出。
 
-## D-1125-01 — master 的 `stdlib/ace/asm/list.at` 含私有 `fn`，graft `std::list` 的 AV 用例 38 条编译失败（OPEN，2026-11-24 PLAN-1125 merge 冻结并集发现，早于本计划）
+## D-1125-01 — master 的 `stdlib/ace/asm/list.at` 含私有 `fn`，graft `std::list` 的 AV 用例 38 条编译失败（CLOSED，2026-11-24 PLAN-1125 merge 冻结并集发现，早于本计划）
+
+**CLOSED（2026-11-25，PLAN-1139 T-02 交付 `a114487f5`）。** 归因更正：assembled 聚合面接受私有 `fn`，真正越界的是 `join_into` 里的索引读 `xs[i]`（grammar `auto-source.at:3600`；CST 恢复把诊断报在 `fn` 记号上）。改成 `.get(i).clone()` 也救不回来（本面禁止把整只 owned `Str` 元素当值读，`verify.view-escape`），且 `pub fn join` 是冻结 11 名 surface 之外的第 12 名、并会以未 mangle 的自由名与用户同名 `fn join` 冲突——故删除 `6c90a3569` 遗留的两个不可达函数，语言级 `.join(sep)` 仍由 resolver 脱糖承担（`plan118_join` 不变）。关闭证据：38 项装配红全部转绿（`stdlib_asm_972` 13 / `stdlib_sys_973` 11 / `bstr_1064` 5 / `kv_zip_1064` 4 / `sys_d01_d06_1064` 3 / `v10_layers_972` 1 / `probe972` 1），新增 `plan1139_v02_assembled_list_surface_is_the_frozen_eleven` 固定 11 名表面。
 
 - **现象**：`cargo t ace-av` 在 master `38d2b86ce` 上 51 红（继承基线 13 + 本条 38），失败信息一致：`"std::list" … source.unsupported `fn` is not part of this source profile @1526..1528`。涉及 `stdlib_asm_972_*`、`sys973_*`、`bstr_1064_*`、`kv_zip_1064::v03_*`、`v10_layers_972` 等。
 - **来源**：提交 `6c90a3569`（PLAN-118）在 `list.at` 新增 `pub fn join` 与非 pub 的 `fn join_into`；asm 标准库 profile 不接受私有 `fn`。
@@ -5227,15 +5253,21 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 
 [PLAN-1131](archive/1131-av-stdlib-public-types-and-legacy-imports.md) r2 复审 R2-1131-05 发现，非阻塞。(i) 跨模块类型冲突报 `Verify:source.type-mismatch: expected record, found record`，不给出任一类型名；(ii) `use auto.str`（不带成员）报 `source.module-missing: unknown module 'auto'`，而 `auto::str` 其实已并入。两条都是具名拒绝，合同内；关闭条件=诊断给出类型名/准确的模块路径。
 
-## D-1132-CHARAT-VIEW-BOUND — 视图上的 `char_at` 以存储为界而不是视图末端（OPEN，2026-11-24）
+## D-1132-CHARAT-VIEW-BOUND — 视图上的 `char_at` 以存储为界而不是视图末端（CLOSED，2026-11-24）
+
+**CLOSED（2026-11-25，PLAN-1139 T-03 交付 `b1fed3a61`）。** 裁定为收紧：`StrCharAt` 的索引域改为视图自身的标量跨度（与 `slice` 同域，也与 native `ac_rt_char_at` / mn `mn_coll_str_char_at` 既有行为一致），越界即 `StrIndex`，不再读视图末尾之后的存储。原固定用例 `plan1132_v01_out_of_domain_access_keeps_the_str_index_result` 已按新合同改写；新增指令级与源码级矩阵 `plan1139_char_at_view_bounds.rs`（空视图、嵌套视图、字面量、原字符串末字符仍可读、子视图扫描线性）。规范回写 `docs/specs/auto-av/project.md` 的 PLAN-1139 段。
 
 [PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) 复审确认，早于本计划。`"A中😀e".slice(1, 3).char_at(2)` 返回 `e`（存储索引 3），不报 `StrIndex`：执行器把视图起点加上索引后只对底层缓冲做界检查，而 `slice` 的区间按视图末端检查。PLAN-1132 按「保持现行合同」原样保留，并用 `plan1132_v01_out_of_domain_access_keeps_the_str_index_result` 固定该结果。关闭条件=裁定 `char_at` 是否应以视图为界；若收紧，改 `StrCharAt` 并在 lowered 源入口加负例，同时更新上述固定用例。
 
-## D-1132-JSON-LONG-TEXT-COST — `std.json` 对长字符串超线性（OPEN，2026-11-24）
+## D-1132-JSON-LONG-TEXT-COST — `std.json` 对长字符串超线性（CLOSED，2026-11-24）
+
+**CLOSED（2026-11-25，PLAN-1139 T-04 交付 `d68020474`）。** 编码平方源已定位并修掉：`json_escape` 逐标量 `out = out + s.slice(i, i+1)`（每个 `+` 按已拼字节计费）→ 普通 Auto 面改经 `__json_quote`（无转义时两次拼接；需转义时片段列表两两折叠）。同入口同输入 4,096 标量 **19,011,911 → 454,084 步**；规模档 4,096/8,192/16,384 线性且在默认 100 万步预算内（纯 ASCII 395,148 / 722,828 / 1,378,188 步）。解析侧：步数本就线性，墙钟超线性的主因经实测定位为**逐值解释器开销随存活堆增长**（数字值文档同样增长；同字节量下 1,024×64B 比 4,096×16B 更快），不是 JSON 算法热点；未计费的整存储操作数拷贝已去掉（`resolve_view_storage` 借用）。口径写进 `docs/specs/ace-migration/m2-stdlib-data.md` §5；残余的平台级观察见 D-1139-AV-WALL-PER-STEP-HEAP。
 
 [PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) T-01/T-03 测量发现，早于本计划，不在标量扫描路径上。`encode` 对长度 n 的字符串约花 1.1·n² 步（4096→1960 万，8192→7550 万，16384→2.98 亿），默认 100 万步预算下几千字符即耗尽；`parse` 步数线性但墙钟超线性（4096→0.14s，16384→1.85s），根因未定位。入口的文本投影每次调用只做一次，已是 O(n)。关闭条件=定位 `encode` 的平方来源与 `parse` 的墙钟来源并给出线性方案，或在规范中把长字符串的步数口径写成显式限额。
 
-## D-1132-BASELINE-REDS — 文本相关范围内的九个存量红（OPEN，2026-11-24）
+## D-1132-BASELINE-REDS — 文本相关范围内的九个存量红（CLOSED，2026-11-24）
+
+**CLOSED（2026-11-25，PLAN-1139 T-05 交付 `7400bd255`）。** (i) 空记录布局的陈旧 oracle 已按规范（空记录属 JsonEncodable 字段域、`encode(Empty()) == "{}"` 是现行 oracle）改为断言零尺寸布局；(ii) `av_owned_first_case` 的第三次分配来自构造器对 fresh owned 文本的多余 Clone——改为临时槽直接转移后回到 2；(iv) bstr 五例随 D-1125-01 的装配修复转绿；(v) `av_owned_recipe` 同 (ii)。另 (iii) 的 `AC_AV_CASE_WORKER` 是 `cargo t` 准备闭包差异（同轮证实：带上 `av-providers` 与 `cargo t` 入口后不再出现）。同一轮还修了 4 项 `verify.double-move` 假阳（同一 `.move` 实参被包装位与绑定位各记一次），并级联让 `ace-source` 的 5 项 `text_record_source::*` 转绿。
 
 [PLAN-1132](archive/1132-av-unicode-text-scan-performance.md) work 阶段发现，逐一在基线 `27a572afb` 上重跑并以相同报错失败，非本计划引入。(i) `ace-av-core layout::tests::layout_rejects_non_record_and_empty`：空记录布局现在返回 `Ok`；(ii) `av_owned_first_case_whole_path_and_live_zero`：期望 2 次分配实得 3；(iii) `av_owned_r1_worker_memory_hard_gate_parent_sampled`：裸 nextest 下 `AC_AV_CASE_WORKER` 未准备（经 `cargo t` 固定组应已备好，待并集确认）；(iv) `bstr_1064` 五例（`t01_failure_recovery`、`t01_illegal_scalar_neighbor`、`t01_longest_chain_probe`、`v01_decode_utf8_and_region`、`v01_large_64k_a2r`）：`std::list` 模块的 `fn` 被报「不在源 profile」；(v) `av_owned_recipe_fixture_face_matches_hand_audit`。关闭条件=各所有者修复或更新期望后在 `cargo t ace-av` 下转绿。
 
