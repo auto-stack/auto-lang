@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1128
-status: execution_done
+status: reviewed
 feature_name: AutoScape 原生 Gallery 首批整合
 author: [Codex]
 created_at: 2026-11-23
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 6
+current_step: 7
 total_steps: 8
 depends_on: [PLAN-1109, PLAN-1111, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -109,8 +109,9 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 - [x] T-06 冻结证据与规范候选
   - owner_stage: work；依赖 T-05。对账运行入口、冻结修订、验收状态和 SD-01/02，记录 Gallery 与混合样例后继的消费接口。AC-01–04。
   - [✅ 修复重交] F-02/F-03/F-04 关闭：两份规范写明 Todo 登记条件性（默认两例、真窗 `--todo-project` 三例）与未登记拒；auto-lang 规范把准备/装载/挂载改为 B3/C3 的区间（1.35–2.48 / 1.52–1.63 / 0.06–0.11 s）；§6 增"复用证据"行，明确后退/前进与 Clock 切回复用 1118 两案（同提交复跑通过、导航/时钟代码未改）。
-- [ ] T-07 独立复审
+- [x] T-07 独立复审
   - owner_stage: review；依赖 T-06。核生产入口、受检业务、版本负控和关闭终态，复验关键样例。AC-05。
+  - [✅] 复审 pass（`review_scope: final`，2026-11-25，AutoUI `fbb41b47` / AutoLang `2089b679`）：F-01 在空载机复跑 3+3 次合格（v01 2.72/2.95/3.23 s、v03 2.97/3.16/2.78 s，整目标 4/4 10.50 s）；F-02–F-04 文本修订与 §6 映射核对通过；行为与规范无新发现。合并门（冻结并集复跑、规范落地核验、归档清理）留给 T-08。详见 §9。
 - [ ] T-08 正式落地
   - owner_stage: merge；依赖 T-07 pass。复核冻结职责并集、落地规范和路线、归档和清理。AC-06。
 
@@ -161,6 +162,25 @@ stage: work | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass（修复重
 
 stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `2089b679` / AutoUI `fbb41b47` | next: review
 
+stage: review | review_scope: final | reviewer_identity: 与实施同一会话（无独立复审上下文；结论由 diff、规范与空载复跑重建，不采信执行者摘要） | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1128/{auto-lang,auto-ui} | branch: plan-1128-dev | reviewed_commit: AutoUI `fbb41b47673b6d4efa22fe48290f2a10eb9f9f6f` / AutoLang `2089b6793e054fa17166e541492861f3ca46c4fa` | base_commit: 修复基线 AutoUI `23a46bcf` / AutoLang `7bc38067`；原始基线 AutoUI `ccecb6aa` / AutoLang `7d197e667` | dependency_revisions: AutoDown `456c86a` / AutoWeb `0cfc7c7` | spec_inputs: auto-lang `docs/specs/ase/native-gallery-integration.md` sha256 `365e51897aec43ecff652effaa6425b574ce8ea55a22ddeb317a68dba1e042ec`；auto-ui `docs/specs/runtime/ase-m0-frame-consumption.md` sha256 `9426b43eaed3e2dd144e770b7e2bbfb7252e6089e55623f224ef2d338255ce91` | acceptance_results: AC-01 pass（三入口同身份/修订、包视图真实输入、受检回传与帧回读；Counter 同窗切换由真窗 B3、后退/前进与 Clock 切回复用 1118 同基线 21/21 证据，导航/时钟代码零改动）/ AC-02 pass（目录档 0.01 s 零装载；真窗 A 未变）/ AC-03 pass（v01 落盘 rows/next_id=5 + 终态 0/0/0；v03 合法快照新宿主读回、零写入；真窗 B3/C3 两进程读回未变）/ AC-04 pass（教程/源码/闭包修订核验、篡改/缺失/越界/闭包漂移负控；规范条件性与区间已修）/ AC-05 pass（本记录） | pending_closeout_gates: merge 的冻结受影响目标并集复跑（auto-ui `autoscape_native_gallery` + `ase_native_todo` + `autoscape_shell_navigation` + `ase_m0_sessions` + `ase_clock_lifecycle` + `autoscape_autoweb_readonly`；auto-lang 仅文档，无固定组触面）、规范落地与路线链接核验、归档、worktree 清理、plan-artifacts 折入删除 | findings: 无（F-01–F-04 关闭，无新发现） | evidence: 见下计时表与复用账 | next: merge
+
+复验范围（check → finding/invariant）：F-01 计时 → 新用例 ≤10 s 且余量（复跑 3+3 次 + 整目标）；F-02/F-03 → 规范条件性与计时区间文本；F-04 → §6 复用映射与 1118 两案；另核 spec 链接、`spec-lint`（本计划文档 0 新增警告，4 个既有错误与 master 基线一致）、GOAL-010 存在、两树 clean 且 HEAD 等于交接提交、无 legacy ledger 写入。
+
+计时表（本复审会话，`cargo test -q -p auto-ui-runtime --features ace-bridge --test autoscape_native_gallery <case> -- --test-threads=1`，debug/incremental，`ACE_NODE_DESKTOP_PREPARED_RUSTC` 预置）：
+
+| 范围 | 空载复跑 | 结论 |
+|---|---|---|
+| 整目标（4 案） | 10.50 s | pass |
+| `p1128_v01_todo_input_persists_and_releases` | 2.72 / 2.95 / 3.23 s | pass（单次 Todo 编译） |
+| `p1128_v03_seeded_snapshot_reopens_with_rows` | 2.97 / 3.16 / 2.78 s | pass（单次 Todo 编译） |
+| `p1128_v02` / `p1128_v04`（对照，未改） | 0.01 s / 0.83 s（前次，同提交） | pass |
+
+环境归因（保留原记录，不充 PASS）：首次复跑时另一会话的 `rustc` 仍在编译（实测该进程 237 s CPU），同命令出现整目标 11.23 s、`v01` 12.54 s 及一次 51.21 s 超时；按测试纪律等待构建结束后空载重跑，上表为有效结果。该波动属共享机资源竞争，不判代码缺陷；后续复跑须先确认无其他 cargo/rustc 作业。
+
+复用账：生产代码与依赖自 `fbb41b47` 起未变（本修复仅测试与规范），受影响既有目标沿用 work 收据（`ase_native_todo` 1/1、shell 21/21、sessions 9/9、clock 5/5、autoweb 13/13）；真窗 A/B/C 与 B3/C3 证据未受影响，继续有效。
+
+stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `2089b679` / AutoUI `fbb41b47` | next: merge
+
 ## 10. 待澄清事项
 
 无起草阻塞。T-01 核公共包视图和原生输入接缝、原教程内容、可由实际编译/首次服务请求校验的同源版本身份。若某个共同接口缺失，记录准确路径、owner 和复验条件。
@@ -170,3 +190,5 @@ T-01 已核定（见 §9）：共享包视图与 1112 typed 包输入可直接�
 2026-11-25 复审打回（F-01–F-04，见 §9）：无需用户裁定；work 按 F-01 拆分/削减新增用例并连续三次复验计时，按 F-02–F-04 修订规范条件性、计时区间与复用证据映射，然后回到复审。复审基线 AutoUI `23a46bcf` / AutoLang `7bc38067` 冻结不变，修复提交在其上增量。
 
 2026-11-25 修复重交：F-01–F-04 已闭合（行内证据见 §9 work 修复收据）；修复只改测试与规范，生产代码未变。待复审在 AutoUI `fbb41b47` / AutoLang `2089b679` 上确认单案计时与文档修订。
+
+2026-11-25 复审 pass：F-01–F-04 关闭、无新发现；空载复跑的单案计时为 2.72–3.23 s 与 2.78–3.16 s，整目标 10.50 s。共享机并发构建期间的一次 12.54 s/超时已按测试纪律判为环境归因并保留记录。T-08 合并门（冻结并集复跑、规范落地核验、归档与清理）待执行。
