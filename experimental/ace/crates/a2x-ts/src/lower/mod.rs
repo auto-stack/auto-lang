@@ -664,9 +664,18 @@ impl<'v, 'a> Cx<'v, 'a> {
                 Ok(m(self, r))
             }
             hir::ExprKind::Binary { op, lhs, rhs, .. } => {
-                let l = self.lower_expr(lhs)?;
-                let r = self.lower_expr(rhs)?;
                 let lt = self.expr_ty(lhs)?;
+                let l = self.lower_expr(lhs)?;
+                if lt == Ty::Dyn
+                    && matches!(op, hir::BinOp::Eq | hir::BinOp::Ne)
+                    && self.widget_json_enabled()
+                {
+                    let l = m(self, l);
+                    let r = self.lower_expr(rhs)?;
+                    let negate = if op == hir::BinOp::Ne { "!" } else { "" };
+                    return Ok(m(self, format!("{negate}a2x_dyn_eq({l}, {r})")));
+                }
+                let r = self.lower_expr(rhs)?;
                 let v = self.binary_expr(&op, lt, &l, &r)?;
                 Ok(m(self, v))
             }

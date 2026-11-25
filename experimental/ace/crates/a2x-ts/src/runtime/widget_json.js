@@ -27,6 +27,14 @@ function a2x_dyn_is_nil(value) {
   return value === null || (value instanceof A2xDyn && value.type === "nil");
 }
 
+function a2x_dyn_eq(left, right) {
+  if (left instanceof A2xDyn && left.type === "str" &&
+      right instanceof A2xDyn && right.type === "str") {
+    return a2x_str_eq(left.value, right.value);
+  }
+  return a2x_dyn_take(left, "i32") === a2x_dyn_take(right, "i32");
+}
+
 function _json_type_equal(left, right) {
   while (Array.isArray(left) && Array.isArray(right) && left[0] === right[0]) {
     left = left[1];

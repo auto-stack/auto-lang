@@ -6527,7 +6527,11 @@ impl Verifier {
                                             (ValueType::Str, ValueType::StrOwned)
                                                 | (ValueType::StrOwned, ValueType::Str)
                                         );
+                                    let dyn_pair = self.age_eq
+                                        && lt == ValueType::Dyn
+                                        && rt == ValueType::Dyn;
                                     let same_pair = str_cross
+                                        || dyn_pair
                                         || (lt == rt
                                             && matches!(
                                                 (lt, rt),

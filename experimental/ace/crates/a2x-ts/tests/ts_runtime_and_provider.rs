@@ -165,6 +165,11 @@ assert.equal(a2x_json_has_key(source, text('missing')), false);
 assert.equal(a2x_json_has_key(source, text('__proto__')), true);
 assert.equal(a2x_json_has_key(parse('[null]'), text('0')), false);
 assert.equal(a2x_dyn_is_nil(parse('false')), false);
+assert.equal(a2x_dyn_eq(parse('"图😀"'), parse('"图\\ud83d\\ude00"')), true);
+assert.equal(a2x_dyn_eq(parse('"图😀"'), parse('"😀图"')), false);
+assert.equal(a2x_dyn_eq(parse('7'), parse('7')), true);
+assert.equal(a2x_dyn_eq(parse('7'), parse('8')), false);
+assert.throws(() => a2x_dyn_eq(parse('"7"'), parse('7')), errorCode('DynTypeMismatch'));
 assert.throws(() => get(source, 'missing'), errorCode('ObjectMissing'));
 const rows = a2x_dyn_take(get(source, 'rows'), ['list', 'i32']);
 assert.deepEqual(rows.items, [17, 18]);
@@ -515,6 +520,82 @@ widget Sample {
     }
     let dir = scratch_dir("widget_f32_cast");
     let entry = dir.join("cast.mjs");
+    std::fs::write(&entry, script).unwrap();
+    let output = Command::new(find_node()).arg(entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn checked_widget_dynamic_equality_uses_the_runtime_labels() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::{emit_function_body_fragment, FragmentProgramContext};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let source = r#"
+widget Compare {
+    msg { Compare, Mixed }
+    model { var result int = 0 }
+    on {
+        .Compare -> {
+            let data = json.parse("{\"a\":\"图😀\",\"b\":\"图😀\",\"c\":\"😀图\",\"n\":7}")
+            if data.a == data.b && data.a != data.c && data.n == data.n { .result = 1 }
+        }
+        .Mixed -> {
+            let data = json.parse("{\"a\":\"7\",\"n\":7}")
+            if data.a != data.n { .result = 2 }
+        }
+    }
+    view { text f"${.result}" {} }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: source.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("checked dynamic equality fixture");
+    let widget = &compiled.widget_runtime[0];
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let context = FragmentProgramContext::from_view(&view);
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    for (name, checked_name) in [
+        ("initialize", widget.initialize.as_ref().unwrap()),
+        ("compare", &widget.handlers[0].function),
+        ("mixed", &widget.handlers[1].function),
+    ] {
+        let symbol = compiled.symbol_of_in("app::main", checked_name).unwrap();
+        let function = view.functions().iter()
+            .find(|function| function.source_name == symbol)
+            .unwrap();
+        let body = emit_function_body_fragment(ScriptLang::JavaScript, &view, function, &context)
+            .unwrap();
+        let params = body.locals.iter()
+            .filter(|local| local.role == "param")
+            .map(|local| local.emitted_name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        script.push_str(&format!(
+            "function {name}({params}) {{\n{}\n}}\n",
+            body.text.join("\n"),
+        ));
+    }
+    script.push_str(
+        "assert.equal(compare(initialize()).result, 1);\n\
+         assert.throws(() => mixed(initialize()), {code: 'DynTypeMismatch'});\n",
+    );
+    let dir = scratch_dir("widget_dynamic_eq");
+    let entry = dir.join("eq.mjs");
     std::fs::write(&entry, script).unwrap();
     let output = Command::new(find_node()).arg(entry).output().unwrap();
     std::fs::remove_dir_all(dir).unwrap();

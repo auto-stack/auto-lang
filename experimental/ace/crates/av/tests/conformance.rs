@@ -314,6 +314,8 @@ mod plan1099_mixed_showcase_av;
 mod plan981_age_package_av;
 #[path = "cases/plan118_join.rs"]
 mod plan118_join;
+#[path = "cases/plan116_dynamic_equality.rs"]
+mod plan116_dynamic_equality;
 #[path = "cases/plan981_cross_module_nodes.rs"]
 mod plan981_cross_module_nodes;
 #[path = "cases/plan981_event_b_av.rs"]

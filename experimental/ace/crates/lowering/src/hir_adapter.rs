@@ -4013,10 +4013,7 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
         Ok((self.blocks.len() - 1) as BlockId)
     }
 
-    // ---- PLAN-1026: the py reconstruction intrinsics' MIR ----------------
-
-    /// Owned str slot → its view (the concat operand form).
-    fn py_view(&mut self, owned: SlotId, sp: Option<SpanInfo>) -> Result<SlotId, AdapterError> {
+    fn owned_text_view(&mut self, owned: SlotId, sp: Option<SpanInfo>) -> Result<SlotId, AdapterError> {
         let view_ty = self.out.intern_type(MirType::StrView);
         let view = self.temp_ty(view_ty)?;
         self.emit(
@@ -4028,6 +4025,8 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
         )?;
         Ok(view)
     }
+
+    // ---- PLAN-1026: the py reconstruction intrinsics' MIR ----------------
 
     fn py_k(
         &mut self,
@@ -4297,7 +4296,7 @@ impl<'a, 'budget> FnLower<'a, 'budget> {
             },
             sp,
         )?;
-        let view = self.py_view(text, sp)?;
+        let view = self.owned_text_view(text, sp)?;
         let len = self.temp_ty(t32)?;
         self.emit(MirInstr::StrLenBytes { dst: len, view }, sp)?;
         self.emit(MirInstr::BorrowEnd { token: view }, sp)?;
@@ -4457,7 +4456,7 @@ k 0
         )?;
         let dl_s = self.temp_ty(tstr)?;
         self.emit(MirInstr::TextDisplay { dst: dl_s, src: dl }, sp)?;
-        let dl_v = self.py_view(dl_s, sp)?;
+        let dl_v = self.owned_text_view(dl_s, sp)?;
         let p2 = self.temp_ty(tstr)?;
         self.emit(
             MirInstr::StrConcat {
@@ -4468,7 +4467,7 @@ k 0
             sp,
         )?;
         self.emit(MirInstr::BorrowEnd { token: dl_v }, sp)?;
-        let p2_v = self.py_view(p2, sp)?;
+        let p2_v = self.owned_text_view(p2, sp)?;
         // the frozen value layout: "i <dlen> LF <value> LF" — the separator
         // newline between the length digits and the value digits
         let pm = self.temp_ty(tstr)?;
@@ -4481,10 +4480,10 @@ k 0
             sp,
         )?;
         self.emit(MirInstr::BorrowEnd { token: p2_v }, sp)?;
-        let pm_v = self.py_view(pm, sp)?;
+        let pm_v = self.owned_text_view(pm, sp)?;
         let i_s = self.temp_ty(tstr)?;
         self.emit(MirInstr::TextDisplay { dst: i_s, src: i }, sp)?;
-        let i_v = self.py_view(i_s, sp)?;
+        let i_v = self.owned_text_view(i_s, sp)?;
         let p3 = self.temp_ty(tstr)?;
         self.emit(
             MirInstr::StrConcat {
@@ -4496,7 +4495,7 @@ k 0
         )?;
         self.emit(MirInstr::BorrowEnd { token: pm_v }, sp)?;
         self.emit(MirInstr::BorrowEnd { token: i_v }, sp)?;
-        let p3_v = self.py_view(p3, sp)?;
+        let p3_v = self.owned_text_view(p3, sp)?;
         let frame = self.temp_ty(tstr)?;
         self.emit(
             MirInstr::StrConcat {
@@ -4508,7 +4507,7 @@ k 0
         )?;
         self.emit(MirInstr::BorrowEnd { token: p3_v }, sp)?;
         // w = py_str_word(frame) — the call arg is a view of the frame
-        let frame_v = self.py_view(frame, sp)?;
+        let frame_v = self.owned_text_view(frame, sp)?;
         let w = self.temp_ty(t32)?;
         self.emit(
             MirInstr::ForeignCall {
@@ -4530,7 +4529,7 @@ k 0
         let cs_v = self.temp_ty(tview)?;
         self.emit(MirInstr::View { dst: cs_v, src: cs }, sp)?;
         let fresh = self.temp_ty(tstr)?;
-        let acc_v = self.py_view(dst, sp)?;
+        let acc_v = self.owned_text_view(dst, sp)?;
         self.emit(
             MirInstr::StrConcat {
                 dst: fresh,
@@ -4756,6 +4755,90 @@ k 0
         } else {
             Ok(v)
         }
+    }
+
+    fn lower_dynamic_equality(
+        &mut self,
+        op: hir::BinOp,
+        lhs: hir::ExprId,
+        rhs: hir::ExprId,
+        depth: u32,
+        span: Option<SpanInfo>,
+    ) -> Result<SlotId, AdapterError> {
+        let left = self.eval_expr(lhs, depth)?;
+        // Snapshot a possibly mutable local before evaluating the right operand.
+        let lhs_type = self.expr_ty(lhs)?;
+        let left_value = self.temp_ty(lhs_type)?;
+        self.emit(MirInstr::Copy { dst: left_value, src: left }, span)?;
+        let right = self.eval_expr(rhs, depth)?;
+        let result = self.temp_ty(self.t_bool)?;
+        let text = self.out.intern_type(MirType::Str);
+        let test_right = self.new_block()?;
+        let compare_text = self.new_block()?;
+        let compare_int = self.new_block()?;
+        let join = self.new_block()?;
+
+        let left_is_text = self.temp_ty(self.t_bool)?;
+        self.emit(
+            MirInstr::DynIs { dst: left_is_text, src: left_value, ty: text },
+            span,
+        )?;
+        self.set_term(Terminator::Branch {
+            cond: left_is_text,
+            then: test_right,
+            else_: compare_int,
+        });
+        self.cur = test_right;
+        self.terminated = false;
+        let right_is_text = self.temp_ty(self.t_bool)?;
+        self.emit(
+            MirInstr::DynIs { dst: right_is_text, src: right, ty: text },
+            span,
+        )?;
+        self.set_term(Terminator::Branch {
+            cond: right_is_text,
+            then: compare_text,
+            else_: compare_int,
+        });
+
+        self.cur = compare_text;
+        self.terminated = false;
+        let pending_views = self.pending_temp_views.len();
+        let left_text = self.temp_ty(text)?;
+        let right_text = self.temp_ty(text)?;
+        self.emit(
+            MirInstr::DynTake { dst: left_text, src: left_value, ty: text },
+            span,
+        )?;
+        self.emit(
+            MirInstr::DynTake { dst: right_text, src: right, ty: text },
+            span,
+        )?;
+        let lhs = self.owned_text_view(left_text, span)?;
+        let rhs = self.owned_text_view(right_text, span)?;
+        self.emit(
+            MirInstr::StrCmp { eq: op == hir::BinOp::Eq, dst: result, lhs, rhs },
+            span,
+        )?;
+        self.end_temp_views_since(pending_views)?;
+        self.set_term(Terminator::Jump { target: join });
+
+        self.cur = compare_int;
+        self.terminated = false;
+        let ty = self.t_i32;
+        let lhs = self.temp_ty(ty)?;
+        let rhs = self.temp_ty(ty)?;
+        self.emit(MirInstr::DynTake { dst: lhs, src: left_value, ty }, span)?;
+        self.emit(MirInstr::DynTake { dst: rhs, src: right, ty }, span)?;
+        self.emit(
+            MirInstr::Bin { op: map_binop(op)?, dst: result, lhs, rhs },
+            span,
+        )?;
+        self.set_term(Terminator::Jump { target: join });
+
+        self.cur = join;
+        self.terminated = false;
+        Ok(result)
     }
 
     /// R2-F08': map a BorrowMut argument TEMP back to the borrowed LOCAL
@@ -5143,6 +5226,12 @@ k 0
                 Ok(dst)
             }
             hir::ExprKind::Binary { op, lhs, rhs, .. } => {
+                let lhs_type = self.expr_ty(*lhs)?;
+                if matches!(op, hir::BinOp::Eq | hir::BinOp::Ne)
+                    && matches!(self.out.types.get(lhs_type as usize), Some(MirType::Dyn))
+                {
+                    return self.lower_dynamic_equality(*op, *lhs, *rhs, depth + 1, sp);
+                }
                 let l = self.eval_expr(*lhs, depth + 1)?;
                 let r = self.eval_expr(*rhs, depth + 1)?;
                 let dst = self.temp_ty(ty)?;

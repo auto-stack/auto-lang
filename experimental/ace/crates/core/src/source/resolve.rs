@@ -22112,6 +22112,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                         }
                     }
                     if l.vt == VT::Dyn && r.vt == VT::Dyn {
+                        if self.is_checked_age_execution() && matches!(op, BinOp::Eq | BinOp::Ne) {
+                            out[dest] = ResolvedExpr {
+                                span,
+                                vt: self.node_ty(span, VT::Bool),
+                                kind: RExprKind::Binary {
+                                    op,
+                                    lhs: Box::new(l),
+                                    rhs: Box::new(r),
+                                },
+                            };
+                            continue;
+                        }
                         let ty = if matches!(op, BinOp::And | BinOp::Or) {
                             VT::Bool
                         } else {
