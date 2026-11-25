@@ -214,9 +214,11 @@ total_steps: 8
 **部署观察（landing ≠ deployment）**：本计划只交付 debug/test 验证，未授权也未执行 release/部署。收尾时核对受影响的生产向工件：`experimental/ace/target/release/av-worker.exe` 时间戳 2026-11-22 20:52、`a2x-worker.exe` 2026-11-24 15:42，均早于本次交付提交 `02925113d`（2026-11-25）；按规程只记录为陈旧工件，未隐式触发 release 构建或重启。若后续要把 AV 的 char_at / JSON / `.as` 语义投放到发行包，需按显式部署授权另行构建。
 
 **簿记修复（2026-11-25，merge 收尾）**：本文件在把 frontmatter 置为 `archived` 时用了全局字符串替换，误把 §9 五条历史收据里的 `status:` 字段一并改写（round 1–4 的 work 收据与应用后的 review 收据）。已按各收据写入时的真实状态逐条还原（round 1–4 work = `executing`，round 4 review = `reviewed`），旧→错→新值记录于本次修复提交；其余内容未动。教训：计划簿记的字段级修改只做定点替换，不对全文做同一子串的全局替换。
+
+2026-11-25 · `stage: goal | plan_id: PLAN-1139 | plan_revision: r1 | round: 5 | from: merge | to: done | status: archived | outcome: pass | delivery_commit: 02925113debd46b9fbb616a7ac970cbee7f81ed9 | bookkeeping_commits: 281ad293e, 05618e61c, 8f9741d0f, 2057d7fb1 | canonical: docs/specs/auto-av/project.md, docs/specs/auto-av/language-parity.md, docs/specs/ace-migration/m2-stdlib-data.md, docs/specs/ace-migration/component-event-sessions.md | archive: docs/plans/archive/1139-av-stabilization-and-regression-repair.md | cleanup: two worktrees + merged branch + group dir + plan-artifacts scope removed, registry refreshed | pending_merge_gates: none | holds: none | next: done`。AC-01～AC-07 全部达成；四条新债与一条 master 侧红（PLAN-116）登记在 `KNOWN-DEBT-AND-RISKS.md`，torch 语料 ERROR 按用户裁定环境归因；批量回归未到期。
+
 ## 10. 待澄清事项
 
 V-03 采用视图自身长度作为新的边界规则。V-04 的具体规模判据和其余失败的责任归属以 T-01 的实测核定。涉及改变既有资源预算、公共语言语义或验收范围的额外需求，记录实际差异后走对应决策。
 
 2026-11-25 已裁定的两项（详见 §9 同日记录）：(1) `av.parity.1084.boxed-nil-arithmetic-script-catch` 并入本计划实现可捕获 dyn-type 错误（T-05b / SD-04）；(2) 两条 torch 语料 `av.resource.execution-wall` 记为环境归因，沿用 D-1129-04 的 owner 与关闭条件。
-
