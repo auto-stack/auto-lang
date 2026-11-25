@@ -9,7 +9,7 @@
 //! revisions — reuse is by object identity, never by re-decode.
 
 use crate::abc_verify::LoadedModule;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Admitted single-function execution code.
 ///
@@ -26,6 +26,7 @@ pub struct FunctionCode {
     /// with its original generation.
     mint_revision: u64,
     unit: LoadedModule,
+    content_digest: OnceLock<u64>,
 }
 
 impl FunctionCode {
@@ -55,6 +56,7 @@ impl FunctionCode {
             name: m.funcs[0].name.clone(),
             mint_revision,
             unit: loaded,
+            content_digest: OnceLock::new(),
         })
     }
 
@@ -68,6 +70,20 @@ impl FunctionCode {
     /// The program revision this code object was minted at.
     pub fn generation(&self) -> u64 {
         self.mint_revision
+    }
+
+    /// The trace digest of the immutable admitted MIR. Compute it once even when
+    /// several snapshots or view evaluations dispatch this same code object.
+    pub(crate) fn content_digest(&self) -> u64 {
+        *self.content_digest.get_or_init(|| {
+            let function = &self.unit.module().funcs[0];
+            let mut digest = 0xcbf29ce484222325u64;
+            for byte in format!("{function:?}").bytes() {
+                digest ^= u64::from(byte);
+                digest = digest.wrapping_mul(0x100000001b3);
+            }
+            digest
+        })
     }
 
     /// The admitted unit credential (never executable standalone).

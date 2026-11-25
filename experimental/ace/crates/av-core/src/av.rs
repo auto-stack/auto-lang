@@ -200,24 +200,9 @@ fn observe_dispatched(prog: &crate::program_snapshot::ProgramSnapshot) -> Vec<Di
             name: c.name().to_string(),
             ptr: Arc::as_ptr(c) as u64,
             generation: c.generation(),
-            content: c
-                .unit()
-                .module()
-                .funcs
-                .first()
-                .map(|f| fnv64(format!("{f:?}").as_bytes()))
-                .unwrap_or(0),
+            content: c.content_digest(),
         })
         .collect()
-}
-
-fn fnv64(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in bytes {
-        h ^= *b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    h
 }
 
 struct Frame {
