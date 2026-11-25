@@ -21,8 +21,6 @@
 //! older artifacts, and a malformed `/3` frame is a named rejection.
 #![cfg(windows)]
 
-use std::time::Instant;
-
 use ace_av_core::av::ExecLimits;
 use ace_av_core::contract::{ExecOutcome, LanguageErrorKind, Value};
 use ace_av_core::foreign_exec::ForeignStubTable;
@@ -153,7 +151,6 @@ fn p1137_corpus_lists_every_case_in_file_order() {
 /// and a runtime `int`/`f32`/`f64` left operand.
 #[test]
 fn p1137_av_torch_cases_match_the_oracle() {
-    let started = Instant::now();
     let mut session = py_session();
     for name in ["torch-both-sides", "torch-runtime-left-values"] {
         let (source, probe) = corpus_case(name);
@@ -165,17 +162,12 @@ fn p1137_av_torch_cases_match_the_oracle() {
             "{name}"
         );
     }
-    eprintln!(
-        "p1137_av_torch_cases_match_the_oracle: {:?}",
-        started.elapsed()
-    );
 }
 
 /// V-02/V-04 (dispatch): the recorded method events and the directed results
 /// of every successful dispatch case equal the probe oracle.
 #[test]
 fn p1137_av_dispatch_cases_match_the_oracle() {
-    let started = Instant::now();
     let mut session = dispatch_session();
     for name in [
         "unrelated-forward",
@@ -203,17 +195,12 @@ fn p1137_av_dispatch_cases_match_the_oracle() {
             "{name}"
         );
     }
-    eprintln!(
-        "p1137_av_dispatch_cases_match_the_oracle: {:?}",
-        started.elapsed()
-    );
 }
 
 /// A caught Python error is handled exactly once: the handler runs, the
 /// program continues and returns 0.
 #[test]
 fn p1137_av_caught_errors_are_handled_once() {
-    let started = Instant::now();
     let mut session = dispatch_session();
     for (name, class) in [
         ("same-type-refuses", 3),
@@ -235,10 +222,6 @@ fn p1137_av_caught_errors_are_handled_once() {
             "{name}"
         );
     }
-    eprintln!(
-        "p1137_av_caught_errors_are_handled_once: {:?}",
-        started.elapsed()
-    );
 }
 
 /// V-03: an uncaught error is a language-error terminal state that names the
@@ -246,7 +229,6 @@ fn p1137_av_caught_errors_are_handled_once() {
 /// actually failed — the inner one when a nested left operand fails first.
 #[test]
 fn p1137_av_uncaught_errors_name_class_and_span() {
-    let started = Instant::now();
     let mut session = dispatch_session();
     for (name, class, python_class, fails) in [
         ("uncaught-type-error", 3u8, "TypeError", "a - b"),
@@ -298,10 +280,6 @@ fn p1137_av_uncaught_errors_name_class_and_span() {
         );
         // the same session keeps serving the next program
     }
-    eprintln!(
-        "p1137_av_uncaught_errors_name_class_and_span: {:?}",
-        started.elapsed()
-    );
 }
 
 // ---- the wire, directly (V-05) -------------------------------------------
@@ -522,7 +500,6 @@ fn alive(table: &mut ForeignStubTable, environment: &AdmittedForeign) -> i32 {
 /// numeric protocol. The live provider keeps both.
 #[test]
 fn p1137_v05_the_retired_frames_keep_the_dunder_entry_and_v3_is_the_protocol() {
-    let started = Instant::now();
     let mut f0 = py_f0_session();
     let t = f0.session.table();
     let env = &f0.admitted;
@@ -554,10 +531,6 @@ fn p1137_v05_the_retired_frames_keep_the_dunder_entry_and_v3_is_the_protocol() {
         2.0f64.to_bits(),
         "True + 1.0 through the numeric protocol"
     );
-    eprintln!(
-        "p1137_v05_the_retired_frames_keep_the_dunder_entry_and_v3_is_the_protocol: {:?}",
-        started.elapsed()
-    );
 }
 
 /// A malformed `/3` frame is a named domain rejection — never a guess, never a
@@ -565,7 +538,6 @@ fn p1137_v05_the_retired_frames_keep_the_dunder_entry_and_v3_is_the_protocol() {
 /// class. None of them stores a value, and the session serves the next call.
 #[test]
 fn p1137_v05_malformed_protocol_frames_are_named_and_leave_no_value() {
-    let started = Instant::now();
     let mut f0 = py_f0_session();
     let t = f0.session.table();
     let env = &f0.admitted;
@@ -607,10 +579,6 @@ fn p1137_v05_malformed_protocol_frames_are_named_and_leave_no_value() {
     );
     assert_eq!(repr_of(t, env, r), "2");
     assert_eq!(alive(t, env), before + 1, "only the result was stored");
-    eprintln!(
-        "p1137_v05_malformed_protocol_frames_are_named_and_leave_no_value: {:?}",
-        started.elapsed()
-    );
 }
 
 /// The `/3` entry is part of the interface identity. A consumer admitted
@@ -621,7 +589,6 @@ fn p1137_v05_malformed_protocol_frames_are_named_and_leave_no_value() {
 #[test]
 fn p1137_v05_the_protocol_frame_is_part_of_the_interface_identity() {
     use ace_abi::rust_provider::describe_rust_provider;
-    let started = Instant::now();
     let mut f0 = py_f0_session();
     let current = f0.admitted.source_declarations_ref().to_vec();
     let binop = current
@@ -680,9 +647,5 @@ fn p1137_v05_the_protocol_frame_is_part_of_the_interface_identity() {
     assert!(
         table.admits_declaration(binop),
         "the live identity is admitted"
-    );
-    eprintln!(
-        "p1137_v05_the_protocol_frame_is_part_of_the_interface_identity: {:?}",
-        started.elapsed()
     );
 }

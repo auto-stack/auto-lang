@@ -333,34 +333,71 @@ fn source_of(name: &str) -> &'static str {
     source
 }
 
-/// V-01 (torch, A2PY): both sides of each operator and the runtime left
-/// values, equal to the corpus oracle and to the PyTorch reference.
+/// The numbers one torch case's generated program prints: it returns 0 and
+/// prints one number per line before the trailing `value:0`.
+fn torch_numbers(name: &str) -> Vec<f64> {
+    source_of(name);
+    let (_, probe) = case_of(name);
+    let run = run_source(name, source_of(name));
+    assert_eq!(run.code, Some(0), "{name}: {}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(
+        lines.last(),
+        Some(&"value:0"),
+        "{name}: the entry returns 0"
+    );
+    let numbers: Vec<f64> = lines[..lines.len() - 1]
+        .iter()
+        .map(|line| line.trim().parse().expect("the program prints numbers"))
+        .collect();
+    // the corpus oracle (the same lines the AV lane runs)
+    let oracle: Vec<f64> = oracle_lines(probe)
+        .iter()
+        .map(|line| line.trim().parse().expect("the oracle holds numbers"))
+        .collect();
+    assert_eq!(numbers, oracle, "{name}: the corpus oracle");
+    numbers
+}
+
+/// The independent PyTorch reference — one torch import — equals the two
+/// corpus oracles, so each program below is compared with it through the
+/// same numbers.
 #[test]
-fn native_python_torch_cases() {
-    let started = std::time::Instant::now();
+fn torch_reference_agrees_with_the_corpus_oracles() {
     let want: Vec<f64> = reference("torch_ref.py", None)
         .lines()
         .map(|line| line.trim().parse().expect("the reference prints numbers"))
         .collect();
-    let mut got: Vec<f64> = Vec::new();
+    let mut oracle: Vec<f64> = Vec::new();
     for name in ["torch-both-sides", "torch-runtime-left-values"] {
-        let (source, _) = case_of(name);
-        let run = run_source(name, source);
-        assert_eq!(run.code, Some(0), "{name}: {}", run.stderr);
-        let lines: Vec<&str> = run.stdout.lines().collect();
-        assert_eq!(
-            lines.last(),
-            Some(&"value:0"),
-            "{name}: the entry returns 0"
-        );
-        got.extend(
-            lines[..lines.len() - 1]
-                .iter()
-                .map(|l| l.trim().parse::<f64>().expect("numbers")),
-        );
+        let (_, probe) = case_of(name);
+        let numbers: Vec<f64> = oracle_lines(probe)
+            .iter()
+            .map(|line| line.trim().parse().expect("the oracle holds numbers"))
+            .collect();
+        oracle.extend(numbers);
     }
-    assert_eq!(got, want, "the independent PyTorch reference");
-    eprintln!("native_python_torch_cases: {:?}", started.elapsed());
+    assert_eq!(want, oracle, "the reference equals the corpus oracles");
+}
+
+/// V-01 (torch, A2PY): the same tensor on the right, then on the left, of
+/// each of the four operators.
+#[test]
+fn native_python_torch_both_sides() {
+    assert_eq!(
+        torch_numbers("torch-both-sides"),
+        vec![6.0, -6.0, 4.0, 0.25, 10.0, 16.0]
+    );
+}
+
+/// V-01 (torch, A2PY): a runtime `int`, `f32` and `f64` on the left of a
+/// tensor.
+#[test]
+fn native_python_torch_runtime_left_values() {
+    assert_eq!(
+        torch_numbers("torch-runtime-left-values"),
+        vec![6.0, 4.0, 16.0]
+    );
 }
 
 /// V-01/V-02/V-04 (dispatch, A2PY): every completed program equals the
@@ -368,7 +405,6 @@ fn native_python_torch_cases() {
 /// the recorded method events.
 #[test]
 fn native_python_dispatch_cases_match_the_oracle_and_the_reference() {
-    let started = std::time::Instant::now();
     for name in DISPATCH_OK {
         let (source, probe) = case_of(name);
         source_of(name);
@@ -388,10 +424,6 @@ fn native_python_dispatch_cases_match_the_oracle_and_the_reference() {
             "{name}: the independent reference\n{lines:?}\n{reference:?}"
         );
     }
-    eprintln!(
-        "native_python_dispatch_cases_match_the_oracle_and_the_reference: {:?}",
-        started.elapsed()
-    );
 }
 
 /// V-03 (caught, A2PY): the handler runs once, the program completes, and the
@@ -399,7 +431,6 @@ fn native_python_dispatch_cases_match_the_oracle_and_the_reference() {
 /// operation — the inner one when a nested left operand fails first.
 #[test]
 fn native_python_caught_errors_are_handled_once() {
-    let started = std::time::Instant::now();
     for (name, class, kind) in [
         ("same-type-refuses", "TypeError", 3u8),
         ("both-refuse", "TypeError", 3),
@@ -422,10 +453,6 @@ fn native_python_caught_errors_are_handled_once() {
         assert_eq!(observation["escaped"], false, "{name}");
         assert_eq!(observation["handled"], 1, "{name}: handled once");
     }
-    eprintln!(
-        "native_python_caught_errors_are_handled_once: {:?}",
-        started.elapsed()
-    );
 }
 
 /// V-03 (uncaught, A2PY): a non-zero exit, the real Python class in the
@@ -433,7 +460,6 @@ fn native_python_caught_errors_are_handled_once() {
 /// the expression that actually failed.
 #[test]
 fn native_python_uncaught_errors_name_class_and_span() {
-    let started = std::time::Instant::now();
     for (name, class, kind) in DISPATCH_UNCAUGHT {
         let (source, probe) = case_of(name);
         let run = run_source(name, source);
@@ -474,10 +500,6 @@ fn native_python_uncaught_errors_name_class_and_span() {
         let reference: Vec<&str> = reference_text.lines().collect();
         assert_eq!(reference[0], class, "{name}: the independent reference");
     }
-    eprintln!(
-        "native_python_uncaught_errors_name_class_and_span: {:?}",
-        started.elapsed()
-    );
 }
 
 /// The shared fact names the left and the right slot explicitly — whatever
@@ -485,7 +507,6 @@ fn native_python_uncaught_errors_name_class_and_span() {
 /// that order: no swapped operands, no rewritten operator, no dunder name.
 #[test]
 fn the_fact_names_both_slots_and_the_lowering_is_the_native_infix() {
-    let started = std::time::Instant::now();
     // a runtime f64 on the left, a Python object on the right: subtraction
     // and true division are the operators a swap would silently "fix".
     let source = format!(
@@ -551,9 +572,5 @@ fn the_fact_names_both_slots_and_the_lowering_is_the_native_infix() {
     assert!(
         !generated.contains("__py_chunk_") && !generated.contains("p967.frame"),
         "the AV wire is never lowered:\n{generated}"
-    );
-    eprintln!(
-        "the_fact_names_both_slots_and_the_lowering_is_the_native_infix: {:?}",
-        started.elapsed()
     );
 }
