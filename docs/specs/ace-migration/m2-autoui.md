@@ -684,6 +684,16 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 本次接收限定为上述三条 Windows 行，其余 U05 行保留在原 W1 分母。语言阶段原固定组结果为 4,215/4,239，显式准备运行时后同归档 Native 原用例复放通过，有效结果为 4,216/4,239。AutoUI 为 86/87。计划收据保留整体命令的非零退出，以及 23 条已登记语言失败和 1 条已登记 Chart 失败。
 
+### PLAN-122 的 W1 U06 接收（Windows AV/Iced）
+
+028 Launcher 通过原 `src/front/app.at` 及 `ace_node_desktop_window --source` 进入受检 AGE 包，装配原 096 CommandPalette。原窗口及后续冻结候选的执行版本与记录见 AutoUI PLAN-122 §9。
+
+| W1 原入口 | 验证结果 |
+|---|---|
+| 028 Launcher | 列表回放核对查询、方向键和确认，独立宿主的 Stopwatch 具名拒绝后可继续编辑。两次 Escape 依次清词及关闭，关闭会话后丢弃迟到事件。Thumb 确认后读回 Notes 启动请求和最近项，Launcher 隐藏（`visible=0`），窗口运行器退出 0。受检 Iced 验证双向 Tab、查询和焦点保留以及两态遮罩覆盖 1280×800 内容区。 |
+
+原 096 Settings 的 local 模式按 VM 的顺序过滤同一组命令，作为组件对照。其余 U06 项沿 980 原验收范围跟踪。
+
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 
 - **交付来源**：[PLAN-1072](../../plans/archive/1072-autoui-vue-web.md)（归档件；冻结门 `cargo t ace-source` 923/923 PASS、`cargo t ace-av` 1426/1428 仅预存 `host_console`×2、UI 受影响 10 套件全部零失败、`plan1072_component_style` 19/19 通过）。
@@ -711,6 +721,16 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 029 Photo Gallery | 原图库目录浏览、嵌套 Unicode、保留字符、503 恢复、嵌入视口。移走并放回同一原图时，资源请求依次为 200、404、200，最终恢复显示 64×48。 |
 | 031 Image Viewer | 原查看器加载 320×240，实际接受 1.25 倍缩放和 −40 px 平移并裁切视口。坏图 422 后可换图恢复，覆盖 JPEG、PNG、WebP、Alpha 和 EXIF。切换资源和关闭会话后，旧私有租约返回 404。 |
 | AutoOS Widgets Gallery `/carousel` | 原路由产物保留按钮、拖动、间距、按轴键盘操作、首尾循环和宽窄视口。离开再进入恢复原始位置。附带的浏览器 404 来自 `/favicon.ico`。 |
+
+### PLAN-122 的 U06 接收（A2Vue / Edge）
+
+原 028 Launcher 在 `AUTO_UI_ACE_VUE=1` 下经 `auto build --render vue --gen-only` 生成受检 SFC，离线安装依赖并完成生产构建。原输入、工具和浏览器版本、冻结组合回归及运行证据见 AutoUI PLAN-122 §9。
+
+| 原入口 | 生产生成与浏览器验证 |
+|---|---|
+| 028 Launcher | Edge 核对筛选、导航和回退，Tab 双向切换保留查询和焦点。两态遮罩同色并覆盖 1280×800 视口，面板使用同一主题色。独立宿主的拒绝保留编辑能力，Thumb 提交 Notes 后，关闭和重新加载均读回最近项。 |
+
+原 096 Settings 通过同一生成和生产构建链，浏览器复核 local 模式的命令顺序、关键词匹配和缺省项，与 VM 输入一致。
 
 ## 16. U03 本地应用语义批（PLAN-105，2026-11-21 已交付）
 
