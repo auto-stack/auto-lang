@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `6fe52fb3f` 将标量 Option 的 `.?(fallback)` 展开为既有 HIR 语句和分支，左值仅求值一次，缺值分支才求值 fallback，保留整个表达式的实参顺序和外层布尔短路。生成的 HIR 经描述符重新准入。两组效应探针在独立 AV 分别以 239/139 步返回 42，真实 Windows PE 均返回 42 且两流空；缺值除零负控得到 `DivByZero`。Bool/char 投影对照通过。不同数值类型的未加后缀字面量仍报告 `type.argument`。Windows `aac1050_mir` 61/61（72.70 s）及 `semantic_conformance` 73/73（84.85 s），日志 SHA-256 `648d1ef38969023273531ba2ee5d236596f638bf5e3b859d059742b16fed9d04`。材料在 1054 的 `option-fallback-shape-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `7a69bd316` 在同一编译请求的作者模块、系统导入投影和生成库间复用同一语法的 FIRST/nullable 表。对照的 4,466 B `.parse_u64()` ABC 和 224 B 多模块 ABC 逐字节一致，后续模块的语法负控同为 `source.syntax 1 21..30`，零 ABC。原 `checked-u64` 常规工作量仍耗尽，诊断重放在 67,108,864 单位抵达相同 `type.condition 177..209`（父版该预算耗尽），动态 JSON 在该诊断预算报告两处异常语法待办。Windows `aac1050_mir` 60/60（71.72 s）、`semantic_conformance` 73/73（84.05 s）。`ace-aac-syntax` 首次并发 52/53，`aac1046_corpus_text` 超时，串行重放 53/53（51.650 s）。对照日志 SHA-256 `1bd1757f94c666191dcf0dcd8fb79a39fe8056a8b1abecab846ca0187bdab6cf`，串行固定组结果 `09e23629e2c3c41f9fc3b53ac24307de66063f4349c1735601d5221c92835b77`。材料在 1054 的 `gen1-grammar-lookahead-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `d0e1c2e0e` 将入口模块的单个顶层表达式生成独立 HIR 返回块，函数末尾表达式复用定型器选定的末尾节点。检查显式 `main` 与顶层入口冲突及末尾返回类型错误。合成脚本的旧版文本 HIR 经描述符重新准入。原样调用语料 9 条经独立 AV 和实备 Gen1→Windows PE 同值匹配，实备代码工件与独立 AV 所验 ABC 逐字节一致。Windows `aac1050_mir` 60/60（82.22 s）、`semantic_conformance` 73/73（110.37 s），日志 SHA-256 `9e4a0ddf97eeb2b20852ee0a7b1e622c770f67610ddc55fa4e82de968a4db312`。材料在 1054 的 `gen1-script-entry-r1/`。
