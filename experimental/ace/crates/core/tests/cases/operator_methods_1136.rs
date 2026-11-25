@@ -438,4 +438,105 @@ fn frozen_profiles_keep_operator_looking_names_ordinary() {
         diags.iter().any(|d| d.code == "source.operator-method"),
         "{diags:?}"
     );
+    // A frozen profile's duplicate keeps its ordinary wording: the name is not
+    // an operator there, so the message must not call it one.
+    let dup = "type Heap { ptr int }\next Heap {\n    fn __operator_add(by int) int { return .ptr + by }\n}\next Heap {\n    fn __operator_add(by int) int { return .ptr }\n}\nfn main() int { return 0 }\n";
+    let diags = compile_record_source(dup, "rec.at", &[]).expect_err("a duplicate method");
+    let diag = diags
+        .iter()
+        .find(|d| d.code == "source.duplicate")
+        .unwrap_or_else(|| panic!("{diags:?}"));
+    assert_eq!(
+        diag.message,
+        "`fn __operator_add` is declared more than once for type `Heap`"
+    );
+}
+
+/// V-03: a nested `fn` item is not an `ext` member, so an operator name there
+/// takes the named placement refusal — the backtick spelling never reaches the
+/// generated Atom text (which would fail to re-bind).
+#[test]
+fn a_nested_function_cannot_declare_an_operator_method() {
+    let (diag, at) =
+        reject("fn main() int {\n    fn `+`(rhs int) int { return rhs }\n    return 0\n}\n");
+    assert_eq!(
+        (diag.stage, diag.code.as_str()),
+        (Stage::Text, "source.operator-method")
+    );
+    assert_eq!(
+        diag.message,
+        "an operator method is a readonly instance method declared in an `ext` block"
+    );
+    assert_eq!(at, "`+`");
+}
+
+/// The right operand is named by its declared builtin word or nominal record
+/// name; every other annotation kind is refused by name, so a slot's identity
+/// never depends on the annotation's shape or byte position.
+#[test]
+fn the_operand_annotation_is_a_builtin_or_a_record() {
+    for (label, operand) in [
+        ("generic", "List<int>"),
+        ("tuple", "(int, int)"),
+        ("closure", "fn(int) int"),
+        ("omitted", ""),
+    ] {
+        let src = format!(
+            "type Tensor {{ v float }}\next Tensor {{\n    fn `+`(rhs {operand}) Tensor {{ return self }}\n}}\nfn main() int {{ return 0 }}\n"
+        );
+        let (diag, at) = reject(&src);
+        assert_eq!(
+            (diag.stage, diag.code.as_str()),
+            (Stage::Text, "source.operator-method"),
+            "{label}"
+        );
+        assert_eq!(
+            diag.message, "an operator method's right operand is a builtin type or a record type",
+            "{label}"
+        );
+        assert_eq!(at, "`+`", "{label}");
+    }
+}
+
+/// The reserved stems are refused at every declaration site — spec members and
+/// prototypes included — so no route can claim a name and then bind as a slot.
+#[test]
+fn reserved_operator_names_are_refused_at_every_declaration_site() {
+    let reserved = "names starting with `__operator_` belong to operator methods (write `fn `+`(rhs T) R` in an `ext` block)";
+    for (label, src) in [
+        (
+            "spec member",
+            "spec Arith { fn __operator_add_float(rhs float) Tensor { return self } }\ntype Tensor as Arith { v float }\nfn main() int { return 0 }\n",
+        ),
+        (
+            "prototype",
+            "type Tensor { v float }\nfn __operator_add_float(rhs float) Tensor;\nfn main() int { return 0 }\n",
+        ),
+    ] {
+        let (diag, at) = reject(src);
+        assert_eq!(
+            (diag.stage, diag.code.as_str()),
+            (Stage::Text, "source.operator-method"),
+            "{label}"
+        );
+        assert_eq!(diag.message, reserved, "{label}");
+        assert_eq!(at, "__operator_add_float", "{label}");
+    }
+}
+
+/// A type-qualified name is refused like the dot call: the operator is the only
+/// entry, on the value and on the type name alike.
+#[test]
+fn an_operator_method_is_not_reachable_by_its_type_name() {
+    let src = main_with("Tensor.__operator_add_float(1.0)");
+    let diags = compile(&src).expect_err("an operator method is not a static method");
+    let diag = diags
+        .iter()
+        .find(|d| d.code == "source.operator-method")
+        .unwrap_or_else(|| panic!("{diags:?}"));
+    assert_eq!(diag.stage, Stage::Bind);
+    assert_eq!(
+        diag.message,
+        "operator method `+` is called by its operator (`a + b`), not by name"
+    );
 }

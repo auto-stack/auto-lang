@@ -271,4 +271,4 @@ A2PY 上的按名拒绝（`a2x.unsupported-type`）由 `ace-a2x-python` 的
 [独立参考](../../../crates/auto-lang/test/cases/ace-m2/python-1136/README.md)：
 `tensor_ref.py` 为纯算术，`gradient_ref.py` 直接调用 CPU PyTorch（用户 site，解释器用
 `-P -B`）。AV 视图的 stage 名 `parse`/`resolve` 对应 worker 的 `text`/`bind`。
-来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。
+来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。

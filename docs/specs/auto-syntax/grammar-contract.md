@@ -93,9 +93,12 @@ provider 和对象来源校验，普通 Auto 值触发 `source.py-slice-receiver
 
 中缀表达式本身不变：Pratt 表、优先级、结合性、括号和 CST 的运算符范围沿既有
 规则，绑定不改写源结构。运算符方法只允许作为 `ext` 块中的只读实例方法声明，
-恰好带一个右操作数且不是模板；出现在类型体、自由函数、`static`、`mut`、嵌套
-函数或多参数形态时在文本阶段给 `source.operator-method`。在上述两面，普通方法名不能以
-`__operator_` 开头；冻结 profile 没有运算符方法，形似运算符方法名的方法在那里仍是
-普通方法。`ext` 的接收者仍须是记录名，`ext float` 沿既有拒绝。
+恰好带一个右操作数且是内建类型或记录（别名按书写名）类型；出现在类型体、自由
+函数、`static`、`mut`、嵌套函数、多参数或复合注解（泛型/元组/闭包/省略）形态时
+在文本阶段给 `source.operator-method`。参数文法本身不接受的拼写（如 `[]T`）与
+反引号名位后的类型参数表在 item 级落到既有文本兜底拒绝。在上述两面，任何声明位
+的普通方法名（含 spec 成员与原型）不能以 `__operator_` 开头；冻结 profile 没有
+运算符方法，形似运算符方法名的方法在那里仍是普通方法，重复声明的文案也保持原样。
+`ext` 的接收者仍须是记录名，`ext float` 沿既有拒绝。
 
-来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。
+来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。

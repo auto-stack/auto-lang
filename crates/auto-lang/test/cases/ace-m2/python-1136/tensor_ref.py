@@ -45,8 +45,11 @@ REFERENCES = {
 
 
 def show(value):
-    # the width the A2PY program prints: Python's own text of the value
-    return repr(value)
+    # the text the Auto program prints: the console prints a number without
+    # Python's float decoration (`6`, not `6.0`) and words plain
+    if isinstance(value, str):
+        return value
+    return f"{value:g}"
 
 
 if __name__ == "__main__":

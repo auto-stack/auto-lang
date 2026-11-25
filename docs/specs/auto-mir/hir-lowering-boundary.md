@@ -129,4 +129,4 @@ data/owned/mn 行落 sema fallback、cte 行缺 native.toolchain）是 PLAN-868 
 - **诊断范围**：AST 的 `Binary` 节点不携带运算符 token 的范围，运算符绑定失败
   的诊断覆盖整个二元表达式。
 
-来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。
+来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。

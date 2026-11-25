@@ -151,25 +151,35 @@ Auto 面 `fn(T..)R` 类型位与函数值全链打通：形参 `f fn(int)int` �
 ## PLAN-1136 增量（扩展运算方法）
 
 `ext T` 下的 `fn `+`(rhs R) Ret` 是普通实例方法，沿 963 的名义接收者、模块可见性
-和参数/返回/所有权规则。它的方法名由运算符和右操作数的声明类型组成
-（`__operator_add_Tensor`、`__operator_add_float`），所以同一运算符的多个槽在
-签名表、HIR 符号（`sm_Tensor___operator_add_float`）、工作键和各目标命名中互不
-相同，下游不需要重载解析。
+和参数/返回/所有权规则。右操作数 `R` 是内建类型或记录（别名按书写名）类型；其他
+注解形态在声明位具名拒绝，故槽名不含注解形状或字节位置。它的方法名由运算符和
+右操作数的声明类型组成（`__operator_add_Tensor`、`__operator_add_float`），所以
+同一运算符的多个槽在签名表、HIR 符号（`sm_Tensor___operator_add_float`）、工作键
+和各目标命名中互不相同，下游不需要重载解析。槽名沿用声明拼写，选择按解析后的
+类型：`float` 与 `f32` 这类同类型异拼写同时声明时不在声明处判重，而在使用点给
+`source.operator-ambiguous`。
 
 共享 resolver 在二元运算的合并点绑定：左操作数是声明了运算符方法的记录时，按
 运算符和右操作数的静态类型选出唯一的槽，产出与 `a.方法(b)` 相同的实例调用；
 左右操作数各求值一次，先左后右。别名按解析后的类型匹配。没有声明任何运算符
 方法的记录保持原算术路径，基础类型左操作数没有扩展（`float + Tensor` 沿
-`source.type-mismatch`）。
+`source.type-mismatch`）。已声明运算符方法的记录上，运算符分支先于 `nil` 混用
+规则，因此 `T + nil` 报 `source.operator-unbound` 并列出已声明类型，而不是既有的
+`source.nil-op`。
+
+扩展方法随其声明类型可见，不存在单独的「不可见扩展」状态；方法随 `ext` 合入类型
+后与普通方法同律。运算符方法不能由 spec 默认体或原型声明，`__operator_` 前缀在
+所有声明位保留（spec 成员与原型同样拒绝）。
 
 绑定阶段的具名拒绝：`source.operator-unbound`（运算符未声明，或没有适用于该
 右操作数类型的槽，消息列出已声明的类型）与 `source.operator-ambiguous`（同一槽
 有多处可见定义，指向首个候选位置）。同一声明出现两次沿文本阶段的
-`source.duplicate`；以点调用运算符方法给 `source.operator-method`。诊断范围是
-整个二元表达式：AST 的 `Binary` 节点不携带运算符 token 的范围。
+`source.duplicate`；以点调用运算符方法（值接收者或类型名限定）给
+`source.operator-method`。诊断范围是整个二元表达式：AST 的 `Binary` 节点不携带
+运算符 token 的范围。
 
 一元、比较、短路、复合赋值、泛型运算符约束和 Python 右操作数不在本增量内；
 Python 右操作数由 PLAN-1137 承接。A2PY 目标尚不接纳记录的 `float` 字段，带
 `float` 字段的接收者在 A2PY 按名拒绝（`a2x.unsupported-type`）。
 
-来源见 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md)。
+来源见 [PLAN-1136](../../plans/archive/1136-ace-arithmetic-operator-overloads.md)。

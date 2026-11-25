@@ -20,6 +20,10 @@ python -I -B tensor_ref.py order-and-once
 python -I -B tensor_ref.py tensor-forward
 ```
 
+三条命令的输出与对应 Auto 程序的控制台一致（`6/7/2`、哨兵行与 `11`、`6/7/2.5`）。
+自动化只消费 `int-tensor-forward`（`ace-a2x-python` 的 `native_python_int_tensor_forward`
+逐值对照）；另两条是同一参考的具名入口，供人工核对。
+
 冻结环境（2026-11-25）：Windows x64，CPython 3.14.2，torch 2.14.0+cpu，numpy 2.5.1
 （用户 site），rustc 1.98.0。AV 端 `PYO3_PYTHON=C:\Python314\python.exe`，A2PY 端用
 `A2PY_PYTHON` 指向的 venv。两个解释器上 `gradient_ref.py` 输出一致。

@@ -547,23 +547,15 @@ impl BinOp {
     }
 
     /// The name of an operator method for a right-hand operand declared
-    /// with `operand`. A builtin word or record names itself; any other
-    /// annotation is its form with non-identifier characters as `_`.
+    /// with `operand`: a builtin word or a nominal record name. The
+    /// declaration site refuses every other annotation kind, so the slot key
+    /// never depends on the annotation's shape or byte position.
     pub fn method_name_for(self, operand: &TypeAnn) -> String {
         let stem = self.method_stem().expect("a declarable operator");
         let key = match &operand.kind {
             TypeRef::Builtin(word) => crate::source::resolve::word_text(*word).to_string(),
             TypeRef::Record(record) => record.name.clone(),
-            other => {
-                let mut key = String::new();
-                for c in format!("{other:?}").chars() {
-                    let kept = c.is_ascii_alphanumeric() || c == '_';
-                    if kept || !key.ends_with('_') {
-                        key.push(if kept { c } else { '_' });
-                    }
-                }
-                key
-            }
+            _ => String::new(),
         };
         if key.is_empty() {
             stem.to_string()

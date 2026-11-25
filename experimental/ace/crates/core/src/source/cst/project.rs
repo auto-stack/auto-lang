@@ -751,7 +751,7 @@ pub(crate) fn project_program_with_caps(
     }
     // PLAN-963（T-03）：`ext Type { .. }` 的方法合入已有类型（先于单态化：
     // 扩展方法随模板/具体记录一起参与下游；也先于遵从检查：ext 可满足 spec 方法）。
-    for d in merge_ext_blocks(&mut items, &exts) {
+    for d in merge_ext_blocks(&mut items, &exts, profile.is_auto_language()) {
         eng.cx.diags.push((d.span.start as u64, d));
     }
     if let Some(first) = eng.cx.first_diag() {
@@ -8771,6 +8771,7 @@ impl<'a> Engine<'a> {
     fn run_fn_proto(&mut self, node: u32, owner: Option<Ident>, receiver: Receiver) -> FnItem {
         let name_leaf = self.cx.field_child(node, "name").expect("proto fn name");
         let name = ident_of(&mut self.cx, name_leaf);
+        self.refuse_reserved_operator_name(&name);
         let params = self.project_params(self.cx.field_child(node, "params"));
         let ret = match self.cx.field_child(node, "ty") {
             Some(ty_n) => self.classify_word(ty_n, true, false),
@@ -8813,24 +8814,32 @@ impl<'a> Engine<'a> {
         self.run_fn_item_with_params(node, owner, receiver, Vec::new())
     }
 
+    /// PLAN-1136: the `__operator_` stems belong to the operator syntax on the
+    /// Auto faces. The `fn` name position checks this itself (it also reads the
+    /// backtick form); every other declaration site — spec members and
+    /// prototypes — refuses the same names here, so no route can claim a
+    /// reserved name and then bind as an operator slot.
+    fn refuse_reserved_operator_name(&mut self, id: &Ident) {
+        if !self.cx.profile.is_auto_language() || !id.name.starts_with("__operator_") {
+            return;
+        }
+        let span = id.span;
+        self.cx.reject(span, || {
+            Diagnostic::new(
+                Stage::Text,
+                "source.operator-method",
+                "names starting with `__operator_` belong to operator methods (write `fn `+`(rhs T) R` in an `ext` block)",
+                span,
+            )
+        });
+    }
+
     /// PLAN-1136: the name after `fn`. A backtick token names an operator
     /// method; any other symbol between the backticks is a named rejection.
     fn fn_name_of(&mut self, leaf: u32) -> Ident {
         if Some(self.cx.tree.kind(leaf)) != self.cx.k.tok_op_name {
             let id = ident_of(&mut self.cx, leaf);
-            // On the Auto faces the operator method stems belong to the
-            // operator syntax; a frozen profile keeps its ordinary names.
-            if self.cx.profile.is_auto_language() && id.name.starts_with("__operator_") {
-                let span = id.span;
-                self.cx.reject(span, || {
-                    Diagnostic::new(
-                        Stage::Text,
-                        "source.operator-method",
-                        "names starting with `__operator_` belong to operator methods (write `fn `+`(rhs T) R` in an `ext` block)",
-                        span,
-                    )
-                });
-            }
+            self.refuse_reserved_operator_name(&id);
             return id;
         }
         let spelling = self.cx.spelling(leaf);
@@ -8990,7 +8999,27 @@ impl<'a> Engine<'a> {
                 });
             }
             if let [operand] = params.as_slice() {
-                name.name = operator.method_name_for(&operand.ty);
+                // A first version binds the right operand by its declared
+                // builtin word or nominal name; a compound annotation (list,
+                // generic, tuple, closure, omitted) has no stable slot key, so
+                // it is refused by name rather than named after the
+                // annotation's shape.
+                match &operand.ty.kind {
+                    TypeRef::Builtin(_) | TypeRef::Record(_) => {
+                        name.name = operator.method_name_for(&operand.ty);
+                    }
+                    _ => {
+                        self.cx.reject(span, || {
+                            Diagnostic::new(
+                                Stage::Text,
+                                "source.operator-method",
+                                "an operator method's right operand is a builtin type or a record type",
+                                span,
+                            )
+                        });
+                        name.name = operator.method_stem().expect("arithmetic").to_string();
+                    }
+                }
             }
         }
         // PLAN-968: bare unit-result fns (`fn main() { ... }`) — the ret-ty
@@ -10899,6 +10928,7 @@ impl<'a> Engine<'a> {
             }
             let mname_leaf = self.cx.field_child(c, "name").expect("spec method name");
             let mname = ident_of(&mut self.cx, mname_leaf);
+            self.refuse_reserved_operator_name(&mname);
             let params = self.project_params(self.cx.field_child(c, "params"));
             for prm in &params {
                 if prm.name.name == "self" {
@@ -11855,7 +11885,23 @@ impl<'a> Engine<'a> {
                 .find(|&c| self.cx.tree.kind(c) == self.cx.k.fn_tail)
                 .expect("nested-fn-stmt carries fn-tail");
             let name_leaf = self.cx.field_child(tail, "name").expect("fn name");
-            let name = ident_of(&mut self.cx, name_leaf);
+            // PLAN-1136: the `fn` name position reads the backtick operator
+            // form; a nested fn is not an `ext` member, so it takes the named
+            // placement refusal instead of letting the spelling reach the
+            // Atom text.
+            let mut name = self.fn_name_of(name_leaf);
+            if let Some(operator) = BinOp::of_method_name(&name.name) {
+                let sp = name.span;
+                self.cx.reject(sp, || {
+                    Diagnostic::new(
+                        Stage::Text,
+                        "source.operator-method",
+                        "an operator method is a readonly instance method declared in an `ext` block",
+                        sp,
+                    )
+                });
+                name.name = operator.method_stem().expect("arithmetic").to_string();
+            }
             let type_params = self.project_type_params(self.cx.field_child(tail, "type_params"));
             if !type_params.is_empty() {
                 let tp_span = type_params[0].name.span;
@@ -15605,7 +15651,14 @@ struct ExtDecl {
 }
 
 /// PLAN-963（T-03）：把扩展块的方法合入已有类型；未知类型/重复方法具名拒。
-fn merge_ext_blocks(items: &mut Vec<Item>, exts: &[ExtDecl]) -> Vec<Diagnostic> {
+/// PLAN-1136: `ordinary_auto` keeps the operator-method wording on the faces
+/// that have operator methods — a frozen profile's `__operator_*` methods are
+/// ordinary names and keep the historical message.
+fn merge_ext_blocks(
+    items: &mut Vec<Item>,
+    exts: &[ExtDecl],
+    ordinary_auto: bool,
+) -> Vec<Diagnostic> {
     if exts.is_empty() {
         return Vec::new();
     }
@@ -15636,8 +15689,10 @@ fn merge_ext_blocks(items: &mut Vec<Item>, exts: &[ExtDecl]) -> Vec<Diagnostic> 
             {
                 let sp = m.name.span;
                 let declared = match BinOp::of_method_name(&m.name.name) {
-                    Some(op) => format!("operator method `{}`", op.as_str()),
-                    None => format!("`fn {}`", m.name.name),
+                    Some(op) if ordinary_auto => {
+                        format!("operator method `{}`", op.as_str())
+                    }
+                    _ => format!("`fn {}`", m.name.name),
                 };
                 diags.push(Diagnostic::new(
                     Stage::Text,

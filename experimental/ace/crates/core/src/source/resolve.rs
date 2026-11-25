@@ -19764,6 +19764,27 @@ impl<'a, 's> FnResolver<'a, 's> {
                 return self.ctor_positional(ri, &ty, rargs, span);
             }
         }
+        // PLAN-1136: an operator method is reached by its operator — a
+        // type-qualified name (`Tensor.__operator_add_int(x)`) gets the same
+        // refusal as the dot call, not the generic instance-method message.
+        if self.profile.is_auto_language() {
+            if let Some(operator) = BinOp::of_method_name(&name.name) {
+                self.bind_err(
+                    "source.operator-method",
+                    format!(
+                        "operator method `{}` is called by its operator (`a {} b`), not by name",
+                        operator.as_str(),
+                        operator.as_str()
+                    ),
+                    name.span,
+                );
+                return ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
+                };
+            }
+        }
         // distinguish "no such method at all" from "exists but is an
         // instance method" (V-08: exact resolution diagnostics)
         if self.records.iter().any(|rec| {
