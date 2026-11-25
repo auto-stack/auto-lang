@@ -884,15 +884,15 @@ fn dec_pratt_ops(b List<int>, pos List<int>, ops List<int>, err List<int>, nops 
         }
         let op = rd_u32(b, pos.get(0))
         let binding = b.get(pos.get(0) + 4)
-        let assoc = b.get(pos.get(0) + 5)
-        if (assoc > 1) {
+        let assoc_flags = b.get(pos.get(0) + 5)
+        if (assoc_flags > 3) {
             err.set(0, e_bad_tag())
             return false
         }
         pos.set(0, pos.get(0) + 6)
         ops.push(op)
         ops.push(binding)
-        ops.push(assoc)
+        ops.push(assoc_flags)
         oi = oi + 1
     }
     return true
@@ -1552,7 +1552,11 @@ pub fn pratt_op_binding(pg List<int>, o int) int {
 }
 
 pub fn pratt_op_assoc(pg List<int>, o int) int {
-    return pg.get(pg.get(o_ops()) + o * op_stride() + 2)
+    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) % 2
+}
+
+pub fn pratt_op_rhs_newline(pg List<int>, o int) bool {
+    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) >= 2
 }
 
 pub fn stmt_end_at(pg List<int>, i int) int {

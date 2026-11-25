@@ -64,6 +64,7 @@ use app.syntax_program.pratt_postfix_tail
 use app.syntax_program.pratt_op_token
 use app.syntax_program.pratt_op_binding
 use app.syntax_program.pratt_op_assoc
+use app.syntax_program.pratt_op_rhs_newline
 use app.syntax_program.rule_expect
 use app.syntax_program.rule_name
 use app.syntax_lexer.tok_trivia
@@ -730,6 +731,23 @@ fn op_assoc_of(pg List<int>, tk int) int {
     return 0
 }
 
+fn op_rhs_newline(pg List<int>, tk int) bool {
+    var i = 0
+    for (i < n_pratt(pg)) {
+        let os = pratt_op_start(pg, i)
+        let oc = pratt_op_count(pg, i)
+        var k = 0
+        for (k < oc) {
+            if (pratt_op_token(pg, os + k) == tk) {
+                return pratt_op_rhs_newline(pg, os + k)
+            }
+            k = k + 1
+        }
+        i = i + 1
+    }
+    return false
+}
+
 
 // ---------------------------------------------------------------------------
 // Save / restore (cursor + pending content + decl logical length)
@@ -1252,6 +1270,9 @@ fn rule_once(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
         fail_alt(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, pvals, pops, optriv, arule, ai, hints, dmsg, fm, ot, oef, odecls, gcand, gshift, ginfo)
         return 0
     }
+    if (step_same_line(pg, si)) {
+        mc.set(m_slp(), 1)
+    }
     push_pratt(mc, fr, saves, pending, ref, field)
     return 0
 }
@@ -1310,6 +1331,9 @@ fn rule_optional(pg List<int>, cs List<int>, firsts List<List<int>>, nullable Li
         if (mtag == 1) {
             push_rule(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, arule, ai, hints, fm, ot, oef, odecls, gcand, gshift, ginfo, ref, field, 0)
         } else {
+            if (step_same_line(pg, si)) {
+                mc.set(m_slp(), 1)
+            }
             push_pratt(mc, fr, saves, pending, ref, field)
         }
         return 0
@@ -1432,6 +1456,9 @@ fn list_item(pg List<int>, cs List<int>, firsts List<List<int>>, nullable List<L
         if (mtag == 1) {
             push_rule(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, mc, pending, fr, saves, arule, ai, hints, fm, ot, oef, odecls, gcand, gshift, ginfo, ref, field, 0)
         } else {
+            if (step_same_line(pg, si)) {
+                mc.set(m_slp(), 1)
+            }
             push_pratt(mc, fr, saves, pending, ref, field)
         }
         return 0
@@ -2258,7 +2285,11 @@ fn pratt_want_op(pg List<int>, cs List<int>, firsts List<List<int>>, nullable Li
     pops_push(pops, os + ol, b, op_assoc_of(pg, tk), op_leaf, tk, triv_start, cl - 1)
     fset(fr, top, fs_pops_l(), ol + 1)
     fset(fr, top, fs_pstage(), ps_primary())
-    fset(fr, top, fs_panchor(), mc.get(m_lastline()))
+    if (op_rhs_newline(pg, tk)) {
+        fset(fr, top, fs_panchor(), -1)
+    } else {
+        fset(fr, top, fs_panchor(), mc.get(m_lastline()))
+    }
     return 0
 }
 
