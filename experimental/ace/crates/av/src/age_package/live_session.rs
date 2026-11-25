@@ -738,8 +738,8 @@ impl WidgetSession {
                 if let Some((setter, text)) = setter.as_ref().map(|(name, text)| (name.as_str(), *text)) {
                     self.write_input(setter, text, limits)?;
                 }
-                let focus = self.transition_root(message, payload, limits)?;
-                return Ok(self.children.borrow_mut().request_root_focus(focus));
+                self.transition_root(message, payload, limits)?;
+                return self.children.borrow_mut().collect_root_effects(self);
             }
             self.program
                 .children

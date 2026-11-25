@@ -1988,10 +1988,10 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     // PLAN-110: computed/watch member values share the same `.store.*` rewrite.
     for member in &mut node.members {
         if let Some(value) = &mut member.value {
-            rewrite_store_expr(value, &map)?;
+            rewrite_store_expr(value, &widget_fields)?;
         }
         if let Some(body) = &mut member.watch_body {
-            rewrite_store_stmts(body, &map)?;
+            rewrite_store_stmts(body, &widget_fields)?;
         }
     }
     Ok(())

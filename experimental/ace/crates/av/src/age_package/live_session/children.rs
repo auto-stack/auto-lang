@@ -571,8 +571,8 @@ impl ChildrenProgram {
                 return Ok(());
             }
             // 不带 HTTP 的包仍在同一事务内执行：父过渡拒绝时整个事件回滚。
-            let focus = session.transition_root(message, payload, limits)?;
-            children.request_root_focus(focus);
+            session.transition_root(message, payload, limits)?;
+            children.collect_root_effects(session)?;
             return Ok(());
         }
         let mount = children
