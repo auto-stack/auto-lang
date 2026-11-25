@@ -7088,6 +7088,7 @@ impl<'a> Engine<'a> {
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
         let compound_element_kind = self.rule_kind_of("age-view-compound-element");
+        let compound_bare_kind = self.rule_kind_of("age-view-compound-bare");
         let cond_kind = self.rule_kind_of("age-view-if");
         let cond_block_kind = self.rule_kind_of("age-view-if-then");
         let cond_else_kind = self.rule_kind_of("age-view-else");
@@ -7106,6 +7107,7 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
                 || Some(raw_kind) == compound_element_kind
+                || Some(raw_kind) == compound_bare_kind
                 || Some(raw_kind) == cond_kind
                 || Some(raw_kind) == for_kind;
             // PLAN-980 B-AV U01（#6m 投影缺口根因）：先按自身 kind 匹配
@@ -7492,6 +7494,19 @@ impl<'a> Engine<'a> {
                     is_event,
                     key: key_name,
                     value,
+                    span: self.cx.span_of(item),
+                }));
+            } else if Some(kind) == compound_bare_kind {
+                // PLAN-120（041）：只有标签名的带连字符元素——标签本身即元素。
+                let tag = self
+                    .cx
+                    .field_child(item, "tag")
+                    .expect("bare compound tag");
+                let tag_name = self.cx.spelling(tag);
+                out.push(ComponentViewItem::Element(ComponentViewElement {
+                    tag: tag_name,
+                    label: None,
+                    items: Vec::new(),
                     span: self.cx.span_of(item),
                 }));
             } else if Some(kind) == element_kind || Some(kind) == compound_element_kind {

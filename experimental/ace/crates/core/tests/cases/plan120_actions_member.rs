@@ -115,3 +115,28 @@ fn p120_empty_actions_member_changes_nothing() {
     assert_eq!(node.handlers.len(), 2);
 }
 
+
+/// PLAN-120：带连字符的裸标签元素（`menubar-separator`）是元素，不是 `a - b`
+/// 减法表达式；它没有标签、没有子项。
+#[test]
+fn p120_bare_hyphenated_tags_project_as_elements() {
+    let src = app("").replace(
+        "button (text: \"Go\") { onclick: .ActNew }",
+        "menubar-separator
+            menubar-item (title: \"Go\") { onclick: .ActNew }
+            menubar-separator",
+    );
+    let compiled = compile(&src).unwrap_or_else(|ds| panic!("bare dashed tag must compile: {ds:?}"));
+    let node = compiled.entry_node().unwrap();
+    fn tags(items: &[ace_core::source::age_component::ComponentViewItem], out: &mut Vec<String>) {
+        for item in items {
+            if let ace_core::source::age_component::ComponentViewItem::Element(element) = item {
+                out.push(element.tag.clone());
+                tags(&element.items, out);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    tags(&node.view.tree, &mut found);
+    assert_eq!(found, ["col", "menubar-separator", "menubar-item", "menubar-separator"]);
+}

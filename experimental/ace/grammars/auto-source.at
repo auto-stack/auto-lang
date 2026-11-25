@@ -1669,6 +1669,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-node-ref() {} }
             alt { age-view-entry() {} }
             alt { age-view-compound-element() {} }
+            // PLAN-120（041 真语料）：只有标签名的带连字符元素（`menubar-separator`）。
+            // 无尾可配给 age-view-compound-element，若不在此接住会被当成
+            // `a - b` 减法表达式。
+            alt { age-view-compound-bare() {} }
             alt { age-text-line() {} }
             alt { age-text-literal-props() {} }
             // PLAN-116（U05 020 真语料）：`text { "<label>" }` 简写——须先于
@@ -4227,9 +4231,15 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-compound-tag(field: "tag") {}
             age-compound-element-tail(field: "tail") {}
         }
+        age-view-compound-bare(profiles: [age-component, age-package], expect: "a bare hyphenated element tag (`menubar-separator`)") {
+            age-compound-tag(field: "tag") {}
+        }
+        // PLAN-120（041 真语料）：label 起始行受限。只有标签名的带连字符元素
+        // （`menubar-separator`）占一整行，无行限制的 label 会把下一行的
+        // `menubar-item` 读成 `menubar - item` 减法式。
         age-compound-element-tail(profiles: [age-component, age-package]) {
             alt {
-                pratt(of: "wide-ops", field: "label")
+                pratt(of: "wide-ops", field: "label", same-line: true)
                 lbrace(same-line: true, cut: true) {}
                 many { age-view-item() {} }
                 rbrace() {}
@@ -4245,7 +4255,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 rparen() {}
                 opt { age-element-props-body() {} }
             }
-            alt { pratt(of: "wide-ops", field: "label") }
+            alt { pratt(of: "wide-ops", field: "label", same-line: true) }
         }
         // Identifier-shaped keywords can appear anywhere in a compound tag.
         // Adjacency keeps whitespace and comments out of the name's source span.

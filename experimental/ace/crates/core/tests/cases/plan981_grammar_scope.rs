@@ -220,9 +220,11 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
             // AutoUI PLAN-121: contiguous compound view tag names.
-            // AutoUI PLAN-120: `actions` registry member (both AGE faces); the
-            // other frozen profile IDs are unchanged.
-            "8ae4de495f488ca8acf1d73f9db8aece6320a052ba44f4674ea5194613fcffa3",
+            // AutoUI PLAN-120: `actions` registry member (both AGE faces; prior
+            // 43696578…), then bare hyphenated element tags with same-line
+            // labels (prior 8ae4de49…);
+            // the other frozen profile IDs are unchanged.
+            "2c4f307051a2e130836ee37865799b54f949a1a6dcdabb6476dde0fc5c6259bf",
         ),
         (
             SourceProfile::AgeH0,
@@ -370,7 +372,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
-        // AutoUI PLAN-120: `actions` registry member; prior 5554fc45….
-        "970a00465a6aeb32137cca2ce2f2564d679211485ad6c9ac1c80e21af2011a37"
+        // AutoUI PLAN-120: `actions` registry member (prior 5554fc45…), then bare
+        // hyphenated element tags (prior 970a0046…).
+        "adc210f51229fc90681e070178f41d59612ac415ed86ba754cb59c5ec8256e89"
     );
 }
