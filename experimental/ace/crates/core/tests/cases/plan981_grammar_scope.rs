@@ -218,7 +218,8 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // PLAN-118（2026-11-24 具名重基线，用户裁定①）：显式空参数 handler
             // `.Msg() ->`（age-on-handler-params-empty，两面共用）——
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
-            "8507f3e0577afec791b824e366b03093fb40e2cf1e99d8bf56273c8313d4b5dc",
+            // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
+            "a73ba1367d1fba89376ec3e5cccb7e878ac2c575517472ca5f698fbc1c53e8a8",
         ),
         (
             SourceProfile::AgeH0,
@@ -363,6 +364,7 @@ fn p981_age_package_grammar_id_is_frozen() {
         // AutoUI PLAN-122: keyed view loops, handler early return, module helper
         // loops and else-if, captured input arguments before `$event`, and
         // logical right-hand-side line continuation on the AGE package profile.
-        "ee8d433a5ffa52c37062aa7b3f912fc43628e3d22594ce313286dcdd807c9bd3"
+        // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
+        "08082239308af1ab991b0b1d1e39fdced400603ac8d3b3ff18ebd5afde61ac6e"
     );
 }
