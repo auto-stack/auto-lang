@@ -216,12 +216,30 @@ impl ChildrenProgram {
             }
             let outbound = runtime.outbound.then(|| Outbound {
                 field: component.fields.len(),
-                messages: component
-                    .messages
-                    .iter()
-                    .filter(|message| !component.handler_msgs.contains(&message.name))
-                    .map(|message| (message.name.clone(), message.payload.clone()))
-                    .collect(),
+                messages: {
+                    let mut messages: BTreeMap<String, Vec<String>> = component
+                        .messages
+                        .iter()
+                        .filter(|message| !component.handler_msgs.contains(&message.name))
+                        .map(|message| (message.name.clone(), message.payload.clone()))
+                        .collect();
+                    // PLAN-110：带载荷通道（`on_select: msg`）的出站 tape 用**通道
+                    // 参数名**作消息名；解码所需的载荷类型取站点绑定里记录的父消息
+                    // payload（`AgeWidgetProperty::Message`）。
+                    for sites in compiled.widget_refs.values() {
+                        for site in sites {
+                            if site.module != component.module || site.node != component.name {
+                                continue;
+                            }
+                            for property in &site.properties {
+                                if let AgeWidgetProperty::Message { name, payload, .. } = property {
+                                    messages.entry(name.clone()).or_insert_with(|| payload.clone());
+                                }
+                            }
+                        }
+                    }
+                    messages
+                },
             });
             let watches = program.watches(mir, &runtime.watches, &call_inputs, model,
                 |name, mir| resolve(&component.module, name, mir))?;

@@ -426,17 +426,60 @@ fn add_model(
                 handler.span,
             )]
         };
-        if !handler.channel_calls.is_empty() {
-            return Err(unsupported());
-        }
+        // PLAN-110：带载荷的通道调用（子组件 → 父消息）不再是不可发射——
+        // 过渡体末尾把「通道名 + 文本化实参」压进出站 tape，运行期
+        // `children.rs::outgoing` 解出 (name, payload) 后按 site.channels 投递。
+
         let Some(Item::Fn(function)) =
             handler_check_fn(node, index, ordinal, &handler_prefix, true).transpose()?
         else {
             return Err(unsupported());
         };
-        let Some(function) = model_transition(node, &model_param, model, &queues, function) else {
+        let Some(mut function) = model_transition(node, &model_param, model, &queues, function) else {
             return Err(unsupported());
         };
+        // PLAN-110：通道调用 → 出站 tape（消息名 = 通道参数名，实参按 str 文本化）。
+        if !handler.channel_calls.is_empty() {
+            use crate::source::ast::{Arg, Expr, ExprKind, Stmt};
+            let queue = crate::source::age_component::outbound::FIELD;
+            let mut tape: Vec<Stmt> = Vec::new();
+            let push = |value: Expr, span| Stmt::ExprStmt {
+                span,
+                value: Expr {
+                    span,
+                    kind: ExprKind::MethodCall {
+                        recv: Box::new(Expr {
+                            span,
+                            kind: ExprKind::Var(ident(queue, span)),
+                        }),
+                        name: ident("push", span),
+                        args: vec![Arg::Pos(value)],
+                        instance: None,
+                    },
+                },
+            };
+            for call in &handler.channel_calls {
+                let span = call.span;
+                tape.push(push(
+                    Expr { span, kind: ExprKind::StrLit(call.channel.clone()) },
+                    span,
+                ));
+                for arg in &call.args {
+                    let text = Expr {
+                        span: arg.span,
+                        kind: ExprKind::Call {
+                            callee: ident("__fstr", arg.span),
+                            args: vec![Arg::Pos(arg.clone())],
+                        },
+                    };
+                    tape.push(push(text, arg.span));
+                }
+            }
+            let at = function.body.stmts.len().saturating_sub(1);
+            for (offset, stmt) in tape.into_iter().enumerate() {
+                function.body.stmts.insert(at + offset, stmt);
+            }
+        }
         output.handlers.push(AgeWidgetRuntimeHandler {
             message: handler.msg.clone(),
             function: function.name.name.clone(),
