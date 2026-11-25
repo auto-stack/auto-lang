@@ -169,3 +169,5 @@ T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据
 - **C（缩面）**：1099 只交 T-01 身份/分母映射与缺口台账，T-02/T-03 移交后继计划。
 
 无裁定前 T-02 不落实现（不写迁移输入、不动前门）。
+
+2026-11-25 stage: work（固定组实跑与归属待办）| PLAN-1099 r1 | outcome: 记录（不作 PASS）| `cargo t ace-av`（prepared `71fe4472f4ef7572`，1762 选中）结果：**红集在 `stdlib_asm_972` / `stdlib_sys_973` / `sys_d01_d06_1064` / `v10_layers_972` / `ace-av-core layout`** 等 stdlib/文件/进程面；**1099 自身 5 例在组内通过**。归属：本批 lang 提交 `d54023671` 只含 tests（1 用例文件 + conformance 注册 + 3 fixtures，零生产代码），不可能触及 stdlib/sys 模块——按预存红处理，**由 T-04 复审用 857f48768 基线重放裁定**（去掉 1099 用例同组复跑），不在 work 阶段冒 PASS。首次 prepare 曾因 rustc `STATUS_ACCESS_VIOLATION` 失败一次，重试成功（记录为环境瞬时）。
