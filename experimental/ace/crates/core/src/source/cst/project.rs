@@ -9923,7 +9923,7 @@ impl<'a> Engine<'a> {
                 }
                 ComponentStmt::Call { call, span } => {
                     if let Some(cc) = Self::channel_call_from_expr(call, *span, channel_names) {
-                        out.push(cc);
+                        Self::keep_nested_channel_call(&mut kept, cc, *span, out);
                         continue;
                     }
                 }
@@ -9931,7 +9931,7 @@ impl<'a> Engine<'a> {
                 // `Call`（017 的 `on_send(.draft)` 实证）——同一条通道判定。
                 ComponentStmt::Effect { value, span } => {
                     if let Some(cc) = Self::channel_call_from_expr(value, *span, channel_names) {
-                        out.push(cc);
+                        Self::keep_nested_channel_call(&mut kept, cc, *span, out);
                         continue;
                     }
                 }
@@ -9940,6 +9940,27 @@ impl<'a> Engine<'a> {
             kept.push(stmt);
         }
         *stmts = kept;
+    }
+
+    /// PLAN-110: a channel call nested in a branch/loop stays where it was written,
+    /// since its guard (017's `if .draft.trim() != ""`) must bind it. The call row is
+    /// still registered (it decides the outbound queue and its payload types); the
+    /// position keeps an empty string literal statement with the same span, which
+    /// `widget_runtime` expands into outbound tape there.
+    fn keep_nested_channel_call(
+        kept: &mut Vec<ComponentStmt>,
+        call: crate::source::age_component::ComponentChannelCall,
+        span: crate::atom_text::Span,
+        out: &mut Vec<crate::source::age_component::ComponentChannelCall>,
+    ) {
+        out.push(call);
+        kept.push(ComponentStmt::Effect {
+            span,
+            value: crate::source::ast::Expr {
+                span,
+                kind: crate::source::ast::ExprKind::StrLit(String::new()),
+            },
+        });
     }
 
     fn channel_call_from_expr(

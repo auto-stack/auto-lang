@@ -502,25 +502,19 @@ fn add_model(
                     (name.clone(), format!("{handler_prefix}{index}_{ordinal}_{i}"))
                 })
                 .collect();
-            for call in &handler.channel_calls {
-                let span = call.span;
-                tape.push(push(
-                    Expr { span, kind: ExprKind::StrLit(call.channel.clone()) },
-                    span,
-                ));
-                for arg in &call.args {
-                    let mut value = arg.clone();
-                    subst_tape_params(&mut value, &param_subs, Some(model_param.name.name.as_str()));
-                    let text = Expr {
-                        span: value.span,
-                        kind: ExprKind::Call {
-                            callee: ident("__fstr", value.span),
-                            args: vec![Arg::Pos(value)],
-                        },
-                    };
-                    tape.push(push(text, arg.span));
-                }
-            }
+            let _ = &queue;
+            let _ = &push;
+            let _ = &tape;
+            // PLAN-110: a call nested in a branch/loop is queued where the author wrote
+            // it, so its guard binds it; only unconditional calls go to the end.
+            let model = model_param.name.name.as_str();
+            let nested = expand_nested_channel_tape(&mut function.body.stmts, &handler.channel_calls, &param_subs, model);
+            let tape: Vec<Stmt> = handler
+                .channel_calls
+                .iter()
+                .filter(|call| !nested.contains(&call.span.start))
+                .flat_map(|call| channel_tape_stmts_typed(call, &param_subs, model))
+                .collect();
             let at = function.body.stmts.len().saturating_sub(1);
             for (offset, stmt) in tape.into_iter().enumerate() {
                 function.body.stmts.insert(at + offset, stmt);
@@ -543,6 +537,95 @@ fn add_model(
         items.push(Item::Fn(function));
     }
     Ok(output)
+}
+
+/// PLAN-110: tape helpers (nested channel calls stay where the author wrote them).
+fn channel_tape_stmts_typed(
+    call: &crate::source::age_component::ComponentChannelCall,
+    param_subs: &[(String, String)],
+    model: &str,
+) -> Vec<crate::source::ast::Stmt> {
+    use crate::source::ast::{Arg, Expr, ExprKind, Stmt};
+    let queue = crate::source::age_component::outbound::FIELD;
+    let push = |value: Expr, span| Stmt::ExprStmt {
+        span,
+        value: Expr {
+            span,
+            kind: ExprKind::MethodCall {
+                recv: Box::new(Expr { span, kind: ExprKind::Var(ident(queue, span)) }),
+                name: ident("push", span),
+                args: vec![Arg::Pos(value)],
+                instance: None,
+            },
+        },
+    };
+    let mut tape = Vec::new();
+    let span = call.span;
+    tape.push(push(Expr { span, kind: ExprKind::StrLit(call.channel.clone()) }, span));
+    for arg in &call.args {
+        let mut value = arg.clone();
+        subst_tape_params(&mut value, param_subs, Some(model));
+        let text = Expr {
+            span: value.span,
+            kind: ExprKind::Call { callee: ident("__fstr", value.span), args: vec![Arg::Pos(value)] },
+        };
+        tape.push(push(text, arg.span));
+    }
+    tape
+}
+
+/// PLAN-110: expand the placeholders of branch/loop-nested channel calls (an empty
+/// string literal statement sharing the call span) into outbound tape at that position.
+/// Returns the span starts of the calls it expanded; those are not appended to the end.
+fn expand_nested_channel_tape(
+    stmts: &mut Vec<crate::source::ast::Stmt>,
+    calls: &[crate::source::age_component::ComponentChannelCall],
+    param_subs: &[(String, String)],
+    model: &str,
+) -> Vec<usize> {
+    use crate::source::ast::{ExprKind, Stmt};
+    type Calls<'a> = &'a [crate::source::age_component::ComponentChannelCall];
+    fn expand(stmts: &mut Vec<Stmt>, calls: Calls<'_>, param_subs: &[(String, String)], model: &str) -> Vec<usize> {
+        let mut nested = Vec::new();
+        let mut out = Vec::with_capacity(stmts.len());
+        for mut stmt in stmts.drain(..) {
+            match &mut stmt {
+                Stmt::If { then, els, .. } => {
+                    nested.extend(expand(&mut then.stmts, calls, param_subs, model));
+                    if let Some(els) = els {
+                        nested.extend(expand(&mut els.stmts, calls, param_subs, model));
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                    nested.extend(expand(&mut body.stmts, calls, param_subs, model));
+                }
+                Stmt::Try { body, finally, .. } => {
+                    nested.extend(expand(&mut body.stmts, calls, param_subs, model));
+                    if let Some(finally) = finally {
+                        nested.extend(expand(&mut finally.stmts, calls, param_subs, model));
+                    }
+                }
+                _ => {}
+            }
+            let placeholder = match &stmt {
+                Stmt::ExprStmt { value, span } => {
+                    matches!(value.kind, ExprKind::StrLit(ref text) if text.is_empty()).then_some(*span)
+                }
+                _ => None,
+            };
+            if let Some(call) = placeholder.and_then(|span| {
+                calls.iter().find(|call| call.span.start == span.start && call.span.end == span.end)
+            }) {
+                out.extend(channel_tape_stmts_typed(call, param_subs, model));
+                nested.push(call.span.start);
+                continue;
+            }
+            out.push(stmt);
+        }
+        *stmts = out;
+        nested
+    }
+    expand(stmts, calls, param_subs, model)
 }
 
 fn context_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnostic>> {

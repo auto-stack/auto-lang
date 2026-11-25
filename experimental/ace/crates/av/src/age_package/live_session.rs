@@ -1735,4 +1735,191 @@ widget Browser {
         assert!(view.contains("count 129 目录"), "{view}");
         assert!(view.contains("资料"), "{view}");
     }
+
+    /// PLAN-110（017 真窗反例）：`input (value: .field)` 的键入先回写绑定字段，
+    /// 子→父的根转发跨 compose 存活；无绑定时字段保持原值（反例对照）。
+    #[test]
+    fn plan110_typed_input_writes_the_bound_field_and_forwards_survive_compose() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model { var last str = "" }
+    on { .Sent(text) -> { .last = text } }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on { .Send -> { on_send(.draft) } }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let bound = ComponentFieldValue::Str("hello".into());
+
+        let typed = program.open(1, &limits).unwrap();
+        let _ = view(&typed);
+        typed
+            .dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hello")), &limits)
+            .unwrap();
+        let composed = view(&typed);
+        assert!(composed.contains("draft hello"), "the bound field holds the typed text: {composed}");
+        assert!(composed.contains("last "), "the root runs the forward only once replayed: {composed}");
+        let forwards = typed.take_root_forwards();
+        assert!(
+            matches!(forwards.as_slice(), [(message, args)] if message == "Sent" && args == &[bound]),
+            "the forward survives the compose that followed the dispatch: {forwards:?}"
+        );
+        typed.dispatch("Sent", &[ComponentFieldValue::Str("hello".into())], &limits).unwrap();
+        assert!(view(&typed).contains("last hello"));
+
+        let unbound = program.open(2, &limits).unwrap();
+        let _ = view(&unbound);
+        unbound.dispatch_child(&[0, 1], "Send", &[], &limits).unwrap();
+        assert!(
+            matches!(unbound.take_root_forwards().as_slice(), [(message, args)]
+                if message == "Sent" && matches!(args.as_slice(), [ComponentFieldValue::Str(text)] if text.is_empty())),
+            "without a typed binding the field keeps its initial value"
+        );
+    }
+
+    /// PLAN-110：入口组件自己的 `input (value: .field)` 同样先回写再跑 handler。
+    #[test]
+    fn plan110_root_typed_input_writes_the_bound_field() {
+        let inputs = [PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: r#"
+widget App {
+    msg { Typed }
+    model {
+        var query str = ""
+        var seen str = ""
+    }
+    on { .Typed -> { .seen = .query } }
+    view {
+        col {
+            input { value: .query, oninput: .Typed }
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#
+            .into(),
+            provider: None,
+        }];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session.dispatch_input(&[], "Typed", &[], Some(("query", "status?")), &limits).unwrap();
+        let view = format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap());
+        assert!(view.contains("seen status?"), "{view}");
+    }
+
+    /// PLAN-110（017 原验收 T4 反例）：子组件发送 handler 的守卫
+    /// `if .draft.trim() != "" { on_send(.draft) .draft = "" }`——空草稿不发，
+    /// 发过一次后草稿清空，再点发送不得再发。
+    #[test]
+    fn plan110_empty_draft_guard_blocks_the_child_channel_call() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model { var last str = "" }
+    on { .Sent(text) -> { .last = text } }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on {
+        .Send -> {
+            if .draft.trim() != "" {
+                on_send(.draft)
+                .draft = ""
+            }
+        }
+    }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let click = |session: &WidgetSession| {
+            session.dispatch_child(&[0, 1], "Send", &[], &limits).unwrap();
+            session.take_root_forwards()
+        };
+        let _ = view(&session);
+        // 空草稿直接点发送：不发。
+        assert!(click(&session).is_empty(), "an empty draft sends nothing");
+        session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hi")), &limits).unwrap();
+        assert!(matches!(session.take_root_forwards().as_slice(),
+            [(message, args)] if message == "Sent"
+                && matches!(args.as_slice(), [ComponentFieldValue::Str(text)] if text == "hi")));
+        let cleared = view(&session);
+        assert!(cleared.contains("draft ") && !cleared.contains("draft hi"), "the draft clears after a send: {cleared}");
+        // 再点发送：草稿已清空，不得再发。
+        assert!(click(&session).is_empty(), "a cleared draft sends nothing");
+    }
 }
