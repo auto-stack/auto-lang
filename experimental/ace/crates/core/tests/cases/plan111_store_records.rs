@@ -141,3 +141,22 @@ fn plan111_a_store_record_name_without_an_import_binds_the_unique_public_declara
         text(&refused)
     );
 }
+
+/// 023 的文章 Store 同时导入认证 Store，并在 handler 里读它的记录字段。
+#[test]
+fn plan111_a_store_handler_reads_a_record_field_of_another_store() {
+    let feed = FEED_STORE
+        .replace("use types: Article
+", "use types: Article
+use auth_store: AuthStore
+")
+        .replace(".slug = slug", ".slug = AuthStore.me.username");
+    let units = [
+        unit("types", TYPES),
+        unit("auth_store", AUTH_STORE),
+        unit("feed_store", &feed),
+        unit("main", SHELL),
+    ];
+    let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    assert_eq!(package.description.components[0].imported_stores.len(), 2);
+}
