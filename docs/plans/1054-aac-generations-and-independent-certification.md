@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09 | `c7636b459` 把真实 PE 的原始 stdout/stderr 加入 `gen1worker/1`，父 TestCase 入口核声明的退出码、字节流及诊断阶段/代码/消息。真实标量 42 双流皆空，集合 42 回传 704 B stderr。`ac_gen1` 定向 4/4，公开固定组 15/15（714 非选、161 条件跳过）。额外真实 TestCase 四例 2 通过、2 按预期失败，错误 stdout 在第 0 字节及错误诊断码分别具名，控制命令退出 1。固定组报告 SHA-256 `d2184524c55e83e7ed342205a87372f97961bc48db069ace4c8c24e700d65f25`，控制日志 `d14f5c9414d879044c52ff3101cabac0f504c89ccecd7ad34f70f2f69c6924b4`。材料 `gen1-oracle-observations-r1/`，规范 `print` 正例仍待端到端。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03 | PLAN-1068 `f1f31a4ec` 的实备 Gen1 编译器 SHA-256 `617866c625ab0616e7bcf8db670e263c1e16239afb8092de019ce92e6ebacffe`，通过普通 `.parse_u64()` 入口复用发布的标准解析逻辑。借用和持有文本探针的 ABC BLAKE3 `c647104508304ea3f29138422761dc9d69a484ff61af64d22a2f62e329daebea`（4,466 B）；独立 AV 2,636 步返回 42，真实 1051 产 3 个 COFF（14,257 B），PE BLAKE3 `4977f9ce5762b145a56fa89b5a88c8322f649c887f5b4d1387e4a3ab034ebdc7`，退出 42、文本 5/5、live/invalid 0。原 `checked-u64` 诊断从 `type.pattern` 前移至首个 `.?` 条件的 `type.condition 177..209`，全行仍待执行。材料 `aac-stdlib-u64-method-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-10 | 以实备 Gen1 `ef11acae…` 和新桥 `091a2cb9…` 重放原样 JSON 逻辑非专项，ABC SHA-256 `75a7861e797a70cff459bc3d8539f95cc9624b7dca5929bbba6e8e7ecbffab6e` 与首次通过的工件逐字节一致，AV 6,762 步返回 42，Windows PE 同为 42。另用同一编译器和桥按原 `language.suite.ad` 重放 33 份文档、585 行，15 退出码匹配、271 具名拒绝、4 工件链失败、41 入口尚未实现、254 行无同配方 AV 退出码 oracle。命令退出 101（73.890 s），日志 SHA-256 `d6b3417f52f52525055fcea7e85f6972f37c878b544244500b3c6d83d2dcdfa9`。材料 `gen1-json-unary-current-r1/`、`interpolation-u64-canonical-exit-matrix-r1/`。
