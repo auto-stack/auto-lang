@@ -315,6 +315,8 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-02/T-10 第九次整树终态 | `platform-gen1-r2` → `platform-gen2-r2`，86 模块、1,821,265 B，壁钟 1,384.799 s，exit 1。真实 Gen1 已越过原 `std/sysplat_win.at` 平台调用，首拒 `ERROR hir.unsupported 60 1855..1857` 对应 `std/math.at:52` 的 double 一元取负。父编译器 SHA-256 `df7d0997d10ea3984a2f0c216553358ffce768edae45b6f314a4656d75707a1b`，报告 `f2c89d595176a014bfca64c64c4f0f90cedac9725ba2f031cb4fcb365c698bd2`。无 ABC/Gen2。第十次实际整树 `typed-unary-gen1-r1` → `typed-unary-gen2-r1` 已启动，同一构建口径 86 模块、1,822,235 B。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-06 | `00f22405a75bb2aa630513e70528399a420b6374` 对齐 TestCase `gen1` 目标的 inventory 与运行谓词，仅接受 `ac-aac-gen1/native-run-v1` 的 `probe/run`。同一实备 `typed-unary-gen1-r1`，首次 `run-ng530o5e/results.json` 的 Gen1 worker 真运行 1 例 exit 14、父门因请求集不一致判 FAIL；修后 `run-h8f_8ueo/results.json` PASS，实际用例 1/1（运行 3.242 s），原 AV 阶段旧配方行仍按现有目标规则排除。公共语料目前仅 1 条登记 Gen1 配方，此收据证明入口，完整 CL 与逐行迁移仍待验。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-02 机器后端对照 | 实备 `platform-gen1-r2` 编 4 个 memory 原语及嵌套表读写，真产品 ABC 1,834 B，SHA-256 `fc9a95be2bb102de8b3d796569fde2f39d42475b06645d9d6c084d98c7a3c9fc`。对原 ABC 做独立复验、拆单元，用现有 native collections 后端与 Win32 平台 shim 直链两个函数对象（582 B / 4,645 B），真实 Windows PE exit 42，collections 分配/释放 2/2、live 0。此前纯标量版本同样生成合法 Closures ABC，但 collections 后端具名拒绝缺 `av.aggregates/1` 的 profile。材料 `platform-gen1-native-r1/`；这是机器后端诊断，真实 1051 bridge 的宿主准入仍待验。
