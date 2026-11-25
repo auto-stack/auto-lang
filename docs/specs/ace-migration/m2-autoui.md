@@ -684,6 +684,15 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 本次接收限定为上述三条 Windows 行，其余 U05 行保留在原 W1 分母。语言阶段原固定组结果为 4,215/4,239，显式准备运行时后同归档 Native 原用例复放通过，有效结果为 4,216/4,239。AutoUI 为 86/87。计划收据保留整体命令的非零退出，以及 23 条已登记语言失败和 1 条已登记 Chart 失败。
 
+### PLAN-121 的 W1 U06 接收（Windows AV/Iced）
+
+原入口、实窗回放及两仓验收基线见 AutoUI PLAN-121 §9。
+
+| W1 原入口 | 验证结果 |
+|---|---|
+| 021 Blog Viewer `src/front/app.at` | Iced 使用原声明的应用后端，实窗读取种子列表、筛选、打开详情并返焦。验证点赞往返、编辑发布、删除和缺失文章后重试。外壳和路由页共享应用 Store。活动会话拒绝重复打开，关闭后释放旧会话，重开后恢复原种子。 |
+| AutoOS Widgets Gallery `src/front/pages/navigationmenu.at` | 从原 Gallery 外壳打开。方向键移动，Enter 打开内容，Escape 和子项激活恢复触发器焦点。离页释放页面组件并拒绝迟到事件。键盘行为由原 Iced 窗口组件及 AccessKit 回读验证。 |
+
 ### PLAN-122 的 W1 U06 接收（Windows AV/Iced）
 
 028 Launcher 通过原 `src/front/app.at` 及 `ace_node_desktop_window --source` 进入受检 AGE 包，装配原 096 CommandPalette。原窗口及后续冻结候选的执行版本与记录见 AutoUI PLAN-122 §9。
