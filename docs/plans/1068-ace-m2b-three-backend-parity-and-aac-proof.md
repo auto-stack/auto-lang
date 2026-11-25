@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `7a69bd316` 在同一编译请求的作者模块、系统导入投影和生成库间复用同一语法的 FIRST/nullable 表。对照的 4,466 B `.parse_u64()` ABC 和 224 B 多模块 ABC 逐字节一致，后续模块的语法负控同为 `source.syntax 1 21..30`，零 ABC。原 `checked-u64` 常规工作量仍耗尽，诊断重放在 67,108,864 单位抵达相同 `type.condition 177..209`（父版该预算耗尽），动态 JSON 在该诊断预算报告两处异常语法待办。Windows `aac1050_mir` 60/60（71.72 s）、`semantic_conformance` 73/73（84.05 s）。`ace-aac-syntax` 首次并发 52/53，`aac1046_corpus_text` 超时，串行重放 53/53（51.650 s）。对照日志 SHA-256 `1bd1757f94c666191dcf0dcd8fb79a39fe8056a8b1abecab846ca0187bdab6cf`，串行固定组结果 `09e23629e2c3c41f9fc3b53ac24307de66063f4349c1735601d5221c92835b77`。材料在 1054 的 `gen1-grammar-lookahead-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `d0e1c2e0e` 将入口模块的单个顶层表达式生成独立 HIR 返回块，函数末尾表达式复用定型器选定的末尾节点。检查显式 `main` 与顶层入口冲突及末尾返回类型错误。合成脚本的旧版文本 HIR 经描述符重新准入。原样调用语料 9 条经独立 AV 和实备 Gen1→Windows PE 同值匹配，实备代码工件与独立 AV 所验 ABC 逐字节一致。Windows `aac1050_mir` 60/60（82.22 s）、`semantic_conformance` 73/73（110.37 s），日志 SHA-256 `9e4a0ddf97eeb2b20852ee0a7b1e622c770f67610ddc55fa4e82de968a4db312`。材料在 1054 的 `gen1-script-entry-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `6f30d5d38` 向运行真实 PE 的 1054 worker 提供进程内资源日志开关。用同一源、ABC、COFF 和静态库，文本、集合对照均退出 42，默认 stderr 29/568 字节，关闭资源诊断后两者为 0 字节。U64 除零仍退出 70 并回传 `MN-COLL-TRAP code=31`。旧默认路径的 3 个真实对象/生命周期 hosted 负控均通过，日志 SHA-256 `0d9a27ee9e36a1a21a815abf7f92828c38737e4c8892828dd583d90e04d0d5b8`。使用更新静态库重跑 1054 全量 AV 判据，5 条 stderr 先前不符的原案全部通过。材料在 1054 的 `gen1-cl-full-oracles-r1/`。
