@@ -84,7 +84,7 @@ total_steps: 8
 - [x] AC-04 · owner_stage=`work`。V-04 通过，公开 JSON 行为与默认预算保持，编码目标和解析改善均有实跑结果及同输入的前后对照。
 - [x] AC-05 · owner_stage=`work`。V-05 逐项关闭，发现的事实与修改后的期望都有依据，固定组零新增失败。
 - [x] AC-06 · owner_stage=`review`。独立重放根因代表例、视图反例和性能规模对照，核每条原失败的关闭凭据及规范增量。
-- [ ] AC-07 · owner_stage=`merge`。冻结并集收据、规范沉淀、归档及清理完成。
+- [x] AC-07 · owner_stage=`merge`。冻结并集收据、规范沉淀、归档及清理完成。
 
 ## 8. 执行步骤
 
@@ -104,7 +104,7 @@ total_steps: 8
   - owner_stage=`work`。普通 AV 面动态运算的类型不匹配从 `av.trap.dyn-type` 改为可被 `try/catch` 捕获的语言错误，文案按 Python 的 `TypeError: unsupported operand type(s) for <op>: '<L>' and '<R>'`；`values.missing + 1`（`null + int`）必须给出 `... 'NoneType' and 'int'` 并让语料 `av.parity.1084.boxed-nil-arithmetic-script-catch` 返回 42。静态类型错误与其余 dyn 场景保持现行为。对应 AC-05、SD-04。[✅ 2026-11-25] 见 §9 `T-05b` 收据；提交 `4422458a0`。
 - [x] T-06 独立复审
   - owner_stage=`review`。逐项查 AC-01～AC-05 与 §5 规范增量，重放关键正反例及规模对照。对应 AC-06。
-- [ ] T-07 冻结验证与归档
+- [x] T-07 冻结验证与归档
   - owner_stage=`merge`。执行 §6 审定并集，逐名核前后差集及正式例外，按现行流程回写规范、归档和清理。对应 AC-07。
 
 ## 9. 复审记录
@@ -211,11 +211,17 @@ completion_kind: delivered | outcome: pass | worktree: D:/autostack/.wt/lang-113
 | `case-av-language-parity` | 598 | 597 PASS / 0 FAIL / 1 ERROR / 161 SKIP / 222 其他视图 NOT_RUN | — | 69.7 | 唯一 ERROR `py.float-args.1129.torch-lr-computed`（`av.resource.execution-wall`），按 2026-11-25 用户裁定记环境归因（D-1129-04） |
 
 收据：`t07/r1/results.json` SHA-256 `69328c39aa37…`、`t07/r2/results.json` `f3b443e1211b…`、`t07/r3/results.json` `89a2efb8d328…`。本会话新增用例的实测时长（≤10 s 门）：`plan1139_v02_*` 0.265/0.983 s、`plan1139_v03_*` 0.124/0.154/0.340 s、`plan1139_script_dyn_type_error::*` 0.018–0.112 s、`plan1139_v04_encode_scale` 2.815 s、`plan1139_v04_parse_many_values_scale` 2.516 s、`plan1139_v04_encode_canonical_escapes_roundtrip` 3.083 s。等待：批 1 准备时另一 agent 的 `ace-aac-gen1` prepare 与 UI 测试在跑（负载 1%，未并行启动同组统一跑）。
+**`checkpoint: archived`**。`git mv`（实际用文件移动 + `git add`：计划此前未跟踪）到 `docs/plans/archive/1139-av-stabilization-and-regression-repair.md`，frontmatter 置 `status: archived` / `completion_kind: delivered`。归档前逐项核对：任务 T-01～T-07 与计数一致（`current_step: 8 / total_steps: 8`）；交付/复审/归档效果均已核实；所有相对链接按归档目录重算（`../specs` → `../../specs`、`KNOWN-DEBT-AND-RISKS.md` → `../KNOWN-DEBT-AND-RISKS.md`、`archive/1132|1133` → 同级文件名、`1108/982/1063` → `../`），脚本复核 0 个失链；规范条目仍指向 `docs/specs/` 的四份文档。归档簿记与债务台账提交 `281ad293e`。
+
+**`checkpoint: cleaned`**（2026-11-25）。移除前两树各跑一次 `wt-guard.ps1` 均 clean；`git worktree remove` 两个树（`auto-lang`、`auto-down`）与 `git branch -d plan-1139-dev`（曾指向 `02925113d`）全部成功，`git worktree list` 两仓均不再登记 `1139`，空组目录 `D:/autostack/.wt/lang-1139` 已删除。计划暂存区 `D:/autostack/plan-artifacts/plan-1139/` 在把 T-01～T-07 的收据与哈希折进本文件后整目录删除（7,191 文件，删除前实测 1,195,819,406 字节）；无具名未解决问题持有（四条新债与一条 master 侧红都只引用计划/规范文字，不需要本地件）。收尾路径对账：`D:/autostack` 下无组目录残留、`plan-artifacts` 无 `1139` 目录、系统临时目录无 `plan1139*`/`tmcase*` 残留；构建中间产物（两树的 cargo `target`、prepared 工具与 archive 包）随工作树删除，未回收进暂存区。主检出上另有其他会话的 `docs/design/**`、`docs/plans/.next-id` 等未提交簿记，未触碰。到期批量回归检查：1139 不被 10 整除、无可识别的新完成里程碑，`cargo t all` 未到期。
+
+**`stage: merge | plan_id: PLAN-1139 | plan_revision: r1 | checkpoint: cleaned | outcome: pass | delivery_commit: 02925113debd46b9fbb616a7ac970cbee7f81ed9 | bookkeeping_commit: 281ad293e | canonical: docs/specs/auto-av/project.md, docs/specs/auto-av/language-parity.md, docs/specs/ace-migration/m2-stdlib-data.md, docs/specs/ace-migration/component-event-sessions.md | archive: docs/plans/archive/1139-av-stabilization-and-regression-repair.md | cleanup: two worktrees, merged branch, group dir and plan-artifacts scope removed | pending_merge_gates: none | holds: none`。
 ## 10. 待澄清事项
 
 V-03 采用视图自身长度作为新的边界规则。V-04 的具体规模判据和其余失败的责任归属以 T-01 的实测核定。涉及改变既有资源预算、公共语言语义或验收范围的额外需求，记录实际差异后走对应决策。
 
 2026-11-25 已裁定的两项（详见 §9 同日记录）：(1) `av.parity.1084.boxed-nil-arithmetic-script-catch` 并入本计划实现可捕获 dyn-type 错误（T-05b / SD-04）；(2) 两条 torch 语料 `av.resource.execution-wall` 记为环境归因，沿用 D-1129-04 的 owner 与关闭条件。
+
 
 
 
