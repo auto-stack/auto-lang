@@ -238,7 +238,7 @@ G2 的首个全栈样例是原 013 Todo。[PLAN-1111](../../plans/archive/1111-a
 | G3 对照/评估 | 同业务基线对照、生命周期/隔离反例、可行性裁决与剩余差额 | 不用删功能/减少样本规模制造提升；不把局部成功称完整 Gallery 迁移 |
 | 后续条件阶段 | 原生 Provider/RQ、扩展 demo、安装发行、网络加载 | 各自独立能力/发布/安全门，不成为前面纯解析研究的前置 |
 
-[PLAN-1128 原生 Gallery 首批整合](../../plans/1128-autoscape-native-gallery-first-integration.md) 冻结 Counter、Clock 与原 013 Todo，使用已交 ACE/AGE 把 Todo 接入七区外壳，验收按需装载、持久化与真实教程/源码预览的运行版本一致性。AGE 1099 可并行推进；混合样例的 Gallery 接线等 1099 正式交付适用的组合、输入与生命周期接口后进入。全 Gallery 与默认入口切换按后续产品合同。
+[PLAN-1128 原生 Gallery 首批整合](../../plans/1128-autoscape-native-gallery-first-integration.md) 冻结 Counter、Clock 与原 013 Todo，使用已交 ACE/AGE 把 Todo 接入七区外壳，验收按需装载、持久化与真实教程/源码预览的运行版本一致性。work 阶段已完成（6/8，2026-11-25，待独立复审）：三项目录与搜索/预览零装载、首次导航懒准备（7 文件、25,844 字节）、共享包视图真实文本输入、显式数据根跨进程重启读回、教程/源码同源修订核验与错修订拒载均已过档；已验范围见 [原生 Gallery 整合规范](../../specs/ase/native-gallery-integration.md)。AGE 1099 可并行推进；混合样例的 Gallery 接线等 1099 正式交付适用的组合、输入与生命周期接口后进入。全 Gallery 与默认入口切换按后续产品合同。
 
 与既有计划的关系：969/970 对应 facade/session，967/968 对应宿主/调度，973/974/975 对应实际使用的 IO/网络/数据服务，978 对应构建制品，979/980/981 对应领域前门与 UI/AGE，983 对应 Web 迁移；这些是职责定位，不表示必须整包完成才能做任一切片。各正式接口可以分段消费，实际依赖和源码身份在新 Plan 冻结。
 
@@ -264,6 +264,8 @@ G2 的首个全栈样例是原 013 Todo。[PLAN-1111](../../plans/archive/1111-a
 | ASG-12 | 诚实边界 | 原源业务/资源不减；HTTP/旧运行路径/fixture/未支持项分别记账 |
 
 [PLAN-1112 的原 013 Todo](../../plans/archive/1112-ase-native-todo-and-persistence.md)已按受信 Realm 接通本地服务、独立数据根和真实原生窗口。ASG-05/06 的 Todo 子项已验真实读写、独立进程重开及最终租约回收。ASG-10 在这条路径覆盖 Todo 等待异步完成时的 Counter 输入和关窗资源回收。可用边界见 [ASE 原生 Todo 与本地持久化](../../specs/ase/native-todo-persistence.md)。
+
+[PLAN-1128](../../plans/1128-autoscape-native-gallery-first-integration.md) 在七区外壳内完成首批整合（work 6/8，待复审）：ASG-01 的按需装载（目录/预览零装载，首次导航读 7 文件与编译）、ASG-04 的三入口同一身份与代次、ASG-05/06 的首请求激活与关窗租约/worker/owner 归零、ASG-10 的两活上限与切换零装载、ASG-11 的 Todo 教程/源码同源修订核验均有本轮证据；ASG-05 的零 listener/子进程沿用 1112 同路径实测，本轮补充一次真窗采样（0 子进程、0 TCP）。映射与边界见 [原生 Gallery 整合规范](../../specs/ase/native-gallery-integration.md)。
 
 G1/G2/G3 分别选择对应矩阵，未执行项记录 pending，不强填 PASS。上述执行预算反例仅证明受控故障，不能代替进程级强隔离。原生输入与 fixture、自动与人工证据分列。
 
@@ -303,4 +305,4 @@ G1/G2/G3 分别选择对应矩阵，未执行项记录 pending，不强填 PASS�
 
 本轮完成的是架构与验收设计：新增本专题，在 Design31 与设计总索引登记；r2 补实施时序与旧引擎实验边界；r3 确认 ASE 命名，关联 M0 路线及首批1020–1023草案。没有性能结果、没有真实 Session/服务/图形运行证据，也未修改 canonical Specs 为已支持。
 
-1111 已交付[本地 Todo 绑定](../../specs/ase/local-service-binding.md)，1112 已交付[原生 Todo 与持久化](../../specs/ase/native-todo-persistence.md)。七区外壳内的首批整合进入 1128。
+1111 已交付[本地 Todo 绑定](../../specs/ase/local-service-binding.md)，1112 已交付[原生 Todo 与持久化](../../specs/ase/native-todo-persistence.md)。七区外壳内的首批整合进入 1128；其 work 阶段已把三项目录、按需装载、真实包视图输入、显式根跨进程重启与教程/源码修订核验过档，作为 [原生 Gallery 整合规范](../../specs/ase/native-gallery-integration.md) 的候选落地内容，待独立复审、规范落地与归档。
