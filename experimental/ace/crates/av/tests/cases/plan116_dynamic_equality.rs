@@ -98,13 +98,26 @@ fn dynamic_equality_evaluates_operands_once_in_source_order() {
 
     let source = r#"
 widget Compare {
-    msg { Load }
+    msg { Load, LoadConditional }
     model { var status Str = "waiting" }
     on {
         .Load -> {
             try {
                 if Http.get_json("/left").label == Http.get_json("/right").label {
                     .status = "match"
+                }
+            } catch {
+                .status = "failed"
+            }
+        }
+        .LoadConditional -> {
+            try {
+                if Http.get_json("/left").label == (if true {
+                    Http.get_json("/right").label
+                } else {
+                    Http.get_json("/unselected").label
+                }) {
+                    .status = "conditional match"
                 }
             } catch {
                 .status = "failed"
@@ -118,17 +131,20 @@ widget Compare {
     let limits = ExecLimits::default();
     let session = program.open(1, &limits).unwrap();
     let provider = Arc::new(Mutex::new(Provider::default()));
-    session
-        .with_http_worker(
-            provider.clone(),
-            Arc::new(AtomicBool::new(false)),
-            Duration::from_secs(1),
-            || session.dispatch("Load", &[], &limits),
-        )
-        .unwrap();
-    assert_eq!(provider.lock().unwrap().0, ["/left", "/right"]);
-    assert_eq!(
-        session.view(&limits).unwrap(),
-        [WidgetViewItem::Text("match".into())]
-    );
+    for (message, expected) in [("Load", "match"), ("LoadConditional", "conditional match")] {
+        provider.lock().unwrap().0.clear();
+        session
+            .with_http_worker(
+                provider.clone(),
+                Arc::new(AtomicBool::new(false)),
+                Duration::from_secs(1),
+                || session.dispatch(message, &[], &limits),
+            )
+            .unwrap();
+        assert_eq!(provider.lock().unwrap().0, ["/left", "/right"], "{message}");
+        assert_eq!(
+            session.view(&limits).unwrap(),
+            [WidgetViewItem::Text(expected.into())]
+        );
+    }
 }

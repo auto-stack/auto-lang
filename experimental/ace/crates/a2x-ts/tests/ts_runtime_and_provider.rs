@@ -529,14 +529,14 @@ widget Sample {
 #[test]
 fn checked_widget_dynamic_equality_uses_the_runtime_labels() {
     use ace_a2x_core::SemanticView;
-    use ace_a2x_ts::{emit_function_body_fragment, FragmentProgramContext};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, FragmentProgramContext};
     use ace_core::source::age_h0::LegacyWidgetAlias;
     use ace_core::source::age_package::compile_age_package_widget_runtime;
     use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
     let source = r#"
 widget Compare {
-    msg { Compare, Mixed }
+    msg { Compare, Mixed, Ordered }
     model { var result int = 0 }
     on {
         .Compare -> {
@@ -546,6 +546,15 @@ widget Compare {
         .Mixed -> {
             let data = json.parse("{\"a\":\"7\",\"n\":7}")
             if data.a != data.n { .result = 2 }
+        }
+        .Ordered -> {
+            try {
+                if Http.get_json("/left").label == (if true {
+                    Http.get_json("/right").label
+                } else {
+                    Http.get_json("/unselected").label
+                }) { .result = 3 }
+            } catch { .result = -1 }
         }
     }
     view { text f"${.result}" {} }
@@ -573,26 +582,34 @@ widget Compare {
         ("initialize", widget.initialize.as_ref().unwrap()),
         ("compare", &widget.handlers[0].function),
         ("mixed", &widget.handlers[1].function),
+        ("ordered", &widget.handlers[2].function),
     ] {
         let symbol = compiled.symbol_of_in("app::main", checked_name).unwrap();
         let function = view.functions().iter()
             .find(|function| function.source_name == symbol)
             .unwrap();
-        let body = emit_function_body_fragment(ScriptLang::JavaScript, &view, function, &context)
-            .unwrap();
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        let generator = if view.age_http_suspends(function.def_index) { "*" } else { "" };
         let params = body.locals.iter()
             .filter(|local| local.role == "param")
             .map(|local| local.emitted_name.as_str())
             .collect::<Vec<_>>()
             .join(", ");
         script.push_str(&format!(
-            "function {name}({params}) {{\n{}\n}}\n",
+            "function{generator} {name}({params}) {{\n{}\n}}\n",
             body.text.join("\n"),
         ));
     }
     script.push_str(
         "assert.equal(compare(initialize()).result, 1);\n\
-         assert.throws(() => mixed(initialize()), {code: 'DynTypeMismatch'});\n",
+         assert.throws(() => mixed(initialize()), {code: 'DynTypeMismatch'});\n\
+         const steps = ordered(initialize());\n\
+         const response = a2x_str_lit('{\"label\":\"same\"}');\n\
+         assert.deepEqual(steps.next(), {value: '/left', done: false});\n\
+         assert.deepEqual(steps.next(response), {value: '/right', done: false});\n\
+         const result = steps.next(response);\n\
+         assert.equal(result.done, true);\n\
+         assert.equal(result.value.result, 3);\n",
     );
     let dir = scratch_dir("widget_dynamic_eq");
     let entry = dir.join("eq.mjs");

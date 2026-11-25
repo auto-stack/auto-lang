@@ -9364,10 +9364,14 @@ impl<'a, 's> FnResolver<'a, 's> {
         if matches!(value.kind, RExprKind::ReadLocal(_)) {
             return value;
         }
+        self.snapshot_operand("script_operand", value)
+    }
+
+    fn snapshot_operand(&mut self, prefix: &str, value: ResolvedExpr) -> ResolvedExpr {
         let value = Self::own_dynamic_text(value);
         let span = value.span;
         let vt = value.vt;
-        let local = self.agg_temp("script_operand", vt, false, span);
+        let local = self.agg_temp(prefix, vt, false, span);
         self.emit_stmt(RStmt::Let { local, value, span });
         ResolvedExpr {
             span,
@@ -20397,6 +20401,7 @@ impl<'a, 's> FnResolver<'a, 's> {
         enum Task<'a> {
             /// Resolve this node into `slot`.
             Visit { node: &'a Expr, slot: usize },
+            VisitStagedOperand { node: &'a Expr, slot: usize },
             MailboxArg {
                 receiver: usize,
                 node: &'a Expr,
@@ -20461,6 +20466,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 lslot: usize,
                 rslot: usize,
                 dest: usize,
+                staged_rhs: bool,
             },
             /// Operand slot is filled; apply the unary op into `dest`.
             UnaryOut {
@@ -20498,6 +20504,10 @@ impl<'a, 's> FnResolver<'a, 's> {
         }];
         while let Some(task) = stack.pop() {
             match task {
+                Task::VisitStagedOperand { node, slot } => {
+                    self.push_sink();
+                    stack.push(Task::Visit { node, slot });
+                }
                 Task::Visit { node, slot } => {
                     if let ExprKind::Closure {
                         move_capture,
@@ -21254,6 +21264,8 @@ impl<'a, 's> FnResolver<'a, 's> {
                         out.push(dummy_resolved());
                         let rslot = out.len();
                         out.push(dummy_resolved());
+                        let staged_rhs = self.is_checked_age_execution()
+                            && matches!(op, BinOp::Eq | BinOp::Ne);
                         // LIFO: lhs resolves first, then rhs, then combine.
                         stack.push(Task::Combine {
                             op: *op,
@@ -21261,10 +21273,12 @@ impl<'a, 's> FnResolver<'a, 's> {
                             lslot,
                             rslot,
                             dest: slot,
+                            staged_rhs,
                         });
-                        stack.push(Task::Visit {
-                            node: rhs,
-                            slot: rslot,
+                        stack.push(if staged_rhs {
+                            Task::VisitStagedOperand { node: rhs, slot: rslot }
+                        } else {
+                            Task::Visit { node: rhs, slot: rslot }
                         });
                         stack.push(Task::Visit {
                             node: lhs,
@@ -22027,9 +22041,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                     lslot,
                     rslot,
                     dest,
+                    staged_rhs,
                 } => {
                     let mut l = std::mem::replace(&mut out[lslot], dummy_resolved());
                     let mut r = std::mem::replace(&mut out[rslot], dummy_resolved());
+                    if staged_rhs {
+                        let rhs_stmts = self.pop_sink();
+                        if !rhs_stmts.is_empty() && l.vt == VT::Dyn && r.vt == VT::Dyn {
+                            // Taking the value here also snapshots a local before
+                            // any side effect from the right operand can change it.
+                            l = self.snapshot_operand("dyn_eq_left", l);
+                        }
+                        for stmt in rhs_stmts {
+                            self.emit_stmt(stmt);
+                        }
+                    }
                     // PLAN-117（B-05 S1a）：Dyn/Nil 判空比较放行文本/集合
                     //（AGE 执行）面——029 形 `saved != null` 的 JSON 判空。
                     if (self.profile.is_auto_language()
