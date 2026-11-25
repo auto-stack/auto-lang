@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1128
-status: executing
+status: execution_done
 feature_name: AutoScape 原生 Gallery 首批整合
 author: [Codex]
 created_at: 2026-11-23
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 4
+current_step: 6
 total_steps: 8
 depends_on: [PLAN-1109, PLAN-1111, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -74,6 +74,8 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 | V-04 | 同一 Gallery 条目打开真实教程和只读源码，记录显示版本和文件摘要，对比实际 AV 前端闭包输入与后台绑定摘要。使用形状合法但错修订的教程或增量修改的源码/闭包作为反例，陈旧预览和不匹配装载不可被标为当前版本；已打开旧会话仍关联原有身份。验证目录到业务和预览切换互不触发隐式装载。 |
 | V-05 | 以现有启动入口排单真窗档，记录目录可操作、首次 Todo 交互、切回、关闭资源和计量采样，保留自动与真人/物理输入的实际覆盖。运行 AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --test <目标> -- --test-threads=1`，覆盖新增目标、`ase_native_todo`、`autoscape_shell_navigation`、`autoscape_autoweb_readonly` 及实际影响的 Clock/会话目标。语言侧试验 workspace 有改动则跑 `cargo t ase-m0`；若确触及 ACE 生产者补受影响固定组。Windows 不运行 Linux/WSL 腿。 |
 
+复用证据（2026-11-25 复审 F-04）：V-01 的后退/前进与 Clock 切回校时不在本计划新增用例内，导航/历史与时钟代码本计划未改；复用 1118 的 `p1118_v03_history_cursor_semantics` 与 `p1118_v04_clock_hidden_zero_dispatch_resume_one_sample`（reviewed commit 上随 `autoscape_shell_navigation` 21/21 复跑通过）。Counter 与 Todo 同窗切换、两页签经收藏跨进程重开由真窗 B3/C3 覆盖；CPU 新用例改为单次 Todo 编译（输入/落盘/终态 与 合法快照恢复 各一案），以满足单案 ≤10 s。
+
 ## 7. 验收标准
 
 | ID | owner_stage 与验收 |
@@ -101,12 +103,12 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 - [x] T-04 接真实教程、只读源码与版本核验
   - owner_stage: work；依赖 T-02。绑定来源修订、文档与源码摘要、实际前后端包身份，完成版本变化和拒绝负控。V-04，AC-04。
   - [✅] 冻结 Todo 来源修订 `482f0c2c…`（7 文件算法）、教程与 4 份源码摘要；预览只读一份文件并核摘要、显示 version+revision（真窗详见 preview_log：教程/Store/后端源码均 verified）。负控：`p1128_v02` 篡改教程/缺失文件/越界索引具名拒（0.02 s 内含目录档），`p1128_v04` 闭包增量→`source revision mismatch` 拒载、零会话（0.87 s）。登记摘要与真实树一致由 `ase_gallery` 单元锚（`todo_frozen_identity_matches_the_example_tree`）钉住。
-- [ ] T-05 完成原生真窗与受影响组验证
+- [x] T-05 完成原生真窗与受影响组验证
   - owner_stage: work；依赖 T-03/04。跑 V-01–05，记录进程重开、启动/关闭计量、已有行为和未覆盖档。AC-01–04。
-  - [↺ 复审打回] F-01：新增 case `p1128_v01…` 超 10 s（见 §9）。修复方向：拆分/削减用例负载（每次只 1 次 Todo 编译；Counter 切换与跨进程重开分别由真窗 B3/C3 与其恢复 case 承担），目标单案 ≤6 s，连续 3 次 ≤10 s 复验后重填计时表。原证据保留为行为参考。
-- [ ] T-06 冻结证据与规范候选
+  - [✅ 修复重交] F-01 关闭：新增用例按单次 Todo 编译拆分，`p1128_v01_todo_input_persists_and_releases` 与 `p1128_v03_seeded_snapshot_reopens_with_rows` 连跑三次为 2.60/2.63/2.65 s 与 2.46/2.52/2.47 s（≤6 s 目标达成），整目标 4/4 共 8.46 s；Counter 同窗切换与两页签跨进程重开由真窗 B3/C3 承担（§6 复用说明）。原 F-01 的超时组合案已删除，无 ignore/移档。生产代码本修复未改，既有受检目标证据照原提交复用。
+- [x] T-06 冻结证据与规范候选
   - owner_stage: work；依赖 T-05。对账运行入口、冻结修订、验收状态和 SD-01/02，记录 Gallery 与混合样例后继的消费接口。AC-01–04。
-  - [↺ 复审打回] F-02/F-03/F-04：规范需写明 Todo 登记的条件性（默认 `new()` 未登记时为两例；真窗须 `--todo-project/--todo-code-root`）、准备/装载/挂载用区间与来源档位、并在证据映射中记录复用的 1118 后退/前进与 Clock 切回证据（导航/时钟代码本计划未改）。
+  - [✅ 修复重交] F-02/F-03/F-04 关闭：两份规范写明 Todo 登记条件性（默认两例、真窗 `--todo-project` 三例）与未登记拒；auto-lang 规范把准备/装载/挂载改为 B3/C3 的区间（1.35–2.48 / 1.52–1.63 / 0.06–0.11 s）；§6 增"复用证据"行，明确后退/前进与 Clock 切回复用 1118 两案（同提交复跑通过、导航/时钟代码未改）。
 - [ ] T-07 独立复审
   - owner_stage: review；依赖 T-06。核生产入口、受检业务、版本负控和关闭终态，复验关键样例。AC-05。
 - [ ] T-08 正式落地
@@ -148,6 +150,17 @@ stage: review | review_scope: final | reviewer_identity: 与实施同一会话�
 
 stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 2 | from: review | to: work | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `7bc38067` / AutoUI `23a46bcf` | next: work
 
+stage: work | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass（修复重交） | worktree_path: D:/autostack/.wt/lang-1128/{auto-lang,auto-ui} | branch: plan-1128-dev | base_commit: AutoLang `7bc38067` / AutoUI `23a46bcf`（复审基线） | code_commit: AutoLang `2089b679` / AutoUI `fbb41b47` | dependency_revisions: AutoDown `456c86a` / AutoWeb `0cfc7c7` | task_ids: T-05/T-06（F-01–F-04） | evidence: 新目标 4/4 共 8.46 s；`p1128_v01` 2.60/2.63/2.65 s、`p1128_v03` 2.46/2.52/2.47 s（各三次）、`p1128_v02` 0.01 s、`p1128_v04` 0.83 s；rustfmt --check 通过 | blockers: 无 | next_responsible_role: review
+
+修复闭合行（finding → invariant → 修复与永久 case → 当前结果 → 余量）：
+
+- **F-01（≤10 s）**：新用例 ≤10 s 且有余量。超时案拆为 `p1128_v01_todo_input_persists_and_releases`（单次 Todo 编译：输入→新增→受检 Store→关窗 `todo.json` rows/next_id=5→终态 0/0/0）与 `p1128_v03_seeded_snapshot_reopens_with_rows`（单次编译：显式根合法快照 `next_id=4`、Unicode 行由新宿主读回，读取零写入）。Counter 同窗切换/两页签收藏跨进程重开保留在真窗 B3/C3（已在案）。三次连跑均 2.46–2.65 s，整目标 8.46 s；无 ignore/移档、无样本削减（对照快照仍断言行、计数、终态）。被删组合案的抗回归断言已分别保留。
+- **F-02/F-03/F-04（知识增量/映射）**：两份规范已写明条件性登记与未登记拒；auto-lang 规范计时改为三档区间并注明 `todo.timings` 来源；§6 记录复用 1118 的 `p1118_v03_history_cursor_semantics` 与 `p1118_v04_clock_hidden_zero_dispatch_resume_one_sample`（同基线已随 shell 目标 21/21 通过，导航/时钟代码本计划零改动）。
+
+本修复只改测试与规范，生产代码与依赖未变；受影响目标（`ase_native_todo`、`autoscape_shell_navigation`、`ase_m0_sessions`、`ase_clock_lifecycle`、`autoscape_autoweb_readonly`）在同一生产提交 `fbb41b47` 上无需重跑，沿用 work 收据。统一回归门仍归复审/merge。
+
+stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `2089b679` / AutoUI `fbb41b47` | next: review
+
 ## 10. 待澄清事项
 
 无起草阻塞。T-01 核公共包视图和原生输入接缝、原教程内容、可由实际编译/首次服务请求校验的同源版本身份。若某个共同接口缺失，记录准确路径、owner 和复验条件。
@@ -155,3 +168,5 @@ stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 2 | from: review |
 T-01 已核定（见 §9）：共享包视图与 1112 typed 包输入可直接复用；无需上游接口变更。冻结修订 `482f0c2c…` 以真实 013 树为准，日后修改 013 源或教程必须同步更新登记摘要，否则装载/预览会按设计具名拒绝（这正是版本配对的负控语义）。
 
 2026-11-25 复审打回（F-01–F-04，见 §9）：无需用户裁定；work 按 F-01 拆分/削减新增用例并连续三次复验计时，按 F-02–F-04 修订规范条件性、计时区间与复用证据映射，然后回到复审。复审基线 AutoUI `23a46bcf` / AutoLang `7bc38067` 冻结不变，修复提交在其上增量。
+
+2026-11-25 修复重交：F-01–F-04 已闭合（行内证据见 §9 work 修复收据）；修复只改测试与规范，生产代码未变。待复审在 AutoUI `fbb41b47` / AutoLang `2089b679` 上确认单案计时与文档修订。
