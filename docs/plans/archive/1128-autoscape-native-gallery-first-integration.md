@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-23
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 7
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1109, PLAN-1111, PLAN-1112, PLAN-1118, PLAN-1119]
 supersedes_spec_components: []
@@ -112,8 +112,9 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 - [x] T-07 独立复审
   - owner_stage: review；依赖 T-06。核生产入口、受检业务、版本负控和关闭终态，复验关键样例。AC-05。
   - [✅] 复审 pass（`review_scope: final`，2026-11-25，AutoUI `fbb41b47` / AutoLang `2089b679`）：F-01 在空载机复跑 3+3 次合格（v01 2.72/2.95/3.23 s、v03 2.97/3.16/2.78 s，整目标 4/4 10.50 s）；F-02–F-04 文本修订与 §6 映射核对通过；行为与规范无新发现。合并门（冻结并集复跑、规范落地核验、归档清理）留给 T-08。详见 §9。
-- [ ] T-08 正式落地
+- [x] T-08 正式落地
   - owner_stage: merge；依赖 T-07 pass。复核冻结职责并集、落地规范和路线、归档和清理。AC-06。
+  - [✅] 落地与清理完成（2026-11-25）：双仓 `--ff-only` 合入 AutoUI `74bb8d5f` / AutoLang `c2dc31a5`；冻结受影响目标并集 6/6 目标、53 案通过；规范与路线已落地并核 hash；计划归档至 `docs/plans/archive/`（`status: archived`，归档提交 `446d4957c`/`a02b72974`）；四工作树 guard clean 后移除、两分支删除、组目录删除；`plan-artifacts/plan-1128`（88 文件/1,649,820 字节）折入后删除、registry 已刷新；合并后主检出 smoke `cargo check -p auto-ui-runtime --features ace-bridge` exit 0（101.9 s，期间共享机有他会话 cargo/rustc）。详见 §9 merge 收据。
 
 ## 9. 复审记录
 
@@ -188,6 +189,12 @@ stage: merge | checkpoint: landed | plan_id: PLAN-1128 | plan_revision: r1 | out
 stage: merge | checkpoint: canonical_verified | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | source_identity: AutoLang `docs/specs/ase/native-gallery-integration.md` `365e5189…`、路线 r10 与 Gallery 设计已落地；AutoUI `docs/specs/runtime/ase-m0-frame-consumption.md` `9426b43e…`、`src/ui/ase_gallery.rs` 与测试目标 `autoscape_native_gallery.rs` 已在默认分支 | no_impact: 无（SD-01/02 均为新增/修订，已核） | next: archived
 
 stage: merge | checkpoint: archived | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | completion_kind: delivered | archive_path: `docs/plans/archive/1128-autoscape-native-gallery-first-integration.md` | bookkeeping: 计划移入 `archive/`、`status: archived`、计划内相对链接 +1 级、路线/Gallery 设计改指归档路径并登记 8/8；docs 随本提交入库 | pending: 四工作树清理、plan-artifacts 折入删除、registry 刷新 | next: cleaned
+
+stage: merge | checkpoint: cleaned | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | delivery_commit: AutoUI `74bb8d5f` / AutoLang `c2dc31a5` | archive_commit: `446d4957c`（move）+ `a02b72974`（收据/状态/链接） | cleanup: `wt-guard.ps1` 对 auto-lang/auto-ui/auto-down/auto-web 四树均 `clean`（无 reparse point）；四工作树移除、`plan-1128-dev` 两仓删除（was `c2dc31a5e` / `74bb8d5f`）、组目录 `D:/autostack/.wt/lang-1128` 删除；`plan-artifacts/plan-1128` 折叠后删除（88 文件 / 1,649,820 字节），registry `merge_closeouts` 追加 `auto-lang/PLAN-1128`（deleted, delivered/archived, worktrees_removed=4），`last_merge_closeout`/`last_refresh` 已更新 | holds: 无 | landing_check: 合并后主检出 `cargo check -q -p auto-ui-runtime --features ace-bridge` exit 0（101.9 s；共享机同期有他会话 cargo/rustc，按环境记录）；auto-lang 侧仅文档、无语言代码改动，`auto` 二进制无陈旧问题（未重建，属部署观察非本计划交付范围） | task_ids: T-08 / AC-06 | next: done
+
+批次回归到期检查：`docs/plans/.last-batch-regression.json` 记 `last_covered_plan_id=1126`、`2026-11-23T00:03:39Z`；本计划落地时已 >48 h 且其后有多次合并（含本次双仓 landings），**批次门已到期**。该门是主检出单实例的周期任务（`/auto-plan:regress`），不属本计划身份，也不在本次合并窗口内改语言代码；记录为待执行周期门，未以 PASS 冒充。窗口内另有他会话未提交的 docs/plans WIP 与 1136/1137 草稿，未纳入本计划提交。
+
+stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 5 | from: merge | to: done | status: archived | outcome: pass | worktree: 无（已清理） | commit: AutoLang `c2dc31a5` / AutoUI `74bb8d5f`（归档文档 `a02b72974`） | next: done
 
 ## 10. 待澄清事项
 
