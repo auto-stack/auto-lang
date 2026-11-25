@@ -6701,14 +6701,17 @@ impl<'a> Engine<'a> {
                 .then(|| self.project_iterated_record_list(initial, widget_input)).flatten();
             let Some((init, schema, sparse)) = inferred else {
                 if widget_input {
-                    // A sparse or nested literal can still feed a typed widget
-                    // property through checked dynamic rows.
-                    let init = self.project_handler_record_list(initial)
-                        .filter(|expr| matches!(&expr.kind, ExprKind::ArrayLit(items) if !items.is_empty()))
-                        .unwrap_or_else(|| self.project_expr_sync(initial));
-                    if matches!(&init.kind, ExprKind::ArrayLit(items) if !items.is_empty()
-                        && items.iter().all(|row| matches!(&row.kind, ExprKind::ObjectLit { .. })))
-                    {
+                    // Untyped view data has its own syntax. Scalar rows remain lazy
+                    // when the record-list projection returns None.
+                    let init = if self.rule_name_of(initial) == "age-view-data-lit" {
+                        self.project_handler_record_list(initial)
+                    } else {
+                        Some(self.project_expr_sync(initial))
+                    };
+                    if let Some(init) = init.filter(|expr| {
+                        matches!(&expr.kind, ExprKind::ArrayLit(items) if !items.is_empty()
+                            && items.iter().all(|row| matches!(&row.kind, ExprKind::ObjectLit { .. })))
+                    }) {
                         let span = data.span;
                         fields.push(ComponentField {
                             name: data.name,
