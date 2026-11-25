@@ -257,3 +257,87 @@ fn p1099_mutated_increment_breaks_original_oracle() {
     assert_ne!(states[2], 8, "原 +8 oracle 必须红（实现被改动）");
     assert_eq!(states[2], 16, "改动后的真实轨迹");
 }
+
+/// F-1099-R1-03：原 Showcase 的「UI 文字随状态变化」通道——迁移输入用
+/// `text label(count) {}`（作者 helper 返回 str）在 AV 下观察文本真值随事件变化。
+/// 动态文本绑定在语言侧前门是开着的（driver 冻结身份不支持，已在 §9 具名）。
+#[test]
+fn p1099_bound_text_channel_follows_state() {
+    let bound = MAIN.replace(
+        "            text \"count\" {}",
+        "            text label(count) {}",
+    ) + "\npub fn label(n int) str {\n    if n == 0 {\n        return \"zero\"\n    }\n    return \"many\"\n}\n";
+    let c0 = compile_age_package_with_scenario(
+        &[input("main", &bound), input("pair", PAIR), input("dial", DIAL)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario { instances: 2, ops: Vec::new() },
+    )
+    .expect("bound text source compiles");
+    let texts0 = observe_age_package(&c0, 2)
+        .expect("observe")
+        .components
+        .iter()
+        .find(|x| x.name == "Showcase")
+        .expect("Showcase")
+        .instance_texts[0]
+        .clone();
+    assert!(texts0.contains(&"zero".to_string()), "初值文本: {texts0:?}");
+
+    let showcase = node_index(&c0, "Showcase");
+    let c1 = compile_age_package_with_scenario(
+        &[input("main", &bound), input("pair", PAIR), input("dial", DIAL)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario { instances: 2, ops: vec![send(showcase, 0, "Inc")] },
+    )
+    .expect("bound source compiles with dispatch");
+    let texts1 = observe_age_package(&c1, 2)
+        .expect("observe")
+        .components
+        .iter()
+        .find(|x| x.name == "Showcase")
+        .expect("Showcase")
+        .instance_texts[0]
+        .clone();
+    assert!(texts1.contains(&"many".to_string()), "事件后文本必须变化: {texts1:?}");
+}
+
+/// F-1099-R1-04（§6 指定负控）：切断定向事件（删 `on Inc`）必须让原轨迹检查
+/// 失败——派发被具名拒（未声明 handler），且不产生原 2/2/20/5/3 轨迹。
+#[test]
+fn p1099_cut_directed_event_breaks_original_oracle() {
+    let cut = MAIN.replace(
+        "    on Inc {\n        count = count + 1\n        off2 = off2 + 8\n        off3 = off3 + 2\n    }\n",
+        "",
+    );
+    assert_ne!(cut, MAIN, "event cut must change the source");
+    let mods = [input("main", &cut), input("pair", PAIR), input("dial", DIAL)];
+    let c0 = compile_age_package_with_scenario(
+        &mods,
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario { instances: 2, ops: Vec::new() },
+    )
+    .expect("cut source still compiles");
+    let showcase = node_index(&c0, "Showcase");
+    // 未声明 handler 的定向派发必须具名拒（不是静默无效果）。
+    match compile_age_package_with_scenario(
+        &[input("main", &cut), input("pair", PAIR), input("dial", DIAL)],
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[PACKAGES_CAPABILITY.to_string()],
+        &ComponentScenario { instances: 2, ops: vec![send(showcase, 0, "Inc")] },
+    ) {
+        Ok(_) => panic!("dispatched event without `on Inc` must be rejected"),
+        Err(ds) => assert!(
+            ds.iter().any(|d| d.code.contains("component-event")),
+            "具名诊断: {ds:?}"
+        ),
+    }
+    // 未派发时状态停在初值 ⇒ 原轨迹断言（2,2,20,5,3）必红。
+    assert_eq!(root_states(&c0)[0], vec![0, 0, 0, 0, 0]);
+}
