@@ -3284,10 +3284,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 公共 stdlib 输出循环需要普通 while 形循环）。PLAN-965：aggregates, auto
             // 面同表（生成器/控制效果用例的普通 while 形循环）。
             alt(profiles: [aac]) { aac-for-cond-stmt() {} }
-            // PLAN-118：包面范围循环必须先于 for-cond 备选（`for i in a..n`
-            // 会被 for-cond 吞掉 `for i` 后撞 `in` 硬错，不回退）；仅包面。
-            alt(profiles: [age-package]) { for-range-stmt() {} }
+            // PLAN-118：包面 list/范围循环均须先于 for-cond 备选（`for i in a..n`
+            // 会被 for-cond 吞掉 `for i` 后撞 `in` 硬错），且 for-in 须先于
+            // for-range（避免 aac 等同时含 auto 的 profile 在 `for x in xs {`
+            // 上落入 range-iter 的 expr/ctor-expr cut）。
             alt(profiles: [age-package]) { for-in-stmt() {} }
+            alt(profiles: [age-package]) { for-range-stmt() {} }
             alt(profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, scalar-modules, packages-modules, packages-ct, aggregates, auto, scheduler, packages-aggregates-ct, age-package, config-document, auto-packages]) { for-cond-stmt() {} }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { for-in-stmt() {} }
             // PLAN-962：`for i in a..b / a..=b { }`（i32 计数循环）。
