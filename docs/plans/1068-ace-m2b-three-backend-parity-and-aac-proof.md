@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `1a2e05a3c` 只在 Pratt 表达式帧初始化其私有字段，继续为所有帧设置共享边角色。定型固定点复用初次扫描的显式返回位置、属主和值节点，保留源码顺序及逐行步数控制。原样 `checked-u64` 在 50,331,648 诊断预算仍产出同一 11,559 B ABC，41,943,040 与常规 33,554,432 仍耗尽。Windows `aac1050_mir` 61/61（50.06 s）、`semantic_conformance` 73/73（93.41 s）、`ace-aac-syntax` 53/53；日志/固定组 SHA-256 `199df6fcc9801d1672bc13291221faa0122942313c78848a16396fc899230d89`、`abf869b08aa5a78ae31429ffb86e1c908bea6d19a6a23bd7b1293fc28736b89a`。材料在 1054 的 `gen1-sparse-frame-state-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `1759b4d87` 减少分页与语法帧固定布局寻址所需的函数调用，页宽仍 32,768、帧 stride 仍 40。真实阶段计量显示原样 `checked-u64` 的工作量从 62,401,406 降到 45,913,758；50,331,648 单位的诊断运行产出逐字节一致的 11,559 B ABC，独立 AV 仍返回 42，常规 33,554,432 工作量仍耗尽。阶段日志 SHA-256 `27e6b0e41d3496a009d3632c94eeee8d8dc1020c2a538da91dd818983561279a`。Windows `aac1050_mir` 61/61、`semantic_conformance` 73/73、`ace-aac-syntax` 53/53，语义合并日志 SHA-256 `c05237d3502d447a2727111c9e9c2fdebde8bffa32e453a17ba01439bcb838e0`，语法固定组结果 `9936aae8d7b18b5ed6419860acda8abebd0482cee7a7390ca7670b88466e34e9`。材料在 1054 的 `gen1-hot-paged-access-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `e05c8f2cd` 将语法 FIRST 表压缩为 32 位词，保留空性、各规则的终结符成员关系和前瞻选择。Windows `ace-aac-syntax` 串行 53/53，`aac1050_mir` 61/61，`semantic_conformance` 73/73。原样 `checked-u64` 的阶段诊断共 71,735,424 A2X 工作单位，两个解析分别耗 20,848,149 和 12,015,802，类型推导 10,370,628，Auto MIR 验证 10,512,318。插桩产物 ABC 与未插桩逐字节一致。实备常规预算的两份惰性对照经过 1054 路由修复并独立验过真实 PE。材料在 1054 的 `gen1-packed-first-sets-r1/`、`gen1-variant-native-route-r1/`。
