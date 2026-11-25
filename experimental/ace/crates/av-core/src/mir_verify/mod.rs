@@ -3333,13 +3333,23 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 }
                 let dt = slot_ty_of(f, *dst, sp, "move dst")?;
                 let st = slot_ty_of(f, *src, sp, "move src")?;
-                if !self.ty_equiv(dt, st) {
+                // PLAN-110（Q7 的 MIR 侧对称）：动态列表槽接收 JSON 值域（Dyn）——
+                // 运行期 JSON 数组即列表（017 的 `.messages = Http.get_json(...)`）；
+                // 非数组由视图迭代处具名拒绝。
+                let dyn_list = matches!(
+                    self.module.types.get(dt as usize),
+                    Some(MirType::List(list))
+                        if matches!(self.module.types.get(list.elem as usize), Some(MirType::Dyn))
+                );
+                let json_value = matches!(self.module.types.get(st as usize), Some(MirType::Dyn));
+                let json_into_dynamic_list = dyn_list && json_value;
+                if !self.ty_equiv(dt, st) && !json_into_dynamic_list {
                     return Err(err(
                         "mir.move-type",
                         format!("move from type {} into type {}", st, dt),
                     ));
                 }
-                if !crate::ownership::type_is_owned(self.module, st) {
+                if !json_into_dynamic_list && !crate::ownership::type_is_owned(self.module, st) {
                     return Err(err(
                         "mir.ownership-required",
                         format!(
