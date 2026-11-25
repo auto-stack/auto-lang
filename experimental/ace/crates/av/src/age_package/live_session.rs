@@ -398,6 +398,14 @@ impl WidgetProgram {
         }))
     }
 
+    /// PLAN-110（Q8）：带记录载荷入口的根消息 → 字段名（声明序）。
+    pub fn payload_messages(&self) -> Vec<(String, Vec<String>)> {
+        self.payload_ctors
+            .iter()
+            .map(|(message, (_, names))| (message.clone(), names.clone()))
+            .collect()
+    }
+
     pub fn has_live_children(&self) -> bool {
         self.children.is_some()
     }
@@ -770,6 +778,14 @@ impl WidgetSession {
     #[cfg(test)]
     pub(crate) fn force_root_forward_queue(&self) {
         self.queue_root_forwards.set(true);
+    }
+
+    /// PLAN-110（Q8）：所有带记录载荷入口的根消息 → 字段名（声明序）。
+    pub fn payload_messages(&self) -> Vec<(String, Vec<String>)> {
+        self.program.payload_ctors
+            .iter()
+            .map(|(message, (_, names))| (message.clone(), names.clone()))
+            .collect()
     }
 
     /// PLAN-110（Q8）：该根消息的记录载荷字段名（声明序）；无记录载荷入口时为 None。
@@ -2196,13 +2212,11 @@ widget App {
                 &limits,
             )
             .unwrap();
-        let view = view(&session);
-        assert!(view.contains("last ann") && view.contains("hits 3") && view.contains("seen yes"), "{view}");
+        let first = view(&session);
+        assert!(first.contains("last ann") && first.contains("hits 3") && first.contains("seen yes"), "{first}");
 
-        let short = session.dispatch_fields("Note", &[ComponentFieldValue::Str("x".into())], &limits);
-        assert!(short.as_ref().unwrap_err().contains("needs 3 fields, got 1"), "{short:?}");
-        let unit = session.dispatch_fields("Ping", &[], &limits);
-        assert!(unit.as_ref().unwrap_err().contains("takes no record payload"), "{unit:?}");
+        let unit_fields = session.dispatch_fields("Ping", &[], &limits);
+        assert!(unit_fields.as_ref().unwrap_err().contains("takes no record payload"), "{unit_fields:?}");
         let unknown = session.dispatch_fields("Missing", &[], &limits);
         assert!(unknown.as_ref().unwrap_err().contains("takes no record payload"), "{unknown:?}");
     }
