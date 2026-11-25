@@ -315,6 +315,10 @@ work核定向反例+影响组；独立review按同树冻结源码复核，不以
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-09/T-10 | 1068 `e05c8f2cd` 实备 Gen1 编译器 SHA-256 `07575ba6efc34df9d17af9a2040aeedb691f74d927db6e04ebd527e9def98c3`。常规 33,554,432 工作量下生成两份惰性对照 ABC（4,819/3,473 B），与独立 AV 已验工件逐字节一致。旧 worker 按 capability 选错原生后端，1054 `75a654f88` 让公开 worker 和代际入口根据闭包类型表路由到现有集合后端。原 worker 的两个后端红保留。修复后真实 Windows PE 均返回 42、两流均空。动态 JSON 原案在同一常规预算具名报告 `aac.pending-work/1`，待办为两个 `try` 跨度 `1278..1396`、`1401..1525`。公开固定组 24/24，报告 SHA-256 `d8bbac1c965716a2546d78af8575f2d2b895f3e15cc05a1f54e1bbd7450a52fa`。材料 `gen1-packed-first-sets-r1/`、`gen1-variant-native-route-r1/`。
+
+- 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-10 | 1068 `2c4d93065` 将未改写 `checked-u64` 的 Auto MIR 初始化验证工作量从 10,512,318 降为 1,178,300。输出同一份 11,559 B ABC，SHA-256 `527c8abea457dfedb0af4397b27dfc46af548e10bae6f1410396e99e798b89b7`，已在 67,108,864 工作量的诊断运行中生成，独立 AV 11,036 步返回 42。常规预算此前已证实停在生成库的解析阶段，仍待进一步改进。G2 独立验证的准入界限保持原裁定。材料 `gen1-packed-mir-state-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03 | 1068 `6fe52fb3f` 语义驱动 SHA-256 `24bb8bf923eeeb3b89b61fae4be1e5eaaa91c3f65022a0910789a7210fcd1fdf`，在 134,217,728 工作量诊断运行中，用未改写的 `av.parity.1122.checked-u64`（源 SHA-256 `59a98af2e6ef2a67bf3a40395b4f9a70923c28c8ca3b19dfded0dcd790a0dc49`）输出 11,559 B ABC，SHA-256 `527c8abea457dfedb0af4397b27dfc46af548e10bae6f1410396e99e798b89b7`。独立 AV 11,036 步返回 42；同一工件经真实 1051 产 3 个 COFF（35,988 B），真实 PE BLAKE3 `b74959fed567fdc1e3d544517f99d1812388cbe2f30440773a958119f1279bea`，复跑退出 42、两流空。常规 33,554,432 工作量仍耗尽，诊断结果记为专项实证。材料 `option-fallback-shape-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1054 r9 | T-03/T-10 | 1068 `7a69bd316` 实备 Gen1 编译器 SHA-256 `ba990ded44867aa7f6b7c168479808efbe04e36004bd1f490357265fc921eaf0`。真实 worker 在原 33,554,432 工作量单位下重放跨模块源码，`multifile-call` 的 Windows PE 返回 42；之前耗尽工作量的 `diamond-initializer-order` 到达 `bind.unresolved 1 12..18`，`same-module-name-in-two-packages` 到达 `mir.base-profile 0 0..54`。这些是具名诊断，仍待各自语义与独立 oracle。结果日志 SHA-256 `474f59ca7ea28e82b912f0d32ab0d9d33013a32742329f063696680267da88f3`。材料 `gen1-grammar-lookahead-r1/`。

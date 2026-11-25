@@ -592,6 +592,10 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `e05c8f2cd` 将语法 FIRST 表压缩为 32 位词，保留空性、各规则的终结符成员关系和前瞻选择。Windows `ace-aac-syntax` 串行 53/53，`aac1050_mir` 61/61，`semantic_conformance` 73/73。原样 `checked-u64` 的阶段诊断共 71,735,424 A2X 工作单位，两个解析分别耗 20,848,149 和 12,015,802，类型推导 10,370,628，Auto MIR 验证 10,512,318。插桩产物 ABC 与未插桩逐字节一致。实备常规预算的两份惰性对照经过 1054 路由修复并独立验过真实 PE。材料在 1054 的 `gen1-packed-first-sets-r1/`、`gen1-variant-native-route-r1/`。
+
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `2c4d93065` 压缩 Auto MIR 局部槽初始化状态，保留分支交集、移动失效、逻辑准入上限及燃料计账。相同原样 `checked-u64` 的 Auto MIR 验证工作量为 1,178,300，总计 62,401,406，输出相同 ABC。Windows 并发首跑含三处 `resource.semantic` 截止，留档；隔离串行 `aac1050_mir` 61/61（52.63 s）、`semantic_conformance` 73/73（65.09 s），日志 SHA-256 `e14484a5f832fa0028b3bb85215c6b6be089b8c7ca606c97222ba736a1d2dba3`。插桩阶段日志 SHA-256 `b8d9c8dcd285358fe72314c7d4b6beb475aeae9c453cb7c2397bb384f4c92ed2`。材料在 1054 的 `gen1-packed-mir-state-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `6fe52fb3f` 将标量 Option 的 `.?(fallback)` 展开为既有 HIR 语句和分支，左值仅求值一次，缺值分支才求值 fallback，保留整个表达式的实参顺序和外层布尔短路。生成的 HIR 经描述符重新准入。两组效应探针在独立 AV 分别以 239/139 步返回 42，真实 Windows PE 均返回 42 且两流空；缺值除零负控得到 `DivByZero`。Bool/char 投影对照通过。不同数值类型的未加后缀字面量仍报告 `type.argument`。Windows `aac1050_mir` 61/61（72.70 s）及 `semantic_conformance` 73/73（84.85 s），日志 SHA-256 `648d1ef38969023273531ba2ee5d236596f638bf5e3b859d059742b16fed9d04`。材料在 1054 的 `option-fallback-shape-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `7a69bd316` 在同一编译请求的作者模块、系统导入投影和生成库间复用同一语法的 FIRST/nullable 表。对照的 4,466 B `.parse_u64()` ABC 和 224 B 多模块 ABC 逐字节一致，后续模块的语法负控同为 `source.syntax 1 21..30`，零 ABC。原 `checked-u64` 常规工作量仍耗尽，诊断重放在 67,108,864 单位抵达相同 `type.condition 177..209`（父版该预算耗尽），动态 JSON 在该诊断预算报告两处异常语法待办。Windows `aac1050_mir` 60/60（71.72 s）、`semantic_conformance` 73/73（84.05 s）。`ace-aac-syntax` 首次并发 52/53，`aac1046_corpus_text` 超时，串行重放 53/53（51.650 s）。对照日志 SHA-256 `1bd1757f94c666191dcf0dcd8fb79a39fe8056a8b1abecab846ca0187bdab6cf`，串行固定组结果 `09e23629e2c3c41f9fc3b53ac24307de66063f4349c1735601d5221c92835b77`。材料在 1054 的 `gen1-grammar-lookahead-r1/`。
