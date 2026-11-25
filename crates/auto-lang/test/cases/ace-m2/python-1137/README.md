@@ -49,7 +49,10 @@ venv（`D:\autostack\.tools\a2py-py314-numpy\Scripts\python.exe`）。
 
 torch 两例带 `av-language-parity` 标签与 `### Probe a2py`，由 `case-av-language-parity` 与
 `case-a2py-language-parity` 运行。分派用例依赖本模块，而两个语料运行器都无法把模块放进
-导入路径，因此**具名不入选**（无该标签、无 `### Probe a2py`）；它们的 `### Probe av` 是
-lane 中立的 oracle，由 `experimental/ace/crates/abi/tests/cases/py_binop_1137.rs`（AV）与
+导入路径，所以它们不带 `av-language-parity` 标签、没有 `### Probe a2py`，并且 `### Probe av`
+带语料检查级的 `#ignore` 标记：AV 运行器把它们**具名记为 SKIP**，而不是去跑一个导入必然失败
+的程序（`#ignore` 的跳过文案由语料固定为 AV 阶段议题 `AV-ONLY-1078-1096`；真实原因即本段，
+写在每个文件的文件头里）。oracle 本身保持声明：`### Probe av` 是 lane 中立的，由
+`experimental/ace/crates/abi/tests/cases/py_binop_1137.rs`（AV）与
 `experimental/ace/crates/a2x-python/tests/py_binop_1137.rs`（A2PY）在同一份作者源上执行并
 与参考对照。

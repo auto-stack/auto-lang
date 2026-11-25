@@ -13,14 +13,20 @@ Two groups share this file:
   `case-av-language-parity` and `case-a2py-language-parity`.
 * **dispatch cases** (an `### Probe av` oracle only) — need the deterministic
   module `ace-m2/python-1137/pyops_1137.py`, which neither corpus runner puts
-  on an import path. The lane tests `ace-abi` `py_binop_1137.rs` and
-  `ace-a2x-python` `py_binop_1137.rs` run the SAME author source on both lanes
-  (AV imports the module through `PYTHONPATH`; the generated A2PY program gets
-  a copy beside its entry) and compare both with the probe oracle and with the
-  independent reference `ace-m2/python-1137/reflected_ref.py`. For these cases
-  the probe oracle is lane-neutral: stdout, error kind and error span must be
-  identical on AV and A2PY; the Python class is the one `error-kind` names
-  (`python.3` is `TypeError`, `python.5` is `ValueError`).
+  on an import path. Each dispatch case keeps its `### Probe av` as the
+  lane-neutral oracle and marks it with the corpus check-level `#ignore`, so
+  the AV corpus runner records it as SKIP instead of running a program whose
+  import must fail (the corpus fixes the skip wording to the AV-phase issue
+  `AV-ONLY-1078-1096`; the real reason is this paragraph). The lane tests
+  `ace-abi` `py_binop_1137.rs` and `ace-a2x-python` `py_binop_1137.rs` run
+  the SAME author source on both lanes
+  (AV puts the fixture directory on `sys.path` through a `use.py sys: path`
+  program of the language itself; the generated A2PY program gets a copy of
+  the module beside its entry) and compare both with the probe oracle and
+  with the independent reference `ace-m2/python-1137/reflected_ref.py`. For
+  these cases the probe oracle is lane-neutral: stdout, error kind and error
+  span must be identical on AV and A2PY; the Python class is the one
+  `error-kind` names (`python.3` is `TypeError`, `python.5` is `ValueError`).
 
 A dispatch case prints each operation's result (a float) and then the
 recorded method events. A forward method answers `L.*`, `B.*`; a refused
@@ -206,6 +212,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -257,6 +264,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -308,6 +316,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -360,6 +369,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -407,6 +417,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -452,6 +463,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -496,6 +508,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -536,6 +549,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -572,6 +586,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -608,6 +623,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -648,6 +664,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -688,6 +705,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -729,6 +747,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -785,6 +804,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -829,6 +849,7 @@ fn main() int {
 ```
 
 ### Probe av
+#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]

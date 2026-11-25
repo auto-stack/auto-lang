@@ -131,6 +131,22 @@ fn p1137_corpus_lists_every_case_in_file_order() {
         2,
         "only the torch cases run under the corpus A2PY runner"
     );
+    // The corpus AV runner cannot import the fixture module: every dispatch
+    // probe carries the check-level `#ignore` (recorded as SKIP, never run,
+    // never PASS); only the two torch probes are runnable there.
+    for name in EVERY_CASE {
+        let (_, probe) = corpus_case(name);
+        assert_eq!(
+            probe.starts_with("#ignore\n"),
+            !name.starts_with("torch-"),
+            "{name}: the corpus runner must {} it",
+            if name.starts_with("torch-") {
+                "run"
+            } else {
+                "skip"
+            }
+        );
+    }
 }
 
 /// V-01 (torch): the left-object and right-object spelling of each operator,
