@@ -2815,15 +2815,15 @@ impl WidgetArgumentSite<'_> {
             let event = event_name.and_then(|name| {
                 child.node.messages.iter().find(|message| message.outbound && message.name == name)
             });
-            let target = match &entry.value {
-                ComponentEntryValue::ChildEvent(target) => target,
+            let (target, implicit) = match &entry.value {
+                ComponentEntryValue::ChildEvent(target) => (target, false),
                 // The authoring Widget face uses `onEvent: .ParentMessage`
                 // to forward the child payload. Resolve this only at a known
                 // child whose matching outbound message is declared.
                 ComponentEntryValue::Expr(Expr { kind: ExprKind::Field { base, name }, .. })
                     if self.component.node.legacy_widget && event.is_some()
                         && !child.node.params.iter().any(|param| param.name == entry.key)
-                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => name,
+                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => (name, true),
                 _ => continue,
             };
             let error = |code, message| super::packages::PackageDiagnostic {
@@ -2850,11 +2850,21 @@ impl WidgetArgumentSite<'_> {
                     "event `{}` targets undeclared parent message `{}`", event.name, target.name,
                 )));
             };
-            let same_payload = matches!((event.payload.as_slice(), parent.payload.as_slice()),
-                ([source], [target]) if payload_type(source).is_some_and(|ty| Some(ty) == payload_type(target)));
+            let same_payload = match (event.payload.as_slice(), parent.payload.as_slice()) {
+                ([], []) => implicit,
+                ([source], [target]) => {
+                    payload_type(source).is_some_and(|ty| Some(ty) == payload_type(target))
+                }
+                _ => false,
+            };
             if !same_payload {
+                let requirement = if implicit {
+                    "must both be unit messages or carry the same scalar payload"
+                } else {
+                    "must carry the same scalar payload"
+                };
                 return Err(error("source.age.child-event-payload", format!(
-                    "event `{}` ({}) and parent message `{}` ({}) must carry the same scalar payload",
+                    "event `{}` ({}) and parent message `{}` ({}) {requirement}",
                     event.name, event.payload.join(", "), parent.name, parent.payload.join(", "),
                 )));
             }
