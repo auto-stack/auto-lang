@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1099
-status: executing
+status: archived
 feature_name: AGE 混合场景 AV 接管
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-25
 plan_revision: 1
-current_step: 3
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1075, PLAN-980, PLAN-981, PLAN-978, ag-examples/PLAN-025]
 supersedes_spec_components: []
@@ -191,3 +191,10 @@ T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据
 **R2-01 诊断（同一 finding 第二次未落地）**：前两次修复都经 PowerShell 字符串替换写入注释行，`"`n"` 在双层转义下再次落成**字面 backtick-n**，于是 `assert_eq!(dial.texts.len(), 4, …)` 留在 `//` 行内、ui 3/3 对该事实是空的，而 R1 收据称"已闭"——收据失真成立。改为 `edit` 工具的真多行替换（不经 shell 转义），并存盘复核源码行为独立断言行。
 **判别力自证（红→绿）**：把期望临时改 5 → `cargo test --locked --test plan1099_mixed_showcase_av_session` **FAILED 2 passed/1 failed**，差异行 `left: 4` / `right: 5`；恢复期望 4 → **ok 3 passed**（0.07s）。证明该断言真实执行、且能区分错实现。
 **未改写既有 R1 收据**（append-only）。**next**：T-04 第三次复审（范围限 ui 套件 + 本收据更正；lang 7/7 已验不变）。
+
+2026-11-25 stage: review | review_scope: final | reviewer_identity: 独立子代理（独立上下文，非执行者会话；结论由磁盘工件 + 自跑复现裁定）| PLAN-1099 r1 | outcome: **pass** | worktree: `D:/autostack/.wt/lang-1099/{auto-lang,auto-ui}` @ plan-1099-dev（clean）| reviewed_commit: lang `4c9353166` / ui `9a9ffbd3` | base: lang `857f48768` / ui `99ca6c4a` | dependency: driver `.sdk-source` 681@932ad487 + 1435@0a167f611（prepare_sdk --verify-only / verify_overlay PASS）| acceptance: AC-01 pass(bounded)、AC-02 pass(bounded)、AC-03 pass
+
+**三次复审闭合**：R1-01/R2-01（ui `:88` 真实断言，red/green 自证）· R1-02（按 id 选 dial 坏编辑）· R1-03（`text label(count) {}` zero→many）· R1-04（删 `on Inc` → 具名 `component-event` 拒 + 状态不推进）· R1-05（`#8`/空 supersedes）· R1-06（gate 删除、换行修复、Life/Run-Stop 更正、`mixed_regions_lifecycle_flow` 复用）。**自跑**：lang `p1099_` 7/7（0.34s）、ui `plan1099` 3/3（0.07s）、基线 plan1075 8/8、mixed_regions 7/7、authoring_session 4/4。**红集**：`cargo t ace-av` 预存红（tests-only diff、复现于未改动文件、KNOWN-DEBT:7 48/49 父提交复现）——具名记录、不充 PASS。
+**pending_closeout_gates（merge 持有）**：m2-age §8、具名 debt、plan-artifacts 删除、wt-guard+清树、landing checks、batch due 判定。**next**: merge。
+
+2026-11-25 stage: merge（T-05 正式交付）| PLAN-1099 r1 | outcome: **pass**（landed + canonical_verified + archived；cleaned 见追加）| delivery: auto-lang master tip `b9c805879`（ff-only，测试+fixtures，零生产代码）+ auto-ui master tip `9ccd2ee4`（ff-only，tests+fixtures）| canonical: `docs/specs/ace-migration/m2-age.md` §8（与复审定稿文本逐字一致，commit `93d695ea1`）| new_spec_components: `docs/specs/ace-migration/m2-age.md#8` | named_debt: `D-1099-MIXED-AV-01..04`（区域组合/054 方言/动态绑定/SDK 基座，owner 已登记）| archive: `docs/plans/archive/1099-age-av-mixed-showcase.md` status: archived | gates: lang 受影响面=新用例 7/7 + 固定组 `cargo t ace-av` 预存红具名（非本批回归）；ui 新用例 3/3 + 基线 8/8/7/7/4/4 | batch regression: **not due**（receipt last_covered=1126 ≥1099；1099 非 %5；<48h）
