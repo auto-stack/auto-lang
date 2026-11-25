@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1099
-status: drafting
+status: executing
 feature_name: AGE 混合场景 AV 接管
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-19
+updated_at: 2026-11-25
 plan_revision: 1
-current_step: 0
+current_step: 1
 total_steps: 5
 depends_on: [PLAN-1075, PLAN-980, PLAN-981, PLAN-978, ag-examples/PLAN-025]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -66,7 +66,8 @@ affects: [ace, age]
 
 ## 8. 执行步骤
 
-- [ ] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
+- [x] **T-01｜work｜冻结输入和验收行（AC-01）**。核 §5 依赖、§6 命名入口和原分母，记录实际消费版本与运行方式。
+  [✅ 已完成 2026-11-25] 原工程/引擎/SDK/预期身份冻结 + 原分母逐行映射 + 受检前门逐构造普查（含生产方），见 §9（T-01 收据）。
 - [ ] **T-02｜work｜接通正式入口（AC-02）**。在 §2 所列项目复用现有宿主、资源与执行链，必要的共享改动归实际 provider，保独立预期和错误语义。
 - [ ] **T-03｜work｜跑实际行为与负控（AC-02）**。执行 §6 原入口和适用固定组，冻结目标、产物、原行为、失败与恢复证据。
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
@@ -76,6 +77,70 @@ affects: [ace, age]
 
 2026-11-19 stage: new。拆分规划；实现、运行与独立复审待执行。
 
+2026-11-25 stage: goal | plan_id: PLAN-1099 | plan_revision: r1 | round: 1 | from: new | to: work | status: drafting→executing | outcome: pass | worktree: `D:/autostack/.wt/lang-1099/{auto-lang,auto-ui,auto-down}`（lang/ui 各 `plan-1099-dev`，down detached）| base: lang `857f48768` / ui `99ca6c4a` / down `456c86a` / age-examples 只读 `ea0fc59` | next: work（T-02/T-03）。授权链：用户「完成计划1099」= /auto-plan-goal 全链授权（work→review→merge）。
+
+2026-11-25 stage: work（T-01 冻结输入与验收行）| PLAN-1099 r1 | outcome: pass（AC-01 映射成立；缺口已逐项具名到生产方与所需交付）| worktree: `D:/autostack/.wt/lang-1099/auto-lang` @ plan-1099-dev（临时探针已删，tree clean）
+
+**① 原工程身份（冻结，age-examples `ea0fc59` 主检出只读消费）**：`showcases/ui-2d-3d`（PLAN-021 / M2-10 综合示例）。源 `src/main.at` `832e4e331188e492…`、`src/pair.at` `9fd8703610cfb483…`、`src/dial.at` `780655e6952bb19f…`（`generated/mixed-regions/closure/` 三文件与 `src/` **逐字节相同**）；产物 `ui.json` `e5fff05296f152b3…`、`world.at` `59f954df68a3fd71…`、`identity.json`（schema `autographics.node-ui-mixed-regions/2`，generator `autographics-node2d-pilot plan054 node-ui-mixed-regions`）；原独立预期 = `previews/ui-2d-3d/acceptance.json`（PLAN-021 T-03 收据：contract 8/8 + 负控 5 + 身份/冷再生字节一致/源变更/消费面 3 + 真窗 probe 全 passed）+ `tools/verify.py` `70592322a0…` + `checks/mixed_regions_contract.rs` `a92086cb61…`。前缀为 SHA256；完整值见本节末「身份台账」。
+
+**② 引擎/SDK 身份（原锁 `engine-locks/auto-ui-054.json`）**：engine = auto-ui `4ebc51cefa2b0e97e24997407bc6a19b45caf630`（canonical `docs/specs/auto-graphics/node-mixed-regions-lifecycle.md` `0fc748907406…`）；generator `node2d-lower` sha `495d8f8e8f97e3e6…`（19,942,400 B）；runner `mixed_regions_window` sha `1d0bad678614524d…`（75,307,008 B）；auto-lang `30b396d720f5b3e1…`；SDK 681 文件 @ `7b987ca8b12f2eec…`（17 本地包）；profile `node-ui-mixed-regions`；windows-x64 / 480×560 logical。
+
+**③ 原入口可跑性（实测口径）**：`verify.py --controls` 的第一段断言要求 `engine_root` HEAD == `4ebc51ce` 且 generator/runner 二进制 SHA **逐字节**等于锁（source-build 制品，PLAN-021 收据已注明 PE 受构建环境影响）。本批三仓均在现行 master 面（lang `857f48768` / ui `99ca6c4a`），不重建也不改写原锁二进制身份——原入口按「原 receipt 复用 + 现行同源重建对照」处理，T-03 记录实际执行面与差异，不用改锁/换 SHA 求绿。
+
+**④ 受检前门普查（本会话实测：`compile_age_package(&closure, "app::main", Reject, PACKAGES_CAPABILITY)`，逐构造单进程）**：原混合闭包（main+pair+dial）**整拒** `source.syntax: expected fn, found node`（该码是 AGE 语法失败后旧 parser 回退面，**不是真实首错**，故逐构造定性）。AGE 标准方言侧逐构造结果：
+
+| 构造 | 结果 | 备注 |
+|---|---|---|
+| `text "x" {}` / `text "t" (text: .count)` / `text (text: .count)` | 通过 | 文本叶=字面量头+括号属性 |
+| `model { count int = 0 }`、`msg { Bump }`、`on { .Bump -> {…} }` | 通过 | 类型化模型/具名消息/事件体 |
+| `column { … }`（无标签元素）、`if .show { … }` | 通过 | 嵌套元素与 view-if 结构承载 |
+| `view` + `view-2d` + `view-3d` 三出口同 node；`shape2d`/`cylinder3d`/`model3d` 冻结行 | 通过 | UI+2D+3D 混合出口可行（e05/d03 实测） |
+| `use` 闭包、`Disc {}`、`Dial a {}` 具名实例（无参） | 通过 | 多模块与具名实例 |
+| `model { var count = 0 }` | 拒 | 054 var 模型（AGE 需 `name type = init`） |
+| `node Dial(start: int, step: int)` | 拒 | 054 冒号参数（AGE 为 `start int`） |
+| `column root {…}` / `view-2d layer2d {…}` 具名 widget/区域头 | 拒 | 具名头只对 node 类型实例成立 |
+| `text count_text { text: .count }` | 拒 | 054 具名文本叶（`unknown type`） |
+| `on { Life.Start -> / Life.Tick -> / Life.Tick { } }` | 拒 | Life 生命周期 handler 未开（三种拼写均拒） |
+| `view { view-2d layer2d { … } }` 区域内嵌于 view | 拒 | **前门无 region 概念**（`grep -i region` 于 age_component/age_package/av 零命中） |
+| `cylinder3d` 的 `translation`/`color`；`shape2d x: .off2` | 拒 | 054 场景属性词表 + 动态绑定（`source.age.scene-attr` / `source.age.scene-value`） |
+| 未声明消息 `.Inc`（无 `msg` 块） | 拒 | `source.age.msg-unknown` |
+
+**结论**：原 Showcase 是 054 作者方言（区域内嵌、var 模型、具名叶、Life、054 场景词表）；受检前门现形状**无区域/生命周期**概念 → **原源不能直接开为 AV 会话**，原分母的「同窗三内容 + 区域挂卸」不能由 AV 会话现面表达。
+
+**⑤ 原分母 → AV 格映射（AC-01）**：
+
+| 原义务（receipt/verify 行） | 正式输入 | AV 实现入口 | 原独立预期 | 判定 |
+|---|---|---|---|---|
+| 身份/冷再生字节一致/源变更（verify a–c） | 原 `src/*.at` + 产物 + 锁 | 非 AV 面（生成器/身份链） | `acceptance.json` identity/regeneration/source_mutation | 复用原 receipt（引擎侧已交付），AV 侧只做身份引用 |
+| 8 个 contract case：metadata 装配/按钮驱动 UI+双区域/区域输入互斥/同定义实例隔离/显式步进/条件挂卸/resize 路由/坏产物拒绝 | 原 `src` closure（054 方言） | 054 `MixedRegionsHost`（auto-ui） | `checks/mixed_regions_contract.rs` + receipt | **不受 AV 会话现面支持**；区域/挂载/输入路由归宿主面（见⑥） |
+| 生成器 5 负控（side>640/regions>4/scene>8/texts>4/instances>8） | 变异源 | 054 generator | `negative_controls` | 复用原 receipt（生成面，非 AV） |
+| UI 文本/状态/事件（count/clicks/ticks；Inc/Reset/Pick2/Pick3） | AGE 方言等价输入 | `AgeSession::open/open_modules` + AV 观察 | 原 receipt 值轨迹（count=2/clicks=3、dial 隔离、steps=5→orbit_x=5.0） | **可交**（T-02/T-03 目标） |
+| 2D/3D 场景行（shape2d/cylinder3d 声明、静态值） | AGE 方言 `view-2d`/`view-3d` 出口 | AV `observe_age_package` 场景值 | 冻结点/尺寸/颜色 oracle | **可交**（静态值；动态绑定待⑥） |
+| 同定义两实例 2:1 状态隔离 | AGE 具名实例 `Dial a {}`/`Dial b {}` | AV 多实例观察 + 定向事件 | receipt `same_def_component_instances_are_isolated` | **可交** |
+| 热更新同 PID/坏编辑保旧/Run-Stop 净零 | AGE 闭包 | 1075 `update_module`/PID 账面 | 1075 永久用例同面 | **可交** |
+| 区域身份/挂载代次/条件挂卸/输入路由/resize | 化外之域 | 无 | receipt window contract | **缺失**：前门无 region；生产方见⑥ |
+
+**⑥ 缺失依赖 → 生产方与所需交付**：
+- **区域（内嵌 `view-2d/view-3d`、区域身份、区域事件、挂卸代次、输入路由、resize）**：受检前门/AV 线**无任何 owner**（`D-1075-GALLERY-AV-01` 只覆盖 Gallery 嵌套/元素种类，不含 region 组合）。所需交付 = AGE 作者模型 + AV 描述面的 region 组合能力（含区域行/实例作用域/挂卸事实），或由本计划 T-02 只能交付**非同源 AGE 方言迁移输入**（须用户裁定，见 §10）。
+- **Life.Start/Tick**：981 SESSION/LANGUAGE 未交余量（AGE on 块生命周期）。
+- **动态场景属性绑定**（`x: .off2` 等）：AV 场景绑定能力（981 B-AV 余量 / 1075 线未含）。
+- **054 方言面**（var 模型、冒号参数、具名文本叶、`translation/color/x/y/w/h` 词表）：AGE 方言扩展，无 owner。
+- **原入口二进制身份**：PLAN-021 收据的 generator/runner SHA 属专用构建 scope；现无留存件，重放须按其 source-build 配方并在同 commit 下重建（不得改锁）。
+
+**身份台账（完整 SHA256）**：`src/main.at` `832e4e331188e492228d21e5251920ef570c553f6875a5fb1072cc87c27eb437`；`src/pair.at` `9fd8703610cfb4837a6becaf9a0645f6e6ce36bf9dca146efb43da8fcf529456`；`src/dial.at` `780655e6952bb19f5b2a36f003f6a25543f5a44d2258c9965ea225a517bd445c`；`ui.json` `e5fff05296f152b36c2f2e170a9c2fb149a79480f3346b0633c9b1ffabd0241c`；`world.at` `59f954df68a3fd71f01a36c2c84b32a235c9ca0a1f1af1467c938e85438d5ef9`；`tools/verify.py` `70592322a05af5a6737bd224c469d59ccb1714f9e536cb9ddcbd5e2e4357a072`；`checks/mixed_regions_contract.rs` `a92086cb6181089ca21a44d43ca02a1cc2216f2d0b2680b7e6fc452c3099ae51`；canonical spec `0fc748907406b3f86851031d664b5531dea31329aca353ace1098f4d18934d9a`；锁内 generator `495d8f8e8f97e3f627834bc83328d65471b96ddc674cd00cfcec1e0d14955923`；runner `1d0bad678614524df4470b6b945835fc478dfa3cf112181de18ea1570ba43caa`。
+
+**本会话测试时间表（T-01）**：`ace-core` 冷建 39.04s（sccache 命中）+ 增量 0.14s/次；逐构造探针各 0.04–0.07s（每例独立进程）；共 40+ 构造、0 用例新增（探针已删）。未运行原图形/GPU/窗口用例（T-03 范围）。
+
+**next**：work（T-02 接通正式入口；T-02 形态取决于 §10 裁定）。
+
 ## 10. 待澄清事项
 
-T-01 核实当前工具参数、适用端口和正式版本。
+T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据①–③）。
+
+**DEC-1099-01（用户裁定，T-02 形态）**：原 Showcase 为 054 作者方言，受检前门无 region/Life/动态场景绑定概念（§9 ④），原源不能直接开为 AV 会话。T-02 只能在下列形态中取一：
+
+- **A（有界交付，1075 先例）**：以 AGE 标准方言的**同源迁移输入**（逐行映射原 `src/*.at`，fixtures + manifest，属 auto-ui driver 测试面）开 AV 会话，交 UI+2D+3D 混合出口/状态与事件/双实例 2:1/热更新同 PID/坏编辑保旧等**可交格**；区域/挂卸/输入路由/Life/动态绑定具名 pending 并登记生产方（§9 ⑥）。验收仍按 AC-02「适用」口径。
+- **B（能力先行）**：先立 AGE 前门 + AV 描述面的 region/生命周期能力计划，1099 待其交付后按原源验收（本计划 T-02/T-03 暂 blocked；需新计划号与授权）。
+- **C（缩面）**：1099 只交 T-01 身份/分母映射与缺口台账，T-02/T-03 移交后继计划。
+
+无裁定前 T-02 不落实现（不写迁移输入、不动前门）。
