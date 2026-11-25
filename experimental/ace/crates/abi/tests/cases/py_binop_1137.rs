@@ -232,11 +232,16 @@ fn p1137_av_caught_errors_are_handled_once() {
 fn p1137_av_uncaught_errors_name_class_and_span() {
     let started = Instant::now();
     let mut session = dispatch_session();
-    for (name, class, fails) in [
-        ("uncaught-type-error", 3u8, "a - b"),
-        ("uncaught-method-raise", 5, "a - b"),
-        ("nested-left-fails-first", 3, "Same(5) - Same(7)"),
-        ("shifted-positions", 3, "a - b"),
+    for (name, class, python_class, fails) in [
+        ("uncaught-type-error", 3u8, "TypeError", "a - b"),
+        ("uncaught-method-raise", 5, "ValueError", "a - b"),
+        (
+            "nested-left-fails-first",
+            3,
+            "TypeError",
+            "Same(5) - Same(7)",
+        ),
+        ("shifted-positions", 3, "TypeError", "a - b"),
     ] {
         let (source, probe) = corpus_case(name);
         let run = run_language(&mut session, source).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -246,11 +251,13 @@ fn p1137_av_uncaught_errors_name_class_and_span() {
             ExecOutcome::Error { message, .. } => message.clone(),
             other => panic!("{name}: expected the language-error terminal state, got {other:?}"),
         };
+        assert_eq!(
+            field(probe, "message-contains:"),
+            Some(format!("PyException {python_class}").as_str()),
+            "{name}: the oracle names the Python class"
+        );
         assert!(
-            message.contains(&format!(
-                "PyException {}",
-                field(probe, "error-type:").expect("error-type")
-            )),
+            message.contains(&format!("PyException {python_class}")),
             "{name}: {message}"
         );
         let origin = run

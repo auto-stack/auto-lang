@@ -289,7 +289,8 @@ Case，分两组：
   （小型类与事件表）。两个语料运行器都无法把模块放进导入路径，所以这些 Case **具名不入选**
   ——不带 `av-language-parity` 标签、没有 `### Probe a2py`。它们的 `### Probe av` 是
   **lane 中立的 oracle**：`stdout`、`error-kind`、`error-span` 在 AV 与 A2PY 上必须相同，
-  `error-type` 是 Python 类名。由 `ace-abi` 的 `py_binop_1137`（AV 普通语言入口）与
+  `message-contains` 写出 Python 类名（`error-type` 只属于 A2PY 探针，这里不用）。由
+  `ace-abi` 的 `py_binop_1137`（AV 普通语言入口）与
   `ace-a2x-python` 的 `py_binop_1137`（生成的原生程序）在同一份作者源上执行（A2PY 侧以
   SHA-256 钉住源码）。
 

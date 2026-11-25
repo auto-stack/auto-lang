@@ -19,7 +19,8 @@ Two groups share this file:
   a copy beside its entry) and compare both with the probe oracle and with the
   independent reference `ace-m2/python-1137/reflected_ref.py`. For these cases
   the probe oracle is lane-neutral: stdout, error kind and error span must be
-  identical on AV and A2PY, and `error-type` names the Python class.
+  identical on AV and A2PY; the Python class is the one `error-kind` names
+  (`python.3` is `TypeError`, `python.5` is `ValueError`).
 
 A dispatch case prints each operation's result (a float) and then the
 recorded method events. A forward method answers `L.*`, `B.*`; a refused
@@ -543,7 +544,6 @@ stage: "run"
 code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
-error-type: "TypeError"
 error-span: "93..98"
 
 ### Notes
@@ -580,7 +580,6 @@ stage: "run"
 code: "lang.error"
 message-contains: "PyException ValueError"
 error-kind: "python.5"
-error-type: "ValueError"
 error-span: "99..104"
 
 ### Notes
@@ -617,7 +616,6 @@ stage: "run"
 code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
-error-type: "TypeError"
 error-span: "97..114"
 
 ### Notes
@@ -839,7 +837,6 @@ stage: "run"
 code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
-error-type: "TypeError"
 error-span: "170..175"
 
 ### Notes
