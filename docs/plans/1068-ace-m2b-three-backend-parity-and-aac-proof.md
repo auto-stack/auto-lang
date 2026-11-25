@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `6f30d5d38` 向运行真实 PE 的 1054 worker 提供进程内资源日志开关。用同一源、ABC、COFF 和静态库，文本、集合对照均退出 42，默认 stderr 29/568 字节，关闭资源诊断后两者为 0 字节。U64 除零仍退出 70 并回传 `MN-COLL-TRAP code=31`。旧默认路径的 3 个真实对象/生命周期 hosted 负控均通过，日志 SHA-256 `0d9a27ee9e36a1a21a815abf7f92828c38737e4c8892828dd583d90e04d0d5b8`。使用更新静态库重跑 1054 全量 AV 判据，5 条 stderr 先前不符的原案全部通过。材料在 1054 的 `gen1-cl-full-oracles-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `f1f31a4ec` 将 `.parse_u64()` 的借用/持有文本接回同一发布 stdlib 解析源码。纯 Auto 编译器对标准函数来源做语义绑定，保留真实调用、不产生孤立闭包值。实备 Gen1 产物通过原生及 AV，超范围、非法数字和额外实参负控保留。`aac1050_mir` 59/59（68.57 s）、`semantic_conformance` 73/73（86.70 s）、`ace-aac-gen1` 11/11（4.942 s，1 项既有跳过）。Gen1 结果 SHA-256 `23e948fc4fb54579af200dd5b39cfe76510290c0873cf6f6685dfa93633b5de2`，材料在 1054 的 `aac-stdlib-u64-method-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | 材料对账 | Windows `ace-native` 旧测试辅助层在专树 `docs/plans/attachments/889/` 落了 7,453 个输出（403,414,828 B）。已核在本轮三次固定组运行的时间窗、无跟踪文件、无重解析点，并迁回已登记的 `plan-artifacts/plan-1054/native-ownership-repair-r1/recovered-legacy-889/`。迁前迁后路径、文件数、字节数及各文件 SHA-256 一致，材料区含清单与收据。
