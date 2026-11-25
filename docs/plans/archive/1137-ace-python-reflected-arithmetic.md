@@ -427,3 +427,13 @@ T-01 的四项（1136 最终共享接缝、原生 AV 调用包装、双槽的最
 - **`landed`**：`wt-guard.ps1` 对 `lang-1137/auto-lang` 与 `lang-1137/auto-down` 均 clean；主检出 `git merge --ff-only plan-1137-dev`，master 尖端 `0cb49fbf7`，`3cca8d352..0cb49fbf7` 无合并提交。
 - **`canonical_verified`**：`docs/specs/auto-av/python-interop.md`（sha256 前缀 `629ff530630274c5`）、`docs/specs/auto-a2x/python-ecosystem-integration.md`（`2713016b0cde1403`）、`docs/specs/auto-test-case/feature-organized-corpus.md`（`2bdfbed24970a5f1`）在 master 上与复审过的版本逐字节相同，随交付提交 `0cb49fbf7` 落地。`new_spec_components` 为空、`touched_goals` 为空：本计划只修改既有规范，不新增组件，也不触及 Goal。
 - **债务登记**：R-04 新增 D-1137-01；R-05 把三个 torch 语料用例并入 D-1129-04 的范围。
+
+2026-11-26，`stage: merge | PLAN-1137:r1 | outcome: pass | archived: docs/plans/archive/1137-ace-python-reflected-arithmetic.md | cleaned: done | completion_kind: delivered`。
+
+- **`archived`**：计划文件移到 `docs/plans/archive/`，`status: archived`，`current_step: 6/6`，无未勾选项；随 `1c5bd5e7f` 提交到 master（同时提交三份规范的归档链接修正、1136 归档的链接修正、`KNOWN-DEBT-AND-RISKS.md` 的 D-1137-01 与 D-1129-04 增补）。归档文件 32 个链接全部可达。
+- **`cleaned`**：移除前复核工作树干净、分支已是 master 祖先；`wt-guard.ps1` 对 `lang-1137/auto-lang` 与 `lang-1137/auto-down` 均 clean；`git worktree remove` 两个工作树，删除分支 `plan-1137-dev`（原 `0cb49fbf7`），组目录 `D:/autostack/.wt/lang-1137` 已空并移除。构建中间产物随工作树删除，不回收。计划材料目录 `D:/autostack/plan-artifacts/plan-1137/`（86 个文件、18,877,529 字节、无链接）在证据折叠进本文件后整目录删除；没有具名持有。登记表 `.retention/policy.json` 已刷新。
+- **路径对账**：本计划用过的输出目录只有上述材料目录、工作树内的 `target/`（随工作树删除）、系统临时目录下测试自清的 `p1137_a2py_*` 与 `p1137-replay-*`，以及一个 Git Bash 临时文件（已删）。没有 `D:/autostack-build` 或其他盘符的散落目录。
+- **落地观察（不是部署）**：主检出的已准备测试闭包（`target/test-groups/prepared/`）生成于本交付之前，下一次 `cargo t` 会按来源状态重新准备；Python provider 在预构建时从源码构建，没有需要重建的发行二进制或需要重启的常驻服务。
+- **批量回归**：计划号 1137 不是 10 的倍数，也没有新达成的具名里程碑，不触发。
+
+2026-11-26，`stage: goal | plan_id: PLAN-1137 | plan_revision: r1 | round: 5 | from: reviewed | to: archived | status: archived | outcome: pass | worktree: 无（已移除）| commit: 0cb49fbf7（交付）、1c5bd5e7f（归档簿记）| next: done`。
