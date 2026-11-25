@@ -64,6 +64,14 @@ pub const JSON_SOURCE_OPS: &[JsonSourceOp] = &[
         params: P_VALUE_KEY,
         result: VT::Bool,
     },
+    // PLAN-110：VM 方言别名 `json.from_value(value)`（017 的 POST 体拼写）——
+    // 与 stringify 同一符号/签名（对象 → JSON 文本）。
+    JsonSourceOp {
+        callee: "json.from_value",
+        symbol: "auto.json.stringify.v1",
+        params: P_VALUE,
+        result: VT::StrOwned,
+    },
     // PLAN-117：VM 方言别名 `json.encode`（029 真语料拼写）——与 stringify
     // 同一符号/签名。
     JsonSourceOp {

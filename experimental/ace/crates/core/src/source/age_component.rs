@@ -175,13 +175,36 @@ pub struct ComponentHandler {
 
 const CHECKED_TRACK: &str = "ace";
 
+/// PLAN-110：受检 handler 里的**宿主 HTTP 调用**（`Http.get_json`/`Http.post` 族）
+/// 不是域外体——checked widget runtime 的 live 道按 `uses_http` 承载（017 的
+/// `try { Http.post(...) } catch { }`）。覆盖 `Http.verb(...)` 的两种 AST 形。
+pub(crate) fn is_http_host_call(e: &Expr) -> bool {
+    const VERBS: &[&str] = &[
+        "get", "get_json", "get_msg", "post", "post_json", "put", "put_json", "patch",
+        "patch_json", "delete",
+    ];
+    match &e.kind {
+        ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. } => {
+            matches!(&recv.kind, ExprKind::Var(v) if v.name == "Http")
+                && VERBS.contains(&name.name.as_str())
+        }
+        ExprKind::Call { callee, .. } => {
+            callee.name.starts_with("Http.")
+                && VERBS.iter().any(|verb| callee.name.ends_with(verb))
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => !matches!(
-            &call.kind,
-            ExprKind::MethodCall { name, .. } if matches!(name.name.as_str(),
-                "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str")
-        ),
+        ComponentStmt::Call { call, .. } => {
+            !matches!(
+                &call.kind,
+                ExprKind::MethodCall { name, .. } if matches!(name.name.as_str(),
+                    "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str")
+            ) && !is_http_host_call(call)
+        }
         ComponentStmt::If { then, els, .. } => {
             has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
         }
@@ -1909,6 +1932,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
 
     /// 与投影器 `stmts_have_foreign_call` 同集合的可发射方法调用。
     fn is_emittable_call(call: &Expr) -> bool {
+        if is_http_host_call(call) {
+            return true;
+        }
         match &call.kind {
             ExprKind::MethodCall { name, .. } => matches!(
                 name.name.as_str(),
@@ -4891,7 +4917,9 @@ fn hook_stmts_lower(
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
                             if matches!(name.name.as_str(), "push" | "get" | "len" | "pop" | "clear" | "set" | "insert" | "remove"));
-                    if !list_method {
+                    // PLAN-110: 受检 handler 允许宿主 HTTP 调用（live 道 uses_http 承载）。
+                    let http_host = is_http_host_call(&value);
+                    if !list_method && !http_host {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
