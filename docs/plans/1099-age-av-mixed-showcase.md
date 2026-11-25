@@ -133,6 +133,17 @@ affects: [ace, age]
 
 **next**：work（T-02 接通正式入口；T-02 形态取决于 §10 裁定）。
 
+2026-11-25 stage: goal（续）| PLAN-1099 r1 | round: 1 | from: work | to: work | outcome: pass（T-02 进行中：用户裁定 A 有界交付）| worktree: `D:/autostack/.wt/lang-1099/{auto-lang,auto-ui}` | commit: auto-ui `203ef968`（WIP fixtures+oracle）| next: work
+
+**用户裁定（§10 DEC-1099-01）= A 有界交付**：以 AGE 标准方言的同源迁移输入开 AV 会话，交可交格，区域/Life/动态绑定具名 pending。
+
+**T-02 进展（实测）**：
+- **SDK 身份物化**：auto-ui 跟踪清单 `sdk/overlay/overlay.json` = auto-lang `0a167f611`（overlay 1435 文件）；主检出 `.sdk-source` 实为**过期 overlay**（缺 `AgeGfxCall`，driver 不可编译）。本批以 `git archive 0a167f611`（不建 worktree/无链接）物化 → `apply_overlay.py` 1435 文件 → `prepare_sdk.py --verify-only` **PASS 681 base + 1435 overlay / 17 本地包**、`verify_overlay.py` **PASS**。物化源临时目录 `plan-artifacts/plan-1099/sdk-overlay-0a167f611`（merge 前删除）。
+- **冻结 SDK 身份（0a167f611）构造普查**（`AgeSession::open` 实测）：通过＝文本字面叶、指令形 handler（`on Inc {…}`）、`on Life.Start`/`on Life.Tick`、三出口同 node（view+view-2d+view-3d 受理）、多赋值 handler、`msg`+handler、字面按钮、column/row、场景元组行；**拒**＝动态文本绑定 `text "0" (text: .count)`（`component-unsupported`）、`fn main() {}`（要求返回类型标注）、`msg { Bump Pick }` 换行无逗号形。
+- **迁移输入（fixtures）**：`tests/fixtures_plan1099/showcase/{main,pair,dial}.at`（逐行映射原 `ea0fc59` 三源）+ `gate/main.at`（条件面负控备用），auto-ui `203ef968`。事实：组件序＝模块字母序（Dial/Showcase/Pair）；Showcase texts=4（2 文本 + 2 按钮）；场景行 mover/orbit/spin/anchor 与 Dial needle/hub 均在册；model/msg 声明齐（含 Life.Start/Life.Tick）。
+- **永久 oracle**：`tests/plan1099_mixed_showcase_av_session.rs` 6 例（三出口/声明事实/业务轨迹/实例隔离/会话纪律/变异负控）已入分支持久用例，**当前红**：`observe()` 在该 SDK 身份报 `no HIR symbol for source name __age_state_n1_0_count`——**0a167f611 的 owned 车道未发射包面组件 state 函数**，故状态/事件观察与三出口 typed 事实（`exits()` 只记 View/View2d）在该身份不可用。
+- **结论/下一步**：T-02 的剩余工作是**刷新 driver SDK overlay 到钉定的较新 auto-lang 提交**（`sdk/overlay/overlay.json` 属 auto-ui 跟踪面，PLAN-058 已有刷新先例），记录新身份后复跑 1099 用例与 driver 基线（`authoring_session`/`plan1075` 按各自身份复用或重放），再收 T-02/T-03。1099 未完成，work 阶段继续。
+
 ## 10. 待澄清事项
 
 T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据①–③）。
