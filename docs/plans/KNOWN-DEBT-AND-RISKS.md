@@ -1,3 +1,12 @@
+## D-1054-CL-INCOMPLETE — AAC Gen1 CL 矩阵仅 31/551 通过，T-14 转后续独立 Plan（OPEN，2026-11-26 PLAN-1054 scoped merge）
+
+- **现象**：PLAN-1054 Phase 1–3 已打通全主体 S（86 模块 Boot / 73 模块 Compiler）`Gen1 → Gen2 → Gen3` 原生自编译固定点与有界 PE 确定性/导入白名单验证（独立判定器在完整合成 CL 回执下产 `UnsignedCandidate`），但在 Phase 4 对规范 `language.suite.ad` 重放 `gen1_cl_matrix_replay`（`551` 校验项，壁钟 `88.24s`）仅得 **`31 PASS`、`248 FAIL`、`106 ERROR`、`128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options`、`1 no_paired_av_check`**；`certification::evaluate_bundle` 据实以 `cert.cl-incomplete` 拒绝签发完整 AAC 证书。
+- **缺口清单**：
+  1. `119` 项（`31 ERROR + 88 FAIL`）在 `experimental/ace/aac/semantics/declarations.at` 直接返回 `aac.pending-work/1`（`pending_templates=1` 模板形参、`pending_compile_time=2` `#if/#is/#for/#macro/in`、`pending_effects=3` `try/catch/finally/await/yield/task/go/reply`、`pending_foreign=4` `use rs/c/py`）；
+  2. `128 adapter_error`：`crates/auto-lang-core/src/test_cases/ac_gen1.rs` 尚不适配 `oracle.av_channel`（含带 `stdout` 的 `channel: "unit"`）、`oracle.result`/`artifacts`/`trace`/`nodes`；
+  3. ~`235` 项 `FAIL/ERROR`：S 缺失 1080 pipe `.field`/binop、1081 闭包/lambda 语义、1082 数组字面量与切片/下标 lowering、1083 匹配守卫/整型分支、1085 字符串/集合/变体/对象全局量、1086 reborrow/所有权转移、1088–1091 递归与跨模块泛型/trait/spec、1122 `!T`/`?T`/有符号与浮点补全及 `legacy.*` 族。
+- **owner & 关闭条件**：由用户裁定拆出后续独立 Plan（按子系统分批补齐 `S` 语法/语义/HIR/MIR/native 与 `ac_gen1.rs` oracle 适配，并在 `Gen1`/`Gen2`/`Gen3` 重放使 `language.suite.ad` 达标、令 `evaluate_bundle` 越过 `cert.cl-incomplete`）后从本台账销项。
+
 ## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
 
 [python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad)

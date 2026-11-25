@@ -4,6 +4,7 @@
 
 | Plan | 标题 | 状态 | 归档 | 一句话沉淀 |
 |---|---|---|---|---|
+| 1054 | AAC同源代际自编译与独立认证发行 | archived（Phases 1–3 scoped milestone；T-14 CL 拆出） | [archive/1054-aac-generations-and-independent-certification.md](../../plans/archive/1054-aac-generations-and-independent-certification.md) | 全树 Boot/Compiler `Gen1→Gen2→Gen3` 固定点与 PE 有界确定性/导入白名单闭环、G2 16MiB 与 `Mode::NativeHostedCollections` 宿主桥落地；[aac-certification.md](aac-certification.md)；`T-14` `31/551` CL (`cert.cl-incomplete`) 转 [D-1054-CL-INCOMPLETE](../../plans/KNOWN-DEBT-AND-RISKS.md) 拆后续独立 Plan |
 | 865 | AV闭包源码语法与间接调用 | archived；delivered（merge gates 通过） | [计划](../../plans/archive/865-av-source-closures-and-hof.md) | auto.source.closures.draft：有序捕获分析、函数类型值和间接调用接入既有 AV 闭包环境；[source-closures.md](source-closures.md) |
 | 858 | ACE 开发期周转口径与 feature 边界 | 已复审（r4） | [858](../../plans/archive/858-autographics-m2-game-samples-and-api-gaps.md) | 当前 ACE 周转门 P90≤2000ms、真实样本和非时延约束保持；历史 P95 数据不改写，长期目标待架构成形后实测。 |
 | 818 | ac-shared-mir-native-parity | ✅（delivered，R1–R4 四轮复审链收敛） | [archive/818-ac-shared-mir-native-parity.md](../../plans/archive/818-ac-shared-mir-native-parity.md) | MIR-native 有限标量后端：CheckedMir→CLIF→函数COFF→PE 新通道与 AV/旧native/独立expected 三路对拍；单元缓存/D828 增量消费+history 复用+记录性语法回退（前缀保留）；AutoDown 正式 recipe rounds 协议（失败活跃性/限额边界/父侧观测连续窗口含独立比较 P95<1s）；[mir-native-scalar.md](mir-native-scalar.md)+[mir-native-cache.md](mir-native-cache.md) |
