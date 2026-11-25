@@ -694,6 +694,15 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 原 096 Settings 的 local 模式按 VM 的顺序过滤同一组命令，作为组件对照。其余 U06 项沿 980 原验收范围跟踪。
 
+### PLAN-116 的 W1 U05 接收（Windows AV/Iced）
+
+原样播放器入口为各自的 `src/front/app.at`。两仓可消费提交、依赖版本及复审真窗收据见 [AutoUI PLAN-116](../../../../auto-ui/docs/plans/archived/116-autoui-media-players-av-vue.md)。
+
+| W1 原入口 | 实窗接收结果 |
+|---|---|
+| 020 Music Player | 原生代理扫描真实曲库 393 首。实窗验证播放、暂停和恢复、前后换曲、进度定位及自然曲末续播。列表末尾播放完毕后停止。切曲后接收当前来源的回报，关闭清除模型和绑定。 |
+| 030 Video Player | 原生代理扫描 14 个视频并显示 3 个目录分组。实窗验证播放、暂停和恢复，50% 定位到 24.7145 秒并更新进度，关闭清除模型和绑定。受检 AV 的本地文件对话框按取消处理。 |
+
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 
 - **交付来源**：[PLAN-1072](../../plans/archive/1072-autoui-vue-web.md)（归档件；冻结门 `cargo t ace-source` 923/923 PASS、`cargo t ace-av` 1426/1428 仅预存 `host_console`×2、UI 受影响 10 套件全部零失败、`plan1072_component_style` 19/19 通过）。
@@ -731,6 +740,15 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 028 Launcher | Edge 核对筛选、导航和回退，Tab 双向切换保留查询和焦点。两态遮罩同色并覆盖 1280×800 视口，面板使用同一主题色。独立宿主的拒绝保留编辑能力，Thumb 提交 Notes 后，关闭和重新加载均读回最近项。 |
 
 原 096 Settings 通过同一生成和生产构建链，浏览器复核 local 模式的命令顺序、关键词匹配和缺省项，与 VM 输入一致。
+
+### PLAN-116 的 U05 接收（A2Vue / Chrome）
+
+两份原项目分别生成并经 Vite 构建，真实 Chrome 通过 Rust 原生媒体代理播放测试资源。每个浏览器用例含启动与退出均在 10 秒内。实际输入与错误、关闭结果见 [AutoUI PLAN-116](../../../../auto-ui/docs/plans/archived/116-autoui-media-players-av-vue.md)。
+
+| 原入口 | 浏览器接收结果 |
+|---|---|
+| 020 Music Player | 11 项检查通过，覆盖曲库、播放、暂停恢复、进度定位、音量和静音、换曲、循环模式、曲末续播及页面异常检测。 |
+| 030 Video Player | 10 项检查通过，覆盖视频分组、真实解码、暂停、进度定位、倍速与音量控制、坏媒体恢复及本地文件选择器的 Blob URL。 |
 
 ## 16. U03 本地应用语义批（PLAN-105，2026-11-21 已交付）
 
@@ -847,3 +865,11 @@ Iced 在可编辑输入进入活动视图时处理 Launcher 的聚焦请求，�
 A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可取回原有焦点。浏览器的静态图标按名称导入，动态名称从本地图标目录解析。已检查的包入口可把旧字面量存储键接到浏览器宿主的存储绑定，Launcher 在初始化业务模型前恢复最近使用项。
 
 独立模式的 palette 将确认请求交给 Launcher 校验实例、会话和结果版本。宿主缺席时，组件显示 Launcher 返回的拒绝信息并返回编辑。成功的网格动作写出原 `__desktop_cmd` 请求格式。关闭和重挂载以当前实例处理后续事件。可复跑入口为 `ace_node_desktop_window --source src/front/app.at` 和启用 `AUTO_UI_ACE_VUE=1` 的 `auto build --render vue --gen-only`。
+
+## 包内 Store、受控媒体和 HTTP（AutoUI PLAN-116）
+
+同包跨单元 Store 的 handler 可以用 Store 名调用其消息。无类型且以空列表初始化的 Store 字段可以写入，受检视图可以读取该列表。受检 handler 中的裸 `return` 提前结束当前 handler。
+
+受控 `video` 和 `progress` 可以通过 `$0` 或 `$event` 转交宿主媒体事件的载荷。受检消息按事件类型及实例校验。其他宿主元素继续使用既有准入规则。
+
+运行中包会话有已获授权的宿主 HTTP provider 时，初始化及后续事件派发均可使用 HTTP。关闭会话取消待处理的 HTTP 工作。

@@ -90,3 +90,7 @@ mn 车道 CRT stub 为净改善；ace-a2x meter infra flake）。
 普通 Auto 对象字段和异构列表元素经 Checked HIR 及 MIR 的 DynPack、DynIs、DynTake 保存和恢复实际类型。该形状经 AV 的 `av.language-values/1` 准入。对象的文本、int、bool 键在查找、顺序和便携表示中保持身份；已存在的键以原位置替换值。可达引用环在写入前具名拒绝，共享无环引用仍可观察同一单元。深复制为每次出现建立独立单元，并按原遍历预算和取消路径停止。
 
 便携 v1 保原始文本键布局。含 int 或 bool 键的纯值对象树使用 v2，恢复时检查键域、顺序与重复键。便携域保纯值树约束，共享图、活 provider、嵌套 Dyn 包装给具名拒绝。普通源的运行时标签恢复走 DynTake。配额预检与错误退出的生命周期经实际 AV 验证，详见 [PLAN-1084](../../plans/archive/1084-av-parity-dynamic-objects-and-null.md)。
+
+## 受检 AGE 的动态等值（AutoUI PLAN-116）
+
+两个操作数均为 `Dyn` 时，`==` 和 `!=` 从左到右各求值一次。右操作数包含条件表达式时，在左操作数求值完成后才执行右侧选中的分支。两个运行时标签均为文本时，按文本内容比较。其余组合沿用整数比较，不能取出整数的操作数触发 `DynTypeMismatch`。受检 HIR 等值表达经 MIR 标签测试实现此分派，受检 AGE 的 JavaScript widget 生成采用同一规则。
