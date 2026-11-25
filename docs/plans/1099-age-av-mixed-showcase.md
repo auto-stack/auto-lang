@@ -186,7 +186,7 @@ T-01 已核实当前工具参数、适用端口和正式版本（§9 T-01 收据
 **复跑（冻结修复面）**：lang `p1099_` **7/7（0.29s）**、ui `plan1099` **3/3（0.06s）**；driver 基线 `plan1075` 8/8、`authoring_session` 4/4、`mixed_regions_lifecycle_flow` 7/7。**未新增生产代码**（lang 仅 tests，ui 仅 tests+fixtures）。
 **next**：T-04 二次复审（复核 R1 五项 + 新用例判别力）。
 
-2026-11-25 stage: work（R2-01 修复与判别力证明）| PLAN-1099 r1 | outcome: pass（单文件修复落地且用变异自证）| commit: ui `$(git -C D:/autostack/.wt/lang-1099/auto-ui log --oneline -1 | ForEach-Object { $_.Split(' ')[0] })`
+2026-11-25 stage: work（R2-01 修复与判别力证明）| PLAN-1099 r1 | outcome: pass（单文件修复落地且用变异自证）| commit: ui `9a9ffbd3`
 
 **R2-01 诊断（同一 finding 第二次未落地）**：前两次修复都经 PowerShell 字符串替换写入注释行，`"`n"` 在双层转义下再次落成**字面 backtick-n**，于是 `assert_eq!(dial.texts.len(), 4, …)` 留在 `//` 行内、ui 3/3 对该事实是空的，而 R1 收据称"已闭"——收据失真成立。改为 `edit` 工具的真多行替换（不经 shell 转义），并存盘复核源码行为独立断言行。
 **判别力自证（红→绿）**：把期望临时改 5 → `cargo test --locked --test plan1099_mixed_showcase_av_session` **FAILED 2 passed/1 failed**，差异行 `left: 4` / `right: 5`；恢复期望 4 → **ok 3 passed**（0.07s）。证明该断言真实执行、且能区分错实现。
