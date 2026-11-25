@@ -14,7 +14,10 @@
 
 普通 Auto 面的新编码路径在 `json_auto.at` 里有 `__json_escape_token`（引号/反斜杠/`\n`/`\r`/`\t`/`<32` 的 `\u00xx` 表），与 `json.at` 的 `json_escape` 是同一张表的第二份实现。之所以不共用：`json.at` 是 AGE/plain 面的冻结模块（内容即身份），而 `json.at` 的 `json_escape` 本身是逐标量累加的平方实现，不能直接复用。owner=标准库数据域维护（下次 `json.at` 可改时合一，或让 plain 面也走 `__json_quote`）；关闭条件=只有一份转义表且两面行为逐字节一致（`plan1139_v04_encode_canonical_escapes_roundtrip_byte_exactly` 与 `plan1124_json_csv` 全绿）。
 
-## D-1139-SEEN-P116-HANDLER-RETURN — `plan116_handler_return::p116_bare_return_at_handler_top_level_compiles` 在 master 上红（OPEN，2026-11-25 PLAN-1139 merge 冻结并集发现，不属本计划）
+## D-1139-SEEN-P116-HANDLER-RETURN — `plan116_handler_return::p116_bare_return_at_handler_top_level_compiles` 在 master 上红（CLOSED，2026-11-25 PLAN-1139 merge 冻结并集发现，不属本计划）
+
+**CLOSED（2026-11-25，fix `a35dfae41`，主检出 ff-only 落成）。** 根因不是 grammar 缺臂（`age-on-return` 已接进 `age-on-stmt` / `age-on-widget-stmt` / `age-on-branch-stmt`），而是 grammar runtime 只对 **规则引用** 实现 `same-line`，对 `pratt(...)` 步忽略该属性：`.Go -> { return` 换行 `.n = 1 }` 时，值 pratt 跨行吃掉 `.n`，随后在 `= 1` 失败，handler 体的 `cut: true` 把失败升级为整条 widget 的 `expected `fn`, found `widget``。守卫臂/循环/try 形之所以绿，是因为它们的 `return` 后面不跟点开头语句；`.n = 1` 在 `return` 之前也绿。修法：三个 Pratt 原子臂（once / optional / repeat-item）在 `same_line` 时设置与规则引用同一个 `same_line_pending`，可选值只在关键字同行的首个 token 上取；`return <value>` 仍解析并按名拒绝（`source.age.handler-return-value`），`return .n` 仍作值解析，分号形 `return; .n = 1` 不变。全 grammar 集里这是唯一一处 `same-line` pratt 步。验证：`ace-core` conformance **978/978**、`ace-source` 固定组 **1092/1092**（含 PLAN-116 grammar-scope 邻居）、12 形探针矩阵（修前 `return` + `.n = 1` 红、修后所有合法形绿且两种带值形仍按名拒绝）、落成后主检出单跑 6/6。证据留档于本次提交与 `KNOWN-DEBT` 本条目；临时探针与日志随 fix 暂存区删除。
+
 
 - **现象**：`cargo t ace-source` 在 PLAN-1139 的交付候选上 1092 例 1 红，报 `source.syntax: expected `fn`, found `widget` @0..6`。该用例来自 PLAN-116 线（组件 handler 顶层裸 `return`），随 2026-11-25 master 的前置提交进入 `ace-source` 组（组用例数 1035 → 1092）。
 - **归属证据**：在**主检出 master**（`e6b2d2dcc`，不含本计划）上单独重放同一用例同样失败（0.073 s，同一诊断），故非 PLAN-1139 引入；本计划的 4 个改文件与 master 的差集经 `git patch-id --stable` 逐文件核对，确认交付内容 = 复审内容 + master 既有改动。
