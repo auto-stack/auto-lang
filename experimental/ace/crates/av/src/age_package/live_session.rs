@@ -636,6 +636,11 @@ impl WidgetSession {
         self.children.borrow_mut().take_focus_requests()
     }
 
+    /// PLAN-110：取走子→父转发进来的根消息（桥统一重放，HTTP 过渡走 worker）。
+    pub fn take_root_forwards(&self) -> Vec<(String, Vec<ComponentFieldValue>)> {
+        self.children.borrow_mut().take_root_forwards()
+    }
+
     /// Return enabled timers and their routes from the latest composed view.
     pub fn child_timers(&self) -> Vec<WidgetChildTimer> {
         self.children.borrow().timers.clone()

@@ -98,6 +98,9 @@ pub(super) struct Children {
     pub(super) navigation: Vec<WidgetNavigationRequest>,
     pub(super) timers: Vec<WidgetChildTimer>,
     next_timer_mount: u64,
+    /// PLAN-110：子→父转发进来的**根消息**（桥排空后用 checked dispatch 重放，
+    /// 使带 HTTP 的根过渡走 worker，而不是在会话内同步执行）。
+    root_forwards: Vec<(String, Vec<ComponentFieldValue>)>,
 }
 
 impl Children {
@@ -105,6 +108,10 @@ impl Children {
         self.collect_effects(
             session, &[], session.program.model_cell as u32, session.program.focus_field, session.program.navigation_field,
         )
+    }
+
+    pub(super) fn take_root_forwards(&mut self) -> Vec<(String, Vec<ComponentFieldValue>)> {
+        std::mem::take(&mut self.root_forwards)
     }
 
     fn collect_effects(
@@ -534,8 +541,9 @@ impl ChildrenProgram {
                     "ace.desktop.widget-outbound: a host binding owns the target message".into(),
                 );
             }
-            session.transition_root(message, payload, limits)?;
-            children.collect_root_effects(session)?;
+            children
+                .root_forwards
+                .push((message.to_owned(), payload.to_vec()));
             return Ok(());
         }
         let mount = children
