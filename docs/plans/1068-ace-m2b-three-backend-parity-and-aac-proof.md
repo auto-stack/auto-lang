@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `905572e25`、`f14260489`、`a0ecd4e04` 分别去除 MIR 降级、验证、ABC 编码的整表重复扫描，保留参数求值、语句、块内指令与逐函数槽编号顺序。对真实 72 模块编译入口，专项诊断见降级和 verify 分别成功，定位 ABC 编码把合计 79,316 个槽误作单函数资源的拒绝。编码按 AV 已冻结逐函数 65,536 与模块头合计 65,536 计，保持 4 MiB 工件限额；当前 MIR 56/56、语义 73/73，原样 `std/list` 的 ABC 逐字节一致并由独立 AV 返回 42。正式同源整树双入口复跑进行中，证据见 PLAN-1054 §9。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `239892bef` 优化 Gen1 编译入口的 host rustc 构建，显式维持调试断言与溢出检查并记录实际参数。正式重备后 `ace-aac-gen1` 11/11（6.960 s）。同源原样 19 模块 std 在优化前后产物逐字节一致。86 模块整树可由优化 Gen1 编出 599,856 B ABC，并由 1051 `NativeCollections` 链到真实 Windows PE，启动退出值与独立归约一致。72 模块编译入口仍报 `resource.semantic`，证据、工具和产物身份见 PLAN-1054 §9。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `81c7e7658c5b5105ad76dbe27221b8526a756df2` 复用 Unicode 解码，字符字面量作为既有 HIR scalar 与 `CONST_CHAR` 出线；字符代理区篡改被回读拒绝。`List<Str>` 经 `LIST_PLACE/PLACE_GET` 读取 owned 元素，复用已验证的临时位和 native 资源计数。`std-text-char-r2` 定向 19/19（11.74 s），`aac1050_mir` 56/56（25.80 s），`semantic_conformance` 73/73（39.06 s）。原样 19 模块 Windows 标准库首次全通过前端与入口，原样 `std/list` 的 HOF 和文本迭代经实际 Gen1、独立 AV、1051 桥和 Windows PE 均返回 42，证据见 PLAN-1054 §9。
