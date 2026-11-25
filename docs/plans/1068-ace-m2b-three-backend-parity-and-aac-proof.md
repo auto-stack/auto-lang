@@ -592,6 +592,8 @@ T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 �
 
 ## 9. 复审记录
 
+- 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `72ea48335` 收敛父提交复现的原生所有权五项：构造器消费新产出的文本临时槽，保留对重复使用局部的克隆；源调用对一个显式 `.move` 保留一个 HIR 转移标记，校验按绑定的实参索引取标记；普通 owned 记录字段按 owned 规则生成。原测试和计数原样重放，`ace-native` 330/330（19 项原条件跳过，Nextest 执行 56.119 s），`ace-aac-bridge` 8/8（0.906 s），`ace-source --test-name text_hir` 16/16，涵盖真实双重移动负控。Windows 固定组结果 SHA-256 `a01057fe7deded167e744a0d97f821592eb1330c52f07492bed1da21597c7ff6` 与 `63529b4a3d2dce228801c5b211c54c26723c9644afe5c0922e71c2e35254ee28`。材料在 1054 的 `native-ownership-repair-r1/`、`native-ownership-source-r1/`。
+
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `e3b20652e` 整数文本展示复用 `TEXT_DISPLAY`，按实参宽度选择原生 ABI。正式 Gen1 产出的纯文本及集合工件都在独立 AV 和 Windows PE 返回 42，边界涵盖 `u64::MAX` 与 `i64::MIN`。Windows `aac1050_mir` 57/57（81.58 s）、`semantic_conformance` 73/73（98.92 s）、`ace-aac-bridge` 8/8。完整 `ace-native` 首跑为 325 通过、5 失败、19 跳过。以父提交 `a0ecd4e04` 重跑复现相同 5 失败：两个构造路径多一次文本克隆，一个 HP01 字段落点应为 `StrView`，两个 Token 构造路径报 `verify.double-move`。失败和跳过仍分列。首跑及基线结果 SHA-256 分别是 `b39323746997d117b157b808e14d0991ac9893bdbb0160e66038e7f2d94ecaad` 与 `9392a599cdaba86f8065549b237fb86a8895259b05a5ca1eadb7e6715159252d`，材料在 1054 的 `integer-display-fixed-native-r1/`、`integer-display-native-baseline-r1/`。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-17 | `a0ecd4e04` 的真实 Gen1 产出 72 模块编译入口 3,475,718 B ABC 并通过独立解码，AV 验证首次实测到 G2 `VerifyMemory`（`d14851`，31,163,040 B > 16,777,216 B），1051 拒 16 个宿主导入。86 模块启动入口继续经真实 1051 并以独立归约相同的 Windows PE 退出。原样 `std/json.at` 逻辑非专项 AV 和 Windows PE 都返回 42，完整动态 JSON CL 仍具名待交。证据和精确身份见 PLAN-1054 §9。
