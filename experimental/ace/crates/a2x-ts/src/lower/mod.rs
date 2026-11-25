@@ -1274,6 +1274,11 @@ impl<'v, 'a> Cx<'v, 'a> {
                     let json = self.lower_expr(*json)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}) }})))"))
                 }
+                ("auto.http.put-json.v1", [url, json]) => {
+                    let url = self.lower_expr(*url)?;
+                    let json = self.lower_expr(*json)?;
+                    Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}), method: 'PUT' }})))"))
+                }
                 ("auto.http.delete.v1", [url]) => {
                     let url = self.lower_expr(*url)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), method: 'DELETE' }})))"))
