@@ -229,7 +229,8 @@ Auto → Python 的浮点实参不再限于字面量。`float`（f32）与 `doub
 位置槽与具名槽；索引键与二元运算的操作数走同一编码。Python → Auto 的 `.to(float/double)`
 出站合同不变（非正规/非有限值仍在 provider 侧具名拒绝）。
 
-**线路**。带用户值的帧（`py_call`、`py_getitem`、`py_binop`）使用 `p967.frame/2`，它是
+**线路**。带用户值的帧（`py_call`、`py_getitem`；`py_binop` 自 PLAN-1137 起改用
+`p967.frame/3`，见下文《反向算术与双端分派》）使用 `p967.frame/2`，它是
 `/1` 的超集，布局相同：
 
 - `d <len>\n<w2> <w1> <w0>\n` 是 f64，`f` 同形而是 f32；位型按 21/21/22 位自高位拆成三个
@@ -260,8 +261,8 @@ helper 以普通 Auto 算术读取位型；唯一无法用源码表达的一步�
 **值合同**。有限数（含次正规）与有符号零逐位保留；`+/-inf` 逐位保留；NaN 以 NaN 通过，
 AV 传规范静默 NaN（`0x7FF8000000000000`、`0x7FC00000`），不主张 payload。
 
-**能力与兼容**。`py_call`、`py_getitem`、`py_binop` 的注解升为 `frame=p967.frame/2`，
-同时接受两个版本。注解是 provider manifest 内容的一部分，因此接口身份随之变化：
+**能力与兼容**。`py_call`、`py_getitem` 的注解升为 `frame=p967.frame/2`，同时接受两个
+版本（`py_binop` 当时同样升到 `/2`，PLAN-1137 起为 `/3`）。注解是 provider manifest 内容的一部分，因此接口身份随之变化：
 
 | 场景 | 承载机制 | 结果 |
 |---|---|---|
@@ -349,7 +350,7 @@ AV 的内嵌解释器是宿主基础设施，可能已被更早的会话初始�
 变量，而是在同一会话上先运行一条 `use.py sys: path` 程序把夹具目录追加到 `sys.path`。
 
 **证据**。语料 `crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad`
-（十七个 Case），参考见
+（十九个 Case），参考见
 [夹具与参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1137/README.md)。
 `ace-abi` 的 `py_binop_1137` 经普通语言入口覆盖 torch 双侧与运行时左值、分派矩阵、已捕获与
 未捕获错误的类别与范围、接口身份、旧帧保留与畸形 `/3` 帧；`ace-av-core` 的

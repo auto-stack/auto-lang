@@ -278,13 +278,13 @@ A2PY 上的按名拒绝（`a2x.unsupported-type`）由 `ace-a2x-python` 的
 ## Python 反向算术语料（PLAN-1137）
 
 [python-reflected-arithmetic.case.ad](../../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad)
-是 Python 对象在 `+ - * /` 任一侧的分派矩阵作者文件，由 `language.suite.ad` 引用，共十七个
+是 Python 对象在 `+ - * /` 任一侧的分派矩阵作者文件，由 `language.suite.ad` 引用，共十九个
 Case，分两组：
 
 - **torch 组**（`torch-both-sides`、`torch-runtime-left-values`）：带 `av-language-parity`
   标签与 `### Probe a2py`，由 `case-av-language-parity` 与 `case-a2py-language-parity` 运行。
   同一张量在右、在左各写一遍四种运算符，再加运行时 `int`/`f32`/`f64` 左值。
-- **分派组**（十五个 Case）：依赖确定性模块
+- **分派组**（十七个 Case）：依赖确定性模块
   [pyops_1137.py](../../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)
   （小型类与事件表）。两个语料运行器都无法把模块放进导入路径，所以这些 Case 不带
   `av-language-parity` 标签、没有 `### Probe a2py`，并且 `### Probe av` 带语料**检查级

@@ -75,6 +75,21 @@ def _():
     report(a + b, a - b, a * b, a / b)
 
 
+@case("method-raises-with-reflected")
+def _():
+    m.reset()
+    a = m.Boom(5)
+    b = m.Right(7)
+    refuses(lambda: a - b)
+
+
+@case("text-left-operand")
+def _():
+    m.reset()
+    a = m.Seen(7)
+    report("x" + a)
+
+
 @case("same-type-refuses")
 def _():
     m.reset()

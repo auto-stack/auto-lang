@@ -195,11 +195,13 @@ fn run_guarded<T>(f: impl FnOnce(Python<'_>) -> PyResult<T>) -> Option<T> {
 //
 // Frame schemas (frozen, T-01): the receiver is the target object token
 // (`n` for py_import/admission); positionals[0] is a text member/label
-// where noted; kwargs carry named scalars. `py_call`, `py_getitem` and
-// `py_binop` carry user VALUES, so they declare `p967.frame/2` and decode
-// both wire versions (typed floats + plain text in /2, the legacy `F:`
-// literal text in /1); the bookkeeping and extraction ops only ever
-// receive version-1 frames. All fallible ops return None
+// where noted; kwargs carry named scalars. `py_call` and `py_getitem`
+// carry user VALUES, so they declare `p967.frame/2` and decode both wire
+// versions (typed floats + plain text in /2, the legacy `F:` literal text in
+// /1). `py_binop` also carries user VALUES and declares the receiver-less
+// `p967.frame/3` (PLAN-1137): it decodes all three wire versions and selects
+// the two-slot numeric protocol by the frame version; the bookkeeping and
+// extraction ops only ever receive version-1 frames. All fallible ops return None
 // on the first failure (the shim maps it to the op's single frozen
 // status); the class+text lanes recover the specifics.
 
@@ -345,16 +347,8 @@ pub fn py_getitem(frame: &F0Frame) -> Option<i32> {
 
 // auto-ffi fn py_binop symbol=py.binop.v1 form=fallible errors=py.binop:-104 frame=p967.frame/3
 pub fn py_binop(frame: &F0Frame) -> Option<i32> {
-    let op = frame
-        .kwargs
-        .iter()
-        .find(|k| k.name == "op")
-        .and_then(|k| match &k.value {
-            F0Val::Text(t) => Some(t.clone()),
-            _ => None,
-        })?;
     if frame.version >= 3 {
-        return py_binop_protocol(frame, &op);
+        return py_binop_protocol(frame);
     }
     // Versions 1 and 2 (older artifacts): the receiver's own dunder method,
     // kept as the frozen 1026 behaviour. It does NOT reflect, and a
@@ -366,6 +360,14 @@ pub fn py_binop(frame: &F0Frame) -> Option<i32> {
             return None;
         }
     };
+    let op = frame
+        .kwargs
+        .iter()
+        .find(|k| k.name == "op")
+        .and_then(|k| match &k.value {
+            F0Val::Text(t) => Some(t.clone()),
+            _ => None,
+        })?;
     let dunder = match op.as_str() {
         "add" => "__add__",
         "sub" => "__sub__",
@@ -403,8 +405,23 @@ pub fn py_binop(frame: &F0Frame) -> Option<i32> {
 /// object as a new strong reference to the registry's object — and neither
 /// operand gets a token; both references drop when the call returns. The
 /// result is the only value stored.
-fn py_binop_protocol(frame: &F0Frame, op: &str) -> Option<i32> {
-    match op {
+fn py_binop_protocol(frame: &F0Frame) -> Option<i32> {
+    let op = frame
+        .kwargs
+        .iter()
+        .find(|k| k.name == "op")
+        .and_then(|k| match &k.value {
+            F0Val::Text(t) => Some(t.clone()),
+            _ => None,
+        });
+    let op = match op {
+        Some(op) => op,
+        None => {
+            record_domain(CLASS_DOMAIN, "py.binop: op word required");
+            return None;
+        }
+    };
+    match op.as_str() {
         "add" | "sub" | "mul" | "truediv" => {}
         _ => {
             record_domain(
@@ -435,7 +452,7 @@ fn py_binop_protocol(frame: &F0Frame, op: &str) -> Option<i32> {
         // `NotImplemented` are resolved inside it). A NULL return means an
         // exception is pending — the method's own, or the interpreter's
         // final `TypeError`.
-        let raw = match op {
+        let raw = match op.as_str() {
             "add" => unsafe { pyo3::ffi::PyNumber_Add(lhs.as_ptr(), rhs.as_ptr()) },
             "sub" => unsafe { pyo3::ffi::PyNumber_Subtract(lhs.as_ptr(), rhs.as_ptr()) },
             "mul" => unsafe { pyo3::ffi::PyNumber_Multiply(lhs.as_ptr(), rhs.as_ptr()) },

@@ -307,10 +307,10 @@ mod tests {
 
     #[test]
     fn exactly_the_value_carrying_ops_speak_the_typed_frame() {
-        // PLAN-1129: the three ops that receive user values declare the
-        // typed superset; everything else stays on the frozen v1 frames.
-        // PLAN-1137: py_binop moved on to the two-slot /3 entry, so two
-        // ops are left on /2.
+        // PLAN-1129: the ops that receive user values declare the typed
+        // frames; everything else stays on the frozen v1 frames. Since
+        // PLAN-1137 moved py_binop to the two-slot /3 entry, two ops are
+        // left on /2.
         let typed: Vec<&str> = PY_OPS
             .iter()
             .filter(|o| o.frame == PY_FRAME_V2)

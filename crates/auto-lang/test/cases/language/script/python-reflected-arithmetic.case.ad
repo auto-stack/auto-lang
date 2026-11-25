@@ -865,3 +865,94 @@ error-span: "170..175"
 V-03: the unmodified `uncaught-type-error` program behind a non-ASCII first
 line. Every byte offset moves by the length of that line; the report must name
 the shifted half-open UTF-8 range, so the pre-shift span fails this check.
+
+## Case: method-raises-with-reflected
+id: "py.reflected.1137.method-raises-with-reflected"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Boom, Right, reset, events
+
+fn main() int {
+    reset()
+    var a = Boom(5)
+    var b = Right(7)
+    try {
+        var r = a - b
+        print("no-error")
+    } catch e { print("caught") }
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+#ignore
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+caught
+X.sub!
+```
+
+### Notes
+
+V-03: the left method RAISES and the right operand DOES have a reflected
+method. The method's own `ValueError` propagates; no reflected method runs,
+so a raise is never mistaken for `NotImplemented`.
+
+## Case: text-left-operand
+id: "py.reflected.1137.text-left-operand"
+tags: ["plan-1137"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+use.py pyops_1137: Seen, reset, events
+
+fn main() int {
+    reset()
+    var a = Seen(7)
+    var r = "x" + a
+    print(r.to(float))
+    print(events().to(str))
+    return 0
+}
+```
+
+### Probe av
+#ignore
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "py" }
+exit: 0
+
+#### stdout
+
+```text
+107
+S.radd
+```
+
+### Notes
+
+The left operand is a TEXT literal and the right operand the Python object.
+`Seen.__radd__` answers from the TYPE of its argument: `107` means Python
+received a `str` (the text was not rewritten into an Auto number); had the
+text crossed as a number the result would be `207`. A `str` on the left never
+calls the object's forward method, so this is the reflected path as well.

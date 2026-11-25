@@ -226,7 +226,7 @@ AV 从其装配的 CPython 解析同组包。环境配法见
   范围相同。
 - **夹具导入**：分派矩阵导入确定性模块 `pyops_1137`。生成程序以 `-I -B` 运行，`PYTHONPATH`
   不生效；lane 测试把模块复制到生成入口旁，运行时已把入口目录放进 `sys.path`。
-- **对照**：语料 `python-reflected-arithmetic.case.ad` 的十七个 Case 由 `ace-a2x-python` 的
+- **对照**：语料 `python-reflected-arithmetic.case.ad` 的十九个 Case 由 `ace-a2x-python` 的
   `py_binop_1137` 逐个执行，作者源以 SHA-256 钉住，输出同时对照语料 oracle 与独立参考
   `reflected_ref.py`/`torch_ref.py`；torch 两例另由 `case-a2py-language-parity` 运行。
 - **已知边界**：文本操作数的既有约束不变（拼接表达式须先绑定局部变量）。

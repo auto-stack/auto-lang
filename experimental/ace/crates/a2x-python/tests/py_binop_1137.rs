@@ -38,7 +38,7 @@ const MODULE: &str = "pyops_1137.py";
 
 /// The author source of every case, by SHA-256 — the identity the AV lane
 /// runs and the reference mirrors.
-const SOURCE_SHA256: [(&str, &str); 17] = [
+const SOURCE_SHA256: [(&str, &str); 19] = [
     (
         "torch-both-sides",
         "996990571b976a56ce3ce54851fa7bbac157e48dffbebe71b0c2b17bcf5bf97d",
@@ -107,10 +107,18 @@ const SOURCE_SHA256: [(&str, &str); 17] = [
         "shifted-positions",
         "1ec86c1592634e32ea8edefcf9fa28cd1f2856592071cebdbf59ea7183ef8143",
     ),
+    (
+        "method-raises-with-reflected",
+        "07f96f41a9053fed7084c1fad2e6aecc2fd3eafc5b2ab590103f7b0b75b1b5b8",
+    ),
+    (
+        "text-left-operand",
+        "0355fc7fa05b0f91041937fb59bea73b76a97433f32892fc7563edcea377a3c6",
+    ),
 ];
 
 /// The dispatch cases whose program completes.
-const DISPATCH_OK: [&str; 11] = [
+const DISPATCH_OK: [&str; 13] = [
     "unrelated-forward",
     "reflect-after-refusal",
     "subclass-reflected",
@@ -122,6 +130,8 @@ const DISPATCH_OK: [&str; 11] = [
     "evaluation-order-sub",
     "evaluation-order-div",
     "runtime-left-values",
+    "method-raises-with-reflected",
+    "text-left-operand",
 ];
 /// The dispatch cases whose program ends in an uncaught Python error.
 const DISPATCH_UNCAUGHT: [(&str, &str, u8); 4] = [

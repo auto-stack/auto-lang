@@ -40,7 +40,7 @@ const FIXTURES: &str = concat!(
 );
 
 /// Every case of the corpus, in file order.
-const EVERY_CASE: [&str; 17] = [
+const EVERY_CASE: [&str; 19] = [
     "torch-both-sides",
     "torch-runtime-left-values",
     "unrelated-forward",
@@ -58,6 +58,8 @@ const EVERY_CASE: [&str; 17] = [
     "evaluation-order-div",
     "runtime-left-values",
     "shifted-positions",
+    "method-raises-with-reflected",
+    "text-left-operand",
 ];
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -181,6 +183,7 @@ fn p1137_av_dispatch_cases_match_the_oracle() {
         "evaluation-order-sub",
         "evaluation-order-div",
         "runtime-left-values",
+        "text-left-operand",
     ] {
         let (source, probe) = corpus_case(name);
         assert!(
@@ -207,6 +210,7 @@ fn p1137_av_caught_errors_are_handled_once() {
         ("both-refuse", 3),
         ("method-raises", 5),
         ("left-failure-skips-right", 3),
+        ("method-raises-with-reflected", 5),
     ] {
         let (source, probe) = corpus_case(name);
         let run = run_language(&mut session, source).unwrap_or_else(|e| panic!("{name}: {e}"));

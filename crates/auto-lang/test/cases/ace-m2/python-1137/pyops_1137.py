@@ -6,7 +6,9 @@ the SAME module, so "which method ran, in what order" is observed identically
 by all three:
 
 * AV — the embedded interpreter of the prepared `py` provider imports it
-  through ``PYTHONPATH`` (set by the lane test before the session opens);
+  because the lane test first runs a ``use.py sys: path`` program on the same
+  session, appending this directory to ``sys.path`` (no start-up environment
+  variable is relied on);
 * A2PY — the generated program runs with ``-I -B``, so the lane test copies
   this file next to the generated entry, whose directory is on ``sys.path``;
 * the reference — ``python -I -B reflected_ref.py`` adds this directory
@@ -198,6 +200,18 @@ class Kid(Base):
     def __rtruediv__(self, other):
         EVENTS.append("K.rdiv?")
         return NotImplemented
+
+
+class Seen:
+    """No forward methods; the reflected methods answer from the TYPE of
+    the other operand, so the result shows what the left value crossed as."""
+
+    def __init__(self, value):
+        self.value = value
+
+    def __radd__(self, other):
+        EVENTS.append("S.radd")
+        return self.value + (100 if isinstance(other, str) else 200)
 
 
 class Boom:
