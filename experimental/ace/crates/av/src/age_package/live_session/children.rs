@@ -563,9 +563,16 @@ impl ChildrenProgram {
                     "ace.desktop.widget-outbound: a host binding owns the target message".into(),
                 );
             }
-            children
-                .root_forwards
-                .push((message.to_owned(), payload.to_vec()));
+            if session.queues_root_forwards() {
+                // PLAN-110：带 HTTP 的根过渡需要宿主 worker，交给桥排空后重放。
+                children
+                    .root_forwards
+                    .push((message.to_owned(), payload.to_vec()));
+                return Ok(());
+            }
+            // 不带 HTTP 的包仍在同一事务内执行：父过渡拒绝时整个事件回滚。
+            let focus = session.transition_root(message, payload, limits)?;
+            children.request_root_focus(focus);
             return Ok(());
         }
         let mount = children

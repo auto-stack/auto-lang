@@ -72,6 +72,8 @@ pub struct WidgetSession {
     http_worker: RefCell<Option<WidgetHttpWorker>>,
     store: Option<(StoreLayout, Arc<WidgetStoreLease>)>,
     store_version: Cell<Option<u64>>,
+    /// Tests force the queued root-forward path of an HTTP package on a plain fixture.
+    queue_root_forwards: Cell<bool>,
 }
 
 struct WidgetHttpWorker {
@@ -444,6 +446,7 @@ impl WidgetProgram {
             http_worker: RefCell::new(None),
             store: None,
             store_version: Cell::new(None),
+            queue_root_forwards: Cell::new(false),
         })
     }
 }
@@ -711,6 +714,18 @@ impl WidgetSession {
             limits,
         )
         .map(|_| ())
+    }
+
+    /// A root forward needs the bridge and its HTTP worker only when the package
+    /// calls HTTP; otherwise it runs inside the child's transaction.
+    fn queues_root_forwards(&self) -> bool {
+        self.program.uses_http || self.queue_root_forwards.get()
+    }
+
+    /// PLAN-110 测试口：让不调用 HTTP 的夹具走「根转发队列 + 桥重放」。
+    #[cfg(test)]
+    pub(crate) fn force_root_forward_queue(&self) {
+        self.queue_root_forwards.set(true);
     }
 
     /// PLAN-110：取走子→父转发进来的根消息（桥统一重放，HTTP 过渡走 worker）。
@@ -1787,6 +1802,7 @@ widget Child (on_send: msg) {
         let bound = ComponentFieldValue::Str("hello".into());
 
         let typed = program.open(1, &limits).unwrap();
+        typed.force_root_forward_queue();
         let _ = view(&typed);
         typed
             .dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hello")), &limits)
@@ -1803,6 +1819,7 @@ widget Child (on_send: msg) {
         assert!(view(&typed).contains("last hello"));
 
         let unbound = program.open(2, &limits).unwrap();
+        unbound.force_root_forward_queue();
         let _ = view(&unbound);
         unbound.dispatch_child(&[0, 1], "Send", &[], &limits).unwrap();
         assert!(
@@ -1903,6 +1920,7 @@ widget Child (on_send: msg) {
         let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
         let limits = ExecLimits::default();
         let session = program.open(1, &limits).unwrap();
+        session.force_root_forward_queue();
         let view = |session: &WidgetSession| {
             format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
         };
@@ -1921,5 +1939,70 @@ widget Child (on_send: msg) {
         assert!(cleared.contains("draft ") && !cleared.contains("draft hi"), "the draft clears after a send: {cleared}");
         // 再点发送：草稿已清空，不得再发。
         assert!(click(&session).is_empty(), "a cleared draft sends nothing");
+    }
+
+    /// PLAN-110：不调用 HTTP 的包里，子→父转发在同一事务内执行——父过渡拒绝时
+    /// 子模型上的键入回写一并回滚，且没有任何东西留给桥重放。
+    #[test]
+    fn plan110_non_http_forward_runs_inline_and_rolls_back_with_the_root() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model {
+        var last str = ""
+        var mark int = 0
+    }
+    on {
+        .Sent(text) -> {
+            .last = text
+            .mark = 1 / .mark
+        }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on { .Send -> { on_send(.draft) } }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let _ = view(&session);
+        let refused = session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hi")), &limits);
+        assert!(refused.as_ref().unwrap_err().contains("DivByZero"), "{refused:?}");
+        let rolled_back = view(&session);
+        assert!(rolled_back.contains("draft ") && !rolled_back.contains("draft hi"), "{rolled_back}");
+        assert!(session.take_root_forwards().is_empty(), "an inline forward leaves nothing to replay");
     }
 }
