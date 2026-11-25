@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1128
-status: reviewed
+status: archived
 feature_name: AutoScape 原生 Gallery 首批整合
 author: [Codex]
 created_at: 2026-11-23
@@ -19,7 +19,7 @@ affects: [ase, age/autoui-runtime]
 
 ## 0. 变更摘要
 
-2026-11-23 用户确认用现有 ACE/AGE 把 1112 已交的原 Gallery 013 Todo 接入七区 AutoScape。首批目录收 Counter、Clock、Todo，验按需装载、数据重启保存、至少一份真实教程和源码预览与运行版本一致。同步 [ASE 路线](../design/strategy/ase-m0-delivery-roadmap.md)。当前 0/8，起草而已。
+2026-11-23 用户确认用现有 ACE/AGE 把 1112 已交的原 Gallery 013 Todo 接入七区 AutoScape。首批目录收 Counter、Clock、Todo，验按需装载、数据重启保存、至少一份真实教程和源码预览与运行版本一致。同步 [ASE 路线](../../design/strategy/ase-m0-delivery-roadmap.md)。当前 0/8，起草而已。
 
 ## 1. 目标
 
@@ -38,14 +38,14 @@ AutoUI 主写面为 `crates/auto-ui-runtime/src/ui/{ase_browser_shell,ase_m0_ses
 
 ## 4. 需求分析与背景调查
 
-本次授权限本计划和路线文档，未启动实施、工作树或构建测试。核对基线 auto-lang `8a52d7364`、auto-ui `40abfb1f`、auto-os `cdb4883`。工作阶段重新锁定各正式提交、工具版本、Schema/ABI/profile、源文件清单及已有测试入口。依据 [Gallery 设计和验收](../design/strategy/autoscape-native-gallery.md) 和 [模块总览](../specs/overview.md)。
+本次授权限本计划和路线文档，未启动实施、工作树或构建测试。核对基线 auto-lang `8a52d7364`、auto-ui `40abfb1f`、auto-os `cdb4883`。工作阶段重新锁定各正式提交、工具版本、Schema/ABI/profile、源文件清单及已有测试入口。依据 [Gallery 设计和验收](../../design/strategy/autoscape-native-gallery.md) 和 [模块总览](../../specs/overview.md)。
 
 | 实际接缝 | 现状与本计划职责 |
 |---|---|
-| [本地七区外壳](../specs/ase/local-browser-shell.md)、[HTTPS 只读规范](../specs/ase/autoweb-https-readonly.md) | `AutoscapeHost` 已有统一地址、历史、收藏、撤销。当前外壳冻结 Node/目录/网络文档，Node 视口只投影文字、状态、按钮。Todo 需要接既有包视图及其真实文本/载荷输入。 |
-| [1112 原生 Todo](../specs/ase/native-todo-persistence.md)、[1111 本地绑定](../specs/ase/local-service-binding.md) | 真实 Store、包 UI、typed 回传、共享 Realm 和独立持久根均已验。当前 `AseSessionHost::with_todo_project` 在登记时读前端源并收集包单元；七区入口须延后此准备工作，沿 `begin_open/mount_open` 的导航代次和容量接同一业务。 |
-| [原教程](../../../auto-ui/examples/ui/013-todo/README.md)、[原包清单](../../../auto-ui/examples/ui/013-todo/pac.at)、[现行 Gallery 登记](../../../auto-os/ui-gallery/src/demos-registry.ts) | 真实示例由 AutoUI 013 项目持有；现行登记用于目录与对照。README 有旧的 Vue 说明和源码示例，T-01 按 1112 实际闭包核对并标明适用入口，必要时只更新所用原教程段落。源码预览直接取实际受检输入的作者源。 |
-| [AGE 1099](1099-age-av-mixed-showcase.md)、[1075 AV 会话规范](../specs/ace-migration/m2-age.md) | 1099 可并行推进独立混合场景验收。1128 的固定样本均能消费现有 ACE/AGE，硬依赖表不含 1099。未来混合样例需要 1099 的正式原场景组合、呈现、输入、生命周期接口。 |
+| [本地七区外壳](../../specs/ase/local-browser-shell.md)、[HTTPS 只读规范](../../specs/ase/autoweb-https-readonly.md) | `AutoscapeHost` 已有统一地址、历史、收藏、撤销。当前外壳冻结 Node/目录/网络文档，Node 视口只投影文字、状态、按钮。Todo 需要接既有包视图及其真实文本/载荷输入。 |
+| [1112 原生 Todo](../../specs/ase/native-todo-persistence.md)、[1111 本地绑定](../../specs/ase/local-service-binding.md) | 真实 Store、包 UI、typed 回传、共享 Realm 和独立持久根均已验。当前 `AseSessionHost::with_todo_project` 在登记时读前端源并收集包单元；七区入口须延后此准备工作，沿 `begin_open/mount_open` 的导航代次和容量接同一业务。 |
+| [原教程](../../../../auto-ui/examples/ui/013-todo/README.md)、[原包清单](../../../../auto-ui/examples/ui/013-todo/pac.at)、[现行 Gallery 登记](../../../../auto-os/ui-gallery/src/demos-registry.ts) | 真实示例由 AutoUI 013 项目持有；现行登记用于目录与对照。README 有旧的 Vue 说明和源码示例，T-01 按 1112 实际闭包核对并标明适用入口，必要时只更新所用原教程段落。源码预览直接取实际受检输入的作者源。 |
+| [AGE 1099](1099-age-av-mixed-showcase.md)、[1075 AV 会话规范](../../specs/ace-migration/m2-age.md) | 1099 可并行推进独立混合场景验收。1128 的固定样本均能消费现有 ACE/AGE，硬依赖表不含 1099。未来混合样例需要 1099 的正式原场景组合、呈现、输入、生命周期接口。 |
 
 ## 5. 详细设计
 
@@ -180,6 +180,14 @@ stage: review | review_scope: final | reviewer_identity: 与实施同一会话�
 复用账：生产代码与依赖自 `fbb41b47` 起未变（本修复仅测试与规范），受影响既有目标沿用 work 收据（`ase_native_todo` 1/1、shell 21/21、sessions 9/9、clock 5/5、autoweb 13/13）；真窗 A/B/C 与 B3/C3 证据未受影响，继续有效。
 
 stage: goal | plan_id: PLAN-1128 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1128 | commit: AutoLang `2089b679` / AutoUI `fbb41b47` | next: merge
+
+stage: merge | checkpoint: prepared | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | reviewed_commit: AutoUI `fbb41b47` / AutoLang `2089b679` | delivery_commit: AutoUI `74bb8d5f` / AutoLang `c2dc31a5` | rebase_mapping: AutoUI `fbb41b47`→`b54a82e6`→`74bb8d5f`；AutoLang `2089b679`→`ea8e5d0a`→`c2dc31a5`（两次基面前移，range-diff 双仓逐提交全等） | dependency_revisions: AutoDown `456c86a` / AutoWeb `0cfc7c7` | gate: 冻结受影响目标并集在交付身份 AutoUI `b54a82e6` 实跑（`--test-threads=1`）：`autoscape_native_gallery` 4/4 8.75 s、`ase_native_todo` 1/1 9.89 s、`autoscape_shell_navigation` 21/21 1.72 s、`ase_m0_sessions` 9/9 2.32 s、`ase_clock_lifecycle` 5/5 2.18 s、`autoscape_autoweb_readonly` 13/13 25.62 s；之后两次基面前移仅文档（UI `e6dec55a..24e552b5`、Lang `673249c3d..e8d97eff`），补丁全等，证据按未变输入复用 | spec_inputs: auto-lang `docs/specs/ase/native-gallery-integration.md` sha256 `365e51897aec43ecff652effaa6425b574ce8ea55a22ddeb317a68dba1e042ec`；auto-ui `docs/specs/runtime/ase-m0-frame-consumption.md` sha256 `9426b43eaed3e2dd144e770b7e2bbfb7252e6089e55623f224ef2d338255ce91` | next: landed
+
+stage: merge | checkpoint: landed | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | delivery_commit: AutoUI `74bb8d5f` / AutoLang `c2dc31a5` | method: 双仓 `git merge --ff-only plan-1128-dev`，无合并提交；落地后默认分支 tip 等于交付提交 | next: canonical_verified
+
+stage: merge | checkpoint: canonical_verified | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | source_identity: AutoLang `docs/specs/ase/native-gallery-integration.md` `365e5189…`、路线 r10 与 Gallery 设计已落地；AutoUI `docs/specs/runtime/ase-m0-frame-consumption.md` `9426b43e…`、`src/ui/ase_gallery.rs` 与测试目标 `autoscape_native_gallery.rs` 已在默认分支 | no_impact: 无（SD-01/02 均为新增/修订，已核） | next: archived
+
+stage: merge | checkpoint: archived | plan_id: PLAN-1128 | plan_revision: r1 | outcome: pass | completion_kind: delivered | archive_path: `docs/plans/archive/1128-autoscape-native-gallery-first-integration.md` | bookkeeping: 计划移入 `archive/`、`status: archived`、计划内相对链接 +1 级、路线/Gallery 设计改指归档路径并登记 8/8；docs 随本提交入库 | pending: 四工作树清理、plan-artifacts 折入删除、registry 刷新 | next: cleaned
 
 ## 10. 待澄清事项
 
