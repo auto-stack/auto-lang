@@ -8818,8 +8818,9 @@ impl<'a> Engine<'a> {
     fn fn_name_of(&mut self, leaf: u32) -> Ident {
         if Some(self.cx.tree.kind(leaf)) != self.cx.k.tok_op_name {
             let id = ident_of(&mut self.cx, leaf);
-            // The operator method stems belong to the operator syntax.
-            if id.name.starts_with("__operator_") {
+            // On the Auto faces the operator method stems belong to the
+            // operator syntax; a frozen profile keeps its ordinary names.
+            if self.cx.profile.is_auto_language() && id.name.starts_with("__operator_") {
                 let span = id.span;
                 self.cx.reject(span, || {
                     Diagnostic::new(

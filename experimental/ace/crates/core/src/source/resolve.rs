@@ -20074,6 +20074,10 @@ impl<'a, 's> FnResolver<'a, 's> {
         lhs: &ResolvedExpr,
         rhs: &ResolvedExpr,
     ) -> Option<Result<ResolvedMethod, (&'static str, String, Span)>> {
+        // Only the Auto faces declare operator methods.
+        if !self.profile.is_auto_language() {
+            return None;
+        }
         let VT::Rec(ri) = lhs.vt else {
             return None;
         };
@@ -20179,14 +20183,20 @@ impl<'a, 's> FnResolver<'a, 's> {
         mut rargs: Vec<ResolvedArg>,
         span: Span,
     ) -> ResolvedExpr {
-        // PLAN-1136: an operator method is reached by its infix expression.
-        if BinOp::of_method_name(&name.name).is_some() {
+        // PLAN-1136: on the Auto faces an operator method is reached by its
+        // infix expression; a frozen profile has no operator methods.
+        if let Some(operator) = self
+            .profile
+            .is_auto_language()
+            .then(|| BinOp::of_method_name(&name.name))
+            .flatten()
+        {
             self.bind_err(
                 "source.operator-method",
                 format!(
                     "operator method `{}` is called by its operator (`a {} b`), not by name",
-                    BinOp::of_method_name(&name.name).map(|op| op.as_str()).unwrap_or("?"),
-                    BinOp::of_method_name(&name.name).map(|op| op.as_str()).unwrap_or("?")
+                    operator.as_str(),
+                    operator.as_str()
                 ),
                 name.span,
             );

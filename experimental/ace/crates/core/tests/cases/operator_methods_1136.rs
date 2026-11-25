@@ -418,3 +418,24 @@ fn the_left_operand_is_the_receiver_of_the_bound_call() {
         }
     );
 }
+
+/// A frozen profile has no operator methods: a method whose name merely
+/// looks like one stays an ordinary method there, callable by its name.
+#[test]
+fn frozen_profiles_keep_operator_looking_names_ordinary() {
+    use ace_core::source::compile_record_source;
+    let src = "type Heap { ptr int\n    fn __operator_add(by int) int { return .ptr + by }\n}\next Heap {\n    fn __operator_sub(by int) int { return .ptr - by }\n}\nfn main() int {\n    let h Heap = Heap { ptr: 40 }\n    return h.__operator_add(2) - h.__operator_sub(1)\n}\n";
+    let compiled =
+        compile_record_source(src, "rec.at", &[]).expect("ordinary methods on the record profile");
+    assert!(
+        compiled.atom_text.contains("__operator_add"),
+        "{}",
+        compiled.atom_text
+    );
+    // the Auto face keeps the stems for the operator syntax
+    let diags = compile(src).expect_err("the stems are reserved on the Auto face");
+    assert!(
+        diags.iter().any(|d| d.code == "source.operator-method"),
+        "{diags:?}"
+    );
+}
