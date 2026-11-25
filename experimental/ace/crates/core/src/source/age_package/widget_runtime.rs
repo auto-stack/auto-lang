@@ -297,6 +297,36 @@ pub(super) fn unit_callback<'a>(node: &ComponentNode, handler: &'a ComponentHand
         .then_some(call.channel.as_str())
 }
 
+/// PLAN-110：无状态子组件的常量载荷通道（`.RequestBotReply -> { on_trigger_bot("…") }`）——
+/// 与 `unit_callback` 同一准入，额外接受字面量实参并把它们作为常量载荷交给父消息。
+pub(super) fn unit_callback_literal<'a>(
+    node: &ComponentNode,
+    handler: &'a ComponentHandler,
+) -> Option<(String, Vec<String>)> {
+    if handler.body_foreign
+        || !handler.stmts.is_empty()
+        || !handler.params.is_empty()
+        || handler.msg == "Init"
+        || !node.messages.iter().any(|msg| msg.name == handler.msg && msg.payload.is_empty())
+    {
+        return None;
+    }
+    let [call] = handler.channel_calls.as_slice() else { return None };
+    if !node.params.iter().any(|param| param.name == call.channel && param.ty == "msg") {
+        return None;
+    }
+    let mut args = Vec::new();
+    for arg in &call.args {
+        match &arg.kind {
+            crate::source::ast::ExprKind::StrLit(text) => args.push(text.clone()),
+            crate::source::ast::ExprKind::IntLit(value) => args.push(value.to_string()),
+            crate::source::ast::ExprKind::BoolLit(value) => args.push(value.to_string()),
+            _ => return None,
+        }
+    }
+    Some((call.channel.clone(), args))
+}
+
 fn add_model(
     index: usize,
     node: &ComponentNode,
@@ -413,7 +443,9 @@ fn add_model(
 
     let handler_prefix = format!("{prefix}handler_");
     for (ordinal, handler) in node.handlers.iter().enumerate() {
-        if unit_callback(node, handler).is_some() {
+        if unit_callback(node, handler).is_some()
+            || unit_callback_literal(node, handler).is_some()
+        {
             continue;
         }
         let unsupported = || {

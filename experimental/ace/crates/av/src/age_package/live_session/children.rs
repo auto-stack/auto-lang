@@ -32,7 +32,7 @@ struct Child {
     context_handler: Option<String>,
     watches: Vec<Watch>,
     timers: Vec<Timer>,
-    forwards: BTreeMap<String, String>,
+    forwards: BTreeMap<String, (String, Vec<String>)>,
     outbound: Option<Outbound>,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
@@ -547,14 +547,29 @@ impl ChildrenProgram {
         if child.context_handler.as_deref() == Some(message) {
             return Err("ace.desktop.widget-context: only the host can deliver widget context".into());
         }
-        if let Some(channel) = child.forwards.get(message) {
+        if let Some((channel, literals)) = child.forwards.get(message) {
             let target = site
                 .channels
                 .get(channel)
                 .ok_or("unbound checked child callback")?;
+            // PLAN-110：常量载荷通道——把作者字面量转成派发载荷。
+            let literals: Vec<ComponentFieldValue> = literals
+                .iter()
+                .map(|text| {
+                    if text == "true" {
+                        ComponentFieldValue::Bool(true)
+                    } else if text == "false" {
+                        ComponentFieldValue::Bool(false)
+                    } else if let Ok(value) = text.parse::<i32>() {
+                        ComponentFieldValue::Int(value)
+                    } else {
+                        ComponentFieldValue::Str(text.clone())
+                    }
+                })
+                .collect();
             let parent = mount.parent.clone();
             return self.deliver(
-                session, &parent, target, payload, children, limits, remaining,
+                session, &parent, target, &literals, children, limits, remaining,
             );
         }
         let entry = child.handlers.get(message).ok_or_else(|| {

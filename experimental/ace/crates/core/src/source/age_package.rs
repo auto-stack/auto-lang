@@ -165,7 +165,7 @@ pub struct AgePackageComponent {
     /// Bound declaration-check functions for payload or structured model handlers.
     pub checked_handler_symbols: std::collections::BTreeMap<String, String>,
     /// Unit handlers that forward to a declared message parameter.
-    pub handler_forwards: std::collections::BTreeMap<String, String>,
+    pub handler_forwards: std::collections::BTreeMap<String, (String, Vec<String>)>,
     /// A checked handler can emit an event to its parent.
     pub emits_outbound: bool,
     /// The component declares checked watch transitions.
@@ -1640,8 +1640,8 @@ fn read_back_components(
                 })
                 .collect(),
             handler_forwards: p.node.handlers.iter().filter_map(|handler| {
-                widget_runtime::unit_callback(&p.node, handler)
-                    .map(|channel| (handler.msg.clone(), channel.into()))
+                widget_runtime::unit_callback_literal(&p.node, handler)
+                    .map(|(channel, args)| (handler.msg.clone(), (channel, args)))
             }).collect(),
             emits_outbound: super::age_component::outbound::has_messages(&p.node),
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),
