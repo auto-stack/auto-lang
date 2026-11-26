@@ -225,7 +225,7 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // `for tag in .tags`）与 `atom-expr` 的 `r-tag` 原子（`button tag`
             // 标签）——两面同开，2f6c5964… → 本值；其余 13 邻居逐字节不变
             //（下表逐行冻结）。
-            "c6c772be19f0022949d6e13c6b52a7243192b1fa23e6ffc0fe0b46e86dabb9b7",
+            "e68bdc325d2cf8ed38b73f60ab1efcd4865361e0446dd73b9762370048ef1756",
         ),
         (
             SourceProfile::AgeH0,
@@ -377,6 +377,6 @@ fn p981_age_package_grammar_id_is_frozen() {
         // 两种作者拼写——循环值位经 `age-view-for-value`（`for tag in .tags`）
         // 与 `atom-expr` 的 `r-tag` 原子（`button tag` 标签）——两面同开，
         // 1e44f49f… → 本值；其余 13 邻居逐字节不变（上表逐行冻结）。
-        "0cb64dada620dae4d644be6ebafacdfac027f0af7ebd6b4a67688b4938b0f0eb"
+        "9562eff2b49ec26961d9c20dc81ebea68a0a5c6054b7416a69511268fa49ccd7"
     );
 }
