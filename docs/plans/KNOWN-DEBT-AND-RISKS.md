@@ -5404,3 +5404,12 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **与实现的关系**：复审 D8 指出 merged 的 `checked-desktop` 会话键带 `file-session-` 前缀，`back_proxy::route_request` 据此跳过 `check_sys_kill_policy`；merged 的结束进程授权只能靠进程级 VM 门（`AUTO_UI_VM_SYS_KILL_POLICY`），该门在本计划内从未被实测。
 - **owner**：PLAN-1134 T-04 余项。
 - **关闭条件**：三腿各有真窗/真浏览器实测证据入 PLAN-1134 §9；merged 的结束进程授权门有拒绝与放行各一次的真实进程结果。
+
+## D-1142-05 — 控制台车道 PE 审计含 `GetEnvironmentVariableA` 而白名单只有 `W` 变体（OPEN，2026-11-26 PLAN-1142 work 登记，基面既有红）
+
+- **现象**：`ace-native` 的 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 在 `a5eb5836f` 基面即红：`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。程序本身构建并运行正确（stdout `audit
+`），只有导入闭集审计失败。
+- **归因**：`ALLOWED_KERNEL32_IMPORTS`（`experimental/ace/crates/native/src/platform_io.rs`）列 `GetEnvironmentVariableW`，而文本运行库的资源诊断探针（`resource_diagnostics_enabled`，PLAN-1054 `1298d46f9` 引入）调用 ANSI 变体；控制台车道链接文本运行库后即出现该导入。
+- **与 PLAN-1142 的关系**：本轮在基线 worktree（`a5eb5836f` 独立检出）复跑同一用例，同样失败，与本计划的改动无关；本计划未改该白名单或文本运行库探针。
+- **owner**：控制台车道 / 文本运行库（1041 与 1054 后继）。
+- **关闭条件**：车道审计转绿（改调 W 变体、或把 ANSI 变体列入具名允许集），并在 1142 §9 记录基线对照。

@@ -1,0 +1,191 @@
+---
+plan_id: PLAN-1142
+status: executing
+feature_name: AAC CL 编译能力补齐与 HIR 验证收口
+author: [Codex]
+created_at: 2026-11-26
+updated_at: 2026-11-26
+plan_revision: 3
+current_step: 4
+total_steps: 12
+depends_on: [PLAN-1050, PLAN-1054, PLAN-1141]
+supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/specs/auto-ac/aac-instantiation-and-cte.md, docs/specs/auto-ac/aac-certification.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+affects: [auto-ac, ace]
+---
+
+# [PLAN-1142] AAC CL 编译能力补齐与 HIR 验证收口
+
+## 0. 变更摘要
+
+r2 将原分立的编译实现和 HIR 复验草案合并。1054/T-14 剩余源语义、HIR/MIR 与 native 修复，以及 1054/T-10 HIR 规模债务统一在 AAC 编译实现中分批验收。1141 提供逐项基线和测试入口，1143 接最终 Windows x64 三代认证。
+
+## 1. 目标
+
+以 [1141](1141-aac-cl-corpus-oracles-and-replay.md) 冻结的原样 AutoDown 检查和 1068 的正式或在途证据为输入，完成 AAC 所属的实现缺口，使 required 语言行为与规范预期诊断能通过实际 Gen1 编译和执行验收。恢复并复验原大输入在原预算下产出可独立验证的 ABC，并回归全树 S 单包及 1050 MIR。
+
+## 2. 架构方案
+
+- 源语义使用 `experimental/ace/aac/semantics/{declarations,binding,typecheck,foreign_contract,foreign_json}.at`，接现有 1048/1050 实例化及 CTE。
+- HIR/MIR 复用 `experimental/ace/aac/hir/core_hir.at` 和 `experimental/ace/aac/mir/{lower_base,verify_base,base_abc}.at`，保留稳定 ABI 与已有指令。宿主、后端与外部调用沿 `experimental/ace/crates/aac-bridge/src/execution.rs` 和实际 provider 接缝。
+- 规模验证关注 `build_views`、`verify_binary`、`verify_call`、`verify_blocks` 和 `has_budget`，复用 1054 的制备及 gen-next、独立 ABC 验证和 `experimental/ace/tests/aac-syntax/tests/aac1050_mir.rs`。
+
+## 3. 技术栈
+
+Windows x64 MSVC，AAC Auto 主体，仓内 Rust 测试和机器后端。统一使用实施专树 `D:/autostack/.wt/lang-1142/auto-lang`、`plan-1142-dev` 和材料目录 `D:/autostack/plan-artifacts/plan-1142/`。执行各批用例时保持原适用条件和资源上限，具名长测串行。
+
+## 4. 需求分析与背景调查
+
+2026-11-26 用户要求核查 1054 遗留并将后继合并为约三个计划。本轮更新仓内计划和跟踪文档。实现时按 1141 的逐项清单复现。1068 已有列表索引、标量 Option fallback、文本插值、记录构造、宽整数、部分所有权、空捕获闭包、显式实例和 `#in sys is current` 标准库构建工作，逐项核其有效范围和源码身份。1068 保留已认领的生产任务及 M2 三端验收。共享修复按实际阶段确定唯一实施责任人。
+
+T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确定性遇到 `resource.semantic`。现已存在按 args、exprs、blocks、statements 查表的索引，其中 `verify_binary` 使用实参区间，`verify_call` 和 `verify_blocks` 消费 views。全树自编译已经有 1054 的证据，原 dense 样本、既有预算和验证长尾仍须专项对账。按归档生成方式、保存的生成器、摘要或可证来源恢复输入。若原件身份无法确认，具名保留证据缺口并注明独立同形样本的差异。
+
+依据 [1054 归档](archive/1054-aac-generations-and-independent-certification.md)、[债务登记](KNOWN-DEBT-AND-RISKS.md)、[1068 现行任务](1068-ace-m2b-three-backend-parity-and-aac-proof.md)、[AAC 语义](../specs/auto-ac/aac-complete-semantics.md) 和 [AAC 实例化与 CTE](../specs/auto-ac/aac-instantiation-and-cte.md)。
+
+## 5. 详细设计
+
+### HIR 规模
+
+- 分别记语法、HIR 回读、MIR 验证、ABC 编码的预算、输入输出与工作计数。用同形 1×/2×/4× 样本和同规模无效输入定位长尾。保持原预算、截止、页与槽容量。
+- 若实测仍有残差，在实际访问时计费并复用现有索引，保持源顺序、首个诊断、稀疏或重复 ID 的拒绝行为及有界分配。原样通过且无残余时，以落地复验证据关闭 T-10。
+- 独立回读 ABC。核重复/悬空引用、属主错位、类型错配、未初始化、借用及真实资源耗尽。
+
+### 语言实现
+
+- **值、控制流与所有权**。覆盖 1080、1082、1083、1085、1086、1122 所属的剩余行。处理 pipe `.field`/binop、数组字面量/切片/下标、守卫匹配及整数分支、非标量全局初始化、reborrow、所有权转移、`?T`、`!T`、有符号宽度和浮点。保留单次求值、短路、初始化顺序、生命周期及错误传播。按实际根因分派 `legacy.*`。
+- **闭包、泛型与编译期**。覆盖 1081、1088–1092 及 `pending_templates=1`、`pending_compile_time=2` 对应的剩余行。处理捕获、间接调用、模板形参、递归/跨模块实例、trait/spec，补 `#if/#is/#for/#macro` 与命名空间 `in`/`#in`、标注/元数据组合。维持实例身份、遮蔽、捕获生命周期、CT 依赖和资源边界。使用既有机器后端和 CT 服务，源码语义由 AAC 的 Auto 主体完成。
+- **效果与异步**。覆盖 `pending_effects=3` 及关联组合，接 1067 的异步合同。补 `try/catch/finally` 的跨调用错误边及清理，补 `await/yield/task/go/reply` 的挂起、恢复、取消、错误传播和作用域行为。
+- **FFI**。覆盖 `pending_foreign=4`，按现有 target 合同处理 `use.rs/c/py` 的声明、类型布局、许可、绑定与调用。区分 AAC 源语义/lowering、现 AC 执行期、实际 provider 和语料适用条件。对原准入的调用实测真实库和符号，对预期拒绝保留阶段码，维持自举编译器导入合同。
+- **联合验收**。每批在同一个树上保留真实 Gen1/PE、独立 AV oracle、阶段诊断及坏输入证据。使用原样 AutoDown 用例。对 1068 的 AV/AC/A2R 交接提供同源及适用后端证据。效果/FFI 与前面批次的结果值、资源、闭包和 CT 接缝在同树完成组合检查。
+
+### 规范增量
+
+| delta_id | 操作 | 目标 | 合同变化与依据 | 验收 |
+|---|---|---|---|---|
+| SD-01 | 按实测修订 | `docs/specs/auto-ac/aac-complete-semantics.md` | 已验的值、控制、资源、效果、异步与 FFI 宿主边界。 | AC-02/04/05 |
+| SD-02 | 按实测修订 | `docs/specs/auto-ac/aac-instantiation-and-cte.md` | 闭包与实例化、CT 行为及资源边界。 | AC-03/05 |
+| SD-03 | 视合同变化修订 | `docs/specs/auto-ac/aac-certification.md` | 原规模输入与预算能力边界。实现内部优化记复验收据与债务。正式认证状态由 1143 落地。 | AC-01/05 |
+
+## 6. 测试设计
+
+各批先复用当前冻结结果，修改后运行相应原样用例与定向正负控，最终在同一提交按实际触面选固定组并集。
+
+| ID | 计划验证 |
+|---|---|
+| V-01 | 用 1141 清单逐项对账首个失败环节、适用条件、原 oracle 和生产 owner。核 1068 已交与在途范围。 |
+| V-02 | 以原样 V-G1b dense 和 V-G1d S 全树 gen-next 单包产出独立解码和验证的 ABC。对比 1×/2×/4× 计数与原预算、错引用/属主/未初始化/小预算等反控，跑 `cargo t ace-aac-syntax ace-aac-gen1`，保留全部 1050 MIR 回归。若无法恢复原样身份，记录可复验的替代样本及仍缺的证据。 |
+| V-03 | 复验值、控制流、所有权和数值族，覆盖单次求值、短路、越界、guard 不匹配、初始化依赖/环、重复移动、越权借用、宽度溢出、浮点舍入和错误传播。 |
+| V-04 | 独立对照捕获副作用与资源寿命、递归及跨模块实例、实例去重、约束和 CT 分支、错误/预算。核实际 CT 服务回执、独立 HIR/MIR/ABC 回读和同源重复构建。 |
+| V-05 | 真实运行效果与异步语料并与独立 AV 对照，验证跨调用异常、清理、取消和恢复。 |
+| V-06 | 按原 target 用真实 C/Rust/Python provider 跑正反例，核权限、ABI、符号、原生/自举导入边界和组合行为。 |
+| V-07 | 运行 `cargo t ace-aac-syntax ace-aac-gen1 ace-aac-bridge case-aac-gen1-language-parity` 和实际受影响的 `ace-native` / provider 组。按用例交 Windows x64 PE、原 oracle、作用域和诊断等逐项证据，向 1068 交适用三端证据。 |
+
+## 7. 验收标准
+
+| ID | owner_stage | 结果 |
+|---|---|---|
+| AC-01 | work | **partial（2026-11-26）**：原件身份未核实 → 交付独立同形样本并记形状差异，HIR 规模债务继续开放（D-1142-01/02/04）。已实证：dense-1x 产出 1,020,070 B ABC（18–23 s）；未实证：该 ABC 的独立回读执行与全树 S 单包本轮未单独重跑（随 T-10）。V-02。 |
+| AC-02 | work | **partial（2026-11-26）**：控制台 `print` 面 int/char/文本/f32/f64 已源码到真实 PE（字节与退出码正确），矩阵 34→36 PASS、0 回归；值/控制其余形状（数组字面量、复合赋值、记录字段写、方法体 `.` 接收者）与 bool 打印仍为具名缺口。V-01/03/07。 |
+| AC-03 | work | 模板、闭包、泛型和 CT required 行及错误反控通过，实例与编译产物可重放。V-01/04/07。 |
+| AC-04 | work | 效果、异步和 FFI required 行通过原契约，实际 provider、异常资源边、组合行为和自举工具导入可复验。V-01/05/06/07。 |
+| AC-05 | review | 复核全部实证、仍缺的证据、原适用条件、受影响回归与规范增量。 |
+| AC-06 | merge | 核落地身份与据实关闭的 HIR 债务，向 1143 交付语料收据和冻结输入。 |
+
+## 8. 执行步骤
+
+实施开始时在可用任务面板登记下列任务 ID。
+
+- [x] T-01 锁定用例与范围
+  - owner_stage: work。对账 1141、1068/T-11–T-17 和历史 1054 缺口，区分已交、在途 owner 和本包工作。核原样证据、适用条件和 FFI 接缝。V-01。
+  - ✅ 2026-11-26（`a5eb5836f` 基面重放）：复现 1141 冻结台账——617 行 / 599 required / 34 PASS / 78 FAIL / 487 named_gap / 17 declared_skip / 1 no_pair / **0 adapter_error**（`prep/gen1-r1`，suite SHA-256 `78c26d5e…`，与本计划基线一致）。逐行归因（`tools/explain_gaps.py`，按 `ERROR <code> <sid> <lo>..<hi>` 跨度回读源码）得：`bind.unresolved` 99 行中 **71 行为控制台 `print`**，其余为 `fail` 6、`assert*` 4、1124 嫁接名 4、`__ace_text_find` 1、闭包捕获 9；`aac.pending-work/1` 205 行 = effects 92 / foreign 55 / templates 32 / compile-time 26（与 1068 T-16 在途面重叠部分按 1068 现行合同保留）；`hir.unsupported` 35 行集中于数组字面量、复合赋值、记录字段写、方法体 `.` 接收者与嵌套函数。据此分派：`print` 归 T-04 值/控制面先行，其余按批次。
+- [x] T-02 恢复 dense 与全树验证输入
+  - owner_stage: work。核 V-G1b/V-G1d 的原输入与生成身份，以原配额复跑，保存阶段计数和首次故障。V-02。
+  - ✅ 2026-11-26：**原件身份缺口具名保留**——1054 材料区按 merge 全删裁定已删除，V-G1b 原 59,546 B / 8,505 行样本及其生成器均不可恢复，无法逐字节复原。按本计划 §5 交付**独立同形样本** `plan-artifacts/plan-1142/samples/dense-1x.at`（59,546 B / 8,505 行 / CRLF，生成器 `tools/gen_dense.py`，SHA-256 `eae25b44…`），其**形状差异**为「单函数 8,500 条赋值语句」，与历史样本（成本落在 2^25 工作预算内）不同：本样本当前需 5–10×10^9 工作单位与 >4M 语义步，故不能以「同预算」声称等价。2x/4x 样本为同形状 17,005 / 34,005 行（119,052 / 238,052 B）。首次故障链与阶段计数见 T-03 记录。
+- [~] T-03 复验并收口 HIR 规模债务
+  - owner_stage: work。前置 T-02。量化现有 views，定位残差并按需要修复。核原样 dense、全树 S 单包与 1050 MIR 回归。V-02。
+  - ◐ 2026-11-26（`d2a5fb862`）：实测三堵墙并修掉前两堵。(1) **编译侧自记账预算**：`gen1-worker` 固定 `A2X_RT_BUDGET=1<<25`、语义步数取驱动默认 `1<<20`，59,546 B 样本分别在 0.2 s 与 22 s 以 `trap:Budget` / `ERROR resource.semantic` 拒绝——按「与准入规模线性」的具名公式改为 `max(1<<25, bytes*1<<17)` 与 `max(1e6, bytes*512)`（实测需求 ~1,024–2,048 步/行）；日间 15 s 单例墙钟上限保持默认，测量入口可用 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽（默认不变）。(2) **ABC 产出**：修正后 dense-1x 在 18–23 s 产出 **1,020,070 B** ABC（历史原样本记 1,062,700 B），`write_stage_report` 报 `MIR aac.base-mir/1`。(3) **残余两墙（具名，未闭）**：`aac1053-bridge` 的 `BUILD_BUDGET=5s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s 处终止，cleanup completed）；2x（119 KB / 17,005 行）在自举前端 `resource.source` 准入即拒（`semantic_driver.at` 单页 60,000 上限与 64 MiB 总量外的分页准入），未进入语义阶段。1050 MIR 与全树 S 单包回归随固定组并集（T-10）执行。
+- [~] T-04 补值形状与控制流
+  - owner_stage: work。前置 T-01。处理 pipe、数组/切片/下标、match 与全局初始化，核真实执行与边界。V-03。
+  - ◐ 2026-11-26（`78462696b`）：**控制台 `print` 端到端落地**（本批最大单一缺口，71 行）。绑定按内建引用解析（无声明行、无宿主符号表项）；定型对 int / char / 文本 / f32 / f64 单实参返回 unit，其余形态（bool、命名实参、双实参）具名拒绝；HIR 每个调用一条 unit 值表达式并按丢弃效果语句处理；MIR 展开为 text-display / char→文本 / 拼接 + 已声明的 `io_stdout`、`io_write_some` 平台调用（追加恰好一个 LF，与 AV console/1 合同一致），不新增线格式指令；av-core 把标准输出流能力列为已知系统原语（运行期授权仍在执行侧）；原生 hosted collections 车道把带文本的宿主实参整编为 TEXT 节点字节指针 + 字节长度，并对整个 hosted 程序放行 closures 家族单元（含自身无宿主导入的单元，预准入同步）。实测：`print("hi")`→`hi
+`、`print(42)`→`42
+`、`print('A')`→`A
+`、`print(xs.len())`→`2
+`、格式串与嵌套调用→`A
+B
+`，均为真实 PE 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
+- [ ] T-05 补所有权、结果与数值
+  - owner_stage: work。前置 T-01，按 T-04 已用的值形状联测。补 reborrow、移动、`?T`/`!T`、有符号和浮点语义。V-03。
+- [ ] T-06 补闭包与泛型分派
+  - owner_stage: work。前置 T-01。落捕获、间接调用、模板形参、实例化与约束反控。V-04。
+- [ ] T-07 补编译期边界及组合
+  - owner_stage: work。前置 T-01，用到实例语义时消费 T-06。跑静态分支、循环、宏、标注、展开和预算。V-04。
+- [ ] T-08 补跨调用效果与异步
+  - owner_stage: work。前置 T-01，使用 T-05/T-06 的资源和闭包接缝进行组合检查。补异常清理、取消和任务生命周期。V-05。
+- [ ] T-09 补已承诺的 FFI 入口
+  - owner_stage: work。前置 T-01。按原 profile 的批准范围执行适用目标及 provider，用真实库和进程验证。V-06。
+- [ ] T-10 合并各批证据
+  - owner_stage: work。接 T-03–T-09，复验组合与共享触面。把逐项 Gen1 及适用的同源证据交 1068 与 1143。V-07。
+- [ ] T-11 独立复审
+  - owner_stage: review。前置 T-10。核冻结证据、漏项、归属、规范增量与具名基线差额。AC-05。
+- [ ] T-12 落地和交接
+  - owner_stage: merge。前置 T-11。核正式身份，按实测更新 HIR 债务，归档并按守卫清理。AC-06。
+
+## 9. 复审记录
+
+- 2026-11-26 stage: work | plan_id: PLAN-1142 | plan_revision: r3 | worktree: D:/autostack/.wt/lang-1142/auto-lang | branch: plan-1142-dev | base_commit: a5eb5836f | code_commits: `78462696b`（print 全链）、`d2a5fb862`（规模预算）| dependency_revisions: PLAN-1141 archived、PLAN-1054 archived、PLAN-1068 T-16 在途 | task_ids: T-01、T-02（T-03/T-04 部分）| evidence: 下述四节 + `D:/autostack/plan-artifacts/plan-1142/`（prep/gen1-*、cl-baseline-r2、cl-print1/2、cl-final1、samples、probes、logs）| blockers: T-03 残余两墙、T-04 残留形状 | next: work（继续 T-04 数组字面量等）→ review
+
+### T-01/T-02 基线与台账
+
+- 入口：`cargo test --offline -p auto-lang-core --lib test_cases::ac_gen1::tests::gen1_cl_matrix_replay -- --ignored --exact --nocapture`，env `AAC1054_CL_SUITE`（绝对）、`AAC1054_CL_OUT`（绝对）、`AAC1053_GEN1_DIR`、`ACE_AAC_COLLECTIONS_LIB`、`ACE_AAC_TEXT_LIB`。
+- 基线复现（`cl-baseline-r2`，exit 0）：617 行 / required 599 / 34 PASS / 78 FAIL / 487 named_gap / 17 declared_skip / 1 no_pair / **0 adapter_error**，wall 159.87 s；suite SHA-256 `78c26d5e…`。与 1141 冻结台账逐项一致（工具身份因本轮重备而不同，属预期）。
+- 归因工具：`tools/explain_gaps.py`（按跨度回读源码）与 `tools/summarize_receipt.py`（按状态/缺口族/用例聚合），只读。
+- 原件身份：1054 材料全删，V-G1b 原样本不可恢复；交付独立同形样本并记形状差异（见 T-02）。**该差异使「同原预算」不可声称**，AC-01 的规模条款因此保持开放。
+
+### T-04a print 全链（`78462696b`）
+
+- 改动面 9 个文件：`aac/semantics/{binding,typecheck,types}.at`、`aac/hir/{core_ops,core_hir}.at`、`aac/mir/lower_base.at`、`av-core/src/mir_verify/mod.rs`、`collections-runtime/src/lib.rs`、`native/src/collections_lower.rs`、`aac-bridge/src/execution.rs`。
+- 真实观测（`prep/gen1-print14`、`prep/gen1-scale4`，均经 `gen1-worker` 单请求）：`hi
+`、`42
+`、`A
+`、`2
+`、`v=42
+`、`A
+B
+`，退出码分别为 0/0/0/0/42/42，且 `channel=value` 载荷等于真实退出码。
+- 矩阵对照（`cl-print2` vs `cl-baseline-r2`）：PASS 34→36（新增 `av.parity.1079.text-nul-and-format`、`av.parity.1080.call-source-order`），named_gap 仍 485（74 行改换 gap_code），FAIL 78 不变，0 adapter_error，**PASS 行零回归**（逐行比对）。后续 `cl-final1`（含预算改动）复核同为 36/78/485/0。
+- 逆向核对：`bind.unresolved` 99→32，`hir.unsupported` 35→69（前沿前移）。
+
+### T-03 规模（`d2a5fb862`）
+
+- 三堵墙实测（`t03/`）：
+  1. 编译进程自记账：`A2X_RT_BUDGET` 固定 1<<25 → 59,546 B 样本 `trap:Budget`（0.2 s）；按 `bytes*1<<17` 派生后通过。
+  2. 语义步数：驱动默认 1<<20 → `ERROR resource.semantic`；实测 1,000 行需 ≤2M、8,505 行需 6M–10M，按 `bytes*512` 派生后通过。
+  3. ABC 产出：1,020,070 B（历史原样本 1,062,700 B），18–23 s。
+- 残余（未闭，具名入 KNOWN-DEBT）：bridge `BUILD_BUDGET=5 s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s，cleanup completed=true）；2x 输入在自举前端 `resource.source` 准入被拒（未进语义阶段）。
+- 全树 S 单包（`gen-next`）与 `aac1050_mir` 回归未在本轮单独重跑，随 T-10 固定组并集执行。
+
+### 固定组并集（`f69ab377d`）
+
+- `ace-aac-syntax`：并集内 52/53（`aac1046_corpus_text` 8.03 s 超其 8 s 门），**隔离重放 53/53 通过**（`aac1046_corpus_text` 6.53 s）。
+- `ace-aac-gen1`：并集内 19/20（`gen1_corpus_sweep_ac_native_probes` 13.84 s 超其 10 s 门），**隔离重放 20/20 通过**（sweep 8.18 s，26 探针执行、0 失败、2 既登记 blocked）。
+- `ace-aac-bridge`：PASS。`case-aac-gen1-language-parity`：PASS。
+- `ace-native`：332 用例 / 309 passed / 19 skipped / **23 红全部为基线存量**——22 条 `sched_m2_1067`（D-1129-06）与 1 条 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api`（`GetEnvironmentVariableA` 审计，**在 `a5eb5836f` 基面独立检出的 worktree 复跑同样失败**，记 D-1142-05）。`ace-native` 库内单测 18/18。
+- 两个墙钟门（`aac1046_corpus_text`、`gen1_corpus_sweep_ac_native_probes`）的并集红均隔离通过，按已记 D-1141-01 并发负载抖动归因，不判本计划红、不计 PASS。
+- 未跑：`ace-av`（本轮未改其触面：av-core 仅放宽一条已知能力准入，无现有用例覆盖该放宽）、ACE 其余组按每次计划的选择规则不扩张。
+
+### 最终矩阵身份（`f69ab377d`）
+
+- 入口与环境同 §9 T-01：`AAC1053_GEN1_DIR=D:/autostack/plan-artifacts/plan-1142/prep/gen1-final`。
+- 结果：617 行 / required 599 / **36 PASS / 78 FAIL / 485 named_gap / 17 declared_skip / 1 no_pair / 0 adapter_error**，exit 0，wall 149.68 s。
+- 身份：receipt SHA-256 `9789f9a0…`（508 KiB 级）、rows JSONL SHA-256 `2ec257cc…`；`tool_identity` = tools.manifest blake3 `fe6dbbb1…`、compile.manifest `dfaa0175…`、driver.manifest `14ff856e…`。
+
+2026-11-26 r2 合并同一 AAC 编译链的实施范围，当前 0/12。HIR 规模工作进入 T-02/03，闭包、泛型与编译期工作进入 T-06/07，效果、异步与 FFI 进入 T-08/09。各批继续保留原样验证、负控及准入义务。
+
+## 10. 待澄清事项
+
+- 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
+- 段级失效环节已由 T-01/T-03 实测：编译侧自记账两墙已修（`d2a5fb862`），原生构建预算与前端准入容量两墙仍开（D-1142-01/02）。
+- 1068 在途边界：`aac.pending-work/1` 205 行按 family 计为 effects 92 / foreign 55 / templates 32 / compile-time 26；其中 std 闭包与 `env/path/rand/time` 待办面仍在 1068/T-16 在途，1142 批次不重复认领。
+- provider 可用范围（T-09）：本轮未触 FFI provider 面，`pending-work/foreign` 55 行保持 owner=PLAN-1142/1068 共管，按 1143 交接时的现行合同核定。
+- 计时门观察：固定组并集内 `aac1046_corpus_text`（隔离 6.53 s / 并集 8.03 s 超 8 s 门）与 `gen1_corpus_sweep_ac_native_probes`（隔离 8.18 s / 并集 13.84 s 超 10 s 门）均隔离通过，属已记 D-1141-01 的并发负载抖动，不判本计划红也不计 PASS。
