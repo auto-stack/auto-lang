@@ -182,3 +182,68 @@ fn plan111_an_optional_record_result_replaces_a_required_record_field() {
     )
     .unwrap_or_else(|diagnostics| panic!("live runtime: {}", text(&diagnostics)));
 }
+
+/// 023 的页面只 `use article_store: ArticleStore`，而 ArticleStore 的 handler
+/// 读另一个 Store（`AuthStore.me.token`）。绑定一个 Store 时沿 Store 单元自己
+/// 的 `use` 边求闭包——页面拿到的就是作者预期的两个 Store（023 的
+/// `ArticleStore.Init()` 限定拼写正是为此写的）。
+const P111_TYPES: &str = "pub type User {\n    id int\n    username Str\n}\n";
+const P111_AUTH: &str = "use types: User\nstore AuthStore {\n    model { var me User = User { id: 0, username: \"\" } }\n    msg { Init }\n    on { .Init -> { .me = User { id: 1, username: \"a\" } } }\n}\n";
+const P111_ARTICLE: &str = "use types: User\nuse auth_store: AuthStore\nstore ArticleStore {\n    model { var slug str = \"\" }\n    msg { Init, Open(str) }\n    on {\n        .Init -> { .slug = \"\" }\n        .Open(s str) -> { .slug = AuthStore.me.username }\n    }\n}\n";
+const P111_HOME: &str = "use article_store: ArticleStore\nwidget home {\n    model { var tags []str = [\"React\"] }\n    view { text \"home\" {} }\n    on { .Load -> { ArticleStore.Init() } }\n}\n";
+
+fn p111_units(page: &str) -> Vec<PackageModuleInput> {
+    vec![
+        unit("types", P111_TYPES),
+        unit("auth_store", P111_AUTH),
+        unit("article_store", P111_ARTICLE),
+        unit("home", page),
+    ]
+}
+
+#[test]
+fn plan111_a_page_that_binds_a_store_also_binds_the_stores_it_reads() {
+    let units = p111_units(P111_HOME);
+    let package = ace_core::source::age_package::compile_age_package(
+        &units, "app::home", LegacyWidgetAlias::Accept, &caps(),
+    )
+    .unwrap_or_else(|diagnostics| panic!("{}", text(&diagnostics)));
+    let home = &package.description.components[0];
+    assert_eq!(
+        home.imported_stores.iter().map(|store| store.name.as_str()).collect::<Vec<_>>(),
+        ["ArticleStore", "AuthStore"],
+        "the page binds the Store it names and the one that Store reads"
+    );
+    assert!(
+        home.fields.iter().any(|(name, ty)| name == "st_me" && ty == "User"),
+        "the dependency Store's record field is mirrored into the page model: {:?}",
+        home.fields
+    );
+    assert!(home.fields.iter().any(|(name, _)| name == "st_slug"));
+    // Both checked targets consume the same live runtime description.
+    let live = ace_core::source::age_package::compile_age_package_widget_runtime(
+        &units, "app::home", LegacyWidgetAlias::Accept, &caps(),
+    )
+    .unwrap_or_else(|diagnostics| panic!("live runtime: {}", text(&diagnostics)));
+    assert_eq!(live.description.components[0].imported_stores.len(), 2);
+}
+
+/// 反例：闭包里缺了依赖 Store 的声明——页面绑定 ArticleStore，但包里没有
+/// AuthStore 时，`AuthStore.me` 必须具名拒（不静默按未定义名落空）。
+#[test]
+fn plan111_a_missing_dependency_store_is_still_refused() {
+    let units = [
+        unit("types", P111_TYPES),
+        unit("article_store", P111_ARTICLE),
+        unit("home", P111_HOME),
+    ];
+    let refused = ace_core::source::age_package::compile_age_package(
+        &units, "app::home", LegacyWidgetAlias::Accept, &caps(),
+    )
+    .expect_err("the dependency Store is missing");
+    assert!(
+        refused.iter().any(|d| d.message.contains("AuthStore") || d.message.contains("auth_store")),
+        "{}",
+        text(&refused)
+    );
+}

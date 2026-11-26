@@ -616,6 +616,70 @@ pub(crate) fn parse_age_store_declarations(
     let mut stores = project::project_component_stores(
         &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::AgePackage,
     )?;
+    // PLAN-111：记录本单元的 `use <module>: <symbol>` 边——Store 单元读另一个
+    // Store 时（023 的 `article_store` 读 `AuthStore.me.token`），消费方要沿
+    // 这些边把依赖 Store 一并绑定。符号是否真是 Store 由消费方用包作用域判定。
+    if !stores.is_empty() {
+        let rule_kind = |name: &str| {
+            cached
+                .program
+                .rules
+                .iter()
+                .position(|r| r.name == name)
+                .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+        };
+        let field_of = |n, name: &str| {
+            cached
+                .program
+                .field_id(name)
+                .and_then(|f| parsed.tree.field_child(n, f))
+        };
+        let spelling = |n| {
+            let (a, b) = parsed.tree.abs_range(n);
+            snap.read_str(a, b).expect("CST source range")
+        };
+        let use_sym = rule_kind("age-use-sym-item");
+        let use_sym_tail = rule_kind("age-use-sym-tail");
+        let mut imports: Vec<(String, String)> = Vec::new();
+        for declaration in &parsed.tree.decls {
+            let mut node = declaration.node;
+            if parsed.tree.kind(node) == cached.kinds.item {
+                let Some(child) = parsed.tree.children(node).into_iter().find(|&child| {
+                    parsed.tree.node(child).flags & ace_syntax_runtime::cst::FLAG_TRIVIA == 0
+                }) else {
+                    continue;
+                };
+                node = child;
+            }
+            if Some(parsed.tree.kind(node)) != use_sym {
+                continue;
+            }
+            let Some(module) = field_of(node, "module") else {
+                continue;
+            };
+            let module = spelling(module);
+            let Some(head) = field_of(node, "head") else {
+                continue;
+            };
+            let names = std::iter::once(head).chain(
+                parsed
+                    .tree
+                    .children(node)
+                    .into_iter()
+                    .filter(|&child| Some(parsed.tree.kind(child)) == use_sym_tail)
+                    .filter_map(|child| field_of(child, "sym")),
+            );
+            for symbol in names {
+                let pair = (module.clone(), spelling(symbol));
+                if !imports.contains(&pair) {
+                    imports.push(pair);
+                }
+            }
+        }
+        for store in &mut stores {
+            store.imports = imports.clone();
+        }
+    }
     if !stores.is_empty() && src.contains("Env") && src.contains("track") {
         let (program, _) = project::project_program_deferring_templates(
             &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::TextRecord, true,
@@ -1313,6 +1377,36 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         let (_, owner_module) = key.split_once("::").expect("qualified Store module");
                         store_import_modules.insert(tree.abs_range(symbol).0, owner_module.to_string());
                         imported.push((key, store));
+                    }
+                }
+            }
+            // PLAN-111：绑定一个 Store 也要绑定**它自己读的** Store——023 的
+            // `ArticleStore` handler 读 `AuthStore.me.token`，而 home 页只
+            // `use article_store: ArticleStore`。沿 Store 单元记录的 use 边求
+            // 闭包；解析不到的符号不是 Store（函数/类型导入），跳过。
+            if !imported.is_empty() {
+                if let Some(scope) = &store_imports {
+                    let mut cursor = 0;
+                    while cursor < imported.len() {
+                        let dependencies = imported[cursor].1.imports.clone();
+                        let anchor = imported[cursor].1.span;
+                        cursor += 1;
+                        for (module, symbol) in dependencies {
+                            if imported.iter().any(|(_, seen)| seen.name.name == symbol)
+                                || stores.iter().any(|seen| seen.name.name == symbol)
+                            {
+                                continue;
+                            }
+                            let Ok(Some((key, provider))) = scope.resolve(&module, &symbol) else {
+                                continue;
+                            };
+                            if imported.iter().any(|(seen, _)| *seen == key) {
+                                continue;
+                            }
+                            let mut store = provider.clone();
+                            anchor_imported_store(&mut store, anchor);
+                            imported.push((key, store));
+                        }
                     }
                 }
             }

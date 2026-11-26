@@ -772,6 +772,12 @@ pub struct ComponentStore {
     pub fields: Vec<ComponentField>,
     pub messages: Vec<ComponentMsgVariant>,
     pub handlers: Vec<ComponentHandler>,
+    /// PLAN-111: the Store unit's own `use <module>: <Store>` declarations,
+    /// `(module, symbol)` in source order. A unit that binds this Store also
+    /// binds these (023's ArticleStore handlers read `AuthStore.me.token`
+    /// while the page only imports `article_store`); the consumer follows
+    /// the recorded edges to a closure.
+    pub imports: Vec<(String, String)>,
     pub span: Span,
 }
 
