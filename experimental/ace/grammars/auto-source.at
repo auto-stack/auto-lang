@@ -1904,7 +1904,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             list-nl { age-view-entry() {} }
         }
         age-route-outlet-props(profiles: [age-component, age-package]) {
-            name(of: "age-bare-outlet", field: "tag")
+            r-outlet(field: "tag")
             lparen(same-line: true, cut: true) {}
             list-nl { age-view-entry() {} }
             rparen() {}
@@ -1914,7 +1914,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { name(of: "age-bare-spacer", field: "tag") }
             alt { name(of: "age-bare-divider", field: "tag") }
             alt { name(of: "age-bare-sep", field: "tag") }
-            alt { name(of: "age-bare-outlet", field: "tag") }
+            alt { r-outlet(field: "tag") }
         }
         age-element-labeled-block(profiles: [age-component, age-package]) {
             age-element-tag(field: "tag")
