@@ -106,6 +106,17 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-27 stage: merge | release_scope: **phase**（阶段一：十处适配）| plan_id: PLAN-1146 | plan_revision: r1 | outcome: pass（landed + canonical_verified；计划保持 `executing`，⑩c 另起一轮）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}（保留给后续轮；分支 `plan-1146-dev` 两仓均等于各自 master）
+
+- **prepared**：复审 pass 基线 auto-lang `43f312135` + 规范 `33878c5ef`、auto-ui `7df76e5d`。
+- **landed**：两分支各自再变基到最新 master 后 `git merge --ff-only`，无合并提交。auto-lang master `85d1f54f7` → **`4844f0fca`**（簿记 `043f80305` 在前；6 个提交：4 代码 + 1 测试修正 + 1 规范）；auto-ui master → **`353b099f`**（11 个提交：9 实现 + 1 复审修复 + 1 注释/文档）。主检出既有的无关未提交改动保持不动。
+- **canonical_verified**：`docs/specs/ace-migration/m2-autoui.md` 新增「015 Notes 原样装载的包面适配（PLAN-1146 阶段一，2026-11-27）」，随 `4844f0fca` 在 auto-lang master；主检出文件与提交一致。
+- **落地冒烟（主检出，`--locked --offline`）**：auto-lang `cargo test -p ace-core --test conformance -- plan1146` 2/2；auto-ui `cargo test -p auto-ui-runtime --features ace-bridge --lib -- plan1146 --test-threads=1` 16/16。
+- **未合入的东西**：没有。015 仍不可装载（⑩c），本阶段不改变 `UI-W1-AV` 的未签发状态；`m2-autoui.md` §14 没有新增 015 的 W1 行。
+- **材料**：`plan-artifacts/plan-1146/` 保留（计划在途，含 `review/` 下复审代理的只读探针）；计划整体收尾时删除。
+- **next**：work（⑩c：`tag_input` handler 内 `for tg in .tags` 的 MIR use-after-move，需在 MIR 层定位 move 点；连同 D-1146-01 的用例入口一并考虑）。
+
+
 2026-11-27 stage: review | review_scope: **phase**（已交付的修复切片；计划整体未完，T-02/T-04/T-05 未做，015 未取得回放收据，不构成 final）| reviewer_identity: 独立上下文的只读复审子代理（与实施会话分离；模型/会话 ID 未暴露）；实施会话未自审 | limitations: 未开 GUI、未重放 015、文本改写器的对抗输入为代码推理而非实跑、未单独跑 `ace_package_sfc` 车道与 `cargo t all` | plan_id: PLAN-1146 | plan_revision: r1 | outcome: **pass**（两轮；无 P1）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui} | branch: plan-1146-dev×2 | reviewed_commit: auto-lang `86d8ff897`（第一轮）→ `43f312135`（修复后第二轮）+ 规范沉淀 `33878c5ef`；auto-ui `45322bc3`（第一轮）→ `255d6869`（修复后第二轮）→ `7df76e5d`（纯注释/文档顺序，第二轮之后，测试重跑 127 过）| base_commit: auto-lang `85d1f54f7`、auto-ui `15047c2f`（两分支均先变基到各自 master）| dependency_revisions: auto-down/auto-web 兄弟树 detached，与 round 5 相同 | spec_inputs: `docs/specs/ace-migration/m2-autoui.md`（新增「015 Notes 原样装载的包面适配（PLAN-1146 阶段一）」节）
 
 **范围**：auto-lang 4 个提交 4 个文件（`packages.rs`、`resolve.rs`、新增 `tests/cases/plan1146_store_borrow_push.rs`、`tests/conformance.rs`）；auto-ui 9 个提交 4 个文件（`ace_back_api.rs`、`ace_source_prep.rs`、`ace_widget_packages.rs`、`ace_node_desktop.rs`）。与两仓 master 上的新改动无文件重叠。
