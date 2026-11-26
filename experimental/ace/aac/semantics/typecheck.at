@@ -421,6 +421,21 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
             return current
         }
+        // PLAN-1142 T-05: `x.view` is the explicit shared borrow. It keeps the
+        // receiver's lane; an owned text becomes the borrowed text lane (the
+        // only lane whose borrow has a distinct wire form).
+        if (kind(pg, ast, token) == "r-view") {
+            if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
+            if (current == owned_text_type()) { return text_view_type() }
+            return current
+        }
+        // PLAN-1142 T-05: `x.mut` is the explicit mutable borrow. It keeps the
+        // receiver's lane; the borrow bookkeeping (exclusivity) is verified in
+        // the resource pass, not in the lane.
+        if (kind(pg, ast, token) == "mut") {
+            if (identifier < 0 || kind(pg, ast, identifier) != "ident" || step != next_sibling(links, atom) || next_sibling(links, step) >= 0) { return type_member() }
+            return current
+        }
         let word = child_with_role(pg, ast, links, part, "word")
         if (word >= 0) {
             if (!numeric_type(current) || !numeric_type(cast_target)) { return type_operator() }

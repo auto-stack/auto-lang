@@ -518,6 +518,31 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
             if (shape != owned_text_type() && record_at(records, shape) < 0) { return 0 }
             op = move_value_op()
         } else {
+            let borrowed_step = child_with_kind(pg, ast, links, part, "r-view") >= 0
+            let mutable_step = child_with_kind(pg, ast, links, part, "mut") >= 0
+            if (mutable_step) {
+                // PLAN-1142 T-05: `x.mut` is a mutable borrow with no runtime
+                // step; it keeps the receiver's expression like `.view`.
+                if (value < 0) { return 0 }
+                paged_set(expressions, row, value)
+                step = next_sibling(links, step)
+                continue
+            }
+            if (borrowed_step && shape != owned_text_type()) {
+                // PLAN-1142 T-05: `x.view` on a non-text lane is a shared
+                // borrow with no runtime step — the receiver's own expression
+                // already carries the borrowed value, so the postfix row keeps
+                // that expression and the chain continues with it.
+                if (value < 0) { return 0 }
+                paged_set(expressions, row, value)
+                step = next_sibling(links, step)
+                continue
+            }
+            if (borrowed_step) {
+                // Owned text materializes the borrowed text lane.
+                op = text_to_borrowed_op()
+                shape = text_view_type()
+            } else {
             if (cast_target > 0) {
                 if (cast_target == owned_text_type()) {
                     op = text_to_owned_op()
@@ -541,6 +566,7 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 data = record_field_number(records, shape, field)
                 if (data < 0) { return failed(errors, step, hir_reference_error()) }
                 shape = paged_get(facts, field)
+            }
             }
         }
         append_expression(exprs, expr_pos, step, owner, op, shape, data)
@@ -1450,8 +1476,10 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 empty = body
             }
         } else {
+            // The canonical one-line form separates arms with `;` (the
+            // grammar's `semi` token); it carries no expression of its own.
             let form = kind(pg, ast, arm)
-            if (form != "is" && form != "lbrace" && form != "rbrace" && arm != scrutinee) { return false }
+            if (form != "is" && form != "lbrace" && form != "rbrace" && form != "semi" && arm != scrutinee) { return false }
         }
         arm = next_sibling(links, arm)
     }
