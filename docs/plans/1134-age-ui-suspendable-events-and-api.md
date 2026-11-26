@@ -507,6 +507,15 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 `stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 11 | from: work | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: 8c1aee2c | next: T-03 余项`
 
+### 2026-11-26 r6 · T-04 真窗实测（merged + split）
+
+`stage: work | plan_id: PLAN-1134 | plan_revision: 6 | outcome: partial | next: T-04 余项（20 次采样 / 交互注入）`
+
+- **入口**：`AUTO_UI_ENGINE=ace AUTO_UI_TOOL_BIN=<工作树 auto-ui-tool> auto run -r vm`（025 产品多单元路由 → `load_app` → 受检 AV/Iced 真窗）。
+- **merged**：`[ace-desktop] topology: merged (in-process backend, zero TCP)`；真窗 420 s 存活，`[back-proxy:checked-desktop] REQ GET /api/system/snapshot` **42 次**，无崩溃。证据 `t04/av-merged3.{log,err.log}`。
+- **split**：`[ace-desktop] topology: split (loopback http://127.0.0.1:8391/apps/checked-desktop)`；真窗持续请求受检 back proxy（截至记录时 11 次），即 **真实回环 HTTP** 跑到同一 `route_request` 决策边。证据 `t04/av-split.{log,err.log}`。
+- **未做（具名）**：AC-04 要求的"每模式 20 次门闩期间的真实输入到绘制样本、逐次在门闩释放前呈现"与 `WM_NULL` 探测未执行——本轮只验拓扑与请求真实到达，未做输入注入与延迟采样。故 AC-04 仍为 work 未完成。
+
 ### 2026-11-26 r6 · T-02 切片③～⑤ + T-03 切片⑤～⑥（`.await`、stale、过载、`~T` 客户端、双拓扑）
 
 `stage: work | plan_id: PLAN-1134 | plan_revision: 6 | outcome: pass | next: T-04（真窗 20 采样）/ T-03 余项（浏览器运行、结构化请求）`
