@@ -1,0 +1,2459 @@
+# Borrowing, moves and scoped ownership
+
+## Case: 010-mut-reborrow
+id: "av.parity.1086.mut-reborrow"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { n int }
+fn bump(mut p P) { p.n = p.n + 2 }
+fn main() int { var p = P(40); bump(p.mut); return p.n }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 020-owned-transfer
+id: "av.parity.1086.owned-transfer"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { text Str }
+fn consume(move p P) int { if p.text == "ok" { return 42 }; return 0 }
+fn main() int { let p = P("ok".clone()); return consume(p.move) }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 030-hold-scope
+id: "av.parity.1086.hold-scope"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { v int }
+fn main() int {
+ var p = P(40)
+ let hold p as q { p = P(q.v + 2) }
+ return p.v
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 040-use-after-move
+id: "av.parity.1086.use-after-move"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ let a = List<int>.new()
+ let b = a.move
+ return a.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.use-after-move"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 050-collections-str
+id: "av.parity.1086.collections-str"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn label() Str {
+    return "你".clone() + "好"
+}
+fn main() int {
+    var labels = List<Str>.new()
+    let next = label()
+    labels.push(next.move)
+    let taken = labels.remove(0)
+    if taken.len() != 2 { return 0 }
+    let copied = taken.clone()
+    if copied != "你好".clone() || taken.len() != 2 { return 1 }
+    return 42
+}
+```
+
+### Probe av
+recipe: "ac-av/collections-source-run-v1"
+entry: "d_main"
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 060-owned-argument
+id: "av.parity.1086.owned-argument"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn len(s str) int { return s.len() }
+fn main() int { let s = "你好".clone(); return len(s) + 40 }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+## Case: 070-named-view
+id: "av.parity.1086.named-view"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int { let s = "abc".clone(); let v = s.slice(0,2); return v.len() + 40 }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Probe gen1
+recipe: "ac-aac-gen1/native-run-v1"
+entry: "d_main"
+exit: 42
+
+## Case: 080-borrow-block
+id: "av.parity.1086.borrow-block"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int { var s = "abc".clone(); if true { let v = s.view; if v.len() != 3 { return 0 } }; s = "ok".clone(); return 40 + s.len() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 090-mut-resource
+id: "av.parity.1086.mut-resource"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { s Str }; fn bump(mut p P) { p.s = p.s + "!" }; fn main() int { var p = P("你"); bump(p.mut); return p.s.len() + 40 }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 100-mut-return
+id: "av.parity.1086.mut-return"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { n int; mut fn bump() int { self.n = self.n + 2; return self.n } }; fn main() int { var p = P(19); return p.bump() + p.n }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 110-method-write
+id: "av.parity.1086.method-write"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { n int; mut fn bump() { self.n = self.n + 2 } }; fn main() int { var p = P(40); p.bump(); return p.n }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 120-method-readonly-receiver
+id: "av.parity.1086.method-readonly-receiver"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { n int; mut fn bump() { self.n = self.n + 2 } }; fn main() int { let p = P(40); p.bump(); return p.n }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.immutable-write"
+
+## Case: 130-mut-alias-rejected
+id: "av.parity.1086.mut-alias-rejected"
+tags: ["av-language-parity", "plan-1086"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type P { n int }; fn bump(mut a P, mut b P) { a.n = a.n + 2; b.n = b.n + 2 }; fn main() int { var p = P(40); bump(p.mut, p.mut); return p.n }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.mut-conflict"
+
+## Case: 140-view-basic
+id: "legacy.14_borrow.001_view_basic"
+entry-mode: "program"
+
+### Auto
+path: "view_basic.at"
+```auto
+let s = "hello"
+let v = s.view
+v
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello"
+
+## Case: 150-view-multiple
+id: "legacy.14_borrow.002_view_multiple"
+entry-mode: "program"
+
+### Auto
+path: "view_multiple.at"
+```auto
+let x = 42
+let v1 = x.view
+let v2 = x.view
+v1 + v2
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+84
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 84
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:84
+```
+
+## Case: 160-move-basic
+id: "legacy.14_borrow.004_move_basic"
+entry-mode: "program"
+
+### Auto
+path: "move_basic.at"
+```auto
+let s1 = "hello"
+let s2 = s1.move
+s2
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello"
+
+## Case: 170-view-preserves
+id: "legacy.14_borrow.005_view_preserves"
+entry-mode: "program"
+
+### Auto
+path: "view_preserves.at"
+```auto
+let x = 100
+let v = x.view
+x
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+100
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 100
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:100
+```
+
+## Case: 180-nested-view
+id: "legacy.14_borrow.006_nested_view"
+entry-mode: "program"
+
+### Auto
+path: "nested_view.at"
+```auto
+let x = 21
+let v1 = x.view
+let v2 = v1.view
+v2 + v2
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+42
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 190-borrow-arithmetic
+id: "legacy.14_borrow.007_borrow_arithmetic"
+entry-mode: "program"
+
+### Auto
+path: "borrow_arithmetic.at"
+```auto
+let x = 5
+let y = 6
+let vx = x.view
+let vy = y.view
+vx * vy
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+30
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 30
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:30
+```
+
+## Case: 200-view-in-expr
+id: "legacy.14_borrow.009_view_in_expr"
+entry-mode: "program"
+
+### Auto
+path: "view_in_expr.at"
+```auto
+let x = 10
+let v = x.view
+v + 5
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+15
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 15
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:15
+```
+
+## Case: 210-move-chaining
+id: "legacy.14_borrow.011_move_chaining"
+entry-mode: "program"
+
+### Auto
+path: "move_chaining.at"
+```auto
+let s1 = "first"
+let s2 = s1.move
+s2
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+first
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "first"
+
+## Case: 220-str-sliceview
+id: "legacy.14_borrow.012_str_sliceview"
+entry-mode: "program"
+
+### Auto
+path: "str_sliceview.at"
+```auto
+let s = "hello world"
+let v = s.view
+v
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello world
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello world"
+
+## Case: 230-str-slice-multi
+id: "legacy.14_borrow.013_str_slice_multi"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_multi.at"
+```auto
+let s = "hello"
+let v1 = s.view
+let v2 = s.view
+f"[$v1, $v2]"
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+[hello, hello]
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "[hello, hello]"
+
+## Case: 240-str-slice-nested
+id: "legacy.14_borrow.014_str_slice_nested"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_nested.at"
+```auto
+let s = "hello"
+let v = s.view
+v
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello"
+
+## Case: 250-str-slice-take
+id: "legacy.14_borrow.016_str_slice_take"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_take.at"
+```auto
+let s = "hello"
+let t = s.move
+t
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello"
+
+## Case: 260-str-slice-mixed
+id: "legacy.14_borrow.017_str_slice_mixed"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_mixed.at"
+```auto
+let s = "first"
+let v = s.view
+let t = s.move
+v
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+first
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.mut-conflict"
+
+## Case: 270-str-slice-preserves
+id: "legacy.14_borrow.018_str_slice_preserves"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_preserves.at"
+```auto
+let s = "hello"
+let v = s.view
+s
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello"
+
+## Case: 280-mutfn-int-return
+id: "legacy.99_plan231.006_mutfn_int_return"
+entry-mode: "program"
+
+### Auto
+path: "mutfn_int_return.at"
+```auto
+// Test: mut fn returning int (no Option)
+type Counter {
+    count int
+
+    mut fn next() int {
+        self.count = self.count - 1
+        return self.count
+    }
+}
+
+fn main() {
+    var c = Counter(3)
+    let v1 = c.next()
+    print(f"v1: $v1")
+    let v2 = c.next()
+    print(f"v2: $v2")
+    print("mutfn int return OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+v1: 2
+v2: 1
+mutfn int return OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+v1: 2
+v2: 1
+mutfn int return OK
+```
+
+## Case: 290-mutfn-void-return
+id: "legacy.99_plan231.007_mutfn_void_return"
+entry-mode: "program"
+
+### Auto
+path: "mutfn_void_return.at"
+```auto
+// Test: mut fn returning void (should pass like vmtest-09)
+type Counter {
+    count int
+
+    mut fn increment() void {
+        self.count = self.count + 1
+    }
+
+    fn get_count() int {
+        return self.count
+    }
+}
+
+fn main() {
+    var c = Counter(0)
+    c.increment()
+    c.increment()
+    c.increment()
+    let n = c.get_count()
+    print(f"count: $n")
+    print("mutfn void return OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+count: 3
+mutfn void return OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+count: 3
+mutfn void return OK
+```
+
+## Case: 300-like-vmtest09
+id: "legacy.99_plan231.008_like_vmtest09"
+entry-mode: "program"
+
+### Auto
+path: "like_vmtest09.at"
+```auto
+// Exact copy of vmtest-09-self-field.at
+type Counter {
+    count int
+
+    mut fn increment() void {
+        self.count = self.count + 1
+    }
+
+    fn get_count() int {
+        return self.count
+    }
+}
+
+fn main() {
+    print("=== Self field access test ===")
+    var c = Counter(0)
+    c.increment()
+    c.increment()
+    c.increment()
+    let n = c.get_count()
+    print(f"count: $n")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+=== Self field access test ===
+count: 3
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+=== Self field access test ===
+count: 3
+```
+
+## Case: 310-mutfn-print-direct
+id: "legacy.99_plan231.009_mutfn_print_direct"
+entry-mode: "program"
+
+### Auto
+path: "mutfn_print_direct.at"
+```auto
+// Test: mut fn + direct print after calls (no f-string)
+type Counter {
+    count int
+
+    mut fn increment() void {
+        self.count = self.count + 1
+    }
+}
+
+fn main() {
+    var c = Counter(0)
+    c.increment()
+    c.increment()
+    c.increment()
+    print(c.count)
+    print("mutfn print direct OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+3
+mutfn print direct OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+3
+mutfn print direct OK
+```
+
+## Case: 320-mutfn-int-no-fstr
+id: "legacy.99_plan231.010_mutfn_int_no_fstr"
+entry-mode: "program"
+
+### Auto
+path: "mutfn_int_no_fstr.at"
+```auto
+// Test: mut fn returning int, no f-string
+type Counter {
+    count int
+
+    mut fn next() int {
+        self.count = self.count - 1
+        return self.count
+    }
+}
+
+fn main() {
+    var c = Counter(3)
+    let v1 = c.next()
+    print(v1)
+    let v2 = c.next()
+    print(v2)
+    print("mutfn int no fstr OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+2
+1
+mutfn int no fstr OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+2
+1
+mutfn int no fstr OK
+```
+
+## Case: 330-return-external-view
+id: "av.parity.1086.return-external-view"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn head(s str) str { return s.slice(0,2) }; fn main() int { let s = "abcd".clone(); let v = head(s); return 40 + v.len() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 340-return-local-view
+id: "av.parity.1086.return-local-view"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leak() str { let s = "abcd".clone(); let v = s.view; return v }; fn main() int { return leak().len() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.borrow-escape"
+message-contains: "rooted at this frame"
+
+## Case: 350-borrow-loop
+id: "av.parity.1086.borrow-loop"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int { var s = "ab".clone(); var n = 0; loop { let v = s.view; n = n + v.len(); if n == 2 { continue }; if n == 4 { break } }; s = "ok".clone(); return 36 + n + s.len() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 360-view-in-array
+id: "legacy.14_borrow.008_view_in_array"
+entry-mode: "program"
+
+### Auto
+path: "view_in_array.at"
+```auto
+let x = 10
+let y = 20
+[x.view, y.view]
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+[10, 20]
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "[10, 20]"
+
+## Case: 370-borrow-diff-types
+id: "legacy.14_borrow.010_borrow_diff_types"
+entry-mode: "program"
+
+### Auto
+path: "borrow_diff_types.at"
+```auto
+let x = 42
+let s = "hello"
+[x.view, s.view]
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+[42, "hello"]
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "[42, \"hello\"]"
+
+## Case: 380-field-rw
+id: "legacy.99_idiom2.m01_field_rw"
+entry-mode: "program"
+
+### Auto
+path: "field_rw.at"
+```auto
+// Plan 514 W1-2 探针 m01：方法读字段 / 写字段（&mut 判定）
+// VM 侧绿件；a2r 侧字段写方法须发 &mut self（见 method-emission-spec.md §1）
+type Counter {
+    value int
+    fn get() int { return .value }
+    fn inc() int {
+        .value = .value + 1
+        return .value
+    }
+    fn set_to(n int) {
+        .value = n
+    }
+    static fn new(v int) Counter { return Counter(v) }
+}
+fn main() {
+    var c = Counter.new(10)
+    print(f"get=${c.get()}")
+    print(f"inc=${c.inc()}")
+    print(f"inc=${c.inc()}")
+    c.set_to(99)
+    print(f"after set_to=${c.get()}")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+get=10
+inc=11
+inc=12
+after set_to=99
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+get=10
+inc=11
+inc=12
+after set_to=99
+```
+
+## Case: 390-receiver-forms
+id: "legacy.99_idiom2.m08_receiver_forms"
+entry-mode: "program"
+
+### Auto
+path: "receiver_forms.at"
+```auto
+// Plan 514 W1-2 探针 m08：.field 简写与 self.x 双形态（读位 + 写位交叉）
+type Mixed {
+    a int
+    b int
+    fn short_sum() int { return .a + .b }
+    fn self_sum() int { return self.a + self.b }
+    fn mixed_set(n int) { self.a = n }
+    fn short_set(n int) { .b = n }
+    static fn new(a int, b int) Mixed { return Mixed(a, b) }
+}
+fn main() {
+    let m = Mixed.new(1, 2)
+    print(f"short=${m.short_sum()}")
+    print(f"self=${m.self_sum()}")
+    var n = Mixed.new(10, 20)
+    n.mixed_set(100)
+    n.short_set(200)
+    print(f"after=${n.short_sum()}")
+    print(f"after_self=${n.self_sum()}")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+short=3
+self=3
+after=300
+after_self=300
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+short=3
+self=3
+after=300
+after_self=300
+```
+
+## Case: 400-method-name-set
+id: "legacy.99_idiom2.m09_method_name_set"
+entry-mode: "program"
+
+### Auto
+path: "method_name_set.at"
+```auto
+// Plan 514 W1-2 探针 m09：用户方法名命中内建名（洞 B 复现件）
+// VM 侧绿件（VM 按类型方法表解析 `set`）。
+// a2r 侧在 W1-4 修复前为红：trans/rust.rs "set" => Some("insert") 无接收者
+// 类型检查，`h.set(42)` 被误发射为 `h.insert(...)`（method-emission-spec §3 洞 B）。
+type Holder {
+    v int
+    fn set(n int) { self.v = n }
+    fn get() int { return .v }
+    static fn new(v int) Holder { return Holder(v) }
+}
+fn main() {
+    var h = Holder.new(1)
+    h.set(42)
+    print(f"set_get=${h.get()}")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+set_get=42
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+set_get=42
+```
+
+## Case: 410-str-param
+id: "legacy.08_strings.013_str_param"
+entry-mode: "program"
+
+### Auto
+path: "str_param.at"
+```auto
+let text = "hello"
+let n = text.len
+print(n)
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+5
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+5
+```
+
+## Case: 420-simple-for-option
+id: "legacy.99_plan231.003_simple_for_option"
+entry-mode: "program"
+
+### Auto
+path: "simple_for_option.at"
+```auto
+// Minimal test: mut fn + for loop + Option
+type Counter {
+    count int
+
+    mut fn next() ?int {
+        if self.count > 0 {
+            self.count = self.count - 1
+            return Some(self.count + 1)
+        }
+        return None
+    }
+
+    mut fn drain() int {
+        var total = 0
+        var val = self.next()
+        for val != None {
+            is val {
+                Some(v) -> total = total + v,
+                None -> {}
+            }
+            val = self.next()
+        }
+        return total
+    }
+}
+
+fn main() {
+    var c = Counter(3)
+    let result = c.drain()
+    print(f"total: $result")
+    print("for-option OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+total: 6
+for-option OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+total: 6
+for-option OK
+```
+
+## Case: 430-for-option-no-is
+id: "legacy.99_plan231.004_for_option_no_is"
+entry-mode: "program"
+
+### Auto
+path: "for_option_no_is.at"
+```auto
+// Ultra-minimal: mut fn + for loop + Option comparison, no is matching
+type Counter {
+    count int
+
+    mut fn next() ?int {
+        if self.count > 0 {
+            self.count = self.count - 1
+            return Some(self.count + 1)
+        }
+        return None
+    }
+}
+
+fn main() {
+    var c = Counter(2)
+    var val = c.next()
+    for val != None {
+        print(f"got: $val")
+        val = c.next()
+    }
+    print("done")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+got: 2
+got: 1
+done
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+got: 2
+got: 1
+done
+```
+
+## Case: 440-mutfn-no-loop
+id: "legacy.99_plan231.005_mutfn_no_loop"
+entry-mode: "program"
+
+### Auto
+path: "mutfn_no_loop.at"
+```auto
+// Test: mut fn without for loop
+type Counter {
+    count int
+
+    mut fn next() ?int {
+        if self.count > 0 {
+            self.count = self.count - 1
+            return Some(self.count + 1)
+        }
+        return None
+    }
+}
+
+fn main() {
+    var c = Counter(2)
+    let v1 = c.next()
+    print(f"v1: $v1")
+    let v2 = c.next()
+    print(f"v2: $v2")
+    let v3 = c.next()
+    print(f"v3: $v3")
+    print("mutfn no loop OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+v1: 2
+v2: 1
+v3: None
+mutfn no loop OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+v1: 2
+v2: 1
+v3: None
+mutfn no loop OK
+```
+
+## Case: 450-legacy-15-nested-mutation-015-self-list-push
+id: "legacy.15_nested_mutation.015_self_list_push"
+entry-mode: "program"
+
+### Auto
+path: "self_list_push.at"
+```auto
+// 最简:type 的 self 字段是 List,mut fn 里 push,外部读 len。
+// 模拟 widget/store 的 model { var blocks List<T> } + handler push 场景。
+type Holder {
+    items List<int>
+
+    mut fn add(x int) void {
+        self.items.push(x)
+    }
+
+    fn count() int {
+        return self.items.len()
+    }
+}
+
+fn main() {
+    var h = Holder { items: List<int>.new([]) }
+    h.add(10)
+    h.add(20)
+    h.add(30)
+    print(h.count())
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+3
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+3
+```
+
+## Case: 460-mut-basic
+id: "legacy.14_borrow.003_mut_basic"
+entry-mode: "program"
+
+### Auto
+path: "mut_basic.at"
+```auto
+var s = "hello"
+var m = s.mut
+m.append(" world")
+s
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+hello
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "hello world"
+
+#### stderr
+
+```text
+```
+
+## Case: 470-str-slice-in-array
+id: "legacy.14_borrow.015_str_slice_in_array"
+entry-mode: "program"
+
+### Auto
+path: "str_slice_in_array.at"
+```auto
+let s1 = "hello"
+let s2 = "world"
+[s1.view, s2.view]
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+["hello", "world"]
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "text"
+result: "[\"hello\", \"world\"]"
+
+#### stderr
+
+```text
+```
+
+## Case: 480-nested-mutfn
+id: "legacy.99_plan231.001_nested_mutfn"
+entry-mode: "program"
+
+### Auto
+path: "nested_mutfn.at"
+```auto
+type SseParser {
+    buffer str
+
+    static fn new() SseParser {
+        return SseParser("")
+    }
+
+    mut fn push(chunk str) List<str> {
+        self.buffer = self.buffer + chunk
+        return self.drain_frames()
+    }
+
+    mut fn drain_frames() List<str> {
+        var events = []
+        var frame = self.next_frame()
+        for frame != None {
+            is frame {
+                Some(f) -> events.push(f),
+                None -> {}
+            }
+            frame = self.next_frame()
+        }
+        return events
+    }
+
+    mut fn next_frame() ?str {
+        let pos = self.buffer.find("\n\n")
+        is pos {
+            Some(p) -> {
+                let frame = self.buffer.sub(0, p)
+                self.buffer = self.buffer.slice(p + 2)
+                return Some(frame)
+            },
+            None -> {}
+        }
+        return None
+    }
+}
+
+fn main() {
+    var parser = SseParser.new()
+    let events = parser.push("event: ping\n\n")
+    print(f"events: ${events.len()}")
+    print("SSE parser OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+events: 1
+SSE parser OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+events: 1
+SSE parser OK
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 490-direct-drain
+id: "legacy.99_plan231.002_direct_drain"
+entry-mode: "program"
+
+### Auto
+path: "direct_drain.at"
+```auto
+type SseParser {
+    buffer str
+
+    static fn new() SseParser {
+        return SseParser("")
+    }
+
+    mut fn drain_frames() List<str> {
+        var events = []
+        var frame = self.next_frame()
+        for frame != None {
+            is frame {
+                Some(f) -> events.push(f),
+                None -> {}
+            }
+            frame = self.next_frame()
+        }
+        return events
+    }
+
+    mut fn next_frame() ?str {
+        let pos = self.buffer.find("\n\n")
+        is pos {
+            Some(p) -> {
+                let frame = self.buffer.sub(0, p)
+                self.buffer = self.buffer.slice(p + 2)
+                return Some(frame)
+            },
+            None -> {}
+        }
+        return None
+    }
+}
+
+fn main() {
+    var parser = SseParser.new()
+    parser.buffer = "event: ping\n\n"
+    let events = parser.drain_frames()
+    print(f"events: ${events.len()}")
+    print("direct drain OK")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+events: 1
+direct drain OK
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+events: 1
+direct drain OK
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 500-sub-semantics
+id: "legacy.08_strings.017_sub_semantics.sub_semantics"
+entry-mode: "program"
+
+### Auto
+path: "sub_semantics.at"
+```auto
+// 017_sub_semantics — Plan 583 T6：锁定三方法语义分界（引擎/语料/a2r 三方
+// 一致；str.at 旧 (start,LEN) 注记为残文已修）。
+// .sub/.slice = [start, end) 排他端点；.substr = (start, LEN)。
+print("hello".sub(1, 3))
+print("hello".substr(1, 3))
+print("hello".slice(1, 3))
+print("hello".sub(0, 0))
+print("hello".substr(4, 99))
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+From the frozen `017_sub_semantics.expected.result` bytes (five printed lines;
+the file name says `.result` but the payload is the stdout channel).
+
+```text
+el
+ell
+el
+
+o
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+el
+ell
+el
+
+o
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 510-loop-concat-churn
+id: "legacy.08_strings.018_loop_concat_churn"
+entry-mode: "program"
+
+### Auto
+path: "loop_concat_churn.at"
+```auto
+// Plan 585: 循环内拼接链 + trim + found 累加——字符串池 churn 形态回归。
+// 下游 ash stale-copy 缺陷(Plan 585)在单发路径本就不可见(load_strings pinned
+// 正确);本语料锁定拼接链在该形态下的输出稳定性(每代内容不交叠)。
+var patterns = ["*.tmp", "*.bak", "*.log"]
+var found = ""
+for p in patterns {
+    var r = "res " + p + " \n "
+    if r.trim().len() > 0 { found = found + r.trim() + "|" }
+}
+print(found)
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+res *.tmp|res *.bak|res *.log|
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+res *.tmp|res *.bak|res *.log|
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 520-slice
+id: "legacy.99_slice.001_slice"
+entry-mode: "program"
+
+### Auto
+path: "slice.at"
+```auto
+fn main() {
+    let s = "hello world"
+
+    // Full range
+    let s1 = s[0..5]
+    assert_eq(s1, "hello")
+
+    let s2 = s[6..11]
+    assert_eq(s2, "world")
+
+    // Open-start: [..pos]
+    let s3 = s[..5]
+    assert_eq(s3, "hello")
+
+    // Open-end: [pos..]
+    let s4 = s[6..]
+    assert_eq(s4, "world")
+
+    print("99_slice: all assertions passed")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+99_slice: all assertions passed
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+99_slice: all assertions passed
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 530-legacy-29-list-shims-002-struct-list
+id: "legacy.29_list_shims.002_struct_list"
+entry-mode: "program"
+
+### Auto
+path: "struct_list.at"
+```auto
+// Plan 335: 结构体 List 端到端（push/get/字段访问/pop）。
+// Auto 用 `type` 声明结构体（struct 不是 Auto 关键字）。
+// 依赖 List shim 双查（ListData<Value>）+ type 声明的 .new() 构造。
+type Item { name str }
+fn main() {
+    var items List<Item> = List<Item>.new([])
+    items.push(Item.new("alpha"))
+    items.push(Item.new("beta"))
+    print(items.len())
+    print(items.get(0).name)
+    print(items.get(1).name)
+    let popped = items.pop()
+    print(popped.name)
+    print(items.len())
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+2
+alpha
+beta
+beta
+1
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+2
+alpha
+beta
+beta
+1
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 540-struct-in-array
+id: "legacy.10_types.036_struct_in_array"
+entry-mode: "program"
+
+### Auto
+path: "struct_in_array.at"
+```auto
+type Note { id int; title str }
+
+fn main() {
+    let notes = [
+        Note { id: 0, title: "Welcome" },
+        Note { id: 1, title: "Shopping" },
+    ]
+    let n = notes[0]
+    if n.title == "Welcome" {
+        print("array field ok")
+    }
+    let second = notes[1]
+    if second.id == 1 {
+        print("second id ok")
+    }
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+array field ok
+second id ok
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+array field ok
+second id ok
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 550-heaprc-string-pool
+id: "legacy.08_strings.016_heaprc_string_pool"
+entry-mode: "program"
+
+### Auto
+path: "heaprc_string_pool.at"
+```auto
+var total = 0
+for i in 0..2000 {
+    let lines = "alpha: one two|beta: three four|gamma: five six".split("|")
+    for line in lines {
+        let t = line.trim()
+        let ci = t.find(":")
+        if ci > 0 {
+            total = total + t.sub(ci + 1, t.len()).trim().len()
+        }
+    }
+}
+total
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+50000
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 50000
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:50000
+```
+
+## Case: 560-empty-record-pop
+id: "av.parity.1086.empty-record-pop"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Item { name str }
+fn main() {
+    var xs = List<Item>.new([])
+    let value = xs.pop()
+    print(value.name)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "av.trap.list-index"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 570-copy-independent
+id: "av.parity.1086.copy-independent"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Item { name str }
+fn main() {
+    var xs = [Item("before")]
+    let value = xs[0]
+    xs.set(0, Item("after"))
+    print(value.name)
+    print(xs.get(0).name)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+before
+after
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 580-explicit-owned-record
+id: "av.parity.1086.explicit-owned-record"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Item { name Str }
+fn main() {
+    let xs = [Item("hello")]
+    let view0 = xs[0]
+    print(view0.name)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.view-escape"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 590-mutable-legacy-record
+id: "av.parity.1086.mutable-legacy-record"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Item { name str }
+fn main() {
+    var xs = [Item("hello")]
+    var view0 = xs[0]
+    print(view0.name)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.view-escape"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 600-unicode-find-slice
+id: "av.parity.1086.unicode-find-slice"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let text = "x河道😀z".slice(1, 5)
+    return __ace_text_find(text, "😀", 1)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 2
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:2
+```
+
+## Case: 610-trim-and-empty-split
+id: "av.parity.1086.trim-and-empty-split"
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() {
+    let text = " \t河道😀\r\n ".trim()
+    print(text)
+    let xs = "a|||b|".split("|")
+    print(xs.len())
+    print(xs.get(4).len())
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+河道😀
+5
+0
+```
+
+#### stderr
+
+```text
+```

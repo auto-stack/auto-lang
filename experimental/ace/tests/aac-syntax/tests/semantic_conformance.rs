@@ -269,8 +269,8 @@ fn binds_variant_payloads_in_their_own_arm() {
         format!("ERROR bind.unresolved 0 {site}..{}\n", site + 6)
     );
     let corpus =
-        include_str!("../../../../../crates/auto-lang/test/cases/language/types/variants.case.ad");
-    let named = canonical_source(corpus, "named-enum-payload");
+        include_str!("../../../../../crates/auto-lang/test/cases/language/08_types/variants.case.ad");
+    let named = canonical_source(corpus, "010-named-enum-payload");
     let reordered = named.replace("code: 42, text: \"ok\"", "text: \"ok\", code: 42");
     let report = type_report(&reordered);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
@@ -299,17 +299,17 @@ fn binds_variant_payloads_in_their_own_arm() {
 #[test]
 fn distinguishes_fallthrough_statements_from_match_expressions() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/patterns/nested-match.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/09_patterns/nested-match.case.ad"
     );
     let case = |title: &str| canonical_source(corpus, title);
-    for title in ["statement-fallthrough", "guard-arm", "or-arm"] {
+    for title in ["115-statement-fallthrough", "075-guard-arm", "095-or-arm"] {
         let report = type_report(case(title));
         assert!(
             report.starts_with("aac.type-report/1\n"),
             "{title}: {report}"
         );
     }
-    let nested = case("nested-result-option");
+    let nested = case("035-nested-result-option");
     let report = type_report(nested);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
     let type_rows: Vec<Vec<_>> = report
@@ -339,7 +339,7 @@ fn distinguishes_fallthrough_statements_from_match_expressions() {
             "{expression}: {report}"
         );
     }
-    let invalid = case("nonexhaustive-expr-rejects");
+    let invalid = case("105-nonexhaustive-expr-rejects");
     let start = invalid.find("is 1").unwrap();
     let stop = start + "is 1 { 1 -> 40 }".len();
     assert_eq!(
@@ -533,7 +533,7 @@ fn resolves_a_reexport_to_its_own_package_namespace() {
 #[test]
 fn verifies_the_autodown_cross_package_reexport() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/modules/imports-globals.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
     let section = corpus
         .split_once("## Case: dependency-reexport-alias")
@@ -569,7 +569,7 @@ fn verifies_the_autodown_cross_package_reexport() {
 #[test]
 fn reports_exact_global_layout_and_accesses_from_autodown_source() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/modules/imports-globals.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
     let section = corpus.split_once("## Case: module-global-once").unwrap().1;
     let case = section.split_once("## Case:").unwrap().0;
@@ -832,9 +832,9 @@ fn binds_methods_through_their_receiver_and_maps_formals() {
         format!("ERROR type.argument 0 {start}..{}\n", start + 1)
     );
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/calls/binding-pipeline.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/05_calls/binding-pipeline.case.ad"
     );
-    let pipe = canonical_source(corpus, "pipe-method-and-field");
+    let pipe = canonical_source(corpus, "010-pipe-method-and-field");
     let pipe_report = type_report(pipe);
     assert!(
         pipe_report.starts_with("aac.type-report/1\n"),
@@ -961,9 +961,9 @@ fn rechecks_descriptor_shape_references_and_mapped_types() {
 #[test]
 fn checks_integer_width_and_radix_before_type_publication() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/numbers/literals-conversions.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/03_numbers/literals-conversions.case.ad"
     );
-    for title in ["wide-exact", "mixed-width-explicit", "overflow-is-not-wrap"] {
+    for title in ["010-wide-exact", "020-mixed-width-explicit", "030-overflow-is-not-wrap"] {
         let report = type_report(canonical_source(corpus, title));
         assert!(
             report.starts_with("aac.type-report/1\n"),
@@ -1728,7 +1728,7 @@ fn builds_a_list_of_nested_futures_and_rejects_distinct_payloads() {
 #[test]
 fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
     let document = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/calls/binding-pipeline.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/05_calls/binding-pipeline.case.ad"
     );
     let section = document.split_once("## Case: untyped-old-form").unwrap().1;
     let source = section
@@ -1748,7 +1748,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
         type_report(bad),
         format!("ERROR type.argument 0 {start}..{}\n", start + 5)
     );
-    let complete = canonical_source(document, "forward-decl");
+    let complete = canonical_source(document, "130-forward-decl");
     let report = type_report(complete);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
     let body = report
@@ -1759,7 +1759,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
         .nth(1)
         .unwrap();
     assert!(report.contains(&format!("USE {body} test 0 ")), "{report}");
-    let missing = canonical_source(document, "prototype-no-body");
+    let missing = canonical_source(document, "220-prototype-no-body");
     let prototype = "fn test() int;";
     let start = missing.find(prototype).unwrap();
     assert_eq!(

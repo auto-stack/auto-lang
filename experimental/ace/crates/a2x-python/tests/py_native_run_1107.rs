@@ -122,7 +122,7 @@ fn emit_fileset_for_path(dir: &PathBuf, src: &str, path: &str) -> Vec<String> {
 fn shared_error_source(case_id: &str) -> &'static str {
     let document = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../crates/auto-lang/test/cases/language/script/python-context.case.ad"
+        "/../../../../crates/auto-lang/test/cases/language/20_script/python-context.case.ad"
     ));
     let heading = format!("## Case: {case_id}\n");
     document
@@ -177,12 +177,12 @@ fn check_shared_python_error(case_id: &str, expected_start: u64, caught: bool) {
 
 #[test]
 fn p1110_native_caught_error_observes_actual_type_and_span() {
-    check_shared_python_error("python-error-catch", 51, true);
+    check_shared_python_error("020-python-error-catch", 51, true);
 }
 
 #[test]
 fn p1110_native_uncaught_error_observes_actual_type_and_span() {
-    check_shared_python_error("python-error-uncaught", 45, false);
+    check_shared_python_error("030-python-error-uncaught", 45, false);
 }
 
 #[test]

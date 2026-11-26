@@ -14,7 +14,7 @@ use super::py_prepared::py_session;
 
 const PYTHON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-operators.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-operators.case.ad"
 ));
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -43,7 +43,7 @@ fn run_language(source: &str) -> Result<ace_abi::py_session::PyRun, String> {
     session.run_language_with(source, &limits)
 }
 
-const PYTHON_CASES: [&str; 2] = ["gradient", "python-object-on-the-right"];
+const PYTHON_CASES: [&str; 2] = ["390-gradient", "400-python-object-on-the-right"];
 
 /// A corpus cannot grow a case that this file does not run.
 #[test]
@@ -60,7 +60,7 @@ fn p1136_corpus_lists_every_case_in_file_order() {
 /// and both gradients — PyTorch's own numbers, through the shared binding.
 #[test]
 fn p1136_av_python_gradient() {
-    let (source, av) = corpus_case("gradient");
+    let (source, av) = corpus_case("390-gradient");
     let run = run_language(source).unwrap_or_else(|e| panic!("{e}"));
     assert!(run.success_i32().is_some(), "{:?}", run.outcome);
     assert_eq!(
@@ -75,7 +75,7 @@ fn p1136_av_python_gradient() {
 /// prints `3`.
 #[test]
 fn p1136_av_python_object_on_the_right() {
-    let (source, av) = corpus_case("python-object-on-the-right");
+    let (source, av) = corpus_case("400-python-object-on-the-right");
     assert!(
         source.contains("var r = 1.0 + x1"),
         "the PLAN-1136 rejection input is kept verbatim"

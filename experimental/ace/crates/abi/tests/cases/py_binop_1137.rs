@@ -31,7 +31,7 @@ use ace_abi::py_session::{PyRun, PySession};
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad"
 ));
 /// The deterministic dispatch module `pyops_1137.py`.
 const FIXTURES: &str = concat!(
@@ -41,25 +41,25 @@ const FIXTURES: &str = concat!(
 
 /// Every case of the corpus, in file order.
 const EVERY_CASE: [&str; 19] = [
-    "torch-both-sides",
-    "torch-runtime-left-values",
-    "unrelated-forward",
-    "reflect-after-refusal",
-    "subclass-reflected",
-    "subclass-reflected-refuses",
-    "same-type-refuses",
-    "both-refuse",
-    "method-raises",
-    "uncaught-type-error",
-    "uncaught-method-raise",
-    "nested-left-fails-first",
-    "left-failure-skips-right",
-    "evaluation-order-sub",
-    "evaluation-order-div",
-    "runtime-left-values",
-    "shifted-positions",
-    "method-raises-with-reflected",
-    "text-left-operand",
+    "520-torch-both-sides",
+    "530-torch-runtime-left-values",
+    "540-unrelated-forward",
+    "550-reflect-after-refusal",
+    "560-subclass-reflected",
+    "570-subclass-reflected-refuses",
+    "580-same-type-refuses",
+    "590-both-refuse",
+    "600-method-raises",
+    "610-uncaught-type-error",
+    "620-uncaught-method-raise",
+    "630-nested-left-fails-first",
+    "640-left-failure-skips-right",
+    "650-evaluation-order-sub",
+    "660-evaluation-order-div",
+    "670-runtime-left-values",
+    "680-shifted-positions",
+    "690-method-raises-with-reflected",
+    "700-text-left-operand",
 ];
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -154,7 +154,7 @@ fn p1137_corpus_lists_every_case_in_file_order() {
 #[test]
 fn p1137_av_torch_cases_match_the_oracle() {
     let mut session = py_session();
-    for name in ["torch-both-sides", "torch-runtime-left-values"] {
+    for name in ["520-torch-both-sides", "530-torch-runtime-left-values"] {
         let (source, probe) = corpus_case(name);
         let run = run_language(&mut session, source).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(run.success_i32().is_some(), "{name}: {:?}", run.outcome);
@@ -172,18 +172,18 @@ fn p1137_av_torch_cases_match_the_oracle() {
 fn p1137_av_dispatch_cases_match_the_oracle() {
     let mut session = dispatch_session();
     for name in [
-        "unrelated-forward",
-        "reflect-after-refusal",
-        "subclass-reflected",
-        "subclass-reflected-refuses",
-        "same-type-refuses",
-        "both-refuse",
-        "method-raises",
-        "left-failure-skips-right",
-        "evaluation-order-sub",
-        "evaluation-order-div",
-        "runtime-left-values",
-        "text-left-operand",
+        "540-unrelated-forward",
+        "550-reflect-after-refusal",
+        "560-subclass-reflected",
+        "570-subclass-reflected-refuses",
+        "580-same-type-refuses",
+        "590-both-refuse",
+        "600-method-raises",
+        "640-left-failure-skips-right",
+        "650-evaluation-order-sub",
+        "660-evaluation-order-div",
+        "670-runtime-left-values",
+        "700-text-left-operand",
     ] {
         let (source, probe) = corpus_case(name);
         assert!(
@@ -206,11 +206,11 @@ fn p1137_av_dispatch_cases_match_the_oracle() {
 fn p1137_av_caught_errors_are_handled_once() {
     let mut session = dispatch_session();
     for (name, class) in [
-        ("same-type-refuses", 3),
-        ("both-refuse", 3),
-        ("method-raises", 5),
-        ("left-failure-skips-right", 3),
-        ("method-raises-with-reflected", 5),
+        ("580-same-type-refuses", 3),
+        ("590-both-refuse", 3),
+        ("600-method-raises", 5),
+        ("640-left-failure-skips-right", 3),
+        ("690-method-raises-with-reflected", 5),
     ] {
         let (source, probe) = corpus_case(name);
         let run = run_language(&mut session, source).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -235,15 +235,15 @@ fn p1137_av_caught_errors_are_handled_once() {
 fn p1137_av_uncaught_errors_name_class_and_span() {
     let mut session = dispatch_session();
     for (name, class, python_class, fails) in [
-        ("uncaught-type-error", 3u8, "TypeError", "a - b"),
-        ("uncaught-method-raise", 5, "ValueError", "a - b"),
+        ("610-uncaught-type-error", 3u8, "TypeError", "a - b"),
+        ("620-uncaught-method-raise", 5, "ValueError", "a - b"),
         (
-            "nested-left-fails-first",
+            "630-nested-left-fails-first",
             3,
             "TypeError",
             "Same(5) - Same(7)",
         ),
-        ("shifted-positions", 3, "TypeError", "a - b"),
+        ("680-shifted-positions", 3, "TypeError", "a - b"),
     ] {
         let (source, probe) = corpus_case(name);
         let run = run_language(&mut session, source).unwrap_or_else(|e| panic!("{name}: {e}"));

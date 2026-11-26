@@ -1084,21 +1084,21 @@ macro_rules! shared_corpus_case {
     };
 }
 
-shared_corpus_case!(aac1046_corpus_basics, "basics/expressions.case.ad", "baseline-value");
-shared_corpus_case!(aac1046_corpus_calls, "calls/binding-pipeline.case.ad", "pipe-method-and-field");
-shared_corpus_case!(aac1046_corpus_collections, "collections/list-places.case.ad", "bracket-read-write");
-shared_corpus_case!(aac1046_corpus_functions, "functions/references-closures.case.ad", "named-function-value");
-shared_corpus_case!(aac1046_corpus_numbers, "numbers/literals-conversions.case.ad", "wide-exact");
-shared_corpus_case!(aac1046_corpus_patterns, "patterns/nested-match.case.ad", "nested-result-option");
-shared_corpus_case!(aac1046_corpus_types, "types/variants.case.ad", "named-enum-payload");
+shared_corpus_case!(aac1046_corpus_basics, "02_basics/expressions.case.ad", "010-baseline-value");
+shared_corpus_case!(aac1046_corpus_calls, "05_calls/binding-pipeline.case.ad", "010-pipe-method-and-field");
+shared_corpus_case!(aac1046_corpus_collections, "07_collections/list-places.case.ad", "010-bracket-read-write");
+shared_corpus_case!(aac1046_corpus_functions, "06_functions/references-closures.case.ad", "010-named-function-value");
+shared_corpus_case!(aac1046_corpus_numbers, "03_numbers/literals-conversions.case.ad", "010-wide-exact");
+shared_corpus_case!(aac1046_corpus_patterns, "09_patterns/nested-match.case.ad", "035-nested-result-option");
+shared_corpus_case!(aac1046_corpus_types, "08_types/variants.case.ad", "010-named-enum-payload");
 
 #[test]
 fn aac1046_corpus_text() {
     use ace_core::source::{fstr::desugar_fstrings, parse_program_with, SourceProfile};
 
     let source = corpus_source(
-        include_str!("../../../../../crates/auto-lang/test/cases/language/text/interpolation-unicode.case.ad"),
-        "text-nul-and-format",
+        include_str!("../../../../../crates/auto-lang/test/cases/language/04_text/interpolation-unicode.case.ad"),
+        "010-text-nul-and-format",
     );
     let truncated = &source[..source.rfind('}').unwrap()];
     assert!(parse_program_with(source, SourceProfile::Auto).is_ok());

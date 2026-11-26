@@ -19,12 +19,12 @@ use serde_json::Value;
 /// Embedded, so any edit to the corpus rebuilds and re-judges these tests.
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-libraries.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-libraries.case.ad"
 ));
 
-const POSITIVE: &str = "numpy-json";
-const SHAPE_ERROR: &str = "numpy-shape-error-caught";
-const DECODE_ERROR: &str = "json-decode-error-uncaught";
+const POSITIVE: &str = "150-numpy-json";
+const SHAPE_ERROR: &str = "160-numpy-shape-error-caught";
+const DECODE_ERROR: &str = "170-json-decode-error-uncaught";
 
 /// The sha256 of each case's `### Auto` bytes (the acceptance contract's
 /// source fingerprint; a drifted source must be re-pinned deliberately).

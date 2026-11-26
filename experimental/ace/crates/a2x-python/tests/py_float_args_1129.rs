@@ -16,7 +16,7 @@ use ace_foreign_contract::resource::RESOURCE_CAP;
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-float-args.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-float-args.case.ad"
 ));
 const REFERENCE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -123,7 +123,7 @@ fn check_reference(name: &str, hash: &str, failing: Option<&str>) {
 #[test]
 fn native_python_runtime_values() {
     check_reference(
-        "runtime-values",
+        "250-runtime-values",
         "a97e276e7c8645f1a924371ee7070dd06f2bc27ff7c56ebd90bbe14627b79fde",
         None,
     );
@@ -132,7 +132,7 @@ fn native_python_runtime_values() {
 #[test]
 fn native_python_types_and_text() {
     check_reference(
-        "types-and-text",
+        "260-types-and-text",
         "534b96da737e6ae578e3c1d2cc5688e449126d539634658340dbcc2ef834c8ba",
         None,
     );
@@ -141,7 +141,7 @@ fn native_python_types_and_text() {
 #[test]
 fn native_python_order_and_once() {
     check_reference(
-        "order-and-once",
+        "270-order-and-once",
         "7f0a8020acfbabcda2b993233c3142a0695fcf6281dba7158cead614232b3135",
         Some("sqrt(mark(\"neg\", -4.0f))"),
     );
@@ -150,7 +150,7 @@ fn native_python_order_and_once() {
 #[test]
 fn native_python_rounds_first() {
     check_reference(
-        "rounds-first",
+        "280-rounds-first",
         "6f00d482e1a5fbc2ad0412082e30a6f5cabc46500e84a61884a11eb8e78bafae",
         None,
     );
@@ -159,7 +159,7 @@ fn native_python_rounds_first() {
 #[test]
 fn native_python_boundaries() {
     check_reference(
-        "boundaries",
+        "290-boundaries",
         "98a57e11f6c743c47bfbecbea9f8f637d42cda8d2a76457fd066971cca710b0f",
         None,
     );
@@ -171,7 +171,7 @@ fn native_python_boundaries() {
 #[test]
 fn native_python_signed_zero_f32() {
     check_reference(
-        "signed-zero-f32",
+        "300-signed-zero-f32",
         "e8ebe7ac2b853da647f58b401ec438cb4a79b32ceb889bf341339e9b9ecec0f2",
         None,
     );
@@ -182,7 +182,7 @@ fn native_python_signed_zero_f32() {
 #[test]
 fn native_python_binop_float() {
     check_reference(
-        "binop-float",
+        "310-binop-float",
         "7a409039a9ef397867984c17632a236a17e594643951975b4c1cf95efd01aa81",
         None,
     );
@@ -196,7 +196,7 @@ fn native_python_binop_float() {
 #[test]
 fn native_python_negated_operands() {
     check_reference(
-        "negated-operands",
+        "320-negated-operands",
         "651e5093f7e22e09807c9f8f6e3dc9a5dfb8b46589143278c922593d5530b099",
         Some("sqrt(-seed)"),
     );
@@ -205,7 +205,7 @@ fn native_python_negated_operands() {
 #[test]
 fn native_python_containers_and_binop() {
     check_reference(
-        "containers-and-binop",
+        "330-containers-and-binop",
         "09b166f2ad8d29f385083e40334ce1ef366a91ce9c049f4ab89bbab0a41ca79f",
         None,
     );
@@ -217,7 +217,7 @@ fn native_python_containers_and_binop() {
 #[test]
 fn native_python_torch_computed_learning_rate() {
     check_reference(
-        "torch-lr-computed",
+        "340-torch-lr-computed",
         "8362f511ee12b30953182f5f0f73a74d59a4ecf40d4496d588dd8423c1c550a4",
         None,
     );
@@ -226,7 +226,7 @@ fn native_python_torch_computed_learning_rate() {
 #[test]
 fn native_python_sqrt_runtime_negative() {
     check_reference(
-        "sqrt-runtime-negative",
+        "350-sqrt-runtime-negative",
         "6927153424ed25121ebe7f477db0c067031093b8c000230b8d32067e1531477c",
         Some("sqrt(value)"),
     );
@@ -235,7 +235,7 @@ fn native_python_sqrt_runtime_negative() {
 #[test]
 fn native_python_sqrt_uncaught() {
     check_reference(
-        "sqrt-uncaught",
+        "360-sqrt-uncaught",
         "11baf93c6fecaa497a2477ccc233f1dad6bd3412536dd0619b57a09bfceba1cc",
         Some("sqrt(value)"),
     );
@@ -244,7 +244,7 @@ fn native_python_sqrt_uncaught() {
 #[test]
 fn native_python_sqrt_nested_fails_first() {
     check_reference(
-        "sqrt-nested-first",
+        "370-sqrt-nested-first",
         "c7e365534a0dc59fd23e209ca656ebda1ceed4ee2b2673302e7713fca175599d",
         Some("sqrt(negate(4.0f))"),
     );
@@ -255,7 +255,7 @@ fn native_python_sqrt_nested_fails_first() {
 #[test]
 fn native_python_sqrt_nested_shifted() {
     check_reference(
-        "sqrt-nested-shifted",
+        "380-sqrt-nested-shifted",
         "37f0eb8b8a65071d79b25b95c8aac79aca846a5c81170df78163b16fd1d503e4",
         Some("sqrt(negate(4.0f))"),
     );
@@ -372,7 +372,7 @@ fn variable(arg: &str) -> &str {
 #[test]
 fn generated_python_passes_the_runtime_value_and_never_a_remembered_literal() {
     let dir = scratch("values");
-    let (source, av, _) = case_of("runtime-values");
+    let (source, av, _) = case_of("250-runtime-values");
     emit(&dir, source);
     let generated = std::fs::read_to_string(dir.join("generated.py")).unwrap();
 
@@ -442,7 +442,7 @@ fn generated_python_passes_the_runtime_value_and_never_a_remembered_literal() {
     // happens, and so is each following f32 multiply; the f64 division
     // `(0.1d / 3.0d) * 3.0d` takes no rounding at all
     let dir = scratch("division");
-    let (source, av, _) = case_of("rounds-first");
+    let (source, av, _) = case_of("280-rounds-first");
     emit(&dir, source);
     let generated = std::fs::read_to_string(dir.join("generated.py")).unwrap();
     let third = "a2x_f32_round(a2x_fdiv(a2x_f32_bits(1065353216), a2x_f32_bits(1077936128)))";
@@ -470,7 +470,7 @@ fn generated_python_passes_the_runtime_value_and_never_a_remembered_literal() {
 #[test]
 fn generated_python_hands_python_the_text_value() {
     let dir = scratch("text");
-    let (source, av, _) = case_of("types-and-text");
+    let (source, av, _) = case_of("260-types-and-text");
     emit(&dir, source);
     let generated = std::fs::read_to_string(dir.join("generated.py")).unwrap();
     // a text the program computed is an Auto value: it crosses through the
@@ -523,7 +523,7 @@ fn negation_depth(generated: &str, arg: &str) -> usize {
 #[test]
 fn generated_python_negates_an_argument_wrapped_in_unary_minus() {
     let dir = scratch("negated");
-    let (source, av, _) = case_of("negated-operands");
+    let (source, av, _) = case_of("320-negated-operands");
     emit(&dir, source);
     let generated = std::fs::read_to_string(dir.join("generated.py")).unwrap();
 

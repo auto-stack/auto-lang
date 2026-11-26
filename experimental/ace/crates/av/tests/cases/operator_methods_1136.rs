@@ -14,7 +14,7 @@ use serde_json::{json, Value as Json};
 
 const OPERATORS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/types/operator-methods.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/08_types/operator-methods.case.ad"
 ));
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -131,55 +131,55 @@ fn refused(name: &str) -> Json {
 
 #[test]
 fn p1136_av_tensor_forward() {
-    let step = runs("tensor-forward");
+    let step = runs("360-tensor-forward");
     assert_eq!(step["value"], 0);
 }
 
 /// The integer `Tensor` — the source the A2PY lane runs as well.
 #[test]
 fn p1136_av_int_tensor_forward() {
-    let step = runs("int-tensor-forward");
+    let step = runs("330-int-tensor-forward");
     assert_eq!(step["value"], 0);
 }
 
 #[test]
 fn p1136_av_order_and_once() {
-    runs("order-and-once");
+    runs("350-order-and-once");
 }
 
 #[test]
 fn p1136_av_operand_without_a_slot() {
-    refused("operand-without-a-slot");
+    refused("370-operand-without-a-slot");
 }
 
 #[test]
 fn p1136_av_operator_not_declared() {
-    refused("operator-not-declared");
+    refused("380-operator-not-declared");
 }
 
 #[test]
 fn p1136_av_no_extension_on_a_builtin_left_operand() {
-    refused("no-extension-on-a-builtin-left-operand");
+    refused("390-no-extension-on-a-builtin-left-operand");
 }
 
 #[test]
 fn p1136_av_dot_call() {
-    refused("dot-call-of-an-operator-method");
+    refused("400-dot-call-of-an-operator-method");
 }
 
 #[test]
 fn p1136_av_declared_in_the_type_body() {
-    refused("declared-in-the-type-body");
+    refused("410-declared-in-the-type-body");
 }
 
 #[test]
 fn p1136_av_declared_on_a_builtin() {
-    refused("declared-on-a-builtin");
+    refused("420-declared-on-a-builtin");
 }
 
 #[test]
 fn p1136_av_two_definitions_of_one_slot() {
-    refused("two-definitions-of-one-slot");
+    refused("430-two-definitions-of-one-slot");
 }
 
 /// V-03: the slots visible to `main` live in a library module. Editing them
@@ -276,6 +276,6 @@ fn p1136_av_library_slot_edits_rebind_like_a_cold_compile() {
 /// The integer `Tensor` under the `.at` path the A2R native run uses.
 #[test]
 fn p1136_av_int_tensor_native() {
-    let step = runs("int-tensor-native");
+    let step = runs("340-int-tensor-native");
     assert_eq!(step["value"], 0);
 }

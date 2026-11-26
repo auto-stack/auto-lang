@@ -198,7 +198,7 @@ PLAN-1129 未改这一出站合同）。
    `json.JSONDecodeError` 不在类表内，归 10（other），不按 `ValueError` 子类归 5。未捕获时是
    `lang.error` 终态，不发布部分输出，`source_span` 是失败调用表达式的原源字节范围。缺
    NumPy 时 `py_import` 抛 `ModuleNotFoundError`（类 1），同样不跳过。
-5. **证据**：`crates/auto-lang/test/cases/language/script/python-libraries.case.ad` 的 3 条 AV
+5. **证据**：`crates/auto-lang/test/cases/language/20_script/python-libraries.case.ad` 的 3 条 AV
    检查，由 `case-av-language-parity` 运行（Windows x64 / CPython 3.14.2 / NumPy 2.5.1）。
 
 来源：[PLAN-1126](../../plans/archive/1126-ace-python-numpy-json-parity.md)。
@@ -275,7 +275,7 @@ AV 传规范静默 NaN（`0x7FF8000000000000`、`0x7FC00000`），不主张 payl
 未带 `use.py` 的程序不注入浮点 helper，不产生 `/2` 帧。A2PY 不在此列：它的逐步 f32 舍入与
 运行时身份变化不以 `use.py` 为条件，见 [A2X 规范](../auto-a2x/python-ecosystem-integration.md)。
 
-**证据**。语料 `crates/auto-lang/test/cases/language/script/python-float-args.case.ad`（十四个
+**证据**。语料 `crates/auto-lang/test/cases/language/20_script/python-float-args.case.ad`（十四个
 Case，含取负实参），参考见
 [原生参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1129/README.md)；
 `ace-abi` 的 `py_float_1129` 覆盖 typed 帧的精确值、非规范 payload（`f` 的高位、前导零）在三个
@@ -299,7 +299,7 @@ Case，含取负实参），参考见
 - `use.py` 可以与 Auto List 的 `map`、`filter`、`find`、`any` 和 `all` 同用。
   回调参数按 List 元素类型绑定，并遵从该方法的返回类型和短路规则。
 
-共享正例和绑定拒绝见 [混合程序用例](../../../crates/auto-lang/test/cases/language/script/python-mixed.case.ad)。
+共享正例和绑定拒绝见 [混合程序用例](../../../crates/auto-lang/test/cases/language/20_script/python-mixed.case.ad)。
 
 ## 反向算术与双端分派（PLAN-1137）
 
@@ -349,7 +349,7 @@ Auto 标量在左侧没有 Python 正向方法，解释器直接调右对象的�
 AV 的内嵌解释器是宿主基础设施，可能已被更早的会话初始化，所以 lane 测试不依赖启动环境
 变量，而是在同一会话上先运行一条 `use.py sys: path` 程序把夹具目录追加到 `sys.path`。
 
-**证据**。语料 `crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad`
+**证据**。语料 `crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad`
 （十九个 Case），参考见
 [夹具与参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1137/README.md)。
 `ace-abi` 的 `py_binop_1137` 经普通语言入口覆盖 torch 双侧与运行时左值、分派矩阵、已捕获与

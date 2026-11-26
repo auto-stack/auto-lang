@@ -622,7 +622,7 @@ fn p1129_t02_typed_frames_carry_exact_floats_and_text_stays_text() {
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-float-args.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-float-args.case.ad"
 ));
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -633,20 +633,20 @@ fn fence<'a>(section: &'a str, language: &str) -> &'a str {
 
 /// Every case of the corpus, in file order.
 const CORPUS_CASES: [&str; 14] = [
-    "runtime-values",
-    "types-and-text",
-    "order-and-once",
-    "rounds-first",
-    "boundaries",
-    "signed-zero-f32",
-    "binop-float",
-    "negated-operands",
-    "containers-and-binop",
-    "torch-lr-computed",
-    "sqrt-runtime-negative",
-    "sqrt-uncaught",
-    "sqrt-nested-first",
-    "sqrt-nested-shifted",
+    "250-runtime-values",
+    "260-types-and-text",
+    "270-order-and-once",
+    "280-rounds-first",
+    "290-boundaries",
+    "300-signed-zero-f32",
+    "310-binop-float",
+    "320-negated-operands",
+    "330-containers-and-binop",
+    "340-torch-lr-computed",
+    "350-sqrt-runtime-negative",
+    "360-sqrt-uncaught",
+    "370-sqrt-nested-first",
+    "380-sqrt-nested-shifted",
 ];
 
 /// One case's author source and its whole AV probe section.
@@ -734,72 +734,72 @@ fn p1129_corpus_lists_every_case_in_file_order() {
 
 #[test]
 fn p1129_corpus_av_runtime_values() {
-    assert!(corpus_case_on_av("runtime-values"));
+    assert!(corpus_case_on_av("250-runtime-values"));
 }
 
 #[test]
 fn p1129_corpus_av_types_and_text() {
-    assert!(corpus_case_on_av("types-and-text"));
+    assert!(corpus_case_on_av("260-types-and-text"));
 }
 
 #[test]
 fn p1129_corpus_av_order_and_once() {
-    assert!(corpus_case_on_av("order-and-once"));
+    assert!(corpus_case_on_av("270-order-and-once"));
 }
 
 #[test]
 fn p1129_corpus_av_rounds_first() {
-    assert!(corpus_case_on_av("rounds-first"));
+    assert!(corpus_case_on_av("280-rounds-first"));
 }
 
 #[test]
 fn p1129_corpus_av_boundaries() {
-    assert!(corpus_case_on_av("boundaries"));
+    assert!(corpus_case_on_av("290-boundaries"));
 }
 
 #[test]
 fn p1129_corpus_av_signed_zero_f32() {
-    assert!(corpus_case_on_av("signed-zero-f32"));
+    assert!(corpus_case_on_av("300-signed-zero-f32"));
 }
 
 #[test]
 fn p1129_corpus_av_binop_float() {
-    assert!(corpus_case_on_av("binop-float"));
+    assert!(corpus_case_on_av("310-binop-float"));
 }
 
 #[test]
 fn p1129_corpus_av_negated_operands() {
-    assert!(corpus_case_on_av("negated-operands"));
+    assert!(corpus_case_on_av("320-negated-operands"));
 }
 
 #[test]
 fn p1129_corpus_av_containers_and_binop() {
-    assert!(corpus_case_on_av("containers-and-binop"));
+    assert!(corpus_case_on_av("330-containers-and-binop"));
 }
 
 #[test]
 fn p1129_corpus_av_torch_lr_computed() {
-    assert!(corpus_case_on_av("torch-lr-computed"));
+    assert!(corpus_case_on_av("340-torch-lr-computed"));
 }
 
 #[test]
 fn p1129_corpus_av_sqrt_runtime_negative() {
-    assert!(corpus_case_on_av("sqrt-runtime-negative"));
+    assert!(corpus_case_on_av("350-sqrt-runtime-negative"));
 }
 
 #[test]
 fn p1129_corpus_av_sqrt_uncaught_fails_as_written() {
-    assert!(!corpus_case_on_av("sqrt-uncaught"));
+    assert!(!corpus_case_on_av("360-sqrt-uncaught"));
 }
 
 #[test]
 fn p1129_corpus_av_sqrt_nested_first() {
-    assert!(corpus_case_on_av("sqrt-nested-first"));
+    assert!(corpus_case_on_av("370-sqrt-nested-first"));
 }
 
 #[test]
 fn p1129_corpus_av_sqrt_nested_shifted() {
-    assert!(corpus_case_on_av("sqrt-nested-shifted"));
+    assert!(corpus_case_on_av("380-sqrt-nested-shifted"));
 }
 
 // ---- compatibility and identity ------------------------------------------------

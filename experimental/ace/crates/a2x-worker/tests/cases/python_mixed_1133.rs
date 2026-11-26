@@ -4,7 +4,7 @@ use ace_a2x_core::sha256::sha256_hex;
 use serde_json::{json, Value};
 
 const CORPUS: &str = include_str!(
-    "../../../../../../crates/auto-lang/test/cases/language/script/python-mixed.case.ad"
+    "../../../../../../crates/auto-lang/test/cases/language/20_script/python-mixed.case.ad"
 );
 
 #[test]
@@ -13,18 +13,18 @@ fn rejects_the_shared_negative_cases_before_python_emission() {
     let scratch = tempfile::tempdir().unwrap();
     let out_dir = scratch.path().join("generated");
     for (name, code, expression) in [
-        ("object-local", "source.py-domain", "-o"),
-        ("object-attribute", "source.py-domain", "-o.real"),
-        ("object-call", "source.py-domain", "-sqrt(0.25d)"),
-        ("object-chain", "source.py-domain", "-sqrt(0.25d)"),
-        ("object-keyword", "source.py-domain", "-o.real"),
+        ("450-object-local", "source.py-domain", "-o"),
+        ("460-object-attribute", "source.py-domain", "-o.real"),
+        ("470-object-call", "source.py-domain", "-sqrt(0.25d)"),
+        ("480-object-chain", "source.py-domain", "-sqrt(0.25d)"),
+        ("490-object-keyword", "source.py-domain", "-o.real"),
         (
-            "list-wrong-pure",
+            "500-list-wrong-pure",
             "source.type-mismatch",
             "(s Str) => s.len()",
         ),
         (
-            "list-wrong-mixed",
+            "510-list-wrong-mixed",
             "source.type-mismatch",
             "(s Str) => s.len()",
         ),

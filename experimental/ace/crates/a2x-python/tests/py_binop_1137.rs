@@ -28,7 +28,7 @@ use ace_foreign_contract::resource::RESOURCE_CAP;
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad"
 ));
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -40,105 +40,105 @@ const MODULE: &str = "pyops_1137.py";
 /// runs and the reference mirrors.
 const SOURCE_SHA256: [(&str, &str); 19] = [
     (
-        "torch-both-sides",
+        "520-torch-both-sides",
         "996990571b976a56ce3ce54851fa7bbac157e48dffbebe71b0c2b17bcf5bf97d",
     ),
     (
-        "torch-runtime-left-values",
+        "530-torch-runtime-left-values",
         "453888a5ed982c8598593ee10fe484e5fe7681f56a822512689fe470b225e452",
     ),
     (
-        "unrelated-forward",
+        "540-unrelated-forward",
         "112d98feb855fe11f23acf57cb0945f1a19e7afd8bd019da82c2bc517c22ffb0",
     ),
     (
-        "reflect-after-refusal",
+        "550-reflect-after-refusal",
         "2c6d3bf6d6a8548099d9770f9cc4177aa64197e28cd6ef5cfcc46b4e3b83f3d7",
     ),
     (
-        "subclass-reflected",
+        "560-subclass-reflected",
         "8ab77c3098d9d5fbbb27b3e29d12451580c02e04979797aee707675da7f882dd",
     ),
     (
-        "subclass-reflected-refuses",
+        "570-subclass-reflected-refuses",
         "b34f726bab2f1b2934bb0830db69b8115bc8d45f8c9b72513feb66bef85624ee",
     ),
     (
-        "same-type-refuses",
+        "580-same-type-refuses",
         "7e895f7c4eb2a2ace44e033da3cb3721815cc6dd5b324889e86f1bf6ac375ba7",
     ),
     (
-        "both-refuse",
+        "590-both-refuse",
         "074a66baf778cee2072f3a38f59ffa4196a9d3e73bf9dc63eb0856452650a1ce",
     ),
     (
-        "method-raises",
+        "600-method-raises",
         "aaa29415bd75361254b3060ffc7819564d83afa3373b4a67798f76e8ed5bc50d",
     ),
     (
-        "uncaught-type-error",
+        "610-uncaught-type-error",
         "5fc432039a0c3af486b25500afce7359841bb36fc5ddb4a4abaf1e6020598e4b",
     ),
     (
-        "uncaught-method-raise",
+        "620-uncaught-method-raise",
         "533c6fc350226d0938367395a3717cf336fd6f5b6ff0b89dfea17694d6586422",
     ),
     (
-        "nested-left-fails-first",
+        "630-nested-left-fails-first",
         "b0e44e6f5dce758061355416f2de0efefbe93e69ad64c7281987bb6ea678ce21",
     ),
     (
-        "left-failure-skips-right",
+        "640-left-failure-skips-right",
         "5fbdcaa131bab2ae667b52c28a0f438be90c51928f947719404cb12d8b659f28",
     ),
     (
-        "evaluation-order-sub",
+        "650-evaluation-order-sub",
         "97146f87adb8de50c748a0ff8c2fb3788a461266edc01bccf404437233c7045b",
     ),
     (
-        "evaluation-order-div",
+        "660-evaluation-order-div",
         "db8175e259f91446986d037c30aa5c5915ca2edd636a727e6c23ae8789ab4a34",
     ),
     (
-        "runtime-left-values",
+        "670-runtime-left-values",
         "45f4a07ee50db3227c6552fcc8e789037e1aff55963fe1677defececf77eb5c9",
     ),
     (
-        "shifted-positions",
+        "680-shifted-positions",
         "1ec86c1592634e32ea8edefcf9fa28cd1f2856592071cebdbf59ea7183ef8143",
     ),
     (
-        "method-raises-with-reflected",
+        "690-method-raises-with-reflected",
         "07f96f41a9053fed7084c1fad2e6aecc2fd3eafc5b2ab590103f7b0b75b1b5b8",
     ),
     (
-        "text-left-operand",
+        "700-text-left-operand",
         "0355fc7fa05b0f91041937fb59bea73b76a97433f32892fc7563edcea377a3c6",
     ),
 ];
 
 /// The dispatch cases whose program completes.
 const DISPATCH_OK: [&str; 13] = [
-    "unrelated-forward",
-    "reflect-after-refusal",
-    "subclass-reflected",
-    "subclass-reflected-refuses",
-    "same-type-refuses",
-    "both-refuse",
-    "method-raises",
-    "left-failure-skips-right",
-    "evaluation-order-sub",
-    "evaluation-order-div",
-    "runtime-left-values",
-    "method-raises-with-reflected",
-    "text-left-operand",
+    "540-unrelated-forward",
+    "550-reflect-after-refusal",
+    "560-subclass-reflected",
+    "570-subclass-reflected-refuses",
+    "580-same-type-refuses",
+    "590-both-refuse",
+    "600-method-raises",
+    "640-left-failure-skips-right",
+    "650-evaluation-order-sub",
+    "660-evaluation-order-div",
+    "670-runtime-left-values",
+    "690-method-raises-with-reflected",
+    "700-text-left-operand",
 ];
 /// The dispatch cases whose program ends in an uncaught Python error.
 const DISPATCH_UNCAUGHT: [(&str, &str, u8); 4] = [
-    ("uncaught-type-error", "TypeError", 3),
-    ("uncaught-method-raise", "ValueError", 5),
-    ("nested-left-fails-first", "TypeError", 3),
-    ("shifted-positions", "TypeError", 3),
+    ("610-uncaught-type-error", "TypeError", 3),
+    ("620-uncaught-method-raise", "ValueError", 5),
+    ("630-nested-left-fails-first", "TypeError", 3),
+    ("680-shifted-positions", "TypeError", 3),
 ];
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -379,7 +379,7 @@ fn torch_reference_agrees_with_the_corpus_oracles() {
         .map(|line| line.trim().parse().expect("the reference prints numbers"))
         .collect();
     let mut oracle: Vec<f64> = Vec::new();
-    for name in ["torch-both-sides", "torch-runtime-left-values"] {
+    for name in ["520-torch-both-sides", "530-torch-runtime-left-values"] {
         let (_, probe) = case_of(name);
         let numbers: Vec<f64> = oracle_lines(probe)
             .iter()
@@ -395,7 +395,7 @@ fn torch_reference_agrees_with_the_corpus_oracles() {
 #[test]
 fn native_python_torch_both_sides() {
     assert_eq!(
-        torch_numbers("torch-both-sides"),
+        torch_numbers("520-torch-both-sides"),
         vec![6.0, -6.0, 4.0, 0.25, 10.0, 16.0]
     );
 }
@@ -405,7 +405,7 @@ fn native_python_torch_both_sides() {
 #[test]
 fn native_python_torch_runtime_left_values() {
     assert_eq!(
-        torch_numbers("torch-runtime-left-values"),
+        torch_numbers("530-torch-runtime-left-values"),
         vec![6.0, 4.0, 16.0]
     );
 }
@@ -442,10 +442,10 @@ fn native_python_dispatch_cases_match_the_oracle_and_the_reference() {
 #[test]
 fn native_python_caught_errors_are_handled_once() {
     for (name, class, kind) in [
-        ("same-type-refuses", "TypeError", 3u8),
-        ("both-refuse", "TypeError", 3),
-        ("method-raises", "ValueError", 5),
-        ("left-failure-skips-right", "TypeError", 3),
+        ("580-same-type-refuses", "TypeError", 3u8),
+        ("590-both-refuse", "TypeError", 3),
+        ("600-method-raises", "ValueError", 5),
+        ("640-left-failure-skips-right", "TypeError", 3),
     ] {
         let (source, probe) = case_of(name);
         let run = run_source(name, source);

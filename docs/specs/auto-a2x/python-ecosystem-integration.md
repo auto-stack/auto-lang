@@ -106,7 +106,7 @@ main.at (use.py …)
 
 ## 7. NumPy 与 json 同源验收（PLAN-1126，已交并实测）
 
-- **语料**：唯一作者 `crates/auto-lang/test/cases/language/script/python-libraries.case.ad`
+- **语料**：唯一作者 `crates/auto-lang/test/cases/language/20_script/python-libraries.case.ad`
   （`language.suite.ad` 引用，3 Case）：`numpy-json` 正例、`numpy-shape-error-caught`、
   `json-decode-error-uncaught`。每 Case 一份 `### Auto`，AV 普通源码入口
   （`ac-av/language-source-run-v1`）与 A2PY `run-py`（`ac-a2py/hir-stdlib-run-v1`）各一条
@@ -203,7 +203,7 @@ AV 从其装配的 CPython 解析同组包。环境配法见
   拥有值复制调用按类型生成的运行时函数。当前用例包含 `List<Str>` 和 `List<int>`，
   同时检查 Python 调用结果。
 
-两端执行同一份 [混合程序用例](../../../crates/auto-lang/test/cases/language/script/python-mixed.case.ad)。
+两端执行同一份 [混合程序用例](../../../crates/auto-lang/test/cases/language/20_script/python-mixed.case.ad)。
 绑定负例由 AV Case 和 A2PY worker conformance 分别核对，A2PY 另校验源字节区间和拒绝时无发射产物。
 
 ## Python 反向算术（PLAN-1137，已交并实测）

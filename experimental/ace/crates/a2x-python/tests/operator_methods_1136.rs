@@ -25,11 +25,11 @@ use ace_foreign_contract::resource::RESOURCE_CAP;
 
 const OPERATORS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/types/operator-methods.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/08_types/operator-methods.case.ad"
 ));
 const PYTHON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-operators.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-operators.case.ad"
 ));
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -231,17 +231,17 @@ fn check_run(
 fn native_python_int_tensor_forward() {
     check_run(
         OPERATORS,
-        "int-tensor-forward",
+        "330-int-tensor-forward",
         "069249ead673fb4aae8e790642eb7aaf1e86780223caa5af038c0bcf32a660b7",
         "tensor_ref.py",
-        Some("int-tensor-forward"),
+        Some("330-int-tensor-forward"),
     );
 }
 
 /// V-03: each operand and each method runs exactly once, in source order.
 #[test]
 fn native_python_order_and_once() {
-    let (source, _) = case_of(OPERATORS, "order-and-once");
+    let (source, _) = case_of(OPERATORS, "350-order-and-once");
     let stdout = run_source("order", source);
     let mut lines: Vec<String> = stdout
         .lines()
@@ -261,7 +261,7 @@ fn native_python_order_and_once() {
 /// exists. The AV lane runs this case.
 #[test]
 fn the_float_tensor_is_refused_by_the_target_by_name() {
-    let (source, a2py) = case_of(OPERATORS, "tensor-forward");
+    let (source, a2py) = case_of(OPERATORS, "360-tensor-forward");
     assert!(!a2py.contains("exit: 0"));
     let error =
         emit(&scratch("float"), source).expect_err("the A2PY target does not admit a float field");
@@ -278,7 +278,7 @@ fn the_float_tensor_is_refused_by_the_target_by_name() {
 fn native_python_torch_gradient() {
     check_run(
         PYTHON,
-        "gradient",
+        "390-gradient",
         "57989914f9a2f7d96b9598086c4932332b40657d2d9623e24ce1b70147a6111a",
         "gradient_ref.py",
         None,
@@ -292,7 +292,7 @@ fn native_python_torch_gradient() {
 /// `__radd__`), equal to the corpus oracle. One torch import.
 #[test]
 fn a_python_object_on_the_right_is_the_reflected_success_witness() {
-    let (source, a2py) = case_of(PYTHON, "python-object-on-the-right");
+    let (source, a2py) = case_of(PYTHON, "400-python-object-on-the-right");
     assert!(a2py.contains("exit: 0"), "{a2py}");
     assert!(
         source.contains("var r = 1.0 + x1"),
@@ -317,7 +317,7 @@ fn a_python_object_on_the_right_is_the_reflected_success_witness() {
 /// and the reference meet on `3` through the oracle.
 #[test]
 fn right_object_reference_agrees_with_the_corpus_oracle() {
-    let (_, a2py) = case_of(PYTHON, "python-object-on-the-right");
+    let (_, a2py) = case_of(PYTHON, "400-python-object-on-the-right");
     let expected: Vec<f64> = reference("right_ref.py", None)
         .lines()
         .map(|line| line.trim().parse().expect("the reference prints numbers"))
@@ -336,7 +336,7 @@ fn right_object_reference_agrees_with_the_corpus_oracle() {
 /// `(x1 + x2) * (x2 - x1) / x1`.
 #[test]
 fn generated_python_names_each_operator_slot_once() {
-    let (source, _) = case_of(OPERATORS, "int-tensor-forward");
+    let (source, _) = case_of(OPERATORS, "330-int-tensor-forward");
     let dir = scratch("names");
     emit(&dir, source).expect("the integer Tensor lowers");
     let generated = generated_text(&dir);

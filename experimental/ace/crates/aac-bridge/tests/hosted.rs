@@ -692,10 +692,10 @@ fn native_bridge_runs_canonical_object_source_cases() {
         std::env::var_os("ACE_AAC_COLLECTIONS_LIB").expect("prepare ACE_AAC_COLLECTIONS_LIB"),
     );
     let cases = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/dynamic/objects-null.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/10_dynamic/objects-null.case.ad"
     );
     let stage = stage();
-    for (index, name) in ["bool-and-int-keys", "nested-object-alias"]
+    for (index, name) in ["020-bool-and-int-keys", "010-nested-object-alias"]
         .into_iter()
         .enumerate()
     {
@@ -1601,7 +1601,7 @@ fn native_bridge_replaces_and_reclaims_the_canonical_global_object() {
         std::env::var_os("ACE_AAC_COLLECTIONS_LIB").expect("prepare ACE_AAC_COLLECTIONS_LIB"),
     );
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/modules/imports-globals.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
     let case = corpus.split_once("## Case: object-global\n").unwrap().1;
     let source = case
@@ -1657,7 +1657,7 @@ fn native_bridge_replaces_and_reclaims_the_canonical_global_object() {
         128,
         Mode::NativeCollections,
         &library,
-        &stage.path().join("object-global"),
+        &stage.path().join("170-object-global"),
     );
     assert_eq!(result.kind, ExitKind::Failure(42), "{result:?}");
     let summary = String::from_utf8_lossy(result.stderr.as_deref().unwrap_or_default());

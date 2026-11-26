@@ -9,7 +9,7 @@
 
 ## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
 
-[python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/script/python-reflected-arithmetic.case.ad)
+[python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad)
 的 17 个分派用例依赖确定性模块
 [pyops_1137.py](../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)，两个语料运行器都无法把模块放进
 导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料

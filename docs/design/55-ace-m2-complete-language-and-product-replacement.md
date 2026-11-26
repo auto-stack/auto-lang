@@ -18,7 +18,7 @@
 
 ## 0. A最小真实交付与B三波产品路线（2026-11-16当前）
 
-用户本轮明确：A交稳定真实基础与最小产品贯通；B按完整UI/Widgets的**AV→AC→A2R三波**，再迁AutoOS桌面与全部登记应用，最后候选/安装/退役。不是每个UI批次同时实现三端。原language/stdlib/非图形FFI的基础门和三端最终完整能力不删；既有HELLO/AXR0/SOURCE/库交付复用，不回滚、不重复立项。
+用户本轮明确：A交稳定真实基础与最小产品贯通；B按完整UI/Widgets的**AV→AC→A2R三波**，再迁AutoOS桌面与全部登记应用，最后候选/安装/退役。不是每个UI批次同时实现三端。原language/23_stdlib/非图形FFI的基础门和三端最终完整能力不删；既有HELLO/AXR0/SOURCE/库交付复用，不回滚、不重复立项。
 
 A精确范围为[980 §5 MIN-A](../plans/archive/980-ace-m2-autoui.md)：MIN-A-UI（真AV UI-FFI Node Hello/function中文/最小Counter与双实例/关闭恢复）、MIN-A-AGE（正常Node多模块与最小UI-2D-3D真实AV呈现/事件/更新/关闭）、MIN-A-OS（真实OS启动/激活/窗口链承载同源最小见证）。原完整UI/Widgets、完整AGE-L/PROOF/RUST、Notes/Clock全业务与桌面/全部App原oracle按行迁B；A不再等待这些整包结果。旧文完整目标说明均按本节和§16的新表解释，不可作为隐藏A全量门。
 
