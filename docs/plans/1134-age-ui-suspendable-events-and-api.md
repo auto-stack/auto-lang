@@ -275,9 +275,11 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26 切片⑤（已完成）：**生成侧 `~T` 客户端**——`ace_back_api::write_binding` 对服务端声明 `T`/`~T`/`Future<T>` 一律生成**单层** `pub fn name(…) ~T`（调用方 `.await`；`~~T` 永不出现），025 的 `system_snapshot`/`kill_process` 由普通返回值改为 `~Snapshot`/`~bool`（auto-ui `0a902526`，2 例新测试；`plan1134_a2vue_front` + `plan112_a2vue_lane_store` 7/7 回归过）。025 前端的读/写入口改 `.await`（`system_snapshot().await`、`kill_process(...).await`）。
   - 2026-11-26 切片⑥（已完成）：**merged/split 双拓扑**——`AUTO_UI_BACK_TOPOLOGY=merged|split` 由启动器显式选择并打印；split 在启动器里起受检 back proxy（同一 `checked-desktop` 会话、同一条 `route_request` 决策边、结束进程授权用 `AUTO_UI_VM_SYS_KILL_POLICY` 同源策略），把回环基址写进 `AUTO_UI_CHECKED_BACK_SPLIT`，`UiHttpProvider` 对 `auto:back:` 请求走**真实回环 HTTP**；merged 清掉该基址并挂进程内会话（零 TCP）；未知值具名拒绝（auto-ui `fc838ded`，`plan1134_split_tests` 2 例 + `plan1134_launcher_tests` 3/3）。实测：`load_app` 对迁移后 025 **OK（13.2 s / 20.8 s 两轮）**，单源 `load` 仍具名拒 `use`（G-01 归多单元路由，符合设计）。
   - 2026-11-26 切片⑦（已完成）：**结构化请求**——记录形参按自己的类型进客户端签名（`pub fn query_window(arg0 Query) ~T`），JSON 体按服务端绑定器的既约形状 `{ <param>: <record> }` 投递（`bind_api_args_by_name` 按形参名取值，不认"整体即记录"）；记录与标量形参可并存，递归/自引用记录在生成前具名拒（auto-ui `1b53bd90`，`plan1134_structured_body_tests` 2 例 + `plan1134_structured_transport_tests` 1 例真实回环绑定 `4+6=10`）。
+  - 2026-11-26 切片⑧（已完成，复审 D9/D10 后）：验收 example 自带 split 拓扑（`AUTO_UI_BACK_TOPOLOGY=split` 起受检 back proxy 并发布回环基址）与 `WM_NULL` 250 ms 探测；ACE 面不再打印与拓扑矛盾的 "vm+vm merged mode" 横幅（auto-ui `10aad473` 及其后提交）。
   - 余项：浏览器受检客户端运行（生成侧已通，Chrome 实跑待 T-04）。
 - [ ] T-04 重放 025 真窗与受检 Vue
   - work，依赖 T-02/03。使用生产产物执行 V-04/05，按 AC-04 记录全部样本及原行为。
+  - 2026-11-26（未完成，见 §9 round 17）：真窗 harness 已就位（门闩 seam、输入→绘制采样、`WM_NULL` 探测、split 代理）。10 轮实测：**输入→绘制达标**（两模式各 ≥20 门闩期样本，P95 0.09–0.32 ms）；**`WM_NULL` 零超时在 merged 不稳定**（5 轮中 2 轮窗口内超时，最坏 UI 线程连续 ~8 s 不泵）；等待中关窗重放成立。未做：kill 拒绝/放行、A2Vue Chrome、旧 VM 对照。
 - [ ] T-05 独立复审调度、服务与授权
   - review，依赖 T-04。复核 AC-05 和 SD-01～03。
 - [ ] T-06 合入并交接 PLAN-1135
@@ -589,8 +591,30 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 **门闩期采样（round 16）**：加了确定性门闩 seam `AUTO_UI_CHECKED_LATCH_HOLD_MS`（accepted 的受检请求在 provider job 里先保持指定毫秒；生产默认 0 = 旧行为），并修掉包车道的**真缺陷**——`step_package_lane` 原先用 `!http_pending` 一刀挡住实例全部输入，等于否掉"等待期间仍可交互"；现在只挡同键重入（`PackageStateEngine::inflight_message`）。实测 `t04/ac04b/merged.json`：`frames_rendered=6426`、**门闩期样本 18 个、P95 0.149 ms、最大 0.149 ms**（门槛 250 ms）。18 < 20 是脚本 tick 与门闩窗口未对齐（tick 20 ms，脚本步长需 > 60 拍），已按 70 拍步长重跑（`t04/ac04c/`）。
 
+**AC-04 真窗实测（round 17，10 轮，结论 = 仍不达标）**。harness = `ace_node_desktop_window --project 025`，`PLAN1134_AC04_SAMPLING=1`；门闩 = `AUTO_UI_CHECKED_LATCH_HOLD_MS`（受检请求在 provider job 里保持 1.2 s）；split 由 example 自起受检 back proxy（`AUTO_UI_BACK_TOPOLOGY=split`）。两个指标互补：**输入→绘制** = 脚本注入点 → 下一次 `view()` 建帧（应用内处理+建帧，不含 OS 输入队列与 GPU 呈现）；**`WM_NULL`** = 另一线程 `SendMessageTimeoutW(250 ms)`，量 UI 线程消息泵的响应性。只统计**采样窗口内**（首个输入之后）的超时，启动阶段（首帧 GPU 初始化）单列。
+
+| 运行 | 拓扑 | 门闩 | 帧数 | 门闩期样本 | 输入→绘制 P95 | `WM_NULL` 发送/超时 | **窗口内超时** |
+|---|---|---|---|---|---|---|---|
+| ac04e | merged | 有 | 1734 | 22/22 | 0.146 ms | 987 / 4 | 未记偏移 |
+| ac04e | split | 有 | 1768 | 22/22 | 0.183 ms | 914 / 3 | 未记偏移 |
+| ac04f | merged | 有 | 615 | 22/22 | 0.185 ms | 630 / 18 | **8**（T+35…3097 ms） |
+| ac04f | split | 有 | 1362 | 21/22 | 0.129 ms | 871 / 3 | 0 |
+| warm1 | merged | 有 | 1339 | 21/22 | 0.114 ms | 735 / 6 | 0 |
+| warm2 | merged | 有 | 2979 | 22/22 | 0.118 ms | 2231 / 34 | **28**（T+44.5 s 起连续 ~8 s） |
+| nolatch | merged | 无 | 1641 | 22/22 | 0.087 ms | 889 / 3 | 0 |
+| split2 | split | 有 | 2753 | 21/22 | 0.316 ms | 2011 / 3 | 0 |
+| diag1 | merged | 有 | 1272 | 21/22 | 0.240 ms | 748 / 5 | 0 |
+| diag2 | merged | 有 | 1630 | 22/22 | 0.109 ms | 1000 / 3 | 0 |
+
+- **输入→绘制：达标**。两模式各 ≥20 次门闩期样本（每轮 21–22 个），P95 0.09–0.32 ms，远低于 250 ms 门槛；证据 JSON 的帧里是 025 的真实系统数据（核数/内存/进程表）。
+- **`WM_NULL` 零超时：不达标（merged）**。merged+门闩 5 轮中 **2 轮**在采样窗口内出现超时（8 次与 28 次；后者为 UI 线程连续约 8 s 不泵消息）；split 3 轮与 merged 无门闩 1 轮为 0。**间歇性**——随后带定位诊断的两轮（diag1/diag2）均未复现，故未取得停顿点数据。
+- **已就位的定位诊断**（auto-ui `10aad473` 之后的提交）：`WM_NULL` 每次超时记录 `(距首个输入偏移, 是否在 step() 内, 距上次建帧毫秒)`；`step()` 包了一层进/出计数（`ui_step_in_progress`），`view()` 记 `UI_LAST_DRAW`。下一轮复现一次即可判断卡在本仓事件步还是 iced/winit/GPU 侧。
+- **等待中关窗**（`t04/closewait/merged.json`，门闩 1.5 s，脚本 `click→close→late→reopen`）：旧世代 `closed=True`、`late_dropped=1`，重开为新世代（gen 2），零错误——迟到输入被丢弃、旧世代不再发布。
+- **证据目录**：`D:/autostack/plan-artifacts/plan-1134/t04/{ac04e,ac04f,ac04g,ac04h,ac04i,closewait}/`。
+- **仍未做**：真实进程的结束进程**拒绝/放行**两模式实测（含复审 D8：merged 的 `file-session-` 键跳过 `check_sys_kill_policy`，只能靠进程级 VM 门）、受检 **A2Vue + Chrome** 的 split 客户端运行、**旧 VM** 兼容对照。
+
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
-1. AC-04 全量（`WM_NULL` 250ms 探测、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）；门闩期采样见下。
+1. **AC-04**：merged 的 UI 消息泵间歇停顿（≥8 s）需定位并修复，`WM_NULL` 零超时须在 merged 稳定成立；kill 拒绝/放行、A2Vue Chrome、旧 VM 对照未做。
 2. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
 4. `fd586f93` 需在 merge 时显式登记或拆出。
 
