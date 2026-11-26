@@ -1042,6 +1042,9 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 > **同日续（#4 的假设已被否证）**：试过把 `numeric_promote_spans` 改成「legacy widget 跨度 ∪ 调用方增量」（原来的 `numeric_promote.or(legacy_widgets)` 在调用方给 `Some` 时会整段丢掉 widget 跨度），**`p107_chart_builder` 仍报同一条 `dyn-take operand holds f32`**，改动已回退。即 #4 不是提升面派生的问题，需在 AV 的 dyn-take 处加面包屑（`row[field]` → `selected` 的元素类型 → 视图 f-string 的取词）定位。
 
 - **#4 已定位到具体门**：`p107_chart_builder_uses_types_of_selected_bound_record_fields` 报 `dyn-take operand holds f32`；本计划把四处提升门从 master 的 `legacy_age_widget_at` 换成 `numeric_promotion_at`（`resolve.rs:1213` 定义、`12316/14272/23232/24241` 使用，`numeric_promote_spans = numeric_promote.or(legacy_widgets)`）。当包面传入 `Some(空)` 时提升面为空，`int↔float` 不再按 master 的 widget 跨度生效——这就是 f32/i32 失配的来源。**待办**：把该派生改成"`numeric_promote` 为空时回退 `legacy_widgets`"（按元素而非整体判空），或让包面只在确实含 legacy widget 时传 `Some`。
-- **当前计数**：合并树跑 `plan1134_*` + `plan114_widget_packages` + `plan980_package_sfc` = **113/117**，红 4：#2、#3、#4 与 `plan980` 的基线既有红。
+- **master 对照构建（同日续四，决定性）**：把两仓工作树**同时检出到 master**（`git checkout --detach master`，auto-lang 在 `56e8079e4`/auto-ui 在 `4b1e61da`）就地重建后跑这四条：
+  `desktop_package_button_delivers…` **FAIL**、`desktop_package_routes_typed_node_ids…` **FAIL**、`p107_chart_builder…` **FAIL**、`plan980::p107_package_sfc_scopes_chart_css…` **FAIL**。
+  ⇒ **四条全部是 master 侧既有红，折中一个都没引入**。#2/#3 的"master 侧"判断由代码结构证据升级为实测；#4（`dyn-take operand holds f32`）同样是 master 既有，本计划的"提升面"假设因此彻底排除。两个工作树已切回 `plan-1134-dev`。
+- **当前计数**：合并树跑 `plan1134_*` + `plan114_widget_packages` + `plan980_package_sfc` = **113/117**，红 4——**全部在 master 上同样红**（上一条的实测）。
 
 **结论**：折中把两仓都推进到"能编、本计划的套件全绿"，但 auto-ui 还有 3 条未定性的红（2 条 master 侧结构证据、1 条已定位到提升门）。按仓库纪律**未合入 master**——带红合入会破别的计划的闸门。下一步是逐条定性这 4 条（先 2/3，疑同一路径），然后才能 T-06 收尾。
