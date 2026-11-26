@@ -64,6 +64,8 @@ pub struct SessionAudit {
     pub released: bool,
     /// 每次真实派发的执行器进程序号（执行层证据）。
     pub entry_seqs: Vec<u64>,
+    /// PLAN-1134（T-02）：续跑时同字段并发写导致的字段级冲突次数。
+    pub conflicts: u64,
 }
 
 /// 单个 handler 的运行时入口描述。
@@ -382,6 +384,8 @@ impl ComponentEventSessionProgram {
             http_wall: None,
             suspended: None,
             suspended_preserve: Vec::new(),
+            suspended_writes: Vec::new(),
+            last_conflict: None,
             seed_def_id: self.seed_def_id.clone(),
         };
         // init 链（首次派发触发；每代一次）。
@@ -447,6 +451,11 @@ pub struct ComponentEventSession {
     /// 定）——续跑**前**取值、成功后重播种，抵消事件程序统一提交对并发
     /// 提交的覆盖（并发提交须胜出；取值须在续跑前、单线程内无交错）。
     suspended_preserve: Vec<usize>,
+    /// PLAN-1134（T-02）：挂起 handler **已赋值**字段在挂起时刻的值——续跑前
+    /// 再取一次，值变了说明挂起期有同字段并发提交（冲突：并发者胜出）。
+    suspended_writes: Vec<(usize, ComponentFieldValue)>,
+    /// PLAN-1134（T-02）：最近一次续跑的冲突字段名（`take_conflict` 取走）。
+    last_conflict: Option<Vec<String>>,
     /// PLAN-108：seed 入口 def（保留-重播种用；来自程序）。
     seed_def_id: String,
 }
@@ -511,6 +520,21 @@ impl ComponentEventSession {
                 .collect(),
             Err(e) => return Some(Err(e)),
         };
+        // PLAN-1134（T-02）：同字段并发写检测——已赋值字段在挂起期的值若变了，
+        // 本事件对**这些字段**的提交作废，并发者胜出（字段级冲突）。
+        let conflicting: Vec<(usize, ComponentFieldValue)> = match self.read_states() {
+            Ok(states) => self
+                .suspended_writes
+                .iter()
+                .filter(|(i, value)| states[*i].1 != *value)
+                .map(|(i, _)| (*i, states[*i].1.clone()))
+                .collect(),
+            Err(e) => return Some(Err(e)),
+        };
+        let conflict_names: Vec<String> = conflicting
+            .iter()
+            .map(|(i, _)| self.fields[*i].0.clone())
+            .collect();
         let limits = self.limits();
         match execute_program_http_resumable(
             &snap,
@@ -533,7 +557,17 @@ impl ComponentEventSession {
                     if let Err(e) = self.reseed_preserved(&preserved) {
                         return Some(Err(e));
                     }
+                    // PLAN-1134（T-02）：冲突字段回滚到并发者的值（本事件对这些
+                    // 字段零提交），并把冲突字段名交给调用方（终态 `conflict`）。
+                    if !conflicting.is_empty() {
+                        if let Err(e) = self.reseed_preserved(&conflicting) {
+                            return Some(Err(e));
+                        }
+                        self.audit.conflicts += 1;
+                        self.last_conflict = Some(conflict_names);
+                    }
                     self.suspended_preserve = Vec::new();
+                    self.suspended_writes = Vec::new();
                     match self.read_states() {
                         Ok(states) => {
                             self.last_states = states.clone();
@@ -550,6 +584,11 @@ impl ComponentEventSession {
                 }
             },
         }
+    }
+
+    /// PLAN-1134（T-02）：取走最近一次续跑的冲突字段名（无冲突返回 None）。
+    pub fn take_conflict(&mut self) -> Option<Vec<String>> {
+        self.last_conflict.take()
     }
 
     /// PLAN-108（T-03c M2）：注入/替换宿主 HTTP provider（UI 桥在打开
@@ -726,6 +765,14 @@ impl ComponentEventSession {
                 self.suspended_preserve = (0..self.fields.len())
                     .filter(|i| !assigned.contains(&self.cell_of_field[*i]))
                     .collect();
+                // PLAN-1134（T-02）：已赋值字段在挂起时刻的值——续跑前再取，
+                // 变了即挂起期同字段并发提交（冲突时并发者胜出）。
+                let states = self.read_states()?;
+                self.suspended_writes = (0..self.fields.len())
+                    .filter(|i| assigned.contains(&self.cell_of_field[*i]))
+                    .map(|i| (i, states[i].1.clone()))
+                    .collect();
+                self.last_conflict = None;
                 self.suspended = Some(susp);
                 Ok((EventOutcome::Dispatched, DispatchState::SuspendedHttp))
             }

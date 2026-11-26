@@ -368,3 +368,6 @@ mod plan1090_tasks_actors;
 mod plan1095_ordinary_composition;
 #[path = "cases/operator_methods_1136.rs"]
 mod operator_methods_1136;
+
+#[path = "cases/plan1134_conflict.rs"]
+mod plan1134_conflict;
