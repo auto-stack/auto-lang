@@ -529,6 +529,7 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 | 模块 / 实际范围 | 结果与执行/排除数 | 准备构建 | 运行 | 清理 | 总墙钟 |
 |---|---|---|---|---|---|
 | `cargo test -p ace-core --test conformance`（全量 995 例） | 989 过 / 6 败；6 败为**基线既有红**（`plan104_bare_tags`×4、`plan106_entry_if_chain`×1、`plan979_component_profile`×1，`source.age.slot` 族；T-01B 交付时同 6 例同红） | 增量 14 s | 3.6 s | — | 约 1 min |
+| `cargo t ace-av`（固定组 1823 例，冻结提交） | **1808 过 / 15 败 / 0 排除**；15 败全部是 **av-providers 预备闭包缺失**（`c1125` 8 例 + `py_lane_probe_1094` 7 例，诊断原文 `foreign.prepared: … descriptor.json … (run the prepare lane)`），与 T-01B 交付时同 15 例同因；单跑其中 `kv_zip_1064` / `sys973` 均绿（非本计划改动面） | `--prepare-only` 1 invocation | 约 8 min（并行调度） | — | 约 10 min |
 | `cargo t ace-source`（固定组 1109 例，冻结提交） | **1103 过 / 6 败**；6 败与上行同一集合。**基线对照**：把 `auto-source.at` 单独回退到 T-01B 前的 `724ca9f51` 后 `plan104_bare_tags` 仍 4 败，证明这 6 个红与本计划的语法改动无关（其后恢复 HEAD 语法，`plan981_grammar_scope` 4/4 复绿） | 准备 `--prepare-only` 1 invocation | 9.7 s | — | 约 2 min |
 | `plan1134_age_await`（新 4 例） | 4/4 过 | 含于上 | 0.06 s | — | — |
 | `plan981_grammar_scope`（4 例，重冻结后） | 4/4 过 | 含于上 | 0.44 s | — | — |
