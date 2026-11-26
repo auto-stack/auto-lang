@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1141
-status: execution_done
+status: reviewed
 feature_name: AAC CL 语料入口、Oracle 与逐项复跑
 author: [Codex]
 created_at: 2026-11-26
 updated_at: 2026-11-26
 plan_revision: 3
-current_step: 4
+current_step: 5
 total_steps: 6
 depends_on: [PLAN-1054, PLAN-1140]
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
@@ -173,6 +173,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
   3. 控制表：unmapped 同码→缺口；mapped 匹配+无选项→PASS；mapped 匹配+选项→named_gap；mapped 矛盾+选项→FAIL；success+选项→更早编译器缺口。
   4. 修 success 分支注释与测试注释，使其与实现一致。
 - **验证判据**：模块测试全绿（新控制 5 臂）；CL 重放行级与 r3 一致（仅链接身份差异）；并集仅 D-1109 基线红。
+- **时序说明（回应 F-1141-R3-02）**：本检查点内容在实施 r4 修复前起草（约 15:41–15:43），修复提交 `5e9554295` 于 15:44:24 产生；计划簿记按规在 master 单独提交（`bdba2b810`，15:49:19），故 git 时间戳晚于修复提交，不代表检查点事后补写。
 
 ### r4 修复记录（2026-11-26，回应 F-1141-R2-01/02）
 
@@ -182,7 +183,9 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 - **目录修正**：§9 的 goal/review 收据从 §10 之后移回 §9 时间序内；两连败诊断检查点紧接 r3 复评收据之后。
 - **验证（修复提交 `5e9554295`）**：模块 `cargo test -p auto-lang-core --lib test_cases::ac_gen1` exit 0，23 passed / 1 ignored；CL 重放（prep2/同 suite）617/599/34/78/487/17/1/**0 adapter_error**，wall 149.42 s，与 r3 行级比较（忽略 `executable_blake3`）**0 处差异**，receipt `5716595e…`、rows `791ef2a2…`；固定组并集（prepared `ea76a2816d0ab76a`）`case-aac-gen1-language-parity` PASS（29）、`ace-aac-gen1` PASS（20/20，新准入用例 0.79 s、sweep 8.86 s）、`ace-adapters` 117/118，唯一红仍为 D-1109 基线，wall 49.56 s。
 - **下一步**：回 review（第三次 final review；F-R2-01/02 关闭 + 影响面复验）。
-
+- 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 5 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: 5e9554295 | next: review
+- 2026-11-26 · stage: review | review_scope: final | reviewer_identity: 独立复审子代理 reviewer（新上下文，未参与实现；限制：未重建 Gen1 制备，复用 gen1-prep2 并按 blake3 复核；模块测试/CL 重放/固定组并集均独立重跑；a2r IPC 计时用例本轮未重跑，沿用上轮隔离 5/5，因 r4 diff 不触 a2r/IPC）| plan_id: PLAN-1141 | plan_revision: r3 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1141/auto-lang | branch: plan-1141-dev | reviewed_commit: 5e9554295 | base_commit: f20b108bf | previous_reviewed_commit: 8868f7227 | dependency_revisions: PLAN-1054 archived、PLAN-1140 archived、PLAN-1142/1143 drafting；prep2 tools.manifest blake3 65f385e7…、compile.manifest f2c5db88…、driver.manifest 3362855c… | spec_inputs: docs/specs/auto-test-case/aac-language-parity.md @ 5e9554295（SD-01；新增诊断 PASS 完整身份规则、生产边界笔误修正）；参考 docs/specs/auto-ac/aac-certification.md（normalize_pe_for_determinism）、KNOWN-DEBT D-1109-ABI-C-RUNTIME-PIN | acceptance_results: AC-01 pass（r3 T-01 完成谓词不变，台账可审计）/ AC-02 pass（0 adapter_error；选项面在 refusal 路径不可 PASS；617 行与冻结逐行一致）/ AC-03 pass（F-R1-01..05 保持关闭；F-R2-01/02 关闭且控制真实；规范 §3 与实现一致；仅 info 级 F-R3-01/02 记账项）/ AC-04 pending(merge) | findings: F-R1-01..05 保持 closed；F-R2-01 closed（同码 PASS 分支删除，unmapped 一律 gap_note；控制表 unmapped 同码→缺口；规范 §3 记载；独立重放 0 行变化）；F-R2-02 closed（mapped `type.argument`+`foreign`→named_gap 控制；5 臂控制表；success 注释与测试一致）；F-R2-03 handed to merge（计时门抖动记 KNOWN-DEBT，owner=固定组/测试 owner）；新增 F-R3-01（info：round-5 goal 收据仍在 §10 之后，合并时移回 §9——本次记录已移回）/ F-R3-02（info：两连败检查点内容充分，但其计划记账提交 bdba2b810（15:49:19）晚于修复提交 5e9554295（15:44:24）；检查点内容在修复实施前起草，计划簿记按规在 master 单独提交，无功能影响；已在本条记录时序）| pending_closeout_gates: AC-04 合并门；merge 记 F-R2-03 debt；合并时保留本复审行与 §9 结构 | evidence: 复审独立重跑模块 exit 0、23 passed/1 ignored（148 warnings，无 ac_gen1 告警；rustfmt clean）；CL 重放 exit 0、617/599/34/78/487/17/1、wall 140.62 s，行与 cl-final 仅 32 条 executable_blake3 不同；工作件 r4 收据 5716595E…/791EF2A2… 与声明一致；并集（复审机）wall 50.207 s、case 29/29、ace-aac-gen1 20/20（admission 0.977 s、sweep 9.101 s）、ace-adapters 117/118 仅 D-1109；prepared ea76a2816d0ab76a 匹配 | next: merge（AC-04；F-R2-03 记债；收据位置修正）
+- 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 6 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: 5e9554295 | next: merge
 
 ## 10. 待澄清事项
 
@@ -191,5 +194,3 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 - 1068 已认领的 T-11–T-17 与本清单 487 个具名缺口的逐项对应，由 1142 T-01 对账时按 gap_code/首个失败阶段核定，1141 不代其认领范围。r3（2026-11-26，回应复审 F-1141-R1-02）已把该延后写进 T-01 完成谓词：1141 交逐行 phase/code/gap_family/owner 台账，1142 T-01 以该台账对账 1068 已认领/在途条目；AC-01 不变。
 - 1143 消费 1141 收据时，`evidence.executable_blake3` 只是单次重链工件身份，跨跑不稳定（复审 F-1141-R1-05 实测：同提交同 prep 重放，仅 32 条 run 行的该字段不同，其余字段与状态计数逐字节一致）。PE 确定性必须按 `normalize_pe_for_determinism` 判定，禁止把该字段当跨跑同一性。
 - r4 复审 F-R2-03 待 merge 记入 `KNOWN-DEBT-AND-RISKS.md`：固定组的计时敏感门在并发构建负载下会抖动（a2r IPC `exactly one spawn: 0` 隔离 5/5 通过；`gen1_corpus_sweep` 并发 10.61 s vs 10 s 门），owner 为固定组/测试 owner，不属 1141 合同范围。
-
-- 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 5 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: 5e9554295 | next: review
