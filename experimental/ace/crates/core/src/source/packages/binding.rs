@@ -3064,6 +3064,11 @@ impl<'a> Walker<'a> {
         if self.age && name.name == "List" {
             return Ok(name.name.clone());
         }
+        // PLAN-1134（T-02）：AGE 两面的 `~T` 投影成 `Future<T>` 文档类型；答案
+        // 不是模块符号（resolver 按内置名义类型定型），保持原名。
+        if self.age && name.name == "Future" {
+            return Ok(name.name.clone());
+        }
         if self.my_decls().types.contains_key(&name.name) {
             return Ok(type_symbol(self.pkg(), self.module(), &name.name));
         }

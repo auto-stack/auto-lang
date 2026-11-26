@@ -184,7 +184,13 @@ fn check_block(
             RStmt::Fail { value, .. } => check_expr(value, program, f, diags, age_eq),
             RStmt::Return { value, .. } => {
                 check_expr(value, program, f, diags, age_eq);
-                if value.vt != f.result {
+                // PLAN-1134（T-02）：AGE 的 `~T` 结果是**文档类型**（调用点必须
+                // `.await`）；函数体 `return` 的仍是 payload 值。scheduler 面
+                // 的 future 句柄语义不受此放行影响（只在 age_eq 面生效）。
+                let deferred_payload = age_eq
+                    && matches!(f.result, VT::Deferred(i)
+                        if program.function_types.get(i).is_some_and(|sig| sig.result == value.vt));
+                if value.vt != f.result && !deferred_payload {
                     mismatch(diags, f.result, value.vt, value.span);
                 }
             }

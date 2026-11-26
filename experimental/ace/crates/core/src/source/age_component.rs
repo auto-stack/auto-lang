@@ -5446,6 +5446,17 @@ pub(crate) fn rename_expr_with_params(
                 span: expr.span,
             },
         },
+        // PLAN-1134（T-02）：`~T` 的显式等待位——表达式形状原样透传，内部
+        // 调用/实参走同一重命名通道（await 本身不改变绑定）。
+        ExprKind::Await(inner) => Expr {
+            span: expr.span,
+            kind: ExprKind::Await(Box::new(rename_expr_with_params(
+                inner,
+                binding,
+                fields,
+                param_locals,
+            )?)),
+        },
         _ => {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",

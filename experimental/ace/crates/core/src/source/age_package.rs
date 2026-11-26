@@ -920,7 +920,7 @@ fn compile_age_package_mode(
     let auto_type = |ann: &TypeAnn| {
         is_list_annotation(ann)
             || matches!(ann.kind, TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64))
-            || matches!(&ann.kind, TypeRef::Generic { name, args } if name.name == "Option" && args.len() == 1)
+            || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" || name.name == "Future") && args.len() == 1)
     };
     let profile = if uses_checked_text_methods
         || product.bound.program.items.iter().any(|item| {

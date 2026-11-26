@@ -226,7 +226,12 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // AgeComponent 因与包面共用 `postfix-step`/`type-arg` 规则体而重排
             //（其接受面逐条未变），age-h0 与 12 个非 AGE 邻居逐字节不变。——
             // 43696578… → a87bf224…。
-            "a87bf224a7e30f4b59d9ab200a5b83fb61e9f23676982145434c49c30880e10d",
+            // PLAN-1134（T-02，2026-11-26 具名重基线）：AGE 两面开 `~T`/`Future<T>`
+            // 结果注解与 `.await` 后缀（`age-future-ty`/`age-future-inner` 新规则、
+            // `tilde` 词法进两面、`err-inner` 不进）——**仍只有两个 AGE 面漂移**：
+            // a87bf224… → bb7d07fb…（组件面接受面逐条新增 `~T`/`.await`）；age-h0
+            // 与 12 个非 AGE 邻居逐字节不变。
+            "bb7d07fb38eca3fe1bf20cbdbc23e3f88867cfccff830ab0773d73da5e4283a3",
         ),
         (
             SourceProfile::AgeH0,
@@ -379,6 +384,11 @@ fn p981_age_package_grammar_id_is_frozen() {
         // `.as(...)`），并让 `type-arg` 收 float/f32（store 预处理产出的
         // `List<float>` 模型字段）；AgeComponent 同批重排（上表 AgeComponent
         // 行），age-h0 与 12 个非 AGE 邻居逐字节不变。——5554fc45…→22ac5ada…。
-        "22ac5ada511c948cd38f6913ac27654420f1c8a1d4b8cee31a2c2f680fc59c30"
+        // PLAN-1134（T-02，2026-11-26 具名重基线）：包面同批开 `~T`/`.await`
+        //（`age-future-ty` 新规则 + `tilde` 词法）——22ac5ada…→本值；非 AGE 邻居
+        // 逐字节不变（上表各 profile 行同批复核）。
+        // 同批补 `~?T`（可选应答客户端，`age-future-inner` 的 optional 臂，
+        // 仅包面）——d49aca94… 为当前值；组件面无 `?T` 面，未动。
+        "d49aca94bcb5d68a1470d12e0db02147cf2cecc7eb508412310ba31eaf3d975b"
     );
 }
