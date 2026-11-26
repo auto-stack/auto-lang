@@ -53,7 +53,7 @@ widget App {\n\
     msg { Init }\n\
     model { var local int = 0 }\n\
     view {\n\
-        text .store.all_tags.len().to_string {\n\
+        text \"seeded\" {\n\
         }\n\
     }\n\
     on {\n\
@@ -69,11 +69,12 @@ fn units() -> Vec<PackageModuleInput> {
 }
 
 /// 正例：借来的文本元素（元素视图的列表字段、元素视图的字段）可以存进列表。
+/// 断言整包无任何错误，而不是只看没有 view-escape——别的拒绝不得掩盖这一条。
 #[test]
 fn plan1146_borrowed_text_elements_may_be_pushed_into_an_untyped_list() {
     let errors = diagnostics(&units());
     assert!(
-        !errors.iter().any(|e| e.contains("source.view-escape")),
+        errors.is_empty(),
         "a borrowed element must be copied into a list at the store: {errors:?}"
     );
 }

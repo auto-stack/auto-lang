@@ -16170,13 +16170,12 @@ impl<'a, 's> FnResolver<'a, 's> {
             *value = self.snapshot_age_state_read(original);
         }
         // PLAN-1146: an untyped list (element `Dyn`) takes every element
-        // type, so a borrowed row is copied into it exactly as into a list
-        // of its own type (`for t in n.tags { … tl.push(t) }`, 015's
-        // SeedVocab). Without this the `Dyn` list rejected the borrow.
-        if self.coll.age_package
-            && Self::is_whole_elem_view(value)
-            && (*elem == VT::Dyn || value.vt == *elem)
-        {
+        // type, so a borrowed row is copied into it exactly as the push site
+        // copies it into a list of its own type (`for t in n.tags { …
+        // tl.push(t) }`, 015's SeedVocab). Without this the `Dyn` list
+        // rejected the borrow. Same-typed lists keep their existing rules at
+        // every store site.
+        if self.coll.age_package && *elem == VT::Dyn && Self::is_whole_elem_view(value) {
             let borrowed = std::mem::replace(value, instances::pending_expression(value.span));
             *value = match borrowed.vt {
                 VT::StrOwned => Self::clone_owned_text(borrowed),
