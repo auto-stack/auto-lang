@@ -639,6 +639,53 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 `stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 13 | from: work | to: review | status: executing | outcome: needs_work | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: 16b951757 / 35808818 | next: work（AC-04 与事件契约余项）`
 
+### 2026-11-27 work · T-02 切片⑨：受检包车道的实例 owner（D-1134-03 关闭）
+
+`stage: work | plan_id: PLAN-1134 | plan_revision: 6 | outcome: pass（AC-01 在 025 实际路径） | next: AC-04 门闩样本重测 / T-05 复审 / T-06 合入 | commit: auto-lang f87204be4 / auto-ui ef852fe4`
+
+**做了什么**。025 走的是受检包车道，此前的结构是：实例只要有一个 HTTP 事件在途，`live.update` 就在整个更新（含等 HTTP）期间持有该实例的 widget 互斥锁，且每实例只有一个在途槽，于是该实例的任何其它输入都被 `Dropped(HttpBusy)` 静默丢弃。本次把它改成**实例 owner**：
+
+- **会话侧**（auto-lang `f87204be4`）：`WidgetSession::with_http_worker_owner` 让 `execute` **单步**——handler 在 HTTP 上挂起时立刻把帧交还（哨兵 `PARKED`），不再原地睡眠；`take_parked` / `resume_parked_event` 把挂起事件登记下来、每次推进一段，续跑重走该事件原本的派发入口（根或子实例），完成时只提交本事件自己的字段增量，挂起期间被并发改写且本事件也写了的字段保留并发者的值并报 `Conflict`。
+- **包侧 owner 循环**（auto-ui `ef852fe4`，`ace_package_bridge/live.rs::run_owner`）：`uses_http` 包的每个事件都交给该实例的 owner 线程。在途期间后到的事件入队（上限 16，超出 `Overloaded`；**不按消息合并**——同消息的两次点击是两个意图），由 owner 在挂起事件的段之间执行并**立即建帧**。段间（等 HTTP）释放实例锁；HTTP provider 在 owner 全程复用同一个（在途请求归属于发起它的 provider）。
+- **桥侧**（`ace_package_bridge.rs` / `ace_node_desktop.rs`）：新增**包车道事件台账**（序号、实例、消息、终态、`latched`、派发/结算时刻），`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 一律结算，不再有静默丢弃；owner 退出前压入 `Exit` 标记，桥侧取到最后一项结果时就地回收，残留结果转入待发布队列、退出竞态里入队的事件转交新 owner——结果不丢。
+
+**证据**（证据摘要随本记录折叠；原始 JSON 在 merge 时随 `plan-artifacts/plan-1134/` 删除）：
+
+| 面 | 结果 |
+|---|---|
+| `plan1134_package_owner`（新 5 例） | **5/5 过**：在途期间不联网输入提交并出帧、`Reload` 仍在途；同字段并发写 → 并发者胜出 + `Conflict(["st_count"])`；20 次密集同消息派发全部入账、无 `HttpBusy`；定时器形态（每 100ms 一个带 Http 的 `Tick`，门闩 400ms）下全部结算、其间 5 次 `Bump` 均为 `Ok` 且至少一次 `latched`；两个在途 HTTP 事件之间的写入不被后续新事件冲掉 |
+| 回归面 `plan116_av_app_http`（5）/ `plan108_http_lane`（4）/ `plan1134_*`（kill_gate 2、ledger 6、name_order 2、overload、slice_yield、key_merge 3、stale_resend、a2vue_front） | 与上行合计 **31/31 过**（`--test-threads 1`） |
+| 稳定性：`plan1134_package_owner` + `plan116_av_app_http` 连跑 | **20 轮 0 败**（期间并行跑着真窗夹具）；此前另 25 轮 0 败 |
+| `cargo test -p ace-av --lib live_session` | 9/9 过 |
+| `cargo t ace-av`（职责组门禁，冻结提交 `f87204be4`） | **1808 过 / 15 败 / 33 跳过**（1823 例，运行 59 s）；15 败与 r6 基线**同一集合**：`c_provider_1125` ×8 + `py_lane_probe_1094` ×7（av-providers 预备闭包缺失，非本切片改动面）。注：固定组清单绑定源码状态（含兄弟仓 auto-ui），提交 auto-ui 之后必须重新 `--prepare-only`，否则报 `no verified prepared manifest covers ace-av` |
+| **025 真窗**（单实例，`AUTO_UI_CHECKED_LATCH_HOLD_MS=4000`，脚本 `3:click:0:2`） | **`SetFast`：`latched=true`、`Ok`，派发后 300 ms 结算**；同一毫秒派发的 `Tick` 要 **8748 ms** 才结算——输入比在途请求早 8.4 s 呈现；其后的 `Tick` 里 `speedDiv` 保持 `1`。此前同一点击是 `Dropped(HttpBusy)` |
+| 025 真窗（`3:click:0:6`，单实例） | `SortName`：`latched=true`、`Ok`，2883 ms，排序列切到 `name` |
+
+**AC 状态**：§7 **AC-01「等待期间可提交独立输入」在 025 的实际（包）路径上成立**，依据是真窗台账 `latched=true` + `Ok` + 结算时刻早于在途请求，不是进程内测试的外推。AC-04 余项「输入在门闩释放前被呈现」有了单点直接证据（上面第一行），但 **AC-04 的 20 采样门闩重测尚未做**，不据此勾选。
+
+**过程中查出并修掉的自身缺陷**（均由新用例或真窗台账暴露，记下来免得复审时重走）：桥侧入队时对同一把队列锁二次上锁（UI 自死锁）；owner 每轮新建 HTTP provider（在途请求无法续跑，plan116「断连后重试」回归）；续跑只裸调 `execute`、没走子事件的 `dispatch_child`（写进错误的记录）；先回收后轮询使最后一项结果丢失；把「发件箱非空」当成「退出标记已到」而提前 `join`（阻塞到在途 30 s 超时）；「等退出标记」在长 handler 执行期间每拍空等 300 ms（`WM_NULL` 超时 11 次）——改为 owner 报告忙时不等、上限 50 ms。
+
+**具名局限**（不属于本切片的承诺范围）：
+
+1. 「本事件也写了」用运行时判据（续跑后的值 ≠ 挂起前的值）：**写入值与挂起前相同的写入按零变更处理**（并发者保留、不报 `Conflict`，结果状态与冲突路径一致）。包车道的 `WidgetProgram` 不携带源级赋值集，接过去是另一笔改动。
+2. 包车道不区分「读依赖被改」的 `stale`（组件车道有）。
+3. 字段合并只覆盖根模型单元；子实例模型不参与合并。
+4. 定时器在该实例有 owner 期间仍然跳过（定时器会重排，不丢），不是「在途期间也派发定时器」。
+5. `SortName` 在受检包车道上单次点击耗时约 **2.9–4.3 s**（无任何请求在途时实测 4307 ms），是 handler 自身成本，与本切片无关——登记为 D-1134-05。
+6. `plan116_av_app_http::closing_while_a_reply_is_pending…` 与新用例**连跑**时 32 轮里出现过 2 次「后端 20 s 内没收到请求」，单独跑该用例 15 轮、单跑该文件 12 轮均 0 败，其后 40 轮连跑未复现；未定因，如实记录，不归因于负载。
+
+**AC-04 门闩期 20 次输入重测（2026-11-27，同提交，新台账口径）**。025 真窗单实例、`AUTO_UI_CHECKED_LATCH_HOLD_MS=4000`，脚本在 20 个连续 UI 步上交替点击 `SetFast`/`SetNormal`（全部是不联网输入）：
+
+| 指标 | 结果 |
+|---|---|
+| 派发时该实例有请求在途（`latched`） | **20 / 20** |
+| 终态 | **16 `Ok`、4 `Dropped(Overloaded)`**（owner 队列上限 16），静默丢弃 0 |
+| 派发 → 结算（16 次 `Ok`） | 最小 454 / 中位 982 / 最大 **1233 ms**；分 5/3/4/4 四批呈现 |
+| 早于当时在途请求呈现 | **0 / 16**——20 次点击 2 ms 内灌入，当时在途的 `Tick` 本身 194 ms 就完成了，点击排在它后面 |
+| `WM_NULL` 250 ms 探针 | 超时 **15 / 69**，四批之间各隔约 260 ms |
+
+**结论（不粉饰）**：这一轮证明的是「在途期间的突发输入要么提交、要么以 `Overloaded` 进台账，不再静默消失」；它**不构成** AC-04「输入在门闩释放前被呈现」的多点证据——突发灌入时输入排在正在执行的段后面，且 owner 有积压时 UI 线程出现约 260 ms 的停顿（归 D-1134-01，已登记第二个观察）。「释放前呈现」目前只有单点直接证据（上表 `final_fast`：300 ms 对 8748 ms）。要让多点采样成立，采样脚本需要按真实节奏注入（每次点击之间等上一条呈现），而不是 20 个连续 UI 步；这一点留待 AC-04 重测时调整口径，不在本切片里改写验收结论。
+
 ## 10. 待澄清事项
 
 - 审阅项为原 025 的双模式受检 AV 真窗门、等待期间的字段增量提交规则，以及 AC-04 的实窗采样口径。r2 已把提交规则写入 §5；采样口径未动。
