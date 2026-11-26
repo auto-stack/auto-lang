@@ -307,7 +307,13 @@ pub fn collect_global_facts(pg List<int>, ast List<List<int>>, links List<List<i
             let writer = global_write(pg, ast, row)
             var mode = 0
             if (writer) { mode = 1 }
-            if (owner < 0 || paged_get(facts, target) == 0 || paged_get(facts, row) != paged_get(facts, target)) {
+            // PLAN-1142 T-05: a script's top-level statements have no
+            // enclosing declaration — their owner is the synthetic script def,
+            // which is not a declaration row. The access row still binds the
+            // use to its global, so an absent owner is a script-scope access
+            // rather than a type error; the lane agreement below stays the
+            // real guard.
+            if (paged_get(facts, target) == 0 || paged_get(facts, row) != paged_get(facts, target)) {
                 errors.push(row)
                 return global_type_error()
             }
