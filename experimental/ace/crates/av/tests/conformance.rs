@@ -323,6 +323,8 @@ mod plan980_state_face;
 mod plan1099_mixed_showcase_av;
 #[path = "cases/plan981_age_package_av.rs"]
 mod plan981_age_package_av;
+#[path = "cases/plan1146_stored_list_reads.rs"]
+mod plan1146_stored_list_reads;
 #[path = "cases/plan118_join.rs"]
 mod plan118_join;
 #[path = "cases/plan116_dynamic_equality.rs"]

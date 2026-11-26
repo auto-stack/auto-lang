@@ -17870,6 +17870,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
                     self.reject_elem_view_use(&value, "the assigned value");
+                    // PLAN-1146: a list or owned text read out of a synthesized
+                    // read-only slot (state snapshot, widget input parameter)
+                    // is copied at the store, as at `let` and call arguments
+                    // (`.base_tags = .tags`, TagInput).
+                    value = self.snapshot_age_state_read(value);
                     // PLAN-118：具体文本列表写进动态列表局部（VM 轨组件包的
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
                     if let Some(want) = expect {
