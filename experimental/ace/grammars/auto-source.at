@@ -1872,15 +1872,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-view-element(profiles: [age-component, age-package], expect: "a component element `<tag> [label] { … }`") {
             alt { age-route-link-block() {} }
-            alt { age-element-labeled-block() {} }
+            // 块/属性括号形须先于裸标签与 label 形：闭集裸标签自 PLAN-1068 T-12
+            // 起是 contextual name（词法=ident），若 label 形在前，会把下一行的
+            // 条目键跨行吞成 label（spacer 换行后接 style: "..." 时残留冒号
+            // 硬错）。三形按 tag 后继 token 两两互斥（花括号/圆括号/其它），
+            // 失败照常回退。
             alt { age-element-block() {} }
-            alt { age-element-labeled() {} }
             alt(profiles: [age-component, age-package]) { age-element-props-block() {} }
             alt { age-route-outlet-props() {} }
             // PLAN-104（007 真语料）：**裸标签元素**——只有标签名、无 label 也无
-            // 体块（`spacer`/`divider` 等自闭合组件）。闭集 keyword token，不参与
-            // contextual name 槽位，故不引入 label 跨行吞并/诊断噪声。
+            // 体块（spacer/divider 等自闭合组件）。须先于 label 形。
             alt { age-element-bare() {} }
+            alt { age-element-labeled-block() {} }
+            alt { age-element-labeled() {} }
         }
         // Route links retain the reserved `link` and `to` spellings in both AGE profiles.
         age-route-link-block(profiles: [age-component, age-package]) {

@@ -4153,7 +4153,12 @@ fn parse_whole_module(src: &str, profile: SourceProfile, budget: FrontBudget) ->
                         // ——取第一条即最精确的领域诊断。
                         .next()
                         .map(|h| {
-                            let code = if h.message.contains("slot") {
+                            // 裸标签闭集（PLAN-1068 T-12 起为 contextual name）在每个
+                            // 元素位都被试探；它的槽位拒就是"裸标签"构造本身的结构
+                            // 拒（T-12 前该规则 expect 产出的是 structure hint），
+                            // 按原合同归 structure，不冒充声明头槽位错。
+                            let bare_tag_slot = h.message.contains("the declared `bare-tag` slot");
+                            let code = if h.message.contains("slot") && !bare_tag_slot {
                                 "source.age.slot"
                             } else {
                                 "source.age.structure"
