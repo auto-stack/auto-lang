@@ -991,3 +991,22 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 | auto-ui | 5 | **1352** | ③ `ace_back_api::write_binding` 双方各重写过（本计划加 `~T` 客户端 + 记录请求体；master 加 meta/path/查询串与 `[]str` 体），单文件冲突 **520 行**；④ `ace_state_bridge.rs` 393 行（本计划的续跑/冲突/stale/唤醒 + master 的 driver 改动）；⑤ `ace_node_desktop.rs` 212、`ace_package_bridge.rs` 129、window 夹具 98 |
 
 **结论（本轮判断）**：这是**两个功能在同一函数里的语义合并**（执行核心 + 绑定生成器），不是搬文件。在 168/174 个提交的漂移下盲做，会把别人正在演进的行为按本分支覆盖；按仓库纪律（不得静默丢他人改动），这一折中应作为**独立的一次折中会话**：按上表逐文件、每个文件先读 master 侧意图、每仓跑一次受影响面（auto-lang `cargo t ace-av ace-source`、auto-ui `plan1134_*` 13 文件 + lib `p1134_`），再合入、`wt-guard.ps1`、移工作树、删 `plan-artifacts/plan-1134`。两个工作树都已复原为 clean，未留半成品。
+
+### 2026-11-27 T-06 折中（第二轮，实际动手）：auto-lang 合上，auto-ui 合上但 4 例主库测试仍红
+
+`stage: merge | plan_id: PLAN-1134 | outcome: partial | branches: plan-1134-dev（两仓，均只在本分支，未进 master）`
+
+**auto-lang（`34dae0266`，已合并在分支上）**：7 个冲突文件全部按"读 master 侧意图再搬本计划增量"处理——`execute_program_http_resumable_with_widget_host` 的签名合成（master 的 `widget_host` + 本计划 `slice: Option<u64>`）、`saved_cells` 取 master 的 `record_copy_compatible` 并保留两侧诊断、`typecheck` 取 master 的 `expect_vt` + 本计划的 `~T` payload 放行、`live_session` 取 master 的多 Store `Vec` 布局、`plan981_grammar_scope` 按合并后的 grammar 字节**重算冻结**（`age-package aae5ece1…`、`age-component 38e54991…`）。门禁：`cargo t ace-source` **1144/1146**（2 红是 master 自身 code/test 矛盾，其中"空列表默认值"一条用实验证实：去掉 master 的 `Record(List)` 分支即通过，已复原）；`cargo t ace-av` **1823/1839**（15 = 已登记的 `av-providers` 预备闭包缺失，1 = `stdlib_list_946_native_end_owned_str` 单跑通过）。
+
+**auto-ui（`a45c9405`，已合并在分支上）**：17 处冲突全部解决——`ace_back_api` 以 master 版本为基再叠本计划四处增量（`Float`、单层 `~T`、记录请求体、三个测试模块），并把 master 的 `share_record_declarations` 改为**跳过已被别处导入的名字**（025 的 `DiskInfo`）；`ace_package_sfc` 三级回退；`ace_package_bridge` 在本计划 owner 机制上补 master 的 `store_leases: Vec`、`EditorChange`、文件对话框、`message_arities`、`RootReplay`/`replay_root_forwards`/`payload_messages`/`dispatch_root_record`，并把 `dispatch_checked` 拆成带 `input`/`record` 的 `dispatch_checked_input` + 薄包装；`ace_state_bridge` 恢复 master 的 `widget_host_provider` 通道；`ace_node_desktop`/`live` 的 owner 循环保留 master 的根转发重放、mount 借用 `{ session, file_dialog }`；`ace_source_prep` 的类型注入改为**感知显式导入**（025 的 `SegRow`/`DiskInfo` 重复声明/导入）。
+
+**已绿**：`plan1134_*` 14 个文件 **34/34**；lib `p1134_` **7/7**；`plan1134_a2vue_front` 7.0 s。
+
+**仍红（折中的剩余工作，全部在 master 自己的套件里）**：
+1. `plan114_widget_packages::checked_package_http_completion_belongs_to_the_current_mount`——断言"在途期间只有 Load 完成会发布"，而本计划的 owner **按设计**让在途点击先发布（AC-01/D-1134-03）。这是一条**需要按新契约更新**的钉点，不是缺陷。
+2. `plan114_widget_packages::desktop_package_button_delivers_the_authored_id_from_current_instance_state`——`bridge.buttons()[1]` 越界（len 0）：两实例包的受检帧里没有动作，疑似 mount/多实例路径被本次合并改坏。
+3. `plan114_widget_packages::desktop_package_routes_typed_node_ids_to_the_selected_instance`——帧未发布（`left: []`），疑同源。
+4. `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields`——`dyn-take operand holds f32 (admission violation)`：疑由"记录同享"新跳过的判定或 `Float` 归一化改变了 chart 记录字段的类型归属。
+5. `plan980_package_sfc::p107_package_sfc_scopes_chart_css_and_binds_class_branches`——基线既有红（`expected fn, found widget`，round 11 已记）。
+
+**结论**：折中把两仓都推进到"能编、本计划的套件全绿"，但 auto-ui 还有 4 条 master 套件的红未定性（1 条是契约更新、3 条疑为合并引入）。按仓库纪律**未合入 master**——带红合入会破别的计划的闸门。下一步是逐条定性这 4 条（先 2/3，疑同一路径），然后才能 T-06 收尾。
