@@ -611,14 +611,19 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             add_instruction(instrs, block, str_concat_instruction(), line, line_text, line_newline, -1, expr)
             release_borrow(slots, instrs, block, line_newline, newline, expr)
             release_borrow(slots, instrs, block, line_text, text, expr)
+            // The two console writes are the declared platform operations; a
+            // missing declaration is a compiler fault, not a language verdict.
+            let stdout_operation = platform_name_index("io_stdout")
+            let write_operation = platform_name_index("io_write_some")
+            if (stdout_operation < 0 || write_operation < 0) { return invalid_mir_reference() }
             let handle = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
-            add_instruction(instrs, block, platform_call_instruction(), handle, platform_name_index("io_stdout"), paged_len(operands), 0, expr)
+            add_instruction(instrs, block, platform_call_instruction(), handle, stdout_operation, paged_len(operands), 0, expr)
             let written_text = borrow_text(slots, instrs, block, owner, line, expr)
             let begin = paged_len(operands)
             paged_push(operands, handle)
             paged_push(operands, written_text)
             let written = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
-            add_instruction(instrs, block, platform_call_instruction(), written, platform_name_index("io_write_some"), begin, 2, expr)
+            add_instruction(instrs, block, platform_call_instruction(), written, write_operation, begin, 2, expr)
             release_borrow(slots, instrs, block, written_text, line, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, written)
