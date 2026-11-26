@@ -214,7 +214,9 @@ B
     **真实 PE（`prep/gen1-res21`）**：`print("hi")`（无尾值）→ `hi\n` + exit 0；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` → `10\n`；`print("a")` + 尾值 1 → `a\n` + exit 1；此前全部探针 ABC 逐字节未变。**矩阵 `cl-res9`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**（`cl-res8` 在命名前为 1 条 adapter_error、exit 101），PASS 零回归；receipt SHA-256 `12603ba3…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 还差 `.?` 传播，且其顶层 `let result = chain()` 是 **Result 车道的模块全局**——全局初始化器只支持 int/bool 车道（`lower_global_initializers`），见 D-1142-10。
   - **函数内 `.?` 传播（2026-11-27 `90506359e`）**：`let a = x.?`（`x` 是 option/result 局部）降到「`if guard(x) then 空块 else 返回 None/Err`，随后在同一语句列表里 `a = project(x)`」。守卫事实沿唯一活边流到汇合点，投影不需要 gate 块；初始化语句留在本块，其后的读仍是「先初始化后读」。外层函数必须是同族（否则具名拒绝）；接收者非局部（`f(b).?`）仍具名拒绝；每个表达式行只认领一次（守卫读接收者、投影读第二行、Err 载荷读第三行，合成行占 `9*rows` 段，直接索引扩到 6 槽）。定型侧：裸 `.?` 取载荷车道（此前只认 `.?(fallback)`）。**真实 PE（`prep/gen1-res22`）**：Result Ok 腿 exit **3**、Err 腿传播后 exit **7**；Option Some 腿 exit **3**、None 腿 exit **9**；负控两条（异族函数、非局部接收者）仍 `hir.unsupported`；既有全部探针 ABC 逐字节未变。**矩阵 `cl-res10`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `54807e60…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 的 `let a = try_parse("hello").?` 接收者是**调用**而非局部，且其顶层 `let result = chain()` 是 Result 全局（D-1142-10）。
   - **`.?` 的调用接收者形态（2026-11-27 `ab3d77c7b`）**：`let a = f(b).?`。真实形状是 `expr > postfix > [call, postfix-tail > postfix-step > dotquestion]`（临时形状转储确认）。两层：定型上被 `postfix` 包装的调用与外层互相等车道（都是 0），只对「单步裸 `.?` 的调用」放行直接取被调函数签名（`bare_propagate_call`）；HIR 上调用结果先落私有临时（按丢弃调用先例登记 locals），再走与局部形态相同的「分支 + 初始化」，合成行按语句位置分配（一函数可多次传播）。**真实 PE（`prep/gen1-res24`）**：`q7`（语料形链式 `parse(2).?` + `parse(3).?`）→ exit **5**；`q8`（第二次调用走 Err 腿）→ 传播到 main → exit **7**；负控不变；既有探针 ABC 未变。**回归教训**：第一版回退对所有带后缀的调用生效，`cl-res11` 丢 2 个 PASS（`av.parity.1122.checked-u64`、`narrow-overflow`，均变 `type.argument`）；收窄后 `cl-res12` 回到 **51 PASS** / 78 FAIL / 470 named_gap / 0 adapter_error、零丢失，receipt SHA-256 `36fee3de…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。
-  - **同族仍未开（具名）**：脚本位置的传播（脚本无「外层函数」可返回，语义是错误退出）；`legacy.16_option_result.007/008/009/010/011/012/020` 仍卡在这两处与 D-1142-10；Result/Option 车道的模块全局（D-1142-10）；`is` 的整数字面量臂（`1 -> print("one")`，`av.parity.1083.int-literal-arms` 族）仍 `hir.unsupported`。
+  - **字面量臂的 `is`（2026-11-27 `b41ca2f52`）**：`is n { 1 -> ..; 2 -> ..; else -> .. }`（int/bool 局部）降为 else 链分支——每臂的测试（`n == <字面量>`，bool 用 true/false 关键字）在各自的链块里，then 边是臂体、else 边是下一链块，末尾 `else` 臂是最内层的 else 目标；不在末尾的通配臂具名拒绝；臂体复用 `arm_block`，块式与单语句式都可用。被匹配者已登记的那次读由第一臂认领、后续臂各再读一次（表达式行只认领一次——HIR 文本转储直接显示了那次未认领的 `read_local`）。合成行分带：传播站点 `20*rows + 6*stmt`、字面量臂 `40*rows + 8*stmt + 3*arm`、链块 `12*rows`，直接索引扩到 `64*rows + 8`。**真实 PE（`prep/gen1-res25`）**：`n = 3` 命中第三臂 → `three\\n`；bool 两臂 → `2*10 + 1 = 21`；无臂命中 → 落到后续语句 exit 0。所有臂都 `return` 之后的语句按语言规则是不可达（仍具名拒绝，与 `resA` 同理）。**矩阵 `cl-res13`**：51→**53 PASS**（+`av.parity.1083.statement-fallthrough`、`exhaustiveness-else`）/ 78 FAIL / 468 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `2c5525aa…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。
+  - **同族仍未开（具名）**：`.?` 的脚本位置传播
+  - **同族仍未开（具名）**：脚本位置的传播（脚本无「外层函数」可返回，语义是错误退出）；`legacy.16_option_result.007/008/009/010/011/012/020` 仍卡在这两处与 D-1142-10；Result/Option 车道的模块全局（D-1142-10）；`is` 的字面量臂在**函数内**已闭（`b41ca2f52`）；**脚本位置**的字面量臂（`av.parity.1083.int-literal-arms` 族与 `legacy.04_control_flow.008/009`）尚未接到脚本入口 body，负数字面量臂、或模式与 guard 臂仍具名拒绝。
 
 ### T-05 聚合臂（`bdd581b3f`，2026-11-27）
 
@@ -272,6 +274,13 @@ B
 - 矩阵：`cl-res11`（宽回退）**49 PASS / 79 FAIL**（−2，exit 0 但逐行比对判红）→ `cl-res12`（收窄后）**51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error**，零 PASS 变动；receipt `36fee3de…`、rows `f2ea714f…`。
 - 固定组：`aac1050_mir` 66/66（44.73 s，`prep/native-q13`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
 - 过程记录：按跨度猜 AST 形状连错三次后才用形状转储定案；一次 Python 切片替换越界删掉了两个函数之间的大段代码，靠 `git checkout` + 单次重放恢复。 Gen1 重备仍须单实例。
+
+### T-05 字面量臂 `is`（`b41ca2f52`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`。
+- 真实 PE（`prep/gen1-res25`）：`m2` → `three\\n`；`m3` → exit 21；`m4` → exit 0；`q7`/`resS` ABC 未变。
+- 矩阵 `cl-res13`（exit 0）：**53 PASS** / 78 FAIL / 468 named_gap / 17 skip / 1 no_pair / 0 adapter_error，+2 PASS，零丢失；receipt `2c5525aa…`、rows `2057ec7a…`。
+- 固定组：`aac1050_mir` 66/66（45.06 s，`prep/native-s4`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
 
 ### 固定组并集（`f69ab377d`）
 
