@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use ace_av_core::owned_text::StrArena;
 use ace_av_core::program_snapshot::SavedGlobalCells;
 use ace_core::source::age_package::{
     AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
@@ -27,6 +28,8 @@ struct Child {
     initialize: Option<String>,
     inputs: Vec<u32>,
     model: Option<u32>,
+    name: String,
+    field_names: Vec<(String, String)>,
     view: String,
     handlers: BTreeMap<String, String>,
     context_handler: Option<String>,
@@ -70,6 +73,17 @@ struct Outbound {
     messages: BTreeMap<String, Vec<String>>,
 }
 
+/// PLAN-120：一个已挂载的受检子件实例。`position` 是它在包面视图里的渲染
+/// 位置（与帧动作的 `instance` 路径同一坐标），`instance` 是挂载代号——
+/// 同一位置重挂后代号变化，宿主据此丢弃旧的子件会话状态。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChildInstance {
+    pub position: Vec<usize>,
+    pub instance: u64,
+    pub component: String,
+    pub node: usize,
+}
+
 type MountPath = Vec<(usize, SiteKey)>;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -87,6 +101,7 @@ struct Mount {
     observed_model: Option<SavedGlobalCells>,
     context_token: Option<String>,
     timer_mount: Option<u64>,
+    instance: u64,
 }
 
 #[derive(Clone, Default)]
@@ -98,6 +113,7 @@ pub(super) struct Children {
     pub(super) navigation: Vec<WidgetNavigationRequest>,
     pub(super) timers: Vec<WidgetChildTimer>,
     next_timer_mount: u64,
+    next_instance: u64,
 }
 
 impl Children {
@@ -260,6 +276,8 @@ impl ChildrenProgram {
                     initialize,
                     inputs,
                     model,
+                    name: component.name.clone(),
+                    field_names: component.fields.clone(),
                     view,
                     handlers,
                     context_handler: runtime.context_handler.clone(),
@@ -426,6 +444,141 @@ impl ChildrenProgram {
         &self.entries
     }
 
+    /// PLAN-120：当前组合视图里已挂载的子件实例。按渲染位置排序，调用方
+    /// （宿主）据此按实例驱动自己的会话状态（FileDialog 的 `fd_command`
+    /// 邮箱就是每实例一份）。
+    pub(super) fn instances(&self, children: &Children) -> Vec<ChildInstance> {
+        let mut instances = children
+            .positions
+            .iter()
+            .filter_map(|(position, path)| {
+                let mount = children.mounts.get(path)?;
+                let node = self.sites.get(&mount.site)?.node;
+                let child = self.components.get(&node)?;
+                Some(ChildInstance {
+                    position: position.clone(),
+                    instance: mount.instance,
+                    component: child.name.clone(),
+                    node,
+                })
+            })
+            .collect::<Vec<_>>();
+        instances.sort_by(|left, right| left.position.cmp(&right.position));
+        instances
+    }
+
+    /// PLAN-120：读一个已挂载子件 model 里的标量字段（宿主读回面）。
+    pub(super) fn child_scalars(
+        &self,
+        children: &Children,
+        position: &[usize],
+    ) -> Result<Vec<(String, ComponentFieldValue)>, String> {
+        let path = children.positions.get(position).ok_or_else(|| {
+            "ace.desktop.widget-state: child instance is no longer mounted".to_string()
+        })?;
+        let mount = children.mounts.get(path).ok_or_else(|| {
+            "ace.desktop.widget-state: child instance is no longer mounted".to_string()
+        })?;
+        let node = self
+            .sites
+            .get(&mount.site)
+            .ok_or_else(|| "ace.desktop.widget-state: child site is unknown".to_string())?
+            .node;
+        let child = self
+            .components
+            .get(&node)
+            .ok_or_else(|| "ace.desktop.widget-state: child component is unknown".to_string())?;
+        let model = mount.model.as_ref().ok_or_else(|| {
+            "ace.desktop.widget-state: child instance has no model".to_string()
+        })?;
+        let Some(Value::Record(record)) = model.value_at(0) else {
+            return Err("ace.desktop.widget-state: child model is not a record".into());
+        };
+        let mut fields = Vec::new();
+        for (index, (name, ty)) in child.field_names.iter().enumerate() {
+            let Some(value) = record.fields.get(index) else {
+                continue;
+            };
+            let value = match (ty.as_str(), value) {
+                ("int" | "i32", Value::I32(value)) => ComponentFieldValue::Int(*value),
+                ("bool", Value::Bool(value)) => ComponentFieldValue::Bool(*value),
+                ("float" | "f32", Value::F32(value)) => ComponentFieldValue::F32(*value),
+                ("str" | "Str", Value::Str(text)) => ComponentFieldValue::Str(
+                    String::from_utf8(text.bytes().to_vec()).map_err(|error| {
+                        format!("ace.desktop.widget-state: `{name}` is not UTF-8: {error}")
+                    })?,
+                ),
+                _ => continue,
+            };
+            fields.push((name.clone(), value));
+        }
+        Ok(fields)
+    }
+
+    /// PLAN-120：写一个已挂载子件 model 里的标量字段（宿主回写面）。只接受
+    /// 与声明同型的标量；写回后把该实例的模型快照换新，下一次组合视图即读到。
+    pub(super) fn set_child_scalar(
+        &self,
+        session: &WidgetSession,
+        children: &mut Children,
+        position: &[usize],
+        name: &str,
+        value: ComponentFieldValue,
+    ) -> Result<(), String> {
+        let path = children
+            .positions
+            .get(position)
+            .cloned()
+            .ok_or_else(|| {
+                "ace.desktop.widget-state: child instance is no longer mounted".to_string()
+            })?;
+        let (node, slot, saved) = {
+            let mount = children.mounts.get(&path).ok_or_else(|| {
+                "ace.desktop.widget-state: child instance is no longer mounted".to_string()
+            })?;
+            let node = self
+                .sites
+                .get(&mount.site)
+                .ok_or_else(|| "ace.desktop.widget-state: child site is unknown".to_string())?
+                .node;
+            let slot = self
+                .components
+                .get(&node)
+                .and_then(|child| child.model)
+                .ok_or_else(|| {
+                    "ace.desktop.widget-state: child instance has no model".to_string()
+                })?;
+            let saved = mount.model.clone().ok_or_else(|| {
+                "ace.desktop.widget-state: child instance has no model".to_string()
+            })?;
+            (node, slot, saved)
+        };
+        let index = self
+            .components
+            .get(&node)
+            .and_then(|child| child.field_names.iter().position(|(field, _)| field == name))
+            .ok_or_else(|| format!("ace.desktop.widget-state: unknown child field {name:?}"))?;
+        session.snapshot.install_saved_global_cells(&saved)?;
+        let value = match value {
+            ComponentFieldValue::Int(value) => Value::I32(value),
+            ComponentFieldValue::Bool(value) => Value::Bool(value),
+            ComponentFieldValue::F32(value) => Value::F32(value),
+            ComponentFieldValue::Str(text) => Value::Str(StrArena::new().alloc(text.as_bytes())),
+        };
+        session
+            .snapshot
+            .set_record_field(&session.program.mir, slot, index, value)?;
+        let next = session.snapshot.save_global_cells(&[slot])?;
+        children
+            .mounts
+            .get_mut(&path)
+            .ok_or_else(|| {
+                "ace.desktop.widget-state: child instance is no longer mounted".to_string()
+            })?
+            .model = Some(next);
+        Ok(())
+    }
+
     pub(super) fn compose(
         &self,
         session: &WidgetSession,
@@ -437,6 +590,7 @@ impl ChildrenProgram {
             focus: previous.focus.clone(),
             navigation: previous.navigation.clone(),
             next_timer_mount: previous.next_timer_mount,
+            next_instance: previous.next_instance,
             ..Children::default()
         };
         let observed_root = if self.root_watches.is_empty() {
@@ -669,6 +823,11 @@ impl Draw<'_> {
             }
         }
         let previous = self.previous.mounts.get(path);
+        let instance = previous.map_or_else(|| {
+            let instance = self.next.next_instance;
+            self.next.next_instance = instance.saturating_add(1);
+            instance
+        }, |mount| mount.instance);
         let context_token = child.context_handler.as_ref().map(|_| {
             previous.and_then(|mount| mount.context_token.clone()).unwrap_or_else(fresh_context_token)
         });
@@ -772,6 +931,7 @@ impl Draw<'_> {
                 model,
                 context_token,
                 timer_mount,
+                instance,
             },
         );
         live_view::decode_view(view)

@@ -40,6 +40,7 @@ mod children;
 mod store;
 mod watch;
 use children::{Children, ChildrenProgram};
+pub use children::ChildInstance;
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
@@ -669,6 +670,52 @@ impl WidgetSession {
         self.children.borrow().timers.clone()
     }
 
+    /// PLAN-120：当前组合视图里已挂载的子件实例（按渲染位置排序）。宿主
+    /// 按 `instance` 代号维持每实例会话，重挂后代号变化即丢弃旧状态。
+    pub fn child_instances(&self) -> Vec<ChildInstance> {
+        match &self.program.children {
+            Some(program) => program.instances(&self.children.borrow()),
+            None => Vec::new(),
+        }
+    }
+
+    /// PLAN-120：读一个已挂载子件 model 的标量字段（宿主读回面）。
+    pub fn child_scalars(
+        &self,
+        position: &[usize],
+    ) -> Result<Vec<(String, ComponentFieldValue)>, String> {
+        let program = self
+            .program
+            .children
+            .as_ref()
+            .ok_or("widget has no live child instances")?;
+        program.child_scalars(&self.children.borrow(), position)
+    }
+
+    /// PLAN-120：写一个已挂载子件 model 的标量字段（宿主回写面）。与一次
+    /// 事件派发同样在全局事务里提交：失败不留下半写状态。
+    pub fn set_child_scalar(
+        &self,
+        position: &[usize],
+        name: &str,
+        value: ComponentFieldValue,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let program = self
+                .program
+                .children
+                .as_ref()
+                .ok_or("widget has no live child instances")?;
+            program.set_child_scalar(
+                self,
+                &mut self.children.borrow_mut(),
+                position,
+                name,
+                value,
+            )
+        })
+    }
+
     /// Deliver a child event from the current rendered widget path.
     pub fn dispatch_child(
         &self,
@@ -1209,6 +1256,124 @@ store CounterStore {
         assert!(from_child.contains("root 2") && from_child.contains("child 2 draft 1"), "{from_child}");
         let separate = view(&second);
         assert!(separate.contains("root 0") && separate.contains("child 0 draft 0"), "{separate}");
+    }
+
+    /// PLAN-120（FileDialog 可行性探针）：宿主必须能对已挂载子件的 model
+    /// 做"读命令 → 写回视图/事件"的回合。这里用与 FileDialog 同形的子件
+    /// 夹具钉住四件事：`child_instances` 按渲染位置找到实例；`child_scalars`
+    /// 读回子件 handler 写下的命令；`set_child_scalar` 写回的字段在下一次
+    /// 子件 Tick 被消费；子件 outbound 事件到达父件 handler。
+    #[test]
+    fn a_host_can_read_and_write_a_mounted_child_model_field() {
+        let input = |package: &str, id: &str, source: &str| PackageModuleInput {
+            package: package.into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let parent = r#"
+widget App {
+    use { package: picker from "./picker" }
+    msg { Accepted(str) }
+    model { var seen str = "" }
+    on { .Accepted(payload) -> { .seen = payload } }
+    view {
+        col {
+            file-picker () {}
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#;
+        let child = r#"
+widget FilePicker {
+    model {
+        var interval int = 50
+        var command str = ""
+        var active bool = false
+    }
+    msg { Tick, Arm }
+    on {
+        .Arm -> { .command = "open" }
+        .Tick -> { .active = .command == "confirm" }
+    }
+    view { text f"cmd ${.command}" {} }
+}
+"#;
+        let compiled = compile_age_package_widget_runtime(
+            &[input("app", "app", parent), input("picker", "picker", child)],
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap_or_else(|diagnostics| panic!("the probe fixture must compile: {diagnostics:?}"));
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let instances = session.child_instances();
+        assert_eq!(instances.len(), 1, "{instances:?}");
+        let picker = &instances[0];
+        assert_eq!(picker.component, "FilePicker");
+        let position = picker.position.clone();
+        // 1) 子件自己的 handler 写下命令，宿主读回。
+        session.dispatch_child(&position, "Arm", &[], &limits).unwrap();
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .expect("the child model exposes its command");
+        assert_eq!(command.1, ComponentFieldValue::Str("open".into()));
+        // 2) 宿主写回与声明同型的字段；写回值可读回，并进入组合视图。
+        session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Str("confirm".into()))
+            .unwrap();
+        let fields = session.child_scalars(&position).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .find(|(name, _)| name == "command")
+                .expect("the host-written field stays readable")
+                .1,
+            ComponentFieldValue::Str("confirm".into()),
+        );
+        let view = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("cmd confirm"), "{view}");
+        // 3) 子件下一次 Tick 消费宿主写回的字段。
+        session.dispatch_child(&position, "Tick", &[], &limits).unwrap();
+        let active = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "active")
+            .expect("the child model exposes its active flag");
+        assert_eq!(active.1, ComponentFieldValue::Bool(true));
+        // 4) 未声明字段具名拒绝，不写坏模型。
+        let refused = session
+            .set_child_scalar(&position, "missing", ComponentFieldValue::Str("x".into()))
+            .unwrap_err();
+        assert!(refused.contains("unknown child field"), "{refused}");
+        // 5) 错误类型具名拒绝（`command` 是 str，写 bool 不生效）。
+        let refused = session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Bool(true))
+            .unwrap_err();
+        assert!(refused.contains("not the written scalar kind"), "{refused}");
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .unwrap();
+        assert_eq!(command.1, ComponentFieldValue::Str("confirm".into()));
     }
 
     /// PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**

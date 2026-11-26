@@ -102,6 +102,68 @@ impl ProgramSnapshot {
         Ok(())
     }
 
+    /// PLAN-120：把一条标量写进已初始化记录的字段（宿主回写受检子件 model
+    /// 的唯一入口）。调用方负责先把该实例的模型单元装回；这里只做单元可写、
+    /// 记录形状与字段标量类型的校验，不做跨单元语义。
+    pub fn set_record_field(
+        &self,
+        module: &MirModule,
+        slot: u32,
+        field: usize,
+        value: Value,
+    ) -> Result<(), String> {
+        if !self.initialized() {
+            return Err("global.record-write: cells are not initialized".into());
+        }
+        let index = slot as usize;
+        let global = self
+            .globals
+            .get(index)
+            .ok_or("global.record-write: unknown cell")?;
+        if !global.mutable || self.host_inputs.contains(&slot) {
+            return Err("global.record-write: cell is not a live mutable cell".into());
+        }
+        let layout = match module.types.get(global.ty as usize) {
+            Some(MirType::Record(layout)) => layout,
+            _ => return Err("global.record-write: cell is not a record".into()),
+        };
+        let ty = layout
+            .fields
+            .get(field)
+            .ok_or("global.record-write: field is out of range")?
+            .ty;
+        let compatible = matches!(
+            (module.types.get(ty as usize), &value),
+            (Some(MirType::I32), Value::I32(_))
+                | (Some(MirType::Bool), Value::Bool(_))
+                | (Some(MirType::F32), Value::F32(_))
+                | (Some(MirType::Str), Value::Str(_))
+        );
+        if !compatible {
+            return Err(format!(
+                "global.record-write: field `{}` is not the written scalar kind",
+                layout.fields[field].name
+            ));
+        }
+        let mut cells = self.cells.borrow_mut();
+        let Some(cell) = cells.get_mut(index).and_then(Option::as_mut) else {
+            return Err("global.record-write: missing cell value".into());
+        };
+        let Value::Record(record) = &cell.value else {
+            return Err("global.record-write: cell is not a record value".into());
+        };
+        if record.fields.len() != layout.fields.len() {
+            return Err("global.record-write: record does not match its checked layout".into());
+        }
+        let mut fields = record.fields.clone();
+        fields[field] = value;
+        cell.value = Value::Record(Rc::new(RecordValue {
+            ty: record.ty,
+            fields,
+        }));
+        Ok(())
+    }
+
     pub fn save_global_cells(&self, slots: &[u32]) -> Result<SavedGlobalCells, String> {
         let cells = self.cells.borrow();
         let cells = slots
