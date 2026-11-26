@@ -239,5 +239,6 @@ per-op 诊断消费）。
 - **记录列表字段**：`articles []Article`、`comments []Comment` 沿用既有 `[]T` 语义（记录元素构造、整体替换、序列化与按值复制）。
 - **未导入记录名**：Store 单元引用未 `use` 导入的类型名时，按同包唯一公开声明绑定；存在多个同名声明仍拒绝。
 - **视图 `for` 的循环变量**：软关键字 `tag` 可作视图循环变量名与文本标签（`for tag in .tags { button tag { onclick: .SetTag(tag) } }`）。
+- **值语义与借用**：记录是值——构造/赋值按值深拷贝（`Str` 字段独立，列表仍是共享集合）；view/handler 只读模型字段时是借用，不得落成 owned 临时量或在其收尾释放。两端共用同一描述面与此所有权约定（023 的 `me == nil` / `me.username` 是活语料）。
 - **两端同源**：AV live runtime 与 A2Vue TS 宿主的 Store 值编解码据同一描述面生成，不各写一份布局。
 - **永久用例**：`ace-core` `plan111_multi_store.rs`、`plan111_store_records.rs`、`plan111_view_loop_soft_keyword.rs`，AutoUI `plan111_package_text_input.rs`；原样 023 的 AV 装载/点击/详情/登录/关闭→重开证据在该计划 §9。
