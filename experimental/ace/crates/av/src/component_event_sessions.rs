@@ -22,7 +22,8 @@ use ace_av_core::function_code::FunctionCode;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
-    execute_program_entry_args, execute_program_http_resumable, EntryArg, HttpEntryOutcome,
+    execute_program_entry_args, execute_program_http_resumable, execute_program_http_sliced,
+    EntryArg, HttpEntryOutcome,
 };
 
 /// PLAN-108（T-03c M3）：派发结果——`SuspendedHttp`=handler 在 HttpCall
@@ -31,6 +32,9 @@ use ace_av_core::{
 pub enum DispatchState {
     Settled,
     SuspendedHttp,
+    /// PLAN-1134（T-02）：本执行段用完步数预算、帧保留——**未提交**，桥可在
+    /// 两段之间处理输入与绘制，随后调 [`ComponentEventSession::resume_slice`]。
+    Sliced,
 }
 use ace_core::source::age_component::{
     compile_component_event_program, ComponentEventProgram as CoreEventProgram,
@@ -414,6 +418,7 @@ impl ComponentEventSessionProgram {
             suspended_preserve: Vec::new(),
             suspended_writes: Vec::new(),
             suspended_reads: Vec::new(),
+            slice_steps: None,
             last_stale: None,
             last_conflict: None,
             seed_def_id: self.seed_def_id.clone(),
@@ -614,6 +619,8 @@ pub struct ComponentEventSession {
     /// PLAN-1134（T-02）：挂起 handler 读取（但未赋值）的字段在挂起时刻的值
     /// ——续跑前再取一次，值变了说明本事件续跑的输入意图已过期（`stale`）。
     suspended_reads: Vec<(usize, ComponentFieldValue)>,
+    /// PLAN-1134（T-02）：每执行段步数预算（None = 不限，旧语义不变）。
+    slice_steps: Option<u64>,
     /// PLAN-1134（T-02）：最近一次续跑的冲突字段名（`take_conflict` 取走）。
     last_conflict: Option<Vec<String>>,
     /// PLAN-1134（T-02）：最近一次续跑读依赖过期时的字段名（`take_stale`）。
@@ -626,6 +633,8 @@ pub struct ComponentEventSession {
 pub enum EntryResult {
     Done(ExecOutcome, ace_av_core::ExecTrace),
     Suspended(ace_av_core::SuspendedHttp),
+    /// PLAN-1134（T-02）：步数预算用完、帧保留（未提交）。
+    Sliced(ace_av_core::SuspendedHttp),
 }
 
 impl ComponentEventSession {
@@ -641,7 +650,7 @@ impl ComponentEventSession {
     fn entry(&self, def_id: &str, args: &[EntryArg<'static>]) -> EntryResult {
         let snap = self.snap.as_ref().expect("session is live");
         let limits = self.limits();
-        match execute_program_http_resumable(
+        match execute_program_http_sliced(
             snap,
             def_id,
             &limits,
@@ -649,9 +658,65 @@ impl ComponentEventSession {
             args,
             self.http.clone(),
             None,
+            self.slice_steps,
         ) {
             HttpEntryOutcome::Completed(out, trace) => EntryResult::Done(out, trace),
             HttpEntryOutcome::Suspended(susp) => EntryResult::Suspended(susp),
+            HttpEntryOutcome::Sliced(susp) => EntryResult::Sliced(susp),
+        }
+    }
+
+    /// PLAN-1134（T-02）：设置每执行段步数预算（`None` = 不限）。
+    pub fn set_slice_steps(&mut self, steps: Option<u64>) {
+        self.slice_steps = steps;
+    }
+
+    /// PLAN-1134（T-02）：继续一个分片让出的执行段。`None` = 本段又让出；
+    /// `Some(Ok)` = 完成并落账；`Some(Err)` = 失败（回滚语义同续跑臂）。
+    pub fn resume_slice(
+        &mut self,
+    ) -> Option<Result<Vec<(String, ComponentFieldValue)>, String>> {
+        let susp = self.suspended.take()?;
+        let Some(snap_ref) = self.snap.as_ref() else {
+            return Some(Err(
+                "session closed before slice completion: suspended handler discarded".to_string()
+            ));
+        };
+        let def_id = susp.def_id.clone();
+        let snap = snap_ref.clone();
+        let limits = self.limits();
+        match execute_program_http_sliced(
+            &snap,
+            &def_id,
+            &limits,
+            &ace_av_core::CancelFlag::new(false),
+            &[],
+            self.http.clone(),
+            Some(susp),
+            self.slice_steps,
+        ) {
+            HttpEntryOutcome::Suspended(s2) | HttpEntryOutcome::Sliced(s2) => {
+                self.suspended = Some(s2);
+                None
+            }
+            HttpEntryOutcome::Completed(out, _trace) => match out {
+                ExecOutcome::Success { .. } => {
+                    self.audit.handler_entries += 1;
+                    match self.read_states() {
+                        Ok(states) => {
+                            self.last_states = states.clone();
+                            Some(Ok(states))
+                        }
+                        Err(e) => Some(Err(e)),
+                    }
+                }
+                other => {
+                    self.audit.rejected += 1;
+                    Some(Err(format!(
+                        "sliced handler did not succeed (state rolled back): {other:?}"
+                    )))
+                }
+            },
         }
     }
 
@@ -734,7 +799,7 @@ impl ComponentEventSession {
             self.http.clone(),
             Some(susp),
         ) {
-            HttpEntryOutcome::Suspended(s2) => {
+            HttpEntryOutcome::Suspended(s2) | HttpEntryOutcome::Sliced(s2) => {
                 self.suspended = Some(s2);
                 None
             }
@@ -919,7 +984,7 @@ impl ComponentEventSession {
             EntryResult::Done(out, _) => Err(format!(
                 "reseed of preserved fields did not succeed: {out:?}"
             )),
-            EntryResult::Suspended(_) => {
+            EntryResult::Suspended(_) | EntryResult::Sliced(_) => {
                 Err("reseed unexpectedly suspended on http".to_string())
             }
         }
@@ -990,6 +1055,11 @@ impl ComponentEventSession {
                 self.last_stale = None;
                 self.suspended = Some(susp);
                 Ok((EventOutcome::Dispatched, DispatchState::SuspendedHttp))
+            }
+            EntryResult::Sliced(susp) => {
+                // 让出点不产生提交：帧保留、零字段落账（与挂起同纪律）。
+                self.suspended = Some(susp);
+                Ok((EventOutcome::Dispatched, DispatchState::Sliced))
             }
             EntryResult::Done(out, trace) => {
                 self.audit.entry_seqs.push(trace.execution_seq);

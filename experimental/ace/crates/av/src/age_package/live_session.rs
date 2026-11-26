@@ -542,7 +542,8 @@ impl WidgetSession {
                     Some(Arc::clone(&worker.provider)), resume,
                 ) {
                     HttpEntryOutcome::Completed(outcome, _) => break outcome,
-                    HttpEntryOutcome::Suspended(pending) => {
+                    // 分片/挂起同一处置：帧保留、短睡眠后继续。
+                    HttpEntryOutcome::Suspended(pending) | HttpEntryOutcome::Sliced(pending) => {
                         resume = Some(pending);
                         std::thread::sleep(Duration::from_millis(5));
                     }
