@@ -782,6 +782,12 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 **R4 进展（未结）**：给 HTTP 发送路径加临时打点后连跑两个套件，第 6 轮起连续失败——打点改变了时序，使偶发变成高频，样本可取；打点已撤、worktree 干净，定因尚未做。
 
+### 2026-11-27 合入后在 master 上的复核
+
+- **auto-ui 主检出（含本次合并）**：`plan1134_*` 14 个文件 **34/34 过**（34.5 s；临时准备了一次 UI980 provider，跑完即删）。
+- **auto-lang 主检出（含本次合并）**：`cargo t ace-source` **1146 执行 / 2 非 ok**，与合入前在分支上、以及在纯 master 上看到的**同一对**（`packages_reject_private_access_…`、`age_package_legacy_list_default_types_…`），即 master 侧既有红，合入未新增。
+- 结论：本次合入在 master 上对两仓的既有状态**无回归**；四条 `plan114/plan980` 红已证明为 master 既有（同日 `--detach master` 实测）。
+
 ### 2026-11-27 收尾清理（AC-06）
 
 - **工作树**：两仓 `plan-1134-dev` 已合入 master（`5d95c0c9b` / `882df947`）并删除分支；`D:/autostack/.wt/lang-1134/{auto-lang,auto-ui}` 先跑 `wt-guard.ps1`——auto-lang 直接 clean；auto-ui 报 **360 个 reparse point**，全部落在 `examples/ui/025-sys-monitor/gen/front/vue/node_modules`（pnpm 自链，目标都在同一工作树内），按策略用 `cmd /c rmdir` 只删链接（360 删 0 失败）→ 删 `gen/` → 重跑闸门 clean → `git worktree remove`。组内 detached 的 `auto-down`/`auto-web` 一并移除，`D:/autostack/.wt/lang-1134` 组目录删除（`git worktree list` 已无残留）。
