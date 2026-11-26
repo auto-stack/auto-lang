@@ -60,6 +60,20 @@ fn expected_payload(types List<List<int>>, expected int, choice int) int {
 
 // Walk only value-preserving wrappers. Nested constructors project their
 // payload type from the enclosing annotated result or binding.
+// The last statement of a function body (its tail), or -1. A local copy of
+// the typecheck helper: the two modules must not import each other.
+fn body_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, function int) int {
+    let body = child_with_role(pg, ast, links, function, "body")
+    if (body < 0) { return -1 }
+    var child = first_child(links, body)
+    var tail = -1
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "stmt") { tail = first_child(links, child) }
+        child = next_sibling(links, child)
+    }
+    return tail
+}
+
 fn expected_type(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, start int, fuel List<int>, deadline i64) int {
     var row = start
     var enclosing_choices = paged_new()
@@ -84,6 +98,22 @@ fn expected_type(pg List<int>, ast List<List<int>>, links List<List<int>>, decla
                     break
                 }
                 scope = parent(ast, scope)
+            }
+            break
+        }
+        // PLAN-1142 T-05: a function's tail expression takes the declared
+        // result lane, so a constructor in tail position (`.. Ok(10)`) is
+        // typed like one in a `return`.
+        if (form == "expr-stmt") {
+            var holder = parent(ast, outer)
+            for (holder >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                let owner_kind = decl_category(declarations, holder)
+                if (owner_kind == function_decl() || owner_kind == method_decl()) {
+                    if (body_tail(pg, ast, links, holder) == outer) { expected = paged_get(facts, holder) }
+                    break
+                }
+                holder = parent(ast, holder)
             }
             break
         }

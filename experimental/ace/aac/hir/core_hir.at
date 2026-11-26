@@ -945,7 +945,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     // effect nodes, borrowed record views): every id stays below 9 * rows,
     // so the direct index must span the whole range or a write past its end
     // traps (ListIndex) instead of registering the expression.
-    var expr_pos_fill = row_count(ast) * 9 + 2
+    var expr_pos_fill = row_count(ast) * 9 + 3
     var expr_pos_at = 0
     for (expr_pos_at < expr_pos_fill) {
         paged_push(expr_pos, -1)
@@ -1559,7 +1559,9 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     }
     if (present < 0 || empty < 0 || paged_get(facts, binding_row) != option_payload(records, lane)) { return hir_unsupported() }
     let binding_name = decl_name(declarations, binding_row)
-    if (binding_name < 0 || paged_get(expr_pos, binding_name) >= 0 || paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, binding_row) >= 0) { return hir_unsupported() }
+    // `||` does not short-circuit: guard the index before reading it.
+    if (binding_name < 0) { return hir_unsupported() }
+    if (paged_get(expr_pos, binding_name) >= 0 || paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, binding_row) >= 0) { return hir_unsupported() }
 
     append_expression(exprs, expr_pos, statement, owner, option_guard_op(), boolean_type(), value)
     paged_push(args, statement)
@@ -1993,14 +1995,25 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         row = row + 1
     }
     if (script >= 0) {
-        let value = paged_get(expressions, script_value)
-        var lane = paged_get(facts, script_value)
-        var tail_is_chain = kind(pg, ast, script_value) == "if-stmt"
+        // A value-less program returns 0 from its entry.
+        var valueless = script_value == -2
+        var value = -1
+        var lane = integer_type()
+        if (!valueless) {
+            value = paged_get(expressions, script_value)
+            lane = paged_get(facts, script_value)
+            // A program whose last statement is a unit effect has no value.
+            if (lane == unit_type()) {
+                valueless = true
+                lane = integer_type()
+            }
+        }
+        var tail_is_chain = !valueless && kind(pg, ast, script_value) == "if-stmt"
         if (tail_is_chain) {
             lane = tail_if_lane(pg, ast, links, facts, script_value)
             if (lane == 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
         } else {
-            if (value < 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
+            if (!valueless && (value < 0 || !core_value_type(records, lane))) { return failed(errors, script_value, hir_unsupported()) }
         }
         // PLAN-1142 T-05: a script's top-level assignments run in its entry
         // body (its bindings are module cells initialized before entry).
@@ -2022,6 +2035,29 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             }
             // PLAN-1142 T-05: a statement-position `if` runs in the entry body;
             // each arm is a small body of its own.
+            var tail_statement = script_value >= 0 && parent(ast, script_value) == entry
+            // The tail statement of a value-less program is a discarded effect.
+            if (entry >= 0 && (!tail_statement || valueless) && kind(pg, ast, entry) == "expr-stmt") {
+                let call = discarded_call(pg, ast, links, expressions, entry)
+                if (call < 0) { return failed(errors, entry, hir_unsupported()) }
+                append_statement(statements, script, eval_statement(), -1, call, -1)
+            }
+            if (entry >= 0 && (kind(pg, ast, entry) == "is-stmt" || kind(pg, ast, entry) == "agg-is-stmt")) {
+                var arms = paged_new()
+                var matched = lower_option_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
+                if (matched == hir_unsupported()) {
+                    matched = lower_result_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
+                }
+                if (matched != 0) { return failed(errors, entry, matched) }
+                for (paged_len(arms) > 0) {
+                    let arm_loop = paged_pop(arms)
+                    let arm_cursor = paged_pop(arms)
+                    let arm = paged_pop(arms)
+                    let lowered_arm = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, arm, script, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                    if (lowered_arm != 0) { return lowered_arm }
+                    if (arm_loop != -1) { return failed(errors, arm, hir_unsupported()) }
+                }
+            }
             if (entry >= 0 && entry != script_value && kind(pg, ast, entry) == "if-stmt") {
                 let condition = child_with_role(pg, ast, links, entry, "cond")
                 let yes = child_with_role(pg, ast, links, entry, "then")
@@ -2066,12 +2102,18 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             }
             scripted_stmt = next_sibling(links, scripted_stmt)
         }
-        if (tail_is_chain) {
+        if (valueless) {
+            let exit = row_count(ast) * 9 + 2
+            append_expression(exprs, expr_pos, exit, script, constant_op(), integer_type(), 0)
+            append_block(blocks, script, script, return_exit(), -1, exit)
+        } else {
+            if (tail_is_chain) {
             let chained = lower_tail_if(pg, ast, links, src, declarations, uses, expressions, records, facts, script, script_value, script, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
             if (chained != 0) { return chained }
             append_block(blocks, script, script, fallthrough_exit(), -1, -1)
-        } else {
-            append_block(blocks, script, script, return_exit(), -1, value)
+            } else {
+                append_block(blocks, script, script, return_exit(), -1, value)
+            }
         }
         paged_push(defs, script)
         paged_push(defs, lane)
@@ -4175,6 +4217,16 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
 
 // Global declarations keep their module initialization order. A single
 // final executable expression is the entry body, with its authored span.
+// Whether a statement node has a later statement sibling.
+fn later_statement(pg List<int>, ast List<List<int>>, links List<List<int>>, statement int) bool {
+    var next = next_sibling(links, statement)
+    for (next >= 0) {
+        if (kind(pg, ast, next) == "stmt") { return true }
+        next = next_sibling(links, next)
+    }
+    return false
+}
+
 fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, item int, fuel List<int>, deadline i64, errors List<int>) int {
     var statement = first_child(links, item)
     var value = -1
@@ -4205,6 +4257,20 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     statement = next_sibling(links, statement)
                     continue
                 }
+                // PLAN-1142 T-05: an `is` statement and a discarded effect
+                // are ordinary statements of the entry body. A program that
+                // ends on one of them has no value: its entry returns 0.
+                let plain_form = kind(pg, ast, entry)
+                if (plain_form == "is-stmt" || plain_form == "agg-is-stmt") {
+                    statement = next_sibling(links, statement)
+                    continue
+                }
+                if (plain_form == "expr-stmt" && later_statement(pg, ast, links, statement)) {
+                    // The value is the last expression; an earlier one is a
+                    // discarded effect (the entry body refuses a non-effect).
+                    statement = next_sibling(links, statement)
+                    continue
+                }
                 if (kind(pg, ast, entry) != "expr-stmt") { return -1 }
                 value = child_with_role(pg, ast, links, entry, "value")
                 if (value < 0) { return -1 }
@@ -4212,6 +4278,8 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
         }
         statement = next_sibling(links, statement)
     }
+    // Every statement was accepted but none is a value.
+    if (value < 0) { return -2 }
     return value
 }
 
@@ -4483,8 +4551,8 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
                     return ""
                 }
                 script_value = script_tail(pg, ast, links, declarations, item, fuel, deadline, errors)
-                if (script_value < 0) {
-                    if (script_value == -1) { failed(errors, member, hir_unsupported()) }
+                if (script_value == -1) {
+                    failed(errors, member, hir_unsupported())
                     return ""
                 }
                 script = item

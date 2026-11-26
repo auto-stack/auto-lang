@@ -355,6 +355,12 @@ pub fn run_check_observed(
             // infrastructure fault: the row stays a gap, never a PASS.
             let entry_result = detail.contains("mir.entry-sig")
                 || detail.contains("bridge.native-entry");
+            // PLAN-1142 T-05: the machine backend's own verifier rejects some
+            // admitted MIR (a printed float conversion, for now) without a
+            // diagnostic this lane can read. Named as a boundary of the native
+            // backend: a gap, never a PASS.
+            let native_backend = code == "gen1.bridge"
+                && detail.contains("mn.backend.lowering");
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
@@ -375,11 +381,24 @@ pub fn run_check_observed(
                         detail: format!("{code}: {detail}"),
                     }),
                 )
+            } else if native_backend {
+                (
+                    Some("bridge"),
+                    Some(GapNote {
+                        family: "native",
+                        code: "gen1.native-backend".into(),
+                        owner: "PLAN-1142",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
             } else {
                 (Some(failure_phase(&code)), None)
             };
             let verdict = if gap.is_some() {
-                Verdict::error(format!("gen1 named gap resource ({code}): {detail}"))
+                Verdict::error(format!(
+                    "gen1 named gap {} ({code}): {detail}",
+                    gap.as_ref().map(|gap| gap.family).unwrap_or("resource")
+                ))
             } else {
                 Verdict::error(format!("gen1 chain failure {code}: {detail}"))
             };
