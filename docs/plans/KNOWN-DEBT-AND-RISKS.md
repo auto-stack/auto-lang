@@ -5418,7 +5418,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 - **现象**：原样 `auto-ui/examples/ui/015-notes/src/front/app.at` 在 `ace_node_desktop_window.exe` 上四个入口全部退出 4。组件面 `--source`（含 `P105_MEM_BACKEND=1`）：`source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note`；包面 `--project`（含同开关）：`source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`）。
 - **与 PLAN-105 记录的关系**：105 §9（2026-11-21）记的首个阻断是 `.Init` 体内的 `.SeedVocab()` handler 间调用被场景重放车道具名拒。本轮实测首个阻断已前移到列表 model 字段与可选返回签名；`experimental/ace/crates/core/src/source/age_component.rs` 场景重放车道的通道调用 fail-closed 分支仍在，前两处放行后它仍是墙。105 浏览器腿与 028 Launcher 读回 Notes 启动请求不受影响。
-- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。该实现刀计划待建。
+- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（drafting）。
 - **关闭条件**：015 原样源在 `--source` 或 `--project` 入口装载并回放 Init/新建/编辑/筛选/置顶/删除链，frames≥1、errors=0；收据入 985 §5「W1 AV 收据对账」。
 - **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
 
@@ -5427,5 +5427,5 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **现象**：按 1071 冻结分母，下列行在 AutoUI 104–126 归档计划里找不到页级/例级 AV/Iced 收据：①示例 2 例——003-converter、011-calculator（980 §9 记 003 走主题面旧道、011-pdigit 子面未动；1071 U01 行引用的证据只覆盖 001/002）；②Widgets 页 37 页——U02 的 25 页、U03 的 calendar/sidebar/toast/sonner、U01 的 button/label/input（form 与 U02 同页）、未进 1071 冻结表的 aspectratio/textarea/toggle/togglegroup、画廊首页 index。
 - **附带的簿记缺口**：1071 冻结表只列了 63 个 Widgets 页（磁盘 70 页），上述 4 页无 owner；`m2-autoui.md` §14 只登记 1071/117/121/122/116/110 的 W1 行，104/105/106/107/108/111–115/118–120/123–125 的 W1 行未沉到 canonical；auto-ui `docs/plans/README.md` 仍写 120「执行中」。
 - **边界**：「无收据」不等于「不能跑」——本轮装载级回放 index 仍红（`source.age.structure: expected spacer at the declared bare-tag slot @719`），button、form 两页装载退出 0、errors 为空，但未做交互 oracle。104 的 U02 行里 005/010 输入格与 006/008/009 的 `print` 格按 2026-11-19 用户裁定 B 归 A2Vue，属已裁定边界，不在本债内。
-- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出；该后继计划待建。
+- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出；该后继计划待建——auto-ui 的 `.next-id`=126 而磁盘已有未跟踪的 127–130，待该批落定后取号。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。

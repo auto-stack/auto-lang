@@ -24,7 +24,7 @@ touched_goals: [GOAL-002]
 
 按 [1071 冻结分母](archive/1071-autoui-w1-av.md)（示例表 35 例＋70 Widgets 页＋981 W1 五组）逐行对 AutoUI 104–126 的 AV/Iced 收据，明细见 §5「W1 AV 收据对账」。结论：**35 示例中 32 例有归档交付的 AV 收据（2 例无收据：U01 的 003-converter、011-calculator；1 例红：U03 的 015-notes），70 个 Widgets 页中 33 页有页级 AV/Iced 收据，37 页没有（含画廊首页 1 页实跑仍红）**；981 W1 五组已绑定在案。015 原样 AV 回放在当前二进制上四次实跑仍红，首个阻断已前移，债务保持开放。`UI-W1-AV` **不能签发**，本轮只做对账与登记，未实现、未改产品代码、未签任何新 PASS。
 
-**用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。两个后继计划本轮尚未建立（见 KNOWN-DEBT D-985-W1-01/02 的 owner）。
+**用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划未建：auto-ui 无取号脚本，其 `.next-id`=126 而磁盘已有未跟踪的 127–130（别的会话在途），待该批落定后取号（见 D-985-W1-02）。
 
 ### 2026-11-19 r34 · 接收AV-ONLY阶段与非AV检查恢复
 
@@ -998,7 +998,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | `--project`（包面） | 无 | `source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`） |
 | `--project` | `P105_MEM_BACKEND=1` | 同上 |
 
-首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母；实现刀与 AutoUI 复验两个计划本轮尚未建立。
+首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（三道墙：事件程序面的列表 model 字段、包面 `?T` 返回签名门（在 auto-ui `ace_back_api.rs`）、回放车道 handler 调用）；015 的复验随 1146 T-05。
 
 **canonical 台账缺口**：`m2-autoui.md` §14 目前只登记了 1071、117、121、122、116、110 六个来源的 W1 行；104/105/106/107/108/111–115/118–120/123–125 的 W1 行留在各自归档计划或其他规范节里。签发前需把 W1 行统一沉到 §14（或等价 canonical 位置），1097 才有单一消费入口。
 
@@ -1357,7 +1357,7 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 ## 9. 复审记录
 
-- 2026-11-26 r36：`stage: work`，`outcome: pass`（W1 AV 收据对账完成；对账≠签发），`next: work`（用户已裁定：015 新开 AutoLang 实现刀补证、39 行由 AutoUI U 组后继计划补收据、均不移出分母；待建两个后继计划，建立前 W1 保持未签发）。基面 auto-lang `db7cc67a6` / auto-ui `1e004fc3`。逐行结果见 §5「W1 AV 收据对账」；015 四次实跑日志在 `plan-artifacts/plan-985/w1-reconcile/`。未改产品代码、未跑固定组（实跑为 015 回放四次均退出 4，及画廊 index/button/form 三页的装载级回放）。限制：32 个已收示例只核了归档计划里的收据文字与交付提交，没有在当前二进制上重放；Widgets 页匹配按页名检索计划文本，页级行以 125/123 的逐页表和其余计划的具名行为据。`UI-W1-AV` 未签发，T-08 不勾选。
+- 2026-11-26 r36：`stage: work`，`outcome: pass`（W1 AV 收据对账完成；对账≠签发），`next: work`（用户已裁定：015 新开 AutoLang 实现刀补证、39 行由 AutoUI U 组后继计划补收据、均不移出分母；1146 已建待确认开工，AutoUI 后继计划待 auto-ui 计数器落定；两者交付前 W1 保持未签发）。基面 auto-lang `db7cc67a6` / auto-ui `1e004fc3`。逐行结果见 §5「W1 AV 收据对账」；015 四次实跑日志在 `plan-artifacts/plan-985/w1-reconcile/`。未改产品代码、未跑固定组（实跑为 015 回放四次均退出 4，及画廊 index/button/form 三页的装载级回放）。限制：32 个已收示例只核了归档计划里的收据文字与交付提交，没有在当前二进制上重放；Widgets 页匹配按页名检索计划文本，页级行以 125/123 的逐页表和其余计划的具名行为据。`UI-W1-AV` 未签发，T-08 不勾选。
 
 - 2026-11-19 r34规划交接：明确AV路线只选AV，非AV#ignore由本目标实施阶段逐项恢复；原任务/状态/进度、完整门与原预期保持，本轮没有实现或运行。
 
