@@ -76,7 +76,10 @@ impl ProgramSnapshot {
                 return Err("global.shared-store: model field is out of range".into());
             };
             if left.ty != right.ty {
-                return Err("global.shared-store: incompatible checked field types".into());
+                return Err(format!(
+                    "global.shared-store: incompatible checked field types (`{}`: type #{} vs `{}`: type #{})",
+                    left.name, left.ty, right.name, right.ty
+                ));
             }
             let value = from.fields.get(read).ok_or("global.shared-store: missing source field")?;
             let slot = candidate.get_mut(write).ok_or("global.shared-store: missing destination field")?;
