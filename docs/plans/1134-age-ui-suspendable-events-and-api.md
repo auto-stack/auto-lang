@@ -270,7 +270,8 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26 切片④（已完成）：受检 A2Vue 前端包生成对迁移后 025 成功（`<template><AcePackageView/></template>` + 4.2 MB 内联 SFC）；入口候选改走**包面投影**（与 AV `load_app` 同一 `project_age_package_unit`），不再退回单源组件 prep（跨单元 store 导入看不见）（auto-ui `8c1aee2c`；`plan1134_a2vue_front` + `plan112_a2vue_lane_store` 7/7 过）。
   - 2026-11-26 切片⑤（已完成）：**生成侧 `~T` 客户端**——`ace_back_api::write_binding` 对服务端声明 `T`/`~T`/`Future<T>` 一律生成**单层** `pub fn name(…) ~T`（调用方 `.await`；`~~T` 永不出现），025 的 `system_snapshot`/`kill_process` 由普通返回值改为 `~Snapshot`/`~bool`（auto-ui `0a902526`，2 例新测试；`plan1134_a2vue_front` + `plan112_a2vue_lane_store` 7/7 回归过）。025 前端的读/写入口改 `.await`（`system_snapshot().await`、`kill_process(...).await`）。
   - 2026-11-26 切片⑥（已完成）：**merged/split 双拓扑**——`AUTO_UI_BACK_TOPOLOGY=merged|split` 由启动器显式选择并打印；split 在启动器里起受检 back proxy（同一 `checked-desktop` 会话、同一条 `route_request` 决策边、结束进程授权用 `AUTO_UI_VM_SYS_KILL_POLICY` 同源策略），把回环基址写进 `AUTO_UI_CHECKED_BACK_SPLIT`，`UiHttpProvider` 对 `auto:back:` 请求走**真实回环 HTTP**；merged 清掉该基址并挂进程内会话（零 TCP）；未知值具名拒绝（auto-ui `fc838ded`，`plan1134_split_tests` 2 例 + `plan1134_launcher_tests` 3/3）。实测：`load_app` 对迁移后 025 **OK（13.2 s / 20.8 s 两轮）**，单源 `load` 仍具名拒 `use`（G-01 归多单元路由，符合设计）。
-  - 余项：浏览器受检客户端运行（生成侧已通，Chrome 实跑待 T-04）；结构化请求/结果（记录形参）。
+  - 2026-11-26 切片⑦（已完成）：**结构化请求**——记录形参按自己的类型进客户端签名（`pub fn query_window(arg0 Query) ~T`），JSON 体按服务端绑定器的既约形状 `{ <param>: <record> }` 投递（`bind_api_args_by_name` 按形参名取值，不认"整体即记录"）；记录与标量形参可并存，递归/自引用记录在生成前具名拒（auto-ui `1b53bd90`，`plan1134_structured_body_tests` 2 例 + `plan1134_structured_transport_tests` 1 例真实回环绑定 `4+6=10`）。
+  - 余项：浏览器受检客户端运行（生成侧已通，Chrome 实跑待 T-04）。
 - [ ] T-04 重放 025 真窗与受检 Vue
   - work，依赖 T-02/03。使用生产产物执行 V-04/05，按 AC-04 记录全部样本及原行为。
 - [ ] T-05 独立复审调度、服务与授权
