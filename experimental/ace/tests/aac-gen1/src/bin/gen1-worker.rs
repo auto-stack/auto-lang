@@ -99,11 +99,21 @@ fn run_request(line: &str) -> String {
             return respond(json!({"kind": "failure", "code": "gen1.request", "detail": detail}));
         }
     };
+    // PLAN-1142 T-03: the daily corpus lane bounds one case at 15 s of wall
+    // clock. The measured dense/whole-tree entries need a larger admitted
+    // budget, so the cap itself is overridable by an explicit parent-side
+    // environment value; the default stays 15 s and every run still executes
+    // under the containment tree with this deadline.
+    let budget_cap = std::env::var("AAC_GEN1_BUDGET_MAX_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|cap| *cap > 0)
+        .unwrap_or(15000);
     let budget_ms = req
         .get("budget_ms")
         .and_then(|v| v.as_u64())
         .unwrap_or(8000)
-        .min(15000) as u32;
+        .min(budget_cap) as u32;
     let observe = match Observe::from_request(req.get("observe")) {
         Ok(observe) => observe,
         Err(detail) => {
@@ -348,6 +358,15 @@ impl ProjectInput {
         Ok(hash.finalize())
     }
 
+    /// Total admitted source bytes (the PLAN-1142 T-03 work-budget input).
+    fn bytes(&self) -> u64 {
+        self.files
+            .iter()
+            .filter_map(|file| std::fs::metadata(self.root.join(file)).ok())
+            .map(|meta| meta.len())
+            .sum()
+    }
+
     fn inventory(&self) -> String {
         self.files
             .iter()
@@ -439,13 +458,39 @@ fn run_chain(
     let abc_path = work.join("closure.abc");
 
     // 1. Gen1 compile (mir) — the Auto pipeline is the authority.
+    //
+    // PLAN-1142 T-03: the compile executable is itself produced by the A2R
+    // collections lane, whose work billing charges a large constant per
+    // admitted source row. A fixed floor refused a real 59,546 B / 8,505-line
+    // document for its own bookkeeping, so the work budget is derived from the
+    // admitted source size with the documented linear formula below. A
+    // super-linear blow-up still trips it, and the wall-clock deadline remains
+    // the separate bound.
+    const COMPILE_WORK_FLOOR: u64 = 1 << 25;
+    const COMPILE_WORK_PER_BYTE: u64 = 1 << 17;
+    let admitted_bytes = match project {
+        Some(project) => project.bytes(),
+        None => std::fs::metadata(source)
+            .map_err(|e| ("gen1.io", e.to_string()))?
+            .len(),
+    };
+    let compile_work = COMPILE_WORK_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_WORK_PER_BYTE));
     let mut cmd = Command::new(&compile);
     cmd.env_clear();
     if let Some(system_root) = std::env::var_os("SystemRoot") {
         cmd.env("SystemRoot", system_root);
     }
+    // The semantic step budget is the compiler's own fuel, charged per
+    // admitted row; the driver default (10^6) covers roughly 4,000 rows, so
+    // it is derived from the same admitted size (documented linear formula:
+    // the measured need is ~1,024-2,048 steps per source row, and this dense
+    // sample shape spends ~7 bytes per row).
+    const COMPILE_STEP_FLOOR: u64 = 1_000_000;
+    const COMPILE_STEPS_PER_BYTE: u64 = 512;
+    let compile_steps = COMPILE_STEP_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_STEPS_PER_BYTE));
     cmd.current_dir(&work)
-        .env("A2X_RT_BUDGET", "33554432")
+        .env("A2X_RT_BUDGET", compile_work.to_string())
+        .env("AAC1047_STEPS", compile_steps.to_string())
         .env("AAC1047_OUTPUT", &output)
         .env("AAC1047_TYPED", "1")
         .env("AAC1047_HIR", "mir")
