@@ -497,6 +497,9 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
             return failed(errors, step, hir_unsupported())
         }
         let fallback = child_with_role(pg, ast, links, part, "fallback")
+        // PLAN-1142 T-05: a bare `.?` is lowered at its statement site (it
+        // needs a branch), never as a plain value here.
+        if (fallback < 0 && child_with_kind(pg, ast, links, part, "dotquestion") >= 0) { return 0 }
         if (fallback >= 0 && child_with_kind(pg, ast, links, part, "dotquestion") >= 0) {
             if (!is_option(records, shape)) { return failed(errors, part, hir_unsupported()) }
             let rhs = descendant_expression(links, expressions, fallback)
@@ -817,18 +820,30 @@ fn script_statement(ast List<List<int>>, links List<List<int>>, script int, row 
     return false
 }
 
-// PLAN-1142 T-05: `let a = x.?` — the receiver local when a `let`/`var`
-// initializer is exactly `<local>.?` (no fallback, nothing after it), else -1.
+// PLAN-1142 T-05: `let a = x.?` — the receiver when a `let`/`var` initializer
+// is exactly `<local>.?` or `<call>.?` (no fallback, nothing after it): the
+// local's ident row or the call row, else -1.
 fn propagate_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, stmt int) int {
     let value = child_with_role(pg, ast, links, stmt, "value")
     var node = value
     for (node >= 0) {
         let form = kind(pg, ast, node)
-        if (form == "postfix-expr") { break }
+        // `<call>.?` is `expr > postfix > [call, postfix-tail > postfix-step]`.
+        if (form == "postfix-expr" || form == "postfix") { break }
         if (form != "expr" && form != "unary-expr") { return -1 }
         node = first_child(links, node)
     }
     if (node < 0) { return -1 }
+    if (kind(pg, ast, node) == "postfix") {
+        let called = first_child(links, node)
+        if (called < 0 || kind(pg, ast, called) != "call") { return -1 }
+        let tail = next_sibling(links, called)
+        if (tail < 0 || next_sibling(links, tail) >= 0 || kind(pg, ast, tail) != "postfix-tail") { return -1 }
+        let step = first_child(links, tail)
+        if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
+        if (child_with_kind(pg, ast, links, step, "dotquestion") < 0 || child_with_role(pg, ast, links, step, "fallback") >= 0) { return -1 }
+        return called
+    }
     let atom = first_child(links, node)
     if (atom < 0) { return -1 }
     let step = next_sibling(links, atom)
@@ -849,25 +864,46 @@ fn propagate_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // The guard fact reaches the join along its only live edge, so the
 // projection needs no gate block and the initialization stays in this
 // statement list (reads after it stay "initialized before use").
-fn lower_propagate(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, statement int, receiver int, block int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
-    let root = paged_get(uses, receiver)
+fn lower_propagate(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, statement int, receiver int, block int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     let lane = paged_get(facts, receiver)
     let owner_lane = paged_get(facts, owner)
-    let read = paged_get(expressions, receiver)
-    if (root < 0 || read < 0 || !local_definition(decl_category(declarations, root))) { return failed(errors, statement, hir_unsupported()) }
+    var root = paged_get(uses, receiver)
+    var read = paged_get(expressions, receiver)
+    let count = row_count(ast)
+    if (kind(pg, ast, receiver) == "call") {
+        // A call receiver first lands in a private temporary, exactly as a
+        // discarded call's result does; the branch then reads that slot.
+        let called = paged_get(expressions, receiver)
+        if (called < 0) { return failed(errors, statement, hir_unsupported()) }
+        root = count * 8 + statement
+        paged_push(locals, owner)
+        paged_push(locals, root)
+        paged_push(locals, lane)
+        paged_push(locals, immutable_slot())
+        append_statement(statements, block, initialize_op(), root, called, -1)
+        read = count * 9 + statement * 6 + 4
+        append_expression(exprs, expr_pos, read, owner, read_op(), lane, root)
+    }
+    // The call form's temporary is registered in the locals table only, like
+    // a discarded call's result; a named receiver must be a declared local.
+    var declared = kind(pg, ast, receiver) == "call" || local_definition(decl_category(declarations, root))
+    if (root < 0 || read < 0 || !declared) { return failed(errors, statement, hir_unsupported()) }
     let option = is_option(records, lane)
     let result = is_result(records, lane)
     // The propagated arm returns the enclosing function's own family.
     if (option && !is_option(records, owner_lane)) { return failed(errors, statement, hir_unsupported()) }
     if (result && !is_result(records, owner_lane)) { return failed(errors, statement, hir_unsupported()) }
     if (!option && !result) { return failed(errors, statement, hir_unsupported()) }
-    let count = row_count(ast)
-    let project = count * 9
-    let err_read = count * 9 + 3
-    let err_project = count * 9 + 4
-    let pack = count * 9 + 5
-    let taken_block = count * 9 + 6
-    let escape_block = count * 9 + 7
+    // Synthetic rows are allocated per statement site: a function may
+    // propagate more than once (base .. base+4 are expressions, +5 and +6
+    // are the two blocks).
+    let base = count * 9 + statement * 6
+    let project = base
+    let err_read = base + 1
+    let err_project = base + 2
+    let pack = base + 3
+    let taken_block = base + 5
+    let escape_block = base + 6
     let guard = child_with_role(pg, ast, links, statement, "value")
     if (guard < 0) { return failed(errors, statement, hir_unsupported()) }
     var guard_op = option_guard_op()
@@ -1040,7 +1076,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     // effect nodes, borrowed record views): every id stays below 9 * rows,
     // so the direct index must span the whole range or a write past its end
     // traps (ListIndex) instead of registering the expression.
-    var expr_pos_fill = row_count(ast) * 9 + 6
+    var expr_pos_fill = row_count(ast) * 16 + 8
     var expr_pos_at = 0
     for (expr_pos_at < expr_pos_fill) {
         paged_push(expr_pos, -1)
@@ -1920,7 +1956,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             if (form == "let-stmt" || form == "var-stmt") {
                 let receiver = propagate_receiver(pg, ast, links, statement)
                 if (receiver >= 0) {
-                    let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (propagated != 0) { return propagated }
                     continue
                 }

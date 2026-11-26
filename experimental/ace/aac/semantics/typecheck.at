@@ -367,6 +367,18 @@ pub fn projection_target(pg List<int>, ast List<List<int>>, links List<List<int>
     return 0
 }
 
+// A call wrapped in a `postfix` whose single step is a bare `.?`.
+fn bare_propagate_call(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) bool {
+    let outer = parent(ast, call)
+    if (outer < 0 || kind(pg, ast, outer) != "postfix") { return false }
+    let tail = next_sibling(links, call)
+    if (tail < 0 || next_sibling(links, tail) >= 0 || kind(pg, ast, tail) != "postfix-tail") { return false }
+    let step = first_child(links, tail)
+    if (step < 0 || next_sibling(links, step) >= 0) { return false }
+    if (child_with_kind(pg, ast, links, step, "dotquestion") < 0) { return false }
+    return child_with_role(pg, ast, links, step, "fallback") < 0
+}
+
 fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let atom = first_child(links, row)
     if (atom < 0) { return 0 }
@@ -917,7 +929,17 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         }
         let postfix = call_postfix(pg, ast, links, row)
         if (postfix < 0) { return 0 }
-        let callable = paged_get(facts, postfix)
+        var callable = paged_get(facts, postfix)
+        if (callable == 0) {
+            // PLAN-1142 T-05: a call whose only postfix step is a bare `.?`
+            // (`f(b).?`) would otherwise wait for the wrapper, which waits
+            // for the call. Only that shape takes the callee's signature
+            // here; every other postfix keeps waiting for its own typing.
+            if (bare_propagate_call(pg, ast, links, row)) {
+                let callee = direct_callee(pg, ast, links, row)
+                if (callee >= 0) { callable = paged_get(facts, callee) }
+            }
+        }
         if (callable == 0) { return 0 }
         if (type_kind(types, callable) != function_kind()) { return type_argument() }
         return type_first(types, callable)
