@@ -983,4 +983,11 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 - auto-lang `9392628ec`：SD-01/SD-02/SD-04/SD-05 → `docs/specs/{ace-migration/component-event-sessions.md, stdlib/design/api-transport-contract.md, ace-migration/m2-age.md}`。
 - auto-ui `4b1e61da`：SD-03 → `docs/specs/runtime/ace-package-widgets.md`（分支侧的同一改动已 `revert`，`dc6b2e3b`，避免重复冲突）。
 
-**折中折点（下一次的入口）**：按上面的 14 个文件逐一对账——每个文件先看 master 侧自 `d43b4a76`/`7c00ee1b3` 以来的改动意图，再把本计划的增量搬过去；每搬完一个仓跑一次该仓的受影响面（auto-lang：`cargo t ace-av ace-source`；auto-ui：`plan1134_*` 13 个文件 + lib `p1134_`）。合入后按 §5 移除工作树（先 `wt-guard.ps1`）并删 `plan-artifacts/plan-1134`。
+**实测冲突规模（同日第二次只读+试合，均已 `git merge --abort` 复原）**：
+
+| 仓 | 冲突文件 | 冲突行 | 已确认的语义冲突（不是机械冲突） |
+|---|---|---|---|
+| auto-lang | 7 | **118** | ① `av-core::execute_program_http_resumable_with_widget_host`：master 改名并加了 `widget_host` 形参，本计划在同一函数加了 `slice: Option<u64>`——两者要合成同一个签名与函数体（`av.rs` 19 行、`lib.rs` 9 行、`saved_cells.rs` 14 行、`live_session.rs` 27 行、`component_event_sessions.rs` 3 行、`typecheck.rs` 11 行）；② `plan981_grammar_scope.rs` 35 行——本计划重冻结过 `age-package`/`age-component`，master 侧同批可能也动过，需重算当前 grammar-id 再冻结 |
+| auto-ui | 5 | **1352** | ③ `ace_back_api::write_binding` 双方各重写过（本计划加 `~T` 客户端 + 记录请求体；master 加 meta/path/查询串与 `[]str` 体），单文件冲突 **520 行**；④ `ace_state_bridge.rs` 393 行（本计划的续跑/冲突/stale/唤醒 + master 的 driver 改动）；⑤ `ace_node_desktop.rs` 212、`ace_package_bridge.rs` 129、window 夹具 98 |
+
+**结论（本轮判断）**：这是**两个功能在同一函数里的语义合并**（执行核心 + 绑定生成器），不是搬文件。在 168/174 个提交的漂移下盲做，会把别人正在演进的行为按本分支覆盖；按仓库纪律（不得静默丢他人改动），这一折中应作为**独立的一次折中会话**：按上表逐文件、每个文件先读 master 侧意图、每仓跑一次受影响面（auto-lang `cargo t ace-av ace-source`、auto-ui `plan1134_*` 13 文件 + lib `p1134_`），再合入、`wt-guard.ps1`、移工作树、删 `plan-artifacts/plan-1134`。两个工作树都已复原为 clean，未留半成品。
