@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1140
-status: reviewed
+status: archived
 feature_name: "共享语言语料两级编号与控制流试点"
 author: [Codex]
 created_at: 2026-11-25
@@ -192,6 +192,13 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - 功能证据沿用（语料与代码未变）：试点 AV 4/4（2.88–2.99s）、A2R 2/2（2.82–3.13s）、旧 VM 6/6、AV 全视图 599 PASS + 1 环境 ERROR（隔离复跑 PASS，≤10s 预算）、AAC 1046 语料 8/8、AV 读者 27/27、ABI 顺序规则 1/1、A2PY binop 7/7；617 块体字节与 base 逐一相同。
 - 结论：AC-01～AC-04 pass；AC-05 与上述 merge-owned 门待 T-06。
 - 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 22ce814b3 | next: merge。
+2026-11-26 · `PLAN-1140:r1 (merge)` · `stage: merge | outcome: pass（archived + cleaned 见下条） | delivery_commit: b92de0193 | base_master_at_merge: 4b5dd37c0`。
+
+- `prepared`：reviewed baseline `22ce814b3`（final pass）；rebase 到 master `4b5dd37c0` 时与并发提交 `1298d46f9`（PLAN-1054 Gen1→Gen3）在 3 份语料冲突（`11_modules/imports-globals`、`12_ownership/borrows-moves`、`15_generics/spec-methods`，均是该提交新增的 `### Probe gen1` 块）。解决方式：保留其 probe 块、把块尾旧标题替换为本计划的编号标题；其余 6 份含 gen1 probe 的语料由 rename 自动合并。旧→新提交映射：`0b8979352→f7df8080f`、`12ab5eb11→26b047a8e`、`6dc0abe41→107d5e59a`、`3969361d5→d2488bf96`、`22ce814b3→b92de0193`。
+- 递送等价性（range-diff 因并发内容不完全相等，改用内容级证明）：以 master 语料为基线跑 `auto-case inventory` 得 1031 检查，rebase 后同为 1031，`(case,check)` 集与 `source_sha256`/`oracle_sha256`/`expected_exit`/`adapter/action/recipe/profile/state/skip_reason/tier`/`source_files`/`oracle_artifacts`/`format` 零差异；617 个 Case 块体（标题行外字节）617/617 与 master 逐一相同；`### Probe gen1` 28/28 保留。
+- `landed`：主检出 `git merge --ff-only plan-1140-dev` 成功，master tip = `b92de0193`（无 merge commit）。
+- `canonical_verified`：`docs/specs/auto-test-case/feature-organized-corpus.md` 落地内容含 SD-01（§「两级编号与主类别」），文件 sha256 `58bbcc606fd62e86fca681e5ef791181d0a144a6090705aaee7f907cac704c1d`（与实施树同值）；落地语料 `auto-case lint` 37 文件/617 Case exit 0；suite sha256 `78c26d5ecacf9dfb70a8c02c59e0d4697c97893a59e8f4e3528d406b2b4750b1`，落地 inventory 1031 检查。
+
 ## 10. 待澄清事项
 
 全量分类的主断言归属在 T-04 编排时核定。试点通过后执行全量推广。
