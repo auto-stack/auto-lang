@@ -14963,15 +14963,24 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
-    /// A synthesized read-only slot of the checked AGE package face: an
-    /// immutable state snapshot (`__age_s_*`), or a widget input parameter
-    /// (`__age_p_hidden_input_*`; PLAN-1146). Reading a value out of such a
-    /// slot must copy it, so the slot stays readable afterwards.
+    const WIDGET_INPUT_PREFIX: &'static str = "__age_p_hidden_input_";
+
+    /// A synthesized widget state slot (`__age_s_*`) or a widget input
+    /// parameter (`__age_p_hidden_input_*`; PLAN-1146). A value taken out of
+    /// such a slot at a store is copied, so the slot stays readable.
+    fn is_age_state_slot(&self, local: LocalRef) -> bool {
+        self.locals.get(local.0).is_some_and(|def| {
+            def.name.starts_with("__age_s_") || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+        })
+    }
+
+    /// The same slots at a `let` binding: an immutable state snapshot, or a
+    /// widget input parameter. Reading a value out of such a slot must copy
+    /// it (`var source = .photos`, `for t in .tags`).
     fn is_age_readonly_slot(&self, local: LocalRef) -> bool {
-        const WIDGET_INPUT_PREFIX: &str = "__age_p_hidden_input_";
         self.locals.get(local.0).is_some_and(|def| {
             (def.name.starts_with("__age_s_") && !def.mutable)
-                || def.name.starts_with(WIDGET_INPUT_PREFIX)
+                || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
         })
     }
 
@@ -14979,7 +14988,7 @@ impl<'a, 's> FnResolver<'a, 's> {
     // slot available for later handler reads and state writeback.
     fn snapshot_age_state_read(&self, value: ResolvedExpr) -> ResolvedExpr {
         if !self.is_checked_age_execution()
-            || !matches!(&value.kind, RExprKind::ReadLocal(local) if self.is_age_readonly_slot(*local))
+            || !matches!(&value.kind, RExprKind::ReadLocal(local) if self.is_age_state_slot(*local))
         {
             return value;
         }
