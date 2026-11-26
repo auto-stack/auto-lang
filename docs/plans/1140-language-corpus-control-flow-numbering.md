@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1140
-status: execution_done
+status: reviewed
 feature_name: "共享语言语料两级编号与控制流试点"
 author: [Codex]
 created_at: 2026-11-25
@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/feature-organized-corpus.
 new_spec_components: []
 touched_goals: ["GOAL-016: 测试语料组织与门禁基础设施（类别/标题编号规则）"]
 affects: [auto-test-case, auto-av]
-current_step: 4
+current_step: 5
 total_steps: 6
 ---
 
@@ -86,7 +86,8 @@ total_steps: 6
 - [x] AC-03 · owner_stage=`work`。仅在试点通过后推进 V-03，所有共享用例得到唯一类别和有序编号，兼容读者逐项复验。
   - 2026-11-26 修复 review r2 的文档侧 findings（F-01 断链、F-02 散文误改、F-03 注释残留）后重开完成；复验结果见 §9 work 修复记录，待定向复审确认。
   - 2026-11-26：617 例全部落入 23 个编号类别并有 `NNN-slug` 标题；21 例按主断言迁移；读者逐项复验见 §9（AAC 1046 语料 8/8、AV 语料读者 27/27、A2X/A2PY 51/51、ABI 30/30、bridge 语料 2/2 等），冻结提交 AV 视图 599 PASS + 1 条隔离复跑 PASS 的环境 ERROR。
-- [ ] AC-04 · owner_stage=`review`。从实际差异和结果独立核验 AC-01～03，检查无遗漏或新增未选行，冻结规范增量。
+- [x] AC-04 · owner_stage=`review`。从实际差异和结果独立核验 AC-01～03，检查无遗漏或新增未选行，冻结规范增量。
+  - 2026-11-26：独立复审 r3 在 `22ce814b3` 给 `pass`，F-1140-R2-01..07 全闭、无新增 finding。
 - [ ] AC-05 · owner_stage=`merge`。冻结验证、归档和清理完成。
 
 ## 8. 执行步骤
@@ -100,7 +101,8 @@ total_steps: 6
 - [x] T-04 推广至全部共享语言用例。owner_stage=`work`。试点通过后按 §5 整理剩余作者，完成 V-03。
   - 2026-11-26：review r2 的 F-01～F-06 已在 `3969361d5` 修复（文档断链/误改、注释残留、SD-01 精度、计划簿记、scratch 登记）。
   - 2026-11-26：语料与读者切换提交 `0b8979352`、标题前缀读者 `12ab5eb11`、参考夹具键 `6dc0abe41`；V-03 的冻结 AV 视图、A2R 定向重放与读者重放全部记录在 §9。
-- [ ] T-05 独立复审。owner_stage=`review`。核试点、全量映射和规范候选。
+- [x] T-05 独立复审。owner_stage=`review`。核试点、全量映射和规范候选。
+  - 2026-11-26：独立复审子代理 final pass（reviewed_commit `22ce814b3`），见 §9。
 - [ ] T-06 冻结验证与归档。owner_stage=`merge`。验证有效结果，按仓规落地与清理。
 
 ## 9. 复审记录
