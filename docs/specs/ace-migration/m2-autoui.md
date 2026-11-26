@@ -109,8 +109,9 @@ if/else、component、outlet/memo、memo/exact、link）、view-fn、style-recip
 
 ## 5. 边界与已知限制（未交付面保持显式）
 
-- `style`/`setup`/`actions`/widget 级 `use{}` 四槽位在成员 span 具名拒绝
+- `style`/`setup`/widget 级 `use{}` 三槽位在成员 span 具名拒绝
   （KNOWN-DEBT 登记，关闭条件在案）——具名拒绝即交付面，非静默缺口。
+  `actions` 已由 AutoUI PLAN-120 交付，见「受检 `actions` 成员槽」。
 - `parse_ui` 为单文件语义：多模块工程源（`use store:` 等跨文件引用）独立解析
   报 `undefined variable`——完整批的语料验证按工程闭包入口执行。
 - `ViewEvent.inline` 在 parse 输出上恒 `None`（内联 lambda parse 期铸造为
@@ -931,3 +932,21 @@ A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可�
 受控 `video` 和 `progress` 可以通过 `$0` 或 `$event` 转交宿主媒体事件的载荷。受检消息按事件类型及实例校验。其他宿主元素继续使用既有准入规则。
 
 运行中包会话有已获授权的宿主 HTTP provider 时，初始化及后续事件派发均可使用 HTTP。关闭会话取消待处理的 HTTP 工作。
+
+## 受检 `actions` 成员槽（AutoUI PLAN-120）
+
+AGE 的两个包编译入口（组件面 `age-component` 与包面 `age-package`）接受 widget 的 `actions { … }` 成员。此前该槽位在成员 span 具名拒绝，原样 041 因此在入口报 `expected fn, found widget`。
+
+- **语法**：`actions` 进入 contextual 声明表；`age-node-member` 增加 `age-actions-member` 备选。成员体按词元整体接纳：`action (id: …, handler: .Msg, title: …, icon: …, shortcut: …, enabled_if: …, checked_if: …)` 与 `toolbar { item (action: "<id>") | sep }`。`sep` 在两个 AGE profile 中是专用词元（`sep-tok`），须单列。属性值位置的 `.Msg` 拼写由条目体整体接纳，无需单独规则。条目体不参与受检执行。
+- **投影**：投影行为 `role: "actions"`，`text` 取花括号之间的原文；条目与工具栏顺序由宿主侧解析（AutoUI `ace_actions`），不在语言侧建注册表模型。
+- **校验**（均在引用的源位置具名拒绝）：
+  - `handler` 未命中本 widget `on` 块声明的事件 → `source.age.action-handler`；
+  - `id` 重复 → `source.age.action-duplicate`（消息带首次声明的字节位置）；
+  - `toolbar` 的 `item (action: "<id>")` 引用本成员未声明过的 id → `source.age.action-toolbar`，位置落在该 id 值。
+- **两端触发语义**：
+  - 快捷键：带 `shortcut` 且 handler 为零载荷 `on` 事件的动作并入窗口级快捷键表（Iced `ace_shortcuts::widget_shortcuts` 与 Vue `createCheckedWidgetView` 的 `onShortcut` 读同一张表）。同一键 `bind` 优先；带载荷 handler 不进表；拼写按旧 `action_config::normalize_shortcut`：只认 `Ctrl`/`Control` 与 `Alt` 修饰键并前置，`Shift` 拼写被忽略，单字符键一律小写（`Ctrl+Shift+Z` → `Ctrl+z`），多字符键保留原拼写（`Alt+F4`）。
+  - 工具栏：视图里没有子元素的 `toolbar` 元素按 `actions.toolbar` 的**显式** `item` 顺序合成按钮，`sep` 渲染为分隔线（Vue 为竖线）；按钮与快捷键派发同一 handler。`actions.toolbar` 自身为空时不合成任何按钮——不从动作清单自动补项。
+  - 条件：`enabled_if` 对合并根状态求值，支持字段读（`.store.x`/`.x`/`x`，导入 store 字段兼容 `st_` 前缀）、整数与布尔字面量、比较、`&&`/`||`/`!` 与括号；读不到或认不出按禁用处理。指向同一 handler 的多条动作都声明条件时须全部为真。禁用时快捷键与按钮都不派发；Iced 按钮置灰，Vue 按钮带 `disabled`。
+  - `checked_if` 仍只解析、尚无消费方；菜单勾选态由 `menubar-checkbox-item` 的 `checked` 属性承接。
+  - 未声明的 action id 在渲染面点名（`ace.actions: unknown action …`）；源位置校验先拒后，渲染面只留防御。
+- **未声明 `actions` 的应用行为不变**：快捷键表为空，`toolbar` 元素按普通元素渲染。
