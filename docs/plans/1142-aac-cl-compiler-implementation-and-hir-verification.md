@@ -134,7 +134,7 @@ B
 
 ## 9. 复审记录
 
-- 2026-11-26 stage: work | plan_id: PLAN-1142 | plan_revision: r3 | worktree: D:/autostack/.wt/lang-1142/auto-lang | branch: plan-1142-dev | base_commit: a5eb5836f | code_commits: `78462696b`（print 全链）、`d2a5fb862`（规模预算）| dependency_revisions: PLAN-1141 archived、PLAN-1054 archived、PLAN-1068 T-16 在途 | task_ids: T-01、T-02（T-03/T-04 部分）| evidence: 下述四节 + `D:/autostack/plan-artifacts/plan-1142/`（prep/gen1-*、cl-baseline-r2、cl-print1/2、cl-final1、samples、probes、logs）| blockers: T-03 残余两墙、T-04 残留形状 | next: work（继续 T-04 数组字面量等）→ review
+- 2026-11-26 stage: work | plan_id: PLAN-1142 | plan_revision: r3 | worktree: D:/autostack/.wt/lang-1142/auto-lang | branch: plan-1142-dev | base_commit: a5eb5836f | code_commits: `78462696b`（print 全链）、`d2a5fb862`（规模预算）| dependency_revisions: PLAN-1141 archived、PLAN-1054 archived、PLAN-1068 T-16 在途 | task_ids: T-01、T-02（T-03/T-04 部分）| evidence: 下述四节 + `D:/autostack/plan-artifacts/plan-1142/`（保留 prep/gen1-r1、prep/gen1-print14、prep/gen1-final、prep/native-main1、prep/native-semantic-main1 —— 分别对应 cl-baseline-r2 / cl-print2 / cl-final2 与驱动预备的 tool_identity；cl-baseline-r2、cl-print1/2、cl-final1/2、samples、tools、probes、logs；t03/ 的 1 MB ABC 为可重建缓存；26 个被取代的中间制备目录已删除，1.9 GiB → 317 MiB）| blockers: T-03 残余两墙、T-04 残留形状 | next: work（继续 T-04 数组字面量等）→ review
 
 ### T-01/T-02 基线与台账
 
