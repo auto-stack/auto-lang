@@ -1033,3 +1033,40 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 `input (value: .field)` 在组件无文本载荷 `oninput` 或与文本输入联动时，由会话为模型文本字段合成受检 setter 并在 `dispatch_input` 中先于 handler 写入。`computed` / `watch` 成员中的 `.store.*` 引用及 `if` 表达式递归与视图保持同源重命名，视图事件实参支持点前缀循环变量。
 
 顶层 JSON 数组经 `Http.get_json` 写入无类型动态列表字段（`List<Dyn>`）时，类型检查、MIR 校验与所有权检查放行该赋值，运行时移动指令将 `Dyn` 包裹的 JSON 数组解包为列表句柄。`json.from_value` 在包面映射为 `auto.json.stringify.v1`，`av.text.scan/1` 能力统一按 HIR 内建实况派生并放行包面 `StrTrim`。`WidgetProgram` 为单标量记录载荷根消息提供 `payload_messages` 与 `dispatch_fields` 宿主派发入口。
+
+## 015 Notes 原样装载的包面适配（PLAN-1146 阶段一，2026-11-27）
+
+> 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md) 阶段复审 pass 后落地。
+> 本节只写**已验行为与边界**。015 仍未在 `ace_node_desktop_window --project` 装载成功：
+> 源码级检查（解析、绑定、类型检查）全部通过，现卡在 MIR 校验——`packages/tag-input`
+> 的 handler 内 `for tg in .tags` 报 `mir.use-after-move: read of moved slot
+> __age_p_hidden_input_tags (list source)`，另起一轮处理。原源零改动，下列适配全部发生在
+> 宿主 prep 与两处编译器规则上。
+
+### 宿主 prep（auto-ui `ace_source_prep` / `ace_widget_packages` / `ace_back_api` / `ace_node_desktop`）
+
+| 适配 | 触发条件 | 行为与边界 |
+|---|---|---|
+| 后端合同绑定 PATCH 与文本列表请求体 | `#[api]` 端点方法为 `PATCH`，或有必填的 `[]str`/`List<str>` **请求体**参数 | PATCH 走 `Http.patch_json`；列表参数落 `List<Str>` 并进 JSON 载荷。查询/路径上的列表参数仍具名拒 |
+| `view fn` 片段在调用点内联 | 行首的 `view fn Name(p: T, …) { … }` 声明 + 独占一行的调用 `Name(key: expr, …)` | 形参名换成 `(实参)`；片段里未被形参覆盖的名字（调用方的循环变量）原样保留。属性键位（行首，或紧跟 `{`/`,` 之后，且后随 `:`）不替换；字符串与行注释跳过。缺实参、调用行带尾随记号、声明畸形时原样留给 AGE。**一轮展开**：片段体内对另一片段的调用，只有被调片段声明在调用方之后时才展开 |
+| 兄弟单元声明的组件包 | 应用任一 `app` 单元含 `use { package: … }` | 逐单元收集并装配（此前只看入口单元）；同包按 `package::id` 去重 |
+| 对象字面量的保留字键 | 组件包模块源里，花括号前一个非空白字符为 `( = , : [ ? & \|` 或 `return` | 顶层键若为 AGE 保留字（如 `tag`）改写成字符串键 `"tag"`；JSON 键名不变。嵌套在值里的对象不递归 |
+| 元素字段写重建取兄弟单元的记录表 | `.字段[下标].成员 = 值` 的记录类型声明在别的单元 | 既有 `xs.set(i, R { … })` 重建照常执行；本单元声明优先 |
+| 字符串字面量拼整数字段 | 纯 store 单元里 `"字面量" + .<int 字段>` | 补 `.to_string()`。int 字段名取 model 与各单元 `type` 声明的并集 |
+| 记录类型同一性 | 单元已从 `back.api` 导入，且自带 `type R { … }` 与后端记录**逐字段同构**（`str`≡`Str`、`[]T`≡`List<T>`） | 改为 `use back.api: … R`，去掉副本。不同构或未导入后端的单元不动 |
+| owned 字段读进字符串局部 | 纯 store handler 里 `f = .<str 字段>`，`f` 是已声明的字符串局部 | 补 `.clone()`（与既有的实参位、`var x str = .field` 同理） |
+
+### 编译器规则（auto-lang `ace-core`）
+
+| 规则 | 行为 |
+|---|---|
+| Store 声明预筛 | 只有**行首**（仅空白前导）的 `store` 记号才算声明了 Store 的单元；注释或调用实参里的 `store` 不再触发 Store 声明投影 |
+| 借来的元素存进未定型列表 | 元素类型为 `Dyn` 的列表在 `push`/`set`/`insert` 处同样拷贝整元素视图（文本克隆、记录按值拷贝），此前只有同型列表的 `push` 会拷贝。同型列表在 `set`/`insert` 处的既有规则不变 |
+| 控件输入参数槽的只读拷贝 | `__age_p_hidden_input_*` 与状态快照槽 `__age_s_*` 同规则：store 位置与 `let` 绑定位置的读取一律拷贝，参数槽保持可读 |
+
+### 已知缺口（具名）
+
+- 控件输入参数槽的拷贝规则没有回归用例：`WidgetProgram::prepare` 的单元入口校验不到带参数的子控件视图片段，构造会红的用例未成功。
+- `view fn` 内联：实参表达式按出现次数重复内联（无一次性求值）；无逗号换行的对象条目不加引号。
+- 字符串字面量拼整数按字段名并集匹配，另一记录的同名字符串字段会被误加 `.to_string()`；`var f str = .field` 的声明即初始化写法不在克隆规则内。
+- 后端合同绑定与记录同一性只有文本级断言，没有端到端编译用例；`Dyn` 列表在 `set`/`insert` 处的拷贝没有用例。
