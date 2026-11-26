@@ -41,11 +41,14 @@ DLL（实测 KERNEL32+BCRYPT）；collections runtime 为静态摘要钉扎对�
   通道；入口通道来自解码 ABC 的入口签名，`unit` 无载荷、`value` 的载荷即
   真实 PE 退出码。`result` 文本、`artifacts`（逻辑路径 → 字节）、`trace`
   （事件序列）、`nodes`（视图文本）的**契约判定已接线**，但原生程序车道
-  当前没有这些生产者：worker 返回 `observable: false` 并给出生边界，父端
-  记具名缺口，绝不把未生产的观测当作 PASS（见 §4）。请求与响应一一对应：
-  除入口通道（每个运行行总是观测，用于区分 unit 与 int 0 并绑定退出码）外，
-  父端只请求 oracle 声明的面；未请求的面出现即拒绝（替换/陈旧 worker
-  控制）。
+  当前没有这些生产者：worker 返回 `observable: false` 并给出生产边界，父端
+  记具名缺口，绝不把未生产的观测当作 PASS（见 §4）。诊断 PASS 只在适配器
+  能比较完整声明身份（阶段 + 码 + 可选消息）时成立；尚未纳入阶段映射的
+  诊断族（如部分 `source.*`/`instance.*`/`aac.pending-work/1`）即使码文本
+  相同也只记具名缺口，阶段映射的扩展归生产侧 owner，不得以同码推断 PASS。
+  请求与响应一一对应：除入口通道（每个运行行总是观测，用于区分 unit 与
+  int 0 并绑定退出码）外，父端只请求 oracle 声明的面；未请求的面出现即拒绝
+  （替换/陈旧 worker 控制）。
 - **Unit 通道**（PLAN-862）。unit 无 i32 载荷，仅通道名可与 int 0 区分；
   本车道的消费者映射是 PE 退出 0，adapter 同时核通道名与退出码，任一不符
   即红。带非空 stdout 的 unit 行照常比较两个流。

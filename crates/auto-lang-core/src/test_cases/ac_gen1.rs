@@ -1240,9 +1240,10 @@ fn judge_refusal_row(
     };
     let pending = pending_family(head);
     if matches!(completion, Completion::Success) {
-        // The compiler's refusal is the earlier, more specific gap; a declared
-        // option face remains recorded in the row detail when it is the only
-        // unproduced face.
+        // The compiler's refusal is the earlier, more specific production
+        // limit; that gap is the row's result. The declared AV option face is
+        // not separately recorded: this row cannot PASS either way, and the
+        // compiler's code/phase is the actionable owner input.
         let gap = gap_note(code, head, pending);
         return Ok(Gen1Run {
             verdict: Verdict::error(format!(
@@ -1259,68 +1260,11 @@ fn judge_refusal_row(
     let Some(stage) = stage_for_code(code) else {
         // The adapter does not mirror every diagnostic family's Stage (the
         // source checker, the AAC instance solver and the pending-work gate
-        // report their own families). When the oracle declares the SAME code,
-        // the code — plus the optional message — is the identity the corpus
-        // fixes, so compare those directly: an exact match is a real PASS (or
-        // a named option gap when an AV-only face was never observed), and a
-        // message mismatch is a real FAIL. Anything else stays a NAMED
-        // coverage gap owned by the compiler implementation, never an unowned
-        // adapter error.
-        if let Completion::Error {
-            code: Some(want),
-            message,
-            ..
-        } = completion
-        {
-            if want == code {
-                let mut mismatches = Vec::new();
-                if let Some(want) = message {
-                    mismatches.extend(match_message(want, head.trim_end()).err());
-                }
-                if mismatches.is_empty() {
-                    if let Some(option) = option_gap {
-                        let gap = GapNote {
-                            family: option.family,
-                            code: option.code.clone(),
-                            owner: option.owner,
-                            detail: format!(
-                                "{}; the expected diagnostic {} was observed ({})",
-                                option.detail,
-                                code,
-                                head.trim_end()
-                            ),
-                        };
-                        return Ok(Gen1Run {
-                            verdict: Verdict::error(format!(
-                                "gen1 named gap {} ({}): {}",
-                                gap.family, gap.code, gap.detail
-                            )),
-                            phase: Some(gap.family),
-                            code: Some(gap.code.clone()),
-                            gap: Some(gap),
-                            channel: None,
-                            evidence: None,
-                        });
-                    }
-                    return Ok(Gen1Run {
-                        verdict: Verdict::pass(),
-                        phase: Some(code_phase(code)),
-                        code: Some(code.to_string()),
-                        gap: None,
-                        channel: None,
-                        evidence: None,
-                    });
-                }
-                return Ok(Gen1Run {
-                    verdict: verdict_for(mismatches),
-                    phase: Some(code_phase(code)),
-                    code: Some(code.to_string()),
-                    gap: None,
-                    channel: None,
-                    evidence: None,
-                });
-            }
-        }
+        // report their own families). A matching CODE alone is not a PASS: the
+        // oracle's declared STAGE would go unverified, so the row stays a
+        // NAMED coverage gap owned by the compiler implementation (never an
+        // unowned adapter error and never an unverified PASS). Extending the
+        // stage mapping is the production owner's task.
         let gap = gap_note(code, head, pending);
         return Ok(Gen1Run {
             verdict: Verdict::error(format!(
@@ -1585,17 +1529,22 @@ mod tests {
     }
 
     #[test]
-    fn an_error_oracle_with_an_unobserved_option_face_is_a_named_gap() {
-        // F-1141-R1-01: a matching compiler diagnostic must not turn a row
-        // PASS while a declared AV-only option face was never observed.
-        let error_oracle = Completion::Error {
-            stage: Stage::Resolve,
-            code: Some("source.argument".into()),
+    fn diagnostic_judgement_requires_the_full_declared_identity() {
+        // F-1141-R1-01 + F-1141-R2-01/02 control table. A diagnostic PASS
+        // requires the full declared identity (stage + code + optional
+        // message); a declared AV-only option face still blocks a PASS; an
+        // unmapped diagnostic family is a named gap even when the code text
+        // matches, because its STAGE was never compared.
+        let mapped = Completion::Error {
+            stage: Stage::Typecheck,
+            code: Some("type.argument".into()),
             message: None,
         };
-        let head = "ERROR source.argument 0 1..5";
-        let plain = judge_refusal_row(head, &error_oracle, None).unwrap();
+        let mapped_head = "ERROR type.argument 0 1..5";
+        // mapped + match + no option face → PASS.
+        let plain = judge_refusal_row(mapped_head, &mapped, None).unwrap();
         assert_eq!(plain.verdict.status, Status::Pass);
+        assert_eq!(plain.phase.as_deref(), Some("typecheck"));
         let option = option_gap_from(
             None,
             Some(&{
@@ -1607,7 +1556,8 @@ mod tests {
                 av
             }),
         );
-        let run = judge_refusal_row(head, &error_oracle, option.as_ref()).unwrap();
+        // mapped + match + declared option face → named gap, never PASS.
+        let run = judge_refusal_row(mapped_head, &mapped, option.as_ref()).unwrap();
         assert_eq!(
             run.verdict.status,
             Status::Error,
@@ -1618,19 +1568,31 @@ mod tests {
             .as_ref()
             .expect("the unobserved option face is a gap");
         assert_eq!(gap.code, "gen1.option.foreign");
-        assert!(gap.detail.contains("source.argument"), "{:?}", gap.detail);
-        // A contradicting diagnostic still wins: the observed behavior is
-        // wrong regardless of the unproduced option face.
-        let run = judge_refusal_row(
-            "ERROR bind.unresolved 0 1..5",
-            &error_oracle,
-            option.as_ref(),
-        )
-        .unwrap();
+        assert!(gap.detail.contains("type.argument"), "{:?}", gap.detail);
+        // mapped + contradicting diagnostic + option face → FAIL wins.
+        let run =
+            judge_refusal_row("ERROR bind.unresolved 0 1..5", &mapped, option.as_ref()).unwrap();
         assert_eq!(run.verdict.status, Status::Fail);
         assert!(run.gap.is_none());
+        // Unmapped family + same code text → named gap: the declared stage was
+        // never compared, so this can never be a PASS.
+        let unmapped = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.argument".into()),
+            message: None,
+        };
+        let run = judge_refusal_row("ERROR source.argument 0 1..5", &unmapped, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        assert_eq!(run.gap.as_ref().unwrap().code, "source.argument");
+        assert_eq!(run.phase.as_deref(), Some("parse"));
+        assert!(
+            run.gap.as_ref().unwrap().detail.contains("source.argument"),
+            "{:?}",
+            run.gap.as_ref().unwrap().detail
+        );
         // A success-oracle refusal keeps the earlier, more specific compiler
-        // gap (the option face stays recorded in §9/§10 scope, not here).
+        // gap; the option face is not separately recorded because the row
+        // cannot PASS either way.
         let run = judge_refusal_row(
             "ERROR bind.unresolved 0 1..5",
             &Completion::Success,
