@@ -183,11 +183,19 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 3969361d5 | next: review（定向复审）。
 2026-11-26 · `stage: work | plan_revision: r1 | outcome: pass（F-1140-R2-07 关闭） | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | code_commit: 22ce814b3 | task_ids: T-04 | evidence: 5 行散文改用完整 `NNN-slug`（`python-1126/README.md:27-28`、`numpy_shape_error_ref.py:1`、`json_decode_error_ref.py:1`、`python-1136/right_ref.py:1`）；`git grep` 三类旧简称只剩稳定 Case ID `py.libraries.1126.*`；`auto-case lint` 37/617 exit 0 | blockers: 无 | next_responsible_role: review`。
 - 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 22ce814b3 | next: review（F-07 后定向复审）。
+2026-11-26 · `stage: review | review_scope: final | reviewer_identity: 独立复审子代理 reviewer（新上下文，未参与实现；限制：未重跑 8 个 ACE 包全量 check、A2PY/Gen1 全视图、AAC 1047 semantic 全量、全量 cargo t） | plan_id: PLAN-1140 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | reviewed_commit: 22ce814b3 | base_commit: 45d427e0d | dependency_revisions: PLAN-1078/1096/1139 archived | spec_inputs: docs/specs/auto-test-case/feature-organized-corpus.md（SD-01 工作副本，merge 落地） | acceptance_results: AC-01 pass / AC-02 pass / AC-03 pass / AC-04 pass / AC-05 pending（merge） | pending_closeout_gates: 冻结固定组并集、case-a2py-language-parity、case-aac-gen1-language-parity（缺 AAC1053_GEN1_DIR）、AAC 1047 semantic 全量、全量 cargo t all、Linux/WSL 腿、merge 收尾删除 scratch 并刷新 .retention | findings: F-1140-R2-01..07 全部 closed，无新增 | evidence: 见下 | next: merge（T-06）`。
+
+- 定向复审（reviewed_commit `22ce814b3`）：`auto-case lint` 37 文件/617 Case exit 0（2.42s）；`inventory` 1003 条与 `3969361d5` 逐行 0 差异（suite sha256 `78c26d5e…`）；docs 语料链接 23 条 0 broken；旧目录路径扫描 0 命中；旧标题只剩稳定 Case ID `py.libraries.1126.*` 与已编号标题；工作树 clean、复审零改动。
+- 最终修复提交 `22ce814b3` 仅 4 文件 / +5 −5（`python-1126/README.md:27-28`、`numpy_shape_error_ref.py:1`、`json_decode_error_ref.py:1`、`python-1136/right_ref.py:1`），无语料/读者/夹具键表改动。
+- 功能证据沿用（语料与代码未变）：试点 AV 4/4（2.88–2.99s）、A2R 2/2（2.82–3.13s）、旧 VM 6/6、AV 全视图 599 PASS + 1 环境 ERROR（隔离复跑 PASS，≤10s 预算）、AAC 1046 语料 8/8、AV 读者 27/27、ABI 顺序规则 1/1、A2PY binop 7/7；617 块体字节与 base 逐一相同。
+- 结论：AC-01～AC-04 pass；AC-05 与上述 merge-owned 门待 T-06。
+- 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 22ce814b3 | next: merge。
 ## 10. 待澄清事项
 
 全量分类的主断言归属在 T-04 编排时核定。试点通过后执行全量推广。
 - 2026-11-26 · `stage: work | plan_id: PLAN-1140 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | base_commit: 45d427e0d | code_commit: 6dc0abe41 | dependency_revisions: PLAN-1078/1096/1139 archived | task_ids: T-01,T-02,T-03,T-04 | evidence: 见上四条 work 记录与 SD-01 | blockers: 无 | next_responsible_role: review`。
 - 2026-11-26 · `stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 1 | from: drafting | to: review | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 6dc0abe41 | next: review`。
+
 
 
 
