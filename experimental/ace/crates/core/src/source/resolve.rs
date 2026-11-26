@@ -14595,6 +14595,13 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// `conv = List<Dyn>.new(); while i < src.len() { conv.push(src.get(i)) }`
     /// 并把 `conv`（move）交给赋值位。
     fn coerce_assigned_list(&mut self, value: ResolvedExpr, want: VT, span: Span) -> ResolvedExpr {
+        // PLAN-120（T-14）：`Dyn` 值（`json.to_value(…)` 的产物）落到列表字段
+        // 时按目标列表物化——`DynCast` 在 lowering 里变成 `DYN_TAKE`，否则
+        // MIR 只能看到一个 `Dyn` 值移进列表槽（`mir.move-type`）。
+        if value.vt == VT::Dyn && matches!(want, VT::List(_)) {
+            let _ = span;
+            return Self::coerce_dynamic(value, want);
+        }
         let (VT::List(want_li), VT::List(src_li)) = (want, value.vt) else {
             return value;
         };

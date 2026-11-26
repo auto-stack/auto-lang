@@ -75,8 +75,16 @@ impl ProgramSnapshot {
             let Some((left, right)) = from_layout.fields.get(read).zip(to_layout.fields.get(write)) else {
                 return Err("global.shared-store: model field is out of range".into());
             };
-            if left.ty != right.ty {
-                return Err("global.shared-store: incompatible checked field types".into());
+            if left.ty != right.ty
+                && !record_copy_compatible(producer, left.ty, right.ty)
+            {
+                return Err(format!(
+                    "global.shared-store: incompatible checked field types for `{}` -> `{}` ({} vs {})",
+                    left.name,
+                    right.name,
+                    ty_text(producer, left.ty),
+                    ty_text(producer, right.ty)
+                ));
             }
             let value = from.fields.get(read).ok_or("global.shared-store: missing source field")?;
             let slot = candidate.get_mut(write).ok_or("global.shared-store: missing destination field")?;
@@ -131,5 +139,56 @@ impl ProgramSnapshot {
             cells[*index] = value.clone();
         }
         Ok(())
+    }
+}
+
+/// PLAN-120（T-14）：AGE 包把同一份 `type R { … }` 声明**复制进每个单元**
+/// （store 的类型在消费单元里必须本单元可见），于是同名记录在不同单元里是
+/// 两个 `RecordTypeRef`（owner_module 不同、字段形状相同）。共享 store 的
+/// 模型拷贝是**值搬运**，不是类型同一性判定：按「同名 + 同字段形状」放行，
+/// 记录仍然是位置布局、可逐字段复制。其余类型保持严格相等。
+fn record_copy_compatible(module: &MirModule, left: u32, right: u32) -> bool {
+    if left == right {
+        return true;
+    }
+    match (
+        module.types.get(left as usize),
+        module.types.get(right as usize),
+    ) {
+        // 动态元素列表与具体元素列表是同一值容器（见 `mir_verify::ty_equiv`）。
+        (Some(MirType::List(a)), Some(MirType::List(b))) => {
+            matches!(module.types.get(a.elem as usize), Some(MirType::Dyn))
+                || matches!(module.types.get(b.elem as usize), Some(MirType::Dyn))
+                || record_copy_compatible(module, a.elem, b.elem)
+        }
+        // 记录按**位置布局**搬运：字段名/序/形状一致即可复制。名字不比较——
+        // 单元副本的记录名带模块前缀（`t_rec_t3_<unit>_R`），同名声明在
+        // 两个单元里名字本来就不同。
+        (Some(MirType::Record(a)), Some(MirType::Record(b))) => {
+            a.fields.len() == b.fields.len()
+                && a.fields
+                    .iter()
+                    .zip(&b.fields)
+                    .all(|(x, y)| x.name == y.name && record_copy_compatible(module, x.ty, y.ty))
+        }
+        _ => false,
+    }
+}
+/// PLAN-120（T-14）：诊断用类型渲染（共享 store 拷贝的字段类型对不上时点名）。
+fn ty_text(module: &MirModule, ty: u32) -> String {
+    match module.types.get(ty as usize) {
+        Some(MirType::Record(record)) => format!(
+            "record `{}` {{{}}}",
+            record.name,
+            record
+                .fields
+                .iter()
+                .map(|field| format!("{}: {}", field.name, ty_text(module, field.ty)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Some(MirType::List(list)) => format!("list of {}", ty_text(module, list.elem)),
+        Some(other) => format!("{other:?}"),
+        None => "unknown".to_string(),
     }
 }

@@ -360,6 +360,23 @@ impl WidgetProgram {
         Ok(session)
     }
 
+    /// PLAN-120（T-14）：带**已挂宿主通道**的打开。入口/初始化处理器在
+    /// `start` 里就执行，`Env.get` 这类控件内建若在那里被调用，必须先挂好
+    /// provider——先 open 后 `set_widget_host` 会得到
+    /// `widget.host: no host provider attached`。
+    pub fn open_with_viewport_host(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        limits: &ExecLimits,
+        host: Arc<Mutex<dyn WidgetHostProvider>>,
+    ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.set_widget_host(host);
+        session.start(limits)?;
+        Ok(session)
+    }
+
     /// Open with a host HTTP provider in scope. The initializer and `Init` run
     /// inside the worker scope, so a start-up handler may wait for a reply. This
     /// call can block for the reply and must stay off the UI thread.
