@@ -1503,45 +1503,63 @@ fn condition_value(pg List<int>, ast List<List<int>>, links List<List<int>>, exp
     return value
 }
 
-fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, pending List<List<int>>, statement int, block int, owner int, loop_id int) bool {
+fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, pending List<List<int>>, statement int, block int, owner int, loop_id int, fuel List<int>, deadline i64) int {
+    // `is x { Some(v) -> ..; None -> .. }` over an option local. The Some
+    // guard selects the arm; the None arm is the else edge. Both arm shapes
+    // are read (the block form and the aggregate form, see lower_result_match).
     let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
-    if (scrutinee < 0) { return false }
-    let root = paged_get(uses, scrutinee)
-    let lane = paged_get(facts, scrutinee)
-    let value = paged_get(expressions, scrutinee)
-    if (root < 0 || value < 0 || !is_option(records, lane) || !local_definition(decl_category(declarations, root))) { return false }
+    if (scrutinee < 0) { return hir_unsupported() }
+    let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    if (binding < 0) { return hir_unsupported() }
+    let root = paged_get(uses, binding)
+    let lane = paged_get(facts, binding)
+    var value = paged_get(expressions, scrutinee)
+    if (value < 0) { value = descendant_expression(links, expressions, scrutinee) }
+    if (root < 0 || value < 0 || !is_option(records, lane) || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
     var arm = first_child(links, statement)
     var present = -1
     var empty = -1
     var binding_row = -1
+    var present_is_block = true
+    var empty_is_block = true
     for (arm >= 0) {
-        if (kind(pg, ast, arm) == "match-arm") {
-            if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return false }
-            let body = child_with_role(pg, ast, links, arm, "body")
-            if (body < 0 || kind(pg, ast, body) != "block") { return false }
-            let pattern = child_with_role(pg, ast, links, arm, "pattern")
-            if (pattern < 0) { return false }
-            let name = spelling(src, ast, pattern)
-            let payload = child_with_role(pg, ast, links, arm, "payload")
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let arm_form = kind(pg, ast, arm)
+        if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
+            if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
+            var name_row = child_with_role(pg, ast, links, arm, "pattern")
+            var payload = child_with_role(pg, ast, links, arm, "payload")
+            var body = child_with_role(pg, ast, links, arm, "body")
+            if (name_row < 0) {
+                let matched = child_with_role(pg, ast, links, arm, "pat")
+                if (matched < 0) { return hir_unsupported() }
+                name_row = child_with_role(pg, ast, links, matched, "pattern")
+                payload = child_with_role(pg, ast, links, matched, "payload")
+            }
+            if (body < 0) {
+                let rhs = child_with_role(pg, ast, links, arm, "rhs")
+                if (rhs >= 0) { body = first_child(links, rhs) }
+            }
+            if (body < 0 || name_row < 0) { return hir_unsupported() }
+            let name = spelling(src, ast, name_row)
             if (name == "Some") {
-                if (present >= 0 || payload < 0 || decl_category(declarations, payload) != pattern_binding_decl()) { return false }
+                if (present >= 0 || payload < 0 || decl_category(declarations, payload) != pattern_binding_decl()) { return hir_unsupported() }
                 present = body
                 binding_row = payload
+                present_is_block = kind(pg, ast, body) == "block"
             } else {
-                if (name != "None" || empty >= 0 || payload >= 0) { return false }
+                if (name != "None" || empty >= 0 || payload >= 0) { return hir_unsupported() }
                 empty = body
+                empty_is_block = kind(pg, ast, body) == "block"
             }
         } else {
-            // The canonical one-line form separates arms with `;` (the
-            // grammar's `semi` token); it carries no expression of its own.
-            let form = kind(pg, ast, arm)
-            if (form != "is" && form != "lbrace" && form != "rbrace" && form != "semi" && arm != scrutinee) { return false }
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
         }
         arm = next_sibling(links, arm)
     }
-    if (present < 0 || empty < 0 || paged_get(facts, binding_row) != option_payload(records, lane)) { return false }
+    if (present < 0 || empty < 0 || paged_get(facts, binding_row) != option_payload(records, lane)) { return hir_unsupported() }
     let binding_name = decl_name(declarations, binding_row)
-    if (binding_name < 0 || paged_get(expr_pos, binding_name) >= 0 || paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, binding_row) >= 0) { return false }
+    if (binding_name < 0 || paged_get(expr_pos, binding_name) >= 0 || paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, binding_row) >= 0) { return hir_unsupported() }
 
     append_expression(exprs, expr_pos, statement, owner, option_guard_op(), boolean_type(), value)
     paged_push(args, statement)
@@ -1554,11 +1572,22 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     paged_push(args, binding_row)
     paged_push(args, binding_name)
     paged_push(args, 0)
-    append_statement(statements, present, initialize_op(), binding_row, binding_row, -1)
-    append_statement(statements, block, if_statement(), present, statement, empty)
-    queue_block(pending, empty, first_child(links, empty), loop_id)
-    queue_block(pending, present, first_child(links, present), loop_id)
-    return true
+    var present_block = present
+    if (present_is_block) {
+        append_statement(statements, present, initialize_op(), binding_row, binding_row, -1)
+    } else {
+        present_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, present, binding_row, 9, owner, fuel, deadline)
+        if (present_block < 0) { return present_block }
+    }
+    var empty_block = empty
+    if (!empty_is_block) {
+        empty_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, empty, -1, 10, owner, fuel, deadline)
+        if (empty_block < 0) { return empty_block }
+    }
+    append_statement(statements, block, if_statement(), present_block, statement, empty_block)
+    if (empty_block == empty) { queue_block(pending, empty, first_child(links, empty), loop_id) }
+    if (present_block == present) { queue_block(pending, present, first_child(links, present), loop_id) }
+    return 0
 }
 
 // The row that carries the use fact for an `is` scrutinee: the block form
@@ -1587,18 +1616,16 @@ fn scrutinee_row(links List<List<int>>, uses List<List<int>>, node int, fuel Lis
 // An arm body is either a block (lowered as its own block) or a single
 // statement. The single-statement form gets a synthetic one-statement block,
 // so both arms stay branches of the same `if`.
+// `binding` is -1 for an arm without a payload (the None arm of an option).
 fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, binding int, range int, owner int, fuel List<int>, deadline i64) int {
     let form = kind(pg, ast, body)
-    if (form == "block") {
-        append_statement(statements, body, initialize_op(), binding, binding, -1)
-        return body
-    }
+    if (form == "block") { return body }
     let synthetic = row_count(ast) * range + body
     if (form == "return-stmt") {
         let result = child_with_role(pg, ast, links, body, "value")
         if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
         let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, body, fuel, deadline)
-        append_statement(statements, synthetic, initialize_op(), binding, binding, -1)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
         append_block(blocks, synthetic, owner, return_exit(), -1, value)
         return synthetic
     }
@@ -1611,7 +1638,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
     if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op()) { return hir_unsupported() }
-    append_statement(statements, synthetic, initialize_op(), binding, binding, -1)
+    if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
     append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
     append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
     return synthetic
@@ -1699,6 +1726,8 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     // guard for the second discriminant, which the MIR lowering emits with the
     // projection itself (result_err_project_op), so both arms stay plain
     // blocks and a body whose arms both return keeps one exit.
+    if (ok_block == ok_body) { append_statement(statements, ok_block, initialize_op(), ok_binding, ok_binding, -1) }
+    if (err_block == err_body) { append_statement(statements, err_block, initialize_op(), err_binding, err_binding, -1) }
     append_expression(exprs, expr_pos, err_name, owner, read_op(), lane, root)
     append_expression(exprs, expr_pos, err_binding, owner, result_err_project_op(), err_lane, err_name)
     paged_push(args, err_binding)
@@ -1765,9 +1794,9 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 continue
             }
             if (form == "is-stmt" || form == "agg-is-stmt") {
-                if (lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, statements, pending, statement, block, owner, loop_id)) {
-                    continue
-                }
+                let option_code = lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
+                if (option_code == 0) { continue }
+                if (option_code != hir_unsupported()) { return failed(errors, statement, option_code) }
                 let result_code = lower_result_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
                 if (result_code != 0) { return failed(errors, statement, hir_shape_error()) }
                 continue
