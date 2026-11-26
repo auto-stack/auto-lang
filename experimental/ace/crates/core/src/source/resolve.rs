@@ -14963,12 +14963,23 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// A synthesized read-only slot of the checked AGE package face: an
+    /// immutable state snapshot (`__age_s_*`), or a widget input parameter
+    /// (`__age_p_hidden_input_*`; PLAN-1146). Reading a value out of such a
+    /// slot must copy it, so the slot stays readable afterwards.
+    fn is_age_readonly_slot(&self, local: LocalRef) -> bool {
+        const WIDGET_INPUT_PREFIX: &str = "__age_p_hidden_input_";
+        self.locals.get(local.0).is_some_and(|def| {
+            (def.name.starts_with("__age_s_") && !def.mutable)
+                || def.name.starts_with(WIDGET_INPUT_PREFIX)
+        })
+    }
+
     // A value taken from a synthesized widget state slot must leave the
     // slot available for later handler reads and state writeback.
     fn snapshot_age_state_read(&self, value: ResolvedExpr) -> ResolvedExpr {
         if !self.is_checked_age_execution()
-            || !matches!(&value.kind, RExprKind::ReadLocal(local)
-                if self.locals.get(local.0).is_some_and(|def| def.name.starts_with("__age_s_")))
+            || !matches!(&value.kind, RExprKind::ReadLocal(local) if self.is_age_readonly_slot(*local))
         {
             return value;
         }
@@ -17609,7 +17620,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         // 只读快照常量）的读取一律克隆——文本用 `.clone()`
                         //（text_clone），List 用 OwnedClone（泛型 Clone 下沉，
                         // 既有 filter/list 路径同机制）。
-                        if self.locals.get(l.0).map(|d| d.name.starts_with("__age_s_") && !d.mutable).unwrap_or(false) {
+                        if self.is_age_readonly_slot(*l) {
                             if value.vt.is_text() {
                                 value = ResolvedExpr {
                                     span: value.span,
