@@ -331,6 +331,23 @@ impl ProgramSnapshot {
         })
     }
 
+    /// PLAN-1134（T-02，字段增量提交）：只替换**一个**全局 cell（越界 = 具名拒）。
+    /// 供会话层在续跑的事件完成后，把别的并发事件已提交的模型字段并回该事件
+    /// 刚写出的模型记录——只动这一个 cell，其余 cell（含闭包环境）原样保留。
+    pub fn replace_global_cell(
+        &self,
+        index: usize,
+        value: crate::contract::Value,
+    ) -> Result<(), String> {
+        let mut cells = self.cells.borrow_mut();
+        let len = cells.len();
+        let cell = cells.get_mut(index).ok_or_else(|| {
+            format!("global cell replace out of range: {index} for {len} cells")
+        })?;
+        *cell = Some(crate::av::GlobalValue::plain(value));
+        Ok(())
+    }
+
     /// PLAN-1106（事件事务回滚）：整表恢复全局 cell（长度必须与 globals
     /// 一致；逐槽写回）。会话层在 handler 派发前备份、失败（trap/预算/取消）
     /// 时恢复——失败不发布半状态。这不是公开的任意写口：恢复值只能来自
