@@ -111,6 +111,18 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-27 stage: merge | release_scope: **phase**（阶段二：015 回放收据与配套修复）| plan_id: PLAN-1146 | plan_revision: r1 | outcome: pass（landed + canonical_verified；计划保持 `executing`，T-02/T-04 未做）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}（保留；分支等于各自 master）
+
+- **prepared**：复审 pass 基线 auto-lang `b1225a40d` + §14 行 `ce34a985f`；auto-ui `10045cc1`。
+- **landed**：两分支各自变基到最新 master 后 `git merge --ff-only`，无合并提交。auto-lang master → **`339de86a1`**（5 个提交：1 代码 + AV 回归用例 + 4 规范）；auto-ui master → **`10045cc1`**（4 个提交）。主检出既有的无关未提交改动保持不动。
+- **canonical_verified**：`docs/specs/ace-migration/m2-autoui.md` 的 PLAN-1146 节（现状、适配表、保持不变的所有权规则、已知缺口）与 §14 新增的「PLAN-1146 的 W1 U03 接收（015 Notes）」随 `339de86a1` 在 auto-lang master。
+- **落地冒烟（主检出，`--locked --offline`）**：auto-lang `cargo test -p ace-av --test conformance -- plan1146` 4/4、`-p ace-core … -- plan1146` 2/2；auto-ui `cargo test -p auto-ui-runtime --features ace-bridge --lib -- plan1146 --test-threads=1` 20/20。
+- **债务**：D-985-W1-01（015 回放）与 D-1146-01（输入参数槽规则的回归用例）关闭。
+- **未做**：T-02（组件面的列表 model 字段，`--source` 入口对 015 仍报 `st_notes is []Note`——015 的收据走的是包面 `--project`，债务关闭条件允许二选一入口）与 T-04（回放车道 handler 调用）按计划保留未勾；计划不归档。
+- **材料**：`plan-artifacts/plan-1146/` 保留（计划在途），整体收尾时删除。
+- **next**：work（T-02/T-04 是否仍需要，取决于 W1 是否还要求组件面入口——待用户定；当前 015 的 W1 行已由包面收据满足）。
+
+
 2026-11-27 stage: review | review_scope: **phase**（阶段二：⑩c/⑪/⑫/⑬/⑭ 与 015 回放收据；T-02/T-04 仍未做，不构成 final）| reviewer_identity: 独立上下文的只读复审子代理（与实施会话分离；模型/会话 ID 未暴露）；三轮（初审 → 修复后复核 → 回退改法后终核）| limitations: 未开窗口，015 的实机回放数字与 exe SHA256 取自实施证据未重放；文本改写器的对抗输入为代码推理；未跑 `cargo t` | plan_id: PLAN-1146 | plan_revision: r1 | outcome: **pass**（初审 `needs_fix`，两条 P2 修后 pass）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui} | branch: plan-1146-dev×2 | reviewed_commit: auto-lang `41ad8fe79` / `6b52ea21e` / `00f1c666d` / `b1225a40d`；auto-ui `9ad2f0f4` / `d09d3c08` / `4238715a` / `10045cc1` | base_commit: auto-lang `4844f0fca`、auto-ui `353b099f` | spec_inputs: `docs/specs/ace-migration/m2-autoui.md` PLAN-1146 节 | acceptance_results: AC-01 partial、AC-02 **pass**（015 回放收据）、AC-03 partial（独立复审 pass；T-02/T-04 未做）| pending_closeout_gates: auto-ui 固定组与真窗 e2e 未跑 | next: merge
 
 **范围**：auto-lang 1 个代码提交（`resolve.rs` 赋值位置快照，+5 行）+ AV 回归用例 4 例 + 规范 3 个提交；auto-ui 3 个代码提交（`ace_source_prep.rs`、`ace_back_api.rs`、`ace_node_desktop.rs`、示例）。

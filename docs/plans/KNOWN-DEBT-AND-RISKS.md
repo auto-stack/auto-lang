@@ -5436,7 +5436,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：控制台车道 / 文本运行库（1041 与 1054 后继）。
 - **关闭条件**：车道审计转绿（改调 W 变体、或把 ANSI 变体列入具名允许集），并在 1142 §9 记录基线对照。
 
-## D-985-W1-01 — 015-notes 原样 AV 回放仍不可装载（OPEN，2026-11-26 PLAN-985 W1 对账登记；承接 AutoUI PLAN-105 具名债务）
+## D-985-W1-01 — 015-notes 原样 AV 回放仍不可装载（**已关闭 2026-11-27**，2026-11-26 PLAN-985 W1 对账登记；承接 AutoUI PLAN-105 具名债务）
 
 - **现象**：原样 `auto-ui/examples/ui/015-notes/src/front/app.at` 在 `ace_node_desktop_window.exe` 上四个入口全部退出 4。组件面 `--source`（含 `P105_MEM_BACKEND=1`）：`source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note`；包面 `--project`（含同开关）：`source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`）。
 - **与 PLAN-105 记录的关系**：105 §9（2026-11-21）记的首个阻断是 `.Init` 体内的 `.SeedVocab()` handler 间调用被场景重放车道具名拒。本轮实测首个阻断已前移到列表 model 字段与可选返回签名；`experimental/ace/crates/core/src/source/age_component.rs` 场景重放车道的通道调用 fail-closed 分支仍在，前两处放行后它仍是墙。105 浏览器腿与 028 Launcher 读回 Notes 启动请求不受影响。
@@ -5444,6 +5444,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **进展（2026-11-26，PLAN-1146 round 3）**：已过四道墙（详见 1146 §9），`--project` 回放现卡在 `packages/tag-input/tag_input.at`：发 `."changed"(json.stringify({ … }))`（带引号子事件派发、多行 `json.stringify` 记录字面量载荷）解析不过，报 `source.syntax: module tag_input::tag_input: expected fn, found widget`。根因是对象字面量的键名 `tag`（AGE 保留字，不能作裸键）；此前记的「带引号子事件派发」「以局部变量为值的字段」是探针误判（1146 round 5 已更正）。该包之后的 view-escape 是「借来的列表元素存进未定型列表」，同样已修。以上及后续共十处修复已于 2026-11-27 阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`，详见 1146 §9）。**当前阻断**：015 的源码级检查已全部通过，卡在 MIR 校验——`tag_input` 的 handler 内 `for tg in .tags`（handler 里遍历 widget 的列表型输入）报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)`；视图里的同一写法已修（auto-lang `a8d49696a`/`274ae8993`），handler 里的 move 点未定位。
 - **关闭条件**：015 原样源在 `--source` 或 `--project` 入口装载并回放 Init/新建/编辑/筛选/置顶/删除链，frames≥1、errors=0；收据入 985 §5「W1 AV 收据对账」。
 - **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：015 原样源经 `--project … --back-origin http://127.0.0.1:8080`（应用真实生成的 Rust 后端）装载并渲染，基准回放 exit 0、`frames_rendered=1`、`errors=[]`；Init/新建/编辑/筛选（文件夹、标签、搜索）/置顶/删除各有一次真实回放，后端落库逐项核对。收据与命令见 1146 §9 round 7，W1 行已入 `m2-autoui.md` §14（auto-lang `339de86a1` / auto-ui `10045cc1`）。
 
 ## D-985-W1-02 — W1 原矩阵无 AV 收据的行（OPEN，2026-11-26 PLAN-985 W1 对账登记）
 
@@ -5514,13 +5515,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` 的步进循环）+ 两条车道的完成通知。
 - **关闭条件**：在途事件完成时宿主被显式唤醒（空闲宿主无空转轮询仍有呈现），真窗或进程内有「空闲 → 完成 → 呈现」且期间零步进空转的证据；SD-03 据实改写。
 
-## D-1146-01 — 控件输入参数槽的只读拷贝规则没有回归用例（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
+## D-1146-01 — 控件输入参数槽的只读拷贝规则没有回归用例（**已关闭 2026-11-27**，2026-11-27 PLAN-1146 阶段复审登记）
 
 - **现象**：auto-lang `resolve.rs` 把 `__age_p_hidden_input_*` 与状态快照槽 `__age_s_*` 同等对待（`is_age_state_slot` / `is_age_readonly_slot`：store 位置与 `let` 绑定位置的读取一律拷贝）。这条规则对所有带控件输入参数的 AGE 包程序生效，但没有用例。
 - **为什么没补**：`WidgetProgram::prepare` 的单元入口只把无输入参数的子控件视图列入 MIR 校验入口；尝试「根控件 + 带列表输入的子控件（视图里遍历两次）」的用例，加不加事件绑定，在把规则临时关掉后仍然通过，已删除。
 - **owner**：PLAN-1146 后续轮（与 ⑩c 一并处理；届时需要能走到带参数子视图片段 MIR 校验的测试入口）。
 - **关闭条件**：一条在关掉输入参数槽规则时会红的永久用例进入 ACE 固定组。
 - **边界**：当前唯一的判别证据是 015 的实跑推进（`tag_input` 视图片段的 use-after-move 消失）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：AV 用例 `plan1146_stored_list_reads::p1146_a_view_may_iterate_its_list_input_more_than_once`（auto-lang `339de86a1`）从根初始化函数降低可达闭包后直接 `verify_mir`；关掉输入参数槽规则时该例失败，报 `read of moved slot __age_p_hidden_input_tags (move source)`。同文件另 3 例固定「输入参数存入模型字段后可再读」与「局部列表存入模型字段仍是转移」的边界。
 
 ## D-1146-02 — 1146 阶段一 prep 适配的已知窄缺口（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
 
@@ -5531,4 +5533,22 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   4. 后端合同绑定（PATCH / 文本列表请求体）与记录同一性共享只有文本级断言，没有端到端编译用例；`Dyn` 列表在 `set`/`insert` 处的拷贝没有用例。
 - **owner**：AutoUI prep / auto-lang ACE 的后续计划；遇到实际语料触发时连同用例一并修。
 - **关闭条件**：各项有用例覆盖并修正，或在规范中明确为不支持形状。
+
+## D-985-W1-03 — 已登记的 W1 示例收据在默认入口下多数不可复现（OPEN，2026-11-27 PLAN-1146 普查登记）
+
+- **现象**：用含 PLAN-1146 全部修复的 `ace_node_desktop_window.exe`（auto-ui `10045cc1`，SHA256 `8fdcd712…f0510`）对 35 个示例逐个做装载普查，`--project` 与 `--source`（带 `P105_MEM_BACKEND=1`）两个入口结果相同：
+  - **6 例装载并渲染**：001、004、014、024、031-image-viewer、038。
+  - **7 例编译与 MIR 校验通过、只差真实后端或准备好的 provider**（exit 5）：015（接真实后端后 exit 0）、017、019、021、022、023、041。
+  - **22 例装载失败**（exit 4）：002、003、005、006、007、008、009、010、011、012、013、016、018、020、025、026、027、028、029、030、031-paint、032。逐例首错见 1146 §9 round 8 的普查表。
+- **与既有收据的关系**：985 r36 的对账把 32 个示例记为「有归档交付的 AV 收据」，依据是各归档计划的文字，没有在当前代码上重放。各计划登记的入口并不相同（`--source`、`--project`、`--back-origin` 加真实后端、或先准备 provider），所以本次默认入口的普查**不能直接判定收据失效**；但其中 4 例已用改动前的 master 二进制（2026-11-26 13:50 构建）对照，首错逐字相同——012、013、018、022 的 105 收据在 PLAN-1146 之前就已不可复现。其余 18 例是否因入口或准备步骤不同而仍可复现，没有逐一核对。
+- **owner**：AutoUI PLAN-131（承接 39 行无收据行）一并处理：按各计划登记的入口与准备步骤逐例重放，能复现的补记当前二进制上的结果，不能复现的由原 owner 计划修复或改口径。
+- **关闭条件**：35 个示例在当前 master 二进制上各有一行「按登记入口可复现／已修复／具名移出」的结论，985 §5 的示例对账表据此改准。
+- **边界**：这是签发 `UI-W1-AV` 的前置——原矩阵不仅缺 39 行，已登记的行里还有待核实的。
+
+## D-985-W1-04 — `auto service --server av` 不接受后端 `api.at` 的 `pub` 项（OPEN，2026-11-27 PLAN-1146 登记）
+
+- **现象**：对 015 执行 `auto service --server av` 失败：`ace.service/source: av service compile: source.syntax: expected statement, found pub`。
+- **影响**：受检 AV 后端服务轨道无法直接承载带 `pub fn` / `pub type` 的后端入口；015 的回放改用应用生成的 Rust 后端。
+- **owner**：`auto service` 的 AV 轨道（auto-man / ACE 服务编译）owner。
+- **关闭条件**：带 `pub` 项的 `api.at` 能在 `--server av` 下编译启动，并有回归用例。
 

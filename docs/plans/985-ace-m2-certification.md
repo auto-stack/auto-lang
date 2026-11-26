@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-26
-plan_revision: 36
+updated_at: 2026-11-27
+plan_revision: 37
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -25,6 +25,12 @@ touched_goals: [GOAL-002]
 按 [1071 冻结分母](archive/1071-autoui-w1-av.md)（示例表 35 例＋70 Widgets 页＋981 W1 五组）逐行对 AutoUI 104–126 的 AV/Iced 收据，明细见 §5「W1 AV 收据对账」。结论：**35 示例中 32 例有归档交付的 AV 收据（2 例无收据：U01 的 003-converter、011-calculator；1 例红：U03 的 015-notes），70 个 Widgets 页中 33 页有页级 AV/Iced 收据，37 页没有（含画廊首页 1 页实跑仍红）**；981 W1 五组已绑定在案。015 原样 AV 回放在当前二进制上四次实跑仍红，首个阻断已前移，债务保持开放。`UI-W1-AV` **不能签发**，本轮只做对账与登记，未实现、未改产品代码、未签任何新 PASS。
 
 **用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划已建：[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26；127–130 经用户核实为未开工的组件库立项目，已随 131 一并提交）。
+
+### 2026-11-27 r37 · 015 回放收据取得；已登记示例收据的可复现性待核
+
+- **015（D-985-W1-01 已关闭）**：[PLAN-1146](1146-age-component-notes-015-av-replay.md) 阶段二经三轮独立复审 pass 后合入两仓（auto-lang `339de86a1` / auto-ui `10045cc1`）。015 原样源在 `--project` 加真实 Rust 后端下装载并渲染（`frames_rendered=1`、`errors=[]`），六类 handler 链各有真实回放并核对后端落库。W1 行已入 `m2-autoui.md` §14。本批修了 ⑩c（赋值位置 move 输入参数槽）等五处，详见 1146 §9 round 7。
+- **对账结论更正（重要）**：r36 把 32 个示例记为「有归档交付的 AV 收据」，依据是归档计划文字，未在当前代码重放。本日用含全部修复的二进制对 35 个示例做默认入口装载普查：6 例装载渲染、7 例编译通过待真实后端、**22 例装载失败**。其中 012、013、018、022 经改动前的 master 二进制对照确认早已不可复现；其余未能逐一判定（各计划登记的入口与准备步骤不同）。登记为 **D-985-W1-03**，由 AutoUI PLAN-131 逐例核实。
+- **对签发的影响**：`UI-W1-AV` 仍不能签发。除原有的 39 行无收据外，已登记的行里还有 22 例待按登记入口核实。另有 D-985-W1-04（`auto service --server av` 不接受 `pub` 项）登记在案，不阻 W1。
 
 ### 2026-11-19 r34 · 接收AV-ONLY阶段与非AV检查恢复
 
