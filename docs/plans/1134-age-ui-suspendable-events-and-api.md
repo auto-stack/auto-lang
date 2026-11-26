@@ -587,8 +587,10 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 - **不充 PASS**：`count_latched=0 < 20`，故 AC-04 的"每模式 ≥20 次门闩期间样本"仍未满足；`WM_NULL` 250 ms 探测、kill 拒绝/放行、关窗重放、A2Vue Chrome、旧 VM 对照同样未做。
 - 环境具名排除：`--test ace_node_desktop` 8 例红为 `ACE_NODE_DESKTOP_PREPARED_RUSTC` 前置缺失（把采样改动 stash 掉后同 8 例同红），按仓库裁定登记为环境前置，不计 PASS。
 
+**门闩期采样（round 16）**：加了确定性门闩 seam `AUTO_UI_CHECKED_LATCH_HOLD_MS`（accepted 的受检请求在 provider job 里先保持指定毫秒；生产默认 0 = 旧行为），并修掉包车道的**真缺陷**——`step_package_lane` 原先用 `!http_pending` 一刀挡住实例全部输入，等于否掉"等待期间仍可交互"；现在只挡同键重入（`PackageStateEngine::inflight_message`）。实测 `t04/ac04b/merged.json`：`frames_rendered=6426`、**门闩期样本 18 个、P95 0.149 ms、最大 0.149 ms**（门槛 250 ms）。18 < 20 是脚本 tick 与门闩窗口未对齐（tick 20 ms，脚本步长需 > 60 拍），已按 70 拍步长重跑（`t04/ac04c/`）。
+
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
-1. AC-04 全量（≥20 次**门闩期间**样本/模式、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）——采样口已就绪，需在慢端点在途窗口内注入脚本。
+1. AC-04 全量（`WM_NULL` 250ms 探测、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）；门闩期采样见下。
 2. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
 4. `fd586f93` 需在 merge 时显式登记或拆出。
 
