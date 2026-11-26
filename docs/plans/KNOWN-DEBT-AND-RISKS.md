@@ -5537,11 +5537,27 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 `；矩阵 47→48 PASS（+`av.parity.1083.result-fn-str-error`），PASS 零回归。
 - **仍开（同族三处，均实测）**：
   1. ~~option 的聚合臂~~ **已闭（2026-11-27 `40445dafa`）**：`lower_option_match` 两形状解析；真实 PE `None` 腿 → `none\n`、`Some(10)` 腿 → exit 10。
-  2. **脚本顶层 `is`**：`let r = pick(0)` + 顶层 `is r { .. }` 在定型阶段即 `type.unresolved`（探针 `resS2` 报 `0 75..81`），未进 HIR——脚本语句的定型路径与函数体不同。
+  2. ~~脚本顶层 `is`~~ **已闭（2026-11-27 `cad4aa986`）**：根因不是 `is`，是函数尾表达式里的构造未定型 + 无尾值脚本被拒；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` 真实 PE → `10\n`。顶层 `let` 形态另属 D-1142-10（Result 全局）。
   3. **`.?` 传播**：`legacy.16_option_result.007/008/009/010/011/012/020` 的主阻塞，未实现（`type.unresolved`）。
 - **影响**：`legacy.16_option_result.020_result_propagate`（脚本级 + `.?` + 单语句臂三者叠加）与 `legacy.04_control_flow.008/009`（或模式 + 单语句臂）仍不 PASS。
 - **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
 - **关闭条件**：脚本顶层 `is` 通过定型并产出真实 PE；`.?` 传播在函数与脚本两种位置各有正例与错误腿。
+
+## D-1142-10 — 模块全局的初始化器只支持 int/bool 车道（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：顶层 `let r = pick(0)`（`pick` 返回 `!int`/`?int`）在 HIR 报 `hir.unsupported`/`hir.reference`；同一初始化在函数内或脚本局部 `var r = pick(0)` 正常。
+- **根因**：带函数的模块里，顶层 `let` 是**模块项（全局 cell）**而不是脚本语句；`lower_global_initializers` 明确只放行 `lane == integer || lane == boolean`，cell transcript 也只写 `int|bool` 车道字。Result/Option/text 车道的 cell 需要 MIR cell 车道表、transcript 与 bridge `WireGlobal{ty}` 一并放行。
+- **影响**：`legacy.16_option_result.020_result_propagate`（`let result = chain()`）即便 `.?` 落地也过不了这一层；任何以 option/result/text 全局开头的程序同理。
+- **owner**：PLAN-1142 T-05（全局初始化）/ T-06。
+- **关闭条件**：`let r = <result/option 调用>` 顶层绑定在真实 PE 上可读（取到 Ok/Some 载荷），text 全局有正例，车道不符仍有负控。
+
+## D-1142-11 — 原生后端校验器拒绝「转换结果进 text_display」且无可读诊断（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：`let x = 3; print(x.as(float).as(int))` 在桥接后由机器后端报 `mn.backend.lowering: Compilation error: Verifier errors`，无细节（错误文本来自外部 mn 工具链）。函数内与脚本内同形均失败；`print(x.as(int))` 与「转换结果作返回值」正常。
+- **与实现的关系**：存量原生缺口；`6925a4e56`/`cad4aa986` 让脚本层通过后才首次暴露为无主 `adapter_error`，矩阵适配器已命名为 `gen1.native-backend`（owner PLAN-1142，仍是 gap）。AAC 侧另有 `print(<f32 局部>)` 报 `mir.type`（`n9`/`n10`），是 AAC 自己的缺口。
+- **影响**：`legacy.04_control_flow.011_as_float_to_int`。
+- **owner**：原生后端（mn）/ PLAN-1142 T-05（数值）。
+- **关闭条件**：该 MIR 在原生后端通过校验并有真实 PE 正例（输出 `3`），或后端给出可读诊断使 AAC 能具名拒绝。
 
 ## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本（OPEN，2026-11-27 PLAN-1142 work）
 
