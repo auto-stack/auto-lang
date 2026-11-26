@@ -579,11 +579,11 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 **复审后第二轮补修（同上两个提交链，round 14）**：
 - **按键合并/写串行**（§5 按键）：同键在途**读**被新读取代（旧者 `Dropped(Superseded)`、零发布）；**写**同键仍在途拒绝（`HttpBusy`），判据为 `handler_assigns(msg)`。`plan1134_key_merge` 3 例。
 - **AC-02 执行计数**：`one_accepted_write_runs_the_service_handler_exactly_once` 断言 `handler_entries == 1`（执行层，不是台账行数）。
+- **`stale` 按最新意图重发一次**：可合并读被判定 `stale` 后，桥立即以同键重发一次（新序号、新台账行，旧结果零发布）（`plan1134_stale_resend` 1 例）。
 
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
 1. AC-04 全量（20 采样/模式、P95 ≤250 ms、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）。
-2. `stale` 后按最新意图**重发一次**（当前 `stale` 只结算终态，框架不自动重发）。
-3. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
+2. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
 4. `fd586f93` 需在 merge 时显式登记或拆出。
 
 `stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 13 | from: work | to: review | status: executing | outcome: needs_work | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: 16b951757 / 35808818 | next: work（AC-04 与事件契约余项）`
