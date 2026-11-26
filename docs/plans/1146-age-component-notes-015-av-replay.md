@@ -111,6 +111,55 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-27 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 8 | task_ids: T-01 | outcome: pass（普查，未改代码）| next: work（PLAN-131）
+
+**默认入口装载普查（D-985-W1-03 的依据）**。二进制：auto-ui `10045cc1` 工作树 debug 构建，SHA256 `8fdcd7126e3ef8707cbc5064434962aa29f23d029895c4b699b7f1bf450f0510`；每个示例 `--instances 1 --hold-ms 4000 --min-frames 1`，带 `P105_MEM_BACKEND=1`，**不带** `--back-origin`、不准备 provider。`--project` 与 `--source` 两个入口的退出码逐例相同。
+
+| 示例 | 退出码 | 结论 | 首个错误（截断） |
+|---|---|---|---|
+| 001-helloworld | 0 | 装载并渲染 |  |
+| 002-counter | 4 | 装载失败 | source.lex: unknown character ``` |
+| 003-converter | 4 | 装载失败 | source.age.widget-view-unsupported: cannot execute this event binding in a widget view @Span { start: 2181, end: 2269 } |
+| 004-profile-card | 0 | 装载并渲染 |  |
+| 005-login | 4 | 装载失败 | source.age.widget-view-unsupported: cannot execute this event binding in a widget view @Span { start: 2873, end: 2929 } |
+| 006-hero-section | 4 | 装载失败 | verify widget runtime MIR: Unsupported { code: "mir.profile-type", message: "type #1 (Unit) exists only in the `av.entry-unit/1` profile", span: None } |
+| 007-stats-board | 4 | 装载失败 | source.age.style-call: style `stat_value = section_title(…)` is a named pending surface in this slice (parameterised style calls are not folded) |
+| 008-pricing-table | 4 | 装载失败 | verify widget runtime MIR: Unsupported { code: "mir.profile-type", message: "type #1 (Unit) exists only in the `av.entry-unit/1` profile", span: None } |
+| 009-article-feed | 4 | 装载失败 | verify widget runtime MIR: Unsupported { code: "mir.profile-type", message: "type #1 (Unit) exists only in the `av.entry-unit/1` profile", span: None } |
+| 010-contact-form | 4 | 装载失败 | source.undefined: app::app:80:42: no local named `f` in scope @Span { start: 4170, end: 4171 } |
+| 011-calculator | 4 | 装载失败 | source.module-private: private function `app::prog_util.pdigit_val` @Span { start: 15, end: 25 } |
+| 012-clock | 4 | 装载失败 | source.age.handler-effect: storage calls require the owning host |
+| 013-todo | 4 | 装载失败 | source.module-duplicate-declaration: duplicate declaration `Todo` @Span { start: 198, end: 202 } |
+| 014-weather | 0 | 装载并渲染 |  |
+| 015-notes | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_729` did not succeed: Error { message: "http.client: invalid checked backend request", span: Some(SpanInfo { func: 550, start |
+| 016-calendar | 4 | 装载失败 | source.unsupported: module `app::calendar_util`: function return type annotation (`int`/`i32`/`bool` or a record type) is required @Span { start: 3281, end: 3343 } |
+| 017-chat | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_301` did not succeed: Error { message: "http.client: unsupported url scheme (plain http only): /api/contacts", span: Some(Spa |
+| 018-book-reader | 4 | 装载失败 | source.syntax: module `app::fmt`: expected `,` or `)`, found `float` @Span { start: 631, end: 636 } |
+| 019-video-app | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_142` did not succeed: Error { message: "http.client: invalid checked backend request", span: Some(SpanInfo { func: 136, start |
+| 020-music-player | 4 | 装载失败 | source.type-mismatch: app::player_store:22:12: expected str, found Str @Span { start: 643, end: 664 } |
+| 021-blog-viewer | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_55` did not succeed: Error { message: "http.client: invalid checked backend request", span: Some(SpanInfo { func: 52, start:  |
+| 022-kanban | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_49` did not succeed: Error { message: "http.client: invalid checked backend request", span: Some(SpanInfo { func: 43, start:  |
+| 023-realworld | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_125` did not succeed: Error { message: "http.client: invalid checked backend request", span: Some(SpanInfo { func: 109, start |
+| 024-charts | 0 | 装载并渲染 |  |
+| 025-sys-monitor | 4 | 装载失败 | source.age.store-import: cannot project Store declarations in `app::sys_store`: source.syntax: expected `fn`, found `store` |
+| 026-database | 4 | 装载失败 | source.syntax: expected `fn`, found `widget` |
+| 027-file-manager | 4 | 装载失败 | verify.type-mismatch: collection_view::collection_view:37:74: owned clone requires the same owned source and result type @Span { start: 1979, end: 1988 } |
+| 028-launcher | 4 | 装载失败 | source.syntax: expected `fn`, found `widget` |
+| 029-photo-gallery | 4 | 装载失败 | source.syntax: expected `fn`, found `widget` |
+| 030-video-player | 4 | 装载失败 | source.module-symbol: unknown function `dialog_open` @Span { start: 0, end: 29 } |
+| 031-image-viewer | 0 | 装载并渲染 |  |
+| 031-paint | 4 | 装载失败 | source.age.handler-effect: storage calls require the owning host |
+| 032-handler-async-probe | 4 | 装载失败 | source.lex: unknown character ``` |
+| 038-minesweeper | 0 | 装载并渲染 |  |
+| 041-auto-edit | 5 | 编译与 MIR 通过，待真实后端/准备好的 provider | widget entry `d___age_p_hidden_session_entry_1674` did not succeed: Resource { kind: InstrSteps, message: "execution exceeded 60000000 instruction steps" } |
+
+合计：6 例装载并渲染、7 例待真实后端（015 接真实后端后 exit 0）、22 例装载失败。与改动前的 master 二进制（2026-11-26 13:50 构建）对照过的是 012、013、016（`--project`）与 012、013、018、022（`--source`），首错逐字相同；其余未对照。各归档计划登记的入口与准备步骤不同，本表**不等于**那些收据失效。
+
+证据：`plan-artifacts/plan-1146/census-project-current/`、`census-source-current/`（逐例日志与证据 JSON）。
+
+
+## 复审记录
+
 2026-11-27 stage: merge | release_scope: **phase**（阶段二：015 回放收据与配套修复）| plan_id: PLAN-1146 | plan_revision: r1 | outcome: pass（landed + canonical_verified；计划保持 `executing`，T-02/T-04 未做）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}（保留；分支等于各自 master）
 
 - **prepared**：复审 pass 基线 auto-lang `b1225a40d` + §14 行 `ce34a985f`；auto-ui `10045cc1`。
