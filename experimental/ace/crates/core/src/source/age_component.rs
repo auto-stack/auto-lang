@@ -1312,6 +1312,25 @@ fn subst_params_expr(e: &mut Expr, subs: &[(String, Expr)]) {
                 }
             }
         }
+        // PLAN-120（T-14）：集合/记录字面量里的形参引用必须一起替换——store
+        // handler 体展开（`store.Mark(k)` → 体内 `.tabs.push(TabsRow { … k … })`）
+        // 此前不下钻 `ArrayLit`/`ObjectLit`/`CtorNamed`，展开后的字面量仍带
+        // 形参名，进 verify 报 `no local named k`（041 的元素字段写形态）。
+        ExprKind::TupleLit(items) | ExprKind::ArrayLit(items) => {
+            for item in items {
+                subst_params_expr(item, subs);
+            }
+        }
+        ExprKind::ObjectLit { fields } => {
+            for field in fields {
+                subst_params_expr(&mut field.value, subs);
+            }
+        }
+        ExprKind::CtorNamed { fields, .. } => {
+            for field in fields {
+                subst_params_expr(&mut field.value, subs);
+            }
+        }
         _ => {}
     }
 }
@@ -1643,10 +1662,86 @@ pub(crate) fn inline_computed_members(node: &mut ComponentNode) -> Result<(), Ve
     Ok(())
 }
 
+/// PLAN-120（T-14）：legacy widget 未写 `msg` 块时，`.Msg(i) -> { store.Msg(i) }`
+/// 的载荷由投影期合成——非赋值体走缺省 `str`。导入 store 之后按 store 的
+/// `msg` 声明（缺省退到 handler 形参注解）回填这些消息的载荷拼写，使展开后的
+/// store 体（`.tabs[i]` 等）拿到声明的 `int`。作者显式注解优先，不改。
+pub(crate) fn bind_store_delegation_payloads(widget: &mut ComponentNode, store: &ComponentStore) {
+    let mut updates: Vec<(String, Vec<String>)> = Vec::new();
+    for handler in &widget.handlers {
+        if handler.msg == "Tick" || handler.empty_params || handler.params.is_empty() {
+            continue;
+        }
+        if handler
+            .param_annotations
+            .iter()
+            .any(|annotation| annotation.is_some())
+        {
+            continue;
+        }
+        let Some(target) = handler.stmts.iter().find_map(|statement| match statement {
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                store_call_message(call)
+            }
+            _ => None,
+        }) else {
+            continue;
+        };
+        let payload = store
+            .messages
+            .iter()
+            .find(|message| message.name == target)
+            .map(|message| message.payload.clone())
+            .or_else(|| {
+                store
+                    .handlers
+                    .iter()
+                    .find(|handler| handler.msg == target)
+                    .map(|handler| {
+                        handler
+                            .param_annotations
+                            .iter()
+                            .map(|annotation| {
+                                annotation
+                                    .as_ref()
+                                    .map(|(spelling, _)| spelling.clone())
+                                    .unwrap_or_else(|| "str".to_string())
+                            })
+                            .collect()
+                    })
+            });
+        let Some(payload) = payload else { continue };
+        if payload.len() != handler.params.len() {
+            continue;
+        }
+        updates.push((handler.msg.clone(), payload));
+    }
+    for (name, payload) in updates {
+        if let Some(message) = widget.messages.iter_mut().find(|message| message.name == name) {
+            message.payload = payload;
+        }
+    }
+}
+
+/// `store.Msg(args)` / `.store.Msg(args)` 的 store 消息名。
+fn store_call_message(call: &Expr) -> Option<String> {
+    let (ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. }) = &call.kind
+    else {
+        return None;
+    };
+    let is_store = match &recv.kind {
+        ExprKind::Var(id) => id.name == "store",
+        ExprKind::Field { base, name } => {
+            name.name == "store" && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+        }
+        _ => false,
+    };
+    is_store.then(|| name.name.clone())
+}
+
 /// 把 node 内 `store` 声明内联成前缀字段/消息/处理器，并重写组件侧
 /// `.store.field` 引用。返回具名诊断（未知字段 / store 方法 / 多 store）。
-pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
-    if node.stores.is_empty() {
+pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {    if node.stores.is_empty() {
         return Ok(());
     }
     if node.stores.len() > 1 {

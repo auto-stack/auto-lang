@@ -1321,6 +1321,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
                     });
                     widget.stores.push(store.clone());
+                    // PLAN-120（T-14）：无 `msg` 块的 legacy widget——`.Msg(i) ->
+                    // { store.Msg(i) }` 的载荷按 store 声明回填（缺省 `str` 会让
+                    // store 体里的 `.tabs[i]` 报 index-type）。
+                    crate::source::age_component::bind_store_delegation_payloads(widget, &store);
                     crate::source::age_component::inline_store_decl(widget)?;
                 }
             } else if let Some(first) = nodes.first_mut() {

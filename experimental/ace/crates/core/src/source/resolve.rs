@@ -14164,8 +14164,12 @@ impl<'a, 's> FnResolver<'a, 's> {
         span: Span,
     ) -> ResolvedExpr {
         let elem = self.coll.lists[li];
-        let record_pop =
-            self.profile.is_auto_language() && name.name == "pop" && matches!(elem, VT::Rec(_));
+        // PLAN-120（T-14）：动态 `List`（元素 `Dyn`，TreeView/bps 的真实写法）
+        // 的 `.pop()` 与记录元素同径——通用 LIST_REMOVE，不走仅 List<int> 才有
+        // 的 stdlib graft。
+        let record_pop = self.profile.is_auto_language()
+            && name.name == "pop"
+            && matches!(elem, VT::Rec(_) | VT::Dyn);
         // Structural modification of an iterated list is a compile reject.
         if record_pop || matches!(name.name.as_str(), "push" | "insert" | "remove" | "clear") {
             if let RExprKind::ReadLocal(l) = recv.kind {
@@ -23615,6 +23619,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                         },
                     };
                 }
+            }
+            // PLAN-120（T-14）：动态行（`List` 元素 = `Dyn`，TreeView/bps 的
+            // `nd.label.contains(kw)` 写法）上的文本谓词——接收者按 DYN_TAKE
+            // 物化为文本视图后走同一文本方法车道。只收文本谓词（无歧义）。
+            if recv.vt == VT::Dyn
+                && to_word.is_none()
+                && matches!(name.name.as_str(), "contains" | "starts_with" | "ends_with")
+            {
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                return if name.name == "contains" {
+                    self.resolve_text_contains(view, args, span)
+                } else {
+                    self.resolve_std_text_method(name, view, args, span)
+                };
             }
             if recv.vt.is_text() && to_word.is_none() {
                 if name.name == "parse_u64"
