@@ -713,7 +713,14 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 020 Music Player | 原生代理扫描真实曲库 393 首。实窗验证播放、暂停和恢复、前后换曲、进度定位及自然曲末续播。列表末尾播放完毕后停止。切曲后接收当前来源的回报，关闭清除模型和绑定。 |
 | 030 Video Player | 原生代理扫描 14 个视频并显示 3 个目录分组。实窗验证播放、暂停和恢复，50% 定位到 24.7145 秒并更新进度，关闭清除模型和绑定。受检 AV 的本地文件对话框按取消处理。 |
 
-### PLAN-110 的 W1 U04 接收（Windows AV/Iced）
+### PLAN-1146 的 W1 U03 接收（Windows AV/Iced，015-notes）
+
+原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
+
+| W1 原入口 | 验证结果 |
+|---|---|
+| 015 Notes | 原样源装载并渲染（`frames_rendered=1`、`errors=[]`、116 个元素、31 个动作站点）。Init 链取回 6 条种子笔记并算出标签与文件夹词表。真实回放并逐项核对后端：文件夹筛选（`st_active_folder=pinned`）、标签筛选、搜索（`st_search=…`，列表收窄）；选中笔记（`st_active_id` 与草稿随之切换）；编辑标题后在切换笔记、置顶前落盘（`update_note`）；置顶翻转（`toggle_pin`，PATCH）；新建（`create_note`）；删除经确认对话框（`DeleteArmed` → `DeleteConfirmed`，`delete_note`）。每次回放 `errors=[]`。 |
+
 
 `017-chat` 通过 `ace_node_desktop_window --project src/front/app.at --back-origin http://127.0.0.1:8080 --stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"` 接入受检 AGE 包面。原入口、实窗回放、正反回归及两仓交付身份见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
 
