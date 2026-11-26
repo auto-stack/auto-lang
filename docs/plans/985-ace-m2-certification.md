@@ -998,7 +998,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | `--project`（包面） | 无 | `source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`） |
 | `--project` | `P105_MEM_BACKEND=1` | 同上 |
 
-首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（三道墙：事件程序面的列表 model 字段、包面 `?T` 返回签名门（在 auto-ui `ace_back_api.rs`）、回放车道 handler 调用）；015 的复验随 1146 T-05。**进展（2026-11-26，1146 round 3）**：PLAN-1146 已过四道墙（PATCH 与 `[]str` 请求体、Store 声明预筛误判、`view fn` 调用点内联、兄弟单元的组件包装配，均在 `plan-1146-dev` 分支、未合入、未走独立复审），015 `--project` 回放仍退出 4，现卡在 `packages/tag-input` 自身的 widget 头部（VM 面文法，受检 AGE 包面不收）——属新的集成面，承接方式待用户裁定。
+首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（三道墙：事件程序面的列表 model 字段、包面 `?T` 返回签名门（在 auto-ui `ace_back_api.rs`）、回放车道 handler 调用）；015 的复验随 1146 T-05。**进展（2026-11-26，1146 round 3）**：PLAN-1146 已过九处（PATCH 与 `[]str` 请求体、Store 声明预筛误判、`view fn` 调用点内联、兄弟单元的组件包装配、保留字对象键、借来的元素存进未定型列表、元素字段写的记录字段表、整数字段拼字符串、记录类型同一性、owned 字段读进字符串局部），均在 `plan-1146-dev` 分支、未合入、未走独立复审；015 `--project` 回放仍退出 4，源码级检查已全部通过，现卡在 MIR 校验（`tag_input` 视图遍历列表型 prop 的 use-after-move，语言侧）。
 
 **canonical 台账缺口**：`m2-autoui.md` §14 目前只登记了 1071、117、121、122、116、110 六个来源的 W1 行；104/105/106/107/108/111–115/118–120/123–125 的 W1 行留在各自归档计划或其他规范节里。签发前需把 W1 行统一沉到 §14（或等价 canonical 位置），1097 才有单一消费入口。
 

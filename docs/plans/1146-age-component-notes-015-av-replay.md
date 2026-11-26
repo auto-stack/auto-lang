@@ -64,8 +64,13 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | — Store 声明预筛误判（T-01 新发现） | auto-lang `experimental/ace/crates/core/src/source/packages.rs` 的 `declares_age_store` | 只把行首 `store` 当声明；注释里的「store」不再触发 Store 投影 |
 | ④ 用户声明的 `view fn`（T-01 新发现） | `sidebar.at` 的 `view fn NoteRow(note: Note, active: bool)`；AGE 语法与核心均无此声明。全部示例里只有 015 在真正使用 | 包面 prep 在调用点内联：形参换成实参表达式，未覆盖的名字（调用方循环变量）原样保留 |
 | ⑤ 兄弟单元声明的组件包未装配（T-01 新发现） | `ace_node_desktop.rs` `load_front_package` 只从入口单元收集 `use { package: }`；`editor.at` 的 `tag_input` 不进包单元 | 逐个应用单元收集并装配 |
-| ⑥ 组件包 handler 的带载荷子事件派发（T-01 新发现，**未动**） | `packages/tag-input/tag_input.at` 里发 `."changed"(json.stringify({ … }))` 的四个 handler（Commit/Pick/Remove/BackspaceDelete）：带引号的子事件派发，载荷是多行 `json.stringify` 记录字面量。报 `source.syntax: module tag_input::tag_input: expected fn, found widget` | 待裁定：属把现成组件包搬上受检面的新集成 |
-| ⑦ 内联片段里的下标元素字段读（④ 之后出现，**未动**） | `source.view-escape: app::app:2:1: a whole owned element is a view, not a value`：NoteRow 内联后 `note.title` 成为 `(.store.notes[k]).title`，包面要求经字段投影读 | 待定 |
+| ⑥ 对象字面量的保留字键（T-01 新发现） | `packages/tag-input/tag_input.at` 的 `."changed"(json.stringify({ …, tag: t, … }))`：`tag` 是 AGE 保留字，不能作裸键（`object-key` 收 ident 或字符串字面量）。**更正**：此前记为「带引号子事件派发」「以局部变量为值的字段」，均为探针误判；按 handler 整体对照确认是键名 `tag`，换任何值都报错，换键名即过 | 包面 prep 把对象字面量顶层的保留字键改写成字符串键，线上 JSON 键名不变 |
+| ⑦ 借来的列表元素存进未定型列表（T-01 新发现） | 015 `SeedVocab` 的 `.all_tags.push(t)`（`t` 遍历自 `n.tags`）：目标是元素类型为 `Dyn` 的列表，push 处的拷贝条件要求 `value.vt == elem`，不成立即按 view-escape 拒。**更正**：此前记为「内联片段的下标元素字段读」，误判 | resolve 的 `check_push_value`：`Dyn` 列表同样拷贝借来的元素 |
+| ⑧ 元素字段写的记录字段表只取本单元 | PLAN-120 的 `.字段[下标].成员 = 值 → .字段.set(下标, 记录 { … })` 只从本单元的 `type` 声明取字段表；015 的 `Note` 在兄弟单元 `types.at`，查不到即跳过，语句原样留下报 `no local named notes` | 字段表补取兄弟单元的声明 |
+| ⑨a 字符串字面量拼整数字段 | `.tag_context = "note-" + .draft_id`：包面要求显式 `to_string()`（四条 type-mismatch） | 包面 prep 对「字符串字面量 + 以 int 字段结尾的字段路径」补 `.to_string()` |
+| ⑨b 记录类型不同一 | `.notes = list_notes()`：各单元各带一份 `type Note`，与后端单元导出的 `Note` 同名异身（`expected list, found list`） | 已从 `back.api` 导入且副本与后端记录**逐字段同构**的单元改为导入后端的那一份、去掉副本 |
+| ⑩a owned 字段读进字符串局部 | 015 `NewNote` 的 `f = .active_folder`：`mir.use-after-move` | 既有 `clone_store_handler_field_reads` 增加这一形 |
+| ⑩b 视图里遍历 widget 的列表型 prop（**未动**） | `tag_input` 视图 `for t in .tags key: t { … }`：`mir.use-after-move: read of moved slot __age_p_hidden_input_tags (call argument)` | 待定：语言侧视图降低与 MIR 所有权 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -91,14 +96,49 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 ## 执行步骤
 
 - [x] **T-01｜work｜冻结三道墙的最小复现与落点**。（2026-11-26 收据见 §9；墙②的判断已更正，另发现第四道墙 `view fn`）。在 worktree `D:/autostack/.wt/lang-1146/auto-lang`（跨仓时 `bash scripts/new-wt-group.sh lang-1146 --branch plan-1146-dev`）内，对每道墙取 015 的最小片段，读通门代码，定「补能力 / 接线 / 内联」及各墙的仓归属。
-- [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。
+- [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。（未走到：015 走包面 `--project`，组件面墙①未动）
 - [x] **T-03｜work｜墙②**：auto-ui `ace_back_api.rs` 准入 PATCH 与 `[]str` 请求体参数（收据见 §9）。
-- [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。
+- [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。（未走到：包面路径未到达该处）
 - [ ] **T-05｜work｜V-04 实跑**：015 六 handler 链回放与回归组。
 - [ ] **T-06｜review｜独立复审**：逐项核 AC-01..03、反例与实际 diff。
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 
 ## 复审记录
+
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 5 | task_ids: T-01 | outcome: partial（又过六处，015 现卡在 MIR 校验的视图降低一处；未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973` / `a43aca6bf`；auto-ui `ba8af2dc` / `c2daa472` / `63a25b43` / `1597a89e` / `830bf015` / `e02af3d2` / `83346b95` / `27b39721` / `37c9a0b4` | next: work（⑩b）
+
+**范围**：按用户裁定（round 4）并入本计划继续。以下均在 `plan-1146-dev` 分支，未合入、未走独立复审。
+
+**更正（覆盖 round 3 对⑥⑦的定位）**：round 3 记的「⑥=带引号子事件派发/以局部变量为值的字段」与「⑦=内联片段的下标元素字段读」都是探针误判。round 5 改用「只保留一个 handler」的受控对照后确认：⑥ 是对象字面量的键名 `tag`（AGE 保留字），⑦ 是借来的列表元素存进元素类型为 `Dyn` 的列表。
+
+**逐处修复与验证**
+
+| 处 | 提交 | 验证 |
+|---|---|---|
+| ⑥ 保留字对象键改写成字符串键 | auto-ui `1597a89e` | 单测 `reserved_key_tests` 4/4 |
+| ⑦ `Dyn` 列表在 push 处拷贝借来的元素 | auto-lang `a43aca6bf` | 新增 conformance `plan1146_store_borrow_push`：正例不带修复失败、带修复通过；反例（整元素视图作值绑定仍拒）两边都过 |
+| ⑧ 元素字段写的字段表补取兄弟单元 | auto-ui `830bf015` | 无新增单测；实跑 `no local named notes` 消失 |
+| ⑨a 整数字段拼字符串补 `to_string()` | auto-ui `e02af3d2` | 单测 `int_concat_tests` 2/2 |
+| ⑨b 同构副本改为导入后端记录 | auto-ui `e02af3d2` + `27b39721`（同构校验） | 单测 2/2 |
+| ⑩a owned 字段读进字符串局部补 `.clone()` | auto-ui `37c9a0b4` | 单测 `field_read_local_tests` 1/1 |
+
+**过程中自己引入并修掉的问题（如实记）**
+- 字符串扫描按固定 2 字节跳过转义，遇到被转义的多字节字符会切在字符中间（`photo_gallery_loads_asset_browser_dependencies` panic）。改为按字符实际长度前进，并加了一条回归单测（auto-ui `83346b95`）。
+- ⑨b 最初不带同构校验，把字段不同的同名副本也合并了，造成 `plan622_c2_store_module_api_call_reaches_backend_runtime` 回归。加逐字段同构校验后恢复（`27b39721`）。
+- 做基线对照时在 worktree 里用了 `git stash`/`stash pop`：worktree 当时是干净的，stash 是全仓共享的，`pop` 弹出的是别的会话留在主检出上的一个旧 stash，在本 worktree 造成冲突和一批未跟踪文件。已用 `git reset --hard HEAD` + 定向 `git clean` 只在本 worktree 恢复到 `e02af3d2`；stash 条目因冲突被保留、仍为 3 条，主检出未受影响。此后基线对照改为主检出只读直跑（`--locked --offline`）。
+
+**回归**
+- auto-lang `cargo t ace-source`（重新 `--prepare-only`）：1137 例中 1135 过、2 败、1 跳过；2 败为基面既有红（`packages_reject_private_access_const_assign_store_export_and_templates`、`age_package_legacy_list_default_types_match_their_elements`）。
+- auto-lang `cargo t ace-av`（重新准备）：首轮 1829 例中 1814 过、15 败、33 跳过；15 败为 `c_provider_1125::*`（8）与 `py_lane_probe_1094::*`（7），在新 worktree 里缺 provider 准备产物（`foreign.prepared: parity1093_c closure missing … run the av-providers prepare lane`）。跑 `cargo run -p ace-abi --bin prepare-av-providers`（`ACE_AV_C_PROVIDER_DIR=crates/foreign-contract/c/parity1093_c`）后同 15 例 15/15 通过。未重跑整组。
+- auto-ui 受影响 lib 测试（plan1146/view_fn/reserved_key/int_concat/field_read_local/ace_back_api/widget_packages/ace_route/store/plan115/116/120/121/122/622/633/photo_gallery）串行：126 过、1 败；1 败 `plan606…test_029_photo_gallery_thumbnails_render_with_resolved_src_and_cover_fit` 在主检出 master 上同样失败（`Undefined symbol: json.json_is_valid`），基面既有。并行执行时 `plan633 f5_*` 四条会互相干扰而红，单线程全绿。
+- 未跑：auto-ui 固定组、真窗 e2e、`cargo t all`。
+
+**015 回放（`--project`，工作树二进制）**：`015-project-13.log`，仍退出 4：`verify widget runtime MIR in d_p9_tag_inputm9_tag_input___age_p_hidden_runtime_view_3_fragment_0: mir.use-after-move: read of moved slot __age_p_hidden_input_tags (call argument)`。源码级（解析、绑定、类型检查）已全部通过，现在卡在 MIR 校验。
+
+**定位方法**：round 5 起改用复现架——把 prep 之后的单元文本落到文件，经与桌面相同的 `PackageStateEngine::new_with_root` 入口编译；迭代只改数据文件。复现架为临时代码，已移除（`ace_node_desktop.rs` 的 TEMP 段与 `tests/tmp1146_repro.rs`）。
+
+证据：`plan-artifacts/plan-1146/`（t07-conf-{fix,base}.log、t10-lib-serial.log、t11-ace-{source,av}.log、t12-av-providers-prepare.log、t12-wt-c-py2.log、015-project-11..13.log、`bisect/report-*.txt`）。
+
 
 2026-11-26 stage: goal | plan_id: PLAN-1146 | plan_revision: r1 | round: 4 | from: work | to: work | status: executing | outcome: pass（用户裁定，未施工）| next: work
 
