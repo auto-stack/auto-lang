@@ -530,8 +530,14 @@ widget Settings {
 
     let shadowed = source.replace(".Init -> {", ".Init -> { let Env str = \"local\";");
     assert!(compile(&shadowed).is_err(), "a caller's local Env does not expose the track primitive");
-    let unguarded = source.replace("if Env.track() == \"vm\" { Process.exit(0) }", "Process.exit(0)");
-    assert!(compile(&unguarded).is_err(), "the checked track does not admit active legacy host calls");
+    // PLAN-120（T-14/T-05 裁定）：`Process.exit` 已是受检 `widget.host/1` 目录
+    // 里的已声明内建（041 的退出臂直接使用），不再属于“未登记的主动 legacy
+    // 宿主调用”。反面控制改用未登记调用，它仍须在编译期具名拒绝。
+    let foreign = source.replace(
+        "if Env.track() == \"vm\" { Process.exit(0) }",
+        "legacy_host_call()",
+    );
+    assert!(compile(&foreign).is_err(), "an unregistered host call is rejected");
 }
 
 #[test]
@@ -2376,8 +2382,13 @@ fn p107_chart_numeric_builders_infer_list_types_in_the_handler() {
     let actual = ace_av::age_package::observe_age_package(&package, 2).unwrap();
     assert_eq!(actual.components[0].instance_texts, [vec!["0/0"], vec!["1/1"]]);
 
-    let incompatible = source.replace("heights.push(3.0)", "heights.push(true)");
-    assert!(compile(&incompatible).is_err(), "heterogeneous append sites must fail checking");
+    // PLAN-120（T-14/T-05 裁定）：无元素注解的 `List` 是动态列表（元素为
+    // `Dyn`），异构 append 不再被源面拒绝；**有**元素注解的列表仍须拒绝
+    // 不同元素。反面控制用 `List<float>` 保留这条规则。
+    let incompatible = source
+        .replace("var heights List = []", "var heights List<float> = []")
+        .replace("heights.push(3.0)", "heights.push(true)");
+    assert!(compile(&incompatible).is_err(), "a typed list rejects a bool append");
 }
 
 #[test]
