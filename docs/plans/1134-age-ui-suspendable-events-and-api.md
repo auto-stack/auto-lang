@@ -611,10 +611,16 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 - **已就位的定位诊断**（auto-ui `10aad473` 之后的提交）：`WM_NULL` 每次超时记录 `(距首个输入偏移, 是否在 step() 内, 距上次建帧毫秒)`；`step()` 包了一层进/出计数（`ui_step_in_progress`），`view()` 记 `UI_LAST_DRAW`。下一轮复现一次即可判断卡在本仓事件步还是 iced/winit/GPU 侧。
 - **等待中关窗**（`t04/closewait/merged.json`，门闩 1.5 s，脚本 `click→close→late→reopen`）：旧世代 `closed=True`、`late_dropped=1`，重开为新世代（gen 2），零错误——迟到输入被丢弃、旧世代不再发布。
 - **证据目录**：`D:/autostack/plan-artifacts/plan-1134/t04/{ac04e,ac04f,ac04g,ac04h,ac04i,closewait}/`。
-- **仍未做**：真实进程的结束进程**拒绝/放行**两模式实测（含复审 D8：merged 的 `file-session-` 键跳过 `check_sys_kill_policy`，只能靠进程级 VM 门）、受检 **A2Vue + Chrome** 的 split 客户端运行、**旧 VM** 兼容对照。
+- **结束进程拒绝/放行（round 18，auto-ui `b485ee51`）**：迁移后 025 的真实 `src/back/api.at`（`kill_process` → `sys.kill`），经桌面实际使用的 `UiHttpProvider` 发请求，目标一律是自建的隔离子进程。`plan1134_kill_gate_topologies` 2 例：
+  - **修掉的缺陷（复审 D8 / AC-02）**：merged 的进程内会话键是 `file-session-<nonce>`，`route_request` 据此整体跳过 `check_sys_kill_policy`，"拒绝"只能落到 VM 门的 `false`（200 数据）；split 先经代理门给 403——**同一个拒绝在两种拓扑下形状不同**。现在进程内会话按 app_id 先过同一张策略表（策略与 split 同源于 `AUTO_UI_VM_SYS_KILL_POLICY`，非法值具名失败），拒绝同文：HTTP 403 + 稳定码 `sys.kill.permission_denied`。失败变体仍按传输层区分（merged=`Rejected`，split=`Request`）。
+  - **merged**：deny → 403、目标存活、零 TCP；allow-all → `true`、目标被结束。
+  - **split**：`Deny` → 403、目标存活；`AllowedPids([pid])` → `true`、目标被结束；两次均走真实回环 TCP（`loopback_requests=2`）。
+  - 回归：`plan112_sys_kill_policy`、`plan112_vm_sys_kill_policy`、`desktop_back_proxy_globals` 与 plan1134 集成集共 31 例全过。另按名字筛出的 4 个红（`ace_route::tests::*`×3、`style_blank_tests::blanked_real_006`）经 stash 对照确认为**基线既有**（`expected fn, found widget` / `source.age.slot: expected spacer`，与本次改动无关）。
+  - **口径边界**：这是**服务边界**上的拒绝/放行（UI 调用的同一 provider、同一 `api.at`）。AC-04/V-04 写的"选中行 → 结束任务 → 确认对话框 → 拒绝后对话框收尾"这条 **UI 流程本身没有驱动**（脚本通道按目标序号点击，盲选真实进程行不可接受）。
+- **仍未做**：受检 **A2Vue + Chrome** 的 split 客户端运行、**旧 VM** 兼容对照、结束进程的 UI 对话框流程。
 
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
-1. **AC-04**：merged 的 UI 消息泵间歇停顿（≥8 s）需定位并修复，`WM_NULL` 零超时须在 merged 稳定成立；kill 拒绝/放行、A2Vue Chrome、旧 VM 对照未做。
+1. **AC-04**：merged 的 UI 消息泵间歇停顿（≥8 s）需定位并修复，`WM_NULL` 零超时须在 merged 稳定成立（merged+门闩累计 9 轮，2 轮出现窗口内超时，最近 6 轮未复现，`t04/stall/` 4 轮全净）；A2Vue Chrome、旧 VM 对照、结束进程的 UI 对话框流程未做。
 2. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
 4. `fd586f93` 需在 merge 时显式登记或拆出。
 

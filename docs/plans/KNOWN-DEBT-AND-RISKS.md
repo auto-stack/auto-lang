@@ -5400,8 +5400,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1134-02 — AC-04 余项未实测（OPEN，2026-11-26 PLAN-1134 work 登记）
 
-- **现象**：PLAN-1134 AC-04 的下列腿尚无实测：① 真实专用测试进程上的结束进程**拒绝/放行**（两模式）；② 受检 **A2Vue + Chrome** 的 split 客户端运行（取消传播、业务 `false`/拒绝/超时/取消可区分）；③ **旧 VM** 兼容对照（刷新、选中、拒绝、收尾）。
-- **与实现的关系**：复审 D8 指出 merged 的 `checked-desktop` 会话键带 `file-session-` 前缀，`back_proxy::route_request` 据此跳过 `check_sys_kill_policy`；merged 的结束进程授权只能靠进程级 VM 门（`AUTO_UI_VM_SYS_KILL_POLICY`），该门在本计划内从未被实测。
+- **现象**：PLAN-1134 AC-04 的下列腿尚无实测：① 结束进程的 **UI 对话框流程**（选中行 → 结束任务 → 确认 → 拒绝后对话框收尾）；② 受检 **A2Vue + Chrome** 的 split 客户端运行（取消传播、业务 `false`/拒绝/超时/取消可区分）；③ **旧 VM** 兼容对照（刷新、选中、拒绝、收尾）。
+- **已关闭的部分（2026-11-26，auto-ui `b485ee51`）**：复审 D8 的门缺口已修——merged 的进程内会话此前因 `file-session-` 键被 `route_request` 整体跳过 `check_sys_kill_policy`，拒绝只落到 VM 门的 `false`；现在进程内请求按 app_id 先过同一张策略表。服务边界上的拒绝/放行在两拓扑各有真实专用进程实测（`plan1134_kill_gate_topologies`）：拒绝 = 403 + `sys.kill.permission_denied`、目标存活；放行 = 目标被结束。
 - **owner**：PLAN-1134 T-04 余项。
 - **关闭条件**：三腿各有真窗/真浏览器实测证据入 PLAN-1134 §9；merged 的结束进程授权门有拒绝与放行各一次的真实进程结果。
 
