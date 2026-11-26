@@ -222,9 +222,10 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // AutoUI PLAN-121: contiguous compound view tag names.
             // AutoUI PLAN-120: `actions` registry member (both AGE faces; prior
             // 43696578…), then bare hyphenated element tags with same-line
-            // labels (prior 8ae4de49…);
+            // labels (prior 8ae4de49…); then multi-segment package module paths
+            // in `use` (prior 2c4f3070…);
             // the other frozen profile IDs are unchanged.
-            "2c4f307051a2e130836ee37865799b54f949a1a6dcdabb6476dde0fc5c6259bf",
+            "ae80441356c6551fa2aa43bdd7c8dbed21836c4eea28be8ef4822456e4d5afdb",
         ),
         (
             SourceProfile::AgeH0,
@@ -373,7 +374,8 @@ fn p981_age_package_grammar_id_is_frozen() {
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
         // AutoUI PLAN-120: `actions` registry member (prior 5554fc45…), then bare
-        // hyphenated element tags (prior 970a0046…).
-        "adc210f51229fc90681e070178f41d59612ac415ed86ba754cb59c5ec8256e89"
+        // hyphenated element tags (prior 970a0046…), then multi-segment package
+        // module paths in `use` (prior adc210f5…).
+        "206af65f32e7cf1442303b31976bd9ad9152fb0c4e39f57f0a31d976dff508fb"
     );
 }

@@ -1136,9 +1136,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             pratt(of: "wide-ops", field: "value") {}
         }
         // PLAN-980：`use themes.themes: Auto, Solarized` 模块导入。
+        // PLAN-120（T-14）：模块路径可多于两段（041 的
+        // `use bps.navigation.filetree.tree_util: toggle_id`）——点分余段沿用
+        // `use-seg`，投影把首两段与其后各段按源序拼成同一条模块路径。
         age-use-module-item(profiles: [age-component, age-package, auto-packages], expect: "a `use <module>.<name>: Item, …` import") {
             r-use(field: "kw") {}
-            ident(field: "module") dot(same-line: true) {} ident(field: "name") colon() {}
+            ident(field: "module") dot(same-line: true) {} ident(field: "name") many { use-seg() {} } colon() {}
             ident(field: "import") {} many { age-use-import-tail() {} }
         }
         age-use-import-tail(profiles: [age-component, age-package, auto-packages]) {
@@ -2268,11 +2271,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             r-as(field: "kw") {}
             ident(field: "alias")
         }
-        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             ident(field: "head")
             many { use-seg() {} }
         }
-        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             dot(same-line: true) {}
             ident(field: "seg")
         }

@@ -10,6 +10,9 @@ mod abc_semantics_tier;
 mod component_event_sessions_1106;
 #[path = "cases/plan108_http_component.rs"]
 mod plan108_http_component;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1）的执行面。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
 #[path = "cases/plan1106_t01_probe.rs"]
 mod plan1106_t01_probe;
 #[path = "cases/plan1120_generic_list_hof.rs"]

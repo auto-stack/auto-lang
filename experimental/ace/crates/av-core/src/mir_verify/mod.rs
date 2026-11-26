@@ -863,6 +863,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || crate::http_client::is_http_symbol(&imp.symbol)
                         || crate::json_value::is_json_symbol(&imp.symbol)
                         || imp.symbol == crate::widget_identity::SYMBOL
+                        || crate::widget_host::is_widget_host_symbol(&imp.symbol)
                         || matches!(
                             imp.symbol.as_str(),
                             "age.material2d.color.v1"
@@ -1018,6 +1019,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 依赖，执行在 PlatformCall 分流内）。
                         | crate::json_value::CATEGORY
                         | crate::widget_identity::CAPABILITY
+                        | crate::widget_host::CATEGORY_EDITOR
+                        | crate::widget_host::CATEGORY_HOST
                 )
             };
             if !known {
@@ -2999,6 +3002,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             crate::http_client::is_http_symbol(&h.symbol)
                                 || crate::json_value::is_json_symbol(&h.symbol)
                                 || h.symbol == crate::widget_identity::SYMBOL
+                                || crate::widget_host::is_widget_host_symbol(&h.symbol)
                         });
                 if !self.module.is_host_console_profile()
                     && !sys_platform_module
@@ -3025,6 +3029,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // 类别（符号/签名由 json_value 目录核）。
                     && !crate::json_value::is_json_symbol(&h.symbol)
                     && h.symbol != crate::widget_identity::SYMBOL
+                    && !crate::widget_host::is_widget_host_symbol(&h.symbol)
                 {
                     return Err(err(
                         "host.category",

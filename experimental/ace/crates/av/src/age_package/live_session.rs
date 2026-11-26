@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use ace_av_core::contract::{ExecOutcome, Value, TEXT_RUNTIME_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::http_client::HttpProvider;
+pub use ace_av_core::widget_host::WidgetHostProvider;
 use ace_av_core::mir::{
     CalleeRef, FnSig, MirBlock, MirFunction, MirGlobal, MirInstr, MirModule, MirSlot, MirType,
     SlotKind, Terminator,
@@ -23,7 +24,8 @@ pub use ace_av_core::program_snapshot::HostInput;
 use ace_av_core::program_snapshot::{PreparedGlobalUpdate, ProgramSnapshot, StoreLayout};
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
-    execute_program_entry_args, execute_program_http_resumable, EntryArg, HttpEntryOutcome,
+    execute_program_entry_args_with_hosts, execute_program_http_resumable_with_widget_host,
+    EntryArg, HttpEntryOutcome,
 };
 use ace_core::source::age_package::{
     AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
@@ -68,6 +70,7 @@ pub struct WidgetSession {
     context_token: Option<String>,
     viewport_width: Cell<i32>,
     http_worker: RefCell<Option<WidgetHttpWorker>>,
+    widget_host: RefCell<Option<Arc<Mutex<dyn WidgetHostProvider>>>>,
     store: Option<(StoreLayout, Arc<WidgetStoreLease>)>,
     store_version: Cell<Option<u64>>,
 }
@@ -420,6 +423,7 @@ impl WidgetProgram {
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
+            widget_host: RefCell::new(None),
             store: None,
             store_version: Cell::new(None),
         })
@@ -478,6 +482,10 @@ impl WidgetSession {
         self.viewport_width.set(width.max(0));
     }
 
+    pub fn set_widget_host(&self, provider: Arc<Mutex<dyn WidgetHostProvider>>) {
+        self.widget_host.replace(Some(provider));
+    }
+
     fn apply_context(&self, entry: &str, token: &str, limits: &ExecLimits) -> Result<(), String> {
         let args = [
             ComponentFieldValue::Str(token.to_owned()),
@@ -524,6 +532,7 @@ impl WidgetSession {
         args: &[EntryArg<'_>],
         limits: &ExecLimits,
     ) -> Result<Value, String> {
+        let widget_host = self.widget_host.borrow().clone();
         let worker = self.http_worker.borrow();
         let outcome = if let Some(worker) = worker.as_ref() {
             let mut resume = None;
@@ -537,9 +546,9 @@ impl WidgetSession {
                         span: None,
                     };
                 }
-                match execute_program_http_resumable(
+                match execute_program_http_resumable_with_widget_host(
                     &self.snapshot, name, limits, &worker.cancel, args,
-                    Some(Arc::clone(&worker.provider)), resume,
+                    Some(Arc::clone(&worker.provider)), widget_host.clone(), resume,
                 ) {
                     HttpEntryOutcome::Completed(outcome, _) => break outcome,
                     HttpEntryOutcome::Suspended(pending) => {
@@ -549,7 +558,9 @@ impl WidgetSession {
                 }
             }
         } else {
-            execute_program_entry_args(&self.snapshot, name, limits, &CancelFlag::new(false), args).0
+            execute_program_entry_args_with_hosts(
+                &self.snapshot, name, limits, &CancelFlag::new(false), args, None, widget_host,
+            ).0
         };
         match outcome {
             ExecOutcome::Success { value, .. } => Ok(value),

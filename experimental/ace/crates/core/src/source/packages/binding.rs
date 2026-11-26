@@ -160,7 +160,10 @@ fn valid_id(id: &str) -> bool {
 
 fn valid_module_id(id: &str, face: Faces) -> bool {
     if face == Faces::Age {
-        id.split('-').all(valid_id)
+        // PLAN-120（T-14）：包内多级模块路径的 id 是点分标识符
+        // （`navigation.filetree.tree_util`），各段仍须是合法标识符；
+        // 前导/尾随/连续点是空段，按非法拒绝。
+        id.split(['-', '.']).all(valid_id) && !id.contains("..")
     } else {
         valid_id(id)
     }
@@ -209,7 +212,7 @@ fn sym_part(s: &str) -> String {
 }
 
 fn module_symbol(module: &str) -> String {
-    if !module.contains('-') {
+    if !module.contains(['-', '.']) {
         return format!("m{}_{}", module.len(), module);
     }
     // Route aliases are exact file stems. Keep the escaped namespace distinct
@@ -1337,6 +1340,14 @@ fn bind_package_syntax_inner(
                 {
                     (unit_key(&path[0], "csv"), path[3].clone())
                 }
+                // PLAN-120（T-14）：包内多级模块路径（041 的
+                // `use bps.navigation.filetree.tree_util: toggle_id`）——
+                // 首段为包名，末段为符号，中间各段拼成点分模块 id（与 VM
+                // use 扫描器的模块路径同义）。
+                n if n >= 4 => (
+                    unit_key(&path[0], &path[1..n - 1].join(".")),
+                    path[n - 1].clone(),
+                ),
                 _ => {
                     return Err(fail(
                         owner,
@@ -3682,6 +3693,10 @@ impl<'a> Walker<'a> {
                         // eprint/say）在包体原样透传给 resolver（其按 profile
                         // 绑定为 console 内在调用——同 PLAN-1041 平台保留名
                         // 纪律）。
+                    } else if crate::source::widget_host_ops::is_bare_callee(&callee.name) {
+                        // PLAN-120（T-14）：受检控件内建（`code_editor_*`、
+                        // `console_*` 等）在包体原样透传给 resolver；其按老化
+                        // profile 与目录绑定为宿主内在调用，绑定层不改写符号。
                     } else if self.auto_language && matches!(callee.name.as_str(), "mark_a" | "mark_b" | "take" | "__fstr") {
                         // Capability admission remains the shared resolver's job.
                     } else if self.auto_language && matches!(callee.name.as_str(), "assert" | "assert_eq") {

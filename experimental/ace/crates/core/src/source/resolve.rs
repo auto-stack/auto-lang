@@ -9866,8 +9866,21 @@ impl<'a, 's> FnResolver<'a, 's> {
             rargs.push(self.expr_iterative(x));
         }
         if to_value {
-            // 只收一个值实参；入域沿用 stringify 实参的那条 coerce。
+            // 只收一个值实参；文本先按 json.parse 解析进 json 值域，已在域内则恒等，
+            // 其余值沿用 stringify 实参的那条 coerce。
             if let [value] = rargs.as_slice() {
+                if value.vt.is_text() {
+                    let symbol = "auto.json.parse.v1";
+                    self.used_intrinsics.insert(symbol);
+                    return Some(ResolvedExpr {
+                        span: e.span,
+                        vt: VT::Dyn,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol,
+                            args: vec![value.clone()],
+                        },
+                    });
+                }
                 let mut value = if value.vt == VT::Dyn {
                     value.clone()
                 } else {
@@ -10003,6 +10016,99 @@ impl<'a, 's> FnResolver<'a, 's> {
                 self.bind_err(
                     "source.http-argument",
                     format!("Http effect `{dotted}` has no overload for ({got})"),
+                    e.span,
+                );
+                Some(ResolvedExpr {
+                    span: e.span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Unit,
+                })
+            }
+        }
+    }
+
+    fn try_resolve_widget_host_dotted(&mut self, e: &ast::Expr) -> Option<ResolvedExpr> {
+        if !self.admits_age_host_primitives() {
+            return None;
+        }
+        let ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } = &e.kind
+        else {
+            return None;
+        };
+        let ExprKind::Var(id) = &recv.kind else {
+            return None;
+        };
+        if !super::widget_host_ops::is_dotted_receiver(&id.name) {
+            return None;
+        }
+        if self.lookup(&id.name).is_some()
+            || self.rec_index.contains_key(&id.name)
+            || self.coll.variant_by_name(&id.name).is_some()
+        {
+            return None;
+        }
+        let dotted = super::widget_host_ops::dotted(&id.name, &name.name);
+        if dotted == "Env.track" {
+            return None;
+        }
+        if !super::widget_host_ops::is_callee(&dotted) {
+            self.bind_err(
+                "source.widget-host-unsupported",
+                format!("unsupported widget host builtin `{dotted}`"),
+                e.span,
+            );
+            return Some(ResolvedExpr {
+                span: e.span,
+                vt: VT::StrOwned,
+                kind: RExprKind::Unit,
+            });
+        }
+        if args
+            .iter()
+            .any(|a| !matches!(a, ast::Arg::Pos(_) | ast::Arg::MovePos(_)))
+        {
+            self.bind_err(
+                "source.widget-host-argument",
+                format!("widget host builtin `{dotted}` takes positional arguments only"),
+                e.span,
+            );
+            return Some(ResolvedExpr {
+                span: e.span,
+                vt: VT::StrOwned,
+                kind: RExprKind::Unit,
+            });
+        }
+        let mut rargs = Vec::with_capacity(args.len());
+        for a in args {
+            let x = match a {
+                ast::Arg::Pos(x) | ast::Arg::MovePos(x) => x,
+                _ => unreachable!("positional checked above"),
+            };
+            rargs.push(self.expr_iterative(x));
+        }
+        let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        match super::widget_host_ops::lookup_callee(&dotted, &vts) {
+            Some(op) => {
+                self.used_intrinsics.insert(op.symbol);
+                Some(ResolvedExpr {
+                    span: e.span,
+                    vt: op.result,
+                    kind: RExprKind::CallIntrinsic {
+                        symbol: op.symbol,
+                        args: rargs,
+                    },
+                })
+            }
+            None => {
+                let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+                self.bind_err(
+                    "source.widget-host-argument",
+                    format!("widget host builtin `{dotted}` has no overload for ({got})"),
                     e.span,
                 );
                 Some(ResolvedExpr {
@@ -13901,6 +14007,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         if let Some(uuid) = self.try_resolve_widget_uuid(v) {
             return uuid;
+        }
+        if let Some(wh) = self.try_resolve_widget_host_dotted(v) {
+            return wh;
         }
         if self.profile.is_aggregates()
             || self.profile.is_text()
@@ -21217,7 +21326,41 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if let ExprKind::Var(id) = &cur.kind {
                                 view_hit = self.lookup_view(&id.name).is_some();
                                 if let Some(vb) = self.lookup_view(&id.name) {
-                                    if let Some((path, vt)) =
+                                    if matches!(vb.elem, VT::Dyn | VT::Object(_)) && self.is_checked_age_execution() {
+                                        let xs_vt = self.locals[vb.list.0].vt;
+                                        let mut cur_val = ResolvedExpr {
+                                            span: node.span,
+                                            vt: vb.elem,
+                                            kind: RExprKind::ListGet {
+                                                list: Box::new(ResolvedExpr {
+                                                    span: node.span,
+                                                    vt: xs_vt,
+                                                    kind: RExprKind::ReadLocal(vb.list),
+                                                }),
+                                                index: Box::new(ResolvedExpr {
+                                                    span: node.span,
+                                                    vt: VT::I32,
+                                                    kind: RExprKind::ReadLocal(vb.index),
+                                                }),
+                                            },
+                                        };
+                                        for seg in segs.iter().rev() {
+                                            if cur_val.vt == VT::Dyn {
+                                                let object = self.coll.intern_object(VT::Dyn);
+                                                cur_val = Self::coerce_dynamic(cur_val, VT::Object(object));
+                                            }
+                                            let VT::Object(object) = cur_val.vt else {
+                                                break;
+                                            };
+                                            cur_val = Self::object_get(
+                                                cur_val,
+                                                Self::object_field_key(seg),
+                                                self.coll.objects[object],
+                                                node.span,
+                                            );
+                                        }
+                                        fused = Some(cur_val);
+                                    } else if let Some((path, vt)) =
                                         self.resolve_projection_path(&segs, vb.elem)
                                     {
                                         let xs_vt = self.locals[vb.list.0].vt;
@@ -21370,6 +21513,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .try_resolve_http_effect(node)
                             .or_else(|| self.try_resolve_json_value(node))
                             .or_else(|| self.try_resolve_widget_uuid(node))
+                            .or_else(|| self.try_resolve_widget_host_dotted(node))
                         {
                             out[slot] = host_call;
                             continue;
@@ -24287,6 +24431,58 @@ impl<'a, 's> FnResolver<'a, 's> {
                         args: rargs.into_iter().map(|arg| arg.value).collect(),
                     },
                 };
+            }
+        }
+        if self.admits_age_host_primitives()
+            && self.lookup(&callee.name).is_none()
+            && !self.sigs.contains_key(&callee.name)
+            && super::widget_host_ops::is_bare_callee(&callee.name)
+        {
+            if rargs.iter().any(|arg| arg.name.is_some() || arg.moved) {
+                self.bind_err(
+                    "source.widget-host-argument",
+                    format!(
+                        "widget host builtin `{}` takes positional arguments only",
+                        callee.name
+                    ),
+                    call_span,
+                );
+                return ResolvedExpr {
+                    span: call_span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Unit,
+                };
+            }
+            let vts: Vec<VT> = rargs.iter().map(|arg| arg.value.vt).collect();
+            let args: Vec<ResolvedExpr> = rargs.into_iter().map(|arg| arg.value).collect();
+            match super::widget_host_ops::lookup_callee(&callee.name, &vts) {
+                Some(op) => {
+                    self.used_intrinsics.insert(op.symbol);
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: op.result,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: op.symbol,
+                            args,
+                        },
+                    };
+                }
+                None => {
+                    let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+                    self.bind_err(
+                        "source.widget-host-argument",
+                        format!(
+                            "widget host builtin `{}` has no overload for ({got})",
+                            callee.name
+                        ),
+                        call_span,
+                    );
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: VT::StrOwned,
+                        kind: RExprKind::Unit,
+                    };
+                }
             }
         }
         // PLAN-1026: a DIRECT Python call — the callee resolves to a

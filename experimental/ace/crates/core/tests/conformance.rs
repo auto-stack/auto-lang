@@ -97,6 +97,12 @@ mod plan116_handler_return;
 mod plan116_store_import;
 #[path = "cases/plan120_actions_member.rs"]
 mod plan120_actions_member;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1、widget.host/1）的源面准入。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
+// PLAN-120（U06 041）：包内多级模块路径导入（`use pkg.a.b.mod: item`）。
+#[path = "cases/plan120_deep_module_import.rs"]
+mod plan120_deep_module_import;
 // PLAN-116（U05 030 真语料）：视图回调实参占位 `$0`。
 #[path = "cases/plan116_view_event_arg.rs"]
 mod plan116_view_event_arg;

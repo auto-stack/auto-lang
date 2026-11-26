@@ -1765,7 +1765,8 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                             // 契约：文字列表属性=同质字面量）。
                                             let homogeneous =
                                                 items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(_)))
-                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::IntLit(_)));
+                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::IntLit(_)))
+                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::ObjectLit { .. }));
                                             if !homogeneous {
                                                 let item = items
                                                     .iter()
@@ -2550,6 +2551,19 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 }
                 let module = text(tree, field(tree, node, "module").expect("use module"));
                 let name = text(tree, field(tree, node, "name").expect("use member"));
+                // PLAN-120（T-14）：`use bps.navigation.filetree.tree_util: …`
+                // 的模块路径可多于两段——点分余段（`use-seg`）按源序接在
+                // [package, module] 之后，投影成同一条点分模块路径。
+                let mut module_path = vec![module, name];
+                let use_seg = rule("use-seg");
+                for child in tree.children(node) {
+                    if Some(tree.kind(child)) != use_seg {
+                        continue;
+                    }
+                    if let Some(seg) = field(tree, child, "seg") {
+                        module_path.push(text(tree, seg));
+                    }
+                }
                 let mut syms: Vec<(String, u64)> = Vec::new();
                 if let Some(head) = field(tree, node, "import") {
                     let (a, _) = tree.abs_range(head);
@@ -2579,8 +2593,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             span,
                         ));
                     }
+                    let mut path = module_path.clone();
+                    path.push(sym);
                     imports.push(PackageImport {
-                        path: vec![module.clone(), name.clone(), sym],
+                        path,
                         alias: None,
                         reexport: false,
                         span,

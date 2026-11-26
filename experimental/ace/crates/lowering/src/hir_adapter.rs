@@ -732,16 +732,24 @@ fn lower_checked_collection_family(
                     }
                 } else if ace_av_core::json_value::is_json_symbol(symbol)
                     || symbol == ace_av_core::widget_identity::SYMBOL
+                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                 {
                     // PLAN-117（round-35 ②）：json 值原语随内联体进入
                     // collections 车道——同 http：目录声明 + PlatformCall
                     // 归入 json 族 host imports（线族门已按 json 族放行）。
-                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
-                    let h = if symbol == ace_av_core::widget_identity::SYMBOL {
-                        ace_av_core::widget_identity::declaration(sig)
+                    let (h, sig) = if symbol == ace_av_core::widget_identity::SYMBOL {
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        (ace_av_core::widget_identity::declaration(sig), sig)
+                    } else if ace_av_core::widget_host::is_widget_host_symbol(symbol) {
+                        let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
+                        let h = ace_av_core::widget_host::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     } else {
-                        ace_av_core::json_value::declaration(symbol, sig)
-                            .map_err(|e| AdapterError::inv(e.code, e.message))?
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        let h = ace_av_core::json_value::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     };
                     if !out.capabilities.contains(&h.capability) {
                         out.capabilities.push(h.capability.clone());
@@ -1370,6 +1378,47 @@ fn next_import_dummy() -> ImportIdx {
     u32::MAX
 }
 
+/// Lower a widget-host intrinsic signature while keeping Unit-returning ops as `I32` in MIR
+/// so collections/dynamic profiles never intern `MirType::Unit`.
+fn widget_host_fn_sig_for_def(
+    m: &hir::Module,
+    ty: hir::TypeId,
+    out: &mut MirModule,
+    owned_lane: bool,
+) -> Result<TypeIdx, AdapterError> {
+    let Some(td) = m.types.get(ty.0 as usize) else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            format!("widget host signature type {} out of range", ty.0),
+        ));
+    };
+    let hir::TypeKind::Function(sig) = &td.kind else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            "widget host signature is not a function type".to_string(),
+        ));
+    };
+    let mut memo = BTreeMap::new();
+    let mut visiting = std::collections::BTreeSet::new();
+    let mut params = Vec::with_capacity(sig.params.len());
+    for p in &sig.params {
+        let idx = if owned_lane {
+            owned_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        } else {
+            collections_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        };
+        params.push(idx);
+    }
+    let result = if matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)) {
+        out.intern_type(MirType::I32)
+    } else if owned_lane {
+        owned_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    } else {
+        collections_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    };
+    Ok(out.intern_type(MirType::Fn(FnSig { params, result })))
+}
+
 /// PLAN-864: function signature type under the collections type tables.
 fn collections_fn_sig_for_def(
     m: &hir::Module,
@@ -1731,6 +1780,14 @@ fn lower_checked_owned_module(
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 out.host_imports.push(ace_av_core::widget_identity::declaration(sig));
+            }
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if ace_av_core::widget_host::is_widget_host_symbol(symbol) =>
+            {
+                let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, true)?;
+                let h = ace_av_core::widget_host::declaration(symbol, sig)
+                    .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                out.host_imports.push(h);
             }
             hir::DefKind::Intrinsic { symbol, ty, .. }
                 if ace_av_core::json_value::is_json_symbol(symbol) =>
@@ -5567,6 +5624,7 @@ k 0
                         hir::DefKind::Intrinsic { symbol, .. }
                             if ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                     );
                     if self.out.is_host_console_profile()
                         || sched_module
@@ -5650,7 +5708,8 @@ k 0
                                 || symbol.starts_with("auto.platform.")
                                 || ace_av_core::config_document::is_config_symbol(symbol)
                                 || ace_av_core::json_value::is_json_symbol(symbol)
-                                || symbol == ace_av_core::widget_identity::SYMBOL)
+                                || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol))
                             {
                                 // fall through to the generic call path
                             } else {
@@ -5683,6 +5742,7 @@ k 0
                                 // dst 按声明的结果类型（parse → Dyn 槽）。
                                 if ace_av_core::json_value::is_json_symbol(symbol)
                                     || symbol == ace_av_core::widget_identity::SYMBOL
+                                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                                 {
                                     let dst = self.temp_ty(ty)?;
                                     self.emit(

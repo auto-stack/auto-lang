@@ -1258,6 +1258,37 @@ impl<'v, 'a> Cx<'v, 'a> {
             }
             return Err(A2xReject::unsupported_expr("UUID requires the checked widget host"));
         }
+        if let Some(op) = self.view.age_widget_host_op(target) {
+            if !self.widget_host || self.lang != ScriptLang::JavaScript {
+                return Err(A2xReject::unsupported_expr(
+                    "widget host builtins require the checked JS widget host",
+                ));
+            }
+            if eval_args.len() != op.params.len() {
+                return Err(A2xReject::new("a2x.internal", "invalid widget host argument count"));
+            }
+            let mut lowered_args = Vec::with_capacity(eval_args.len() + 1);
+            lowered_args.push(js_string(op.symbol));
+            for (&arg, &param) in eval_args.iter().zip(op.params.iter()) {
+                let expr = self.lower_expr(arg)?;
+                match param {
+                    ace_core::source::resolve::VT::Str => {
+                        lowered_args.push(format!("a2x_str_utf8({expr})"));
+                    }
+                    _ => lowered_args.push(expr),
+                }
+            }
+            let call = format!("a2x_widget_host_call({})", lowered_args.join(", "));
+            return Ok(match op.result {
+                ace_core::source::resolve::VT::StrOwned => {
+                    format!("a2x_str_to_owned(a2x_str_lit({call}))")
+                }
+                ace_core::source::resolve::VT::Bool => format!("Boolean({call})"),
+                ace_core::source::resolve::VT::I32 => format!("({call} | 0)"),
+                ace_core::source::resolve::VT::Unit => call,
+                _ => call,
+            });
+        }
         if let Some(op) = self.view.age_widget_http_op(target) {
             if !self.widget_http {
                 return Err(A2xReject::unsupported_expr(

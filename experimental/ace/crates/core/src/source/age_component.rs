@@ -177,11 +177,23 @@ const CHECKED_TRACK: &str = "ace";
 
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => !matches!(
-            &call.kind,
-            ExprKind::MethodCall { name, .. } if matches!(name.name.as_str(),
-                "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str")
-        ),
+        ComponentStmt::Call { call, .. } => match &call.kind {
+            ExprKind::MethodCall { recv, name, .. } => {
+                let list_or_conv = matches!(
+                    name.name.as_str(),
+                    "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
+                );
+                let dotted_host = matches!(
+                    &recv.kind,
+                    ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
+                );
+                !(list_or_conv || dotted_host)
+            }
+            ExprKind::Call { callee, .. } => {
+                !super::widget_host_ops::is_bare_callee(&callee.name)
+            }
+            _ => true,
+        },
         ComponentStmt::If { then, els, .. } => {
             has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
         }
@@ -4862,7 +4874,18 @@ fn hook_stmts_lower(
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
                             if matches!(name.name.as_str(), "push" | "get" | "len" | "pop" | "clear" | "set" | "insert" | "remove"));
-                    if !list_method {
+                    // PLAN-120（T-14）：受检控件内建是语言面已登记的宿主调用
+                    // （`code_editor_*` 与 `fs.*` / `File.*` / `console_*` 等），
+                    // 与列表操作同样在 handler 体内直接求值。
+                    let host_dotted = matches!(&value.kind,
+                        ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. }
+                            if matches!(&recv.kind, ExprKind::Var(id)
+                                if super::widget_host_ops::is_callee(
+                                    &super::widget_host_ops::dotted(&id.name, &name.name))));
+                    let host_bare = matches!(&value.kind,
+                        ExprKind::Call { callee, .. }
+                            if super::widget_host_ops::is_bare_callee(&callee.name));
+                    if !(list_method || host_dotted || host_bare) {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
@@ -6259,10 +6282,10 @@ pub(crate) fn model_type(
     // Legacy package text lists also keep the dynamic element type used for
     // values from JSON. Other declarations still use their element annotation.
     let empty_dynamic_list = package_lists
-        && matches!(
+        && (matches!(
             field.ty.trim().strip_prefix("[]").map(str::trim),
             Some("" | "str" | "Str")
-        )
+        ) || matches!(field.ty.trim(), "List" | "list"))
         && matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
     let kind = field_type(field).map(TypeRef::Builtin)
         .or_else(|| empty_dynamic_list.then(|| TypeRef::Record(Ident {

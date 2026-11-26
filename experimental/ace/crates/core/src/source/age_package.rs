@@ -2853,10 +2853,14 @@ pub(crate) fn widget_prop_type(param: &super::age_component::ComponentParam) -> 
     // An authored homogeneous scalar default establishes the legacy List shape.
     let span = param.ty_span;
     let kind = if param.ty == "List" {
-        let element = legacy_widget_default_list_element(param.default.as_ref()?)?;
-        TypeRef::Generic {
-            name: Ident { name: "List".into(), span },
-            args: vec![TypeAnn { kind: TypeRef::Builtin(element), span }],
+        if matches!(&param.default, Some(Expr { kind: ExprKind::ArrayLit(items), .. }) if items.is_empty()) {
+            TypeRef::Record(Ident { name: "List".into(), span })
+        } else {
+            let element = legacy_widget_default_list_element(param.default.as_ref()?)?;
+            TypeRef::Generic {
+                name: Ident { name: "List".into(), span },
+                args: vec![TypeAnn { kind: TypeRef::Builtin(element), span }],
+            }
         }
     } else {
         TypeRef::Builtin(super::age_component::payload_type(&param.ty)?)

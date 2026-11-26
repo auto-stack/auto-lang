@@ -714,6 +714,7 @@ fn execute_module_impl_with_host(
             // provider 语义；其缺席在执行点具名 fail-closed。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
+            && !crate::widget_host::is_widget_host_symbol(&h.symbol)
     });
     let needs_platform = m
         .host_imports
@@ -1471,7 +1472,29 @@ pub fn execute_program_entry_args_with_http(
     args: &[EntryArg<'_>],
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
 ) -> (ExecOutcome, ExecTrace) {
-    match execute_program_http_resumable(prog, def_id, limits, cancel, args, http, None) {
+    execute_program_entry_args_with_hosts(prog, def_id, limits, cancel, args, http, None)
+}
+
+/// Dispatch an entry with optional HTTP and widget-host providers.
+pub fn execute_program_entry_args_with_hosts(
+    prog: &crate::program_snapshot::ProgramSnapshot,
+    def_id: &str,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    args: &[EntryArg<'_>],
+    http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
+) -> (ExecOutcome, ExecTrace) {
+    match execute_program_http_resumable_with_widget_host(
+        prog,
+        def_id,
+        limits,
+        cancel,
+        args,
+        http,
+        widget_host,
+        None,
+    ) {
         HttpEntryOutcome::Completed(out, trace) => (out, trace),
         HttpEntryOutcome::Suspended(_) => (
             ExecOutcome::Infra("http.client: parked without a resume lane".into()),
@@ -1491,12 +1514,26 @@ pub fn execute_program_http_resumable(
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
     resume: Option<SuspendedHttp>,
 ) -> HttpEntryOutcome {
+    execute_program_http_resumable_with_widget_host(prog, def_id, limits, cancel, args, http, None, resume)
+}
+
+pub fn execute_program_http_resumable_with_widget_host(
+    prog: &crate::program_snapshot::ProgramSnapshot,
+    def_id: &str,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    args: &[EntryArg<'_>],
+    http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
+    resume: Option<SuspendedHttp>,
+) -> HttpEntryOutcome {
     let (mut st, values) = match resume {
         Some(s) => (*s.st, s.values),
         None => {
             let mut st = LoopState {
                 arena: crate::owned_text::StrArena::new(),
                 http,
+                widget_host,
                 ..Default::default()
             };
             st.trace.arena = Some(st.arena.clone());
@@ -2115,6 +2152,8 @@ struct LoopState {
     /// PLAN-108（T-03c M2）：宿主 HTTP provider（UI 桥注入；None=HttpCall
     /// 具名 fail-closed——M1 语义保持）。
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    /// PLAN-120 (T-14): host readback/effect provider for checked widgets.
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
     /// PLAN-108（T-03c M3）：Http 挂起簿记——Some=HttpCall 已启动 job 并挂起
     /// （ip 回退、帧保留）；续跑 poll job，命中则写 dst 继续。
     http_park: Option<HttpPark>,
@@ -4465,6 +4504,7 @@ fn dispatch_with_host<V: ModuleView>(
             // 分流；进程内执行无外部 provider 语义）。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
+            && !crate::widget_host::is_widget_host_symbol(&h.symbol)
     });
     let needs_platform = v
         .host_imports()
@@ -9423,6 +9463,49 @@ fn dispatch_with_host<V: ModuleView>(
                                 message: format!("widget.identity: {error:?}"),
                                 span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
                             }),
+                        }
+                        continue;
+                    }
+                    if crate::widget_host::is_widget_host_symbol(&h.symbol) {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "widget host call exceeds call depth".into(),
+                            });
+                        }
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let arg_vals: Vec<Value> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter().map(|s| fr.slots[*s as usize].clone()).collect()
+                        };
+                        match crate::widget_host::dispatch(&h.symbol, &arg_vals, st.widget_host.as_ref()) {
+                            Ok(value) => {
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = value;
+                            }
+                            Err(crate::host::HostError::Cancelled) => {
+                                return Some(ExecOutcome::Cancelled);
+                            }
+                            Err(crate::host::HostError::Resource) => {
+                                return Some(ExecOutcome::Resource {
+                                    kind: ResourceKind::DynTypeNodes,
+                                    message: "widget host call exceeded its budget".into(),
+                                });
+                            }
+                            Err(crate::host::HostError::Io(message)) => {
+                                return Some(ExecOutcome::Error {
+                                    message,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                });
+                            }
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "widget host call exceeded wall budget".into(),
+                            });
                         }
                         continue;
                     }
