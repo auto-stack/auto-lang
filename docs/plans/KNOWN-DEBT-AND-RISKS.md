@@ -5361,3 +5361,46 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。
 - **owner**：固定组与测试 owner（`scripts/test-groups.toml` 对应组；`crates/auto-lang-core/src/test_cases/ac_a2r_hir.rs` 与 `experimental/ace/tests/aac-gen1/tests/gen1.rs` 的墙钟门）。
 - **关闭条件**：在并发构建窗口外稳定通过，或把这些墙钟门改为负载无关的截止/重试策略并记录基准（含 1141 的 `ace-adapters` 与 `ace-aac-gen1` 两处）。
+
+## D-1142-01 — Gen1 原生构建预算（5 s）不足以产出大 ABC 的 COFF（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
+- **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
+- **owner**：`ace-aac-bridge` / 1051 机器后端服务维护方（与 PLAN-1143 三代认证共用该预算）。
+- **关闭条件**：按 ABC 体量派生或分档的构建预算落地，且同一 ABC 产出对象包、链成 PE、退出码与独立 AV 一致；届时在 1142 §9 与本条同时记录实测数值。
+
+## D-1142-02 — 自举前端对 119 KB / 17,005 行单源在准入即拒（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
+- **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
+- **owner**：自举前端规模线（1054 后继）。
+- **关闭条件**：≥119 KB 单源经分页准入进入语义阶段并产出 ABC，或在规范与本条明文写明该体量为具名上限。
+
+## D-1142-03 — `print(bool)` 在本 profile 无文本转换（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：`print` 已对 int / char / 文本 / f32 / f64 落地（真实 PE 字节正确），但 `print(bool)` 在定型阶段以 `type.argument` 拒绝：profile 内没有 bool → 文本的转换指令（`TEXT_DISPLAY` 只接受整数/浮点车道，`STR_FROM_CHAR` 只接受 char）。
+- **影响**：期望成功且打印布尔的语料行仍不可通过；实现按「具名拒绝」而非静默 0/1 处理，不产生错误取值。
+- **owner**：PLAN-1142 T-04 残余（console 面）。
+- **关闭条件**：bool 打印产出 `true`/`false` + 单个 LF 的真实字节（新增受检转换或在 HIR 用既有分支+文本常量构造），并有正反控用例。
+
+## D-1142-04 — 编译进程自记账常数偏高（INFO，2026-11-26 PLAN-1142 work 观测）
+
+- **现象**：Gen1 编译进程（A2R collections 车道产物）对同一批源码的计费远高于真实工作量：实测 59,546 B / 8,505 行需 5–10×10^9 工作单位（`A2X_RT_BUDGET`）与 6–10×10^6 语义步（约 1,024–2,048 步/行）；历史 1054 记录的原样密集样本在 2^25 工作预算内完成，两者形状不同（本计划样本为单函数 8,500 条赋值），不构成同预算对照。
+- **处置**：`gen1-worker` 已按准入规模线性派生两个预算（`max(1<<25, bytes*1<<17)`、`max(1e6, bytes*512)`），日间 15 s 单例墙钟上限保持默认，可经 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽；常数本身未改。
+- **owner**：A2R collections 车道计费（`experimental/ace/crates/a2x-rust/src/coll.rs`）与自举编译器 `build_views` 计费。
+- **关闭条件**：计费与真实工作量同阶（例如按索引查表而非表尺寸计费），或规范明文接受当前常数并给出派生公式的边界。
+
+## D-1134-01 — merged 受检桌面的 UI 消息泵间歇停顿（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：真窗 `ace_node_desktop_window --project 025`（merged，门闩保持 1.2 s）下，跨线程 `SendMessageTimeoutW(hwnd, WM_NULL, …, 250 ms)` 探测在 **5 轮中 2 轮**于采样窗口内超时：一轮 8 次（T+35…3097 ms），一轮 28 次（T+44.5 s 起 UI 线程连续约 8 s 不泵消息）。同一时段输入→绘制 P95 仅 0.12 ms，即建帧本身很快、卡的是消息泵。split 拓扑 3 轮与 merged 无门闩 1 轮窗口内均为 0；间歇性，随后两轮带定位诊断的复现未再现。
+- **与实现的关系**：停顿只在 merged + 门闩 seam 组合下观察到，样本不足以判定是 merged 进程内路径（`native_json` → `route_request` → 会话线程）固有、还是验收 seam（`AUTO_UI_CHECKED_LATCH_HOLD_MS`）放大；不是 PLAN-1134 事件语义改动的直接证据。证据 `D:/autostack/plan-artifacts/plan-1134/t04/{ac04f,ac04g}/`。
+- **已就位的定位面**：`WM_NULL` 每次超时记录 `(距首个输入偏移, ui_step_in_progress(), ms_since_last_draw())`，可一次复现判定卡在本仓事件步还是 iced/winit/GPU 侧。
+- **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` / iced 渲染宿主）。
+- **关闭条件**：merged 模式 `WM_NULL` 250 ms 探测在采样窗口内连续 ≥5 轮零超时（每轮 ≥20 次门闩期输入），停顿根因有定位数据与修复提交；届时在 PLAN-1134 §9 与本条同时记录。
+
+## D-1134-02 — AC-04 余项未实测（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：PLAN-1134 AC-04 的下列腿尚无实测：① 真实专用测试进程上的结束进程**拒绝/放行**（两模式）；② 受检 **A2Vue + Chrome** 的 split 客户端运行（取消传播、业务 `false`/拒绝/超时/取消可区分）；③ **旧 VM** 兼容对照（刷新、选中、拒绝、收尾）。
+- **与实现的关系**：复审 D8 指出 merged 的 `checked-desktop` 会话键带 `file-session-` 前缀，`back_proxy::route_request` 据此跳过 `check_sys_kill_policy`；merged 的结束进程授权只能靠进程级 VM 门（`AUTO_UI_VM_SYS_KILL_POLICY`），该门在本计划内从未被实测。
+- **owner**：PLAN-1134 T-04 余项。
+- **关闭条件**：三腿各有真窗/真浏览器实测证据入 PLAN-1134 §9；merged 的结束进程授权门有拒绝与放行各一次的真实进程结果。
