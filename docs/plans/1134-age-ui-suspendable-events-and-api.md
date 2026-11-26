@@ -848,7 +848,7 @@ T-01 余项与门清单重测（§4「T-01 余项实测」）表明：`[]float` 
 - `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported: … 全部 widget handler 可由 ACE lane 派生；缺席 =App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]`（lane 派生不看包面投影，而 025 的 App 是 store 委托）；
 - 默认（legacy 生成道）：前端组件生成成功（`ProcessesView.vue` 等已写），但**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（把 `api.at` 的函数放进类型导入表），后端起不来。
 
-第三条缺口是本轮把产物直接挂进 Chromium 才暴露的：新增浏览器档 `plan1134_a2vue_chrome`（配合 `examples/ui/ace-web-lane/tests/test_p1134_025_package_chrome.mjs`：编译 SFC、起桩受检后端、"快照在途时点性能页"、"迟到结果不改回交互"、"关页时传输侧收到 abort"）在 setup 阶段就停在 `ace.widget.view: unsupported element 'badge'`——受检包面视图的元素表不覆盖 025 用的 shadcn 组件，且没有组件注册钩子。该测试按浏览器档纪律只在 `AUTO_UI_ACE_WEB_E2E=1` 下调度，日常门不受影响。三条缺口都在 AutoUI 生成/运行时侧，登记进 D-1134-02；本计划不改生成器与元素表。
+第三条缺口是本轮把产物直接挂进 Chromium 才暴露的：新增浏览器档 `plan1134_a2vue_chrome`（配合 `examples/ui/ace-web-lane/tests/test_p1134_025_package_chrome.mjs`：编译 SFC、桩受检后端、"快照在途时点性能页"、"迟到结果不改回交互"、"关页时传输侧收到 abort"）先停在 `ace.widget.view: unsupported element 'badge'`——受检包面视图的元素表不覆盖 025 的 `badge` 与内联图表的 `svg/path/line`。补齐这四个映射（`checked_widget_view.js` 的 `native` 表，与既有 button/table/dialog 族同一手法）后，视图**能挂载并渲染 025 的完整外壳**，但应用快照时抛出 **`double free on Str#1779`**（`pageerror`，快照请求已成功返回、进程行未落地）——这是第四条、也是更硬的缺口：受检 A2Vue 产物在真实 Chromium 里对 025 的快照会因字符串所有权重复释放而崩。该测试按浏览器档纪律只在 `AUTO_UI_ACE_WEB_E2E=1` 下调度，日常门不受影响。四条缺口都在 AutoUI 生成/运行时侧，登记进 D-1134-02；本计划不动生成器与所有权 lowering。
 
 **本会话测试**：
 
