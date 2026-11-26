@@ -1494,8 +1494,43 @@ impl<'a, 'r> Verifier<'a, 'r> {
             self.module.types.get(a as usize),
             self.module.types.get(b as usize),
         ) {
-            (Some(x), Some(y)) => x == y,
+            (Some(x), Some(y)) => {
+                x == y
+                    // PLAN-120（T-14）：**动态元素列表**。AGE 的 `list` 只有
+                    // 静态元素型，运行期是同一个值容器；受检源面已放行动态
+                    // 列表边界（`expect_vt`），MIR 面若仍按元素型区隔，
+                    // `.field = 动态列表` 会落 `mir.move-type` /
+                    // `mir.call-result-type`。只在**一侧元素是 `Dyn`** 时等价；
+                    // 记录/variant 等名义类型不受影响。
+                    || matches!(
+                        (x, y),
+                        (MirType::List(x), MirType::List(y))
+                            if self.is_dynamic(x.elem) || self.is_dynamic(y.elem)
+                    )
+            }
             _ => false,
+        }
+    }
+
+    /// PLAN-120（T-14）: the dynamic (`Dyn`) type — see `ty_equiv`.
+    fn is_dynamic(&self, index: TypeIdx) -> bool {
+        matches!(self.module.types.get(index as usize), Some(MirType::Dyn))
+    }
+
+    /// Diagnostic rendering of a type index: nominal records carry their
+    /// owner, which is what makes two same-named records (one per AGE unit)
+    /// unequal. Kept compact so a mismatch message stays one line.
+    fn type_label(&self, index: TypeIdx) -> String {
+        match self.module.types.get(index as usize) {
+            Some(MirType::Record(record)) => {
+                format!("record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::RecordView(record)) => {
+                format!("view of record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::List(element)) => format!("list of {}", self.type_label(element.elem)),
+            Some(other) => format!("{other:?}"),
+            None => "unknown".to_string(),
         }
     }
 
@@ -3341,7 +3376,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 if !self.ty_equiv(dt, st) {
                     return Err(err(
                         "mir.move-type",
-                        format!("move from type {} into type {}", st, dt),
+                        format!(
+                            "move from type {} ({}) into type {} ({})",
+                            st,
+                            self.type_label(st),
+                            dt,
+                            self.type_label(dt)
+                        ),
                     ));
                 }
                 if !crate::ownership::type_is_owned(self.module, st) {
