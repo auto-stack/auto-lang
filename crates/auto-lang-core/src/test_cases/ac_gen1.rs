@@ -6,20 +6,29 @@
 //! ABC -> the 1051 `ace-aac-bridge` machine service -> parent-side link ->
 //! the real PE run — inside the bounded `gen1-worker` single-exchange
 //! process (`gen1worker/1`). Judgement is entirely parent-side against
-//! the corpus row's own exit, byte-stream, and diagnostic oracles. The worker
-//! emits the observations independently of the expected outcomes.
+//! the corpus row's own exit, byte-stream, diagnostic AND staged
+//! observation oracles. The worker emits the observations independently of
+//! the expected outcomes.
 //!
 //! Tool identity: the worker admits the compile exe and the bridge tool
 //! from the `AAC1053_GEN1_DIR` preparation manifests (digest-pinned) on
 //! every request; the adapter locates/builds the worker binary the same
 //! way the mn recipe locates its worker (`AC_GEN1_WORKER` env override
 //! first, then the ace workspace build under containment).
+//!
+//! PLAN-1141 staged observation contract: the declared `av_channel` (PLAN-862
+//! value/unit, including a unit channel beside non-empty stdout), `result`
+//! (legacy-display text), `artifacts`, `trace` and `nodes` faces are judged
+//! from REAL observations of the same chain. A face the lane cannot produce
+//! is a NAMED production gap (family + code + owner), never a silent skip and
+//! never an unowned adapter error; the worker reports `observable: false`
+//! with the producer boundary instead of inventing a value.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use auto_test_case::compare::{compare_bytes, match_message, Mismatch};
-use auto_test_case::contract::{CheckSpec, Completion, EntryMode, Stage, StreamExpect};
+use auto_test_case::contract::{CheckSpec, Completion, EntryMode, Stage, StreamExpect, Syntax};
 use auto_test_case::ir::{ResolvedCase, ResolvedOracle};
 use auto_tool_execution::{
     run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope,
@@ -106,6 +115,66 @@ fn locate_worker() -> Result<PathBuf, String> {
     Ok(exe)
 }
 
+/// One declared observation face of the worker protocol (PLAN-1141). A face
+/// is requested only when the check's oracle declares it; a response that
+/// volunteers an unrequested face is inadmissible (tamper/staleness control).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Face {
+    Channel,
+    Result,
+    Artifacts,
+    Trace,
+    Nodes,
+}
+
+impl Face {
+    fn as_str(self) -> &'static str {
+        match self {
+            Face::Channel => "channel",
+            Face::Result => "result",
+            Face::Artifacts => "artifacts",
+            Face::Trace => "trace",
+            Face::Nodes => "nodes",
+        }
+    }
+}
+
+/// The named production gap a required row hit: the smallest boundary the
+/// AAC Gen1 lane still lacks, with the owner that must close it. A gap is a
+/// real observation limit recorded per row — never a silent PASS, never an
+/// unowned adapter error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GapNote {
+    pub family: &'static str,
+    pub code: String,
+    pub owner: &'static str,
+    pub detail: String,
+}
+
+/// The adapter's judgement plus the row-ledger facts of one run (PLAN-1141):
+/// which phase produced the first failure/limit, the diagnostic code, the
+/// observed entry channel, and the worker-reported evidence identities.
+pub struct Gen1Run {
+    pub verdict: Verdict,
+    pub phase: Option<&'static str>,
+    pub code: Option<String>,
+    pub gap: Option<GapNote>,
+    pub channel: Option<String>,
+    pub evidence: Option<serde_json::Value>,
+}
+
+impl std::fmt::Debug for Gen1Run {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gen1Run")
+            .field("status", &self.verdict.status.as_str())
+            .field("phase", &self.phase)
+            .field("code", &self.code)
+            .field("gap", &self.gap)
+            .field("channel", &self.channel)
+            .finish()
+    }
+}
+
 /// Run one `ac-aac-gen1/native-run-v1` check; `Err` means infrastructure
 /// failure before the backend ran.
 pub fn run_check(
@@ -114,31 +183,46 @@ pub fn run_check(
     oracle: &ResolvedOracle,
     project_dir: &Path,
     artifact_dir: &Path,
-    _run_dir: &Path,
+    run_dir: &Path,
 ) -> Result<Verdict, String> {
+    run_check_observed(case, check, oracle, project_dir, artifact_dir, run_dir)
+        .map(|run| run.verdict)
+}
+
+/// Run one check and keep the row-ledger facts (phase/code/gap/channel/
+/// evidence). The standard runner consumes `run_check`; the CL receipt
+/// consumes this richer form.
+pub fn run_check_observed(
+    case: &ResolvedCase,
+    check: &CheckSpec,
+    oracle: &ResolvedOracle,
+    project_dir: &Path,
+    artifact_dir: &Path,
+    _run_dir: &Path,
+) -> Result<Gen1Run, String> {
     if check.options.probe_recipe.as_deref() != Some(GEN1_RECIPE) {
         return Err("probe check with an unregistered recipe (contract violation)".into());
     }
     if case.spec.entry == EntryMode::Module {
         return Err("ac-aac-gen1/native-run-v1 supports program entry only".to_string());
     }
-    if case.spec.source.syntax != auto_test_case::contract::Syntax::Auto {
+    // PLAN-1141 T-03: the shared corpus carries AutoScript (`.as`) sources;
+    // the language-source AV lane already admits them (same Auto dialect,
+    // script-mode signal), and the AAC front end really parses them (it
+    // reaches binding/HIR). Do not pre-reject the dialect: let the compiler
+    // judge the source bytes and record the genuine first failure.
+    let script_source =
+        case.spec.source.syntax == Syntax::AutoScript && case.entry_path.ends_with(".as");
+    if case.spec.source.syntax != Syntax::Auto && !script_source {
         return Err(format!(
-            "{} consumes .at sources; syntax {:?} is not accepted",
+            "{} consumes Auto/AutoScript sources; syntax {:?} is not accepted",
             GEN1_RECIPE,
             case.spec.source.syntax.as_str()
         ));
     }
-    if oracle.result.is_some()
-        || !oracle.artifacts.is_empty()
-        || oracle.perf.is_some()
-        || oracle.probe.is_some()
-        || oracle.av_channel.is_some()
-        || oracle.trace.is_some()
-        || oracle.nodes.is_some()
-    {
+    if oracle.perf.is_some() || oracle.probe.is_some() {
         return Err(format!(
-            "{GEN1_RECIPE} requires exit, stdout, stderr, or a compiler diagnostic for its oracle"
+            "{GEN1_RECIPE} has no perf/probe face; declare exit, streams, a diagnostic, or a staged observation"
         ));
     }
     let prep_dir = std::env::var("AAC1053_GEN1_DIR")
@@ -146,12 +230,18 @@ pub fn run_check(
     if !Path::new(&prep_dir).is_absolute() {
         return Err("AAC1053_GEN1_DIR must be absolute".to_string());
     }
+    // PLAN-1141 T-03: an AV invocation/observation OPTION the Gen1 lane has no
+    // equivalent for can never be silently ignored — the row's best result is
+    // a named gap (the compiler's earlier refusal, when there is one, is the
+    // more actionable gap and wins below).
+    let option_gap = option_gap(check);
     materialize::materialize_project(case, project_dir)?;
     let entry = project_dir.join(&case.entry_path);
     // Tool identity (V-03): the spawned worker is the digest-pinned
     // preparation copy, never an arbitrary path — a substituted or
     // tampered worker is a named admission error, not a run.
     let worker = pinned_worker(Path::new(&prep_dir))?;
+    let faces = requested_faces(oracle);
     let nonce = format!("{}:{}", case.spec.id, check.id);
     let mut request = serde_json::json!({
         "schema": "gen1worker/1",
@@ -160,6 +250,7 @@ pub fn run_check(
         "source_path": entry,
         "entry": "d_main",
         "budget_ms": 8000,
+        "observe": faces.iter().map(|face| face.as_str()).collect::<Vec<_>>(),
     });
     if case.files.len() > 1 {
         request["project"] = serde_json::json!({
@@ -185,55 +276,479 @@ pub fn run_check(
     std::fs::create_dir_all(artifact_dir).ok();
     std::fs::write(artifact_dir.join("gen1-response.json"), &stdout).ok();
     if output.kind != ExitKind::Success {
-        return Ok(Verdict::error(format!(
-            "gen1 worker exited {:?}: {}{}",
-            output.kind,
-            String::from_utf8_lossy(&stdout),
-            String::from_utf8_lossy(output.stderr.as_deref().unwrap_or_default())
-        )));
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 worker exited {:?}: {}{}",
+                output.kind,
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(output.stderr.as_deref().unwrap_or_default())
+            )),
+            phase: Some("worker"),
+            code: Some("gen1.worker-exit".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        });
     }
     let Ok(resp) = serde_json::from_slice::<serde_json::Value>(stdout.as_slice().trim_ascii())
     else {
-        return Ok(Verdict::error(format!(
-            "gen1 worker returned a malformed response: {}",
-            String::from_utf8_lossy(&stdout)
-        )));
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 worker returned a malformed response: {}",
+                String::from_utf8_lossy(&stdout)
+            )),
+            phase: Some("worker"),
+            code: Some("gen1.malformed".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        });
     };
     if resp["schema"].as_str() != Some("gen1worker/1")
         || resp["nonce"].as_str() != Some(nonce.as_str())
     {
-        return Ok(Verdict::error(
-            "gen1 worker response does not match the request",
-        ));
+        return Ok(Gen1Run {
+            verdict: Verdict::error("gen1 worker response does not match the request"),
+            phase: Some("worker"),
+            code: Some("gen1.response-identity".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        });
     }
     let outcome = &resp["outcome"];
     match outcome.get("kind").and_then(|k| k.as_str()) {
-        Some("exit") => Ok(judge_exit(outcome, oracle)),
+        Some("exit") => judge_ran(outcome, oracle, &faces, option_gap.as_ref()),
         Some("refused") => {
             let Some(head) = outcome["report_head"].as_str() else {
-                return Ok(Verdict::error("gen1 refusal is missing its diagnostic"));
+                return Ok(Gen1Run {
+                    verdict: Verdict::error("gen1 refusal is missing its diagnostic"),
+                    phase: Some("worker"),
+                    code: Some("gen1.refusal-head".into()),
+                    gap: None,
+                    channel: None,
+                    evidence: None,
+                });
             };
-            if matches!(oracle.completion, Completion::Error { .. })
-                && (oracle.exit.is_some() || oracle.stdout.is_some() || oracle.stderr.is_some())
-            {
-                return Ok(Verdict::error(
-                    "gen1 compiler refused before the PE observations",
-                ));
-            }
-            Ok(judge_refusal(head, &oracle.completion))
+            judge_refusal_row(head, &oracle.completion, option_gap.as_ref())
         }
-        Some("failure") => Ok(Verdict::error(format!(
-            "gen1 chain failure {}: {}",
-            outcome
+        Some("failure") => {
+            let code = outcome
                 .get("code")
                 .and_then(|c| c.as_str())
-                .unwrap_or("unknown"),
-            outcome.get("detail").and_then(|d| d.as_str()).unwrap_or("")
-        ))),
-        other => Ok(Verdict::error(format!(
-            "gen1 worker returned an unknown outcome: {other:?}"
-        ))),
+                .unwrap_or("gen1.unknown")
+                .to_string();
+            let detail = outcome
+                .get("detail")
+                .and_then(|d| d.as_str())
+                .unwrap_or("")
+                .to_string();
+            // A resource-limit refusal is a named production boundary (the
+            // compiler could not finish inside the frozen budget), not an
+            // infrastructure error; every other `gen1.*` failure is an
+            // unowned chain failure and must stay visible as such.
+            let resource = code == "gen1.resource" || detail.contains("trap:Budget");
+            let (phase, gap) = if resource {
+                (
+                    Some("compile"),
+                    Some(GapNote {
+                        family: "resource",
+                        code: "gen1.resource".into(),
+                        owner: "PLAN-1142",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
+            } else {
+                (Some(failure_phase(&code)), None)
+            };
+            let verdict = if gap.is_some() {
+                Verdict::error(format!("gen1 named gap resource ({code}): {detail}"))
+            } else {
+                Verdict::error(format!("gen1 chain failure {code}: {detail}"))
+            };
+            Ok(Gen1Run {
+                verdict,
+                phase,
+                code: Some(code),
+                gap,
+                channel: None,
+                evidence: None,
+            })
+        }
+        other => Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 worker returned an unknown outcome: {other:?}"
+            )),
+            phase: Some("worker"),
+            code: Some("gen1.outcome".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        }),
     }
+}
+
+/// PLAN-1141 T-03: an AV invocation/observation option with no Gen1
+/// equivalent. Each face names the smallest production boundary the owning
+/// plan must close; the row can never be a PASS while it is declared.
+fn option_gap(check: &CheckSpec) -> Option<GapNote> {
+    option_gap_from(
+        check.product_from.as_deref(),
+        check.options.probe_av.as_ref(),
+    )
+}
+
+fn option_gap_from(
+    product_from: Option<&str>,
+    av: Option<&auto_test_case::contract::ProbeAvSpec>,
+) -> Option<GapNote> {
+    if let Some(source) = product_from {
+        return Some(GapNote {
+            family: "options",
+            code: "gen1.option.product-from".into(),
+            owner: "PLAN-1142",
+            detail: format!(
+                "the check consumes the product of check {source:?}; the Gen1 lane has no cross-check product wiring"
+            ),
+        });
+    }
+    let av = av?;
+    if av.entry != "d_main" {
+        return Some(GapNote {
+            family: "entry",
+            code: format!("gen1.entry.{}", av.entry),
+            owner: "PLAN-1142",
+            detail: format!(
+                "the AV check declares entry {:?}; the Gen1 program lane invokes d_main only",
+                av.entry
+            ),
+        });
+    }
+    if let Some(profile) = av.profile.as_deref() {
+        if profile == "entry-unit" {
+            return Some(GapNote {
+                family: "entry",
+                code: "gen1.entry-unit-profile".into(),
+                owner: "PLAN-1142",
+                detail: "the AV entry-unit profile (av.entry-unit/1, PLAN-862) is not carried by the AAC Gen1 auto profile"
+                    .into(),
+            });
+        }
+    }
+    if let Some(session) = &av.session {
+        return Some(GapNote {
+            family: "options",
+            code: "gen1.option.session".into(),
+            owner: "PLAN-1142",
+            detail: format!("the AV cross-call session {session:?} has no Gen1 equivalent"),
+        });
+    }
+    if let Some(foreign) = &av.foreign {
+        return Some(GapNote {
+            family: "ffi",
+            code: "gen1.option.foreign".into(),
+            owner: "PLAN-1142",
+            detail: format!(
+                "the AV check binds the prepared {} provider {:?}; the Gen1 bridge admits no external provider (the smallest boundary is the AAC FFI provider lane, PLAN-1142 T-09)",
+                foreign.kind, foreign.provider
+            ),
+        });
+    }
+    if av.error_kind.is_some() || av.error_span.is_some() {
+        return Some(GapNote {
+            family: "ffi",
+            code: "gen1.option.error-classification".into(),
+            owner: "PLAN-1142",
+            detail:
+                "the AV check declares a language-error kind/source-span observation (PLAN-1094); the Gen1 program lane reports no such classification face"
+                    .into(),
+        });
+    }
+    None
+}
+
+/// The observation faces the oracle actually declares. The worker is asked
+/// for exactly these; everything else stays out of the request.
+fn requested_faces(oracle: &ResolvedOracle) -> Vec<Face> {
+    let mut faces = Vec::new();
+    // The entry channel is a real observation of every run: it comes from the
+    // decoded ABC entry signature and the PE exit code, so it is always
+    // requested (a run row always records `value`/`unit`/... in its receipt).
+    faces.push(Face::Channel);
+    if oracle.result.is_some() {
+        faces.push(Face::Result);
+    }
+    if !oracle.artifacts.is_empty() {
+        faces.push(Face::Artifacts);
+    }
+    if oracle.trace.is_some() {
+        faces.push(Face::Trace);
+    }
+    if oracle.nodes.is_some() {
+        faces.push(Face::Nodes);
+    }
+    faces
+}
+
+fn failure_phase(code: &str) -> &'static str {
+    match code {
+        "gen1.request" => "request",
+        "gen1.preparation" => "prepare",
+        "gen1.compile" => "compile",
+        "gen1.abc" => "lower",
+        "gen1.bridge" => "bridge",
+        "gen1.link" => "link",
+        "gen1.run" => "run",
+        "gen1.scalar-trap" => "observe",
+        "gen1.identity" => "identity",
+        "gen1.io" => "io",
+        _ => "worker",
+    }
+}
+
+/// One parsed `channel` observation (PLAN-1141): the entry signature's result
+/// family plus the real PE exit payload. `observable: false` is a declared
+/// production limit (e.g. a text result), never a fabricated value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ChannelObs {
+    kind: String,
+    observable: bool,
+    payload: Option<i64>,
+    detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ResultObs {
+    observable: bool,
+    text: Option<String>,
+    reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ArtifactObs {
+    path: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ArtifactsObs {
+    observable: bool,
+    entries: Vec<ArtifactObs>,
+    reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TraceObs {
+    observable: bool,
+    events: Vec<String>,
+    reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NodeObs {
+    name: String,
+    texts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NodesObs {
+    observable: bool,
+    entries: Vec<NodeObs>,
+    reason: String,
+}
+
+/// The parsed observation faces of one worker response. Parsing enforces the
+/// request/response contract: every REQUESTED face must be present, and a
+/// face the parent did not request is inadmissible (a stale or substituted
+/// worker cannot volunteer observations the oracle never declared).
+#[derive(Debug, Clone, Default)]
+struct Observations {
+    channel: Option<ChannelObs>,
+    result: Option<ResultObs>,
+    artifacts: Option<ArtifactsObs>,
+    trace: Option<TraceObs>,
+    nodes: Option<NodesObs>,
+}
+
+impl Observations {
+    fn parse(outcome: &serde_json::Value, faces: &[Face]) -> Result<Self, String> {
+        let wants = |face: Face| faces.contains(&face);
+        let present = |name: &str| outcome.get(name).is_some_and(|v| !v.is_null());
+        let mut observations = Observations::default();
+        for face in [
+            Face::Channel,
+            Face::Result,
+            Face::Artifacts,
+            Face::Trace,
+            Face::Nodes,
+        ] {
+            if wants(face) && !present(face.as_str()) {
+                return Err(format!(
+                    "gen1 worker omitted the requested {} observation",
+                    face.as_str()
+                ));
+            }
+            if !wants(face) && present(face.as_str()) {
+                return Err(format!(
+                    "gen1 worker volunteered an undeclared {} observation",
+                    face.as_str()
+                ));
+            }
+        }
+        if wants(Face::Channel) {
+            observations.channel = Some(parse_channel(&outcome["channel"])?);
+        }
+        if wants(Face::Result) {
+            observations.result = Some(parse_result(&outcome["result"])?);
+        }
+        if wants(Face::Artifacts) {
+            observations.artifacts = Some(parse_artifacts(&outcome["artifacts"])?);
+        }
+        if wants(Face::Trace) {
+            observations.trace = Some(parse_trace(&outcome["trace"])?);
+        }
+        if wants(Face::Nodes) {
+            observations.nodes = Some(parse_nodes(&outcome["nodes"])?);
+        }
+        Ok(observations)
+    }
+}
+
+fn as_bool(value: &serde_json::Value, path: &str) -> Result<bool, String> {
+    value
+        .get("observable")
+        .and_then(|observable| observable.as_bool())
+        .ok_or_else(|| format!("gen1 {path} observation is missing a boolean `observable`"))
+}
+
+fn reason_of(value: &serde_json::Value) -> String {
+    value
+        .get("reason")
+        .and_then(|r| r.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn parse_channel(value: &serde_json::Value) -> Result<ChannelObs, String> {
+    let kind = value
+        .get("kind")
+        .and_then(|k| k.as_str())
+        .filter(|kind| matches!(*kind, "unit" | "value" | "text" | "object" | "other"))
+        .ok_or_else(|| "gen1 channel observation has an unknown kind".to_string())?;
+    Ok(ChannelObs {
+        kind: kind.to_string(),
+        observable: as_bool(value, "channel")?,
+        payload: match value.get("payload") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(payload) => Some(
+                payload
+                    .as_i64()
+                    .ok_or_else(|| "gen1 channel payload is not an integer".to_string())?,
+            ),
+        },
+        detail: value
+            .get("detail")
+            .and_then(|d| d.as_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+fn parse_result(value: &serde_json::Value) -> Result<ResultObs, String> {
+    Ok(ResultObs {
+        observable: as_bool(value, "result")?,
+        text: value
+            .get("text")
+            .and_then(|t| t.as_str())
+            .map(ToString::to_string),
+        reason: reason_of(value),
+    })
+}
+
+fn parse_artifacts(value: &serde_json::Value) -> Result<ArtifactsObs, String> {
+    let observable = as_bool(value, "artifacts")?;
+    let entries = value
+        .get("entries")
+        .and_then(|e| e.as_array())
+        .ok_or_else(|| "gen1 artifacts observation has no entries array".to_string())?;
+    let mut parsed = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let path = entry
+            .get("path")
+            .and_then(|p| p.as_str())
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| "gen1 artifact entry has no path".to_string())?;
+        let bytes = serde_json::from_value::<Vec<u8>>(
+            entry
+                .get("bytes")
+                .cloned()
+                .ok_or_else(|| format!("gen1 artifact {path} has no bytes"))?,
+        )
+        .map_err(|_| format!("gen1 artifact {path} has invalid bytes"))?;
+        parsed.push(ArtifactObs {
+            path: path.to_string(),
+            bytes,
+        });
+    }
+    Ok(ArtifactsObs {
+        observable,
+        entries: parsed,
+        reason: reason_of(value),
+    })
+}
+
+fn parse_trace(value: &serde_json::Value) -> Result<TraceObs, String> {
+    let observable = as_bool(value, "trace")?;
+    let events = value
+        .get("events")
+        .and_then(|e| e.as_array())
+        .ok_or_else(|| "gen1 trace observation has no events array".to_string())?;
+    let mut parsed = Vec::with_capacity(events.len());
+    for event in events {
+        parsed.push(
+            event
+                .as_str()
+                .ok_or_else(|| "gen1 trace event is not a string".to_string())?
+                .to_string(),
+        );
+    }
+    Ok(TraceObs {
+        observable,
+        events: parsed,
+        reason: reason_of(value),
+    })
+}
+
+fn parse_nodes(value: &serde_json::Value) -> Result<NodesObs, String> {
+    let observable = as_bool(value, "nodes")?;
+    let entries = value
+        .get("entries")
+        .and_then(|e| e.as_array())
+        .ok_or_else(|| "gen1 nodes observation has no entries array".to_string())?;
+    let mut parsed = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let name = entry
+            .get("name")
+            .and_then(|n| n.as_str())
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| "gen1 node entry has no name".to_string())?;
+        let texts: Vec<String> = serde_json::from_value(
+            entry
+                .get("texts")
+                .cloned()
+                .ok_or_else(|| format!("gen1 node {name} has no texts"))?,
+        )
+        .map_err(|_| format!("gen1 node {name} has invalid texts"))?;
+        parsed.push(NodeObs {
+            name: name.to_string(),
+            texts,
+        });
+    }
+    Ok(NodesObs {
+        observable,
+        entries: parsed,
+        reason: reason_of(value),
+    })
 }
 
 fn stream_mismatch(
@@ -260,59 +775,6 @@ fn stream_mismatch(
         expected
             .and_then(|want| compare_bytes(want.text.as_bytes(), &observed, want.compare, name)),
     )
-}
-
-fn judge_exit(outcome: &serde_json::Value, oracle: &ResolvedOracle) -> Verdict {
-    let Some(observed) = outcome["code"].as_i64().and_then(|v| i32::try_from(v).ok()) else {
-        return Verdict::error("gen1 worker reported an invalid Windows exit code");
-    };
-    let mut mismatches = Vec::new();
-    let trap = numeric_trap(outcome, observed);
-    if let Some((code, message)) = trap {
-        mismatches.extend(diagnostic_mismatches(
-            Stage::Run,
-            code,
-            message,
-            &oracle.completion,
-        ));
-    } else if let Completion::Error { stage, .. } = &oracle.completion {
-        mismatches.push(Mismatch {
-            observation: "completion".into(),
-            kind: "stage",
-            expected: format!("{} error", stage.as_str()),
-            actual: format!("PE exited {observed}"),
-            first_diff: None,
-        });
-    } else if oracle.exit.is_none() && oracle.stdout.is_none() && oracle.stderr.is_none() {
-        return Verdict::error("gen1 check has no exit or stream oracle");
-    }
-    if let Some(want) = oracle.exit {
-        if observed != want {
-            mismatches.push(Mismatch {
-                observation: "exit".into(),
-                kind: "text",
-                expected: want.to_string(),
-                actual: observed.to_string(),
-                first_diff: None,
-            });
-        }
-    }
-    for (name, want) in [("stdout", &oracle.stdout), ("stderr", &oracle.stderr)] {
-        // When the entire PE stderr is the authenticated trap record, the
-        // guest stderr observation is empty. Keep the record in the raw
-        // worker artifact, and compare it via the completion oracle above.
-        if name == "stderr" && trap.is_some() {
-            if let Some(want) = want {
-                mismatches.extend(compare_bytes(want.text.as_bytes(), &[], want.compare, name));
-            }
-            continue;
-        }
-        match stream_mismatch(outcome, name, want.as_ref()) {
-            Ok(mismatch) => mismatches.extend(mismatch),
-            Err(error) => return Verdict::error(error),
-        }
-    }
-    verdict_for(mismatches)
 }
 
 fn numeric_trap(outcome: &serde_json::Value, exit: i32) -> Option<(&'static str, &'static str)> {
@@ -344,53 +806,22 @@ fn numeric_trap(outcome: &serde_json::Value, exit: i32) -> Option<(&'static str,
     }
     let stderr = outcome["stderr"].as_array()?;
     [
+        // PLAN-1141: the collections runtime's list-index reason (21) is the
+        // AV `av.trap.list-index` trap (PLAN-822/1082). Other numeric reasons
+        // are resource/admit/cancel infrastructure and stay unclassified — a
+        // trap we cannot name must never be silently accepted.
+        ("av.trap.list-index", "MN-COLL-TRAP code=21"),
         ("av.trap.int-overflow", "MN-COLL-TRAP code=30"),
         ("av.trap.div-by-zero", "MN-COLL-TRAP code=31"),
     ]
     .into_iter()
     .find(|(_, message)| {
         stderr.len() == message.len() + 1
-            && stderr
-                .iter()
-                .map(serde_json::Value::as_u64)
-                .eq(message
-                    .bytes()
-                    .chain([b'\n'])
-                    .map(|byte| Some(u64::from(byte))))
+            && stderr.iter().map(serde_json::Value::as_u64).eq(message
+                .bytes()
+                .chain([b'\n'])
+                .map(|byte| Some(u64::from(byte))))
     })
-}
-
-fn judge_refusal(head: &str, completion: &Completion) -> Verdict {
-    if matches!(completion, Completion::Success) {
-        return Verdict::fail(vec![Mismatch {
-            observation: "completion".into(),
-            kind: "stage",
-            expected: "successful PE execution".into(),
-            actual: head.into(),
-            first_diff: None,
-        }]);
-    };
-    let actual = head
-        .strip_prefix("ERROR ")
-        .and_then(|rest| rest.split_whitespace().next());
-    let Some(actual) = actual else {
-        return Verdict::error(format!("gen1 returned no compiler diagnostic: {head}"));
-    };
-    let actual_stage = if matches!(actual, "source.syntax" | "source.utf8") {
-        Stage::Parse
-    } else if actual.starts_with("bind.") {
-        Stage::Resolve
-    } else if actual.starts_with("type.") {
-        Stage::Typecheck
-    } else if actual.starts_with("hir.") || actual.starts_with("mir.") {
-        if actual.ends_with("unsupported") || actual.ends_with("profile") {
-            return Verdict::error(format!("gen1 reported a compiler coverage gap: {head}"));
-        }
-        Stage::Verify
-    } else {
-        return Verdict::error(format!("gen1 returned an unclassified refusal: {head}"));
-    };
-    verdict_for(diagnostic_mismatches(actual_stage, actual, head, completion))
 }
 
 fn diagnostic_mismatches(
@@ -448,6 +879,496 @@ fn verdict_for(mismatches: Vec<Mismatch>) -> Verdict {
     }
 }
 
+/// Judge a successful chain run: the exit/stream/diagnostic faces plus every
+/// declared staged observation. A declared but unproduced observation is a
+/// `GapNote`; a produced observation that contradicts the oracle is a real
+/// `Mismatch` (a contradiction always wins over a gap).
+fn judge_ran(
+    outcome: &serde_json::Value,
+    oracle: &ResolvedOracle,
+    faces: &[Face],
+    option_gap: Option<&GapNote>,
+) -> Result<Gen1Run, String> {
+    let Some(observed) = outcome["code"].as_i64().and_then(|v| i32::try_from(v).ok()) else {
+        return Ok(Gen1Run {
+            verdict: Verdict::error("gen1 worker reported an invalid Windows exit code"),
+            phase: Some("run"),
+            code: Some("gen1.exit-code".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        });
+    };
+    let observations = Observations::parse(outcome, faces)?;
+    let mut mismatches = Vec::new();
+    let mut gap: Option<GapNote> = None;
+    let trap = numeric_trap(outcome, observed);
+    if let Some((code, message)) = trap {
+        mismatches.extend(diagnostic_mismatches(
+            Stage::Run,
+            code,
+            message,
+            &oracle.completion,
+        ));
+    } else if let Completion::Error { stage, .. } = &oracle.completion {
+        mismatches.push(Mismatch {
+            observation: "completion".into(),
+            kind: "stage",
+            expected: format!("{} error", stage.as_str()),
+            actual: format!("PE exited {observed}"),
+            first_diff: None,
+        });
+    }
+    let has_oracle = oracle.exit.is_some()
+        || oracle.stdout.is_some()
+        || oracle.stderr.is_some()
+        || oracle.av_channel.is_some()
+        || oracle.result.is_some()
+        || !oracle.artifacts.is_empty()
+        || oracle.trace.is_some()
+        || oracle.nodes.is_some()
+        || matches!(oracle.completion, Completion::Error { .. });
+    if !has_oracle {
+        return Err("gen1 check has no oracle face".to_string());
+    }
+    if let Some(want) = oracle.exit {
+        if observed != want {
+            mismatches.push(Mismatch {
+                observation: "exit".into(),
+                kind: "text",
+                expected: want.to_string(),
+                actual: observed.to_string(),
+                first_diff: None,
+            });
+        }
+    }
+    for (name, want) in [("stdout", &oracle.stdout), ("stderr", &oracle.stderr)] {
+        // When the entire PE stderr is the authenticated trap record, the
+        // guest stderr observation is empty. Keep the record in the raw
+        // worker artifact, and compare it via the completion oracle above.
+        if name == "stderr" && trap.is_some() {
+            if let Some(want) = want {
+                mismatches.extend(compare_bytes(want.text.as_bytes(), &[], want.compare, name));
+            }
+            continue;
+        }
+        match stream_mismatch(outcome, name, want.as_ref()) {
+            Ok(mismatch) => mismatches.extend(mismatch),
+            Err(error) => return Err(error),
+        }
+    }
+    if let Some(channel) = &observations.channel {
+        if let Some(note) = judge_channel(channel, oracle, observed, &mut mismatches) {
+            gap = Some(note);
+        }
+    }
+    if observations.result.is_some() {
+        if let Some(note) = judge_result(
+            observations.result.as_ref().unwrap(),
+            oracle,
+            &mut mismatches,
+        ) {
+            gap = Some(note);
+        }
+    }
+    if let Some(artifacts) = &observations.artifacts {
+        if let Some(note) = judge_artifacts(artifacts, oracle, &mut mismatches) {
+            gap = Some(note);
+        }
+    }
+    if let Some(trace) = &observations.trace {
+        if let Some(note) = judge_trace(trace, oracle, &mut mismatches) {
+            gap = Some(note);
+        }
+    }
+    if let Some(nodes) = &observations.nodes {
+        if let Some(note) = judge_nodes(nodes, oracle, &mut mismatches) {
+            gap = Some(note);
+        }
+    }
+    if gap.is_none() && mismatches.is_empty() {
+        // A declared AV-only option face stays unproduced even on a clean
+        // chain run: the row cannot be reported as PASS.
+        gap = option_gap.cloned();
+    }
+    let verdict = if !mismatches.is_empty() {
+        Verdict::fail(mismatches)
+    } else if let Some(note) = &gap {
+        Verdict::error(format!(
+            "gen1 named gap {} ({}): {}",
+            note.family, note.code, note.detail
+        ))
+    } else {
+        Verdict::pass()
+    };
+    Ok(Gen1Run {
+        verdict,
+        phase: Some("run"),
+        code: None,
+        gap,
+        channel: observations.channel.map(|channel| channel.kind),
+        evidence: Some(outcome["evidence"].clone()),
+    })
+}
+
+/// PLAN-862 + PLAN-1141: the result-channel oracle. The entry channel is a
+/// real signature observation; a unit success has no i32 payload, and the
+/// native program lane's consumer mapping carries unit as exit 0. A text or
+/// object channel has no native program-lane form (declared gap).
+fn judge_channel(
+    observed: &ChannelObs,
+    oracle: &ResolvedOracle,
+    exit: i32,
+    mismatches: &mut Vec<Mismatch>,
+) -> Option<GapNote> {
+    let want = oracle.av_channel.as_deref()?;
+    if observed.kind != want {
+        mismatches.push(Mismatch {
+            observation: "av_channel".into(),
+            kind: "channel".into(),
+            expected: want.to_string(),
+            actual: observed.kind.clone(),
+            first_diff: None,
+        });
+        return None;
+    }
+    if !observed.observable {
+        return Some(GapNote {
+            family: "channel",
+            code: format!("gen1.channel.{}", observed.kind),
+            owner: "PLAN-1142",
+            detail: observed.detail.clone(),
+        });
+    }
+    match want {
+        "unit" => {
+            if observed.payload.is_some() {
+                mismatches.push(Mismatch {
+                    observation: "av_channel".into(),
+                    kind: "payload".into(),
+                    expected: "no i32 payload on the unit channel".into(),
+                    actual: format!("{:?}", observed.payload),
+                    first_diff: None,
+                });
+            }
+            // The native program lane's consumer mapping: a unit program's PE
+            // exit is 0 (the value cannot be mistaken for an int result
+            // because the channel name is judged above).
+            if exit != 0 {
+                mismatches.push(Mismatch {
+                    observation: "exit".into(),
+                    kind: "unit-mapping".into(),
+                    expected: "0 (unit channel consumer mapping)".into(),
+                    actual: exit.to_string(),
+                    first_diff: None,
+                });
+            }
+        }
+        "value" => {
+            if observed.payload.is_none() {
+                mismatches.push(Mismatch {
+                    observation: "av_channel".into(),
+                    kind: "payload".into(),
+                    expected: "an i32 payload on the value channel".into(),
+                    actual: "none".into(),
+                    first_diff: None,
+                });
+            } else if observed.payload != Some(i64::from(exit)) {
+                mismatches.push(Mismatch {
+                    observation: "av_channel".into(),
+                    kind: "payload".into(),
+                    expected: format!("the real PE exit {exit}"),
+                    actual: format!("{:?}", observed.payload),
+                    first_diff: None,
+                });
+            }
+        }
+        _ => {}
+    }
+    None
+}
+
+fn judge_result(
+    observed: &ResultObs,
+    oracle: &ResolvedOracle,
+    mismatches: &mut Vec<Mismatch>,
+) -> Option<GapNote> {
+    let want = oracle.result.as_ref()?;
+    if !observed.observable {
+        return Some(GapNote {
+            family: "result",
+            code: "gen1.result".into(),
+            owner: "PLAN-1142",
+            detail: observed.reason.clone(),
+        });
+    }
+    let actual = observed.text.as_deref();
+    if actual != Some(want.text.as_str()) {
+        mismatches.push(Mismatch {
+            observation: "result".into(),
+            kind: "text".into(),
+            expected: want.text.clone(),
+            actual: actual.unwrap_or("<missing>").to_string(),
+            first_diff: None,
+        });
+    }
+    None
+}
+
+fn judge_artifacts(
+    observed: &ArtifactsObs,
+    oracle: &ResolvedOracle,
+    mismatches: &mut Vec<Mismatch>,
+) -> Option<GapNote> {
+    if oracle.artifacts.is_empty() {
+        return None;
+    }
+    if !observed.observable {
+        return Some(GapNote {
+            family: "artifacts",
+            code: "gen1.artifacts".into(),
+            owner: "PLAN-1142",
+            detail: observed.reason.clone(),
+        });
+    }
+    for want in &oracle.artifacts {
+        match observed
+            .entries
+            .iter()
+            .find(|entry| entry.path == want.path)
+        {
+            None => mismatches.push(Mismatch {
+                observation: format!("artifact {}", want.path),
+                kind: "missing".into(),
+                expected: format!("{} bytes", want.bytes.len()),
+                actual: "<not produced>".into(),
+                first_diff: None,
+            }),
+            Some(entry) => {
+                if let Some(mismatch) =
+                    compare_bytes(&want.bytes, &entry.bytes, want.compare, &want.path)
+                {
+                    mismatches.push(mismatch);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn judge_trace(
+    observed: &TraceObs,
+    oracle: &ResolvedOracle,
+    mismatches: &mut Vec<Mismatch>,
+) -> Option<GapNote> {
+    let want = oracle.trace.as_ref()?;
+    if !observed.observable {
+        return Some(GapNote {
+            family: "trace",
+            code: "gen1.trace".into(),
+            owner: "PLAN-1142",
+            detail: observed.reason.clone(),
+        });
+    }
+    let actual = observed.events.concat();
+    if let Some(mismatch) = compare_bytes(
+        want.text.as_bytes(),
+        actual.as_bytes(),
+        want.compare,
+        "trace",
+    ) {
+        mismatches.push(mismatch);
+    }
+    None
+}
+
+fn judge_nodes(
+    observed: &NodesObs,
+    oracle: &ResolvedOracle,
+    mismatches: &mut Vec<Mismatch>,
+) -> Option<GapNote> {
+    let want_nodes = oracle.nodes.as_ref()?;
+    if !observed.observable {
+        return Some(GapNote {
+            family: "nodes",
+            code: "gen1.nodes".into(),
+            owner: "PLAN-1142",
+            detail: observed.reason.clone(),
+        });
+    }
+    for (want_name, want_texts) in want_nodes {
+        let actual = observed
+            .entries
+            .iter()
+            .find(|entry| &entry.name == want_name)
+            .map(|entry| entry.texts.clone());
+        match actual {
+            Some(actual) if &actual == want_texts => {}
+            other => mismatches.push(Mismatch {
+                observation: "nodes".into(),
+                kind: "texts".into(),
+                expected: format!("{want_name}: {want_texts:?}"),
+                actual: format!(
+                    "{want_name}: {:?}",
+                    other.unwrap_or_else(|| vec!["<missing>".to_string()])
+                ),
+                first_diff: None,
+            }),
+        }
+    }
+    None
+}
+
+/// Judge a compiler refusal. For an ERROR oracle the declared stage/code/
+/// message is compared exactly (a known refusal is a legitimate expectation).
+/// For a SUCCESS oracle a refusal is the row's first production limit: it is
+/// recorded as a named gap, never as a generic adapter error.
+fn judge_refusal_row(
+    head: &str,
+    completion: &Completion,
+    option_gap: Option<&GapNote>,
+) -> Result<Gen1Run, String> {
+    let Some(code) = refusal_code(head) else {
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!("gen1 returned no compiler diagnostic: {head}")),
+            phase: Some("compile"),
+            code: Some("gen1.refusal".into()),
+            gap: None,
+            channel: None,
+            evidence: None,
+        });
+    };
+    let pending = pending_family(head);
+    if matches!(completion, Completion::Success) {
+        // The compiler's refusal is the earlier, more specific gap; a declared
+        // option face remains recorded in the row detail when it is the only
+        // unproduced face.
+        let gap = gap_note(code, head, pending);
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 named gap {} ({}): {}",
+                gap.family, gap.code, gap.detail
+            )),
+            phase: Some(gap.family),
+            code: Some(code.to_string()),
+            gap: Some(gap),
+            channel: None,
+            evidence: None,
+        });
+    }
+    let Some(stage) = stage_for_code(code) else {
+        // A refusal code without a declared Stage (the AAC instance solver and
+        // the pending-work gate report their own families) is still a NAMED
+        // coverage gap: the row never reached the behavior it checks. It is
+        // owned by the compiler implementation, never an unowned adapter
+        // error.
+        let gap = gap_note(code, head, pending);
+        return Ok(Gen1Run {
+            verdict: Verdict::error(format!(
+                "gen1 named gap {} ({}): {}",
+                gap.family, gap.code, gap.detail
+            )),
+            phase: Some(gap.family),
+            code: Some(code.to_string()),
+            gap: Some(gap),
+            channel: None,
+            evidence: None,
+        });
+    };
+    let mismatches = diagnostic_mismatches(stage, code, head.trim_end(), completion);
+    Ok(Gen1Run {
+        verdict: verdict_for(mismatches),
+        phase: Some(code_phase(code)),
+        code: Some(code.to_string()),
+        gap: None,
+        channel: None,
+        evidence: None,
+    })
+}
+
+/// The diagnostic code a refusal reports: the token after `ERROR `, or the
+/// first token of the report (the whole-subject compiler reports
+/// `aac.pending-work/1` without an `ERROR ` prefix).
+fn refusal_code(head: &str) -> Option<&str> {
+    let rest = head.strip_prefix("ERROR ").unwrap_or(head);
+    rest.split_whitespace()
+        .next()
+        .filter(|code| !code.is_empty())
+}
+
+/// The pending-work kind (`PENDING <n> ...`) of an `aac.pending-work/1`
+/// refusal, named after the four frozen families in the AAC semantics.
+fn pending_family(head: &str) -> Option<&'static str> {
+    let kind = head
+        .lines()
+        .find_map(|line| line.strip_prefix("PENDING "))?
+        .split_whitespace()
+        .next()?;
+    match kind {
+        "1" => Some("pending-work/templates"),
+        "2" => Some("pending-work/compile-time"),
+        "3" => Some("pending-work/effects"),
+        "4" => Some("pending-work/foreign"),
+        _ => Some("pending-work/unknown"),
+    }
+}
+
+/// The build phase a diagnostic code belongs to (row-ledger `phase`).
+fn code_phase(code: &str) -> &'static str {
+    if code.starts_with("source.") {
+        "parse"
+    } else if code.starts_with("bind.") {
+        "resolve"
+    } else if code.starts_with("type.") {
+        "typecheck"
+    } else if code.starts_with("hir.") {
+        "hir"
+    } else if code.starts_with("mir.") {
+        "mir"
+    } else if code.starts_with("aac.pending-work") {
+        "pending-work"
+    } else if code.starts_with("resource.") {
+        "resource"
+    } else {
+        "compile"
+    }
+}
+
+/// The declared diagnostic Stage a code maps to for an ERROR-oracle
+/// comparison (the same mapping as the original judge_refusal).
+fn stage_for_code(code: &str) -> Option<Stage> {
+    match code {
+        "source.syntax" | "source.utf8" => Some(Stage::Parse),
+        code if code.starts_with("bind.") => Some(Stage::Resolve),
+        code if code.starts_with("type.") => Some(Stage::Typecheck),
+        code if code.starts_with("hir.") || code.starts_with("mir.") => Some(Stage::Verify),
+        _ => None,
+    }
+}
+
+/// The named production gap of a refusal on a SUCCESS oracle. Owner is the
+/// plan that must close the capability (1142 for compiler/observation gaps;
+/// 1068 keeps its own provider and M2 lanes).
+fn gap_note(code: &str, head: &str, pending: Option<&'static str>) -> GapNote {
+    let family = pending.unwrap_or_else(|| match code {
+        "hir.unsupported" => "hir",
+        code if code.starts_with("mir.") => "mir",
+        code if code.starts_with("instance.") => "instances",
+        code if code.starts_with("source.") => "parse",
+        code if code.starts_with("bind.") => "resolve",
+        code if code.starts_with("type.") => "typecheck",
+        code if code.starts_with("resource.") => "resource",
+        "aac.pending-work/1" => "pending-work",
+        _ => "compile",
+    });
+    GapNote {
+        family,
+        code: code.to_string(),
+        owner: "PLAN-1142",
+        detail: head.trim_end().to_string(),
+    }
+}
+
 /// Resolve the digest-pinned worker from the preparation directory and
 /// verify it against `tools.manifest` (the parent-side fake-worker
 /// control). `AC_GEN1_WORKER` remains the prepare/locate-time aid only.
@@ -476,191 +1397,28 @@ fn pinned_worker(prep: &Path) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{judge_exit, judge_refusal, pinned_worker, stream_mismatch};
+    use super::super::ac_av::AV_LANGUAGE_SOURCE_RECIPE;
+    use super::*;
     use auto_test_case::contract::{Compare, Completion, Stage, StreamExpect};
-    use auto_test_case::ir::ResolvedOracle;
+    use auto_test_case::ir::{ResolvedArtifact, ResolvedOracle};
     use auto_test_case::report::Status;
     use serde_json::json;
 
-    #[test]
-    #[ignore = "manual canonical CL replay with the pinned Gen1 compiler"]
-    fn gen1_cl_matrix_replay() {
-        use super::super::ac_av::{AV_LANGUAGE_SOURCE_RECIPE, AV_RECIPE};
-        use auto_test_case::admission::Limits;
-        use auto_test_case::contract::{EntryMode, Syntax};
-        use auto_test_case::ir::{resolve_case, resolve_oracle};
-        use auto_test_case::{discovery, suite};
-        use std::{collections::BTreeMap, path::PathBuf};
-
-        let started = std::time::Instant::now();
-        let suite_path = std::env::var_os("AAC1054_CL_SUITE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                    .join("../auto-lang/test/cases/language.suite.ad")
-            });
-        assert!(
-            suite_path.is_absolute(),
-            "AAC1054_CL_SUITE must be absolute"
-        );
-        let output = PathBuf::from(std::env::var_os("AAC1054_CL_OUT").expect("set AAC1054_CL_OUT"));
-        assert!(output.is_absolute(), "AAC1054_CL_OUT must be absolute");
-        let matrix_dir = tempfile::Builder::new()
-            .prefix("matrix-")
-            .tempdir_in(output)
-            .unwrap();
-        let limits = Limits::defaults();
-        let suite =
-            discovery::load_suite(&suite_path, &limits).expect("load canonical language suite");
-        for error in &suite.errors {
-            eprintln!("canonical CL discovery error {error}");
+    fn oracle() -> ResolvedOracle {
+        ResolvedOracle {
+            completion: Completion::Success,
+            result: None,
+            stdout: None,
+            stderr: None,
+            artifacts: Vec::new(),
+            exit: None,
+            perf: None,
+            probe: None,
+            av_channel: None,
+            trace: None,
+            nodes: None,
+            oracle_sha256: String::new(),
         }
-        eprintln!(
-            "gen1 CL suite file sha256={} files={}",
-            suite.suite_sha256,
-            suite.cases.len()
-        );
-        let mut counts = BTreeMap::<&str, usize>::new();
-        for file in &suite.cases {
-            for spec in &file.specs {
-                let checks: Vec<_> = spec
-                    .checks
-                    .iter()
-                    .map(|check| suite::apply_defaults(check, &suite.suite.defaults).0)
-                    .filter(|check| {
-                        matches!(
-                            check.options.probe_recipe.as_deref(),
-                            Some(AV_LANGUAGE_SOURCE_RECIPE | AV_RECIPE)
-                        )
-                    })
-                    .collect();
-                if checks.is_empty() {
-                    *counts.entry("no_paired_av_check").or_default() += 1;
-                    let row = json!({
-                        "case": spec.id,
-                        "case_file_sha256": file.sha256,
-                        "status": "no_paired_av_check",
-                    });
-                    eprintln!("gen1_cl_row {row}");
-                    continue;
-                }
-                let resolved = resolve_case(spec.clone(), &file.doc, &suite.fixture_base, &limits);
-                for mut check in checks {
-                    let mut row = json!({
-                        "case": spec.id,
-                        "case_file_sha256": file.sha256,
-                        "oracle_check": check.id,
-                    });
-                    let status = (|| {
-                        if let Some(skip) = spec.status_skip.as_ref().or(check.skip.as_ref()) {
-                            row["detail"] =
-                                json!(format!("{} (issue {})", skip.reason, skip.issue));
-                            return "declared_skip";
-                        }
-                        let case = match &resolved {
-                            Ok(case) => case,
-                            Err(error) => {
-                                row["detail"] = json!(error.to_string());
-                                return "source_resolution_error";
-                            }
-                        };
-                        row["source_sha256"] = json!(case.source_sha256);
-                        row["source_files"] = json!(case.files.len());
-                        let oracle =
-                            match resolve_oracle(&spec.id, &check, &suite.fixture_base, &limits) {
-                                Ok(oracle) => oracle,
-                                Err(error) => {
-                                    row["detail"] = json!(error.to_string());
-                                    return "oracle_resolution_error";
-                                }
-                            };
-                        row["oracle_sha256"] = json!(oracle.oracle_sha256);
-                        if case.spec.entry == EntryMode::Module
-                            || case.spec.source.syntax != Syntax::Auto
-                            || check
-                                .options
-                                .probe_av
-                                .as_ref()
-                                .is_some_and(|av| av.entry != "d_main")
-                        {
-                            return "unsupported_entry";
-                        }
-                        if check.product_from.is_some()
-                            || check.options.probe_av.as_ref().is_some_and(|av| {
-                                av.session.is_some()
-                                    || av.foreign.is_some()
-                                    || av.error_kind.is_some()
-                                    || av.error_span.is_some()
-                            })
-                        {
-                            row["detail"] =
-                                json!("Gen1 cannot reproduce the AV invocation or observation");
-                            return "unsupported_av_options";
-                        }
-                        let scratch = tempfile::Builder::new()
-                            .prefix("case-")
-                            .tempdir_in(matrix_dir.path())
-                            .expect("create CL case output directory");
-                        let artifacts = scratch.path().join("observations");
-                        check.options.probe_recipe = Some(super::GEN1_RECIPE.into());
-                        let result = super::run_check(
-                            case,
-                            &check,
-                            &oracle,
-                            &scratch.path().join("project"),
-                            &artifacts,
-                            scratch.path(),
-                        );
-                        if let Ok(bytes) = std::fs::read(artifacts.join("gen1-response.json")) {
-                            if let Ok(response) =
-                                serde_json::from_slice::<serde_json::Value>(&bytes)
-                            {
-                                row["outcome"] = response["outcome"].clone();
-                            }
-                        }
-                        match result {
-                            Ok(verdict) => {
-                                if let Some(detail) = verdict.detail {
-                                    row["detail"] = json!(detail);
-                                }
-                                if !verdict.mismatches.is_empty() {
-                                    row["mismatches"] = json!(verdict
-                                        .mismatches
-                                        .iter()
-                                        .map(ToString::to_string)
-                                        .collect::<Vec<_>>());
-                                }
-                                verdict.status.as_str()
-                            }
-                            Err(error) => {
-                                row["detail"] = json!(error);
-                                "adapter_error"
-                            }
-                        }
-                    })();
-                    *counts.entry(status).or_default() += 1;
-                    row["status"] = json!(status);
-                    eprintln!("gen1_cl_row {row}");
-                }
-            }
-        }
-        eprintln!(
-            "gen1 CL AV-oracle matrix: {counts:?} wall={:?}",
-            started.elapsed()
-        );
-        let matched = counts.get("PASS").copied().unwrap_or(0);
-        let failures: usize = counts
-            .iter()
-            .filter(|(status, _)| {
-                !matches!(**status, "PASS" | "declared_skip" | "no_paired_av_check")
-            })
-            .map(|(_, count)| count)
-            .sum();
-        assert!(
-            suite.errors.is_empty() && matched > 0 && failures == 0,
-            "Gen1 must satisfy all selected canonical AV checks: discovery_errors={} {counts:?}",
-            suite.errors.len()
-        );
     }
 
     #[test]
@@ -692,49 +1450,284 @@ mod tests {
             code: Some("type.condition".into()),
             message: None,
         };
+        let run = judge_refusal_row("ERROR type.condition 0 40..50", &oracle, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass);
+        assert!(run.gap.is_none());
+        let wrong_stage = judge_refusal_row("ERROR source.syntax 0 40..50", &oracle, None).unwrap();
+        assert_eq!(wrong_stage.verdict.status, Status::Fail);
         assert_eq!(
-            judge_refusal("ERROR type.condition 0 40..50", &oracle).status,
+            wrong_stage.verdict.mismatches[0].observation,
+            "completion.stage"
+        );
+        let wrong_code = judge_refusal_row("ERROR type.argument 0 40..50", &oracle, None).unwrap();
+        assert_eq!(wrong_code.verdict.status, Status::Fail);
+        assert_eq!(
+            wrong_code.verdict.mismatches[0].observation,
+            "completion.code"
+        );
+        // A code without a declared Stage is a NAMED resource/coverage gap,
+        // not an unowned adapter error.
+        let resource = judge_refusal_row("ERROR resource.source", &oracle, None).unwrap();
+        assert_eq!(resource.verdict.status, Status::Error);
+        assert_eq!(resource.gap.as_ref().unwrap().family, "resource");
+    }
+
+    #[test]
+    fn a_success_oracle_turns_a_refusal_into_a_named_gap() {
+        let run =
+            judge_refusal_row("ERROR bind.unresolved 0 1..5", &Completion::Success, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        let gap = run.gap.expect("a named gap");
+        assert_eq!(gap.family, "resolve");
+        assert_eq!(gap.code, "bind.unresolved");
+        assert_eq!(gap.owner, "PLAN-1142");
+        assert_eq!(run.phase, Some("resolve"));
+
+        let pending = judge_refusal_row(
+            "aac.pending-work/1\nPENDING 3 26 0 149..154",
+            &Completion::Success,
+            None,
+        )
+        .unwrap();
+        let gap = pending.gap.expect("a named pending-work gap");
+        assert_eq!(gap.family, "pending-work/effects");
+        assert_eq!(gap.code, "aac.pending-work/1");
+    }
+
+    #[test]
+    fn judges_a_unit_channel_beside_a_nonempty_stdout() {
+        let mut oracle = oracle();
+        oracle.av_channel = Some("unit".into());
+        oracle.stdout = Some(StreamExpect {
+            text: "hi\n".into(),
+            compare: Compare::Bytes,
+        });
+        let observed = json!({
+            "kind": "exit", "code": 0,
+            "stdout": [104, 105, 10], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "unit", "observable": true, "payload": null, "detail": "unit"},
+        });
+        let run = judge_ran(&observed, &oracle, &[Face::Channel], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert_eq!(run.channel.as_deref(), Some("unit"));
+        // The unit consumer mapping is exit 0: a non-zero exit contradicts it.
+        let mut wrong = observed.clone();
+        wrong["code"] = json!(3);
+        let run = judge_ran(&wrong, &oracle, &[Face::Channel], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert!(run
+            .verdict
+            .mismatches
+            .iter()
+            .any(|m| m.kind == "unit-mapping"));
+        // A unit channel carrying an int payload contradicts the channel.
+        let mut payload = observed;
+        payload["channel"]["payload"] = json!(0);
+        let run = judge_ran(&payload, &oracle, &[Face::Channel], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+    }
+
+    #[test]
+    fn separates_a_unit_channel_from_an_int_zero() {
+        let mut oracle = oracle();
+        oracle.av_channel = Some("unit".into());
+        let value = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "value", "observable": true, "payload": 0, "detail": "value"},
+        });
+        let run = judge_ran(&value, &oracle, &[Face::Channel], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert_eq!(run.verdict.mismatches[0].observation, "av_channel");
+
+        let mut value_oracle = oracle.clone();
+        value_oracle.av_channel = Some("value".into());
+        value_oracle.exit = Some(0);
+        assert_eq!(
+            judge_ran(&value, &value_oracle, &[Face::Channel], None)
+                .unwrap()
+                .verdict
+                .status,
             Status::Pass
-        );
-        let wrong_stage = judge_refusal("ERROR source.syntax 0 40..50", &oracle);
-        assert_eq!(wrong_stage.status, Status::Fail);
-        assert_eq!(wrong_stage.mismatches[0].observation, "completion.stage");
-        let wrong_code = judge_refusal("ERROR type.argument 0 40..50", &oracle);
-        assert_eq!(wrong_code.status, Status::Fail);
-        assert_eq!(wrong_code.mismatches[0].observation, "completion.code");
-        assert_eq!(
-            judge_refusal("ERROR hir.unsupported 0 40..50", &oracle).status,
-            Status::Error
-        );
-        assert_eq!(
-            judge_refusal("ERROR resource.source", &oracle).status,
-            Status::Error
         );
     }
 
     #[test]
+    fn names_an_unproduced_text_result_as_a_gap_and_fails_a_wrong_one() {
+        let mut oracle = oracle();
+        oracle.av_channel = Some("text".into());
+        oracle.result = Some(auto_test_case::contract::ResultExpect {
+            format: "legacy-display".into(),
+            text: "hello".into(),
+        });
+        let unobservable = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "text", "observable": false, "payload": null, "detail": "no text channel"},
+            "result": {"observable": false, "text": null, "reason": "no text channel"},
+        });
+        let run = judge_ran(&unobservable, &oracle, &[Face::Channel, Face::Result], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        assert_eq!(run.gap.as_ref().unwrap().family, "result");
+        assert_eq!(run.gap.as_ref().unwrap().owner, "PLAN-1142");
+
+        // A substituted worker that reports observable text must be judged on
+        // its content: a wrong value is a real FAIL, not a gap.
+        let mut wrong = unobservable;
+        wrong["channel"] =
+            json!({"kind": "text", "observable": true, "payload": null, "detail": "text"});
+        wrong["result"] = json!({"observable": true, "text": "bye", "reason": ""});
+        let run = judge_ran(&wrong, &oracle, &[Face::Channel, Face::Result], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert_eq!(run.verdict.mismatches[0].observation, "result");
+
+        let mut right = wrong;
+        right["result"] = json!({"observable": true, "text": "hello", "reason": ""});
+        assert_eq!(
+            judge_ran(&right, &oracle, &[Face::Channel, Face::Result], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
+    }
+
+    #[test]
+    fn requires_every_declared_artifact_and_rejects_wrong_bytes() {
+        let mut oracle = oracle();
+        oracle.artifacts = vec![ResolvedArtifact {
+            path: "main.rs".into(),
+            file: None,
+            origin: None,
+            compare: Compare::Bytes,
+            bytes: b"fn main() {}\n".to_vec(),
+            sha256: String::new(),
+        }];
+        let good = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "artifacts": {"observable": true, "entries": [{"path": "main.rs", "bytes": b"fn main() {}\n"}], "reason": ""},
+        });
+        assert_eq!(
+            judge_ran(&good, &oracle, &[Face::Artifacts], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
+        let missing = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "artifacts": {"observable": true, "entries": [], "reason": ""},
+        });
+        let run = judge_ran(&missing, &oracle, &[Face::Artifacts], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert_eq!(run.verdict.mismatches[0].kind, "missing");
+        let mut wrong = good;
+        wrong["artifacts"]["entries"][0]["bytes"] = json!(b"fn other() {}\n");
+        assert_eq!(
+            judge_ran(&wrong, &oracle, &[Face::Artifacts], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
+        // A lane that declares the face unobservable is a named gap.
+        let unobservable = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "artifacts": {"observable": false, "entries": [], "reason": "no artifact channel"},
+        });
+        let run = judge_ran(&unobservable, &oracle, &[Face::Artifacts], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        assert_eq!(run.gap.as_ref().unwrap().family, "artifacts");
+    }
+
+    #[test]
+    fn judges_trace_and_node_faces_and_rejects_mismatches() {
+        let mut oracle = oracle();
+        oracle.trace = Some(StreamExpect {
+            text: "ab".into(),
+            compare: Compare::Bytes,
+        });
+        oracle.nodes = Some(vec![("Hello".into(), vec!["你好".into()])]);
+        let good = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "trace": {"observable": true, "events": ["a", "b"], "reason": ""},
+            "nodes": {"observable": true, "entries": [{"name": "Hello", "texts": ["你好"]}], "reason": ""},
+        });
+        assert_eq!(
+            judge_ran(&good, &oracle, &[Face::Trace, Face::Nodes], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
+        let mut wrong = good.clone();
+        wrong["trace"]["events"] = json!(["a", "c"]);
+        wrong["nodes"]["entries"][0]["texts"] = json!(["hi"]);
+        let run = judge_ran(&wrong, &oracle, &[Face::Trace, Face::Nodes], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert!(run
+            .verdict
+            .mismatches
+            .iter()
+            .any(|m| m.observation == "trace"));
+        assert!(run
+            .verdict
+            .mismatches
+            .iter()
+            .any(|m| m.observation == "nodes"));
+
+        let unobservable = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "trace": {"observable": false, "events": [], "reason": "no trace producer"},
+            "nodes": {"observable": false, "entries": [], "reason": "no node domain"},
+        });
+        let run = judge_ran(&unobservable, &oracle, &[Face::Trace, Face::Nodes], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        assert_eq!(run.gap.as_ref().unwrap().family, "nodes");
+    }
+
+    #[test]
+    fn refuses_missing_or_undeclared_observations() {
+        let mut oracle = oracle();
+        oracle.av_channel = Some("unit".into());
+        let missing = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+        });
+        let error = judge_ran(&missing, &oracle, &[Face::Channel], None)
+            .expect_err("a requested-but-absent observation is inadmissible");
+        assert!(error.contains("omitted"), "{error}");
+        // A volunteered observation the oracle never declared is inadmissible
+        // (stale/substituted worker control).
+        let mut volunteered = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "unit", "observable": true, "payload": null, "detail": "unit"},
+        });
+        volunteered["nodes"] = json!({"observable": true, "entries": [], "reason": ""});
+        let error = judge_ran(&volunteered, &oracle, &[Face::Channel], None)
+            .expect_err("an undeclared observation is inadmissible");
+        assert!(error.contains("volunteered"), "{error}");
+    }
+
+    #[test]
     fn compares_numeric_trap_reason_and_distinguishes_a_normal_exit() {
-        let mut oracle = ResolvedOracle {
-            completion: Completion::Error {
-                stage: Stage::Run,
-                code: Some("av.trap.int-overflow".into()),
-                message: None,
-            },
-            result: None,
-            stdout: None,
-            stderr: Some(StreamExpect {
-                text: String::new(),
-                compare: Compare::Bytes,
-            }),
-            artifacts: Vec::new(),
-            exit: None,
-            perf: None,
-            probe: None,
-            av_channel: None,
-            trace: None,
-            nodes: None,
-            oracle_sha256: String::new(),
+        let mut oracle = oracle();
+        oracle.completion = Completion::Error {
+            stage: Stage::Run,
+            code: Some("av.trap.int-overflow".into()),
+            message: None,
         };
+        oracle.stderr = Some(StreamExpect {
+            text: String::new(),
+            compare: Compare::Bytes,
+        });
         let overflow = json!({
             "code": 70,
             "stdout": [],
@@ -743,8 +1736,15 @@ mod tests {
         });
         let mut other = overflow.clone();
         other["stderr"] = json!(b"MN-COLL-TRAP code=31\n".as_slice());
-        let ordinary_exit = json!({"code": 70, "stdout": [], "stderr": []});
-        assert_eq!(judge_exit(&overflow, &oracle).status, Status::Pass);
+        let ordinary_exit =
+            json!({"code": 70, "stdout": [], "stderr": [], "evidence": {"runtime": "none"}});
+        assert_eq!(
+            judge_ran(&overflow, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
         let scalar_overflow = json!({
             "code": 70,
             "stdout": [],
@@ -754,39 +1754,109 @@ mod tests {
                 "scalar_trap": {"native_reason": "mn.trap.add-overflow"}
             }
         });
-        assert_eq!(judge_exit(&scalar_overflow, &oracle).status, Status::Pass);
+        assert_eq!(
+            judge_ran(&scalar_overflow, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
         let mut wrong_scalar_reason = scalar_overflow.clone();
         wrong_scalar_reason["evidence"]["scalar_trap"]["native_reason"] = json!("mn.trap.div-zero");
         assert_eq!(
-            judge_exit(&wrong_scalar_reason, &oracle).status,
+            judge_ran(&wrong_scalar_reason, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
             Status::Fail
         );
         let mut scalar_with_other_output = scalar_overflow.clone();
         scalar_with_other_output["stdout"] = json!([65]);
         assert_eq!(
-            judge_exit(&scalar_with_other_output, &oracle).status,
+            judge_ran(&scalar_with_other_output, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
             Status::Fail
         );
         assert_eq!(
-            judge_exit(&other, &oracle).mismatches[0].observation,
+            judge_ran(&other, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .mismatches[0]
+                .observation,
             "completion.code"
         );
-        assert_eq!(judge_exit(&ordinary_exit, &oracle).status, Status::Fail);
+        assert_eq!(
+            judge_ran(&ordinary_exit, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
+        let list_index = json!({
+            "code": 70,
+            "stdout": [],
+            "stderr": b"MN-COLL-TRAP code=21\n".as_slice(),
+            "evidence": {"runtime": "collections"}
+        });
+        let mut list_oracle = oracle.clone();
+        list_oracle.completion = Completion::Error {
+            stage: Stage::Run,
+            code: Some("av.trap.list-index".into()),
+            message: None,
+        };
+        assert_eq!(
+            judge_ran(&list_index, &list_oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
+        assert_eq!(
+            judge_ran(&list_index, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
         other["stderr"] = overflow["stderr"].clone();
         other["evidence"]["runtime"] = json!("none");
-        assert_eq!(judge_exit(&other, &oracle).status, Status::Fail);
+        assert_eq!(
+            judge_ran(&other, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
         let mut extra_bytes = overflow.clone();
         extra_bytes["stderr"] = json!(b"user stderr\nMN-COLL-TRAP code=30\n".as_slice());
-        assert_eq!(judge_exit(&extra_bytes, &oracle).status, Status::Fail);
-        assert_eq!(
-            judge_exit(&extra_bytes, &oracle).mismatches.last().unwrap().observation,
-            "stderr"
-        );
+        let run = judge_ran(&extra_bytes, &oracle, &[], None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert_eq!(run.verdict.mismatches.last().unwrap().observation, "stderr");
         oracle.completion = Completion::Success;
         oracle.exit = Some(70);
-        assert_eq!(judge_exit(&overflow, &oracle).status, Status::Fail);
-        assert_eq!(judge_exit(&scalar_overflow, &oracle).status, Status::Fail);
-        assert_eq!(judge_exit(&ordinary_exit, &oracle).status, Status::Pass);
+        assert_eq!(
+            judge_ran(&overflow, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
+        assert_eq!(
+            judge_ran(&scalar_overflow, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Fail
+        );
+        assert_eq!(
+            judge_ran(&ordinary_exit, &oracle, &[], None)
+                .unwrap()
+                .verdict
+                .status,
+            Status::Pass
+        );
     }
 
     fn fake_prep(worker_bytes: &[u8]) -> std::path::PathBuf {
@@ -808,6 +1878,85 @@ mod tests {
         dir
     }
 
+    fn av_spec(entry: &str) -> auto_test_case::contract::ProbeAvSpec {
+        auto_test_case::contract::ProbeAvSpec {
+            entry: entry.into(),
+            caps: Vec::new(),
+            session: None,
+            profile: None,
+            invalidation: None,
+            resource: None,
+            foreign: None,
+            error_kind: None,
+            error_span: None,
+        }
+    }
+
+    #[test]
+    fn names_every_av_option_face_the_gen1_lane_cannot_reproduce() {
+        assert!(option_gap_from(None, Some(&av_spec("d_main"))).is_none());
+        let mut foreign = av_spec("d_main");
+        foreign.foreign = Some(auto_test_case::contract::ProbeAvForeignSpec {
+            kind: "c".into(),
+            provider: "c".into(),
+        });
+        let gap = option_gap_from(None, Some(&foreign)).expect("a foreign binding gap");
+        assert_eq!(gap.code, "gen1.option.foreign");
+        assert_eq!(gap.owner, "PLAN-1142");
+        let mut classified = av_spec("d_main");
+        classified.error_kind = Some("python.5".into());
+        assert_eq!(
+            option_gap_from(None, Some(&classified)).unwrap().code,
+            "gen1.option.error-classification"
+        );
+        let mut session = av_spec("d_main");
+        session.session = Some("s1".into());
+        assert_eq!(
+            option_gap_from(None, Some(&session)).unwrap().code,
+            "gen1.option.session"
+        );
+        assert_eq!(
+            option_gap_from(Some("producer"), Some(&av_spec("d_main")))
+                .unwrap()
+                .code,
+            "gen1.option.product-from"
+        );
+        assert_eq!(
+            option_gap_from(None, Some(&av_spec("other"))).unwrap().code,
+            "gen1.entry.other"
+        );
+    }
+
+    #[test]
+    fn an_option_gap_never_lets_a_clean_run_pass_but_a_contradiction_still_fails() {
+        let mut oracle = oracle();
+        oracle.av_channel = Some("unit".into());
+        let gap = option_gap_from(
+            None,
+            Some({
+                let mut av = av_spec("d_main");
+                av.foreign = Some(auto_test_case::contract::ProbeAvForeignSpec {
+                    kind: "c".into(),
+                    provider: "c".into(),
+                });
+                av
+            })
+            .as_ref(),
+        );
+        let clean = json!({
+            "kind": "exit", "code": 0, "stdout": [], "stderr": [],
+            "evidence": {"runtime": "none"},
+            "channel": {"kind": "unit", "observable": true, "payload": null, "detail": "unit"},
+        });
+        let run = judge_ran(&clean, &oracle, &[Face::Channel], gap.as_ref()).unwrap();
+        assert_eq!(run.verdict.status, Status::Error);
+        assert_eq!(run.gap.as_ref().unwrap().family, "ffi");
+        let mut wrong = clean;
+        wrong["code"] = json!(7);
+        let run = judge_ran(&wrong, &oracle, &[Face::Channel], gap.as_ref()).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+    }
+
     #[test]
     fn pinned_worker_accepts_the_prepared_copy() {
         let dir = fake_prep(b"the real worker bytes");
@@ -827,5 +1976,313 @@ mod tests {
             "the refusal must name the digest mismatch: {err}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------------------------
+    // PLAN-1141 T-01/T-04: the canonical CL matrix replay.
+    // ------------------------------------------------------------------
+
+    fn expectation_text(completion: &Completion) -> String {
+        match completion {
+            Completion::Success => "success".into(),
+            Completion::Error { stage, code, .. } => {
+                format!("error:{}:{}", stage.as_str(), code.as_deref().unwrap_or(""))
+            }
+        }
+    }
+
+    fn manifest_sha256(prep: &Path, name: &str) -> String {
+        std::fs::read(prep.join(name))
+            .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
+            .unwrap_or_default()
+    }
+
+    fn evidence_identity(
+        outcome: &serde_json::Value,
+    ) -> std::collections::BTreeMap<String, String> {
+        let mut evidence = std::collections::BTreeMap::new();
+        for key in [
+            "source_blake3",
+            "compiler_source_blake3",
+            "compiler_blake3",
+            "bridge_blake3",
+            "abc_blake3",
+            "object_bundle_blake3",
+            "executable_blake3",
+            "link_receipt_blake3",
+            "runtime",
+        ] {
+            if let Some(value) = outcome["evidence"][key].as_str() {
+                evidence.insert(key.to_string(), value.to_string());
+            }
+        }
+        if let Some(value) = outcome["evidence"]["scalar_trap"]["native_reason"].as_str() {
+            evidence.insert("scalar_trap_native_reason".to_string(), value.to_string());
+        }
+        evidence
+    }
+
+    #[test]
+    #[ignore = "manual canonical CL replay with the pinned Gen1 compiler"]
+    fn gen1_cl_matrix_replay() {
+        use auto_test_case::admission::Limits;
+        use auto_test_case::ir::{resolve_case, resolve_oracle};
+        use auto_test_case::report::Status;
+        use auto_test_case::{discovery, suite};
+        use std::path::PathBuf;
+
+        use crate::test_cases::ac_gen1_receipt::{
+            ClReceipt, ClRow, ToolIdentity, CL_RECEIPT_SCHEMA,
+        };
+
+        let started = std::time::Instant::now();
+        let suite_path = std::env::var_os("AAC1054_CL_SUITE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("../auto-lang/test/cases/language.suite.ad")
+            });
+        assert!(
+            suite_path.is_absolute(),
+            "AAC1054_CL_SUITE must be absolute"
+        );
+        let output = PathBuf::from(std::env::var_os("AAC1054_CL_OUT").expect("set AAC1054_CL_OUT"));
+        assert!(output.is_absolute(), "AAC1054_CL_OUT must be absolute");
+        let prep = PathBuf::from(
+            std::env::var_os("AAC1053_GEN1_DIR").expect("set the prepared Gen1 directory"),
+        );
+        assert!(prep.is_absolute(), "AAC1053_GEN1_DIR must be absolute");
+        let matrix_dir = tempfile::Builder::new()
+            .prefix("matrix-")
+            .tempdir_in(&output)
+            .unwrap();
+        let limits = Limits::defaults();
+        let suite =
+            discovery::load_suite(&suite_path, &limits).expect("load canonical language suite");
+        for error in &suite.errors {
+            eprintln!("canonical CL discovery error {error}");
+        }
+        eprintln!(
+            "gen1 CL suite file sha256={} files={} cases={}",
+            suite.suite_sha256,
+            suite.cases.len(),
+            suite
+                .cases
+                .iter()
+                .map(|file| file.specs.len())
+                .sum::<usize>()
+        );
+        let mut rows: Vec<ClRow> = Vec::new();
+        for file in &suite.cases {
+            let file_name = file
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default();
+            for spec in &file.specs {
+                let checks: Vec<_> = spec
+                    .checks
+                    .iter()
+                    .map(|check| suite::apply_defaults(check, &suite.suite.defaults).0)
+                    .filter(|check| {
+                        matches!(
+                            check.options.probe_recipe.as_deref(),
+                            Some(AV_LANGUAGE_SOURCE_RECIPE) | Some(super::super::ac_av::AV_RECIPE)
+                        )
+                    })
+                    .collect();
+                let resolved = resolve_case(spec.clone(), &file.doc, &suite.fixture_base, &limits);
+                let source_sha256 = resolved
+                    .as_ref()
+                    .map(|case| case.source_sha256.clone())
+                    .unwrap_or_default();
+                if checks.is_empty() {
+                    rows.push(ClRow {
+                        case: spec.id.clone(),
+                        case_file: file_name.clone(),
+                        case_file_sha256: file.sha256.clone(),
+                        check: "none".into(),
+                        expect: "no_paired_av_check".into(),
+                        status: "no_paired_av_check".into(),
+                        owner: String::new(),
+                        phase: "skip".into(),
+                        code: String::new(),
+                        gap_family: String::new(),
+                        gap_code: String::new(),
+                        channel: String::new(),
+                        source_sha256,
+                        oracle_sha256: String::new(),
+                        evidence: Default::default(),
+                        detail: "case declares no AV language-source probe check".into(),
+                    });
+                    continue;
+                }
+                for mut check in checks {
+                    let mut row = ClRow {
+                        case: spec.id.clone(),
+                        case_file: file_name.clone(),
+                        case_file_sha256: file.sha256.clone(),
+                        check: check.id.clone(),
+                        expect: String::new(),
+                        status: String::new(),
+                        owner: String::new(),
+                        phase: String::new(),
+                        code: String::new(),
+                        gap_family: String::new(),
+                        gap_code: String::new(),
+                        channel: String::new(),
+                        source_sha256: source_sha256.clone(),
+                        oracle_sha256: String::new(),
+                        evidence: Default::default(),
+                        detail: String::new(),
+                    };
+                    if let Some(skip) = spec.status_skip.as_ref().or(check.skip.as_ref()) {
+                        row.expect = "declared_skip".into();
+                        row.status = "declared_skip".into();
+                        row.phase = "skip".into();
+                        row.detail = format!("{} (issue {})", skip.reason, skip.issue);
+                        rows.push(row);
+                        continue;
+                    }
+                    let case = match &resolved {
+                        Ok(case) => case,
+                        Err(error) => {
+                            row.status = "adapter_error".into();
+                            row.phase = "resolve".into();
+                            row.detail = format!("source resolution: {error}");
+                            rows.push(row);
+                            continue;
+                        }
+                    };
+                    let oracle =
+                        match resolve_oracle(&spec.id, &check, &suite.fixture_base, &limits) {
+                            Ok(oracle) => oracle,
+                            Err(error) => {
+                                row.status = "adapter_error".into();
+                                row.phase = "resolve".into();
+                                row.detail = format!("oracle resolution: {error}");
+                                rows.push(row);
+                                continue;
+                            }
+                        };
+                    row.oracle_sha256 = oracle.oracle_sha256.clone();
+                    row.expect = expectation_text(&oracle.completion);
+                    let scratch = tempfile::Builder::new()
+                        .prefix("case-")
+                        .tempdir_in(matrix_dir.path())
+                        .expect("create CL case output directory");
+                    let artifacts = scratch.path().join("observations");
+                    check.options.probe_recipe = Some(super::GEN1_RECIPE.into());
+                    let run = super::run_check_observed(
+                        case,
+                        &check,
+                        &oracle,
+                        &scratch.path().join("project"),
+                        &artifacts,
+                        scratch.path(),
+                    );
+                    if let Ok(bytes) = std::fs::read(artifacts.join("gen1-response.json")) {
+                        if let Ok(response) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                            row.evidence = evidence_identity(&response["outcome"]);
+                        }
+                    }
+                    match run {
+                        Ok(run) => {
+                            row.status = match run.verdict.status {
+                                Status::Pass => "PASS".into(),
+                                Status::Fail => "FAIL".into(),
+                                // A named gap is a first-class result; an
+                                // ERROR without a gap is an UNOWNED adapter
+                                // failure the receipt must reject.
+                                Status::Error if run.gap.is_some() => "named_gap".into(),
+                                Status::Error => "adapter_error".into(),
+                                other => format!("{:?}", other),
+                            };
+                            row.phase = run.phase.unwrap_or_default().to_string();
+                            row.code = run.code.clone().unwrap_or_default();
+                            row.channel = run.channel.clone().unwrap_or_default();
+                            if let Some(gap) = &run.gap {
+                                row.gap_family = gap.family.to_string();
+                                row.gap_code = gap.code.clone();
+                                row.owner = gap.owner.to_string();
+                            } else if matches!(run.verdict.status, Status::Fail) {
+                                // A contradiction is feedback to the compiler
+                                // implementation (the same owner as a gap).
+                                row.owner = "PLAN-1142".into();
+                            }
+                            row.detail = run.verdict.detail.clone().unwrap_or_else(|| {
+                                run.verdict
+                                    .mismatches
+                                    .iter()
+                                    .map(ToString::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join("; ")
+                            });
+                        }
+                        Err(error) => {
+                            row.status = "adapter_error".into();
+                            row.phase = "adapter".into();
+                            row.detail = error;
+                        }
+                    }
+                    rows.push(row);
+                }
+            }
+        }
+        let mut receipt = ClReceipt {
+            schema: CL_RECEIPT_SCHEMA.into(),
+            generation: "gen1".into(),
+            suite_path: suite_path.display().to_string(),
+            suite_sha256: suite.suite_sha256.clone(),
+            tool_identity: ToolIdentity {
+                gen1_dir: prep.display().to_string(),
+                tools_manifest_sha256: manifest_sha256(&prep, "tools.manifest"),
+                compile_manifest_sha256: manifest_sha256(&prep, "compile.manifest"),
+                driver_manifest_sha256: manifest_sha256(&prep, "driver.manifest"),
+            },
+            rows_total: 0,
+            denominator: 0,
+            status_counts: Default::default(),
+            rows,
+        };
+        receipt.recompute();
+        let rows_jsonl = receipt
+            .rows
+            .iter()
+            .map(|row| serde_json::to_string(row).expect("row serialization"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(output.join("gen1-cl-rows.jsonl"), format!("{rows_jsonl}\n"))
+            .expect("write the CL row ledger");
+        std::fs::write(
+            output.join("gen1-cl-receipt.json"),
+            receipt.to_json_pretty(),
+        )
+        .expect("write the CL receipt");
+        let adapter_errors = receipt.count_status("adapter_error");
+        eprintln!(
+            "gen1 CL receipt denominator={} rows={} counts={:?} wall={:?}",
+            receipt.denominator,
+            receipt.rows_total,
+            receipt.status_counts,
+            started.elapsed()
+        );
+        assert!(
+            suite.errors.is_empty(),
+            "canonical CL discovery must be clean: {:?}",
+            suite.errors
+        );
+        assert!(
+            adapter_errors == 0,
+            "no unowned adapter error is admissible: {adapter_errors} row(s); see {}",
+            output.display()
+        );
+        assert!(
+            receipt.denominator > 0 && receipt.count_status("PASS") > 0,
+            "the replay must really execute required rows"
+        );
+        if let Err(errors) = receipt.validate() {
+            panic!("CL receipt is not trustworthy: {errors:#?}");
+        }
     }
 }
