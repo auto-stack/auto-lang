@@ -950,6 +950,15 @@ impl ComponentEventSession {
             .collect()
     }
 
+    /// PLAN-1134（T-02，§5 按键）：该消息的 handler 是否**写**模型字段
+    /// （源级赋值非空）。读 handler = false（可被同键新读取代）。
+    pub fn handler_assigns(&self, msg: &str) -> bool {
+        self.handlers
+            .iter()
+            .find(|h| h.msg == msg)
+            .is_some_and(|h| !h.assigns.is_empty())
+    }
+
     /// PLAN-1134（T-02）：handler 读依赖的字段 cell 下标集（源级读集 − 写集）。
     fn handler_read_cells(&self, msg: &str) -> std::collections::BTreeSet<usize> {
         let Some(h) = self.handlers.iter().find(|h| h.msg == msg) else {
