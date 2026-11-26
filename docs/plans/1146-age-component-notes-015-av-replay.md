@@ -114,11 +114,13 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 **⑥ 的定位（round 3 续，更正）**：上文「widget 头部（带默认值的 props、带引号消息名）不受检」是误判——头部写法与已在受检面跑通的 CommandPalette/FileDialog/TreeView 相同。在工作树里对 `tag_input.at` 做删除二分（文件已逐字节恢复）：删掉整个 `on` 块后该报错消失；只保留单个 handler 时，发 `."changed"(json.stringify({ … }))` 的四个（Commit/Pick/Remove/BackspaceDelete）仍报，其余四个（Tick/Edit/Move/Dismiss）不报。二分输出里逐行删除的结果受括号配平干扰，只取「按 handler 整体」这一层结论。
 
+**⑥ 的进一步定位（探针，临时改动后文件逐字节恢复）**：不是行布局，也不是带引号的事件名——把载荷换成字符串字面量、或 `json.stringify("x")`、或 `json.stringify({a: 1})` 都能过。不收的是记录字面量里**以 handler 局部变量为值的字段**：首个载荷 `{ instanceToken: .instance_token, seq: .seq, contextId: .target, baseRevision: .base_revision, action: "add", tag: clean, tags: arr }` 里去掉 `tag: clean`（`clean` 是局部变量）后语法报错消失；model 字段读、字符串字面量、局部列表 `tags: arr` 单独都不是阻断。把载荷先赋给 `var`/`let` 局部再派发仍然不收，所以不是「实参位置」的问题。去掉 `instanceToken` 那一项的探针输出是另一种报错，属于探针自身改坏，不作结论。
+
 **⑦**：⑥ 不报的那些组合下，首个阻断变成 `source.view-escape`（表中⑦），来自 ④ 内联后的 `(.store.notes[k]).title`。
 
 **停在这里的理由**：⑥ 不在 015 的源里，而在 `packages/tag-input`（PLAN-097 交付、为 VM 面所写）的 handler 里；⑦ 说明 ④ 之后 015 自身还有下一条。继续做等于把现成组件包和 015 的列表读法逐条搬上受检面，影响面超出本计划。是否并入本计划、另立计划、或把 015 的 AV 行改按其他口径验收，需要你定。
 
-证据：`plan-artifacts/plan-1146/`（t04-viewfn-lib.log、t05-lib-affected.log、t03-ace-source.log、015-project-{3,4}.log、`bisect/report-sections.txt`、`bisect/report-per-arm.txt`）。
+证据：`plan-artifacts/plan-1146/`（t04-viewfn-lib.log、t05-lib-affected.log、t03-ace-source.log、015-project-{3,4}.log、`bisect/report-sections.txt`、`bisect/report-per-arm.txt`、`bisect/report-emit{,2,3}.txt`）。
 
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 2 | task_ids: T-01/T-03 | outcome: partial（两处修复已在工作树分支提交；015 仍不可装载，新增第四道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`（基面 `19de9ab7b`）/ auto-ui `ba8af2dc`（基面 `1e004fc3`）| next: user
 
