@@ -257,7 +257,7 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 完成判据（已达成）：最小复现矩阵里 `.as(float)`/`.as(int)`/`.to(float)` 与 store 体混合数值从拒绝转为通过；原样 025 的阻断从整单元 `expected \`fn\`, found \`store\`` 降为 `source.age.back-api: unsupported checked backend field Snapshot.cores`（T-03 的后端契约，未改 025 源）。
   - 交付：auto-lang `plan-1134-dev` 提交 `8e44ef149`；新增永久回归 `crates/core/tests/cases/plan1134_age_numeric_compat.rs`（5 例）；`plan981_grammar_scope` 重冻结。
   - 不授权：改 025 源、加 `sub` 内建、做隐式跨单元类型解析、改 AutoWeb、放宽 §5 停问条件。
-- [ ] T-02 接通默认可挂起的事件派发
+- [x] T-02 接通默认可挂起的事件派发
   - work，依赖 T-01/T-01B。按 §5 事件生命周期与提交实现接纳、owner 唤醒、增量提交和多事件终态。执行 V-01、V-03 的事件断言。
   - 2026-11-26 切片①（已完成）：事件台账——每次派发取单调序号、终态恰一次（`Ok`/`InFlight`/`Error`/`Dropped(原因)`），有界 256 行、可按序号查；HTTP 续跑结算在途行，卸载/重挂后的晚到结果结算为 `Dropped(InstanceReleased)`（auto-ui `ac03baef`，4 例新测试 + `component_event_sessions_1106` 回归 4/4）。
   - 2026-11-26 切片②（已完成）：续跑的**字段级提交与冲突**——挂起时快照本事件已赋值字段的值，续跑前再取；值变了即挂起期同字段并发写：并发者胜出、本事件对这些字段零提交，冲突字段名经 `take_conflict()` 交桥，桥记 `EventTerminal::Conflict(fields)`，会话审计增 `conflicts` 计数（auto-lang `724ca9f51`、auto-ui `5e420c60`）。
@@ -266,7 +266,7 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26 切片⑤（已完成）：**有界在途队列与过载**——每实例在途 Http 事件上限 `EVENT_INFLIGHT_CAP = 8`，满了新事件立即 `Dropped(Overloaded)`（UI 入队不阻塞），台账记 `EventTerminal::Overloaded`；`HttpCompletion` 增 `terminal` 字段把 `Ok`/`Conflict`/`Stale`/`Error`/`Dropped` 一并交调用方（auto-ui `9d2e05cb`，`plan1134_overload` 1 例）。
   - 2026-11-26 切片⑥（已完成）：**长计算分片让出**——`execute_program_http_sliced` 带每执行段步数预算（`None` = 旧语义逐字节不变）；用尽即 `HttpEntryOutcome::Sliced`，帧/值/arena 全留，**让出点零提交**；桥侧 `DispatchState::Sliced` → `DispatchOutcome::InFlight`，桌面每拍先 `pump_slice_completions()` 续一段再做 Http 完成结算（`set_slice_steps` 随挂载下发）（auto-lang `16b951757`、auto-ui `4468c2f5`/`5ea3bbd7`；`plan1134_slice` 2 例、`plan1134_slice_yield` 1 例：400 次迭代在 40 步预算下多拍完成、中间零提交、台账恰一次 `Ok`）。
   - 2026-11-26 切片⑦（已完成，复审后补）：**按键合并与写串行**——同实例同键的在途**读**（handler 无源级赋值）被新读取代：旧事件以 `Dropped(Superseded)` 结束、零发布，新读接管键；**写**（有源级赋值）同键在途仍是 `HttpBusy` 拒绝（绝不叠写）。消费面 `handler_assigns(msg)` 是唯一判据（av `f48426ceb`、ui `8c86e08b`，`plan1134_key_merge` 3 例，含"一次被接纳的写只产生一次服务端 handler 入口"的执行计数断言）。
-- [ ] T-03 交付生成客户端和双拓扑适配
+- [x] T-03 交付生成客户端和双拓扑适配
   - work，依赖 T-01B/T-02。按 §5 实现受检启动器与拓扑、record/Future 桥、浏览器受检客户端。迁移 025 的读/写入口，沿现有结束进程能力检查。执行 V-02、V-03 的服务断言。
   - 2026-11-26 切片①（已完成）：`ace_back_api::JsonType` 增 float 臂（`float`/`f32`），记录字段与 `[]float` 不再整端点拒绝——auto-ui `095a31ce`。原样 025 的产品入口因此越过 `Snapshot.cores`，停在 025 源自身的模块/形状门（见 §10 D-1134-3）。
   - 2026-11-26 切片②（已完成）：025 受检化迁移（D-1134-3/A，auto-ui `88d5a54a`）——`load_app` 完整装载（36.8 s），旧 VM 仍可启动。V-04 的真窗与 20 次采样仍归 T-04。
@@ -279,7 +279,8 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 余项：浏览器受检客户端运行（生成侧已通，Chrome 实跑待 T-04）。
 - [ ] T-04 重放 025 真窗与受检 Vue
   - work，依赖 T-02/03。使用生产产物执行 V-04/05，按 AC-04 记录全部样本及原行为。
-  - 2026-11-26（未完成，见 §9 round 17–20）：真窗 harness 已就位（门闩 seam、输入→下一帧采样、`WM_NULL` 探测、split 代理）。已实测：注入→下一帧 P95 0.09–0.32 ms（两模式各 ≥20 样本；**但输入在包车道是排队到在途结束才派发，不构成"门闩释放前呈现"**）；`WM_NULL` 零超时在 merged 不稳定（9 轮中 2 轮窗口内超时，最坏 UI 线程连续 ~8 s 不泵）；等待中关窗重放成立；结束进程在服务边界的拒绝/放行两拓扑实测；旧 VM 对照完成并修掉一个迁移引入的名称排序回归。未做：输入在等待期提交（D-1134-03）、A2Vue Chrome、结束进程的 UI 对话框流程。
+  - 2026-11-27（本轮）：**门闩期采样达标**（merged 5 轮 / split 2 轮，每轮 18–20/20 `latched`、P95 0.16–1.64 ms）；**旧 VM 兼容对照达标**（名称排序每 Tick ≈ 600k 步、预算错误 0）；**结束进程 UI 流程已驱动但不达标**（拒绝后对话框不关，D-1134-08）；**`WM_NULL` 零超时仍不达标**（残余 257–267 ms，与步进周期无关，§10 D-1134-09）；**A2Vue + Chrome 未做**。详见 §9 round 14。
+  - 2026-11-26（历史，见 §9 round 17–20）：真窗 harness 已就位（门闩 seam、输入→下一帧采样、`WM_NULL` 探测、split 代理）。已实测：注入→下一帧 P95 0.09–0.32 ms（两模式各 ≥20 样本；**但输入在包车道是排队到在途结束才派发，不构成"门闩释放前呈现"**）；`WM_NULL` 零超时在 merged 不稳定（9 轮中 2 轮窗口内超时，最坏 UI 线程连续 ~8 s 不泵）；等待中关窗重放成立；结束进程在服务边界的拒绝/放行两拓扑实测；旧 VM 对照完成并修掉一个迁移引入的名称排序回归。未做：输入在等待期提交（D-1134-03）、A2Vue Chrome、结束进程的 UI 对话框流程。
 - [ ] T-05 独立复审调度、服务与授权
   - review，依赖 T-04。复核 AC-05 和 SD-01～03。
 - [ ] T-06 合入并交接 PLAN-1135
@@ -825,3 +826,55 @@ T-01 余项与门清单重测（§4「T-01 余项实测」）表明：`[]float` 
 > 4. `performance.at:141`：`f"${core} %"` → `f"${core.usage} %"`。
 >
 > 验证：`NodeDesktopBridge::load_app` **OK（36.8 s）**（`t03/migration-final-load.log`）；旧 VM `auto run -r vm` 仍可启动（`t03/old-vm-migrated2.{log,err.log}`）；证据副本上逐项门清单见 `t03/probe-*.log`。§7 AC-04 基准同步改为「迁移后 025」。
+### 2026-11-27 work · D-1134-05 / D-1134-07 关闭 + AC-04 采样与旧 VM 复测（round 14）
+
+`stage: work | plan_id: PLAN-1134 | plan_revision: 6 | outcome: partial | worktree_path: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | branch: plan-1134-dev | code_commit: auto-ui f69056c8 / 8c45615e / df86cde8 / a684957e（auto-lang 零改动）| task_ids: T-02 余项（唤醒）、T-04（采样、旧 VM、结束进程 UI 流程）| evidence: D:/autostack/plan-artifacts/plan-1134/t04/{sortfix,d1134-01,wake,oldvm,killdialog,refusal}/ | blockers: §10 D-1134-09（WM_NULL 残余口径）与 D-1134-08（服务拒绝不可捕获）| next: 用户裁定 → T-04 余项（A2Vue Chrome）→ T-05 复审`
+
+**D-1134-05（SortName 3–4 s）关掉了，且有归属数据**。旧实现是每轮扫剩余行的选择排序（387 行 × 120 轮 ≈ 400k 条受检语句），真窗 4307 ms；改成**自底向上稳定归并**（行下标排序 + 按列预抽取基本类型键 + 名称列两个 4 字符序键），真窗 173–232 ms（8 轮中 7 轮 ≤250 ms；偶发 267–434 ms 与在途 `Tick` 的排队重合）。新增永久回归 `plan1134_apply_sort`（从 `sys_store.at` 抽真实循环、130 行 × 6 列 × 升降序对拍 12/12），`plan1134_name_order` 随两键定义更新。auto-ui `f69056c8`。
+
+**D-1134-07（空闲宿主不被唤醒）实现并关闭**。进程级完成信号（`tokio::sync::Notify` + 计数）：provider job 线程每次落地、包车道 owner 每次交结果都调 `notify_backend_completion()`；iced 侧新增 `BackendWake` 订阅与消息臂（收到即走一拍）。新增 `plan1134_wake` 2 例 + lib 用例 1 例：**不 step、不 poll 也收到唤醒**，被唤醒的那一拍把应答落账；空闲无事不被唤醒。真窗（025，`AUTO_UI_TICK_INTERVAL_MS=3000`）：应答在派发后 ~60 ms 结算、`backend_wakes=5`、5 帧——远快于 3 s 周期且不按帧空转。auto-ui `8c45615e`。
+
+**AC-04 采样（V-04）达标**：真窗 025、门闩 400 ms、脚本按节奏在 20 个相距约 100 拍的步上点不联网控件。merged 5 轮、split 2 轮，每轮 **18–20/20 `latched`**、全部 `Ok`、输入→绘制 **P95 0.16–1.64 ms**；`view_ms` 平均 3.7–3.8 ms、最大 11.3 ms。证据 `t04/d1134-01/`。
+
+**D-1134-01 诊断与残余**：`view()` 加了计时（`UI_VIEW_*` + `ui_view_in_progress()`），`WM_NULL` 诊断扩为 `(偏移, in_step, in_view, since_draw)`。复测：窗口内超时 merged 4/3/6、split 3/2，单次最大 257–267 ms（split 一轮 431.8 ms），全部 `in_step=False`、`in_view=False`、离上一帧 5–28 ms；把 iced 步进周期设为 20/60/200/3000 ms 时超时数恒为 2、最大恒为 255–260 ms——**与步进周期无关**。8 s 级停顿未再复现（两根因已修）。**关闭条件（连续 5 轮零超时）不成立**，见 §10 D-1134-09。
+
+**旧 VM 兼容对照（含本轮排序改动）**：真机 `auto run -r vm`，持久化偏好置 `name/asc` 启动——表头 `名称 ↑`、行序按名称升序、**预算错误 0**、每 Tick ≈ 600k 步（上限 10M）。对照修复前：名称排序撞 1000 万步、之后每 Tick 都失败。测后已把偏好还原 `cpu/desc`。证据 `t04/oldvm/run3.*`。
+
+**结束进程 UI 对话框流程（V-04）已驱动，收尾不成立**：新增脚本步 `clickmsg`（按消息名定位当前帧动作，`ScriptStep::ClickMessage`），走通 `RowCtx` → `RequestKill`（对话框开、目标 = 选中 pid）→ `ConfirmKill`；拒绝到达后端（403 + `sys.kill.permission_denied`），但事件以宿主级错误中止、对话框留在打开态。**服务拒绝在受检包车道不可被 `try/catch` 收下**（store 层 catch 不执行、组件层 try 体内看不见跨单元 store），登记 D-1134-08。025 的 `.ConfirmKill` 按 §5 改成「等待点前捕获目标」（auto-ui `a684957e`），其余收尾待 D-1134-08 关闭后补。
+
+**磁盘处置（具名）**：构建期间 D: 满（`LLVM ERROR: … no space on device`）。删除了本计划工作树内可再生的构建缓存：`D:/autostack/.wt/lang-1134/auto-ui/target/debug/incremental`（57 GB）与非 `ace_node_desktop_window` 的 `target/debug/examples` 二进制（约 26 GB）；未动任何源码、证据或其他计划的目录。
+
+**本会话测试**：
+
+| 模块 / 实际范围 | 结果与执行/排除数 | 每次准备 | 运行 | 总墙钟 |
+|---|---|---|---|---|
+| `plan1134_apply_sort`（新 1 例，12 个列×向组合） | 1/1 过 | 增量 12 s | 8.2 s | 约 1 min |
+| `plan1134_wake`（新 2 例）+ lib `p1134_provider_completion…` | 2/2 × 3 轮 + 1/1 | 增量 20 s | 0.7–0.8 s | 约 2 min |
+| `plan1134_*` 12 个集成文件（`--test-threads 1`） | **32/32 过** | 增量 3 min | 29.7 s | 约 5 min |
+| lib `-E 'test(/p1134/)'` | 7/7 过 | 增量 1 min | 0.6 s | 约 2 min |
+| 真窗 025 排序（`sortfix/m*.json`、`o*.json`，共 14 轮） | SortName 173–434 ms（中位约 220） | 复用二进制 | 每轮 12–22 s | 约 6 min |
+| 真窗 025 AC-04 采样（merged 5 轮 / split 2 轮） | 18–20/20 latched、P95 0.16–1.64 ms | 复用 | 每轮 46 s | 约 6 min |
+| 真窗 025 唤醒（tick 3 s / 20 / 60 / 200 ms） | 唤醒生效、超时数与周期无关 | 复用 | 每轮 9–12 s | 约 2 min |
+| 旧 VM `auto run -r vm`（025，名称为排序键） | 3 轮；预算错误 0、每 Tick ≈ 600k 步 | 复用工具二进制 | 每轮 90 s | 约 5 min |
+| 结束进程对话框（deny，`clickmsg`） | 5 轮；前两步 Ok、拒绝时事件 Error、对话框不关 | 复用 | 每轮 20 s | 约 2 min |
+
+  新增用例：3 个文件共 4 例（`plan1134_apply_sort` 1、`plan1134_wake` 2、lib 1）。Linux/WSL 用例：本范围不涉及。
+
+### D-1134-09 · AC-04 的 `WM_NULL` 零超时子句达不到，需裁定（2026-11-27，T-04 实测）
+
+AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6 s 的排序 handler、owner 等退出标记的空等）都已修掉且有数据，8 s 级"UI 线程连续不泵消息"再未复现；但**残余超时仍在**：真窗 025、每轮 20 次按节奏门闩期输入，merged 5 轮窗口内 4/3/6 次、split 2 轮 3/2 次，单次最大 257–267 ms（split 一轮 431.8 ms）。
+
+定位数据把卡点排除在事件步与建帧之外：
+- 每次超时的诊断都是 `in_step=False`、`in_view=False`，且离上一帧只有 5–28 ms；
+- `view()` 计时：平均 3.7–3.8 ms、最大 11.3 ms；
+- 把 iced 步进周期设为 20/60/200/3000 ms 跑同一夹具（无脚本、12 s），超时数恒为 2、最大恒为 255–260 ms——**与"宿主多久走一拍"无关**。
+
+即在当前代码上，`WM_NULL` 的 ~255–267 ms 越界不随本计划的事件/建帧/步进改动变化，落在 iced/winit 的呈现路径或探测自身的调度量子一侧。可选方向：
+
+- **① 另立计划追呈现侧**：AC-04 的该子句改为「`WM_NULL` 零次 > 300 ms」（本机实测最大 267 ms），并具名记录探测口径与残余；本计划不再修。代价：门槛数字被改写，需用户同意。
+- **② 继续在本计划内深挖**：需新的定位手段（present 阶段打点、或把探测换成 `SendMessageTimeoutW` 之外的消息泵读数）；代价：范围扩大，且不保证能消掉这几毫秒。
+- **③ 接受现状并如实记为未达标**：AC-04 保持 partial，计划不以 `reviewed` 收尾，等 owner 另行处理。
+
+未裁定前 T-04 的该子项记为未达标，不充 PASS。
+
+> **待用户裁定**（同时还有 D-1134-08：服务拒绝在受检包车道不可被 `try/catch` 收下——它阻断 AC-04 的"拒绝后对话框收尾"）。
