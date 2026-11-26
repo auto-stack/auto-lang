@@ -35,7 +35,7 @@ total_steps: 6
 
 ## 4. 需求分析与背景调查
 
-主检出基线 `3cca8d352`。取材于[规范总览](../specs/overview.md)、[共享语料规范](../specs/auto-test-case/feature-organized-corpus.md)和[原设计](../design/testing/ace-feature-organized-autodown-corpus.md)。用户授权先实施控制流试点，验证通过后推广到全部共享语言用例。
+主检出基线 `3cca8d352`。取材于[规范总览](../../specs/overview.md)、[共享语料规范](../../specs/auto-test-case/feature-organized-corpus.md)和[原设计](../../design/testing/ace-feature-organized-autodown-corpus.md)。用户授权先实施控制流试点，验证通过后推广到全部共享语言用例。
 
 当前总 suite（2026-11-25 起草时点）引用 35 份作者文档、含 598 个 Case；PLAN-1137 随后追加 1 文件 19 例，实施基线实测 36 份 / 617 例（见 §9）。基本 `if` 与 `for` 有样本放在 `errors/catch-finally.case.ad`，短路样本放在 `basics/expressions.case.ad`。`valid_case_id` 要求 ID 小写字母起首。`CanonicalVmCases` 只接纳原 ID 与新 ID 相同、状态为 `mapped` 的兼容项。AAC 测试还直接以文档路径和标题读取 `basics/expressions.case.ad` 的 `baseline-value`。全量迁移前须枚举同类直接读者，逐项切换并复验。
 
@@ -208,6 +208,7 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - 折叠进本文件的证据摘要（删除前 SHA16 / 字节）：`baseline/inventory.json` `f22d13fa0d384937` / 1,418,869（36 文件/617 Case/1003 检查）；`after-pilot/inventory.json` `e7ce91ff0504d853` / 1,418,954（37/617，试点 8 例）；`after-t04/inventory.json` `642f735a91f0fa92` / 1,421,838（23 类/617）；`mapping.tsv` `ca1c74ce387e0777` / 80,372（617 标题、21 迁移）；`merge-master-inventory.json` `ff71f2d772a77e21`（master 1031 检查）与 `merge-rebased-inventory.json` `984f5c8db5721094`（rebase 后 1031，零差异）；`landed-inventory.json` `130d30be280d061d`（落地 1031）；`review-r2/head-inventory-r3.json` `72457c021c8caa3a`；`v02-av/case-if-true/report.json` `58cdd0c2f575ce1f`。原始材料随 scope 删除，后续核验按最新代码重跑。
 - 落地检查：主检出 `auto-case lint` 37 文件/617 Case exit 0；`inventory` 1031 检查；规范 `docs/specs/auto-test-case/feature-organized-corpus.md` sha256 `58bbcc606fd62e86fca681e5ef791181d0a144a6090705aaee7f907cac704c1d`。本计划只改测试语料/文档/测试夹具注释，未改编译器或运行时源码，`auto.exe` 不受影响（未做发布构建；landing ≠ deployment，记录为 stale-artifact 观察：无生产面产物需刷新）。
 - 批量回归 due check：最近收据 `covered_commit` = `b1835f26f`（PLAN-1126，2026-11-23）；窗口内新交付且 ID 为 10 的倍数者 = **PLAN-1140**（`52aa03ae4`），判 **due**，按 `/auto-plan-regress` 在主检出单实例执行 `cargo t all` 并写回执。
+- 2026-11-26 · `stage: merge | document-only repair`：归档后按 archive 实父目录修正相对链接（`../specs/`→`../../specs/`、`../design/`→`../../design/`，与 1137/1139 归档件一致），内容与交付不变；归档 sha256 随之刷新。
 
 ## 10. 待澄清事项
 
