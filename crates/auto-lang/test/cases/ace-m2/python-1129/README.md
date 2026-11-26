@@ -19,7 +19,7 @@ a value the way the Auto console does, because the training case prints
 The acceptance environment is Windows x64 with CPython 3.14.2 and CPU
 PyTorch 2.14.0+cpu. AV uses its configured CPython installation. Set
 `A2PY_PYTHON` to an interpreter that can import `torch` under `-I -B` for
-the A2PY and reference checks. The `torch-lr-computed` case computes its
+the A2PY and reference checks. The `340-torch-lr-computed` case computes its
 learning rate from dyadic constants, so the rate is exact in every width
 and both runs end differently.
 

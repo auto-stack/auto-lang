@@ -1,5 +1,5 @@
 //! PLAN-1083 T-05 canonical verification: every case of
-//! `language/types/variants.case.ad` and `language/patterns/nested-match.case.ad`
+//! `language/08_types/variants.case.ad` and `language/09_patterns/nested-match.case.ad`
 //! runs through the ORDINARY AV chain in-process (compile → lower → MIR verify
 //! → ABC → AV execute) with its authored oracle. This is the authoring-level
 //! twin of the fixed-group corpus run (`case-av-language-parity`), which owns

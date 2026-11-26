@@ -1,7 +1,7 @@
 # PLAN-1136 — 算术运算符绑定的独立 Python 参考
 
 `gradient_ref.py` 是 [python-operators.case.ad](../../language/20_script/python-operators.case.ad)
-`gradient` 用例的独立手写 Python：与 Auto 源相同的输入（`x1=2.0`、`x2=3.0`）和相同的前向
+`390-gradient` 用例的独立手写 Python：与 Auto 源相同的输入（`x1=2.0`、`x2=3.0`）和相同的前向
 表达式 `relu(x1 * x2 + 1.0)`，由真实 PyTorch 计算前向值与梯度，输出 `7.0`、`3.0`、`2.0`。
 它不读取任何编译器输出。
 
@@ -21,7 +21,7 @@ python -I -B tensor_ref.py tensor-forward
 ```
 
 三条命令的输出与对应 Auto 程序的控制台一致（`6/7/2`、哨兵行与 `11`、`6/7/2.5`）。
-自动化只消费 `int-tensor-forward`（`ace-a2x-python` 的 `native_python_int_tensor_forward`
+自动化只消费 `330-int-tensor-forward`（`ace-a2x-python` 的 `native_python_int_tensor_forward`
 逐值对照）；另两条是同一参考的具名入口，供人工核对。
 
 冻结环境（2026-11-25）：Windows x64，CPython 3.14.2，torch 2.14.0+cpu，numpy 2.5.1

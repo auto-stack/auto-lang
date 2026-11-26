@@ -115,7 +115,7 @@ AVP-00新增`SourceProfile::Auto`（拟名）、源码准入键`ac.source.langua
 | 外部owner/计划 | 本路线消费/交付 | 依赖方向与验收边界 |
 |---|---|---|
 | auto-down / 1066测试协议 | 复用pinned parser、文档身份/比较与已有case suite | 当前格式已能表达大部分目标，优先语言仓薄adapter；如确需外仓协议修改先按其流程规划，不擅改vendor或建新解析器 |
-| 960–968/1035/1064/1065/1026 | 各已交language/23_stdlib/FFI/py producer | 复用实际已交切片，不重开归档Plan，也不把旧窄面成功当全语言 |
+| 960–968/1035/1064/1065/1026 | 各已交language/stdlib/FFI/py producer | 复用实际已交切片，不重开归档Plan，也不把旧窄面成功当全语言 |
 | 967/971/978 | provider/shim/统一资源、test工具、SDK/构建接口 | 语言批生产一次共享前门，原owner继续生产外部provider/工具；本路线消费正式接口，不能API缺失默默SKIP |
 | 982 CONFIG | IF-982-CONFIG-ACE及通用模块表达式 | CONFIG全链仍由982生产一次；AVP-07/17只补通用语言并做真实消费，不反置982整包前置 |
 | 1068 | 本路线提供 AV 正式能力及按特性共源 AutoDown/迁移映射，AC/A2R 实施按具名生产计划，1068 收证并做三端汇总 | 1068非图形/已有接口可先行；最终全语言AV列须收IF-AV-LANGUAGE-PARITY/1，不由它再实现一份AV功能，不反等完整AAC |

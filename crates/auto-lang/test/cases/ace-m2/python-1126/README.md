@@ -23,7 +23,7 @@ Auto 源副本。它们与 Auto 侧共用同样的固定输入和参数，结果
 
 | 参考 | 对应 Case | 输出 |
 |---|---|---|
-| `numpy_json_ref.py` | `numpy-json` | 11 行 UTF-8 JSON（每行一个值，类型显式）；切片用 NumPy 原生 `row[0:3:2]` 而非 `slice()` 对象；另断言解码树与原输入结构、类型相等。 |
+| `numpy_json_ref.py` | `150-numpy-json` | 11 行 UTF-8 JSON（每行一个值，类型显式）；切片用 NumPy 原生 `row[0:3:2]` 而非 `slice()` 对象；另断言解码树与原输入结构、类型相等。 |
 | `numpy_shape_error_ref.py` | `numpy-shape-error-caught` | NumPy 抛出的原始类名与消息、捕获计数、合法 `reshape` 的首轴。 |
 | `json_decode_error_ref.py` | `json-decode-error-uncaught` | 不捕获，进程退出 1，traceback 末行为 `json.decoder.JSONDecodeError: …`。 |
 

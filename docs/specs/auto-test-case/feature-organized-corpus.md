@@ -315,7 +315,8 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   排列（`01_controls` 起）。目录仍按语言行为命名，不以 AV/AC/A2R、M1/M2 或计划号划分；
   `language/migration/legacy-map.tsv` 保持原位。
 - **用例编号**：文档标题写作 `## Case: <NNN>-<slug>`（如 `010-if-true`）。`NNN` 是类别内
-  三位序数，默认步长 10（`15_generics` 用例超过 99 个，用步长 5），预留空号供后续插入；
+  三位序数，默认步长 10，预留空号供后续插入；`15_generics`（110 例）整体用步长 5，
+  `01_controls`/`09_patterns` 的预留插入号也用 5；
   `slug` 为描述性小写 ASCII。标题形状受 `crates/auto-test-case/src/author.rs` 既有准入约束：
   用例名只能由 `[a-z0-9-]` 组成（因此分隔符是 `-`，不是 `_`）。
 - **排序语义**：类别内按“基础行为 → 边界 → 错误/组合”的阅读顺序编号；一个类别可有多份
@@ -329,7 +330,7 @@ Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
   “原 ID 与新 ID 相同、状态 `mapped`”的兼容项，按旧虚拟文档路径解析到 canonical Case。
 - **新用例 ID 形状**：`lang.<NN>_<category>_<NNN>_<slug>`（如
   `lang.01_controls_010_if_true`），须通过既有 `valid_case_id`（小写起首，允许
-  `[a-z0-9._-]`）；标题用 `NNN-slug`。
+  `[a-z0-9._-]`）；ID 内用 `_`/`.` 分词，标题用 `-`（如 `010-if-true`）。
 
 **交付事实（PLAN-1140，2026-11-26）**：37 份作者文档 / 617 个 Case / 1003 条检查，类别目录为
 `01_controls`、`02_basics`、`03_numbers`、`04_text`、`05_calls`、`06_functions`、

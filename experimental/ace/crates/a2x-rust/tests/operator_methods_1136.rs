@@ -122,7 +122,7 @@ fn p1136_a2r_unbound_operator_stops_at_the_shared_front_door() {
     );
 }
 
-/// `int-tensor-native` (`.at`, the A2R run) and `int-tensor-forward` (`.as`,
+/// `340-int-tensor-native` (`.at`, the A2R run) and `330-int-tensor-forward` (`.as`,
 /// the A2PY run) are one author source: the native lane and the Python lane
 /// execute the same bytes.
 #[test]

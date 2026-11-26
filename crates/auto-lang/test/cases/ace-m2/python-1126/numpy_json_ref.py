@@ -1,7 +1,7 @@
-# Independent native-Python reference for the `numpy-json` case (PLAN-1126).
+# Independent native-Python reference for the `150-numpy-json` case (PLAN-1126).
 # No ACE is involved: every value comes straight from NumPy and the standard
 # `json` module, with the same fixed inputs as the Auto author source in
-# language/script/python-libraries.case.ad. Each observed value is written as
+# language/20_script/python-libraries.case.ad. Each observed value is written as
 # one UTF-8 JSON line so its type is explicit and the output does not depend
 # on the host locale or on Python's text-mode newline translation.
 import json

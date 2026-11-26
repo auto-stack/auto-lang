@@ -2,7 +2,7 @@
 //! `python-libraries` corpus agree with the SAME frozen oracle the AV and A2PY
 //! case views are judged against.
 //!
-//! The corpus (`language/script/python-libraries.case.ad`) is the ONE author of
+//! The corpus (`language/20_script/python-libraries.case.ad`) is the ONE author of
 //! the Auto sources and of the expected streams; the two real lanes run through
 //! `case-av-language-parity` / `case-a2py-language-parity`. These tests add the
 //! third party: handwritten Python that calls NumPy and `json` directly (never
