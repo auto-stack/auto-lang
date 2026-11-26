@@ -1001,20 +1001,25 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
   Node 运行时从 `globalThis.__a2xWidgetHost` 取宿主，缺席时抛具名 `A2xTrap`。
 - **浏览器面（A2Vue，PLAN-120 T-06）**：生成的 Vue 工程在 `src/lib/widgetHost.ts`
   安装 `globalThis.__a2xWidgetHost`（`main.ts` 先于 `App.vue` 导入），与桌面
-  `UiWidgetHostProvider` 同一目录、同一缺省语义：
+  `UiWidgetHostProvider` 同一目录、同一缺省语义。**每个生成的 Vue 工程都会安装
+  该 provider**（未走受检车道的工程只是多一个惰性全局；`regenerate_source_files`
+  与自愈路径同步补写该文件，旧工程再生成不会出现悬空导入）：
   - `Env.get` 未命中返回 `""`；`File.read_text` 读不到返回 `""`；`File.write_text`
     恒成功（失败经随后的读回观察）；`Process.exit(code)` 记录 `__AUTO_UI_EXIT`
     并返回 0，浏览器不终止页面。
   - 浏览器没有文件系统：`fs.tree` 与 `File.*` 落在**虚拟工程树**上；宿主页可在
     挂载前注入 `globalThis.__AUTO_UI_ENV`（`Record<string,string>`）与
     `globalThis.__AUTO_UI_FILES`（`path → text`）。`fs.tree` 的 JSON 形状与
-    `av-core::widget_host::fs_tree_json` 一致（id=相对路径、`kind`/`icon`/
+    `av-core::widget_host::fs_tree_json` 一致（id=相对根的全路径、`kind`/`icon`/
     `is_leaf`/`badge`、目录优先排序、跳过点文件与构建目录）。
   - 编辑器内建仍经 `editorBridge`：生成壳把 CodeMirror 原语挂到
     `globalThis.__a2xEditorHost`，受检 `code_editor` 元素按键注册/注销。
   - `FileDialog` 包的 `fd_command`/`fd_view`/`fd_event` 邮箱在浏览器面由生成视图的
-    `pumpFileDialogs`（100 ms）驱动（桌面面为 Rust `CheckedFileDialogIo`）；投影字段
-    与 `DialogModel` 同形，`accepted`/`cancelled`/`error` 经同一通道回父件。
+    `pumpFileDialogs`（100 ms）驱动（桌面面为 Rust `CheckedFileDialogIo`）；读路径
+    投影（active/currentDirectory/entries/selected/canAccept/mode/saveName 等）与
+    `DialogModel` 同形，`accepted`/`cancelled` 经同一通道回父件。**具名 hold**：
+    浏览器泵暂不实现 overwrite 确认臂（`confirmOverwrite`/`overwriteBack` 返回
+    nil）与非法命令的 `error` 事件（`invalid_path`），这两项只在桌面面成立。
   - 能力键与准入不变：`widget.host/1`/`widget.editor/1` 的源面目录、参数与返回
     类型在浏览器面同表校验，未登记调用仍具名拒绝。
 - **动态行装载**：`json.to_value(<text>)` 走 `json.parse`，`fs.tree` 返回目录
