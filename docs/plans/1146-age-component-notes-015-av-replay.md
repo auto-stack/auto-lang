@@ -100,6 +100,10 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-26 stage: goal | plan_id: PLAN-1146 | plan_revision: r1 | round: 4 | from: work | to: work | status: executing | outcome: pass（用户裁定，未施工）| next: work
+
+**用户裁定（2026-11-26）**：第六道墙（受检包面不收 `json.stringify` 记录字面量里以 handler 局部变量为值的字段）与第七道墙（`view fn` 内联后的下标元素字段读触发 `source.view-escape`）**并入本计划继续**，直至 015 原样源回放取得 frames≥1、errors=0 的收据。本条只记录裁定，本轮未改产品代码；四处已验修复仍在 `plan-1146-dev` 分支。会话目标当前为暂停，恢复后从第六道墙开工。auto-ui 取号建 U 组后继计划一项尚未裁定。
+
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 3 | task_ids: T-01 | outcome: partial（又过两道墙，015 仍不可装载；第六道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`；auto-ui `ba8af2dc` / `c2daa472` / `63a25b43`（基面 `1e004fc3`）| next: user
 
 **范围说明**：`view fn` 与兄弟单元组件包装配不在本计划立项时列的三道墙里，是 T-01 逐墙推进实测出来的。两处修复按「开工到 T-05」的授权做了，都留在工作树分支，未合入、未走独立复审；你若不要，整支丢弃即可，master 上没有产品代码改动。
