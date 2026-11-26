@@ -1216,6 +1216,19 @@ pub unsafe extern "system" fn mn_coll_str_len_bytes(bits: u64) -> i32 {
     }
 }
 
+/// PLAN-1142 T-04: the UTF-8 byte pointer behind a TEXT value, for the
+/// text-bearing platform shim arguments (`io_write_some` takes a pointer +
+/// byte-length pair). A non-TEXT word yields the null pointer so a
+/// mis-typed carrier writes nothing instead of a stray address; the length
+/// accessor above reports the same word's status.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_data(bits: u64) -> u64 {
+    match of_kind(bits, TEXT) {
+        Ok(p) => (*p).data as u64,
+        Err(_) => 0,
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_eq(lhs: u64, rhs: u64) -> i32 {
     let result = (|| {

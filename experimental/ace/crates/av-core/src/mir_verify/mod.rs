@@ -1007,6 +1007,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         | crate::contract::AGE_ELEM_VIEW_CAPABILITY
                         // sys-library units stage through io/mem primitives
                         | crate::platform_io::CAP_WRITE
+                        // PLAN-1142 T-04: the console `print` lane reads the
+                        // standard output handle (`io_stdout`, the -11 pseudo
+                        // handle) and stages through `io_write_some`, the same
+                        // class of known sys primitive as the write/memory
+                        // caps above. The per-run grant ledger stays the
+                        // authority.
+                        | crate::platform_io::CAP_STDOUT
                         | crate::platform_io::CAP_MEM
                         // PLAN-108（T-03b M1）：组件面 Http 效应族能力
                         // （`http.client/1` 目录=已知准入；per-run grant 由

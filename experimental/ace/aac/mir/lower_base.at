@@ -58,6 +58,8 @@ use app.base_ir.text_display_instruction
 use app.core_ops.char_from_codepoint_op
 use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
+use app.core_ops.console_print_op
+use app.platform_data.platform_name_index
 use app.core_ops.text_to_owned_op
 use app.core_ops.text_to_borrowed_op
 use app.core_ops.clone_op
@@ -324,7 +326,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op()) { return outside_base_profile() }
+            if (op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op()) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
             if (op == list_new_op() || op == option_none_op()) { continue }
             if (op == record_view_op()) {
@@ -333,7 +335,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
-            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == list_len_op() || op == option_some_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op()) {
+            if (op == text_length_op() || op == char_to_codepoint_op() || op == len_bytes_op() || op == clone_op() || op == list_len_op() || op == option_some_op() || op == not_op() || op == neg_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_to_owned_op() || op == text_display_op() || op == console_print_op()) {
                 push_expr(work, data, 0, 0, 0)
                 continue
             }
@@ -573,6 +575,53 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             release_borrow(slots, instrs, block, source_view, source, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
+            continue
+        }
+        if (op == console_print_op()) {
+            // PLAN-1142 T-04: the console builtin expands to the declared
+            // stdout writes: render the operand as owned text, append exactly
+            // one LF, then `io_stdout()` + `io_write_some(handle, line)`.
+            if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+            let operand = paged_get(results, first)
+            let source_lane = lane_of(slots, operand)
+            var text = operand
+            if (source_lane == text_view_type()) {
+                text = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                let borrowed = borrow_text(slots, instrs, block, owner, operand, expr)
+                add_instruction(instrs, block, str_to_owned_instruction(), text, borrowed, -1, -1, expr)
+                release_borrow(slots, instrs, block, borrowed, operand, expr)
+            } else {
+                if (source_lane != owned_text_type()) {
+                    var rendered = text_display_instruction()
+                    if (source_lane == char_type()) { rendered = str_from_char_instruction() }
+                    text = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                    add_instruction(instrs, block, rendered, text, operand, -1, -1, expr)
+                }
+            }
+            let codepoint = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            let ten = add_small_constant(constants, integer_type(), 10)
+            add_instruction(instrs, block, constant_instruction(), codepoint, ten, -1, 0, expr)
+            let newline_char = add_slot(slots, owner, char_type(), temporary_slot(), -1)
+            add_instruction(instrs, block, char_from_codepoint_instruction(), newline_char, codepoint, -1, -1, expr)
+            let newline = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+            add_instruction(instrs, block, str_from_char_instruction(), newline, newline_char, -1, -1, expr)
+            let line = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+            let line_text = borrow_text(slots, instrs, block, owner, text, expr)
+            let line_newline = borrow_text(slots, instrs, block, owner, newline, expr)
+            add_instruction(instrs, block, str_concat_instruction(), line, line_text, line_newline, -1, expr)
+            release_borrow(slots, instrs, block, line_newline, newline, expr)
+            release_borrow(slots, instrs, block, line_text, text, expr)
+            let handle = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            add_instruction(instrs, block, platform_call_instruction(), handle, platform_name_index("io_stdout"), paged_len(operands), 0, expr)
+            let written_text = borrow_text(slots, instrs, block, owner, line, expr)
+            let begin = paged_len(operands)
+            paged_push(operands, handle)
+            paged_push(operands, written_text)
+            let written = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            add_instruction(instrs, block, platform_call_instruction(), written, platform_name_index("io_write_some"), begin, 2, expr)
+            release_borrow(slots, instrs, block, written_text, line, expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, written)
             continue
         }
         if (op == char_to_codepoint_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_display_op()) {

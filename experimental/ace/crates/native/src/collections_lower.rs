@@ -84,8 +84,26 @@ fn backend(e: impl std::fmt::Display) -> MnError {
 pub fn admit_unit(m: &MirModule) -> Result<(), MnError> {
     admit_layouts(m).map(|_| ())
 }
+
+/// PLAN-1142 T-04: the hosted lane's pre-emission admission (the platform
+/// shim and text runtime are linked for the whole program, so closures-family
+/// units without their own host import are admitted).
+pub fn admit_hosted_unit(m: &MirModule) -> Result<(), MnError> {
+    admit_layouts_lane(m, true).map(|_| ())
+}
 pub(crate) fn admit_layouts(
     m: &MirModule,
+) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
+    admit_layouts_lane(m, false)
+}
+
+/// PLAN-1142 T-04: the hosted lane links the platform shim and the text
+/// runtime for the whole program, so a closures-family unit is admitted even
+/// when that particular unit carries no host import of its own (the family is
+/// a module-level fact; only the shim-carrying units own import lists).
+pub(crate) fn admit_layouts_lane(
+    m: &MirModule,
+    hosted: bool,
 ) -> Result<Vec<crate::collections_layout::Descriptor>, MnError> {
     let dynamic = m.profile == ace_av_core::contract::AV_DYNAMIC_PROFILE
         || m.capabilities
@@ -97,6 +115,14 @@ pub(crate) fn admit_layouts(
         // is the admission key (mir_verify's precedent).
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
             && m.capabilities.iter().any(|c| c == "av.aggregates/1"))
+        // PLAN-1142 T-04: the hosted collections mode links the platform
+        // shim for the declared host imports, and the closures family is the
+        // wire family that carries both the collections tags and the host
+        // section (`WireFamily::carries_host_section`). A closures unit with
+        // real host imports is the hosted lane's own shape, so it admits
+        // here even without an aggregate capability.
+        && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
+            && (hosted || !m.host_imports.is_empty()))
     {
         return Err(unsupported(
             "profile",
@@ -286,14 +312,17 @@ pub(crate) fn admit_layouts(
     crate::collections_layout::descriptors(m)
 }
 
-/// The hosted collections lane uses the same Windows I32 status/handle
-/// carriers as the syscall shim. Text-bearing operations require their own
-/// length-aware marshalling and are still refused at admission.
+/// The hosted collections lane uses the same Windows status/handle carriers
+/// as the syscall shim. PLAN-1142 T-04 adds the two text-bearing carriers the
+/// console write needs: a `Str`/`StrView` argument becomes the TEXT node's
+/// byte pointer plus its byte length (`io_write_some`'s pointer/length pair);
+/// every other lane keeps the all-I32 rule.
 fn scalar_platform_import(
     module: &MirModule,
     host: u32,
     argc: usize,
 ) -> Result<&'static ace_av_core::platform_io::PlatformOpSpec, MnError> {
+    use ace_av_core::mir::MirType;
     let decl = module
         .host_imports
         .get(host as usize)
@@ -305,10 +334,26 @@ fn scalar_platform_import(
         )
     })?;
     let shim = crate::platform_io::cranelift_shim_sig_for(spec.kind, CallConv::WindowsFastcall);
+    let mut carriers: Vec<types::Type> = Vec::new();
+    for param in spec.params.iter() {
+        match param {
+            MirType::I32 => carriers.push(types::I32),
+            MirType::Str | MirType::StrView => {
+                carriers.push(types::I64);
+                carriers.push(types::I32);
+            }
+            _ => carriers.push(types::I64),
+        }
+    }
+    let carriers_match = shim.params.len() == carriers.len()
+        && shim
+            .params
+            .iter()
+            .zip(carriers.iter())
+            .all(|(abi, expected)| abi.value_type == *expected);
     if spec.category == ace_av_core::platform_io::CATEGORY_NET
         || spec.params.len() != argc
-        || shim.params.len() != argc
-        || shim.params.iter().any(|p| p.value_type != types::I32)
+        || !carriers_match
         || shim.returns.len() != 1
         || shim.returns[0].value_type != types::I32
     {
@@ -345,7 +390,7 @@ pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     emit_admitted(m, &layouts, emit::make_isa()?)
 }
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
-    let layouts = admit_layouts(m)?;
+    let layouts = admit_layouts_lane(m, true)?;
     emit_admitted(m, &layouts, emit::make_isa_speed()?)
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
@@ -1685,14 +1730,27 @@ impl Lower<'_, '_> {
                 self.scalar_to(*dst, result);
             }
             MirInstr::PlatformCall { dst, host, args } => {
+                use ace_av_core::mir::MirType;
                 let spec = scalar_platform_import(self.m, *host, args.len())?;
-                let args = args
-                    .iter()
-                    .map(|&arg| (self.scalar(arg), types::I32))
-                    .collect::<Vec<_>>();
+                let mut clif_args: Vec<(Value, Type)> = Vec::with_capacity(args.len());
+                for (arg, param) in args.iter().zip(spec.params.iter()) {
+                    match param {
+                        // PLAN-1142 T-04: a text argument ships the TEXT
+                        // node's byte pointer and byte length.
+                        MirType::Str | MirType::StrView => {
+                            let bits = self.bits(*arg);
+                            let ptr = self.call("mn_coll_str_data", &[(bits, types::I64)], Some(types::I64))?
+                                .expect("text pointer carrier");
+                            let len = self.checked("mn_coll_str_len_bytes", &[(bits, types::I64)])?;
+                            clif_args.push((ptr, types::I64));
+                            clif_args.push((len, types::I32));
+                        }
+                        _ => clif_args.push((self.scalar(*arg), types::I32)),
+                    }
+                }
                 let name = crate::platform_io::shim_symbol_for(spec.kind);
                 let status = self
-                    .call(name, &args, Some(types::I32))?
+                    .call(name, &clif_args, Some(types::I32))?
                     .expect("platform status carrier");
                 self.scalar_to(*dst, status);
             }

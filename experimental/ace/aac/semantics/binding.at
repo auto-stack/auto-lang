@@ -567,6 +567,21 @@ fn builtin_choice_ref(name Str) int {
     return bind_unresolved()
 }
 
+/// PLAN-1142 T-04: the console builtin `print`. It carries no declaration row
+/// and no host symbol table entry; the checker types each printable lane and
+/// the HIR lowers the call to the declared platform writes.
+pub fn console_print_ref() int { return -110 }
+
+pub fn console_print_name_ref(name Str) int {
+    if (name == "print") { return console_print_ref() }
+    return bind_unresolved()
+}
+
+pub fn console_print_kind(reference int) int {
+    if (reference == console_print_ref()) { return 1 }
+    return 0
+}
+
 
 /// Flat-source span text for the small foreign-reference table (the paged
 /// span_text serves the global source chain).
@@ -645,6 +660,9 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                         target = type_prefix_ref(spelling(src, ast, row))
                     }
                     if (target == bind_unresolved()) {
+                        target = console_print_name_ref(spelling(src, ast, row))
+                    }
+                    if (target == bind_unresolved()) {
                         target = platform_reference(spelling(src, ast, row))
                     }
                     if (target == bind_unresolved()) {
@@ -654,7 +672,7 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0) {
+                    if (external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0 && console_print_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         if (write && cat != local_var_decl() && cat != global_var_decl()) {

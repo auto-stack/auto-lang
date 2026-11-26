@@ -414,7 +414,9 @@ fn native_objects(
         .map_err(|message| Failure::admission("bridge.native-units", message))?;
     if foreign.is_none() {
         for unit in &units {
-            (if collections {
+            (if mode == Mode::NativeHostedCollections {
+                ace_native::collections_lower::admit_hosted_unit(unit)
+            } else if collections {
                 ace_native::collections_lower::admit_unit(unit)
             } else {
                 emit::admit_unit(unit)

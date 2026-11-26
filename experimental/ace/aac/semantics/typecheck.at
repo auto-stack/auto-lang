@@ -13,6 +13,7 @@ use app.binding.call_args
 use app.binding.call_mapping_stride
 use app.binding.call_parameter_slots
 use app.binding.call_postfix
+use app.binding.console_print_kind
 use app.binding.constant_decl
 use app.binding.decl_category
 use app.binding.decl_name
@@ -88,6 +89,7 @@ use app.types.intern_sequence
 use app.types.list_kind
 use app.types.owned_text_type
 use app.types.primitive
+use app.types.printable_lane
 use app.types.text_view_type
 use app.types.tuple_type
 use app.types.type_first
@@ -770,6 +772,23 @@ fn named_variant_constructor(pg List<int>, ast List<List<int>>, links List<List<
     return arm
 }
 
+// PLAN-1142 T-04: `print(value)` — exactly one positional argument of a
+// printable lane, unit result. -1 means "not the console builtin".
+fn console_print_call(pg List<int>, ast List<List<int>>, links List<List<int>>, uses List<List<int>>, facts List<List<int>>, row int) int {
+    let callee = direct_callee(pg, ast, links, row)
+    if (callee < 0 || console_print_kind(paged_get(uses, callee)) == 0) { return -1 }
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return type_argument() }
+    let first = child_with_kind(pg, ast, links, arguments, "arg")
+    if (first < 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0) { return type_argument() }
+    let value = first_child(links, first)
+    if (value < 0 || kind(pg, ast, value) == "named-arg") { return type_argument() }
+    let lane = paged_get(facts, value)
+    if (lane == 0) { return 0 }
+    if (!printable_lane(lane)) { return type_argument() }
+    return unit_type()
+}
+
 fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadline i64) int {
     let shape = platform_args_word(platform)
     if (shape < 0) { return type_unknown() }
@@ -839,6 +858,8 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     }
     if (node_kind == "call") {
         if (format_call(pg, ast, links, row)) { return format_type(pg, ast, links, facts, row, fuel, deadline) }
+        let printed = console_print_call(pg, ast, links, uses, facts, row)
+        if (printed != -1) { return printed }
         let parser = builtin_u64_parse(pg, ast, links, uses, facts, row)
         if (parser >= 0) {
             let arguments = call_args(pg, ast, links, row)
@@ -1226,7 +1247,11 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                         return failure(errors, row, type_argument())
                     }
                 } else {
-                    if (builtin_member_call(pg, ast, links, src, facts, types, row) < 0) {
+                    // The console builtin has no function type: its call is
+                    // validated by `console_print_call` in `derive`.
+                    let print_callee = direct_callee(pg, ast, links, row)
+                    let printed = print_callee >= 0 && console_print_kind(paged_get(uses, print_callee)) == 1
+                    if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row) < 0) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }
                     }

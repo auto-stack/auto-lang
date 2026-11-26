@@ -85,6 +85,9 @@ use app.core_ops.neg_op
 use app.core_ops.char_from_codepoint_op
 use app.core_ops.text_from_char_op
 use app.core_ops.text_display_op
+use app.core_ops.console_print_op
+use app.binding.console_print_kind
+use app.types.printable_lane
 use app.core_ops.text_to_owned_op
 use app.core_ops.text_to_borrowed_op
 use app.core_ops.clone_op
@@ -650,6 +653,9 @@ fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, e
 
 fn eval_result(op int, lane int) bool {
     if (list_mutation_op(op)) { return lane == unit_type() }
+    // PLAN-1142 T-04: the console builtin is a unit-valued effect; the MIR
+    // expansion writes through the declared platform calls.
+    if (op == console_print_op()) { return lane == unit_type() }
     if (op == platform_call_op()) { return lane == integer_type() }
     // Discarding an owned element removed from a list would lose its
     // transfer. Copyable scalar elements have no owned payload.
@@ -731,6 +737,32 @@ fn lower_format(pg List<int>, ast List<List<int>>, links List<List<int>>, expres
         at = at + 3
     }
     paged_set(expressions, row, result)
+    return 0
+}
+
+// PLAN-1142 T-04: `print(value)` keeps one HIR expression at the call row.
+// The printed lane rides the data field so the MIR expansion knows which text
+// conversion to emit; the result lane is unit (the statement discards it).
+fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, fuel List<int>, deadline i64) int {
+    let arguments = call_args(pg, ast, links, row)
+    if (arguments < 0) { return hir_reference_error() }
+    let first = child_with_kind(pg, ast, links, arguments, "arg")
+    if (first < 0 || child_with_kind(pg, ast, links, arguments, "arg-tail") >= 0) { return hir_type_error() }
+    let printed = first_child(links, first)
+    if (printed < 0 || kind(pg, ast, printed) == "named-arg") { return hir_type_error() }
+    var value = paged_get(expressions, printed)
+    if (value < 0) { value = descendant_expression(links, expressions, printed) }
+    if (value < 0) { return hir_reference_error() }
+    let position = paged_get(expr_pos, value)
+    if (position < 0) { return hir_reference_error() }
+    let lane = paged_get(exprs, position + 3)
+    if (!printable_lane(lane)) { return hir_type_error() }
+    // The operand expression id rides the data field (the unary-builtin
+    // shape the verifier and the MIR expansion both read).
+    add_expression(exprs, expr_pos, expressions, row, owner, console_print_op(), unit_type(), value)
+    paged_push(args, row)
+    paged_push(args, value)
+    paged_push(args, 0)
     return 0
 }
 
@@ -1009,6 +1041,13 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 }
                 if (format_call(pg, ast, links, row)) {
                     let status = lower_format(pg, ast, links, expressions, exprs, expr_pos, args, row, result, owner, fuel, deadline)
+                    if (status != 0) { return failed(errors, row, status) }
+                    row = row - 1
+                    continue
+                }
+                let console = direct_callee(pg, ast, links, row)
+                if (console >= 0 && console_print_kind(paged_get(uses, console)) == 1) {
+                    let status = lower_console_print(pg, ast, links, expressions, exprs, expr_pos, args, row, owner, fuel, deadline)
                     if (status != 0) { return failed(errors, row, status) }
                     row = row - 1
                     continue
@@ -2982,6 +3021,20 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         var status = hir_reference_error()
         if (op == constant_op() || op == read_op() || op == call_op()) { status = 0 }
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
+        // The console builtin states a unit result; every other op states a
+        // core value lane.
+        if (op == console_print_op() && type_id == unit_type()) { status = 0 }
+        if (op == console_print_op()) {
+            let input = owned_input(views, exprs, position)
+            status = hir_reference_error()
+            if (input >= 0) {
+                let printed = paged_get(exprs, input + 3)
+                status = hir_type_error()
+                if (printable_lane(printed)) {
+                    status = verify_unary_builtin(views, exprs, args, position, printed, unit_type(), false, true, fuel, deadline)
+                }
+            }
+        }
         if (op == read_op()) {
             let param = index_first(views, view_local(), data)
             if (param < 0 || paged_get(parameters, param) != owner) {
