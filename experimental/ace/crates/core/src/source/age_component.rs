@@ -1099,6 +1099,8 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
             rewrite_store_expr(lhs, map)?;
             rewrite_store_expr(rhs, map)
         }
+        // PLAN-110：`if` 表达式（computed 的常见形态）分支里的 `.store.*` 也要按 store 字段映射重写，
+        // 否则原样留下最终落到隐藏函数的 `no local named self`。
         ExprKind::If { cond, then, else_chain, els, .. } => {
             rewrite_store_expr(cond, map)?;
             rewrite_store_expr(then, map)?;
@@ -1114,26 +1116,6 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
         ExprKind::Index { base, index } => {
             rewrite_store_expr(base, map)?;
             rewrite_store_expr(index, map)
-        }
-        // PLAN-110：`if` 表达式（computed 的常见形态）此前不在重写面内——分支里的
-        // `.store.*` 原样留下，最终落到隐藏函数的 `no local named self`。
-        ExprKind::If {
-            cond,
-            then,
-            else_chain,
-            els,
-            ..
-        } => {
-            rewrite_store_expr(cond, map)?;
-            rewrite_store_expr(then, map)?;
-            for (condition, value) in else_chain {
-                rewrite_store_expr(condition, map)?;
-                rewrite_store_expr(value, map)?;
-            }
-            if let Some(value) = els {
-                rewrite_store_expr(value, map)?;
-            }
-            Ok(())
         }
         ExprKind::Call { args, .. } => {
             for a in args {

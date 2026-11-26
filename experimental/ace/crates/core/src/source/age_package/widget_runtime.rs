@@ -475,24 +475,7 @@ fn add_model(
         };
         // PLAN-110：通道调用 → 出站 tape（消息名 = 通道参数名，实参按 str 文本化）。
         if !handler.channel_calls.is_empty() {
-            use crate::source::ast::{Arg, Expr, ExprKind, Stmt};
-            let queue = crate::source::age_component::outbound::FIELD;
-            let mut tape: Vec<Stmt> = Vec::new();
-            let push = |value: Expr, span| Stmt::ExprStmt {
-                span,
-                value: Expr {
-                    span,
-                    kind: ExprKind::MethodCall {
-                        recv: Box::new(Expr {
-                            span,
-                            kind: ExprKind::Var(ident(queue, span)),
-                        }),
-                        name: ident("push", span),
-                        args: vec![Arg::Pos(value)],
-                        instance: None,
-                    },
-                },
-            };
+            use crate::source::ast::Stmt;
             // 作者形参名 → 过渡函数的卫生形参名（`{prefix}{node}_{ordinal}_{i}`）。
             let param_subs: Vec<(String, String)> = handler
                 .params
@@ -502,9 +485,6 @@ fn add_model(
                     (name.clone(), format!("{handler_prefix}{index}_{ordinal}_{i}"))
                 })
                 .collect();
-            let _ = &queue;
-            let _ = &push;
-            let _ = &tape;
             // PLAN-110: a call nested in a branch/loop is queued where the author wrote
             // it, so its guard binds it; only unconditional calls go to the end.
             let model = model_param.name.name.as_str();
