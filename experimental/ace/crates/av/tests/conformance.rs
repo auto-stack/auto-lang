@@ -371,3 +371,5 @@ mod operator_methods_1136;
 
 #[path = "cases/plan1134_conflict.rs"]
 mod plan1134_conflict;
+#[path = "cases/plan1134_stale.rs"]
+mod plan1134_stale;

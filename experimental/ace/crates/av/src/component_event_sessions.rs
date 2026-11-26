@@ -66,6 +66,8 @@ pub struct SessionAudit {
     pub entry_seqs: Vec<u64>,
     /// PLAN-1134（T-02）：续跑时同字段并发写导致的字段级冲突次数。
     pub conflicts: u64,
+    /// PLAN-1134（T-02）：续跑时读依赖过期（`stale`）的次数。
+    pub stale: u64,
 }
 
 /// 单个 handler 的运行时入口描述。
@@ -77,6 +79,9 @@ pub struct HandlerEntry {
     /// PLAN-108（T-03c M3）：源级赋值字段清单（handler_assigns 的字段名）——
     /// http 挂起的保留-重播种用（统一提交覆盖并发提交）。
     pub assigns: Vec<String>,
+    /// PLAN-1134（T-02）：源级**读取**（且未赋值）的模型字段——挂起期该字段
+    /// 被并发改写 = 续跑的输入意图过期（`stale` 终态）。
+    pub reads: Vec<String>,
 }
 
 /// 一次被接纳事件的结果（差量面由调用方从 [`ComponentEventSession::read_states`] 取）。
@@ -231,6 +236,28 @@ impl ComponentEventSessionProgram {
                         .collect()
                 })
                 .unwrap_or_default();
+        // PLAN-1134（T-02）：读依赖集 = 源级读到的模型字段 − 本 handler 赋值
+        // 的字段（自己写的字段由冲突判定管，不是外部输入）。
+        let reads_by_msg: std::collections::HashMap<String, Vec<String>> =
+            ace_core::source::age_component::project_component_candidates(src)
+                .ok()
+                .and_then(|nodes| nodes.into_iter().next())
+                .map(|node| {
+                    let model: Vec<String> =
+                        node.fields.iter().map(|f| f.name.clone()).collect();
+                    node.handlers
+                        .into_iter()
+                        .map(|h| {
+                            let assigned: std::collections::BTreeSet<&str> =
+                                h.assigns.iter().map(|a| a.field.as_str()).collect();
+                            let mut reads = Vec::new();
+                            collect_model_reads(&h.stmts, &model, &mut reads);
+                            reads.retain(|name| !assigned.contains(name.as_str()));
+                            (h.msg, reads)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
         Ok(Self {
             src: src.to_string(),
             module_path: module_path.to_string(),
@@ -245,6 +272,7 @@ impl ComponentEventSessionProgram {
                     def_id: h.def_id.clone(),
                     payload: h.payload.clone(),
                     assigns: assigns_by_msg.get(&h.msg).cloned().unwrap_or_default(),
+                    reads: reads_by_msg.get(&h.msg).cloned().unwrap_or_default(),
                 })
                 .collect(),
             cell_of_field: built.cell_of_field,
@@ -385,6 +413,8 @@ impl ComponentEventSessionProgram {
             suspended: None,
             suspended_preserve: Vec::new(),
             suspended_writes: Vec::new(),
+            suspended_reads: Vec::new(),
+            last_stale: None,
             last_conflict: None,
             seed_def_id: self.seed_def_id.clone(),
         };
@@ -425,6 +455,133 @@ impl ComponentEventSessionProgram {
     }
 }
 
+/// PLAN-1134（T-02）：handler 语句树读到的模型字段（源序、去重）。
+///
+/// 只判**模型字段**：`.field`（`self` 基座，或候选投影里的裸字段名）与裸名
+/// 字段引用都算；局部/形参同名不算（候选面在改写前，形参名与字段同名时比较
+/// 保守地算一次读——宁可多一次 `stale` 判定，不放过过期输入）。
+fn collect_model_reads(
+    stmts: &[ace_core::source::age_component::ComponentStmt],
+    model: &[String],
+    out: &mut Vec<String>,
+) {
+    use ace_core::source::ast::{Arg, Expr, ExprKind};
+    fn expr_reads(e: &Expr, model: &[String], out: &mut Vec<String>) {
+        match &e.kind {
+            ExprKind::Var(id) => {
+                if model.iter().any(|f| f == &id.name) && !out.contains(&id.name) {
+                    out.push(id.name.clone());
+                }
+            }
+            ExprKind::Field { base, name } => {
+                // `self.f` 与裸 `f` 基座（候选里 `.f` 已投影为 self 基座）。
+                let self_based = matches!(&base.kind, ExprKind::Var(v) if v.name == "self");
+                if self_based || matches!(&base.kind, ExprKind::Var(v) if model.iter().any(|f| f == &v.name)) {
+                    if model.iter().any(|f| f == &name.name) && !out.contains(&name.name) {
+                        out.push(name.name.clone());
+                    }
+                }
+                expr_reads(base, model, out);
+            }
+            ExprKind::ArrayLit(xs) | ExprKind::TupleLit(xs) => {
+                for x in xs {
+                    expr_reads(x, model, out);
+                }
+            }
+            ExprKind::ObjectLit { fields } => {
+                for f in fields {
+                    expr_reads(&f.value, model, out);
+                }
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                expr_reads(lhs, model, out);
+                expr_reads(rhs, model, out);
+            }
+            ExprKind::Unary { operand, .. } => expr_reads(operand, model, out),
+            ExprKind::Index { base, index } => {
+                expr_reads(base, model, out);
+                expr_reads(index, model, out);
+            }
+            ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
+                expr_reads(recv, model, out);
+                for a in args {
+                    match a {
+                        Arg::Pos(x) | Arg::MovePos(x) => expr_reads(x, model, out),
+                        Arg::Named { value, .. } => expr_reads(value, model, out),
+                    }
+                }
+            }
+            ExprKind::Call { args, .. } => {
+                for a in args {
+                    match a {
+                        Arg::Pos(x) | Arg::MovePos(x) => expr_reads(x, model, out),
+                        Arg::Named { value, .. } => expr_reads(value, model, out),
+                    }
+                }
+            }
+            ExprKind::Await(x) | ExprKind::Go(x) | ExprKind::TextDisplay(x) => {
+                expr_reads(x, model, out)
+            }
+            ExprKind::If { cond, then, else_chain, els, .. } => {
+                expr_reads(cond, model, out);
+                expr_reads(then, model, out);
+                for (c, t) in else_chain {
+                    expr_reads(c, model, out);
+                    expr_reads(t, model, out);
+                }
+                if let Some(e) = els {
+                    expr_reads(e, model, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    use ace_core::source::age_component::ComponentStmt;
+    fn stmt_reads(stmts: &[ComponentStmt], model: &[String], out: &mut Vec<String>) {
+        for st in stmts {
+            match st {
+                ComponentStmt::Assign(a) => expr_reads(&a.rhs, model, out),
+                ComponentStmt::Let { value, .. } | ComponentStmt::AssignLocal { value, .. } => {
+                    expr_reads(value, model, out)
+                }
+                ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                    expr_reads(call, model, out)
+                }
+                ComponentStmt::Focus { target, .. } => expr_reads(target, model, out),
+                ComponentStmt::Navigate { destination: Some(target), .. } => {
+                    expr_reads(target, model, out)
+                }
+                ComponentStmt::Send { args, .. } => {
+                    for a in args {
+                        expr_reads(a, model, out);
+                    }
+                }
+                ComponentStmt::If { cond, then, els, .. } => {
+                    expr_reads(cond, model, out);
+                    stmt_reads(then, model, out);
+                    if let Some(e) = els {
+                        stmt_reads(e, model, out);
+                    }
+                }
+                ComponentStmt::For { iter, body, .. } => {
+                    expr_reads(iter, model, out);
+                    stmt_reads(body, model, out);
+                }
+                ComponentStmt::While { cond, body, .. } => {
+                    expr_reads(cond, model, out);
+                    stmt_reads(body, model, out);
+                }
+                ComponentStmt::Try { body, catch, .. } => {
+                    stmt_reads(body, model, out);
+                    stmt_reads(catch, model, out);
+                }
+                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            }
+        }
+    }
+    stmt_reads(stmts, model, out);
+}
+
 /// 一个增量事件会话（独立状态根；UI 桥每实例一个）。
 pub struct ComponentEventSession {
     snap: Option<ProgramSnapshot>,
@@ -454,8 +611,13 @@ pub struct ComponentEventSession {
     /// PLAN-1134（T-02）：挂起 handler **已赋值**字段在挂起时刻的值——续跑前
     /// 再取一次，值变了说明挂起期有同字段并发提交（冲突：并发者胜出）。
     suspended_writes: Vec<(usize, ComponentFieldValue)>,
+    /// PLAN-1134（T-02）：挂起 handler 读取（但未赋值）的字段在挂起时刻的值
+    /// ——续跑前再取一次，值变了说明本事件续跑的输入意图已过期（`stale`）。
+    suspended_reads: Vec<(usize, ComponentFieldValue)>,
     /// PLAN-1134（T-02）：最近一次续跑的冲突字段名（`take_conflict` 取走）。
     last_conflict: Option<Vec<String>>,
+    /// PLAN-1134（T-02）：最近一次续跑读依赖过期时的字段名（`take_stale`）。
+    last_stale: Option<Vec<String>>,
     /// PLAN-108：seed 入口 def（保留-重播种用；来自程序）。
     seed_def_id: String,
 }
@@ -504,6 +666,8 @@ impl ComponentEventSession {
         // （不 panic、不落账）。
         let Some(snap_ref) = self.snap.as_ref() else {
             self.suspended_preserve = Vec::new();
+            self.suspended_writes = Vec::new();
+            self.suspended_reads = Vec::new();
             return Some(Err(
                 "session closed before http completion: suspended handler discarded (late result isolated)"
                     .to_string(),
@@ -535,6 +699,31 @@ impl ComponentEventSession {
             .iter()
             .map(|(i, _)| self.fields[*i].0.clone())
             .collect();
+        // PLAN-1134（T-02）：读依赖在挂起期变了 = 本事件续跑的输入意图过期。
+        // 该事件零提交（但已发生的外部副作用保留），终态由桥结算为 `stale`。
+        let stale_names: Vec<String> = match self.read_states() {
+            Ok(states) => self
+                .suspended_reads
+                .iter()
+                .filter(|(i, value)| states[*i].1 != *value)
+                .map(|(i, _)| self.fields[*i].0.clone())
+                .collect(),
+            Err(e) => return Some(Err(e)),
+        };
+        if !stale_names.is_empty() {
+            // 零提交：把当前（并发的）状态原样交回，挂起帧丢弃。
+            let states = match self.read_states() {
+                Ok(states) => states,
+                Err(e) => return Some(Err(e)),
+            };
+            self.audit.stale += 1;
+            self.last_stale = Some(stale_names);
+            self.suspended_preserve = Vec::new();
+            self.suspended_writes = Vec::new();
+            self.suspended_reads = Vec::new();
+            self.last_states = states.clone();
+            return Some(Ok(states));
+        }
         let limits = self.limits();
         match execute_program_http_resumable(
             &snap,
@@ -568,6 +757,7 @@ impl ComponentEventSession {
                     }
                     self.suspended_preserve = Vec::new();
                     self.suspended_writes = Vec::new();
+                    self.suspended_reads = Vec::new();
                     match self.read_states() {
                         Ok(states) => {
                             self.last_states = states.clone();
@@ -589,6 +779,11 @@ impl ComponentEventSession {
     /// PLAN-1134（T-02）：取走最近一次续跑的冲突字段名（无冲突返回 None）。
     pub fn take_conflict(&mut self) -> Option<Vec<String>> {
         self.last_conflict.take()
+    }
+
+    /// PLAN-1134（T-02）：取走最近一次续跑的过期读依赖字段名（无则 None）。
+    pub fn take_stale(&mut self) -> Option<Vec<String>> {
+        self.last_stale.take()
     }
 
     /// PLAN-108（T-03c M2）：注入/替换宿主 HTTP provider（UI 桥在打开
@@ -690,6 +885,18 @@ impl ComponentEventSession {
             .collect()
     }
 
+    /// PLAN-1134（T-02）：handler 读依赖的字段 cell 下标集（源级读集 − 写集）。
+    fn handler_read_cells(&self, msg: &str) -> std::collections::BTreeSet<usize> {
+        let Some(h) = self.handlers.iter().find(|h| h.msg == msg) else {
+            return std::collections::BTreeSet::new();
+        };
+        h.reads
+            .iter()
+            .filter_map(|name| self.fields.iter().position(|(n, _)| n == name))
+            .map(|i| self.cell_of_field[i])
+            .collect()
+    }
+
     /// PLAN-108（T-03c M3）：续跑成功后的保留-重播种——把续跑**前**未赋值
     /// 字段的值写回（统一提交覆盖了并发提交，并发者胜出；重播种用全量 seed
     /// 形参，赋值字段取当前值以免冲掉续跑结果）。
@@ -772,7 +979,15 @@ impl ComponentEventSession {
                     .filter(|i| assigned.contains(&self.cell_of_field[*i]))
                     .map(|i| (i, states[i].1.clone()))
                     .collect();
+                // PLAN-1134（T-02）：读依赖快照——本 handler 读到且不自己写的
+                // 字段；挂起期被并发改写即输入意图过期（`stale`）。
+                let reads = self.handler_read_cells(msg);
+                self.suspended_reads = (0..self.fields.len())
+                    .filter(|i| reads.contains(&self.cell_of_field[*i]))
+                    .map(|i| (i, states[i].1.clone()))
+                    .collect();
                 self.last_conflict = None;
+                self.last_stale = None;
                 self.suspended = Some(susp);
                 Ok((EventOutcome::Dispatched, DispatchState::SuspendedHttp))
             }
