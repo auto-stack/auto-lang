@@ -297,3 +297,41 @@ fn p979_age_h0_plain_text_record_face_is_unchanged() {
         .iter()
         .any(|r| r.name == "age-node-item"));
 }
+
+/// PLAN-111（023 真语料）：`tag` 是软关键字 token，作者在 view 循环的**值位**
+/// 拿它当绑定名（`for tag in .tags`），并用同一名字作标签按钮的标签
+///（`button tag { onclick: .SetTag(tag) }`）。两个 AGE 面同开。
+#[test]
+fn p111_a_view_loop_value_may_be_spelled_with_the_soft_keyword_tag() {
+    const SOURCE: &str = "widget Home {
+    view {
+        for tag in .tags {
+            button tag {
+                onclick: .SetTag(tag)
+            }
+        }
+    }
+}
+";
+    for profile in ["age-component", "age-package"] {
+        let g = Grammar::load(profile);
+        let out = g.parse(SOURCE);
+        assert!(out.tree.diags.is_empty(), "{profile}: {:?}", out.tree.diags);
+        assert!(
+            !out.tree.has_errors(),
+            "{profile}: `for tag in` must bind a view loop value"
+        );
+    }
+}
+
+/// 反例：放行只到软关键字 `tag`——语句关键字仍然不能当循环值名。
+#[test]
+fn p111_a_hard_keyword_still_cannot_name_a_view_loop_value() {
+    let g = Grammar::load("age-package");
+    let source = "widget Home {\n    view {\n        for return in .tags {\n            text \"x\" {}\n        }\n    }\n}\n";
+    let out = g.parse(source);
+    assert!(
+        out.tree.has_errors(),
+        "a hard keyword must not bind a view loop value"
+    );
+}

@@ -2955,6 +2955,11 @@ impl<'c, 'a> Walker<'c, 'a> {
                 }
             } else if text == "true" || text == "false" {
                 self.i += 1;
+            } else if text == "tag" && self.cx.age_face {
+                // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它
+                // 当表达式名（`button tag`——标签按钮的标签就是循环值）。文法
+                // 只在两个 AGE 面开了这个原子，投影同开口；其它面仍按关键字拒。
+                self.i += 1;
             } else if text == "!" {
                 if wide {
                     self.i += 1;
@@ -5665,6 +5670,7 @@ impl<'a> Engine<'a> {
             fields,
             messages,
             handlers,
+            imports: Vec::new(),
             span: self.cx.span_of(node),
         }
     }
@@ -13096,6 +13102,20 @@ impl<'a> Engine<'a> {
                 let name = self.cx.spelling(c);
                 self.vals.push(Val::E(Expr {
                     kind: ExprKind::Var(Ident { name, span }),
+                    span,
+                }));
+                return;
+            }
+            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者把它当
+            // 表达式名（`button tag`——标签按钮的标签就是循环值）。文法只在
+            // 两个 AGE 面开这个原子；投影同开口，其它面仍按关键字拒。
+            if ck == self.cx.k.tok_r_tag && self.cx.age_face {
+                let span = self.cx.span_of(c);
+                self.vals.push(Val::E(Expr {
+                    kind: ExprKind::Var(Ident {
+                        name: self.cx.spelling(c),
+                        span,
+                    }),
                     span,
                 }));
                 return;

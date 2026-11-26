@@ -916,13 +916,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-view-for(profiles: [age-component, age-package], expect: "a view-level `for [<index>,] <value> in <expr> { … }` loop") {
             for(field: "kw")
             opt { age-view-for-index(field: "index") {} }
-            ident(field: "value")
+            age-view-for-value(field: "value") {}
             in(field: "iter-kw")
             pratt(of: "wide-ops", field: "iter")
             opt(profiles: [age-package]) { age-view-for-key(field: "key") {} }
             lbrace(same-line: true) {}
             many { age-view-item() {} }
             rbrace() {}
+        }
+        // PLAN-111：`tag` 是软关键字，作者仍拿它当循环变量名（023 的
+        // `for tag in .tags`）。
+        age-view-for-value(profiles: [age-component, age-package]) {
+            alt { ident(field: "name") {} }
+            alt { r-tag(field: "name") {} }
         }
         age-view-for-index(profiles: [age-component, age-package]) {
             ident(field: "name") comma() {}
@@ -3934,6 +3940,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
+            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者仍把
+            // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
+            // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
+            alt(profiles: [age-component, age-package]) { r-tag() {} }
             // PLAN-1094: a keyword-spelled NAME atom — ONLY the numeric
             // type words (`int`/`float`/`bool`/`i32`/… as the py lane's
             // builtin callables). Statement keywords (return/break/if/…)

@@ -220,11 +220,12 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
             // AutoUI PLAN-121: contiguous compound view tag names.
-            // PLAN-1068 T-12 裸标签 contextual name（43696578…）与 PLAN-115 T-09
-            // outlet 裸标签（r-outlet）落 master 时均漏录；裸标签修复重基线
-            //（块形先于裸/label 形）——按当前语法实录 e7093ea1…；13 邻居
-            // 逐字节不变。
-            "e7093ea1c62802c491e48bc79138cbacf30f1f8c6083259bac3b0d2d4d05251f",
+            // PLAN-111（2026-11-26 具名重基线）：软关键字 `tag` 在 AGE 视图的
+            // 两种作者拼写——循环值位经 `age-view-for-value`（ident 或 `tag`，
+            // `for tag in .tags`）与 `atom-expr` 的 `r-tag` 原子（`button tag`
+            // 标签）——两面同开，2f6c5964… → 本值；其余 13 邻居逐字节不变
+            //（下表逐行冻结）。
+            "c6c772be19f0022949d6e13c6b52a7243192b1fa23e6ffc0fe0b46e86dabb9b7",
         ),
         (
             SourceProfile::AgeH0,
@@ -372,9 +373,10 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
-        // PLAN-1068 T-12（裸标签 contextual name + for-in 备选重排）与 PLAN-115
-        // T-09 outlet 裸标签落 master 时均漏录（5554fc45…）；裸标签修复重基线
-        //（块形先于裸/label 形）——按当前语法实录 94b22d08…。
-        "94b22d085e1fb3c2cdbb2af6fddf8744360c4cd0e7c02e55d4c40ee13b81c395"
+        // PLAN-111（2026-11-26 具名重基线）：软关键字 `tag` 在 AGE 视图的
+        // 两种作者拼写——循环值位经 `age-view-for-value`（`for tag in .tags`）
+        // 与 `atom-expr` 的 `r-tag` 原子（`button tag` 标签）——两面同开，
+        // 1e44f49f… → 本值；其余 13 邻居逐字节不变（上表逐行冻结）。
+        "0cb64dada620dae4d644be6ebafacdfac027f0af7ebd6b4a67688b4938b0f0eb"
     );
 }
