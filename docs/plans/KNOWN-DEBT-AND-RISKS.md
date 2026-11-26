@@ -5441,6 +5441,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
     2. 默认 legacy 生成道：前端组件生成成功，**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（`api.at` 的函数被写进**类型**导入表），后端进程起不来。证据 `t04/chrome/run2.err.log`。
     3. **受检包面视图的元素表不认识 025 用到的 shadcn 组件**（2026-11-27，本轮新增的浏览器档实测）：把 `generate_package_front_sfc(025)` 的产物直接挂进 Chromium（`plan1134_a2vue_chrome` + `test_p1134_025_package_chrome.mjs`，桩后端扣住快照 900 ms）时，视图在 setup 阶段抛 `ace.widget.view: unsupported element 'badge'`——`checked_widget_view.js` 的内建元素表只覆盖原生标签与 dialog/table 族，`badge`（025 的 `processes.at`/`app.at` 都在用）不在其中，也没有组件注册钩子，于是整棵视图建不出来。证据：该测试在 `AUTO_UI_ACE_WEB_E2E=1` 下的失败输出。
     - **owner**：AutoUI 生成/运行时侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生、`checked_widget_view.js` 的元素表/组件注册）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定（新加的 `plan1134_a2vue_chrome` 打开 `AUTO_UI_ACE_WEB_E2E=1` 即绿）。
+- **2026-11-27 复审 F-3 更正（口径）**：门闩轮的 `latched` 点击多数在在途事件**结束之后**才结算，不能充当"逐次在门闩释放前呈现"的证据；该性质的真实证据只有 20 轮 paced（每轮一次点击、4 s 门闩），而那 20 轮**全是 merged**（19/20 早于在途 `Tick` 7.8–12.8 s）。本轮补的 split 20 轮 paced（`t04/ac04_split_paced/s1..s20`）是 20/20 `latched`、20/20 `Ok`、派发→结算 109–135 ms，但 **split 下门闩 seam 不扣住请求**（同一夹具里 `Tick` 60–70 ms 就结算，`presented-before-release` = 0/20），所以 **split 的"释放前呈现"仍未证**；要证它得先让 split 侧也能扣住请求（provider 的 hold 在 split 路径未生效，需另查）。
 - **关闭条件**：余下各腿各有真窗/真浏览器实测证据入 PLAN-1134 §9。
 
 ## D-1134-08 — 受检包车道上「服务拒绝」不能被 `try/catch` 收下（OPEN，2026-11-27 PLAN-1134 work 登记）
@@ -5453,6 +5454,21 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：AC-04 的「授权拒绝时…完成对话框收尾」在 025 上不可达；同类形态（任何句柄在 `.await` 后被拒的可选失败处理）都会让整个事件中止而不是走业务分支。§5 的终态契约（服务拒绝 = 语言错误）在包车道尚未成立。
 - **owner**：AutoLang ACE `av-core`/`ace-av` 的 Http 车道错误传播 + AGE 包面 `try/catch` 覆盖 await 失败（可能同时需要 `age_package` 投影允许 `store.*` 出现在 try/catch 体内）。
 - **关闭条件**：受检包车道上一次被拒的 `Http`/`back.api` 调用能被 `try/catch` 接住（进程内正反例：403 进 catch、200 走成功分支），且 025 的 `.ConfirmKill` 在拒绝后关闭对话框并留下可见原因；真窗 `deny` 流程里 `st_kill_dialog_open=false`、目标进程存活。
+
+## D-1134-10 — §5 的「终态短派发回实例」未实现（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-1）
+
+- **现象**：PLAN-1134 §5 line 195 写"handler 无法继续的终态（`stale`、`conflict`、`cancelled`、`closed`）由宿主以一次短派发把 `{请求键, 终态}` 交给同一实例"。实现只有事件台账（`EventTerminal`）+ `take_conflict()`/`take_stale()` 交给桥/调用方（auto-lang `component_event_sessions.rs`、auto-ui `ace_state_bridge.rs`/`ace_package_bridge.rs`），两仓都没有把终态**作为一次派发送回实例**的路径。
+- **影响**：源级 handler 无法对"我的这次意图被并发改写/被取消"做出反应（只能由桥查询台账）。SD-01 若按 §5 沉淀会与实现冲突。
+- **owner**：AutoLang ACE 事件会话 + AutoUI 两条车道的桥。
+- **关闭条件**：两种车道各有一条路径把 `{请求键, 终态}` 作为一次短派发交给同一实例（正反例：`conflict`/`cancelled` 各一次，且不产生重复提交）；或用户裁定把 §5 该句收窄为"经台账/桥查询"，SD-01 按收窄后措辞沉淀。
+
+## D-1134-11 — 打开期的两个偶发缺口未定因（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-4）
+
+- **现象（R4）**：025 真窗打开时 `Init` 的请求偶发 20 s 内没到后端（复审方约 1/6 出现；实现方配对循环 0/140 未复现）。若属"请求未发出"即产品缺陷。加临时打点后连跑两个套件，第 6 轮起连续失败（打点改变时序），样本可取但定因未做。
+- **现象（R5）**：同进程内第 35 次 `load_app` 挂起（3/3），0–34 次正常；nextest 每测一进程不会触发。
+- **影响**：前者影响真窗验收的稳定性（表现为一次失败样本），后者只影响长进程复用（当前测试与生产入口都不复用 35 次）。
+- **owner**：AutoUI 受检桌面宿主（`NodeDesktopBridge::load_app` / provider job 线程启动与 `TcpStream::connect`）。
+- **关闭条件**：两者各有定位数据（失败样本上的打点或复现脚本）与修复提交，或用户裁定具名延后并写清影响面。
 
 ## D-1142-05 — 控制台车道 PE 审计含 `GetEnvironmentVariableA` 而白名单只有 `W` 变体（OPEN，2026-11-26 PLAN-1142 work 登记，基面既有红）
 
@@ -5567,6 +5583,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   - **进程内证据（零步进、零 poll）**：`plan1134_wake` 2 例（包车道在途 → 不 step 也收到唤醒，被唤醒的那一拍把应答落账；空闲无事不被唤醒）+ lib 用例 `p1134_provider_completion_wakes_the_idle_host_without_a_poll`（不 poll 也收到唤醒，随后一次 poll 取到 body `11`）。3 轮重复 2/2 全绿。
   - **真窗证据**：025、`AUTO_UI_TICK_INTERVAL_MS=3000`（步进周期 3 s）时，应答仍在派发后 **~60 ms** 结算、`backend_wakes=5`、`frames_rendered=5`——远快于计时器周期且没有按帧空转（`t04/wake/wake3.json`）。
   - **残留**：包车道 owner 在"仍有挂起事件"时依旧每 5 ms 轮询一次自己的队列（UI 线程侧已由唤醒驱动）；这条属 owner 内部节流，不影响"宿主不再空转轮询"的关闭条件。
+  - **复审 F-12（observation）**：唤醒源是**单一进程级** `Notify`；`notify_one` 只叫醒一个等待者，双窗口时另一个会退化为 20 ms 计时器（许可会合并，不会漏完成，只会延迟）。多窗口同时收完成的情形未做专门验证。
 
 ## D-1146-01 — 控件输入参数槽的只读拷贝规则没有回归用例（**已关闭 2026-11-27**，2026-11-27 PLAN-1146 阶段复审登记）
 
