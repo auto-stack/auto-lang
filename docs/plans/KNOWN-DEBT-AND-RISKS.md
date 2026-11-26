@@ -5436,7 +5436,10 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   - **腿 ③（20 次门闩期输入）达标**：真窗 025、`AUTO_UI_CHECKED_LATCH_HOLD_MS=400`、脚本按节奏在 20 个相距约 100 拍的步上点击不联网控件（`SetFast`）。merged 5 轮、split 2 轮，每轮 **18–20 / 20 次 `latched`**、全部 `Ok`、输入→绘制 **P95 0.16–1.64 ms**（门槛 250 ms）。证据 `t04/d1134-01/{m1..m3,v4..v6,split1..2}.json`。
   - **旧 VM 兼容对照（含本轮排序改动）**：真机 `auto run -r vm`（025，工作树工具），把持久化偏好置为 `name/asc` 后启动——表头显示 `名称 ↑`、行序按名称升序、**预算错误 0**、每 Tick `[VM-CPU] … slice-resumed to completion` ≈ 600k 步（上限 10M）。对照修复前：名称排序撞 1000 万步、其后每个 Tick 都失败。证据 `t04/oldvm/run3.{log,err.log}`；测后已把偏好还原为 `cpu/desc`。
   - **腿 ①（结束进程 UI 对话框流程）已驱动但收尾不成立**：`clickmsg` 脚本步（本轮新增：按消息名定位当前帧动作）走到 `RowCtx` → `RequestKill` → `ConfirmKill`，前两步 `Ok`（对话框开、目标 = 选中 pid），`ConfirmKill` 到达后端并被拒（403 + `sys.kill.permission_denied`），但事件以宿主级错误中止、**`.kill_dialog_open` 留在 true**——被拒后的对话框收尾无法在受检包车道上完成，见 D-1134-08。证据 `t04/killdialog/deny4..deny8.*`。
-  - **腿 ②（受检 A2Vue + Chrome）**：未做。
+  - **腿 ②（受检 A2Vue + Chrome）**：未做，被两条产品路径同时挡住（2026-11-27 实测，工作树工具二进制含 slice ④）：
+    1. `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported`——`App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]` 没有一个 handler 可由 ACE lane 派生（lane 派生不看包面投影；025 的 App 全是 store 委托）。证据 `t04/chrome/run1.err.log`。
+    2. 默认 legacy 生成道：前端组件生成成功，**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（`api.at` 的函数被写进**类型**导入表），后端进程起不来。证据 `t04/chrome/run2.err.log`。
+    - **owner**：AutoUI 生成侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定。
 - **关闭条件**：余下各腿各有真窗/真浏览器实测证据入 PLAN-1134 §9。
 
 ## D-1134-08 — 受检包车道上「服务拒绝」不能被 `try/catch` 收下（OPEN，2026-11-27 PLAN-1134 work 登记）

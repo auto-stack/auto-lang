@@ -844,6 +844,12 @@ T-01 余项与门清单重测（§4「T-01 余项实测」）表明：`[]float` 
 
 **磁盘处置（具名）**：构建期间 D: 满（`LLVM ERROR: … no space on device`）。删除了本计划工作树内可再生的构建缓存：`D:/autostack/.wt/lang-1134/auto-ui/target/debug/incremental`（57 GB）与非 `ace_node_desktop_window` 的 `target/debug/examples` 二进制（约 26 GB）；未动任何源码、证据或其他计划的目录。
 
+**V-05（受检 A2Vue + Chrome）被两条产品路径同时挡住（未做）**：`auto run`（Vue 模式，工作树工具二进制，含 slice ④）对 025 分别失败于
+- `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported: … 全部 widget handler 可由 ACE lane 派生；缺席 =App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]`（lane 派生不看包面投影，而 025 的 App 是 store 委托）；
+- 默认（legacy 生成道）：前端组件生成成功（`ProcessesView.vue` 等已写），但**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（把 `api.at` 的函数放进类型导入表），后端起不来。
+
+证据 `t04/chrome/run1.*`（lane 拒绝）、`run2.*`（后端 E0432）。两条缺口都在 AutoUI 生成侧（`vue.rs` 的后端模板与 lane 派生），登记进 D-1134-02；本计划不改生成器。
+
 **本会话测试**：
 
 | 模块 / 实际范围 | 结果与执行/排除数 | 每次准备 | 运行 | 总墙钟 |
