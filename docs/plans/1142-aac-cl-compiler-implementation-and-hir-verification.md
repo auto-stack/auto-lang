@@ -212,7 +212,8 @@ B
     2. **无尾值脚本**：只打印、无尾值的程序此前整体被 `script_tail` 拒。现在 `is` 语句与更早的丢弃效果是普通语句，以它们结尾的程序入口返回 0（unit 尾表达式也按无值处理）；脚本入口 body 对语句位置的 `is` 走与函数体相同的 option/result 降低，并排空排队的臂块。
     3. **原生后端边界**：`011_as_float_to_int`（`print(x.as(float).as(int))`）越过脚本层后在原生后端失败（`mn.backend.lowering`：Verifier errors）。函数内同形（`let x = 3; print(x.as(float).as(int))`）同样失败，**是存量原生缺口**，只是此前被更早的拒绝挡住；错误文本来自外部 mn 工具链，本仓拿不到细节。矩阵适配器把它命名为 `gen1.native-backend`（owner PLAN-1142，仍是 gap）。`let x = 3; print(x.as(int))` 与「转换结果作返回值」都正常，失败面在「转换结果进 `text_display`」。
     **真实 PE（`prep/gen1-res21`）**：`print("hi")`（无尾值）→ `hi\n` + exit 0；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` → `10\n`；`print("a")` + 尾值 1 → `a\n` + exit 1；此前全部探针 ABC 逐字节未变。**矩阵 `cl-res9`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**（`cl-res8` 在命名前为 1 条 adapter_error、exit 101），PASS 零回归；receipt SHA-256 `12603ba3…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 还差 `.?` 传播，且其顶层 `let result = chain()` 是 **Result 车道的模块全局**——全局初始化器只支持 int/bool 车道（`lower_global_initializers`），见 D-1142-10。
-  - **同族仍未开（具名）**：`.?` 传播未实现（`legacy.16_option_result.007/008/009/010/011/012/020` 的主要阻塞）；Result/Option 车道的模块全局（D-1142-10）；`is` 的整数字面量臂（`1 -> print("one")`，`av.parity.1083.int-literal-arms` 族）仍 `hir.unsupported`。
+  - **函数内 `.?` 传播（2026-11-27 `90506359e`）**：`let a = x.?`（`x` 是 option/result 局部）降到「`if guard(x) then 空块 else 返回 None/Err`，随后在同一语句列表里 `a = project(x)`」。守卫事实沿唯一活边流到汇合点，投影不需要 gate 块；初始化语句留在本块，其后的读仍是「先初始化后读」。外层函数必须是同族（否则具名拒绝）；接收者非局部（`f(b).?`）仍具名拒绝；每个表达式行只认领一次（守卫读接收者、投影读第二行、Err 载荷读第三行，合成行占 `9*rows` 段，直接索引扩到 6 槽）。定型侧：裸 `.?` 取载荷车道（此前只认 `.?(fallback)`）。**真实 PE（`prep/gen1-res22`）**：Result Ok 腿 exit **3**、Err 腿传播后 exit **7**；Option Some 腿 exit **3**、None 腿 exit **9**；负控两条（异族函数、非局部接收者）仍 `hir.unsupported`；既有全部探针 ABC 逐字节未变。**矩阵 `cl-res10`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `54807e60…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 的 `let a = try_parse("hello").?` 接收者是**调用**而非局部，且其顶层 `let result = chain()` 是 Result 全局（D-1142-10）。
+  - **同族仍未开（具名）**：`.?` 的调用接收者形态（`f(b).?`，需先把调用落临时再传播）与脚本位置的传播（脚本无「外层函数」可返回，语义是错误退出）；`legacy.16_option_result.007/008/009/010/011/012/020` 仍卡在这两处与 D-1142-10；Result/Option 车道的模块全局（D-1142-10）；`is` 的整数字面量臂（`1 -> print("one")`，`av.parity.1083.int-literal-arms` 族）仍 `hir.unsupported`。
 
 ### T-05 聚合臂（`bdd581b3f`，2026-11-27）
 
@@ -255,6 +256,13 @@ B
 - 矩阵：`cl-res8`（命名前）51 PASS / **1 adapter_error**（`011_as_float_to_int`，exit 101）→ `cl-res9` **51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error**，exit 0；receipt `12603ba3…`、rows `52569ca4…`。
 - 固定组：`aac1050_mir` 66/66（42.07 s，`prep/native-vl8`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
 - 过程记录：Auto 的 `||` **不短路**（`if (x < 0 || paged_get(t, x) ...)` 会先越界 trap），下标前必须单独守卫；Gen0 拒绝「循环后总有返回」之后的不可达 `return`，也拒绝 `else if`。
+
+### T-05 函数内 `.?`（`90506359e`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`、`aac/semantics/typecheck.at`。
+- 真实 PE（`prep/gen1-res22`）：`q1` → exit 3；`q2` → exit 7；`q3` → exit 3；`q4` → exit 9；`q5`/`q6`（负控）→ `hir.unsupported`；`resS`/`res1`/`resO`/`res4`/`resU`/`resU2`/`v1`/`si3` ABC 均未变。
+- 矩阵 `cl-res10`（exit 0）：51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error，零 PASS 变动；receipt `54807e60…`、rows `5cffda1c…`。
+- 固定组：`aac1050_mir` 66/66（46.12 s，`prep/native-q2`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
 
 ### 固定组并集（`f69ab377d`）
 
