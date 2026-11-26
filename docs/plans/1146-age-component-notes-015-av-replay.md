@@ -62,7 +62,9 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | ① 列表 model 字段进事件程序 | `age_component.rs` 事件程序编译面；`experimental/ace/crates/av/src/component_event_sessions.rs` | 元素类型走 105/106 的 typed-list 语义；不支持的元素形状继续具名拒，不静默降级 |
 | ② PATCH 方法与 `[]str` 请求体参数 | auto-ui `ace_back_api.rs` 的 `write_binding`（用户裁定：本计划在 auto-ui 侧做最小改动） | 不支持的签名形状继续具名拒；错误路径不回退旧 VM |
 | — Store 声明预筛误判（T-01 新发现） | auto-lang `experimental/ace/crates/core/src/source/packages.rs` 的 `declares_age_store` | 只把行首 `store` 当声明；注释里的「store」不再触发 Store 投影 |
-| ④ 用户声明的 `view fn`（T-01 新发现，待裁定） | `sidebar.at` 的 `view fn NoteRow(note: Note, active: bool)`；AGE 语法与核心均无此声明 | 待定 |
+| ④ 用户声明的 `view fn`（T-01 新发现） | `sidebar.at` 的 `view fn NoteRow(note: Note, active: bool)`；AGE 语法与核心均无此声明。全部示例里只有 015 在真正使用 | 包面 prep 在调用点内联：形参换成实参表达式，未覆盖的名字（调用方循环变量）原样保留 |
+| ⑤ 兄弟单元声明的组件包未装配（T-01 新发现） | `ace_node_desktop.rs` `load_front_package` 只从入口单元收集 `use { package: }`；`editor.at` 的 `tag_input` 不进包单元 | 逐个应用单元收集并装配 |
+| ⑥ 组件包自身文法（T-01 新发现，**未动**） | `packages/tag-input/tag_input.at` 的 `widget TagInput (tags: List = [], …)`：带默认值的 props、`"changed"(str)` 带引号消息名。该包为 VM 面所写，受检 AGE 包面报 `source.syntax: module tag_input::tag_input: expected fn, found widget` | 待裁定：属把现成组件包搬上受检面的新集成 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -97,6 +99,22 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 3 | task_ids: T-01 | outcome: partial（又过两道墙，015 仍不可装载；第六道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`；auto-ui `ba8af2dc` / `c2daa472` / `63a25b43`（基面 `1e004fc3`）| next: user
+
+**范围说明**：`view fn` 与兄弟单元组件包装配不在本计划立项时列的三道墙里，是 T-01 逐墙推进实测出来的。两处修复按「开工到 T-05」的授权做了，都留在工作树分支，未合入、未走独立复审；你若不要，整支丢弃即可，master 上没有产品代码改动。
+
+**④ `view fn` 调用点内联（auto-ui `c2daa472`）**：包面 prep 的 `prepare_store_units` 逐单元先过 `inline_view_fns`——行首的 `view fn Name(p: T, …) { … }` 声明摘除，独占一行的调用 `Name(key: expr, …)` 换成片段体；形参名换成 `(实参)`（跳过字符串与行注释，属性键位不换），片段里没被形参覆盖的名字（015 的循环变量 `k`）原样保留。形状推不出（缺实参、调用行带尾随记号、声明畸形）一律原样留着，由 AGE 具名拒。单测 `view_fn_tests` 4/4（正例、缺实参反例、畸形声明与注释内声明、带尾随记号的调用）。实跑：`view is not part of this source profile` 不再出现。**只覆盖 015 的 NoteRow 一种形状**；片段体内再调用别的片段、位置实参混用等只有代码路径没有语料验证。
+
+**⑤ 兄弟单元的组件包装配（auto-ui `63a25b43`）**：`load_front_package` 原先只从入口单元（`units[0]`）收集 `use { package: }`，改为对每个 `app` 单元取候选后逐个 `append_widget_packages`（解析不出候选的单元跳过，`append_package_sources` 本身按包名＋模块 id 去重）。没有新增单测；验证是实跑（`missing project component package tag_input` 不再出现）和受影响 lib 测试。
+
+**受影响回归（auto-ui）**：`cargo test -p auto-ui-runtime --features ace-bridge --lib -- widget_packages ace_route ace_back_api view_fn_tests plan120_widget plan117 package_units`：19/19。auto-lang：`cargo t ace-source`（先 `--prepare-only`）1135 例中 1133 过、2 败、1 跳过，2 败与 round 2 的基面既有红相同。auto-ui 的固定组与真窗测试本轮未跑。
+
+**015 回放（`--project`，工作树二进制）**：④ ⑤ 之后退出 4，首个阻断 = 表中⑥：`source.syntax: module tag_input::tag_input: expected fn, found widget @Span { start: 1359, end: 1365 }`。`--source` 组件面在 round 2 之后未再重跑（墙①未动）。
+
+**停在这里的理由**：⑥ 不在 015 的源里，而在 `packages/tag-input`（PLAN-097 交付、为 VM 面所写）自己的 widget 头部。把它搬上受检 AGE 包面是一项新的集成，影响面超出本计划；继续往下还可能遇到包内的下一条。是否并入本计划、另立计划、或把 015 的 AV 行改按其他口径验收，需要你定。
+
+证据：`plan-artifacts/plan-1146/`（t04-viewfn-lib.log、t05-lib-affected.log、t03-ace-source.log、015-project-{3,4}.log）。
+
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 2 | task_ids: T-01/T-03 | outcome: partial（两处修复已在工作树分支提交；015 仍不可装载，新增第四道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`（基面 `19de9ab7b`）/ auto-ui `ba8af2dc`（基面 `1e004fc3`）| next: user
 
 **T-01 落点（实测，逐墙推进）**
@@ -122,7 +140,8 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 待澄清事项
 
-- 墙②的仓归属：`ace_back_api` 的签名门在 auto-ui。本计划动 auto-ui 最小面，还是整面交 AutoUI U 组后继计划，T-01 后请用户定。
+- 墙②的仓归属已由用户裁定（2026-11-26）：本计划在 auto-ui 侧做最小改动。T-01 更正：墙②是 PATCH 方法与 `[]str` 请求体参数，不是 `?T` 返回签名。
+- **待裁定**：第六道墙（`packages/tag-input` 的 widget 头部不受检 AGE 包面文法）怎么承接——并入本计划、另立计划、或 015 改按其他口径验收。
 - 墙③的边界：`store.<Msg>(args)` 已由 105 内联；`.Init` 里这类调用是否同一机制可直接覆盖，T-01 核实后再定是否需要新语义。
 
 
