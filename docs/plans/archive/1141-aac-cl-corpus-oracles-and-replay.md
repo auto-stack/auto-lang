@@ -39,7 +39,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 1054 归档首轮是历史快照。1140 已整理语料编号，按文件内容、fixture、检查 ID 与 oracle 摘要比对，单列改名与真实分母变化。1068 的已交和在途义务以实际 check 行核对。
 
-依据 [1054 归档](archive/1054-aac-generations-and-independent-certification.md)、[债务清单](KNOWN-DEBT-AND-RISKS.md)、[1068 现行任务](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 与 [aac-language-parity.md](../specs/auto-test-case/aac-language-parity.md).
+依据 [1054 归档](1054-aac-generations-and-independent-certification.md)、[债务清单](../KNOWN-DEBT-AND-RISKS.md)、[1068 现行任务](../1068-ace-m2b-three-backend-parity-and-aac-proof.md) 与 [aac-language-parity.md](../../specs/auto-test-case/aac-language-parity.md).
 
 ## 5. 详细设计
 
@@ -79,7 +79,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 实施开始时在可用任务面板登记下列任务 ID。
 
 - [x] T-01 冻结当前清单与行归属
-  - owner_stage: work。运行当前 Gen1 清单重放，保留历史 551 项对账和现行逐行快照。对照 1068 T-11–T-17 分派实际首个失败环节：1141 交付逐行 `phase`/`code`/`gap_family`/`owner` 台账（收据行），[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) T-01 以该台账对账 1068 已认领/在途条目并分派自身批次；1141 不认领生产、不改 1068 范围。 对应 V-01。
+  - owner_stage: work。运行当前 Gen1 清单重放，保留历史 551 项对账和现行逐行快照。对照 1068 T-11–T-17 分派实际首个失败环节：1141 交付逐行 `phase`/`code`/`gap_family`/`owner` 台账（收据行），[1142](../1142-aac-cl-compiler-implementation-and-hir-verification.md) T-01 以该台账对账 1068 已认领/在途条目并分派自身批次；1141 不认领生产、不改 1068 范围。 对应 V-01。
   - ✅ 2026-11-26：现行套件 `language.suite.ad`（37 文件/617 例/617 AV 检查，suite SHA-256 `78c26d5e…`）逐行快照 617 行；与历史 551 对账见 §9：1054 归档终态 551 = 31 PASS/248 FAIL/106 ERROR/128 adapter_error/32 unsupported_entry/5 unsupported_av_options/1 no_paired；保留的最近语料 `1107ce03e`（33 文件/585 例，suite SHA-256 `8208c209…`）同入口 585 行（24/261/107/130/57/5/1）。现行 585/585 历史 Case 按 ID 与源码字节全保留、0 改名；新增 32 例（1136 的 11 ops + 2 py.operators，1137 的 19 py.reflected），17 条 1137 适用性 held 行 + 1 条无配对行为现行排除，required = 599。逐行首个失败环节与 owner 由 T-04 收据承载。
 - [x] T-02 接入观测契约
   - owner_stage: work。前置 T-01。覆盖 channel/result/artifacts/trace/nodes 及原有诊断/流。验证真实进程、工件和阶段观测，补缺失通道及内容篡改负控。 对应 V-02。

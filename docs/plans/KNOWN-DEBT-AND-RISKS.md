@@ -5,7 +5,7 @@
   1. `119` 项（`31 ERROR + 88 FAIL`）在 `experimental/ace/aac/semantics/declarations.at` 直接返回 `aac.pending-work/1`（`pending_templates=1` 模板形参、`pending_compile_time=2` `#if/#is/#for/#macro/in`、`pending_effects=3` `try/catch/finally/await/yield/task/go/reply`、`pending_foreign=4` `use rs/c/py`）；
   2. `128 adapter_error`：`crates/auto-lang-core/src/test_cases/ac_gen1.rs` 尚不适配 `oracle.av_channel`（含带 `stdout` 的 `channel: "unit"`）、`oracle.result`/`artifacts`/`trace`/`nodes`；
   3. ~`235` 项 `FAIL/ERROR`：S 缺失 1080 pipe `.field`/binop、1081 闭包/lambda 语义、1082 数组字面量与切片/下标 lowering、1083 匹配守卫/整型分支、1085 字符串/集合/变体/对象全局量、1086 reborrow/所有权转移、1088–1091 递归与跨模块泛型/trait/spec、1122 `!T`/`?T`/有符号与浮点补全及 `legacy.*` 族。
-- **后继 owner（2026-11-26）**：[1141](1141-aac-cl-corpus-oracles-and-replay.md) 补适配器、入口、选项与待配对 oracle，逐行分派。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 分批补值、控制流、所有权、闭包、泛型、编译期语义、效果、异步与 FFI。1068/T-11–T-17 已交或在途的具体范围按现行逐行清单复用，1068 继续负责原 M2 三端验收。
+- **后继 owner（2026-11-26）**：[1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 补适配器、入口、选项与待配对 oracle，逐行分派。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 分批补值、控制流、所有权、闭包、泛型、编译期语义、效果、异步与 FFI。1068/T-11–T-17 已交或在途的具体范围按现行逐行清单复用，1068 继续负责原 M2 三端验收。
 - **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
 - **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
 
