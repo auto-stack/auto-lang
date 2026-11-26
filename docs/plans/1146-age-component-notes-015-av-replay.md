@@ -70,7 +70,8 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | ⑨a 字符串字面量拼整数字段 | `.tag_context = "note-" + .draft_id`：包面要求显式 `to_string()`（四条 type-mismatch） | 包面 prep 对「字符串字面量 + 以 int 字段结尾的字段路径」补 `.to_string()` |
 | ⑨b 记录类型不同一 | `.notes = list_notes()`：各单元各带一份 `type Note`，与后端单元导出的 `Note` 同名异身（`expected list, found list`） | 已从 `back.api` 导入且副本与后端记录**逐字段同构**的单元改为导入后端的那一份、去掉副本 |
 | ⑩a owned 字段读进字符串局部 | 015 `NewNote` 的 `f = .active_folder`：`mir.use-after-move` | 既有 `clone_store_handler_field_reads` 增加这一形 |
-| ⑩b 视图里遍历 widget 的列表型 prop（**未动**） | `tag_input` 视图 `for t in .tags key: t { … }`：`mir.use-after-move: read of moved slot __age_p_hidden_input_tags (call argument)` | 待定：语言侧视图降低与 MIR 所有权 |
+| ⑩b 视图片段里遍历 widget 的列表型输入 | `tag_input` 视图 `for t in .tags key: t { … }`：片段函数的输入参数 `__age_p_hidden_input_tags` 被 `let source = <参数>` move 走（`mir.use-after-move … (call argument)`） | resolve：输入参数槽与状态快照槽同样按只读拷贝（`is_age_readonly_slot`） |
+| ⑩c handler 里遍历 widget 的列表型输入（**未动**） | `tag_input` 同一 handler 内三次 `for tg in .tags`：`d_p9_tag_inputm9_tag_input___age_p_hidden_runtime_handler_3_0` 报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)` | 待定：handler 降低里输入参数槽的 move 点未定位 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -104,6 +105,29 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 
 ## 复审记录
+
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 6 | task_ids: T-01 | outcome: partial（⑩a、⑩b 已过；015 现卡在 ⑩c，未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-ui `37c9a0b4`；auto-lang `a8d496963` / `274ae8993`（基面同 round 5）| next: work（⑩c）
+
+**⑩a**（auto-ui `37c9a0b4`）：既有 `clone_store_handler_field_reads` 增加「已声明的字符串局部 = owned 字段」一形（015 `NewNote` 的 `f = .active_folder`）。单测 `field_read_local_tests` 1/1。实跑：`…runtime_handler_0_1` 的 use-after-move 消失。
+
+**⑩b**（auto-lang `a8d49696a` + `274ae8993`）：包面对合成的状态快照槽（`__age_s_*`）的读取会内部拷贝，widget 的输入参数槽（`__age_p_hidden_input_*`）此前不在其中。新增 `is_age_state_slot`（store 位置：`__age_s_*` 或输入参数）与 `is_age_readonly_slot`（`let` 绑定位置：不可变 `__age_s_*` 或输入参数），两处原判断分别改走这两个函数。实跑：视图片段的 use-after-move 消失，下一条挪到 ⑩c。**没有专门的回归用例**——会让 MIR 校验失败 的入口只在 ace-av 侧（`WidgetProgram::prepare`），本轮未补；证据是 015 实跑的推进与下列整组回归。
+
+**过程中自己引入并修掉的回归（如实记）**：`a8d49696a` 把两处原本条件不同的判断合成了一个，给状态槽也加上了「不可变」限制，而状态槽是可变局部，导致 `plan981_age_package_av::p122_widget_list_value_reads_leave_the_state_available` 失败（`cargo t ace-av` 1829 例中 1 败）。`274ae8993` 把两个条件原样分开后恢复。
+
+另有一处试过又撤掉的尝试：在视图循环源上直接写 `.clone()`，包面拒绝（`list clone is not part of this source profile`），未提交。
+
+**回归（在 `274ae8993` 上）**
+- auto-lang `cargo t ace-source`（重新准备）：1137 例中 1135 过、2 败、1 跳过；2 败为基面既有红。上一次准备曾因 abi 工具构建超时预算失败（`tool preparation failed: abi`），重试通过。
+- auto-lang `cargo t ace-av`（重新准备）：`PASS: ace-av`，`gate_passed=true`（1829 例口径同 round 5；此前缺 provider 准备的 15 例已在 round 5 跑过准备车道）。
+- auto-lang `cargo test -p ace-core --test conformance`：1021/1021。
+- auto-ui 受影响 lib 测试串行：126 过、1 败（基面既有 plan606）。
+
+**015 回放（`--project`，工作树二进制）**：`015-project-16.log`，仍退出 4：`verify widget runtime MIR in d_p9_tag_inputm9_tag_input___age_p_hidden_runtime_handler_3_0: mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)`。
+
+**未做**：⑩c 的 move 点没有定位到具体降低语句（需要在 MIR 层看 handler 的降低结果）；独立复审、合入、规范沉淀、`m2-autoui.md` §14 的 015 行均未开始。
+
+证据：`plan-artifacts/plan-1146/`（t13-conformance.log、t13-av-affected.log、t14-ace-{source,av}.log、015-project-14..16.log）。
+
 
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 5 | task_ids: T-01 | outcome: partial（又过六处，015 现卡在 MIR 校验的视图降低一处；未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973` / `a43aca6bf`；auto-ui `ba8af2dc` / `c2daa472` / `63a25b43` / `1597a89e` / `830bf015` / `e02af3d2` / `83346b95` / `27b39721` / `37c9a0b4` | next: work（⑩b）
 
