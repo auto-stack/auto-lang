@@ -111,6 +111,29 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
+2026-11-27 stage: review | review_scope: **phase**（阶段二：⑩c/⑪/⑫/⑬/⑭ 与 015 回放收据；T-02/T-04 仍未做，不构成 final）| reviewer_identity: 独立上下文的只读复审子代理（与实施会话分离；模型/会话 ID 未暴露）；三轮（初审 → 修复后复核 → 回退改法后终核）| limitations: 未开窗口，015 的实机回放数字与 exe SHA256 取自实施证据未重放；文本改写器的对抗输入为代码推理；未跑 `cargo t` | plan_id: PLAN-1146 | plan_revision: r1 | outcome: **pass**（初审 `needs_fix`，两条 P2 修后 pass）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui} | branch: plan-1146-dev×2 | reviewed_commit: auto-lang `41ad8fe79` / `6b52ea21e` / `00f1c666d` / `b1225a40d`；auto-ui `9ad2f0f4` / `d09d3c08` / `4238715a` / `10045cc1` | base_commit: auto-lang `4844f0fca`、auto-ui `353b099f` | spec_inputs: `docs/specs/ace-migration/m2-autoui.md` PLAN-1146 节 | acceptance_results: AC-01 partial、AC-02 **pass**（015 回放收据）、AC-03 partial（独立复审 pass；T-02/T-04 未做）| pending_closeout_gates: auto-ui 固定组与真窗 e2e 未跑 | next: merge
+
+**范围**：auto-lang 1 个代码提交（`resolve.rs` 赋值位置快照，+5 行）+ AV 回归用例 4 例 + 规范 3 个提交；auto-ui 3 个代码提交（`ace_source_prep.rs`、`ace_back_api.rs`、`ace_node_desktop.rs`、示例）。
+
+**发现与处置**
+
+| ID | 级别 | 内容 | 处置 |
+|---|---|---|---|
+| R2-P2-1 | P2 | GET/DELETE 的 bool（及列表）参数在查询串里拼不出来，生成不可编译的绑定 | 先改为具名拒绝（`4238715a`）；复核指出这会让引用此类端点的应用（013 的 `remove_completed(done bool)`）装载失败，是回归 | 
+| R2-P2-1′ | P2（复核新指出） | 同上，具名拒绝造成装载回归 | **改为回退**（`10045cc1`）：拼不出的参数保持 master 的 JSON 载荷写法（`url + payload`），应用照常装载；这类请求本身不被真实后端接受，已在规范写明。终核确认回退形式与 master 逐字一致、不存在载荷未定义的路径 |
+| R2-P2-2 | P2 | 规范写「只认无类型 `List`」，代码对 `List<…>` 同样改写 | 规范与代码注释改为「`List` 或 `List<…>`」（`00f1c666d`） |
+| R2-P3-1 | P3 | 赋值位置的只读槽拷贝不覆盖可选记录成员赋值（`x.f = .tags`） | 记为规范具名限制 |
+| R2-P3-2 | P3 | 「存入之后再出现」按名字匹配：之后的 `push` 也触发拷贝，模型字段里是存入当时的快照 | 记为规范具名限制 |
+| R2-P3-3 | P3 | 改写发生时丢失 handler 臂之间的注释与空行；无 CRLF 与幂等用例 | 记为规范具名限制 |
+
+**复审确认的事实**（从代码与实跑重建）：解析器 diff 不含任何「存入状态槽一律拷贝」规则，PLAN-107 的重叠转移用例通过；`snapshot_age_state_read` 只对列表与 owned 文本生效，标量/记录/Dyn/闭包不变；AV 回归用例的判据合法（宿主对可达闭包的子集跑同一个 `verify_mir`）且 4 例断言都不是恒真；POST/PUT/PATCH 的生成与 master 逐字相同；两种非 origin 模式下绑定单元不变；新增行无警告、无调试输出、无遗留标记，两工作树 clean。
+
+**回归（终核时）**
+- auto-lang `cargo t ace-source`（重新准备）：1137 例中 1135 过、2 败、1 跳过（2 败为基面既有红）；`cargo t ace-av`：`PASS`；`cargo test -p ace-core --test conformance` 1021/1021；受影响 AV 家族 87/87（含 p107）。
+- auto-ui 受影响 lib 测试串行：149 过、1 败（基面既有 plan606）；绑定相关家族 41/41。新增用例均 <0.5 s。
+- 015 在含全部修复的二进制上复验：基准回放 exit 0、`frames_rendered=1`、`errors=[]`、116 个元素；搜索回放 `errors=[]`。
+
+
 2026-11-27 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 7 | task_ids: T-01/T-05 | outcome: pass（015 原样源在 `--project` 入口装载、渲染并回放六类 handler 链；本批待独立复审后合入）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits（基面：auto-lang master `4844f0fca`、auto-ui master `353b099f`）：auto-lang `41ad8fe79` + 规范 `6b52ea21e`；auto-ui `9ad2f0f4`、`d09d3c08` | next: review
 
 **方法**：不再靠文本探针猜。在 MIR 校验失败的报错路径上加临时环境变量开关，打印真实失败函数的全部槽与指令，按槽号筛出 `__age_p_hidden_input_tags` 的读写序列，move 点直接可见（临时开关已撤，未提交）。
