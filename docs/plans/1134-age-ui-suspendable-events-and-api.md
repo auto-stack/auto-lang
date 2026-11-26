@@ -265,7 +265,7 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26 切片④（已完成）：**读依赖 `stale`**——挂起时快照本事件读到、且不自己写的字段；续跑前再取，值变了即输入意图过期：该事件零提交、当前（并发的）状态原样交回，`take_stale()` 交桥记 `EventTerminal::Stale(fields)`，审计增 `stale` 计数（auto-lang `fcfbf404b`，`plan1134_stale` 2 例 + `plan1134_conflict` 2 例 + `plan108_http_component` 13/13 + `component_event_sessions_1106` 6/6）。
   - 2026-11-26 切片⑤（已完成）：**有界在途队列与过载**——每实例在途 Http 事件上限 `EVENT_INFLIGHT_CAP = 8`，满了新事件立即 `Dropped(Overloaded)`（UI 入队不阻塞），台账记 `EventTerminal::Overloaded`；`HttpCompletion` 增 `terminal` 字段把 `Ok`/`Conflict`/`Stale`/`Error`/`Dropped` 一并交调用方（auto-ui `9d2e05cb`，`plan1134_overload` 1 例）。
   - 2026-11-26 切片⑥（已完成）：**长计算分片让出**——`execute_program_http_sliced` 带每执行段步数预算（`None` = 旧语义逐字节不变）；用尽即 `HttpEntryOutcome::Sliced`，帧/值/arena 全留，**让出点零提交**；桥侧 `DispatchState::Sliced` → `DispatchOutcome::InFlight`，桌面每拍先 `pump_slice_completions()` 续一段再做 Http 完成结算（`set_slice_steps` 随挂载下发）（auto-lang `16b951757`、auto-ui `4468c2f5`/`5ea3bbd7`；`plan1134_slice` 2 例、`plan1134_slice_yield` 1 例：400 次迭代在 40 步预算下多拍完成、中间零提交、台账恰一次 `Ok`）。
-  - 余项：按键合并（同键在途读取代旧者）。
+  - 2026-11-26 切片⑦（已完成，复审后补）：**按键合并与写串行**——同实例同键的在途**读**（handler 无源级赋值）被新读取代：旧事件以 `Dropped(Superseded)` 结束、零发布，新读接管键；**写**（有源级赋值）同键在途仍是 `HttpBusy` 拒绝（绝不叠写）。消费面 `handler_assigns(msg)` 是唯一判据（av `f48426ceb`、ui `8c86e08b`，`plan1134_key_merge` 3 例，含"一次被接纳的写只产生一次服务端 handler 入口"的执行计数断言）。
 - [ ] T-03 交付生成客户端和双拓扑适配
   - work，依赖 T-01B/T-02。按 §5 实现受检启动器与拓扑、record/Future 桥、浏览器受检客户端。迁移 025 的读/写入口，沿现有结束进程能力检查。执行 V-02、V-03 的服务断言。
   - 2026-11-26 切片①（已完成）：`ace_back_api::JsonType` 增 float 臂（`float`/`f32`），记录字段与 `[]float` 不再整端点拒绝——auto-ui `095a31ce`。原样 025 的产品入口因此越过 `Snapshot.cores`，停在 025 源自身的模块/形状门（见 §10 D-1134-3）。
@@ -576,12 +576,15 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 - 修 D12：frontmatter 补 `auto-ui/docs/specs/runtime/ace-package-widgets.md`。
 - 修 §5 拓扑判据原文（保留勘误说明，不删旧判据的历史）。
 
+**复审后第二轮补修（同上两个提交链，round 14）**：
+- **按键合并/写串行**（§5 按键）：同键在途**读**被新读取代（旧者 `Dropped(Superseded)`、零发布）；**写**同键仍在途拒绝（`HttpBusy`），判据为 `handler_assigns(msg)`。`plan1134_key_merge` 3 例。
+- **AC-02 执行计数**：`one_accepted_write_runs_the_service_handler_exactly_once` 断言 `handler_entries == 1`（执行层，不是台账行数）。
+
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
 1. AC-04 全量（20 采样/模式、P95 ≤250 ms、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）。
-2. 按键合并（同键在途读取代旧者）、写按键串行、`stale` 后按最新意图重发一次。
-3. 空闲宿主被完成唤醒（事件驱动而非每拍轮询）。
-4. AC-02 的"同一调用只执行一次"需服务端执行计数断言。
-5. `fd586f93` 需在 merge 时显式登记或拆出。
+2. `stale` 后按最新意图**重发一次**（当前 `stale` 只结算终态，框架不自动重发）。
+3. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
+4. `fd586f93` 需在 merge 时显式登记或拆出。
 
 `stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 13 | from: work | to: review | status: executing | outcome: needs_work | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: 16b951757 / 35808818 | next: work（AC-04 与事件契约余项）`
 
