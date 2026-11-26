@@ -229,3 +229,15 @@ per-op 诊断消费）。
 - `for … key:` 在当前迭代作用域中检查键表达式。视图记录携带稳定键和事件的作用域。默认插槽中的控件由传入视图的组件提供值与事件。已声明的子组件事件可用 `onqueryChanged: .ParentMessage` 形式转发同型标量。裸消息引用也可将无载荷事件转发给无参父消息。显式 `$event` 绑定要求两端携带同型标量。原生输入事件可以在已检查的普通实参后传入末位文本 `$event`。
 - `dialog` 的 `open` 和 `closeOnOutside` 作为布尔属性检查。`str.uuid()` 在受检 widget 执行中生成独立拥有的 UUID v4 字符串，AV 使用系统熵源，JavaScript 使用 Web Crypto。
 - 旧 widget 的 handler 可将未被遮蔽的 `Env.track()` 读入字段或局部量。受检包读到 `ace`，不可达的 `vm` 和 `vue` 旧轨分支在检查前移除。可达分支继续接受同一宿主能力检查。
+
+## 10. 023 RealWorld 的 Store 记录字段与多 Store（AutoUI PLAN-111）
+
+原样 `examples/ui/023-realworld` 的两个 Store 带记录型字段，且 App 同时绑定两个 Store。受检模型与两端运行时按以下语义承接（PLAN-111，源零改动；023 冻结入口与逐文件哈希见该计划 §4/T-01）：
+
+- **多 Store 绑定**：一个 AGE 单元可 `use` 多个 Store。`.store.<字段>` 按字段归属路由到唯一属主；`Store名.<字段>` 与 `Store名.<消息>()` 跨 Store 读写，未知字段或未限定的同名消息按具名诊断拒绝。Store 内读另一个 Store 时，被读 Store 按其依赖闭包一并绑定到宿主（未声明的依赖 Store 仍拒）。
+- **必填记录字段**：`me User`、`viewed_profile User`、`current_article Article` 以作者写的记录字面量为初值，持有记录值、可整体替换。把可选记录结果（如 `get_article(slug)` 的 `?Article`）赋给它时，有值即替换、空值保留原值；与 `nil` 的比较沿用原 Vue 轨行为（字段恒非空，比较恒假），不要求取值前做存在性检查。
+- **记录列表字段**：`articles []Article`、`comments []Comment` 沿用既有 `[]T` 语义（记录元素构造、整体替换、序列化与按值复制）。
+- **未导入记录名**：Store 单元引用未 `use` 导入的类型名时，按同包唯一公开声明绑定；存在多个同名声明仍拒绝。
+- **视图 `for` 的循环变量**：软关键字 `tag` 可作视图循环变量名与文本标签（`for tag in .tags { button tag { onclick: .SetTag(tag) } }`）。
+- **两端同源**：AV live runtime 与 A2Vue TS 宿主的 Store 值编解码据同一描述面生成，不各写一份布局。
+- **永久用例**：`ace-core` `plan111_multi_store.rs`、`plan111_store_records.rs`、`plan111_view_loop_soft_keyword.rs`，AutoUI `plan111_package_text_input.rs`；原样 023 的 AV 装载/点击/详情/登录/关闭→重开证据在该计划 §9。
