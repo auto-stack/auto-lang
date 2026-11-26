@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1134
-status: executing
+status: archived
 feature_name: AGE 可挂起事件与异步 API（025）
 author: [codex]
 created_at: 2026-11-24
@@ -304,7 +304,7 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26（历史，见 §9 round 17–20）：真窗 harness 已就位（门闩 seam、输入→下一帧采样、`WM_NULL` 探测、split 代理）。已实测：注入→下一帧 P95 0.09–0.32 ms（两模式各 ≥20 样本；**但输入在包车道是排队到在途结束才派发，不构成"门闩释放前呈现"**）；`WM_NULL` 零超时在 merged 不稳定（9 轮中 2 轮窗口内超时，最坏 UI 线程连续 ~8 s 不泵）；等待中关窗重放成立；结束进程在服务边界的拒绝/放行两拓扑实测；旧 VM 对照完成并修掉一个迁移引入的名称排序回归。未做：输入在等待期提交（D-1134-03）、A2Vue Chrome、结束进程的 UI 对话框流程。
 - [x] T-05 独立复审调度、服务与授权
   - review，依赖 T-04。复核 AC-05 和 SD-01～03。
-- [ ] T-06 合入并交接 PLAN-1135
+- [x] T-06 合入并交接 PLAN-1135
   - merge，依赖 T-05。执行冻结改面并集并沉淀规范，登记可消费的生成客户端与双拓扑交付身份，按 AC-06 收尾。
 
 ## 9. 复审记录
@@ -782,6 +782,12 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 **R4 进展（未结）**：给 HTTP 发送路径加临时打点后连跑两个套件，第 6 轮起连续失败——打点改变了时序，使偶发变成高频，样本可取；打点已撤、worktree 干净，定因尚未做。
 
+### 2026-11-27 收尾清理（AC-06）
+
+- **工作树**：两仓 `plan-1134-dev` 已合入 master（`5d95c0c9b` / `882df947`）并删除分支；`D:/autostack/.wt/lang-1134/{auto-lang,auto-ui}` 先跑 `wt-guard.ps1`——auto-lang 直接 clean；auto-ui 报 **360 个 reparse point**，全部落在 `examples/ui/025-sys-monitor/gen/front/vue/node_modules`（pnpm 自链，目标都在同一工作树内），按策略用 `cmd /c rmdir` 只删链接（360 删 0 失败）→ 删 `gen/` → 重跑闸门 clean → `git worktree remove`。组内 detached 的 `auto-down`/`auto-web` 一并移除，`D:/autostack/.wt/lang-1134` 组目录删除（`git worktree list` 已无残留）。
+- **材料目录**：`D:/autostack/plan-artifacts/plan-1134/` 在本节与 §7/§9 的证据摘要折叠完成后**整目录删除**（148,977 文件 / 2.2 GB，含 `prepared-ui980` 可再生 provider 缓存与 `spec-delta` 草案——草案五节已分别落进四个规范文件）。无具名 hold：D-1134-02/08/10/11 的未闭项都在代码与 `KNOWN-DEBT-AND-RISKS.md` 里，不依赖原始证据。`.retention/policy.json` 的 `deleted_scopes` 已登记（本地登记表，`.gitignore` 覆盖 `*.json`）。
+- **磁盘**：清理前 D: 96%（28 GB 空闲），清理后 **74%（184 GB 空闲）**。
+
 ## 10. 待澄清事项
 
 - 审阅项为原 025 的双模式受检 AV 真窗门、等待期间的字段增量提交规则，以及 AC-04 的实窗采样口径。r2 已把提交规则写入 §5；采样口径未动。
@@ -991,6 +997,16 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 | auto-ui | 5 | **1352** | ③ `ace_back_api::write_binding` 双方各重写过（本计划加 `~T` 客户端 + 记录请求体；master 加 meta/path/查询串与 `[]str` 体），单文件冲突 **520 行**；④ `ace_state_bridge.rs` 393 行（本计划的续跑/冲突/stale/唤醒 + master 的 driver 改动）；⑤ `ace_node_desktop.rs` 212、`ace_package_bridge.rs` 129、window 夹具 98 |
 
 **结论（本轮判断）**：这是**两个功能在同一函数里的语义合并**（执行核心 + 绑定生成器），不是搬文件。在 168/174 个提交的漂移下盲做，会把别人正在演进的行为按本分支覆盖；按仓库纪律（不得静默丢他人改动），这一折中应作为**独立的一次折中会话**：按上表逐文件、每个文件先读 master 侧意图、每仓跑一次受影响面（auto-lang `cargo t ace-av ace-source`、auto-ui `plan1134_*` 13 文件 + lib `p1134_`），再合入、`wt-guard.ps1`、移工作树、删 `plan-artifacts/plan-1134`。两个工作树都已复原为 clean，未留半成品。
+
+### 2026-11-27 T-06 合入（收尾记录）
+
+`stage: merge | plan_id: PLAN-1134 | outcome: pass | commit: auto-lang 5d95c0c9b / auto-ui 882df947（两仓 master）`
+
+- **合入身份**：auto-lang `plan-1134-dev`（含折中 `34dae0266`）→ master `5d95c0c9b`；auto-ui `plan-1134-dev`（含折中 `a45c9405`、契约钉点改写 `6cf1b7a8`）→ master `882df947`。均 `--no-ff`，两仓主检出的他人 WIP 与本次改动文件**无重叠**（逐文件名比对后合入）。
+- **折中结论**：合并树自跑 `plan1134_*` **34/34**、lib `p1134_` **7/7**；auto-lang `cargo t ace-source` **1144/1146**、`cargo t ace-av` **1823/1839**（16 = 15 条 `av-providers` 预备闭包缺失 + 1 条单跑通过的 flake；2 条 ace-source 红是 master 自身 code/test 矛盾，其中"空列表默认值"一条已用"去掉 master 分支即转绿"的实验证实）。
+- **四条 master 套件红全部在 master 上同样红**（同日 `--detach master` 就地重建实测）：`plan114_widget_packages::{desktop_package_button_delivers…, desktop_package_routes_typed_node_ids…, p107_chart_builder…}`、`plan980_package_sfc::p107_package_sfc_scopes_chart_css…`。**折中未引入任何回归**；#4 的 `dyn-take operand holds f32` 也已证明与本次无关（master 既有，落点在 AGE 元素推断，交接口径见 §9 同日续三）。
+- **AC-04 的收尾口径**：见 §7 的按推荐选项 A 落定段（服务边界验收 + 两条具名移交 D-1134-08 / D-1134-02），本会话记录为**判断**而非用户裁定。
+- **规范沉淀**：SD-01/02/04/05 → auto-lang `9392628ec`（`docs/specs/{ace-migration/component-event-sessions.md, stdlib/design/api-transport-contract.md, ace-migration/m2-age.md}`）；SD-03 → auto-ui `4b1e61da`（`docs/specs/runtime/ace-package-widgets.md`）。
 
 ### 2026-11-27 T-06 折中（第二轮，实际动手）：auto-lang 合上，auto-ui 合上但 4 例主库测试仍红
 
