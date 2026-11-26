@@ -261,7 +261,8 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
   - 2026-11-26 切片③（已完成）：**`.await` 面**——AGE 两面（component/package）接受 `~T`/`Future<T>` 结果注解与 `.await` 后缀；`~T` 是**文档类型**（函数体 `return` 仍是 payload），调用点必须 `.await` 取 payload，未等待当 `T` 用具名 `source.type-mismatch`，非 `~T` 值 `.await` 记 `source.age.await`，前缀 `await` 不在作者面。包面 `ret-ty` 同开 `?T`（`~?T` 客户端）。grammar-id 两面重冻结（`age-package` `22ac5ada…`→`d49aca94…`、`age-component` `a87bf224…`→`bb7d07fb…`；`age-h0`/12 邻居逐字节不变）（auto-lang `156b313e7`，`plan1134_age_await` 4 例 + `plan981_grammar_scope` 4/4）。
   - 2026-11-26 切片④（已完成）：**读依赖 `stale`**——挂起时快照本事件读到、且不自己写的字段；续跑前再取，值变了即输入意图过期：该事件零提交、当前（并发的）状态原样交回，`take_stale()` 交桥记 `EventTerminal::Stale(fields)`，审计增 `stale` 计数（auto-lang `fcfbf404b`，`plan1134_stale` 2 例 + `plan1134_conflict` 2 例 + `plan108_http_component` 13/13 + `component_event_sessions_1106` 6/6）。
   - 2026-11-26 切片⑤（已完成）：**有界在途队列与过载**——每实例在途 Http 事件上限 `EVENT_INFLIGHT_CAP = 8`，满了新事件立即 `Dropped(Overloaded)`（UI 入队不阻塞），台账记 `EventTerminal::Overloaded`；`HttpCompletion` 增 `terminal` 字段把 `Ok`/`Conflict`/`Stale`/`Error`/`Dropped` 一并交调用方（auto-ui `9d2e05cb`，`plan1134_overload` 1 例）。
-  - 余项：长解释器计算的**切片让出**（预算让出点；V-03 的切片断言）、按键合并（同键在途读取代旧者）。
+  - 2026-11-26 切片⑥（已完成）：**长计算分片让出**——`execute_program_http_sliced` 带每执行段步数预算（`None` = 旧语义逐字节不变）；用尽即 `HttpEntryOutcome::Sliced`，帧/值/arena 全留，**让出点零提交**；桥侧 `DispatchState::Sliced` → `DispatchOutcome::InFlight`，桌面每拍先 `pump_slice_completions()` 续一段再做 Http 完成结算（`set_slice_steps` 随挂载下发）（auto-lang `16b951757`、auto-ui `4468c2f5`/`5ea3bbd7`；`plan1134_slice` 2 例、`plan1134_slice_yield` 1 例：400 次迭代在 40 步预算下多拍完成、中间零提交、台账恰一次 `Ok`）。
+  - 余项：按键合并（同键在途读取代旧者）。
 - [ ] T-03 交付生成客户端和双拓扑适配
   - work，依赖 T-01B/T-02。按 §5 实现受检启动器与拓扑、record/Future 桥、浏览器受检客户端。迁移 025 的读/写入口，沿现有结束进程能力检查。执行 V-02、V-03 的服务断言。
   - 2026-11-26 切片①（已完成）：`ace_back_api::JsonType` 增 float 臂（`float`/`f32`），记录字段与 `[]float` 不再整端点拒绝——auto-ui `095a31ce`。原样 025 的产品入口因此越过 `Snapshot.cores`，停在 025 源自身的模块/形状门（见 §10 D-1134-3）。
