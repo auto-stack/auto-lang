@@ -348,12 +348,29 @@ pub fn run_check_observed(
             // infrastructure error; every other `gen1.*` failure is an
             // unowned chain failure and must stay visible as such.
             let resource = code == "gen1.resource" || detail.contains("trap:Budget");
+            // PLAN-1142 T-05: the native lane's startup wrapper takes a
+            // zero-argument i32-family entry and admits no owned text at the
+            // entry boundary, so a program whose value is text stops there.
+            // That is a named production boundary of the lane, not an
+            // infrastructure fault: the row stays a gap, never a PASS.
+            let entry_result = detail.contains("mir.entry-sig")
+                || detail.contains("bridge.native-entry");
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
                     Some(GapNote {
                         family: "resource",
                         code: "gen1.resource".into(),
+                        owner: "PLAN-1142",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
+            } else if entry_result {
+                (
+                    Some("bridge"),
+                    Some(GapNote {
+                        family: "entry",
+                        code: "gen1.entry-result".into(),
                         owner: "PLAN-1142",
                         detail: format!("{code}: {detail}"),
                     }),

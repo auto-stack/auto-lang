@@ -1861,6 +1861,76 @@ fn lower_global_initializers(count int, layouts List<List<int>>, expression_ids 
     return 0
 }
 
+// PLAN-1142 T-05: a script whose value is an `if` chain
+// (`if c { ..; v } else { ..; w }`). Each arm is lowered like a small body
+// whose last expression is its value, so both arms return the script value.
+// The last statement of a block row, or -1.
+fn last_statement(pg List<int>, ast List<List<int>>, links List<List<int>>, body int) int {
+    var child = first_child(links, body)
+    var found = -1
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "stmt") { found = child }
+        child = next_sibling(links, child)
+    }
+    return found
+}
+
+// The number of statement children of a block row.
+fn statement_count(pg List<int>, ast List<List<int>>, links List<List<int>>, body int) int {
+    var child = first_child(links, body)
+    var found = 0
+    for (child >= 0) {
+        if (kind(pg, ast, child) == "stmt") { found = found + 1 }
+        child = next_sibling(links, child)
+    }
+    return found
+}
+
+fn lower_tail_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, holder int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let last = last_statement(pg, ast, links, holder)
+    if (last < 0) { return failed(errors, holder, hir_unsupported()) }
+    let entry = first_child(links, last)
+    if (entry < 0) { return failed(errors, holder, hir_unsupported()) }
+    let only = statement_count(pg, ast, links, holder) == 1
+    if (kind(pg, ast, entry) == "if-stmt" && only) {
+        // An `else if` arm: the nested chain returns on both of its own arms.
+        append_block(blocks, holder, owner, fallthrough_exit(), -1, -1)
+        return lower_tail_if(pg, ast, links, src, declarations, uses, expressions, records, facts, holder, entry, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+    }
+    let value = child_with_role(pg, ast, links, entry, "value")
+    if (value < 0) { return failed(errors, holder, hir_unsupported()) }
+    return lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, holder, owner, value, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+}
+
+fn lower_tail_if(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, holder int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let condition = child_with_role(pg, ast, links, statement, "cond")
+    let yes = child_with_role(pg, ast, links, statement, "then")
+    let alternative = child_with_kind(pg, ast, links, statement, "else-block")
+    if (condition < 0 || yes < 0 || alternative < 0) { return failed(errors, statement, hir_unsupported()) }
+    let no = child_with_kind(pg, ast, links, alternative, "block")
+    if (no < 0) { return failed(errors, statement, hir_unsupported()) }
+    let tested = condition_value(pg, ast, links, expressions, condition)
+    if (tested < 0) { return failed(errors, statement, hir_unsupported()) }
+    let taken = lower_tail_arm(pg, ast, links, src, declarations, uses, expressions, records, facts, yes, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+    if (taken != 0) { return taken }
+    let other = lower_tail_arm(pg, ast, links, src, declarations, uses, expressions, records, facts, no, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+    if (other != 0) { return other }
+    append_statement(statements, holder, if_statement(), yes, tested, no)
+    return 0
+}
+
+// The lane of a script value that is an `if` chain: the first arm's value.
+fn tail_if_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, statement int) int {
+    let yes = child_with_role(pg, ast, links, statement, "then")
+    if (yes < 0) { return 0 }
+    let last = last_statement(pg, ast, links, yes)
+    let entry = first_child(links, last)
+    if (entry < 0 || kind(pg, ast, entry) == "if-stmt") { return 0 }
+    let value = child_with_role(pg, ast, links, entry, "value")
+    if (value < 0) { return 0 }
+    return paged_get(facts, value)
+}
+
 fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var expressions = paged_new()
     let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, fuel, deadline, errors, script, script_value)
@@ -1924,8 +1994,14 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     }
     if (script >= 0) {
         let value = paged_get(expressions, script_value)
-        let lane = paged_get(facts, script_value)
-        if (value < 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
+        var lane = paged_get(facts, script_value)
+        var tail_is_chain = kind(pg, ast, script_value) == "if-stmt"
+        if (tail_is_chain) {
+            lane = tail_if_lane(pg, ast, links, facts, script_value)
+            if (lane == 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
+        } else {
+            if (value < 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
+        }
         // PLAN-1142 T-05: a script's top-level assignments run in its entry
         // body (its bindings are module cells initialized before entry).
         var scripted_stmt = first_child(links, script)
@@ -1943,6 +2019,25 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 let local_lane = paged_get(facts, entry)
                 seeded = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, local_lane, seeded, script, entry, fuel, deadline)
                 append_statement(statements, script, initialize_op(), entry, seeded, -1)
+            }
+            // PLAN-1142 T-05: a statement-position `if` runs in the entry body;
+            // each arm is a small body of its own.
+            if (entry >= 0 && entry != script_value && kind(pg, ast, entry) == "if-stmt") {
+                let condition = child_with_role(pg, ast, links, entry, "cond")
+                let yes = child_with_role(pg, ast, links, entry, "then")
+                let alternative = child_with_kind(pg, ast, links, entry, "else-block")
+                if (condition < 0 || yes < 0) { return failed(errors, entry, hir_unsupported()) }
+                let tested = condition_value(pg, ast, links, expressions, condition)
+                if (tested < 0) { return failed(errors, entry, hir_unsupported()) }
+                var no = -1
+                if (alternative >= 0) { no = child_with_kind(pg, ast, links, alternative, "block") }
+                let taken = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, yes, script, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                if (taken != 0) { return taken }
+                if (no >= 0) {
+                    let other = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, no, script, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                    if (other != 0) { return other }
+                }
+                append_statement(statements, script, if_statement(), yes, tested, no)
             }
             if (entry >= 0 && kind(pg, ast, entry) == "assign-stmt") {
                 let name = child_with_role(pg, ast, links, entry, "name")
@@ -1971,7 +2066,13 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             }
             scripted_stmt = next_sibling(links, scripted_stmt)
         }
-        append_block(blocks, script, script, return_exit(), -1, value)
+        if (tail_is_chain) {
+            let chained = lower_tail_if(pg, ast, links, src, declarations, uses, expressions, records, facts, script, script_value, script, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+            if (chained != 0) { return chained }
+            append_block(blocks, script, script, fallthrough_exit(), -1, -1)
+        } else {
+            append_block(blocks, script, script, return_exit(), -1, value)
+        }
         paged_push(defs, script)
         paged_push(defs, lane)
         paged_push(defs, script)
@@ -4094,6 +4195,13 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     // A top-level assignment of a script binding runs in the
                     // script body; only the single trailing expression is the
                     // script value.
+                    statement = next_sibling(links, statement)
+                    continue
+                }
+                if (kind(pg, ast, entry) == "if-stmt") {
+                    // The last `if` chain is the script value; an earlier one
+                    // is an ordinary statement of the entry body.
+                    if (value < 0 && next_sibling(links, statement) < 0) { value = entry }
                     statement = next_sibling(links, statement)
                     continue
                 }
