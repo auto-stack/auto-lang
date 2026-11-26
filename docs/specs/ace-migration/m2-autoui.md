@@ -718,7 +718,7 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 | W1 原入口 | 实窗接收结果 |
 |---|---|
-| 017 Chat `src/front/app.at` | 对接真实 Rust HTTP 后端，验证发送（键入、快捷 chip、Emoji）、空草稿及纯空白守卫（T4）、发送后清空输入（T5）、联系人切换（T10）、Bot 回复（T12）、在途与正常关闭（无晚到写回）、断连具名报错与重启恢复。携带显式路由时连接 `/api/stream`（T7），`Typing` 以记录载荷派发并显示输入提示（T9），`NewMessage` 通过推送触发 `St_RefreshMessages` 呈现远端新消息（T6）。 |
+| 017 Chat `src/front/app.at` | 对接真实 Rust HTTP 后端，验证发送（键入、快捷 chip、Emoji）、空草稿及纯空白守卫（T4；纯空白由受检会话用例 `plan110_empty_draft_guard_blocks_the_child_channel_call` 覆盖，真窗脚本的 argv 会 trim 文本）、发送后清空输入（T5）、联系人切换（T10）、Bot 回复（T12）、在途与正常关闭（无晚到写回）、断连具名报错与重启恢复。携带显式路由时连接 `/api/stream`（T7），`Typing` 以记录载荷派发并显示输入提示（T9），`NewMessage` 通过推送触发 `St_RefreshMessages` 呈现远端新消息（T6）。 |
 
 **具名差异与运行交接边界**：
 - **显式流路由要求与安全默认**：宿主只派发通过 `--stream-route 变体=根消息` 显式配置的流事件；未配置路由的变体跳过并计入 `streams[].skipped`（可据此核对配置），不引发默认回声写列表陷阱。运行 017 AV 窗口须传入 `--stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"`。
@@ -790,7 +790,7 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 
 | 原入口 | 生产生成与浏览器接收结果 |
 |---|---|
-| 017 Chat | 18/18 浏览器检查通过，覆盖基础 13 项（种子联系人与消息、双向气泡方向、键入/快捷 chip 发送、空草稿守卫、发送后清框、Emoji 追加、联系人切换、Bot 回复与后端持久化）及 5 项双标签真实 `/api/stream` SSE 检查（T7 双标签建连、T6 跨标签 `NewMessage` 实时追加、T9 跨标签 `Typing` 提示、连续发送状态保持及零脚本错误）。 |
+| 017 Chat | 18/18 浏览器检查通过，覆盖基础 13 项（种子联系人与消息、键入/快捷 chip 发送、空草稿守卫、发送后清框、Emoji 追加、联系人切换、Bot 回复与后端持久化）及 5 项双标签真实 `/api/stream` SSE 检查（T7 双标签建连、T6 跨标签 `NewMessage` 实时追加、T9 跨标签 `Typing` 提示、连续发送状态保持及零脚本错误）。T2 的双向气泡方向由同目录 `check-t2-t13.mjs` 定点探针（6 右 / 4 左）与 AV 侧渲染共同覆盖，不在这 13 项内。 |
 
 **原源既有缺口（Q6）**：原验收 `acceptance.atd` T13 要求搜索框动态过滤联系人列表，但原冻结源码 `chat_sidebar.at` 仅触发 `on_search(.local_query)` 而未在列表渲染中按 `search_query` 过滤 `for c in .contacts`；本计划保持原示例零改动，T13 记为原源既有缺口。
 
