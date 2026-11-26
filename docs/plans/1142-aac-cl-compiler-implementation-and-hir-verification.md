@@ -204,6 +204,9 @@ B
   - **`is` 的聚合臂形态（2026-11-27 `bdd581b3f`）**：语料里的单语句臂（`Ok(n) -> return n`、`Ok(n) -> print(n)`）走的是**另一套语法节点**——`lower_blocks` 只认 `is-stmt`，而这类源码解析成 `agg-is-stmt`/`agg-match-arm`/`agg-arm-rhs`（形状由临时 `AAC1047_SHAPE` 转储逐行确认：臂的模式与载荷在 `agg-arm-pat` 的 `pattern`/`payload` 字段，臂体在 `agg-arm-rhs` 的首子节点，scrutinee 被包在 `condition-expr` 里）。本批：放行 `agg-is-stmt`；`lower_result_match` 同时解析两种臂形状；scrutinee 经 `scrutinee_row` 取带 use 事实的行；`arm_block` 把聚合表达式臂降为**丢弃效果语句**（只放行 console print / platform call / list mutation / list remove，其余具名拒绝），`return` 臂降为带 `return_exit` 的单语句块；表达式查找统一走 `expr_pos`（与块前缀的丢弃调用路径一致，此前误把行号当表内位置导致 `trap:ListIndex`）。**真实 PE（`prep/gen1-res17`，clean tree）**：`is r { Ok(n) -> return n Err(e) -> return 0 }`（10/2）→ exit **5**；`is r { Ok(n) -> print(n) Err(e) -> print("zero!") }`（错误腿）→ stdout `"zero!
 "`；块臂四例 ABC 与上一批逐字节相同（`7d19ec22…`/`fb911beb…`/`93902b99…`/`216251f5…`）。**矩阵 `cl-res4`**：47→**48 PASS**（+`av.parity.1083.result-fn-str-error`，正是 `Ok(n) -> return n` 那一行）/ 78 FAIL / 473 named_gap / 17 skip / 1 no_pair / **0 adapter_error**，PASS 零回归；receipt SHA-256 `b381aa3f…`、rows `5ab88235…`，`tool_identity` = tools `e0980ba0…`、compile `cde32374…`、driver `649ec939…`。**固定组**：`aac1050_mir` 串行 66/66（45.91 s，`prep/native-semantic-agg5`）、`ace-aac-syntax` **PASS 53/53**（11.47 s）、`ace-aac-gen1` **PASS**（20 执行，10.39 s）、`ace-aac-bridge` **PASS**。
   - **option 的聚合臂（2026-11-27 `40445dafa`）**：`lower_option_match` 改为与 Result 同等的两形状解析（返回码而非布尔，预算失败不再被报成「不支持的形状」；`arm_block` 的 `binding` 可为 -1，因 `None` 臂无载荷）。真实 PE（`prep/gen1-res19`）对 `?int`：`None` 腿 + 表达式臂 → stdout `none\n`；`Some(10)` 腿 + `return` 臂 → exit **10**；块/表达式混搭两例 → exit 10；此前全部结果探针 ABC 逐字节未变。矩阵 `cl-res5` 持平 **48 PASS** / 78 FAIL / 473 named_gap / **0 adapter_error**、PASS 零回归（语料里的 option 行还卡在别处），receipt SHA-256 `b48e3f2e…`；固定组 `aac1050_mir` 66/66、`ace-aac-syntax` / `ace-aac-gen1` / `ace-aac-bridge` PASS。过程记录：Gen1 重备与 MIR 回归并发会 OOM（第三次复现），该类重编译必须单实例。
+  - **脚本的值位置与语句位置 `if`（2026-11-27 `6925a4e56`）**：AAC 此前完全没有值位置 `if`——`if true { 1 } else { 2 }` 作脚本尾值被 `script_tail` 拒，脚本里更早的语句位置 `if` 被当未知语句。现在末尾的 `if` 链即脚本值（每个臂当作一个小 body、以末表达式为值 `lower_blocks`，两臂都返回脚本值；`else if` 臂嵌一层），更早的 `if` 按普通语句降进入口 body。真实 PE（`prep/gen1-res20`）：`if true {1} else {2}` → exit 1；带 `print` 的臂 → `I won!\n` + exit 7；无 else 的语句 `if` → `big\n` + 尾值 41；else 腿 → `small\n` + 5。**矩阵 `cl-res7`**：48→**51 PASS**（+`legacy.04_control_flow.001_if_true/002_if_false/007_asn_upper`）/ 78 FAIL / 470 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `e840886f…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。
+    - **随之暴露并具名的车道边界（D-1142-09）**：`004_if_with_bool` 的脚本是文本值，编译通过后在桥接处被 `mir.entry-sig` 拒——Gen1 原生车道的启动包装只收零参 i32 族入口，owned 文本不跨入口。矩阵适配器此前只把资源型失败命名为 gap，这一行于是成了无主 `adapter_error`（`cl-res6`，exit 101）；按同一先例把 `mir.entry-sig` / `bridge.native-entry` 命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap、不是 PASS）。纯文本字面量脚本 `"done"` 走同一链路同样失败，属存量潜在缺口。
+    - **同族未开**：`else if` 链在**函数体**里本就不支持（`fn main() int { if false {1} else if ... }` → `hir.unsupported`，存量）；脚本的 else-if 臂因复用同一嵌套已可用。
   - **同族仍未开（具名）**：脚本顶层 `is`（`let r = pick(0)` + 顶层 `is r {..}`）在定型阶段即 `type.unresolved`、未进 HIR；`.?` 传播未实现（`legacy.16_option_result.007/008/009/010/011/012/020` 的主要阻塞）。
 
 ### T-05 聚合臂（`bdd581b3f`，2026-11-27）
@@ -232,6 +235,13 @@ B
 - 真实 PE（`prep/gen1-res19`）：`resO`（`f(0)`→None，`Some(n) -> print(n)` / `None -> print("none")`）→ `none\n`；`resO2`（`f(2)`，`Some(n) -> return n` / `None -> return 0`）→ exit 10；`resO3`/`resO4`（块与表达式臂混搭）→ exit 10。结果面六例 ABC 与 `cl-res4` 批逐字节相同。
 - 矩阵 `cl-res5`（exit 0，104.15 s）：48 PASS / 78 FAIL / 473 named_gap / 17 skip / 1 no_pair / 0 adapter_error，零 PASS 变动；receipt `b48e3f2e…`、rows `fd640683…`，tools `e0980ba0…`、compile `bf52a525…`、driver `77908e76…`。
 - 固定组：`aac1050_mir` 66/66（60.55 s，`prep/native-opt2`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
+
+### T-05 脚本 `if`（`6925a4e56`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`、`crates/auto-lang-core/src/test_cases/ac_gen1.rs`（矩阵适配器命名 `gen1.entry-result`）。
+- 真实 PE（`prep/gen1-res20`）：`t1` → exit 1；`t3i` → `I won!\n` + exit 7；`t4i` → `big\n` + exit 41；`t7i` → `small\n` + exit 5。结果/option 面探针 ABC 逐字节未变（`resS d7f0dc1b…`、`res1 279e7d49…`、`resO 16df498f…`、`res4 7d19ec22…`）。
+- 矩阵：`cl-res6`（适配器命名前）51 PASS / **1 adapter_error**（`004_if_with_bool`，exit 101，fail-closed 判红）→ `cl-res7`（命名后）**51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error**，exit 0，101.23 s；receipt `e840886f…`、rows `c843a738…`，tools `a11b311b…`、compile `08a51b3c…`、driver `15ce6e06…`。
+- 固定组：`aac1050_mir` 66/66（46.18 s，`prep/native-tail6`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
 
 ### 固定组并集（`f69ab377d`）
 

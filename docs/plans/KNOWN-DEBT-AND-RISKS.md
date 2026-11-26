@@ -5531,6 +5531,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
 - **关闭条件**：脚本顶层 `is` 通过定型并产出真实 PE；`.?` 传播在函数与脚本两种位置各有正例与错误腿。
 
+## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：脚本的值是文本时（`if succ { print("I won!") "succ" } else { .. "failed" }`，或纯字面量 `"done"`），编译产出 MIR/ABC 后在桥接处失败：`mir.entry-sig`（collections/closures 家族入口结果必须是标量）或 `bridge.native-entry`（启动包装要求零参 i32 族入口）。
+- **与实现的关系**：av-core `mir_verify` 的入口合同只对标量（data 面另放行 owned `Str` 结果，但要求 host 侧接收并单次释放）；Gen1 的 PE 车道以退出码承载入口值，没有文本通道。此前这类源码在更早阶段（`hir.unsupported`）即被拒，边界从未被触及；`6925a4e56` 让脚本值位置 `if` 通过后首次暴露为无主 `adapter_error`，矩阵适配器已把它命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap）。
+- **影响**：`legacy.04_control_flow.004_if_with_bool` 及任何文本值脚本/程序在 Gen1 车道上不可能 PASS。
+- **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
+- **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
+
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
 > **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
