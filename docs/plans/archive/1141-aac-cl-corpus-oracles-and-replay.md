@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1141
-status: reviewed
+status: archived
 feature_name: AAC CL 语料入口、Oracle 与逐项复跑
 author: [Codex]
 created_at: 2026-11-26
 updated_at: 2026-11-26
 plan_revision: 3
-current_step: 5
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1054, PLAN-1140]
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
@@ -92,7 +92,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
   - ✅ 2026-11-26：`gen1_cl_matrix_replay` 现输出 `aac-cl-receipt/1`（`gen1-cl-receipt.json`）+ 逐行 JSONL；fail-closed 校验分母、重复行、闭集状态、PASS 源/预期/观测身份、缺口 owner。冻结修订 r6：617 行 = 599 required + 17 declared_skip + 1 no_pair，34 PASS / 78 FAIL / 487 named_gap / 0 adapter_error，receipt 校验通过。1143 收据格式与划界见 §9。
 - [ ] T-05 独立复审
   - owner_stage: review。前置 T-04。独立核对冻结变更、逐项证据、现行适用条件及漏项。复用身份不变的验证记录，按实际触面补必要回归并核规范增量。 对应 AC-03。
-- [ ] T-06 落地与交接
+- [x] T-06 落地与交接
   - owner_stage: merge。前置 T-05。核正式版本与受审身份，沉淀实测规范增量、记录债务进展、交接证据、归档并按守卫清理。 对应 AC-04。
 
 ## 9. 复审记录
@@ -186,6 +186,8 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 - 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 5 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: 5e9554295 | next: review
 - 2026-11-26 · stage: review | review_scope: final | reviewer_identity: 独立复审子代理 reviewer（新上下文，未参与实现；限制：未重建 Gen1 制备，复用 gen1-prep2 并按 blake3 复核；模块测试/CL 重放/固定组并集均独立重跑；a2r IPC 计时用例本轮未重跑，沿用上轮隔离 5/5，因 r4 diff 不触 a2r/IPC）| plan_id: PLAN-1141 | plan_revision: r3 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1141/auto-lang | branch: plan-1141-dev | reviewed_commit: 5e9554295 | base_commit: f20b108bf | previous_reviewed_commit: 8868f7227 | dependency_revisions: PLAN-1054 archived、PLAN-1140 archived、PLAN-1142/1143 drafting；prep2 tools.manifest blake3 65f385e7…、compile.manifest f2c5db88…、driver.manifest 3362855c… | spec_inputs: docs/specs/auto-test-case/aac-language-parity.md @ 5e9554295（SD-01；新增诊断 PASS 完整身份规则、生产边界笔误修正）；参考 docs/specs/auto-ac/aac-certification.md（normalize_pe_for_determinism）、KNOWN-DEBT D-1109-ABI-C-RUNTIME-PIN | acceptance_results: AC-01 pass（r3 T-01 完成谓词不变，台账可审计）/ AC-02 pass（0 adapter_error；选项面在 refusal 路径不可 PASS；617 行与冻结逐行一致）/ AC-03 pass（F-R1-01..05 保持关闭；F-R2-01/02 关闭且控制真实；规范 §3 与实现一致；仅 info 级 F-R3-01/02 记账项）/ AC-04 pending(merge) | findings: F-R1-01..05 保持 closed；F-R2-01 closed（同码 PASS 分支删除，unmapped 一律 gap_note；控制表 unmapped 同码→缺口；规范 §3 记载；独立重放 0 行变化）；F-R2-02 closed（mapped `type.argument`+`foreign`→named_gap 控制；5 臂控制表；success 注释与测试一致）；F-R2-03 handed to merge（计时门抖动记 KNOWN-DEBT，owner=固定组/测试 owner）；新增 F-R3-01（info：round-5 goal 收据仍在 §10 之后，合并时移回 §9——本次记录已移回）/ F-R3-02（info：两连败检查点内容充分，但其计划记账提交 bdba2b810（15:49:19）晚于修复提交 5e9554295（15:44:24）；检查点内容在修复实施前起草，计划簿记按规在 master 单独提交，无功能影响；已在本条记录时序）| pending_closeout_gates: AC-04 合并门；merge 记 F-R2-03 debt；合并时保留本复审行与 §9 结构 | evidence: 复审独立重跑模块 exit 0、23 passed/1 ignored（148 warnings，无 ac_gen1 告警；rustfmt clean）；CL 重放 exit 0、617/599/34/78/487/17/1、wall 140.62 s，行与 cl-final 仅 32 条 executable_blake3 不同；工作件 r4 收据 5716595E…/791EF2A2… 与声明一致；并集（复审机）wall 50.207 s、case 29/29、ace-aac-gen1 20/20（admission 0.977 s、sweep 9.101 s）、ace-adapters 117/118 仅 D-1109；prepared ea76a2816d0ab76a 匹配 | next: merge（AC-04；F-R2-03 记债；收据位置修正）
 - 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 6 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: 5e9554295 | next: merge
+- 2026-11-26 · stage: merge | plan_id: PLAN-1141 | plan_revision: r3 | outcome: pass | delivered: 交付提交 `a3fc7bcf5`（master，`--ff-only`；reviewed `5e9554295`）| rebase_mapping: `ff5a4c90e→60917d803`、`8868f7227→5b8039f0d`、`5e9554295→a3fc7bcf5`，`git range-diff f20b108bf..5e9554295 master..HEAD` 三对全 `=`（补丁等价）；master 自 base 前进 23 提交、与本分支 0 文件重叠 | spec_delta: `docs/specs/auto-test-case/aac-language-parity.md` 落主，SHA-256 `2A3D2055EED38DC0888E8C4F8FF7BE24B547C708450F43122EC7CBB197FDF6F7` = 受审内容；`python scripts/spec-lint.py` 4 个既有错误（`ace-migration`/`ase`/`design`/`history` 各缺 `project.md`）与 93 条既有警告，无本落主新增 | gate_on_rebased_base: master 改动触及 AAC 语法源（`experimental/ace/aac/syntax/syntax_grammar_data.at`）与 `ace-av/core`，故在 rebase 后的 `a3fc7bcf5` 重备 Gen1（`gen1-prep3`：tools.manifest blake3 `8892231e…`、compile.manifest `a178ccb7…`、driver.manifest `e51eb299…`）并重跑：CL 台账 617 行 / required 599 / 34 PASS / 78 FAIL / 487 named_gap / 17 skip / 1 no_pair / **0 adapter_error**，wall 124.06 s；与受审台账比较**非 evidence 字段 0 差异**，32 条 run 行仅工具/PE 身份变化（`compiler_source_blake3` 因 master 语法源改变、`bridge_blake3` 因 `ace-av/core` 改变；baseline-value 的 `abc_blake3` 不变），receipt SHA-256 `097b93f8…`、rows `d741b37c…`；固定组并集（prepared `78f065dbfea9bb55`）`case-aac-gen1-language-parity` PASS（29）、`ace-aac-gen1` PASS（20/20；admission 0.98 s、sweep 7.08 s）、`ace-adapters` 117/118，唯一红为既有 D-1109 基线，wall 47.9 s；首跑另见 a2r IPC 计时门抖动（F-R2-03），同 manifest 即时重放 117/118，已按 D-1141-01 记债 | debt: `KNOWN-DEBT-AND-RISKS.md` 提交 `f0f26c0cb`——D-1054 追加 1141 进展（0 adapter_error、599 分母、34/78/487 台账），新增 D-1141-01（计时敏感门抖动，owner=固定组/测试 owner，含关闭条件）| landing_checks: 主检出 `cargo check --offline -p auto-lang-core --lib` exit 0；本 workspace 无 `auto` 可执行目标（CLAUDE.md 的 `cargo build -p auto` 在当前检出无对应包），无 CLI 产物需刷新；spec-lint 已跑（见上）| cleanup: `wt-guard.ps1` clean → worktree `D:/autostack/.wt/lang-1141/auto-lang` 移除、分支 `plan-1141-dev` 删除（was `a3fc7bcf5`）、组目录 `D:/autostack/.wt/lang-1141` 删除；`plan-artifacts/plan-1141/` 折叠后整目录删除（32,927 文件 / 282.3 MiB；关键收据哈希已入本记录）；保留登记刷新（in-flight → deleted-at-merge）| batch_regression: 1141 非 10 倍数且无具名里程碑，批量全量门不触发（未跑 `cargo t all`）| archive: `docs/plans/archive/1141-aac-cl-corpus-oracles-and-replay.md`（本文件）| next: goal complete
+- 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r3 | round: 7 | from: merge | to: complete | status: archived | outcome: pass | delivered: a3fc7bcf5 | next: goal complete
 
 ## 10. 待澄清事项
 
