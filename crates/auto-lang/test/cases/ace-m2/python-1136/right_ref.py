@@ -1,4 +1,4 @@
-"""Independent native-Python reference for the `python-object-on-the-right`
+"""Independent native-Python reference for the `400-python-object-on-the-right`
 case of python-operators.case.ad.
 
 Run as ``python -P -B right_ref.py`` (``-I`` would hide the user site

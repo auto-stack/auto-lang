@@ -1,4 +1,4 @@
-# Independent native-Python reference for the `numpy-shape-error-caught` case
+# Independent native-Python reference for the `160-numpy-shape-error-caught` case
 # (PLAN-1126). No ACE is involved: NumPy raises the exception itself and the
 # handler reports the ORIGINAL class name and message.
 import json
