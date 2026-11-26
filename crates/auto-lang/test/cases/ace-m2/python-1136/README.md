@@ -15,8 +15,8 @@ python -P -B gradient_ref.py
 整数与 `float` `Tensor` 用例的独立参考（纯算术；`float` 每步经 `struct` 舍入到 f32）：
 
 ```text
-python -I -B tensor_ref.py int-tensor-forward
-python -I -B tensor_ref.py order-and-once
+python -I -B tensor_ref.py 330-int-tensor-forward
+python -I -B tensor_ref.py 350-order-and-once
 python -I -B tensor_ref.py tensor-forward
 ```
 

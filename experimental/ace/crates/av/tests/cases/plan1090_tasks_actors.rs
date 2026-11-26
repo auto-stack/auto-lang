@@ -34,7 +34,7 @@ fn checked_case(name: &str) -> LoadedModule {
 
 #[test]
 fn full_mailbox_parks_and_wakes_the_sender_before_stop() {
-    let module = checked_case("300-park-and-drain");
+    let module = checked_case("park-and-drain");
     let mut host = ConsoleCapture::default();
     let (outcome, trace) = execute_sched(
         &module,
@@ -61,7 +61,7 @@ fn full_mailbox_parks_and_wakes_the_sender_before_stop() {
 
 #[test]
 fn owned_capture_survives_wait_and_releases_after_delivery() {
-    let module = checked_case("220-owned-capture");
+    let module = checked_case("owned-capture");
     let mut host = ConsoleCapture::default();
     let (outcome, trace) = execute_sched(
         &module,
@@ -109,7 +109,7 @@ impl ConsoleHost for CancelAfterOutput {
 
 #[test]
 fn cancellation_while_awaiting_clears_the_owned_capture() {
-    let module = checked_case("220-owned-capture");
+    let module = checked_case("owned-capture");
     let mut host = CancelAfterOutput::default();
     let (outcome, trace) = execute_sched(
         &module,
@@ -128,7 +128,7 @@ fn cancellation_while_awaiting_clears_the_owned_capture() {
 
 #[test]
 fn budget_exhaustion_after_a_park_keeps_its_own_outcome() {
-    let module = checked_case("300-park-and-drain");
+    let module = checked_case("park-and-drain");
     let mut host = ConsoleCapture::default();
     let limits = ExecLimits {
         max_steps: 20,
@@ -169,7 +169,7 @@ impl ConsoleHost for UnavailableConsole {
 
 #[test]
 fn console_failure_while_awaiting_remains_a_host_failure() {
-    let module = checked_case("220-owned-capture");
+    let module = checked_case("owned-capture");
     let (outcome, trace) = execute_sched(
         &module,
         &ExecLimits::default(),

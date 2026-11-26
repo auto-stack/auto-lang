@@ -38,9 +38,9 @@ def tensor_forward():
 
 
 REFERENCES = {
-    "int-tensor-forward": int_tensor_forward,
-    "order-and-once": order_and_once,
-    "tensor-forward": tensor_forward,
+    "330-int-tensor-forward": int_tensor_forward,
+    "350-order-and-once": order_and_once,
+    "360-tensor-forward": tensor_forward,
 }
 
 

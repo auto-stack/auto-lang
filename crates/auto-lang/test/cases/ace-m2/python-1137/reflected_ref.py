@@ -43,7 +43,7 @@ def refuses(operation):
     print(m.events())
 
 
-@case("unrelated-forward")
+@case("540-unrelated-forward")
 def _():
     m.reset()
     a = m.Left(5)
@@ -51,7 +51,7 @@ def _():
     report(a + b, a - b, a * b, a / b)
 
 
-@case("reflect-after-refusal")
+@case("550-reflect-after-refusal")
 def _():
     m.reset()
     a = m.Same(5)
@@ -59,7 +59,7 @@ def _():
     report(a + b, a - b, a * b, a / b)
 
 
-@case("subclass-reflected")
+@case("560-subclass-reflected")
 def _():
     m.reset()
     a = m.Right(5)
@@ -67,7 +67,7 @@ def _():
     report(a + b, a - b, a * b, a / b)
 
 
-@case("subclass-reflected-refuses")
+@case("570-subclass-reflected-refuses")
 def _():
     m.reset()
     a = m.Base(5)
@@ -75,7 +75,7 @@ def _():
     report(a + b, a - b, a * b, a / b)
 
 
-@case("method-raises-with-reflected")
+@case("690-method-raises-with-reflected")
 def _():
     m.reset()
     a = m.Boom(5)
@@ -83,14 +83,14 @@ def _():
     refuses(lambda: a - b)
 
 
-@case("text-left-operand")
+@case("700-text-left-operand")
 def _():
     m.reset()
     a = m.Seen(7)
     report("x" + a)
 
 
-@case("same-type-refuses")
+@case("580-same-type-refuses")
 def _():
     m.reset()
     a = m.Same(5)
@@ -98,7 +98,7 @@ def _():
     refuses(lambda: a - b)
 
 
-@case("both-refuse")
+@case("590-both-refuse")
 def _():
     m.reset()
     a = m.Same(5)
@@ -106,7 +106,7 @@ def _():
     refuses(lambda: a - b)
 
 
-@case("method-raises")
+@case("600-method-raises")
 def _():
     m.reset()
     a = m.Boom(5)
@@ -114,7 +114,7 @@ def _():
     refuses(lambda: a - b)
 
 
-@case("left-failure-skips-right")
+@case("640-left-failure-skips-right")
 def _():
     m.reset()
 
@@ -124,19 +124,19 @@ def _():
     refuses(program)
 
 
-@case("evaluation-order-sub")
+@case("650-evaluation-order-sub")
 def _():
     m.reset()
     report(m.make("left", 5) - m.make("right", 7))
 
 
-@case("evaluation-order-div")
+@case("660-evaluation-order-div")
 def _():
     m.reset()
     report(m.make("left", 8) / m.make("right", 7))
 
 
-@case("runtime-left-values")
+@case("670-runtime-left-values")
 def _():
     m.reset()
     b = m.Right(2)
@@ -147,13 +147,13 @@ def _():
 # records which methods ran before it — the position is an Auto fact the
 # reference cannot know, so the lanes check it against the corpus oracle.
 UNCAUGHT = {
-    "uncaught-type-error": ("TypeError", lambda: m.Same(5) - m.Same(7)),
-    "uncaught-method-raise": ("ValueError", lambda: m.Boom(5) - m.Left(7)),
-    "nested-left-fails-first": (
+    "610-uncaught-type-error": ("TypeError", lambda: m.Same(5) - m.Same(7)),
+    "620-uncaught-method-raise": ("ValueError", lambda: m.Boom(5) - m.Left(7)),
+    "630-nested-left-fails-first": (
         "TypeError",
         lambda: (m.Same(5) - m.Same(7)) + m.make("right", 1),
     ),
-    "shifted-positions": ("TypeError", lambda: m.Same(5) - m.Same(7)),
+    "680-shifted-positions": ("TypeError", lambda: m.Same(5) - m.Same(7)),
 }
 
 

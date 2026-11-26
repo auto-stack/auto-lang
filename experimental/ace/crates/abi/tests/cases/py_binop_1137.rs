@@ -138,9 +138,9 @@ fn p1137_corpus_lists_every_case_in_file_order() {
         let (_, probe) = corpus_case(name);
         assert_eq!(
             probe.starts_with("#ignore\n"),
-            !name.starts_with("torch-"),
+            !name.contains("torch-"),
             "{name}: the corpus runner must {} it",
-            if name.starts_with("torch-") {
+            if name.contains("torch-") {
                 "run"
             } else {
                 "skip"
