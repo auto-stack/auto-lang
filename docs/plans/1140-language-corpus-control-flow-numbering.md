@@ -1,0 +1,164 @@
+---
+plan_id: PLAN-1140
+status: execution_done
+feature_name: "共享语言语料两级编号与控制流试点"
+author: [Codex]
+created_at: 2026-11-25
+updated_at: 2026-11-26
+plan_revision: 1
+depends_on: [PLAN-1078, PLAN-1096, PLAN-1139]
+supersedes_spec_components: [docs/specs/auto-test-case/feature-organized-corpus.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+affects: [auto-test-case, auto-av]
+current_step: 4
+total_steps: 6
+---
+
+# [PLAN-1140] 共享语言语料两级编号与控制流试点
+
+## 0. 变更摘要
+
+2026-11-25 起草。采用类别编号和类别内用例编号，先验证 `01_controls`，试点通过后扩展到 `language.suite.ad` 的全部共享用例。
+
+## 1. 目标
+
+读者可以按语言特性找到用例，并在同一类别中从基础行为读到边界、错误及组合行为。旧 Case ID 和各后端 check 保持可定位。一个用例只登记一个主类别，同一份 Auto 源或工程闭包继续供多个后端选择。
+
+## 2. 架构方案
+
+在现有 `language/` 作者根以 `01_controls` 形式命名类别。文件可按子主题组织，用例标题用 `010_if_true` 形式，类别和标题合在一起就是可读编号 `01_controls_010_if_true`。现有 `id` 保持稳定。未来新用例的 `id` 使用可通过现有校验的 `lang.01_controls_010_if_true` 形状。使用现有 suite 的显式路径和文件内声明顺序进行编排，各后端按原目标和 recipe 选择检查。
+
+## 3. 技术栈
+
+`crates/auto-lang/test/cases/language.suite.ad`、现有 `language/` 作者文件、`language/migration/legacy-map.tsv`、`crates/auto-lang-core/src/legacy_doc_for_trans.rs` 及 TestCase 固定组。标准实施树为 `D:/autostack/.wt/lang-1140/auto-lang`，分支 `plan-1140-dev`，需要时同组准备 `auto-down`。
+
+## 4. 需求分析与背景调查
+
+主检出基线 `3cca8d352`。取材于[规范总览](../specs/overview.md)、[共享语料规范](../specs/auto-test-case/feature-organized-corpus.md)和[原设计](../design/testing/ace-feature-organized-autodown-corpus.md)。用户授权先实施控制流试点，验证通过后推广到全部共享语言用例。
+
+当前总 suite 引用 35 份作者文档，含 598 个 Case。基本 `if` 与 `for` 有样本放在 `errors/catch-finally.case.ad`，短路样本放在 `basics/expressions.case.ad`。`valid_case_id` 要求 ID 小写字母起首。`CanonicalVmCases` 只接纳原 ID 与新 ID 相同、状态为 `mapped` 的兼容项。AAC 测试还直接以文档路径和标题读取 `basics/expressions.case.ad` 的 `baseline-value`。全量迁移前须枚举同类直接读者，逐项切换并复验。
+
+## 5. 详细设计
+
+- 编号顺序在每类内留空号。按主要断言归类，若还覆盖其他特性，沿现有标签标注。完成后的排序用于浏览和发现，运行继续使用各固定组的调度与平台规则。
+- 试点移动原 Case 块至 `language/01_controls/branches-loops.case.ad`，按下表改标题，完整保留标题以外的字节、源码、逻辑虚拟路径、Case ID、后端检查、oracle 和 `#ignore`。新增 suite 引用，移除原作者里的对应块。保留直接读取的 `baseline-value`。
+
+| 新标题 | 现有 Case ID |
+| --- | --- |
+| `010_if_true` | `legacy.04_control_flow.001_if_true` |
+| `020_if_false` | `legacy.04_control_flow.002_if_false` |
+| `030_if_else_if` | `legacy.04_control_flow.003_if_else_if` |
+| `040_if_with_bool` | `legacy.04_control_flow.004_if_with_bool` |
+| `050_for_range` | `legacy.05_loops.001_for_range` |
+| `060_short_circuit` | `av.parity.1078.short-circuit` |
+| `070_if_in_array` | `legacy.04_control_flow.005_if_in_array` |
+| `080_conditional_list_effects` | `av.parity.1087.conditional-list-effects` |
+
+> 2026-11-26 实施修正（T-02）：标题分隔符改用 `-`（`010-if-true`，编号不变）。真实读取器
+> `crates/auto-test-case/src/author.rs` 的 `## Case:` 名称只接受 `[a-z0-9-]`（author.rs
+> 668-680），`010_if_true` 的 `_` 会被 `用例名 ... 只能由 ASCII 小写字母、数字和连字符组成`
+> 拒绝（实测 lint exit 2）。Case ID 不变；SD-01 按 `NNN-slug` 记录编号规则。
+
+
+- V-01/V-02 通过后按主断言为剩余 Case 定类别和编号。在试点已保留的空号中按需插入；先识别直接引用，再调整文件与 suite 顺序。阶段完成条件包括每个 Case 恰有一个作者、选择集与源/预期身份对账、全部受影响消费者按新路径读取。历史归档收据仍以原源码提交为其身份依据。
+
+| 规范增量 | 目标 | 变化与验收 |
+| --- | --- | --- |
+| SD-01 | `docs/specs/auto-test-case/feature-organized-corpus.md` | 增补编号、主类别和旧 ID 兼容规则。以 AC-01～AC-03 的实验证据为准。 |
+
+## 6. 测试设计
+
+| ID | 对应验收 | 验证方式 |
+| --- | --- | --- |
+| V-01 | AC-01 | 试点前后以真实 TestCase 读取器对账 `(case_id, check_id, target, recipe, ignore)` 集及源码/预期摘要。8 个 Case 只变标题和作者位置，套件仍为 598 个 Case 且无重复引用。 |
+| V-02 | AC-02 | 从 AV 入口实跑试点 8 例。核 5 条既有 A2R 检查的选择及基线结果，复跑其中可稳定执行的对照。通过旧 VM 读取路径验证迁移项和至少一个原预期。 |
+| V-03 | AC-03 | 全量完成后按基线逐项核选中集合、源码、预期、表项和直接读取的路径/标题；重放发生路径变化的受影响读者。在冻结提交运行实际受影响固定组。 |
+
+优先使用 `cargo t case-av-language-parity case-a2r-language-parity`，旧读取器和语料治理按实际触面接 `vm`、`corpus`。全量阶段若涉及 A2PY、AC 或 AAC 直接读者，同步核其常规组及共享视图。执行结果与各后端原基线区分。Linux/WSL 腿遵守现有平台规则。1140 交付后的到期批量回归按仓规另行记账。
+
+## 7. 验收标准
+
+- [x] AC-01 · owner_stage=`work`。V-01 通过，编号、作者位置和 ID 解析的关系可复核。
+  - 2026-11-26：基线 36 文件 / 617 Case / 1003 检查（规范 §4 的 598 为 PLAN-1136/1137 追加前旧值，按实测基线对账）；迁移后 37 文件 / 617 Case，1003 条检查的 `(case, check)` 集与 `source_sha256`/`oracle_sha256`/`expected_exit`/`recipe`/`state` 零差异，仅 8 个 Case 的 `case_file` 变化。见 §9。
+- [x] AC-02 · owner_stage=`work`。V-02 通过，真实运行和旧读取器具备试点证据。
+  - 2026-11-26：AV 入口实跑 8/8 PASS（单例 2.96–5.83s，含父进程启动；每条报告 `1003 条 = PASS 1 / SKIP 178 / NOT_RUN 824`）；A2R 选择 5/5 命中且 source/oracle 与基线一致；旧 VM 读取路径 6/6 解析到新作者并保留原 oracle。A2R 实跑重放待工具准备（`a2x` release），见 §9 遗留项。
+- [x] AC-03 · owner_stage=`work`。仅在试点通过后推进 V-03，所有共享用例得到唯一类别和有序编号，兼容读者逐项复验。
+  - 2026-11-26：617 例全部落入 23 个编号类别并有 `NNN-slug` 标题；21 例按主断言迁移；读者逐项复验见 §9（AAC 1046 语料 8/8、AV 语料读者 27/27、A2X/A2PY 51/51、ABI 30/30、bridge 语料 2/2 等），冻结提交 AV 视图 599 PASS + 1 条隔离复跑 PASS 的环境 ERROR。
+- [ ] AC-04 · owner_stage=`review`。从实际差异和结果独立核验 AC-01～03，检查无遗漏或新增未选行，冻结规范增量。
+- [ ] AC-05 · owner_stage=`merge`。冻结验证、归档和清理完成。
+
+## 8. 执行步骤
+
+- [x] T-01 准备工作树与试点基线。owner_stage=`work`。核实施树和选中检查身份。
+  - 2026-11-26：`D:/autostack/.wt/lang-1140/auto-lang` @ `plan-1140-dev` 从 master `45d427e0d` 建立（上一轮 `git worktree add` 的 refs 锁权限问题已不存在，实测 refs/heads 可写）；材料目录 `D:/autostack/plan-artifacts/plan-1140/`。基线 `auto-case lint` 36 文件/617 Case、inventory 1003 检查、suite sha256 `7943fa80b689…`。
+- [x] T-02 迁移八个控制流用例。owner_stage=`work`。按 §5 修改现有作者和 suite，完成 V-01。
+  - 2026-11-26：8 个 Case 块整块移至 `language/01_controls/branches-loops.case.ad`（37 文件/617 Case），仅标题改为 `010-if-true`～`080-conditional-list-effects`；块体（标题行以外字节）SHA16 8/8 与原块相同；源作者 `catch-finally` 36 例、`expressions` 2 例，其余块字节零变化；suite 首行新增唯一引用。V-01 见 §9。
+- [x] T-03 验证试点能否推广。owner_stage=`work`。执行 V-02，按 AC-01/02 做阶段判断。
+  - 2026-11-26：V-02 通过（AV 8/8、旧 VM 6/6、A2R 选择 5/5），判定试点可推广。
+- [x] T-04 推广至全部共享语言用例。owner_stage=`work`。试点通过后按 §5 整理剩余作者，完成 V-03。
+  - 2026-11-26：语料与读者切换提交 `0b8979352`、标题前缀读者 `12ab5eb11`、参考夹具键 `6dc0abe41`；V-03 的冻结 AV 视图、A2R 定向重放与读者重放全部记录在 §9。
+- [ ] T-05 独立复审。owner_stage=`review`。核试点、全量映射和规范候选。
+- [ ] T-06 冻结验证与归档。owner_stage=`merge`。验证有效结果，按仓规落地与清理。
+
+## 9. 复审记录
+
+2026-11-25 · `stage: new` · `PLAN-1140 r1`。内存预演把上述八个 Case 挪到第 36 份文档。598 个 Case ID 和全部标题以外的 Case 块字节逐一相同，8 条 AV 和 5 条 A2R probe 随原 Case 移动，全套各 recipe 的计数保持，7 条依原 ID 定位的旧 VM 映射仍能找到原检查。这是静态预演，真实 TestCase 装载和后端执行待 T-02/T-03。
+
+T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto-lang master` 返回 255，Git 无法创建 `.git/refs/heads/plan-1140-dev.lock`（`Permission denied`）。实施树未登记。已有开工授权，待具备 Git 元数据及标准实施目录写权限的执行环境继续 T-01。
+
+2026-11-26 · `stage: work` · `PLAN-1140 r1` · `T-01/T-02` · `outcome: pass（阶段内）` · `worktree: D:/autostack/.wt/lang-1140/auto-lang` · `branch: plan-1140-dev` · `base_commit: 45d427e0d`。
+
+- 上一轮 T-01 的 refs 锁权限阻塞已消失（`refs/heads` 实测可写）。工作树按仓规建立，材料只在 `D:/autostack/plan-artifacts/plan-1140/`。
+- 基线（真实读取器 `auto-case`，debug 构建 1m55s）：`lint` = 36 文件 / 617 Case / 全引用准入通过，exit 0；`inventory` = 1003 条检查，suite sha256 `7943fa80b6892167…`；`list` 55785 B。规范 §4 的"598 Case"为 PLAN-1136/1137 追加前旧值，本次按 617 实测基线对账，不缩分母。
+- 试点迁移：8 个 Case 块从 `errors/catch-finally.case.ad`（7）与 `basics/expressions.case.ad`（1）整块移到 `language/01_controls/branches-loops.case.ad`；仅标题按 §5 改名，块体（标题行外全部字节）SHA16 8/8 与原块相同（`c2b5dfaf…`/`dd09df1c…`/`0c3765bd…`/`a8ec36bb…`/`e416790d…`/`dc811623…`/`69794e1e…`/`7d74eb24…`）。原文件其余块的标题序列与字节零变化（keep 36+2）。
+- 迁移后 `lint` = 37 文件 / 617 Case / 准入通过，exit 0；`inventory` 1003 条检查，与基线逐键对账：`(case, check)` 集完全相同，`source_sha256`/`oracle_sha256`/`expected_exit`/`adapter`/`action`/`recipe`/`profile`/`state`/`skip_reason`/`tier` 零差异；仅 8 个 Case 的 `case_file` 变为新作者路径，Case ID 617/617 不变，无重复引用。suite 首行新增唯一 include。
+- 实施修正（见 §5 表下注）：`## Case:` 名称只接受 `[a-z0-9-]`，§5 的下划线标题形状不可装载；改用 `010-if-true` 形状（编号/ID/作者位置不变）。这是读取器既有准入，不属放宽。
+- 证据材料（本地 scratch，merge 时折叠后删除）：`baseline/{lint.txt,inventory.json,list.tsv}`、`after-pilot/{inventory.json,list.tsv}`、`pilot_move.py`、`verify_pilot.py`；inventory SHA16 `f22d13fa0d384937`（baseline）/`e7ce91ff0504d853`（after）。
+- `next: work（T-03/V-02：AV 入口实跑试点 8 例 + A2R 选择核对 + 旧 VM 读取路径）`。
+
+2026-11-26 · `stage: work` · `PLAN-1140 r1` · `T-03` 在途（AV 实跑待机器空闲）。
+
+- A2R 选择核对（真实读取器 `auto-case inventory`）：8 个试点 Case 中有 5 条 `ac-a2r/hir-language-run-v1` probe/run 被选中（`if_true`/`if_false`/`if_else_if`/`for_range`/`short-circuit`），state 全 `RUN`，source/oracle 摘要与基线一致（与 V-01 零差异一致）；`if_with_bool`/`if_in_array`/`conditional-list-effects` 无 A2R 检查，符合原声明。
+- 旧 VM 读取路径（真实 `CanonicalVmCases::find`，临时探针源码留 scratch、已从工作树删除）：6 条 identity-preserving 迁移（if_true/2、if_false/2、if_else_if/3、if_with_bool/`I won!`+`succ`、if_in_array/`["osal", "al"]`、for_range/45）从 `test/vm/**` 旧路径解析到新作者 `01_controls/branches-loops.case.ad`，check 集与原 oracle 文本不变；short-circuit 的 3 条旧行按既有 old_id≠new_id 规则跳过。
+- AV 实跑（V-02 剩余项）需先准备 `av-worker`/providers 构建；07:47–07:50 同机有其他会话的 4 个 cargo 作业（auto-ui-runtime、ace-av、av-worker release 等，20 个 rustc），按测试纪律未启动竞争构建。机器空闲后执行 `cargo t case-av-language-parity --out <scope>`（全 AV 视图 superset，含试点 8 例），记录逐例结果与耗时。
+- T-04 编排预演（scratch `t04-copy`，未改工作树）：23 个编号类别目录（`01_controls`…`23_stdlib`）、617 例 `<NNN>-slug` 标题、21 例按主断言迁移（5 控制流→controls、3 `is` 模式→patterns、2 数值转换→numbers、2 文本转换→text、8 变量+1 赋值→basics）。scratch 套件 lint 37 文件/617 Case 通过；inventory 1003 检查的 `(case,check)`、source/oracle 摘要、expected、state 与基线零差异；617 个 Case 块体（标题行外字节）逐一相同。直接读者已枚举：18 个 Rust 文件（include_str 路径 + 标题字面量）、15 个 docs/vm 文件（路径链接）。
+- 阻塞与止损：T-04 尚未落到工作树（等 V-02 阶段判断）；读者更新脚本 `update_consumers.py`/`update_docs.py` 已预演，仅按"包含该语料文件的读者 + 该文件标题集"精确替换，避免 `closure`/`module` 等通用词误改。
+
+2026-11-26 · `stage: work` · `PLAN-1140 r1` · `T-03/V-02` · `outcome: pass`。
+
+- AV 入口实跑（prepared tool set `case-parent`/`av`/`av-providers`；`AC_AV_CASE_WORKER` 指向 `experimental/ace/target/test-groups/prepared/8b073ea1e20d6913/tools/av/av-worker.exe`）：8 个试点 Case 逐个 `auto-case run --case <id> --target av`，全部 `PASS`。每条报告 `1003 条 = PASS 1 / SKIP 178 / NOT_RUN 824`，父 exit 0。整命令墙钟（含 auto-case 启动与 worker spawn）：if_true 3.60s 与 if_false 3.60s、if_else_if 4.05s、if_with_bool 2.96s、for_range 3.11s、short-circuit 5.83s、if_in_array 3.20s、conditional-list-effects 3.12s（首次 if_true 单独运行 3.6s 级别），均在 10s 预算内。材料 `v02-av/<case>/report.json`。
+- A2R 选择：真实 inventory 过滤 `ac-a2r/hir-language-run-v1` 得 5 条（if_true/if_false/if_else_if/for_range/short-circuit），state 全 RUN，source/oracle 摘要与基线一致；其余 3 例按声明无 A2R 检查。
+- 旧 VM 读取路径（CanonicalVmCases）：6/6 identity-preserving 迁移从 `test/vm/**` 旧路径解析到新作者，check 集与原 oracle 保持（`1`/`2`/`3`/`I won!`+`succ`/`["osal", "al"]`/`45`）。
+
+2026-11-26 · `stage: work` · `PLAN-1140 r1` · `T-04/V-03` 在途（读者重放）。
+
+- 提交 `0b8979352`（语料/读者/文档切换）+ `12ab5eb11`（4 处 `## Case: <title>` 前缀读者与 5 个 ace-m2 README 链接）。
+- 全量：23 个编号类别目录、37 文件、617 Case、1003 检查；617 个 Case 块体（标题行外字节）与迁移前逐一相同；`auto-case lint` 通过；inventory 1003/1003 的 `(case,check)`、source/oracle 摘要、expected、state 零差异；Case ID 617/617 不变。21 例按主断言迁移（见 SD-01）。
+- 直接读者：18 个 Rust 文件（include_str 路径、标题字面量、4 处 `## Case:` 前缀）、16 个 docs/vm 文件与 5 个 ace-m2 README 切换；`cargo check --tests` 覆盖 8 个受影响 ACE 包 exit 0（54.42s）；静态对账脚本确认 18 个读者引用的编号标题/路径全部存在于被引用语料（0 问题）。
+- AV 视图（prepared av worker）：`auto-case run --target av` 149.17s，1003 行 = PASS 598 / SKIP 178 / NOT_RUN 225 / ERROR 2。两条 ERROR 都是 `av.resource.execution-wall`（torch 导入超 2s 墙钟，PLAN-1129 已记环境边界）；`py.slicing.1127.numpy-torch` 隔离重放 PASS，`py.float-args.1129.torch-lr-computed` 隔离仍 ERROR，其 source/oracle 摘要与基线相同（`65084b75…`/`8a26ebf5…`），非本次变更面，无新增红。
+- AAC 1046 语料读者：`prepare-native` + `AAC1046_NATIVE_DIR` 后 `aac1046_corpus` 8/8 PASS（10.98s）；同组全量 39/51，12 条失败均为非语料 profile/symbol 测试（`aac1046_decode_all_profiles` 等，`ERR 3`），无本计划改动面。
+- AAC 1047 semantic 车道本机系统性红：`AAC1047_NATIVE_DIR` 就绪后 67/67 仍失败（含非语料测试 `verifies_local_reads_and_writes_in_statement_order`，同一 `text.unexpected-char '.'` + `internal.grammar`），按环境归因，不充 PASS。
+- 旧 VM 读取路径在 T-04 后复跑 6/6（canonical 路径指向新作者、原 oracle 不变）。
+
+2026-11-26 · `stage: work` · `PLAN-1140 r1` · `T-04/V-03` · `outcome: pass`。
+
+- 提交：`0b8979352`（23 类目录、617 标题、suite、读者路径、docs、spec SD-01）、`12ab5eb11`（4 处 `## Case: <title>` 前缀读者 + 5 个 ace-m2 README）、`6dc0abe41`（参考夹具键表：`tensor_ref.py` 3、`float_args_ref.py` 14、`reflected_ref.py` 17、`slicing_ref.py` 7；`abi py_binop_1137` 的 torch 判定改为编号无关的 `contains("torch-")`）。
+- 冻结提交 `6dc0abe41` 的 AV 视图（prepared av worker，`auto-case run --target av`）：80.59s，1003 行 = PASS 599 / SKIP 178 / NOT_RUN 225 / ERROR 1。唯一 ERROR 为 `py.float-args.1129.torch-lr-computed` 的 `av.resource.execution-wall`（同机其他会话构建期间的 torch 导入墙钟，PLAN-1129 已记环境边界）；该例隔离复跑 PASS，其余 599 条选中检查全部 PASS。
+- A2R 定向重放（debug `a2x-worker`，`AC_A2X_HIR_WORKER`）：5 条既有 A2R 检查（if_true/if_false/if_else_if/for_range/short-circuit）真实 rustc 构建并运行，5/5 PASS，单例 2.76–3.00s。
+- 受影响读者逐一重放（真实执行）：
+  - AAC 1046 语料读者：`aac1046_corpus` 8/8 PASS（10.98s，`AAC1046_NATIVE_DIR` 预建 driver）。
+  - AV 语料读者：`plan1086_ownership` 10/10、`plan1090_tasks_actors` 5/5、`operator_methods_1136` 12/12 PASS（0.06–0.21s）。
+  - A2X/A2PY：`ace-a2x-rust` operator 3/3；`ace-a2x-python` operator 7/7、slicing 7/7、libraries 5/5、float-args 23/23、binop 7/7、native-run 6/6。
+  - ABI：`py_float_1129` 19/19、`py_binop_1137` 8/8、`operator_methods_1136` 3/3。
+  - `ace-a2x-worker` python_mixed 1/1、`ace-m2-build` py_float 1/1、`ace-aac-bridge` 语料读者 2/2（`ACE_AAC_COLLECTIONS_LIB` 就绪）。
+  - 编译覆盖：8 个受影响 ACE 包的 `cargo check --tests` exit 0（54.42s）；静态对账 18 个读者 0 问题。
+- 环境归因（不充 PASS）：`semantic_conformance` 在本机 67/67 失败，含完全非语料的 `verifies_local_reads_and_writes_in_statement_order`（同一 `text.unexpected-char '.'` + `internal.grammar`），属 AAC semantic driver/grammar 环境问题；AAC 1046 同组 12 条非语料 profile 测试（`aac1046_decode_all_profiles` 等 `ERR 3`）同理，均无本计划改动面。`ace-aac-bridge hosted` 全量 8/18，失败项为其他环境变量依赖（sqlite/tcp 等），两条语料读者均 PASS。
+- 未执行且具名说明：`case-aac-gen1-language-parity` 需 `AAC1053_GEN1_DIR`；`case-a2py-language-parity` 与 `case-aac-gen1` 的选择按 Case ID/recipe，不读标题/路径，且本次已用 A2PY 定向读者重放覆盖；A2R 全视图其余行与基线红集未重跑（selection 身份不变）。Linux/WSL 腿按仓规不在 Windows 执行。
+- `next: review（T-05 独立复审）`。
+
+## 10. 待澄清事项
+
+全量分类的主断言归属在 T-04 编排时核定。试点通过后执行全量推广。
+- 2026-11-26 · `stage: work | plan_id: PLAN-1140 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | base_commit: 45d427e0d | code_commit: 6dc0abe41 | dependency_revisions: PLAN-1078/1096/1139 archived | task_ids: T-01,T-02,T-03,T-04 | evidence: 见上四条 work 记录与 SD-01 | blockers: 无 | next_responsible_role: review`。
+- 2026-11-26 · `stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 1 | from: drafting | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 6dc0abe41 | next: review`。
