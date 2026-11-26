@@ -842,7 +842,7 @@ T-01 余项与门清单重测（§4「T-01 余项实测」）表明：`[]float` 
 
 **结束进程 UI 对话框流程（V-04）已驱动，收尾不成立**：新增脚本步 `clickmsg`（按消息名定位当前帧动作，`ScriptStep::ClickMessage`），走通 `RowCtx` → `RequestKill`（对话框开、目标 = 选中 pid）→ `ConfirmKill`；拒绝到达后端（403 + `sys.kill.permission_denied`），但事件以宿主级错误中止、对话框留在打开态。**服务拒绝在受检包车道不可被 `try/catch` 收下**（store 层 catch 不执行、组件层 try 体内看不见跨单元 store），登记 D-1134-08。025 的 `.ConfirmKill` 按 §5 改成「等待点前捕获目标」（auto-ui `a684957e`），其余收尾待 D-1134-08 关闭后补。
 
-**磁盘处置（具名）**：构建期间 D: 满（`LLVM ERROR: … no space on device`）。删除了本计划工作树内可再生的构建缓存：`D:/autostack/.wt/lang-1134/auto-ui/target/debug/incremental`（57 GB）与非 `ace_node_desktop_window` 的 `target/debug/examples` 二进制（约 26 GB）；未动任何源码、证据或其他计划的目录。
+**磁盘处置（具名）**：构建期间 D: 满（`LLVM ERROR: … no space on device`）。删除了本计划工作树内可再生的构建缓存：`D:/autostack/.wt/lang-1134/auto-ui/target/debug/incremental`（57 GB）与非 `ace_node_desktop_window` 的 `target/debug/examples` 二进制（约 26 GB）；`auto run`（Vue 探路）在 `examples/ui/025-sys-monitor/dist/` 生成的 TS 客户端与函数清单一并删除。未动任何源码、证据或其他计划的目录。
 
 **V-05（受检 A2Vue + Chrome）被两条产品路径同时挡住（未做）**：`auto run`（Vue 模式，工作树工具二进制，含 slice ④）对 025 分别失败于
 - `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported: … 全部 widget handler 可由 ACE lane 派生；缺席 =App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]`（lane 派生不看包面投影，而 025 的 App 是 store 委托）；
