@@ -9706,7 +9706,20 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn eval_for_effect(&mut self, value: ResolvedExpr) {
         let span = value.span;
-        if matches!(value.kind, RExprKind::NilLit | RExprKind::ReadLocal(_)) {
+        
+        // PLAN-111（023 A2Vue 真语料）：纯地方读取（字段/元组/列表元素/对象字段）
+        // 没有副作用，值仍是别处的借用——不能落成 owned 临时量，否则收尾释放会
+        // 把模型/Store 的记录再释放一次（`me == nil` 的活语料浏览器实证）。
+        if matches!(
+            value.kind,
+            RExprKind::NilLit
+                | RExprKind::ReadLocal(_)
+                | RExprKind::FieldGet { .. }
+                | RExprKind::TupleGet { .. }
+                | RExprKind::ListFieldGet { .. }
+                | RExprKind::ObjectGet { .. }
+                | RExprKind::ElemView { .. }
+        ) {
             return;
         }
         if value.vt == VT::Unit {
