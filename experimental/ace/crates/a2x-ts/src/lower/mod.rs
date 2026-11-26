@@ -838,10 +838,19 @@ impl<'v, 'a> Cx<'v, 'a> {
                     let arg = slots.get(slot).cloned().ok_or_else(|| {
                         A2xReject::new("a2x.internal", "ctor arg slot out of range")
                     })?;
-                    let arg = if field.ty == Ty::StrOwned {
-                        format!("a2x_str_to_owned({arg})")
-                    } else {
-                        arg
+                    // PLAN-111（023 A2Vue 真语料）：记录字段是**值**——构造时
+                    // 必须深拷贝，否则模型记录会别名源值（Store 物化局部量），
+                    // 双方的收尾释放命中同一批 Str（浏览器实证 double free /
+                    // use-after-free 两向）。列表仍是共享集合，按原样传递。
+                    let arg = match field.ty {
+                        Ty::StrOwned => format!("a2x_str_to_owned({arg})"),
+                        Ty::Record(inner) => {
+                            let inner = self.view.record(inner).ok_or_else(|| {
+                                A2xReject::new("a2x.internal", "record index out of range")
+                            })?;
+                            format!("a2x_rec_clone_{}({arg})", sanitize(&inner.name))
+                        }
+                        _ => arg,
                     };
                     fields.push(format!("{}: {arg}", js_string(&field.name)));
                 }
