@@ -165,7 +165,7 @@ B
   3. ABC 产出：1,020,070 B（历史原样本 1,062,700 B），18–23 s。
 - 残余（未闭，具名入 KNOWN-DEBT）：bridge `BUILD_BUDGET=5 s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s，cleanup completed=true）；2x 输入在自举前端 `resource.source` 准入被拒（未进语义阶段）。
 - **`aac1050_mir` 回归（串行车道）**：`cargo test --offline -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir -- --test-threads=1`，驱动预备 `AAC1047_NATIVE_DIR=prep/native-semantic-feat1`（须带 `aac-semantics` 特征才与指纹匹配，否则 66 条全部报 "stale"）→ **66/66 PASS**，63.74 s。并发（默认线程数）下 3 条 `aac1068_t16/t17` 会互相干扰报 `assertion left == right`，隔离重跑逐条通过；这与 1068 记录的「语义车道 `--test-threads 1`」一致，按环境归因，不判红。
-- 全树 S 单包（`gen-next`）：本轮以 `gen1-final` 为父代重跑，结果见下条。
+- **全树 S 单包（`gen-next`，V-G1d）**：以 `prep/gen1-final` 为父代对整棵 AAC 主体 S 重跑项目模式——**通过**：`compile_ms=146557`、ABC `617,789 B`、COFF 单元 151、子代 `aac1054-gen2.exe`（847,872 B）、`boot-exit=484349597`、退出 0；`gen2.manifest` 记录 ABC blake3 `b503e2e9…`、link-receipt `a133a6c4…`、runtime libraries `12b3183e…`。父代工具链为 `gen1-final`（tools `fe6dbbb1…` / compile `dfaa0175…` / driver `14ff856e…`）。
 
 ### 固定组并集（`f69ab377d`）
 
