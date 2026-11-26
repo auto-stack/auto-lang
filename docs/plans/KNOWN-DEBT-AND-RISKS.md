@@ -5439,7 +5439,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   - **腿 ②（受检 A2Vue + Chrome）**：未做，被两条产品路径同时挡住（2026-11-27 实测，工作树工具二进制含 slice ④）：
     1. `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported`——`App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]` 没有一个 handler 可由 ACE lane 派生（lane 派生不看包面投影；025 的 App 全是 store 委托）。证据 `t04/chrome/run1.err.log`。
     2. 默认 legacy 生成道：前端组件生成成功，**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（`api.at` 的函数被写进**类型**导入表），后端进程起不来。证据 `t04/chrome/run2.err.log`。
-    - **owner**：AutoUI 生成侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定。
+    3. **受检包面视图的元素表不认识 025 用到的 shadcn 组件**（2026-11-27，本轮新增的浏览器档实测）：把 `generate_package_front_sfc(025)` 的产物直接挂进 Chromium（`plan1134_a2vue_chrome` + `test_p1134_025_package_chrome.mjs`，桩后端扣住快照 900 ms）时，视图在 setup 阶段抛 `ace.widget.view: unsupported element 'badge'`——`checked_widget_view.js` 的内建元素表只覆盖原生标签与 dialog/table 族，`badge`（025 的 `processes.at`/`app.at` 都在用）不在其中，也没有组件注册钩子，于是整棵视图建不出来。证据：该测试在 `AUTO_UI_ACE_WEB_E2E=1` 下的失败输出。
+    - **owner**：AutoUI 生成/运行时侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生、`checked_widget_view.js` 的元素表/组件注册）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定（新加的 `plan1134_a2vue_chrome` 打开 `AUTO_UI_ACE_WEB_E2E=1` 即绿）。
 - **关闭条件**：余下各腿各有真窗/真浏览器实测证据入 PLAN-1134 §9。
 
 ## D-1134-08 — 受检包车道上「服务拒绝」不能被 `try/catch` 收下（OPEN，2026-11-27 PLAN-1134 work 登记）
