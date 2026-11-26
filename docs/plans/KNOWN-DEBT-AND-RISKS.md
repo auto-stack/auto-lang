@@ -5,7 +5,9 @@
   1. `119` 项（`31 ERROR + 88 FAIL`）在 `experimental/ace/aac/semantics/declarations.at` 直接返回 `aac.pending-work/1`（`pending_templates=1` 模板形参、`pending_compile_time=2` `#if/#is/#for/#macro/in`、`pending_effects=3` `try/catch/finally/await/yield/task/go/reply`、`pending_foreign=4` `use rs/c/py`）；
   2. `128 adapter_error`：`crates/auto-lang-core/src/test_cases/ac_gen1.rs` 尚不适配 `oracle.av_channel`（含带 `stdout` 的 `channel: "unit"`）、`oracle.result`/`artifacts`/`trace`/`nodes`；
   3. ~`235` 项 `FAIL/ERROR`：S 缺失 1080 pipe `.field`/binop、1081 闭包/lambda 语义、1082 数组字面量与切片/下标 lowering、1083 匹配守卫/整型分支、1085 字符串/集合/变体/对象全局量、1086 reborrow/所有权转移、1088–1091 递归与跨模块泛型/trait/spec、1122 `!T`/`?T`/有符号与浮点补全及 `legacy.*` 族。
-- **owner & 关闭条件**：由用户裁定拆出后续独立 Plan（按子系统分批补齐 `S` 语法/语义/HIR/MIR/native 与 `ac_gen1.rs` oracle 适配，并在 `Gen1`/`Gen2`/`Gen3` 重放使 `language.suite.ad` 达标、令 `evaluate_bundle` 越过 `cert.cl-incomplete`）后从本台账销项。
+- **后继 owner（2026-11-26）**：[1141](1141-aac-cl-corpus-oracles-and-replay.md) 补适配器、入口、选项与待配对 oracle，逐行分派。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 分批补值、控制流、所有权、闭包、泛型、编译期语义、效果、异步与 FFI。1068/T-11–T-17 已交或在途的具体范围按现行逐行清单复用，1068 继续负责原 M2 三端验收。
+- **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
+- **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
 
 ## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
 
@@ -5127,6 +5129,7 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
   ace-aac-syntax 组内 aac1050 mir 全组。
 - **关闭条件**：dense mir 全链产出 ABC + gen-next 全树 S 单包编译通过 + 上述组原样绿。
 - **登记**：2026-11-23，PLAN-1054 work 阶段，owner=下一会话 work（handoff 轮 60-61 全文）。
+- **后继 owner（OPEN，2026-11-26）**：[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md)。现行 `core_hir.at::build_views` 已对实参、表达式、块与语句建索引。先在当前冻结路径复验原 dense 输入、全树单包及 1050 MIR 回归，按结果补残余修复或凭实证关闭。
 
 ## D-1129-01 — AV 上程序算出的负 `int` 实参生成畸形帧，派发前失败（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 修复轮 1 探针发现，早于本计划）
 
@@ -5351,3 +5354,10 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
 - owner：A2R 语言车道（PLAN-1115）。
 - 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
+
+## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
+
+- **现象**：ACE 固定组内自带墙钟门的用例在并发构建/测试负载下会偶发红。`cargo t ace-adapters` 中的 `test_cases::ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error` 在负载下报 `exactly one spawn: 0`（约 1.05 s），同一 prepared manifest 即时重放通过、隔离重放 5/5 通过（0.67–0.71 s）；`ace-aac-gen1` 的 `gen1_corpus_sweep_ac_native_probes` 在并发负载下实测 10.61 s，超过其用例自带 10 s 门（安静环境 6.6–9.1 s）。两者均在 PLAN-1141 的测试/实现触面之外（1141 未改 `ac_a2r_hir`/a2r IPC 与 `gen1.rs` 的固定组用例）。
+- **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。
+- **owner**：固定组与测试 owner（`scripts/test-groups.toml` 对应组；`crates/auto-lang-core/src/test_cases/ac_a2r_hir.rs` 与 `experimental/ace/tests/aac-gen1/tests/gen1.rs` 的墙钟门）。
+- **关闭条件**：在并发构建窗口外稳定通过，或把这些墙钟门改为负载无关的截止/重试策略并记录基准（含 1141 的 `ace-adapters` 与 `ace-aac-gen1` 两处）。
