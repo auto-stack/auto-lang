@@ -85,7 +85,7 @@ T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确
 
 | ID | owner_stage | 结果 |
 |---|---|---|
-| AC-01 | work | **partial（2026-11-26）**：原件身份未核实 → 交付独立同形样本并记形状差异，HIR 规模债务继续开放（D-1142-01/02/04）。已实证：dense-1x 产出 1,020,070 B ABC（18–23 s）；未实证：该 ABC 的独立回读执行与全树 S 单包本轮未单独重跑（随 T-10）。V-02。 |
+| AC-01 | work | **partial（2026-11-26）**：原件身份未核实 → 交付独立同形样本并记形状差异（单函数 8,500 语句，与真实「按函数切分」形状不同），HIR 规模债务继续开放（D-1142-01/02/04）。已实证：dense-1x 产出 1,020,070 B ABC（18–23 s）；全树 S 单包 `gen-next` 通过（ABC 617,789 B / 151 COFF / 子代 exe / 退出 0）；`aac1050_mir` 串行 66/66。未实证：dense ABC 的独立回读执行（单单元超 bridge 构建预算）。V-02。 |
 | AC-02 | work | **partial（2026-11-26）**：控制台 `print` 面 int/char/文本/f32/f64 已源码到真实 PE（字节与退出码正确），矩阵 34→36 PASS、0 回归；值/控制其余形状（数组字面量、复合赋值、记录字段写、方法体 `.` 接收者）与 bool 打印仍为具名缺口。V-01/03/07。 |
 | AC-03 | work | 模板、闭包、泛型和 CT required 行及错误反控通过，实例与编译产物可重放。V-01/04/07。 |
 | AC-04 | work | 效果、异步和 FFI required 行通过原契约，实际 provider、异常资源边、组合行为和自举工具导入可复验。V-01/05/06/07。 |
@@ -164,6 +164,7 @@ B
   2. 语义步数：驱动默认 1<<20 → `ERROR resource.semantic`；实测 1,000 行需 ≤2M、8,505 行需 6M–10M，按 `bytes*512` 派生后通过。
   3. ABC 产出：1,020,070 B（历史原样本 1,062,700 B），18–23 s。
 - 残余（未闭，具名入 KNOWN-DEBT）：bridge `BUILD_BUDGET=5 s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s，cleanup completed=true）；2x 输入在自举前端 `resource.source` 准入被拒（未进语义阶段）。
+- **新的形状发现（重要）**：同一 bridge 在处理全树 S 的 617,789 B ABC 时 151 个 COFF 单元全部通过——说明 5 s 墙是**单单元体量**而不是 ABC 总量：本计划同形样本把 8,500 条语句压进一个函数（单单元），而真实程序按函数切分单元。后续复验优先改为「多函数同密度」形状；本轮按实际测量记录，不改写样本结论。
 - **`aac1050_mir` 回归（串行车道）**：`cargo test --offline -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir -- --test-threads=1`，驱动预备 `AAC1047_NATIVE_DIR=prep/native-semantic-feat1`（须带 `aac-semantics` 特征才与指纹匹配，否则 66 条全部报 "stale"）→ **66/66 PASS**，63.74 s。并发（默认线程数）下 3 条 `aac1068_t16/t17` 会互相干扰报 `assertion left == right`，隔离重跑逐条通过；这与 1068 记录的「语义车道 `--test-threads 1`」一致，按环境归因，不判红。
 - **全树 S 单包（`gen-next`，V-G1d）**：以 `prep/gen1-final` 为父代对整棵 AAC 主体 S 重跑项目模式——**通过**：`compile_ms=146557`、ABC `617,789 B`、COFF 单元 151、子代 `aac1054-gen2.exe`（847,872 B）、`boot-exit=484349597`、退出 0；`gen2.manifest` 记录 ABC blake3 `b503e2e9…`、link-receipt `a133a6c4…`、runtime libraries `12b3183e…`。父代工具链为 `gen1-final`（tools `fe6dbbb1…` / compile `dfaa0175…` / driver `14ff856e…`）。
 
@@ -174,7 +175,7 @@ B
 - `ace-aac-bridge`：PASS。`case-aac-gen1-language-parity`：PASS。
 - `ace-native`：332 用例 / 309 passed / 19 skipped / **23 红全部为基线存量**——22 条 `sched_m2_1067`（D-1129-06）与 1 条 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api`（`GetEnvironmentVariableA` 审计，**在 `a5eb5836f` 基面独立检出的 worktree 复跑同样失败**，记 D-1142-05）。`ace-native` 库内单测 18/18。
 - 两个墙钟门（`aac1046_corpus_text`、`gen1_corpus_sweep_ac_native_probes`）的并集红均隔离通过，按已记 D-1141-01 并发负载抖动归因，不判本计划红、不计 PASS。
-- 未跑：`ace-av`（本轮未改其触面：av-core 仅放宽一条已知能力准入，无现有用例覆盖该放宽）、ACE 其余组按每次计划的选择规则不扩张。
+- `ace-av-core` 库内单测 85/85（含 `mir_verify` 的能力准入与未知能力拒绝用例）；`ace-native` 库内单测 18/18。`ace-av` 整组按每次计划的选择规则未跑（本轮 av-core 只向已知准入集追加一条 `platform.io.stdout`，无现有用例表达该收紧面）。
 
 ### 最终矩阵身份（`f69ab377d`）
 
