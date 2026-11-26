@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1140
-status: executing
+status: execution_done
 feature_name: "共享语言语料两级编号与控制流试点"
 author: [Codex]
 created_at: 2026-11-25
@@ -9,9 +9,9 @@ plan_revision: 1
 depends_on: [PLAN-1078, PLAN-1096, PLAN-1139]
 supersedes_spec_components: [docs/specs/auto-test-case/feature-organized-corpus.md]
 new_spec_components: []
-touched_goals: [GOAL-002]
+touched_goals: ["GOAL-016: 测试语料组织与门禁基础设施（类别/标题编号规则）"]
 affects: [auto-test-case, auto-av]
-current_step: 3
+current_step: 4
 total_steps: 6
 ---
 
@@ -37,7 +37,7 @@ total_steps: 6
 
 主检出基线 `3cca8d352`。取材于[规范总览](../specs/overview.md)、[共享语料规范](../specs/auto-test-case/feature-organized-corpus.md)和[原设计](../design/testing/ace-feature-organized-autodown-corpus.md)。用户授权先实施控制流试点，验证通过后推广到全部共享语言用例。
 
-当前总 suite 引用 35 份作者文档，含 598 个 Case。基本 `if` 与 `for` 有样本放在 `errors/catch-finally.case.ad`，短路样本放在 `basics/expressions.case.ad`。`valid_case_id` 要求 ID 小写字母起首。`CanonicalVmCases` 只接纳原 ID 与新 ID 相同、状态为 `mapped` 的兼容项。AAC 测试还直接以文档路径和标题读取 `basics/expressions.case.ad` 的 `baseline-value`。全量迁移前须枚举同类直接读者，逐项切换并复验。
+当前总 suite（2026-11-25 起草时点）引用 35 份作者文档、含 598 个 Case；PLAN-1137 随后追加 1 文件 19 例，实施基线实测 36 份 / 617 例（见 §9）。基本 `if` 与 `for` 有样本放在 `errors/catch-finally.case.ad`，短路样本放在 `basics/expressions.case.ad`。`valid_case_id` 要求 ID 小写字母起首。`CanonicalVmCases` 只接纳原 ID 与新 ID 相同、状态为 `mapped` 的兼容项。AAC 测试还直接以文档路径和标题读取 `basics/expressions.case.ad` 的 `baseline-value`。全量迁移前须枚举同类直接读者，逐项切换并复验。
 
 ## 5. 详细设计
 
@@ -71,7 +71,7 @@ total_steps: 6
 
 | ID | 对应验收 | 验证方式 |
 | --- | --- | --- |
-| V-01 | AC-01 | 试点前后以真实 TestCase 读取器对账 `(case_id, check_id, target, recipe, ignore)` 集及源码/预期摘要。8 个 Case 只变标题和作者位置，套件仍为 598 个 Case 且无重复引用。 |
+| V-01 | AC-01 | 试点前后以真实 TestCase 读取器对账 `(case_id, check_id, target, recipe, ignore)` 集及源码/预期摘要。8 个 Case 只变标题和作者位置，套件仍为 617 个 Case（起草时 598；PLAN-1137 追加 19 例）且无重复引用。 |
 | V-02 | AC-02 | 从 AV 入口实跑试点 8 例。核 5 条既有 A2R 检查的选择及基线结果，复跑其中可稳定执行的对照。通过旧 VM 读取路径验证迁移项和至少一个原预期。 |
 | V-03 | AC-03 | 全量完成后按基线逐项核选中集合、源码、预期、表项和直接读取的路径/标题；重放发生路径变化的受影响读者。在冻结提交运行实际受影响固定组。 |
 
@@ -80,10 +80,11 @@ total_steps: 6
 ## 7. 验收标准
 
 - [x] AC-01 · owner_stage=`work`。V-01 通过，编号、作者位置和 ID 解析的关系可复核。
-  - 2026-11-26：基线 36 文件 / 617 Case / 1003 检查（规范 §4 的 598 为 PLAN-1136/1137 追加前旧值，按实测基线对账）；迁移后 37 文件 / 617 Case，1003 条检查的 `(case, check)` 集与 `source_sha256`/`oracle_sha256`/`expected_exit`/`recipe`/`state` 零差异，仅 8 个 Case 的 `case_file` 变化。见 §9。
+  - 2026-11-26：基线 36 文件 / 617 Case / 1003 检查（规范 §4 的 598 是 PLAN-1137 追加前的起草值（已含 1136），按实测基线对账）；迁移后 37 文件 / 617 Case，1003 条检查的 `(case, check)` 集与 `source_sha256`/`oracle_sha256`/`expected_exit`/`recipe`/`state` 零差异，仅 8 个 Case 的 `case_file` 变化。见 §9。
 - [x] AC-02 · owner_stage=`work`。V-02 通过，真实运行和旧读取器具备试点证据。
   - 2026-11-26：AV 入口实跑 8/8 PASS（单例 2.96–5.83s，含父进程启动；每条报告 `1003 条 = PASS 1 / SKIP 178 / NOT_RUN 824`）；A2R 选择 5/5 命中且 source/oracle 与基线一致；旧 VM 读取路径 6/6 解析到新作者并保留原 oracle。A2R 实跑重放待工具准备（`a2x` release），见 §9 遗留项。
-- [ ] AC-03 · owner_stage=`work`。仅在试点通过后推进 V-03，所有共享用例得到唯一类别和有序编号，兼容读者逐项复验。（review r2 判 partial：文档侧 F-1140-R2-01/02/03 待 work 修复）
+- [x] AC-03 · owner_stage=`work`。仅在试点通过后推进 V-03，所有共享用例得到唯一类别和有序编号，兼容读者逐项复验。
+  - 2026-11-26 修复 review r2 的文档侧 findings（F-01 断链、F-02 散文误改、F-03 注释残留）后重开完成；复验结果见 §9 work 修复记录，待定向复审确认。
   - 2026-11-26：617 例全部落入 23 个编号类别并有 `NNN-slug` 标题；21 例按主断言迁移；读者逐项复验见 §9（AAC 1046 语料 8/8、AV 语料读者 27/27、A2X/A2PY 51/51、ABI 30/30、bridge 语料 2/2 等），冻结提交 AV 视图 599 PASS + 1 条隔离复跑 PASS 的环境 ERROR。
 - [ ] AC-04 · owner_stage=`review`。从实际差异和结果独立核验 AC-01～03，检查无遗漏或新增未选行，冻结规范增量。
 - [ ] AC-05 · owner_stage=`merge`。冻结验证、归档和清理完成。
@@ -96,7 +97,8 @@ total_steps: 6
   - 2026-11-26：8 个 Case 块整块移至 `language/01_controls/branches-loops.case.ad`（37 文件/617 Case），仅标题改为 `010-if-true`～`080-conditional-list-effects`；块体（标题行以外字节）SHA16 8/8 与原块相同；源作者 `catch-finally` 36 例、`expressions` 2 例，其余块字节零变化；suite 首行新增唯一引用。V-01 见 §9。
 - [x] T-03 验证试点能否推广。owner_stage=`work`。执行 V-02，按 AC-01/02 做阶段判断。
   - 2026-11-26：V-02 通过（AV 8/8、旧 VM 6/6、A2R 选择 5/5），判定试点可推广。
-- [ ] T-04 推广至全部共享语言用例。owner_stage=`work`。试点通过后按 §5 整理剩余作者，完成 V-03。（review r2 needs_fix：文档断链/误改与注释残留待修）
+- [x] T-04 推广至全部共享语言用例。owner_stage=`work`。试点通过后按 §5 整理剩余作者，完成 V-03。
+  - 2026-11-26：review r2 的 F-01～F-06 已在 `3969361d5` 修复（文档断链/误改、注释残留、SD-01 精度、计划簿记、scratch 登记）。
   - 2026-11-26：语料与读者切换提交 `0b8979352`、标题前缀读者 `12ab5eb11`、参考夹具键 `6dc0abe41`；V-03 的冻结 AV 视图、A2R 定向重放与读者重放全部记录在 §9。
 - [ ] T-05 独立复审。owner_stage=`review`。核试点、全量映射和规范候选。
 - [ ] T-06 冻结验证与归档。owner_stage=`merge`。验证有效结果，按仓规落地与清理。
@@ -169,10 +171,21 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - F-1140-R2-06（info）：`.retention/policy.json` 无 `plan-1140` scope（仓级漂移，merge 收尾补登记并整目录删除）。
 - 环境归因抽查：`semantic_conformance` 非语料测试同样失败（`text.unexpected-char '.'` + `internal.grammar`），「非本计划面」成立；「环境 vs 既有 grammar 缺陷」只能推断，不充 PASS。
 - 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 2 | from: review | to: work | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 6dc0abe41 | next: work（F-1140-R2-01..06 修复后定向复审）。
+2026-11-26 · `stage: work | plan_revision: r1 | outcome: pass（review r2 findings 修复） | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | base_commit: 45d427e0d | code_commit: 3969361d5 | task_ids: T-04 | evidence: 见下 | blockers: 无 | next_responsible_role: review`。
+
+- F-1140-R2-01 修复：`docs/specs/auto-av/language-parity.md:324` 链接改为 `language/15_generics`；docs/specs+docs/design 语料链接检查 22/22 可解析（0 broken），vm 语料交叉链接 8/8。
+- F-1140-R2-02 修复：`docs/design/55-...md:21`、`docs/design/strategy/av-autovm-language-parity.md:118` 的领域词还原为 `language/stdlib`（非路径，不改写）。
+- F-1140-R2-03 修复：`numpy_json_ref.py`、`py_libraries_1126.rs`、`plan1080/1081/1083/1095` 注释、`a2x-rust operator_methods_1136.rs` 注释、`python-1126/1129/1136` README 散文均改用新目录/`NNN-slug`；全仓旧目录扫描只剩上述两处有意保留的 `language/stdlib`。
+- F-1140-R2-04 修复：SD-01 步长句改为“默认 10；`15_generics`（110 例）整体 5；`01_controls`/`09_patterns` 预留插入号也 5”，并明确“ID 内 `_`/`.` 分词、标题用 `-`”。
+- F-1140-R2-05 修复：§4/§6/§7 的 598 归因改为“PLAN-1137 追加前（已含 1136）的起草值，实施基线 36 份/617 例”；`touched_goals` 改为 `GOAL-016: 测试语料组织与门禁基础设施（类别/标题编号规则）`。
+- F-1140-R2-06 处理：主检出 `.retention/policy.json`（gitignored 本地登记表）已加入 `D:/autostack/plan-artifacts/plan-1140/`（owner/用途/in-flight/可删除缓存），merge 收尾按 2026-10-31 裁定整目录删除并更新状态。
+- 复验：`auto-case lint` 37 文件/617 Case exit 0；`cargo check --tests -p ace-av -p ace-a2x-rust -p ace-a2x-python` exit 0（2.69s）。语料字节未变（本轮只改文档/注释），AV/A2R/AAC 既有证据继续有效，按 review 建议定向复审无需重跑全量。
+- 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 3969361d5 | next: review（定向复审）。
 ## 10. 待澄清事项
 
 全量分类的主断言归属在 T-04 编排时核定。试点通过后执行全量推广。
 - 2026-11-26 · `stage: work | plan_id: PLAN-1140 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | base_commit: 45d427e0d | code_commit: 6dc0abe41 | dependency_revisions: PLAN-1078/1096/1139 archived | task_ids: T-01,T-02,T-03,T-04 | evidence: 见上四条 work 记录与 SD-01 | blockers: 无 | next_responsible_role: review`。
 - 2026-11-26 · `stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 1 | from: drafting | to: review | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 6dc0abe41 | next: review`。
+
 
 
