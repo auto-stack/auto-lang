@@ -700,6 +700,49 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 
 **结论**：AC-04「输入在门闩释放前被呈现」有了多点证据——按节奏注入时，在途请求被扣住的整个窗口内，不联网输入在 142 ms 内呈现且不被后续事件冲掉。与上一段的区别只在注入节奏，两者并存记录，不互相替代。**保留的限定**：① 样本是每轮 1 次输入，不是 D-1134-01 关闭条件写的「每轮 ≥20 次门闩期输入」——突发灌入的形态见上一段（会 `Overloaded` 且伴随 UI 停顿），那一条没有因此达标；② 窗口外的 `WM_NULL` 超时（每轮 2–5 次）未定因，D-1134-01 仍 OPEN；③ 样本只覆盖不联网的轻输入，`SortName` 这类慢 handler 见 D-1134-05。
 
+### 2026-11-27 T-05 独立复审（第二轮，fresh 子代理，同工作树）
+
+`stage: review | review_scope: final | reviewer_identity: 独立上下文子代理（全新上下文，未参与实现；模型/会话 ID 未暴露）| plan_id: PLAN-1134 | plan_revision: 6 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | branch: plan-1134-dev | reviewed_commit: auto-lang f87204be4 / auto-ui ef852fe4（修复后 auto-ui 693627d8）| base_commit: auto-lang 7c00ee1b3（8 提交）/ auto-ui d43b4a76（25 提交）| dependency_revisions: 无外部依赖 | spec_inputs: 四个目标 spec 文件均尚无 PLAN-1134 内容（合并前预期）| next: 用户裁定下列待决项后重审 → reviewed → T-06`
+
+**验收映射**（复审方逐条给出；`pass / partial / fail`）：
+
+| AC | 证据 | 结论 |
+|---|---|---|
+| AC-01 | `.await` 正负例 4/4、`input_commits…`；挂起前写入经挂起后保留 | **partial**——「等待期间提交」两车道成立；V-01「空闲宿主被完成唤醒」**未实现、也未登记债务**（仍是每拍轮询） |
+| AC-02 | `~T` 客户端、单层、split/merged provider、record body 共 6/6 | **partial**——断言体未被逐行审读；V-02「四类端点」矩阵无成组断言 |
+| AC-03 | 台账 6/6、conflict/stale/slice/key-merge/overload/stale-resend 全过；关闭时 1 挂起 + 3 排队 → 4/4 `Closed` | **fail（子项）**——R1；包车道 `Timeout` 终态只有代码阅读、无进程内用例 |
+| AC-04 | kill 门两拓扑 2/2、name_order 2/2；真窗各腿只有计划内记录，复审方未启动夹具 | **partial**——A2Vue + Chrome、结束进程对话框未实测（D-1134-02）；`WM_NULL` 零超时未达（D-1134-01） |
+| AC-05 / AC-06 | — | fail（本轮）/ 未开始 |
+
+**新增用例耗时**（复审方实测）：`plan1134_a2vue_front` **16.97 s（超 10 s 规则）**；`a_write_committed…` 4.90 s；`periodic_http_timer…` 3.16 s（复核时一次 **9.1 s**，接近上限，需留意）；其余均 ≤ 1.7 s；语言侧 ≤ 0.45 s/例（未逐例计时，以整文件时间封顶）；`plan1134_launcher_tests`（auto-ui-tools 3 例）未构建未计时。
+
+**发现与处置**：
+
+| ID | 级别 / 类别 | 内容 | 状态 |
+|---|---|---|---|
+| R1 | major / 需求缺口（AC-03） | 先派的 `Reload` 被后派的 `Bump` 抢先执行，`Reload` 的写入覆盖 `Bump` 且结算 `Ok`，复现 3/3 | **已修并经复核关闭**（auto-ui `e0b0d279`）。根因**不是**字段合并：新 owner 的首个事件原先在 owner 线程内才入队，线程启动前 UI 派发的事件会排到它前面。改为在派发线程上、起线程之前入队（执行顺序 = 派发顺序）。永久回归 `a_root_model_write_while_parked_keeps_the_concurrent_value`；密集派发用例的期望随之改为恰 15 `Ok` + 5 `Overloaded`（上限 16 含队首在途事件）。复核：复审方原始 R2/R2b 用例 3/3 通过，转交路径（`reap_owner → spawn_owner`）保序，未见其它重排路径 |
+| R2 | test-cost | `plan1134_a2vue_front` 16.97 s | **未决**——需拆成缓存夹具编译 + 快断言，或由 owner 显式裁定并记入计划 |
+| R3 | health | 3 个新增警告（name_order 未用导入、多余 `mut`、`sys_kill_policy_reply` 可见性） | **已修并复核关闭** |
+| R4 | major（待定）/ 偶发 | 打开时 `Init` 请求偶发 20 s 未达扣留后端；配对循环 0/140 未复现，复审方草稿运行约 1/6 出现 | **未定因**——需在失败样本上给作业线程启动与 `TcpStream::connect` 加打点；若确属「请求未发出」则是产品缺陷 |
+| R5 | 观察（待定） | 同一进程内第 35 次 `load_app` 挂起（3/3），0–34 次均正常 | 未判定是否与本计划相关；nextest 每测一进程不会触发 |
+| R6 | minor / 注释 | `run_owner` 注释称「段间释放锁」，实际一轮内持锁跑完排队事件与续跑 | **已修并复核关闭**；与 D-1134-01 第二个观察一致 |
+
+**执行侧自身失误（如实记录）**：R1 的修复提交 `e0b0d279` 带一个类型比较编译错误，测试文件没编译通过；我的 8 轮循环以「Summary 里有无 failed」判绿，构建失败时没有 Summary 行，被误报成「8 轮 0 失败」。由复审方复核时抓出，`693627d8` 修正；此后以**退出码**为准重跑 8 轮（32/32，rc=0 × 8），复审方另跑 3 轮 11/11（rc=0）。教训：循环判绿必须看退出码。
+
+**扫描结果**：diff 未新增 `TODO`/`FIXME`/`#[ignore]`/`dbg!`，环境开关默认关闭，非测试源码无调试输出。但：① V-01 的「空闲宿主唤醒」既未实现也未登记；② `fd586f93`（rust-lld、裁剪调试信息、作业数上限 12）是**整仓级构建行为**搭在特性分支里，需单独计划或显式裁定；③ 包车道具名局限 1（同值写入按零变更）与 2（无 `stale`）收窄了 §5 的终态契约，却未各自登记债务；局限 3 的原表述是错的（R1）；④ §8 的 T-02/T-03/T-04 复选框未勾而正文写「已完成」，收尾时需对齐。
+
+**规范增量评估**（复审方）：SD-01 需补终态集、按键合并、分片与**包车道 owner 及其合并规则**；SD-02 需补单层 `~T` 客户端、merged/split（含进程内 kill 策略一致性）、record body；SD-03 **措辞错误**（写了「唤醒…的已验范围」，实际没有唤醒原语，且未提 owner/上限 16/`Overloaded`/包台账）；SD-04 需补 `.as(T)`、store 数值提升、`List<float>` 与最终 grammar id，且 **`.await`/`~T` 语法变更没有 SD 行**；SD-05 **目标文件可疑**（其中并没有「float/f64 模型字段不受支持」的前提句）。frontmatter：`supersedes_spec_components` 四个路径存在；`touched_goals` 的 GOAL-002/GOAL-007 存在但都不贴切，需确认或更换。
+
+**待裁定项（阻断 `reviewed`）**：
+
+1. AC-04 两条腿：A2Vue + Chrome split 客户端运行；结束进程的 UI 对话框流程——补测，还是具名延后并改写 AC-04？
+2. AC-04「每种模式 20 采样」的口径：按节奏单点（20 轮各 1 次）已达标，突发灌入不达标——按哪种口径验收？
+3. D-1134-01（`WM_NULL` 窗口外仍有超时；积压时 UI 停顿）与 D-1134-05（`SortName` 3–4 s）：合并前修，还是具名延后？
+4. R2：17 s 用例拆分，还是接受？
+5. V-01 空闲宿主唤醒：补实现，还是从验收里移出并登记债务？
+6. `fd586f93`：拆出，还是接受并登记？
+7. `touched_goals` 与 SD-03/SD-04/SD-05 的修正方向。
+
 ## 10. 待澄清事项
 
 - 审阅项为原 025 的双模式受检 AV 真窗门、等待期间的字段增量提交规则，以及 AC-04 的实窗采样口径。r2 已把提交规则写入 §5；采样口径未动。
