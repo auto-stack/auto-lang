@@ -122,7 +122,8 @@ B
     - **`x.view` 显式共享借用**：定型保留接收者车道（owned text 收窄为 view 车道）；HIR 对非文本车道沿用接收者自身的表达式（借用无运行期步骤）。实测 `let v = x.view; return v`→42、同一值两次借用 `v1 + v2`→84（重复共享借用合法）。
     - **`x.mut` 显式可变借用**：定型保留车道，HIR 同样沿用接收者表达式（排他性留给资源通道）。语料 `mut-*` 由 `type.member` 前进到下一缺口（`mut` 形参体内的字段写）。
     - **实测效果**：CL 矩阵计数不变（36 PASS / 78 FAIL / 485 named_gap / 0 adapter_error），但**借用族 20 行前进**（`legacy.14_borrow.001/002/005/006/007/008/009/010/012–015/017/018`、`av.parity.1086.{mut-reborrow,mut-resource,borrow-block,borrow-loop,return-local-view,mut-alias-rejected}`），**PASS 零回归**；`aac1050_mir` 串行仍 66/66。
-  - **本轮暴露的三个下一层缺口（均具名）**：(1) 借用族的新前沿是 `type.global`——脚本顶层 `let`（全局）作为初始化/使用一律 `type.global`（最小复现 `let x = 42` + `let v = x` + `v`），并非 `view` 特有；(2) `.view` 落在 owned text 上仍 `mir.type`（借用车道与接收槽车道不一致，需在 MIR 侧显式建视图槽）；(3) `print(bool)` 仍无文本转换（D-1142-03），`1122.*` 的多行 `print(a > b)` 因此停在 `type.argument`。`!T`（Result）的构造侧（`Ok(..)`/`Err(..)` 的 HIR 打包与 `is` 结果分支）本轮只完成定性：`err-ty` 定型已是 `Result<T,Str>`，但 HIR 缺结果标记行/打包 op，构成下一批工作。
+  - **本次续批（`ca2ddae55`）**：D-1142-06 的第一层（`collect_global_facts` 把脚本 owner 当错误）已闭——20 行从 `type.global` 前进到 `mir.base-profile`（读/初始化）与 `hir.unsupported`（赋值/尾形态），矩阵 36/78/485/0 不变、PASS 零回归。第二层（`script_tail` 不收顶层赋值 + 脚本 body 未逐条降低）与第三层（**AAC 的 MIR 完全没有 globals 面**：`base_ir/lower_base/verify_base/base_abc` 中 `grep global` 零命中，HIR 的 getter/setter/initializer def 到 MIR 无处落地）仍开，详见 KNOWN-DEBT D-1142-06。
+  - **本轮暴露的三个下一层缺口（均具名）**：(1) 借用族的新前沿是脚本全局：第一层已闭，现停在 `mir.base-profile`/`hir.unsupported`（D-1142-06 第二/三层）；(2) `.view` 落在 owned text 上仍 `mir.type`（借用车道与接收槽车道不一致，需在 MIR 侧显式建视图槽）；(3) `print(bool)` 仍无文本转换（D-1142-03），`1122.*` 的多行 `print(a > b)` 因此停在 `type.argument`。`!T`（Result）的构造侧（`Ok(..)`/`Err(..)` 的 HIR 打包与 `is` 结果分支）本轮只完成定性：`err-ty` 定型已是 `Result<T,Str>`，但 HIR 缺结果标记行/打包 op，构成下一批工作。
 - [ ] T-06 补闭包与泛型分派
   - owner_stage: work。前置 T-01。落捕获、间接调用、模板形参、实例化与约束反控。V-04。
 - [ ] T-07 补编译期边界及组合

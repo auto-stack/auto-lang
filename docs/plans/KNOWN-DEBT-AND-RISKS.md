@@ -5431,12 +5431,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
 
-## D-1142-06 — 脚本顶层 `let`/`var`（全局）在初始化与使用时一律 `type.global`（OPEN，2026-11-26 PLAN-1142 work）
+## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
 
-- **现象**：最小复现 `let x = 42` + `let v = x` + `v`（entry-mode program 的顶层语句）以 `ERROR type.global` 拒绝；`var a = 1` + `a + 2` 以 `hir.unsupported` 拒绝。`collect_global_facts`（`aac/semantics/initializers.at`）要求每个全局使用行的车道等于其声明车道，而脚本顶层语句的标识符行在定型阶段没有拿到车道。
-- **影响**：语料 `legacy.03_variables.*`、`legacy.14_borrow.*`（借用族在 `view` 放行后的新前沿）、`av.parity.1083.script-tail-is-value`、`legacy.14_borrow.004/011/016`（move）等十余行停在 `type.global`；这是脚本/程序两种入口形状的共同缺口，不是单一语法所致。
+- **第一层（已闭 `ca2ddae55`）**：`collect_global_facts` 把脚本顶层全局使用的 owner（合成 script def，不是声明行）当作错误，任何脚本全局访问都以 `type.global` 拒绝。该检查只服务 facts 报告，真正的守卫是其后的车道一致比较；放行 owner 缺失后，20 行从 `type.global` 前进到下一层，矩阵 36/78/485/0 不变、PASS 零回归。
+- **第二层（OPEN）脚本语句尾部**：`script_tail`（`aac/hir/core_hir.at`）只接受「全局声明 + 一个末尾表达式」，顶层赋值语句直接 `hir.unsupported`（`var a = 1` + `a = 2` + `a`、`legacy.03_variables.008_simple_block`、`legacy.14_borrow.001/004/011/016` 等）。此外脚本顶层语句的表达式 `owner` 只在尾表达式上被设为 script（`lower_expressions` 第 940 行），其余顶层语句即使放行也不会被降低——脚本需要一个自己的 body block 逐条降低（全局声明由 initializer def 承担，赋值走 global write）。
+- **第三层（OPEN）MIR 全局面不存在**：`aac/mir/{base_ir,lower_base,verify_base,base_abc}.at` 完全没有 `global` 相关代码（`grep -n global` 零命中）。HIR 侧已把全局建模为 getter/setter intrinsic + initializer def（`core_globals.at`），但 MIR 不会把它们变成 `GlobalGet`/`GlobalSet`，也不产出 av-core `MirModule.globals`/`init`，因此任何脚本全局读写都在 `lower_base` 的 profile 白名单处报 `mir.base-profile`（最小复现 `let x = 42` + `x`）。av-core 的 MIR/ABC 本身支持 globals，缺口纯在 AAC 的 MIR 生产侧。
+- **影响**：`legacy.03_variables.*`（5）、`legacy.14_borrow.*`（借用族 20 行新前沿）、`av.parity.1083.script-tail-is-value`、`av.parity.1085.script-import`、`legacy.07_objects.*` 与 `legacy.15_nested_mutation.*`（还需对象字面量）等数十行全部卡在这两层之后。
 - **owner**：PLAN-1142 T-04/T-05（脚本入口与全局初始化）。
-- **关闭条件**：脚本顶层 `let`/`var` 的声明与使用车道一致并有真实 PE 正例；`collect_global_facts` 的车道比较有负控（类型不符仍拒绝）。
+- **关闭条件**：脚本顶层赋值被 `script_tail` 接受并随脚本 body 降低；MIR 产出 globals 表与 `GlobalGet`/`GlobalSet`（含可变性验证）；`let x = 42` + `x` 与 `var a = 1` + `a = 2` + `a` 有真实 PE 正例，且未标注全局的类型不符仍有负控。
 
 ## D-1142-07 — `.view` 落在 owned text 上产生 `mir.type`（OPEN，2026-11-26 PLAN-1142 work）
 
