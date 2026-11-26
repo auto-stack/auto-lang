@@ -140,3 +140,17 @@ fn p120_bare_hyphenated_tags_project_as_elements() {
     tags(&node.view.tree, &mut found);
     assert_eq!(found, ["col", "menubar-separator", "menubar-item", "menubar-separator"]);
 }
+/// PLAN-120（V-06 第三反例）：`toolbar` 引用未声明过的 action id 必须在**源位置**
+/// 具名拒绝——此前只在渲染面上屏 `ace.actions: unknown action …`。
+#[test]
+fn p120_actions_reject_an_unknown_toolbar_action_at_its_source_position() {
+    let src = app(ACTIONS).replace("item (action: \"file.save\")", "item (action: \"file.nope\")");
+    let diagnostics = compile(&src).expect_err("unknown toolbar action must be rejected");
+    let diagnostic = diagnostics
+        .iter()
+        .find(|d| d.code == "source.age.action-toolbar")
+        .unwrap_or_else(|| panic!("named rejection, got {diagnostics:?}"));
+    assert!(diagnostic.message.contains("file.nope"), "{:?}", diagnostic.message);
+    let at = diagnostic.span.start;
+    assert_eq!(&src[at..at + "file.nope".len()], "file.nope", "the span points at the id");
+}

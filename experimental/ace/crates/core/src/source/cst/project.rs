@@ -8139,6 +8139,50 @@ impl<'a> Engine<'a> {
                     _ => i += 1,
                 }
             }
+            // PLAN-120（V-06 第三反例）：`toolbar` 项只能引用本 `actions` 成员
+            // 声明过的 id——未知 id 在源位置具名拒绝（此前只在渲染面上屏）。
+            if let Some(block) = text.find("toolbar {") {
+                let from = block + "toolbar {".len();
+                let (mut j, mut depth, mut in_string) = (from, 1usize, false);
+                while j < bytes.len() && depth > 0 {
+                    match bytes[j] {
+                        b'"' => in_string = !in_string,
+                        b'{' if !in_string => depth += 1,
+                        b'}' if !in_string => depth -= 1,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                let end = if depth == 0 { j - 1 } else { text.len() };
+                let mut k = from;
+                while k < end {
+                    let Some(found) = text[k..end].find("action:") else { break };
+                    let at = k + found + "action:".len();
+                    let rest = &text[at..end];
+                    let trimmed = rest.trim_start();
+                    if let Some(quoted) = trimmed.strip_prefix('"') {
+                        if let Some(close) = quoted.find('"') {
+                            let id = &quoted[..close];
+                            if !seen.iter().any(|(name, _)| name == id) {
+                                let value_at = at + (rest.len() - trimmed.len()) + 1;
+                                let message =
+                                    format!("toolbar item references unknown action `{id}`");
+                                self.cx.reject(position(value_at), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-toolbar",
+                                        message.clone(),
+                                        position(value_at),
+                                    )
+                                });
+                            }
+                            k = at + (rest.len() - trimmed.len()) + 1 + close + 1;
+                            continue;
+                        }
+                    }
+                    k = at;
+                }
+            }
         }
     }
 
