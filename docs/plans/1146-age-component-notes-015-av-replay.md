@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1146
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: AGE 组件面 015-notes 原样 AV 回放补证
 author: []
 created_at: 2026-11-26
@@ -99,3 +99,6 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 - 墙②的仓归属：`ace_back_api` 的签名门在 auto-ui。本计划动 auto-ui 最小面，还是整面交 AutoUI U 组后继计划，T-01 后请用户定。
 - 墙③的边界：`store.<Msg>(args)` 已由 105 内联；`.Init` 里这类调用是否同一机制可直接覆盖，T-01 核实后再定是否需要新语义。
+
+
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass（用户确认计划并授权开工到 T-05；墙②由本计划在 auto-ui 侧做最小改动）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down} | branch: plan-1146-dev×2 | base: auto-lang `19de9ab7b` / auto-ui `1e004fc3` | next: T-01
