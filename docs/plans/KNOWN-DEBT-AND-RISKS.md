@@ -5497,7 +5497,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（借用与文本视图）。
 - **关闭条件**：owned text 的 `.view` 产出可用 `StrView` 绑定（`len`/切片/比较可读），并有借用结束后仍可使用源值的正例与越界使用的反控。
 
-## D-1142-08 — `is` 的聚合臂节点家族（`agg-is-stmt`/`agg-match-arm`）：Result 已闭、option 与脚本顶层仍开（PARTIAL，2026-11-27 PLAN-1142 work）
+## D-1142-08 — `is` 的聚合臂节点家族（`agg-is-stmt`/`agg-match-arm`）：Result 与 option 已闭、脚本顶层与 `.?` 仍开（PARTIAL，2026-11-27 PLAN-1142 work）
 
 - **根因（实测）**：`experimental/ace/grammars/auto-source.at` 为 `is` 声明了**两套**规则，且两套都进入 `aac` profile 的规范语法数据（`aac/syntax/syntax_grammar_data.at` 的 `aac_parts` 解出 `is-stmt` 3 次、`agg-is-stmt` 1 次、`match-arm` 2 次、`agg-match-arm` 1 次、`agg-arm-rhs` 1 次）：
   - `is-stmt` + `match-arm` + `block(field: "body")`——块臂；
@@ -5506,12 +5506,12 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **已闭（Result 面，2026-11-27 `bdd581b3f`）**：`lower_blocks` 放行 `agg-is-stmt`，`lower_result_match` 同时解析两种臂形状（`pattern`/`body` 与 `agg-arm-pat`/`agg-arm-rhs`），scrutinee 经 `scrutinee_row` 取带 use 事实的行；表达式臂降为丢弃效果语句、`return` 臂降为带 `return_exit` 的单语句块。真实 PE：`Ok(n) -> return n` → exit 5，`Ok(n) -> print(n)`/`Err(e) -> print("zero!")` → stdout `zero!
 `；矩阵 47→48 PASS（+`av.parity.1083.result-fn-str-error`），PASS 零回归。
 - **仍开（同族三处，均实测）**：
-  1. **option 的聚合臂**：`is r { Some(n) -> print(n); None -> print("none") }` 仍 `hir.shape`——`lower_option_match` 只接受 `match-arm` + 块臂，未做与 Result 同等的两形状解析（探针 `resO`）。
+  1. ~~option 的聚合臂~~ **已闭（2026-11-27 `40445dafa`）**：`lower_option_match` 两形状解析；真实 PE `None` 腿 → `none\n`、`Some(10)` 腿 → exit 10。
   2. **脚本顶层 `is`**：`let r = pick(0)` + 顶层 `is r { .. }` 在定型阶段即 `type.unresolved`（探针 `resS2` 报 `0 75..81`），未进 HIR——脚本语句的定型路径与函数体不同。
   3. **`.?` 传播**：`legacy.16_option_result.007/008/009/010/011/012/020` 的主阻塞，未实现（`type.unresolved`）。
 - **影响**：`legacy.16_option_result.020_result_propagate`（脚本级 + `.?` + 单语句臂三者叠加）与 `legacy.04_control_flow.008/009`（或模式 + 单语句臂）仍不 PASS。
 - **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
-- **关闭条件**：option 的两种臂形状在真实 PE 上分别取到载荷/无载荷臂；脚本顶层 `is` 通过定型并产出真实 PE；`.?` 传播在函数与脚本两种位置各有正例与错误腿。
+- **关闭条件**：脚本顶层 `is` 通过定型并产出真实 PE；`.?` 传播在函数与脚本两种位置各有正例与错误腿。
 
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
