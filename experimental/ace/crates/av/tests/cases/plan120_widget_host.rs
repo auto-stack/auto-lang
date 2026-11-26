@@ -45,6 +45,8 @@ struct EditorState {
     history: Vec<String>,
     selected: usize,
     folds: i32,
+    /// 只认 `t1`：其余键的读写都具名失败（041 的"失败保旧"靠这个区别）。
+    strict: bool,
 }
 
 #[derive(Clone, Default)]
@@ -59,11 +61,21 @@ impl FakeWidgetHost {
 }
 
 impl WidgetHostProvider for FakeWidgetHost {
-    fn editor_text(&mut self, _key: &str) -> Result<String, HostError> {
+    fn editor_text(&mut self, key: &str) -> Result<String, HostError> {
+        if self.state.lock().unwrap().strict && key != "t1" {
+            return Err(HostError::Io(format!(
+                "code_editor_text: no editor registered for key {key:?}"
+            )));
+        }
         Ok(self.text())
     }
-    fn editor_set_text(&mut self, _key: &str, text: &str) -> Result<bool, HostError> {
+    fn editor_set_text(&mut self, key: &str, text: &str) -> Result<bool, HostError> {
         let mut state = self.state.lock().unwrap();
+        if state.strict && key != "t1" {
+            return Err(HostError::Io(format!(
+                "code_editor_set_text: no editor registered for key {key:?}"
+            )));
+        }
         let previous = state.text.clone();
         state.history.push(previous);
         state.text = text.to_string();
@@ -209,4 +221,50 @@ fn p120_widget_host_builtins_fail_closed_without_a_provider() {
         error.contains("no host provider attached"),
         "the rejection must name the missing channel, got: {error}"
     );
+}
+/// 具名拒绝的反面：宿主只认识 `t1`，`missing` 的读写都必须**具名**失败，不能
+/// 静默返回空串或 false（041 的 `.WriteActive` 正是靠这个区别来"失败保旧"）。
+const UNKNOWN_KEY_SRC: &str = "widget Editor2 {
+    model { text str = \"\" }
+    msg { Read, Write }
+    view {
+        col {
+            button (text: \"Go\") { onclick: .Read }
+        }
+    }
+    on {
+        .Read -> {
+            .text = code_editor_text(\"missing\")
+        }
+        .Write -> {
+            var wrote bool = code_editor_set_text(\"missing\", \"x\")
+            .text = \"done\"
+        }
+    }
+}
+";
+
+
+
+#[test]
+fn p120_unknown_editor_key_is_a_named_host_failure() {
+    let program = ComponentEventSessionProgram::compile(
+        UNKNOWN_KEY_SRC,
+        "plan120.widget.host.unknown",
+        LegacyWidgetAlias::Accept,
+    )
+    .expect("the fixture compiles");
+    let mut session = program.open_session(&[]).expect("open_session");
+    let host = FakeWidgetHost::default();
+    host.state.lock().unwrap().strict = true;
+    session.set_widget_host_provider(Arc::new(Mutex::new(host)));
+    for message in ["Read", "Write"] {
+        let error = session
+            .dispatch(message, &[])
+            .expect_err("an unknown editor key must fail");
+        assert!(
+            error.contains("no editor registered for key") && error.contains("missing"),
+            "{message} must name the missing editor, got: {error}"
+        );
+    }
 }
