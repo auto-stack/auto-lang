@@ -1021,8 +1021,23 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 > ⇒ `coordinates` 挂着"元素 Dyn"的静态类型却装着未装箱的 f32 ⇒ 视图 `f"${.coordinates[0]}"`
 > 发 `DYN_TAKE(Str)` 收到裸 f32 ⇒ admission violation。**不是**本计划的提升面（该假设已否证并回退）。
 > 待办二选一：①让"List<F32> → 元素 Dyn 的列表"逐元素 `DYN_PACK`（在 `14785` 那个早退分支上补 Dyn 目标）；
-> ②让裸 `List` 的元素推断跟随来源列表（保持 `List<F32>`，视图就不再发 dyn-take）。两者都要先确认
-> master 在该源上的期望（test 名写的是 "record values seed an f32 list"，倾向 ②）。面包屑已撤，工作树 clean。
+> ②让裸 `List` 的元素推断跟随来源列表（保持 `List<F32>`，视图就不再发 dyn-take）。面包屑已撤，工作树 clean。
+>
+> **同日续三（方向定 ②，但结论是它不是折中范围内的改动）**：
+> - **② 不能落在 auto-ui 的 prep 上**：`normalize_store_model`/`infer_element_type` 的文本推断只认 push 点与
+>   列表字面量（`element_exprs`），这条源的元素是 `row[field]`（动态键），文本上推不出 f32；把
+>   `.{field} = <ident>` 也纳入推断也推不出（`row[field]` 在文本上是 Dyn）。
+> - **② 也不能用"逐元素 DYN_PACK"（①）替代**：装箱后视图的 `DYN_TAKE(Str)` 会变成
+>   `DynTypeMismatch` trap——视图之所以要 Str，正因为它认为元素是动态文本；只有把**字段的元素类型**
+>   变成 F32 才能让视图直接格式化浮点。
+> - **② 的真正落点是 AGE 的元素类型推断**：`v.coerce_assigned_list`（`resolve.rs:14771-14792`）在
+>   `want = List(Dyn)`、`value = List(T)` 时需要把**目标字段**的类型特化到 `List(T)`，而该函数只拿到
+>   一个 interned 的 `want` id、拿不到字段身份；且特化会连带改变该字段既有 push 位与视图读位的类型
+>   （`var coordinates List = []` 的初值、后续 push 的接受面）。这是**语言元素推断的语义变更**，
+>   属 auto-lang 推断 owner（PLAN-1146/120 面），不是本计划折中该顺手改的东西。
+> - **因此 #4 保持 OPEN**，并作为交接口径：owner 在 `coerce_assigned_list` 上做"裸 `List` 字段按首次
+>   整表赋值特化元素类型"，同时加一条负控（把 `List<str>` 赋给裸 `List` 仍成立），再用本用例
+>   （`plan114_widget_packages::p107_chart_builder…`）验收。
 
 > **同日续（#4 的假设已被否证）**：试过把 `numeric_promote_spans` 改成「legacy widget 跨度 ∪ 调用方增量」（原来的 `numeric_promote.or(legacy_widgets)` 在调用方给 `Some` 时会整段丢掉 widget 跨度），**`p107_chart_builder` 仍报同一条 `dyn-take operand holds f32`**，改动已回退。即 #4 不是提升面派生的问题，需在 AV 的 dyn-take 处加面包屑（`row[field]` → `selected` 的元素类型 → 视图 f-string 的取词）定位。
 
