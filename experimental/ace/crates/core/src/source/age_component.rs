@@ -5248,17 +5248,6 @@ pub(crate) fn rename_expr_with_params(
         // = model 字段引用——与裸 Var 同一重命名通道；PLAN-981 PARAMS-B：
         // `.field` **不**走形参遮蔽（形参只遮蔽裸标识符）。
         ExprKind::Field { base, name } if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self") => {
-            // PLAN-110：`.x` 形态的 `x` 也可能是**局部绑定**（循环变量/形参），
-            // 与裸名同一条遮蔽规则——017 的视图循环里作者写 `.c.id`。
-            if let Some((_, local, _)) = param_locals.iter().rev().find(|(p, _, _)| *p == name.name) {
-                return Ok(Expr {
-                    span: expr.span,
-                    kind: ExprKind::Var(Ident {
-                        name: local.clone(),
-                        span: name.span,
-                    }),
-                });
-            }
             match fields.iter().find(|f| f.name == name.name) {
                 Some(f) => match binding {
                     FieldBinding::Local(inst) | FieldBinding::WidgetLocal { inst, .. } => Expr {
@@ -5292,6 +5281,17 @@ pub(crate) fn rename_expr_with_params(
                 },
                 None => binding.computed_read(name, expr.span)
                     .or_else(|| binding.widget_input(name, expr.span))
+                    .or_else(|| {
+                        // PLAN-110：仅当 `.x` 不是 model/computed/input 字段时才查视图循环/局部绑定
+                        // （保持 PLAN-981 PARAMS-B：`.field` 不被同名 `var` 局部遮蔽；支持 017 视图循环 `.c.id`）。
+                        param_locals.iter().rev().find(|(p, _, _)| *p == name.name).map(|(_, local, _)| Expr {
+                            span: expr.span,
+                            kind: ExprKind::Var(Ident {
+                                name: local.clone(),
+                                span: name.span,
+                            }),
+                        })
+                    })
                     .unwrap_or_else(|| expr.clone()),
             }
         }
