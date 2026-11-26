@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1141
-status: execution_done
+status: executing
 feature_name: AAC CL 语料入口、Oracle 与逐项复跑
 author: [Codex]
 created_at: 2026-11-26
 updated_at: 2026-11-26
 plan_revision: 2
-current_step: 4
+current_step: 0
 total_steps: 6
 depends_on: [PLAN-1054, PLAN-1140]
 supersedes_spec_components: [docs/specs/auto-test-case/aac-language-parity.md]
@@ -78,16 +78,16 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 实施开始时在可用任务面板登记下列任务 ID。
 
-- [x] T-01 冻结当前清单与行归属
+- [ ] T-01 冻结当前清单与行归属
   - owner_stage: work。运行当前 Gen1 清单重放，保留历史 551 项对账和现行逐行快照。对照 1068 T-11–T-17 分派实际首个失败环节，交 [1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 按批实现，保留 1068 已认领的条目。 对应 V-01。
   - ✅ 2026-11-26：现行套件 `language.suite.ad`（37 文件/617 例/617 AV 检查，suite SHA-256 `78c26d5e…`）逐行快照 617 行；与历史 551 对账见 §9：1054 归档终态 551 = 31 PASS/248 FAIL/106 ERROR/128 adapter_error/32 unsupported_entry/5 unsupported_av_options/1 no_paired；保留的最近语料 `1107ce03e`（33 文件/585 例，suite SHA-256 `8208c209…`）同入口 585 行（24/261/107/130/57/5/1）。现行 585/585 历史 Case 按 ID 与源码字节全保留、0 改名；新增 32 例（1136 的 11 ops + 2 py.operators，1137 的 19 py.reflected），17 条 1137 适用性 held 行 + 1 条无配对行为现行排除，required = 599。逐行首个失败环节与 owner 由 T-04 收据承载。
-- [x] T-02 接入观测契约
+- [ ] T-02 接入观测契约
   - owner_stage: work。前置 T-01。覆盖 channel/result/artifacts/trace/nodes 及原有诊断/流。验证真实进程、工件和阶段观测，补缺失通道及内容篡改负控。 对应 V-02。
   - ✅ 2026-11-26：worker 新增 `observe` 请求面与 `channel`（解码 ABC 入口签名 + 真实 PE 退出码）、`result`、`artifacts`、`trace`、`nodes` 观测；未请求面出现、请求面缺失、通道/结果/工件/trace/nodes 内容篡改、替换 worker、unit 与 int 0 区分均有负控（`test_cases::ac_gen1` 22 例）。真实观测：32 条 run PASS 均带 `channel=value` 与 PE/ABC 身份，2 条诊断 PASS 带阶段/码；缺失生产面声明 `observable:false` 并记具名缺口，不臆造值。unit/文本/对象结果当前无真实运行行（见 §10）。
-- [x] T-03 补入口与选项映射
+- [ ] T-03 补入口与选项映射
   - owner_stage: work。前置 T-02。逐项处理 32/5/1 个历史接入问题在现行清单中的对应情况。按 contract 校验生成工具包和运行上下文，核缺 fixture、错调用方式、错选项的拒绝。 对应 V-03。
   - ✅ 2026-11-26：历史 32 unsupported_entry 现为 0 预拒绝——`AutoScript`（`.as`）按其真实字节进 AAC 前端（旧 71 行全部进入编译，失败具名为 `bind.*`/`instance.*` 缺口）；历史 5 unsupported_av_options 与现行 `foreign`/`error-kind`/`error-span`/`session`/`product-from`/`entry-unit` 逐项映射为具名选项缺口，不再静默通过。新增 worker 请求准入控制（畸形行、相对路径、未知/重复观测面、入口非首、`..`、重复源、越根路径）与缺 fixture/解析失败 → 不可信 adapter_error（收据拒绝）核对。
-- [x] T-04 交付重放报告
+- [ ] T-04 交付重放报告
   - owner_stage: work。前置 T-03。串行复跑现行 Gen1 矩阵，逐行记录适配进展、首个缺口与 owner，交 `PLAN-1143` 收据格式及划界。 对应 V-04。
   - ✅ 2026-11-26：`gen1_cl_matrix_replay` 现输出 `aac-cl-receipt/1`（`gen1-cl-receipt.json`）+ 逐行 JSONL；fail-closed 校验分母、重复行、闭集状态、PASS 源/预期/观测身份、缺口 owner。冻结修订 r6：617 行 = 599 required + 17 declared_skip + 1 no_pair，34 PASS / 78 FAIL / 487 named_gap / 0 adapter_error，receipt 校验通过。1143 收据格式与划界见 §9。
 - [ ] T-05 独立复审
@@ -135,9 +135,14 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 
 - 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r2 | round: 1 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: ff5a4c90e | next: review
 
+- 2026-11-26 · stage: review | review_scope: final | reviewer_identity: 独立复审子代理 reviewer（新上下文，未参与实现；限制：未重建 Gen1 工具制备，复用 gen1-prep2 并按 blake3 逐文件复核；CL 矩阵独立复跑 1 次，未重建 1054 已删的 551 逐行清单）| plan_id: PLAN-1141 | plan_revision: r2 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1141/auto-lang | branch: plan-1141-dev | reviewed_commit: ff5a4c90e | base_commit: f20b108bf | dependency_revisions: PLAN-1054 archived（r10：551=31/248/106/128/32/5/1；r9@1107ce03e 585=24/261/107/130/57/5/1）、PLAN-1140 archived（语料两级编号）、PLAN-1142/1143 drafting；Gen1 prep2 tools.manifest blake3 65f385e7…、compile.manifest f2c5db88…、driver.manifest 3362855c…、gen1-worker 8d577235…、ace-aac-bridge 827d6592…、aac1053-compile d0bc7dd2… | spec_inputs: docs/specs/auto-test-case/aac-language-parity.md @ ff5a4c90e（+67/−20，SD-01）；参考 docs/specs/auto-ac/aac-certification.md、aac-complete-semantics.md、docs/plans/KNOWN-DEBT-AND-RISKS.md（D-1109-ABI-C-RUNTIME-PIN）| acceptance_results: AC-01 partial（617 行/599 分母/585 身份对账/32 新增/全 required 行 expect 与 owner 可复核；T-01 的 1068 保留项延后=F-02）/ AC-02 pass（现行矩阵 0 adapter_error；487 named_gap + 78 FAIL 全 owner=PLAN-1142；观测契约与负控为真实变异；潜在 option 面空洞 F-01）/ AC-03 fail（新增编译告警 F-01；规范措辞 F-03；收据字段命名 F-04）/ AC-04 pending(merge) | pending_closeout_gates: F-01 消告警并落实 refusal 路径的 option 面语义+单测；F-02 补 1068↔行 owner 对账或以 r3 明确记录延后与 owner；F-03 规范 §3 措辞；F-04 receipt 身份字段算法命名；F-05 记录 1143 的 PE 归一化消费边界；修后重跑模块 22 例 + `case-aac-gen1-language-parity ace-aac-gen1 ace-adapters` 并集并回 review | findings: F-1141-R1-01（中）`judge_refusal_row` 的 `option_gap` 未使用→新增 `ac_gen1.rs:1229 unused variable` 告警；refusal/PASS 路径不消费选项面，error-oracle 行未来可在选项面未观测时 PASS（现行 617 行无此类 PASS，潜在空洞）；F-1141-R1-02（中低）T-01 的「1068 T-11–T-17 保留/分派」被延后到 1142 T-01，收据无 1068 归属（565 非 PASS 行 owner 全为 PLAN-1142）；F-1141-R1-03（低）规范 §3 把 result/artifacts/trace/nodes 写成「已交付的面」，实际恒 `observable:false`（§4 又正确声明无生产者）；F-1141-R1-04（低）receipt `tool_identity.*_sha256` 实际存 blake3（helper `manifest_sha256` 返回 blake3），1143 消费有算法歧义；F-1141-R1-05（info）`evidence.executable_blake3` 每次重链不同，冻结 receipt 哈希不可跨跑复现，1143 须按 `normalize_pe_for_determinism` 判 PE 确定性 | evidence: 复审独立重跑 `cargo test -p auto-lang-core --lib test_cases::ac_gen1`（exit 0，22 passed/1 ignored，新告警见 F-01）与 `gen1_cl_matrix_replay`（exit 0，617 行/599 分母/34 PASS/78 FAIL/487 named_gap/17 skip/1 no_pair/0 adapter_error，wall 171.54 s）；重算 receipt SHA-256 `7d9ab6cf…`（509,946 B）、rows `8a1c8fd1…`（420,861 B）与冻结一致；独立重跑 receipt 仅 32 条 `executable_blake3` 不同（F-05）；`cargo check -p ace-aac-gen1-conformance --all-targets` exit 0、被改 ACE 文件 0 告警；四个被改 Rust 文件 rustfmt --check exit 0；固定组复用：`case-aac-gen1-language-parity` 29/29（gen1 28/28）、`ace-aac-gen1` 20/20、`ace-adapters` 116/117（唯一红为 D-1109 既有基线），并集 48.08 s | 时序：ac_gen1 模块 22 例 build 2.03 s + run 0.02 s；新用例 `gen1_worker_request_admission_refuses_wrong_invocations` 0.864 s（≤10 s）；手工 CL 重放为 `#[ignore]` 计量入口非日常；日常车道用 pinned_worker 不隐式构建 | next: work（修 F-01..F-04，F-05 记录；修后回 review）
+
+- 2026-11-26 stage: goal | plan_id: PLAN-1141 | plan_revision: r2 | round: 2 | from: review | to: work | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1141/auto-lang | commit: ff5a4c90e | next: work
+
 
 ## 10. 待澄清事项
 
 - 现行 unit/文本/对象结果通道无真实运行行：unit 入口在现行 AAC 前端即 `hir.unsupported`/`bind.unresolved`（如 `fn main() {}`、`print`），文本/对象程序结果无原生载荷。adapter 的 unit/结果判定由篡改负控覆盖，待 1142 落地相应生产后由真实行验收；在此之前按具名缺口记账，不充 PASS。
 - 历史 551 逐行清单不可重建（T-01 证据限制）；1143 若需逐行来源绑定，以现行 599 required receipt 与 `1107ce03e` 的 Case 身份映射为受审分母。
-- 1068 已认领的 T-11–T-17 与本清单 487 个具名缺口的逐项对应，由 1142 T-01 对账时按 gap_code/首个失败阶段核定，1141 不代其认领范围。
+- 1068 已认领的 T-11–T-17 与本清单 487 个具名缺口的逐项对应，由 1142 T-01 对账时按 gap_code/首个失败阶段核定，1141 不代其认领范围。复审 F-1141-R1-02 要求把该延后写成可审计的交付：r3 修订 T-01 的完成谓词（1141 交逐行 phase/code/owner 台账 + 明确 1068 保留项由 1142 T-01 以该台账对账），并保留 AC-01 不变。
+- 1143 消费 1141 收据时，`evidence.executable_blake3` 只是单次重链工件身份，跨跑不稳定（复审 F-1141-R1-05 实测：同提交同 prep 重放，仅 32 条 run 行的该字段不同，其余字段与状态计数逐字节一致）。PE 确定性必须按 `normalize_pe_for_determinism` 判定，禁止把该字段当跨跑同一性。
