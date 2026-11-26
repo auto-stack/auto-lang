@@ -1,3 +1,8 @@
+use app.paged.paged_get
+use app.paged.paged_push
+use app.paged.paged_len
+use app.paged.paged_set
+use app.paged.paged_new
 use app.binding.bind_budget
 use app.binding.take_step
 use app.semantic_tree.span_text
@@ -17,7 +22,7 @@ use std.conv.from_int
 pub fn literal_range() int { return -28 }
 pub fn literal_syntax() int { return -29 }
 
-fn radix_digit(c int, radix int) int {
+pub fn radix_digit(c int, radix int) int {
     var value = -1
     if (c >= 48 && c <= 57) { value = c - 48 }
     if (c >= 65 && c <= 70) { value = c - 65 + 10 }
@@ -59,7 +64,7 @@ fn magnitude_limit(type_id int, negative bool) u64 {
 // MAX plus half its last place: 2^128 - 2^103 or 2^1024 - 2^970.
 // Both thresholds are whole numbers, so comparing just the integral
 // decimal digits also handles an arbitrary number of fractional digits.
-fn float_range(src List<int>, start int, end int, significant int, lanes int, fuel List<int>, deadline i64) int {
+fn float_range(src List<List<int>>, start int, end int, significant int, lanes int, fuel List<int>, deadline i64) int {
     var width = 39
     if (lanes == f64_type()) { width = 309 }
     if (significant < width) { return lanes }
@@ -73,7 +78,7 @@ fn float_range(src List<int>, start int, end int, significant int, lanes int, fu
     var digit = 0
     for (at < end) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let value = src.get(at)
+        let value = paged_get(src, at)
         if (value != 95) {
             let limit = border.get(digit)
             if (value < limit) { return lanes }
@@ -87,11 +92,11 @@ fn float_range(src List<int>, start int, end int, significant int, lanes int, fu
 
 // Recognize the numeric body before interpreting the suffix. In hexadecimal,
 // letters a..f belong to the magnitude, including trailing "f32"/"f64".
-fn inspect_literal(src List<int>, start int, end int, negative bool, payload bool, scalar List<int>, fuel List<int>, deadline i64) int {
+fn inspect_literal(src List<List<int>>, start int, end int, negative bool, payload bool, scalar List<List<int>>, fuel List<int>, deadline i64) int {
     var radix = 10
     var digits_start = start
-    if (end - start >= 2 && src.get(start) == 48) {
-        let prefix = src.get(start + 1)
+    if (end - start >= 2 && paged_get(src, start) == 48) {
+        let prefix = paged_get(src, start + 1)
         if (prefix == 120) { radix = 16 }
         if (prefix == 98) { radix = 2 }
         if (radix != 10) { digits_start = start + 2 }
@@ -104,7 +109,7 @@ fn inspect_literal(src List<int>, start int, end int, negative bool, payload boo
     var decimal_point = -1
     for (offset < end) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let byte_value = src.get(offset)
+        let byte_value = paged_get(src, offset)
         if (byte_value == 46) {
             dots = dots + 1
             decimal_point = offset
@@ -146,7 +151,7 @@ fn inspect_literal(src List<int>, start int, end int, negative bool, payload boo
     var node = digits_start
     for (node < offset) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let byte_value = src.get(node)
+        let byte_value = paged_get(src, node)
         if (byte_value != 95) {
             let digit = radix_digit(byte_value, radix)
             let unsigned = digit.to(u64)
@@ -155,32 +160,32 @@ fn inspect_literal(src List<int>, start int, end int, negative bool, payload boo
         }
         node = node + 1
     }
-    if (scalar.len() > 0) {
+    if (paged_len(scalar) > 0) {
         append_magnitude(scalar, magnitude)
     }
     return type_id
 }
 
-pub fn negative_source_literal(src List<int>, ast List<int>, token int) bool {
+pub fn negative_source_literal(src List<List<int>>, ast List<List<int>>, token int) bool {
     let enclosing = parent(ast, token)
     if (enclosing < 0) { return false }
     let at = start_of(ast, enclosing)
-    return at < start_of(ast, token) && src.get(at) == 45
+    return at < start_of(ast, token) && paged_get(src, at) == 45
 }
 
-pub fn numeric_literal_type(src List<int>, start int, end int, negative bool, fuel List<int>, deadline i64) int {
-    var scalar = List<int>.new()
+pub fn numeric_literal_type(src List<List<int>>, start int, end int, negative bool, fuel List<int>, deadline i64) int {
+    var scalar = paged_new()
     return inspect_literal(src, start, end, negative, false, scalar, fuel, deadline)
 }
 
-pub fn decode_i32_literal(src List<int>, start int, end int, negative bool, out List<int>, fuel List<int>, deadline i64) int {
-    var magnitude = List<int>.new()
-    magnitude.push(0)
+pub fn decode_i32_literal(src List<List<int>>, start int, end int, negative bool, out List<List<int>>, fuel List<int>, deadline i64) int {
+    var magnitude = paged_new()
+    paged_push(magnitude, 0)
     let lane = inspect_literal(src, start, end, negative, false, magnitude, fuel, deadline)
     if (lane == integer_type()) {
         var exact = magnitude_at(magnitude, 1).to(i64)
         if (negative) { exact = 0i64 - exact }
-        out.set(0, exact.to(int))
+        paged_set(out, 0, exact.to(int))
     }
     return lane
 }
@@ -209,50 +214,50 @@ pub fn exact_scalar_type(word Str) int {
 
 pub fn exact_literal_stride() int { return 6 }
 
-fn append_magnitude(words List<int>, magnitude u64) int {
+fn append_magnitude(words List<List<int>>, magnitude u64) int {
     var word = magnitude
     var slot = 0
     for (slot < 4) {
         let limb = (word % 65536u64).to(u32)
-        words.push(limb.to(int))
+        paged_push(words, limb.to(int))
         word = word / 65536u64
         slot = slot + 1
     }
     return 0
 }
 
-fn magnitude_at(words List<int>, offset int) u64 {
+fn magnitude_at(words List<List<int>>, offset int) u64 {
     var value = 0u64
     var at = offset + 3
     for (at >= offset) {
-        value = value * 65536u64 + words.get(at).to(u64)
+        value = value * 65536u64 + paged_get(words, at).to(u64)
         at = at - 1
     }
     return value
 }
 
-// Four 16-bit limbs carry the full unsigned magnitude on Gen0's List<int>
+// Four 16-bit limbs carry the full unsigned magnitude on Gen0's List<List<int>>
 // lane. The signed minimum never passes through an i64 conversion.
-pub fn decode_exact_literal(src List<int>, start int, end int, negative bool, payload bool, out List<int>, fuel List<int>, deadline i64) int {
-    var magnitude = List<int>.new()
-    magnitude.push(0)
+pub fn decode_exact_literal(src List<List<int>>, start int, end int, negative bool, payload bool, out List<List<int>>, fuel List<int>, deadline i64) int {
+    var magnitude = paged_new()
+    paged_push(magnitude, 0)
     let lane = inspect_literal(src, start, end, negative, payload, magnitude, fuel, deadline)
     let float_value = lane == f32_type() || lane == f64_type()
     if (exact_scalar_word(lane).len() > 0 && (payload || !float_value)) {
-        out.push(lane)
+        paged_push(out, lane)
         var sign = 0
         if (negative) { sign = 1 }
-        out.push(sign)
+        paged_push(out, sign)
         var at = 1
         for (at <= 4) {
-            out.push(magnitude.get(at))
+            paged_push(out, paged_get(magnitude, at))
             at = at + 1
         }
     }
     return lane
 }
 
-pub fn append_float_bits(exact List<int>, type_id int, hex Str) int {
+pub fn append_float_bits(exact List<List<int>>, type_id int, hex Str) int {
     var width = 16
     if (type_id == f32_type()) { width = 8 }
     if (hex.len() != width) { return literal_syntax() }
@@ -264,13 +269,13 @@ pub fn append_float_bits(exact List<int>, type_id int, hex Str) int {
         value = value * 16u64 + digit.to(u64)
         index = index + 1
     }
-    exact.push(type_id)
-    exact.push(0)
+    paged_push(exact, type_id)
+    paged_push(exact, 0)
     append_magnitude(exact, value)
     return 0
 }
 
-pub fn format_exact_literal(exact List<int>, offset int) Str {
+pub fn format_exact_literal(exact List<List<int>>, offset int) Str {
     let magnitude = magnitude_at(exact, offset + 2)
     var digits = ""
     var remaining = magnitude
@@ -280,6 +285,6 @@ pub fn format_exact_literal(exact List<int>, offset int) Str {
         remaining = remaining / 10u64
         if (remaining == 0u64) { break }
     }
-    if (exact.get(offset + 1) != 0 && magnitude != 0u64) { digits = "-" + digits }
-    return digits + exact_scalar_word(exact.get(offset))
+    if (paged_get(exact, offset + 1) != 0 && magnitude != 0u64) { digits = "-" + digits }
+    return digits + exact_scalar_word(paged_get(exact, offset))
 }

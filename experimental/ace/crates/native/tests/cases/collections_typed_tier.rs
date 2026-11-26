@@ -634,3 +634,115 @@ fn i32_checked_arithmetic_keeps_values_and_trap_codes() {
     );
     assert_eq!(arith_trap_code(&overflow.stderr), Some(30));
 }
+
+#[test]
+fn u64_checked_arithmetic_matches_av_and_native() {
+    use ace_av_core::contract::TrapKind;
+    use ace_av_core::{ExecOutcome, Value};
+    use NumOp::{Add, Div, Eq, Mul, Rem, Sub};
+
+    let max = u64::MAX;
+    let root = std::env::temp_dir().canonicalize().expect("test output root");
+    for (tag, op, lhs, rhs, expected, trap) in [
+        ("add", Add, max - 1, 1, max, None),
+        ("sub", Sub, max, max - 42, 42, None),
+        ("mul", Mul, max / 3, 3, max, None),
+        ("div", Div, max, 2, max / 2, None),
+        ("rem", Rem, max, 64, 63, None),
+        ("add-overflow", Add, max, 1, 0, Some(TrapKind::IntOverflow)),
+        ("sub-underflow", Sub, 0, 1, 0, Some(TrapKind::IntOverflow)),
+        ("mul-overflow", Mul, max, 2, 0, Some(TrapKind::IntOverflow)),
+        ("div-zero", Div, max, 0, 0, Some(TrapKind::DivByZero)),
+        ("rem-zero", Rem, max, 0, 0, Some(TrapKind::DivByZero)),
+    ] {
+        let wide = |op| BinOp::Num {
+            op,
+            ty: NumTy::U64,
+        };
+        let mut m = arith_module(wide(op), 0, 0);
+        let operand_ty = m.intern_type(MirType::U64);
+        let bool_ty = m.intern_type(MirType::Bool);
+        let entry_sig = m.intern_type(MirType::Fn(FnSig {
+            params: vec![],
+            result: bool_ty,
+        }));
+        m.consts = vec![
+            MirConst::U64(lhs),
+            MirConst::U64(rhs),
+            MirConst::U64(expected),
+        ];
+        let entry = &mut m.funcs[0];
+        entry.sig = entry_sig;
+        entry.slots.iter_mut().for_each(|slot| slot.ty = operand_ty);
+        for ty in [operand_ty, bool_ty] {
+            entry.slots.push(MirSlot {
+                ty,
+                kind: SlotKind::Temp,
+                name: None,
+            });
+        }
+        let block = &mut entry.blocks[0];
+        block.instrs.extend([
+            MirInstr::Const { dst: 3, value: 2 },
+            MirInstr::Bin {
+                op: wide(Eq),
+                dst: 4,
+                lhs: 2,
+                rhs: 3,
+            },
+        ]);
+        block.term = Terminator::Return { value: 4 };
+
+        let bytes = ace_av_core::encode_abc(&m).expect("u64 ABC encoding");
+        let decoded = ace_av_core::decode_abc(&bytes.to_flat()).expect("u64 ABC decoding");
+        let checked = ace_av_core::verify_abc(decoded, &m.owner).expect("u64 ABC verification");
+        let (av, _) = ace_av_core::execute(&checked, &Default::default(), &Default::default());
+        match trap {
+            None => assert!(
+                matches!(
+                    av,
+                    ExecOutcome::Success {
+                        value: Value::Bool(true),
+                        ..
+                    }
+                ),
+                "{tag}: {av:?}"
+            ),
+            Some(expected) => assert!(
+                matches!(av, ExecOutcome::Trap { kind, .. } if kind == expected),
+                "{tag}: {av:?}"
+            ),
+        }
+
+        let units = ace_av::cache::split_units(&m).expect("split u64 native unit");
+        let [unit] = units.as_slice() else {
+            panic!("u64 arithmetic fixture has one function");
+        };
+        let object = ace_native::collections_lower::emit_unit_coff(unit).expect("emit u64 COFF");
+        let symbol = ace_native::symbols::function_symbol(&m.owner, "main");
+        let wrapper = ace_native::collections_lower::emit_wrapper_coff(&symbol, &Default::default())
+            .expect("emit startup COFF");
+        let out = root.join(format!("ace-u64-{tag}-{}", std::process::id()));
+        std::fs::create_dir(&out).expect("create this invocation's test directory");
+        let pe = ace_native::link_driver::link_and_run(
+            &[ace_native::link_driver::ObjectInput {
+                name: object.symbol,
+                bytes: object.bytes,
+            }],
+            &wrapper,
+            "ac_start",
+            &out,
+            common::collections::libraries(),
+            ace_native::collections_lower::ABI,
+        )
+        .expect("link and execute u64 PE");
+        std::fs::remove_dir_all(&out).expect("remove u64 test work directory");
+        if let Some(kind) = trap {
+            let code = if kind == TrapKind::DivByZero { 31 } else { 30 };
+            assert_eq!(pe.exit_code, Some(70), "{tag}");
+            assert_eq!(arith_trap_code(&pe.stderr), Some(code), "{tag}");
+        } else {
+            assert_eq!(pe.exit_code, Some(1), "{tag}");
+        }
+    }
+}

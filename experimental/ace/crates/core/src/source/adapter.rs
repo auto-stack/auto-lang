@@ -787,11 +787,16 @@ const TEXT_PREDICATE_FNS: &[&str] = &["starts_with", "ends_with", "eq_at"];
 fn graft_fns() -> Vec<&'static str> {
     let mut fns: Vec<&'static str> = TEXT_PREDICATE_FNS.to_vec();
     fns.push("substr");
+    // PLAN-110：`.trim()` 及其私有闭包（017 的 composer 用 `.draft.trim()`）。
+    fns.push("trim");
+    fns.push("trim_start_at");
+    fns.push("trim_end_at");
+    fns.push("is_ws_cp");
     fns
 }
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
-    src.contains(".starts_with") || src.contains(".ends_with")
+    src.contains(".starts_with") || src.contains(".ends_with") || src.contains(".trim(")
 }
 
 pub(super) fn needs_text_predicates(src: &str) -> bool {
@@ -893,7 +898,8 @@ fn needs_stdlib_u64_parse(source: &str) -> bool {
     })
 }
 
-fn stdlib_u64_parse_source() -> String {
+/// The checked `str.parse_u64()` helper projected from the released stdlib.
+pub fn stdlib_u64_parse_source() -> String {
     let (_, suffix) = STDLIB_ASM_CONV_AT
         .split_once("pub fn parse_u64")
         .expect("stdlib unsigned parse declaration");
@@ -7367,7 +7373,11 @@ impl<'p> Emitter<'p> {
                                 .iter()
                                 .zip(moved.iter())
                                 .map(|((p, a), m)| {
-                                    if *m {
+                                    let wraps_move = matches!(
+                                        plan.exprs[eval[*a as usize]].kind,
+                                        EKind::Move { .. }
+                                    );
+                                    if *m && !wraps_move {
                                         format!("{{ param: {}u32, arg: {}u32, moved: true }}", p, a)
                                     } else {
                                         format!("{{ param: {}u32, arg: {}u32 }}", p, a)

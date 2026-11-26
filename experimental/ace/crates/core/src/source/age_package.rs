@@ -151,6 +151,17 @@ pub struct AgeNamedViewFact {
     pub texts: usize,
     pub items: usize,
 }
+/// PLAN-110：常量载荷通道（无状态子组件 `.Msg -> { on_channel(字面量…) }`）的一个实参。
+///
+/// 保留作者写法的**字面量种类**：转发到父消息时按原种类投递。若只存文本再回推
+/// （`"42"` → Int、`"true"` → Bool），合法源会被入口准入拒绝或送错类型。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForwardLiteral {
+    Str(String),
+    Int(i32),
+    Bool(bool),
+}
+
 /// 受检的一个 AGE 组件（一个 node 声明）。
 #[derive(Clone, Debug)]
 pub struct AgePackageComponent {
@@ -159,13 +170,14 @@ pub struct AgePackageComponent {
     pub legacy_widget: bool,
     /// model 字段（名字 + 类型拼写，按声明序）。
     pub fields: Vec<(String, String)>,
-    pub imported_store: Option<super::age_component::ImportedStore>,
+    pub imported_stores: Vec<super::age_component::ImportedStore>,
     /// `on <msg>` 消息名（按声明序；可能带 `.`，如 `Life.Tick`）。
     pub handler_msgs: Vec<String>,
     /// Bound declaration-check functions for payload or structured model handlers.
     pub checked_handler_symbols: std::collections::BTreeMap<String, String>,
-    /// Unit handlers that forward to a declared message parameter.
-    pub handler_forwards: std::collections::BTreeMap<String, String>,
+    /// Unit handlers that forward to a declared message parameter, with the
+    /// author's constant literal arguments kept at their own kinds.
+    pub handler_forwards: std::collections::BTreeMap<String, (String, Vec<ForwardLiteral>)>,
     /// A checked handler can emit an event to its parent.
     pub emits_outbound: bool,
     /// The component declares checked watch transitions.
@@ -1611,7 +1623,7 @@ fn read_back_components(
             name: p.node.name.name.clone(),
             head_span: p.node.head_span,
             legacy_widget: p.node.legacy_widget,
-            imported_store: p.node.imported_store.clone(),
+            imported_stores: p.node.imported_stores.clone(),
             fields: p
                 .node
                 .fields
@@ -1640,8 +1652,8 @@ fn read_back_components(
                 })
                 .collect(),
             handler_forwards: p.node.handlers.iter().filter_map(|handler| {
-                widget_runtime::unit_callback(&p.node, handler)
-                    .map(|channel| (handler.msg.clone(), channel.into()))
+                widget_runtime::unit_callback_literal(&p.node, handler)
+                    .map(|(channel, args)| (handler.msg.clone(), (channel, args)))
             }).collect(),
             emits_outbound: super::age_component::outbound::has_messages(&p.node),
             has_watches: p.node.members.iter().any(|row| row.watch_body.is_some()),

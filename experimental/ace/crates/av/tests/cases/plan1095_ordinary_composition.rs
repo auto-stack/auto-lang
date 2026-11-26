@@ -1,6 +1,6 @@
 //! PLAN-1095 permanent regressions: ordinary-project composition faces.
-//! The document-case corpus (`language/composition/ordinary-projects.case.ad`,
-//! `language/domain/node-values.case.ad`) owns the case-level AV checks;
+//! The document-case corpus (`language/21_composition/ordinary-projects.case.ad`,
+//! `language/22_domain/node-values.case.ad`) owns the case-level AV checks;
 //! this file pins the engine-side fixes with real serve() runs:
 //!  1. package-mode local free fn as a VALUE (`let f = twice` with `use`
 //!     imports in scope) — packages/binding.rs Auto-language lane;
@@ -116,7 +116,7 @@ fn p1095_project_local_free_fn_as_value_with_import() {
 
 #[test]
 fn p1095_task_record_finally_composition() {
-    // PLAN-1095 case `task-language-composition`: a record literal with
+    // PLAN-1095 case `020-task-language-composition`: a record literal with
     // mixed str/bool fields, field projection, try/finally and the task
     // spawn/ask/await/stop chain all compose in ONE ordinary source.
     let source = concat!(
@@ -139,7 +139,7 @@ fn p1095_task_record_finally_composition() {
 
 #[test]
 fn p1095_ct_and_ordinary_library_composition() {
-    // PLAN-1095 case `cte-and-ordinary-library` (typed-lambda spelling of
+    // PLAN-1095 case `030-cte-and-ordinary-library` (typed-lambda spelling of
     // the draft's elided `x =>` per the face rule: no lambda parameter
     // inference — the audited 1081/1082 normalization).
     let source = concat!(
@@ -161,7 +161,7 @@ fn p1095_ct_and_ordinary_library_composition() {
 
 #[test]
 fn p1095_node_ordinary_coexist_with_cpu_observation() {
-    // PLAN-1095 case `node-ordinary-coexist`: the ordinary chain admits the
+    // PLAN-1095 case `010-node-ordinary-coexist`: the ordinary chain admits the
     // H0 node declaration (main runs 42) AND the 979 producer observes the
     // same source — the node view text "你好" must come from the shared
     // execution chain, not a static emit claim. No renderer is started.

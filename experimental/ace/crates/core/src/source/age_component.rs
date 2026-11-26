@@ -175,9 +175,30 @@ pub struct ComponentHandler {
 
 const CHECKED_TRACK: &str = "ace";
 
+/// PLAN-110：受检 handler 里的**宿主 HTTP 调用**（`Http.get_json`/`Http.post` 族）
+/// 不是域外体——checked widget runtime 的 live 道按 `uses_http` 承载（017 的
+/// `try { Http.post(...) } catch { }`）。覆盖 `Http.verb(...)` 的两种 AST 形。
+pub(crate) fn is_http_host_call(e: &Expr) -> bool {
+    const VERBS: &[&str] = &[
+        "get", "get_json", "get_msg", "post", "post_json", "put", "put_json", "patch",
+        "patch_json", "delete",
+    ];
+    match &e.kind {
+        ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. } => {
+            matches!(&recv.kind, ExprKind::Var(v) if v.name == "Http")
+                && VERBS.contains(&name.name.as_str())
+        }
+        ExprKind::Call { callee, .. } => {
+            callee.name.starts_with("Http.")
+                && VERBS.iter().any(|verb| callee.name.ends_with(verb))
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => match &call.kind {
+ComponentStmt::Call { call, .. } => match &call.kind {
             ExprKind::MethodCall { recv, name, .. } => {
                 let list_or_conv = matches!(
                     name.name.as_str(),
@@ -199,10 +220,10 @@ pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
                     }
                     _ => false,
                 };
-                !(list_or_conv || dotted_host || store_call)
+                !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
             }
             ExprKind::Call { callee, .. } => {
-                !super::widget_host_ops::is_bare_callee(&callee.name)
+                !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
             }
             _ => true,
         },
@@ -748,7 +769,10 @@ pub struct ComponentNode {
     /// PLAN-105 T-02（U03 真语料 013/016）：模块内 `store <Name> { … }` 声明
     /// （S1 结构候选；语义未接线时消费方必须具名拒）。
     pub stores: Vec<ComponentStore>,
-    pub(crate) imported_store: Option<ImportedStore>,
+    /// The imported Stores this unit binds, in `use` order. A unit may bind
+    /// several (PLAN-111: 023 keeps auth and article state in two Stores);
+    /// each entry lists the checked-model fields that mirror that Store.
+    pub(crate) imported_stores: Vec<ImportedStore>,
     pub span: Span,
 }
 
@@ -770,6 +794,12 @@ pub struct ComponentStore {
     pub fields: Vec<ComponentField>,
     pub messages: Vec<ComponentMsgVariant>,
     pub handlers: Vec<ComponentHandler>,
+    /// PLAN-111: the Store unit's own `use <module>: <Store>` declarations,
+    /// `(module, symbol)` in source order. A unit that binds this Store also
+    /// binds these (023's ArticleStore handlers read `AuthStore.me.token`
+    /// while the page only imports `article_store`); the consumer follows
+    /// the recorded edges to a closure.
+    pub imports: Vec<(String, String)>,
     pub span: Span,
 }
 
@@ -1012,6 +1042,14 @@ fn store_msg_prefixed(name: &str) -> String {
     format!("St_{name}")
 }
 
+fn store_name_of(base: &Expr) -> String {
+    match &base.kind {
+        ExprKind::Var(v) => v.name.clone(),
+        ExprKind::Field { name, .. } => name.name.clone(),
+        _ => String::new(),
+    }
+}
+
 /// `.store.<x>` 链的两形：`self.store.x`（点前缀投影）与 `store.x`（裸名）。
 fn is_store_base(base: &Expr) -> bool {
     match &base.kind {
@@ -1024,13 +1062,28 @@ fn is_store_base(base: &Expr) -> bool {
 }
 
 struct StoreFieldMap<'a> {
+    /// Fields of the Store whose body is being rewritten.
     names: &'a [(String, String)],
     local_names: &'a [String],
+    /// Every Store field of the unit, consulted when `names` does not own the
+    /// field: `.store.<field>` and `<Store>.<field>` route by field ownership.
+    all: &'a [(String, String)],
+    /// Names of the Stores bound by this unit, for `<Store>.<field>` reads.
+    store_names: &'a [String],
 }
 
 impl StoreFieldMap<'_> {
     fn qualified(&self, name: &str) -> Option<&str> {
         self.names.iter().find(|(field, _)| field == name).map(|(_, field)| field.as_str())
+    }
+
+    /// The checked-model field behind `.store.<field>` / `<Store>.<field>`.
+    fn owned(&self, name: &str) -> Option<&str> {
+        self.all.iter().find(|(field, _)| field == name).map(|(_, field)| field.as_str())
+    }
+
+    fn is_store_name(&self, name: &str) -> bool {
+        self.store_names.iter().any(|store| store == name)
     }
 
     fn unqualified(&self, name: &str) -> Option<&str> {
@@ -1051,8 +1104,37 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
                 }
                 return Ok(());
             }
+            if matches!(&base.kind, ExprKind::Var(v) if map.is_store_name(&v.name)) {
+                // `<Store>.<field>`: a read of a bound Store, named or not.
+                let Some(prefixed) = map.owned(&name.name) else {
+                    return Err(vec![text_diag(
+                        "source.age.component-unsupported",
+                        format!(
+                            "`{}.{}` is not a field of a Store bound by this unit",
+                            store_name_of(base),
+                            name.name
+                        ),
+                        e.span,
+                    )]);
+                };
+                let span = e.span;
+                e.kind = ExprKind::Field {
+                    base: Box::new(Expr {
+                        span,
+                        kind: ExprKind::Var(Ident {
+                            name: "self".to_string(),
+                            span,
+                        }),
+                    }),
+                    name: Ident {
+                        name: prefixed.to_owned(),
+                        span,
+                    },
+                };
+                return Ok(());
+            }
             if is_store_base(base) {
-                let Some(prefixed) = map.qualified(&name.name) else {
+                let Some(prefixed) = map.owned(&name.name) else {
                     return Err(vec![text_diag(
                         "source.age.component-unsupported",
                         format!(
@@ -1100,6 +1182,8 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
             rewrite_store_expr(lhs, map)?;
             rewrite_store_expr(rhs, map)
         }
+        // PLAN-110：`if` 表达式（computed 的常见形态）分支里的 `.store.*` 也要按 store 字段映射重写，
+        // 否则原样留下最终落到隐藏函数的 `no local named self`。
         ExprKind::If { cond, then, else_chain, els, .. } => {
             rewrite_store_expr(cond, map)?;
             rewrite_store_expr(then, map)?;
@@ -1197,24 +1281,6 @@ fn rewrite_store_stmts(
     Ok(())
 }
 
-fn qualify_store_messages(stmts: &mut [ComponentStmt]) {
-    for stmt in stmts {
-        match stmt {
-            ComponentStmt::Send { message, .. } => *message = store_msg_prefixed(message),
-            ComponentStmt::If { then, els, .. } => {
-                qualify_store_messages(then);
-                if let Some(els) = els {
-                    qualify_store_messages(els);
-                }
-            }
-            ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
-                qualify_store_messages(body);
-            }
-            _ => {}
-        }
-    }
-}
-
 /// `store.<Msg>(args)` 调用识别：返回 (Msg, args)。
 fn store_call_parts(call: &Expr) -> Option<(String, Vec<Expr>)> {
     match &call.kind {
@@ -1239,29 +1305,70 @@ fn store_call_parts(call: &Expr) -> Option<(String, Vec<Expr>)> {
 
 /// `<Store>.<Msg>(args)` 调用语句归一成 `store.<Msg>(args)`：只认接收者是**本 store
 /// 名字**的裸标识符，其它接收者（局部量、别的 store、未知名字）原样保留。
+/// 多 Store 单元传入 `tag` 时方法名一并改成 `<Store>_<Msg>`，让两个 Store 的
+/// 同名消息（023 的 `Init`）各归各的 handler。
 fn normalize_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str) {
-    for stmt in stmts {
-        match stmt {
-            ComponentStmt::Call { call, .. } => {
-                if let ExprKind::MethodCall { recv, .. } = &mut call.kind {
-                    if matches!(&recv.kind, ExprKind::Var(v) if v.name == store) {
-                        let span = recv.span;
-                        recv.kind = ExprKind::Var(Ident { name: "store".to_string(), span });
-                    }
+    tag_qualified_store_calls(stmts, store, None);
+}
+
+fn tag_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str, tag: Option<&str>) {
+    fn tag_call(call: &mut Expr, store: &str, tag: Option<&str>) {
+        if let ExprKind::MethodCall { recv, name, .. } = &mut call.kind {
+            if matches!(&recv.kind, ExprKind::Var(v) if v.name == store) {
+                let span = recv.span;
+                recv.kind = ExprKind::Var(Ident { name: "store".to_string(), span });
+                if let Some(tag) = tag {
+                    name.name = format!("{tag}_{}", name.name);
                 }
             }
+        }
+    }
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                tag_call(call, store, tag)
+            }
             ComponentStmt::If { then, els, .. } => {
-                normalize_qualified_store_calls(then, store);
+                tag_qualified_store_calls(then, store, tag);
                 if let Some(els) = els {
-                    normalize_qualified_store_calls(els, store);
+                    tag_qualified_store_calls(els, store, tag);
                 }
             }
             ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
-                normalize_qualified_store_calls(body, store);
+                tag_qualified_store_calls(body, store, tag);
             }
             ComponentStmt::Try { body, catch, .. } => {
-                normalize_qualified_store_calls(body, store);
-                normalize_qualified_store_calls(catch, store);
+                tag_qualified_store_calls(body, store, tag);
+                tag_qualified_store_calls(catch, store, tag);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn qualify_store_messages(stmts: &mut [ComponentStmt]) {
+    qualify_store_messages_with(stmts, &|_, msg: &str| msg.to_string(), "");
+}
+
+/// store handler 体里的 `Send <Msg>` 指向本 store 的消息：改成前缀后的消息名。
+fn qualify_store_messages_with(
+    stmts: &mut [ComponentStmt],
+    key_of: &dyn Fn(&str, &str) -> String,
+    store: &str,
+) {
+    for stmt in stmts {
+        match stmt {
+            ComponentStmt::Send { message, .. } => {
+                *message = store_msg_prefixed(&key_of(store, message));
+            }
+            ComponentStmt::If { then, els, .. } => {
+                qualify_store_messages_with(then, key_of, store);
+                if let Some(els) = els {
+                    qualify_store_messages_with(els, key_of, store);
+                }
+            }
+            ComponentStmt::While { body, .. } | ComponentStmt::For { body, .. } => {
+                qualify_store_messages_with(body, key_of, store);
             }
             _ => {}
         }
@@ -1756,124 +1863,183 @@ fn store_call_message(call: &Expr) -> Option<String> {
 pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {    if node.stores.is_empty() {
         return Ok(());
     }
-    if node.stores.len() > 1 {
+    let imported = !node.imported_stores.is_empty();
+    // With several Stores in one unit a message name alone does not identify
+    // its Store (023: both Stores declare `Init`), so every Store message
+    // carries its Store name. A single Store keeps the bare `St_<Msg>` name.
+    let multi = node.stores.len() > 1;
+    let key_of = |store: &str, msg: &str| -> String {
+        if multi {
+            format!("{store}_{msg}")
+        } else {
+            msg.to_string()
+        }
+    };
+    let store_names: Vec<String> = node.stores.iter().map(|store| store.name.name.clone()).collect();
+    if std::collections::BTreeSet::from_iter(store_names.iter().cloned()).len() != store_names.len() {
         return Err(vec![text_diag(
             "source.age.component-unsupported",
-            "multiple store declarations per node are not wired yet (S1)".to_string(),
-            node.stores[1].span,
+            "a unit may bind each Store at most once (S1)".to_string(),
+            node.stores[node.stores.len() - 1].span,
         )]);
-    }
-    let mut store = node.stores.remove(0);
-    // PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**
-    // `PlayerStore.SelectIndex(0)`（以及消费方直接写 store 名的 `AuthStore.Init()`）
-    // 与 `store.<Msg>(…)` 是同一件事——先把接收者归一成 `store`，让下方的调用展开
-    // 与 `body_foreign` 复位对两种拼写一致。此前只有后者被识别：限定形原样留在
-    // 调用方 handler 里，`body_foreign` 不复位，live 运行时因此拒为它铸过渡函数。
-    let store_name = store.name.name.clone();
-    for h in store.handlers.iter_mut().chain(node.handlers.iter_mut()) {
-        normalize_qualified_store_calls(&mut h.stmts, &store_name);
     }
     // 字段映射：组件已有**同名字段** = 作者刻意镜像（016 App 的 dark_mode 镜像
     // store 同名状态）——直接复用该字段；否则加 `st_` 前缀新字段。前缀名相撞
-    // 仍具名拒（不静默覆盖）。
-    let local_names = if node.imported_store.is_some() {
-        node.fields.iter().map(|field| field.name.clone()).collect::<Vec<_>>()
+    // （与组件字段或另一个 Store 的同名字段）仍具名拒（不静默覆盖）。
+    let local_names: Vec<String> = if imported {
+        node.fields.iter().map(|field| field.name.clone()).collect()
     } else {
         Vec::new()
     };
-    let mut map: Vec<(String, String)> = Vec::new();
-    for f in &store.fields {
-        if node.imported_store.is_none() && node.fields.iter().any(|cf| cf.name == f.name) {
-            map.push((f.name.clone(), f.name.clone()));
-            continue;
-        }
-        let prefixed = store_field_prefixed(&f.name);
-        if node.fields.iter().any(|cf| cf.name == prefixed) {
-            return Err(vec![text_diag(
-                "source.age.component-unsupported",
-                format!(
-                    "store field `{}` collides with an existing component field `{prefixed}` (S1)",
-                    f.name
-                ),
-                f.span,
-            )]);
-        }
-        let mut nf = f.clone();
-        nf.name = prefixed.clone();
-        node.fields.push(nf);
-        map.push((f.name.clone(), prefixed));
-    }
-    if let Some(binding) = &mut node.imported_store {
-        binding.fields = map.iter().map(|(_, field)| field.clone()).collect();
-    }
-    // PLAN-116（U05 020 真语料）：store 可以**只写 `on` 而不写 `msg` 块**
-    // （020 `PlayerStore` 的形态；030 有 `msg`）——`on` 处理器即该 store 的
-    // API。缺的消息声明按 handler 的**参数注解**补出；参数无注解时不猜类型，
-    // 具名拒（fail-closed）。
-    if !store.handlers.is_empty() {
-        let mut derived = Vec::new();
-        for h in &store.handlers {
-            if store.messages.iter().any(|m| m.name == h.msg) {
+    let mut all: Vec<(String, String)> = Vec::new();
+    let mut maps: Vec<Vec<(String, String)>> = Vec::new();
+    for store in &node.stores {
+        let mut map = Vec::new();
+        for f in &store.fields {
+            if !imported && node.fields.iter().any(|cf| cf.name == f.name) {
+                map.push((f.name.clone(), f.name.clone()));
+                all.push((f.name.clone(), f.name.clone()));
                 continue;
             }
-            let mut payload = Vec::with_capacity(h.params.len());
-            for (idx, (param, span)) in h.params.iter().enumerate() {
-                let Some((ty, _)) = h
-                    .param_annotations
-                    .get(idx)
-                    .and_then(|annotation| annotation.as_ref())
-                else {
-                    return Err(vec![text_diag(
-                        "source.age.component-unsupported",
-                        format!(
-                            "store `{}` handler `{}` parameter `{param}` has no type annotation \
-                             and the store declares no `msg` block to take the payload from",
-                            store.name.name, h.msg
-                        ),
-                        *span,
-                    )]);
-                };
-                payload.push(ty.clone());
+            let prefixed = store_field_prefixed(&f.name);
+            if node.fields.iter().any(|cf| cf.name == prefixed) {
+                return Err(vec![text_diag(
+                    "source.age.component-unsupported",
+                    format!(
+                        "store field `{}` collides with an existing component field `{prefixed}` (S1)",
+                        f.name
+                    ),
+                    f.span,
+                )]);
             }
-            derived.push(ComponentMsgVariant {
-                name: h.msg.clone(),
-                outbound: false,
-                payload,
-                span: h.span,
-            });
+            let mut nf = f.clone();
+            nf.name = prefixed.clone();
+            node.fields.push(nf);
+            map.push((f.name.clone(), prefixed.clone()));
+            all.push((f.name.clone(), prefixed));
         }
-        store.messages.extend(derived);
+        if let Some(binding) = node
+            .imported_stores
+            .iter_mut()
+            .find(|binding| binding.name == store.name.name)
+        {
+            binding.fields = map.iter().map(|(_, field)| field.clone()).collect();
+        }
+        maps.push(map);
     }
-    // 消息并入。
-    for m in &store.messages {
-        let mut nm = m.clone();
-        nm.name = store_msg_prefixed(&m.name);
-        node.messages.push(nm);
-    }
-    // store handler：改名 + 重写体内引用；同时保留一份**原始消息名**的体，
-    // 供 `store.<Msg>()` 调用展开。
-    let store_fields = StoreFieldMap { names: &map, local_names: &[] };
     let mut store_bodies: Vec<(String, Vec<ComponentStmt>, Vec<(String, Span)>)> = Vec::new();
-    for h in &store.handlers {
-        let mut nh = h.clone();
-        nh.msg = store_msg_prefixed(&h.msg);
-        rewrite_store_stmts(&mut nh.stmts, &store_fields)?;
-        qualify_store_messages(&mut nh.stmts);
-        store_bodies.push((h.msg.clone(), nh.stmts.clone(), h.params.clone()));
-        for a in &mut nh.assigns {
-            if let Some(prefixed) = store_fields.qualified(&a.field) {
-                a.field = prefixed.to_owned();
-            }
-            rewrite_store_expr(&mut a.rhs, &store_fields)?;
+    let mut owners: Vec<(String, String)> = Vec::new();
+    for (index, store) in node.stores.iter().enumerate() {
+        // PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**
+        // `PlayerStore.SelectIndex(0)`（以及消费方直接写 store 名的 `AuthStore.Init()`）
+        // 与 `store.<Msg>(…)` 是同一件事——先把接收者归一成 `store`，让下方的调用展开
+        // 与 `body_foreign` 复位对两种拼写一致。多 Store 时方法名一并换成带 Store 名的键。
+        let store_name = store.name.name.clone();
+        for h in node.handlers.iter_mut() {
+            tag_qualified_store_calls(&mut h.stmts, &store_name, multi.then_some(&store_name));
         }
-        node.handlers.push(nh);
+        let mut messages = store.messages.clone();
+        // PLAN-116（U05 020 真语料）：store 可以**只写 `on` 而不写 `msg` 块**
+        // （020 `PlayerStore` 的形态；030 有 `msg`）——`on` 处理器即该 store 的
+        // API。缺的消息声明按 handler 的**参数注解**补出；参数无注解时不猜类型，
+        // 具名拒（fail-closed）。
+        if !store.handlers.is_empty() {
+            let mut derived = Vec::new();
+            for h in &store.handlers {
+                if messages.iter().any(|m| m.name == h.msg) {
+                    continue;
+                }
+                let mut payload = Vec::with_capacity(h.params.len());
+                for (idx, (param, span)) in h.params.iter().enumerate() {
+                    let Some((ty, _)) = h
+                        .param_annotations
+                        .get(idx)
+                        .and_then(|annotation| annotation.as_ref())
+                    else {
+                        return Err(vec![text_diag(
+                            "source.age.component-unsupported",
+                            format!(
+                                "store `{}` handler `{}` parameter `{param}` has no type annotation \
+                                 and the store declares no `msg` block to take the payload from",
+                                store.name.name, h.msg
+                            ),
+                            *span,
+                        )]);
+                    };
+                    payload.push(ty.clone());
+                }
+                derived.push(ComponentMsgVariant {
+                    name: h.msg.clone(),
+                    outbound: false,
+                    payload,
+                    span: h.span,
+                });
+            }
+            messages.extend(derived);
+        }
+        // 消息并入。
+        for m in &messages {
+            let mut nm = m.clone();
+            nm.name = store_msg_prefixed(&key_of(&store_name, &m.name));
+            node.messages.push(nm);
+        }
+        // store handler：改名 + 重写体内引用；同时保留一份**原始消息名**的体，
+        // 供 `store.<Msg>()` 调用展开。
+        let store_fields = StoreFieldMap {
+            names: &maps[index],
+            local_names: &[],
+            all: &all,
+            store_names: &store_names,
+        };
+        for h in &store.handlers {
+            let mut nh = h.clone();
+            // The Store's own qualified self-calls (`PlayerStore.SelectIndex(…)`).
+            tag_qualified_store_calls(&mut nh.stmts, &store_name, multi.then_some(&store_name));
+            let key = key_of(&store_name, &h.msg);
+            nh.msg = store_msg_prefixed(&key);
+            rewrite_store_stmts(&mut nh.stmts, &store_fields)?;
+            qualify_store_messages_with(&mut nh.stmts, &key_of, &store_name);
+            store_bodies.push((key.clone(), nh.stmts.clone(), h.params.clone()));
+            owners.push((h.msg.clone(), key));
+            for a in &mut nh.assigns {
+                if let Some(prefixed) = store_fields.qualified(&a.field) {
+                    a.field = prefixed.to_owned();
+                }
+                rewrite_store_expr(&mut a.rhs, &store_fields)?;
+            }
+            node.handlers.push(nh);
+        }
     }
     // store 方法调用展开：`store.M(args)` → store handler `M` 的语句（形参替换
     // 实参），期间保持具名边界（未知方法/递归深度超限都拒）。
 
+    /// `store.<Msg>(…)` 的目标：直接命中带键的体，否则按**唯一**声明该消息的
+    /// Store 路由；没有 Store 声明它，或几个 Store 都声明它（调用方没写 Store 名），
+    /// 具名拒。
+    fn find_store_body<'b>(
+        bodies: &'b [(String, Vec<ComponentStmt>, Vec<(String, Span)>)],
+        owners: &[(String, String)],
+        msg: &str,
+    ) -> Option<(&'b str, &'b Vec<ComponentStmt>, &'b Vec<(String, Span)>)> {
+        let at = match bodies.iter().position(|(m, _, _)| m == msg) {
+            Some(at) => at,
+            None => {
+                let mut declared = owners.iter().filter(|(name, _)| name == msg);
+                let (_, key) = declared.next()?;
+                if declared.next().is_some() {
+                    return None;
+                }
+                bodies.iter().position(|(m, _, _)| m == key)?
+            }
+        };
+        let (m, body, params) = &bodies[at];
+        Some((m.as_str(), body, params))
+    }
+
     fn expand_store_calls(
         stmts: Vec<ComponentStmt>,
         bodies: &[(String, Vec<ComponentStmt>, Vec<(String, Span)>)],
+        owners: &[(String, String)],
         depth: usize,
     ) -> Result<Vec<ComponentStmt>, Vec<Diagnostic>> {
         if depth > 8 {
@@ -1889,7 +2055,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 ComponentStmt::Call { call, span } => {
                     if let Some((msg, args)) = store_call_parts(&call) {
                         let Some((_, body, params)) =
-                            bodies.iter().find(|(m, _, _)| *m == msg)
+                            find_store_body(bodies, owners, &msg)
                         else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
@@ -1917,7 +2083,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             .collect();
                         let mut expanded = body.clone();
                         subst_params_stmts(&mut expanded, &subs);
-                        let expanded = expand_store_calls(expanded, bodies, depth + 1)?;
+                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1)?;
                         out.extend(expanded);
                     } else {
                         out.push(ComponentStmt::Call { call, span });
@@ -1928,9 +2094,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 } => {
                     out.push(ComponentStmt::If {
                         cond,
-                        then: expand_store_calls(then, bodies, depth)?,
+                        then: expand_store_calls(then, bodies, owners, depth)?,
                         els: match els {
-                            Some(e) => Some(expand_store_calls(e, bodies, depth)?),
+                            Some(e) => Some(expand_store_calls(e, bodies, owners, depth)?),
                             None => None,
                         },
                         span,
@@ -1942,7 +2108,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                     out.push(ComponentStmt::For {
                         name,
                         iter,
-                        body: expand_store_calls(body, bodies, depth)?,
+                        body: expand_store_calls(body, bodies, owners, depth)?,
                         span,
                     });
                 }
@@ -1952,7 +2118,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 // 这里与 `Call` 走同一展开逻辑。
                 ComponentStmt::Effect { value, span } => {
                     if let Some((msg, args)) = store_call_parts(&value) {
-                        let Some((_, body, params)) = bodies.iter().find(|(m, _, _)| *m == msg)
+                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg)
                         else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
@@ -1978,7 +2144,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             .collect();
                         let mut expanded = body.clone();
                         subst_params_stmts(&mut expanded, &subs);
-                        let expanded = expand_store_calls(expanded, bodies, depth + 1)?;
+                        let expanded = expand_store_calls(expanded, bodies, owners, depth + 1)?;
                         out.extend(expanded);
                     } else {
                         out.push(ComponentStmt::Effect { value, span });
@@ -2008,6 +2174,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
 
     /// 与投影器 `stmts_have_foreign_call` 同集合的可发射方法调用。
     fn is_emittable_call(call: &Expr) -> bool {
+        if is_http_host_call(call) {
+            return true;
+        }
         match &call.kind {
             ExprKind::MethodCall { name, .. } => matches!(
                 name.name.as_str(),
@@ -2019,7 +2188,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
 
     for h in &mut node.handlers {
         let stmts = std::mem::take(&mut h.stmts);
-        h.stmts = expand_store_calls(stmts, &store_bodies, 0)?;
+        h.stmts = expand_store_calls(stmts, &store_bodies, &owners, 0)?;
         // 展开后若不再有调用语句，恢复可执行面（body_foreign 由投影器按调用判定）。
         if !contains_call(&h.stmts) {
             h.body_foreign = false;
@@ -2044,7 +2213,12 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         h.assigns = assigns;
     }
     // 组件侧 handler 与文本叶。
-    let widget_fields = StoreFieldMap { names: &map, local_names: &local_names };
+    let widget_fields = StoreFieldMap {
+        names: &all,
+        local_names: &local_names,
+        all: &all,
+        store_names: &store_names,
+    };
     for h in &mut node.handlers {
         rewrite_store_stmts(&mut h.stmts, &widget_fields)?;
         for a in &mut h.assigns {
@@ -2058,6 +2232,17 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     for (_, items) in &mut node.view.named_trees {
         rewrite_store_view_items(items, &widget_fields)?;
     }
+// PLAN-110: computed/watch member values share the same `.store.*` rewrite.
+    for member in &mut node.members {
+        if let Some(value) = &mut member.value {
+            rewrite_store_expr(value, &widget_fields)?;
+        }
+        if let Some(body) = &mut member.watch_body {
+            rewrite_store_stmts(body, &widget_fields)?;
+        }
+    }
+    // The declarations are consumed: only the inlined fields/messages remain.
+    node.stores.clear();
     Ok(())
 }
 
@@ -4981,7 +5166,7 @@ fn hook_stmts_lower(
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
                             if matches!(name.name.as_str(), "push" | "get" | "len" | "pop" | "clear" | "set" | "insert" | "remove"));
-                    // PLAN-120（T-14）：受检控件内建是语言面已登记的宿主调用
+// PLAN-120（T-14）：受检控件内建是语言面已登记的宿主调用
                     // （`code_editor_*` 与 `fs.*` / `File.*` / `console_*` 等），
                     // 与列表操作同样在 handler 体内直接求值。
                     let host_dotted = matches!(&value.kind,
@@ -4992,7 +5177,9 @@ fn hook_stmts_lower(
                     let host_bare = matches!(&value.kind,
                         ExprKind::Call { callee, .. }
                             if super::widget_host_ops::is_bare_callee(&callee.name));
-                    if !(list_method || host_dotted || host_bare) {
+                    // PLAN-110: 受检 handler 允许宿主 HTTP 调用（live 道 uses_http 承载）。
+                    let http_host = is_http_host_call(&value);
+                    if !(list_method || host_dotted || host_bare || http_host) {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
@@ -5372,6 +5559,17 @@ pub(crate) fn rename_expr_with_params(
                 },
                 None => binding.computed_read(name, expr.span)
                     .or_else(|| binding.widget_input(name, expr.span))
+                    .or_else(|| {
+                        // PLAN-110：仅当 `.x` 不是 model/computed/input 字段时才查视图循环/局部绑定
+                        // （保持 PLAN-981 PARAMS-B：`.field` 不被同名 `var` 局部遮蔽；支持 017 视图循环 `.c.id`）。
+                        param_locals.iter().rev().find(|(p, _, _)| *p == name.name).map(|(_, local, _)| Expr {
+                            span: expr.span,
+                            kind: ExprKind::Var(Ident {
+                                name: local.clone(),
+                                span: name.span,
+                            }),
+                        })
+                    })
                     .unwrap_or_else(|| expr.clone()),
             }
         }
@@ -6335,11 +6533,29 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
             span: f.ty_span,
         });
     }
-    let word = field_type(f)?;
+    let Some(word) = field_type(f) else {
+        // PLAN-111：必填记录字段（023 的 `var me User = User { … }）。类型名是
+        // 包内声明的记录，与可选记录 `?T` 同一值域，只是不空。
+        let name = f.ty.trim();
+        return is_record_name(name).then(|| TypeAnn {
+            kind: TypeRef::Record(Ident {
+                name: name.to_string(),
+                span: f.ty_span,
+            }),
+            span: f.ty_span,
+        });
+    };
     Some(TypeAnn {
         kind: TypeRef::Builtin(word),
         span: f.ty_span,
     })
+}
+
+/// A bare type name that can only be a record declared in the package.
+fn is_record_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
 pub fn field_type(f: &ComponentField) -> Option<TypeWord> {

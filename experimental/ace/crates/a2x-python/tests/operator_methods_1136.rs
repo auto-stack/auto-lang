@@ -4,7 +4,8 @@
 //! declares operator methods lowers to ordinary Python methods called by the
 //! shared binding; a Python object on the left of an operator is Python's own
 //! infix expression, so PyTorch computes the gradient; a Python object on the
-//! right only is refused before lowering. Every run is compared with the
+//! right only was refused before lowering by this plan and is admitted since
+//! PLAN-1137 (the same input runs). Every run is compared with the
 //! corpus oracle and with the independent native-Python reference.
 //!
 //! The A2PY target does not admit a `float` field in a record type yet: the
@@ -24,11 +25,11 @@ use ace_foreign_contract::resource::RESOURCE_CAP;
 
 const OPERATORS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/types/operator-methods.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/08_types/operator-methods.case.ad"
 ));
 const PYTHON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-operators.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-operators.case.ad"
 ));
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -71,7 +72,7 @@ fn text(bytes: &[u8]) -> String {
 /// instead of the full isolation of `-I`.
 fn reference(script: &str, case: Option<&str>) -> String {
     let mut command = Command::new(declared_python());
-    let flags: [&str; 2] = if script == "gradient_ref.py" {
+    let flags: [&str; 2] = if script == "gradient_ref.py" || script == "right_ref.py" {
         ["-P", "-B"]
     } else {
         ["-I", "-B"]
@@ -230,17 +231,17 @@ fn check_run(
 fn native_python_int_tensor_forward() {
     check_run(
         OPERATORS,
-        "int-tensor-forward",
+        "330-int-tensor-forward",
         "069249ead673fb4aae8e790642eb7aaf1e86780223caa5af038c0bcf32a660b7",
         "tensor_ref.py",
-        Some("int-tensor-forward"),
+        Some("330-int-tensor-forward"),
     );
 }
 
 /// V-03: each operand and each method runs exactly once, in source order.
 #[test]
 fn native_python_order_and_once() {
-    let (source, _) = case_of(OPERATORS, "order-and-once");
+    let (source, _) = case_of(OPERATORS, "350-order-and-once");
     let stdout = run_source("order", source);
     let mut lines: Vec<String> = stdout
         .lines()
@@ -260,7 +261,7 @@ fn native_python_order_and_once() {
 /// exists. The AV lane runs this case.
 #[test]
 fn the_float_tensor_is_refused_by_the_target_by_name() {
-    let (source, a2py) = case_of(OPERATORS, "tensor-forward");
+    let (source, a2py) = case_of(OPERATORS, "360-tensor-forward");
     assert!(!a2py.contains("exit: 0"));
     let error =
         emit(&scratch("float"), source).expect_err("the A2PY target does not admit a float field");
@@ -277,7 +278,7 @@ fn the_float_tensor_is_refused_by_the_target_by_name() {
 fn native_python_torch_gradient() {
     check_run(
         PYTHON,
-        "gradient",
+        "390-gradient",
         "57989914f9a2f7d96b9598086c4932332b40657d2d9623e24ce1b70147a6111a",
         "gradient_ref.py",
         None,
@@ -285,29 +286,48 @@ fn native_python_torch_gradient() {
 }
 
 /// V-04: the native overloads change nothing for a Python object on the
-/// right — the named v1 refusal stays, before any lowering.
+/// V-04: the right-object case was the named v1 refusal of this plan on the
+/// A2PY lane too. PLAN-1137 admitted it: the SAME author source lowers and
+/// the generated program prints `3` (`1.0 + x1` through the reflected
+/// `__radd__`), equal to the corpus oracle. One torch import.
 #[test]
-fn refuses_a_python_object_on_the_right_before_lowering() {
-    let (source, a2py) = case_of(PYTHON, "python-object-on-the-right");
-    assert!(!a2py.contains("exit: 0"), "{a2py}");
-    let diags = if source.contains("use.py") {
-        let contract = py_declaration_contract().expect("declaration contract");
-        let caps = vec![SOURCE_CAP.to_string(), RESOURCE_CAP.to_string()];
-        ace_core::source::compile_language_source_with_foreign(source, "main.as", &caps, &contract)
-            .expect_err("a Python object on the right is refused")
-    } else {
-        unreachable!("the case imports torch")
-    };
-    let diag = diags
-        .iter()
-        .find(|d| d.code == "source.py-domain")
-        .unwrap_or_else(|| panic!("the named v1 refusal: {diags:?}"));
+fn a_python_object_on_the_right_is_the_reflected_success_witness() {
+    let (source, a2py) = case_of(PYTHON, "400-python-object-on-the-right");
+    assert!(a2py.contains("exit: 0"), "{a2py}");
     assert!(
-        diag.message
-            .contains("a Python object is only admitted on the LEFT of an operator (v1)"),
-        "{diag:?}"
+        source.contains("var r = 1.0 + x1"),
+        "the PLAN-1136 rejection input is kept verbatim"
     );
-    assert_eq!(&source[diag.span.start..diag.span.end], "1.0 + x1");
+    let stdout = run_source("right", source);
+    assert_eq!(
+        stdout.trim_end_matches('\n'),
+        fence(a2py, "text").trim_end_matches('\n'),
+        "A2PY oracle"
+    );
+    let printed: Vec<f64> = stdout
+        .lines()
+        .filter(|line| *line != "value:0")
+        .map(|line| line.trim().parse().expect("the program prints numbers"))
+        .collect();
+    assert_eq!(printed, vec![3.0], "the corpus oracle's number");
+}
+
+/// The independent PyTorch reference for the same input (`right_ref.py`,
+/// one torch import) prints the corpus oracle's number, so the program above
+/// and the reference meet on `3` through the oracle.
+#[test]
+fn right_object_reference_agrees_with_the_corpus_oracle() {
+    let (_, a2py) = case_of(PYTHON, "400-python-object-on-the-right");
+    let expected: Vec<f64> = reference("right_ref.py", None)
+        .lines()
+        .map(|line| line.trim().parse().expect("the reference prints numbers"))
+        .collect();
+    let oracle: Vec<f64> = fence(a2py, "text")
+        .lines()
+        .filter(|line| *line != "value:0")
+        .map(|line| line.trim().parse().expect("the oracle holds numbers"))
+        .collect();
+    assert_eq!(expected, oracle, "the reference equals the corpus oracle");
 }
 
 /// The shared binding reaches Python as ordinary methods: one definition per
@@ -316,7 +336,7 @@ fn refuses_a_python_object_on_the_right_before_lowering() {
 /// `(x1 + x2) * (x2 - x1) / x1`.
 #[test]
 fn generated_python_names_each_operator_slot_once() {
-    let (source, _) = case_of(OPERATORS, "int-tensor-forward");
+    let (source, _) = case_of(OPERATORS, "330-int-tensor-forward");
     let dir = scratch("names");
     emit(&dir, source).expect("the integer Tensor lowers");
     let generated = generated_text(&dir);

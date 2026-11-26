@@ -313,3 +313,96 @@ fn file_exchange_preserves_existing_bytes_and_admits_the_next_request() {
         started.elapsed(), frame.len()
     );
 }
+
+#[test]
+fn native_hosted_collections_admits_declared_platform_imports_and_refuses_host_fs() {
+    let started = Instant::now();
+    let client = client();
+    let platform = ace_av_core::platform_io::lookup_symbol("auto.platform.mem.page_size.v1")
+        .expect("page_size spec");
+    let mut mir = MirModule::new_closures(OwnerScope {
+        schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+        module: "test.hosted.collections".into(),
+    });
+    let t_i32 = mir.intern_type(MirType::I32);
+    let t_sig = mir.intern_type(MirType::Fn(FnSig {
+        params: Vec::new(),
+        result: t_i32,
+    }));
+    let host_idx = mir.host_imports.len() as u32;
+    mir.host_imports.push(MirHostImport {
+        category: platform.category.into(),
+        symbol: platform.symbol.into(),
+        sig: t_sig,
+        capability: platform.capability.into(),
+        max_call_bytes: platform.max_call_bytes,
+    });
+    mir.capabilities.push("av.aggregates/1".into());
+    mir.capabilities.push(platform.capability.into());
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: "d_main".into(),
+        sig: t_sig,
+        env: None,
+        slots: vec![MirSlot {
+            kind: SlotKind::Temp,
+            ty: t_i32,
+            name: None,
+        }],
+        blocks: vec![MirBlock {
+            instrs: vec![MirInstr::PlatformCall {
+                dst: 0,
+                host: host_idx,
+                args: Vec::new(),
+            }],
+            term: Terminator::Return { value: 0 },
+        }],
+        entry: 0,
+        source_snapshot: 0,
+        spans: Vec::new(),
+    });
+    mir.entry = 0;
+
+    let (pure_outcome, pure_bytes) =
+        execute(&client, &request(Mode::NativeCollections, &mir, 200), &mir);
+    assert!(pure_bytes.is_empty());
+    let Outcome::Failure { error } = pure_outcome else {
+        panic!("expected pure NativeCollections refusal, got {pure_outcome:?}");
+    };
+    assert_eq!(error.code, "bridge.capability");
+
+    let mut hosted_req = request(Mode::NativeHostedCollections, &mir, 201);
+    hosted_req.options.remaining_ms = 10_000;
+    let (outcome, payload) = execute(&client, &hosted_req, &mir);
+    let Outcome::Objects {
+        units,
+        runtime: ace_aac_bridge::NativeRuntime::Collections,
+        ..
+    } = outcome
+    else {
+        panic!("expected hosted Objects outcome, got {outcome:?}");
+    };
+    assert!(
+        units.iter().any(|u| u.symbol == "mn-platform-shim"),
+        "expected mn-platform-shim COFF in units: {units:?}"
+    );
+    assert!(!payload.is_empty());
+
+    let mut bad_cap_mir = mir.clone();
+    bad_cap_mir.capabilities.push("host.fs/1".into());
+    let (bad_outcome, bad_bytes) = execute(
+        &client,
+        &request(Mode::NativeHostedCollections, &bad_cap_mir, 202),
+        &bad_cap_mir,
+    );
+    assert!(bad_bytes.is_empty());
+    let Outcome::Failure { error } = bad_outcome else {
+        panic!("expected host.fs/1 refusal in NativeHostedCollections, got {bad_outcome:?}");
+    };
+    assert_eq!(error.code, "bridge.capability");
+    assert!(started.elapsed().as_secs_f64() <= 10.0);
+    eprintln!(
+        "native_hosted_collections_admits_declared_platform_imports_and_refuses_host_fs {:?}",
+        started.elapsed()
+    );
+}

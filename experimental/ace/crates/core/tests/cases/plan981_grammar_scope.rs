@@ -220,12 +220,12 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
             // AutoUI PLAN-121: contiguous compound view tag names.
-            // AutoUI PLAN-120: `actions` registry member (both AGE faces; prior
-            // 43696578…), then bare hyphenated element tags with same-line
-            // labels (prior 8ae4de49…); then multi-segment package module paths
-            // in `use` (prior 2c4f3070…);
-            // the other frozen profile IDs are unchanged.
-            "ae80441356c6551fa2aa43bdd7c8dbed21836c4eea28be8ef4822456e4d5afdb",
+            // PLAN-120（2026-11-26 具名重基线，合入重算）：本分支的 `actions`
+            // 注册表成员（AutoUI PLAN-120，前值 43696578…）与主线 PLAN-111 的
+            // AGE 视图软关键字 `tag` 拼写（前值 cc512467…）合并在同一份
+            // `auto-source.at` 上，profile 字节因此同时变化；其余 13 邻居逐字节
+            // 不变（下表逐行冻结）。AgeComponent 合并值为 183af1be…。
+            "183af1bef718f5bc0bf9bbad70df5db4bd470696583f1bf8d582fa977b9bba27",
         ),
         (
             SourceProfile::AgeH0,
@@ -373,9 +373,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
-        // AutoUI PLAN-120: `actions` registry member (prior 5554fc45…), then bare
-        // hyphenated element tags (prior 970a0046…), then multi-segment package
-        // module paths in `use` (prior adc210f5…).
-        "206af65f32e7cf1442303b31976bd9ad9152fb0c4e39f57f0a31d976dff508fb"
+        // PLAN-120（2026-11-26 具名重基线，合入重算）：同上——`actions` 成员
+        //（前值 5554fc45…）与 PLAN-111 软关键字 `tag`（前值 1e44f49f…）合并后
+        // 的 age-package profile 字节；其余邻居不变。合并值为 1f6577f1…。
+        "1f6577f1b43fecf7a146ede1cc245060e8d8f21b4731fcab25ce5d2c35e351e4"
     );
 }

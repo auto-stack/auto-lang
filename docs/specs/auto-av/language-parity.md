@@ -87,10 +87,10 @@
 
 | Case ID | 作者文件 | 独立 oracle | 实际结果 |
 |---|---|---|---|
-| `av.parity.1079.wide-exact` | `language/numbers/literals-conversions.case.ad` | exit 42（i64 超 2^53 精确、`0xFFu8`、`0b1010u8`、`1_000_000`、i64::MIN 加减） | PASS |
+| `av.parity.1079.wide-exact` | `language/03_numbers/literals-conversions.case.ad` | exit 42（i64 超 2^53 精确、`0xFFu8`、`0b1010u8`、`1_000_000`、i64::MIN 加减） | PASS |
 | `av.parity.1079.mixed-width-explicit` | 同上 | exit 42（`to(int)`/`as(i64)`/`as(u64)`、`=` 复合算术、`& \| ^` 同层、`.shl/.shr`、整除取余） | PASS |
 | `av.parity.1079.overflow-is-not-wrap` | 同上 | run / `av.trap.int-overflow`（i32 MAX+1 不 wrap） | PASS（trap） |
-| `av.parity.1079.text-nul-and-format` | `language/text/interpolation-unicode.case.ad` | exit 42 + stdout `A\nB\n`（`len`=4/`len_bytes`=9/NUL/astral/FStr 源序恰一次/Str 相等/负数显示） | PASS |
+| `av.parity.1079.text-nul-and-format` | `language/04_text/interpolation-unicode.case.ad` | exit 42 + stdout `A\nB\n`（`len`=4/`len_bytes`=9/NUL/astral/FStr 源序恰一次/Str 相等/负数显示） | PASS |
 | `av.parity.1079.text-literal-escapes` | 同上 | exit 42（`\n`、`\t\\\"`、`\u{4e2d}`、`to_codepoint` 十进制与 `0x4E2D` 双拼写） | PASS |
 
 - 固定组 `case-av-language-parity` 复跑 8/8（1078 的 3 例 + 本包 5 例），
@@ -160,7 +160,7 @@
 
 无静默默认类型；Inferred 到达 resolve = fail-closed 具名拒。
 
-### 6.3 本包 case → owner（真实运行，`language/calls/binding-pipeline.case.ad` 22 例）
+### 6.3 本包 case → owner（真实运行，`language/05_calls/binding-pipeline.case.ad` 22 例）
 
 | case | oracle | 结果 |
 |---|---|---|
@@ -273,7 +273,7 @@ after`（d01 静默失效债闭） | PASS |
 
 异构列表使用逐元素 Dyn 标签。对象与列表可嵌套并共享引用，跨别名的写入可见。执行出口记录 int、unit、文本或对象通道，父端独立比较结果和两股输出。编译和运行诊断绑定虚拟入口文件与原字节区间。`.as` 的 nil 类型错误进入语言 catch，资源耗尽和取消保各自的终态。
 
-`language/dynamic/objects-null.case.ad` 收录本包 42 个实际 AV Case，含 11 个旧对象主用例及 1082 移交的 8 个混合集合用例。对应的老检查、预期和 owner 见 `legacy-map.tsv`。旧脚本中的 Python/宿主组合由 PLAN-1094 承接，HashMap/HashSet API 行保现有标准库容器职责。验收来源见 [PLAN-1084](../../plans/archive/1084-av-parity-dynamic-objects-and-null.md)。
+`language/10_dynamic/objects-null.case.ad` 收录本包 42 个实际 AV Case，含 11 个旧对象主用例及 1082 移交的 8 个混合集合用例。对应的老检查、预期和 owner 见 `legacy-map.tsv`。旧脚本中的 Python/宿主组合由 PLAN-1094 承接，HashMap/HashSet API 行保现有标准库容器职责。验收来源见 [PLAN-1084](../../plans/archive/1084-av-parity-dynamic-objects-and-null.md)。
 
 ## PLAN-1085 增量（AVP-07，模块与全局状态）
 
@@ -281,7 +281,7 @@ after`（d01 静默失效债闭） | PASS |
 
 程序代持有各自的全局单元，覆盖 `Str`、List、record、variant、带 owned 捕获的闭包和异构对象。整格赋值替换旧值。显式移动清空源格，未回填前读取给 `av.trap.global-moved`。依赖初始化按受检顺序执行，钻石叶只运行一次。初始化完成前的错误、预算耗尽或取消保持未发布，释放已写入的 owned 值。重试、关闭、新会话与从源码收据冷恢复都使用各自代的单元。配置文档保持 `IF-982-CONFIG-ACE` 的已有 producer。
 
-`language/modules/imports-globals.case.ad` 收录本包 AV 观察及九条原检查，分母、原预期和 owner 见 `language/migration/legacy-map.tsv`。Parser/emit 的 bootstrap 组合仍由 PLAN-1095 承接。交付接口为 `IF-AV-PARITY-MODULE`，冻结工具身份与结果见 [PLAN-1085](../../plans/archive/1085-av-parity-modules-and-global-state.md)。
+`language/11_modules/imports-globals.case.ad` 收录本包 AV 观察及九条原检查，分母、原预期和 owner 见 `language/migration/legacy-map.tsv`。Parser/emit 的 bootstrap 组合仍由 PLAN-1095 承接。交付接口为 `IF-AV-PARITY-MODULE`，冻结工具身份与结果见 [PLAN-1085](../../plans/archive/1085-av-parity-modules-and-global-state.md)。
 
 ## PLAN-1086 增量（AVP-08，借用、移动与存储）
 
@@ -289,7 +289,7 @@ after`（d01 静默失效债闭） | PASS |
 
 旧拥有型记录字段、列表元素及 Option 载荷的 `str` 拼写归一为 `Str`。普通参数和结果位置的单独 `str` 保留借用。直接发布的脚本列表结果可复制其中的借用文本。声明为显式 `List<Str>` 的拥有元素传递保留 `.move` 或新值要求。旧式无类型只读 `let` 从含旧 `str` 字段的列表记录获取独立副本。记录列表 `.pop()` 移出末项，空列表以 `av.trap.list-index` 拒绝。
 
-`language/ownership/borrows-moves.case.ad` 是本包共享作者。文本 `.mut` 原 VM 预期 `hello`，AV 写回预期 `hello world`。两个 SSE 原源码分别打印 `events: 1` 与原各自完成行。原 aggregates 探针 `str_slice_len_bytes` 在相同源码上检查第一标量 ASCII `A` 的字节长度为 1。普通 AV 的文本搜索与修剪通过 `av.text.scan/1` 受检执行。原样 2,000 轮字符串池用例在默认预算下返回 50000。
+`language/12_ownership/borrows-moves.case.ad` 是本包共享作者。文本 `.mut` 原 VM 预期 `hello`，AV 写回预期 `hello world`。两个 SSE 原源码分别打印 `events: 1` 与原各自完成行。原 aggregates 探针 `str_slice_len_bytes` 在相同源码上检查第一标量 ASCII `A` 的字节长度为 1。普通 AV 的文本搜索与修剪通过 `av.text.scan/1` 受检执行。原样 2,000 轮字符串池用例在默认预算下返回 50000。
 
 交付接口为 `IF-AV-PARITY-OWNERSHIP`。原源码、检查身份、分析范围和观察来源见 [PLAN-1086](../../plans/archive/1086-av-parity-borrows-moves-and-storage.md)。
 
@@ -303,11 +303,11 @@ after`（d01 静默失效债闭） | PASS |
 
 值位 `is` 要求穷尽，非穷尽语句 `is` 可继续。Option `.?` 在 Option 返回边界传播 None，默认值和 `??` 均按需计算右侧。在列表构造 `[a, if cond { b }]` 中，条件按源序求值，条件成立才求值并加入对应元素。范围仅准入迭代位置。旧例 04.006、16.007、16.008、16.010 和 05.003 保留各自 VM 预期和同源 AV 诊断。生成器跨挂起与关闭的生命周期由 PLAN-1089 承接。
 
-公共作者为 `language/errors/catch-finally.case.ad`。交付接口为 `IF-AV-PARITY-ERROR`。路径、输入、工具与 provider 证据见 [PLAN-1087](../../plans/archive/1087-av-parity-errors-and-unwinding.md)。
+公共作者为 `language/13_errors/catch-finally.case.ad`。交付接口为 `IF-AV-PARITY-ERROR`。路径、输入、工具与 provider 证据见 [PLAN-1087](../../plans/archive/1087-av-parity-errors-and-unwinding.md)。
 
 ## PLAN-1089 增量（AVP-11，生成器与迭代生命周期）
 
-普通 AV 源码面支持 [生成器同源语料](../../../crates/auto-lang/test/cases/language/generators/yield-close.case.ad) 覆盖的 ~Iter<T>。普通函数可间接返回流，工程模块可生产含枚举和泛型记录载荷的流，迭代器保存挂起后要用的局部。连续 next 按源序产生项，耗尽返回 None。拥有型 Str、List 和枚举载荷经受检转移。旧 ~Iter<str> 以拥有型文本承载项，int.to_str() 复用普通显示操作。四份旧生成器的实际 stdout 为 6、10,20,30,、abc、6（均有换行）。
+普通 AV 源码面支持 [生成器同源语料](../../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad) 覆盖的 ~Iter<T>。普通函数可间接返回流，工程模块可生产含枚举和泛型记录载荷的流，迭代器保存挂起后要用的局部。连续 next 按源序产生项，耗尽返回 None。拥有型 Str、List 和枚举载荷经受检转移。旧 ~Iter<str> 以拥有型文本承载项，int.to_str() 复用普通显示操作。四份旧生成器的实际 stdout 为 6、10,20,30,、abc、6（均有换行）。
 
 带借用输入的生成器由直接 for-in 消费。首次取项时，挂起前的公用前段经普通受检形参读取或写回调用者的 owner。状态只保存前段留下的标量和拥有值。仍在挂起后使用借用时报告 bind/source.generator-borrow-param。返回或存放带借用的流报告 bind/source.generator-borrow-escape。
 
@@ -321,7 +321,7 @@ after`（d01 静默失效债闭） | PASS |
 
 `List<T>.to_array()` 复制元素和资源；`filter` 按调用时的元素顺序调用谓词，结果独立拥有保留元素。普通块闭包可声明返回类型。旧 spec 工具用例所需的字符串操作走受检 AV，Unicode 大写转换通过 `av.text.case/1` 准入，并计入执行燃料和槽预算。字节码标记为 `STR_UPPER = 0x53`。
 
-公共输入、检查和原始输出见 [泛型作者目录](../../../crates/auto-lang/test/cases/language/generics) 与 [PLAN-1088](../../plans/archive/1088-av-parity-generics-specs-and-methods.md)。旧泛型枚举 28.005 的 VM 检查保留数字显示；普通 AV 按 PLAN-474 的文本显示判断 `true` 和 `false`。PLAN-1092 持有 `#[with]` 源码拼写并复用本接口的约束见证。
+公共输入、检查和原始输出见 [泛型作者目录](../../../crates/auto-lang/test/cases/language/15_generics) 与 [PLAN-1088](../../plans/archive/1088-av-parity-generics-specs-and-methods.md)。旧泛型枚举 28.005 的 VM 检查保留数字显示；普通 AV 按 PLAN-474 的文本显示判断 `true` 和 `false`。PLAN-1092 持有 `#[with]` 源码拼写并复用本接口的约束见证。
 
 ## PLAN-1091 增量（AVP-13，编译期执行与宏）
 
@@ -329,7 +329,7 @@ after`（d01 静默失效债闭） | PASS |
 
 普通宏调用按函数绑定并丢弃返回值。`#debug/#info/#warn` 经普通控制台写 stdout，`#error` 写 stderr，各带级别前缀和原换行语义。未知名称在绑定期拒绝。装配选择、普通 CT 与运行期日志可出现在同一工程，适用同一套源码跨度和诊断。
 
-`IF-AV-PARITY-CT` 绑定 Auto 源、AV `av.closures/1`、worker `avworker/1`、MIR lowering 7、目标/cap/provider 与实际检查结果。Windows AV 结果、精确诊断、覆盖边界与旧义务映射见 [PLAN-1091](../../plans/archive/1091-av-parity-comptime-and-macros.md) 及其 [canonical 语料](../../../crates/auto-lang/test/cases/language/comptime/evaluation-macros.case.ad)。
+`IF-AV-PARITY-CT` 绑定 Auto 源、AV `av.closures/1`、worker `avworker/1`、MIR lowering 7、目标/cap/provider 与实际检查结果。Windows AV 结果、精确诊断、覆盖边界与旧义务映射见 [PLAN-1091](../../plans/archive/1091-av-parity-comptime-and-macros.md) 及其 [canonical 语料](../../../crates/auto-lang/test/cases/language/16_comptime/evaluation-macros.case.ad)。
 
 ## PLAN-1090 增量（AVP-12，任务、异步块与 Actor）
 
@@ -337,7 +337,7 @@ after`（d01 静默失效债闭） | PASS |
 
 Actor 支持 typed、变体、字符串、guard 和 else handler，以及状态初始化、start、stop、FIFO 与有界背压。L-29 由延迟体、值传播与捕获隔离覆盖，L-31 由 ask/reply、消费、未回复与迟到回包覆盖，L-43 由 handler、生命周期、跨函数与存储覆盖。同一普通源码经共享 CST、Checked HIR、MIR、固定 ABC 与 AV 调度器执行。
 
-`IF-AV-PARITY-SCHEDULER` 绑定 `av.closures/1`、`avworker/1`、MIR lowering 8、当前 host/provider 授权和逐检查结果。41 条普通 AV 源码检查与旧义务身份见 [任务和异步语料](../../../crates/auto-lang/test/cases/language/async/tasks-actors.case.ad) 和 [PLAN-1090](../../plans/archive/1090-av-parity-tasks-async-and-actors.md)。
+`IF-AV-PARITY-SCHEDULER` 绑定 `av.closures/1`、`avworker/1`、MIR lowering 8、当前 host/provider 授权和逐检查结果。41 条普通 AV 源码检查与旧义务身份见 [任务和异步语料](../../../crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad) 和 [PLAN-1090](../../plans/archive/1090-av-parity-tasks-async-and-actors.md)。
 
 ## PLAN-1092 增量（AVP-14，标注与元数据）
 
@@ -375,7 +375,7 @@ provider：worker 请求携带声明性 `foreign: {kind, provider}`，从
 
 `IF-AV-PARITY-FOREIGN` 绑定普通 Auto 源、`avworker/1`、`av.closures/1`、MIR lowering 9、
 已注册 provider（f0_text/parity1093_c）与逐检查真实结果。canonical 语料与迁移行见
-[FFI 作者文件](../../../crates/auto-lang/test/cases/language/ffi/imports-callbacks.case.ad)、
+[FFI 作者文件](../../../crates/auto-lang/test/cases/language/19_ffi/imports-callbacks.case.ad)、
 [PLAN-1093](../../plans/1093-av-parity-foreign-language-surface.md)。
 
 ## PLAN-1125 增量（AVP-15a，C provider 的入库来源与闭包身份）
@@ -444,7 +444,7 @@ import）→ `verify_foreign_closures` → ABC → `execute_console_foreign`（�
 `IF-AV-PARITY-SCRIPT` 绑定普通源 auto-script/.as、py-bridge provider（kind rust/
 provider py）、`avworker/1.0`、`av.closures/1`、MIR lowering 9 与 12 条 canonical
 case（ID 族 `av.parity.1094.*`）的真实逐 case 结果。canonical 语料与迁移行见
-[脚本/Python 作者文件](../../../crates/auto-lang/test/cases/language/script/python-context.case.ad)、
+[脚本/Python 作者文件](../../../crates/auto-lang/test/cases/language/20_script/python-context.case.ad)、
 [PLAN-1094](../../plans/1094-av-parity-script-and-python-protocols.md)。
 
 
@@ -475,9 +475,9 @@ task spawn/ask/await/stop、CT 表达式与运行时列表/filter 在同源共�
   恢复函数体走缓存命中且与冷编值/hash 一致；第二 store 各自冷执行（
   ct_execute=1、ct_hits=0），跨 session 不串 state/cache。
 
-canonical 语料：`language/composition/ordinary-projects.case.ad`（module-closure-
+canonical 语料：`language/21_composition/ordinary-projects.case.ad`（module-closure-
 generic / task-language-composition / cte-and-ordinary-library）、
-`language/domain/node-values.case.ad`（node-ordinary-coexist）。`IF-AV-PARITY-PROJECT`
+`language/22_domain/node-values.case.ad`（node-ordinary-coexist）。`IF-AV-PARITY-PROJECT`
 绑定普通源/工程、node CPU 观察（979 producer）、`avworker/1.0`、`av.closures/1`、
 MIR lowering 9 与逐 case 真实结果；129 份旧 VM 文档义务行（legacy-map.tsv
 owner=PLAN-1095）映射到对应 canonical 面，原 oracle/条件/SHA16 保留。
@@ -568,7 +568,7 @@ case-av-language-parity 固定组）真实执行并核逐行身份。本包新�
 旧混合算术的浮点样例显式以 `.to(f64)` 进入浮点域。把宽值转至 `i32` 时
 保留 `run/av.trap.int-overflow`。旧 `text.to(int)` 的正负边界保持。
 
-[验收语料](../../../crates/auto-lang/test/cases/language/numbers/wide-unsigned-conversion.case.ad)
+[验收语料](../../../crates/auto-lang/test/cases/language/03_numbers/wide-unsigned-conversion.case.ad)
 覆盖大于 2^53 的精确差值、最大值往返与旧 001–011 的迁移。
 [逐行映射](../../../crates/auto-lang/test/cases/language/migration/legacy-map.tsv) 保留旧输入及预期。
 [PLAN-1122](../../plans/archive/1122-av-stdlib-wide-unsigned-conversion.md)。

@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use ace_av_core::owned_text::StrArena;
 use ace_av_core::program_snapshot::SavedGlobalCells;
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
+    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, ForwardLiteral,
+    WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
 };
 
 use super::{
@@ -35,11 +36,11 @@ struct Child {
     context_handler: Option<String>,
     watches: Vec<Watch>,
     timers: Vec<Timer>,
-    forwards: BTreeMap<String, String>,
+    forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
     outbound: Option<Outbound>,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
-    store: Option<StoreFields>,
+    store: Vec<StoreFields>,
 }
 
 struct StoreFields {
@@ -114,6 +115,9 @@ pub(super) struct Children {
     pub(super) timers: Vec<WidgetChildTimer>,
     next_timer_mount: u64,
     next_instance: u64,
+    /// PLAN-110：子→父转发进来的**根消息**（桥排空后用 checked dispatch 重放，
+    /// 使带 HTTP 的根过渡走 worker，而不是在会话内同步执行）。
+    root_forwards: Vec<(String, Vec<ComponentFieldValue>)>,
 }
 
 impl Children {
@@ -121,6 +125,10 @@ impl Children {
         self.collect_effects(
             session, &[], session.program.model_cell as u32, session.program.focus_field, session.program.navigation_field,
         )
+    }
+
+    pub(super) fn take_root_forwards(&mut self) -> Vec<(String, Vec<ComponentFieldValue>)> {
+        std::mem::take(&mut self.root_forwards)
     }
 
     fn collect_effects(
@@ -232,12 +240,30 @@ impl ChildrenProgram {
             }
             let outbound = runtime.outbound.then(|| Outbound {
                 field: component.fields.len(),
-                messages: component
-                    .messages
-                    .iter()
-                    .filter(|message| !component.handler_msgs.contains(&message.name))
-                    .map(|message| (message.name.clone(), message.payload.clone()))
-                    .collect(),
+                messages: {
+                    let mut messages: BTreeMap<String, Vec<String>> = component
+                        .messages
+                        .iter()
+                        .filter(|message| !component.handler_msgs.contains(&message.name))
+                        .map(|message| (message.name.clone(), message.payload.clone()))
+                        .collect();
+                    // PLAN-110：带载荷通道（`on_select: msg`）的出站 tape 用**通道
+                    // 参数名**作消息名；解码所需的载荷类型取站点绑定里记录的父消息
+                    // payload（`AgeWidgetProperty::Message`）。
+                    for sites in compiled.widget_refs.values() {
+                        for site in sites {
+                            if site.module != component.module || site.node != component.name {
+                                continue;
+                            }
+                            for property in &site.properties {
+                                if let AgeWidgetProperty::Message { name, payload, .. } = property {
+                                    messages.entry(name.clone()).or_insert_with(|| payload.clone());
+                                }
+                            }
+                        }
+                    }
+                    messages
+                },
             });
             let watches = program.watches(mir, &runtime.watches, &call_inputs, model,
                 |name, mir| resolve(&component.module, name, mir))?;
@@ -253,12 +279,15 @@ impl ChildrenProgram {
                     condition,
                 });
             }
-            let store = component.imported_store.as_ref().map(|imported| {
-                let root = root_component.imported_store.as_ref().ok_or(
+            // Each Store the child binds is mirrored from the root's copy of the
+            // same Store (matched by module and name), one field map per Store.
+            let store = component.imported_stores.iter().map(|imported| {
+                let root = root_component.imported_stores.iter().find(|root| {
+                    root.module == imported.module && root.name == imported.name
+                }).ok_or(
                     "ace.desktop.shared-store: the root must own the imported Store",
                 )?;
-                if root.module != imported.module || root.name != imported.name || root.fields != imported.fields
-                    || model.is_none()
+                if root.fields != imported.fields || model.is_none()
                 {
                     return Err("ace.desktop.shared-store: incompatible root and child Store bindings");
                 }
@@ -269,7 +298,7 @@ impl ChildrenProgram {
                 }).collect::<Result<Vec<_>, _>>()?;
                 let to_root = from_root.iter().map(|&(source, destination)| (destination, source)).collect();
                 Ok(StoreFields { from_root, to_root })
-            }).transpose()?;
+            }).collect::<Result<Vec<_>, &str>>()?;
             program.components.insert(
                 runtime.node,
                 Child {
@@ -579,6 +608,22 @@ impl ChildrenProgram {
         Ok(())
     }
 
+    pub(super) fn model_cells(&self) -> impl Iterator<Item = u32> + '_ {
+        self.components.values().filter_map(|child| child.model)
+    }
+
+    /// PLAN-110：实例路径当前挂载的子模型单元。
+    pub(super) fn model_at(&self, position: &[usize], children: &Children) -> Result<u32, String> {
+        let path = children
+            .positions
+            .get(position)
+            .ok_or("ace.desktop.widget-event-stale: child instance is no longer mounted")?;
+        let site = &self.sites[&children.mounts.get(path).ok_or("missing checked child instance")?.site];
+        self.components[&site.node]
+            .model
+            .ok_or_else(|| "ace.desktop.widget-input: the checked child owns no model".to_owned())
+    }
+
     pub(super) fn compose(
         &self,
         session: &WidgetSession,
@@ -591,6 +636,8 @@ impl ChildrenProgram {
             navigation: previous.navigation.clone(),
             next_timer_mount: previous.next_timer_mount,
             next_instance: previous.next_instance,
+            // Pending root forwards outlive a compose: only the bridge drains them.
+            root_forwards: previous.root_forwards.clone(),
             ..Children::default()
         };
         let observed_root = if self.root_watches.is_empty() {
@@ -630,6 +677,7 @@ impl ChildrenProgram {
         payload: &[ComponentFieldValue],
         children: &mut Children,
         limits: &ExecLimits,
+        input: Option<(&str, &str)>,
     ) -> Result<(), String> {
         let path = children
             .positions
@@ -646,6 +694,7 @@ impl ChildrenProgram {
             children,
             limits,
             &mut remaining,
+            input,
         )?;
         session.snapshot.install_saved_global_cells(&scratch)?;
         Ok(())
@@ -660,6 +709,8 @@ impl ChildrenProgram {
         children: &mut Children,
         limits: &ExecLimits,
         remaining: &mut usize,
+        // PLAN-110：宿主键入的（setter 入口, 全文），只在目标实例上执行一次。
+        input: Option<(&str, &str)>,
     ) -> Result<(), String> {
         *remaining = remaining
             .checked_sub(1)
@@ -670,6 +721,14 @@ impl ChildrenProgram {
                     "ace.desktop.widget-outbound: a host binding owns the target message".into(),
                 );
             }
+            if session.queues_root_forwards() {
+                // PLAN-110：带 HTTP 的根过渡需要宿主 worker，交给桥排空后重放。
+                children
+                    .root_forwards
+                    .push((message.to_owned(), payload.to_vec()));
+                return Ok(());
+            }
+            // 不带 HTTP 的包仍在同一事务内执行：父过渡拒绝时整个事件回滚。
             session.transition_root(message, payload, limits)?;
             children.collect_root_effects(session)?;
             return Ok(());
@@ -683,14 +742,38 @@ impl ChildrenProgram {
         if child.context_handler.as_deref() == Some(message) {
             return Err("ace.desktop.widget-context: only the host can deliver widget context".into());
         }
-        if let Some(channel) = child.forwards.get(message) {
+        if let Some((channel, literals)) = child.forwards.get(message) {
             let target = site
                 .channels
                 .get(channel)
                 .ok_or("unbound checked child callback")?;
+            // PLAN-110：常量载荷通道——把作者字面量转成派发载荷。字面量种类由
+            // 解析期保留（`ForwardLiteral`），不按文本回推（`"42"` 仍是 Str）。
+            let literals: Vec<ComponentFieldValue> = literals
+                .iter()
+                .map(|literal| match literal {
+                    ForwardLiteral::Str(text) => ComponentFieldValue::Str(text.clone()),
+                    ForwardLiteral::Int(value) => ComponentFieldValue::Int(*value),
+                    ForwardLiteral::Bool(value) => ComponentFieldValue::Bool(*value),
+                })
+                .collect();
+            // PLAN-110：纯转发 handler 上的键入绑定——转发本身不装模型，但
+            // `value: .field` 的回写仍要落到这个实例的模型上。
+            if let Some(((setter, text), model)) = input.zip(child.model) {
+                session.snapshot.install_saved_global_cells(&mount.inputs)?;
+                if let Some(saved) = &mount.model {
+                    session.snapshot.install_saved_global_cells(saved)?;
+                }
+                session.execute(
+                    setter,
+                    &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+                    limits,
+                )?;
+                mount.model = Some(session.snapshot.save_global_cells(&[model])?);
+            }
             let parent = mount.parent.clone();
             return self.deliver(
-                session, &parent, target, payload, children, limits, remaining,
+                session, &parent, target, &literals, children, limits, remaining, None,
             );
         }
         let entry = child.handlers.get(message).ok_or_else(|| {
@@ -700,7 +783,15 @@ impl ChildrenProgram {
         if let Some(model) = &mount.model {
             session.snapshot.install_saved_global_cells(model)?;
         }
-        if let Some(fields) = &child.store {
+if let Some((setter, text)) = input {
+            // 绑定回写落在模型装入之后、handler 执行之前；收尾的保存把它带回挂载模型。
+            session.execute(
+                setter,
+                &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+                limits,
+            )?;
+        }
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             session.snapshot.copy_model_fields(&session.program.mir, self.root_model, model, &fields.from_root)?;
         }
@@ -709,7 +800,7 @@ impl ChildrenProgram {
         }
         let payload = payload.iter().map(field_value_to_arg).collect::<Vec<_>>();
         session.execute(entry, &payload, limits)?;
-        if let Some(fields) = &child.store {
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             session.snapshot.copy_model_fields(&session.program.mir, model, self.root_model, &fields.to_root)?;
         }
@@ -722,7 +813,7 @@ impl ChildrenProgram {
         for (name, payload) in events {
             if let Some(message) = site.channels.get(&name) {
                 self.deliver(
-                    session, &parent, message, &payload, children, limits, remaining,
+                    session, &parent, message, &payload, children, limits, remaining, None,
                 )?;
             }
         }
@@ -853,7 +944,7 @@ impl Draw<'_> {
                 }
             }
         }
-        if let Some(fields) = &child.store {
+        for fields in &child.store {
             let model = child.model.ok_or("missing checked child Store model")?;
             self.session.snapshot.copy_model_fields(
                 &self.session.program.mir, self.program.root_model, model, &fields.from_root,

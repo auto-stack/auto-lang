@@ -129,9 +129,13 @@ pub const FRAME_FORMAT: &str = "p967.frame/1";
 /// statement that it decodes typed floats, and (as manifest content) it is
 /// part of the interface identity a consumer is admitted against.
 pub const FRAME_FORMAT_V2: &str = "p967.frame/2";
+/// PLAN-1137: the receiver-less two-slot superset of [`FRAME_FORMAT_V2`]
+/// (`py_binop` only: left and right operand as positionals 0 and 1). A
+/// declaration naming it decodes all three wire versions.
+pub const FRAME_FORMAT_V3: &str = "p967.frame/3";
 /// Every frame version an annotation may name (the decoded shim and the AV
-/// admission accept exactly these two wire headers).
-pub const FRAME_FORMATS: [&str; 2] = [FRAME_FORMAT, FRAME_FORMAT_V2];
+/// admission accept exactly these three wire headers).
+pub const FRAME_FORMATS: [&str; 3] = [FRAME_FORMAT, FRAME_FORMAT_V2, FRAME_FORMAT_V3];
 
 /// One parameter shape of an imported Rust function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1528,12 +1532,35 @@ mod frame_shim_prelude_tests {
                 "{tag}"
             );
         }
-        for header in ["p967.frame/3\n", ""] {
+        for header in ["p967.frame/4\n", ""] {
             assert_eq!(
                 refused(&format!("{header}r n 0\n\np 0\nk 0\n")),
                 "bad magic/version header"
             );
         }
+    }
+
+    #[test]
+    fn version_three_decodes_the_two_slots_and_keeps_the_version() {
+        // PLAN-1137: the receiver-less numeric protocol frame.
+        let text = "p967.frame/3\nr n 0\n\np 2\no 1\n7\no 1\n9\nk 1\n2\nopt 3\nsub\n";
+        let f = decode(text).expect("a /3 frame decodes");
+        assert_eq!(f.version, 3);
+        assert!(matches!(f.receiver, F0Val::None));
+        assert!(matches!(
+            &f.positionals[..],
+            [F0Val::Opaque(7), F0Val::Opaque(9)]
+        ));
+        assert_eq!(f.kwargs[0].name, "op");
+        assert!(matches!(&f.kwargs[0].value, F0Val::Text(t) if t == "sub"));
+        // the typed tags ride /3 exactly as they ride /2
+        let f = decode(&format!("{}{}", samples::V3, positional("d", "0 512 0")))
+            .expect("a typed value rides /3");
+        assert!(matches!(first(&f), F0Val::F64(bits) if bits == 512 << 22));
+        assert_eq!(
+            refused(&format!("{}{}", samples::V3, positional("x", "1\n1"))),
+            "unknown tag"
+        );
     }
 
     #[test]

@@ -11,6 +11,10 @@
 // re-produces the ABC and the client re-executes; a stale frozen value is
 // never reused (V-04: K=3 -> 4 must recompute).
 
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
 use app.binding.direct_callee
 use app.binding.take_step
 use app.semantic_tree.child_with_role
@@ -23,27 +27,27 @@ use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 
 // Collect the name tokens of all module constants.
-fn collect_const_names(pg List<int>, ast List<int>, links List<int>, src List<int>, out List<int>, fuel List<int>, deadline i64) int {
+fn collect_const_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, out List<List<int>>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return -1 }
         if (kind(pg, ast, row) == "const-item") {
             let name = child_with_role(pg, ast, links, row, "name")
-            if (name >= 0) { out.push(name) }
+            if (name >= 0) { paged_push(out, name) }
         }
         row = row + 1
     }
     return 0
 }
 
-fn name_matches(pg List<int>, ast List<int>, src List<int>, a int, b int) bool {
+fn name_matches(pg List<int>, ast List<List<int>>, src List<List<int>>, a int, b int) bool {
     return spelling(src, ast, a) == spelling(src, ast, b)
 }
 
 // The read set of one function body: identifiers (and call callees) whose
 // spelling matches a module constant. Out carries the reference TOKENS.
-pub fn ct_read_tokens(pg List<int>, ast List<int>, links List<int>, src List<int>, fn_row int, out List<int>, fuel List<int>, deadline i64) int {
-    var consts = List<int>.new()
+pub fn ct_read_tokens(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, out List<List<int>>, fuel List<int>, deadline i64) int {
+    var consts = paged_new()
     let collected = collect_const_names(pg, ast, links, src, consts, fuel, deadline)
     if (collected != 0) { return collected }
     let body_start = start_of(ast, fn_row)
@@ -63,9 +67,9 @@ pub fn ct_read_tokens(pg List<int>, ast List<int>, links List<int>, src List<int
             }
             if (reference >= 0) {
                 var c = 0
-                for (c < consts.len()) {
-                    if (name_matches(pg, ast, src, reference, consts.get(c))) {
-                        out.push(reference)
+                for (c < paged_len(consts)) {
+                    if (name_matches(pg, ast, src, reference, paged_get(consts, c))) {
+                        paged_push(out, reference)
                         break
                     }
                     c = c + 1

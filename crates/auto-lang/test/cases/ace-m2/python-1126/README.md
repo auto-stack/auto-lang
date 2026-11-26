@@ -1,7 +1,7 @@
 # PLAN-1126 — ACE Python 库同源验收（NumPy ＋ 标准库 `json`，AV ＋ A2PY）
 
 唯一的 Auto 作者源是
-[`language/script/python-libraries.case.ad`](../../language/script/python-libraries.case.ad)，
+[`language/20_script/python-libraries.case.ad`](../../language/20_script/python-libraries.case.ad)，
 由 `language.suite.ad` 引用。每个 Case 只有一份 `### Auto`，两条真实执行检查共用它和同一份冻结 oracle：
 
 - **AV**：普通源码入口 `ac-av/language-source-run-v1`（进程内 CPython，967 py provider）；
@@ -23,9 +23,9 @@ Auto 源副本。它们与 Auto 侧共用同样的固定输入和参数，结果
 
 | 参考 | 对应 Case | 输出 |
 |---|---|---|
-| `numpy_json_ref.py` | `numpy-json` | 11 行 UTF-8 JSON（每行一个值，类型显式）；切片用 NumPy 原生 `row[0:3:2]` 而非 `slice()` 对象；另断言解码树与原输入结构、类型相等。 |
-| `numpy_shape_error_ref.py` | `numpy-shape-error-caught` | NumPy 抛出的原始类名与消息、捕获计数、合法 `reshape` 的首轴。 |
-| `json_decode_error_ref.py` | `json-decode-error-uncaught` | 不捕获，进程退出 1，traceback 末行为 `json.decoder.JSONDecodeError: …`。 |
+| `numpy_json_ref.py` | `150-numpy-json` | 11 行 UTF-8 JSON（每行一个值，类型显式）；切片用 NumPy 原生 `row[0:3:2]` 而非 `slice()` 对象；另断言解码树与原输入结构、类型相等。 |
+| `numpy_shape_error_ref.py` | `160-numpy-shape-error-caught` | NumPy 抛出的原始类名与消息、捕获计数、合法 `reshape` 的首轴。 |
+| `json_decode_error_ref.py` | `170-json-decode-error-uncaught` | 不捕获，进程退出 1，traceback 末行为 `json.decoder.JSONDecodeError: …`。 |
 
 `experimental/ace/crates/a2x-python/tests/py_libraries_1126.rs` 运行这些参考并与作者文件里的冻结 oracle
 按**值**比对：整数与文本精确相等，均值按 `rtol=atol=1e-6`；同时核对两端 oracle 互相一致、源码指纹、

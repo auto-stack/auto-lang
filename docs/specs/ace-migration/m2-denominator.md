@@ -375,7 +375,7 @@ paint/reader/todo），OS064/ASSEMBLY 以 gitlink 同 SHA 为准。**28 与 OS06
 
 `crates/auto-lang/test/cases/language/migration/legacy-map.tsv` 新增 10 行
 mapped（09_functions 001-006/009/020/021 + 99_idiom2/m10_pipe），SHA16 逐份
-对账零漂移；canonical 作者 `language/calls/binding-pipeline.case.ad`，原
+对账零漂移；canonical 作者 `language/05_calls/binding-pipeline.case.ad`，原
 oracle 全数复现（006 `double`→`twice` 具名审计改名——保留词冲突）。非 AV
 检查（ac-native/legacy-reference）保持 `#ignore`/NOT_RUN 与后续 owner，
 不充 PASS。compound-ops 6 行 owner 修正为 statement-surface 批（1079 原标
@@ -386,7 +386,7 @@ oracle 全数复现（006 `double`→`twice` 具名审计改名——保留词�
 `legacy-map.tsv` 新增 70 行 mapped（17_cffi 3、18_ffi 54、19_rust_std 10、
 20_permission 2、20_rust_ffi 1），原 VM case/check/条件与文档 SHA16 逐行
 保留，canonical 身份自映射（VM-lane 义务，AV 阶段 `#ignore`）。普通 AV 的
-外来 provider 面由新 FFI 作者（`language/ffi/imports-callbacks.case.ad`，
+外来 provider 面由新 FFI 作者（`language/19_ffi/imports-callbacks.case.ad`，
 5 条 AV 检查：3 正例 + 2 具名拒绝）承接并真实运行；默认标准库未因本包引入
 libc 依赖（显式 `use.c` 是用户外库选择，测试走 SDK include 闭包预构建）。
 旧 FFI 义务族（json/path/env/process 等）保持原 VM 身份与后续 owner，不缩

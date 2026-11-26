@@ -1,3 +1,9 @@
+use app.paged.paged_read_range
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 // AAC instances core (PLAN-1048 T-02): framed identity, template table and
 // instance identity bytes, ported from the real Rust instance machinery
 // (source-query/instances.rs, PLAN-935/963). Split from the single instances
@@ -23,6 +29,7 @@
 // enum/method instances, nested containers and recursive budgets are named
 // successors (1050/1053) and are refused here, never silently reused.
 
+use std.bytes.decode_utf8
 use app.binding.bind_budget
 use app.binding.call_parameter_slots
 use app.binding.take_step
@@ -117,7 +124,7 @@ pub fn sq_hash_bytes(domain Str, parts List<Str>) List<int> {
 }
 
 // ---------------------------------------------------------------------------
-// Template table (flat List<int>, stride 9):
+// Template table (flat List<List<int>>, stride 9):
 //   fn_row, name_token, decl_count, sig_start, sig_end, body_end,
 //   type_count, const_count, hex_base
 // hex_bytes carries 192 bytes per template: logical hex(64) sig hex(64)
@@ -128,7 +135,7 @@ pub fn sq_hash_bytes(domain Str, parts List<Str>) List<int> {
 
 pub fn tpl_stride() int { return 9 }
 
-fn template_decls(pg List<int>, ast List<int>, links List<int>, tp_node int, decl_order List<int>, decl_names List<int>, counts List<int>, fuel List<int>, deadline i64) int {
+fn template_decls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tp_node int, decl_order List<List<int>>, decl_names List<List<int>>, counts List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, tp_node)
     var types = 0
     var consts = 0
@@ -141,44 +148,59 @@ fn template_decls(pg List<int>, ast List<int>, links List<int>, tp_node int, dec
         if (param >= 0 && kind(pg, ast, param) == "type-param") {
             let name = child_with_role(pg, ast, links, param, "name")
             if (name < 0) { return instance_arity() }
+            if (child_with_role(pg, ast, links, param, "constraint") >= 0) { return instance_unsupported() }
             let const_kw = child_with_role(pg, ast, links, param, "const_kw")
             if (const_kw >= 0) {
-                decl_order.push(tp_const())
+                let annotation = child_with_role(pg, ast, links, param, "ty")
+                if (annotation >= 0) {
+                    let lane = spelling(src, ast, annotation)
+                    if (lane != "int" && lane != "i32" && lane != "u32") { return instance_unsupported() }
+                }
+                paged_push(decl_order, tp_const())
                 consts = consts + 1
             } else {
-                decl_order.push(tp_type())
+                paged_push(decl_order, tp_type())
                 types = types + 1
             }
-            decl_names.push(name)
+            paged_push(decl_names, name)
         }
         child = next_sibling(links, child)
     }
-    counts.push(types)
-    counts.push(consts)
+    paged_push(counts, types)
+    paged_push(counts, consts)
     return 0
 }
 
-pub fn collect_templates(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, fuel List<int>, deadline i64) int {
+pub fn collect_templates(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let node_kind = kind(pg, ast, row)
         if (node_kind == "fn-item") {
-            var sig = List<int>.new()
-            sig.push(row)
-            sig.push(-1)
+            var sig = paged_new()
+            paged_push(sig, row)
+            paged_push(sig, -1)
             let tail = child_with_kind(pg, ast, links, row, "fn-tail")
-            if (tail >= 0) { sig.set(0, tail) }
-            let tp_node = child_with_role(pg, ast, links, sig.get(0), "type_params")
+            if (tail >= 0) { paged_set(sig, 0, tail) }
+            let tp_node = child_with_role(pg, ast, links, paged_get(sig, 0), "type_params")
             if (tp_node >= 0) {
-                let name = child_with_role(pg, ast, links, sig.get(0), "name")
+                var owner = parent(ast, row)
+                for (owner >= 0) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    let owner_kind = kind(pg, ast, owner)
+                    if (owner_kind == "attributed-item" || owner_kind == "attributed-method" || owner_kind == "block" || owner_kind == "type-item" || owner_kind == "enum-item") {
+                        return instance_unsupported()
+                    }
+                    owner = parent(ast, owner)
+                }
+                let name = child_with_role(pg, ast, links, paged_get(sig, 0), "name")
                 if (name < 0) { return instance_arity() }
-                var counts = List<int>.new()
-                let counted = template_decls(pg, ast, links, tp_node, decl_order, decl_names, counts, fuel, deadline)
+                var counts = paged_new()
+                let counted = template_decls(pg, ast, links, src, tp_node, decl_order, decl_names, counts, fuel, deadline)
                 if (counted != 0) { return counted }
-                let decl_count = counts.get(0) + counts.get(1)
+                let decl_count = paged_get(counts, 0) + paged_get(counts, 1)
                 if (decl_count == 0) { return instance_arity() }
-                let body = child_with_role(pg, ast, links, sig.get(0), "body")
+                let body = child_with_role(pg, ast, links, paged_get(sig, 0), "body")
                 if (body < 0) { return instance_arity() }
                 let sig_start = start_of(ast, row)
                 let sig_end = start_of(ast, body)
@@ -186,17 +208,17 @@ pub fn collect_templates(pg List<int>, ast List<int>, links List<int>, src List<
                 if (sig_end < sig_start || body_end < sig_end) { return instance_arity() }
                 let module = module_name_at(modules, source_id(ast, row))
                 if (module.len() == 0) { return instance_unsupported() }
-                tpls.push(row)
-                tpls.push(name)
-                tpls.push(decl_count)
-                tpls.push(sig_start)
-                tpls.push(sig_end)
-                tpls.push(body_end)
-                tpls.push(counts.get(0))
-                tpls.push(counts.get(1))
-                tpls.push(0)
-                decl_order.push(-1)
-                decl_names.push(-1)
+                paged_push(tpls, row)
+                paged_push(tpls, name)
+                paged_push(tpls, decl_count)
+                paged_push(tpls, sig_start)
+                paged_push(tpls, sig_end)
+                paged_push(tpls, body_end)
+                paged_push(tpls, paged_get(counts, 0))
+                paged_push(tpls, paged_get(counts, 1))
+                paged_push(tpls, 0)
+                paged_push(decl_order, -1)
+                paged_push(decl_names, -1)
             }
         }
         row = row + 1
@@ -204,47 +226,60 @@ pub fn collect_templates(pg List<int>, ast List<int>, links List<int>, src List<
     return 0
 }
 
-pub fn tpl_count(tpls List<int>) int {
-    return tpls.len() / tpl_stride()
+pub fn tpl_count(tpls List<List<int>>) int {
+    return paged_len(tpls) / tpl_stride()
 }
 
-pub fn template_spelling(src List<int>, ast List<int>, tpls List<int>, at int) Str {
-    return spelling(src, ast, tpls.get(at * tpl_stride() + 1))
+pub fn template_spelling(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, at int) Str {
+    return spelling(src, ast, paged_get(tpls, at * tpl_stride() + 1))
 }
 
-pub fn template_module(ast List<int>, tpls List<int>, at int) int {
-    return source_id(ast, tpls.get(at * tpl_stride()))
+pub fn template_module(ast List<List<int>>, tpls List<List<int>>, at int) int {
+    return source_id(ast, paged_get(tpls, at * tpl_stride()))
 }
 
 // ---------------------------------------------------------------------------
 // Versions and logical identity (192 hex bytes per template).
 // ---------------------------------------------------------------------------
 
-fn write_hex_bytes(hex_bytes List<int>, at int, lane int, value Str) int {
+fn write_hex_bytes(hex_bytes List<List<int>>, at int, lane int, value Str) int {
     let bytes = utf8_bytes(value)
     if (bytes.len() != 64) { return instance_unsupported() }
     var base = at * 192 + lane * 64
     var i = 0
     for (i < 64) {
-        hex_bytes.set(base + i, bytes.get(i))
+        paged_set(hex_bytes, base + i, bytes.get(i))
         i = i + 1
     }
     return 0
 }
 
-pub fn hex_text(hex_bytes List<int>, tpl int, lane int) Str {
-    let base = tpl * 192 + lane * 64
-    return span_text(hex_bytes, base, base + 64)
+pub 
+fn span_text_flat(bs List<List<int>>, lo int, hi int) Str {
+    if (hi < lo || hi > paged_len(bs) || hi - lo > 60000) { return "" }
+    var tmp = List<int>.new()
+    paged_read_range(bs, lo, hi, tmp)
+    let d = decode_utf8(tmp)
+    is d {
+        Some(text) -> { return text }
+        None -> {}
+    }
+    return ""
 }
 
-pub fn template_identities(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, tpls List<int>, hex_bytes List<int>, fuel List<int>, deadline i64) int {
+pub fn hex_text(hex_bytes List<List<int>>, tpl int, lane int) Str {
+    let base = tpl * 192 + lane * 64
+    return span_text_flat(hex_bytes, base, base + 64)
+}
+
+pub fn template_identities(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, tpls List<List<int>>, hex_bytes List<List<int>>, fuel List<int>, deadline i64) int {
     let count = tpl_count(tpls)
     var at = 0
     for (at < count) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let sig_start = tpls.get(at * tpl_stride() + 3)
-        let sig_end = tpls.get(at * tpl_stride() + 4)
-        let body_end = tpls.get(at * tpl_stride() + 5)
+        let sig_start = paged_get(tpls, at * tpl_stride() + 3)
+        let sig_end = paged_get(tpls, at * tpl_stride() + 4)
+        let body_end = paged_get(tpls, at * tpl_stride() + 5)
         let module = module_name_at(modules, template_module(ast, tpls, at))
         let name = template_spelling(src, ast, tpls, at)
         var sig_parts = List<Str>.new()
@@ -270,11 +305,11 @@ pub fn template_identities(pg List<int>, ast List<int>, links List<int>, src Lis
 // Declaration segments (decl_order/decl_names are -1 separated per template).
 // ---------------------------------------------------------------------------
 
-fn decl_segment_at(decl_order List<int>, at int) int {
+fn decl_segment_at(decl_order List<List<int>>, at int) int {
     var segment = 0
     var i = 0
-    for (i < decl_order.len()) {
-        if (decl_order.get(i) == -1) {
+    for (i < paged_len(decl_order)) {
+        if (paged_get(decl_order, i) == -1) {
             segment = segment + 1
             if (segment == at) { return i + 1 }
         }
@@ -284,19 +319,19 @@ fn decl_segment_at(decl_order List<int>, at int) int {
     return -1
 }
 
-pub fn decl_kind(decl_order List<int>, at int, position int) int {
-    return decl_order.get(decl_segment_at(decl_order, at) + position)
+pub fn decl_kind(decl_order List<List<int>>, at int, position int) int {
+    return paged_get(decl_order, decl_segment_at(decl_order, at) + position)
 }
 
-pub fn decl_name_token(decl_names List<int>, at int, position int) int {
-    return decl_names.get(decl_segment_at(decl_names, at) + position)
+pub fn decl_name_token(decl_names List<List<int>>, at int, position int) int {
+    return paged_get(decl_names, decl_segment_at(decl_names, at) + position)
 }
 
 // ---------------------------------------------------------------------------
 // Argument solving (bounded shape): literals and annotated parameters.
 // ---------------------------------------------------------------------------
 
-pub fn annotation_code(pg List<int>, ast List<int>, src List<int>, ann int, fuel List<int>, deadline i64) int {
+pub fn annotation_code(pg List<int>, ast List<List<int>>, src List<List<int>>, ann int, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return -100 }
     let text = spelling(src, ast, ann)
     if (text == "int" || text == "i32") { return ty_i32() }
@@ -307,7 +342,7 @@ pub fn annotation_code(pg List<int>, ast List<int>, src List<int>, ann int, fuel
 
 // The parameter with the same name in the enclosing function, or -1 when
 // there is no enclosing fn / no matching parameter, -100 on budget.
-pub fn enclosing_param(pg List<int>, ast List<int>, links List<int>, src List<int>, ident int, fuel List<int>, deadline i64) int {
+pub fn enclosing_param(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ident int, fuel List<int>, deadline i64) int {
     var at = parent(ast, ident)
     for (at >= 0) {
         if (!take_step(fuel, deadline)) { return -100 }
@@ -320,11 +355,11 @@ pub fn enclosing_param(pg List<int>, ast List<int>, links List<int>, src List<in
             }
             let params = call_parameter_slots(pg, ast, links, sig)
             var slot = 0
-            for (slot < params.len()) {
+            for (slot < paged_len(params)) {
                 if (!take_step(fuel, deadline)) { return -100 }
-                let param_name = child_with_role(pg, ast, links, params.get(slot), "name")
+                let param_name = child_with_role(pg, ast, links, paged_get(params, slot), "name")
                 if (param_name >= 0 && spelling(src, ast, param_name) == spelling(src, ast, ident)) {
-                    let ann = child_with_role(pg, ast, links, params.get(slot), "ty")
+                    let ann = child_with_role(pg, ast, links, paged_get(params, slot), "ty")
                     if (ann < 0) { return -1 }
                     return ann
                 }
@@ -337,7 +372,7 @@ pub fn enclosing_param(pg List<int>, ast List<int>, links List<int>, src List<in
     return -1
 }
 
-pub fn solve_arg_type(pg List<int>, ast List<int>, links List<int>, src List<int>, value int, fuel List<int>, deadline i64) int {
+pub fn solve_arg_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, value int, fuel List<int>, deadline i64) int {
     var node = value
     var depth = 0
     for (depth < 8) {
@@ -396,7 +431,7 @@ pub fn fixed_hex(value int) Str {
     return hex
 }
 
-pub fn key_parts_for(hex_bytes List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, src List<int>, ast List<int>, tpl int, values List<int>) List<Str> {
+pub fn key_parts_for(hex_bytes List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, src List<List<int>>, ast List<List<int>>, tpl int, values List<List<int>>) List<Str> {
     var parts = List<Str>.new()
     parts.push(hex_text(hex_bytes, tpl, 0))
     parts.push("sig")
@@ -404,16 +439,16 @@ pub fn key_parts_for(hex_bytes List<int>, tpls List<int>, decl_order List<int>, 
     parts.push("body")
     parts.push(hex_text(hex_bytes, tpl, 2))
     var position = 0
-    for (position < tpls.get(tpl * tpl_stride() + 2)) {
+    for (position < paged_get(tpls, tpl * tpl_stride() + 2)) {
         let decl_k = decl_kind(decl_order, tpl, position)
         let name = spelling(src, ast, decl_name_token(decl_names, tpl, position))
         if (decl_k == tp_type()) {
             parts.push(name.move)
-            parts.push(ty_suffix(values.get(position)))
+            parts.push(ty_suffix(paged_get(values, position)))
         } else {
             parts.push(name.move)
             parts.push("u32")
-            parts.push(fixed_hex(values.get(position)))
+            parts.push(fixed_hex(paged_get(values, position)))
         }
         position = position + 1
     }
@@ -422,31 +457,31 @@ pub fn key_parts_for(hex_bytes List<int>, tpls List<int>, decl_order List<int>, 
     return parts
 }
 
-pub fn concrete_name(src List<int>, ast List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, tpl int, values List<int>) Str {
+pub fn concrete_name(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>) Str {
     var name = template_spelling(src, ast, tpls, tpl)
     var position = 0
-    for (position < tpls.get(tpl * tpl_stride() + 2)) {
+    for (position < paged_get(tpls, tpl * tpl_stride() + 2)) {
         let decl_k = decl_kind(decl_order, tpl, position)
         if (decl_k == tp_type()) {
-            name = name + "_" + ty_suffix(values.get(position))
+            name = name + "_" + ty_suffix(paged_get(values, position))
         } else {
-            name = name + "_u32_" + from_int(values.get(position))
+            name = name + "_u32_" + from_int(paged_get(values, position))
         }
         position = position + 1
     }
     return name
 }
 
-pub fn args_text(src List<int>, ast List<int>, tpls List<int>, decl_order List<int>, decl_names List<int>, tpl int, values List<int>) Str {
+pub fn args_text(src List<List<int>>, ast List<List<int>>, tpls List<List<int>>, decl_order List<List<int>>, decl_names List<List<int>>, tpl int, values List<List<int>>) Str {
     var text = ""
     var position = 0
-    for (position < tpls.get(tpl * tpl_stride() + 2)) {
+    for (position < paged_get(tpls, tpl * tpl_stride() + 2)) {
         let decl_k = decl_kind(decl_order, tpl, position)
         if (position > 0) { text = text + "," }
         if (decl_k == tp_type()) {
-            text = text + ty_suffix(values.get(position))
+            text = text + ty_suffix(paged_get(values, position))
         } else {
-            text = text + "u32=" + from_int(values.get(position))
+            text = text + "u32=" + from_int(paged_get(values, position))
         }
         position = position + 1
     }

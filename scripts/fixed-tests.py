@@ -362,6 +362,11 @@ def case_inventory(group, output, env):
                   and (c['recipe'] or '') == 'ac-a2r/hir-language-run-v1']
         if not any(c['state'] == 'RUN' for c in checks):
             raise ValueError('A2R target selection has no active check')
+    if target_filter == 'gen1':
+        checks = [c for c in checks if c['adapter'] == 'probe' and c['action'] == 'run'
+                  and c['recipe'] == 'ac-aac-gen1/native-run-v1']
+        if not any(c['state'] == 'RUN' for c in checks):
+            raise ValueError('Gen1 target selection has no active check')
     return binary, suite, checks
 
 

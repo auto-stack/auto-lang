@@ -270,7 +270,7 @@ fn main() int {
 // and the in-process lifecycle observer.
 fn generator_source(case: &str) -> &'static str {
     let document = include_str!(
-        "../../../../../../crates/auto-lang/test/cases/language/generators/yield-close.case.ad"
+        "../../../../../../crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad"
     );
     let heading = format!("\n## Case: {case}\n");
     let (_, section) = document.split_once(&heading).expect("generator case");
@@ -282,7 +282,7 @@ fn generator_source(case: &str) -> &'static str {
 fn plan1089_releases_owned_variants_and_lists_after_two_items() {
     use ace_av_core::lifecycle::{Act, OwnVia, OwnerKind};
 
-    let module = load(generator_source("payload-owner-early-stop"));
+    let module = load(generator_source("250-payload-owner-early-stop"));
     let (outcome, trace) =
         execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false));
     assert!(
@@ -343,7 +343,7 @@ fn plan1089_provider_cancel_releases_a_suspended_iterator() {
     }
 
     let module = load_with_caps(
-        generator_source("cancel-during-suspension"),
+        generator_source("210-cancel-during-suspension"),
         &["console.stdout".into()],
     );
     let mut host = CancelAfterSecondItem::default();
@@ -364,7 +364,7 @@ fn plan1089_provider_cancel_releases_a_suspended_iterator() {
 
 #[test]
 fn plan1089_caught_close_error_releases_the_displaced_iterator() {
-    let module = load(generator_source("close-throws-then-terminal"));
+    let module = load(generator_source("090-close-throws-then-terminal"));
     let (outcome, trace) =
         execute_observed(&module, &ExecLimits::default(), &CancelFlag::new(false));
     assert!(

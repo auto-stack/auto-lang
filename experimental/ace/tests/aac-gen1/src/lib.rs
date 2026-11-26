@@ -25,6 +25,12 @@ use std::sync::OnceLock;
 use ace_source_query::modules::packages::PackageProduct;
 use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
 
+mod boot_oracle;
+pub use boot_oracle::expected_boot_reduction;
+pub mod certification;
+pub mod pe;
+pub mod scalar_trap;
+
 pub const GEN1_EXE: &str = "aac1053-gen1.exe";
 pub const DRIVER_MANIFEST: &str = "driver.manifest";
 pub const GEN1_MAIN_SOURCE: &str = include_str!("../gen1_main.at");
@@ -44,6 +50,141 @@ pub const COMPILE_DRIVER_SOURCE: &str = include_str!("../../aac-syntax/semantic_
 pub const BRIDGE_EXE: &str = "ace-aac-bridge.exe";
 pub const WORKER_EXE: &str = "gen1-worker.exe";
 pub const TOOLS_MANIFEST: &str = "tools.manifest";
+
+pub fn native_bridge_route(
+    profile: &str,
+    capabilities: &[String],
+    types: &[ace_av_core::mir::MirType],
+) -> Option<(&'static str, ace_aac_bridge::Mode)> {
+    use ace_aac_bridge::Mode::{NativeCollections, NativeObjects};
+    use ace_av_core::contract::*;
+    use ace_av_core::mir::MirType;
+
+    Some(match profile {
+        AV_PROFILE => (MIR_SCHEMA, NativeObjects),
+        AV_DATA_PROFILE => (MIR_DATA_SCHEMA, NativeObjects),
+        AV_OWNED_PROFILE => (MIR_OWNED_SCHEMA, NativeObjects),
+        AV_COLLECTIONS_PROFILE => (MIR_COLLECTIONS_SCHEMA, NativeCollections),
+        // Scalar Option/Result still use variant slots, even in a closure
+        // without collection instructions or an aggregate capability.
+        AV_CLOSURES_PROFILE
+            if capabilities.iter().any(|cap| cap == "av.aggregates/1")
+                || types.iter().any(|ty| matches!(ty, MirType::Variant(_))) =>
+        {
+            (MIR_CLOSURES_SCHEMA, NativeCollections)
+        }
+        AV_CLOSURES_PROFILE => (MIR_CLOSURES_SCHEMA, NativeObjects),
+        AV_DYNAMIC_PROFILE => (MIR_DYNAMIC_SCHEMA, NativeObjects),
+        AV_ENTRY_UNIT_PROFILE => (MIR_ENTRY_UNIT_SCHEMA, NativeObjects),
+        AV_HOST_CONSOLE_PROFILE => (MIR_HOST_CONSOLE_SCHEMA, NativeObjects),
+        _ => return None,
+    })
+}
+
+pub fn native_bridge_route_module(
+    module: &ace_av_core::mir::MirModule,
+) -> Option<(&'static str, ace_aac_bridge::Mode)> {
+    use ace_aac_bridge::Mode::{NativeCollections, NativeHostedCollections, NativeObjects};
+    use ace_av_core::contract::{AV_CLOSURES_PROFILE, AV_COLLECTIONS_PROFILE};
+    use ace_av_core::mir::{MirInstr, MirType, Terminator};
+
+    let (schema, mut mode) =
+        native_bridge_route(&module.profile, &module.capabilities, &module.types)?;
+    if mode == NativeObjects && module.profile == AV_CLOSURES_PROFILE {
+        let needs_collections = module.funcs.iter().any(|f| {
+            f.slots.iter().any(|s| {
+                matches!(
+                    module.types.get(s.ty as usize),
+                    Some(
+                        MirType::Fn(_)
+                            | MirType::List(_)
+                            | MirType::Variant(_)
+                            | MirType::Place(_)
+                            | MirType::Closure(_)
+                    )
+                )
+            }) || f.blocks.iter().any(|b| {
+                matches!(b.term, Terminator::LangFail { .. })
+                    || b.instrs.iter().any(|i| {
+                        matches!(
+                            i,
+                            MirInstr::CreateClosure { .. }
+                                | MirInstr::CallClosure { .. }
+                                | MirInstr::ListNew { .. }
+                                | MirInstr::VariantPack { .. }
+                                | MirInstr::VariantSwitch { .. }
+                                | MirInstr::VariantGuard { .. }
+                                | MirInstr::VariantProject { .. }
+                                | MirInstr::FieldSet { .. }
+                        )
+                    })
+            })
+        });
+        if needs_collections {
+            mode = NativeCollections;
+        }
+    }
+    if !module.host_imports.is_empty()
+        && matches!(
+            module.profile.as_str(),
+            AV_CLOSURES_PROFILE | AV_COLLECTIONS_PROFILE
+        )
+        && matches!(mode, NativeCollections | NativeObjects)
+    {
+        mode = NativeHostedCollections;
+    }
+    Some((schema, mode))
+}
+
+#[cfg(test)]
+mod native_route_tests {
+    use super::native_bridge_route;
+    use ace_aac_bridge::Mode::{NativeCollections, NativeObjects};
+    use ace_av_core::contract::{AV_CLOSURES_PROFILE, MIR_CLOSURES_SCHEMA};
+    use ace_av_core::mir::{MirType, VariantArm, VariantTypeRef};
+
+    #[test]
+    fn routes_closure_variant_without_aggregate_capability() {
+        let option = MirType::Variant(VariantTypeRef {
+            owner_module: "test".into(),
+            name: "Option".into(),
+            arms: vec![
+                VariantArm {
+                    name: "None".into(),
+                    payload: None,
+                },
+                VariantArm {
+                    name: "Some".into(),
+                    payload: Some(0),
+                },
+            ],
+        });
+        assert_eq!(
+            native_bridge_route(AV_CLOSURES_PROFILE, &[], &[MirType::I32, option]),
+            Some((MIR_CLOSURES_SCHEMA, NativeCollections)),
+        );
+        assert_eq!(
+            native_bridge_route(AV_CLOSURES_PROFILE, &[], &[MirType::I32]),
+            Some((MIR_CLOSURES_SCHEMA, NativeObjects)),
+        );
+    }
+}
+
+pub fn native_runtime_libraries(runtime: ace_aac_bridge::NativeRuntime) -> Result<Vec<PathBuf>, String> {
+    use ace_aac_bridge::NativeRuntime;
+
+    let variable = match runtime {
+        NativeRuntime::None => return Ok(Vec::new()),
+        NativeRuntime::Text => "ACE_AAC_TEXT_LIB",
+        NativeRuntime::Collections => "ACE_AAC_COLLECTIONS_LIB",
+        NativeRuntime::Scheduler => return Err("unexpected scheduler runtime".into()),
+    };
+    let library = std::env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute() && path.is_file())
+        .ok_or_else(|| format!("{variable} must name an absolute runtime library"))?;
+    Ok(vec![library])
+}
 
 /// The whole subject tree S: (module stem, source bytes). `main.at` is
 /// appended per build; `hir_schema_data` is synthesized below.
@@ -87,6 +228,9 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("resources.at".into(), include_str!("../../../aac/semantics/resources/resources.at").into()),
         ("core_atom_bound.at".into(), include_str!("../../../aac/hir/core_atom_bound.at").into()),
         ("core_globals.at".into(), include_str!("../../../aac/hir/core_globals.at").into()),
+        ("core_index.at".into(), include_str!("../../../aac/support/core_index.at").into()),
+        ("paged.at".into(), include_str!("../../../aac/support/paged.at").into()),
+        ("paged_file.at".into(), include_str!("../../../aac/support/paged_file.at").into()),
         ("core_hir.at".into(), include_str!("../../../aac/hir/core_hir.at").into()),
         ("core_ops.at".into(), include_str!("../../../aac/hir/core_ops.at").into()),
         ("core_records.at".into(), include_str!("../../../aac/hir/core_records.at").into()),
@@ -113,21 +257,12 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("support_driver.at".into(), include_str!("../../../aac/support/driver.at").into()),
         // crate-local boot reduction helpers (not part of S).
         ("boot_lib.at".into(), include_str!("../boot_lib.at").into()),
-        ("hir_schema_data.at".into(), hir_schema_data()),
+        ("hir_schema_data.at".into(), ace_aac_syntax_conformance::hir_schema_source()),
+        ("builtin_source.at".into(), ace_aac_syntax_conformance::builtin_source_module()),
+        ("platform_data.at".into(), ace_aac_syntax_conformance::platform_signatures_source()),
     ];
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files
-}
-
-/// The synthesized schema module every prior lane provides for
-/// `app.hir_schema_data.*` (frozen schema files, byte-identical framing).
-fn hir_schema_data() -> String {
-    format!(
-        "pub fn core_schema() Str {{ return {:?} }}\npub fn scalar_schema() Str {{ return {:?} }}\npub fn global_schema() Str {{ return {:?} }}\n",
-        include_str!("../../../crates/core/schema/core-i32.atom"),
-        include_str!("../../../crates/core/schema/scalar-i32.atom"),
-        include_str!("../../../crates/core/schema/text-record.atom")
-    )
 }
 
 fn fingerprint_part(hash: &mut blake3::Hasher, value: &[u8]) {
@@ -140,6 +275,10 @@ fn fingerprint_part(hash: &mut blake3::Hasher, value: &[u8]) {
 /// and the dependency lock.
 pub fn gen1_fingerprint() -> blake3::Hash {
     fingerprint_of(GEN1_MAIN_SOURCE, gen1_modules())
+}
+
+pub fn compile_fingerprint() -> blake3::Hash {
+    fingerprint_of(COMPILE_DRIVER_SOURCE, ace_aac_syntax_conformance::semantic_modules())
 }
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -318,7 +457,9 @@ pub fn prepare_gen1(
         &root.join("store-compile"),
         "aac1053-compile",
         "app",
-        16 << 20,
+        // This is the A2R driver's build store quota. The paged front end
+        // and collections lowering together exceed 16 MiB of fragments.
+        64 << 20,
         ace_a2x_rust::RustTargetProvider::v1(),
         &compile,
     )
@@ -327,8 +468,15 @@ pub fn prepare_gen1(
         std::fs::write(generated.join(path), source)?;
     }
     let cexe = root.join(COMPILE_EXE);
+    // The whole subject can exhaust the stage deadline in rustc's default
+    // unoptimized build. Keep debug assertions and overflow checks in the
+    // A2R runtime while optimizing the compiler's execution.
+    let rustc_args = [
+        "--edition", "2021", "-C", "link-arg=/STACK:16777216", "-C", "opt-level=1",
+        "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
+    ];
     let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-        .args(["--edition", "2021", "-C", "link-arg=/STACK:16777216"])
+        .args(rustc_args)
         .arg("main.rs")
         .arg("-o")
         .arg(&cexe)
@@ -339,11 +487,12 @@ pub fn prepare_gen1(
         return Err(format!("compile-entry rustc failed: {}", output.status).into());
     }
     let cmanifest = format!(
-        "{}\n{}\n{}\n{}",
-        fingerprint_of(COMPILE_DRIVER_SOURCE, ace_aac_syntax_conformance::semantic_modules()),
+        "{}\n{}\n{}\n{}\nrustc_args={}\n",
+        compile_fingerprint(),
         blake3::hash(&std::fs::read(&cexe)?),
         runtime_identity,
-        tool_id,
+        tool_id.trim_end(),
+        rustc_args.join(" "),
     );
     std::fs::write(root.join(COMPILE_MANIFEST), cmanifest)?;
 
@@ -382,6 +531,7 @@ pub fn prepare_gen1(
         worker_src.display(),
     );
     std::fs::write(root.join(TOOLS_MANIFEST), tools_manifest)?;
+    scalar_trap::prepare(root)?;
     Ok(())
     })();
     if let Err(err) = compile_prep {
@@ -409,23 +559,38 @@ fn admit(
             if !root.is_absolute() {
                 return Err(format!("{env} must be an absolute preparation directory"));
             }
-            let text = std::fs::read_to_string(root.join(manifest))
-                .map_err(|err| format!("read Gen1 manifest: {err}"))?;
-            let mut fields = text.lines();
-            let expected = fingerprint().to_hex();
-            if fields.next() != Some(expected.as_str()) {
-                return Err("Gen1 preparation is stale (source fingerprint differs)".into());
-            }
-            let exe = root.join(executable);
-            let bytes = std::fs::read(&exe)
-                .map_err(|err| format!("read Gen1 executable: {err}"))?;
-            if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
-                return Err("Gen1 executable digest differs from preparation".into());
-            }
-            Ok(exe)
+            admit_manifest(&root, manifest, executable, fingerprint())
         })
         .as_deref()
         .map_err(Clone::clone)
+}
+
+fn admit_manifest(
+    root: &Path,
+    manifest: &str,
+    executable: &str,
+    fingerprint: blake3::Hash,
+) -> Result<PathBuf, String> {
+    let text = std::fs::read_to_string(root.join(manifest))
+        .map_err(|err| format!("read Gen1 manifest: {err}"))?;
+    let mut fields = text.lines();
+    let expected = fingerprint.to_hex();
+    if fields.next() != Some(expected.as_str()) {
+        return Err("Gen1 preparation is stale (source fingerprint differs)".into());
+    }
+    let exe = root.join(executable);
+    let bytes = std::fs::read(&exe).map_err(|err| format!("read Gen1 executable: {err}"))?;
+    if fields.next() != Some(blake3::hash(&bytes).to_hex().as_str()) {
+        return Err("Gen1 executable digest differs from preparation".into());
+    }
+    Ok(exe)
+}
+
+pub fn admit_compile_from(root: &Path) -> Result<PathBuf, String> {
+    if !root.is_absolute() {
+        return Err("parent preparation directory must be absolute".into());
+    }
+    admit_manifest(root, COMPILE_MANIFEST, COMPILE_EXE, compile_fingerprint())
 }
 
 /// Admit the prepared bounded corpus worker (digest-pinned in
@@ -505,7 +670,7 @@ pub fn prepared_compile() -> Result<&'static Path, String> {
         "AAC1053_GEN1_DIR",
         COMPILE_MANIFEST,
         COMPILE_EXE,
-        || fingerprint_of(COMPILE_DRIVER_SOURCE, ace_aac_syntax_conformance::semantic_modules()),
+        compile_fingerprint,
     )
 }
 
@@ -548,8 +713,15 @@ pub fn run_compile_case(
     if started.elapsed().as_secs() > 8 {
         return Err("Gen1 compile exceeded its 8s budget".into());
     }
-    let report = std::fs::read_to_string(output)
-        .map_err(|err| format!("read compile report: {err}"))?;
+    let report = std::fs::read_to_string(output).map_err(|err| {
+        let stdout = run.stdout_lossy().unwrap_or_default();
+        let stderr = run.stderr_lossy().unwrap_or_default();
+        format!(
+            "read compile report: {err}; stdout={:?}; stderr={:?}",
+            stdout.trim(),
+            stderr.trim()
+        )
+    })?;
     // A missing ABC closure is a first-class observation (the pipeline
     // refused before the backend, report in hand), not an IO error.
     let abc = abc_path

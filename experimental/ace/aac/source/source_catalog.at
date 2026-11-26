@@ -1,3 +1,10 @@
+use app.paged.paged_from_flat
+use app.paged.paged_read_range
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.source_ast.ast_canonical
 use app.source_ast.ast_end
 use app.source_ast.ast_field
@@ -77,20 +84,20 @@ fn inventory_id(inventory Str, name Str) int {
     return -1
 }
 
-fn seen_file(seen List<int>, id int) bool {
+fn seen_file(seen List<List<int>>, id int) bool {
     var i = 0
-    for (i < seen.len()) {
-        if (seen.get(i) == id) { return true }
+    for (i < paged_len(seen)) {
+        if (paged_get(seen, i) == id) { return true }
         i = i + 1
     }
     return false
 }
 
-fn byte_text(src List<int>, start int, end int) Str {
+fn byte_text(src List<List<int>>, start int, end int) Str {
     var bytes = List<int>.new()
     var i = start
     for (i < end) {
-        bytes.push(src.get(i))
+        bytes.push(paged_get(src, i))
         i = i + 1
     }
     let decoded = decode_utf8(bytes)
@@ -101,15 +108,15 @@ fn byte_text(src List<int>, start int, end int) Str {
     return ""
 }
 
-fn import_guard(pg List<int>, ast List<int>, index int) int {
-    var parent = ast.get(index * ast_stride() + ast_parent())
+fn import_guard(pg List<int>, ast List<List<int>>, index int) int {
+    var parent = paged_get(ast, index * ast_stride() + ast_parent())
     for (parent >= 0) {
         let node = parent * ast_stride()
-        let name = ast_kind_name(pg, ast.get(node + ast_kind()))
+        let name = ast_kind_name(pg, paged_get(ast, node + ast_kind()))
         if (name == "in-item" || name == "ct-if-item" || name == "ct-is-item" || name == "ct-for-item") {
             return parent
         }
-        parent = ast.get(node + ast_parent())
+        parent = paged_get(ast, node + ast_parent())
     }
     return -1
 }
@@ -130,13 +137,13 @@ fn local_target(path Str, package Str) Str {
     return ""
 }
 
-fn import_paths(pg List<int>, ast List<int>, src List<int>, row int, grammar_kind Str) List<Str> {
+fn import_paths(pg List<int>, ast List<List<int>>, src List<List<int>>, row int, grammar_kind Str) List<Str> {
     var paths = List<Str>.new()
     if (grammar_kind == "use-path") {
         let at = row * ast_stride()
-        let parent = ast.get(at + ast_parent()) * ast_stride()
-        if (ast_kind_name(pg, ast.get(parent + ast_kind())) != "in-use") {
-            let path = byte_text(src, ast.get(at + ast_start()), ast.get(at + ast_end()))
+        let parent = paged_get(ast, at + ast_parent()) * ast_stride()
+        if (ast_kind_name(pg, paged_get(ast, parent + ast_kind())) != "in-use") {
+            let path = byte_text(src, paged_get(ast, at + ast_start()), paged_get(ast, at + ast_end()))
             paths.push(path.move)
         }
         return paths
@@ -148,18 +155,18 @@ fn import_paths(pg List<int>, ast List<int>, src List<int>, row int, grammar_kin
     let conditional = grammar_kind == "in-use"
     var prefix = ""
     var child = row + 1
-    for (child < ast.len() / ast_stride()) {
+    for (child < paged_len(ast) / ast_stride()) {
         let at = child * ast_stride()
-        let parent = ast.get(at + ast_parent())
+        let parent = paged_get(ast, at + ast_parent())
         if (parent < row) { break }
         let field = row_role(pg, ast, child)
         if (parent == row && (field == "module" || field == "path" || (qualified && field == "name"))) {
-            let part = byte_text(src, ast.get(at + ast_start()), ast.get(at + ast_end()))
+            let part = byte_text(src, paged_get(ast, at + ast_start()), paged_get(ast, at + ast_end()))
             if (prefix.len() == 0) { prefix = part.move } else { prefix = prefix + "." + part }
         }
-        let member_head = field == "head" && (parent == row || (conditional && ast_kind_name(pg, ast.get(parent * ast_stride() + ast_kind())) == "in-use-syms"))
+        let member_head = field == "head" && (parent == row || (conditional && ast_kind_name(pg, paged_get(ast, parent * ast_stride() + ast_kind())) == "in-use-syms"))
         if (field == "import" || field == "sym" || member_head) {
-            let member = byte_text(src, ast.get(at + ast_start()), ast.get(at + ast_end()))
+            let member = byte_text(src, paged_get(ast, at + ast_start()), paged_get(ast, at + ast_end()))
             let path = prefix.clone() + "." + member
             paths.push(path.move)
         }
@@ -169,12 +176,12 @@ fn import_paths(pg List<int>, ast List<int>, src List<int>, row int, grammar_kin
     return paths
 }
 
-fn import_report(pg List<int>, ast List<int>, src List<int>, source_id int, kind int, package Str, inventory Str, graph List<int>) Str {
+fn import_report(pg List<int>, ast List<List<int>>, src List<List<int>>, source_id int, kind int, package Str, inventory Str, graph List<List<int>>) Str {
     var out = ""
     var row = 0
-    for (row < ast.len() / ast_stride()) {
+    for (row < paged_len(ast) / ast_stride()) {
         let at = row * ast_stride()
-        let grammar_kind = ast_kind_name(pg, ast.get(at + ast_kind()))
+        let grammar_kind = ast_kind_name(pg, paged_get(ast, at + ast_kind()))
         if (grammar_kind == "use-path" || grammar_kind == "in-use" || grammar_kind == "age-use-sym-item" || grammar_kind == "age-use-module-item") {
             var paths = import_paths(pg, ast, src, row, grammar_kind)
             let guard = import_guard(pg, ast, row)
@@ -185,8 +192,8 @@ fn import_report(pg List<int>, ast List<int>, src List<int>, source_id int, kind
                     if (module.len() > 0) {
                         let target = inventory_id(inventory.clone(), module.clone() + ".at")
                         if (target < 0) { return "MODULE_ERR MISSING " + module }
-                        graph.push(source_id)
-                        graph.push(target)
+                        paged_push(graph, source_id)
+                        paged_push(graph, target)
                     }
                 }
                 out = out + "USE " + from_int(source_id) + " " + from_int(guard) + " " + path + "\n"
@@ -197,8 +204,8 @@ fn import_report(pg List<int>, ast List<int>, src List<int>, source_id int, kind
     return out
 }
 
-fn declaration_category(pg List<int>, ast List<int>, row int) int {
-    let kind = ast_kind_name(pg, ast.get(row * ast_stride() + ast_kind()))
+fn declaration_category(pg List<int>, ast List<List<int>>, row int) int {
+    let kind = ast_kind_name(pg, paged_get(ast, row * ast_stride() + ast_kind()))
     if (kind == "fn-tail") { return 1 }
     if (kind == "const-item" || kind == "var-item" || kind == "age-let-item") { return 2 }
     return 0
@@ -209,15 +216,15 @@ fn category_name(category int) Str {
     return "value"
 }
 
-fn row_role(pg List<int>, ast List<int>, row int) Str {
-    let field = ast.get(row * ast_stride() + ast_field())
+fn row_role(pg List<int>, ast List<List<int>>, row int) Str {
+    let field = paged_get(ast, row * ast_stride() + ast_field())
     if (field < 0) { return "" }
     return field_name(pg, field)
 }
 
-fn expression_owner(pg List<int>, ast List<int>, row int) int {
+fn expression_owner(pg List<int>, ast List<List<int>>, row int) int {
     var child = row
-    var parent = ast.get(child * ast_stride() + ast_parent())
+    var parent = paged_get(ast, child * ast_stride() + ast_parent())
     for (parent >= 0) {
         let category = declaration_category(pg, ast, parent)
         if (category != 0) {
@@ -226,7 +233,7 @@ fn expression_owner(pg List<int>, ast List<int>, row int) int {
             return -1
         }
         child = parent
-        parent = ast.get(child * ast_stride() + ast_parent())
+        parent = paged_get(ast, child * ast_stride() + ast_parent())
     }
     return -1
 }
@@ -234,15 +241,15 @@ fn expression_owner(pg List<int>, ast List<int>, row int) int {
 // Keep declaration roles and unresolved expression sites in the same
 // source/AST coordinate space. Scope and symbol binding belong to the
 // semantic consumer; these candidate edges never reject an initializer.
-fn declaration_report(pg List<int>, ast List<int>, src List<int>, source_id int) Str {
+fn declaration_report(pg List<int>, ast List<List<int>>, src List<List<int>>, source_id int) Str {
     var out = ""
     var row = 0
-    for (row < ast.len() / ast_stride()) {
+    for (row < paged_len(ast) / ast_stride()) {
         let at = row * ast_stride()
-        let kind = ast_kind_name(pg, ast.get(at + ast_kind()))
-        let parent = ast.get(at + ast_parent())
-        if (kind == "ident" && parent >= 0 && (ast.get(at + ast_flags()) & flag_generated()) == 0) {
-            let parent_kind = ast_kind_name(pg, ast.get(parent * ast_stride() + ast_kind()))
+        let kind = ast_kind_name(pg, paged_get(ast, at + ast_kind()))
+        let parent = paged_get(ast, at + ast_parent())
+        if (kind == "ident" && parent >= 0 && (paged_get(ast, at + ast_flags()) & flag_generated()) == 0) {
+            let parent_kind = ast_kind_name(pg, paged_get(ast, parent * ast_stride() + ast_kind()))
             var owner = -1
             var prefix = "DECL "
             if (row_role(pg, ast, row) == "name" && declaration_category(pg, ast, parent) != 0) { owner = parent }
@@ -251,8 +258,8 @@ fn declaration_report(pg List<int>, ast List<int>, src List<int>, source_id int)
                 prefix = "CANDIDATE "
             }
             if (owner >= 0) {
-                let start = ast.get(at + ast_start())
-                let end = ast.get(at + ast_end())
+                let start = paged_get(ast, at + ast_start())
+                let end = paged_get(ast, at + ast_end())
                 let text = byte_text(src, start, end)
                 let category = category_name(declaration_category(pg, ast, owner))
                 out = out + prefix + from_int(source_id) + " " + from_int(owner) + " " + category + " " + text + " " + from_int(start) + ".." + from_int(end) + "\n"
@@ -263,23 +270,26 @@ fn declaration_report(pg List<int>, ast List<int>, src List<int>, source_id int)
     return out
 }
 
-fn catalog_file(pg List<int>, mode int, src List<int>, name Str, source_id int, kind int, package Str, inventory Str, graph List<int>) Str {
-    let valid = decode_utf8(src)
+fn catalog_file(pg List<int>, mode int, src List<List<int>>, name Str, source_id int, kind int, package Str, inventory Str, graph List<List<int>>) Str {
+    if (paged_len(src) > 60000) { return "MODULE_ERR UTF8 " + name }
+    var flat_src = List<int>.new()
+    paged_read_range(src, 0, paged_len(src), flat_src)
+    let valid = decode_utf8(flat_src)
     is valid {
         Some(_) -> {}
         None -> { return "MODULE_ERR UTF8 " + name }
     }
-    var t = List<int>.new()
-    var edges = List<int>.new()
-    var decls = List<int>.new()
-    var diags = List<int>.new()
+    var t = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var diags = paged_new()
     let root = parse_cst(pg, mode, src, t, edges, decls, diags, 1048576, 67108864)
     if (root == -2 || root == -3) { return "MODULE_ERR RESOURCE " + name }
     if (root < 0) { return "MODULE_ERR PARSER " + name }
-    if (diags.len() > 0 || has_error_nodes(t, edges, root)) { return "MODULE_ERR SYNTAX " + name }
-    if (assert_lossless(t, edges, decls, root, src.len()) != 0) { return "MODULE_ERR LOSSLESS " + name }
-    var ast = List<int>.new()
-    if (project_ast(t, edges, decls, root, src.len(), source_id, 0, ast) < 0) {
+    if (paged_len(diags) > 0 || has_error_nodes(t, edges, root)) { return "MODULE_ERR SYNTAX " + name }
+    if (assert_lossless(t, edges, decls, root, paged_len(src)) != 0) { return "MODULE_ERR LOSSLESS " + name }
+    var ast = paged_new()
+    if (project_ast(t, edges, decls, root, paged_len(src), source_id, 0, ast) < 0) {
         return "MODULE_ERR PROJECTION " + name
     }
     let refs = import_report(pg, ast, src, source_id, kind, package.clone(), inventory, graph)
@@ -289,35 +299,35 @@ fn catalog_file(pg List<int>, mode int, src List<int>, name Str, source_id int, 
     return "MODULE " + from_int(source_id) + " " + package + "." + module + " " + provider_name(kind) + " " + name + "\n" + refs + declarations + ast_canonical(pg, ast)
 }
 
-fn graph_has_cycle(graph List<int>, count int) bool {
-    var indegree = List<int>.new()
+fn graph_has_cycle(graph List<List<int>>, count int) bool {
+    var indegree = paged_new()
     var i = 0
     for (i < count) {
-        indegree.push(0)
+        paged_push(indegree, 0)
         i = i + 1
     }
     i = 1
-    for (i < graph.len()) {
-        let target = graph.get(i)
-        indegree.set(target, indegree.get(target) + 1)
+    for (i < paged_len(graph)) {
+        let target = paged_get(graph, i)
+        paged_set(indegree, target, paged_get(indegree, target) + 1)
         i = i + 2
     }
-    var ready = List<int>.new()
+    var ready = paged_new()
     i = 0
     for (i < count) {
-        if (indegree.get(i) == 0) { ready.push(i) }
+        if (paged_get(indegree, i) == 0) { paged_push(ready, i) }
         i = i + 1
     }
     var head = 0
-    for (head < ready.len()) {
-        let current = ready.get(head)
+    for (head < paged_len(ready)) {
+        let current = paged_get(ready, head)
         i = 0
-        for (i < graph.len()) {
-            if (graph.get(i) == current) {
-                let target = graph.get(i + 1)
-                let next = indegree.get(target) - 1
-                indegree.set(target, next)
-                if (next == 0) { ready.push(target) }
+        for (i < paged_len(graph)) {
+            if (paged_get(graph, i) == current) {
+                let target = paged_get(graph, i + 1)
+                let next = paged_get(indegree, target) - 1
+                paged_set(indegree, target, next)
+                if (next == 0) { paged_push(ready, target) }
             }
             i = i + 2
         }
@@ -332,8 +342,8 @@ pub fn catalog_directory(profile Str, package Str, directory Str, inventory Str)
     if (!pg_ok(pg)) { return "MODULE_ERR GRAMMAR" }
     var names = split(inventory.clone(), "\n")
     let count = names.len()
-    var seen = List<int>.new()
-    var graph = List<int>.new()
+    var seen = paged_new()
+    var graph = paged_new()
     var out = "CATALOG\n"
     for (names.len() > 0) {
         let name = names.remove(0)
@@ -343,13 +353,14 @@ pub fn catalog_directory(profile Str, package Str, directory Str, inventory Str)
             if (!identifier(module.clone())) { return "MODULE_ERR NAME " + name.clone() }
             let id = inventory_id(inventory.clone(), name.clone())
             if (seen_file(seen, id)) { return "MODULE_ERR DUPLICATE " + name.clone() }
-            seen.push(id)
+            paged_push(seen, id)
             if (kind > 0 && inventory_id(inventory.clone(), module + ".at") < 0) {
                 return "MODULE_ERR PUBLIC " + name
             }
             let file = read_bytes(join(directory.clone(), name.clone()))
             is file {
                 Some(src) -> {
+            let src = paged_from_flat(src)
                     let result = catalog_file(pg, mode, src, name.clone(), id, kind, package.clone(), inventory.clone(), graph)
                     if (starts_with(result.clone(), "MODULE_ERR ")) { return result }
                     out = out + result

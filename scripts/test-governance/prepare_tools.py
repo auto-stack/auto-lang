@@ -208,6 +208,9 @@ def case_tools(rows):
         if row["adapter"] in ("ac","syntax"):names.add("ac")
         elif row["adapter"]=="probe":
             recipe=row.get("case_recipe") or ""
+            if recipe == "ac-aac-gen1/native-run-v1":
+                # The case parent admits the worker supplied by AAC1053_GEN1_DIR.
+                continue
             matched=False
             for prefix,tool in (("ac-a2r/","a2x"),("ac-a2c/","a2x"),("ac-a2py/","a2x-python-debug"),("ac-av/","av"),("ac/mir-native-collections-","mn-collections"),("ac/mir-native-","mn"),("cte/","cte"),("sema/","sema"),("abi/","abi")):
                 if recipe.startswith(prefix):names.add(tool);matched=True;break

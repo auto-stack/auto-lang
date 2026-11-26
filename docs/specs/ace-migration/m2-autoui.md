@@ -713,6 +713,20 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 020 Music Player | 原生代理扫描真实曲库 393 首。实窗验证播放、暂停和恢复、前后换曲、进度定位及自然曲末续播。列表末尾播放完毕后停止。切曲后接收当前来源的回报，关闭清除模型和绑定。 |
 | 030 Video Player | 原生代理扫描 14 个视频并显示 3 个目录分组。实窗验证播放、暂停和恢复，50% 定位到 24.7145 秒并更新进度，关闭清除模型和绑定。受检 AV 的本地文件对话框按取消处理。 |
 
+### PLAN-110 的 W1 U04 接收（Windows AV/Iced）
+
+`017-chat` 通过 `ace_node_desktop_window --project src/front/app.at --back-origin http://127.0.0.1:8080 --stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"` 接入受检 AGE 包面。原入口、实窗回放、正反回归及两仓交付身份见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
+
+| W1 原入口 | 实窗接收结果 |
+|---|---|
+| 017 Chat `src/front/app.at` | 对接真实 Rust HTTP 后端，验证发送（键入、快捷 chip、Emoji）、空草稿及纯空白守卫（T4；纯空白由受检会话用例 `plan110_empty_draft_guard_blocks_the_child_channel_call` 覆盖，真窗脚本的 argv 会 trim 文本）、发送后清空输入（T5）、联系人切换（T10）、Bot 回复（T12）、在途与正常关闭（无晚到写回）、断连具名报错与重启恢复。携带显式路由时连接 `/api/stream`（T7），`Typing` 以记录载荷派发并显示输入提示（T9），`NewMessage` 通过推送触发 `St_RefreshMessages` 呈现远端新消息（T6）。 |
+
+**具名差异与运行交接边界**：
+- **显式流路由要求与安全默认**：宿主只派发通过 `--stream-route 变体=根消息` 显式配置的流事件；未配置路由的变体跳过并计入 `streams[].skipped`（可据此核对配置），不引发默认回声写列表陷阱。运行 017 AV 窗口须传入 `--stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"`。
+- **D1（T6 刷新呈现）**：017 的 `messages` 为动态列表，`Http.get_json` 返回动态 JSON 对象，若向其直接追加 `NewMessage(Message)` 的 typed 记录会导致后续视图/过渡触发 `DynTypeMismatch`，因此 AV 端通过 `--stream-route NewMessage=St_RefreshMessages` 以推送触发 HTTP 刷新呈现新消息（外部可见结果与 T6 一致，机制不同于 A2Vue 的单条追加）。
+- **D4（失败原地列表变更不回滚）**：受检包面发生运行时错误时，失败的原地列表变更不会自动回滚。本计划未处理该性质；是否属车道既有行为尚未独立归因，按 T-04 复审裁定作为具名车道项交接。
+- **R-09（流事件出队节奏）**：宿主流队列按窗口帧步进逐帧出队。空闲窗口帧率较低时，高并发连发的派发会随之变慢（事件保留在队列、不丢失；给足时间后全部按序派发），T-04 复审已记录该观察。
+
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 
 - **交付来源**：[PLAN-1072](../../plans/archive/1072-autoui-vue-web.md)（归档件；冻结门 `cargo t ace-source` 923/923 PASS、`cargo t ace-av` 1426/1428 仅预存 `host_console`×2、UI 受影响 10 套件全部零失败、`plan1072_component_style` 19/19 通过）。
@@ -770,6 +784,16 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | AutoOS Widgets Gallery `/navigationmenu` | 原路由使用已注册的 Vue NavigationMenu 控件，保留 `#overview` 与 `#buttons`。键盘能打开和激活链接，Escape 和链接激活恢复触发器焦点。离页卸载控件，重新进入从关闭态开始。 |
 
 双应用对照验证了应用级 Store 跨路由保留、页面本地状态随路由新建、并行应用隔离及卸载后旧事件拒绝。同一路由上的请求错误显示和清除保留当前页面实例及本地状态。
+
+### PLAN-110 的 U04 接收（A2Vue / Chrome）
+
+`017-chat` 经逐单元组件面预处理、去重 Store 组装与 `generate_sfcs_with_lane_product_stores` 生成四件组件 SFC 与 `useChatStore.ts`，完成 Vite 冷构建并在真实 Chrome 对接真实 Rust 后端验证。原输入、驱动、永久回归及浏览器收据见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
+
+| 原入口 | 生产生成与浏览器接收结果 |
+|---|---|
+| 017 Chat | 18/18 浏览器检查通过，覆盖基础 13 项（种子联系人与消息、键入/快捷 chip 发送、空草稿守卫、发送后清框、Emoji 追加、联系人切换、Bot 回复与后端持久化）及 5 项双标签真实 `/api/stream` SSE 检查（T7 双标签建连、T6 跨标签 `NewMessage` 实时追加、T9 跨标签 `Typing` 提示、连续发送状态保持及零脚本错误）。T2 的双向气泡方向由同目录 `check-t2-t13.mjs` 定点探针（6 右 / 4 左）与 AV 侧渲染共同覆盖，不在这 13 项内。 |
+
+**原源既有缺口（Q6）**：原验收 `acceptance.atd` T13 要求搜索框动态过滤联系人列表，但原冻结源码 `chat_sidebar.at` 仅触发 `on_search(.local_query)` 而未在列表渲染中按 `search_query` 过滤 `for c in .contacts`；本计划保持原示例零改动，T13 记为原源既有缺口。
 
 ## 16. U03 本地应用语义批（PLAN-105，2026-11-21 已交付）
 
@@ -937,7 +961,7 @@ A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可�
 
 AGE 的两个包编译入口（组件面 `age-component` 与包面 `age-package`）接受 widget 的 `actions { … }` 成员。此前该槽位在成员 span 具名拒绝，原样 041 因此在入口报 `expected fn, found widget`。
 
-- **语法**：`actions` 进入 contextual 声明表；`age-node-member` 增加 `age-actions-member` 备选。条目体接纳下列词元形式：`action (id: …, handler: .Msg, title: …, icon: …, shortcut: …, enabled_if: …, checked_if: …)`、`toolbar { item (action: "<id>") | sep }`、嵌套块，以及 ident、int/`affix-num`、字符串、`sep`、`.`/`:`/`,`/括号/`-`/`+`。布尔关键字 token（`true`/`false`）不在其中。`sep` 在两个 AGE profile 中是专用词元（`sep-tok`），须单列。属性值位置的 `.Msg` 拼写由条目体接纳，无需单独规则。条目体不参与受检执行。
+- **语法**：`actions` 进入 contextual 声明表；`age-node-member` 增加 `age-actions-member` 备选。条目体接纳下列词元形式：`action (id: …, handler: .Msg, title: …, icon: …, shortcut: …, enabled_if: …, checked_if: …)`、`toolbar { item (action: "<id>") | sep }`、嵌套块，以及 ident、int/`affix-num`、字符串、`sep`、`.`/`:`/`,`/括号/`-`/`+`。布尔关键字 token（`true`/`false`）不在其中。`sep` 在两个 AGE profile 中是软关键字（ident 拼写 `age-bare-sep`），须单列。属性值位置的 `.Msg` 拼写由条目体接纳，无需单独规则。条目体不参与受检执行。
 - **投影**：投影行为 `role: "actions"`，`text` 取花括号之间的原文；条目与工具栏顺序由宿主侧解析（AutoUI `ace_actions`），不在语言侧建注册表模型。
 - **校验**（按作者书写形扫描 `action (` 与首个 `toolbar {`；均在引用的源位置具名拒绝）：
   - `handler` 未命中本 widget `on` 块声明的事件 → `source.age.action-handler`；
@@ -978,3 +1002,11 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - **动态行装载**：`json.to_value(<text>)` 走 `json.parse`，`fs.tree` 返回目录
   记录；宿主整体填充的无注解列表归一到动态元素列表，记录字段经动态行投影读。
   041 的 `tree_nodes` 与 TreeView/FileDialog 的记录列表依赖这条车道。
+
+## 包面通道载荷、输入回写与记录流派发（AutoUI PLAN-110）
+
+受检 AGE 包面支持分支与循环体内的子组件通道调用，并按源代码所在分支守卫位置发射出站事件；无状态子组件的常量载荷通道（`unit_callback_literal`）通过 `handler_forwards` 携带作者字面量载荷，并保留字面量种类（`"42"` 仍是文本、`7` 仍是整数、`true` 仍是布尔，不按文本回推类型）。子组件向父组件转发的根消息在非 HTTP 包内维持同事务内联回滚语义，在声明 HTTP 的包中入队由宿主重放调度。
+
+`input (value: .field)` 在组件无文本载荷 `oninput` 或与文本输入联动时，由会话为模型文本字段合成受检 setter 并在 `dispatch_input` 中先于 handler 写入。`computed` / `watch` 成员中的 `.store.*` 引用及 `if` 表达式递归与视图保持同源重命名，视图事件实参支持点前缀循环变量。
+
+顶层 JSON 数组经 `Http.get_json` 写入无类型动态列表字段（`List<Dyn>`）时，类型检查、MIR 校验与所有权检查放行该赋值，运行时移动指令将 `Dyn` 包裹的 JSON 数组解包为列表句柄。`json.from_value` 在包面映射为 `auto.json.stringify.v1`，`av.text.scan/1` 能力统一按 HIR 内建实况派生并放行包面 `StrTrim`。`WidgetProgram` 为单标量记录载荷根消息提供 `payload_messages` 与 `dispatch_fields` 宿主派发入口。

@@ -5,22 +5,36 @@
 // only the semantic classification; the real host execution is a named
 // successor (1053).
 
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.take_step
+use app.semantic_tree.build_child_index
+use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
+use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
 use app.semantic_tree.span_text
+use app.source_ast.ast_kind
+use app.source_ast.ast_stride
+use app.syntax_program.n_rules
+use app.syntax_program.rule_kind
+use app.syntax_program.rule_name
 use std.conv.from_int
 
-fn module_name(modules List<int>, id int) Str {
+fn module_name(modules List<List<int>>, id int) Str {
     var offset = 0
     var current = 0
-    for (offset < modules.len()) {
-        let end = offset + 1 + modules.get(offset)
+    for (offset < paged_len(modules)) {
+        let end = offset + 1 + paged_get(modules, offset)
         if (current == id) { return span_text(modules, offset + 1, end) }
         offset = end
         current = current + 1
@@ -29,7 +43,7 @@ fn module_name(modules List<int>, id int) Str {
 }
 
 // "DOMAIN-NODE <module> <name> <span-start>..<span-end>" per domain node.
-pub fn domain_node_report(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, fuel List<int>, deadline i64) Str {
+pub fn domain_node_report(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, fuel List<int>, deadline i64) Str {
     var report = ""
     var row = 0
     for (row < row_count(ast)) {
@@ -48,4 +62,156 @@ pub fn domain_node_report(pg List<int>, ast List<int>, links List<int>, src List
         row = row + 1
     }
     return report
+}
+
+pub fn system_target(name Str) int {
+    if (name == "Windows") { return 1 }
+    if (name == "Linux") { return 2 }
+    if (name == "Mac") { return 3 }
+    return 0
+}
+
+fn in_item_kind(pg List<int>) int {
+    var rule = 0
+    for (rule < n_rules(pg)) {
+        if (rule_name(pg, rule) == "in-item") { return rule_kind(rule) }
+        rule = rule + 1
+    }
+    return -1
+}
+
+fn current_sys_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, row int) int {
+    let namespace = child_with_role(pg, ast, links, row, "namespace")
+    if (namespace < 0 || spelling(src, ast, namespace) != "sys") { return -1 }
+    let tail = child_with_role(pg, ast, links, row, "tail")
+    if (tail < 0) { return -1 }
+    let arms = child_with_role(pg, ast, links, tail, "is")
+    if (arms < 0) { return -1 }
+    let expression = child_with_role(pg, ast, links, arms, "scrutinee")
+    if (expression < 0) { return -1 }
+    let operand = child_with_kind(pg, ast, links, expression, "in-ct-unary")
+    if (operand < 0) { return -1 }
+    let reference = child_with_role(pg, ast, links, operand, "name")
+    if (reference < 0) { return -1 }
+    let head = child_with_role(pg, ast, links, reference, "head")
+    if (head < 0) { return -1 }
+    let member = child_with_role(pg, ast, links, reference, "member")
+    if (member < 0 && spelling(src, ast, head) == "current") { return arms }
+    if (member >= 0 && spelling(src, ast, head) == "sys" && spelling(src, ast, member) == "current") { return arms }
+    return -1
+}
+
+// Source outside the selected bodies is masked after all arms have parsed.
+// Byte positions and line breaks still refer to the original snapshot.
+pub fn project_sys_imports(pg List<int>, src List<List<int>>, ast List<List<int>>, target int, projected List<List<int>>, error List<int>) int {
+    if (target == 0) { return 0 }
+    let in_kind = in_item_kind(pg)
+    if (in_kind < 0) { return 0 }
+    var links = paged_new()
+    var cuts = paged_new()
+    var row = 0
+    for (row < row_count(ast)) {
+        if (paged_get(ast, row * ast_stride() + ast_kind()) == in_kind) {
+            if (paged_len(links) == 0 && !build_child_index(ast, links)) { return -1 }
+            let arms = current_sys_match(pg, ast, links, src, row)
+            if (arms >= 0) {
+                let status = record_sys_cuts(pg, src, ast, links, target, row, arms, cuts, error)
+                if (status < 0) { return status }
+            }
+        }
+        row = row + 1
+    }
+    if (paged_len(cuts) == 0) { return 0 }
+    copy_with_cuts(src, cuts, projected)
+    return 1
+}
+
+fn record_sys_cuts(pg List<int>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, target int, row int, arms int, cuts List<List<int>>, error List<int>) int {
+    var selected = -1
+    var seen = List<int>.new()
+    seen.push(0)
+    seen.push(0)
+    seen.push(0)
+    seen.push(0)
+    var arm = first_child(links, arms)
+    for (arm >= 0) {
+        if (kind(pg, ast, arm) == "in-arm") {
+            let qualifier = child_with_role(pg, ast, links, arm, "qual")
+            if (qualifier >= 0) {
+                let name = child_with_role(pg, ast, links, qualifier, "qual")
+                if (name < 0 || spelling(src, ast, name) != "sys") { return target_error(ast, arm, error, -2) }
+            }
+            let pattern = child_with_role(pg, ast, links, arm, "pattern")
+            if (pattern < 0) { return -1 }
+            let name = spelling(src, ast, pattern)
+            if (name == "host") { return 0 }
+            var platform = system_target(name.clone())
+            if (name == "current") { platform = target }
+            if (platform == 0) { return target_error(ast, arm, error, -3) }
+            if (seen.get(platform) != 0) { return target_error(ast, arm, error, -4) }
+            seen.set(platform, 1)
+            if (platform == target) { selected = arm }
+        }
+        arm = next_sibling(links, arm)
+    }
+    let start = start_of(ast, row)
+    let end = end_of(ast, row)
+    if (selected < 0) {
+        add_cut(cuts, start, end)
+        return 1
+    }
+    let body = child_with_role(pg, ast, links, selected, "body")
+    if (body < 0) { return -1 }
+    let only_use = child_with_role(pg, ast, links, body, "use")
+    if (only_use >= 0) {
+        if (child_with_role(pg, ast, links, only_use, "syms") >= 0) { return 0 }
+        add_cut(cuts, start, start_of(ast, only_use))
+        add_cut(cuts, end_of(ast, only_use), end)
+        return 1
+    }
+    let block = child_with_role(pg, ast, links, body, "block")
+    if (block < 0 || !ordinary_import_block(pg, ast, links, block)) { return 0 }
+    let open = child_with_kind(pg, ast, links, block, "lbrace")
+    let close = child_with_kind(pg, ast, links, block, "rbrace")
+    if (open < 0 || close < 0) { return -1 }
+    add_cut(cuts, start, end_of(ast, open))
+    add_cut(cuts, start_of(ast, close), end)
+    return 1
+}
+
+fn ordinary_import_block(pg List<int>, ast List<List<int>>, links List<List<int>>, block int) bool {
+    var row = first_child(links, block)
+    for (row >= 0) {
+        if (kind(pg, ast, row) == "in-stmt") {
+            let item = child_with_role(pg, ast, links, row, "use")
+            if (item < 0 || child_with_role(pg, ast, links, item, "syms") >= 0) { return false }
+        }
+        row = next_sibling(links, row)
+    }
+    return true
+}
+
+fn target_error(ast List<List<int>>, row int, error List<int>, code int) int {
+    error.set(0, start_of(ast, row))
+    error.set(1, end_of(ast, row))
+    return code
+}
+
+fn add_cut(cuts List<List<int>>, start int, end int) int {
+    paged_push(cuts, start)
+    paged_push(cuts, end)
+    return 0
+}
+
+fn copy_with_cuts(src List<List<int>>, cuts List<List<int>>, projected List<List<int>>) int {
+    var offset = 0
+    var cut = 0
+    for (offset < paged_len(src)) {
+        for (cut < paged_len(cuts) && paged_get(cuts, cut + 1) <= offset) { cut = cut + 2 }
+        var value = paged_get(src, offset)
+        if (cut < paged_len(cuts) && paged_get(cuts, cut) <= offset && value != 10 && value != 13) { value = 32 }
+        paged_push(projected, value)
+        offset = offset + 1
+    }
+    return 0
 }

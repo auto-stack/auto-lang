@@ -1,3 +1,4 @@
+use app.paged.paged_push
 use app.binding.bind_budget
 use app.binding.take_step
 use app.semantic_tree.child_with_role
@@ -17,7 +18,7 @@ pub fn pending_foreign() int { return 4 }
 pub fn deferred_stride() int { return 3 }
 pub fn annotation_stride() int { return 3 }
 
-fn declaration_owner(pg List<int>, ast List<int>, row int, fuel List<int>, deadline i64) int {
+fn declaration_owner(pg List<int>, ast List<List<int>>, row int, fuel List<int>, deadline i64) int {
     var node = row
     for (node >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
@@ -29,7 +30,7 @@ fn declaration_owner(pg List<int>, ast List<int>, row int, fuel List<int>, deadl
     return -1
 }
 
-fn deferred_kind(pg List<int>, ast List<int>, row int, node_kind Str) int {
+fn deferred_kind(pg List<int>, ast List<List<int>>, row int, node_kind Str) int {
     if (node_kind == "type-params") { return pending_templates() }
     let compile_time = node_kind == "in-item" || node_kind == "ct-if-item" || node_kind == "ct-is-item" || node_kind == "ct-for-item" || node_kind == "hash-expr"
     let stmt_ct = node_kind == "hash-if-stmt" || node_kind == "hash-is-stmt" || node_kind == "hash-for-stmt" || node_kind == "hash-macro-stmt"
@@ -40,7 +41,7 @@ fn deferred_kind(pg List<int>, ast List<int>, row int, node_kind Str) int {
     return 0
 }
 
-fn attribute_owner(pg List<int>, ast List<int>, links List<int>, entry int) int {
+fn attribute_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, entry int) int {
     var node = parent(ast, entry)
     if (kind(pg, ast, node) == "attribute-entry-tail") { node = parent(ast, node) }
     if (kind(pg, ast, node) != "declaration-attribute") { return -1 }
@@ -69,7 +70,7 @@ fn annotation_allowed(name Str, owner_kind Str) bool {
 // Facts carry the actual target AST, attribute entry, and name row. Runtime
 // or compile-time consumers can address the argument children using the same
 // projection, including source IDs and the original byte spans.
-pub fn collect_declaration_inputs(pg List<int>, ast List<int>, links List<int>, src List<int>, metadata List<int>, pending List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn collect_declaration_inputs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, metadata List<List<int>>, pending List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) {
@@ -84,9 +85,9 @@ pub fn collect_declaration_inputs(pg List<int>, ast List<int>, links List<int>, 
                 errors.push(row)
                 return bind_budget()
             }
-            pending.push(work_kind)
-            pending.push(row)
-            pending.push(owner)
+            paged_push(pending, work_kind)
+            paged_push(pending, row)
+            paged_push(pending, owner)
         }
         if (node_kind == "attribute-entry") {
             let owner = attribute_owner(pg, ast, links, row)
@@ -99,9 +100,9 @@ pub fn collect_declaration_inputs(pg List<int>, ast List<int>, links List<int>, 
                 errors.push(name)
                 return annotation_owner_error()
             }
-            metadata.push(owner)
-            metadata.push(row)
-            metadata.push(name)
+            paged_push(metadata, owner)
+            paged_push(metadata, row)
+            paged_push(metadata, name)
         }
         row = row + 1
     }

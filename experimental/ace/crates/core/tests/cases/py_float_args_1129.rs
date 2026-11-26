@@ -149,7 +149,13 @@ fn main() int {
 ",
     );
     let (v1, v2) = headers(&mixed);
-    assert_eq!(v2, 5, "dict(), repr(\"a\"), `+`, `[0.5]` and `get(...)`");
+    // PLAN-1137: the binary operation moved to the receiver-less `/3`.
+    assert_eq!(v2, 4, "dict(), repr(\"a\"), `[0.5]` and `get(...)`");
+    let v3 = texts(&mixed)
+        .iter()
+        .filter(|t| t.starts_with("p967.frame/3\n"))
+        .count();
+    assert_eq!(v3, 1, "the ``+`` alone speaks p967.frame/3");
     assert!(v1 >= 3, "two imports and the receiver frames: {v1}");
     // the float literals are static typed text — the 21/21/22-bit words of
     // 0.1f32… of 0.5f32 — and the retired `F:` disguise is nowhere

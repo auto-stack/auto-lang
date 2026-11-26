@@ -3,12 +3,49 @@
 use ace_aac_syntax_conformance::run_global_hir_admission;
 use ace_aac_syntax_conformance::{
     observe_hir_publication, observe_project_inventory, run_base_mir_case, run_base_mir_control,
-    run_core_hir_case, run_core_hir_project, run_semantic_case, run_semantic_project,
-    run_type_case, run_type_project,
+    run_core_hir_case, run_core_hir_project, run_core_hir_sys_project, run_semantic_case,
+    run_semantic_project, run_type_case, run_type_project,
 };
 
 fn observe(source: &str) -> String {
     run_semantic_case(source.as_bytes(), None).expect("Auto semantic stage driver")
+}
+
+#[test]
+fn types_platform_source_calls_using_the_frozen_signatures() {
+    let good = "fn main(region int) int { return mem_read_u8(region, 0) }";
+    assert!(type_report(good).starts_with("aac.type-report/1\n"));
+
+    let wrong = "fn main(region int) int { return mem_read_u8(region, false) }";
+    let start = wrong.find("false").unwrap();
+    assert_eq!(type_report(wrong), format!("ERROR type.argument 0 {start}..{}\n", start + 5));
+
+    let text = "fn main(handle int, text str) int { return io_write_some(handle, text) }";
+    assert!(type_report(text).starts_with("aac.type-report/1\n"));
+}
+
+#[test]
+fn aac_project_selects_sys_imports_with_original_positions() {
+    let main = concat!(
+        "#in sys is current {\n",
+        "    sys.Windows -> { use app.chosen.answer }\n",
+        "    Linux -> { use app.unavailable.answer }\n",
+        "}\n",
+        "fn main() int { return answer() }\n",
+    );
+    let chosen = ("chosen", "pub fn answer() int { return 42 }");
+    let modules = [("main", main), chosen];
+    let untargeted = run_core_hir_project(&modules).unwrap();
+    assert!(untargeted.starts_with("aac.pending-work/1\nPENDING 2"), "{untargeted}");
+    let windows = run_core_hir_sys_project(&modules, "Windows").unwrap();
+    assert!(windows.starts_with("hir(schema:"), "{windows}");
+    assert!(windows.contains("name: \"app.chosen.answer\""), "{windows}");
+
+    let duplicate = main.replace("Linux", "current");
+    let start = duplicate.find("current ->").unwrap();
+    let end = duplicate[start..].find('\n').unwrap() + start;
+    let result = run_core_hir_sys_project(&[("main", &duplicate), chosen], "Windows").unwrap();
+    assert_eq!(result, format!("ERROR source.cte.duplicate-arm 0 {start}..{end}\n"));
 }
 
 fn canonical_source<'a>(corpus: &'a str, title: &str) -> &'a str {
@@ -232,8 +269,8 @@ fn binds_variant_payloads_in_their_own_arm() {
         format!("ERROR bind.unresolved 0 {site}..{}\n", site + 6)
     );
     let corpus =
-        include_str!("../../../../../crates/auto-lang/test/cases/language/types/variants.case.ad");
-    let named = canonical_source(corpus, "named-enum-payload");
+        include_str!("../../../../../crates/auto-lang/test/cases/language/08_types/variants.case.ad");
+    let named = canonical_source(corpus, "010-named-enum-payload");
     let reordered = named.replace("code: 42, text: \"ok\"", "text: \"ok\", code: 42");
     let report = type_report(&reordered);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
@@ -262,17 +299,17 @@ fn binds_variant_payloads_in_their_own_arm() {
 #[test]
 fn distinguishes_fallthrough_statements_from_match_expressions() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/patterns/nested-match.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/09_patterns/nested-match.case.ad"
     );
     let case = |title: &str| canonical_source(corpus, title);
-    for title in ["statement-fallthrough", "guard-arm", "or-arm"] {
+    for title in ["115-statement-fallthrough", "075-guard-arm", "095-or-arm"] {
         let report = type_report(case(title));
         assert!(
             report.starts_with("aac.type-report/1\n"),
             "{title}: {report}"
         );
     }
-    let nested = case("nested-result-option");
+    let nested = case("035-nested-result-option");
     let report = type_report(nested);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
     let type_rows: Vec<Vec<_>> = report
@@ -302,7 +339,7 @@ fn distinguishes_fallthrough_statements_from_match_expressions() {
             "{expression}: {report}"
         );
     }
-    let invalid = case("nonexhaustive-expr-rejects");
+    let invalid = case("105-nonexhaustive-expr-rejects");
     let start = invalid.find("is 1").unwrap();
     let stop = start + "is 1 { 1 -> 40 }".len();
     assert_eq!(
@@ -496,10 +533,10 @@ fn resolves_a_reexport_to_its_own_package_namespace() {
 #[test]
 fn verifies_the_autodown_cross_package_reexport() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/modules/imports-globals.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
     let section = corpus
-        .split_once("## Case: dependency-reexport-alias")
+        .split_once("## Case: 040-dependency-reexport-alias")
         .unwrap()
         .1;
     let case = section.split_once("## Case:").unwrap().0;
@@ -532,9 +569,9 @@ fn verifies_the_autodown_cross_package_reexport() {
 #[test]
 fn reports_exact_global_layout_and_accesses_from_autodown_source() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/modules/imports-globals.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
-    let section = corpus.split_once("## Case: module-global-once").unwrap().1;
+    let section = corpus.split_once("## Case: 020-module-global-once").unwrap().1;
     let case = section.split_once("## Case:").unwrap().0;
     let sources: Vec<_> = case
         .split("```auto")
@@ -620,6 +657,65 @@ fn orders_global_initializers_using_transitive_reads() {
 
 fn type_report(source: &str) -> String {
     run_type_case(source.as_bytes(), None).expect("Auto type stage driver")
+}
+
+#[test]
+fn types_list_new_with_primitive_and_nested_elements() {
+    let source = concat!(
+        "fn f() List<List<int>> {\n",
+        "    var ints = List<int>.new()\n",
+        "    let strings = List<Str>.new()\n",
+        "    return List<List<int>>.new()\n",
+        "}\n",
+    );
+    let report = type_report(source);
+    assert!(report.starts_with("aac.type-report/1\n"), "{report}");
+    let list_of = |element: &str| {
+        let lane = format!("24 {element} 0");
+        report
+            .lines()
+            .filter_map(|line| line.strip_prefix("TYPE ")?.split_once(' '))
+            .find_map(|(id, shape)| (shape == lane).then_some(id))
+            .unwrap_or_else(|| panic!("missing List type for element {element}: {report}"))
+    };
+    let ints = list_of("1");
+    for (call, expected) in [
+        ("List<int>.new()", ints),
+        ("List<Str>.new()", list_of("3")),
+        ("List<List<int>>.new()", list_of(ints)),
+    ] {
+        let start = source.find(call).unwrap();
+        let expected_fact = format!(" 0 {start}..{} {expected}", start + call.len());
+        assert_eq!(
+            report
+                .lines()
+                .filter(|line| line.starts_with("TY ") && line.ends_with(&expected_fact))
+                .count(),
+            2,
+            "{call} must type both the call and its expression wrapper: {report}",
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_list_new_calls() {
+    for (value, diagnostic) in [
+        ("List<int>.new(1)", "type.argument"),
+        ("List<List<Zed>>.new()", "type.unresolved"),
+        ("List<int, Str>.new()", "type.unresolved"),
+        ("List<int>.other()", "type.unresolved"),
+        ("List<int>.new", "type.unresolved"),
+    ] {
+        let prefix = "fn f() int {\n    var xs = ";
+        let source = format!("{prefix}{value}\n    return 0\n}}\n");
+        let start = prefix.len();
+        let end = start + value.len();
+        assert_eq!(
+            type_report(&source),
+            format!("ERROR {diagnostic} 0 {start}..{end}\n"),
+            "{value}",
+        );
+    }
 }
 
 #[test]
@@ -736,9 +832,9 @@ fn binds_methods_through_their_receiver_and_maps_formals() {
         format!("ERROR type.argument 0 {start}..{}\n", start + 1)
     );
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/calls/binding-pipeline.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/05_calls/binding-pipeline.case.ad"
     );
-    let pipe = canonical_source(corpus, "pipe-method-and-field");
+    let pipe = canonical_source(corpus, "010-pipe-method-and-field");
     let pipe_report = type_report(pipe);
     assert!(
         pipe_report.starts_with("aac.type-report/1\n"),
@@ -865,9 +961,9 @@ fn rechecks_descriptor_shape_references_and_mapped_types() {
 #[test]
 fn checks_integer_width_and_radix_before_type_publication() {
     let corpus = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/numbers/literals-conversions.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/03_numbers/literals-conversions.case.ad"
     );
-    for title in ["wide-exact", "mixed-width-explicit", "overflow-is-not-wrap"] {
+    for title in ["010-wide-exact", "020-mixed-width-explicit", "030-overflow-is-not-wrap"] {
         let report = type_report(canonical_source(corpus, title));
         assert!(
             report.starts_with("aac.type-report/1\n"),
@@ -1632,9 +1728,9 @@ fn builds_a_list_of_nested_futures_and_rejects_distinct_payloads() {
 #[test]
 fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
     let document = include_str!(
-        "../../../../../crates/auto-lang/test/cases/language/calls/binding-pipeline.case.ad"
+        "../../../../../crates/auto-lang/test/cases/language/05_calls/binding-pipeline.case.ad"
     );
-    let section = document.split_once("## Case: untyped-old-form").unwrap().1;
+    let section = document.split_once("## Case: 030-untyped-old-form").unwrap().1;
     let source = section
         .split_once("```auto")
         .unwrap()
@@ -1652,7 +1748,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
         type_report(bad),
         format!("ERROR type.argument 0 {start}..{}\n", start + 5)
     );
-    let complete = canonical_source(document, "forward-decl");
+    let complete = canonical_source(document, "130-forward-decl");
     let report = type_report(complete);
     assert!(report.starts_with("aac.type-report/1\n"), "{report}");
     let body = report
@@ -1663,7 +1759,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
         .nth(1)
         .unwrap();
     assert!(report.contains(&format!("USE {body} test 0 ")), "{report}");
-    let missing = canonical_source(document, "prototype-no-body");
+    let missing = canonical_source(document, "220-prototype-no-body");
     let prototype = "fn test() int;";
     let start = missing.find(prototype).unwrap();
     assert_eq!(
@@ -1723,39 +1819,55 @@ fn aac1048_instances_id_distinguishes_int_and_bool_instances() {
     // The template is stripped from the expanded program and the call is
     // rewritten to the concrete function (assembly spelling uses the
     // identity suffixes, so the Int instance is id_i32).
-    assert!(!report.contains("<T>"), "template survived expansion: {report}");
+    assert!(
+        !report.contains("<T>"),
+        "template survived expansion: {report}"
+    );
     assert!(report.contains("id_i32"), "concrete call missing: {report}");
     assert!(
-        report.lines().any(|l| l.starts_with("DECL") && l.contains("id_i32")),
+        report
+            .lines()
+            .any(|l| l.starts_with("DECL") && l.contains("id_i32")),
         "concrete declaration missing: {report}"
     );
     let mut templates = 0;
     let mut instances = 0;
     for line in sheet.lines() {
-        if line.starts_with("TEMPLATE ") { templates += 1 }
-        if line.starts_with("INSTANCE ") { instances += 1 }
+        if line.starts_with("TEMPLATE ") {
+            templates += 1
+        }
+        if line.starts_with("INSTANCE ") {
+            instances += 1
+        }
     }
     assert_eq!((templates, instances), (1, 1), "worksheet: {sheet}");
     // The logical identity is byte-compatible with the Rust reference.
-    let logical = sq_hash(
-        "ac935/instance-logical/v1",
-        &[b"app.main", b"tpl", b"id"],
-    );
+    let logical = sq_hash("ac935/instance-logical/v1", &[b"app.main", b"tpl", b"id"]);
     assert!(
         sheet.contains(&format!(" {logical} app.main id ")),
         "logical mismatch: {sheet}"
     );
     // A bool argument is a distinct instance with a distinct key.
-    let (_, sheet2) = run_instance_case(b"fn id<T>(x T) T { return x }\nfn main() int { let b = id(true)\n return 7 }".as_slice()).expect("bool instance");
+    let (_, sheet2) = run_instance_case(
+        b"fn id<T>(x T) T { return x }\nfn main() int { let b = id(true)\n return 7 }".as_slice(),
+    )
+    .expect("bool instance");
     let mut key1 = String::new();
     let mut key2 = String::new();
     for line in sheet.lines().chain(sheet2.lines()) {
         if let Some(rest) = line.strip_prefix("INSTANCE ") {
             let first = rest.split_whitespace().next().unwrap();
-            if key1.is_empty() { key1 = first.to_string() } else if first != key1 && key2.is_empty() { key2 = first.to_string() }
+            if key1.is_empty() {
+                key1 = first.to_string()
+            } else if first != key1 && key2.is_empty() {
+                key2 = first.to_string()
+            }
         }
     }
-    assert!(!key1.is_empty() && !key2.is_empty(), "expected two instance keys: {sheet} / {sheet2}");
+    assert!(
+        !key1.is_empty() && !key2.is_empty(),
+        "expected two instance keys: {sheet} / {sheet2}"
+    );
     assert_ne!(key1, key2, "Int and Bool instances must not share a key");
 }
 
@@ -1765,31 +1877,46 @@ fn aac1048_instances_swap_and_arity_refuse_without_reuse() {
 
     // Two type parameters, swapped argument order: distinct keys, no reuse.
     let (report, sheet) = run_instance_case(
-        b"fn pair<A, B>(a A, b B) A { return a }\nfn main() int { return pair(1, true) }".as_slice(),
-    ).expect("two-param instance");
+        b"fn pair<A, B>(a A, b B) A { return a }\nfn main() int { return pair(1, true) }"
+            .as_slice(),
+    )
+    .expect("two-param instance");
     assert!(report.contains("pair_i32_bool"), "concrete name: {report}");
     let (_, sheet2) = run_instance_case(
-        b"fn pair<A, B>(a A, b B) A { return a }\nfn main() bool { return pair(true, 1) }".as_slice(),
-    ).expect("swapped instance");
+        b"fn pair<A, B>(a A, b B) A { return a }\nfn main() bool { return pair(true, 1) }"
+            .as_slice(),
+    )
+    .expect("swapped instance");
     let mut keys = std::collections::BTreeSet::new();
     for line in sheet.lines().chain(sheet2.lines()) {
         if let Some(rest) = line.strip_prefix("INSTANCE ") {
             keys.insert(rest.split_whitespace().next().unwrap().to_string());
         }
     }
-    assert_eq!(keys.len(), 2, "swapped args must not reuse an instance: {sheet} / {sheet2}");
+    assert_eq!(
+        keys.len(),
+        2,
+        "swapped args must not reuse an instance: {sheet} / {sheet2}"
+    );
     // Missing const args are refused (instance.arity), never silently
     // resolved. The const parameter's declared type defaults to u32.
     let refused = run_instance_case(
         b"fn rep<const N>(x int) int { return x + 1 }\nfn main() int { return rep(21) }".as_slice(),
     );
-    assert!(refused.is_err() || refused.unwrap().0.starts_with("ERROR instance.arity"), "const arity must refuse");
+    assert!(
+        refused.is_err() || refused.unwrap().0.starts_with("ERROR instance.arity"),
+        "const arity must refuse"
+    );
     // An explicit const argument materializes the value instance.
     let (_, sheet3) = run_instance_case(
-        b"fn rep<const N>(x int) int { return x + N }\nfn main() int { return rep<2>(21) }".as_slice(),
-    ).expect("const instance");
+        b"fn rep<const N>(x int) int { return x + N }\nfn main() int { return rep<2>(21) }"
+            .as_slice(),
+    )
+    .expect("const instance");
     assert!(
-        sheet3.lines().any(|l| l.starts_with("INSTANCE ") && l.contains(" u32=2 ") && l.contains("rep_u32_2")),
+        sheet3.lines().any(|l| l.starts_with("INSTANCE ")
+            && l.contains(" u32=2 ")
+            && l.contains("rep_u32_2")),
         "const instance identity: {sheet3}"
     );
 }
@@ -1800,22 +1927,39 @@ fn aac1048_instances_cross_module_owner_identity() {
 
     // The same template name in two modules, each called from its own
     // module: two logicals, never merged.
-    let (_, sheet) = run_instance_project(&[
-        ("alpha", "fn id<T>(x T) T { return x }\nfn use_id() int { return id(3) }"),
-        ("beta", "fn id<T>(x T) T { return x }\nfn use_id() bool { return id(true) }"),
-    ]).expect("cross-module instances");
+    let (report, sheet) = run_instance_project(&[
+        (
+            "alpha",
+            "fn id<T>(x T) T { return x }\nfn use_id() int { return id(3) }",
+        ),
+        (
+            "beta",
+            "fn id<T>(x T) T { return x }\nfn use_id() bool { return id(true) }",
+        ),
+    ])
+    .expect("cross-module instances");
+    assert!(report.starts_with("aac.type-report/1\n"), "{report}");
     let mut logicals = std::collections::BTreeSet::new();
     for line in sheet.lines() {
         if let Some(rest) = line.strip_prefix("TEMPLATE ") {
             logicals.insert(rest.split_whitespace().nth(1).unwrap().to_string());
         }
     }
-    assert_eq!(logicals.len(), 2, "same-name templates in different owners must stay distinct: {sheet}");
+    assert_eq!(
+        logicals.len(),
+        2,
+        "same-name templates in different owners must stay distinct: {sheet}"
+    );
     let mut instances = 0;
     for line in sheet.lines() {
-        if line.starts_with("INSTANCE ") { instances += 1 }
+        if line.starts_with("INSTANCE ") {
+            instances += 1
+        }
     }
-    assert_eq!(instances, 2, "each module's own call materializes its own instance: {sheet}");
+    assert_eq!(
+        instances, 2,
+        "each module's own call materializes its own instance: {sheet}"
+    );
 }
 
 #[test]
@@ -1832,9 +1976,18 @@ fn aac1048_meta_static_projection_is_in_process_and_never_av() {
     );
     let report = run_meta_case(source.as_bytes()).expect("static meta projection");
     assert!(report.starts_with("aac.meta-report/1\n"), "{report}");
-    assert!(!report.contains("TYPE "), "meta must not run the type pipeline: {report}");
-    assert!(report.contains("META-FN app.main pick (a:int, b:bool) -> int"), "{report}");
-    assert!(report.contains("META-REC app.main Point { x:int, y:int }"), "{report}");
+    assert!(
+        !report.contains("TYPE "),
+        "meta must not run the type pipeline: {report}"
+    );
+    assert!(
+        report.contains("META-FN app.main pick (a:int, b:bool) -> int"),
+        "{report}"
+    );
+    assert!(
+        report.contains("META-REC app.main Point { x:int, y:int }"),
+        "{report}"
+    );
 }
 
 #[test]
@@ -1849,8 +2002,14 @@ fn aac1048_meta_resolves_required_labels_on_owners() {
         "#[required(host = \"x86_64\", mode = \"aac\")] fn prepare(x int) int { return x }\n",
     );
     let report = run_meta_case(source.as_bytes()).expect("required projection");
-    assert!(report.contains("META-REQUIRED prepare host = \"x86_64\", mode = \"aac\""), "{report}");
-    assert!(!report.contains("META-REQUIRED setup"), "unannotated owner leaked: {report}");
+    assert!(
+        report.contains("META-REQUIRED prepare host = \"x86_64\", mode = \"aac\""),
+        "{report}"
+    );
+    assert!(
+        !report.contains("META-REQUIRED setup"),
+        "unannotated owner leaked: {report}"
+    );
 }
 
 #[test]
@@ -1976,6 +2135,66 @@ fn aac1049_domains_classify_nodes_without_silent_scalar_meaning() {
     );
     let report = run_domains_case(source.as_bytes()).expect("domain classification");
     assert!(report.starts_with("aac.domain-report/1\n"), "{report}");
-    assert!(report.contains("DOMAIN-NODE app.main Greeting "), "{report}");
-    assert!(!report.contains("TYPE "), "domain report must stay static: {report}");
+    assert!(
+        report.contains("DOMAIN-NODE app.main Greeting "),
+        "{report}"
+    );
+    assert!(
+        !report.contains("TYPE "),
+        "domain report must stay static: {report}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1054 T-10 (V-G1a/V-G1e): a module larger than the frozen per-list
+// element cap (`MAX_LIST_ELEMS` = 65536) through the self-hosted front end.
+// Before the paged byte store the loader trapped with `trap:ListIndex` on
+// any module past 65536 bytes. The driver's own default budgets (1,000,000
+// semantic steps and its wall) stay in force: only the storage changed.
+// ---------------------------------------------------------------------------
+
+/// `fn main() int {\n    return 7\n}` plus one line comment padded with `x`
+/// to exactly `bytes` bytes.
+fn padded_module(bytes: usize) -> Vec<u8> {
+    let mut source = b"fn main() int {\n    return 7\n}\n//".to_vec();
+    assert!(source.len() < bytes);
+    source.extend(std::iter::repeat(b'x').take(bytes - source.len()));
+    source
+}
+
+#[test]
+fn aac1054_g1_module_over_the_list_cap_lowers_to_mir_and_runs() {
+    let source = padded_module(70_000);
+    // The expected value is the program's own literal, read by the
+    // independent AV consumer from the Auto-produced ABC.
+    let bytes = run_base_mir_case(&source).expect("Auto MIR and ABC above the list cap");
+    use ace_av_core::{ExecOutcome, Value};
+    let outcome = execute_auto_mir(&bytes);
+    assert!(
+        matches!(
+            &outcome,
+            ExecOutcome::Success {
+                value: Value::I32(7),
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn aac1054_g1_module_admission_is_512k_and_refuses_as_a_resource() {
+    // 512 KiB per module is the admitted ceiling (raised from 256 KiB by the
+    // user ruling of 2026-11-24 so the largest subject module,
+    // syntax_grammar_data.at at ~334 KiB, is admitted). The last byte under
+    // it lowers; the first byte over it is a resource refusal — never a
+    // source error and never a trap.
+    let (report, abc) =
+        run_base_mir_control(&padded_module(524_288), "mir").expect("run at the admission limit");
+    assert!(report.starts_with("MIR aac.base-mir/1 "), "{report}");
+    assert!(abc.is_some(), "the admitted module must produce its ABC");
+    let (report, abc) =
+        run_base_mir_control(&padded_module(524_289), "mir").expect("run past the admission limit");
+    assert_eq!(report, "ERROR resource.source\n");
+    assert!(abc.is_none(), "a refused module publishes no ABC");
 }

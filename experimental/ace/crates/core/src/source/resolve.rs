@@ -7310,6 +7310,65 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// PLAN-1137: one binary operation with a Python object on at least one
+    /// side, over the receiver-less `p967.frame/3` wire. The frame lists the
+    /// LEFT value and then the RIGHT value in source order and the op word;
+    /// there is no receiver slot, because either operand may be the object.
+    /// The operands are each encoded by [`Self::py_frame_val`] — one
+    /// evaluation each, left first — and subtraction and division are never
+    /// rewritten, swapped or expressed as a reflected call: the provider
+    /// hands the two slots to the CPython numeric protocol as they stand.
+    /// A value kind that cannot cross is the same named rejection it is for
+    /// a call argument. The fact keeps the 1107 roles (`Receiver` is the
+    /// left operand, `Positional(0)` the right one), so a source-generating
+    /// target lowers `lhs op rhs` from the same left/right record.
+    fn py_binop(
+        &mut self,
+        op: BinOp,
+        span: Span,
+        l: ResolvedExpr,
+        r: ResolvedExpr,
+    ) -> ResolvedExpr {
+        let opname = match op {
+            BinOp::Add => "add",
+            BinOp::Sub => "sub",
+            BinOp::Mul => "mul",
+            BinOp::Div => "truediv",
+            _ => unreachable!("py_binop admits add/sub/mul/truediv only"),
+        };
+        let mut parts: Vec<PyFramePart> = vec![PyFramePart::Txt(format!(
+            "{}r n 0\n\np 2\n",
+            super::py::FRAME_V3_HEADER
+        ))];
+        self.py_frame_val(&mut parts, &l);
+        self.py_frame_val(&mut parts, &r);
+        parts.push(PyFramePart::Txt(format!(
+            "k 1\n2\nopt {}\n{opname}\n",
+            opname.len()
+        )));
+        // PLAN-1107 T-02: binary operation fact.
+        if crate::py_ops::recording_active() {
+            crate::py_ops::record(
+                PyOpFact::new(PyOpKind::BinOp, span)
+                    .with_member(opname)
+                    .operand_lit(
+                        PyRole::Receiver,
+                        l.span,
+                        self.py_val_class(&l),
+                        self.py_operand_literal(&l),
+                    )
+                    .operand_lit(
+                        PyRole::Positional(0),
+                        r.span,
+                        self.py_val_class(&r),
+                        self.py_operand_literal(&r),
+                    ),
+            );
+        }
+        let frame = self.py_frame(span, parts);
+        self.py_op_call("py_binop", span, frame)
+    }
+
     /// Encode a slice key in getitem's zero-positional frame. Older providers
     /// require a positional key and reject this shape instead of indexing with
     /// a bound. The runtime constructs the slice inside the getitem call.
@@ -9457,6 +9516,73 @@ impl<'a, 's> FnResolver<'a, 's> {
         record
     }
 
+    /// PLAN-111: an optional record (`?T`) assigned to a required record field
+    /// replaces it only when a record is present. An empty result keeps the
+    /// field, as on the original Vue lane where such a field is never empty
+    /// (023 assigns `get_article(slug)` to `current_article`).
+    fn age_optional_record_replaces(
+        &mut self,
+        local: LocalRef,
+        path: Vec<(usize, usize)>,
+        value: ResolvedExpr,
+        field: VT,
+        span: Span,
+    ) -> bool {
+        if self.age_option_record_type(value.vt) != Some(field) {
+            return false;
+        }
+        let Some(info) = agg_lower::variant_unwrap_info(value.vt, self.coll) else {
+            unreachable!("an optional record has unwrap info");
+        };
+        let vt = value.vt;
+        let option = self.agg_temp("age_option_rhs", vt, false, span);
+        self.emit_stmt(RStmt::Let { local: option, span, value });
+        let checked = self.agg_temp("age_option_tag", VT::Bool, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: checked,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let record = self.agg_temp("age_option_record", field, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: record,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: field,
+                kind: RExprKind::VariantProject {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let then = RBlock {
+            stmts: vec![RStmt::Assign {
+                local,
+                path,
+                value: ResolvedExpr { span, vt: field, kind: RExprKind::ReadLocal(record) },
+                span,
+            }],
+            span,
+        };
+        self.emit_stmt(RStmt::If {
+            cond: ResolvedExpr { span, vt: VT::Bool, kind: RExprKind::ReadLocal(checked) },
+            then,
+            els: None,
+            span,
+        });
+        true
+    }
+
     fn age_option_record_type(&self, vt: VT) -> Option<VT> {
         if !self.coll.age_package {
             return None;
@@ -9580,7 +9706,20 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn eval_for_effect(&mut self, value: ResolvedExpr) {
         let span = value.span;
-        if matches!(value.kind, RExprKind::NilLit | RExprKind::ReadLocal(_)) {
+        
+        // PLAN-111（023 A2Vue 真语料）：纯地方读取（字段/元组/列表元素/对象字段）
+        // 没有副作用，值仍是别处的借用——不能落成 owned 临时量，否则收尾释放会
+        // 把模型/Store 的记录再释放一次（`me == nil` 的活语料浏览器实证）。
+        if matches!(
+            value.kind,
+            RExprKind::NilLit
+                | RExprKind::ReadLocal(_)
+                | RExprKind::FieldGet { .. }
+                | RExprKind::TupleGet { .. }
+                | RExprKind::ListFieldGet { .. }
+                | RExprKind::ObjectGet { .. }
+                | RExprKind::ElemView { .. }
+        ) {
             return;
         }
         if value.vt == VT::Unit {
@@ -10791,6 +10930,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             // 运行时列表元素本就是动态值，类型层需要一次显式转换。
             if matches!(cur, VT::List(_)) {
                 value = self.coerce_assigned_list(value, cur, span);
+            }
+            if self.age_optional_record_replaces(xl, path.clone(), value.clone(), cur, span) {
+                return;
             }
             match pa.op {
                 ast::PlaceOp::Set => {
@@ -17778,11 +17920,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if cur == VT::StrOwned && matches!(value.kind, RExprKind::StrLit(_)) {
                                 value.vt = VT::StrOwned;
                             }
-                            RStmt::Assign {
-                                local: l,
-                                path,
-                                value,
-                                span: *span,
+                            if self.age_optional_record_replaces(l, path.clone(), value.clone(), cur, *span) {
+                                // The guarded replacement is already emitted.
+                                None
+                            } else {
+                                Some(RStmt::Assign {
+                                    local: l,
+                                    path,
+                                    value,
+                                    span: *span,
+                                })
                             }
                         }
                         None => {
@@ -17802,18 +17949,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     target.base.span,
                                 );
                             }
-                            RStmt::Assign {
+                            Some(RStmt::Assign {
                                 local: LocalRef(usize::MAX),
                                 path: Vec::new(),
                                 value,
                                 span: *span,
-                            }
+                            })
                         }
                     };
-                    if let RStmt::Assign { local, path, .. } = &rstmt {
-                        self.invalidate_age_option(*local, path);
+                    if let Some(rstmt) = rstmt {
+                        if let RStmt::Assign { local, path, .. } = &rstmt {
+                            self.invalidate_age_option(*local, path);
+                        }
+                        stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                     }
-                    stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                 }
                 Stmt::Return { value, span } => {
                     if self.profile.is_aggregates() {
@@ -22770,6 +22919,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                             self.guard_boxed_nil(r.clone(), type_error(l.vt, VT::Nil), span);
                         }
                     }
+                    // PLAN-1137: a Python object on the RIGHT only is admitted
+                    // too, on the same two-slot wire. This is decided BEFORE
+                    // any Auto operator rewrite below touches the operands
+                    // (a text left operand must stay text, not become a find
+                    // index), and after the Python-compat nil/dynamic guards.
+                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+                        && !self.py_is_object(&l)
+                        && self.py_is_object(&r)
+                    {
+                        out[dest] = self.py_binop(op, span, l, r);
+                        continue;
+                    }
                     // PLAN-117（round-31 ②）：json 值链操作数位 coerce——单侧
                     // Dyn 按对侧具体类型 DYN_TAKE（Eq/Ne 判空已分流；结果型
                     // 运算随对侧类型参与统一）。
@@ -22853,71 +23014,18 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // operands (constant-folded: nil==nil is true). Any
                     // other operator on Nil is a named reject.
                     // PLAN-1026: a Python object operand routes the
-                    // arithmetic through py_binop (the frozen v1 op set);
-                    // a py object on the RIGHT only is a named v1 reject.
-                    if self.py_is_object(&l) {
-                        let opname = match op {
-                            BinOp::Add => Some("add"),
-                            BinOp::Sub => Some("sub"),
-                            BinOp::Mul => Some("mul"),
-                            BinOp::Div => Some("truediv"),
-                            _ => None,
-                        };
-                        match opname {
-                            Some(opname) => {
-                                let mut parts: Vec<PyFramePart> = vec![PyFramePart::Txt(format!(
-                                    "{}r ",
-                                    super::py::FRAME_V2_HEADER
-                                ))];
-                                let chunk = self.py_chunk_call("o", &l);
-                                parts.push(PyFramePart::TextExpr(chunk));
-                                parts.push(PyFramePart::Txt("p 1\n".to_string()));
-                                self.py_frame_val(&mut parts, &r);
-                                parts.push(PyFramePart::Txt(format!(
-                                    "k 1\n2\nopt {}\n{opname}\n",
-                                    opname.len()
-                                )));
-                                let frame = self.py_frame(span, parts);
-                                // PLAN-1107 T-02: binary operation fact.
-                                if crate::py_ops::recording_active() {
-                                    crate::py_ops::record(
-                                        PyOpFact::new(PyOpKind::BinOp, span)
-                                            .with_member(opname)
-                                            .operand_lit(
-                                                PyRole::Receiver,
-                                                l.span,
-                                                self.py_val_class(&l),
-                                                self.py_operand_literal(&l),
-                                            )
-                                            .operand_lit(
-                                                PyRole::Positional(0),
-                                                r.span,
-                                                self.py_val_class(&r),
-                                                self.py_operand_literal(&r),
-                                            ),
-                                    );
-                                }
-                                out[dest] = self.py_op_call("py_binop", span, frame);
-                                continue;
-                            }
-                            None => {
-                                self.bind_err(
-                                    "source.py-domain",
-                                    "this operator on a Python object is outside the v1 op set (add/sub/mul/truediv)",
-                                    span,
-                                );
-                                out[dest] = ResolvedExpr {
-                                    span,
-                                    vt: VT::I32,
-                                    kind: RExprKind::ReadLocal(LocalRef(usize::MAX)),
-                                };
-                                continue;
-                            }
-                        }
-                    } else if self.py_is_object(&r) {
+                    // arithmetic through py_binop; PLAN-1137 admits it on
+                    // either side over one two-slot wire.
+                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div)
+                        && (self.py_is_object(&l) || self.py_is_object(&r))
+                    {
+                        out[dest] = self.py_binop(op, span, l, r);
+                        continue;
+                    }
+                    if self.py_is_object(&l) || self.py_is_object(&r) {
                         self.bind_err(
                             "source.py-domain",
-                            "a Python object is only admitted on the LEFT of an operator (v1)",
+                            "this operator on a Python object is outside the v1 op set (add/sub/mul/truediv)",
                             span,
                         );
                         out[dest] = ResolvedExpr {

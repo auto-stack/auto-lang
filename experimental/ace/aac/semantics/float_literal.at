@@ -1,3 +1,9 @@
+use app.paged.paged_pop
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.numeric_literal.literal_range
@@ -10,19 +16,19 @@ fn spend_digits(fuel List<int>, deadline i64, count int) bool {
     return true
 }
 
-fn trim_fraction(digits List<int>) int {
-    for (digits.len() > 0 && digits.get(digits.len() - 1) == 0) {
-        digits.remove(digits.len() - 1)
+fn trim_fraction(digits List<List<int>>) int {
+    for (paged_len(digits) > 0 && paged_get(digits, paged_len(digits) - 1) == 0) {
+        paged_pop(digits)
     }
     return 0
 }
 
-fn decimal_parts(src List<int>, start int, end int, whole List<int>, fraction List<int>, fuel List<int>, deadline i64) int {
+fn decimal_parts(src List<List<int>>, start int, end int, whole List<List<int>>, fraction List<List<int>>, fuel List<int>, deadline i64) int {
     var at = start
     var decimal = false
     if (!spend_digits(fuel, deadline, end - start)) { return bind_budget() }
     for (at < end) {
-        let byte_value = src.get(at)
+        let byte_value = paged_get(src, at)
         if (byte_value == 46) {
             decimal = true
         } else {
@@ -30,9 +36,9 @@ fn decimal_parts(src List<int>, start int, end int, whole List<int>, fraction Li
                 if (byte_value < 48 || byte_value > 57) { break }
                 let digit = byte_value - 48
                 if (decimal) {
-                    fraction.push(digit)
+                    paged_push(fraction, digit)
                 } else {
-                    if (digit != 0 || whole.len() > 0) { whole.push(digit) }
+                    if (digit != 0 || paged_len(whole) > 0) { paged_push(whole, digit) }
                 }
             }
         }
@@ -43,32 +49,32 @@ fn decimal_parts(src List<int>, start int, end int, whole List<int>, fraction Li
 }
 
 // Decimal long division by 2 emits the integer bits least-significant first.
-fn whole_bits(digits List<int>, bits List<int>, fuel List<int>, deadline i64) int {
+fn whole_bits(digits List<List<int>>, bits List<List<int>>, fuel List<int>, deadline i64) int {
     var head = 0
-    for (head < digits.len()) {
-        if (!spend_digits(fuel, deadline, digits.len() - head)) { return bind_budget() }
+    for (head < paged_len(digits)) {
+        if (!spend_digits(fuel, deadline, paged_len(digits) - head)) { return bind_budget() }
         var at = head
         var carry = 0
-        for (at < digits.len()) {
-            let digit = carry * 10 + digits.get(at)
-            digits.set(at, digit / 2)
+        for (at < paged_len(digits)) {
+            let digit = carry * 10 + paged_get(digits, at)
+            paged_set(digits, at, digit / 2)
             carry = digit % 2
             at = at + 1
         }
-        bits.push(carry)
-        if (digits.get(head) == 0) { head = head + 1 }
+        paged_push(bits, carry)
+        if (paged_get(digits, head) == 0) { head = head + 1 }
     }
     return 0
 }
 
 // Decimal doubling emits the next fractional bit and keeps the exact tail.
-fn fraction_bit(digits List<int>, fuel List<int>, deadline i64) int {
-    if (!spend_digits(fuel, deadline, digits.len())) { return bind_budget() }
-    var at = digits.len() - 1
+fn fraction_bit(digits List<List<int>>, fuel List<int>, deadline i64) int {
+    if (!spend_digits(fuel, deadline, paged_len(digits))) { return bind_budget() }
+    var at = paged_len(digits) - 1
     var carry = 0
     for (at >= 0) {
-        let digit = digits.get(at) * 2 + carry
-        digits.set(at, digit % 10)
+        let digit = paged_get(digits, at) * 2 + carry
+        paged_set(digits, at, digit % 10)
         carry = digit / 10
         at = at - 1
     }
@@ -76,13 +82,13 @@ fn fraction_bit(digits List<int>, fuel List<int>, deadline i64) int {
     return carry
 }
 
-fn rounded_mantissa(integer List<int>, fraction List<int>, exponent List<int>, precision int, min_normal int, mantissa List<int>, fuel List<int>, deadline i64) int {
+fn rounded_mantissa(integer List<List<int>>, fraction List<List<int>>, exponent List<List<int>>, precision int, min_normal int, mantissa List<List<int>>, fuel List<int>, deadline i64) int {
     let last_subnormal = min_normal - precision + 1
     let zero_guard = last_subnormal - 1
-    var leading = integer.len() - 1
-    var present = integer.len() > 0
+    var leading = paged_len(integer) - 1
+    var present = paged_len(integer) > 0
     if (!present) {
-        for (leading >= zero_guard && fraction.len() > 0) {
+        for (leading >= zero_guard && paged_len(fraction) > 0) {
             let bit = fraction_bit(fraction, fuel, deadline)
             if (bit < 0) { return bit }
             if (bit == 1) {
@@ -101,9 +107,9 @@ fn rounded_mantissa(integer List<int>, fraction List<int>, exponent List<int>, p
     for (consumed <= precision) {
         var bit = 0
         if (place >= 0) {
-            bit = integer.get(place)
+            bit = paged_get(integer, place)
         } else {
-            if (place == leading && integer.len() == 0 && present) {
+            if (place == leading && paged_len(integer) == 0 && present) {
                 bit = 1
             } else {
                 if (place < leading && present) {
@@ -115,58 +121,58 @@ fn rounded_mantissa(integer List<int>, fraction List<int>, exponent List<int>, p
         if (consumed == precision) {
             guard = bit
         } else {
-            mantissa.push(bit)
+            paged_push(mantissa, bit)
         }
         consumed = consumed + 1
         place = place - 1
     }
-    var sticky = fraction.len() > 0
+    var sticky = paged_len(fraction) > 0
     for (place >= 0 && !sticky) {
-        if (integer.get(place) != 0) { sticky = true }
+        if (paged_get(integer, place) != 0) { sticky = true }
         place = place - 1
     }
-    var carry = guard == 1 && (sticky || mantissa.get(precision - 1) == 1)
+    var carry = guard == 1 && (sticky || paged_get(mantissa, precision - 1) == 1)
     var at = precision - 1
     for (at >= 0 && carry) {
-        let bit = mantissa.get(at)
-        mantissa.set(at, 1 - bit)
+        let bit = paged_get(mantissa, at)
+        paged_set(mantissa, at, 1 - bit)
         carry = bit == 1
         at = at - 1
     }
     if (carry) {
-        mantissa.set(0, 1)
+        paged_set(mantissa, 0, 1)
         position = position + 1
     }
-    if (mantissa.get(0) == 1) { exponent.set(0, position + 1 - min_normal) }
+    if (paged_get(mantissa, 0) == 1) { paged_set(exponent, 0, position + 1 - min_normal) }
     return 0
 }
 
-fn write_bits(exponent int, exponent_width int, negative bool, mantissa List<int>) Str {
-    var packed = List<int>.new()
+fn write_bits(exponent int, exponent_width int, negative bool, mantissa List<List<int>>) Str {
+    var packed = paged_new()
     var sign = 0
     if (negative) { sign = 1 }
-    packed.push(sign)
+    paged_push(packed, sign)
     var bit = 0
     for (bit < exponent_width) {
-        packed.push(0)
+        paged_push(packed, 0)
         bit = bit + 1
     }
     var encoded = exponent
     for (bit > 0) {
-        packed.set(bit, encoded % 2)
+        paged_set(packed, bit, encoded % 2)
         encoded = encoded / 2
         bit = bit - 1
     }
     bit = 1
-    for (bit < mantissa.len()) {
-        packed.push(mantissa.get(bit))
+    for (bit < paged_len(mantissa)) {
+        paged_push(packed, paged_get(mantissa, bit))
         bit = bit + 1
     }
     let alphabet = "0123456789abcdef"
     var text = ""
     bit = 0
-    for (bit < packed.len()) {
-        let digit = packed.get(bit) * 8 + packed.get(bit + 1) * 4 + packed.get(bit + 2) * 2 + packed.get(bit + 3)
+    for (bit < paged_len(packed)) {
+        let digit = paged_get(packed, bit) * 8 + paged_get(packed, bit + 1) * 4 + paged_get(packed, bit + 2) * 2 + paged_get(packed, bit + 3)
         text = text + alphabet.slice(digit, digit + 1).clone()
         bit = bit + 4
     }
@@ -175,12 +181,12 @@ fn write_bits(exponent int, exponent_width int, negative bool, mantissa List<int
 
 // The lexical/type stage checks suffix and width before requesting payload.
 // Rounding is performed once, directly at the target ABI precision.
-pub fn float_payload(src List<int>, start int, end int, negative bool, type_id int, output List<Str>, fuel List<int>, deadline i64) int {
-    var whole = List<int>.new()
-    var fraction = List<int>.new()
+pub fn float_payload(src List<List<int>>, start int, end int, negative bool, type_id int, output List<Str>, fuel List<int>, deadline i64) int {
+    var whole = paged_new()
+    var fraction = paged_new()
     let parsed = decimal_parts(src, start, end, whole, fraction, fuel, deadline)
     if (parsed != 0) { return parsed }
-    var integer = List<int>.new()
+    var integer = paged_new()
     let converted = whole_bits(whole, integer, fuel, deadline)
     if (converted != 0) { return converted }
     var precision = 24
@@ -193,13 +199,13 @@ pub fn float_payload(src List<int>, start int, end int, negative bool, type_id i
         exponent_width = 11
         overflow = 2047
     }
-    var exponent = List<int>.new()
-    exponent.push(0)
-    var mantissa = List<int>.new()
+    var exponent = paged_new()
+    paged_push(exponent, 0)
+    var mantissa = paged_new()
     let rounded = rounded_mantissa(integer, fraction, exponent, precision, min_normal, mantissa, fuel, deadline)
     if (rounded != 0) { return rounded }
-    if (exponent.get(0) >= overflow) { return literal_range() }
-    let bits = write_bits(exponent.get(0), exponent_width, negative, mantissa)
+    if (paged_get(exponent, 0) >= overflow) { return literal_range() }
+    let bits = write_bits(paged_get(exponent, 0), exponent_width, negative, mantissa)
     output.push(bits.move)
     return 0
 }

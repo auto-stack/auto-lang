@@ -1,4 +1,12 @@
+use app.paged.paged_new
 use app.core_globals.authorized_global_name
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
+use app.paged.paged_read_range
+use std.bytes.decode_utf8
 use app.core_globals.getter_mode
 use app.core_globals.global_mode
 use app.core_globals.global_source
@@ -17,6 +25,42 @@ use app.core_ops.typed_binary_code
 use app.core_ops.extended_binary
 use app.core_ops.logical_op
 use app.core_ops.overflow_op
+use app.core_ops.neg_op
+use app.core_ops.char_from_codepoint_op
+use app.core_ops.text_from_char_op
+use app.core_ops.text_display_op
+use app.core_ops.text_to_owned_op
+use app.core_ops.text_to_borrowed_op
+use app.core_ops.clone_op
+use app.core_ops.numeric_conversion_op
+use app.core_ops.option_guard_op
+use app.core_ops.option_project_op
+use app.core_ops.option_none_op
+use app.core_ops.option_some_op
+use app.core_ops.platform_call_op
+use app.core_ops.create_closure_op
+use app.core_ops.call_closure_op
+use app.core_ops.char_literal_op
+use app.core_ops.char_to_codepoint_op
+use app.platform_data.platform_args_word
+use app.platform_data.platform_capability
+use app.platform_data.platform_symbol_index
+use app.core_records.option_marker
+use app.core_records.list_marker
+use app.core_records.closure_marker
+use app.core_ops.eval_statement
+use app.core_ops.list_len_op
+use app.core_ops.list_new_op
+use app.core_ops.list_get_op
+use app.core_ops.list_push_op
+use app.core_ops.list_set_op
+use app.core_ops.list_remove_op
+use app.types.unit_type
+use app.types.numeric_type
+use app.core_ops.move_value_op
+use app.types.char_type
+use app.types.owned_text_type
+use app.core_ops.not_op
 use app.core_ops.exact_constant_op
 use app.numeric_literal.decode_exact_literal
 use app.numeric_literal.exact_scalar_type
@@ -24,6 +68,7 @@ use app.numeric_literal.exact_scalar_word
 use app.semantic_tree.span_text
 use app.types.boolean_type
 use app.types.integer_type
+use app.types.negatable_type
 use app.types.text_view_type
 use std.conv.from_int
 use std.conv.to_int
@@ -33,9 +78,29 @@ pub fn atom_tag(bytes List<int>, tokens List<int>, nodes List<int>, node int) St
     return token_text(bytes, tokens, nodes.get(node * 8))
 }
 
+
+/// Flat-source span text: this module's byte arenas are checked-product
+/// payloads (small, flat by contract); the paged span_text belongs to the
+/// front-end source chain.
+fn span_text_flat(bs List<int>, lo int, hi int) Str {
+    if (hi < lo || hi > bs.len() || hi - lo > 60000) { return "" }
+    var tmp = List<int>.new()
+    var i = lo
+    for (i < hi) {
+        tmp.push(bs.get(i))
+        i = i + 1
+    }
+    let d = decode_utf8(tmp)
+    is d {
+        Some(text) -> { return text }
+        None -> {}
+    }
+    return ""
+}
+
 fn token_text(bytes List<int>, tokens List<int>, token int) Str {
     if (token < 0) { return "" }
-    return span_text(bytes, tokens.get(token * 3 + 1), tokens.get(token * 3 + 2))
+    return span_text_flat(bytes, tokens.get(token * 3 + 1), tokens.get(token * 3 + 2))
 }
 
 fn value_text(bytes List<int>, tokens List<int>, values List<int>, value int, expected int) Str {
@@ -135,7 +200,7 @@ fn definition_id(bytes List<int>, tokens List<int>, values List<int>, nodes List
     return -1
 }
 
-fn number(bytes List<int>, tokens List<int>, values List<int>, value int, ending Str, parsed List<int>) bool {
+fn number(bytes List<int>, tokens List<int>, values List<int>, value int, ending Str, parsed List<List<int>>) bool {
     let text = value_text(bytes, tokens, values, value, 2)
     let length = text.len()
     if (length <= 3 || text.slice(length - 3, length).clone() != ending) { return false }
@@ -156,7 +221,7 @@ fn number(bytes List<int>, tokens List<int>, values List<int>, value int, ending
         cursor = cursor + 1
     }
     if (negative) { amount = 0i64 - amount }
-    parsed.set(0, amount.to(int))
+    paged_set(parsed, 0, amount.to(int))
     return true
 }
 
@@ -169,6 +234,7 @@ fn reference_name(bytes List<int>, tokens List<int>, values List<int>, value int
 
 fn named_type(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, items List<int>, types int, type_name Str) int {
     if (type_name == "str") { return text_view_type() }
+    if (type_name == "unit") { return unit_type() }
     if (type_name == "i32") { return 1 }
     if (type_name == "bool") { return 2 }
     let builtin = exact_scalar_type(type_name.clone())
@@ -177,7 +243,9 @@ fn named_type(bytes List<int>, tokens List<int>, values List<int>, nodes List<in
     let shape = value_text(bytes, tokens, values, slot(nodes, sequence, type_node, 1), 0)
     if (shape == "i32") { return 1 }
     if (shape == "bool") { return 2 }
-    if (shape == "record") { return 100000 + type_node }
+    if (shape == "char") { return char_type() }
+    if (shape == "Str") { return owned_text_type() }
+    if (shape == "record" || shape == "variant" || shape == "list" || shape == "closure") { return 100000 + type_node }
     return exact_scalar_type(shape.move)
 }
 
@@ -185,25 +253,94 @@ fn primitive(bytes List<int>, tokens List<int>, values List<int>, nodes List<int
     return named_type(bytes, tokens, values, nodes, sequence, items, types, reference_name(bytes, tokens, values, value))
 }
 
-fn bind_records(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, records List<int>) int {
+fn bind_option_type(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, node int, records List<List<int>>) int {
+    let arms = field(bytes, tokens, nodes, fields, node, "arms")
+    if (list_size(values, arms) != 2 || nodes.get(node * 8 + 4) != 1 || count_children(nodes, items, node) != 0) { return -30 }
+    let none_arm = list_entry(values, sequence, arms, 0)
+    let some_arm = list_entry(values, sequence, arms, 1)
+    if (values.get(none_arm * 4) != 4 || values.get(some_arm * 4) != 4) { return -30 }
+    let absent = values.get(none_arm * 4 + 2)
+    let present = values.get(some_arm * 4 + 2)
+    if (nodes.get(absent * 8 + 4) != 1 || nodes.get(present * 8 + 4) != 2) { return -30 }
+    let absent_name = field(bytes, tokens, nodes, fields, absent, "name")
+    let present_name = field(bytes, tokens, nodes, fields, present, "name")
+    if (value_text(bytes, tokens, values, absent_name, 1) != "None" || value_text(bytes, tokens, values, present_name, 1) != "Some") { return -30 }
+    let lane = primitive(bytes, tokens, values, nodes, sequence, items, types, field(bytes, tokens, nodes, fields, present, "payload"))
+    if (lane == 0) { return -33 }
+    paged_push(records, 100000 + node)
+    paged_push(records, 1)
+    paged_push(records, option_marker())
+    paged_push(records, 1)
+    paged_push(records, lane)
+    return 0
+}
+
+fn bind_closure_type(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, node int, records List<List<int>>) int {
+    let params = field(bytes, tokens, nodes, fields, node, "params")
+    let arity = list_size(values, params)
+    if (arity < 0 || nodes.get(node * 8 + 4) != 2 || count_children(nodes, items, node) != 0) { return -30 }
+    let result = primitive(bytes, tokens, values, nodes, sequence, items, types, field(bytes, tokens, nodes, fields, node, "result"))
+    if (result <= 0) { return -33 }
+    paged_push(records, 100000 + node)
+    paged_push(records, arity + 1)
+    paged_push(records, closure_marker())
+    paged_push(records, node)
+    paged_push(records, result)
+    var index = 0
+    for (index < arity) {
+        let lane = primitive(bytes, tokens, values, nodes, sequence, items, types, list_entry(values, sequence, params, index))
+        if (lane <= 0) { return -33 }
+        paged_push(records, node)
+        paged_push(records, lane)
+        index = index + 1
+    }
+    return 0
+}
+
+fn bind_records(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, records List<List<int>>) int {
     let begin = nodes.get(types * 8 + 5)
     let limit = begin + nodes.get(types * 8 + 6)
     var at = begin
     for (at < limit) {
         if (items.get(at * 2) == 1) {
             let node = items.get(at * 2 + 1)
-            if (value_text(bytes, tokens, values, slot(nodes, sequence, node, 1), 0) == "record") {
+            let shape = value_text(bytes, tokens, values, slot(nodes, sequence, node, 1), 0)
+            if (shape == "list") {
+                let name = value_text(bytes, tokens, values, slot(nodes, sequence, node, 0), 0)
+                if (by_id(bytes, tokens, values, nodes, sequence, items, types, name) != node) { return -32 }
+                if (nodes.get(node * 8 + 4) != 1 || count_children(nodes, items, node) != 0) { return -30 }
+                let elem = primitive(bytes, tokens, values, nodes, sequence, items, types, field(bytes, tokens, nodes, fields, node, "elem"))
+                if (elem == 0) { return -33 }
+                paged_push(records, 100000 + node)
+                paged_push(records, 1)
+                paged_push(records, list_marker())
+                paged_push(records, 0)
+                paged_push(records, elem)
+            }
+            if (shape == "variant") {
+                let name = value_text(bytes, tokens, values, slot(nodes, sequence, node, 0), 0)
+                if (by_id(bytes, tokens, values, nodes, sequence, items, types, name) != node) { return -32 }
+                let status = bind_option_type(bytes, tokens, values, nodes, sequence, fields, items, types, node, records)
+                if (status != 0) { return status }
+            }
+            if (shape == "closure") {
+                let name = value_text(bytes, tokens, values, slot(nodes, sequence, node, 0), 0)
+                if (by_id(bytes, tokens, values, nodes, sequence, items, types, name) != node) { return -32 }
+                let status = bind_closure_type(bytes, tokens, values, nodes, sequence, fields, items, types, node, records)
+                if (status != 0) { return status }
+            }
+            if (shape == "record") {
                 let name = value_text(bytes, tokens, values, slot(nodes, sequence, node, 0), 0)
                 if (name == "i32" || name == "bool" || name == "str") { return -33 }
                 if (by_id(bytes, tokens, values, nodes, sequence, items, types, name) != node) { return -32 }
                 let layout = field(bytes, tokens, nodes, fields, node, "fields")
                 let length = list_size(values, layout)
                 if (length < 0 || nodes.get(node * 8 + 4) != 1 || count_children(nodes, items, node) != 0) { return -30 }
-                records.push(100000 + node)
-                records.push(length)
-                records.push(node)
+                paged_push(records, 100000 + node)
+                paged_push(records, length)
+                paged_push(records, node)
                 var index = 0
-                var labels = List<int>.new()
+                var labels = paged_new()
                 for (index < length) {
                     let value = list_entry(values, sequence, layout, index)
                     if (values.get(value * 4) != 4) { return -30 }
@@ -213,16 +350,16 @@ fn bind_records(bytes List<int>, tokens List<int>, values List<int>, nodes List<
                     let label = reference_name(bytes, tokens, values, name_id)
                     if (label.len() == 0) { return -30 }
                     var prior = 0
-                    for (prior < labels.len()) {
-                        let previous = reference_name(bytes, tokens, values, labels.get(prior))
+                    for (prior < paged_len(labels)) {
+                        let previous = reference_name(bytes, tokens, values, paged_get(labels, prior))
                         if (previous == label) { return -32 }
                         prior = prior + 1
                     }
-                    labels.push(name_id)
+                    paged_push(labels, name_id)
                     let ty = primitive(bytes, tokens, values, nodes, sequence, items, types, field(bytes, tokens, nodes, fields, entry, "type"))
                     if (ty == 0) { return -33 }
-                    records.push(entry)
-                    records.push(ty)
+                    paged_push(records, entry)
+                    paged_push(records, ty)
                     index = index + 1
                 }
             }
@@ -232,17 +369,17 @@ fn bind_records(bytes List<int>, tokens List<int>, values List<int>, nodes List<
     return 0
 }
 
-fn bind_arguments(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, expr_group int, expression int, evaluation_field Str, binding_field Str, formal_field Str, args List<int>) bool {
+fn bind_arguments(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, expr_group int, expression int, evaluation_field Str, binding_field Str, formal_field Str, args List<List<int>>) bool {
     let evaluation = field(bytes, tokens, nodes, fields, expression, evaluation_field)
     let bindings = field(bytes, tokens, nodes, fields, expression, binding_field)
     let arity = list_size(values, evaluation)
     if (arity < 0 || arity != list_size(values, bindings)) { return false }
-    var slots = List<int>.new()
-    var parsed = List<int>.new()
-    parsed.push(0)
+    var slots = paged_new()
+    var parsed = paged_new()
+    paged_push(parsed, 0)
     var at = 0
     for (at < arity) {
-        slots.push(-1)
+        paged_push(slots, -1)
         at = at + 1
     }
     at = 0
@@ -254,10 +391,10 @@ fn bind_arguments(bytes List<int>, tokens List<int>, values List<int>, nodes Lis
         let arg = field(bytes, tokens, nodes, fields, pair, "arg")
         let parameter = field(bytes, tokens, nodes, fields, pair, formal_field.clone())
         if (!number(bytes, tokens, values, arg, "u32", parsed)) { return false }
-        let index = parsed.get(0)
-        if (index < 0 || index >= arity || slots.get(index) >= 0) { return false }
-        if (!number(bytes, tokens, values, parameter, "u32", parsed) || parsed.get(0) < 0) { return false }
-        slots.set(index, parsed.get(0))
+        let index = paged_get(parsed, 0)
+        if (index < 0 || index >= arity || paged_get(slots, index) >= 0) { return false }
+        if (!number(bytes, tokens, values, parameter, "u32", parsed) || paged_get(parsed, 0) < 0) { return false }
+        paged_set(slots, index, paged_get(parsed, 0))
         at = at + 1
     }
     at = 0
@@ -266,9 +403,9 @@ fn bind_arguments(bytes List<int>, tokens List<int>, values List<int>, nodes Lis
         let name = value_text(bytes, tokens, values, value, 1)
         let reference = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, name)
         if (reference < 0) { return false }
-        args.push(expression)
-        args.push(reference)
-        args.push(slots.get(at))
+        paged_push(args, expression)
+        paged_push(args, reference)
+        paged_push(args, paged_get(slots, at))
         at = at + 1
     }
     return true
@@ -303,7 +440,7 @@ fn named_loop(bytes List<int>, tokens List<int>, values List<int>, nodes List<in
     return found
 }
 
-fn bind_prefix(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, block int, block_group int, expr_group int, local_group int, place_group int, statements List<int>) int {
+fn bind_prefix(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, block int, block_group int, expr_group int, local_group int, place_group int, statements List<List<int>>) int {
     var at = nodes.get(block * 8 + 5)
     let limit = at + nodes.get(block * 8 + 6)
     var terminal = -1
@@ -312,6 +449,15 @@ fn bind_prefix(bytes List<int>, tokens List<int>, values List<int>, nodes List<i
             if (terminal >= 0) { return -30 }
             let part = items.get(at * 2 + 1)
             let form = atom_tag(bytes, tokens, nodes, part)
+            if (form == "eval") {
+                if (nodes.get(part * 8 + 4) != 1 || count_children(nodes, items, part) != 0) { return -30 }
+                let value = reference_name(bytes, tokens, values, field(bytes, tokens, nodes, fields, part, "value"))
+                let result = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, value)
+                if (result < 0) { return -32 }
+                append_statement(statements, block, eval_statement(), -1, result, -1)
+                at = at + 1
+                continue
+            }
             if (form == "let" || form == "assign") {
                 if (nodes.get(part * 8 + 4) != 2 || count_children(nodes, items, part) != 0) { return -30 }
                 let value = reference_name(bytes, tokens, values, field(bytes, tokens, nodes, fields, part, "value"))
@@ -367,7 +513,7 @@ fn bind_prefix(bytes List<int>, tokens List<int>, values List<int>, nodes List<i
     return terminal
 }
 
-fn bind_blocks(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, owner int, expr_group int, block_group int, local_group int, place_group int, blocks List<int>, statements List<int>) int {
+fn bind_blocks(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, owner int, expr_group int, block_group int, local_group int, place_group int, blocks List<List<int>>, statements List<List<int>>) int {
     var at = nodes.get(block_group * 8 + 5)
     let limit = at + nodes.get(block_group * 8 + 6)
     for (at < limit) {
@@ -398,12 +544,12 @@ fn bind_blocks(bytes List<int>, tokens List<int>, values List<int>, nodes List<i
                     if (form == "continue") { exit = continue_exit() }
                 }
             }
-            blocks.push(block)
-            blocks.push(owner)
-            blocks.push(exit)
-            blocks.push(target)
-            blocks.push(-1)
-            blocks.push(result)
+            paged_push(blocks, block)
+            paged_push(blocks, owner)
+            paged_push(blocks, exit)
+            paged_push(blocks, target)
+            paged_push(blocks, -1)
+            paged_push(blocks, result)
         }
         at = at + 1
     }
@@ -435,41 +581,17 @@ fn validate_places(bytes List<int>, tokens List<int>, values List<int>, nodes Li
     return 0
 }
 
-fn bind_body(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, declaration_group int, type_group int, body int, owner int, signature int, rows int, extended bool, numeric bool, defs List<int>, params List<int>, expressions List<int>, args List<int>, blocks List<int>, statements List<int>, exact List<int>, fuel List<int>, deadline i64) int {
-    let local_group = child(bytes, tokens, nodes, items, body, "locals")
-    let expr_group = child(bytes, tokens, nodes, items, body, "expressions")
-    let block_group = child(bytes, tokens, nodes, items, body, "blocks")
-    let place_group = child(bytes, tokens, nodes, items, body, "places")
-    if (expr_group < 0 || block_group < 0 || count_children(nodes, items, block_group) == 0) { return -30 }
-    var groups = 2
-    if (local_group >= 0) { groups = 3 }
-    if (place_group >= 0) { groups = groups + 1 }
-    if (groups != count_children(nodes, items, body) || nodes.get(body * 8 + 4) != 2) { return -30 }
-    let entry_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, body, "entry"), 1)
-    let entry = by_id(bytes, tokens, values, nodes, sequence, items, block_group, entry_name)
-    if (atom_tag(bytes, tokens, nodes, entry) != "block") { return -32 }
-    let result = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, signature, "result"))
-    if (result == 0) { return -33 }
-    defs.push(owner)
-    defs.push(result)
-    let owner_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, body, "owner"), 1)
-    let owner_ref = by_id(bytes, tokens, values, nodes, sequence, items, declaration_group, owner_name)
-    defs.push(definition_id(bytes, tokens, values, nodes, sequence, owner_ref, rows))
-    defs.push(entry)
-
-    let sig_params = field(bytes, tokens, nodes, fields, signature, "params")
-    let expected = list_size(values, sig_params)
-    if (expected < 0) { return -33 }
+fn bind_body_locals(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, type_group int, local_group int, sig_params int, expected int, owner int, params List<List<int>>) int {
     var formal_count = 0
-    var parsed = List<int>.new()
-    parsed.push(0)
     if (local_group >= 0) {
+        var parsed = paged_new()
+        paged_push(parsed, 0)
         var at = nodes.get(local_group * 8 + 5)
         let limit = at + nodes.get(local_group * 8 + 6)
-        var seen = List<int>.new()
+        var seen = paged_new()
         var index = 0
         for (index < expected) {
-            seen.push(0)
+            paged_push(seen, 0)
             index = index + 1
         }
         for (at < limit) {
@@ -487,9 +609,9 @@ fn bind_body(bytes List<int>, tokens List<int>, values List<int>, nodes List<int
                 var type_id = 0
                 if (shape == "param") {
                     if (!number(bytes, tokens, values, index_value, "u32", parsed)) { return -33 }
-                    index = parsed.get(0)
-                    if (index < 0 || index >= expected || seen.get(index) != 0) { return -33 }
-                    seen.set(index, 1)
+                    index = paged_get(parsed, 0)
+                    if (index < 0 || index >= expected || paged_get(seen, index) != 0) { return -33 }
+                    paged_set(seen, index, 1)
                     formal_count = formal_count + 1
                     let expected_type = list_entry(values, sequence, sig_params, index)
                     type_id = primitive(bytes, tokens, values, nodes, sequence, items, type_group, expected_type)
@@ -514,17 +636,297 @@ fn bind_body(bytes List<int>, tokens List<int>, values List<int>, nodes List<int
                     }
                 }
                 if (type_id == 0) { return -33 }
-                params.push(owner)
-                params.push(local)
-                params.push(type_id)
-                params.push(index)
+                paged_push(params, owner)
+                paged_push(params, local)
+                paged_push(params, type_id)
+                paged_push(params, index)
             }
             at = at + 1
         }
     }
     if (formal_count != expected) { return -33 }
-    let places_checked = validate_places(bytes, tokens, values, nodes, sequence, fields, items, local_group, place_group)
-    if (places_checked != 0) { return places_checked }
+    return 0
+}
+
+fn bind_expr_part1(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, declaration_group int, type_group int, expr_group int, local_group int, owner int, rows int, extended bool, numeric bool, expression int, form Str, ty int, field_count int, parsed List<List<int>>, expressions List<List<int>>, args List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+    var operation = 0
+    var payload = -1
+    if (form == "constant") {
+        if (field_count != 2) { return -30 }
+        let value = field(bytes, tokens, nodes, fields, expression, "value")
+        if (ty == integer_type()) {
+            if (!number(bytes, tokens, values, value, "i32", parsed)) { return -33 }
+            operation = 1
+            payload = paged_get(parsed, 0)
+        } else {
+            if (!numeric || exact_scalar_word(ty).len() == 0 || value < 0 || values.get(value * 4) != 2) { return -33 }
+            let token = values.get(value * 4 + 1)
+            var start = tokens.get(token * 3 + 1)
+            let end = tokens.get(token * 3 + 2)
+            let negative = bytes.get(start) == 45
+            if (negative) { start = start + 1 }
+            payload = paged_len(exact)
+            let lane = decode_exact_literal(paged_from_flat(bytes), start, end, negative, true, exact, fuel, deadline)
+            if (lane == bind_budget()) { return lane }
+            if (lane != ty) { return -33 }
+            operation = exact_constant_op()
+        }
+    }
+    if (form == "char_lit") {
+        if (!extended || ty != char_type() || field_count != 2) { return -33 }
+        let scalar = field(bytes, tokens, nodes, fields, expression, "scalar")
+        if (!number(bytes, tokens, values, scalar, "u32", parsed)) { return -33 }
+        operation = char_literal_op()
+        payload = paged_get(parsed, 0)
+    }
+    if (form == "read_local") {
+        if (field_count != 2) { return -30 }
+        operation = 2
+        let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "local"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, local_group, name)
+    }
+    if (form == "call") {
+        if (field_count != 4) { return -30 }
+        operation = 3
+        let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "callee"), 1)
+        let reference = by_id(bytes, tokens, values, nodes, sequence, items, declaration_group, name)
+        let platform = platform_intrinsic(bytes, tokens, values, nodes, fields, reference)
+        if (platform >= 0) {
+            operation = platform_call_op()
+            payload = platform
+        } else {
+            payload = definition_id(bytes, tokens, values, nodes, sequence, reference, rows)
+        }
+        if (!bind_arguments(bytes, tokens, values, nodes, sequence, fields, items, expr_group, expression, "eval_args", "bindings", "param", args)) { return -32 }
+    }
+    if (form == "create_closure") {
+        let captures = field(bytes, tokens, nodes, fields, expression, "captures")
+        if (!numeric || field_count != 3 || list_size(values, captures) != 0) { return -30 }
+        let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "callee"), 1)
+        let reference = by_id(bytes, tokens, values, nodes, sequence, items, declaration_group, name)
+        payload = definition_id(bytes, tokens, values, nodes, sequence, reference, rows)
+        operation = create_closure_op()
+    }
+    if (form == "call_closure") {
+        let evaluation = field(bytes, tokens, nodes, fields, expression, "eval_args")
+        let arity = list_size(values, evaluation)
+        if (!numeric || field_count != 3 || arity < 0) { return -30 }
+        let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "base"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, name)
+        if (payload < 0) { return -32 }
+        operation = call_closure_op()
+        var index = 0
+        for (index < arity) {
+            let word = value_text(bytes, tokens, values, list_entry(values, sequence, evaluation, index), 1)
+            let operand = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, word)
+            if (operand < 0) { return -32 }
+            paged_push(args, expression)
+            paged_push(args, operand)
+            paged_push(args, index)
+            index = index + 1
+        }
+    }
+    if (form == "unary") {
+        if (!extended || field_count != 3) { return -30 }
+        let word = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "op"), 0)
+        if (word == "not_bool") { operation = not_op() }
+        if (ty == integer_type() && word == "neg_i32") { operation = neg_op() }
+        if (numeric && ty != integer_type() && negatable_type(ty) && word == "neg_" + exact_scalar_word(ty)) { operation = neg_op() }
+        if (operation == 0) { return -30 }
+        let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "operand"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
+        if (payload < 0) { return -32 }
+        paged_push(args, expression)
+        paged_push(args, payload)
+        paged_push(args, 0)
+    }
+    if (form == "binary" || form == "logical") {
+        let op_field = field(bytes, tokens, nodes, fields, expression, "op")
+        let word = value_text(bytes, tokens, values, op_field, 0)
+        payload = operator_lane(word.clone())
+        if (!numeric && payload > boolean_type()) { return -30 }
+        operation = typed_binary_code(word.move, payload)
+        if (operation == 0 || logical_op(operation) != (form == "logical")) { return -30 }
+        if (!extended && extended_binary(operation)) { return -30 }
+        if (overflow_op(operation)) {
+            let overflow = field(bytes, tokens, nodes, fields, expression, "overflow")
+            if (field_count != 5 || value_text(bytes, tokens, values, overflow, 0) != "trap") { return -30 }
+        } else {
+            if (field_count != 4) { return -30 }
+        }
+        let left_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "lhs"), 1)
+        let right_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "rhs"), 1)
+        paged_push(args, expression)
+        paged_push(args, by_id(bytes, tokens, values, nodes, sequence, items, expr_group, left_name))
+        paged_push(args, 0)
+        paged_push(args, expression)
+        paged_push(args, by_id(bytes, tokens, values, nodes, sequence, items, expr_group, right_name))
+        paged_push(args, 1)
+    }
+    if (operation == 0) { return 0 }
+    paged_push(expressions, expression)
+    paged_push(expressions, owner)
+    paged_push(expressions, operation)
+    paged_push(expressions, ty)
+    paged_push(expressions, payload)
+    return 1
+}
+
+fn bind_expr_part2(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, type_group int, expr_group int, owner int, numeric bool, expression int, form Str, ty int, field_count int, parsed List<List<int>>, expressions List<List<int>>, args List<List<int>>) int {
+    var operation = 0
+    var payload = -1
+    if (form == "str_lit") {
+        let value = field(bytes, tokens, nodes, fields, expression, "text")
+        if (field_count != 2 || value < 0 || values.get(value * 4) != 1) { return -30 }
+        operation = 7
+        payload = expression
+    }
+    if (form == "char_from_codepoint" || form == "char_to_codepoint" || form == "text_from_char" || form == "text_to_owned" || form == "text_to_borrowed" || form == "text_clone" || form == "text_len" || form == "text_display" || form == "move") {
+        if (field_count != 2) { return -30 }
+        let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "operand"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
+        if (payload < 0) { return -32 }
+        operation = 8
+        if (form == "char_from_codepoint") { operation = char_from_codepoint_op() }
+        if (form == "char_to_codepoint") { operation = char_to_codepoint_op() }
+        if (form == "text_from_char") { operation = text_from_char_op() }
+        if (form == "text_to_owned") { operation = text_to_owned_op() }
+        if (form == "text_to_borrowed") { operation = text_to_borrowed_op() }
+        if (form == "text_clone") { operation = clone_op() }
+        if (form == "text_display") { operation = text_display_op() }
+        if (form == "move") { operation = move_value_op() }
+        paged_push(args, expression)
+        paged_push(args, payload)
+        paged_push(args, 0)
+    }
+    if (form == "cast") {
+        if (!numeric || field_count != 3) { return -30 }
+        let target = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "to"), 0)
+        var expected = exact_scalar_word(ty)
+        if (ty == integer_type()) { expected = "i32" }
+        if (!numeric_type(ty) || target != expected) { return -33 }
+        let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "operand"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
+        if (payload < 0) { return -32 }
+        operation = numeric_conversion_op()
+        paged_push(args, expression)
+        paged_push(args, payload)
+        paged_push(args, 0)
+    }
+    if (form == "list_new") {
+        if (!numeric || field_count != 2) { return -30 }
+        let list = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, expression, "record"))
+        if (list != ty) { return -33 }
+        operation = list_new_op()
+    }
+    if (form == "list_len" || form == "list_get" || form == "list_remove" || form == "list_push" || form == "list_set") {
+        if (!numeric) { return -30 }
+        let indexed = form == "list_get" || form == "list_remove" || form == "list_set"
+        let has_value = form == "list_push" || form == "list_set"
+        operation = list_len_op()
+        var operands = 1
+        if (indexed) {
+            operands = operands + 1
+            operation = list_get_op()
+            if (form == "list_remove") { operation = list_remove_op() }
+            if (form == "list_set") { operation = list_set_op() }
+        }
+        if (form == "list_push") { operation = list_push_op() }
+        if (has_value) { operands = operands + 1 }
+        if (field_count != operands + 1) { return -30 }
+        var index = 0
+        for (index < operands) {
+            var key = "list"
+            if (index == 1 && indexed) { key = "index" }
+            if (index == operands - 1 && has_value) { key = "value" }
+            let name = reference_name(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, key.move))
+            let operand = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, name)
+            if (operand < 0) { return -32 }
+            var mapped = 1
+            if (index == 0) {
+                mapped = 0
+                payload = operand
+            }
+            paged_push(args, expression)
+            paged_push(args, operand)
+            paged_push(args, mapped)
+            index = index + 1
+        }
+    }
+    if (form == "variant_ctor" || form == "variant_guard_test" || form == "variant_project") {
+        if (!numeric) { return -30 }
+        let disc_field = field(bytes, tokens, nodes, fields, expression, "disc")
+        if (!number(bytes, tokens, values, disc_field, "u32", parsed)) { return -30 }
+        let arm = paged_get(parsed, 0)
+        if (form == "variant_ctor") {
+            let variant = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, expression, "record"))
+            if (variant != ty) { return -33 }
+            if (arm == 0 && field_count == 3 && field(bytes, tokens, nodes, fields, expression, "payload") < 0) {
+                operation = option_none_op()
+            } else {
+                if (arm != 1 || field_count != 4) { return -30 }
+                let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "payload"), 1)
+                payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
+                if (payload < 0) { return -32 }
+                operation = option_some_op()
+            }
+        } else {
+            if (arm != 1 || field_count != 3) { return -30 }
+            let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "operand"), 1)
+            payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
+            if (payload < 0) { return -32 }
+            operation = option_guard_op()
+            if (form == "variant_project") { operation = option_project_op() }
+        }
+        if (payload >= 0) {
+            paged_push(args, expression)
+            paged_push(args, payload)
+            paged_push(args, 0)
+        }
+    }
+    if (form == "record_ctor") {
+        if (field_count != 4) { return -30 }
+        operation = 9
+        payload = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, expression, "record"))
+        if (!bind_arguments(bytes, tokens, values, nodes, sequence, fields, items, expr_group, expression, "field_args", "ctor_bindings", "field", args)) { return -32 }
+    }
+    if (form == "field_get") {
+        if (field_count != 3) { return -30 }
+        let base = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "base"), 1)
+        let operand = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, base)
+        if (operand < 0) { return -32 }
+        let path = field(bytes, tokens, nodes, fields, expression, "path")
+        if (list_size(values, path) != 1) { return -30 }
+        let index = list_entry(values, sequence, path, 0)
+        if (!number(bytes, tokens, values, index, "u32", parsed)) { return -32 }
+        operation = 10
+        payload = paged_get(parsed, 0)
+        paged_push(args, expression)
+        paged_push(args, operand)
+        paged_push(args, 0)
+    }
+    if (form == "borrow_view") {
+        if (field_count != 2) { return -30 }
+        let base = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "base"), 1)
+        payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, base)
+        if (payload < 0) { return -32 }
+        operation = 11
+        paged_push(args, expression)
+        paged_push(args, payload)
+        paged_push(args, 0)
+    }
+    if (operation == 0) { return 0 }
+    paged_push(expressions, expression)
+    paged_push(expressions, owner)
+    paged_push(expressions, operation)
+    paged_push(expressions, ty)
+    paged_push(expressions, payload)
+    return 1
+}
+
+fn bind_body_expressions(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, declaration_group int, type_group int, expr_group int, local_group int, owner int, rows int, extended bool, numeric bool, expressions List<List<int>>, args List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+    var parsed = paged_new()
+    paged_push(parsed, 0)
     var at = nodes.get(expr_group * 8 + 5)
     let limit = at + nodes.get(expr_group * 8 + 6)
     for (at < limit) {
@@ -537,127 +939,55 @@ fn bind_body(bytes List<int>, tokens List<int>, values List<int>, nodes List<int
             let ty = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, expression, "type"))
             if (ty == 0) { return -33 }
             let form = value_text(bytes, tokens, values, slot(nodes, sequence, expression, 1), 0)
-            var operation = 0
-            var payload = -1
             let field_count = nodes.get(expression * 8 + 4)
-            if (form == "constant") {
-                if (field_count != 2) { return -30 }
-                let value = field(bytes, tokens, nodes, fields, expression, "value")
-                if (ty == integer_type()) {
-                    if (!number(bytes, tokens, values, value, "i32", parsed)) { return -33 }
-                    operation = 1
-                    payload = parsed.get(0)
-                } else {
-                    if (!numeric || exact_scalar_word(ty).len() == 0 || value < 0 || values.get(value * 4) != 2) { return -33 }
-                    let token = values.get(value * 4 + 1)
-                    var start = tokens.get(token * 3 + 1)
-                    let end = tokens.get(token * 3 + 2)
-                    let negative = bytes.get(start) == 45
-                    if (negative) { start = start + 1 }
-                    payload = exact.len()
-                    let lane = decode_exact_literal(bytes, start, end, negative, true, exact, fuel, deadline)
-                    if (lane == bind_budget()) { return lane }
-                    if (lane != ty) { return -33 }
-                    operation = exact_constant_op()
-                }
+            let first = bind_expr_part1(bytes, tokens, values, nodes, sequence, fields, items, declaration_group, type_group, expr_group, local_group, owner, rows, extended, numeric, expression, form.clone(), ty, field_count, parsed, expressions, args, exact, fuel, deadline)
+            if (first < 0) { return first }
+            if (first == 0) {
+                let second = bind_expr_part2(bytes, tokens, values, nodes, sequence, fields, items, type_group, expr_group, owner, numeric, expression, form.move, ty, field_count, parsed, expressions, args)
+                if (second < 0) { return second }
+                if (second == 0) { return -30 }
             }
-            if (form == "read_local") {
-                if (field_count != 2) { return -30 }
-                operation = 2
-                let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "local"), 1)
-                payload = by_id(bytes, tokens, values, nodes, sequence, items, local_group, name)
-            }
-            if (form == "call") {
-                if (field_count != 4) { return -30 }
-                operation = 3
-                let name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "callee"), 1)
-                let reference = by_id(bytes, tokens, values, nodes, sequence, items, declaration_group, name)
-                payload = definition_id(bytes, tokens, values, nodes, sequence, reference, rows)
-                if (!bind_arguments(bytes, tokens, values, nodes, sequence, fields, items, expr_group, expression, "eval_args", "bindings", "param", args)) { return -32 }
-            }
-            if (form == "binary" || form == "logical") {
-                let op_field = field(bytes, tokens, nodes, fields, expression, "op")
-                let word = value_text(bytes, tokens, values, op_field, 0)
-                payload = operator_lane(word.clone())
-                if (!numeric && payload > boolean_type()) { return -30 }
-                operation = typed_binary_code(word.move, payload)
-                if (operation == 0 || logical_op(operation) != (form == "logical")) { return -30 }
-                if (!extended && extended_binary(operation)) { return -30 }
-                if (overflow_op(operation)) {
-                    let overflow = field(bytes, tokens, nodes, fields, expression, "overflow")
-                    if (field_count != 5 || value_text(bytes, tokens, values, overflow, 0) != "trap") { return -30 }
-                } else {
-                    if (field_count != 4) { return -30 }
-                }
-                let left_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "lhs"), 1)
-                let right_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "rhs"), 1)
-                args.push(expression)
-                args.push(by_id(bytes, tokens, values, nodes, sequence, items, expr_group, left_name))
-                args.push(0)
-                args.push(expression)
-                args.push(by_id(bytes, tokens, values, nodes, sequence, items, expr_group, right_name))
-                args.push(1)
-            }
-            if (form == "str_lit") {
-                let value = field(bytes, tokens, nodes, fields, expression, "text")
-                if (field_count != 2 || value < 0 || values.get(value * 4) != 1) { return -30 }
-                operation = 7
-                payload = expression
-            }
-            if (form == "text_len") {
-                if (field_count != 2) { return -30 }
-                let operand = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "operand"), 1)
-                payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, operand)
-                if (payload < 0) { return -32 }
-                operation = 8
-                args.push(expression)
-                args.push(payload)
-                args.push(0)
-            }
-            if (form == "record_ctor") {
-                if (field_count != 4) { return -30 }
-                operation = 9
-                payload = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, expression, "record"))
-                if (!bind_arguments(bytes, tokens, values, nodes, sequence, fields, items, expr_group, expression, "field_args", "ctor_bindings", "field", args)) { return -32 }
-            }
-            if (form == "field_get") {
-                if (field_count != 3) { return -30 }
-                let base = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "base"), 1)
-                let operand = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, base)
-                if (operand < 0) { return -32 }
-                let path = field(bytes, tokens, nodes, fields, expression, "path")
-                if (list_size(values, path) != 1) { return -30 }
-                let index = list_entry(values, sequence, path, 0)
-                if (!number(bytes, tokens, values, index, "u32", parsed)) { return -32 }
-                operation = 10
-                payload = parsed.get(0)
-                args.push(expression)
-                args.push(operand)
-                args.push(0)
-            }
-            if (form == "borrow_view") {
-                if (field_count != 2) { return -30 }
-                let base = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, expression, "base"), 1)
-                payload = by_id(bytes, tokens, values, nodes, sequence, items, expr_group, base)
-                if (payload < 0) { return -32 }
-                operation = 11
-                args.push(expression)
-                args.push(payload)
-                args.push(0)
-            }
-            if (operation == 0) { return -30 }
-            expressions.push(expression)
-            expressions.push(owner)
-            expressions.push(operation)
-            expressions.push(ty)
-            expressions.push(payload)
         }
         at = at + 1
     }
+    return 0
+}
+
+fn bind_body(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, declaration_group int, type_group int, body int, owner int, signature int, rows int, extended bool, numeric bool, defs List<List<int>>, params List<List<int>>, expressions List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+    let local_group = child(bytes, tokens, nodes, items, body, "locals")
+    let expr_group = child(bytes, tokens, nodes, items, body, "expressions")
+    let block_group = child(bytes, tokens, nodes, items, body, "blocks")
+    let place_group = child(bytes, tokens, nodes, items, body, "places")
+    if (expr_group < 0 || block_group < 0 || count_children(nodes, items, block_group) == 0) { return -30 }
+    var groups = 2
+    if (local_group >= 0) { groups = 3 }
+    if (place_group >= 0) { groups = groups + 1 }
+    if (groups != count_children(nodes, items, body) || nodes.get(body * 8 + 4) != 2) { return -30 }
+    let entry_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, body, "entry"), 1)
+    let entry = by_id(bytes, tokens, values, nodes, sequence, items, block_group, entry_name)
+    if (atom_tag(bytes, tokens, nodes, entry) != "block") { return -32 }
+    let result = primitive(bytes, tokens, values, nodes, sequence, items, type_group, field(bytes, tokens, nodes, fields, signature, "result"))
+    if (result == 0) { return -33 }
+    paged_push(defs, owner)
+    paged_push(defs, result)
+    let owner_name = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, body, "owner"), 1)
+    let owner_ref = by_id(bytes, tokens, values, nodes, sequence, items, declaration_group, owner_name)
+    paged_push(defs, definition_id(bytes, tokens, values, nodes, sequence, owner_ref, rows))
+    paged_push(defs, entry)
+
+    let sig_params = field(bytes, tokens, nodes, fields, signature, "params")
+    let expected = list_size(values, sig_params)
+    if (expected < 0) { return -33 }
+    let locals_checked = bind_body_locals(bytes, tokens, values, nodes, sequence, fields, items, type_group, local_group, sig_params, expected, owner, params)
+    if (locals_checked != 0) { return locals_checked }
+    let places_checked = validate_places(bytes, tokens, values, nodes, sequence, fields, items, local_group, place_group)
+    if (places_checked != 0) { return places_checked }
+    let exprs_checked = bind_body_expressions(bytes, tokens, values, nodes, sequence, fields, items, declaration_group, type_group, expr_group, local_group, owner, rows, extended, numeric, expressions, args, exact, fuel, deadline)
+    if (exprs_checked != 0) { return exprs_checked }
     return bind_blocks(bytes, tokens, values, nodes, sequence, fields, items, owner, expr_group, block_group, local_group, place_group, blocks, statements)
 }
 
-fn bind_global_intrinsic(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, node int, definition int, signature int, rows int, names List<int>, defs List<int>, params List<int>) int {
+fn bind_global_intrinsic(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, node int, definition int, signature int, rows int, names List<List<int>>, defs List<List<int>>, params List<List<int>>) int {
     let mode = global_mode(rows, definition)
     if (mode != getter_mode() && mode != setter_mode()) { return -43 }
     let allowed = authorized_global_name(names, global_source(rows, definition))
@@ -680,15 +1010,64 @@ fn bind_global_intrinsic(bytes List<int>, tokens List<int>, values List<int>, no
         let value = list_entry(values, sequence, formals, 0)
         let input = primitive(bytes, tokens, values, nodes, sequence, items, types, value)
         if (input == 0) { return -33 }
-        params.push(definition)
-        params.push(definition)
-        params.push(input)
-        params.push(0)
+        paged_push(params, definition)
+        paged_push(params, definition)
+        paged_push(params, input)
+        paged_push(params, 0)
     }
-    defs.push(definition)
-    defs.push(result)
-    defs.push(-1)
-    defs.push(-1)
+    paged_push(defs, definition)
+    paged_push(defs, result)
+    paged_push(defs, -1)
+    paged_push(defs, -1)
+    return 0
+}
+
+fn platform_intrinsic(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, fields List<int>, node int) int {
+    if (node < 0 || atom_tag(bytes, tokens, nodes, node) != "intrinsic") { return -1 }
+    let symbol = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, node, "symbol"), 1)
+    return platform_symbol_index(symbol.move)
+}
+
+fn declares_platform_capability(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, fields List<int>, items List<int>, declarations int, capability Str) bool {
+    var at = nodes.get(declarations * 8 + 5)
+    let limit = at + nodes.get(declarations * 8 + 6)
+    for (at < limit) {
+        if (items.get(at * 2) == 1) {
+            let operation = platform_intrinsic(bytes, tokens, values, nodes, fields, items.get(at * 2 + 1))
+            if (operation >= 0 && platform_capability(operation) == capability) { return true }
+        }
+        at = at + 1
+    }
+    return false
+}
+
+fn bind_platform_intrinsic(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, node int, signature int, operation int, capabilities int) int {
+    let capability = platform_capability(operation)
+    var declared = false
+    var at = 0
+    for (at < list_size(values, capabilities)) {
+        let item = list_entry(values, sequence, capabilities, at)
+        if (value_text(bytes, tokens, values, item, 1) == capability) { declared = true }
+        at = at + 1
+    }
+    let effect = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, node, "effect"), 0)
+    if (!declared || effect != "observable") { return -43 }
+    let result = primitive(bytes, tokens, values, nodes, sequence, items, types, field(bytes, tokens, nodes, fields, signature, "result"))
+    let formals = field(bytes, tokens, nodes, fields, signature, "params")
+    let shape = platform_args_word(operation)
+    let count = shape / 256
+    if (result != integer_type() || list_size(values, formals) != count) { return -33 }
+    var mask = shape % 256
+    at = 0
+    for (at < count) {
+        let value = list_entry(values, sequence, formals, at)
+        let lane = primitive(bytes, tokens, values, nodes, sequence, items, types, value)
+        var expected = integer_type()
+        if (mask % 2 == 1) { expected = text_view_type() }
+        if (lane != expected) { return -33 }
+        mask = mask / 2
+        at = at + 1
+    }
     return 0
 }
 
@@ -707,52 +1086,17 @@ pub fn numeric_transport(bytes List<int>, tokens List<int>, values List<int>, no
     return value_text(bytes, tokens, values, profile, 1) == "source-numeric-draft"
 }
 
-pub fn bind_core_atom(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, root int, rows int, text_record bool, scalar bool, numeric bool, global_names List<int>, module_path Str, defs List<int>, params List<int>, expressions List<int>, args List<int>, blocks List<int>, statements List<int>, records List<int>, exact List<int>, fuel List<int>, deadline i64) int {
-    let schema = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "schema"), 1)
-    let profile = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "profile"), 1)
-    let revision = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "revision"), 2)
-    var expected_schema = "auto.hir.core.draft"
-    var expected_profile = "core-i32-draft"
-    if (text_record) {
-        expected_schema = "auto.hir.text-record.draft"
-        expected_profile = "text-record-i32-draft"
-    }
-    if (scalar) {
-        expected_schema = "auto.hir.scalar.draft"
-        expected_profile = "scalar-i32-draft"
-    }
-    if (numeric) {
-        expected_schema = "auto.hir.numeric.draft"
-        expected_profile = "source-numeric-draft"
-    }
-    if (schema != expected_schema || profile != expected_profile || revision != "1u32") { return -34 }
-    let capabilities = field(bytes, tokens, nodes, fields, root, "requires")
-    if (nodes.get(root * 8 + 2) != 0) { return -30 }
-    var text_runtime = false
-    if (capabilities >= 0 && list_size(values, capabilities) != 0) {
-        if (!text_record || list_size(values, capabilities) != 1) { return -30 }
-        let contract = list_entry(values, sequence, capabilities, 0)
-        if (value_text(bytes, tokens, values, contract, 1) != "ac.runtime.text.v1") { return -30 }
-        text_runtime = true
-    }
-    let module_node = child(bytes, tokens, nodes, items, root, "module")
-    if (module_node < 0 || count_children(nodes, items, root) != 1) { return -30 }
-    if (rows > 0) {
-        let actual_path = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, module_node, "path"), 1)
-        if (actual_path != module_path) { return -43 }
-    }
-    let types = child(bytes, tokens, nodes, items, module_node, "types")
-    let declarations = child(bytes, tokens, nodes, items, module_node, "declarations")
-    let bodies = child(bytes, tokens, nodes, items, module_node, "bodies")
-    if (types < 0 || declarations < 0 || bodies < 0 || count_children(nodes, items, module_node) != 3) { return -30 }
-    let layouts = bind_records(bytes, tokens, values, nodes, sequence, fields, items, types, records)
-    if (layouts != 0) { return layouts }
-    if (records.len() > 0 && !text_record) { return -30 }
+pub fn aggregates_transport(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, fields List<int>, root int) bool {
+    let profile = field(bytes, tokens, nodes, fields, root, "profile")
+    return value_text(bytes, tokens, values, profile, 1) == "source-aggregates-draft"
+}
+
+fn bind_core_declarations(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, types int, declarations int, bodies int, capabilities int, rows int, text_record bool, scalar bool, numeric bool, global_names List<List<int>>, defs List<List<int>>, params List<List<int>>, expressions List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
     let body_count = count_children(nodes, items, bodies)
     if (body_count == 0) { return -31 }
     var at = nodes.get(declarations * 8 + 5)
     let limit = at + nodes.get(declarations * 8 + 6)
-    var claimed = List<int>.new()
+    var claimed = paged_new()
     for (at < limit) {
         if (items.get(at * 2) == 1) {
             let function = items.get(at * 2 + 1)
@@ -761,11 +1105,19 @@ pub fn bind_core_atom(bytes List<int>, tokens List<int>, values List<int>, nodes
             if (nodes.get(function * 8 + 2) != 2 || nodes.get(function * 8 + 4) != 2 || count_children(nodes, items, function) != 0) { return -30 }
             let name = value_text(bytes, tokens, values, slot(nodes, sequence, function, 0), 0)
             if (by_id(bytes, tokens, values, nodes, sequence, items, declarations, name) != function) { return -32 }
-            let identity = definition_id(bytes, tokens, values, nodes, sequence, function, rows)
-            if (identity < 0) { return -32 }
             let sig_name = value_text(bytes, tokens, values, slot(nodes, sequence, function, 1), 0)
             let signature = by_id(bytes, tokens, values, nodes, sequence, items, types, sig_name)
             if (value_text(bytes, tokens, values, slot(nodes, sequence, signature, 1), 0) != "function") { return -33 }
+            let platform = platform_intrinsic(bytes, tokens, values, nodes, fields, function)
+            if (platform >= 0) {
+                if (!numeric || !text_record) { return -43 }
+                let admitted = bind_platform_intrinsic(bytes, tokens, values, nodes, sequence, fields, items, types, function, signature, platform, capabilities)
+                if (admitted != 0) { return admitted }
+                at = at + 1
+                continue
+            }
+            let identity = definition_id(bytes, tokens, values, nodes, sequence, function, rows)
+            if (identity < 0) { return -32 }
             if (form == "intrinsic") {
                 if (rows <= 0) { return -43 }
                 let admitted = bind_global_intrinsic(bytes, tokens, values, nodes, sequence, fields, items, types, function, identity, signature, rows, global_names, defs, params)
@@ -784,50 +1136,111 @@ pub fn bind_core_atom(bytes List<int>, tokens List<int>, values List<int>, nodes
             let body = by_id(bytes, tokens, values, nodes, sequence, items, bodies, body_name)
             if (body < 0 || atom_tag(bytes, tokens, nodes, body) != "body") { return -31 }
             var i = 0
-            for (i < claimed.len()) {
-                if (claimed.get(i) == body) { return -31 }
+            for (i < paged_len(claimed)) {
+                if (paged_get(claimed, i) == body) { return -31 }
                 i = i + 1
             }
-            claimed.push(body)
+            paged_push(claimed, body)
             let status = bind_body(bytes, tokens, values, nodes, sequence, fields, items, declarations, types, body, identity, signature, rows, text_record || scalar || numeric, numeric, defs, params, expressions, args, blocks, statements, exact, fuel, deadline)
             if (status != 0) { return status }
         }
         at = at + 1
     }
-    if (claimed.len() != body_count) { return -31 }
+    if (paged_len(claimed) != body_count) { return -31 }
+    return 0
+}
+
+fn verify_core_type_lanes(numeric bool, text_runtime bool, defs List<List<int>>, params List<List<int>>, expressions List<List<int>>) int {
     if (!numeric) {
         var i = 0
-        for (i < defs.len()) {
-            if (exact_scalar_word(defs.get(i + 1)).len() > 0) { return -30 }
+        for (i < paged_len(defs)) {
+            if (exact_scalar_word(paged_get(defs, i + 1)).len() > 0) { return -30 }
             i = i + 4
         }
         i = 0
-        for (i < params.len()) {
-            if (exact_scalar_word(params.get(i + 2)).len() > 0) { return -30 }
+        for (i < paged_len(params)) {
+            if (exact_scalar_word(paged_get(params, i + 2)).len() > 0) { return -30 }
             i = i + 4
         }
         i = 0
-        for (i < expressions.len()) {
-            if (exact_scalar_word(expressions.get(i + 3)).len() > 0) { return -30 }
+        for (i < paged_len(expressions)) {
+            if (exact_scalar_word(paged_get(expressions, i + 3)).len() > 0) { return -30 }
             i = i + 5
         }
     }
     if (!text_runtime) {
         var i = 0
-        for (i < defs.len()) {
-            if (defs.get(i + 1) == text_view_type()) { return -30 }
+        for (i < paged_len(defs)) {
+            if (paged_get(defs, i + 1) == text_view_type()) { return -30 }
             i = i + 4
         }
         i = 0
-        for (i < params.len()) {
-            if (params.get(i + 2) == text_view_type()) { return -30 }
+        for (i < paged_len(params)) {
+            if (paged_get(params, i + 2) == text_view_type()) { return -30 }
             i = i + 4
         }
         i = 0
-        for (i < expressions.len()) {
-            if (expressions.get(i + 3) == text_view_type()) { return -30 }
+        for (i < paged_len(expressions)) {
+            if (paged_get(expressions, i + 3) == text_view_type()) { return -30 }
             i = i + 5
         }
     }
     return 0
+}
+
+pub fn bind_core_atom(bytes List<int>, tokens List<int>, values List<int>, nodes List<int>, sequence List<int>, fields List<int>, items List<int>, root int, rows int, text_record bool, scalar bool, numeric bool, global_names List<List<int>>, module_path Str, defs List<List<int>>, params List<List<int>>, expressions List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, records List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+    let schema = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "schema"), 1)
+    let profile = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "profile"), 1)
+    let revision = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, root, "revision"), 2)
+    var expected_schema = "auto.hir.core.draft"
+    var expected_profile = "core-i32-draft"
+    if (text_record) {
+        expected_schema = "auto.hir.text-record.draft"
+        expected_profile = "text-record-i32-draft"
+    }
+    if (scalar) {
+        expected_schema = "auto.hir.scalar.draft"
+        expected_profile = "scalar-i32-draft"
+    }
+    if (numeric) {
+        expected_schema = "auto.hir.numeric.draft"
+        expected_profile = "source-numeric-draft"
+    }
+    if (numeric && text_record) {
+        expected_schema = "auto.hir.aggregates.draft"
+        expected_profile = "source-aggregates-draft"
+    }
+    if (schema != expected_schema || profile != expected_profile || revision != "1u32") { return -34 }
+    let capabilities = field(bytes, tokens, nodes, fields, root, "requires")
+    if (nodes.get(root * 8 + 2) != 0) { return -30 }
+    let module_node = child(bytes, tokens, nodes, items, root, "module")
+    if (module_node < 0 || count_children(nodes, items, root) != 1) { return -30 }
+    if (rows > 0) {
+        let actual_path = value_text(bytes, tokens, values, field(bytes, tokens, nodes, fields, module_node, "path"), 1)
+        if (actual_path != module_path) { return -43 }
+    }
+    let types = child(bytes, tokens, nodes, items, module_node, "types")
+    let declarations = child(bytes, tokens, nodes, items, module_node, "declarations")
+    let bodies = child(bytes, tokens, nodes, items, module_node, "bodies")
+    if (types < 0 || declarations < 0 || bodies < 0 || count_children(nodes, items, module_node) != 3) { return -30 }
+    var text_runtime = false
+    var cap = 0
+    for (cap < list_size(values, capabilities)) {
+        if (!text_record) { return -30 }
+        let contract = list_entry(values, sequence, capabilities, cap)
+        let word = value_text(bytes, tokens, values, contract, 1)
+        if (word == "ac.runtime.text.v1") {
+            if (text_runtime) { return -30 }
+            text_runtime = true
+        } else {
+            if (!numeric || !declares_platform_capability(bytes, tokens, values, nodes, fields, items, declarations, word)) { return -30 }
+        }
+        cap = cap + 1
+    }
+    let layouts = bind_records(bytes, tokens, values, nodes, sequence, fields, items, types, records)
+    if (layouts != 0) { return layouts }
+    if (paged_len(records) > 0 && !text_record) { return -30 }
+    let bound = bind_core_declarations(bytes, tokens, values, nodes, sequence, fields, items, types, declarations, bodies, capabilities, rows, text_record, scalar, numeric, global_names, defs, params, expressions, args, blocks, statements, exact, fuel, deadline)
+    if (bound != 0) { return bound }
+    return verify_core_type_lanes(numeric, text_runtime, defs, params, expressions)
 }

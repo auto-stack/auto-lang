@@ -10,6 +10,8 @@
 // harness verifies byte-exact against independent references. Face notes
 // as host_files.at.
 
+use app.paged.paged_new
+use app.paged.paged_push
 use app.digest.identity_hex2
 use app.digest.hex_bytes
 use std.conv.from_int
@@ -61,12 +63,12 @@ pub fn closure_code(declared_ok int, materialized_ok int, cwd_same int, provider
 /// The T-09 taxonomy in ONE report (one byte per case, hex).
 pub fn package_codes() Str {
     var cs = List<int>.new()
-    cs.push(closure_code(1, 1, 1, 1, 1))
-    cs.push(closure_code(0, 1, 1, 1, 1))
-    cs.push(closure_code(1, 0, 1, 1, 1))
-    cs.push(closure_code(1, 1, 1, 1, 1))
-    cs.push(closure_code(1, 1, 1, 0, 1))
-    cs.push(closure_code(1, 1, 1, 1, 0))
+    cs.push( closure_code(1, 1, 1, 1, 1))
+    cs.push( closure_code(0, 1, 1, 1, 1))
+    cs.push( closure_code(1, 0, 1, 1, 1))
+    cs.push( closure_code(1, 1, 1, 1, 1))
+    cs.push( closure_code(1, 1, 1, 0, 1))
+    cs.push( closure_code(1, 1, 1, 1, 0))
     return hex_bytes(cs)
 }
 

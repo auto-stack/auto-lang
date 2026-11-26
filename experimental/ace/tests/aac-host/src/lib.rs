@@ -37,6 +37,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub const BUDGET: FrontBudget = FrontBudget::WORK_OWNED_64MIB;
 
 /// The frozen aac-support digest module (PLAN-1056, package 1.0.0).
+/// PLAN-1054 T-10: every converted module keeps its row/token/byte
+/// stores in the paged element store; it travels with digest.
+pub const PAGED_SOURCE: &str = include_str!("../../../aac/support/paged.at");
 pub const DIGEST_SOURCE: &str = include_str!("../../../aac/support/digest.at");
 /// The PLAN-1045 hosted file/path/process client (T-03, sys set).
 pub const HOST_FILES_SOURCE: &str = include_str!("../../../aac/host/host_files.at");
@@ -53,6 +56,7 @@ pub const HOST_MAIN_SOURCE: &str = include_str!("../../../aac/host/host_main.at"
 /// `main.at` selects one case function to observe).
 pub fn host_av_modules() -> Vec<(String, String)> {
     vec![
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
         ("host_client.at".to_string(), HOST_CLIENT_SOURCE.to_string()),
     ]
@@ -62,6 +66,7 @@ pub fn host_av_modules() -> Vec<(String, String)> {
 /// as module id `main` so the `app::main` entry resolves), entry `app::main`.
 pub fn host_native_modules() -> Vec<(String, String)> {
     vec![
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
         ("host_client.at".to_string(), HOST_CLIENT_SOURCE.to_string()),
         ("main.at".to_string(), HOST_MAIN_SOURCE.to_string()),
@@ -171,6 +176,7 @@ pub const SYS_GRANTS: &[&str] = &[
 /// real child processes), returning the observed string bytes.
 pub fn run_sys_case(tag: &str, main_src: &str) -> Result<Vec<u8>, String> {
     let files = vec![
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
         ("host_client.at".to_string(), HOST_CLIENT_SOURCE.to_string()),
         ("host_files.at".to_string(), HOST_FILES_SOURCE.to_string()),

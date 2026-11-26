@@ -17,6 +17,11 @@
 // canonical form, decl directory, and diagnostics are byte-identical; the
 // Rc sharing itself is a storage optimization, not an observable).
 
+use app.paged.paged_set
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
 use app.syntax_program.token_kind
 use app.syntax_program.rule_kind
 use app.syntax_program.kind_error
@@ -33,86 +38,86 @@ pub fn flag_generated() int { return 8 }
 
 pub fn node_stride() int { return 8 }
 
-pub fn nk(t List<int>, n int) int {
-    return t.get(n * 8)
+pub fn nk(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8)
 }
 
-pub fn nstart(t List<int>, n int) int {
-    return t.get(n * 8 + 1)
+pub fn nstart(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 1)
 }
 
-pub fn nlen(t List<int>, n int) int {
-    return t.get(n * 8 + 2)
+pub fn nlen(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 2)
 }
 
-pub fn nfc(t List<int>, n int) int {
-    return t.get(n * 8 + 3)
+pub fn nfc(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 3)
 }
 
-pub fn ncc(t List<int>, n int) int {
-    return t.get(n * 8 + 4)
+pub fn ncc(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 4)
 }
 
-pub fn nexpected(t List<int>, n int) int {
-    return t.get(n * 8 + 5)
+pub fn nexpected(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 5)
 }
 
-pub fn nflags(t List<int>, n int) int {
-    return t.get(n * 8 + 6)
+pub fn nflags(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 6)
 }
 
-pub fn ndecl(t List<int>, n int) int {
-    return t.get(n * 8 + 7)
+pub fn ndecl(t List<List<int>>, n int) int {
+    return paged_get(t, n * 8 + 7)
 }
 
-pub fn child_count(t List<int>, n int) int {
+pub fn child_count(t List<List<int>>, n int) int {
     return ncc(t, n)
 }
 
 /// Child (node, field) at in-order position k of node n.
-pub fn child_at(t List<int>, ef List<int>, n int, k int, out List<int>) int {
+pub fn child_at(t List<List<int>>, ef List<List<int>>, n int, k int, out List<List<int>>) int {
     let e = nfc(t, n) + k
-    out.set(0, ef.get(e * 2))
-    out.set(1, ef.get(e * 2 + 1))
+    paged_set(out, 0, paged_get(ef, e * 2))
+    paged_set(out, 1, paged_get(ef, e * 2 + 1))
     return 0
 }
 
-pub fn decl_origin(decls List<int>, d int) int {
-    return decls.get(d * 3)
+pub fn decl_origin(decls List<List<int>>, d int) int {
+    return paged_get(decls, d * 3)
 }
 
-pub fn decl_node(decls List<int>, d int) int {
-    return decls.get(d * 3 + 1)
+pub fn decl_node(decls List<List<int>>, d int) int {
+    return paged_get(decls, d * 3 + 1)
 }
 
-pub fn decl_node_lo(decls List<int>, d int) int {
-    return decls.get(d * 3 + 2)
+pub fn decl_node_lo(decls List<List<int>>, d int) int {
+    return paged_get(decls, d * 3 + 2)
 }
 
 /// Absolute byte range of node n (origin + relative start).
-pub fn abs_range(t List<int>, decls List<int>, n int, out List<int>) int {
+pub fn abs_range(t List<List<int>>, decls List<List<int>>, n int, out List<List<int>>) int {
     var base = 0
     let d = ndecl(t, n)
     if (d > 0) {
         base = decl_origin(decls, d - 1)
     }
     let s = base + nstart(t, n)
-    out.set(0, s)
-    out.set(1, s + nlen(t, n))
+    paged_set(out, 0, s)
+    paged_set(out, 1, s + nlen(t, n))
     return 0
 }
 
 /// Does the tree contain error/missing nodes reachable from `root`?
 /// (Reachability semantics: grafted-away old errors never pollute the tree.)
-pub fn has_error_nodes(t List<int>, ef List<int>, root int) bool {
+pub fn has_error_nodes(t List<List<int>>, ef List<List<int>>, root int) bool {
     // LIFO via a logical-depth cursor over a high-water list (the lane's
     // List has no pop): read top at depth-1, decrement to pop, write at the
     // logical top to push.
-    var stack = List<int>.new()
-    stack.push(root)
+    var stack = paged_new()
+    paged_push(stack, root)
     var depth = 1
     for (depth > 0) {
-        let cur = stack.get(depth - 1)
+        let cur = paged_get(stack, depth - 1)
         depth = depth - 1
         let fl = nflags(t, cur)
         if ((fl & (flag_error() | flag_missing())) != 0) {
@@ -121,11 +126,11 @@ pub fn has_error_nodes(t List<int>, ef List<int>, root int) bool {
         var k = ncc(t, cur) - 1
         for (k >= 0) {
             let e = nfc(t, cur) + k
-            let c = ef.get(e * 2)
-            if (depth == stack.len()) {
-                stack.push(c)
+            let c = paged_get(ef, e * 2)
+            if (depth == paged_len(stack)) {
+                paged_push(stack, c)
             } else {
-                stack.set(depth, c)
+                paged_set(stack, depth, c)
             }
             depth = depth + 1
             k = k - 1
@@ -136,13 +141,13 @@ pub fn has_error_nodes(t List<int>, ef List<int>, root int) bool {
 
 /// Leaf facts in document order: (start, end, kind, is_error) — flattened
 /// four slots per leaf into `out`.
-pub fn leaves_in_order(t List<int>, ef List<int>, decls List<int>, root int, out List<int>) int {
+pub fn leaves_in_order(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int, out List<List<int>>) int {
     // Iterative DFS preserving document order (children pushed in reverse).
-    var stack = List<int>.new()
-    stack.push(root)
+    var stack = paged_new()
+    paged_push(stack, root)
     var depth = 1
     for (depth > 0) {
-        let cur = stack.get(depth - 1)
+        let cur = paged_get(stack, depth - 1)
         depth = depth - 1
         if (ncc(t, cur) == 0) {
             var base = 0
@@ -151,23 +156,23 @@ pub fn leaves_in_order(t List<int>, ef List<int>, decls List<int>, root int, out
                 base = decl_origin(decls, d - 1)
             }
             let s = base + nstart(t, cur)
-            out.push(s)
-            out.push(s + nlen(t, cur))
-            out.push(nk(t, cur))
+            paged_push(out, s)
+            paged_push(out, s + nlen(t, cur))
+            paged_push(out, nk(t, cur))
             if ((nflags(t, cur) & flag_error()) != 0) {
-                out.push(1)
+                paged_push(out, 1)
             } else {
-                out.push(0)
+                paged_push(out, 0)
             }
         } else {
             var k = ncc(t, cur) - 1
             for (k >= 0) {
                 let e = nfc(t, cur) + k
-                let c = ef.get(e * 2)
-                if (depth == stack.len()) {
-                    stack.push(c)
+                let c = paged_get(ef, e * 2)
+                if (depth == paged_len(stack)) {
+                    paged_push(stack, c)
                 } else {
-                    stack.set(depth, c)
+                    paged_set(stack, depth, c)
                 }
                 depth = depth + 1
                 k = k - 1
@@ -179,14 +184,14 @@ pub fn leaves_in_order(t List<int>, ef List<int>, decls List<int>, root int, out
 
 /// Lossless check: leaves must tile [0, snapshot_len) exactly.
 /// Returns 0 for exact coverage and -1 for an invalid range or gap.
-pub fn assert_lossless(t List<int>, ef List<int>, decls List<int>, root int, total_len int) int {
-    var lv = List<int>.new()
+pub fn assert_lossless(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int, total_len int) int {
+    var lv = paged_new()
     leaves_in_order(t, ef, decls, root, lv)
     var expect = 0
     var i = 0
-    for (i < lv.len() / 4) {
-        let s = lv.get(i * 4)
-        let e = lv.get(i * 4 + 1)
+    for (i < paged_len(lv) / 4) {
+        let s = paged_get(lv, i * 4)
+        let e = paged_get(lv, i * 4 + 1)
         if (s < 0 || e < s || e > total_len) {
             return -1
         }
@@ -217,16 +222,16 @@ fn dig(v int) Str {
     if (v < 0) {
         return "-" + dig(-v)
     }
-    var digits = List<int>.new()
+    var digits = paged_new()
     var x = v
     for (x > 0) {
-        digits.push(x % 10)
+        paged_push(digits, x % 10)
         x = x / 10
     }
     var out = ""
-    var i = digits.len() - 1
+    var i = paged_len(digits) - 1
     for (i >= 0) {
-        out = out + one_digit(digits.get(i))
+        out = out + one_digit(paged_get(digits, i))
         i = i - 1
     }
     return out
@@ -239,24 +244,24 @@ fn one_digit(d int) Str {
 
 /// The canonical tree text — byte-identical to Rust `CstTree::canonical()`
 /// (kind/structure/spans/fields/flags; allocation ids never participate).
-pub fn canonical(t List<int>, ef List<int>, decls List<int>, root int) Str {
+pub fn canonical(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int) Str {
     var rows = List<Str>.new()
     // Explicit DFS stack of (node, depth): parallel lists with a logical
     // depth cursor (no pop on this lane's List).
-    var sn = List<int>.new()
-    var sd = List<int>.new()
-    sn.push(root)
-    sd.push(0)
+    var sn = paged_new()
+    var sd = paged_new()
+    paged_push(sn, root)
+    paged_push(sd, 0)
     var depth = 1
     var visited = 0
-    var limit = (t.len() / 8) * 4 + 16
+    var limit = (paged_len(t) / 8) * 4 + 16
     for (depth > 0) {
         visited = visited + 1
         if (visited > limit) {
-            return "CYCLE nodes=" + dig(t.len() / 8) + " visited=" + dig(visited)
+            return "CYCLE nodes=" + dig(paged_len(t) / 8) + " visited=" + dig(visited)
         }
-        let node = sn.get(depth - 1)
-        let d = sd.get(depth - 1)
+        let node = paged_get(sn, depth - 1)
+        let d = paged_get(sd, depth - 1)
         depth = depth - 1
         var out = ""
         var i = 0
@@ -279,21 +284,21 @@ pub fn canonical(t List<int>, ef List<int>, decls List<int>, root int) Str {
         if ((fl & flag_generated()) != 0) {
             out = out + "+"
         }
-        var rng = List<int>.new()
-        rng.push(0)
-        rng.push(0)
+        var rng = paged_new()
+        paged_push(rng, 0)
+        paged_push(rng, 0)
         abs_range(t, decls, node, rng)
         out = out + ":["
-        out = out + dig(rng.get(0))
+        out = out + dig(paged_get(rng, 0))
         out = out + ","
-        out = out + dig(rng.get(1))
+        out = out + dig(paged_get(rng, 1))
         out = out + ") exp="
         out = out + dig(nexpected(t, node))
         out = out + " f=["
         var k = 0
         for (k < ncc(t, node)) {
             let e = nfc(t, node) + k
-            out = out + dig(ef.get(e * 2 + 1))
+            out = out + dig(paged_get(ef, e * 2 + 1))
             out = out + ","
             k = k + 1
         }
@@ -301,18 +306,18 @@ pub fn canonical(t List<int>, ef List<int>, decls List<int>, root int) Str {
         rows.push(row.move)
         var ccx = ncc(t, node)
         if (ccx > 1000) {
-            return "BADCC node=" + dig(node) + " cc=" + dig(ccx) + " fc=" + dig(t.get(node * 8 + 3))
+            return "BADCC node=" + dig(node) + " cc=" + dig(ccx) + " fc=" + dig(paged_get(t, node * 8 + 3))
         }
         var c = ccx - 1
         for (c >= 0) {
             let e = nfc(t, node) + c
-            let cn = ef.get(e * 2)
-            if (depth == sn.len()) {
-                sn.push(cn)
-                sd.push(d + 1)
+            let cn = paged_get(ef, e * 2)
+            if (depth == paged_len(sn)) {
+                paged_push(sn, cn)
+                paged_push(sd, d + 1)
             } else {
-                sn.set(depth, cn)
-                sd.set(depth, d + 1)
+                paged_set(sn, depth, cn)
+                paged_set(sd, depth, d + 1)
             }
             depth = depth + 1
             c = c - 1
@@ -333,16 +338,16 @@ pub fn join_rows(rows List<Str>, count int) Str {
 }
 
 /// Reconstruct the source bytes from the leaf order (lossless tiling).
-pub fn reconstruct(t List<int>, ef List<int>, decls List<int>, root int, src List<int>, out List<int>) int {
-    var lv = List<int>.new()
+pub fn reconstruct(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int, src List<List<int>>, out List<List<int>>) int {
+    var lv = paged_new()
     leaves_in_order(t, ef, decls, root, lv)
     var i = 0
-    for (i < lv.len() / 4) {
-        let s = lv.get(i * 4)
-        let e = lv.get(i * 4 + 1)
+    for (i < paged_len(lv) / 4) {
+        let s = paged_get(lv, i * 4)
+        let e = paged_get(lv, i * 4 + 1)
         var k = s
         for (k < e) {
-            out.push(src.get(k))
+            paged_push(out, paged_get(src, k))
             k = k + 1
         }
         i = i + 1

@@ -6483,13 +6483,25 @@ fn dispatch_with_host<V: ModuleView>(
                 MirInstr::Move { dst, src } => {
                     // Whole-root transfer: the source slot dies HERE (V-05
                     // generation bump makes stale rooted views unusable).
-                    let (sv, zero) = {
+                    let (mut sv, zero) = {
                         let fr = st.frames.last().expect("frame present");
                         (
                             fr.slots[*src as usize].clone(),
                             v.zero_of(func_idx, func.slots[*src as usize].ty),
                         )
                     };
+                    // PLAN-110（Q7）：动态列表槽接收 JSON 值域（Dyn 包裹的 JSON 数组）
+                    // 时解包成列表句柄——否则后续 len/迭代报 `list operand holds dyn`。
+                    if matches!(
+                        v.mir_type_of(func_idx, func.slots[*dst as usize].ty),
+                        Some(crate::mir::MirType::List(_))
+                    ) {
+                        if let Value::Dyn(dynamic) = &sv {
+                            if let Value::List(handle) = dynamic.as_value() {
+                                sv = Value::List(handle.clone());
+                            }
+                        }
+                    }
                     if let Err(out) = commit_slot_write(st, *dst as usize, sv, limits) {
                         return Some(out);
                     }

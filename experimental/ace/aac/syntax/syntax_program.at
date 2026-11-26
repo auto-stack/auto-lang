@@ -25,6 +25,8 @@
 // Header slots
 // ---------------------------------------------------------------------------
 
+use app.paged.paged_get
+use app.paged.paged_len
 fn h_schema() int { return 0 }
 fn h_rev() int { return 1 }
 fn h_n_tokens() int { return 2 }
@@ -458,6 +460,7 @@ fn get_matcher(b List<int>, pos List<int>, pool List<int>, cstab List<int>, scan
             return false
         }
         pos.set(0, pos.get(0) + 4 + sl.get(0))
+        // A line-text matcher carries its closing byte after the pattern.
         var close = 0
         if (mtag == mtag_line_text()) {
             if (pos.get(0) >= b.len()) {
@@ -881,15 +884,15 @@ fn dec_pratt_ops(b List<int>, pos List<int>, ops List<int>, err List<int>, nops 
         }
         let op = rd_u32(b, pos.get(0))
         let binding = b.get(pos.get(0) + 4)
-        let assoc = b.get(pos.get(0) + 5)
-        if (assoc > 1) {
+        let assoc_flags = b.get(pos.get(0) + 5)
+        if (assoc_flags > 3) {
             err.set(0, e_bad_tag())
             return false
         }
         pos.set(0, pos.get(0) + 6)
         ops.push(op)
         ops.push(binding)
-        ops.push(assoc)
+        ops.push(assoc_flags)
         oi = oi + 1
     }
     return true
@@ -1338,26 +1341,21 @@ pub fn pool_equals(pg List<int>, off int, len int, s Str) bool {
     return true
 }
 
-/// Pool slice rendered as text (raw bytes; pool content is ASCII in every
-/// real grammar, and callers only use this for names).
+/// Render a pool slice as text, preserving the printable ASCII range and
+/// replacing other bytes with a question mark.
 pub fn pool_str(pg List<int>, off int, len int) Str {
+    if (len <= 0) { return "" }
+    let first = pg.get(o_pool()) + off
     var out = ""
     var i = 0
     for (i < len) {
-        out = out + from_byte(pool_byte(pg, off + i))
+        var byte_value = pg.get(first + i)
+        if (byte_value < 32 || byte_value > 126) { byte_value = 63 }
+        let c = char.from_codepoint(byte_value)
+        out = out + c.to(Str)
         i = i + 1
     }
     return out
-}
-
-fn from_byte(b int) Str {
-    // Grammar pool strings (names, spellings, roles, expects) are printable
-    // ASCII; one table covers [32, 126]. Anything else renders as "?".
-    if (b < 32 || b > 126) {
-        return "?"
-    }
-    var table = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
-    return table.slice(b - 32, b - 31).clone()
 }
 
 pub fn token_name(pg List<int>, t int) Str {
@@ -1554,7 +1552,11 @@ pub fn pratt_op_binding(pg List<int>, o int) int {
 }
 
 pub fn pratt_op_assoc(pg List<int>, o int) int {
-    return pg.get(pg.get(o_ops()) + o * op_stride() + 2)
+    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) % 2
+}
+
+pub fn pratt_op_rhs_newline(pg List<int>, o int) bool {
+    return pg.get(pg.get(o_ops()) + o * op_stride() + 2) >= 2
 }
 
 pub fn stmt_end_at(pg List<int>, i int) int {

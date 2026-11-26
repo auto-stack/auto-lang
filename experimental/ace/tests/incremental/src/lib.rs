@@ -30,6 +30,9 @@ pub const BUDGET: FrontBudget = FrontBudget::WORK_OWNED_64MIB;
 
 /// The frozen aac-support digest module (PLAN-1056, package 1.0.0) — the
 /// identity/checksum primitives the new modules consume.
+/// PLAN-1054 T-10: every converted module keeps its row/token/byte
+/// stores in the paged element store; it travels with digest.
+pub const PAGED_SOURCE: &str = include_str!("../../../aac/support/paged.at");
 pub const DIGEST_SOURCE: &str = include_str!("../../../aac/support/digest.at");
 /// The PLAN-1052 store/restore module (T-03).
 pub const STORE_SOURCE: &str = include_str!("../../../aac/store/store.at");
@@ -44,6 +47,7 @@ pub const PACKAGE_SOURCE: &str = include_str!("../../../aac/driver/package.at");
 /// is appended per case by the run helpers.
 pub fn incremental_modules() -> Vec<(String, String)> {
     vec![
+        ("paged.at".to_string(), PAGED_SOURCE.to_string()),
         ("digest.at".to_string(), DIGEST_SOURCE.to_string()),
         ("store.at".to_string(), STORE_SOURCE.to_string()),
         ("query.at".to_string(), QUERY_SOURCE.to_string()),

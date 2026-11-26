@@ -49,6 +49,7 @@ pub mod ac_a2r_hir;
 pub mod ac_a2r_lang;
 pub mod ac_av;
 pub mod ac_gen1;
+pub mod ac_gen1_receipt;
 pub mod ac_cte;
 pub mod ac_mn;
 mod ac_protocol;

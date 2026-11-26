@@ -39,6 +39,13 @@ CL 矩阵重放零失配。共享接面修复：a2x-rust `lower_coll` 的 moved_
 具名缺口（pipe `lower.method`、未约束泛型形参、CL 族 53 例）按 §10 登记归具名
 owner，Gen2/3 代际验收仍归 PLAN-1054，本切片不签整个 AAC。
 
+## AAC 代际固定点与独立认证基线 Navigation（PLAN-1054 Phases 1–3）
+
+PLAN-1054 已于受控里程碑下完成 Phases 1–3（`docs/plans/archive/1054-aac-generations-and-independent-certification.md`），细节见 [AAC 独立认证基线](aac-certification.md)：
+- 同源全树 `Gen1 → Gen2 → Gen3` 自编译（86 模块 Boot 与 73 模块 Compiler）已打通，经 `pe::normalize_pe_for_determinism` 归一化后 `Gen2 == Gen3` 零字节差异，且六份 PE 导入面均通过 `verify_declared_runtime_imports`。
+- G2（16 MiB `verify_abc` 墙）与 1051 编译宿主桥 `Mode::NativeHostedCollections` 已关闭，同时严守既有 `MAX_VERIFY_ANALYSIS_BYTES = 16 MiB`、`MN_FLAGS` 与非宿主运行时上限合同。
+- **未关闭边界**：完整 CL 矩阵（`T-14`，首轮 `31 PASS / 551`）因缺失核心语言子系统保持 `cert.cl-incomplete`（已记 [KNOWN-DEBT-AND-RISKS](../../plans/KNOWN-DEBT-AND-RISKS.md) `D-1054-CL-INCOMPLETE`），未签发完整 AAC 证书，余量拆分至后续独立 Plan。
+
 ## 目标与范围
 
 - 消费 `verify::CheckedModule`（唯一合法来源），**经 `auto-mir-lower` 降到共享 Typed MIR**；

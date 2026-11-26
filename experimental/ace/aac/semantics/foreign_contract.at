@@ -1,3 +1,9 @@
+use app.paged.paged_read_range
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.digest.blake3_hex_bytes
@@ -42,7 +48,7 @@ fn language_lane(lane Str) int {
     return 0
 }
 
-fn lane_at(page List<int>, path Str, provider Str, owner int, resource bool) int {
+fn lane_at(page List<List<int>>, path Str, provider Str, owner int, resource bool) int {
     let scalar = language_lane(foreign_field_text(page, path.clone()))
     if (scalar > 0) {
         if (resource && (scalar == i64_type() || scalar == u64_type())) { return integer_type() }
@@ -58,11 +64,11 @@ fn lane_at(page List<int>, path Str, provider Str, owner int, resource bool) int
     return foreign_pending_lane()
 }
 
-fn append_name(target List<int>, name List<int>, fuel List<int>, deadline i64) bool {
+fn append_name(target List<List<int>>, name List<int>, fuel List<int>, deadline i64) bool {
     var index = 0
     for (index < name.len()) {
         if (!take_step(fuel, deadline)) { return false }
-        target.push(name.get(index))
+        paged_push(target, name.get(index))
         index = index + 1
     }
     return true
@@ -70,15 +76,15 @@ fn append_name(target List<int>, name List<int>, fuel List<int>, deadline i64) b
 
 // Record layout table: name length, field count, record-name bytes, then
 // each field's name length, source type and name bytes in ABI order.
-fn bind_record_view(page List<int>, path Str, layouts List<int>, fuel List<int>, deadline i64) int {
+fn bind_record_view(page List<List<int>>, path Str, layouts List<List<int>>, fuel List<int>, deadline i64) int {
     let access = foreign_field_text(page, path.clone() + ".role")
     if (access != "const") { return foreign_pending_lane() }
     let name = str_to_bytes(foreign_field_text(page, path.clone() + ".rec"))
     if (name.len() == 0) { return foreign_layout_error() }
-    if (layouts.len() >= 999000) { return bind_budget() }
-    let start = layouts.len()
-    layouts.push(name.len())
-    layouts.push(0)
+    if (paged_len(layouts) >= 999000) { return bind_budget() }
+    let start = paged_len(layouts)
+    paged_push(layouts, name.len())
+    paged_push(layouts, 0)
     if (!append_name(layouts, name, fuel, deadline)) { return bind_budget() }
     let fields = path + ".fields"
     if (foreign_field_kind(page, fields.clone()) != 5) { return foreign_layout_error() }
@@ -87,7 +93,7 @@ fn bind_record_view(page List<int>, path Str, layouts List<int>, fuel List<int>,
         let entry = fields.clone() + "." + from_int(index)
         let item = foreign_field_kind(page, entry.clone())
         if (item == 0) {
-            layouts.set(start + 1, index)
+            paged_set(layouts, start + 1, index)
             return -1000 - start
         }
         if (item != 5 || foreign_field_kind(page, entry.clone() + ".2") != 0) { return foreign_layout_error() }
@@ -97,15 +103,15 @@ fn bind_record_view(page List<int>, path Str, layouts List<int>, fuel List<int>,
         if (field_type == "i32") { lane = integer_type() }
         if (field_type == "bool") { lane = boolean_type() }
         if (lane == 0 || label.len() == 0) { return foreign_layout_error() }
-        layouts.push(label.len())
-        layouts.push(lane)
+        paged_push(layouts, label.len())
+        paged_push(layouts, lane)
         if (!append_name(layouts, label, fuel, deadline)) { return bind_budget() }
         index = index + 1
     }
     return bind_budget()
 }
 
-fn parameter_lanes(page List<int>, path Str, provider Str, owner int, resource bool, layouts List<int>, out List<int>, fuel List<int>, deadline i64) int {
+fn parameter_lanes(page List<List<int>>, path Str, provider Str, owner int, resource bool, layouts List<List<int>>, out List<List<int>>, fuel List<int>, deadline i64) int {
     if (foreign_field_kind(page, path.clone()) != 5) { return foreign_signature_error() }
     var at = 0
     for (take_step(fuel, deadline)) {
@@ -120,7 +126,7 @@ fn parameter_lanes(page List<int>, path Str, provider Str, owner int, resource b
             code = lane_at(page, lane_path, provider.clone(), owner, resource)
         }
         if (code == 0) { return foreign_signature_error() }
-        out.push(code)
+        paged_push(out, code)
         at = at + 1
     }
     return bind_budget()
@@ -129,14 +135,17 @@ fn parameter_lanes(page List<int>, path Str, provider Str, owner int, resource b
 // SourceDecl is provided by the 967 admission host. Its current authority
 // digest is independent of the transported bytes; swapping any physical
 // layout, context, resource owner, or error model invalidates the page.
-fn foreign_page_status(bytes List<int>, authority Str, fuel List<int>, deadline i64) int {
-    if (!take_step(fuel, deadline) || bytes.len() > fuel.get(0)) { return bind_budget() }
-    fuel.set(0, fuel.get(0) - bytes.len())
-    if (authority.len() != 64 || blake3_hex_bytes(bytes) != authority) { return foreign_authority_error() }
+fn foreign_page_status(bytes List<List<int>>, authority Str, fuel List<int>, deadline i64) int {
+    if (!take_step(fuel, deadline) || paged_len(bytes) > fuel.get(0)) { return bind_budget() }
+    fuel.set(0, fuel.get(0) - paged_len(bytes))
+    if (paged_len(bytes) > 60000) { return foreign_authority_error() }
+    var flat_page = List<int>.new()
+    paged_read_range(bytes, 0, paged_len(bytes), flat_page)
+    if (authority.len() != 64 || blake3_hex_bytes(flat_page) != authority) { return foreign_authority_error() }
     return 0
 }
 
-fn foreign_result(page List<int>, form Str, pure bool, resource bool, fn_path Str, provider Str, owner int) int {
+fn foreign_result(page List<List<int>>, form Str, pure bool, resource bool, fn_path Str, provider Str, owner int) int {
     if (pure) {
         if (foreign_field_kind(page, fn_path + ".error_model") != 1) { return foreign_signature_error() }
         return lane_at(page, form + ".Pure.ret", provider, owner, resource)
@@ -165,7 +174,7 @@ fn foreign_result(page List<int>, form Str, pure bool, resource bool, fn_path St
 // For the scalar and noescape text-view contract, the source callable has
 // precisely the admitted parameter lanes and success-result lane. The full
 // original declaration remains the foreign consumer's authority.
-fn project_signature(page List<int>, entry Str, provider Str, owner int, layouts List<int>, signature List<int>, fuel List<int>, deadline i64) int {
+fn project_signature(page List<List<int>>, entry Str, provider Str, owner int, layouts List<List<int>>, signature List<List<int>>, fuel List<int>, deadline i64) int {
     let fn_path = entry + ".function"
     let resource_path = fn_path.clone() + ".resource"
     let resource = foreign_field_kind(page, resource_path.clone()) == 6
@@ -183,18 +192,18 @@ fn project_signature(page List<int>, entry Str, provider Str, owner int, layouts
     var params = form + ".Fallible.params"
     if (pure) { params = fn_path.clone() + ".form.Pure.params" }
     if (resource) { params = resource_path + ".params" }
-    let start = signature.len()
-    signature.push(result)
-    signature.push(0)
+    let start = paged_len(signature)
+    paged_push(signature, result)
+    paged_push(signature, 0)
     let status = parameter_lanes(page, params, provider, owner, resource, layouts, signature, fuel, deadline)
     if (status != 0) { return status }
-    signature.set(start + 1, signature.len() - start - 2)
+    paged_set(signature, start + 1, paged_len(signature) - start - 2)
     return 0
 }
 
 // Entries: module identity, signature offset, byte count, source name.
 // Signatures: result type, parameter count, parameter types in slot order.
-fn provider_language(page List<int>, entry Str, provider Str, language Str) bool {
+fn provider_language(page List<List<int>>, entry Str, provider Str, language Str) bool {
     let logical = foreign_field_text(page, entry + ".logical")
     var family = "rust/"
     if (language == "c") { family = "c/" }
@@ -204,8 +213,8 @@ fn provider_language(page List<int>, entry Str, provider Str, language Str) bool
     return matched
 }
 
-fn project_provider(page List<int>, provider Str, language Str, module_id int, names List<int>, signatures List<int>, layouts List<int>, fuel List<int>, deadline i64) int {
-    if (page.len() == 0 || page.get(0) != 91) { return foreign_authority_error() }
+fn project_provider(page List<List<int>>, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) int {
+    if (paged_len(page) == 0 || paged_get(page, 0) != 91) { return foreign_authority_error() }
     var index = 0
     var owner = -1
     var found = false
@@ -218,13 +227,13 @@ fn project_provider(page List<int>, provider Str, language Str, module_id int, n
         if (foreign_field_text(page, entry.clone() + ".provider") == provider && provider_language(page, entry.clone(), provider.clone(), language.clone())) {
             let name = str_to_bytes(foreign_field_text(page, entry.clone() + ".name"))
             if (name.len() == 0) { return foreign_signature_error() }
-            let start = signatures.len()
+            let start = paged_len(signatures)
             if (owner < 0) { owner = index }
             let status = project_signature(page, entry, provider.clone(), owner, layouts, signatures, fuel, deadline)
             if (status != 0) { return status }
-            names.push(module_id)
-            names.push(start)
-            names.push(name.len())
+            paged_push(names, module_id)
+            paged_push(names, start)
+            paged_push(names, name.len())
             if (!append_name(names, name, fuel, deadline)) { return bind_budget() }
             found = true
         }
@@ -233,7 +242,7 @@ fn project_provider(page List<int>, provider Str, language Str, module_id int, n
     return bind_budget()
 }
 
-pub fn admit_foreign_provider(bytes List<int>, authority Str, provider Str, language Str, module_id int, names List<int>, signatures List<int>, layouts List<int>, fuel List<int>, deadline i64) int {
+pub fn admit_foreign_provider(bytes List<List<int>>, authority Str, provider Str, language Str, module_id int, names List<List<int>>, signatures List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64) int {
     let trusted = foreign_page_status(bytes, authority, fuel, deadline)
     if (trusted != 0) { return trusted }
     return project_provider(bytes, provider, language, module_id, names, signatures, layouts, fuel, deadline)

@@ -1,24 +1,29 @@
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use std.conv.from_int
 
 // Store absolute LF offsets. Queries binary-search the line boundary and
 // UTF-16 conversion reads only the requested line.
-pub fn build_line_index(bytes List<int>, length int, index List<int>) int {
+pub fn build_line_index(bytes List<List<int>>, length int, index List<List<int>>) int {
     var at = 0
     for (at < length) {
-        if (bytes.get(at) == 10) {
-            index.push(at)
+        if (paged_get(bytes, at) == 10) {
+            paged_push(index, at)
         }
         at = at + 1
     }
-    return index.len() + 1
+    return paged_len(index) + 1
 }
 
-fn line_index_at(index List<int>, offset int) int {
+fn line_index_at(index List<List<int>>, offset int) int {
     var low = 0
-    var high = index.len()
+    var high = paged_len(index)
     for (low < high) {
         let middle = low + (high - low) / 2
-        if (index.get(middle) < offset) {
+        if (paged_get(index, middle) < offset) {
             low = middle + 1
         } else {
             high = middle
@@ -27,16 +32,16 @@ fn line_index_at(index List<int>, offset int) int {
     return low
 }
 
-fn line_start(index List<int>, line int, length int) int {
+fn line_start(index List<List<int>>, line int, length int) int {
     if (line <= 0) { return 0 }
-    if (line > index.len()) { return length }
-    return index.get(line - 1) + 1
+    if (line > paged_len(index)) { return length }
+    return paged_get(index, line - 1) + 1
 }
 
-fn line_end(index List<int>, line int, length int) int {
+fn line_end(index List<List<int>>, line int, length int) int {
     if (line < 0) { return 0 }
-    if (line >= index.len()) { return length }
-    return index.get(line)
+    if (line >= paged_len(index)) { return length }
+    return paged_get(index, line)
 }
 
 fn utf8_width(head int) int {
@@ -46,7 +51,7 @@ fn utf8_width(head int) int {
     return 4
 }
 
-pub fn line_col_at(bytes List<int>, length int, index List<int>, requested int, out List<int>) int {
+pub fn line_col_at(bytes List<List<int>>, length int, index List<List<int>>, requested int, out List<List<int>>) int {
     var offset = requested
     if (offset < 0) { offset = 0 }
     if (offset > length) { offset = length }
@@ -55,18 +60,18 @@ pub fn line_col_at(bytes List<int>, length int, index List<int>, requested int, 
     var units = 0
     var at = start
     for (at < offset) {
-        let width = utf8_width(bytes.get(at))
+        let width = utf8_width(paged_get(bytes, at))
         units = units + 1
         if (width == 4) { units = units + 1 }
         at = at + width
     }
-    out.push(line + 1)
-    out.push(offset - start + 1)
-    out.push(units + 1)
+    paged_push(out, line + 1)
+    paged_push(out, offset - start + 1)
+    paged_push(out, units + 1)
     return 0
 }
 
-pub fn byte_offset_utf8(index List<int>, length int, line int, col int) int {
+pub fn byte_offset_utf8(index List<List<int>>, length int, line int, col int) int {
     let start = line_start(index, line - 1, length)
     let end = line_end(index, line - 1, length)
     if (col < 1) { return start }
@@ -74,12 +79,12 @@ pub fn byte_offset_utf8(index List<int>, length int, line int, col int) int {
     return start + col - 1
 }
 
-pub fn byte_offset_utf16(bytes List<int>, length int, index List<int>, line int, col int) int {
+pub fn byte_offset_utf16(bytes List<List<int>>, length int, index List<List<int>>, line int, col int) int {
     var at = line_start(index, line - 1, length)
     let end = line_end(index, line - 1, length)
     var units = 0
     for (at < end) {
-        let width = utf8_width(bytes.get(at))
+        let width = utf8_width(paged_get(bytes, at))
         units = units + 1
         if (width == 4) { units = units + 1 }
         if (units >= col) { return at }
@@ -88,35 +93,35 @@ pub fn byte_offset_utf16(bytes List<int>, length int, index List<int>, line int,
     return end
 }
 
-pub fn position_report(bytes List<int>, length int, offset int, reverse_col int) Str {
-    var index = List<int>.new()
+pub fn position_report(bytes List<List<int>>, length int, offset int, reverse_col int) Str {
+    var index = paged_new()
     build_line_index(bytes, length, index)
-    var coord = List<int>.new()
+    var coord = paged_new()
     line_col_at(bytes, length, index, offset, coord)
-    let line = coord.get(0)
+    let line = paged_get(coord, 0)
     let back8 = byte_offset_utf8(index, length, line, reverse_col)
     let back16 = byte_offset_utf16(bytes, length, index, line, reverse_col)
-    return from_int(line) + " " + from_int(coord.get(1)) + " " + from_int(coord.get(2)) + " " + from_int(back8) + " " + from_int(back16)
+    return from_int(line) + " " + from_int(paged_get(coord, 1)) + " " + from_int(paged_get(coord, 2)) + " " + from_int(back8) + " " + from_int(back16)
 }
 
 // Diagnostic rows contain [kind, raw_start, raw_end, parameter]. Both ends
 // are resolved against the raw snapshot that produced the candidate tree.
-pub fn diagnostic_positions(bytes List<int>, length int, diagnostics List<int>) Str {
-    var lines = List<int>.new()
+pub fn diagnostic_positions(bytes List<List<int>>, length int, diagnostics List<List<int>>) Str {
+    var lines = paged_new()
     build_line_index(bytes, length, lines)
     var out = "DIAGPOS\n"
     var at = 0
-    for (at < diagnostics.len()) {
-        let start = diagnostics.get(at + 1)
-        let end = diagnostics.get(at + 2)
+    for (at < paged_len(diagnostics)) {
+        let start = paged_get(diagnostics, at + 1)
+        let end = paged_get(diagnostics, at + 2)
         if (start < 0 || start > end || end > length) { return "POSITION_ERR" }
-        var points = List<int>.new()
+        var points = paged_new()
         line_col_at(bytes, length, lines, start, points)
         line_col_at(bytes, length, lines, end, points)
-        out = out + from_int(diagnostics.get(at)) + " " + from_int(start) + ".." + from_int(end)
+        out = out + from_int(paged_get(diagnostics, at)) + " " + from_int(start) + ".." + from_int(end)
         var position = 0
         for (position < 6) {
-            out = out + " " + from_int(points.get(position))
+            out = out + " " + from_int(paged_get(points, position))
             position = position + 1
         }
         out = out + "\n"

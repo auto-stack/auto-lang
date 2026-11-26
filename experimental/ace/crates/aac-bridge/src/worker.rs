@@ -284,7 +284,7 @@ fn accept_response(
                 runtime: NativeRuntime::Collections,
                 ..
             },
-            Mode::NativeCollections,
+            Mode::NativeCollections | Mode::NativeHostedCollections,
         )
         | (
             Outcome::Objects {

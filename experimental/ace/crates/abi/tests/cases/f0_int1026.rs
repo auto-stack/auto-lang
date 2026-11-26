@@ -396,17 +396,21 @@ fn v_int_1026_named_domain_rejections() {
     assert!(err2.contains("rust-import.frame"), "{err2}");
 
     // a wrong frame version is a named rejection too (PLAN-1129 made
-    // `p967.frame/2` the typed-value superset; the next spelling is unknown)
+    // `p967.frame/2` the typed-value superset and PLAN-1137 made `/3` the
+    // two-slot entry; the next spelling is unknown)
     let broken3 = src.replace(
         "frame=p967.frame/1\npub fn tframe_sum_i32",
-        "frame=p967.frame/3\npub fn tframe_sum_i32",
+        "frame=p967.frame/4\npub fn tframe_sum_i32",
     );
     let err3 = match ace_abi::rust_provider::build_source(&scope("int1026-rej-c"), &broken3) {
         Err(e) => e,
         Ok(_) => panic!("an unknown frame version must reject"),
     };
     assert!(err3.contains("rust-import.frame"), "{err3}");
-    assert!(err3.contains("p967.frame/1 | p967.frame/2"), "{err3}");
+    assert!(
+        err3.contains("p967.frame/1 | p967.frame/2 | p967.frame/3"),
+        "{err3}"
+    );
 
     // ...while the typed superset itself imports, and a declaration naming
     // it keeps the version as part of its interface identity

@@ -1,3 +1,25 @@
+## D-1054-CL-INCOMPLETE — AAC Gen1 CL 矩阵仅 31/551 通过，T-14 转后续独立 Plan（OPEN，2026-11-26 PLAN-1054 scoped merge）
+
+- **现象**：PLAN-1054 Phase 1–3 已打通全主体 S（86 模块 Boot / 73 模块 Compiler）`Gen1 → Gen2 → Gen3` 原生自编译固定点与有界 PE 确定性/导入白名单验证（独立判定器在完整合成 CL 回执下产 `UnsignedCandidate`），但在 Phase 4 对规范 `language.suite.ad` 重放 `gen1_cl_matrix_replay`（`551` 校验项，壁钟 `88.24s`）仅得 **`31 PASS`、`248 FAIL`、`106 ERROR`、`128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options`、`1 no_paired_av_check`**；`certification::evaluate_bundle` 据实以 `cert.cl-incomplete` 拒绝签发完整 AAC 证书。
+- **缺口清单**：
+  1. `119` 项（`31 ERROR + 88 FAIL`）在 `experimental/ace/aac/semantics/declarations.at` 直接返回 `aac.pending-work/1`（`pending_templates=1` 模板形参、`pending_compile_time=2` `#if/#is/#for/#macro/in`、`pending_effects=3` `try/catch/finally/await/yield/task/go/reply`、`pending_foreign=4` `use rs/c/py`）；
+  2. `128 adapter_error`：`crates/auto-lang-core/src/test_cases/ac_gen1.rs` 尚不适配 `oracle.av_channel`（含带 `stdout` 的 `channel: "unit"`）、`oracle.result`/`artifacts`/`trace`/`nodes`；
+  3. ~`235` 项 `FAIL/ERROR`：S 缺失 1080 pipe `.field`/binop、1081 闭包/lambda 语义、1082 数组字面量与切片/下标 lowering、1083 匹配守卫/整型分支、1085 字符串/集合/变体/对象全局量、1086 reborrow/所有权转移、1088–1091 递归与跨模块泛型/trait/spec、1122 `!T`/`?T`/有符号与浮点补全及 `legacy.*` 族。
+- **后继 owner（2026-11-26）**：[1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 补适配器、入口、选项与待配对 oracle，逐行分派。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 分批补值、控制流、所有权、闭包、泛型、编译期语义、效果、异步与 FFI。1068/T-11–T-17 已交或在途的具体范围按现行逐行清单复用，1068 继续负责原 M2 三端验收。
+- **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
+- **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
+
+## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
+
+[python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad)
+的 17 个分派用例依赖确定性模块
+[pyops_1137.py](../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)，两个语料运行器都无法把模块放进
+导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料
+固定为 AV 阶段议题 `AV-ONLY-1078-1096`（owner PLAN-1078），会把这些跳过归到那条议题名下；真实原因是本条。
+用例本身没有欠账：`ace-abi` 的 `py_binop_1137`（AV）与 `ace-a2x-python` 的 `py_binop_1137`（A2PY）在同一份作者源上
+真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器；关闭条件=语料运行器具备夹具导入路径
+（或可声明每用例的导入目录），移除这 17 个 `#ignore` 并由运行器直接运行。
+
 ## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
 
 `std.json` 的解析侧在 1,024 / 2,048 / 4,096 个 16 字节值的文档上步数严格线性（1.31M / 2.61M / 5.22M），但墙钟 0.9 / 3.0 / 11 s，每步墙钟从约 0.7 µs 涨到约 2.1 µs。对照实验把它从 JSON 里摘出去：换数字值（2.70M / 5.41M / 10.82M 步，4.6 / 9.8 / 23.4 s）与数字相同增长；同字节量下「1,024 个 64 字节值」（68.6 KB，3.65 s）比「4,096 个 16 字节值」（77.8 KB，6.88 s）更快，说明主导项是**每个值的解释器开销随存活对象增长**（debug 构建的分配/Rc/arena 工作集效应），不是每字节的 JSON 处理。owner=AV 执行器整体性能线（不是 `std.json` 或某个计划）；关闭条件=定位该增长为具体机制（分配器/arena 账本/缓存行为）并给出可复验的改善，或正式裁定长文档的墙钟口径（本条不改变任何生产预算）。测量见 [PLAN-1139](archive/1139-av-stabilization-and-regression-repair.md) §9 T-04 与 `docs/specs/ace-migration/m2-stdlib-data.md` §5。
@@ -5107,6 +5129,7 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
   ace-aac-syntax 组内 aac1050 mir 全组。
 - **关闭条件**：dense mir 全链产出 ABC + gen-next 全树 S 单包编译通过 + 上述组原样绿。
 - **登记**：2026-11-23，PLAN-1054 work 阶段，owner=下一会话 work（handoff 轮 60-61 全文）。
+- **后继 owner（OPEN，2026-11-26）**：[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md)。现行 `core_hir.at::build_views` 已对实参、表达式、块与语句建索引。先在当前冻结路径复验原 dense 输入、全树单包及 1050 MIR 回归，按结果补残余修复或凭实证关闭。
 
 ## D-1129-01 — AV 上程序算出的负 `int` 实参生成畸形帧，派发前失败（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 修复轮 1 探针发现，早于本计划）
 
@@ -5128,7 +5151,7 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
 
 ## D-1129-04 — AV 普通语言入口的 2 秒墙钟含第三方包导入，torch 冷缓存必超（OPEN，2026-11-24 PLAN-1129 复审 r2 观察 R-09）
 
-`torch-lr-computed` 在 torch 冷缓存导入时以 `av.resource.execution-wall` 出错（实测 3055 ms、7770 ms、7960 ms），缓存热后通过。该属性早于本计划，1127 的 torch 用例同样暴露。预算是既有裁定，本计划不改。2026-11-24 修复轮 3 增补：把安静判据放宽到「0 构建/测试进程且 CPU 均值 < 15%」后，3 个安静窗口（CPU 5.2%、13.7%、9.5%）里的重放仍全部越界（2712、3295、8189 ms），安静机器上连跑三次为 7271（冷）、2921、2903 ms；同一轮语料组里 1127 的三个 torch 用例在同一环境下 2308–2861 ms 通过，说明本例的调用量本身就压在 2 秒上，不只是导入冷热。owner=AV 执行预算；关闭条件=预算对导入阶段另有口径，或 owner 明文接受「训练类用例须在空闲且缓存热的环境重放」并写入用例说明，或该用例改到墙钟内（减少训练步数或给语料显式墙钟）。
+`torch-lr-computed` 在 torch 冷缓存导入时以 `av.resource.execution-wall` 出错（实测 3055 ms、7770 ms、7960 ms），缓存热后通过。该属性早于本计划，1127 的 torch 用例同样暴露。预算是既有裁定，本计划不改。2026-11-24 修复轮 3 增补：把安静判据放宽到「0 构建/测试进程且 CPU 均值 < 15%」后，3 个安静窗口（CPU 5.2%、13.7%、9.5%）里的重放仍全部越界（2712、3295、8189 ms），安静机器上连跑三次为 7271（冷）、2921、2903 ms；同一轮语料组里 1127 的三个 torch 用例在同一环境下 2308–2861 ms 通过，说明本例的调用量本身就压在 2 秒上，不只是导入冷热。owner=AV 执行预算；关闭条件=预算对导入阶段另有口径，或 owner 明文接受「训练类用例须在空闲且缓存热的环境重放」并写入用例说明，或该用例改到墙钟内（减少训练步数或给语料显式墙钟）。 2026-11-26 PLAN-1137 merge 增补：范围并入 `py.reflected.1137.torch-both-sides`、`py.reflected.1137.torch-runtime-left-values` 与 1136 的 `py.operators.1136.python-object-on-the-right`——同样只做一次 torch 导入加少量运算；空闲机器串行重放 12 次 2 次 `execution-wall`，全并集负载下偶发 ERROR、空闲并集里通过（约 2.0 s）。
 
 ## D-1129-05 — 浮点字面量不支持指数记法（OPEN，2026-11-24 PLAN-1129 复审 r2 观察，早于本计划）
 
@@ -5331,3 +5354,10 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
 - owner：A2R 语言车道（PLAN-1115）。
 - 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
+
+## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
+
+- **现象**：ACE 固定组内自带墙钟门的用例在并发构建/测试负载下会偶发红。`cargo t ace-adapters` 中的 `test_cases::ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error` 在负载下报 `exactly one spawn: 0`（约 1.05 s），同一 prepared manifest 即时重放通过、隔离重放 5/5 通过（0.67–0.71 s）；`ace-aac-gen1` 的 `gen1_corpus_sweep_ac_native_probes` 在并发负载下实测 10.61 s，超过其用例自带 10 s 门（安静环境 6.6–9.1 s）。两者均在 PLAN-1141 的测试/实现触面之外（1141 未改 `ac_a2r_hir`/a2r IPC 与 `gen1.rs` 的固定组用例）。
+- **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。
+- **owner**：固定组与测试 owner（`scripts/test-groups.toml` 对应组；`crates/auto-lang-core/src/test_cases/ac_a2r_hir.rs` 与 `experimental/ace/tests/aac-gen1/tests/gen1.rs` 的墙钟门）。
+- **关闭条件**：在并发构建窗口外稳定通过，或把这些墙钟门改为负载无关的截止/重试策略并记录基准（含 1141 的 `ace-adapters` 与 `ace-aac-gen1` 两处）。

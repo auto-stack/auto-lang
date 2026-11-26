@@ -29,6 +29,10 @@ pub(crate) fn make_isa() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnErr
     make_isa_for(crate::mn_target::MnOsTarget::WinMsvc)
 }
 
+pub(crate) fn make_isa_speed() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_level(crate::mn_target::MnOsTarget::WinMsvc, "speed")
+}
+
 /// PLAN-1040: ISA selection per admitted target — the frozen Windows
 /// constants for `WinMsvc`, the frozen Linux triple for `LinuxGnu`
 /// (`cranelift-object` then emits ELF64 instead of COFF). Never the host
@@ -36,8 +40,15 @@ pub(crate) fn make_isa() -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnErr
 pub fn make_isa_for(
     target: crate::mn_target::MnOsTarget,
 ) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
+    make_isa_for_level(target, "none")
+}
+
+fn make_isa_for_level(
+    target: crate::mn_target::MnOsTarget,
+    opt_level: &str,
+) -> Result<cranelift_codegen::isa::OwnedTargetIsa, MnError> {
     let mut b = cranelift_codegen::settings::builder();
-    b.set("opt_level", "none")
+    b.set("opt_level", opt_level)
         .and_then(|_| b.set("is_pic", "false"))
         .map_err(|e| MnError::Backend(format!("flags: {e}")))?;
     let flags = cranelift_codegen::settings::Flags::new(b);

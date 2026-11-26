@@ -2,9 +2,18 @@
 // Gen0-compiled Auto stage driver. Every case returns an owned Str so each
 // observation is byte-exact.
 //
+use app.paged.paged_from_flat
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_read_range
+use app.paged.paged_truncate
+use app.paged.paged_set
 use app.syntax_frontend.fetch_parts
 use app.syntax_frontend.str_to_bytes
 use app.syntax_frontend.parse_cst
+use app.syntax_frontend.parse_input
 use app.syntax_frontend.format_mode
 use app.syntax_frontend.diag_format_syntax
 use app.syntax_frontend.diag_format_eof
@@ -23,10 +32,15 @@ use std.text.equal
 use app.syntax_snapshot.apply_edit
 use app.syntax_snapshot.snapshot_id
 use app.syntax_incremental.incremental_lex
+use app.syntax_incremental.fb_contextual_line_text
 use app.syntax_parse.parse_tokens_n
+use app.syntax_parse.parse_tokens_with_requests
 use app.syntax_parse.first_sets_into
+use app.syntax_parse.first_set_has
 use app.syntax_lexer.compile_scanner
 use app.syntax_lexer.lex_all
+use app.syntax_lexer.lex_all_in_slots
+use app.syntax_lexer.has_line_text_alternatives
 use app.syntax_cst.canonical
 use app.syntax_cst.assert_lossless
 use app.syntax_cst.reconstruct
@@ -58,16 +72,16 @@ fn itoa(v int) Str {
     if (v == 0) {
         return "0"
     }
-    var digits = List<int>.new()
+    var digits = paged_new()
     var x = v
     for (x > 0) {
-        digits.push(x % 10)
+        paged_push(digits, x % 10)
         x = x / 10
     }
     var out = ""
-    var i = digits.len() - 1
+    var i = paged_len(digits) - 1
     for (i >= 0) {
-        out = out + table_digit(digits.get(i))
+        out = out + table_digit(paged_get(digits, i))
         i = i - 1
     }
     return out
@@ -141,14 +155,14 @@ pub fn hex_roundtrip_case(name Str) Str {
 
 
 
-fn render_diag(pg List<int>, dmsg List<int>) Str {
+fn render_diag(pg List<int>, dmsg List<List<int>>) Str {
     var out = ""
     var i = 0
-    for (i < dmsg.len() / 4) {
-        let kind = dmsg.get(i * 4)
-        let st = dmsg.get(i * 4 + 1)
-        let en = dmsg.get(i * 4 + 2)
-        let param = dmsg.get(i * 4 + 3)
+    for (i < paged_len(dmsg) / 4) {
+        let kind = paged_get(dmsg, i * 4)
+        let st = paged_get(dmsg, i * 4 + 1)
+        let en = paged_get(dmsg, i * 4 + 2)
+        let param = paged_get(dmsg, i * 4 + 3)
         out = out + itoa(st) + ".." + itoa(en) + " "
         if (kind == 2) {
             out = out + "recovered at malformed `" + rule_name(pg, param) + "`"
@@ -242,15 +256,15 @@ pub fn lex_case(profile Str, sample Str) Str {
         return "DECODE_ERR"
     }
     let cs = compile_scanner(pg)
-    let srcb = str_to_bytes(sample)
-    var toks = List<int>.new()
-    var lexd = List<int>.new()
+    let srcb = paged_from_flat(str_to_bytes(sample))
+    var toks = paged_new()
+    var lexd = paged_new()
     lex_all(pg, cs, srcb, -1, toks, lexd)
-    var out = "ntok=" + itoa(toks.len() / 5) + " nlexd=" + itoa(lexd.len() / 2) + " head="
+    var out = "ntok=" + itoa(paged_len(toks) / 5) + " nlexd=" + itoa(paged_len(lexd) / 2) + " head="
     var i = 0
     for (i < 12) {
-        if (i * 5 < toks.len()) {
-            out = out + itoa(toks.get(i * 5)) + "," + itoa(toks.get(i * 5 + 1)) + "," + itoa(toks.get(i * 5 + 3)) + " "
+        if (i * 5 < paged_len(toks)) {
+            out = out + itoa(paged_get(toks, i * 5)) + "," + itoa(paged_get(toks, i * 5 + 1)) + "," + itoa(paged_get(toks, i * 5 + 3)) + " "
         }
         i = i + 1
     }
@@ -263,16 +277,17 @@ pub fn firstsets_case(profile Str) Str {
     if (!pg_ok(pg)) {
         return "DECODE_ERR"
     }
-    var firsts = List<int>.new()
-    var nullable = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
     let r = first_sets_into(pg, firsts, nullable)
     if (r != 0) {
         return "FIRSTSETS_ERR"
     }
     var n = 0
     var tk = 0
-    for (tk < n_tokens(pg)) {
-        if (firsts.get(tk) != 0) {
+    let tokens = n_tokens(pg)
+    for (tk < tokens) {
+        if (first_set_has(firsts, tokens, 0, tk)) {
             n = n + 1
         }
         tk = tk + 1
@@ -280,7 +295,7 @@ pub fn firstsets_case(profile Str) Str {
     var nn = 0
     var ri = 0
     for (ri < n_rules(pg)) {
-        if (nullable.get(ri) != 0) {
+        if (paged_get(nullable, ri) != 0) {
             nn = nn + 1
         }
         ri = ri + 1
@@ -294,40 +309,40 @@ pub fn dump_case(profile Str, sample Str) Str {
         return "DECODE_ERR"
     }
     let cs2 = compile_scanner(pg)
-    let srcb = str_to_bytes(sample)
-    var toks = List<int>.new()
-    var lexd = List<int>.new()
+    let srcb = paged_from_flat(str_to_bytes(sample))
+    var toks = paged_new()
+    var lexd = paged_new()
     lex_all(pg, cs2, srcb, -1, toks, lexd)
-    var firsts = List<int>.new()
-    var nullable = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
     let fsr = first_sets_into(pg, firsts, nullable)
     if (fsr != 0) {
         return "FIRSTSETS_ERR"
     }
-    var t = List<int>.new()
-    var ef = List<int>.new()
-    var decls = List<int>.new()
-    var dmsg = List<int>.new()
-    var ot = List<int>.new()
-    var oef = List<int>.new()
-    var odecls = List<int>.new()
-    var gcand = List<int>.new()
-    var gshift = List<int>.new()
-    var ginfo = List<int>.new()
-    ginfo.push(0)
+    var t = paged_new()
+    var ef = paged_new()
+    var decls = paged_new()
+    var dmsg = paged_new()
+    var ot = paged_new()
+    var oef = paged_new()
+    var odecls = paged_new()
+    var gcand = paged_new()
+    var gshift = paged_new()
+    var ginfo = paged_new()
+    paged_push(ginfo, 0)
     let root = parse_tokens(pg, cs2, firsts, nullable, toks, srcb, t, ef, decls, dmsg, ot, oef, odecls, gcand, gshift, ginfo, 1048576, 67108864)
     if (root < 0) {
         return "PARSE_ERR"
     }
-    var out = "root=" + itoa(root) + " nodes=" + itoa(t.len() / 8) + " edges=" + itoa(ef.len() / 2) + "|"
+    var out = "root=" + itoa(root) + " nodes=" + itoa(paged_len(t) / 8) + " edges=" + itoa(paged_len(ef) / 2) + "|"
     var n = 0
-    for (n < t.len() / 8) {
-        out = out + itoa(n) + ":k" + itoa(t.get(n * 8)) + "s" + itoa(t.get(n * 8 + 1)) + "l" + itoa(t.get(n * 8 + 2)) + "f" + itoa(t.get(n * 8 + 3)) + "c" + itoa(t.get(n * 8 + 4)) + "d" + itoa(t.get(n * 8 + 7)) + "|"
+    for (n < paged_len(t) / 8) {
+        out = out + itoa(n) + ":k" + itoa(paged_get(t, n * 8)) + "s" + itoa(paged_get(t, n * 8 + 1)) + "l" + itoa(paged_get(t, n * 8 + 2)) + "f" + itoa(paged_get(t, n * 8 + 3)) + "c" + itoa(paged_get(t, n * 8 + 4)) + "d" + itoa(paged_get(t, n * 8 + 7)) + "|"
         n = n + 1
     }
     var e = 0
-    for (e < ef.len() / 2) {
-        out = out + "e" + itoa(e) + "=" + itoa(ef.get(e * 2)) + "/" + itoa(ef.get(e * 2 + 1)) + " "
+    for (e < paged_len(ef) / 2) {
+        out = out + "e" + itoa(e) + "=" + itoa(paged_get(ef, e * 2)) + "/" + itoa(paged_get(ef, e * 2 + 1)) + " "
         e = e + 1
     }
     return out
@@ -335,18 +350,27 @@ pub fn dump_case(profile Str, sample Str) Str {
 /// Lex + parse `sample` under `profile`; return "CANON\n<canonical>\nDIAGS\n<diags>"
 /// or a controlled refusal code.
 pub fn parse_case(profile Str, sample Str) Str {
-    return parse_source(profile, str_to_bytes(sample), 1048576, 67108864, false)
+    return parse_source(profile, paged_from_flat(str_to_bytes(sample)), 1048576, 67108864, false)
+}
+
+/// The `parse` case over a module already loaded into a paged store: a
+/// module past the per-list element cap cannot pass through `str_to_bytes`.
+pub fn parse_paged_case(profile Str, srcb List<List<int>>) Str {
+    return parse_source(profile, srcb, 1048576, 67108864, false)
 }
 
 pub fn diagnostic_positions_case(profile Str, sample Str) Str {
-    return parse_source(profile, str_to_bytes(sample), 1048576, 67108864, true)
+    return parse_source(profile, paged_from_flat(str_to_bytes(sample)), 1048576, 67108864, true)
 }
 
-pub fn parse_byte_case(profile Str, srcb List<int>, depth int, work int) Str {
-    if (srcb.len() > work) {
+pub fn parse_byte_case(profile Str, srcb List<List<int>>, depth int, work int) Str {
+    if (paged_len(srcb) > work) {
         return "PARSE_ERR 3"
     }
-    let valid = decode_utf8(srcb)
+    if (paged_len(srcb) > 60000) { return "SOURCE_ERR UTF8_SIZE" }
+    var flat = List<int>.new()
+    paged_read_range(srcb, 0, paged_len(srcb), flat)
+    let valid = decode_utf8(flat)
     is valid {
         Some(_) -> { return parse_source(profile, srcb, depth, work, false) }
         None -> {}
@@ -354,24 +378,24 @@ pub fn parse_byte_case(profile Str, srcb List<int>, depth int, work int) Str {
     return "SOURCE_ERR UTF8"
 }
 
-fn parse_source(profile Str, srcb List<int>, depth int, work int, positions bool) Str {
+fn parse_source(profile Str, srcb List<List<int>>, depth int, work int, positions bool) Str {
     let mode = format_mode(profile.clone())
     let pg = decode_program_parts(fetch_parts(profile))
     if (!pg_ok(pg)) {
         return "DECODE_ERR " + itoa(pg_err(pg))
     }
-    var t = List<int>.new()
-    var ef = List<int>.new()
-    var decls = List<int>.new()
-    var dmsg = List<int>.new()
+    var t = paged_new()
+    var ef = paged_new()
+    var decls = paged_new()
+    var dmsg = paged_new()
     let root = parse_cst(pg, mode, srcb, t, ef, decls, dmsg, depth, work)
     if (root < 0) {
         return "PARSE_ERR " + itoa(-root)
     }
-    if (!reconstructs_input(t, ef, decls, root, srcb, srcb.len())) {
+    if (!reconstructs_input(t, ef, decls, root, srcb, paged_len(srcb))) {
         return "LOSSLESS_ERR"
     }
-    if (positions) { return diagnostic_positions(srcb, srcb.len(), dmsg) }
+    if (positions) { return diagnostic_positions(srcb, paged_len(srcb), dmsg) }
     return "CANON\n" + canonical(t, ef, decls, root) + "DIAGS\n" + render_diag(pg, dmsg)
 }
 
@@ -381,41 +405,41 @@ pub fn project_case(profile Str, sample Str, source_id int, origin_id int) Str {
     if (!pg_ok(pg)) {
         return "DECODE_ERR " + itoa(pg_err(pg))
     }
-    let srcb = str_to_bytes(sample)
-    var t = List<int>.new()
-    var ef = List<int>.new()
-    var decls = List<int>.new()
-    var dmsg = List<int>.new()
+    let srcb = paged_from_flat(str_to_bytes(sample))
+    var t = paged_new()
+    var ef = paged_new()
+    var decls = paged_new()
+    var dmsg = paged_new()
     let root = parse_cst(pg, mode, srcb, t, ef, decls, dmsg, 1048576, 67108864)
     if (root < 0) {
         return "PARSE_ERR " + itoa(-root)
     }
-    if (!reconstructs_input(t, ef, decls, root, srcb, srcb.len())) {
+    if (!reconstructs_input(t, ef, decls, root, srcb, paged_len(srcb))) {
         return "LOSSLESS_ERR"
     }
-    return project_report(pg, t, ef, decls, dmsg, root, srcb.len(), source_id, origin_id)
+    return project_report(pg, t, ef, decls, dmsg, root, paged_len(srcb), source_id, origin_id)
 }
 
-fn project_report(pg List<int>, t List<int>, ef List<int>, decls List<int>, dmsg List<int>, root int, size int, source_id int, origin_id int) Str {
-    var ast = List<int>.new()
+fn project_report(pg List<int>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, root int, size int, source_id int, origin_id int) Str {
+    var ast = paged_new()
     if (project_ast(t, ef, decls, root, size, source_id, origin_id, ast) < 0) {
         return "PROJECTION_ERR"
     }
     return ast_canonical(pg, ast) + "DIAGS\n" + render_diag(pg, dmsg)
 }
 
-fn reconstructs_input(t List<int>, ef List<int>, decls List<int>, root int, src List<int>, size int) bool {
+fn reconstructs_input(t List<List<int>>, ef List<List<int>>, decls List<List<int>>, root int, src List<List<int>>, size int) bool {
     if (assert_lossless(t, ef, decls, root, size) != 0) {
         return false
     }
-    var reconstructed = List<int>.new()
+    var reconstructed = paged_new()
     reconstruct(t, ef, decls, root, src, reconstructed)
-    if (reconstructed.len() != size) {
+    if (paged_len(reconstructed) != size) {
         return false
     }
     var i = 0
     for (i < size) {
-        if (reconstructed.get(i) != src.get(i)) {
+        if (paged_get(reconstructed, i) != paged_get(src, i)) {
             return false
         }
         i = i + 1
@@ -430,28 +454,28 @@ fn reconstructs_input(t List<int>, ef List<int>, decls List<int>, root int, src 
 // ---------------------------------------------------------------------------
 
 
-fn copy_ints(src List<int>) List<int> {
-    var out = List<int>.new()
+fn copy_ints(src List<List<int>>) List<List<int>> {
+    var out = paged_new()
     var i = 0
-    for (i < src.len()) {
-        out.push(src.get(i))
+    for (i < paged_len(src)) {
+        paged_push(out, paged_get(src, i))
         i = i + 1
     }
     return out
 }
 
-fn build_gcand(decls1 List<int>, t1 List<int>, ef1 List<int>, toks1 List<int>, start int, end int) List<int> {
-    var gcand = List<int>.new()
+fn build_gcand(decls1 List<List<int>>, t1 List<List<int>>, ef1 List<List<int>>, toks1 List<List<int>>, start int, end int) List<List<int>> {
+    var gcand = paged_new()
     var di = 0
-    for (di < decls1.len() / 3) {
+    for (di < paged_len(decls1) / 3) {
         let dnode = decl_node(decls1, di)
-        let ordn = t1.get(dnode * 8 + 7)
+        let ordn = paged_get(t1, dnode * 8 + 7)
         var base = 0
         if (ordn > 0) {
             base = decl_origin(decls1, ordn - 1)
         }
-        let ds = base + t1.get(dnode * 8 + 1)
-        let de2 = ds + t1.get(dnode * 8 + 2)
+        let ds = base + paged_get(t1, dnode * 8 + 1)
+        let de2 = ds + paged_get(t1, dnode * 8 + 2)
         var intersects = 0
         if (de2 > start && ds < end) {
             intersects = 1
@@ -461,7 +485,7 @@ fn build_gcand(decls1 List<int>, t1 List<int>, ef1 List<int>, toks1 List<int>, s
             has_err = subtree_has_error(t1, ef1, dnode)
         }
         if (intersects == 0 && has_err == 0) {
-            var otc2 = toks1.len() / 5
+            var otc2 = paged_len(toks1) / 5
             var lo2 = 0
             var probing = 1
             for (probing == 1) {
@@ -488,10 +512,10 @@ fn build_gcand(decls1 List<int>, t1 List<int>, ef1 List<int>, toks1 List<int>, s
                     }
                 }
             }
-            gcand.push(lo2)
-            gcand.push(di)
-            gcand.push(lo2)
-            gcand.push(hi2)
+            paged_push(gcand, lo2)
+            paged_push(gcand, di)
+            paged_push(gcand, lo2)
+            paged_push(gcand, hi2)
         }
         di = di + 1
     }
@@ -499,187 +523,223 @@ fn build_gcand(decls1 List<int>, t1 List<int>, ef1 List<int>, toks1 List<int>, s
 }
 
 pub fn edit_case(profile Str, sample Str, start int, end int, insert Str) Str {
-    return edit_observation(profile, sample, start, end, insert, List<int>.new(), false)
+    return edit_observation(profile, sample, start, end, insert, paged_new(), false)
 }
 
 pub fn edit_positions_case(profile Str, sample Str, start int, end int, insert Str) Str {
-    return edit_observation(profile, sample, start, end, insert, List<int>.new(), true)
+    return edit_observation(profile, sample, start, end, insert, paged_new(), true)
 }
 
 pub fn edit_project_case(profile Str, sample Str, start int, end int, insert Str, source_id int, origin_id int) Str {
-    var origin = List<int>.new()
-    origin.push(source_id)
-    origin.push(origin_id)
+    var origin = paged_new()
+    paged_push(origin, source_id)
+    paged_push(origin, origin_id)
     return edit_observation(profile, sample, start, end, insert, origin, false)
 }
 
-fn edit_observation(profile Str, sample Str, start int, end int, insert Str, origin List<int>, positions bool) Str {
+fn edit_observation(profile Str, sample Str, start int, end int, insert Str, origin List<List<int>>, positions bool) Str {
     let mode = format_mode(profile.clone())
     let pg = decode_program_parts(fetch_parts(profile))
     if (!pg_ok(pg)) {
         return "DECODE_ERR"
     }
-    let srcb = str_to_bytes(sample)
+    let srcb = paged_from_flat(str_to_bytes(sample))
     let snap = copy_ints(srcb)
-    var length = List<int>.new()
-    length.push(0)
-    let rc = apply_edit(snap, srcb.len(), start, end, insert, length)
+    var length = paged_new()
+    paged_push(length, 0)
+    let rc = apply_edit(snap, paged_len(srcb), start, end, insert, length)
     if (rc != 0) {
         return "EDIT_REFUSED " + itoa(rc)
     }
-    let new_len = length.get(0)
-    var edit = List<int>.new()
-    edit.push(start)
-    edit.push(end)
-    edit.push(new_len)
+    let new_len = paged_get(length, 0)
+    var edit = paged_new()
+    paged_push(edit, start)
+    paged_push(edit, end)
+    paged_push(edit, new_len)
     if (mode != 0) {
         return edit_with_formats(pg, mode, srcb, snap, edit, origin, positions)
     }
     let cs = compile_scanner(pg)
-    var old_toks = List<int>.new()
-    lex_all(pg, cs, srcb, -1, old_toks, List<int>.new())
-    var nodes = List<int>.new()
-    var edges = List<int>.new()
-    var decls = List<int>.new()
-    var diags = List<int>.new()
-    var facts = List<int>.new()
+    var old_toks = paged_new()
+    lex_edit_input(pg, cs, srcb, -1, old_toks)
+    var nodes = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var diags = paged_new()
+    var facts = paged_new()
     let root = reparse_edit(pg, cs, old_toks, srcb, snap, edit, nodes, edges, decls, diags, facts, 67108864, false)
     return edit_report(pg, nodes, edges, decls, diags, root, snap, new_len, origin, facts, positions)
 }
 
-fn edit_with_formats(pg List<int>, mode int, raw List<int>, snap List<int>, edit List<int>, origin List<int>, positions bool) Str {
+fn edit_with_formats(pg List<int>, mode int, raw List<List<int>>, snap List<List<int>>, edit List<List<int>>, origin List<List<int>>, positions bool) Str {
     let work = 67108864
-    var old_input = List<int>.new()
-    var old_map = List<int>.new()
-    var old_marks = List<int>.new()
-    let old_status = normalize_formats(raw, raw.len(), mode, work, old_input, old_map, old_marks)
+    var old_input = paged_new()
+    var old_map = paged_new()
+    var old_marks = paged_new()
+    let old_status = normalize_formats(raw, paged_len(raw), mode, work, old_input, old_map, old_marks)
     if (old_status == format_resource()) { return "COLD_ERR 3" }
     if (old_status < 0) {
-        return cold_format_edit(pg, mode, snap, edit.get(2), origin, fb_unterminated(), positions)
+        return cold_format_edit(pg, mode, snap, paged_get(edit, 2), origin, fb_unterminated(), positions)
     }
-    if (old_status == 0) { old_input = copy_ints(raw) }
-    let old_scratch = (old_input.len() + old_map.len() + old_marks.len()) * 4
+    if (old_status == 0) {
+            var raw_clone = List<int>.new()
+            paged_read_range(raw, 0, paged_len(raw), raw_clone)
+            old_input = paged_from_flat(raw_clone)
+        }
+    let old_scratch = (paged_len(old_input) + paged_len(old_map) + paged_len(old_marks)) * 4
     let cs = compile_scanner(pg)
-    var old_toks = List<int>.new()
-    lex_all(pg, cs, old_input, -1, old_toks, List<int>.new())
-    var input = List<int>.new()
-    var new_map = List<int>.new()
-    var new_marks = List<int>.new()
-    var virtual_edit = List<int>.new()
+    var old_toks = paged_new()
+    lex_edit_input(pg, cs, old_input, -1, old_toks)
+    var input = paged_new()
+    var new_map = paged_new()
+    var new_marks = paged_new()
+    var virtual_edit = paged_new()
     let reason = prepare_format_edit(raw, snap, edit, mode, work - old_scratch, old_input, old_toks, old_map, old_marks, input, new_map, new_marks, virtual_edit)
     if (reason < 0) { return "INCR_ERR " + itoa(-reason) }
-    if (reason > 0) { return cold_format_edit(pg, mode, snap, edit.get(2), origin, reason, positions) }
-    let normalized = virtual_edit.get(3)
-    let scratch = old_scratch + (input.len() + new_map.len() + new_marks.len()) * 4
+    if (reason > 0) { return cold_format_edit(pg, mode, snap, paged_get(edit, 2), origin, reason, positions) }
+    let normalized = paged_get(virtual_edit, 3)
+    let scratch = old_scratch + (paged_len(input) + paged_len(new_map) + paged_len(new_marks)) * 4
     if (scratch > work) { return "INCR_ERR 3" }
 
-    var nodes = List<int>.new()
-    var edges = List<int>.new()
-    var decls = List<int>.new()
-    var diags = List<int>.new()
-    var facts = List<int>.new()
-    let root = reparse_edit(pg, cs, old_toks, old_input, input, virtual_edit, nodes, edges, decls, diags, facts, work - scratch, new_marks.len() > 0)
-    if (root >= 0 && new_map.len() > 0) { remap_format_tree(new_map, new_marks, nodes, decls, diags) }
-    if (root >= 0) { facts.push(normalized) }
-    return edit_report(pg, nodes, edges, decls, diags, root, snap, edit.get(2), origin, facts, positions)
+    var nodes = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var diags = paged_new()
+    var facts = paged_new()
+    let root = reparse_edit(pg, cs, old_toks, old_input, input, virtual_edit, nodes, edges, decls, diags, facts, work - scratch, paged_len(new_marks) > 0)
+    if (root >= 0 && paged_len(new_map) > 0) { remap_format_tree(new_map, new_marks, nodes, decls, diags) }
+    if (root >= 0) { paged_push(facts, normalized) }
+    return edit_report(pg, nodes, edges, decls, diags, root, snap, paged_get(edit, 2), origin, facts, positions)
 }
 
-fn cold_format_edit(pg List<int>, mode int, snap List<int>, length int, origin List<int>, reason int, positions bool) Str {
-    for (snap.len() > length) { snap.remove(snap.len() - 1) }
-    var nodes = List<int>.new()
-    var edges = List<int>.new()
-    var decls = List<int>.new()
-    var diags = List<int>.new()
-    var facts = List<int>.new()
-    facts.push(0)
-    facts.push(reason)
-    facts.push(0)
-    facts.push(0)
+fn cold_format_edit(pg List<int>, mode int, snap List<List<int>>, length int, origin List<List<int>>, reason int, positions bool) Str {
+    for (paged_len(snap) > length) { paged_truncate(snap, paged_len(snap) - 1) }
+    var nodes = paged_new()
+    var edges = paged_new()
+    var decls = paged_new()
+    var diags = paged_new()
+    var facts = paged_new()
+    paged_push(facts, 0)
+    paged_push(facts, reason)
+    paged_push(facts, 0)
+    paged_push(facts, 0)
     let root = parse_cst(pg, mode, snap, nodes, edges, decls, diags, 1048576, 67108864)
     return edit_report(pg, nodes, edges, decls, diags, root, snap, length, origin, facts, positions)
 }
 
-fn reparse_edit(pg List<int>, cs List<int>, old_toks List<int>, old_input List<int>, input List<int>, edit List<int>, nodes List<int>, edges List<int>, decls List<int>, diags List<int>, facts List<int>, work int, mapped bool) int {
-    let start = edit.get(0)
-    let end = edit.get(1)
-    let new_len = edit.get(2)
-    let delta = new_len - old_input.len()
-    var firsts = List<int>.new()
-    var nullable = List<int>.new()
+fn reparse_edit(pg List<int>, cs List<int>, old_toks List<List<int>>, old_input List<List<int>>, input List<List<int>>, edit List<List<int>>, nodes List<List<int>>, edges List<List<int>>, decls List<List<int>>, diags List<List<int>>, facts List<List<int>>, work int, mapped bool) int {
+    let start = paged_get(edit, 0)
+    let end = paged_get(edit, 1)
+    let new_len = paged_get(edit, 2)
+    let delta = new_len - paged_len(old_input)
+    var firsts = paged_new()
+    var nullable = paged_new()
     first_sets_into(pg, firsts, nullable)
-    var toks = List<int>.new()
-    var splice = List<int>.new()
+    var toks = paged_new()
+    var splice = paged_new()
     incremental_lex(pg, cs, old_toks, input, new_len, start, end, delta, toks, splice)
+    let contextual = has_line_text_alternatives(pg, cs)
+    var request = List<int>.new()
+    if (contextual) {
+        request.push(-1)
+        request.push(-1)
+    }
 
-    var old_nodes = List<int>.new()
-    var old_edges = List<int>.new()
-    var old_decls = List<int>.new()
-    var shifts = List<int>.new()
-    var graft = List<int>.new()
-    var candidates = List<int>.new()
-    if (splice.get(0) != 0) {
-        var cold_diags = List<int>.new()
-        var disabled = List<int>.new()
-        disabled.push(0)
-        let cold_root = parse_tokens_n(pg, cs, firsts, nullable, old_toks, old_input, old_nodes, old_edges, old_decls, cold_diags, List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), disabled, 1048576, work, old_toks.len() / 5)
+    var old_nodes = paged_new()
+    var old_edges = paged_new()
+    var old_decls = paged_new()
+    var shifts = paged_new()
+    var graft = paged_new()
+    var candidates = paged_new()
+    if (paged_get(splice, 0) != 0) {
+        var cold_diags = paged_new()
+        var disabled = paged_new()
+        paged_push(disabled, 0)
+        let cold_root = parse_tokens_with_requests(pg, cs, firsts, nullable, old_toks, old_input, old_nodes, old_edges, old_decls, cold_diags, paged_new(), paged_new(), paged_new(), paged_new(), paged_new(), disabled, 1048576, work, paged_len(old_toks) / 5, request)
+        if (contextual && request.get(0) >= 0) {
+            return cold_line_text_edit(pg, input, nodes, edges, decls, diags, facts, work, mapped, paged_get(splice, 2))
+        }
         if (cold_root < 0) {
             return cold_root
         }
-        candidates = edit_graft_candidates(old_decls, old_nodes, old_edges, old_toks, splice, old_input.len(), start, end)
-        graft.push(1)
-        graft.push(splice.get(3))
-        graft.push(splice.get(4))
-        graft.push(splice.get(5))
-        graft.push(0)
-        shifts.push(end)
-        shifts.push(delta)
+        candidates = edit_graft_candidates(old_decls, old_nodes, old_edges, old_toks, splice, paged_len(old_input), start, end)
+        paged_push(graft, 1)
+        paged_push(graft, paged_get(splice, 3))
+        paged_push(graft, paged_get(splice, 4))
+        paged_push(graft, paged_get(splice, 5))
+        paged_push(graft, 0)
+        paged_push(shifts, end)
+        paged_push(shifts, delta)
     } else {
-        graft.push(0)
-        graft.push(0)
-        graft.push(0)
-        graft.push(0)
-        graft.push(0)
-        var fresh_diags = List<int>.new()
-        lex_all(pg, cs, input, new_len, toks, fresh_diags)
+        paged_push(graft, 0)
+        paged_push(graft, 0)
+        paged_push(graft, 0)
+        paged_push(graft, 0)
+        paged_push(graft, 0)
+        lex_edit_input(pg, cs, input, new_len, toks)
     }
 
-    let root = parse_tokens_n(pg, cs, firsts, nullable, toks, input, nodes, edges, decls, diags, old_nodes, old_edges, old_decls, candidates, shifts, graft, 1048576, work, toks.len() / 5)
+    let root = parse_tokens_with_requests(pg, cs, firsts, nullable, toks, input, nodes, edges, decls, diags, old_nodes, old_edges, old_decls, candidates, shifts, graft, 1048576, work, paged_len(toks) / 5, request)
+    if (contextual && request.get(0) >= 0) {
+        var scanned = paged_get(splice, 2)
+        if (paged_get(splice, 0) == 0) { scanned = scanned + new_len }
+        return cold_line_text_edit(pg, input, nodes, edges, decls, diags, facts, work, mapped, scanned)
+    }
     if (root >= 0 && mapped) { add_format_eof(toks, input, new_len, diags) }
-    facts.push(splice.get(0))
-    facts.push(splice.get(1))
-    facts.push(splice.get(2))
-    facts.push(graft.get(4))
+    paged_push(facts, paged_get(splice, 0))
+    paged_push(facts, paged_get(splice, 1))
+    paged_push(facts, paged_get(splice, 2))
+    paged_push(facts, paged_get(graft, 4))
     return root
 }
 
-fn edit_report(pg List<int>, nodes List<int>, edges List<int>, decls List<int>, diags List<int>, root int, snap List<int>, new_len int, origin List<int>, info List<int>, positions bool) Str {
+fn lex_edit_input(pg List<int>, cs List<int>, input List<List<int>>, limit int, toks List<List<int>>) int {
+    return lex_all_in_slots(pg, cs, input, limit, toks, paged_new(), paged_new(), has_line_text_alternatives(pg, cs))
+}
+
+fn cold_line_text_edit(pg List<int>, input List<List<int>>, nodes List<List<int>>, edges List<List<int>>, decls List<List<int>>, diags List<List<int>>, facts List<List<int>>, work int, mapped bool, prior_scanned int) int {
+    paged_truncate(nodes, 0)
+    paged_truncate(edges, 0)
+    paged_truncate(decls, 0)
+    paged_truncate(diags, 0)
+    var scanned = List<int>.new()
+    scanned.push(prior_scanned)
+    let root = parse_input(pg, input, nodes, edges, decls, diags, 1048576, work, mapped, scanned)
+    paged_push(facts, 0)
+    paged_push(facts, fb_contextual_line_text())
+    paged_push(facts, scanned.get(0))
+    paged_push(facts, 0)
+    return root
+}
+
+fn edit_report(pg List<int>, nodes List<List<int>>, edges List<List<int>>, decls List<List<int>>, diags List<List<int>>, root int, snap List<List<int>>, new_len int, origin List<List<int>>, info List<List<int>>, positions bool) Str {
     if (root < 0) {
         return "INCR_ERR " + itoa(-root) + " " + render_diag(pg, diags)
     }
     if (!reconstructs_input(nodes, edges, decls, root, snap, new_len)) {
         return "LOSSLESS_ERR"
     }
-    var facts = "SPLICE ok=" + itoa(info.get(0)) + " fb=" + itoa(info.get(1)) + " rescan=" + itoa(info.get(2)) + " grafted=" + itoa(info.get(3))
-    if (info.len() > 4) { facts = facts + " normalized=" + itoa(info.get(4)) }
+    var facts = "SPLICE ok=" + itoa(paged_get(info, 0)) + " fb=" + itoa(paged_get(info, 1)) + " rescan=" + itoa(paged_get(info, 2)) + " grafted=" + itoa(paged_get(info, 3))
+    if (paged_len(info) > 4) { facts = facts + " normalized=" + itoa(paged_get(info, 4)) }
     if (positions) { return "INCR|" + diagnostic_positions(snap, new_len, diags) + facts }
-    if (origin.len() == 2) {
-        return "INCR|" + project_report(pg, nodes, edges, decls, diags, root, new_len, origin.get(0), origin.get(1)) + facts
+    if (paged_len(origin) == 2) {
+        return "INCR|" + project_report(pg, nodes, edges, decls, diags, root, new_len, paged_get(origin, 0), paged_get(origin, 1)) + facts
     }
     return "INCR|CANON\n" + canonical(nodes, edges, decls, root) + "DIAGS\n" + render_diag(pg, diags) + facts
 }
 
-fn edit_graft_candidates(decls List<int>, nodes List<int>, edges List<int>, toks List<int>, splice List<int>, old_len int, start int, end int) List<int> {
+fn edit_graft_candidates(decls List<List<int>>, nodes List<List<int>>, edges List<List<int>>, toks List<List<int>>, splice List<List<int>>, old_len int, start int, end int) List<List<int>> {
     var affected_lo = start
     var affected_hi = old_len
-    let old_count = toks.len() / 5
-    if (splice.get(5) < old_count) {
-        let checkpoint = tok_start(toks, splice.get(5))
+    let old_count = paged_len(toks) / 5
+    if (paged_get(splice, 5) < old_count) {
+        let checkpoint = tok_start(toks, paged_get(splice, 5))
         if (checkpoint < affected_lo) {
             affected_lo = checkpoint
         }
     }
-    if (splice.get(4) < old_count) {
-        affected_hi = tok_start(toks, splice.get(4))
+    if (paged_get(splice, 4) < old_count) {
+        affected_hi = tok_start(toks, paged_get(splice, 4))
     }
     if (affected_hi < end) {
         affected_hi = end
@@ -687,24 +747,24 @@ fn edit_graft_candidates(decls List<int>, nodes List<int>, edges List<int>, toks
     return build_gcand(decls, nodes, edges, toks, affected_lo, affected_hi)
 }
 
-fn subtree_has_error(t List<int>, ef List<int>, node int) int {
-    var stack = List<int>.new()
-    stack.push(node)
+fn subtree_has_error(t List<List<int>>, ef List<List<int>>, node int) int {
+    var stack = paged_new()
+    paged_push(stack, node)
     var depth = 1
     for (depth > 0) {
-        let cur = stack.get(depth - 1)
+        let cur = paged_get(stack, depth - 1)
         depth = depth - 1
-        let fl = t.get(cur * 8 + 6)
+        let fl = paged_get(t, cur * 8 + 6)
         if ((fl & (flag_error() | flag_missing())) != 0) {
             return 1
         }
-        var k = t.get(cur * 8 + 4) - 1
+        var k = paged_get(t, cur * 8 + 4) - 1
         for (k >= 0) {
-            let c = ef.get((t.get(cur * 8 + 3) + k) * 2)
-            if (depth == stack.len()) {
-                stack.push(c)
+            let c = paged_get(ef, (paged_get(t, cur * 8 + 3) + k) * 2)
+            if (depth == paged_len(stack)) {
+                paged_push(stack, c)
             } else {
-                stack.set(depth, c)
+                paged_set(stack, depth, c)
             }
             depth = depth + 1
             k = k - 1
@@ -714,16 +774,16 @@ fn subtree_has_error(t List<int>, ef List<int>, node int) int {
 }
 
 pub fn edit_rollback_case(sample Str, start int, end int, insert Str) Str {
-    let snap = str_to_bytes(sample)
-    let original_size = snap.len()
+    let snap = paged_from_flat(str_to_bytes(sample))
+    let original_size = paged_len(snap)
     let original_id = snapshot_id(snap, original_size)
-    var size = List<int>.new()
-    size.push(original_size)
+    var size = paged_new()
+    paged_push(size, original_size)
     let rc = apply_edit(snap, original_size, start, end, insert, size)
     if (rc == 0) {
         return "EDIT_ACCEPTED"
     }
-    if (size.get(0) != original_size || snap.len() != original_size) {
+    if (paged_get(size, 0) != original_size || paged_len(snap) != original_size) {
         return "EDIT_CHANGED_SIZE"
     }
     if (!equal(snapshot_id(snap, original_size), original_id)) {
@@ -735,26 +795,26 @@ pub fn edit_rollback_case(sample Str, start int, end int, insert Str) Str {
 /// V-04: identity behavior — insert one ASCII space at `alpha_at`, then
 /// undo; the content SnapshotId must change and restore.
 pub fn identity_case(sample Str, alpha_at int) Str {
-    var snap = str_to_bytes(sample)
-    let id0 = snapshot_id(snap, snap.len())
-    var nl = List<int>.new()
-    nl.push(0)
-    let rc1 = apply_edit(snap, snap.len(), alpha_at, alpha_at, " ", nl)
+    var snap = paged_from_flat(str_to_bytes(sample))
+    let id0 = snapshot_id(snap, paged_len(snap))
+    var nl = paged_new()
+    paged_push(nl, 0)
+    let rc1 = apply_edit(snap, paged_len(snap), alpha_at, alpha_at, " ", nl)
     if (rc1 != 0) {
         return "EDIT1_REFUSED " + itoa(rc1)
     }
-    let id1 = snapshot_id(snap, nl.get(0))
-    var nl2 = List<int>.new()
-    nl2.push(0)
-    let rc2 = apply_edit(snap, nl.get(0), alpha_at, alpha_at + 1, "", nl2)
+    let id1 = snapshot_id(snap, paged_get(nl, 0))
+    var nl2 = paged_new()
+    paged_push(nl2, 0)
+    let rc2 = apply_edit(snap, paged_get(nl, 0), alpha_at, alpha_at + 1, "", nl2)
     if (rc2 != 0) {
         return "EDIT2_REFUSED " + itoa(rc2)
     }
-    let id2 = snapshot_id(snap, nl2.get(0))
+    let id2 = snapshot_id(snap, paged_get(nl2, 0))
     var sum0 = 0
     var q = 0
-    for (q < snap.len()) {
-        sum0 = sum0 + snap.get(q)
+    for (q < paged_len(snap)) {
+        sum0 = sum0 + paged_get(snap, q)
         q = q + 1
     }
     var out = "changed="
@@ -769,7 +829,7 @@ pub fn identity_case(sample Str, alpha_at int) Str {
     } else {
         out = out + "0"
     }
-    out = out + " pfx=" + id0.slice(0, 8).clone() + "/" + id1.slice(0, 8).clone() + "/" + id2.slice(0, 8).clone() + " len2=" + itoa(nl2.get(0)) + " bytes=" + itoa(sum0)
+    out = out + " pfx=" + id0.slice(0, 8).clone() + "/" + id1.slice(0, 8).clone() + "/" + id2.slice(0, 8).clone() + " len2=" + itoa(paged_get(nl2, 0)) + " bytes=" + itoa(sum0)
     return out
 }
 
@@ -782,57 +842,57 @@ pub fn parse_then_lex_case(profile Str, sample Str, mode int) Str {
         return "DECODE_ERR"
     }
     var cs2 = compile_scanner(pg)
-    let srcb = str_to_bytes(sample)
+    let srcb = paged_from_flat(str_to_bytes(sample))
     if (mode == 2) {
-        var t0 = List<int>.new()
-        var l0 = List<int>.new()
+        var t0 = paged_new()
+        var l0 = paged_new()
         lex_all(pg, cs2, srcb, -1, t0, l0)
-        var t0b = List<int>.new()
-        var l0b = List<int>.new()
+        var t0b = paged_new()
+        var l0b = paged_new()
         lex_all(pg, cs2, srcb, -1, t0b, l0b)
-        return "M2 two-lex ok " + itoa(t0.len() / 5) + "/" + itoa(t0b.len() / 5)
+        return "M2 two-lex ok " + itoa(paged_len(t0) / 5) + "/" + itoa(paged_len(t0b) / 5)
     }
-    var firsts = List<int>.new()
-    var nullable = List<int>.new()
+    var firsts = paged_new()
+    var nullable = paged_new()
     first_sets_into(pg, firsts, nullable)
-    var toks = List<int>.new()
-    var lexd = List<int>.new()
+    var toks = paged_new()
+    var lexd = paged_new()
     lex_all(pg, cs2, srcb, -1, toks, lexd)
-    var t = List<int>.new()
-    var ef = List<int>.new()
-    var decls = List<int>.new()
-    var dmsg = List<int>.new()
-    var g0 = List<int>.new()
-    g0.push(0)
-    let root = parse_tokens_n(pg, cs2, firsts, nullable, toks, srcb, t, ef, decls, dmsg, List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), g0, 1048576, 4000000, toks.len() / 5)
+    var t = paged_new()
+    var ef = paged_new()
+    var decls = paged_new()
+    var dmsg = paged_new()
+    var g0 = paged_new()
+    paged_push(g0, 0)
+    let root = parse_tokens_n(pg, cs2, firsts, nullable, toks, srcb, t, ef, decls, dmsg, paged_new(), paged_new(), paged_new(), paged_new(), paged_new(), g0, 1048576, 4000000, paged_len(toks) / 5)
     if (root < 0) {
         return "PARSE_ERR " + itoa(-root)
     }
     if (mode == 1) {
         cs2 = compile_scanner(pg)
     }
-    var t2 = List<int>.new()
-    var l2 = List<int>.new()
+    var t2 = paged_new()
+    var l2 = paged_new()
     if (mode == 3) {
         var snap = copy_ints(srcb)
-        var nl = List<int>.new()
-        nl.push(0)
-        let rc = apply_edit(snap, snap.len(), 51, 51, "2 * ", nl)
+        var nl = paged_new()
+        paged_push(nl, 0)
+        let rc = apply_edit(snap, paged_len(snap), 51, 51, "2 * ", nl)
         if (rc != 0) {
             return "M3 edit-refused " + itoa(rc)
         }
         lex_all(pg, cs2, snap, -1, t2, l2)
-        return "M3 parse+edit+lex ok n2=" + itoa(t2.len() / 5)
+        return "M3 parse+edit+lex ok n2=" + itoa(paged_len(t2) / 5)
     }
     if (mode == 4) {
         lex_all(pg, cs2, srcb, -1, t2, l2)
-        var t3 = List<int>.new()
-        var ef3 = List<int>.new()
-        var decls3 = List<int>.new()
-        var dmsg3 = List<int>.new()
-        var g1 = List<int>.new()
-        g1.push(0)
-        let root2 = parse_tokens_n(pg, cs2, firsts, nullable, t2, srcb, t3, ef3, decls3, dmsg3, List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), g1, 1048576, 4000000, t2.len() / 5)
+        var t3 = paged_new()
+        var ef3 = paged_new()
+        var decls3 = paged_new()
+        var dmsg3 = paged_new()
+        var g1 = paged_new()
+        paged_push(g1, 0)
+        let root2 = parse_tokens_n(pg, cs2, firsts, nullable, t2, srcb, t3, ef3, decls3, dmsg3, paged_new(), paged_new(), paged_new(), paged_new(), paged_new(), g1, 1048576, 4000000, paged_len(t2) / 5)
         return "M4 two-parse ok " + itoa(root) + "/" + itoa(root2)
     }
     if (mode == 5) {
@@ -840,7 +900,7 @@ pub fn parse_then_lex_case(profile Str, sample Str, mode int) Str {
         return "M5 canon-len " + itoa(c1.len()) + " tail=" + c1.slice(c1.len() - 6, c1.len()).clone()
     }
     lex_all(pg, cs2, srcb, -1, t2, l2)
-    return "M" + itoa(mode) + " ok root=" + itoa(root) + " n2=" + itoa(t2.len() / 5)
+    return "M" + itoa(mode) + " ok root=" + itoa(root) + " n2=" + itoa(paged_len(t2) / 5)
 }
 
 /// The fresh reference leg (run in its own AV execution; V-02's oracle is
@@ -849,24 +909,24 @@ pub fn many_lists_case() Str {
     var total = 0
     var k = 0
     for (k < 100) {
-        var xs = List<int>.new()
+        var xs = paged_new()
         var i = 0
         for (i < 700) {
-            xs.push(i)
+            paged_push(xs, i)
             i = i + 1
         }
-        total = total + xs.len()
+        total = total + paged_len(xs)
         k = k + 1
     }
     return "total=" + itoa(total)
 }
 
 pub fn one_big_list_case() Str {
-    var xs = List<int>.new()
+    var xs = paged_new()
     var i = 0
     for (i < 70000) {
-        xs.push(i)
+        paged_push(xs, i)
         i = i + 1
     }
-    return "len=" + itoa(xs.len())
+    return "len=" + itoa(paged_len(xs))
 }

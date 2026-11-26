@@ -198,7 +198,7 @@ PLAN-1129 未改这一出站合同）。
    `json.JSONDecodeError` 不在类表内，归 10（other），不按 `ValueError` 子类归 5。未捕获时是
    `lang.error` 终态，不发布部分输出，`source_span` 是失败调用表达式的原源字节范围。缺
    NumPy 时 `py_import` 抛 `ModuleNotFoundError`（类 1），同样不跳过。
-5. **证据**：`crates/auto-lang/test/cases/language/script/python-libraries.case.ad` 的 3 条 AV
+5. **证据**：`crates/auto-lang/test/cases/language/20_script/python-libraries.case.ad` 的 3 条 AV
    检查，由 `case-av-language-parity` 运行（Windows x64 / CPython 3.14.2 / NumPy 2.5.1）。
 
 来源：[PLAN-1126](../../plans/archive/1126-ace-python-numpy-json-parity.md)。
@@ -229,7 +229,8 @@ Auto → Python 的浮点实参不再限于字面量。`float`（f32）与 `doub
 位置槽与具名槽；索引键与二元运算的操作数走同一编码。Python → Auto 的 `.to(float/double)`
 出站合同不变（非正规/非有限值仍在 provider 侧具名拒绝）。
 
-**线路**。带用户值的帧（`py_call`、`py_getitem`、`py_binop`）使用 `p967.frame/2`，它是
+**线路**。带用户值的帧（`py_call`、`py_getitem`；`py_binop` 自 PLAN-1137 起改用
+`p967.frame/3`，见下文《反向算术与双端分派》）使用 `p967.frame/2`，它是
 `/1` 的超集，布局相同：
 
 - `d <len>\n<w2> <w1> <w0>\n` 是 f64，`f` 同形而是 f32；位型按 21/21/22 位自高位拆成三个
@@ -260,8 +261,8 @@ helper 以普通 Auto 算术读取位型；唯一无法用源码表达的一步�
 **值合同**。有限数（含次正规）与有符号零逐位保留；`+/-inf` 逐位保留；NaN 以 NaN 通过，
 AV 传规范静默 NaN（`0x7FF8000000000000`、`0x7FC00000`），不主张 payload。
 
-**能力与兼容**。`py_call`、`py_getitem`、`py_binop` 的注解升为 `frame=p967.frame/2`，
-同时接受两个版本。注解是 provider manifest 内容的一部分，因此接口身份随之变化：
+**能力与兼容**。`py_call`、`py_getitem` 的注解升为 `frame=p967.frame/2`，同时接受两个
+版本（`py_binop` 当时同样升到 `/2`，PLAN-1137 起为 `/3`）。注解是 provider manifest 内容的一部分，因此接口身份随之变化：
 
 | 场景 | 承载机制 | 结果 |
 |---|---|---|
@@ -274,7 +275,7 @@ AV 传规范静默 NaN（`0x7FF8000000000000`、`0x7FC00000`），不主张 payl
 未带 `use.py` 的程序不注入浮点 helper，不产生 `/2` 帧。A2PY 不在此列：它的逐步 f32 舍入与
 运行时身份变化不以 `use.py` 为条件，见 [A2X 规范](../auto-a2x/python-ecosystem-integration.md)。
 
-**证据**。语料 `crates/auto-lang/test/cases/language/script/python-float-args.case.ad`（十四个
+**证据**。语料 `crates/auto-lang/test/cases/language/20_script/python-float-args.case.ad`（十四个
 Case，含取负实参），参考见
 [原生参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1129/README.md)；
 `ace-abi` 的 `py_float_1129` 覆盖 typed 帧的精确值、非规范 payload（`f` 的高位、前导零）在三个
@@ -298,4 +299,65 @@ Case，含取负实参），参考见
 - `use.py` 可以与 Auto List 的 `map`、`filter`、`find`、`any` 和 `all` 同用。
   回调参数按 List 元素类型绑定，并遵从该方法的返回类型和短路规则。
 
-共享正例和绑定拒绝见 [混合程序用例](../../../crates/auto-lang/test/cases/language/script/python-mixed.case.ad)。
+共享正例和绑定拒绝见 [混合程序用例](../../../crates/auto-lang/test/cases/language/20_script/python-mixed.case.ad)。
+
+## 反向算术与双端分派（PLAN-1137）
+
+Python 对象在 `+ - * /` 的**任一侧**都受检准入（此前只在左侧，右侧单独出现是具名拒绝）。
+两端消费同一份共享事实，由 CPython 数值协议选择方法。Auto 原生内建与 PLAN-1136 的扩展
+运算方法保持各自准入：两侧都不是 Python 对象时，绑定与原先相同。
+
+**准入与顺序**。任一操作数是 Python 对象时，整个运算进入 Python 域。另一侧沿现行封送范围
+过界：`int`、`f32`/`f64`（含运行时值）、文本、字面量 `bool`、Python 对象；其余值类是具名
+`source.py-domain`。左值和右值各带自己的源范围，按源序各求值一次，左值失败则右值不求值。
+前端不交换操作数，也不把减法、除法改写成反向调用。Python 兼容的 `nil`/动态类型守卫先于
+本准入；其余 Auto 运算改写（文本查找下标、内建运算符、1136 扩展方法）后于本准入，因此文本
+左操作数保持为文本。`%`、比较与其他运算符对 Python 对象仍是具名 `source.py-domain`。
+
+**线路**。`py_binop` 独用 `p967.frame/3`：值词表同 `/2`（`d`/`f` 是 typed 浮点，文本恒为
+文本），但**没有接收者**——`r n 0`，然后 `p 2`（位置 0 是左值、位置 1 是右值），再
+`k 1`（`op` 为 `add`/`sub`/`mul`/`truediv`）。帧头是新的线路版本：旧准入与旧 shim 解码器
+不含它，按 `bad magic/version header` 具名拒绝（现行实现对 `/4` 的拒绝即此行为）；声明里
+的未知注解是 `rust-import.frame`。AV 校验器与生成解码器仍对同一张样本表受测，`/3` 的
+接受与拒绝样本在表内。
+
+**分派**。provider 把两槽按原顺序交给 CPython 数值协议（`PyNumber_Add`、`PyNumber_Subtract`、
+`PyNumber_Multiply`、`PyNumber_TrueDivide`），每次调用等价于原生中缀表达式 `lhs op rhs`。
+解释器决定运行 `__add__` 还是 `__radd__`；右操作数是左操作数类型的真实子类且覆盖了反向
+方法时，先试其反向实现；`NotImplemented` 由解释器内部消费并落到下一候选，同类型的两个实例
+之间不反射；候选穷尽时抛出真实的 `TypeError`。方法自身抛出的异常原样传播，不触发反射。
+Auto 标量在左侧没有 Python 正向方法，解释器直接调右对象的反向方法。操作数引用由本次调用
+持有并释放（非对象值是调用内的临时对象，对象是登记项的新强引用），都不占 token；只有结果
+被登记。
+
+**错误**。未捕获时是语言错误终态（`lang.error`，分类 `python.<class>`：`TypeError`=3、
+`ValueError`=5），范围是实际失败表达式的半开 UTF-8 字节区间；嵌套的左表达式先失败时报告
+内层那个。已捕获时处理器运行一次。与 PLAN-1110 的合同一致，两端对同一份源码报告同一分类
+和同一范围。
+
+**能力与兼容**。
+
+| 场景 | 承载机制 | 结果 |
+|---|---|---|
+| 旧工件（左对象 `/1`、`/2` 帧）配新 provider | `py_binop` 按帧版本分支，`/1`、`/2` 保留原 dunder 直调 | 与原先相同，含把 `NotImplemented` 当结果持有 |
+| 新工件（`/3` 帧）配未声明该帧的 provider | 帧注解是接口身份，stub 表按身份查找 | 用户调用前具名 `foreign.signature`，不到达 Python |
+| `/3` 帧带接收者、位置参数不是两个、操作字越界 | provider 域拒绝（类 20） | 具名失败，不登记任何值，会话可续用 |
+| `/3` 帧的操作数 token 已失效 | 登记项查找失败 | 具名失败（类 9，`py.dead-object`） |
+| 中立契约 | 内容版本 `p1107-py-ops-v3` | 缓存与准入身份随之换代 |
+
+**夹具导入**。分派矩阵需要带事件记录的确定性类（`ace-m2/python-1137/pyops_1137.py`）。
+AV 的内嵌解释器是宿主基础设施，可能已被更早的会话初始化，所以 lane 测试不依赖启动环境
+变量，而是在同一会话上先运行一条 `use.py sys: path` 程序把夹具目录追加到 `sys.path`。
+
+**证据**。语料 `crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad`
+（十九个 Case），参考见
+[夹具与参考目录](../../../crates/auto-lang/test/cases/ace-m2/python-1137/README.md)。
+`ace-abi` 的 `py_binop_1137` 经普通语言入口覆盖 torch 双侧与运行时左值、分派矩阵、已捕获与
+未捕获错误的类别与范围、接口身份、旧帧保留与畸形 `/3` 帧；`ace-av-core` 的
+`version_three_admits_the_two_slot_protocol_frame` 与 `auto-bindgen` 的
+`version_three_decodes_the_two_slots_and_keeps_the_version` 把 `/3` 样本跑过校验器和解码器。
+PLAN-1136 保留的右侧拒例（`1.0 + x1`）以同一份源码转为反向成功见证（输出 `3`）。
+
+**已知边界**。语料运行器的 torch 例受 2 秒墙钟预算约束（同 PLAN-1129 的 `torch-lr-computed`）。
+
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。

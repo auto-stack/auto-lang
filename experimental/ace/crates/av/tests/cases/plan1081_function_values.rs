@@ -6,7 +6,7 @@
 //! implementation.
 //!
 //! These are the value-level counterparts of the canonical corpus cases
-//! (`language/functions/references-closures.case.ad` owns the byte-exact
+//! (`language/06_functions/references-closures.case.ad` owns the byte-exact
 //! dual-stream oracles); this file pins the semantics a mutation here
 //! would silently break: named function items as checked values (let /
 //! argument / return / container slots), recursion safety, nested fn

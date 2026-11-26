@@ -8,7 +8,7 @@ use ace_core::runtime_contract::sha256_hex;
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-slicing.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-slicing.case.ad"
 ));
 const REFERENCE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -80,7 +80,7 @@ fn check_reference(name: &str, hash: &str, failure_site: Option<&str>) {
 #[test]
 fn native_python_numpy_torch_values() {
     check_reference(
-        "numpy-torch",
+        "180-numpy-torch",
         "e78755f68cc1feff75d24c0033f4bb13107e85dc7d0c5b9f7a80c989c8d805fd",
         None,
     );
@@ -89,7 +89,7 @@ fn native_python_numpy_torch_values() {
 #[test]
 fn native_python_numpy_zero() {
     check_reference(
-        "numpy-zero",
+        "200-numpy-zero",
         "ec4ff74605a3834efb3ffb6bab727e2e7895be0fbc88a3e7c335b7dfa4adc108",
         Some("row[::zero]"),
     );
@@ -98,7 +98,7 @@ fn native_python_numpy_zero() {
 #[test]
 fn native_python_torch_zero() {
     check_reference(
-        "torch-zero",
+        "210-torch-zero",
         "35696dc58c4829b15496ad4cb9961076e002ce2be5b19bac3595468b817c0757",
         Some("row[::0]"),
     );
@@ -107,7 +107,7 @@ fn native_python_torch_zero() {
 #[test]
 fn native_python_torch_negative() {
     check_reference(
-        "torch-negative",
+        "220-torch-negative",
         "5272ae419c3dffa47885833ea6b4e311eebbe512cd4075bcf772a8471b20ea7f",
         Some("row[::-1]"),
     );
@@ -116,7 +116,7 @@ fn native_python_torch_negative() {
 #[test]
 fn native_python_bound_error() {
     check_reference(
-        "bound-error",
+        "230-bound-error",
         "a85cab8f33d5c04ae6db55b6ce7b8260233fd5d3041afae843c72852d6f69db4",
         Some(r#"loads("{")"#),
     );
@@ -125,7 +125,7 @@ fn native_python_bound_error() {
 #[test]
 fn native_python_bound_error_shifted() {
     check_reference(
-        "bound-error-shifted",
+        "240-bound-error-shifted",
         "0b9b15f08c4dcb987ade2c4f2d1a607ea8f499fdca441bd6e30fda77848cbb8b",
         Some(r#"loads("{")"#),
     );
@@ -134,7 +134,7 @@ fn native_python_bound_error_shifted() {
 #[test]
 fn native_python_source_order_and_compatible_indexing() {
     check_reference(
-        "order-compatibility",
+        "190-order-compatibility",
         "51208edd3572a87cd336c8451e830d1c10ee2e7b6b77b6b5551c49ee7eff54d3",
         None,
     );

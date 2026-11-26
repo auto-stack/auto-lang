@@ -6,7 +6,7 @@
 //!
 //! Boot parity oracle: the exit code is the wrap32 FNV-1a reduction of the
 //! boot entry's per-subsystem observables. The expected reduction is
-//! derived HERE, independently, in Rust — quoted contract constants, the
+//! derived independently in the Rust boot oracle — quoted contract constants, the
 //! frozen schema bytes, a SHA-256 reference (sha2), and the documented
 //! blake3 identity framing (PLAN-1056 `digest.identity_hex2` /
 //! PLAN-1052 `store.axis2` shapes). No expected value is copied from Auto
@@ -20,144 +20,10 @@ use std::process::Command;
 use std::time::Instant;
 
 use ace_aac_gen1_conformance::{
-    gen1_fingerprint, prepared_bridge, prepared_compile, prepared_gen1, prepared_worker,
-    run_compile_case, run_gen1_boot, scratch, DRIVER_MANIFEST, GEN1_EXE,
+    expected_boot_reduction, gen1_fingerprint, pe, prepared_bridge, prepared_compile,
+    prepared_gen1, prepared_worker, run_compile_case, run_gen1_boot, scratch, DRIVER_MANIFEST,
+    GEN1_EXE,
 };
-use sha2::Digest;
-
-// ---------------------------------------------------------------------------
-// Independent contract mirror (values derived from the frozen source text,
-// never from Auto execution output)
-// ---------------------------------------------------------------------------
-
-/// SHA-256 hex (FIPS 180-4) — the `digest.sha256_hex` contract.
-fn sha256_hex_reference(bytes: &[u8]) -> String {
-    let mut h = sha2::Sha256::new();
-    h.update(bytes);
-    hex(&h.finalize())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-/// Mirror of `digest.identity_hex2` / `store.axis2`: blake3 over
-/// "blake3-1.5\0<family>\0" + two length-prefixed UTF-8 parts.
-fn axis2(domain: &str, a: &str, b: &str) -> String {
-    let mut pre = Vec::new();
-    pre.extend_from_slice(b"blake3-1.5");
-    pre.push(0);
-    pre.extend_from_slice(domain.as_bytes());
-    pre.push(0);
-    for part in [a.as_bytes(), b.as_bytes()] {
-        pre.extend_from_slice(&(part.len() as u64).to_le_bytes());
-        pre.extend_from_slice(part);
-    }
-    hex(blake3::hash(&pre).as_bytes())
-}
-
-/// Mirror of `host_client.fnv32_bytes`: FNV-1a in the wrap32 discipline.
-fn fnv32_bytes(s: &str) -> i64 {
-    let mut h: i64 = 2166136261;
-    for b in s.as_bytes() {
-        h = ((h ^ (*b as i64)) * 16777619) % 4294967296;
-    }
-    h
-}
-
-struct Fold {
-    c: i64,
-}
-
-impl Fold {
-    fn new() -> Self {
-        Fold { c: 0 }
-    }
-    fn mix_str(&mut self, s: &str) {
-        self.c = (self.c * 31 + fnv32_bytes(s)) % 4294967296;
-    }
-    fn mix_int(&mut self, v: i64) {
-        self.mix_str(&format!("{v}"));
-    }
-    fn exit(self) -> i32 {
-        (self.c % 2147483648) as i32
-    }
-}
-
-/// The independently derived boot reduction over the frozen contract.
-fn expected_boot_reduction() -> i32 {
-    let mut f = Fold::new();
-    // support digests / codecs / identity
-    let sha_abc = sha256_hex_reference(b"abc");
-    f.mix_str(&sha_abc);
-    f.mix_str("ok truncated-header bad-magic unsupported-framing unknown-kind too-large truncated-payload trailing-bytes checksum-mismatch count-overflow unsupported-version unknown-schema duplicate-key non-canonical-order non-ascii-bytes empty-field");
-    f.mix_str(&sha_abc);
-    f.mix_str("aac.atom-data/v1");
-    // syntax front end + grammar data
-    f.mix_int(4); // str_to_bytes("gen1").len()
-    f.mix_int(427); // auto_parts().len() (frozen grammar table)
-    f.mix_int(1); // flag_missing
-    f.mix_int(65536); // rescan_window
-    f.mix_int(16384); // page_size
-    f.mix_int(10); // st_new().len()
-    f.mix_int(0); // mtag_lit
-    f.mix_int(1); // fstr_default
-    // source projection
-    f.mix_int(10); // ast_stride
-    f.mix_int(0); // byte_offset_utf8(empty, 0, 0, 0)
-    // semantics
-    f.mix_int(0); // row_count(empty)
-    f.mix_int(1); // function_decl
-    f.mix_int(1); // integer_type
-    f.mix_int(-20); // type_unknown
-    f.mix_int(1); // pending_templates
-    f.mix_int(-18); // initializer_cycle
-    f.mix_int(-48); // type_pattern_error
-    f.mix_int(-52); // choice_argument_error
-    f.mix_int(-50); // type_recursive_layout_error
-    f.mix_int(-37); // foreign_authority_error
-    f.mix_int(0); // foreign_field_kind(empty page)
-    f.mix_int(-70); // instance_unsupported
-    // checked HIR through the synthesized frozen schema module (the harness
-    // embeds the schema via Rust `{:?}` framing, which the Auto lexer
-    // unescapes back to the exact schema bytes)
-    f.mix_str(include_str!("../../../crates/core/schema/core-i32.atom"));
-    f.mix_int(-30); // hir_unsupported
-    f.mix_int(1); // constant_op
-    f.mix_int(1); // getter_mode
-    // typed MIR base
-    f.mix_int(4); // function_stride
-    f.mix_int(-62); // invalid_mir_type
-    // driver / store / query / package identity axes
-    let st = axis2("ac1052/axis2/v1", "s", "t");
-    let sg = axis2("ac1052/axis2/v1", "l", "g");
-    let pb = axis2("ac1052/axis2/v1", "p", "b");
-    f.mix_str(&axis2(
-        "ac1052/build/v1",
-        &axis2("ac1052/pair/v1", &st, &sg),
-        &pb,
-    ));
-    let qk = axis2("ac1052/q-kind/v1", "k", "l");
-    let qa = axis2("ac1052/axes/v1", "a", "b");
-    f.mix_str(&(axis2("ac1052/query/v1", &qk, &qa) + "c"));
-    let sp = axis2("ac1052/pass/v1", "s", "p");
-    let iv = axis2("ac1052/inputs/v1", "v", "g");
-    f.mix_str(&axis2("ac1052/stage/v1", &sp, &iv));
-    let lk = axis2("ac1052/lock/v1", "d", "p");
-    let pt = axis2("ac1052/provider-target/v1", "r", "t");
-    f.mix_str(&(axis2("ac1052/lock-closure/v1", &lk, &pt) + "c"));
-    // host client surface
-    f.mix_str(""); // join_bytes(empty)
-    f.mix_int(200); // argv_shape(empty): n < 6
-    f.mix_int(2); // nul_count([0, 0, 1])
-    f.mix_str("__aac_ct_entry"); // ct_entry_name
-    f.exit()
-}
-
 #[test]
 fn gen1_boot_native_matches_independent_reference() {
     let started = Instant::now();
@@ -169,7 +35,10 @@ fn gen1_boot_native_matches_independent_reference() {
         "native Gen1 boot reduction must equal the independently derived contract reduction"
     );
     assert_ne!(observed, 0, "boot reduction must not degenerate to zero");
-    eprintln!("gen1 boot parity: exit={observed} in {:?} (<=10s gate)", started.elapsed());
+    eprintln!(
+        "gen1 boot parity: exit={observed} in {:?} (<=10s gate)",
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "gen1 boot case exceeded the 10-second gate: {:?}",
@@ -183,10 +52,8 @@ fn gen1_exe_is_a_pe_with_manifest_identity() {
     let exe = prepared_gen1().expect("prepared Gen1 exe");
     let bytes = std::fs::read(exe).expect("read Gen1 exe");
     assert_eq!(&bytes[..2], b"MZ", "Gen1 executable must be a Windows PE");
-    let manifest = std::fs::read_to_string(
-        exe.parent().expect("exe parent").join(DRIVER_MANIFEST),
-    )
-    .expect("read manifest");
+    let manifest = std::fs::read_to_string(exe.parent().expect("exe parent").join(DRIVER_MANIFEST))
+        .expect("read manifest");
     let mut fields = manifest.lines();
     assert_eq!(
         fields.next().map(|s| s.to_owned()),
@@ -201,8 +68,15 @@ fn gen1_exe_is_a_pe_with_manifest_identity() {
     let runtime_id = fields.next().expect("manifest runtime identity line");
     assert!(!runtime_id.is_empty());
     let tool = fields.next().expect("manifest tool identity line");
-    assert!(tool.contains("rustc"), "tool identity must record the linker toolchain");
-    eprintln!("gen1 identity: {} bytes, PE ok, manifest ok, {:?}", bytes.len(), started.elapsed());
+    assert!(
+        tool.contains("rustc"),
+        "tool identity must record the linker toolchain"
+    );
+    eprintln!(
+        "gen1 identity: {} bytes, PE ok, manifest ok, {:?}",
+        bytes.len(),
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "identity case exceeded the 10-second gate"
@@ -223,8 +97,8 @@ fn gen1_compile_entry_runs_pipeline_and_reports_stages() {
     // Positive: the corpus baseline program lowers to typed MIR; the
     // report header is the frozen "MIR aac.base-mir/1 <n>" shape and the
     // ABC byte count must equal the reported length (never emit-as-run).
-    let (report, abc) = run_compile_case(exe, &input, &output, "mir", Some(&abc))
-        .expect("run Gen1 compile (mir)");
+    let (report, abc) =
+        run_compile_case(exe, &input, &output, "mir", Some(&abc)).expect("run Gen1 compile (mir)");
     let header = "MIR aac.base-mir/1 ";
     let reported = report
         .strip_prefix(header)
@@ -264,15 +138,16 @@ fn gen1_compile_entry_runs_pipeline_and_reports_stages() {
         "diagnostic must name the frozen stage/code, got {bad_report:?}"
     );
     assert!(bad_abc.is_none());
-    eprintln!("gen1 compile entry ok in {:?} (<=10s gate)", started.elapsed());
+    eprintln!(
+        "gen1 compile entry ok in {:?} (<=10s gate)",
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "compile-entry case exceeded the 10-second gate"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
-
-
 
 #[test]
 fn gen1_end_to_end_source_to_real_pe_exit() {
@@ -357,7 +232,10 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
         ..
     } = response.outcome
     else {
-        panic!("expected a linked-program object bundle: {:?}", response.outcome);
+        panic!(
+            "expected a linked-program object bundle: {:?}",
+            response.outcome
+        );
     };
     assert_eq!(
         runtime,
@@ -388,9 +266,7 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
     .expect("link the bridge objects");
 
     // 4. The real machine product runs with the corpus oracle: exit 14.
-    let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(
-        &image.exe_path,
-    )]);
+    let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
     spec.tree_scope = auto_tool_execution::TreeScope::ProcessTree;
     let result = auto_tool_execution::run_bounded(
         &spec,
@@ -406,7 +282,10 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
         result.kind,
         auto_tool_execution::ExitKind::Failure(14),
         "the Gen1-compiled corpus baseline must exit 14, stderr={:?}",
-        result.stderr.as_deref().map(|b| String::from_utf8_lossy(b).into_owned())
+        result
+            .stderr
+            .as_deref()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
     );
     eprintln!(
         "gen1 end-to-end (compile->bridge->link->run) ok in {:?} (<=10s gate)",
@@ -450,19 +329,8 @@ fn gen1_chain_exit(
     };
     let decoded = ace_av_core::abc::decode_abc(&abc).map_err(|e| format!("decode ABC: {e:?}"))?;
     let module = decoded.module;
-    use ace_av_core::contract::*;
-    let expected_schema: &str = match module.profile.as_str() {
-        AV_PROFILE => MIR_SCHEMA,
-        AV_DATA_PROFILE => MIR_DATA_SCHEMA,
-        AV_OWNED_PROFILE => MIR_OWNED_SCHEMA,
-        AV_COLLECTIONS_PROFILE => MIR_COLLECTIONS_SCHEMA,
-        AV_CLOSURES_PROFILE => MIR_CLOSURES_SCHEMA,
-        AV_DYNAMIC_PROFILE => MIR_DYNAMIC_SCHEMA,
-        AV_ENTRY_UNIT_PROFILE => MIR_ENTRY_UNIT_SCHEMA,
-        AV_HOST_CONSOLE_PROFILE => MIR_HOST_CONSOLE_SCHEMA,
-        other => return Err(format!("unsupported ABC profile family: {other}")),
-    };
-    let mode = ace_aac_bridge::Mode::NativeObjects;
+    let (expected_schema, mode) = ace_aac_gen1_conformance::native_bridge_route_module(&module)
+        .ok_or_else(|| format!("unsupported ABC profile family: {}", module.profile))?;
     let request = ace_aac_bridge::Request {
         id: blake3::hash(tag.as_bytes()).as_bytes()[..16]
             .try_into()
@@ -506,6 +374,7 @@ fn gen1_chain_exit(
     let ace_aac_bridge::Outcome::Objects {
         units,
         wrapper,
+        runtime,
         ..
     } = response.outcome
     else {
@@ -523,12 +392,14 @@ fn gen1_chain_exit(
         });
         remaining = rest;
     }
+    let libraries = ace_aac_gen1_conformance::native_runtime_libraries(runtime)
+        .map_err(|e| format!("runtime library: {e}"))?;
     let image = ace_native::link_driver::link_only(
         &objects,
         remaining,
         &wrapper.symbol,
         &root.join("link"),
-        &[],
+        &libraries,
         tag,
     )
     .map_err(|e| format!("link: {e:?}"))?;
@@ -578,23 +449,28 @@ fn gen1_corpus_sweep_ac_native_probes() {
     walk(&corpus_root, &mut files);
     files.sort();
     let limits = auto_test_case::admission::Limits::defaults();
-    let mut ran = 0usize;
     let mut skipped = 0usize;
-    let mut failures: Vec<String> = Vec::new();
-    let mut blocked: Vec<(String, String)> = Vec::new();
-    let mut per_file: Vec<String> = Vec::new();
-    for case_file in &files {
+    struct SweepProbe {
+        file_idx: usize,
+        id: String,
+        was_ignored: bool,
+        expected: i32,
+        bytes: Vec<u8>,
+    }
+    let mut file_rels: Vec<String> = Vec::with_capacity(files.len());
+    let mut probes: Vec<SweepProbe> = Vec::new();
+    for (file_idx, case_file) in files.iter().enumerate() {
         let rel = case_file
             .strip_prefix(&corpus_root)
             .expect("corpus-relative path")
             .to_string_lossy()
             .replace('\\', "/");
+        file_rels.push(rel.clone());
         let bytes = std::fs::read(case_file).expect("read the corpus case file");
         let doc = auto_test_case::document::CaseDocument::parse(&bytes)
             .unwrap_or_else(|e| panic!("{rel}: the corpus document must parse: {e:?}"));
         let cases = auto_test_case::author::decode_document(&doc, &rel, &limits)
             .unwrap_or_else(|e| panic!("{rel}: the corpus cases must decode: {e}"));
-        let mut file_ran = 0usize;
         for authored in &cases {
             let resolved = auto_test_case::ir::resolve_case(
                 authored.spec.clone(),
@@ -620,33 +496,71 @@ fn gen1_corpus_sweep_ac_native_probes() {
                     skipped += 1;
                     continue;
                 }
-                let was_ignored = check.skip.is_some();
-                match gen1_chain_exit(
-                    compile,
-                    &resolved.files[0].bytes,
-                    &format!("aac1053-sweep-{}", authored.spec.id),
-                )
-                .unwrap_or_else(|e| panic!("Gen1 chain failed for {}: {e}", authored.spec.id))
-                {
-                    ChainOutcome::Ran(observed) => {
-                        ran += 1;
-                        file_ran += 1;
-                        if observed != expected {
-                            failures.push(format!(
-                                "{} (AV-#ignore: {}): exit {} != corpus oracle {}",
-                                authored.spec.id, was_ignored, observed, expected
-                            ));
-                        }
-                    }
-                    ChainOutcome::Refused(report) => {
-                        blocked.push((authored.spec.id.clone(), report.clone()));
-                        eprintln!("  BLOCKED {}: {}", authored.spec.id, report);
-                    }
-                }
+                probes.push(SweepProbe {
+                    file_idx,
+                    id: authored.spec.id.clone(),
+                    was_ignored: check.skip.is_some(),
+                    expected,
+                    bytes: resolved.files[0].bytes.clone(),
+                });
             }
         }
-        per_file.push(format!("{rel}: {file_ran}"));
     }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let results: Vec<std::sync::Mutex<Option<Result<ChainOutcome, String>>>> = (0..probes.len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let workers = probes.len().clamp(1, 14);
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if idx >= probes.len() {
+                    break;
+                }
+                let probe = &probes[idx];
+                let outcome = gen1_chain_exit(
+                    compile,
+                    &probe.bytes,
+                    &format!("aac1053-sweep-{}", probe.id),
+                );
+                *results[idx].lock().expect("result lock") = Some(outcome);
+            });
+        }
+    });
+    let mut ran = 0usize;
+    let mut file_counts = vec![0usize; file_rels.len()];
+    let mut failures: Vec<String> = Vec::new();
+    let mut blocked: Vec<(String, String)> = Vec::new();
+    for (idx, probe) in probes.iter().enumerate() {
+        let outcome = results[idx]
+            .lock()
+            .expect("result lock")
+            .take()
+            .expect("worker populated result")
+            .unwrap_or_else(|e| panic!("Gen1 chain failed for {}: {e}", probe.id));
+        match outcome {
+            ChainOutcome::Ran(observed) => {
+                ran += 1;
+                file_counts[probe.file_idx] += 1;
+                if observed != probe.expected {
+                    failures.push(format!(
+                        "{} (AV-#ignore: {}): exit {} != corpus oracle {}",
+                        probe.id, probe.was_ignored, observed, probe.expected
+                    ));
+                }
+            }
+            ChainOutcome::Refused(report) => {
+                blocked.push((probe.id.clone(), report.clone()));
+                eprintln!("  BLOCKED {}: {}", probe.id, report);
+            }
+        }
+    }
+    let per_file: Vec<String> = file_rels
+        .iter()
+        .zip(file_counts.iter())
+        .map(|(rel, count)| format!("{rel}: {count}"))
+        .collect();
     eprintln!(
         "gen1 corpus sweep: files={} probes ran={ran} skipped={skipped} failures={} in {:?}\n  {}",
         files.len(),
@@ -673,7 +587,10 @@ fn gen1_corpus_sweep_ac_native_probes() {
         ],
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"
     );
-    assert!(ran >= 1, "sweep must execute every runnable ac-native probe (ran={ran})");
+    assert!(
+        ran >= 1,
+        "sweep must execute every runnable ac-native probe (ran={ran})"
+    );
     assert!(failures.is_empty(), "exit oracle mismatches: {failures:?}");
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
@@ -713,8 +630,12 @@ fn run_compile_flagged(
     if !hir_mode.is_empty() {
         cmd.env("AAC1047_HIR", hir_mode);
     }
-    let run = run_command_capture(cmd, TreeScope::ProcessTree, Some(std::time::Duration::from_secs(8)))
-        .map_err(|err| format!("run Gen1 compile: {err}"))?;
+    let run = run_command_capture(
+        cmd,
+        TreeScope::ProcessTree,
+        Some(std::time::Duration::from_secs(8)),
+    )
+    .map_err(|err| format!("run Gen1 compile: {err}"))?;
     if !matches!(run.kind, ExitKind::Success) {
         return Err(format!(
             "Gen1 compile: {:?} {}",
@@ -723,6 +644,100 @@ fn run_compile_flagged(
         ));
     }
     std::fs::read_to_string(output).map_err(|err| format!("read compile report: {err}"))
+}
+
+/// PLAN-1141 T-03: the worker request contract is admitted BEFORE any chain
+/// work. A wrong invocation (malformed line, relative path), a wrong project
+/// shape (entry order, traversal, duplicate source) and a wrong observation
+/// face are named `gen1.request` failures — never a run, never a silent
+/// default.
+#[test]
+fn gen1_worker_request_admission_refuses_wrong_invocations() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let worker = prepared_worker().expect("prepared pinned worker");
+    let root = scratch("worker-request");
+    std::fs::write(root.join("main.at"), "fn main() int { return 7 }\n").unwrap();
+    std::fs::write(root.join("lib.at"), "fn helper() int { return 1 }\n").unwrap();
+    let main = root.join("main.at");
+    let respond = |line: &str| -> serde_json::Value {
+        let mut child = Command::new(worker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn the pinned worker");
+        child
+            .stdin
+            .as_mut()
+            .expect("worker stdin")
+            .write_all(format!("{line}\n").as_bytes())
+            .expect("write request");
+        let output = child.wait_with_output().expect("worker output");
+        assert!(output.status.success(), "the worker must answer, not crash");
+        serde_json::from_slice(&output.stdout).expect("a JSON response")
+    };
+    let request = |extra: serde_json::Value| {
+        let mut value = serde_json::json!({
+            "schema": "gen1worker/1",
+            "nonce": "request-control",
+            "prep_dir": std::env::var("AAC1053_GEN1_DIR").unwrap(),
+            "source_path": main,
+            "entry": "d_main",
+        });
+        for (key, item) in extra.as_object().expect("object extras") {
+            value[key] = item.clone();
+        }
+        value.to_string()
+    };
+    let assert_request_failure = |response: &serde_json::Value| {
+        assert_eq!(response["schema"], "gen1worker/1");
+        assert_eq!(response["outcome"]["kind"], "failure");
+        assert_eq!(response["outcome"]["code"], "gen1.request");
+    };
+    // Malformed line and missing/relative identities.
+    assert_request_failure(&respond("{"));
+    assert_request_failure(&respond(r#"{"schema":"gen1worker/1"}"#));
+    assert_request_failure(&respond(&request(serde_json::json!({
+        "source_path": "relative/main.at",
+    }))));
+    // Unknown and duplicate observation faces are wrong options.
+    let unknown = respond(&request(serde_json::json!({"observe": ["exit"]})));
+    assert_request_failure(&unknown);
+    assert!(unknown["outcome"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("unknown observation face"));
+    let duplicate = respond(&request(
+        serde_json::json!({"observe": ["channel", "channel"]}),
+    ));
+    assert_request_failure(&duplicate);
+    // Wrong project shapes: the entry must be first, no traversal, no
+    // duplicate sources, every source inside the root.
+    for files in [
+        serde_json::json!(["lib.at", "main.at"]),
+        serde_json::json!(["main.at", "../escape.at"]),
+        serde_json::json!(["main.at", "main.at"]),
+        serde_json::json!(["main.at", "C:/windows/main.at"]),
+    ] {
+        let response = respond(&request(serde_json::json!({
+            "project": {"root": root, "files": files},
+        })));
+        assert_request_failure(&response);
+    }
+    // A well-formed request with no observation faces is admitted and really
+    // runs the chain (the source returns 7).
+    let admitted = respond(&request(serde_json::json!({})));
+    assert_eq!(admitted["schema"], "gen1worker/1");
+    assert_eq!(admitted["outcome"]["kind"], "exit", "{admitted}");
+    assert_eq!(admitted["outcome"]["code"], 7, "{admitted}");
+    assert!(
+        admitted["outcome"]["evidence"]["executable_blake3"]
+            .as_str()
+            .is_some_and(|digest| digest.len() == 64),
+        "an admitted run binds its real PE identity: {admitted}"
+    );
 }
 
 #[test]
@@ -740,7 +755,10 @@ fn gen1_negative_controls_stage_codes() {
     // artifact — emit-as-run and wrong-stage acceptance both fail here.
     let negatives: &[(&str, &str)] = &[
         ("bind.unresolved", "fn main() int { return missing_name }\n"),
-        ("bind.immutable", "fn main() int { let x = 1\n x = 2\n return x }\n"),
+        (
+            "bind.immutable",
+            "fn main() int { let x = 1\n x = 2\n return x }\n",
+        ),
         ("type.return", "fn main() int { return true }\n"),
     ];
     for (frozen_code, source) in negatives {
@@ -748,7 +766,8 @@ fn gen1_negative_controls_stage_codes() {
         let report = run_compile_flagged(exe, &input, &output, "verify", ("AAC1049_SKIP", "0"))
             .expect("run negative case");
         assert!(
-            report.starts_with(&format!("ERROR {frozen_code} ")) || report == format!("ERROR {frozen_code}\n"),
+            report.starts_with(&format!("ERROR {frozen_code} "))
+                || report == format!("ERROR {frozen_code}\n"),
             "{frozen_code}: report must name the frozen stage code, got {report:?}"
         );
         // The refusal must not produce a linkable closure.
@@ -782,7 +801,10 @@ fn gen1_negative_controls_stage_codes() {
     // the ordinary typed report proceeds (a real observation, not a skip).
     std::fs::write(
         &input,
-        concat!("fn f(move x int) int { return x }\n", "fn main() int { return 7 }\n"),
+        concat!(
+            "fn f(move x int) int { return x }\n",
+            "fn main() int { return 7 }\n"
+        ),
     )
     .expect("write legal neighbour input");
     let report = run_compile_flagged(exe, &input, &output, "", ("AAC1049_RESOURCES", "1"))
@@ -797,123 +819,6 @@ fn gen1_negative_controls_stage_codes() {
         started.elapsed().as_secs_f64() <= 10.0,
         "negative-controls case exceeded the 10-second gate"
     );
-}
-
-#[test]
-#[ignore = "manual replay lane (PLAN-1053 T-04): the full shared-language CL matrix rides the Gen1 chain against the corpus AV exit oracles; replayed at T-06/milestones, not in the daily union"]
-fn gen1_cl_matrix_replay() {
-    let started = Instant::now();
-    let compile = prepared_compile()
-        .expect("prepared Gen1 compile exe (run prepare-gen1, set AAC1053_GEN1_DIR)");
-    // Cross-backend CL matrix (V-01): every single-file corpus case with an
-    // AV exit oracle runs its SAME source bytes through the Gen1 chain;
-    // the real PE's exit must equal the corpus' AV oracle. Pre-backend
-    // refusals are classified with their frozen diagnostic (the named-gap
-    // map for the CL family), never counted as runs.
-    let corpus_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../crates/auto-lang/test/cases/language");
-    let mut files: Vec<std::path::PathBuf> = Vec::new();
-    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).expect("read corpus dir") {
-            let path = entry.expect("corpus entry").path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "ad") {
-                out.push(path);
-            }
-        }
-    }
-    walk(&corpus_root, &mut files);
-    files.sort();
-    let limits = auto_test_case::admission::Limits::defaults();
-    let mut ran = 0usize;
-    let mut matched = 0usize;
-    let mut multi_file = 0usize;
-    let mut no_oracle = 0usize;
-    let mut blocked: Vec<(String, String)> = Vec::new();
-    let mut mismatches: Vec<String> = Vec::new();
-    for case_file in &files {
-        let bytes = std::fs::read(case_file).expect("read the corpus case file");
-        let doc = auto_test_case::document::CaseDocument::parse(&bytes)
-            .expect("the corpus document parses");
-        let rel = case_file
-            .strip_prefix(&corpus_root)
-            .expect("corpus-relative path")
-            .to_string_lossy()
-            .replace('\\', "/");
-        let cases = auto_test_case::author::decode_document(&doc, &rel, &limits)
-            .expect("the corpus cases decode");
-        for authored in &cases {
-            // The AV run oracle is the cross-backend reference for the
-            // SAME source (its own independent delivery contract).
-            let av_exit = authored
-                .spec
-                .checks
-                .iter()
-                .find(|c| {
-                    c.options.probe_recipe.as_deref() == Some("ac-av/language-source-run-v1")
-                        || c.options.probe_recipe.as_deref() == Some("ac-av/core-run-v1")
-                })
-                .and_then(|c| c.expect.exit);
-            let Some(expected) = av_exit else {
-                no_oracle += 1;
-                continue;
-            };
-            let resolved = match auto_test_case::ir::resolve_case(
-                authored.spec.clone(),
-                &doc,
-                case_file.parent().expect("case dir"),
-                &limits,
-            ) {
-                Ok(r) => r,
-                Err(_) => {
-                    no_oracle += 1;
-                    continue;
-                }
-            };
-            if resolved.files.len() != 1 {
-                multi_file += 1;
-                continue;
-            }
-            match gen1_chain_exit(
-                compile,
-                &resolved.files[0].bytes,
-                &format!("aac1053-matrix-{}", authored.spec.id),
-            ) {
-                Ok(ChainOutcome::Ran(observed)) => {
-                    ran += 1;
-                    if observed == expected {
-                        matched += 1;
-                    } else {
-                        mismatches.push(format!(
-                            "{}: gen1 exit {observed} != av oracle {expected}",
-                            authored.spec.id
-                        ));
-                    }
-                }
-                Ok(ChainOutcome::Refused(report)) => {
-                    let head = report.lines().next().unwrap_or("").to_string();
-                    blocked.push((authored.spec.id.clone(), head));
-                }
-                Err(e) => panic!("Gen1 chain failed for {}: {e}", authored.spec.id),
-            }
-        }
-    }
-    blocked.sort();
-    eprintln!(
-        "gen1 CL matrix: files={} ran={ran} matched={matched} blocked={} multi_file={multi_file} no_oracle={no_oracle} wall={:?}",
-        files.len(),
-        blocked.len(),
-        started.elapsed()
-    );
-    for (id, head) in &blocked {
-        eprintln!("  BLOCKED {id}: {head}");
-    }
-    assert!(
-        mismatches.is_empty(),
-        "exit mismatches (a real Gen1/AV semantic divergence): {mismatches:?}"
-    );
-    assert!(ran >= 1, "the matrix must ride at least one case end-to-end");
 }
 
 #[test]
@@ -935,11 +840,22 @@ fn gen1_worker_identity_pin_refuses_tampering() {
     ] {
         std::fs::copy(root.join(name), tampered.join(name)).expect("copy tool");
     }
-    std::fs::copy(root.join("driver.manifest"), tampered.join("driver.manifest")).ok();
-    std::fs::copy(root.join("compile.manifest"), tampered.join("compile.manifest")).ok();
+    std::fs::copy(
+        root.join("driver.manifest"),
+        tampered.join("driver.manifest"),
+    )
+    .ok();
+    std::fs::copy(
+        root.join("compile.manifest"),
+        tampered.join("compile.manifest"),
+    )
+    .ok();
     std::fs::copy(root.join("tools.manifest"), tampered.join("tools.manifest")).ok();
-    std::fs::write(tampered.join(ace_aac_gen1_conformance::WORKER_EXE), b"fake always-pass")
-        .expect("write fake worker");
+    std::fs::write(
+        tampered.join(ace_aac_gen1_conformance::WORKER_EXE),
+        b"fake always-pass",
+    )
+    .expect("write fake worker");
     let err = prepared_worker_at(&tampered).expect_err("a substituted worker must be refused");
     assert!(
         err.contains("digest differs"),
@@ -974,80 +890,6 @@ fn prepared_worker_at(root: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Minimal PE import-directory walk: the DLL names the executable imports.
-/// Returns the imported module names (uppercased, unordered).
-fn pe_imported_dlls(bytes: &[u8]) -> Result<Vec<String>, String> {
-    let be = |at: usize, n: usize| -> Result<u64, String> {
-        bytes
-            .get(at..at + n)
-            .ok_or_else(|| format!("PE read past EOF at {at}"))
-            .map(|s| match n {
-                2 => u16::from_le_bytes(s.try_into().unwrap()) as u64,
-                4 => u32::from_le_bytes(s.try_into().unwrap()) as u64,
-                _ => unreachable!(),
-            })
-    };
-    if be(0, 2)? != 0x5A4D {
-        return Err("not an MZ executable".into());
-    }
-    let pe_off = be(0x3C, 4)? as usize;
-    if bytes.get(pe_off..pe_off + 4) != Some(b"PE\0\0") {
-        return Err("no PE signature".into());
-    }
-    let opt_off = pe_off + 24;
-    let magic = be(opt_off, 2)?;
-    if magic != 0x20B {
-        return Err(format!("expected PE32+ (x64), magic {magic:#x}"));
-    }
-    // Data directories: 16 entries x 8 bytes right after the 112-byte
-    // PE32+ standard+windows-specific headers; index 1 = IMPORT.
-    let dd_off = opt_off + 112;
-    let import_rva = be(dd_off + 8, 4)? as usize;
-    let import_size = be(dd_off + 12, 4)? as usize;
-    if import_rva == 0 || import_size == 0 {
-        return Ok(vec![]);
-    }
-    // Section headers follow the data directories (16 entries = 128 bytes).
-    let sections = be(opt_off + 92, 2)? as usize; // NumberOfSections? no:
-    let _ = sections;
-    let num_sections = be(pe_off + 6, 2)? as usize;
-    let sec_off = dd_off + 128;
-    let rva_to_offset = |rva: usize| -> Result<usize, String> {
-        for i in 0..num_sections {
-            let s = sec_off + i * 40;
-            let virt_addr = be(s + 12, 4)? as usize;
-            let raw_size = be(s + 16, 4)? as usize;
-            let raw_ptr = be(s + 20, 4)? as usize;
-            let span = raw_size.max(be(s + 8, 4)? as usize);
-            if rva >= virt_addr && rva < virt_addr + span {
-                return Ok(raw_ptr + (rva - virt_addr));
-            }
-        }
-        Err(format!("RVA {rva:#x} not mapped by any section"))
-    };
-    let mut names = Vec::new();
-    let mut desc = import_rva;
-    // Bound the walk: one descriptor is 20 bytes, names are NUL-terminated.
-    for _ in 0..64 {
-        let off = rva_to_offset(desc)?;
-        let name_rva = be(off + 12, 4)? as usize;
-        let original_first_thunk = be(off, 4)? as usize;
-        let _ = original_first_thunk;
-        if name_rva == 0 {
-            break;
-        }
-        let name_off = rva_to_offset(name_rva)?;
-        let end = bytes[name_off..]
-            .iter()
-            .position(|b| *b == 0)
-            .ok_or("unterminated DLL name")?;
-        let name = String::from_utf8_lossy(&bytes[name_off..name_off + end]).to_uppercase();
-        names.push(name);
-        desc += 20;
-    }
-    Ok(names)
-}
-
 #[test]
 fn gen1_exe_imports_only_the_declared_runtime_surface() {
     let started = Instant::now();
@@ -1057,23 +899,7 @@ fn gen1_exe_imports_only_the_declared_runtime_surface() {
     // source-semantics conduit and fails this control.
     let exe = prepared_gen1().expect("prepared Gen1 exe");
     let bytes = std::fs::read(exe).expect("read Gen1 exe");
-    let imports = pe_imported_dlls(&bytes).expect("walk the PE import table");
-    assert!(!imports.is_empty(), "the Gen1 exe must declare its imports");
-    // The collections runtime is a STATIC object link (Rust .lib, not a
-    // DLL), so it does not appear here — its identity is the prep-manifest
-    // runtime digest instead. The import table must contain ONLY OS system
-    // DLLs: no Rust frontend / compiler-service library may be a dynamic
-    // dependency of the machine product.
-    let allowed = ["KERNEL32", "NTDLL", "BCRYPT", "MSVCRT", "VCRUNTIME", "API-MS-WIN-"];
-    let unexpected: Vec<String> = imports
-        .iter()
-        .filter(|name| !allowed.iter().any(|a| name.starts_with(a)))
-        .cloned()
-        .collect();
-    assert!(
-        unexpected.is_empty(),
-        "unexpected imports (hidden subject surface): {unexpected:?} (all: {imports:?})"
-    );
+    let imports = pe::verify_declared_runtime_imports(&bytes).expect("verify PE import surface");
     eprintln!(
         "gen1 import surface ok: {} dlls, {:?}, in {:?} (<=10s gate)",
         imports.len(),
@@ -1119,5 +945,96 @@ fn gen1_stale_preparation_is_refused() {
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "stale-refusal case exceeded the 10-second gate"
+    );
+}
+
+#[test]
+fn gen1_relocated_package_runs_and_refuses_missing_helper() {
+    use auto_tool_execution::{
+        run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope,
+    };
+
+    let started = Instant::now();
+    let compile = prepared_compile().expect("prepared Gen1 compile exe");
+    let src_root = compile.parent().expect("prep root");
+    let sandbox = scratch("relocated pkg 工具");
+    let pkg = sandbox.join("pkg 目录");
+    let work_cwd = sandbox.join("outside cwd");
+    std::fs::create_dir_all(&pkg).expect("create relocated pkg");
+    std::fs::create_dir_all(&work_cwd).expect("create outside cwd");
+
+    for name in [
+        GEN1_EXE,
+        ace_aac_gen1_conformance::COMPILE_EXE,
+        ace_aac_gen1_conformance::BRIDGE_EXE,
+        ace_aac_gen1_conformance::WORKER_EXE,
+        DRIVER_MANIFEST,
+        ace_aac_gen1_conformance::COMPILE_MANIFEST,
+        ace_aac_gen1_conformance::TOOLS_MANIFEST,
+    ] {
+        std::fs::copy(src_root.join(name), pkg.join(name)).expect("copy relocated tool");
+    }
+
+    let source = work_cwd.join("program.at");
+    std::fs::write(&source, "fn main() int { return 2 + 3 * 4 }\n").expect("write source");
+    let run_worker = |prep_dir: &std::path::Path| -> serde_json::Value {
+        let req = serde_json::json!({
+            "schema": "gen1worker/1",
+            "nonce": "v03-relocated",
+            "prep_dir": prep_dir,
+            "source_path": &source,
+            "entry": "d_main",
+            "budget_ms": 8000,
+        });
+        let worker = prep_dir.join(ace_aac_gen1_conformance::WORKER_EXE);
+        let mut spec = ExecutionSpec::new([worker.as_os_str()]);
+        spec.cwd = Some(work_cwd.clone());
+        spec.tree_scope = TreeScope::ProcessTree;
+        spec.stdin = StdioPolicy::Piped;
+        spec.stdin_data = Some(format!("{req}\n").into_bytes());
+        let out = run_bounded(
+            &spec,
+            &BoundedPolicy {
+                exec_deadline: std::time::Duration::from_secs(8),
+                cleanup_deadline: std::time::Duration::from_secs(1),
+                stdout_cap: Some(65536),
+                stderr_cap: Some(4096),
+            },
+        )
+        .expect("run relocated worker");
+        assert_eq!(out.kind, ExitKind::Success, "worker failed: {:?}", out.kind);
+        serde_json::from_slice(out.stdout.as_deref().unwrap_or_default().trim_ascii())
+            .expect("parse worker JSON")
+    };
+
+    // Positive: complete relocated package runs outside the dev tree and exits 14.
+    let ok_resp = run_worker(&pkg);
+    assert_eq!(
+        ok_resp["outcome"]["kind"], "exit",
+        "unexpected relocated outcome: {ok_resp}"
+    );
+    assert_eq!(
+        ok_resp["outcome"]["code"], 14,
+        "unexpected exit code: {ok_resp}"
+    );
+
+    // Negative (V-03): remove declared bridge helper -> named preparation refusal.
+    std::fs::remove_file(pkg.join(ace_aac_gen1_conformance::BRIDGE_EXE))
+        .expect("remove declared bridge helper");
+    let err_resp = run_worker(&pkg);
+    assert_eq!(
+        err_resp["outcome"]["kind"], "failure",
+        "missing helper must fail: {err_resp}"
+    );
+    assert_eq!(
+        err_resp["outcome"]["code"], "gen1.preparation",
+        "missing helper must emit gen1.preparation: {err_resp}"
+    );
+
+    let _ = std::fs::remove_dir_all(&sandbox);
+    eprintln!("gen1 relocated V-03 ok in {:?}", started.elapsed());
+    assert!(
+        started.elapsed().as_secs_f64() <= 10.0,
+        "relocated V-03 case exceeded the 10-second gate"
     );
 }

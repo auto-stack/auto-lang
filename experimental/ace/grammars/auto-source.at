@@ -165,14 +165,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         double-kw(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "double" }
         f64-kw(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "f64" }
         type-kw { literal: "type" }
-        // PLAN-104（007/031 真语料）：裸自闭合标签（闭集）——AGE 两面保留拼写，
-        // 使 `spacer`/`divider`/`sep`/`outlet` 可作无 label/无体元素。用 keyword
-        // token 而非 contextual name：后者在未知属性处会产生 slot hint 噪声
-        // （979 unknown-attribute 诊断面实证）。
-        spacer-tok(profiles: [age-component, age-package]) { literal: "spacer" }
-        divider-tok(profiles: [age-component, age-package]) { literal: "divider" }
-        sep-tok(profiles: [age-component, age-package]) { literal: "sep" }
-        outlet-tok(profiles: [age-component, age-package]) { literal: "outlet" }
+        // PLAN-104（007/031 真语料）：裸自闭合标签（闭集）`spacer`/`divider`/
+        // `sep`/`outlet`。
+        // PLAN-1068 T-12：改用 contextual name（PLAN-979 槽位限定拼写）——aac
+        // profile 经 include 继承 age-package，硬 keyword 会把 `sep` 等钉成 aac
+        // 保留字，stdio 的 `fn split(s Str, sep Str)` 因参数名 `sep` 直接
+        // `malformed fn-item`。槽位限定后普通标识符位置保持 ident 语义。
         child-event-payload(profiles: [age-package]) { literal: "$event" }
         // PLAN-116（U05 030 真语料）：事件实参**位置占位** `$0`（`onseek:
         // .SeekFraction($0)`、`ontimeupdate: .OnTime($0)`）。与 `$event` 同族：
@@ -319,6 +317,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // PLAN-105 T-02（U03 真语料 013/016）：`store <Name> { … }` 共享 store
         // 声明——`store` 是普通 ident token 的上下文名（不新造保留字）。
         name(age-store-head) { spelling: "store", token: "ident", role: "store", profiles: [age-component, age-package] }
+        // PLAN-1068 T-12：AGE 裸标签的槽位限定拼写（原硬 keyword token）。
+        name(age-bare-spacer) { spelling: "spacer", token: "ident", role: "bare-tag", profiles: [age-component, age-package] }
+        name(age-bare-divider) { spelling: "divider", token: "ident", role: "bare-tag", profiles: [age-component, age-package] }
+        name(age-bare-sep) { spelling: "sep", token: "ident", role: "bare-tag", profiles: [age-component, age-package] }
+        name(age-bare-outlet) { spelling: "outlet", token: "ident", role: "bare-tag", profiles: [age-component, age-package] }
         name(age-text-head) { spelling: "text", token: "ident", role: "text", profiles: [age-h0, age-component, age-package, auto] }
         // PLAN-980 P3（981 回签 (a)）→ PLAN-1072 刀A：style 声明头开 age-component
         // ——惰性视图数据面（投影期字面量替换，981 (c)3 路径；不产 const/fn、
@@ -675,8 +678,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-actions-item(profiles: [age-component, age-package]) {
             alt { age-actions-block() {} }
-            // `sep` 在 AGE 两个 profile 里是专用词元，不落 ident。
-            alt { sep-tok() {} }
+            // `sep` 在 AGE 两个 profile 里是软关键字（ident 拼写，不钉成保留字）。
+            alt { name(of: "age-bare-sep") {} }
             alt { ident() {} }
             alt { int-lit() {} }
             alt { affix-num() {} }
@@ -946,13 +949,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-view-for(profiles: [age-component, age-package], expect: "a view-level `for [<index>,] <value> in <expr> { … }` loop") {
             for(field: "kw")
             opt { age-view-for-index(field: "index") {} }
-            ident(field: "value")
+            age-view-for-value(field: "value") {}
             in(field: "iter-kw")
             pratt(of: "wide-ops", field: "iter")
             opt(profiles: [age-package]) { age-view-for-key(field: "key") {} }
             lbrace(same-line: true) {}
             many { age-view-item() {} }
             rbrace() {}
+        }
+        // PLAN-111：`tag` 是软关键字，作者仍拿它当循环变量名（023 的
+        // `for tag in .tags`）。
+        age-view-for-value(profiles: [age-component, age-package]) {
+            alt { ident(field: "name") {} }
+            alt { r-tag(field: "name") {} }
         }
         age-view-for-index(profiles: [age-component, age-package]) {
             ident(field: "name") comma() {}
@@ -1909,15 +1918,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-view-element(profiles: [age-component, age-package], expect: "a component element `<tag> [label] { … }`") {
             alt { age-route-link-block() {} }
-            alt { age-element-labeled-block() {} }
+            // 块/属性括号形须先于裸标签与 label 形：闭集裸标签自 PLAN-1068 T-12
+            // 起是 contextual name（词法=ident），若 label 形在前，会把下一行的
+            // 条目键跨行吞成 label（spacer 换行后接 style: "..." 时残留冒号
+            // 硬错）。三形按 tag 后继 token 两两互斥（花括号/圆括号/其它），
+            // 失败照常回退。
             alt { age-element-block() {} }
-            alt { age-element-labeled() {} }
             alt(profiles: [age-component, age-package]) { age-element-props-block() {} }
             alt { age-route-outlet-props() {} }
             // PLAN-104（007 真语料）：**裸标签元素**——只有标签名、无 label 也无
-            // 体块（`spacer`/`divider` 等自闭合组件）。闭集 keyword token，不参与
-            // contextual name 槽位，故不引入 label 跨行吞并/诊断噪声。
+            // 体块（spacer/divider 等自闭合组件）。须先于 label 形。
             alt { age-element-bare() {} }
+            alt { age-element-labeled-block() {} }
+            alt { age-element-labeled() {} }
         }
         // Route links retain the reserved `link` and `to` spellings in both AGE profiles.
         age-route-link-block(profiles: [age-component, age-package]) {
@@ -1941,17 +1954,17 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             list-nl { age-view-entry() {} }
         }
         age-route-outlet-props(profiles: [age-component, age-package]) {
-            outlet-tok(field: "tag")
+            r-outlet(field: "tag")
             lparen(same-line: true, cut: true) {}
             list-nl { age-view-entry() {} }
             rparen() {}
         }
         // 裸标签（闭集）：`spacer` / `divider` / `sep` / `outlet`。
         age-element-bare(profiles: [age-component, age-package], expect: "a bare element tag (`spacer`/`divider`/`sep`/`outlet`)") {
-            alt { spacer-tok(field: "tag") }
-            alt { divider-tok(field: "tag") }
-            alt { sep-tok(field: "tag") }
-            alt { outlet-tok(field: "tag") }
+            alt { name(of: "age-bare-spacer", field: "tag") }
+            alt { name(of: "age-bare-divider", field: "tag") }
+            alt { name(of: "age-bare-sep", field: "tag") }
+            alt { r-outlet(field: "tag") }
         }
         age-element-labeled-block(profiles: [age-component, age-package]) {
             age-element-tag(field: "tag")
@@ -1987,9 +2000,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // only the existing closed set of bare tags is accepted.
         age-element-block-tag(profiles: [age-component, age-package]) {
             alt { age-element-tag() {} }
-            alt { spacer-tok() {} }
-            alt { divider-tok() {} }
-            alt { sep-tok() {} }
+            alt { name(of: "age-bare-spacer") {} }
+            alt { name(of: "age-bare-divider") {} }
+            alt { name(of: "age-bare-sep") {} }
             alt { r-link() {} }
         }
         age-element-tag(profiles: [age-component, age-package]) {
@@ -3321,10 +3334,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 公共 stdlib 输出循环需要普通 while 形循环）。PLAN-965：aggregates, auto
             // 面同表（生成器/控制效果用例的普通 while 形循环）。
             alt(profiles: [aac]) { aac-for-cond-stmt() {} }
-            // PLAN-118：包面范围循环必须先于 for-cond 备选（`for i in a..n`
-            // 会被 for-cond 吞掉 `for i` 后撞 `in` 硬错，不回退）；仅包面。
-            alt(profiles: [age-package]) { for-range-stmt() {} }
+            // PLAN-118：包面 list/范围循环均须先于 for-cond 备选（`for i in a..n`
+            // 会被 for-cond 吞掉 `for i` 后撞 `in` 硬错），且 for-in 须先于
+            // for-range（避免 aac 等同时含 auto 的 profile 在 `for x in xs {`
+            // 上落入 range-iter 的 expr/ctor-expr cut）。
             alt(profiles: [age-package]) { for-in-stmt() {} }
+            alt(profiles: [age-package]) { for-range-stmt() {} }
             alt(profiles: [scalar, scalar-instances, scalar-ct, text, record, record-instances, text-record, age-h0, age-component, text-record-instances, entry-unit, host-console, scalar-modules, packages-modules, packages-ct, aggregates, auto, scheduler, packages-aggregates-ct, age-package, config-document, auto-packages]) { for-cond-stmt() {} }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { for-in-stmt() {} }
             // PLAN-962：`for i in a..b / a..=b { }`（i32 计数循环）。
@@ -3513,14 +3528,28 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         // PLAN-928（T-03）：PLAN-864 `for x in <List 局部> { .. }`。
         for-in-stmt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages, age-package]) {
-            for(field: "kw")
-            ident(field: "var")
-            in(field: "in")
             // PLAN-946: the packages-aggregates face iterates a plain List
             // local (the collections shape; condition-expr stays aggregates, auto).
-            ident(profiles: [collections, closures, numeric, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct], field: "iter")
-            condition-expr(profiles: [aggregates, auto, scheduler, auto-packages, age-package], field: "iter")
-            block(field: "body")
+            // PLAN-1068 T-12: the iterable shapes are ALTERNATIVES, not a sequence.
+            // The aac profile includes both packages-aggregates-ct (ident shape) and
+            // auto (condition-expr shape); as consecutive steps the rule required
+            // both and rejected `for a in t64`. Each alt carries the full header so
+            // the profile gates select exactly one shape per face (auto keeps
+            // condition-expr; aac gets both and backtracks to the ident shape).
+            alt(profiles: [collections, closures, numeric, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct]) {
+                for(field: "kw")
+                ident(field: "var")
+                in(field: "in")
+                ident(field: "iter")
+                block(field: "body")
+            }
+            alt(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
+                for(field: "kw")
+                ident(field: "var")
+                in(field: "in")
+                condition-expr(field: "iter")
+                block(field: "body")
+            }
         }
         // PLAN-962：范围迭代（L-19）——`for i in a..b { }` / `a..=b`；解析
         // 为 Range 迭代形，resolve 脱糖 i32 计数循环（步进 1）。
@@ -3951,6 +3980,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
+            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者仍把
+            // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
+            // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
+            alt(profiles: [age-component, age-package]) { r-tag() {} }
             // PLAN-1094: a keyword-spelled NAME atom — ONLY the numeric
             // type words (`int`/`float`/`bool`/`i32`/… as the py lane's
             // builtin callables). Statement keywords (return/break/if/…)

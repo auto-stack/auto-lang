@@ -64,7 +64,7 @@ pub(crate) fn has_messages(node: &ComponentNode) -> bool {
     }
     node.handlers
         .iter()
-        .any(|handler| emits(&handler.stmts, node))
+        .any(|handler| emits(&handler.stmts, node) || !handler.channel_calls.is_empty())
 }
 
 pub(crate) fn queue_type(span: Span) -> TypeAnn {

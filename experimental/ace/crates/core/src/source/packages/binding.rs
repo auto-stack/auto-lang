@@ -627,14 +627,21 @@ fn bind_packages_face_with(
         units.insert(key, syntax);
     }
     if let Some(out) = age_out.as_ref() {
-        let inherited = out.components.iter().filter_map(|component| {
-            let store = component.node.imported_store.as_ref()?;
-            let provider = units.get(&store.module)?;
-            let imports = provider.imports.iter()
-                .filter(|import| provider.referenced.contains(import.bound_name()))
-                .cloned().collect::<Vec<_>>();
-            Some((component.module.clone(), store.clone(), imports))
-        }).collect::<Vec<_>>();
+        // Each imported Store hands its consumer the referenced imports of its
+        // own unit (a Store that calls backend functions keeps them reachable).
+        let referenced_imports = |store: &super::super::age_component::ImportedStore| {
+            units.get(&store.module).map(|provider| {
+                provider.imports.iter()
+                    .filter(|import| provider.referenced.contains(import.bound_name()))
+                    .cloned().collect::<Vec<_>>()
+            })
+        };
+        let inherited = out.components.iter()
+            .flat_map(|component| component.node.imported_stores.iter().map(move |store| (store, component)))
+            .filter_map(|(store, component)| {
+                referenced_imports(store).map(|imports| (component.module.clone(), store.clone(), imports))
+            })
+            .collect::<Vec<_>>();
         for (module, store, inherited_imports) in inherited {
             let unit = units.get_mut(&module).expect("checked Store consumer module");
             let (_, provider) = split_key(&store.module);
@@ -653,15 +660,30 @@ fn bind_packages_face_with(
                 unit.referenced.insert(import.bound_name().to_owned());
             }
         }
+        // PLAN-111: an application may declare several Stores and bind only
+        // some of them in one page (023's login page uses the auth Store
+        // alone while the article Store unit is still in the package). A
+        // package that binds no Store at all keeps rejecting every unused one.
+        let binds_any_store = out
+            .components
+            .iter()
+            .any(|component| !component.node.imported_stores.is_empty());
         for (module, stores) in &age_stores {
+            if binds_any_store {
+                continue;
+            }
             if !out.components.iter().any(|component| component.module == *module
-                || component.node.imported_store.as_ref().is_some_and(|store| store.module == *module))
+                || component
+                    .node
+                    .imported_stores
+                    .iter()
+                    .any(|store| store.module == *module))
             {
                 return Err(fail(module, "source.age.component-unsupported",
                     format!("store `{}` has no checked widget consumer", stores[0].name.name), stores[0].span));
             }
         }
-        if !scenario.ops.is_empty() && out.components.iter().any(|component| component.node.imported_store.is_some()) {
+        if !scenario.ops.is_empty() && out.components.iter().any(|component| !component.node.imported_stores.is_empty()) {
             return Err(fail(entry, "source.age.store-runtime",
                 "shared Stores require a live widget session for events", zero));
         }
@@ -1502,6 +1524,18 @@ fn bind_package_syntax_inner(
     let mut binds_by_unit: BTreeMap<String, BTreeMap<String, BoundImport>> = BTreeMap::new();
     let mut edges: BTreeMap<String, BTreeSet<String>> =
         units.keys().map(|k| (k.clone(), BTreeSet::new())).collect();
+    // `(unit, Store name)` of every AGE Store declaration (PLAN-111).
+    let age_store_decls: BTreeSet<(String, String)> = inputs
+        .iter()
+        .filter(|input| face == Faces::Age && declares_age_store(input))
+        .filter_map(|input| {
+            crate::source::cst::parse_age_store_declarations(&input.source, budget)
+                .ok()
+                .map(|stores| (unit_key(&input.package, &input.id), stores))
+        })
+        .flat_map(|(key, stores)| stores.into_iter().map(move |store| (key.clone(), store.name.name)))
+        .collect();
+    let store_units: BTreeSet<String> = age_store_decls.iter().map(|(key, _)| key.clone()).collect();
     for (key, unit) in &units {
         let mut binds = BTreeMap::new();
         for i in &unit.imports {
@@ -1511,6 +1545,17 @@ fn bind_package_syntax_inner(
             // 具名拒绝（缺模块/私有/缺符号）。其它面恒 eager——`referenced` 为空
             // 集时行为与过去一致。
             if face == Faces::Age && !i.reexport && !unit.referenced.contains(i.bound_name()) {
+                continue;
+            }
+            // PLAN-111：Store 单元引用另一个 Store（023 的 `article_store` 读
+            // `AuthStore.me.token`）。Store 没有自己的模块符号——它在消费方单元
+            // 绑定两个 Store 时按 Store 名改写成该单元的镜像字段。
+            if face == Faces::Age
+                && i.path.len() == 2
+                && resolve_path(key, &i.path, i.span).is_ok_and(|(target, item)| {
+                    age_store_decls.contains(&(target, item))
+                })
+            {
                 continue;
             }
             // PLAN-1064 T-MODULE-I r2: `use demo` — the module-scope
@@ -1674,6 +1719,19 @@ fn bind_package_syntax_inner(
                 type_symbol(package, module, &name.name)
             } else if let Some(binding) = binds_by_unit[source].get(&name.name).filter(|binding| binding.is_type) {
                 binding.symbol.clone()
+            } else if let [(owner, _)] = decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    declarations.types.contains_key(&name.name) && units[*owner].exports.contains(&name.name)
+                })
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
+                // PLAN-111: a Store names a record it does not import (023's
+                // `var me User` while it only imports the backend functions).
+                // One public declaration of that name in the package binds it.
+                let (package, module) = split_key(owner);
+                type_symbol(package, module, &name.name)
             } else {
                 return Err(fail(source, "source.module-symbol", format!("unknown type `{}`", name.name), name.span));
             };
@@ -3102,6 +3160,25 @@ impl<'a> Walker<'a> {
         // under the same name resolved above and keeps winning.
         if self.auto_language && crate::source::adapter::is_migration_type_name(&name.name) {
             return Ok(name.name.clone());
+        }
+        if !self.auto_language {
+            // PLAN-111: a unit may name a record it does not import (023's
+            // Store declares `var me User` while importing only backend
+            // functions). One public declaration of that name in the package
+            // binds it; a second one leaves the name unresolved.
+            let owners = self
+                .decls
+                .iter()
+                .filter(|(owner, declarations)| {
+                    declarations.types.contains_key(&name.name)
+                        && self.units.get(*owner).is_some_and(|unit| unit.exports.contains(&name.name))
+                })
+                .map(|(owner, _)| owner.clone())
+                .collect::<Vec<_>>();
+            if let [owner] = owners.as_slice() {
+                let (package, module) = split_key(owner);
+                return Ok(type_symbol(package, module, &name.name));
+            }
         }
         Err(fail(
             self.key,

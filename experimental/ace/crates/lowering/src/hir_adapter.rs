@@ -82,6 +82,37 @@ const MAX_EXPR_DEPTH: u32 = 512;
 /// against free functions' `d_<name>` and against every other method —
 /// two same-named methods on different records, or a method sharing a
 /// name with a free function, can never collide.
+/// PLAN-110：grafted 文本扫描内建（`text.at` 的 trim/find/case）是否出现。
+fn has_text_scan<'a>(mut kinds: impl Iterator<Item = &'a hir::DefKind>) -> bool {
+    kinds.any(|kind| {
+        matches!(
+            kind,
+            hir::DefKind::Intrinsic { symbol, .. }
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+        )
+    })
+}
+
+/// PLAN-110：出现文本扫描内建的模块声明 `av.text.scan/1`（面无关，各 profile 同一条）。
+fn add_text_scan_capability(capabilities: &mut Vec<String>, scan: bool) {
+    let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+    if scan && !capabilities.iter().any(|value| value == cap) {
+        capabilities.push(cap.to_owned());
+    }
+}
+
+/// The required capability list plus the text-scan capability the HIR actually uses.
+fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
+    let scan = checked
+        .bundle()
+        .modules
+        .iter()
+        .any(|module| has_text_scan(module.defs.iter().map(|def| &def.kind)));
+    let mut capabilities = checked.required_capabilities().to_vec();
+    add_text_scan_capability(&mut capabilities, scan);
+    capabilities
+}
+
 fn method_mir_name_reserved(
     module: &hir::Module,
     record: hir::TypeId,
@@ -198,7 +229,7 @@ pub fn lower_checked(
     } else {
         MirModule::new(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
 
     // Pass 1: scan defs — intern imports and fix function indices before any
     // body lowers (calls may reference later defs).
@@ -402,7 +433,7 @@ pub fn lower_checked_data(
         module: module.id_text.clone(),
     };
     let mut out = MirModule::new_data(owner);
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
 
     // Pass 1: defs — intrinsics/imports and function indices first.
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
@@ -628,7 +659,7 @@ fn lower_checked_collection_family(
     } else {
         MirModule::new_collections(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
     for c in extra_caps {
         out.capabilities.push((*c).to_string());
     }
@@ -641,6 +672,8 @@ fn lower_checked_collection_family(
         out.capabilities
             .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
     }
+    // PLAN-110：按模块自身的 HIR 实况补文本扫描能力（上面先写了 required 清单）。
+    add_text_scan_capability(&mut out.capabilities, has_text_scan(module.defs.iter().map(|def| &def.kind)));
 
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
     let mut fn_order: Vec<(u32, hir::TypeId, hir::BodyId, String)> = Vec::new();
@@ -677,8 +710,9 @@ fn lower_checked_collection_family(
                 // PLAN-1026: the py encoding intrinsics (the reconstruction
                 // pair and the PLAN-1129 bit-pattern readers) — the call
                 // sites emit their MIR directly; no CalleeRef.
-                if auto_language && ace_core::source::adapter::text_scan_signature(symbol).is_some()
-                {
+                // PLAN-110：AGE 包面同样派生文本能力（grafted `text.at` 的函数体在
+                // 消费单元里出现 `__ace_text_*` 内建时也要声明 `av.text.scan/1`）。
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some() {
                     let cap = if matches!(symbol.as_str(), "__ace_text_upper" | "__ace_text_lower") {
                         ace_av_core::contract::TEXT_CASE_CAPABILITY
                     } else {
@@ -1698,7 +1732,7 @@ fn lower_checked_owned_module(
     } else {
         MirModule::new_owned(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
     // PLAN-117（round-26）：collections 域事件文档盖**元素视图面标记**——
     // LIST_* 表达式臂与线族 List 类型标签的 owned-profile 准入门按它放行
     // （复用 PLAN-105 既有标记：同一语义=AGE 组件面集合形状在 owned 车道；
@@ -7082,10 +7116,9 @@ k 0
                 // PLAN-105 W105：AGE 文本字面量实参是 StrView 值；owned-Str
                 // 字段位在此收敛为 owned（StrToOwned）——borrowed 视图永不进
                 // 记录字段（`mir.field-borrow` 的镜像约束）。
-                // PLAN-105 W106：owned-Str **位置实参**是拷贝语义（语言无隐式
-                // move，`.move` 显式形走 Move 臂产出新临时）——循环体内的 ctor
-                // 重复读（013 ToggleTodo 的 current_text）不能消耗局部，否则
-                // 回边重读触发 `mir.use-after-move`。
+                // PLAN-105 W106：读取已有的 owned-Str 局部时保留原所有者，
+                // 例如循环中的 013 ToggleTodo。字面量、调用及显式 `.move`
+                // 已产生构造器可以消耗的临时槽。
                 if let Some(MirType::Record(rec)) = self.out.types.get(rec_ty as usize).cloned() {
                     for (fi, f) in rec.fields.iter().enumerate() {
                         if !matches!(self.out.types.get(f.ty as usize), Some(MirType::Str)) {
@@ -7623,7 +7656,10 @@ k 0
             // FieldGet rooted at a ListGet over an OWNED list: the fused
             // LIST_FIELD_GET (scalar terminal — owned terminals only ride
             // TextLen, verify-guaranteed).
-            hir::ExprKind::FieldGet { base, path } if self.collections() => {
+            hir::ExprKind::FieldGet { base, path }
+                if self.collections()
+                    && (!self.out.is_owned_profile() || self.collections_event()) =>
+            {
                 if let Some(root @ hir::ExprKind::ListGet { list, index }) =
                     list_get_root(self.body, *base)
                 {

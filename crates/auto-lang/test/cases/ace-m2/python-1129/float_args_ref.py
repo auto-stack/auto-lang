@@ -271,20 +271,20 @@ def negated_operands():
 
 
 CASES = {
-    "runtime-values": runtime_values,
-    "types-and-text": types_and_text,
-    "order-and-once": order_and_once,
-    "rounds-first": rounds_first,
-    "boundaries": boundaries,
-    "signed-zero-f32": signed_zero_f32,
-    "binop-float": binop_float,
-    "negated-operands": negated_operands,
-    "containers-and-binop": containers_and_binop,
-    "torch-lr-computed": torch_lr_computed,
-    "sqrt-runtime-negative": sqrt_runtime_negative,
-    "sqrt-uncaught": sqrt_uncaught,
-    "sqrt-nested-first": sqrt_nested_first,
-    "sqrt-nested-shifted": sqrt_nested_shifted,
+    "250-runtime-values": runtime_values,
+    "260-types-and-text": types_and_text,
+    "270-order-and-once": order_and_once,
+    "280-rounds-first": rounds_first,
+    "290-boundaries": boundaries,
+    "300-signed-zero-f32": signed_zero_f32,
+    "310-binop-float": binop_float,
+    "320-negated-operands": negated_operands,
+    "330-containers-and-binop": containers_and_binop,
+    "340-torch-lr-computed": torch_lr_computed,
+    "350-sqrt-runtime-negative": sqrt_runtime_negative,
+    "360-sqrt-uncaught": sqrt_uncaught,
+    "370-sqrt-nested-first": sqrt_nested_first,
+    "380-sqrt-nested-shifted": sqrt_nested_shifted,
 }
 
 if __name__ == "__main__":

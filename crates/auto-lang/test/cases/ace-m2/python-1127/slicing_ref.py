@@ -55,7 +55,7 @@ def render_error(error):
 
 def rejected_step(case):
     caught = 0
-    if case == "numpy-zero":
+    if case == "200-numpy-zero":
         import numpy
         row = numpy.arange(6)
     else:
@@ -63,14 +63,14 @@ def rejected_step(case):
         row = torch.arange(6)
     zero = 0
     try:
-        if case == "numpy-zero":
+        if case == "200-numpy-zero":
             print(row[::zero].tolist())
-        elif case == "torch-negative":
+        elif case == "220-torch-negative":
             print(row[::-1].tolist())
         else:
             print(row[::0].tolist())
     except ValueError as error:
-        if case == "torch-zero":
+        if case == "210-torch-zero":
             print(render_error(error), file=sys.stderr)
             return 1
         caught += 1
@@ -95,13 +95,13 @@ def inner_failure():
 
 
 mode = sys.argv[1]
-if mode == "numpy-torch":
+if mode == "180-numpy-torch":
     positive()
-elif mode == "order-compatibility":
+elif mode == "190-order-compatibility":
     compatibility()
-elif mode in ("bound-error", "bound-error-shifted"):
+elif mode in ("230-bound-error", "240-bound-error-shifted"):
     inner_failure()
-elif mode in ("numpy-zero", "torch-zero", "torch-negative"):
+elif mode in ("200-numpy-zero", "210-torch-zero", "220-torch-negative"):
     sys.exit(rejected_step(mode))
 else:
     raise SystemExit(f"unknown reference case: {mode}")

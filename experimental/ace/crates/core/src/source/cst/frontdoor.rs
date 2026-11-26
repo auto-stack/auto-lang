@@ -616,6 +616,70 @@ pub(crate) fn parse_age_store_declarations(
     let mut stores = project::project_component_stores(
         &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::AgePackage,
     )?;
+    // PLAN-111：记录本单元的 `use <module>: <symbol>` 边——Store 单元读另一个
+    // Store 时（023 的 `article_store` 读 `AuthStore.me.token`），消费方要沿
+    // 这些边把依赖 Store 一并绑定。符号是否真是 Store 由消费方用包作用域判定。
+    if !stores.is_empty() {
+        let rule_kind = |name: &str| {
+            cached
+                .program
+                .rules
+                .iter()
+                .position(|r| r.name == name)
+                .map(|i| ace_syntax_runtime::program::RULE_KIND_BASE + i as u32)
+        };
+        let field_of = |n, name: &str| {
+            cached
+                .program
+                .field_id(name)
+                .and_then(|f| parsed.tree.field_child(n, f))
+        };
+        let spelling = |n| {
+            let (a, b) = parsed.tree.abs_range(n);
+            snap.read_str(a, b).expect("CST source range")
+        };
+        let use_sym = rule_kind("age-use-sym-item");
+        let use_sym_tail = rule_kind("age-use-sym-tail");
+        let mut imports: Vec<(String, String)> = Vec::new();
+        for declaration in &parsed.tree.decls {
+            let mut node = declaration.node;
+            if parsed.tree.kind(node) == cached.kinds.item {
+                let Some(child) = parsed.tree.children(node).into_iter().find(|&child| {
+                    parsed.tree.node(child).flags & ace_syntax_runtime::cst::FLAG_TRIVIA == 0
+                }) else {
+                    continue;
+                };
+                node = child;
+            }
+            if Some(parsed.tree.kind(node)) != use_sym {
+                continue;
+            }
+            let Some(module) = field_of(node, "module") else {
+                continue;
+            };
+            let module = spelling(module);
+            let Some(head) = field_of(node, "head") else {
+                continue;
+            };
+            let names = std::iter::once(head).chain(
+                parsed
+                    .tree
+                    .children(node)
+                    .into_iter()
+                    .filter(|&child| Some(parsed.tree.kind(child)) == use_sym_tail)
+                    .filter_map(|child| field_of(child, "sym")),
+            );
+            for symbol in names {
+                let pair = (module.clone(), spelling(symbol));
+                if !imports.contains(&pair) {
+                    imports.push(pair);
+                }
+            }
+        }
+        for store in &mut stores {
+            store.imports = imports.clone();
+        }
+    }
     if !stores.is_empty() && src.contains("Env") && src.contains("track") {
         let (program, _) = project::project_program_deferring_templates(
             &cached.program, &cached.kinds, &parsed.tree, &snap, SourceProfile::TextRecord, true,
@@ -1277,7 +1341,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     crate::source::age_component::specialize_legacy_vm_store(store, &mut inactive_hosts);
                 }
             }
-            let mut imported = None;
+            let mut imported: Vec<(String, crate::source::age_component::ComponentStore)> = Vec::new();
             if let Some(scope) = &store_imports {
                 for declaration in &tree.decls {
                     let mut node = declaration.node;
@@ -1302,29 +1366,69 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         })? else {
                             continue;
                         };
-                        if !stores.is_empty() || imported.is_some() {
+                        if imported.iter().any(|(_, seen)| seen.name.name == store.name.name)
+                            || stores.iter().any(|seen| seen.name.name == store.name.name)
+                        {
                             return Err(err("source.age.store-import",
-                                "an AGE unit may bind one Store".into(), node_span(tree, node)));
+                                "an AGE unit may bind each Store at most once".into(), node_span(tree, symbol)));
                         }
                         let mut store = store.clone();
                         anchor_imported_store(&mut store, node_span(tree, node));
                         let (_, owner_module) = key.split_once("::").expect("qualified Store module");
                         store_import_modules.insert(tree.abs_range(symbol).0, owner_module.to_string());
-                        imported = Some((key, store));
+                        imported.push((key, store));
                     }
                 }
             }
-            if let Some((module, store)) = imported {
+            // PLAN-111：绑定一个 Store 也要绑定**它自己读的** Store——023 的
+            // `ArticleStore` handler 读 `AuthStore.me.token`，而 home 页只
+            // `use article_store: ArticleStore`。沿 Store 单元记录的 use 边求
+            // 闭包；解析不到的符号不是 Store（函数/类型导入），跳过。
+            if !imported.is_empty() {
+                if let Some(scope) = &store_imports {
+                    let mut cursor = 0;
+                    while cursor < imported.len() {
+                        let dependencies = imported[cursor].1.imports.clone();
+                        let anchor = imported[cursor].1.span;
+                        cursor += 1;
+                        for (module, symbol) in dependencies {
+                            if imported.iter().any(|(_, seen)| seen.name.name == symbol)
+                                || stores.iter().any(|seen| seen.name.name == symbol)
+                            {
+                                continue;
+                            }
+                            let Ok(Some((key, provider))) = scope.resolve(&module, &symbol) else {
+                                continue;
+                            };
+                            if imported.iter().any(|(seen, _)| *seen == key) {
+                                continue;
+                            }
+                            let mut store = provider.clone();
+                            anchor_imported_store(&mut store, anchor);
+                            imported.push((key, store));
+                        }
+                    }
+                }
+            }
+            if !imported.is_empty() {
                 for widget in &mut nodes {
-                    widget.payload_records.extend(store.messages.iter().flat_map(|message| message.payload.iter().cloned()));
-                    widget.imported_store = Some(crate::source::age_component::ImportedStore {
-                        module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
-                    });
-                    widget.stores.push(store.clone());
-                    // PLAN-120（T-14）：无 `msg` 块的 legacy widget——`.Msg(i) ->
-                    // { store.Msg(i) }` 的载荷按 store 声明回填（缺省 `str` 会让
-                    // store 体里的 `.tabs[i]` 报 index-type）。
-                    crate::source::age_component::bind_store_delegation_payloads(widget, &store);
+                    for (module, store) in &imported {
+                        widget.payload_records.extend(store.messages.iter().flat_map(|message| message.payload.iter().cloned()));
+                        widget.imported_stores.push(crate::source::age_component::ImportedStore {
+                            module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
+                        });
+                        widget.stores.push(store.clone());
+                        // PLAN-120（T-14）：无 `msg` 块的 legacy widget——`.Msg(i) ->
+                        // { store.Msg(i) } 的载荷按 store 声明回填（缺省 `str` 会让
+                        // store 体里的 `.tabs[i]` 报 index-type）。
+                        crate::source::age_component::bind_store_delegation_payloads(widget, store);
+                    }
+                    for store in &stores {
+                        // 同源 store 与导入 store 并存时按名去重后再追加。
+                        if !widget.stores.iter().any(|seen| seen.name.name == store.name.name) {
+                            widget.stores.push(store.clone());
+                        }
+                    }
                     crate::source::age_component::inline_store_decl(widget)?;
                 }
             } else if let Some(first) = nodes.first_mut() {
@@ -4173,7 +4277,12 @@ fn parse_whole_module(src: &str, profile: SourceProfile, budget: FrontBudget) ->
                         // ——取第一条即最精确的领域诊断。
                         .next()
                         .map(|h| {
-                            let code = if h.message.contains("slot") {
+                            // 裸标签闭集（PLAN-1068 T-12 起为 contextual name）在每个
+                            // 元素位都被试探；它的槽位拒就是"裸标签"构造本身的结构
+                            // 拒（T-12 前该规则 expect 产出的是 structure hint），
+                            // 按原合同归 structure，不冒充声明头槽位错。
+                            let bare_tag_slot = h.message.contains("the declared `bare-tag` slot");
+                            let code = if h.message.contains("slot") && !bare_tag_slot {
                                 "source.age.slot"
                             } else {
                                 "source.age.structure"

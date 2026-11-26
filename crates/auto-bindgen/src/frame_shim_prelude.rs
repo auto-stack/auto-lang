@@ -26,7 +26,7 @@ fn __f0_decimal(l: &[u8]) -> Option<(u64, &[u8])> {
 }
 fn __f0_tag_ok(tag: u8, version: u8) -> bool {
     matches!(tag, b'n' | b'i' | b'b' | b't' | b'o')
-        || (version == 2 && matches!(tag, b'd' | b'f'))
+        || (version >= 2 && matches!(tag, b'd' | b'f'))
 }
 fn __f0_take_value<'a>(cur: &mut &'a [u8], version: u8) -> Result<(u8, &'a [u8]), &'static str> {
     let header = __f0_take_line(cur)?;
@@ -96,29 +96,35 @@ fn __f0_val(tag: u8, payload: &[u8], version: u8) -> Result<F0Val, &'static str>
         b'b' if payload == b"0" => Ok(F0Val::Bool(false)),
         b'b' if payload == b"1" => Ok(F0Val::Bool(true)),
         b't' => std::str::from_utf8(payload).ok().map(|t| F0Val::Text(t.to_string())).ok_or("tag t payload is not UTF-8"),
-        b'd' if version == 2 => Ok(F0Val::F64(__f0_float_bits(payload)?)),
+        b'd' if version >= 2 => Ok(F0Val::F64(__f0_float_bits(payload)?)),
         // An f32 is its 32-bit pattern alone: a payload that sets the upper
         // 32 bits is rejected, never truncated (one f32, one encoding).
-        b'f' if version == 2 => match __f0_float_bits(payload)? {
+        b'f' if version >= 2 => match __f0_float_bits(payload)? {
             bits if bits >> 32 == 0 => Ok(F0Val::F32(bits as u32)),
             _ => Err("typed float f payload exceeds 32 bits"),
         },
         _ => Err("bad tagged value"),
     }
 }
-/// Decode a p967.frame/1 or p967.frame/2 wire frame (the AV admission
+/// Decode a p967.frame/1, /2 or /3 wire frame (the AV admission
 /// validated the structure pre-dispatch; this decode is the defensive
 /// second gate). `F0Frame::version` records which wire header was read.
+/// `/3` (PLAN-1137) is the `/2` vocabulary; only `py_binop` is sent it, as a
+/// receiver-less two-slot frame.
 fn __f0_frame_decode(bytes: &[u8]) -> Result<F0Frame, &'static str> {
     let mut cur = bytes;
     let v1 = b"p967.frame/1\n";
     let v2 = b"p967.frame/2\n";
+    let v3 = b"p967.frame/3\n";
     let version = if cur.len() >= v1.len() && &cur[..v1.len()] == v1 {
         cur = &cur[v1.len()..];
         1
     } else if cur.len() >= v2.len() && &cur[..v2.len()] == v2 {
         cur = &cur[v2.len()..];
         2
+    } else if cur.len() >= v3.len() && &cur[..v3.len()] == v3 {
+        cur = &cur[v3.len()..];
+        3
     } else {
         return Err("bad magic/version header");
     };

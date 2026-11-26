@@ -2,9 +2,10 @@
 //! language entry of the real Python session.
 //!
 //! Each case reads its author source from the shared corpus. A Python object
-//! on the left of `+ - * /` keeps its delivered path: the left operand's
-//! dunder is called and PyTorch computes the gradient. A Python object on the
-//! right only stays the named v1 rejection.
+//! on the left of `+ - * /` keeps its result: PyTorch computes the gradient
+//! through the shared binding. The right-object case was the named v1
+//! rejection of this plan; PLAN-1137 admitted it, and the same input is the
+//! reflected-success witness (see `py_binop_1137.rs` for the matrix).
 #![cfg(windows)]
 
 use ace_av_core::av::ExecLimits;
@@ -13,7 +14,7 @@ use super::py_prepared::py_session;
 
 const PYTHON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-operators.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-operators.case.ad"
 ));
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -32,13 +33,6 @@ fn corpus_case(name: &str) -> (&'static str, &'static str) {
     (source, av)
 }
 
-fn field<'a>(probe: &'a str, key: &str) -> Option<&'a str> {
-    probe
-        .lines()
-        .find_map(|line| line.strip_prefix(key).map(|rest| rest.trim()))
-        .map(|value| value.trim_matches('"'))
-}
-
 fn run_language(source: &str) -> Result<ace_abi::py_session::PyRun, String> {
     let mut session = py_session();
     let limits = ExecLimits {
@@ -49,7 +43,7 @@ fn run_language(source: &str) -> Result<ace_abi::py_session::PyRun, String> {
     session.run_language_with(source, &limits)
 }
 
-const PYTHON_CASES: [&str; 2] = ["gradient", "python-object-on-the-right"];
+const PYTHON_CASES: [&str; 2] = ["390-gradient", "400-python-object-on-the-right"];
 
 /// A corpus cannot grow a case that this file does not run.
 #[test]
@@ -66,7 +60,7 @@ fn p1136_corpus_lists_every_case_in_file_order() {
 /// and both gradients — PyTorch's own numbers, through the shared binding.
 #[test]
 fn p1136_av_python_gradient() {
-    let (source, av) = corpus_case("gradient");
+    let (source, av) = corpus_case("390-gradient");
     let run = run_language(source).unwrap_or_else(|e| panic!("{e}"));
     assert!(run.success_i32().is_some(), "{:?}", run.outcome);
     assert_eq!(
@@ -75,20 +69,25 @@ fn p1136_av_python_gradient() {
     );
 }
 
-/// V-04: the native overloads change nothing for a Python object on the
-/// right — the named v1 refusal stays, with no output.
+/// V-04: the same `1.0 + x1` that PLAN-1136 kept as its right-object
+/// rejection is the reflected-success witness since PLAN-1137 — the input is
+/// unchanged, CPython's numeric protocol calls `x1.__radd__`, and the run
+/// prints `3`.
 #[test]
 fn p1136_av_python_object_on_the_right() {
-    let (source, av) = corpus_case("python-object-on-the-right");
-    let code = field(av, "code:").expect("the refusal names its code");
-    let message = field(av, "message-contains:").expect("the refusal names its text");
-    let Err(error) = run_language(source) else {
-        panic!("a Python object on the right must be refused");
-    };
-    assert!(error.contains(code), "{code}: {error}");
-    assert!(error.contains(message), "{message:?}: {error}");
+    let (source, av) = corpus_case("400-python-object-on-the-right");
     assert!(
-        !error.contains("source.operator"),
-        "the native binding stays out of it: {error}"
+        source.contains("var r = 1.0 + x1"),
+        "the PLAN-1136 rejection input is kept verbatim"
+    );
+    assert!(
+        !av.contains("stage: \"resolve\""),
+        "the case is no longer a resolve-stage refusal: {av}"
+    );
+    let run = run_language(source).unwrap_or_else(|e| panic!("{e}"));
+    assert!(run.success_i32().is_some(), "{:?}", run.outcome);
+    assert_eq!(
+        run.stdout_text().lines().collect::<Vec<&str>>(),
+        fence(av, "text").lines().collect::<Vec<&str>>()
     );
 }

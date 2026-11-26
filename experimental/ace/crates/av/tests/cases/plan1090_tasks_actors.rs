@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 fn checked_case(name: &str) -> LoadedModule {
     let document = include_str!(
-        "../../../../../../crates/auto-lang/test/cases/language/async/tasks-actors.case.ad"
+        "../../../../../../crates/auto-lang/test/cases/language/17_async/tasks-actors.case.ad"
     );
     let marker = format!("id: \"av.parity.1090.{name}\"");
     let section = document.split_once(&marker).expect("canonical case").1;

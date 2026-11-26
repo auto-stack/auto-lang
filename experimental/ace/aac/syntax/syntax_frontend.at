@@ -1,3 +1,9 @@
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
+use app.paged.paged_truncate
 use app.syntax_grammar_data.auto_parts
 use app.syntax_grammar_data.aac_parts
 use app.syntax_grammar_data.age_package_parts
@@ -7,7 +13,8 @@ use app.syntax_grammar_data.text_record_instances_parts
 use app.syntax_grammar_data.scalar_parts
 use app.syntax_grammar_data.scheduler_parts
 use app.syntax_lexer.compile_scanner
-use app.syntax_lexer.lex_all
+use app.syntax_lexer.lex_all_in_slots
+use app.syntax_lexer.has_line_text_alternatives
 use app.syntax_lexer.tok_count
 use app.syntax_lexer.tok_end
 use app.syntax_lexer.tok_start
@@ -17,9 +24,10 @@ use app.syntax_fstr.fstr_default
 use app.syntax_fstr.fstr_scheduler
 use app.syntax_fstr.format_resource
 use app.syntax_fstr.normalize_formats
-use app.syntax_fstr.remap_format_tree
+use app.syntax_fstr.normalize_semantic_formats
+use app.syntax_fstr.remap_format_nodes
 use app.syntax_parse.first_sets_into
-use app.syntax_parse.parse_tokens
+use app.syntax_parse.parse_tokens_with_requests
 use std.bytes.utf8_len
 use std.bytes.byte_of
 use std.text.equal
@@ -77,66 +85,136 @@ pub fn format_mode(profile Str) int {
 pub fn diag_format_syntax() int { return 10 }
 pub fn diag_format_eof() int { return 11 }
 
-pub fn parse_cst(pg List<int>, mode int, srcb List<int>, t List<int>, ef List<int>, decls List<int>, dmsg List<int>, depth int, work int) int {
-    var virtual = List<int>.new()
-    var mapping = List<int>.new()
-    var marks = List<int>.new()
-    let prepared = normalize_formats(srcb, srcb.len(), mode, work, virtual, mapping, marks)
+pub fn parse_cst(pg List<int>, mode int, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, depth int, work int) int {
+    return parse_cst_internal(pg, mode, srcb, t, ef, decls, dmsg, depth, work, paged_new(), false, paged_new(), paged_new())
+}
+
+pub fn parse_cst_for_semantics(pg List<int>, mode int, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, depth int, work int, captures List<List<int>>, firsts List<List<int>>, nullable List<List<int>>) int {
+    return parse_cst_internal(pg, mode, srcb, t, ef, decls, dmsg, depth, work, captures, true, firsts, nullable)
+}
+
+fn parse_cst_internal(pg List<int>, mode int, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, depth int, work int, captures List<List<int>>, capture bool, firsts List<List<int>>, nullable List<List<int>>) int {
+    var virtual = paged_new()
+    var mapping = paged_new()
+    var marks = paged_new()
+    var fragments = paged_new()
+    var prepared = 0
+    if (capture) {
+        prepared = normalize_semantic_formats(srcb, paged_len(srcb), mode, work, virtual, mapping, marks, fragments)
+    } else {
+        prepared = normalize_formats(srcb, paged_len(srcb), mode, work, virtual, mapping, marks)
+    }
     if (prepared == format_resource()) { return -3 }
     if (prepared <= 0) {
-        let root = parse_input(pg, srcb, t, ef, decls, dmsg, depth, work, false)
+        let root = parse_with_first_sets(pg, srcb, t, ef, decls, dmsg, depth, work, false, List<int>.new(), firsts, nullable)
         if (prepared < 0 && root >= 0) {
             let at = -prepared - 1
             var end = at
-            if (at < srcb.len()) { end = at + 1 }
-            dmsg.push(diag_format_syntax())
-            dmsg.push(at)
-            dmsg.push(end)
-            dmsg.push(0)
+            if (at < paged_len(srcb)) { end = at + 1 }
+            paged_push(dmsg, diag_format_syntax())
+            paged_push(dmsg, at)
+            paged_push(dmsg, end)
+            paged_push(dmsg, 0)
         }
         return root
     }
-    let extra = (virtual.len() + mapping.len() + marks.len()) * 4
+    let extra = (paged_len(virtual) + paged_len(mapping) + paged_len(marks) + paged_len(fragments)) * 4
     if (extra > work) { return -3 }
-    let root = parse_input(pg, virtual, t, ef, decls, dmsg, depth, work - extra, true)
-    if (root >= 0) { remap_format_tree(mapping, marks, t, decls, dmsg) }
+    let root = parse_with_first_sets(pg, virtual, t, ef, decls, dmsg, depth, work - extra, true, List<int>.new(), firsts, nullable)
+    if (root >= 0) { remap_format_nodes(mapping, marks, t, decls, dmsg, fragments, captures) }
     return root
 }
 
-fn parse_input(pg List<int>, srcb List<int>, t List<int>, ef List<int>, decls List<int>, dmsg List<int>, depth int, work int, mapped bool) int {
+pub fn parse_input(pg List<int>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, depth int, work int, mapped bool, scanned List<int>) int {
+    return parse_with_first_sets(pg, srcb, t, ef, decls, dmsg, depth, work, mapped, scanned, paged_new(), paged_new())
+}
+
+fn parse_with_first_sets(pg List<int>, srcb List<List<int>>, t List<List<int>>, ef List<List<int>>, decls List<List<int>>, dmsg List<List<int>>, depth int, work int, mapped bool, scanned List<int>, firsts List<List<int>>, nullable List<List<int>>) int {
     let cs = compile_scanner(pg)
-    var toks = List<int>.new()
-    var lexd = List<int>.new()
-    lex_all(pg, cs, srcb, -1, toks, lexd)
-    var firsts = List<int>.new()
-    var nullable = List<int>.new()
-    if (first_sets_into(pg, firsts, nullable) != 0) {
-        return -6
+    if (paged_len(firsts) == 0) {
+        if (first_sets_into(pg, firsts, nullable) != 0) {
+            paged_truncate(firsts, 0)
+            paged_truncate(nullable, 0)
+            return -6
+        }
     }
-    var cold = List<int>.new()
-    cold.push(0)
-    let root = parse_tokens(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, dmsg, List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), List<int>.new(), cold, depth, work)
-    if (mapped && root >= 0) { add_format_eof(toks, srcb, srcb.len(), dmsg) }
-    return root
+    var cold = paged_new()
+    paged_push(cold, 0)
+    let contextual = has_line_text_alternatives(pg, cs)
+    var slots = paged_new()
+    var request = List<int>.new()
+    if (contextual) {
+        request.push(-1)
+        request.push(-1)
+    }
+    let source_bytes = paged_len(srcb)
+    let tree_start = paged_len(t)
+    let edges_start = paged_len(ef)
+    let decls_start = paged_len(decls)
+    let diags_start = paged_len(dmsg)
+    var remaining = work
+    for (remaining >= 0) {
+        var toks = paged_new()
+        var lexd = paged_new()
+        let bytes = lex_all_in_slots(pg, cs, srcb, -1, toks, lexd, slots, contextual)
+        if (scanned.len() == 1) { scanned.set(0, scanned.get(0) + bytes) }
+        let root = parse_tokens_with_requests(pg, cs, firsts, nullable, toks, srcb, t, ef, decls, dmsg, paged_new(), paged_new(), paged_new(), paged_new(), paged_new(), cold, depth, work, tok_count(toks), request)
+        if (!contextual || request.get(0) < 0) {
+            if (mapped && root >= 0) { add_format_eof(toks, srcb, source_bytes, dmsg) }
+            return root
+        }
+        let at = request.get(0)
+        if (!insert_line_text_slot(slots, at, request.get(1))) { return -6 }
+        request.set(0, -1)
+        paged_truncate(t, tree_start)
+        paged_truncate(ef, edges_start)
+        paged_truncate(decls, decls_start)
+        paged_truncate(dmsg, diags_start)
+        remaining = remaining - source_bytes
+    }
+    return -3
 }
 
-pub fn add_format_eof(toks List<int>, srcb List<int>, length int, dmsg List<int>) int {
-    if (dmsg.len() > 0 && has_open_brace(toks, srcb)) {
-        dmsg.push(diag_format_eof())
-        dmsg.push(length)
-        dmsg.push(length)
-        dmsg.push(0)
+fn insert_line_text_slot(slots List<List<int>>, at int, token int) bool {
+    let len = paged_len(slots)
+    var lo = 0
+    var hi = len / 2
+    for (lo < hi) {
+        let mid = lo + (hi - lo) / 2
+        if (paged_get(slots, mid * 2) < at) { lo = mid + 1 } else { hi = mid }
+    }
+    let index = lo * 2
+    if (index < len && paged_get(slots, index) == at) { return false }
+    paged_push(slots, 0)
+    paged_push(slots, 0)
+    var i = len
+    for (i > index) {
+        paged_set(slots, i, paged_get(slots, i - 2))
+        paged_set(slots, i + 1, paged_get(slots, i - 1))
+        i = i - 2
+    }
+    paged_set(slots, index, at)
+    paged_set(slots, index + 1, token)
+    return true
+}
+
+pub fn add_format_eof(toks List<List<int>>, srcb List<List<int>>, length int, dmsg List<List<int>>) int {
+    if (paged_len(dmsg) > 0 && has_open_brace(toks, srcb)) {
+        paged_push(dmsg, diag_format_eof())
+        paged_push(dmsg, length)
+        paged_push(dmsg, length)
+        paged_push(dmsg, 0)
     }
     return 0
 }
 
-fn has_open_brace(toks List<int>, srcb List<int>) bool {
+fn has_open_brace(toks List<List<int>>, srcb List<List<int>>) bool {
     var braces = 0
     var i = 0
     for (i < tok_count(toks)) {
         let start = tok_start(toks, i)
         if (tok_end(toks, i) == start + 1 && tok_token(toks, i) >= 0 && !tok_trivia(toks, i)) {
-            let c = srcb.get(start)
+            let c = paged_get(srcb, start)
             if (c == 123) { braces = braces + 1 }
             if (c == 125 && braces > 0) { braces = braces - 1 }
         }

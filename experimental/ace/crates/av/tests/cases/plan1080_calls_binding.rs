@@ -5,7 +5,7 @@
 //! back out of the implementation.
 //!
 //! These are the value-level counterparts of the canonical corpus cases
-//! (`language/calls/binding-pipeline.case.ad` owns the byte-exact
+//! (`language/05_calls/binding-pipeline.case.ad` owns the byte-exact
 //! dual-stream and stdout-trace oracles); this file pins the semantics a
 //! mutation here would silently break: named binding, source-order
 //! evaluation, untyped-signature completion, prototype unification, the

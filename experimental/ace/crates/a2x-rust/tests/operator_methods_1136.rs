@@ -13,7 +13,7 @@ use ace_core::source::compile_language_source;
 const LANG_CAP: &str = "ac.source.language.av/v1";
 const OPERATORS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/types/operator-methods.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/08_types/operator-methods.case.ad"
 ));
 
 fn fence<'a>(section: &'a str, language: &str) -> &'a str {
@@ -77,7 +77,7 @@ fn calls(program: &ace_a2x_rust::RustProgram) -> Vec<String> {
 /// `(x1 + x2) * (x2 - x1) / x1`.
 #[test]
 fn p1136_a2r_int_tensor_lowers_to_the_slot_of_each_operand_type() {
-    let program = lower("int-tensor-forward");
+    let program = lower("330-int-tensor-forward");
     assert_eq!(
         definitions(&program),
         [
@@ -111,7 +111,7 @@ fn p1136_a2r_int_tensor_lowers_to_the_slot_of_each_operand_type() {
 #[test]
 fn p1136_a2r_unbound_operator_stops_at_the_shared_front_door() {
     let diags = compile_language_source(
-        case("operand-without-a-slot"),
+        case("370-operand-without-a-slot"),
         "main.at",
         &[LANG_CAP.to_string()],
     )
@@ -122,10 +122,10 @@ fn p1136_a2r_unbound_operator_stops_at_the_shared_front_door() {
     );
 }
 
-/// `int-tensor-native` (`.at`, the A2R run) and `int-tensor-forward` (`.as`,
+/// `340-int-tensor-native` (`.at`, the A2R run) and `330-int-tensor-forward` (`.as`,
 /// the A2PY run) are one author source: the native lane and the Python lane
 /// execute the same bytes.
 #[test]
 fn p1136_a2r_native_and_python_cases_are_one_source() {
-    assert_eq!(case("int-tensor-native"), case("int-tensor-forward"));
+    assert_eq!(case("340-int-tensor-native"), case("330-int-tensor-forward"));
 }

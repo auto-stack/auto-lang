@@ -30,16 +30,275 @@ fn execute_auto_mir(bytes: &[u8]) -> ExecOutcome {
 /// The record domain lowers through the owned wire generation (v2); the
 /// consumer re-stamps the owner with the owned schema.
 fn execute_owned_auto_mir(bytes: &[u8]) -> ExecOutcome {
+    execute_auto_mir_in_family(bytes, ace_av_core::contract::MIR_OWNED_SCHEMA)
+}
+
+fn execute_auto_mir_in_family(bytes: &[u8], schema: &str) -> ExecOutcome {
     let decoded = ace_av_core::decode_abc(bytes).expect("AVAD shape and checksum");
     let loaded = ace_av_core::verify_abc(
         decoded,
         &ace_av_core::mir::OwnerScope {
-            schema: ace_av_core::contract::MIR_OWNED_SCHEMA.into(),
+            schema: schema.into(),
             module: "app.main".into(),
         },
     )
     .expect("independent MIR consumer admission");
     ace_av_core::execute(&loaded, &Default::default(), &Default::default()).0
+}
+
+#[test]
+fn aac1068_t17_option_fallback_keeps_lazy_branches_and_argument_order() {
+    let source = br#"
+fn selected(trace List<int>, available bool) ?u64 {
+    trace.push(1)
+    if available { return Some(42u64) }
+    return None
+}
+fn replacement(trace List<int>) u64 {
+    trace.push(2)
+    return 7u64
+}
+fn first_argument(trace List<int>) u64 {
+    trace.push(3)
+    return 9u64
+}
+fn trap() u64 { return 1u64 / 0u64 }
+fn weighted(a u64, b u64) u64 { return a * 10u64 + b }
+fn main() int {
+    let trace = List<int>.new()
+    if selected(trace, true).?(trap()) != 42u64 { return 1 }
+    let value = weighted(b: first_argument(trace), a: selected(trace, false).?(replacement(trace)))
+    if value != 79u64 || trace.len() != 4 { return 2 }
+    if trace.get(0) != 1 || trace.get(1) != 3 || trace.get(2) != 1 || trace.get(3) != 2 { return 3 }
+    if !(true || selected(trace, false).?(trap()) == 0u64) { return 4 }
+    if false && selected(trace, false).?(trap()) == 0u64 { return 5 }
+    if trace.len() != 4 { return 6 }
+    return 42
+}
+"#;
+    let abc = run(source).expect("emit lazy Option fallback");
+    assert!(matches!(
+        execute_collections_auto_mir(&abc),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let absent = run(
+        b"fn main() int {\n    let item ?int = None\n    return item.?(1 / 0)\n}\n",
+    )
+    .expect("emit the missing-value branch");
+    assert!(matches!(
+        execute_collections_auto_mir(&absent),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::DivByZero,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_script_and_typed_function_tails_return_their_values() {
+    let source = br#"
+fn weighted(a int, b int) int { a * 10 + b }
+fn answer() int { weighted(b: 2, a: 4) }
+answer()
+"#;
+    let abc = run(source).expect("actual script and typed function returns");
+    assert!(matches!(
+        execute_auto_mir(&abc),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let mixed = run(b"fn main() int { return 9 }\n42\n").unwrap_err();
+    assert!(mixed.contains("hir.unsupported"), "{mixed}");
+    let wrong = run(b"fn wrong() int { true }\nwrong()\n").unwrap_err();
+    assert!(wrong.contains("type.return"), "{wrong}");
+}
+
+#[test]
+fn aac1068_t17_ordinary_mir_expands_source_templates() {
+    let source = b"fn id<T>(x T) T { return x }\nfn main() int { if id(true) { return id(42) }; return 0 }\n";
+    let abc = run(source).expect("ordinary compilation expands both instances");
+    let (report, explicit) = run_generic_mir(source).expect("explicit instance endpoint");
+    assert!(report.starts_with("MIR aac.base-mir/1 "), "{report}");
+    assert_eq!(abc, explicit);
+    assert!(matches!(
+        execute_auto_mir(&abc),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_template_expansion_respects_a_shadowing_local() {
+    let source = br#"
+fn id<T>(x T) T { return x }
+fn real(x int) int { return x + 2 }
+fn main() int {
+    let id = real
+    return id(40)
+}
+"#;
+    let abc = run(source).expect("compile the local function call");
+    assert!(matches!(
+        execute_auto_mir_in_family(&abc, ace_av_core::contract::MIR_CLOSURES_SCHEMA),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_template_expansion_rejects_extra_explicit_arguments() {
+    let source = b"fn answer<T>() int { return 42 }\nfn main() int { return answer<int, bool>() }\n";
+    let error = run(source).expect_err("refuse the surplus explicit type argument");
+    assert!(error.contains("instance.arity"), "{error}");
+}
+
+#[test]
+fn aac1068_t17_const_instance_preserves_shadowing() {
+    let source = br#"
+fn select<const N int>(flag bool) int {
+    if flag { let N = 42; return N }
+    return N
+}
+fn main() int {
+    if select<7>(false) != 7 { return 1 }
+    return select<7>(true)
+}
+"#;
+    let abc = run(source).expect("compile bound const reads and the shadowing local");
+    assert!(matches!(
+        execute_auto_mir(&abc),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_integer_display_preserves_signed_and_unsigned_extrema() {
+    let source = br#"
+fn main() int {
+    let negative = -2147483647 - 1
+    let signed = -9223372036854775807i64 - 1i64
+    let unsigned = 18446744073709551615u64
+    let middle = 4294967295u32
+    let narrow = -127i8
+    if negative.to_str() != "-2147483648" { return 1 }
+    if signed.to_str() != "-9223372036854775808" { return 2 }
+    if unsigned.to_str() != "18446744073709551615" { return 3 }
+    if middle.to_str() != "4294967295" { return 4 }
+    if narrow.to_str() != "-127" { return 5 }
+    if (255u8).to_str() != "255" { return 6 }
+    if (0u64).to_str() != "0" { return 7 }
+    return 42
+}
+"#;
+    let abc = run(source).expect("integer text display ABC");
+    assert!(matches!(
+        execute_auto_mir_in_family(&abc, ace_av_core::contract::MIR_CLOSURES_SCHEMA),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+    assert!(run(b"fn main() int { return (42).to_str(1).len() }").is_err());
+    assert!(run(b"fn main() int { return true.to_str().len() }").is_err());
+}
+
+#[test]
+fn aac1068_t17_parse_u64_method_uses_released_standard_parser() {
+    let source = br#"
+fn matches(text str, expected u64) bool {
+    let parsed = text.parse_u64()
+    is parsed {
+        Some(value) -> { return value == expected }
+        None -> { return false }
+    }
+}
+fn main() int {
+    if !matches("18446744073709551615", 18446744073709551615u64) { return 1 }
+    if matches("18446744073709551616", 0u64) { return 2 }
+    if matches("42x", 42u64) { return 3 }
+    let owned = "+00042".clone()
+    let parsed = owned.parse_u64()
+    is parsed {
+        Some(value) -> {
+            if value == 42u64 { return 42 }
+            return 4
+        }
+        None -> { return 5 }
+    }
+}
+"#;
+    let bytes = run(source).expect("checked standard parser ABC");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let extra = run(
+        br#"fn main() int {
+            let parsed = "1".parse_u64(1)
+            return 0
+        }"#,
+    )
+    .unwrap_err();
+    assert!(extra.contains("type.argument"), "{extra}");
+}
+
+#[test]
+fn aac1068_t17_interpolation_preserves_fragments_and_call_order() {
+    let source = r#"
+fn mark(trace List<int>, value int) int {
+    trace.push(value)
+    return value
+}
+fn main() int {
+    let trace = List<int>.new()
+    let max = 18446744073709551615u64
+    let formatted = f"前=${mark(trace, 20)}${mark(trace, 22)}:尾\$=${max}"
+    if formatted != "前=2022:尾\\$=18446744073709551615" { return 1 }
+    if f"${20 + 22}" != "42" { return 2 }
+    if f"" != "" { return 3 }
+    if trace.len() != 2 { return 4 }
+    if trace.get(0) != 20 || trace.get(1) != 22 { return 5 }
+    return 42
+}
+"#;
+    let abc = run(source.as_bytes()).expect("interpolation ABC");
+    assert!(matches!(
+        execute_auto_mir_in_family(&abc, ace_av_core::contract::MIR_CLOSURES_SCHEMA),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let authored = b"fn __fstr(x int) int { return x }\nfn main() int { return __fstr(42) }";
+    assert!(matches!(
+        execute_auto_mir(&run(authored).expect("authored function call ABC")),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let missing = run(b"fn main() int { return __fstr(42) }").unwrap_err();
+    assert!(missing.contains("bind.unresolved"), "{missing}");
+    let unsupported = run(
+        br#"fn main() int {
+        let bad = f"${true}"
+        return 0
+    }"#,
+    )
+    .unwrap_err();
+    assert!(unsupported.contains("type.argument"), "{unsupported}");
 }
 
 /// V-04 标量部分：四种短路极性的 trap 执行计数可观测。
@@ -53,26 +312,38 @@ fn aac1050_v04_short_circuit_polarities_control_trap_execution() {
     let lazy_and = b"fn main() bool { return false && 1 / 0 > 0 }";
     assert!(matches!(
         execute_auto_mir(&run(lazy_and).expect("Auto MIR false&&trap")),
-        ExecOutcome::Success { value: Value::Bool(false), .. }
+        ExecOutcome::Success {
+            value: Value::Bool(false),
+            ..
+        }
     ));
 
     let lazy_or = b"fn main() bool { return true || 1 / 0 > 0 }";
     assert!(matches!(
         execute_auto_mir(&run(lazy_or).expect("Auto MIR true||trap")),
-        ExecOutcome::Success { value: Value::Bool(true), .. }
+        ExecOutcome::Success {
+            value: Value::Bool(true),
+            ..
+        }
     ));
 
     // 急切翻转：RHS 被求值，除零 trap 真实执行（trap 计数 1）。
     let eager_and = b"fn main() bool { return true && 1 / 0 > 0 }";
     assert!(matches!(
         execute_auto_mir(&run(eager_and).expect("Auto MIR true&&trap")),
-        ExecOutcome::Trap { kind: ace_av_core::contract::TrapKind::DivByZero, .. }
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::DivByZero,
+            ..
+        }
     ));
 
     let eager_or = b"fn main() bool { return false || 1 / 0 > 0 }";
     assert!(matches!(
         execute_auto_mir(&run(eager_or).expect("Auto MIR false||trap")),
-        ExecOutcome::Trap { kind: ace_av_core::contract::TrapKind::DivByZero, .. }
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::DivByZero,
+            ..
+        }
     ));
 
     // 四极性组合程序（与 scalar-src/sc-short-circuit-trace.at 同形状，
@@ -94,7 +365,10 @@ fn main() int {
 }";
     assert!(matches!(
         execute_auto_mir(&run(four_rows).expect("Auto MIR four polarities")),
-        ExecOutcome::Success { value: Value::I32(0), .. }
+        ExecOutcome::Success {
+            value: Value::I32(0),
+            ..
+        }
     ));
 }
 
@@ -112,7 +386,10 @@ fn pair(a int, b int) int { return a * 10 + b }
 fn main() int { return pair(b: mark_b(), a: mark_a()) }";
     assert!(matches!(
         execute_auto_mir(&run(named).expect("Auto MIR named source order")),
-        ExecOutcome::Success { value: Value::I32(12), .. }
+        ExecOutcome::Success {
+            value: Value::I32(12),
+            ..
+        }
     ));
 
     // 短路 RHS 在命名实参语境中同样只走被选分支：b 实参是一个惰性
@@ -121,7 +398,10 @@ fn main() int { return pair(b: mark_b(), a: mark_a()) }";
 fn main() int { return pick(flag: false, v: 7) }";
     assert!(matches!(
         execute_auto_mir(&run(named_lazy).expect("Auto MIR named lazy")),
-        ExecOutcome::Success { value: Value::I32(0), .. }
+        ExecOutcome::Success {
+            value: Value::I32(0),
+            ..
+        }
     ));
 }
 
@@ -138,7 +418,10 @@ fn aac1050_v02_mir_mutations_reject_with_stage_location_and_legal_neighbor_runs(
     let original = run(source).expect("Auto MIR original");
     assert!(matches!(
         execute_auto_mir(&original),
-        ExecOutcome::Success { value: Value::I32(7), .. }
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
     ));
 
     for (mode, expected) in [
@@ -148,9 +431,8 @@ fn aac1050_v02_mir_mutations_reject_with_stage_location_and_legal_neighbor_runs(
         ("mir-uninitialized", "ERROR mir.uninitialized "),
         ("mir-change-constant", "MIR aac.base-mir/1 "),
     ] {
-        let (report, bytes) =
-            ace_aac_syntax_conformance::run_base_mir_control(source, mode)
-                .unwrap_or_else(|e| panic!("{mode} control: {e}"));
+        let (report, bytes) = ace_aac_syntax_conformance::run_base_mir_control(source, mode)
+            .unwrap_or_else(|e| panic!("{mode} control: {e}"));
         assert!(report.starts_with(expected), "{mode}: {report}");
         if expected.starts_with("ERROR") {
             assert!(
@@ -173,7 +455,10 @@ fn aac1050_v01_record_ctor_field_get_and_view_param_run_in_av() {
 fn main() int { let p = Pair(enabled: true, number: 42); return p.number }";
     assert!(matches!(
         execute_owned_auto_mir(&run(ctor_get).expect("Auto MIR record ctor+get")),
-        ExecOutcome::Success { value: Value::I32(42), .. }
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
     ));
 
     let view_call = b"type Pair { number int; enabled bool }
@@ -181,7 +466,10 @@ fn fetch(boxed Pair) int { return boxed.number }
 fn main() int { return fetch(Pair(enabled: true, number: 42)) }";
     assert!(matches!(
         execute_owned_auto_mir(&run(view_call).expect("Auto MIR record view param")),
-        ExecOutcome::Success { value: Value::I32(42), .. }
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
     ));
 
     let let_branch = b"type Pair { number int; enabled bool }
@@ -192,7 +480,10 @@ fn main() int {
 }";
     assert!(matches!(
         execute_owned_auto_mir(&run(let_branch).expect("Auto MIR record branch")),
-        ExecOutcome::Success { value: Value::I32(7), .. }
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
     ));
 }
 
@@ -209,7 +500,10 @@ fn main() int { return id(7) }";
     assert!(report.starts_with("MIR aac.base-mir/1 "), "{report}");
     assert!(matches!(
         execute_auto_mir(&bytes),
-        ExecOutcome::Success { value: Value::I32(7), .. }
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
     ));
 }
 
@@ -228,7 +522,7 @@ fn run_generic_mir(source: &[u8]) -> Result<(String, Vec<u8>), String> {
     let output = root.join("report.txt");
     let abc = root.join("out.abc");
     let worksheet = root.join("worksheet.txt");
-    let status = std::process::Command::new(&exe_path)
+    let status = ace_aac_syntax_conformance::native_command(&exe_path)
         .env("AAC1047_HIR", "mir")
         .env("AAC1047_PROJECT", &proj)
         .env("AAC1047_INVENTORY", "main")
@@ -257,15 +551,27 @@ fn run_generic_mir(source: &[u8]) -> Result<(String, Vec<u8>), String> {
 #[test]
 fn aac1050_text_literals_and_length_run_in_av() {
     let direct = b"fn main() int { return \"abc\".len() }";
+    let compiled = run(direct).expect("Auto MIR direct str len");
+    let decoded = ace_av_core::decode_abc(&compiled).expect("ABC with the text runtime identity");
+    assert_eq!(
+        decoded.module.capabilities,
+        [ace_av_core::contract::TEXT_RUNTIME_CAPABILITY]
+    );
     assert!(matches!(
-        execute_owned_auto_mir(&run(direct).expect("Auto MIR direct str len")),
-        ExecOutcome::Success { value: Value::I32(3), .. }
+        execute_owned_auto_mir(&compiled),
+        ExecOutcome::Success {
+            value: Value::I32(3),
+            ..
+        }
     ));
 
     let escaped = b"fn main() int { let s = \"a\\n\\tb\"; return s.len() }";
     assert!(matches!(
         execute_owned_auto_mir(&run(escaped).expect("Auto MIR escaped str len")),
-        ExecOutcome::Success { value: Value::I32(4), .. }
+        ExecOutcome::Success {
+            value: Value::I32(4),
+            ..
+        }
     ));
 
     // Text flows through a borrowed view param alongside a record call.
@@ -274,7 +580,10 @@ type Pair { number int; enabled bool }
 fn main() int { let s = \"xy\"; return takes(s, Pair(enabled: true, number: 7)) }";
     assert!(matches!(
         execute_owned_auto_mir(&run(mixed).expect("Auto MIR text+record view")),
-        ExecOutcome::Success { value: Value::I32(9), .. }
+        ExecOutcome::Success {
+            value: Value::I32(9),
+            ..
+        }
     ));
 }
 
@@ -301,10 +610,1366 @@ fn main() int { let p = Pair(enabled: true, number: 42); return p.number }";
     let original = run(source).expect("Auto MIR original record program");
     assert!(matches!(
         execute_owned_auto_mir(&original),
-        ExecOutcome::Success { value: Value::I32(42), .. }
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+/// PLAN-1068 T-15：char/文本内建 opcode 到达 AV 消费端并真实执行。
+/// 暂 ignore：ABC 类型表还没有 TY_CHAR(8) 条目（下一步补）。
+
+#[test]
+fn aac1068_t15_char_builtins_execute_in_av() {
+    let source = b"fn main() int { return \"ABC\".char_at(1).to_codepoint() }";
+    let bytes = run(source).expect("Auto MIR char builtin program");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(66),
+            ..
+        }
     ));
 }
 
 fn run(source: &[u8]) -> Result<Vec<u8>, String> {
     ace_aac_syntax_conformance::run_base_mir_case(source)
+}
+
+#[test]
+fn aac1068_t16_owned_text_clone_reads_through_a_view() {
+    let source = b"fn main() int {\n    let s = \"ABC\".clone()\n    return s.len()\n}";
+    let bytes = run(source).expect("Auto MIR clone+len program");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(3),
+            ..
+        }
+    ));
+}
+
+/// PLAN-1068 T-16: the std text primitives reach AV and execute. Each
+/// expectation is an independent literal (no compiler output involved).
+/// Bodies are multi-line and chained results are bound first: a one-line
+/// function body, and `.len()` on a call result, are named checker gaps.
+#[test]
+fn aac1068_t16_text_equality_compares_views_in_av() {
+    let cases: [(&[u8], &[u8]); 3] = [
+        (
+            b"fn main() int {\n    if \"ab\" == \"ab\" {\n        return 1\n    }\n    return 0\n}",
+            b"fn main() int {\n    if \"ab\" != \"ac\" {\n        return 1\n    }\n    return 0\n}",
+        ),
+        (
+            b"fn main() int {\n    if \"ab\" != \"ab\" {\n        return 1\n    }\n    return 0\n}",
+            b"fn main() int {\n    if \"ab\" == \"ac\" {\n        return 1\n    }\n    return 0\n}",
+        ),
+        (
+            // view parameters compare through the callee
+            b"fn same(a str, b str) bool {\n    return a == b\n}\nfn main() int {\n    if same(\"x\", \"x\") {\n        return 1\n    }\n    return 0\n}",
+            b"fn same(a str, b str) bool {\n    return a == b\n}\nfn main() int {\n    if same(\"x\", \"y\") {\n        return 1\n    }\n    return 0\n}",
+        ),
+    ];
+    let expected = [1, 1, 0, 0, 1, 0];
+    for (index, pair) in cases.iter().enumerate() {
+        let pair = [pair.0, pair.1];
+        for (half, source) in pair.iter().enumerate() {
+            let bytes =
+                run(source).unwrap_or_else(|err| panic!("Auto MIR text eq {index}/{half}: {err}"));
+            let want = Value::I32(expected[index * 2 + half]);
+            assert!(
+                matches!(
+                    execute_owned_auto_mir(&bytes),
+                    ExecOutcome::Success { ref value, .. } if *value == want
+                ),
+                "text eq {index}/{half}"
+            );
+        }
+    }
+}
+
+#[test]
+fn aac1068_t16_text_concat_borrows_owned_operands_in_av() {
+    // view + view
+    let views = b"fn join(a str, b str) Str {\n    return a + b\n}\nfn main() int {\n    let joined = join(\"ab\", \"cde\")\n    return joined.len()\n}";
+    let bytes = run(views).expect("Auto MIR concat views");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(5),
+            ..
+        }
+    ));
+
+    // owned + owned: the left operand is still readable afterwards (a
+    // borrow, not a move).
+    let owned = b"fn main() int {\n    let a = \"ab\".clone()\n    let b = a + a\n    return b.len() * 10 + a.len()\n}";
+    let bytes = run(owned).expect("Auto MIR concat owned");
+    let outcome = execute_owned_auto_mir(&bytes);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(42),
+                ..
+            }
+        ),
+        "concat owned: {outcome:?}"
+    );
+}
+
+#[test]
+fn aac1068_t16_text_slice_borrows_its_source_in_av() {
+    let source = b"fn main() int {\n    let s = \"abcdef\".clone()\n    let t = s.slice(2, 5)\n    return t.len() * 10 + s.len()\n}";
+    let bytes = run(source).expect("Auto MIR slice");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(36),
+            ..
+        }
+    ));
+
+    let empty = b"fn main() int {\n    let none = \"abcdef\".slice(3, 3)\n    return none.len()\n}";
+    let bytes = run(empty).expect("Auto MIR empty slice");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(0),
+            ..
+        }
+    ));
+}
+
+/// A fresh literal returned as owned text, and a loop that re-assigns an
+/// owned local from a concatenation over its own slice.
+#[test]
+fn aac1068_t16_owned_literal_positions_execute_in_av() {
+    let pick = b"fn pick(d int) Str {\n    if d == 0 {\n        return \"zero\"\n    }\n    return \"F\"\n}\nfn main() int {\n    let one = pick(1)\n    let zero = pick(0)\n    return one.len() * 10 + zero.len()\n}";
+    let bytes = run(pick).expect("Auto MIR owned literal return");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(14),
+            ..
+        }
+    ));
+
+    let grow = b"fn main() int {\n    var tail Str = \"\"\n    let seed = \"xy\".clone()\n    var k = 0\n    for k < 2 {\n        tail = tail + seed.slice(k, k + 1)\n        k = k + 1\n    }\n    return tail.len()\n}";
+    let bytes = run(grow).expect("Auto MIR owned literal local");
+    let outcome = execute_owned_auto_mir(&bytes);
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Success {
+                value: Value::I32(2),
+                ..
+            }
+        ),
+        "owned literal local: {outcome:?}"
+    );
+}
+
+/// An out-of-range slice is a runtime trap in AV, not a compile-time
+/// rejection: the program is admitted and traps when the range is evaluated.
+#[test]
+fn aac1068_t16_out_of_range_slice_traps_at_run_time() {
+    let source = b"fn main() int {\n    let s = \"xy\".clone()\n    let t = s.slice(2, 3)\n    return t.len()\n}";
+    let bytes = run(source).expect("Auto MIR out-of-range slice program");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::StrIndex,
+            ..
+        }
+    ));
+}
+
+/// `.len()` on a call result (a callee returning owned text, a slice, a
+/// concatenation) is typed and executes; the receiver is borrowed, not moved.
+#[test]
+fn aac1068_t16_chained_len_on_call_results_runs_in_av() {
+    let callee = b"fn pick(d int) Str {\n    return \"zero\"\n}\nfn main() int {\n    return pick(1).len()\n}";
+    let bytes = run(callee).expect("Auto MIR chained len on callee");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(4),
+            ..
+        }
+    ));
+
+    let sliced =
+        b"fn main() int {\n    let s = \"abcdef\".clone()\n    return s.slice(2, 5).len()\n}";
+    let bytes = run(sliced).expect("Auto MIR chained len on slice");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(3),
+            ..
+        }
+    ));
+
+    let joined = b"fn join(a str, b str) Str {\n    return a + b\n}\nfn main() int {\n    return join(\"ab\", \"cde\").len()\n}";
+    let bytes = run(joined).expect("Auto MIR chained len on concat");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(5),
+            ..
+        }
+    ));
+}
+
+/// A module with a list value is written in the collections generation
+/// (wire version 3 / profile 4); the consumer admits it under the
+/// collections schema and executes LIST_NEW / LIST_LEN.
+/// A scalar-only module stays in the data generation; admit by header.
+fn execute_in_wire_family(bytes: &[u8]) -> ExecOutcome {
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let schema = match version {
+        1 => ace_av_core::contract::MIR_DATA_SCHEMA,
+        2 => ace_av_core::contract::MIR_OWNED_SCHEMA,
+        _ => ace_av_core::contract::MIR_COLLECTIONS_SCHEMA,
+    };
+    execute_auto_mir_in_family(bytes, schema)
+}
+
+fn execute_collections_auto_mir(bytes: &[u8]) -> ExecOutcome {
+    // header: magic(4) version(2) profile(2)
+    let version = u16::from_le_bytes([bytes[4], bytes[5]]);
+    let profile = u16::from_le_bytes([bytes[6], bytes[7]]);
+    assert_eq!(
+        (version, profile),
+        (3, 4),
+        "a list module must be the collections generation"
+    );
+    execute_auto_mir_in_family(bytes, ace_av_core::contract::MIR_COLLECTIONS_SCHEMA)
+}
+
+#[test]
+fn aac1068_t16_list_values_ride_the_collections_generation_in_av() {
+    let fresh = b"fn main() int {\n    let xs = List<int>.new()\n    return xs.len()\n}";
+    let bytes = run(fresh).expect("Auto MIR list new + len");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(0),
+            ..
+        }
+    ));
+
+    // the list passes to a callee by its slot and is read there
+    let callee = b"fn len_of(xs List<int>) int {\n    return xs.len()\n}\nfn main() int {\n    let xs = List<int>.new()\n    return len_of(xs) + 7\n}";
+    let bytes = run(callee).expect("Auto MIR list argument");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
+    ));
+}
+
+/// `xs.push(v)` lowers to LIST_PUSH; the length reflects both appends.
+#[test]
+fn aac1068_t16_list_push_appends_in_av() {
+    let source = b"fn main() int {\n    let xs = List<int>.new()\n    xs.push(4)\n    xs.push(7)\n    return xs.len()\n}";
+    let bytes = run(source).expect("Auto MIR list push program");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(2),
+            ..
+        }
+    ));
+}
+
+/// `for x in xs { .. }` over a list local lowers to an index loop (length
+/// read once, LIST_GET per iteration). The loop visits both appended
+/// elements: 4 + 7, then + 5.
+#[test]
+fn aac1068_t16_for_in_over_a_list_lowers_to_an_index_loop_in_av() {
+    let source = b"fn total(xs List<int>) int {\n    var sum = 0\n    for x in xs {\n        sum = sum + x\n    }\n    return sum\n}\nfn main() int {\n    let xs = List<int>.new()\n    xs.push(4)\n    xs.push(7)\n    return total(xs) + 5\n}";
+    let bytes = run(source).expect("Auto MIR for-in program");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(16),
+            ..
+        }
+    ));
+
+    // an empty list exits at the first test
+    let empty = b"fn total(xs List<int>) int {\n    var sum = 0\n    for x in xs {\n        sum = sum + x\n    }\n    return sum\n}\nfn main() int {\n    let xs = List<int>.new()\n    return total(xs) + 5\n}";
+    let bytes = run(empty).expect("Auto MIR for-in empty program");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(5),
+            ..
+        }
+    ));
+}
+
+/// `?T` is a variant type with two arms (None without a payload, Some with
+/// one) and rides the collections generation. `Some(x)` / `None` lower to
+/// VARIANT_PACK and execute; reading an option back needs matching, which
+/// the base profile does not lower yet.
+#[test]
+fn aac1068_t16_option_values_pack_in_av() {
+    let source = b"fn pick(d int) ?int {\n    if d == 0 {\n        return None\n    }\n    return Some(d)\n}\nfn main() int {\n    let a = pick(1)\n    let b = pick(0)\n    return 3\n}";
+    let bytes = run(source).expect("Auto MIR option program");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(3),
+            ..
+        }
+    ));
+}
+
+/// `xs.remove(i)` lowers to LIST_REMOVE: the last element leaves the list.
+#[test]
+fn aac1068_t16_list_remove_takes_the_element_out_in_av() {
+    let source = b"fn main() int {\n    let xs = List<int>.new()\n    xs.push(4)\n    xs.push(7)\n    let last = xs.remove(xs.len() - 1)\n    return last * 10 + xs.len()\n}";
+    let bytes = run(source).expect("Auto MIR list remove program");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(71),
+            ..
+        }
+    ));
+}
+
+/// A parenthesized condition keeps its expression on an inner node; the
+/// statement lowers through it.
+#[test]
+fn aac1068_t16_parenthesized_condition_lowers_in_av() {
+    let source = b"fn main() int {\n    let a = 1\n    if (a > 0) {\n        return 1\n    }\n    return 0\n}";
+    let bytes = run(source).expect("Auto MIR parenthesized condition program");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(1),
+            ..
+        }
+    ));
+
+    let unmet = b"fn main() int {\n    let a = 1\n    if (a > 5) {\n        return 1\n    }\n    return 0\n}";
+    let bytes = run(unmet).expect("Auto MIR unmet parenthesized condition program");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(0),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_logical_not_controls_branch_polarity_in_av() {
+    let source = b"fn main() int {
+    let b = true
+    if !b { return 1 }
+    if !false { return 7 }
+    return 0
+}";
+    let bytes = run(source).expect("Auto MIR logical not");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_logical_not_applies_to_call_result_in_av() {
+    let source = br#"fn valid(s str) bool { return s.len() > 0 }
+fn main() int {
+    if !valid("x") { return 1 }
+    if !!valid("x") && ! (valid("")) { return 7 }
+    return 0
+}"#;
+    let bytes = run(source).expect("Auto MIR logical not of call result");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(7),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_numeric_negation_preserves_signed_literals_and_calls_in_av() {
+    let source = br#"fn n() int { return 3 }
+fn main() int {
+    let y = 2
+    let literal = -4
+    let call = -n()
+    return -y + call + literal + --n() + -"xy".len()
+}"#;
+    let bytes = run(source).expect("Auto MIR integer negation");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(-8),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_numeric_negation_checks_i32_overflow_in_av() {
+    let source = b"fn main() int {
+    let min = -2147483648
+    return -min
+}";
+    let bytes = run(source).expect("Auto MIR negation of i32 minimum");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::IntOverflow,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_prefix_checks_call_result_type() {
+    let sources: [&[u8]; 2] = [
+        b"fn n() int { return 3 }\nfn main() bool { return !n() }",
+        b"fn no() bool { return false }\nfn main() int { return -no() }",
+    ];
+    for source in sources {
+        let report = ace_aac_syntax_conformance::run_type_case(source, None)
+            .expect("Auto checker rejects an invalid prefix operand");
+        assert!(report.starts_with("ERROR type.operator "), "{report}");
+    }
+}
+
+#[test]
+fn aac1068_t16_unary_hir_round_trips_through_descriptor_admission() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = b"fn flip(b bool) bool { return !b }\nfn negate(n int) int { return -n }";
+    let hir = run_core_hir_case(source, "verify").expect("AAC HIR producer");
+    assert!(hir.contains("op: not_bool; operand:"), "{hir}");
+    assert!(hir.contains("op: neg_i32; operand:"), "{hir}");
+    let admit = |document: &str| {
+        run_core_hir_case(document.as_bytes(), "descriptor").expect("AAC HIR consumer")
+    };
+    assert_eq!(admit(&hir), "ADMITTED scalar-i32-draft\n");
+    let bad = hir.replace("op: neg_i32;", "op: not_bool;");
+    assert_eq!(admit(&bad), "ERROR hir.type\n");
+}
+
+#[test]
+fn aac1068_t17_typed_negation_keeps_signed_and_float_lanes_in_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = b"fn signed8(x i8) i8 { return -x }
+fn signed64(x i64) i64 { return -x }
+fn single(x float) float { return -x }
+fn value() double { return 4.5d }
+fn double_neg() double { return -value() }
+fn main() int {
+    if (signed8(5i8) != -5i8) { return 1 }
+    if (signed64(9i64) != -9i64) { return 2 }
+    if (single(2.5f) != -2.5f) { return 3 }
+    if (double_neg() != -4.5d) { return 4 }
+    return 42
+}";
+    let hir = run_core_hir_case(source, "verify").expect("AAC typed unary HIR");
+    let bound = ace_core::descriptor::bind(ace_core::numeric_descriptor(), &hir)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent unary type verification");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC admits its typed unary HIR"),
+        "ADMITTED source-numeric-draft\n"
+    );
+    let bad = hir.replace("op: neg_f64;", "op: neg_f32;");
+    assert_ne!(bad, hir);
+    let refusal = run_core_hir_case(bad.as_bytes(), "descriptor").expect("AAC checks the lane tag");
+    assert!(refusal.starts_with("ERROR "), "{refusal}");
+    assert!(matches!(
+        execute_in_wire_family(&run(source).expect("AAC typed unary ABC")),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+
+    let unsigned = b"fn main() u64 { let n = 2u64\n return -n }";
+    let report = ace_aac_syntax_conformance::run_type_case(unsigned, None)
+        .expect("unsigned operand named refusal");
+    assert!(report.starts_with("ERROR type.operator "), "{report}");
+}
+
+#[test]
+fn aac1068_t17_checked_function_values_cross_parameters_and_call_in_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+    use ace_av_core::contract::MIR_CLOSURES_SCHEMA;
+
+    let source = b"fn twice(x int) int { return x * 2 }
+fn apply(f fn(int)int, x int) int { return f(x) }
+fn main() int { let f = twice; return apply(f, 21) }";
+    let hir = run_core_hir_case(source, "verify").expect("AAC function value HIR");
+    let bound = ace_core::descriptor::bind(ace_core::aggregates_descriptor(), &hir)
+        .unwrap_or_else(|errors| panic!("{errors:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent function value admission");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC function value HIR readback"),
+        "ADMITTED source-aggregates-draft\n"
+    );
+    let bad = hir.replace("closure { params: [\"t1\"]", "closure { params: [\"t2\"]");
+    assert_ne!(bad, hir);
+    let refusal = run_core_hir_case(bad.as_bytes(), "descriptor")
+        .expect("AAC names a mismatched function signature");
+    assert!(refusal.starts_with("ERROR "), "{refusal}");
+
+    let abc = run(source).expect("AAC function value ABC");
+    assert!(matches!(
+        execute_auto_mir_in_family(&abc, MIR_CLOSURES_SCHEMA),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_char_literals_preserve_unicode_scalars_in_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = r"fn main() int {
+    if ('\n'.to_codepoint() != 10) { return 1 }
+    if ('\''.to_codepoint() != 39) { return 2 }
+    if ('\u{0}'.to_codepoint() != 0) { return 3 }
+    if ('🙂'.to_codepoint() != 128578) { return 4 }
+    return '*'.to_codepoint()
+}";
+    let hir = run_core_hir_case(source.as_bytes(), "verify").expect("AAC char literal HIR");
+    assert!(hir.contains("scalar: 128578u32"), "{hir}");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC char literal HIR readback"),
+        "ADMITTED text-record-i32-draft\n"
+    );
+    let bad = hir.replace("scalar: 128578u32", "scalar: 55296u32");
+    let refusal = run_core_hir_case(bad.as_bytes(), "descriptor")
+        .expect("AAC names an invalid Unicode scalar");
+    assert_eq!(refusal, "ERROR hir.type\n");
+    let bytes = run(source.as_bytes()).expect("AAC char literal ABC");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_owned_text_list_iteration_reads_places_in_av() {
+    let source = br#"fn sum(xs List<Str>) int {
+    var n = 0
+    for s in xs { n = n + s.len() }
+    return n
+}
+fn main() int {
+    let values = List<Str>.new()
+    values.push("abcd")
+    values.push("hello")
+    let saved = values.get(1)
+    return sum(values) + saved.len() + 28
+}"#;
+    let bytes = run(source).expect("AAC owned text iteration ABC");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_explicit_numeric_casts_keep_checked_wire_semantics() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = b"fn widen(n int) i64 { return n.to(i64) }
+fn main() int { return (widen(40) + 2i64).as(int) }";
+    let hir = run_core_hir_case(source, "verify").expect("AAC numeric cast HIR");
+    assert!(hir.contains("to: i64; operand: "), "{hir}");
+    assert!(hir.contains("to: i32; operand: "), "{hir}");
+    let bound = ace_core::descriptor::bind(ace_core::numeric_descriptor(), &hir)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent cast type verification");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC numeric HIR admission"),
+        "ADMITTED source-numeric-draft\n"
+    );
+    assert!(matches!(
+        execute_in_wire_family(&run(source).expect("AAC numeric cast ABC")),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let out_of_range = b"fn main() int {
+    let n = 2147483648i64
+    return n.to(int)
+}";
+    assert!(matches!(
+        execute_in_wire_family(&run(out_of_range).expect("AAC narrowing ABC")),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::IntOverflow,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_integer_shift_methods_run_with_checked_counts_in_av() {
+    let source = b"fn main() int {
+    let left = (1u32).shl(5u32)
+    let right = (20i64).shr(1i64)
+    return left.to(int) + right.to(int)
+}";
+    let bytes = run(source).expect("AAC integer shift ABC");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let too_wide = b"fn main() int { return (1u32).shl(32u32).to(int) }";
+    let bytes = run(too_wide).expect("AAC shift range ABC");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::ShiftOutOfRange,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_braced_record_fields_keep_their_named_slots_in_av() {
+    let source = "type Receipt {
+    value int
+    adjustment int
+}
+fn fill(value int) Receipt {
+    return Receipt { adjustment: 2, value: value }
+}
+fn main() int {
+    let item = fill(40)
+    return item.value + item.adjustment
+}";
+    let bytes = run(source.as_bytes()).expect("AAC braced record");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    for invalid in [
+        source.replace("adjustment: 2", "other: 2"),
+        source.replace("adjustment: 2, ", ""),
+        source.replace("adjustment: 2", "value: 2"),
+    ] {
+        let report = run(invalid.as_bytes()).expect_err("invalid record field mapping");
+        assert!(report.contains("ERROR bind.arguments"), "{report}");
+    }
+
+    let wrong_lane = source.replace("adjustment: 2", "adjustment: true");
+    let report = run(wrong_lane.as_bytes()).expect_err("invalid record field value");
+    assert!(report.contains("ERROR type.argument"), "{report}");
+
+    let mixed = b"type Frame {
+    status int
+    slots List<List<int>>
+    note Str
+}
+fn fill() Frame {
+    return Frame { note: \"ready\", slots: List<List<int>>.new(), status: 42 }
+}
+fn main() int {
+    let built = fill()
+    return built.status
+}";
+    let bytes = run(mixed).expect("AAC braced aggregate field lanes");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_wide_literals_lower_after_the_first_source_page() {
+    let mut source = b"//".to_vec();
+    source.resize(70_000, b'x');
+    source.extend_from_slice(b"
+fn main() int {
+    let maximum = 18446744073709551615u64
+    if maximum - 1u64 != 18446744073709551614u64 { return 0 }
+    return (40i64 + 2i64).to(int)
+}");
+    let bytes = run(&source).expect("AAC wide literals beyond the old flat buffer");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_consumed_slice_releases_the_owned_root_in_av() {
+    let source = b"fn consume(s Str) int { return s.len() }
+fn example(s Str) int {
+    let first = s.slice(0, 1).clone()
+    return consume(s.move) + first.len()
+}
+fn main() int { return example(\"01234567890123456789012345678901234567890\") }";
+    let bytes = run(source).expect("AAC scoped slice");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_list_set_checks_index_and_replaces_the_element_in_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = "fn replace(xs List<int>, index int) int {
+    xs.set(index, 42)
+    return 99
+}
+fn main() int {
+    let xs = List<int>.new()
+    xs.push(0)
+    xs.push(1)
+    xs.remove(0)
+    replace(xs, 0)
+    return xs.get(0)
+}";
+    let hir = run_core_hir_case(source.as_bytes(), "verify").expect("AAC List.set HIR");
+    assert!(hir.contains("list_set { type: unit;"), "{hir}");
+    let bound = ace_core::descriptor::bind(ace_core::aggregates_descriptor(), &hir)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent List.set type verification");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC aggregate HIR admission"),
+        "ADMITTED source-aggregates-draft\n"
+    );
+
+    let bytes = run(source.as_bytes()).expect("AAC List.set ABC");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let bad_index = source.replace("replace(xs, 0)", "replace(xs, 1)");
+    let bytes = run(bad_index.as_bytes()).expect("AAC checked List.set ABC");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::ListIndex,
+            ..
+        }
+    ));
+
+    for invalid in [
+        source.replace("xs.set(index,", "xs.set(true,"),
+        source.replace("xs.set(index, 42)", "let value = xs.set(index, 42)"),
+    ] {
+        let report = run(invalid.as_bytes()).expect_err("AAC must reject invalid List.set source");
+        assert!(report.contains("ERROR type."), "{report}");
+    }
+
+    let discard_owned = b"fn main() int {
+    let xs = List<Str>.new()
+    let item = \"owned\"
+    xs.push(item.move)
+    xs.remove(0)
+    return 42
+}";
+    let report = run(discard_owned).expect_err("discarding an owned removal must refuse");
+    assert!(report.contains("ERROR hir.unsupported"), "{report}");
+}
+
+#[test]
+fn aac1068_t16_option_match_reads_only_the_selected_payload_in_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    let source = r#"fn pick(n ?int) int {
+    is n {
+        Some(value) -> { return value }
+        None -> {}
+    }
+    return 9
+}
+fn main() int {
+    let absent ?int = None
+    return pick(Some(33)) + pick(absent)
+}"#;
+    let hir = run_core_hir_case(source.as_bytes(), "verify").expect("AAC Option HIR");
+    let bound = ace_core::descriptor::bind(ace_core::aggregates_descriptor(), &hir)
+        .unwrap_or_else(|diagnostics| panic!("{diagnostics:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent Option type verification");
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC aggregate HIR admission"),
+        "ADMITTED source-aggregates-draft\n"
+    );
+    let bytes = run(source.as_bytes()).expect("AAC Option arms");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let owned = b"fn payload() ?Str { return Some(\"\") }
+fn main() int {
+    let value = payload()
+    is value {
+        Some(text) -> { return text.len() + 42 }
+        None -> {}
+    }
+    return 0
+}";
+    let bytes = run(owned).expect("AAC owned literal Option payload");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_numeric_casts_share_a_module_with_collections_and_text() {
+    let source = b"fn main() int {
+    let word = \"hi\"
+    let xs = List<i64>.new()
+    xs.push(word.len().to(i64) + 40i64)
+    return xs.get(0).to(int)
+}";
+    let bytes = run(source).expect("AAC mixed numeric and collection ABC");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_unannotated_text_local_matches_owned_results() {
+    let source = b"fn label() Str { return \"chosen\" }
+fn main() int {
+    var expected = \"initial\"
+    expected = \"chosen\"
+    if label() == expected { return 42 }
+    return 0
+}";
+    let bytes = run(source).expect("AAC owned literal inference");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let call = b"fn measure(s str) int { return s.len() }
+fn consume(s Str) int { return s.len() }
+fn main() int {
+    let value = \"123456789012345678901\"
+    return measure(value) + consume(value.move)
+}";
+    let bytes = run(call).expect("AAC borrow then move of an inferred owned literal");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t16_move_text_consumes_the_original_slot_in_av() {
+    let source = b"fn length(s Str) int { return s.len() }
+fn main() int {
+    let text = \"four\".clone()
+    return length(text.move) + 38
+}";
+    let bytes = run(source).expect("AAC owned argument move");
+    assert!(matches!(
+        execute_owned_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let reused = std::str::from_utf8(source).unwrap().replace("+ 38", "+ text.len()");
+    let refusal = run(reused.as_bytes()).expect_err("a moved local is unavailable");
+    assert!(refusal.contains("ERROR mir.uninitialized "), "{refusal}");
+
+    let with_list = b"fn main() int {
+    let leaf = \"AAC\".clone()
+    var chunks = List<Str>.new()
+    chunks.push(leaf.move)
+    return chunks.len() + 41
+}";
+    let bytes = run(with_list).expect("AAC moves a list element into its list");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_platform_calls_bind_checked_imports_for_the_entry_in_av() {
+    use ace_av_core::contract::MIR_CLOSURES_SCHEMA;
+    use ace_av_core::mir::OwnerScope;
+    use ace_av_core::{FunctionCode, ProgramSnapshot};
+    use std::sync::Arc;
+
+    let source = b"fn unused() int { return proc_cmdline_w16(0, 32) }
+fn allocate() int { return mem_alloc(8) }
+fn main() int {
+    let region = allocate()
+    let written = mem_write_u8(region, 0, 42)
+    if written != 0 { return 1 }
+    let value = mem_read_u8(region, 0)
+    let released = mem_free(region)
+    if released != 0 { return 2 }
+    return value
+}";
+    let hir = ace_aac_syntax_conformance::run_core_hir_case(source, "verify")
+        .expect("checked platform HIR");
+    let bound = ace_core::descriptor::bind(ace_core::aggregates_descriptor(), &hir)
+        .unwrap_or_else(|errors| panic!("{errors:?}\n{hir}"));
+    ace_core::verify::verify_closures(bound).expect("independent typed HIR admission");
+    assert_eq!(
+        ace_aac_syntax_conformance::run_core_hir_case(hir.as_bytes(), "descriptor")
+            .expect("AAC platform HIR readback"),
+        "ADMITTED source-aggregates-draft\n"
+    );
+    let bad = hir.replace("effect: observable", "effect: pure");
+    let refusal = ace_aac_syntax_conformance::run_core_hir_case(bad.as_bytes(), "descriptor")
+        .expect("AAC names the corrupted host declaration");
+    assert!(refusal.starts_with("ERROR "), "{refusal}");
+
+    let compiled = run(source).expect("AAC platform ABC");
+    let decoded = ace_av_core::decode_abc(&compiled).expect("ABC with registered host imports");
+    assert_eq!(decoded.module.funcs.len(), 2);
+    assert_eq!(decoded.module.capabilities, ["platform.mem"]);
+    assert_eq!(decoded.module.host_imports.len(), 4);
+    assert!(decoded
+        .module
+        .host_imports
+        .iter()
+        .all(|import| import.capability == "platform.mem"));
+    let loaded = ace_av_core::verify_abc(
+        decoded,
+        &OwnerScope {
+            schema: MIR_CLOSURES_SCHEMA.into(),
+            module: "app.main".into(),
+        },
+    )
+    .expect("independent platform ABC verification");
+    let module = loaded.module();
+    let entry = &module.funcs[module.entry as usize].name;
+    let units = ace_av::cache::split_units(module).expect("split checked AAC closure");
+    let mut code = Vec::with_capacity(units.len());
+    for unit in units {
+        let bytes = ace_av_core::encode_abc(&unit).expect("encode checked function unit");
+        let loaded = ace_av_core::verify_abc_bytes(&bytes.to_flat(), &unit.owner)
+            .expect("admit platform function unit");
+        code.push(Arc::new(
+            FunctionCode::admit_unit(loaded, 1).expect("load platform function unit"),
+        ));
+    }
+    let program = ProgramSnapshot::link(code, entry, 1).expect("link checked platform program");
+    let mut backend = ace_av_core::platform_io::CapturePlatformIo::default();
+    let limits = Default::default();
+    let cancel = Default::default();
+    let denied = ace_av_core::av::execute_program_platform(
+        &program,
+        &limits,
+        &cancel,
+        &[],
+        None,
+        &mut backend,
+    );
+    assert!(matches!(denied, Err(error) if error.code == "host.unauthorized"));
+    let (outcome, _, summary) = ace_av_core::av::execute_program_platform(
+        &program,
+        &limits,
+        &cancel,
+        &["platform.mem".into()],
+        None,
+        &mut backend,
+    )
+    .expect("explicit memory capability authorizes the compiled program");
+    assert!(matches!(
+        outcome,
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    assert_eq!(summary.leaked_regions_cleaned, 0);
+    assert_eq!(summary.live_mapped_at_exit, 0);
+}
+
+#[test]
+fn aac1068_t17_platform_imports_obey_the_existing_family_limit() {
+    use ace_av_core::platform_io::MAX_PLATFORM_IMPORTS;
+    use ace_core::source::platform_io::PLATFORM_SOURCE_OPS;
+    use std::fmt::Write;
+
+    let compiler_operations = [
+        "clock_hi",
+        "clock_mono_ms",
+        "env_get_w16",
+        "file_close",
+        "file_delete_w16",
+        "file_flush",
+        "file_hi",
+        "file_open_w16",
+        "file_read_some",
+        "file_replace_w16",
+        "file_size",
+        "file_write_some",
+        "mem_alloc",
+        "mem_free",
+        "mem_read_u8",
+        "mem_write_u8",
+    ];
+    let push_call = |body: &mut String, index: usize, name: &str| {
+        let operation = PLATFORM_SOURCE_OPS
+            .iter()
+            .find(|operation| operation.callee == name)
+            .expect("registered platform operation");
+        let arguments = vec!["0"; operation.params.len()].join(", ");
+        writeln!(body, "    let result{index} = {name}({arguments})").unwrap();
+    };
+    assert_eq!(compiler_operations.len(), MAX_PLATFORM_IMPORTS);
+    let mut body = String::new();
+    for (index, operation) in compiler_operations.iter().enumerate() {
+        push_call(&mut body, index, operation);
+    }
+    let source = format!("fn main() int {{\n{body}    return 0\n}}");
+    let abc = run(source.as_bytes()).expect("compile at the platform family limit");
+    let decoded = ace_av_core::decode_abc(&abc).expect("wire family at its platform limit");
+    assert_eq!(decoded.module.host_imports.len(), MAX_PLATFORM_IMPORTS);
+    let owner = ace_av_core::mir::OwnerScope {
+        schema: ace_av_core::contract::MIR_CLOSURES_SCHEMA.into(),
+        module: "app.main".into(),
+    };
+    ace_av_core::verify_abc(decoded, &owner).expect("at-limit independent admission");
+
+    push_call(&mut body, MAX_PLATFORM_IMPORTS, "clock_unix_ms");
+    let source = format!("fn main() int {{\n{body}    return 0\n}}");
+    let refusal = run(source.as_bytes()).expect_err("17 imports must refuse before emission");
+    assert!(refusal.contains("ERROR resource.semantic"), "{refusal}");
+}
+
+#[test]
+fn aac1068_t17_clones_a_projected_text_field_without_moving_it_in_av() {
+    let source = "type Segment { code int; value Str }
+fn main() int {
+    let st = Segment { code: 2, value: \"AC\" }
+    let acc = \"A\"
+    let combined = acc + st.value.clone()
+    if combined == \"AAC\" && st.value.clone() == \"AC\" { return combined.len() + 39 }
+    return 1
+}";
+    let compiled = run(source.as_bytes()).expect("the clone uses the projected text field");
+    assert!(matches!(
+        execute_owned_auto_mir(&compiled),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let invalid = source.replace("st.value.clone()", "st.value.clone(1)");
+    let refusal = run(invalid.as_bytes()).expect_err("clone has no explicit arguments");
+    assert!(refusal.contains("ERROR type.argument "), "{refusal}");
+}
+
+#[test]
+fn aac1068_t17_nested_list_reads_use_checked_places_in_av() {
+    let source = "fn main() int {
+    var contents = List<int>.new()
+    contents.push(40)
+    var pages = List<List<int>>.new()
+    pages.push(contents)
+    let page = pages.get(0)
+    page.push(2)
+    return pages.get(0).get(0) + pages.get(0).get(1)
+}";
+    let compiled = run(source.as_bytes()).expect("AAC nested list ABC");
+    let decoded = ace_av_core::decode_abc(&compiled).expect("ABC with a checked list place");
+    assert!(decoded.module.funcs.iter().flat_map(|f| &f.blocks).any(|body| {
+        body.instrs.windows(2).any(|pair| matches!(
+            pair,
+            [ace_av_core::mir::MirInstr::ListPlace { dst, .. }, ace_av_core::mir::MirInstr::PlaceGet { src, .. }]
+                if dst == src
+        ))
+    }));
+    assert!(matches!(
+        execute_collections_auto_mir(&compiled),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let out_of_range = source.replace("let page = pages.get(0)", "let page = pages.get(1)");
+    let compiled = run(out_of_range.as_bytes()).expect("AAC checks the index during execution");
+    assert!(matches!(
+        execute_collections_auto_mir(&compiled),
+        ExecOutcome::Trap { kind: ace_av_core::contract::TrapKind::ListIndex, .. }
+    ));
+}
+
+#[test]
+fn aac1068_t17_fresh_text_literals_fill_owned_list_elements_in_av() {
+    let source = br#"fn main() int {
+    var pieces = List<Str>.new()
+    pieces.push("\"")
+    let first = pieces.remove(0)
+    if first != "\"" { return 1 }
+    pieces.push("old")
+    pieces.set(0, "AAC")
+    let last = pieces.remove(0)
+    if last != "AAC" { return 2 }
+    return 42
+}"#;
+    let bytes = run(source).expect("fresh literals transfer their owned values into list slots");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success { value: Value::I32(42), .. }
+    ));
+
+    let borrowed = b"fn bad(borrowed str) int {\n    var pieces = List<Str>.new()\n    pieces.push(borrowed)\n    return pieces.len()\n}\nfn main() int { return bad(\"x\") }";
+    let refusal = run(borrowed).expect_err("a borrowed variable is not a fresh literal");
+    assert!(refusal.contains("ERROR type.unresolved "), "{refusal}");
+}
+
+#[test]
+fn aac1068_t16_list_get_reuses_the_owned_list_in_av() {
+    let source = b"fn main() int {
+    var xs = List<int>.new()
+    xs.push(10)
+    xs.push(32)
+    let picked = xs.get(1)
+    return picked + xs.get(0)
+}";
+    let bytes = run(source).expect("AAC indexed list reads");
+    assert!(matches!(
+        execute_collections_auto_mir(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t17_bracket_reads_use_checked_list_indexing() {
+    let source = r#"
+fn index(trace List<int>) int {
+    trace.push(0)
+    return 1
+}
+fn main() int {
+    let xs = List<int>.new()
+    let trace = List<int>.new()
+    xs.push(0)
+    xs.push(42)
+    if xs[0] != 0 { return 1 }
+    let picked = xs[index(trace)]
+    if trace.len() != 1 { return 2 }
+    return picked
+}
+"#;
+    let abc = run(source.as_bytes()).expect("AAC bracket-read ABC");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Success {
+            value: Value::I32(42),
+            ..
+        }
+    ));
+    let bad_index = source.replace("return 1\n}", "return -1\n}");
+    let abc = run(bad_index.as_bytes()).expect("AAC checked bracket-read ABC");
+    assert!(matches!(
+        execute_in_wire_family(&abc),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::ListIndex,
+            ..
+        }
+    ));
+    let wrong_lane = source.replace("xs[index(trace)]", "xs[true]");
+    let report = run(wrong_lane.as_bytes()).expect_err("an index must be i32");
+    assert!(report.contains("ERROR type.argument "), "{report}");
+}
+
+#[test]
+fn aac1068_t17_bitwise_operators_execute_in_av() {
+    let combinations = b"fn main() int { return ((40 | 2) & 63) ^ 6 }";
+    let unsigned = b"fn wide(a u32, b u32) u32 { return a | b }\nfn main() int {\n    if wide(40u32, 2u32) == 42u32 { return 42 }\n    return 0\n}";
+    let owned = b"fn main() int {\n    let text = \"AAC\".clone()\n    return 40 | text.len()\n}";
+    for (source, expected) in [(&combinations[..], 44), (&unsigned[..], 42), (&owned[..], 43)] {
+        let bytes = run(source).expect("AAC bitwise MIR");
+        assert!(matches!(
+            execute_in_wire_family(&bytes),
+            ExecOutcome::Success { value: Value::I32(value), .. } if value == expected
+        ));
+    }
+}
+
+#[test]
+fn aac1068_t17_bitwise_hir_uses_the_numeric_operand_contract() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+
+    for (source, expected) in [
+        ("fn main() int { return 40 | 2 }", "ADMITTED source-numeric-draft\n"),
+        ("fn main() int {\n    let text = \"AAC\".to(Str)\n    return 40 | text.len()\n}", "ADMITTED source-aggregates-draft\n"),
+    ] {
+        let hir = run_core_hir_case(source.as_bytes(), "verify").expect("AAC bitwise HIR");
+        assert!(hir.contains("op: or_i32;"), "{hir}");
+        assert_eq!(run_core_hir_case(hir.as_bytes(), "descriptor").unwrap(), expected, "{hir}");
+    }
+}
+
+#[test]
+fn aac1068_t16_char_and_view_conversions_materialize_owned_text_in_av() {
+    let source = r#"fn own(s str) Str { return s.to(Str) }
+
+fn main() int {
+    let scalar = char.from_codepoint(128578).to(Str)
+    let copied = own("hello")
+    if scalar == "🙂" && copied == "hello" {
+        return 1
+    }
+    return 0
+}"#;
+    let bytes = run(source.as_bytes()).expect("AAC conversion MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(1),
+            ..
+        }
+    ));
+    let no_literal = b"fn main() Str { return char.from_codepoint(128578).to(Str) }";
+    let bytes = run(no_literal).expect("AAC conversion without a text literal");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::Str(_),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_invalid_codepoint_traps_in_av() {
+    let source = b"fn main() char { return char.from_codepoint(55296) }";
+    let bytes = run(source).expect("AAC codepoint MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Trap {
+            kind: ace_av_core::contract::TrapKind::CharInvalid,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_text_conversions_round_trip_checked_hir() {
+    use ace_aac_syntax_conformance::{run_core_hir_case, run_type_case};
+
+    let source = b"fn own(s str) Str { return s.to(Str) }\nfn codepoint() Str { return char.from_codepoint(128578).to(Str) }";
+    let hir = run_core_hir_case(source, "verify").expect("AAC conversion HIR");
+    for op in ["text_to_owned", "char_from_codepoint", "text_from_char"] {
+        assert!(hir.contains(op), "{hir}");
+    }
+    let checked = run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC descriptor");
+    assert_eq!(checked, "ADMITTED text-record-i32-draft\n", "{hir}");
+
+    let bad = b"fn invalid(value bool) Str { return value.to(Str) }";
+    let report = run_type_case(bad, None).expect("AAC type report");
+    assert!(report.starts_with("ERROR type.operator "), "{report}");
+}
+
+#[test]
+fn aac1068_t16_char_tables_keep_record_type_references_in_av() {
+    let source = b"type Pair { number int }
+fn main() int {
+    let p = Pair(number: 7)
+    let c = char.from_codepoint(65)
+    return p.number + c.to_codepoint()
+}";
+    let bytes = run(source).expect("AAC record and char MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(72),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_source_escapes_preserve_bytes_in_hir_and_av() {
+    use ace_aac_syntax_conformance::run_core_hir_case;
+    use ace_core::atom_text::{tokenize, Tok};
+
+    let source = br#"fn main() int {
+    let s = "\r\0\u{1F642}\u{22}\u{5C}"
+    return (s.char_at(0).to_codepoint() + s.char_at(1).to_codepoint()) * 1000000 + s.char_at(2).to_codepoint()
+}"#;
+    let hir_source = br#"fn sample() str { return "\r\0\u{1F642}\u{22}\u{5C}" }"#;
+    let hir = run_core_hir_case(hir_source, "verify").expect("AAC literal HIR");
+    let literal_bytes = "\r\0🙂\"\\".as_bytes();
+    assert!(tokenize(&hir)
+        .expect("Rust Atom tokenizer")
+        .iter()
+        .any(|item| matches!(&item.tok, Tok::Str(value) if value.as_bytes() == literal_bytes)));
+    assert_eq!(
+        run_core_hir_case(hir.as_bytes(), "descriptor").expect("AAC HIR consumer"),
+        "ADMITTED text-record-i32-draft\n"
+    );
+    let bytes = run(source).expect("AAC literal MIR");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(13_128_578),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn aac1068_t16_invalid_source_escapes_refuse_before_abc() {
+    use ace_aac_syntax_conformance::run_base_mir_control;
+
+    for source in [
+        br#"fn main() int { return "\u{}".len() }"#.as_slice(),
+        br#"fn main() int { return "\u{D800}".len() }"#.as_slice(),
+        br#"fn main() int { return "\u{110000}".len() }"#.as_slice(),
+        br#"fn main() int { return "\z".len() }"#.as_slice(),
+    ] {
+        let (report, abc) = run_base_mir_control(source, "mir").expect("AAC diagnostic");
+        assert!(report.starts_with("ERROR hir.unsupported "), "{report}");
+        assert!(abc.is_none());
+    }
+}
+
+#[test]
+fn aac1068_t16_owned_char_at_and_len_bytes_use_temporary_views() {
+    let source = r#"fn main() int {
+    let s Str = "é"
+    let cp = s.char_at(0).to_codepoint()
+    return cp + s.len_bytes()
+}"#;
+    let bytes = run(source.as_bytes()).expect("AAC owned text reads");
+    assert!(matches!(
+        execute_in_wire_family(&bytes),
+        ExecOutcome::Success {
+            value: Value::I32(235),
+            ..
+        }
+    ));
 }

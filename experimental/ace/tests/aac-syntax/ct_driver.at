@@ -7,7 +7,7 @@ use std.file.write_bytes
 use std.file.write_text
 use std.time.mono_ms
 
-fn run(deadline i64, abc List<int>) Str {
+fn run(deadline i64, abc List<List<int>>) Str {
     let result = invoke_ct(get("AAC1055_BRIDGE"), get("AAC1055_REQUEST"), get("AAC1055_RESPONSE"), abc, get("AAC1055_SOURCE_PIN"), get("AAC1055_GRAMMAR_PIN"), get("AAC1055_SDK_PIN"), get("AAC1055_PASS_PIN"), get("AAC1055_DEP_PIN"), get("AAC1055_CT_RESULT"), deadline)
     let status = result.status
     let frame = result.frame

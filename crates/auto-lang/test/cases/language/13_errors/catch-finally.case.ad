@@ -1,0 +1,818 @@
+# Language errors and control flow
+
+Ordinary Auto sources through the shared AV language entry. The VM checks retain their original oracles and conditions.
+
+## Case: 010-finally-return-order
+id: "av.parity.1087.finally-return-order"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Trace { n int }
+fn inner(mut t Trace) int {
+ try { return 19 } finally { t.n = t.n * 10 + 1 }
+}
+fn main() int {
+ var t = Trace(0)
+ let a = inner(t.mut)
+ try { if a != 19 { return 0 } } finally { t.n = t.n * 10 + 2 }
+ if t.n == 12 { return 42 }; return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 020-uncaught-keeps-message
+id: "av.parity.1087.uncaught-keeps-message"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn inner() int { fail("parity-error-xyz") }
+fn main() int { return inner() }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message-contains: "parity-error-xyz"
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+## Case: 030-legacy-16-option-result-009-propagate-ok
+id: "legacy.16_option_result.009_propagate_ok"
+entry-mode: "program"
+
+### Auto
+path: "propagate_ok.at"
+```auto
+let x = Ok(100)
+let y = x.?
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+100
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 100
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:100
+```
+
+## Case: 040-legacy-16-option-result-010-propagate-err
+id: "legacy.16_option_result.010_propagate_err"
+entry-mode: "program"
+
+### Auto
+path: "propagate_err.at"
+```auto
+let x = Err("error")
+let y = x.?
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+4000000
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message-contains: "error"
+
+## Case: 050-legacy-16-option-result-011-coalesce-some
+id: "legacy.16_option_result.011_coalesce_some"
+entry-mode: "program"
+
+### Auto
+path: "coalesce_some.at"
+```auto
+let x = Some(42)
+let y = x ?? 0
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+42
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 060-legacy-16-option-result-012-coalesce-none
+id: "legacy.16_option_result.012_coalesce_none"
+entry-mode: "program"
+
+### Auto
+path: "coalesce_none.at"
+```auto
+let x = None
+let y = x ?? 99
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+99
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 99
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:99
+```
+
+## Case: 070-legacy-16-option-result-020-result-propagate
+id: "legacy.16_option_result.020_result_propagate"
+entry-mode: "program"
+
+### Auto
+path: "result_propagate.at"
+```auto
+fn try_parse(s str) !int {
+    if s == "" {
+        return Err("empty string")
+    }
+    Ok(42)
+}
+
+fn chain() !int {
+    let a = try_parse("hello").?
+    let b = try_parse("").?
+    Ok(a + b)
+}
+
+let result = chain()
+is result {
+    Ok(n) -> print(n)
+    Err(e) -> print("propagated error")
+}
+```
+
+### VM result
+#ignore
+check-id: "vm-stdout"
+
+```text
+propagated error
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+channel: "unit"
+
+#### stdout
+
+```text
+propagated error
+```
+
+## Case: 080-catch-callee-fail
+id: "av.parity.1087.catch-callee-fail"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn inner() int { fail("boom") }
+fn main() int {
+ try { return inner() } catch e { if e == "boom" { return 42 }; return 1 }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 090-catch-index-error
+id: "av.parity.1087.catch-index-error"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+ let xs = [1]
+ try { return xs[9] } catch e { return 42 }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 100-closure
+id: "av.parity.1087.closure"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    let boom = (n int) => { if n == 1 { fail("closure") }; return n }
+    try { return boom(1) } catch e { if e == "closure" { return 42 }; return 0 }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 110-nested-finally
+id: "av.parity.1087.nested-finally"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int { fail("leaf") }
+fn middle() int {
+    try { return leaf() } finally { print("middle") }
+}
+fn main() int {
+    try { return middle() } catch e { print(e); return 42 } finally { print("outer") }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+middle
+leaf
+outer
+```
+
+## Case: 120-override
+id: "av.parity.1087.override"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int { fail("original") }
+fn replacement() void { fail("replacement") }
+fn middle() int { try { return leaf() } finally { replacement() } }
+fn main() int {
+    try { return middle() } catch e { if e == "replacement" { return 42 }; return 0 }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 130-rethrow
+id: "av.parity.1087.rethrow"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int { fail("origin") }
+fn main() int {
+    try { return leaf() } catch e { rethrow() }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message-contains: "origin"
+
+## Case: 140-list-index-callee
+id: "av.parity.1087.list-index-callee"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int { let xs = [1]; return xs[-1] }
+fn main() int {
+    try { return leaf() } catch e { if e == "IndexError: index -1 out of range" { return 42 }; return 0 }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 150-module
+id: "av.parity.1087.module"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+use lib.fail_there
+fn main() int {
+    try { return fail_there() } catch e { if e == "imported" { return 42 }; return 0 }
+}
+```
+
+#### lib.at
+
+```auto
+pub fn fail_there() int { fail("imported") }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+## Case: 160-module-rethrow
+id: "av.parity.1087.module-rethrow"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+use lib.fail_there
+fn main() int {
+    try { return fail_there() } catch e { rethrow() }
+}
+```
+
+#### lib.at
+
+```auto
+pub fn fail_there() int { fail("imported") }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message-contains: "imported"
+
+## Case: 170-local-borrow-unwind
+id: "av.parity.1087.local-borrow-unwind"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int { fail("leaf") }
+fn main() int {
+    var text = "before".clone()
+    try {
+        let held = text.view
+        let n = leaf()
+        return n + held.len()
+    } catch e { text = "after".clone() }
+    return 37 + text.len()
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 180-null-through-call
+id: "av.parity.1087.null-through-call"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.as"
+syntax: "auto-script"
+
+```auto
+fn leaf() int { return null + 1 }
+fn main() int {
+    try { return leaf() } catch e {
+        if e == "TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'" { return 42 }
+        return 0
+    }
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+## Case: 190-lazy-defaults
+id: "av.parity.1087.lazy-defaults"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn never() int { fail("an unused default was evaluated") }
+fn main() int {
+    let left = Some(40)
+    let right = Some(2)
+    let absent ?int = None
+    let n = left.?(never())
+    let m = right ?? never()
+    return n + m + absent.?(0)
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+## Case: 200-legacy-16-option-result-007-propagate-some
+id: "legacy.16_option_result.007_propagate_some"
+entry-mode: "program"
+
+### Auto
+path: "propagate_some.at"
+```auto
+let x = Some(42)
+let y = x.?
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+42
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.propagate-incompatible"
+
+### Notes
+
+Named AV and VM difference in PLAN-1087. The AV source is unchanged; Option propagation requires an Option return type for Some.
+
+## Case: 210-legacy-16-option-result-008-propagate-none
+id: "legacy.16_option_result.008_propagate_none"
+entry-mode: "program"
+
+### Auto
+path: "propagate_none.at"
+```auto
+let x = None
+let y = x.?
+y
+```
+
+### VM result
+#ignore
+check-id: "vm-result"
+final-newline: false
+
+```text
+-1
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.propagate-incompatible"
+
+### Notes
+
+Named AV and VM difference in PLAN-1087. The AV source is unchanged; Option propagation requires an Option return type for None.
+
+## Case: 220-local-origin-rethrow
+id: "av.parity.1087.local-origin-rethrow"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn leaf() int {
+    try { fail("original error") } catch { rethrow() }
+    return 0
+}
+fn main() int { try { return leaf() } catch { rethrow() } }
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "lang.error"
+message: "original error"
+
+## Case: 230-iterator-finally-and-catch
+id: "av.parity.1087.iterator-finally-and-catch"
+tags: ["av-language-parity", "plan-1087"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn boom() int { fail("iteration error") }
+fn main() int {
+    var n = 0
+    try {
+        let xs = [1,2]
+        for i in xs {
+            try { n = n + boom() } finally { n = n + i }
+        }
+    } catch e {
+        if e == "iteration error" { return 41 + n }
+    }
+    return 0
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```

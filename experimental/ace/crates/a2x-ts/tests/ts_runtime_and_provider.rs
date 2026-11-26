@@ -1266,3 +1266,109 @@ fn tsrt_03_fileset_manifest_accepts_real_rejects_tamper() {
         .verify_call("text.byte_length", 1, &[ParamDirection::View], &rt_hash)
         .is_ok());
 }
+
+/// PLAN-111（023 A2Vue 真语料）：模型里的**记录字段**在 view 里被比较/读取后
+/// 必须仍然存活——view 只借用模型，不能把记录的 Str 在收尾释放掉。
+/// 这条路径在 023 上先后暴露为 double free 与 use-after-free（`me == nil`）。
+#[test]
+fn checked_widget_record_field_nil_test_keeps_the_borrowed_record() {
+    use ace_a2x_core::SemanticView;
+    use ace_a2x_ts::seed::{decode_coll_seed, encode_coll_seed, render_coll_seed_helpers};
+    use ace_a2x_ts::{emit_widget_function_body_fragment, ts_fn_name, FragmentProgramContext};
+    use ace_core::source::age_h0::LegacyWidgetAlias;
+    use ace_core::source::age_package::compile_age_package_widget_runtime;
+    use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+    let source = r#"
+type User {
+    id int
+    username Str
+}
+
+widget App {
+    msg { SetName(str) }
+    model {
+        var me User = User { id: 1, username: "sarah" }
+    }
+    view {
+        col {
+            if .me == nil {
+                text "none" {}
+            } else {
+                text .me.username {}
+            }
+        }
+    }
+    on {
+        .SetName(name str) -> {
+            .me.username = name
+        }
+    }
+}
+"#;
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            provider: None,
+            source: source.into(),
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("check the record-field widget");
+    let view = SemanticView::from_checked_age_package(&compiled.checked).unwrap();
+    let runtime = &compiled.widget_runtime[0];
+    let context = FragmentProgramContext::from_view(&view);
+    let seed = decode_coll_seed(&encode_coll_seed(&view).unwrap()).unwrap();
+    let mut script = ace_a2x_ts::script_widget_runtime_body();
+    script.push_str(&render_coll_seed_helpers(&seed, false));
+    script.push_str("\nimport assert from 'node:assert/strict';\n");
+    for (export, original) in [
+        ("initial", runtime.initialize.as_deref().unwrap()),
+        ("render", runtime.view.as_str()),
+    ] {
+        let symbol = compiled
+            .symbol_of_in("app::main", original)
+            .unwrap_or_else(|| original.to_owned());
+        let function = view
+            .functions()
+            .iter()
+            .find(|function| function.source_name == symbol)
+            .unwrap();
+        let body = emit_widget_function_body_fragment(&view, function, &context).unwrap();
+        let params = body
+            .locals
+            .iter()
+            .filter(|local| local.role == "param")
+            .map(|local| local.emitted_name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        script.push_str(&format!(
+            "function {}({params}) {{\n{}\n}}\nconst {export} = {};\n",
+            ts_fn_name(&symbol),
+            body.text.join("\n"),
+            ts_fn_name(&symbol),
+        ));
+    }
+    script.push_str(
+        r#"
+let model = initial();
+assert.ok(model.me, 'model keeps the record');
+a2x_widget_begin_frame();
+const cells = render(model).items.map(a2x_str_utf8);
+assert.ok(cells.includes('sarah'), 'view renders the record member');
+assert.equal(a2x_str_utf8(model.me.username), 'sarah', 'view must only borrow the model record');
+a2x_widget_keep_models([model]);
+assert.equal(a2x_rt_snapshot().double_free_count, 0);
+"#,
+    );
+    let dir = scratch_dir("widget-record-nil");
+    let entry = dir.join("record_nil.mjs");
+    std::fs::write(&entry, &script).unwrap();
+    let output = Command::new(find_node()).arg(&entry).output().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}

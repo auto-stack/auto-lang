@@ -1,3 +1,9 @@
+use app.paged.paged_get
+use app.paged.paged_new
+use app.paged.paged_truncate
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.decl_category
 use app.binding.decl_name
@@ -24,44 +30,44 @@ pub fn global_type_error() int { return -42 }
 pub fn global_layout_stride() int { return 4 }
 pub fn global_access_stride() int { return 4 }
 
-fn is_global(declarations List<int>, row int) bool {
+fn is_global(declarations List<List<int>>, row int) bool {
     let category = decl_category(declarations, row)
     return category == constant_decl() || category == global_var_decl()
 }
 
-fn global_write(pg List<int>, ast List<int>, row int) bool {
+fn global_write(pg List<int>, ast List<List<int>>, row int) bool {
     return kind(pg, ast, parent(ast, row)) == "assign-stmt" && role(pg, ast, row) == "name"
 }
 
-fn is_function(declarations List<int>, row int) bool {
+fn is_function(declarations List<List<int>>, row int) bool {
     let category = decl_category(declarations, row)
     return category == function_decl() || category == method_decl()
 }
 
-fn collect_edges(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, edges List<int>, fuel List<int>, deadline i64) int {
-    var owners = List<int>.new()
+fn collect_edges(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, edges List<List<int>>, fuel List<int>, deadline i64) int {
+    var owners = paged_new()
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return row }
         let outer = parent(ast, row)
         var owner = -1
-        if (outer >= 0) { owner = owners.get(outer) }
+        if (outer >= 0) { owner = paged_get(owners, outer) }
         if (is_global(declarations, row) || is_function(declarations, row)) { owner = row }
-        owners.push(owner)
+        paged_push(owners, owner)
         if (owner >= 0) {
-            let target = uses.get(row)
+            let target = paged_get(uses, row)
             if (target >= 0 && is_global(declarations, target)) {
                 let writer = global_write(pg, ast, row)
                 if (!writer) {
-                    edges.push(owner)
-                    edges.push(target)
+                    paged_push(edges, owner)
+                    paged_push(edges, target)
                 }
             }
             if (kind(pg, ast, row) == "call") {
                 let function = resolved_function(pg, ast, links, declarations, uses, row)
                 if (function >= 0 && is_function(declarations, function)) {
-                    edges.push(owner)
-                    edges.push(function)
+                    paged_push(edges, owner)
+                    paged_push(edges, function)
                 }
             }
         }
@@ -70,34 +76,35 @@ fn collect_edges(pg List<int>, ast List<int>, links List<int>, declarations List
     return -1
 }
 
-fn expand_edges(start int, declarations List<int>, edges List<int>, seen List<int>, deps List<int>, waits List<int>, fuel List<int>, deadline i64) bool {
-    var follow = List<int>.new()
-    follow.push(start)
-    seen.set(start, start)
+fn expand_edges(start int, declarations List<List<int>>, edges List<List<int>>, seen List<List<int>>, deps List<List<int>>, waits List<List<int>>, fuel List<int>, deadline i64) bool {
+    var follow = paged_new()
+    paged_push(follow, start)
+    paged_set(seen, start, start)
     var recorded_self = false
-    for (follow.len() > 0) {
-        let current = follow.remove(follow.len() - 1)
+    for (paged_len(follow) > 0) {
+        let current = paged_get(follow, paged_len(follow) - 1)
+        paged_truncate(follow, paged_len(follow) - 1)
         var at = 0
-        for (at < edges.len()) {
+        for (at < paged_len(edges)) {
             if (!take_step(fuel, deadline)) { return false }
-            if (edges.get(at) == current) {
-                let target = edges.get(at + 1)
+            if (paged_get(edges, at) == current) {
+                let target = paged_get(edges, at + 1)
                 if (target == start) {
                     if (!recorded_self) {
-                        deps.push(start)
-                        deps.push(start)
-                        waits.set(start, waits.get(start) + 1)
+                        paged_push(deps, start)
+                        paged_push(deps, start)
+                        paged_set(waits, start, paged_get(waits, start) + 1)
                         recorded_self = true
                     }
                 } else {
-                    if (seen.get(target) != start) {
-                        seen.set(target, start)
+                    if (paged_get(seen, target) != start) {
+                        paged_set(seen, target, start)
                         if (is_global(declarations, target)) {
-                            deps.push(start)
-                            deps.push(target)
-                            waits.set(start, waits.get(start) + 1)
+                            paged_push(deps, start)
+                            paged_push(deps, target)
+                            paged_set(waits, start, paged_get(waits, start) + 1)
                         } else {
-                            follow.push(target)
+                            paged_push(follow, target)
                         }
                     }
                 }
@@ -119,7 +126,7 @@ fn before(a Str, b Str) bool {
     return a.len() < b.len()
 }
 
-pub fn global_symbol(ast List<int>, src List<int>, modules List<int>, declarations List<int>, row int) Str {
+pub fn global_symbol(ast List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, row int) Str {
     var parts = split(module_name_at(modules, source_id(ast, row)), ".")
     let package = parts.remove(0)
     let module_name = parts.remove(0)
@@ -127,129 +134,129 @@ pub fn global_symbol(ast List<int>, src List<int>, modules List<int>, declaratio
     return "g" + from_int(package.len()) + "_" + package + "m" + from_int(module_name.len()) + "_" + module_name + "_" + name
 }
 
-fn add_global(ast List<int>, src List<int>, modules List<int>, declarations List<int>, globals List<int>, row int, fuel List<int>, deadline i64) bool {
+fn add_global(ast List<List<int>>, src List<List<int>>, modules List<List<int>>, declarations List<List<int>>, globals List<List<int>>, row int, fuel List<int>, deadline i64) bool {
     let name = global_symbol(ast, src, modules, declarations, row)
-    var position = globals.len()
-    globals.push(row)
+    var position = paged_len(globals)
+    paged_push(globals, row)
     for (position > 0) {
         if (!take_step(fuel, deadline)) { return false }
-        let above = globals.get(position - 1)
+        let above = paged_get(globals, position - 1)
         if (!before(name.clone(), global_symbol(ast, src, modules, declarations, above))) { break }
-        globals.set(position, above)
+        paged_set(globals, position, above)
         position = position - 1
     }
-    globals.set(position, row)
+    paged_set(globals, position, row)
     return true
 }
 
-pub fn initialize_order(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, module_count int, declarations List<int>, uses List<int>, result List<int>, errors List<int>, fuel List<int>, deadline i64) int {
-    var edges = List<int>.new()
+pub fn initialize_order(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, module_count int, declarations List<List<int>>, uses List<List<int>>, result List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var edges = paged_new()
     let stopped = collect_edges(pg, ast, links, declarations, uses, edges, fuel, deadline)
     if (stopped >= 0) {
         errors.push(stopped)
         return bind_budget()
     }
-    var globals = List<int>.new()
-    var waits = List<int>.new()
-    var seen = List<int>.new()
+    var globals = paged_new()
+    var waits = paged_new()
+    var seen = paged_new()
     var row = 0
     for (row < row_count(ast)) {
-        waits.push(0)
-        seen.push(-1)
+        paged_push(waits, 0)
+        paged_push(seen, -1)
         if (is_global(declarations, row) && !add_global(ast, src, modules, declarations, globals, row, fuel, deadline)) {
             errors.push(row)
             return bind_budget()
         }
         row = row + 1
     }
-    var deps = List<int>.new()
+    var deps = paged_new()
     var index = 0
-    for (index < globals.len()) {
-        let start = globals.get(index)
+    for (index < paged_len(globals)) {
+        let start = paged_get(globals, index)
         if (!expand_edges(start, declarations, edges, seen, deps, waits, fuel, deadline)) {
             errors.push(start)
             return bind_budget()
         }
         index = index + 1
     }
-    var ordered = List<int>.new()
-    for (ordered.len() < globals.len()) {
-        let batch = ordered.len()
+    var ordered = paged_new()
+    for (paged_len(ordered) < paged_len(globals)) {
+        let batch = paged_len(ordered)
         index = 0
-        for (index < globals.len()) {
-            let global = globals.get(index)
+        for (index < paged_len(globals)) {
+            let global = paged_get(globals, index)
             if (!take_step(fuel, deadline)) {
                 errors.push(global)
                 return bind_budget()
             }
-            if (waits.get(global) == 0) {
-                ordered.push(global)
-                waits.set(global, -1)
+            if (paged_get(waits, global) == 0) {
+                paged_push(ordered, global)
+                paged_set(waits, global, -1)
             }
             index = index + 1
         }
-        if (batch == ordered.len()) {
+        if (batch == paged_len(ordered)) {
             for (index > 0) {
                 index = index - 1
-                let global = globals.get(index)
-                if (waits.get(global) > 0) { errors.push(global) }
+                let global = paged_get(globals, index)
+                if (paged_get(waits, global) > 0) { errors.push(global) }
             }
             return initializer_cycle()
         }
         index = batch
-        for (index < ordered.len()) {
-            let initialized = ordered.get(index)
+        for (index < paged_len(ordered)) {
+            let initialized = paged_get(ordered, index)
             var edge_index = 0
-            for (edge_index < deps.len()) {
+            for (edge_index < paged_len(deps)) {
                 if (!take_step(fuel, deadline)) {
                     errors.push(initialized)
                     return bind_budget()
                 }
-                if (deps.get(edge_index + 1) == initialized) {
-                    let dependent = deps.get(edge_index)
-                    waits.set(dependent, waits.get(dependent) - 1)
+                if (paged_get(deps, edge_index + 1) == initialized) {
+                    let dependent = paged_get(deps, edge_index)
+                    paged_set(waits, dependent, paged_get(waits, dependent) - 1)
                 }
                 edge_index = edge_index + 2
             }
             index = index + 1
         }
     }
-    var ranks = List<int>.new()
+    var ranks = paged_new()
     index = 0
     for (index < module_count) {
-        ranks.push(-1)
+        paged_push(ranks, -1)
         index = index + 1
     }
     index = 0
-    for (index < ordered.len()) {
-        ranks.set(source_id(ast, ordered.get(index)), index)
+    for (index < paged_len(ordered)) {
+        paged_set(ranks, source_id(ast, paged_get(ordered, index)), index)
         index = index + 1
     }
     var edge_index = 0
-    for (edge_index < deps.len()) {
-        let dependent = deps.get(edge_index)
+    for (edge_index < paged_len(deps)) {
+        let dependent = paged_get(deps, edge_index)
         if (!take_step(fuel, deadline)) {
             errors.push(dependent)
             return bind_budget()
         }
-        if (ranks.get(source_id(ast, dependent)) < ranks.get(source_id(ast, deps.get(edge_index + 1)))) {
+        if (paged_get(ranks, source_id(ast, dependent)) < paged_get(ranks, source_id(ast, paged_get(deps, edge_index + 1)))) {
             errors.push(dependent)
             return initializer_module_order()
         }
         edge_index = edge_index + 2
     }
     index = 0
-    for (index < ordered.len()) {
-        let active_module = source_id(ast, ordered.get(index))
-        if (ranks.get(active_module) == index) {
+    for (index < paged_len(ordered)) {
+        let active_module = source_id(ast, paged_get(ordered, index))
+        if (paged_get(ranks, active_module) == index) {
             var j = 0
             for (j <= index) {
-                let global = ordered.get(j)
+                let global = paged_get(ordered, j)
                 if (!take_step(fuel, deadline)) {
                     errors.push(global)
                     return bind_budget()
                 }
-                if (source_id(ast, global) == active_module) { result.push(global) }
+                if (source_id(ast, global) == active_module) { paged_push(result, global) }
                 j = j + 1
             }
         }
@@ -261,29 +268,29 @@ pub fn initialize_order(pg List<int>, ast List<int>, links List<int>, src List<i
 // Layout rows contain the declaration, type, mutability, and typed source
 // initializer, in the verified initialization order. Access rows bind an
 // exact source use to its target and enclosing declaration.
-pub fn collect_global_facts(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, facts List<int>, order List<int>, layouts List<int>, accesses List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn collect_global_facts(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, order List<List<int>>, layouts List<List<int>>, accesses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var index = 0
-    for (index < order.len()) {
-        let global = order.get(index)
+    for (index < paged_len(order)) {
+        let global = paged_get(order, index)
         if (!take_step(fuel, deadline)) {
             errors.push(global)
             return bind_budget()
         }
         let initial = child_with_role(pg, ast, links, global, "value")
-        let ty = facts.get(global)
-        if (initial < 0 || ty == 0 || facts.get(initial) != ty) {
+        let ty = paged_get(facts, global)
+        if (initial < 0 || ty == 0 || paged_get(facts, initial) != ty) {
             errors.push(global)
             return global_type_error()
         }
         var mutable_value = 0
         if (decl_category(declarations, global) == global_var_decl()) { mutable_value = 1 }
-        layouts.push(global)
-        layouts.push(ty)
-        layouts.push(mutable_value)
-        layouts.push(initial)
+        paged_push(layouts, global)
+        paged_push(layouts, ty)
+        paged_push(layouts, mutable_value)
+        paged_push(layouts, initial)
         index = index + 1
     }
-    var owners = List<int>.new()
+    var owners = paged_new()
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) {
@@ -292,22 +299,22 @@ pub fn collect_global_facts(pg List<int>, ast List<int>, links List<int>, declar
         }
         let parent_row = parent(ast, row)
         var owner = -1
-        if (parent_row >= 0) { owner = owners.get(parent_row) }
+        if (parent_row >= 0) { owner = paged_get(owners, parent_row) }
         if (is_global(declarations, row) || is_function(declarations, row)) { owner = row }
-        owners.push(owner)
-        let target = uses.get(row)
+        paged_push(owners, owner)
+        let target = paged_get(uses, row)
         if (target >= 0 && is_global(declarations, target)) {
             let writer = global_write(pg, ast, row)
             var mode = 0
             if (writer) { mode = 1 }
-            if (owner < 0 || facts.get(target) == 0 || facts.get(row) != facts.get(target)) {
+            if (owner < 0 || paged_get(facts, target) == 0 || paged_get(facts, row) != paged_get(facts, target)) {
                 errors.push(row)
                 return global_type_error()
             }
-            accesses.push(owner)
-            accesses.push(target)
-            accesses.push(row)
-            accesses.push(mode)
+            paged_push(accesses, owner)
+            paged_push(accesses, target)
+            paged_push(accesses, row)
+            paged_push(accesses, mode)
         }
         row = row + 1
     }

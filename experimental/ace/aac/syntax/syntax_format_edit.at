@@ -1,3 +1,8 @@
+use app.paged.paged_new
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.paged.paged_set
 use app.syntax_fstr.normalize_format_window
 use app.syntax_fstr.format_resource
 use app.syntax_fstr.raw_offset
@@ -10,52 +15,63 @@ use app.syntax_lexer.tok_end
 use app.syntax_lexer.tok_error
 use app.syntax_lexer.tok_trivia
 
-fn copy_bytes(src List<int>, lo int, hi int, out List<int>) int {
+
+/// Paged-source variant of copy_bytes for the normalized window buffer.
+fn paged_copy_bytes(src List<List<int>>, lo int, hi int, out List<List<int>>) int {
+    var i = lo
+    for (i < hi) {
+        paged_push(out, paged_get(src, i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn copy_bytes(src List<List<int>>, lo int, hi int, out List<List<int>>) int {
     var at = lo
     for (at < hi) {
-        out.push(src.get(at))
+        paged_push(out, paged_get(src, at))
         at = at + 1
     }
     return 0
 }
 
-fn append_span(out List<int>, vlo int, vhi int, rlo int, rhi int) int {
-    out.push(vlo)
-    out.push(vhi)
-    out.push(rlo)
-    out.push(rhi)
+fn append_span(out List<List<int>>, vlo int, vhi int, rlo int, rhi int) int {
+    paged_push(out, vlo)
+    paged_push(out, vhi)
+    paged_push(out, rlo)
+    paged_push(out, rhi)
     return 0
 }
 
-fn raw_position(mapping List<int>, offset int) int {
-    if (mapping.len() == 0) { return offset }
+fn raw_position(mapping List<List<int>>, offset int) int {
+    if (paged_len(mapping) == 0) { return offset }
     return raw_offset(mapping, offset)
 }
 
-fn virtual_boundary(mapping List<int>, offset int) int {
-    if (mapping.len() == 0) { return offset }
+fn virtual_boundary(mapping List<List<int>>, offset int) int {
+    if (paged_len(mapping) == 0) { return offset }
     var at = 0
-    for (at < mapping.len()) {
-        let raw_start = mapping.get(at + 2)
-        let raw_end = mapping.get(at + 3)
-        if (offset == raw_start) { return mapping.get(at) }
+    for (at < paged_len(mapping)) {
+        let raw_start = paged_get(mapping, at + 2)
+        let raw_end = paged_get(mapping, at + 3)
+        if (offset == raw_start) { return paged_get(mapping, at) }
         if (offset > raw_start && offset < raw_end) {
-            let start = mapping.get(at)
-            if (raw_end - raw_start == mapping.get(at + 1) - start) {
+            let start = paged_get(mapping, at)
+            if (raw_end - raw_start == paged_get(mapping, at + 1) - start) {
                 return start + offset - raw_start
             }
             return -1
         }
-        if (offset == raw_end) { return mapping.get(at + 1) }
+        if (offset == raw_end) { return paged_get(mapping, at + 1) }
         at = at + 4
     }
     return -1
 }
 
-fn outside_formats(marks List<int>, offset int) bool {
+fn outside_formats(marks List<List<int>>, offset int) bool {
     var at = 0
-    for (at < marks.len()) {
-        if (marks.get(at + 2) < offset && offset < marks.get(at + 3)) { return false }
+    for (at < paged_len(marks)) {
+        if (paged_get(marks, at + 2) < offset && offset < paged_get(marks, at + 3)) { return false }
         at = at + 4
     }
     return true
@@ -63,8 +79,8 @@ fn outside_formats(marks List<int>, offset int) bool {
 
 // A newline boundary inside an ordinary string or block comment cannot
 // seed the format scanner. Whitespace token grouping may cross this point.
-fn neutral_boundary(raw List<int>, toks List<int>, map List<int>, marks List<int>, offset int) bool {
-    if (offset == 0 || offset == raw.len()) { return true }
+fn neutral_boundary(raw List<List<int>>, toks List<List<int>>, map List<List<int>>, marks List<List<int>>, offset int) bool {
+    if (offset == 0 || offset == paged_len(raw)) { return true }
     if (!outside_formats(marks, offset)) { return false }
     var lo = 0
     var hi = tok_count(toks)
@@ -76,19 +92,19 @@ fn neutral_boundary(raw List<int>, toks List<int>, map List<int>, marks List<int
     let start = raw_position(map, tok_start(toks, lo))
     if (start >= offset) { return true }
     if (!tok_trivia(toks, lo) || tok_error(toks, lo)) { return false }
-    let c = raw.get(start)
+    let c = paged_get(raw, start)
     return c == 32 || c == 9 || c == 13 || c == 10
 }
 
-fn append_mapping(out List<int>, map List<int>, lower int, upper int, virtual_shift int, raw_shift int) int {
+fn append_mapping(out List<List<int>>, map List<List<int>>, lower int, upper int, virtual_shift int, raw_shift int) int {
     if (lower >= upper) { return 0 }
-    if (map.len() == 0) {
+    if (paged_len(map) == 0) {
         return append_span(out, lower + virtual_shift, upper + virtual_shift, lower + raw_shift, upper + raw_shift)
     }
     var at = 0
-    for (at < map.len()) {
-        var start = map.get(at)
-        var end = map.get(at + 1)
+    for (at < paged_len(map)) {
+        var start = paged_get(map, at)
+        var end = paged_get(map, at + 1)
         if (start < lower) { start = lower }
         if (end > upper) { end = upper }
         if (start < end) {
@@ -99,13 +115,13 @@ fn append_mapping(out List<int>, map List<int>, lower int, upper int, virtual_sh
     return 0
 }
 
-fn append_formats(out List<int>, marks List<int>, lower int, upper int, virtual_shift int, raw_shift int) int {
+fn append_formats(out List<List<int>>, marks List<List<int>>, lower int, upper int, virtual_shift int, raw_shift int) int {
     var at = 0
-    for (at < marks.len()) {
-        let lo = marks.get(at)
-        let hi = marks.get(at + 1)
+    for (at < paged_len(marks)) {
+        let lo = paged_get(marks, at)
+        let hi = paged_get(marks, at + 1)
         if (lo >= lower && hi <= upper) {
-            append_span(out, lo + virtual_shift, hi + virtual_shift, marks.get(at + 2) + raw_shift, marks.get(at + 3) + raw_shift)
+            append_span(out, lo + virtual_shift, hi + virtual_shift, paged_get(marks, at + 2) + raw_shift, paged_get(marks, at + 3) + raw_shift)
         }
         at = at + 4
     }
@@ -116,15 +132,15 @@ fn append_formats(out List<int>, marks List<int>, lower int, upper int, virtual_
 // and its sparse maps. The caller still checks actual token convergence
 // before it may graft any old syntax. Edit is [raw_start, raw_end, new_len].
 // On success info is [old_virtual_start, old_virtual_end, new_len, raw_scanned].
-pub fn prepare_format_edit(old_raw List<int>, new_raw List<int>, edit List<int>, mode int, work int, old_virtual List<int>, old_toks List<int>, old_map List<int>, old_marks List<int>, out List<int>, map List<int>, marks List<int>, info List<int>) int {
-    var lo = edit.get(0)
-    var hi = edit.get(1)
-    let raw_delta = edit.get(2) - old_raw.len()
-    for (lo > 0 && old_raw.get(lo - 1) != 10 && hi - lo < rescan_window()) { lo = lo - 1 }
+pub fn prepare_format_edit(old_raw List<List<int>>, new_raw List<List<int>>, edit List<List<int>>, mode int, work int, old_virtual List<List<int>>, old_toks List<List<int>>, old_map List<List<int>>, old_marks List<List<int>>, out List<List<int>>, map List<List<int>>, marks List<List<int>>, info List<List<int>>) int {
+    var lo = paged_get(edit, 0)
+    var hi = paged_get(edit, 1)
+    let raw_delta = paged_get(edit, 2) - paged_len(old_raw)
+    for (lo > 0 && paged_get(old_raw, lo - 1) != 10 && hi - lo < rescan_window()) { lo = lo - 1 }
     var end_of_line = false
-    for (!end_of_line && hi < old_raw.len() && hi - lo < rescan_window()) {
+    for (!end_of_line && hi < paged_len(old_raw) && hi - lo < rescan_window()) {
         hi = hi + 1
-        end_of_line = old_raw.get(hi - 1) == 10
+        end_of_line = paged_get(old_raw, hi - 1) == 10
     }
     let new_end = hi + raw_delta
     if (hi - lo >= rescan_window() || new_end - lo > rescan_window()) { return fb_complex_edits() }
@@ -135,43 +151,43 @@ pub fn prepare_format_edit(old_raw List<int>, new_raw List<int>, edit List<int>,
     let end = virtual_boundary(old_map, hi)
     if (start < 0 || end < start) { return fb_complex_edits() }
 
-    var window = List<int>.new()
-    var rewritten = List<int>.new()
-    var window_map = List<int>.new()
-    var window_marks = List<int>.new()
+    var window = paged_new()
+    var rewritten = paged_new()
+    var window_map = paged_new()
+    var window_marks = paged_new()
     let window_size = new_end - lo
     if (window_size > work / 4) { return -3 }
-    copy_bytes(new_raw, lo, new_end, window)
+    paged_copy_bytes(new_raw, lo, new_end, window)
     let status = normalize_format_window(window, window_size, mode, work - window_size * 4, true, rewritten, window_map, window_marks)
     if (status == format_resource()) { return -3 }
     if (status < 0) { return fb_unterminated() }
-    var size = rewritten.len()
-    if (status == 0) { size = window.len() }
+    var size = paged_len(rewritten)
+    if (status == 0) { size = paged_len(window) }
     let delta = size - (end - start)
-    let output_size = old_virtual.len() + delta
+    let output_size = paged_len(old_virtual) + delta
     // The identity stream may create a row for each retained side, and a
     // clipped row can occur on both sides of the edit window.
-    let map_bound = old_map.len() + window_map.len() + 12
-    let marks_bound = old_marks.len() + window_marks.len()
-    let slots = window_size + rewritten.len() + window_map.len() + window_marks.len() + output_size + map_bound + marks_bound
+    let map_bound = paged_len(old_map) + paged_len(window_map) + 12
+    let marks_bound = paged_len(old_marks) + paged_len(window_marks)
+    let slots = window_size + paged_len(rewritten) + paged_len(window_map) + paged_len(window_marks) + output_size + map_bound + marks_bound
     if (output_size > 65536 || map_bound > 65536 || marks_bound > 65536 || slots > work / 4) { return -3 }
-    copy_bytes(old_virtual, 0, start, out)
+    paged_copy_bytes(old_virtual, 0, start, out)
     if (status == 0) {
         copy_bytes(window, 0, size, out)
     } else {
-        copy_bytes(rewritten, 0, size, out)
+        paged_copy_bytes(rewritten, 0, size, out)
     }
-    copy_bytes(old_virtual, end, old_virtual.len(), out)
+    paged_copy_bytes(old_virtual, end, paged_len(old_virtual), out)
 
     append_mapping(map, old_map, 0, start, 0, 0)
     append_mapping(map, window_map, 0, size, start, lo)
-    append_mapping(map, old_map, end, old_virtual.len(), delta, raw_delta)
+    append_mapping(map, old_map, end, paged_len(old_virtual), delta, raw_delta)
     append_formats(marks, old_marks, 0, start, 0, 0)
     append_formats(marks, window_marks, 0, size, start, lo)
-    append_formats(marks, old_marks, end, old_virtual.len(), delta, raw_delta)
-    info.push(start)
-    info.push(end)
-    info.push(output_size)
-    info.push(window_size)
+    append_formats(marks, old_marks, end, paged_len(old_virtual), delta, raw_delta)
+    paged_push(info, start)
+    paged_push(info, end)
+    paged_push(info, output_size)
+    paged_push(info, window_size)
     return 0
 }

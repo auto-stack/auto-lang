@@ -12,7 +12,7 @@ use ace_m2_build::identity::TargetKind;
 
 const CORPUS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../../crates/auto-lang/test/cases/language/script/python-float-args.case.ad"
+    "/../../../../crates/auto-lang/test/cases/language/20_script/python-float-args.case.ad"
 ));
 
 fn case(name: &str) -> &'static str {
@@ -87,7 +87,7 @@ fn product<'a>(products: &'a [(String, Vec<u8>)], suffix: &str) -> &'a str {
 #[test]
 fn p1129_t04_engineering_entry_passes_the_computed_learning_rate() {
     let began = std::time::Instant::now();
-    let training = case("torch-lr-computed");
+    let training = case("340-torch-lr-computed");
     let source = fence(training, "auto");
     let (_, av) = training.split_once("### Probe av\n").expect("AV probe");
     let oracle: Vec<&str> = fence(av, "text").lines().collect();

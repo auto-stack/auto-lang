@@ -196,6 +196,10 @@ fn check_block(
                         && !(age_eq && value.vt.is_text() && want.is_text())
                         // PLAN-120（T-14）：动态列表边界（见 helper）。
                         && !list_dynamic_boundary(program, want, value.vt)
+                        // PLAN-110（Q7）：**动态列表**字段接收 json 值域（Dyn）——
+                        // 运行期 JSON 数组即列表（`Http.get_json` 的顶层数组赋值，
+                        // 017 的 contacts/messages）。非数组由运行期拒绝。
+                        && !(is_dyn_list(program, want) && value.vt == VT::Dyn)
                     {
                         expect_vt(program, diags, want, value.vt, value.span);
                     }

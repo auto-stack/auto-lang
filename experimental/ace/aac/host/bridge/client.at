@@ -1,7 +1,14 @@
 // AAC host-side exchange for the Windows service. The caller owns a private
 // request directory and supplies two unused paths. The returned frame stays
 // owned by Auto, including the service's typed success or failure metadata.
-use app.digest.blake3_bytes
+use app.paged.paged_append_range
+use app.paged.paged_from_flat
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged_file.paged_write_file
+use app.digest.blake3_bytes_paged
 use app.digest.utf8_bytes
 use std.file.delete
 use std.file.exists
@@ -12,31 +19,30 @@ use std.sysplat_win.pf_close
 use std.sysplat_win.pf_open
 use std.sysplat_win.pf_read_some
 use std.syscommon.read_region_bytes
-use std.file.write_bytes
 use std.process.spawn5
 
 type BridgeReply {
     status int
-    frame List<int>
+    frame List<List<int>>
     outcome_offset int
 }
 
 fn failure(status int) BridgeReply {
-    return BridgeReply { status: status, frame: List<int>.new(), outcome_offset: 0 }
+    return BridgeReply { status: status, frame: paged_new(), outcome_offset: 0 }
 }
 
-fn append_u32(out List<int>, value int) int {
-    out.push(value % 256)
-    out.push((value / 256) % 256)
-    out.push((value / 65536) % 256)
-    out.push(value / 16777216)
+fn append_u32(out List<List<int>>, value int) int {
+    paged_push(out, value % 256)
+    paged_push(out, (value / 256) % 256)
+    paged_push(out, (value / 65536) % 256)
+    paged_push(out, value / 16777216)
     return 0
 }
 
-fn read_length(bytes List<int>, at int) int {
-    let high = bytes.get(at + 3)
+fn read_length(bytes List<List<int>>, at int) int {
+    let high = paged_get(bytes, at + 3)
     if (high >= 128) { return -1 }
-    return bytes.get(at) + bytes.get(at + 1) * 256 + bytes.get(at + 2) * 65536 + high * 16777216
+    return paged_get(bytes, at) + paged_get(bytes, at + 1) * 256 + paged_get(bytes, at + 2) * 65536 + high * 16777216
 }
 
 // Use the same opened file for the bounded read; observe cap + 1 before
@@ -50,19 +56,24 @@ fn read_response(path Str, cap int) BridgeReply {
         return failure(-3)
     }
     var status = 0
-    let data = List<int>.new()
+    var data = paged_new()
     for (status == 0) {
-        var want = cap + 1 - data.len()
+        var want = cap + 1 - paged_len(data)
         if (want > 16384) { want = 16384 }
         let count = pf_read_some(handle, region, 0, want)
         if (count < 0) {
             status = -4
         } else {
             if (count == 0) { break }
-            if (count > cap - data.len()) {
+            if (count > cap - paged_len(data)) {
                 status = -3
             } else {
-                if (read_region_bytes(region, 0, count, data) != 0) { status = -4 }
+                var chunk = List<int>.new()
+                if (read_region_bytes(region, 0, count, chunk) != 0) {
+                    status = -4
+                } else {
+                    paged_append_range(data, chunk, 0, count)
+                }
             }
         }
     }
@@ -73,105 +84,127 @@ fn read_response(path Str, cap int) BridgeReply {
     return BridgeReply { status: 0, frame: data.move, outcome_offset: 0 }
 }
 
-fn append_range(dst List<int>, src List<int>, start int, stop int) int {
+fn append_range(dst List<List<int>>, src List<List<int>>, start int, stop int) int {
     var i = start
     for (i < stop) {
-        dst.push(src.get(i))
+        paged_push(dst, paged_get(src, i))
         i = i + 1
     }
     return 0
 }
 
-fn equal_at(bytes List<int>, start int, expected List<int>) bool {
-    if (start < 0 || expected.len() > bytes.len() - start) { return false }
+// Copies from a small flat literal store (framing tags, pinned digests).
+fn append_flat_range(dst List<List<int>>, src List<int>, start int, stop int) int {
+    var i = start
+    for (i < stop) {
+        paged_push(dst, src.get(i))
+        i = i + 1
+    }
+    return 0
+}
+
+fn equal_at(bytes List<List<int>>, start int, expected List<List<int>>) bool {
+    if (start < 0 || paged_len(expected) > paged_len(bytes) - start) { return false }
     var i = 0
-    for (i < expected.len()) {
-        if (bytes.get(start + i) != expected.get(i)) { return false }
+    for (i < paged_len(expected)) {
+        if (paged_get(bytes, start + i) != paged_get(expected, i)) { return false }
         i = i + 1
     }
     return true
 }
 
-fn append_json_digest(out List<int>, frame List<int>) int {
-    out.push(91)
-    var i = 12
-    for (i < 44) {
-        if (i > 12) { out.push(44) }
-        let v = frame.get(i)
-        if (v >= 100) { out.push(48 + v / 100) }
-        if (v >= 10) { out.push(48 + (v / 10) % 10) }
-        out.push(48 + v % 10)
+fn equal_flat_at(bytes List<List<int>>, start int, expected List<int>) bool {
+    if (start < 0 || expected.len() > paged_len(bytes) - start) { return false }
+    var i = 0
+    for (i < expected.len()) {
+        if (paged_get(bytes, start + i) != expected.get(i)) { return false }
         i = i + 1
     }
-    out.push(93)
+    return true
+}
+
+fn append_json_digest(out List<List<int>>, frame List<List<int>>) int {
+    paged_push(out, 91)
+    var i = 12
+    for (i < 44) {
+        if (i > 12) { paged_push(out, 44) }
+        let v = paged_get(frame, i)
+        if (v >= 100) { paged_push(out, 48 + v / 100) }
+        if (v >= 10) { paged_push(out, 48 + (v / 10) % 10) }
+        paged_push(out, 48 + v % 10)
+        i = i + 1
+    }
+    paged_push(out, 93)
     return 0
 }
 
 // Digest covers lengths and the exact metadata/IR bytes in wire order.
-fn make_request(metadata List<int>, abc List<int>) List<int> {
-    let body = List<int>.new()
-    append_u32(body, metadata.len())
-    append_u32(body, abc.len())
-    append_range(body, metadata, 0, metadata.len())
-    append_range(body, abc, 0, abc.len())
+fn make_request(metadata List<List<int>>, abc List<List<int>>) List<List<int>> {
+    var body = paged_new()
+    append_u32(body, paged_len(metadata))
+    append_u32(body, paged_len(abc))
+    append_range(body, metadata, 0, paged_len(metadata))
+    append_range(body, abc, 0, paged_len(abc))
 
-    let hash = blake3_bytes(body)
-    let out = List<int>.new()
-    append_range(out, utf8_bytes("AQ01"), 0, 4)
+    let hash = blake3_bytes_paged(body)
+    var out = paged_new()
+    append_flat_range(out, utf8_bytes("AQ01"), 0, 4)
     append_range(out, body, 0, 8)
-    append_range(out, hash, 0, hash.len())
-    append_range(out, body, 8, body.len())
+    append_flat_range(out, hash, 0, hash.len())
+    append_range(out, body, 8, paged_len(body))
     return out
 }
 
-fn response_outcome_offset(frame List<int>, request List<int>) int {
-    if (frame.len() < 44 || equal_at(frame, 0, utf8_bytes("AR01")) == false) { return -1 }
+fn response_outcome_offset(frame List<List<int>>, request List<List<int>>) int {
+    if (paged_len(frame) < 44 || equal_flat_at(frame, 0, utf8_bytes("AR01")) == false) { return -1 }
     let metadata_len = read_length(frame, 4)
     let payload_len = read_length(frame, 8)
-    if (metadata_len < 0 || metadata_len > 65536 || metadata_len > frame.len() - 44) { return -1 }
-    if (payload_len != frame.len() - 44 - metadata_len) { return -1 }
+    if (metadata_len < 0 || metadata_len > 65536 || metadata_len > paged_len(frame) - 44) { return -1 }
+    if (payload_len != paged_len(frame) - 44 - metadata_len) { return -1 }
 
-    let body = List<int>.new()
+    var body = paged_new()
     append_range(body, frame, 4, 12)
-    append_range(body, frame, 44, frame.len())
-    if (equal_at(frame, 12, blake3_bytes(body)) == false) { return -1 }
+    append_range(body, frame, 44, paged_len(frame))
+    if (equal_at(frame, 12, paged_from_flat(blake3_bytes_paged(body))) == false) { return -1 }
 
     // Canonical Rust response metadata starts with the request ID and the
     // exact request digest. An earlier response must fail this comparison.
     let begin = 44
     let end = begin + metadata_len
     let id_prefix = utf8_bytes("{\"id\":[")
-    if (end - begin < id_prefix.len() || equal_at(frame, begin, id_prefix) == false) { return -1 }
+    if (end - begin < id_prefix.len() || equal_flat_at(frame, begin, id_prefix) == false) { return -1 }
     // The request producer uses the same canonical field order. Verify
     // the exact ID bytes as well as the BLAKE3 binding of the whole request.
     let request_end = 44 + read_length(request, 4)
-    if (request_end - begin < id_prefix.len() || equal_at(request, begin, id_prefix) == false) { return -1 }
+    if (request_end - begin < id_prefix.len() || equal_flat_at(request, begin, id_prefix) == false) { return -1 }
     let id_start = begin + id_prefix.len()
     var pos = id_start
-    for (pos < end && pos < request_end && frame.get(pos) != 93) {
-        let b = frame.get(pos)
-        if (((b < 48 || b > 57) && b != 44) || b != request.get(pos)) { return -1 }
+    for (pos < end && pos < request_end && paged_get(frame, pos) != 93) {
+        let b = paged_get(frame, pos)
+        if (((b < 48 || b > 57) && b != 44) || b != paged_get(request, pos)) { return -1 }
         pos = pos + 1
     }
-    if (pos == id_start || pos >= request_end || request.get(pos) != 93) { return -1 }
-    let binding = utf8_bytes("],\"request_hash\":")
+    if (pos == id_start || pos >= request_end || paged_get(request, pos) != 93) { return -1 }
+    var binding = paged_new()
+    let binding_head = utf8_bytes("],\"request_hash\":")
+    append_flat_range(binding, binding_head, 0, binding_head.len())
     append_json_digest(binding, request)
     let outcome_key = utf8_bytes(",\"outcome\":")
-    append_range(binding, outcome_key, 0, outcome_key.len())
-    if (binding.len() > end - pos || equal_at(frame, pos, binding) == false) { return -1 }
-    return pos + binding.len()
+    append_flat_range(binding, outcome_key, 0, outcome_key.len())
+    if (paged_len(binding) > end - pos || equal_at(frame, pos, binding) == false) { return -1 }
+    return pos + paged_len(binding)
 }
 
 // Status 0 means the checked response frame is available. Negative values
 // distinguish local staging, deadline, response admission and cleanup.
 // Positive statuses are the supervisor's named transport exit classes.
-pub fn exchange(tool Str, input_path Str, output_path Str, metadata Str, abc List<int>, timeout_ms int, response_cap int) BridgeReply {
-    if (metadata.len_bytes() > 65536 || abc.len() > 4194304 - 44 - metadata.len_bytes()) { return failure(-3) }
+pub fn exchange(tool Str, input_path Str, output_path Str, metadata Str, abc List<List<int>>, timeout_ms int, response_cap int) BridgeReply {
+    if (metadata.len_bytes() > 65536 || paged_len(abc) > 4194304 - 44 - metadata.len_bytes()) { return failure(-3) }
     if (timeout_ms <= 0 || timeout_ms > 10000 || response_cap < 44 || response_cap > 67108864) { return failure(-3) }
     if (exists(input_path.clone()) || exists(output_path.clone())) { return failure(-2) }
 
-    let request = make_request(utf8_bytes(metadata.move), abc)
-    if (write_bytes(input_path.clone(), request) != 0) {
+    let request = make_request(paged_from_flat(utf8_bytes(metadata.move)), abc)
+    if (paged_write_file(input_path.clone(), request) != 0) {
         delete(input_path.move)
         return failure(-2)
     }
@@ -205,19 +238,19 @@ pub fn ct_i32(response BridgeReply) CtIntReply {
     let end = 44 + read_length(frame, 4)
     let value_key = utf8_bytes("{\"status\":\"value\",\"value\":{\"i32\":")
     var pos = response.outcome_offset
-    if (value_key.len() > end - pos || equal_at(frame, pos, value_key) == false) {
+    if (value_key.len() > end - pos || equal_flat_at(frame, pos, value_key) == false) {
         return CtIntReply { status: -6, value: 0 }
     }
     pos = pos + value_key.len()
     var negative = false
-    if (pos < end && frame.get(pos) == 45) {
+    if (pos < end && paged_get(frame, pos) == 45) {
         negative = true
         pos = pos + 1
     }
     let first = pos
     var result = 0
-    for (pos < end && frame.get(pos) >= 48 && frame.get(pos) <= 57) {
-        let digit = frame.get(pos) - 48
+    for (pos < end && paged_get(frame, pos) >= 48 && paged_get(frame, pos) <= 57) {
+        let digit = paged_get(frame, pos) - 48
         var min_digit = 7
         if (negative) { min_digit = 8 }
         if (result < -214748364 || (result == -214748364 && digit > min_digit)) {
@@ -226,7 +259,7 @@ pub fn ct_i32(response BridgeReply) CtIntReply {
         result = result * 10 - digit
         pos = pos + 1
     }
-    if (pos == first || pos >= end || frame.get(pos) != 125) {
+    if (pos == first || pos >= end || paged_get(frame, pos) != 125) {
         return CtIntReply { status: -6, value: 0 }
     }
     if (negative) { return CtIntReply { status: 0, value: result } }

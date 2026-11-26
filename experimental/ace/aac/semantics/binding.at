@@ -1,11 +1,21 @@
+use app.paged.paged_read_range
+use app.platform_data.platform_name_index
+use std.bytes.decode_utf8
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.find_module_name
 use app.semantic_tree.first_child
+use app.semantic_tree.flags_of
 use app.semantic_tree.kind
 use app.semantic_tree.module_package_at
 use app.semantic_tree.next_sibling
+use app.semantic_tree.origin_of
 use app.semantic_tree.parent
 use app.semantic_tree.role
 use app.semantic_tree.row_count
@@ -13,6 +23,7 @@ use app.semantic_tree.source_id
 use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.semantic_tree.spelling
+use app.syntax_cst.flag_generated
 use std.time.mono_ms
 
 pub fn function_decl() int { return 1 }
@@ -27,6 +38,7 @@ pub fn method_decl() int { return 9 }
 pub fn variant_decl() int { return 10 }
 pub fn pattern_binding_decl() int { return 11 }
 pub fn prototype_decl() int { return 12 }
+fn template_const_decl() int { return 13 }
 
 pub fn bind_duplicate() int { return -10 }
 pub fn bind_unresolved() int { return -11 }
@@ -37,13 +49,23 @@ pub fn bind_module() int { return -15 }
 pub fn bind_private() int { return -16 }
 pub fn bind_import_cycle() int { return -17 }
 
+// The semantic driver supplies this origin after appending the released
+// standard helper. File-backed project modules use origin zero.
+pub fn builtin_std_origin() int { return 1 }
+
+pub fn u64_parse_member(pg List<int>, ast List<List<int>>, src List<List<int>>, row int) bool {
+    let start = start_of(ast, row)
+    if (end_of(ast, row) - start != 9 || paged_get(src, start) != 112) { return false }
+    return role(pg, ast, row) == "member" && kind(pg, ast, row) == "ident" && spelling(src, ast, row) == "parse_u64"
+}
+
 // A declaration is indexed by the source AST row. Each lexical scope has
 // its own linked list of declarations in reverse source order. Visibility
 // of local values is gated by the end of the introducing statement.
 fn decl_stride() int { return 3 }
-pub fn decl_category(declarations List<int>, row int) int { return declarations.get(row * decl_stride()) }
-pub fn decl_name(declarations List<int>, row int) int { return declarations.get(row * decl_stride() + 1) }
-fn prev_decl(declarations List<int>, row int) int { return declarations.get(row * decl_stride() + 2) }
+pub fn decl_category(declarations List<List<int>>, row int) int { return paged_get(declarations, row * decl_stride()) }
+pub fn decl_name(declarations List<List<int>>, row int) int { return paged_get(declarations, row * decl_stride() + 1) }
+fn prev_decl(declarations List<List<int>>, row int) int { return paged_get(declarations, row * decl_stride() + 2) }
 
 fn category(node_kind Str) int {
     if (node_kind == "fn-tail" || node_kind == "fn-require-p") { return function_decl() }
@@ -59,7 +81,7 @@ fn category(node_kind Str) int {
     return 0
 }
 
-fn same_name(src List<int>, ast List<int>, a int, b int, fuel List<int>) int {
+fn same_name(src List<List<int>>, ast List<List<int>>, a int, b int, fuel List<int>) int {
     let low = start_of(ast, a)
     let high = end_of(ast, a)
     let other = start_of(ast, b)
@@ -70,7 +92,7 @@ fn same_name(src List<int>, ast List<int>, a int, b int, fuel List<int>) int {
     fuel.set(0, remaining - length)
     var at = 0
     for (at < length) {
-        if (src.get(low + at) != src.get(other + at)) { return 0 }
+        if (paged_get(src, low + at) != paged_get(src, other + at)) { return 0 }
         at = at + 1
     }
     return 1
@@ -89,26 +111,27 @@ fn fail(errors List<int>, row int, code int) int {
     return code
 }
 
-fn decl_scope(pg List<int>, ast List<int>, links List<int>, scopes List<int>, row int, node_kind int) int {
-    if (node_kind == parameter_decl()) {
+fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes List<List<int>>, row int, node_kind int) int {
+    if (node_kind == parameter_decl() || node_kind == template_const_decl()) {
         let params_or_tail = parent(ast, row)
         var params = params_or_tail
-        if (kind(pg, ast, params) == "param-tail") { params = parent(ast, params) }
+        let parent_kind = kind(pg, ast, params)
+        if (parent_kind == "param-tail" || parent_kind == "type-param-tail") { params = parent(ast, params) }
         let function = parent(ast, params)
         return child_with_role(pg, ast, links, function, "body")
     }
-    return scopes.get(row)
+    return paged_get(scopes, row)
 }
 
-fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int>, package_source bool, scopes List<int>, heads List<int>, declarations List<int>, prototypes List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, package_source bool, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, prototypes List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let count = row_count(ast)
     var row = 0
     for (row < count) {
-        scopes.push(-1)
-        heads.push(-1)
-        declarations.push(0)
-        declarations.push(-1)
-        declarations.push(-1)
+        paged_push(scopes, -1)
+        paged_push(heads, -1)
+        paged_push(declarations, 0)
+        paged_push(declarations, -1)
+        paged_push(declarations, -1)
         row = row + 1
     }
     row = 0
@@ -117,15 +140,30 @@ fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int
         let outer = parent(ast, row)
         if (outer >= 0) {
             let outer_tag = kind(pg, ast, outer)
-            var scope = scopes.get(outer)
+            var scope = paged_get(scopes, outer)
             let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm"
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
             if (outer_tag == "program" || outer_tag == "block" || type_scope || match_scope) { scope = outer }
-            scopes.set(row, scope)
+            paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)
+        if (tag_name == "for-in-stmt") {
+            // PLAN-1068 T-14: the iteration binding is a local of the body.
+            let binding = child_with_role(pg, ast, links, row, "var")
+            let body = child_with_role(pg, ast, links, row, "body")
+            if (binding >= 0 && body >= 0) {
+                let index = paged_get(heads, body)
+                let base = row * decl_stride()
+                paged_set(declarations, base, local_let_decl())
+                paged_set(declarations, base + 1, binding)
+                paged_set(declarations, base + 2, index)
+                paged_set(heads, body, row)
+            }
+            row = row + 1
+            continue
+        }
         var node_kind = category(tag_name.clone())
-        if (package_source && node_kind == local_var_decl() && kind(pg, ast, scopes.get(row)) == "program") {
+        if (package_source && node_kind == local_var_decl() && kind(pg, ast, paged_get(scopes, row)) == "program") {
             // The shared AAC grammar can project an unannotated module
             // variable as a statement under the program-level item.
             node_kind = global_var_decl()
@@ -133,14 +171,17 @@ fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int
         if (tag_name == "fn-item" && child_with_role(pg, ast, links, row, "proto") >= 0) {
             node_kind = prototype_decl()
         }
+        if (tag_name == "type-param" && child_with_role(pg, ast, links, row, "const_kw") >= 0) {
+            node_kind = template_const_decl()
+        }
         if (node_kind != 0) {
             var name = child_with_role(pg, ast, links, row, "name")
             if (node_kind == pattern_binding_decl()) { name = child_with_kind(pg, ast, links, row, "ident") }
             if (name >= 0) {
                 if (node_kind == prototype_decl()) {
-                    declarations.set(row * decl_stride(), node_kind)
-                    declarations.set(row * decl_stride() + 1, name)
-                    prototypes.push(row)
+                    paged_set(declarations, row * decl_stride(), node_kind)
+                    paged_set(declarations, row * decl_stride() + 1, name)
+                    paged_push(prototypes, row)
                     row = row + 1
                     continue
                 }
@@ -148,7 +189,7 @@ fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int
                 var index = -1
                 if (scope >= 0) {
                     if (node_kind == function_decl() && kind(pg, ast, scope) == "type-item") { node_kind = method_decl() }
-                    index = heads.get(scope)
+                    index = paged_get(heads, scope)
                 }
                 var prev = index
                 for (prev >= 0) {
@@ -159,10 +200,10 @@ fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int
                     prev = prev_decl(declarations, prev)
                 }
                 let base = row * decl_stride()
-                declarations.set(base, node_kind)
-                declarations.set(base + 1, name)
-                declarations.set(base + 2, index)
-                if (scope >= 0) { heads.set(scope, row) }
+                paged_set(declarations, base, node_kind)
+                paged_set(declarations, base + 1, name)
+                paged_set(declarations, base + 2, index)
+                if (scope >= 0) { paged_set(heads, scope, row) }
             }
         }
         row = row + 1
@@ -170,14 +211,14 @@ fn build_declarations(pg List<int>, ast List<int>, links List<int>, src List<int
     return 0
 }
 
-fn bind_prototypes(ast List<int>, src List<int>, scopes List<int>, heads List<int>, declarations List<int>, prototypes List<int>, definitions List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+fn bind_prototypes(ast List<List<int>>, src List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, prototypes List<List<int>>, definitions List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var index = 0
-    for (index < prototypes.len()) {
-        let proto = prototypes.get(index)
+    for (index < paged_len(prototypes)) {
+        let proto = paged_get(prototypes, index)
         let name = decl_name(declarations, proto)
-        let scope = scopes.get(proto)
+        let scope = paged_get(scopes, proto)
         if (scope < 0) { return fail(errors, proto, bind_unresolved()) }
-        var candidate = heads.get(scope)
+        var candidate = paged_get(heads, scope)
         var definition = -1
         for (candidate >= 0) {
             if (!take_step(fuel, deadline)) { return fail(errors, proto, bind_budget()) }
@@ -192,25 +233,30 @@ fn bind_prototypes(ast List<int>, src List<int>, scopes List<int>, heads List<in
             candidate = prev_decl(declarations, candidate)
         }
         if (definition < 0) { return fail(errors, proto, bind_unresolved()) }
-        definitions.push(definition)
+        paged_push(definitions, definition)
         index = index + 1
     }
     return 0
 }
 
-fn visible(ast List<int>, declarations List<int>, decl int, occurrence int) bool {
+fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl int, occurrence int) bool {
     let category = decl_category(declarations, decl)
     if (category == local_let_decl() || category == local_var_decl()) {
+        // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
+        // own end is after the body; gate on the binding name's end instead.
+        if (kind(pg, ast, decl) == "for-in-stmt") {
+            return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
+        }
         return end_of(ast, decl) <= start_of(ast, occurrence)
     }
     return true
 }
 
-fn module_of(src List<int>, ast List<int>, modules List<int>, package Str, token int) int {
+fn module_of(src List<List<int>>, ast List<List<int>>, modules List<List<int>>, package Str, token int) int {
     return find_module_name(modules, package + "." + spelling(src, ast, token))
 }
 
-fn publicly_declared(pg List<int>, ast List<int>, row int) bool {
+fn publicly_declared(pg List<int>, ast List<List<int>>, row int) bool {
     var at = parent(ast, row)
     for (at >= 0) {
         let node_kind = kind(pg, ast, at)
@@ -225,31 +271,31 @@ fn publicly_declared(pg List<int>, ast List<int>, row int) bool {
 // DefRef). Import edges are distinct from qualified call/value references.
 fn import_stride() int { return 6 }
 
-fn push_import(src List<int>, ast List<int>, imports List<int>, token int, local_name int, target int, exported int, public_name bool, fuel List<int>, deadline i64) int {
+fn push_import(src List<List<int>>, ast List<List<int>>, imports List<List<int>>, token int, local_name int, target int, exported int, public_name bool, fuel List<int>, deadline i64) int {
     let owner = source_id(ast, token)
     if (target < 0) { return bind_module() }
     var entry = 0
-    for (entry < imports.len()) {
+    for (entry < paged_len(imports)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (imports.get(entry) == owner) {
-            let same = same_name(src, ast, local_name, imports.get(entry + 1), fuel)
+        if (paged_get(imports, entry) == owner) {
+            let same = same_name(src, ast, local_name, paged_get(imports, entry + 1), fuel)
             if (same < 0) { return same }
             if (same == 1) { return bind_duplicate() }
         }
         entry = entry + import_stride()
     }
-    imports.push(owner)
-    imports.push(local_name)
-    imports.push(target)
-    imports.push(exported)
+    paged_push(imports, owner)
+    paged_push(imports, local_name)
+    paged_push(imports, target)
+    paged_push(imports, exported)
     var exported_alias = 0
     if (public_name) { exported_alias = 1 }
-    imports.push(exported_alias)
-    imports.push(-1)
+    paged_push(imports, exported_alias)
+    paged_push(imports, -1)
     return 0
 }
 
-fn collect_imports(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, imports List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+fn collect_imports(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, imports List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
@@ -310,8 +356,8 @@ fn collect_imports(pg List<int>, ast List<int>, links List<int>, src List<int>, 
     return 0
 }
 
-fn module_declaration(src List<int>, ast List<int>, roots List<int>, heads List<int>, declarations List<int>, owner int, name int, fuel List<int>, deadline i64) int {
-    var declaration = heads.get(roots.get(owner))
+fn module_declaration(src List<List<int>>, ast List<List<int>>, roots List<List<int>>, heads List<List<int>>, declarations List<List<int>>, owner int, name int, fuel List<int>, deadline i64) int {
+    var declaration = paged_get(heads, paged_get(roots, owner))
     for (declaration >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let same = same_name(src, ast, name, decl_name(declarations, declaration), fuel)
@@ -322,12 +368,12 @@ fn module_declaration(src List<int>, ast List<int>, roots List<int>, heads List<
     return bind_unresolved()
 }
 
-fn module_alias(src List<int>, ast List<int>, imports List<int>, owner int, name int, fuel List<int>, deadline i64) int {
+fn module_alias(src List<List<int>>, ast List<List<int>>, imports List<List<int>>, owner int, name int, fuel List<int>, deadline i64) int {
     var entry = 0
-    for (entry < imports.len()) {
+    for (entry < paged_len(imports)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (imports.get(entry) == owner) {
-            let same = same_name(src, ast, name, imports.get(entry + 1), fuel)
+        if (paged_get(imports, entry) == owner) {
+            let same = same_name(src, ast, name, paged_get(imports, entry + 1), fuel)
             if (same < 0) { return same }
             if (same == 1) { return entry }
         }
@@ -336,11 +382,11 @@ fn module_alias(src List<int>, ast List<int>, imports List<int>, owner int, name
     return bind_unresolved()
 }
 
-fn exported_decl(pg List<int>, ast List<int>, src List<int>, roots List<int>, heads List<int>, declarations List<int>, imports List<int>, owner int, token int, fuel List<int>, deadline i64) int {
+fn exported_decl(pg List<int>, ast List<List<int>>, src List<List<int>>, roots List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
     var current_module = owner
     var name = token
     var links = 0
-    for (links <= roots.len()) {
+    for (links <= paged_len(roots)) {
         let declaration = module_declaration(src, ast, roots, heads, declarations, current_module, name, fuel, deadline)
         if (declaration >= 0) {
             if (!publicly_declared(pg, ast, declaration) || decl_category(declarations, declaration) == global_var_decl()) {
@@ -351,74 +397,74 @@ fn exported_decl(pg List<int>, ast List<int>, src List<int>, roots List<int>, he
         if (declaration != bind_unresolved()) { return declaration }
         let entry = module_alias(src, ast, imports, current_module, name, fuel, deadline)
         if (entry < 0) { return entry }
-        if (imports.get(entry + 4) == 0) { return bind_private() }
-        current_module = imports.get(entry + 2)
-        name = imports.get(entry + 3)
+        if (paged_get(imports, entry + 4) == 0) { return bind_private() }
+        current_module = paged_get(imports, entry + 2)
+        name = paged_get(imports, entry + 3)
         links = links + 1
     }
     return bind_import_cycle()
 }
 
-fn resolve_imports(pg List<int>, ast List<int>, src List<int>, roots List<int>, heads List<int>, declarations List<int>, imports List<int>, errors List<int>, fuel List<int>, deadline i64) int {
-    var waits = List<int>.new()
-    var ready = List<int>.new()
+fn resolve_imports(pg List<int>, ast List<List<int>>, src List<List<int>>, roots List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var waits = paged_new()
+    var ready = paged_new()
     var module_index = 0
-    for (module_index < roots.len()) {
-        waits.push(0)
+    for (module_index < paged_len(roots)) {
+        paged_push(waits, 0)
         module_index = module_index + 1
     }
     var entry = 0
-    for (entry < imports.len()) {
-        let owner = imports.get(entry)
-        let local_name = imports.get(entry + 1)
+    for (entry < paged_len(imports)) {
+        let owner = paged_get(imports, entry)
+        let local_name = paged_get(imports, entry + 1)
         let duplicate = module_declaration(src, ast, roots, heads, declarations, owner, local_name, fuel, deadline)
         if (duplicate != bind_unresolved()) {
             if (duplicate < 0) { return fail(errors, local_name, duplicate) }
             return fail(errors, local_name, bind_duplicate())
         }
-        waits.set(owner, waits.get(owner) + 1)
+        paged_set(waits, owner, paged_get(waits, owner) + 1)
         entry = entry + import_stride()
     }
     module_index = 0
-    for (module_index < roots.len()) {
-        if (waits.get(module_index) == 0) { ready.push(module_index) }
+    for (module_index < paged_len(roots)) {
+        if (paged_get(waits, module_index) == 0) { paged_push(ready, module_index) }
         module_index = module_index + 1
     }
     var head = 0
-    for (head < ready.len()) {
-        let done_module = ready.get(head)
+    for (head < paged_len(ready)) {
+        let done_module = paged_get(ready, head)
         entry = 0
-        for (entry < imports.len()) {
-            if (!take_step(fuel, deadline)) { return fail(errors, imports.get(entry + 1), bind_budget()) }
-            if (imports.get(entry + 2) == done_module) {
-                let owner = imports.get(entry)
-                let count = waits.get(owner) - 1
-                waits.set(owner, count)
-                if (count == 0) { ready.push(owner) }
+        for (entry < paged_len(imports)) {
+            if (!take_step(fuel, deadline)) { return fail(errors, paged_get(imports, entry + 1), bind_budget()) }
+            if (paged_get(imports, entry + 2) == done_module) {
+                let owner = paged_get(imports, entry)
+                let count = paged_get(waits, owner) - 1
+                paged_set(waits, owner, count)
+                if (count == 0) { paged_push(ready, owner) }
             }
             entry = entry + import_stride()
         }
         head = head + 1
     }
     entry = 0
-    for (entry < imports.len()) {
-        let token = imports.get(entry + 3)
-        if (waits.get(imports.get(entry)) > 0) { return fail(errors, token, bind_import_cycle()) }
+    for (entry < paged_len(imports)) {
+        let token = paged_get(imports, entry + 3)
+        if (paged_get(waits, paged_get(imports, entry)) > 0) { return fail(errors, token, bind_import_cycle()) }
         entry = entry + import_stride()
     }
     // Resolve exporters before users so an invalid re-export is diagnosed at
     // the edge that introduced it, independent of the input inventory order.
     head = 0
-    for (head < ready.len()) {
-        let module_index = ready.get(head)
+    for (head < paged_len(ready)) {
+        let module_index = paged_get(ready, head)
         entry = 0
-        for (entry < imports.len()) {
-            let token = imports.get(entry + 3)
+        for (entry < paged_len(imports)) {
+            let token = paged_get(imports, entry + 3)
             if (!take_step(fuel, deadline)) { return fail(errors, token, bind_budget()) }
-            if (imports.get(entry) == module_index) {
-                let resolved = exported_decl(pg, ast, src, roots, heads, declarations, imports, imports.get(entry + 2), token, fuel, deadline)
+            if (paged_get(imports, entry) == module_index) {
+                let resolved = exported_decl(pg, ast, src, roots, heads, declarations, imports, paged_get(imports, entry + 2), token, fuel, deadline)
                 if (resolved < 0) { return fail(errors, token, resolved) }
-                imports.set(entry + 5, resolved)
+                paged_set(imports, entry + 5, resolved)
             }
             entry = entry + import_stride()
         }
@@ -427,26 +473,34 @@ fn resolve_imports(pg List<int>, ast List<int>, src List<int>, roots List<int>, 
     return 0
 }
 
-fn lookup(src List<int>, ast List<int>, scopes List<int>, heads List<int>, declarations List<int>, occurrence int, fuel List<int>, deadline i64) int {
-    var scope = scopes.get(occurrence)
+fn lookup(pg List<int>, src List<List<int>>, ast List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, occurrence int, fuel List<int>, deadline i64) int {
+    var scope = paged_get(scopes, occurrence)
     for (scope >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        var decl = heads.get(scope)
+        var decl = paged_get(heads, scope)
         for (decl >= 0) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
-            if (visible(ast, declarations, decl, occurrence)) {
+            if (visible(pg, ast, declarations, decl, occurrence)) {
                 let equal = same_name(src, ast, decl_name(declarations, decl), occurrence, fuel)
                 if (equal < 0) { return equal }
                 if (equal == 1) { return decl }
             }
             decl = prev_decl(declarations, decl)
         }
-        scope = scopes.get(scope)
+        scope = paged_get(scopes, scope)
     }
     return bind_unresolved()
 }
 
-fn qualified_ref(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, roots List<int>, heads List<int>, declarations List<int>, imports List<int>, row int, fuel List<int>, deadline i64) int {
+fn lookup_unqualified(pg List<int>, src List<List<int>>, ast List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, occurrence int, fuel List<int>, deadline i64) int {
+    let target = lookup(pg, src, ast, scopes, heads, declarations, occurrence, fuel, deadline)
+    if (target != bind_unresolved()) { return target }
+    let entry = module_alias(src, ast, imports, source_id(ast, occurrence), occurrence, fuel, deadline)
+    if (entry < 0) { return entry }
+    return paged_get(imports, entry + 5)
+}
+
+fn qualified_ref(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let atom = parent(ast, row)
     let postfix = parent(ast, atom)
     if (postfix < 0) { return bind_unresolved() }
@@ -476,9 +530,33 @@ pub fn external_signature(reference int) int {
     return -1000 - reference
 }
 
+pub fn platform_signature(reference int) int {
+    if (reference > -300 || reference <= -1000) { return -1 }
+    return -300 - reference
+}
+
+fn platform_reference(name Str) int {
+    let index = platform_name_index(name)
+    if (index < 0) { return bind_unresolved() }
+    return -300 - index
+}
+
 pub fn builtin_choice_kind(reference int) int {
     if (reference > -100 || reference < -103) { return 0 }
     return -99 - reference
+}
+
+/// PLAN-1068 T-13: primitive type prefixes of builtin static calls
+/// (`char.from_codepoint`). They carry no declaration row; the checker shapes
+/// and types them, so binding must not treat the prefix as a module path.
+fn type_prefix_ref(name Str) int {
+    if (name == "char") { return -200 }
+    return bind_unresolved()
+}
+
+fn type_prefix_kind(reference int) int {
+    if (reference == -200) { return 1 }
+    return 0
 }
 
 fn builtin_choice_ref(name Str) int {
@@ -489,50 +567,85 @@ fn builtin_choice_ref(name Str) int {
     return bind_unresolved()
 }
 
-fn foreign_reference(src List<int>, ast List<int>, external List<int>, row int, fuel List<int>, deadline i64) int {
+
+/// Flat-source span text for the small foreign-reference table (the paged
+/// span_text serves the global source chain).
+fn span_text_flat(bs List<List<int>>, lo int, hi int) Str {
+    if (hi < lo || hi > paged_len(bs) || hi - lo > 60000) { return "" }
+    var tmp = List<int>.new()
+    paged_read_range(bs, lo, hi, tmp)
+    let d = decode_utf8(tmp)
+    is d {
+        Some(text) -> { return text }
+        None -> {}
+    }
+    return ""
+}
+
+fn foreign_reference(src List<List<int>>, ast List<List<int>>, external List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let module_id = source_id(ast, row)
     let name = spelling(src, ast, row)
     var at = 0
     var reference = bind_unresolved()
-    for (at < external.len()) {
+    for (at < paged_len(external)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let from = at + 3
-        let until = from + external.get(at + 2)
-        if (external.get(at) == module_id && span_text(external, from, until) == name) {
+        let until = from + paged_get(external, at + 2)
+        if (paged_get(external, at) == module_id && span_text_flat(external, from, until) == name) {
             if (reference != bind_unresolved()) { return bind_duplicate() }
-            reference = -1000 - external.get(at + 1)
+            reference = -1000 - paged_get(external, at + 1)
         }
         at = until
     }
     return reference
 }
 
-fn bind_occurrences(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, roots List<int>, scopes List<int>, heads List<int>, declarations List<int>, imports List<int>, external List<int>, uses List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, imports List<List<int>>, external List<List<int>>, uses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var u64_parser = -1
+    if (paged_len(roots) > 0) {
+        let supplied = paged_get(roots, paged_len(roots) - 1)
+        if (origin_of(ast, supplied) == builtin_std_origin()) {
+            var declaration = paged_get(heads, supplied)
+            for (declaration >= 0) {
+                if (!take_step(fuel, deadline)) { return fail(errors, supplied, bind_budget()) }
+                if (decl_category(declarations, declaration) == function_decl() && spelling(src, ast, decl_name(declarations, declaration)) == "__std_conv_parse_u64") {
+                    u64_parser = declaration
+                    break
+                }
+                declaration = prev_decl(declarations, declaration)
+            }
+        }
+    }
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
         var target = -1
-        if (kind(pg, ast, row) == "ident") {
+        if (kind(pg, ast, row) == "ident" && (flags_of(ast, row) & flag_generated()) == 0) {
             let outer = parent(ast, row)
             let node_kind = kind(pg, ast, outer)
             let write = node_kind == "assign-stmt" && role(pg, ast, row) == "name"
             let node_role = role(pg, ast, row)
+            if (u64_parser >= 0 && node_role == "member" && spelling(src, ast, row) == "parse_u64") {
+                target = u64_parser
+            }
             let type_word = node_role == "word" && (node_kind == "ann-ty" || node_kind == "ret-ty" || node_kind == "type-arg" || node_kind == "optional-inner" || node_kind == "err-inner")
-            let type_name = type_word || (node_kind == "arm-qual" && node_role == "qual")
+            let type_name = type_word || (node_kind == "arm-qual" && node_role == "qual") || (node_kind == "ctor-expr" && node_role == "ty")
             let scrutinee = node_kind == "is-stmt" && node_role == "scrutinee"
-            if (node_kind == "atom-expr" || node_kind == "condition-atom" || write || type_name || scrutinee) {
-                target = lookup(src, ast, scopes, heads, declarations, row, fuel, deadline)
-                if (target == bind_unresolved()) {
-                    let local_name = module_alias(src, ast, imports, source_id(ast, row), row, fuel, deadline)
-                    target = local_name
-                    if (local_name >= 0) { target = imports.get(local_name + 5) }
-                }
+            let for_iterable = node_kind == "for-in-stmt" && node_role == "iter"
+            if (node_kind == "atom-expr" || node_kind == "condition-atom" || write || type_name || scrutinee || for_iterable) {
+                target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, row, fuel, deadline)
                 if (target == bind_unresolved() && !write && !type_name) {
-                    if (external.len() > 0) {
+                    if (paged_len(external) > 0) {
                         target = foreign_reference(src, ast, external, row, fuel, deadline)
                     }
                     if (target == bind_unresolved()) {
                         target = builtin_choice_ref(spelling(src, ast, row))
+                    }
+                    if (target == bind_unresolved()) {
+                        target = type_prefix_ref(spelling(src, ast, row))
+                    }
+                    if (target == bind_unresolved()) {
+                        target = platform_reference(spelling(src, ast, row))
                     }
                     if (target == bind_unresolved()) {
                         target = qualified_ref(pg, ast, links, src, modules, roots, heads, declarations, imports, row, fuel, deadline)
@@ -541,7 +654,7 @@ fn bind_occurrences(pg List<int>, ast List<int>, links List<int>, src List<int>,
                 if (type_name && target == bind_unresolved()) {
                     target = -1
                 } else {
-                    if (external_signature(target) < 0 && builtin_choice_kind(target) == 0) {
+                    if (external_signature(target) < 0 && platform_signature(target) < 0 && builtin_choice_kind(target) == 0 && type_prefix_kind(target) == 0) {
                         if (target < 0) { return fail(errors, row, target) }
                         let cat = decl_category(declarations, target)
                         if (write && cat != local_var_decl() && cat != global_var_decl()) {
@@ -551,30 +664,30 @@ fn bind_occurrences(pg List<int>, ast List<int>, links List<int>, src List<int>,
                 }
             }
         }
-        uses.push(target)
+        paged_push(uses, target)
         row = row + 1
     }
     return 0
 }
 
-pub fn call_parameter_slots(pg List<int>, ast List<int>, links List<int>, function int) List<int> {
-    var result = List<int>.new()
+pub fn call_parameter_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, function int) List<List<int>> {
+    var result = paged_new()
     let params = child_with_role(pg, ast, links, function, "params")
     if (params < 0) { return result }
     var row = first_child(links, params)
     for (row >= 0) {
         let node_kind = kind(pg, ast, row)
-        if (node_kind == "param") { result.push(row) }
+        if (node_kind == "param") { paged_push(result, row) }
         if (node_kind == "param-tail") {
             let param = child_with_kind(pg, ast, links, row, "param")
-            if (param >= 0) { result.push(param) }
+            if (param >= 0) { paged_push(result, param) }
         }
         row = next_sibling(links, row)
     }
     return result
 }
 
-pub fn field_owner(ast List<int>, field int) int {
+pub fn field_owner(ast List<List<int>>, field int) int {
     let form = parent(ast, field)
     if (form < 0) { return -1 }
     let member = parent(ast, form)
@@ -582,20 +695,20 @@ pub fn field_owner(ast List<int>, field int) int {
     return parent(ast, member)
 }
 
-pub fn record_fields(ast List<int>, declarations List<int>, definition int, fields List<int>, fuel List<int>, deadline i64) int {
+pub fn record_fields(ast List<List<int>>, declarations List<List<int>>, definition int, fields List<List<int>>, fuel List<int>, deadline i64) int {
     let end = end_of(ast, definition)
     var row = definition + 1
     for (row < row_count(ast) && start_of(ast, row) < end) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         if (decl_category(declarations, row) == field_decl() && field_owner(ast, row) == definition) {
-            fields.push(row)
+            paged_push(fields, row)
         }
         row = row + 1
     }
     return 0
 }
 
-pub fn call_args(pg List<int>, ast List<int>, links List<int>, call int) int {
+pub fn call_args(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
     var child = first_child(links, call)
     for (child >= 0) {
         if (kind(pg, ast, child) == "args") { return child }
@@ -604,16 +717,30 @@ pub fn call_args(pg List<int>, ast List<int>, links List<int>, call int) int {
     return -1
 }
 
-pub fn call_postfix(pg List<int>, ast List<int>, links List<int>, call int) int {
-    let unary = first_child(links, call)
+pub fn call_argument(pg List<int>, ast List<List<int>>, links List<List<int>>, child int) int {
+    let form = kind(pg, ast, child)
+    if (form == "arg") { return child }
+    if (form == "arg-tail") { return child_with_kind(pg, ast, links, child, "arg") }
+    return -1
+}
+
+// The syntax attaches prefix operators to the callee. Walk only its
+// operand edges to find the postfix expression and bind the call.
+pub fn call_postfix(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
+    var unary = first_child(links, call)
     if (unary < 0) { return -1 }
     if (kind(pg, ast, unary) == "postfix") { return unary }
+    var operand = child_with_role(pg, ast, links, unary, "operand")
+    for (operand >= 0) {
+        unary = operand
+        operand = child_with_role(pg, ast, links, unary, "operand")
+    }
     var postfix = child_with_kind(pg, ast, links, unary, "postfix-expr")
     if (postfix < 0) { postfix = child_with_kind(pg, ast, links, unary, "condition-postfix") }
     return postfix
 }
 
-pub fn direct_callee(pg List<int>, ast List<int>, links List<int>, call int) int {
+pub fn direct_callee(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
     let postfix = call_postfix(pg, ast, links, call)
     if (postfix < 0) { return -1 }
     let atom = first_child(links, postfix)
@@ -621,15 +748,74 @@ pub fn direct_callee(pg List<int>, ast List<int>, links List<int>, call int) int
     return child_with_kind(pg, ast, links, atom, "ident")
 }
 
-pub fn postfix_step(pg List<int>, ast List<int>, links List<int>, row int) int {
+pub fn instance_callee(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, node_kind Str) int {
+    if (node_kind == "call") { return direct_callee(pg, ast, links, row) }
+    if (node_kind == "generic-call") { return child_with_role(pg, ast, links, row, "name") }
+    return -1
+}
+
+// Identify the bound declarations the source rewrite can specialize.
+pub fn bind_instance_inputs(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, package_source bool, targets List<List<int>>, constant_uses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var scopes = paged_new()
+    var heads = paged_new()
+    var declarations = paged_new()
+    var prototypes = paged_new()
+    let indexed = build_declarations(pg, ast, links, src, package_source, scopes, heads, declarations, prototypes, errors, fuel, deadline)
+    if (indexed != 0) { return indexed }
+    var imports = paged_new()
+    let collected = collect_imports(pg, ast, links, src, modules, imports, errors, fuel, deadline)
+    if (collected != 0) { return collected }
+    let imported = resolve_imports(pg, ast, src, roots, heads, declarations, imports, errors, fuel, deadline)
+    if (imported != 0) { return imported }
+    let count = row_count(ast)
+    var row = 0
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
+        let node_kind = kind(pg, ast, row)
+        let callee = instance_callee(pg, ast, links, row, node_kind.clone())
+        var name = -1
+        if (callee >= 0) {
+            let target = lookup_unqualified(pg, src, ast, scopes, heads, declarations, imports, callee, fuel, deadline)
+            if (target < 0 && target != bind_unresolved()) { return fail(errors, callee, target) }
+            if (target >= 0 && decl_category(declarations, target) == function_decl()) {
+                name = decl_name(declarations, target)
+            }
+        }
+        paged_push(targets, name)
+        var bound_name = -1
+        if (node_kind == "ident") {
+            let outer = parent(ast, row)
+            if (outer >= 0) {
+                let parent_kind = kind(pg, ast, outer)
+                if (parent_kind == "atom-expr" || parent_kind == "condition-atom") {
+                    let target = lookup(pg, src, ast, scopes, heads, declarations, row, fuel, deadline)
+                    if (target < 0 && target != bind_unresolved()) { return fail(errors, row, target) }
+                    if (target >= 0 && decl_category(declarations, target) == template_const_decl()) {
+                        bound_name = decl_name(declarations, target)
+                    }
+                }
+            }
+        }
+        paged_push(constant_uses, bound_name)
+        row = row + 1
+    }
+    return 0
+}
+
+pub fn format_call(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) bool {
+    let callee = direct_callee(pg, ast, links, call)
+    return callee >= 0 && (flags_of(ast, callee) & flag_generated()) != 0
+}
+
+pub fn postfix_step(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
     if (kind(pg, ast, row) == "postfix-tail") { return child_with_kind(pg, ast, links, row, "postfix-step") }
     return row
 }
 
-pub fn resolved_function(pg List<int>, ast List<int>, links List<int>, declarations List<int>, uses List<int>, call int) int {
+pub fn resolved_function(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, call int) int {
     let callee = direct_callee(pg, ast, links, call)
     if (callee >= 0) {
-        let target = uses.get(callee)
+        let target = paged_get(uses, callee)
         if (target >= 0 && decl_category(declarations, target) == function_decl()) { return target }
     }
     let postfix = call_postfix(pg, ast, links, call)
@@ -643,7 +829,7 @@ pub fn resolved_function(pg List<int>, ast List<int>, links List<int>, declarati
         if (part < 0) { return -1 }
         let member = child_with_role(pg, ast, links, part, "member")
         if (member >= 0) {
-            let target = uses.get(member)
+            let target = paged_get(uses, member)
             resolved = -1
             if (target >= 0 && decl_category(declarations, target) == method_decl()) { resolved = target }
         }
@@ -652,11 +838,11 @@ pub fn resolved_function(pg List<int>, ast List<int>, links List<int>, declarati
     return resolved
 }
 
-fn named_slot(src List<int>, ast List<int>, declarations List<int>, params List<int>, name int, fuel List<int>, deadline i64) int {
+fn named_slot(src List<List<int>>, ast List<List<int>>, declarations List<List<int>>, params List<List<int>>, name int, fuel List<int>, deadline i64) int {
     var slot = 0
-    for (slot < params.len()) {
+    for (slot < paged_len(params)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let equal = same_name(src, ast, name, decl_name(declarations, params.get(slot)), fuel)
+        let equal = same_name(src, ast, name, decl_name(declarations, paged_get(params, slot)), fuel)
         if (equal < 0) { return equal }
         if (equal == 1) { return slot }
         slot = slot + 1
@@ -668,21 +854,24 @@ fn named_slot(src List<int>, ast List<int>, declarations List<int>, params List<
 // order comes from the argument list; slot assignment never reorders it.
 pub fn call_mapping_stride() int { return 3 }
 
-pub fn map_call(pg List<int>, ast List<int>, links List<int>, src List<int>, call int, function int, declarations List<int>, mappings List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn map_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, function int, declarations List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let params = call_parameter_slots(pg, ast, links, function)
     return map_argument_slots(pg, ast, links, src, call, params, declarations, mappings, errors, fuel, deadline)
 }
 
-pub fn map_argument_slots(pg List<int>, ast List<int>, links List<int>, src List<int>, call int, params List<int>, declarations List<int>, mappings List<int>, errors List<int>, fuel List<int>, deadline i64) int {
-    let args = call_args(pg, ast, links, call)
-    if (args < 0) { return fail(errors, call, bind_arguments()) }
-    var used = List<int>.new()
+pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, params List<List<int>>, declarations List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    let braced = kind(pg, ast, call) == "ctor-expr"
+    var args = call_args(pg, ast, links, call)
+    if (braced) { args = child_with_kind(pg, ast, links, call, "ctor-fields") }
+    if (args < 0 && !braced) { return fail(errors, call, bind_arguments()) }
+    var used = paged_new()
     var i = 0
-    for (i < params.len()) {
-        used.push(0)
+    for (i < paged_len(params)) {
+        paged_push(used, 0)
         i = i + 1
     }
-    var child = first_child(links, args)
+    var child = -1
+    if (args >= 0) { child = first_child(links, args) }
     var supplied = 0
     var form = -1
     for (child >= 0) {
@@ -691,9 +880,12 @@ pub fn map_argument_slots(pg List<int>, ast List<int>, links List<int>, src List
         var arg = -1
         if (node_kind == "arg") { arg = child }
         if (node_kind == "arg-tail") { arg = child_with_kind(pg, ast, links, child, "arg") }
+        if (node_kind == "ctor-field") { arg = child }
+        if (node_kind == "ctor-tail") { arg = child_with_kind(pg, ast, links, child, "ctor-field") }
         if (arg >= 0) {
-            let value = first_child(links, arg)
-            let named = kind(pg, ast, value) == "named-arg"
+            var value = first_child(links, arg)
+            if (braced) { value = arg }
+            let named = braced || kind(pg, ast, value) == "named-arg"
             var shape = 0
             var evaluation = value
             var slot = supplied
@@ -704,21 +896,21 @@ pub fn map_argument_slots(pg List<int>, ast List<int>, links List<int>, src List
                 evaluation = child_with_role(pg, ast, links, value, "value")
                 if (slot < 0) { return fail(errors, label, slot) }
             }
-            if ((form >= 0 && form != shape) || slot >= params.len() || used.get(slot) != 0) {
+            if ((form >= 0 && form != shape) || slot >= paged_len(params) || paged_get(used, slot) != 0) {
                 return fail(errors, arg, bind_arguments())
             }
             form = shape
-            used.set(slot, 1)
-            mappings.push(call)
-            mappings.push(evaluation)
-            mappings.push(slot)
+            paged_set(used, slot, 1)
+            paged_push(mappings, call)
+            paged_push(mappings, evaluation)
+            paged_push(mappings, slot)
             supplied = supplied + 1
         }
         child = next_sibling(links, child)
     }
     i = 0
-    for (i < params.len()) {
-        if (used.get(i) == 0 && child_with_role(pg, ast, links, params.get(i), "default") < 0) {
+    for (i < paged_len(params)) {
+        if (paged_get(used, i) == 0 && child_with_role(pg, ast, links, paged_get(params, i), "default") < 0) {
             return fail(errors, call, bind_arguments())
         }
         i = i + 1
@@ -726,20 +918,20 @@ pub fn map_argument_slots(pg List<int>, ast List<int>, links List<int>, src List
     return 0
 }
 
-pub fn bind_source(pg List<int>, ast List<int>, links List<int>, src List<int>, modules List<int>, roots List<int>, package_source bool, external List<int>, declarations List<int>, uses List<int>, mappings List<int>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, package_source bool, external List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let max_steps = fuel.get(0)
-    if (max_steps <= 0 || max_steps > 1000000 || row_count(ast) > max_steps) {
+    if (max_steps <= 0 || max_steps > 2000000000 || row_count(ast) > max_steps) {
         return fail(errors, 0, bind_budget())
     }
-    var scopes = List<int>.new()
-    var heads = List<int>.new()
-    var prototypes = List<int>.new()
-    var definitions = List<int>.new()
+    var scopes = paged_new()
+    var heads = paged_new()
+    var prototypes = paged_new()
+    var definitions = paged_new()
     let indexed = build_declarations(pg, ast, links, src, package_source, scopes, heads, declarations, prototypes, errors, fuel, deadline)
     if (indexed != 0) { return indexed }
     let associated = bind_prototypes(ast, src, scopes, heads, declarations, prototypes, definitions, errors, fuel, deadline)
     if (associated != 0) { return associated }
-    var imports = List<int>.new()
+    var imports = paged_new()
     let collected = collect_imports(pg, ast, links, src, modules, imports, errors, fuel, deadline)
     if (collected != 0) { return collected }
     let imported = resolve_imports(pg, ast, src, roots, heads, declarations, imports, errors, fuel, deadline)
@@ -747,8 +939,8 @@ pub fn bind_source(pg List<int>, ast List<int>, links List<int>, src List<int>, 
     let bound = bind_occurrences(pg, ast, links, src, modules, roots, scopes, heads, declarations, imports, external, uses, errors, fuel, deadline)
     if (bound != 0) { return bound }
     var index = 0
-    for (index < prototypes.len()) {
-        uses.set(prototypes.get(index), definitions.get(index))
+    for (index < paged_len(prototypes)) {
+        paged_set(uses, paged_get(prototypes, index), paged_get(definitions, index))
         index = index + 1
     }
     var row = 0
@@ -757,7 +949,7 @@ pub fn bind_source(pg List<int>, ast List<int>, links List<int>, src List<int>, 
         if (kind(pg, ast, row) == "call") {
             let callee = direct_callee(pg, ast, links, row)
             if (callee >= 0) {
-                let decl = uses.get(callee)
+                let decl = paged_get(uses, callee)
                 if (decl >= 0 && decl_category(declarations, decl) == function_decl()) {
                     let mapped = map_call(pg, ast, links, src, row, decl, declarations, mappings, errors, fuel, deadline)
                     if (mapped != 0) { return mapped }

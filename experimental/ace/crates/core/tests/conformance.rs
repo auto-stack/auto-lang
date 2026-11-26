@@ -106,6 +106,13 @@ mod plan120_deep_module_import;
 
 #[path = "cases/plan120_dynamic_rows.rs"]
 mod plan120_dynamic_rows;
+#[path = "cases/plan111_multi_store.rs"]
+mod plan111_multi_store;
+#[path = "cases/plan111_store_records.rs"]
+mod plan111_store_records;
+// PLAN-111（023 真语料）：AGE view 循环值名的软关键字 `tag` 拼写。
+#[path = "cases/plan111_view_loop_soft_keyword.rs"]
+mod plan111_view_loop_soft_keyword;
 // PLAN-116（U05 030 真语料）：视图回调实参占位 `$0`。
 #[path = "cases/plan116_view_event_arg.rs"]
 mod plan116_view_event_arg;
