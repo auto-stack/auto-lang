@@ -496,7 +496,49 @@ pub(crate) fn declares_age_store(input: &PackageModuleInput) -> bool {
             input.source[offset + token.len()..].starts_with(char::is_whitespace)
                 && input.source[..offset].chars().next_back()
                     .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
+                // A declaration starts its own line. Prose that merely names
+                // the store (a comment, a call argument) must not send the unit
+                // through the Store projection, which rejects sibling `view`
+                // declarations.
+                && input.source[..offset]
+                    .rsplit(['\n', '\r'])
+                    .next()
+                    .is_none_or(|line| line.chars().all(char::is_whitespace))
         })
+}
+
+#[cfg(test)]
+mod declares_age_store_tests {
+    use super::*;
+
+    fn input(source: &str) -> PackageModuleInput {
+        PackageModuleInput {
+            package: "app".into(),
+            version: String::new(),
+            id: "sidebar".into(),
+            source: source.into(),
+            provider: None,
+        }
+    }
+
+    #[test]
+    fn plan1146_prose_naming_a_store_is_not_a_store_declaration() {
+        assert!(!declares_age_store(&input(
+            "// 列表遍历的是 store 算好的索引表\nwidget NavTree() {}\n",
+        )));
+        assert!(!declares_age_store(&input("let owner = pick(store 1)\n")));
+        assert!(!declares_age_store(&input("let stored = 1\n")));
+    }
+
+    #[test]
+    fn plan1146_a_line_initial_store_declaration_is_detected() {
+        assert!(declares_age_store(&input(
+            "store NotesStore {\n    model {}\n}\n",
+        )));
+        assert!(declares_age_store(&input(
+            "widget A {}\n  store NotesStore {}\n",
+        )));
+    }
 }
 
 /// Project one route unit with the same Store bindings as package compilation.
