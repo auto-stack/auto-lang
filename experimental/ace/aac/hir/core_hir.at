@@ -794,6 +794,20 @@ fn lower_console_print(pg List<int>, ast List<List<int>>, links List<List<int>>,
 
 // A standalone call can be a list effect or an ordinary call whose
 // result is discarded by the source program.
+// PLAN-1142 T-05: the script item's statement children own their rows. The
+// module-level bindings sit beside those statements, so a span test against
+// the statement children (not the item) tells them apart without walking
+// every row's ancestors.
+fn script_statement(ast List<List<int>>, links List<List<int>>, script int, row int) bool {
+    if (script < 0) { return false }
+    var child = first_child(links, script)
+    for (child >= 0) {
+        if (start_of(ast, row) >= start_of(ast, child) && end_of(ast, row) <= end_of(ast, child)) { return true }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
 fn discarded_call(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, stmt int) int {
     if (kind(pg, ast, stmt) != "expr-stmt") { return -1 }
     let value = child_with_role(pg, ast, links, stmt, "value")
@@ -937,7 +951,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         let outer = parent(ast, row)
         var owner = -1
         if (outer >= 0) { owner = paged_get(owners, outer) }
-        if (row == script_value) { owner = script }
+        if (script >= 0 && (row == script_value || script_statement(ast, links, script, row))) { owner = script }
         if (decl_category(declarations, row) == function_decl()) { owner = row }
         if (global_category(decl_category(declarations, row))) {
             owner = global_definition(count, row, initializer_mode())
@@ -1679,6 +1693,36 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         let value = paged_get(expressions, script_value)
         let lane = paged_get(facts, script_value)
         if (value < 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
+        // PLAN-1142 T-05: a script's top-level assignments run in its entry
+        // body (its bindings are module cells initialized before entry).
+        var scripted_stmt = first_child(links, script)
+        for (scripted_stmt >= 0) {
+            if (!take_step(fuel, deadline)) { return failed(errors, scripted_stmt, bind_budget()) }
+            var entry = scripted_stmt
+            if (kind(pg, ast, scripted_stmt) == "stmt") { entry = first_child(links, scripted_stmt) }
+            if (entry >= 0 && kind(pg, ast, entry) == "assign-stmt") {
+                let name = child_with_role(pg, ast, links, entry, "name")
+                if (name < 0) { return failed(errors, entry, hir_reference_error()) }
+                let target = paged_get(uses, name)
+                if (target < 0) { return failed(errors, entry, hir_reference_error()) }
+                if (decl_category(declarations, target) != global_var_decl()) { return failed(errors, entry, hir_mutability_error()) }
+                let written = child_with_role(pg, ast, links, entry, "value")
+                if (written < 0) { return failed(errors, entry, hir_unsupported()) }
+                var assigned = paged_get(expressions, written)
+                if (assigned < 0) { assigned = descendant_expression(links, expressions, written) }
+                if (assigned < 0) { return failed(errors, entry, hir_unsupported()) }
+                let wanted = paged_get(facts, target)
+                assigned = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, wanted, assigned, script, entry, fuel, deadline)
+                let store = append_global_write(row_count(ast), entry, target, script, assigned, exprs, expr_pos, args)
+                let discarded = row_count(ast) * 8 + entry
+                paged_push(locals, script)
+                paged_push(locals, discarded)
+                paged_push(locals, integer_type())
+                paged_push(locals, immutable_slot())
+                append_statement(statements, script, initialize_op(), discarded, store, -1)
+            }
+            scripted_stmt = next_sibling(links, scripted_stmt)
+        }
         append_block(blocks, script, script, return_exit(), -1, value)
         paged_push(defs, script)
         paged_push(defs, lane)
@@ -3761,6 +3805,13 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
             let entry = first_child(links, statement)
             if (value >= 0 || entry < 0) { return -1 }
             if (!global_category(decl_category(declarations, entry))) {
+                if (kind(pg, ast, entry) == "assign-stmt" && value < 0) {
+                    // A top-level assignment of a script binding runs in the
+                    // script body; only the single trailing expression is the
+                    // script value.
+                    statement = next_sibling(links, statement)
+                    continue
+                }
                 if (kind(pg, ast, entry) != "expr-stmt") { return -1 }
                 value = child_with_role(pg, ast, links, entry, "value")
                 if (value < 0) { return -1 }
@@ -3906,7 +3957,7 @@ fn reachable_definitions(defs List<List<int>>, exprs List<List<int>>, selected L
     return index
 }
 
-fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, control int, entry_name Str) int {
+fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, records List<List<int>>, texts List<List<int>>, defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, layouts List<List<int>>, globals_out List<Str>, fuel List<int>, deadline i64, control int, entry_name Str) int {
     var entry = -1
     var at = 0
     for (at < paged_len(defs)) {
@@ -3945,6 +3996,26 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
         }
         scan_at = scan_at + 3
     }
+    // PLAN-1142 T-05: module cells and the getter/setter intrinsics that
+    // address them, in layout order (the wire cell index space).
+    var globals = paged_new()
+    var cells = paged_new()
+    var global_at = 0
+    var global_index = 0
+    for (global_at < paged_len(layouts)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let global_source = paged_get(layouts, global_at)
+        paged_push(globals, global_definition(row_count(ast), global_source, getter_mode()))
+        paged_push(globals, global_index)
+        paged_push(globals, 1)
+        paged_push(globals, global_definition(row_count(ast), global_source, setter_mode()))
+        paged_push(globals, global_index)
+        paged_push(globals, 2)
+        paged_push(cells, paged_get(layouts, global_at + 1))
+        paged_push(cells, paged_get(layouts, global_at + 2))
+        global_index = global_index + 1
+        global_at = global_at + global_layout_stride()
+    }
     let platform = used_platform_operations(exprs)
     var status = 0
     if (platform.len() > 0) {
@@ -3952,9 +4023,9 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
         let remapped = reachable_definitions(defs, exprs, selected, entry, row_count(ast), fuel, deadline)
         if (remapped < 0) { return remapped }
         entry = remapped
-        status = lower_base(selected, parameters, exprs, expr_pos, arg_index, args, records, hir_blocks, statements, functions, slots, blocks, instrs, operands, exact, fuel, deadline)
+        status = lower_base(selected, parameters, exprs, expr_pos, arg_index, args, records, hir_blocks, statements, functions, slots, blocks, instrs, operands, exact, globals, fuel, deadline)
     } else {
-        status = lower_base(defs, parameters, exprs, expr_pos, arg_index, args, records, hir_blocks, statements, functions, slots, blocks, instrs, operands, exact, fuel, deadline)
+        status = lower_base(defs, parameters, exprs, expr_pos, arg_index, args, records, hir_blocks, statements, functions, slots, blocks, instrs, operands, exact, globals, fuel, deadline)
     }
     if (status != 0) { return status }
     let applied = mir_control(control, functions, blocks, instrs, operands, exact, fuel, deadline)
@@ -3962,12 +4033,42 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     // Diagnostic escape (PLAN-1068 T-16): control 12 emits ABC without the
     // Auto-side shape check so the AV decoder can report the precise issue.
     if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline) }
-    let verified = verify_base(entry, functions, slots, blocks, instrs, operands, exact, texts, records, fuel, deadline)
+    let verified = verify_base(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline)
     if (verified != 0) { return verified }
-    return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline)
+    let encoded = encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline)
+    if (encoded != 0) { return encoded }
+    // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
+    // module cells on the linked program), so the caller learns the cells and
+    // their initializer functions from this transcript.
+    var cell_at = 0
+    for (cell_at < paged_len(layouts)) {
+        let cell_source = paged_get(layouts, cell_at)
+        let name_row = decl_name(declarations, cell_source)
+        var cell_name = "cell_" + from_int(cell_at / global_layout_stride())
+        if (name_row >= 0) { cell_name = spelling(src, ast, name_row) }
+        var lane_word = "int"
+        if (paged_get(layouts, cell_at + 1) == boolean_type()) { lane_word = "bool" }
+        var mutable_word = "const"
+        if (paged_get(layouts, cell_at + 2) == 1) { mutable_word = "mut" }
+        // The cell index disambiguates equal names from different packages
+        // (the parent admits a unique, non-empty cell name).
+        globals_out.push("global " + cell_name + "#" + from_int(cell_at / global_layout_stride()) + " " + lane_word + " " + mutable_word + "
+")
+        cell_at = cell_at + global_layout_stride()
+    }
+    var function_at = 0
+    for (function_at < paged_len(functions)) {
+        let defined = paged_get(functions, function_at)
+        if (global_mode(row_count(ast), defined) == initializer_mode()) {
+            globals_out.push("init " + from_int(function_at / function_stride()) + "
+")
+        }
+        function_at = function_at + function_stride()
+    }
+    return encoded
 }
 
-pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str) Str {
+pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, roots List<List<int>>, modules List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, layouts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, control int, abc List<List<int>>, entry_name Str, globals_out List<Str>) Str {
     var module_id = 0
     var script = -1
     var script_value = -1
@@ -4051,11 +4152,9 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
     is verified {
         Some(checked) -> {
             if (control >= 4) {
-                if (paged_len(layouts) > 0) {
-                    failed(errors, 0, outside_base_profile())
-                    return ""
-                }
-                let status = emit_base_mir(abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, fuel, deadline, control, entry_name)
+                // PLAN-1142 T-05: module globals ride the wire's cell
+                // opcodes, so the base MIR profile no longer refuses them.
+                let status = emit_base_mir(abc, ast, src, declarations, records, texts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, layouts, globals_out, fuel, deadline, control, entry_name)
                 if (status != 0) {
                     failed(errors, 0, status)
                     return ""

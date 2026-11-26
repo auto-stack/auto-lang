@@ -21,6 +21,8 @@ use app.base_ir.list_new_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.global_get_instruction
+use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.place_get_instruction
@@ -240,6 +242,17 @@ fn add_small_constant(constants List<List<int>>, lane int, value int) int {
     return index
 }
 
+// PLAN-1142 T-05: the global access table (definition id, cell index, mode)
+// that `emit_base_mir` derives from the verified global layouts.
+fn global_access_of(globals List<List<int>>, definition int) int {
+    var at = 0
+    for (at < paged_len(globals)) {
+        if (paged_get(globals, at) == definition) { return at }
+        at = at + 3
+    }
+    return -1
+}
+
 fn push_expr(work List<List<int>>, id int, stage int, first int, second int) int {
     paged_push(work, id)
     paged_push(work, stage)
@@ -251,7 +264,7 @@ fn push_expr(work List<List<int>>, id int, stage int, first int, second int) int
 // Each expression produces one typed temporary. The stack records postfix
 // work explicitly, including the two continuations of a lazy expression.
 // The current block can change even while evaluating a call argument.
-fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var results = paged_new()
     var range = List<int>.new()
@@ -688,6 +701,24 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == call_op()) {
+            // PLAN-1142 T-05: a getter/setter intrinsic is a module cell
+            // access on the wire, not a linked call.
+            let access = global_access_of(globals, data)
+            if (access >= 0) {
+                if (access + 1 >= paged_len(globals)) { return invalid_mir_reference() }
+                let cell = paged_get(globals, access + 1)
+                let access_mode = paged_get(globals, access + 2)
+                let cell_dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+                if (access_mode == 1) {
+                    add_instruction(instrs, block, global_get_instruction(), cell_dst, cell, -1, -1, expr)
+                } else {
+                    if (paged_len(results) - first != 1) { return invalid_mir_reference() }
+                    add_instruction(instrs, block, global_set_instruction(), cell_dst, cell, paged_get(results, first), -1, expr)
+                }
+                for (paged_len(results) > first) { paged_pop(results) }
+                paged_push(results, cell_dst)
+                continue
+            }
             let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
             if (target < 0) { return target }
             let count = paged_len(results) - first
@@ -812,7 +843,7 @@ fn push_body(work List<List<int>>, source int, entry int, next int, stop int, re
     return 0
 }
 
-fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs List<List<int>>, arg_index List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var current = paged_new()
     var range = List<int>.new()
@@ -849,7 +880,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                 push_body(work, second, body, body, after, body)
                 paged_set(current, 0, after)
             } else {
-                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, fuel, deadline)
+                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
                 if (value < 0) { return value }
                 if (op == if_statement()) {
                     let join = add_block(blocks, owner, source)
@@ -879,7 +910,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
         let exit = paged_get(hir_blocks, block * 6 + 2)
         if (exit == return_exit()) {
             let result = paged_get(hir_blocks, block * 6 + 5)
-            let value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, fuel, deadline)
+            let value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
             if (value < 0) { return value }
             let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)
             if (status != 0) { return status }
@@ -897,7 +928,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
     return 0
 }
 
-pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, hir_blocks List<List<int>>, statements List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
     var views = index_open()
     index_add(views, argument_index(), args, 3, 0, fuel, deadline)
     index_add(views, statement_index(), statements, statement_stride(), 0, fuel, deadline)
@@ -914,6 +945,13 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
         let count = range.get(1)
         if (!account(fuel, deadline, count * 2)) { return bind_budget() }
         let lane = paged_get(defs, definition + 1)
+        // PLAN-1142 T-05: a getter/setter intrinsic carries no body (its block
+        // word is -1) — the calls that address it lower to cell accesses, so
+        // it never becomes a MIR function of its own.
+        if (paged_get(defs, definition + 2) < 0) {
+            definition = definition + 4
+            continue
+        }
         if (!data_value(recs, lane) || paged_get(defs, definition + 2) != def) { return outside_base_profile() }
         var arity = 0
         var row = 0
@@ -957,11 +995,18 @@ pub fn lower_base(defs List<List<int>>, locals List<List<int>>, exprs List<List<
     definition = 0
     for (definition < paged_len(defs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
+        // PLAN-1142 T-05: intrinsics have no body, so the body pass skips
+        // them the same way the declaration pass does — their function index
+        // was never declared.
+        if (paged_get(defs, definition + 2) < 0) {
+            definition = definition + 4
+            continue
+        }
         let function = definition / 4
         let hir_entry = paged_get(defs, definition + 3)
         let entry = add_block(blocks, function, hir_entry)
         paged_set(functions, function * function_stride() + 3, entry)
-        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, blocks, instrs, operands, constants, fuel, deadline)
+        let status = lower_body(hir_entry, function, entry, views, exprs, arg_index, expr_pos, args, recs, hir_blocks, statements, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
         if (status != 0) { return status }
         definition = definition + 4
     }

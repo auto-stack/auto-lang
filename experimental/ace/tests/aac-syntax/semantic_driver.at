@@ -391,7 +391,8 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
             var abc = paged_new()
             var entry_name = "main"
             if (ct_deadline > 0i64 && get("AAC1055_CT_TARGET").len() > 0) { entry_name = ct_entry_name() }
-            let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name)
+            var globals_out = List<Str>.new()
+            let document = checked_core_atom(pg, ast, links, src, roots, modules, declarations, uses, mappings, facts, types, layouts, fuel, deadline, errors, control, abc, entry_name, globals_out)
             if (document.len() == 0) {
                 return "ERROR " + diagnostic_name(errors.get( 1)) + " " + location(ast, errors.get( 0), bases) + "\n"
             }
@@ -404,6 +405,17 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
 " }
             }
             // (control 13 is the unverified HIR text: it emits no ABC).
+            // PLAN-1142 T-05: the cell transcript travels beside the ABC (the
+            // wire carries no cell table); the parent admits the cells from it.
+            if (globals_out.len() > 0 && get("AAC1055_GLOBALS").len() > 0) {
+                var transcript = ""
+                for (true) {
+                    if (globals_out.len() == 0) { break }
+                    transcript = transcript + globals_out.remove(0)
+                }
+                if (write_text(get("AAC1055_GLOBALS"), transcript) != 0) { return "ERROR os.write
+" }
+            }
             if (control >= 4 && control != 13) {
                 // A large module's ABC exceeds one flat list (65536
                 // elements): drain it through the chunked writer.

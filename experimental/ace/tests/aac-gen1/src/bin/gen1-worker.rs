@@ -240,6 +240,68 @@ impl ChannelKind {
     }
 }
 
+/// PLAN-1142 T-05: admit the module cells the compiler transcribed beside the
+/// ABC. The transcript names each cell's lane word and whether it is mutable,
+/// plus the initializer functions in run order; the wire index of a lane is
+/// resolved against the decoded type table, so no numbering is duplicated.
+fn admit_cells(
+    module: &ace_av_core::mir::MirModule,
+    path: &Path,
+) -> Result<(Vec<ace_aac_bridge::WireGlobal>, Vec<u32>), (&'static str, String)> {
+    use ace_av_core::mir::MirType;
+    let transcript = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(("gen1.io", format!("read cell transcript: {error}"))),
+    };
+    let mut globals = Vec::new();
+    let mut initializers = Vec::new();
+    for line in transcript.lines() {
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("global") => {
+                let name = parts.next().unwrap_or("cell").to_string();
+                let lane = parts.next().unwrap_or("int");
+                let mutable = parts.next() == Some("mut");
+                let wanted = match lane {
+                    "bool" => MirType::Bool,
+                    "int" => MirType::I32,
+                    other => {
+                        return Err((
+                            "gen1.abc",
+                            format!("cell `{name}` has unsupported lane `{other}`"),
+                        ))
+                    }
+                };
+                let ty = module
+                    .types
+                    .iter()
+                    .position(|ty| *ty == wanted)
+                    .ok_or_else(|| {
+                        (
+                            "gen1.abc",
+                            format!("cell `{name}` lane `{lane}` is absent from the ABC type table"),
+                        )
+                    })? as u32;
+                globals.push(ace_aac_bridge::WireGlobal {
+                    name,
+                    ty,
+                    mutable,
+                });
+            }
+            Some("init") => {
+                let index = parts
+                    .next()
+                    .and_then(|value| value.parse::<u32>().ok())
+                    .ok_or_else(|| ("gen1.abc", "cell transcript names a malformed initializer".to_string()))?;
+                initializers.push(index);
+            }
+            _ => {}
+        }
+    }
+    Ok((globals, initializers))
+}
+
 fn entry_channel(module: &ace_av_core::mir::MirModule) -> ChannelKind {
     use ace_av_core::mir::MirType;
     let Some(func) = module.funcs.get(module.entry as usize) else {
@@ -456,6 +518,9 @@ fn run_chain(
     std::fs::create_dir_all(&work).map_err(|e| ("gen1.io", e.to_string()))?;
     let output = work.join("report.txt");
     let abc_path = work.join("closure.abc");
+    // PLAN-1142 T-05: the compile transcript carries the module cells and the
+    // initializer order (the ABC wire itself carries no cell table).
+    let globals_path = work.join("globals.txt");
 
     // 1. Gen1 compile (mir) — the Auto pipeline is the authority.
     //
@@ -494,7 +559,8 @@ fn run_chain(
         .env("AAC1047_OUTPUT", &output)
         .env("AAC1047_TYPED", "1")
         .env("AAC1047_HIR", "mir")
-        .env("AAC1055_ABC", &abc_path);
+        .env("AAC1055_ABC", &abc_path)
+        .env("AAC1055_GLOBALS", &globals_path);
     if let Some(project) = project {
         cmd.env("AAC1047_PROJECT", &project.root)
             .env("AAC1047_PACKAGE", "app")
@@ -559,6 +625,7 @@ fn run_chain(
     let decoded = ace_av_core::abc::decode_abc(&abc).map_err(|e| ("gen1.abc", format!("{e:?}")))?;
     let channel_kind = entry_channel(&decoded.module);
     let module = &decoded.module;
+    let (wire_globals, initializers) = admit_cells(module, &globals_path)?;
     let (expected_schema, mode) = ace_aac_gen1_conformance::native_bridge_route_module(module)
         .ok_or_else(|| {
             (
@@ -590,16 +657,8 @@ fn run_chain(
         },
         capabilities: module.capabilities.clone(),
         external_provider: None,
-        globals: module
-            .globals
-            .iter()
-            .map(|global| ace_aac_bridge::WireGlobal {
-                name: global.name.clone(),
-                ty: global.ty,
-                mutable: global.mutable,
-            })
-            .collect(),
-        initializers: module.init.clone(),
+        globals: wire_globals,
+        initializers,
     };
     let bridge =
         ace_aac_bridge::Client::new(&bridge_exe).map_err(|e| ("gen1.bridge", e.to_string()))?;

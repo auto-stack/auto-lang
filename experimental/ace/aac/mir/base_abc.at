@@ -15,6 +15,8 @@ use app.base_ir.list_get_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.global_get_instruction
+use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.platform_capability_operations
@@ -569,6 +571,21 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
     if (op == move_instruction()) {
         word(out, dst, 4)
         word(out, paged_get(slot_map, first), 4)
+        return 0
+    }
+    // PLAN-1142 T-05: module cell access (PLAN-960 wire opcodes 0x38/0x39).
+    // The cell index rides the first operand word; the stored slot follows it
+    // for a write.
+    if (op == global_get_instruction()) {
+        word(out, dst, 4)
+        word(out, first, 4)
+        return 0
+    }
+    if (op == global_set_instruction()) {
+        if (second < 0 || second >= paged_len(slot_map)) { return invalid_mir_reference() }
+        word(out, dst, 4)
+        word(out, first, 4)
+        word(out, paged_get(slot_map, second), 4)
         return 0
     }
     if (op == variant_pack_instruction()) {

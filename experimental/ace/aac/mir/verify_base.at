@@ -31,6 +31,8 @@ use app.base_ir.list_new_instruction
 use app.base_ir.list_place_instruction
 use app.base_ir.list_place_slot
 use app.base_ir.platform_call_instruction
+use app.base_ir.global_get_instruction
+use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.place_get_instruction
@@ -176,7 +178,7 @@ fn check_call(slots List<List<int>>, views List<List<int>>, functions List<List<
     return 0
 }
 
-fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, at int, fuel List<int>, deadline i64) int {
+fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, at int, fuel List<int>, deadline i64) int {
     let block = paged_get(instrs, at)
     if (!in_table(blocks, block_stride(), block)) { return invalid_mir_reference() }
     let row = block * block_stride()
@@ -250,6 +252,22 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
             if (actual != paged_get(recs, shape + 6 + index * 2)) { return invalid_mir_type() }
             index = index + 1
         }
+        return 0
+    }
+    if (op == global_get_instruction() || op == global_set_instruction()) {
+        // PLAN-1142 T-05: a module cell access — the cell index must exist,
+        // the destination (or stored value) lane must match the cell's lane.
+        if (first < 0 || first >= paged_len(cells) / 2) { return invalid_mir_reference() }
+        let cell_lane = paged_get(cells, first * 2)
+        let destination = slot_row(slots, owner, target)
+        if (destination < 0) { return invalid_mir_reference() }
+        if (op == global_get_instruction()) {
+            if (paged_get(slots, destination + 1) != cell_lane) { return invalid_mir_type() }
+            return 0
+        }
+        let source = slot_row(slots, owner, second)
+        if (source < 0) { return invalid_mir_reference() }
+        if (paged_get(slots, source + 1) != cell_lane) { return invalid_mir_type() }
         return 0
     }
     if (op == platform_call_instruction()) {
@@ -442,13 +460,13 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     return 0
 }
 
-pub fn check_base_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn check_base_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    return check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, fuel, deadline)
+    return check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline)
 }
 
-fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, fuel List<int>, deadline i64) int {
+fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, views List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
     if (!in_table(functions, function_stride(), entry)) { return invalid_mir_reference() }
     if (paged_get(functions, entry * function_stride() + 2) != 0) { return invalid_mir_type() }
     var at = 0
@@ -515,7 +533,7 @@ fn check_indexed_shape(entry int, functions List<List<int>>, slots List<List<int
     at = 0
     for (at < paged_len(instrs)) {
         if (!account(fuel, deadline, 0)) { return bind_budget() }
-        let status = check_instruction(functions, slots, blocks, instrs, views, operands, constants, texts, recs, at, fuel, deadline)
+        let status = check_instruction(functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, at, fuel, deadline)
         if (status != 0) { return status }
         at = at + instruction_stride()
     }
@@ -694,10 +712,10 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
     return 0
 }
 
-pub fn verify_base(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn verify_base(entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, texts List<List<int>>, recs List<List<int>>, cells List<List<int>>, fuel List<int>, deadline i64) int {
     var views = index_open()
     index_add(views, slots_by_owner(), slots, slot_stride(), 0, fuel, deadline)
-    let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, fuel, deadline)
+    let shape = check_indexed_shape(entry, functions, slots, blocks, instrs, views, operands, constants, texts, recs, cells, fuel, deadline)
     if (shape != 0) { return shape }
     index_add(views, blocks_by_owner(), blocks, block_stride(), 0, fuel, deadline)
     index_add(views, instructions_by_block(), instrs, instruction_stride(), 0, fuel, deadline)
