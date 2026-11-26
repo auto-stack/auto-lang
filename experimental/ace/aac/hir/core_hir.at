@@ -1561,6 +1561,25 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return true
 }
 
+// The row that carries the use fact for an `is` scrutinee: the block form
+// names the local directly, the aggregate form wraps it in a condition
+// expression.
+fn scrutinee_row(links List<List<int>>, uses List<List<int>>, node int, fuel List<int>, deadline i64) int {
+    var pending = paged_new()
+    paged_push(pending, node)
+    for (paged_len(pending) > 0) {
+        let row = paged_pop(pending)
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (row >= 0 && paged_get(uses, row) >= 0) { return row }
+        var child = first_child(links, row)
+        for (child >= 0) {
+            paged_push(pending, child)
+            child = next_sibling(links, child)
+        }
+    }
+    return -1
+}
+
 // PLAN-1142 T-05: `is r { Ok(v) -> { .. }; Err(e) -> { .. } }` over a result
 // local. The Ok guard selects the arm; the Err arm is the else edge, and each
 // arm projects its own payload lane through its own arm index.
@@ -1583,9 +1602,12 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
         append_block(blocks, synthetic, owner, return_exit(), -1, value)
         return synthetic
     }
-    let expression = paged_get(expression_ids, body)
+    var expression = paged_get(expression_ids, body)
+    if (expression < 0) { expression = descendant_expression(links, expression_ids, body) }
     if (expression < 0) { return hir_unsupported() }
-    let op = paged_get(exprs, expression + 2)
+    let position = paged_get(expr_pos, expression)
+    if (position < 0) { return hir_unsupported() }
+    let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
     if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op()) { return hir_unsupported() }
@@ -1598,9 +1620,12 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
 fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, pending List<List<int>>, statement int, block int, owner int, loop_id int, fuel List<int>, deadline i64) int {
     let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
     if (scrutinee < 0) { return hir_reference_error() }
-    let root = paged_get(uses, scrutinee)
-    let lane = paged_get(facts, scrutinee)
-    let value = paged_get(expressions, scrutinee)
+    let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    if (binding < 0) { return hir_reference_error() }
+    let root = paged_get(uses, binding)
+    let lane = paged_get(facts, binding)
+    var value = paged_get(expressions, scrutinee)
+    if (value < 0) { value = descendant_expression(links, expressions, scrutinee) }
     if (root < 0 || value < 0 || !local_definition(decl_category(declarations, root))) { return hir_reference_error() }
     if (!is_result(records, lane)) { return hir_unsupported() }
     var arm = first_child(links, statement)
@@ -1610,14 +1635,31 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     var err_binding = -1
     for (arm >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        if (kind(pg, ast, arm) == "match-arm") {
+        let arm_form = kind(pg, ast, arm)
+        if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
             if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
-            let body = child_with_role(pg, ast, links, arm, "body")
+            // The block form names the pattern on the arm; the aggregate form
+            // wraps it in `agg-arm-pat` and carries the body under `rhs`.
+            let head = child_with_role(pg, ast, links, arm, "pattern")
+            var name_row = head
+            if (head < 0) {
+                let matched = child_with_role(pg, ast, links, arm, "pat")
+                if (matched < 0) { return hir_unsupported() }
+                name_row = child_with_role(pg, ast, links, matched, "pattern")
+                if (name_row < 0) { return hir_unsupported() }
+            }
+            var body = child_with_role(pg, ast, links, arm, "body")
+            if (body < 0) {
+                let rhs = child_with_role(pg, ast, links, arm, "rhs")
+                if (rhs >= 0) { body = first_child(links, rhs) }
+            }
             if (body < 0) { return hir_unsupported() }
-            let pattern = child_with_role(pg, ast, links, arm, "pattern")
-            if (pattern < 0) { return hir_unsupported() }
-            let name = spelling(src, ast, pattern)
-            let payload = child_with_role(pg, ast, links, arm, "payload")
+            var payload = child_with_role(pg, ast, links, arm, "payload")
+            if (payload < 0) {
+                let matched = child_with_role(pg, ast, links, arm, "pat")
+                if (matched >= 0) { payload = child_with_role(pg, ast, links, matched, "payload") }
+            }
+            let name = spelling(src, ast, name_row)
             if (name == "Ok") {
                 if (ok_body >= 0 || payload < 0 || decl_category(declarations, payload) != pattern_binding_decl()) { return hir_unsupported() }
                 ok_body = body
@@ -1628,8 +1670,7 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 err_binding = payload
             }
         } else {
-            let form = kind(pg, ast, arm)
-            if (form != "is" && form != "lbrace" && form != "rbrace" && form != "semi" && arm != scrutinee) { return hir_unsupported() }
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
         }
         arm = next_sibling(links, arm)
     }
@@ -1723,7 +1764,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 queue_block(pending, step, first_child(links, step), statement)
                 continue
             }
-            if (form == "is-stmt") {
+            if (form == "is-stmt" || form == "agg-is-stmt") {
                 if (lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, statements, pending, statement, block, owner, loop_id)) {
                     continue
                 }
