@@ -1,12 +1,13 @@
 ---
 plan_id: PLAN-954
-status: drafting
+status: archived
+completion_kind: superseded
 feature_name: 批量回归夹具的路径字面量与就绪证据
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-06
+updated_at: 2026-11-26
 plan_revision: 1
-supersedes_spec_components: [docs/specs/tool-execution/project.md]
+supersedes_spec_components: []
 new_spec_components: []
 touched_goals: []
 affects: [tool-execution, auto-lang-tests]
@@ -18,6 +19,11 @@ total_steps: 5
 # [PLAN-954] 批量回归夹具的路径字面量与就绪证据
 
 ## 0. 变更摘要
+
+2026-11-26 用户确认关闭本计划，实施任务 0/5。原 HTTP 验证逐例移交
+[ACE 网络标准库接替验收](../../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)，
+子进程就绪问题移交 [D-954-2](../KNOWN-DEBT-AND-RISKS.md#d-954-2--auto-tool-execution-非拥有后代就绪证据)，
+由 auto-tool-execution 维护。下文保留原草案及失败记录。
 
 950触发的主检出周期回归发现两类夹具问题：Windows临时路径直接嵌入Auto字符串会把\r解释为回车；stdin非拥有后代负控在原250ms调用后等待心跳，批量时一次未观察到所需后代就绪。固定源码隔离重放绿不抹首红。本包只修夹具与证据有效性，不改产品时限或行为，不作为944的新前置。
 
@@ -96,6 +102,13 @@ Rust tests、原fixed cargo组、Windows x64原oracle、现有te-child和字符�
 
 `stage: new | plan_id: PLAN-954 | plan_revision: 1 | outcome: pass (draft execution contract) | next: future work authorization then T-01/T-02 | task_ids: all pending | scope: AutoLang test fixtures only`
 
-## 10. 待澄清事项
+2026-11-26 收尾核对：路径组的 4 个原例已在 ACE 接替验收中逐项登记，状态为待验。
+PLAN-1140 批次的 auto-lang 组在执行测试前因 WinError 2 退出。auto-tool-execution
+50 项通过，含原就绪用例（5.199 s）。该次通过与 11 月 6 日首红分开记录。
+原本拟对 tool-execution 规范提出的变更随旧草案关闭。此次交付是验证义务和债务的移交，
+无实现提交、无新的运行结果。原 954 未创建开发树或分支，当前无 954 材料目录。
+批量结果 SHA-256 `7a06db3926e867a5ad844ca0b2e6c150a13ba7b6871195b08a9133df4bbe1aa6`。
+
+## 10. 待澄清事项（原草案）
 
 本包尚未实施授权；由test governance/tool-execution owner后继认领，不成为944依赖。T-01负责原deadline与状态证据的可行决策；任何门限/支持集变化需另有明确裁定。路径转义和真实就绪状态目标已确定，无需借此扩写产品执行器。

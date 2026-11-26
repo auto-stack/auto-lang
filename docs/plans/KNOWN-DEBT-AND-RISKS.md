@@ -4411,9 +4411,24 @@ PLAN-999（2026-11-09）按原关闭条件交付修复（commit `981c8ea85`，�
 owner=auto-tool-execution；PLAN-953 r2已交付65db88be2150991b9c3bbe79d527891fd6a7a27f：结束后新peek才可EOF；原始两流最后字节/最后I/O错误永久反例修前红修后绿，完整职责43/43无LEAK/残留，新950基面两个真实ACE消费者各1/1，canonical535cdafa3c393a06ceae0635dce506bb04577c304d7fc09565b699dde7b00fb4。953归档6/6、tree/branch/scope已清理，无hold。952两次历史空输出具体因果未冒确定，952仍须重基D953后重做完整ACE门；941原目标未完成。原确定性源码副本反例与首红记录见952 §9，原源码SHA c177b278f1d805d21c808054a847adde0bc830e1e24ad0db9b811ce8298e4e09。
 
 
-### D-954-1 / D-954-2 — 周期batch的路径产码与非拥有夹具就绪（新观察，未关闭）
+### D-954-1 — Windows HTTP 路径验证移交 ACE
 
-950触发全量37组终态（覆盖source6b6b191c3）发现：①旧plan349/727测试直接将Windows TEMP路径嵌入Auto双引号literal，runtime-temp分段经Win32规范为反斜杠后触发合法\r转义，4项HTTP文件case假红；同scope scratch根原12+3合法控制绿，相关测试/lexer/transfer在合并窗口零改动。②auto-tool-execution deadline_covers_blocked_stdin_with_unowned_holder批量一次后置wait_first_tick未见2s心跳，原1case隔离绿；尚无产品根因，不以timeout码证明后代状态。新[PLAN-954](954-batch-fixture-path-and-readiness.md)认领夹具修复（owner=test governance/tool-execution fixtures），保原250ms/elapsed1500ms/2s及所有权/真实退出，不放宽或ignore。关闭条件=原路径literal往返与真实HTTP文件结果、被测后代状态/原预算/退出证据与独立review；仅建draft，未修复。全量raw exit1及旧媒体/sys/宏/ownership/LSP/pilot红另留.last-batch-regression.json，不拿重放绿抹首红。原反例与控制完整折入954，batch raw按政策清理，无原始材料hold。
+来源是 11 月 6 日 PLAN-950 触发的批量回归（覆盖 `6b6b191c3`）。
+原 plan349/727 夹具直接插入 Windows TEMP 路径，`\runtime-temp` 的 `\r`
+被解析为回车，4 项 HTTP 文件用例失败。普通 scratch 路径对照 12+3 通过。
+2026-11-26 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md) 授权收尾，移交给 ACE 网络标准库维护方，
+以 [ACE HTTP 文件路径接替验收](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)
+中的四项真实文件结果关闭。目前待验，PLAN-1140 批次的 auto-lang 组未执行到这些用例。
+
+### D-954-2 — auto-tool-execution 非拥有后代就绪证据
+
+维护方为 auto-tool-execution。11 月 6 日批量回归中，
+`deadline_covers_blocked_stdin_with_unowned_holder` 在原 250 ms 截止后，
+等待 2 s 未见后代心跳。原样隔离重放 1/1 通过；11 月 26 日批量回归
+auto-tool-execution 50/50 通过，含原例。首红原因仍未知。
+同类失败再现时，核对创建、心跳、截止与退出时序。关闭时须实证写阻塞、非拥有后代
+已启动且存活、实际退出，保留 250 ms 截止、运行耗时小于 1500 ms、2 s 心跳窗口和
+原所有权断言。来源见 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md)。
 
 ### D-944-R1 — assembly batch诊断与取消缓存生命周期（CLOSED，PLAN-944 final re-review r2）
 
@@ -4437,9 +4452,15 @@ D-944-R1关闭补证：e269f417895ffa09493fd42390d24ef336f503f4的Arc缓存根�
 - Reader按已有“实参先绑定局部”约定处理，已记录canonical real-library；不以此宣称修复VM通用嵌套native语义。关闭条件：语言侧最小化零参native嵌套/多参位置/前后表达式组合，独立修复并原始反例与普通函数/直接native正控通过；原始观察在PLAN-956 §9。该债不放宽本次Rust/VM实际业务值对拍。
 
 
-### D-957-1 — 周期门 auto-api-gen 发现阶段 rustc 崩溃（2026-11-06，未关闭）
+### D-957-1 — auto-api-gen 发现阶段 rustc 崩溃历史记录
 
-owner=Rust构建/工具链分诊；[PLAN-957](957-batch-api-gen-rustc-crash-triage.md) r1仅drafting0/5。after956完整37组batch原auto-api-gen发现命令编译auto-lang-core default lib时rustc1.98.0以0xc0000005 STATUS_ACCESS_VIOLATION退出，无常规类型error；该组未执行测试，不能计PASS。原因未定，不冒称资源/缓存/源码回归。同轮后续case-parent build成功只作不同编译图正控，不证明原profile恢复。四原始文件逐字节复制到plan-artifacts/plan-957，hash/命令/版本在Plan，具名hold关闭条件=原因/对照与必要修复复审完成、摘要折叠后删除。batch及956不做相关源码修复/不改门。
+维护方为 Rust 构建与工具链。11 月 6 日 after956 批次中，rustc 1.98.0 编译
+auto-lang-core 默认库时以 `0xc0000005 STATUS_ACCESS_VIOLATION` 退出，
+auto-api-gen 未执行测试。11 月 8 日同组通过且未见原崩溃，11 月 26 日
+现行批次 3/3 通过。根因仍未知。2026-11-26 用户确认
+[PLAN-957](archive/957-batch-api-gen-rustc-crash-triage.md) 搁置归档，原始证据具名保留于
+`D:/autostack/plan-artifacts/plan-957/`。同类编译器访问冲突复发时开后续调查，
+用原 command、stderr、stdout 与 result 对照。
 
 同轮另复现plan707_spike_cancel_gap_active_job_future_not_stopped旧RED705原信息；源码及async_http未改，精确用例已在上方D858解决记录中保有“偶发时序族”历史，不凭旧全绿销掉本轮红。原有媒体夹具、sys_natives、core ACE误选、macros E0308、LSP缺包、pilot legacy域红保持；主线周期收据完整列出，未确认新增产品回归。
 

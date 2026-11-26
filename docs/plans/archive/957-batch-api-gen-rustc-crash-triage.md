@@ -1,9 +1,10 @@
 ---
 plan_id: PLAN-957
-status: drafting
+status: archived
+completion_kind: shelved
 feature_name: Batch auto-api-gen rustc crash triage
 created_at: 2026-11-06
-updated_at: 2026-11-06
+updated_at: 2026-11-26
 plan_revision: 1
 current_step: 0
 total_steps: 5
@@ -13,6 +14,10 @@ touched_goals: []
 ---
 # PLAN-957 auto-api-gen 发现阶段 rustc 崩溃分诊
 ## 0. 变更摘要
+
+2026-11-26 用户确认搁置归档，实施任务 0/5。Windows 上同类 rustc 访问冲突复发时，
+由 Rust 构建与工具链维护方引用 [D-957-1](../KNOWN-DEBT-AND-RISKS.md#d-957-1--auto-api-gen-发现阶段-rustc-崩溃历史记录) 开新调查，
+用本计划保存的原始命令与输入作对照。
 周期batch after956新增一项编译器进程崩溃；原样登记，不冒认为产品类型错误/机器资源问题。仅起草fix-forward调查，不在956内更改编译器/配置或重跑全队列。
 ## 1. 目标
 AC01(work)：准确重建原发现命令、profile/features/flags/target/incremental及工具链与源码身份，定位可复现边界或有界不复现证据。
@@ -48,7 +53,17 @@ AC01..05以实际来源/进程退出/发现的完整用例列表/原例恢复与
 - [ ] T05(merge) 实际门、交付与归档清理（AC05）。
 ## 9. 复审记录
 stage:new | r1 | drafted only；未独立复审，未实施。
-## 10. 待澄清事项
+2026-11-26 归档核对：11 月 8 日批量回归已记录同组通过且未见原崩溃
+（收据提交 `68210696b`）；11 月 26 日 PLAN-1140 现行批次该组 3/3 通过。
+原发现命令未按历史配置重放，根因未知，本次无实现提交、无新测试。原 957 无开发树或分支。
+
+保留件位于 `D:/autostack/plan-artifacts/plan-957/`。四份原始文件逐一核对字节数
+和 SHA-256 均与下方记录一致。来源清单 `origin-manifest.json`（966 bytes，SHA-256
+`fdac0b3521edc4d65605296cee3cd10e07a56ec58af2e94fb299dbd0a5e3eba8`）一并保留。
+具名持有方为 Rust 构建与工具链维护方，理由为原始编译器访问冲突尚未归因。
+同类崩溃复发后用于调查；原因与关闭依据经复审并归并到后续调查记录后释放持有。
+
+## 10. 待澄清事项（原草案）
 具体故障层/复现条件未知；不是要求用户先提供环境信息，可由T01本机取证开始。实施前遵守新计划授权/确认规则，不将batch登记等同实施批准。
 
 原始证据：

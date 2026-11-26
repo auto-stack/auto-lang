@@ -111,3 +111,23 @@ If-Range/416/12MiB/chunked/队列饱和回基线）+ VM 腿（plan727_http_trans
 新面收据/坏 options/取消/进度 relay）+ 31_plan727 golden（sync/async 发射矩阵）
 + e2e 编译运行 4 件（`http_e2e_plan727_*`，test-http-e2e 门）。证据报告：
 `docs/plans/reports/727-transfer-{decision,parity,resources,verification}.md`。
+
+## ACE HTTP 文件路径接替验收
+
+[PLAN-954](../../../plans/archive/954-batch-fixture-path-and-readiness.md) 的 Windows 路径验证由
+[ACE 网络标准库](../../ace-migration/m2-stdlib-network.md)的文件传输用例接替。
+网络标准库维护方负责用例和真实文件结果。AV 接入沿用 [ACE 网络用例](../../../../experimental/ace/crates/av/tests/cases/net_974.rs) 的真实回环测试，
+[PLAN-1068 T-03](../../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)
+收各适用 ACE 后端的库与文件组合运行证据。当前待验。
+
+| 旧测试义务 | ACE 接替用例应观察的结果 |
+|---|---|
+| `plan349_tests::test_http_download` | 请求完成，目标文件实读字节等于回环服务的响应体 |
+| `plan349_tests::test_http_download_resume` | 从已有前缀续传后，目标文件与完整响应逐字节一致 |
+| `plan349_tests::test_multipart_file_functional` | 从真实路径读取待上传文件，回环服务收到含文件内容的 multipart 请求 |
+| `plan727_vm_transfer_download_wait_success` | 等待返回成功收据，目标文件的旧内容被响应字节替换 |
+
+四项覆盖 Windows 含反斜杠的真实临时路径，至少包含以 `r`、`n`、`t` 开头的
+路径段，并保留 Unicode 和普通路径对照。若夹具生成 Auto 源，验证路径字面量逐字符往返，
+用去掉必要转义的负例证明能检出旧误拼接。通过后在迁移记录中逐项链接新用例和运行结果，
+在旧 VM 测试退役清单中记录四项验证已由新用例覆盖。
