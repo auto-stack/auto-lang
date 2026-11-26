@@ -36,14 +36,16 @@ fn is_sha256(text: &str) -> bool {
         && !text.contains(|c: char| c.is_ascii_uppercase())
 }
 
-/// The prepared tool identity the rows were produced with (the digests of
-/// the three preparation manifests plus the preparation directory).
+/// The prepared tool identity the rows were produced with (the BLAKE3
+/// digests of the three preparation manifests plus the preparation
+/// directory). The field names carry the algorithm because a consumer must
+/// compare with the same hash — never assume SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolIdentity {
     pub gen1_dir: String,
-    pub tools_manifest_sha256: String,
-    pub compile_manifest_sha256: String,
-    pub driver_manifest_sha256: String,
+    pub tools_manifest_blake3: String,
+    pub compile_manifest_blake3: String,
+    pub driver_manifest_blake3: String,
 }
 
 /// One language-corpus row of one generation's replay.
@@ -159,9 +161,9 @@ impl ClReceipt {
             errors.push("receipt tool identity names no preparation directory".into());
         }
         for (name, digest) in [
-            ("tools", &self.tool_identity.tools_manifest_sha256),
-            ("compile", &self.tool_identity.compile_manifest_sha256),
-            ("driver", &self.tool_identity.driver_manifest_sha256),
+            ("tools", &self.tool_identity.tools_manifest_blake3),
+            ("compile", &self.tool_identity.compile_manifest_blake3),
+            ("driver", &self.tool_identity.driver_manifest_blake3),
         ] {
             if !is_sha256(digest) {
                 errors.push(format!(
@@ -367,9 +369,9 @@ mod tests {
             suite_sha256: sha('c'),
             tool_identity: ToolIdentity {
                 gen1_dir: "D:/prep/gen1".into(),
-                tools_manifest_sha256: sha('d'),
-                compile_manifest_sha256: sha('e'),
-                driver_manifest_sha256: sha('f'),
+                tools_manifest_blake3: sha('d'),
+                compile_manifest_blake3: sha('e'),
+                driver_manifest_blake3: sha('f'),
             },
             rows_total: 0,
             denominator: 0,

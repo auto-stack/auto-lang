@@ -1257,11 +1257,70 @@ fn judge_refusal_row(
         });
     }
     let Some(stage) = stage_for_code(code) else {
-        // A refusal code without a declared Stage (the AAC instance solver and
-        // the pending-work gate report their own families) is still a NAMED
-        // coverage gap: the row never reached the behavior it checks. It is
-        // owned by the compiler implementation, never an unowned adapter
-        // error.
+        // The adapter does not mirror every diagnostic family's Stage (the
+        // source checker, the AAC instance solver and the pending-work gate
+        // report their own families). When the oracle declares the SAME code,
+        // the code — plus the optional message — is the identity the corpus
+        // fixes, so compare those directly: an exact match is a real PASS (or
+        // a named option gap when an AV-only face was never observed), and a
+        // message mismatch is a real FAIL. Anything else stays a NAMED
+        // coverage gap owned by the compiler implementation, never an unowned
+        // adapter error.
+        if let Completion::Error {
+            code: Some(want),
+            message,
+            ..
+        } = completion
+        {
+            if want == code {
+                let mut mismatches = Vec::new();
+                if let Some(want) = message {
+                    mismatches.extend(match_message(want, head.trim_end()).err());
+                }
+                if mismatches.is_empty() {
+                    if let Some(option) = option_gap {
+                        let gap = GapNote {
+                            family: option.family,
+                            code: option.code.clone(),
+                            owner: option.owner,
+                            detail: format!(
+                                "{}; the expected diagnostic {} was observed ({})",
+                                option.detail,
+                                code,
+                                head.trim_end()
+                            ),
+                        };
+                        return Ok(Gen1Run {
+                            verdict: Verdict::error(format!(
+                                "gen1 named gap {} ({}): {}",
+                                gap.family, gap.code, gap.detail
+                            )),
+                            phase: Some(gap.family),
+                            code: Some(gap.code.clone()),
+                            gap: Some(gap),
+                            channel: None,
+                            evidence: None,
+                        });
+                    }
+                    return Ok(Gen1Run {
+                        verdict: Verdict::pass(),
+                        phase: Some(code_phase(code)),
+                        code: Some(code.to_string()),
+                        gap: None,
+                        channel: None,
+                        evidence: None,
+                    });
+                }
+                return Ok(Gen1Run {
+                    verdict: verdict_for(mismatches),
+                    phase: Some(code_phase(code)),
+                    code: Some(code.to_string()),
+                    gap: None,
+                    channel: None,
+                    evidence: None,
+                });
+            }
+        }
         let gap = gap_note(code, head, pending);
         return Ok(Gen1Run {
             verdict: Verdict::error(format!(
@@ -1276,6 +1335,37 @@ fn judge_refusal_row(
         });
     };
     let mismatches = diagnostic_mismatches(stage, code, head.trim_end(), completion);
+    if mismatches.is_empty() {
+        if let Some(option) = option_gap {
+            // The compiler produced the expected diagnostic, but the check
+            // also declares an AV invocation/observation face this lane never
+            // observed. A matching diagnostic alone cannot complete such a
+            // row: it stays a NAMED gap (never a PASS on the strength of the
+            // other faces).
+            let gap = GapNote {
+                family: option.family,
+                code: option.code.clone(),
+                owner: option.owner,
+                detail: format!(
+                    "{}; the expected diagnostic {} was observed ({})",
+                    option.detail,
+                    code,
+                    head.trim_end()
+                ),
+            };
+            return Ok(Gen1Run {
+                verdict: Verdict::error(format!(
+                    "gen1 named gap {} ({}): {}",
+                    gap.family, gap.code, gap.detail
+                )),
+                phase: Some(gap.family),
+                code: Some(gap.code.clone()),
+                gap: Some(gap),
+                channel: None,
+                evidence: None,
+            });
+        }
+    }
     Ok(Gen1Run {
         verdict: verdict_for(mismatches),
         phase: Some(code_phase(code)),
@@ -1492,6 +1582,62 @@ mod tests {
         let gap = pending.gap.expect("a named pending-work gap");
         assert_eq!(gap.family, "pending-work/effects");
         assert_eq!(gap.code, "aac.pending-work/1");
+    }
+
+    #[test]
+    fn an_error_oracle_with_an_unobserved_option_face_is_a_named_gap() {
+        // F-1141-R1-01: a matching compiler diagnostic must not turn a row
+        // PASS while a declared AV-only option face was never observed.
+        let error_oracle = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.argument".into()),
+            message: None,
+        };
+        let head = "ERROR source.argument 0 1..5";
+        let plain = judge_refusal_row(head, &error_oracle, None).unwrap();
+        assert_eq!(plain.verdict.status, Status::Pass);
+        let option = option_gap_from(
+            None,
+            Some(&{
+                let mut av = av_spec("d_main");
+                av.foreign = Some(auto_test_case::contract::ProbeAvForeignSpec {
+                    kind: "c".into(),
+                    provider: "c".into(),
+                });
+                av
+            }),
+        );
+        let run = judge_refusal_row(head, &error_oracle, option.as_ref()).unwrap();
+        assert_eq!(
+            run.verdict.status,
+            Status::Error,
+            "never PASS on a partial row"
+        );
+        let gap = run
+            .gap
+            .as_ref()
+            .expect("the unobserved option face is a gap");
+        assert_eq!(gap.code, "gen1.option.foreign");
+        assert!(gap.detail.contains("source.argument"), "{:?}", gap.detail);
+        // A contradicting diagnostic still wins: the observed behavior is
+        // wrong regardless of the unproduced option face.
+        let run = judge_refusal_row(
+            "ERROR bind.unresolved 0 1..5",
+            &error_oracle,
+            option.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert!(run.gap.is_none());
+        // A success-oracle refusal keeps the earlier, more specific compiler
+        // gap (the option face stays recorded in §9/§10 scope, not here).
+        let run = judge_refusal_row(
+            "ERROR bind.unresolved 0 1..5",
+            &Completion::Success,
+            option.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(run.gap.as_ref().unwrap().code, "bind.unresolved");
     }
 
     #[test]
@@ -1991,7 +2137,7 @@ mod tests {
         }
     }
 
-    fn manifest_sha256(prep: &Path, name: &str) -> String {
+    fn manifest_blake3(prep: &Path, name: &str) -> String {
         std::fs::read(prep.join(name))
             .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
             .unwrap_or_default()
@@ -2236,9 +2382,9 @@ mod tests {
             suite_sha256: suite.suite_sha256.clone(),
             tool_identity: ToolIdentity {
                 gen1_dir: prep.display().to_string(),
-                tools_manifest_sha256: manifest_sha256(&prep, "tools.manifest"),
-                compile_manifest_sha256: manifest_sha256(&prep, "compile.manifest"),
-                driver_manifest_sha256: manifest_sha256(&prep, "driver.manifest"),
+                tools_manifest_blake3: manifest_blake3(&prep, "tools.manifest"),
+                compile_manifest_blake3: manifest_blake3(&prep, "compile.manifest"),
+                driver_manifest_blake3: manifest_blake3(&prep, "driver.manifest"),
             },
             rows_total: 0,
             denominator: 0,

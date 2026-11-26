@@ -36,13 +36,16 @@ DLL（实测 KERNEL32+BCRYPT）；collections runtime 为静态摘要钉扎对�
   交给 Gen1 链判定；AV 只作独立对照，Gen1 行只从所声明的 AAC 路径产生。
   `Auto` 与 `AutoScript`（`.as`，`ac-av/language-source-run-v1` 已准入的
   同一方言）都按原字节送编译器，不由适配器预拒。
-- **观测契约**。父端只判真实观测，worker 不臆造值。已交付的面：进程退出
-  码、stdout/stderr 字节、编译器诊断（阶段/码/消息）、入口通道、`result`
-  文本、`artifacts`（逻辑路径 → 字节）、`trace`（事件序列）、`nodes`
-  （视图文本）。入口通道来自解码 ABC 的入口签名：`unit` 无载荷，`value`
-  的载荷即真实 PE 退出码；文本/对象结果在原生程序车道没有可观测形态，
-  worker 声明 `observable: false` 并给出边界。请求与响应一一对应：父端只
-  请求 oracle 声明的面，未请求的面出现即拒绝（替换/陈旧 worker 控制）。
+- **观测契约**。父端只判真实观测，worker 不臆造值。**已交付且可判定**的
+  面：进程退出码、stdout/stderr 字节、编译器诊断（阶段/码/消息）与入口
+  通道；入口通道来自解码 ABC 的入口签名，`unit` 无载荷、`value` 的载荷即
+  真实 PE 退出码。`result` 文本、`artifacts`（逻辑路径 → 字节）、`trace`
+  （事件序列）、`nodes`（视图文本）的**契约判定已接线**，但原生程序车道
+  当前没有这些生产者：worker 返回 `observable: false` 并给出生边界，父端
+  记具名缺口，绝不把未生产的观测当作 PASS（见 §4）。请求与响应一一对应：
+  除入口通道（每个运行行总是观测，用于区分 unit 与 int 0 并绑定退出码）外，
+  父端只请求 oracle 声明的面；未请求的面出现即拒绝（替换/陈旧 worker
+  控制）。
 - **Unit 通道**（PLAN-862）。unit 无 i32 载荷，仅通道名可与 int 0 区分；
   本车道的消费者映射是 PE 退出 0，adapter 同时核通道名与退出码，任一不符
   即红。带非空 stdout 的 unit 行照常比较两个流。
@@ -58,10 +61,12 @@ DLL（实测 KERNEL32+BCRYPT）；collections runtime 为静态摘要钉扎对�
   代际、套件路径与 SHA-256、三份准备清单摘要、`rows_total`、required
   `denominator`（总数减语料自带适用性排除）、状态计数、以及逐行记录
   （case/check、独立预期 `expect`、源/预期摘要、阶段、码、通道、工具与
-  产物身份、detail）。校验 fail-closed：少报分母、重复 `(case, check)`、
-  闭集外状态、无源/预期身份或无真实观测的 PASS、run 阶段 PASS 缺入口通道
-  或原生产物身份、无 owner 的缺口一律拒绝。该收据是 PLAN-1143 三代认证的
-  逐行输入。
+  产物身份、detail）。身份字段按算法命名（`*_blake3`），消费方不得按
+  SHA-256 比对；`evidence.executable_blake3` 是单次重链的工件身份，跨跑
+  不稳定，PE 确定性必须按 `normalize_pe_for_determinism` 判定。校验
+  fail-closed：少报分母、重复 `(case, check)`、闭集外状态、无源/预期身份
+  或无真实观测的 PASS、run 阶段 PASS 缺入口通道或原生产物身份、无 owner
+  的缺口一律拒绝。该收据是 PLAN-1143 三代认证的逐行输入。
 
 ## 4. 已知缺口（named pending，owner 见 PLAN-1053 §10 / PLAN-1141 §9）
 
