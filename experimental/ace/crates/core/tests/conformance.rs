@@ -97,6 +97,9 @@ mod plan116_handler_return;
 mod plan116_store_import;
 #[path = "cases/plan120_actions_member.rs"]
 mod plan120_actions_member;
+// PLAN-1146（015 真语料）：借来的列表元素存进未定型列表的最小复现。
+#[path = "cases/plan1146_store_borrow_push.rs"]
+mod plan1146_store_borrow_push;
 // PLAN-120（U06 041）：受检控件内建（widget.editor/1、widget.host/1）的源面准入。
 #[path = "cases/plan120_widget_host.rs"]
 mod plan120_widget_host;
