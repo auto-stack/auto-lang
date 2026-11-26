@@ -242,3 +242,31 @@ per-op 诊断消费）。
 - **值语义与借用**：记录是值——构造/赋值按值深拷贝（`Str` 字段独立，列表仍是共享集合）；view/handler 只读模型字段时是借用，不得落成 owned 临时量或在其收尾释放。两端共用同一描述面与此所有权约定（023 的 `me == nil` / `me.username` 是活语料）。
 - **两端同源**：AV live runtime 与 A2Vue TS 宿主的 Store 值编解码据同一描述面生成，不各写一份布局。
 - **永久用例**：`ace-core` `plan111_multi_store.rs`、`plan111_store_records.rs`、`plan111_view_loop_soft_keyword.rs`，AutoUI `plan111_package_text_input.rs`；原样 023 的 AV 装载/点击/详情/登录/关闭→重开证据在该计划 §9。
+
+### AGE 包面数值与异步语法（PLAN-1134）
+
+> 来源：PLAN-1134（2026-11-27 交付；工作树 auto-lang `plan-1134-dev` / auto-ui `plan-1134-dev`，复审见计划 §9）。只写已验行为与具名边界。
+
+### AGE 包面数值与异步语法（PLAN-1134 已验）`。
+
+### AGE 包面数值与异步语法（PLAN-1134 已验）
+
+- **`.as(T)` 兼容别名**：AGE 包面的点后方法位接受关键字 `as`，解析结果与 `.to(T)` 相同
+  （`BuiltinMethod::NumTo`），只对 AGE 包面/组件面子集生效；显式数值转换与既有 legacy 提升走
+  同一条发射面（`legacy_numeric_casts` → auto-language 描述符），否则生成的 `expr.cast`
+  无法重绑。隐式 float→int 收窄仍具名拒（`implicit-float-to-int-field`）。
+- **store 体的数值提升**：legacy `widget` 跨度的 int↔float 隐式提升（`age_widget_numeric_cast`）
+  扩到**同一包内 legacy 源**的 store 声明体（`numeric_promote_spans` 与 `legacy_age_widgets`
+  分开承载；仅当包内含 legacy `widget` 时按**包级**扩到全部单元）。文本/所有权语义仍只看
+  widget 跨度。非 legacy 包与组件面保持严格同型（负控：
+  `p107_legacy_chart_coordinates_widen_integer_offsets_to_float`）。
+- **`List<float>`/`List<f32>`**：`type-arg` 的 float/f32 臂增 `age-package`——产品预处理
+  （`normalize_store_model`）把 `[]float` 改写成 `List<float>`，这是产品路径的真实形状。
+- **`~T`/`.await`**：AGE 两面（component/package）接受 `~T`/`Future<T>` 结果注解与 `.await`
+  后缀；包面 `ret-ty` 同开 `?T`（`~?T` 客户端）。`~T` 是文档类型（见 SD-01）。
+- **grammar-id（重冻结）**：`age-package` `5554fc45…` → `22ac5ada…`（`.as` 别名 + `type-arg`
+  float）→ `d49aca94bcb5d68a1470d12e0db02147cf2cecc7eb508412310ba31eaf3d975b`
+  （`age-future-ty` 新规则 + `tilde` 词法）；`age-component` `43696578…` → `a87bf224…`（包面共用
+  规则体重排）→ `bb7d07fb38eca3fe1bf20cbdbc23e3f88867cfccff830ab0773d73da5e4283a3`；
+  `age-h0` 与 12 个非 AGE 邻居**逐字节不变**（`plan981_grammar_scope` 已按 975/981 先例重冻结）。
+
