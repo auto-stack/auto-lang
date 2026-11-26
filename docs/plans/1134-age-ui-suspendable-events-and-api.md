@@ -37,7 +37,9 @@ r4 待执行。实现 [Design 61 §2–3](../design/61-age-ui-async-and-viewport
 1. **D-1134-08**：受检包车道的服务拒绝是宿主级错误（`plan981_age_package_av` 已钉住），025 拒绝后对话框关不掉。→ 改契约，还是把 AC-04 该子项收窄为"服务边界拒绝/放行"？**落点已写在 D-1134-08**。
 2. **V-05**：受检 A2Vue 产物在 Chromium 里对 025 的 `double free on Str#1779`（**已证先于本计划排序改动**；四条缺口中的最后一条）。→ 交 AutoUI 生成侧，还是本计划继续修 lowering？**落点已写在 D-1134-02**。
 
-**一条命令即可续做**：裁定后 ①按落点实施并补证（真窗 deny 流程 / `AUTO_UI_ACE_WEB_E2E=1` 的 `plan1134_a2vue_chrome`）→ ②把 `plan-artifacts/plan-1134/spec-delta/PLAN-1134-spec-delta.md` 的五节按目标文件落地 `docs/specs/**` → ③T-06 合入、`git worktree remove` 前先跑 `wt-guard.ps1`、删 `plan-artifacts/plan-1134`。
+**规范已落地**：SD-01/02/04/05 在 auto-lang `9392628ec`，SD-03 在 auto-ui `4b1e61da`（直接落 master，不走分支）。
+
+**T-06 未合入（BLOCKED）**：`plan-1134-dev` 落后 master **174（auto-ui）/ 168（auto-lang）** 个提交，`git merge-tree` 量到 **14 处冲突**（7+7），正好是本计划改写的核心文件，而 master 侧已有其它计划的演进。盲解会覆盖别人的改动，因此停在"合入前置已完成、折中待做"：入口与逐文件对账顺序见 §9「T-06 合入尝试」。工作树与 `plan-artifacts/plan-1134` 按在途 scope 保留。
 
 ## 1. 目标
 
@@ -964,3 +966,21 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 | F-12 | observation | 单一进程级 `Notify`：双窗口时另一个等待者退化为计时器；`notify_one` 不会漏完成只会延迟 | 记入 D-1134-07 的残留说明（不阻断关闭条件） |
 
 **复审结论**：`needs_fix`。本轮据复审已修 F-2/F-7/F-8 并补了 F-3（split 20 轮）与 F-10（改动后拒绝样本）；F-1/F-4 新登记 D-1134-10/D-1134-11；F-5/F-6/F-9 记为具名残留与口径更正。**仍未闭合的都是需要用户裁定的三条**（D-1134-08/09、V-05），它们直接决定 AC-04 与 AC-03 能否收尾，因此 T-05 之后不能进入 T-06。
+
+### 2026-11-27 T-06 合入尝试：分支陈旧，合并被 14 处冲突阻断（BLOCKED，未合入）
+
+`stage: merge | plan_id: PLAN-1134 | outcome: blocked | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | branches: plan-1134-dev（两仓）`
+
+**事实（只读测量，`git merge-tree --write-tree --name-only master plan-1134-dev`）**：
+
+- auto-ui：分支落后 master **174 个提交**，冲突 **7 个文件**——`examples/ace_node_desktop_window.rs`、`src/ui/{ace_back_api,ace_node_desktop,ace_package_bridge,ace_package_sfc,ace_state_bridge}.rs`、`docs/specs/runtime/ace-package-widgets.md`。
+- auto-lang：落后 **168 个提交**，冲突 **7 个文件**——`av-core/src/av.rs`、`av-core/src/lib.rs`、`av-core/src/program_snapshot/saved_cells.rs`、`av/src/age_package/live_session.rs`、`av/src/component_event_sessions.rs`、`core/src/source/typecheck.rs`、`core/tests/cases/plan981_grammar_scope.rs`。
+- **冲突面正好是本计划改写的核心文件**，而 master 上的同名文件已由其它计划（1138/1142/1146 等）继续演进。
+
+**未合入的理由**：盲解这 14 处冲突等于把别人的改动按我的版本覆盖，违反"不得静默丢别人改动"的纪律；这不是机械冲突，是**语义折中**（事件派发、所有权、语法基线的同一段代码）。
+
+**已完成的合入前置**（规范已直接落 master，不经分支）：
+- auto-lang `9392628ec`：SD-01/SD-02/SD-04/SD-05 → `docs/specs/{ace-migration/component-event-sessions.md, stdlib/design/api-transport-contract.md, ace-migration/m2-age.md}`。
+- auto-ui `4b1e61da`：SD-03 → `docs/specs/runtime/ace-package-widgets.md`（分支侧的同一改动已 `revert`，`dc6b2e3b`，避免重复冲突）。
+
+**折中折点（下一次的入口）**：按上面的 14 个文件逐一对账——每个文件先看 master 侧自 `d43b4a76`/`7c00ee1b3` 以来的改动意图，再把本计划的增量搬过去；每搬完一个仓跑一次该仓的受影响面（auto-lang：`cargo t ace-av ace-source`；auto-ui：`plan1134_*` 13 个文件 + lib `p1134_`）。合入后按 §5 移除工作树（先 `wt-guard.ps1`）并删 `plan-artifacts/plan-1134`。
