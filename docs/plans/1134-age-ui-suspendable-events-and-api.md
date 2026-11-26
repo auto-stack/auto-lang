@@ -581,8 +581,14 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 - **AC-02 执行计数**：`one_accepted_write_runs_the_service_handler_exactly_once` 断言 `handler_entries == 1`（执行层，不是台账行数）。
 - **`stale` 按最新意图重发一次**：可合并读被判定 `stale` 后，桥立即以同键重发一次（新序号、新台账行，旧结果零发布）（`plan1134_stale_resend` 1 例）。
 
+**AC-04 采样能力已交付、口径未达标（同一提交链，round 15）**：
+- 采样口做进**真实绘制边界**：`mark_input_injected(latch)` 在脚本输入注入点取时刻 + 门闩状态（该实例此刻是否有在途 Http），`settle_input_draw_sample()` 在 `AceNodeDesktopWindow::view()`（每次真实绘制）结账；示例 `--project 025` + `PLAN1134_AC04_SAMPLING=1` 把 `input_to_draw_ms`（`samples_all`/`samples_latched`/`count_*`/`p95_*`/`max_latched`）写进证据 JSON（auto-ui `6243a528`）。
+- **实测（merged，`t04/ac04/merged.json`）**：`frames_rendered=5077`，真窗帧里是 025 的真实系统数据（20 核、19.9/31.8 GB、43.1%）；输入→绘制 **11 个样本，P95 0.65 ms、最大 0.65 ms**（门槛 250 ms），但**`count_latched=0`**——脚本 tick 时刻没有落在请求在途窗口内。
+- **不充 PASS**：`count_latched=0 < 20`，故 AC-04 的"每模式 ≥20 次门闩期间样本"仍未满足；`WM_NULL` 250 ms 探测、kill 拒绝/放行、关窗重放、A2Vue Chrome、旧 VM 对照同样未做。
+- 环境具名排除：`--test ace_node_desktop` 8 例红为 `ACE_NODE_DESKTOP_PREPARED_RUSTC` 前置缺失（把采样改动 stash 掉后同 8 例同红），按仓库裁定登记为环境前置，不计 PASS。
+
 **仍未闭合（转 T-05 未通过项，须下一轮 work）**：
-1. AC-04 全量（20 采样/模式、P95 ≤250 ms、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）。
+1. AC-04 全量（≥20 次**门闩期间**样本/模式、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）——采样口已就绪，需在慢端点在途窗口内注入脚本。
 2. 空闲宿主被完成**唤醒**（当前是每拍 `step()` 轮询，无唤醒原语）。
 4. `fd586f93` 需在 merge 时显式登记或拆出。
 
