@@ -106,11 +106,11 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 复审记录
 
-2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 6 | task_ids: T-01 | outcome: partial（⑩a、⑩b 已过；015 现卡在 ⑩c，未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-ui `37c9a0b4`；auto-lang `a8d496963` / `274ae8993`（基面同 round 5）| next: work（⑩c）
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 6 | task_ids: T-01 | outcome: partial（⑩a、⑩b 已过；015 现卡在 ⑩c，未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-ui `37c9a0b4`；auto-lang `a8d49696a` / `274ae8993`（基面同 round 5）| next: work（⑩c）
 
 **⑩a**（auto-ui `37c9a0b4`）：既有 `clone_store_handler_field_reads` 增加「已声明的字符串局部 = owned 字段」一形（015 `NewNote` 的 `f = .active_folder`）。单测 `field_read_local_tests` 1/1。实跑：`…runtime_handler_0_1` 的 use-after-move 消失。
 
-**⑩b**（auto-lang `a8d49696a` + `274ae8993`）：包面对合成的状态快照槽（`__age_s_*`）的读取会内部拷贝，widget 的输入参数槽（`__age_p_hidden_input_*`）此前不在其中。新增 `is_age_state_slot`（store 位置：`__age_s_*` 或输入参数）与 `is_age_readonly_slot`（`let` 绑定位置：不可变 `__age_s_*` 或输入参数），两处原判断分别改走这两个函数。实跑：视图片段的 use-after-move 消失，下一条挪到 ⑩c。**没有专门的回归用例**——会让 MIR 校验失败 的入口只在 ace-av 侧（`WidgetProgram::prepare`），本轮未补；证据是 015 实跑的推进与下列整组回归。
+**⑩b**（auto-lang `a8d49696a` + `274ae8993`）：包面对合成的状态快照槽（`__age_s_*`）的读取会内部拷贝，widget 的输入参数槽（`__age_p_hidden_input_*`）此前不在其中。新增 `is_age_state_slot`（store 位置：`__age_s_*` 或输入参数）与 `is_age_readonly_slot`（`let` 绑定位置：不可变 `__age_s_*` 或输入参数），两处原判断分别改走这两个函数。实跑：视图片段的 use-after-move 消失，下一条挪到 ⑩c。**没有专门的回归用例**——会让 MIR 校验失败的入口只在 ace-av 侧（`WidgetProgram::prepare`），本轮未补；证据是 015 实跑的推进与下列整组回归。
 
 **过程中自己引入并修掉的回归（如实记）**：`a8d49696a` 把两处原本条件不同的判断合成了一个，给状态槽也加上了「不可变」限制，而状态槽是可变局部，导致 `plan981_age_package_av::p122_widget_list_value_reads_leave_the_state_available` 失败（`cargo t ace-av` 1829 例中 1 败）。`274ae8993` 把两个条件原样分开后恢复。
 
