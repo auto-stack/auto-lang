@@ -125,8 +125,9 @@ B
   - owner_stage: work。前置 T-01，使用 T-05/T-06 的资源和闭包接缝进行组合检查。补异常清理、取消和任务生命周期。V-05。
 - [ ] T-09 补已承诺的 FFI 入口
   - owner_stage: work。前置 T-01。按原 profile 的批准范围执行适用目标及 provider，用真实库和进程验证。V-06。
-- [ ] T-10 合并各批证据
+- [~] T-10 合并各批证据
   - owner_stage: work。接 T-03–T-09，复验组合与共享触面。把逐项 Gen1 及适用的同源证据交 1068 与 1143。V-07。
+  - ◐ 2026-11-26：已跑与本轮触面相关的固定组与手工档——`ace-aac-syntax`（隔离 53/53）、`ace-aac-gen1`（隔离 20/20）、`ace-aac-bridge` PASS、`case-aac-gen1-language-parity` PASS、`ace-native`（23 红全部基线存量，含基面复核）、`ace-av-core`/`ace-native` 库单测、`aac1050_mir` 串行 66/66、全树 `gen-next` 通过、CL 矩阵定格 36/78/485/0。**未交**：T-05–T-09 语料批次的证据（该批未实施），以及向 1068/1143 的正式交接。
 - [ ] T-11 独立复审
   - owner_stage: review。前置 T-10。核冻结证据、漏项、归属、规范增量与具名基线差额。AC-05。
 - [ ] T-12 落地和交接
