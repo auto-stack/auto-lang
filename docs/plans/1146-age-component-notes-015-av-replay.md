@@ -46,7 +46,7 @@ total_steps: 7
 三道墙按遇到顺序：
 
 1. **组件事件会话运行时不收列表 model 字段**。`experimental/ace/crates/core/src/source/age_component.rs:3280` 的源侧检查已放行 `[]T`/`[N]T`/`List`，同文件 `:7074` 的事件程序面仍只收五种标量，诊断落在后者。
-2. **包面 `back.api` 不收可选返回签名**。门在 auto-ui `crates/auto-ui-runtime/src/ui/ace_back_api.rs`（及 `ace_back_api_legacy.rs`）：`pub fn toggle_pin(id int) ?Note` 报 `unsupported checked signature`。105 当时用 `P105_MEM_BACKEND=1` 把内存后端内联成 remove/insert shim 绕过该面，对 015 无效。
+2. **包面 `back.api` 不收 PATCH 与文本列表请求体（T-01 更正；原记为「不收可选返回签名」）**。门在 auto-ui `crates/auto-ui-runtime/src/ui/ace_back_api.rs` 的 `write_binding`：`?T` 顶层可选返回早已支持；`toggle_pin` 报 `unsupported checked signature` 是因为方法为 PATCH，`update_tags(id int, tags []str)` 另因请求体列表参数被拒。语言侧 `Http.patch_json` 已在受检闭集内。105 当时用 `P105_MEM_BACKEND=1` 把内存后端内联成 remove/insert shim 绕过该面，对 015 无效。
 3. **场景重放车道拒 handler 间调用**。`.Init` 体内的 `.SeedVocab()` 是通道调用，`age_component.rs:6005` 一带按「通道调用=宿主通知效应，重放车道无宿主」fail-closed（PLAN-980 #6p）。这是 105 §9 记的原阻断，前两道墙放行后仍会遇到。
 
 既有可复用件：105 交付的 store 内联（`m2-autoui.md` §16.1，`store.<Msg>(args)` 展开为 handler 体）、PLAN-106 的 typed-list 写面、PLAN-116/121 的跨单元 Store、PLAN-120 的受检 `actions` 成员槽。三道墙各自该走「能力补齐」还是「既有机制的接线/内联」，T-01 逐个定。
@@ -60,7 +60,9 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | 墙 | 落点（拟） | 不变量 |
 |---|---|---|
 | ① 列表 model 字段进事件程序 | `age_component.rs` 事件程序编译面；`experimental/ace/crates/av/src/component_event_sessions.rs` | 元素类型走 105/106 的 typed-list 语义；不支持的元素形状继续具名拒，不静默降级 |
-| ② `?T` 返回签名 | auto-ui `ace_back_api.rs` 的签名准入（本计划在 auto-ui 侧的最小改动，或交 AutoUI 后继计划——T-01 定） | `nil`/缺失与值区分；错误路径不回退旧 VM |
+| ② PATCH 方法与 `[]str` 请求体参数 | auto-ui `ace_back_api.rs` 的 `write_binding`（用户裁定：本计划在 auto-ui 侧做最小改动） | 不支持的签名形状继续具名拒；错误路径不回退旧 VM |
+| — Store 声明预筛误判（T-01 新发现） | auto-lang `experimental/ace/crates/core/src/source/packages.rs` 的 `declares_age_store` | 只把行首 `store` 当声明；注释里的「store」不再触发 Store 投影 |
+| ④ 用户声明的 `view fn`（T-01 新发现，待裁定） | `sidebar.at` 的 `view fn NoteRow(note: Note, active: bool)`；AGE 语法与核心均无此声明 | 待定 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -85,15 +87,38 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 ## 执行步骤
 
-- [ ] **T-01｜work｜冻结三道墙的最小复现与落点**。在 worktree `D:/autostack/.wt/lang-1146/auto-lang`（跨仓时 `bash scripts/new-wt-group.sh lang-1146 --branch plan-1146-dev`）内，对每道墙取 015 的最小片段，读通门代码，定「补能力 / 接线 / 内联」及各墙的仓归属。
+- [x] **T-01｜work｜冻结三道墙的最小复现与落点**。（2026-11-26 收据见 §9；墙②的判断已更正，另发现第四道墙 `view fn`）。在 worktree `D:/autostack/.wt/lang-1146/auto-lang`（跨仓时 `bash scripts/new-wt-group.sh lang-1146 --branch plan-1146-dev`）内，对每道墙取 015 的最小片段，读通门代码，定「补能力 / 接线 / 内联」及各墙的仓归属。
 - [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。
-- [ ] **T-03｜work｜墙②**：`?T` 返回签名准入（auto-ui 侧，或交 AutoUI 后继计划并在此记录）。
+- [x] **T-03｜work｜墙②**：auto-ui `ace_back_api.rs` 准入 PATCH 与 `[]str` 请求体参数（收据见 §9）。
 - [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。
 - [ ] **T-05｜work｜V-04 实跑**：015 六 handler 链回放与回归组。
 - [ ] **T-06｜review｜独立复审**：逐项核 AC-01..03、反例与实际 diff。
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 
 ## 复审记录
+
+2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 2 | task_ids: T-01/T-03 | outcome: partial（两处修复已在工作树分支提交；015 仍不可装载，新增第四道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`（基面 `19de9ab7b`）/ auto-ui `ba8af2dc`（基面 `1e004fc3`）| next: user
+
+**T-01 落点（实测，逐墙推进）**
+
+| 序 | 首个阻断 | 落点 | 状态 |
+|---|---|---|---|
+| ② | `source.age.back-api: … unsupported checked signature for toggle_pin` | auto-ui `ace_back_api.rs` `write_binding`：方法集无 PATCH；请求体参数无文本列表 | 已修 |
+| — | `source.age.store-import: cannot project Store declarations in app::sidebar: view is not part of this source profile` | auto-lang `packages.rs` `declares_age_store`：纯文本预筛把注释里的「store＋空白」当成 Store 声明，单元被强制走 Store 声明投影，遇到兄弟 `view` 声明即整包拒 | 已修（计划外的缺陷） |
+| ④ | `source.unsupported: module app::sidebar: view is not part of this source profile @3382` | `sidebar.at:40` 的 `view fn NoteRow(note: Note, active: bool)`：调用点内联，体内隐式引用调用方的循环变量 `k` | **未动，待裁定** |
+
+墙①（`--source` 组件面的 `st_notes is []Note`）与墙③（场景重放车道的 handler 调用）本轮没有走到：015 是多单元包，走包面 `--project`；原先记的 `.SeedVocab()` 位于 store 自身 handler 内，本路径尚未到达。`--source` 组件面在两处修复后未重跑。
+
+**T-03 收据**：`write_binding` 增加 `PATCH → Http.patch_json` 与 `("[]str" | "List<str>", Body) → List<Str>`。新增 `plan1146_patch_endpoints_and_text_list_bodies_are_bound`（正例：PATCH 绑定、`?Note` 的 nil 分支、`List<Str>` 参数与 `{tags: arg1}` 载荷）和 `plan1146_a_text_list_outside_the_body_is_still_unsupported`（反例：查询位置的 `[]str` 仍具名拒）。`cargo test -p auto-ui-runtime --features ace-bridge --lib ace_back_api`：7/7。PATCH 与列表载荷在真实 HTTP 代理上的实际收发本轮未验（015 未装载到该步）。
+
+**Store 预筛修复收据**：`declares_age_store` 只认行首（仅空白前导）的 `store`。新增两条单测。`cargo test -p ace-core --lib`：114 过 2 败 1 忽略；2 败（`age_package_legacy_list_default_types_match_their_elements`、`packages_reject_private_access_const_assign_store_export_and_templates`）在基面 stash 对照下同样失败，非本改动引入。`cargo test -p ace-core --test conformance -- plan116 plan111 store_age age_store`：65/65。未跑 `cargo t` 固定组。
+
+**015 回放（工作树二进制，`--project`）**：修②后 → Store 预筛误判；再修预筛后 → `view fn`。仍退出 4，未取得收据。
+
+**工作树补建**：auto-ui 的路径依赖按组内 `../auto-web` 解析，首次构建失败后补建 auto-web detached 树（`5d97406`，wt-guard clean）。
+
+证据：`plan-artifacts/plan-1146/`（t03-lib.log、t01-core-lib-all.log、t01-core-lib-base.log、t01-conformance.log、015-project-{1,2}.log）。
+
 
 ## 待澄清事项
 
