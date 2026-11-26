@@ -4,7 +4,7 @@ status: executing
 feature_name: AGE 可挂起事件与异步 API（025）
 author: [codex]
 created_at: 2026-11-24
-updated_at: 2026-11-26
+updated_at: 2026-11-27
 
 plan_revision: 6
 supersedes_spec_components: [docs/specs/ace-migration/component-event-sessions.md, docs/specs/stdlib/design/api-transport-contract.md, docs/specs/ace-migration/m2-age.md, auto-ui/docs/specs/runtime/ace-package-widgets.md]
@@ -26,6 +26,18 @@ r4 待执行。实现 [Design 61 §2–3](../design/61-age-ui-async-and-viewport
 
 **r6 增量（同日续）**：T-02 的 `.await` 面、`stale` 读依赖、有界队列/过载，与 T-03 的生成侧 `~T` 客户端、merged/split 双拓扑均已交付（auto-lang `156b313e7`/`fcfbf404b`，auto-ui `0a902526`/`fc838ded`/`9d2e05cb`）。T-02/T-03 尚余切片让出、按键合并、浏览器 Chrome 实跑与结构化请求；T-04 的 20 次真窗采样未执行。
 
+
+### 当前状态（2026-11-27 收尾，待两项裁定）
+
+**已关闭**：T-01 / T-01B / T-02 / T-03 / T-05 完成；**D-1134-01（UI 泵停顿，5 轮窗口内零超时、p99 13 ms）**、**D-1134-03（包车道实例 owner）**、**D-1134-05（SortName 4.3 s → 173–232 ms）**、**D-1134-07（完成唤醒）** 全部关闭；AC-03 的 `Timeout` 终态（包车道）与受检视图元素表（`badge`/`svg`/`path`/`line`）已补。
+
+**AC-04 已成立的部分**：两种拓扑各 20 次门闩期输入（`latched` 20/20、输入→绘制 P95 ≤0.40 ms）、`WM_NULL` 按原句零超时、排序/刷新/选中/关窗、结束进程在服务边界的拒绝与放行（两拓扑 2/2）、旧 VM 兼容对照（名称排序 0 预算错误）。
+
+**仍缺两条，均需裁定**（`/goal` 不授权我改验收标准、钉点契约或共用编译器）：
+1. **D-1134-08**：受检包车道的服务拒绝是宿主级错误（`plan981_age_package_av` 已钉住），025 拒绝后对话框关不掉。→ 改契约，还是把 AC-04 该子项收窄为"服务边界拒绝/放行"？**落点已写在 D-1134-08**。
+2. **V-05**：受检 A2Vue 产物在 Chromium 里对 025 的 `double free on Str#1779`（**已证先于本计划排序改动**；四条缺口中的最后一条）。→ 交 AutoUI 生成侧，还是本计划继续修 lowering？**落点已写在 D-1134-02**。
+
+**一条命令即可续做**：裁定后 ①按落点实施并补证（真窗 deny 流程 / `AUTO_UI_ACE_WEB_E2E=1` 的 `plan1134_a2vue_chrome`）→ ②把 `plan-artifacts/plan-1134/spec-delta/PLAN-1134-spec-delta.md` 的五节按目标文件落地 `docs/specs/**` → ③T-06 合入、`git worktree remove` 前先跑 `wt-guard.ps1`、删 `plan-artifacts/plan-1134`。
 
 ## 1. 目标
 
