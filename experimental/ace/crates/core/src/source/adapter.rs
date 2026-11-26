@@ -6050,6 +6050,18 @@ impl<'p> Emitter<'p> {
     fn ty_use_ref(&self, vt: VT) -> String {
         match vt {
             VT::Unit => "unit".to_string(),
+            // PLAN-1134（T-02）：AGE 两面的 `~T` 是**文档类型**——调用点必须
+            // `.await`，而函数体与发射值仍是 payload。没有 scheduler 任务表
+            // 的模块里 `Deferred` 只可能来自 AGE 的 `~T`（scheduler 面的
+            // future 句柄保持 `t_i32`，任务表非空）。
+            VT::Deferred(i) if self.program.sched_tasks.is_empty() => {
+                let result = self.program.function_types[i].result;
+                if result == VT::Unit {
+                    "unit".to_string()
+                } else {
+                    format!("\"{}\"", self.ty_name(result))
+                }
+            }
             other => format!("\"{}\"", self.ty_name(other)),
         }
     }

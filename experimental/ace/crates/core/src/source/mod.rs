@@ -328,6 +328,13 @@ impl SourceProfile {
         matches!(self, SourceProfile::Auto)
     }
 
+    /// PLAN-1134（T-02）：the two AGE author faces (component and package)
+    /// share the `~T` / `.await` surface — ordinary helpers spell a
+    /// suspending read `fn f() ~T` and callers materialize it with `.await`.
+    pub fn is_age_family(&self) -> bool {
+        matches!(self, SourceProfile::AgeComponent | SourceProfile::AgePackage)
+    }
+
     /// PLAN-864: whether the collections surface is accepted — List<T>/
     /// Option/Result/enum types, `is` dispatch, `for-in` iteration, record
     /// construction with owned fields, Str literals and the restricted

@@ -13577,6 +13577,12 @@ impl<'a> Engine<'a> {
                 || mk == self.cx.k.tok_r_spawn
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
+                // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式
+                // 等待位）；`.go` 不在本切片（不新增发射面）。
+                || (self.cx.profile.is_age_family() && mk == self.cx.k.tok_r_await)
+                // PLAN-1134（T-02）：AGE 包面以 TextRecord 域投影（`age_face`
+                // 标记），`~T` 的 `.await` 后缀按作者面放行，不进其它包面。
+                || (self.cx.age_face && mk == self.cx.k.tok_r_await)
                 || (self.cx.profile.is_auto_language()
                     && ([self.cx.k.tok_int_lit, self.cx.k.tok_true, self.cx.k.tok_false]
                         .contains(&mk)

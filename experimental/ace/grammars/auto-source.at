@@ -271,7 +271,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         vbar(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "|" }
         age-line-text(profiles: [age-component, age-package]) { line-text: "|", close: "}" }
         caret(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "^" }
-        tilde(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: "~" }
+        tilde(profiles: [aggregates, auto, scheduler, auto-packages, age-component, age-package]) { literal: "~" }
         bang { literal: "!" }
         dotquestion(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: ".?" }
         questionquestion(profiles: [aggregates, auto, scheduler, auto-packages, age-component, age-package]) { literal: "??" }
@@ -2651,6 +2651,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
+            // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
+            alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { optional-ty(field: "optional") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, record, record-instances, entry-unit, collections, closures, scalar-instances, scalar-ct, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { ident(field: "word") }
@@ -2685,6 +2687,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
+            // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
+            alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { optional-ty(field: "optional") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, record, record-instances, entry-unit, collections, closures, scalar-instances, scalar-ct, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { ident(field: "word") }
@@ -2740,8 +2744,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { i64-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u64-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { float-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f32-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { float-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { f32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { double-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f64-kw(field: "word") }
             alt { generic-ty(field: "generic") }
@@ -2785,6 +2789,24 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         future-ty(profiles: [auto]) {
             tilde(field: "t")
             err-inner(field: "inner")
+        }
+        // PLAN-1134（T-02）：AGE 两面的 `~T`（延迟结果）只收本面已放行的
+        // 标量/列表/泛型/记录名注解，不启用 err 面的宽类型词。
+        age-future-ty(profiles: [age-component, age-package]) {
+            tilde(field: "t")
+            age-future-inner(field: "inner")
+        }
+        age-future-inner(profiles: [age-component, age-package]) {
+            alt { int-kw(field: "word") }
+            alt { i32(field: "word") }
+            alt { bool(field: "word") }
+            alt(profiles: [age-package]) { float-kw(field: "word") }
+            alt(profiles: [age-package]) { f32-kw(field: "word") }
+            alt { age-list-ty(field: "list") }
+            alt { generic-ty(field: "generic") }
+            // 包面 ret-ty 已收 `?T`；`~?T`（可选应答客户端）同形。
+            alt(profiles: [age-package]) { optional-ty(field: "optional") }
+            alt { ident(field: "word") }
         }
         err-ty(profiles: [aggregates, auto, scheduler, auto-packages]) {
             bang(field: "b")
@@ -3805,7 +3827,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-view(same-line: true, field: "member") }
             // PLAN-965（M2-A）：`May.nil` 变体无载荷成员后缀（`nil` 为保留 token）。
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-nil(same-line: true, field: "member") }
-            alt(profiles: [auto]) { dot(same-line: true) r-await(field: "member") }
+            alt(profiles: [auto, age-component, age-package]) { dot(same-line: true) r-await(field: "member") }
             alt(profiles: [auto]) { dot(same-line: true) r-go(field: "member") }
             // PLAN-968: `Task.spawn` — the reserved `spawn` as a method
             // member (scheduler face only).
@@ -3823,7 +3845,18 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) ident(field: "word") rparen() {} }
+            // PLAN-1134（D-1134-2/C）：AGE 面的数值转换同时接受 legacy `.as(T)`
+            // 拼写与 float/f32 目标；两端都解析成与 `.to(T)` 相同的 NumTo（共享
+            // resolve 已按 `as`/`to` + 数值类型词分派，见 `resolve.rs` 的
+            // `"as" | "to"` 臂）。仅 age-package 增臂，其它 profile 的裁剪不变。
             alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
         }
         py-slice-subscript(profiles: [auto, auto-packages]) {
             lbracket(same-line: true)

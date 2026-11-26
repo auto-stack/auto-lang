@@ -79,9 +79,11 @@ impl ProgramSnapshot {
                 && !record_copy_compatible(producer, left.ty, right.ty)
             {
                 return Err(format!(
-                    "global.shared-store: incompatible checked field types for `{}` -> `{}` ({} vs {})",
+                    "global.shared-store: incompatible checked field types for `{}` -> `{}` (type #{} vs #{}, {} vs {})",
                     left.name,
                     right.name,
+                    left.ty,
+                    right.ty,
                     ty_text(producer, left.ty),
                     ty_text(producer, right.ty)
                 ));

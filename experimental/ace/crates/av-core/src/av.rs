@@ -1459,6 +1459,8 @@ pub struct SuspendedHttp {
 pub enum HttpEntryOutcome {
     Completed(ExecOutcome, ExecTrace),
     Suspended(SuspendedHttp),
+    /// PLAN-1134（T-02）：本执行段用完步数预算，帧保留待续（不提交、不结算）。
+    Sliced(SuspendedHttp),
 }
 
 /// PLAN-108（T-03c M2/M3）：携带宿主 HTTP provider 的会话派发入口
@@ -1494,9 +1496,10 @@ pub fn execute_program_entry_args_with_hosts(
         http,
         widget_host,
         None,
+        None,
     ) {
         HttpEntryOutcome::Completed(out, trace) => (out, trace),
-        HttpEntryOutcome::Suspended(_) => (
+        HttpEntryOutcome::Suspended(_) | HttpEntryOutcome::Sliced(_) => (
             ExecOutcome::Infra("http.client: parked without a resume lane".into()),
             ExecTrace::default(),
         ),
@@ -1514,9 +1517,15 @@ pub fn execute_program_http_resumable(
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
     resume: Option<SuspendedHttp>,
 ) -> HttpEntryOutcome {
-    execute_program_http_resumable_with_widget_host(prog, def_id, limits, cancel, args, http, None, resume)
+    execute_program_http_resumable_with_widget_host(prog, def_id, limits, cancel, args, http, None, resume, None)
 }
 
+/// PLAN-1134（T-02）/ PLAN-1146：统一入口——`slice` = 本次执行段的步数预算
+/// （`None` = 一次跑完，旧语义逐字节不变）。用尽即返回
+/// [`HttpEntryOutcome::Sliced`]，帧全部保留；调用方在**两次派发之间**处理
+/// 输入/绘制，再以 `resume` 传回继续。让出点**不产生提交**（handler 的提交在
+/// 体尾统一一次）。`widget_host` 是 master 侧（PLAN-1146 系）加的控件宿主通道。
+#[allow(clippy::too_many_arguments)]
 pub fn execute_program_http_resumable_with_widget_host(
     prog: &crate::program_snapshot::ProgramSnapshot,
     def_id: &str,
@@ -1526,6 +1535,7 @@ pub fn execute_program_http_resumable_with_widget_host(
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
     widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
     resume: Option<SuspendedHttp>,
+    slice: Option<u64>,
 ) -> HttpEntryOutcome {
     let (mut st, values) = match resume {
         Some(s) => (*s.st, s.values),
@@ -1582,8 +1592,17 @@ pub fn execute_program_http_resumable_with_widget_host(
         return HttpEntryOutcome::Completed(out, st.trace);
     };
     let view = prog.unit_view_at(slot as u32);
-    let out = dispatch(&view, limits, cancel, &values, &mut st, None, false)
-        .expect("no budget: the loop always terminates with an outcome");
+    let out = match dispatch(&view, limits, cancel, &values, &mut st, slice, false) {
+        Some(out) => out,
+        None => {
+            // 步数预算用尽：帧/值/arena 全留，交调用方在两段之间处理输入。
+            return HttpEntryOutcome::Sliced(SuspendedHttp {
+                st: Box::new(st),
+                def_id: def_id.to_string(),
+                values,
+            });
+        }
+    };
     if st.http_park.is_some() {
         return HttpEntryOutcome::Suspended(SuspendedHttp {
             st: Box::new(st),

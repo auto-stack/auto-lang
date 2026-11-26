@@ -225,7 +225,7 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // AGE 视图软关键字 `tag` 拼写（前值 cc512467…）合并在同一份
             // `auto-source.at` 上，profile 字节因此同时变化；其余 13 邻居逐字节
             // 不变（下表逐行冻结）。AgeComponent 合并值为 183af1be…。
-            "183af1bef718f5bc0bf9bbad70df5db4bd470696583f1bf8d582fa977b9bba27",
+            "38e5499123ac881c0260a992b64b2b3f89fca3a791b103f680b8b88cf06dc079",
         ),
         (
             SourceProfile::AgeH0,
@@ -376,6 +376,6 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-120（2026-11-26 具名重基线，合入重算）：同上——`actions` 成员
         //（前值 5554fc45…）与 PLAN-111 软关键字 `tag`（前值 1e44f49f…）合并后
         // 的 age-package profile 字节；其余邻居不变。合并值为 1f6577f1…。
-        "1f6577f1b43fecf7a146ede1cc245060e8d8f21b4731fcab25ce5d2c35e351e4"
+        "aae5ece127c22ebc1f193e74922069961019b209e03a7562230e42114700b68e"
     );
 }
