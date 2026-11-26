@@ -115,3 +115,32 @@ Upload/File 诊断门（声明专属返回 + 非凭据对象 → mismatch 500）
 `ApiDiagnostic {endpoint, file, stage(Parse/Type/Transpile/Implementation/
 Capability/Publish), reason, detail}`——生成失败的结构化载体（v1 定位粒度 =
 文件 + 端点名 + 阶段；AST span 管线另案）。
+
+## 受检 UI 的异步客户端与双拓扑（PLAN-1134）
+
+> 来源：PLAN-1134（2026-11-27 交付；工作树 auto-lang `plan-1134-dev` / auto-ui `plan-1134-dev`，复审见计划 §9）。只写已验行为与具名边界。
+
+### 受检 UI 的异步客户端与双拓扑（PLAN-1134 已验）
+
+- **客户端类型**：`api.at` 中返回 `T`、`~T` 或 `Future<T>` 的普通有限载荷端点，UI 导入一律
+  生成**单层** `pub fn name(…) ~T`（`~~T` 永不出现）；调用方 `.await` 取 payload。
+  记录形参按自己的类型进签名（`pub fn query_window(arg0 Query) ~T`），JSON 体按服务端绑定器
+  的既约形状 `{ <param>: <record> }` 投递（按形参名取值，不认"整体即记录"）。
+  嵌套可选、递归/自引用记录、默认值形参、流/上传/资源响应仍**具名拒绝**（诊断带端点名）。
+- **拓扑由启动器显式选择并打印**：`AUTO_UI_BACK_TOPOLOGY=merged|split`，未知值具名拒绝。
+  - **merged**：生成客户端把类型化请求经 `auto:back:` 交给**进程内**受检后端会话（零 TCP），
+    服务在独立于 UI 线程与事件 owner 的会话线程上执行；判据是
+    `TopologyWitness`：服务线程 id ≠ 调用线程 id 且 `loopback_requests == 0`。
+  - **split**：启动器起受检 back proxy 并发布回环基址（`AUTO_UI_CHECKED_BACK_SPLIT`），
+    客户端走**真实回环 HTTP**；判据是 `loopback_requests > 0`。
+  - 两种拓扑共用同一条 `route_request` 决策边（参数校验与授权相同）。
+- **结束进程授权**：merged 的进程内会话按 app_id 先过**同一张**策略表
+  （`AUTO_UI_VM_SYS_KILL_POLICY`，非法值具名失败）；拒绝同文：HTTP 403 + 稳定码
+  `sys.kill.permission_denied`。失败在传输层仍按拓扑区分（merged=`Rejected`，split=`Request`）。
+- **取消**：浏览器受检宿主持 `AbortController` 并把 `signal` 传给 `fetch`；实例卸载或读被
+  取代时 abort，传输侧收到取消。
+- **浏览器受检客户端**即 AutoUI 的 `checked_widget_view.js` 宿主（不取 AutoWeb 的 `api.ts`）。
+  错误映射与桌面两拓扑对齐：业务失败值是 200 数据；服务拒绝、超时、过载与取消是具名可辨的
+  失败。**边界**：025 的受检 A2Vue 产物尚未能在 Chrome 里跑通（lane 派生缺席、legacy 生成道
+  后端 E0432、受检视图元素表不含 `badge`）——记 D-1134-02。
+

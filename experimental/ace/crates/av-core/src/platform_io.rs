@@ -91,7 +91,7 @@ pub fn capability_satisfied(
 }
 
 pub const MAX_PLATFORM_IMPORTS: usize = 16;
-pub const MAX_TOTAL_HOST_IMPORTS: usize = 24;
+pub const MAX_TOTAL_HOST_IMPORTS: usize = 64;
 pub const MAX_PLATFORM_CALL_BYTES: usize = 65_536;
 pub const MAX_PLATFORM_RUN_BYTES: usize = 1_048_576;
 pub const MAX_OS_REGION_BYTES: usize = 16 * 1024 * 1024;

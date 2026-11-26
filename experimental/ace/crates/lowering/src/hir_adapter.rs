@@ -82,6 +82,37 @@ const MAX_EXPR_DEPTH: u32 = 512;
 /// against free functions' `d_<name>` and against every other method —
 /// two same-named methods on different records, or a method sharing a
 /// name with a free function, can never collide.
+/// PLAN-110：grafted 文本扫描内建（`text.at` 的 trim/find/case）是否出现。
+fn has_text_scan<'a>(mut kinds: impl Iterator<Item = &'a hir::DefKind>) -> bool {
+    kinds.any(|kind| {
+        matches!(
+            kind,
+            hir::DefKind::Intrinsic { symbol, .. }
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some()
+        )
+    })
+}
+
+/// PLAN-110：出现文本扫描内建的模块声明 `av.text.scan/1`（面无关，各 profile 同一条）。
+fn add_text_scan_capability(capabilities: &mut Vec<String>, scan: bool) {
+    let cap = ace_av_core::contract::TEXT_SCAN_CAPABILITY;
+    if scan && !capabilities.iter().any(|value| value == cap) {
+        capabilities.push(cap.to_owned());
+    }
+}
+
+/// The required capability list plus the text-scan capability the HIR actually uses.
+fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
+    let scan = checked
+        .bundle()
+        .modules
+        .iter()
+        .any(|module| has_text_scan(module.defs.iter().map(|def| &def.kind)));
+    let mut capabilities = checked.required_capabilities().to_vec();
+    add_text_scan_capability(&mut capabilities, scan);
+    capabilities
+}
+
 fn method_mir_name_reserved(
     module: &hir::Module,
     record: hir::TypeId,
@@ -198,7 +229,7 @@ pub fn lower_checked(
     } else {
         MirModule::new(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
 
     // Pass 1: scan defs — intern imports and fix function indices before any
     // body lowers (calls may reference later defs).
@@ -402,7 +433,7 @@ pub fn lower_checked_data(
         module: module.id_text.clone(),
     };
     let mut out = MirModule::new_data(owner);
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
 
     // Pass 1: defs — intrinsics/imports and function indices first.
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
@@ -628,7 +659,7 @@ fn lower_checked_collection_family(
     } else {
         MirModule::new_collections(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
     for c in extra_caps {
         out.capabilities.push((*c).to_string());
     }
@@ -641,6 +672,8 @@ fn lower_checked_collection_family(
         out.capabilities
             .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
     }
+    // PLAN-110：按模块自身的 HIR 实况补文本扫描能力（上面先写了 required 清单）。
+    add_text_scan_capability(&mut out.capabilities, has_text_scan(module.defs.iter().map(|def| &def.kind)));
 
     let mut def_map: BTreeMap<u32, CalleeRef> = BTreeMap::new();
     let mut fn_order: Vec<(u32, hir::TypeId, hir::BodyId, String)> = Vec::new();
@@ -677,8 +710,9 @@ fn lower_checked_collection_family(
                 // PLAN-1026: the py encoding intrinsics (the reconstruction
                 // pair and the PLAN-1129 bit-pattern readers) — the call
                 // sites emit their MIR directly; no CalleeRef.
-                if auto_language && ace_core::source::adapter::text_scan_signature(symbol).is_some()
-                {
+                // PLAN-110：AGE 包面同样派生文本能力（grafted `text.at` 的函数体在
+                // 消费单元里出现 `__ace_text_*` 内建时也要声明 `av.text.scan/1`）。
+                if ace_core::source::adapter::text_scan_signature(symbol).is_some() {
                     let cap = if matches!(symbol.as_str(), "__ace_text_upper" | "__ace_text_lower") {
                         ace_av_core::contract::TEXT_CASE_CAPABILITY
                     } else {
@@ -732,16 +766,24 @@ fn lower_checked_collection_family(
                     }
                 } else if ace_av_core::json_value::is_json_symbol(symbol)
                     || symbol == ace_av_core::widget_identity::SYMBOL
+                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                 {
                     // PLAN-117（round-35 ②）：json 值原语随内联体进入
                     // collections 车道——同 http：目录声明 + PlatformCall
                     // 归入 json 族 host imports（线族门已按 json 族放行）。
-                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
-                    let h = if symbol == ace_av_core::widget_identity::SYMBOL {
-                        ace_av_core::widget_identity::declaration(sig)
+                    let (h, sig) = if symbol == ace_av_core::widget_identity::SYMBOL {
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        (ace_av_core::widget_identity::declaration(sig), sig)
+                    } else if ace_av_core::widget_host::is_widget_host_symbol(symbol) {
+                        let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
+                        let h = ace_av_core::widget_host::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     } else {
-                        ace_av_core::json_value::declaration(symbol, sig)
-                            .map_err(|e| AdapterError::inv(e.code, e.message))?
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        let h = ace_av_core::json_value::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     };
                     if !out.capabilities.contains(&h.capability) {
                         out.capabilities.push(h.capability.clone());
@@ -1370,6 +1412,47 @@ fn next_import_dummy() -> ImportIdx {
     u32::MAX
 }
 
+/// Lower a widget-host intrinsic signature while keeping Unit-returning ops as `I32` in MIR
+/// so collections/dynamic profiles never intern `MirType::Unit`.
+fn widget_host_fn_sig_for_def(
+    m: &hir::Module,
+    ty: hir::TypeId,
+    out: &mut MirModule,
+    owned_lane: bool,
+) -> Result<TypeIdx, AdapterError> {
+    let Some(td) = m.types.get(ty.0 as usize) else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            format!("widget host signature type {} out of range", ty.0),
+        ));
+    };
+    let hir::TypeKind::Function(sig) = &td.kind else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            "widget host signature is not a function type".to_string(),
+        ));
+    };
+    let mut memo = BTreeMap::new();
+    let mut visiting = std::collections::BTreeSet::new();
+    let mut params = Vec::with_capacity(sig.params.len());
+    for p in &sig.params {
+        let idx = if owned_lane {
+            owned_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        } else {
+            collections_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        };
+        params.push(idx);
+    }
+    let result = if matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)) {
+        out.intern_type(MirType::I32)
+    } else if owned_lane {
+        owned_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    } else {
+        collections_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    };
+    Ok(out.intern_type(MirType::Fn(FnSig { params, result })))
+}
+
 /// PLAN-864: function signature type under the collections type tables.
 fn collections_fn_sig_for_def(
     m: &hir::Module,
@@ -1649,7 +1732,7 @@ fn lower_checked_owned_module(
     } else {
         MirModule::new_owned(owner)
     };
-    out.capabilities = checked.required_capabilities().to_vec();
+    out.capabilities = base_capabilities(checked);
     // PLAN-117（round-26）：collections 域事件文档盖**元素视图面标记**——
     // LIST_* 表达式臂与线族 List 类型标签的 owned-profile 准入门按它放行
     // （复用 PLAN-105 既有标记：同一语义=AGE 组件面集合形状在 owned 车道；
@@ -1731,6 +1814,14 @@ fn lower_checked_owned_module(
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 out.host_imports.push(ace_av_core::widget_identity::declaration(sig));
+            }
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if ace_av_core::widget_host::is_widget_host_symbol(symbol) =>
+            {
+                let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, true)?;
+                let h = ace_av_core::widget_host::declaration(symbol, sig)
+                    .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                out.host_imports.push(h);
             }
             hir::DefKind::Intrinsic { symbol, ty, .. }
                 if ace_av_core::json_value::is_json_symbol(symbol) =>
@@ -5567,6 +5658,7 @@ k 0
                         hir::DefKind::Intrinsic { symbol, .. }
                             if ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                     );
                     if self.out.is_host_console_profile()
                         || sched_module
@@ -5650,7 +5742,8 @@ k 0
                                 || symbol.starts_with("auto.platform.")
                                 || ace_av_core::config_document::is_config_symbol(symbol)
                                 || ace_av_core::json_value::is_json_symbol(symbol)
-                                || symbol == ace_av_core::widget_identity::SYMBOL)
+                                || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol))
                             {
                                 // fall through to the generic call path
                             } else {
@@ -5683,6 +5776,7 @@ k 0
                                 // dst 按声明的结果类型（parse → Dyn 槽）。
                                 if ace_av_core::json_value::is_json_symbol(symbol)
                                     || symbol == ace_av_core::widget_identity::SYMBOL
+                                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
                                 {
                                     let dst = self.temp_ty(ty)?;
                                     self.emit(

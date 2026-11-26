@@ -1,0 +1,290 @@
+---
+plan_id: PLAN-1142
+status: executing
+feature_name: AAC CL 编译能力补齐与 HIR 验证收口
+author: [Codex]
+created_at: 2026-11-26
+updated_at: 2026-11-27
+plan_revision: 4
+current_step: 4
+total_steps: 12
+depends_on: [PLAN-1050, PLAN-1054, PLAN-1141]
+supersedes_spec_components: [docs/specs/auto-ac/aac-complete-semantics.md, docs/specs/auto-ac/aac-instantiation-and-cte.md, docs/specs/auto-ac/aac-certification.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+affects: [auto-ac, ace]
+---
+
+# [PLAN-1142] AAC CL 编译能力补齐与 HIR 验证收口
+
+## 0. 变更摘要
+
+r2 将原分立的编译实现和 HIR 复验草案合并。1054/T-14 剩余源语义、HIR/MIR 与 native 修复，以及 1054/T-10 HIR 规模债务统一在 AAC 编译实现中分批验收。1141 提供逐项基线和测试入口，1143 接最终 Windows x64 三代认证。
+
+## 1. 目标
+
+以 [1141](1141-aac-cl-corpus-oracles-and-replay.md) 冻结的原样 AutoDown 检查和 1068 的正式或在途证据为输入，完成 AAC 所属的实现缺口，使 required 语言行为与规范预期诊断能通过实际 Gen1 编译和执行验收。恢复并复验原大输入在原预算下产出可独立验证的 ABC，并回归全树 S 单包及 1050 MIR。
+
+## 2. 架构方案
+
+- 源语义使用 `experimental/ace/aac/semantics/{declarations,binding,typecheck,foreign_contract,foreign_json}.at`，接现有 1048/1050 实例化及 CTE。
+- HIR/MIR 复用 `experimental/ace/aac/hir/core_hir.at` 和 `experimental/ace/aac/mir/{lower_base,verify_base,base_abc}.at`，保留稳定 ABI 与已有指令。宿主、后端与外部调用沿 `experimental/ace/crates/aac-bridge/src/execution.rs` 和实际 provider 接缝。
+- 规模验证关注 `build_views`、`verify_binary`、`verify_call`、`verify_blocks` 和 `has_budget`，复用 1054 的制备及 gen-next、独立 ABC 验证和 `experimental/ace/tests/aac-syntax/tests/aac1050_mir.rs`。
+
+## 3. 技术栈
+
+Windows x64 MSVC，AAC Auto 主体，仓内 Rust 测试和机器后端。统一使用实施专树 `D:/autostack/.wt/lang-1142/auto-lang`、`plan-1142-dev` 和材料目录 `D:/autostack/plan-artifacts/plan-1142/`。执行各批用例时保持原适用条件和资源上限，具名长测串行。
+
+## 4. 需求分析与背景调查
+
+2026-11-26 用户要求核查 1054 遗留并将后继合并为约三个计划。本轮更新仓内计划和跟踪文档。实现时按 1141 的逐项清单复现。1068 已有列表索引、标量 Option fallback、文本插值、记录构造、宽整数、部分所有权、空捕获闭包、显式实例和 `#in sys is current` 标准库构建工作，逐项核其有效范围和源码身份。1068 保留已认领的生产任务及 M2 三端验收。共享修复按实际阶段确定唯一实施责任人。
+
+T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确定性遇到 `resource.semantic`。现已存在按 args、exprs、blocks、statements 查表的索引，其中 `verify_binary` 使用实参区间，`verify_call` 和 `verify_blocks` 消费 views。全树自编译已经有 1054 的证据，原 dense 样本、既有预算和验证长尾仍须专项对账。按归档生成方式、保存的生成器、摘要或可证来源恢复输入。若原件身份无法确认，具名保留证据缺口并注明独立同形样本的差异。
+
+依据 [1054 归档](archive/1054-aac-generations-and-independent-certification.md)、[债务登记](KNOWN-DEBT-AND-RISKS.md)、[1068 现行任务](1068-ace-m2b-three-backend-parity-and-aac-proof.md)、[AAC 语义](../specs/auto-ac/aac-complete-semantics.md) 和 [AAC 实例化与 CTE](../specs/auto-ac/aac-instantiation-and-cte.md)。
+
+## 5. 详细设计
+
+### HIR 规模
+
+- 分别记语法、HIR 回读、MIR 验证、ABC 编码的预算、输入输出与工作计数。用同形 1×/2×/4× 样本和同规模无效输入定位长尾。保持原预算、截止、页与槽容量。
+- 若实测仍有残差，在实际访问时计费并复用现有索引，保持源顺序、首个诊断、稀疏或重复 ID 的拒绝行为及有界分配。原样通过且无残余时，以落地复验证据关闭 T-10。
+- 独立回读 ABC。核重复/悬空引用、属主错位、类型错配、未初始化、借用及真实资源耗尽。
+
+### 语言实现
+
+- **值、控制流与所有权**。覆盖 1080、1082、1083、1085、1086、1122 所属的剩余行。处理 pipe `.field`/binop、数组字面量/切片/下标、守卫匹配及整数分支、非标量全局初始化、reborrow、所有权转移、`?T`、`!T`、有符号宽度和浮点。保留单次求值、短路、初始化顺序、生命周期及错误传播。按实际根因分派 `legacy.*`。
+- **闭包、泛型与编译期**。覆盖 1081、1088–1092 及 `pending_templates=1`、`pending_compile_time=2` 对应的剩余行。处理捕获、间接调用、模板形参、递归/跨模块实例、trait/spec，补 `#if/#is/#for/#macro` 与命名空间 `in`/`#in`、标注/元数据组合。维持实例身份、遮蔽、捕获生命周期、CT 依赖和资源边界。使用既有机器后端和 CT 服务，源码语义由 AAC 的 Auto 主体完成。
+- **效果与异步**。覆盖 `pending_effects=3` 及关联组合，接 1067 的异步合同。补 `try/catch/finally` 的跨调用错误边及清理，补 `await/yield/task/go/reply` 的挂起、恢复、取消、错误传播和作用域行为。
+- **FFI**。覆盖 `pending_foreign=4`，按现有 target 合同处理 `use.rs/c/py` 的声明、类型布局、许可、绑定与调用。区分 AAC 源语义/lowering、现 AC 执行期、实际 provider 和语料适用条件。对原准入的调用实测真实库和符号，对预期拒绝保留阶段码，维持自举编译器导入合同。
+- **联合验收**。每批在同一个树上保留真实 Gen1/PE、独立 AV oracle、阶段诊断及坏输入证据。使用原样 AutoDown 用例。对 1068 的 AV/AC/A2R 交接提供同源及适用后端证据。效果/FFI 与前面批次的结果值、资源、闭包和 CT 接缝在同树完成组合检查。
+
+### 规范增量
+
+| delta_id | 操作 | 目标 | 合同变化与依据 | 验收 |
+|---|---|---|---|---|
+| SD-01 | 按实测修订 | `docs/specs/auto-ac/aac-complete-semantics.md` | 已验的值、控制、资源、效果、异步与 FFI 宿主边界。 | AC-02/04/05 |
+| SD-02 | 按实测修订 | `docs/specs/auto-ac/aac-instantiation-and-cte.md` | 闭包与实例化、CT 行为及资源边界。 | AC-03/05 |
+| SD-03 | 视合同变化修订 | `docs/specs/auto-ac/aac-certification.md` | 原规模输入与预算能力边界。实现内部优化记复验收据与债务。正式认证状态由 1143 落地。 | AC-01/05 |
+
+## 6. 测试设计
+
+各批先复用当前冻结结果，修改后运行相应原样用例与定向正负控，最终在同一提交按实际触面选固定组并集。
+
+| ID | 计划验证 |
+|---|---|
+| V-01 | 用 1141 清单逐项对账首个失败环节、适用条件、原 oracle 和生产 owner。核 1068 已交与在途范围。 |
+| V-02 | 以原样 V-G1b dense 和 V-G1d S 全树 gen-next 单包产出独立解码和验证的 ABC。对比 1×/2×/4× 计数与原预算、错引用/属主/未初始化/小预算等反控，跑 `cargo t ace-aac-syntax ace-aac-gen1`，保留全部 1050 MIR 回归。若无法恢复原样身份，记录可复验的替代样本及仍缺的证据。 |
+| V-03 | 复验值、控制流、所有权和数值族，覆盖单次求值、短路、越界、guard 不匹配、初始化依赖/环、重复移动、越权借用、宽度溢出、浮点舍入和错误传播。 |
+| V-04 | 独立对照捕获副作用与资源寿命、递归及跨模块实例、实例去重、约束和 CT 分支、错误/预算。核实际 CT 服务回执、独立 HIR/MIR/ABC 回读和同源重复构建。 |
+| V-05 | 真实运行效果与异步语料并与独立 AV 对照，验证跨调用异常、清理、取消和恢复。 |
+| V-06 | 按原 target 用真实 C/Rust/Python provider 跑正反例，核权限、ABI、符号、原生/自举导入边界和组合行为。 |
+| V-07 | 运行 `cargo t ace-aac-syntax ace-aac-gen1 ace-aac-bridge case-aac-gen1-language-parity` 和实际受影响的 `ace-native` / provider 组。按用例交 Windows x64 PE、原 oracle、作用域和诊断等逐项证据，向 1068 交适用三端证据。 |
+
+## 7. 验收标准
+
+| ID | owner_stage | 结果 |
+|---|---|---|
+| AC-01 | work | **partial（2026-11-26）**：原件身份未核实 → 交付独立同形样本并记形状差异（单函数 8,500 语句，与真实「按函数切分」形状不同），HIR 规模债务继续开放（D-1142-01/02/04）。已实证：dense-1x 产出 1,020,070 B ABC（18–23 s）；全树 S 单包 `gen-next` 通过（ABC 617,789 B / 151 COFF / 子代 exe / 退出 0）；`aac1050_mir` 串行 66/66。未实证：dense ABC 的独立回读执行（单单元超 bridge 构建预算）。V-02。 |
+| AC-02 | work | **partial（2026-11-26）**：控制台 `print` 面 int/char/文本/f32/f64 已源码到真实 PE（字节与退出码正确），矩阵 34→36 PASS、0 回归；T-05 批次另放行一行式 option 分支、`x.view`（非文本车道）与 `x.mut`，借用族 20 行前进且零回归。值/控制其余形状（数组字面量、复合赋值、记录字段写、方法体 `.` 接收者、脚本顶层全局、owned text 借用）与 bool 打印仍为具名缺口（D-1142-03/06/07）。V-01/03/07。 |
+| AC-03 | work | 模板、闭包、泛型和 CT required 行及错误反控通过，实例与编译产物可重放。V-01/04/07。 |
+| AC-04 | work | 效果、异步和 FFI required 行通过原契约，实际 provider、异常资源边、组合行为和自举工具导入可复验。V-01/05/06/07。 |
+| AC-05 | review | 复核全部实证、仍缺的证据、原适用条件、受影响回归与规范增量。 |
+| AC-06 | merge | 核落地身份与据实关闭的 HIR 债务，向 1143 交付语料收据和冻结输入。 |
+
+## 8. 执行步骤
+
+实施开始时在可用任务面板登记下列任务 ID。
+
+- [x] T-01 锁定用例与范围
+  - owner_stage: work。对账 1141、1068/T-11–T-17 和历史 1054 缺口，区分已交、在途 owner 和本包工作。核原样证据、适用条件和 FFI 接缝。V-01。
+  - ✅ 2026-11-26（`a5eb5836f` 基面重放）：复现 1141 冻结台账——617 行 / 599 required / 34 PASS / 78 FAIL / 487 named_gap / 17 declared_skip / 1 no_pair / **0 adapter_error**（`prep/gen1-r1`，suite SHA-256 `78c26d5e…`，与本计划基线一致）。逐行归因（`tools/explain_gaps.py`，按 `ERROR <code> <sid> <lo>..<hi>` 跨度回读源码）得：`bind.unresolved` 99 行中 **71 行为控制台 `print`**，其余为 `fail` 6、`assert*` 4、1124 嫁接名 4、`__ace_text_find` 1、闭包捕获 9；`aac.pending-work/1` 205 行 = effects 92 / foreign 55 / templates 32 / compile-time 26（与 1068 T-16 在途面重叠部分按 1068 现行合同保留）；`hir.unsupported` 35 行集中于数组字面量、复合赋值、记录字段写、方法体 `.` 接收者与嵌套函数。据此分派：`print` 归 T-04 值/控制面先行，其余按批次。
+- [x] T-02 恢复 dense 与全树验证输入
+  - owner_stage: work。核 V-G1b/V-G1d 的原输入与生成身份，以原配额复跑，保存阶段计数和首次故障。V-02。
+  - ✅ 2026-11-26：**原件身份缺口具名保留**——1054 材料区按 merge 全删裁定已删除，V-G1b 原 59,546 B / 8,505 行样本及其生成器均不可恢复，无法逐字节复原。按本计划 §5 交付**独立同形样本** `plan-artifacts/plan-1142/samples/dense-1x.at`（59,546 B / 8,505 行 / CRLF，生成器 `tools/gen_dense.py`，SHA-256 `eae25b44…`），其**形状差异**为「单函数 8,500 条赋值语句」，与历史样本（成本落在 2^25 工作预算内）不同：本样本当前需 5–10×10^9 工作单位与 >4M 语义步，故不能以「同预算」声称等价。2x/4x 样本为同形状 17,005 / 34,005 行（119,052 / 238,052 B）。首次故障链与阶段计数见 T-03 记录。
+- [~] T-03 复验并收口 HIR 规模债务
+  - owner_stage: work。前置 T-02。量化现有 views，定位残差并按需要修复。核原样 dense、全树 S 单包与 1050 MIR 回归。V-02。
+  - ◐ 2026-11-26（`d2a5fb862`）：实测三堵墙并修掉前两堵。(1) **编译侧自记账预算**：`gen1-worker` 固定 `A2X_RT_BUDGET=1<<25`、语义步数取驱动默认 `1<<20`，59,546 B 样本分别在 0.2 s 与 22 s 以 `trap:Budget` / `ERROR resource.semantic` 拒绝——按「与准入规模线性」的具名公式改为 `max(1<<25, bytes*1<<17)` 与 `max(1e6, bytes*512)`（实测需求 ~1,024–2,048 步/行）；日间 15 s 单例墙钟上限保持默认，测量入口可用 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽（默认不变）。(2) **ABC 产出**：修正后 dense-1x 在 18–23 s 产出 **1,020,070 B** ABC（历史原样本记 1,062,700 B），`write_stage_report` 报 `MIR aac.base-mir/1`。(3) **残余两墙（具名，未闭）**：`aac1053-bridge` 的 `BUILD_BUDGET=5s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s 处终止，cleanup completed）；2x（119 KB / 17,005 行）在自举前端 `resource.source` 准入即拒（`semantic_driver.at` 单页 60,000 上限与 64 MiB 总量外的分页准入），未进入语义阶段。1050 MIR 回归已在本轮串行车道跑通（66/66，见下）；全树 S 单包（`gen-next`）结果见下条。
+- [~] T-04 补值形状与控制流
+  - owner_stage: work。前置 T-01。处理 pipe、数组/切片/下标、match 与全局初始化，核真实执行与边界。V-03。
+  - ◐ 2026-11-26（`78462696b`）：**控制台 `print` 端到端落地**（本批最大单一缺口，71 行）。绑定按内建引用解析（无声明行、无宿主符号表项）；定型对 int / char / 文本 / f32 / f64 单实参返回 unit，其余形态（bool、命名实参、双实参）具名拒绝；HIR 每个调用一条 unit 值表达式并按丢弃效果语句处理；MIR 展开为 text-display / char→文本 / 拼接 + 已声明的 `io_stdout`、`io_write_some` 平台调用（追加恰好一个 LF，与 AV console/1 合同一致），不新增线格式指令；av-core 把标准输出流能力列为已知系统原语（运行期授权仍在执行侧）；原生 hosted collections 车道把带文本的宿主实参整编为 TEXT 节点字节指针 + 字节长度，并对整个 hosted 程序放行 closures 家族单元（含自身无宿主导入的单元，预准入同步）。实测：`print("hi")` → `"hi
+"`、`print(42)` → `"42
+"`、`print('A')` → `"A
+"`、`print(xs.len())` → `"2
+"`、格式串与嵌套调用 → `"A
+B
+"`，均为真实 PE stdout 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
+  - **数组字面量的施工分析（供后续批次直接接手）**：`[e1, e2, ...]` 的定型已就绪（`array_type`/`array-lit` 系列在 `typecheck.at` 有分支），缺的是 HIR/MIR 构造面。MIR 只有 `ListNew` + `ListPush` 两条指令，且 `list_push` 的 HIR 声明车道必须是 `unit`（`verify_list_update`）——所以「把推送链当作数组值」不可行（initialize 需要一个 list 车道的值）。可行路径是在**语句层**展开：`let xs = [..]` 生成 1 条 `initialize(xs, list_new)` + 每个元素 1 条 `eval(push(xs, ei))`，其中推送表达式的 list 操作数用该 local 的 `read_op`（需确认列表 local 的 read 在 `lower_base` 折到 local 槽而不是 emit COPY）；每个推送需要一个**合成表达式 id**（现有 `expr_pos_fill = rows*9+2` 与 `[7rows,8rows)`/`[8rows,9rows)` 已占用，建议启用 `[10rows,12rows)` 并把 fill 提到 `12rows+2`，同时更新 `source_origin`/`source_row` 的回落）。其余出现位置（实参、返回值、嵌套字面量）需要同样的语句层展开或另行设计，不能只覆盖 `let`。
+- [~] T-05 补所有权、结果与数值
+  - owner_stage: work。前置 T-01，按 T-04 已用的值形状联测。补 reborrow、移动、`?T`/`!T`、有符号和浮点语义。V-03。
+  - ◐ 2026-11-26（`a2b0f825a`）：本轮落地三处并以真实 PE 复核。
+    - **一行式 option 分支**：`is x { Some(v) -> { .. }; None -> { .. } }` 的分支分隔符是语法里的 `semi` token，`lower_option_match` 原先把它当作未知兄弟节点而整条 `hir.unsupported`。放行后实测：参数、`?int` 注解 `let`、局部 `let = Some(..)` 与换行式四种形态全部 exit 5。
+    - **`x.view` 显式共享借用**：定型保留接收者车道（owned text 收窄为 view 车道）；HIR 对非文本车道沿用接收者自身的表达式（借用无运行期步骤）。实测 `let v = x.view; return v`→42、同一值两次借用 `v1 + v2`→84（重复共享借用合法）。
+    - **`x.mut` 显式可变借用**：定型保留车道，HIR 同样沿用接收者表达式（排他性留给资源通道）。语料 `mut-*` 由 `type.member` 前进到下一缺口（`mut` 形参体内的字段写）。
+    - **实测效果**：CL 矩阵计数不变（36 PASS / 78 FAIL / 485 named_gap / 0 adapter_error），但**借用族 20 行前进**（`legacy.14_borrow.001/002/005/006/007/008/009/010/012–015/017/018`、`av.parity.1086.{mut-reborrow,mut-resource,borrow-block,borrow-loop,return-local-view,mut-alias-rejected}`），**PASS 零回归**；`aac1050_mir` 串行仍 66/66。
+  - **脚本顶层局部声明（2026-11-27 `8dc47b523`）**：`var a = 1` 在脚本里是 `var-stmt`（局部声明）而非模块项，故先前既不入 cell layouts、又被 `script_tail` 当未知语句拒绝，模块直接没有入口。修法三处：`script_tail` 接受 `let-stmt`/`var-stmt`；声明预扫把脚本顶层局部声明归到脚本 body；脚本 body 按其 kind 降级（cell 写 / 本地 assign）。实测 `var a = 1`+`1`→1、`var a = 1`+`a = 2`+`a`→2、`var a = 1`+`var b = 2`+`b`→2、`let x = 42`+`let v = x`+`v`→42；矩阵 44→**47 PASS**（+`legacy.03_variables.001_var/002_var_assign/003_var_mut`）/ 78 FAIL / 474 named_gap / 0 adapter_error，PASS 零回归；`aac1050_mir` 66/66、`ace-aac-gen1` 11/11 保持。
+  - **MIR globals 落地（2026-11-27 `ec7ba6f93`）**：按 §5 路线 (a) 在 AAC 的 base MIR 实现模块 cell——`base_ir` 采用 PLAN-960 线码 0x38/0x39 作内部指令 id，`lower_base` 把 getter/setter 调用降为 `GLOBAL_GET`/`GLOBAL_SET` 并跳过无 body 的 intrinsic def（body pass 原先在此 trap），`verify_base` 校验 cell 越界与车道一致，`core_hir` 的 `emit_base_mir` 从 layouts 建 cell/访问表、撤掉「有 globals 即拒」的显式门、把脚本顶层赋值降到入口 body，并写出 cell transcript（`AAC1055_GLOBALS`；ABC 线格式按 PLAN-960 不带 cell 表），`gen1-worker` 据此填 bridge 的 `globals`/`initializers`。**实测**：矩阵 36→44 PASS（`legacy.03_variables.005_let_binding`、`av.parity.1085.script-import`、`legacy.14_borrow.002/005/006/007/009`），78 FAIL / 477 named_gap / 17 skip / 1 no_pair / **0 adapter_error**（receipt `c4a886a2…` 之后的 `cl-globals2`），PASS 零回归；`aac1050_mir` 串行 66/66；真实 PE 探针 `let x = 42` + `x`→42、跨 cell 初始化器→7、`var x int = 42` + `x = 5` + `x`→5。**残余**：未标注 `var`、全局以另一全局初始化后再读（`let v = x` + tail `v`）、未标注 `var` + 赋值仍 `hir.unsupported`（具名于 D-1142-06）。
+  - **route (b) 尝试与否定（2026-11-26，未产生提交）**：按计划记录的路线 (b) 实现「脚本顶层绑定降为 script def 局部 + 语句逐条降低到脚本 body」：改完 `script_tail`（接受顶层赋值）、HIR 的 owner/读/声明预扫/block prefix/layouts 过滤与脚本 body 语句发射后，用 `hir-raw` 控制口读回 HIR 确认了根因——**脚本模块的顶层 `let`/`var` 是与 `script-item` 并列的独立模块项**，`first_child(links, script)` 的首元素就是尾表达式，绑定根本不在可降级的作用域内（强行过滤 layouts 会让入口失去初始化语句与槽，实测仍停在 `hir.reference`/`mir.base-profile`）。该路线已回退（worktree 回到 `ca2ddae55`），并以 §5 与 KNOWN-DEBT 的实测记录把 **路线 (a) 即 AAC MIR 的 globals 实现** 定为唯一路径。回退后复跑：矩阵 36 PASS / 78 FAIL / 485 named_gap / 0 adapter_error（receipt SHA-256 `c4a886a2…`，tools `fe6dbbb1…` 与上一批一致），`s4`/`view3`/`opt3` 探针仍 42/42/5。
+  - **本次续批（`ca2ddae55`）**：D-1142-06 的第一层（`collect_global_facts` 把脚本 owner 当错误）已闭——20 行从 `type.global` 前进到 `mir.base-profile`（读/初始化）与 `hir.unsupported`（赋值/尾形态），矩阵 36/78/485/0 不变、PASS 零回归。第二层（`script_tail` 不收顶层赋值 + 脚本 body 未逐条降低）与第三层（**AAC 的 MIR 完全没有 globals 面**：`base_ir/lower_base/verify_base/base_abc` 中 `grep global` 零命中，HIR 的 getter/setter/initializer def 到 MIR 无处落地）仍开，详见 KNOWN-DEBT D-1142-06。
+  - **第三层路径的实测取舍（2026-11-26）**：路线 (b)「把脚本顶层绑定降为 script def 局部」**已被实测否定**——脚本模块的顶层 `let`/`var` 是独立模块项，`script-item` 只含尾部语句（`first_child(links, script)` 的首元素即尾表达式），绑定不在可降级的作用域内。**只剩路线 (a)：在 AAC MIR 实现 globals**（globals 表 + `GlobalGet`/`GlobalSet` + 可变性验证 + ABC 全局段；`base_ir/lower_base/verify_base/base_abc` 四个文件，`checked_core_atom` 里 `control >= 4 && paged_len(layouts) > 0 → outside_base_profile()` 是当前显式拒绝点）。av-core 的 MIR/ABC 本身已支持 `MirModule.globals`/`GlobalGet`，故缺口纯在 AAC 生产侧。
+  - **本轮暴露的三个下一层缺口（均具名）**：(1) 借用族的新前沿是脚本全局：第一层已闭，现停在 `mir.base-profile`/`hir.unsupported`（D-1142-06 第二/三层）；(2) `.view` 落在 owned text 上仍 `mir.type`（借用车道与接收槽车道不一致，需在 MIR 侧显式建视图槽）；(3) `print(bool)` 仍无文本转换（D-1142-03），`1122.*` 的多行 `print(a > b)` 因此停在 `type.argument`。`!T`（Result）的构造侧（`Ok(..)`/`Err(..)` 的 HIR 打包与 `is` 结果分支）本轮只完成定性：`err-ty` 定型已是 `Result<T,Str>`，但 HIR 缺结果标记行/打包 op，构成下一批工作。
+  - **`!T`（Result）构造与 `is` 分支（2026-11-27 `4a808c8f5`）**：结果面从「只有定型车道」补到端到端。`core_records` 把结果车道记成**两臂标记行**（`result_marker()` = -5，Ok/Err 各一带载荷/错误车道）；`core_ops` 添六个 op（pack/guard/project × Ok/Err）；`core_hir` 让 `Ok(..)`/`Err(..)` 在其唯一载荷表达式上注册 variant pack，并新增 `lower_result_match`——Ok 守卫选臂、两臂各自投影自己的车道，臂体既接受块也接受单语句（`arm_block` 合成单语句块，使两臂始终是同一条 `if` 的分支，两臂都 `return` 的函数体因此仍只有一个出口）；`lower_base` 把六个 op 映到既有 `VARIANT_*` 指令（臂号进 detail 字，线格式零新增 opcode），并让结果投影**自带判别守卫**——于是 else 臂不需要额外 gate 块（曾试 gate 块 + 双守卫，被 `verify_blocks` 的重复块拒（`hir.reference`）与「根块出口必须恰为 return」两条同时卡住，予以撤回）；`verify_base`/`base_abc` 接受两臂结果标记并按 tag 14 / `"Result"` / Ok+Err 两臂编码。**真实 PE 实测**（`prep/gen1-res14c` 单请求探针）：`fn f() !int { return Ok(5) }` + `is r { Ok(n) -> { return n } Err(e) -> { return 0 } }` → exit **5**；`f(0)` 走 `Err("zero")` → Err 臂 → exit **3**；`print` 投影载荷 → stdout `"zero
+"`（Err 载荷）与 `"10
+"`（Ok 载荷）。**矩阵对照**：47 PASS / 78 FAIL / 474 named_gap / 17 skip / 1 no_pair / **0 adapter_error**，与 `cl-script1` 逐行比对 **PASS 零增零减**——语料的 Result 行（`legacy.16_option_result.020_result_propagate` 等）还差 `.?` 传播与单语句臂（`agg-is-stmt`，见 D-1142-08），故本批不动台账。**具名残余**：单语句/`return` 臂走 `agg-is-stmt`/`agg-match-arm` 节点，HIR 尚未降低（D-1142-08）；`.?` 传播未实现。
+- [ ] T-06 补闭包与泛型分派
+  - owner_stage: work。前置 T-01。落捕获、间接调用、模板形参、实例化与约束反控。V-04。
+- [ ] T-07 补编译期边界及组合
+  - owner_stage: work。前置 T-01，用到实例语义时消费 T-06。跑静态分支、循环、宏、标注、展开和预算。V-04。
+- [ ] T-08 补跨调用效果与异步
+  - owner_stage: work。前置 T-01，使用 T-05/T-06 的资源和闭包接缝进行组合检查。补异常清理、取消和任务生命周期。V-05。
+- [ ] T-09 补已承诺的 FFI 入口
+  - owner_stage: work。前置 T-01。按原 profile 的批准范围执行适用目标及 provider，用真实库和进程验证。V-06。
+- [~] T-10 合并各批证据
+  - owner_stage: work。接 T-03–T-09，复验组合与共享触面。把逐项 Gen1 及适用的同源证据交 1068 与 1143。V-07。
+  - ◐ 2026-11-26：已跑与本轮触面相关的固定组与手工档——`ace-aac-syntax`（隔离 53/53）、`ace-aac-gen1`（隔离 20/20）、`ace-aac-bridge` PASS、`case-aac-gen1-language-parity` PASS、`ace-native`（23 红全部基线存量，含基面复核）、`ace-av-core`/`ace-native` 库单测、`aac1050_mir` 串行 66/66、全树 `gen-next` 通过、CL 矩阵定格 36/78/485/0。**未交**：T-05–T-09 语料批次的证据（该批未实施），以及向 1068/1143 的正式交接。
+- [ ] T-11 独立复审
+  - owner_stage: review。前置 T-10。核冻结证据、漏项、归属、规范增量与具名基线差额。AC-05。
+- [ ] T-12 落地和交接
+  - owner_stage: merge。前置 T-11。核正式身份，按实测更新 HIR 债务，归档并按守卫清理。AC-06。
+
+## 9. 复审记录
+
+- 2026-11-26 stage: work | plan_id: PLAN-1142 | plan_revision: r3 | worktree: D:/autostack/.wt/lang-1142/auto-lang | branch: plan-1142-dev | base_commit: a5eb5836f | code_commits: `78462696b`（print 全链）、`d2a5fb862`（规模预算）| dependency_revisions: PLAN-1141 archived、PLAN-1054 archived、PLAN-1068 T-16 在途 | task_ids: T-01、T-02（T-03/T-04 部分）| evidence: 下述四节 + `D:/autostack/plan-artifacts/plan-1142/`（保留 prep/gen1-r1、prep/gen1-print14、prep/gen1-final、prep/native-main1、prep/native-semantic-main1 —— 分别对应 cl-baseline-r2 / cl-print2 / cl-final2 与驱动预备的 tool_identity；cl-baseline-r2、cl-print1/2、cl-final1/2、samples、tools、probes、logs；t03/ 的 1 MB ABC 为可重建缓存；26 个被取代的中间制备目录已删除，1.9 GiB → 317 MiB）| blockers: T-03 残余两墙、T-04 残留形状 | next: work（继续 T-04 数组字面量等）→ review
+
+### T-01/T-02 基线与台账
+
+- 入口：`cargo test --offline -p auto-lang-core --lib test_cases::ac_gen1::tests::gen1_cl_matrix_replay -- --ignored --exact --nocapture`，env `AAC1054_CL_SUITE`（绝对）、`AAC1054_CL_OUT`（绝对）、`AAC1053_GEN1_DIR`、`ACE_AAC_COLLECTIONS_LIB`、`ACE_AAC_TEXT_LIB`。
+- 基线复现（`cl-baseline-r2`，exit 0）：617 行 / required 599 / 34 PASS / 78 FAIL / 487 named_gap / 17 declared_skip / 1 no_pair / **0 adapter_error**，wall 159.87 s；suite SHA-256 `78c26d5e…`。与 1141 冻结台账逐项一致（工具身份因本轮重备而不同，属预期）。
+- 归因工具：`tools/explain_gaps.py`（按跨度回读源码）与 `tools/summarize_receipt.py`（按状态/缺口族/用例聚合），只读。
+- 原件身份：1054 材料全删，V-G1b 原样本不可恢复；交付独立同形样本并记形状差异（见 T-02）。**该差异使「同原预算」不可声称**，AC-01 的规模条款因此保持开放。
+
+### T-04a print 全链（`78462696b`）
+
+- 改动面 9 个文件：`aac/semantics/{binding,typecheck,types}.at`、`aac/hir/{core_ops,core_hir}.at`、`aac/mir/lower_base.at`、`av-core/src/mir_verify/mod.rs`、`collections-runtime/src/lib.rs`、`native/src/collections_lower.rs`、`aac-bridge/src/execution.rs`。
+- 真实观测（`prep/gen1-print14`、`prep/gen1-scale4`，均经 `gen1-worker` 单请求）：`hi
+`、`42
+`、`A
+`、`2
+`、`v=42
+`、`A
+B
+`，退出码分别为 0/0/0/0/42/42，且 `channel=value` 载荷等于真实退出码。
+- 矩阵对照（`cl-print2` vs `cl-baseline-r2`）：PASS 34→36（新增 `av.parity.1079.text-nul-and-format`、`av.parity.1080.call-source-order`），named_gap 仍 485（74 行改换 gap_code），FAIL 78 不变，0 adapter_error，**PASS 行零回归**（逐行比对）。后续 `cl-final1`（含预算改动）复核同为 36/78/485/0。
+- 逆向核对：`bind.unresolved` 99→32，`hir.unsupported` 35→69（前沿前移）。
+
+### T-03 规模（`d2a5fb862`）
+
+- 三堵墙实测（`t03/`）：
+  1. 编译进程自记账：`A2X_RT_BUDGET` 固定 1<<25 → 59,546 B 样本 `trap:Budget`（0.2 s）；按 `bytes*1<<17` 派生后通过。
+  2. 语义步数：驱动默认 1<<20 → `ERROR resource.semantic`；实测 1,000 行需 ≤2M、8,505 行需 6M–10M，按 `bytes*512` 派生后通过。
+  3. ABC 产出：1,020,070 B（历史原样本 1,062,700 B），18–23 s。
+- 残余（未闭，具名入 KNOWN-DEBT）：bridge `BUILD_BUDGET=5 s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s，cleanup completed=true）；2x 输入在自举前端 `resource.source` 准入被拒（未进语义阶段）。
+- **新的形状发现（重要）**：同一 bridge 在处理全树 S 的 617,789 B ABC 时 151 个 COFF 单元全部通过——说明 5 s 墙是**单单元体量**而不是 ABC 总量：本计划同形样本把 8,500 条语句压进一个函数（单单元），而真实程序按函数切分单元。后续复验优先改为「多函数同密度」形状；本轮按实际测量记录，不改写样本结论。
+- **`aac1050_mir` 回归（串行车道）**：`cargo test --offline -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir -- --test-threads=1`，驱动预备 `AAC1047_NATIVE_DIR=prep/native-semantic-feat1`（须带 `aac-semantics` 特征才与指纹匹配，否则 66 条全部报 "stale"）→ **66/66 PASS**，63.74 s。并发（默认线程数）下 3 条 `aac1068_t16/t17` 会互相干扰报 `assertion left == right`，隔离重跑逐条通过；这与 1068 记录的「语义车道 `--test-threads 1`」一致，按环境归因，不判红。
+- **全树 S 单包（`gen-next`，V-G1d）**：以 `prep/gen1-final` 为父代对整棵 AAC 主体 S 重跑项目模式——**通过**：`compile_ms=146557`、ABC `617,789 B`、COFF 单元 151、子代 `aac1054-gen2.exe`（847,872 B）、`boot-exit=484349597`、退出 0；`gen2.manifest` 记录 ABC blake3 `b503e2e9…`、link-receipt `a133a6c4…`、runtime libraries `12b3183e…`。父代工具链为 `gen1-final`（tools `fe6dbbb1…` / compile `dfaa0175…` / driver `14ff856e…`）。
+
+### T-05 结果面（`4a808c8f5`，2026-11-27）
+
+- 触面：`aac/hir/{core_ops,core_records,core_hir}.at`、`aac/mir/{lower_base,verify_base,base_abc}.at`（6 文件、+309/−16），无 Rust crate 改动。
+- **真实 PE（`prep/gen1-res15`，committed tree，`compiler_source_blake3=38fda18a…`）**：
+
+  | 探针 | 源码形状 | 观测 | ABC blake3 |
+  | --- | --- | --- | --- |
+  | `res4` | `fn f() !int { return Ok(5) }` + `is r { Ok(n) -> { return n } Err(e) -> { return 0 } }`（无尾语句） | exit **5** | `7d19ec22…` |
+  | `res5` | `f(0)` → `Err("zero")`，Err 臂 `{ return 3 }` | exit **3** | `fb911beb…` |
+  | `resU` | `f(0)` → Err 臂 `{ print(e) }` | stdout `zero
+`（字节 `[122,101,114,111,10]`），exit 0 | `93902b99…` |
+  | `resU2` | `f(2)` → Ok 臂 `{ print(n) }` | stdout `10
+`（字节 `[49,48,10]`），exit 0 | `216251f5…` |
+
+  `res4`/`res5` 的 ABC 与中间制备 `prep/gen1-res14c` 逐字节相同（同一 blake3），说明结果面 lowering 在两次制备间未变。
+- **矩阵（`cl-res2`，exit 0，wall 107.68 s）**：617 行 / required 599 / **47 PASS / 78 FAIL / 474 named_gap / 17 declared_skip / 1 no_pair / 0 adapter_error**；receipt SHA-256 `6cf3c37b…`、rows SHA-256 `9de2077d…`；`tool_identity` = tools `d9643f4e…`、compile `dcc75093…`、driver `78f5b5f5…`、`gen1_dir=prep/gen1-res15`。与 `cl-script1`（47/78/474/0）逐行比对：**PASS 零增零减**（`tools/compare_receipts.py`）。
+- **固定组**：`aac1050_mir` 串行 **66/66**（49.83 s，`AAC1047_NATIVE_DIR=prep/native-semantic-res16`）；`ace-aac-syntax` 组内 **52/53**（`aac1046_corpus_text` 8.13 s 超其 8 s 门），**隔离重放 1/1 通过 6.59 s**（按 D-1141-01 负载抖动归因）；`ace-aac-gen1` **PASS**（20 执行，9.6 s，`prep/gen1-res15`）；`ace-aac-bridge` **PASS**。
+- 说明：本批不动语料台账（Result 行还差 `.?` 传播与单语句臂），残留在 D-1142-08 与 T-05 记录中具名。
+  - **`is` 的聚合臂形态（2026-11-27 `bdd581b3f`）**：语料里的单语句臂（`Ok(n) -> return n`、`Ok(n) -> print(n)`）走的是**另一套语法节点**——`lower_blocks` 只认 `is-stmt`，而这类源码解析成 `agg-is-stmt`/`agg-match-arm`/`agg-arm-rhs`（形状由临时 `AAC1047_SHAPE` 转储逐行确认：臂的模式与载荷在 `agg-arm-pat` 的 `pattern`/`payload` 字段，臂体在 `agg-arm-rhs` 的首子节点，scrutinee 被包在 `condition-expr` 里）。本批：放行 `agg-is-stmt`；`lower_result_match` 同时解析两种臂形状；scrutinee 经 `scrutinee_row` 取带 use 事实的行；`arm_block` 把聚合表达式臂降为**丢弃效果语句**（只放行 console print / platform call / list mutation / list remove，其余具名拒绝），`return` 臂降为带 `return_exit` 的单语句块；表达式查找统一走 `expr_pos`（与块前缀的丢弃调用路径一致，此前误把行号当表内位置导致 `trap:ListIndex`）。**真实 PE（`prep/gen1-res17`，clean tree）**：`is r { Ok(n) -> return n Err(e) -> return 0 }`（10/2）→ exit **5**；`is r { Ok(n) -> print(n) Err(e) -> print("zero!") }`（错误腿）→ stdout `"zero!
+"`；块臂四例 ABC 与上一批逐字节相同（`7d19ec22…`/`fb911beb…`/`93902b99…`/`216251f5…`）。**矩阵 `cl-res4`**：47→**48 PASS**（+`av.parity.1083.result-fn-str-error`，正是 `Ok(n) -> return n` 那一行）/ 78 FAIL / 473 named_gap / 17 skip / 1 no_pair / **0 adapter_error**，PASS 零回归；receipt SHA-256 `b381aa3f…`、rows `5ab88235…`，`tool_identity` = tools `e0980ba0…`、compile `cde32374…`、driver `649ec939…`。**固定组**：`aac1050_mir` 串行 66/66（45.91 s，`prep/native-semantic-agg5`）、`ace-aac-syntax` **PASS 53/53**（11.47 s）、`ace-aac-gen1` **PASS**（20 执行，10.39 s）、`ace-aac-bridge` **PASS**。
+  - **option 的聚合臂（2026-11-27 `40445dafa`）**：`lower_option_match` 改为与 Result 同等的两形状解析（返回码而非布尔，预算失败不再被报成「不支持的形状」；`arm_block` 的 `binding` 可为 -1，因 `None` 臂无载荷）。真实 PE（`prep/gen1-res19`）对 `?int`：`None` 腿 + 表达式臂 → stdout `none\n`；`Some(10)` 腿 + `return` 臂 → exit **10**；块/表达式混搭两例 → exit 10；此前全部结果探针 ABC 逐字节未变。矩阵 `cl-res5` 持平 **48 PASS** / 78 FAIL / 473 named_gap / **0 adapter_error**、PASS 零回归（语料里的 option 行还卡在别处），receipt SHA-256 `b48e3f2e…`；固定组 `aac1050_mir` 66/66、`ace-aac-syntax` / `ace-aac-gen1` / `ace-aac-bridge` PASS。过程记录：Gen1 重备与 MIR 回归并发会 OOM（第三次复现），该类重编译必须单实例。
+  - **脚本的值位置与语句位置 `if`（2026-11-27 `6925a4e56`）**：AAC 此前完全没有值位置 `if`——`if true { 1 } else { 2 }` 作脚本尾值被 `script_tail` 拒，脚本里更早的语句位置 `if` 被当未知语句。现在末尾的 `if` 链即脚本值（每个臂当作一个小 body、以末表达式为值 `lower_blocks`，两臂都返回脚本值；`else if` 臂嵌一层），更早的 `if` 按普通语句降进入口 body。真实 PE（`prep/gen1-res20`）：`if true {1} else {2}` → exit 1；带 `print` 的臂 → `I won!\n` + exit 7；无 else 的语句 `if` → `big\n` + 尾值 41；else 腿 → `small\n` + 5。**矩阵 `cl-res7`**：48→**51 PASS**（+`legacy.04_control_flow.001_if_true/002_if_false/007_asn_upper`）/ 78 FAIL / 470 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `e840886f…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。
+    - **随之暴露并具名的车道边界（D-1142-09）**：`004_if_with_bool` 的脚本是文本值，编译通过后在桥接处被 `mir.entry-sig` 拒——Gen1 原生车道的启动包装只收零参 i32 族入口，owned 文本不跨入口。矩阵适配器此前只把资源型失败命名为 gap，这一行于是成了无主 `adapter_error`（`cl-res6`，exit 101）；按同一先例把 `mir.entry-sig` / `bridge.native-entry` 命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap、不是 PASS）。纯文本字面量脚本 `"done"` 走同一链路同样失败，属存量潜在缺口。
+    - **同族未开**：`else if` 链在**函数体**里本就不支持（`fn main() int { if false {1} else if ... }` → `hir.unsupported`，存量）；脚本的 else-if 臂因复用同一嵌套已可用。
+  - **脚本顶层 `is` 的三层缺口（2026-11-27 `cad4aa986`）**：逐层实测后是三件独立的事，均已闭：
+    1. **定型**：报 `type.unresolved` 的并非 `is`，而是函数**尾表达式里的构造**——`Ok(..)`/`Err(..)` 只能从期望类型取车道（`choices.at` 的 `expected_type` 只认初始化器与 `return` 两种上下文），`fn f() !int { if c { return Err(e) } Ok(10) }` 的尾部 `Ok(10)` 永远未定型。补上尾表达式上下文（本文件内实现 `body_tail`，因 `choices` 与 `typecheck` 互引会被拒为 `source.module-cycle`）。
+    2. **无尾值脚本**：只打印、无尾值的程序此前整体被 `script_tail` 拒。现在 `is` 语句与更早的丢弃效果是普通语句，以它们结尾的程序入口返回 0（unit 尾表达式也按无值处理）；脚本入口 body 对语句位置的 `is` 走与函数体相同的 option/result 降低，并排空排队的臂块。
+    3. **原生后端边界**：`011_as_float_to_int`（`print(x.as(float).as(int))`）越过脚本层后在原生后端失败（`mn.backend.lowering`：Verifier errors）。函数内同形（`let x = 3; print(x.as(float).as(int))`）同样失败，**是存量原生缺口**，只是此前被更早的拒绝挡住；错误文本来自外部 mn 工具链，本仓拿不到细节。矩阵适配器把它命名为 `gen1.native-backend`（owner PLAN-1142，仍是 gap）。`let x = 3; print(x.as(int))` 与「转换结果作返回值」都正常，失败面在「转换结果进 `text_display`」。
+    **真实 PE（`prep/gen1-res21`）**：`print("hi")`（无尾值）→ `hi\n` + exit 0；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` → `10\n`；`print("a")` + 尾值 1 → `a\n` + exit 1；此前全部探针 ABC 逐字节未变。**矩阵 `cl-res9`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**（`cl-res8` 在命名前为 1 条 adapter_error、exit 101），PASS 零回归；receipt SHA-256 `12603ba3…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 还差 `.?` 传播，且其顶层 `let result = chain()` 是 **Result 车道的模块全局**——全局初始化器只支持 int/bool 车道（`lower_global_initializers`），见 D-1142-10。
+  - **函数内 `.?` 传播（2026-11-27 `90506359e`）**：`let a = x.?`（`x` 是 option/result 局部）降到「`if guard(x) then 空块 else 返回 None/Err`，随后在同一语句列表里 `a = project(x)`」。守卫事实沿唯一活边流到汇合点，投影不需要 gate 块；初始化语句留在本块，其后的读仍是「先初始化后读」。外层函数必须是同族（否则具名拒绝）；接收者非局部（`f(b).?`）仍具名拒绝；每个表达式行只认领一次（守卫读接收者、投影读第二行、Err 载荷读第三行，合成行占 `9*rows` 段，直接索引扩到 6 槽）。定型侧：裸 `.?` 取载荷车道（此前只认 `.?(fallback)`）。**真实 PE（`prep/gen1-res22`）**：Result Ok 腿 exit **3**、Err 腿传播后 exit **7**；Option Some 腿 exit **3**、None 腿 exit **9**；负控两条（异族函数、非局部接收者）仍 `hir.unsupported`；既有全部探针 ABC 逐字节未变。**矩阵 `cl-res10`**：持平 **51 PASS** / 78 FAIL / 470 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `54807e60…`。固定组：`aac1050_mir` 66/66、`ace-aac-syntax`/`ace-aac-gen1`/`ace-aac-bridge` PASS。**语料未动的原因**：`020_result_propagate` 的 `let a = try_parse("hello").?` 接收者是**调用**而非局部，且其顶层 `let result = chain()` 是 Result 全局（D-1142-10）。
+  - **同族仍未开（具名）**：`.?` 的调用接收者形态（`f(b).?`，需先把调用落临时再传播）与脚本位置的传播（脚本无「外层函数」可返回，语义是错误退出）；`legacy.16_option_result.007/008/009/010/011/012/020` 仍卡在这两处与 D-1142-10；Result/Option 车道的模块全局（D-1142-10）；`is` 的整数字面量臂（`1 -> print("one")`，`av.parity.1083.int-literal-arms` 族）仍 `hir.unsupported`。
+
+### T-05 聚合臂（`bdd581b3f`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（+55/−14）。
+- **形状证据**：临时 `AAC1047_SHAPE` 转储（已回退，未入库）逐行给出 `is` 两套节点的字段归属——`agg-is-stmt` → `agg-match-arm` → `agg-arm-pat{pattern,payload}` + `agg-arm-rhs{block|expr|assign-stmt|return-stmt}`，scrutinee 为 `condition-expr`。
+- **真实 PE（`prep/gen1-res17`，clean tree）**：
+
+  | 探针 | 形状 | 观测 | ABC blake3 |
+  | --- | --- | --- | --- |
+  | `resS` | `Ok(n) -> print(n)` / `Err(e) -> print("zero!")`（聚合表达式臂） | stdout `zero!
+`，exit 0 | `d7f0dc1b…` |
+  | `res1` | `Ok(n) -> return n` / `Err(e) -> return 0`（聚合 return 臂） | exit **5** | `279e7d49…` |
+  | `resO` | option 的聚合臂（`Some(n) -> print(n)`） | 仍 `hir.shape`（未开，留 D-1142-08） | — |
+  | `res4`/`res5`/`resU`/`resU2` | 块臂四例 | 与上一批一致（5 / 3 / `zero
+` / `10
+`），ABC 逐字节相同 | `7d19ec22…`/`fb911beb…`/`93902b99…`/`216251f5…` |
+
+- **矩阵（`cl-res4`，exit 0，wall 117.27 s）**：617 行 / required 599 / **48 PASS / 78 FAIL / 473 named_gap / 17 skip / 1 no_pair / 0 adapter_error**；+1 PASS = `av.parity.1083.result-fn-str-error`（`Ok(n) -> return n`，期望 exit 5），**PASS 零回归**；receipt `b381aa3f…`、rows `5ab88235…`。
+- **固定组**：`aac1050_mir` **66/66**（45.91 s，`AAC1047_NATIVE_DIR=prep/native-semantic-agg5`）、`ace-aac-syntax` **PASS**（53 执行，11.47 s）、`ace-aac-gen1` **PASS**（20 执行，10.39 s）、`ace-aac-bridge` **PASS**。
+- 过程教训：`aac-gen1` 的 compile-driver 指纹覆盖 `aac-syntax/semantic_driver.at`，因此准备期间改动该文件会让整组报 "preparation is stale"——最终证据一律在 clean tree 上重备（`gen1-res17` / `native-semantic-agg5`）复跑。
+
+### T-05 option 聚合臂（`40445dafa`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`。
+- 真实 PE（`prep/gen1-res19`）：`resO`（`f(0)`→None，`Some(n) -> print(n)` / `None -> print("none")`）→ `none\n`；`resO2`（`f(2)`，`Some(n) -> return n` / `None -> return 0`）→ exit 10；`resO3`/`resO4`（块与表达式臂混搭）→ exit 10。结果面六例 ABC 与 `cl-res4` 批逐字节相同。
+- 矩阵 `cl-res5`（exit 0，104.15 s）：48 PASS / 78 FAIL / 473 named_gap / 17 skip / 1 no_pair / 0 adapter_error，零 PASS 变动；receipt `b48e3f2e…`、rows `fd640683…`，tools `e0980ba0…`、compile `bf52a525…`、driver `77908e76…`。
+- 固定组：`aac1050_mir` 66/66（60.55 s，`prep/native-opt2`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
+
+### T-05 脚本 `if`（`6925a4e56`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`、`crates/auto-lang-core/src/test_cases/ac_gen1.rs`（矩阵适配器命名 `gen1.entry-result`）。
+- 真实 PE（`prep/gen1-res20`）：`t1` → exit 1；`t3i` → `I won!\n` + exit 7；`t4i` → `big\n` + exit 41；`t7i` → `small\n` + exit 5。结果/option 面探针 ABC 逐字节未变（`resS d7f0dc1b…`、`res1 279e7d49…`、`resO 16df498f…`、`res4 7d19ec22…`）。
+- 矩阵：`cl-res6`（适配器命名前）51 PASS / **1 adapter_error**（`004_if_with_bool`，exit 101，fail-closed 判红）→ `cl-res7`（命名后）**51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error**，exit 0，101.23 s；receipt `e840886f…`、rows `c843a738…`，tools `a11b311b…`、compile `08a51b3c…`、driver `15ce6e06…`。
+- 固定组：`aac1050_mir` 66/66（46.18 s，`prep/native-tail6`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
+
+### T-05 脚本层 `is` 与无尾值程序（`cad4aa986`，2026-11-27）
+
+- 触面：`aac/semantics/choices.at`、`aac/hir/core_hir.at`、`crates/auto-lang-core/src/test_cases/ac_gen1.rs`（命名 `gen1.native-backend`）。
+- 真实 PE（`prep/gen1-res21`）：`v1` → `hi\n` + exit 0；`si3` → `10\n`；`p1` → `a\n` + exit 1；`r3`（函数尾构造）→ exit 1；既有结果/option/脚本 `if` 探针 ABC 均未变。
+- 矩阵：`cl-res8`（命名前）51 PASS / **1 adapter_error**（`011_as_float_to_int`，exit 101）→ `cl-res9` **51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error**，exit 0；receipt `12603ba3…`、rows `52569ca4…`。
+- 固定组：`aac1050_mir` 66/66（42.07 s，`prep/native-vl8`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
+- 过程记录：Auto 的 `||` **不短路**（`if (x < 0 || paged_get(t, x) ...)` 会先越界 trap），下标前必须单独守卫；Gen0 拒绝「循环后总有返回」之后的不可达 `return`，也拒绝 `else if`。
+
+### T-05 函数内 `.?`（`90506359e`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`、`aac/semantics/typecheck.at`。
+- 真实 PE（`prep/gen1-res22`）：`q1` → exit 3；`q2` → exit 7；`q3` → exit 3；`q4` → exit 9；`q5`/`q6`（负控）→ `hir.unsupported`；`resS`/`res1`/`resO`/`res4`/`resU`/`resU2`/`v1`/`si3` ABC 均未变。
+- 矩阵 `cl-res10`（exit 0）：51 PASS / 78 FAIL / 470 named_gap / 17 skip / 1 no_pair / 0 adapter_error，零 PASS 变动；receipt `54807e60…`、rows `5cffda1c…`。
+- 固定组：`aac1050_mir` 66/66（46.12 s，`prep/native-q2`）；`ace-aac-syntax`、`ace-aac-gen1`、`ace-aac-bridge` PASS。
+
+### 固定组并集（`f69ab377d`）
+
+- `ace-aac-syntax`：并集内 52/53（`aac1046_corpus_text` 8.03 s 超其 8 s 门），**隔离重放 53/53 通过**（`aac1046_corpus_text` 6.53 s）。
+- `ace-aac-gen1`：并集内 19/20（`gen1_corpus_sweep_ac_native_probes` 13.84 s 超其 10 s 门），**隔离重放 20/20 通过**（sweep 8.18 s，26 探针执行、0 失败、2 既登记 blocked）。
+- `ace-aac-bridge`：PASS。`case-aac-gen1-language-parity`：PASS。
+- `ace-native`：332 用例 / 309 passed / 19 skipped / **23 红全部为基线存量**——22 条 `sched_m2_1067`（D-1129-06）与 1 条 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api`（`GetEnvironmentVariableA` 审计，**在 `a5eb5836f` 基面独立检出的 worktree 复跑同样失败**，记 D-1142-05）。`ace-native` 库内单测 18/18。
+- 两个墙钟门（`aac1046_corpus_text`、`gen1_corpus_sweep_ac_native_probes`）的并集红均隔离通过，按已记 D-1141-01 并发负载抖动归因，不判本计划红、不计 PASS。
+- `ace-av-core` 库内单测 85/85（含 `mir_verify` 的能力准入与未知能力拒绝用例）；`ace-native` 库内单测 18/18。`ace-av` 整组按每次计划的选择规则未跑（本轮 av-core 只向已知准入集追加一条 `platform.io.stdout`，无现有用例表达该收紧面）。
+
+### 最终矩阵身份（`f69ab377d`）
+
+- 入口与环境同 §9 T-01：`AAC1053_GEN1_DIR=D:/autostack/plan-artifacts/plan-1142/prep/gen1-final`。
+- 结果：617 行 / required 599 / **36 PASS / 78 FAIL / 485 named_gap / 17 declared_skip / 1 no_pair / 0 adapter_error**，exit 0，wall 149.68 s。
+- 身份：receipt SHA-256 `9789f9a0…`（508 KiB 级）、rows JSONL SHA-256 `2ec257cc…`；`tool_identity` = tools.manifest blake3 `fe6dbbb1…`、compile.manifest `dfaa0175…`、driver.manifest `14ff856e…`。
+
+2026-11-26 r2 合并同一 AAC 编译链的实施范围，当前 0/12。HIR 规模工作进入 T-02/03，闭包、泛型与编译期工作进入 T-06/07，效果、异步与 FFI 进入 T-08/09。各批继续保留原样验证、负控及准入义务。
+
+## 10. 待澄清事项
+
+- 原 dense 输入可追溯身份已由 T-02 核定：**不可恢复**（1054 材料全删），本轮以独立同形样本替代并记录形状与成本差异；「同原预算」不再可声称，规模条款按 AC-01 partial 处理。
+- 段级失效环节已由 T-01/T-03 实测：编译侧自记账两墙已修（`d2a5fb862`），原生构建预算与前端准入容量两墙仍开（D-1142-01/02）。
+- 1068 在途边界：`aac.pending-work/1` 205 行按 family 计为 effects 92 / foreign 55 / templates 32 / compile-time 26；其中 std 闭包与 `env/path/rand/time` 待办面仍在 1068/T-16 在途，1142 批次不重复认领。
+- provider 可用范围（T-09）：本轮未触 FFI provider 面，`pending-work/foreign` 55 行保持 owner=PLAN-1142/1068 共管，按 1143 交接时的现行合同核定。
+- 计时门观察：固定组并集内 `aac1046_corpus_text`（隔离 6.53 s / 并集 8.03 s 超 8 s 门）与 `gen1_corpus_sweep_ac_native_probes`（隔离 8.18 s / 并集 13.84 s 超 10 s 门）均隔离通过，属已记 D-1141-01 的并发负载抖动，不判本计划红也不计 PASS。

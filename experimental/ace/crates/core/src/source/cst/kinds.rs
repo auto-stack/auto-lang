@@ -249,6 +249,8 @@ pub struct SourceKinds {
     pub tok_fat_arrow: u32,
     pub tok_r_move: u32,
     pub tok_r_view: u32,
+    // PLAN-111：AGE 视图里的软关键字 `tag`（表达式名与循环值名两种拼写）。
+    pub tok_r_tag: u32,
     pub tok_r_to: u32,
     // 算子 token（二元）
     pub op_plus: u32,
@@ -625,6 +627,7 @@ impl SourceKinds {
             tok_fat_arrow: tk("fat-arrow"),
             tok_r_move: tk("r-move"),
             tok_r_view: tk("r-view"),
+            tok_r_tag: tk("r-tag"),
             tok_dotdot: token_kind(p, "dotdot"),
             tok_dotdoteq: token_kind(p, "dotdoteq"),
             tok_lbracket: tk("lbracket"),

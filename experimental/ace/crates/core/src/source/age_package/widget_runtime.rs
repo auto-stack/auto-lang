@@ -297,6 +297,43 @@ pub(super) fn unit_callback<'a>(node: &ComponentNode, handler: &'a ComponentHand
         .then_some(call.channel.as_str())
 }
 
+/// PLAN-110：无状态子组件的常量载荷通道（`.RequestBotReply -> { on_trigger_bot("…") }`）——
+/// 与 `unit_callback` 同一准入，额外接受字面量实参并把它们作为常量载荷交给父消息。
+/// 实参保留字面量种类（`ForwardLiteral`），不按文本回推。
+pub(super) fn unit_callback_literal<'a>(
+    node: &ComponentNode,
+    handler: &'a ComponentHandler,
+) -> Option<(String, Vec<super::ForwardLiteral>)> {
+    if handler.body_foreign
+        || !handler.stmts.is_empty()
+        || !handler.params.is_empty()
+        || handler.msg == "Init"
+        || !node.messages.iter().any(|msg| msg.name == handler.msg && msg.payload.is_empty())
+    {
+        return None;
+    }
+    let [call] = handler.channel_calls.as_slice() else { return None };
+    if !node.params.iter().any(|param| param.name == call.channel && param.ty == "msg") {
+        return None;
+    }
+    let mut args = Vec::new();
+    for arg in &call.args {
+        match &arg.kind {
+            crate::source::ast::ExprKind::StrLit(text) => {
+                args.push(super::ForwardLiteral::Str(text.clone()))
+            }
+            crate::source::ast::ExprKind::IntLit(value) => {
+                args.push(super::ForwardLiteral::Int(*value))
+            }
+            crate::source::ast::ExprKind::BoolLit(value) => {
+                args.push(super::ForwardLiteral::Bool(*value))
+            }
+            _ => return None,
+        }
+    }
+    Some((call.channel.clone(), args))
+}
+
 fn add_model(
     index: usize,
     node: &ComponentNode,
@@ -357,8 +394,11 @@ fn add_model(
             }
         }
     }
-    if node.fields.is_empty() && !output.navigation
-        && node.handlers.iter().all(|handler| unit_callback(node, handler).is_some())
+    if node.fields.is_empty()
+        && !output.navigation
+        && node.handlers.iter().all(|handler| {
+            unit_callback(node, handler).is_some() || unit_callback_literal(node, handler).is_some()
+        })
     {
         return Ok(output);
     }
@@ -413,30 +453,60 @@ fn add_model(
 
     let handler_prefix = format!("{prefix}handler_");
     for (ordinal, handler) in node.handlers.iter().enumerate() {
-        if unit_callback(node, handler).is_some() {
+        if unit_callback(node, handler).is_some()
+            || unit_callback_literal(node, handler).is_some()
+        {
             continue;
         }
-        let unsupported = || {
+        let unsupported = |stage: &str| {
             vec![text_diag(
                 "source.age.widget-runtime-handler",
                 format!(
-                    "cannot emit a checked widget transition for handler `{}`",
+                    "cannot emit a checked widget transition for handler `{}` ({stage})",
                     handler.msg
                 ),
                 handler.span,
             )]
         };
-        if !handler.channel_calls.is_empty() {
-            return Err(unsupported());
-        }
+        // PLAN-110：带载荷的通道调用（子组件 → 父消息）不再是不可发射——
+        // 过渡体末尾把「通道名 + 文本化实参」压进出站 tape，运行期
+        // `children.rs::outgoing` 解出 (name, payload) 后按 site.channels 投递。
+
         let Some(Item::Fn(function)) =
             handler_check_fn(node, index, ordinal, &handler_prefix, true).transpose()?
         else {
-            return Err(unsupported());
+            return Err(unsupported("check function"));
         };
-        let Some(function) = model_transition(node, &model_param, model, &queues, function) else {
-            return Err(unsupported());
+        let Some(mut function) = model_transition(node, &model_param, model, &queues, function) else {
+            return Err(unsupported("model transition"));
         };
+        // PLAN-110：通道调用 → 出站 tape（消息名 = 通道参数名，实参按 str 文本化）。
+        if !handler.channel_calls.is_empty() {
+            use crate::source::ast::Stmt;
+            // 作者形参名 → 过渡函数的卫生形参名（`{prefix}{node}_{ordinal}_{i}`）。
+            let param_subs: Vec<(String, String)> = handler
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, (name, _))| {
+                    (name.clone(), format!("{handler_prefix}{index}_{ordinal}_{i}"))
+                })
+                .collect();
+            // PLAN-110: a call nested in a branch/loop is queued where the author wrote
+            // it, so its guard binds it; only unconditional calls go to the end.
+            let model = model_param.name.name.as_str();
+            let nested = expand_nested_channel_tape(&mut function.body.stmts, &handler.channel_calls, &param_subs, model);
+            let tape: Vec<Stmt> = handler
+                .channel_calls
+                .iter()
+                .filter(|call| !nested.contains(&call.span.start))
+                .flat_map(|call| channel_tape_stmts_typed(call, &param_subs, model))
+                .collect();
+            let at = function.body.stmts.len().saturating_sub(1);
+            for (offset, stmt) in tape.into_iter().enumerate() {
+                function.body.stmts.insert(at + offset, stmt);
+            }
+        }
         output.handlers.push(AgeWidgetRuntimeHandler {
             message: handler.msg.clone(),
             function: function.name.name.clone(),
@@ -454,6 +524,95 @@ fn add_model(
         items.push(Item::Fn(function));
     }
     Ok(output)
+}
+
+/// PLAN-110: tape helpers (nested channel calls stay where the author wrote them).
+fn channel_tape_stmts_typed(
+    call: &crate::source::age_component::ComponentChannelCall,
+    param_subs: &[(String, String)],
+    model: &str,
+) -> Vec<crate::source::ast::Stmt> {
+    use crate::source::ast::{Arg, Expr, ExprKind, Stmt};
+    let queue = crate::source::age_component::outbound::FIELD;
+    let push = |value: Expr, span| Stmt::ExprStmt {
+        span,
+        value: Expr {
+            span,
+            kind: ExprKind::MethodCall {
+                recv: Box::new(Expr { span, kind: ExprKind::Var(ident(queue, span)) }),
+                name: ident("push", span),
+                args: vec![Arg::Pos(value)],
+                instance: None,
+            },
+        },
+    };
+    let mut tape = Vec::new();
+    let span = call.span;
+    tape.push(push(Expr { span, kind: ExprKind::StrLit(call.channel.clone()) }, span));
+    for arg in &call.args {
+        let mut value = arg.clone();
+        subst_tape_params(&mut value, param_subs, Some(model));
+        let text = Expr {
+            span: value.span,
+            kind: ExprKind::Call { callee: ident("__fstr", value.span), args: vec![Arg::Pos(value)] },
+        };
+        tape.push(push(text, arg.span));
+    }
+    tape
+}
+
+/// PLAN-110: expand the placeholders of branch/loop-nested channel calls (an empty
+/// string literal statement sharing the call span) into outbound tape at that position.
+/// Returns the span starts of the calls it expanded; those are not appended to the end.
+fn expand_nested_channel_tape(
+    stmts: &mut Vec<crate::source::ast::Stmt>,
+    calls: &[crate::source::age_component::ComponentChannelCall],
+    param_subs: &[(String, String)],
+    model: &str,
+) -> Vec<usize> {
+    use crate::source::ast::{ExprKind, Stmt};
+    type Calls<'a> = &'a [crate::source::age_component::ComponentChannelCall];
+    fn expand(stmts: &mut Vec<Stmt>, calls: Calls<'_>, param_subs: &[(String, String)], model: &str) -> Vec<usize> {
+        let mut nested = Vec::new();
+        let mut out = Vec::with_capacity(stmts.len());
+        for mut stmt in stmts.drain(..) {
+            match &mut stmt {
+                Stmt::If { then, els, .. } => {
+                    nested.extend(expand(&mut then.stmts, calls, param_subs, model));
+                    if let Some(els) = els {
+                        nested.extend(expand(&mut els.stmts, calls, param_subs, model));
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::ForIn { body, .. } => {
+                    nested.extend(expand(&mut body.stmts, calls, param_subs, model));
+                }
+                Stmt::Try { body, finally, .. } => {
+                    nested.extend(expand(&mut body.stmts, calls, param_subs, model));
+                    if let Some(finally) = finally {
+                        nested.extend(expand(&mut finally.stmts, calls, param_subs, model));
+                    }
+                }
+                _ => {}
+            }
+            let placeholder = match &stmt {
+                Stmt::ExprStmt { value, span } => {
+                    matches!(value.kind, ExprKind::StrLit(ref text) if text.is_empty()).then_some(*span)
+                }
+                _ => None,
+            };
+            if let Some(call) = placeholder.and_then(|span| {
+                calls.iter().find(|call| call.span.start == span.start && call.span.end == span.end)
+            }) {
+                out.extend(channel_tape_stmts_typed(call, param_subs, model));
+                nested.push(call.span.start);
+                continue;
+            }
+            out.push(stmt);
+        }
+        *stmts = out;
+        nested
+    }
+    expand(stmts, calls, param_subs, model)
 }
 
 fn context_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnostic>> {
@@ -637,5 +796,45 @@ fn variable(name: &Ident) -> Expr {
     Expr {
         span: name.span,
         kind: ExprKind::Var(name.clone()),
+    }
+}
+
+/// PLAN-110：把出站 tape 实参里的作者形参名替换为过渡函数的卫生形参名。
+fn subst_tape_params(
+    e: &mut crate::source::ast::Expr,
+    subs: &[(String, String)],
+    model: Option<&str>,
+) {
+    use crate::source::ast::{Arg, ExprKind};
+    match &mut e.kind {
+        ExprKind::Var(id) => {
+            if let Some((_, local)) = subs.iter().find(|(name, _)| *name == id.name) {
+                id.name = local.clone();
+            }
+        }
+        ExprKind::Field { base, .. } => {
+            // `.field`（self 基座）= 本 widget 的 model 字段 → 过渡函数的 model 形参。
+            if let (ExprKind::Var(id), Some(model)) = (&mut base.kind, model) {
+                if id.name == "self" {
+                    id.name = model.to_string();
+                    return;
+                }
+            }
+            subst_tape_params(base, subs, model)
+        }
+        ExprKind::Index { base, index } => {
+            subst_tape_params(base, subs, model);
+            subst_tape_params(index, subs, model);
+        }
+        ExprKind::Call { args, .. } | ExprKind::MethodCall { args, .. } | ExprKind::Method { args, .. } => {
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        subst_tape_params(value, subs, model)
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }

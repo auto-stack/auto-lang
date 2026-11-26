@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use ace_av_core::contract::{ExecOutcome, Value, TEXT_RUNTIME_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::http_client::HttpProvider;
+pub use ace_av_core::widget_host::WidgetHostProvider;
 use ace_av_core::mir::{
     CalleeRef, FnSig, MirBlock, MirFunction, MirGlobal, MirInstr, MirModule, MirSlot, MirType,
     SlotKind, Terminator,
@@ -23,8 +24,8 @@ pub use ace_av_core::program_snapshot::HostInput;
 use ace_av_core::program_snapshot::{PreparedGlobalUpdate, ProgramSnapshot, StoreLayout};
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
-    execute_program_entry_args, execute_program_http_resumable, EntryArg, HttpEntryOutcome,
-    SuspendedHttp,
+    execute_program_entry_args_with_hosts, execute_program_http_resumable_with_widget_host,
+    EntryArg, HttpEntryOutcome, SuspendedHttp,
 };
 use ace_core::source::age_package::{
     AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
@@ -39,9 +40,12 @@ mod children;
 mod store;
 mod watch;
 use children::{Children, ChildrenProgram};
+pub use children::ChildInstance;
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
+type BtreePayload = BTreeMap<String, (String, Vec<String>)>;
+
 pub struct WidgetProgram {
     mir: MirModule,
     codes: Vec<Arc<FunctionCode>>,
@@ -53,13 +57,17 @@ pub struct WidgetProgram {
     host_replies: BTreeMap<&'static str, HostEntry>,
     child_views: BTreeMap<(String, String), String>,
     children: Option<ChildrenProgram>,
+    /// PLAN-110：`input (value: .field)` 的受检回写入口，按（模型单元, 字段）索引。
+    input_setters: BTreeMap<(u32, String), String>,
+    /// PLAN-110（Q8）：记录载荷的根消息 → （构造入口, 记录字段名，按声明序）。
+    payload_ctors: BtreePayload,
     uses_http: bool,
     fields: Vec<(String, String)>,
     model_cell: usize,
     outbound: bool,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
-    store: Option<ImportedStore>,
+    store: Vec<ImportedStore>,
 }
 
 pub struct WidgetSession {
@@ -69,12 +77,16 @@ pub struct WidgetSession {
     context_token: Option<String>,
     viewport_width: Cell<i32>,
     http_worker: RefCell<Option<WidgetHttpWorker>>,
+    widget_host: RefCell<Option<Arc<Mutex<dyn WidgetHostProvider>>>>,
     /// PLAN-1134（T-02）：owner 模式下最近一次挂起的帧（`execute` 单步写出）。
     parked_out: RefCell<Option<SuspendedHttp>>,
     /// PLAN-1134（T-02）：owner 在续跑段之前放入的挂起帧（`execute` 取走）。
     resume_in: RefCell<Option<SuspendedHttp>>,
-    store: Option<(StoreLayout, Arc<WidgetStoreLease>)>,
-    store_version: Cell<Option<u64>>,
+    /// One lease per Store the root binds, in `use` order.
+    store: Vec<(StoreLayout, Arc<WidgetStoreLease>)>,
+    store_version: RefCell<Option<Vec<u64>>>,
+    /// Tests force the queued root-forward path of an HTTP package on a plain fixture.
+    queue_root_forwards: Cell<bool>,
 }
 
 struct WidgetHttpWorker {
@@ -288,12 +300,25 @@ impl WidgetProgram {
         if host_replies.len() != host_messages.len() {
             return Err("a host reply binding has no checked handler".into());
         }
-        let children = (root.imported_store.is_some() || compiled.widget_runtime.iter().any(|runtime| {
+        let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
             runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
                 || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
         }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;
+        // PLAN-110：宿主键入经 `value: .field` 回写模型（与旧车道「先写绑定字段、
+        // 再跑 handler 体」同语义）。入口是合成并受检的 MIR 函数，不是宿主直写单元。
+        let mut program_input_setters = BTreeMap::new();
+        let mut input_model_cells = vec![model_cell as u32];
+        if let Some(children) = &children {
+            input_model_cells.extend(children.model_cells());
+        }
+        for cell in input_model_cells {
+            for (field, index) in model_text_fields(&mir, cell) {
+                let setter = add_model_text_setter(&mut mir, cell, index)?;
+                program_input_setters.insert((cell, field), setter);
+            }
+        }
         let mut entries = handlers
             .values()
             .chain(timers.iter().flatten())
@@ -305,6 +330,51 @@ impl WidgetProgram {
         if let Some(children) = &children {
             entries.extend_from_slice(children.entries());
         }
+        entries.extend(
+            program_input_setters
+                .values()
+                .map(|name| find_function(&mir, name))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        // PLAN-110（Q8）：恰有一个标量字段记录作为载荷的根 handler。
+        let mut payload_ctors = BTreeMap::new();
+        let text_view = mir.intern_type(MirType::StrView);
+        let str_ty = mir.intern_type(MirType::Str);
+        for (message, entry) in &handlers {
+            let Some(index) = mir.funcs.iter().position(|function| &function.name == entry) else {
+                continue;
+            };
+            // 先把形状取成自有数据，再动 `mir`。
+            let shape = mir.sig_of(mir.funcs[index].sig).and_then(|signature| {
+                let [record] = signature.params.as_slice() else { return None };
+                let MirType::Record(layout) = &mir.types[*record as usize] else { return None };
+                let fields: Option<Vec<(&str, u32)>> = layout
+                    .fields
+                    .iter()
+                    .map(|field| match mir.types[field.ty as usize] {
+                        MirType::Str => Some((field.name.as_str(), text_view)),
+                        MirType::I32 | MirType::Bool | MirType::F32 => Some((field.name.as_str(), field.ty)),
+                        _ => None,
+                    })
+                    .collect();
+                Some((*record, signature.result, fields?))
+            });
+            let Some((record, result, fields)) = shape else { continue };
+            let names: Vec<String> = fields.iter().map(|(name, _)| (*name).to_owned()).collect();
+            let params: Vec<u32> = fields.iter().map(|(_, ty)| *ty).collect();
+            let owned_text: Vec<bool> = fields
+                .iter()
+                .map(|(_, ty)| mir.types[*ty as usize] == MirType::StrView)
+                .collect();
+            let ctor = add_payload_ctor(&mut mir, index, record, &params, &owned_text, str_ty, result)?;
+            payload_ctors.insert(message.clone(), (ctor, names));
+        }
+        entries.extend(
+            payload_ctors
+                .values()
+                .map(|(ctor, _)| find_function(&mir, ctor))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
         live_view::retain_closures(&mut mir, &entries)?;
         let uses_http = mir.funcs.iter().flat_map(|function| &function.blocks)
             .flat_map(|block| &block.instrs)
@@ -346,6 +416,8 @@ impl WidgetProgram {
             host_replies,
             child_views,
             children,
+            input_setters: program_input_setters,
+            payload_ctors,
             uses_http,
             fields: root.fields.clone(),
             model_cell,
@@ -354,8 +426,16 @@ impl WidgetProgram {
             navigation_field: runtime.navigation.then_some(
                 root.fields.len() + usize::from(runtime.outbound) + usize::from(runtime.focus),
             ),
-            store: root.imported_store.clone(),
+            store: root.imported_stores.clone(),
         }))
+    }
+
+    /// PLAN-110（Q8）：带记录载荷入口的根消息 → 字段名（声明序）。
+    pub fn payload_messages(&self) -> Vec<(String, Vec<String>)> {
+        self.payload_ctors
+            .iter()
+            .map(|(message, (_, names))| (message.clone(), names.clone()))
+            .collect()
     }
 
     pub fn has_live_children(&self) -> bool {
@@ -381,6 +461,23 @@ impl WidgetProgram {
         limits: &ExecLimits,
     ) -> Result<WidgetSession, String> {
         let session = self.link(generation, viewport_width)?;
+        session.start(limits)?;
+        Ok(session)
+    }
+
+    /// PLAN-120（T-14）：带**已挂宿主通道**的打开。入口/初始化处理器在
+    /// `start` 里就执行，`Env.get` 这类控件内建若在那里被调用，必须先挂好
+    /// provider——先 open 后 `set_widget_host` 会得到
+    /// `widget.host: no host provider attached`。
+    pub fn open_with_viewport_host(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        limits: &ExecLimits,
+        host: Arc<Mutex<dyn WidgetHostProvider>>,
+    ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.set_widget_host(host);
         session.start(limits)?;
         Ok(session)
     }
@@ -412,9 +509,9 @@ impl WidgetProgram {
         instance: &str,
     ) -> Result<WidgetSession, String> {
         let mut session = self.link(generation, viewport_width)?;
-        if let Some(store) = &self.store {
+        for store in &self.store {
             let layout = StoreLayout::new(&self.mir, self.model_cell as u32, &store.fields)?;
-            session.store = Some((layout, owner.borrow(instance, store)?));
+            session.store.push((layout, owner.borrow(instance, store)?));
         }
         Ok(session)
     }
@@ -448,10 +545,12 @@ impl WidgetProgram {
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
+            widget_host: RefCell::new(None),
             parked_out: RefCell::new(None),
             resume_in: RefCell::new(None),
-            store: None,
-            store_version: Cell::new(None),
+            store: Vec::new(),
+            store_version: RefCell::new(None),
+            queue_root_forwards: Cell::new(false),
         })
     }
 }
@@ -533,6 +632,10 @@ impl WidgetSession {
         self.viewport_width.set(width.max(0));
     }
 
+    pub fn set_widget_host(&self, provider: Arc<Mutex<dyn WidgetHostProvider>>) {
+        self.widget_host.replace(Some(provider));
+    }
+
     fn apply_context(&self, entry: &str, token: &str, limits: &ExecLimits) -> Result<(), String> {
         let args = [
             ComponentFieldValue::Str(token.to_owned()),
@@ -579,6 +682,7 @@ impl WidgetSession {
         args: &[EntryArg<'_>],
         limits: &ExecLimits,
     ) -> Result<Value, String> {
+        let widget_host = self.widget_host.borrow().clone();
         let worker = self.http_worker.borrow();
         let outcome = if let Some(worker) = worker.as_ref() {
             // PLAN-1134（T-02）：owner 模式下由外部传入上一次挂起的帧。
@@ -593,9 +697,9 @@ impl WidgetSession {
                         span: None,
                     };
                 }
-                match execute_program_http_resumable(
+                match execute_program_http_resumable_with_widget_host(
                     &self.snapshot, name, limits, &worker.cancel, args,
-                    Some(Arc::clone(&worker.provider)), resume,
+                    Some(Arc::clone(&worker.provider)), widget_host.clone(), resume, None,
                 ) {
                     HttpEntryOutcome::Completed(outcome, _) => break outcome,
                     // 分片/挂起同一处置：帧保留、短睡眠后继续。
@@ -611,7 +715,9 @@ impl WidgetSession {
                 }
             }
         } else {
-            execute_program_entry_args(&self.snapshot, name, limits, &CancelFlag::new(false), args).0
+            execute_program_entry_args_with_hosts(
+                &self.snapshot, name, limits, &CancelFlag::new(false), args, None, widget_host,
+            ).0
         };
         match outcome {
             ExecOutcome::Success { value, .. } => Ok(value),
@@ -698,9 +804,166 @@ impl WidgetSession {
         self.children.borrow_mut().take_focus_requests()
     }
 
+    /// PLAN-110：宿主键入先写 `value: .field` 绑定的模型字段（限定在该实例路径
+    /// 归属的模型上），随后照常派发。没有文本 setter 的字段不写（保持原行为）。
+    pub fn dispatch_input(
+        &self,
+        position: &[usize],
+        message: &str,
+        payload: &[ComponentFieldValue],
+        input: Option<(&str, &str)>,
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let model = if position.is_empty() {
+                self.program.model_cell as u32
+            } else {
+                self.program
+                    .children
+                    .as_ref()
+                    .ok_or("widget has no live child transitions")?
+                    .model_at(position, &self.children.borrow())?
+            };
+            let setter = self.input_setter(model, input);
+            if position.is_empty() {
+                if let Some((setter, text)) = setter.as_ref().map(|(name, text)| (name.as_str(), *text)) {
+                    self.write_input(setter, text, limits)?;
+                }
+                self.transition_root(message, payload, limits)?;
+                return self.children.borrow_mut().collect_root_effects(self);
+            }
+            self.program
+                .children
+                .as_ref()
+                .ok_or("widget has no live child transitions")?
+                .dispatch(
+                    self, position, message, payload, &mut self.children.borrow_mut(), limits,
+                    setter.as_ref().map(|(name, text)| (name.as_str(), *text)),
+                )
+        })
+    }
+
+    /// The verified text setter for a bound field, when the model owns one.
+    fn input_setter<'a>(&self, model: u32, input: Option<(&str, &'a str)>) -> Option<(String, &'a str)> {
+        let (field, text) = input?;
+        let setter = self.program.input_setters.get(&(model, field.to_owned()))?;
+        Some((setter.clone(), text))
+    }
+
+    fn write_input(&self, setter: &str, text: &str, limits: &ExecLimits) -> Result<(), String> {
+        self.execute(
+            setter,
+            &[field_value_to_arg(&ComponentFieldValue::Str(text.to_owned()))],
+            limits,
+        )
+        .map(|_| ())
+    }
+
+    /// A root forward needs the bridge and its HTTP worker only when the package
+    /// calls HTTP; otherwise it runs inside the child's transaction.
+    fn queues_root_forwards(&self) -> bool {
+        self.program.uses_http || self.queue_root_forwards.get()
+    }
+
+    /// PLAN-110 测试口：让不调用 HTTP 的夹具走「根转发队列 + 桥重放」。
+    #[cfg(test)]
+    pub(crate) fn force_root_forward_queue(&self) {
+        self.queue_root_forwards.set(true);
+    }
+
+    /// PLAN-110（Q8）：所有带记录载荷入口的根消息 → 字段名（声明序）。
+    pub fn payload_messages(&self) -> Vec<(String, Vec<String>)> {
+        self.program.payload_ctors
+            .iter()
+            .map(|(message, (_, names))| (message.clone(), names.clone()))
+            .collect()
+    }
+
+    /// PLAN-110（Q8）：该根消息的记录载荷字段名（声明序）；无记录载荷入口时为 None。
+    pub fn payload_fields(&self, message: &str) -> Option<&[String]> {
+        self.program.payload_ctors.get(message).map(|(_, names)| names.as_slice())
+    }
+
+    /// PLAN-110（Q8）：以记录载荷派发根消息——字段值按 [`Self::payload_fields`] 的顺序。
+    pub fn dispatch_fields(
+        &self,
+        message: &str,
+        fields: &[ComponentFieldValue],
+        limits: &ExecLimits,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let (ctor, names) = self
+                .program
+                .payload_ctors
+                .get(message)
+                .ok_or_else(|| format!("ace.desktop.widget-payload: `{message}` takes no record payload"))?;
+            if names.len() != fields.len() {
+                return Err(format!(
+                    "ace.desktop.widget-payload: `{message}` needs {} fields, got {}",
+                    names.len(),
+                    fields.len()
+                ));
+            }
+            self.apply_root_context(limits)?;
+            let args: Vec<_> = fields.iter().map(field_value_to_arg).collect();
+            self.execute(ctor, &args, limits).map(|_| ())
+        })
+    }
+
+    /// PLAN-110：取走子→父转发进来的根消息（桥统一重放，HTTP 过渡走 worker）。
+    pub fn take_root_forwards(&self) -> Vec<(String, Vec<ComponentFieldValue>)> {
+        self.children.borrow_mut().take_root_forwards()
+    }
+
     /// Return enabled timers and their routes from the latest composed view.
     pub fn child_timers(&self) -> Vec<WidgetChildTimer> {
         self.children.borrow().timers.clone()
+    }
+
+    /// PLAN-120：当前组合视图里已挂载的子件实例（按渲染位置排序）。宿主
+    /// 按 `instance` 代号维持每实例会话，重挂后代号变化即丢弃旧状态。
+    pub fn child_instances(&self) -> Vec<ChildInstance> {
+        match &self.program.children {
+            Some(program) => program.instances(&self.children.borrow()),
+            None => Vec::new(),
+        }
+    }
+
+    /// PLAN-120：读一个已挂载子件 model 的标量字段（宿主读回面）。
+    pub fn child_scalars(
+        &self,
+        position: &[usize],
+    ) -> Result<Vec<(String, ComponentFieldValue)>, String> {
+        let program = self
+            .program
+            .children
+            .as_ref()
+            .ok_or("widget has no live child instances")?;
+        program.child_scalars(&self.children.borrow(), position)
+    }
+
+    /// PLAN-120：写一个已挂载子件 model 的标量字段（宿主回写面）。与一次
+    /// 事件派发同样在全局事务里提交：失败不留下半写状态。
+    pub fn set_child_scalar(
+        &self,
+        position: &[usize],
+        name: &str,
+        value: ComponentFieldValue,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let program = self
+                .program
+                .children
+                .as_ref()
+                .ok_or("widget has no live child instances")?;
+            program.set_child_scalar(
+                self,
+                &mut self.children.borrow_mut(),
+                position,
+                name,
+                value,
+            )
+        })
     }
 
     /// Deliver a child event from the current rendered widget path.
@@ -712,7 +975,7 @@ impl WidgetSession {
         limits: &ExecLimits,
     ) -> Result<(), String> {
         let program = self.program.children.as_ref().ok_or("widget has no live child transitions")?;
-        self.transaction(|| program.dispatch(self, position, message, payload, &mut self.children.borrow_mut(), limits))
+        self.transaction(|| program.dispatch(self, position, message, payload, &mut self.children.borrow_mut(), limits, None))
     }
 
     /// Evaluate the authored root tree against the current model. Child sites remain in the tree.
@@ -1179,6 +1442,110 @@ fn add_cell_call(
     Ok(name)
 }
 
+/// PLAN-110（Q8）：合成「记录载荷入口」——字段按声明序以入口合法形参
+/// （文本=借用 `str` 视图、其余标量）传入，在受检代码里构造记录并调用该
+/// handler 的会话入口。宿主因此能以记录载荷派发消息（SSE 事件的
+/// `NewMessage(Message)`、`Typing(TypingEvent)`）。
+fn add_payload_ctor(
+    mir: &mut MirModule,
+    entry: usize,
+    record_ty: u32,
+    params: &[u32],
+    owned_text: &[bool],
+    str_ty: u32,
+    result: u32,
+) -> Result<String, String> {
+    let name = format!("d_{AGE_PACKAGE_HIDDEN_PREFIX}session_payload_{}", mir.funcs.len());
+    let mut slots: Vec<MirSlot> = params
+        .iter()
+        .map(|&ty| MirSlot { kind: SlotKind::Param, ty, name: None })
+        .collect();
+    let mut operands = Vec::with_capacity(params.len());
+    let mut instrs = Vec::new();
+    for (index, (&ty, &owned)) in params.iter().zip(owned_text).enumerate() {
+        let source = index as u32;
+        if owned {
+            let dst = slots.len() as u32;
+            slots.push(MirSlot { kind: SlotKind::Temp, ty: str_ty, name: None });
+            instrs.push(MirInstr::StrToOwned { dst, view: source });
+            operands.push(dst);
+        } else {
+            operands.push(source);
+        }
+    }
+    let record = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: record_ty, name: None });
+    instrs.push(MirInstr::Aggregate { dst: record, record_ty, operands });
+    let output = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: result, name: None });
+    instrs.push(MirInstr::Call {
+        callee: CalleeRef::Func(entry as u32),
+        dst: output,
+        args: vec![record],
+    });
+    let sig = mir.intern_type(MirType::Fn(FnSig { params: params.to_vec(), result }));
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: name.clone(),
+        sig,
+        slots,
+        entry: 0,
+        source_snapshot: 0,
+        spans: Vec::new(),
+        env: None,
+        blocks: vec![MirBlock { instrs, term: Terminator::Return { value: output } }],
+    });
+    Ok(name)
+}
+
+/// PLAN-110：模型单元里的文本字段（字段名, 声明序号）。
+fn model_text_fields(mir: &MirModule, cell: u32) -> Vec<(String, u16)> {
+    let MirType::Record(layout) = &mir.types[mir.globals[cell as usize].ty as usize] else {
+        return Vec::new();
+    };
+    layout
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| mir.types[field.ty as usize] == MirType::Str)
+        .filter_map(|(index, field)| Some((field.name.clone(), u16::try_from(index).ok()?)))
+        .collect()
+}
+
+/// PLAN-110：合成「写模型文本字段」的受检入口，与 [`add_scalar_setter`] 同形。
+fn add_model_text_setter(mir: &mut MirModule, cell: u32, field: u16) -> Result<String, String> {
+    let name = format!("d_{AGE_PACKAGE_HIDDEN_PREFIX}session_input_{}", mir.funcs.len());
+    let view = mir.intern_type(MirType::StrView);
+    let result = mir.intern_type(MirType::I32);
+    let mut slots = vec![
+        MirSlot { kind: SlotKind::Param, ty: view, name: None },
+        MirSlot { kind: SlotKind::Temp, ty: mir.intern_type(MirType::Str), name: None },
+    ];
+    let record = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: mir.globals[cell as usize].ty, name: None });
+    let output = slots.len() as u32;
+    slots.push(MirSlot { kind: SlotKind::Temp, ty: result, name: None });
+    let instrs = vec![
+        MirInstr::StrToOwned { dst: 1, view: 0 },
+        MirInstr::GlobalGet { dst: record, global: cell },
+        MirInstr::FieldSet { root: record, path: vec![field], value: 1 },
+        MirInstr::GlobalSet { dst: output, global: cell, src: record },
+    ];
+    let sig = mir.intern_type(MirType::Fn(FnSig { params: vec![view], result }));
+    mir.funcs.push(MirFunction {
+        owner: mir.owner.clone(),
+        name: name.clone(),
+        sig,
+        slots,
+        entry: 0,
+        source_snapshot: 0,
+        spans: Vec::new(),
+        env: None,
+        blocks: vec![MirBlock { instrs, term: Terminator::Return { value: output } }],
+    });
+    Ok(name)
+}
+
 fn add_scalar_setter(mir: &mut MirModule, cell: u32) -> Result<(String, &'static str), String> {
     let ty = mir.globals[cell as usize].ty;
     let (param, spelling) = match mir.types[ty as usize] {
@@ -1360,6 +1727,124 @@ store CounterStore {
         assert!(from_child.contains("root 2") && from_child.contains("child 2 draft 1"), "{from_child}");
         let separate = view(&second);
         assert!(separate.contains("root 0") && separate.contains("child 0 draft 0"), "{separate}");
+    }
+
+    /// PLAN-120（FileDialog 可行性探针）：宿主必须能对已挂载子件的 model
+    /// 做"读命令 → 写回视图/事件"的回合。这里用与 FileDialog 同形的子件
+    /// 夹具钉住四件事：`child_instances` 按渲染位置找到实例；`child_scalars`
+    /// 读回子件 handler 写下的命令；`set_child_scalar` 写回的字段在下一次
+    /// 子件 Tick 被消费；子件 outbound 事件到达父件 handler。
+    #[test]
+    fn a_host_can_read_and_write_a_mounted_child_model_field() {
+        let input = |package: &str, id: &str, source: &str| PackageModuleInput {
+            package: package.into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let parent = r#"
+widget App {
+    use { package: picker from "./picker" }
+    msg { Accepted(str) }
+    model { var seen str = "" }
+    on { .Accepted(payload) -> { .seen = payload } }
+    view {
+        col {
+            file-picker () {}
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#;
+        let child = r#"
+widget FilePicker {
+    model {
+        var interval int = 50
+        var command str = ""
+        var active bool = false
+    }
+    msg { Tick, Arm }
+    on {
+        .Arm -> { .command = "open" }
+        .Tick -> { .active = .command == "confirm" }
+    }
+    view { text f"cmd ${.command}" {} }
+}
+"#;
+        let compiled = compile_age_package_widget_runtime(
+            &[input("app", "app", parent), input("picker", "picker", child)],
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap_or_else(|diagnostics| panic!("the probe fixture must compile: {diagnostics:?}"));
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let instances = session.child_instances();
+        assert_eq!(instances.len(), 1, "{instances:?}");
+        let picker = &instances[0];
+        assert_eq!(picker.component, "FilePicker");
+        let position = picker.position.clone();
+        // 1) 子件自己的 handler 写下命令，宿主读回。
+        session.dispatch_child(&position, "Arm", &[], &limits).unwrap();
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .expect("the child model exposes its command");
+        assert_eq!(command.1, ComponentFieldValue::Str("open".into()));
+        // 2) 宿主写回与声明同型的字段；写回值可读回，并进入组合视图。
+        session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Str("confirm".into()))
+            .unwrap();
+        let fields = session.child_scalars(&position).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .find(|(name, _)| name == "command")
+                .expect("the host-written field stays readable")
+                .1,
+            ComponentFieldValue::Str("confirm".into()),
+        );
+        let view = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("cmd confirm"), "{view}");
+        // 3) 子件下一次 Tick 消费宿主写回的字段。
+        session.dispatch_child(&position, "Tick", &[], &limits).unwrap();
+        let active = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "active")
+            .expect("the child model exposes its active flag");
+        assert_eq!(active.1, ComponentFieldValue::Bool(true));
+        // 4) 未声明字段具名拒绝，不写坏模型。
+        let refused = session
+            .set_child_scalar(&position, "missing", ComponentFieldValue::Str("x".into()))
+            .unwrap_err();
+        assert!(refused.contains("unknown child field"), "{refused}");
+        // 5) 错误类型具名拒绝（`command` 是 str，写 bool 不生效）。
+        let refused = session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Bool(true))
+            .unwrap_err();
+        assert!(refused.contains("not the written scalar kind"), "{refused}");
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .unwrap();
+        assert_eq!(command.1, ComponentFieldValue::Str("confirm".into()));
     }
 
     /// PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**
@@ -1784,4 +2269,403 @@ widget Browser {
         assert!(view.contains("count 129 目录"), "{view}");
         assert!(view.contains("资料"), "{view}");
     }
+
+    /// PLAN-110（017 真窗反例）：`input (value: .field)` 的键入先回写绑定字段，
+    /// 子→父的根转发跨 compose 存活；无绑定时字段保持原值（反例对照）。
+    #[test]
+    fn plan110_typed_input_writes_the_bound_field_and_forwards_survive_compose() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model { var last str = "" }
+    on { .Sent(text) -> { .last = text } }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
 }
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on { .Send -> { on_send(.draft) } }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let bound = ComponentFieldValue::Str("hello".into());
+
+        let typed = program.open(1, &limits).unwrap();
+        typed.force_root_forward_queue();
+        let _ = view(&typed);
+        typed
+            .dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hello")), &limits)
+            .unwrap();
+        let composed = view(&typed);
+        assert!(composed.contains("draft hello"), "the bound field holds the typed text: {composed}");
+        assert!(composed.contains("last "), "the root runs the forward only once replayed: {composed}");
+        let forwards = typed.take_root_forwards();
+        assert!(
+            matches!(forwards.as_slice(), [(message, args)] if message == "Sent" && args == &[bound]),
+            "the forward survives the compose that followed the dispatch: {forwards:?}"
+        );
+        typed.dispatch("Sent", &[ComponentFieldValue::Str("hello".into())], &limits).unwrap();
+        assert!(view(&typed).contains("last hello"));
+
+        let unbound = program.open(2, &limits).unwrap();
+        unbound.force_root_forward_queue();
+        let _ = view(&unbound);
+        unbound.dispatch_child(&[0, 1], "Send", &[], &limits).unwrap();
+        assert!(
+            matches!(unbound.take_root_forwards().as_slice(), [(message, args)]
+                if message == "Sent" && matches!(args.as_slice(), [ComponentFieldValue::Str(text)] if text.is_empty())),
+            "without a typed binding the field keeps its initial value"
+        );
+    }
+
+    /// PLAN-110：入口组件自己的 `input (value: .field)` 同样先回写再跑 handler。
+    #[test]
+    fn plan110_root_typed_input_writes_the_bound_field() {
+        let inputs = [PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: r#"
+widget App {
+    msg { Typed }
+    model {
+        var query str = ""
+        var seen str = ""
+    }
+    on { .Typed -> { .seen = .query } }
+    view {
+        col {
+            input { value: .query, oninput: .Typed }
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#
+            .into(),
+            provider: None,
+        }];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session.dispatch_input(&[], "Typed", &[], Some(("query", "status?")), &limits).unwrap();
+        let view = format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap());
+        assert!(view.contains("seen status?"), "{view}");
+    }
+
+    /// PLAN-110（017 原验收 T4 反例）：子组件发送 handler 的守卫
+    /// `if .draft.trim() != "" { on_send(.draft) .draft = "" }`——空草稿不发，
+    /// 发过一次后草稿清空，再点发送不得再发。
+    #[test]
+    fn plan110_empty_draft_guard_blocks_the_child_channel_call() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model { var last str = "" }
+    on { .Sent(text) -> { .last = text } }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on {
+        .Send -> {
+            if .draft.trim() != "" {
+                on_send(.draft)
+                .draft = ""
+            }
+        }
+    }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session.force_root_forward_queue();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let click = |session: &WidgetSession| {
+            session.dispatch_child(&[0, 1], "Send", &[], &limits).unwrap();
+            session.take_root_forwards()
+        };
+        let _ = view(&session);
+        // 空草稿直接点发送：不发。
+        assert!(click(&session).is_empty(), "an empty draft sends nothing");
+        // 纯空白草稿同样不发（源的守卫是 `if .draft.trim() != ""`）。
+        session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "   ")), &limits).unwrap();
+        assert!(click(&session).is_empty(), "a whitespace-only draft sends nothing");
+        assert!(click(&session).is_empty(), "the whitespace-only draft was not sent or cleared");
+        session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hi")), &limits).unwrap();
+        assert!(matches!(session.take_root_forwards().as_slice(),
+            [(message, args)] if message == "Sent"
+                && matches!(args.as_slice(), [ComponentFieldValue::Str(text)] if text == "hi")));
+        let cleared = view(&session);
+        assert!(cleared.contains("draft ") && !cleared.contains("draft hi"), "the draft clears after a send: {cleared}");
+        // 再点发送：草稿已清空，不得再发。
+        assert!(click(&session).is_empty(), "a cleared draft sends nothing");
+    }
+
+    /// PLAN-110：不调用 HTTP 的包里，子→父转发在同一事务内执行——父过渡拒绝时
+    /// 子模型上的键入回写一并回滚，且没有任何东西留给桥重放。
+    #[test]
+    fn plan110_non_http_forward_runs_inline_and_rolls_back_with_the_root() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Sent(str) }
+    model {
+        var last str = ""
+        var mark int = 0
+    }
+    on {
+        .Sent(text) -> {
+            .last = text
+            .mark = 1 / .mark
+        }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            Child(on_send: .Sent)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_send: msg) {
+    msg { Send }
+    model { var draft str = "" }
+    on { .Send -> { on_send(.draft) } }
+    view {
+        col {
+            input { value: .draft, oninput: .Send }
+            text f"draft ${.draft}" {}
+        }
+    }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let _ = view(&session);
+        let refused = session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hi")), &limits);
+        assert!(refused.as_ref().unwrap_err().contains("DivByZero"), "{refused:?}");
+        let rolled_back = view(&session);
+        assert!(rolled_back.contains("draft ") && !rolled_back.contains("draft hi"), "{rolled_back}");
+        assert!(session.take_root_forwards().is_empty(), "an inline forward leaves nothing to replay");
+    }
+    /// PLAN-110（T-07 R-01）：无状态子组件的常量载荷通道保留**作者字面量种类**——
+    /// `"42"` 仍是文本、`7` 是整数、`true` 是布尔。按文本回推类型会让合法源被入口
+    /// 准入拒绝（或送入错误类型）。
+    #[test]
+    fn plan110_forwarded_constants_keep_the_authors_literal_kind() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Asked(str), Counted(int), Flagged(bool) }
+    model {
+        var last str = ""
+        var num int = 0
+        var flag bool = false
+    }
+    on {
+        .Asked(text) -> { .last = text }
+        .Counted(value) -> { .num = value }
+        .Flagged(marked) -> { .flag = marked }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            text f"num ${.num}" {}
+            if .flag { text "flag yes" {} } else { text "flag no" {} }
+            Child(on_ask: .Asked, on_count: .Counted, on_flag: .Flagged)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_ask: msg, on_count: msg, on_flag: msg) {
+    msg { Ask, Count, Flag }
+    on {
+        .Ask -> { on_ask("42") }
+        .Count -> { on_count(7) }
+        .Flag -> { on_flag(true) }
+    }
+    view { text "child" {} }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let _ = view(&session);
+        session.dispatch_child(&[0, 3], "Ask", &[], &limits).unwrap();
+        let after_text = view(&session);
+        assert!(after_text.contains("last 42"), "a numeric-looking string stays a string: {after_text}");
+        session.dispatch_child(&[0, 3], "Count", &[], &limits).unwrap();
+        let after_int = view(&session);
+        assert!(after_int.contains("num 7"), "an integer literal stays an integer: {after_int}");
+        session.dispatch_child(&[0, 3], "Flag", &[], &limits).unwrap();
+        let after_bool = view(&session);
+        assert!(after_bool.contains("flag yes"), "a boolean literal stays a boolean: {after_bool}");
+        assert!(session.take_root_forwards().is_empty(), "constant forwards run inline");
+    }
+
+    /// PLAN-110（Q8）：宿主以记录载荷派发根消息（SSE 的 `NewMessage(Message)`、
+    /// `Typing(TypingEvent)` 形）；字段按声明序，文本字段经受检的 owned 转换。
+    #[test]
+    fn plan110_host_dispatches_a_root_message_with_a_record_payload() {
+        let inputs = [PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: r#"
+type Note {
+    name str
+    count int
+    marked bool
+}
+widget App {
+    msg { Note(Note), Ping }
+    model {
+        var last str = ""
+        var hits int = 0
+        var seen bool = false
+    }
+    on {
+        .Note(evt) -> {
+            .last = evt.name
+            .hits = evt.count
+            .seen = evt.marked
+        }
+        .Ping -> { .hits = .hits + 100 }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            text f"hits ${.hits}" {}
+            if .seen { text "seen yes" {} } else { text "seen no" {} }
+        }
+    }
+}
+"#
+            .into(),
+            provider: None,
+        }];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        assert_eq!(session.payload_fields("Note"), Some(["name".to_string(), "count".to_string(), "marked".to_string()].as_slice()));
+        assert_eq!(session.payload_fields("Ping"), None, "a unit message has no record payload entry");
+
+        session
+            .dispatch_fields(
+                "Note",
+                &[ComponentFieldValue::Str("ann".into()), ComponentFieldValue::Int(3), ComponentFieldValue::Bool(true)],
+                &limits,
+            )
+            .unwrap();
+        let first = view(&session);
+        assert!(first.contains("last ann") && first.contains("hits 3") && first.contains("seen yes"), "{first}");
+
+        let unit_fields = session.dispatch_fields("Ping", &[], &limits);
+        assert!(unit_fields.as_ref().unwrap_err().contains("takes no record payload"), "{unit_fields:?}");
+        let unknown = session.dispatch_fields("Missing", &[], &limits);
+        assert!(unknown.as_ref().unwrap_err().contains("takes no record payload"), "{unknown:?}");
+    }
+}
+

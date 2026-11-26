@@ -838,10 +838,19 @@ impl<'v, 'a> Cx<'v, 'a> {
                     let arg = slots.get(slot).cloned().ok_or_else(|| {
                         A2xReject::new("a2x.internal", "ctor arg slot out of range")
                     })?;
-                    let arg = if field.ty == Ty::StrOwned {
-                        format!("a2x_str_to_owned({arg})")
-                    } else {
-                        arg
+                    // PLAN-111（023 A2Vue 真语料）：记录字段是**值**——构造时
+                    // 必须深拷贝，否则模型记录会别名源值（Store 物化局部量），
+                    // 双方的收尾释放命中同一批 Str（浏览器实证 double free /
+                    // use-after-free 两向）。列表仍是共享集合，按原样传递。
+                    let arg = match field.ty {
+                        Ty::StrOwned => format!("a2x_str_to_owned({arg})"),
+                        Ty::Record(inner) => {
+                            let inner = self.view.record(inner).ok_or_else(|| {
+                                A2xReject::new("a2x.internal", "record index out of range")
+                            })?;
+                            format!("a2x_rec_clone_{}({arg})", sanitize(&inner.name))
+                        }
+                        _ => arg,
                     };
                     fields.push(format!("{}: {arg}", js_string(&field.name)));
                 }
@@ -1258,6 +1267,37 @@ impl<'v, 'a> Cx<'v, 'a> {
             }
             return Err(A2xReject::unsupported_expr("UUID requires the checked widget host"));
         }
+        if let Some(op) = self.view.age_widget_host_op(target) {
+            if !self.widget_host || self.lang != ScriptLang::JavaScript {
+                return Err(A2xReject::unsupported_expr(
+                    "widget host builtins require the checked JS widget host",
+                ));
+            }
+            if eval_args.len() != op.params.len() {
+                return Err(A2xReject::new("a2x.internal", "invalid widget host argument count"));
+            }
+            let mut lowered_args = Vec::with_capacity(eval_args.len() + 1);
+            lowered_args.push(js_string(op.symbol));
+            for (&arg, &param) in eval_args.iter().zip(op.params.iter()) {
+                let expr = self.lower_expr(arg)?;
+                match param {
+                    ace_core::source::resolve::VT::Str => {
+                        lowered_args.push(format!("a2x_str_utf8({expr})"));
+                    }
+                    _ => lowered_args.push(expr),
+                }
+            }
+            let call = format!("a2x_widget_host_call({})", lowered_args.join(", "));
+            return Ok(match op.result {
+                ace_core::source::resolve::VT::StrOwned => {
+                    format!("a2x_str_to_owned(a2x_str_lit({call}))")
+                }
+                ace_core::source::resolve::VT::Bool => format!("Boolean({call})"),
+                ace_core::source::resolve::VT::I32 => format!("({call} | 0)"),
+                ace_core::source::resolve::VT::Unit => call,
+                _ => call,
+            });
+        }
         if let Some(op) = self.view.age_widget_http_op(target) {
             if !self.widget_http {
                 return Err(A2xReject::unsupported_expr(
@@ -1273,6 +1313,11 @@ impl<'v, 'a> Cx<'v, 'a> {
                     let url = self.lower_expr(*url)?;
                     let json = self.lower_expr(*json)?;
                     Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}) }})))"))
+                }
+                ("auto.http.put-json.v1", [url, json]) => {
+                    let url = self.lower_expr(*url)?;
+                    let json = self.lower_expr(*json)?;
+                    Ok(format!("a2x_str_to_owned(a2x_str_lit((yield {{ url: a2x_str_utf8({url}), json: a2x_str_utf8({json}), method: 'PUT' }})))"))
                 }
                 ("auto.http.delete.v1", [url]) => {
                     let url = self.lower_expr(*url)?;

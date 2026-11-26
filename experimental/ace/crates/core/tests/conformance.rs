@@ -95,6 +95,27 @@ mod plan116_handler_return;
 // PLAN-116（U05 020/030 真语料）：跨单元 store 导入的最小复现。
 #[path = "cases/plan116_store_import.rs"]
 mod plan116_store_import;
+#[path = "cases/plan120_actions_member.rs"]
+mod plan120_actions_member;
+// PLAN-1146（015 真语料）：借来的列表元素存进未定型列表的最小复现。
+#[path = "cases/plan1146_store_borrow_push.rs"]
+mod plan1146_store_borrow_push;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1、widget.host/1）的源面准入。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
+// PLAN-120（U06 041）：包内多级模块路径导入（`use pkg.a.b.mod: item`）。
+#[path = "cases/plan120_deep_module_import.rs"]
+mod plan120_deep_module_import;
+
+#[path = "cases/plan120_dynamic_rows.rs"]
+mod plan120_dynamic_rows;
+#[path = "cases/plan111_multi_store.rs"]
+mod plan111_multi_store;
+#[path = "cases/plan111_store_records.rs"]
+mod plan111_store_records;
+// PLAN-111（023 真语料）：AGE view 循环值名的软关键字 `tag` 拼写。
+#[path = "cases/plan111_view_loop_soft_keyword.rs"]
+mod plan111_view_loop_soft_keyword;
 // PLAN-116（U05 030 真语料）：视图回调实参占位 `$0`。
 #[path = "cases/plan116_view_event_arg.rs"]
 mod plan116_view_event_arg;

@@ -20,8 +20,9 @@ use std::process::Command;
 use std::time::Instant;
 
 use ace_aac_gen1_conformance::{
-    expected_boot_reduction, gen1_fingerprint, pe, prepared_bridge, prepared_compile, prepared_gen1,
-    prepared_worker, run_compile_case, run_gen1_boot, scratch, DRIVER_MANIFEST, GEN1_EXE,
+    expected_boot_reduction, gen1_fingerprint, pe, prepared_bridge, prepared_compile,
+    prepared_gen1, prepared_worker, run_compile_case, run_gen1_boot, scratch, DRIVER_MANIFEST,
+    GEN1_EXE,
 };
 #[test]
 fn gen1_boot_native_matches_independent_reference() {
@@ -34,7 +35,10 @@ fn gen1_boot_native_matches_independent_reference() {
         "native Gen1 boot reduction must equal the independently derived contract reduction"
     );
     assert_ne!(observed, 0, "boot reduction must not degenerate to zero");
-    eprintln!("gen1 boot parity: exit={observed} in {:?} (<=10s gate)", started.elapsed());
+    eprintln!(
+        "gen1 boot parity: exit={observed} in {:?} (<=10s gate)",
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "gen1 boot case exceeded the 10-second gate: {:?}",
@@ -48,10 +52,8 @@ fn gen1_exe_is_a_pe_with_manifest_identity() {
     let exe = prepared_gen1().expect("prepared Gen1 exe");
     let bytes = std::fs::read(exe).expect("read Gen1 exe");
     assert_eq!(&bytes[..2], b"MZ", "Gen1 executable must be a Windows PE");
-    let manifest = std::fs::read_to_string(
-        exe.parent().expect("exe parent").join(DRIVER_MANIFEST),
-    )
-    .expect("read manifest");
+    let manifest = std::fs::read_to_string(exe.parent().expect("exe parent").join(DRIVER_MANIFEST))
+        .expect("read manifest");
     let mut fields = manifest.lines();
     assert_eq!(
         fields.next().map(|s| s.to_owned()),
@@ -66,8 +68,15 @@ fn gen1_exe_is_a_pe_with_manifest_identity() {
     let runtime_id = fields.next().expect("manifest runtime identity line");
     assert!(!runtime_id.is_empty());
     let tool = fields.next().expect("manifest tool identity line");
-    assert!(tool.contains("rustc"), "tool identity must record the linker toolchain");
-    eprintln!("gen1 identity: {} bytes, PE ok, manifest ok, {:?}", bytes.len(), started.elapsed());
+    assert!(
+        tool.contains("rustc"),
+        "tool identity must record the linker toolchain"
+    );
+    eprintln!(
+        "gen1 identity: {} bytes, PE ok, manifest ok, {:?}",
+        bytes.len(),
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "identity case exceeded the 10-second gate"
@@ -88,8 +97,8 @@ fn gen1_compile_entry_runs_pipeline_and_reports_stages() {
     // Positive: the corpus baseline program lowers to typed MIR; the
     // report header is the frozen "MIR aac.base-mir/1 <n>" shape and the
     // ABC byte count must equal the reported length (never emit-as-run).
-    let (report, abc) = run_compile_case(exe, &input, &output, "mir", Some(&abc))
-        .expect("run Gen1 compile (mir)");
+    let (report, abc) =
+        run_compile_case(exe, &input, &output, "mir", Some(&abc)).expect("run Gen1 compile (mir)");
     let header = "MIR aac.base-mir/1 ";
     let reported = report
         .strip_prefix(header)
@@ -129,15 +138,16 @@ fn gen1_compile_entry_runs_pipeline_and_reports_stages() {
         "diagnostic must name the frozen stage/code, got {bad_report:?}"
     );
     assert!(bad_abc.is_none());
-    eprintln!("gen1 compile entry ok in {:?} (<=10s gate)", started.elapsed());
+    eprintln!(
+        "gen1 compile entry ok in {:?} (<=10s gate)",
+        started.elapsed()
+    );
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
         "compile-entry case exceeded the 10-second gate"
     );
     let _ = std::fs::remove_dir_all(&root);
 }
-
-
 
 #[test]
 fn gen1_end_to_end_source_to_real_pe_exit() {
@@ -222,7 +232,10 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
         ..
     } = response.outcome
     else {
-        panic!("expected a linked-program object bundle: {:?}", response.outcome);
+        panic!(
+            "expected a linked-program object bundle: {:?}",
+            response.outcome
+        );
     };
     assert_eq!(
         runtime,
@@ -253,9 +266,7 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
     .expect("link the bridge objects");
 
     // 4. The real machine product runs with the corpus oracle: exit 14.
-    let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(
-        &image.exe_path,
-    )]);
+    let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
     spec.tree_scope = auto_tool_execution::TreeScope::ProcessTree;
     let result = auto_tool_execution::run_bounded(
         &spec,
@@ -271,7 +282,10 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
         result.kind,
         auto_tool_execution::ExitKind::Failure(14),
         "the Gen1-compiled corpus baseline must exit 14, stderr={:?}",
-        result.stderr.as_deref().map(|b| String::from_utf8_lossy(b).into_owned())
+        result
+            .stderr
+            .as_deref()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
     );
     eprintln!(
         "gen1 end-to-end (compile->bridge->link->run) ok in {:?} (<=10s gate)",
@@ -493,8 +507,9 @@ fn gen1_corpus_sweep_ac_native_probes() {
         }
     }
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let results: Vec<std::sync::Mutex<Option<Result<ChainOutcome, String>>>> =
-        (0..probes.len()).map(|_| std::sync::Mutex::new(None)).collect();
+    let results: Vec<std::sync::Mutex<Option<Result<ChainOutcome, String>>>> = (0..probes.len())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
     let workers = probes.len().clamp(1, 14);
     std::thread::scope(|s| {
         for _ in 0..workers {
@@ -572,7 +587,10 @@ fn gen1_corpus_sweep_ac_native_probes() {
         ],
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"
     );
-    assert!(ran >= 1, "sweep must execute every runnable ac-native probe (ran={ran})");
+    assert!(
+        ran >= 1,
+        "sweep must execute every runnable ac-native probe (ran={ran})"
+    );
     assert!(failures.is_empty(), "exit oracle mismatches: {failures:?}");
     assert!(
         started.elapsed().as_secs_f64() <= 10.0,
@@ -612,8 +630,12 @@ fn run_compile_flagged(
     if !hir_mode.is_empty() {
         cmd.env("AAC1047_HIR", hir_mode);
     }
-    let run = run_command_capture(cmd, TreeScope::ProcessTree, Some(std::time::Duration::from_secs(8)))
-        .map_err(|err| format!("run Gen1 compile: {err}"))?;
+    let run = run_command_capture(
+        cmd,
+        TreeScope::ProcessTree,
+        Some(std::time::Duration::from_secs(8)),
+    )
+    .map_err(|err| format!("run Gen1 compile: {err}"))?;
     if !matches!(run.kind, ExitKind::Success) {
         return Err(format!(
             "Gen1 compile: {:?} {}",
@@ -622,6 +644,100 @@ fn run_compile_flagged(
         ));
     }
     std::fs::read_to_string(output).map_err(|err| format!("read compile report: {err}"))
+}
+
+/// PLAN-1141 T-03: the worker request contract is admitted BEFORE any chain
+/// work. A wrong invocation (malformed line, relative path), a wrong project
+/// shape (entry order, traversal, duplicate source) and a wrong observation
+/// face are named `gen1.request` failures — never a run, never a silent
+/// default.
+#[test]
+fn gen1_worker_request_admission_refuses_wrong_invocations() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let worker = prepared_worker().expect("prepared pinned worker");
+    let root = scratch("worker-request");
+    std::fs::write(root.join("main.at"), "fn main() int { return 7 }\n").unwrap();
+    std::fs::write(root.join("lib.at"), "fn helper() int { return 1 }\n").unwrap();
+    let main = root.join("main.at");
+    let respond = |line: &str| -> serde_json::Value {
+        let mut child = Command::new(worker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn the pinned worker");
+        child
+            .stdin
+            .as_mut()
+            .expect("worker stdin")
+            .write_all(format!("{line}\n").as_bytes())
+            .expect("write request");
+        let output = child.wait_with_output().expect("worker output");
+        assert!(output.status.success(), "the worker must answer, not crash");
+        serde_json::from_slice(&output.stdout).expect("a JSON response")
+    };
+    let request = |extra: serde_json::Value| {
+        let mut value = serde_json::json!({
+            "schema": "gen1worker/1",
+            "nonce": "request-control",
+            "prep_dir": std::env::var("AAC1053_GEN1_DIR").unwrap(),
+            "source_path": main,
+            "entry": "d_main",
+        });
+        for (key, item) in extra.as_object().expect("object extras") {
+            value[key] = item.clone();
+        }
+        value.to_string()
+    };
+    let assert_request_failure = |response: &serde_json::Value| {
+        assert_eq!(response["schema"], "gen1worker/1");
+        assert_eq!(response["outcome"]["kind"], "failure");
+        assert_eq!(response["outcome"]["code"], "gen1.request");
+    };
+    // Malformed line and missing/relative identities.
+    assert_request_failure(&respond("{"));
+    assert_request_failure(&respond(r#"{"schema":"gen1worker/1"}"#));
+    assert_request_failure(&respond(&request(serde_json::json!({
+        "source_path": "relative/main.at",
+    }))));
+    // Unknown and duplicate observation faces are wrong options.
+    let unknown = respond(&request(serde_json::json!({"observe": ["exit"]})));
+    assert_request_failure(&unknown);
+    assert!(unknown["outcome"]["detail"]
+        .as_str()
+        .unwrap()
+        .contains("unknown observation face"));
+    let duplicate = respond(&request(
+        serde_json::json!({"observe": ["channel", "channel"]}),
+    ));
+    assert_request_failure(&duplicate);
+    // Wrong project shapes: the entry must be first, no traversal, no
+    // duplicate sources, every source inside the root.
+    for files in [
+        serde_json::json!(["lib.at", "main.at"]),
+        serde_json::json!(["main.at", "../escape.at"]),
+        serde_json::json!(["main.at", "main.at"]),
+        serde_json::json!(["main.at", "C:/windows/main.at"]),
+    ] {
+        let response = respond(&request(serde_json::json!({
+            "project": {"root": root, "files": files},
+        })));
+        assert_request_failure(&response);
+    }
+    // A well-formed request with no observation faces is admitted and really
+    // runs the chain (the source returns 7).
+    let admitted = respond(&request(serde_json::json!({})));
+    assert_eq!(admitted["schema"], "gen1worker/1");
+    assert_eq!(admitted["outcome"]["kind"], "exit", "{admitted}");
+    assert_eq!(admitted["outcome"]["code"], 7, "{admitted}");
+    assert!(
+        admitted["outcome"]["evidence"]["executable_blake3"]
+            .as_str()
+            .is_some_and(|digest| digest.len() == 64),
+        "an admitted run binds its real PE identity: {admitted}"
+    );
 }
 
 #[test]
@@ -639,7 +755,10 @@ fn gen1_negative_controls_stage_codes() {
     // artifact — emit-as-run and wrong-stage acceptance both fail here.
     let negatives: &[(&str, &str)] = &[
         ("bind.unresolved", "fn main() int { return missing_name }\n"),
-        ("bind.immutable", "fn main() int { let x = 1\n x = 2\n return x }\n"),
+        (
+            "bind.immutable",
+            "fn main() int { let x = 1\n x = 2\n return x }\n",
+        ),
         ("type.return", "fn main() int { return true }\n"),
     ];
     for (frozen_code, source) in negatives {
@@ -647,7 +766,8 @@ fn gen1_negative_controls_stage_codes() {
         let report = run_compile_flagged(exe, &input, &output, "verify", ("AAC1049_SKIP", "0"))
             .expect("run negative case");
         assert!(
-            report.starts_with(&format!("ERROR {frozen_code} ")) || report == format!("ERROR {frozen_code}\n"),
+            report.starts_with(&format!("ERROR {frozen_code} "))
+                || report == format!("ERROR {frozen_code}\n"),
             "{frozen_code}: report must name the frozen stage code, got {report:?}"
         );
         // The refusal must not produce a linkable closure.
@@ -681,7 +801,10 @@ fn gen1_negative_controls_stage_codes() {
     // the ordinary typed report proceeds (a real observation, not a skip).
     std::fs::write(
         &input,
-        concat!("fn f(move x int) int { return x }\n", "fn main() int { return 7 }\n"),
+        concat!(
+            "fn f(move x int) int { return x }\n",
+            "fn main() int { return 7 }\n"
+        ),
     )
     .expect("write legal neighbour input");
     let report = run_compile_flagged(exe, &input, &output, "", ("AAC1049_RESOURCES", "1"))
@@ -717,11 +840,22 @@ fn gen1_worker_identity_pin_refuses_tampering() {
     ] {
         std::fs::copy(root.join(name), tampered.join(name)).expect("copy tool");
     }
-    std::fs::copy(root.join("driver.manifest"), tampered.join("driver.manifest")).ok();
-    std::fs::copy(root.join("compile.manifest"), tampered.join("compile.manifest")).ok();
+    std::fs::copy(
+        root.join("driver.manifest"),
+        tampered.join("driver.manifest"),
+    )
+    .ok();
+    std::fs::copy(
+        root.join("compile.manifest"),
+        tampered.join("compile.manifest"),
+    )
+    .ok();
     std::fs::copy(root.join("tools.manifest"), tampered.join("tools.manifest")).ok();
-    std::fs::write(tampered.join(ace_aac_gen1_conformance::WORKER_EXE), b"fake always-pass")
-        .expect("write fake worker");
+    std::fs::write(
+        tampered.join(ace_aac_gen1_conformance::WORKER_EXE),
+        b"fake always-pass",
+    )
+    .expect("write fake worker");
     let err = prepared_worker_at(&tampered).expect_err("a substituted worker must be refused");
     assert!(
         err.contains("digest differs"),
@@ -816,7 +950,9 @@ fn gen1_stale_preparation_is_refused() {
 
 #[test]
 fn gen1_relocated_package_runs_and_refuses_missing_helper() {
-    use auto_tool_execution::{run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope};
+    use auto_tool_execution::{
+        run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope,
+    };
 
     let started = Instant::now();
     let compile = prepared_compile().expect("prepared Gen1 compile exe");
@@ -873,14 +1009,23 @@ fn gen1_relocated_package_runs_and_refuses_missing_helper() {
 
     // Positive: complete relocated package runs outside the dev tree and exits 14.
     let ok_resp = run_worker(&pkg);
-    assert_eq!(ok_resp["outcome"]["kind"], "exit", "unexpected relocated outcome: {ok_resp}");
-    assert_eq!(ok_resp["outcome"]["code"], 14, "unexpected exit code: {ok_resp}");
+    assert_eq!(
+        ok_resp["outcome"]["kind"], "exit",
+        "unexpected relocated outcome: {ok_resp}"
+    );
+    assert_eq!(
+        ok_resp["outcome"]["code"], 14,
+        "unexpected exit code: {ok_resp}"
+    );
 
     // Negative (V-03): remove declared bridge helper -> named preparation refusal.
     std::fs::remove_file(pkg.join(ace_aac_gen1_conformance::BRIDGE_EXE))
         .expect("remove declared bridge helper");
     let err_resp = run_worker(&pkg);
-    assert_eq!(err_resp["outcome"]["kind"], "failure", "missing helper must fail: {err_resp}");
+    assert_eq!(
+        err_resp["outcome"]["kind"], "failure",
+        "missing helper must fail: {err_resp}"
+    );
     assert_eq!(
         err_resp["outcome"]["code"], "gen1.preparation",
         "missing helper must emit gen1.preparation: {err_resp}"

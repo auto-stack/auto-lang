@@ -30,6 +30,8 @@ pub struct WidgetElement {
     pub projected_slot: bool,
     pub label: Option<String>,
     pub properties: Vec<(String, String)>,
+    /// PLAN-110：`input (value: .field)` 绑定的模型字段。
+    pub value_field: Option<String>,
     pub events: Vec<WidgetEvent>,
     pub children: Vec<WidgetViewItem>,
 }
@@ -372,6 +374,7 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     projected_slot: false,
                     label: None,
                     properties: Vec::new(),
+                    value_field: None,
                     events: Vec::new(),
                     children: Vec::new(),
                 });
@@ -394,13 +397,14 @@ pub(super) fn decode_view(result: Value) -> Result<Vec<WidgetViewItem>, String> 
                     .ok_or_else(|| invalid("invalid timer interval"))?;
                 root.push(WidgetViewItem::Timer(WidgetTimer { message, every_ms }));
             }
-            "label" | "loop-key" | "property" | "event" | "image-surface-event" => {
+            "label" | "loop-key" | "property" | "value-field" | "event" | "image-surface-event" => {
                 let current = frames
                     .last_mut()
                     .ok_or_else(|| invalid("attribute without an element"))?;
                 match operation {
                     "label" => current.label = Some(next(&mut cells)?.to_owned()),
                     "loop-key" => current.loop_key = Some(next(&mut cells)?.to_owned()),
+                    "value-field" => current.value_field = Some(next(&mut cells)?.to_owned()),
                     "property" => current
                         .properties
                         .push((next(&mut cells)?.to_owned(), next(&mut cells)?.to_owned())),

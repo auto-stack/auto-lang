@@ -22,7 +22,7 @@ use ace_av_core::function_code::FunctionCode;
 use ace_av_core::program_snapshot::ProgramSnapshot;
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
-    execute_program_entry_args, execute_program_http_resumable, execute_program_http_sliced,
+    execute_program_entry_args, execute_program_http_resumable,
     EntryArg, HttpEntryOutcome,
 };
 
@@ -46,6 +46,7 @@ use std::sync::Arc;
 pub use crate::age_component::ComponentFieldValue;
 // PLAN-108（T-03c M2）：宿主 HTTP provider trait 随会话面再出口（UI 桥注入）。
 pub use ace_av_core::http_client::{HttpFailure, HttpProvider};
+pub use ace_av_core::widget_host::WidgetHostProvider;
 
 /// 会话级观察口（执行层 oracle；真实调用边界计数）。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -413,6 +414,7 @@ impl ComponentEventSessionProgram {
             last_states: Vec::new(),
             audit: SessionAudit::default(),
             http: None,
+            widget_host: None,
             http_wall: None,
             suspended: None,
             suspended_preserve: Vec::new(),
@@ -604,6 +606,8 @@ pub struct ComponentEventSession {
     /// PLAN-108（T-03c M2）：宿主 HTTP provider（UI 桥注入；None=HttpCall
     /// 具名 fail-closed）。
     http: Option<std::sync::Arc<std::sync::Mutex<dyn ace_av_core::http_client::HttpProvider>>>,
+    /// PLAN-120 (T-14): host readback/effect provider for checked widgets.
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn ace_av_core::widget_host::WidgetHostProvider>>>,
     /// PLAN-108：http 车道的执行墙上限放宽（默认 wall 短于 65s 慢端点见证；
     /// provider 注入时置 300s；只放大不缩小）。
     http_wall: Option<std::time::Duration>,
@@ -650,13 +654,14 @@ impl ComponentEventSession {
     fn entry(&self, def_id: &str, args: &[EntryArg<'static>]) -> EntryResult {
         let snap = self.snap.as_ref().expect("session is live");
         let limits = self.limits();
-        match execute_program_http_sliced(
+        match ace_av_core::execute_program_http_resumable_with_widget_host(
             snap,
             def_id,
             &limits,
             &ace_av_core::CancelFlag::new(false),
             args,
             self.http.clone(),
+            self.widget_host.clone(),
             None,
             self.slice_steps,
         ) {
@@ -685,13 +690,14 @@ impl ComponentEventSession {
         let def_id = susp.def_id.clone();
         let snap = snap_ref.clone();
         let limits = self.limits();
-        match execute_program_http_sliced(
+        match ace_av_core::execute_program_http_resumable_with_widget_host(
             &snap,
             &def_id,
             &limits,
             &ace_av_core::CancelFlag::new(false),
             &[],
             self.http.clone(),
+            self.widget_host.clone(),
             Some(susp),
             self.slice_steps,
         ) {
@@ -790,14 +796,16 @@ impl ComponentEventSession {
             return Some(Ok(states));
         }
         let limits = self.limits();
-        match execute_program_http_resumable(
+        match ace_av_core::execute_program_http_resumable_with_widget_host(
             &snap,
             &def_id,
             &limits,
             &ace_av_core::CancelFlag::new(false),
             &[],
             self.http.clone(),
+            self.widget_host.clone(),
             Some(susp),
+            self.slice_steps,
         ) {
             HttpEntryOutcome::Suspended(s2) | HttpEntryOutcome::Sliced(s2) => {
                 self.suspended = Some(s2);
@@ -860,6 +868,13 @@ impl ComponentEventSession {
         self.http = Some(provider);
         // 65s+ 慢端点见证的墙上限（只放大）：http 等待是合法长阻塞。
         self.http_wall = Some(std::time::Duration::from_secs(300));
+    }
+
+    pub fn set_widget_host_provider(
+        &mut self,
+        provider: std::sync::Arc<std::sync::Mutex<dyn ace_av_core::widget_host::WidgetHostProvider>>,
+    ) {
+        self.widget_host = Some(provider);
     }
 
     /// 会话代次（每次 open 递增；关闭重开必然新代次）。

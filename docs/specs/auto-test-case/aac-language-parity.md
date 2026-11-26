@@ -1,4 +1,4 @@
-# AAC Gen1 语言对等（PLAN-1053 SD-01 预备稿）
+# AAC Gen1 语言对等（PLAN-1053 SD-01 预备稿，PLAN-1141 修订）
 
 > 状态：work 阶段预备 delta（按 PLAN-1053 §5 SD-01：work 准备、review 核
 > 实际 revision、merge 再沉淀为 canonical）。本稿描述的是**已实测交付**
@@ -25,19 +25,66 @@ AQ01/AR01 帧）；请求模式只携带 MIR ABC 与身份钉，**无源码字�
 DLL（实测 KERNEL32+BCRYPT）；collections runtime 为静态摘要钉扎对象
 链接；任何 Rust 前端/编译器服务库不得成为其动态依赖。
 
-## 3. 语料接管合同
+## 3. 语料接管合同（PLAN-1141 修订）
 
-- 新 recipe `ac-aac-gen1/native-run-v1`（auto-test-case 注册 + Mn 探针
-  族）；共享语言语料的 ac-native 探针逐 check 接手（recipe 切换 +
-  去 `#ignore`），在固定组 `case-aac-gen1-language-parity`（target
-  `gen1`）中执行；AV/A2R 视图显式 target 过滤，互不影响。
-- 同一 Auto 源码字节分别由 AV / A2R / Gen1 后端独立判定（exit/流各自
-  oracle）；CL 矩阵重放显示 Gen1 与 AV exit 零失配；前端缺口（具名
-  stage/code 诊断）记 named-gap，不充 PASS、不静默跳过。
+- **视图与选择**。固定组 `case-aac-gen1-language-parity`（target
+  `gen1`）执行语料中声明的 `ac-aac-gen1/native-run-v1` 检查。CL 矩阵重放
+  入口 `gen1_cl_matrix_replay`（`crates/auto-lang-core/src/test_cases/
+  ac_gen1.rs`，`#[ignore]` 手工档，绝对路径 `AAC1054_CL_SUITE` /
+  `AAC1054_CL_OUT` + `AAC1053_GEN1_DIR`）以同一套件的 AV 语言源检查
+  （`ac-av/language-source-run-v1`、`ac-av/core-run-v1`）为独立预期，逐行
+  交给 Gen1 链判定；AV 只作独立对照，Gen1 行只从所声明的 AAC 路径产生。
+  `Auto` 与 `AutoScript`（`.as`，`ac-av/language-source-run-v1` 已准入的
+  同一方言）都按原字节送编译器，不由适配器预拒。
+- **观测契约**。父端只判真实观测，worker 不臆造值。**已交付且可判定**的
+  面：进程退出码、stdout/stderr 字节、编译器诊断（阶段/码/消息）与入口
+  通道；入口通道来自解码 ABC 的入口签名，`unit` 无载荷、`value` 的载荷即
+  真实 PE 退出码。`result` 文本、`artifacts`（逻辑路径 → 字节）、`trace`
+  （事件序列）、`nodes`（视图文本）的**契约判定已接线**，但原生程序车道
+  当前没有这些生产者：worker 返回 `observable: false` 并给出生产边界，父端
+  记具名缺口，绝不把未生产的观测当作 PASS（见 §4）。诊断 PASS 只在适配器
+  能比较完整声明身份（阶段 + 码 + 可选消息）时成立；尚未纳入阶段映射的
+  诊断族（如部分 `source.*`/`instance.*`/`aac.pending-work/1`）即使码文本
+  相同也只记具名缺口，阶段映射的扩展归生产侧 owner，不得以同码推断 PASS。
+  请求与响应一一对应：除入口通道（每个运行行总是观测，用于区分 unit 与
+  int 0 并绑定退出码）外，父端只请求 oracle 声明的面；未请求的面出现即拒绝
+  （替换/陈旧 worker 控制）。
+- **Unit 通道**（PLAN-862）。unit 无 i32 载荷，仅通道名可与 int 0 区分；
+  本车道的消费者映射是 PE 退出 0，adapter 同时核通道名与退出码，任一不符
+  即红。带非空 stdout 的 unit 行照常比较两个流。
+- **AV 专属选项**。`foreign`（prepared provider 绑定）、
+  `error-kind`/`error-span`（PLAN-1094 语言错误分类/源跨度）、`session`、
+  `product-from` 与 `entry-unit` profile 在本车道没有等价观测；这些行不
+  得因其余面通过而 PASS，记为具名缺口（owner 见 §4）。编译器若在这些面
+  之前已具名拒绝，则以更早的拒绝为缺口。
+- **逐行结果与收据**。行结果取自闭集 `PASS` / `FAIL` / `named_gap` /
+  `declared_skip` / `no_paired_av_check`。`named_gap` 携带 gap family/code
+  与 owner；`FAIL` 携带与 oracle 的具体矛盾；`adapter_error` 只表示不可信
+  的基础设施失败，合格重放必须为 0。收据 `aac-cl-receipt/1` 冻结：schema、
+  代际、套件路径与 SHA-256、三份准备清单摘要、`rows_total`、required
+  `denominator`（总数减语料自带适用性排除）、状态计数、以及逐行记录
+  （case/check、独立预期 `expect`、源/预期摘要、阶段、码、通道、工具与
+  产物身份、detail）。身份字段按算法命名（`*_blake3`），消费方不得按
+  SHA-256 比对；`evidence.executable_blake3` 是单次重链的工件身份，跨跑
+  不稳定，PE 确定性必须按 `normalize_pe_for_determinism` 判定。校验
+  fail-closed：少报分母、重复 `(case, check)`、闭集外状态、无源/预期身份
+  或无真实观测的 PASS、run 阶段 PASS 缺入口通道或原生产物身份、无 owner
+  的缺口一律拒绝。该收据是 PLAN-1143 三代认证的逐行输入。
 
-## 4. 已知缺口（named pending，owner 见 PLAN-1053 §10）
+## 4. 已知缺口（named pending，owner 见 PLAN-1053 §10 / PLAN-1141 §9）
 
-- pipe 方法 `lower.method` 缺口（1047 归档已开放）；
-- 未约束泛型形参解析（985/A 具名 AC 差额）；
-- 控制流/legacy 形 hir.unsupported、legacy 变量习语、async/CT/AGE
-  组合 aac.pending-work/1（CL 族缺口图，41 例）。
+PLAN-1141 已把适配器侧的接入缺口（`av_channel`、`result`、`artifacts`、
+`trace`、`nodes`、AutoScript 入口、AV 专属选项）转为逐行具名结果；当前
+矩阵里不再有 `unsupported_entry` / `unsupported_av_options` /
+无归属 `adapter_error`。仍开放的是生产侧能力，owner 为 PLAN-1142（1068
+保留其已认领的 M2 三端与 provider 范围）：
+
+- `aac.pending-work/1` 四族：模板形参（1）、编译期（2）、效果
+  `try/catch/await/yield/task`（3）、FFI `use rs/c/py`（4）；
+- 前端绑定/定型缺口：控制台 `print` 等内建未绑定（`bind.unresolved`）、
+  AutoScript 方言（`bind.duplicate`/`instance.*`）、`type.*`/`hir.unsupported`
+  /`mir.*` 覆盖面；
+- 观测面边界：文本/对象程序结果通道、corpus 声明的 artifacts、mark trace
+  与 AGE node 域在 AAC profile 下尚无生产者；
+- FFI provider 与语言错误分类/跨度观测（PLAN-1142 T-09；provider 侧沿用
+  1068 既有范围）。

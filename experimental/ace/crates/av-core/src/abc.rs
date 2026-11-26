@@ -860,6 +860,7 @@ fn all_event_host_imports(m: &MirModule) -> bool {
 fn event_host_symbol(symbol: &str) -> bool {
     crate::http_client::is_http_symbol(symbol) || crate::json_value::is_json_symbol(symbol)
         || symbol == crate::widget_identity::SYMBOL
+        || crate::widget_host::is_widget_host_symbol(symbol)
 }
 
 fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
@@ -867,6 +868,7 @@ fn dynamic_event_host_capabilities(capabilities: &[String]) -> bool {
         && capabilities.iter().any(|cap| {
             cap == crate::http_client::CATEGORY_HTTP || cap == crate::json_value::CATEGORY
                 || cap == crate::widget_identity::CAPABILITY
+                || crate::widget_host::is_widget_host_capability(cap)
         })
 }
 

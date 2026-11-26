@@ -1420,7 +1420,18 @@ fn verify_owned_function_impl(
                         ));
                         break 'blk;
                     }
-                    if !is_owned[*src as usize] {
+                    // PLAN-110（Q7）：动态列表槽接收 JSON 值域（Dyn）的 move 不是所有权
+                    // 转移（值在运行期是列表 RC；非数组由视图迭代具名拒）。
+                    let json_into_dynamic_list = {
+                        let dst_ty = f.slots[*dst as usize].ty;
+                        let src_ty = f.slots[*src as usize].ty;
+                        matches!(
+                            m.types.get(dst_ty as usize),
+                            Some(MirType::List(list))
+                                if matches!(m.types.get(list.elem as usize), Some(MirType::Dyn))
+                        ) && matches!(m.types.get(src_ty as usize), Some(MirType::Dyn))
+                    };
+                    if !is_owned[*src as usize] && !json_into_dynamic_list {
                         fail = Some(err(
                             "mir.ownership-required",
                             format!(

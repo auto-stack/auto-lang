@@ -1,0 +1,415 @@
+//! PLAN-120 (T-14): Checked widget editor & host readback/effect channel
+//! (`widget.editor/1`, `widget.host/1`).
+//!
+//! Mirrors `ace-core/src/source/widget_host_ops.rs` at the AV MIR admission
+//! and execution layers. All state reads/writes route through the attached
+//! `WidgetHostProvider`; execution fails closed when no provider is attached.
+
+use std::borrow::Cow;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use crate::contract::{StrHandle, StrViewSrc, Value};
+use crate::host::{AdmissionError, HostError};
+use crate::mir::{MirHostImport, MirModule, MirType};
+
+pub const CATEGORY_EDITOR: &str = "widget.editor/1";
+pub const CATEGORY_HOST: &str = "widget.host/1";
+pub const MAX_CALL_BYTES: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug)]
+enum ParamKind {
+    Text,
+    I32,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ResultKind {
+    Str,
+    Bool,
+    I32,
+    /// Unit-returning host ops map to `MirType::I32` at MIR level (returning 0)
+    /// so `av.collections/1` and `av.dynamic/1` never intern `MirType::Unit`.
+    UnitAsI32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct WidgetHostSpec {
+    symbol: &'static str,
+    category: &'static str,
+    params: &'static [ParamKind],
+    result: ResultKind,
+}
+
+const P_EMPTY: &[ParamKind] = &[];
+const P_TEXT: &[ParamKind] = &[ParamKind::Text];
+const P_2TEXT: &[ParamKind] = &[ParamKind::Text, ParamKind::Text];
+const P_TEXT_I32: &[ParamKind] = &[ParamKind::Text, ParamKind::I32];
+const P_I32: &[ParamKind] = &[ParamKind::I32];
+
+const SPECS: &[WidgetHostSpec] = &[
+    // Editor
+    WidgetHostSpec { symbol: "auto.widget.editor.text.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.editor.set-text.v1", category: CATEGORY_EDITOR, params: P_2TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.cursor-line.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.editor.cursor-col.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.editor.selection-len.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::I32 },
+    WidgetHostSpec { symbol: "auto.widget.editor.undo.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.redo.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.select-all.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.cut.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.copy.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.paste.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.fold-toggle.v1", category: CATEGORY_EDITOR, params: P_TEXT_I32, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.editor.fold-hidden-count.v1", category: CATEGORY_EDITOR, params: P_TEXT, result: ResultKind::I32 },
+    // Console
+    WidgetHostSpec { symbol: "auto.widget.console.log.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::UnitAsI32 },
+    WidgetHostSpec { symbol: "auto.widget.console.lines.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.console.clear.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::UnitAsI32 },
+    // Host FS / File / Env / Process
+    WidgetHostSpec { symbol: "auto.widget.fs.tree.v1", category: CATEGORY_HOST, params: P_TEXT_I32, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.fs.join.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.file.exists.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Bool },
+    WidgetHostSpec { symbol: "auto.widget.file.read-text.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.file.write-text.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
+    WidgetHostSpec { symbol: "auto.widget.env.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.process.exit.v1", category: CATEGORY_HOST, params: P_I32, result: ResultKind::UnitAsI32 },
+];
+
+fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
+    SPECS.iter().find(|s| s.symbol == symbol)
+}
+
+pub fn is_widget_host_symbol(symbol: &str) -> bool {
+    lookup_spec(symbol).is_some()
+}
+
+pub fn is_widget_host_capability(cap: &str) -> bool {
+    matches!(cap, CATEGORY_EDITOR | CATEGORY_HOST)
+}
+
+pub fn declaration(symbol: &str, sig: u32) -> Result<MirHostImport, AdmissionError> {
+    let spec = lookup_spec(symbol).ok_or_else(|| AdmissionError {
+        code: "widget.host.unknown-symbol",
+        message: format!("unknown widget host symbol `{symbol}`"),
+    })?;
+    Ok(MirHostImport {
+        category: spec.category.into(),
+        symbol: spec.symbol.into(),
+        sig,
+        capability: spec.category.into(),
+        max_call_bytes: MAX_CALL_BYTES as u32,
+    })
+}
+
+pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), AdmissionError> {
+    let Some(spec) = lookup_spec(&h.symbol) else {
+        return Err(AdmissionError {
+            code: "widget.host.unknown-symbol",
+            message: format!("unknown widget host symbol `{}`", h.symbol),
+        });
+    };
+    let sig_ok = module.sig_of(h.sig).is_some_and(|sig| {
+        if sig.params.len() != spec.params.len() {
+            return false;
+        }
+        let params_ok = sig.params.iter().zip(spec.params).all(|(&ti, kind)| {
+            let ty = module.types.get(ti as usize);
+            match kind {
+                ParamKind::Text => matches!(ty, Some(MirType::Str | MirType::StrView)),
+                ParamKind::I32 => ty == Some(&MirType::I32),
+            }
+        });
+        let result_ty = module.types.get(sig.result as usize);
+        let result_ok = match spec.result {
+            ResultKind::Str => result_ty == Some(&MirType::Str),
+            ResultKind::Bool => result_ty == Some(&MirType::Bool),
+            ResultKind::I32 | ResultKind::UnitAsI32 => result_ty == Some(&MirType::I32),
+        };
+        params_ok && result_ok
+    });
+    if h.category != spec.category
+        || h.capability != spec.category
+        || h.max_call_bytes != MAX_CALL_BYTES as u32
+        || !sig_ok
+    {
+        return Err(AdmissionError {
+            code: "widget.host.signature",
+            message: format!("widget host signature/capability mismatch for `{}`", h.symbol),
+        });
+    }
+    if !module.capabilities.iter().any(|c| c == spec.category) {
+        return Err(AdmissionError {
+            code: "widget.host.unauthorized",
+            message: format!("widget host capability `{}` is missing", spec.category),
+        });
+    }
+    Ok(())
+}
+
+/// Host readback/effect channel for checked widget execution.
+pub trait WidgetHostProvider: Send {
+    fn editor_text(&mut self, key: &str) -> Result<String, HostError>;
+    fn editor_set_text(&mut self, key: &str, text: &str) -> Result<bool, HostError>;
+    fn editor_cursor_line(&mut self, key: &str) -> Result<i32, HostError>;
+    fn editor_cursor_col(&mut self, key: &str) -> Result<i32, HostError>;
+    fn editor_selection_len(&mut self, key: &str) -> Result<i32, HostError>;
+    fn editor_undo(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_redo(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_select_all(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_cut(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_copy(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_paste(&mut self, key: &str) -> Result<bool, HostError>;
+    fn editor_fold_toggle(&mut self, key: &str, line_1based: i32) -> Result<bool, HostError>;
+    fn editor_fold_hidden_count(&mut self, key: &str) -> Result<i32, HostError>;
+
+    fn console_log(&mut self, line: &str) -> Result<(), HostError>;
+    fn console_lines(&mut self) -> Result<String, HostError>;
+    fn console_clear(&mut self) -> Result<(), HostError>;
+
+    fn fs_tree(&mut self, root: &str, max_depth: i32) -> Result<String, HostError>;
+    fn fs_join(&mut self, a: &str, b: &str) -> Result<String, HostError>;
+    fn file_exists(&mut self, path: &str) -> Result<bool, HostError>;
+    fn file_read_text(&mut self, path: &str) -> Result<String, HostError>;
+    fn file_write_text(&mut self, path: &str, content: &str) -> Result<(), HostError>;
+    fn env_get(&mut self, name: &str) -> Result<String, HostError>;
+    fn process_exit(&mut self, code: i32) -> Result<(), HostError>;
+}
+
+fn text_str<'a>(val: &'a Value, op: &str) -> Result<Cow<'a, str>, HostError> {
+    let bytes = match val {
+        Value::Str(h) => Cow::Borrowed(h.bytes()),
+        Value::StrView(view) => {
+            let range = |buf: &[u8]| {
+                crate::owned_text::scalar_range_to_bytes(buf, view.start as i32, view.end as i32)
+                    .map(|(s, e)| s..e)
+                    .map_err(|_| HostError::Io(format!("{op}: invalid text range")))
+            };
+            match &view.src {
+                StrViewSrc::Static { buf } => Cow::Borrowed(&buf[range(buf)?]),
+                StrViewSrc::Share(_) => {
+                    let resolved = crate::place::resolve_share_view(view)
+                        .ok_or_else(|| HostError::Io(format!("{op}: stale text view")))?;
+                    let b = resolved.handle.bytes();
+                    Cow::Owned(b[range(b)?].to_vec())
+                }
+            }
+        }
+        other => {
+            return Err(HostError::Io(format!(
+                "{op}: expected text argument, got {}",
+                other.type_name()
+            )));
+        }
+    };
+    match bytes {
+        Cow::Borrowed(b) => std::str::from_utf8(b)
+            .map(Cow::Borrowed)
+            .map_err(|_| HostError::Io(format!("{op}: invalid UTF-8 text"))),
+        Cow::Owned(v) => String::from_utf8(v)
+            .map(Cow::Owned)
+            .map_err(|_| HostError::Io(format!("{op}: invalid UTF-8 text"))),
+    }
+}
+
+fn int_arg(val: &Value, op: &str) -> Result<i32, HostError> {
+    match val {
+        Value::I32(n) => Ok(*n),
+        other => Err(HostError::Io(format!(
+            "{op}: expected int argument, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn owned_str(s: String) -> Value {
+    Value::Str(StrHandle::detached(s.into_bytes().into_boxed_slice()))
+}
+
+/// Dispatch one checked widget host call through the attached host provider.
+pub fn dispatch(
+    symbol: &str,
+    args: &[Value],
+    provider: Option<&Arc<Mutex<dyn WidgetHostProvider>>>,
+) -> Result<Value, HostError> {
+    let Some(provider) = provider else {
+        return Err(HostError::Io(format!(
+            "widget.host: no host provider attached for `{symbol}`"
+        )));
+    };
+    let mut guard = provider
+        .lock()
+        .map_err(|_| HostError::Io("widget.host: provider lock poisoned".into()))?;
+    match symbol {
+        "auto.widget.editor.text.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_text(&key).map(owned_str)
+        }
+        "auto.widget.editor.set-text.v1" => {
+            let [k, t] = args else { return Err(HostError::Io("expected (key, text)".into())); };
+            let key = text_str(k, symbol)?;
+            let text = text_str(t, symbol)?;
+            guard.editor_set_text(&key, &text).map(Value::Bool)
+        }
+        "auto.widget.editor.cursor-line.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_cursor_line(&key).map(Value::I32)
+        }
+        "auto.widget.editor.cursor-col.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_cursor_col(&key).map(Value::I32)
+        }
+        "auto.widget.editor.selection-len.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_selection_len(&key).map(Value::I32)
+        }
+        "auto.widget.editor.undo.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_undo(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.redo.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_redo(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.select-all.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_select_all(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.cut.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_cut(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.copy.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_copy(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.paste.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_paste(&key).map(Value::Bool)
+        }
+        "auto.widget.editor.fold-toggle.v1" => {
+            let [k, l] = args else { return Err(HostError::Io("expected (key, line)".into())); };
+            let key = text_str(k, symbol)?;
+            let line = int_arg(l, symbol)?;
+            guard.editor_fold_toggle(&key, line).map(Value::Bool)
+        }
+        "auto.widget.editor.fold-hidden-count.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.editor_fold_hidden_count(&key).map(Value::I32)
+        }
+        "auto.widget.console.log.v1" => {
+            let line = text_str(args.first().ok_or_else(|| HostError::Io("missing line".into()))?, symbol)?;
+            guard.console_log(&line)?;
+            Ok(Value::I32(0))
+        }
+        "auto.widget.console.lines.v1" => guard.console_lines().map(owned_str),
+        "auto.widget.console.clear.v1" => {
+            guard.console_clear()?;
+            Ok(Value::I32(0))
+        }
+        "auto.widget.fs.tree.v1" => {
+            let [r, d] = args else { return Err(HostError::Io("expected (root, depth)".into())); };
+            let root = text_str(r, symbol)?;
+            let depth = int_arg(d, symbol)?;
+            guard.fs_tree(&root, depth).map(owned_str)
+        }
+        "auto.widget.fs.join.v1" => {
+            let [a, b] = args else { return Err(HostError::Io("expected (a, b)".into())); };
+            let pa = text_str(a, symbol)?;
+            let pb = text_str(b, symbol)?;
+            guard.fs_join(&pa, &pb).map(owned_str)
+        }
+        "auto.widget.file.exists.v1" => {
+            let path = text_str(args.first().ok_or_else(|| HostError::Io("missing path".into()))?, symbol)?;
+            guard.file_exists(&path).map(Value::Bool)
+        }
+        "auto.widget.file.read-text.v1" => {
+            let path = text_str(args.first().ok_or_else(|| HostError::Io("missing path".into()))?, symbol)?;
+            guard.file_read_text(&path).map(owned_str)
+        }
+        "auto.widget.file.write-text.v1" => {
+            let [p, c] = args else { return Err(HostError::Io("expected (path, content)".into())); };
+            let path = text_str(p, symbol)?;
+            let content = text_str(c, symbol)?;
+            guard.file_write_text(&path, &content)?;
+            Ok(Value::I32(0))
+        }
+        "auto.widget.env.get.v1" => {
+            let name = text_str(args.first().ok_or_else(|| HostError::Io("missing name".into()))?, symbol)?;
+            guard.env_get(&name).map(owned_str)
+        }
+        "auto.widget.process.exit.v1" => {
+            let code = int_arg(args.first().ok_or_else(|| HostError::Io("missing code".into()))?, symbol)?;
+            guard.process_exit(code)?;
+            Ok(Value::I32(0))
+        }
+        _ => Err(HostError::Io(format!("widget.host.unknown-symbol: {symbol}"))),
+    }
+}
+
+fn fs_tree_skipped(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "target" | "build" | "node_modules" | "gen" | "dist" | "__pycache__"
+    ) || name.starts_with('.')
+}
+
+fn fs_tree_walk(dir: &Path, root: &Path, depth: usize, out: &mut String) {
+    let mut entries: Vec<std::fs::DirEntry> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
+        Err(_) => return,
+    };
+    entries.sort_by_key(|e| {
+        let is_dir = e.path().is_dir();
+        (!is_dir, e.file_name().to_string_lossy().to_lowercase())
+    });
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if fs_tree_skipped(&name) {
+            continue;
+        }
+        let path = entry.path();
+        let is_dir = path.is_dir();
+        let rel = path
+            .strip_prefix(root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| name.clone());
+        let id = serde_json::to_string(&rel).unwrap_or_else(|_| "\"\"".into());
+        let label = serde_json::to_string(&name).unwrap_or_else(|_| "\"\"".into());
+        if !out.is_empty() {
+            out.push(',');
+        }
+        if is_dir && depth > 1 {
+            let mut children = String::new();
+            fs_tree_walk(&path, root, depth - 1, &mut children);
+            out.push_str(&format!(
+                "{{\"id\":{},\"label\":{},\"children\":[{}],\"kind\":\"dir\",\"icon\":\"folder\",\"is_leaf\":false,\"badge\":\"\"}}",
+                id, label, children
+            ));
+        } else if is_dir {
+            out.push_str(&format!(
+                "{{\"id\":{},\"label\":{},\"children\":[],\"kind\":\"dir\",\"icon\":\"folder\",\"is_leaf\":false,\"badge\":\"\"}}",
+                id, label
+            ));
+        } else {
+            out.push_str(&format!(
+                "{{\"id\":{},\"label\":{},\"children\":[],\"kind\":\"file\",\"icon\":\"file-text\",\"is_leaf\":true,\"badge\":\"\"}}",
+                id, label
+            ));
+        }
+    }
+}
+
+/// Produce the TreeView JSON tree string matching the VM `fs.tree` schema.
+pub fn fs_tree_json(root: &Path, max_depth: i32) -> String {
+    let depth = max_depth.clamp(1, 8) as usize;
+    let mut buf = String::new();
+    if root.is_dir() {
+        fs_tree_walk(root, root, depth, &mut buf);
+    }
+    if buf.is_empty() {
+        "[]".to_string()
+    } else {
+        format!("[{buf}]")
+    }
+}

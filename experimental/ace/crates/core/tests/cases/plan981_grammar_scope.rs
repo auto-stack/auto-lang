@@ -220,18 +220,12 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
             // AutoUI PLAN-121: contiguous compound view tag names.
-            // PLAN-1134（D-1134-2/C，2026-11-26 具名重基线）：age-package 的
-            // postfix 增 `.as(T)`/`.to(int|i32|float|f32)` 数值转换臂与 `type-arg`
-            // 的 float/f32 元素（`List<float>`）——**只有两个 AGE 面漂移**：
-            // AgeComponent 因与包面共用 `postfix-step`/`type-arg` 规则体而重排
-            //（其接受面逐条未变），age-h0 与 12 个非 AGE 邻居逐字节不变。——
-            // 43696578… → a87bf224…。
-            // PLAN-1134（T-02，2026-11-26 具名重基线）：AGE 两面开 `~T`/`Future<T>`
-            // 结果注解与 `.await` 后缀（`age-future-ty`/`age-future-inner` 新规则、
-            // `tilde` 词法进两面、`err-inner` 不进）——**仍只有两个 AGE 面漂移**：
-            // a87bf224… → bb7d07fb…（组件面接受面逐条新增 `~T`/`.await`）；age-h0
-            // 与 12 个非 AGE 邻居逐字节不变。
-            "bb7d07fb38eca3fe1bf20cbdbc23e3f88867cfccff830ab0773d73da5e4283a3",
+            // PLAN-120（2026-11-26 具名重基线，合入重算）：本分支的 `actions`
+            // 注册表成员（AutoUI PLAN-120，前值 43696578…）与主线 PLAN-111 的
+            // AGE 视图软关键字 `tag` 拼写（前值 cc512467…）合并在同一份
+            // `auto-source.at` 上，profile 字节因此同时变化；其余 13 邻居逐字节
+            // 不变（下表逐行冻结）。AgeComponent 合并值为 183af1be…。
+            "38e5499123ac881c0260a992b64b2b3f89fca3a791b103f680b8b88cf06dc079",
         ),
         (
             SourceProfile::AgeH0,
@@ -379,16 +373,9 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
-        // PLAN-1134（D-1134-2/C，2026-11-26 具名重基线）：AGE 包面接受 legacy
-        // `.as(T)` 数值转换拼写与 float/f32 目标（`.to(int|i32|float|f32)`、
-        // `.as(...)`），并让 `type-arg` 收 float/f32（store 预处理产出的
-        // `List<float>` 模型字段）；AgeComponent 同批重排（上表 AgeComponent
-        // 行），age-h0 与 12 个非 AGE 邻居逐字节不变。——5554fc45…→22ac5ada…。
-        // PLAN-1134（T-02，2026-11-26 具名重基线）：包面同批开 `~T`/`.await`
-        //（`age-future-ty` 新规则 + `tilde` 词法）——22ac5ada…→本值；非 AGE 邻居
-        // 逐字节不变（上表各 profile 行同批复核）。
-        // 同批补 `~?T`（可选应答客户端，`age-future-inner` 的 optional 臂，
-        // 仅包面）——d49aca94… 为当前值；组件面无 `?T` 面，未动。
-        "d49aca94bcb5d68a1470d12e0db02147cf2cecc7eb508412310ba31eaf3d975b"
+        // PLAN-120（2026-11-26 具名重基线，合入重算）：同上——`actions` 成员
+        //（前值 5554fc45…）与 PLAN-111 软关键字 `tag`（前值 1e44f49f…）合并后
+        // 的 age-package profile 字节；其余邻居不变。合并值为 1f6577f1…。
+        "aae5ece127c22ebc1f193e74922069961019b209e03a7562230e42114700b68e"
     );
 }

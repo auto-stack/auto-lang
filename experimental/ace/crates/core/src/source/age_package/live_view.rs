@@ -579,6 +579,18 @@ impl ViewBody<'_> {
         if entry.is_event && !matches!(entry.value, ComponentEntryValue::ChildEvent(_)) {
             return self.event(entry, element_tag, scope, stmts);
         }
+        // PLAN-110：`input (value: .field)` 的绑定字段随视图带出，宿主键入先回写它
+        //（求值后的 `value` 文本本身无法还原绑定了哪个模型字段）。
+        if element_tag == "input" && entry.key == "value" {
+            if let ComponentEntryValue::Expr(Expr {
+                kind: ExprKind::Field { base, name }, ..
+            }) = &entry.value
+            {
+                if matches!(&base.kind, ExprKind::Var(root) if root.name == "self") {
+                    self.emit(stmts, "value-field", [literal(&name.name, span)]);
+                }
+            }
+        }
         let boolean = matches!((element_tag, entry.key.as_str()),
             ("drawer" | "alert-dialog" | "dialog", "open") | ("dialog", "closeOnOutside") | ("button" | "input", "disabled")
             | ("sidebar_menu_button", "active") | (_, "checked"))

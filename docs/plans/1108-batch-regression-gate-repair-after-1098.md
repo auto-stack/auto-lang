@@ -69,7 +69,7 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 | 4 | 剩余准备与用例成本 | 先更新同机同输入基线，按组墙和实际原因排序。核 abi/a2x/store-gc 及 text/data runtime 的 release 准备是否有时限、ABI 或材料签章要求。1098 的 a2x debug 超时证据早于 30 秒探针调整，适合用具名编译腿做小范围 A/B。原有慢例受组预算约束，新增例继续用 10 秒硬门 |
 | 专用环境 | 1061 / 1063 | 原生 Linux VM 分别负责入口隔离和标准库验收。Windows bind-only 结果保留其绑定角色 |
 
-1045 所记 v05 真实工具链腿入显式认证组仍归 AAC owner。954 的路径夹具和 stdin 就绪问题由其原计划处理。两者均有各自的验证范围。
+1045 所记 v05 真实工具链腿入显式认证组仍归 AAC owner。[954](archive/954-batch-fixture-path-and-readiness.md) 的 HTTP 路径验证由 [ACE 接替用例](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)承接，stdin 就绪问题由 [auto-tool-execution 债务](KNOWN-DEBT-AND-RISKS.md#d-954-2--auto-tool-execution-非拥有后代就绪证据)跟踪。
 
 ## 5. 详细设计
 

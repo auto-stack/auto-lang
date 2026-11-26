@@ -333,6 +333,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         //（同一拼写只在成员槽位有结构含义；普通标识符上下文保持）。
         name(age-msg-head) { spelling: "msg", token: "ident", role: "msg", profiles: [age-component, age-package] }
         name(age-design-head) { spelling: "design", token: "ident", role: "design", profiles: [age-component, age-package] }
+        // PLAN-120（U06 041 真语料）：动作注册表 `actions { action (id: …, handler: …) … }`
+        // ——数据成员：条目按原文切片交给 UI 宿主（快捷键回退 / 工具栏合成），
+        // 不参与受检执行。
+        name(age-actions-head) { spelling: "actions", token: "ident", role: "actions", profiles: [age-component, age-package] }
         name(age-bind-head) { spelling: "bind", token: "ident", role: "bind", profiles: [age-component, age-package] }
         name(age-expose-head) { spelling: "expose", token: "ident", role: "expose", profiles: [age-component, age-package] }
         name(age-lifecycle-head) { spelling: "lifecycle", token: "ident", role: "lifecycle", profiles: [age-component, age-package] }
@@ -650,6 +654,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-component, age-package]) { age-watch-member() {} }
             alt(profiles: [age-component, age-package]) { age-timer-member() {} }
             alt(profiles: [age-package]) { age-scoped-style-member() {} }
+            // PLAN-120：动作注册表成员（见 age-actions-member）。
+            alt(profiles: [age-component, age-package]) { age-actions-member() {} }
             // PLAN-117（U05 029 真语料）：应用面（age-component）的 widget
             // 体同样嵌入包子组件（`use { package: asset_browser … }` + view
             // 里的组件实例）——与包面同一声明/投影规则。
@@ -658,6 +664,33 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-scoped-style-member(profiles: [age-package]) {
             name(of: "style-head") {}
             age-css-block(field: "css") {}
+        }
+        // PLAN-120：`actions { … }` 的条目体按词元序列整体接纳（嵌套的
+        // `toolbar { … }` 同样接纳），投影只取花括号之间的原文。
+        age-actions-member(profiles: [age-component, age-package], expect: "an `actions { action (id: …, handler: …) … }` block") {
+            name(of: "age-actions-head", field: "head") {}
+            age-actions-block(field: "block") {}
+        }
+        age-actions-block(profiles: [age-component, age-package]) {
+            lbrace(field: "open") {}
+            many { age-actions-item() {} }
+            rbrace(field: "close") {}
+        }
+        age-actions-item(profiles: [age-component, age-package]) {
+            alt { age-actions-block() {} }
+            // `sep` 在 AGE 两个 profile 里是软关键字（ident 拼写，不钉成保留字）。
+            alt { name(of: "age-bare-sep") {} }
+            alt { ident() {} }
+            alt { int-lit() {} }
+            alt { affix-num() {} }
+            alt { str-lit() {} }
+            alt { colon() {} }
+            alt { comma() {} }
+            alt { dot() {} }
+            alt { lparen() {} }
+            alt { rparen() {} }
+            alt { minus() {} }
+            alt { plus() {} }
         }
         age-css-block(profiles: [age-package]) {
             lbrace(field: "open") {}
@@ -916,13 +949,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-view-for(profiles: [age-component, age-package], expect: "a view-level `for [<index>,] <value> in <expr> { … }` loop") {
             for(field: "kw")
             opt { age-view-for-index(field: "index") {} }
-            ident(field: "value")
+            age-view-for-value(field: "value") {}
             in(field: "iter-kw")
             pratt(of: "wide-ops", field: "iter")
             opt(profiles: [age-package]) { age-view-for-key(field: "key") {} }
             lbrace(same-line: true) {}
             many { age-view-item() {} }
             rbrace() {}
+        }
+        // PLAN-111：`tag` 是软关键字，作者仍拿它当循环变量名（023 的
+        // `for tag in .tags`）。
+        age-view-for-value(profiles: [age-component, age-package]) {
+            alt { ident(field: "name") {} }
+            alt { r-tag(field: "name") {} }
         }
         age-view-for-index(profiles: [age-component, age-package]) {
             ident(field: "name") comma() {}
@@ -1106,9 +1145,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             pratt(of: "wide-ops", field: "value") {}
         }
         // PLAN-980：`use themes.themes: Auto, Solarized` 模块导入。
+        // PLAN-120（T-14）：模块路径可多于两段（041 的
+        // `use bps.navigation.filetree.tree_util: toggle_id`）——点分余段沿用
+        // `use-seg`，投影把首两段与其后各段按源序拼成同一条模块路径。
         age-use-module-item(profiles: [age-component, age-package, auto-packages], expect: "a `use <module>.<name>: Item, …` import") {
             r-use(field: "kw") {}
-            ident(field: "module") dot(same-line: true) {} ident(field: "name") colon() {}
+            ident(field: "module") dot(same-line: true) {} ident(field: "name") many { use-seg() {} } colon() {}
             ident(field: "import") {} many { age-use-import-tail() {} }
         }
         age-use-import-tail(profiles: [age-component, age-package, auto-packages]) {
@@ -1639,6 +1681,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-node-ref() {} }
             alt { age-view-entry() {} }
             alt { age-view-compound-element() {} }
+            // PLAN-120（041 真语料）：只有标签名的带连字符元素（`menubar-separator`）。
+            // 无尾可配给 age-view-compound-element，若不在此接住会被当成
+            // `a - b` 减法表达式。
+            alt { age-view-compound-bare() {} }
             alt { age-text-line() {} }
             alt { age-text-literal-props() {} }
             // PLAN-116（U05 020 真语料）：`text { "<label>" }` 简写——须先于
@@ -1872,15 +1918,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         }
         age-view-element(profiles: [age-component, age-package], expect: "a component element `<tag> [label] { … }`") {
             alt { age-route-link-block() {} }
-            alt { age-element-labeled-block() {} }
+            // 块/属性括号形须先于裸标签与 label 形：闭集裸标签自 PLAN-1068 T-12
+            // 起是 contextual name（词法=ident），若 label 形在前，会把下一行的
+            // 条目键跨行吞成 label（spacer 换行后接 style: "..." 时残留冒号
+            // 硬错）。三形按 tag 后继 token 两两互斥（花括号/圆括号/其它），
+            // 失败照常回退。
             alt { age-element-block() {} }
-            alt { age-element-labeled() {} }
             alt(profiles: [age-component, age-package]) { age-element-props-block() {} }
             alt { age-route-outlet-props() {} }
             // PLAN-104（007 真语料）：**裸标签元素**——只有标签名、无 label 也无
-            // 体块（`spacer`/`divider` 等自闭合组件）。闭集 keyword token，不参与
-            // contextual name 槽位，故不引入 label 跨行吞并/诊断噪声。
+            // 体块（spacer/divider 等自闭合组件）。须先于 label 形。
             alt { age-element-bare() {} }
+            alt { age-element-labeled-block() {} }
+            alt { age-element-labeled() {} }
         }
         // Route links retain the reserved `link` and `to` spellings in both AGE profiles.
         age-route-link-block(profiles: [age-component, age-package]) {
@@ -1904,7 +1954,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             list-nl { age-view-entry() {} }
         }
         age-route-outlet-props(profiles: [age-component, age-package]) {
-            name(of: "age-bare-outlet", field: "tag")
+            r-outlet(field: "tag")
             lparen(same-line: true, cut: true) {}
             list-nl { age-view-entry() {} }
             rparen() {}
@@ -1914,7 +1964,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { name(of: "age-bare-spacer", field: "tag") }
             alt { name(of: "age-bare-divider", field: "tag") }
             alt { name(of: "age-bare-sep", field: "tag") }
-            alt { name(of: "age-bare-outlet", field: "tag") }
+            alt { r-outlet(field: "tag") }
         }
         age-element-labeled-block(profiles: [age-component, age-package]) {
             age-element-tag(field: "tag")
@@ -2234,11 +2284,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             r-as(field: "kw") {}
             ident(field: "alias")
         }
-        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             ident(field: "head")
             many { use-seg() {} }
         }
-        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             dot(same-line: true) {}
             ident(field: "seg")
         }
@@ -3963,6 +4013,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { true-kw(field: "kw") }
             alt { false-kw(field: "kw") }
             alt { ident() {} }
+            // PLAN-111（023 真语料）：`tag` 是软关键字，AGE 视图里作者仍把
+            // 它当表达式名（`button tag`——上一条循环绑定的标签按钮）。只开
+            // 两个 AGE 面；`tag` 声明形（tag-item）不在 AGE 面，无歧义。
+            alt(profiles: [age-component, age-package]) { r-tag() {} }
             // PLAN-1094: a keyword-spelled NAME atom — ONLY the numeric
             // type words (`int`/`float`/`bool`/`i32`/… as the py lane's
             // builtin callables). Statement keywords (return/break/if/…)
@@ -4246,9 +4300,15 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-compound-tag(field: "tag") {}
             age-compound-element-tail(field: "tail") {}
         }
+        age-view-compound-bare(profiles: [age-component, age-package], expect: "a bare hyphenated element tag (`menubar-separator`)") {
+            age-compound-tag(field: "tag") {}
+        }
+        // PLAN-120（041 真语料）：label 起始行受限。只有标签名的带连字符元素
+        // （`menubar-separator`）占一整行，无行限制的 label 会把下一行的
+        // `menubar-item` 读成 `menubar - item` 减法式。
         age-compound-element-tail(profiles: [age-component, age-package]) {
             alt {
-                pratt(of: "wide-ops", field: "label")
+                pratt(of: "wide-ops", field: "label", same-line: true)
                 lbrace(same-line: true, cut: true) {}
                 many { age-view-item() {} }
                 rbrace() {}
@@ -4264,7 +4324,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 rparen() {}
                 opt { age-element-props-body() {} }
             }
-            alt { pratt(of: "wide-ops", field: "label") }
+            alt { pratt(of: "wide-ops", field: "label", same-line: true) }
         }
         // Identifier-shaped keywords can appear anywhere in a compound tag.
         // Adjacency keeps whitespace and comments out of the name's source span.

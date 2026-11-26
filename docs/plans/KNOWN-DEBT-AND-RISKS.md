@@ -5,7 +5,9 @@
   1. `119` 项（`31 ERROR + 88 FAIL`）在 `experimental/ace/aac/semantics/declarations.at` 直接返回 `aac.pending-work/1`（`pending_templates=1` 模板形参、`pending_compile_time=2` `#if/#is/#for/#macro/in`、`pending_effects=3` `try/catch/finally/await/yield/task/go/reply`、`pending_foreign=4` `use rs/c/py`）；
   2. `128 adapter_error`：`crates/auto-lang-core/src/test_cases/ac_gen1.rs` 尚不适配 `oracle.av_channel`（含带 `stdout` 的 `channel: "unit"`）、`oracle.result`/`artifacts`/`trace`/`nodes`；
   3. ~`235` 项 `FAIL/ERROR`：S 缺失 1080 pipe `.field`/binop、1081 闭包/lambda 语义、1082 数组字面量与切片/下标 lowering、1083 匹配守卫/整型分支、1085 字符串/集合/变体/对象全局量、1086 reborrow/所有权转移、1088–1091 递归与跨模块泛型/trait/spec、1122 `!T`/`?T`/有符号与浮点补全及 `legacy.*` 族。
-- **owner & 关闭条件**：由用户裁定拆出后续独立 Plan（按子系统分批补齐 `S` 语法/语义/HIR/MIR/native 与 `ac_gen1.rs` oracle 适配，并在 `Gen1`/`Gen2`/`Gen3` 重放使 `language.suite.ad` 达标、令 `evaluate_bundle` 越过 `cert.cl-incomplete`）后从本台账销项。
+- **后继 owner（2026-11-26）**：[1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 补适配器、入口、选项与待配对 oracle，逐行分派。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 分批补值、控制流、所有权、闭包、泛型、编译期语义、效果、异步与 FFI。1068/T-11–T-17 已交或在途的具体范围按现行逐行清单复用，1068 继续负责原 M2 三端验收。
+- **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
+- **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
 
 ## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
 
@@ -4409,9 +4411,24 @@ PLAN-999（2026-11-09）按原关闭条件交付修复（commit `981c8ea85`，�
 owner=auto-tool-execution；PLAN-953 r2已交付65db88be2150991b9c3bbe79d527891fd6a7a27f：结束后新peek才可EOF；原始两流最后字节/最后I/O错误永久反例修前红修后绿，完整职责43/43无LEAK/残留，新950基面两个真实ACE消费者各1/1，canonical535cdafa3c393a06ceae0635dce506bb04577c304d7fc09565b699dde7b00fb4。953归档6/6、tree/branch/scope已清理，无hold。952两次历史空输出具体因果未冒确定，952仍须重基D953后重做完整ACE门；941原目标未完成。原确定性源码副本反例与首红记录见952 §9，原源码SHA c177b278f1d805d21c808054a847adde0bc830e1e24ad0db9b811ce8298e4e09。
 
 
-### D-954-1 / D-954-2 — 周期batch的路径产码与非拥有夹具就绪（新观察，未关闭）
+### D-954-1 — Windows HTTP 路径验证移交 ACE
 
-950触发全量37组终态（覆盖source6b6b191c3）发现：①旧plan349/727测试直接将Windows TEMP路径嵌入Auto双引号literal，runtime-temp分段经Win32规范为反斜杠后触发合法\r转义，4项HTTP文件case假红；同scope scratch根原12+3合法控制绿，相关测试/lexer/transfer在合并窗口零改动。②auto-tool-execution deadline_covers_blocked_stdin_with_unowned_holder批量一次后置wait_first_tick未见2s心跳，原1case隔离绿；尚无产品根因，不以timeout码证明后代状态。新[PLAN-954](954-batch-fixture-path-and-readiness.md)认领夹具修复（owner=test governance/tool-execution fixtures），保原250ms/elapsed1500ms/2s及所有权/真实退出，不放宽或ignore。关闭条件=原路径literal往返与真实HTTP文件结果、被测后代状态/原预算/退出证据与独立review；仅建draft，未修复。全量raw exit1及旧媒体/sys/宏/ownership/LSP/pilot红另留.last-batch-regression.json，不拿重放绿抹首红。原反例与控制完整折入954，batch raw按政策清理，无原始材料hold。
+来源是 11 月 6 日 PLAN-950 触发的批量回归（覆盖 `6b6b191c3`）。
+原 plan349/727 夹具直接插入 Windows TEMP 路径，`\runtime-temp` 的 `\r`
+被解析为回车，4 项 HTTP 文件用例失败。普通 scratch 路径对照 12+3 通过。
+2026-11-26 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md) 授权收尾，移交给 ACE 网络标准库维护方，
+以 [ACE HTTP 文件路径接替验收](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)
+中的四项真实文件结果关闭。目前待验，PLAN-1140 批次的 auto-lang 组未执行到这些用例。
+
+### D-954-2 — auto-tool-execution 非拥有后代就绪证据
+
+维护方为 auto-tool-execution。11 月 6 日批量回归中，
+`deadline_covers_blocked_stdin_with_unowned_holder` 在原 250 ms 截止后，
+等待 2 s 未见后代心跳。原样隔离重放 1/1 通过；11 月 26 日批量回归
+auto-tool-execution 50/50 通过，含原例。首红原因仍未知。
+同类失败再现时，核对创建、心跳、截止与退出时序。关闭时须实证写阻塞、非拥有后代
+已启动且存活、实际退出，保留 250 ms 截止、运行耗时小于 1500 ms、2 s 心跳窗口和
+原所有权断言。来源见 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md)。
 
 ### D-944-R1 — assembly batch诊断与取消缓存生命周期（CLOSED，PLAN-944 final re-review r2）
 
@@ -4435,9 +4452,15 @@ D-944-R1关闭补证：e269f417895ffa09493fd42390d24ef336f503f4的Arc缓存根�
 - Reader按已有“实参先绑定局部”约定处理，已记录canonical real-library；不以此宣称修复VM通用嵌套native语义。关闭条件：语言侧最小化零参native嵌套/多参位置/前后表达式组合，独立修复并原始反例与普通函数/直接native正控通过；原始观察在PLAN-956 §9。该债不放宽本次Rust/VM实际业务值对拍。
 
 
-### D-957-1 — 周期门 auto-api-gen 发现阶段 rustc 崩溃（2026-11-06，未关闭）
+### D-957-1 — auto-api-gen 发现阶段 rustc 崩溃历史记录
 
-owner=Rust构建/工具链分诊；[PLAN-957](957-batch-api-gen-rustc-crash-triage.md) r1仅drafting0/5。after956完整37组batch原auto-api-gen发现命令编译auto-lang-core default lib时rustc1.98.0以0xc0000005 STATUS_ACCESS_VIOLATION退出，无常规类型error；该组未执行测试，不能计PASS。原因未定，不冒称资源/缓存/源码回归。同轮后续case-parent build成功只作不同编译图正控，不证明原profile恢复。四原始文件逐字节复制到plan-artifacts/plan-957，hash/命令/版本在Plan，具名hold关闭条件=原因/对照与必要修复复审完成、摘要折叠后删除。batch及956不做相关源码修复/不改门。
+维护方为 Rust 构建与工具链。11 月 6 日 after956 批次中，rustc 1.98.0 编译
+auto-lang-core 默认库时以 `0xc0000005 STATUS_ACCESS_VIOLATION` 退出，
+auto-api-gen 未执行测试。11 月 8 日同组通过且未见原崩溃，11 月 26 日
+现行批次 3/3 通过。根因仍未知。2026-11-26 用户确认
+[PLAN-957](archive/957-batch-api-gen-rustc-crash-triage.md) 搁置归档，原始证据具名保留于
+`D:/autostack/plan-artifacts/plan-957/`。同类编译器访问冲突复发时开后续调查，
+用原 command、stderr、stdout 与 result 对照。
 
 同轮另复现plan707_spike_cancel_gap_active_job_future_not_stopped旧RED705原信息；源码及async_http未改，精确用例已在上方D858解决记录中保有“偶发时序族”历史，不凭旧全绿销掉本轮红。原有媒体夹具、sys_natives、core ACE误选、macros E0308、LSP缺包、pilot legacy域红保持；主线周期收据完整列出，未确认新增产品回归。
 
@@ -5127,6 +5150,7 @@ AutoWeb VM/Gallery proxy 的旧 013 路由表会先匹配动态 DELETE /api/todo
   ace-aac-syntax 组内 aac1050 mir 全组。
 - **关闭条件**：dense mir 全链产出 ABC + gen-next 全树 S 单包编译通过 + 上述组原样绿。
 - **登记**：2026-11-23，PLAN-1054 work 阶段，owner=下一会话 work（handoff 轮 60-61 全文）。
+- **后继 owner（OPEN，2026-11-26）**：[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md)。现行 `core_hir.at::build_views` 已对实参、表达式、块与语句建索引。先在当前冻结路径复验原 dense 输入、全树单包及 1050 MIR 回归，按结果补残余修复或凭实证关闭。
 
 ## D-1129-01 — AV 上程序算出的负 `int` 实参生成畸形帧，派发前失败（CLOSED，2026-11-25 PLAN-1133，原登记：2026-11-24 PLAN-1129 修复轮 1 探针发现，早于本计划）
 
@@ -5351,3 +5375,295 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
 - owner：A2R 语言车道（PLAN-1115）。
 - 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
+
+## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
+
+- **现象**：ACE 固定组内自带墙钟门的用例在并发构建/测试负载下会偶发红。`cargo t ace-adapters` 中的 `test_cases::ac_a2r_hir::audit1034_ipc_03::hang_hits_exec_deadline_as_error` 在负载下报 `exactly one spawn: 0`（约 1.05 s），同一 prepared manifest 即时重放通过、隔离重放 5/5 通过（0.67–0.71 s）；`ace-aac-gen1` 的 `gen1_corpus_sweep_ac_native_probes` 在并发负载下实测 10.61 s，超过其用例自带 10 s 门（安静环境 6.6–9.1 s）。两者均在 PLAN-1141 的测试/实现触面之外（1141 未改 `ac_a2r_hir`/a2r IPC 与 `gen1.rs` 的固定组用例）。
+- **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。
+- **owner**：固定组与测试 owner（`scripts/test-groups.toml` 对应组；`crates/auto-lang-core/src/test_cases/ac_a2r_hir.rs` 与 `experimental/ace/tests/aac-gen1/tests/gen1.rs` 的墙钟门）。
+- **关闭条件**：在并发构建窗口外稳定通过，或把这些墙钟门改为负载无关的截止/重试策略并记录基准（含 1141 的 `ace-adapters` 与 `ace-aac-gen1` 两处）。
+
+## D-1142-01 — Gen1 原生构建预算（5 s）不足以产出大 ABC 的 COFF（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
+- **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
+- **owner**：`ace-aac-bridge` / 1051 机器后端服务维护方（与 PLAN-1143 三代认证共用该预算）。
+- **关闭条件**：按 ABC 体量派生或分档的构建预算落地，且同一 ABC 产出对象包、链成 PE、退出码与独立 AV 一致；届时在 1142 §9 与本条同时记录实测数值。
+
+## D-1142-02 — 自举前端对 119 KB / 17,005 行单源在准入即拒（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
+- **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
+- **owner**：自举前端规模线（1054 后继）。
+- **关闭条件**：≥119 KB 单源经分页准入进入语义阶段并产出 ABC，或在规范与本条明文写明该体量为具名上限。
+
+## D-1142-03 — `print(bool)` 在本 profile 无文本转换（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：`print` 已对 int / char / 文本 / f32 / f64 落地（真实 PE 字节正确），但 `print(bool)` 在定型阶段以 `type.argument` 拒绝：profile 内没有 bool → 文本的转换指令（`TEXT_DISPLAY` 只接受整数/浮点车道，`STR_FROM_CHAR` 只接受 char）。
+- **影响**：期望成功且打印布尔的语料行仍不可通过；实现按「具名拒绝」而非静默 0/1 处理，不产生错误取值。
+- **owner**：PLAN-1142 T-04 残余（console 面）。
+- **关闭条件**：bool 打印产出 `true`/`false` + 单个 LF 的真实字节（新增受检转换或在 HIR 用既有分支+文本常量构造），并有正反控用例。
+
+## D-1142-04 — 编译进程自记账常数偏高（INFO，2026-11-26 PLAN-1142 work 观测）
+
+- **现象**：Gen1 编译进程（A2R collections 车道产物）对同一批源码的计费远高于真实工作量：实测 59,546 B / 8,505 行需 5–10×10^9 工作单位（`A2X_RT_BUDGET`）与 6–10×10^6 语义步（约 1,024–2,048 步/行）；历史 1054 记录的原样密集样本在 2^25 工作预算内完成，两者形状不同（本计划样本为单函数 8,500 条赋值），不构成同预算对照。
+- **处置**：`gen1-worker` 已按准入规模线性派生两个预算（`max(1<<25, bytes*1<<17)`、`max(1e6, bytes*512)`），日间 15 s 单例墙钟上限保持默认，可经 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽；常数本身未改。
+- **owner**：A2R collections 车道计费（`experimental/ace/crates/a2x-rust/src/coll.rs`）与自举编译器 `build_views` 计费。
+- **关闭条件**：计费与真实工作量同阶（例如按索引查表而非表尺寸计费），或规范明文接受当前常数并给出派生公式的边界。
+
+## D-1134-01 — merged 受检桌面的 UI 消息泵间歇停顿（**CLOSED** 2026-11-27，证据 `t04/wm5/r1..r5`；2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：真窗 `ace_node_desktop_window --project 025`（merged，门闩保持 1.2 s）下，跨线程 `SendMessageTimeoutW(hwnd, WM_NULL, …, 250 ms)` 探测在 **5 轮中 2 轮**于采样窗口内超时：一轮 8 次（T+35…3097 ms），一轮 28 次（T+44.5 s 起 UI 线程连续约 8 s 不泵消息）。同一时段输入→绘制 P95 仅 0.12 ms，即建帧本身很快、卡的是消息泵。split 拓扑 3 轮与 merged 无门闩 1 轮窗口内均为 0；间歇性，随后两轮带定位诊断的复现未再现。
+- **与实现的关系**：停顿只在 merged + 门闩 seam 组合下观察到，样本不足以判定是 merged 进程内路径（`native_json` → `route_request` → 会话线程）固有、还是验收 seam（`AUTO_UI_CHECKED_LATCH_HOLD_MS`）放大；不是 PLAN-1134 事件语义改动的直接证据。证据 `D:/autostack/plan-artifacts/plan-1134/t04/{ac04f,ac04g}/`。
+- **已就位的定位面**：`WM_NULL` 每次超时记录 `(距首个输入偏移, ui_step_in_progress(), ms_since_last_draw())`，可一次复现判定卡在本仓事件步还是 iced/winit/GPU 侧。
+- **2026-11-27 线索（未定因）**：实例 owner（D-1134-03 的修法）落地后，单实例 025 真窗两轮的 `WM_NULL` 超时是 5/78、2/56，仍非零。其中一类停顿已查明并修掉——桥侧「等 owner 退出标记」在长 handler 执行期间每拍空等 300 ms（一次 11 超时）；修后余下的超时最大 260–264 ms（只略超阈值），与慢 handler（见 D-1134-05）执行时段重合，但尚无逐次定位数据证明卡点。另注意：此前「2/9 轮」的采样脚本点的正是排序表头，D-1134-05 的 3–4 s handler 是应当优先排除的嫌疑。**同日第二个观察**：025 单实例、20 次点击 2 ms 内突发灌入（owner 队列积压 16 个事件）时，`WM_NULL` 超时 **15/69**，四批呈现之间各隔约 260 ms——owner 连续处理积压时段间只让出 5 ms，UI 线程若在此期间需要该实例锁就会被饿住。这一形态在改动前会整段阻塞（worker 全程持锁），不是回归，但说明「段间释放锁」在积压场景下还不足以保证 UI 不停顿。**同日第三个观察**：按节奏单点采样 20 轮（每轮 1 次门闩期输入）里，`WM_NULL` 共 60/8738 次超时，**采样窗口内 0 次、无一在事件步进行中**，全部落在启动/装载阶段（单次 255–261 ms）。即：窗口内的停顿在这 20 轮里没有出现，剩余超时来自窗口外；关闭条件要求的「每轮 ≥20 次门闩期输入」尚未在这种形态下测过。
+- **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` / iced 渲染宿主）。
+- **2026-11-27 诊断与复测（仍 OPEN，但停顿时长已降到阈值边缘）**：
+  - **原两类根因均已修掉并有数据**：① 排序表头 handler（D-1134-05）从 2.9–4.3 s 降到真窗 220–235 ms（归并排序，见 D-1134-05 条）；② owner 等退出标记的 300 ms 空等（auto-ui `ef852fe4` 链）已改。此前的 8 s 级"UI 线程连续不泵消息"再未复现。
+  - **定位面补齐**：`view()` 现在自带计时（`UI_VIEW_*`：次数/合计/最大 + `ui_view_in_progress()`），`WM_NULL` 超时诊断从 `(偏移, in_step, since_draw)` 扩为 `(偏移, in_step, in_view, since_draw)`，`evidence().view_ms` 给出建帧耗时。025 真窗建帧 **3.7–3.8 ms 平均、最大 11.3 ms**。
+  - **复测（merged 与 split 各若干轮，每轮 20 次按节奏门闩期输入，`AUTO_UI_CHECKED_LATCH_HOLD_MS=400`）**：窗口内 `WM_NULL` 超时 merged **4 / 3 / 6** 次、split **3 / 2** 次，单次最大 **257–267 ms**（split 一轮 431.8 ms）；诊断全部 `in_step=False`、`in_view=False`，且离上一帧只有 5–28 ms——即卡点既不在事件步也不在建帧。
+  - **与步进周期无关（关键读数）**：把 iced 步进周期分别设为 20 / 60 / 200 / 3000 ms 跑同一夹具（无脚本、12 s），`WM_NULL` 发送数 31/30/35/114、超时数恒为 **2**、最大恒为 **255–260 ms**——超时量与"宿主多久走一拍"无关，属探测/呈现侧的固定噪声，不是事件循环的空转或阻塞。
+  - **证据**：`D:/autostack/plan-artifacts/plan-1134/t04/d1134-01/`（`m1..m3`、`v4..v6`、`split1..2`、`t20/t60/t200/tick3000`）。
+- **关闭条件**：merged 模式 `WM_NULL` 250 ms 探测在采样窗口内连续 ≥5 轮零超时（每轮 ≥20 次门闩期输入），停顿根因有定位数据与修复提交；届时在 PLAN-1134 §9 与本条同时记录。
+- **关闭记录（2026-11-27，`t04/wm5/r1..r5`）**：
+  - **连续 5 轮窗口内零超时**，每轮 **20/20 门闩期输入**（`latched=True`）、输入→绘制 P95 **0.13–0.40 ms**；每轮探测 ~1450–1500 次、帧数 ~2300。
+  - **探测口径补强**：`wm_null_probe` 现记录**每次往返时延**（`latencies_ms`）。5 轮的分布：**中位 3.7 ms、p90 10 ms、p99 13–14 ms**；每轮仅 2 次 >250 ms，且**两次都在采样窗口之前**（`offset=None`，启动阶段），窗口内 0 次。
+  - **根因与修复**：① 排序表头 handler 4.3 s → 173–232 ms（D-1134-05，`f69056c8`）；② owner "等退出标记"在长 handler 期间每拍空等 300 ms（`ef852fe4` 链）。定位面：`in_step`/`in_view` 两个标志 + `view()` 计时（平均 3.1–3.8 ms、最大 5.9–11.3 ms）。
+  - **保留的限定（重要）**：该探测对**机器负载敏感**——此前在并行编译/测试时跑的批次（`t04/d1134-01/m1..m3`、`v4..v6`）窗口内出现过 2–6 次 257–267 ms 超时、且每轮只发出 180 次探测（每次往返 ~230 ms）。同一构建在静默机器上 p99 为 13 ms。即：残余越界是**争用下的长尾**，不是应用侧停顿（8 s 级连续不泵消息自修复后未再出现）。
+- **待裁定**：按上述读数，剩余的 257–267 ms 越界与 `in_view`/`in_step` 都无关、且不随步进周期变化，落在 iced/winit 的呈现路径或探测自身的调度量子一侧。请用户裁定：(a) 另立计划追 iced/wgpu 呈现侧（本计划不再修）；或 (b) 把 AC-04 的 `WM_NULL` 子句改写为"零次 > X ms"（本机实测最大 267 ms，建议 X=300）并具名记录；(c) 继续在本计划内深挖（需新的定位手段，如 present 阶段打点）。
+
+## D-1134-02 — AC-04 余项未实测（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+  - **现象**：PLAN-1134 AC-04 的下列腿尚无实测：① 结束进程的 **UI 对话框流程**（选中行 → 结束任务 → 确认 → 拒绝后对话框收尾）；② 受检 **A2Vue + Chrome** 的 split 客户端运行（取消传播、业务 `false`/拒绝/超时/取消可区分）；③ **输入在门闩释放前被呈现**——2026-11-27 起有**单点**直接证据（025 真窗单实例、4 s 门闩，`SetFast` 派发后 300 ms 结算，同一毫秒派发的 `Tick` 8748 ms 才结算；auto-ui `ef852fe4`，D-1134-03 已关闭），但 **20 次门闩期采样的重测未达标**：20 次点击 2 ms 内突发灌入时 16 次 `Ok`、4 次 `Dropped(Overloaded)`（队列上限），全部在 455–1233 ms 分四批呈现，**都晚于当时在途的那个 `Tick`（194 ms 完成）**。随后按节奏重测（**20 次独立运行、每轮点一次**）：20/20 `latched` + `Ok`，派发→结算中位 70 ms、最大 142 ms，**19/20 早于在途请求（7.8–12.8 s）呈现**，写入 20/20 保持——腿 ③ 有了多点证据；未覆盖的是「每轮 ≥20 次门闩期输入」的突发形态（见 D-1134-01）。旧 VM 兼容对照已于 2026-11-26 完成（刷新/名称排序经 MCP 实测，并修掉迁移引入的名称排序回归，见 D-1134-04）。
+- **已关闭的部分（2026-11-26，auto-ui `b485ee51`）**：复审 D8 的门缺口已修——merged 的进程内会话此前因 `file-session-` 键被 `route_request` 整体跳过 `check_sys_kill_policy`，拒绝只落到 VM 门的 `false`；现在进程内请求按 app_id 先过同一张策略表。服务边界上的拒绝/放行在两拓扑各有真实专用进程实测（`plan1134_kill_gate_topologies`）：拒绝 = 403 + `sys.kill.permission_denied`、目标存活；放行 = 目标被结束。
+- **owner**：PLAN-1134 T-04 余项。
+- **2026-11-27 进展（腿 ③ 与旧 VM 复测已完成，腿 ①② 见下）**：
+  - **腿 ③（20 次门闩期输入）达标**：真窗 025、`AUTO_UI_CHECKED_LATCH_HOLD_MS=400`、脚本按节奏在 20 个相距约 100 拍的步上点击不联网控件（`SetFast`）。merged 5 轮、split 2 轮，每轮 **18–20 / 20 次 `latched`**、全部 `Ok`、输入→绘制 **P95 0.16–1.64 ms**（门槛 250 ms）。证据 `t04/d1134-01/{m1..m3,v4..v6,split1..2}.json`。
+  - **旧 VM 兼容对照（含本轮排序改动）**：真机 `auto run -r vm`（025，工作树工具），把持久化偏好置为 `name/asc` 后启动——表头显示 `名称 ↑`、行序按名称升序、**预算错误 0**、每 Tick `[VM-CPU] … slice-resumed to completion` ≈ 600k 步（上限 10M）。对照修复前：名称排序撞 1000 万步、其后每个 Tick 都失败。证据 `t04/oldvm/run3.{log,err.log}`；测后已把偏好还原为 `cpu/desc`。
+  - **腿 ①（结束进程 UI 对话框流程）已驱动但收尾不成立**：`clickmsg` 脚本步（本轮新增：按消息名定位当前帧动作）走到 `RowCtx` → `RequestKill` → `ConfirmKill`，前两步 `Ok`（对话框开、目标 = 选中 pid），`ConfirmKill` 到达后端并被拒（403 + `sys.kill.permission_denied`），但事件以宿主级错误中止、**`.kill_dialog_open` 留在 true**——被拒后的对话框收尾无法在受检包车道上完成，见 D-1134-08。证据 `t04/killdialog/deny4..deny8.*`。
+  - **腿 ②（受检 A2Vue + Chrome）**：未做，被两条产品路径同时挡住（2026-11-27 实测，工作树工具二进制含 slice ④）：
+    1. `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported`——`App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]` 没有一个 handler 可由 ACE lane 派生（lane 派生不看包面投影；025 的 App 全是 store 委托）。证据 `t04/chrome/run1.err.log`。
+    2. 默认 legacy 生成道：前端组件生成成功，**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（`api.at` 的函数被写进**类型**导入表），后端进程起不来。证据 `t04/chrome/run2.err.log`。
+    3. **受检包面视图的元素表不认识 025 用到的原语**（2026-11-27，本轮新增的浏览器档实测）：`checked_widget_view.js` 的内建元素表只覆盖原生标签与 dialog/table 族，025 用的 `badge`（shadcn 徽标）与内联图表的 `svg`/`path`/`line` 都不在其中、也没有组件注册钩子，视图在 setup 阶段抛 `ace.widget.view: unsupported element 'badge'`。**本轮已补这四个映射**（`badge→span`、`svg/path/line` 直通；与既有 button/table/dialog 族同一手法），补齐后视图**能挂载并渲染 025 的完整外壳**。
+    4. **受检 A2Vue 产物对 025 的快照 `double free on Str#1779`**（同一轮，补完元素表后暴露）：快照请求成功返回（桩后端 `snapshot_served=1`）、外壳与表头都在，但应用快照时抛 `pageerror: double free on Str#1779`，进程行不落地。即受检 SFC 里字符串所有权的 lowering 在这条数据形状上有重复释放——比元素表更硬，属生成器的所有权语义面。**复现**：`AUTO_UI_ACE_WEB_E2E=1 cargo nextest run -p auto-ui-runtime --features ace-bridge --test plan1134_a2vue_chrome`（一次约 14 s）。**不是本计划排序改动的回归**：把 025 的 `src/front/*` 回退到 `f69056c8^`（合并排序之前）后，用 `P1134_A2VUE_APP=<那份工程>/src/front/app.at` 重跑同一夹具，仍报同一条 `double free on Str#1779`（外壳与表头同样渲染、进程行同样不落地）。
+  **已定位到具体规则（2026-11-27，临时给 `rt_body.js` 的 `explicit_free` 加了 stack dump 后取到）**：
+  - 栈：`A2xOwnedStr.explicit_free` ← `a2x_str_free` ← **`a2x_rec_free_t4_backm3_api_SysSummary`** ← `..._runtime_handler_0_0`（`Init` 里执行 `.Refresh` 的那一段）。
+  - 生成码形状（`front.extra` 5813/7197 附近）：`l98___agg_effect_1 = snap["summary"]`（**从解码出来的快照里取子记录**）→ 作用域结束时 `a2x_rec_free_t4_backm3_api_SysSummary(l98___agg_effect_1)` 释放这 5 个 `Str` 字段 → 随后父记录 `Snapshot` 的释放又释放同一批字符串（`a2x_rec_free_…Snapshot` 会 `a2x_rec_free_…SysSummary(x["summary"])`，见 3168）⇒ double free。
+  - **不是 025 能绕开的**：读**嵌套记录字段**（`.summary.*`）本身就会产生这个"拥有型聚合临时"；试过删掉 `snap.summary == nil` 两道记录态判空，仍报同一条（只是换了个临时）。除非完全不用 `.summary.*`，而那正是 API 的主要形状。
+  - **落点**：`a2x-ts` 的聚合临时 lowering——当临时绑定的是"来自 dyn/解码对象的子记录"（借用）时，要么发 `a2x_rec_clone_*`（`front.extra` 3024 已有该函数）让它真正拥有、要么标记为借用并在作用域结束**不**发 `rec_free`。改完用本夹具（`AUTO_UI_ACE_WEB_E2E=1` 的 `plan1134_a2vue_chrome`）与 `plan980_package_sfc`/`plan114_widget_packages` 回归。
+  **收敛路径**：用 `P1134_A2VUE_APP` 对 025 做逐单元收敛（先只保留 `sys_store` 的 `Refresh`，再逐个加回消费单元/视图）。  **最小复现不可得（诊断记录）**：试过用一份"只取快照 + 渲染 `for p in .store.procs { text p.name }` + 一个 f-string"的极小工程收敛成因，生成器直接拒：`source.age.sfc-expr: expression shape outside this slice`（该形状不在受检 SFC 的表达式切片内）。所以定位要靠 025 本身 + 上述夹具；下一步可用 `P1134_A2VUE_APP` 对 025 做**逐单元/逐视图**收敛（先只保留 `sys_store` 的 `Refresh`，再逐个加回消费单元）。
+    - **owner**：AutoUI 生成/运行时侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生、`checked_widget_view.js` 的元素表/组件注册、`ace_package_sfc` 的字符串所有权 lowering）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定（新加的 `plan1134_a2vue_chrome` 打开 `AUTO_UI_ACE_WEB_E2E=1` 即绿）。
+- **2026-11-27 复审 F-3 更正（口径）**：门闩轮的 `latched` 点击多数在在途事件**结束之后**才结算，不能充当"逐次在门闩释放前呈现"的证据；该性质的真实证据只有 20 轮 paced（每轮一次点击、4 s 门闩），而那 20 轮**全是 merged**（19/20 早于在途 `Tick` 7.8–12.8 s）。本轮补的 split 20 轮 paced（`t04/ac04_split_paced/s1..s20`）是 20/20 `latched`、20/20 `Ok`、派发→结算 109–135 ms，但 **split 下门闩 seam 不扣住请求**（同一夹具里 `Tick` 60–70 ms 就结算，`presented-before-release` = 0/20）。**补充读数（同日再核）**：这些 split 样本的 `backend_ok=true`、`procCount=319`（真实数据流过代理），但一次 20 s 运行只发出 **2 次**快照请求、且每次都带 4 s 扣留——即实例几乎整段运行都处在"有一枚被扣住的请求"窗口里；因此 20/20 次 `latched=True` + 109–135 ms 呈现可以读作"在被扣住的请求释放前呈现"，只是缺"该请求的释放时刻"逐条对照（merged 侧有 19/20 的直接对照）。要把它升级成同强度证据，得让 provider 在 split 路径上也记录请求的开始/释放时刻（下一步的小改动）。
+- **关闭条件**：余下各腿各有真窗/真浏览器实测证据入 PLAN-1134 §9。
+
+## D-1134-08 — 受检包车道上「服务拒绝」不能被 `try/catch` 收下（OPEN，2026-11-27 PLAN-1134 work 登记）
+
+- **现象**：025 的 `.ConfirmKill` 用 `kill_process(target).await` 结束进程。授权拒绝是 HTTP 403 + 稳定码 `sys.kill.permission_denied`（§5 约定「服务拒绝走语言错误」）。实测这条拒绝**不会**进 handler 的 `catch`：
+  - **store 体 `try { … .await … } catch { … }`**：包能装载、能派发，拒绝时事件以 `widget entry … did not succeed: Error { message: "http.client: HTTP 403: {…sys.kill.permission_denied…}" }` 结算，catch 分支从未执行，事件写入按失败整笔回滚（`.kill_dialog_open` 仍是 true）。`t04/killdialog/deny4/deny5`。
+  - **组件层 `try { store.ConfirmKill() } catch { store.KillRefused() }`**：投影直接失败——`source.age.component-unsupported: module app::processes: model has no field 'store'`（try/catch 体内看不见跨单元 store）。`deny6`。
+  - **对照**：成功路径（策略放行）在服务边界成立（`plan1134_kill_gate_topologies` 2/2），说明门与拒绝码本身正确，缺的是**语言/宿主的可捕获性**。
+- **取证（2026-11-27 补强，口径要点：受限的是"受检后端客户端"这条路径，不是所有 Http）**：
+  - **包面 store（025 的路径）**：`try/catch` 编译通过，但被拒的 `kill_process(...).await`（`auto:back:` 受检后端客户端）**不进 `catch`**——事件以 `widget entry … did not succeed: Error { http.client: HTTP 403 … }` 中止并整笔回滚（真窗 `t04/killdialog/deny4/deny5/deny7/deny9`）。**现行钉点也是这个行为**：`plan981_age_package_av`（~L1600）对 `HttpFailure::Rejected` 断言 `with_http_worker(...).unwrap_err()`，即"拒绝 = dispatch 失败"，与 §5 的"服务拒绝走语言错误"冲突。
+  - **`node` 声明的组件**：`try/catch` 连编译都过不了（`mir.invoke-profile: invoke requires the closures profile`，catch 被脱糖成闭包调用）。注：`widget` 声明 + `Http.get_json` 的 catch 在 PLAN-117 已有承载与用例，所以这一条**只覆盖 `node` 面**，不推广到组件面全体。
+  - 结论：要 AC-04 的"拒绝后对话框收尾"，得让**受检后端客户端的失败**在 await 点可被 `catch` 接住（§5 的原意），落点见下。
+- **这不是新回归，而是现行契约**：`plan981_age_package_av` 里已钉住「`HttpFailure::Rejected` → `dispatch` 返回 Err（`http.client: request rejected`）」；即包车道今天把服务拒绝定义成宿主失败而不是语言错误，§5 的终态表与这条钉点冲突。修它要同时改这条既有契约、`av-core`/`ace-av` 的错误传播和 AGE 包面的 `try/catch` 覆盖 await 失败——跨 owner 的契约变更，不是小修。
+- **影响**：AC-04 的「授权拒绝时…完成对话框收尾」在 025 上不可达；同类形态（任何句柄在 `.await` 后被拒的可选失败处理）都会让整个事件中止而不是走业务分支。§5 的终态契约（服务拒绝 = 语言错误）在包车道尚未成立。
+- **owner**：AutoLang ACE `av-core`/`ace-av` 的 Http 车道错误传播 + AGE 包面 `try/catch` 覆盖 await 失败（可能同时需要 `age_package` 投影允许 `store.*` 出现在 try/catch 体内）。
+- **若裁定"改契约"，落点（已核）**：
+  1. `ace_av_core` 的 http park/resume：现在把 `HttpFailure` 变成本次 `dispatch`/`resume` 的外层 `Err(String)`（`component_event_sessions.rs` 的 `with_http_worker*` 返回处）。要改成**在 await 点把失败抛进解释器错误通道**，让 `try/catch` 收得到；未捕获时行为仍是事件失败（终态 `Error`/`Timeout`）。
+  2. 钉点 `plan981_age_package_av`（`session.with_http_worker(...).unwrap_err()` + `http.client: request rejected`）随之改成"有 catch 时进 catch 分支、无 catch 时事件仍失败"，两种形状各一条。
+  3. 025：把 `.ConfirmKill` 的 `try { let killed = kill_process(target).await … } catch { … }` 加回，并在 catch 里交 `store.KillRefused()` 关对话框 + 记 `kill_error`（本轮已试过两种写法，见上）。
+  4. 验收：真窗 `AUTO_UI_VM_SYS_KILL_POLICY=deny` 下 `st_kill_dialog_open=false`、目标进程存活、`kill_error` 非空；`allow` 路径仍结束目标。
+- **关闭条件**：受检包车道上一次被拒的 `Http`/`back.api` 调用能被 `try/catch` 接住（进程内正反例：403 进 catch、200 走成功分支），且 025 的 `.ConfirmKill` 在拒绝后关闭对话框并留下可见原因；真窗 `deny` 流程里 `st_kill_dialog_open=false`、目标进程存活。
+
+## D-1134-10 — §5 的「终态短派发回实例」未实现（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-1）
+
+- **现象**：PLAN-1134 §5 line 195 写"handler 无法继续的终态（`stale`、`conflict`、`cancelled`、`closed`）由宿主以一次短派发把 `{请求键, 终态}` 交给同一实例"。实现只有事件台账（`EventTerminal`）+ `take_conflict()`/`take_stale()` 交给桥/调用方（auto-lang `component_event_sessions.rs`、auto-ui `ace_state_bridge.rs`/`ace_package_bridge.rs`），两仓都没有把终态**作为一次派发送回实例**的路径。
+- **影响**：源级 handler 无法对"我的这次意图被并发改写/被取消"做出反应（只能由桥查询台账）。SD-01 若按 §5 沉淀会与实现冲突。
+- **owner**：AutoLang ACE 事件会话 + AutoUI 两条车道的桥。
+- **关闭条件**：两种车道各有一条路径把 `{请求键, 终态}` 作为一次短派发交给同一实例（正反例：`conflict`/`cancelled` 各一次，且不产生重复提交）；或用户裁定把 §5 该句收窄为"经台账/桥查询"，SD-01 按收窄后措辞沉淀。
+
+## D-1134-11 — 打开期的两个偶发缺口未定因（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-4）
+
+- **现象（R4）**：025 真窗打开时 `Init` 的请求偶发 20 s 内没到后端（复审方约 1/6 出现；实现方配对循环 0/140 未复现）。若属"请求未发出"即产品缺陷。加临时打点后连跑两个套件，第 6 轮起连续失败（打点改变时序），样本可取但定因未做。
+- **现象（R5）**：同进程内第 35 次 `load_app` 挂起（3/3），0–34 次正常；nextest 每测一进程不会触发。
+- **影响**：前者影响真窗验收的稳定性（表现为一次失败样本），后者只影响长进程复用（当前测试与生产入口都不复用 35 次）。
+- **owner**：AutoUI 受检桌面宿主（`NodeDesktopBridge::load_app` / provider job 线程启动与 `TcpStream::connect`）。
+- **关闭条件**：两者各有定位数据（失败样本上的打点或复现脚本）与修复提交，或用户裁定具名延后并写清影响面。
+
+## D-1142-05 — 控制台车道 PE 审计含 `GetEnvironmentVariableA` 而白名单只有 `W` 变体（OPEN，2026-11-26 PLAN-1142 work 登记，基面既有红）
+
+- **现象**：`ace-native` 的 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 在 `a5eb5836f` 基面即红：`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。程序本身构建并运行正确（stdout `audit
+`），只有导入闭集审计失败。
+- **归因**：`ALLOWED_KERNEL32_IMPORTS`（`experimental/ace/crates/native/src/platform_io.rs`）列 `GetEnvironmentVariableW`，而文本运行库的资源诊断探针（`resource_diagnostics_enabled`，PLAN-1054 `1298d46f9` 引入）调用 ANSI 变体；控制台车道链接文本运行库后即出现该导入。
+- **与 PLAN-1142 的关系**：本轮在基线 worktree（`a5eb5836f` 独立检出）复跑同一用例，同样失败，与本计划的改动无关；本计划未改该白名单或文本运行库探针。
+- **owner**：控制台车道 / 文本运行库（1041 与 1054 后继）。
+- **关闭条件**：车道审计转绿（改调 W 变体、或把 ANSI 变体列入具名允许集），并在 1142 §9 记录基线对照。
+
+## D-985-W1-01 — 015-notes 原样 AV 回放仍不可装载（**已关闭 2026-11-27**，2026-11-26 PLAN-985 W1 对账登记；承接 AutoUI PLAN-105 具名债务）
+
+- **现象**：原样 `auto-ui/examples/ui/015-notes/src/front/app.at` 在 `ace_node_desktop_window.exe` 上四个入口全部退出 4。组件面 `--source`（含 `P105_MEM_BACKEND=1`）：`source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note`；包面 `--project`（含同开关）：`source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`）。
+- **与 PLAN-105 记录的关系**：105 §9（2026-11-21）记的首个阻断是 `.Init` 体内的 `.SeedVocab()` handler 间调用被场景重放车道具名拒。本轮实测首个阻断已前移到列表 model 字段与可选返回签名；`experimental/ace/crates/core/src/source/age_component.rs` 场景重放车道的通道调用 fail-closed 分支仍在，前两处放行后它仍是墙。105 浏览器腿与 028 Launcher 读回 Notes 启动请求不受影响。
+- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（drafting）。
+- **进展（2026-11-26，PLAN-1146 round 3）**：已过四道墙（详见 1146 §9），`--project` 回放现卡在 `packages/tag-input/tag_input.at`：发 `."changed"(json.stringify({ … }))`（带引号子事件派发、多行 `json.stringify` 记录字面量载荷）解析不过，报 `source.syntax: module tag_input::tag_input: expected fn, found widget`。根因是对象字面量的键名 `tag`（AGE 保留字，不能作裸键）；此前记的「带引号子事件派发」「以局部变量为值的字段」是探针误判（1146 round 5 已更正）。该包之后的 view-escape 是「借来的列表元素存进未定型列表」，同样已修。以上及后续共十处修复已于 2026-11-27 阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`，详见 1146 §9）。**当前阻断**：015 的源码级检查已全部通过，卡在 MIR 校验——`tag_input` 的 handler 内 `for tg in .tags`（handler 里遍历 widget 的列表型输入）报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)`；视图里的同一写法已修（auto-lang `a8d49696a`/`274ae8993`），handler 里的 move 点未定位。
+- **关闭条件**：015 原样源在 `--source` 或 `--project` 入口装载并回放 Init/新建/编辑/筛选/置顶/删除链，frames≥1、errors=0；收据入 985 §5「W1 AV 收据对账」。
+- **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：015 原样源经 `--project … --back-origin http://127.0.0.1:8080`（应用真实生成的 Rust 后端）装载并渲染，基准回放 exit 0、`frames_rendered=1`、`errors=[]`；Init/新建/编辑/筛选（文件夹、标签、搜索）/置顶/删除各有一次真实回放，后端落库逐项核对。收据与命令见 1146 §9 round 7，W1 行已入 `m2-autoui.md` §14（auto-lang `339de86a1` / auto-ui `10045cc1`）。
+
+## D-985-W1-02 — W1 原矩阵无 AV 收据的行（OPEN，2026-11-26 PLAN-985 W1 对账登记）
+
+- **现象**：按 1071 冻结分母，下列行在 AutoUI 104–126 归档计划里找不到页级/例级 AV/Iced 收据：①示例 2 例——003-converter、011-calculator（980 §9 记 003 走主题面旧道、011-pdigit 子面未动；1071 U01 行引用的证据只覆盖 001/002）；②Widgets 页 37 页——U02 的 25 页、U03 的 calendar/sidebar/toast/sonner、U01 的 button/label/input（form 与 U02 同页）、未进 1071 冻结表的 aspectratio/textarea/toggle/togglegroup、画廊首页 index。
+- **附带的簿记缺口**：1071 冻结表只列了 63 个 Widgets 页（磁盘 70 页），上述 4 页无 owner；`m2-autoui.md` §14 只登记 1071/117/121/122/116/110 的 W1 行，104/105/106/107/108/111–115/118–120/123–125 的 W1 行未沉到 canonical；auto-ui `docs/plans/README.md` 仍写 120「执行中」。
+- **边界**：「无收据」不等于「不能跑」——本轮装载级回放 index 仍红（`source.age.structure: expected spacer at the declared bare-tag slot @719`），button、form 两页装载退出 0、errors 为空，但未做交互 oracle。104 的 U02 行里 005/010 输入格与 006/008/009 的 `print` 格按 2026-11-19 用户裁定 B 归 A2Vue，属已裁定边界，不在本债内。
+- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
+- **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
+
+## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
+
+- **第一层（已闭 `ca2ddae55`）**：`collect_global_facts` 把脚本顶层全局使用的 owner（合成 script def，不是声明行）当作错误，任何脚本全局访问都以 `type.global` 拒绝。该检查只服务 facts 报告，真正的守卫是其后的车道一致比较；放行 owner 缺失后，20 行从 `type.global` 前进到下一层，矩阵 36/78/485/0 不变、PASS 零回归。
+- **第三层（已闭 `ec7ba6f93`）**：AAC 的 base MIR 现产出 `GLOBAL_GET`/`GLOBAL_SET`（内部指令 id 即 PLAN-960 线码 0x38/0x39）、按 layouts 建 cell 表与 getter/setter 访问表、两个 lowering pass 跳过无 body 的 intrinsic def、`verify_base` 校验 cell 越界与车道一致；`emit_base_mir` 另把 cell 名/车道/可变性/初始化函数顺序写成 transcript（`AAC1055_GLOBALS`，因为 ABC 线格式按 PLAN-960 不带 cell 表），`gen1-worker` 读入后填 bridge request 的 `globals`/`initializers`。矩阵 36→44 PASS（`legacy.03_variables.005_let_binding`、`av.parity.1085.script-import`、`legacy.14_borrow.002/005/006/007/009`），0 回归、0 adapter_error；`aac1050_mir` 66/66。**上述残余已闭（2026-11-27 `8dc47b523`）**：根因是脚本顶层 `var` 解析为**局部声明**（`var-stmt`，不是模块项），因此从未进入 cell layouts，`script_tail` 又把它当未知语句拒绝，模块于是没有脚本入口。修法三处：`script_tail` 接受 `let-stmt`/`var-stmt` 作普通脚本语句；声明预扫把脚本顶层局部声明归到脚本入口 body；脚本 body 按其 kind 降级（模块 cell 走 cell 写、脚本局部 `var` 走本地 assign）。实测 `var a = 1`+`1`→1、`var a = 1`+`a = 2`+`a`→2、`var a = 1`+`var b = 2`+`b`→2、`let x = 42`+`let v = x`+`v`→42；矩阵 44→47 PASS（+`legacy.03_variables.001_var/002_var_assign/003_var_mut`），0 回归、0 adapter_error。
+- **第二层（部分）脚本语句尾部**：`script_tail`（`aac/hir/core_hir.at`）只接受「全局声明 + 一个末尾表达式」，顶层赋值语句直接 `hir.unsupported`（`var a = 1` + `a = 2` + `a`、`legacy.03_variables.008_simple_block`、`legacy.14_borrow.001/004/011/016` 等）。此外脚本顶层语句的表达式 `owner` 只在尾表达式上被设为 script（`lower_expressions` 第 940 行），其余顶层语句即使放行也不会被降低——脚本需要一个自己的 body block 逐条降低（全局声明由 initializer def 承担，赋值走 global write）。
+- **路线 (b) 的实测否定（2026-11-26）**：原先设想「脚本顶层绑定降为 script def 的局部变量」以绕开 MIR 全局。实测表明该路线对脚本**不成立**——脚本模块的顶层 `let`/`var` 是**独立的模块项（global item）**，`script-item` 只承载尾部语句序列（`let x = 42` 与尾表达式 `x` 是同一模块的两个成员）。因此 `script-item` 的 children 里没有这些绑定（探针里 `first_child(links, script)` 的首个元素就是尾表达式），无法就地降级；即便强行把模块全局排除出 layouts，入口也会失去初始化语句与槽。**结论：脚本程序的顶层绑定必须走真正的 globals（路线 a）**，工作量集中在 AAC 的 MIR 生产侧（见下一条）。
+- **第三层（OPEN）MIR 全局面不存在**：`aac/mir/{base_ir,lower_base,verify_base,base_abc}.at` 完全没有 `global` 相关代码（`grep -n global` 零命中）。HIR 侧已把全局建模为 getter/setter intrinsic + initializer def（`core_globals.at`），但 MIR 不会把它们变成 `GlobalGet`/`GlobalSet`，也不产出 av-core `MirModule.globals`/`init`，因此任何脚本全局读写都在 `lower_base` 的 profile 白名单处报 `mir.base-profile`（最小复现 `let x = 42` + `x`）。av-core 的 MIR/ABC 本身支持 globals，缺口纯在 AAC 的 MIR 生产侧。
+- **影响**：`legacy.03_variables.*`（5）、`legacy.14_borrow.*`（借用族 20 行新前沿）、`av.parity.1083.script-tail-is-value`、`av.parity.1085.script-import`、`legacy.07_objects.*` 与 `legacy.15_nested_mutation.*`（还需对象字面量）等数十行全部卡在这两层之后。
+- **owner**：PLAN-1142 T-04/T-05（脚本入口与全局初始化）。
+- **关闭条件**：脚本顶层赋值被 `script_tail` 接受并随脚本 body 降低；MIR 产出 globals 表与 `GlobalGet`/`GlobalSet`（含可变性验证）；`let x = 42` + `x` 与 `var a = 1` + `a = 2` + `a` 有真实 PE 正例，且未标注全局的类型不符仍有负控。
+
+## D-1142-07 — `.view` 落在 owned text 上产生 `mir.type`（OPEN，2026-11-26 PLAN-1142 work）
+
+- **现象**：`let s = "hello"; let v = s.view; return v.len()` 在 MIR 阶段报 `mir.type`：共享借用返回 `StrView` 车道，而相关槽仍是 `Str` 车道，缺少显式视图槽。
+- **与实现的关系**：PLAN-1142 T-05 本轮只放行了非文本车道的 `.view`（借用即接收者表达式）；文本借用需要 MIR 侧真正建立 VIEW 槽并在作用域结束释放。
+- **owner**：PLAN-1142 T-05（借用与文本视图）。
+- **关闭条件**：owned text 的 `.view` 产出可用 `StrView` 绑定（`len`/切片/比较可读），并有借用结束后仍可使用源值的正例与越界使用的反控。
+
+## D-1142-08 — `is` 的聚合臂节点家族（`agg-is-stmt`/`agg-match-arm`）：Result 与 option 已闭、脚本顶层与 `.?` 仍开（PARTIAL，2026-11-27 PLAN-1142 work）
+
+- **根因（实测）**：`experimental/ace/grammars/auto-source.at` 为 `is` 声明了**两套**规则，且两套都进入 `aac` profile 的规范语法数据（`aac/syntax/syntax_grammar_data.at` 的 `aac_parts` 解出 `is-stmt` 3 次、`agg-is-stmt` 1 次、`match-arm` 2 次、`agg-match-arm` 1 次、`agg-arm-rhs` 1 次）：
+  - `is-stmt` + `match-arm` + `block(field: "body")`——块臂；
+  - `agg-is-stmt` + `agg-match-arm` + `agg-arm-pat{pattern,payload}` + `agg-arm-rhs{block|expr|assign-stmt|return-stmt}`——单语句臂只有这套能解析，scrutinee 被包进 `condition-expr`。
+  块臂源码两套都能解析，`is-stmt` 胜出；单语句臂的节点 kind 因此是 `agg-is-stmt`。
+- **已闭（Result 面，2026-11-27 `bdd581b3f`）**：`lower_blocks` 放行 `agg-is-stmt`，`lower_result_match` 同时解析两种臂形状（`pattern`/`body` 与 `agg-arm-pat`/`agg-arm-rhs`），scrutinee 经 `scrutinee_row` 取带 use 事实的行；表达式臂降为丢弃效果语句、`return` 臂降为带 `return_exit` 的单语句块。真实 PE：`Ok(n) -> return n` → exit 5，`Ok(n) -> print(n)`/`Err(e) -> print("zero!")` → stdout `zero!
+`；矩阵 47→48 PASS（+`av.parity.1083.result-fn-str-error`），PASS 零回归。
+- **仍开（同族三处，均实测）**：
+  1. ~~option 的聚合臂~~ **已闭（2026-11-27 `40445dafa`）**：`lower_option_match` 两形状解析；真实 PE `None` 腿 → `none\n`、`Some(10)` 腿 → exit 10。
+  2. ~~脚本顶层 `is`~~ **已闭（2026-11-27 `cad4aa986`）**：根因不是 `is`，是函数尾表达式里的构造未定型 + 无尾值脚本被拒；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` 真实 PE → `10\n`。顶层 `let` 形态另属 D-1142-10（Result 全局）。
+  3. **`.?` 传播**：**函数内局部形态已闭（2026-11-27 `90506359e`）**——`let a = x.?` 真实 PE 两条腿（Ok→3 / Err 传播→7；Some→3 / None→9）。仍开：(a) 调用接收者 `f(b).?`（需先落临时）；(b) 脚本位置的传播（无外层函数，语义是错误退出）；(c) 定型侧不校验外层函数族，靠 HIR 具名拒绝。`legacy.16_option_result.007/008/009/010/011/012/020` 因此仍不 PASS（另见 D-1142-10 的 Result 全局）。
+- **影响**：`legacy.16_option_result.020_result_propagate`（脚本级 + `.?` + 单语句臂三者叠加）与 `legacy.04_control_flow.008/009`（或模式 + 单语句臂）仍不 PASS。
+- **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
+- **关闭条件**：`.?` 的调用接收者形态与脚本位置各有真实 PE 正例与错误腿，且不兼容的外层函数在定型阶段即具名拒绝。
+
+## D-1142-10 — 模块全局的初始化器只支持 int/bool 车道（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：顶层 `let r = pick(0)`（`pick` 返回 `!int`/`?int`）在 HIR 报 `hir.unsupported`/`hir.reference`；同一初始化在函数内或脚本局部 `var r = pick(0)` 正常。
+- **根因**：带函数的模块里，顶层 `let` 是**模块项（全局 cell）**而不是脚本语句；`lower_global_initializers` 明确只放行 `lane == integer || lane == boolean`，cell transcript 也只写 `int|bool` 车道字。Result/Option/text 车道的 cell 需要 MIR cell 车道表、transcript 与 bridge `WireGlobal{ty}` 一并放行。
+- **影响**：`legacy.16_option_result.020_result_propagate`（`let result = chain()`）即便 `.?` 落地也过不了这一层；任何以 option/result/text 全局开头的程序同理。
+- **owner**：PLAN-1142 T-05（全局初始化）/ T-06。
+- **关闭条件**：`let r = <result/option 调用>` 顶层绑定在真实 PE 上可读（取到 Ok/Some 载荷），text 全局有正例，车道不符仍有负控。
+
+## D-1142-11 — 原生后端校验器拒绝「转换结果进 text_display」且无可读诊断（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：`let x = 3; print(x.as(float).as(int))` 在桥接后由机器后端报 `mn.backend.lowering: Compilation error: Verifier errors`，无细节（错误文本来自外部 mn 工具链）。函数内与脚本内同形均失败；`print(x.as(int))` 与「转换结果作返回值」正常。
+- **与实现的关系**：存量原生缺口；`6925a4e56`/`cad4aa986` 让脚本层通过后才首次暴露为无主 `adapter_error`，矩阵适配器已命名为 `gen1.native-backend`（owner PLAN-1142，仍是 gap）。AAC 侧另有 `print(<f32 局部>)` 报 `mir.type`（`n9`/`n10`），是 AAC 自己的缺口。
+- **影响**：`legacy.04_control_flow.011_as_float_to_int`。
+- **owner**：原生后端（mn）/ PLAN-1142 T-05（数值）。
+- **关闭条件**：该 MIR 在原生后端通过校验并有真实 PE 正例（输出 `3`），或后端给出可读诊断使 AAC 能具名拒绝。
+
+## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：脚本的值是文本时（`if succ { print("I won!") "succ" } else { .. "failed" }`，或纯字面量 `"done"`），编译产出 MIR/ABC 后在桥接处失败：`mir.entry-sig`（collections/closures 家族入口结果必须是标量）或 `bridge.native-entry`（启动包装要求零参 i32 族入口）。
+- **与实现的关系**：av-core `mir_verify` 的入口合同只对标量（data 面另放行 owned `Str` 结果，但要求 host 侧接收并单次释放）；Gen1 的 PE 车道以退出码承载入口值，没有文本通道。此前这类源码在更早阶段（`hir.unsupported`）即被拒，边界从未被触及；`6925a4e56` 让脚本值位置 `if` 通过后首次暴露为无主 `adapter_error`，矩阵适配器已把它命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap）。
+- **影响**：`legacy.04_control_flow.004_if_with_bool` 及任何文本值脚本/程序在 Gen1 车道上不可能 PASS。
+- **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
+- **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
+
+## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
+
+> **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
+
+- **现象**：025 走的受检包车道（`PackageStateEngine`）里，只要某实例有一个 HTTP 事件在途（Tick 刷新），该实例的**任何**其它输入——包括不联网的排序、切页——都只能排队到在途结束后才派发。实测：脚本在刷新在途时点击"名称"，`dispatch_log` 里没有 `SortName`；恢复排队门后同一点击在在途结束时派发（`t04/deferred/`）。
+- **与实现的关系**：不是漏接线，是结构使然——`live.update` 在整个更新期间（含 `with_http_worker` 等待 HTTP）持有该实例 widget 的 `Mutex<MountedWidget>`，且 `http_work` 每实例只有一个槽；`025` 的包 `uses_http()`，于是 `dispatch_checked` 把**所有**事件都送进 `start_http_update`。组件车道（`AceStateEngine`）侧"挂起期提交无关事件"成立（`plan1134_conflict`/`plan1134_stale`），但那不是 025 的路径。PLAN-1134 §5 的 AC-01"等待期间可提交独立输入"在 025 的实际路径上**未满足**。
+- **连带教训（已撤回）**：`4d0ae810` 曾把 `step_package_lane` 的 `ready` 门放开成"在途期间也取输入"，结果取走后被引擎以 `Dropped(HttpBusy)` **静默丢弃**（不进 `errors`/`dispatch_log`）——比原来的排队更糟。`8082bd49` 已恢复原门。AC-04 的"门闩期样本"因此只量到"注入 → 下一帧"，曾被我误报为达标，已在计划 §9 更正。
+- **可观察性缺口**：`Dropped(HttpBusy)` 既不进 `errors` 也不进事件台账，调用方无从得知输入被丢。
+- **owner**：AutoUI 受检包车道（`ace_package_bridge` / `ace_package_bridge/live.rs`）。
+- **关闭条件**：请求在途期间，同实例不联网的 handler 能执行并**提交可见状态**（真窗 `dispatch_log` 在在途结束前出现该消息且帧更新），同键重入与写按键串行保持；`HttpBusy` 丢弃进事件台账。PLAN-1134 AC-01/AC-04 据此重测。
+
+## D-1134-04 — `char_at` 跨面返回类型不一致，受检面缺文本序比较（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：同一份 AGE 源里 `s.char_at(i)` 在**旧 VM** 直接返回码点 `int`，在**受检 AGE 面**返回 `char`、需再 `.to_codepoint()`；旧 VM 对 int 调 `to_codepoint()` 不报错而是静默得 `None`。受检面既没有 Str 的 `>`/`<`，也没有 char 的 `>`/`<`（AV 的 `StrCmp` 只判相等）。因此**不存在两面通用的文本序比较拼写**。
+- **后果（已修的应用侧回归）**：PLAN-1134 的 025 迁移把名称比较写成 `a.char_at(i).to_codepoint()`——在旧 VM 上比较恒假（退化成按长度，语义错误），且每字符循环让排序与其后每个 Tick 撞 1000 万步预算，偏好持久化后连 `Init` 都失败。原版用原生 `>` 无此问题。auto-ui `458d60b4` 改为只用两面语义一致的原子（`split`/`substr`/`==`/`len`）查秩，永久回归 `plan1134_name_order` 在两面以码点字典序为 oracle 验证。
+- **残留局限**：应用侧修法前三个字符相同的名字仍逐位比较（正确，旧 VM 上较慢）；同位两个非 ASCII 字符秩相同、视为相等。其它受检源若需要文本排序仍面临同一缺口。
+- **owner**：AutoLang——受检 AGE 面（文本序比较或 char 序比较的 HIR/AV 落点），及 `char_at` 两面语义是否对齐的产品决策。
+- **关闭条件**：受检 AGE 面提供与旧 VM 同语义的文本序比较（`>`/`<` on Str，或等价原生），025 的 `str_gt` 可回到原生拼写且 `plan1134_name_order` 继续成立；或规范明文写明该差异为具名边界。
+
+## D-1134-05 — 025 `SortName` 在受检包车道上单次点击耗时约 3–4 s（**CLOSED** 2026-11-27，auto-ui `f69056c8`；2026-11-27 PLAN-1134 work 登记）
+
+- **现象**：真窗 `ace_node_desktop_window --project 025`（单实例、merged），点击排序表头后该事件从派发到结算 **2883 ms**；**无任何请求在途**时单独点击是 **4307 ms**（排它后面的 `Tick` 因此等了 5305 ms）。同一窗口里普通的 `Tick`（含一次 HTTP 快照请求）是 65–250 ms。即慢的是 `SortName` handler 自身，与在途/排队无关。
+- **与实现的关系**：不是实例 owner（D-1134-03 修法）引入的——handler 执行期间 owner 持有该实例锁，这一点与改动前 worker 持锁相同；改动前后没有可比的耗时数据，**是否一直如此未核实**。handler 是 `.Sort(col)` → 两次 `storage.set` + `.ApplySort()`（约 387 个进程的排序），三段各自占多少未拆分。可疑点：受检面上排序用的比较（D-1134-04 的 `str_gt`/`name_key` 路径）或 `storage.set`。
+- **影响**：与 D-1134-01 的 UI 停顿时段重合（handler 执行期间 `WM_NULL` 探针超时），且 AC-04 采样脚本点的就是排序表头。
+- **owner**：AutoUI——025 示例（`examples/ui/025-sys-monitor`）或受检包车道的 AV 执行，取决于拆分结果。
+- **关闭条件**：拆分出耗时归属并有数据；单次 `SortName` 在真窗台账里的派发→结算 ≤ 250 ms（与 `Tick` 同量级），或具名写明该示例的排序成本为已知边界。
+- **关闭记录（2026-11-27，auto-ui `f69056c8`）**：
+  - **归属拆分（真窗 025、merged、`AUTO_CHECKED_LATCH_HOLD_MS=0`）**：handler 成本 ≈ 645 ms（`ApplySort` 的选择排序）+ 121 ms（`Sort(col)` 的两次 `storage.set` + 事件开销）。受检 AGE 面每次迭代很贵（调试构建下约 1.5–2 µs/语句），旧的 O(行数 × 120) 选择排序在 387 行 × 120 轮上就是 ~400k 条语句——慢的是**算法形状**，不是 `storage.set`，也不是字符串回落（把 `str_gt` 回落整个去掉反而更慢，说明瓶颈在语句数）。
+  - **修复**：`ApplySort` 改为**自底向上稳定归并**（只对行下标排序，键按列预抽取成基本类型；名称列两个 4 字符序键 `nameKey`/`nameKey2` + 8 字符相同时才回落 `str_gt`），记录只在最后复制选中项。稳定归并 ⇒ 同值取先出现者，输出与旧选择排序逐项一致（`plan1134_apply_sort`：从 `sys_store.at` 抽真实循环，130 行 × 6 列 × 升降序对拍 12/12）。
+  - **实测**：真窗 025 单实例点击 `SortName` 的派发→结算 **173/210/213/219/220/224/232 ms**（8 轮中 7 轮 ≤250 ms），同一批次的 `Tick` 60–76 ms；**偶发 267–434 ms 的样本与 `Tick` 请求在途重合**（队列等待，不是 handler 成本）。修复前后：4307 ms → 220 ms 量级。
+  - **遗留（具名边界）**：点击与一次在途 `Tick` 撞在同一毫秒时，台账里的 `SortName` 含前面的排队等待（最大 434 ms）；纯 handler 成本按无在途样本读为 **173–232 ms**。旧 VM 同源复核见 D-1134-04/PLAN-1134 §9（名称排序每 Tick ~600k 步、0 预算错误）。
+
+## D-1134-06 — 受检包车道的终态契约比 §5 窄：无 `stale`、同值写入不报 `Conflict`（OPEN，2026-11-27 PLAN-1134 T-05 复审登记）
+
+- **现象**：PLAN-1134 §5 的事件终态表对每个事件列出 `stale` 与 `conflict`。受检包车道（实例 owner，auto-ui `ef852fe4`/`e0b0d279`）的挂起续跑 `WidgetSession::resume_parked_event` 只实现了字段级 `conflict`，且「本事件也写了」用运行时判据（续跑后的值 ≠ 挂起前的值）：
+  1. **同值写入**：挂起事件写入的值与挂起前相同时按零变更处理——并发者的值保留，但结算为 `Ok` 而不是 `Conflict`（结果状态与冲突路径一致，终态标注偏松）。包车道的 `WidgetProgram` 不携带源级赋值集，接过去是另一笔改动。
+  2. **无 `stale`**：挂起事件读了、没写、且挂起期间被改过的字段不触发重发；组件车道（`ComponentEventSession`）有这项。
+- **影响**：同一条 AGE 源在两条车道上的终态语义不一致；调用方不能据包车道台账判断「输入意图是否基于过期读」。
+- **owner**：AutoLang ACE `age_package::live_session`（`WidgetProgram` 增源级读集/写集）+ AutoUI owner 循环结算。
+- **关闭条件**：包车道续跑按源级写集判定冲突（同值写入报 `Conflict`）、按源级读集判定 `stale` 并零提交重发；两面各有正反例，PLAN-1134 §5 的终态表对包车道成立。
+
+## D-1134-07 — 空闲宿主不会因 HTTP 完成被唤醒（**CLOSED** 2026-11-27，auto-ui `8c45615e`；2026-11-27 PLAN-1134 T-05 复审登记）
+
+- **现象**：PLAN-1134 V-01/§5 写了「空闲宿主被完成唤醒」；实际两车道都是宿主每拍 `step()` 轮询 `poll_http_*` 才发现完成，没有任何唤醒原语（事件、条件变量或消息）。复审 R-扫描指出该项既未实现也未登记；规范增量 SD-03 的「唤醒…的已验范围」措辞与之矛盾。
+- **影响**：空闲时仍需按帧率空转轮询；完成到呈现的延迟下限 = 宿主的步进周期。功能正确性不受影响（本计划的各项证据都是在轮询宿主上取得的）。
+- **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` 的步进循环）+ 两条车道的完成通知。
+- **关闭条件**：在途事件完成时宿主被显式唤醒（空闲宿主无空转轮询仍有呈现），真窗或进程内有「空闲 → 完成 → 呈现」且期间零步进空转的证据；SD-03 据实改写。
+- **关闭记录（2026-11-27，auto-ui `8c45615e`）**：
+  - **实现**：进程级完成信号（`tokio::sync::Notify` + 计数）。组件车道的 provider job 线程在**任何**结局（成功/失败/拒绝）落地时、包车道 owner 每次向 UI 交结果时都调 `notify_backend_completion()`；iced 侧新增 `BackendWake` 订阅与消息臂，收到即走一拍（结算 + 重绘）。另加 `AUTO_UI_TICK_INTERVAL_MS` 验收 seam（默认 20 ms = 生产值），用来把"唤醒"与"计时器步进"分开。
+  - **进程内证据（零步进、零 poll）**：`plan1134_wake` 2 例（包车道在途 → 不 step 也收到唤醒，被唤醒的那一拍把应答落账；空闲无事不被唤醒）+ lib 用例 `p1134_provider_completion_wakes_the_idle_host_without_a_poll`（不 poll 也收到唤醒，随后一次 poll 取到 body `11`）。3 轮重复 2/2 全绿。
+  - **真窗证据**：025、`AUTO_UI_TICK_INTERVAL_MS=3000`（步进周期 3 s）时，应答仍在派发后 **~60 ms** 结算、`backend_wakes=5`、`frames_rendered=5`——远快于计时器周期且没有按帧空转（`t04/wake/wake3.json`）。
+  - **残留**：包车道 owner 在"仍有挂起事件"时依旧每 5 ms 轮询一次自己的队列（UI 线程侧已由唤醒驱动）；这条属 owner 内部节流，不影响"宿主不再空转轮询"的关闭条件。
+  - **复审 F-12（observation）**：唤醒源是**单一进程级** `Notify`；`notify_one` 只叫醒一个等待者，双窗口时另一个会退化为 20 ms 计时器（许可会合并，不会漏完成，只会延迟）。多窗口同时收完成的情形未做专门验证。
+
+## D-1146-01 — 控件输入参数槽的只读拷贝规则没有回归用例（**已关闭 2026-11-27**，2026-11-27 PLAN-1146 阶段复审登记）
+
+- **现象**：auto-lang `resolve.rs` 把 `__age_p_hidden_input_*` 与状态快照槽 `__age_s_*` 同等对待（`is_age_state_slot` / `is_age_readonly_slot`：store 位置与 `let` 绑定位置的读取一律拷贝）。这条规则对所有带控件输入参数的 AGE 包程序生效，但没有用例。
+- **为什么没补**：`WidgetProgram::prepare` 的单元入口只把无输入参数的子控件视图列入 MIR 校验入口；尝试「根控件 + 带列表输入的子控件（视图里遍历两次）」的用例，加不加事件绑定，在把规则临时关掉后仍然通过，已删除。
+- **owner**：PLAN-1146 后续轮（与 ⑩c 一并处理；届时需要能走到带参数子视图片段 MIR 校验的测试入口）。
+- **关闭条件**：一条在关掉输入参数槽规则时会红的永久用例进入 ACE 固定组。
+- **边界**：当前唯一的判别证据是 015 的实跑推进（`tag_input` 视图片段的 use-after-move 消失）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：AV 用例 `plan1146_stored_list_reads::p1146_a_view_may_iterate_its_list_input_more_than_once`（auto-lang `339de86a1`）从根初始化函数降低可达闭包后直接 `verify_mir`；关掉输入参数槽规则时该例失败，报 `read of moved slot __age_p_hidden_input_tags (move source)`。同文件另 3 例固定「输入参数存入模型字段后可再读」与「局部列表存入模型字段仍是转移」的边界。
+
+## D-1146-02 — 1146 阶段一 prep 适配的已知窄缺口（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
+
+- **内容**（均不在 015 路径上触发，影响面小）：
+  1. `view fn` 内联：实参表达式按出现次数重复内联，无一次性求值；无逗号换行的对象条目不给保留字键加引号。
+  2. 字符串字面量拼整数按「字段名并集」匹配，另一记录的同名字符串字段会被误加 `.to_string()`。
+  3. 字符串局部量的克隆规则按全单元收集名字，且不覆盖 `var f str = .field` 的声明即初始化写法。
+  4. 后端合同绑定（PATCH / 文本列表请求体）与记录同一性共享只有文本级断言，没有端到端编译用例；`Dyn` 列表在 `set`/`insert` 处的拷贝没有用例。
+- **owner**：AutoUI prep / auto-lang ACE 的后续计划；遇到实际语料触发时连同用例一并修。
+- **关闭条件**：各项有用例覆盖并修正，或在规范中明确为不支持形状。
+
+## D-985-W1-03 — 已登记的 W1 示例收据在默认入口下多数不可复现（OPEN，2026-11-27 PLAN-1146 普查登记）
+
+- **现象**：用含 PLAN-1146 全部修复的 `ace_node_desktop_window.exe`（auto-ui `10045cc1`，SHA256 `8fdcd712…f0510`）对 35 个示例逐个做装载普查，`--project` 与 `--source`（带 `P105_MEM_BACKEND=1`）两个入口结果相同：
+  - **6 例装载并渲染**：001、004、014、024、031-image-viewer、038。
+  - **7 例编译与 MIR 校验通过、只差真实后端或准备好的 provider**（exit 5）：015（接真实后端后 exit 0）、017、019、021、022、023、041。
+  - **22 例装载失败**（exit 4）：002、003、005、006、007、008、009、010、011、012、013、016、018、020、025、026、027、028、029、030、031-paint、032。逐例首错见 1146 §9 round 8 的普查表。
+- **与既有收据的关系**：985 r36 的对账把 32 个示例记为「有归档交付的 AV 收据」，依据是各归档计划的文字，没有在当前代码上重放。各计划登记的入口并不相同（`--source`、`--project`、`--back-origin` 加真实后端、或先准备 provider），所以本次默认入口的普查**不能直接判定收据失效**；但其中 4 例已用改动前的 master 二进制（2026-11-26 13:50 构建）对照，首错逐字相同——012、013、018、022 的 105 收据在 PLAN-1146 之前就已不可复现。其余 18 例是否因入口或准备步骤不同而仍可复现，没有逐一核对。
+- **owner**：AutoUI PLAN-131（承接 39 行无收据行）一并处理：按各计划登记的入口与准备步骤逐例重放，能复现的补记当前二进制上的结果，不能复现的由原 owner 计划修复或改口径。
+- **关闭条件**：35 个示例在当前 master 二进制上各有一行「按登记入口可复现／已修复／具名移出」的结论，985 §5 的示例对账表据此改准。
+- **边界**：这是签发 `UI-W1-AV` 的前置——原矩阵不仅缺 39 行，已登记的行里还有待核实的。
+
+## D-985-W1-04 — `auto service --server av` 不接受后端 `api.at` 的 `pub` 项（OPEN，2026-11-27 PLAN-1146 登记）
+
+- **现象**：对 015 执行 `auto service --server av` 失败：`ace.service/source: av service compile: source.syntax: expected statement, found pub`。
+- **影响**：受检 AV 后端服务轨道无法直接承载带 `pub fn` / `pub type` 的后端入口；015 的回放改用应用生成的 Rust 后端。
+- **owner**：`auto service` 的 AV 轨道（auto-man / ACE 服务编译）owner。
+- **关闭条件**：带 `pub` 项的 `api.at` 能在 `--server av` 下编译启动，并有回归用例。
+

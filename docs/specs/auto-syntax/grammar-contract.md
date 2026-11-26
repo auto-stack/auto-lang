@@ -46,6 +46,17 @@
   `adjacent: true` 要求命中的 token 紧邻前一 token。编译产物由已有 token
   步组成，词法器继续按原规则选取 token。
 
+- PLAN-120：AGE 两个 profile（`age-component`、`age-package`）的 contextual
+  声明表加入 `actions`（`age-actions-head`），`age-node-member` 增加
+  `age-actions-member` 备选。成员体按词元序列整体接纳：`action (…)` 条目、
+  嵌套 `toolbar { item (action: "…") | sep }`、ident/int/字符串、`sep-tok`
+  （两个 AGE profile 的专用 token 拼写）与 `.`/`:`/`,`/括号/`-`/`+`；
+  布尔关键字 token 不在其集合内。投影只取花括号之间的原文
+  （`role: "actions"`），条目不参与受检执行。语法源仍为单文件
+  `grammars/auto-source.at`；改语法后按
+  `cargo run -p ace-aac-syntax-conformance --bin generate-grammar > aac/syntax/syntax_grammar_data.at`
+  重生嵌入数据，并重冻两个 AGE 指纹；其余冻结 profile 不变。
+
 ## 身份与版本
 
 - GrammarId = 名称 + canonical 内容 hash；schema/compiler/runtime/scanner

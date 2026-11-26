@@ -50,10 +50,10 @@ pub use abc_verify::{
 };
 pub use av::{
     execute, execute_entry, execute_entry_reference, execute_platform, execute_program,
-    execute_program_entry_args, execute_program_entry_args_with_http,
-    execute_program_entry_at, execute_program_http_resumable, execute_program_http_sliced,
-    execute_program_platform,
-    HttpEntryOutcome, SuspendedHttp,
+    execute_program_entry_args, execute_program_entry_args_with_hosts,
+    execute_program_entry_args_with_http, execute_program_entry_at,
+    execute_program_http_resumable, execute_program_http_resumable_with_widget_host,
+    execute_program_platform, HttpEntryOutcome, SuspendedHttp,
     execute_program_reference, execute_program_steps, execute_program_steps_after_init,
     execute_program_text_platform, execute_reference, resume_program, CancelCheck, CancelFlag,
     DebugFrame, DebugLocal, DebugPosition, DebugSnapshot, EntryArg, ExecLimits, ExecTrace,
@@ -82,6 +82,7 @@ pub mod config_document;
 pub mod host;
 pub mod http_client;
 pub mod json_value;
+pub mod widget_host;
 pub mod widget_identity;
 // PLAN-981（IF-981-GFX-HOST-PORT）：AGE 图形宿主派发接面。
 pub mod age_gfx;

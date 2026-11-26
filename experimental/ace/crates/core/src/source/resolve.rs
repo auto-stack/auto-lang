@@ -9550,6 +9550,73 @@ impl<'a, 's> FnResolver<'a, 's> {
         record
     }
 
+    /// PLAN-111: an optional record (`?T`) assigned to a required record field
+    /// replaces it only when a record is present. An empty result keeps the
+    /// field, as on the original Vue lane where such a field is never empty
+    /// (023 assigns `get_article(slug)` to `current_article`).
+    fn age_optional_record_replaces(
+        &mut self,
+        local: LocalRef,
+        path: Vec<(usize, usize)>,
+        value: ResolvedExpr,
+        field: VT,
+        span: Span,
+    ) -> bool {
+        if self.age_option_record_type(value.vt) != Some(field) {
+            return false;
+        }
+        let Some(info) = agg_lower::variant_unwrap_info(value.vt, self.coll) else {
+            unreachable!("an optional record has unwrap info");
+        };
+        let vt = value.vt;
+        let option = self.agg_temp("age_option_rhs", vt, false, span);
+        self.emit_stmt(RStmt::Let { local: option, span, value });
+        let checked = self.agg_temp("age_option_tag", VT::Bool, false, span);
+        self.emit_stmt(RStmt::Let {
+            local: checked,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: VT::Bool,
+                kind: RExprKind::VariantGuardTest {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let record = self.agg_temp("age_option_record", field, true, span);
+        self.emit_stmt(RStmt::Let {
+            local: record,
+            span,
+            value: ResolvedExpr {
+                span,
+                vt: field,
+                kind: RExprKind::VariantProject {
+                    local: option,
+                    variant: info.vi,
+                    disc: info.success_disc,
+                },
+            },
+        });
+        let then = RBlock {
+            stmts: vec![RStmt::Assign {
+                local,
+                path,
+                value: ResolvedExpr { span, vt: field, kind: RExprKind::ReadLocal(record) },
+                span,
+            }],
+            span,
+        };
+        self.emit_stmt(RStmt::If {
+            cond: ResolvedExpr { span, vt: VT::Bool, kind: RExprKind::ReadLocal(checked) },
+            then,
+            els: None,
+            span,
+        });
+        true
+    }
+
     fn age_option_record_type(&self, vt: VT) -> Option<VT> {
         if !self.coll.age_package {
             return None;
@@ -9673,7 +9740,20 @@ impl<'a, 's> FnResolver<'a, 's> {
 
     fn eval_for_effect(&mut self, value: ResolvedExpr) {
         let span = value.span;
-        if matches!(value.kind, RExprKind::NilLit | RExprKind::ReadLocal(_)) {
+        
+        // PLAN-111（023 A2Vue 真语料）：纯地方读取（字段/元组/列表元素/对象字段）
+        // 没有副作用，值仍是别处的借用——不能落成 owned 临时量，否则收尾释放会
+        // 把模型/Store 的记录再释放一次（`me == nil` 的活语料浏览器实证）。
+        if matches!(
+            value.kind,
+            RExprKind::NilLit
+                | RExprKind::ReadLocal(_)
+                | RExprKind::FieldGet { .. }
+                | RExprKind::TupleGet { .. }
+                | RExprKind::ListFieldGet { .. }
+                | RExprKind::ObjectGet { .. }
+                | RExprKind::ElemView { .. }
+        ) {
             return;
         }
         if value.vt == VT::Unit {
@@ -9959,8 +10039,21 @@ impl<'a, 's> FnResolver<'a, 's> {
             rargs.push(self.expr_iterative(x));
         }
         if to_value {
-            // 只收一个值实参；入域沿用 stringify 实参的那条 coerce。
+            // 只收一个值实参；文本先按 json.parse 解析进 json 值域，已在域内则恒等，
+            // 其余值沿用 stringify 实参的那条 coerce。
             if let [value] = rargs.as_slice() {
+                if value.vt.is_text() {
+                    let symbol = "auto.json.parse.v1";
+                    self.used_intrinsics.insert(symbol);
+                    return Some(ResolvedExpr {
+                        span: e.span,
+                        vt: VT::Dyn,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol,
+                            args: vec![value.clone()],
+                        },
+                    });
+                }
                 let mut value = if value.vt == VT::Dyn {
                     value.clone()
                 } else {
@@ -10096,6 +10189,99 @@ impl<'a, 's> FnResolver<'a, 's> {
                 self.bind_err(
                     "source.http-argument",
                     format!("Http effect `{dotted}` has no overload for ({got})"),
+                    e.span,
+                );
+                Some(ResolvedExpr {
+                    span: e.span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Unit,
+                })
+            }
+        }
+    }
+
+    fn try_resolve_widget_host_dotted(&mut self, e: &ast::Expr) -> Option<ResolvedExpr> {
+        if !self.admits_age_host_primitives() {
+            return None;
+        }
+        let ExprKind::MethodCall {
+            recv,
+            name,
+            args,
+            instance: None,
+        } = &e.kind
+        else {
+            return None;
+        };
+        let ExprKind::Var(id) = &recv.kind else {
+            return None;
+        };
+        if !super::widget_host_ops::is_dotted_receiver(&id.name) {
+            return None;
+        }
+        if self.lookup(&id.name).is_some()
+            || self.rec_index.contains_key(&id.name)
+            || self.coll.variant_by_name(&id.name).is_some()
+        {
+            return None;
+        }
+        let dotted = super::widget_host_ops::dotted(&id.name, &name.name);
+        if dotted == "Env.track" {
+            return None;
+        }
+        if !super::widget_host_ops::is_callee(&dotted) {
+            self.bind_err(
+                "source.widget-host-unsupported",
+                format!("unsupported widget host builtin `{dotted}`"),
+                e.span,
+            );
+            return Some(ResolvedExpr {
+                span: e.span,
+                vt: VT::StrOwned,
+                kind: RExprKind::Unit,
+            });
+        }
+        if args
+            .iter()
+            .any(|a| !matches!(a, ast::Arg::Pos(_) | ast::Arg::MovePos(_)))
+        {
+            self.bind_err(
+                "source.widget-host-argument",
+                format!("widget host builtin `{dotted}` takes positional arguments only"),
+                e.span,
+            );
+            return Some(ResolvedExpr {
+                span: e.span,
+                vt: VT::StrOwned,
+                kind: RExprKind::Unit,
+            });
+        }
+        let mut rargs = Vec::with_capacity(args.len());
+        for a in args {
+            let x = match a {
+                ast::Arg::Pos(x) | ast::Arg::MovePos(x) => x,
+                _ => unreachable!("positional checked above"),
+            };
+            rargs.push(self.expr_iterative(x));
+        }
+        let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        match super::widget_host_ops::lookup_callee(&dotted, &vts) {
+            Some(op) => {
+                self.used_intrinsics.insert(op.symbol);
+                Some(ResolvedExpr {
+                    span: e.span,
+                    vt: op.result,
+                    kind: RExprKind::CallIntrinsic {
+                        symbol: op.symbol,
+                        args: rargs,
+                    },
+                })
+            }
+            None => {
+                let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+                self.bind_err(
+                    "source.widget-host-argument",
+                    format!("widget host builtin `{dotted}` has no overload for ({got})"),
                     e.span,
                 );
                 Some(ResolvedExpr {
@@ -10778,6 +10964,9 @@ impl<'a, 's> FnResolver<'a, 's> {
             // 运行时列表元素本就是动态值，类型层需要一次显式转换。
             if matches!(cur, VT::List(_)) {
                 value = self.coerce_assigned_list(value, cur, span);
+            }
+            if self.age_optional_record_replaces(xl, path.clone(), value.clone(), cur, span) {
+                return;
             }
             match pa.op {
                 ast::PlaceOp::Set => {
@@ -13970,6 +14159,26 @@ impl<'a, 's> FnResolver<'a, 's> {
         recover_dynamic: bool,
     ) -> ResolvedExpr {
         self.expr_diverged = false;
+        // PLAN-120（T-14）：浮点上下文里的整数字面量按该上下文物化
+        // （`var x float = 0` / `.x = 1` / `f(0)`）——与整数注解的
+        // `retag_integer_literal` 同律：值不变、类型由期望位决定，避免
+        // 受检面把 `0` 当 i32 后与 f32 槽位对不上。
+        if let Some(expect) = expect {
+            if matches!(expect, VT::F32 | VT::F64) {
+                if let ExprKind::IntLit(value) = v.kind {
+                    let bits = if expect == VT::F32 {
+                        (value as f32).to_bits() as u64
+                    } else {
+                        (value as f64).to_bits()
+                    };
+                    return ResolvedExpr {
+                        span: v.span,
+                        vt: expect,
+                        kind: RExprKind::TypedLit { vt: expect, bits },
+                    };
+                }
+            }
+        }
         if let Some(se) = self.try_resolve_scalar_enum(v, expect) {
             return se;
         }
@@ -13994,6 +14203,9 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
         if let Some(uuid) = self.try_resolve_widget_uuid(v) {
             return uuid;
+        }
+        if let Some(wh) = self.try_resolve_widget_host_dotted(v) {
+            return wh;
         }
         if self.profile.is_aggregates()
             || self.profile.is_text()
@@ -14148,8 +14360,12 @@ impl<'a, 's> FnResolver<'a, 's> {
         span: Span,
     ) -> ResolvedExpr {
         let elem = self.coll.lists[li];
-        let record_pop =
-            self.profile.is_auto_language() && name.name == "pop" && matches!(elem, VT::Rec(_));
+        // PLAN-120（T-14）：动态 `List`（元素 `Dyn`，TreeView/bps 的真实写法）
+        // 的 `.pop()` 与记录元素同径——通用 LIST_REMOVE，不走仅 List<int> 才有
+        // 的 stdlib graft。
+        let record_pop = self.profile.is_auto_language()
+            && name.name == "pop"
+            && matches!(elem, VT::Rec(_) | VT::Dyn);
         // Structural modification of an iterated list is a compile reject.
         if record_pop || matches!(name.name.as_str(), "push" | "insert" | "remove" | "clear") {
             if let RExprKind::ReadLocal(l) = recv.kind {
@@ -14555,6 +14771,13 @@ impl<'a, 's> FnResolver<'a, 's> {
     /// `conv = List<Dyn>.new(); while i < src.len() { conv.push(src.get(i)) }`
     /// 并把 `conv`（move）交给赋值位。
     fn coerce_assigned_list(&mut self, value: ResolvedExpr, want: VT, span: Span) -> ResolvedExpr {
+        // PLAN-120（T-14）：`Dyn` 值（`json.to_value(…)` 的产物）落到列表字段
+        // 时按目标列表物化——`DynCast` 在 lowering 里变成 `DYN_TAKE`，否则
+        // MIR 只能看到一个 `Dyn` 值移进列表槽（`mir.move-type`）。
+        if value.vt == VT::Dyn && matches!(want, VT::List(_)) {
+            let _ = span;
+            return Self::coerce_dynamic(value, want);
+        }
         let (VT::List(want_li), VT::List(src_li)) = (want, value.vt) else {
             return value;
         };
@@ -14774,12 +14997,32 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    const WIDGET_INPUT_PREFIX: &'static str = "__age_p_hidden_input_";
+
+    /// A synthesized widget state slot (`__age_s_*`) or a widget input
+    /// parameter (`__age_p_hidden_input_*`; PLAN-1146). A value taken out of
+    /// such a slot at a store is copied, so the slot stays readable.
+    fn is_age_state_slot(&self, local: LocalRef) -> bool {
+        self.locals.get(local.0).is_some_and(|def| {
+            def.name.starts_with("__age_s_") || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+        })
+    }
+
+    /// The same slots at a `let` binding: an immutable state snapshot, or a
+    /// widget input parameter. Reading a value out of such a slot must copy
+    /// it (`var source = .photos`, `for t in .tags`).
+    fn is_age_readonly_slot(&self, local: LocalRef) -> bool {
+        self.locals.get(local.0).is_some_and(|def| {
+            (def.name.starts_with("__age_s_") && !def.mutable)
+                || def.name.starts_with(Self::WIDGET_INPUT_PREFIX)
+        })
+    }
+
     // A value taken from a synthesized widget state slot must leave the
     // slot available for later handler reads and state writeback.
     fn snapshot_age_state_read(&self, value: ResolvedExpr) -> ResolvedExpr {
         if !self.is_checked_age_execution()
-            || !matches!(&value.kind, RExprKind::ReadLocal(local)
-                if self.locals.get(local.0).is_some_and(|def| def.name.starts_with("__age_s_")))
+            || !matches!(&value.kind, RExprKind::ReadLocal(local) if self.is_age_state_slot(*local))
         {
             return value;
         }
@@ -15959,6 +16202,20 @@ impl<'a, 's> FnResolver<'a, 's> {
             let placeholder = instances::pending_expression(value.span);
             let original = std::mem::replace(value, placeholder);
             *value = self.snapshot_age_state_read(original);
+        }
+        // PLAN-1146: an untyped list (element `Dyn`) takes every element
+        // type, so a borrowed row is copied into it exactly as the push site
+        // copies it into a list of its own type (`for t in n.tags { …
+        // tl.push(t) }`, 015's SeedVocab). Without this the `Dyn` list
+        // rejected the borrow. Same-typed lists keep their existing rules at
+        // every store site.
+        if self.coll.age_package && *elem == VT::Dyn && Self::is_whole_elem_view(value) {
+            let borrowed = std::mem::replace(value, instances::pending_expression(value.span));
+            *value = match borrowed.vt {
+                VT::StrOwned => Self::clone_owned_text(borrowed),
+                VT::Rec(_) => self.copy_age_record_element(borrowed),
+                _ => borrowed,
+            };
         }
         // PLAN-962: storing a whole-element view would alias an owned
         // element into another container.
@@ -17405,7 +17662,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                         // 只读快照常量）的读取一律克隆——文本用 `.clone()`
                         //（text_clone），List 用 OwnedClone（泛型 Clone 下沉，
                         // 既有 filter/list 路径同机制）。
-                        if self.locals.get(l.0).map(|d| d.name.starts_with("__age_s_") && !d.mutable).unwrap_or(false) {
+                        if self.is_age_readonly_slot(*l) {
                             if value.vt.is_text() {
                                 value = ResolvedExpr {
                                     span: value.span,
@@ -17647,6 +17904,11 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-962: storing a whole-element view into a local
                     // is a view escape (the alias must not materialize).
                     self.reject_elem_view_use(&value, "the assigned value");
+                    // PLAN-1146: a list or owned text read out of a synthesized
+                    // read-only slot (state snapshot, widget input parameter)
+                    // is copied at the store, as at `let` and call arguments
+                    // (`.base_tags = .tags`, TagInput).
+                    value = self.snapshot_age_state_read(value);
                     // PLAN-118：具体文本列表写进动态列表局部（VM 轨组件包的
                     // `var px = []` 模型状态）时元素级物化为 Dyn。
                     if let Some(want) = expect {
@@ -17731,11 +17993,16 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if cur == VT::StrOwned && matches!(value.kind, RExprKind::StrLit(_)) {
                                 value.vt = VT::StrOwned;
                             }
-                            RStmt::Assign {
-                                local: l,
-                                path,
-                                value,
-                                span: *span,
+                            if self.age_optional_record_replaces(l, path.clone(), value.clone(), cur, *span) {
+                                // The guarded replacement is already emitted.
+                                None
+                            } else {
+                                Some(RStmt::Assign {
+                                    local: l,
+                                    path,
+                                    value,
+                                    span: *span,
+                                })
                             }
                         }
                         None => {
@@ -17755,18 +18022,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                                     target.base.span,
                                 );
                             }
-                            RStmt::Assign {
+                            Some(RStmt::Assign {
                                 local: LocalRef(usize::MAX),
                                 path: Vec::new(),
                                 value,
                                 span: *span,
-                            }
+                            })
                         }
                     };
-                    if let RStmt::Assign { local, path, .. } = &rstmt {
-                        self.invalidate_age_option(*local, path);
+                    if let Some(rstmt) = rstmt {
+                        if let RStmt::Assign { local, path, .. } = &rstmt {
+                            self.invalidate_age_option(*local, path);
+                        }
+                        stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                     }
-                    stack.last_mut().expect("resolve frame").stmts.push(rstmt);
                 }
                 Stmt::Return { value, span } => {
                     if self.profile.is_aggregates() {
@@ -21337,7 +21606,41 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if let ExprKind::Var(id) = &cur.kind {
                                 view_hit = self.lookup_view(&id.name).is_some();
                                 if let Some(vb) = self.lookup_view(&id.name) {
-                                    if let Some((path, vt)) =
+                                    if matches!(vb.elem, VT::Dyn | VT::Object(_)) && self.is_checked_age_execution() {
+                                        let xs_vt = self.locals[vb.list.0].vt;
+                                        let mut cur_val = ResolvedExpr {
+                                            span: node.span,
+                                            vt: vb.elem,
+                                            kind: RExprKind::ListGet {
+                                                list: Box::new(ResolvedExpr {
+                                                    span: node.span,
+                                                    vt: xs_vt,
+                                                    kind: RExprKind::ReadLocal(vb.list),
+                                                }),
+                                                index: Box::new(ResolvedExpr {
+                                                    span: node.span,
+                                                    vt: VT::I32,
+                                                    kind: RExprKind::ReadLocal(vb.index),
+                                                }),
+                                            },
+                                        };
+                                        for seg in segs.iter().rev() {
+                                            if cur_val.vt == VT::Dyn {
+                                                let object = self.coll.intern_object(VT::Dyn);
+                                                cur_val = Self::coerce_dynamic(cur_val, VT::Object(object));
+                                            }
+                                            let VT::Object(object) = cur_val.vt else {
+                                                break;
+                                            };
+                                            cur_val = Self::object_get(
+                                                cur_val,
+                                                Self::object_field_key(seg),
+                                                self.coll.objects[object],
+                                                node.span,
+                                            );
+                                        }
+                                        fused = Some(cur_val);
+                                    } else if let Some((path, vt)) =
                                         self.resolve_projection_path(&segs, vb.elem)
                                     {
                                         let xs_vt = self.locals[vb.list.0].vt;
@@ -21490,6 +21793,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             .try_resolve_http_effect(node)
                             .or_else(|| self.try_resolve_json_value(node))
                             .or_else(|| self.try_resolve_widget_uuid(node))
+                            .or_else(|| self.try_resolve_widget_host_dotted(node))
                         {
                             out[slot] = host_call;
                             continue;
@@ -23551,6 +23855,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                     };
                 }
             }
+            // PLAN-120（T-14）：动态行（`List` 元素 = `Dyn`，TreeView/bps 的
+            // `nd.label.contains(kw)` 写法）上的文本谓词——接收者按 DYN_TAKE
+            // 物化为文本视图后走同一文本方法车道。只收文本谓词（无歧义）。
+            if recv.vt == VT::Dyn
+                && to_word.is_none()
+                && matches!(name.name.as_str(), "contains" | "starts_with" | "ends_with")
+            {
+                let view = Self::coerce_dynamic(recv, VT::Str);
+                return if name.name == "contains" {
+                    self.resolve_text_contains(view, args, span)
+                } else {
+                    self.resolve_std_text_method(name, view, args, span)
+                };
+            }
             if recv.vt.is_text() && to_word.is_none() {
                 if name.name == "parse_u64"
                     && self.sigs.contains_key(super::adapter::STDLIB_PARSE_U64)
@@ -24373,6 +24691,58 @@ impl<'a, 's> FnResolver<'a, 's> {
                         args: rargs.into_iter().map(|arg| arg.value).collect(),
                     },
                 };
+            }
+        }
+        if self.admits_age_host_primitives()
+            && self.lookup(&callee.name).is_none()
+            && !self.sigs.contains_key(&callee.name)
+            && super::widget_host_ops::is_bare_callee(&callee.name)
+        {
+            if rargs.iter().any(|arg| arg.name.is_some() || arg.moved) {
+                self.bind_err(
+                    "source.widget-host-argument",
+                    format!(
+                        "widget host builtin `{}` takes positional arguments only",
+                        callee.name
+                    ),
+                    call_span,
+                );
+                return ResolvedExpr {
+                    span: call_span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Unit,
+                };
+            }
+            let vts: Vec<VT> = rargs.iter().map(|arg| arg.value.vt).collect();
+            let args: Vec<ResolvedExpr> = rargs.into_iter().map(|arg| arg.value).collect();
+            match super::widget_host_ops::lookup_callee(&callee.name, &vts) {
+                Some(op) => {
+                    self.used_intrinsics.insert(op.symbol);
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: op.result,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: op.symbol,
+                            args,
+                        },
+                    };
+                }
+                None => {
+                    let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+                    self.bind_err(
+                        "source.widget-host-argument",
+                        format!(
+                            "widget host builtin `{}` has no overload for ({got})",
+                            callee.name
+                        ),
+                        call_span,
+                    );
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: VT::StrOwned,
+                        kind: RExprKind::Unit,
+                    };
+                }
             }
         }
         // PLAN-1026: a DIRECT Python call — the callee resolves to a

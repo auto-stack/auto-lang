@@ -97,7 +97,7 @@ fn p121_route_projection_and_package_bind_the_same_store() {
     let legacy = CONSUMER_UNIT.replace("use player_store:", "use store:");
     let units = [unit("player_store", STORE_UNIT), unit("main", &legacy)];
     let compiled = compile(&units).expect("the legacy import binds within the package");
-    let store = compiled.description.components[0].imported_store.as_ref().unwrap();
+    let store = compiled.description.components[0].imported_stores[0].clone();
     assert_eq!(store.module, "app::player_store");
 
     let mut routes = units.to_vec();
@@ -142,13 +142,13 @@ fn p121_store_model_accepts_optional_record_types() {
         unit("main", CONSUMER_UNIT),
     ];
     let package = compile(&units).unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
-    let imported = package.description.components[0].imported_store.as_ref().unwrap();
+    let imported = package.description.components[0].imported_stores[0].clone();
     assert!(imported.fields.iter().any(|field| field == "st_current"));
 
     let live = ace_core::source::age_package::compile_age_package_widget_runtime(
         &units, "app::main", LegacyWidgetAlias::Accept, &caps(),
     ).unwrap_or_else(|diagnostics| panic!("{diagnostics:?}"));
-    assert_eq!(live.description.components[0].imported_store.as_ref().unwrap().fields, imported.fields);
+    assert_eq!(live.description.components[0].imported_stores[0].fields, imported.fields);
 }
 
 #[test]

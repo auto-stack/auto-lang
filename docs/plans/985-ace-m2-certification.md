@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-19
-plan_revision: 35
+updated_at: 2026-11-27
+plan_revision: 37
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -19,6 +19,18 @@ touched_goals: [GOAL-002]
 ## 0. 变更摘要
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
+
+### 2026-11-26 r36 · W1 AV 收据对账（T-08[B] W1 切片；未签发）
+
+按 [1071 冻结分母](archive/1071-autoui-w1-av.md)（示例表 35 例＋70 Widgets 页＋981 W1 五组）逐行对 AutoUI 104–126 的 AV/Iced 收据，明细见 §5「W1 AV 收据对账」。结论：**35 示例中 32 例有归档交付的 AV 收据（2 例无收据：U01 的 003-converter、011-calculator；1 例红：U03 的 015-notes），70 个 Widgets 页中 33 页有页级 AV/Iced 收据，37 页没有（含画廊首页 1 页实跑仍红）**；981 W1 五组已绑定在案。015 原样 AV 回放在当前二进制上四次实跑仍红，首个阻断已前移，债务保持开放。`UI-W1-AV` **不能签发**，本轮只做对账与登记，未实现、未改产品代码、未签任何新 PASS。
+
+**用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划已建：[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26；127–130 经用户核实为未开工的组件库立项目，已随 131 一并提交）。
+
+### 2026-11-27 r37 · 015 回放收据取得；已登记示例收据的可复现性待核
+
+- **015（D-985-W1-01 已关闭）**：[PLAN-1146](1146-age-component-notes-015-av-replay.md) 阶段二经三轮独立复审 pass 后合入两仓（auto-lang `339de86a1` / auto-ui `10045cc1`）。015 原样源在 `--project` 加真实 Rust 后端下装载并渲染（`frames_rendered=1`、`errors=[]`），六类 handler 链各有真实回放并核对后端落库。W1 行已入 `m2-autoui.md` §14。本批修了 ⑩c（赋值位置 move 输入参数槽）等五处，详见 1146 §9 round 7。
+- **对账结论更正（重要）**：r36 把 32 个示例记为「有归档交付的 AV 收据」，依据是归档计划文字，未在当前代码重放。本日用含全部修复的二进制对 35 个示例做默认入口装载普查：6 例装载渲染、7 例编译通过待真实后端、**22 例装载失败**。其中 012、013、018、022 经改动前的 master 二进制对照确认早已不可复现；其余未能逐一判定（各计划登记的入口与准备步骤不同）。登记为 **D-985-W1-03**，由 AutoUI PLAN-131 逐例核实。
+- **对签发的影响**：`UI-W1-AV` 仍不能签发。除原有的 39 行无收据外，已登记的行里还有 22 例待按登记入口核实。另有 D-985-W1-04（`auto service --server av` 不接受 `pub` 项）登记在案，不阻 W1。
 
 ### 2026-11-19 r34 · 接收AV-ONLY阶段与非AV检查恢复
 
@@ -952,6 +964,50 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 
 阶段收据沿原矩阵/父侧认证和owner phase复核合入，不新增注册器。T-A03先将原表行按这张迁交映射重冻（case/source/hash/expected/phase/wave/backend/producer/consumer/owner/条件/正式来源）；旧4项勾选/162行只是历史输入，不自动代表新分母通过。A-required缺证仍阻A；B-required只要明确承接且未冒PASS可留pending，不能偷偷删行。T-08整项跨A/三波/OS最终仍只登记一次，不因W1/W2切片已交提前勾整项。
 
+### W1 AV 收据对账（2026-11-26，r36，T-08[B] W1 切片；对账≠签发）
+
+**分母与身份**。分母取 1071 §9 T-01 冻结表（示例表实列 35 例——1071 文字写「36 目录」，其表与 980 的 35 例 census 一致，按 35 计；`auto-os/widgets-gallery/src/front/pages/` 70 页＋components 闭包 18 件）。本轮核对时的仓状态：auto-lang `db7cc67a6`、auto-ui `1e004fc3`。AutoUI 104–126 共 23 份计划**全部已归档**（120 于 2026-11-26 T-08 归档交付，AutoUI `c803bf93`/AutoLang `920e5ec58`；auto-ui `docs/plans/README.md` 仍写「执行中 11/15」，为过期簿记）。对账方法：读取各归档计划的交付提交、AV/Iced 行与具名缺口，按页名/目录名逐行匹配；**本轮没有重放这 34 个示例的收据**，只对 015 做了实跑。
+
+**36 示例逐行**
+
+| 组 | 原例 | AV/Iced 收据来源 | 对账状态 |
+|---|---|---|---|
+| U01 | 001-helloworld、002-counter | 980 #14 fold（lang `95b0ccb49`/ui `91d549ea`），1071 复核，`m2-autoui.md` §14 | 已收 |
+| U01 | 003-converter、011-calculator | 无。980 §9 只记「003/010=example_theme_migration（主题面，旧道）」「011-pdigit 子面未动」；1071 U01 行引用的证据只覆盖 001/002 | **缺证** |
+| U02 | 004–010（7 例） | 104（ui `5a862d46`/lang `2fb094483`），真窗 7/7 | 已收，带裁定边界：005 键入/010 展开与 006/008/009 的 `print` 交互格由 2026-11-19 用户裁定 B 归 A2Vue，AV 行记「不适用」 |
+| U03 | 012-clock、013-todo、016-calendar | 105（lang `0b754af59`/ui `fe2dd4f1`），装载＋真点击 | 已收，带 F-105-R1/R2/R3（打字两段语义、动态叶数漂移、载荷点击实参）移交 W1/1072 |
+| U03 | 015-notes | 105 记 KNOWN-DEBT | **红，见下** |
+| U03 | 018-book-reader、022-kanban | 105 装载 ✓＋124 routes/outlet | 已收（装载级） |
+| U04 | 014-weather、017-chat、023-realworld、025-sys-monitor、026-database、027-file-manager | 106（`292575164`/`f9542a9d`）、110（`0546fe137`/`37f44b380`）、111（`673881e9d`/`a1d65278`）、112（`5d4f7dfe6`/`72b78803`）、113、114（`0046408c5`/`3dbdc756`） | 已收，带具名项：110 的 T13（原源既有缺口）、D1/D4/R-09 车道项；112 按批准的 VM 桌面入口单列并带性能缺陷单列 |
+| U05 | 019-video-app、020-music-player、030-video-player、024-charts、029-photo-gallery、031-image-viewer、031-paint | 115（`bb690f003`/`78f1e62e`）、116（`081794df7`/`0d4f4c24`）、107（`dd5f3eff5`/`fb343c48`）、117（`d13488b7e`/`ca7197b1`）、118（`15e3f08c9`/`674871374`） | 已收，带具名项：116 的 030 本地选档按取消契约 |
+| U06 | 032-handler-async-probe、038-minesweeper、041-auto-edit、021-blog-viewer、028-launcher | 108（`541623c42`/`011a1b11`）、119（`6219ce5ea`/`44ba33956`）、120、121（`5c0ac8a89`/`9be7364f8`）、122（`19d96ce9f`/`289679ba4`） | 已收，带具名项：108 的流式 SSE/结构化返回按接口核对 |
+
+**70 Widgets 页逐页**
+
+| 类别 | 页数 | 页 | 对账状态 |
+|---|---|---|---|
+| 有页级 AV/Iced 收据 | 33 | 123 的 13 布局页（absolute/alignment/center/col/flex/grid/grid-span/position/responsive/row/sizing/spacing/kitchen-sink）；125 的 7 页（accordion/collapsible/scroll/scrollarea/pagination/progress/slider）；107 的 5 图表页（area/bar/donut/line-chart、flow-diagram）；113 的 datatable、table；114 的 filetree、treeview；117 的 carousel；120 的 code-editor；121 的 navigationmenu；122 的 command | 已收 |
+| U01 基础页无页级收据 | 3（另 form 与 U02 同页） | button、label、input | **缺证**（123 记 `/button` 仍为路由诊断；本轮 button、form 两页装载级回放退出 0、errors 为空，但未做交互 oracle，不构成收据） |
+| U02 的 25 页无页级收据 | 25 | form/select/combobox/radiogroup/checkbox/switch/datepicker/dialog/alertdialog/popover/sheet/drawer/hovercard/tooltip/dropdownmenu/contextmenu/menubar/tabs/card/avatar/badge/breadcrumb/alert/separator/skeleton | **缺证**（104 的「7/7」是 7 个示例；104 中没有任何一行同时给出这 25 个页名与实窗/Iced/AV 结果） |
+| U03 余页无页级收据 | 4 | calendar、sidebar、toast、sonner | **缺证** |
+| 未进 1071 冻结表 | 4 | aspectratio、textarea、toggle、togglegroup | **无 owner**（1071 表只列了 63 页） |
+| 画廊首页 | 1 | index | **红**（117/123 记「原画廊首页仍报 `expected fn, found widget`」；本轮装载级回放退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @719`） |
+
+**981 W1 五组**：G-INSTANCE/G-LIFECYCLE/G-VIEW·FRAME·INPUT/G-BADEDIT/G-RESOURCE 已绑定 `3047b3481` 并记入 `m2-autoui.md` §14，已收；其中「AGE 节点资源面」归 UI058/1068，不随 W1 关闭。
+
+**015-notes 债务现状（实跑）**。原关闭条件（auto-ui 105 §9：回放车道支持 handler 调用＋store 块语句面全量后复验六 handler 链）未满足：`experimental/ace/crates/core/src/source/age_component.rs` 的场景重放车道对通道调用仍 fail-closed。本轮用 auto-ui 主检出 `target/debug/examples/ace_node_desktop_window.exe`（构建于 2026-11-26 13:50；其后 auto-ui 的提交未进入该二进制，未重编）按 105 附录命令回放原样 `examples/ui/015-notes/src/front/app.at`，四次均退出 4：
+
+| 入口 | 开关 | 首个阻断 |
+|---|---|---|
+| `--source`（组件面） | 无 | `source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note` |
+| `--source` | `P105_MEM_BACKEND=1` | 同上 |
+| `--project`（包面） | 无 | `source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`） |
+| `--project` | `P105_MEM_BACKEND=1` | 同上 |
+
+首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（三道墙：事件程序面的列表 model 字段、包面 `?T` 返回签名门（在 auto-ui `ace_back_api.rs`）、回放车道 handler 调用）；015 的复验随 1146 T-05。**进展（2026-11-26，1146 round 3）**：PLAN-1146 已过九处（PATCH 与 `[]str` 请求体、Store 声明预筛误判、`view fn` 调用点内联、兄弟单元的组件包装配、保留字对象键、借来的元素存进未定型列表、元素字段写的记录字段表、整数字段拼字符串、记录类型同一性、owned 字段读进字符串局部、输入参数槽的只读拷贝），已于 2026-11-27 经两轮独立阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`；规范沉淀在 `m2-autoui.md`）；015 `--project` 回放仍退出 4，源码级检查已全部通过，现卡在 MIR 校验（`tag_input` handler 内遍历列表型输入的 use-after-move，语言侧，move 点未定位）。
+
+**canonical 台账缺口**：`m2-autoui.md` §14 目前只登记了 1071、117、121、122、116、110 六个来源的 W1 行；104/105/106/107/108/111–115/118–120/123–125 的 W1 行留在各自归档计划或其他规范节里。签发前需把 W1 行统一沉到 §14（或等价 canonical 位置），1097 才有单一消费入口。
+
 ### A基础出口与B三端一致性（2026-11-16当前权威）
 
 本节按用户最新决定覆盖旧“AC全部能力必须在A关闭、A2C同等完整硬门”的范围/阶段含义，不改历史已验结果。M2最终AV/AC/A2R在同平台的公共语言、标准库、FFI、UI/AGE领域能力一致；A2C完整对齐增强，保已有代码/用例/支持记录及准确拒绝，不因缺完整面阻M2。A2PY原标准库和AV三provider义务不变。
@@ -1306,6 +1362,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-11-26 r36：`stage: work`，`outcome: pass`（W1 AV 收据对账完成；对账≠签发），`next: work`（用户已裁定：015 新开 AutoLang 实现刀补证、39 行由 AutoUI U 组后继计划补收据、均不移出分母；1146 已建并按用户裁定并入第六、七道墙，AutoUI 后继计划为 PLAN-131；两者交付前 W1 保持未签发）。基面 auto-lang `db7cc67a6` / auto-ui `1e004fc3`。逐行结果见 §5「W1 AV 收据对账」；015 四次实跑日志在 `plan-artifacts/plan-985/w1-reconcile/`。未改产品代码、未跑固定组（实跑为 015 回放四次均退出 4，及画廊 index/button/form 三页的装载级回放）。限制：32 个已收示例只核了归档计划里的收据文字与交付提交，没有在当前二进制上重放；Widgets 页匹配按页名检索计划文本，页级行以 125/123 的逐页表和其余计划的具名行为据。`UI-W1-AV` 未签发，T-08 不勾选。
 
 - 2026-11-19 r34规划交接：明确AV路线只选AV，非AV#ignore由本目标实施阶段逐项恢复；原任务/状态/进度、完整门与原预期保持，本轮没有实现或运行。
 

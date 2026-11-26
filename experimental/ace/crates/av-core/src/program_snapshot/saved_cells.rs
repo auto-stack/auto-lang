@@ -75,10 +75,17 @@ impl ProgramSnapshot {
             let Some((left, right)) = from_layout.fields.get(read).zip(to_layout.fields.get(write)) else {
                 return Err("global.shared-store: model field is out of range".into());
             };
-            if left.ty != right.ty {
+            if left.ty != right.ty
+                && !record_copy_compatible(producer, left.ty, right.ty)
+            {
                 return Err(format!(
-                    "global.shared-store: incompatible checked field types (`{}`: type #{} vs `{}`: type #{})",
-                    left.name, left.ty, right.name, right.ty
+                    "global.shared-store: incompatible checked field types for `{}` -> `{}` (type #{} vs #{}, {} vs {})",
+                    left.name,
+                    right.name,
+                    left.ty,
+                    right.ty,
+                    ty_text(producer, left.ty),
+                    ty_text(producer, right.ty)
                 ));
             }
             let value = from.fields.get(read).ok_or("global.shared-store: missing source field")?;
@@ -94,6 +101,68 @@ impl ProgramSnapshot {
         }
         let model = Value::Record(Rc::new(RecordValue { ty: to.ty, fields: candidate }));
         cells[destination as usize].as_mut().expect("checked model").value = model;
+        Ok(())
+    }
+
+    /// PLAN-120：把一条标量写进已初始化记录的字段（宿主回写受检子件 model
+    /// 的唯一入口）。调用方负责先把该实例的模型单元装回；这里只做单元可写、
+    /// 记录形状与字段标量类型的校验，不做跨单元语义。
+    pub fn set_record_field(
+        &self,
+        module: &MirModule,
+        slot: u32,
+        field: usize,
+        value: Value,
+    ) -> Result<(), String> {
+        if !self.initialized() {
+            return Err("global.record-write: cells are not initialized".into());
+        }
+        let index = slot as usize;
+        let global = self
+            .globals
+            .get(index)
+            .ok_or("global.record-write: unknown cell")?;
+        if !global.mutable || self.host_inputs.contains(&slot) {
+            return Err("global.record-write: cell is not a live mutable cell".into());
+        }
+        let layout = match module.types.get(global.ty as usize) {
+            Some(MirType::Record(layout)) => layout,
+            _ => return Err("global.record-write: cell is not a record".into()),
+        };
+        let ty = layout
+            .fields
+            .get(field)
+            .ok_or("global.record-write: field is out of range")?
+            .ty;
+        let compatible = matches!(
+            (module.types.get(ty as usize), &value),
+            (Some(MirType::I32), Value::I32(_))
+                | (Some(MirType::Bool), Value::Bool(_))
+                | (Some(MirType::F32), Value::F32(_))
+                | (Some(MirType::Str), Value::Str(_))
+        );
+        if !compatible {
+            return Err(format!(
+                "global.record-write: field `{}` is not the written scalar kind",
+                layout.fields[field].name
+            ));
+        }
+        let mut cells = self.cells.borrow_mut();
+        let Some(cell) = cells.get_mut(index).and_then(Option::as_mut) else {
+            return Err("global.record-write: missing cell value".into());
+        };
+        let Value::Record(record) = &cell.value else {
+            return Err("global.record-write: cell is not a record value".into());
+        };
+        if record.fields.len() != layout.fields.len() {
+            return Err("global.record-write: record does not match its checked layout".into());
+        }
+        let mut fields = record.fields.clone();
+        fields[field] = value;
+        cell.value = Value::Record(Rc::new(RecordValue {
+            ty: record.ty,
+            fields,
+        }));
         Ok(())
     }
 
@@ -134,5 +203,56 @@ impl ProgramSnapshot {
             cells[*index] = value.clone();
         }
         Ok(())
+    }
+}
+
+/// PLAN-120（T-14）：AGE 包把同一份 `type R { … }` 声明**复制进每个单元**
+/// （store 的类型在消费单元里必须本单元可见），于是同名记录在不同单元里是
+/// 两个 `RecordTypeRef`（owner_module 不同、字段形状相同）。共享 store 的
+/// 模型拷贝是**值搬运**，不是类型同一性判定：按「同名 + 同字段形状」放行，
+/// 记录仍然是位置布局、可逐字段复制。其余类型保持严格相等。
+fn record_copy_compatible(module: &MirModule, left: u32, right: u32) -> bool {
+    if left == right {
+        return true;
+    }
+    match (
+        module.types.get(left as usize),
+        module.types.get(right as usize),
+    ) {
+        // 动态元素列表与具体元素列表是同一值容器（见 `mir_verify::ty_equiv`）。
+        (Some(MirType::List(a)), Some(MirType::List(b))) => {
+            matches!(module.types.get(a.elem as usize), Some(MirType::Dyn))
+                || matches!(module.types.get(b.elem as usize), Some(MirType::Dyn))
+                || record_copy_compatible(module, a.elem, b.elem)
+        }
+        // 记录按**位置布局**搬运：字段名/序/形状一致即可复制。名字不比较——
+        // 单元副本的记录名带模块前缀（`t_rec_t3_<unit>_R`），同名声明在
+        // 两个单元里名字本来就不同。
+        (Some(MirType::Record(a)), Some(MirType::Record(b))) => {
+            a.fields.len() == b.fields.len()
+                && a.fields
+                    .iter()
+                    .zip(&b.fields)
+                    .all(|(x, y)| x.name == y.name && record_copy_compatible(module, x.ty, y.ty))
+        }
+        _ => false,
+    }
+}
+/// PLAN-120（T-14）：诊断用类型渲染（共享 store 拷贝的字段类型对不上时点名）。
+fn ty_text(module: &MirModule, ty: u32) -> String {
+    match module.types.get(ty as usize) {
+        Some(MirType::Record(record)) => format!(
+            "record `{}` {{{}}}",
+            record.name,
+            record
+                .fields
+                .iter()
+                .map(|field| format!("{}: {}", field.name, ty_text(module, field.ty)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Some(MirType::List(list)) => format!("list of {}", ty_text(module, list.elem)),
+        Some(other) => format!("{other:?}"),
+        None => "unknown".to_string(),
     }
 }

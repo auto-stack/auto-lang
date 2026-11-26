@@ -863,6 +863,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || crate::http_client::is_http_symbol(&imp.symbol)
                         || crate::json_value::is_json_symbol(&imp.symbol)
                         || imp.symbol == crate::widget_identity::SYMBOL
+                        || crate::widget_host::is_widget_host_symbol(&imp.symbol)
                         || matches!(
                             imp.symbol.as_str(),
                             "age.material2d.color.v1"
@@ -1018,6 +1019,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 依赖，执行在 PlatformCall 分流内）。
                         | crate::json_value::CATEGORY
                         | crate::widget_identity::CAPABILITY
+                        | crate::widget_host::CATEGORY_EDITOR
+                        | crate::widget_host::CATEGORY_HOST
                 )
             };
             if !known {
@@ -1491,8 +1494,43 @@ impl<'a, 'r> Verifier<'a, 'r> {
             self.module.types.get(a as usize),
             self.module.types.get(b as usize),
         ) {
-            (Some(x), Some(y)) => x == y,
+            (Some(x), Some(y)) => {
+                x == y
+                    // PLAN-120（T-14）：**动态元素列表**。AGE 的 `list` 只有
+                    // 静态元素型，运行期是同一个值容器；受检源面已放行动态
+                    // 列表边界（`expect_vt`），MIR 面若仍按元素型区隔，
+                    // `.field = 动态列表` 会落 `mir.move-type` /
+                    // `mir.call-result-type`。只在**一侧元素是 `Dyn`** 时等价；
+                    // 记录/variant 等名义类型不受影响。
+                    || matches!(
+                        (x, y),
+                        (MirType::List(x), MirType::List(y))
+                            if self.is_dynamic(x.elem) || self.is_dynamic(y.elem)
+                    )
+            }
             _ => false,
+        }
+    }
+
+    /// PLAN-120（T-14）: the dynamic (`Dyn`) type — see `ty_equiv`.
+    fn is_dynamic(&self, index: TypeIdx) -> bool {
+        matches!(self.module.types.get(index as usize), Some(MirType::Dyn))
+    }
+
+    /// Diagnostic rendering of a type index: nominal records carry their
+    /// owner, which is what makes two same-named records (one per AGE unit)
+    /// unequal. Kept compact so a mismatch message stays one line.
+    fn type_label(&self, index: TypeIdx) -> String {
+        match self.module.types.get(index as usize) {
+            Some(MirType::Record(record)) => {
+                format!("record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::RecordView(record)) => {
+                format!("view of record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::List(element)) => format!("list of {}", self.type_label(element.elem)),
+            Some(other) => format!("{other:?}"),
+            None => "unknown".to_string(),
         }
     }
 
@@ -2999,6 +3037,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             crate::http_client::is_http_symbol(&h.symbol)
                                 || crate::json_value::is_json_symbol(&h.symbol)
                                 || h.symbol == crate::widget_identity::SYMBOL
+                                || crate::widget_host::is_widget_host_symbol(&h.symbol)
                         });
                 if !self.module.is_host_console_profile()
                     && !sys_platform_module
@@ -3025,6 +3064,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // 类别（符号/签名由 json_value 目录核）。
                     && !crate::json_value::is_json_symbol(&h.symbol)
                     && h.symbol != crate::widget_identity::SYMBOL
+                    && !crate::widget_host::is_widget_host_symbol(&h.symbol)
                 {
                     return Err(err(
                         "host.category",
@@ -3333,13 +3373,29 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 }
                 let dt = slot_ty_of(f, *dst, sp, "move dst")?;
                 let st = slot_ty_of(f, *src, sp, "move src")?;
-                if !self.ty_equiv(dt, st) {
+                // PLAN-110（Q7 的 MIR 侧对称）：动态列表槽接收 JSON 值域（Dyn）——
+                // 运行期 JSON 数组即列表（017 的 `.messages = Http.get_json(...)`）；
+                // 非数组由视图迭代处具名拒绝。
+                let dyn_list = matches!(
+                    self.module.types.get(dt as usize),
+                    Some(MirType::List(list))
+                        if matches!(self.module.types.get(list.elem as usize), Some(MirType::Dyn))
+                );
+                let json_value = matches!(self.module.types.get(st as usize), Some(MirType::Dyn));
+                let json_into_dynamic_list = dyn_list && json_value;
+                if !self.ty_equiv(dt, st) && !json_into_dynamic_list {
                     return Err(err(
                         "mir.move-type",
-                        format!("move from type {} into type {}", st, dt),
+                        format!(
+                            "move from type {} ({}) into type {} ({})",
+                            st,
+                            self.type_label(st),
+                            dt,
+                            self.type_label(dt)
+                        ),
                     ));
                 }
-                if !crate::ownership::type_is_owned(self.module, st) {
+                if !json_into_dynamic_list && !crate::ownership::type_is_owned(self.module, st) {
                     return Err(err(
                         "mir.ownership-required",
                         format!(
@@ -4509,7 +4565,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 }
             }
             MirInstr::StrTrim { dst, view } => {
-                if !self.is_closures
+                // PLAN-110：collections 面（AGE 包面 runtime MIR）同样承载受检 trim。
+                if !(self.is_closures || self.collections_surface())
                     || !self
                         .module
                         .capabilities

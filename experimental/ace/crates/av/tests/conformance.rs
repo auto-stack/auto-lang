@@ -10,6 +10,9 @@ mod abc_semantics_tier;
 mod component_event_sessions_1106;
 #[path = "cases/plan108_http_component.rs"]
 mod plan108_http_component;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1）的执行面。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
 #[path = "cases/plan1106_t01_probe.rs"]
 mod plan1106_t01_probe;
 #[path = "cases/plan1120_generic_list_hof.rs"]
@@ -320,6 +323,8 @@ mod plan980_state_face;
 mod plan1099_mixed_showcase_av;
 #[path = "cases/plan981_age_package_av.rs"]
 mod plan981_age_package_av;
+#[path = "cases/plan1146_stored_list_reads.rs"]
+mod plan1146_stored_list_reads;
 #[path = "cases/plan118_join.rs"]
 mod plan118_join;
 #[path = "cases/plan116_dynamic_equality.rs"]

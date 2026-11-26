@@ -787,11 +787,16 @@ const TEXT_PREDICATE_FNS: &[&str] = &["starts_with", "ends_with", "eq_at"];
 fn graft_fns() -> Vec<&'static str> {
     let mut fns: Vec<&'static str> = TEXT_PREDICATE_FNS.to_vec();
     fns.push("substr");
+    // PLAN-110：`.trim()` 及其私有闭包（017 的 composer 用 `.draft.trim()`）。
+    fns.push("trim");
+    fns.push("trim_start_at");
+    fns.push("trim_end_at");
+    fns.push("is_ws_cp");
     fns
 }
 
 pub(super) fn needs_linked_text_predicates(src: &str) -> bool {
-    src.contains(".starts_with") || src.contains(".ends_with")
+    src.contains(".starts_with") || src.contains(".ends_with") || src.contains(".trim(")
 }
 
 pub(super) fn needs_text_predicates(src: &str) -> bool {
@@ -6184,6 +6189,7 @@ impl<'p> Emitter<'p> {
                 .or_else(|| super::json_ops::capability_of(sym))
                 .or_else(|| (*sym == super::age_package::WIDGET_UUID_SYMBOL)
                     .then_some(super::age_package::WIDGET_UUID_CAPABILITY))
+                .or_else(|| super::widget_host_ops::capability_of(sym))
                 // PLAN-981：AGE 资源服务自带能力键。
                 .or_else(|| super::age_resources::by_symbol(sym).map(|op| op.capability))
                 .unwrap_or(TRACE_CAPABILITY);
@@ -6645,6 +6651,9 @@ impl<'p> Emitter<'p> {
                 (ps.join(", "), self.ty_use_ref(op.result))
             } else if *sym == super::age_package::WIDGET_UUID_SYMBOL {
                 (String::new(), self.ty_use_ref(VT::StrOwned))
+            } else if let Some(op) = super::widget_host_ops::by_symbol(sym) {
+                let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
+                (ps.join(", "), self.ty_use_ref(op.result))
             } else if let Some(op) = super::json_ops::by_symbol(sym) {
                 // PLAN-117（B-05 S1a）：json 值原语签名 = 目录里的精确参数 VT
                 // + 结果 VT（与 resolve 侧同一声明行，不另写一份）。
@@ -8064,6 +8073,10 @@ fn intrinsic_id_suffix(sym: &str) -> String {
         // 符号都用全名。
         || sym.starts_with("auto.http.")
         || sym.starts_with("auto.json.")
+        // PLAN-120（T-14）：控件内建的符号形如 `auto.widget.editor.text.v1`——
+        // 只取末段会让同模块的两处不同内建塌成 `v1`（重复 type id），与
+        // console/platform/config/http/json 同纪律用全名。
+        || sym.starts_with("auto.widget.")
     {
         sym.replace('.', "_").replace('-', "_")
     } else {
