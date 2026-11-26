@@ -902,8 +902,8 @@ fn lower_propagate(pg List<int>, ast List<List<int>>, links List<List<int>>, dec
     let err_read = base + 1
     let err_project = base + 2
     let pack = base + 3
-    let taken_block = base + 5
-    let escape_block = base + 6
+    let taken_block = count * 24 + statement * 6
+    let escape_block = count * 24 + statement * 6 + 1
     let guard = child_with_role(pg, ast, links, statement, "value")
     if (guard < 0) { return failed(errors, statement, hir_unsupported()) }
     var guard_op = option_guard_op()
@@ -1995,6 +1995,140 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
+// PLAN-1142 T-05: `is` in value position with literal arms over an int or
+// bool local (`return is c { 1 -> 10; 3 -> 30; else -> 0 }`). Every arm is a
+// block that returns its own value; the arms are else-chained like the
+// statement form, so the whole `is` yields the matched arm's value.
+fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, node int, block int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let scrutinee = child_with_role(pg, ast, links, node, "scrutinee")
+    if (scrutinee < 0) { return hir_unsupported() }
+    let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    if (binding < 0) { return hir_unsupported() }
+    let root = paged_get(uses, binding)
+    let lane = paged_get(facts, binding)
+    if (root < 0 || (lane != integer_type() && lane != boolean_type()) || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    let count = row_count(ast)
+    var tests = paged_new()
+    var values = paged_new()
+    var arm = first_child(links, node)
+    for (arm >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let arm_form = kind(pg, ast, arm)
+        if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
+            if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
+            var head = child_with_role(pg, ast, links, arm, "pattern")
+            if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
+            if (head < 0) { return hir_unsupported() }
+            let literal = literal_arm(pg, ast, links, expressions, head, lane)
+            if (literal == -2) { return hir_unsupported() }
+            let rhs = child_with_role(pg, ast, links, arm, "rhs")
+            let body = child_with_role(pg, ast, links, arm, "body")
+            var value = -1
+            if (rhs >= 0) {
+                let inner = first_child(links, rhs)
+                if (inner >= 0) { value = paged_get(expressions, inner) }
+                if (value < 0) { value = descendant_expression(links, expressions, rhs) }
+            } else {
+                if (body < 0) { return hir_unsupported() }
+                // A block arm's value is its last expression statement.
+                let last = last_statement(pg, ast, links, body)
+                let entry = first_child(links, last)
+                let tail = child_with_role(pg, ast, links, entry, "value")
+                if (tail < 0) { return hir_unsupported() }
+                value = paged_get(expressions, tail)
+                if (value < 0) { value = descendant_expression(links, expressions, tail) }
+            }
+            if (value < 0) { return hir_unsupported() }
+            paged_push(tests, literal)
+            paged_push(values, value)
+        } else {
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
+        }
+        arm = next_sibling(links, arm)
+    }
+    let total = paged_len(tests)
+    if (total == 0) { return hir_unsupported() }
+    var at = 0
+    for (at < total - 1) {
+        if (paged_get(tests, at) < 0) { return hir_unsupported() }
+        at = at + 1
+    }
+    var first_read = paged_get(expressions, scrutinee)
+    if (first_read < 0) { first_read = descendant_expression(links, expressions, scrutinee) }
+    var chain_block = block
+    at = 0
+    for (at < total) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let literal = paged_get(tests, at)
+        var value = paged_get(values, at)
+        value = owned_text_position(count, facts, exprs, expr_pos, args, paged_get(facts, owner), value, owner, node, fuel, deadline)
+        let result_block = count * 12 + node * 8 + total + at
+        append_block(blocks, result_block, owner, return_exit(), -1, value)
+        if (literal < 0) { break }
+        let base = count * 40 + node * 8 + at * 3
+        var lhs = base
+        if (at == 0 && first_read >= 0) {
+            lhs = first_read
+        } else {
+            append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
+        }
+        append_expression(exprs, expr_pos, base + 1, owner, 18, boolean_type(), lane)
+        binary_inputs(args, base + 1, lhs, paged_get(expressions, literal))
+        var otherwise = -1
+        if (at + 1 < total) {
+            if (paged_get(tests, at + 1) < 0) {
+                otherwise = count * 12 + node * 8 + total + at + 1
+            } else {
+                otherwise = count * 12 + node * 8 + at
+                append_block(blocks, otherwise, owner, fallthrough_exit(), -1, -1)
+            }
+        }
+        append_statement(statements, chain_block, if_statement(), result_block, base + 1, otherwise)
+        chain_block = otherwise
+        at = at + 1
+    }
+    return 0
+}
+
+// Whether an `agg-is-stmt` is in value position: every arm's right-hand side
+// is a bare expression (no block, assignment or return).
+fn is_value_position(pg List<int>, ast List<List<int>>, links List<List<int>>, statement int) bool {
+    var arm = first_child(links, statement)
+    var counted = 0
+    for (arm >= 0) {
+        if (kind(pg, ast, arm) == "agg-match-arm") {
+            let rhs = child_with_role(pg, ast, links, arm, "rhs")
+            let inner = first_child(links, rhs)
+            if (rhs < 0 || inner < 0 || kind(pg, ast, inner) != "expr") { return false }
+            counted = counted + 1
+        }
+        arm = next_sibling(links, arm)
+    }
+    return counted > 0
+}
+
+// A literal arm's token row over an int or bool scrutinee: -1 for the `else`
+// wildcard, -2 for anything this lowering does not take.
+fn literal_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, head int, lane int) int {
+    if (kind(pg, ast, head) != "agg-arm-pat") { return -2 }
+    if (child_with_kind(pg, ast, links, head, "else") >= 0) {
+        if (child_with_role(pg, ast, links, head, "lit") >= 0 || child_with_kind(pg, ast, links, head, "true-kw") >= 0 || child_with_kind(pg, ast, links, head, "false-kw") >= 0) { return -2 }
+        return -1
+    }
+    var token = child_with_role(pg, ast, links, head, "lit")
+    if (token < 0) {
+        if (child_with_kind(pg, ast, links, head, "true-kw") >= 0) { token = child_with_kind(pg, ast, links, head, "true-kw") }
+        if (child_with_kind(pg, ast, links, head, "false-kw") >= 0) { token = child_with_kind(pg, ast, links, head, "false-kw") }
+    }
+    if (token < 0) { return -2 }
+    let token_form = kind(pg, ast, token)
+    if (lane == integer_type() && token_form != "int-lit") { return -2 }
+    if (lane == boolean_type() && token_form != "true-kw" && token_form != "false-kw") { return -2 }
+    if (child_with_kind(pg, ast, links, head, "minus") >= 0) { return -2 }
+    if (paged_get(expressions, token) < 0) { return -2 }
+    return token
+}
+
 fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, records List<List<int>>, body int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, facts List<List<int>>, errors List<int>) int {
     var pending = paged_new()
     queue_block(pending, body, first_child(links, body), -1)
@@ -2020,6 +2154,20 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             if (form == "return-stmt" || (form == "expr-stmt" && tail >= 0 && parent(ast, lexical_list) == body)) {
                 if (cursor >= 0) { return failed(errors, cursor, hir_unsupported()) }
                 let result = child_with_role(pg, ast, links, statement, "value")
+                // `return is c { .. }`: the returned `is` is in value position.
+                // `expr > unary-expr > postfix-expr > atom-expr > is-expr`.
+                var matched = result
+                for (matched >= 0 && kind(pg, ast, matched) != "is-expr") {
+                    let wrapper = kind(pg, ast, matched)
+                    if (wrapper != "expr" && wrapper != "unary-expr" && wrapper != "postfix-expr" && wrapper != "atom-expr") { matched = -1; break }
+                    matched = first_child(links, matched)
+                }
+                if (matched >= 0) {
+                    let chained = lower_is_value(pg, ast, links, declarations, uses, expression_ids, records, facts, matched, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (chained != 0) { return failed(errors, statement, hir_shape_error()) }
+                    append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                    break
+                }
                 if (result < 0 || paged_get(expression_ids, result) < 0) { return failed(errors, statement, hir_unsupported()) }
                 let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, statement, fuel, deadline)
                 append_block(blocks, block, owner, return_exit(), -1, value)
@@ -2047,6 +2195,14 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 continue
             }
             if (form == "is-stmt" || form == "agg-is-stmt") {
+                // A trailing `is` whose arms are bare expressions is the
+                // function's value: each arm returns its own value.
+                if (form == "agg-is-stmt" && cursor < 0 && parent(ast, lexical_list) == body && is_value_position(pg, ast, links, statement)) {
+                    let chained = lower_is_value(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (chained != 0) { return failed(errors, statement, hir_shape_error()) }
+                    append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                    break
+                }
                 let option_code = lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
                 if (option_code == 0) { continue }
                 if (option_code != hir_unsupported()) { return failed(errors, statement, option_code) }
@@ -2311,6 +2467,10 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 var matched = lower_option_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
                 if (matched == hir_unsupported()) {
                     matched = lower_result_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
+                }
+                if (matched == hir_unsupported()) {
+                    // A literal-arm `is` over an int/bool script local.
+                    matched = lower_scalar_match(pg, ast, links, declarations, uses, expressions, facts, entry, script, script, -1, arms, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                 }
                 if (matched != 0) { return failed(errors, entry, matched) }
                 for (paged_len(arms) > 0) {
