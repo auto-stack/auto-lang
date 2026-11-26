@@ -63,6 +63,7 @@ use app.base_ir.str_len_instruction
 use app.binding.bind_budget
 use app.binding.decl_name
 use app.core_records.option_marker
+use app.core_records.result_marker
 use app.core_records.record_at
 use app.core_records.record_shape_at
 use app.core_records.record_next
@@ -249,6 +250,21 @@ fn write_marker_entry(out List<List<int>>, recs List<List<int>>, at int, text_ty
             index = index + 1
         }
         word(out, payload, 4)
+        return 0
+    }
+    if (marker == result_marker()) {
+        // PLAN-1142 T-05: a result variant carries two payload arms
+        // (Ok = the payload lane, Err = the error lane).
+        paged_push(out, 14)
+        append_string(out, "m")
+        append_string(out, "Result")
+        word(out, 2, 2)
+        append_string(out, "Ok")
+        paged_push(out, 1)
+        word(out, payload, 4)
+        append_string(out, "Err")
+        paged_push(out, 1)
+        word(out, wire_type_of(recs, paged_get(recs, at + 6), false, text_types, extra), 4)
         return 0
     }
     if (marker == option_marker()) {

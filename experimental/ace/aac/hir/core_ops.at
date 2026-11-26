@@ -125,6 +125,17 @@ pub fn char_to_codepoint_op() int { return 24 }
 pub fn list_mutation_op(op int) bool { return op == list_push_op() || op == list_set_op() }
 pub fn clone_op() int { return 26 }
 
+// PLAN-1142 T-05: the result surface (`!T`). `Ok(..)`/`Err(..)` pack arm 0/1
+// of the result variant and the `is` arms guard/project the same arms; the MIR
+// lowering maps each pair to the existing VARIANT_* instructions with the arm
+// in the detail word, so the wire gains no new opcode.
+pub fn result_ok_pack_op() int { return 58 }
+pub fn result_err_pack_op() int { return 59 }
+pub fn result_ok_guard_op() int { return 60 }
+pub fn result_err_guard_op() int { return 61 }
+pub fn result_ok_project_op() int { return 62 }
+pub fn result_err_project_op() int { return 63 }
+
 // PLAN-1142 T-04: the console `print` builtin. One operand of a printable
 // lane, a unit result. The MIR lowering expands it to the text conversion
 // plus the `io_stdout`/`io_write_some` platform writes (one LF appended, the

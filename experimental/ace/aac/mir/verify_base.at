@@ -73,6 +73,9 @@ use app.platform_data.platform_args_word
 use app.core_records.is_list
 use app.core_records.is_option
 use app.core_records.option_payload
+use app.core_records.is_result
+use app.core_records.result_payload
+use app.core_records.result_error
 use app.core_records.list_element
 use app.core_records.list_element_uses_place
 use app.core_records.record_at
@@ -306,13 +309,25 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     }
     if (op == variant_pack_instruction()) {
         // No operands of the ordinary kind: the lane word is the destination's
-        // own option type, the second word the payload slot (-1 for None).
-        if (!is_option(recs, dst) || first != dst) { return invalid_mir_type() }
+        // own variant type, the second word the payload slot (-1 for an arm
+        // without payload).
+        if (first != dst) { return invalid_mir_type() }
+        var option_lane = is_option(recs, dst)
+        var result_lane = is_result(recs, dst)
+        if (!option_lane && !result_lane) { return invalid_mir_type() }
+        if (detail != 0 && detail != 1) { return invalid_mir_type() }
+        if (result_lane) {
+            // Result arms are Ok(0)/Err(1), both carrying one payload.
+            if (second < 0) { return invalid_mir_type() }
+            var wanted = result_payload(recs, dst)
+            if (detail == 1) { wanted = result_error(recs, dst) }
+            if (lane_at(slots, owner, second) != wanted) { return invalid_mir_type() }
+            return 0
+        }
         if (detail == 0) {
             if (second != -1) { return invalid_mir_type() }
             return 0
         }
-        if (detail != 1) { return invalid_mir_type() }
         if (lane_at(slots, owner, second) != option_payload(recs, dst)) { return invalid_mir_type() }
         return 0
     }
@@ -330,9 +345,17 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     let lhs = lane_at(slots, owner, first)
     if (lhs < 0) { return lhs }
     if (op == variant_guard_instruction() || op == variant_project_instruction()) {
-        if (!is_option(recs, lhs) || detail != 1 || second != -1) { return invalid_mir_type() }
+        if (!is_option(recs, lhs) && !is_result(recs, lhs)) { return invalid_mir_type() }
+        if ((detail != 0 && detail != 1) || second != -1) { return invalid_mir_type() }
+        if (is_option(recs, lhs) && detail != 1) { return invalid_mir_type() }
         var expected = boolean_type()
-        if (op == variant_project_instruction()) { expected = option_payload(recs, lhs) }
+        if (op == variant_project_instruction()) {
+            expected = option_payload(recs, lhs)
+            if (is_result(recs, lhs)) {
+                expected = result_payload(recs, lhs)
+                if (detail == 1) { expected = result_error(recs, lhs) }
+            }
+        }
         if (dst != expected) { return invalid_mir_type() }
         return 0
     }

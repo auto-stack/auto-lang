@@ -67,6 +67,15 @@ use app.core_ops.move_value_op
 use app.core_ops.option_guard_op
 use app.core_ops.option_none_op
 use app.core_ops.option_some_op
+use app.core_ops.result_ok_pack_op
+use app.core_ops.result_err_pack_op
+use app.core_ops.result_ok_guard_op
+use app.core_ops.result_err_guard_op
+use app.core_ops.result_ok_project_op
+use app.core_ops.result_err_project_op
+use app.core_records.is_result
+use app.core_records.result_payload
+use app.core_records.result_error
 use app.core_ops.option_project_op
 use app.core_ops.platform_call_op
 use app.core_ops.create_closure_op
@@ -1256,6 +1265,39 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         continue
                     }
                 }
+                if (callee >= 0 && (paged_get(uses, callee) == -102 || paged_get(uses, callee) == -103)) {
+                    // PLAN-1142 T-05: `Ok(v)` packs arm 0 with the payload,
+                    // `Err(e)` packs arm 1 with the error lane.
+                    let as_ok = paged_get(uses, callee) == -102
+                    if (!is_result(records, t)) { return failed(errors, row, hir_unsupported()) }
+                    var wanted = result_payload(records, t)
+                    var pack = result_ok_pack_op()
+                    if (!as_ok) {
+                        wanted = result_error(records, t)
+                        pack = result_err_pack_op()
+                    }
+                    var payload = -1
+                    var counted = 0
+                    var item = first_child(links, row)
+                    for (item >= 0) {
+                        if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                        var found = paged_get(expressions, item)
+                        if (found < 0) { found = descendant_expression(links, expressions, item) }
+                        if (found >= 0 && found != callee) {
+                            payload = found
+                            counted = counted + 1
+                        }
+                        item = next_sibling(links, item)
+                    }
+                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
+                    register_call(exprs, expr_pos, expressions, result, row, owner, pack, t, payload)
+                    paged_push(args, row)
+                    paged_push(args, payload)
+                    paged_push(args, 0)
+                    row = row - 1
+                    continue
+                }
                 if (callee >= 0 && paged_get(uses, callee) == -101) {
                     if (!is_option(records, t)) { return failed(errors, row, hir_unsupported()) }
                     var payload = -1
@@ -1519,6 +1561,117 @@ fn lower_option_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return true
 }
 
+// PLAN-1142 T-05: `is r { Ok(v) -> { .. }; Err(e) -> { .. } }` over a result
+// local. The Ok guard selects the arm; the Err arm is the else edge, and each
+// arm projects its own payload lane through its own arm index.
+//
+// An arm body is either a block (lowered as its own block) or a single
+// statement. The single-statement form gets a synthetic one-statement block,
+// so both arms stay branches of the same `if`.
+fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, binding int, range int, owner int, fuel List<int>, deadline i64) int {
+    let form = kind(pg, ast, body)
+    if (form == "block") {
+        append_statement(statements, body, initialize_op(), binding, binding, -1)
+        return body
+    }
+    let synthetic = row_count(ast) * range + body
+    if (form == "return-stmt") {
+        let result = child_with_role(pg, ast, links, body, "value")
+        if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
+        let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), paged_get(expression_ids, result), owner, body, fuel, deadline)
+        append_statement(statements, synthetic, initialize_op(), binding, binding, -1)
+        append_block(blocks, synthetic, owner, return_exit(), -1, value)
+        return synthetic
+    }
+    let expression = paged_get(expression_ids, body)
+    if (expression < 0) { return hir_unsupported() }
+    let op = paged_get(exprs, expression + 2)
+    // The value of a statement-position arm is discarded: only an effect may
+    // stand there, as in any other discarded statement.
+    if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op()) { return hir_unsupported() }
+    append_statement(statements, synthetic, initialize_op(), binding, binding, -1)
+    append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
+    append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
+    return synthetic
+}
+
+fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, pending List<List<int>>, statement int, block int, owner int, loop_id int, fuel List<int>, deadline i64) int {
+    let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
+    if (scrutinee < 0) { return hir_reference_error() }
+    let root = paged_get(uses, scrutinee)
+    let lane = paged_get(facts, scrutinee)
+    let value = paged_get(expressions, scrutinee)
+    if (root < 0 || value < 0 || !local_definition(decl_category(declarations, root))) { return hir_reference_error() }
+    if (!is_result(records, lane)) { return hir_unsupported() }
+    var arm = first_child(links, statement)
+    var ok_body = -1
+    var err_body = -1
+    var ok_binding = -1
+    var err_binding = -1
+    for (arm >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind(pg, ast, arm) == "match-arm") {
+            if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
+            let body = child_with_role(pg, ast, links, arm, "body")
+            if (body < 0) { return hir_unsupported() }
+            let pattern = child_with_role(pg, ast, links, arm, "pattern")
+            if (pattern < 0) { return hir_unsupported() }
+            let name = spelling(src, ast, pattern)
+            let payload = child_with_role(pg, ast, links, arm, "payload")
+            if (name == "Ok") {
+                if (ok_body >= 0 || payload < 0 || decl_category(declarations, payload) != pattern_binding_decl()) { return hir_unsupported() }
+                ok_body = body
+                ok_binding = payload
+            } else {
+                if (name != "Err" || err_body >= 0 || payload < 0 || decl_category(declarations, payload) != pattern_binding_decl()) { return hir_unsupported() }
+                err_body = body
+                err_binding = payload
+            }
+        } else {
+            let form = kind(pg, ast, arm)
+            if (form != "is" && form != "lbrace" && form != "rbrace" && form != "semi" && arm != scrutinee) { return hir_unsupported() }
+        }
+        arm = next_sibling(links, arm)
+    }
+    if (ok_body < 0 || err_body < 0) { return hir_unsupported() }
+    let ok_lane = paged_get(facts, ok_binding)
+    let err_lane = paged_get(facts, err_binding)
+    if (ok_lane != result_payload(records, lane) || err_lane != result_error(records, lane)) { return hir_unsupported() }
+    let ok_name = decl_name(declarations, ok_binding)
+    let err_name = decl_name(declarations, err_binding)
+    if (ok_name < 0 || err_name < 0) { return hir_unsupported() }
+    if (paged_get(expr_pos, statement) >= 0 || paged_get(expr_pos, ok_binding) >= 0 || paged_get(expr_pos, err_binding) >= 0) { return hir_unsupported() }
+    let ok_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, ok_body, ok_binding, 9, owner, fuel, deadline)
+    if (ok_block < 0) { return ok_block }
+    let err_block = arm_block(pg, ast, links, expressions, facts, exprs, expr_pos, args, blocks, statements, err_body, err_binding, 10, owner, fuel, deadline)
+    if (err_block < 0) { return err_block }
+    append_expression(exprs, expr_pos, statement, owner, result_ok_guard_op(), boolean_type(), value)
+    paged_push(args, statement)
+    paged_push(args, value)
+    paged_push(args, 0)
+    append_expression(exprs, expr_pos, ok_name, owner, read_op(), lane, root)
+    append_expression(exprs, expr_pos, ok_binding, owner, result_ok_project_op(), ok_lane, ok_name)
+    paged_push(args, ok_binding)
+    paged_push(args, ok_name)
+    paged_push(args, 0)
+    // The Err arm is the else edge of the same branch: its projection needs a
+    // guard for the second discriminant, which the MIR lowering emits with the
+    // projection itself (result_err_project_op), so both arms stay plain
+    // blocks and a body whose arms both return keeps one exit.
+    append_expression(exprs, expr_pos, err_name, owner, read_op(), lane, root)
+    append_expression(exprs, expr_pos, err_binding, owner, result_err_project_op(), err_lane, err_name)
+    paged_push(args, err_binding)
+    paged_push(args, err_name)
+    paged_push(args, 0)
+    // The Ok guard selects the arm; the else edge is the Err body. Both arms
+    // carry their own projection, so a body whose arms both return leaves the
+    // enclosing block with a single exit.
+    append_statement(statements, block, if_statement(), ok_block, statement, err_block)
+    if (err_block == err_body) { queue_block(pending, err_body, first_child(links, err_body), loop_id) }
+    if (ok_block == ok_body) { queue_block(pending, ok_body, first_child(links, ok_body), loop_id) }
+    return 0
+}
+
 fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, records List<List<int>>, body int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, facts List<List<int>>, errors List<int>) int {
     var pending = paged_new()
     queue_block(pending, body, first_child(links, body), -1)
@@ -1571,7 +1724,11 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 continue
             }
             if (form == "is-stmt") {
-                if (!lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, statements, pending, statement, block, owner, loop_id)) { return failed(errors, statement, hir_unsupported()) }
+                if (lower_option_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, statements, pending, statement, block, owner, loop_id)) {
+                    continue
+                }
+                let result_code = lower_result_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
+                if (result_code != 0) { return failed(errors, statement, hir_shape_error()) }
                 continue
             }
             // A push statement was registered by the block prefix.
@@ -3208,6 +3365,36 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (list_mutation_op(op)) { status = verify_list_update(views, records, exprs, args, position, op == list_set_op(), fuel, deadline) }
         if (op == option_none_op()) { status = verify_valueless(views, args, row, is_option(records, type_id) && data == -1) }
         if (op == option_some_op()) { status = verify_option_some(views, records, exprs, args, position, fuel, deadline) }
+        if (op == result_ok_pack_op() || op == result_err_pack_op()) {
+            let input = owned_input(views, exprs, position)
+            status = hir_reference_error()
+            if (input >= 0) {
+                let packed = paged_get(exprs, position + 3)
+                var wanted = result_payload(records, packed)
+                if (op == result_err_pack_op()) { wanted = result_error(records, packed) }
+                status = hir_type_error()
+                if (is_result(records, packed) && wanted == paged_get(exprs, input + 3)) {
+                    let id = paged_get(exprs, position)
+                    if (unary_operand(views, args, id) == paged_get(exprs, position + 4)) { status = 0 }
+                    else { status = hir_reference_error() }
+                }
+            }
+        }
+        if (op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op()) {
+            let input = owned_input(views, exprs, position)
+            status = hir_reference_error()
+            if (input >= 0) {
+                let scrutinee = paged_get(exprs, input + 3)
+                var projected = result_payload(records, scrutinee)
+                if (op == result_err_guard_op() || op == result_err_project_op()) { projected = result_error(records, scrutinee) }
+                var result_lane = boolean_type()
+                if (op == result_ok_project_op() || op == result_err_project_op()) { result_lane = projected }
+                status = hir_type_error()
+                if (is_result(records, scrutinee) && projected > 0) {
+                    status = verify_unary_builtin(views, exprs, args, position, scrutinee, result_lane, false, true, fuel, deadline)
+                }
+            }
+        }
         if (op == record_constructor_op()) { status = verify_record_constructor(views, records, exprs, args, position, fuel, deadline) }
         if (op == record_field_op()) { status = verify_record_field(views, records, exprs, args, position, fuel, deadline) }
         if (op == record_view_op()) { status = verify_record_view(views, records, exprs, args, position, fuel, deadline) }

@@ -19,6 +19,7 @@ use app.types.function_kind
 use app.types.integer_type
 use app.types.list_kind
 use app.types.option_kind
+use app.types.result_kind
 use app.types.nominal_kind
 use app.types.numeric_type
 use app.types.owned_text_type
@@ -66,6 +67,30 @@ pub fn option_marker() int { return -3 }
 
 // Closure marker rows contain the result lane followed by the formal lanes.
 pub fn closure_marker() int { return -4 }
+
+// PLAN-1142 T-05: a result lane (`!T`) carries two lanes — the payload and
+// the error — in one marker row, so `Ok(..)`/`Err(..)` pack and the `is`
+// arms project through the same variant instructions as options.
+pub fn result_marker() int { return -5 }
+
+pub fn is_result(records List<List<int>>, type_id int) bool {
+    let at = record_at(records, type_id)
+    return at >= 0 && paged_get(records, at + 2) == result_marker()
+}
+
+// The payload lane of a result lane (`Ok`); -1 for anything else.
+pub fn result_payload(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != result_marker()) { return -1 }
+    return paged_get(records, at + 4)
+}
+
+// The error lane of a result lane (`Err`); -1 for anything else.
+pub fn result_error(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != result_marker()) { return -1 }
+    return paged_get(records, at + 6)
+}
 
 pub fn closure_shape_at(records List<List<int>>, type_id int) int {
     let at = record_at(records, type_id)
@@ -232,12 +257,17 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
         var marker = 0
         if (kind == list_kind()) { marker = list_marker() }
         if (kind == option_kind()) { marker = option_marker() }
+        if (kind == result_kind()) { marker = result_marker() }
         if (marker != 0 && record_at(records, lane) < 0) {
             paged_push(records, lane)
-            paged_push(records, 1)
+            if (marker == result_marker()) { paged_push(records, 2) } else { paged_push(records, 1) }
             paged_push(records, marker)
             paged_push(records, lane)
             paged_push(records, type_first(types, lane))
+            if (marker == result_marker()) {
+                paged_push(records, lane)
+                paged_push(records, type_second(types, lane))
+            }
         }
         at = at + type_stride()
     }
