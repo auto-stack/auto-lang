@@ -950,3 +950,31 @@ AGE 的两个包编译入口（组件面 `age-component` 与包面 `age-package`
   - `checked_if` 仍只解析、尚无消费方；菜单勾选态由 `menubar-checkbox-item` 的 `checked` 属性承接。
   - 未声明的 action id 在渲染面点名（`ace.actions: unknown action …`）；源位置校验先拒后，渲染面只留防御。
 - **未声明 `actions` 的应用**：快捷键表为空；无子元素的 `toolbar` 仍走占位渲染并得到空行（不合成按钮）；其他元素行为不变。
+
+## 受检编辑器与宿主内建（AutoUI PLAN-120）
+
+受检 AGE 的编辑器与宿主调用有唯一目录 `core/src/source/widget_host_ops.rs`
+（能力键 `widget.editor/1` 与 `widget.host/1`），源面解析、HIR intrinsic、
+AV MIR 准入/执行与 A2X TS 发射都读这张表。
+
+- **编辑器内建（`widget.editor/1`）**：`code_editor_text`、`code_editor_set_text`、
+  `code_editor_cursor_line`、`code_editor_cursor_col`、`code_editor_selection_len`、
+  `code_editor_undo`、`code_editor_redo`、`code_editor_select_all`、
+  `code_editor_cut`、`code_editor_copy`、`code_editor_paste`、
+  `code_editor_fold_toggle`、`code_editor_fold_hidden_count`。参数与返回类型按目录
+  固定；未登记函数仍以 `source.module-symbol` 具名拒绝，参数个数/类型不匹配报
+  `source.widget-host-argument`。局部声明遮蔽目录名时按遮蔽后的符号解析。
+- **宿主内建（`widget.host/1`）**：`console_log`/`console_lines`/`console_clear`、
+  `fs.tree`/`fs.join`、`File.exists`/`File.read_text`/`File.write_text`、
+  `Env.get`、`Process.exit`。源面同时接受裸名与 `fs.`/`File.`/`Env.`/`Process.`
+  点号形；包绑定与 handler 调用检查把它们当受检调用，不再算外来调用。
+- **执行面**：内建经 `WidgetHostProvider` 执行；provider 缺席时在调用点具名
+  拒绝（不静默成功）。编辑器键经 `code_editor::storage_key` 归一，宿主内建与
+  受检帧渲染的是同一注册表条目；读不到键时 `code_editor_text` 以
+  `no editor registered for key` 具名失败，`code_editor_set_text` 可在元素构建
+  前建实例。`Process.exit` 记录进程级退出码，窗口壳读到后以该码真实退出。
+- **Node 面**：A2X TS 把内建发射为 `a2x_widget_host_call("auto.widget…")`；
+  Node 运行时从 `globalThis.__a2xWidgetHost` 取宿主，缺席时抛具名 `A2xTrap`。
+- **动态行装载**：`json.to_value(<text>)` 走 `json.parse`，`fs.tree` 返回目录
+  记录；宿主整体填充的无注解列表归一到动态元素列表，记录字段经动态行投影读。
+  041 的 `tree_nodes` 与 TreeView/FileDialog 的记录列表依赖这条车道。
