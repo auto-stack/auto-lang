@@ -299,10 +299,11 @@ pub(super) fn unit_callback<'a>(node: &ComponentNode, handler: &'a ComponentHand
 
 /// PLAN-110：无状态子组件的常量载荷通道（`.RequestBotReply -> { on_trigger_bot("…") }`）——
 /// 与 `unit_callback` 同一准入，额外接受字面量实参并把它们作为常量载荷交给父消息。
+/// 实参保留字面量种类（`ForwardLiteral`），不按文本回推。
 pub(super) fn unit_callback_literal<'a>(
     node: &ComponentNode,
     handler: &'a ComponentHandler,
-) -> Option<(String, Vec<String>)> {
+) -> Option<(String, Vec<super::ForwardLiteral>)> {
     if handler.body_foreign
         || !handler.stmts.is_empty()
         || !handler.params.is_empty()
@@ -318,9 +319,15 @@ pub(super) fn unit_callback_literal<'a>(
     let mut args = Vec::new();
     for arg in &call.args {
         match &arg.kind {
-            crate::source::ast::ExprKind::StrLit(text) => args.push(text.clone()),
-            crate::source::ast::ExprKind::IntLit(value) => args.push(value.to_string()),
-            crate::source::ast::ExprKind::BoolLit(value) => args.push(value.to_string()),
+            crate::source::ast::ExprKind::StrLit(text) => {
+                args.push(super::ForwardLiteral::Str(text.clone()))
+            }
+            crate::source::ast::ExprKind::IntLit(value) => {
+                args.push(super::ForwardLiteral::Int(*value))
+            }
+            crate::source::ast::ExprKind::BoolLit(value) => {
+                args.push(super::ForwardLiteral::Bool(*value))
+            }
             _ => return None,
         }
     }

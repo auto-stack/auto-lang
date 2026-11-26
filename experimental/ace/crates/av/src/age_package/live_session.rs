@@ -2078,6 +2078,10 @@ widget Child (on_send: msg) {
         let _ = view(&session);
         // 空草稿直接点发送：不发。
         assert!(click(&session).is_empty(), "an empty draft sends nothing");
+        // 纯空白草稿同样不发（源的守卫是 `if .draft.trim() != ""`）。
+        session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "   ")), &limits).unwrap();
+        assert!(click(&session).is_empty(), "a whitespace-only draft sends nothing");
+        assert!(click(&session).is_empty(), "the whitespace-only draft was not sent or cleared");
         session.dispatch_input(&[0, 1], "Send", &[], Some(("draft", "hi")), &limits).unwrap();
         assert!(matches!(session.take_root_forwards().as_slice(),
             [(message, args)] if message == "Sent"
@@ -2152,6 +2156,77 @@ widget Child (on_send: msg) {
         assert!(rolled_back.contains("draft ") && !rolled_back.contains("draft hi"), "{rolled_back}");
         assert!(session.take_root_forwards().is_empty(), "an inline forward leaves nothing to replay");
     }
+    /// PLAN-110（T-07 R-01）：无状态子组件的常量载荷通道保留**作者字面量种类**——
+    /// `"42"` 仍是文本、`7` 是整数、`true` 是布尔。按文本回推类型会让合法源被入口
+    /// 准入拒绝（或送入错误类型）。
+    #[test]
+    fn plan110_forwarded_constants_keep_the_authors_literal_kind() {
+        let unit = |id: &str, source: &str| PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let inputs = [
+            unit("app", r#"
+use child: Child
+widget App {
+    msg { Asked(str), Counted(int), Flagged(bool) }
+    model {
+        var last str = ""
+        var num int = 0
+        var flag bool = false
+    }
+    on {
+        .Asked(text) -> { .last = text }
+        .Counted(value) -> { .num = value }
+        .Flagged(marked) -> { .flag = marked }
+    }
+    view {
+        col {
+            text f"last ${.last}" {}
+            text f"num ${.num}" {}
+            if .flag { text "flag yes" {} } else { text "flag no" {} }
+            Child(on_ask: .Asked, on_count: .Counted, on_flag: .Flagged)
+        }
+    }
+}
+"#),
+            unit("child", r#"
+widget Child (on_ask: msg, on_count: msg, on_flag: msg) {
+    msg { Ask, Count, Flag }
+    on {
+        .Ask -> { on_ask("42") }
+        .Count -> { on_count(7) }
+        .Flag -> { on_flag(true) }
+    }
+    view { text "child" {} }
+}
+"#),
+        ];
+        let compiled = compile_age_package_widget_runtime(
+            &inputs, "app::app", LegacyWidgetAlias::Accept, &[PACKAGES_CAPABILITY.into()],
+        ).unwrap();
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        let view = |session: &WidgetSession| {
+            format!("{:?}", session.package_view(&compiled.description, &compiled.widget_refs, &limits).unwrap())
+        };
+        let _ = view(&session);
+        session.dispatch_child(&[0, 3], "Ask", &[], &limits).unwrap();
+        let after_text = view(&session);
+        assert!(after_text.contains("last 42"), "a numeric-looking string stays a string: {after_text}");
+        session.dispatch_child(&[0, 3], "Count", &[], &limits).unwrap();
+        let after_int = view(&session);
+        assert!(after_int.contains("num 7"), "an integer literal stays an integer: {after_int}");
+        session.dispatch_child(&[0, 3], "Flag", &[], &limits).unwrap();
+        let after_bool = view(&session);
+        assert!(after_bool.contains("flag yes"), "a boolean literal stays a boolean: {after_bool}");
+        assert!(session.take_root_forwards().is_empty(), "constant forwards run inline");
+    }
+
     /// PLAN-110（Q8）：宿主以记录载荷派发根消息（SSE 的 `NewMessage(Message)`、
     /// `Typing(TypingEvent)` 形）；字段按声明序，文本字段经受检的 owned 转换。
     #[test]

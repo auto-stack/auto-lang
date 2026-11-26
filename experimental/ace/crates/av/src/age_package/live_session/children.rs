@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ace_av_core::program_snapshot::SavedGlobalCells;
 use ace_core::source::age_package::{
-    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
+    AgePackageCompilation, AgeWidgetProperty, AgeWidgetRuntimeWatch, ForwardLiteral,
+    WIDGET_FOCUS_FIELD, WIDGET_OUTBOUND_FIELD,
 };
 
 use super::{
@@ -32,7 +33,7 @@ struct Child {
     context_handler: Option<String>,
     watches: Vec<Watch>,
     timers: Vec<Timer>,
-    forwards: BTreeMap<String, (String, Vec<String>)>,
+    forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
     outbound: Option<Outbound>,
     focus_field: Option<usize>,
     navigation_field: Option<usize>,
@@ -589,19 +590,14 @@ impl ChildrenProgram {
                 .channels
                 .get(channel)
                 .ok_or("unbound checked child callback")?;
-            // PLAN-110：常量载荷通道——把作者字面量转成派发载荷。
+            // PLAN-110：常量载荷通道——把作者字面量转成派发载荷。字面量种类由
+            // 解析期保留（`ForwardLiteral`），不按文本回推（`"42"` 仍是 Str）。
             let literals: Vec<ComponentFieldValue> = literals
                 .iter()
-                .map(|text| {
-                    if text == "true" {
-                        ComponentFieldValue::Bool(true)
-                    } else if text == "false" {
-                        ComponentFieldValue::Bool(false)
-                    } else if let Ok(value) = text.parse::<i32>() {
-                        ComponentFieldValue::Int(value)
-                    } else {
-                        ComponentFieldValue::Str(text.clone())
-                    }
+                .map(|literal| match literal {
+                    ForwardLiteral::Str(text) => ComponentFieldValue::Str(text.clone()),
+                    ForwardLiteral::Int(value) => ComponentFieldValue::Int(*value),
+                    ForwardLiteral::Bool(value) => ComponentFieldValue::Bool(*value),
                 })
                 .collect();
             // PLAN-110：纯转发 handler 上的键入绑定——转发本身不装模型，但

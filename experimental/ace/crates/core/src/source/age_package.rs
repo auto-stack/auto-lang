@@ -151,6 +151,17 @@ pub struct AgeNamedViewFact {
     pub texts: usize,
     pub items: usize,
 }
+/// PLAN-110：常量载荷通道（无状态子组件 `.Msg -> { on_channel(字面量…) }`）的一个实参。
+///
+/// 保留作者写法的**字面量种类**：转发到父消息时按原种类投递。若只存文本再回推
+/// （`"42"` → Int、`"true"` → Bool），合法源会被入口准入拒绝或送错类型。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ForwardLiteral {
+    Str(String),
+    Int(i32),
+    Bool(bool),
+}
+
 /// 受检的一个 AGE 组件（一个 node 声明）。
 #[derive(Clone, Debug)]
 pub struct AgePackageComponent {
@@ -164,8 +175,9 @@ pub struct AgePackageComponent {
     pub handler_msgs: Vec<String>,
     /// Bound declaration-check functions for payload or structured model handlers.
     pub checked_handler_symbols: std::collections::BTreeMap<String, String>,
-    /// Unit handlers that forward to a declared message parameter.
-    pub handler_forwards: std::collections::BTreeMap<String, (String, Vec<String>)>,
+    /// Unit handlers that forward to a declared message parameter, with the
+    /// author's constant literal arguments kept at their own kinds.
+    pub handler_forwards: std::collections::BTreeMap<String, (String, Vec<ForwardLiteral>)>,
     /// A checked handler can emit an event to its parent.
     pub emits_outbound: bool,
     /// The component declares checked watch transitions.
