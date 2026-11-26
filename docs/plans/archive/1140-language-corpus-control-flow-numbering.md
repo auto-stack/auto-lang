@@ -11,7 +11,7 @@ supersedes_spec_components: [docs/specs/auto-test-case/feature-organized-corpus.
 new_spec_components: []
 touched_goals: ["GOAL-016: 测试语料组织与门禁基础设施（类别/标题编号规则）"]
 affects: [auto-test-case, auto-av]
-current_step: 5
+current_step: 6
 total_steps: 6
 ---
 
@@ -88,7 +88,8 @@ total_steps: 6
   - 2026-11-26：617 例全部落入 23 个编号类别并有 `NNN-slug` 标题；21 例按主断言迁移；读者逐项复验见 §9（AAC 1046 语料 8/8、AV 语料读者 27/27、A2X/A2PY 51/51、ABI 30/30、bridge 语料 2/2 等），冻结提交 AV 视图 599 PASS + 1 条隔离复跑 PASS 的环境 ERROR。
 - [x] AC-04 · owner_stage=`review`。从实际差异和结果独立核验 AC-01～03，检查无遗漏或新增未选行，冻结规范增量。
   - 2026-11-26：独立复审 r3 在 `22ce814b3` 给 `pass`，F-1140-R2-01..07 全闭、无新增 finding。
-- [ ] AC-05 · owner_stage=`merge`。冻结验证、归档和清理完成。
+- [x] AC-05 · owner_stage=`merge`。冻结验证、归档和清理完成。
+  - 2026-11-26：见本节 merge/cleaned 回执；批量回归按 due check 交 regress。
 
 ## 8. 执行步骤
 
@@ -103,7 +104,8 @@ total_steps: 6
   - 2026-11-26：语料与读者切换提交 `0b8979352`、标题前缀读者 `12ab5eb11`、参考夹具键 `6dc0abe41`；V-03 的冻结 AV 视图、A2R 定向重放与读者重放全部记录在 §9。
 - [x] T-05 独立复审。owner_stage=`review`。核试点、全量映射和规范候选。
   - 2026-11-26：独立复审子代理 final pass（reviewed_commit `22ce814b3`），见 §9。
-- [ ] T-06 冻结验证与归档。owner_stage=`merge`。验证有效结果，按仓规落地与清理。
+- [x] T-06 冻结验证与归档。owner_stage=`merge`。验证有效结果，按仓规落地与清理。
+  - 2026-11-26：ff-only 落地 `b92de0193`、规范落地校验、归档 `52aa03ae4`、worktree/分支/组目录与 scratch 清理、登记表刷新。
 
 ## 9. 复审记录
 
@@ -198,6 +200,14 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - 递送等价性（range-diff 因并发内容不完全相等，改用内容级证明）：以 master 语料为基线跑 `auto-case inventory` 得 1031 检查，rebase 后同为 1031，`(case,check)` 集与 `source_sha256`/`oracle_sha256`/`expected_exit`/`adapter/action/recipe/profile/state/skip_reason/tier`/`source_files`/`oracle_artifacts`/`format` 零差异；617 个 Case 块体（标题行外字节）617/617 与 master 逐一相同；`### Probe gen1` 28/28 保留。
 - `landed`：主检出 `git merge --ff-only plan-1140-dev` 成功，master tip = `b92de0193`（无 merge commit）。
 - `canonical_verified`：`docs/specs/auto-test-case/feature-organized-corpus.md` 落地内容含 SD-01（§「两级编号与主类别」），文件 sha256 `58bbcc606fd62e86fca681e5ef791181d0a144a6090705aaee7f907cac704c1d`（与实施树同值）；落地语料 `auto-case lint` 37 文件/617 Case exit 0；suite sha256 `78c26d5ecacf9dfb70a8c02c59e0d4697c97893a59e8f4e3528d406b2b4750b1`，落地 inventory 1031 检查。
+
+2026-11-26 · `PLAN-1140:r1 (merge closed)` · `stage: merge | outcome: pass（delivered） | delivery_commit: b92de0193 | archive: docs/plans/archive/1140-language-corpus-control-flow-numbering.md`。
+
+- `archived`：`completion_kind: delivered`；计划经 `git mv` 进入 archive，`status: archived`（提交 `52aa03ae4`，含本节 merge 回执）；归档内容含全部 work/review 证据摘要。
+- `cleaned`：worktree `D:/autostack/.wt/lang-1140/auto-lang` 删除前 `wt-guard.ps1` = clean；`git worktree remove` exit 0；分支 `plan-1140-dev`（tip `b92de0193`）已删；组目录 `D:/autostack/.wt/lang-1140` 空后删除。`D:/autostack/plan-artifacts/plan-1140/` 在证据折叠后整目录删除：**删除前 20,764 文件 / 129,979,407 B**；无具名 hold。登记表已刷新：`plan-artifacts/.retention/policy.json` 置 `deleted-at-merge / cleaned / remaining_bytes 0`；主检出 `.retention/policy.json` 同步为 deleted-at-merge。
+- 折叠进本文件的证据摘要（删除前 SHA16 / 字节）：`baseline/inventory.json` `f22d13fa0d384937` / 1,418,869（36 文件/617 Case/1003 检查）；`after-pilot/inventory.json` `e7ce91ff0504d853` / 1,418,954（37/617，试点 8 例）；`after-t04/inventory.json` `642f735a91f0fa92` / 1,421,838（23 类/617）；`mapping.tsv` `ca1c74ce387e0777` / 80,372（617 标题、21 迁移）；`merge-master-inventory.json` `ff71f2d772a77e21`（master 1031 检查）与 `merge-rebased-inventory.json` `984f5c8db5721094`（rebase 后 1031，零差异）；`landed-inventory.json` `130d30be280d061d`（落地 1031）；`review-r2/head-inventory-r3.json` `72457c021c8caa3a`；`v02-av/case-if-true/report.json` `58cdd0c2f575ce1f`。原始材料随 scope 删除，后续核验按最新代码重跑。
+- 落地检查：主检出 `auto-case lint` 37 文件/617 Case exit 0；`inventory` 1031 检查；规范 `docs/specs/auto-test-case/feature-organized-corpus.md` sha256 `58bbcc606fd62e86fca681e5ef791181d0a144a6090705aaee7f907cac704c1d`。本计划只改测试语料/文档/测试夹具注释，未改编译器或运行时源码，`auto.exe` 不受影响（未做发布构建；landing ≠ deployment，记录为 stale-artifact 观察：无生产面产物需刷新）。
+- 批量回归 due check：最近收据 `covered_commit` = `b1835f26f`（PLAN-1126，2026-11-23）；窗口内新交付且 ID 为 10 的倍数者 = **PLAN-1140**（`52aa03ae4`），判 **due**，按 `/auto-plan-regress` 在主检出单实例执行 `cargo t all` 并写回执。
 
 ## 10. 待澄清事项
 
