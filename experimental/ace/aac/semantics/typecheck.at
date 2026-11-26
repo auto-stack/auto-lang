@@ -385,6 +385,17 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let part = postfix_step(pg, ast, links, step)
         if (part < 0) { return type_member() }
         let fallback = child_with_role(pg, ast, links, part, "fallback")
+        // PLAN-1142 T-05: a bare `.?` propagates and leaves the payload lane.
+        // The lowered form (a branch returning the enclosing function's own
+        // family) is checked in the HIR.
+        if (fallback < 0 && child_with_kind(pg, ast, links, part, "dotquestion") >= 0) {
+            let family = type_kind(types, current)
+            if (family != option_kind() && family != result_kind()) { return type_operator() }
+            current = type_first(types, current)
+            static_receiver = false
+            step = next_sibling(links, step)
+            continue
+        }
         if (fallback >= 0 && child_with_kind(pg, ast, links, part, "dotquestion") >= 0) {
             let family = type_kind(types, current)
             if (family != option_kind() && family != result_kind()) { return type_operator() }

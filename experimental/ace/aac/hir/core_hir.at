@@ -817,6 +817,101 @@ fn script_statement(ast List<List<int>>, links List<List<int>>, script int, row 
     return false
 }
 
+// PLAN-1142 T-05: `let a = x.?` — the receiver local when a `let`/`var`
+// initializer is exactly `<local>.?` (no fallback, nothing after it), else -1.
+fn propagate_receiver(pg List<int>, ast List<List<int>>, links List<List<int>>, stmt int) int {
+    let value = child_with_role(pg, ast, links, stmt, "value")
+    var node = value
+    for (node >= 0) {
+        let form = kind(pg, ast, node)
+        if (form == "postfix-expr") { break }
+        if (form != "expr" && form != "unary-expr") { return -1 }
+        node = first_child(links, node)
+    }
+    if (node < 0) { return -1 }
+    let atom = first_child(links, node)
+    if (atom < 0) { return -1 }
+    let step = next_sibling(links, atom)
+    if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
+    if (child_with_kind(pg, ast, links, step, "dotquestion") < 0 || child_with_role(pg, ast, links, step, "fallback") >= 0) { return -1 }
+    let ident = first_child(links, atom)
+    if (ident < 0 || kind(pg, ast, ident) != "ident") { return -1 }
+    return ident
+}
+
+// `let a = x.?` inside a function whose own lane is the same option/result
+// family. It lowers to a branch whose else edge returns the propagated
+// `None`/`Err`, followed by the ordinary initialization with the payload:
+//
+//   if (guard(x)) { } else { return None | Err(<error lane of x>) }
+//   a = project(x)
+//
+// The guard fact reaches the join along its only live edge, so the
+// projection needs no gate block and the initialization stays in this
+// statement list (reads after it stay "initialized before use").
+fn lower_propagate(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, statement int, receiver int, block int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let root = paged_get(uses, receiver)
+    let lane = paged_get(facts, receiver)
+    let owner_lane = paged_get(facts, owner)
+    let read = paged_get(expressions, receiver)
+    if (root < 0 || read < 0 || !local_definition(decl_category(declarations, root))) { return failed(errors, statement, hir_unsupported()) }
+    let option = is_option(records, lane)
+    let result = is_result(records, lane)
+    // The propagated arm returns the enclosing function's own family.
+    if (option && !is_option(records, owner_lane)) { return failed(errors, statement, hir_unsupported()) }
+    if (result && !is_result(records, owner_lane)) { return failed(errors, statement, hir_unsupported()) }
+    if (!option && !result) { return failed(errors, statement, hir_unsupported()) }
+    let count = row_count(ast)
+    let project = count * 9
+    let err_read = count * 9 + 3
+    let err_project = count * 9 + 4
+    let pack = count * 9 + 5
+    let taken_block = count * 9 + 6
+    let escape_block = count * 9 + 7
+    let guard = child_with_role(pg, ast, links, statement, "value")
+    if (guard < 0) { return failed(errors, statement, hir_unsupported()) }
+    var guard_op = option_guard_op()
+    var project_op = option_project_op()
+    var payload_lane = option_payload(records, lane)
+    if (result) {
+        guard_op = result_ok_guard_op()
+        project_op = result_ok_project_op()
+        payload_lane = result_payload(records, lane)
+    }
+    if (payload_lane < 0) { return failed(errors, statement, hir_unsupported()) }
+    append_expression(exprs, expr_pos, guard, owner, guard_op, boolean_type(), read)
+    paged_push(args, guard)
+    paged_push(args, read)
+    paged_push(args, 0)
+    // A second read of the same local carries the projection (one expression
+    // row is claimed once).
+    append_expression(exprs, expr_pos, statement, owner, read_op(), lane, root)
+    append_expression(exprs, expr_pos, project, owner, project_op, payload_lane, statement)
+    paged_push(args, project)
+    paged_push(args, statement)
+    paged_push(args, 0)
+    if (result) {
+        append_expression(exprs, expr_pos, err_read, owner, read_op(), lane, root)
+        append_expression(exprs, expr_pos, err_project, owner, result_err_project_op(), result_error(records, lane), err_read)
+        paged_push(args, err_project)
+        paged_push(args, err_read)
+        paged_push(args, 0)
+        append_expression(exprs, expr_pos, pack, owner, result_err_pack_op(), owner_lane, err_project)
+        paged_push(args, pack)
+        paged_push(args, err_project)
+        paged_push(args, 0)
+    } else {
+        // `None` carries no operand: the verifier reads a valueless form.
+        append_expression(exprs, expr_pos, pack, owner, option_none_op(), owner_lane, -1)
+    }
+    append_block(blocks, taken_block, owner, fallthrough_exit(), -1, -1)
+    append_block(blocks, escape_block, owner, return_exit(), -1, pack)
+    append_statement(statements, block, if_statement(), taken_block, guard, escape_block)
+    append_statement(statements, block, initialize_op(), statement, project, -1)
+    if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+    return 0
+}
+
 fn discarded_call(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, stmt int) int {
     if (kind(pg, ast, stmt) != "expr-stmt") { return -1 }
     let value = child_with_role(pg, ast, links, stmt, "value")
@@ -945,7 +1040,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     // effect nodes, borrowed record views): every id stays below 9 * rows,
     // so the direct index must span the whole range or a write past its end
     // traps (ListIndex) instead of registering the expression.
-    var expr_pos_fill = row_count(ast) * 9 + 3
+    var expr_pos_fill = row_count(ast) * 9 + 6
     var expr_pos_at = 0
     for (expr_pos_at < expr_pos_fill) {
         paged_push(expr_pos, -1)
@@ -1456,6 +1551,10 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 child = next_sibling(links, child)
                 continue
             }
+            if (op == initialize_op() && propagate_receiver(pg, ast, links, stmt) >= 0) {
+                // Lowered by the caller: it needs a branch around the initializer.
+                return stmt
+            }
             let value = child_with_role(pg, ast, links, stmt, "value")
             if (value < 0 || paged_get(expression_ids, value) < 0) { return failed(errors, stmt, hir_unsupported()) }
             var evaluated = paged_get(expression_ids, value)
@@ -1817,6 +1916,14 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 if (form == "continue") { exit = continue_exit() }
                 append_block(blocks, block, owner, exit, loop_id, -1)
                 break
+            }
+            if (form == "let-stmt" || form == "var-stmt") {
+                let receiver = propagate_receiver(pg, ast, links, statement)
+                if (receiver >= 0) {
+                    let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                    if (propagated != 0) { return propagated }
+                    continue
+                }
             }
             if (form != "if-stmt") { return failed(errors, statement, hir_unsupported()) }
             let condition = child_with_role(pg, ast, links, statement, "cond")
