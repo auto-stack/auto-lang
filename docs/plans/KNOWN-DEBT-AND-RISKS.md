@@ -5448,6 +5448,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   - **store 体 `try { … .await … } catch { … }`**：包能装载、能派发，拒绝时事件以 `widget entry … did not succeed: Error { message: "http.client: HTTP 403: {…sys.kill.permission_denied…}" }` 结算，catch 分支从未执行，事件写入按失败整笔回滚（`.kill_dialog_open` 仍是 true）。`t04/killdialog/deny4/deny5`。
   - **组件层 `try { store.ConfirmKill() } catch { store.KillRefused() }`**：投影直接失败——`source.age.component-unsupported: module app::processes: model has no field 'store'`（try/catch 体内看不见跨单元 store）。`deny6`。
   - **对照**：成功路径（策略放行）在服务边界成立（`plan1134_kill_gate_topologies` 2/2），说明门与拒绝码本身正确，缺的是**语言/宿主的可捕获性**。
+- **这不是新回归，而是现行契约**：`plan981_age_package_av` 里已钉住「`HttpFailure::Rejected` → `dispatch` 返回 Err（`http.client: request rejected`）」；即包车道今天把服务拒绝定义成宿主失败而不是语言错误，§5 的终态表与这条钉点冲突。修它要同时改这条既有契约、`av-core`/`ace-av` 的错误传播和 AGE 包面的 `try/catch` 覆盖 await 失败——跨 owner 的契约变更，不是小修。
 - **影响**：AC-04 的「授权拒绝时…完成对话框收尾」在 025 上不可达；同类形态（任何句柄在 `.await` 后被拒的可选失败处理）都会让整个事件中止而不是走业务分支。§5 的终态契约（服务拒绝 = 语言错误）在包车道尚未成立。
 - **owner**：AutoLang ACE `av-core`/`ace-av` 的 Http 车道错误传播 + AGE 包面 `try/catch` 覆盖 await 失败（可能同时需要 `age_package` 投影允许 `store.*` 出现在 try/catch 体内）。
 - **关闭条件**：受检包车道上一次被拒的 `Http`/`back.api` 调用能被 `try/catch` 接住（进程内正反例：403 进 catch、200 走成功分支），且 025 的 `.ConfirmKill` 在拒绝后关闭对话框并留下可见原因；真窗 `deny` 流程里 `st_kill_dialog_open=false`、目标进程存活。
