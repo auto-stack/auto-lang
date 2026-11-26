@@ -10,7 +10,7 @@ depends_on: [PLAN-985, PLAN-105, PLAN-1071]
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: []
-new_spec_components: []
+new_spec_components: [docs/specs/ace-migration/m2-autoui.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-av, ace-migration]
@@ -105,6 +105,45 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 
 ## 复审记录
+
+2026-11-27 stage: review | review_scope: **phase**（已交付的修复切片；计划整体未完，T-02/T-04/T-05 未做，015 未取得回放收据，不构成 final）| reviewer_identity: 独立上下文的只读复审子代理（与实施会话分离；模型/会话 ID 未暴露）；实施会话未自审 | limitations: 未开 GUI、未重放 015、文本改写器的对抗输入为代码推理而非实跑、未单独跑 `ace_package_sfc` 车道与 `cargo t all` | plan_id: PLAN-1146 | plan_revision: r1 | outcome: **pass**（两轮；无 P1）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui} | branch: plan-1146-dev×2 | reviewed_commit: auto-lang `86d8ff897`（第一轮）→ `43f312135`（修复后第二轮）+ 规范沉淀 `33878c5ef`；auto-ui `45322bc3`（第一轮）→ `255d6869`（修复后第二轮）→ `7df76e5d`（纯注释/文档顺序，第二轮之后，测试重跑 127 过）| base_commit: auto-lang `85d1f54f7`、auto-ui `15047c2f`（两分支均先变基到各自 master）| dependency_revisions: auto-down/auto-web 兄弟树 detached，与 round 5 相同 | spec_inputs: `docs/specs/ace-migration/m2-autoui.md`（新增「015 Notes 原样装载的包面适配（PLAN-1146 阶段一）」节）
+
+**范围**：auto-lang 4 个提交 4 个文件（`packages.rs`、`resolve.rs`、新增 `tests/cases/plan1146_store_borrow_push.rs`、`tests/conformance.rs`）；auto-ui 9 个提交 4 个文件（`ace_back_api.rs`、`ace_source_prep.rs`、`ace_widget_packages.rs`、`ace_node_desktop.rs`）。与两仓 master 上的新改动无文件重叠。
+
+**第一轮发现与处置**
+
+| ID | 级别 | 内容 | 处置 |
+|---|---|---|---|
+| R1-P2-1 | P2 | `check_push_value` 里多出的 `\|\| value.vt == *elem` 把 `set`/`insert` 等位置原先拒绝的「同型列表存借来的行」也静默放宽，超出注释所述 | 已修（auto-lang `43f312135`）：只保留 `*elem == VT::Dyn`；复审探针确认同型 `set`/`insert` 重新被拒 |
+| R1-P2-2 | P2 | 输入参数槽的只读拷贝（`is_age_state_slot` / `is_age_readonly_slot`）没有任何回归用例 | **未关闭，记 D-1146-01**。尝试过加 AV 用例：`WidgetProgram::prepare` 的单元入口校验不到带参数的子控件视图片段，加不加事件绑定都不红，已删除该不会失败的用例 |
+| R1-P3-4 | P3 | 单行写 `row { active: active }` 时属性键位也被替换 | 已修（auto-ui `255d6869`）：键位 = 后随 `:` 且（行首，或前一个非空白字符为 `{`/`,`）；新增单测 |
+| R1-P3-1/2/3 | P3 | 两行缩进丢失；`prepare_store_units` 的文档错挂到 `inline_view_fns` 上；`inline_view_fns` 的循环空转且注释不实 | 已修：缩进恢复；文档归位；改为一轮展开 |
+| R1-P3-5..9 | P3 | 内联实参按出现次数重复；无逗号换行的对象条目不加引号；整数拼文本按字段名并集匹配会误伤；字符串局部量按全单元收集且不覆盖声明即初始化；后端绑定与记录同一性只有文本级断言 | **未关闭，记 D-1146-02**（影响面小，均不在 015 路径上触发） |
+| R1-B | 建议 | push 正例只断言「不含 view-escape」 | 已采纳：改为断言整包无错误。加强后立刻暴露用例视图行自带三条无关报错（此前被弱断言掩盖），已把视图换成无关写法 |
+
+**第二轮（聚焦复核修复差异）**：六项修复均判正确；`is_key` 的五种输入推演（注释行在前、单行、带前序属性、值位、嵌套花括号）无一误判；收窄后的规则经推演与探针确认覆盖 015 `SeedVocab`。新指出三处：`inline_view_fns` 注释的嵌套方向写反、`prepare_store_units` 两段文档顺序与 master 相反（均已修，auto-ui `7df76e5d`）；`Dyn` 列表在 `set`/`insert` 处的拷贝没有用例（记入 D-1146-02）。
+
+**回归（在 `43f312135` / `255d6869`+`7df76e5d` 上）**
+
+| 命令 | 结果 | 墙钟 |
+|---|---|---|
+| auto-lang `cargo t ace-source`（重新准备） | 1137 例：1135 过、2 败、1 跳过；2 败为基面既有红 | 17 s（准备 230 s 量级） |
+| auto-lang `cargo t ace-av`（重新准备） | `PASS`，`gate_passed=true`（1829 例口径，33 跳过） | 62 s（准备 123 s 量级） |
+| auto-lang `cargo test -p ace-core --test conformance` | 1021/1021 | 7 s |
+| auto-ui 受影响 lib 测试（选择集见 round 5，`--test-threads=1`） | 127 过、1 败（基面既有 plan606） | 46 s 含编译（测试体约 15 s） |
+
+**新增用例耗时**：auto-lang `plan1146_*` 2 条各约 0.05 s；auto-ui `plan1146*` 16 条 0.08–0.49 s。无超过 10 s 的新用例。选择集内最慢 5 条均为既有用例（`plan122_launcher_handlers_load_through_the_package_face` 4.79 s 等-auto-ui 并行时 `plan633 f5_embedded_fullstack_*` 四条互扰而红，复审判定为既有问题：它们走 `build_dynamic_component`（VM/Vue 车道），不经过本次改动的四个文件。
+
+**健康检查**：新增代码无编译警告、无调试输出、无遗留 TEMP/TODO 标记或临时文件；两工作树 clean。
+
+**范围核对**：差异中无与目的无关的代码。VM/Vue 车道（普通应用、路由应用）不经过这些改动；受影响的是 ACE 包面程序与纯 store 单元的 prep。
+
+**pending_closeout_gates**：auto-ui 固定组与真窗 e2e 未跑（本次未改其断言对象）；`cargo t all` 批量门按主检出规则另计。
+
+**evidence**：`plan-artifacts/plan-1146/`（`t17-*.log`、`t18-ace-*.log`、`t19-lib-serial.log`、`review/probe*.log`），随本计划收尾删除；要点已在上表。
+
+**acceptance_results**：AC-01 partial（十处适配各有正反例，输入参数槽规则无用例）；AC-02 fail（015 未回放）；AC-03 partial（独立复审 pass，规范已沉淀；计划整体未完）。`next`: merge（阶段落地，ff 合入两仓；计划保持 `executing`，⑩c 另起一轮）。
+
 
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 6 | task_ids: T-01 | outcome: partial（⑩a、⑩b 已过；015 现卡在 ⑩c，未取得回放收据）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-ui `37c9a0b4`；auto-lang `a8d49696a` / `274ae8993`（基面同 round 5）| next: work（⑩c）
 
