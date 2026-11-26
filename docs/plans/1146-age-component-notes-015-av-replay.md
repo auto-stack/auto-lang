@@ -71,7 +71,12 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | ⑨b 记录类型不同一 | `.notes = list_notes()`：各单元各带一份 `type Note`，与后端单元导出的 `Note` 同名异身（`expected list, found list`） | 已从 `back.api` 导入且副本与后端记录**逐字段同构**的单元改为导入后端的那一份、去掉副本 |
 | ⑩a owned 字段读进字符串局部 | 015 `NewNote` 的 `f = .active_folder`：`mir.use-after-move` | 既有 `clone_store_handler_field_reads` 增加这一形 |
 | ⑩b 视图片段里遍历 widget 的列表型输入 | `tag_input` 视图 `for t in .tags key: t { … }`：片段函数的输入参数 `__age_p_hidden_input_tags` 被 `let source = <参数>` move 走（`mir.use-after-move … (call argument)`） | resolve：输入参数槽与状态快照槽同样按只读拷贝（`is_age_readonly_slot`） |
-| ⑩c handler 里遍历 widget 的列表型输入（**未动**） | `tag_input` 同一 handler 内三次 `for tg in .tags`：`d_p9_tag_inputm9_tag_input___age_p_hidden_runtime_handler_3_0` 报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)` | 待定：handler 降低里输入参数槽的 move 点未定位 |
+| ⑩c handler 里读输入参数（**已定位并修复**） | 不是循环的问题。MIR 显示块 197/413 各有一条 `Move { dst: 17, src: 0 }`：`.base_tags = .tags` 把输入参数槽 move 进模型字段，同一路径上随后的 `ListLen src 0`（`for tg in .tags`）报已移动。**更正**：此前记为「handler 里遍历列表型输入」的 use-after-move，根因是赋值 | 解析器：赋值位置对只读槽（状态快照、widget 输入参数）的列表/owned 文本读取做快照拷贝，与 `let`、调用实参同规则 |
+| ⑪ 局部列表存入模型字段后再读 | `.last_tags = arr` 之后 `json.stringify({ tags: arr })` 再读 `arr`：`Move { dst: 22, src: 58 }` 后 `DynPack src 58` | **不在解析器放宽**——「局部列表存入模型字段是一次转移」是既有规则（PLAN-107 `p107_…disjoint_list_transfers` 明确要求重叠转移报 use-after-move；我先试过解析器拷贝，把这条用例弄红后撤回）。改由 prep 在存入前逐元素拷贝 |
+| ⑫ 进程内旧 VM 后端替身 | `GET /api/notes` 回 `200 [null × 6]`：旧 VM 的 JSON 序列化对记录列表元素落到兜底 `null`，前端解 `null.id` 触发 `DynTypeMismatch` | 不改旧引擎。按 110/111 先例改用应用真实生成的 Rust 后端（`auto service --server rust`，自主检出示例目录启动，首启编译 6m16s），前端 `--back-origin` 指向它 |
+| ⑬ `--back-origin` 到不了生成的绑定 | 015 的 HTTP 调用来自生成的后端绑定单元（`"auto:back:/api/…"`），不是源码里的 `"/api/…"` 字面量，`--back-origin` 的改写管不到 | 绑定单元也过宿主的地址改写；`--back-origin` 另把 `"auto:back:/api/` 换成 `<origin>/api/` |
+| ⑭ 带参数的 GET | `search_notes(query str)` 把 JSON 载荷接在 `?` 后面，真实后端回 `HTTP 400` | GET/DELETE 的非路径参数改拼查询串 `?名=值`（整数 `to_string()`）。**没有 URL 编码**：含空格/`&`/`#`/非 ASCII 的查询值不支持 |
+| — `auto service --server av` | `ace.service/source: av service compile: source.syntax: expected statement, found pub`——这条服务编译路径不接受 015 `api.at` 的 `pub` 项 | 未处理，记入缺口 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -105,6 +110,55 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 
 ## 复审记录
+
+2026-11-27 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 7 | task_ids: T-01/T-05 | outcome: pass（015 原样源在 `--project` 入口装载、渲染并回放六类 handler 链；本批待独立复审后合入）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits（基面：auto-lang master `4844f0fca`、auto-ui master `353b099f`）：auto-lang `41ad8fe79` + 规范 `6b52ea21e`；auto-ui `9ad2f0f4`、`d09d3c08` | next: review
+
+**方法**：不再靠文本探针猜。在 MIR 校验失败的报错路径上加临时环境变量开关，打印真实失败函数的全部槽与指令，按槽号筛出 `__age_p_hidden_input_tags` 的读写序列，move 点直接可见（临时开关已撤，未提交）。
+
+**015 回放收据（T-05）**
+
+- 入口：`target/debug/examples/ace_node_desktop_window.exe --project examples/ui/015-notes/src/front/app.at --back-origin http://127.0.0.1:8080 --evidence <json> --instances 1 --hold-ms <ms> --min-frames 1 [--script "<tick>:<action>:<inst>:<target>[:<text>]"]`。
+- 前端二进制：auto-ui 工作树 debug 构建，SHA256 `bccf44a09d7ee9088fbdd4272775523b95e963013f9dc63726895d335ea21b60`（含 auto-ui `d09d3c08`，链接 auto-lang `41ad8fe79`）。
+- 后端：应用自己的生成 Rust 服务——`auto service --server rust -d D:/autostack/auto-ui/examples/ui/015-notes`（`auto 0.1.0+plan-890-…`；首启 `Finished release … 6m 16s`；`AUTO_SERVICE_READY bound 127.0.0.1:8080`）。原源零改动。
+
+| 回放 | 脚本（tick:动作:实例:序号） | 前端证据 | 后端核对 |
+|---|---|---|---|
+| 基准（Init 链：`list_notes` → `SeedVocab` → `LoadDraft` → `ApplyFilter`） | 无，hold 12000 | **exit 0**，`frames_rendered=1`，`errors=[]`，118 个元素，31 个动作站点；文本含 6 条种子笔记标题与 `intro/ideas/home/work` 标签 | `GET /api/notes` 6 条 |
+| 筛选·文件夹 | `40:click:0:4`（Pinned） | exit 0，7 帧，`errors=[]`，`st_active_folder=pinned`，列表只剩置顶那条（86 元素） | — |
+| 筛选·标签 | `40:click:0:7`（intro） | exit 0，13 帧，`errors=[]`，`st_active_tag=intro`，列表 1 条（88 元素） | — |
+| 筛选·搜索 | `40:type:0:2:Welcome` | exit 0，9 帧，`errors=[]`，`st_search=Welcome`，列表 1 条（86 元素） | `GET /api/notes/search?query=Welcome` |
+| 选中 | `40:click:0:12` | exit 0，9 帧，`errors=[]`，`st_active_id=1`、`st_draft_title=Quick Ideas` | — |
+| 编辑＋落盘 | `40:click:0:13,80:type:0:19:ACE second,200:click:0:14` | exit 0，149 帧，`errors=[]`，`st_dirty=false`，当前笔记切到 id 3 | 笔记 2 标题 `Shopping List` → `ACE second`（`update_note` PUT） |
+| 置顶 | `40:click:0:12,80:click:0:21` | exit 0，31 帧，`errors=[]` | 笔记 1 `pinned: true → false`（`toggle_pin` PATCH）；此前直接 `curl -X PATCH` 亦 200 |
+| 新建 | `40:click:0:1` | exit 0，8 帧，`errors=[]`，`st_draft_id=6`（空标题） | 6 条 → 7 条，新增 id 6（`create_note` POST） |
+| 删除 | `40:click:0:24,140:click:0:25`（DeleteArmed → DeleteConfirmed） | exit 0，96 帧，`errors=[]`，`st_confirm_delete=false`，当前草稿回到 id 6 | 8 条 → 7 条，id 7 已删（`delete_note` DELETE）；单独跑 `40:click:0:24` 时 `st_confirm_delete=true` 且出现 `Cancel`/`DeleteConfirmed` 两个站点 |
+
+说明：动作序号随状态变化（键入、筛选后动作表会变），六类链是分多次回放逐项验证的；有两次我点错了序号（一次多建了一条笔记、一次点到了回车保存），上表只记核对通过的回放。后端数据改动只在后端进程内存里（主检出被跟踪的 `examples/ui/015-notes/data/notes.json` 前后 SHA256 相同），回放结束后已停掉 `auto.exe` 与 `app-015-notes-…-back.exe` 两个进程，8080 端口释放。
+
+**本批修复**
+
+| 处 | 提交 | 验证 |
+|---|---|---|
+| 赋值位置对只读槽的读取做快照拷贝 | auto-lang `41ad8fe79` | 新增 `plan1146_stored_list_reads`（AV）4 例：正例在关掉该行时失败，报的正是 015 那条 `read of moved slot __age_p_hidden_input_tags (list source)`；去掉「存入」的对照两边都过；视图两次遍历输入的那条在关掉输入参数槽规则时失败（**D-1146-01 的用例入口由此补上**）；「局部列表存入模型字段仍是转移」作为边界用例固定 |
+| 存入后仍要读的局部列表先拷贝 | auto-ui `9ad2f0f4` | 单测 `reused_list_store_tests` 2 例（正例；不再读/只在字符串注释里出现/右侧带成员访问时保持转移） |
+| GET/DELETE 参数走查询串 | auto-ui `d09d3c08` | 单测 `plan1146_a_parameterised_get_builds_a_query_string`；两条既有 plan111 断言按新行为更新 |
+| `--back-origin` 作用于生成的绑定 | auto-ui `d09d3c08` | 015 实跑（请求不再经 `[back-proxy]`） |
+
+**过程中自己引入并修掉的问题（如实记）**
+- 「存入状态槽一律拷贝」的解析器规则弄红了既有的 `p107_…disjoint_list_transfers`（它保护 PLAN-107 的重叠转移规则）。已撤回，改为 prep 改写，并加了边界用例。
+- 查询串的拼接一开始没限定 GET/DELETE，PUT/POST 也被拼上了（装载报 `Http.put_json has no overload for (i32, Str)`）；另外拼接顺序一度排在路径前面。均已修。
+- 前两条回归用例尝试都不会红（`WidgetProgram::prepare` 只在根控件带特定能力时才校验子控件 handler），已删除；改为从根初始化函数降低可达闭包后直接 `verify_mir`。
+
+**回归**
+- auto-lang `cargo t ace-source`（重新准备）：1137 例中 1135 过、2 败、1 跳过；2 败为基面既有红。`cargo t ace-av`（重新准备）：`PASS`。
+- auto-lang `cargo test -p ace-core --test conformance`：1021/1021。
+- auto-ui 受影响 lib 测试（比上一轮多含 plan110/111/113/117/118/980）串行：148 过、1 败（基面既有 plan606）。新增用例均在 0.5 s 内。
+- 未跑：auto-ui 固定组、真窗 e2e、`cargo t all`。
+
+**规范**：`docs/specs/ace-migration/m2-autoui.md` 的 PLAN-1146 节已改写为现状（含「保持不变的所有权规则」与已知缺口），auto-lang `6b52ea21e`。
+
+证据：`plan-artifacts/plan-1146/`（`015-*.json`/`.log`、`t22-mir-dump.log`、`t24-av-*.log`、`t25–t31-*.log`、`run015.py`）。
+
 
 2026-11-27 stage: merge | release_scope: **phase**（阶段一：十处适配）| plan_id: PLAN-1146 | plan_revision: r1 | outcome: pass（landed + canonical_verified；计划保持 `executing`，⑩c 另起一轮）| worktree_path: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web}（保留给后续轮；分支 `plan-1146-dev` 两仓均等于各自 master）
 
