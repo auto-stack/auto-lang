@@ -90,7 +90,7 @@ Windows x64 MSVC，AAC Auto 主体和仓内 Rust 测试/机器后端。实施使
 - [x] T-04 交付重放报告
   - owner_stage: work。前置 T-03。串行复跑现行 Gen1 矩阵，逐行记录适配进展、首个缺口与 owner，交 `PLAN-1143` 收据格式及划界。 对应 V-04。
   - ✅ 2026-11-26：`gen1_cl_matrix_replay` 现输出 `aac-cl-receipt/1`（`gen1-cl-receipt.json`）+ 逐行 JSONL；fail-closed 校验分母、重复行、闭集状态、PASS 源/预期/观测身份、缺口 owner。冻结修订 r6：617 行 = 599 required + 17 declared_skip + 1 no_pair，34 PASS / 78 FAIL / 487 named_gap / 0 adapter_error，receipt 校验通过。1143 收据格式与划界见 §9。
-- [ ] T-05 独立复审
+- [x] T-05 独立复审
   - owner_stage: review。前置 T-04。独立核对冻结变更、逐项证据、现行适用条件及漏项。复用身份不变的验证记录，按实际触面补必要回归并核规范增量。 对应 AC-03。
 - [x] T-06 落地与交接
   - owner_stage: merge。前置 T-05。核正式版本与受审身份，沉淀实测规范增量、记录债务进展、交接证据、归档并按守卫清理。 对应 AC-04。
