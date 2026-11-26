@@ -1603,7 +1603,7 @@ fn native_bridge_replaces_and_reclaims_the_canonical_global_object() {
     let corpus = include_str!(
         "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
-    let case = corpus.split_once("## Case: object-global\n").unwrap().1;
+    let case = corpus.split_once("## Case: 170-object-global\n").unwrap().1;
     let source = case
         .split_once("```auto\n")
         .unwrap()

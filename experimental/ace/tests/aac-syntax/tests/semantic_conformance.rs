@@ -536,7 +536,7 @@ fn verifies_the_autodown_cross_package_reexport() {
         "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
     let section = corpus
-        .split_once("## Case: dependency-reexport-alias")
+        .split_once("## Case: 040-dependency-reexport-alias")
         .unwrap()
         .1;
     let case = section.split_once("## Case:").unwrap().0;
@@ -571,7 +571,7 @@ fn reports_exact_global_layout_and_accesses_from_autodown_source() {
     let corpus = include_str!(
         "../../../../../crates/auto-lang/test/cases/language/11_modules/imports-globals.case.ad"
     );
-    let section = corpus.split_once("## Case: module-global-once").unwrap().1;
+    let section = corpus.split_once("## Case: 020-module-global-once").unwrap().1;
     let case = section.split_once("## Case:").unwrap().0;
     let sources: Vec<_> = case
         .split("```auto")
@@ -1730,7 +1730,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
     let document = include_str!(
         "../../../../../crates/auto-lang/test/cases/language/05_calls/binding-pipeline.case.ad"
     );
-    let section = document.split_once("## Case: untyped-old-form").unwrap().1;
+    let section = document.split_once("## Case: 030-untyped-old-form").unwrap().1;
     let source = section
         .split_once("```auto")
         .unwrap()

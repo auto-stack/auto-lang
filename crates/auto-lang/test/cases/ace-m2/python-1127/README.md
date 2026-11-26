@@ -1,7 +1,7 @@
 # Python slicing native reference
 
 The Auto sources, expected streams and error observations are authored in
-[python-slicing.case.ad](../../language/script/python-slicing.case.ad). The
+[python-slicing.case.ad](../../language/20_script/python-slicing.case.ad). The
 same source runs through the ordinary AV and A2PY checks. This handwritten
 reference uses Python subscription directly and reads no compiler output.
 

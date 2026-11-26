@@ -1,7 +1,7 @@
 # PLAN-1126 — ACE Python 库同源验收（NumPy ＋ 标准库 `json`，AV ＋ A2PY）
 
 唯一的 Auto 作者源是
-[`language/script/python-libraries.case.ad`](../../language/script/python-libraries.case.ad)，
+[`language/20_script/python-libraries.case.ad`](../../language/20_script/python-libraries.case.ad)，
 由 `language.suite.ad` 引用。每个 Case 只有一份 `### Auto`，两条真实执行检查共用它和同一份冻结 oracle：
 
 - **AV**：普通源码入口 `ac-av/language-source-run-v1`（进程内 CPython，967 py provider）；

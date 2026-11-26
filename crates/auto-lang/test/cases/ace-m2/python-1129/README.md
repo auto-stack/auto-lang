@@ -1,7 +1,7 @@
 # PLAN-1129 — runtime float arguments reference
 
 `float_args_ref.py` is the independent native-Python reference for
-[python-float-args.case.ad](../../language/script/python-float-args.case.ad).
+[python-float-args.case.ad](../../language/20_script/python-float-args.case.ad).
 It reads no compiler output.
 
 Run one case with the declared interpreter:

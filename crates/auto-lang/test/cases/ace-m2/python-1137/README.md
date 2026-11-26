@@ -1,6 +1,6 @@
 # PLAN-1137 — Python 反向算术的确定性分派夹具与独立参考
 
-本目录服务于 [python-reflected-arithmetic.case.ad](../../language/script/python-reflected-arithmetic.case.ad)。
+本目录服务于 [python-reflected-arithmetic.case.ad](../../language/20_script/python-reflected-arithmetic.case.ad)。
 
 ## `pyops_1137.py` — 确定性分派模块
 
