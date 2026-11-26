@@ -114,6 +114,7 @@ T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确
 `、格式串与嵌套调用→`A
 B
 `，均为真实 PE 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
+  - **数组字面量的施工分析（供后续批次直接接手）**：`[e1, e2, ...]` 的定型已就绪（`array_type`/`array-lit` 系列在 `typecheck.at` 有分支），缺的是 HIR/MIR 构造面。MIR 只有 `ListNew` + `ListPush` 两条指令，且 `list_push` 的 HIR 声明车道必须是 `unit`（`verify_list_update`）——所以「把推送链当作数组值」不可行（initialize 需要一个 list 车道的值）。可行路径是在**语句层**展开：`let xs = [..]` 生成 1 条 `initialize(xs, list_new)` + 每个元素 1 条 `eval(push(xs, ei))`，其中推送表达式的 list 操作数用该 local 的 `read_op`（需确认列表 local 的 read 在 `lower_base` 折到 local 槽而不是 emit COPY）；每个推送需要一个**合成表达式 id**（现有 `expr_pos_fill = rows*9+2` 与 `[7rows,8rows)`/`[8rows,9rows)` 已占用，建议启用 `[10rows,12rows)` 并把 fill 提到 `12rows+2`，同时更新 `source_origin`/`source_row` 的回落）。其余出现位置（实参、返回值、嵌套字面量）需要同样的语句层展开或另行设计，不能只覆盖 `let`。
 - [ ] T-05 补所有权、结果与数值
   - owner_stage: work。前置 T-01，按 T-04 已用的值形状联测。补 reborrow、移动、`?T`/`!T`、有符号和浮点语义。V-03。
 - [ ] T-06 补闭包与泛型分派
