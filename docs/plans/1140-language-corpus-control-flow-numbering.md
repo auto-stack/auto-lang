@@ -181,11 +181,14 @@ T-01 阻塞。`git worktree add -b plan-1140-dev D:/autostack/.wt/lang-1140/auto
 - F-1140-R2-06 处理：主检出 `.retention/policy.json`（gitignored 本地登记表）已加入 `D:/autostack/plan-artifacts/plan-1140/`（owner/用途/in-flight/可删除缓存），merge 收尾按 2026-10-31 裁定整目录删除并更新状态。
 - 复验：`auto-case lint` 37 文件/617 Case exit 0；`cargo check --tests -p ace-av -p ace-a2x-rust -p ace-a2x-python` exit 0（2.69s）。语料字节未变（本轮只改文档/注释），AV/A2R/AAC 既有证据继续有效，按 review 建议定向复审无需重跑全量。
 - 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 3969361d5 | next: review（定向复审）。
+2026-11-26 · `stage: work | plan_revision: r1 | outcome: pass（F-1140-R2-07 关闭） | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | code_commit: 22ce814b3 | task_ids: T-04 | evidence: 5 行散文改用完整 `NNN-slug`（`python-1126/README.md:27-28`、`numpy_shape_error_ref.py:1`、`json_decode_error_ref.py:1`、`python-1136/right_ref.py:1`）；`git grep` 三类旧简称只剩稳定 Case ID `py.libraries.1126.*`；`auto-case lint` 37/617 exit 0 | blockers: 无 | next_responsible_role: review`。
+- 2026-11-26 · stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 3 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 22ce814b3 | next: review（F-07 后定向复审）。
 ## 10. 待澄清事项
 
 全量分类的主断言归属在 T-04 编排时核定。试点通过后执行全量推广。
 - 2026-11-26 · `stage: work | plan_id: PLAN-1140 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1140/auto-lang | branch: plan-1140-dev | base_commit: 45d427e0d | code_commit: 6dc0abe41 | dependency_revisions: PLAN-1078/1096/1139 archived | task_ids: T-01,T-02,T-03,T-04 | evidence: 见上四条 work 记录与 SD-01 | blockers: 无 | next_responsible_role: review`。
 - 2026-11-26 · `stage: goal | plan_id: PLAN-1140 | plan_revision: r1 | round: 1 | from: drafting | to: review | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1140/auto-lang | commit: 6dc0abe41 | next: review`。
+
 
 
 
