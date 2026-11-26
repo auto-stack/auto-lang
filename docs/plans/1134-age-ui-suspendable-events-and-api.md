@@ -1009,4 +1009,11 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 4. `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields`——`dyn-take operand holds f32 (admission violation)`：疑由"记录同享"新跳过的判定或 `Float` 归一化改变了 chart 记录字段的类型归属。
 5. `plan980_package_sfc::p107_package_sfc_scopes_chart_css_and_binds_class_branches`——基线既有红（`expected fn, found widget`，round 11 已记）。
 
-**结论**：折中把两仓都推进到"能编、本计划的套件全绿"，但 auto-ui 还有 4 条 master 套件的红未定性（1 条是契约更新、3 条疑为合并引入）。按仓库纪律**未合入 master**——带红合入会破别的计划的闸门。下一步是逐条定性这 4 条（先 2/3，疑同一路径），然后才能 T-06 收尾。
+**第二轮定性（同日续）**：
+
+- **#1 已按新契约改写并转绿**（auto-ui `6cf1b7a8`）：`checked_package_http_completion_belongs_to_the_current_mount` 原先钉"在途点击被延到完成之后"，owner 下点击先发布且看到完成前状态（`chosen=waiting`）、每发布一帧 revision 前进一位——测试已按此改写，`1/1` 过。
+- **#2/#3 定性为 master 侧**（结构证据）：`buttons()` 只在 `checked_views == false` 时由 `project_view_shape` 填充；而 `checked_views = compiled.first_widget_ref().is_some() || has_entry_view`、`has_entry_view = compiled.symbol_of_in(entry, widget_view_fn_name_at(entry_node, 0)).is_some()`、`has_checked_view()` 三者**在两仓逐字相同**（`git show master:…ace_package_bridge.rs` 对照）。这两条用例的源是 `widget …`，因此 `buttons()` 在 master 上同样为空；差异只能落在 auto-lang 的 `symbol_of_in`/`first_widget_ref`（描述面）——**需要一次 master 构建对照才能钉死**，当前磁盘（28 GB）不足以再建一棵树。
+- **#4 已定位到具体门**：`p107_chart_builder_uses_types_of_selected_bound_record_fields` 报 `dyn-take operand holds f32`；本计划把四处提升门从 master 的 `legacy_age_widget_at` 换成 `numeric_promotion_at`（`resolve.rs:1213` 定义、`12316/14272/23232/24241` 使用，`numeric_promote_spans = numeric_promote.or(legacy_widgets)`）。当包面传入 `Some(空)` 时提升面为空，`int↔float` 不再按 master 的 widget 跨度生效——这就是 f32/i32 失配的来源。**待办**：把该派生改成"`numeric_promote` 为空时回退 `legacy_widgets`"（按元素而非整体判空），或让包面只在确实含 legacy widget 时传 `Some`。
+- **当前计数**：合并树跑 `plan1134_*` + `plan114_widget_packages` + `plan980_package_sfc` = **113/117**，红 4：#2、#3、#4 与 `plan980` 的基线既有红。
+
+**结论**：折中把两仓都推进到"能编、本计划的套件全绿"，但 auto-ui 还有 3 条未定性的红（2 条 master 侧结构证据、1 条已定位到提升门）。按仓库纪律**未合入 master**——带红合入会破别的计划的闸门。下一步是逐条定性这 4 条（先 2/3，疑同一路径），然后才能 T-06 收尾。
