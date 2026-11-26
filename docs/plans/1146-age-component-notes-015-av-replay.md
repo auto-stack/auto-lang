@@ -64,7 +64,8 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 | — Store 声明预筛误判（T-01 新发现） | auto-lang `experimental/ace/crates/core/src/source/packages.rs` 的 `declares_age_store` | 只把行首 `store` 当声明；注释里的「store」不再触发 Store 投影 |
 | ④ 用户声明的 `view fn`（T-01 新发现） | `sidebar.at` 的 `view fn NoteRow(note: Note, active: bool)`；AGE 语法与核心均无此声明。全部示例里只有 015 在真正使用 | 包面 prep 在调用点内联：形参换成实参表达式，未覆盖的名字（调用方循环变量）原样保留 |
 | ⑤ 兄弟单元声明的组件包未装配（T-01 新发现） | `ace_node_desktop.rs` `load_front_package` 只从入口单元收集 `use { package: }`；`editor.at` 的 `tag_input` 不进包单元 | 逐个应用单元收集并装配 |
-| ⑥ 组件包自身文法（T-01 新发现，**未动**） | `packages/tag-input/tag_input.at` 的 `widget TagInput (tags: List = [], …)`：带默认值的 props、`"changed"(str)` 带引号消息名。该包为 VM 面所写，受检 AGE 包面报 `source.syntax: module tag_input::tag_input: expected fn, found widget` | 待裁定：属把现成组件包搬上受检面的新集成 |
+| ⑥ 组件包 handler 的带载荷子事件派发（T-01 新发现，**未动**） | `packages/tag-input/tag_input.at` 里发 `."changed"(json.stringify({ … }))` 的四个 handler（Commit/Pick/Remove/BackspaceDelete）：带引号的子事件派发，载荷是多行 `json.stringify` 记录字面量。报 `source.syntax: module tag_input::tag_input: expected fn, found widget` | 待裁定：属把现成组件包搬上受检面的新集成 |
+| ⑦ 内联片段里的下标元素字段读（④ 之后出现，**未动**） | `source.view-escape: app::app:2:1: a whole owned element is a view, not a value`：NoteRow 内联后 `note.title` 成为 `(.store.notes[k]).title`，包面要求经字段投影读 | 待定 |
 | ③ 回放车道 handler 调用 | `age_component.rs` 场景重放车道的 `channel_calls` 分支 | 同组件内无参/带参 handler 调用按 105 的 store 内联同法展开；指向宿主通知（外部通道）的调用保持具名拒；零效果部分重放仍禁止 |
 
 ## 测试设计
@@ -111,9 +112,13 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 
 **015 回放（`--project`，工作树二进制）**：④ ⑤ 之后退出 4，首个阻断 = 表中⑥：`source.syntax: module tag_input::tag_input: expected fn, found widget @Span { start: 1359, end: 1365 }`。`--source` 组件面在 round 2 之后未再重跑（墙①未动）。
 
-**停在这里的理由**：⑥ 不在 015 的源里，而在 `packages/tag-input`（PLAN-097 交付、为 VM 面所写）自己的 widget 头部。把它搬上受检 AGE 包面是一项新的集成，影响面超出本计划；继续往下还可能遇到包内的下一条。是否并入本计划、另立计划、或把 015 的 AV 行改按其他口径验收，需要你定。
+**⑥ 的定位（round 3 续，更正）**：上文「widget 头部（带默认值的 props、带引号消息名）不受检」是误判——头部写法与已在受检面跑通的 CommandPalette/FileDialog/TreeView 相同。在工作树里对 `tag_input.at` 做删除二分（文件已逐字节恢复）：删掉整个 `on` 块后该报错消失；只保留单个 handler 时，发 `."changed"(json.stringify({ … }))` 的四个（Commit/Pick/Remove/BackspaceDelete）仍报，其余四个（Tick/Edit/Move/Dismiss）不报。二分输出里逐行删除的结果受括号配平干扰，只取「按 handler 整体」这一层结论。
 
-证据：`plan-artifacts/plan-1146/`（t04-viewfn-lib.log、t05-lib-affected.log、t03-ace-source.log、015-project-{3,4}.log）。
+**⑦**：⑥ 不报的那些组合下，首个阻断变成 `source.view-escape`（表中⑦），来自 ④ 内联后的 `(.store.notes[k]).title`。
+
+**停在这里的理由**：⑥ 不在 015 的源里，而在 `packages/tag-input`（PLAN-097 交付、为 VM 面所写）的 handler 里；⑦ 说明 ④ 之后 015 自身还有下一条。继续做等于把现成组件包和 015 的列表读法逐条搬上受检面，影响面超出本计划。是否并入本计划、另立计划、或把 015 的 AV 行改按其他口径验收，需要你定。
+
+证据：`plan-artifacts/plan-1146/`（t04-viewfn-lib.log、t05-lib-affected.log、t03-ace-source.log、015-project-{3,4}.log、`bisect/report-sections.txt`、`bisect/report-per-arm.txt`）。
 
 2026-11-26 stage: work | plan_id: PLAN-1146 | plan_revision: r1 | round: 2 | task_ids: T-01/T-03 | outcome: partial（两处修复已在工作树分支提交；015 仍不可装载，新增第四道墙待裁定）| worktree: D:/autostack/.wt/lang-1146/{auto-lang,auto-ui,auto-down,auto-web} | commits: auto-lang `7c1b8f973`（基面 `19de9ab7b`）/ auto-ui `ba8af2dc`（基面 `1e004fc3`）| next: user
 
@@ -141,7 +146,7 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 ## 待澄清事项
 
 - 墙②的仓归属已由用户裁定（2026-11-26）：本计划在 auto-ui 侧做最小改动。T-01 更正：墙②是 PATCH 方法与 `[]str` 请求体参数，不是 `?T` 返回签名。
-- **待裁定**：第六道墙（`packages/tag-input` 的 widget 头部不受检 AGE 包面文法）怎么承接——并入本计划、另立计划、或 015 改按其他口径验收。
+- **待裁定**：第六道墙（`packages/tag-input` 里 `."changed"(json.stringify({ … }))` 形式的带载荷子事件派发不受检 AGE 包面文法）及其后的第七道墙怎么承接——并入本计划、另立计划、或 015 改按其他口径验收。
 - 墙③的边界：`store.<Msg>(args)` 已由 105 内联；`.Init` 里这类调用是否同一机制可直接覆盖，T-01 核实后再定是否需要新语义。
 
 
