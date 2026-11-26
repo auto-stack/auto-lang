@@ -115,8 +115,14 @@ T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确
 B
 "`，均为真实 PE stdout 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
   - **数组字面量的施工分析（供后续批次直接接手）**：`[e1, e2, ...]` 的定型已就绪（`array_type`/`array-lit` 系列在 `typecheck.at` 有分支），缺的是 HIR/MIR 构造面。MIR 只有 `ListNew` + `ListPush` 两条指令，且 `list_push` 的 HIR 声明车道必须是 `unit`（`verify_list_update`）——所以「把推送链当作数组值」不可行（initialize 需要一个 list 车道的值）。可行路径是在**语句层**展开：`let xs = [..]` 生成 1 条 `initialize(xs, list_new)` + 每个元素 1 条 `eval(push(xs, ei))`，其中推送表达式的 list 操作数用该 local 的 `read_op`（需确认列表 local 的 read 在 `lower_base` 折到 local 槽而不是 emit COPY）；每个推送需要一个**合成表达式 id**（现有 `expr_pos_fill = rows*9+2` 与 `[7rows,8rows)`/`[8rows,9rows)` 已占用，建议启用 `[10rows,12rows)` 并把 fill 提到 `12rows+2`，同时更新 `source_origin`/`source_row` 的回落）。其余出现位置（实参、返回值、嵌套字面量）需要同样的语句层展开或另行设计，不能只覆盖 `let`。
-- [ ] T-05 补所有权、结果与数值
+- [~] T-05 补所有权、结果与数值
   - owner_stage: work。前置 T-01，按 T-04 已用的值形状联测。补 reborrow、移动、`?T`/`!T`、有符号和浮点语义。V-03。
+  - ◐ 2026-11-26（`a2b0f825a`）：本轮落地三处并以真实 PE 复核。
+    - **一行式 option 分支**：`is x { Some(v) -> { .. }; None -> { .. } }` 的分支分隔符是语法里的 `semi` token，`lower_option_match` 原先把它当作未知兄弟节点而整条 `hir.unsupported`。放行后实测：参数、`?int` 注解 `let`、局部 `let = Some(..)` 与换行式四种形态全部 exit 5。
+    - **`x.view` 显式共享借用**：定型保留接收者车道（owned text 收窄为 view 车道）；HIR 对非文本车道沿用接收者自身的表达式（借用无运行期步骤）。实测 `let v = x.view; return v`→42、同一值两次借用 `v1 + v2`→84（重复共享借用合法）。
+    - **`x.mut` 显式可变借用**：定型保留车道，HIR 同样沿用接收者表达式（排他性留给资源通道）。语料 `mut-*` 由 `type.member` 前进到下一缺口（`mut` 形参体内的字段写）。
+    - **实测效果**：CL 矩阵计数不变（36 PASS / 78 FAIL / 485 named_gap / 0 adapter_error），但**借用族 20 行前进**（`legacy.14_borrow.001/002/005/006/007/008/009/010/012–015/017/018`、`av.parity.1086.{mut-reborrow,mut-resource,borrow-block,borrow-loop,return-local-view,mut-alias-rejected}`），**PASS 零回归**；`aac1050_mir` 串行仍 66/66。
+  - **本轮暴露的三个下一层缺口（均具名）**：(1) 借用族的新前沿是 `type.global`——脚本顶层 `let`（全局）作为初始化/使用一律 `type.global`（最小复现 `let x = 42` + `let v = x` + `v`），并非 `view` 特有；(2) `.view` 落在 owned text 上仍 `mir.type`（借用车道与接收槽车道不一致，需在 MIR 侧显式建视图槽）；(3) `print(bool)` 仍无文本转换（D-1142-03），`1122.*` 的多行 `print(a > b)` 因此停在 `type.argument`。`!T`（Result）的构造侧（`Ok(..)`/`Err(..)` 的 HIR 打包与 `is` 结果分支）本轮只完成定性：`err-ty` 定型已是 `Result<T,Str>`，但 HIR 缺结果标记行/打包 op，构成下一批工作。
 - [ ] T-06 补闭包与泛型分派
   - owner_stage: work。前置 T-01。落捕获、间接调用、模板形参、实例化与约束反控。V-04。
 - [ ] T-07 补编译期边界及组合

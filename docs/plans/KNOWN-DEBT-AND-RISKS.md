@@ -5430,3 +5430,17 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **边界**：「无收据」不等于「不能跑」——本轮装载级回放 index 仍红（`source.age.structure: expected spacer at the declared bare-tag slot @719`），button、form 两页装载退出 0、errors 为空，但未做交互 oracle。104 的 U02 行里 005/010 输入格与 006/008/009 的 `print` 格按 2026-11-19 用户裁定 B 归 A2Vue，属已裁定边界，不在本债内。
 - **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出；该后继计划待建——auto-ui 的 `.next-id`=126 而磁盘已有未跟踪的 127–130，待该批落定后取号。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
+
+## D-1142-06 — 脚本顶层 `let`/`var`（全局）在初始化与使用时一律 `type.global`（OPEN，2026-11-26 PLAN-1142 work）
+
+- **现象**：最小复现 `let x = 42` + `let v = x` + `v`（entry-mode program 的顶层语句）以 `ERROR type.global` 拒绝；`var a = 1` + `a + 2` 以 `hir.unsupported` 拒绝。`collect_global_facts`（`aac/semantics/initializers.at`）要求每个全局使用行的车道等于其声明车道，而脚本顶层语句的标识符行在定型阶段没有拿到车道。
+- **影响**：语料 `legacy.03_variables.*`、`legacy.14_borrow.*`（借用族在 `view` 放行后的新前沿）、`av.parity.1083.script-tail-is-value`、`legacy.14_borrow.004/011/016`（move）等十余行停在 `type.global`；这是脚本/程序两种入口形状的共同缺口，不是单一语法所致。
+- **owner**：PLAN-1142 T-04/T-05（脚本入口与全局初始化）。
+- **关闭条件**：脚本顶层 `let`/`var` 的声明与使用车道一致并有真实 PE 正例；`collect_global_facts` 的车道比较有负控（类型不符仍拒绝）。
+
+## D-1142-07 — `.view` 落在 owned text 上产生 `mir.type`（OPEN，2026-11-26 PLAN-1142 work）
+
+- **现象**：`let s = "hello"; let v = s.view; return v.len()` 在 MIR 阶段报 `mir.type`：共享借用返回 `StrView` 车道，而相关槽仍是 `Str` 车道，缺少显式视图槽。
+- **与实现的关系**：PLAN-1142 T-05 本轮只放行了非文本车道的 `.view`（借用即接收者表达式）；文本借用需要 MIR 侧真正建立 VIEW 槽并在作用域结束释放。
+- **owner**：PLAN-1142 T-05（借用与文本视图）。
+- **关闭条件**：owned text 的 `.view` 产出可用 `StrView` 绑定（`len`/切片/比较可读），并有借用结束后仍可使用源值的正例与越界使用的反控。
