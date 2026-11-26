@@ -7,7 +7,7 @@ created_at: 2026-11-24
 updated_at: 2026-11-26
 
 plan_revision: 6
-supersedes_spec_components: [docs/specs/ace-migration/component-event-sessions.md, docs/specs/stdlib/design/api-transport-contract.md, docs/specs/ace-migration/m2-age.md]
+supersedes_spec_components: [docs/specs/ace-migration/component-event-sessions.md, docs/specs/stdlib/design/api-transport-contract.md, docs/specs/ace-migration/m2-age.md, auto-ui/docs/specs/runtime/ace-package-widgets.md]
 new_spec_components: []
 touched_goals: [GOAL-002, GOAL-007]
 
@@ -159,7 +159,10 @@ T-01 只读取证，不改实现。
 - 正式入口保持 §4 的 `AUTO_UI_ENGINE=ace` 链。
 - **merged**：生成客户端把类型化请求非阻塞投递给进程内服务 owner。服务在独立于 UI 线程与事件 owner 的线程上执行，经与 split 相同的 `route_request` 路径施加参数校验与授权，零 TCP。
 - **split**：启动器起后端并等待就绪（同 `start_vm_server` 的做法），生成客户端以绝对 `http://` 地址发真实请求。
-- 拓扑由启动器显式选择并打印。判据是观察而非开关名：merged 记服务执行线程 id ≠ UI 线程 id 且代理零请求；split 由代理记录真实请求。
+- 拓扑由启动器显式选择并打印。判据是观察而非开关名（r6 修订，见下）：
+  - **merged**：`TopologyWitness.merged_isolated_from_ui_thread()`——服务执行线程 id 取自 back-proxy 会话线程（`back_proxy::last_service_thread_id`），与发起调用的 UI 事件线程 id **不同**；且 `loopback_requests == 0`（该计数只在真走回环 TCP 时增长）。
+  - **split**：`loopback_requests > 0`——真实回环请求。
+  - **勘误**：r2 原写"merged 代理零请求"不成立且不可判——merged 的进程内 `native_json` 同样经 `route_request` → `handle_request`，也打同一条 `[back-proxy:…] REQ` 日志。日志行数因此**不能**区分拓扑；区分靠 `in_process_requests` / `loopback_requests` 两个执行边界计数。
 
 ### record/Future 桥（T-03 实现）
 
@@ -546,6 +549,41 @@ D-1134-2 裁定 C（r4）：只关语言侧两道门，**不改 025 源**。切�
 - **未做（具名）**：① 长解释器计算切片让出（V-03 切片断言）；② 按键合并（同键在途读取代旧者）；③ 浏览器受检客户端 Chrome 实跑；④ 结构化请求/结果（记录形参端点）；⑤ T-04 的 20 次真窗采样（需机器空闲）。
 
 `stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 12 | from: work | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: fcfbf404b / 9d2e05cb | next: T-04`
+
+### 2026-11-26 T-05 独立复审（fresh 子代理，同工作树）
+
+`stage: review | review_scope: PLAN-1134 全量（AC-01..06、SD-01..05、健康面）| plan_revision: 6 | outcome: needs_work | next: work`
+
+复审为独立上下文：逐条读两仓 19 个 plan-1134 提交的 diff，自跑全部门禁用例（ace-core 9/9、ace-av 6/6、grammar_scope 4/4、UI lib 7/7、UI 集成 7/7 + 13/13、launcher 3/3），并核对计划文本与实测证据。
+
+**结论：不能标 `reviewed`。** AC-04 为 **none**；AC-01/02/03 均为 **partial**。
+
+| AC | 判定 | 缺口 |
+|---|---|---|
+| AC-01 | partial | `.await` 面与"等待期独立事件提交"成立；**"空闲宿主在完成时被唤醒"未实现**——完成是每拍 `step()` 轮询（`ace_node_desktop.rs:3153`），无唤醒原语 |
+| AC-02 | partial | 同一 `~T` 客户端类型、split 真实回环、结构化请求均成立；**merged 判据原不可测**（"代理零请求"与 merged 实际日志矛盾）；"同一调用只执行一次"无执行计数断言 |
+| AC-03 | partial | 台账/冲突/stale/过载/切片让出成立；**`cancelled`/`closed`/`timeout` 终态、按键合并、按最新意图重发均缺失** |
+| AC-04 | **none** | 只有拓扑与存活；20 次输入到绘制采样、`WM_NULL` 探测、真实进程 kill 拒绝/放行、关窗重放、A2Vue/Chrome 实跑、旧 VM 对照全部未做 |
+| AC-05 | — | 本次即为该步 |
+| AC-06 | 未开始 | T-06 未执行 |
+
+复审同时指出：① `EventTerminal` 缺三种终态；② merged 拓扑判据自相矛盾（merged 也打同一条 REQ 日志）；③ `supersedes_spec_components` 漏 auto-ui 的 SD-03 路径；④ split 运行时仍打印"vm+vm merged mode"横幅；⑤ `fd586f93`（rust-lld 构建配置）为计划外提交；⑥ 计划 §0 的 r6 摘要把切片读成"均已交付"，与 §5 的六处契约缺口不符。
+
+**本轮据复审已修**（auto-ui `35808818`）：
+- 补 `EventTerminal::{Timeout, Cancelled, Closed}`：超时按传输终态单列（`is_timeout_failure`）；`unmount` 把该实例**在途**事件结算为 `closed`（§5 回收）；新增 `cancel_events()` 以 `cancelled` 结束并零发布。新增 2 例台账测试。
+- 拓扑判据改为**可测形态**：`TopologyWitness`（`scoped_requests`/`in_process_requests`/`loopback_requests`/`caller_thread`/`service_thread`）+ `back_proxy::last_service_thread_id()` 在会话线程记录真实 id；新增 `p1134_merged_runs_on_a_session_thread_not_the_caller`（merged：线程不同 + 零回环，实测通过）。
+- 修 D9：ACE 面不再打印与拓扑矛盾的 "vm+vm merged mode" 横幅。
+- 修 D12：frontmatter 补 `auto-ui/docs/specs/runtime/ace-package-widgets.md`。
+- 修 §5 拓扑判据原文（保留勘误说明，不删旧判据的历史）。
+
+**仍未闭合（转 T-05 未通过项，须下一轮 work）**：
+1. AC-04 全量（20 采样/模式、P95 ≤250 ms、`WM_NULL`、kill 拒绝与放行、关窗重放、A2Vue Chrome、旧 VM 对照）。
+2. 按键合并（同键在途读取代旧者）、写按键串行、`stale` 后按最新意图重发一次。
+3. 空闲宿主被完成唤醒（事件驱动而非每拍轮询）。
+4. AC-02 的"同一调用只执行一次"需服务端执行计数断言。
+5. `fd586f93` 需在 merge 时显式登记或拆出。
+
+`stage: goal | plan_id: PLAN-1134 | plan_revision: r6 | round: 13 | from: work | to: review | status: executing | outcome: needs_work | worktree: D:/autostack/.wt/lang-1134/{auto-lang,auto-ui} | commit: 16b951757 / 35808818 | next: work（AC-04 与事件契约余项）`
 
 ## 10. 待澄清事项
 
