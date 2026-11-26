@@ -104,16 +104,16 @@ T-10 的历史 dense 输入为 59,546 B、8,505 行，曾在 HIR 验证阶段确
   - ✅ 2026-11-26：**原件身份缺口具名保留**——1054 材料区按 merge 全删裁定已删除，V-G1b 原 59,546 B / 8,505 行样本及其生成器均不可恢复，无法逐字节复原。按本计划 §5 交付**独立同形样本** `plan-artifacts/plan-1142/samples/dense-1x.at`（59,546 B / 8,505 行 / CRLF，生成器 `tools/gen_dense.py`，SHA-256 `eae25b44…`），其**形状差异**为「单函数 8,500 条赋值语句」，与历史样本（成本落在 2^25 工作预算内）不同：本样本当前需 5–10×10^9 工作单位与 >4M 语义步，故不能以「同预算」声称等价。2x/4x 样本为同形状 17,005 / 34,005 行（119,052 / 238,052 B）。首次故障链与阶段计数见 T-03 记录。
 - [~] T-03 复验并收口 HIR 规模债务
   - owner_stage: work。前置 T-02。量化现有 views，定位残差并按需要修复。核原样 dense、全树 S 单包与 1050 MIR 回归。V-02。
-  - ◐ 2026-11-26（`d2a5fb862`）：实测三堵墙并修掉前两堵。(1) **编译侧自记账预算**：`gen1-worker` 固定 `A2X_RT_BUDGET=1<<25`、语义步数取驱动默认 `1<<20`，59,546 B 样本分别在 0.2 s 与 22 s 以 `trap:Budget` / `ERROR resource.semantic` 拒绝——按「与准入规模线性」的具名公式改为 `max(1<<25, bytes*1<<17)` 与 `max(1e6, bytes*512)`（实测需求 ~1,024–2,048 步/行）；日间 15 s 单例墙钟上限保持默认，测量入口可用 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽（默认不变）。(2) **ABC 产出**：修正后 dense-1x 在 18–23 s 产出 **1,020,070 B** ABC（历史原样本记 1,062,700 B），`write_stage_report` 报 `MIR aac.base-mir/1`。(3) **残余两墙（具名，未闭）**：`aac1053-bridge` 的 `BUILD_BUDGET=5s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s 处终止，cleanup completed）；2x（119 KB / 17,005 行）在自举前端 `resource.source` 准入即拒（`semantic_driver.at` 单页 60,000 上限与 64 MiB 总量外的分页准入），未进入语义阶段。1050 MIR 与全树 S 单包回归随固定组并集（T-10）执行。
+  - ◐ 2026-11-26（`d2a5fb862`）：实测三堵墙并修掉前两堵。(1) **编译侧自记账预算**：`gen1-worker` 固定 `A2X_RT_BUDGET=1<<25`、语义步数取驱动默认 `1<<20`，59,546 B 样本分别在 0.2 s 与 22 s 以 `trap:Budget` / `ERROR resource.semantic` 拒绝——按「与准入规模线性」的具名公式改为 `max(1<<25, bytes*1<<17)` 与 `max(1e6, bytes*512)`（实测需求 ~1,024–2,048 步/行）；日间 15 s 单例墙钟上限保持默认，测量入口可用 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽（默认不变）。(2) **ABC 产出**：修正后 dense-1x 在 18–23 s 产出 **1,020,070 B** ABC（历史原样本记 1,062,700 B），`write_stage_report` 报 `MIR aac.base-mir/1`。(3) **残余两墙（具名，未闭）**：`aac1053-bridge` 的 `BUILD_BUDGET=5s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s 处终止，cleanup completed）；2x（119 KB / 17,005 行）在自举前端 `resource.source` 准入即拒（`semantic_driver.at` 单页 60,000 上限与 64 MiB 总量外的分页准入），未进入语义阶段。1050 MIR 回归已在本轮串行车道跑通（66/66，见下）；全树 S 单包（`gen-next`）结果见下条。
 - [~] T-04 补值形状与控制流
   - owner_stage: work。前置 T-01。处理 pipe、数组/切片/下标、match 与全局初始化，核真实执行与边界。V-03。
-  - ◐ 2026-11-26（`78462696b`）：**控制台 `print` 端到端落地**（本批最大单一缺口，71 行）。绑定按内建引用解析（无声明行、无宿主符号表项）；定型对 int / char / 文本 / f32 / f64 单实参返回 unit，其余形态（bool、命名实参、双实参）具名拒绝；HIR 每个调用一条 unit 值表达式并按丢弃效果语句处理；MIR 展开为 text-display / char→文本 / 拼接 + 已声明的 `io_stdout`、`io_write_some` 平台调用（追加恰好一个 LF，与 AV console/1 合同一致），不新增线格式指令；av-core 把标准输出流能力列为已知系统原语（运行期授权仍在执行侧）；原生 hosted collections 车道把带文本的宿主实参整编为 TEXT 节点字节指针 + 字节长度，并对整个 hosted 程序放行 closures 家族单元（含自身无宿主导入的单元，预准入同步）。实测：`print("hi")`→`hi
-`、`print(42)`→`42
-`、`print('A')`→`A
-`、`print(xs.len())`→`2
-`、格式串与嵌套调用→`A
+  - ◐ 2026-11-26（`78462696b`）：**控制台 `print` 端到端落地**（本批最大单一缺口，71 行）。绑定按内建引用解析（无声明行、无宿主符号表项）；定型对 int / char / 文本 / f32 / f64 单实参返回 unit，其余形态（bool、命名实参、双实参）具名拒绝；HIR 每个调用一条 unit 值表达式并按丢弃效果语句处理；MIR 展开为 text-display / char→文本 / 拼接 + 已声明的 `io_stdout`、`io_write_some` 平台调用（追加恰好一个 LF，与 AV console/1 合同一致），不新增线格式指令；av-core 把标准输出流能力列为已知系统原语（运行期授权仍在执行侧）；原生 hosted collections 车道把带文本的宿主实参整编为 TEXT 节点字节指针 + 字节长度，并对整个 hosted 程序放行 closures 家族单元（含自身无宿主导入的单元，预准入同步）。实测：`print("hi")` → `"hi
+"`、`print(42)` → `"42
+"`、`print('A')` → `"A
+"`、`print(xs.len())` → `"2
+"`、格式串与嵌套调用 → `"A
 B
-`，均为真实 PE 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
+"`，均为真实 PE stdout 字节。矩阵 **34→36 PASS、0 回归、0 adapter_error**，74 行从 `bind.unresolved` 前进到下一真实缺口（`bind.unresolved` 99→32）。**残留**：`print(bool)` 无文本转换（具名缺口，记 KNOWN-DEBT）；数组字面量、复合赋值、记录字段写、方法体 `.` 接收者仍为 `hir.unsupported`。
   - **数组字面量的施工分析（供后续批次直接接手）**：`[e1, e2, ...]` 的定型已就绪（`array_type`/`array-lit` 系列在 `typecheck.at` 有分支），缺的是 HIR/MIR 构造面。MIR 只有 `ListNew` + `ListPush` 两条指令，且 `list_push` 的 HIR 声明车道必须是 `unit`（`verify_list_update`）——所以「把推送链当作数组值」不可行（initialize 需要一个 list 车道的值）。可行路径是在**语句层**展开：`let xs = [..]` 生成 1 条 `initialize(xs, list_new)` + 每个元素 1 条 `eval(push(xs, ei))`，其中推送表达式的 list 操作数用该 local 的 `read_op`（需确认列表 local 的 read 在 `lower_base` 折到 local 槽而不是 emit COPY）；每个推送需要一个**合成表达式 id**（现有 `expr_pos_fill = rows*9+2` 与 `[7rows,8rows)`/`[8rows,9rows)` 已占用，建议启用 `[10rows,12rows)` 并把 fill 提到 `12rows+2`，同时更新 `source_origin`/`source_row` 的回落）。其余出现位置（实参、返回值、嵌套字面量）需要同样的语句层展开或另行设计，不能只覆盖 `let`。
 - [ ] T-05 补所有权、结果与数值
   - owner_stage: work。前置 T-01，按 T-04 已用的值形状联测。补 reborrow、移动、`?T`/`!T`、有符号和浮点语义。V-03。
@@ -164,7 +164,8 @@ B
   2. 语义步数：驱动默认 1<<20 → `ERROR resource.semantic`；实测 1,000 行需 ≤2M、8,505 行需 6M–10M，按 `bytes*512` 派生后通过。
   3. ABC 产出：1,020,070 B（历史原样本 1,062,700 B），18–23 s。
 - 残余（未闭，具名入 KNOWN-DEBT）：bridge `BUILD_BUDGET=5 s` 对该 ABC 的 COFF 产出不足（`bridge.deadline`，4.99 s，cleanup completed=true）；2x 输入在自举前端 `resource.source` 准入被拒（未进语义阶段）。
-- 全树 S 单包（`gen-next`）与 `aac1050_mir` 回归未在本轮单独重跑，随 T-10 固定组并集执行。
+- **`aac1050_mir` 回归（串行车道）**：`cargo test --offline -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir -- --test-threads=1`，驱动预备 `AAC1047_NATIVE_DIR=prep/native-semantic-feat1`（须带 `aac-semantics` 特征才与指纹匹配，否则 66 条全部报 "stale"）→ **66/66 PASS**，63.74 s。并发（默认线程数）下 3 条 `aac1068_t16/t17` 会互相干扰报 `assertion left == right`，隔离重跑逐条通过；这与 1068 记录的「语义车道 `--test-threads 1`」一致，按环境归因，不判红。
+- 全树 S 单包（`gen-next`）：本轮以 `gen1-final` 为父代重跑，结果见下条。
 
 ### 固定组并集（`f69ab377d`）
 
