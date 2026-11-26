@@ -248,3 +248,6 @@ mod py_float_args_1129;
 mod py_slicing_1127;
 #[path = "cases/operator_methods_1136.rs"]
 mod operator_methods_1136;
+
+#[path = "cases/plan1134_age_numeric_compat.rs"]
+mod plan1134_age_numeric_compat;

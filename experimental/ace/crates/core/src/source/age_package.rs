@@ -647,6 +647,22 @@ pub enum AgeResourceArg {
     Unresolved,
 }
 
+/// 行首 `use ` 语句的字节范围（整行非空白部分）。PLAN-1134：跨单元 store
+/// 内联后 handler span 锚到导入语句，数值提升面按该锚点识别 legacy 包 store 体。
+fn use_statement_lines(source: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut offset = 0usize;
+    for line in source.split('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("use ") {
+            let indent = line.len() - trimmed.len();
+            out.push((offset + indent, offset + line.trim_end().len()));
+        }
+        offset += line.len() + 1;
+    }
+    out
+}
+
 /// 一次 AGE 包编译结果。
 #[derive(Debug)]
 pub struct AgePackageCompilation {
@@ -935,11 +951,31 @@ fn compile_age_package_mode(
         })
         .collect::<Vec<_>>();
     legacy_widgets.sort_unstable_by_key(|span| span.start);
+    // PLAN-1134（D-1134-2/C）：legacy 包的 store 体同享 int↔float 提升。
+    // 跨单元 store 在消费单元被内联，其 handler/表达式 span 被**锚到导入语句**
+    //（`anchor_imported_store`），所以提升面按包级补上各单元的 `use` 行跨度；
+    // 普通模块函数（如 `fn outside(n int) float`）不在导入行内，仍保持严格
+    // 同型（`plan981_age_package_av::p107_legacy_chart_coordinates_widen_...`
+    // 的负控继续成立）。只放宽数值提升，文本/所有权语义仍走 widget 跨度
+    //（`CollTables::legacy_age_widget_at`）。
+    let mut numeric_promote = legacy_widgets.clone();
+    if !legacy_widgets.is_empty() {
+        for segment in &product.bound.segments {
+            for (start, end) in use_statement_lines(&segment.source) {
+                numeric_promote.push(Span {
+                    start: segment.start + start,
+                    end: segment.start + end,
+                });
+            }
+        }
+    }
+    numeric_promote.sort_unstable_by_key(|span| span.start);
     let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
         &product.bound.program,
         capabilities,
         profile,
         &legacy_widgets,
+        &numeric_promote,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, SourceProfile::AgePackage)

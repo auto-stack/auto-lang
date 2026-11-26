@@ -220,7 +220,13 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // 前值 5aed2a9d… → 本值；其余 13 邻居逐字节不变。
             // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
             // AutoUI PLAN-121: contiguous compound view tag names.
-            "43696578697bf9f9099b832d25e23b3926b1374a4a3ce3deb93942b4828c7340",
+            // PLAN-1134（D-1134-2/C，2026-11-26 具名重基线）：age-package 的
+            // postfix 增 `.as(T)`/`.to(int|i32|float|f32)` 数值转换臂与 `type-arg`
+            // 的 float/f32 元素（`List<float>`）——**只有两个 AGE 面漂移**：
+            // AgeComponent 因与包面共用 `postfix-step`/`type-arg` 规则体而重排
+            //（其接受面逐条未变），age-h0 与 12 个非 AGE 邻居逐字节不变。——
+            // 43696578… → a87bf224…。
+            "a87bf224a7e30f4b59d9ab200a5b83fb61e9f23676982145434c49c30880e10d",
         ),
         (
             SourceProfile::AgeH0,
@@ -368,6 +374,11 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-116 and PLAN-122: combined checked grammar; other frozen profile IDs match master.
         // AutoUI PLAN-121: contiguous compound view tag names.
         // PLAN-121 r2: optional AGE package model field annotations.
-        "5554fc45031646c6f2a96dd4586489949c842daaf8a204bad7aa13aaea0570b7"
+        // PLAN-1134（D-1134-2/C，2026-11-26 具名重基线）：AGE 包面接受 legacy
+        // `.as(T)` 数值转换拼写与 float/f32 目标（`.to(int|i32|float|f32)`、
+        // `.as(...)`），并让 `type-arg` 收 float/f32（store 预处理产出的
+        // `List<float>` 模型字段）；AgeComponent 同批重排（上表 AgeComponent
+        // 行），age-h0 与 12 个非 AGE 邻居逐字节不变。——5554fc45…→22ac5ada…。
+        "22ac5ada511c948cd38f6913ac27654420f1c8a1d4b8cee31a2c2f680fc59c30"
     );
 }

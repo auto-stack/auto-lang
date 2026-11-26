@@ -2690,8 +2690,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { i64-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u64-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { float-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f32-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { float-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { f32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { double-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f64-kw(field: "word") }
             alt { generic-ty(field: "generic") }
@@ -3773,7 +3773,18 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) ident(field: "word") rparen() {} }
+            // PLAN-1134（D-1134-2/C）：AGE 面的数值转换同时接受 legacy `.as(T)`
+            // 拼写与 float/f32 目标；两端都解析成与 `.to(T)` 相同的 NumTo（共享
+            // resolve 已按 `as`/`to` + 数值类型词分派，见 `resolve.rs` 的
+            // `"as" | "to"` 臂）。仅 age-package 增臂，其它 profile 的裁剪不变。
             alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
         }
         py-slice-subscript(profiles: [auto, auto-packages]) {
             lbracket(same-line: true)

@@ -1148,6 +1148,8 @@ pub struct CollTables {
     legacy_text_records: BTreeSet<usize>,
     age_package: bool,
     legacy_age_widgets: Vec<Span>,
+    /// PLAN-1134（D-1134-2/C）：数值提升跨度（legacy widget ∪ legacy 包 store 体）。
+    numeric_promote_spans: Vec<Span>,
     age_widget_numeric_casts: std::cell::Cell<bool>,
     script_errors: bool,
     /// PLAN-968: the scheduler task type table (scheduler face only).
@@ -1192,12 +1194,20 @@ pub struct CollTables {
     scoped_iter_fns: BTreeSet<usize>,
 }
 
+fn legacy_span_at(spans: &[Span], span: Span) -> bool {
+    let index = spans.partition_point(|outer| outer.start <= span.start);
+    index > 0 && span.end <= spans[index - 1].end
+}
+
 impl CollTables {
     fn legacy_age_widget_at(&self, span: Span) -> bool {
-        let index = self
-            .legacy_age_widgets
-            .partition_point(|widget| widget.start <= span.start);
-        index > 0 && span.end <= self.legacy_age_widgets[index - 1].end
+        legacy_span_at(&self.legacy_age_widgets, span)
+    }
+
+    /// PLAN-1134（D-1134-2/C）：数值提升跨度 = legacy `widget` 跨度 ∪（legacy
+    /// 包内的）store 声明体。只放宽 int↔float 提升，不改文本/所有权语义。
+    fn numeric_promotion_at(&self, span: Span) -> bool {
+        legacy_span_at(&self.numeric_promote_spans, span)
     }
 
     fn age_widget_numeric_cast(&self, value: ResolvedExpr, to: VT) -> ResolvedExpr {
@@ -1748,7 +1758,7 @@ pub(crate) fn resolve_with_source_mode(
     surface: SourceProfile,
     script_errors: bool,
 ) -> Result<ResolvedProgram, Vec<Diagnostic>> {
-    resolve_source_program(program, capabilities, surface, script_errors, None)
+    resolve_source_program(program, capabilities, surface, script_errors, None, None)
         .map(|(program, _)| program)
 }
 
@@ -1757,8 +1767,16 @@ pub(crate) fn resolve_age_package(
     capabilities: &[String],
     surface: SourceProfile,
     legacy_widgets: &[Span],
+    numeric_promote: &[Span],
 ) -> Result<(ResolvedProgram, bool), Vec<Diagnostic>> {
-    resolve_source_program(program, capabilities, surface, false, Some(legacy_widgets))
+    resolve_source_program(
+        program,
+        capabilities,
+        surface,
+        false,
+        Some(legacy_widgets),
+        Some(numeric_promote),
+    )
 }
 
 fn resolve_source_program(
@@ -1767,6 +1785,7 @@ fn resolve_source_program(
     surface: SourceProfile,
     script_errors: bool,
     legacy_widgets: Option<&[Span]>,
+    numeric_promote: Option<&[Span]>,
 ) -> Result<(ResolvedProgram, bool), Vec<Diagnostic>> {
     let (fns, records, coll, _) = resolve_detailed_in_mode(
         program,
@@ -1779,6 +1798,7 @@ fn resolve_source_program(
         None,
         false,
         legacy_widgets,
+        numeric_promote,
     )?;
     let numeric_casts = coll.age_widget_numeric_casts.get();
     Ok((
@@ -1825,6 +1845,7 @@ pub(crate) fn resolve_with_view_mode(
         script_errors,
         None,
         elem_view,
+        None,
         None,
     )?;
     Ok(ResolvedProgram {
@@ -1974,6 +1995,7 @@ pub(crate) fn resolve_with_foreign_source(
         script_errors,
         None,
         false,
+        None,
         None,
     )?;
     Ok(ResolvedProgram {
@@ -2367,7 +2389,7 @@ fn resolve_detailed(
     ),
     Vec<Diagnostic>,
 > {
-    resolve_detailed_in_mode(program, capabilities, surface, warm, supply, sched, false, None, false, None)
+    resolve_detailed_in_mode(program, capabilities, surface, warm, supply, sched, false, None, false, None, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2383,6 +2405,7 @@ pub(crate) fn resolve_detailed_in_mode(
     instance_probe: Option<&instances::InstanceProbe<'_>>,
     elem_view: bool,
     legacy_widgets: Option<&[Span]>,
+    numeric_promote: Option<&[Span]>,
 ) -> Result<
     (
         Vec<ResolvedFn>,
@@ -2429,6 +2452,10 @@ pub(crate) fn resolve_detailed_in_mode(
     coll.script_errors = script_errors;
     coll.age_package = legacy_widgets.is_some();
     coll.legacy_age_widgets = legacy_widgets.unwrap_or_default().to_vec();
+    coll.numeric_promote_spans = numeric_promote
+        .or(legacy_widgets)
+        .unwrap_or_default()
+        .to_vec();
     if let Some(probe) = instance_probe {
         probe.register_enum_types(&mut coll);
     }
@@ -12090,7 +12117,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     retag_literal(&mut ev, rv);
                     if expect == Some(VT::F32)
                         && ev.vt == VT::I32
-                        && self.coll.legacy_age_widget_at(ev.span)
+                        && self.coll.numeric_promotion_at(ev.span)
                     {
                         // An authored float destination widens each selected
                         // numeric row field before the branches join.
@@ -14023,7 +14050,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
                 match expect {
                     Some(VT::F32)
-                        if value.vt == VT::I32 && self.coll.legacy_age_widget_at(v.span) =>
+                        if value.vt == VT::I32 && self.coll.numeric_promotion_at(v.span) =>
                     {
                         self.coll.age_widget_numeric_cast(value, VT::F32)
                     }
@@ -22864,7 +22891,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
                                 | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne
                         )
-                        && self.coll.legacy_age_widget_at(span)
+                        && self.coll.numeric_promotion_at(span)
                     {
                         if l.vt == VT::I32 {
                             l = self.coll.age_widget_numeric_cast(l, VT::F32);
@@ -23859,7 +23886,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                     if recv.vt == VT::F32
                         && args.is_empty()
                         && to_word.is_none()
-                        && self.coll.legacy_age_widget_at(span) =>
+                        && self.coll.numeric_promotion_at(span) =>
                 {
                     return self.age_widget_to_int(recv, span);
                 }
@@ -23933,6 +23960,13 @@ impl<'a, 's> FnResolver<'a, 's> {
                         );
                     }
                     let vt = self.node_ty(span, target);
+                    // PLAN-1134（D-1134-2/C）：AGE 包面的显式数值转换与 legacy
+                    // 提升同一发射面——cast 只在 auto-language 描述符里被接受，
+                    // 故按既有 legacy_numeric_casts 机制切到该面（与隐式提升
+                    // 触发时同一条路径，不新增语义）。
+                    if self.coll.age_package {
+                        self.coll.age_widget_numeric_casts.set(true);
+                    }
                     return ResolvedExpr {
                         span,
                         vt,
