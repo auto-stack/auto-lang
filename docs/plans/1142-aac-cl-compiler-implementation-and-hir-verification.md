@@ -4,8 +4,8 @@ status: executing
 feature_name: AAC CL 编译能力补齐与 HIR 验证收口
 author: [Codex]
 created_at: 2026-11-26
-updated_at: 2026-11-26
-plan_revision: 3
+updated_at: 2026-11-27
+plan_revision: 4
 current_step: 4
 total_steps: 12
 depends_on: [PLAN-1050, PLAN-1054, PLAN-1141]
@@ -128,6 +128,9 @@ B
   - **本次续批（`ca2ddae55`）**：D-1142-06 的第一层（`collect_global_facts` 把脚本 owner 当错误）已闭——20 行从 `type.global` 前进到 `mir.base-profile`（读/初始化）与 `hir.unsupported`（赋值/尾形态），矩阵 36/78/485/0 不变、PASS 零回归。第二层（`script_tail` 不收顶层赋值 + 脚本 body 未逐条降低）与第三层（**AAC 的 MIR 完全没有 globals 面**：`base_ir/lower_base/verify_base/base_abc` 中 `grep global` 零命中，HIR 的 getter/setter/initializer def 到 MIR 无处落地）仍开，详见 KNOWN-DEBT D-1142-06。
   - **第三层路径的实测取舍（2026-11-26）**：路线 (b)「把脚本顶层绑定降为 script def 局部」**已被实测否定**——脚本模块的顶层 `let`/`var` 是独立模块项，`script-item` 只含尾部语句（`first_child(links, script)` 的首元素即尾表达式），绑定不在可降级的作用域内。**只剩路线 (a)：在 AAC MIR 实现 globals**（globals 表 + `GlobalGet`/`GlobalSet` + 可变性验证 + ABC 全局段；`base_ir/lower_base/verify_base/base_abc` 四个文件，`checked_core_atom` 里 `control >= 4 && paged_len(layouts) > 0 → outside_base_profile()` 是当前显式拒绝点）。av-core 的 MIR/ABC 本身已支持 `MirModule.globals`/`GlobalGet`，故缺口纯在 AAC 生产侧。
   - **本轮暴露的三个下一层缺口（均具名）**：(1) 借用族的新前沿是脚本全局：第一层已闭，现停在 `mir.base-profile`/`hir.unsupported`（D-1142-06 第二/三层）；(2) `.view` 落在 owned text 上仍 `mir.type`（借用车道与接收槽车道不一致，需在 MIR 侧显式建视图槽）；(3) `print(bool)` 仍无文本转换（D-1142-03），`1122.*` 的多行 `print(a > b)` 因此停在 `type.argument`。`!T`（Result）的构造侧（`Ok(..)`/`Err(..)` 的 HIR 打包与 `is` 结果分支）本轮只完成定性：`err-ty` 定型已是 `Result<T,Str>`，但 HIR 缺结果标记行/打包 op，构成下一批工作。
+  - **`!T`（Result）构造与 `is` 分支（2026-11-27 `4a808c8f5`）**：结果面从「只有定型车道」补到端到端。`core_records` 把结果车道记成**两臂标记行**（`result_marker()` = -5，Ok/Err 各一带载荷/错误车道）；`core_ops` 添六个 op（pack/guard/project × Ok/Err）；`core_hir` 让 `Ok(..)`/`Err(..)` 在其唯一载荷表达式上注册 variant pack，并新增 `lower_result_match`——Ok 守卫选臂、两臂各自投影自己的车道，臂体既接受块也接受单语句（`arm_block` 合成单语句块，使两臂始终是同一条 `if` 的分支，两臂都 `return` 的函数体因此仍只有一个出口）；`lower_base` 把六个 op 映到既有 `VARIANT_*` 指令（臂号进 detail 字，线格式零新增 opcode），并让结果投影**自带判别守卫**——于是 else 臂不需要额外 gate 块（曾试 gate 块 + 双守卫，被 `verify_blocks` 的重复块拒（`hir.reference`）与「根块出口必须恰为 return」两条同时卡住，予以撤回）；`verify_base`/`base_abc` 接受两臂结果标记并按 tag 14 / `"Result"` / Ok+Err 两臂编码。**真实 PE 实测**（`prep/gen1-res14c` 单请求探针）：`fn f() !int { return Ok(5) }` + `is r { Ok(n) -> { return n } Err(e) -> { return 0 } }` → exit **5**；`f(0)` 走 `Err("zero")` → Err 臂 → exit **3**；`print` 投影载荷 → stdout `"zero
+"`（Err 载荷）与 `"10
+"`（Ok 载荷）。**矩阵对照**：47 PASS / 78 FAIL / 474 named_gap / 17 skip / 1 no_pair / **0 adapter_error**，与 `cl-script1` 逐行比对 **PASS 零增零减**——语料的 Result 行（`legacy.16_option_result.020_result_propagate` 等）还差 `.?` 传播与单语句臂（`agg-is-stmt`，见 D-1142-08），故本批不动台账。**具名残余**：单语句/`return` 臂走 `agg-is-stmt`/`agg-match-arm` 节点，HIR 尚未降低（D-1142-08）；`.?` 传播未实现。
 - [ ] T-06 补闭包与泛型分派
   - owner_stage: work。前置 T-01。落捕获、间接调用、模板形参、实例化与约束反控。V-04。
 - [ ] T-07 补编译期边界及组合
@@ -179,6 +182,25 @@ B
 - **新的形状发现（重要）**：同一 bridge 在处理全树 S 的 617,789 B ABC 时 151 个 COFF 单元全部通过——说明 5 s 墙是**单单元体量**而不是 ABC 总量：本计划同形样本把 8,500 条语句压进一个函数（单单元），而真实程序按函数切分单元。后续复验优先改为「多函数同密度」形状；本轮按实际测量记录，不改写样本结论。
 - **`aac1050_mir` 回归（串行车道）**：`cargo test --offline -p ace-aac-syntax-conformance --features aac-semantics --test aac1050_mir -- --test-threads=1`，驱动预备 `AAC1047_NATIVE_DIR=prep/native-semantic-feat1`（须带 `aac-semantics` 特征才与指纹匹配，否则 66 条全部报 "stale"）→ **66/66 PASS**，63.74 s。并发（默认线程数）下 3 条 `aac1068_t16/t17` 会互相干扰报 `assertion left == right`，隔离重跑逐条通过；这与 1068 记录的「语义车道 `--test-threads 1`」一致，按环境归因，不判红。
 - **全树 S 单包（`gen-next`，V-G1d）**：以 `prep/gen1-final` 为父代对整棵 AAC 主体 S 重跑项目模式——**通过**：`compile_ms=146557`、ABC `617,789 B`、COFF 单元 151、子代 `aac1054-gen2.exe`（847,872 B）、`boot-exit=484349597`、退出 0；`gen2.manifest` 记录 ABC blake3 `b503e2e9…`、link-receipt `a133a6c4…`、runtime libraries `12b3183e…`。父代工具链为 `gen1-final`（tools `fe6dbbb1…` / compile `dfaa0175…` / driver `14ff856e…`）。
+
+### T-05 结果面（`4a808c8f5`，2026-11-27）
+
+- 触面：`aac/hir/{core_ops,core_records,core_hir}.at`、`aac/mir/{lower_base,verify_base,base_abc}.at`（6 文件、+309/−16），无 Rust crate 改动。
+- **真实 PE（`prep/gen1-res15`，committed tree，`compiler_source_blake3=38fda18a…`）**：
+
+  | 探针 | 源码形状 | 观测 | ABC blake3 |
+  | --- | --- | --- | --- |
+  | `res4` | `fn f() !int { return Ok(5) }` + `is r { Ok(n) -> { return n } Err(e) -> { return 0 } }`（无尾语句） | exit **5** | `7d19ec22…` |
+  | `res5` | `f(0)` → `Err("zero")`，Err 臂 `{ return 3 }` | exit **3** | `fb911beb…` |
+  | `resU` | `f(0)` → Err 臂 `{ print(e) }` | stdout `zero
+`（字节 `[122,101,114,111,10]`），exit 0 | `93902b99…` |
+  | `resU2` | `f(2)` → Ok 臂 `{ print(n) }` | stdout `10
+`（字节 `[49,48,10]`），exit 0 | `216251f5…` |
+
+  `res4`/`res5` 的 ABC 与中间制备 `prep/gen1-res14c` 逐字节相同（同一 blake3），说明结果面 lowering 在两次制备间未变。
+- **矩阵（`cl-res2`，exit 0，wall 107.68 s）**：617 行 / required 599 / **47 PASS / 78 FAIL / 474 named_gap / 17 declared_skip / 1 no_pair / 0 adapter_error**；receipt SHA-256 `6cf3c37b…`、rows SHA-256 `9de2077d…`；`tool_identity` = tools `d9643f4e…`、compile `dcc75093…`、driver `78f5b5f5…`、`gen1_dir=prep/gen1-res15`。与 `cl-script1`（47/78/474/0）逐行比对：**PASS 零增零减**（`tools/compare_receipts.py`）。
+- **固定组**：`aac1050_mir` 串行 **66/66**（49.83 s，`AAC1047_NATIVE_DIR=prep/native-semantic-res16`）；`ace-aac-syntax` 组内 **52/53**（`aac1046_corpus_text` 8.13 s 超其 8 s 门），**隔离重放 1/1 通过 6.59 s**（按 D-1141-01 负载抖动归因）；`ace-aac-gen1` **PASS**（20 执行，9.6 s，`prep/gen1-res15`）；`ace-aac-bridge` **PASS**。
+- 说明：本批不动语料台账（Result 行还差 `.?` 传播与单语句臂），残留在 D-1142-08 与 T-05 记录中具名。
 
 ### 固定组并集（`f69ab377d`）
 

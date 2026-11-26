@@ -5472,6 +5472,17 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（借用与文本视图）。
 - **关闭条件**：owned text 的 `.view` 产出可用 `StrView` 绑定（`len`/切片/比较可读），并有借用结束后仍可使用源值的正例与越界使用的反控。
 
+## D-1142-08 — `is` 的表达式臂/`return` 臂走另一套语法节点（`agg-is-stmt`/`agg-match-arm`），HIR 无对应降低（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：`is r { Ok(n) -> print(n); Err(e) -> print("zero") }`（无花括号的单语句臂）与 `Ok(n) -> return n` 仍报 `hir.unsupported`；而已落地的块臂形态（`Ok(n) -> { .. }`）真实 PE 通过（T-05 结果批，`4a808c8f5`）。
+- **根因（实测）**：`experimental/ace/grammars/auto-source.at` 为 `is` 声明了**两套**规则，且两套都进入 `aac` profile 的规范语法数据（`aac/syntax/syntax_grammar_data.at` 的 `aac_parts` 解出 `is-stmt` 3 次、`agg-is-stmt` 1 次、`match-arm` 2 次、`agg-match-arm` 1 次、`agg-arm-rhs` 1 次）：
+  - `is-stmt` + `match-arm` + `block(field: "body")`——块臂，本批已支持；
+  - `agg-is-stmt` + `agg-match-arm` + `agg-arm-rhs(field: "rhs")`，其备选为 `block`/`expr`/`assign-stmt`/`return-stmt`——单语句臂只有这套能解析。
+  块臂源码两套都能解析，`is-stmt` 胜出；单语句臂只有 agg 那套成立，节点 kind 于是变成 `agg-is-stmt`，`lower_blocks` 的 `form == "is-stmt"` 分支不命中，落到 `form != "if-stmt"` 的 `hir.unsupported`。
+- **影响**：Result/option 的典型形 `legacy.16_option_result.020_result_propagate`（`Ok(n) -> print(n)`）与 `legacy.04_control_flow.008/009`（或模式 + 单语句臂）都要这套节点；仅闭本条不足以让 020 PASS，它还需要 `.?` 传播。
+- **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
+- **关闭条件**：`agg-is-stmt` 的臂按其 `rhs` 备选（block/expr/assign/return）降低，Result 的两种臂形态在真实 PE 上分别取到 Ok/Err 载荷；块臂形态的既有正例不回归。
+
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
 > **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
