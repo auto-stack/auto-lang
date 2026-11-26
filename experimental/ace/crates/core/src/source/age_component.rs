@@ -187,7 +187,19 @@ pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
                     &recv.kind,
                     ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
                 );
-                !(list_or_conv || dotted_host)
+                // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
+                // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
+                // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
+                // live 车道拒铸转移（041 的 CloseTab 等）。
+                let store_call = match &recv.kind {
+                    ExprKind::Var(id) => id.name == "store",
+                    ExprKind::Field { base, name } => {
+                        name.name == "store"
+                            && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                    }
+                    _ => false,
+                };
+                !(list_or_conv || dotted_host || store_call)
             }
             ExprKind::Call { callee, .. } => {
                 !super::widget_host_ops::is_bare_callee(&callee.name)

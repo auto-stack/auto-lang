@@ -13983,6 +13983,26 @@ impl<'a, 's> FnResolver<'a, 's> {
         recover_dynamic: bool,
     ) -> ResolvedExpr {
         self.expr_diverged = false;
+        // PLAN-120（T-14）：浮点上下文里的整数字面量按该上下文物化
+        // （`var x float = 0` / `.x = 1` / `f(0)`）——与整数注解的
+        // `retag_integer_literal` 同律：值不变、类型由期望位决定，避免
+        // 受检面把 `0` 当 i32 后与 f32 槽位对不上。
+        if let Some(expect) = expect {
+            if matches!(expect, VT::F32 | VT::F64) {
+                if let ExprKind::IntLit(value) = v.kind {
+                    let bits = if expect == VT::F32 {
+                        (value as f32).to_bits() as u64
+                    } else {
+                        (value as f64).to_bits()
+                    };
+                    return ResolvedExpr {
+                        span: v.span,
+                        vt: expect,
+                        kind: RExprKind::TypedLit { vt: expect, bits },
+                    };
+                }
+            }
+        }
         if let Some(se) = self.try_resolve_scalar_enum(v, expect) {
             return se;
         }

@@ -104,6 +104,37 @@ fn mismatch(diags: &mut Vec<Diagnostic>, expected: VT, found: VT, span: Span) {
     ));
 }
 
+/// PLAN-120（T-14）：所有类型相等位的统一入口——先判动态列表边界，再报
+/// `expected …, found …`。`mismatch` 保持为只负责发诊断的内核。
+fn expect_vt(
+    program: &ResolvedProgram,
+    diags: &mut Vec<Diagnostic>,
+    expected: VT,
+    found: VT,
+    span: Span,
+) {
+    if expected != found && list_dynamic_boundary(program, expected, found) {
+        return;
+    }
+    mismatch(diags, expected, found, span);
+}
+
+/// PLAN-120（T-14）：AGE 面的**动态列表边界**——无类型 `list` 字段
+/// （`tree_expanded`/`tree_nodes`）与宿主填充值（`json.to_value(fs.tree(…))`
+/// 的 `Dyn`）可以和带元素的 `List<T>` 互相赋值。VM 的 `list` 本就是动态容器；
+/// 受检面只保留两侧都带元素且都不是 `Dyn` 时的类型相等要求（`List<int>` →
+/// `List<str>` 仍拒）。
+fn list_dynamic_boundary(program: &ResolvedProgram, want: VT, found: VT) -> bool {
+    match (want, found) {
+        (VT::List(want), VT::List(found)) => {
+            program.lists.get(want).copied() == Some(VT::Dyn)
+                || program.lists.get(found).copied() == Some(VT::Dyn)
+        }
+        (VT::List(_), VT::Dyn) => true,
+        _ => false,
+    }
+}
+
 fn check_block(
     root: &RBlock,
     program: &ResolvedProgram,
@@ -142,8 +173,9 @@ fn check_block(
                 // it; without one the local took the value's type, so this
                 // compares annotation vs initializer exactly.
                 let want = f.locals[local.0].vt;
-                if value.vt != want {
-                    mismatch(diags, want, value.vt, value.span);
+                if value.vt != want && !list_dynamic_boundary(program, want, value.vt)
+                {
+                    expect_vt(program, diags, want, value.vt, value.span);
                 }
             }
             RStmt::Assign {
@@ -162,8 +194,10 @@ fn check_block(
                         // 放行（内容写入；AP-4 字面量提升与 json 值链 coerce
                         // 的 owned 产物落回借用期望位——029 真语料字段写）。
                         && !(age_eq && value.vt.is_text() && want.is_text())
+                        // PLAN-120（T-14）：动态列表边界（见 helper）。
+                        && !list_dynamic_boundary(program, want, value.vt)
                     {
-                        mismatch(diags, want, value.vt, value.span);
+                        expect_vt(program, diags, want, value.vt, value.span);
                     }
                 }
             }
@@ -185,7 +219,7 @@ fn check_block(
             RStmt::Return { value, .. } => {
                 check_expr(value, program, f, diags, age_eq);
                 if value.vt != f.result {
-                    mismatch(diags, f.result, value.vt, value.span);
+                    expect_vt(program, diags, f.result, value.vt, value.span);
                 }
             }
             RStmt::If {
@@ -193,7 +227,7 @@ fn check_block(
             } => {
                 check_expr(cond, program, f, diags, age_eq);
                 if cond.vt != VT::Bool {
-                    mismatch(diags, VT::Bool, cond.vt, cond.span);
+                    expect_vt(program, diags, VT::Bool, cond.vt, cond.span);
                 }
                 if let Some(e) = els {
                     frames.push(TCFrame { src: e, idx: 0 });
@@ -203,7 +237,7 @@ fn check_block(
             RStmt::While { cond, body, .. } => {
                 check_expr(cond, program, f, diags, age_eq);
                 if cond.vt != VT::Bool {
-                    mismatch(diags, VT::Bool, cond.vt, cond.span);
+                    expect_vt(program, diags, VT::Bool, cond.vt, cond.span);
                 }
                 frames.push(TCFrame { src: body, idx: 0 });
             }
@@ -392,7 +426,7 @@ fn check_expr(
                                     || is_dyn_list(program, want))
                                 && matches!(a.value.vt, VT::List(_));
                             if a.value.vt != want && !text_cross && !text_list_cross {
-                                mismatch(diags, want, a.value.vt, a.value.span);
+                                expect_vt(program, diags, want, a.value.vt, a.value.span);
                             }
                         }
                     }
@@ -428,7 +462,7 @@ fn check_expr(
                             .unwrap_or(idx);
                         if let Some(want) = sig.params.get(pos).copied() {
                             if a.value.vt != want {
-                                mismatch(diags, want, a.value.vt, a.value.span);
+                                expect_vt(program, diags, want, a.value.vt, a.value.span);
                             }
                             // `Rec{role: Mut}` needs the explicit `.mut`
                             // borrow; every other lane must NOT be `.mut`.
@@ -478,7 +512,7 @@ fn check_expr(
                     stack.push(&arg.value);
                     if let Some(want) = signature.and_then(|s| s.params.get(index)).copied() {
                         if arg.value.vt != want {
-                            mismatch(diags, want, arg.value.vt, arg.value.span);
+                            expect_vt(program, diags, want, arg.value.vt, arg.value.span);
                         }
                     }
                 }
@@ -496,7 +530,7 @@ fn check_expr(
                         ));
                     }
                     if e.vt != signature.result {
-                        mismatch(diags, signature.result, e.vt, e.span);
+                        expect_vt(program, diags, signature.result, e.vt, e.span);
                     }
                 }
             }
@@ -512,7 +546,7 @@ fn check_expr(
                     if signature.is_none_or(|signature| {
                         signature.params != closure.params || signature.result != closure.result
                     }) {
-                        mismatch(diags, VT::Function(usize::MAX), e.vt, e.span);
+                        expect_vt(program, diags, VT::Function(usize::MAX), e.vt, e.span);
                     }
                     let mut capture_locals: Vec<_> = closure
                         .locals
@@ -538,7 +572,7 @@ fn check_expr(
                                 && source_decl.vt == VT::StrOwned
                                 && want == VT::Str);
                         if !matches {
-                            mismatch(diags, want, source_decl.vt, e.span);
+                            expect_vt(program, diags, want, source_decl.vt, e.span);
                         }
                     }
                 }
@@ -559,8 +593,8 @@ fn check_expr(
                             && !matches!(lhs.vt, VT::I32)
                             && lhs.vt == rhs.vt;
                         if !both_text && !both_i32 && !typed_num {
-                            mismatch(diags, VT::I32, lhs.vt, lhs.span);
-                            mismatch(diags, VT::I32, rhs.vt, rhs.span);
+                            expect_vt(program, diags, VT::I32, lhs.vt, lhs.span);
+                            expect_vt(program, diags, VT::I32, rhs.vt, rhs.span);
                         }
                     }
                     BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
@@ -573,7 +607,7 @@ fn check_expr(
                         if !typed_num {
                             for (role, v) in [("lhs", lhs), ("rhs", rhs)] {
                                 if v.vt != VT::I32 {
-                                    mismatch(diags, VT::I32, v.vt, v.span);
+                                    expect_vt(program, diags, VT::I32, v.vt, v.span);
                                     let _ = role;
                                 }
                             }
@@ -587,7 +621,7 @@ fn check_expr(
                         if !typed_num {
                             for v in [lhs.as_ref(), rhs.as_ref()] {
                                 if v.vt != VT::I32 {
-                                    mismatch(diags, VT::I32, v.vt, v.span);
+                                    expect_vt(program, diags, VT::I32, v.vt, v.span);
                                 }
                             }
                         }
@@ -617,7 +651,7 @@ fn check_expr(
                     BinOp::And | BinOp::Or => {
                         for v in [lhs.as_ref(), rhs.as_ref()] {
                             if v.vt != VT::Bool {
-                                mismatch(diags, VT::Bool, v.vt, v.span);
+                                expect_vt(program, diags, VT::Bool, v.vt, v.span);
                             }
                         }
                     }
@@ -702,12 +736,12 @@ fn check_expr(
                         let typed_num = crate::source::resolve::vt_is_numeric(operand.vt)
                             && !matches!(operand.vt, VT::I32);
                         if operand.vt != VT::I32 && !typed_num {
-                            mismatch(diags, VT::I32, operand.vt, operand.span);
+                            expect_vt(program, diags, VT::I32, operand.vt, operand.span);
                         }
                     }
                     UnaryOp::Not => {
                         if operand.vt != VT::Bool {
-                            mismatch(diags, VT::Bool, operand.vt, operand.span);
+                            expect_vt(program, diags, VT::Bool, operand.vt, operand.span);
                         }
                     }
                 }
@@ -717,22 +751,22 @@ fn check_expr(
             // contracts are enforced and children walk.
             RExprKind::ListNew { list } => {
                 if e.vt != VT::List(*list) {
-                    mismatch(diags, VT::List(*list), e.vt, e.span);
+                    expect_vt(program, diags, VT::List(*list), e.vt, e.span);
                 }
             }
             RExprKind::ListLen { list } => {
                 stack.push(list.as_ref());
                 if e.vt != VT::I32 {
-                    mismatch(diags, VT::I32, e.vt, e.span);
+                    expect_vt(program, diags, VT::I32, e.vt, e.span);
                 }
                 if !matches!(list.vt, VT::List(_)) {
-                    mismatch(diags, VT::List(0), list.vt, list.span);
+                    expect_vt(program, diags, VT::List(0), list.vt, list.span);
                 }
             }
             RExprKind::ListClear { list } => {
                 stack.push(list.as_ref());
                 if e.vt != VT::Unit || !matches!(list.vt, VT::List(_)) {
-                    mismatch(diags, VT::Unit, e.vt, e.span);
+                    expect_vt(program, diags, VT::Unit, e.vt, e.span);
                 }
             }
             RExprKind::ListPush { list, value } => {
@@ -741,11 +775,11 @@ fn check_expr(
                 if let VT::List(li) = list.vt {
                     let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
                     if value.vt != elem {
-                        mismatch(diags, elem, value.vt, value.span);
+                        expect_vt(program, diags, elem, value.vt, value.span);
                     }
                 }
                 if e.vt != VT::Unit {
-                    mismatch(diags, VT::Unit, e.vt, e.span);
+                    expect_vt(program, diags, VT::Unit, e.vt, e.span);
                 }
             }
             RExprKind::ListInsert { list, index, value }
@@ -754,28 +788,28 @@ fn check_expr(
                 stack.push(index.as_ref());
                 stack.push(value.as_ref());
                 if index.vt != VT::I32 {
-                    mismatch(diags, VT::I32, index.vt, index.span);
+                    expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
                 if let VT::List(li) = list.vt {
                     let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
                     if value.vt != elem {
-                        mismatch(diags, elem, value.vt, value.span);
+                        expect_vt(program, diags, elem, value.vt, value.span);
                     }
                 }
                 if e.vt != VT::Unit {
-                    mismatch(diags, VT::Unit, e.vt, e.span);
+                    expect_vt(program, diags, VT::Unit, e.vt, e.span);
                 }
             }
             RExprKind::ListGet { list, index } | RExprKind::ListRemove { list, index } => {
                 stack.push(list.as_ref());
                 stack.push(index.as_ref());
                 if index.vt != VT::I32 {
-                    mismatch(diags, VT::I32, index.vt, index.span);
+                    expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
                 if let VT::List(li) = list.vt {
                     let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
                     if e.vt != elem {
-                        mismatch(diags, elem, e.vt, e.span);
+                        expect_vt(program, diags, elem, e.vt, e.span);
                     }
                 }
             }
@@ -783,7 +817,7 @@ fn check_expr(
                 stack.push(list.as_ref());
                 stack.push(index.as_ref());
                 if index.vt != VT::I32 {
-                    mismatch(diags, VT::I32, index.vt, index.span);
+                    expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
                 check_field_path_vt(program, path, e.vt, e.span, diags);
             }
@@ -791,7 +825,7 @@ fn check_expr(
                 stack.push(list.as_ref());
                 stack.push(index.as_ref());
                 if index.vt != VT::I32 {
-                    mismatch(diags, VT::I32, index.vt, index.span);
+                    expect_vt(program, diags, VT::I32, index.vt, index.span);
                 }
                 check_field_path_vt(program, path, e.vt, e.span, diags);
                 // PLAN-962: a whole-element view's terminal type is the
@@ -802,10 +836,10 @@ fn check_expr(
                     let elem = program.lists.get(li).copied().unwrap_or(VT::I32);
                     if path.is_empty() {
                         if e.vt != elem {
-                            mismatch(diags, elem, e.vt, e.span);
+                            expect_vt(program, diags, elem, e.vt, e.span);
                         }
                     } else if e.vt != VT::StrOwned {
-                        mismatch(diags, VT::StrOwned, e.vt, e.span);
+                        expect_vt(program, diags, VT::StrOwned, e.vt, e.span);
                     }
                 }
             }
@@ -818,17 +852,17 @@ fn check_expr(
                     stack.push(pl.as_ref());
                 }
                 if e.vt != VT::Variant(*variant) {
-                    mismatch(diags, VT::Variant(*variant), e.vt, e.span);
+                    expect_vt(program, diags, VT::Variant(*variant), e.vt, e.span);
                 }
                 if let Some(v) = program.variants.get(*variant) {
                     match (v.arms.get(*disc as usize), payload) {
                         (Some((_, Some(pvt))), Some(pl)) => {
                             if pl.vt != *pvt {
-                                mismatch(diags, *pvt, pl.vt, pl.span);
+                                expect_vt(program, diags, *pvt, pl.vt, pl.span);
                             }
                         }
                         (Some((_, None)), Some(pl)) => {
-                            mismatch(diags, VT::Unit, pl.vt, pl.span);
+                            expect_vt(program, diags, VT::Unit, pl.vt, pl.span);
                         }
                         (Some((_, Some(_))), None) => {
                             diags.push(Diagnostic::new(
@@ -858,7 +892,7 @@ fn check_expr(
             }
             RExprKind::VariantGuardTest { variant, disc, .. } => {
                 if e.vt != VT::Bool {
-                    mismatch(diags, VT::Bool, e.vt, e.span);
+                    expect_vt(program, diags, VT::Bool, e.vt, e.span);
                 }
                 check_disc(program, *variant, *disc, e.span, diags);
             }
@@ -913,7 +947,7 @@ fn check_field_path_vt(
         return;
     };
     if f.vt != want {
-        mismatch(diags, f.vt, want, span);
+        expect_vt(program, diags, f.vt, want, span);
     }
 }
 

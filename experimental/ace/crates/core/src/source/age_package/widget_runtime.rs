@@ -416,26 +416,26 @@ fn add_model(
         if unit_callback(node, handler).is_some() {
             continue;
         }
-        let unsupported = || {
+        let unsupported = |stage: &str| {
             vec![text_diag(
                 "source.age.widget-runtime-handler",
                 format!(
-                    "cannot emit a checked widget transition for handler `{}`",
+                    "cannot emit a checked widget transition for handler `{}` ({stage})",
                     handler.msg
                 ),
                 handler.span,
             )]
         };
         if !handler.channel_calls.is_empty() {
-            return Err(unsupported());
+            return Err(unsupported("channel calls"));
         }
         let Some(Item::Fn(function)) =
             handler_check_fn(node, index, ordinal, &handler_prefix, true).transpose()?
         else {
-            return Err(unsupported());
+            return Err(unsupported("check function"));
         };
         let Some(function) = model_transition(node, &model_param, model, &queues, function) else {
-            return Err(unsupported());
+            return Err(unsupported("model transition"));
         };
         output.handlers.push(AgeWidgetRuntimeHandler {
             message: handler.msg.clone(),
