@@ -861,7 +861,8 @@ T-01 余项与门清单重测（§4「T-01 余项实测」）表明：`[]float` 
 | 真窗 025 排序（`sortfix/m*.json`、`o*.json`，共 14 轮） | SortName 173–434 ms（中位约 220） | 复用二进制 | 每轮 12–22 s | 约 6 min |
 | 真窗 025 AC-04 采样（merged 5 轮 / split 2 轮） | 18–20/20 latched、P95 0.16–1.64 ms | 复用 | 每轮 46 s | 约 6 min |
 | 真窗 025 split paced（20 轮，每轮一次点击、4 s 门闩） | 20/20 latched、20/20 Ok、派发→结算 109–135 ms；门闩未扣住请求（`release` 前无窗口） | 复用 | 每轮约 20 s | 约 8 min |
-| T-05 复审后修复回归（apply_sort/wake/name_order/a2vue_front/a2vue_chrome） | **7/7 过**；`apply_sort` 7.18 s（含新增） | 增量 1 min | 18.0 s | 约 2 min |
+| T-05 复审后修复回归（apply_sort/wake/name_order/a2vue_front/a2vue_chrome） | **7/7 过**；`apply_sort` 7.18 s（含新增未知列用例） | 增量 1 min | 18.0 s | 约 2 min |
+| `plan1134_timeout`（新 1 例，超时终态） | **1/1 × 2 轮过**（各 5.5 s） | 增量 1 min | 5.5 s | 约 1 min |
 | 真窗 025 唤醒（tick 3 s / 20 / 60 / 200 ms） | 唤醒生效、超时数与周期无关 | 复用 | 每轮 9–12 s | 约 2 min |
 | 旧 VM `auto run -r vm`（025，名称为排序键） | 3 轮；预算错误 0、每 Tick ≈ 600k 步 | 复用工具二进制 | 每轮 90 s | 约 5 min |
 | 结束进程对话框（deny，`clickmsg`） | 5 轮；前两步 Ok、拒绝时事件 Error、对话框不关 | 复用 | 每轮 20 s | 约 2 min |
@@ -897,7 +898,7 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 |---|---|---|
 | AC-01 | pass（带限定） | 唤醒已实现且真窗有证；限定见 F-2（已修） |
 | AC-02 | pass | `~T` 单层、双拓扑、record body、执行一次计数、拒绝形状对齐均有据 |
-| AC-03 | **partial** | ①`Timeout` 终态两条车道零用例；②包车道无 `stale`（D-1134-06）；③§5 的「{请求键,终态} 短派发回实例」未实现（D-1134-10） |
+| AC-03 | **partial** | ①`Timeout` 终态：包车道本轮已补用例（`316f7d0a`），组件车道仍只有代码；②包车道无 `stale`（D-1134-06）；③§5 的「{请求键,终态} 短派发回实例」未实现（D-1134-10） |
 | AC-04 | **partial** | `WM_NULL` 零超时（D-1134-09）、拒绝后对话框收尾（D-1134-08）、A2Vue+Chrome（D-1134-02 三条缺口）、split 侧「释放前呈现」无样本（见下） |
 | AC-05 | fail（本轮即该步） | 上述未闭项阻断 `reviewed` |
 | AC-06 | 未开始 | T-06 未执行；四个 spec 文件尚无 PLAN-1134 内容（合并前预期） |
@@ -907,6 +908,7 @@ AC-04 写「`WM_NULL` 250 ms 探测零超时」。D-1134-01 的两根因（4–6
 | ID | 级别 | 内容 | 处置 |
 |---|---|---|---|
 | F-1 | major | §5 要求 stale/conflict/cancelled/closed「由宿主以一次短派发把 `{请求键,终态}` 交给同一实例」，实现只有台账 + `take_conflict/take_stale`，两仓无短派发路径 | 登记 **D-1134-10**（OPEN）；SD-01 沉淀时按现状写"经台账/桥查询"，不写短派发 |
+| F-0 | major（AC-03） | `EventTerminal::Timeout` 两条车道只有代码、零用例 | **包车道已补**（auto-ui `316f7d0a`）：`AUTO_UI_CHECKED_TIMEOUT_MS` seam + `plan1134_timeout`（被扣住的 `Reload` 以 `Timeout` 结算、零发布、迟到应答不再发布、超时后实例仍接事件；5.5 s ×2 绿）。**组件车道仍未在终态层钉住**（它的等待来自会话传入，不走该 seam）——留在 AC-03 的未闭项里 |
 | F-2 | minor | 唤醒用例前后都断言 `st_count==5`，无法区分"是否结算" | **已修**（auto-ui `3ca69a99`）：reload 应答改为 9，唤醒后无计时器等待即见 9 |
 | F-3 | major | 门闩轮的 `latched` 点击多数在在途事件结束时才结算，不能支持"释放前呈现"；split 侧无 paced 样本 | **已补测并更正口径**：split 20 轮 paced（`t04/ac04_split_paced/s1..s20`）——20/20 `latched`、20/20 `Ok`、派发→结算 109–135 ms，但 `presented before release` = **0/20**：split 下门闩 seam 并不扣住请求（同一夹具里 `Tick` 60–70 ms 就结算），所以 split 的"释放前呈现"**未证**，只有 merged 的 20 轮 paced（19/20）成立。§8/§9 原先挂"达标"在门闩轮上的措辞已按下述更正 |
 | F-4 | major | R4（打开时 `Init` 偶发 20 s 未达后端）与 R5（同进程第 35 次 `load_app` 挂起 3/3）只在 §9 表里"未定因"，债务簿无条目 | 登记 **D-1134-11**（OPEN，含复现率与两者 owner） |
