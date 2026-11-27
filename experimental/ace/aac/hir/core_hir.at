@@ -1542,7 +1542,68 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
     return node
 }
 
-fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+// PLAN-1142 T-05: `let xs = [a, b, ..]` expands at statement level into the
+// same shape an explicit construction has: one `list_new` initializer and
+// one discarded push per element, in source order. The elements must already
+// be lowered expressions; anything else is left to the caller's refusal.
+fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, local int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    if (kind(pg, ast, stmt) != "let-stmt" && kind(pg, ast, stmt) != "var-stmt") { return -1 }
+    let value = child_with_role(pg, ast, links, stmt, "value")
+    if (value < 0) { return -1 }
+    var node = value
+    for (node >= 0 && kind(pg, ast, node) != "array-lit") {
+        let form = kind(pg, ast, node)
+        if (form != "expr" && form != "unary-expr" && form != "postfix-expr" && form != "atom-expr") { return -1 }
+        node = first_child(links, node)
+    }
+    if (node < 0) { return -1 }
+    let lane = paged_get(facts, local)
+    if (!is_list(records, lane) || paged_get(facts, node) != lane) { return hir_unsupported() }
+    let elements = child_with_kind(pg, ast, links, node, "array-elems")
+    var count = 0
+    var item = -1
+    if (elements >= 0) {
+        item = first_child(links, elements)
+        for (item >= 0) {
+            count = count + 1
+            item = next_sibling(links, item)
+        }
+    }
+    // Two synthetic rows per element, eight per statement band.
+    if (count > 10) { return hir_unsupported() }
+    var rows = row_count(ast)
+    append_expression(exprs, expr_pos, node, owner, list_new_op(), lane, -1)
+    append_statement(statements, body, initialize_op(), local, node, -1)
+    if (elements < 0) { return 0 }
+    var at = 0
+    item = first_child(links, elements)
+    for (item >= 0) {
+        if (!take_step(fuel, deadline)) { return failed(errors, item, bind_budget()) }
+        // The first element is the `expr` itself; each later one sits in
+        // an `array-elem-tail` behind its comma.
+        var element = item
+        if (kind(pg, ast, item) != "expr") { element = child_with_kind(pg, ast, links, item, "expr") }
+        if (element < 0) { return failed(errors, item, hir_unsupported()) }
+        var pushed = paged_get(expression_ids, element)
+        if (pushed < 0) { pushed = descendant_expression(links, expression_ids, element) }
+        if (pushed < 0) { return failed(errors, element, hir_unsupported()) }
+        let base = rows * 40 + stmt * 48 + at * 2
+        append_expression(exprs, expr_pos, base, owner, read_op(), lane, local)
+        append_expression(exprs, expr_pos, base + 1, owner, list_push_op(), unit_type(), base)
+        paged_push(args, base + 1)
+        paged_push(args, base)
+        paged_push(args, 0)
+        paged_push(args, base + 1)
+        paged_push(args, pushed)
+        paged_push(args, 1)
+        append_statement(statements, body, eval_statement(), -1, base + 1, -1)
+        at = at + 1
+        item = next_sibling(links, item)
+    }
+    return 0
+}
+
+fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var child = start
     for (child >= 0) {
         let node_kind = kind(pg, ast, child)
@@ -1586,6 +1647,13 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 }
                 child = next_sibling(links, child)
                 continue
+            }
+            if (op == initialize_op()) {
+                let array = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, local, exprs, expr_pos, args, statements, errors, fuel, deadline)
+                if (array >= 0) {
+                    child = next_sibling(links, child)
+                    continue
+                }
             }
             if (op == initialize_op() && propagate_receiver(pg, ast, links, stmt) >= 0) {
                 // Lowered by the caller: it needs a branch around the initializer.
@@ -2221,7 +2289,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let block = paged_pop(pending)
         for (true) {
             if (!take_step(fuel, deadline)) { return failed(errors, block, bind_budget()) }
-            let statement = lower_block_prefix(pg, ast, links, declarations, uses, expression_ids, facts, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
+            let statement = lower_block_prefix(pg, ast, links, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
             if (statement < -1) { return statement }
             if (statement == -1) {
                 append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
