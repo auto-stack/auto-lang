@@ -226,6 +226,9 @@ end
 `（脚本与函数内各一）；值位置 `rate(2) + rate(4)*100 + rate(9)*10000` → exit **5020**；既有探针 ABC 未变。**账面如实记**：`cl-res17` 为 **55 PASS**（零丢失）/ **80 FAIL** / 464 named_gap / 0 adapter_error——`legacy.04_control_flow.008/009` 现在能编译并输出正确结果，但从 named_gap 变为 **FAIL**：语料期望 `unit` 通道，而本车道的入口返回整数（程序无值，入口返回 0）。**Unit 入口的尝试已撤回**：av-core 要求返回槽被写过，且本车道启动包装只收 i32 族入口——与 D-1142-09 是同一条边界。过程中两次自纠：直接索引一度扩到 `140*rows`，光预填就吃掉 `av.parity.1122.checked-u64` 的语义步数预算（丢 1 PASS，已恢复到 `64*rows`）；`||` 合并条件在 AAC 的 MIR 里依赖惰性展开索引，不可用。固定组：`aac1050_mir` 66/66、`ace-aac-gen1`/`ace-aac-bridge` PASS、`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8 s 墙钟门，隔离 6.16 s 通过）。
   - **数组字面量（2026-11-27 `800131231`）**：`let xs = [a, b, ..]` 按 §5 的施工分析在**语句层**展开成显式构造已有的形状——`initialize(xs, list_new)` + 每元素一条 `eval(list_push)`（源码顺序）。形状转储确认：`array-lit > array-elems` 的**首个元素本身就是 `expr`**，后续元素各自包在 `array-elem-tail` 里（第一版在此误判，靠给助手函数的拒绝点打不同诊断码定位）。元素须是已降低的表达式；超过 10 个元素具名拒绝（每元素 2 个合成行，落在按语句分配的带内）。绑定之后的下标读与 `.len()` 走既有列表路径，未改。**真实 PE（`prep/gen1-res31`）**：语料形状检查 → exit 1；`[19, 20]` 的 `xs[0] + xs[1]` → exit 39；计算元素 `(xs[0] + 1) * 10 + 5` → exit 205；`[n, n * 2]` → exit 9；`[19, 20]` 的 ABC 与显式 `List.new()` + `push` **逐字节相同**（467 B）。**矩阵 `cl-res18`**：55→**61 PASS**（+`av.parity.1082.{bounds-endpoints, bounds-trap-oob, bounds-trap-negative, array-literal-shape, negative-index-positive-face}`、`av.parity.1094.native-len-unchanged`；其中 2 行由 FAIL 直接转 PASS）/ **78 FAIL** / 460 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `78fe8464…`。固定组：`aac1050_mir` 66/66、`ace-aac-gen1`/`ace-aac-bridge` PASS、`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.98 s 通过）。**同族未开**：空数组 `[]` 在定型阶段 `type.unresolved`；下标赋值 `xs[i] = v` 与复合赋值未降低；顶层数组绑定是 list 车道的模块全局（D-1142-10）。
   - **下标赋值与复合赋值（2026-11-27 `d5abe18f6`）**：`xs[i] = v`、`a op= v`、`xs[i] op= v`（op ∈ `+ - * /`）统一降为「读-合并-写回」：列表元素走 `list_set` 效果，标量走对合并值的普通赋值。两层：绑定此前只给 `assign-stmt` 的写目标名解析使用事实，这两种语句的写目标 `uses = -1`——扩展后同享可变性规则（`let` 位置以 `bind.immutable` 拒绝）；HIR 的 `lower_place_write` 处理两种语句形态（`index-assign-stmt` 是纯下标写；`place-assign-stmt` 取零或一个索引步，字段步与更长链具名拒绝，`<op>-assign > <op> =` 给出合并算子）。表达式行只认领一次：写侧认领名字已登记的那次读，复合下标写的元素读取另取一次读，下标的第二次使用取字面量副本（否则拒绝）。该分支须排在「丢弃调用」的提前返回之前——此前两种语句正是被它吞掉。**真实 PE（`prep/gen1-res32`）**：`xs[0] = 7` 后求和 → exit 27；`a += 1` → exit 2；`xs[1] = xs[1] + 2` → exit 22；语料形 `xs[0] += 1` + `xs[1] = xs[1] + 2` → exit **42**；`-=` `*=` `/=` 连用 → exit 855；两条不可变负控仍 `bind.immutable`。**矩阵 `cl-res19`**：61→**62 PASS**（+`av.parity.1082.bracket-read-write`）/ 78 FAIL / 459 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `ef4e9e0c…`。`compound-statement-family` 未翻：它是无返回值的 `fn main() { .. }`，卡在 Unit 入口（D-1142-09）。固定组：`aac1050_mir` 66/66、`ace-aac-gen1`/`ace-aac-bridge` PASS、`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.67 s 通过）。
+  - **枚举值即判别值（2026-11-27 `4aa6e8ab7`）**：枚举声明此前作为源项目被整体拒绝。现在 `enum-item` 被接纳，成员是无槽声明；定型之后把枚举自身名义车道上的每个表达式**重标为整数车道**（`retag_enum_lanes`），HIR/MIR 因此不需要自己的枚举表示：值 = 判别值（显式 `= n` 或臂序号），模式臂与判别值比较。`Enum.Member` 取值登记为常量（限定名无使用事实时按名字找声明）；限定模式臂 `Color.Red` 是判别值测试（编码为 ≤ −1000，在比较**之前**发出常量——操作数必须先于使用它的表达式），`_` 是通配；判别值测试算测试而非通配（第一版把一切负数当通配，用编号诊断定位）。模式里的成员名/绑定名不再登记为值读；unit 车道的效果臂留在语句位置。定型侧允许枚举值填入整数位置。**真实 PE（`prep/gen1-res34`）**：`Color.Red` → exit 1；`Shape.Point -> return 5` → exit 5；隐式判别值的 `Light.Green` 命中第二臂 → `green
+`；`_` 臂 → `other
+`；值位置的隐式判别值 → exit 1。**矩阵 `cl-res20`**：62→**63 PASS**（+`av.parity.1083.scalar-enum-value`）/ 78 FAIL / 458 named_gap / **0 adapter_error**，PASS 零回归；receipt SHA-256 `8244e4e5…`。固定组：`aac1050_mir` 66/66、`ace-aac-gen1`/`ace-aac-bridge` PASS、`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.91 s 通过）。**同族未开（具名）**：枚举成员直接作 `is` 的被匹配者（`is Light.Green { .. }`，即 `wildcard-arm` 行）在该位置未登记为值；带载荷的臂、guard 臂未做；枚举与整数在普通表达式里比较仍被定型拒绝（`type.operator`）。
   - **同族仍未开（具名）**：脚本位置的传播（脚本无「外层函数」可返回，语义是错误退出）；`legacy.16_option_result.007/008/009/010/011/012/020` 仍卡在这两处与 D-1142-10；Result/Option 车道的模块全局（D-1142-10）；`is` 的字面量臂在函数内、脚本入口与值位置均已闭（`b41ca2f52`、`a9a1d19a9`）；或模式在函数内、脚本入口与值位置均已闭（`8e042d409`；`008/009` 现卡在入口通道合同，见 D-1142-09）。负数字面量臂、guard 臂、枚举模式（`Shape.Point`、`_`）仍具名拒绝；`006_is_stmt` 的期望是定型阶段的 `source.pattern-nonexhaustive`，属定型诊断对齐，不是降低。
 
 ### T-05 聚合臂（`bdd581b3f`，2026-11-27）
@@ -327,6 +330,15 @@ end
 - 矩阵 `cl-res19`（exit 0）：**62 PASS** / 78 FAIL / 459 named_gap / 17 skip / 1 no_pair / 0 adapter_error，+1 PASS、零丢失；receipt `ef4e9e0c…`、rows `df57240e…`。
 - 固定组：`aac1050_mir` 66/66（47.99 s，`prep/native-c11`）；`ace-aac-gen1`、`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.67 s 通过）。
 - 过程记录：三次「按出现次数断言再替换」的编辑脚本因计数不符整体未写入而未察觉（探针用的是旧驱动），改为不依赖计数的替换后才发现分支其实已生效；拒绝点改用不同诊断码经错误表报出后，才定位到绑定层的写目标缺口。
+
+### T-05 枚举值（`4aa6e8ab7`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`、`aac/semantics/typecheck.at`。
+- 真实 PE（`prep/gen1-res34`）：`e1` → exit 1；`e3` → exit 5；`e9` → `other
+`；`e12` → `green
+`；`e5` → exit 1；`e10` → exit 1；`a2`/`o1`/`q7`/`resS`/`m2` ABC 未变。
+- 矩阵 `cl-res20`（exit 0）：**63 PASS** / 78 FAIL / 458 named_gap / 17 skip / 1 no_pair / 0 adapter_error，+1 PASS、零丢失；receipt `8244e4e5…`、rows `58ab56ac…`。
+- 固定组：`aac1050_mir` 66/66（49.91 s，`prep/native-e13`）；`ace-aac-gen1`、`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.91 s 通过）。
 
 ### 固定组并集（`f69ab377d`）
 
