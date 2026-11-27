@@ -23237,6 +23237,36 @@ impl<'a, 's> FnResolver<'a, 's> {
                             r = self.coll.age_widget_numeric_cast(r, VT::F32);
                         }
                     }
+                    // PLAN-131 T-22（用户目标：原版 003 零改动跑通双向编辑）：AGE widget
+                    // 面上，f64 运算另一侧的**不带后缀浮点字面量**按 f64 定型——按原文
+                    // 重新解析，不经 f32 中转。只对字面量生效：f32 值与 f64 运算仍是
+                    // 下方的具名宽度拒绝。
+                    // 作用域门＝字面量原文已由事件车道编译入口登记（别的入口没有登记）。
+                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne)
+                    {
+                        let retype = |other: VT, e: &ResolvedExpr| -> Option<ResolvedExpr> {
+                            if other != VT::F64 {
+                                return None;
+                            }
+                            let RExprKind::TypedLit { vt: VT::F32, .. } = e.kind else {
+                                return None;
+                            };
+                            // 原文由事件车道编译入口按 span 登记（见
+                            // `age_component::f64_literal_text`），这里只认登记过的不带
+                            // 后缀十进制浮点字面量。
+                            let value = crate::source::age_component::f64_literal_text(e.span)?;
+                            Some(ResolvedExpr {
+                                span: e.span,
+                                vt: VT::F64,
+                                kind: RExprKind::TypedLit { vt: VT::F64, bits: value.to_bits() },
+                            })
+                        };
+                        if let Some(typed) = retype(r.vt, &l) {
+                            l = typed;
+                        } else if let Some(typed) = retype(l.vt, &r) {
+                            r = typed;
+                        }
+                    }
                     // PLAN-961: the typed numeric surface — same-type
                     // operands (no implicit promotion), comparisons → bool,
                     // bit ops int-only; the result carries the operand type.
