@@ -187,3 +187,53 @@ fn plan131_entry_lambda_inputs_dispatch_and_take_f64_literals_on_operators() {
     assert_eq!(f(&session).to_bits(), expect.to_bits());
     assert_eq!(f(&session), 97.88);
 }
+
+/// T-22 裁定范围（用户，2026-11-27）：只有**无后缀十进制浮点字面量**在运算另一侧已是
+/// f64 时按原文定型为 f64。显式 f32 字面量、已定型的 f32 值、int 值与 f64 的混宽
+/// 运算仍各是具名拒绝。
+#[test]
+fn plan131_f64_literal_typing_stays_within_the_ratified_scope() {
+    let with = |rhs: &str| {
+        format!("widget Conv {{\n    msg {{ M }}\n    model {{ var c double = 0.0d\n var f float = 1.5 }}\n    view {{ text \"x\" {{}} }}\n    on {{\n        .M -> {{\n            .c = {rhs}\n        }}\n    }}\n}}\n")
+    };
+    // 追认范围内：无后缀字面量（f64 在左、在右两侧都成立）。
+    compile(&with(".c * 9.0")).unwrap_or_else(|e| panic!("unsuffixed literal beside f64: {e}"));
+    compile(&with("100.0 - .c")).unwrap_or_else(|e| panic!("unsuffixed literal beside f64: {e}"));
+    let compare = "widget Conv {
+    msg { M }
+    model { var c double = 0.0d
+ var b bool = false }
+    view { text \"x\" {} }
+    on {
+        .M -> {
+            .b = .c == 0.0
+        }
+    }
+}
+";
+    compile(compare).unwrap_or_else(|e| panic!("comparison beside an unsuffixed literal: {e}"));
+    // 范围外：显式 f32 字面量。
+    for lit in ["9.0f", "9.0f32"] {
+        refuses(&with(&format!(".c * {lit}")), "type-mismatch");
+    }
+    // 范围外：已定型的 f32 值、int 值。
+    refuses(&with(".c * .f"), "type-mismatch");
+    refuses(&with(".c + 9"), "type-mismatch");
+    refuses(&with(".f * 9.0"), "type-mismatch");
+}
+
+/// T-22 裁定（用户，2026-11-27）：绑定字段先接收类型正确的值，再执行 lambda。
+#[test]
+fn plan131_entry_lambda_writes_the_bound_field_before_the_lambda_body() {
+    let src = "widget Conv {\n    model { var c double = 1.0d\n var f double = 2.0d }\n    view {\n        input (value: .c) {\n            oninput: () => {.c = .c * 2.0d}\n        }\n    }\n}\n";
+    let program = compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let mut session = program.open_session(&[]).unwrap();
+    session.dispatch("__age_view_lambda_0", &[ComponentFieldValue::F64(21.0)]).unwrap();
+    let read = |n: &str| match session.read_state(n).unwrap().unwrap() {
+        ComponentFieldValue::F64(v) => v,
+        other => panic!("`{n}` must read back as F64, got {other:?}"),
+    };
+    // 载荷 21 先写进字段，lambda 体看到的是 21（不是声明初值 1），结果是 42。
+    assert_eq!(read("c"), 42.0);
+    assert_eq!(read("f"), 2.0, "the lambda body alone decides what else changes");
+}
