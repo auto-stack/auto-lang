@@ -337,6 +337,10 @@ mod plan981_event_b_av;
 mod plan981_f32_surface;
 #[path = "cases/plan131_f64_state.rs"]
 mod plan131_f64_state;
+#[path = "cases/plan131_event_lists.rs"]
+mod plan131_event_lists;
+#[path = "cases/plan131_math_round.rs"]
+mod plan131_math_round;
 #[path = "cases/plan981_gfx_hooks.rs"]
 mod plan981_gfx_hooks;
 #[path = "cases/plan981_gfx_host.rs"]

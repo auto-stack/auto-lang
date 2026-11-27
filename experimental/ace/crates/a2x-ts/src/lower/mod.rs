@@ -1027,6 +1027,10 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let display = match self.expr_ty(operand)? {
                     Ty::I32 => "a2x_str_display_i32",
                     Ty::F32 => "a2x_str_display_f32",
+                    // PLAN-131 T-16: the AGE faces display a bool as true/false
+                    // (the AV executor gained the same arm); the resolver only
+                    // builds this node on those faces.
+                    Ty::Bool => "a2x_str_display_bool",
                     Ty::Dyn if self.widget_json_enabled() => "a2x_dyn_display",
                     ty => return Err(A2xReject::unsupported_expr(format!("TextDisplay of {ty:?}"))),
                 };

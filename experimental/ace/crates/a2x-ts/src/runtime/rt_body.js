@@ -966,6 +966,11 @@ export function a2x_str_display_f32(v) {
   return new A2xOwnedStr(_encoder.encode(_displayF32(a2x_f32_round(v))));
 }
 
+/** Owned Str `true` / `false` of a checked bool (AGE text display). */
+export function a2x_str_display_bool(v) {
+  return new A2xOwnedStr(_encoder.encode(v ? "true" : "false"));
+}
+
 function _charValue(c) {
   if (typeof c === "string") {
     if (c.length === 0) _trap("InvalidScalar", "empty character literal");

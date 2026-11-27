@@ -4600,7 +4600,12 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 let displayable = matches!(source, Some(MirType::I32 | MirType::F32))
                     // PLAN-131：AGE 的 owned 值面把 bool 显示成 `true`/`false`
                     //（元素视图的 `f"show = ${.flag}"`），执行器有对应分支。
-                    || (self.module.profile == crate::contract::AV_OWNED_PROFILE
+                    // PLAN-131 T-20：AGE 的**元素视图面**同样显示 bool——解析侧按
+                    // `elem_view_admission`/`age_package` 放行（T-16），包面车道落在
+                    // collections 家族域而不是 owned 面；此前只认 owned profile，
+                    // 包面的 bool 插值在执行前被 `mir.text-display` 拒。
+                    || ((self.module.profile == crate::contract::AV_OWNED_PROFILE
+                        || self.elem_view_surface())
                         && matches!(source, Some(MirType::Bool)))
                     || (self.is_closures
                         && matches!(

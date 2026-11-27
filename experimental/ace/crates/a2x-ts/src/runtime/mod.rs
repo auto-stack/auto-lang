@@ -104,6 +104,7 @@ pub const EXPORT_NAMES: &[&str] = &[
     "a2x_str_concat",
     "a2x_str_display_i32",
     "a2x_str_display_f32",
+    "a2x_str_display_bool",
     "a2x_str_eq",
     "a2x_str_free",
     "a2x_str_from_char",

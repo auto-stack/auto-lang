@@ -137,3 +137,16 @@ pub fn floor(x float) float {
     }
     return acc
 }
+/// PLAN-131 T-21（003 真语料）：**`math.round(f64) -> f64` 受检宿主名合同**。
+///
+/// - 签名：`round(x: double) double`——实参与结果都是 f64；f32/int 实参、
+///   arity 错各是具名拒绝，不做任何宽度转换。
+/// - 效应：纯函数、无副作用（不读写任何状态）。
+/// - 舍入：取最近的整数，**中点远离零**（2.5 → 3.0，-2.5 → -3.0），与旧 VM
+///   的 `Math.round`（`f64::round`）逐位一致；`round(-0.25)` 是 `-0.0`。
+///   不用 `floor(x + 0.5)`：`0.49999999999999994 + 0.5` 在 f64 里进位成 1.0。
+///
+/// 执行体在 ACE 组件面事件车道上以 AST 铸成（auto-lang
+/// `core/src/source/age_component.rs` 的 `ROUND_FAMILY`：幅值上取精确 floor，
+/// 再看小数部分），因为包面词法没有 `double` 类型词，这里写不出可编译的
+/// `fn`。未登记的 `math.*` 名字在该车道具名拒绝。

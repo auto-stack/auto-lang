@@ -309,13 +309,13 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
             require: [type, op, overflow, lhs, rhs]
             forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
         }
-        branch(key: "expr.binary:div_f64") {
-            require: [type, op, overflow, lhs, rhs]
-            forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        branch(key: "expr.binary:div_f64") {  // PLAN-131 T-21：除法/取余不带 overflow（与 f32 及发射侧一致；T-18 误抄了加减的分支）
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
         }
         branch(key: "expr.binary:rem_f64") {
-            require: [type, op, overflow, lhs, rhs]
-            forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
         }
         branch(key: "expr.binary:lt_f64") {
             require: [type, op, lhs, rhs]

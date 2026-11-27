@@ -1653,6 +1653,20 @@ pub fn lower_checked_age_package(
         out.owner.schema = ace_av_core::contract::MIR_DYNAMIC_SCHEMA.to_string();
         out.profile = ace_av_core::contract::AV_DYNAMIC_PROFILE.to_string();
         out.capabilities.push(ace_av_core::contract::SHARED_COLLECTION_ARGS_CAPABILITY.into());
+        // PLAN-131 T-20：AGE 包面的 MIR 带上元素视图标记——该面的 HIR 已按
+        // 元素视图裁决（`verify_auto_language_age_elem_view`），MIR verify 据此
+        // 同样放行 bool 文本显示（与组件面 owned 面的 T-16 分支同一契约）。
+        // 带 `av.language-values/1` 的动态模块不加：元素视图面与值面在 MIR 准入
+        // 里是两套能力集，同挂会让值面能力落成 `mir.capability-unknown`
+        // （`age_package_bare_list_preserves_dynamic_records_through_av` 实证）。
+        // 动态 AGE 包面的 bool 显示仍停在 `mir.text-display`，是具名边界。
+        if !out
+            .capabilities
+            .iter()
+            .any(|c| c == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY)
+        {
+            out.capabilities.push(AGE_ELEM_VIEW_CAPABILITY.into());
+        }
         for function in &mut out.funcs {
             function.owner.schema.clone_from(&out.owner.schema);
         }
