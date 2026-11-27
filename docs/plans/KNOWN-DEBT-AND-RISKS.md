@@ -5568,7 +5568,10 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：原生后端（mn）/ PLAN-1142 T-05（数值）。
 - **关闭条件**：该 MIR 在原生后端通过校验并有真实 PE 正例（输出 `3`），或后端给出可读诊断使 AAC 能具名拒绝。
 
-## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本（OPEN，2026-11-27 PLAN-1142 work）
+## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本，也不能是 Unit（OPEN，2026-11-27 PLAN-1142 work）
+
+- **2026-11-27 扩充（`8e042d409`）**：同一边界也挡住**无尾值程序**。语料对「只打印、无尾值」的程序期望 `unit` 通道；AAC 现在能编译并正确运行它们，但入口只能合成「返回 0」的整数入口（通道 `value`），`legacy.04_control_flow.008/009` 因此从 named_gap 变为 FAIL（`av_channel` 不匹配）。Unit 入口的尝试已撤回：HIR 可放宽，但 av-core 要求返回槽被写过（`mir.uninitialized-read: return of uninitialized slot`），且本车道启动包装只收零参 i32 族入口。
+
 
 - **现象**：脚本的值是文本时（`if succ { print("I won!") "succ" } else { .. "failed" }`，或纯字面量 `"done"`），编译产出 MIR/ABC 后在桥接处失败：`mir.entry-sig`（collections/closures 家族入口结果必须是标量）或 `bridge.native-entry`（启动包装要求零参 i32 族入口）。
 - **与实现的关系**：av-core `mir_verify` 的入口合同只对标量（data 面另放行 owned `Str` 结果，但要求 host 侧接收并单次释放）；Gen1 的 PE 车道以退出码承载入口值，没有文本通道。此前这类源码在更早阶段（`hir.unsupported`）即被拒，边界从未被触及；`6925a4e56` 让脚本值位置 `if` 通过后首次暴露为无主 `adapter_error`，矩阵适配器已把它命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap）。
