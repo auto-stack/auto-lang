@@ -1112,7 +1112,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (owner >= 0 && (core_value_type(records, t) || t == unit_type())) {
             let node_kind = kind(pg, ast, row)
             // PLAN-1142 T-05: `Enum.Member` is the member's discriminant.
-            if (node_kind == "postfix-expr" || node_kind == "condition-postfix") {
+            if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
                 let discriminant = enum_value(pg, ast, links, src, declarations, uses, row, fuel, deadline)
                 if (discriminant >= 0) {
                     add_expression(exprs, expr_pos, expressions, row, owner, constant_op(), integer_type(), discriminant)
@@ -2116,22 +2116,27 @@ fn arm_tests(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     return first
 }
 
-// The scrutinee local of an `is` over an int or bool: its definition row, or
-// -1 when the statement is not that shape.
+// The scrutinee local of an `is` over an int or bool: its definition row
+// (or its registered expression when the scrutinee is a constant such as an
+// enum member), or -1 when the statement is not that shape.
 fn scalar_scrutinee(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, statement int, fuel List<int>, deadline i64, errors List<int>) int {
     let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
     if (scrutinee < 0) { return -1 }
     let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
-    if (binding < 0) { return -1 }
-    let root = paged_get(uses, binding)
-    let lane = paged_get(facts, binding)
-    if (lane != integer_type() && lane != boolean_type()) { return -1 }
-    if (root < 0 || !local_definition(decl_category(declarations, root))) {
-        // A registered value that is not a local (an enum member) is its own
-        // read; the callers refuse a second test, which would need a local.
-        if (first_read_of(links, expressions, scrutinee) < 0) { return -1 }
+    if (binding >= 0) {
+        let root = paged_get(uses, binding)
+        let lane = paged_get(facts, binding)
+        if (root >= 0 && local_definition(decl_category(declarations, root))) {
+            if (lane == integer_type() || lane == boolean_type()) { return binding }
+            return -1
+        }
     }
-    return binding
+    let read = first_read_of(links, expressions, scrutinee)
+    if (read >= 0) {
+        let read_lane = paged_get(facts, read)
+        if (read_lane == integer_type() || read_lane == boolean_type()) { return read }
+    }
+    return -1
 }
 
 // The registered expression of a scrutinee, through its wrappers.
@@ -2189,6 +2194,8 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     let binding = scalar_scrutinee(pg, ast, links, declarations, uses, expressions, facts, statement, fuel, deadline, errors)
     if (binding < 0) { return hir_unsupported() }
     let root = paged_get(uses, binding)
+    var is_local = false
+    if (root >= 0) { is_local = local_definition(decl_category(declarations, root)) }
     let lane = paged_get(facts, binding)
     let count = row_count(ast)
     var bodies = paged_new()
@@ -2248,7 +2255,14 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             // it; every later test reads again (a row is claimed once).
             lhs = first_read
         } else {
-            append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
+            if (is_local) {
+                append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
+                lhs = base
+            } else {
+                let cloned = clone_literal(exprs, expr_pos, base, first_read)
+                if (cloned < 0) { return hir_unsupported() }
+                lhs = cloned
+            }
         }
         // A discriminant test carries its own constant, emitted before the
         // comparison: an operand must precede the expression that uses it.
@@ -2263,7 +2277,6 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         } else {
             rhs = paged_get(expressions, tested)
         }
-        if (at > 0 && !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
         binary_inputs(args, base + 1, lhs, rhs)
         // Every test has its own then edge. The arm's first test owns the
         // body; each later test gets a copy of it, which is only possible
@@ -2316,6 +2329,8 @@ fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
     let binding = scalar_scrutinee(pg, ast, links, declarations, uses, expressions, facts, node, fuel, deadline, errors)
     if (binding < 0) { return hir_unsupported() }
     let root = paged_get(uses, binding)
+    var is_local = false
+    if (root >= 0) { is_local = local_definition(decl_category(declarations, root)) }
     let lane = paged_get(facts, binding)
     let count = row_count(ast)
     var values = paged_new()
@@ -2364,7 +2379,14 @@ fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         if (at == 0 && first_read >= 0) {
             lhs = first_read
         } else {
-            append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
+            if (is_local) {
+                append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
+                lhs = base
+            } else {
+                let cloned = clone_literal(exprs, expr_pos, base, first_read)
+                if (cloned < 0) { return hir_unsupported() }
+                lhs = cloned
+            }
         }
         // A discriminant test carries its own constant, emitted before the
         // comparison: an operand must precede the expression that uses it.
@@ -2379,7 +2401,6 @@ fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src 
         } else {
             rhs = paged_get(expressions, tested)
         }
-        if (at > 0 && !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
         binary_inputs(args, base + 1, lhs, rhs)
         var otherwise = -1
         if (at + 1 < tests) {
@@ -2423,7 +2444,12 @@ fn is_value_position(pg List<int>, ast List<List<int>>, links List<List<int>>, f
             let rhs = child_with_role(pg, ast, links, arm, "rhs")
             let inner = first_child(links, rhs)
             // A discarded effect (a unit lane) is a statement arm, not a value.
-            if (rhs < 0 || inner < 0 || kind(pg, ast, inner) != "expr" || paged_get(facts, inner) == unit_type()) { return false }
+            // The wrapper rows carry no lane: the lane is read from the first
+            // typed row below them.
+            if (rhs < 0 || inner < 0 || kind(pg, ast, inner) != "expr") { return false }
+            var typed_row = inner
+            for (typed_row >= 0 && paged_get(facts, typed_row) == 0) { typed_row = first_child(links, typed_row) }
+            if (typed_row < 0 || paged_get(facts, typed_row) == unit_type()) { return false }
             counted = counted + 1
         }
         arm = next_sibling(links, arm)
@@ -2502,8 +2528,9 @@ fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     // condition position, so the step is recognised by its dot and name).
     let step = next_sibling(links, atom)
     if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
-    if (child_with_kind(pg, ast, links, step, "dot") < 0) { return -1 }
-    let member = last_child(links, step)
+    let part = postfix_step(pg, ast, links, step)
+    if (part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0) { return -1 }
+    let member = last_child(links, part)
     if (member < 0 || kind(pg, ast, member) != "ident") { return -1 }
     return enum_discriminant(pg, ast, links, src, item, member, fuel, deadline)
 }
