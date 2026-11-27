@@ -78,6 +78,17 @@ use app.core_ops.result_err_project_op
 use app.core_records.is_result
 use app.core_records.result_payload
 use app.core_records.result_error
+use app.core_ops.enum_pack_op
+use app.core_ops.enum_guard_op
+use app.core_ops.enum_project_op
+use app.core_ops.enum_pack_form
+use app.core_ops.enum_guard_form
+use app.core_ops.enum_project_form
+use app.core_ops.enum_arm_of
+use app.core_records.is_enum
+use app.core_records.enum_arm_count
+use app.core_records.enum_arm_payload
+use app.core_records.enum_is_single_payload
 use app.core_ops.option_project_op
 use app.core_ops.platform_call_op
 use app.core_ops.create_closure_op
@@ -1207,8 +1218,28 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         let t = paged_get(facts, row)
         if (owner >= 0 && (core_value_type(records, t) || t == unit_type())) {
             let node_kind = kind(pg, ast, row)
-            // PLAN-1142 T-05: `Enum.Member` is the member's discriminant.
+            // PLAN-1142 T-05: `Enum.Member` is the member's discriminant (scalar
+            // enums) or a unit variant pack (single-payload enums).
             if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
+                if (is_enum(records, t)) {
+                    let atom = first_child(links, row)
+                    let prefix = first_child(links, atom)
+                    let step = next_sibling(links, atom)
+                    if (atom >= 0 && prefix >= 0 && kind(pg, ast, prefix) == "ident" && step >= 0 && next_sibling(links, step) < 0) {
+                        var item = paged_get(uses, prefix)
+                        if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
+                        let part = postfix_step(pg, ast, links, step)
+                        let member = last_child(links, part)
+                        if (item >= 0 && part >= 0 && child_with_kind(pg, ast, links, part, "dot") >= 0 && member >= 0 && kind(pg, ast, member) == "ident") {
+                            let arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, member))
+                            if (arm_idx >= 0 && enum_arm_payload(records, t, arm_idx) == 0) {
+                                add_expression(exprs, expr_pos, expressions, row, owner, enum_pack_op() + arm_idx, t, -1)
+                                row = row - 1
+                                continue
+                            }
+                        }
+                    }
+                }
                 let discriminant = enum_value(pg, ast, links, src, declarations, uses, row, fuel, deadline)
                 if (discriminant >= 0) {
                     add_expression(exprs, expr_pos, expressions, row, owner, constant_op(), integer_type(), discriminant)
@@ -1583,6 +1614,61 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (counted != 1) { return failed(errors, row, hir_unsupported()) }
                     payload = owned_text_position(count, facts, exprs, expr_pos, args, option_payload(records, t), payload, owner, row, fuel, deadline)
                     register_call(exprs, expr_pos, expressions, result, row, owner, option_some_op(), t, payload)
+                    paged_push(args, row)
+                    paged_push(args, payload)
+                    paged_push(args, 0)
+                    row = row - 1
+                    continue
+                }
+                if (is_enum(records, t)) {
+                    let postfix = call_postfix(pg, ast, links, row)
+                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    let atom = first_child(links, postfix)
+                    if (atom < 0) { return failed(errors, row, hir_unsupported()) }
+                    let prefix = first_child(links, atom)
+                    let step = next_sibling(links, atom)
+                    if (prefix < 0 || kind(pg, ast, prefix) != "ident" || step < 0 || next_sibling(links, step) >= 0) { return failed(errors, row, hir_unsupported()) }
+                    var item = paged_get(uses, prefix)
+                    if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
+                    let part = postfix_step(pg, ast, links, step)
+                    let member = last_child(links, part)
+                    if (item < 0 || part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0 || member < 0 || kind(pg, ast, member) != "ident") { return failed(errors, row, hir_unsupported()) }
+                    let arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, member))
+                    if (arm_idx < 0) { return failed(errors, row, hir_reference_error()) }
+                    let wanted = enum_arm_payload(records, t, arm_idx)
+                    if (wanted <= 0) { return failed(errors, row, hir_type_error()) }
+                    var payload = -1
+                    var counted = 0
+                    let arguments = call_args(pg, ast, links, row)
+                    if (arguments >= 0) {
+                        var arg_child = first_child(links, arguments)
+                        for (arg_child >= 0) {
+                            if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                            let cf = kind(pg, ast, arg_child)
+                            var arg_node = -1
+                            if (cf == "arg") { arg_node = arg_child }
+                            if (cf == "arg-tail") { arg_node = child_with_kind(pg, ast, links, arg_child, "arg") }
+                            if (arg_node >= 0) {
+                                var val_node = first_child(links, arg_node)
+                                if (val_node >= 0 && kind(pg, ast, val_node) == "named-arg") {
+                                    val_node = child_with_role(pg, ast, links, val_node, "value")
+                                }
+                                var found = -1
+                                if (val_node >= 0) {
+                                    found = paged_get(expressions, val_node)
+                                    if (found < 0) { found = descendant_expression(links, expressions, val_node) }
+                                }
+                                if (found >= 0) {
+                                    payload = found
+                                    counted = counted + 1
+                                }
+                            }
+                            arg_child = next_sibling(links, arg_child)
+                        }
+                    }
+                    if (counted != 1 || payload < 0) { return failed(errors, row, hir_unsupported()) }
+                    payload = owned_text_position(count, facts, exprs, expr_pos, args, wanted, payload, owner, row, fuel, deadline)
+                    register_call(exprs, expr_pos, expressions, result, row, owner, enum_pack_op() + arm_idx, t, payload)
                     paged_push(args, row)
                     paged_push(args, payload)
                     paged_push(args, 0)
@@ -2218,7 +2304,7 @@ fn arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expressio
     let op = paged_get(exprs, position + 2)
     // The value of a statement-position arm is discarded: only an effect may
     // stand there, as in any other discarded statement.
-    if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op()) { return hir_unsupported() }
+    if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
     if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, binding, -1) }
     append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
     append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
@@ -2710,6 +2796,368 @@ fn last_child(links List<List<int>>, node int) int {
     return found
 }
 
+fn enum_arm_index_by_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, item int, wanted Str) int {
+    var member = first_child(links, item)
+    var index = 0
+    for (member >= 0) {
+        if (kind(pg, ast, member) == "enum-member") {
+            let arm = child_with_role(pg, ast, links, member, "arm")
+            if (arm >= 0) {
+                let named = child_with_role(pg, ast, links, arm, "name")
+                if (named >= 0 && spelling(src, ast, named) == wanted) { return index }
+                index = index + 1
+            }
+        }
+        member = next_sibling(links, member)
+    }
+    return -1
+}
+
+fn enum_clone_value(exprs List<List<int>>, expr_pos List<List<int>>, row int, value int) int {
+    let position = paged_get(expr_pos, value)
+    if (position < 0) { return -1 }
+    let op = paged_get(exprs, position + 2)
+    if (op != constant_op() && op != text_literal_op() && op != char_literal_op() && op != read_op()) { return -1 }
+    append_expression(exprs, expr_pos, row, paged_get(exprs, position + 1), op, paged_get(exprs, position + 3), paged_get(exprs, position + 4))
+    return row
+}
+
+// A copy of a read of an arm's pattern binding: the binding is initialized
+// once, so the copy projects the payload from a fresh read of the scrutinee.
+// Any other value is cloned as a literal or a local read.
+fn enum_clone_binding(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, value int, owner int, root int, lane int, arm_idx int, arm_lane int) int {
+    let position = paged_get(expr_pos, value)
+    if (position < 0) { return -1 }
+    if (arm_idx >= 0 && paged_get(exprs, position + 2) == read_op() && paged_get(exprs, position + 3) == arm_lane) {
+        append_expression(exprs, expr_pos, row, owner, read_op(), lane, root)
+        append_expression(exprs, expr_pos, row + 1, owner, enum_project_op() + arm_idx, arm_lane, row)
+        paged_push(args, row + 1)
+        paged_push(args, row)
+        paged_push(args, 0)
+        return row + 1
+    }
+    return enum_clone_value(exprs, expr_pos, row, value)
+}
+
+// The block of an enum arm body. A block body is the source block itself (it
+// is entered from one place only); a single statement gets its own block at
+// `synthetic`, the pattern binding initialized from `projection`. A dup of an
+// arm re-emits literal, local-read and console-literal values at the `clone`
+// ids, because a row is claimed once; anything else is a refusal.
+fn enum_arm_block(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, body int, binding int, projection int, synthetic int, clone int, dup int, owner int, root int, lane int, arm_idx int, arm_lane int, fuel List<int>, deadline i64) int {
+    if (kind(pg, ast, body) == "block") {
+        if (dup > 0) { return hir_unsupported() }
+        return body
+    }
+    let form = kind(pg, ast, body)
+    if (form == "return-stmt") {
+        let result = child_with_role(pg, ast, links, body, "value")
+        if (result < 0 || paged_get(expression_ids, result) < 0) { return hir_unsupported() }
+        var source = paged_get(expression_ids, result)
+        if (dup > 0) {
+            source = enum_clone_binding(exprs, expr_pos, args, clone, source, owner, root, lane, arm_idx, arm_lane)
+            if (source < 0) { return hir_unsupported() }
+        }
+        let value = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, paged_get(facts, owner), source, owner, body, fuel, deadline)
+        if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, projection, -1) }
+        append_block(blocks, synthetic, owner, return_exit(), -1, value)
+        return synthetic
+    }
+    var expression = paged_get(expression_ids, body)
+    if (expression < 0) { expression = descendant_expression(links, expression_ids, body) }
+    if (expression < 0) { return hir_unsupported() }
+    let position = paged_get(expr_pos, expression)
+    if (position < 0) { return hir_unsupported() }
+    let op = paged_get(exprs, position + 2)
+    // The value of a statement-position arm is discarded: only an effect may
+    // stand there, as in any other discarded statement.
+    if (op != console_print_op() && op != platform_call_op() && !list_mutation_op(op) && op != list_remove_op() && op != field_set_op()) { return hir_unsupported() }
+    if (dup > 0) {
+        expression = clone_effect(exprs, expr_pos, args, owner, clone, expression)
+        if (expression < 0) { return hir_unsupported() }
+    }
+    if (binding >= 0) { append_statement(statements, synthetic, initialize_op(), binding, projection, -1) }
+    append_statement(statements, synthetic, eval_statement(), -1, expression, -1)
+    append_block(blocks, synthetic, owner, fallthrough_exit(), -1, -1)
+    return synthetic
+}
+
+// PLAN-1142 T-05: `is e { E.A(v) -> ..; E.B -> ..; else -> .. }` over a local
+// of a single-payload enum lane. Each arm is one test on the value's arm
+// index; the payload of a binding arm is projected through its own arm.
+//
+// The tests are else-chained: every block has exactly one predecessor (a
+// block reached twice is refused by the block walk). The scrutinee's own read
+// is the first test's operand (an unread expression is refused as unused);
+// every later test reads again. A failed test continues to the next arm; the
+// last arm is the else edge of the test before it: a trailing `else` arm, or
+// an unguarded last arm. A single arm that covers the whole enum ends in an
+// unreachable return, so a value-returning owner keeps one exit.
+//
+// A guarded arm branches inside its own block: the guard selects the body,
+// and a failed guard continues to the rest of the chain, which is lowered
+// again for that path (up to three guarded arms). A dup can only re-emit a
+// single-statement body, so every arm after the first guarded one must be one.
+fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, records List<List<int>>, facts List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, pending List<List<int>>, statement int, block int, owner int, loop_id int, fuel List<int>, deadline i64) int {
+    let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
+    if (scrutinee < 0) { return hir_unsupported() }
+    let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    if (binding < 0) { return hir_unsupported() }
+    let root = paged_get(uses, binding)
+    let lane = paged_get(facts, binding)
+    var value = paged_get(expression_ids, scrutinee)
+    if (value < 0) { value = descendant_expression(links, expression_ids, scrutinee) }
+    if (root < 0 || value < 0 || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
+    if (!is_enum(records, lane)) { return hir_unsupported() }
+    var arm_rows = paged_new()
+    var arm_indices = paged_new()
+    var arm_bindings = paged_new()
+    var arm_guards = paged_new()
+    var arm_bodies = paged_new()
+    var arm = first_child(links, statement)
+    for (arm >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let arm_form = kind(pg, ast, arm)
+        if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
+            var pat_container = arm
+            let matched = child_with_role(pg, ast, links, arm, "pat")
+            if (matched >= 0) { pat_container = matched }
+            let qual = child_with_kind(pg, ast, links, pat_container, "arm-qual")
+            let name_row = child_with_role(pg, ast, links, pat_container, "pattern")
+            var payload = child_with_role(pg, ast, links, pat_container, "payload")
+            if (payload < 0 && pat_container != arm) { payload = child_with_role(pg, ast, links, arm, "payload") }
+            var body = child_with_role(pg, ast, links, arm, "body")
+            if (body < 0) {
+                let rhs = child_with_role(pg, ast, links, arm, "rhs")
+                if (rhs >= 0) { body = first_child(links, rhs) }
+            }
+            let guard = child_with_role(pg, ast, links, arm, "guard")
+            var arm_idx = -1
+            if (qual >= 0) {
+                let q_tok = first_child(links, qual)
+                if (q_tok < 0 || name_row < 0 || body < 0) { return hir_unsupported() }
+                var item = paged_get(uses, q_tok)
+                if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, q_tok)) }
+                if (item < 0) { return hir_unsupported() }
+                arm_idx = enum_arm_index_by_name(pg, ast, links, src, item, spelling(src, ast, name_row))
+                if (arm_idx < 0) { return hir_unsupported() }
+                let expected_payload = enum_arm_payload(records, lane, arm_idx)
+                if (payload >= 0) {
+                    if (expected_payload <= 0 || decl_category(declarations, payload) != pattern_binding_decl() || paged_get(facts, payload) != expected_payload) {
+                        return hir_unsupported()
+                    }
+                } else {
+                    if (expected_payload > 0) { return hir_unsupported() }
+                }
+            } else {
+                var wild = false
+                if (name_row >= 0) {
+                    let w = spelling(src, ast, name_row)
+                    wild = w == "_" || w == "else"
+                }
+                if (child_with_kind(pg, ast, links, pat_container, "else") >= 0) { wild = true }
+                if (!wild || body < 0 || payload >= 0 || guard >= 0) { return hir_unsupported() }
+            }
+            // A block holding exactly one statement is that statement: it
+            // can then be re-emitted for a copy of the chain.
+            if (kind(pg, ast, body) == "block") {
+                var inner = first_child(links, body)
+                var only = -1
+                var counted = 0
+                for (inner >= 0) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    let inner_form = kind(pg, ast, inner)
+                    if (inner_form != "lbrace" && inner_form != "rbrace") {
+                        only = inner
+                        counted = counted + 1
+                    }
+                    inner = next_sibling(links, inner)
+                }
+                if (counted == 1 && only >= 0) {
+                    body = only
+                    // A statement in a block sits in a `stmt` wrapper.
+                    if (kind(pg, ast, only) == "stmt") {
+                        let held = first_child(links, only)
+                        if (held >= 0 && next_sibling(links, held) < 0) { body = held }
+                    }
+                }
+            }
+            paged_push(arm_rows, arm)
+            paged_push(arm_indices, arm_idx)
+            paged_push(arm_bindings, payload)
+            paged_push(arm_guards, guard)
+            paged_push(arm_bodies, body)
+        } else {
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
+        }
+        arm = next_sibling(links, arm)
+    }
+    let total = paged_len(arm_rows)
+    if (total == 0) { return hir_unsupported() }
+    let count = row_count(ast)
+    // A wildcard shadows every arm after it, so it can only be the last one.
+    var at = 0
+    for (at < total) {
+        if (paged_get(arm_indices, at) == -1 && at + 1 != total) { return hir_unsupported() }
+        at = at + 1
+    }
+    let has_wild = paged_get(arm_indices, total - 1) == -1
+    if (has_wild && total == 1) { return hir_unsupported() }
+    // A guarded last arm has nowhere to go when its guard fails.
+    var guarded = 0
+    var first_guarded = -1
+    at = 0
+    for (at < total) {
+        if (paged_get(arm_guards, at) >= 0) {
+            guarded = guarded + 1
+            if (first_guarded < 0) { first_guarded = at }
+        }
+        at = at + 1
+    }
+    if (guarded > 3 || paged_get(arm_guards, total - 1) >= 0) { return hir_unsupported() }
+    if (first_guarded >= 0) {
+        at = first_guarded + 1
+        for (at < total) {
+            if (kind(pg, ast, paged_get(arm_bodies, at)) == "block") { return hir_unsupported() }
+            at = at + 1
+        }
+    }
+    let last_row = paged_get(arm_rows, total - 1)
+    let last_body = paged_get(arm_bodies, total - 1)
+    let last_binding = paged_get(arm_bindings, total - 1)
+    var last_lane = 0
+    if (paged_get(arm_indices, total - 1) >= 0) { last_lane = enum_arm_payload(records, lane, paged_get(arm_indices, total - 1)) }
+    // The last arm's block in dup `dup` of the chain, built on first use.
+    var last_built = paged_new()
+    at = 0
+    for (at < 8) {
+        paged_push(last_built, 0)
+        at = at + 1
+    }
+    // One test per work item: the arm index, the block it is emitted into,
+    // and the chain dup it belongs to.
+    var work_arm = paged_new()
+    var work_block = paged_new()
+    var work_copy = paged_new()
+    paged_push(work_arm, 0)
+    paged_push(work_block, block)
+    paged_push(work_copy, 0)
+    for (paged_len(work_arm) > 0) {
+        let i = paged_pop(work_arm)
+        let cursor_block = paged_pop(work_block)
+        let dup = paged_pop(work_copy)
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let ar = paged_get(arm_rows, i)
+        let aidx = paged_get(arm_indices, i)
+        let abind = paged_get(arm_bindings, i)
+        let aguard = paged_get(arm_guards, i)
+        let abody = paged_get(arm_bodies, i)
+        let base = count * 96 + ar * 64 + dup * 8
+        let clone = count * 160 + ar * 64 + dup * 8
+        // The test: `value` is the scrutinee's own read for the very first
+        // one; the others read again (a row is claimed once).
+        var operand = base + 5
+        if (i == 0 && dup == 0) {
+            operand = value
+        } else {
+            append_expression(exprs, expr_pos, base + 5, owner, read_op(), lane, root)
+        }
+        append_expression(exprs, expr_pos, base + 1, owner, enum_guard_op() + aidx, boolean_type(), operand)
+        paged_push(args, base + 1)
+        paged_push(args, operand)
+        paged_push(args, 0)
+        // A copy's body projects the binding itself; an unused projection
+        // would be refused as an unread expression.
+        if (abind >= 0 && dup == 0) {
+            append_expression(exprs, expr_pos, base + 6, owner, read_op(), lane, root)
+            append_expression(exprs, expr_pos, base + 2, owner, enum_project_op() + aidx, enum_arm_payload(records, lane, aidx), base + 6)
+            paged_push(args, base + 2)
+            paged_push(args, base + 6)
+            paged_push(args, 0)
+        }
+        // A guarded arm's binding is initialized in its guard block, before
+        // the guard runs; its body must not initialize it again (an
+        // expression is claimed once).
+        var body_binding = abind
+        if (aguard >= 0 || dup > 0) { body_binding = -1 }
+        let body_blk = enum_arm_block(pg, ast, links, expression_ids, facts, exprs, expr_pos, args, blocks, statements, abody, body_binding, base + 2, base + 7, clone, dup, owner, root, lane, aidx, enum_arm_payload(records, lane, aidx), fuel, deadline)
+        if (body_blk < 0) { return body_blk }
+        if (kind(pg, ast, abody) == "block") { queue_block(pending, abody, first_child(links, abody), loop_id) }
+        // Where a failed test continues: the chain's next block, or the last
+        // arm's own block.
+        var otherwise = -1
+        if (i + 1 == total - 1) {
+            if (kind(pg, ast, last_body) == "block") {
+                otherwise = last_body
+            } else {
+                otherwise = count * 96 + last_row * 64 + dup * 8 + 7
+            }
+            if (paged_get(last_built, dup) == 0) {
+                let lbase = count * 96 + last_row * 64 + dup * 8
+                let built = enum_arm_block(pg, ast, links, expression_ids, facts, exprs, expr_pos, args, blocks, statements, last_body, last_binding, lbase + 2, otherwise, count * 160 + last_row * 64 + dup * 8, dup, owner, root, lane, paged_get(arm_indices, total - 1), last_lane, fuel, deadline)
+                if (built < 0) { return built }
+                paged_set(last_built, dup, 1)
+            }
+        }
+        if (i + 1 == total) {
+            // A single arm covers the whole enum: its test always holds, and
+            // the else edge is an unreachable return, so the owner keeps one
+            // exit. Only a unit or i32 result has a value to return there.
+            let owner_lane = paged_get(facts, owner)
+            if (owner_lane != unit_type() && owner_lane != integer_type()) { return hir_unsupported() }
+            var unreachable_value = -1
+            if (owner_lane == integer_type()) {
+                append_expression(exprs, expr_pos, clone + 7, owner, constant_op(), integer_type(), 0)
+                unreachable_value = clone + 7
+            }
+            otherwise = clone + 6
+            append_block(blocks, otherwise, owner, return_exit(), -1, unreachable_value)
+        }
+        if (i + 1 < total - 1) {
+            otherwise = count * 96 + paged_get(arm_rows, i + 1) * 64 + dup * 8 + 4
+            paged_push(work_arm, i + 1)
+            paged_push(work_block, otherwise)
+            paged_push(work_copy, dup)
+        }
+        var then_blk = body_blk
+        if (aguard >= 0) {
+            var gexpr = paged_get(expression_ids, aguard)
+            if (gexpr < 0) { gexpr = descendant_expression(links, expression_ids, aguard) }
+            if (gexpr < 0) { return hir_unsupported() }
+            // A failed guard continues to the rest of the chain on its own
+            // dup of it.
+            var continuation = -1
+            if (i + 1 < total - 1) {
+                continuation = count * 96 + paged_get(arm_rows, i + 1) * 64 + (dup + 1) * 8 + 4
+                paged_push(work_arm, i + 1)
+                paged_push(work_block, continuation)
+                paged_push(work_copy, dup + 1)
+            } else {
+                // The rest is the last arm alone (a single statement: every
+                // arm after a guarded one is one).
+                if (kind(pg, ast, last_body) == "block") { return hir_unsupported() }
+                continuation = count * 96 + last_row * 64 + (dup + 1) * 8 + 7
+                if (paged_get(last_built, dup + 1) == 0) {
+                    let lbase = count * 96 + last_row * 64 + (dup + 1) * 8
+                    let built = enum_arm_block(pg, ast, links, expression_ids, facts, exprs, expr_pos, args, blocks, statements, last_body, last_binding, lbase + 2, continuation, count * 160 + last_row * 64 + (dup + 1) * 8, dup + 1, owner, root, lane, paged_get(arm_indices, total - 1), last_lane, fuel, deadline)
+                    if (built < 0) { return built }
+                    paged_set(last_built, dup + 1, 1)
+                }
+            }
+            let guard_blk = base + 3
+            if (abind >= 0) { append_statement(statements, guard_blk, initialize_op(), abind, base + 2, -1) }
+            append_statement(statements, guard_blk, if_statement(), body_blk, gexpr, continuation)
+            append_block(blocks, guard_blk, owner, fallthrough_exit(), -1, -1)
+            then_blk = guard_blk
+        } else {
+            if (abind >= 0 && kind(pg, ast, abody) == "block") { append_statement(statements, abody, initialize_op(), abind, base + 2, -1) }
+        }
+        append_statement(statements, cursor_block, if_statement(), then_blk, base + 1, otherwise)
+        if (cursor_block != block) { append_block(blocks, cursor_block, owner, fallthrough_exit(), -1, -1) }
+    }
+    return 0
+}
+
 // PLAN-1142 T-05: an enum value is its discriminant (an explicit `= n`, or
 // the arm's position). The discriminant of the arm named `name` in the enum
 // item `item`, or -1 when there is no such arm.
@@ -2926,6 +3374,9 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 if (option_code != hir_unsupported()) { return failed(errors, statement, option_code) }
                 var result_code = lower_result_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
                 if (result_code == hir_unsupported() || result_code == hir_reference_error()) {
+                    let enum_code = lower_enum_match(pg, ast, links, src, declarations, uses, expression_ids, records, facts, exprs, expr_pos, args, blocks, statements, pending, statement, block, owner, loop_id, fuel, deadline)
+                    if (enum_code == 0) { continue }
+                    if (enum_code != hir_unsupported()) { return failed(errors, statement, enum_code) }
                     let scalar_code = lower_scalar_match(pg, ast, links, src, declarations, uses, expression_ids, facts, statement, block, owner, loop_id, pending, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (scalar_code == 0) { continue }
                     result_code = scalar_code
@@ -3238,6 +3689,9 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 var matched = lower_option_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
                 if (matched == hir_unsupported()) {
                     matched = lower_result_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
+                }
+                if (matched == hir_unsupported()) {
+                    matched = lower_enum_match(pg, ast, links, src, declarations, uses, expressions, records, facts, exprs, expr_pos, args, blocks, statements, arms, entry, script, script, -1, fuel, deadline)
                 }
                 if (matched == hir_unsupported()) {
                     // A literal-arm `is` over an int/bool script local.
@@ -4828,6 +5282,41 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
                 }
             }
         }
+        if (enum_pack_form(op)) {
+            // The arm index rides in the op code; `data` is the payload
+            // operand (-1 for a unit arm).
+            let arm = enum_arm_of(op)
+            status = hir_type_error()
+            if (is_enum(records, type_id) && arm < enum_arm_count(records, type_id)) {
+                let wanted = enum_arm_payload(records, type_id, arm)
+                if (wanted == 0) {
+                    status = verify_valueless(views, args, row, true)
+                } else {
+                    if (wanted > 0) {
+                        status = verify_unary_builtin(views, exprs, args, position, wanted, type_id, false, true, fuel, deadline)
+                    }
+                }
+            }
+        }
+        if (enum_guard_form(op) || enum_project_form(op)) {
+            let data = enum_arm_of(op)
+            let input = owned_input(views, exprs, position)
+            status = hir_reference_error()
+            if (input >= 0) {
+                let scrutinee = paged_get(exprs, input + 3)
+                let projected = enum_arm_payload(records, scrutinee, data)
+                var result_lane = boolean_type()
+                var valid = is_enum(records, scrutinee) && data >= 0 && data < enum_arm_count(records, scrutinee)
+                if (enum_project_form(op)) {
+                    result_lane = projected
+                    valid = valid && projected > 0
+                }
+                status = hir_type_error()
+                if (valid) {
+                    status = verify_unary_builtin(views, exprs, args, position, scrutinee, result_lane, false, true, fuel, deadline)
+                }
+            }
+        }
         if (op == record_constructor_op()) { status = verify_record_constructor(views, records, exprs, args, position, fuel, deadline) }
         if (op == record_field_op()) { status = verify_record_field(views, records, exprs, args, position, fuel, deadline) }
         if (op == field_set_op()) {
@@ -5445,14 +5934,14 @@ fn emit(checked VerifiedCore, defs List<List<int>>, parameters List<List<int>>, 
 // PLAN-1142 T-05: after typecheck, every expression of an enum lane is
 // carried as an integer (its discriminant), so the HIR and the MIR need no
 // enum representation of their own.
-fn retag_enum_lanes(pg List<int>, ast List<List<int>>, types List<List<int>>, facts List<List<int>>, fuel List<int>, deadline i64) int {
+fn retag_enum_lanes(pg List<int>, ast List<List<int>>, links List<List<int>>, types List<List<int>>, facts List<List<int>>, fuel List<int>, deadline i64) int {
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let lane = paged_get(facts, row)
         if (lane != 0 && type_kind(types, lane) == nominal_kind()) {
             let owner = type_first(types, lane)
-            if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "enum-item") { paged_set(facts, row, integer_type()) }
+            if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "enum-item" && !enum_is_single_payload(pg, ast, links, owner)) { paged_set(facts, row, integer_type()) }
         }
         row = row + 1
     }
@@ -5854,7 +6343,7 @@ pub fn checked_core_atom(pg List<int>, ast List<List<int>>, links List<List<int>
         failed(errors, 0, shaped)
         return ""
     }
-    let retagged = retag_enum_lanes(pg, ast, types, facts, fuel, deadline)
+    let retagged = retag_enum_lanes(pg, ast, links, types, facts, fuel, deadline)
     if (retagged == bind_budget()) { return "" }
     let status = lower_core(pg, ast, links, src, declarations, uses, mappings, facts, types, records, layouts, defs, parameters, exprs, expr_pos, args, blocks, statements, exact, texts, fuel, deadline, errors, script, script_value)
     if (status != 0) { return "" }

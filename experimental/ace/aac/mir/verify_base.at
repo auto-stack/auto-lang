@@ -80,6 +80,9 @@ use app.core_records.option_payload
 use app.core_records.is_result
 use app.core_records.result_payload
 use app.core_records.result_error
+use app.core_records.is_enum
+use app.core_records.enum_arm_count
+use app.core_records.enum_arm_payload
 use app.core_records.list_element
 use app.core_records.list_element_uses_place
 use app.core_records.record_at
@@ -320,7 +323,18 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         if (first != dst) { return invalid_mir_type() }
         var option_lane = is_option(recs, dst)
         var result_lane = is_result(recs, dst)
-        if (!option_lane && !result_lane) { return invalid_mir_type() }
+        var enum_lane = is_enum(recs, dst)
+        if (!option_lane && !result_lane && !enum_lane) { return invalid_mir_type() }
+        if (enum_lane) {
+            if (detail < 0 || detail >= enum_arm_count(recs, dst)) { return invalid_mir_type() }
+            let wanted = enum_arm_payload(recs, dst, detail)
+            if (wanted == 0) {
+                if (second != -1) { return invalid_mir_type() }
+                return 0
+            }
+            if (wanted < 0 || second < 0 || lane_at(slots, owner, second) != wanted) { return invalid_mir_type() }
+            return 0
+        }
         if (detail != 0 && detail != 1) { return invalid_mir_type() }
         if (result_lane) {
             // Result arms are Ok(0)/Err(1), both carrying one payload.
@@ -351,6 +365,16 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     let lhs = lane_at(slots, owner, first)
     if (lhs < 0) { return lhs }
     if (op == variant_guard_instruction() || op == variant_project_instruction()) {
+        if (is_enum(recs, lhs)) {
+            if (second != -1 || detail < 0 || detail >= enum_arm_count(recs, lhs)) { return invalid_mir_type() }
+            if (op == variant_guard_instruction()) {
+                if (dst != boolean_type()) { return invalid_mir_type() }
+                return 0
+            }
+            let wanted = enum_arm_payload(recs, lhs, detail)
+            if (wanted <= 0 || dst != wanted) { return invalid_mir_type() }
+            return 0
+        }
         if (!is_option(recs, lhs) && !is_result(recs, lhs)) { return invalid_mir_type() }
         if ((detail != 0 && detail != 1) || second != -1) { return invalid_mir_type() }
         if (is_option(recs, lhs) && detail != 1) { return invalid_mir_type() }

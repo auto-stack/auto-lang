@@ -10,7 +10,11 @@ use app.binding.function_decl
 use app.binding.record_fields
 use app.binding.take_step
 use app.binding.type_decl
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
 use app.semantic_tree.parent
 use app.semantic_tree.row_count
 use app.types.boolean_type
@@ -72,6 +76,55 @@ pub fn closure_marker() int { return -4 }
 // the error — in one marker row, so `Ok(..)`/`Err(..)` pack and the `is`
 // arms project through the same variant instructions as options.
 pub fn result_marker() int { return -5 }
+// PLAN-1142 T-05: a single-payload enum lane carries N arms (0..N-1), where
+// each entry stores (arm_index, payload_lane) with payload_lane = 0 for a
+// unit arm.
+pub fn enum_marker() int { return -6 }
+
+pub fn is_enum(records List<List<int>>, type_id int) bool {
+    let at = record_at(records, type_id)
+    return at >= 0 && paged_get(records, at + 2) == enum_marker()
+}
+
+pub fn enum_arm_count(records List<List<int>>, type_id int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != enum_marker()) { return -1 }
+    return paged_get(records, at + 1)
+}
+
+pub fn enum_arm_payload(records List<List<int>>, type_id int, arm int) int {
+    let at = record_at(records, type_id)
+    if (at < 0 || paged_get(records, at + 2) != enum_marker()) { return -1 }
+    if (arm < 0 || arm >= paged_get(records, at + 1)) { return -1 }
+    return paged_get(records, at + 3 + arm * 2 + 1)
+}
+
+pub fn enum_is_single_payload(pg List<int>, ast List<List<int>>, links List<List<int>>, item int) bool {
+    var has_payload = false
+    var member = first_child(links, item)
+    for (member >= 0) {
+        if (kind(pg, ast, member) == "enum-member") {
+            let arm = child_with_role(pg, ast, links, member, "arm")
+            if (arm >= 0) {
+                let payload = child_with_role(pg, ast, links, arm, "payload")
+                if (payload >= 0) {
+                    if (child_with_kind(pg, ast, links, arm, "enum-payload-tail") >= 0) { return false }
+                    has_payload = true
+                }
+                var field_count = 0
+                var child = first_child(links, arm)
+                for (child >= 0) {
+                    if (kind(pg, ast, child) == "field-member") { field_count = field_count + 1 }
+                    child = next_sibling(links, child)
+                }
+                if (field_count > 1) { return false }
+                if (field_count == 1) { has_payload = true }
+            }
+        }
+        member = next_sibling(links, member)
+    }
+    return has_payload
+}
 
 pub fn is_result(records List<List<int>>, type_id int) bool {
     let at = record_at(records, type_id)
@@ -224,6 +277,37 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
                 slot = slot + 1
             }
         }
+        if (kind(pg, ast, definition) == "enum-item" && lane > 0 && type_kind(types, lane) == nominal_kind() && type_first(types, lane) == definition && enum_is_single_payload(pg, ast, links, definition) && record_at(records, lane) < 0) {
+            var arm_payloads = paged_new()
+            var member = first_child(links, definition)
+            for (member >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                if (kind(pg, ast, member) == "enum-member") {
+                    let arm = child_with_role(pg, ast, links, member, "arm")
+                    if (arm >= 0) {
+                        var arm_lane = 0
+                        let payload = child_with_role(pg, ast, links, arm, "payload")
+                        if (payload >= 0) {
+                            arm_lane = paged_get(facts, payload)
+                        } else {
+                            let fm = child_with_kind(pg, ast, links, arm, "field-member")
+                            if (fm >= 0) { arm_lane = paged_get(facts, fm) }
+                        }
+                        paged_push(arm_payloads, arm_lane)
+                    }
+                }
+                member = next_sibling(links, member)
+            }
+            paged_push(records, lane)
+            paged_push(records, paged_len(arm_payloads))
+            paged_push(records, enum_marker())
+            var arm_idx = 0
+            for (arm_idx < paged_len(arm_payloads)) {
+                paged_push(records, arm_idx)
+                paged_push(records, paged_get(arm_payloads, arm_idx))
+                arm_idx = arm_idx + 1
+            }
+        }
         if (lane > 0 && type_kind(types, lane) == function_kind()) {
             let node = kind(pg, ast, definition)
             if ((node == "fn-type" || (node == "ident" && function_value_use(pg, ast, links, declarations, uses, definition) >= 0)) && closure_shape_at(records, lane) < 0) {
@@ -282,12 +366,14 @@ pub fn verify_record_shapes(records List<List<int>>, fuel List<int>, deadline i6
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let limit = record_next(records, position)
         let closure = paged_get(records, position + 2) == closure_marker()
+        let is_enum_row = paged_get(records, position + 2) == enum_marker()
         var field = position + 3
         for (field < limit) {
             if (!take_step(fuel, deadline)) { return bind_budget() }
             let ty = paged_get(records, field + 1)
             let unit_result = closure && field == position + 3 && ty == unit_type()
-            if ((!closure && ty == text_view_type()) || (!unit_result && !core_value_type(records, ty))) {
+            let unit_arm = is_enum_row && ty == 0
+            if ((!closure && ty == text_view_type()) || (!unit_result && !unit_arm && !core_value_type(records, ty))) {
                 paged_set(error_row, 0, paged_get(records, field))
                 return -33
             }

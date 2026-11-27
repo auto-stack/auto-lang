@@ -136,6 +136,16 @@ pub fn result_err_guard_op() int { return 61 }
 pub fn result_ok_project_op() int { return 62 }
 pub fn result_err_project_op() int { return 63 }
 pub fn field_set_op() int { return 64 }
+// PLAN-1142 T-05: a single-payload enum op is a base plus the arm index
+// (0..99). `data` stays the operand expression id, like every other unary op.
+pub fn enum_arm_span() int { return 100 }
+pub fn enum_pack_op() int { return 200 }
+pub fn enum_guard_op() int { return 300 }
+pub fn enum_project_op() int { return 400 }
+pub fn enum_pack_form(op int) bool { return op >= enum_pack_op() && op < enum_pack_op() + enum_arm_span() }
+pub fn enum_guard_form(op int) bool { return op >= enum_guard_op() && op < enum_guard_op() + enum_arm_span() }
+pub fn enum_project_form(op int) bool { return op >= enum_project_op() && op < enum_project_op() + enum_arm_span() }
+pub fn enum_arm_of(op int) int { return op % enum_arm_span() }
 
 // PLAN-1142 T-04: the console `print` builtin. One operand of a printable
 // lane, a unit result. The MIR lowering expands it to the text conversion

@@ -78,6 +78,13 @@ use app.core_ops.result_ok_guard_op
 use app.core_ops.result_err_guard_op
 use app.core_ops.result_ok_project_op
 use app.core_ops.result_err_project_op
+use app.core_ops.enum_pack_op
+use app.core_ops.enum_guard_op
+use app.core_ops.enum_project_op
+use app.core_ops.enum_pack_form
+use app.core_ops.enum_guard_form
+use app.core_ops.enum_project_form
+use app.core_ops.enum_arm_of
 use app.core_ops.numeric_conversion_op
 use app.base_ir.numeric_conversion_instruction
 use app.base_ir.variant_guard_instruction
@@ -328,7 +335,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 paged_push(results, dst)
                 continue
             }
-            if (op == move_value_op() || op == option_guard_op() || op == option_project_op() || op == numeric_conversion_op() || op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op()) {
+            if (op == move_value_op() || op == option_guard_op() || op == option_project_op() || op == numeric_conversion_op() || op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op() || enum_guard_form(op) || enum_project_form(op)) {
                 push_expr(work, expr, 1, paged_len(results), 0)
                 push_expr(work, data, 0, 0, 0)
                 continue
@@ -348,7 +355,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op()) { return outside_base_profile() }
+            if (op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
             if (op == list_new_op() || op == option_none_op()) { continue }
             if (op == record_view_op()) {
@@ -480,18 +487,18 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             paged_push(results, dst)
             continue
         }
-        if (op == option_guard_op() || op == option_project_op() || op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op()) {
+        if (op == option_guard_op() || op == option_project_op() || op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op() || enum_guard_form(op) || enum_project_form(op)) {
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let root = paged_pop(results)
             let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
             var instruction = variant_guard_instruction()
-            if (op == option_project_op() || op == result_ok_project_op() || op == result_err_project_op()) { instruction = variant_project_instruction() }
+            if (op == option_project_op() || op == result_ok_project_op() || op == result_err_project_op() || enum_project_form(op)) { instruction = variant_project_instruction() }
             var arm = 1
             if (op == result_ok_guard_op() || op == result_ok_project_op()) { arm = 0 }
-            // A result arm may sit in the else side of the branch, where no
-            // guard for its own discriminant is live yet: the projection then
-            // carries the guard that admits it, on the same root slot.
-            if (op == result_ok_project_op() || op == result_err_project_op()) {
+            if (enum_guard_form(op) || enum_project_form(op)) { arm = enum_arm_of(op) }
+            // A result/enum arm may sit in a branch where no guard for its own
+            // discriminant is live yet: the projection carries its guard.
+            if (op == result_ok_project_op() || op == result_err_project_op() || enum_project_form(op)) {
                 let guard = add_slot(slots, owner, boolean_type(), temporary_slot(), -1)
                 add_instruction(instrs, block, variant_guard_instruction(), guard, root, -1, arm, expr)
             }
@@ -529,6 +536,21 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 if (paged_len(results) - first != 1) { return invalid_mir_reference() }
                 arm = 1
                 held = paged_get(results, first)
+            }
+            add_instruction(instrs, block, variant_pack_instruction(), dst, lane, held, arm, expr)
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+            continue
+        }
+        if (enum_pack_form(op)) {
+            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let arm = enum_arm_of(op)
+            let supplied = paged_len(results) - first
+            var held = -1
+            if (supplied == 1) {
+                held = paged_get(results, first)
+            } else {
+                if (supplied != 0) { return invalid_mir_reference() }
             }
             add_instruction(instrs, block, variant_pack_instruction(), dst, lane, held, arm, expr)
             for (paged_len(results) > first) { paged_pop(results) }
