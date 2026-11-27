@@ -135,6 +135,7 @@ pub fn result_ok_guard_op() int { return 60 }
 pub fn result_err_guard_op() int { return 61 }
 pub fn result_ok_project_op() int { return 62 }
 pub fn result_err_project_op() int { return 63 }
+pub fn field_set_op() int { return 64 }
 
 // PLAN-1142 T-04: the console `print` builtin. One operand of a printable
 // lane, a unit result. The MIR lowering expands it to the text conversion

@@ -27,6 +27,17 @@ pub fn move_instruction() int { return 11 }
 pub fn binary_instruction() int { return 3 }
 pub fn call_instruction() int { return 5 }
 pub fn field_get_instruction() int { return 7 }
+// AV opcode 0x08 (FIELD_SET): dst and first carry root, second carries value,
+// detail encodes a 1-step (>= 0) or 2-step (< 0) field path.
+pub fn field_set_instruction() int { return 8 }
+pub fn field_set_path_1(f0 int) int { return f0 }
+pub fn field_set_path_2(f0 int, f1 int) int { return 0 - (1 + f0 * 1024 + f1) }
+pub fn field_set_is_two_step(detail int) bool { return detail < 0 }
+pub fn field_set_first(detail int) int {
+    if (detail < 0) { return (0 - detail - 1) / 1024 }
+    return detail
+}
+pub fn field_set_second(detail int) int { return (0 - detail - 1) % 1024 }
 pub fn aggregate_instruction() int { return 9 }
 pub fn view_instruction() int { return 12 }
 pub fn borrow_end_instruction() int { return 14 }

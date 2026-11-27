@@ -45,6 +45,10 @@ use app.base_ir.str_len_bytes_instruction
 use app.base_ir.str_to_owned_instruction
 use app.base_ir.copy_instruction
 use app.base_ir.field_get_instruction
+use app.base_ir.field_set_instruction
+use app.base_ir.field_set_is_two_step
+use app.base_ir.field_set_first
+use app.base_ir.field_set_second
 use app.base_ir.function_stride
 use app.base_ir.function_wire_tag
 use app.base_ir.instruction_stride
@@ -737,6 +741,19 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, paged_get(slot_map, first), 4)
         word(out, 1, 2)
         word(out, detail, 2)
+        return 0
+    }
+    if (op == field_set_instruction()) {
+        word(out, dst, 4)
+        if (field_set_is_two_step(detail)) {
+            word(out, 2, 2)
+            word(out, field_set_first(detail), 2)
+            word(out, field_set_second(detail), 2)
+        } else {
+            word(out, 1, 2)
+            word(out, detail, 2)
+        }
+        word(out, paged_get(slot_map, second), 4)
         return 0
     }
     if (op == aggregate_instruction()) {

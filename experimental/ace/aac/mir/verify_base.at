@@ -21,6 +21,10 @@ use app.base_ir.str_from_char_instruction
 use app.base_ir.text_display_instruction
 use app.base_ir.copy_instruction
 use app.base_ir.field_get_instruction
+use app.base_ir.field_set_instruction
+use app.base_ir.field_set_is_two_step
+use app.base_ir.field_set_first
+use app.base_ir.field_set_second
 use app.base_ir.function_stride
 use app.base_ir.instruction_stride
 use app.base_ir.invalid_mir_reference
@@ -467,6 +471,22 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
         if (dst != expected) { return invalid_mir_type() }
         return 0
     }
+    if (op == field_set_instruction()) {
+        if (record_at(recs, lhs) < 0 || dst != lhs) { return invalid_mir_type() }
+        let origin = record_at(recs, lhs)
+        let f0 = field_set_first(detail)
+        if (f0 < 0 || f0 >= paged_get(recs, origin + 1)) { return invalid_mir_reference() }
+        var expected = paged_get(recs, origin + 3 + f0 * 2 + 1)
+        if (field_set_is_two_step(detail)) {
+            let mid = record_at(recs, expected)
+            if (mid < 0) { return invalid_mir_type() }
+            let f1 = field_set_second(detail)
+            if (f1 < 0 || f1 >= paged_get(recs, mid + 1)) { return invalid_mir_reference() }
+            expected = paged_get(recs, mid + 3 + f1 * 2 + 1)
+        }
+        if (lane_at(slots, owner, second) != expected) { return invalid_mir_type() }
+        return 0
+    }
     if (op == view_instruction()) {
         // Text borrows convert an owned Str slot into a StrView; record views
         // keep the historical same-lane rule.
@@ -711,10 +731,10 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                         if (!read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
                         if (op == list_place_instruction() && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
                 }
-                if (op == copy_instruction() || op == binary_instruction() || op == field_get_instruction() || op == view_instruction() || op == str_len_instruction() || op == str_len_bytes_instruction() || op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == str_to_owned_instruction() || op == str_char_at_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_len_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == unary_instruction()) {
+                if (op == copy_instruction() || op == binary_instruction() || op == field_get_instruction() || op == field_set_instruction() || op == view_instruction() || op == str_len_instruction() || op == str_len_bytes_instruction() || op == char_to_codepoint_instruction() || op == char_from_codepoint_instruction() || op == str_from_char_instruction() || op == str_to_owned_instruction() || op == str_char_at_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_len_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == unary_instruction()) {
                         if (!read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
                         if ((op == str_slice_instruction() || op == list_set_instruction()) && !read_initialized(paged_get(instrs, at + 5), slot_ids, values)) { return uninitialized_mir_slot() }
-                        if ((op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction()) && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
+                        if ((op == binary_instruction() || op == str_cmp_instruction() || op == str_concat_instruction() || op == str_slice_instruction() || op == list_get_instruction() || op == list_push_instruction() || op == list_set_instruction() || op == list_remove_instruction() || op == field_set_instruction()) && !read_initialized(paged_get(instrs, at + 4), slot_ids, values)) { return uninitialized_mir_slot() }
                 }
                 if (op == call_closure_instruction() && !read_initialized(paged_get(instrs, at + 3), slot_ids, values)) { return uninitialized_mir_slot() }
                 if (op == call_instruction() || op == aggregate_instruction() || op == platform_call_instruction() || op == call_closure_instruction()) {

@@ -190,6 +190,12 @@ use app.types.numeric_type
 use app.types.negatable_type
 use app.core_ops.numeric_conversion_op
 use app.core_ops.list_set_op
+use app.core_ops.field_set_op
+use app.base_ir.field_set_path_1
+use app.base_ir.field_set_path_2
+use app.base_ir.field_set_is_two_step
+use app.base_ir.field_set_first
+use app.base_ir.field_set_second
 use app.core_ops.list_len_op
 use app.core_ops.list_new_op
 use app.core_ops.list_get_op
@@ -702,7 +708,7 @@ fn owned_text_position(rows int, facts List<List<int>>, exprs List<List<int>>, e
 }
 
 fn eval_result(op int, lane int) bool {
-    if (list_mutation_op(op)) { return lane == unit_type() }
+    if (list_mutation_op(op) || op == field_set_op()) { return lane == unit_type() }
     // PLAN-1142 T-04: the console builtin is a unit-valued effect; the MIR
     // expansion writes through the declared platform calls.
     if (op == console_print_op()) { return lane == unit_type() }
@@ -1767,8 +1773,27 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
 // PLAN-1142 T-05: an indexed write `xs[i] = v` and a compound assignment
 // `a op= v` / `xs[i] op= v` over a local. Each becomes read, combine, write
 // back: a list element through the list_set effect, a scalar through an
+fn find_record_field_by_name(src List<List<int>>, ast List<List<int>>, declarations List<List<int>>, records List<List<int>>, lane int, field_name Str) int {
+    let origin = record_shape_at(records, lane)
+    if (origin < 0) { return -1 }
+    var index = 0
+    let count = paged_get(records, origin + 1)
+    for (index < count) {
+        let field_decl = paged_get(records, origin + 3 + index * 2)
+        if (spelling(src, ast, decl_name(declarations, field_decl)) == field_name) { return index }
+        index = index + 1
+    }
+    return -1
+}
+
+fn record_field_lane(records List<List<int>>, lane int, field_index int) int {
+    let origin = record_shape_at(records, lane)
+    if (origin < 0 || field_index < 0 || field_index >= paged_get(records, origin + 1)) { return -1 }
+    return paged_get(records, origin + 3 + field_index * 2 + 1)
+}
+
 // ordinary assignment of the combined value.
-fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64) int {
     let form = kind(pg, ast, stmt)
     let name = child_with_role(pg, ast, links, stmt, "name")
     let value_node = child_with_role(pg, ast, links, stmt, "value")
@@ -1778,31 +1803,62 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, d
     if (target < 0 || !local_definition(decl_category(declarations, target))) { return hir_unsupported() }
     var index = -1
     var combine = 0
+    var f0_node = -1
+    var f1_node = -1
     if (form == "index-assign-stmt") {
         index = child_with_role(pg, ast, links, stmt, "index")
     } else {
-        // `name [i] op= v`: exactly one index step; a field step is not taken.
-        let step = child_with_kind(pg, ast, links, stmt, "place-step")
-        if (step >= 0) {
-            // Exactly one step: a later place-step (a longer chain) is not taken.
-            var later = next_sibling(links, step)
-            for (later >= 0) {
-                if (kind(pg, ast, later) == "place-step") { return hir_unsupported() }
-                later = next_sibling(links, later)
+        if (form == "path-assign-stmt") {
+            var seg = first_child(links, stmt)
+            for (seg >= 0) {
+                if (kind(pg, ast, seg) == "path-seg") {
+                    let field_tok = child_with_role(pg, ast, links, seg, "path")
+                    if (field_tok < 0 || kind(pg, ast, field_tok) != "ident") { return hir_unsupported() }
+                    if (f0_node < 0) {
+                        f0_node = field_tok
+                    } else {
+                        if (f1_node < 0) { f1_node = field_tok }
+                        else { return hir_unsupported() }
+                    }
+                }
+                seg = next_sibling(links, seg)
             }
-            index = child_with_role(pg, ast, links, step, "index")
-            if (index < 0) { return hir_unsupported() }
-        }
-        let operation = child_with_kind(pg, ast, links, stmt, "place-assign-op")
-        if (operation < 0) { return hir_unsupported() }
-        // `=` is the plain assign; `+=` and friends are `<op>-assign > <op> =`.
-        var token = first_child(links, operation)
-        if (token < 0) { return hir_unsupported() }
-        if (kind(pg, ast, token) != "assign") {
-            let operator = first_child(links, token)
-            if (operator < 0) { return hir_unsupported() }
-            combine = source_binary(kind(pg, ast, operator))
-            if (combine == 0) { return hir_unsupported() }
+            if (f0_node < 0) { return hir_unsupported() }
+        } else {
+            var step = first_child(links, stmt)
+            for (step >= 0) {
+                if (kind(pg, ast, step) == "place-step") {
+                    let step_index = child_with_role(pg, ast, links, step, "index")
+                    let step_field = child_with_role(pg, ast, links, step, "field")
+                    if (step_index >= 0) {
+                        if (index >= 0 || f0_node >= 0) { return hir_unsupported() }
+                        index = step_index
+                    } else {
+                        if (step_field >= 0 && index < 0) {
+                            if (f0_node < 0) {
+                                f0_node = step_field
+                            } else {
+                                if (f1_node < 0) { f1_node = step_field }
+                                else { return hir_unsupported() }
+                            }
+                        } else {
+                            return hir_unsupported()
+                        }
+                    }
+                }
+                step = next_sibling(links, step)
+            }
+            let operation = child_with_kind(pg, ast, links, stmt, "place-assign-op")
+            if (operation < 0) { return hir_unsupported() }
+            // `=` is the plain assign; `+=` and friends are `<op>-assign > <op> =`.
+            var token = first_child(links, operation)
+            if (token < 0) { return hir_unsupported() }
+            if (kind(pg, ast, token) != "assign") {
+                let operator = first_child(links, token)
+                if (operator < 0) { return hir_unsupported() }
+                combine = source_binary(kind(pg, ast, operator))
+                if (combine == 0) { return hir_unsupported() }
+            }
         }
     }
     var value = paged_get(expression_ids, value_node)
@@ -1820,9 +1876,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, d
         if (index_value < 0) { index_value = descendant_expression(links, expression_ids, index) }
         if (index_value < 0) { return hir_unsupported() }
     }
-    if (index < 0 && combine == 0) { return hir_unsupported() }
+    if (index < 0 && f0_node < 0 && combine == 0) { return hir_unsupported() }
     if (!take_step(fuel, deadline)) { return bind_budget() }
-    // The place is read once. The name of these two statement forms is not
+    // The place is read once. The name of these statement forms is not
     // marked as a write by the expression pass, so its registered read is
     // the one to claim; otherwise a fresh read is made.
     var read = read_row
@@ -1830,6 +1886,45 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, d
         read = name
     } else {
         append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target)
+    }
+    if (f0_node >= 0) {
+        if (decl_category(declarations, target) != local_var_decl()) { return hir_mutability_error() }
+        let f0 = find_record_field_by_name(src, ast, declarations, records, lane, spelling(src, ast, f0_node))
+        if (f0 < 0) { return hir_reference_error() }
+        var field_lane = record_field_lane(records, lane, f0)
+        if (field_lane <= 0) { return hir_type_error() }
+        var path_detail = field_set_path_1(f0)
+        if (f1_node >= 0) {
+            if (combine != 0) { return hir_unsupported() }
+            let f1 = find_record_field_by_name(src, ast, declarations, records, field_lane, spelling(src, ast, f1_node))
+            if (f1 < 0) { return hir_reference_error() }
+            field_lane = record_field_lane(records, field_lane, f1)
+            if (field_lane <= 0) { return hir_type_error() }
+            path_detail = field_set_path_2(f0, f1)
+        }
+        var rhs = owned_text_position(count, facts, exprs, expr_pos, args, field_lane, value, owner, stmt, fuel, deadline)
+        let rhs_pos = paged_get(expr_pos, rhs)
+        if (rhs_pos < 0 || paged_get(exprs, rhs_pos + 3) != field_lane) { return hir_type_error() }
+        var written = rhs
+        if (combine != 0) {
+            if (read == name) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target) }
+            append_expression(exprs, expr_pos, get_row, owner, record_field_op(), field_lane, f0)
+            paged_push(args, get_row)
+            paged_push(args, read_row)
+            paged_push(args, 0)
+            append_expression(exprs, expr_pos, combined_row, owner, combine, field_lane, field_lane)
+            binary_inputs(args, combined_row, get_row, rhs)
+            written = combined_row
+        }
+        append_expression(exprs, expr_pos, set_row, owner, field_set_op(), unit_type(), path_detail)
+        paged_push(args, set_row)
+        paged_push(args, read)
+        paged_push(args, 0)
+        paged_push(args, set_row)
+        paged_push(args, written)
+        paged_push(args, 1)
+        append_statement(statements, body, eval_statement(), -1, set_row, -1)
+        return 0
     }
     // A compound indexed write reads the element as well: that side always
     // takes a fresh read of the list.
@@ -1876,7 +1971,7 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, d
     return 0
 }
 
-fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, body int, start int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var child = start
     for (child >= 0) {
         let node_kind = kind(pg, ast, child)
@@ -1900,8 +1995,8 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 op = assign_op()
             }
             let place_form = kind(pg, ast, stmt)
-            if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt") {
-                let written = lower_place_write(pg, ast, links, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
+            if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
+                let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
                 if (written != 0) { return failed(errors, stmt, written) }
                 child = next_sibling(links, child)
                 continue
@@ -2737,7 +2832,7 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         let block = paged_pop(pending)
         for (true) {
             if (!take_step(fuel, deadline)) { return failed(errors, block, bind_budget()) }
-            let statement = lower_block_prefix(pg, ast, links, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
+            let statement = lower_block_prefix(pg, ast, links, src, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
             if (statement < -1) { return statement }
             if (statement == -1) {
                 if (block == body && paged_get(facts, owner) == unit_type()) {
@@ -3209,6 +3304,10 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                     if (decl_category(declarations, target) != local_var_decl()) { return failed(errors, entry, hir_mutability_error()) }
                     append_statement(statements, script, assign_op(), target, assigned, -1)
                 }
+            }
+            if (entry >= 0 && (kind(pg, ast, entry) == "index-assign-stmt" || kind(pg, ast, entry) == "place-assign-stmt" || kind(pg, ast, entry) == "path-assign-stmt")) {
+                let written = lower_place_write(pg, ast, links, src, declarations, uses, expressions, facts, records, entry, script, script, exprs, expr_pos, args, statements, fuel, deadline)
+                if (written != 0) { return failed(errors, entry, written) }
             }
             if (entry >= 0 && kind(pg, ast, entry) == "for-range-stmt") {
                 let status = lower_for_range(pg, ast, links, declarations, uses, expressions, facts, records, script, entry, script, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
@@ -4607,7 +4706,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
         // The console builtin states a unit result; every other op states a
         // core value lane.
-        if (op == console_print_op() && type_id == unit_type()) { status = 0 }
+        if ((op == console_print_op() || op == field_set_op()) && type_id == unit_type()) { status = 0 }
         if (op == console_print_op()) {
             let input = owned_input(views, exprs, position)
             status = hir_reference_error()
@@ -4731,6 +4830,36 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         }
         if (op == record_constructor_op()) { status = verify_record_constructor(views, records, exprs, args, position, fuel, deadline) }
         if (op == record_field_op()) { status = verify_record_field(views, records, exprs, args, position, fuel, deadline) }
+        if (op == field_set_op()) {
+            var root_pos = -1
+            var val_pos = -1
+            var range = scratch()
+            index_range(views, view_arg(), paged_get(exprs, position), range)
+            var at = 0
+            for (at < range.get(1)) {
+                if (!take_step(fuel, deadline)) { status = bind_budget(); break }
+                let arg_row = paged_get(views, range.get(0) + at)
+                let operand = index_first(views, view_expr(), paged_get(args, arg_row + 1))
+                if (operand < 0) { status = hir_reference_error(); break }
+                let slot_idx = paged_get(args, arg_row + 2)
+                if (slot_idx == 0) { root_pos = operand }
+                if (slot_idx == 1) { val_pos = operand }
+                at = at + 1
+            }
+            if (status == 0) {
+                status = hir_reference_error()
+                if (root_pos >= 0 && val_pos >= 0 && type_id == unit_type()) {
+                    let root_lane = paged_get(exprs, root_pos + 3)
+                    let f0 = field_set_first(data)
+                    var expected = record_field_lane(records, root_lane, f0)
+                    if (expected > 0 && field_set_is_two_step(data)) {
+                        expected = record_field_lane(records, expected, field_set_second(data))
+                    }
+                    status = hir_type_error()
+                    if (expected > 0 && paged_get(exprs, val_pos + 3) == expected) { status = 0 }
+                }
+            }
+        }
         if (op == record_view_op()) { status = verify_record_view(views, records, exprs, args, position, fuel, deadline) }
         if (op == call_op()) { status = verify_call(views, defs, parameters, exprs, args, position, records, layouts, rows, fuel, deadline) }
         if (op == platform_call_op()) { status = verify_platform_call(views, exprs, args, position, fuel, deadline) }
@@ -5392,6 +5521,10 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     // A top-level assignment of a script binding runs in the
                     // script body; only the single trailing expression is the
                     // script value.
+                    statement = next_sibling(links, statement)
+                    continue
+                }
+                if ((kind(pg, ast, entry) == "index-assign-stmt" || kind(pg, ast, entry) == "place-assign-stmt" || kind(pg, ast, entry) == "path-assign-stmt") && value < 0) {
                     statement = next_sibling(links, statement)
                     continue
                 }
