@@ -24875,6 +24875,24 @@ impl<'a, 's> FnResolver<'a, 's> {
                         let text = Self::coerce_dynamic(a.value.clone(), VT::StrOwned);
                         parts.push(FStrPart::Text(text));
                     }
+                    // PLAN-131：bool 也按文本显示（`true`/`false`）。AGE 组件面的叶子
+                    // 表达式走 text-record 解析 profile，所以按前端置位的 `elem_view` /
+                    // `age_package` 标记判定，而不是按解析 profile 名。
+                    (_, VT::Bool)
+                        if self.coll.elem_view_admission
+                            || self.coll.age_package
+                            || self.profile.is_auto_language() =>
+                    {
+                        let operand = a.value.clone();
+                        let display = ResolvedExpr {
+                            span: operand.span,
+                            vt: VT::StrOwned,
+                            kind: RExprKind::TextDisplay {
+                                operand: Box::new(operand),
+                            },
+                        };
+                        parts.push(FStrPart::Expr(display));
+                    }
                     (_, ty) if ty == VT::I32 || (display_float && ty == VT::F32) => {
                         let operand = a.value.clone();
                         let display = ResolvedExpr {

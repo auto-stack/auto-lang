@@ -4595,7 +4595,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 let source = slot_ty_of(f, *src, sp, "display source")?;
                 let output = slot_ty_of(f, *dst, sp, "display destination")?;
                 let source = self.module.types.get(source as usize);
+                // PLAN-131：AGE 组件面的元素视图允许把 bool 显示成 `true`/`false`
+                // （`f"show = ${.show_urls}"`）；执行器有对应的 Bool 分支。
                 let displayable = matches!(source, Some(MirType::I32 | MirType::F32))
+                    // PLAN-131：AGE 的 owned 值面把 bool 显示成 `true`/`false`
+                    //（元素视图的 `f"show = ${.flag}"`），执行器有对应分支。
+                    || (self.module.profile == crate::contract::AV_OWNED_PROFILE
+                        && matches!(source, Some(MirType::Bool)))
                     || (self.is_closures
                         && matches!(
                             source,
@@ -6147,5 +6153,56 @@ mod tests {
         let err = verify_mir(&m).unwrap_err();
         let msg = format!("{err:?}");
         assert!(msg.contains("mir.clone-type"), "got {msg}");
+    }
+
+    /// PLAN-131：TEXT_DISPLAY 在 `av.owned/1` 面上接受 bool（显示 `true`/`false`），
+    /// 其他 profile 上仍是具名拒绝。
+    #[test]
+    fn text_display_admits_bool_only_on_the_owned_profile() {
+        let build = |profile: &str| {
+            let mut m = MirModule::new(owner());
+            m.profile = profile.to_string();
+            if profile == crate::contract::AV_OWNED_PROFILE {
+                m.owner.schema = crate::contract::MIR_OWNED_SCHEMA.to_string();
+            }
+            let tb = m.intern_type(MirType::Bool);
+            let ts = m.intern_type(MirType::Str);
+            let sig = m.intern_type(MirType::Fn(FnSig {
+                params: vec![],
+                result: tb,
+            }));
+            let f = MirFunction {
+                owner: m.owner.clone(),
+                name: "display".to_string(),
+                sig,
+                slots: vec![
+                    MirSlot { kind: SlotKind::Local, ty: tb, name: Some("flag".into()) },
+                    MirSlot { kind: SlotKind::Local, ty: ts, name: Some("text".into()) },
+                ],
+                blocks: vec![MirBlock {
+                    instrs: vec![
+                        MirInstr::Const { dst: 0, value: m.intern_const(MirConst::Bool(false)) },
+                        MirInstr::TextDisplay { dst: 1, src: 0 },
+                    ],
+                    term: Terminator::Return { value: 0 },
+                }],
+                entry: 0,
+                source_snapshot: 0,
+                spans: vec![],
+                env: None,
+            };
+            m.funcs.push(f);
+            m.entry = 0;
+            verify_mir(&m)
+        };
+        build(crate::contract::AV_OWNED_PROFILE).expect("bool display on the owned profile");
+        // 非 owned 面要么在更早的 profile 关卡就拒（不同 profile 的槽位/类型面不同），
+        // 要么停在 `mir.text-display`；两者都不是"被接受了"。
+        // 负控：owned 面之外，这段程序本身就过不了 profile 门（非 owned 面没有 `Str`
+        // 类型），所以这里只能断言"被拒"，不能断言拒在 `mir.text-display`。
+        assert!(
+            build(crate::contract::AV_PROFILE).is_err(),
+            "bool display must not be accepted outside the owned profile"
+        );
     }
 }
