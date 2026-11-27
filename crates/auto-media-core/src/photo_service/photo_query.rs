@@ -310,10 +310,11 @@ impl PhotoQueryService {
                 return window;
             }
         };
+        // An empty snapshot means the caller has not adopted a version yet.
         if request
             .snapshot
-            .as_ref()
-            .is_some_and(|snapshot| snapshot != &read.snapshot)
+            .as_deref()
+            .is_some_and(|snapshot| !snapshot.is_empty() && snapshot != read.snapshot)
         {
             window.status = WindowStatus::StaleSnapshot;
             return window;
