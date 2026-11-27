@@ -31,7 +31,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+mod photo_query;
 mod token_index;
+
+pub use photo_query::{
+    PhotoNeighbors, PhotoQueryService, PhotoWindow, Query, QueryStats, Sort, WindowRequest,
+    WindowStatus, INDEX_CACHE_DIRECTORIES, SEARCH_MAX_CHARS, SNAPSHOT_MAX_BYTES, START_MAX,
+    WINDOW_LIMIT_MAX,
+};
 
 /// Extensions offered as *candidates* (image crate decoder set). HEIC and
 /// RAW formats are deliberately absent — the `image` crate cannot decode
