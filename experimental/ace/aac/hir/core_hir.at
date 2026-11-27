@@ -2946,9 +2946,8 @@ fn lower_enum_match(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     if (expected_payload <= 0 || decl_category(declarations, payload) != pattern_binding_decl() || paged_get(facts, payload) != expected_payload) {
                         return hir_unsupported()
                     }
-                } else {
-                    if (expected_payload > 0) { return hir_unsupported() }
                 }
+                // An arm may name a payload arm without binding its payload.
             } else {
                 var wild = false
                 if (name_row >= 0) {
