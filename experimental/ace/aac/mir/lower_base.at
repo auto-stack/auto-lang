@@ -127,13 +127,14 @@ use app.types.char_type
 use app.types.integer_type
 use app.types.owned_text_type
 use app.types.text_view_type
+use app.types.unit_type
 
 fn scalar(lane int) bool {
     return lane == integer_type() || lane == boolean_type() || exact_scalar_word(lane).len() > 0
 }
 
 fn data_value(recs List<List<int>>, lane int) bool {
-    return scalar(lane) || lane == text_view_type() || lane == char_type() || lane == owned_text_type() || record_at(recs, lane) >= 0
+    return scalar(lane) || lane == text_view_type() || lane == char_type() || lane == owned_text_type() || lane == unit_type() || record_at(recs, lane) >= 0
 }
 
 
@@ -560,6 +561,9 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 add_instruction(instrs, block, list_place_instruction(), place, base, index, -1, expr)
                 add_instruction(instrs, block, place_get_instruction(), dst, place, -1, -1, expr)
             } else {
+                let owned = record_owns_resources(recs, lane, fuel, deadline)
+                if (owned < 0) { return owned }
+                if (owned > 0) { return outside_base_profile() }
                 add_instruction(instrs, block, list_get_instruction(), dst, base, index, -1, expr)
             }
             for (paged_len(results) > first) { paged_pop(results) }
@@ -936,8 +940,13 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
         let exit = paged_get(hir_blocks, block * 6 + 2)
         if (exit == return_exit()) {
             let result = paged_get(hir_blocks, block * 6 + 5)
-            let value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
-            if (value < 0) { return value }
+            var value = -1
+            if (result < 0) {
+                value = add_slot(slots, owner, unit_type(), temporary_slot(), -1)
+            } else {
+                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
+                if (value < 0) { return value }
+            }
             let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)
             if (status != 0) { return status }
         } else {

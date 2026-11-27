@@ -66,10 +66,13 @@ pub fn native_bridge_route(
         AV_OWNED_PROFILE => (MIR_OWNED_SCHEMA, NativeObjects),
         AV_COLLECTIONS_PROFILE => (MIR_COLLECTIONS_SCHEMA, NativeCollections),
         // Scalar Option/Result still use variant slots, even in a closure
-        // without collection instructions or an aggregate capability.
+        // without collection instructions or an aggregate capability, and
+        // unit-returning entries/functions lower through the collections lane.
         AV_CLOSURES_PROFILE
             if capabilities.iter().any(|cap| cap == "av.aggregates/1")
-                || types.iter().any(|ty| matches!(ty, MirType::Variant(_))) =>
+                || types
+                    .iter()
+                    .any(|ty| matches!(ty, MirType::Variant(_) | MirType::Unit)) =>
         {
             (MIR_CLOSURES_SCHEMA, NativeCollections)
         }

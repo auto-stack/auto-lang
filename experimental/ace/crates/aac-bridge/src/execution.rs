@@ -398,11 +398,13 @@ fn native_objects(
     }
     let entry = &module.funcs[module.entry as usize];
     let sig = module.sig_of(entry.sig).expect("verified entry signature");
+    let unit_entry = collections && matches!(module.types[sig.result as usize], MirType::Unit);
     if !sig.params.is_empty()
-        || !matches!(
-            module.types[sig.result as usize],
-            MirType::I32 | MirType::Bool | MirType::Char
-        )
+        || (!unit_entry
+            && !matches!(
+                module.types[sig.result as usize],
+                MirType::I32 | MirType::Bool | MirType::Char
+            ))
     {
         return Err(Failure::admission(
             "bridge.native-entry",

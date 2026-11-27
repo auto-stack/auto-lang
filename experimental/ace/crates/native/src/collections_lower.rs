@@ -140,6 +140,7 @@ pub(crate) fn admit_layouts_lane(
         match ty {
             MirType::I32
             | MirType::Bool
+            | MirType::Unit
             | MirType::Str
             | MirType::StrView
             | MirType::Record(_)
@@ -548,14 +549,16 @@ fn emit_admitted(
                 }
                 Terminator::Return { value } => {
                     lower.check_slot(*value, false)?;
-                    let src = lower.addr(*value);
-                    let name =
-                        if ace_av_core::ownership::type_is_owned(m, f.slots[*value as usize].ty) {
+                    let result_ty = f.slots[*value as usize].ty;
+                    if !matches!(m.types[result_ty as usize], MirType::Unit) {
+                        let src = lower.addr(*value);
+                        let name = if ace_av_core::ownership::type_is_owned(m, result_ty) {
                             "mn_coll_move"
                         } else {
                             "mn_coll_share"
                         };
-                    lower.checked(name, &[(lower.output, types::I64), (src, types::I64)])?;
+                        lower.checked(name, &[(lower.output, types::I64), (src, types::I64)])?;
+                    }
                     if TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
                         TEST_OMITTED_RETURNS.with(|count| count.set(count.get() + 1));
                     } else {

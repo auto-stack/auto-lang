@@ -79,6 +79,7 @@ use app.core_records.result_error
 use app.core_records.list_element
 use app.core_records.list_element_uses_place
 use app.core_records.record_at
+use app.core_records.record_owns_resources
 use app.core_records.closure_shape_at
 use app.core_records.record_next
 use app.numeric_literal.exact_literal_stride
@@ -88,6 +89,7 @@ use app.types.char_type
 use app.types.integer_type
 use app.types.owned_text_type
 use app.types.text_view_type
+use app.types.unit_type
 
 pub fn invalid_mir_type() int { return -62 }
 pub fn uninitialized_mir_slot() int { return -63 }
@@ -101,7 +103,7 @@ fn scalar(lane int) bool {
 }
 
 fn data_value(recs List<List<int>>, lane int) bool {
-    return scalar(lane) || lane == text_view_type() || lane == char_type() || lane == owned_text_type() || record_at(recs, lane) >= 0
+    return scalar(lane) || lane == text_view_type() || lane == char_type() || lane == owned_text_type() || lane == unit_type() || record_at(recs, lane) >= 0
 }
 
 fn text_row_count(texts List<List<int>>) int {
@@ -433,6 +435,9 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     if (op == list_get_instruction()) {
         if (list_element(recs, lhs) < 0 || dst != list_element(recs, lhs) || is_list(recs, dst)) { return invalid_mir_type() }
         if (lane_at(slots, owner, second) != integer_type()) { return invalid_mir_type() }
+        let owned = record_owns_resources(recs, dst, fuel, deadline)
+        if (owned < 0) { return owned }
+        if (owned > 0) { return invalid_mir_type() }
         return 0
     }
     if (op == str_cmp_instruction()) {
@@ -726,7 +731,9 @@ fn verify_initialization(owner int, locals int, functions List<List<int>>, block
                 k = k + 1
             }
             let term = paged_get(blocks, block * block_stride() + 1)
-            if (term != jump_terminator() && !read_initialized(paged_get(blocks, block * block_stride() + 2), slot_ids, values)) {
+            let ret_slot = paged_get(blocks, block * block_stride() + 2)
+            let skip_unit_ret = term == return_terminator() && paged_get(functions, info + 1) == unit_type()
+            if (term != jump_terminator() && !skip_unit_ret && !read_initialized(ret_slot, slot_ids, values)) {
                 return uninitialized_mir_slot()
             }
         }

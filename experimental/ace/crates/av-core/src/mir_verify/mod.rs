@@ -3167,7 +3167,16 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             }
                         }
                     }
-                } else if !self.ty_equiv(dt, final_ty) {
+                } else if !(self.ty_equiv(dt, final_ty)
+                    || (self.collections_surface()
+                        && matches!(
+                            (
+                                self.module.types.get(final_ty as usize),
+                                self.module.types.get(dt as usize),
+                            ),
+                            (Some(MirType::Str), Some(MirType::StrView))
+                        )))
+                {
                     return Err(err(
                         "mir.field-type",
                         format!(

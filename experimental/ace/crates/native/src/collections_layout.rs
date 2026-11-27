@@ -113,6 +113,10 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 text(&mut h, "bool");
                 (0, 0)
             }
+            MirType::Unit => {
+                text(&mut h, "unit");
+                (0, 0)
+            }
             // PLAN-972 (T-03): char/numeric scalars are immediate kind-0
             // values (distinct fingerprints; same register/cell-word
             // immediates as i32).

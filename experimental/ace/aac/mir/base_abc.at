@@ -161,24 +161,24 @@ fn text_type_base(recs List<List<int>>, extra int) int {
     return scalar_and_record_type_count(recs, extra)
 }
 
-fn wire_lane_type(recs List<List<int>>, lane int, text_count int, extra int) int {
+fn wire_lane_type(recs List<List<int>>, lane int, text_count int, extra int, unit_types bool) int {
     let base = record_index(recs, lane, extra)
     if (base >= 0) { return base }
     if (lane == 4) { return text_type_base(recs, extra) }
     if (lane == 3) { return text_type_base(recs, extra) + 1 }
-    if (lane == unit_type() && has_closure_types(recs)) { return text_type_base(recs, extra) + text_count }
+    if (lane == unit_type() && unit_types) { return text_type_base(recs, extra) + text_count }
     // PLAN-1068 T-15: char occupies the entry right after the 9 scalars.
     if (lane == 5 && extra > 0) { return 9 }
     return type_index(lane)
 }
 
-fn wire_type_of(recs List<List<int>>, lane int, as_view bool, text_count int, extra int) int {
+fn wire_type_of(recs List<List<int>>, lane int, as_view bool, text_count int, extra int, unit_types bool) int {
     let base = record_index(recs, lane, extra)
     if (base >= 0) {
         if (as_view && record_shape_at(recs, lane) >= 0) { return base + 1 }
         return base
     }
-    return wire_lane_type(recs, lane, text_count, extra)
+    return wire_lane_type(recs, lane, text_count, extra, unit_types)
 }
 
 fn record_count(recs List<List<int>>) int {
@@ -238,7 +238,7 @@ fn write_text_const(out List<List<int>>, texts List<List<int>>, at int) int {
 // arms: None (no payload) then Some (one payload).
 fn write_marker_entry(out List<List<int>>, recs List<List<int>>, at int, text_types int, extra int) int {
     let marker = paged_get(recs, at + 2)
-    let payload = wire_type_of(recs, paged_get(recs, at + 4), false, text_types, extra)
+    let payload = wire_type_of(recs, paged_get(recs, at + 4), false, text_types, extra, true)
     if (marker == closure_marker()) {
         let arity = paged_get(recs, at + 1) - 1
         paged_push(out, 17)
@@ -246,7 +246,7 @@ fn write_marker_entry(out List<List<int>>, recs List<List<int>>, at int, text_ty
         var index = 0
         for (index < arity) {
             let lane = paged_get(recs, at + 6 + index * 2)
-            word(out, wire_type_of(recs, lane, true, text_types, extra), 4)
+            word(out, wire_type_of(recs, lane, true, text_types, extra, true), 4)
             index = index + 1
         }
         word(out, payload, 4)
@@ -264,7 +264,7 @@ fn write_marker_entry(out List<List<int>>, recs List<List<int>>, at int, text_ty
         word(out, payload, 4)
         append_string(out, "Err")
         paged_push(out, 1)
-        word(out, wire_type_of(recs, paged_get(recs, at + 6), false, text_types, extra), 4)
+        word(out, wire_type_of(recs, paged_get(recs, at + 6), false, text_types, extra, true), 4)
         return 0
     }
     if (marker == option_marker()) {
@@ -352,7 +352,7 @@ fn write_record_entry(out List<List<int>>, recs List<List<int>>, ast List<List<i
     for (field < record_next(recs, at)) {
         let name = spelling(src, ast, decl_name(declarations, paged_get(recs, field)))
         append_string(out, name)
-        word(out, wire_type_of(recs, paged_get(recs, field + 1), false, 0, extra), 4)
+        word(out, wire_type_of(recs, paged_get(recs, field + 1), false, 0, extra, false), 4)
         field = field + 2
     }
     return 0
@@ -606,7 +606,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
     }
     if (op == variant_pack_instruction()) {
         word(out, dst, 4)
-        word(out, wire_type_of(recs, first, false, 0, extra), 4)
+        word(out, wire_type_of(recs, first, false, 0, extra, false), 4)
         word(out, detail, 4)
         if (second >= 0) {
             paged_push(out, 1)
@@ -647,7 +647,7 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
     }
     if (op == list_new_instruction()) {
         word(out, dst, 4)
-        word(out, wire_type_of(recs, first, false, 0, extra), 4)
+        word(out, wire_type_of(recs, first, false, 0, extra, false), 4)
         word(out, 0, 4)
         return 0
     }
@@ -839,7 +839,7 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
             word(out, record_index(recs, lane, extra) + 1, 4)
         } else {
             paged_push(out, role)
-            word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra), 4)
+            word(out, wire_type_of(recs, lane, role == parameter_slot(), text_types, extra, true), 4)
         }
         row_index = row_index + 1
     }
@@ -993,7 +993,8 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     let platform = platform_operations(instrs, block_indices)
     if (platform.len() > platform_import_limit()) { return bind_budget() }
     let closure_types = has_closure_types(recs)
-    var closures = platform.len() > 0 || closure_types
+    let unit_types = closure_types || has_wire_lane(functions, slots, recs, unit_type(), unit_type())
+    var closures = platform.len() > 0 || unit_types
     if (!closures) {
         if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
         closures = has_wide_display(instrs, slots, block_indices)
@@ -1044,7 +1045,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         paged_set(out, 6, 6)
     }
     var function_types = scalar_and_record_type_count(recs, extra) + text_types
-    if (closure_types) { function_types = function_types + 1 }
+    if (unit_types) { function_types = function_types + 1 }
     let types = function_types + count + platform.len()
     let constants = literals + text_row_count(texts)
     if (types + constants + count > 65536) { return bind_budget() }
@@ -1104,7 +1105,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         paged_push(out, 10)
         paged_push(out, 9)
     }
-    if (closure_types) { paged_push(out, 18) }
+    if (unit_types) { paged_push(out, 18) }
     var slot_rows = List<int>.new()
     slot_rows.push(0)
     slot_rows.push(0)
@@ -1119,11 +1120,11 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         for (index < slot_rows.get(1)) {
             let at = paged_get(views, slot_rows.get(0) + index)
             if (paged_get(slots, at + 2) == parameter_slot()) {
-                word(out, wire_type_of(recs, paged_get(slots, at + 1), true, text_types, extra), 4)
+                word(out, wire_type_of(recs, paged_get(slots, at + 1), true, text_types, extra, unit_types), 4)
             }
             index = index + 1
         }
-        word(out, wire_type_of(recs, paged_get(functions, info + 1), false, text_types, extra), 4)
+        word(out, wire_type_of(recs, paged_get(functions, info + 1), false, text_types, extra, unit_types), 4)
         func = func + 1
     }
     for operation in platform {
