@@ -733,6 +733,23 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 015 Notes | 原样源装载并渲染（`frames_rendered=1`、`errors=[]`、116 个元素、31 个动作站点）。Init 链取回 6 条种子笔记并算出标签与文件夹词表。真实回放并逐项核对后端：文件夹筛选（`st_active_folder=pinned`）、标签筛选、搜索（`st_search=…`，列表收窄）；选中笔记（`st_active_id` 与草稿随之切换）；编辑标题后在切换笔记、置顶前落盘（`update_note`）；置顶翻转（`toggle_pin`，PATCH）；新建（`create_note`）；删除经确认对话框（`DeleteArmed` → `DeleteConfirmed`，`delete_note`）。每次回放 `errors=[]`。 |
 
 
+### AutoUI PLAN-131 的 W1 补收据（39 行，2026-11-27）
+
+[AutoUI PLAN-131](../../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) 按 [1071 冻结分母](../../plans/archive/1071-autoui-w1-av.md) 为 39 行无收据的行补页级/例级收据。35 个 Widgets 页此前只有装载级结果：AV 宿主把多数控件族按静态子节点画出来、没有可派发站点。AutoUI PLAN-131 因此补了宿主能力（规范见 AutoUI `docs/specs/runtime/ace-package-widgets.md`「Gallery control projections and script activation」）：开关族、浮层族、选择族、输入族、`tabs` 与静态展示族的控件投影；任意标签上的 authored `onclick` 收进事件按钮表；带 authored 按钮的预览页走控件视图；脚本步 `tick:control:实例:序号` 与 `tick:typecontrol:实例:序号:文本` 走与键盘/指针相同的派发路径，回放不注入操作系统输入。入口为 `ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/<页>.at --instances 1 --min-frames 2`，带 `P105_MEM_BACKEND=1`，读回取证据 `sessions[0].widget_state`。
+
+| W1 原入口 | 实窗接收结果 |
+|---|---|
+| U02：form、select、combobox、radiogroup、checkbox、switch、datepicker、dialog、alertdialog、popover、sheet、drawer、hovercard、tooltip、dropdownmenu、contextmenu、tabs | checkbox 勾选翻转（`checks`），禁用项具名拒绝；switch/toggle 按下态；radiogroup 互斥选中（`radios`）；select 选项推进（`selected`）；combobox 触发器打开并经 `command-item` 派发 `PickVue`、模型 `selected="Vue"`；dialog/alertdialog/popover/sheet/drawer/tooltip/dropdownmenu/contextmenu/datepicker/hovercard 打开与关闭（`overlays`/`disclosure`，alertdialog 经模型 `show` 绑定）；dropdownmenu 经菜单项关闭；tabs 切换面板（`pages`）；form 与 input、textarea 键入回读（`inputs`） |
+| U03：calendar、sidebar、toast、sonner | calendar 静态月网格（展示级）；sidebar 折叠触发器切换分组（`bindings`），菜单按钮派发 `AddProject`/`MessageMore`；toast、sonner 的提示卡与彩色字均画出（展示级） |
+| U01：button、label、input | 页面与控件画出（展示级）；input 键入回读 |
+| 未进冻结表的页：aspectratio、textarea、toggle、togglegroup | aspectratio 比例图框画出；textarea 键入回读；toggle 按下态；togglegroup 单/多选按下（`expanded`） |
+| U02：menubar | **未收**：装载退出 4，`source.age.leaf-expr: FStr interpolation admits Str/int parts, found bool` |
+| 画廊 index | **未收**：装载退出 4，`official::area_chart:89:22: no local named self`；回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次），待 AutoLang owner 复核 |
+| U01：003-converter | **未收**：装载退出 4，组件切片不收 `double` model 字段 |
+| U01：011-calculator | **未收**：装载退出 4，`button f"OCT  ${.poct}" {` 裸标签位被拒 |
+
+具名边界：alertdialog 的 `Cancel`/`Continue` 与 toast/sonner 的触发按钮，处理器体调用外部 `toast()`，AV 车道不编译这些处理器；sidebar 的 `open: .projOpen` 触发器没有 authored 处理器，只更新宿主侧绑定（组件车道没有模型字段回写）；combobox 序号 2 一次连带派发其余四项，待查。`UI-W1-AV` 仍不能签发：menubar、index、003、011 四行未收，003/011 与 11 例不可复现的示例已按用户裁定走 AutoLang 实现刀。
+
 `017-chat` 通过 `ace_node_desktop_window --project src/front/app.at --back-origin http://127.0.0.1:8080 --stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"` 接入受检 AGE 包面。原入口、实窗回放、正反回归及两仓交付身份见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
 
 | W1 原入口 | 实窗接收结果 |

@@ -978,7 +978,8 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | U03 | 012-clock、013-todo、016-calendar | 105（lang `0b754af59`/ui `fe2dd4f1`），装载＋真点击 | 已收，带 F-105-R1/R2/R3（打字两段语义、动态叶数漂移、载荷点击实参）移交 W1/1072 |
 | U03 | 015-notes | 105 记 KNOWN-DEBT | **红，见下** |
 | U03 | 018-book-reader、022-kanban | 105 装载 ✓＋124 routes/outlet | 已收（装载级） |
-| U04 | 014-weather、017-chat、023-realworld、025-sys-monitor、026-database、027-file-manager | 106（`292575164`/`f9542a9d`）、110（`0546fe137`/`37f44b380`）、111（`673881e9d`/`a1d65278`）、112（`5d4f7dfe6`/`72b78803`）、113、114（`0046408c5`/`3dbdc756`） | 已收，带具名项：110 的 T13（原源既有缺口）、D1/D4/R-09 车道项；112 按批准的 VM 桌面入口单列并带性能缺陷单列 |
+| U04 | 014-weather、017-chat、023-realworld、~~025-sys-monitor~~、026-database、027-file-manager | 106（`292575164`/`f9542a9d`）、110（`0546fe137`/`37f44b380`）、111（`673881e9d`/`a1d65278`）、112（`5d4f7dfe6`/`72b78803`）、113、114（`0046408c5`/`3dbdc756`） | 已收，带具名项：110 的 T13（原源既有缺口）、D1/D4/R-09 车道项；112 按批准的 VM 桌面入口单列并带性能缺陷单列 |
+| U04 更正（AutoUI PLAN-131，2026-11-27，用户裁定） | 025-sys-monitor | **无 AV/Iced 收据**：112 明写 `ace_node_desktop` 不再是 025 的 AV 入口，走 VM 桌面路线；对真实源 `--package`/`--source` 均退出 4 | **具名移出** W1 的 AV 分母（不再计入“已收”） |
 | U05 | 019-video-app、020-music-player、030-video-player、024-charts、029-photo-gallery、031-image-viewer、031-paint | 115（`bb690f003`/`78f1e62e`）、116（`081794df7`/`0d4f4c24`）、107（`dd5f3eff5`/`fb343c48`）、117（`d13488b7e`/`ca7197b1`）、118（`15e3f08c9`/`674871374`） | 已收，带具名项：116 的 030 本地选档按取消契约 |
 | U06 | 032-handler-async-probe、038-minesweeper、041-auto-edit、021-blog-viewer、028-launcher | 108（`541623c42`/`011a1b11`）、119（`6219ce5ea`/`44ba33956`）、120、121（`5c0ac8a89`/`9be7364f8`）、122（`19d96ce9f`/`289679ba4`） | 已收，带具名项：108 的流式 SSE/结构化返回按接口核对 |
 
