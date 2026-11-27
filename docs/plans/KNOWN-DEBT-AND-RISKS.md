@@ -5579,6 +5579,19 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
 - **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
 
+## D-1142-10 — 单载荷枚举 `is` 的臂体与边界残余（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：`ac6a1e5f7` 起单载荷枚举值（`E.A(v)` 构造、`is` 分支、guard）在 AAC 基线车道端到端可编译执行（矩阵 84→89 PASS），但以下形态仍被编译侧具名拒绝，在 CL 矩阵记 `FAIL` 或 `named_gap`，不产生 `adapter_error`：
+  (1) 臂体是赋值等非效果语句（`is r { E.A(v) -> { s = v * 3 }; E.B -> { s = 9 } }`）→ `hir.shape`；语句形臂体只接受 return 与效果，与 option/result 匹配的 `arm_block` 同一限制。
+  (2) 纯 unit 枚举（无任何载荷臂，如 `enum Color { Red Green Blue }`）的多臂**块体** `is` → `hir.shape`，该形态不进入枚举记录，仍停在标量匹配路径。
+  (3) f32 载荷臂 → `mir.type`（`av.parity.1083.float-payload`，已从 `hir.unsupported` 前进）。
+  (4) guard 之后出现块体臂、或 guard 多于 3 个 → `hir.unsupported`（guard 失败路径需把其后链重新降低一份，副本只能重发单语句体）。
+  (5) 单臂覆盖整个枚举、且 owner 结果既非 unit 也非 i32 → `hir.unsupported`（不可达 return 只能合成这两类值）。
+- **与实现的关系**：均为 HIR `verify` 的结构约束下的显式拒绝（块单前驱、表达式只认领一次、局部只初始化一次、根块流恰为 return），不是静默错译；被拒绝时无 PE 产出。
+- **影响**：语料中带载荷枚举的基本分支与 guard 已 PASS；上述组合形态的 required 行继续计入 AC-02 的具名缺口。
+- **owner**：PLAN-1142 T-05（后续批次）/ 1143（三代认证的语料收据）。
+- **关闭条件**：(1)(2) 各有真实 PE 正反例且矩阵对应行 PASS 或成为编译侧具名拒绝（预期诊断行）；(3) `float-payload` PASS；(4)(5) 放宽或保留为规范明文边界并记入 `aac-complete-semantics.md`；全程 PASS 零回归、0 adapter_error。
+
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
 > **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。

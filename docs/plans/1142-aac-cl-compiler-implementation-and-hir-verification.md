@@ -23,7 +23,7 @@ r2 将原分立的编译实现和 HIR 复验草案合并。1054/T-14 剩余源�
 
 ## 1. 目标
 
-以 [1141](1141-aac-cl-corpus-oracles-and-replay.md) 冻结的原样 AutoDown 检查和 1068 的正式或在途证据为输入，完成 AAC 所属的实现缺口，使 required 语言行为与规范预期诊断能通过实际 Gen1 编译和执行验收。恢复并复验原大输入在原预算下产出可独立验证的 ABC，并回归全树 S 单包及 1050 MIR。
+以 [1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 冻结的原样 AutoDown 检查和 1068 的正式或在途证据为输入，完成 AAC 所属的实现缺口，使 required 语言行为与规范预期诊断能通过实际 Gen1 编译和执行验收。恢复并复验原大输入在原预算下产出可独立验证的 ABC，并回归全树 S 单包及 1050 MIR。
 
 ## 2. 架构方案
 
@@ -340,6 +340,71 @@ end
 - 矩阵 `cl-res20`（exit 0）：**63 PASS** / 78 FAIL / 458 named_gap / 17 skip / 1 no_pair / 0 adapter_error，+1 PASS、零丢失；receipt `8244e4e5…`、rows `58ab56ac…`。
 - 固定组：`aac1050_mir` 66/66（49.91 s，`prep/native-e13`）；`ace-aac-gen1`、`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（8 s 墙钟门，隔离 5.91 s 通过）。
 
+### T-05 枚举成员直接作 `is` 被匹配者（`42d313960`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（`is_value_position`、`lower_expressions`、`enum_value`、`scalar_scrutinee`、`lower_scalar_match`、`lower_is_value`）。
+- 真实 PE（`prep/gen1-res35`）：`e_scrut1`（`is Light.Red`）→ exit 1；`e_scrut2`（`is Light.Green`）→ exit 2；`e_scrut3`（多臂常量被匹配者）→ exit 2；`e_scrut4`（打印臂）→ `other\n` + exit 0；`e_scrut5`（值位置）→ exit 2；`e_wild_int`（`fn main() int` 含 3 组 `is Light.*`）→ `red\nother\nother\n` + exit 0。
+- 矩阵 `cl-res21`（exit 0，134.66 s）：**63 PASS** / 78 FAIL / 458 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `013dd04a…`、rows `56cb733d…`；与 `cl-res20` 逐行比对 0 PASS losses、0 new PASS。说明：`av.parity.1083.wildcard-arm` 仍停在 `hir.unsupported 0 45..319`，原因是其 `fn main()` 返回 `unit`（`core_hir.at:2799` 拒绝 `!core_value_type`，属 `unit` 函数/入口边界，同 D-1142-09）。
+- 固定组：`aac1050_mir` 串行 66/66（48.56 s，`prep/native-e15`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 5.98 s 通过）。
+
+### T-05 `else if` 链（`d3a5d255a`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（`lower_blocks`、`lower_tail_if`）。
+- 真实 PE（`prep/gen1-res36`）：`elif_tail1`（`if false { 1 } else if false { 2 } else { 3 }`）→ exit 3；`elif_tail2`（`else if true { 2 }`）→ exit 2；`elif1`（函数内 3 分支 `if / else if / else`，`f(false,false)*100 + f(false,true)*10 + f(true,false)`）→ exit 321。
+- 矩阵 `cl-res22`（exit 0，138.46 s）：**64 PASS** / 78 FAIL / 457 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `9555b180…`、rows `7613e87d…`；与 `cl-res21` 逐行比对 +1 PASS（`legacy.04_control_flow.003_if_else_if`，原 `hir.unsupported`）、0 PASS losses。
+- 固定组：`aac1050_mir` 串行 66/66（47.39 s，`prep/native-elif1`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 6.24 s 通过）。
+
+### T-05 非入口 `unit` 辅助函数与独立块语句（`28ac5878b`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（`lower_expressions`、`lower_core`、`lower_blocks`、`script_tail`、脚本入口 body）。
+- 真实 PE（`prep/gen1-res37`）：`simple_block`（`let a = 10; { let a = 20 }; a`）→ exit 10；`unit_helper3`（`fn bump(x int) { print(x) }` + `fn main() int`）→ stdout `42\n` + exit 0。
+- 矩阵 `cl-res23`（exit 0，154.81 s）：**66 PASS** / 78 FAIL / 455 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `4fa6646c…`、rows `7651a29c…`；与 `cl-res22` 逐行比对 +2 PASS（`legacy.03_variables.008_simple_block`、`av.parity.1085.module-global-once`，均原 `hir.unsupported`）、0 PASS losses。
+- 固定组：`aac1050_mir` 串行 66/66（55.53 s，`prep/native-b3`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 6.09 s 通过）。
+
+### T-05 类型方法、隐式 `.field` 与方法调用（`f828dab83`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（`enclosing_type_item`、`lower_postfix_chain`、`lower_expressions` 含 `leading-dot` 与实例方法 `self` 借用参数、`lower_core` 含 `method_decl` 与隐式 `self` 槽 0）、`experimental/ace/tests/aac-gen1/tests/gen1.rs`（移除已闭的 `av.parity.1080.pipe-method-and-field` 阻断项）。
+- 真实 PE（`prep/gen1-res38`）：`method1`（`t.get()` + `.v`）→ exit 7；`pipe1`（`P(19) |> .add(20) |> .add(3)` + `q |> .v`）→ exit 42；`pipe2`（`t |> .get() - 1` 与 `10 - (t |> .get())`）→ exit 603。
+- 矩阵 `cl-res25`（exit 0，155.95 s）：**68 PASS** / 78 FAIL / 453 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `ec7b9c82…`、rows `80debba4…`；与 `cl-res23` 逐行比对 +2 PASS（`av.parity.1080.pipe-method-and-field`、`av.parity.1080.pipe-neighbor-binop`，均原 `hir.unsupported`）、0 PASS losses。（注：先前的 `cl-res24` 在 `bare-scalar-arm` 出现 1 次 8.13 s 编译超时抖动，`cl-res25` 重放已清零。）
+- 固定组：`aac1050_mir` 串行 66/66（45.25 s，`prep/native-b4`）；`ace-aac-gen1` PASS（20/20，sweep 27 ran / 1 blocked）；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 6.26 s 通过）。
+
+### T-05 `MirType::Unit` 入口（`c903b68ab`，2026-11-27）
+
+- 触面：`aac/hir/core_hir.at`（允许 `is_entry_main` 使用 `unit_type()` 并保持 `def_lane = unit_type()` / `return_exit` 无值返回）、`aac/mir/base_abc.at`（`unit_types` 编码 tag `18` 并启用 closures profile 6）、`aac/mir/lower_base.at` & `verify_base.at`（`data_value` 纳管 `unit_type()`、无值 `return_exit` 分配临时单元槽，并补齐带资源记录元素 `list_get` 拒绝）、`crates/aac-bridge/src/execution.rs`（collections 车道允许 `MirType::Unit` 入口）、`crates/native/src/collections_layout.rs` & `collections_lower.rs`（`MirType::Unit` 布局与 `Terminator::Return` 跳过 move/share）、`crates/av-core/src/mir_verify/mod.rs`（collections 表面允许 `Str` 字段 `FieldGet` 至 `StrView`）、`tests/aac-gen1/src/lib.rs`（`AV_CLOSURES_PROFILE` 含 `MirType::Unit` 路由至 `Mode::NativeCollections`）。
+- 真实 PE（`prep/gen1-res39e`）：`unit_main1`（`fn main() { print("hello") }`）→ `channel.kind == "unit"`、stdout `hello\n`、exit 0；`unit_script1`（脚本或模式打印）→ `channel.kind == "unit"`、stdout `small\n`、exit 0；`unit_enum_wild`（`av.parity.1083.wildcard-arm` 原文）→ `channel.kind == "unit"`、stdout `red\nother\nother\n`、exit 0。
+- 矩阵 `cl-res27`（`prep/gen1-res39f`，exit 0，150.27 s）：617 行 / required 599 / **78 PASS** / 76 FAIL / 445 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt SHA-256 `f4d2e89a…`（`F4D2E89AAEA2DDDF8884978BFAF848B0D578F4D87AD35FD4663222B439655BBD`）、rows SHA-256 `793a9c87…`（`793A9C87602B64805154EA6AEBCBAAD9CD49C6D49B44843A5E4DE3F0194A3342`）；与 `cl-res25` 逐行比对 **+10 PASS**（`av.parity.1081.basic-ref`、`av.parity.1081.call-unchanged`、`av.parity.1081.pass-as-arg`、`av.parity.1082.compound-statement-family`、`av.parity.1083.bare-scalar-arm`、`av.parity.1083.str-field-record`、`av.parity.1083.wildcard-arm`、`legacy.04_control_flow.008_is_or_pattern`、`legacy.04_control_flow.009_is_or_groups`、`legacy.05_loops.005_loop_keyword`）、**0 PASS losses**。
+- 固定组：`aac1050_mir` 串行 66/66（50.00 s，`prep/native-b5`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.09 s 墙钟门，隔离重放 5.94 s 通过）；`ace-av-core --lib` 85/85（0.08 s）；`ace-native --lib` 18/18（3.30 s）。
+
+### T-05 静态方法调用与构造器消歧（`29b0e2620`，2026-11-27）
+
+- 触面：`aac/semantics/typecheck.at`（`record_constructor` 788–796 行：当 `call_postfix` 含成员步 `next_sibling(links, atom) >= 0` 时返回 `-1`，避免把 `P.new(5)` / `P.zero()` 等静态方法调用误判为记录构造器）。
+- 真实 PE（`prep/gen1-res41`）：`b6_static`（`P.new(5) |> .add(3) |> .get()`）→ exit 8；`b6_static0`（`P.zero()`）→ exit 42；`b6_static3`（`let p = P.new(5); return p.v`）→ exit 5。
+- 矩阵 `cl-res28`（`prep/gen1-res41`，exit 0，166.16 s）：617 行 / required 599 / **81 PASS** / 76 FAIL / 442 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt SHA-256 `0399e1ea…`（`0399E1EA73492BD1ADAC29E21E3B1CBCE03E75A2C5CFB999380A7D5BF7613456`）、rows SHA-256 `f59533bb…`（`F59533BB0D28EB57AE1B72FF985FB7194578A760F0DFCDD8010A845C1CB7E4CF`）；与 `cl-res27` 逐行比对 **+3 PASS**（`av.parity.1080.pipe-legacy-m10`、`av.parity.1083.positional-ctor-family`、`av.parity.1083.record-method-reads`）、**0 PASS losses**。
+- 固定组：`aac1050_mir` 串行 66/66（49.64 s，`prep/native-b6`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.10 s 墙钟门，隔离重放 6.18 s 通过）。
+
+### T-05 `for-range-stmt`（`..` 与 `..=`，脚本与函数体）（`c79b00535`，2026-11-27）
+
+- 触面：`aac/semantics/binding.at`（`for-range-stmt` 迭代绑定归属 `body` 作用域并按绑定名终点判可见性）、`aac/semantics/typecheck.at`（校验 `range-iter` 的 `start`/`end` 为 `integer_type()` 并推导循环变量为 `integer_type()`）、`aac/hir/core_hir.at`（`lower_for_range` 降低至合成局部索引/上界与 `loop_statement`/`if_statement` 循环，区分 `dotdot` `lt_i32` 与 `dotdoteq` `le_i32`，并在 `lower_blocks`、`lower_core` 脚本语句循环与 `script_tail` 三处接线）。
+- 真实 PE（`prep/gen1-res42`）：`b7_range_excl`（脚本 `0..10` 求和）→ exit 45；`b7_range_incl`（脚本 `1..=10` 求和）→ exit 55；`b7_range_fn`（`fn main() int` 含 `1..=10` + `continue`/`break` + 空区间 `5..5`）→ exit 16。
+- 矩阵 `cl-res29`（`prep/gen1-res42`，exit 0，152.01 s）：617 行 / required 599 / **83 PASS** / 76 FAIL / 440 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt SHA-256 `3992463b…`（`3992463B44DC65F0E58EFD56741FC3E1EBE6E404CC03F5067E3E2A5D5E6F4024`）、rows SHA-256 `576f6f2b…`（`576F6F2BC9AC0C397FEC1F51822EF9CC475CB74A3D2FC23550EE0C5C8AB419CE`）；与 `cl-res28` 逐行比对 **+2 PASS**（`legacy.05_loops.001_for_range`、`legacy.05_loops.002_range_inclusive`）、**0 PASS losses**。
+- 固定组：`aac1050_mir` 串行 66/66（66.63 s，`prep/native-b7-semantic`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.17 s 墙钟门，隔离重放 7.39 s 通过）。
+
+### T-05 记录字段写与复合赋值（`path-assign-stmt` 与 `place-assign-stmt`，`6091ed0c1`，2026-11-27）
+
+- 触面：`aac/semantics/binding.at`（`path-assign-stmt` 根标识符纳入 `write` 解析与可变性检查）、`aac/hir/core_ops.at`（新增 `field_set_op()` = 64）、`aac/mir/base_ir.at`（`field_set_instruction()` = 8 与 1/2 步路径编码辅助）、`aac/mir/lower_base.at` & `verify_base.at` & `base_abc.at`（降低、校验并编码 `OP_FIELD_SET = 0x08`）、`aac/hir/core_hir.at`（`lower_place_write` 支持 `p.x = v`、`o.inner.val = v` 与 `p.x op= v`，并在 `eval_result`、`verify`、`lower_core` 脚本循环与 `script_tail` 接线）。
+- 真实 PE（`prep/gen1-res43`）：`b8_field_place`（`av.parity.1082.record-field-place` 原文：`p.x = 30; print(p.x); o.inner.val = 20; print(o.inner.val)`）→ `channel.kind == "unit"`、stdout `30\n20\n`、exit 0；`b8_field_compound`（`p.x += 5; p.y = p.y * 2`）→ exit 55。
+- 矩阵 `cl-res31`（`prep/gen1-res43`，exit 0，128.92 s；先前的 `cl-res30` 出现 2 次 10 s 墙钟超时抖动，`cl-res31` 重放已清零）：617 行 / required 599 / **84 PASS** / 76 FAIL / 439 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt SHA-256 `77736f42…`（`77736F42715F3E5EC977A317F992E2A498FD6CD8EC263051B6034E8254D6EA49`）、rows SHA-256 `68106436…`（`6810643633CEAB0ED6DC0BFE60B655AAAD8704995214F962B0B9982B38EFA72D`）；与 `cl-res29` 逐行比对 **+1 PASS**（`av.parity.1082.record-field-place`）、**0 PASS losses**。
+- 固定组：`aac1050_mir` 串行 66/66（46.84 s，`prep/native-b8-semantic`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` PASS（53/53）。
+
+### T-05 单载荷枚举值（构造、`is` 分支与 guard）（`ac6a1e5f7`，2026-11-28）
+
+- 触面：`aac/hir/core_records.at`（`enum_marker()` = -6：每臂记臂号与载荷车道，unit 臂载荷为 0；仅「每臂至多一个值」的枚举进入该形态，纯 unit 枚举仍走判别值整数路径）、`aac/hir/core_ops.at`（pack/guard/project 三个 op 基值 200/300/400 + 臂号，`data` 一律放操作数表达式 id）、`aac/mir/{lower_base,verify_base,base_abc}.at`（映到既有 `VARIANT_*` 指令，线格式零新增 opcode；ABC 标记行 tag 14）、`aac/hir/core_hir.at`（`lower_enum_match`、`enum_arm_block`、`enum_clone_value`、`enum_clone_binding`，`retag_enum_lanes` 对单载荷枚举不再改记为整数）。
+- 设计约束（均为 `verify` 的实测结论，非假设）：每个块恰一个前驱（`verify_blocks` 拒重复访问）、根块流必须恰为 return、表达式必须可达且只被认领一次、每个局部只能初始化一次。因此测试按 else 边串链，被匹配者自身的读表达式作第一个测试的操作数；最后一个臂是前一测试的 else 边（尾随 `else` 或无 guard 的末臂）；单臂覆盖整个枚举时 else 边是一个不可达 return（仅 unit/i32 结果可合成）。带 guard 的臂在自己的块内分支，guard 失败的那条路径把其后链**重新降低一份**（最多 3 个 guard，其后的臂必须是单语句体；`{ return v }` 这类单语句块先规范化为该语句），副本对模式绑定的读改为对被匹配者的重新投影。
+- 真实 PE（`prep/gen1-res45` 单请求探针）：`b9_enum_named1`（`Shape.Circle(r) -> print(r)`）→ stdout `5\n`、exit 0；`b9_enum_wrap`（单臂 `Outer.Wrap(v) -> { return v }`）→ exit 42；`b9_enum_guard`（`Yes(v) if v > 100` / `Yes(v)` / `No`，v=42）→ exit 42；`b9_g1`（同前，v=140，guard 为真）→ exit 1；`b9_g2`（unit 臂 `Reg.No` + `else`）→ exit 7。
+- 矩阵 `cl-res32`（`prep/gen1-res45`，exit 0，wall 135.12 s）：617 行 / required 599 / **89 PASS** / 76 FAIL / 434 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt SHA-256 `27d667a8…`（`27d667a86e6292fafd56b2e4923b79b26ee9e167e82ac63d37f7202262451141`）、rows SHA-256 `79849e51…`（`79849e511ba3ee4150c43fc5a989f2b0c13647cad17968ef23bb1431086ca307`）；与 `cl-res31` 按用例逐行比对 **+5 PASS**（`av.parity.1083.{single-named-payload,positional-tuple-payload,nested-is-shadowing,guard-arm,guard-not-evaluated}`，均原 `hir.unsupported` / `hir.shape`）、**0 PASS losses**；`av.parity.1083.float-payload` 从 `hir.unsupported` 前进到 `mir.type`。
+- 固定组：`aac1050_mir` 串行 66/66（46.94 s，`prep/native-b9-semantic`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 并集内 52/53（`aac1046_corpus_text` 8.12 s 超其 8 s 门），**隔离重放通过**（5.73 s，D-1141-01 计时抖动，不判红不计 PASS）。
+- **具名残余（未闭）**：(1) 臂体为赋值等非效果语句（`is r { E.A(v) -> { s = v * 3 }; .. }`）仍 `hir.shape`——语句形臂体只接受 return / 效果，与 option/result 匹配同一限制；(2) 纯 unit 枚举的多臂块体 `is`（`is c { Color.Red -> { return 1 }; .. }`）仍 `hir.shape`，停在标量匹配路径；(3) f32 载荷臂停在 `mir.type`；(4) guard 之后出现块体臂、或超过 3 个 guard 时拒绝；(5) 单臂覆盖整个枚举且 owner 结果非 unit/i32 时拒绝。
+
 ### 固定组并集（`f69ab377d`）
 
 - `ace-aac-syntax`：并集内 52/53（`aac1046_corpus_text` 8.03 s 超其 8 s 门），**隔离重放 53/53 通过**（`aac1046_corpus_text` 6.53 s）。
@@ -364,3 +429,4 @@ end
 - 1068 在途边界：`aac.pending-work/1` 205 行按 family 计为 effects 92 / foreign 55 / templates 32 / compile-time 26；其中 std 闭包与 `env/path/rand/time` 待办面仍在 1068/T-16 在途，1142 批次不重复认领。
 - provider 可用范围（T-09）：本轮未触 FFI provider 面，`pending-work/foreign` 55 行保持 owner=PLAN-1142/1068 共管，按 1143 交接时的现行合同核定。
 - 计时门观察：固定组并集内 `aac1046_corpus_text`（隔离 6.53 s / 并集 8.03 s 超 8 s 门）与 `gen1_corpus_sweep_ac_native_probes`（隔离 8.18 s / 并集 13.84 s 超 10 s 门）均隔离通过，属已记 D-1141-01 的并发负载抖动，不判本计划红也不计 PASS。
+- 2026-11-27 用户裁定（已闭）：(1) 保留 `ac_gen1.rs` 中两处适配器命名（`gen1.entry-result` 与 `gen1.native-backend` 均记为 `PLAN-1142` 的 `named_gap`，维持矩阵 0 `adapter_error`）；(2) 入口通道不匹配的 3 行（`008`、`009`、`compound-statement-family`）保持 `FAIL`（不改适配器，待原生车道支持 `unit` 入口后直接翻 PASS）。
