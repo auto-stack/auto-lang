@@ -5601,6 +5601,19 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（后续批次）。
 - **关闭条件**：定位并修正 self 写的原生 lowering（或明确为规范边界：方法写隐式 self 字段需 `mut` 方法，并在编译侧给出具名诊断），`m01_field_rw`、`method-write` 两行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
 
+## D-1142-12 — 脚本顶层文本绑定是非标量 module cell：原生 cell 层只收 int/bool（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
+- **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
+  1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
+  2. 第一墙：`lower_expressions` 只给 core value 通道的行登记表达式，视图通道的字面量及其包装行拿不到表达式（`value < 0`）。放行后第二墙：
+  3. 第二墙：`lower_global_initializers` 只接受 `integer_type()` / `boolean_type()` 通道的 cell（`hir.unsupported`）。放开 `text_view_type()` 后 HIR 通过 `verify`，到桥处失败：
+  4. 第三墙（原生）：`gen1-worker` 的 `admit_cells` 只认 cell transcript 的 `bool` / `int` 两种 lane，其它 lane 以 `gen1.abc`「cell has unsupported lane」拒绝；av-core `mir_verify` 对 `GlobalGet` 校验「global read into a slot of another type」（`global.type`）。即 module cell 的原生实现没有文本（`Str` / `StrView`）与 list 存储。
+- **与实现的关系**：编译侧 HIR 两处放行只是前置条件，真正缺口在原生 cell 层（`aac-bridge` 的 `globals` / `initializers`、collections 运行时的 cell 存储、av-core 的 cell 类型等价）。保持现状时这些行是干净的编译侧 `hir.unsupported`；若只合入编译侧放行，会变成桥失败（可能计 `adapter_error`），因此未合入。回退版的 diff 留在 `plan-artifacts/plan-1142/logs/wip-script-text-cells-reverted.diff`（计划材料，merge 时删除）。
+- **影响**：约 10 行 required 语料；同时是 `D-1142-06`（脚本顶层 `let`/`var` 第三层）在非标量通道上的延伸。
+- **owner**：PLAN-1142 T-04（非标量全局初始化）/ 1143。
+- **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），上述语料行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
 > **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
