@@ -1523,7 +1523,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     }
                     pos = pos + call_mapping_stride()
                 }
-                register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), t, target)
+                var call_lane = t
+                if (t == unit_type() && target >= 0 && decl_category(declarations, target) == function_decl()) {
+                    call_lane = integer_type()
+                }
+                register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), call_lane, target)
             }
             let expr_wrapper = node_kind == "expr" || node_kind == "unary-expr" || node_kind == "atom-expr" || node_kind == "postfix-expr"
             let cond_wrapper = node_kind == "if-cond" || node_kind == "condition-expr" || node_kind == "condition-unary" || node_kind == "condition-postfix" || node_kind == "condition-atom"
@@ -2593,7 +2597,13 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
             let statement = lower_block_prefix(pg, ast, links, declarations, uses, expression_ids, facts, records, block, cursor, owner, tail, locals, exprs, expr_pos, args, statements, fuel, deadline, errors)
             if (statement < -1) { return statement }
             if (statement == -1) {
-                append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                if (block == body && paged_get(facts, owner) == unit_type()) {
+                    let unit_ret = row_count(ast) * 19 + owner
+                    append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+                    append_block(blocks, block, owner, return_exit(), -1, unit_ret)
+                } else {
+                    append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                }
                 break
             }
             let lexical_list = parent(ast, statement)
@@ -2618,6 +2628,12 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                     let chained = lower_is_value(pg, ast, links, src, declarations, uses, expression_ids, records, facts, matched, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (chained != 0) { return failed(errors, statement, hir_shape_error()) }
                     append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                    break
+                }
+                if (result < 0 && paged_get(facts, owner) == unit_type()) {
+                    let unit_ret = row_count(ast) * 19 + statement
+                    append_expression(exprs, expr_pos, unit_ret, owner, constant_op(), integer_type(), 0)
+                    append_block(blocks, block, owner, return_exit(), -1, unit_ret)
                     break
                 }
                 if (result < 0 || paged_get(expression_ids, result) < 0) { return failed(errors, statement, hir_unsupported()) }
@@ -2689,6 +2705,16 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                     if (propagated != 0) { return propagated }
                     continue
                 }
+            }
+            if (form == "block") {
+                let base = row_count(ast) * 16 + statement * 3
+                append_expression(exprs, expr_pos, base, owner, constant_op(), integer_type(), 0)
+                append_expression(exprs, expr_pos, base + 1, owner, constant_op(), integer_type(), 1)
+                append_expression(exprs, expr_pos, base + 2, owner, less_than_op(), boolean_type(), integer_type())
+                binary_inputs(args, base + 2, base, base + 1)
+                append_statement(statements, block, if_statement(), statement, base + 2, -1)
+                queue_block(pending, statement, first_child(links, statement), loop_id)
+                continue
             }
             if (form != "if-stmt") { return failed(errors, statement, hir_unsupported()) }
             var current_block = block
@@ -2835,16 +2861,23 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
         let category = decl_category(declarations, row)
         if (category == function_decl()) {
-            if (script >= 0 && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main") {
+            let is_entry_main = source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
+            if (script >= 0 && is_entry_main) {
                 return failed(errors, script, hir_unsupported())
             }
             let body = child_with_role(pg, ast, links, row, "body")
-            if (body < 0 || !core_value_type(records, paged_get(facts, row))) { return failed(errors, row, hir_unsupported()) }
-            let tail = tail_expression(pg, ast, links, row)
+            let fn_lane = paged_get(facts, row)
+            if (body < 0 || (!core_value_type(records, fn_lane) && !(fn_lane == unit_type() && !is_entry_main))) { return failed(errors, row, hir_unsupported()) }
+            var tail = tail_expression(pg, ast, links, row)
+            var def_lane = fn_lane
+            if (fn_lane == unit_type()) {
+                tail = -1
+                def_lane = integer_type()
+            }
             let result = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, body, row, tail, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
             if (result != 0) { return result }
             paged_push(defs, row)
-            paged_push(defs, paged_get(facts, row))
+            paged_push(defs, def_lane)
             paged_push(defs, row)
             paged_push(defs, body)
             let params = call_parameter_slots(pg, ast, links, row)
@@ -2974,6 +3007,16 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                     if (other != 0) { return other }
                 }
                 append_statement(statements, script, if_statement(), yes, tested, no)
+            }
+            if (entry >= 0 && kind(pg, ast, entry) == "block") {
+                let base = row_count(ast) * 16 + entry * 3
+                append_expression(exprs, expr_pos, base, script, constant_op(), integer_type(), 0)
+                append_expression(exprs, expr_pos, base + 1, script, constant_op(), integer_type(), 1)
+                append_expression(exprs, expr_pos, base + 2, script, less_than_op(), boolean_type(), integer_type())
+                binary_inputs(args, base + 2, base, base + 1)
+                let lowered_block = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, entry, script, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                if (lowered_block != 0) { return lowered_block }
+                append_statement(statements, script, if_statement(), entry, base + 2, -1)
             }
             if (entry >= 0 && kind(pg, ast, entry) == "assign-stmt") {
                 let name = child_with_role(pg, ast, links, entry, "name")
@@ -5159,7 +5202,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                 // A top-level local declaration (`var a = 1`) is an ordinary
                 // script statement: it initializes a script-scope local.
                 let entry_form = kind(pg, ast, entry)
-                if (value < 0 && (entry_form == "let-stmt" || entry_form == "var-stmt")) {
+                if (value < 0 && (entry_form == "let-stmt" || entry_form == "var-stmt" || entry_form == "block")) {
                     statement = next_sibling(links, statement)
                     continue
                 }
