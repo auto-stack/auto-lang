@@ -92,6 +92,13 @@ if/else、component、outlet/memo、memo/exact、link）、view-fn、style-recip
 - **f-string**：widget 反引号形 `` `text ${expr}` `` 在 AGE 组件面入口统一源级
   desugar 为 `__fstr(...)`（沿 PLAN-964 机制与边界——f-string 内部 span 可能
   移位，外部字节精确；未闭合/嵌 brace 拒 `source.fstr-syntax`）。
+  插值部分接受 `Str`/`int`/`float`，**AGE 面（组件/包/H0）另接受 `bool`**，
+  显示为 `true`/`false`（PLAN-131 T-16；执行器 `TEXT_DISPLAY` 有 Bool 分支，
+  `av.owned/1` 的 MIR 校验放行，其他 profile 仍拒）。AGE 之外的 text-record
+  面仍由共享 `source.fstr-arg` 具名拒，永久 case：
+  `plan131_age_faces_display_a_bool_in_a_text_position` 与
+  `plan131_bool_in_a_text_position_stays_refused_outside_age`
+  （`plan116_bool_property` 文件内；原“文本位 bool 一律拒”的负控按用户裁定退休）。
 - **共享 verify**：场景驱动支持 `str` 状态字段（观测仍限 int）；`.field` 自引用
   （投影为 `Field{base:Var("self")}`）与 `!` 一元在脱糖重命名通道内；text-record
   描述符附加 `text_display`/`fstr` case（binder/verify 共享实现原就支持）。
