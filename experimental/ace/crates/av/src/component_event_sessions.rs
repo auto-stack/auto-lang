@@ -140,6 +140,7 @@ fn value_matches_spelling(v: &ComponentFieldValue, spelling: &str) -> bool {
         (ComponentFieldValue::Bool(_), "bool") => true,
         (ComponentFieldValue::Str(_), "str" | "Str") => true,
         (ComponentFieldValue::F32(_), "f32" | "float") => true,
+        (ComponentFieldValue::F64(_), "f64" | "double") => true,
         _ => false,
     }
 }
@@ -149,6 +150,7 @@ pub(crate) fn field_value_to_arg(v: &ComponentFieldValue) -> EntryArg<'static> {
         ComponentFieldValue::Int(i) => EntryArg::Value(Value::I32(*i)),
         ComponentFieldValue::Bool(b) => EntryArg::Value(Value::Bool(*b)),
         ComponentFieldValue::F32(f) => EntryArg::Value(Value::F32(*f)),
+        ComponentFieldValue::F64(f) => EntryArg::Value(Value::F64(*f)),
         // owned str 不是合法入口实参：按文本车道（借用 StrView，本执行 arena）。
         ComponentFieldValue::Str(s) => {
             EntryArg::Text(std::borrow::Cow::Owned(s.as_bytes().to_vec()))

@@ -3045,6 +3045,8 @@ pub enum InitialValue {
     /// PLAN-981（`D-981-F32-CONSUMER-WINDOW`）：f32 字段的 props/种子初值
     ///（承载精度就是 f32 本身；`1.25` 这类二进制可精确表示的值原样进入）。
     Float(f32),
+    /// PLAN-131 T-18：`double`/`f64` 字段的种子初值，承载精度就是 f64。
+    Double(f64),
 }
 
 /// 组件驱动的观察结果（编码值）。
@@ -6410,6 +6412,9 @@ fn validate_initials(
                 // PLAN-981（D-981-F32-CONSUMER-WINDOW）：f32 字段的种子只接受
                 // Float（`Int` 不隐式转 f32——与语言面"混宽不提升"同一纪律）。
                 (InitialValue::Float(_), Some(TypeWord::Float)) => true,
+                // PLAN-131 T-18：f64 种子只进 `double`/`f64` 字段；f32 与 f64
+                // 互不隐式转换（混宽照旧是具名宽不符）。
+                (InitialValue::Double(_), Some(TypeWord::Double)) => true,
                 _ => false,
             };
             if !ty_ok {
@@ -6446,6 +6451,11 @@ fn initial_literal(v: &InitialValue, span: Span) -> Expr {
         InitialValue::Float(f) => ExprKind::TypedLit {
             ty: TypeWord::Float,
             bits: f.to_bits() as u64,
+        },
+        // PLAN-131 T-18：f64 种子同样按位进字面量。
+        InitialValue::Double(f) => ExprKind::TypedLit {
+            ty: TypeWord::Double,
+            bits: f.to_bits(),
         },
     };
     Expr { span, kind }
@@ -6580,6 +6590,10 @@ pub fn field_type(f: &ComponentField) -> Option<TypeWord> {
         // 组件面 `f32` 是普通 ident、包面是关键字 token——两条投影路径都归到
         // 同一 `Float`（f32）宽度，**不做**隐式提升/`float`→f64 分化。
         "f32" | "float" => Some(TypeWord::Float),
+        // PLAN-131 T-18（用户裁定）：`double`/`f64` 状态字段。f64 与 f32 同属
+        // 浮点族但不做隐式降级：状态函数按 F64 返回，窄读回走
+        // `ComponentFieldValue::F64`（按位比较，-0.0 可判别）。
+        "f64" | "double" => Some(TypeWord::Double),
         _ => None,
     }
 }
