@@ -379,6 +379,13 @@ fn bare_propagate_call(pg List<int>, ast List<List<int>>, links List<List<int>>,
     return child_with_role(pg, ast, links, step, "fallback") < 0
 }
 
+// Whether a lane is an enum's own nominal lane (its owner is an enum item).
+fn enum_lane(pg List<int>, ast List<List<int>>, types List<List<int>>, lane int) bool {
+    if (lane <= 0 || type_kind(types, lane) != nominal_kind()) { return false }
+    let owner = type_first(types, lane)
+    return owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "enum-item"
+}
+
 fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let atom = first_child(links, row)
     if (atom < 0) { return 0 }
@@ -1274,7 +1281,10 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 // A fresh text literal already owns its bytes; it may fill an
                 // owned-text position (same promotion as call arguments).
                 let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, value)
-                if (!promote) { return failure(errors, value, code) }
+                // PLAN-1142 T-05: an enum value is carried as its integer
+                // discriminant, so it fills an integer position.
+                let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
+                if (!promote && !discriminant) { return failure(errors, value, code) }
             }
         }
         if (node_kind == "if-stmt" || node_kind == "aac-for-cond-stmt") {
