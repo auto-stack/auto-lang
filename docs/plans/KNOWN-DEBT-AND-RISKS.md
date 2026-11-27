@@ -5592,6 +5592,15 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（后续批次）/ 1143（三代认证的语料收据）。
 - **关闭条件**：(1)(2) 各有真实 PE 正反例且矩阵对应行 PASS 或成为编译侧具名拒绝（预期诊断行）；(3) `float-payload` PASS；(4)(5) 放宽或保留为规范明文边界并记入 `aac-complete-semantics.md`；全程 PASS 零回归、0 adapter_error。
 
+## D-1142-11 — 方法内隐式 self 字段写 `.f = v`：HIR 可降、原生 lowering 拒（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：`type Counter { value int; fn inc() int { .value = .value + 1; return .value } }` 这类方法体语句（`self-place-assign-stmt`）在 Gen1 编译侧为 `hir.unsupported`。语料行：`legacy.99_idiom2.m01_field_rw`、`av.parity.1086.method-write`。
+- **已实测**：2026-11-28 一版 HIR 降低（隐式 self 局部 `count*15+owner`、首字段取语句自身 `field`、后续 `place-step` 走既有两步路径编码）已通过 HIR `verify`（真实 PE 探针 `m1`/`m2` 走到桥），但原生 lowering 在桥处失败：`mn.backend.lowering`「`d15`: slot 0 is not an aggregate (slot type 1)」。该版**未提交**（会把这个干净的编译侧拒绝变成桥失败，可能计 `adapter_error`）。
+- **未定因**：AAC MIR 的槽表为二进制线格式，现有控制口（`mir-raw` 出二进制、`mir-defref` 等是扰动用负控）读不到方法函数的参数槽与类型；需要先确认隐式 self 在 MIR 函数签名中的槽位与车道，以及原生侧 record 参数槽（`SlotRep::Agg`）的分类依据。
+- **关联**：显式 record 形参上的字段写先被绑定层以 `bind.immutable` 拒绝（形参不可变），所以本项只影响隐式 self。
+- **owner**：PLAN-1142 T-05（后续批次）。
+- **关闭条件**：定位并修正 self 写的原生 lowering（或明确为规范边界：方法写隐式 self 字段需 `mut` 方法，并在编译侧给出具名诊断），`m01_field_rw`、`method-write` 两行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
 > **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
