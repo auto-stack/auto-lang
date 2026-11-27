@@ -863,7 +863,7 @@ fn platform_callable(platform int, types List<List<int>>, fuel List<int>, deadli
 fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, external List<List<int>>, foreign_layouts List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let node_kind = kind(pg, ast, row)
     let category = decl_category(declarations, row)
-    if (initializer_category(category) && node_kind != "for-in-stmt") {
+    if (initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") {
         let value = child_with_role(pg, ast, links, row, "value")
         if (value >= 0) {
             let lane = paged_get(facts, value)
@@ -883,6 +883,18 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         if (lane <= 0) { return 0 }
         if (type_kind(types, lane) != list_kind()) { return type_member() }
         return type_first(types, lane)
+    }
+    if (node_kind == "for-range-stmt") {
+        let iter = child_with_role(pg, ast, links, row, "iter")
+        if (iter < 0 || kind(pg, ast, iter) != "range-iter") { return 0 }
+        let start_node = child_with_role(pg, ast, links, iter, "start")
+        let end_node = child_with_role(pg, ast, links, iter, "end")
+        if (start_node < 0 || end_node < 0) { return 0 }
+        let start_lane = paged_get(facts, start_node)
+        let end_lane = paged_get(facts, end_node)
+        if (start_lane <= 0 || end_lane <= 0) { return 0 }
+        if (start_lane != integer_type() || end_lane != integer_type()) { return type_member() }
+        return integer_type()
     }
     if (node_kind == "ident") {
         let target = paged_get(uses, row)
@@ -1266,7 +1278,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             let tail_promote = paged_get(facts, tail) == text_view_type() && paged_get(facts, row) == owned_text_type() && is_text_literal(pg, ast, links, tail)
             if (!tail_promote) { return failure(errors, tail, type_return()) }
         }
-        if ((initializer_category(category) && node_kind != "for-in-stmt") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
+        if ((initializer_category(category) && node_kind != "for-in-stmt" && node_kind != "for-range-stmt") || node_kind == "return-stmt" || node_kind == "assign-stmt") {
             let value = child_with_role(pg, ast, links, row, "value")
             let actual = paged_get(facts, value)
             if (actual == 0) { return failure(errors, value, type_unknown()) }

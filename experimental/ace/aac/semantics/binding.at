@@ -147,8 +147,8 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)
-        if (tag_name == "for-in-stmt") {
-            // PLAN-1068 T-14: the iteration binding is a local of the body.
+        if (tag_name == "for-in-stmt" || tag_name == "for-range-stmt") {
+            // PLAN-1068 T-14 / PLAN-1142 T-05: the iteration binding is a local of the body.
             let binding = child_with_role(pg, ast, links, row, "var")
             let body = child_with_role(pg, ast, links, row, "body")
             if (binding >= 0 && body >= 0) {
@@ -244,7 +244,7 @@ fn visible(pg List<int>, ast List<List<int>>, declarations List<List<int>>, decl
     if (category == local_let_decl() || category == local_var_decl()) {
         // PLAN-1068 T-14: a for-in binding is declared at the loop row whose
         // own end is after the body; gate on the binding name's end instead.
-        if (kind(pg, ast, decl) == "for-in-stmt") {
+        if (kind(pg, ast, decl) == "for-in-stmt" || kind(pg, ast, decl) == "for-range-stmt") {
             return end_of(ast, decl_name(declarations, decl)) <= start_of(ast, occurrence)
         }
         return end_of(ast, decl) <= start_of(ast, occurrence)

@@ -1058,6 +1058,79 @@ fn lower_for_in(pg List<int>, ast List<List<int>>, links List<List<int>>, declar
     return 0
 }
 
+// PLAN-1142 T-05: lower `for x in a..b` / `for x in a..=b` into:
+//   var __i = a; var __n = b;
+//   loop { if (__i < __n) { x = __i; __i = __i + 1; <body> } else break }
+fn lower_for_range(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, records List<List<int>>, block int, statement int, owner int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let binding = child_with_role(pg, ast, links, statement, "var")
+    let iter = child_with_role(pg, ast, links, statement, "iter")
+    let step = child_with_role(pg, ast, links, statement, "body")
+    if (binding < 0 || iter < 0 || step < 0 || kind(pg, ast, iter) != "range-iter") { return failed(errors, statement, hir_unsupported()) }
+    let start_node = child_with_role(pg, ast, links, iter, "start")
+    let dots_node = child_with_role(pg, ast, links, iter, "dots")
+    let end_node = child_with_role(pg, ast, links, iter, "end")
+    if (start_node < 0 || dots_node < 0 || end_node < 0) { return failed(errors, statement, hir_unsupported()) }
+    var start_expr = paged_get(expressions, start_node)
+    if (start_expr < 0) { start_expr = descendant_expression(links, expressions, start_node) }
+    var end_expr = paged_get(expressions, end_node)
+    if (end_expr < 0) { end_expr = descendant_expression(links, expressions, end_node) }
+    if (start_expr < 0 || end_expr < 0) { return failed(errors, statement, hir_unsupported()) }
+    let inclusive = child_with_kind(pg, ast, links, dots_node, "dotdoteq") >= 0
+    if (!inclusive && child_with_kind(pg, ast, links, dots_node, "dotdot") < 0) { return failed(errors, statement, hir_unsupported()) }
+    if (paged_get(facts, start_node) != integer_type() || paged_get(facts, end_node) != integer_type() || paged_get(facts, statement) != integer_type()) {
+        return failed(errors, statement, hir_type_error())
+    }
+    if (!take_step(fuel, deadline)) { return failed(errors, statement, bind_budget()) }
+    let count = row_count(ast)
+    let base = count * 10 + 2 + statement * 16
+    let index = base
+    let limit = base + 1
+    paged_push(locals, owner)
+    paged_push(locals, index)
+    paged_push(locals, integer_type())
+    paged_push(locals, mutable_slot())
+    paged_push(locals, owner)
+    paged_push(locals, limit)
+    paged_push(locals, integer_type())
+    paged_push(locals, mutable_slot())
+    // constant one
+    append_expression(exprs, expr_pos, base + 3, owner, constant_op(), integer_type(), 1)
+    // reads: index for the test, binding init, and step; limit for the test
+    append_expression(exprs, expr_pos, base + 5, owner, read_op(), integer_type(), index)
+    append_expression(exprs, expr_pos, base + 7, owner, read_op(), integer_type(), index)
+    append_expression(exprs, expr_pos, base + 8, owner, read_op(), integer_type(), index)
+    append_expression(exprs, expr_pos, base + 13, owner, read_op(), integer_type(), limit)
+    // __i < __n (or __i <= __n for `..=`)
+    var cmp_op = less_than_op()
+    if (inclusive) { cmp_op = 15 }
+    append_expression(exprs, expr_pos, base + 10, owner, cmp_op, boolean_type(), integer_type())
+    paged_push(args, base + 10)
+    paged_push(args, base + 5)
+    paged_push(args, 0)
+    paged_push(args, base + 10)
+    paged_push(args, base + 13)
+    paged_push(args, 1)
+    // __i + 1
+    append_expression(exprs, expr_pos, base + 12, owner, 5, integer_type(), integer_type())
+    paged_push(args, base + 12)
+    paged_push(args, base + 8)
+    paged_push(args, 0)
+    paged_push(args, base + 12)
+    paged_push(args, base + 3)
+    paged_push(args, 1)
+    append_statement(statements, block, initialize_op(), index, start_expr, -1)
+    append_statement(statements, block, initialize_op(), limit, end_expr, -1)
+    let stop = row_count(ast) * 8 + statement
+    append_statement(statements, block, loop_statement(), statement, statement, -1)
+    append_statement(statements, statement, if_statement(), step, base + 10, stop)
+    append_block(blocks, statement, owner, fallthrough_exit(), -1, -1)
+    append_block(blocks, stop, owner, break_exit(), statement, -1)
+    // Body prologue: initialize the loop binding, then advance the index.
+    append_statement(statements, step, initialize_op(), statement, base + 7, -1)
+    append_statement(statements, step, assign_op(), index, base + 12, -1)
+    return 0
+}
+
 fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int>>, mappings List<List<int>>, expressions List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, row int, owner int, lane int, fuel List<int>, deadline i64, errors List<int>) int {
     let shape = record_shape_at(records, lane)
     if (shape < 0) { return failed(errors, row, hir_unsupported()) }
@@ -1241,7 +1314,10 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             if (node_kind == "ident") {
                 let target = paged_get(uses, row)
                 let write = role(pg, ast, row) == "name" && kind(pg, ast, parent(ast, row)) == "assign-stmt"
-                let binding_name = role(pg, ast, row) == "var" && kind(pg, ast, parent(ast, row)) == "for-in-stmt"
+                let parent_row = parent(ast, row)
+                var parent_kind = ""
+                if (parent_row >= 0) { parent_kind = kind(pg, ast, parent_row) }
+                let binding_name = role(pg, ast, row) == "var" && (parent_kind == "for-in-stmt" || parent_kind == "for-range-stmt")
                 // A pattern's member or binding name is not a value read.
                 let pattern_name = role(pg, ast, row) == "pattern" || role(pg, ast, row) == "payload" || role(pg, ast, row) == "binding"
                 if (target == -100 && !pattern_name && is_option(records, t)) {
@@ -1811,8 +1887,9 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             let category = decl_category(declarations, stmt)
             var op = 0
             var local = stmt
-            // A for-in row declares its binding but has no initializer.
-            if ((category == local_let_decl() || category == local_var_decl()) && kind(pg, ast, stmt) != "for-in-stmt") { op = initialize_op() }
+            // A for-in or for-range row declares its binding but has no initializer.
+            let loop_form = kind(pg, ast, stmt)
+            if ((category == local_let_decl() || category == local_var_decl()) && loop_form != "for-in-stmt" && loop_form != "for-range-stmt") { op = initialize_op() }
             if (kind(pg, ast, stmt) == "assign-stmt") {
                 let target = child_with_role(pg, ast, links, stmt, "name")
                 if (target < 0) { return failed(errors, stmt, hir_reference_error()) }
@@ -2733,6 +2810,13 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 queue_block(pending, step, first_child(links, step), statement)
                 continue
             }
+            if (form == "for-range-stmt") {
+                let status = lower_for_range(pg, ast, links, declarations, uses, expression_ids, facts, records, block, statement, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                if (status != 0) { return status }
+                let step = child_with_role(pg, ast, links, statement, "body")
+                queue_block(pending, step, first_child(links, step), statement)
+                continue
+            }
             if (form == "is-stmt" || form == "agg-is-stmt") {
                 // A trailing `is` whose arms are bare expressions is the
                 // function's value: each arm returns its own value.
@@ -3125,6 +3209,13 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                     if (decl_category(declarations, target) != local_var_decl()) { return failed(errors, entry, hir_mutability_error()) }
                     append_statement(statements, script, assign_op(), target, assigned, -1)
                 }
+            }
+            if (entry >= 0 && kind(pg, ast, entry) == "for-range-stmt") {
+                let status = lower_for_range(pg, ast, links, declarations, uses, expressions, facts, records, script, entry, script, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+                if (status != 0) { return status }
+                let step = child_with_role(pg, ast, links, entry, "body")
+                let lowered_loop = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, step, script, entry, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                if (lowered_loop != 0) { return lowered_loop }
             }
             scripted_stmt = next_sibling(links, scripted_stmt)
         }
@@ -5315,7 +5406,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                 // are ordinary statements of the entry body. A program that
                 // ends on one of them has no value: its entry returns 0.
                 let plain_form = kind(pg, ast, entry)
-                if (plain_form == "is-stmt" || plain_form == "agg-is-stmt") {
+                if (plain_form == "is-stmt" || plain_form == "agg-is-stmt" || plain_form == "for-range-stmt") {
                     statement = next_sibling(links, statement)
                     continue
                 }
