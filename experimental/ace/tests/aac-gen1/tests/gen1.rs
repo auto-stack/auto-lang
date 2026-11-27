@@ -574,15 +574,13 @@ fn gen1_corpus_sweep_ac_native_probes() {
     // this assertion RED until it is named there.
     let blocked_ids: Vec<String> = blocked.iter().map(|(id, _)| id.clone()).collect();
     // Frozen named-gap register (owners recorded in PLAN-1053 §10):
-    // - pipe-method-and-field: `hir.unsupported` at the pipe-method call —
-    //   the lower.method gap already open in PLAN-1047's archive.
+    // - pipe-method-and-field: closed by PLAN-1142 T-05 (method_decl + leading-dot + pipe).
     // - with-unconstrained-type-parameter: `type.unresolved` on the
     //   unconstrained parameter — named AC deficit of the 985/A baseline
     //   (instance-demand resolution gap, 1048/1050 follow-up).
     assert_eq!(
         blocked_ids,
         vec![
-            "av.parity.1080.pipe-method-and-field".to_string(),
             "av.parity.1092.with-unconstrained-type-parameter".to_string(),
         ],
         "new blocked corpus probes must be named in PLAN-1053 before they may stay blocked"

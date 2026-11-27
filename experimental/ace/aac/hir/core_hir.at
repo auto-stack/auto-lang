@@ -34,6 +34,7 @@ use app.binding.function_decl
 use app.binding.global_var_decl
 use app.binding.local_let_decl
 use app.binding.local_var_decl
+use app.binding.method_decl
 use app.binding.parameter_decl
 use app.binding.platform_signature
 use app.binding.prototype_decl
@@ -570,6 +571,13 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
                 shape = cast_target
             } else {
                 let member = child_with_role(pg, ast, links, part, "member")
+                if (member >= 0 && next_sibling(links, step) < 0) {
+                    let target_member = paged_get(uses, member)
+                    if (target_member >= 0 && decl_category(declarations, target_member) == method_decl()) {
+                        paged_set(expressions, row, value)
+                        return 0
+                    }
+                }
                 if ((shape == owned_text_type() || shape == text_view_type()) && member >= 0 && next_sibling(links, step) < 0) {
                     // The enclosing call lowers clone. Keep the evaluated
                     // field projection as the method receiver.
@@ -1073,6 +1081,15 @@ fn lower_record_arguments(rows int, facts List<List<int>>, records List<List<int
     return 0
 }
 
+fn enclosing_type_item(pg List<int>, ast List<List<int>>, row int) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        if (kind(pg, ast, at) == "type-item") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
 fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     // Expression ids are source rows plus the synthetic ranges the lowering
@@ -1096,7 +1113,7 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         var owner = -1
         if (outer >= 0) { owner = paged_get(owners, outer) }
         if (script >= 0 && (row == script_value || script_statement(ast, links, script, row))) { owner = script }
-        if (decl_category(declarations, row) == function_decl()) { owner = row }
+        if (decl_category(declarations, row) == function_decl() || decl_category(declarations, row) == method_decl()) { owner = row }
         if (global_category(decl_category(declarations, row))) {
             owner = global_definition(count, row, initializer_mode())
         }
@@ -1119,6 +1136,28 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
+            }
+            if (node_kind == "leading-dot") {
+                if (owner < 0 || decl_category(declarations, owner) != method_decl() || kind(pg, ast, parent(ast, owner)) == "static-method") {
+                    return failed(errors, row, hir_unsupported())
+                }
+                let type_row = enclosing_type_item(pg, ast, owner)
+                if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
+                let self_lane = paged_get(facts, type_row)
+                let member = child_with_role(pg, ast, links, row, "member")
+                if (member < 0) { return failed(errors, row, hir_unsupported()) }
+                let field = paged_get(uses, member)
+                if (field < 0 || decl_category(declarations, field) != field_decl()) { return failed(errors, row, hir_unsupported()) }
+                let field_index = record_field_number(records, self_lane, field)
+                if (field_index < 0) { return failed(errors, row, hir_reference_error()) }
+                let self_read = count * 14 + row
+                append_expression(exprs, expr_pos, self_read, owner, read_op(), self_lane, count * 15 + owner)
+                add_expression(exprs, expr_pos, expressions, row, owner, record_field_op(), t, field_index)
+                paged_push(args, row)
+                paged_push(args, self_read)
+                paged_push(args, 0)
+                row = row - 1
+                continue
             }
             if (node_kind == "unary-expr" || node_kind == "condition-unary") {
                 let inner = child_with_role(pg, ast, links, row, "operand")
@@ -1483,6 +1522,33 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     row = row - 1
                     continue
                 }
+                let is_instance_method = decl_category(declarations, target) == method_decl() && kind(pg, ast, parent(ast, target)) != "static-method"
+                var arg_offset = 0
+                if (is_instance_method) {
+                    arg_offset = 1
+                    let postfix = call_postfix(pg, ast, links, row)
+                    if (postfix < 0) { return failed(errors, row, hir_unsupported()) }
+                    var recv = paged_get(expressions, postfix)
+                    if (recv < 0) {
+                        let first_atom = first_child(links, postfix)
+                        if (first_atom >= 0) { recv = paged_get(expressions, first_atom) }
+                    }
+                    if (recv < 0) { return failed(errors, row, hir_unsupported()) }
+                    let type_row = enclosing_type_item(pg, ast, target)
+                    if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
+                    let self_lane = paged_get(facts, type_row)
+                    if (record_shape_at(records, self_lane) >= 0) {
+                        let borrowed = count * 7 + postfix
+                        append_expression(exprs, expr_pos, borrowed, owner, record_view_op(), self_lane, recv)
+                        paged_push(args, borrowed)
+                        paged_push(args, recv)
+                        paged_push(args, 0)
+                        recv = borrowed
+                    }
+                    paged_push(args, row)
+                    paged_push(args, recv)
+                    paged_push(args, 0)
+                }
                 var params = paged_new()
                 var loaded_params = false
                 var pos = 0
@@ -1519,12 +1585,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                         }
                         paged_push(args, row)
                         paged_push(args, evaluation)
-                        paged_push(args, slot)
+                        paged_push(args, slot + arg_offset)
                     }
                     pos = pos + call_mapping_stride()
                 }
                 var call_lane = t
-                if (t == unit_type() && target >= 0 && decl_category(declarations, target) == function_decl()) {
+                if (t == unit_type() && target >= 0 && (decl_category(declarations, target) == function_decl() || decl_category(declarations, target) == method_decl())) {
                     call_lane = integer_type()
                 }
                 register_call(exprs, expr_pos, expressions, result, row, owner, call_op(), call_lane, target)
@@ -2860,8 +2926,8 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
         let category = decl_category(declarations, row)
-        if (category == function_decl()) {
-            let is_entry_main = source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
+        if (category == function_decl() || category == method_decl()) {
+            let is_entry_main = category == function_decl() && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
             if (script >= 0 && is_entry_main) {
                 return failed(errors, script, hir_unsupported())
             }
@@ -2880,6 +2946,18 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             paged_push(defs, def_lane)
             paged_push(defs, row)
             paged_push(defs, body)
+            var param_offset = 0
+            if (category == method_decl() && kind(pg, ast, parent(ast, row)) != "static-method") {
+                let type_row = enclosing_type_item(pg, ast, row)
+                if (type_row < 0) { return failed(errors, row, hir_unsupported()) }
+                let self_lane = paged_get(facts, type_row)
+                if (!core_value_type(records, self_lane)) { return failed(errors, row, hir_unsupported()) }
+                paged_push(locals, row)
+                paged_push(locals, row_count(ast) * 15 + row)
+                paged_push(locals, self_lane)
+                paged_push(locals, 0)
+                param_offset = 1
+            }
             let params = call_parameter_slots(pg, ast, links, row)
             var slot = 0
             for (slot < paged_len(params)) {
@@ -2890,13 +2968,13 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 paged_push(locals, row)
                 paged_push(locals, param)
                 paged_push(locals, ty)
-                paged_push(locals, slot)
+                paged_push(locals, slot + param_offset)
                 slot = slot + 1
             }
         } else {
             if (category == local_let_decl() || category == local_var_decl() || category == pattern_binding_decl()) {
                 var owner = parent(ast, row)
-                for (owner >= 0 && decl_category(declarations, owner) != function_decl()) {
+                for (owner >= 0 && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
                     if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
                     owner = parent(ast, owner)
                 }
