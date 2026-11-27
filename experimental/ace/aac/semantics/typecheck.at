@@ -788,6 +788,11 @@ pub fn record_constructor(pg List<int>, ast List<List<int>>, links List<List<int
     if (kind(pg, ast, call) == "ctor-expr") {
         name = child_with_role(pg, ast, links, call, "ty")
     } else {
+        let postfix = call_postfix(pg, ast, links, call)
+        if (postfix >= 0) {
+            let atom = first_child(links, postfix)
+            if (atom >= 0 && next_sibling(links, atom) >= 0) { return -1 }
+        }
         name = direct_callee(pg, ast, links, call)
     }
     if (name < 0) { return -1 }
