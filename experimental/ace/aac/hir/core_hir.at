@@ -2691,20 +2691,33 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 }
             }
             if (form != "if-stmt") { return failed(errors, statement, hir_unsupported()) }
-            let condition = child_with_role(pg, ast, links, statement, "cond")
-            let yes = child_with_role(pg, ast, links, statement, "then")
-            let alternative = child_with_kind(pg, ast, links, statement, "else-block")
-            if (condition < 0 || yes < 0) { return failed(errors, statement, hir_unsupported()) }
-            let tested = condition_value(pg, ast, links, expression_ids, condition)
-            if (tested < 0) { return failed(errors, statement, hir_unsupported()) }
-            var no = -1
-            if (alternative >= 0) {
-                no = child_with_kind(pg, ast, links, alternative, "block")
-                if (no < 0) { return failed(errors, statement, hir_unsupported()) }
-                queue_block(pending, no, first_child(links, no), loop_id)
+            var current_block = block
+            var current_if = statement
+            for (current_if >= 0) {
+                let condition = child_with_role(pg, ast, links, current_if, "cond")
+                let yes = child_with_role(pg, ast, links, current_if, "then")
+                let alternative = child_with_kind(pg, ast, links, current_if, "else-block")
+                if (condition < 0 || yes < 0) { return failed(errors, current_if, hir_unsupported()) }
+                let tested = condition_value(pg, ast, links, expression_ids, condition)
+                if (tested < 0) { return failed(errors, current_if, hir_unsupported()) }
+                queue_block(pending, yes, first_child(links, yes), loop_id)
+                var no = -1
+                var next_if = -1
+                if (alternative >= 0) {
+                    no = child_with_kind(pg, ast, links, alternative, "block")
+                    if (no >= 0) {
+                        queue_block(pending, no, first_child(links, no), loop_id)
+                    } else {
+                        next_if = child_with_kind(pg, ast, links, alternative, "if-stmt")
+                        if (next_if < 0) { return failed(errors, current_if, hir_unsupported()) }
+                        no = alternative
+                        append_block(blocks, no, owner, fallthrough_exit(), -1, -1)
+                    }
+                }
+                append_statement(statements, current_block, if_statement(), yes, tested, no)
+                current_block = no
+                current_if = next_if
             }
-            queue_block(pending, yes, first_child(links, yes), loop_id)
-            append_statement(statements, block, if_statement(), yes, tested, no)
         }
     }
     return 0
@@ -2781,14 +2794,22 @@ fn lower_tail_if(pg List<int>, ast List<List<int>>, links List<List<int>>, src L
     let yes = child_with_role(pg, ast, links, statement, "then")
     let alternative = child_with_kind(pg, ast, links, statement, "else-block")
     if (condition < 0 || yes < 0 || alternative < 0) { return failed(errors, statement, hir_unsupported()) }
-    let no = child_with_kind(pg, ast, links, alternative, "block")
-    if (no < 0) { return failed(errors, statement, hir_unsupported()) }
+    var no = child_with_kind(pg, ast, links, alternative, "block")
     let tested = condition_value(pg, ast, links, expressions, condition)
     if (tested < 0) { return failed(errors, statement, hir_unsupported()) }
     let taken = lower_tail_arm(pg, ast, links, src, declarations, uses, expressions, records, facts, yes, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
     if (taken != 0) { return taken }
-    let other = lower_tail_arm(pg, ast, links, src, declarations, uses, expressions, records, facts, no, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
-    if (other != 0) { return other }
+    if (no >= 0) {
+        let other = lower_tail_arm(pg, ast, links, src, declarations, uses, expressions, records, facts, no, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+        if (other != 0) { return other }
+    } else {
+        let nested = child_with_kind(pg, ast, links, alternative, "if-stmt")
+        if (nested < 0) { return failed(errors, statement, hir_unsupported()) }
+        no = alternative
+        append_block(blocks, no, owner, fallthrough_exit(), -1, -1)
+        let other = lower_tail_if(pg, ast, links, src, declarations, uses, expressions, records, facts, no, nested, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
+        if (other != 0) { return other }
+    }
     append_statement(statements, holder, if_statement(), yes, tested, no)
     return 0
 }
