@@ -1879,76 +1879,134 @@ fn lower_result_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
-// PLAN-1142 T-05: `is n { 1 -> ..; 2 -> ..; else -> .. }` over an int or
-// bool local. The arms become an else-chained branch: each arm's test sits in
-// its own chain block, the body is the then edge, and the next chain block is
-// the else edge; a trailing `else` arm is the innermost else target.
-fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, statement int, block int, owner int, loop_id int, pending List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+// PLAN-1142 T-05: `is n { 1 | 2 -> ..; 3 -> ..; else -> .. }` over an int or
+// bool local. An arm may carry alternatives (`1 | 2`), each of which is one
+// test. The tests become an else-chained branch: each test sits in its own
+// chain block, the then edge is the arm's body, and the else edge is the
+// next test's chain block; a trailing `else` arm is the innermost else
+// target. Up to ten tests per statement are allocated; more is a refusal.
+fn arm_tests(pg List<int>, ast List<List<int>>, links List<List<int>>, expressions List<List<int>>, arm int, lane int, arm_index int, pairs List<List<int>>) int {
+    var head = child_with_role(pg, ast, links, arm, "pattern")
+    if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
+    if (head < 0) { return -2 }
+    let first = literal_arm(pg, ast, links, expressions, head, lane)
+    if (first == -2) { return -2 }
+    if (first >= 0) {
+        paged_push(pairs, arm_index)
+        paged_push(pairs, first)
+    }
+    var tail = first_child(links, arm)
+    for (tail >= 0) {
+        if (kind(pg, ast, tail) == "agg-or-arm-tail") {
+            // A wildcard has no alternatives to speak of.
+            if (first < 0) { return -2 }
+            let alternative = child_with_kind(pg, ast, links, tail, "agg-arm-pat")
+            if (alternative < 0) { return -2 }
+            let literal = literal_arm(pg, ast, links, expressions, alternative, lane)
+            if (literal < 0) { return -2 }
+            paged_push(pairs, arm_index)
+            paged_push(pairs, literal)
+        }
+        tail = next_sibling(links, tail)
+    }
+    return first
+}
+
+// The scrutinee local of an `is` over an int or bool: its definition row, or
+// -1 when the statement is not that shape.
+fn scalar_scrutinee(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, statement int, fuel List<int>, deadline i64, errors List<int>) int {
     let scrutinee = child_with_role(pg, ast, links, statement, "scrutinee")
-    if (scrutinee < 0) { return hir_unsupported() }
+    if (scrutinee < 0) { return -1 }
     let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    if (binding < 0) { return -1 }
+    let root = paged_get(uses, binding)
+    let lane = paged_get(facts, binding)
+    if (root < 0 || (lane != integer_type() && lane != boolean_type()) || !local_definition(decl_category(declarations, root))) { return -1 }
+    return binding
+}
+
+// A fresh copy of a constant or text-literal expression (both only refer to
+// shared tables, so a second row is a faithful copy). -1 for anything else:
+// a call or a local read is claimed by its one use and cannot be duplicated.
+fn clone_literal(exprs List<List<int>>, expr_pos List<List<int>>, row int, value int) int {
+    let position = paged_get(expr_pos, value)
+    if (position < 0) { return -1 }
+    let op = paged_get(exprs, position + 2)
+    if (op != constant_op() && op != text_literal_op()) { return -1 }
+    append_expression(exprs, expr_pos, row, paged_get(exprs, position + 1), op, paged_get(exprs, position + 3), paged_get(exprs, position + 4))
+    return row
+}
+
+// A second copy of a discarded console effect whose operand is a literal:
+// the expression row for the copy, or -1.
+fn clone_effect(exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, owner int, row int, operand_row int) int {
+    let position = paged_get(expr_pos, operand_row)
+    if (position < 0 || paged_get(exprs, position + 2) != console_print_op()) { return -1 }
+    // The argument table is a sequence of triples, not a row-indexed table.
+    var operand = -1
+    var at = 0
+    for (at + 3 <= paged_len(args)) {
+        if (paged_get(args, at) == operand_row) { operand = paged_get(args, at + 1) }
+        at = at + 3
+    }
+    if (operand < 0) { return -1 }
+    let copied = clone_literal(exprs, expr_pos, row + 1, operand)
+    if (copied < 0) { return -1 }
+    append_expression(exprs, expr_pos, row, owner, console_print_op(), unit_type(), copied)
+    paged_push(args, row)
+    paged_push(args, copied)
+    paged_push(args, 0)
+    return row
+}
+
+// The body row of an arm (block form `body`, or the aggregate `rhs` child).
+fn arm_body(pg List<int>, ast List<List<int>>, links List<List<int>>, arm int) int {
+    var body = child_with_role(pg, ast, links, arm, "body")
+    if (body < 0) {
+        let rhs = child_with_role(pg, ast, links, arm, "rhs")
+        if (rhs >= 0) { body = first_child(links, rhs) }
+    }
+    return body
+}
+
+fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, facts List<List<int>>, statement int, block int, owner int, loop_id int, pending List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+    let binding = scalar_scrutinee(pg, ast, links, declarations, uses, facts, statement, fuel, deadline, errors)
     if (binding < 0) { return hir_unsupported() }
     let root = paged_get(uses, binding)
     let lane = paged_get(facts, binding)
-    if (root < 0 || (lane != integer_type() && lane != boolean_type()) || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
     let count = row_count(ast)
     var bodies = paged_new()
-    var tests = paged_new()
+    var heads = paged_new()
+    var pairs = paged_new()
     var arm = first_child(links, statement)
     for (arm >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let arm_form = kind(pg, ast, arm)
         if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
             if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
-            var head = child_with_role(pg, ast, links, arm, "pattern")
-            if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
-            if (head < 0) { return hir_unsupported() }
-            var body = child_with_role(pg, ast, links, arm, "body")
-            if (body < 0) {
-                let rhs = child_with_role(pg, ast, links, arm, "rhs")
-                if (rhs >= 0) { body = first_child(links, rhs) }
-            }
+            let body = arm_body(pg, ast, links, arm)
             if (body < 0) { return hir_unsupported() }
-            // -1 marks the wildcard arm; otherwise the literal's row.
-            var literal = -1
-            let head_form = kind(pg, ast, head)
-            if (head_form == "agg-arm-pat") {
-                if (child_with_kind(pg, ast, links, head, "else") >= 0) {
-                    if (child_with_role(pg, ast, links, head, "lit") >= 0 || child_with_kind(pg, ast, links, head, "true-kw") >= 0 || child_with_kind(pg, ast, links, head, "false-kw") >= 0) { return hir_unsupported() }
-                } else {
-                    var token = child_with_role(pg, ast, links, head, "lit")
-                    if (token < 0) {
-                        if (child_with_kind(pg, ast, links, head, "true-kw") >= 0) { token = child_with_kind(pg, ast, links, head, "true-kw") }
-                        if (child_with_kind(pg, ast, links, head, "false-kw") >= 0) { token = child_with_kind(pg, ast, links, head, "false-kw") }
-                    }
-                    if (token < 0) { return hir_unsupported() }
-                    let token_form = kind(pg, ast, token)
-                    if (lane == integer_type() && token_form != "int-lit") { return hir_unsupported() }
-                    if (lane == boolean_type() && token_form != "true-kw" && token_form != "false-kw") { return hir_unsupported() }
-                    if (child_with_kind(pg, ast, links, head, "minus") >= 0) { return hir_unsupported() }
-                    if (paged_get(expressions, token) < 0) { return hir_unsupported() }
-                    literal = token
-                }
-            } else {
-                return hir_unsupported()
-            }
+            let index = paged_len(bodies)
+            let head = arm_tests(pg, ast, links, expressions, arm, lane, index, pairs)
+            if (head == -2) { return hir_unsupported() }
             paged_push(bodies, body)
-            paged_push(tests, literal)
+            paged_push(heads, head)
         } else {
-            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != child_with_role(pg, ast, links, statement, "scrutinee")) { return hir_unsupported() }
         }
         arm = next_sibling(links, arm)
     }
-    let total = paged_len(tests)
+    let total = paged_len(bodies)
     if (total == 0) { return hir_unsupported() }
-    // A wildcard that is not last would shadow the arms after it.
+    // A wildcard that is not last would shadow the arms after it; every arm
+    // before it must carry at least one test.
     var at = 0
-    for (at < total - 1) {
-        if (paged_get(tests, at) < 0) { return hir_unsupported() }
+    for (at < total) {
+        if (paged_get(heads, at) < 0 && at + 1 != total) { return hir_unsupported() }
         at = at + 1
     }
-    // Every body is lowered first: an arm's else edge is the next chain
-    // block, or the body itself when the next arm is the wildcard.
+    let tests = paged_len(pairs) / 2
+    if (tests == 0 || tests > 10) { return hir_unsupported() }
     var done = paged_new()
     at = 0
     for (at < total) {
@@ -1960,35 +2018,62 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         paged_push(done, lowered)
         at = at + 1
     }
-    var first_read = paged_get(expressions, scrutinee)
-    if (first_read < 0) { first_read = descendant_expression(links, expressions, scrutinee) }
+    var first_read = paged_get(expressions, child_with_role(pg, ast, links, statement, "scrutinee"))
+    if (first_read < 0) { first_read = descendant_expression(links, expressions, child_with_role(pg, ast, links, statement, "scrutinee")) }
+    let wildcard = paged_get(heads, total - 1) < 0
     var chain_block = block
     at = 0
-    for (at < total) {
+    for (at < tests) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let literal = paged_get(tests, at)
-        if (literal < 0) { break }
-        let base = count * 40 + statement * 8 + at * 3
-        // The scrutinee's own read is already registered: the first arm
-        // claims it; every later arm reads again (a row is claimed once).
+        let owner_arm = paged_get(pairs, at * 2)
+        let base = count * 40 + statement * 48 + at * 6
         var lhs = base
         if (at == 0 && first_read >= 0) {
+            // The scrutinee's own read is registered: the first test claims
+            // it; every later test reads again (a row is claimed once).
             lhs = first_read
         } else {
             append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
         }
         append_expression(exprs, expr_pos, base + 1, owner, 18, boolean_type(), lane)
-        binary_inputs(args, base + 1, lhs, paged_get(expressions, literal))
-        var otherwise = -1
-        if (at + 1 < total) {
-            if (paged_get(tests, at + 1) < 0) {
-                otherwise = paged_get(done, at + 1)
+        binary_inputs(args, base + 1, lhs, paged_get(expressions, paged_get(pairs, at * 2 + 1)))
+        // Every test has its own then edge. The arm's first test owns the
+        // body; each later test gets a copy of it, which is only possible
+        // for a literal-valued effect or return (a row is claimed once).
+        var taken = paged_get(done, owner_arm)
+        var same_arm = false
+        if (at > 0) { same_arm = paged_get(pairs, at * 2 - 2) == owner_arm }
+        if (same_arm) {
+            let body = paged_get(bodies, owner_arm)
+            if (kind(pg, ast, body) == "return-stmt") {
+                let value = child_with_role(pg, ast, links, body, "value")
+                var source = paged_get(expressions, value)
+                if (source < 0) { source = descendant_expression(links, expressions, value) }
+                if (source < 0) { return hir_unsupported() }
+                let copied = clone_literal(exprs, expr_pos, base + 2, source)
+                if (copied < 0) { return hir_unsupported() }
+                taken = count * 12 + statement * 8 + 20 + at
+                append_block(blocks, taken, owner, return_exit(), -1, copied)
             } else {
-                otherwise = count * 12 + statement * 8 + at
-                append_block(blocks, otherwise, owner, fallthrough_exit(), -1, -1)
+                var effect = paged_get(expressions, body)
+                if (effect < 0) { effect = descendant_expression(links, expressions, body) }
+                if (effect < 0) { return hir_unsupported() }
+                let copied = clone_effect(exprs, expr_pos, args, owner, base + 3, effect)
+                if (copied < 0) { return hir_unsupported() }
+                taken = count * 12 + statement * 8 + 20 + at
+                append_block(blocks, taken, owner, fallthrough_exit(), -1, -1)
+                append_statement(statements, taken, eval_statement(), -1, copied, -1)
             }
         }
-        append_statement(statements, chain_block, if_statement(), paged_get(done, at), base + 1, otherwise)
+        var otherwise = -1
+        if (at + 1 < tests) {
+            otherwise = count * 12 + statement * 8 + at
+            append_block(blocks, otherwise, owner, fallthrough_exit(), -1, -1)
+        } else {
+            // The last test's else edge is the wildcard arm, when there is one.
+            if (wildcard) { otherwise = paged_get(done, total - 1) }
+        }
+        append_statement(statements, chain_block, if_statement(), taken, base + 1, otherwise)
         chain_block = otherwise
         at = at + 1
     }
@@ -1996,76 +2081,58 @@ fn lower_scalar_match(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 }
 
 // PLAN-1142 T-05: `is` in value position with literal arms over an int or
-// bool local (`return is c { 1 -> 10; 3 -> 30; else -> 0 }`). Every arm is a
-// block that returns its own value; the arms are else-chained like the
-// statement form, so the whole `is` yields the matched arm's value.
+// bool local (`return is c { 1 | 2 -> 10; else -> 0 }`). Every arm is a block
+// that returns its own value; the tests are else-chained like the statement
+// form, so the whole `is` yields the matched arm's value.
 fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expressions List<List<int>>, records List<List<int>>, facts List<List<int>>, node int, block int, owner int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
-    let scrutinee = child_with_role(pg, ast, links, node, "scrutinee")
-    if (scrutinee < 0) { return hir_unsupported() }
-    let binding = scrutinee_row(links, uses, scrutinee, fuel, deadline)
+    let binding = scalar_scrutinee(pg, ast, links, declarations, uses, facts, node, fuel, deadline, errors)
     if (binding < 0) { return hir_unsupported() }
     let root = paged_get(uses, binding)
     let lane = paged_get(facts, binding)
-    if (root < 0 || (lane != integer_type() && lane != boolean_type()) || !local_definition(decl_category(declarations, root))) { return hir_unsupported() }
     let count = row_count(ast)
-    var tests = paged_new()
     var values = paged_new()
+    var heads = paged_new()
+    var pairs = paged_new()
     var arm = first_child(links, node)
     for (arm >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let arm_form = kind(pg, ast, arm)
         if (arm_form == "match-arm" || arm_form == "agg-match-arm") {
             if (child_with_role(pg, ast, links, arm, "guard") >= 0) { return hir_unsupported() }
-            var head = child_with_role(pg, ast, links, arm, "pattern")
-            if (head < 0) { head = child_with_role(pg, ast, links, arm, "pat") }
-            if (head < 0) { return hir_unsupported() }
-            let literal = literal_arm(pg, ast, links, expressions, head, lane)
-            if (literal == -2) { return hir_unsupported() }
             let rhs = child_with_role(pg, ast, links, arm, "rhs")
-            let body = child_with_role(pg, ast, links, arm, "body")
-            var value = -1
-            if (rhs >= 0) {
-                let inner = first_child(links, rhs)
-                if (inner >= 0) { value = paged_get(expressions, inner) }
-                if (value < 0) { value = descendant_expression(links, expressions, rhs) }
-            } else {
-                if (body < 0) { return hir_unsupported() }
-                // A block arm's value is its last expression statement.
-                let last = last_statement(pg, ast, links, body)
-                let entry = first_child(links, last)
-                let tail = child_with_role(pg, ast, links, entry, "value")
-                if (tail < 0) { return hir_unsupported() }
-                value = paged_get(expressions, tail)
-                if (value < 0) { value = descendant_expression(links, expressions, tail) }
-            }
+            let inner = first_child(links, rhs)
+            if (rhs < 0 || inner < 0 || kind(pg, ast, inner) != "expr") { return hir_unsupported() }
+            var value = paged_get(expressions, inner)
+            if (value < 0) { value = descendant_expression(links, expressions, rhs) }
             if (value < 0) { return hir_unsupported() }
-            paged_push(tests, literal)
+            let index = paged_len(values)
+            let head = arm_tests(pg, ast, links, expressions, arm, lane, index, pairs)
+            if (head == -2) { return hir_unsupported() }
             paged_push(values, value)
+            paged_push(heads, head)
         } else {
-            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != scrutinee) { return hir_unsupported() }
+            if (arm_form != "is" && arm_form != "lbrace" && arm_form != "rbrace" && arm_form != "semi" && arm != child_with_role(pg, ast, links, node, "scrutinee")) { return hir_unsupported() }
         }
         arm = next_sibling(links, arm)
     }
-    let total = paged_len(tests)
+    let total = paged_len(values)
     if (total == 0) { return hir_unsupported() }
     var at = 0
-    for (at < total - 1) {
-        if (paged_get(tests, at) < 0) { return hir_unsupported() }
+    for (at < total) {
+        if (paged_get(heads, at) < 0 && at + 1 != total) { return hir_unsupported() }
         at = at + 1
     }
-    var first_read = paged_get(expressions, scrutinee)
-    if (first_read < 0) { first_read = descendant_expression(links, expressions, scrutinee) }
+    let tests = paged_len(pairs) / 2
+    if (tests == 0 || tests > 10) { return hir_unsupported() }
+    var first_read = paged_get(expressions, child_with_role(pg, ast, links, node, "scrutinee"))
+    if (first_read < 0) { first_read = descendant_expression(links, expressions, child_with_role(pg, ast, links, node, "scrutinee")) }
+    let wildcard = paged_get(heads, total - 1) < 0
     var chain_block = block
     at = 0
-    for (at < total) {
+    for (at < tests) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
-        let literal = paged_get(tests, at)
-        var value = paged_get(values, at)
-        value = owned_text_position(count, facts, exprs, expr_pos, args, paged_get(facts, owner), value, owner, node, fuel, deadline)
-        let result_block = count * 12 + node * 8 + total + at
-        append_block(blocks, result_block, owner, return_exit(), -1, value)
-        if (literal < 0) { break }
-        let base = count * 40 + node * 8 + at * 3
+        let owner_arm = paged_get(pairs, at * 2)
+        let base = count * 40 + node * 48 + at * 6
         var lhs = base
         if (at == 0 && first_read >= 0) {
             lhs = first_read
@@ -2073,15 +2140,31 @@ fn lower_is_value(pg List<int>, ast List<List<int>>, links List<List<int>>, decl
             append_expression(exprs, expr_pos, base, owner, read_op(), lane, root)
         }
         append_expression(exprs, expr_pos, base + 1, owner, 18, boolean_type(), lane)
-        binary_inputs(args, base + 1, lhs, paged_get(expressions, literal))
+        binary_inputs(args, base + 1, lhs, paged_get(expressions, paged_get(pairs, at * 2 + 1)))
         var otherwise = -1
-        if (at + 1 < total) {
-            if (paged_get(tests, at + 1) < 0) {
-                otherwise = count * 12 + node * 8 + total + at + 1
-            } else {
-                otherwise = count * 12 + node * 8 + at
-                append_block(blocks, otherwise, owner, fallthrough_exit(), -1, -1)
-            }
+        if (at + 1 < tests) {
+            otherwise = count * 12 + node * 8 + at
+            append_block(blocks, otherwise, owner, fallthrough_exit(), -1, -1)
+        }
+        // Every test has its own result block. The arm's first test owns its
+        // value; each later test gets a literal copy of it.
+        let result_block = count * 12 + node * 8 + 20 + at
+        var same_arm = false
+        if (at > 0) { same_arm = paged_get(pairs, at * 2 - 2) == owner_arm }
+        if (same_arm) {
+            let copied = clone_literal(exprs, expr_pos, base + 2, paged_get(values, owner_arm))
+            if (copied < 0) { return hir_unsupported() }
+            append_block(blocks, result_block, owner, return_exit(), -1, copied)
+        } else {
+            var value = paged_get(values, owner_arm)
+            value = owned_text_position(count, facts, exprs, expr_pos, args, paged_get(facts, owner), value, owner, node, fuel, deadline)
+            append_block(blocks, result_block, owner, return_exit(), -1, value)
+        }
+        if (at + 1 == tests && wildcard) {
+            otherwise = count * 12 + node * 8 + 30
+            var fallback = paged_get(values, total - 1)
+            fallback = owned_text_position(count, facts, exprs, expr_pos, args, paged_get(facts, owner), fallback, owner, node, fuel, deadline)
+            append_block(blocks, otherwise, owner, return_exit(), -1, fallback)
         }
         append_statement(statements, chain_block, if_statement(), result_block, base + 1, otherwise)
         chain_block = otherwise
@@ -2415,7 +2498,9 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         row = row + 1
     }
     if (script >= 0) {
-        // A value-less program returns 0 from its entry.
+        // A value-less program returns 0 from its entry. (A Unit entry would
+        // match the corpus channel, but this lane's startup wrapper only
+        // takes an i32-family entry; see D-1142-09 for the same boundary.)
         var valueless = script_value == -2
         var value = -1
         var lane = integer_type()
