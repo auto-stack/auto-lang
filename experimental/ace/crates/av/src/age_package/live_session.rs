@@ -302,7 +302,7 @@ impl WidgetProgram {
         }
         let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
             runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
-                || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
+                || runtime.viewport_handler.is_some() || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
         }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;

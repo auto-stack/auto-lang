@@ -274,3 +274,5 @@ mod operator_methods_1136;
 mod plan1134_age_numeric_compat;
 #[path = "cases/plan1134_age_await.rs"]
 mod plan1134_age_await;
+#[path = "cases/plan1135_viewport_binding.rs"]
+mod plan1135_viewport_binding;

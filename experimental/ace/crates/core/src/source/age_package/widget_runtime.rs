@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{
     computed_fn, is_model_record_list, live_view, text_diag, widget_input_params,
     widget_prop_evaluator, widget_prop_type, widget_value_params, AgeWidgetProperty, AgeWidgetRef, AgeWidgetRefs,
-    PackagedAgeComponent, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, WIDGET_CONTEXT_BINDING,
+    PackagedAgeComponent, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, WIDGET_CONTEXT_BINDING, WIDGET_VIEWPORT_BINDING,
 };
 use crate::atom_text::{Diagnostic, Span};
 use crate::source::age_component::{
@@ -36,6 +36,8 @@ pub struct AgeWidgetRuntimeComponent {
     pub navigation: bool,
     /// Host-only transition for a mount token and logical viewport width.
     pub context_handler: Option<String>,
+    /// PLAN-1135: handler the host tells the visible item range to, as one str.
+    pub viewport_handler: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -362,6 +364,7 @@ fn add_model(
         focus: outbound::has_focus(node),
         navigation: outbound::has_navigation(node),
         context_handler: context_handler(node)?,
+        viewport_handler: viewport_handler(node)?,
     };
     let model_param = runtime_model_param(node, index);
     let binding = model_param.as_ref().map_or_else(
@@ -644,6 +647,27 @@ fn context_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnosti
         if !stores {
             return Err(fail());
         }
+    }
+    Ok(Some(name.clone()))
+}
+
+/// PLAN-1135: `"widget:viewport"` names a handler taking one str. Unlike the context
+/// binding the payload is not fixed by the compiler, so the handler body is the author's.
+fn viewport_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnostic>> {
+    let mut rows = node.members.iter()
+        .filter(|row| row.role == "bind" && row.name == WIDGET_VIEWPORT_BINDING);
+    let Some(row) = rows.next() else { return Ok(None) };
+    let fail = || vec![text_diag("source.age.widget-viewport",
+        "widget:viewport must bind one handler that takes a str payload",
+        row.span)];
+    if rows.next().is_some() {
+        return Err(fail());
+    }
+    let name = row.text.as_ref().ok_or_else(fail)?;
+    node.handlers.iter().find(|handler| &handler.msg == name).ok_or_else(fail)?;
+    let message = node.messages.iter().find(|message| &message.name == name).ok_or_else(fail)?;
+    if message.payload != ["str"] {
+        return Err(fail());
     }
     Ok(Some(name.clone()))
 }
