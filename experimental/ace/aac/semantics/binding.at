@@ -638,7 +638,9 @@ fn bind_occurrences(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
         if (kind(pg, ast, row) == "ident" && (flags_of(ast, row) & flag_generated()) == 0) {
             let outer = parent(ast, row)
             let node_kind = kind(pg, ast, outer)
-            let write = node_kind == "assign-stmt" && role(pg, ast, row) == "name"
+            // PLAN-1142 T-05: the write target of an indexed or compound
+            // assignment is a write like any other (same mutability rule).
+            let write = (node_kind == "assign-stmt" || node_kind == "index-assign-stmt" || node_kind == "place-assign-stmt") && role(pg, ast, row) == "name"
             let node_role = role(pg, ast, row)
             if (u64_parser >= 0 && node_role == "member" && spelling(src, ast, row) == "parse_u64") {
                 target = u64_parser
