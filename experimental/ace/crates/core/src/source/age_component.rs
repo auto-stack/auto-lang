@@ -3776,9 +3776,17 @@ pub(crate) fn payload_type(spelling: &str) -> Option<TypeWord> {
         "bool" => Some(TypeWord::Bool),
         "str" | "Str" => Some(TypeWord::StrOwned),
         "float" | "f32" => Some(TypeWord::Float),
-        // PLAN-131 T-22：入口 lambda 输入绑定到 `double` 字段时载荷按 f64。
-        "double" | "f64" => Some(TypeWord::Double),
         _ => None,
+    }
+}
+
+/// PLAN-131 T-22：字段载荷类型——在 [`payload_type`] 之上，`double`/`f64` 字段
+/// 也可作载荷。**只用于入口 lambda 的隐藏 handler**（用户追认的范围是 003 所需
+/// 的组件输入事件）；一般 handler 的 `double` 载荷仍是不可绑定的具名缺席。
+pub(crate) fn field_payload_type(spelling: &str) -> Option<TypeWord> {
+    match spelling {
+        "double" | "f64" => Some(TypeWord::Double),
+        _ => payload_type(spelling),
     }
 }
 
@@ -7179,6 +7187,16 @@ pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// 幅值取自原文，符号取自字面量（折叠后）的 f32 位模式。
+pub(crate) fn with_literal_sign(magnitude: f64, f32_bits: u64) -> f64 {
+    let magnitude = magnitude.abs();
+    if f32_bits & 0x8000_0000 != 0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
 pub(crate) fn f64_literal_text(span: Span) -> Option<f64> {
     F64_LITERAL_TEXTS.with(|t| {
         t.borrow()
@@ -7198,7 +7216,24 @@ fn double_field_init<'a>(f: &ComponentField, init: &'a Expr, src: &str) -> std::
     if field_type(f) != Some(TypeWord::Double) {
         return std::borrow::Cow::Borrowed(init);
     }
-    let ExprKind::TypedLit { ty, .. } = &init.kind else {
+    // 声明位的负字面量（`-1.5`）在初值里是 `Unary(Neg, 字面量)`：定型内层字面量，
+    // 取负留给一元运算。
+    if let ExprKind::Unary { op, operand } = &init.kind {
+        if matches!(op, crate::source::ast::UnaryOp::Neg) {
+            return match double_field_init(f, operand, src) {
+                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(init),
+                std::borrow::Cow::Owned(inner) => std::borrow::Cow::Owned(Expr {
+                    span: init.span,
+                    kind: ExprKind::Unary {
+                        op: crate::source::ast::UnaryOp::Neg,
+                        operand: Box::new(inner),
+                    },
+                }),
+            };
+        }
+        return std::borrow::Cow::Borrowed(init);
+    }
+    let ExprKind::TypedLit { ty, bits } = &init.kind else {
         return std::borrow::Cow::Borrowed(init);
     };
     if matches!(ty, TypeWord::Double | TypeWord::F64) {
@@ -7206,9 +7241,11 @@ fn double_field_init<'a>(f: &ComponentField, init: &'a Expr, src: &str) -> std::
     }
     let text = src.get(init.span.start..init.span.end).unwrap_or("");
     // 只认不带后缀的十进制浮点字面量原文。
-    let Ok(value) = text.parse::<f64>() else {
+    let Ok(value) = text.trim_start_matches('-').parse::<f64>() else {
         return std::borrow::Cow::Borrowed(init);
     };
+    let _ = bits;
+    let value = value.abs();
     std::borrow::Cow::Owned(Expr {
         span: init.span,
         kind: ExprKind::TypedLit { ty: TypeWord::Double, bits: value.to_bits() },
@@ -7302,21 +7339,23 @@ fn age_math_graft_items(used: &[String]) -> Result<Vec<Item>, Vec<Diagnostic>> {
     needed.retain(|n| names.iter().any(|c| c == n));
     // 组件面只给 f64 的 `round` 铸执行体；库里其余名字（f32 族）在组件面没有
     // 可编译拼写（组件面前门不收 `float`）——点名拒绝，不落到通用的名字解析。
-    if needed.iter().any(|n| n.as_str() != "round") {
+    if let Some(other) = needed.iter().find(|n| n.as_str() != "round") {
         return Err(vec![text_diag(
             "source.import.unsupported",
-            "`math.floor`/`math.sin`/… are registered on the AGE package face only;              the component face wires `math.round` (checked f64)"
-                .to_string(),
+            format!(
+                "`math.{other}` is registered on the AGE package face only; the component face wires `math.round` (checked f64)"
+            ),
             Span { start: 0, end: 0 },
         )]);
     }
     // 组件面前门的 fn 文法不收 `double`，也没有哪条通用文法认 `x double` 形的
-    // f64 参数——所以这里不解析库源，直接按 [`ROUND_FAMILY`] 的定义铸 AST
-    //（合同登记在 `stdlib/ace/age/math.at` 的文档块；对照 `f64::round`）。
+    // f64 参数——所以这里不解析库源，直接按 [`ROUND_FAMILY`] 的定义铸 AST。
+    // 合同（签名、无副作用、中点远离零）登记在 `stdlib/ace/age/math.at` 的文档块，
+    // 那里没有 `round` 函数；这里的结果对照 `f64::round`。
     Ok(ROUND_FAMILY.iter().map(|f| f.item()).collect())
 }
 
-/// 组件面嫁接用的 f64 函数定义（名字不带前缀；[`ROUND_FAMILY.item`] 加前缀）。
+/// 组件面嫁接用的 f64 函数定义（名字不带前缀；[`MathFnDef::item`] 加前缀）。
 struct MathFnDef {
     name: &'static str,
     params: &'static [&'static str],
@@ -7418,8 +7457,8 @@ fn lp(base: usize, k: usize) -> Expr {
 }
 
 /// 库里 f64 族的定义：`round`、`round_abs`、`round_floor`
-/// （与 `stdlib/ace/age/math.at` 的 `round` 同一算法；这里不带局部变量，
-/// 幅值 floor 写成递归——合成局部在受检 fn 面不可读）。
+/// （合同登记在 `stdlib/ace/age/math.at`；这里不带局部变量，幅值 floor 写成
+/// 递归——合成局部在受检 fn 面不可读）。
 static ROUND_FAMILY: &[MathFnDef] = &[
     MathFnDef { name: "round", params: &["x"], body: round_body },
     MathFnDef { name: "round_neg", params: &["x"], body: round_neg_body },
@@ -7776,7 +7815,7 @@ pub fn compile_component_event_program(
         }
         let Some(mut stmts) = stmts else { continue };
         let spelling = match field.as_deref().and_then(|f| node.fields.iter().find(|c| c.name == f)) {
-            Some(decl) if payload_type(&decl.ty).is_some() => decl.ty.clone(),
+            Some(decl) if field_payload_type(&decl.ty).is_some() => decl.ty.clone(),
             _ => String::new(),
         };
         let (payload, params, annotations) = if spelling.is_empty() {
@@ -7874,14 +7913,15 @@ pub fn compile_component_event_program(
     let mut out_items = items;
     // PLAN-131 T-21：源里用到 `math.` 时嫁接 AGE 数学库（与包面 `std::age_math`
     // 同一份源；不用 `math.` 的程序逐字节不变）。
-    if src.contains("math.") {
-        let (_, names) = age_math_graft();
-        let used: Vec<String> = names
-            .iter()
-            .filter(|n| src.contains(&format!("math.{n}(")))
-            .cloned()
-            .collect();
-        out_items.extend(age_math_graft_items(&used)?);
+    // 只在源里真的调用了登记名时嫁接（注释或字符串里的 `math.` 不算）。
+    let (_, math_names) = age_math_graft();
+    let math_used: Vec<String> = math_names
+        .iter()
+        .filter(|n| src.contains(&format!("math.{n}(")))
+        .cloned()
+        .collect();
+    if !math_used.is_empty() {
+        out_items.extend(age_math_graft_items(&math_used)?);
     }
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
@@ -8062,8 +8102,14 @@ pub fn compile_component_event_program(
             .unwrap_or_default();
         let mut params = Vec::new();
         let mut param_locals: Vec<(String, String, Span)> = Vec::new();
+        let entry_lambda = h.msg.starts_with(VIEW_LAMBDA_MSG_PREFIX);
         for (pi, ((name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
-            let Some(ty) = payload_type(spelling) else {
+            let ty = if entry_lambda {
+                field_payload_type(spelling)
+            } else {
+                payload_type(spelling)
+            };
+            let Some(ty) = ty else {
                 absent_handlers.push((
                     h.msg.clone(),
                     format!(

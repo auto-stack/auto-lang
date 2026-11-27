@@ -23248,13 +23248,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if other != VT::F64 {
                                 return None;
                             }
-                            let RExprKind::TypedLit { vt: VT::F32, .. } = e.kind else {
+                            // 幅值取自原文；**符号取自折叠后的位模式**——带负号的字面量
+                            // （`-9.0`）折叠成 TypedLit 后 span 落在内层字面量上，只按原文
+                            // 解析会丢掉负号。
+                            let RExprKind::TypedLit { vt: VT::F32, bits } = e.kind else {
                                 return None;
                             };
                             // 原文由事件车道编译入口按 span 登记（见
                             // `age_component::f64_literal_text`），这里只认登记过的不带
                             // 后缀十进制浮点字面量。
                             let value = crate::source::age_component::f64_literal_text(e.span)?;
+                            let value = crate::source::age_component::with_literal_sign(value, bits);
                             Some(ResolvedExpr {
                                 span: e.span,
                                 vt: VT::F64,

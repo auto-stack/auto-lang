@@ -436,6 +436,13 @@ impl ComponentEventSessionProgram {
             cell_of_field: self.cell_of_field.clone(),
             text_def_ids: self.text_def_ids.clone(),
             list_fields: self.list_fields.clone(),
+            list_cells: self
+                .list_fields
+                .iter()
+                .zip(&self.cell_of_field)
+                .filter(|(is_list, _)| **is_list)
+                .map(|(_, cell)| *cell)
+                .collect(),
             absent_handlers: self.absent_handlers.clone(),
             texts_available: self.texts_available,
             watermark: None,
@@ -630,6 +637,9 @@ pub struct ComponentEventSession {
     cell_of_field: Vec<usize>,
     text_def_ids: Vec<String>,
     list_fields: Vec<bool>,
+    /// PLAN-131 T-20（复审 B2）：列表字段的 cell 下标——派发时逐个换成隔离缓冲，
+    /// 让"失败 ⇒ 旧态保留"对列表也成立（见 [`Self::entry`]）。
+    list_cells: Vec<usize>,
     absent_handlers: Vec<(String, String)>,
     texts_available: bool,
     /// 最近一次成功事件的序号水位（≤ 水位 = 重投，不重复执行）。
@@ -688,17 +698,57 @@ impl ComponentEventSession {
     fn entry(&self, def_id: &str, args: &[EntryArg<'static>]) -> EntryResult {
         let snap = self.snap.as_ref().expect("session is live");
         let limits = self.limits();
-        match ace_av_core::execute_program_http_resumable_with_widget_host(
-            snap,
-            def_id,
-            &limits,
-            &ace_av_core::CancelFlag::new(false),
-            args,
-            self.http.clone(),
-            self.widget_host.clone(),
-            None,
-            self.slice_steps,
-        ) {
+        // PLAN-131 T-20（复审 B2）：列表 cell 的事务性。`global_cells()` 的备份对列表
+        // 只是句柄克隆（共享同一缓冲），`push`/`remove` 立刻改到 cell 上，调用方的
+        // "失败后恢复备份"回不去旧态。这里在执行前把每个列表 cell 换成**隔离的缓冲
+        // 副本**，整个执行放进全局事务：执行失败（trap/预算/基础设施）连缓冲一起
+        // 回到执行前；成功或挂起（帧保留、稍后续跑）则保留副本。
+        fn forked(
+            snap: &ProgramSnapshot,
+            rest: &[usize],
+            execute: &mut dyn FnMut() -> HttpEntryOutcome,
+            failed: &std::cell::RefCell<Option<HttpEntryOutcome>>,
+        ) -> Result<HttpEntryOutcome, String> {
+            match rest.split_first() {
+                None => match execute() {
+                    // 成功或挂起：事务提交，隔离缓冲保留。
+                    ok @ (HttpEntryOutcome::Completed(ExecOutcome::Success { .. }, _)
+                    | HttpEntryOutcome::Suspended(_)) => Ok(ok),
+                    // 失败：把结果存下并让事务回滚，随后原样交还调用方。
+                    failed_outcome => {
+                        *failed.borrow_mut() = Some(failed_outcome);
+                        Err(String::new())
+                    }
+                },
+                Some((index, tail)) => snap.with_forked_global_list(
+                    *index,
+                    || "not a live list".to_string(),
+                    || forked(snap, tail, execute, failed),
+                ),
+            }
+        }
+        let mut execute = || {
+            ace_av_core::execute_program_http_resumable_with_widget_host(
+                snap,
+                def_id,
+                &limits,
+                &ace_av_core::CancelFlag::new(false),
+                args,
+                self.http.clone(),
+                self.widget_host.clone(),
+                None,
+                self.slice_steps,
+            )
+        };
+        let failed = std::cell::RefCell::new(None);
+        let outcome = match forked(snap, &self.list_cells, &mut { execute }, &failed) {
+            Ok(outcome) => outcome,
+            // 执行失败（已回滚）：原样交还。
+            Err(_) if failed.borrow().is_some() => failed.into_inner().expect("set"),
+            // 有列表 cell 不是活列表：事务没能建立，照常执行（不具事务性）。
+            Err(_) => execute(),
+        };
+        match outcome {
             HttpEntryOutcome::Completed(out, trace) => EntryResult::Done(out, trace),
             HttpEntryOutcome::Suspended(susp) => EntryResult::Suspended(susp),
             HttpEntryOutcome::Sliced(susp) => EntryResult::Sliced(susp),
@@ -783,15 +833,11 @@ impl ComponentEventSession {
         // 续跑前取未赋值字段的当前值（并发提交胜出源；单线程内此后无交错）。
         // PLAN-131 T-20：`states` 不含列表行，按字段名取（下标不再对齐）；
         // 列表字段不可重播种，不进保留集。
-        let preserved: Result<Vec<(usize, ComponentFieldValue)>, String> = {
-            let states = match self.read_states() {
-                Ok(states) => states,
-                Err(e) => {
-                    self.suspended = Some(susp);
-                    return Some(Err(e));
-                }
-            };
-            self.suspended_preserve
+        // PLAN-131 T-20：`states` 不含列表行，按字段名取（下标不再对齐）；列表字段
+        // 不可重播种，不进保留集。
+        let preserved: Vec<(usize, ComponentFieldValue)> = match self.read_states() {
+            Ok(states) => self
+                .suspended_preserve
                 .iter()
                 .filter(|i| !self.list_fields[**i])
                 .map(|i| {
@@ -800,16 +846,11 @@ impl ComponentEventSession {
                         .iter()
                         .find(|(n, _)| n == name)
                         .map(|(_, v)| (*i, v.clone()))
-                        .ok_or_else(|| format!("field `{name}` is not an observable state"))
+                        .expect("preserved fields are observable")
                 })
-                .collect::<Result<Vec<_>, String>>()
-        };
-        let preserved = match preserved {
-            Ok(preserved) => preserved,
-            Err(e) => {
-                self.suspended = Some(susp);
-                return Some(Err(e));
-            }
+                .collect(),
+            // 与 T-20 之前同一语义：续跑前读不到状态，挂起态随取随弃。
+            Err(e) => return Some(Err(e)),
         };
         // PLAN-1134（T-02）：同字段并发写检测——已赋值字段在挂起期的值若变了，
         // 本事件对**这些字段**的提交作废，并发者胜出（字段级冲突）。

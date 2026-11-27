@@ -173,3 +173,25 @@ fn plan131_event_lane_reads_back_an_f64_cell_bit_exact() {
     assert_eq!(c.to_bits(), (0.1f64 + 0.2f64).to_bits(), "f64 precision, no f32 hop");
     assert_ne!(c.to_bits(), ((0.1f32 + 0.2f32) as f64).to_bits());
 }
+
+/// 复审 B2：列表 cell 的事务性。handler 先追加一行再 trap（除零）——旧行保留、
+/// 追加的行不留下（列表句柄是共享缓冲，单靠 `global_cells()` 备份恢复不回去）。
+#[test]
+fn plan131_trapping_handler_leaves_list_cells_unchanged() {
+    let src = format!(
+        "{ROW}widget Todos {{\n    msg {{ Count, PushThenTrap }}\n    model {{ var total int = 0\n var zero int = 0\n var rows []Row = [Row {{ id: 1, name: \"a\", done: false }}, Row {{ id: 2, name: \"b\", done: true }}] }}\n    view {{ text .total {{}} }}\n    on {{\n        .Count -> {{\n            .total = .rows.len()\n        }}\n        .PushThenTrap -> {{\n            .rows.push(Row {{ id: 3, name: \"c\", done: false }})\n            .total = .rows.len()\n            .total = 1 / .zero\n        }}\n    }}\n}}\n"
+    );
+    let program = compile(&src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let mut session = program.open_session(&[]).unwrap();
+    let err = match session.dispatch("PushThenTrap", &[]) {
+        Ok(_) => panic!("the division by zero must fail"),
+        Err(e) => e,
+    };
+    assert!(err.contains("did not succeed"), "{err}");
+    session.dispatch("Count", &[]).unwrap();
+    assert_eq!(
+        int(&session, "total"),
+        2,
+        "the pushed row must not survive a failed dispatch"
+    );
+}

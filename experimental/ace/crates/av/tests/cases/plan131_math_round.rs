@@ -237,3 +237,57 @@ fn plan131_entry_lambda_writes_the_bound_field_before_the_lambda_body() {
     assert_eq!(read("c"), 42.0);
     assert_eq!(read("f"), 2.0, "the lambda body alone decides what else changes");
 }
+
+/// T-22 裁定范围（复审 S1）：f64 载荷只对入口 lambda 的隐藏 handler 开放；一般
+/// handler 的 `double` 载荷仍是具名缺席。
+#[test]
+fn plan131_f64_payloads_stay_closed_for_declared_handlers() {
+    let src = "widget Conv {\n    msg { Take(double) }\n    model { var c double = 0.0d\n var n int = 0 }\n    view { text \"x\" {} }\n    on {\n        .Take(v) -> {\n            .c = v\n        }\n    }\n}\n";
+    let program = compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    assert!(program.handlers().iter().all(|h| h.msg != "Take"), "`Take(double)` stays absent");
+    assert_eq!(program.absent_handlers.len(), 1);
+}
+
+/// 复审追查出的真问题（已修）：带负号的字面量折叠成 `TypedLit` 后 span 落在**内层**
+/// 字面量上，按原文重解析会丢掉负号（曾把 `.c * -9.0` 算成 +9.0）。现在幅值取自
+/// 原文、符号取自折叠后的位模式。
+#[test]
+fn plan131_negated_unsuffixed_literal_keeps_its_sign() {
+    let with = |model: &str, rhs: &str| {
+        format!("widget Conv {{
+    msg {{ M }}
+    model {{ {model} }}
+    view {{ text \"x\" {{}} }}
+    on {{
+        .M -> {{
+            .c = {rhs}
+        }}
+    }}
+}}
+")
+    };
+    // `seed = None`：不覆盖声明初值（初值用例）。
+    let run = |src: &str, seed: Option<f64>| -> f64 {
+        let program = compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+        let seeds = seed
+            .map(|v| vec![("c".to_string(), ComponentFieldValue::F64(v))])
+            .unwrap_or_default();
+        let mut session = program.open_session(&seeds).unwrap();
+        session.dispatch("M", &[]).unwrap();
+        c(&session)
+    };
+    let model = "var c double = 1.0d";
+    assert_eq!(run(&with(model, ".c * -9.0"), Some(1.0)), -9.0);
+    assert_eq!(run(&with(model, ".c + (-1.5)"), Some(1.0)), -0.5);
+    assert_eq!(run(&with(model, ".c * 9.0"), Some(-2.0)), -18.0);
+    assert_eq!(run(&with(model, "(.c - 2.0) * 9.0"), Some(1.0)), -9.0);
+    // 范围边界：两个字面量先相乘得到的是**已定型的 f32 值**，再与 f64 运算仍拒绝。
+    refuses(&with(model, ".c - 2.0 * 9.0"), "type-mismatch");
+    // 负的不带后缀初值同理按声明类型定型（保留负号）。
+    let neg_init = run(&with("var c double = -1.5", ".c * 1.0"), None);
+    assert_eq!(neg_init.to_bits(), (-1.5f64).to_bits());
+    let neg_init_suff = run(&with("var c double = -0.1", ".c * 1.0"), None);
+    assert_eq!(neg_init_suff.to_bits(), (-0.1f64).to_bits(), "no f32 hop on the negative init");
+    // 范围不变：int 取负与 f64 运算仍是具名拒绝。
+    refuses(&with(model, ".c * -2"), "type-mismatch");
+}
