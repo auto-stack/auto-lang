@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1155
-status: reviewed
+status: archived
 feature_name: W1 AV 受检宿主操作补证
 author: [Codex]
 created_at: 2026-11-28
@@ -105,8 +105,11 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
   - [✅ 2026-11-29] 验收冻结见 `plan-artifacts/plan-1155/t06-freeze.md`：V-01～04、V-06、V-07 全过；V-05 阻断已移交 D-1155-01（1153 在途）。V-07 补两负控（未登记 toast 变体具名缺席；错误签名 `source.widget-host-argument: storage.get has no overload for (str, str)`）。职责组：ace-source 2 红=D-1154-03 先存红；ace-av 15 红=provider 制备缺席（补制备后 15/15 定向复绿）；ace-host 12 红=release 工件缺席/master 漂移/墙钟超时，逐项具名归因，均非本计划触面。SD-01/SD-02 已起草（m2-autoui 新节 + m2-stdlib-io §5.1，lang worktree `bd8c22ad3`）。统一全量回归留 final review/merge。
 - [ ] T-07 独立复审
   - review，AC-05。依赖 T-06。
-- [ ] T-08 落地与逐例回填
+- [x] T-08 落地与逐例回填
   - merge，AC-06。依赖 T-07。985 §14 统一沉淀和 W1 签发交 985。
+  - [✅ 2026-11-29] 双仓 ff-only 落地（auto-lang 交付提交 63b770ecc＝rebase 后 022c49aaf，patch 等价已证；auto-ui fae71113）；canonical 源核验（m2-autoui.md blob 98f858d7/sha256 cca5ceb4…；m2-stdlib-io.md blob 4c8c0e1f/sha256 5cffc28d…）；主检出 smoke 双绿（auto-ui plan1155 单测 4/4；ace-av-core 编译运行干净）；逐例回填=§9 验证记录汇总表（985 §5 消费）；归档 docs/plans/archive/；W1 签发与 985 §14 统一沉淀按分工归 985。
+
+stage: merge | plan_id: PLAN-1155:r1 | outcome: pass | prepared: final pass@auto-lang 022c49aaf/auto-ui fae71113，冻结基线 f970f35cd/38a40b7a | landed: auto-lang master=63b770ecc（ff-only）、auto-ui master=fae71113（ff-only）；rebase 旧→新 022c49aaf→63b770ecc，diff 补丁逐字节等价 | canonical_verified: 两规范路径/blob/sha256 见 T-08 行，落在交付提交内 | archived: docs/plans/archive/1155-age-w1-checked-host-operations.md，status=archived，docs 已提交默认分支 | cleaned: wt-guard 两树 clean → worktree/branch 已删；plan-artifacts/plan-1155 全量删除；登记表已刷新（见下） | 部署观察: 本计划只触库与示例宿主源码，无发行/部署工件；auto-ui-runtime 为库，真窗二进制属开发档，不随合并隐式重建（ landing≠deployment）| regress due check: 1155 非 10 倍数、无新具名里程碑 → 批量回归不触发 | next: 985 消费（§14 统一签发）；D-1155-01 由 PLAN-1153 关闭
 
 ## 9. 复审记录
 
