@@ -278,8 +278,8 @@ fn p1153_inert_labels_and_nested_view_data_reads_compile() {
     or_report(compile_main(&[unit("app", "app", app)]));
 }
 
-/// ⑦handler 读一个 computed，而该 computed 自己读 view-data：内联进 handler 的
-/// computed 表达式此前带着未绑定的 `self`。
+/// ⑦handler 读一个 computed，而该 computed 自己读 view-data。行为由 ⑨ 的包面 view-data 读
+/// 改写承担：单独去掉那次内联 computed 的改动后本例仍通过，所以这里不再有针对它的实现。
 #[test]
 fn p1153_handler_reading_a_view_data_computed_binds() {
     let app = r#"use util: pick
