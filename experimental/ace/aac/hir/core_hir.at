@@ -3205,6 +3205,26 @@ fn enum_item_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src
 }
 
 // `Enum.Member` in value position: its discriminant, or -1.
+// The unresolved-name path of `enum_value` (an `is` scrutinee names its enum
+// without a use fact): the enum is found by name, then the member is read.
+fn enum_member_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, prefix int, row int, fuel List<int>, deadline i64) int {
+    let item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix))
+    if (item < 0) { return -1 }
+    return enum_member_value(pg, ast, links, src, item, row, fuel, deadline)
+}
+
+// The `.member` step of `row` against the enum `item`: the discriminant.
+fn enum_member_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, item int, row int, fuel List<int>, deadline i64) int {
+    let atom = first_child(links, row)
+    let step = next_sibling(links, atom)
+    if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
+    let part = postfix_step(pg, ast, links, step)
+    if (part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0) { return -1 }
+    let member = last_child(links, part)
+    if (member < 0 || kind(pg, ast, member) != "ident") { return -1 }
+    return enum_discriminant(pg, ast, links, src, item, member, fuel, deadline)
+}
+
 fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let atom = first_child(links, row)
     if (atom < 0) { return -1 }
@@ -3214,18 +3234,14 @@ fn enum_value(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     if (prefix < 0 || kind(pg, ast, prefix) != "ident") { return -1 }
     // The scrutinee of an `is` carries no use fact for the enum name: the
     // declaration is found by name, as in a pattern.
-    var item = paged_get(uses, prefix)
-    if (item < 0 || kind(pg, ast, item) != "enum-item") { item = enum_item_named(pg, ast, links, src, spelling(src, ast, prefix)) }
-    if (item < 0) { return -1 }
+    // Only an unresolved name is searched by name: a resolved local or field
+    // is not an enum member, and the search walks every row of the source.
+    let item = paged_get(uses, prefix)
+    if (item < 0) { return enum_member_named(pg, ast, links, src, prefix, row, fuel, deadline) }
+    if (kind(pg, ast, item) != "enum-item") { return -1 }
     // A single `.member` step (its node kind differs between value and
     // condition position, so the step is recognised by its dot and name).
-    let step = next_sibling(links, atom)
-    if (step < 0 || next_sibling(links, step) >= 0) { return -1 }
-    let part = postfix_step(pg, ast, links, step)
-    if (part < 0 || child_with_kind(pg, ast, links, part, "dot") < 0) { return -1 }
-    let member = last_child(links, part)
-    if (member < 0 || kind(pg, ast, member) != "ident") { return -1 }
-    return enum_discriminant(pg, ast, links, src, item, member, fuel, deadline)
+    return enum_member_value(pg, ast, links, src, item, row, fuel, deadline)
 }
 
 // A discriminant carried as a test has no source literal, so the test emits
