@@ -1910,13 +1910,20 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     let name = child_with_role(pg, ast, links, stmt, "name")
     let value_node = child_with_role(pg, ast, links, stmt, "value")
     if (name < 0 || value_node < 0) { return hir_unsupported() }
+    if (form != "index-assign-stmt" && form != "path-assign-stmt" && form != "place-assign-stmt") { return hir_unsupported() }
     let target = paged_get(uses, name)
     let lane = paged_get(facts, name)
-    if (target < 0 || !local_definition(decl_category(declarations, target))) { return hir_unsupported() }
+    // A module list cell is written through an index too (PLAN-1142 T-04).
+    let cell_target = target >= 0 && global_category(decl_category(declarations, target))
+    if (target < 0 || (!local_definition(decl_category(declarations, target)) && !cell_target)) { return hir_unsupported() }
     var index = -1
     var combine = 0
     var f0_node = -1
     var f1_node = -1
+    // Only an indexed write reaches a module cell: a whole-cell store is the
+    // setter call of the initializer, and a field path or a compound scalar
+    // store would write the cell itself.
+    if (cell_target && form != "index-assign-stmt") { return hir_unsupported() }
     if (form == "index-assign-stmt") {
         index = child_with_role(pg, ast, links, stmt, "index")
     } else {
@@ -1997,6 +2004,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     if (paged_get(expression_ids, name) >= 0) {
         read = name
     } else {
+        // A module cell has no local slot to read: its value is the access
+        // registered for the name.
+        if (cell_target) { return hir_unsupported() }
         append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target)
     }
     if (f0_node >= 0) {
@@ -2040,6 +2050,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     }
     // A compound indexed write reads the element as well: that side always
     // takes a fresh read of the list.
+    // A compound indexed write reads the cell a second time, which only a
+    // local slot can do.
+    if (cell_target && combine != 0) { return hir_unsupported() }
     if (index >= 0 && combine != 0) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target) }
     var written = value
     if (index >= 0) {
