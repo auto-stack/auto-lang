@@ -114,6 +114,8 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 
 2026-11-29 stage: work | plan_id: PLAN-1155 | revision: r1 | outcome: pass | worktree_path: `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}` | branch: plan-1155-dev（两仓同分支名；auto-web/auto-down 组内 detached 依赖树） | base_commit: auto-lang f970f35cd / auto-ui 38a40b7a | code_commit: auto-lang bb4829108→3d549dc6(仓内)→aae78e0f8→bd8c22ad3，auto-ui 00904953→3f6f9c1e | dependency_revisions: AutoOS e1ab9815（原源只读） | task_ids: T-01～T-06 | evidence: `D:/autostack/plan-artifacts/plan-1155/`（t01-baseline、t02-design、t06-freeze、各回放证据 JSON） | blockers: V-05（012 组件入口）阻断于 D-1155-01（mir.use-after-move，owner PLAN-1153 在途，已移交）；ace-host 12 红=release 工件缺席/master 漂移（具名逐条归因于 t06-freeze）；统一全量回归留 final review/merge | next_responsible_role: review（T-07）
 
+2026-11-29 stage: goal | plan_id: PLAN-1155 | plan_revision: r1 | round: 1 | from: work | to: work | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1155/{auto-lang,auto-ui} | commit: auto-lang bd8c22ad3 / auto-ui 3f6f9c1e | next: review
+
 ## 10. 待澄清事项
 
 T-01 明确现有宿主接线可复用的范围。012 包面存储和 030 本机选档分别保留宿主所有权与原验收，不从旧首错直接推断需要新合同。若实测需要扩大既有能力或跨仓写面，提交带最小证据的范围确认后再改。
