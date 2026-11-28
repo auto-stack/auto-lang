@@ -110,6 +110,22 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 
 ## 9. 复审记录
 
+### 验证记录汇总（merge 收尾折叠，原证据目录已按 2026-10-31 裁定删除）
+
+T-06 冻结验收表（原始证据曾存 `plan-artifacts/plan-1155/`，merge 时折叠于此）：
+
+| 用例 | 结果 | 关键读回 |
+|---|---|---|
+| V-01 Toast | ✅ | 13 处理器全派发；类别/位置/时长正确；2s 通知 +2115ms 到期；在栈快照 shown_ms 正确（exit 0、errors=[]） |
+| V-02 Sonner | ✅ | showToast×2 + showSuccess×1；同文连发不去重 |
+| V-03 alertdialog | ✅ | openDialog×3/Cancel×2/Continue×1；show 真值往返；同 handler 状态+通知；通知到期 |
+| V-04 012 包面 | ✅ | 装载 errors=[]；空存储读回 ""；AAdd 写 07:30 后两次 Init 重读不回退（写→宿主→读回闭环） |
+| V-05 012 组件 | ⚠ 移交 | D-1154-05 由本计划关闭（事件文档 elem-view 标记，64MB 档）；下一墙 mir.use-after-move = D-1155-01，owner 在途 PLAN-1153 |
+| V-06 030 | ✅ | dialog_open 合同恢复后装载通过；播放/定位（24.7145=49.429×0.5 逐位）/暂停冻结/关闭清空（stale/late=0）；LocalPick 取消合同 |
+| V-07 宿主边界 | ✅ | 未登记 toast 变体具名缺席；错误签名 `source.widget-host-argument: storage.get has no overload for (str, str)`；畸形存储键/provider 缺席具名拒 |
+
+固定组（worktree 冻结基线，run-_mw367as）：ace-source 1170 执行 2 红（即 D-1154-03 先存红，PLAN-1150 owner）；ace-av 1902 执行 15 红全为 provider 制备缺席，补跑 prepare-av-providers 后 15/15 定向复绿；ace-host 145 执行 12 红全部环境/master 漂移（7 governance 缺 release av-worker；a2r 工件/钉字节漂移 2；abi_recipe 与 AP-16 已搬迁 015-notes 路径为 master 漂移 2；墙钟超时 1）。AutoUI `auto-ui-runtime` lib（ace-bridge）27/30，3 红 = plan111_* 先存红（master 同红）。统一全量回归归 merge/batch 纪律；新增 4 单测 ≤0.01s。
+
 2026-11-28 stage: new | plan_id: PLAN-1155 | revision: r1 | outcome: pass（入口与并行边界已核对） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
 
 2026-11-29 stage: work | plan_id: PLAN-1155 | revision: r1 | outcome: pass | worktree_path: `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}` | branch: plan-1155-dev（两仓同分支名；auto-web/auto-down 组内 detached 依赖树） | base_commit: auto-lang f970f35cd / auto-ui 38a40b7a | code_commit: auto-lang bb4829108→3d549dc6(仓内)→aae78e0f8→bd8c22ad3，auto-ui 00904953→3f6f9c1e | dependency_revisions: AutoOS e1ab9815（原源只读） | task_ids: T-01～T-06 | evidence: `D:/autostack/plan-artifacts/plan-1155/`（t01-baseline、t02-design、t06-freeze、各回放证据 JSON） | blockers: V-05（012 组件入口）阻断于 D-1155-01（mir.use-after-move，owner PLAN-1153 在途，已移交）；ace-host 12 红=release 工件缺席/master 漂移（具名逐条归因于 t06-freeze）；统一全量回归留 final review/merge | next_responsible_role: review（T-07）
