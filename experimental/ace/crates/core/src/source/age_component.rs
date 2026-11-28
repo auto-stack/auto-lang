@@ -6949,9 +6949,31 @@ pub(super) fn handler_reads_view_data(
 /// PLAN-117：handler 体语句树里的 view-data 读改写——`Field{Var(self), name}`
 /// 且 name ∈ view_data → `Var(local_name(0, name))`（与 fn 入口的物化 Let
 /// 对应；写侧既有 PLAN-106 收据跳过不变）。
+/// [`rewrite_view_data_reads`] 的包面变体（PLAN-1153，026 真语料）。
+///
+/// 包面此前完全不跑这条改写，handler 里对 view-data 的任何读都留下未绑定的
+/// `self`。PLAN-105 冻结了两条待定面：**迭代**（`for r in .xs`）和**下标**
+/// （`.xs[i]`）必须具名拒绝——本变体只改其它位置的读（调用实参、赋值右值、
+/// 方法接收者），这两处保持原样。
+pub(super) fn rewrite_package_handler_view_data_reads(node: &mut ComponentNode) {
+    let vd = std::mem::take(&mut node.view_data);
+    for handler in &mut node.handlers {
+        rewrite_view_data_reads_in(&mut handler.stmts, &vd, true);
+    }
+    node.view_data = vd;
+}
+
 fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
+    rewrite_view_data_reads_in(stmts, vd, false)
+}
+
+fn rewrite_view_data_reads_in(
+    stmts: &mut [ComponentStmt],
+    vd: &[ComponentViewDataField],
+    pending_surfaces: bool,
+) {
     use super::ast::ExprKind;
-    fn rewrite_expr(e: &mut Expr, vd: &[ComponentViewDataField]) {
+    fn rewrite_expr(e: &mut Expr, vd: &[ComponentViewDataField], pending_surfaces: bool) {
         if let ExprKind::Field { base, name } = &mut e.kind {
             if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self")
                 && vd.iter().any(|f| f.name == name.name)
@@ -6962,92 +6984,102 @@ fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataF
                 });
                 return;
             }
-            rewrite_expr(base, vd);
+            rewrite_expr(base, vd, pending_surfaces);
             return;
         }
         // 递归容器。
         match &mut e.kind {
             ExprKind::ArrayLit(items) => {
                 for it in items {
-                    rewrite_expr(it, vd);
+                    rewrite_expr(it, vd, pending_surfaces);
                 }
             }
             ExprKind::ObjectLit { fields } => {
                 for f in fields.iter_mut() {
-                    rewrite_expr(&mut f.value, vd);
+                    rewrite_expr(&mut f.value, vd, pending_surfaces);
                 }
             }
             ExprKind::Binary { lhs, rhs, .. } => {
-                rewrite_expr(lhs, vd);
-                rewrite_expr(rhs, vd);
+                rewrite_expr(lhs, vd, pending_surfaces);
+                rewrite_expr(rhs, vd, pending_surfaces);
             }
-            ExprKind::Unary { operand, .. } => rewrite_expr(operand, vd),
+            ExprKind::Unary { operand, .. } => rewrite_expr(operand, vd, pending_surfaces),
             ExprKind::Index { base, index } => {
-                rewrite_expr(base, vd);
-                rewrite_expr(index, vd);
+                // 包面：`.xs[i]` 是待定面，基座保持原样（下标表达式照改）。
+                if !pending_surfaces {
+                    rewrite_expr(base, vd, pending_surfaces);
+                }
+                rewrite_expr(index, vd, pending_surfaces);
             }
             ExprKind::Field { base, name } => {
-                rewrite_expr(base, vd);
+                rewrite_expr(base, vd, pending_surfaces);
                 let _ = name;
             }
             ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
-                rewrite_expr(recv, vd);
+                rewrite_expr(recv, vd, pending_surfaces);
                 for a in args.iter_mut() {
                     match a {
-                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd),
-                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd),
+                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd, pending_surfaces),
+                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd, pending_surfaces),
                     }
                 }
             }
             ExprKind::Call { callee: _, args } => {
                 for a in args.iter_mut() {
                     match a {
-                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd),
-                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd),
+                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd, pending_surfaces),
+                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd, pending_surfaces),
                     }
                 }
             }
-            ExprKind::Await(x) | ExprKind::Go(x) => rewrite_expr(x, vd),
+            ExprKind::Await(x) | ExprKind::Go(x) => rewrite_expr(x, vd, pending_surfaces),
             _ => {}
         }
     }
-    fn rewrite_stmts(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
+    fn rewrite_stmts(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField], pending_surfaces: bool) {
         for st in stmts.iter_mut() {
             match st {
-                ComponentStmt::Assign(a) => rewrite_expr(&mut a.rhs, vd),
+                ComponentStmt::Assign(a) => rewrite_expr(&mut a.rhs, vd, pending_surfaces),
                 ComponentStmt::Let { value, .. } | ComponentStmt::AssignLocal { value, .. } => {
-                    rewrite_expr(value, vd)
+                    rewrite_expr(value, vd, pending_surfaces)
                 }
                 ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
-                    rewrite_expr(call, vd)
+                    rewrite_expr(call, vd, pending_surfaces)
                 }
                 ComponentStmt::Focus { target, .. }
-                | ComponentStmt::Navigate { destination: Some(target), .. } => rewrite_expr(target, vd),
+                | ComponentStmt::Navigate { destination: Some(target), .. } => rewrite_expr(target, vd, pending_surfaces),
                 ComponentStmt::Send { args, .. } => {
                     for a in args.iter_mut() {
-                        rewrite_expr(a, vd);
+                        rewrite_expr(a, vd, pending_surfaces);
                     }
                 }
                 ComponentStmt::If { cond, then, els, .. } => {
-                    rewrite_expr(cond, vd);
-                    rewrite_stmts(then, vd);
+                    rewrite_expr(cond, vd, pending_surfaces);
+                    rewrite_stmts(then, vd, pending_surfaces);
                     if let Some(e) = els {
-                        rewrite_stmts(e, vd);
+                        rewrite_stmts(e, vd, pending_surfaces);
                     }
                 }
-                ComponentStmt::For { iter, body, .. } | ComponentStmt::While { cond: iter, body, .. } => {
-                    rewrite_expr(iter, vd);
-                    rewrite_stmts(body, vd);
+                ComponentStmt::While { cond, body, .. } => {
+                    rewrite_expr(cond, vd, pending_surfaces);
+                    rewrite_stmts(body, vd, pending_surfaces);
+                }
+                // 包面：`for r in .xs` 是待定面，迭代式保持原样（循环体照改）。
+                ComponentStmt::For { iter, body, .. } => {
+                    if !pending_surfaces {
+                        rewrite_expr(iter, vd, pending_surfaces);
+                    }
+                    rewrite_stmts(body, vd, pending_surfaces);
                 }
                 ComponentStmt::Try { body, catch, .. } => {
-                    rewrite_stmts(body, vd);
-                    rewrite_stmts(catch, vd);
+                    rewrite_stmts(body, vd, pending_surfaces);
+                    rewrite_stmts(catch, vd, pending_surfaces);
                 }
                 ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
             }
         }
     }
-    rewrite_stmts(stmts, vd);
+    rewrite_stmts(stmts, vd, pending_surfaces);
 }
 
 fn cell_set_stmt(bind: &str, field: &str, value: Expr, span: Span) -> Stmt {

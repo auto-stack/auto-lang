@@ -306,3 +306,61 @@ widget App {
         unit("app", "util", util),
     ]));
 }
+
+/// ⑨包面 handler 里**非待定面**的 view-data 读（026 的 `filter_tree(.dbNodesFull, kw)`、
+/// `.rows.len()`）解析到按需物化的局部。PLAN-105 冻结的两条待定面保持具名拒绝：
+/// 迭代 `for r in .rows` 与下标 `.rows[0]`。
+#[test]
+fn p1153_package_handlers_bind_view_data_reads_outside_the_pending_surfaces() {
+    let head = r#"use util: pick
+
+widget App {
+    model {
+        var rows = [1, 2]
+        var n int = 0
+    }
+    view { col { spacer {} } }
+    msg { Init, Go }
+    on {
+        .Init -> {}
+        .Go -> {
+"#;
+    let tail = "        }
+    }
+}
+";
+    let util = "pub fn pick(a List, kw int) List {
+    return a
+}
+";
+    let compile = |body: &str| {
+        compile_main(&[
+            unit(
+                "app",
+                "app",
+                &format!(
+                    "{head}            {body}
+{tail}"
+                ),
+            ),
+            unit("app", "util", util),
+        ])
+    };
+    for body in [
+        "var m int = .rows.len()
+            .n = m",
+        ".n = pick(.rows, .n).len()",
+    ] {
+        or_report(compile(body));
+    }
+    for body in [
+        "for r in .rows {
+                .n = 1
+            }",
+        ".n = .rows[0]",
+    ] {
+        let err = compile(body)
+            .expect_err("iteration and indexing of a view-data list stay named pending surfaces");
+        assert!(err.iter().any(|d| d.code.starts_with("source.")), "{err:?}");
+    }
+}
