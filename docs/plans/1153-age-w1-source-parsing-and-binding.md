@@ -254,6 +254,8 @@ core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 
 
 **026 现停在**：`verify widget runtime MIR in …runtime_handler_0_23: mir.list-type: list-push value 20 != element type 12`——handler 用 `var sl = []` 收集来自不同表（customers、products…）的记录行，列表局部按第一种记录定型，再推入另一种记录被拒。这是**动态列表元素类型**的问题（类型/所有权面），不是解析或绑定，与 1154 的职责相邻。未修。
 
+触发点（prep 后的 app 单元 710–713 行）：`var r = { id: newId, col1: …, col5: "N/A" }` 之后 `.customers.push(r)`、`.activeRows.push(r)`——记录字面量 r 是一个新的匿名记录类型（20），与 `.customers` 的元素类型（12）不同名；且 r 被推入两次。这需要"结构相同的记录字面量可按字段兼容定型"的规则，属于类型面。**建议移交 1154（AV 类型与所有权）**，026 的 V-03 行保留并绑定该交付；是否这样处理待用户确认。
+
 **磁盘**：本轮中 D 盘一度写满（`磁盘空间` 构建失败）。本计划自有三个构建目录共约 36GB（窗口 target 12GB、auto-lang target 3.9GB、ace target 19GB）。已删除窗口 target（可重建，约 3 分钟），删后空闲 21GB。其它目录未动。
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
