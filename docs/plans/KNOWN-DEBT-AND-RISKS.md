@@ -5519,8 +5519,9 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **现象**：按 1071 冻结分母，下列行在 AutoUI 104–126 归档计划里找不到页级/例级 AV/Iced 收据：①示例 2 例——003-converter、011-calculator（980 §9 记 003 走主题面旧道、011-pdigit 子面未动；1071 U01 行引用的证据只覆盖 001/002）；②Widgets 页 37 页——U02 的 25 页、U03 的 calendar/sidebar/toast/sonner、U01 的 button/label/input（form 与 U02 同页）、未进 1071 冻结表的 aspectratio/textarea/toggle/togglegroup、画廊首页 index。
 - **附带的簿记缺口**：1071 冻结表只列了 63 个 Widgets 页（磁盘 70 页），上述 4 页无 owner；`m2-autoui.md` §14 只登记 1071/117/121/122/116/110 的 W1 行，104/105/106/107/108/111–115/118–120/123–125 的 W1 行未沉到 canonical；auto-ui `docs/plans/README.md` 仍写 120「执行中」。
 - **边界**：「无收据」不等于「不能跑」——本轮装载级回放 index 仍红（`source.age.structure: expected spacer at the declared bare-tag slot @719`），button、form 两页装载退出 0、errors 为空，但未做交互 oracle。104 的 U02 行里 005/010 输入格与 006/008/009 的 `print` 格按 2026-11-19 用户裁定 B 归 A2Vue，属已裁定边界，不在本债内。
-- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
+- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
+- **进展（2026-11-28，AutoUI PLAN-131 归档交付，auto-ui `45d884d6` / auto-lang `91c89c829`）**：36 行有收据并入 §14（003、menubar、button/label/input、U02 的 24 页、calendar、sidebar、aspectratio、textarea、toggle、togglegroup）；025 具名移出。**未闭**：011-calculator、画廊 index、toast/sonner（展示级）三行，语言侧缺口登记在 D-985-W1-05；§14 仍未沉淀 104–126 的既有 W1 行（SD-W1-ROWS 的后半）。
 
 ## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
 
@@ -5701,6 +5702,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoUI PLAN-131（承接 39 行无收据行）一并处理：按各计划登记的入口与准备步骤逐例重放，能复现的补记当前二进制上的结果，不能复现的由原 owner 计划修复或改口径。
 - **关闭条件**：35 个示例在当前 master 二进制上各有一行「按登记入口可复现／已修复／具名移出」的结论，985 §5 的示例对账表据此改准。
 - **边界**：这是签发 `UI-W1-AV` 的前置——原矩阵不仅缺 39 行，已登记的行里还有待核实的。
+- **核实结果（2026-11-28，AutoUI PLAN-131 T-00，已归档）**：9 例按登记入口可复现（002、005、006、008、009、010、016、028、032）；013 已修复并取得两面收据；10 例不能复现（007、012、018、020、025、026、027、029、030、031-paint），其中 025 由用户裁定具名移出，其余 9 例移交 AutoLang（D-985-W1-05）。**更正本债的现象段**：「`--project` 与 `--source` 两个入口结果相同」不成立，两入口首错多数不同；024、038 在组件面退出 4、包面正常。关闭条件改窄为：10 例不可复现的示例各有「已修复／具名移出」的结论。
 
 ## D-985-W1-04 — `auto service --server av` 不接受后端 `api.at` 的 `pub` 项（OPEN，2026-11-27 PLAN-1146 登记）
 
@@ -5709,3 +5711,16 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：`auto service` 的 AV 轨道（auto-man / ACE 服务编译）owner。
 - **关闭条件**：带 `pub` 项的 `api.at` 能在 `--server av` 下编译启动，并有回归用例。
 
+## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（OPEN，2026-11-28 PLAN-985 r38 登记）
+
+- **来源**：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md) 归档时把下列语言侧缺口移交 AutoLang（其 §10 的 T-00 移交台账与 T-17/T-19）。用户裁定（2026-11-27）：按首错分类、每类开一个 AutoLang 实现刀，131 只做最小复现与移交。131 的 `plan-artifacts/plan-131/` 已按合并即删删除，最小复现源随之删除，下表的定位点取自归档文本。
+- **A｜组件面的列表与 owned clone**：029（`packages/asset-browser/asset_browser.at:103:31`、`collection_view.at:37:74` 的 `owned clone requires the same owned source and result type`）；030（`examples/ui/030-video-player/src/front/player_store.at`，组件面 `field st_playlist is []`）。012 的列表字段与 013 同因，13 已由 131 T-20 放行（master 的组件切片字段门现收 `[]T`/`[N]T`/`List`），012 未按登记入口复验。
+- **B｜源级语法与类型拒绝**：018（`app::fmt` 的 `float` 形参，`source.syntax: expected , or ), found float`）；020（`player_store:22:12` `expected str, found Str`）；026（`source.syntax: expected fn, found widget`）；027（`collection_view:37:74` owned clone）；031-paint（`ownership worklist exceeded its defensive visit bound`，疑与体量相关）。007 的参数化 style 调用只在包面 prep 修掉，组件面 `source.age.style-call` 未动。
+- **C｜包面**：012（`--project` 报 `storage calls require the owning host`）。
+- **D｜011-calculator**：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；131 试过 alt 与独立子规则两种写法均未生效。另差包面的私有函数 `prog_util.pdigit_val`（`source.module-private`）。触发条件未缩出单文件复现。
+- **E｜画廊 index 与 024 的 `no local named self`**：`official::area_chart` 的 `.Init` 读 `self.data`/`self.fields`。131 代跑二分：回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次），该批次里改到组件降级中 `self` 的提交是 `ba60dfd33`、`25fe0111a`；二分的中间提交与当时 auto-ui 配不上、多数被跳过，定位到批次而未到单个提交。index 在旧二进制上退出 0。
+- **F｜外部 `toast()` 处理器**：toast/sonner 页只有展示级收据；含非宿主裸调用的处理器体被标 `body_foreign` 并从处理器表丢弃（`age_component.rs`），alertdialog 打开后关不上同因。关闭条件是语言侧把 `toast` 收为宿主操作。
+- **G｜小项**：对 `double` 字段取负 `-.c` 报内部错误（Atom 的 `UnaryOp` 枚举没有 `neg_f64`，`0.0d - .c` 可用）；`dedupe_type_blocks` 对所有源生效、同名两条不同记录被静默合一条；`MEM_BACKEND_TRACK_GUARD` 会替换字符串与注释里的同文；`math.round(x: 1.0)` 的具名实参原样透传。
+- **owner**：AutoLang。A/B/C 各开一个实现刀；D、E 是否并入或单开待用户定。E 是回退，优先。
+- **关闭条件**：A–D、F 各例按登记入口取得装载级以上结果，或由用户具名裁定移出 W1 分母；E 的 index 与 024 在 `--source` 下装载退出 0；G 的四项各有用例或规范边界。
+- **已知关联红**：auto-ui `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields` 已由 [PLAN-1149](archive/1149-age-dyn-list-values-and-interpolation.md) 承接（已归档），是否转绿未在本登记时复核。

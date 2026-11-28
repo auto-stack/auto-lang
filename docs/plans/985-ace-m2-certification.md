@@ -4,8 +4,8 @@ status: executing
 feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
-updated_at: 2026-11-27
-plan_revision: 37
+updated_at: 2026-11-28
+plan_revision: 38
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -24,7 +24,15 @@ touched_goals: [GOAL-002]
 
 按 [1071 冻结分母](archive/1071-autoui-w1-av.md)（示例表 35 例＋70 Widgets 页＋981 W1 五组）逐行对 AutoUI 104–126 的 AV/Iced 收据，明细见 §5「W1 AV 收据对账」。结论：**35 示例中 32 例有归档交付的 AV 收据（2 例无收据：U01 的 003-converter、011-calculator；1 例红：U03 的 015-notes），70 个 Widgets 页中 33 页有页级 AV/Iced 收据，37 页没有（含画廊首页 1 页实跑仍红）**；981 W1 五组已绑定在案。015 原样 AV 回放在当前二进制上四次实跑仍红，首个阻断已前移，债务保持开放。`UI-W1-AV` **不能签发**，本轮只做对账与登记，未实现、未改产品代码、未签任何新 PASS。
 
-**用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划已建：[AutoUI PLAN-131](../../../auto-ui/docs/plans/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26；127–130 经用户核实为未开工的组件库立项目，已随 131 一并提交）。
+**用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划已建：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26；127–130 经用户核实为未开工的组件库立项目，已随 131 一并提交）。
+
+### 2026-11-28 r38 · AutoUI PLAN-131 交付后的对账更正；仍不签发
+
+- **[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md) 已归档交付**（auto-ui `45d884d6`、auto-lang `91c89c829`）：39 行里 36 行有收据并入 `m2-autoui.md` §14；025 具名移出 AV 分母（用户裁定）。
+- **39 行内仍未闭**：011-calculator（嵌套条件值在 `age-if-else` 的 else 位解析不过，另差包面私有函数）、画廊 index（`no local named self`，PLAN-120 批次带回的回退，未修）、toast/sonner（只有展示级，处理器是外部 `toast()`）。
+- **22 例核实（D-985-W1-03）**：9 例按登记入口可复现，013 已修复并取得两面收据，10 例不能复现并按首错分三类移交 AutoLang（012、029、030；007、018、020、026、027、031-paint；012 包面）。逐项见 §5「r38」与 D-985-W1-05。
+- **更正**：r37 所引 1146 round 8 的「`--project` 与 `--source` 两个入口逐例结果相同」不成立（131 T-00 重跑指出；1146 的 `census-source-current/` 日志实为 `project load failed`）。另：024、038 只在包面装载，组件面退出 4。
+- **对签发的影响**：`UI-W1-AV` 仍不签发。缺的是 011、index、toast/sonner 三行的收据，以及 §14 尚未沉淀的 104–126 既有 W1 行（D-985-W1-02）。
 
 ### 2026-11-27 r37 · 015 回放收据取得；已登记示例收据的可复现性待核
 
@@ -1006,6 +1014,32 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | `--project` | `P105_MEM_BACKEND=1` | 同上 |
 
 首个阻断已不是 105 记录的 `.SeedVocab()` handler 间调用，而是更靠前的两处：组件切片不接受列表 model 字段、包面不接受 `?Note` 可选返回签名。即使这两处放行，后面的 handler 间调用拒绝仍在。**处置（用户裁定 2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（三道墙：事件程序面的列表 model 字段、包面 `?T` 返回签名门（在 auto-ui `ace_back_api.rs`）、回放车道 handler 调用）；015 的复验随 1146 T-05。**进展（2026-11-26，1146 round 3）**：PLAN-1146 已过九处（PATCH 与 `[]str` 请求体、Store 声明预筛误判、`view fn` 调用点内联、兄弟单元的组件包装配、保留字对象键、借来的元素存进未定型列表、元素字段写的记录字段表、整数字段拼字符串、记录类型同一性、owned 字段读进字符串局部、输入参数槽的只读拷贝），已于 2026-11-27 经两轮独立阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`；规范沉淀在 `m2-autoui.md`）；015 `--project` 回放仍退出 4，源码级检查已全部通过，现卡在 MIR 校验（`tag_input` handler 内遍历列表型输入的 use-after-move，语言侧，move 点未定位）。
+
+**r38（2026-11-28）：AutoUI PLAN-131 交付后的逐行状态**。依据 131 归档文本（本会话未重放 131 的窗口证据）：
+
+| 组 | 行 | 131 交付 | 现状 |
+|---|---|---|---|
+| U01 | 003-converter | 组件面 f64 状态面、`math.round(f64)` 合同、入口 lambda 派发；真实窗口摄氏／华氏双向编辑七组脚本，非法输入具名拒且零效果（auto-lang `plan-131-dev` 已落主） | **已收**（并入 §14） |
+| U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05） |
+| U01 / U02 / U03 / 未归属页 | button、label、input、form 及 U02 的 24 页（含 menubar）、calendar、sidebar、aspectratio、textarea、toggle、togglegroup | 宿主把控件族投影成可交互控件并接上派发（开关、浮层、选择、输入、导航、静态展示六批），逐页「操作＋读回」；menubar 另补 FStr 插值收 `bool` | **已收**（并入 §14；alertdialog 的 Cancel/Continue、sidebar 折叠触发器等具名边界见 131 §9） |
+| U03 | toast、sonner | 只有展示级：处理器体是外部 `toast()`，AV 车道不编译 | **部分**（交 AutoLang，D-985-W1-05） |
+| 画廊首页 | index | 未修：`official::area_chart` 的 `.Init` 读 `self.data`/`self.fields` 报 `no local named self`；131 代跑二分，回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次） | **缺证**（交 AutoLang，D-985-W1-05） |
+| U04 | 025-sys-monitor | 用户裁定具名移出 AV 分母 | **已裁定** |
+
+**r38：22 例不可复现示例的核实结果（D-985-W1-03）**。131 T-00 逐例查登记入口并重放：
+
+| 结论 | 例数 | 例 |
+|---|---|---|
+| 按登记入口可复现 | 9 | 002、005、006、008、009、010、016、028、032（002 的登记收据是派生副本的 cargo 测试；006/008/009/016/032 只复现到装载级） |
+| 已修复并取得收据 | 1 | 013（组件面 `--source`＋`P105_MEM_BACKEND=1` 两次 `ToggleAll` 4→0；包面按用户裁定取 1112 的 ASE 入口，`ase_native_todo` 1/1） |
+| 不能复现，移交 AutoLang | 10 | 见下表 |
+| 不在 22 例内、换入口即失败 | 2 | 024（`--source` 报 `no local named self`）、038（`--source view-escape`）；两例登记入口为包面，已收不变 |
+
+| 移交类 | 首错 | 例 | 去向 |
+|---|---|---|---|
+| A | 组件切片不收列表 model 字段；列表 owned clone 类型不一 | 012（`cities []str`）、029、030 | 前半已由 131 T-20 在 master 放行（`age_component.rs` 的字段门现收 `[]T`/`[N]T`/`List`），未按登记入口复验；029 的 `owned clone requires the same owned source and result type` 未动 → D-985-W1-05 |
+| B | 源级语法与类型拒绝 | 007（参数化 style 调用）、018（`float` 形参）、020（`Str`/`str`）、026（`expected fn, found widget`）、027（owned clone）、031-paint（ownership worklist 超限） | 007 的包面 prep 已由 131 修掉（`p104_007` 转绿），组件面未复验；其余 → D-985-W1-05 |
+| C | 包面拒绝 | 012（`storage calls require the owning host`） | → D-985-W1-05 |
 
 **canonical 台账缺口**：`m2-autoui.md` §14 目前只登记了 1071、117、121、122、116、110 六个来源的 W1 行；104/105/106/107/108/111–115/118–120/123–125 的 W1 行留在各自归档计划或其他规范节里。签发前需把 W1 行统一沉到 §14（或等价 canonical 位置），1097 才有单一消费入口。
 
