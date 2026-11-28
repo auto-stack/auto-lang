@@ -1,22 +1,23 @@
 //! PLAN-1151：两处包面修复的回归。
 //!
-//! 判据（在 master 上回退对应修复时变红的用例）：
+//! 判据（在 master 上回退对应修复时变红的用例；master 的行为是实测的，不是读码推断）：
 //! ① 包面 handler 里的 `math.cos`/`math.sin` 由绑定器层的 `std::age_math` 嫁接解析
 //!    （PLAN-116 的既有行为）；PLAN-131 T-21 的 `__age_math_<f>` 改名只属于组件面
 //!    事件车道，漏到包面时这里报 `unknown function __age_math_cos`；
-//! ② 没有默认值的 `List` 值参数与空默认 `= []` 同为裸 `List`（元素 `Dyn`）。修复前
-//!    它没有类型，两个位置各有一种表现，各有一条用例：
-//!    - 调用点传字面量数组（`AreaChart (data: [1, 2])`）被 `source.age.widget-prop-type`
+//! ② 没有默认值的 `List` 值参数与空默认 `= []` 同为裸 `List`（元素 `Dyn`）。修复前它
+//!    没有类型，master 上的表现分三种：
+//!    - 有调用点、传字面量数组（`AreaChart (data: [1, 2])`）：被 `source.age.widget-prop-type`
 //!      具名拒绝（"requires a scalar or explicit List<T> type"）；
-//!    - 没有调用点（画廊外壳只导入图表组件，实例化在页面里）或调用点传裸 `List`
-//!      模型字段时未被拒，但参数不生成输入形参，handler 里的 `.data` 读留下 `self`
-//!      （`no local named self`）。用例形状取自画廊 `components/area_chart.at` 的
-//!      `.Init`（`for f in .fields { for d in .data { … } }`）。
+//!    - 没有调用点（画廊外壳只导入图表组件，实例化在页面里）：参数不生成输入形参，
+//!      handler 里的 `.data` 读留下 `self`（`no local named self`）。用例形状取自画廊
+//!      `components/area_chart.at` 的 `.Init`（`for f in .fields { for d in .data { … } }`）；
+//!    - 有调用点、传裸 `List` 模型字段：master 上本来就能通过。
+//!    前两种各有一条用例；调用点一致性用例（没有默认值与 `= []` 可编译性相同）在
+//!    master 上因字面量数组一支不同而失败。
 //!
 //! 守卫用例（在 master 上同样通过，只防行为被改坏）：
 //! - 包面对未登记的 `math.*` 名字仍是具名拒绝，且不被改名；
-//! - 空默认 `= []`、带标量默认（`["a"]` → `List<str>`）的 `List` 值参数行为不变；
-//! - 调用点上，没有默认值与 `= []` 的可编译性一致。
+//! - 空默认 `= []`、带标量默认（`["a"]` → `List<str>`）的 `List` 值参数行为不变。
 //!
 //! 只做包面编译（共享 verify）；执行面由既有 `plan131_math_round`、`plan1149_*` 覆盖。
 
@@ -82,8 +83,8 @@ fn plan1151_an_unregistered_math_name_stays_a_named_refusal_on_the_package_face(
 }
 
 /// 图表组件的形状：值参数没有默认值，`Init` 在另一个循环体内遍历它并取长度。
-/// 根节点只导入、不实例化图表（画廊外壳就是这样）：挂了传裸 `List` 字段的调用点时，
-/// 未修复的代码不会被调用点拒绝，这条用例就失去了判别力。
+/// 根节点只导入、不实例化图表，对准画廊外壳的真实形状；挂了传裸 `List` 字段的调用点时，
+/// master 上本来就能通过，这条用例就失去了判别力。
 const CHART_ROOT: &str = "widget Root {
     use { package: official from \"../official\" }
     model { var shown bool = false }
