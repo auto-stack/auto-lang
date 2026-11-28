@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1154
-status: execution_done
+status: reviewed
 feature_name: W1 AV 类型与所有权补证
 author: [Codex]
 created_at: 2026-11-28
@@ -9,7 +9,7 @@ plan_revision: 1
 current_step: 5
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
-supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-age.md]
 new_spec_components: []
 touched_goals: [GOAL-002]
 ---
@@ -121,6 +121,8 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - merge，AC-06。依赖 T-06，985 §14 统一沉淀和 W1 签发交回 985。
 
 ## 9. 复审记录
+
+2026-11-28 stage: review | review_scope: final（无指派独立终审；实施会话内复审，限制已记） | reviewer_identity: 实施会话同一上下文（Kimi Code goal 会话）；判定全部以提交物与独立重放重建，未采信实施者摘要 | plan_id: PLAN-1154 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1154/auto-lang＋D:/autostack/.wt/lang-1154/auto-ui | branch: plan-1154-dev（双仓） | reviewed_commit: auto-lang 9b6cfa78ac5cc45a434e6f374b69bfc33ea440a0 / auto-ui 38a40b7a78e3978de14ebc3cf4bc32a0cef77ac1 | base_commit: auto-lang e0a3c1aa3 / auto-ui bb1b3d7c | dependency_revisions: auto-web 5d97406 / auto-down 456c86a | spec_inputs: docs/specs/ace-migration/m2-autoui.md＋m2-age.md（SD-01a/b/c、SD-02a，merge 时沉淀） | acceptance_results: AC-01 pass（V-01 交互轨迹/读回/关闭，证据 JSON 复核＋hash）；AC-02 pass-with-approved-deferral（V-02 027 装载收据＋两例标量读最小复现永久锁定；029 最终入口收据按 §8 条款移交 store 车道，V-03 根因与开放路径具名）；AC-03 pass（V-04 全链对照 118 av-run34 oracle，逐项一致）；AC-04 pass（V-05 边界＋ace-source 1168/1170、ace-av 1887/1902 冻结树全跑，余红 2+15 全部 master 归因）；AC-05＝本复审；AC-06 merge 待办 | pending_closeout_gates: SD 沉淀与 §14 回填（merge）、029/030/012/媒体观察债务登记（§10 已记）、全量 AG 套件属里程碑档不在本计划 | findings: 无未记录合同内缺陷；全部延后具名 | evidence: 双仓 diff 审计（8 文件 +235/-30、3 文件 +63/-1）；证据 JSON 程序化复核（seek 落点 161.61089、链消息、027 装载）；独立重放 031 装载 7 帧 errors=[]；组跑 run.stdout 失败清单与 master 对照；新用例计时表（conformance 0.14-0.15s、bound 0.02s，均 ≪10s） | next: merge
 
 2026-11-28 stage: work | plan_id: PLAN-1154 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1154/auto-lang（plan-1154-dev）＋D:/autostack/.wt/lang-1154/auto-ui（plan-1154-dev） | base_commit: auto-lang e0a3c1aa3 / auto-ui bb1b3d7c | code_commit: auto-lang b74e6fa44, 9b6cfa78a / auto-ui 38a40b7a | dependency_revisions: auto-web 5d97406 / auto-down 456c86a（组内 detached） | task_ids: T-01～T-05 | evidence: plan-artifacts/plan-1154/t01/（源/二进制/证据哈希＋020/027/029/030/031 窗口证据 JSON 与日志） | blockers: 无未记录的合同内遗留；具名延后＝029 store 绑定车道（§8 条款）、030 dialog/列表门、012 内存预算——均已登记 §10 | next_responsible_role: review
 
