@@ -648,6 +648,19 @@ fn bind_packages_face_with(
             unit.imports.retain(|import| !matches!(import.path.as_slice(), [unit, name]
                 if unit == provider && name == &store.name));
             for import in inherited_imports {
+                // PLAN-1135: a consumer may already hold the declaration itself (a host
+                // prep inlines the Store's record imports into the page and blanks its
+                // own import line); that copy serves, and a second import would be a
+                // duplicate declaration of the name.
+                let inlined = |item: &Item| match item {
+                    Item::Fn(f) => f.name.name == import.bound_name(),
+                    Item::Type(t) => t.name.name == import.bound_name(),
+                    _ => false,
+                };
+                if unit.program.items.iter().any(&inlined) {
+                    unit.referenced.insert(import.bound_name().to_owned());
+                    continue;
+                }
                 if let Some(existing) = unit.imports.iter().find(|existing| existing.bound_name() == import.bound_name()) {
                     if existing.path != import.path {
                         return Err(fail(&module, "source.age.store-import",
