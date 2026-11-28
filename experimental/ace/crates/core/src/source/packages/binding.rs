@@ -1828,6 +1828,13 @@ fn bind_package_syntax_inner(
         && caps
             .iter()
             .any(|cap| cap == crate::source::META_CAPABILITY);
+    // PLAN-1150: the shell host builtins pass through to the resolver only
+    // when the embedder requested `shell.host/1` — the same gate the resolver
+    // applies. Off, an undefined `exit`/`system` keeps this binder's own
+    // rejection, as it did before the catalog existed.
+    let shell_host = caps
+        .iter()
+        .any(|cap| cap == crate::source::shell_ops::SHELL_HOST_CAPABILITY);
     for (key, unit) in &units {
         let (pkg, module) = split_key(key);
         identity.push_str(&format!(
@@ -1889,6 +1896,7 @@ fn bind_package_syntax_inner(
             asm_lane: (in_face && aggregates) || face == Faces::Auto,
             auto_language: face == Faces::Auto,
             age: face == Faces::Age,
+            shell_host,
         };
         let mut inits: Vec<String> = Vec::new();
         for item in &unit.program.items {
@@ -2981,6 +2989,10 @@ struct Walker<'a> {
     asm_lane: bool,
     auto_language: bool,
     age: bool,
+    /// PLAN-1150：嵌入方请求了 `shell.host/1`——Shell 宿主内建（`system`、
+    /// `exit` 等裸名）才在包体透传给 resolver；关闭时沿用绑定层自己的
+    /// `unknown function` 拒绝（目录存在之前的行为）。
+    shell_host: bool,
 }
 
 const WALK_WORK_BUDGET: usize = 1 << 22;
@@ -3792,12 +3804,16 @@ impl<'a> Walker<'a> {
                         // PLAN-120（T-14）：受检控件内建（`code_editor_*`、
                         // `console_*` 等）在包体原样透传给 resolver；其按老化
                         // profile 与目录绑定为宿主内在调用，绑定层不改写符号。
-                    } else if crate::source::shell_ops::is_bare_callee(&callee.name) {
+                    } else if self.shell_host
+                        && crate::source::shell_ops::is_bare_callee(&callee.name)
+                    {
                         // PLAN-1150：Shell 宿主内建（`system`、`shell_query`
-                        // 等）在包体原样透传给 resolver；仅当嵌入方请求了
-                        // `shell.host/1` 且脚本没有同名定义时，resolver 才按
-                        // 目录绑定为宿主内在调用，否则按普通未解析调用诊断。
-                        // 绑定层不改写符号。
+                        // 等）仅在嵌入方请求了 `shell.host/1` 时才在包体原样
+                        // 透传给 resolver（脚本自己的同名定义已在上方命中，
+                        // 所以这里只剩未定义的裸调用）；resolver 按目录绑定
+                        // 为宿主内在调用。能力位关闭时不走此分支：这些名字
+                        // 太普通，未定义时仍由绑定层按 `unknown function`
+                        // 拒绝。绑定层不改写符号。
                     } else if self.auto_language && matches!(callee.name.as_str(), "mark_a" | "mark_b" | "take" | "__fstr") {
                         // Capability admission remains the shared resolver's job.
                     } else if self.auto_language && matches!(callee.name.as_str(), "assert" | "assert_eq") {
@@ -4288,6 +4304,45 @@ mod tests {
             &[PACKAGES_CAPABILITY.into()],
             FrontBudget::WORK_OWNED_64MIB,
         )
+    }
+
+    /// PLAN-1150: the shell host catalog takes part in the package face only
+    /// when the embedder requested `shell.host/1`. Its callees are bare,
+    /// ordinary-looking names, so with the capability off an undefined
+    /// `exit`/`system` keeps the binder's own rejection — the behaviour from
+    /// before the catalog existed. With it on the call is passed through to
+    /// the shared resolver, which binds it by the catalog.
+    #[test]
+    fn shell_host_bare_calls_in_a_package_body_follow_the_capability() {
+        let app = |source: &str| input("app", "main", source);
+        let budget = FrontBudget::WORK_OWNED_64MIB;
+        for source in [
+            "fn main() int { exit(3)\n return 1 }",
+            "fn main() int { system(\"echo hi\")\n return 1 }",
+        ] {
+            let off = bind_packages_auto(
+                &[app(source)],
+                "app::main",
+                &[PACKAGES_CAPABILITY.into()],
+                budget,
+            )
+            .unwrap_err();
+            assert_eq!(
+                off.diagnostic.code,
+                "source.module-symbol",
+                "{source:?}: {off:?}"
+            );
+        }
+        let on = bind_packages_auto(
+            &[app("fn main() int { exit(3)\n return 1 }")],
+            "app::main",
+            &[
+                PACKAGES_CAPABILITY.into(),
+                crate::source::shell_ops::SHELL_HOST_CAPABILITY.into(),
+            ],
+            budget,
+        );
+        assert!(on.is_ok(), "{on:?}");
     }
 
     #[test]
