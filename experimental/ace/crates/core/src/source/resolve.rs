@@ -17666,26 +17666,26 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-117（round-38 ②）：view-data 读物化局部（`__age_s_*`
                     // 只读常量）的读取一律克隆（`var source = .photos` 的
                     // owned move 会消费只读常量，后续读者撞 use-after-move）。
-                    if let RExprKind::ReadLocal(l) = &value.kind {
-                        // PLAN-117（round-40 ②）：view-data 读物化局部（`__age_s_*`
-                        // 只读快照常量）的读取一律克隆——文本用 `.clone()`
-                        //（text_clone），List 用 OwnedClone（泛型 Clone 下沉，
-                        // 既有 filter/list 路径同机制）。
-                        if self.is_age_readonly_slot(*l) {
-                            if value.vt.is_text() {
-                                value = ResolvedExpr {
-                                    span: value.span,
-                                    vt: value.vt,
-                                    kind: RExprKind::Method {
-                                        recv: Box::new(value.clone()),
-                                        method: BuiltinMethod::Clone,
-                                        to: None,
-                                        args: Vec::new(),
-                                    },
-                                };
-                            } else {
-                                value = self.clone_collection_value(value);
-                            }
+                    // PLAN-1154：克隆门收敛到 [`Self::vt_is_coll_owned`]——只
+                    // 对真正持有资源的值（owned 集合/文本/owning 记录与元组）
+                    // 包 `OwnedClone`；标量（bool/int/float 等 Copy 值）保持纯
+                    // 读。此前 else 分支对**任何**非文本值包 `OwnedClone`，
+                    // bool 被误包（029 `disabled: .locked` 头形参读 →
+                    // `expr.owned_clone` 在 Atom 描述符无可接案例，绑定内部错）。
+                    if matches!(&value.kind, RExprKind::ReadLocal(l) if self.is_age_readonly_slot(*l)) {
+                        if value.vt.is_text() {
+                            value = ResolvedExpr {
+                                span: value.span,
+                                vt: value.vt,
+                                kind: RExprKind::Method {
+                                    recv: Box::new(value.clone()),
+                                    method: BuiltinMethod::Clone,
+                                    to: None,
+                                    args: Vec::new(),
+                                },
+                            };
+                        } else if self.vt_is_coll_owned(value.vt) {
+                            value = self.clone_collection_value(value);
                         }
                     }
                     // PLAN-117（round-28 ②，029 真语料）：注解位 **Dyn coerce**

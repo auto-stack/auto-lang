@@ -192,7 +192,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         r-copy { literal: "copy" }
         r-dep { literal: "dep" }
         r-ext { literal: "ext" }
-        r-finally(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: "finally" }
+        r-finally(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) { literal: "finally" }
         r-go { literal: "go" }
         r-has { literal: "has" }
         r-hold { literal: "hold" }
@@ -3370,7 +3370,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 面按 965 拆分走 agg-is-stmt，不在此列）。
             alt(profiles: [collections, closures, numeric, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct]) { is-stmt() {} }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { agg-is-stmt() {} }
-            alt(profiles: [aggregates, auto, scheduler, auto-packages]) { try-stmt() {} }
+            alt(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) { try-stmt() {} }
             // PLAN-1094：`with <expr> [as <name>] { body }` —— Python 上下文
             // 管理器语句（进入调 __enter__、任何出口调 __exit__ 恰一次）。
             alt(profiles: [auto, auto-packages]) { with-stmt() {} }
@@ -3682,7 +3682,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { expr(field: "expr") }
             alt(profiles: [auto, auto-packages]) { return-stmt(field: "stmt") }
         }
-        try-stmt(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        try-stmt(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-try(field: "kw")
             block(field: "body")
             opt { catch-clause(field: "catch") }
@@ -3700,16 +3700,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             r-as(field: "kw")
             ident(field: "name")
         }
-        catch-clause(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        catch-clause(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-catch(field: "kw")
             opt { catch-bind(field: "bind") }
             block(field: "body")
         }
-        catch-bind(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        catch-bind(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             alt { lparen() {} ident(field: "name") rparen() {} }
             alt { ident(field: "name") }
         }
-        finally-clause(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        finally-clause(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-finally(field: "kw")
             block(field: "body")
         }

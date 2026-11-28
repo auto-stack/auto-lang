@@ -102,6 +102,12 @@ mod plan120_actions_member;
 mod plan1146_store_borrow_push;
 #[path = "cases/plan1151_package_value_params.rs"]
 mod plan1151_package_value_params;
+// PLAN-1154（029 真语料）：AGE 包面模块 fn 体的 try/catch（CST 臂 + 负控）。
+#[path = "cases/plan1154_package_module_try.rs"]
+mod plan1154_package_module_try;
+// PLAN-1154（027/029 真语料）：bool/int 控件属性直读＝标量读（owned clone 误包修复）。
+#[path = "cases/plan1154_bool_attr_scalar_read.rs"]
+mod plan1154_bool_attr_scalar_read;
 // PLAN-120（U06 041）：受检控件内建（widget.editor/1、widget.host/1）的源面准入。
 #[path = "cases/plan120_widget_host.rs"]
 mod plan120_widget_host;

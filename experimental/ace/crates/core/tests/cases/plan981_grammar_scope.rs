@@ -376,6 +376,11 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-120（2026-11-26 具名重基线，合入重算）：同上——`actions` 成员
         //（前值 5554fc45…）与 PLAN-111 软关键字 `tag`（前值 1e44f49f…）合并后
         // 的 age-package profile 字节；其余邻居不变。合并值为 1f6577f1…。
-        "aae5ece127c22ebc1f193e74922069961019b209e03a7562230e42114700b68e"
+        // PLAN-1154（029 真语料，2026-11-28 具名重基线）：模块 fn 体的
+        // `try { … } catch { … }` 对 age-package 开臂（try-stmt / catch-clause /
+        // finally-clause / catch-bind / r-finally；resolve 侧 finally 与 catch
+        // 绑定形仍具名拒）——前值 aae5ece1… → 本值；age-component 与 13 个
+        // 非 AGE 邻居逐字节不变（上表逐行冻结）。
+        "401f6a19f4b128e5991b6e305d5c2c9a14dc5e06ed9fb5bda0502a3b14574d6b"
     );
 }
