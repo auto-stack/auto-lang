@@ -325,7 +325,21 @@ impl ComponentEventSessionProgram {
                 &init_names,
             )
         };
-        let mir = lowered.map_err(|e| format!("lower event program: {e:?}"))?;
+        let mut mir = lowered.map_err(|e| format!("lower event program: {e:?}"))?;
+        // PLAN-1155（W1 012 组件登记入口）：组件事件文档就是 AGE 组件面——
+        // W110 预算裁定给该面（携带 `ac.age.elem-view.v1`）的 64MB 档正是为
+        // 012 Tick 形巨型 handler 的所有权分析准备的；collections 变体
+        // （`lower_checked_collections_age_component`）已按此纪律挂标记，
+        // Auto/owned 腿的事件文档此前漏挂，停在 16MB 冻结基线。补齐与
+        // 既有裁决一致（纯 verify 档标记，不引入新的运行期权威）。
+        if !mir
+            .capabilities
+            .iter()
+            .any(|c| c == ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY)
+        {
+            mir.capabilities
+                .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
+        }
         let globals = mir.globals.clone();
         // 字段 → cell 下标（按名；init 引用全部 cell ⇒ 必在）。
         let mut cell_of_field = Vec::with_capacity(core.cell_names.len());
