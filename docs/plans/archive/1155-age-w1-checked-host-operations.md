@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 6
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -108,6 +108,8 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-08 落地与逐例回填
   - merge，AC-06。依赖 T-07。985 §14 统一沉淀和 W1 签发交 985。
   - [✅ 2026-11-29] 双仓 ff-only 落地（auto-lang 交付提交 63b770ecc＝rebase 后 022c49aaf，patch 等价已证；auto-ui fae71113）；canonical 源核验（m2-autoui.md blob 98f858d7/sha256 cca5ceb4…；m2-stdlib-io.md blob 4c8c0e1f/sha256 5cffc28d…）；主检出 smoke 双绿（auto-ui plan1155 单测 4/4；ace-av-core 编译运行干净）；逐例回填=§9 验证记录汇总表（985 §5 消费）；归档 docs/plans/archive/；W1 签发与 985 §14 统一沉淀按分工归 985。
+
+stage: goal | plan_id: PLAN-1155 | plan_revision: r1 | round: 3 | from: merge | to: merge | status: archived | outcome: pass | worktree: removed（lang-1155 组四树全删，guard clean） | commit: auto-lang 63b770ecc / auto-ui fae71113（归档记账 4388b0bd9） | next: done（985 消费与 D-1155-01 关闭在各自 owner）
 
 stage: merge | plan_id: PLAN-1155:r1 | outcome: pass | prepared: final pass@auto-lang 022c49aaf/auto-ui fae71113，冻结基线 f970f35cd/38a40b7a | landed: auto-lang master=63b770ecc（ff-only）、auto-ui master=fae71113（ff-only）；rebase 旧→新 022c49aaf→63b770ecc，diff 补丁逐字节等价 | canonical_verified: 两规范路径/blob/sha256 见 T-08 行，落在交付提交内 | archived: docs/plans/archive/1155-age-w1-checked-host-operations.md，status=archived，docs 已提交默认分支 | cleaned: wt-guard 两树 clean → worktree/branch 已删；plan-artifacts/plan-1155 全量删除；登记表已刷新（见下） | 部署观察: 本计划只触库与示例宿主源码，无发行/部署工件；auto-ui-runtime 为库，真窗二进制属开发档，不随合并隐式重建（ landing≠deployment）| regress due check: 1155 非 10 倍数、无新具名里程碑 → 批量回归不触发 | next: 985 消费（§14 统一签发）；D-1155-01 由 PLAN-1153 关闭
 
