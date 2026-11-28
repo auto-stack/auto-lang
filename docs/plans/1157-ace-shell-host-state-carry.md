@@ -55,6 +55,7 @@ affects: [ace-migration/m2-host]
 - `run_shell_script` 是无状态入口：每次运行从空程序开始，脚本里声明的变量与函数在运行结束后不存在。PLAN-084 的 V-03 要求同一会话的下一次提交能读到上一次的绑定。
 - 宿主无法按名字取脚本的变量值，没有反射接口。值只能由脚本自己交出来，所以需要一对内建。
 - 已有的机制：`json.stringify(value)` 的参数记 `Dyn`，在调用点对任何实参类型放行并擦除；`shell_query` 的返回就是经 `auto.json.parse.v1` 得到的动态值。脚本层的 `json.*` 名字在这条车道上默认不在作用域里（探针 01：`bind/source.undefined: no local named json in scope`），本计划的两个内建在执行器内部调用这两个符号，脚本只需要 `shell.host/1`。
+- 已观察与待核实：解析器一侧的放行与擦除（`lookup_callee_with_dynamic_args`、`coerce_dynamic`）是读源码所见；`DynCast` 的降级臂目前由 `av.collections/1` 或 `json.value/1` 放行（`hir_adapter.rs` 的 `collections() || json_values()`），`shell.host/1` 车道能否走这条臂还没有实测，是 T-01 的第一个核实项。若走不通，退回按值的类型建五个保存重载（那时宿主生成的保存尾巴遇到放行范围之外的类型会编译失败，由嵌入宿主兜底）。
 - 取回成动态值的标量不好用（探针 08～13，经 `shell_query` 交回 JSON 后观察）：`rows[0] + 1` 对数字元素可以（得 2）；`rows[0] + ""` 是运行期陷阱 `run/av.trap/DynTypeMismatch`；`rows[0].to_str()` 与 `rows.len()` 是 `bind/source.undefined`（`Dyn` 上没有这个方法）；`print(rows[0])` 是 `bind/source.console-argument`。所以标量必须按类型读取，不能只交回动态值。
 - 字面量 `7.5` 是 `F32`（探针 14：`exit` 对 `(f32)` 没有重载），`5` 是 `I32`。
 - 记录列表没有现成办法转成文本交给宿主：`export` 只有文本重载，f-string 对动态值是运行期陷阱，而且 `export` 会写进程环境变量。
