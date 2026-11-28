@@ -110,6 +110,13 @@ pub struct ComponentEventSessionProgram {
     init_def_id: String,
     seed_def_id: String,
     text_def_ids: Vec<String>,
+    /// PLAN-131 T-20：字段 → 是否列表字段（与 `fields` 同序）。列表字段有
+    /// cell 但不是可观测状态，seed 也不带它的形参。
+    list_fields: Vec<bool>,
+    /// PLAN-131 T-20：载荷不可绑定而缺席的 handler（消息名, 具名原因）。
+    pub absent_handlers: Vec<(String, String)>,
+    /// PLAN-131 T-20：程序编译所用的源 profile（消费者按它区分降落入口）。
+    pub hir_profile: ace_core::source::SourceProfile,
     /// 文本叶求值函数是否可用（states-only 边界内为 false，原因留痕）。
     pub texts_available: bool,
     pub texts_unavailable_reason: Option<String>,
@@ -140,6 +147,7 @@ fn value_matches_spelling(v: &ComponentFieldValue, spelling: &str) -> bool {
         (ComponentFieldValue::Bool(_), "bool") => true,
         (ComponentFieldValue::Str(_), "str" | "Str") => true,
         (ComponentFieldValue::F32(_), "f32" | "float") => true,
+        (ComponentFieldValue::F64(_), "f64" | "double") => true,
         _ => false,
     }
 }
@@ -149,6 +157,7 @@ pub(crate) fn field_value_to_arg(v: &ComponentFieldValue) -> EntryArg<'static> {
         ComponentFieldValue::Int(i) => EntryArg::Value(Value::I32(*i)),
         ComponentFieldValue::Bool(b) => EntryArg::Value(Value::Bool(*b)),
         ComponentFieldValue::F32(f) => EntryArg::Value(Value::F32(*f)),
+        ComponentFieldValue::F64(f) => EntryArg::Value(Value::F64(*f)),
         // owned str 不是合法入口实参：按文本车道（借用 StrView，本执行 arena）。
         ComponentFieldValue::Str(s) => {
             EntryArg::Text(std::borrow::Cow::Owned(s.as_bytes().to_vec()))
@@ -161,6 +170,7 @@ fn cell_value_to_field(v: &Value) -> Result<ComponentFieldValue, String> {
         Value::I32(i) => ComponentFieldValue::Int(*i),
         Value::Bool(b) => ComponentFieldValue::Bool(*b),
         Value::F32(f) => ComponentFieldValue::F32(*f),
+        Value::F64(f) => ComponentFieldValue::F64(*f),
         Value::Str(h) => ComponentFieldValue::Str(
             String::from_utf8(h.bytes().to_vec())
                 .map_err(|e| format!("cell text not UTF-8: {e}"))?,
@@ -284,6 +294,9 @@ impl ComponentEventSessionProgram {
             init_def_id: core.init_def_id.clone(),
             seed_def_id: core.seed_def_id.clone(),
             text_def_ids: core.text_def_ids.clone(),
+            list_fields: core.list_fields.clone(),
+            absent_handlers: core.absent_handlers.clone(),
+            hir_profile: core.hir_profile,
             texts_available: texts_unavailable_reason.is_none() && !core.text_def_ids.is_empty(),
             texts_unavailable_reason,
             compile_count,
@@ -293,13 +306,26 @@ impl ComponentEventSessionProgram {
     }
 
     fn lower_and_admit(core: &CoreEventProgram) -> Result<Built, String> {
-        let mir = ace_lowering::lower_checked_owned_with_init(
-            &core.checked,
-            &core.init_def_id,
-            0,
-            &[core.init_def_id.clone()],
-        )
-        .map_err(|e| format!("lower event program: {e:?}"))?;
+        // PLAN-131 T-20：Auto profile（声明了带 List 字段的记录）的已检模块
+        // 走 closures-superset 家族降落；其余保持 owned 面（text-record /
+        // collections）。与包面 `modules/packages.rs` 的选入口同一规则。
+        let init_names = [core.init_def_id.clone()];
+        let lowered = if core.hir_profile == ace_core::source::SourceProfile::Auto {
+            ace_lowering::lower_checked_auto_language_with_init(
+                &core.checked,
+                &core.init_def_id,
+                0,
+                &init_names,
+            )
+        } else {
+            ace_lowering::lower_checked_owned_with_init(
+                &core.checked,
+                &core.init_def_id,
+                0,
+                &init_names,
+            )
+        };
+        let mir = lowered.map_err(|e| format!("lower event program: {e:?}"))?;
         let globals = mir.globals.clone();
         // 字段 → cell 下标（按名；init 引用全部 cell ⇒ 必在）。
         let mut cell_of_field = Vec::with_capacity(core.cell_names.len());
@@ -409,6 +435,15 @@ impl ComponentEventSessionProgram {
             handlers: self.handlers.clone(),
             cell_of_field: self.cell_of_field.clone(),
             text_def_ids: self.text_def_ids.clone(),
+            list_fields: self.list_fields.clone(),
+            list_cells: self
+                .list_fields
+                .iter()
+                .zip(&self.cell_of_field)
+                .filter(|(is_list, _)| **is_list)
+                .map(|(_, cell)| *cell)
+                .collect(),
+            absent_handlers: self.absent_handlers.clone(),
             texts_available: self.texts_available,
             watermark: None,
             last_states: Vec::new(),
@@ -440,6 +475,10 @@ impl ComponentEventSessionProgram {
             let cells = snap.global_cells();
             let mut args: Vec<EntryArg<'static>> = Vec::with_capacity(self.fields.len());
             for (i, (name, _)) in self.fields.iter().enumerate() {
+                // PLAN-131 T-20：列表字段不是 seed 形参（不能作入口实参）。
+                if self.list_fields[i] {
+                    continue;
+                }
                 match initials.iter().find(|(n, _)| n == name) {
                     Some((_, v)) => args.push(field_value_to_arg(v)),
                     None => {
@@ -597,6 +636,11 @@ pub struct ComponentEventSession {
     handlers: Vec<HandlerEntry>,
     cell_of_field: Vec<usize>,
     text_def_ids: Vec<String>,
+    list_fields: Vec<bool>,
+    /// PLAN-131 T-20（复审 B2）：列表字段的 cell 下标——派发时逐个换成隔离缓冲，
+    /// 让"失败 ⇒ 旧态保留"对列表也成立（见 [`Self::entry`]）。
+    list_cells: Vec<usize>,
+    absent_handlers: Vec<(String, String)>,
     texts_available: bool,
     /// 最近一次成功事件的序号水位（≤ 水位 = 重投，不重复执行）。
     watermark: Option<u64>,
@@ -654,17 +698,58 @@ impl ComponentEventSession {
     fn entry(&self, def_id: &str, args: &[EntryArg<'static>]) -> EntryResult {
         let snap = self.snap.as_ref().expect("session is live");
         let limits = self.limits();
-        match ace_av_core::execute_program_http_resumable_with_widget_host(
-            snap,
-            def_id,
-            &limits,
-            &ace_av_core::CancelFlag::new(false),
-            args,
-            self.http.clone(),
-            self.widget_host.clone(),
-            None,
-            self.slice_steps,
-        ) {
+        // PLAN-131 T-20（复审 B2）：列表 cell 的事务性。`global_cells()` 的备份对列表
+        // 只是句柄克隆（共享同一缓冲），`push`/`remove` 立刻改到 cell 上，调用方的
+        // "失败后恢复备份"回不去旧态。这里在执行前把每个列表 cell 换成**隔离的缓冲
+        // 副本**，整个执行放进全局事务：执行失败（trap/预算/基础设施）连缓冲一起
+        // 回到执行前；成功、挂起或分片让出（帧保留、稍后续跑）则保留副本。
+        fn forked(
+            snap: &ProgramSnapshot,
+            rest: &[usize],
+            execute: &mut dyn FnMut() -> HttpEntryOutcome,
+            failed: &std::cell::RefCell<Option<HttpEntryOutcome>>,
+        ) -> Result<HttpEntryOutcome, String> {
+            match rest.split_first() {
+                None => match execute() {
+                    // 成功、挂起或分片让出：事务提交，隔离缓冲保留。
+                    ok @ (HttpEntryOutcome::Completed(ExecOutcome::Success { .. }, _)
+                    | HttpEntryOutcome::Suspended(_)
+                    | HttpEntryOutcome::Sliced(_)) => Ok(ok),
+                    // 失败：把结果存下并让事务回滚，随后原样交还调用方。
+                    failed_outcome => {
+                        *failed.borrow_mut() = Some(failed_outcome);
+                        Err(String::new())
+                    }
+                },
+                Some((index, tail)) => snap.with_forked_global_list(
+                    *index,
+                    || "not a live list".to_string(),
+                    || forked(snap, tail, execute, failed),
+                ),
+            }
+        }
+        let mut execute = || {
+            ace_av_core::execute_program_http_resumable_with_widget_host(
+                snap,
+                def_id,
+                &limits,
+                &ace_av_core::CancelFlag::new(false),
+                args,
+                self.http.clone(),
+                self.widget_host.clone(),
+                None,
+                self.slice_steps,
+            )
+        };
+        let failed = std::cell::RefCell::new(None);
+        let outcome = match forked(snap, &self.list_cells, &mut { execute }, &failed) {
+            Ok(outcome) => outcome,
+            // 执行失败（已回滚）：原样交还。
+            Err(_) if failed.borrow().is_some() => failed.into_inner().expect("set"),
+            // 有列表 cell 不是活列表：事务没能建立，照常执行（不具事务性）。
+            Err(_) => execute(),
+        };
+        match outcome {
             HttpEntryOutcome::Completed(out, trace) => EntryResult::Done(out, trace),
             HttpEntryOutcome::Suspended(susp) => EntryResult::Suspended(susp),
             HttpEntryOutcome::Sliced(susp) => EntryResult::Sliced(susp),
@@ -747,12 +832,25 @@ impl ComponentEventSession {
         let def_id = susp.def_id.clone();
         let snap = snap_ref.clone();
         // 续跑前取未赋值字段的当前值（并发提交胜出源；单线程内此后无交错）。
+        // PLAN-131 T-20：`states` 不含列表行，按字段名取（下标不再对齐）；
+        // 列表字段不可重播种，不进保留集。
+        // PLAN-131 T-20：`states` 不含列表行，按字段名取（下标不再对齐）；列表字段
+        // 不可重播种，不进保留集。
         let preserved: Vec<(usize, ComponentFieldValue)> = match self.read_states() {
             Ok(states) => self
                 .suspended_preserve
                 .iter()
-                .map(|i| (*i, states[*i].1.clone()))
+                .filter(|i| !self.list_fields[**i])
+                .map(|i| {
+                    let name = &self.fields[*i].0;
+                    states
+                        .iter()
+                        .find(|(n, _)| n == name)
+                        .map(|(_, v)| (*i, v.clone()))
+                        .expect("preserved fields are observable")
+                })
                 .collect(),
+            // 与 T-20 之前同一语义：续跑前读不到状态，挂起态随取随弃。
             Err(e) => return Some(Err(e)),
         };
         // PLAN-1134（T-02）：同字段并发写检测——已赋值字段在挂起期的值若变了，
@@ -997,6 +1095,10 @@ impl ComponentEventSession {
         let cells = snap.global_cells();
         let mut args: Vec<EntryArg<'static>> = Vec::with_capacity(self.fields.len());
         for (i, (_, _)) in self.fields.iter().enumerate() {
+            // PLAN-131 T-20：列表字段不是 seed 形参。
+            if self.list_fields[i] {
+                continue;
+            }
             let value = match preserved.iter().find(|(fi, _)| *fi == i) {
                 Some((_, v)) => v.clone(),
                 None => cell_value_to_field(&cells[self.cell_of_field[i]])?,
@@ -1025,6 +1127,10 @@ impl ComponentEventSession {
         }
         let Some(h) = self.handlers.iter().find(|h| h.msg == msg) else {
             self.audit.rejected += 1;
+            // PLAN-131 T-20：声明了但载荷不可绑定的 handler 具名缺席。
+            if let Some((_, reason)) = self.absent_handlers.iter().find(|(m, _)| m == msg) {
+                return Err(format!("source.age.component-unsupported: {reason}"));
+            }
             return Err(format!(
                 "source.age.component-event: no `on {msg}` handler is declared; a directed event must name a declared handler"
             ));
@@ -1125,6 +1231,10 @@ impl ComponentEventSession {
         let cells = snap.global_cells();
         let mut out = Vec::with_capacity(self.fields.len());
         for (i, (name, _)) in self.fields.iter().enumerate() {
+            // PLAN-131 T-20：列表字段有 cell 但不进可观测状态（值域只收标量）。
+            if self.list_fields[i] {
+                continue;
+            }
             out.push((
                 name.clone(),
                 cell_value_to_field(&cells[self.cell_of_field[i]])?,

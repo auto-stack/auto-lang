@@ -23237,6 +23237,40 @@ impl<'a, 's> FnResolver<'a, 's> {
                             r = self.coll.age_widget_numeric_cast(r, VT::F32);
                         }
                     }
+                    // PLAN-131 T-22（用户目标：原版 003 零改动跑通双向编辑）：AGE widget
+                    // 面上，f64 运算另一侧的**不带后缀浮点字面量**按 f64 定型——按原文
+                    // 重新解析，不经 f32 中转。只对字面量生效：f32 值与 f64 运算仍是
+                    // 下方的具名宽度拒绝。
+                    // 作用域门＝字面量原文已由事件车道编译入口登记（别的入口没有登记）。
+                    if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Eq | BinOp::Ne)
+                    {
+                        let retype = |other: VT, e: &ResolvedExpr| -> Option<ResolvedExpr> {
+                            if other != VT::F64 {
+                                return None;
+                            }
+                            // 幅值取自原文；**符号取自折叠后的位模式**——带负号的字面量
+                            // （`-9.0`）折叠成 TypedLit 后 span 落在内层字面量上，只按原文
+                            // 解析会丢掉负号。
+                            let RExprKind::TypedLit { vt: VT::F32, bits } = e.kind else {
+                                return None;
+                            };
+                            // 原文由事件车道编译入口按 span 登记（见
+                            // `age_component::f64_literal_text`），这里只认登记过的不带
+                            // 后缀十进制浮点字面量。
+                            let value = crate::source::age_component::f64_literal_text(e.span)?;
+                            let value = crate::source::age_component::with_literal_sign(value, bits);
+                            Some(ResolvedExpr {
+                                span: e.span,
+                                vt: VT::F64,
+                                kind: RExprKind::TypedLit { vt: VT::F64, bits: value.to_bits() },
+                            })
+                        };
+                        if let Some(typed) = retype(r.vt, &l) {
+                            l = typed;
+                        } else if let Some(typed) = retype(l.vt, &r) {
+                            r = typed;
+                        }
+                    }
                     // PLAN-961: the typed numeric surface — same-type
                     // operands (no implicit promotion), comparisons → bool,
                     // bit ops int-only; the result carries the operand type.
@@ -24871,9 +24905,41 @@ impl<'a, 's> FnResolver<'a, 's> {
                             value
                         }));
                     }
+                    // PLAN-1149（用户裁定 Q2=A）：受检 AGE 包面的 `Dyn` 部件按**装箱内的
+                    // 实际类型**格式化（`TextDisplay`，与同类型具体值的显示同一规则）。
+                    // 格式化只发生在这个插值入口；`DynTake` 式的强制类型提取不在此处。
+                    (_, VT::Dyn) if self.coll.age_package => {
+                        let operand = a.value.clone();
+                        let display = ResolvedExpr {
+                            span: operand.span,
+                            vt: VT::StrOwned,
+                            kind: RExprKind::TextDisplay {
+                                operand: Box::new(operand),
+                            },
+                        };
+                        parts.push(FStrPart::Expr(display));
+                    }
                     (_, VT::Dyn) if self.profile.is_auto_language() => {
                         let text = Self::coerce_dynamic(a.value.clone(), VT::StrOwned);
                         parts.push(FStrPart::Text(text));
+                    }
+                    // PLAN-131：bool 也按文本显示（`true`/`false`）。AGE 组件面的叶子
+                    // 表达式走 text-record 解析 profile，所以按前端置位的 `elem_view` /
+                    // `age_package` 标记判定，而不是按解析 profile 名。
+                    (_, VT::Bool)
+                        if self.coll.elem_view_admission
+                            || self.coll.age_package
+                            || self.profile.is_auto_language() =>
+                    {
+                        let operand = a.value.clone();
+                        let display = ResolvedExpr {
+                            span: operand.span,
+                            vt: VT::StrOwned,
+                            kind: RExprKind::TextDisplay {
+                                operand: Box::new(operand),
+                            },
+                        };
+                        parts.push(FStrPart::Expr(display));
                     }
                     (_, ty) if ty == VT::I32 || (display_float && ty == VT::F32) => {
                         let operand = a.value.clone();

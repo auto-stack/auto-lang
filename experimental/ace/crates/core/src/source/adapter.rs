@@ -6289,6 +6289,25 @@ impl<'p> Emitter<'p> {
             spans.types.push(program_span);
             nl!(12);
         }
+        // PLAN-131 T-18：`double`/`f64` 状态字段需要 `t_f64` 行；只在程序真的
+        // 用到 f64 时补，无 f64 的程序逐字节不变（同 uses_f32 的纪律）。
+        let uses_f64 = self
+            .plans
+            .iter()
+            .any(|p| p.exprs.iter().any(|e| e.vt == VT::F64))
+            || self.program.fns.iter().any(|f| {
+                f.result == VT::F64
+                    || f.params.iter().any(|v| *v == VT::F64)
+                    || f.locals.iter().any(|l| l.vt == VT::F64)
+            });
+        if uses_f64
+            && !self.profile.is_numeric()
+            && self.profile != SourceProfile::AgePackage
+        {
+            frag!("type t_f64 f64 {}", program_span);
+            spans.types.push(program_span);
+            nl!(12);
+        }
         if self.profile.is_text() {
             frag!("type t_str str {}", program_span);
             spans.types.push(program_span);

@@ -5385,12 +5385,16 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1142-01 — Gen1 原生构建预算（5 s）不足以产出大 ABC 的 COFF（OPEN，2026-11-26 PLAN-1142 work 登记）
 
+- **2026-11-28 复测补充（`3c0186cb6`）**：原先记为「规模墙」的 dense-1x 编译超限，实际主因是 `4aa6e8ab7` 引入的二次方名字扫描（`enum_value` 对每个已解析为局部/字段的 postfix 表达式都按名字扫全源），已修（见 D-1142-04 同日记录）：dense-1x 编译回到 **13 s**（ABC 1,020,070 B 不变）。本项本身仍在：冻结的 5 s 下桥仍在 4.9997 s 处 `bridge.deadline`；把 `BUILD_BUDGET` 临时放宽到 60 s（仅测量、未提交）后整条链在 worker 预算 17 s 内产出真实 PE（exit 16996，链总 19–20 s），即桥阶段需要约 5–7 s。`BUILD_BUDGET` 是冻结的生产上限（`link_driver.rs` 注明测试只能缩短），放宽、按 ABC 规模线性推导或加速单单元大程序的桥 lowering，三项取舍待用户裁定。
+
 - **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
 - **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
 - **owner**：`ace-aac-bridge` / 1051 机器后端服务维护方（与 PLAN-1143 三代认证共用该预算）。
 - **关闭条件**：按 ABC 体量派生或分档的构建预算落地，且同一 ABC 产出对象包、链成 PE、退出码与独立 AV 一致；届时在 1142 §9 与本条同时记录实测数值。
 
 ## D-1142-02 — 自举前端对 119 KB / 17,005 行单源在准入即拒（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **2026-11-28 复测补充**：定位到具体上限——自举解析器虚拟机的表容量（`aac/syntax/syntax_parse.at`：帧栈与提示 50,000、值/操作数/操作符栈 60,000 个扁平元素，底层是 A2X 冻结的 65,536 元素上限），119 KB 单文件超过这些上限，`parse_semantic_source` 以 `-2/-3` 拒绝，表现为 `resource.source`。全树 S 能过是因为每个模块都在上限内。解除途径是把这些解析器表改成分页存储（同 1054 T-10 对 src/token/行存储的做法）或调整冻结合同，属于解析器虚拟机的专项工作，待用户裁定是否纳入 1142。
 
 - **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
 - **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
@@ -5578,6 +5582,41 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：`legacy.04_control_flow.004_if_with_bool` 及任何文本值脚本/程序在 Gen1 车道上不可能 PASS。
 - **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
 - **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
+
+## D-1142-10 — 单载荷枚举 `is` 的臂体与边界残余（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：`ac6a1e5f7` 起单载荷枚举值（`E.A(v)` 构造、`is` 分支、guard）在 AAC 基线车道端到端可编译执行（矩阵 84→89 PASS），但以下形态仍被编译侧具名拒绝，在 CL 矩阵记 `FAIL` 或 `named_gap`，不产生 `adapter_error`：
+  (1) 臂体是赋值等非效果语句（`is r { E.A(v) -> { s = v * 3 }; E.B -> { s = 9 } }`）→ `hir.shape`；语句形臂体只接受 return 与效果，与 option/result 匹配的 `arm_block` 同一限制。
+  (2) 纯 unit 枚举（无任何载荷臂，如 `enum Color { Red Green Blue }`）的多臂**块体** `is` → `hir.shape`，该形态不进入枚举记录，仍停在标量匹配路径。
+  (3) f32 载荷臂 → `mir.type`（`av.parity.1083.float-payload`，已从 `hir.unsupported` 前进）。
+  (4) guard 之后出现块体臂、或 guard 多于 3 个 → `hir.unsupported`（guard 失败路径需把其后链重新降低一份，副本只能重发单语句体）。
+  (5) 单臂覆盖整个枚举、且 owner 结果既非 unit 也非 i32 → `hir.unsupported`（不可达 return 只能合成这两类值）。
+- **与实现的关系**：均为 HIR `verify` 的结构约束下的显式拒绝（块单前驱、表达式只认领一次、局部只初始化一次、根块流恰为 return），不是静默错译；被拒绝时无 PE 产出。
+- **影响**：语料中带载荷枚举的基本分支与 guard 已 PASS；上述组合形态的 required 行继续计入 AC-02 的具名缺口。
+- **owner**：PLAN-1142 T-05（后续批次）/ 1143（三代认证的语料收据）。
+- **关闭条件**：(1)(2) 各有真实 PE 正反例且矩阵对应行 PASS 或成为编译侧具名拒绝（预期诊断行）；(3) `float-payload` PASS；(4)(5) 放宽或保留为规范明文边界并记入 `aac-complete-semantics.md`；全程 PASS 零回归、0 adapter_error。
+
+## D-1142-11 — 方法内隐式 self 字段写 `.f = v`：HIR 可降、原生 lowering 拒（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：`type Counter { value int; fn inc() int { .value = .value + 1; return .value } }` 这类方法体语句（`self-place-assign-stmt`）在 Gen1 编译侧为 `hir.unsupported`。语料行：`legacy.99_idiom2.m01_field_rw`、`av.parity.1086.method-write`。
+- **已实测**：2026-11-28 一版 HIR 降低（隐式 self 局部 `count*15+owner`、首字段取语句自身 `field`、后续 `place-step` 走既有两步路径编码）已通过 HIR `verify`（真实 PE 探针 `m1`/`m2` 走到桥），但原生 lowering 在桥处失败：`mn.backend.lowering`「`d15`: slot 0 is not an aggregate (slot type 1)」。该版**未提交**（会把这个干净的编译侧拒绝变成桥失败，可能计 `adapter_error`）。
+- **未定因**：AAC MIR 的槽表为二进制线格式，现有控制口（`mir-raw` 出二进制、`mir-defref` 等是扰动用负控）读不到方法函数的参数槽与类型；需要先确认隐式 self 在 MIR 函数签名中的槽位与车道，以及原生侧 record 参数槽（`SlotRep::Agg`）的分类依据。
+- **关联**：显式 record 形参上的字段写先被绑定层以 `bind.immutable` 拒绝（形参不可变），所以本项只影响隐式 self。
+- **owner**：PLAN-1142 T-05（后续批次）。
+- **关闭条件**：定位并修正 self 写的原生 lowering（或明确为规范边界：方法写隐式 self 字段需 `mut` 方法，并在编译侧给出具名诊断），`m01_field_rw`、`method-write` 两行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+
+## D-1142-12 — 脚本顶层文本绑定是非标量 module cell：原生 cell 层只收 int/bool（OPEN，2026-11-28 PLAN-1142 work）
+
+- **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
+- **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
+  1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
+  2. 第一墙：`lower_expressions` 只给 core value 通道的行登记表达式，视图通道的字面量及其包装行拿不到表达式（`value < 0`）。放行后第二墙：
+  3. 第二墙：`lower_global_initializers` 只接受 `integer_type()` / `boolean_type()` 通道的 cell（`hir.unsupported`）。放开 `text_view_type()` 后 HIR 通过 `verify`，到桥处失败：
+  4. 第三墙（原生）：`gen1-worker` 的 `admit_cells` 只认 cell transcript 的 `bool` / `int` 两种 lane，其它 lane 以 `gen1.abc`「cell has unsupported lane」拒绝；av-core `mir_verify` 对 `GlobalGet` 校验「global read into a slot of another type」（`global.type`）。即 module cell 的原生实现没有文本（`Str` / `StrView`）与 list 存储。
+- **与实现的关系**：编译侧 HIR 两处放行只是前置条件，真正缺口在原生 cell 层（`aac-bridge` 的 `globals` / `initializers`、collections 运行时的 cell 存储、av-core 的 cell 类型等价）。保持现状时这些行是干净的编译侧 `hir.unsupported`；若只合入编译侧放行，会变成桥失败（可能计 `adapter_error`），因此未合入。回退版的 diff 留在 `plan-artifacts/plan-1142/logs/wip-script-text-cells-reverted.diff`（计划材料，merge 时删除）。
+- **影响**：约 10 行 required 语料；同时是 `D-1142-06`（脚本顶层 `let`/`var` 第三层）在非标量通道上的延伸。
+- **owner**：PLAN-1142 T-04（非标量全局初始化）/ 1143。
+- **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），上述语料行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
 
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 

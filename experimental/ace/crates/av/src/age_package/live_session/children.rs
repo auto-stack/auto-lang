@@ -598,6 +598,7 @@ impl ChildrenProgram {
             ComponentFieldValue::Int(value) => Value::I32(value),
             ComponentFieldValue::Bool(value) => Value::Bool(value),
             ComponentFieldValue::F32(value) => Value::F32(value),
+            ComponentFieldValue::F64(value) => Value::F64(value),
             ComponentFieldValue::Str(text) => Value::Str(StrArena::new().alloc(text.as_bytes())),
         };
         session

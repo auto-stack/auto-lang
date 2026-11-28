@@ -213,6 +213,9 @@ export declare function a2x_str_ne(l: A2xText, r: A2xText): boolean;
 /** Owned `Str` of the decimal representation of a checked i32. */
 export declare function a2x_str_display_i32(v: number): A2xOwnedStr;
 export declare function a2x_str_display_f32(v: number): A2xOwnedStr;
+export declare function a2x_str_display_bool(v: boolean): A2xOwnedStr;
+/** PLAN-1149: display a plain dynamic value (number, bool or text) on a package face. */
+export declare function a2x_dyn_display_plain(v: unknown): A2xOwnedStr;
 
 // --- collections -----------------------------------------------------------
 

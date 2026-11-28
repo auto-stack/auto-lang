@@ -3045,6 +3045,8 @@ pub enum InitialValue {
     /// PLAN-981（`D-981-F32-CONSUMER-WINDOW`）：f32 字段的 props/种子初值
     ///（承载精度就是 f32 本身；`1.25` 这类二进制可精确表示的值原样进入）。
     Float(f32),
+    /// PLAN-131 T-18：`double`/`f64` 字段的种子初值，承载精度就是 f64。
+    Double(f64),
 }
 
 /// 组件驱动的观察结果（编码值）。
@@ -3775,6 +3777,16 @@ pub(crate) fn payload_type(spelling: &str) -> Option<TypeWord> {
         "str" | "Str" => Some(TypeWord::StrOwned),
         "float" | "f32" => Some(TypeWord::Float),
         _ => None,
+    }
+}
+
+/// PLAN-131 T-22：字段载荷类型——在 [`payload_type`] 之上，`double`/`f64` 字段
+/// 也可作载荷。**只用于入口 lambda 的隐藏 handler**（用户追认的范围是 003 所需
+/// 的组件输入事件）；一般 handler 的 `double` 载荷仍是不可绑定的具名缺席。
+pub(crate) fn field_payload_type(spelling: &str) -> Option<TypeWord> {
+    match spelling {
+        "double" | "f64" => Some(TypeWord::Double),
+        _ => payload_type(spelling),
     }
 }
 
@@ -5476,6 +5488,46 @@ pub(crate) fn rename_expr_with_params(
     fields: &[ComponentField],
     param_locals: &[(String, String, Span)],
 ) -> Result<Expr, Vec<Diagnostic>> {
+    // PLAN-131 T-21：`math.<f>(args)`——AGE 数学库的受检宿主名（见
+    // [`age_math_callee`]）。库外名字具名拒，不落到 `no local named math`。
+    if let ExprKind::MethodCall { recv, name, args, .. } = &expr.kind {
+        if matches!(&recv.kind, ExprKind::Var(id) if id.name == "math") {
+            let Some(callee) = age_math_callee(&name.name) else {
+                let registered: Vec<&str> = age_math_graft().1.iter().map(String::as_str).collect();
+                let mut listed = registered
+                    .iter()
+                    .map(|n| format!("`math.{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Err(vec![text_diag(
+                    "source.import.unresolved",
+                    format!(
+                        "`math.{}` is not a registered host name on the checked math catalog \
+                         (registered: {listed})",
+                        name.name
+                    ),
+                    expr.span,
+                )]);
+            };
+            let renamed = args
+                .iter()
+                .map(|arg| match arg {
+                    crate::source::ast::Arg::Pos(value) => {
+                        rename_expr_with_params(value, binding, fields, param_locals)
+                            .map(crate::source::ast::Arg::Pos)
+                    }
+                    other => Ok(other.clone()),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(Expr {
+                span: expr.span,
+                kind: ExprKind::Call {
+                    callee: Ident { name: callee, span: name.span },
+                    args: renamed,
+                },
+            });
+        }
+    }
     Ok(match &expr.kind {
         ExprKind::IntLit(_)
         | ExprKind::BoolLit(_)
@@ -6410,6 +6462,9 @@ fn validate_initials(
                 // PLAN-981（D-981-F32-CONSUMER-WINDOW）：f32 字段的种子只接受
                 // Float（`Int` 不隐式转 f32——与语言面"混宽不提升"同一纪律）。
                 (InitialValue::Float(_), Some(TypeWord::Float)) => true,
+                // PLAN-131 T-18：f64 种子只进 `double`/`f64` 字段；f32 与 f64
+                // 互不隐式转换（混宽照旧是具名宽不符）。
+                (InitialValue::Double(_), Some(TypeWord::Double)) => true,
                 _ => false,
             };
             if !ty_ok {
@@ -6446,6 +6501,11 @@ fn initial_literal(v: &InitialValue, span: Span) -> Expr {
         InitialValue::Float(f) => ExprKind::TypedLit {
             ty: TypeWord::Float,
             bits: f.to_bits() as u64,
+        },
+        // PLAN-131 T-18：f64 种子同样按位进字面量。
+        InitialValue::Double(f) => ExprKind::TypedLit {
+            ty: TypeWord::Double,
+            bits: f.to_bits(),
         },
     };
     Expr { span, kind }
@@ -6580,6 +6640,10 @@ pub fn field_type(f: &ComponentField) -> Option<TypeWord> {
         // 组件面 `f32` 是普通 ident、包面是关键字 token——两条投影路径都归到
         // 同一 `Float`（f32）宽度，**不做**隐式提升/`float`→f64 分化。
         "f32" | "float" => Some(TypeWord::Float),
+        // PLAN-131 T-18（用户裁定）：`double`/`f64` 状态字段。f64 与 f32 同属
+        // 浮点族但不做隐式降级：状态函数按 F64 返回，窄读回走
+        // `ComponentFieldValue::F64`（按位比较，-0.0 可判别）。
+        "f64" | "double" => Some(TypeWord::Double),
         _ => None,
     }
 }
@@ -6663,6 +6727,14 @@ pub struct ComponentEventProgram {
     pub cell_names: Vec<String>,
     /// 文本叶数（描述面；求值函数是否发射由 `emit_texts` 决定）。
     pub text_leaf_count: usize,
+    /// PLAN-131 T-20：字段 → 是否列表字段（与 `fields`/`cell_names` 同序）。
+    /// 列表字段有 cell 但不是可观测状态，seed 也不带它的形参。
+    pub list_fields: Vec<bool>,
+    /// PLAN-131 T-20：载荷不可绑定而缺席的 handler（消息名, 具名原因）。
+    pub absent_handlers: Vec<(String, String)>,
+    /// PLAN-131 T-20：本程序编译所用的源 profile（ lowering 按它选降落入口：
+    /// Auto profile 的已检模块属 closures-superset 家族域，owned 面不收）。
+    pub hir_profile: SourceProfile,
 }
 
 /// PLAN-1106 T-02：单事件入口的描述面。
@@ -6980,12 +7052,607 @@ fn cell_get_expr(field: &str, span: Span) -> Expr {
     }
 }
 
+/// PLAN-131 T-22：视图事件位上的**内联 lambda**（`oninput: () => { .f = … }`）在
+/// 事件车道上的消息名前缀。序号 = 视图遍历序（主视图，然后命名视图按声明序）。
+pub const VIEW_LAMBDA_MSG_PREFIX: &str = "__age_view_lambda_";
+
+pub fn view_lambda_message(index: usize) -> String {
+    format!("{VIEW_LAMBDA_MSG_PREFIX}{index}")
+}
+
+/// PLAN-131 T-22：内联 lambda 所在 entry 的 span 与它所在的输入框绑定的字段名
+/// （`input (value: .f) { oninput: () => {…} }`；没有绑定字段为 `None`），按
+/// [`view_lambda_message`] 的序。只收事件位上、语句面完整（非 `foreign`）的
+/// lambda。宿主据此把输入框的键入路由到对应的隐藏 handler。
+pub fn view_lambda_entries(node: &ComponentNode) -> Vec<(Span, Option<String>)> {
+    fn bound_field(items: &[ComponentViewItem]) -> Option<String> {
+        items.iter().find_map(|item| match item {
+            ComponentViewItem::Entry(en) if !en.is_event && en.key == "value" => {
+                let ComponentEntryValue::Expr(expr) = &en.value else {
+                    return None;
+                };
+                let ExprKind::Field { base, name } = &expr.kind else {
+                    return None;
+                };
+                matches!(&base.kind, ExprKind::Var(v) if v.name == "self").then(|| name.name.clone())
+            }
+            _ => None,
+        })
+    }
+    fn walk(items: &[ComponentViewItem], field: Option<&str>, out: &mut Vec<(Span, Option<String>)>) {
+        for item in items {
+            match item {
+                ComponentViewItem::Text(_) => {}
+                ComponentViewItem::Element(e) => {
+                    let field = bound_field(&e.items);
+                    // 顺序与宿主（auto-ui `project_view_shape`）一致：本元素的直接
+                    // lambda 先于嵌套元素里的。
+                    for sub in &e.items {
+                        if let ComponentViewItem::Entry(en) = sub {
+                            if en.is_event {
+                                if let ComponentEntryValue::Lambda { foreign: false, .. } = &en.value {
+                                    out.push((en.span, field.clone()));
+                                }
+                            }
+                        }
+                    }
+                    for sub in &e.items {
+                        if !matches!(sub, ComponentViewItem::Entry(_)) {
+                            walk(std::slice::from_ref(sub), field.as_deref(), out);
+                        }
+                    }
+                }
+                ComponentViewItem::For(f) => walk(&f.items, field, out),
+                ComponentViewItem::Cond(c) => {
+                    walk(&c.then_items, field, out);
+                    walk(&c.else_items, field, out);
+                }
+                ComponentViewItem::Entry(en) => {
+                    if en.is_event {
+                        if let ComponentEntryValue::Lambda { foreign: false, .. } = &en.value {
+                            out.push((en.span, field.map(str::to_string)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&node.view.tree, None, &mut out);
+    for (_, items) in &node.view.named_trees {
+        walk(items, None, &mut out);
+    }
+    out
+}
+
+fn lambda_assigns(stmts: &[ComponentStmt], out: &mut Vec<ComponentAssign>) {
+    for st in stmts {
+        match st {
+            ComponentStmt::Assign(a) => out.push(a.clone()),
+            ComponentStmt::If { then, els, .. } => {
+                lambda_assigns(then, out);
+                if let Some(els) = els {
+                    lambda_assigns(els, out);
+                }
+            }
+            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => lambda_assigns(body, out),
+            ComponentStmt::Try { body, catch, .. } => {
+                lambda_assigns(body, out);
+                lambda_assigns(catch, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+thread_local! {
+    /// PLAN-131 T-22：事件车道编译期间，源里不带后缀的十进制浮点字面量
+    /// （span → 按原文解析的 f64）。只在 [`with_f64_literal_texts`] 的作用域内有效。
+    static F64_LITERAL_TEXTS: std::cell::RefCell<Vec<(usize, usize, f64)>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+/// PLAN-131 T-22：登记 `src` 里的不带后缀浮点字面量并在作用域内跑 `f`，退出时清空。
+pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
+    let mut table: Vec<(usize, usize, f64)> = Vec::new();
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_digit() {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'_' || bytes[i] == b'.') {
+                i += 1;
+            }
+            let text = &src[start..i];
+            let after_digit = i < bytes.len() && (bytes[i].is_ascii_alphabetic() | bytes[i].is_ascii_digit());
+            if text.contains('.') && text.chars().any(|c| c.is_ascii_digit()) && !after_digit {
+                let clean: String = text.chars().filter(|c| *c != '_').collect();
+                if let Ok(value) = clean.parse::<f64>() {
+                    table.push((start, i, value));
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    F64_LITERAL_TEXTS.with(|t| *t.borrow_mut() = table);
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            F64_LITERAL_TEXTS.with(|t| t.borrow_mut().clear());
+        }
+    }
+    let _clear = Clear;
+    f()
+}
+
+/// 幅值取自原文，符号取自字面量（折叠后）的 f32 位模式。
+pub(crate) fn with_literal_sign(magnitude: f64, f32_bits: u64) -> f64 {
+    let magnitude = magnitude.abs();
+    if f32_bits & 0x8000_0000 != 0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+pub(crate) fn f64_literal_text(span: Span) -> Option<f64> {
+    F64_LITERAL_TEXTS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(s, e, _)| *s == span.start && *e == span.end)
+            .map(|(_, _, v)| *v)
+    })
+}
+
+/// PLAN-131 T-21：`double` 字段的不带后缀浮点字面量初值按**字段声明类型**定型。
+///
+/// `var c double = 0.0`：字面量取它所初始化的字段的声明宽度（f64，按原文重新
+/// 解析，不经 f32 中转）。这只是声明位的上下文定型，不是值转换——运算位上
+/// f64 与 f32 字面量的混合宽度仍是具名拒绝（003 的 `.c * 9.0`，待裁定）。
+/// 其余字段形状原样返回。
+fn double_field_init<'a>(f: &ComponentField, init: &'a Expr, src: &str) -> std::borrow::Cow<'a, Expr> {
+    if field_type(f) != Some(TypeWord::Double) {
+        return std::borrow::Cow::Borrowed(init);
+    }
+    // 声明位的负字面量（`-1.5`）在初值里是 `Unary(Neg, 字面量)`：定型内层字面量，
+    // 取负留给一元运算。
+    if let ExprKind::Unary { op, operand } = &init.kind {
+        if matches!(op, crate::source::ast::UnaryOp::Neg) {
+            return match double_field_init(f, operand, src) {
+                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(init),
+                std::borrow::Cow::Owned(inner) => std::borrow::Cow::Owned(Expr {
+                    span: init.span,
+                    kind: ExprKind::Unary {
+                        op: crate::source::ast::UnaryOp::Neg,
+                        operand: Box::new(inner),
+                    },
+                }),
+            };
+        }
+        return std::borrow::Cow::Borrowed(init);
+    }
+    let ExprKind::TypedLit { ty, bits } = &init.kind else {
+        return std::borrow::Cow::Borrowed(init);
+    };
+    if matches!(ty, TypeWord::Double | TypeWord::F64) {
+        return std::borrow::Cow::Borrowed(init);
+    }
+    let text = src.get(init.span.start..init.span.end).unwrap_or("");
+    // 只认不带后缀的十进制浮点字面量原文。
+    let Ok(value) = text.trim_start_matches('-').parse::<f64>() else {
+        return std::borrow::Cow::Borrowed(init);
+    };
+    let _ = bits;
+    let value = value.abs();
+    std::borrow::Cow::Owned(Expr {
+        span: init.span,
+        kind: ExprKind::TypedLit { ty: TypeWord::Double, bits: value.to_bits() },
+    })
+}
+
+/// PLAN-131 T-21：类型位是否 List 形（`List<T>` 或裸 `List`）。
+fn type_ann_holds_list(ty: &TypeAnn) -> bool {
+    matches!(
+        &ty.kind,
+        TypeRef::Generic { name, .. } | TypeRef::Record(name) if name.name == "List"
+    )
+}
+
+/// PLAN-131 T-21：组件面事件车道的 **`math.*` 受检宿主名合同**。
+///
+/// `math.<f>(…)` 绑定到 AGE 数学库（`stdlib/ace/age/math.at`，与包面嫁接的
+/// `std::age_math` 同一份源）：纯 Auto、经共享 verify 的函数，不是外部调用。
+/// 源里用到 `math.` 时把整库的函数（名字加前缀 `__age_math_`）嫁接进本模块，
+/// `math.<f>(args)` 改写成对 `__age_math_<f>` 的调用。库外名字具名拒。
+const AGE_MATH_PREFIX: &str = "__age_math_";
+
+/// 嫁接源 + 库内登记的函数名（源序）。
+fn age_math_graft() -> &'static (String, Vec<String>) {
+    static GRAFT: std::sync::OnceLock<(String, Vec<String>)> = std::sync::OnceLock::new();
+    GRAFT.get_or_init(|| {
+        let src = super::packages::stdlib::age_math_source();
+        let mut names: Vec<String> = Vec::new();
+        let mut at = 0usize;
+        while let Some(i) = src[at..].find("pub fn ") {
+            let head = at + i + 7;
+            let rest = &src[head..];
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let name = &rest[..len];
+            if !name.is_empty() && !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+            at = head + len.max(1);
+        }
+        // 库里以文档登记、执行体由 [`ROUND_FAMILY`] 铸成的合同名（`round`）。
+        for def in ROUND_FAMILY {
+            if !names.iter().any(|n| n == def.name) && def.name == "round" {
+                names.push(def.name.to_string());
+            }
+        }
+        // 登记名 = 库的公开函数（`pub fn`）＋文档登记的 `round`。
+        // 标识符级前缀改写：前面不是 `.` 的库内函数名（声明位与调用位同形）。
+        let bytes = src.as_bytes();
+        let mut out = String::with_capacity(src.len() + 16 * names.len());
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if c.is_ascii_alphabetic() || c == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &src[start..i];
+                let dotted = start > 0 && bytes[start - 1] == b'.';
+                if !dotted && names.iter().any(|n| n == word) {
+                    out.push_str(AGE_MATH_PREFIX);
+                }
+                out.push_str(word);
+            } else if c.is_ascii() {
+                out.push(c as char);
+                i += 1;
+            } else {
+                let ch = src[i..].chars().next().expect("char boundary");
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        (out, names)
+    })
+}
+
+/// `math.<name>` 是否登记；登记则给出模块内符号名。
+pub(crate) fn age_math_callee(name: &str) -> Option<String> {
+    let (_, names) = age_math_graft();
+    names
+        .iter()
+        .any(|n| n == name)
+        .then(|| format!("{AGE_MATH_PREFIX}{name}"))
+}
+
+fn age_math_graft_items(used: &[String]) -> Result<Vec<Item>, Vec<Diagnostic>> {
+    let (_, names) = age_math_graft();
+    let mut needed: Vec<String> = used.to_vec();
+    needed.retain(|n| names.iter().any(|c| c == n));
+    // 组件面只给 f64 的 `round` 铸执行体；库里其余名字（f32 族）在组件面没有
+    // 可编译拼写（组件面前门不收 `float`）——点名拒绝，不落到通用的名字解析。
+    if let Some(other) = needed.iter().find(|n| n.as_str() != "round") {
+        return Err(vec![text_diag(
+            "source.import.unsupported",
+            format!(
+                "`math.{other}` is registered on the AGE package face only; the component face wires `math.round` (checked f64)"
+            ),
+            Span { start: 0, end: 0 },
+        )]);
+    }
+    // 组件面前门的 fn 文法不收 `double`，也没有哪条通用文法认 `x double` 形的
+    // f64 参数——所以这里不解析库源，直接按 [`ROUND_FAMILY`] 的定义铸 AST。
+    // 合同（签名、无副作用、中点远离零）登记在 `stdlib/ace/age/math.at` 的文档块，
+    // 那里没有 `round` 函数；这里的结果对照 `f64::round`。
+    Ok(ROUND_FAMILY.iter().map(|f| f.item()).collect())
+}
+
+/// 组件面嫁接用的 f64 函数定义（名字不带前缀；[`MathFnDef::item`] 加前缀）。
+struct MathFnDef {
+    name: &'static str,
+    params: &'static [&'static str],
+    /// 槽位：形参 0..params，其后的局部按声明序。
+    body: fn(&[Expr], &mut Vec<Expr>, &mut Vec<Stmt>),
+}
+
+const ZERO: Span = Span { start: 0, end: 0 };
+const D: TypeWord = TypeWord::Double;
+
+fn f64_lit(bits: f64) -> Expr {
+    Expr { span: ZERO, kind: ExprKind::TypedLit { ty: D, bits: bits.to_bits() } }
+}
+
+fn slot(i: usize) -> Expr {
+    Expr { span: ZERO, kind: ExprKind::Var(Ident { name: format!("am{i}"), span: ZERO }) }
+}
+
+fn bin(op: super::ast::BinOp, lhs: Expr, rhs: Expr) -> Expr {
+    Expr { span: ZERO, kind: ExprKind::Binary { op, lhs: Box::new(lhs), rhs: Box::new(rhs) } }
+}
+
+fn call(callee: &str, args: Vec<Expr>) -> Expr {
+    Expr {
+        span: ZERO,
+        kind: ExprKind::Call {
+            callee: Ident { name: format!("{AGE_MATH_PREFIX}{callee}"), span: ZERO },
+            args: args.into_iter().map(crate::source::ast::Arg::Pos).collect(),
+        },
+    }
+}
+
+fn assign(name: &str, value: Expr) -> Stmt {
+    Stmt::Assign {
+        target: crate::source::ast::AssignTarget {
+            base: Ident { name: name.to_string(), span: ZERO },
+            path: Vec::new(),
+        },
+        value,
+        span: ZERO,
+    }
+}
+
+fn block(stmts: Vec<Stmt>) -> Block {
+    Block { stmts, span: ZERO }
+}
+
+impl MathFnDef {
+    fn item(&self) -> Item {
+        let params: Vec<crate::source::ast::Param> = self
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, name)| crate::source::ast::Param {
+                name: Ident { name: format!("am{i}"), span: ZERO },
+                ty: TypeAnn { kind: TypeRef::Builtin(D), span: ZERO },
+                mode: crate::source::ast::ParamMode::Default,
+                default: None,
+                span: ZERO,
+            })
+            .collect();
+        let mut locals: Vec<Expr> = Vec::new();
+        let mut stmts = Vec::new();
+        (self.body)(&params.iter().enumerate().map(|(i, _)| slot(i)).collect::<Vec<_>>(), &mut locals, &mut stmts);
+        // 局部槽位紧随形参：`let` 声明先于使用（倒序插入到语句前）。
+        let mut all = Vec::new();
+        let base = self.params.len();
+        for (k, value) in locals.iter().rev().enumerate() {
+            let i = base + locals.len() - 1 - k;
+            all.push(Stmt::Let {
+                kw: ZERO,
+                name: Ident { name: format!("am{i}"), span: ZERO },
+                ann: Some(TypeAnn { kind: TypeRef::Builtin(D), span: ZERO }),
+                mutable: true,
+                value: value.clone(),
+                span: ZERO,
+            });
+        }
+        all.extend(stmts);
+        Item::Fn(FnItem {
+            name: Ident { name: format!("{AGE_MATH_PREFIX}{}", self.name), span: ZERO },
+            type_params: Vec::new(),
+            params,
+            ret: TypeAnn { kind: TypeRef::Builtin(D), span: ZERO },
+            body: block(all),
+            span: ZERO,
+            receiver: Receiver::Free,
+            owner: None,
+            script: false,
+            proto: false,
+            test_attribute: None,
+        })
+    }
+}
+
+/// `am{i}` 读槽位；`locals` 的下标 k 对应槽位 `params + k`。
+fn lp(base: usize, k: usize) -> Expr {
+    slot(base + k)
+}
+
+/// 库里 f64 族的定义：`round`、`round_abs`、`round_floor`
+/// （合同登记在 `stdlib/ace/age/math.at`；这里不带局部变量，幅值 floor 写成
+/// 递归——合成局部在受检 fn 面不可读）。
+static ROUND_FAMILY: &[MathFnDef] = &[
+    MathFnDef { name: "round", params: &["x"], body: round_body },
+    MathFnDef { name: "round_neg", params: &["x"], body: round_neg_body },
+    MathFnDef { name: "round_pos", params: &["x"], body: round_pos_body },
+    MathFnDef { name: "round_abs", params: &["x"], body: round_abs_body },
+    MathFnDef { name: "round_floor", params: &["x"], body: round_floor_body },
+    MathFnDef { name: "round_floor_scaled", params: &["x", "scale"], body: round_floor_scaled_body },
+    MathFnDef { name: "round_acc", params: &["x", "scale", "acc"], body: round_acc_body },
+];
+
+fn ret(value: Expr) -> Stmt {
+    Stmt::Return { value, span: ZERO }
+}
+
+fn iff(cond: Expr, value: Expr) -> Stmt {
+    Stmt::If { cond, then: block(vec![ret(value)]), els: None, span: ZERO }
+}
+
+/// round(x)：零保持符号；否则把 |x| 交给符号分支。
+fn round_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Eq, Lt};
+    let _ = locals;
+    let x = p[0].clone();
+    stmts.push(iff(bin(Eq, x.clone(), f64_lit(0.0)), x.clone()));
+    stmts.push(iff(bin(Lt, x.clone(), f64_lit(0.0)), call("round_neg", vec![x.clone()])));
+    stmts.push(ret(call("round_pos", vec![x])));
+}
+
+/// round_neg(x)（x < 0）：-( round(|x|) )——中点远离零。
+fn round_neg_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Eq, Mul, Sub};
+    let _ = locals;
+    let x = p[0].clone();
+    let magnitude = call("round_pos", vec![call("round_abs", vec![x.clone()])]);
+    // 幅值舍成零时结果是 -0.0（与 `f64::round(-0.25)` 一致）：`0.0 - 0.0` 是 +0.0，
+    // 用 `x * 0.0` 保留符号。
+    stmts.push(iff(bin(Eq, magnitude.clone(), f64_lit(0.0)), bin(Mul, x, f64_lit(0.0))));
+    stmts.push(ret(bin(Sub, f64_lit(0.0), magnitude)));
+}
+
+/// round_pos(x)（x ≥ 0）：floor(x)，小数部分 ≥ 0.5 则加一。
+fn round_pos_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Add, Ge, Sub};
+    let _ = locals;
+    let x = p[0].clone();
+    let floor = || call("round_floor", vec![x.clone()]);
+    stmts.push(iff(bin(Ge, bin(Sub, x.clone(), floor()), f64_lit(0.5)), bin(Add, floor(), f64_lit(1.0))));
+    stmts.push(ret(floor()));
+}
+
+fn round_abs_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Lt, Sub};
+    let _ = locals;
+    stmts.push(iff(bin(Lt, p[0].clone(), f64_lit(0.0)), bin(Sub, f64_lit(0.0), p[0].clone())));
+    stmts.push(ret(p[0].clone()));
+}
+
+/// 循环体里给外层局部赋值在受检 fn 面不被接受（`no local named`），所以幅值
+/// floor 写成三个递归函数：先倍增到不小于 x 的刻度，再逐位折半累加。
+/// x ≥ 2^52 时 x 本身已是整数，直接返回。
+fn round_floor_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::Ge;
+    let _ = locals;
+    let x = p[0].clone();
+    stmts.push(iff(bin(Ge, x.clone(), f64_lit(4503599627370496.0)), x.clone()));
+    stmts.push(ret(call("round_floor_scaled", vec![x, f64_lit(1.0)])));
+}
+
+fn round_floor_scaled_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Le, Mul};
+    let _ = locals;
+    let (x, scale) = (p[0].clone(), p[1].clone());
+    stmts.push(iff(
+        bin(Le, bin(Mul, scale.clone(), f64_lit(2.0)), x.clone()),
+        call("round_floor_scaled", vec![x.clone(), bin(Mul, scale.clone(), f64_lit(2.0))]),
+    ));
+    stmts.push(ret(call("round_acc", vec![x, scale, f64_lit(0.0)])));
+}
+
+fn round_acc_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Add, Div, Le, Lt};
+    let _ = locals;
+    let (x, scale, acc) = (p[0].clone(), p[1].clone(), p[2].clone());
+    let half = bin(Div, scale.clone(), f64_lit(2.0));
+    stmts.push(iff(bin(Lt, scale.clone(), f64_lit(1.0)), acc.clone()));
+    stmts.push(iff(
+        bin(Le, bin(Add, acc.clone(), scale.clone()), x.clone()),
+        call("round_acc", vec![x.clone(), half.clone(), bin(Add, acc.clone(), scale.clone())]),
+    ));
+    stmts.push(ret(call("round_acc", vec![x, half, acc])));
+}
+
 /// 零值字面量（cell 声明占位初值与函数返回用；真实初值由 init 写入）。
+/// PLAN-131 T-20：事件车道承载的**列表字段**类型（`[]T`/`[N]T`/`List` →
+/// `List<T>`，与场景车道 [`model_type`] 同一判）。列表字段同样落 `store`
+/// cell（与包面 store 共用全局 cell 机制），但不是可观测状态：`read_states`
+/// 只回标量字段，seed 也不带列表形参（列表不能作入口实参）。标量字段与
+/// 其他形状（记录、可选、未知名字）返回 `None`，仍由字段门具名拒绝。
+pub(crate) fn event_list_type(f: &ComponentField) -> Option<TypeAnn> {
+    if field_type(f).is_some() {
+        return None;
+    }
+    let ty = model_type(f, false).ok()?;
+    matches!(&ty.kind, TypeRef::Generic { name, .. } if name.name == "List").then_some(ty)
+}
+
+/// PLAN-131 T-20：事件车道的字段 cell 类型——标量 builtin 或列表 `List<T>`。
+fn event_cell_type(f: &ComponentField) -> Option<TypeAnn> {
+    field_type(f)
+        .map(|ty| TypeAnn { kind: TypeRef::Builtin(ty), span: f.ty_span })
+        .or_else(|| event_list_type(f))
+}
+
+/// `List<T>` 的元素类型；借用 `str` 元素在 collections 域按 owned `Str` 承载。
+fn list_elem_ann(ty: &TypeAnn) -> Option<TypeAnn> {
+    match &ty.kind {
+        TypeRef::Generic { args, .. } if args.len() == 1 => {
+            let mut elem = args[0].clone();
+            if matches!(elem.kind, TypeRef::Builtin(TypeWord::Str)) {
+                elem.kind = TypeRef::Builtin(TypeWord::StrOwned);
+            }
+            Some(elem)
+        }
+        _ => None,
+    }
+}
+
+/// PLAN-131 T-20：cell 声明占位初值（标量零值；列表为 `List<T>.new()`）。
+fn cell_placeholder(f: &ComponentField, ty: &TypeAnn) -> Option<Expr> {
+    match &ty.kind {
+        TypeRef::Builtin(word) => Some(zero_literal(*word, f.span)),
+        _ => list_elem_ann(ty).map(|elem| {
+            list_new_from_array(
+                Expr { span: f.span, kind: ExprKind::ArrayLit(Vec::new()) },
+                &elem,
+            )
+        }),
+    }
+}
+
+/// PLAN-131 T-20：列表字段的初值语句（声明局部 `local`）——空数组 →
+/// `List<T>.new()`；非空数组 → `List<T>.new()` + 逐元素 `push`（数组字面量
+/// 只允许出现在 let/var 初值位，不能做实参；与场景车道同律）。
+fn list_init_stmts(
+    f: &ComponentField,
+    ty: &TypeAnn,
+    local: &str,
+    init: Expr,
+) -> Option<Vec<Stmt>> {
+    let elem_ty = list_elem_ann(ty)?;
+    let (init, pushes) = match &init.kind {
+        ExprKind::ArrayLit(elems) if !elems.is_empty() => (
+            list_new_from_array(
+                Expr { span: init.span, kind: ExprKind::ArrayLit(Vec::new()) },
+                &elem_ty,
+            ),
+            elems.clone(),
+        ),
+        _ => (init, Vec::new()),
+    };
+    let mut stmts = vec![Stmt::Let {
+        kw: f.span,
+        name: Ident { name: local.to_string(), span: f.span },
+        ann: Some(ty.clone()),
+        mutable: true,
+        value: init,
+        span: f.span,
+    }];
+    for p in pushes {
+        stmts.push(Stmt::ExprStmt {
+            value: Expr {
+                span: f.span,
+                kind: ExprKind::MethodCall {
+                    recv: Box::new(Expr {
+                        span: f.span,
+                        kind: ExprKind::Var(Ident { name: local.to_string(), span: f.span }),
+                    }),
+                    name: Ident { name: "push".to_string(), span: f.span },
+                    args: vec![crate::source::ast::Arg::Pos(p)],
+                    instance: None,
+                },
+            },
+            span: f.span,
+        });
+    }
+    Some(stmts)
+}
+
 fn zero_literal(ty: TypeWord, span: Span) -> Expr {
     let kind = match ty {
         TypeWord::I32 => ExprKind::IntLit(0),
         TypeWord::Bool => ExprKind::BoolLit(false),
         TypeWord::StrOwned => ExprKind::StrLit(String::new()),
+        TypeWord::Double => ExprKind::TypedLit { ty: TypeWord::Double, bits: 0f64.to_bits() },
         _ => ExprKind::TypedLit {
             ty: TypeWord::Float,
             bits: 0f32.to_bits() as u64,
@@ -7078,11 +7745,11 @@ pub fn compile_component_event_program(
         seen_fields.push(&f.name);
     }
     for f in &node.fields {
-        if field_type(f).is_none() {
+        if event_cell_type(f).is_none() {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
                 format!(
-                    "the component slice supports `int`/`i32`/`bool`/`str`/`f32` model fields; field `{}` is `{}`",
+                    "the component slice supports `int`/`i32`/`bool`/`str`/`f32`/`f64` and `[]T`/`[N]T`/`List` model fields; field `{}` is `{}`",
                     f.name, f.ty
                 ),
                 f.ty_span,
@@ -7115,6 +7782,92 @@ pub fn compile_component_event_program(
     // 形参 ↔ 载荷声明级核对 + 通道调用值位拒（同场景车道）。
     check_handler_bindings(node)?;
     validate_channel_value_use(node)?;
+    // PLAN-131 T-22：视图事件位上的内联 lambda 编成隐藏 handler。此前这类输入在
+    // 事件车道没有派发面（003 的两个 `oninput: () => {…}`）。lambda 所在输入框
+    // 绑定了字段时，handler 的载荷就是该字段的类型（键入值由宿主解析），第一条
+    // 语句把载荷写进字段，再跑 lambda 体——即"先写值、再派发"的两段语义；没有
+    // 绑定字段的 lambda 载荷为 str 且不绑定。`foreign` 的 lambda 不铸。
+    for (index, (span, field)) in view_lambda_entries(node).into_iter().enumerate() {
+        let mut stmts: Option<Vec<ComponentStmt>> = None;
+        fn find(items: &[ComponentViewItem], span: Span, stmts: &mut Option<Vec<ComponentStmt>>) {
+            for item in items {
+                match item {
+                    ComponentViewItem::Element(e) => find(&e.items, span, stmts),
+                    ComponentViewItem::For(f) => find(&f.items, span, stmts),
+                    ComponentViewItem::Cond(c) => {
+                        find(&c.then_items, span, stmts);
+                        find(&c.else_items, span, stmts);
+                    }
+                    ComponentViewItem::Entry(en) => {
+                        if en.span.start == span.start {
+                            if let ComponentEntryValue::Lambda { stmts: body, .. } = &en.value {
+                                *stmts = Some(body.clone());
+                            }
+                        }
+                    }
+                    ComponentViewItem::Text(_) => {}
+                }
+            }
+        }
+        find(&node.view.tree, span, &mut stmts);
+        for (_, items) in &node.view.named_trees {
+            find(items, span, &mut stmts);
+        }
+        let Some(mut stmts) = stmts else { continue };
+        let spelling = match field.as_deref().and_then(|f| node.fields.iter().find(|c| c.name == f)) {
+            Some(decl) if field_payload_type(&decl.ty).is_some() => decl.ty.clone(),
+            _ => String::new(),
+        };
+        let (payload, params, annotations) = if spelling.is_empty() {
+            (vec!["str".to_string()], Vec::new(), Vec::new())
+        } else {
+            let name = "__age_typed".to_string();
+            (
+                vec![spelling.clone()],
+                vec![(name.clone(), span)],
+                vec![Some((spelling.clone(), span))],
+            )
+        };
+        if let Some(field) = &field {
+            if !spelling.is_empty() {
+                stmts.insert(
+                    0,
+                    ComponentStmt::Assign(ComponentAssign {
+                        field: field.clone(),
+                        path: Vec::new(),
+                        bare: false,
+                        rhs: Expr {
+                            span,
+                            kind: ExprKind::Var(Ident { name: "__age_typed".to_string(), span }),
+                        },
+                        span,
+                    }),
+                );
+            }
+        }
+        let mut assigns = Vec::new();
+        lambda_assigns(&stmts, &mut assigns);
+        let msg = view_lambda_message(index);
+        node.messages.push(ComponentMsgVariant {
+            name: msg.clone(),
+            outbound: false,
+            payload,
+            span,
+        });
+        node.handlers.push(ComponentHandler {
+            msg,
+            params,
+            param_annotations: annotations,
+            empty_params: false,
+            from_widget: false,
+            body_foreign: false,
+            unprojected_body: false,
+            channel_calls: Vec::new(),
+            stmts,
+            assigns,
+            span,
+        });
+    }
     // The event lane can materialize a scalar list from its literal. Reassigned
     // view data, empty lists, and untyped record rows stay projection-only.
     let view_data = &node.view_data;
@@ -7158,29 +7911,59 @@ pub fn compile_component_event_program(
     // Keep the module declarations in scope for the generated event functions,
     // just as the scenario lane does for its generated state functions.
     let mut out_items = items;
+    // PLAN-131 T-21：源里用到 `math.` 时嫁接 AGE 数学库（与包面 `std::age_math`
+    // 同一份源；不用 `math.` 的程序逐字节不变）。
+    // 只在源里真的调用了登记名时嫁接（注释或字符串里的 `math.` 不算）。
+    let (_, math_names) = age_math_graft();
+    let math_used: Vec<String> = math_names
+        .iter()
+        .filter(|n| src.contains(&format!("math.{n}(")))
+        .cloned()
+        .collect();
+    if !math_used.is_empty() {
+        out_items.extend(age_math_graft_items(&math_used)?);
+    }
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
     for f in &node.fields {
-        let ty = field_type(f).expect("field gate passed");
+        let ty = event_cell_type(f).expect("field gate passed");
+        let placeholder = cell_placeholder(f, &ty).expect("field gate passed");
         out_items.push(Item::Store(crate::source::ast::StoreItem {
             name: Ident {
                 name: event_cell_name(&f.name),
                 span: f.span,
             },
-            ty: TypeAnn {
-                kind: TypeRef::Builtin(ty),
-                span: f.ty_span,
-            },
-            value: zero_literal(ty, f.span),
+            ty: ty.clone(),
+            value: placeholder,
             span: f.span,
         }));
     }
+    let list_fields: Vec<bool> = node
+        .fields
+        .iter()
+        .map(|f| event_list_type(f).is_some())
+        .collect();
     // (2) `__age_ev_init()`：写声明初值（字段声明序；初值表达式里的字段引用
     //     按声明序读 cell——与场景车道的局部序求值同构）。
     {
         let mut stmts = Vec::new();
         for (i, f) in node.fields.iter().enumerate() {
-            let init = rename_expr(&f.init, FieldBinding::GlobalCell, &node.fields)?;
+            if let Some(ty) = event_list_type(f) {
+                let init = rename_expr(&f.init, FieldBinding::GlobalCell, &node.fields)?;
+                let local = format!("__age_ev_il_{i}");
+                stmts.extend(list_init_stmts(f, &ty, &local, init).expect("field gate passed"));
+                stmts.push(cell_set_stmt(
+                    &format!("__age_ev_is_{i}"),
+                    &f.name,
+                    Expr {
+                        span: f.span,
+                        kind: ExprKind::Var(Ident { name: local, span: f.span }),
+                    },
+                    f.span,
+                ));
+                continue;
+            }
+            let init = rename_expr(&double_field_init(f, &f.init, src), FieldBinding::GlobalCell, &node.fields)?;
             stmts.push(cell_set_stmt(
                 &format!("__age_ev_iw_{i}"),
                 &f.name,
@@ -7221,6 +8004,10 @@ pub fn compile_component_event_program(
         let mut params = Vec::new();
         let mut stmts = Vec::new();
         for (i, f) in node.fields.iter().enumerate() {
+            // PLAN-131 T-20：列表字段不进 seed（形参只收标量，下标保持字段序）。
+            if list_fields[i] {
+                continue;
+            }
             let ty = field_type(f).expect("field gate passed");
             // PLAN-1106：str 字段种子同样按借用 `str` 形参 + 一次 clone 落
             // owned 局部（入口准入同 handler 载荷）。
@@ -7303,24 +8090,35 @@ pub fn compile_component_event_program(
     // (4) 每 handler 一个单事件入口：载入 cell → hook_stmts_lower（同一脱糖）
     //     → 统一提交全部 cell → 返回 0。
     let mut handlers_out = Vec::new();
-    for (hi, h) in node.handlers.iter().enumerate() {
+    // PLAN-131 T-20：载荷槽不可绑定的 handler **缺席**（不铸入口），与场景车道
+    // “载荷不可承载 ⇒ 该 handler 不铸、fail-closed”同一纪律；此前这里是整程序
+    // 拒绝，一条带记录载荷的 handler 会让其余可执行 handler 一起消失。缺席
+    // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
+    let mut absent_handlers: Vec<(String, String)> = Vec::new();
+    'handler: for (hi, h) in node.handlers.iter().enumerate() {
         let variant = node.messages.iter().find(|v| v.name == h.msg);
         let payload = variant
             .map(|v| v.payload.iter().map(|s| s.to_string()).collect::<Vec<_>>())
             .unwrap_or_default();
         let mut params = Vec::new();
         let mut param_locals: Vec<(String, String, Span)> = Vec::new();
+        let entry_lambda = h.msg.starts_with(VIEW_LAMBDA_MSG_PREFIX);
         for (pi, ((name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
-            let Some(ty) = payload_type(spelling) else {
-                return Err(vec![text_diag(
-                    "source.age.component-unsupported",
+            let ty = if entry_lambda {
+                field_payload_type(spelling)
+            } else {
+                payload_type(spelling)
+            };
+            let Some(ty) = ty else {
+                absent_handlers.push((
+                    h.msg.clone(),
                     format!(
                         "handler `{}` payload slot #{pi} carries type `{spelling}`, which the \
                          event lane cannot bind",
                         h.msg
                     ),
-                    *p_span,
-                )]);
+                ));
+                continue 'handler;
             };
             // PLAN-1106：str 载荷按**借用** `str` 形参铸造（执行器入口准入
             // 只接纳 StrView 实参——owned `Str` 不能作入口实参），随后一次
@@ -7390,17 +8188,14 @@ pub fn compile_component_event_program(
         }
         // 载入：每字段一个可变局部（cell 纯读）。
         for f in &node.fields {
-            let ty = field_type(f).expect("field gate passed");
+            let ty = event_cell_type(f).expect("field gate passed");
             stmts.push(Stmt::Let {
                 kw: f.span,
                 name: Ident {
                     name: event_field_local(&f.name),
                     span: f.span,
                 },
-                ann: Some(TypeAnn {
-                    kind: TypeRef::Builtin(ty),
-                    span: f.ty_span,
-                }),
+                ann: Some(ty),
                 mutable: true,
                 value: cell_get_expr(&f.name, f.span),
                 span: f.span,
@@ -7485,19 +8280,6 @@ pub fn compile_component_event_program(
             def_id,
         });
     }
-    // (5) 文本叶求值函数（纯读 cell；`emit_texts=false` 跳过——states-only）。
-    let mut text_def_ids = Vec::new();
-    if emit_texts {
-        for (ti, leaf) in node.view.texts.iter().enumerate() {
-            let fn_name = format!("__age_ev_text_{ti}");
-            let bound = rename_expr(&leaf.expr, FieldBinding::GlobalCell, &node.fields)?;
-            out_items.push(Item::Fn(hidden_fn(&fn_name, &bound, leaf.expr.span, false, false)));
-            text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));
-        }
-    }
-    let desugared = Program { items: out_items };
-    // Use the collection domain for a checked collection operation or an
-    // emitted view-data initializer.
     let materializes_view_data = node.handlers.iter().any(|h| {
         let reads = handler_reads_view_data(&h.stmts, &node.view_data);
         reads.into_iter().any(|read| read)
@@ -7506,22 +8288,60 @@ pub fn compile_component_event_program(
         .handlers
         .iter()
         .any(|h| h.stmts.iter().any(|s| event_stmt_collections(s, &node.view_data)));
-    let hir_profile = if handler_collections || materializes_view_data {
+    let has_list_fields = list_fields.iter().any(|b| *b);
+    // PLAN-131 T-20：两种形状要求 Auto profile，与包面同一先例（`age_package.rs`
+    // 按需切 Auto profile + `verify_auto_language_age_elem_view`）：
+    // ① **列表字段**——cell 是 `store` 项，`List<T>` 注解只在 auto language 面走
+    //    collections 类型表（其他面的 `vt_of_ann` 在类型位拒 `type `List<..>``）；
+    // ② **带 List 字段的记录**（013 的 `TodoCompletion.rows`）——复合记录字段是
+    //    aggregates 面的形状，collections 面具名拒 `source.list-value-context`。
+    let record_holds_list = out_items.iter().any(|item| {
+        matches!(item, Item::Type(t) if t.fields.iter().any(|f| type_ann_holds_list(&f.ty)))
+    });
+    let hir_profile = if record_holds_list || has_list_fields {
+        SourceProfile::Auto
+    } else if handler_collections || materializes_view_data {
         SourceProfile::Collections
     } else {
         SourceProfile::TextRecord
     };
-    let parts = match super::adapter::compile_program_parts_age_elem_view(
-        &desugared,
-        src,
-        module_path,
-        capabilities,
-        hir_profile,
-    ) {
+    // (5) 文本叶求值函数（纯读 cell；`emit_texts=false` 跳过——states-only）。
+    let mut text_def_ids = Vec::new();
+    if emit_texts {
+        for (ti, leaf) in node.view.texts.iter().enumerate() {
+            let fn_name = format!("__age_ev_text_{ti}");
+            let bound = rename_expr(&leaf.expr, FieldBinding::GlobalCell, &node.fields)?;
+            // PLAN-131 T-20：叶按静态类型选承载，与场景车道同一判——`int` 字段叶
+            // 走 `TextDisplay`（此前一律 clone，`view mini` 的 `text .count` 让
+            // 整个带文本叶的形态不可编译，程序退到 states-only）；collections /
+            // Auto profile 下 owned 文本按值返回。
+            out_items.push(Item::Fn(hidden_fn(
+                &fn_name,
+                &bound,
+                leaf.expr.span,
+                text_leaf_is_int_field(&leaf.expr, &node.fields),
+                hir_profile != SourceProfile::TextRecord,
+            )));
+            text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));
+        }
+    }
+    let desugared = Program { items: out_items };
+    let parts = with_f64_literal_texts(src, || {
+        super::adapter::compile_program_parts_age_elem_view(
+            &desugared,
+            src,
+            module_path,
+            capabilities,
+            hir_profile,
+        )
+    });
+    let parts = match parts {
         Ok(p) => p,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
-    let checked = match if hir_profile == SourceProfile::Collections {
+    let checked = match if hir_profile == SourceProfile::Auto {
+        crate::verify::verify_auto_language_age_elem_view(parts.bundle)
+    } else if hir_profile == SourceProfile::Collections {
         crate::verify::verify_collection_family_age_elem_view(
             parts.bundle,
             crate::hir::HirDomain::Collections,
@@ -7549,5 +8369,8 @@ pub fn compile_component_event_program(
             .map(|f| event_cell_name(&f.name))
             .collect(),
         text_leaf_count: node.view.texts.len(),
+        list_fields,
+        absent_handlers,
+        hir_profile,
     })
 }

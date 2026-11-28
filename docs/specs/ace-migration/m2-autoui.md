@@ -92,6 +92,13 @@ if/else、component、outlet/memo、memo/exact、link）、view-fn、style-recip
 - **f-string**：widget 反引号形 `` `text ${expr}` `` 在 AGE 组件面入口统一源级
   desugar 为 `__fstr(...)`（沿 PLAN-964 机制与边界——f-string 内部 span 可能
   移位，外部字节精确；未闭合/嵌 brace 拒 `source.fstr-syntax`）。
+  插值部分接受 `Str`/`int`/`float`，**AGE 面（组件/包/H0）另接受 `bool`**，
+  显示为 `true`/`false`（PLAN-131 T-16；执行器 `TEXT_DISPLAY` 有 Bool 分支，
+  `av.owned/1` 的 MIR 校验放行，其他 profile 仍拒）。AGE 之外的 text-record
+  面仍由共享 `source.fstr-arg` 具名拒，永久 case：
+  `plan131_age_faces_display_a_bool_in_a_text_position` 与
+  `plan131_bool_in_a_text_position_stays_refused_outside_age`
+  （`plan116_bool_property` 文件内；原“文本位 bool 一律拒”的负控按用户裁定退休）。
 - **共享 verify**：场景驱动支持 `str` 状态字段（观测仍限 int）；`.field` 自引用
   （投影为 `Field{base:Var("self")}`）与 `!` 一元在脱糖重命名通道内；text-record
   描述符附加 `text_display`/`fstr` case（binder/verify 共享实现原就支持）。
@@ -671,7 +678,11 @@ export 语句剥除/checked-add 语义按 rt_body.js 冻结式手写——`<scri
 - **010 列表字段边界（交 1072 共享接口）**：`010-contact-form` 的 `faqs`（list-of-structs）为**仅视图数据源**（model 只读、`for` 渲染、无事件写）；列表字段在生成面按只读数据源处理（Vue v-for/等价），不作为可变 state 通道；AGE 列表语义归 collections owner 单写。
 - **预存红台账（具名排除）**：lang `ace-av` `host_console::{av_console_entry_selection_cannot_bypass_main_policy, av_console_owned_front_door_enforces_console_entry_only}`（981 §9 既有漂移）；UI `gallery_vue_golden`（auto-os widgets-gallery 源↔auto-ui golden 基线跨仓漂移，V-B-PARITY 面归 985/auto-ui owner 线，983 r25 已点名）。
 - **边界（保持）**：U02–U06 示例级 AV 完整逐例仍压 980 ④-A 解锁路径（980 §9 :1739「B-AV-I 保持未勾——全分母仍压 ④」）；`UI-W1-AV` 最终汇总收据由 980 `B-AV-R` 签发（981 §9 交接约定），本接收记录其已交子面与生产入口证据，不冒全包完成。
-- **PLAN-104 补记（U02 AV harness 能力与边界，2026-11-19，merge 落地）**：AV 组件面 `ace_node_desktop` 的显示模型 harness 现支持——①view 条件项按实例状态求值可见性（不可见叶不呈现、叶序保持）；②元素 label（`h2`/`span` 族）作为展示行（不占 AV 叶编号）；③`view for` 循环体叶按仅视图数据（`ComponentViewDataField`）展开为具体叶（010 faqs：4 项×q/a=8 叶），不支持形状具名拒；④`style` 面不被 harness 消费（按原字节空白化，样式由 A2Vue/1072 负责）；⑤`ui_apply_bool` 的 Auto 面标量为 `i32`（0/1）。**保持边界**：foreign handler（`print` 等，D-④-4）在 AV 与 Vue lane 均具名缺席（`absent`/零效果拒）；entry-λ `oninput` 与无消息输入在 AV 场景面无派发面，输入类格以 A2Vue 收据为准（2026-11-19 用户裁定）；U02–U06 示例级 AV 完整逐例仍随 ④-A 解锁路径推进。
+- **PLAN-104 补记（U02 AV harness 能力与边界，2026-11-19，merge 落地）**：AV 组件面 `ace_node_desktop` 的显示模型 harness 现支持——①view 条件项按实例状态求值可见性（不可见叶不呈现、叶序保持）；②元素 label（`h2`/`span` 族）作为展示行（不占 AV 叶编号）；③`view for` 循环体叶按仅视图数据（`ComponentViewDataField`）展开为具体叶（010 faqs：4 项×q/a=8 叶），不支持形状具名拒；④`style` 面不被 harness 消费（按原字节空白化，样式由 A2Vue/1072 负责）；⑤`ui_apply_bool` 的 Auto 面标量为 `i32`（0/1）。**保持边界**：foreign handler（`print` 等，D-④-4）在 AV 与 Vue lane 均具名缺席（`absent`/零效果拒）；entry-λ `oninput` 与无消息输入在 AV **场景面**无派发面，输入类格以 A2Vue 收据为准（2026-11-19 用户裁定；**事件车道上的入口 lambda 输入已由 PLAN-131 T-22 放开**，见下条）；U02–U06 示例级 AV 完整逐例仍随 ④-A 解锁路径推进。
+- **PLAN-131 T-21/T-22 补记（AGE 组件面事件车道，用户裁定 2026-11-27）**：
+  - **`math.round(f64) -> f64` 受检宿主名合同**：签名 `round(x double) double`，纯函数、无副作用；取最近整数，**中点远离零**（与旧 VM `Math.round` 即 `f64::round` 逐位一致，`round(-0.25)` 为 `-0.0`）。合同登记在 `stdlib/ace/age/math.at` 的文档块，执行体在事件车道上以 AST 铸成（包面词法没有 `double` 类型词）。组件面上 `math.round(args)` 绑定到它；f32/int 实参与 arity 错是具名拒绝，不做宽度转换；未登记的 `math.*` 名字 `source.import.unresolved` 点名拒绝，库里的 f32 族（`math.floor`/`sin`/…）在组件面 `source.import.unsupported`（登记在包面）。永久 case：`av/tests/cases/plan131_math_round.rs`。
+  - **入口 lambda 输入的派发面**（追认范围：003 所需的 AV 组件输入事件）：视图事件位上的 `() => {…}` 在事件车道上编成隐藏 handler（`__age_view_lambda_<序>`，序＝视图遍历序）。输入框绑定了字段时，**绑定字段先接收类型正确的值，再执行 lambda**；键入文本按字段类型解析（double 按 f64），非法输入报错且字段与事件状态都不变。永久 case：`plan131_entry_lambda_inputs_dispatch_and_take_f64_literals_on_operators`、`plan131_entry_lambda_writes_the_bound_field_before_the_lambda_body`。
+  - **浮点字面量按上下文定型**（追认范围）：仅当运算另一侧已是 `f64` 时，**无后缀十进制浮点字面量**按原文直接定型为 `f64`（事件车道编译入口按 span 登记，不经 f32 中转）；显式 `f32` 字面量与已定型的 `f32` 值仍按原规则拒绝混宽运算，普通 Auto 入口沿用现行规则。`double` 字段的不带后缀字面量初值同理按字段声明类型定型。永久 case：`plan131_f64_literal_typing_stays_within_the_ratified_scope`。
 
 ### PLAN-117 的 W1 U05 接收（Windows AV/Iced）
 
@@ -721,6 +732,23 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 |---|---|
 | 015 Notes | 原样源装载并渲染（`frames_rendered=1`、`errors=[]`、116 个元素、31 个动作站点）。Init 链取回 6 条种子笔记并算出标签与文件夹词表。真实回放并逐项核对后端：文件夹筛选（`st_active_folder=pinned`）、标签筛选、搜索（`st_search=…`，列表收窄）；选中笔记（`st_active_id` 与草稿随之切换）；编辑标题后在切换笔记、置顶前落盘（`update_note`）；置顶翻转（`toggle_pin`，PATCH）；新建（`create_note`）；删除经确认对话框（`DeleteArmed` → `DeleteConfirmed`，`delete_note`）。每次回放 `errors=[]`。 |
 
+
+### AutoUI PLAN-131 的 W1 补收据（39 行，2026-11-27）
+
+[AutoUI PLAN-131](../../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) 按 [1071 冻结分母](../../plans/archive/1071-autoui-w1-av.md) 为 39 行无收据的行补页级/例级收据。35 个 Widgets 页此前只有装载级结果：AV 宿主把多数控件族按静态子节点画出来、没有可派发站点。AutoUI PLAN-131 因此补了宿主能力（规范见 AutoUI `docs/specs/runtime/ace-package-widgets.md`「Gallery control projections and script activation」）：开关族、浮层族、选择族、输入族、`tabs` 与静态展示族的控件投影；任意标签上的 authored `onclick` 收进事件按钮表；带 authored 按钮的预览页走控件视图；脚本步 `tick:control:实例:序号` 与 `tick:typecontrol:实例:序号:文本` 走与键盘/指针相同的派发路径，回放不注入操作系统输入。入口为 `ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/<页>.at --instances 1 --min-frames 2`，带 `P105_MEM_BACKEND=1`，读回取证据 `sessions[0].widget_state`。
+
+| W1 原入口 | 实窗接收结果 |
+|---|---|
+| U02：form、select、combobox、radiogroup、checkbox、switch、datepicker、dialog、alertdialog、popover、sheet、drawer、hovercard、tooltip、dropdownmenu、contextmenu、tabs | checkbox 勾选翻转（`checks`），禁用项具名拒绝；switch/toggle 按下态；radiogroup 互斥选中（`radios`）；select 选项推进（`selected`）；combobox 触发器打开并经 `command-item` 派发 `PickVue`、模型 `selected="Vue"`；dialog/alertdialog/popover/sheet/drawer/tooltip/dropdownmenu/contextmenu/datepicker/hovercard 打开与关闭（`overlays`/`disclosure`，alertdialog 经模型 `show` 绑定）；dropdownmenu 经菜单项关闭；tabs 切换面板（`pages`）；form 与 input、textarea 键入回读（`inputs`） |
+| U03：calendar、sidebar、toast、sonner | calendar 静态月网格（展示级）；sidebar 折叠触发器切换分组（`bindings`），菜单按钮派发 `AddProject`/`MessageMore`；toast、sonner 的提示卡与彩色字均画出（展示级） |
+| U01：button、label、input | 页面与控件画出（展示级）；input 键入回读 |
+| 未进冻结表的页：aspectratio、textarea、toggle、togglegroup | aspectratio 比例图框画出；textarea 键入回读；toggle 按下态；togglegroup 单/多选按下（`expanded`） |
+| U02：menubar | **未收**：装载退出 4，`source.age.leaf-expr: FStr interpolation admits Str/int parts, found bool` |
+| 画廊 index | **未收**：装载退出 4，`official::area_chart:89:22: no local named self`；回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次），待 AutoLang owner 复核 |
+| U01：003-converter | **未收**：装载退出 4，组件切片不收 `double` model 字段 |
+| U01：011-calculator | **未收**：装载退出 4，`button f"OCT  ${.poct}" {` 裸标签位被拒 |
+
+具名边界：alertdialog 的 `Cancel`/`Continue` 与 toast/sonner 的触发按钮，处理器体调用外部 `toast()`，AV 车道不编译这些处理器；sidebar 的 `open: .projOpen` 触发器没有 authored 处理器，只更新宿主侧绑定（组件车道没有模型字段回写）；combobox 序号 2 一次连带派发其余四项，待查。`UI-W1-AV` 仍不能签发：menubar、index、003、011 四行未收，003/011 与 11 例不可复现的示例已按用户裁定走 AutoLang 实现刀。
 
 `017-chat` 通过 `ace_node_desktop_window --project src/front/app.at --back-origin http://127.0.0.1:8080 --stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"` 接入受检 AGE 包面。原入口、实窗回放、正反回归及两仓交付身份见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
 
@@ -1040,6 +1068,15 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 `input (value: .field)` 在组件无文本载荷 `oninput` 或与文本输入联动时，由会话为模型文本字段合成受检 setter 并在 `dispatch_input` 中先于 handler 写入。`computed` / `watch` 成员中的 `.store.*` 引用及 `if` 表达式递归与视图保持同源重命名，视图事件实参支持点前缀循环变量。
 
 顶层 JSON 数组经 `Http.get_json` 写入无类型动态列表字段（`List<Dyn>`）时，类型检查、MIR 校验与所有权检查放行该赋值，运行时移动指令将 `Dyn` 包裹的 JSON 数组解包为列表句柄。`json.from_value` 在包面映射为 `auto.json.stringify.v1`，`av.text.scan/1` 能力统一按 HIR 内建实况派生并放行包面 `StrTrim`。`WidgetProgram` 为单标量记录载荷根消息提供 `payload_messages` 与 `dispatch_fields` 宿主派发入口。
+
+## 受检包面动态列表里的标量与插值显示（PLAN-1149，2026-11-28）
+
+> 来源：[PLAN-1149](../../plans/archive/1149-age-dyn-list-values-and-interpolation.md)（用户裁定 Q1=A、Q2=A）。
+
+- **入槽前装箱**。受检 AGE 包面里，`f32`、`f64`、`int`、`bool` 经 `push`／`insert` 写入元素类型为 `Dyn` 的列表（`var xs List = []`）时，入槽前装箱为 `Dyn`，保留具体类型和值，浮点按位保留。从列表读出的元素仍是 `Dyn`。局部列表与 model 列表同一条规则；同型赋值（`Dyn` 列表到 `Dyn` 列表）原样转移。文本元素与 JSON 值沿用各自的既有通道。
+- **插值时格式化**。`${x}` 中的 `Dyn` 若持有上述标量或文本，按装箱内实际类型的既有显示规则产出文本（`7.5`、`13`、`true`、`false`、原文本），与同类型具体值的插值一致。格式化只发生在这个插值入口，不改动列表里的值和类型；同一元素可重复读取。AV 执行器与 A2X-TS 后端（生成 Vue/SFC 的运行时）给出同样的文本，只有下面这一处边界不同。
+- **A2X-TS 的数值边界**。未启用 JSON 能力时，TS 运行时里的动态值是普通的 JS 数字，不带 f32／f64 标签。恰为 f32 可表示的数字按 f32 规则显示，其余数字（只能是 f64）按 f64 的控制台规则显示。因此一个恰为 f32 可表示的 **f64** 值在 TS 侧按 f32 规则显示，而 AV 按它实际的 f64 类型显示。例如 f64 的 `1.0000001192092896`（1＋2⁻²³）在 TS 显示 `1.0000001`、在 AV 显示 `1.0000001192092896`；f64 的 `Infinity` 在 TS 显示 `inf`、在 AV 显示 `Infinity`；f64 的 `-0.0` 在 TS 显示 `-0`、在 AV 显示 `0`。2²⁴ 以上 f32 可表示的大整数同样受影响：f64 的 `1073741824.0`（2³⁰）在 TS 显示 `1073741800`、在 AV 显示 `1073741824`。启用 JSON 能力时动态值带类型标签，显示按标签走，没有这条边界。
+- **拒绝的边界**。装箱的是不能直接显示的载荷（列表、记录等）而进入插值：AV 执行器返回具名语言陷阱 `DynTypeMismatch`，TS 运行时抛同名陷阱；不是基础设施故障。包面上列表元素的静态类型就是 `Dyn`，所以这种拒绝只有运行时陷阱一种情形，没有编译期诊断。插值之外的 `DynTake` 式强制类型提取、落到具体类型注解位的取值，继续按各自既有规则校验，不因本节放宽：其中 `Dyn` 落到 `float` 注解位沿用既有的 JSON 数值取值（`int` 42 取成 f32 42，PLAN-1149 裁定 Q3=A）。按变量名从混合类型的记录列表取字段（`row[field]`）仍是编译期的 `is arm type mismatch`，与本章无关。
 
 ## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
 

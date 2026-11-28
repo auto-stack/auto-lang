@@ -102,10 +102,10 @@ AutoLang 维护共享语义与 AV 运行时；auto-ui 维护 `back.api` 受检�
 ## 执行步骤
 
 - [x] **T-01｜work｜冻结三道墙的最小复现与落点**。（2026-11-26 收据见 §9；墙②的判断已更正，另发现第四道墙 `view fn`）。在 worktree `D:/autostack/.wt/lang-1146/auto-lang`（跨仓时 `bash scripts/new-wt-group.sh lang-1146 --branch plan-1146-dev`）内，对每道墙取 015 的最小片段，读通门代码，定「补能力 / 接线 / 内联」及各墙的仓归属。
-- [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。（未走到：015 走包面 `--project`，组件面墙①未动）
+- [ ] **T-02｜work｜墙①**：列表 model 字段进事件程序编译面与运行时。（未做。2026-11-27 复核：015 经 `--source … --back-origin http://127.0.0.1:8080` 接真实后端仍 exit 4，`source.age.component-unsupported: … field `st_notes` is `[]Note``；同二进制 `--project` 对照 exit 0、116 元素、`errors=[]`。缺口属实，需语言侧能力，不是零成本项；是否做取决于 131 的首阻断分组里有多少页带列表 model 字段）
 - [x] **T-03｜work｜墙②**：auto-ui `ace_back_api.rs` 准入 PATCH 与 `[]str` 请求体参数（收据见 §9）。
-- [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。（未走到：包面路径未到达该处）
-- [ ] **T-05｜work｜V-04 实跑**：015 六 handler 链回放与回归组。
+- [ ] **T-04｜work｜墙③**：回放车道同组件 handler 调用展开，宿主通道调用保持拒。（未做。2026-11-27 用户裁定：暂不做——015 收据由真实点击取得，未依赖它；待 PLAN-131 报出 22 例的首阻断分组后，仅当有页的 handler 无法靠点击触达时再做）
+- [x] **T-05｜work｜V-04 实跑**（2026-11-27，收据见 §9 round 7）：015 六 handler 链回放与回归组。
 - [ ] **T-06｜review｜独立复审**：逐项核 AC-01..03、反例与实际 diff。
 - [ ] **T-07｜merge**：落主、规范沉淀、归档清理，向 985 交 W1 行。
 

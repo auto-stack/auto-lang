@@ -72,6 +72,11 @@ pub(crate) const STDLIB_PUBLIC_ENTRY_POINTS: &[&str] = &[
     "csv_encode_rows",
 ];
 
+/// PLAN-131 T-21：AGE 数学库源文本（组件面事件车道按需嫁接同一份源）。
+pub(crate) fn age_math_source() -> &'static str {
+    AGE_MATH_SOURCE
+}
+
 pub(super) fn age_math_input() -> PackageModuleInput {
     PackageModuleInput {
         package: STDLIB_PACKAGE.into(),

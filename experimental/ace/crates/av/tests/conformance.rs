@@ -335,6 +335,14 @@ mod plan981_cross_module_nodes;
 mod plan981_event_b_av;
 #[path = "cases/plan981_f32_surface.rs"]
 mod plan981_f32_surface;
+#[path = "cases/plan131_f64_state.rs"]
+mod plan131_f64_state;
+#[path = "cases/plan131_event_lists.rs"]
+mod plan131_event_lists;
+#[path = "cases/plan131_math_round.rs"]
+mod plan131_math_round;
+#[path = "cases/plan1149_dyn_list_values.rs"]
+mod plan1149_dyn_list_values;
 #[path = "cases/plan981_gfx_hooks.rs"]
 mod plan981_gfx_hooks;
 #[path = "cases/plan981_gfx_host.rs"]
