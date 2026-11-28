@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1155
-status: executing
+status: execution_done
 feature_name: W1 AV 受检宿主操作补证
 author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 5
+current_step: 6
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -100,8 +100,9 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-05 复验 012 组件登记入口
   - work，AC-02。依赖 012 的 T-01，可与 T-02～T-04 并行。若命中 1146 T-04 则只在最终回放依赖它的实际修复。若为列表字段或 owned clone，附最小复现给 AV 类型与所有权计划。
   - [✅ 2026-11-29] 复验实跑：登记入口（`--source` + `P105_MEM_BACKEND=1`）首错曾是 D-1154-05 的 16MB 冻结预算拒（`VerifyMemory`）。修复：组件**事件文档**的 Auto/owned  lowering 腿补挂 `ac.age.elem-view.v1` 标记（W110 裁定给 AGE 组件面 64MB 档，collections 变体已有同纪律；`component_event_sessions.rs::lower_and_admit`），D-1154-05 关闭。下一首错 `mir.use-after-move: read of moved slot slot#108 (view source)`（Tick 巨型 handler）——四行最小形状（f-string→条件前缀→字段赋值→拼接复用）**不**复现，全量 Tick 上下文才触发；该形状是 **PLAN-1153 在途**登记的同族（其 253/291 行 `retarget_moved_list_locals`），按 T-05 路由规则移交：D-1154-05 关闭记录 + 新债 **D-1155-01**（owner 1153，关闭条件=012 `--source` 装载退出 0 且 `ADnH` 两次 `a_h 7→6→5`）。V-05 被在途兄弟计划阻断，非本计划范围缺口。证据 `plan-artifacts/plan-1155/t05/`。
-- [ ] T-06 冻结验收与规范候选
+- [x] T-06 冻结验收与规范候选
   - work，AC-01～04。依赖 T-02～T-05 的适用结果，收齐 V-07 与职责组。
+  - [✅ 2026-11-29] 验收冻结见 `plan-artifacts/plan-1155/t06-freeze.md`：V-01～04、V-06、V-07 全过；V-05 阻断已移交 D-1155-01（1153 在途）。V-07 补两负控（未登记 toast 变体具名缺席；错误签名 `source.widget-host-argument: storage.get has no overload for (str, str)`）。职责组：ace-source 2 红=D-1154-03 先存红；ace-av 15 红=provider 制备缺席（补制备后 15/15 定向复绿）；ace-host 12 红=release 工件缺席/master 漂移/墙钟超时，逐项具名归因，均非本计划触面。SD-01/SD-02 已起草（m2-autoui 新节 + m2-stdlib-io §5.1，lang worktree `bd8c22ad3`）。统一全量回归留 final review/merge。
 - [ ] T-07 独立复审
   - review，AC-05。依赖 T-06。
 - [ ] T-08 落地与逐例回填
@@ -110,6 +111,8 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 ## 9. 复审记录
 
 2026-11-28 stage: new | plan_id: PLAN-1155 | revision: r1 | outcome: pass（入口与并行边界已核对） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
+
+2026-11-29 stage: work | plan_id: PLAN-1155 | revision: r1 | outcome: pass | worktree_path: `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}` | branch: plan-1155-dev（两仓同分支名；auto-web/auto-down 组内 detached 依赖树） | base_commit: auto-lang f970f35cd / auto-ui 38a40b7a | code_commit: auto-lang bb4829108→3d549dc6(仓内)→aae78e0f8→bd8c22ad3，auto-ui 00904953→3f6f9c1e | dependency_revisions: AutoOS e1ab9815（原源只读） | task_ids: T-01～T-06 | evidence: `D:/autostack/plan-artifacts/plan-1155/`（t01-baseline、t02-design、t06-freeze、各回放证据 JSON） | blockers: V-05（012 组件入口）阻断于 D-1155-01（mir.use-after-move，owner PLAN-1153 在途，已移交）；ace-host 12 红=release 工件缺席/master 漂移（具名逐条归因于 t06-freeze）；统一全量回归留 final review/merge | next_responsible_role: review（T-07）
 
 ## 10. 待澄清事项
 
