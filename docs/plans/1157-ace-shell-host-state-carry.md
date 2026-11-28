@@ -5,7 +5,7 @@ feature_name: ACE 宿主状态携带内建（shell.host/1 的 state_save 与类�
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-29
-plan_revision: 2
+plan_revision: 3
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1150]
@@ -161,7 +161,7 @@ pub trait ShellHost {
 
 | delta_id | 操作 | 目标 | 当前与交付规则 | 理由 | 验收 |
 |---|---|---|---|---|---|
-| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` 的 PLAN-1150 节 | 另起「PLAN-1157」小节，接在同一张面表之后：内建目录行加六个符号与可擦除值域；记录形态行写明运行期形状的分流与 `load` 的 JSON 写法；错误行写明形状不符与非 JSON 的具名失败；上限行写明保存侧的两种上限、读取侧的文本预算，以及 `ListElems`、`TableEntries` 发生在保存之前；公开桥行加 `save`/`load`/`StateValue`、默认失败的结局形态与嵌入宿主的四条约束；永久验证行列出用例与固定组（含 `ace-host`，它经 `conformance.rs` 重放车道用例）；边界节把「会话里的文本状态……未交付」一条改成已交付的措辞，并写明执行中取消的观察点、动态浮点没有算术、函数值不可携带 | 让嵌入宿主能在多次运行之间携带值 | AC-01～05 |
+| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` 的 PLAN-1150 节 | 另起「PLAN-1157」小节，接在同一张面表之后：内建目录行加六个符号与可擦除值域；记录形态行写明运行期形状的分流与 `load` 的 JSON 写法；错误行写明形状不符与非 JSON 的具名失败；上限行写明保存侧的两种上限、读取侧的文本预算，以及 `ListElems`、`TableEntries` 发生在保存之前；公开桥行加 `save`/`load`/`StateValue`、默认失败的结局形态与嵌入宿主的四条约束；永久验证行列出用例与固定组，并写明 `ace-host` 是共享同一批工具的宿主一致性组、不含这些用例；边界节把「会话里的文本状态……未交付」一条改成已交付的措辞，并写明执行中取消的观察点、动态浮点没有算术、函数值不可携带 | 让嵌入宿主能在多次运行之间携带值 | AC-01～05 |
 | SD-02 | modify | `docs/specs/ace-migration/m2-os-apps.md` 的 984/SHELL 节 | 「会话内回调与执行中取消留待 Design 62 阶段 2」改为：值跨运行携带由 PLAN-1157 交付，链接到 m2-host 的小节；未验证项保持原样 | 这一句在 PLAN-1157 之后不再成立 | AC-01～05 |
 
 ## 6. 测试设计
@@ -180,7 +180,7 @@ pub trait ShellHost {
 | V-07 | AC-05，取消与重入 | 取消标志预置后调用 `state_save` 与 `state_load_int`；宿主在 `save` 里再触达内建；宿主在 `save` 里起一次嵌套的 `run_shell_script` | 车道、av-core 单元、桥 | 前者 `Cancelled` 且宿主没被调用；后两者得 `host.reentry`，外层保存照常完成 | — |
 | V-08 | AC-05，同跑 | 脚本 `print`、`state_save`、`print`、`state_load_text`、`print` 交错 | 车道与桥 | console 恰为 `a\nb\nlater\nc\n`，宿主的调用序列是 `save s`、`load s` | — |
 | V-09 | AC-05，仓外消费者 | 仓外 consumer 只依赖两个公开 crate，模拟三次提交：第一次保存记录、文本、整数、浮点与两个列表，第二次读取并打印、再保存，第三次读取；另备不实现 `save`/`load` 的宿主、保存函数值的脚本、`char` | `plan-artifacts/plan-1157/` 下的 consumer 与桥用例 | 第二次的 console 恰为 `a.txt:b.txt\n7\n3\n你好\n5\n1.5\n`，第三次得 `6`；反例各得具名诊断 | Windows x64 |
-| V-10 | AC-05，既有车道 | 不带新内建的既有用例 | `cargo t ace-av`、`ace-facade`、`ace-source`、`ace-host` | 相对基面零变化；PLAN-1150 的 19 条车道用例与 14 条桥用例照常通过 | 既有用例 |
+| V-10 | AC-05，既有车道 | 不带新内建的既有用例 | `cargo t ace-av`、`ace-facade`、`ace-source`、`ace-host` | 相对基面逐用例零变化；PLAN-1150 的 19 条车道用例与 14 条桥用例照常通过。`ace-host` 是 `ace-conformance` 自己的套件，与本计划共享同一批工具，作为回归对照一并运行 | 既有用例 |
 | V-11 | AC-03，资源终态 | 一次既有保存又有读取的运行 | 车道执行 | arena 账本闭合：分配与释放逐个对应，存活为零 | — |
 
 ## 7. 验收标准
@@ -210,8 +210,13 @@ pub trait ShellHost {
 - [x] T-03 公开桥与用例
   - owner_stage: work。依赖 T-02。桥加 `StateValue` 与两个带默认实现的方法，适配器转发；桥用例落地（V-03～V-09 经 `run_shell_script`）。兑现 AC-05 的桥侧证据。
   - 2026-11-29 完成。`shell_bridge.rs` 加公开的 `StateValue`（带 `From<av-core 的 StateValue>`）、`NO_STATE_CARRY`、`ShellHost::save`/`load` 的默认实现（`ShellHostError::Failed`，经桥成为 `shell.failed: …`）与适配器转发；签名不含 ACE 内部类型。用例 `tests/p1157_state_carry_bridge.rs` 8 例（`t03-bridge-4.log`，合计 0.08s，`#![cfg(windows)]`）：三次提交的往返（V-03、V-04：第二次的 console 恰为 `a.txt:b.txt\n7\n3\n你好\n5\n1.5\n`，第三次得 `6`，宿主的调用序列逐项相同）、默认宿主对六个内建的拒绝（V-05：`run/av.error`，消息 `shell.failed: state carry is not supported by this host`）、预置取消标志（V-07）、同跑（V-08）、超限（V-06：`DynTypeNodes`）、函数值的源码诊断、`save` 里起嵌套运行的 `host.reentry`、缺键。PLAN-1150 的 14 例桥用例照常通过（`t03-bridge-p1150.log`）。V-09 的仓外消费者留在 T-04。
-- [ ] T-04 跑固定组并准备消费者
+- [x] T-04 跑固定组并准备消费者
   - owner_stage: work。依赖 T-03。跑 `cargo t ace-av`、`ace-facade`、`ace-source`、`ace-host`，与基线对照；在证据目录建仓外 consumer 跑 V-09 的三次提交与三个反例。起草 SD-01 与 SD-02。兑现 V-09、V-10。
+  - 2026-11-29 完成。四个固定组在分支尖端 `f550b7255` 与基面 `24ab823a1`（与主线的合并基）各跑一轮，逐用例对照（`t04-groups.log`、`groups-{head,base}-{av,rest}/run/results.json`，对照输出 `t04-compare.txt`）。**本分支红而基面绿的用例为 0**。两边都红的 29 条是基线既有红：`ace-av` 的 `c_provider_1125` 8 条与 `py_lane_probe_1094` 7 条、`ace-facade` 的 `p969_t02_console_lane_grants_and_capture`、`ace-host` 的 `governance` 7 条与 `rust_lowering` 2 条等共 11 条、`ace-source` 的 `packages` 2 条。基面红而本分支绿的 3 条（`bstr_1064_t01_longest_chain_probe`、`sys973_v03_process_spawn_capture_timeout_exit`、`mir_native_rounds_failure_liveness_and_caps`）都在与本计划无关的模块里，对负载敏感。只在本分支上的 39 条全是本计划的新用例，全绿；只在基面上的 1 条是改名的 `catalog_lists_six_fixed_symbols`。PLAN-1150 的 19 条车道用例与 14 条桥用例照常通过。
+  - 计数：`ace-av` 1930 条，1915 过、15 红（基面 1902 条，17 红）；`ace-facade` 122 条，121 过、1 红（基面 114/1）；`ace-source` 1172 条，1170 过、2 红（基面 1170/2）；`ace-host` 145 条，134 过、11 红（基面 133/12）。准备：本分支 `ace-av` 498s、其余三组 39s；基面 `ace-av` 656s、其余 68s（与别的会话并发，`-j 4`）。运行：73s、146s、113s、150s。新用例最长 7.69s（`a_list_past_the_element_limit_never_reaches_the_save`：七万次 `push` 加七万元素的字面量），其余都在 0.3s 以内。
+  - 跑法上的两个事实，留给后来的人：其一，`ace-av` 要单独准备与运行——四组一起准备时，后面的组重编了 `av-worker.exe`，第一组的工具回执就对不上，驱动以 `PREPARATION_REQUIRED` 拒绝整次运行；其二，同一工作树上不能同时跑两份固定组脚本，它们会互相还原工作树、互相删证据（这次踩过，废了两轮）。
+  - V-09 的仓外消费者：`plan-artifacts/plan-1157/probe`（`Cargo.toml` 只依赖 `auto-lang-core` 与 `auto-lang-ace-host` 两个 path 依赖，指向本工作树）。最终状态下的运行 `t04-probe-run.log`（冷构建 172s，54 腿）：同一宿主上先保存后读取、跨多次 `run_shell_script` 调用（L1 保存整数、布尔、浮点、两种文本、列表与记录；L2 取回得 `5 true 7.5 你好 6 8`、`a.txt:b.txt 7`、`3`），三个反例各得具名诊断（不实现 `save`/`load` 的宿主：`shell.failed: state carry is not supported by this host`；`char`：`cannot serialize char`；函数值：`bind/source.shell-host-argument`）。桥用例 `v03_v04_state_crosses_three_runs_through_the_public_entry` 是同一件事在仓内的三次提交。探针的构建产物已删除以腾出磁盘，探针源码与四轮日志保留。
+  - SD-01 与 SD-02 已落到 `m2-host.md`（另起 PLAN-1157 小节，改 PLAN-1150 边界的最后一条）与 `m2-os-apps.md`（984/SHELL 一段）。
 - [ ] T-05 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-12，核对 AC-01～05 与 SD-01、SD-02，确认没有指令形状的改动。兑现 AC-06。
 - [ ] T-06 合入与交接
@@ -227,6 +232,9 @@ pub trait ShellHost {
   - 评审未核对、由 T-01 补上的：`recs[0]` 在普通 profile 下是不是视图（实测 `rows[0]` 是动态值，保存成它的 JSON）；`Unit` 作为值实参（实测得 `source.shell-host-argument`）。
   - 第 2 版相对第 1 版的合同变化：§1、§3、§4、§5.1、§5.2、§5.4、§5.5、规范增量、§6（新增 V-11、V-12，改 V-01～V-06、V-09、V-10）、§7、§8、§10。目标与验收阈值不变。
   - 第 2 版在起草阶段没有再做一轮独立评审：上面的处置以探针与用例的实测为据，T-05 的终审重放全部用例并核对 SD-01、SD-02。
+- 2026-11-29，`stage: work | plan_id: PLAN-1157 | plan_revision: 2 → 3 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1157/auto-lang | branch: plan-1157-dev | base_commit: 24ab823a1 | work_commit: f550b7255 | tasks: T-01, T-02, T-03, T-04 完成 | next: review/T-05`。
+  - 第 3 版只改一处事实：评审 R-07 说 `ace-host`「经 `conformance.rs` 重放车道用例」，第 2 版照单收下了；T-04 实测不成立——`ace-host` 跑的是 `ace-conformance` 自己的套件（145 条，两边相同），不含 `plan1150` 与 `plan1157` 的用例。它是不起作用的对照组之外的回归对照：与本计划共享同一批工具。SD-01 的描述、V-10 的行与规范里的永久验证行都已改正。目标、验收与任务不变。
+  - 工作阶段的验收结果：AC-01～05 由工作树内的用例兑现（车道 22 例、单元 19 例、桥 8 例、仓外消费者），V-10 的逐用例对照见 T-04 记录；SD-01、SD-02 已落盘，待 T-05 核对。未兑现：AC-06（评审）、AC-07（合入）。
 
 ## 10. 待澄清事项
 

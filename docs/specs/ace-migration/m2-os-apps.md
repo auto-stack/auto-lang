@@ -42,11 +42,13 @@ SHELL/AI/CODER/CODERS/EDIT/CLOSURE 及 T-05..07 属 M2-B：开工前置 M2A-08
 ### 984/SHELL：AutoShell 脚本与结构化管道
 
 承接方是 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md)。
-本仓侧交付为 [PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)，
-即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1：`shell.host/1`
-内建目录与公开桥 `run_shell_script`。已验接口见
+本仓侧的交付有两件：[PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)，
+即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1——`shell.host/1`
+内建目录与公开桥 `run_shell_script`；以及 [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md)，
+阶段 2 的状态携带内建 `state_save` 与类型化读取。已验接口见
 [m2-host](m2-host.md#plan-1150shell-宿主内建shellhost1与公开桥)。
 
 原脚本闭包、`try/catch` 与取消子进程回收尚未由 AV 验证。普通 Auto 车道上闭包值可用；
-`try/catch` 能编译但接不住 `DivByZero` 陷阱。会话内回调与执行中取消留待 Design 62
-阶段 2。逐项覆盖与未覆盖项见 auto-shell PLAN-084 §8.9。
+`try/catch` 能编译但接不住 `DivByZero` 陷阱。会话内的回调与 console 由阶段 1 的公开桥承载，
+值跨运行携带由 PLAN-1157 承载；执行中取消的观察点已实测（回调在途时不被打破，打断子进程属宿主）。
+逐项覆盖与未覆盖项见 auto-shell PLAN-084 §8.9。
