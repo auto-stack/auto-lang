@@ -166,6 +166,10 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 **V-04 · 007 真窗收据（已取）**：`ace_node_desktop_window.exe --source examples/ui/007-stats-board/src/front/app.at --evidence <json> --instances 1 --hold-ms 4000 --min-frames 2`，二进制由 auto-ui `66895499` + auto-lang `67bfaa803` 构建（2m35s）。结果：**exit 0、`frames_rendered=8`、`errors=[]`**，4 秒。`sessions[0].labels` 读回 `h2: Dashboard`、`span: Campaign Insights`、`span: Campaign Alerts`、`span: 123k`、`span: System Alerts`、`span: 89k`、`span: Promotional Offers`、`span: 3k`、`span: Traffic Distribution`、`span: 175k`、`span: All Traffic`、`span: 14,582` … 共 60 余条；状态行 `dashboard_title=Dashboard`、`stat1_value=123k`。与 104 的登记收据（60 条 label、texts=0）一致。证据 `plan-artifacts/plan-1153/t05-windows/007-source.{json,log}`。
 观察（不在本计划范围，未处理）：标签里 `span: n32.5k`、`span: n128` 疑为货币符号被替换成 `n`，属文本渲染面，登记备查。
 
+**V-02 · 018 包面（裁定后推进）**：`--project` 编译与装载通过。开窗需要 018 自己的后端：相对 `/api/books` 先报 `http.client: unsupported url scheme`——示例在 split 拓扑下没有把相对字面量前缀到 split 基址，已在窗口示例补上（auto-ui `plan-1153-dev` 第二个提交）；之后后端日志出现 `REQ GET /api/books`，开窗停在下一层：`global.shared-store: value does not match its checked layout`（`store BooksStore` 的 `.books = Http.get_json("/api/books")` 是无类型动态记录列表，在独立链接的壳件与页面两个 widget 程序之间传递时过不了共享 store 的布局校验，`av-core/src/program_snapshot/store.rs`）。**尚未取得一帧**；这是 018 的新首错，属类型/所有权面。另：对工作树示例目录起 `auto service` 会因组内 auto-lang 与主检出 auto-web 的 `links = auto_web_contract` 冲突失败，主检出目录可用（8080，已停）。
+
+**裁定后的其余状态**：011 的三个内建、所有权规则与组件面 handler 语句尚未开工；026 未再推进。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
