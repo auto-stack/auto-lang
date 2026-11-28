@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-11-28
-plan_revision: 38
+plan_revision: 39
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -25,6 +25,13 @@ touched_goals: [GOAL-002]
 按 [1071 冻结分母](archive/1071-autoui-w1-av.md)（示例表 35 例＋70 Widgets 页＋981 W1 五组）逐行对 AutoUI 104–126 的 AV/Iced 收据，明细见 §5「W1 AV 收据对账」。结论：**35 示例中 32 例有归档交付的 AV 收据（2 例无收据：U01 的 003-converter、011-calculator；1 例红：U03 的 015-notes），70 个 Widgets 页中 33 页有页级 AV/Iced 收据，37 页没有（含画廊首页 1 页实跑仍红）**；981 W1 五组已绑定在案。015 原样 AV 回放在当前二进制上四次实跑仍红，首个阻断已前移，债务保持开放。`UI-W1-AV` **不能签发**，本轮只做对账与登记，未实现、未改产品代码、未签任何新 PASS。
 
 **用户裁定（2026-11-26）**：①015 走**新开 AutoLang 实现刀补证**——015 留在 W1 分母内，补齐列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力后由 AutoUI 复验六 handler 链，再关 D-985-W1-01；不采用带债务签发。②39 行无收据行**全部留在 W1 分母**，由 **AutoUI U 组后继计划**补页级/例级 AV/Iced 收据并沉到 `m2-autoui.md` §14，补齐后才签发；不具名移出。AutoLang 实现刀已建：[1146](1146-age-component-notes-015-av-replay.md)（drafting，待用户确认后开工）。AutoUI U 组后继计划已建：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26；127–130 经用户核实为未开工的组件库立项目，已随 131 一并提交）。
+
+### 2026-11-28 r39 · index 归因更正；donut-chart 页的回退已修；仍不签发
+
+- **更正 r38**：画廊 index 不是 PLAN-120 批次带回的语言仓回退。131 的二分采信了未测的端点；回退前的配对下 index 退出 0，但宿主只把 2 个单元送进编译器，图表组件根本没被编译。PLAN-1146 阶段一的包闭包组装把图表组件纳入后，暴露的是本来就有的语言缺口。排查与证据见 [PLAN-1151](1151-age-component-self-field-regression.md)。
+- **修掉的两处（[PLAN-1151](1151-age-component-self-field-regression.md)）**：① AutoUI PLAN-131 T-21 的 `math.*` 改名漏到包面，使 **donut-chart 页在 master 上退出 4**（985 把它记为「已收」）——改名现在只在组件面事件车道生效，该页恢复退出 0；② 没有默认值的 `List` 值参数此前无类型，图表组件 handler 里的 `.data` 读留下 `self`——现按裸 `List` 定型，index 转储单元的 `self` 类诊断从 90 条清零。
+- **index 现状**：编译停在 16 条 `verify.view-escape`，全部是 `var v = d[f]`（对 `Dyn` 行按字符串键取值进局部），交 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md) 裁定与实现。flow-diagram 页从装载拒绝变为运行期 `Trap { ObjectMissing }`（视图值函数读动态键），同属这片语义。
+- **对签发的影响不变**：`UI-W1-AV` 仍不签发。
 
 ### 2026-11-28 r38 · AutoUI PLAN-131 交付后的对账更正；仍不签发
 
@@ -995,7 +1002,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 
 | 类别 | 页数 | 页 | 对账状态 |
 |---|---|---|---|
-| 有页级 AV/Iced 收据 | 33 | 123 的 13 布局页（absolute/alignment/center/col/flex/grid/grid-span/position/responsive/row/sizing/spacing/kitchen-sink）；125 的 7 页（accordion/collapsible/scroll/scrollarea/pagination/progress/slider）；107 的 5 图表页（area/bar/donut/line-chart、flow-diagram）；113 的 datatable、table；114 的 filetree、treeview；117 的 carousel；120 的 code-editor；121 的 navigationmenu；122 的 command | 已收 |
+| 有页级 AV/Iced 收据 | 33 | 123 的 13 布局页（absolute/alignment/center/col/flex/grid/grid-span/position/responsive/row/sizing/spacing/kitchen-sink）；125 的 7 页（accordion/collapsible/scroll/scrollarea/pagination/progress/slider）；107 的 5 图表页（area/bar/donut/line-chart、flow-diagram；**r39：donut-chart 页曾被 AutoUI PLAN-131 T-21 的 `math.*` 改名越界打成退出 4，[PLAN-1151](1151-age-component-self-field-regression.md) 已修，恢复退出 0**；flow-diagram 页曾被无默认 `List` 值参数拒绝，现停在运行期 `Trap { ObjectMissing }`，待 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md)）；113 的 datatable、table；114 的 filetree、treeview；117 的 carousel；120 的 code-editor；121 的 navigationmenu；122 的 command | 已收 |
 | U01 基础页无页级收据 | 3（另 form 与 U02 同页） | button、label、input | **缺证**（123 记 `/button` 仍为路由诊断；本轮 button、form 两页装载级回放退出 0、errors 为空，但未做交互 oracle，不构成收据） |
 | U02 的 25 页无页级收据 | 25 | form/select/combobox/radiogroup/checkbox/switch/datepicker/dialog/alertdialog/popover/sheet/drawer/hovercard/tooltip/dropdownmenu/contextmenu/menubar/tabs/card/avatar/badge/breadcrumb/alert/separator/skeleton | **缺证**（104 的「7/7」是 7 个示例；104 中没有任何一行同时给出这 25 个页名与实窗/Iced/AV 结果） |
 | U03 余页无页级收据 | 4 | calendar、sidebar、toast、sonner | **缺证** |
@@ -1023,7 +1030,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05） |
 | U01 / U02 / U03 / 未归属页 | button、label、input、form 及 U02 的 24 页（含 menubar）、calendar、sidebar、aspectratio、textarea、toggle、togglegroup | 宿主把控件族投影成可交互控件并接上派发（开关、浮层、选择、输入、导航、静态展示六批），逐页「操作＋读回」；menubar 另补 FStr 插值收 `bool` | **已收**（并入 §14；alertdialog 的 Cancel/Continue、sidebar 折叠触发器等具名边界见 131 §9） |
 | U03 | toast、sonner | 只有展示级：处理器体是外部 `toast()`，AV 车道不编译 | **部分**（交 AutoLang，D-985-W1-05） |
-| 画廊首页 | index | 未修：`official::area_chart` 的 `.Init` 读 `self.data`/`self.fields` 报 `no local named self`；131 代跑二分，回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次） | **缺证**（交 AutoLang，D-985-W1-05） |
+| 画廊首页 | index | **r39 更正**：不是回退。旧配对下宿主只编译 2 个单元（图表组件未编译）；闭包含图表组件后暴露既有缺口。[PLAN-1151](1151-age-component-self-field-regression.md) 修掉 `math.*` 改名越界与无默认 `List` 值参数两处，`self` 类诊断清零；现停在 16 条 `verify.view-escape`（`var v = d[f]`，`Dyn` 行按键取值） | **缺证**（交 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md)；D-985-W1-05 的 E 项已更正） |
 | U04 | 025-sys-monitor | 用户裁定具名移出 AV 分母 | **已裁定** |
 
 **r38：22 例不可复现示例的核实结果（D-985-W1-03）**。131 T-00 逐例查登记入口并重放：
