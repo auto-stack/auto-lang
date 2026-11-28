@@ -196,6 +196,37 @@ pub fn attached() -> bool {
     ATTACHED.with(|slot| slot.borrow().is_some())
 }
 
+thread_local! {
+    /// True while a shell host call is in flight on this thread.
+    static IN_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Call the attached host for `symbol`. Reentry is refused by name: a run
+/// started from inside a shell host callback cannot reach the host again,
+/// so a late callback cannot recurse into the shell.
+fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R) -> Result<R, HostError> {
+    if IN_HOST.with(std::cell::Cell::get) {
+        return Err(HostError::Io(format!(
+            "host.reentry: reentrant shell host call for `{symbol}`"
+        )));
+    }
+    let host = ATTACHED
+        .with(|slot| slot.borrow().clone())
+        .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
+    let mut host = host
+        .lock()
+        .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
+    IN_HOST.with(|flag| flag.set(true));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            IN_HOST.with(|flag| flag.set(false));
+        }
+    }
+    let _reset = Reset;
+    Ok(call(&mut *host))
+}
+
 /// What one shell builtin produces for the executor.
 pub enum ShellOutcome {
     /// A guest value for the call's destination slot.
@@ -279,14 +310,9 @@ fn trim_trailing_newlines(mut bytes: &[u8]) -> &[u8] {
 }
 
 fn run_arg(symbol: &str, args: &[Value]) -> Result<ShellRun, HostError> {
-    let host = ATTACHED
-        .with(|slot| slot.borrow().clone())
-        .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
-    let mut host = host
-        .lock()
-        .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
-    let cmd = text_str(args.first().ok_or_else(|| HostError::Io("missing command".into()))?, symbol)?;
-    host.run(&cmd)
+    let cmd = text_str(args.first().ok_or_else(|| HostError::Io("missing command".into()))?, symbol)?
+        .into_owned();
+    with_host(symbol, |host| host.run(&cmd))?
 }
 
 /// Dispatch one shell host builtin on the executor's thread.
@@ -334,25 +360,11 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
             stream_text(&run.stderr, symbol, "stderr")?;
             Ok(ShellOutcome::Value(Value::I32(run.status)))
         }
-        STATUS => {
-            let host = ATTACHED
-                .with(|slot| slot.borrow().clone())
-                .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
-            let mut host = host
-                .lock()
-                .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
-            Ok(ShellOutcome::Value(Value::I32(host.last_status())))
-        }
+        STATUS => Ok(ShellOutcome::Value(Value::I32(with_host(symbol, |host| host.last_status())?))),
         EXPORT => {
-            let host = ATTACHED
-                .with(|slot| slot.borrow().clone())
-                .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
-            let mut host = host
-                .lock()
-                .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
-            let key = text_str(&args[0], symbol)?;
-            let value = text_str(&args[1], symbol)?;
-            host.export(&key, &value)?;
+            let key = text_str(&args[0], symbol)?.into_owned();
+            let value = text_str(&args[1], symbol)?.into_owned();
+            with_host(symbol, |host| host.export(&key, &value))??;
             Ok(ShellOutcome::Value(Value::I32(0)))
         }
         _ => Err(HostError::Io(format!("shell.host: unknown symbol `{symbol}`"))),

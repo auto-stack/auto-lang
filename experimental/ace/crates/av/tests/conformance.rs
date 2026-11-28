@@ -390,3 +390,5 @@ mod plan1134_conflict;
 mod plan1134_stale;
 #[path = "cases/plan1134_slice.rs"]
 mod plan1134_slice;
+#[path = "cases/plan1150_shell_host.rs"]
+mod plan1150_shell_host;
