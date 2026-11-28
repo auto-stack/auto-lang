@@ -2117,6 +2117,10 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                     continue
                 }
             }
+            if (op == initialize_op() && value_if_node(pg, ast, links, child_with_role(pg, ast, links, stmt, "value")) >= 0) {
+                // Lowered by the caller: the initializer is a branch chain.
+                return stmt
+            }
             if (op == initialize_op() && propagate_receiver(pg, ast, links, stmt) >= 0) {
                 // Lowered by the caller: it needs a branch around the initializer.
                 return stmt
@@ -3270,6 +3274,91 @@ fn literal_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
     return token
 }
 
+// PLAN-1142 T-05: an `if` chain in value position with a place to put its
+// value: `let x = if c { a } else { b }` and `return if c { a } else { b }`.
+// The source form (`age-if-expr`) holds one expression per arm, so each arm
+// is a one-statement block that assigns its expression to a mutable result
+// local (seeded with a zero of the lane first, as the lazy fallbacks do), and
+// the caller reads that local. The arms stay lazy, and a value needs both of
+// them: no else arm is a refusal.
+// The `if` node under a value position (through the single-child wrappers),
+// or -1 when the node is not an `if` chain.
+fn value_if_node(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    var at = node
+    for (at >= 0) {
+        let at_kind = kind(pg, ast, at)
+        if (at_kind == "age-if-expr") { return at }
+        if (at_kind != "expr" && at_kind != "unary-expr" && at_kind != "postfix-expr" && at_kind != "atom-expr") { return -1 }
+        at = first_child(links, at)
+    }
+    return -1
+}
+
+// A fresh mutable local of `lane` holding a zero value, seeded in `block`.
+fn value_local(count int, statement int, owner int, lane int, locals List<List<int>>, statements List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, block int) int {
+    let base = count * 25 + statement * 8
+    let seeded = base
+    if (lane == boolean_type()) {
+        // Operands precede the expression that uses them in the table.
+        append_expression(exprs, expr_pos, base + 3, owner, constant_op(), integer_type(), 0)
+        append_expression(exprs, expr_pos, base + 4, owner, constant_op(), integer_type(), 0)
+        append_expression(exprs, expr_pos, base, owner, source_binary("eq"), boolean_type(), integer_type())
+        binary_inputs(args, base, base + 3, base + 4)
+    } else {
+        if (lane == char_type()) {
+            append_expression(exprs, expr_pos, base, owner, char_literal_op(), lane, 0)
+        } else {
+            append_expression(exprs, expr_pos, base, owner, constant_op(), lane, 0)
+        }
+    }
+    paged_push(locals, owner)
+    paged_push(locals, base + 2)
+    paged_push(locals, lane)
+    paged_push(locals, mutable_slot())
+    append_statement(statements, block, initialize_op(), base + 2, seeded, -1)
+    return base + 2
+}
+
+// The block that assigns the arm expression `value` to `result`.
+fn value_arm_block(owner int, result int, value int, at int, blocks List<List<int>>, statements List<List<int>>) int {
+    append_statement(statements, at, assign_op(), result, value, -1)
+    append_block(blocks, at, owner, fallthrough_exit(), -1, -1)
+    return at
+}
+
+fn lower_value_if(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, statement int, block int, owner int, result int, count int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64) int {
+    var current_block = block
+    var current_if = statement
+    for (current_if >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let condition = child_with_role(pg, ast, links, current_if, "cond")
+        let yes = child_with_role(pg, ast, links, current_if, "then")
+        let alternative = child_with_kind(pg, ast, links, current_if, "age-if-else")
+        if (condition < 0 || yes < 0 || alternative < 0) { return hir_unsupported() }
+        let tested = condition_value(pg, ast, links, expression_ids, condition)
+        if (tested < 0) { return hir_unsupported() }
+        let taken_value = child_with_role(pg, ast, links, yes, "value")
+        if (taken_value < 0 || paged_get(expression_ids, taken_value) < 0) { return hir_unsupported() }
+        let base = count * 25 + current_if * 8
+        let taken = value_arm_block(owner, result, paged_get(expression_ids, taken_value), base + 5, blocks, statements)
+        let nested = child_with_role(pg, ast, links, alternative, "chain")
+        if (nested >= 0) {
+            // `else if`: the else arm holds the rest of the chain.
+            append_block(blocks, base + 6, owner, fallthrough_exit(), -1, -1)
+            append_statement(statements, current_block, if_statement(), taken, tested, base + 6)
+            current_block = base + 6
+            current_if = nested
+        } else {
+            let other_value = child_with_role(pg, ast, links, alternative, "value")
+            if (other_value < 0 || paged_get(expression_ids, other_value) < 0) { return hir_unsupported() }
+            let other = value_arm_block(owner, result, paged_get(expression_ids, other_value), base + 6, blocks, statements)
+            append_statement(statements, current_block, if_statement(), taken, tested, other)
+            return 0
+        }
+    }
+    return hir_unsupported()
+}
+
 fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, expression_ids List<List<int>>, records List<List<int>>, body int, owner int, tail int, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, fuel List<int>, deadline i64, facts List<List<int>>, errors List<int>) int {
     var pending = paged_new()
     queue_block(pending, body, first_child(links, body), -1)
@@ -3318,6 +3407,20 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                     let chained = lower_is_value(pg, ast, links, src, declarations, uses, expression_ids, records, facts, matched, block, owner, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
                     if (chained != 0) { return failed(errors, statement, hir_shape_error()) }
                     append_block(blocks, block, owner, fallthrough_exit(), -1, -1)
+                    break
+                }
+                let chain = value_if_node(pg, ast, links, result)
+                if (chain >= 0) {
+                    // `return if c { a } else { b }`: the arms assign a
+                    // result local, which is the returned value.
+                    let count = row_count(ast)
+                    let chain_lane = paged_get(facts, owner)
+                    let result_local = value_local(count, statement, owner, chain_lane, locals, statements, exprs, expr_pos, args, block)
+                    let lowered = lower_value_if(pg, ast, links, expression_ids, chain, block, owner, result_local, count, exprs, expr_pos, args, blocks, statements, fuel, deadline)
+                    if (lowered != 0) { return failed(errors, statement, lowered) }
+                    let read = count * 25 + statement * 8 + 1
+                    append_expression(exprs, expr_pos, read, owner, read_op(), chain_lane, result_local)
+                    append_block(blocks, block, owner, return_exit(), -1, read)
                     break
                 }
                 if (result < 0 && paged_get(facts, owner) == unit_type()) {
@@ -3399,6 +3502,20 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
                 break
             }
             if (form == "let-stmt" || form == "var-stmt") {
+                let chain = value_if_node(pg, ast, links, child_with_role(pg, ast, links, statement, "value"))
+                if (chain >= 0) {
+                    // `let x = if c { a } else { b }`: the arms assign a
+                    // result local, and `x` is initialized from it.
+                    let count = row_count(ast)
+                    let bound_lane = paged_get(facts, statement)
+                    let result = value_local(count, statement, owner, bound_lane, locals, statements, exprs, expr_pos, args, block)
+                    let lowered = lower_value_if(pg, ast, links, expression_ids, chain, block, owner, result, count, exprs, expr_pos, args, blocks, statements, fuel, deadline)
+                    if (lowered != 0) { return failed(errors, statement, lowered) }
+                    let read = count * 25 + statement * 8 + 1
+                    append_expression(exprs, expr_pos, read, owner, read_op(), bound_lane, result)
+                    append_statement(statements, block, initialize_op(), statement, read, -1)
+                    continue
+                }
                 let receiver = propagate_receiver(pg, ast, links, statement)
                 if (receiver >= 0) {
                     let propagated = lower_propagate(pg, ast, links, declarations, uses, expression_ids, records, facts, statement, receiver, block, owner, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, errors)
