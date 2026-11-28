@@ -138,6 +138,39 @@ use app.types.owned_text_type
 use app.types.text_view_type
 use app.types.unit_type
 
+// PLAN-1142 T-03: reusable scalar temporaries. A scalar temporary lives only
+// inside the HIR statement that allocated it (every statement evaluates its
+// own expressions and stores them before the next one), so the body pass
+// hands the slot back at the statement boundary. `spare` lists (lane, slot)
+// of every scalar temporary the function allocated; entries below
+// `bound[0]` are free. Borrowed temporaries and owned lanes keep their own
+// slots: reusing one would blur a borrow or a move.
+fn temp_slot(slots List<List<int>>, owner int, lane int, spare List<List<int>>, bound List<int>) int {
+    if (!scalar(lane)) { return add_slot(slots, owner, lane, temporary_slot(), -1) }
+    var at = 0
+    for (at + 2 <= bound.get(0)) {
+        if (paged_get(spare, at) == lane) {
+            let taken_lane = paged_get(spare, at)
+            let index = paged_get(spare, at + 1)
+            // Hand the slot out: exchange its entry with the last free one.
+            // The taken entry stays above `bound`, so the next statement
+            // boundary hands the slot back exactly once.
+            let last = bound.get(0) - 2
+            paged_set(spare, at, paged_get(spare, last))
+            paged_set(spare, at + 1, paged_get(spare, last + 1))
+            paged_set(spare, last, taken_lane)
+            paged_set(spare, last + 1, index)
+            bound.set(0, last)
+            return index
+        }
+        at = at + 2
+    }
+    let fresh = add_slot(slots, owner, lane, temporary_slot(), -1)
+    paged_push(spare, lane)
+    paged_push(spare, fresh)
+    return fresh
+}
+
 fn scalar(lane int) bool {
     return lane == integer_type() || lane == boolean_type() || exact_scalar_word(lane).len() > 0
 }
@@ -280,7 +313,7 @@ fn push_expr(work List<List<int>>, id int, stage int, first int, second int) int
 // Each expression produces one typed temporary. The stack records postfix
 // work explicitly, including the two continuations of a lazy expression.
 // The current block can change even while evaluating a call argument.
-fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, fuel List<int>, deadline i64) int {
+fn lower_expression(id int, owner int, current List<List<int>>, views List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, arg_index List<List<int>>, args List<List<int>>, recs List<List<int>>, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, constants List<List<int>>, globals List<List<int>>, spare List<List<int>>, bound List<int>, fuel List<int>, deadline i64) int {
     var work = paged_new()
     var results = paged_new()
     var range = List<int>.new()
@@ -307,19 +340,23 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 if (op == read_op()) {
                     let src = declared_slot(views, slots, owner, data, range, fuel, deadline)
                     if (src < 0) { return src }
-                    if (record_at(recs, lane) >= 0 || lane == owned_text_type()) {
+                    // PLAN-1142 T-03: a scalar read folds to the local slot too.
+                    // A scalar is copied by value, so a temporary copy of it
+                    // before every use added a slot and an instruction per
+                    // read without changing what the instruction sees.
+                    if (record_at(recs, lane) >= 0 || lane == owned_text_type() || scalar(lane)) {
                         // Record and owned-text reads fold to the local slot:
                         // copies of owned values are moves (AV rejects COPY of
                         // owned types), and a read must not consume the local.
                         paged_push(results, src)
                         continue
                     }
-                    let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+                    let dst = temp_slot(slots, owner, lane, spare, bound)
                     add_instruction(instrs, block, copy_instruction(), dst, src, -1, 0, expr)
                     paged_push(results, dst)
                     continue
                 }
-                let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+                let dst = temp_slot(slots, owner, lane, spare, bound)
                 var literal = data / exact_literal_stride()
                 if (op == constant_op() || op == char_literal_op()) { literal = add_small_constant(constants, lane, data) }
                 add_instruction(instrs, block, constant_instruction(), dst, literal, -1, 0, expr)
@@ -330,7 +367,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             if (op == create_closure_op()) {
                 let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
                 if (target < 0) { return target }
-                let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+                let dst = temp_slot(slots, owner, lane, spare, bound)
                 add_instruction(instrs, block, create_closure_instruction(), dst, target, -1, 0, expr)
                 paged_push(results, dst)
                 continue
@@ -397,7 +434,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         }
         if (stage == 2) {
             let lhs = paged_pop(results)
-            let dst = add_slot(slots, owner, boolean_type(), temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, boolean_type(), spare, bound)
             let right = add_block(blocks, owner, expr)
             let skipped = add_block(blocks, owner, expr)
             let join = add_block(blocks, owner, expr)
@@ -442,14 +479,14 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == text_literal_op()) {
             // A text literal const rides the wire const table after the
             // scalar entries; detail=1 marks the text-const form.
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             add_instruction(instrs, block, constant_instruction(), dst, data, -1, 1, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
             continue
         }
         if (op == text_length_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let held = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
             add_instruction(instrs, block, str_len_instruction(), dst, held, -1, -1, expr)
@@ -459,7 +496,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == not_op() || op == neg_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             var detail = not_detail()
             if (op == neg_op()) {
@@ -474,7 +511,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == numeric_conversion_op()) {
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let source = paged_pop(results)
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             add_instruction(instrs, block, numeric_conversion_instruction(), dst, source, -1, -1, expr)
             paged_push(results, dst)
             continue
@@ -482,7 +519,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == move_value_op()) {
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let source = paged_pop(results)
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             add_instruction(instrs, block, move_instruction(), dst, source, -1, -1, expr)
             paged_push(results, dst)
             continue
@@ -490,7 +527,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == option_guard_op() || op == option_project_op() || op == result_ok_guard_op() || op == result_err_guard_op() || op == result_ok_project_op() || op == result_err_project_op() || enum_guard_form(op) || enum_project_form(op)) {
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let root = paged_pop(results)
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             var instruction = variant_guard_instruction()
             if (op == option_project_op() || op == result_ok_project_op() || op == result_err_project_op() || enum_project_form(op)) { instruction = variant_project_instruction() }
             var arm = 1
@@ -499,7 +536,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             // A result/enum arm may sit in a branch where no guard for its own
             // discriminant is live yet: the projection carries its guard.
             if (op == result_ok_project_op() || op == result_err_project_op() || enum_project_form(op)) {
-                let guard = add_slot(slots, owner, boolean_type(), temporary_slot(), -1)
+                let guard = temp_slot(slots, owner, boolean_type(), spare, bound)
                 add_instruction(instrs, block, variant_guard_instruction(), guard, root, -1, arm, expr)
             }
             add_instruction(instrs, block, instruction, dst, root, -1, arm, expr)
@@ -508,7 +545,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         }
         if (op == list_remove_op()) {
             // The element leaves the list into a temporary of its lane.
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 2) { return invalid_mir_reference() }
             add_instruction(instrs, block, list_remove_instruction(), dst, paged_get(results, first), paged_get(results, first + 1), -1, expr)
             for (paged_len(results) > first) { paged_pop(results) }
@@ -518,7 +555,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         if (op == option_none_op() || op == option_some_op() || op == result_ok_pack_op() || op == result_err_pack_op()) {
             // Pack a variant value: option arms are None(0)/Some(1); result
             // arms are Ok(0)/Err(1), both carrying exactly one payload.
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             var arm = 0
             var held = -1
             if (op == option_some_op() || op == result_err_pack_op()) {
@@ -543,7 +580,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (enum_pack_form(op)) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             let arm = enum_arm_of(op)
             let supplied = paged_len(results) - first
             var held = -1
@@ -582,7 +619,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == list_get_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 2) { return invalid_mir_reference() }
             let base = paged_get(results, first)
             let index = paged_get(results, first + 1)
@@ -604,7 +641,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         }
         if (op == list_new_op()) {
             // A fresh empty list; the lane names the list type on the wire.
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             add_instruction(instrs, block, list_new_instruction(), dst, lane, -1, -1, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
@@ -612,7 +649,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
         }
         if (op == list_len_op()) {
             // The list is read in place: its slot is the source.
-            let dst = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, integer_type(), spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             add_instruction(instrs, block, list_len_instruction(), dst, paged_get(results, first), -1, -1, expr)
             for (paged_len(results) > first) { paged_pop(results) }
@@ -632,7 +669,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == clone_op() || op == text_to_owned_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let source_view = borrow_text(slots, instrs, block, owner, paged_get(results, first), expr)
             add_instruction(instrs, block, str_to_owned_instruction(), dst, source_view, -1, -1, expr)
@@ -642,7 +679,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == char_at_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 2) { return invalid_mir_reference() }
             let source = paged_get(results, first)
             let source_view = borrow_text(slots, instrs, block, owner, source, expr)
@@ -661,7 +698,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             let source_lane = lane_of(slots, operand)
             var text = operand
             if (source_lane == text_view_type()) {
-                text = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                text = temp_slot(slots, owner, owned_text_type(), spare, bound)
                 let borrowed = borrow_text(slots, instrs, block, owner, operand, expr)
                 add_instruction(instrs, block, str_to_owned_instruction(), text, borrowed, -1, -1, expr)
                 release_borrow(slots, instrs, block, borrowed, operand, expr)
@@ -669,18 +706,18 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 if (source_lane != owned_text_type()) {
                     var rendered = text_display_instruction()
                     if (source_lane == char_type()) { rendered = str_from_char_instruction() }
-                    text = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                    text = temp_slot(slots, owner, owned_text_type(), spare, bound)
                     add_instruction(instrs, block, rendered, text, operand, -1, -1, expr)
                 }
             }
-            let codepoint = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            let codepoint = temp_slot(slots, owner, integer_type(), spare, bound)
             let ten = add_small_constant(constants, integer_type(), 10)
             add_instruction(instrs, block, constant_instruction(), codepoint, ten, -1, 0, expr)
-            let newline_char = add_slot(slots, owner, char_type(), temporary_slot(), -1)
+            let newline_char = temp_slot(slots, owner, char_type(), spare, bound)
             add_instruction(instrs, block, char_from_codepoint_instruction(), newline_char, codepoint, -1, -1, expr)
-            let newline = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+            let newline = temp_slot(slots, owner, owned_text_type(), spare, bound)
             add_instruction(instrs, block, str_from_char_instruction(), newline, newline_char, -1, -1, expr)
-            let line = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+            let line = temp_slot(slots, owner, owned_text_type(), spare, bound)
             let line_text = borrow_text(slots, instrs, block, owner, text, expr)
             let line_newline = borrow_text(slots, instrs, block, owner, newline, expr)
             add_instruction(instrs, block, str_concat_instruction(), line, line_text, line_newline, -1, expr)
@@ -691,13 +728,13 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             let stdout_operation = platform_name_index("io_stdout")
             let write_operation = platform_name_index("io_write_some")
             if (stdout_operation < 0 || write_operation < 0) { return invalid_mir_reference() }
-            let handle = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            let handle = temp_slot(slots, owner, integer_type(), spare, bound)
             add_instruction(instrs, block, platform_call_instruction(), handle, stdout_operation, paged_len(operands), 0, expr)
             let written_text = borrow_text(slots, instrs, block, owner, line, expr)
             let begin = paged_len(operands)
             paged_push(operands, handle)
             paged_push(operands, written_text)
-            let written = add_slot(slots, owner, integer_type(), temporary_slot(), -1)
+            let written = temp_slot(slots, owner, integer_type(), spare, bound)
             add_instruction(instrs, block, platform_call_instruction(), written, write_operation, begin, 2, expr)
             release_borrow(slots, instrs, block, written_text, line, expr)
             for (paged_len(results) > first) { paged_pop(results) }
@@ -705,7 +742,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == char_to_codepoint_op() || op == char_from_codepoint_op() || op == text_from_char_op() || op == text_display_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             var instruction = char_to_codepoint_instruction()
             if (op == char_from_codepoint_op()) { instruction = char_from_codepoint_instruction() }
@@ -717,7 +754,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
             continue
         }
         if (op == len_bytes_op()) {
-            let dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+            let dst = temp_slot(slots, owner, lane, spare, bound)
             if (paged_len(results) - first != 1) { return invalid_mir_reference() }
             let source = paged_get(results, first)
             let source_view = borrow_text(slots, instrs, block, owner, source, expr)
@@ -770,7 +807,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 if (access + 1 >= paged_len(globals)) { return invalid_mir_reference() }
                 let cell = paged_get(globals, access + 1)
                 let access_mode = paged_get(globals, access + 2)
-                let cell_dst = add_slot(slots, owner, lane, temporary_slot(), -1)
+                let cell_dst = temp_slot(slots, owner, lane, spare, bound)
                 if (access_mode == 1) {
                     add_instruction(instrs, block, global_get_instruction(), cell_dst, cell, -1, -1, expr)
                 } else {
@@ -808,7 +845,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 let actual = lane_of(slots, source)
                 let wanted = parameter_lane(views, slots, target, k)
                 if (actual == text_view_type() && wanted == owned_text_type()) {
-                    let owned = add_slot(slots, owner, owned_text_type(), temporary_slot(), -1)
+                    let owned = temp_slot(slots, owner, owned_text_type(), spare, bound)
                     add_instruction(instrs, block, str_to_owned_instruction(), owned, source, -1, -1, expr)
                     release_borrow(slots, instrs, block, source, source, expr)
                     paged_set(operands, begin + k, owned)
@@ -914,6 +951,9 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
     var local_rows = List<int>.new()
     local_rows.push(0)
     local_rows.push(0)
+    var spare = paged_new()
+    var bound = List<int>.new()
+    bound.push(0)
     paged_push(current, entry)
     push_body(work, hir_entry, entry, -1, -1, -1)
     for (paged_len(work) > 0) {
@@ -929,6 +969,8 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
         if (!account(fuel, deadline, count)) { return bind_budget() }
         var k = 0
         for (k < count) {
+            // Every temporary of the previous statement is dead here.
+            bound.set(0, paged_len(spare))
             let at = paged_get(views, range.get(0) + k)
             let op = paged_get(statements, at + 1)
             let first = paged_get(statements, at + 2)
@@ -942,7 +984,7 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
                 push_body(work, second, body, body, after, body)
                 paged_set(current, 0, after)
             } else {
-                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
+                let value = lower_expression(second, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, fuel, deadline)
                 if (value < 0) { return value }
                 if (op == if_statement()) {
                     let join = add_block(blocks, owner, source)
@@ -974,9 +1016,9 @@ fn lower_body(hir_entry int, owner int, entry int, views List<List<int>>, exprs 
             let result = paged_get(hir_blocks, block * 6 + 5)
             var value = -1
             if (result < 0) {
-                value = add_slot(slots, owner, unit_type(), temporary_slot(), -1)
+                value = temp_slot(slots, owner, unit_type(), spare, bound)
             } else {
-                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, fuel, deadline)
+                value = lower_expression(result, owner, current, views, exprs, expr_pos, arg_index, args, recs, functions, slots, blocks, instrs, operands, constants, globals, spare, bound, fuel, deadline)
                 if (value < 0) { return value }
             }
             let status = finish_block(blocks, paged_get(current, 0), return_terminator(), value, -1, -1)

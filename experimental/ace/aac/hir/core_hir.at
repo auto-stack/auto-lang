@@ -14,6 +14,8 @@ use app.base_ir.aggregate_instruction
 use app.base_ir.block_stride
 use app.base_ir.call_instruction
 use app.base_ir.copy_instruction
+use app.base_ir.constant_instruction
+use app.base_ir.return_terminator
 use app.base_ir.field_get_instruction
 use app.base_ir.function_stride
 use app.base_ir.instruction_stride
@@ -6216,6 +6218,44 @@ fn mir_control(control int, functions List<List<int>>, blocks List<List<int>>, i
         paged_set(blocks, first + 1, jump_terminator())
         paged_set(blocks, first + 3, paged_len(blocks) / block_stride())
         return 0
+    }
+    if (control == 9) {
+        // V-02 scalar face: the entry block of a function reads a temporary
+        // that only another of its blocks defines, so the
+        // definite-initialization check must refuse it. A scalar read folds
+        // to its slot (no COPY), so the read is the entry block's own
+        // terminator operand.
+        var probe = 0
+        for (probe < paged_len(instrs)) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            if (paged_get(instrs, probe + 1) == constant_instruction()) {
+                let defined = paged_get(instrs, probe)
+                let owner = paged_get(blocks, defined * block_stride())
+                var entry = 0
+                for (entry < paged_len(blocks) / block_stride()) {
+                    if (paged_get(blocks, entry * block_stride()) == owner) { break }
+                    entry = entry + 1
+                }
+                // A `return` of the function's own result lane reads it; the
+                // entry branch's condition is a bool and would be refused by
+                // the type check first.
+                var reader = -1
+                var scan = 0
+                for (scan < paged_len(blocks) / block_stride()) {
+                    if (scan != defined && paged_get(blocks, scan * block_stride()) == owner && paged_get(blocks, scan * block_stride() + 1) == return_terminator() && paged_get(blocks, scan * block_stride() + 2) >= 0) {
+                        reader = scan
+                        break
+                    }
+                    scan = scan + 1
+                }
+                if (reader < 0 && entry < defined && paged_get(blocks, entry * block_stride() + 2) >= 0) { reader = entry }
+                if (reader >= 0) {
+                    paged_set(blocks, reader * block_stride() + 2, paged_get(instrs, probe + 2))
+                    return 0
+                }
+            }
+            probe = probe + instruction_stride()
+        }
     }
     var at = 0
     for (at < paged_len(instrs)) {
