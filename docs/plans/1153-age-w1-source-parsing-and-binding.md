@@ -281,7 +281,16 @@ core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 
 
 第三批的问题：它的路径被第四批完整覆盖。按"没有 oracle 的改动不留在树里"处理——已撤掉该实现（auto-lang `plan-1153-dev` @ `e52d0df77`），行为用例 `p1153_handler_reading_a_view_data_computed_binds` 保留并注明由第四批承担。撤后复核：core 1053 例全过；原 026 仍停在同一个位置（`runtime_handler_0_23` 的 `mir.list-type`），011、018 的包面装载不变。
 
-AutoUI 侧各批没有做这种逐批复核：那些用例直接调用 prep 的私有函数，退回实现会让测试编译失败，只能说明"函数不存在"，区分不了行为。它们的反控是同一用例内的"不改写"断言，已在 V-05 表里列出。
+AutoUI 侧的红相复核（2026-11-29 补做）。prep 的私有函数被用例直接调用，退回实现只会让测试编译失败，所以改用另一种做法：逐个**断开 prep 里的调用点**（函数保留），在真实例上重放，看首错是否重现。
+
+| 断开的调用点 | 011 `--project` | 026 `--project` |
+|---|---|---|
+| `promote_app_helper_fns` | `source.module-private: private function app::prog_util.pdigit_val`（原始首错重现） | 不变 |
+| `rewrite_missing_text_builtins` | `no builtin method is_digit on str`（重现） | 不变 |
+| `type_handler_written_list_fields` | 不变 | 564 行 `no local named self`（重现） |
+| `retarget_moved_list_locals` | 不变 | `runtime_handler_0_0: mir.use-after-move`（重现） |
+
+四处都是必要的：断开任何一处，对应的真实首错就回来；全部接上时 011 装载、026 停在当前已知位置。`rewrite_package_list_params` 与 `rewrite_inline_lambda_events` 是函数内的缺陷修复，无法用断开调用点的方式复核——它们的依据是修复前的损坏产物（`children: List< }>,` 等）与 T-01 的原始首错 `expected fn, found widget`。
 
 **第八轮（2026-11-29，健康检查与同步 master）**
 
