@@ -7194,12 +7194,10 @@ pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
         }
     }
     F64_LITERAL_TEXTS.with(|t| *t.borrow_mut() = table);
-    MATH_RENAME.with(|m| m.set(true));
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
             F64_LITERAL_TEXTS.with(|t| t.borrow_mut().clear());
-            MATH_RENAME.with(|m| m.set(false));
         }
     }
     let _clear = Clear;
@@ -7208,9 +7206,25 @@ pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
 
 thread_local! {
     /// PLAN-1151：`math.<f>(…)` 改写成 `__age_math_<f>`（PLAN-131 T-21）只属于
-    /// 组件面事件车道——与 [`with_f64_literal_texts`] 同一作用域。包面与场景车道的
+    /// 组件面事件车道（[`compile_component_event_program`] 的整个编译期间，见
+    /// [`with_math_rename`]）。包面与场景车道的
     /// `math.*` 保持原样，由绑定器层的 `std::age_math` 嫁接（PLAN-116）解析。
     static MATH_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// PLAN-1151：在 `f` 的作用域内启用事件车道的 `math.*` 改名（PLAN-131 T-21），
+/// 退出时恢复原值。事件车道的改名点不全在 [`with_f64_literal_texts`] 的闭包里
+/// （文本叶函数在它之前铸），所以开关挂在本函数上。
+fn with_math_rename<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MATH_RENAME.with(|m| m.set(self.0));
+        }
+    }
+    let restore = Restore(MATH_RENAME.replace(true));
+    let _ = &restore;
+    f()
 }
 
 /// 幅值取自原文，符号取自字面量（折叠后）的 f32 位模式。
@@ -7701,6 +7715,19 @@ fn zero_literal(ty: TypeWord, span: Span) -> Expr {
 /// `emit_texts=false`（states-only，对齐场景车道的同名边界）：不发射文本叶
 /// 求值函数（f-string 叶在 av.owned/1 不可 lowering 的既有边界内的状态使用）。
 pub fn compile_component_event_program(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    with_math_rename(|| compile_component_event_program_inner(
+        src, module_path, alias, capabilities, node_index, emit_texts,
+    ))
+}
+
+fn compile_component_event_program_inner(
     src: &str,
     module_path: &str,
     alias: LegacyWidgetAlias,
