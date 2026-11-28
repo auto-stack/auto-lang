@@ -253,3 +253,27 @@ fn p1153_view_data_loop_body_referencing_loop_names_compiles() {
 "#;
     or_report(compile_main(&[unit("app", "app", app)]));
 }
+
+/// ⑥惰性循环体里元素的 label、以及嵌在调用里的 view-data 读（026 的
+/// `f"${.schemaColumns.len()} Columns"`）：此前都以 `no local named` 拒。
+#[test]
+fn p1153_inert_labels_and_nested_view_data_reads_compile() {
+    let app = r#"widget App {
+    model {
+        var rows List = [ { id: "a" }, { id: "b" } ]
+        var count int = 0
+    }
+    view {
+        col {
+            for i, r in .rows {
+                text r.id { style: "s" }
+            }
+            badge (text: .count) {}
+        }
+    }
+    msg { Init }
+    on { .Init -> {} }
+}
+"#;
+    or_report(compile_main(&[unit("app", "app", app)]));
+}

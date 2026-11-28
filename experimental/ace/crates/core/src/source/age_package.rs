@@ -2149,12 +2149,10 @@ pub(crate) fn hidden_value_fn(
     let binding = FieldBinding::state_at(node_index, 0, node);
     let loops = if view_expr_uses_loop(expr, loops) { loops } else { &[] };
     let (loop_sources, visible) = view_check_loop_sources(name, node, binding, loops)?;
-    let bound = match view_data_property_value(node, expr) {
-        // PLAN-118：裸 view-data 字段值按只读字面量内联（`palette: .palette`
-        // 的 view 值检查——view-data 不进 model 字段表，rename 会留下 `self`）。
-        Some(literal) => literal,
-        None => rename_expr_with_params(expr, binding, &node.fields, &visible)?,
-    };
+    // PLAN-1153（026）：裸字段与嵌在调用/f 串里的 view-data 读同一语义，先整体内联。
+    let inlined = inline_view_data_reads(node, expr);
+    let expr = inlined.as_ref().unwrap_or(expr);
+    let bound = rename_expr_with_params(expr, binding, &node.fields, &visible)?;
     let span = expr.span;
     let let_stmt = Stmt::Let {
         kw: span,
@@ -3299,10 +3297,10 @@ impl WidgetArgumentSite<'_> {
                 ).map_err(translate)?;
                 let value = if is_model_record_list(&ty, expr) {
                     expr.clone()
-                } else if let Some(literal) = view_data_property_value(&self.component.node, expr) {
-                    literal
                 } else {
-                    scope.rename(expr).map_err(translate)?
+                    // PLAN-1153（026）：裸字段与嵌在调用里的 view-data 读都按字面量内联。
+                    let inlined = inline_view_data_reads(&self.component.node, expr);
+                    scope.rename(inlined.as_ref().unwrap_or(expr)).map_err(translate)?
                 };
                 let mut function = widget_prop_evaluator(symbol, value, &ty, false);
                 function.params = widget_input_params(&self.component.node);

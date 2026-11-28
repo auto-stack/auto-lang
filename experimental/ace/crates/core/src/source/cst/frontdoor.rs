@@ -1820,7 +1820,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 }
                                 ComponentViewItem::Element(e) => {
                                     if let Some(l) = &e.label {
-                                        let check = if loops.is_empty() {
+                                        // PLAN-1153：惰性循环体内没有循环作用域，label 不进检查。
+                                        let check = if inert {
+                                            continue;
+                                        } else if loops.is_empty() {
                                             ScopedViewCheck::Value(l)
                                         } else {
                                             ScopedViewCheck::Text(l)
