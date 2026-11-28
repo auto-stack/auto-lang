@@ -10660,6 +10660,38 @@ impl<'a, 's> FnResolver<'a, 's> {
         Self::coerce_dynamic(value, expected)
     }
 
+    /// PLAN-1157: whether a value of type `vt` is, or holds at any depth, a
+    /// function — the type the dynamic cast never packs (a list of
+    /// functions, a tuple or a variant with a function payload). Record
+    /// fields never get here: a function field is refused where it is
+    /// declared. A dynamic element type cannot be seen through; an object
+    /// literal holding a function fails its own coercion instead.
+    fn vt_holds_function(&self, vt: VT) -> bool {
+        match vt {
+            VT::Function(_) => true,
+            VT::List(index) => self
+                .coll
+                .lists
+                .get(index)
+                .is_some_and(|element| self.vt_holds_function(*element)),
+            VT::Tuple(index) => self.coll.tuples.get(index).is_some_and(|elements| {
+                elements.iter().any(|element| self.vt_holds_function(*element))
+            }),
+            VT::Object(index) => self
+                .coll
+                .objects
+                .get(index)
+                .is_some_and(|element| self.vt_holds_function(*element)),
+            VT::Variant(index) => self.coll.variants.get(index).is_some_and(|variant| {
+                variant
+                    .arms
+                    .iter()
+                    .any(|(_, payload)| payload.is_some_and(|payload| self.vt_holds_function(payload)))
+            }),
+            _ => false,
+        }
+    }
+
     fn coerce_dynamic(value: ResolvedExpr, expected: VT) -> ResolvedExpr {
         if value.vt == expected || (value.vt != VT::Dyn && expected != VT::Dyn) {
             return value;
@@ -24773,14 +24805,15 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // dynamic is packed at the call site, whatever its own
                     // type is (the json primitive's rule); text keys and the
                     // other parameters keep their types. A function is the
-                    // one value type the cast does not pack — refuse it here,
-                    // by name and with the call's span, before the verifier.
+                    // one value type the cast does not pack — at any depth
+                    // of the argument's type — so refuse it here, by name
+                    // and with the argument's span, before the verifier.
                     if let Some(arg) = args
                         .iter()
                         .zip(op.params)
                         .find(|(_, &param)| param == VT::Dyn)
                         .map(|(arg, _)| arg)
-                        .filter(|arg| matches!(arg.vt, VT::Function(_)))
+                        .filter(|arg| self.vt_holds_function(arg.vt))
                     {
                         self.bind_err(
                             "source.shell-host-argument",

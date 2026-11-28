@@ -430,3 +430,56 @@ fn a_missing_key_is_the_hosts_refusal() {
     assert_eq!(message, "shell.failed: nothing saved under `nope`");
     assert_eq!(stdout_of(&report), "a\n");
 }
+
+/// A function anywhere inside the saved value's type is a source
+/// diagnostic naming the builtin, with the argument's span; the verifier
+/// never sees it.
+#[test]
+fn a_container_holding_a_function_is_a_source_diagnostic() {
+    let mut host = CarryHost::new();
+    let report = run_shell_script(
+        &request(
+            r#"fn double(x int) int {
+    return x * 2
+}
+var fs = [double, double]
+state_save("fs", fs)"#,
+            None,
+        ),
+        &mut host,
+    );
+    let (stage, code, message) = message_of(&report);
+    assert_eq!(stage, "bind");
+    assert_eq!(code, "source.shell-host-argument");
+    assert!(
+        message.contains("shell host builtin `state_save` takes a value, not a function"),
+        "{message}"
+    );
+    assert!(host.calls().is_empty());
+}
+
+/// A stored number past the range of `float` is refused by name through
+/// the bridge, never handed over as an infinity.
+#[test]
+fn a_number_past_the_float_range_is_refused_by_name() {
+    let mut host = CarryHost::new();
+    host.table
+        .borrow_mut()
+        .insert("huge".to_string(), "1e39".to_string());
+    let report = run_shell_script(
+        &request(
+            "var f = state_load_float(\"huge\")\nprint(f.to_str())",
+            None,
+        ),
+        &mut host,
+    );
+    assert_eq!(
+        message_of(&report),
+        (
+            "run".to_string(),
+            "av.error".to_string(),
+            "auto.shell.load-float.v1: state for `huge` is not a finite number".to_string()
+        )
+    );
+    assert!(stdout_of(&report).is_empty());
+}

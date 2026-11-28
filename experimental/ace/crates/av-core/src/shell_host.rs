@@ -653,12 +653,20 @@ fn load_value(symbol: &str, key: &str, state: String) -> Result<Value, HostError
             Value::Bool(b) => Value::Bool(b),
             _ => return Err(not("a bool")),
         },
-        LOAD_FLOAT => match inner {
-            Value::F32(f) => Value::F32(f),
-            Value::F64(f) => Value::F32(f as f32),
-            Value::I32(n) => Value::F32(n as f32),
-            _ => return Err(not("a number")),
-        },
+        LOAD_FLOAT => {
+            let float = match inner {
+                Value::F32(f) => f,
+                Value::F64(f) => f as f32,
+                Value::I32(n) => n as f32,
+                _ => return Err(not("a number")),
+            };
+            // A number the `float` type cannot hold (past its range) is
+            // refused by name, never handed over as an infinity.
+            if !float.is_finite() {
+                return Err(not("a finite number"));
+            }
+            Value::F32(float)
+        }
         _ => parsed,
     })
 }
@@ -1217,5 +1225,99 @@ mod tests {
             ))))
         );
         assert!(!inside_host_call(), "cleared after the outer call");
+    }
+
+    /// A number past the range of `float` is refused by name — never handed
+    /// over as an infinity.
+    #[test]
+    fn a_float_read_past_the_float_range_is_refused_by_name() {
+        let mut host = CarryHost::stored(&[
+            ("huge", "1e39"),
+            ("negative", "-1e39"),
+            ("edge", "3.4028235e38"),
+        ]);
+        for key in ["huge", "negative"] {
+            let refused =
+                with_borrowed_host(&mut host, || dispatch(LOAD_FLOAT, &[text(key)])).unwrap_err();
+            assert_eq!(
+                refused,
+                HostError::Io(format!(
+                    "{LOAD_FLOAT}: state for `{key}` is not a finite number"
+                )),
+                "{key}"
+            );
+        }
+        // The largest finite `float` still reads.
+        let edge = with_borrowed_host(&mut host, || dispatch(LOAD_FLOAT, &[text("edge")])).unwrap();
+        assert!(matches!(edge, ShellOutcome::Value(Value::F32(f)) if f.is_finite()));
+    }
+
+    /// The JSON path of a save is under the text budget too (the check after
+    /// serialization, which no other unit reaches with a container).
+    #[test]
+    fn a_serialization_over_the_text_budget_is_a_resource_denial() {
+        let at_limit = Value::Str(StrHandle::detached(
+            vec![b'x'; MAX_TEXT_BYTES - 2].into_boxed_slice(),
+        ));
+        let json = stringify(&at_limit, SAVE).expect("the quotes make it exactly 1 MiB");
+        assert_eq!(json.len(), MAX_TEXT_BYTES);
+        let over = Value::Str(StrHandle::detached(
+            vec![b'x'; MAX_TEXT_BYTES - 1].into_boxed_slice(),
+        ));
+        assert_eq!(stringify(&over, SAVE).unwrap_err(), HostError::Resource);
+    }
+
+    /// A host whose `save` and `load` panic.
+    struct PanickingStateHost;
+
+    impl ShellHostProvider for PanickingStateHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+
+        fn save(&mut self, _key: &str, _value: StateValue) -> Result<(), HostError> {
+            panic!("save panicked")
+        }
+
+        fn load(&mut self, _key: &str) -> Result<String, HostError> {
+            panic!("load panicked")
+        }
+    }
+
+    /// A state callback that panics leaves nothing behind, like a shell
+    /// callback that does: the in-flight flag and the attachment are gone
+    /// when the closure unwinds, and the thread's next dispatch works.
+    #[test]
+    fn a_panicking_state_callback_leaves_no_flag_or_attachment_behind() {
+        let mut host = PanickingStateHost;
+        for args in [vec![text("k"), Value::I32(1)], vec![text("k")]] {
+            let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = with_borrowed_host(&mut host, || {
+                    if args.len() == 2 {
+                        dispatch(SAVE, &args)
+                    } else {
+                        dispatch(LOAD, &args)
+                    }
+                });
+            }));
+            assert!(unwound.is_err(), "the panic propagates to the caller");
+            assert!(!inside_host_call(), "the in-flight flag is reset");
+            assert!(!attached(), "the attachment ended with the call");
+        }
+        let mut host = CarryHost::stored(&[("n", "5")]);
+        let read = with_borrowed_host(&mut host, || dispatch(LOAD_INT, &[text("n")])).unwrap();
+        assert!(matches!(read, ShellOutcome::Value(Value::I32(5))));
     }
 }

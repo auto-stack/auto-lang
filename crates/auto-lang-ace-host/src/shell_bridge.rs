@@ -68,8 +68,10 @@ pub enum StateValue {
     Records(String),
 }
 
-impl From<ace_av_core::shell_host::StateValue> for StateValue {
-    fn from(value: ace_av_core::shell_host::StateValue) -> Self {
+impl StateValue {
+    /// Take the executor's value over. Private: no public item of this
+    /// crate names an ACE internal type.
+    fn from_inner(value: ace_av_core::shell_host::StateValue) -> Self {
         use ace_av_core::shell_host::StateValue as Inner;
         match value {
             Inner::Text(text) => StateValue::Text(text),
@@ -198,7 +200,7 @@ impl ShellHostProvider for HostAdapter<'_> {
         value: ace_av_core::shell_host::StateValue,
     ) -> Result<(), HostError> {
         self.host
-            .save(key, value.into())
+            .save(key, StateValue::from_inner(value))
             .map_err(ShellHostError::to_host)
     }
 

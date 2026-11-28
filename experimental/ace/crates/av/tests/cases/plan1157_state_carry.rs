@@ -9,7 +9,7 @@
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::abc::encode_abc;
 use ace_av_core::abc_verify::{verify_abc_bytes, LoadedModule};
-use ace_av_core::av::{execute_sched, CancelFlag, ExecLimits, ExecTrace};
+use ace_av_core::av::{execute_sched, ExecLimits, ExecTrace};
 use ace_av_core::contract::{ExecOutcome, ResourceKind};
 use ace_av_core::host::HostError;
 use ace_av_core::shell_host::{
@@ -167,10 +167,11 @@ fn execute(
     loaded: &LoadedModule,
     host: Arc<Mutex<dyn ShellHostProvider>>,
     cancel: &AtomicBool,
+    limits: &ExecLimits,
 ) -> (ExecOutcome, String) {
     let mut capture = ConsoleCapture::default();
     let (outcome, _arena) = ace_av_core::shell_host::with_host(Some(host), || {
-        execute_sched(loaded, &ExecLimits::default(), cancel, &mut capture)
+        execute_sched(loaded, limits, cancel, &mut capture)
     });
     let stdout = String::from_utf8(capture.stdout).expect("console UTF-8");
     (outcome, stdout)
@@ -186,7 +187,23 @@ fn run_on(source: &str, host: CarryHost, preset_cancel: bool) -> Observed {
     let calls = host.calls.clone();
     let cancel = Arc::new(AtomicBool::new(preset_cancel));
     let shared: Arc<Mutex<dyn ShellHostProvider>> = Arc::new(Mutex::new(host));
-    let (outcome, stdout) = execute(&loaded, shared, &cancel);
+    let (outcome, stdout) = execute(&loaded, shared, &cancel, &ExecLimits::default());
+    let calls = calls.lock().unwrap().clone();
+    Observed {
+        outcome,
+        stdout,
+        calls,
+    }
+}
+
+/// One script on a carry host under explicit limits: what it takes to reach
+/// a save of a value the default fuel budget cannot afford to build.
+fn run_limited(source: &str, host: &CarryHost, limits: &ExecLimits) -> Observed {
+    let loaded = compile(source, true).unwrap_or_else(|ds| panic!("compile: {ds:?}"));
+    let calls = host.calls.clone();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let shared: Arc<Mutex<dyn ShellHostProvider>> = Arc::new(Mutex::new(host.clone()));
+    let (outcome, stdout) = execute(&loaded, shared, &cancel, limits);
     let calls = calls.lock().unwrap().clone();
     Observed {
         outcome,
@@ -500,7 +517,7 @@ fn v05_a_host_without_state_carry_refuses_by_name() {
         let loaded = compile(source, true).expect("compile");
         let plain: Arc<Mutex<dyn ShellHostProvider>> = Arc::new(Mutex::new(PlainHost));
         let cancel = AtomicBool::new(false);
-        let (outcome, _) = execute(&loaded, plain, &cancel);
+        let (outcome, _) = execute(&loaded, plain, &cancel, &ExecLimits::default());
         match outcome {
             ExecOutcome::Error { message, .. } => assert_eq!(message, NO_STATE_CARRY, "{source}"),
             other => panic!("{source}: expected Error, got {other:?}"),
@@ -509,34 +526,41 @@ fn v05_a_host_without_state_carry_refuses_by_name() {
 }
 
 /// V-06: state over the text budget is a resource denial, not a truncated
-/// success — on the read and on both save paths (a text scalar, and a
-/// container whose JSON is over budget).
+/// success — on the read, and on both save paths (a text scalar, and a
+/// container whose JSON is over budget). The save-side denials need a
+/// raised fuel budget to be reached: building a megabyte by concatenation
+/// costs a step a byte, so under the default budget the same script dies
+/// of `InstrSteps` before the save, and the host is not reached either way.
 #[test]
 fn v06_oversized_state_is_a_resource_denial() {
+    let over_budget = |observed: &Observed| {
+        matches!(
+            &observed.outcome,
+            ExecOutcome::Resource { kind, .. } if *kind == ResourceKind::DynTypeNodes
+        )
+    };
     let observed = run_on(
         r#"var rows = state_load("k")"#,
         CarryHost::answering(&"x".repeat(MAX_TEXT_BYTES + 1)),
         false,
     );
-    assert!(
-        matches!(observed.outcome, ExecOutcome::Resource { kind, .. } if kind == ResourceKind::DynTypeNodes),
-        "{:?}",
-        observed.outcome
-    );
+    assert!(over_budget(&observed), "{:?}", observed.outcome);
 
     // A 600-byte seed doubled eleven times is over 1 MiB of text.
     let seed = "x".repeat(600);
+    let text_script =
+        format!("var s = \"{seed}\"\nfor i in 0..11 {{\n    s = s + s\n}}\nstate_save(\"s\", s)");
+    let list_script = format!(
+        "var s = \"{seed}\"\nfor i in 0..10 {{\n    s = s + s\n}}\nvar xs = [s + \"\", s + \"\"]\nstate_save(\"xs\", xs)"
+    );
+    let afford = ExecLimits {
+        max_steps: 8_000_000,
+        ..ExecLimits::default()
+    };
+
     let host = CarryHost::new();
-    let observed = run(
-        &format!("var s = \"{seed}\"\nfor i in 0..11 {{\n    s = s + s\n}}\nstate_save(\"s\", s)",),
-        &host,
-        false,
-    );
-    assert!(
-        matches!(observed.outcome, ExecOutcome::Resource { .. }),
-        "{:?}",
-        observed.outcome
-    );
+    let observed = run_limited(&text_script, &host, &afford);
+    assert!(over_budget(&observed), "{:?}", observed.outcome);
     assert!(
         host.saves.lock().unwrap().is_empty(),
         "the host was not reached"
@@ -546,22 +570,31 @@ fn v06_oversized_state_is_a_resource_denial() {
     // the list is not (the elements are fresh values: a list literal does
     // not take a binding's owned value without `.move`).
     let host = CarryHost::new();
-    let observed = run(
-        &format!(
-            "var s = \"{seed}\"\nfor i in 0..10 {{\n    s = s + s\n}}\nvar xs = [s + \"\", s + \"\"]\nstate_save(\"xs\", xs)",
-        ),
-        &host,
-        false,
-    );
-    assert!(
-        matches!(observed.outcome, ExecOutcome::Resource { .. }),
-        "{:?}",
-        observed.outcome
-    );
+    let observed = run_limited(&list_script, &host, &afford);
+    assert!(over_budget(&observed), "{:?}", observed.outcome);
     assert!(
         host.saves.lock().unwrap().is_empty(),
         "the host was not reached"
     );
+
+    // The default budget: the fuel runs out first, and the host is not
+    // reached either way.
+    for script in [&text_script, &list_script] {
+        let host = CarryHost::new();
+        let observed = run(script, &host, false);
+        assert!(
+            matches!(
+                &observed.outcome,
+                ExecOutcome::Resource { kind, .. } if *kind == ResourceKind::InstrSteps
+            ),
+            "{:?}",
+            observed.outcome
+        );
+        assert!(
+            host.calls.lock().unwrap().is_empty(),
+            "the host was not reached"
+        );
+    }
 }
 
 /// The save has no node budget of its own: a list longer than 65,536
@@ -834,4 +867,219 @@ print(xs.len())"#,
         observed.outcome
     );
     assert_eq!(observed.stdout, "2\n5\n3\n");
+}
+
+/// Variants can be packed but not serialized: a save of one is a named
+/// failure at the call and the host is not reached (a variant is not part
+/// of the JSON value domain, like `char`).
+#[test]
+fn a_variant_is_refused_by_name_at_the_save() {
+    for source in [
+        "enum Color { Red, Green }\nvar c = Color.Green\nstate_save(\"c\", c)",
+        "var s = Some(1)\nstate_save(\"s\", s)",
+        "var n = None\nstate_save(\"n\", n)",
+    ] {
+        let host = CarryHost::new();
+        let observed = run(source, &host, false);
+        let message = error_message(&observed);
+        assert!(
+            message.starts_with("auto.shell.save.v1: value cannot be serialized: ")
+                && message.ends_with("cannot serialize variant"),
+            "{source}: {message}"
+        );
+        assert!(host.saves.lock().unwrap().is_empty(), "{source}");
+    }
+}
+
+/// A function anywhere inside the argument's type is refused where the
+/// call resolves — by name, with the argument's span — not by the
+/// verifier's closure check, which carries no source span.
+#[test]
+fn a_container_holding_a_function_is_refused_by_name_at_the_call() {
+    let diags = compile(
+        r#"fn double(x int) int {
+    return x * 2
+}
+var fs = [double, double]
+state_save("fs", fs)"#,
+        true,
+    )
+    .expect_err("a list of functions");
+    assert!(
+        diags.iter().any(|d| {
+            d.contains("source.shell-host-argument") && d.contains("takes a value, not a function")
+        }),
+        "{diags:?}"
+    );
+}
+
+/// A stored number past the range of `float` is refused by name, never
+/// handed over as an infinity.
+#[test]
+fn a_number_past_the_float_range_is_refused_by_name() {
+    for stored in ["1e39", "-1e39"] {
+        let observed = run_on(
+            r#"var f = state_load_float("k")"#,
+            CarryHost::answering(stored),
+            false,
+        );
+        assert_eq!(
+            error_message(&observed),
+            "auto.shell.load-float.v1: state for `k` is not a finite number",
+            "{stored}"
+        );
+    }
+}
+
+/// The read side has limits of its own besides the text budget: the json
+/// parser's erasure admits 128 levels of nesting (deeper is a named
+/// failure on text that is valid JSON), and a list of tens of thousands of
+/// elements is bounded by the run's live slot bytes — so the largest list
+/// a save takes can never be read back whole.
+#[test]
+fn a_deep_or_huge_stored_value_meets_the_read_side_limits() {
+    let deep = format!("[{}0{}]", "[".repeat(130), "]".repeat(130));
+    let observed = run_on(
+        r#"var v = state_load("k")"#,
+        CarryHost::answering(&deep),
+        false,
+    );
+    let message = error_message(&observed);
+    assert!(
+        message.starts_with("auto.shell.load.v1: state for `k` is not valid JSON: ")
+            && message.contains("dyn-depth"),
+        "{message}"
+    );
+
+    let huge = format!("[{}]", vec!["0"; 60_000].join(","));
+    let observed = run_on(
+        r#"var v = state_load("k")"#,
+        CarryHost::answering(&huge),
+        false,
+    );
+    assert!(
+        matches!(
+            &observed.outcome,
+            ExecOutcome::Resource { kind, .. } if *kind == ResourceKind::SlotBytes
+        ),
+        "{:?}",
+        observed.outcome
+    );
+}
+
+/// More value shapes cross as JSON: `double` values (kept at f64), tuples
+/// (as position-keyed objects), nominal records, `nil` inside a list or an
+/// object. A `char` inside a container is the same named failure as a
+/// bare one.
+#[test]
+fn doubles_tuples_records_and_nil_cross_as_json() {
+    let saves = saved(&[
+        r#"var a double = 0.1d
+state_save("a", a)
+var t = (1, "a")
+state_save("t", t)"#,
+        r#"type Note { id int; title Str }
+var n = Note { id: 1, title: "hello" }
+state_save("note", n)"#,
+        r#"var xs = [1, nil, 3]
+var o = {"a": nil, "b": 2}
+state_save("xs", xs)
+state_save("o", o)"#,
+    ]);
+    assert_eq!(saves[0], ("a".to_string(), StateValue::Float(0.1)));
+    assert_eq!(
+        saves[1],
+        (
+            "t".to_string(),
+            StateValue::Records("{\"0\":1,\"1\":\"a\"}".to_string())
+        )
+    );
+    assert_eq!(
+        saves[2],
+        (
+            "note".to_string(),
+            StateValue::Records("{\"id\":1,\"title\":\"hello\"}".to_string())
+        )
+    );
+    assert_eq!(
+        saves[3],
+        (
+            "xs".to_string(),
+            StateValue::Records("[1,null,3]".to_string())
+        )
+    );
+    assert_eq!(
+        saves[4],
+        (
+            "o".to_string(),
+            StateValue::Records("{\"a\":null,\"b\":2}".to_string())
+        )
+    );
+
+    let host = CarryHost::new();
+    let observed = run("var xs = ['a', 'b']\nstate_save(\"xs\", xs)", &host, false);
+    assert!(
+        error_message(&observed).ends_with("cannot serialize char"),
+        "{:?}",
+        observed.outcome
+    );
+    assert!(host.saves.lock().unwrap().is_empty());
+}
+
+/// A host whose `save` raises the run's cancel flag.
+struct CancellingHost {
+    flag: Arc<AtomicBool>,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl ShellHostProvider for CancellingHost {
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, HostError> {
+        self.calls.lock().unwrap().push(cmd.to_string());
+        Ok(ShellRun {
+            status: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+        Ok(())
+    }
+
+    fn save(&mut self, _key: &str, _value: StateValue) -> Result<(), HostError> {
+        self.calls.lock().unwrap().push("save".to_string());
+        self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// V-07: a cancel flag the host raises inside `save` ends the run as
+/// `Cancelled` before the next statement — nothing after the call runs,
+/// and the host is not called again.
+#[test]
+fn a_cancel_raised_inside_a_save_ends_the_run_before_the_next_statement() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let loaded = compile(
+        r#"print("a")
+state_save("k", 1)
+print("b")
+shell_run("late")
+state_load_int("k")
+print("c")"#,
+        true,
+    )
+    .expect("compile");
+    let host: Arc<Mutex<dyn ShellHostProvider>> = Arc::new(Mutex::new(CancellingHost {
+        flag: flag.clone(),
+        calls: calls.clone(),
+    }));
+    let (outcome, stdout) = execute(&loaded, host, &flag, &ExecLimits::default());
+    assert!(matches!(outcome, ExecOutcome::Cancelled), "{outcome:?}");
+    assert_eq!(stdout, "a\n");
+    assert_eq!(*calls.lock().unwrap(), vec!["save".to_string()]);
 }
