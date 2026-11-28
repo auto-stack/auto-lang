@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 1
-current_step: 1
+current_step: 2
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
@@ -89,10 +89,15 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - 027 `--source …/027-file-manager/src/front/app.at --file-root <隔离 fixtures/file-root>`：首错不再复现——装载成功、`BootTick` 推进（tick_count 1→3）、7 帧、`errors=[]`（证据 `027-evidence2.json`）。启动目录清单请求（`file:list` 受检宿主车道）在 15s 观察窗内未出现，归 1155 受检宿主复验面。
   - 029 `--source …/029-photo-gallery/src/front/app.at`：首错**前移**——现为 `source.unsupported: `use` is not part of this source profile @Span{1380,1383}`（组件面兜底）；探针（组树内 `plan1154_dump_029_use_rejection_site`）证实 `package_candidates` 在**包面 CST**拒 `fn photo_gallery_validate_json` 体内的顶层 `try {`（归一化源 line 62，`expected statement, found `try``），`load_source` 静默落到组件面后被 `use` 行拒。原登记的 asset_browser:103:31 owned clone 被这道更早的墙掩盖。
   - 031-paint `--source …/031-paint/src/front/app.at`：退出 4，`verify widget runtime MIR: Resource { kind: VerifySteps, message: "ownership worklist exceeded its defensive visit bound" }`——复现 985 r38，T-04 定位工作量误耗/正常拒绝。
-- [ ] T-02 修 020 文本类型边界
+- [x] T-02 修 020 文本类型边界
   - work，AC-01/04。依赖 020 的 T-01。取得 V-01。
+  - 2026-11-28 修复＋V-01 收据（证据 `plan-artifacts/plan-1154/t01/020-evidence-t02.json`、`020-evidence-v01.json`、`020-evidence-seek.json`）：auto-ui `front_package_units_with` 的纯 store 分流补 `normalize_store_helper_results`（`ace_source_prep.rs`），顶层 helper 结果位 `str`→`Str` 归一落到 store 单元自身；不动 116 钉住的借用结果语言边界。新增永久回归 `tests/plan1154_store_helper_result.rs`（1/1 绿）。真窗（`--project`＋`E:/Music` 393 首＋`AUTO_MPV_LIB` 真实 libmpv）：原样装载扫描出 393 首并自动起播；`OnDuration 323.22177`、`OnTime` 0.27→4.2s 连续步进、`Next`/`Prev` 切曲（标题读回）、`PlayPause` 暂停/恢复（`st_is_playing` 翻转）、`SeekFraction 0.5` 精确落点 `161.61089`（50.000008%）、`errors=[]`、关闭后 `closed=true` 且模型/动作表清空。
+  - 观察（非本计划写面，登记债候选）：当前 master 真窗 seek 落点后 mpv 时间推进停滞（OnTime 在 161.61089 与 0 间交替）、换曲到 FLAC 后 9s 内新曲元数据未到达——属宿主媒体流道行为，与本文本修复无关（修复为装载期源拼写归一），V-01 的 App 侧轨迹与读回判据均已满足。
 - [ ] T-03 验证并修 027／029 标量克隆
   - work，AC-02/04。依赖 027／029 的 T-01。独立验证两例原入口和包侧另有的已知首错。
+  - 2026-11-28 进展①（029 首错前移修复，auto-lang）：包面 CST 的 `try-stmt`/`catch-clause`/`finally-clause`/`catch-bind`/`r-finally` 对 `age-package` 开臂（`auto-source.at`；resolve 侧 PLAN-117 已接 text 面 Try，finally/catch 绑定形仍具名拒 fail-closed）。永久回归 `plan1154_package_module_try`（conformance，3/3：正例＋双负控）。
+  - 2026-11-28 进展②（owned clone 根因＋修复，auto-lang）：`resolve.rs` 声明位（PLAN-117 r38/r40 读物化局部克隆点）的 else 分支对**任何**非文本值包 `OwnedClone`；029 的 `disabled: .locked` 读的是 **widget 头参数**（`locked: bool = false`），标量被误包 → 现状报 `source.internal: … no accepted case expr.owned_clone in descriptor`（atom:54:29；985 r38 登记的 verify.type-mismatch 是同根因的早期形态）。修复：克隆门收敛到 `vt_is_coll_owned`（只克隆持有资源的值；标量 Copy 读保持纯读）。永久回归 `plan1154_bool_attr_scalar_read`（conformance，4/4：bool 字段直读、int 字段直读、bool 头形参属性直读、头形参拷贝进局部）。
+  - 027 复验：原入口在当前配对装载成功（`027-evidence3.json`：7 帧、`errors=[]`、`BootTick` 推进；Debug 重载下首扫请求未在观察窗内出现，完整受检文件域矩阵归 114 归档收据与 1155）。
 - [ ] T-04 定位并修 031-paint 工作量
   - work，AC-03/04。依赖 031-paint 的 T-01。冻结资源配置、原窗和最小反控。
 - [ ] T-05 收据与固定组核对
