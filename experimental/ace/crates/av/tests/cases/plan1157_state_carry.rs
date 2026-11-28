@@ -623,7 +623,9 @@ state_save("xs", xs)"#,
         "the host was not reached"
     );
 
-    let wide = format!("var xs = [{}]", vec!["0"; 70_000].join(","));
+    // A literal costs three table entries per element; 23,000 elements are
+    // already past the frozen budget of 65,536 entries.
+    let wide = format!("var xs = [{}]", vec!["0"; 23_000].join(","));
     let diags = compile(&wide, true).expect_err("too many table entries");
     assert!(
         diags.iter().any(|d| d.contains("TableEntries")),
