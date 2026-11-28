@@ -21,7 +21,7 @@ affects: [docs/specs/ace-migration/m2-autoui.md]
 
 ## 变更摘要
 
-画廊的四个图表组件（`official::area_chart`、`bar_chart`、`line_chart`、`donut_chart`）在 handler 里按字符串键读取动态行的值：`for d in .data { for f in .fields { var v = d[f] … } }`，其中 `.data` 是没有默认值的 `List` 值参数（元素 `Dyn`）。包面为 handler 铸的检查函数被共享 verify 拒绝：`verify.view-escape: a whole owned element is not a value; project a field or use `remove``。这是画廊首页 index 在 W1 里缺收据的当前首阻断（[PLAN-1151](1151-age-component-self-field-regression.md) 修掉前两处后剩下的 16 条诊断，全部是这一条规则）。
+画廊的四个图表组件（`official::area_chart`、`bar_chart`、`line_chart`、`donut_chart`）在 handler 里按字符串键读取动态行的值：`for d in .data { for f in .fields { var v = d[f] … } }`，其中 `.data` 是没有默认值的 `List` 值参数（元素 `Dyn`）。包面为 handler 铸的检查函数被共享 verify 拒绝：`verify.view-escape: a whole owned element is not a value; project a field or use `remove``。这是画廊首页 index 在 W1 里缺收据的当前首阻断（[PLAN-1151](archive/1151-age-component-self-field-regression.md) 修掉前两处后剩下的 16 条诊断，全部是这一条规则）。
 
 [PLAN-1149](archive/1149-age-dyn-list-values-and-interpolation.md)（已归档）裁定的是具体标量进入 `List<Dyn>` 的装箱与插值显示，并把「组件面与场景面的动态值规则」列为非目标；它没有涉及对 `Dyn` **行**按键取值。本计划只做这一件事。当前为 r1，0/6，只做了规划，未实施。
 
