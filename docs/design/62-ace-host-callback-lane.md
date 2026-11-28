@@ -2,7 +2,7 @@
 
 2026-11-28，规划稿。承接 auto-shell 的 [PLAN-084](../../../auto-shell/docs/plans/084-ace-av-script-pilot.md) 与其[设计 041](../../../auto-shell/designs/041-ace-script-runtime.md)：`ash` 要把脚本执行从 AutoVM 换到 AV，脚本经 `system()`、`shell_query()` 等回调访问 Shell。PLAN-084 T-01 用真调用核对了本仓主线的公开嵌入接口，结论是所需的宿主回调、脚本侧动态值和会话文本都缺席。用户 2026-11-28 授权在本仓另起计划实施。本文记录取舍、分工与验收；支持状态以 current Spec 和正式交付为准。
 
-> 2026-11-28 第 2 版。[PLAN-1150](../plans/1150-ace-host-shell-callback-lane.md) 的 T-01 推翻了第 1 版的两处前提，机制与阶段划分随之修订；第 1 版的推理保留在 §7。
+> 2026-11-28 第 2 版。[PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md) 的 T-01 推翻了第 1 版的两处前提，机制与阶段划分随之修订；第 1 版的推理保留在 §7。
 
 ## 1. 已实测的事实
 
@@ -39,8 +39,8 @@
 
 | 阶段 | 交付 | 承接 PLAN-084 的缺口 | 状态 |
 |---|---|---|---|
-| 1 | `shell.host/1` 内建目录、公开入口 `run_shell_script`；记录以动态值交付 | ACE-CB-1、ACE-CB-2、ACE-REC-1 | [PLAN-1150](../plans/1150-ace-host-shell-callback-lane.md) |
-| 2 | 可携带文本的会话、会话内回调、执行中可观察的取消 | ACE-SES-1、ACE-SES-2 | 待阶段 1 落地后立项 |
+| 1 | `shell.host/1` 内建目录、公开入口 `run_shell_script`；记录以动态值交付 | ACE-CB-1、ACE-CB-2、ACE-REC-1 | 已交付：[PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md)，2026-11-28 合入 master（`f217fe68e`） |
+| 2 | 可携带文本的会话、会话内回调、执行中可观察的取消 | ACE-SES-1、ACE-SES-2 | 阶段 1 已落地，待立项 |
 
 第 1 版把「脚本车道的动态记录」单列为阶段 2。T-01 实测动态值的访问写法在前端已支持，所以它并入阶段 1，由 `shell_query` 返回 `Dyn` 交付。是否在普通 Auto 的纯源码入口同样可用，是阶段 1 留下的唯一未决项。
 
@@ -48,16 +48,16 @@
 
 ## 4. 阶段 1 契约
 
-细节、用例与收口条件在 [PLAN-1150](../plans/1150-ace-host-shell-callback-lane.md) §5～§7。这里只记对外可见的形状。
+细节、用例与收口条件在 [PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md) §5～§7。这里只记对外可见的形状。
 
 内建目录，能力位 `shell.host/1`，符号形如 `auto.shell.<verb>.v1`：
 
 | 脚本里的调用 | 出 |
 |---|---|
 | `system(cmd)` | `StrOwned`，stdout，去掉末尾换行 |
-| `shell_query(cmd)` | `Dyn`，记录列表；每条记录是对象，可 `rows[0].name` |
-| `shell_run(cmd)` | `I32`，经 Shell 自身的输出路径执行 |
-| `system_status()` | `I32` |
+| `shell_query(cmd)` | `Dyn`，记录列表；每条记录是对象，可 `rows[0].name`。记录的 JSON 由宿主的 `query` 交回，默认取 `run` 的 stdout |
+| `shell_run(cmd)` | `I32`，经 Shell 自身的输出路径执行：宿主捕获，执行器把两条流写进 console |
+| `system_status()` | `I32`，宿主经 `last_status` 报告的最近一次执行的退出码 |
 | `export(key, value)` | `I32` |
 | `exit(code)` | `Unit`，`ExecOutcome::Exit { code }` |
 
@@ -65,7 +65,7 @@
 - **错误**：宿主拒绝或失败成为带宿主文本的运行错误，该次运行里宿主不再被调用。命令非零退出不是错误。
 - **取消与线程**：同步，调用方线程。分派前查取消标志；宿主自己持有同一个标志，在回调内部自行检查。回调不可重入。
 - **上限**：文本每次调用 1 MiB，沿 `json.value/1`；超限是资源拒绝。
-- **公开入口**：`auto-lang-ace-host::run_shell_script(&AceRequest, &mut dyn ShellHost)`，签名里没有 ACE 内部类型。
+- **公开入口**：`auto_lang_ace_host::shell_bridge::run_shell_script(&AceRequest, &mut dyn ShellHost)`（crate 根没有再导出），签名里没有 ACE 内部类型。`ShellHost` 的方法是 `run`、`last_status`、`query`（默认 `query_from_run`，覆写按名回退）与 `export`。
 
 规范落点是 `docs/specs/ace-migration/m2-host.md` 与 `m2-os-apps.md` 的 984/SHELL 行。
 
@@ -77,7 +77,7 @@
 
 ## 6. 执行顺序
 
-阶段 1 是 [PLAN-1150](../plans/1150-ace-host-shell-callback-lane.md)，不依赖阶段 2 的结论。阶段 1 落地后，auto-shell PLAN-084 先做 T-02 的余下部分，同时为阶段 2 立项。每个计划走本仓的标准流程：独立工作树实施、独立复审、合入 master。
+阶段 1 是 [PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md)，不依赖阶段 2 的结论。阶段 1 落地后，auto-shell PLAN-084 先做 T-02 的余下部分，同时为阶段 2 立项。每个计划走本仓的标准流程：独立工作树实施、独立复审、合入 master。
 
 ## 7. 第 1 版的推理（已被 T-01 修正）
 

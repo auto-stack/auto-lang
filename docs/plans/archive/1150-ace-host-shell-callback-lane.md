@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1150
-status: reviewed
+status: archived
 feature_name: ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 3
-current_step: 6
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -19,7 +19,7 @@ affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 
 ## 0. 变更摘要
 
-[Design 62](../design/62-ace-host-callback-lane.md) 的首个计划。让嵌入宿主经公开接口向 AV 脚本提供 Shell 回调：新增**返回真实值的宿主内建目录** `shell.host/1`，仿照既有的 `widget.host/1`；`auto-lang-ace-host` 新增入口 `run_shell_script`，签名里不出现 ACE 内部类型。不改 `HostCall` 的指令形状，不新增 MIR/ABC 指令。
+[Design 62](../../design/62-ace-host-callback-lane.md) 的首个计划。让嵌入宿主经公开接口向 AV 脚本提供 Shell 回调：新增**返回真实值的宿主内建目录** `shell.host/1`，仿照既有的 `widget.host/1`；`auto-lang-ace-host` 新增入口 `run_shell_script`，签名里不出现 ACE 内部类型。不改 `HostCall` 的指令形状，不新增 MIR/ABC 指令。
 
 交付后，auto-shell PLAN-084 可以在 AV 上按原有写法运行 `system(cmd) -> Str`、`shell_query(cmd) -> 记录列表`、`shell_run(cmd) -> int`、`system_status() -> int`、`export(k, v)`、`exit(code)`，并用 `rows[0].name` 访问记录。宿主拒绝成为一次带诊断文本的运行错误。
 
@@ -43,7 +43,7 @@ affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 
 ## 2. 架构方案
 
-沿 [Design 62](../design/62-ace-host-callback-lane.md) §2 的取舍。链路为：
+沿 [Design 62](../../design/62-ace-host-callback-lane.md) §2 的取舍。链路为：
 
 ```
 脚本 system(cmd) → 前端内建目录 shell.host/1（resolve 拦截裸名）
@@ -262,8 +262,14 @@ V-01～V-20 已执行；V-21、V-22 随第二轮返修落地，均已执行。�
 - [x] T-06 独立复审
   - 2026-11-28 完成，三轮。首轮 `needs_fix`（R-01～R-07），返修后第二轮 `needs_fix`（R-13、R-14 与七条备注），再次返修后第三轮 `pass`：第 3 版，冻结提交 `17f6254f9`。三份回执在 §9。
   - owner_stage: review。基于冻结提交重放 V-01～V-22，核对 AC-01～05 与 SD-01、SD-02，并确认没有指令形状的改动。兑现 AC-06。
-- [ ] T-07 合入与交接
+- [x] T-07 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号与接口说明。兑现 AC-07。
+  - 2026-11-28 完成。交付提交 `f217fe68e`（快进合入，无合并提交）；规范落盘并核对哈希；本文件移入 `archive/`，指向它的链接已改到归档路径；工作树与分支的清理见 §9 末尾的收据。
+  - **交接给 auto-shell PLAN-084**（T-02 余下部分据此实现宿主）：
+    - 入口：`auto_lang_ace_host::shell_bridge::run_shell_script(&AceRequest, &mut dyn ShellHost) -> AceRunReport`，crate 根没有再导出。脚本按普通 Auto 源码编译，顶层语句就是脚本体。
+    - `ShellHost` 四个方法：`run(cmd) -> Result<ShellRun{status, stdout, stderr}, ShellHostError>`（`system` 取 stdout；`shell_run` 取两条流与退出码，流由执行器写进 console 捕获、按程序顺序，宿主自己不打印）；`last_status() -> i32`（必需方法；`system_status()` 原样返回它，`run` 与 `query` 两条路径执行的命令都算；不关心退出码的宿主可以恒返回 0）；`query(cmd) -> Result<String, ShellHostError>`（`shell_query` 交回记录的 JSON；默认是 `query_from_run(cmd)`，取 `run` 的 stdout；有结构化查询路径的宿主覆写它，只对一部分命令走结构化路径的以 `self.query_from_run(cmd)` 回退——**在覆写里写 `ShellHost::query(self, cmd)` 会解析回覆写本身，无限递归直至进程中止，只有文档拦着**）；`export(k, v)`。
+    - `AceRequest`：`console` 是 console 的唯一授权来源，`grants` 必须为空，`provider`、argv、stdin 文本、非默认入口、额外能力位都会被具名拒绝，且都发生在任何宿主回调之前。前端在标准 VM 栈的线程上编译（缺省 16 MiB，约 90 级成员链以内），执行在调用方线程，ash 可以在 1 MiB 的主线程上调用。
+    - `exit(code)` 是 `HostFailure { code: "av.exit", message: "process exit requested: <code>" }`，CLI 自己解析退出码。
 
 ### T-05 记录（第一轮，2026-11-28，工作树 `plan-1150-dev` @ `402d56d4b`）
 
@@ -462,7 +468,7 @@ p1150 fallback PASS outcome=Success { value: Unit, steps: 89 } stdout="b.txt!\n0
 
 ## 9. 复审记录
 
-- 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 1 | outcome: pass | next: work/T-01`。依据 [Design 62](../design/62-ace-host-callback-lane.md) r1 与 auto-shell PLAN-084 的缺口表起草：平台操作族加纯 Auto 包装，动态记录与会话文本留作后续阶段。
+- 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 1 | outcome: pass | next: work/T-01`。依据 [Design 62](../../design/62-ace-host-callback-lane.md) r1 与 auto-shell PLAN-084 的缺口表起草：平台操作族加纯 Auto 包装，动态记录与会话文本留作后续阶段。
 - 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 1 | outcome: needs_replan | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 65e3fbd90（零改动） | task_ids: T-01 完成 | evidence: §4 的 T-01 记录 | next: new`。T-01 推翻了第 1 版的三处前提：`fail` 在 sys 车道不存在；sys 包装带出传递的能力位要求；动态记录的访问写法在前端已支持。工作树零改动。
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 2 | outcome: pass | next: work/T-02`。机制改为返回真实值的宿主内建目录，仿 `widget.host/1`；动态记录随 `shell_query` 一并交付。目标、对 auto-shell PLAN-084 的承接与「不改指令形状」的约束不变，属于同一目标下的设计修订，沿原授权继续。§4 留下一个未决项，由 T-03 的首个动作回答。
 - 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 2 | outcome: execution_done | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 402d56d4b（测试证据绑定 0cd4f1dbc，其后一条提交只改规范） | task_ids: T-01～T-05 完成 | evidence: §8 的 T-05 记录 | next: review`。固定组五组相对基面零回归，新增 30 条用例全绿；四个组各有基线既有的红灯（准备缺失 21、主线上过期的基线 8），逐条形状在记录里，不在本计划修。
