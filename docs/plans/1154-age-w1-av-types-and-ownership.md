@@ -1,0 +1,119 @@
+---
+plan_id: PLAN-1154
+status: executing
+feature_name: W1 AV 类型与所有权补证
+author: [Codex]
+created_at: 2026-11-28
+updated_at: 2026-11-28
+plan_revision: 1
+current_step: 1
+total_steps: 7
+depends_on: [PLAN-1071, auto-ui/PLAN-131]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+---
+
+# PLAN-1154 W1 AV 类型与所有权补证
+
+## 0. 变更摘要
+
+2026-11-28 用户要求把 985 r40 的 W1 剩余工作合成三个计划，只立项。本计划承接 020 的文本类型、027／029 的 owned clone、031-paint 的所有权分析预算。r1，0/7。
+
+## 1. 目标
+
+- 恢复 020 的包面文本类型路径，复验原播放器交互。
+- 分别证明 027、029 的布尔控件属性经过正确的标量读取，再取原例窗口收据。
+- 定位 031-paint 的 worklist 消耗，以原应用与最小复现区分误耗预算和正常资源拒绝。保留完整画布操作验收。
+- 012、030 有关列表字段的既有支持先由[受检宿主计划](1155-age-w1-checked-host-operations.md)复验；若证实是本计划已有修复的同因，增一条定向消费证据。1146 T-04 的同组件 handler 展开沿原分工。
+- 1152 继续负责 index 和图表组件。985 负责统一 §14 及 W1 阶段签发。
+
+## 2. 架构方案
+
+三个验收切片分别查源类型、读取/克隆发射、MIR 所有权分析。020 从错误位置两边追到类型来源和借用归属。027、029 先分别缩小到布尔 `disabled` 读，只有发射链同因时共用修复。031-paint 独立对比工作队列、状态合并和真实处理量，优先消除重复工作。足额输入、超限输入和别名/释放反控保留。
+
+## 3. 技术栈
+
+AutoLang `ace-core/source`、`ace-av-core/src/mir_verify/mod.rs`、AV 所有权分析与运行时，AutoUI `ace_node_desktop_window` 及 117 的 029 窗口探针合同。实施树拟用 `D:/autostack/.wt/lang-1154/auto-lang`、`plan-1154-dev`；同组 AutoUI 消费验证。证据放 `D:/autostack/plan-artifacts/plan-1154/`。
+
+## 4. 需求分析与背景调查
+
+本轮授权为起草，状态 `drafting`。规划基面 AutoLang `bb3880e5f`、AutoUI `bb1b3d7c`。故障定位来自 [985 r40](985-ace-m2-certification.md)、[D-985-W1-05](KNOWN-DEBT-AND-RISKS.md#L5781) 及下列归档，开工按配对提交重跑。
+
+- 020 包面停在 `player_store:22:12` 的 `expected str, found Str`。登记入口需要真实媒体候选和原后端。[116 归档](../../../auto-ui/docs/plans/archived/116-autoui-media-players-av-vue.md)
+- 027 在 `collection_view`、029 在 `asset_browser` 各有 `owned clone requires the same owned source and result type`。029 的 `disabled: .locked` 与 1135 的 `D-1135-14` 属同类线索。1135 已交窗口查询切片，原 029 整页另有所有权预算与非 ASCII 记录字面量的具名债务，实施时按当前第一阻断逐项确认。[1135 归档](archive/1135-age-ui-viewport-query-photo-gallery.md) · [相关债务](KNOWN-DEBT-AND-RISKS.md#L5750)
+- 031-paint 的最近移交记录是 MIR ownership worklist 超限。118 的原证据取 Release 窗口、像素和存储闭环。[118 验收](../../../auto-ui/docs/plans/archived/118-autoui-paint-av-vue.md#L330)
+
+## 5. 详细设计
+
+020 检查等价输入上的借用、拥有和转移语义，明确合法复制的执行位置。027、029 同时测布尔状态绑定和真正拥有的文本克隆，校验器继续按真实形状判断。031-paint 以同一源、同一冻结资源配置比较修复前后任务数、收敛与终态；若根因涉及既有预算合同，先记录小规模与原规模的证据，再决定是否修实现或另行确认合同。遇到独立源解析问题时向对应计划挂交付依赖并保留本例验收行。
+
+### 规范增量
+
+| ID | 动作 | 目标 | 拟登记规则 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | 记录文本跨界、布尔控件属性与真正 owned clone 的经验证规则 | AC-01/02/04 |
+| SD-02 | modify | `docs/specs/ace-migration/m2-age.md` | 若有对外可见的资源或诊断修正，登记实际边界；纯算法修复在复审记录规格无变化 | AC-03/04 |
+
+## 6. 测试设计
+
+AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树按归档的 feature、后端、媒体和文件授权准备。原件不改，生成物、素材副本、临时持久化和输出用计划路径。具体脚本参数由 T-01 依据当前窗口入口映射并绑定源和 provider。以下均为待跑。
+
+| 用例 | 原登记入口及依赖 | 可观察验收 |
+|---|---|---|
+| V-01 · 020 | 原 `020-music-player/src/front/app.at`，116 的 `ace_node_desktop_window --project`，同口径媒体根、受检宿主和真实后端，按原收据准备 libmpv | 原样打开、播放、切曲和定位有实际轨迹与状态读回，保留原结束和关闭判据。最小例区分合法文本借用和非法所有权操作 |
+| V-02 · 027 | 原 `027-file-manager/src/front/app.at`，114 的 `ace_node_desktop_window --source … --file-root <隔离授权根>`，按原登记夹具，不借扩大权限取证 | 实窗装载、`BootTick` 推进、启动结束、授权根与目录摘要读回正确，正常关闭。未授权动作和真实 owned clone 作对照 |
+| V-03 · 029 | 原 `029-photo-gallery/src/front/app.at` 与 117 登记的专用原项目 Iced 窗口探针、原 Rust 后端及隔离图根。另跑 `--source` 的标量属性回归，包入口只在实际验证时记明 | 原入口首扫与 Unicode 搜索读回，坏图错误后可恢复及返回图库、正常关闭。用 1135 已交产品切片作邻例，按其源码身份区分整页验收 |
+| V-04 · 031-paint | 原 `031-paint/src/front/app.at`，118 的 Release `ace_node_desktop_window --source`，同口径内存态 storage/隔离写入准备和坐标脚本 | tap/pen 实际派发与独立像素值读回，Save → New → Load 恢复，Undo/Redo 与原末态一致。最小有效图通过，资源反控继续具名触发 |
+| V-05 · 共用边界 | 如 T-01 证明 012／030 同因，引用登记入口的定向结果。其它使用邻近的标量模型和 owned 容器用例 | 兼容值仍通过，错误释放/克隆、资源拒绝具名。避免把包面回放结果记成组件面通过 |
+
+## 7. 验收标准
+
+- **AC-01 · work** V-01 还原 020 的原包面起窗和媒体行为，精确校验文本所有权正反例。
+- **AC-02 · work** V-02、V-03 原入口分别取得收据，根因和仍开放的不同路径均明确。
+- **AC-03 · work** V-04 通过，既有资源约束按冻结条件复验。
+- **AC-04 · work** V-05、职责组与受影响 AutoUI 门通过，SD-01／02 与实际行为一致。
+- **AC-05 · review** 独立复审三片的输入、失败归因、回归与收据。
+- **AC-06 · merge** 沉淀规格并核验落地，逐例回填 985 §5 与债务台账，归档供 985 消费。
+
+## 8. 执行步骤
+
+开工前有原生 TODO 工具时登记任务 ID。T-02、T-03、T-04 各在对应基线取得后可以并行。修改同一所有权判断时先分别验证，再串行整合。031-paint 的大用例与窗口回放错峰，其他已通过行可先交阶段收据。
+
+三组最小复现可与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1155](1155-age-w1-checked-host-operations.md) 同期推进。若某例先停在另一个计划处理的诊断，仅该例的最终入口复验依赖相应交付，其余任务继续。
+
+- [x] T-01 冻结原入口和首错
+  - work，AC-01～03。逐例钉源、编译器、宿主、夹具及原收据身份。记录最小复现及原规模输入。
+  - 2026-11-28 冻结完成（证据 `D:/autostack/plan-artifacts/plan-1154/t01/`，`source-sha256.txt`＋`binary-sha256.txt`＋`evidence-sha256.txt`）：配对基面 auto-lang `e0a3c1aa3`（组树 `D:/autostack/.wt/lang-1154/auto-lang` `plan-1154-dev`）× auto-ui `bb1b3d7c`（组树 `D:/autostack/.wt/lang-1154/auto-ui` `plan-1154-dev`）× auto-web `5d97406` × auto-down `456c86a`；rustc 1.98.0 `88d9e12ae`；宿主 `ace_node_desktop_window.exe` Debug（`ace-bridge,mpv-widget`）SHA256 `e255ce009c4d…`。
+  - 020 `--project …/020-music-player/src/front/app.at --media-root E:/Music`：退出 4，`source.type-mismatch: app::player_store:22:12: expected str, found Str`——复现 985 r38。最小归因：`front_package_units_with` 把 player_store.at 判为纯 store 单元只走 `rewrite+normalize_legacy_json_import`，**跳过 `prepare_package_source`**，其 `own_helper_results`（116 R-20 把顶层 helper 结果位 `str` 归一为 `Str`）不作用于 store 单元自身；store 作为 `app::player_store` 独立模块编译时在 `fn fmt_clock` 的 `return mm_str + ":" + ss_str` 拒。
+  - 027 `--source …/027-file-manager/src/front/app.at --file-root <隔离 fixtures/file-root>`：首错不再复现——装载成功、`BootTick` 推进（tick_count 1→3）、7 帧、`errors=[]`（证据 `027-evidence2.json`）。启动目录清单请求（`file:list` 受检宿主车道）在 15s 观察窗内未出现，归 1155 受检宿主复验面。
+  - 029 `--source …/029-photo-gallery/src/front/app.at`：首错**前移**——现为 `source.unsupported: `use` is not part of this source profile @Span{1380,1383}`（组件面兜底）；探针（组树内 `plan1154_dump_029_use_rejection_site`）证实 `package_candidates` 在**包面 CST**拒 `fn photo_gallery_validate_json` 体内的顶层 `try {`（归一化源 line 62，`expected statement, found `try``），`load_source` 静默落到组件面后被 `use` 行拒。原登记的 asset_browser:103:31 owned clone 被这道更早的墙掩盖。
+  - 031-paint `--source …/031-paint/src/front/app.at`：退出 4，`verify widget runtime MIR: Resource { kind: VerifySteps, message: "ownership worklist exceeded its defensive visit bound" }`——复现 985 r38，T-04 定位工作量误耗/正常拒绝。
+- [ ] T-02 修 020 文本类型边界
+  - work，AC-01/04。依赖 020 的 T-01。取得 V-01。
+- [ ] T-03 验证并修 027／029 标量克隆
+  - work，AC-02/04。依赖 027／029 的 T-01。独立验证两例原入口和包侧另有的已知首错。
+- [ ] T-04 定位并修 031-paint 工作量
+  - work，AC-03/04。依赖 031-paint 的 T-01。冻结资源配置、原窗和最小反控。
+- [ ] T-05 收据与固定组核对
+  - work，AC-01～04。单片达到验收即可登记，最终收齐 T-02～04、V-05 与规范候选。
+- [ ] T-06 独立复审
+  - review，AC-05。依赖 T-05 的全部适用结果。
+- [ ] T-07 落地与回填
+  - merge，AC-06。依赖 T-06，985 §14 统一沉淀和 W1 签发交回 985。
+
+## 9. 复审记录
+
+2026-11-28 stage: new | plan_id: PLAN-1154 | revision: r1 | outcome: pass（已核原入口与三片职责） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
+
+## 10. 待澄清事项
+
+T-01 后更新（2026-11-28）：
+
+- 027 的 `collection_view` owned clone 首错在当前配对基面**已不再复现**（入口装载成功）——985 r38/131 移交时的登记已被后续落主工作修掉；V-02 的完整窗口收据（启动清单读回等受检宿主车道）仍待 T-03/1155 复验。
+- 029 首错前移至包面 CST 拒模块 fn 体内顶层 `try`（`photo_gallery_validate_json`，归一化 line 62）；修复后才会露出原登记的 `asset_browser:103:31` owned clone（`disabled: .locked`，布尔属性读）。两错独立：try 是文法门，owned clone 是发射/校验门。
+- 020 修法方向已钉：纯 store 单元的 prep 缺 `own_helper_results`（auto-ui `front_package_units_with` 的 store 分流），补归一即可；不动 116 钉住的"结果位 `str`＝借用"语言边界。
+
+原立項时事项：
+
+027、029 是否由同一 lowering 误判需以最小复现定。029 其它故障若仍在，绑定具名债务、修复 owner 和后续复验路径。031-paint 若确认要求调整具约束力的资源预算，先基于测量提交具体裁定；当前保留原预算口径。
