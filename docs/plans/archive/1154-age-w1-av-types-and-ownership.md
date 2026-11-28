@@ -150,3 +150,16 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
 原立项时事项：
 
 027、029 是否由同一 lowering 误判需以最小复现定。029 其它故障若仍在，绑定具名债务、修复 owner 和后续复验路径。031-paint 若确认要求调整具约束力的资源预算，先基于测量提交具体裁定；当前保留原预算口径。
+
+## 11. 合并收尾报告（merge stage 报告与时序表）
+
+- **交付**：auto-lang `9616da91c`（rebase 后；reviewed 基线 `9b6cfa78a` 经 range-diff 等价证明）／auto-ui `38a40b7a`；双仓 `--ff-only` 线性落主，master tip 已核。
+- **规范落地**：`docs/specs/ace-migration/m2-autoui.md`（§14.1-14.3，sha256 0d6203ca…）、`m2-age.md`（§11，sha256 947d59c5…）—— landed 提交内核验。
+- **回填**：985 r38 处置注记；债务台账 D-1135-14 部分关闭（语言根因修复，还原动作具名持有）＋D-1154-01..05 新登记；1153/1155/1156 引用改指 archive/。
+- **时序**（本 session）：准备（双组 prepare 档构建）≈11 min＋25 min；组执行 ace-source 158s（1170 例）／ace-av 46s（1902 例）；落主后 main 检出定向冒烟 29s（7+3 新用例全绿，重用冻结组跑证据未重跑全目录）；清理（guard＋移除＋删档）≈1 min。
+- **新用例**：conformance 7 例 0.14-0.15s、av-core 单测 3 例 0.02s、auto-ui 1 例（plan1154_store_helper_result，重读源断言）——全部 ≪10s。
+- **部署观察**：`ace_node_desktop_window` 的 debug 构建随 worktree 删除；release/生产制品未重建（不在授权交付范围），后续验证按当前 master 重构建。
+- **批量回归**：1154 非 10 的倍数、无具名里程碑 → 不触发（PLAN-898 due-check）。
+- **既有红（非本计划）**：ace-source 2（D-1154-03）、ace-av 15（c_provider/py_lane 环境族）——均已 master 归因。
+
+2026-11-29 stage: goal | plan_id: PLAN-1154 | plan_revision: r1 | round: 4 | from: merge | to: done | status: archived | outcome: pass | worktree: n/a（已清理） | commit: auto-lang 9616da91c（tip 936f4e28f）/ auto-ui 38a40b7a | next: done
