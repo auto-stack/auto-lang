@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 1
-current_step: 2
+current_step: 5
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
@@ -55,6 +55,13 @@ AutoLang `ace-core/source`、`ace-av-core/src/mir_verify/mod.rs`、AV 所有权�
 | SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | 记录文本跨界、布尔控件属性与真正 owned clone 的经验证规则 | AC-01/02/04 |
 | SD-02 | modify | `docs/specs/ace-migration/m2-age.md` | 若有对外可见的资源或诊断修正，登记实际边界；纯算法修复在复审记录规格无变化 | AC-03/04 |
 
+SD 候选（T-07 merge 时沉淀，均已实测）：
+
+- SD-01a（m2-autoui prep 合同）：纯 store 单元与消费单元同享 116 R-20 顶层 helper 结果位 `str`→`Str` 归一（020 player_store 实证；借用结果的语言边界不动）。
+- SD-01b（m2-autoui AGE 面语句）：AGE 包面**模块 fn 体**受理 `try { … } catch { … }`（029 `photo_gallery_validate_json` 实证）；`finally` 与 `catch e` 绑定形在 AGE 面具名拒（fail-closed）。
+- SD-01c（m2-autoui 属性读取）：布尔/整型等标量控件属性直读（model 字段与 widget 头形参同）＝普通标量读，零克隆；owned 克隆只包真正持有资源的值（029 `disabled: .locked` 实证；`== true` 规避拼法不再必要但保持兼容）。
+- SD-02a（m2-age 资源族）：MIR 所有权/init 工作队列的**防御性 visit 上界随槽位数缩放**（`blocks×(16×slots+16)+1024`）；冻结 `MAX_VERIFY_WORK_STEPS`（2M）仍为每 visit 实际闸门，`VerifyMemory`（16MiB/函数）不变——012 实测照常被具名拒。
+
 ## 6. 测试设计
 
 AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树按归档的 feature、后端、媒体和文件授权准备。原件不改，生成物、素材副本、临时持久化和输出用计划路径。具体脚本参数由 T-01 依据当前窗口入口映射并绑定源和 provider。以下均为待跑。
@@ -99,7 +106,7 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - 2026-11-28 进展②（owned clone 根因＋修复，auto-lang）：`resolve.rs` 声明位（PLAN-117 r38/r40 读物化局部克隆点）的 else 分支对**任何**非文本值包 `OwnedClone`；029 的 `disabled: .locked` 读的是 **widget 头参数**（`locked: bool = false`），标量被误包 → 现状报 `source.internal: … no accepted case expr.owned_clone in descriptor`（atom:54:29；985 r38 登记的 verify.type-mismatch 是同根因的早期形态）。修复：克隆门收敛到 `vt_is_coll_owned`（只克隆持有资源的值；标量 Copy 读保持纯读）。永久回归 `plan1154_bool_attr_scalar_read`（conformance，4/4：bool 字段直读、int 字段直读、bool 头形参属性直读、头形参拷贝进局部）。
   - 027 复验：原入口在当前配对装载成功（`027-evidence3.json`：7 帧、`errors=[]`、`BootTick` 推进；Debug 重载下首扫请求未在观察窗内出现，完整受检文件域矩阵归 114 归档收据与 1155）。
   - 2026-11-28 进展③（029 最终入口的具名开放路径）：try 门与 owned clone 修复后，`--source` 推进至第三墙 `source.age.component-unsupported: model has no field `store`（frontdoor 1457 门，PLAN-117 时代既有，原被 owned clone 掩盖）——029 用 VM store 模块惯用法 `use gallery_store: GalleryStore`＋`store.Init()` 调用，而 `--source` 因 `use back.api` 跳过包面 prep 的 store 别名改写；`--project` 入口另停在面路由门（`expected fn, found widget`，1135 已登记）。按 §8 条款：029 原例最终入口复验依赖 store 绑定车道（1146 T-04/后续 store 刀）交付，本计划的两处修复（try CST 臂、标量克隆门）已永久回归锁定，029 的布尔属性标量读合同由最小复现证明。
-- [ ] T-04 定位并修 031-paint 工作量
+- [x] T-04 定位并修 031-paint 工作量
   - work，AC-03/04。依赖 031-paint 的 T-01。冻结资源配置、原窗和最小反控。
   - 2026-11-28 V-04 收据（当前配对 Debug 真窗，`031-evidence-v04-tap.json`／`031-evidence-v04-chain.json`，对照 118 av-run34 oracle）：`tap(210,50)` → `PaintHit` 派发＋状态读回 `status="painted px42=#111827FF"`（独立像素回显）；`Save`（`saved=1`）→ `New`（`saved=0`/`new canvas`）→ `Load`（`loaded`/`saved=1` 恢复）→ `Undo`/`Redo`（均派发，`saved=0` 末态）——19 帧、`errors=0`，与 118 oracle 逐项一致（Debug 全链通过，未撞 118 记录的 ExecutionWall）。最小有效图（单像素）通过。资源反控：冻结资源族未动——012 实测仍被 `VerifyMemory`（16MiB 冻结预算）具名拒（见 T-05 V-05），`MAX_VERIFY_WORK_STEPS` 2M 每 visit 照查，缩放后的防御界由单测锚定。
   - 2026-11-28 定位＋修复：根因＝**误耗预算**（非振荡非正规拒绝）。实测（临时探针，auto-ui `031-t04c.log`）：拒点函数 `d_p12_color_pickerm12_color_picker___age_p_hidden_runtime_handler_1_0`，blocks=261、slots=907；旧防御界 `blocks×16+1024=5200`，实测该函数**单调收敛于 5984 visit**（两次运行逐字节一致；96% visit 推进状态，无振荡），steps 仅 ~150k（冻结 2M 预算内）。旧界不随槽位数缩放，对大槽位生成函数必误拒。修复：防御 visit 界收进 `defensive_visit_bound(blocks, slots)=blocks×(16×slots+16)+1024`（单调格每槽位翻转常数次×≤2 后继重播的推导；所有权与 init 两道工作队列同式），冻结 `MAX_VERIFY_WORK_STEPS`（2M）仍是每 visit 的实际资源闸门。放开旧界的对照运行证明整条装载链通过（7 帧、`errors=[]`）。永久单测 `ownership::defensive_visit_bound_tests`（3 例：实测锚点/小函数紧界/饱和单调）。
@@ -116,12 +123,15 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
 
 ## 10. 待澄清事项
 
-T-01 后更新（2026-11-28）：
+2026-11-28 执行后更新：
 
-- 027 的 `collection_view` owned clone 首错在当前配对基面**已不再复现**（入口装载成功）——985 r38/131 移交时的登记已被后续落主工作修掉；V-02 的完整窗口收据（启动清单读回等受检宿主车道）仍待 T-03/1155 复验。
-- 029 首错前移至包面 CST 拒模块 fn 体内顶层 `try`（`photo_gallery_validate_json`，归一化 line 62）；修复后才会露出原登记的 `asset_browser:103:31` owned clone（`disabled: .locked`，布尔属性读）。两错独立：try 是文法门，owned clone 是发射/校验门。
-- 020 修法方向已钉：纯 store 单元的 prep 缺 `own_helper_results`（auto-ui `front_package_units_with` 的 store 分流），补归一即可；不动 116 钉住的"结果位 `str`＝借用"语言边界。
+- **master 既有红（非本计划引入，两仓 master `e0a3c1aa3` 复现）**：`ace-core` lib 测试 `age_package_legacy_list_default_types_match_their_elements` 与 `packages_reject_private_access_const_assign_store_export_and_templates` 红——疑似今日 PLAN-1150 批次 binder 相关落主所致，登记给债务台账，本计划不修。
+- **020 宿主媒体观察**（V-01）：seek 落点后 mpv 时间推进停滞、FLAC 换曲元数据延迟——宿主媒体流道行为，与装载修复无关，登记债候选。
+- **029 最终入口**：依赖 store 绑定车道（`use gallery_store: GalleryStore`＋`store.Init()` VM 惯用法在无 prep 的 `--source` 道的绑定；`--project` 道的面路由门）——按 §8 条款移交，本计划的两处修复已永久回归。
+- **030 组件面列表字段门**（`st_playlist is []`）：D-985-W1-05 登记项，归 1155/131 车道。
+- **012 资源拒绝**：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB——正常资源拒绝（V-05 反控证据），其消解（缩小事件程序工作区）不在本计划三切片内。
+- **固定组 harness**：prepare 清单校验工作树状态——准备期间不得并发编辑组树源文件（本会话已实证会作废清单）；`scripts/__pycache__` 的 pyc 也在状态范围内，运行前清理/设 `PYTHONDONTWRITEBYTECODE=1`。
 
-原立項时事项：
+原立项时事项：
 
 027、029 是否由同一 lowering 误判需以最小复现定。029 其它故障若仍在，绑定具名债务、修复 owner 和后续复验路径。031-paint 若确认要求调整具约束力的资源预算，先基于测量提交具体裁定；当前保留原预算口径。
