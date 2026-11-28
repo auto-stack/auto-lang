@@ -6,7 +6,7 @@ author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 2
-current_step: 1
+current_step: 4
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -94,7 +94,7 @@ affects: [ace-migration/m2-host]
 2. **动态值支持试点脚本的访问写法。** AGE 包车道里，`json.parse` 得到的值可以 `rows[0].name + ":" + rows[1].name`，得 `a.txt:b.txt`（G1）；成员读 `row.label`、下标 `xs[0]`、数值成员 `row.n + 1` 均可用（G2、G3、G7）。不可用的是 Dyn 上的 `.len()` 与 `for … in`（G4、G5）；缺成员读是运行期陷阱 `ObjectMissing`（G8）。
 3. **普通 Auto 车道更接近 ash 的方言。** 顶层语句无需 `fn main`（A2）、无类型参数且隐式返回的函数与无类型 `fn main()`（A7）、闭包值（A10）、f-string 插值（A12）都可用。仍不可用：列表字面量（A8）、`.split()`、`.lines()`、`.to_uint()`（A9，提示用 `.parse_u64()`）、记录字段视图参与拼接（A16）；`try/catch` 能编译但接不住 `DivByZero` 陷阱（A11）。`json.parse` 宿主原语在这条车道的纯源码入口不可达（B1～B11），带类型的记录字段连 `.clone()` 之后也不能当文本用（S4a、S4b）。
 
-**由第 3 点留下的一个未决项**：动态值的成员读与下标只在 AGE 包车道实测过。普通 Auto 的纯源码入口是否同样支持，要等 T-02 有了返回 Dyn 的内建之后才能测；T-03 的首个动作就是它。
+**由第 3 点留下的一个未决项**：动态值的成员读与下标当时只在 AGE 包车道实测过。T-03 已在普通 Auto 的纯源码入口实测：支持（§8 的 T-03）。
 
 ### 角色与工作树
 
@@ -130,7 +130,7 @@ affects: [ace-migration/m2-host]
 ### 5.3 资源上限
 
 - 文本上限每次调用 1 MiB，沿 `json.value/1` 的文本预算；记录的节点数与解析深度上限同样沿用它。超限是 `ExecOutcome::Resource`，不把截断当成功。
-- 宿主交回的 `Str` 与 `Dyn` 是普通的来宾值，由来宾的 arena 拥有；运行结束时 arena 的分配与释放相抵。本计划不新建任何宿主侧槽位或账本。
+- `shell_query` 交回的记录列表由来宾的 arena 拥有，运行结束时 arena 的分配与释放相抵。`system()` 交回的文本是脱离 arena 的自有句柄，由 Rust 所有权在槽位释放时回收，arena 账本不计它。本计划不新建任何宿主侧槽位或账本。
 
 ### 5.4 公开桥
 
@@ -174,10 +174,10 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 | V-03 | AC-02，多字节往返 | 假宿主返回含中文与 emoji 的 UTF-8 | 同上 | console 的字节逐一相等 | 字节比较 | 不含非法 UTF-8 |
 | V-04 | AC-03，拒绝不被吞 | 假宿主返回 `Denied("policy: blocked")` | 同上 | `AceOutcome::Diagnostic`，消息含 `policy: blocked`；stdout 为空；假宿主的调用计数停在 1 | 结局与调用序列 | 单次拒绝 |
 | V-05 | AC-03，超限 | 假宿主返回 1 MiB 加 1 字节 | 同上 | `ResourceDenied`；console 无截断输出 | 结局 | 仅 stdout 超限 |
-| V-06 | AC-04，arena 拥有返回值 | 脚本做十次 `system` 与一次 `shell_query` 后结束 | 车道执行 | 运行结束 arena 的分配与释放相抵，存活为 0 | arena 事件 | 不测宿主侧资源 |
+| V-06 | AC-04，arena 拥有记录列表 | 脚本做十次 `system` 与一次 `shell_query` 后结束 | 车道执行 | 运行结束 arena 的分配与释放相抵，存活为 0，且记录列表确有分配 | arena 事件 | 被捕获的文本是脱离 arena 的自有句柄，账本不计；不测宿主侧资源 |
 | V-07 | AC-04，回调后的取消 | 假宿主在 `run` 内部把请求的取消标志置位，脚本其后还有一次 `system` 与一次 `print` | `run_shell_script`，带标志的请求 | `AceOutcome::Cancelled`；取消后的 `system` 没有到达宿主；`print` 没有输出 | 结局、console 字节数、调用序列 | 标志在回调内置位 |
 | V-08 | AC-05，console 与回调同跑 | 脚本先 `print` 再 `system` 再 `print` | 同上 | 两段打印与回调结果都在 console | console 捕获 | 单流 |
-| V-09 | AC-05，重入 | 假宿主在 `run` 里再次调用 `run_shell_script` | 同上 | 内层得 `host.reentry` 的具名拒绝；外层照常结束 | 内层报告 | 单层重入 |
+| V-09 | AC-05，重入 | 假宿主在 `run` 里再次调用 `run_shell_script` | 同上 | 内层在入口即得 `host.reentry` 的具名拒绝；外层照常结束 | 内层报告 | 单层重入；回调在途时直接触达内建得 `host.reentry` 由车道用例与守卫保证 |
 | V-10 | AC-05，导出与退出 | `export("K","V")`；`exit(3)` | 同上 | 假宿主收到键值且得 0；`av.exit`，消息含 3 | 调用记录、结局 | — |
 | V-11 | AC-02，记录访问 | 假宿主对 `shell_query` 返回两条记录的 JSON | 同上 | 脚本 `rows[0].name + ":" + rows[1].name` 得 `a.txt:b.txt` | console 捕获 | 两条同形记录 |
 | V-12 | AC-02，空查询 | 假宿主返回 `[]` | 同上 | 脚本照常结束，退出 0 | 结局 | 不测缺成员 |
@@ -191,7 +191,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 | AC-01 | work | 六个内建在带 `shell.host/1` 时解析为宿主 import；不带能力位时不参与解析；脚本自定义的同名函数优先（V-01、V-13） |
 | AC-02 | work | `system()` 返回与宿主 stdout 逐字节相同的文本并去掉末尾换行；`shell_query()` 返回的记录可按下标和字段名访问；空查询成功（V-02、V-03、V-11、V-12） |
 | AC-03 | work | 宿主拒绝成为带诊断文本的运行错误，该次运行里宿主不再被调用；超限是具名的资源拒绝而非截断成功（V-04、V-05） |
-| AC-04 | work | 运行结束 arena 的分配与释放相抵；回调返回后执行器观察取消标志，后续宿主调用不再派发（V-06、V-07） |
+| AC-04 | work | 运行结束 arena 的分配与释放相抵（记录列表由来宾拥有）；回调返回后执行器观察取消标志，后续宿主调用不再派发（V-06、V-07） |
 | AC-05 | work | `run_shell_script` 的签名不含 ACE 内部类型；console 与回调可同跑；重入具名拒绝；导出与退出可用（V-08～V-10） |
 | AC-06 | review | 独立重放 V-01～V-14，核对 AC-01～05、SD-01、SD-02 与实现一致；未改 `HostCall` 与 MIR/ABC |
 | AC-07 | merge | 规范落盘并合入 master；工作树经 wt-guard 清理；auto-shell PLAN-084 收到可定位的交付提交与接口说明 |
@@ -202,15 +202,20 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 - [x] T-01 核实机制并冻结设计
   - owner_stage: work。核实第 1 版的六条假设，结果与三个改变设计的发现见 §4 的 T-01 记录。原定的「两条有界探针」里的会话文本一项改为读源码：参考会话的变量携带是文本式的，求值前把值作为字面量写进前导，所以只支持 int/bool；会话执行不接 console、后端或授权。这留给 Design 62 的阶段 2。关联 AC-01。
-- [ ] T-02 建立 shell.host/1 内建目录与执行分派
-  - owner_stage: work。依赖 T-01。在前端新增目录与裸名拦截，在降级侧生成宿主 import 声明，在 `av-core` 新增准入与分派模块并接进 `av.rs` 的 `PlatformCall` 分支，把宿主对象带进执行状态；在 `ace-av` 加带宿主对象的运行入口。用例 V-01、V-04、V-05、V-06、V-07 以假宿主落地。兑现 AC-01、AC-03、AC-04。
-  - 关闭条件：一条经普通 Auto 车道运行的脚本能调用 `system` 并拿到文本；取消与拒绝两条反例在车道层可重放。
-- [ ] T-03 确认普通 Auto 车道的记录访问
-  - owner_stage: work。依赖 T-02。首个动作是在普通 Auto 的纯源码入口测 `shell_query` 返回的 Dyn 能否 `rows[0].name`。能，则落地 V-11、V-12 与 V-02、V-03；不能，则记录实测的首错，把「让普通 Auto 支持 Dyn 的成员读与下标」作为具名变更回到用户，不自行扩大前端改动。兑现 AC-02。
-- [ ] T-04 实现公开桥
-  - owner_stage: work。依赖 T-03。新增 `crates/auto-lang-ace-host/src/shell_bridge.rs`：`ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 V-08～V-10 以假宿主落地，并加一条仓内永久的嵌入 fixture。兑现 AC-03、AC-05。
+- [x] T-02 建立 shell.host/1 内建目录与执行分派
+  - owner_stage: work。依赖 T-01。在前端新增目录与裸名拦截，在降级侧生成宿主 import 声明，在 `av-core` 新增准入与分派模块并接进 `av.rs` 的 `PlatformCall` 分支；用例以假宿主落地。兑现 AC-01、AC-03、AC-04。
+  - 2026-11-28 完成。提交 `50b86c1c4`（执行器侧）、`969ff74d3`（前端与降级）、`ac6dc5db7`（17 条永久用例与重入守卫）。宿主对象经线程局部的按次挂载作用域带进执行状态，不改任何运行入口的签名。关闭条件已满足：经普通 Auto 车道运行的脚本调用 `system` 拿到文本；取消与拒绝两条反例在车道层可重放（`cargo test -p ace-av --test conformance plan1150`，17 通过，0.10s）。
+  - 实施中的两处更正：适配器给内建生成编号时本族须用全名，否则同模块两个内建撞号；`exit` 的 Unit 结果沿控件内建惯例在 import 签名里记为 `I32`。
+- [x] T-03 确认普通 Auto 车道的记录访问
+  - owner_stage: work。依赖 T-02。
+  - 2026-11-28 完成，答案是**能**：普通 Auto 的纯源码入口里，`shell_query` 返回的 Dyn 可以 `rows[0].name`。试点脚本原文经该车道得 `a.txt:b.txt`，宿主按序收到两次调用，arena 账本闭合（用例 `v11_records_from_shell_query_read_by_index_and_field`）。V-11、V-12 与 V-02、V-03 均已落地。兑现 AC-02。
+- [x] T-04 实现公开桥
+  - owner_stage: work。依赖 T-03。
+  - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
+  - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
 - [ ] T-05 跑固定组并准备消费者验证
-  - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`；在证据目录建仓外 consumer 跑 V-14。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
+  - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`，降级器有改动，另加 `ace-lowering`；在证据目录建仓外 consumer 跑 V-13。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
+  - 进行中：SD-01、SD-02 已起草并提交（`74dc05c37`）。固定组须经准备阶段（`scripts/fixed-tests.py <组> --prepare-only`），冷工作树的准备与运行结果待记。
 - [ ] T-06 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-14，核对 AC-01～05 与 SD-01、SD-02，并确认没有指令形状的改动。兑现 AC-06。
 - [ ] T-07 合入与交接
@@ -225,5 +230,5 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 ## 10. 待澄清事项
 
 - 文本上限沿 `json.value/1` 的 1 MiB。auto-shell 的真实脚本若需要更大的 `system()` 输出，要提高上限或改成分块；实施按 1 MiB 进行，由用户确认是否调整。
-- 普通 Auto 的纯源码入口是否支持 Dyn 的成员读与下标尚未实测（§4）。T-03 的首个动作回答它；若不支持，T-03 停下并回到用户。
+- 普通 Auto 的纯源码入口是否支持 Dyn 的成员读与下标（§4）。**已由 T-03 实测回答：支持**，`rows[0].name` 可用，无需前端改动。
 - 会话里的文本状态、会话内回调与执行中取消属 Design 62 的阶段 2，本计划不涉及；auto-shell PLAN-084 的 T-03 等它。
