@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1150
-status: execution_done
+status: executing
 feature_name: ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
-plan_revision: 2
-current_step: 5
+plan_revision: 3
+current_step: 4
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -24,6 +24,8 @@ affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 交付后，auto-shell PLAN-084 可以在 AV 上按原有写法运行 `system(cmd) -> Str`、`shell_query(cmd) -> 记录列表`、`shell_run(cmd) -> int`、`system_status() -> int`、`export(k, v)`、`exit(code)`，并用 `rows[0].name` 访问记录。宿主拒绝成为一次带诊断文本的运行错误。
 
 **第 2 版修订**（T-01 实测后）：第 1 版设计的是平台操作族加纯 Auto 包装，并预留了「脚本车道动态记录」作为后续阶段。T-01 推翻了这两点的前提，机制改为宿主内建目录，动态记录随 `shell_query` 一并交付。目标与对 auto-shell PLAN-084 的承接不变；详见 §4 的 T-01 记录与 §9。
+
+**第 3 版修订**（两轮独立终审之后）：第 2 版的 §5.3 把记录说成由 arena 拥有，§5.4 给 `ShellHost` 标了并未交付的 `Send`，首次终审指出与实测不符；`shell_run` 的输出按 §5.4 本该进 console 捕获，实现却丢弃了。第 3 版按实测改写这几处，加上终审要求的三条（拒绝在任何宿主回调之前、挂载不暴露可乱序释放的作用域对象、前端在 VM 栈的线程上编译），并给 `ShellHost` 加 `query`、`query_from_run` 与 `last_status`——同一条命令 `system` 要纯文本、`shell_query` 要记录，一个入口无法兼顾；退出码因此改由宿主报告。目标、验收的 ID 与对 auto-shell PLAN-084 的承接不变，沿第 4 节记录的授权继续。
 
 ## 1. 目标
 
@@ -111,7 +113,7 @@ affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 | `system(cmd)` | `auto.shell.system.v1` | `Str` | `StrOwned` | 宿主执行并捕获，返回 stdout，去掉末尾的全部 CR/LF |
 | `shell_query(cmd)` | `auto.shell.query.v1` | `Str` | `Dyn` | 宿主交回记录的 JSON（通常是对象数组）；空或纯空白的应答是空列表 |
 | `shell_run(cmd)` | `auto.shell.run.v1` | `Str` | `I32` | 宿主执行并捕获；捕获的两条流作为本次运行的 console 输出写出，返回退出码 |
-| `system_status()` | `auto.shell.status.v1` | 无 | `I32` | 最近一次宿主执行的退出码 |
+| `system_status()` | `auto.shell.status.v1` | 无 | `I32` | 最近一次宿主执行的退出码，由宿主经 `last_status` 报告——`run` 与 `query` 两条路径执行的命令都算 |
 | `export(key, value)` | `auto.shell.export.v1` | `Str`、`Str` | `I32` | 导出环境变量，0 为成功 |
 | `exit(code)` | `auto.shell.exit.v1` | `I32` | `Unit` | 终止求值，`ExecOutcome::Exit { code }` |
 
@@ -140,13 +142,15 @@ pub struct ShellRun { pub status: i32, pub stdout: Vec<u8>, pub stderr: Vec<u8> 
 pub enum ShellHostError { Denied(String), Failed(String) }
 pub trait ShellHost {
     fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError>;
-    fn query(&mut self, cmd: &str) -> Result<String, ShellHostError>; // 默认：取 run 的 stdout
+    fn last_status(&mut self) -> i32;
+    fn query(&mut self, cmd: &str) -> Result<String, ShellHostError>;        // 默认：query_from_run
+    fn query_from_run(&mut self, cmd: &str) -> Result<String, ShellHostError>; // 默认：取 run 的 stdout
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
 }
 pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRunReport;
 ```
 
-内建各取所需：`system` 用 `run` 的 stdout，`shell_run` 用 `run` 的两条流与退出码（流由执行器写进 console 捕获，宿主自己不打印），`shell_query` 用 `query` 交回的 JSON——Shell 有结构化查询路径的宿主覆写它，没有的用默认。`ShellHost` 不带 `Send` 约束：执行在调用方线程上，宿主只在那一线程被调用。
+内建各取所需：`system` 用 `run` 的 stdout，`shell_run` 用 `run` 的两条流与退出码（流由执行器写进 console 捕获，宿主自己不打印），`shell_query` 用 `query` 交回的 JSON，`system_status` 用宿主自己的 `last_status`。Shell 有结构化查询路径的宿主覆写 `query`；只对一部分命令走结构化路径的，其余以 `query_from_run` 回退——那是默认实现的具名入口，从覆写里调用 `query` 本身只会回到覆写。退出码由宿主报告而不是由桥从 `run` 的结果里记：`query` 的路径同样可能执行命令。`ShellHost` 不带 `Send` 约束：执行在调用方线程上，宿主只在那一线程被调用。
 
 `request` 沿用既有字段，`AceRequest` 不改。`console` 是 console 的唯一授权来源；`cancel` 是宿主的标志；`wall` 限界。argv、stdin 文本、非默认入口、额外能力位、`grants` 与 `provider` 都不是本车道的东西，各得具名拒绝。脚本写 console（`print`、`eprint` 或 `shell_run`）而请求未选 console，同样在运行前拒绝，宿主零调用。
 
@@ -171,7 +175,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 ## 6. 测试设计
 
-V-01～V-20 均已执行，逐条落点、结果与耗时见 §8 的 T-05 第二轮记录。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`；本次降级器也有改动，另加 `ace-lowering`。
+V-01～V-20 已执行；V-21、V-22 随第二轮返修落地。逐条落点、结果与耗时见 §8 的 T-05 记录。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`；本次降级器也有改动，另加 `ace-lowering`。
 
 | 用例 | AC / 不变量 | 输入或设置 | 入口 | 可观察的预期 | 断言与证据 | 覆盖边界 |
 |---|---|---|---|---|---|---|
@@ -195,6 +199,8 @@ V-01～V-20 均已执行，逐条落点、结果与耗时见 §8 的 T-05 第二
 | V-18 | AC-05，挂载的作用域 | 闭包式挂载下：调用结束后再触达内建；回调在途时再触达宿主；回调 panic 之后 | av-core 单元 | 调用结束后不再挂载；在途时得 `host.reentry`；panic 后标志与挂载都已复位 | `attached()`、`inside_host_call()`、内层结果 | API 不暴露作用域对象，乱序释放与遗忘无从发生 |
 | V-19 | AC-02，小栈上的编译 | 在 1 MiB 栈的线程上经桥运行含三层成员读链的脚本 | 桥 | 编译成功并正常运行，线程正常返回 | 线程的返回值 | 前端在 VM 栈线程上进行 |
 | V-20 | AC-02，`query` 的两条路径 | 只实现 `run` 的宿主（stdout 即 JSON）；覆写 `query` 的宿主 | av-core 单元与桥 | 前者默认从 stdout 取，恰一次 `run`；后者走 `query`，不调 `run` | 调用序列、console | — |
+| V-21 | AC-05，默认 `query` 之后的退出码 | 只实现 `run` 的宿主：`shell_query("fail")` 之后读 `system_status()`；对照 `shell_run("fail")` 之后 | 桥与 av-core 单元 | 都得那条命令的退出码 3 | console、结局 | — |
+| V-22 | AC-05，覆写的回退 | 覆写 `query` 的宿主只对一条命令走结构化路径，其余以 `query_from_run` 回退 | 桥 | 两类命令都成功；回退的命令恰走一次 `run`，其退出码经 `system_status()` 可读；不发生递归 | 调用序列、console、结局 | — |
 
 ## 7. 验收标准
 
@@ -204,8 +210,8 @@ V-01～V-20 均已执行，逐条落点、结果与耗时见 §8 的 T-05 第二
 | AC-02 | work | `system()` 返回与宿主 stdout 逐字节相同的文本并去掉末尾换行；`shell_query()` 返回的记录可按下标和字段名访问；空查询成功（V-02、V-03、V-11、V-12） |
 | AC-03 | work | 宿主拒绝成为带诊断文本的运行错误，该次运行里宿主不再被调用；文本或记录任一超限都是具名的资源拒绝，不是截断成功，也不改写成文本错误（V-04、V-05） |
 | AC-04 | work | 运行结束时宿主值占用的内存回落到运行前，arena 账本闭合，超过活槽位预算是具名的资源拒绝；回调返回后执行器观察取消标志，后续宿主调用不再派发（V-06、V-07） |
-| AC-05 | work | `run_shell_script` 的签名不含 ACE 内部类型；console 与回调可同跑，`shell_run` 捕获的流进入 console 捕获；任何拒绝都发生在宿主回调之前；重入具名拒绝；挂载不暴露可乱序释放的作用域对象；导出与退出可用；在 1 MiB 的调用方栈上可调用（V-08～V-10、V-15～V-19） |
-| AC-06 | review | 独立重放 V-01～V-14，核对 AC-01～05、SD-01、SD-02 与实现一致；未改 `HostCall` 与 MIR/ABC |
+| AC-05 | work | `run_shell_script` 的签名不含 ACE 内部类型；console 与回调可同跑，`shell_run` 捕获的流进入 console 捕获；任何拒绝都发生在宿主回调之前；重入具名拒绝；挂载不暴露可乱序释放的作用域对象；导出与退出可用；在 1 MiB 的调用方栈上可调用；默认 `query` 之后 `system_status()` 如实，覆写可以回退（V-08～V-10、V-15～V-22） |
+| AC-06 | review | 独立重放 V-01～V-22，核对 AC-01～05、SD-01、SD-02 与实现一致；未改 `HostCall` 与 MIR/ABC |
 | AC-07 | merge | 规范落盘并合入 master；工作树经 wt-guard 清理；auto-shell PLAN-084 收到可定位的交付提交与接口说明 |
 
 ## 8. 执行步骤
@@ -229,7 +235,8 @@ V-01～V-20 均已执行，逐条落点、结果与耗时见 §8 的 T-05 第二
 - [x] T-03 确认普通 Auto 车道的记录访问
   - owner_stage: work。依赖 T-02。
   - 2026-11-28 完成，答案是**能**：普通 Auto 的纯源码入口里，`shell_query` 返回的 Dyn 可以 `rows[0].name`。试点脚本原文经该车道得 `a.txt:b.txt`，宿主按序收到两次调用，arena 账本闭合（用例 `v11_records_from_shell_query_read_by_index_and_field`）。V-11、V-12 与 V-02、V-03 均已落地。兑现 AC-02。
-- [x] T-04 实现公开桥
+- [ ] T-04 实现公开桥
+  - 2026-11-28 第二轮终审 `needs_fix` 后再次重开：R-14（默认 `query` 之后 `system_status()` 不再反映那条命令的退出码，是返修引入的回归）、R-13（`query` 的默认实现无法从覆写里调用，自然回退写法无限递归）。
   - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的输出去向）、R-04（`console=false` 的拒绝在派发之后）、R-05（`grants`、`provider` 被静默忽略）、R-07（1 MiB 主线程上的编译期栈溢出）落在这里；原完成记录保留在下面。
   - **返修（2026-11-28，`3421816c1`）**：
     - R-04：console 的拒绝改到运行之前。降级后静态看模块的宿主 import：带 console 能力位或 `auto.shell.run.v1` 而请求未选 console，即 `ace.console/required`，宿主零调用；原先运行后的检查删除。只与宿主往来、不写 console 的脚本不需要 console 车道。
@@ -239,14 +246,15 @@ V-01～V-20 均已执行，逐条落点、结果与耗时见 §8 的 T-05 第二
   - owner_stage: work。依赖 T-03。
   - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
   - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
-- [x] T-05 跑固定组并准备消费者验证
+- [ ] T-05 跑固定组并准备消费者验证
+  - 2026-11-28 第二轮终审后再次重开：R-13、R-14 的返修会产生新的冻结提交，证据要在它上面重新成立。
   - **返修后完成（2026-11-28，`d34f0a940`）**：五个固定组相对基面零回归，本计划的 44 条新用例全绿，仓外消费者在新接口上通过；明细见下面的第二轮记录。
   - 2026-11-28 独立终审 `needs_fix` 后重开：返修会产生新的冻结提交，固定组、基线对照的结论与仓外消费者的证据都要在新提交上重新成立；下面的「T-05 记录」是 `0cd4f1dbc` 那一轮的事实，保留作历史，返修后补新的一轮。
   - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`，降级器有改动，另加 `ace-lowering`；在证据目录建仓外 consumer 跑 V-14。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
   - 2026-11-28 完成。冻结提交 `402d56d4b`，测试证据绑定 `0cd4f1dbc`（其后只有一条改规范的提交，代码树相同）。五个固定组相对基面零回归，本计划新增的 30 条用例全绿；四个组里各有基线既有的红灯，逐条形状、基线对照、V-14 的仓外消费者与逐条耗时见下文「T-05 记录」。SD-01、SD-02 已落在 `m2-host.md` 与 `m2-os-apps.md`。
   - 本步里改了两处：绑定层的 Shell 透传分支补上能力位门（`f8978fef0`），av-core 的重入守卫补上直接用例（`0cd4f1dbc`）；详见记录。
 - [ ] T-06 独立复审
-  - owner_stage: review。基于冻结提交重放 V-01～V-14，核对 AC-01～05 与 SD-01、SD-02，并确认没有指令形状的改动。兑现 AC-06。
+  - owner_stage: review。基于冻结提交重放 V-01～V-22，核对 AC-01～05 与 SD-01、SD-02，并确认没有指令形状的改动。兑现 AC-06。
 - [ ] T-07 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号与接口说明。兑现 AC-07。
 
@@ -346,7 +354,7 @@ p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "s
 
 清单 `72b1c1458c02c8eb`；收据 `plan-artifacts/plan-1150/t05-groups-d34f0a940/results.json`，sha256 前 16 位 `80ae5df812692169`。
 
-**基线对照**。沿用第一轮的基线收据（`65e3fbd90` 的内容，清单 `6aa1a0b97f6821c1`），与这轮的收据逐原子比对：四个对照组里 **HEAD 红而基线绿的为 0 条**，基线既有的红在 HEAD 上逐条同样红；只在 HEAD 出现的原子共 53 条，其中 44 条是本计划的用例（全绿），9 条属于没有基线对照的 `ace-lowering` 组。这轮的红共 30 条：第一轮列过的 29 条基线既有红之外，`ace-host` 的 `cte_probe_corpus_executes_green` 这轮又红了——它是第一轮记录过的两条负载抖动之一。
+**基线对照**。沿用第一轮的基线收据（`65e3fbd90` 的内容，清单 `6aa1a0b97f6821c1`），与这轮的收据逐原子比对：四个对照组里 **HEAD 红而基线绿的为 0 条**，基线既有的红在 HEAD 上逐条同样红；只在 HEAD 出现的原子共 53 条，其中 44 条是本计划的用例（全绿），9 条属于没有基线对照的 `ace-lowering` 组。这轮的红共 30 条：第一轮列过的 29 条之外，`ace-host` 的 `mir_native_rounds_failure_liveness_and_caps` 这轮仍红，它是第一轮记录过的两条负载抖动之一；另一条 `cte_probe_corpus_executes_green` 这轮是绿的。
 
 **V-14 仓外消费者**。`src/main.rs` 改为经 `query` 覆写走结构化路径，头注释的编号改为 V-14，退出前先离开工作目录再删除（sha256 前 16 位 `02bc06ebccc79046`）。在 `d34f0a940` 上重建（`cargo build --locked --offline`，退出 0，12s，9 个 crate 重编），运行退出 0，0.09s，两腿输出与第一轮逐字相同，跑完不留目录。日志 `t06-consumer-d34f0a940.log`，sha256 前 16 位 `638f71b3db9aeeda`。
 
