@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 1
+current_step: 2
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -86,8 +86,9 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-01 冻结原入口和现有宿主能力
   - work，AC-01～03。核版本、首错、原页动作和当前可用的宿主入口。
   - [✅ 2026-11-29] 版本钉：AutoLang worktree `D:/autostack/.wt/lang-1155/auto-lang`（`plan-1155-dev`，base f970f35cd = master HEAD）；AutoUI 主检出 38a40b7a（自规划基面 bb1b3d7c 漂移，期间 ace_source_prep 仅 1154 一个相关提交）；AutoOS e1ab9815（未漂移）。原页形状已核：toast.at 6 角 position/duration 具名变体、sonner.at `Event has been created`、alertdialog.at 同一 handler 更新 `show` 并 toast；012 包面 `clock.alarms.0..4` 字面键；030 `player_store.at:427` `dialog_open(...)`。现有宿主入口：受检目录 `WIDGET_HOST_OPS`（core/widget_host_ops.rs）+ AV 镜像 `av-core/src/widget_host.rs` + AutoUI `ace_widget_host.rs` provider；legacy `__toast` 通道（`\x1E`/`\x1F` 4 段编码，host.rs:1624）受检面无对应；存储包面仿真 `rewrite_host_storage`（ace_source_prep.rs:3127，模型字段非真宿主存储）；`dialog_open` 已被 116 合同改写为空串（首错静态面已吸收）。详证 `D:/autostack/plan-artifacts/plan-1155/t01-baseline.md`。
-- [ ] T-02 接通通知并取三页收据
+- [x] T-02 接通通知并取三页收据
   - work，AC-01/04。依赖 T-01 的 Gallery 基线。关闭 V-01～03。
+  - [✅ 2026-11-29] 路线判定：受检宿主效应（AutoLang 目录+AV op）实测被事件道双重边界拒（Atom 描述子无 `eval` 语句形/`unit` 类型；授予集固定无 `widget.host/1`）——即 116 R-23 记过名的语言面，按 §2/§10 预案改走状态桥最小接线（AutoUI 单仓，AutoLang 仓零改动，详证 `plan-artifacts/plan-1155/t02-design.md`）。实现：prep `rewrite_toast_notify`（toast 家族→`__toast` 追加赋值+字段注入）；桥 `diff_and_apply` 水位线尾巴消费；宿主 `checked_toast_step`（BridgeTick 编排：压栈/到期/日志）；evidence 增 `checked_toasts`/`checked_toast_stack`。V-01 toast.at 13 处理器全派发、类别/位置/时长正确、2s 通知 +2115ms 到期、在栈快照正确；V-02 sonner 连发同文不重复去重；V-03 alertdialog 同 handler 状态更新+通知、Cancel/Continue 各一；负控 `toast.custom` 处理器具名丢弃（`no on cancelAction handler is declared`）。单测 4/4（prep 形状/边界、邮箱生命周期）。证据 `plan-artifacts/plan-1155/t02/`。
 - [ ] T-03 接通 012 包面存储
   - work，AC-02/04。依赖 T-01 的包面基线。独立验所有者、成功与拒绝，关闭 V-04。
 - [ ] T-04 复验 030 并按需续接宿主动作
