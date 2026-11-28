@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1155
-status: execution_done
+status: reviewed
 feature_name: W1 AV 受检宿主操作补证
 author: [Codex]
 created_at: 2026-11-28
@@ -115,6 +115,10 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 2026-11-29 stage: work | plan_id: PLAN-1155 | revision: r1 | outcome: pass | worktree_path: `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}` | branch: plan-1155-dev（两仓同分支名；auto-web/auto-down 组内 detached 依赖树） | base_commit: auto-lang f970f35cd / auto-ui 38a40b7a | code_commit: auto-lang bb4829108→3d549dc6(仓内)→aae78e0f8→bd8c22ad3，auto-ui 00904953→3f6f9c1e | dependency_revisions: AutoOS e1ab9815（原源只读） | task_ids: T-01～T-06 | evidence: `D:/autostack/plan-artifacts/plan-1155/`（t01-baseline、t02-design、t06-freeze、各回放证据 JSON） | blockers: V-05（012 组件入口）阻断于 D-1155-01（mir.use-after-move，owner PLAN-1153 在途，已移交）；ace-host 12 红=release 工件缺席/master 漂移（具名逐条归因于 t06-freeze）；统一全量回归留 final review/merge | next_responsible_role: review（T-07）
 
 2026-11-29 stage: goal | plan_id: PLAN-1155 | plan_revision: r1 | round: 1 | from: work | to: work | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1155/{auto-lang,auto-ui} | commit: auto-lang bd8c22ad3 / auto-ui 3f6f9c1e | next: review
+
+2026-11-29 stage: goal | plan_id: PLAN-1155 | plan_revision: r1 | round: 2 | from: review | to: review | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1155/{auto-lang,auto-ui} | commit: auto-lang 022c49aaf / auto-ui fae71113 | next: merge
+
+2026-11-29 stage: review | review_scope: final（本计划无分角复审工作流，普通独立验收复审即 final） | reviewer_identity/limitations: 实施会话内复审（非独立上下文，如实声明）；结论以提交工件+独立抽验重建，非执行摘要转述 | plan_id: PLAN-1155 | plan_revision: r1 | outcome: pass | worktree_path: `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}` | branch: plan-1155-dev | reviewed_commit: auto-lang 022c49aaf / auto-ui fae71113 | base_commit: auto-lang f970f35cd / auto-ui 38a40b7a | dependency_revisions: AutoOS e1ab9815（只读原源） | spec_inputs: `docs/specs/ace-migration/m2-autoui.md`（SD-01 新节，复审修正 2 处：改写面=组件面 prep、8 条上限仅 desktop shell 腿）、`docs/specs/ace-migration/m2-stdlib-io.md`（SD-02 §5.1）；frontmatter supersedes=[m2-autoui, m2-stdlib-io]、new=[]、touched_goals=[GOAL-002] 核对无误 | acceptance_results: AC-01 pass（V-01～03 证据磁盘抽验：push/expire 配对、位置/类别/时长、连发不去重、alertdialog 状态+通知同 handler）；AC-02 pass-with-deferral（V-04 宿主读写闭环 07:30 两次 Init 重读不回退；V-05 按 T-05 路由规则移交 D-1155-01，owner=在途 PLAN-1153，关闭条件具名）；AC-03 pass（V-06 seek 24.7145=49.429×0.5 逐位、暂停时间冻结、close 后 stale/late=0、LocalPick 取消合同）；AC-04 pass-with-named-exclusions（V-07 两负控具名拒；ace-source 2 红=D-1154-03 先存红；ace-av 15 红=provider 制备缺席，补制备后 15/15 定向复绿；ace-host 12 红=release 工件缺席/master 漂移/墙钟超时，逐条归因见 t06-freeze；统一全量回归=merge owner 待办）；AC-05=本条；AC-06=merge | pending_closeout_gates: merge 统一回归（ace-host release 工件腿）、plan-artifacts 全量折叠与删除、985 §5 逐例回填（T-08） | findings: 无 needs_fix 项；复审期修正 2 处规范文本失准（已提交 022c49aaf）+2 处本计划新增行 rustfmt（fae71113）；健康检查：新增 hunk 零警告零散逸打印，新增 4 单测 ≤0.01s | evidence: `D:/autostack/plan-artifacts/plan-1155/t06-freeze.md`、证据 JSON 抽验脚本输出（V-01/V-04/V-06 关键值断言通过）、两仓 diff 全文目检（lang 166 行/ui 547 行） | next: merge（T-08）
 
 ## 10. 待澄清事项
 
