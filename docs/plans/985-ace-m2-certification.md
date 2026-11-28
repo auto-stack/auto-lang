@@ -1030,7 +1030,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05） |
 | U01 / U02 / U03 / 未归属页 | button、label、input、form 及 U02 的 24 页（含 menubar）、calendar、sidebar、aspectratio、textarea、toggle、togglegroup | 宿主把控件族投影成可交互控件并接上派发（开关、浮层、选择、输入、导航、静态展示六批），逐页「操作＋读回」；menubar 另补 FStr 插值收 `bool` | **已收**（并入 §14；alertdialog 的 Cancel/Continue、sidebar 折叠触发器等具名边界见 131 §9） |
 | U03 | toast、sonner | 只有展示级：处理器体是外部 `toast()`，AV 车道不编译 | **部分**（交 AutoLang，D-985-W1-05） |
-| 画廊首页 | index | **r39 更正**：不是回退。旧配对下宿主只编译 2 个单元（图表组件未编译）；闭包含图表组件后暴露既有缺口。[PLAN-1151](archive/1151-age-component-self-field-regression.md) 修掉 `math.*` 改名越界与无默认 `List` 值参数两处，`self` 类诊断清零；现停在 16 条 `verify.view-escape`（`var v = d[f]`，`Dyn` 行按键取值） | **缺证**（交 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md)；D-985-W1-05 的 E 项已更正） |
+| 画廊首页 | index | **r40 收**：1151 修掉 `math.*` 改名越界与无默认 `List` 值参数后剩 16 条 `verify.view-escape`（`var v = d[f]`，`Dyn` 行按键取值）；[PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md) 查实 `d[f]` 降到 `ObjectGet`，共享 verify 放行包面 Auto profile 的文本元素整读（记录/变体元素与组件面不变），16 条清零。**窗口实测**（1152 分支二进制，auto-ui `5852f7b3`）：index 退出 0 / `errors=[]` / 9 帧；area/bar/line/donut-chart 四页同绿（各 6–7 帧） | **已收**（PLAN-1152 交付 `ab02e2f97`；flow-diagram 页另停在设计内 `ObjectMissing` 陷阱——页面 "run" 节点数据缺 `label` 键 vs widget 读了再回落的写法，候选债务见 KNOWN-DEBT，非 index 行门槛） |
 | U04 | 025-sys-monitor | 用户裁定具名移出 AV 分母 | **已裁定** |
 
 **r38：22 例不可复现示例的核实结果（D-985-W1-03）**。131 T-00 逐例查登记入口并重放：

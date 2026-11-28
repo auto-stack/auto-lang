@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1135
-status: reviewed
+status: archived
 feature_name: AGE 视口驱动后端查询（029 相册）
 author: [codex]
 created_at: 2026-11-24
@@ -26,7 +26,7 @@ r2 依 §9 草案复审 F1135-01～04 修订 §4～6、§8、§10：补组件接
 
 ### 2026-11-28 r3 · 029 整页具名延后，窗口查询按已验范围交付
 
-采用方案 1。F-02 对应原 029 整页受检验收，随 [D-1135-11 和 D-1135-12](KNOWN-DEBT-AND-RISKS.md) 交 AutoLang AV 所有权分析/ACE 内联与 AGE 包面解析属主。整页 V-02、V-03 的 029 产品回归及 V-04 的产品计量保留为具名未验。两个属主交付后，用原 029（含原 Unicode 文案）在受检 AV/Iced 与 A2Vue/Chromium 重跑原判据，并跟进随后暴露的装载问题。独立登记 A2Vue 键盘导航 D-1135-15，由 AutoUI 的 A2Vue/CollectionView 属主接续，用真实浏览器验证 End/Home、方向键、越窗请求及焦点恢复。Iced 的原键盘断言继续执行。
+采用方案 1。F-02 对应原 029 整页受检验收，随 [D-1135-11 和 D-1135-12](../KNOWN-DEBT-AND-RISKS.md) 交 AutoLang AV 所有权分析/ACE 内联与 AGE 包面解析属主。整页 V-02、V-03 的 029 产品回归及 V-04 的产品计量保留为具名未验。两个属主交付后，用原 029（含原 Unicode 文案）在受检 AV/Iced 与 A2Vue/Chromium 重跑原判据，并跟进随后暴露的装载问题。独立登记 A2Vue 键盘导航 D-1135-15，由 AutoUI 的 A2Vue/CollectionView 属主接续，用真实浏览器验证 End/Home、方向键、越窗请求及焦点恢复。Iced 的原键盘断言继续执行。
 
 1135 仍为 `executing / needs_fix`。本批交付范围是服务、数据源、真实组件和已运行的受检拓扑。AC-02～04 的当前可验部分完整复核，原始产品条款的结果表逐项保留，移交项标为具名延后或阻塞。正式规范的支持声明以通过的切片和实际车道为准，029 受检整页和 A2Vue 键盘导航待后继实测。
 

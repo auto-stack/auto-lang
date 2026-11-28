@@ -5841,3 +5841,11 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   `no builtin method len/clone on receiver type future`）与
   `routed_blog_contract_uses_the_checked_app_backend`。与本计划无关，未在 1135 内处理。
 - **归属/关闭条件**：AutoUI / AutoLang AGE 前端类型推断属主；关闭条件：master 上三例转绿。
+
+## D-1152-01 — widgets-gallery flow-diagram 页：widget「读了再回落」的写法撞上缺键即陷阱的合同（OPEN，2026-11-28 PLAN-1152 merge 登记）
+
+- **现象**：flow-diagram 页在受检包车道**编译已通过**（1151 修复属性类型后），装载停在运行期具名陷阱 `Trap { ObjectMissing }`（`d_p8_officialm12_flow_diagram___age_p_hidden_widget_view_1_0`，span 7623–7631；`ace_node_desktop_window --source` 退出 5）。组件 `flow_diagram.at:455` 的 `var lbl = nd["label"]` 先读后回落（`lbl = nd["id"]`），而页面数据 `pages/flow-diagram.at:19` 的 `{ id: "run", … }` 节点没有 `label` 键——PLAN-964 动态键读取合同是缺键即陷阱，回落分支永远到不了。
+- **影响**：仅 flow-diagram 一页（画廊 index 与 area/bar/line/donut 四图表页已全绿，见 PLAN-1152 §9 V-07 收据）。陷阱本身是具名边界按设计工作，不是基础设施故障。
+- **owner**：auto-os（widgets-gallery 源）或 AutoLang 合同——两者取其一：给 "run" 节点数据补 `label` 键（最小改动），或 widget 改用 `json.has-key` 前置判定后再读。PLAN-1152 的原源零改动纪律下不动 auto-os。
+- **关闭条件**：flow-diagram 页 `--source` 装载退出 0、`errors=[]`、`frames_rendered≥1`。
+- **复现材料**：`plan-artifacts/plan-1152/window/flow-diagram.log`（merge 收尾后整目录删除；重跑用 `ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --evidence <json> --instances 1 --hold-ms 2000 --min-frames 1`，`P105_MEM_BACKEND=1`）。

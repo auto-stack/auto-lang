@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1068
 status: executing
-feature_name: ACE M2-B 三端能力对齐与AAC实证收口
+feature_name: ACE M2-B 多后端总体验收与 AAC 实证收口
 author: [Codex]
 created_at: 2026-11-16
-updated_at: 2026-11-25
-plan_revision: 12
+updated_at: 2026-11-26
+plan_revision: 13
 current_step: 5
 total_steps: 17
 depends_on: [PLAN-1067, PLAN-1064, PLAN-974, PLAN-975, PLAN-978, PLAN-1044, PLAN-1045]
@@ -15,9 +15,19 @@ touched_goals: [GOAL-002]
 affects: [ace, auto-ac, stdlib]
 ---
 
-# [PLAN-1068] ACE M2-B 三端能力对齐与AAC实证收口
+# [PLAN-1068] ACE M2-B 多后端总体验收与 AAC 实证收口
 
 ## 0. 变更摘要
+
+### 2026-11-26 r13 · 分出 AC 与 A2R 用例对账和修复
+
+[1144](1144-ace-ac-language-corpus-parity.md) 承接直接 AC 的语言用例对账、测试接线与实现修复，[1145](1145-ace-a2r-language-corpus-parity.md) 承接 A2R 对账、测试及实现修复。两案可并行向本计划 T-02 交逐项证据。T-01～T-05 可按已交正式输入先收证，T-06/T-08 最终验收取两案正式交付及适用产品/领域证据，再交 985/B。
+
+最终矩阵纳入 AV、AC、A2R、A2C、A2PY。AV/AC/A2R 的 M2 公共能力保持完整对齐；A2C 的原 required 和实际构建运行照验，完整对齐为增强项；A2PY 保已承诺的标准库、Python 互操作及适用的同源运行。T-11～T-17 继续完成已承接的 AAC 切片，与 1142 按根因和落地证据交接。1143 独立负责 AAC 三代认证。任务编号、既有完成记录与总体验收门值沿用。
+
+### 2026-11-26 · 1054 后继计划的交接边界
+
+1054 已按阶段交付归档，T-17 所需的分页与 512 KiB 准入可取正式落地版本。T-11–T-17 继续承担本包已认领的生产范围，T-01–T-10 继续按原合同完成 M2 三端验收。[1141](archive/1141-aac-cl-corpus-oracles-and-replay.md) 接收可复用的 check、源码修订和实跑证据。[1142](1142-aac-cl-compiler-implementation-and-hir-verification.md) 在同一计划内分批接剩余编译缺口和 HIR 规模复验，进入共享源文件前与本包核对写入范围和证据。独立三代 AAC 复跑和认证由 [1143](1143-aac-cl-three-generation-certification.md) 承接。按相关分项正式交付交换证据，各自执行原有最终验收。
 
 ### 2026-11-24 r12 · 用户裁定：AAC CL 生产实现并入本包，1068 转 executing
 
@@ -121,7 +131,7 @@ T-01 重绑源码、规范、工具、ABI 与 SDK 身份。源或合同变化按
 | 证据入口 | 来源 | 1068 关闭条件 |
 |---|---|---|
 | T-01 差额基线 | 985/A 后延账和原 required 矩阵 | 每行冻结 Case/source/平台/预期和正式生产任务，缺证留待验，最终差额为 0。 |
-| T-02 语言 | 1046–1051 的 [实施归属](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) | 核泛型、标注、CTE、~T/?T/!T、动态、对象、全局、闭包和资源/调度组合的正式结果，保 AAC 自身未用的 required 行。 |
+| T-02 语言 | 1096 的 AV 证据、[1144](1144-ace-ac-language-corpus-parity.md) 的直接 AC、[1145](1145-ace-a2r-language-corpus-parity.md) 的 A2R，以及 1046–1051 等 [相关生产结果](../design/59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) | 核泛型、标注、CTE、~T/?T/!T、动态、对象、全局、闭包和资源/调度组合的正式结果，保 AAC 自身未用的 required 行。 |
 | T-03 库、ABI 和配置 | 1045/1051/1052/1056、1064/1065/1067、974/975、967、982/B-CONFIG 按实际输入 | 收真 Windows OS、File/net/DB/FFI/profile 组合、权限、诊断与资源，保既有 A2PY、AV provider 和 Linux 1063 边界。 |
 | T-04 UI 与 AGE | 1071/AutoUI 104–108 完整 W1、1097 W2、1074 W3，以及 AGE 交付表按域给出的 1075、1099–1105、1076/1077 | 接 IF-1068-AC-DESKTOP、UI-W2-AC、适用 AC/A2R 能力与同源 AV/产品实证。核 W2 独立覆盖，最终收同源三端。 |
 | T-05 AAC 真模块 | 1044/1045 和所用 1046–1052 已正式交付阶段 | 复跑真实 Auto 编译器宿主及至少一个源码/模块处理链，验实际源版本、诊断、文件、符号和失败恢复；后续可纳入真实泛型/CT/构建模块。 |
@@ -438,7 +448,7 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 | delta_id | add/modify/retire | target | before/after rule | rationale | acceptance IDs |
 |---|---|---|---|---|---|
 | SD-CFG-HANDOFF | modify（拟，原owner） | `docs/specs/ace-migration/m2-three-backend-parity.md` | 原候选接收→实际配置新AV来源/宿主与guest边界、错误恢复/原平台，真实交付后才写已支持 | 982生产一次，本包只核实际消费者/安装退役阶段；A收据保留 | AC-CFG-HANDOFF、原AC与最终review |
-| SD-PARITY | add | docs/specs/ace-migration/m2-three-backend-parity.md（新） | 分散适用域→AV/AC/A2R最终完整公共能力与AAC实证/未用补验 | 用户三端最终要求 | AC-01..04 |
+| SD-PARITY | add | docs/specs/ace-migration/m2-three-backend-parity.md（新） | AV/AC/A2R 公共能力对齐、A2C/A2PY 原适用范围结果、AAC 实证及未用能力补验 | M2 最终支持范围 | AC-01..04 |
 | SD-EXIT | modify | docs/specs/ace-migration/m2-certification.md、docs/specs/ace-migration/replacement-scope-and-evidence.md | A必须AC全齐→A基本可用/具名后延，B三端差额=0；A2C完整对齐增强项 | 用户阶段与目标修订 | AC-01/04 |
 
 | delta_id | add/modify/retire | target | before/after rule | rationale | acceptance IDs |
@@ -484,7 +494,7 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 | V-02 / AC-02 / T-02、03 | 泛型模块返回List<Option/Result<owned>>、闭包、CT生成/标注消费、真实File/net/DB/FFI；各端真执行 | 独立值/字节/错误stage/span/资源，异步仅合法因果trace；共同错误、只emit或AC转AV须红 | 既有A2PY std/AV provider另保；A2C缺完整面不阻M2 |
 | V-03 / AC-02/03 / T-04 | 同源UI/AGE状态/typed事件与host ABI；真实native guest handler及两实例关闭 | CPU状态/事件/析构独立断言，所有权/错ABI运行前拒；只有AV窗口或A2R图片不代AC | 域owner真实renderer/窗口门仍保，不能缩成序列化文件 |
 | V-04 / AC-03 / T-05 | 正式AAC实际模块/宿主链编为AC运行；Unicode/嵌零、模块依赖、合法与坏源、失败后修复 | 独立阶段AST/符号/诊断/输出文件，源码及producer身份；手写替身、Rust源码回落与自举自证应被识别 | 不要求Gen2/3；AAC未用行仍须V-02/03 |
-| V-05 / AC-04 / T-06、07、08 | 冻结三端完整影响组、仓外SDK/恢复与B收据；同源改库/语法/ABI后恢复 | 完整差额=0，原错配/静默fallback/删行/伪PASS负控拒绝；平台支持标签真实，旧输入规模不变 | Linux NOT_RUN归1063，不用延期豁免Windows或删三端能力 |
+| V-05 / AC-04 / T-06、07、08 | 冻结候选适用的五后端影响组、仓外 SDK/恢复与 B 收据；同源改库/语法/ABI 后恢复 | 原 required 差额为 0，错配/静默 fallback/删行/伪 PASS 均拒绝；核平台与各后端适用范围，记录增强项的真实状态 | Linux NOT_RUN 归 1063，Windows 原 required 和输入规模沿用 |
 
 现有候选固定组：`cargo t ace-source ace-semantics ace-lowering ace-av ace-native ace-a2x ace-runtime`，调度用`case-ace-m2-scheduler-968`，库/FFI/SDK按真实触面加入`ace-stdlib stdlib ace-foreign-contract ace-abi ace-artifacts`。T-01 核实际组 ID/选择，所需 native/AAC/GUI 入口由相应生产任务交付到原组后接收，不将拟名当现成命令。普通组不带Linux/performance；正式性能仅显式专项，保原成本和必要集成门。
 
@@ -554,14 +564,14 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 原 T-01..T-10 全部 0/10；2026-11-24 并入的 AAC CL 生产 T-11..T-17 现为 **11/14（T-11/T-12/T-13/T-14/T-15 完成，T-16 完成语言原语面、宿主面分期）**，T-17 阻塞于 1054 分页 + parse trap。
 
 - [ ] **T-01｜work｜AC-01**：核 985/A 与原 required 矩阵，冻结原源/Case、独立判据、适用平台与生产任务。缺证仅登记验收状态。
-- [ ] **T-02｜work｜AC-02**：按 §5 对照原语言和组合行收 1046–1051 正式输入，核当前 AC 真执行、共享源/产物、诊断与资源，交 V-02/V-CL-OWNER 的语言部分，登记已有 AV AutoDown Case 的 AC 同源验收结果和待对账行。
+- [ ] **T-02｜work｜AC-02**：按 §5 收 1096、1144、1145 及适用生产计划的正式结果。核共享源、目标产物、运行、诊断和资源身份，交 V-02/V-CL-OWNER 的语言部分。AC/A2R 缺用例或实现问题回到 1144/1145 或已有责任计划处理。
 - [ ] **T-03｜work｜AC-02**：按 §5 收库、调度、配置与 ABI 的正式结果，核真实 File/net/DB/FFI/OS、权限、资源、错误和配置宿主/目标区分。
 - [ ] **T-04｜work｜AC-02/03**：消费 1097 正式宿主/W2、1102/1104/1105 的 AGE AC 和各端域来源，核真机器 guest、UI/Widgets 全分母、生命周期与资源，保 V-03、V-AC-DESKTOP* 和 NOCYCLE。
 - [ ] **T-05｜work｜AC-03**：消费 1044/1045 及所用正式 AAC 模块，复跑实际宿主和源码/模块处理链，按 V-04 验预期与来源；独立核源码矫正后恢复。
-- [ ] **T-06｜work｜AC-01/02/04**：在既有入口逐行复跑 AV/AC/A2R，含 AAC 自身未用的语言、库、FFI、领域和组合；图形并集待 W3。A2C、A2PY、AV provider 按原范围取证。
+- [ ] **T-06｜work｜AC-01/02/04**：收齐 1144/1145 正式结果后，在同一候选上按原适用范围验 AV/AC/A2R/A2C/A2PY 和 AV provider。保 AAC 自身未用的语言、库、FFI 与组合，图形并集接 W3 和各自领域证据。生成、构建、运行逐类取证，缺 required 行按归属回交。
 - [ ] **T-07｜work｜AC-04**：用 978 同版候选 SDK 在仓外复验真实构建/运行、依赖、ABI/配置变化、坏输入、旧产物和恢复。图形含真实 Windows AC 产品；Linux 记 1063 NOT_RUN。
-- [ ] **T-08｜work｜AC-01..04**：核 V-01..05、1096 正式同版验收分母与每个适用 AC Case 的实际结果、对应 W1/W2/W3 与域证据，完整 required 差额为 0 后冻结范围、同版身份及正式结果，交 985/B。
-- [ ] **T-09｜review｜AC-REVIEW**：独立核生产证据、三端运行与逐行 oracle，反查缩分母、AAC 子集冒完整支持、fallback、领域和资源遗漏。
+- [ ] **T-08｜work｜AC-01..04**：核 V-01..05、1096 分母、1144/1145 及各后端适用的实际结果、W1/W2/W3 与领域证据。原 required 差额为 0 后冻结五后端支持范围、同版身份及正式结果，交 985/B。
+- [ ] **T-09｜review｜AC-REVIEW**：独立核五后端适用范围、生产证据、真实运行与逐行 oracle，复核分母、AAC 子集、fallback、领域与资源观察边界。
 - [ ] **T-10｜merge｜AC-LAND**：正式合入验收结果、支持范围及证据簿记，交 985/B/986/987；沿原流程清理阶段材料和工作树。
 - [x] **T-11｜work｜AC-11**：AAC CL 基线与 parser 缺口决策（**master 现有前端**：256KiB 模块准入/64K 列表；std 闭包单模块 ≤41KB 全部可测，S 的 341KB grammar_data 留 T-17）。重绑 master S/std 闭包身份并重跑可达模块门面清单（std 18 + S 中 ≤256KiB 的模块）；判定 `for x in <collection>` 属 profile 缺生产 / 投影未接 / 形状不匹配，落 `plan-artifacts/plan-1068/aaccl-gap-decision.md`（含 grammar data 生成器命令）；同步在 Design59 §3 归属表补记 1068 承接。验证：清单与 1054 证据逐条对齐、`prepare-native` 双 driver rc=0。
   - [✅ 已完成] 2026-11-24：决策记录 plan-artifacts/plan-1068/aaccl-gap-decision.md；master@7bb90b1f7 双 driver rc=0（316s）；83 项门面扫描（26 bind / 1 source.syntax / 6 source.projection / 5 type / 4 pending / 1 hir / 8 大模块 trap:ListIndex）；for x in xs 在 aac 面 source.syntax，for-cond/for-range 可解析；grammar 加 aac/重排 alt 均不改变解析行为，Rust 参考 auto/aggregates 解析同源 OK → 缺陷归自举解析器分派/回退或 aac 裁剪，T-12 首步用 Rust+aac 表二分定位；生成器=generate-grammar bin（未改 grammar 时逐 profile 复现字节一致）。
@@ -591,6 +601,8 @@ T-01 冻结验收分母。T-02–05 按实际输入签收，T-06/07 最终复验
 T-11..T-17 为 AAC CL 生产实现（2026-11-24 并入）：T-11 决策/基线 → T-12 parser → T-13 checker（可与 T-12 并行）→ T-14 HIR → T-15 MIR/ABC → T-16 std 闭包 → T-17 全树门；其证据随 T-08 汇总、T-09 独立复审、T-10 落主交接，供 PLAN-1054 重绑 S 身份续跑 T-02..T-09 消费。
 
 ## 9. 复审记录
+
+- 2026-11-26，`stage: new | plan_id: PLAN-1068 | plan_revision: 13 | outcome: pass | next: work`。T-02/T-06/T-08/T-09 更新生产交接和最终矩阵。可继续接收现有证据及执行已认领 AAC 任务，最终验收消费 1144/1145 正式结果。本次为合同修订。
 
 - 2026-11-25 stage: work | PLAN-1068 r12 | T-15/T-17 | `3dc658d9a` 将语法已投影的 `index` 角色定型为 List 元素，要求 i32 下标，并使用现有检查过的 `list_get` HIR/MIR。控制项确认索引调用只执行一次、负下标得到真实 AV `ListIndex`，布尔下标具名拒 `type.argument`。由 `List<int>.new()` 建值的探针独立 AV 33 步返回 42。原样 `checked-u64` 常规预算仍出同一 ABC。`aac1050_mir` 66/66（64.48 s），`semantic_conformance` 73/73（94.20 s），日志 SHA-256 `3ccdaa8e0bfaed1f80a172fadfd0d26957bb9fb9017d14ada92f27e5ca68507c`、`6b5effe747ccb704c76ef89fefc5e85e4302d9eeb6f3b48a1eb976c9c00134e9`。原案 `array-literal-shape` 和 `bracket-read-write` 的类型检查已通，仍在数组字面量的局部初始化报 `hir.unsupported`。字面量和下标写入待继续实现，未给两原案记通过。材料在 1054 的 `gen1-list-postfix-r1/`。
 
