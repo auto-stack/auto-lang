@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1155
-status: drafting
+status: executing
 feature_name: W1 AV 受检宿主操作补证
 author: [Codex]
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-11-29
 plan_revision: 1
-current_step: 0
+current_step: 1
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -83,8 +83,9 @@ AutoLang 固定组 `cargo t ace-source ace-av ace-host`。实际宿主签名和�
 
 T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154-age-w1-av-types-and-ownership.md) 的基线可同步取证。通知和包面存储不以 1146 T-04 为开工前提，T-05 仅在复验确认同因时挂对应回放依赖。
 
-- [ ] T-01 冻结原入口和现有宿主能力
+- [x] T-01 冻结原入口和现有宿主能力
   - work，AC-01～03。核版本、首错、原页动作和当前可用的宿主入口。
+  - [✅ 2026-11-29] 版本钉：AutoLang worktree `D:/autostack/.wt/lang-1155/auto-lang`（`plan-1155-dev`，base f970f35cd = master HEAD）；AutoUI 主检出 38a40b7a（自规划基面 bb1b3d7c 漂移，期间 ace_source_prep 仅 1154 一个相关提交）；AutoOS e1ab9815（未漂移）。原页形状已核：toast.at 6 角 position/duration 具名变体、sonner.at `Event has been created`、alertdialog.at 同一 handler 更新 `show` 并 toast；012 包面 `clock.alarms.0..4` 字面键；030 `player_store.at:427` `dialog_open(...)`。现有宿主入口：受检目录 `WIDGET_HOST_OPS`（core/widget_host_ops.rs）+ AV 镜像 `av-core/src/widget_host.rs` + AutoUI `ace_widget_host.rs` provider；legacy `__toast` 通道（`\x1E`/`\x1F` 4 段编码，host.rs:1624）受检面无对应；存储包面仿真 `rewrite_host_storage`（ace_source_prep.rs:3127，模型字段非真宿主存储）；`dialog_open` 已被 116 合同改写为空串（首错静态面已吸收）。详证 `D:/autostack/plan-artifacts/plan-1155/t01-baseline.md`。
 - [ ] T-02 接通通知并取三页收据
   - work，AC-01/04。依赖 T-01 的 Gallery 基线。关闭 V-01～03。
 - [ ] T-03 接通 012 包面存储
