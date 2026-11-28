@@ -56,6 +56,8 @@ pub const TODO_SERVICE_BINDING: &str = "\"service:todo\"";
 pub const FILE_MUTATE_BINDING: &str = "\"file:mutate\"";
 pub const FILE_OPEN_BINDING: &str = "\"file:open\"";
 pub const WIDGET_CONTEXT_BINDING: &str = "\"widget:context\"";
+/// PLAN-1135: the host reports the visible item range of a widget through this binding.
+pub const WIDGET_VIEWPORT_BINDING: &str = "\"widget:viewport\"";
 
 /// PLAN-981：包面的**消费者配置**（不是源语言的一部分）——实例数与定向事件
 /// 序列。与 979 组件场景是**同一个类型**（同一套脱糖口径，不复制一份）。

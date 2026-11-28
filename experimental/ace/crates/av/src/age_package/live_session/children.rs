@@ -34,6 +34,8 @@ struct Child {
     view: String,
     handlers: BTreeMap<String, String>,
     context_handler: Option<String>,
+    /// PLAN-1135: handler the host reports the visible item range to.
+    viewport_handler: Option<String>,
     watches: Vec<Watch>,
     timers: Vec<Timer>,
     forwards: BTreeMap<String, (String, Vec<ForwardLiteral>)>,
@@ -83,6 +85,8 @@ pub struct ChildInstance {
     pub instance: u64,
     pub component: String,
     pub node: usize,
+    /// PLAN-1135: the instance's `"widget:viewport"` handler, when it declares one.
+    pub viewport_handler: Option<String>,
 }
 
 type MountPath = Vec<(usize, SiteKey)>;
@@ -310,6 +314,7 @@ impl ChildrenProgram {
                     view,
                     handlers,
                     context_handler: runtime.context_handler.clone(),
+                    viewport_handler: runtime.viewport_handler.clone(),
                     watches,
                     timers,
                     outbound,
@@ -489,6 +494,7 @@ impl ChildrenProgram {
                     instance: mount.instance,
                     component: child.name.clone(),
                     node,
+                    viewport_handler: child.viewport_handler.clone(),
                 })
             })
             .collect::<Vec<_>>();
