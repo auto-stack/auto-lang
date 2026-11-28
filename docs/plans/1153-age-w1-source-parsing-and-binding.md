@@ -193,6 +193,15 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 
 **裁定后的其余状态**：011 的三个内建、所有权规则已在包面解决（见上）；组件面 handler 语句未开工；026 未再推进。
 
+**第三轮（011 组件入口的裁定未获回复；先推进不依赖它的工作）**
+
+| 项 | 结果 |
+|---|---|
+| 011 `--source` | 未推进，待裁定（§10 第 4 项） |
+| 026 | 修一层：**惰性 view-data 字面量循环体**里的属性/条件表达式此前被当作普通检查压入，整包以 `no local named i` 拒（`cst/frontdoor.rs` 的 `collect_item_exprs`，auto-lang `plan-1153-dev` @ `7153c78bf`，用例 `p1153_view_data_loop_body_referencing_loop_names_compiles`）。026 随之从 914 行推进到 **926 行**：`for i, r in .activeRows { … if r.col5 == … { text r.col5 {} } else if … {} else { text r.col5 {} } }` 的 `no local named r`。**未能缩小**：在 core 里试了七种最小形（条件/else-if 链/带 `||` 的链/带 `key` 的行/循环嵌在条件里/带样式的三分支/子元素属性），经 `compile_age_package` 与 `compile_age_package_widget_runtime` 两条路径全部通过。下一步需要能报出"失败的隐藏函数名"的诊断，而不是继续按文本删除猜测 |
+| 018 | 未推进（仍停在共享 store 布局校验） |
+| 固定组 | `cargo t ace-source ace-syntax ace-av`（frontdoor 改动后重跑）：ace-syntax PASS；ace-source 1168 过、2 失败（基线既有红两例）；ace-av 1886 过、15 失败（`c_provider_1125`×8、`py_lane_probe_1094`×7，缺准备 provider）。**无新增红** |
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
