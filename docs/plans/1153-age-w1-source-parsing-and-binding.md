@@ -217,6 +217,14 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 
 固定组（`49887ea37`）：ace-syntax PASS；ace-source 1169 过、2 失败（基线既有）；ace-av 1886 过、15 失败（缺准备 provider）。无新增红。
 
+**第五轮（2026-11-29，只做定位，无代码改动）**
+
+对上面 `026-computed-read-in-handler.md` 的复现加了临时的"当前函数名"诊断（已撤）：失败的是 **handler** 的两个检查函数 `__age_p_hidden_hv_0_1` 与 `__age_p_hidden_runtime_handler_0_1`，不是 computed 的再次发射——上一轮的线索不成立，据此更正。
+
+实际缺口：包面 handler 检查函数用的是 `FieldBinding::Local`（或 `WidgetLocal`），而 computed 读的绑定 `FieldBinding::computed_read` **只对 `StateFnAt` 实现**（返回对 computed 函数的调用）；`Local` 下返回 `None`，`.active` 原样留下 `self.active`，于是 `no local named self`。视图侧（`StateFnAt`）读 computed 正常，所以此前所有视图循环的探针都通过。
+
+修法需要选：① 给 `Local` 绑定补 computed 读——把 computed 的值表达式就地内联进 handler（需要遍历 `ComponentStmt` 全部变体做深度替换，并处理 computed 互相引用）；② 让包面的 handler 检查函数改用 `StateFnAt` 绑定（影响所有 handler 的字段重命名，波及面更大）。两者都还没有动手。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
