@@ -74,7 +74,8 @@ fn texts(source: &str) -> Vec<String> {
 /// AutoUI `p107_chart_builder` 的形：根页把记录列表经 widget 形参交给子 widget，
 /// 子 widget 按名字挑字段值入列表，再插值。场景车道的定向序号不支持这条路径上
 /// 的 `for row in .data`，所以语言侧在这里只做**受检编译**（与宿主同一入口，
-/// 含子 widget handler 的 MIR 校验）；执行结果 `13/7.5` 由 auto-ui 的原用例判定。
+/// 含子 widget handler 的 MIR 校验）。它**不判别插值输出**：把 resolve 的插值
+/// 改动回退后它仍然通过。执行结果 `13/7.5` 由 auto-ui 的原用例判定。
 const CHART_PAGE: &str = r#"widget ChartPage {
     use { package: official from "components" }
     model { monthly = [{ m: "Jan", desktop: 7.5, mobile: 13.0 }] }

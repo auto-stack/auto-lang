@@ -984,11 +984,29 @@ function _displayF64(value) {
   if (Math.abs(value - rounded) < 1e-9 && Math.abs(rounded) < 1e15) {
     return String(BigInt(rounded));
   }
-  const text = String(value);
-  // JavaScript switches to exponent notation from 1e21 and below 1e-6.
-  if (!/e/i.test(text)) return text;
-  if (Math.abs(value) >= 1) return BigInt(value).toString();
-  return value.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+  // The shortest decimal that reads back as the value, correctly rounded at
+  // each length the way the Rust formatter picks it.
+  let text = value.toPrecision(17);
+  for (let precision = 1; precision <= 17; precision += 1) {
+    text = value.toPrecision(precision);
+    if (Number(text) === value) break;
+  }
+  // Expand any exponent notation into plain digits (never truncated).
+  const negative = text.startsWith("-");
+  const [mantissa, exponent] = (negative ? text.slice(1) : text).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const digits = (whole + fraction).replace(/^0+(?=\d)/, "");
+  const scale = (exponent === undefined ? 0 : Number(exponent)) - fraction.length;
+  let plain;
+  if (scale >= 0) {
+    plain = digits + "0".repeat(scale);
+  } else if (scale > -digits.length) {
+    const cut = digits.length + scale;
+    plain = `${digits.slice(0, cut)}.${digits.slice(cut)}`;
+  } else {
+    plain = `0.${"0".repeat(-digits.length - scale)}${digits}`;
+  }
+  return negative ? `-${plain}` : plain;
 }
 
 /**
