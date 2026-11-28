@@ -17,7 +17,7 @@
 导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料
 固定为 AV 阶段议题 `AV-ONLY-1078-1096`（owner PLAN-1078），会把这些跳过归到那条议题名下；真实原因是本条。
 用例本身没有欠账：`ace-abi` 的 `py_binop_1137`（AV）与 `ace-a2x-python` 的 `py_binop_1137`（A2PY）在同一份作者源上
-真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器；关闭条件=语料运行器具备夹具导入路径
+真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器，由 [PLAN-1148](1148-av-corpus-python-fixtures.md) 承接；关闭条件=语料运行器具备夹具导入路径
 （或可声明每用例的导入目录），移除这 17 个 `#ignore` 并由运行器直接运行。
 
 ## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
@@ -5387,7 +5387,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 - **2026-11-28 分档落地（`c929677c8`、`5a4852ae0`，OPEN → 待收口复核）**：按 r5 裁定实现 `Mode::build_budget(abc_bytes)`：≤300 KB 保持 5 s，其后 15 s / 48 s / 硬上限 150 s，档线取自桥内分步计时（解码+AV 准入 <20 ms；原生代码生成 240 KB 1.7 s、510 KB 5.8 s、1,020 KB 19.7 s）。dense-1x（ABC 510,125 B）与 dense-2x（1,020,230 B）在正式档位下跑出真实 PE 16996 / 34001。**未取证**：分档后的取消路径与短外层期限、48 s/150 s 档的实测样本。
 
-- **2026-11-28 复测补充（`3c0186cb6`）**：原先记为「规模墙」的 dense-1x 编译超限，实际主因是 `4aa6e8ab7` 引入的二次方名字扫描（`enum_value` 对每个已解析为局部/字段的 postfix 表达式都按名字扫全源），已修（见 D-1142-04 同日记录）：dense-1x 编译回到 **13 s**（ABC 1,020,070 B 不变）。本项本身仍在：冻结的 5 s 下桥仍在 4.9997 s 处 `bridge.deadline`；把 `BUILD_BUDGET` 临时放宽到 60 s（仅测量、未提交）后整条链在 worker 预算 17 s 内产出真实 PE（exit 16996，链总 19–20 s），即桥阶段需要约 5–7 s。`BUILD_BUDGET` 是冻结的生产上限（`link_driver.rs` 注明测试只能缩短），放宽、按 ABC 规模线性推导或加速单单元大程序的桥 lowering，三项取舍待用户裁定。
+- **2026-11-28 复测补充（`3c0186cb6`）**：原先记为「规模墙」的 dense-1x 编译超限，实际主因是 `4aa6e8ab7` 引入的二次方名字扫描（`enum_value` 对每个已解析为局部/字段的 postfix 表达式都按名字扫全源），已修（见 D-1142-04 同日记录）：dense-1x 编译回到 **13 s**（ABC 1,020,070 B 不变）。本项本身仍在：冻结的 5 s 下桥仍在 4.9997 s 处 `bridge.deadline`；把 `BUILD_BUDGET` 临时放宽到 60 s（仅测量、未提交）后整条链在 worker 预算 17 s 内产出真实 PE（exit 16996，链总 19–20 s），即桥阶段需要约 5–7 s。`BUILD_BUDGET` 是冻结的生产上限（`link_driver.rs` 注明测试只能缩短），预算改动按 1142 §0 r5 裁定：AAC 对象生成默认 5 s，小输入保持原档；大输入按验证后的 ABC 体量分档，受生产硬上限和调用者剩余期限约束，父子端统一。link driver 的独立预算按原合同。
 
 - **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
 - **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
@@ -5398,7 +5398,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 - **2026-11-28 已定因并修复（`ea8d0c2f0`、`fb6f94cd7`）**：2× 的 `resource.source` 是解析器机器的工作字节估算超限，根因为边竞技场的二次方重定位（非平表容量）；改为帧段几何预留后通过。其后又被 ABC 编码器的单函数守卫（≤65,536）拒绝，按「回收可复用槽位」修复：标量临时槽按语句复用、标量读取不再 COPY。2× 已产出 ABC（独立 AV 回读 34001）并跑出真实 PE（34001）。A2X 单 List 65,536 合同未动，未新增分页。**仍开**：4× 样本受解析器 4,000,000 步上限限制（见 D-1142-13 的报码冲突）。
 
-- **2026-11-28 复测补充**：定位到具体上限——自举解析器虚拟机的表容量（`aac/syntax/syntax_parse.at`：帧栈与提示 50,000、值/操作数/操作符栈 60,000 个扁平元素，底层是 A2X 冻结的 65,536 元素上限），119 KB 单文件超过这些上限，`parse_semantic_source` 以 `-2/-3` 拒绝，表现为 `resource.source`。全树 S 能过是因为每个模块都在上限内。解除途径是把这些解析器表改成分页存储（同 1054 T-10 对 src/token/行存储的做法）或调整冻结合同，属于解析器虚拟机的专项工作，待用户裁定是否纳入 1142。
+- **2026-11-28 复测补充**：定位到具体上限——自举解析器虚拟机的表容量（`aac/syntax/syntax_parse.at`：帧栈与提示 50,000、值/操作数/操作符栈 60,000 个扁平元素，底层是 A2X 冻结的 65,536 元素上限），119 KB 单文件超过这些上限，`parse_semantic_source` 以 `-2/-3` 拒绝，表现为 `resource.source`。全树 S 能过是因为每个模块都在上限内。解除途径是把这些解析器表改成分页存储（同 1054 T-10 对 src/token/行存储的做法）或调整冻结合同，按 1142 §0 r5 纳入 T-03：先定位实际触发表，优先复用/回收及窄范围分页，保留 65,536 元素及总量等上限，并以 2× 样本到可独立回读的 ABC 验收。
 
 - **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
 - **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
@@ -5588,28 +5588,6 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
 - **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
 
-## D-1142-10 — 单载荷枚举 `is` 的臂体与边界残余（OPEN，2026-11-28 PLAN-1142 work）
-
-- **现象**：`ac6a1e5f7` 起单载荷枚举值（`E.A(v)` 构造、`is` 分支、guard）在 AAC 基线车道端到端可编译执行（矩阵 84→89 PASS），但以下形态仍被编译侧具名拒绝，在 CL 矩阵记 `FAIL` 或 `named_gap`，不产生 `adapter_error`：
-  (1) 臂体是赋值等非效果语句（`is r { E.A(v) -> { s = v * 3 }; E.B -> { s = 9 } }`）→ `hir.shape`；语句形臂体只接受 return 与效果，与 option/result 匹配的 `arm_block` 同一限制。
-  (2) 纯 unit 枚举（无任何载荷臂，如 `enum Color { Red Green Blue }`）的多臂**块体** `is` → `hir.shape`，该形态不进入枚举记录，仍停在标量匹配路径。
-  (3) f32 载荷臂 → `mir.type`（`av.parity.1083.float-payload`，已从 `hir.unsupported` 前进）。
-  (4) guard 之后出现块体臂、或 guard 多于 3 个 → `hir.unsupported`（guard 失败路径需把其后链重新降低一份，副本只能重发单语句体）。
-  (5) 单臂覆盖整个枚举、且 owner 结果既非 unit 也非 i32 → `hir.unsupported`（不可达 return 只能合成这两类值）。
-- **与实现的关系**：均为 HIR `verify` 的结构约束下的显式拒绝（块单前驱、表达式只认领一次、局部只初始化一次、根块流恰为 return），不是静默错译；被拒绝时无 PE 产出。
-- **影响**：语料中带载荷枚举的基本分支与 guard 已 PASS；上述组合形态的 required 行继续计入 AC-02 的具名缺口。
-- **owner**：PLAN-1142 T-05（后续批次）/ 1143（三代认证的语料收据）。
-- **关闭条件**：(1)(2) 各有真实 PE 正反例且矩阵对应行 PASS 或成为编译侧具名拒绝（预期诊断行）；(3) `float-payload` PASS；(4)(5) 放宽或保留为规范明文边界并记入 `aac-complete-semantics.md`；全程 PASS 零回归、0 adapter_error。
-
-## D-1142-11 — 方法内隐式 self 字段写 `.f = v`：HIR 可降、原生 lowering 拒（OPEN，2026-11-28 PLAN-1142 work）
-
-- **现象**：`type Counter { value int; fn inc() int { .value = .value + 1; return .value } }` 这类方法体语句（`self-place-assign-stmt`）在 Gen1 编译侧为 `hir.unsupported`。语料行：`legacy.99_idiom2.m01_field_rw`、`av.parity.1086.method-write`。
-- **已实测**：2026-11-28 一版 HIR 降低（隐式 self 局部 `count*15+owner`、首字段取语句自身 `field`、后续 `place-step` 走既有两步路径编码）已通过 HIR `verify`（真实 PE 探针 `m1`/`m2` 走到桥），但原生 lowering 在桥处失败：`mn.backend.lowering`「`d15`: slot 0 is not an aggregate (slot type 1)」。该版**未提交**（会把这个干净的编译侧拒绝变成桥失败，可能计 `adapter_error`）。
-- **未定因**：AAC MIR 的槽表为二进制线格式，现有控制口（`mir-raw` 出二进制、`mir-defref` 等是扰动用负控）读不到方法函数的参数槽与类型；需要先确认隐式 self 在 MIR 函数签名中的槽位与车道，以及原生侧 record 参数槽（`SlotRep::Agg`）的分类依据。
-- **关联**：显式 record 形参上的字段写先被绑定层以 `bind.immutable` 拒绝（形参不可变），所以本项只影响隐式 self。
-- **owner**：PLAN-1142 T-05（后续批次）。
-- **关闭条件**：定位并修正 self 写的原生 lowering（或明确为规范边界：方法写隐式 self 字段需 `mut` 方法，并在编译侧给出具名诊断），`m01_field_rw`、`method-write` 两行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
-
 ## D-1142-12 — 脚本顶层文本绑定是非标量 module cell：原生 cell 层只收 int/bool（OPEN，2026-11-28 PLAN-1142 work）
 
 - **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
@@ -5620,8 +5598,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   4. 第三墙（原生）：`gen1-worker` 的 `admit_cells` 只认 cell transcript 的 `bool` / `int` 两种 lane，其它 lane 以 `gen1.abc`「cell has unsupported lane」拒绝；av-core `mir_verify` 对 `GlobalGet` 校验「global read into a slot of another type」（`global.type`）。即 module cell 的原生实现没有文本（`Str` / `StrView`）与 list 存储。
 - **与实现的关系**：编译侧 HIR 两处放行只是前置条件，真正缺口在原生 cell 层（`aac-bridge` 的 `globals` / `initializers`、collections 运行时的 cell 存储、av-core 的 cell 类型等价）。保持现状时这些行是干净的编译侧 `hir.unsupported`；若只合入编译侧放行，会变成桥失败（可能计 `adapter_error`），因此未合入。回退版的 diff 留在 `plan-artifacts/plan-1142/logs/wip-script-text-cells-reverted.diff`（计划材料，merge 时删除）。
 - **影响**：约 10 行 required 语料；同时是 `D-1142-06`（脚本顶层 `let`/`var` 第三层）在非标量通道上的延伸。
-- **owner**：PLAN-1142 T-04（非标量全局初始化）/ 1143。
-- **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），上述语料行 PASS 或成为编译侧具名拒绝；矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+- **owner**：PLAN-1142 T-04/T-05（文本与 List 原生 cell 全链），1143 消费实跑证据。
+- **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），逐项按原 oracle 验收应支持的用例及既有预期拒绝，补初始化、借用与所有权负控。矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
 
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
@@ -5715,6 +5693,91 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：`auto service` 的 AV 轨道（auto-man / ACE 服务编译）owner。
 - **关闭条件**：带 `pub` 项的 `api.at` 能在 `--server av` 下编译启动，并有回归用例。
 
+
+## D-1135-05 — 受检包车道：widget 处理块里的 `try` 块与循环体内不绑定 store 消息（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：页面的处理块里，`try { … } catch` 块内或 `while` 循环体内出现 `store.X()` 时，装载报 `source.age.component-unsupported: model has no field store. Declare the store in the same package unit.`；同一调用放在处理块顶层或普通 `if` 块里正常。循环条件里读 `.store.x` 正常。
+- **影响**：作者按自然写法（请求放在 try 里、重试放在循环里）会被一条与真因无关的报错挡住，只能靠改写绕开。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 g3、lp1）：`use gallery_store: GalleryStore` 的页面，处理块 `try { store.Range(1, 2) } catch { }`。
+- **owner**：AutoLang ACE 包面（`age_component` 的导入 store 绑定；`frontdoor.rs` 的「处理块引用了 store 而组件没有 store 字段」判定）。
+- **关闭条件**：嵌套块内的 store 消息与顶层同样绑定，正反例各一；或把这条限制写成具名的作者面错误（指明位置与改法）。
+- **PLAN-1135 的处置**：029 页面把 store 调用移到块外，过期重试改为第二个处理块（auto-ui `ccf3579a`）。这是改写，不是修复。
+
+## D-1135-06 — 受检包车道：记录类型的端点形参过不了 widget 运行时 MIR 校验（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`api.at` 里 `pub fn f(req SomeRequest) SomeAnswer` 这类记录形参的端点，生成的客户端能通过 `append_contract`，但装载走到 `verify_mir` 被拒：`mir.dyn.whitelist`，`DYN_PACK src type … is outside the erasable closure`，落在生成的绑定函数上。标量形参（含多个）加上带记录列表的应答可以通过。
+- **影响**：受检车道上的端点只能逐个传标量；既有的受检示例恰好都是标量形参，所以此前没有暴露。ace_back_api 里钉「记录形参按形参名投递」的用例只覆盖生成面。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 ap2、ap3）。
+- **owner**：AutoUI `ace_back_api` 的客户端生成 + AutoLang AV `mir_verify`（请求体打包指令的类型规则）。
+- **关闭条件**：记录形参的端点在受检车道装载并运行（一项正例），或在 `append_contract` 处具名拒绝（不再等到 MIR 校验）。
+- **PLAN-1135 的处置**：两个窗口端点改成标量形参（auto-ui `ccf3579a`），原生臂同时接受两种请求体形状。
+
+## D-1135-07 — AGE 面解析失败时报出回落面的诊断，掩盖真因（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：AGE 包面的页面只要有语法错误节点（哪怕只是一处括号、一个未声明的写法），装载最后报的往往是 `source.syntax: expected fn, found widget`。它是 AGE 面失败后依次回落到 Auto / Ct 面时由通用投影给出的诊断，与真因无关。
+- **影响**：这条报错无法定位。PLAN-1135 为它做了逐层探针才找到五条互不相同的真因（§4 D-1135-4 ②）；此前登记的「029 `--project` 装载停在 `expected fn, found widget`」和门 C 的报错文本都需要按此重新理解。
+- **owner**：AutoLang ACE `cst::frontdoor` / `cst::project`（回落链与首错保留）。
+- **关闭条件**：AGE 面失败时报 AGE 面的首条诊断（含位置），不再以回落面诊断代替；给「页面含语法错误节点」一例回归。
+- **PLAN-1135 的处置**：无（超出本计划授权面）。
+
+## D-1135-08 — 受检包车道：`Env.track()` 只在 store 处理块里被接受（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：widget 处理块里写 `Env.track()`（任何比较形式），装载报 `model has no field store`（同 D-1135-05 的掩盖性报错）；同一调用写在 store 的处理块里正常（013 即如此）。
+- **影响**：页面无法自己判断车道；按车道分支的页面必须把判断放进 store。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 rt5、rt6、rt11）。
+- **owner**：AutoLang ACE `age_component`（widget 处理块的环境内建面）。
+- **关闭条件**：widget 处理块里 `Env.track()` 可用，正例一；或在作者面具名拒绝并指明改法。
+- **PLAN-1135 的处置**：store 的 `Init` 读车道（`windowed`），页面读 store（auto-ui `ccf3579a`）。
+
+## D-1135-09 — 受检包车道：对含 `null` 字段的记录做 `json.stringify` 触发不可捕获的陷阱（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`.await` 得到的记录里某个 `str`/`int` 字段实际是 JSON `null` 时，`json.stringify(answer)` 触发 `Trap { kind: DynTypeMismatch }`，外层 `try/catch` 收不下，整个处理块中止。按声明类型直接读该记录的非空字段正常。
+- **影响**：声明的记录类型没有可选字段，宿主端点一旦按 `null` 表示「缺席」，页面侧就没有安全的读法。
+- **复现**：`plan1135_gallery_runtime` 的一次中间版本（用不存在的 id 调 `photo_neighbors`，随后 `json.stringify(around)`）。
+- **owner**：AutoLang AV（`json.stringify` 对动态值的类型检查）+ 端点应答契约（是否允许 `null`）。
+- **关闭条件**：`null` 字段被序列化为 `null`（与 JSON 语义一致），或作者面具名拒绝；原生照片臂的应答形状有回归用例。
+- **PLAN-1135 的处置**：原生臂对「没有前驱/后继」「未知照片」应答 `""` 与 `0`，与生成后端自己的应答体一致（auto-ui `ccf3579a`，`plan1135_photo_window` 钉住）。运行时的序列化行为本身未动。
+
+## D-1135-10 — 受检包车道：无类型标注的列表模型字段在处理块里读不到（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：模型里写 `var fav_records = []`（没有类型标注）时，处理块里任何对该字段的读取（取长度、传给辅助函数、落到局部变量）装载都报 `source.undefined: app::app:N:C: no local named self in scope`。同一字段声明成 `var fav_records List = []` 就正常。标量字段有无标注都正常。
+- **影响**：这是旧 VM 上很自然的写法；029 在 master 上有 7 个这样的字段（`photos`/`dirs`/`fav_records`/`gal_records`/`gal_folders`/`view_list`/`view_ids`），是 029 整页在受检车道装不进去的**首要真因**（此前只看得到被掩盖的 `expected fn, found widget`）。
+- **复现**：`plan-artifacts/plan-1135/t01/mk_page.py` + 探针页面（`decl: untyped, read len` 一组）。
+- **owner**：AutoLang ACE `age_component`（模型字段的隐式 `self` 槽位只对带类型标注的字段生成）。
+- **关闭条件**：无类型标注的列表字段与带 `List` 标注的行为一致，正例一（读长度、传参各一）。
+- **PLAN-1135 的处置**：029 的 7 个字段补上 `List`（auto-ui `b17f47be`）。这是改源，不是修复。
+
+## D-1135-11 — 029 整页在受检车道过不了 AV 所有权分析的冻结预算（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：D-1135-10 的字段补上类型、D-1135-05 的两处改写之后，029 页面的源码阶段通过，装载停在 `verify widget runtime MIR: Resource { kind: VerifyMemory, message: "ownership analysis for `d_p3_appm3_app___age_p_hidden_runtime_handler_0_4` needs ~30315984 b" }`。预算是 `av-core/src/ownership.rs` 里冻结的校验预算（"above the frozen … budget"）。
+- **影响**：029 整页（视图里挂着 AssetBrowser / ImageViewer 包控件、处理块之间互相调用并被内联）在受检车道装不进去，与真实 CollectionView 的窗口化行为验证（T-04）直接相关：即使 PLAN-131 交付，整页还要过这一关。
+- **复现**：`NodeDesktopBridge::load_app` 直接装载 `examples/ui/029-photo-gallery/src/front/app.at`（auto-ui `b17f47be` 之后的树）。
+- **owner**：AutoLang AV（`ownership.rs` 的分析预算）+ ACE（处理块内联后的函数规模）。
+- **关闭条件**：029 整页在受检车道装载通过；或预算与「页面规模」的契约被明确写下并给出作者面的具名拒绝（指出是哪个处理块、大了多少）。
+- **PLAN-1135 的处置**：无（冻结预算，不在本计划授权面内）。页面逻辑层的验证用拼接真实处理块的最小页面完成。
+
+## D-1135-12 — AGE 包面：记录字面量里的非 ASCII 字符串让整个 widget 块解析失败（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`tabs.push({id: "all", label: "全部", children: []})` 这一句让 029 整页装载报被掩盖的 `source.syntax: expected fn, found widget`；把 `label` 换成 ASCII 文本就通过。029 的 `GalApply` 里有 3 处这样的写法（`"全部"`、`"❤ 收藏"`、`"📂 "`）。视图与其它处理块里的中文字符串（状态文案等）没有这个问题，只有出现在 `{ … }` 记录字面量里时有。
+- **影响**：与 D-1135-07 叠加后完全无法定位。D-1135-11 的预算问题之所以此前没露面，就是因为这一句先把它挡住了。
+- **复现**：`plan-artifacts/plan-1135/t01/bisect_stmt.py … GalApply keep=3`，再做 `push without nested list` / `push with ascii label` 两个变体。
+- **owner**：AutoLang ACE `cst`（AGE 面记录字面量里的字符串 token）。
+- **关闭条件**：记录字面量里含非 ASCII 字符串的页面装载通过，回归一例。
+- **PLAN-1135 的处置**：无。029 的这三处文案是产品内容，不在本计划里改。
+
+## D-1135-08 补记（2026-11-28）
+
+- 处理块里的**注释**文本只要拼出 `Env.track()` 这几个字，同样触发车道检查并报 `model has no field store`——检查按文本扫，不排除注释。029 里一条解释性注释因此让整页装不进去，已改写（auto-ui `b17f47be`）。
+
+## D-1135-13 — 029 旧 VM 车道：「选中 → 查看大图」进不了查看区（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：旧 VM 产品门 `verify_asset_picker.py --backend native` 的 029 段里，「V-04 029 选择身份 → 查看器」失败：点卡片得到选择身份（`corner-marked`）后点「查看大图」，快照里没有「返回网格」；其后的「收藏控制不回退」「目录导航不回退」等 3 条腿因此未跑。同一会话里「029 库面消费 AssetBrowser（真实 scan）」通过。
+- **归属**：master 既有。对照运行用的是 master 的 029 页面（只把旧 VM 链接不到的 `json_is_valid` 换成就地判断，否则整段 `not_run`），同样 1 败 / 3 未跑，失败的是同一例。在此之前 029 的旧 VM 腿根本跑不起来（链接失败），所以这条从未暴露。
+- **复现**：`plan-artifacts/plan-1135/t01/gate-asset-picker-{fix,base}/`（`report.json`、`session-*.log`）。
+- **owner**：AutoUI 029 旧 VM 车道（`GalSel` 的选择身份 → `OpenSelected` → `OpenPhoto` 的旧路径，或查看区的包控件挂载）。
+- **关闭条件**：该例与被它挡住的 3 条腿在旧 VM 产品门里通过，或具名改判据。
+- **PLAN-1135 的处置**：无（不在本计划范围；本计划只解开了它的链接阻塞）。
+
 ## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（OPEN，2026-11-28 PLAN-985 r38 登记）
 
 - **来源**：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md) 归档时把下列语言侧缺口移交 AutoLang（其 §10 的 T-00 移交台账与 T-17/T-19）。用户裁定（2026-11-27）：按首错分类、每类开一个 AutoLang 实现刀，131 只做最小复现与移交。131 的 `plan-artifacts/plan-131/` 已按合并即删删除，最小复现源随之删除，下表的定位点取自归档文本。
@@ -5728,3 +5791,53 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoLang。A/B/C 各开一个实现刀；D、E 是否并入或单开待用户定。E 是回退，优先。
 - **关闭条件**：A–D、F 各例按登记入口取得装载级以上结果，或由用户具名裁定移出 W1 分母；E 的 index 在当前二进制上装载退出 0（024 的登记入口是包面，已收，不在此项）；G 的四项各有用例或规范边界。
 - **已知关联红**：auto-ui `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields` 已由 [PLAN-1149](archive/1149-age-dyn-list-values-and-interpolation.md) 承接（已归档），是否转绿未在本登记时复核。
+
+## D-1135-14 — 受检车道：把布尔模型字段直接传给控件的 `disabled` 参数被校验器以 `owned clone` 拒绝（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`button (disabled: .disabled, …)`（`.disabled` 是布尔模型字段）在两条受检车道上都报 `verify.type-mismatch: … owned clone requires the same owned source and result type`；写成 `disabled: .disabled == true` 即通过。PLAN-131 台账里 B 类的 `collection_view:37:74 owned clone` 就是它。
+- **影响**：这是把布尔字段传给控件参数最自然的写法。PLAN-1135 用一处改写绕过之后，`widget:context` 规则的问题（已修）和 A2Vue 的宿主问题（已修）才露出来——此前三层都叠在这一条报错后面。
+- **复现**：最小页面挂 `packages/collection-view`，在 auto-ui `daadad37`（对齐 master 后、改写前）上 `load_app` / `generate_package_front_sfc`。
+- **owner**：AutoLang AV（`mir_verify` 对布尔字段读取的 owned clone 判定）。
+- **关闭条件**：`disabled: .disabled` 直接写法在两条受检车道装载通过；CollectionView 的两处改写还原（auto-ui `fd47d761`）。
+- **PLAN-1135 的处置**：CollectionView 视图模式按钮的两处改为 `.disabled == true`（auto-ui `fd47d761`）。这是绕行，不是修复。
+
+## D-1135-15 — A2Vue 受检车道：CollectionView 的键盘导航不生效（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：真实 Chromium 里，聚焦一张卡片后按 End / 方向键：按键到达卡片的监听并派发进组件的 `Keyboard` 处理块（宿主侧已追踪确认），组件随后重绘、焦点落回 body，既不移动焦点也不发出区间请求。同一流程在 Iced 车道上断言通过（End → 请求页尾 `(93,100)`，Home → `(0,7)`）。
+- **已排除**：不是宿主丢键（派发追踪可见 `onkeydown.end.self.prevent` 命中）；不是组件入口条件（条目数 100、状态 ready、未禁用、配置无错、条目标识在组件内比对通过）；不是聚焦后重绘的时序（聚焦后等 150 ms 再按，结果相同）。
+- **影响**：A2Vue 车道上键盘无法在网格里导航，也无法越窗。鼠标滚动与窗口缩放不受影响（已验）。
+- **复现**：`plan1135_collection_chrome` 浏览器档的 `end` 步（报告为已报告项）；`plan-artifacts/plan-1135/t01/cvchrome-run/`。
+- **owner**：待定。候选：A2Vue 宿主把事件实参交给处理块时的字符串形态（`cv_bound_index` 要把事件带来的标识与重新生成的标识做文本比对）、`.Move` 内 `Env.track() == "vm" || "vue"` 分支里的 `storage.get(...)`（A2Vue 车道的 track 也是 `vue`）。两者都未证实。
+- **关闭条件**：A2Vue 浏览器档的 `end` 步改为门槛并通过：End 请求页尾、装载后焦点落在最后一项、视口跟到那里；方向键在已载入范围内移动焦点。
+- **PLAN-1135 的处置**：无（超出本计划范围：该组件此前从未在 A2Vue 车道上运行过）。
+
+### D-1135-16 · 受检包车道的续跑没有读依赖失效（`stale`），旧应答会落在未冲突字段上
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：`WidgetSession::resume_parked_event`（auto-lang `experimental/ace/crates/av/src/age_package/live_session.rs:1051`）
+  只做字段级冲突结算，源码注释具名「不区分读依赖被改的 `stale`」；`ComponentEventSession::take_stale`
+  只覆盖会话路径。实测：换查询后放行旧应答，`want_seq` 停留新值、`need` 被旧应答改回 false、窗口是旧的。
+- **1135 的处理**：页面把答案的裁决放进独立事件（`WinTake` 只看当前状态），旧应答零发布并按新查询重取；
+  正确性不依赖车道。代价是每个窗口请求多一个 20 ms 事件与两个投递字段。
+- **归属/关闭条件**：AutoLang ACE（包 owner 路径）。关闭条件：`resume_parked_event` 与会话路径一样快照
+  源码级读集并在续跑前比对，新意图（页面字段）变化即零提交并结算 `Stale`；届时 1135 的投递层可以回收为
+  直接裁决。参考以 `plan1134::stale` 的会话侧用例为判据。
+
+### D-1135-17 · 有在途 http 时定时器照常派发，守卫的“未答复”计数包含在途时间
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：`ace_package_bridge::dispatch_due_timer` 的 `http_work` 判定不覆盖页面请求线程——请求在途时
+  定时器仍派发（实测：扣住的请求期间 16 个 `WinCheck`）；页面因此无法区分「等待中」与「没答复」。
+- **1135 的处理**：给尽窗口取 45 tick（1.8 s），比 10,000 项冷读（819 ms）宽；迟到的应答仍会被裁决层
+  采纳，所以给尽只会短暂显示 `error`，不会丢数据。给尽时间与慢应答的边界写在 §4。
+- **关闭条件**：若要把「在途」从计时里排除，需要宿主或车道给出可读的在途标记（页面无时钟，也没有该状态）。
+
+### D-1135-18 · master 基线红：plan117_viewer_backend × 2、plan124_routes × 1
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：在主检出 `D:/autostack/auto-ui`（master）+ master auto-lang 上，这三例同样红：
+  `declared_viewer_api_binds_typed_calls_to_the_private_transport`、
+  `original_viewer_emits_the_checked_thumbnail_and_backend_handlers`（装载 `examples/ui/031-image-viewer/src/front/app.at`，
+  `no builtin method len/clone on receiver type future`）与
+  `routed_blog_contract_uses_the_checked_app_backend`。与本计划无关，未在 1135 内处理。
+- **归属/关闭条件**：AutoUI / AutoLang AGE 前端类型推断属主；关闭条件：master 上三例转绿。
