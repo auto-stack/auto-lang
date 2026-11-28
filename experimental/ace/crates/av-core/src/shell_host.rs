@@ -193,12 +193,55 @@ pub fn attach(host: Option<SharedHost>) -> ShellHostScope {
 
 /// Whether a host is attached on this thread right now.
 pub fn attached() -> bool {
-    ATTACHED.with(|slot| slot.borrow().is_some())
+    ATTACHED.with(|slot| slot.borrow().is_some()) || borrowed_ptr().is_some()
+}
+
+thread_local! {
+    /// A host borrowed for the runs started on this thread while its
+    /// [`BorrowedHostScope`] is alive (the in-process form; it shadows the
+    /// shared attachment for the scope's duration).
+    static BORROWED: std::cell::Cell<Option<*mut dyn ShellHostProvider>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn borrowed_ptr() -> Option<*mut dyn ShellHostProvider> {
+    BORROWED.with(std::cell::Cell::get)
+}
+
+/// Restores the previous borrowed host on drop. It carries the borrow, so the
+/// host cannot be used after the borrow ends.
+pub struct BorrowedHostScope<'a> {
+    previous: Option<*mut dyn ShellHostProvider>,
+    borrow: std::marker::PhantomData<&'a mut dyn ShellHostProvider>,
+}
+
+/// Lend a host to the runs started on this thread while the returned scope is
+/// alive. The host is only called on this thread, from inside those runs.
+pub fn attach_borrowed(host: &mut dyn ShellHostProvider) -> BorrowedHostScope<'_> {
+    // The attachment slot is `'static`, but the pointer is only ever read
+    // back while the returned scope — which holds the borrow — is alive.
+    let pointer: *mut dyn ShellHostProvider =
+        unsafe { std::mem::transmute(host as *mut dyn ShellHostProvider) };
+    let previous = BORROWED.with(|slot| slot.replace(Some(pointer)));
+    BorrowedHostScope { previous, borrow: std::marker::PhantomData }
+}
+
+impl Drop for BorrowedHostScope<'_> {
+    fn drop(&mut self) {
+        BORROWED.with(|slot| slot.set(self.previous));
+    }
 }
 
 thread_local! {
     /// True while a shell host call is in flight on this thread.
     static IN_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a shell host call is in flight on this thread — a run started
+/// from inside a host callback sees this and can refuse by name before it
+/// starts.
+pub fn inside_host_call() -> bool {
+    IN_HOST.with(std::cell::Cell::get)
 }
 
 /// Call the attached host for `symbol`. Reentry is refused by name: a run
@@ -210,12 +253,6 @@ fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R
             "host.reentry: reentrant shell host call for `{symbol}`"
         )));
     }
-    let host = ATTACHED
-        .with(|slot| slot.borrow().clone())
-        .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
-    let mut host = host
-        .lock()
-        .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
     IN_HOST.with(|flag| flag.set(true));
     struct Reset;
     impl Drop for Reset {
@@ -224,6 +261,17 @@ fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R
         }
     }
     let _reset = Reset;
+    if let Some(borrowed) = borrowed_ptr() {
+        // SAFETY: set by `attach_borrowed`, whose scope keeps the borrow
+        // alive and restores the previous pointer before the borrow ends.
+        return Ok(call(unsafe { &mut *borrowed }));
+    }
+    let host = ATTACHED
+        .with(|slot| slot.borrow().clone())
+        .ok_or_else(|| HostError::Io(format!("shell.host: no host attached for `{symbol}`")))?;
+    let mut host = host
+        .lock()
+        .map_err(|_| HostError::Io("shell.host: host lock poisoned".into()))?;
     Ok(call(&mut *host))
 }
 
