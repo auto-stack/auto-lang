@@ -125,6 +125,20 @@ body = body + "\n" + f"${name2} ${d[f2]}"
 
 2026-11-28 stage: work | plan_id: PLAN-1152 | plan_revision: r1 | outcome: pass（needs_fix 修复轮） | worktree: D:/autostack/.wt/lang-1152/auto-lang | branch: plan-1152-dev | base_commit: 61edf7924 | code_commit: ab02e2f97 | task_ids: T-02 | evidence: F-1 修复后 7/7 用例重跑绿（0.15 s）、本文件无编译警告；F-2 frontmatter `supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]` 已补记 | blockers: 无 | next_responsible_role: review
 
+2026-11-28 stage: merge | plan_id: PLAN-1152:r1 | outcome: **pass** | delivery_commit: `dde59ad7dc1851112cc61c7099bc3cc09cd3637a`（master tip 落主后簿记 `29751b6af`）| checkpoints:
+
+| 检查点 | 证据 |
+|---|---|
+| prepared | reviewed r1 final pass @ `ab02e2f97`；master 两次前移（`bb3880e5f`、`87e8558d4`），两次 rebase 均无冲突，`git range-diff` 三提交全 `=`（27bd11b7f→c43e1e26f→8d55f39d2、6db6e4561→4208b0940→e8afe29d0、ab02e2f97→5f711980b→dde59ad7d）；delivery commit `dde59ad7d` |
+| landed | `git merge --ff-only plan-1152-dev` 成功，master tip == `dde59ad7d`，无 merge commit |
+| canonical_verified | `docs/specs/ace-migration/m2-autoui.md` 在交付提交内（e8afe29d0），SHA256 `a99f91675e8cb99888f30482241277105c8272548dfa94b6fb131e655f199c7c`；SD-01 节 3 处 PLAN-1152 引用；1151/m2-autoui 链接已重指 `plans/archive/1152-…` |
+| archived | `git mv` → `docs/plans/archive/1152-age-dyn-row-field-reads-in-package-handlers.md`，`status: archived`、`completion_kind: delivered`、current_step 6/6；簿记提交 `29751b6af`（含 985 r40 行——已被 1135 归档提交顺带落主、KNOWN-DEBT `D-1152-01`、链接修正） |
+| cleaned | wt-guard 三树全 clean（lang/auto-ui/auto-web）；worktree×4 与分支 `plan-1152-dev` 已删，组目录 `D:/autostack/.wt/lang-1152` 已删（`ls`/`git worktree list`/`git branch` 三向核实 0）；`plan-artifacts/plan-1152/` 整目录已删（含 units-index、重放例程副本、窗口证据、门收据——全部已折叠进本文件 §9）；registry 已刷新（`plan-1152 = archived-deleted`，无具名持有） |
+
+冻结受影响组并集门（重基后基线 `5f711980b` → 等价 delivery `dde59ad7d`；期间的 master 增量仅 docs/plans）：`ace-av` 1870 执行——1867 过，3 例（`kv_zip_1064::v03`、`stdlib_sys_973::sys973_v03`、`sys_d01_d06_1064::v02_d06`）并行下 `ExecutionWall` 预算耗尽，串行隔离重放 3/3 绿（21.6 s），环境归因；`ace-source` 1157/1159——2 例存量红在基面 `61edf7924` 对照实证（master 的 1135 增量未改变这两例）。本会话测试计时：定向 0.07–0.51 s；固定组 ace-source 86 s 段 / ace-av 129 s 段（含 3 例重放）；准备构建 3×（~13–15 min 各）；窗口六页 78.5 s。
+
+部署观察（landing ≠ deployment）：窗口二进制 `ace_node_desktop_window.exe`（SHA256 `a6a52266…`）是 worktree 构建的 debug 产物，已随 worktree 删除；消费侧（auto-ui/auto-os）下次需要时按各自入口重建，未触发任何发布构建或重启。批量回归 due 检查：1152 % 10 ≠ 0 且无新具名里程碑 → 不触发。
+
 2026-11-28 stage: goal | plan_id: PLAN-1152 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass（final，修复面重审闭合） | worktree: D:/autostack/.wt/lang-1152/auto-lang | commit: ab02e2f972df1090414cf6d6ca2c12a51881bbf6 | next: merge（T-06）
 
 2026-11-28 stage: review | review_scope: final（修复重审） | reviewer_identity: 实施会话内复审（限制同上） | plan_id: PLAN-1152 | plan_revision: r1 | outcome: **pass** | worktree_path: D:/autostack/.wt/lang-1152/auto-lang | branch: plan-1152-dev | reviewed_commit: ab02e2f972df1090414cf6d6ca2c12a51881bbf6 | base_commit: 61edf7924 | dependency_revisions: auto-down@456c86a / auto-ui@5852f7b3 / auto-web@5d97406 | spec_inputs: docs/specs/ace-migration/m2-autoui.md（SD-01 节，随分支落主） | acceptance_results: 上一轮 AC 图全部维持（实现语义未变：修复 diff 仅注释×3 + 导入×1）；F-1 闭合（diff 核验 `6db6e4561..ab02e2f97` = 7+/7- 仅测试文件、7/7 用例在该提交重跑绿 0.15 s、本文件零警告）；F-2 闭合（frontmatter `supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]` 回读确认） | findings: 无新增 | pending_closeout_gates: merge 自有——落主（fast-forward）、规范随分支落主核验、985 §5 index 行回填、KNOWN-DEBT 登记 flow-diagram 观察项、冻结受影响组并集复核（ace-source 2 例存量红随带说明）、plan-artifacts 全量清理、worktree/分支/组目录回收 | evidence: 本轮 diff 核验 + 上一轮独立重跑证据复用（输入/实现未变） | next: merge
