@@ -343,6 +343,8 @@ mod plan131_event_lists;
 mod plan131_math_round;
 #[path = "cases/plan1149_dyn_list_values.rs"]
 mod plan1149_dyn_list_values;
+#[path = "cases/plan1152_dyn_row_field_reads.rs"]
+mod plan1152_dyn_row_field_reads;
 #[path = "cases/plan981_gfx_hooks.rs"]
 mod plan981_gfx_hooks;
 #[path = "cases/plan981_gfx_host.rs"]
