@@ -493,6 +493,10 @@ p1150 fallback PASS outcome=Success { value: Unit, steps: 89 } stdout="b.txt!\n0
   - `cleaned`：移除前再次确认分支尖端在主线的祖先链上、两个工作树都没有未提交改动，`wt-guard.ps1` 对 `D:/autostack/.wt/lang-1150/auto-lang` 与同组的 `auto-down` 都报 clean。随后 `git worktree remove` 两处、`git branch -d plan-1150-dev`（原尖端 `f217fe68e`）、删除空的组目录；构建产物随工作树一起删除，没有回收到别处。证据范围 `D:/autostack/plan-artifacts/plan-1150/` 整个删除（43,200 个文件，约 12.9 GiB，绝大部分是仓外消费者与复审者探针的构建产物），其中仍需要的数字都已写进本文件；`D:/autostack/plan-artifacts/.retention/policy.json` 记下这次删除，没有需要保留的未决项。没有具名的未解决问题需要持有这个范围：30 条基线既有红与两条既有的性质都是主线上有待归属的事项，在主线上可重新得到。
   - 落地不是部署：本计划只改 auto-lang 的源码与规范，auto-shell 经 path 依赖直接取用，没有需要重建或重启的发布产物。
   - 批量回归到期检查：1150 能被 10 整除，到期。结果记在下一条。
+- 2026-11-28，`stage: regress | PLAN-1150 | covered_commit: 607e8cd19 | verdict: known-reds-only`（收据 `docs/plans/.last-batch-regression.json`）。
+  - 主检出上 `cargo t all` 跑完一轮：37 组，29 过、5 红、3 不适用，原子项 3016；准备 46s（同一天的第一次冷准备 637s），运行 209s；固定配置 `a560d219…` 与 PLAN-1140 那张收据相同，运行时的 `source_state` 与准备时相同（`d7718ee3…`），清单 `ab5c8fa1…`（`results.json` 的 sha256 前 8 位）。前两次尝试作废，不作证据：第一次准备之后主线上落了 PLAN-1153 的进度提交，运行按规程立即拒绝；第二次跑了 246s，但包装脚本把 infra-fixed 一条用例断言文本里的 `PREPARATION_REQUIRED` 当成了拒绝信号，重试时删掉了它的结果目录。
+  - 5 个红组与 PLAN-1140 收据的已知红灯逐条相同（原子身份与失败形状）：`auto-lang` 的 `[WinError 2]`；`auto-lang-core` 的 11 条（`aac_baseline` v01～v06 的身份钉与 `obligation_ledger` 的 5 条 `p985_*`，钉的是 `m2-certification.md`、Design 59、`m2-numbers.md`，这三个文件在窗口 `11a572478..607e8cd19` 的 292 个提交里没有改动）；`auto-generation-core` 的 5 条 `plan988_byte_consumers`；`infra-meter` 的 1 条；`infra-fixed` 的 2 条。没有新红灯；上一张收据里那条 `a2r-std` 的回环抖动这次是绿的。
+  - 边界：`all` 是显式的语言组并集，不含 `ace-av`、`ace-facade`、`ace-source`、`ace-host`。§10 所列这四组的 29 条基线既有红不在本批量的覆盖里，它们在合入后的合并结果上的情况见上面 `prepared` 检查点的逐原子对照。
 
 ## 10. 待澄清事项
 

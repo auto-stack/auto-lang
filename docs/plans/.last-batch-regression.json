@@ -1,69 +1,60 @@
 {
-  "last_covered_plan_id": 1140,
-  "timestamp": "2026-11-26T01:30:33Z",
-  "covered_commit": "11a572478702a7a493360476df9437e92dc8cceb",
+  "last_covered_plan_id": 1150,
+  "timestamp": "2026-11-28T15:03:04Z",
+  "covered_commit": "607e8cd19d4692eb6f70b122f703930fd2e243ab",
   "command": "cargo t all --prepare-only --out <prep>; cargo t all --run-prepared <prep>/prepared.json --out <run>",
   "legs": [
     "language-fixed-groups"
   ],
   "counts": {
-    "PASS": 28,
-    "FAIL": 6,
+    "PASS": 29,
+    "FAIL": 5,
     "NOT_APPLICABLE": 3,
-    "executed_atomic_items": 3010
+    "executed_atomic_items": 3016
   },
   "preparation": {
-    "command": "cargo t all --prepare-only (fresh, --out batch-regression-1140/prep)",
+    "command": "cargo t all --prepare-only (attempt 1 fresh build, attempts 2-3 reusing the build cache; --out batch-regression-1150/prep)",
     "exit": 0,
-    "wall_seconds": 807.7,
+    "wall_seconds": 637.0,
+    "reprepared_wall_seconds": [
+      37.0,
+      46.0
+    ],
     "invocations": 37,
-    "manifest": "D:/autostack/plan-artifacts/batch-regression-1140/prep/prepared.json",
-    "occupancy": "prepare ran with one concurrent auto-ui-runtime build from another session; CARGO_BUILD_JOBS=4"
+    "manifest": "D:/autostack/plan-artifacts/batch-regression-1150/prep/prepared.json",
+    "occupancy": "attempt 1 prepared with concurrent auto-ui-runtime / auto-lang-core builds and tests from other sessions; CARGO_BUILD_JOBS=8"
   },
   "execution": {
     "exit": 1,
-    "wall_seconds": 264.1,
-    "driver_wall_seconds": 262.35361670004204,
-    "results": "D:/autostack/plan-artifacts/batch-regression-1140/run-final/results.json",
-    "results_sha256": "7a06db3926e867a5ad844ca0b2e6c150a13ba7b6871195b08a9133df4bbe1aa6",
-    "source_state": "e0471e7f1d8fb91947a7f3ceb663e4adc2c6c660db67092059ef0d8a5a15b4fa",
-    "prepared_source_state": "e0471e7f1d8fb91947a7f3ceb663e4adc2c6c660db67092059ef0d8a5a15b4fa",
+    "wall_seconds": 209.0,
+    "driver_wall_seconds": 208.05353269999614,
+    "results": "D:/autostack/plan-artifacts/batch-regression-1150/run/results.json",
+    "results_sha256": "ab5c8fa1ef77f91f5a0e505ab5355c4fc93e33be3cbf3932632b3aba813ffe91",
+    "source_state": "d7718ee38671ad1e9ac39ab93161b732512df332c872e06cc3e66a78b42be762",
+    "prepared_source_state": "d7718ee38671ad1e9ac39ab93161b732512df332c872e06cc3e66a78b42be762",
     "config_sha256": "a560d21924cbef243572962499fb7a0eff661b1614767a469118ec3009df8a5f",
-    "occupancy": "run executed with one concurrent auto-ui-runtime test/build from another session"
+    "occupancy": "attempt 3 executed with concurrent auto-ui-runtime (plan1156, plan-1153 target dir) and auto-lang-core gen1 replay runs from other sessions"
   },
-  "trigger": "PLAN-1140 (ID % 10 == 0) delivered 2026-11-26 (landing b92de0193, archive 52aa03ae4, cleanup 11a572478); previous receipt covered_commit b1835f26f (PLAN-1126).",
-  "new_reds": [
-    {
-      "group": "a2r-std",
-      "test": "http_client::plan724_native_kernel_stream_direct_api",
-      "shape": "assertion left==right failed: GET text route expected 200, actual 0",
-      "attribution": "no commit in window b1835f26f..11a572478 touches crates/a2r-std (git log empty); batch ran with concurrent UI build/test load",
-      "triage": "isolated replay `cargo test -p a2r-std --test http_client plan724_native_kernel_stream_direct_api -- --exact` PASS 5.13s (exit 0); classified environment/loopback-timing flake, not a product regression and not attributable to a landed plan",
-      "action": "no fix-forward plan opened; re-check at next batch; record with environment_replay"
-    }
+  "trigger": "PLAN-1150 (ID % 10 == 0) delivered 2026-11-28 (landing f217fe68e, archive 8fb2ca0d2, cleanup c7061230f); previous receipt covered_commit 11a572478 (PLAN-1140).",
+  "attempts": [
+    "1: prepared 637 s at e0a3c1aa3; a PLAN-1153 progress commit landed on master (HEAD moved to 607e8cd19) before the run, which refused with PREPARATION_REQUIRED after 1 s (exit 2).",
+    "2: prepared 37 s, ran 246 s (exit 1). The wrapper's grep for PREPARATION_REQUIRED matched the infra-fixed test's own assertion text, so it retried and removed this attempt's results before they were read; not evidence.",
+    "3: prepared 46 s, ran 209 s (exit 1), all 37 groups executed; the recorded run."
   ],
+  "new_reds": [],
   "known_reds_seen": [
-    "auto-lang: same [WinError 2] before atomic execution as the 1126 receipt (PLAN-1108).",
-    "auto-lang-core: same 11 atomic failures (AAC v01-v06 source pins and obligation_ledger p985_* x5).",
-    "auto-generation-core: same 5 plan988_byte_consumers archive-mode rlib failures.",
-    "infra-meter: same ProcessCapture.test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build assertion.",
-    "infra-fixed: same FixedGroups.test_all_is_explicit_language_only and PreparedRunGate.test_ordinary_ace_entry_requires_preparation_before_any_run."
+    "auto-lang: same [WinError 2] before atomic execution as the 1140 and 1126 receipts (no preparation record; discovery inputs only).",
+    "auto-lang-core: same 11 atomic failures (aac_baseline v01-v06: identity sha256 pins for m2-certification.md and design 59; obligation_ledger p985_* x5: receipt sha256 pin for m2-numbers.md). None of the three pinned files changed in the 292-commit window 11a572478..607e8cd19.",
+    "auto-generation-core: same 5 plan988_byte_consumers archive-mode rlib failures ('Cargo must build the current core dependency before this consumer test').",
+    "infra-meter: same ProcessCapture.test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build assertion (prepared tool path != release tool path).",
+    "infra-fixed: same FixedGroups.test_all_is_explicit_language_only and PreparedRunGate.test_ordinary_ace_entry_requires_preparation_before_any_run (the latter reads the batch driver's own live lease)."
   ],
-  "environment_replay": {
-    "group": "a2r-std",
-    "test": "http_client::plan724_native_kernel_stream_direct_api",
-    "replay_command": "cargo test --offline -p a2r-std --test http_client plan724_native_kernel_stream_direct_api -- --exact",
-    "exit": 0,
-    "passed": 1,
-    "wall_seconds": 10.0,
-    "test_seconds": 5.13
-  },
   "notes": [
     "NOT_APPLICABLE: aavm, a2r-actor-tests, auto-vm (original ignore/platform conditions).",
     "Linux/WSL legs excluded by the 2026-11-14 Windows-host ruling.",
-    "new_reds holds one environment-attributed flake (isolated PASS); no plan attributable red in this window.",
+    "new_reds is empty: the five red groups carry the same atomic identities and failure shapes as the 1140 receipt; the a2r-std plan724 loopback flake recorded there passed in this batch.",
     "UI/Man legs remain under their owners.",
-    "Main checkout carried documented shared bookkeeping (docs/design*, docs/plans/.next-id, plans 1134/1135/1138) during the run."
+    "Main checkout carried documented shared bookkeeping during the run (14 modified docs files, untracked plans 1154-1156); three PLAN-1153 progress commits landed on master in the batch window."
   ],
-  "verdict": "new-reds-attributed-environment"
+  "verdict": "known-reds-only"
 }
