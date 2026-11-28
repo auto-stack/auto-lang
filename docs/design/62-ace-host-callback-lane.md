@@ -1,6 +1,6 @@
 # Design 62 · ACE 宿主回调车道：Shell 宿主、脚本侧动态值与会话文本
 
-2026-11-28，规划稿。承接 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md) 与其[设计 041](../../../../auto-shell/designs/041-ace-script-runtime.md)：`ash` 要把脚本执行从 AutoVM 换到 AV，脚本经 `system()`、`shell_query()` 等回调访问 Shell。PLAN-084 T-01 用真调用核对了本仓主线的公开嵌入接口，结论是所需的宿主回调、脚本侧动态值和会话文本都缺席。用户 2026-11-28 授权在本仓另起计划实施。本文记录取舍、分工与验收；支持状态以 current Spec 和正式交付为准。
+2026-11-28，规划稿。承接 auto-shell 的 [PLAN-084](../../../auto-shell/docs/plans/084-ace-av-script-pilot.md) 与其[设计 041](../../../auto-shell/designs/041-ace-script-runtime.md)：`ash` 要把脚本执行从 AutoVM 换到 AV，脚本经 `system()`、`shell_query()` 等回调访问 Shell。PLAN-084 T-01 用真调用核对了本仓主线的公开嵌入接口，结论是所需的宿主回调、脚本侧动态值和会话文本都缺席。用户 2026-11-28 授权在本仓另起计划实施。本文记录取舍、分工与验收；支持状态以 current Spec 和正式交付为准。
 
 > 2026-11-28 第 2 版。[PLAN-1150](../plans/1150-ace-host-shell-callback-lane.md) 的 T-01 推翻了第 1 版的两处前提，机制与阶段划分随之修订；第 1 版的推理保留在 §7。
 

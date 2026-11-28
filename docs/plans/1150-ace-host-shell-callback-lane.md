@@ -108,51 +108,57 @@ affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 
 | 脚本里的调用 | 符号 | 入 | 出 | 语义 |
 |---|---|---|---|---|
-| `system(cmd)` | `auto.shell.system.v1` | `Str` | `StrOwned` | 宿主执行并返回 stdout，去掉末尾换行 |
-| `shell_query(cmd)` | `auto.shell.query.v1` | `Str` | `Dyn` | 宿主执行管道，返回记录列表；空结果是空列表 |
-| `shell_run(cmd)` | `auto.shell.run.v1` | `Str` | `I32` | 经 Shell 自身的输出路径执行，返回退出码 |
+| `system(cmd)` | `auto.shell.system.v1` | `Str` | `StrOwned` | 宿主执行并捕获，返回 stdout，去掉末尾的全部 CR/LF |
+| `shell_query(cmd)` | `auto.shell.query.v1` | `Str` | `Dyn` | 宿主交回记录的 JSON（通常是对象数组）；空或纯空白的应答是空列表 |
+| `shell_run(cmd)` | `auto.shell.run.v1` | `Str` | `I32` | 宿主执行并捕获；捕获的两条流作为本次运行的 console 输出写出，返回退出码 |
 | `system_status()` | `auto.shell.status.v1` | 无 | `I32` | 最近一次宿主执行的退出码 |
 | `export(key, value)` | `auto.shell.export.v1` | `Str`、`Str` | `I32` | 导出环境变量，0 为成功 |
 | `exit(code)` | `auto.shell.exit.v1` | `I32` | `Unit` | 终止求值，`ExecOutcome::Exit { code }` |
 
 **名字的归属**：这些是裸名，脚本可能自己定义同名函数。规则是用户定义优先——作用域里有同名局部或函数时按普通解析走；能力位未请求时，目录完全不参与解析。
 
-**记录的形态**：宿主以 JSON 文本交回记录，内建用既有的 JSON 解析器把它变成 `Value::List`，每个记录是 `Value::Object`。`[{"name":"a.txt"},{"name":"b.txt"}]` 这样一条 `ls` 管道的结果，脚本就可以 `rows[0].name`。
+**记录的形态**：宿主以 JSON 文本交回记录，内建用既有的 JSON 解析器（`json.value/1`）把它变成 `Dyn`。`[{"name":"a.txt"},{"name":"b.txt"}]` 这样一条 `ls` 管道的结果，脚本就可以 `rows[0].name`。
 
 ### 5.2 执行、错误与取消
 
-- 同步执行，全部在调用方线程。宿主 import 的结构准入在 `host::validate`；运行时逐次核对能力位。
+- 同步执行，全部在调用方线程。宿主 import 的结构准入在 `verify_mir` 里的 `shell_host::validate_import`，类别、能力位、预算与签名逐项核对。能力位是解析期的门；单模块的 `execute_sched` 车道没有运行期的能力位授权检查。console 的授权由公开桥在运行前核对（见 5.4）。
 - 宿主拒绝或失败：宿主返回错误，执行器得 `HostError::Io(message)`，求值以 `ExecOutcome::Error { message, span }` 终止。该次运行里宿主不再被调用。消息带宿主给的文本，例如 Shell 的安全策略拒绝。
 - 命令非零退出不是错误：`system()` 照常返回输出，退出码经 `system_status()` 可读。这与 AutoVM 上 `system()` 的既有语义一致。
 - 取消：分派前先查取消标志，标志置位则得 `ExecOutcome::Cancelled`，宿主不被调用。宿主自己持有请求里的同一个标志，在回调内部自行检查；回调返回后的下一条内建调用因这一查而被拦下。
 - 重入：宿主回调里再进入执行器，得既有的 `host.reentry` 具名拒绝。
+- `shell_run` 捕获的两条流经执行器写进 console：同一个 console 宿主、同一套字节预算，先 stdout 后 stderr，不修整。所以带 `shell_run` 的模块与打印模块一样需要 console 宿主。
 
 ### 5.3 资源上限
 
-- 文本上限每次调用 1 MiB，沿 `json.value/1` 的文本预算；记录的节点数与解析深度上限同样沿用它。超限是 `ExecOutcome::Resource`，不把截断当成功。
-- `shell_query` 交回的记录列表由来宾的 arena 拥有，运行结束时 arena 的分配与释放相抵。`system()` 交回的文本是脱离 arena 的自有句柄，由 Rust 所有权在槽位释放时回收，arena 账本不计它。本计划不新建任何宿主侧槽位或账本。
+- 每次调用每条流 1 MiB，沿 `json.value/1` 的文本预算；记录的 JSON 文本同样 1 MiB，节点数与解析深度上限也沿用它。文本、JSON 文本、节点或深度任一超限都是 `ExecOutcome::Resource`，不把截断当成功，也不改写成文本错误。`shell_run` 写进 console 的字节另计入 console 的输出预算。
+- 宿主交回的记录与文本都是脱离 arena 账本的 Rust 自有值（句柄没有 arena hook），随帧释放，由 Rust 所有权回收；arena 账本本身闭合。运行期间它们受执行器既有的活槽位预算约束，超出得 `Resource { SlotBytes }`。脱离账本的文本不计入活槽位字节，只按每次调用受限。本计划不新建任何宿主侧槽位或账本。
 
 ### 5.4 公开桥
 
 ```rust
 pub struct ShellRun { pub status: i32, pub stdout: Vec<u8>, pub stderr: Vec<u8> }
 pub enum ShellHostError { Denied(String), Failed(String) }
-pub trait ShellHost: Send {
+pub trait ShellHost {
     fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError>;
+    fn query(&mut self, cmd: &str) -> Result<String, ShellHostError>; // 默认：取 run 的 stdout
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
 }
 pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRunReport;
 ```
 
-`shell_run` 与 `shell_query` 都是 `run` 的不同用法：前者把 stdout、stderr 写进 console 捕获，后者把 stdout 当作记录的 JSON 文本。`request` 沿用既有字段：`console` 决定是否授予打印，`cancel` 是宿主的标志。`AceRequest` 不改。
+内建各取所需：`system` 用 `run` 的 stdout，`shell_run` 用 `run` 的两条流与退出码（流由执行器写进 console 捕获，宿主自己不打印），`shell_query` 用 `query` 交回的 JSON——Shell 有结构化查询路径的宿主覆写它，没有的用默认。`ShellHost` 不带 `Send` 约束：执行在调用方线程上，宿主只在那一线程被调用。
+
+`request` 沿用既有字段，`AceRequest` 不改。`console` 是 console 的唯一授权来源；`cancel` 是宿主的标志；`wall` 限界。argv、stdin 文本、非默认入口、额外能力位、`grants` 与 `provider` 都不是本车道的东西，各得具名拒绝。脚本写 console（`print`、`eprint` 或 `shell_run`）而请求未选 console，同样在运行前拒绝，宿主零调用。
+
+前端（编译、实例化、降级、校验）在标准 VM 栈的线程上进行（`vm_thread_stack_size`，缺省 16 MiB）：前端对嵌套成员链递归，1 MiB 的主线程装不下。执行留在调用方线程。
 
 ### 5.5 执行契约
 
 | 字段 | 内容 |
 |---|---|
 | 规则与边界 | AC-01～05。支持范围是普通 Auto 车道的脚本。排除项见 §1 的非目标；Dyn 上的 `.len()` 与 `for … in` 不在本计划内 |
-| 实际路径 | 裸名调用 → `shell.host/1` 目录（resolve 拦截）→ 宿主 import → `PlatformCall` → 执行器分支（重入守卫、能力位、取消）→ `ShellHost` → `Value` 入槽。目录、拦截位置与执行状态的贯通方式是未实测的机制，由 T-02 落实时核对 |
-| 所有权与状态 | 宿主交回的值由来宾 arena 拥有。成功：调用、入槽、随帧释放。拒绝：`Error` 终止，其后无宿主调用。取消：`Cancelled`，宿主未被调用。运行结束：arena 分配与释放相抵 |
+| 实际路径 | 裸名调用 → `shell.host/1` 目录（resolve 拦截）→ 宿主 import → `PlatformCall` → 执行器分支（重入守卫、取消；`shell_run` 的流写 console）→ `ShellHost` → `Value` 入槽 |
+| 所有权与状态 | 宿主交回的值是脱离 arena 账本的 Rust 自有值，随帧释放，受活槽位预算约束。成功：调用、入槽、随帧释放。拒绝：`Error` 终止，其后无宿主调用。取消：`Cancelled`，宿主未被调用。运行结束：arena 分配与释放相抵，宿主值占用的内存回落 |
 | 区分性用例 | 合法对照是文本与记录原样往返。错误实现有三类：把拒绝吞成空串；回调后仍派发下一条内建；用户同名定义被内建抢占。见 §6 的 V-04、V-07、V-09 |
 | 判据与收口 | 判据是假宿主记录的调用序列、console 捕获的字节、`ExecOutcome` 与 arena 的存活计数。work 阶段填收口证据；review 阶段独立重放 |
 
@@ -160,7 +166,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 | delta_id | 操作 | 目标 | 当前与交付规则 | 理由 | 验收 |
 |---|---|---|---|---|---|
-| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` | 已验接口表新增 `shell.host/1` 目录、`ShellHost` 与 `run_shell_script`；边界节注明 1 MiB 文本上限、同步执行于调用方线程、不改 `HostCall`、Dyn 上无 `.len()` 与 `for … in` | 给嵌入宿主（首先是 auto-shell）一个带文本与记录返回的回调面 | AC-01～05 |
+| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` | 已验接口表新增 `shell.host/1` 目录、`ShellHost` 与 `run_shell_script`；边界节写明各项上限与结局、宿主值的归属与释放、闭包式挂载、`shell_run` 输出的去向、运行前的各项拒绝、Dyn 上的限制、不改 `HostCall` | 给嵌入宿主（首先是 auto-shell）一个带文本与记录返回的回调面 | AC-01～05 |
 | SD-02 | modify | `docs/specs/ace-migration/m2-os-apps.md` | 984/SHELL 行补本计划的交付与证据指针 | 上游交接可定位 | AC-07 |
 
 ## 6. 测试设计
@@ -173,8 +179,8 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 | V-02 | AC-02，文本往返 | 脚本 `print(system("echo hi"))`，假宿主返回 `hi\n`、状态 0 | `run_shell_script`，假宿主 | console 为 `hi\n`；`system_status()` 得 0 | console 捕获字节 | ASCII |
 | V-03 | AC-02，多字节往返 | 假宿主返回含中文与 emoji 的 UTF-8 | 同上 | console 的字节逐一相等 | 字节比较 | 不含非法 UTF-8 |
 | V-04 | AC-03，拒绝不被吞 | 假宿主返回 `Denied("policy: blocked")` | 同上 | `AceOutcome::Diagnostic`，消息含 `policy: blocked`；stdout 为空；假宿主的调用计数停在 1 | 结局与调用序列 | 单次拒绝 |
-| V-05 | AC-03，超限 | 假宿主返回 1 MiB 加 1 字节 | 同上 | `ResourceDenied`；console 无截断输出 | 结局 | 仅 stdout 超限 |
-| V-06 | AC-04，arena 拥有记录列表 | 脚本做十次 `system` 与一次 `shell_query` 后结束 | 车道执行 | 运行结束 arena 的分配与释放相抵，存活为 0，且记录列表确有分配 | arena 事件 | 被捕获的文本是脱离 arena 的自有句柄，账本不计；不测宿主侧资源 |
+| V-05 | AC-03，超限 | 假宿主返回 1 MiB 加 1 字节；另交回 70,000 个节点的记录 JSON | 车道执行与 av-core 单元 | 都是 `Resource`；console 无截断输出 | 结局 | stdout 超限与记录节点超限 |
+| V-06 | AC-04，宿主值的释放与预算 | 脚本持有三份 3000 条记录与两份 100 KiB 文本后结束；另备持有量远超活槽位预算的脚本 | 车道执行；带计数分配器的独立测试二进制 | 运行结束后存活字节回落到运行前；超过预算得 `Resource { SlotBytes }`；arena 账本闭合 | 计数分配器的前后对比、结局、arena 事件 | 脱离账本的文本不计入活槽位字节 |
 | V-07 | AC-04，回调后的取消 | 假宿主在 `run` 内部把请求的取消标志置位，脚本其后还有一次 `system` 与一次 `print` | `run_shell_script`，带标志的请求 | `AceOutcome::Cancelled`；取消后的 `system` 没有到达宿主；`print` 没有输出 | 结局、console 字节数、调用序列 | 标志在回调内置位 |
 | V-08 | AC-05，console 与回调同跑 | 脚本先 `print` 再 `system` 再 `print` | 同上 | 两段打印与回调结果都在 console | console 捕获 | 单流 |
 | V-09 | AC-05，重入 | 假宿主在 `run` 里再次调用 `run_shell_script` | 同上 | 内层在入口即得 `host.reentry` 的具名拒绝；外层照常结束 | 内层报告 | 单层重入；回调在途时直接触达内建得 `host.reentry` 由 av-core 的守卫用例保证（T-05 补，见 §8） |
@@ -182,7 +188,13 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 | V-11 | AC-02，记录访问 | 假宿主对 `shell_query` 返回两条记录的 JSON | 同上 | 脚本 `rows[0].name + ":" + rows[1].name` 得 `a.txt:b.txt` | console 捕获 | 两条同形记录 |
 | V-12 | AC-02，空查询 | 假宿主返回 `[]` | 同上 | 脚本照常结束，退出 0 | 结局 | 不测缺成员 |
 | V-13 | AC-01，既有车道不受影响 | 不带 `shell.host/1` 的既有用例 | `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade` | 全部照常通过 | 固定组结果 | 既有用例。实测这四组在基线上各有既有红，通过条件按「相对基线零变化」核对，明细见 §8 的 T-05 记录 |
-| V-14 | AC-06，仓外消费者 | 仓外 consumer 仅依赖两个公开 crate，跑一条用 `system` 与 `shell_query` 的脚本 | `plan-artifacts/plan-1150/` 下的 consumer | 输出与 V-02、V-11 一致；另加一条宿主拒绝的反例 | consumer 输出 | Windows x64 |
+| V-14 | AC-06，仓外消费者 | 仓外 consumer 仅依赖两个公开 crate，以真实宿主（真进程、真目录、按名拒绝的规则，`query` 覆写）跑试点脚本 | `plan-artifacts/plan-1150/` 下的 consumer | 输出与 V-02、V-11 一致；另加一条宿主拒绝的反例；跑完不留目录 | consumer 输出 | Windows x64 |
+| V-15 | AC-05，`shell_run` 的输出 | 脚本 `print("before")`、`shell_run("noisy")`（宿主交回 stdout `out\n`、stderr `err\n`）、打印返回值 | 车道执行与桥 | console 的 stdout 为 `before\nout\n0\n`，stderr 为 `err\n` | console 捕获 | 先 stdout 后 stderr，不修整 |
+| V-16 | AC-05，console 的拒绝在派发之前 | 脚本先 `system("side-effect")` 再打印，请求不选 console；另一版先 `shell_run` 再赋值；对照是只 `export` 的脚本 | 桥 | 前两者 `ace.console/required` 且宿主零调用；对照成功 | 结局、调用序列 | — |
+| V-17 | AC-05，请求字段的具名拒绝 | `grants` 非空；`provider` 为某个名字 | 桥 | `ace.grant/unsupported`、`ace.provider/unsupported` | 结局 | — |
+| V-18 | AC-05，挂载的作用域 | 闭包式挂载下：调用结束后再触达内建；回调在途时再触达宿主；回调 panic 之后 | av-core 单元 | 调用结束后不再挂载；在途时得 `host.reentry`；panic 后标志与挂载都已复位 | `attached()`、`inside_host_call()`、内层结果 | API 不暴露作用域对象，乱序释放与遗忘无从发生 |
+| V-19 | AC-02，小栈上的编译 | 在 1 MiB 栈的线程上经桥运行含三层成员读链的脚本 | 桥 | 编译成功并正常运行，线程正常返回 | 线程的返回值 | 前端在 VM 栈线程上进行 |
+| V-20 | AC-02，`query` 的两条路径 | 只实现 `run` 的宿主（stdout 即 JSON）；覆写 `query` 的宿主 | av-core 单元与桥 | 前者默认从 stdout 取，恰一次 `run`；后者走 `query`，不调 `run` | 调用序列、console | — |
 
 ## 7. 验收标准
 
@@ -190,9 +202,9 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 |---|---|---|
 | AC-01 | work | 六个内建在带 `shell.host/1` 时解析为宿主 import；不带能力位时不参与解析；脚本自定义的同名函数优先（V-01、V-13） |
 | AC-02 | work | `system()` 返回与宿主 stdout 逐字节相同的文本并去掉末尾换行；`shell_query()` 返回的记录可按下标和字段名访问；空查询成功（V-02、V-03、V-11、V-12） |
-| AC-03 | work | 宿主拒绝成为带诊断文本的运行错误，该次运行里宿主不再被调用；超限是具名的资源拒绝而非截断成功（V-04、V-05） |
-| AC-04 | work | 运行结束 arena 的分配与释放相抵（记录列表由来宾拥有）；回调返回后执行器观察取消标志，后续宿主调用不再派发（V-06、V-07） |
-| AC-05 | work | `run_shell_script` 的签名不含 ACE 内部类型；console 与回调可同跑；重入具名拒绝；导出与退出可用（V-08～V-10） |
+| AC-03 | work | 宿主拒绝成为带诊断文本的运行错误，该次运行里宿主不再被调用；文本或记录任一超限都是具名的资源拒绝，不是截断成功，也不改写成文本错误（V-04、V-05） |
+| AC-04 | work | 运行结束时宿主值占用的内存回落到运行前，arena 账本闭合，超过活槽位预算是具名的资源拒绝；回调返回后执行器观察取消标志，后续宿主调用不再派发（V-06、V-07） |
+| AC-05 | work | `run_shell_script` 的签名不含 ACE 内部类型；console 与回调可同跑，`shell_run` 捕获的流进入 console 捕获；任何拒绝都发生在宿主回调之前；重入具名拒绝；挂载不暴露可乱序释放的作用域对象；导出与退出可用；在 1 MiB 的调用方栈上可调用（V-08～V-10、V-15～V-19） |
 | AC-06 | review | 独立重放 V-01～V-14，核对 AC-01～05、SD-01、SD-02 与实现一致；未改 `HostCall` 与 MIR/ABC |
 | AC-07 | merge | 规范落盘并合入 master；工作树经 wt-guard 清理；auto-shell PLAN-084 收到可定位的交付提交与接口说明 |
 
@@ -203,7 +215,14 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 - [x] T-01 核实机制并冻结设计
   - owner_stage: work。核实第 1 版的六条假设，结果与三个改变设计的发现见 §4 的 T-01 记录。原定的「两条有界探针」里的会话文本一项改为读源码：参考会话的变量携带是文本式的，求值前把值作为字面量写进前导，所以只支持 int/bool；会话执行不接 console、后端或授权。这留给 Design 62 的阶段 2。关联 AC-01。
 - [ ] T-02 建立 shell.host/1 内建目录与执行分派
-  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的流被丢弃）、R-02（arena 归属声明不成立）、R-03（记录超限的结局类别）、R-06（挂载作用域的内存安全）落在这里；原完成记录保留在下面，返修后更新。
+  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的流被丢弃）、R-02（arena 归属声明不成立）、R-03（记录超限的结局类别）、R-06（挂载作用域的内存安全）落在这里；原完成记录保留在下面。
+  - **返修（2026-11-28，`64675e53e`、`d34f0a940`）**：
+    - R-01：`shell_run` 不再丢弃捕获的流。`dispatch` 以 `ShellOutcome::Through { status, stdout, stderr }` 交回，执行器经 `write_console_output` 写进 console——同一个 console 宿主、与 `print` 同一套预算（每次调用 64 KiB 一块、每次运行 1 MiB、每字节一步指令、取消与墙钟），先 stdout 后 stderr，不修整。带 `auto.shell.run.v1` 的模块因此计入 `needs_console`。
+    - R-03：`QUERY` 臂不再把解析器的 `HostError::Resource` 改写成文本错误；记录的 JSON 文本超过 1 MiB 同样是 `Resource`。非 JSON 的应答得带符号的具名失败 `<symbol>: records are not valid JSON: …`。
+    - R-02：§5.3 与 §5.5 的「记录列表由来宾 arena 拥有」改为实测机制。V-06 改为 `v06_host_values_are_bounded_by_the_live_slot_budget`（持有十二份 3000 条记录的脚本得 `Resource { SlotBytes }`，arena 账本闭合），新增测试二进制 `tests/p1150_release.rs`（计数分配器：持有约 1 MiB 宿主值的运行，峰值不低于 1 MiB，结束后存活不超过 64 KiB，三轮）。
+    - R-06：`attach` 与 `attach_borrowed` 换成 `with_host(Option<SharedHost>, body)` 与 `with_borrowed_host(&mut dyn ShellHostProvider, body)`，把运行放在闭包里，挂载随调用结束（含 panic 展开）；不再有可被乱序释放或遗忘的作用域对象。单测覆盖调用结束后不再挂载、回调在途得 `host.reentry`、回调 panic 后标志与挂载复位。
+    - `ShellHostProvider` 增加默认方法 `query(cmd) -> String`（默认取 `run` 的 stdout），有结构化查询路径的宿主覆写它。这是为 auto-shell PLAN-084 的 T-02 补的：同一条命令，`system` 要纯文本、`shell_query` 要 JSON，单一入口无法兼顾。
+    - 规范 SD-01 的对应行已改（`94464f86f`）。
   - owner_stage: work。依赖 T-01。在前端新增目录与裸名拦截，在降级侧生成宿主 import 声明，在 `av-core` 新增准入与分派模块并接进 `av.rs` 的 `PlatformCall` 分支；用例以假宿主落地。兑现 AC-01、AC-03、AC-04。
   - 2026-11-28 完成。提交 `50b86c1c4`（执行器侧）、`969ff74d3`（前端与降级）、`ac6dc5db7`（17 条永久用例与重入守卫）。宿主对象经线程局部的按次挂载作用域带进执行状态，不改任何运行入口的签名。关闭条件已满足：经普通 Auto 车道运行的脚本调用 `system` 拿到文本；取消与拒绝两条反例在车道层可重放（`cargo test -p ace-av --test conformance plan1150`，17 通过，0.10s）。
   - 实施中的两处更正：适配器给内建生成编号时本族须用全名，否则同模块两个内建撞号；`exit` 的 Unit 结果沿控件内建惯例在 import 签名里记为 `I32`。
@@ -211,7 +230,12 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
   - owner_stage: work。依赖 T-02。
   - 2026-11-28 完成，答案是**能**：普通 Auto 的纯源码入口里，`shell_query` 返回的 Dyn 可以 `rows[0].name`。试点脚本原文经该车道得 `a.txt:b.txt`，宿主按序收到两次调用，arena 账本闭合（用例 `v11_records_from_shell_query_read_by_index_and_field`）。V-11、V-12 与 V-02、V-03 均已落地。兑现 AC-02。
 - [ ] T-04 实现公开桥
-  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的输出去向）、R-04（`console=false` 的拒绝在派发之后）、R-05（`grants`、`provider` 被静默忽略）、R-07（1 MiB 主线程上的编译期栈溢出）落在这里；原完成记录保留在下面，返修后更新。
+  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的输出去向）、R-04（`console=false` 的拒绝在派发之后）、R-05（`grants`、`provider` 被静默忽略）、R-07（1 MiB 主线程上的编译期栈溢出）落在这里；原完成记录保留在下面。
+  - **返修（2026-11-28，`3421816c1`）**：
+    - R-04：console 的拒绝改到运行之前。降级后静态看模块的宿主 import：带 console 能力位或 `auto.shell.run.v1` 而请求未选 console，即 `ace.console/required`，宿主零调用；原先运行后的检查删除。只与宿主往来、不写 console 的脚本不需要 console 车道。
+    - R-05：`grants` 非空得 `ace.grant/unsupported`，`provider` 得 `ace.provider/unsupported`。
+    - R-07：前端（编译、实例化、降级、校验）放到 `vm_thread_stack_size()` 的线程上（缺省 16 MiB），执行留在调用方线程。新增用例在 1 MiB 的线程上经桥运行 `rows[0].a.b.c` 脚本。
+    - `ShellHost` 增加 `query`（默认取 `run` 的 stdout），桥原样转发；`v10` 的退出码断言改为精确消息。
   - owner_stage: work。依赖 T-03。
   - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
   - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
@@ -225,7 +249,9 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 - [ ] T-07 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号与接口说明。兑现 AC-07。
 
-### T-05 记录（2026-11-28，工作树 `plan-1150-dev` @ `402d56d4b`）
+### T-05 记录（第一轮，2026-11-28，工作树 `plan-1150-dev` @ `402d56d4b`）
+
+以下是独立终审之前那一轮的事实，原样保留作历史；返修后的那一轮见本节末尾的第二轮记录。
 
 **固定组**。驱动是 `scripts/fixed-tests.py`：先 `--prepare-only`，再 `--run-prepared <清单> --out …`，组为 `ace-facade ace-lowering ace-av ace-source ace-host`。清单按 HEAD 与源码内容绑定，每换一次提交都要重新准备。占用检查：每次启动前都看过进程，机器上没有别的 cargo/nextest 在跑（CPU 10%～22%，空闲内存约 14 GB）；另一个会话在跑 auto-reader 的产品门禁（playwright 与 vite），与构建无关，没有等待。
 
@@ -239,7 +265,7 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 
 进程墙钟与 nextest 墙钟之差是解包归档，没有单独计时。跳过的用例是各组原有的 ignore 条件，本计划没有改动。清单 `7705b722b0f751fd`；收据 `plan-artifacts/plan-1150/t05-groups-0cd4f1dbc/results.json`，sha256 前 16 位 `dd2fd8da32e0369d`。
 
-**基线对照**。把工作树内容（索引与文件）临时还原到基面 `65e3fbd90`，用同一个驱动跑四个红组，跑完还原 HEAD 并确认干净。清单 `6aa1a0b97f6821c1`，准备 753s，运行 209s；基线上 `ace-facade` 100 条、`ace-av` 1863 条、`ace-source` 1147 条、`ace-host` 145 条。逐条原子比对：**HEAD 红而基线绿的为 0 条**，上表的红灯在基线上逐条同样红；只在 HEAD 出现的原子就是本计划新增的用例，全绿。收据 `t05-groups-base/results.json`，sha256 前 16 位 `f1b63ccc75fb7a60`。
+**基线对照**。把工作树内容（索引与文件）临时还原到基面 `65e3fbd90`，用同一个驱动跑四个红组，跑完还原 HEAD 并确认干净。清单 `6aa1a0b97f6821c1`，准备 753s，运行 209s；基线上 `ace-facade` 100 条、`ace-av` 1863 条、`ace-source` 1147 条、`ace-host` 145 条。逐条原子比对：**HEAD 红而基线绿的为 0 条**，上表的红灯在基线上逐条同样红；四个对照组里只在 HEAD 出现的原子是本计划当时新增的 30 条用例，全绿（若把没有基线对照的 `ace-lowering` 组也算上，只在 HEAD 出现的原子是 39 条，其中 9 条属于该组）。收据 `t05-groups-base/results.json`，sha256 前 16 位 `f1b63ccc75fb7a60`。
 
 同一批代码上此前跑过一轮（`74dc05c37`，清单 `3bffcaff4eef1801`，运行 206s，收据 `t05-groups/results.json`，sha256 前 16 位 `436c4247a0a3c335`）：红灯 31 条。比最终轮多出的 2 条是 `ace-host` 的 `cte_probe_corpus_executes_green`（报 `request wall clock 13383ms exceeded the 10000ms cumulative limit`）与 `mir_native_rounds_failure_liveness_and_caps`（报 `mn rounds session exceeded the session wall`）；它们在基线上也红、在最终轮绿，是负载下的墙钟抖动。
 
