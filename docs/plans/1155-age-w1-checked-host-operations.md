@@ -1,0 +1,109 @@
+---
+plan_id: PLAN-1155
+status: drafting
+feature_name: W1 AV 受检宿主操作补证
+author: [Codex]
+created_at: 2026-11-28
+updated_at: 2026-11-28
+plan_revision: 1
+current_step: 0
+total_steps: 8
+depends_on: [PLAN-1071, auto-ui/PLAN-131]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+---
+
+# PLAN-1155 W1 AV 受检宿主操作补证
+
+## 0. 变更摘要
+
+2026-11-28 用户要求把 985 r40 的 W1 剩余工作合成三个计划，只立项。本计划承接通知、012 包面存储及在原入口仍可复现时的 030 选档宿主动作。r1，0/8。
+
+## 1. 目标
+
+- 原 Toast、Sonner 的受检处理器能通知正确会话，运行读回提示出现、消失或关闭。复验 alertdialog 的 Cancel／Continue 还会依原源更新状态。
+- 012 的包面 `storage.get/set` 抵达拥有存储的宿主，保留隔离、失败和生命周期边界。另按 W1 登记组件入口复验 012 并登记两条结果。
+- 030 按 116 登记的包面和媒体准备复验。若仍报 `dialog_open`，修回原合同的受检动作或取消表现，再重跑原播放与定位。
+- 1146 保持同组件 handler 调用分工。1152 保持 index 和图表页分工。985 统一 §14 和最终签发。
+
+## 2. 架构方案
+
+复用 AGE 的受检宿主白名单、现有宿主和实例生命周期。通知按原名、签名、参数和效果映射，优先复用已注册通道；存储跟随拥有该会话的宿主。030 先比对 116 的已交受检选档和取消合同，再决定恢复接线还是仅补收据。三组能力单独验证。拟以 AutoLang 为写面；若复现确认缺 AutoUI 消费接线，记录准确接口和涉及文件，在后续实施合同中限定为本组最小桥接，原页面源码继续只读。
+
+## 3. 技术栈
+
+AutoLang `ace-core` 的 `source/age_component.rs`、AGE 包绑定和 AV 宿主能力目录，`ace-av-core/src/host.rs` 的运行边界；AutoUI 受检宿主、`ace_node_desktop_window`，AutoOS Gallery 原页。实施树拟用 `D:/autostack/.wt/lang-1155/auto-lang`、`plan-1155-dev`，同组 AutoUI 验收。证据放 `D:/autostack/plan-artifacts/plan-1155/`。
+
+## 4. 需求分析与背景调查
+
+本轮授权起草，状态为 `drafting`。规划基面 AutoLang `bb3880e5f`、AutoUI `bb1b3d7c`、AutoOS `e1ab981`。开工重钉原源、可执行件、后端、存储和媒体夹具。以下为归档及源核查，尚无本计划实跑。
+
+- 131 记录外部 `toast()` 令处理器缺席，Toast／Sonner 只取到展示级。原 Toast 页还有具名变体及 `position`、`duration`，选受检原源实际出现的形状覆盖。alertdialog 同一个 handler 更新 `show` 并调用通知。[131 归档](../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) · [Toast 源](../../../auto-os/widgets-gallery/src/front/pages/toast.at) · [alertdialog 源](../../../auto-os/widgets-gallery/src/front/pages/alertdialog.at)
+- 012 包面历史首错为 `storage calls require the owning host`。W1 登记的组件入口带 `P105_MEM_BACKEND=1`，两次 `ADnH` 的读回为 `a_h 7→6→5`。组件面的列表字段门已由 131 T-20 放行，有效性按本例重跑；1151 修的是裸 `List` 值参数。若后续只剩同组件 handler，交 1146 T-04。[105 原验收](../../../auto-ui/docs/plans/archived/105-autoui-u03-local-interactive-apps-av-vue.md#L1213) · [1146 T-04](1146-age-component-notes-015-av-replay.md#L105)
+- 030 的包面曾报 `unknown function dialog_open`，组件面曾报列表字段。登记入口是 116 的包面窗口，包含媒体行为和选档按取消合同的具名边界。[116 原入口](../../../auto-ui/docs/plans/archived/116-autoui-media-players-av-vue.md#L869) · [985 r40](985-ace-m2-certification.md) · [移交台账](KNOWN-DEBT-AND-RISKS.md#L5781)
+
+## 5. 详细设计
+
+通知闭包限原页实际调用的受检名和签名，保留其它外部处理器具名边界。测试从作者消息到宿主动作、可见通知和关闭状态的完整链。存储先确认所有者、作用域和退出后的状态，使用隔离临时数据验证读写及权限拒绝。复验 012 的 `--source` 和 `--project` 分开记录。030 的组件首错用于定位共享能力，正式验收仍绑定原包面、真实媒体和已有选档／取消规则。遇到可共用的列表或 handler 缺口，用实际首错和入口证据移交给对应计划。
+
+### 规范增量
+
+| ID | 动作 | 目标 | 拟登记规则 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | 通知通过受检名派发的限定效果、窗口可见结果和失败边界，及 030 若需改动的已验接线 | AC-01/03/04 |
+| SD-02 | modify | `docs/specs/ace-migration/m2-stdlib-io.md` | 012 所需包面存储的宿主归属、数据隔离和缺宿主诊断 | AC-02/04 |
+
+## 6. 测试设计
+
+AutoLang 固定组 `cargo t ace-source ace-av ace-host`。实际宿主签名和未授权用例将由 T-02/T-03/T-04 定稿。窗口回放采用单实例，记录 `--evidence`、事件与宿主效果的独立读回。以下全部待跑。
+
+| 用例 | 入口及依赖 | 可观察验收 |
+|---|---|---|
+| V-01 · Toast | 原 `auto-os/widgets-gallery/src/front/pages/toast.at`，131 的窗口 `--source`、`P105_MEM_BACKEND=1`，复用原触发和读回路径 | 实际按钮触发后，通知文字、原例涉及的类别、位置和时长可核对，按时消失。未登记宿主名、错误签名和其它窗口隔离作负控 |
+| V-02 · Sonner | 原 `sonner.at`，同 Gallery `--source` | 点击后看到 `Event has been created`，一条通知、可依原交互关闭；关闭后无晚到提示 |
+| V-03 · alertdialog | 原 `alertdialog.at`，同 Gallery `--source` | 分别打开再 Cancel／Continue。各自产生一次通知，`show=false`，遮罩退出，原取消及确认行为可读回 |
+| V-04 · 012 包面 | 原 `012-clock/src/front/app.at` 用 `--project`，按当前受检接口接拥有存储的会话和隔离临时输入 | 装载、读回已知闹铃数据、合法写入可重新读到；缺宿主和越出作用域具名拒绝，无侧写 |
+| V-05 · 012 W1 | 同一原项目用 105 的 `--source`、`P105_MEM_BACKEND=1`，沿原点击脚本或冻结后的等价实际站点 | 装载后走 `ADnH` 两次，字段 `a_h 7→6→5`。若停在共同 handler，按 1146 T-04 跟踪并复跑 |
+| V-06 · 030 | 原 `030-video-player/src/front/app.at`，116 的 `--project`、媒体根、原后端及已准备 libmpv。组件面另取低成本首错对照 | 记录包面的原首错或通过。原样播放、定位、停止或关闭有状态读回，选档保持 116 的取消合同。只有登记入口仍报 `dialog_open` 才实施该动作的恢复 |
+| V-07 · 宿主边界 | 分别用有／无宿主、非法参数、关闭会话或第二会话的最小案跑受检执行与派发路径 | 只对授权实例产生适用效果；拒绝具名、无残留派发，既有外部处理器边界保持 |
+
+## 7. 验收标准
+
+- **AC-01 · work** V-01～03 取得原页操作和读回收据。
+- **AC-02 · work** V-04 与 V-05 各按自身入口验收，存储所属宿主、读写和权限边界可复验。
+- **AC-03 · work** V-06 保有原媒体与取消口径，记录 `dialog_open` 是否实际需要修。
+- **AC-04 · work** V-07、固定组和相关 AutoUI 用例通过，规格候选覆盖实际能力。
+- **AC-05 · review** 独立复核宿主授权、调用与效果、原入口和规范。
+- **AC-06 · merge** 落地核验、沉淀规格和按例回填 985 §5／债务，归档供 985 消费。
+
+## 8. 执行步骤
+
+开工前有原生 TODO 工具时登记任务 ID。T-01 各入口可分别取证。T-02 通知、T-03 存储、T-04 030 复验互相可并行，窗口使用单实例错峰。同一宿主目录或 binder 文件的改动串行整合。
+
+T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154-age-w1-av-types-and-ownership.md) 的基线可同步取证。通知和包面存储不以 1146 T-04 为开工前提，T-05 仅在复验确认同因时挂对应回放依赖。
+
+- [ ] T-01 冻结原入口和现有宿主能力
+  - work，AC-01～03。核版本、首错、原页动作和当前可用的宿主入口。
+- [ ] T-02 接通通知并取三页收据
+  - work，AC-01/04。依赖 T-01 的 Gallery 基线。关闭 V-01～03。
+- [ ] T-03 接通 012 包面存储
+  - work，AC-02/04。依赖 T-01 的包面基线。独立验所有者、成功与拒绝，关闭 V-04。
+- [ ] T-04 复验 030 并按需续接宿主动作
+  - work，AC-03/04。依赖 030 的 T-01。V-06 原入口已通过时直接留证；实际首错为 `dialog_open` 时恢复 116 合同。
+- [ ] T-05 复验 012 组件登记入口
+  - work，AC-02。依赖 012 的 T-01，可与 T-02～T-04 并行。若命中 1146 T-04 则只在最终回放依赖它的实际修复。若为列表字段或 owned clone，附最小复现给[AV 类型与所有权计划](archive/1154-age-w1-av-types-and-ownership.md)。
+- [ ] T-06 冻结验收与规范候选
+  - work，AC-01～04。依赖 T-02～T-05 的适用结果，收齐 V-07 与职责组。
+- [ ] T-07 独立复审
+  - review，AC-05。依赖 T-06。
+- [ ] T-08 落地与逐例回填
+  - merge，AC-06。依赖 T-07。985 §14 统一沉淀和 W1 签发交 985。
+
+## 9. 复审记录
+
+2026-11-28 stage: new | plan_id: PLAN-1155 | revision: r1 | outcome: pass（入口与并行边界已核对） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
+
+## 10. 待澄清事项
+
+T-01 明确现有宿主接线可复用的范围。012 包面存储和 030 本机选档分别保留宿主所有权与原验收，不从旧首错直接推断需要新合同。若实测需要扩大既有能力或跨仓写面，提交带最小证据的范围确认后再改。

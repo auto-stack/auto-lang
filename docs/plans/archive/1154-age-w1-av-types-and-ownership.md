@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1154
-status: reviewed
+status: archived
 feature_name: W1 AV 类型与所有权补证
 author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 1
-current_step: 5
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-age.md]
@@ -115,12 +115,16 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - 2026-11-28 固定组（冻结树 `9b6cfa78a`，`run-knpiqhyf`）：`ace-source` 1170 跑／1168 过／2 红——`packages::binding::packages_reject_private_access..` 与 `packages::tests::age_package_legacy_list_default_types..`，**两仓 master `e0a3c1aa3` 复现**（疑似今日 1150 批次 binder 落主回归，登记 §10，非本计划引入）；plan981 冻结面全绿（13 邻居不变，ID 重基线生效）；本计划 7 个 conformance 新测试全在组内通过。`ace-av` 1902 跑／1887 过／15 红／33 平台条件跳——全部 15 红为 `c_provider_1125`（8）＋`py_lane_probe_1094`（7），**master 同形复现**（外部 C/Python 工具链环境性失败，0.04s 即败）；`defensive_visit_bound_tests` 3/3 在组内。
   - V-05 边界：012 `--source`＝`VerifyMemory` 16MiB 冻结预算具名拒（正常资源拒绝，反控证据）；030 `--source`＝组件面列表字段门、`--project`＝`dialog_open` 未知符号——均非本计划同因，无定向消费证据可增（§10）。
   - 新用例计时：plan1154_package_module_try 0.05s、plan1154_bool_attr_scalar_read 0.05s、defensive_visit_bound 0.00s（均 ≪10s）。
-- [ ] T-06 独立复审
+- [x] T-06 独立复审
   - review，AC-05。依赖 T-05 的全部适用结果。
-- [ ] T-07 落地与回填
+- [x] T-07 落地与回填
   - merge，AC-06。依赖 T-06，985 §14 统一沉淀和 W1 签发交回 985。
 
 ## 9. 复审记录
+
+2026-11-29 stage: merge | plan_id: PLAN-1154:r1 | outcome: pass（checkpoints 见下）| delivery_commit: auto-lang 9616da91cefbc520b2dd50fb72fd0d7536d82a20 / auto-ui 38a40b7a78e3978de14ebc3cf4bc32a0cef77ac1 | canonical: docs/specs/ace-migration/m2-autoui.md sha256 0d6203ca…、m2-age.md sha256 947d59c5…（ landed 提交内核验）| archive: docs/plans/archive/1154-age-w1-av-types-and-ownership.md | completion_kind: delivered
+
+合并核对表：prepared＝reviewed 基线 9b6cfa78a/38a40b7a＋SD-01a/b/c、SD-02a（docs-only 后继 e59e54ef1→rebase 9616da91c）；landed＝auto-lang rebase 后 range-diff 等价（87bb1c095/4d63ac594＋9616da91c）、双仓 master `--ff-only` 后 tip＝delivery commit（线性无 merge commit）；canonical_verified＝两规范路径哈希在 landed 提交内核验；archived＝git mv＋status archived＋1153/1155/1156 三处引用改指 archive/＋985 §5 回填＋债务台账 D-1135-14 处置与 D-1154-01..05 登记（均已提交）；cleaned＝见下行补充。遗留具名持有：D-1154-01..05（§10 与台账）。
 
 2026-11-28 stage: review | review_scope: final（无指派独立终审；实施会话内复审，限制已记） | reviewer_identity: 实施会话同一上下文（Kimi Code goal 会话）；判定全部以提交物与独立重放重建，未采信实施者摘要 | plan_id: PLAN-1154 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1154/auto-lang＋D:/autostack/.wt/lang-1154/auto-ui | branch: plan-1154-dev（双仓） | reviewed_commit: auto-lang 9b6cfa78ac5cc45a434e6f374b69bfc33ea440a0 / auto-ui 38a40b7a78e3978de14ebc3cf4bc32a0cef77ac1 | base_commit: auto-lang e0a3c1aa3 / auto-ui bb1b3d7c | dependency_revisions: auto-web 5d97406 / auto-down 456c86a | spec_inputs: docs/specs/ace-migration/m2-autoui.md＋m2-age.md（SD-01a/b/c、SD-02a，merge 时沉淀） | acceptance_results: AC-01 pass（V-01 交互轨迹/读回/关闭，证据 JSON 复核＋hash）；AC-02 pass-with-approved-deferral（V-02 027 装载收据＋两例标量读最小复现永久锁定；029 最终入口收据按 §8 条款移交 store 车道，V-03 根因与开放路径具名）；AC-03 pass（V-04 全链对照 118 av-run34 oracle，逐项一致）；AC-04 pass（V-05 边界＋ace-source 1168/1170、ace-av 1887/1902 冻结树全跑，余红 2+15 全部 master 归因）；AC-05＝本复审；AC-06 merge 待办 | pending_closeout_gates: SD 沉淀与 §14 回填（merge）、029/030/012/媒体观察债务登记（§10 已记）、全量 AG 套件属里程碑档不在本计划 | findings: 无未记录合同内缺陷；全部延后具名 | evidence: 双仓 diff 审计（8 文件 +235/-30、3 文件 +63/-1）；证据 JSON 程序化复核（seek 落点 161.61089、链消息、027 装载）；独立重放 031 装载 7 帧 errors=[]；组跑 run.stdout 失败清单与 master 对照；新用例计时表（conformance 0.14-0.15s、bound 0.02s，均 ≪10s） | next: merge
 

@@ -5806,6 +5806,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoLang AV（`mir_verify` 对布尔字段读取的 owned clone 判定）。
 - **关闭条件**：`disabled: .disabled` 直接写法在两条受检车道装载通过；CollectionView 的两处改写还原（auto-ui `fd47d761`）。
 - **PLAN-1135 的处置**：CollectionView 视图模式按钮的两处改为 `.disabled == true`（auto-ui `fd47d761`）。这是绕行，不是修复。
+- **PLAN-1154 处置（2026-11-29，部分关闭）**：语言根因已修——resolve 声明位的只读槽克隆门收敛到 `vt_is_coll_owned`，标量（bool 字段与 widget 头形参）不再被误包 `OwnedClone`（auto-lang `9616da91c` 线；最小复现 `plan1154_bool_attr_scalar_read` 4/4，含 `disabled: .locked` 头形参形与 `tabindex: .revision`；029 的 `asset_browser.at:103` 直写法在同修复下越过 `expr.owned_clone` 无案例错）。两种拼写现均装载通过。**遗留关闭动作**：auto-ui `fd47d761` 的两处 `.disabled == true` 绕行还原为 `.disabled`（owner：auto-ui，走 L0 fix 工作树＋一次 027 装载复验）；还原后本债关闭。
 
 ## D-1135-15 — A2Vue 受检车道：CollectionView 的键盘导航不生效（OPEN，2026-11-28 PLAN-1135 work 登记）
 
@@ -5855,3 +5856,34 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：auto-os（widgets-gallery 源）或 AutoLang 合同——两者取其一：给 "run" 节点数据补 `label` 键（最小改动），或 widget 改用 `json.has-key` 前置判定后再读。PLAN-1152 的原源零改动纪律下不动 auto-os。
 - **关闭条件**：flow-diagram 页 `--source` 装载退出 0、`errors=[]`、`frames_rendered≥1`。
 - **复现材料**：`plan-artifacts/plan-1152/window/flow-diagram.log`（merge 收尾后整目录删除；重跑用 `ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --evidence <json> --instances 1 --hold-ms 2000 --min-frames 1`，`P105_MEM_BACKEND=1`）。
+
+## D-1154-01 — 029 最终入口：VM store 模块惯用法在无 prep 的 `--source` 道不被绑定（OPEN，2026-11-29 PLAN-1154 移交）
+
+- **现象**：029 `--source`（因 `use back.api` 跳过包面 prep）在 `try` 门与 owned clone 修复（PLAN-1154）后，推进至 `source.age.component-unsupported: model has no field store`（frontdoor 1457 门，PLAN-117 时代既有）：`use gallery_store: GalleryStore`＋`store.Init()` 调用的绑定需要 prep 的 store 别名改写或包绑定器的跨单元 store 导入解析；`--project` 道另停在面路由门 `expected fn, found widget`（1135 已登记）。
+- **owner**：AutoLang store 绑定车道（或 auto-ui prep 对 back.api 源补 store 别名改写）。
+- **关闭条件**：029 原入口（任一道）装载退出 0、首帧渲染，`store.*` 调用与 `.store.*` 字段读均生效。
+- **处置记录**：PLAN-1154 已交付其范围内的两处修复（try CST 臂、标量克隆门，永久回归锁定）；本债承接 029 的最终入口复验。
+
+## D-1154-02 — 020 宿主媒体流：seek 落点后时间推进停滞、FLAC 换曲元数据延迟（OPEN，2026-11-29 PLAN-1154 V-01 观察登记）
+
+- **现象**：当前 master 真窗（auto-lang `9616da91c` 线 × auto-ui `38a40b7a`）播放/切曲/seek 落点均正确（`SeekFraction 0.5 → 161.61089` 精确），但 seek 后 mpv `OnTime` 在落点与 0 间交替、时间不再推进；`Next` 到 FLAC 后 9s 观察窗内新曲元数据未到达。属宿主媒体流道（back proxy range/元数据请求）行为，与 PLAN-1154 的装载修复无关（该修复为源拼写归一）。
+- **owner**：AutoUI 媒体宿主（`back_proxy` 媒体流 / mpv uplink 车道）。
+- **关闭条件**：seek 后 `OnTime` 连续推进至曲末；换曲后新曲 `OnDuration` 在 10s 内到达。复现：`ace_node_desktop_window --project <020>/src/front/app.at --media-root E:/Music --app-id checked-desktop --script "300:send:0:SeekFraction:0.5,1200:close"`。
+
+## D-1154-03 — master 既有红：ace-core 两个 lib 测试（疑似 1150 批次 binder 回归）（OPEN，2026-11-29 PLAN-1154 组跑归因登记）
+
+- **现象**：`age_package_legacy_list_default_types_match_their_elements` 与 `packages_reject_private_access_const_assign_store_export_and_templates` 在 master `e0a3c1aa3` 复现红（非 PLAN-1154 引入；1154 的 ace-source 组跑 1168/1170 即含此 2 红）。
+- **owner**：PLAN-1150 批次 binder 改动（auto-lang）。
+- **关闭条件**：两个测试在 master 转绿且 ace-source 组跑全绿。
+
+## D-1154-04 — 030 `--project`：`dialog_open` 未知符号（OPEN，2026-11-29 PLAN-1154 V-05 登记）
+
+- **现象**：030 原 `--project` 入口停在 `source.module-symbol: unknown function dialog_open`（116 R-23 族 VM 内建的车道覆盖缺口）；`--source` 组件面的 `st_playlist is []` 列表字段门为 D-985-W1-05 既有登记（归 1155/131 车道）。均与 PLAN-1154 三切片不同因。
+- **owner**：AutoLang VM 内建车道（`dialog_open`/`file_basename` 族，继 116 R-23）。
+- **关闭条件**：030 `--project` 装载推进过 `dialog_open` 绑定（具名拒或内建实现均可，但必须具名）。
+
+## D-1154-05 — 012：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB（OPEN，2026-11-29 PLAN-1154 V-05 登记）
+
+- **现象**：012 `--source` 被 `VerifyMemory: ownership analysis needs ~28077120 bytes, above the frozen 16777216 budget` 具名拒——冻结预算按设计工作的正常资源拒绝（资源反控证据，PLAN-1154 未触碰该口径）。PLAN-114 的 027 同款记录曾以分解视图收敛。
+- **owner**：AGE 事件程序的规模收敛（012 应用侧或 lowering 槽位压缩车道，非 1154 范围）。
+- **关闭条件**：012 `--source` 装载退出 0 或预算裁定改判（须用户裁定）。

@@ -78,7 +78,7 @@ AutoLang `experimental/ace/grammars/auto-source.at`、`ace-core` 的 source / pa
 
 开工前有原生 TODO 工具时登记任务 ID。T-01 的各路径取证可并行。T-02、T-03、T-04 按各自首错和符号切分；若碰到同一 resolver 路径，分别验证后串行整合。窗口回放错峰。
 
-T-01 和定向源码复现可与 [1154](1154-age-w1-av-types-and-ownership.md)、[1155](1155-age-w1-checked-host-operations.md) 同期开工。1153 与 1155 若同时修改 AGE 绑定入口，在各自最小复现通过后顺序合入并复验共享路径。985 §14 对账可以同步做。
+T-01 和定向源码复现可与 [1154](archive/1154-age-w1-av-types-and-ownership.md)、[1155](1155-age-w1-checked-host-operations.md) 同期开工。1153 与 1155 若同时修改 AGE 绑定入口，在各自最小复现通过后顺序合入并复验共享路径。985 §14 对账可以同步做。
 
 - [x] T-01 冻结各例原入口
   - work，AC-01～03。记录各自初错、版本、环境和独立预期。
