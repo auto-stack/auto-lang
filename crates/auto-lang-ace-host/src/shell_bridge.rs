@@ -11,14 +11,22 @@
 //!
 //! The signatures carry no ACE internal type. `ShellHost` is implemented by
 //! the embedder and `run_shell_script` takes the same `AceRequest` every other
-//! entry takes: `console` authorizes printing, `cancel` is the host's own
-//! flag (the host may raise it inside a callback), `wall` bounds the run.
+//! entry takes. Three of its fields are this lane's own and refused by name
+//! when set: `grants` and `provider` (the console authority is `console`
+//! alone) and any capability besides `shell.host/1`. `cancel` is the host's
+//! own flag (the host may raise it inside a callback), `wall` bounds the run.
+//!
+//! The front end runs on a dedicated thread with the standard VM stack: it
+//! recurses on nested member chains, and an embedder may call this entry from
+//! a 1 MiB main thread. Execution stays on the calling thread, where the host
+//! lives.
 
 use std::cell::Cell;
 
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::av::{execute_sched, CancelFlag};
 use ace_av_core::host::HostError;
+use ace_av_core::mir::MirModule;
 use ace_av_core::shell_host::ShellHostProvider;
 use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
 
@@ -57,10 +65,26 @@ impl ShellHostError {
 /// The embedding host's shell operations behind the `shell.host/1` builtins.
 /// Every method is called synchronously on the thread that called
 /// [`run_shell_script`].
+///
+/// The builtin tells the methods apart, so a host can serve each one the way
+/// its own shell does: `system` captures, `shell_query` asks for records,
+/// `shell_run` captures what the shell would have printed (the run shows it).
+/// Nothing is printed on the host's side.
 pub trait ShellHost {
-    /// Run `cmd` through the host shell and capture its output. Print nothing
-    /// here for `system()`'s sake — the captured stdout is the return value.
+    /// Run `cmd` through the host shell and capture its output. `system()`
+    /// returns the captured stdout; `shell_run` hands both streams to the
+    /// run's console and returns the status.
     fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError>;
+    /// `shell_query`: the pipeline's records as a JSON array of objects
+    /// (`[{"name":"a.txt"}, …]`), which the script indexes (`rows[0].name`).
+    /// A host whose shell has a structured query path overrides this; the
+    /// default serves the call from the captured stdout of [`Self::run`].
+    fn query(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        self.run(cmd).and_then(|run| {
+            String::from_utf8(run.stdout)
+                .map_err(|_| ShellHostError::Failed("query records are not valid UTF-8".into()))
+        })
+    }
     /// Export an environment variable.
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
 }
@@ -73,9 +97,9 @@ struct HostAdapter<'a> {
 }
 
 // SAFETY: the adapter never leaves the thread `run_shell_script` was called
-// on — `attach_borrowed` stores it in this thread's slot and its scope ends
-// before that function returns. The provider trait requires `Send` for the
-// shared (Arc) attachment form, which this bridge does not use.
+// on — `with_borrowed_host` stores it in this thread's slot for the body of
+// one call. The provider trait requires `Send` for the shared (Arc)
+// attachment form, which this bridge does not use.
 unsafe impl Send for HostAdapter<'_> {}
 
 impl ShellHostProvider for HostAdapter<'_> {
@@ -89,12 +113,90 @@ impl ShellHostProvider for HostAdapter<'_> {
         })
     }
 
+    fn query(&mut self, cmd: &str) -> Result<String, HostError> {
+        self.host.query(cmd).map_err(ShellHostError::to_host)
+    }
+
     fn last_status(&mut self) -> i32 {
         self.last_status.get()
     }
 
     fn export(&mut self, key: &str, value: &str) -> Result<(), HostError> {
-        self.host.export(key, value).map_err(ShellHostError::to_host)
+        self.host
+            .export(key, value)
+            .map_err(ShellHostError::to_host)
+    }
+}
+
+/// What the front end hands back from its thread.
+enum Compiled {
+    Module(MirModule),
+    Source(Vec<ace_core::atom_text::Diagnostic>),
+    Lower { code: String, detail: String },
+    Verify(String),
+}
+
+/// Compile, instantiate, lower and verify — the part that recurses deeply.
+fn front_end(source: String, caps: Vec<String>) -> Compiled {
+    let path = "p1150.at";
+    let checked = match ace_core::source::adapter::compile_language_source_with(
+        &source,
+        path,
+        &caps,
+        |program| ace_source_query::instances::instantiate_auto_program(program, path, &caps),
+    ) {
+        Ok(checked) => checked,
+        Err(diags) => return Compiled::Source(diags),
+    };
+    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0) {
+        Ok(mir) => mir,
+        Err(e) => {
+            return Compiled::Lower {
+                code: e.code().to_string(),
+                detail: format!("{e:?}"),
+            }
+        }
+    };
+    match ace_av_core::verify_mir(&mir) {
+        Ok(_checked) => Compiled::Module(mir),
+        Err(e) => Compiled::Verify(format!("{e:?}")),
+    }
+}
+
+/// Run the front end on a thread with the standard VM stack.
+fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
+    let source = source.to_string();
+    let spawned = std::thread::Builder::new()
+        .stack_size(auto_lang_core::vm_thread_stack_size())
+        .spawn(move || front_end(source, vec![SHELL_HOST_CAPABILITY.to_string()]));
+    let joined = match spawned {
+        Ok(handle) => handle.join(),
+        Err(error) => {
+            return Err(crate::denied_report(
+                "ace.executor/infra",
+                format!("cannot start the script's front-end thread: {error}"),
+            ))
+        }
+    };
+    let compiled = match joined {
+        Ok(compiled) => compiled,
+        Err(_) => {
+            return Err(crate::denied_report(
+                "ace.executor/infra",
+                "the script's front end panicked on its own thread",
+            ))
+        }
+    };
+    match compiled {
+        Compiled::Module(mir) => Ok(mir),
+        Compiled::Source(diags) => Err(crate::diag_list_report(&diags)),
+        Compiled::Lower { code, detail } => Err(crate::diag_report("lower", &code, detail, None)),
+        Compiled::Verify(message) => Err(crate::diag_report(
+            "verify",
+            "ace.mir/verify-failed",
+            message,
+            None,
+        )),
     }
 }
 
@@ -103,10 +205,14 @@ impl ShellHostProvider for HostAdapter<'_> {
 /// `request.source` is ordinary Auto source — top-level statements are the
 /// script body — compiled with the shell host capability and executed once
 /// with `host` attached. The console report carries what the script printed
-/// (authorized by `request.console`). The outcome is the run's own terminal
-/// state: a host refusal is `Diagnostic { stage: "run", .. }` with the host's
-/// text, the cancel flag yields `Cancelled`, `exit(code)` is the `av.exit`
-/// host failure whose message carries the code.
+/// and what its `shell_run` calls captured, in program order. The outcome is
+/// the run's own terminal state: a host refusal is `Diagnostic { stage: "run", .. }`
+/// with the host's text, the cancel flag yields `Cancelled`, `exit(code)` is
+/// the `av.exit` host failure whose message carries the code.
+///
+/// Every refusal happens before anything runs: a request field this lane
+/// does not take, or a script that writes to the console while `console` is
+/// not selected (`ace.console/required`).
 pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> AceRunReport {
     if ace_av_core::shell_host::inside_host_call() {
         return crate::denied_report(
@@ -138,43 +244,60 @@ pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> A
             "the shell script lane grants exactly `shell.host/1`; other capabilities are refused",
         );
     }
-
-    let caps = vec![SHELL_HOST_CAPABILITY.to_string()];
-    let path = "p1150.at";
-    let checked = match ace_core::source::adapter::compile_language_source_with(
-        request.source,
-        path,
-        &caps,
-        |program| ace_source_query::instances::instantiate_auto_program(program, path, &caps),
-    ) {
-        Ok(checked) => checked,
-        Err(diags) => return crate::diag_list_report(&diags),
-    };
-    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0) {
-        Ok(mir) => mir,
-        Err(e) => return crate::diag_report("lower", &e.code(), format!("{e:?}"), None),
-    };
-    if let Err(e) = ace_av_core::verify_mir(&mir) {
-        return crate::diag_report("verify", "ace.mir/verify-failed", format!("{e:?}"), None);
+    if !request.grants.is_empty() {
+        return crate::denied_report(
+            "ace.grant/unsupported",
+            "the shell script lane takes its console authority from `console` alone; per-run grants are refused rather than ignored",
+        );
     }
+    if request.provider.is_some() {
+        return crate::denied_report(
+            "ace.provider/unsupported",
+            "the shell script lane takes no provider; the request is refused rather than silently dropped",
+        );
+    }
+
+    let mir = match compile_on_vm_stack(request.source) {
+        Ok(mir) => mir,
+        Err(report) => return report,
+    };
+
+    // Per-run console authority, decided before anything runs (a structural
+    // credential carries none): a script that prints, or whose `shell_run`
+    // writes its output, needs the console lane selected.
+    let uses_console = mir.host_imports.iter().any(|h| {
+        h.capability == ace_av_core::host::STDOUT
+            || h.capability == ace_av_core::host::STDERR
+            || h.symbol == ace_av_core::shell_host::RUN
+    });
+    if uses_console && !request.console {
+        return crate::denied_report(
+            "ace.console/required",
+            "the script writes to the console (print or shell_run) but the request did not select the console lane",
+        );
+    }
+
     let loaded = match crate::wire_admit(&mir, None) {
         Ok(loaded) => loaded,
         Err(report) => return report,
     };
 
-    let mut adapter = HostAdapter { host, last_status: Cell::new(0) };
+    let mut adapter = HostAdapter {
+        host,
+        last_status: Cell::new(0),
+    };
     let mut cap = ConsoleCapture::default();
     let fallback = CancelFlag::new(false);
     let (outcome, _trace) = {
-        let _scope = ace_av_core::shell_host::attach_borrowed(&mut adapter);
-        execute_sched(&loaded, &crate::limits_from(request), crate::cancel_flag(request, &fallback), &mut cap)
+        ace_av_core::shell_host::with_borrowed_host(&mut adapter, || {
+            execute_sched(
+                &loaded,
+                &crate::limits_from(request),
+                crate::cancel_flag(request, &fallback),
+                &mut cap,
+            )
+        })
     };
-    if !request.console && cap.dispatches > 0 {
-        return crate::denied_report(
-            "ace.console/required",
-            "the script prints but the request did not select the console lane",
-        );
-    }
     let mut out = crate::map_outcome(outcome, None, None);
     out.console = Some(AceConsoleReport {
         stdout: cap.stdout.clone(),
