@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1154
-status: executing
+status: execution_done
 feature_name: W1 AV 类型与所有权补证
 author: [Codex]
 created_at: 2026-11-28
@@ -110,14 +110,21 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - work，AC-03/04。依赖 031-paint 的 T-01。冻结资源配置、原窗和最小反控。
   - 2026-11-28 V-04 收据（当前配对 Debug 真窗，`031-evidence-v04-tap.json`／`031-evidence-v04-chain.json`，对照 118 av-run34 oracle）：`tap(210,50)` → `PaintHit` 派发＋状态读回 `status="painted px42=#111827FF"`（独立像素回显）；`Save`（`saved=1`）→ `New`（`saved=0`/`new canvas`）→ `Load`（`loaded`/`saved=1` 恢复）→ `Undo`/`Redo`（均派发，`saved=0` 末态）——19 帧、`errors=0`，与 118 oracle 逐项一致（Debug 全链通过，未撞 118 记录的 ExecutionWall）。最小有效图（单像素）通过。资源反控：冻结资源族未动——012 实测仍被 `VerifyMemory`（16MiB 冻结预算）具名拒（见 T-05 V-05），`MAX_VERIFY_WORK_STEPS` 2M 每 visit 照查，缩放后的防御界由单测锚定。
   - 2026-11-28 定位＋修复：根因＝**误耗预算**（非振荡非正规拒绝）。实测（临时探针，auto-ui `031-t04c.log`）：拒点函数 `d_p12_color_pickerm12_color_picker___age_p_hidden_runtime_handler_1_0`，blocks=261、slots=907；旧防御界 `blocks×16+1024=5200`，实测该函数**单调收敛于 5984 visit**（两次运行逐字节一致；96% visit 推进状态，无振荡），steps 仅 ~150k（冻结 2M 预算内）。旧界不随槽位数缩放，对大槽位生成函数必误拒。修复：防御 visit 界收进 `defensive_visit_bound(blocks, slots)=blocks×(16×slots+16)+1024`（单调格每槽位翻转常数次×≤2 后继重播的推导；所有权与 init 两道工作队列同式），冻结 `MAX_VERIFY_WORK_STEPS`（2M）仍是每 visit 的实际资源闸门。放开旧界的对照运行证明整条装载链通过（7 帧、`errors=[]`）。永久单测 `ownership::defensive_visit_bound_tests`（3 例：实测锚点/小函数紧界/饱和单调）。
-- [ ] T-05 收据与固定组核对
+- [x] T-05 收据与固定组核对
   - work，AC-01～04。单片达到验收即可登记，最终收齐 T-02～04、V-05 与规范候选。
+  - 2026-11-28 固定组（冻结树 `9b6cfa78a`，`run-knpiqhyf`）：`ace-source` 1170 跑／1168 过／2 红——`packages::binding::packages_reject_private_access..` 与 `packages::tests::age_package_legacy_list_default_types..`，**两仓 master `e0a3c1aa3` 复现**（疑似今日 1150 批次 binder 落主回归，登记 §10，非本计划引入）；plan981 冻结面全绿（13 邻居不变，ID 重基线生效）；本计划 7 个 conformance 新测试全在组内通过。`ace-av` 1902 跑／1887 过／15 红／33 平台条件跳——全部 15 红为 `c_provider_1125`（8）＋`py_lane_probe_1094`（7），**master 同形复现**（外部 C/Python 工具链环境性失败，0.04s 即败）；`defensive_visit_bound_tests` 3/3 在组内。
+  - V-05 边界：012 `--source`＝`VerifyMemory` 16MiB 冻结预算具名拒（正常资源拒绝，反控证据）；030 `--source`＝组件面列表字段门、`--project`＝`dialog_open` 未知符号——均非本计划同因，无定向消费证据可增（§10）。
+  - 新用例计时：plan1154_package_module_try 0.05s、plan1154_bool_attr_scalar_read 0.05s、defensive_visit_bound 0.00s（均 ≪10s）。
 - [ ] T-06 独立复审
   - review，AC-05。依赖 T-05 的全部适用结果。
 - [ ] T-07 落地与回填
   - merge，AC-06。依赖 T-06，985 §14 统一沉淀和 W1 签发交回 985。
 
 ## 9. 复审记录
+
+2026-11-28 stage: work | plan_id: PLAN-1154 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1154/auto-lang（plan-1154-dev）＋D:/autostack/.wt/lang-1154/auto-ui（plan-1154-dev） | base_commit: auto-lang e0a3c1aa3 / auto-ui bb1b3d7c | code_commit: auto-lang b74e6fa44, 9b6cfa78a / auto-ui 38a40b7a | dependency_revisions: auto-web 5d97406 / auto-down 456c86a（组内 detached） | task_ids: T-01～T-05 | evidence: plan-artifacts/plan-1154/t01/（源/二进制/证据哈希＋020/027/029/030/031 窗口证据 JSON 与日志） | blockers: 无未记录的合同内遗留；具名延后＝029 store 绑定车道（§8 条款）、030 dialog/列表门、012 内存预算——均已登记 §10 | next_responsible_role: review
+
+就绪记录：AC-01 V-01 真窗全交互绿（020）；AC-02 027 装载绿＋027/029 标量读最小复现永久锁定（029 最终入口依赖移交车道，布尔属性读合同已由复现证明）；AC-03 V-04 全链对照 118 oracle 绿（031-paint）；AC-04 V-05 边界＋固定组 ace-source/ace-av 冻结树全跑（余红全部 master 归因）。原例回放：116/117/118/114 oracle 逐项对照。统一回归＝本轮两固定组并集（merge 按合同接冻结并集）。身份：auto-lang 9b6cfa78a、auto-ui 38a40b7a（工作树干净）。
 
 2026-11-28 stage: goal | plan_id: PLAN-1154 | plan_revision: r1 | round: 1 | from: work | to: work | status: executing | outcome: pass（T-01～T-04 完成切片） | worktree: D:/autostack/.wt/lang-1154/auto-lang（plan-1154-dev @9b6cfa78a）＋D:/autostack/.wt/lang-1154/auto-ui（plan-1154-dev @38a40b7a） | commit: auto-lang b74e6fa44＋9b6cfa78a / auto-ui 38a40b7a | next: work/T-05（ace-source+ace-av 固定组运行中）
 
