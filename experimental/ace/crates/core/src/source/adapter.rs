@@ -6190,6 +6190,8 @@ impl<'p> Emitter<'p> {
                 .or_else(|| (*sym == super::age_package::WIDGET_UUID_SYMBOL)
                     .then_some(super::age_package::WIDGET_UUID_CAPABILITY))
                 .or_else(|| super::widget_host_ops::capability_of(sym))
+                // PLAN-1150：Shell 宿主内建自带 `shell.host/1` 能力键。
+                .or_else(|| super::shell_ops::capability_of(sym))
                 // PLAN-981：AGE 资源服务自带能力键。
                 .or_else(|| super::age_resources::by_symbol(sym).map(|op| op.capability))
                 .unwrap_or(TRACE_CAPABILITY);
@@ -6671,6 +6673,11 @@ impl<'p> Emitter<'p> {
             } else if *sym == super::age_package::WIDGET_UUID_SYMBOL {
                 (String::new(), self.ty_use_ref(VT::StrOwned))
             } else if let Some(op) = super::widget_host_ops::by_symbol(sym) {
+                let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
+                (ps.join(", "), self.ty_use_ref(op.result))
+            } else if let Some(op) = super::shell_ops::by_symbol(sym) {
+                // PLAN-1150：Shell 宿主内建签名 = 目录里的精确参数 VT +
+                // 结果 VT（与 resolve 侧同一声明行，不另写一份）。
                 let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
                 (ps.join(", "), self.ty_use_ref(op.result))
             } else if let Some(op) = super::json_ops::by_symbol(sym) {
@@ -8096,6 +8103,9 @@ fn intrinsic_id_suffix(sym: &str) -> String {
         // 只取末段会让同模块的两处不同内建塌成 `v1`（重复 type id），与
         // console/platform/config/http/json 同纪律用全名。
         || sym.starts_with("auto.widget.")
+        // PLAN-1150：Shell 宿主内建同律（`auto.shell.system.v1` 与
+        // `auto.shell.query.v1` 的末段同为 `v1`）。
+        || sym.starts_with("auto.shell.")
     {
         sym.replace('.', "_").replace('-', "_")
     } else {

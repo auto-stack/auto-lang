@@ -767,6 +767,7 @@ fn lower_checked_collection_family(
                 } else if ace_av_core::json_value::is_json_symbol(symbol)
                     || symbol == ace_av_core::widget_identity::SYMBOL
                     || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                    || ace_av_core::shell_host::is_shell_symbol(symbol)
                 {
                     // PLAN-117（round-35 ②）：json 值原语随内联体进入
                     // collections 车道——同 http：目录声明 + PlatformCall
@@ -777,6 +778,12 @@ fn lower_checked_collection_family(
                     } else if ace_av_core::widget_host::is_widget_host_symbol(symbol) {
                         let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
                         let h = ace_av_core::widget_host::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
+                    } else if ace_av_core::shell_host::is_shell_symbol(symbol) {
+                        // PLAN-1150：Shell 宿主内建同律（collections 表下的签名）。
+                        let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
+                        let h = ace_av_core::shell_host::declaration(symbol, sig)
                             .map_err(|e| AdapterError::inv(e.code, e.message))?;
                         (h, sig)
                     } else {
@@ -1842,6 +1849,17 @@ fn lower_checked_owned_module(
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 let h = ace_av_core::json_value::declaration(symbol, sig)
+                    .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                out.host_imports.push(h);
+            }
+            // PLAN-1150：Shell 宿主内建同 json 值原语的声明路径——签名取
+            // 目录给出的精确参数与结果类型（parse → Dyn 槽），归入 host imports。
+            // Unit 结果按控件内建的既有惯例记为 I32（调用点的语句槽是 I32）。
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if ace_av_core::shell_host::is_shell_symbol(symbol) =>
+            {
+                let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, true)?;
+                let h = ace_av_core::shell_host::declaration(symbol, sig)
                     .map_err(|e| AdapterError::inv(e.code, e.message))?;
                 out.host_imports.push(h);
             }
@@ -5673,6 +5691,7 @@ k 0
                             if ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
                                 || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                || ace_av_core::shell_host::is_shell_symbol(symbol)
                     );
                     if self.out.is_host_console_profile()
                         || sched_module
@@ -5757,7 +5776,8 @@ k 0
                                 || ace_av_core::config_document::is_config_symbol(symbol)
                                 || ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
-                                || ace_av_core::widget_host::is_widget_host_symbol(symbol))
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                || ace_av_core::shell_host::is_shell_symbol(symbol))
                             {
                                 // fall through to the generic call path
                             } else {
@@ -5791,6 +5811,9 @@ k 0
                                 if ace_av_core::json_value::is_json_symbol(symbol)
                                     || symbol == ace_av_core::widget_identity::SYMBOL
                                     || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                    // PLAN-1150：Shell 宿主内建同律——dst 按目录
+                                    // 声明的结果类型（system → Str，query → Dyn）。
+                                    || ace_av_core::shell_host::is_shell_symbol(symbol)
                                 {
                                     let dst = self.temp_ty(ty)?;
                                     self.emit(

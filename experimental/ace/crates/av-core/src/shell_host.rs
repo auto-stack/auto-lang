@@ -122,8 +122,11 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
         let result_ok = match spec.result {
             Ret::Str => result_ty == Some(&MirType::Str),
             Ret::Dyn => result_ty == Some(&MirType::Dyn),
+            // `exit` declares Unit at the source level; its import signature
+            // records I32, the convention every Unit-returning host builtin
+            // keeps (the call site's statement slot is an I32).
+            Ret::Unit => result_ty == Some(&MirType::I32),
             Ret::I32 => result_ty == Some(&MirType::I32),
-            Ret::Unit => result_ty == Some(&MirType::Unit),
         };
         params_ok && result_ok
     });

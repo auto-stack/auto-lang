@@ -3792,6 +3792,12 @@ impl<'a> Walker<'a> {
                         // PLAN-120（T-14）：受检控件内建（`code_editor_*`、
                         // `console_*` 等）在包体原样透传给 resolver；其按老化
                         // profile 与目录绑定为宿主内在调用，绑定层不改写符号。
+                    } else if crate::source::shell_ops::is_bare_callee(&callee.name) {
+                        // PLAN-1150：Shell 宿主内建（`system`、`shell_query`
+                        // 等）在包体原样透传给 resolver；仅当嵌入方请求了
+                        // `shell.host/1` 且脚本没有同名定义时，resolver 才按
+                        // 目录绑定为宿主内在调用，否则按普通未解析调用诊断。
+                        // 绑定层不改写符号。
                     } else if self.auto_language && matches!(callee.name.as_str(), "mark_a" | "mark_b" | "take" | "__fstr") {
                         // Capability admission remains the shared resolver's job.
                     } else if self.auto_language && matches!(callee.name.as_str(), "assert" | "assert_eq") {

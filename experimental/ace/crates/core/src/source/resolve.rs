@@ -1156,6 +1156,10 @@ pub struct CollTables {
     age_future: bool,
     age_widget_numeric_casts: std::cell::Cell<bool>,
     script_errors: bool,
+    /// PLAN-1150: the embedder requested `shell.host/1`, so the shell host
+    /// builtins take part in bare-call resolution. Off (the default) the
+    /// catalog stays out of resolution entirely.
+    shell_host: bool,
     /// PLAN-968: the scheduler task type table (scheduler face only).
     pub sched_tasks: Vec<SchedTaskType>,
     task_messages: Vec<VT>,
@@ -2444,6 +2448,10 @@ pub(crate) fn resolve_detailed_in_mode(
     // PLAN-936（T-04）：meta 查询与 CT 表达式能力（各自独立门；meta 默认关）。
     let meta_enabled = capabilities.iter().any(|c| c == META_CAPABILITY);
     let ct_enabled = capabilities.iter().any(|c| c == super::cst::CT_CAPABILITY);
+    // PLAN-1150：Shell 宿主内建只在嵌入方显式请求能力位时参与解析。
+    let shell_host = capabilities
+        .iter()
+        .any(|c| c == super::shell_ops::SHELL_HOST_CAPABILITY);
     // PLAN-972（T-02）：装配 aggregates 面（packages-aggregates-ct lane）——
     // `av.aggregates/1` 准入 + `ac.source.cte.in/v1` 装配能力同时在手时，
     // 闭包字面量按 972 域放行（HOF 公共算法）。
@@ -2465,6 +2473,7 @@ pub(crate) fn resolve_detailed_in_mode(
     }
     // PLAN-962: the aggregates surface widens the collections admission.
     coll.aggregates_admission = surface.is_aggregates();
+    coll.shell_host = shell_host;
     // AGE 组件面（`compile_program_parts_age`）声明的能力：元素视图放行。
     coll.elem_view_admission = elem_view;
     // PLAN-1134（T-02）：AGE 两面的 `~T`/`.await`（组件面由 elem_view 标识，
@@ -24725,6 +24734,60 @@ impl<'a, 's> FnResolver<'a, 's> {
                         args: rargs.into_iter().map(|arg| arg.value).collect(),
                     },
                 };
+            }
+        }
+        // PLAN-1150：Shell 宿主内建——仅在嵌入方请求 `shell.host/1` 时参与
+        // 裸名解析；脚本自己的同名函数或局部（签名表/作用域）优先。
+        if self.coll.shell_host
+            && self.lookup(&callee.name).is_none()
+            && !self.sigs.contains_key(&callee.name)
+            && super::shell_ops::is_bare_callee(&callee.name)
+        {
+            if rargs.iter().any(|arg| arg.name.is_some() || arg.moved) {
+                self.bind_err(
+                    "source.shell-host-argument",
+                    format!(
+                        "shell host builtin `{}` takes positional arguments only",
+                        callee.name
+                    ),
+                    call_span,
+                );
+                return ResolvedExpr {
+                    span: call_span,
+                    vt: VT::StrOwned,
+                    kind: RExprKind::Unit,
+                };
+            }
+            let vts: Vec<VT> = rargs.iter().map(|arg| arg.value.vt).collect();
+            let args: Vec<ResolvedExpr> = rargs.into_iter().map(|arg| arg.value).collect();
+            match super::shell_ops::lookup_callee(&callee.name, &vts) {
+                Some(op) => {
+                    self.used_intrinsics.insert(op.symbol);
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: op.result,
+                        kind: RExprKind::CallIntrinsic {
+                            symbol: op.symbol,
+                            args,
+                        },
+                    };
+                }
+                None => {
+                    let got = vts.iter().map(|v| v.as_str()).collect::<Vec<_>>().join(", ");
+                    self.bind_err(
+                        "source.shell-host-argument",
+                        format!(
+                            "shell host builtin `{}` has no overload for ({got})",
+                            callee.name
+                        ),
+                        call_span,
+                    );
+                    return ResolvedExpr {
+                        span: call_span,
+                        vt: VT::StrOwned,
+                        kind: RExprKind::Unit,
+                    };
+                }
             }
         }
         if self.admits_age_host_primitives()

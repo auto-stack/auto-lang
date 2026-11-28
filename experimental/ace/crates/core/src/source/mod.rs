@@ -34,6 +34,7 @@ pub mod config_ops;
 pub mod console;
 pub mod http_ops;
 pub mod json_ops;
+pub mod shell_ops;
 pub mod widget_host_ops;
 pub mod cst;
 pub mod decl_env;
