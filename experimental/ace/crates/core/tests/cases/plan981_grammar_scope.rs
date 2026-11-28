@@ -389,5 +389,5 @@ fn p981_age_package_grammar_id_is_frozen() {
         // then/else 臂改走 `age-if-value`（嵌套条件值）＋ postfix 增中缀数值
         // 转换 `expr as T` 臂（int/i32/float/f32，复用 `.as(T)` 投影）——
         // aae5ece1… → 本值；其余邻居逐字节不变。
-        "COMBINED"    );
+        "77cf35fcffb4f4a04c0bc91ee4c92a8fdf11b5c92cef9a989cbfdc94a888826e"    );
 }
