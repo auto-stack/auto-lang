@@ -5590,6 +5590,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1142-12 — 脚本顶层文本绑定是非标量 module cell：原生 cell 层只收 int/bool（OPEN，2026-11-28 PLAN-1142 work）
 
+- **2026-11-28 部分关闭（`9a8b8691f`）**：**文本视图 cell 已端到端打通**（`let s = "hello"` 的字面量直接绑定），真实 PE 上 `print(s)`、`s.len()`、`s.view`、`let t = s` 均正确；矩阵 89 PASS / 0 `adapter_error`。**仍开**：(a) owned 文本 cell（`var title Str = "..".clone()`）需要 owned 车道的 cell 载体；(b) List cell：`var items = [20, 22]` + `fn main` 整个程序解析成一个 `script-item`，数组字面量降低只在语句层，模块级 `auto-var-item` 取不到该路径。
+
 - **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
 - **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
   1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
