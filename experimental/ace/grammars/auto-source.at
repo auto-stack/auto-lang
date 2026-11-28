@@ -798,9 +798,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-if-then(field: "then")
             age-if-else(repeat: "opt")
         }
+        // PLAN-1153（011 真语料）：分支值可以是**嵌套条件**
+        // （`else { if … { … } else { … } }`）——嵌套臂先于 wide-ops，投影为
+        // `ExprKind::If` 操作数；`age-class-if` 复用同一 then/else。
         age-if-then(profiles: [age-component, age-package]) {
             lbrace(same-line: true) {}
-            pratt(of: "wide-ops", field: "value")
+            age-if-value(field: "value")
             rbrace() {}
         }
         // PLAN-106（014 真语料）：条件条目值的 **else-if 链**——`else if <cond>`
@@ -812,9 +815,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt {
                 else(field: "kw")
                 lbrace(same-line: true) {}
-                pratt(of: "wide-ops", field: "value")
+                age-if-value(field: "value")
                 rbrace() {}
             }
+        }
+        age-if-value(profiles: [age-component, age-package]) {
+            alt { age-if-expr() {} }
+            alt { pratt(of: "wide-ops") {} }
         }
         // PLAN-980：`on { .Msg -> { <stmts> } … }`——传统 widget on 块形态
         //（与 979 的 `on <Msg> { assigns }` 并存，投影为同一 handler 结构）。
@@ -3857,6 +3864,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
             alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
             alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
+            // PLAN-1153（018 真语料）：legacy 的**中缀**转换拼写 `x as T`
+            // （`let whole int = x as int`），目标词与上面方法式同一组；
+            // 投影走同一条 `.as(T)` 路径（r-as 步 + 类型词），不新增语义。
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") int-kw(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") i32(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") float-kw(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") f32-kw(field: "word") }
         }
         py-slice-subscript(profiles: [auto, auto-packages]) {
             lbracket(same-line: true)

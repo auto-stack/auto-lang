@@ -1606,6 +1606,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     );
                     for member in node.members.iter().filter(|member| member.role == "computed") {
                         if let Some(value) = &member.value {
+                            // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
+                            let inlined = crate::source::age_package::inline_view_data_reads(&node, value);
+                            let value = inlined.as_ref().unwrap_or(value);
                             let bound = crate::source::age_component::rename_expr(value, binding, &node.fields)?;
                             let name = crate::source::age_package::computed_fn_name_at(
                                 node_index, inst, &member.name,

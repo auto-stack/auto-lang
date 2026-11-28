@@ -385,6 +385,9 @@ fn add_model(
         for member in &node.members {
             if member.role == "computed" {
                 if let Some(value) = &member.value {
+                    // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
+                    let inlined = super::inline_view_data_reads(node, value);
+                    let value = inlined.as_ref().unwrap_or(value);
                     let value = rename_expr(value, binding, &node.fields)?;
                     let Item::Fn(mut function) =
                         computed_fn(runtime_computed_name(index, &member.name), value)

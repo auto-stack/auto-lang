@@ -280,6 +280,8 @@ mod operator_methods_1136;
 
 #[path = "cases/plan1134_age_numeric_compat.rs"]
 mod plan1134_age_numeric_compat;
+#[path = "cases/plan1153_w1_source_binding.rs"]
+mod plan1153_w1_source_binding;
 #[path = "cases/plan1134_age_await.rs"]
 mod plan1134_age_await;
 #[path = "cases/plan1135_viewport_binding.rs"]

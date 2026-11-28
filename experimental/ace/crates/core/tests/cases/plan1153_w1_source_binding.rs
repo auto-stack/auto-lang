@@ -1,0 +1,230 @@
+//! PLAN-1153（W1 AV 源码解析与包绑定）：011/018/026 真语料的最小复现与永久回归。
+//!
+//! 三条规则，每条一个正例加可区分的对照：
+//! - 条件条目值的**嵌套条件**（011：`style: if a { … } else { if b { … } else { … } }`）
+//!   在组件面投影为 `ExprKind::If` 操作数；
+//! - legacy 中缀数值转换 `x as T`（018：`let whole int = x as int`）在包面解析，
+//!   非数值目标词仍拒；
+//! - computed 表达式**内部**对惰性 view-data 字段的读按原字面量内联（026：
+//!   `computed { dbNodes => filter_tree(.dbNodesFull, .treeFilter) }`）。
+//! `math.pow` 的执行证据在 ace-av 的 `plan1153_age_math_pow`。
+
+use ace_core::source::age_component::{
+    project_component_candidates, ComponentEntryValue, ComponentViewItem,
+};
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::compile_age_package;
+use ace_core::source::ast::ExprKind;
+use ace_core::source::packages::{
+    parse_package_source_age, PackageModuleInput, PACKAGES_CAPABILITY,
+};
+
+fn unit(package: &str, id: &str, source: &str) -> PackageModuleInput {
+    PackageModuleInput {
+        package: package.into(),
+        version: "1.0.0".into(),
+        id: id.into(),
+        source: source.into(),
+        provider: None,
+    }
+}
+
+fn caps() -> Vec<String> {
+    vec![PACKAGES_CAPABILITY.to_string()]
+}
+
+/// 视图里第一个 `style` 条目的值（深度优先）。
+fn first_style(items: &[ComponentViewItem]) -> Option<ComponentEntryValue> {
+    for item in items {
+        match item {
+            ComponentViewItem::Entry(entry) if entry.key == "style" => {
+                return Some(entry.value.clone())
+            }
+            ComponentViewItem::Element(element) => {
+                if let Some(value) = first_style(&element.items) {
+                    return Some(value);
+                }
+            }
+            ComponentViewItem::Cond(cond) => {
+                if let Some(value) = first_style(&cond.then_items) {
+                    return Some(value);
+                }
+                if let Some(value) = first_style(&cond.else_items) {
+                    return Some(value);
+                }
+            }
+            ComponentViewItem::Text(_)
+            | ComponentViewItem::For(_)
+            | ComponentViewItem::Entry(_) => {}
+        }
+    }
+    None
+}
+
+const NESTED: &str = r#"widget App {
+    model {
+        var mode str = "basic"
+        var dark bool = true
+    }
+    view {
+        col {
+            button "Basic" {
+                onclick: .SetMode("basic")
+                style: if .mode == "basic" {
+                    "bold"
+                } else {
+                    if .dark {
+                        "dark"
+                    } else {
+                        "light"
+                    }
+                }
+            }
+        }
+    }
+    msg { SetMode(str) }
+    on { .SetMode(m str) -> { .mode = m } }
+}
+"#;
+
+fn style_of(source: &str) -> ComponentEntryValue {
+    let nodes = project_component_candidates(source).expect("the component source projects");
+    first_style(&nodes[0].view.tree).expect("a style entry")
+}
+
+/// ①嵌套条件值：else 臂是 `ExprKind::If`，条件与末 else 保留源序。
+#[test]
+fn p1153_nested_conditional_value_projects_as_an_if_operand() {
+    let ComponentEntryValue::If {
+        else_value: els, ..
+    } = style_of(NESTED)
+    else {
+        panic!("expected a conditional style value with an else arm");
+    };
+    let ExprKind::If {
+        cond, then, els, ..
+    } = &els.kind
+    else {
+        panic!("the else arm is a nested conditional, got {els:?}");
+    };
+    assert!(matches!(&cond.kind, ExprKind::Field { name, .. } if name.name == "dark"));
+    assert!(matches!(&then.kind, ExprKind::StrLit(s) if s == "dark"));
+    assert!(matches!(els.as_deref().map(|e| &e.kind), Some(ExprKind::StrLit(s)) if s == "light"));
+}
+
+/// ①对照：单层条件值不受影响——else 臂仍是普通字面量。
+#[test]
+fn p1153_single_conditional_value_keeps_its_literal_arm() {
+    let source = NESTED.replace(
+        "if .dark {\n                        \"dark\"\n                    } else {\n                        \"light\"\n                    }",
+        "\"light\"",
+    );
+    let ComponentEntryValue::If {
+        else_value: els, ..
+    } = style_of(&source)
+    else {
+        panic!("expected a conditional style value with an else arm");
+    };
+    assert!(
+        matches!(els.kind, ExprKind::StrLit(ref s) if s == "light"),
+        "{els:?}"
+    );
+}
+
+/// ①对照：then 臂同样接受嵌套条件。
+#[test]
+fn p1153_then_arm_accepts_a_nested_conditional() {
+    let source = r#"widget App {
+    model { var a bool = true }
+    view {
+        col {
+            spacer {
+                style: if .a { if .a { "x" } else { "y" } } else { "z" }
+            }
+        }
+    }
+}
+"#;
+    let ComponentEntryValue::If { then_value, .. } = style_of(source) else {
+        panic!("expected a conditional style value");
+    };
+    assert!(
+        matches!(&then_value.kind, ExprKind::If { .. }),
+        "{then_value:?}"
+    );
+}
+
+/// ③中缀数值转换：`x as int` 与括号操作数在包面解析。
+#[test]
+fn p1153_infix_numeric_cast_parses_in_the_package_face() {
+    let source =
+        "fn pct(x float) int {\n    let whole int = x as int\n    return (whole + 1) as int\n}\n";
+    let scenario = ace_core::source::age_component::ComponentScenario {
+        instances: 0,
+        ops: Vec::new(),
+    };
+    parse_package_source_age(
+        source,
+        &caps(),
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+        &scenario,
+        0,
+    )
+    .expect("the legacy infix cast parses like `.as(T)`");
+}
+
+/// ③对照：目标词不在数值组里仍是语法错误，且错误落在该词上。
+#[test]
+fn p1153_infix_cast_to_a_non_numeric_word_is_a_syntax_error() {
+    let source = "fn pct(x float) str {\n    let whole int = x as labels\n    return \"\"\n}\n";
+    let scenario = ace_core::source::age_component::ComponentScenario {
+        instances: 0,
+        ops: Vec::new(),
+    };
+    let err = parse_package_source_age(
+        source,
+        &caps(),
+        ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+        &scenario,
+        0,
+    )
+    .expect_err("only numeric type words follow the infix `as`");
+    assert!(err[0].code == "source.syntax", "{err:?}");
+}
+
+fn compile_main(units: &[PackageModuleInput]) -> Result<(), Vec<ace_core::atom_text::Diagnostic>> {
+    compile_age_package(units, "app::app", LegacyWidgetAlias::Accept, &caps()).map(|_| ())
+}
+
+/// 失败时把（码, 消息）列表放进 panic 文本。
+fn or_report(result: Result<(), Vec<ace_core::atom_text::Diagnostic>>) {
+    if let Err(ds) = result {
+        let rows: Vec<_> = ds
+            .iter()
+            .map(|d| (d.code.to_string(), d.message.as_str()))
+            .collect();
+        panic!("{rows:?}");
+    }
+}
+
+/// ④computed 实参里的 view-data 读：按原字面量内联，不再留下未绑定的 `self`。
+#[test]
+fn p1153_computed_argument_reads_of_view_data_are_inlined() {
+    let app = r#"use util: pick
+
+widget App {
+    model {
+        var rows List = [ { id: "a" }, { id: "b" } ]
+        var kw str = ""
+    }
+    computed { picked => pick(.rows, .kw) }
+    view { col { spacer {} } }
+    on { .Init -> { .kw = "x" } }
+}
+"#;
+    let util = "pub fn pick(a List, kw str) List {\n    return a\n}\n";
+    or_report(compile_main(&[
+        unit("app", "app", app),
+        unit("app", "util", util),
+    ]));
+}

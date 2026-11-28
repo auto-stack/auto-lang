@@ -392,3 +392,5 @@ mod plan1134_stale;
 mod plan1134_slice;
 #[path = "cases/plan1150_shell_host.rs"]
 mod plan1150_shell_host;
+#[path = "cases/plan1153_age_math_pow.rs"]
+mod plan1153_age_math_pow;

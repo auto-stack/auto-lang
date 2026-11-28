@@ -225,7 +225,10 @@ fn p981_grammar_ids_match_the_recorded_frozen_values() {
             // AGE 视图软关键字 `tag` 拼写（前值 cc512467…）合并在同一份
             // `auto-source.at` 上，profile 字节因此同时变化；其余 13 邻居逐字节
             // 不变（下表逐行冻结）。AgeComponent 合并值为 183af1be…。
-            "38e5499123ac881c0260a992b64b2b3f89fca3a791b103f680b8b88cf06dc079",
+                // PLAN-1153（2026-11-28 具名重基线，011 真语料）：条件条目值的
+            // then/else 臂改走 `age-if-value`（嵌套条件值：`else { if … { … }
+            // else { … } }`）——38e54991… → 本值；其余邻居逐字节不变。
+            "20f7af84fb1e9cd3711f96ea055ea7b7b398bbf79d2ae8106c965c5b8555229c",
         ),
         (
             SourceProfile::AgeH0,
@@ -381,6 +384,10 @@ fn p981_age_package_grammar_id_is_frozen() {
         // finally-clause / catch-bind / r-finally；resolve 侧 finally 与 catch
         // 绑定形仍具名拒）——前值 aae5ece1… → 本值；age-component 与 13 个
         // 非 AGE 邻居逐字节不变（上表逐行冻结）。
-        "401f6a19f4b128e5991b6e305d5c2c9a14dc5e06ed9fb5bda0502a3b14574d6b"
-    );
+        // PLAN-1153（2026-11-28，叠在 PLAN-1154 之上重算，2026-11-29 合入时取值）：
+        // PLAN-1153（2026-11-28 具名重基线，011/018 真语料）：条件条目值的
+        // then/else 臂改走 `age-if-value`（嵌套条件值）＋ postfix 增中缀数值
+        // 转换 `expr as T` 臂（int/i32/float/f32，复用 `.as(T)` 投影）——
+        // aae5ece1… → 本值；其余邻居逐字节不变。
+        "COMBINED"    );
 }

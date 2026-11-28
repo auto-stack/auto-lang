@@ -1172,6 +1172,122 @@ pub(crate) fn view_data_property_value(
     super::age_component::view_data_init_expr(&field.literal)
 }
 
+
+/// PLAN-1153（026 真语料）：表达式**内部**（调用实参、操作数）对惰性 view-data
+/// 字段的读，与 [`view_data_property_value`] 的裸字段同一消费语义——按原字面量
+/// 内联。view-data 不进 model 字段表，留在表达式里会在求值函数中变成未绑定的
+/// `self`（026 的 `computed { dbNodes => filter_tree(.dbNodesFull, .treeFilter) }`）。
+/// 递归覆盖携带子表达式的全部形；不含 view-data 读时返回 `None`（调用方免克隆）。
+pub(crate) fn inline_view_data_reads(node: &super::age_component::ComponentNode, expr: &Expr) -> Option<Expr> {
+    let mut out = expr.clone();
+    rewrite_view_data_reads(node, &mut out).then_some(out)
+}
+
+fn rewrite_view_data_reads(node: &super::age_component::ComponentNode, expr: &mut Expr) -> bool {
+    if let ExprKind::Field { base, name } = &expr.kind {
+        if matches!(&base.kind, ExprKind::Var(v) if v.name == "self")
+            && node.view_data.iter().any(|field| field.name == name.name)
+        {
+            if let Some(literal) = view_data_property_value(node, expr) {
+                *expr = literal;
+                return true;
+            }
+        }
+    }
+    let mut changed = false;
+    for child in child_exprs(expr) {
+        changed |= rewrite_view_data_reads(node, child);
+    }
+    changed
+}
+
+/// `expr` 直接携带的子表达式（与 `ExprKind` 的容器形一一对应）。
+fn child_exprs(expr: &mut Expr) -> Vec<&mut Expr> {
+    let mut out = Vec::new();
+    fn arg_exprs(args: &mut Vec<super::ast::Arg>) -> Vec<&mut Expr> {
+        let mut out = Vec::new();
+        for arg in args {
+            match arg {
+                super::ast::Arg::Pos(value) | super::ast::Arg::MovePos(value) => out.push(value),
+                super::ast::Arg::Named { value, .. } => out.push(value),
+            }
+        }
+        out
+    }
+    match &mut expr.kind {
+        ExprKind::IntLit(_)
+        | ExprKind::NilLit
+        | ExprKind::TypedLit { .. }
+        | ExprKind::BoolLit(_)
+        | ExprKind::Var(_)
+        | ExprKind::StrLit(_)
+        | ExprKind::CharLit(_)
+        | ExprKind::TypeWordArg(_)
+        | ExprKind::ViewArg { .. }
+        | ExprKind::MutArg { .. }
+        | ExprKind::GenericType { .. }
+        | ExprKind::Closure { .. }
+        | ExprKind::IsExpr { .. } => {}
+        ExprKind::TupleLit(items) | ExprKind::ArrayLit(items) => out.extend(items),
+        ExprKind::GridLit { rows, .. } => out.extend(rows.iter_mut().flatten()),
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            out.push(cond);
+            out.push(value);
+        }
+        ExprKind::TextDisplay(cond)
+        | ExprKind::Await(cond)
+        | ExprKind::Go(cond)
+        | ExprKind::HashExpr { expr: cond }
+        | ExprKind::Propagate { inner: cond } => {
+            out.push(cond);
+        }
+        ExprKind::Index { base, index } => {
+            out.push(base);
+            out.push(index);
+        }
+        ExprKind::PySlice { base, bounds } => {
+            out.push(base);
+            out.extend(bounds.iter_mut().flatten());
+        }
+        ExprKind::ObjectLit { fields } => out.extend(fields.iter_mut().map(|field| &mut field.value)),
+        ExprKind::Range { start, end, .. } => {
+            out.push(start);
+            out.push(end);
+        }
+        ExprKind::If { cond, then, else_chain, els, .. } => {
+            out.push(cond);
+            out.push(then);
+            for (guard, value) in else_chain {
+                out.push(guard);
+                out.push(value);
+            }
+            out.extend(els.iter_mut().map(|value| &mut **value));
+        }
+        ExprKind::Method { recv, args: this, .. }
+        | ExprKind::MethodCall { recv, args: this, .. } => {
+            out.push(recv);
+            out.extend(arg_exprs(this));
+        }
+        ExprKind::Call { args: this, .. } | ExprKind::ConstCall { args: this, .. } => out.extend(arg_exprs(this)),
+        ExprKind::CallValue { callee, args: this } => {
+            out.push(callee);
+            out.extend(arg_exprs(this));
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            out.push(lhs);
+            out.push(rhs);
+        }
+        ExprKind::Unary { operand, .. } => out.push(operand),
+        ExprKind::CtorNamed { fields, .. } => out.extend(fields.iter_mut().map(|field| &mut field.value)),
+        ExprKind::Field { base, .. } => out.push(base),
+        ExprKind::UnwrapOr { inner, fallback } => {
+            out.push(inner);
+            out.push(fallback);
+        }
+    }
+    out
+}
+
 fn function_has_typed_list(function: &FnItem) -> bool {
     if is_list_annotation(&function.ret)
         || function.params.iter().any(|param| is_list_annotation(&param.ty))

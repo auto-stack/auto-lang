@@ -1155,6 +1155,7 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
     ))
 }
 
+
 /// 错误区域之后首个 token 的终点（旧 `span.join(end)` 形态的近似）。
 fn leaf_end(_cx: &Cx, tree: &CstTree, node: u32) -> usize {
     let leaves = lex::collect_leaves(tree);
@@ -7069,8 +7070,8 @@ impl<'a> Engine<'a> {
                 let else_value = self.cx.field_child(otherwise, "value").expect("false class value");
                 parts.push(ComponentClassPart::If {
                     cond: self.project_expr_sync(self.unwrap_child(cond)),
-                    then_value: self.project_expr_sync(then_value),
-                    else_value: self.project_expr_sync(else_value),
+                    then_value: self.project_if_branch_value(then_value),
+                    else_value: self.project_if_branch_value(else_value),
                 });
             } else {
                 parts.push(ComponentClassPart::Value(self.project_expr_sync(item)));
@@ -7312,7 +7313,7 @@ impl<'a> Engine<'a> {
                         .cx
                         .field_child(inner, "then")
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v))
+                        .map(|v| self.project_if_branch_value(v))
                         .expect("if-expr then");
                     // PLAN-106（014 真语料）：else-if 链——`age-if-else` 的
                     // `chain` 臂是**嵌套 age-if-expr**（递归投影；源序收集
@@ -7339,7 +7340,7 @@ impl<'a> Engine<'a> {
                                 .cx
                                 .field_child(chain, "then")
                                 .and_then(|w| self.cx.field_child(w, "value"))
-                                .map(|v| self.project_expr_sync(v))
+                                .map(|v| self.project_if_branch_value(v))
                                 .expect("if-expr chain then");
                             else_chain.push((chain_cond, chain_then));
                             cursor = chain;
@@ -7347,7 +7348,7 @@ impl<'a> Engine<'a> {
                             else_value = self
                                 .cx
                                 .field_child(els, "value")
-                                .map(|v| self.project_expr_sync(v));
+                                .map(|v| self.project_if_branch_value(v));
                             break;
                         }
                     }
@@ -8282,7 +8283,7 @@ impl<'a> Engine<'a> {
                         .cx
                         .field_child(inner, "then")
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v));
+                        .map(|v| self.project_if_branch_value(v));
                     // else 分支不是 inner 的字段，而是 `age-if-else` 子规则。
                     else_value = self
                         .cx
@@ -8290,7 +8291,7 @@ impl<'a> Engine<'a> {
                         .into_iter()
                         .find(|&w| Some(self.cx.tree.kind(w)) == else_kind)
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v));
+                        .map(|v| self.project_if_branch_value(v));
                 }
             }
             let key = self.cx.field_child(c, "key").expect("design key");
@@ -12350,6 +12351,18 @@ impl<'a> Engine<'a> {
 
     // ------------------------------------------------------------ exprs
 
+    /// PLAN-1153（011 真语料）：条件分支值可以是嵌套的 `age-if-expr`
+    /// （`else { if … { … } else { … } }`），按 `ExprKind::If` 操作数投影；
+    /// 其它分支值仍是普通表达式。
+    fn project_if_branch_value(&mut self, value: u32) -> Expr {
+        let inner = self.unwrap_child(value);
+        if Some(self.cx.tree.kind(inner)) == self.rule_kind_of("age-if-expr") {
+            self.project_if_expr_node(inner)
+        } else {
+            self.project_expr_sync(inner)
+        }
+    }
+
     /// PLAN-962: project ONE expression subtree synchronously (used by
     /// the array-literal atom and the index postfix step, whose inner
     /// expressions ride under rule nodes the frame walk reaches later).
@@ -12370,7 +12383,7 @@ impl<'a> Engine<'a> {
             .cx
             .field_child(inner, "then")
             .and_then(|w| self.cx.field_child(w, "value"))
-            .map(|v| self.project_expr_sync(v))
+            .map(|v| self.project_if_branch_value(v))
             .unwrap_or_else(|| Expr { span, kind: ExprKind::NilLit });
         let mut else_chain: Vec<(Expr, Box<Expr>)> = Vec::new();
         let mut els: Option<Expr> = None;
@@ -12394,7 +12407,7 @@ impl<'a> Engine<'a> {
                     .cx
                     .field_child(chain, "then")
                     .and_then(|w| self.cx.field_child(w, "value"))
-                    .map(|v| self.project_expr_sync(v))
+                    .map(|v| self.project_if_branch_value(v))
                     .unwrap_or_else(|| Expr { span, kind: ExprKind::NilLit });
                 else_chain.push((chain_cond, Box::new(chain_then)));
                 cursor = chain;
@@ -12402,7 +12415,7 @@ impl<'a> Engine<'a> {
                 els = self
                     .cx
                     .field_child(els_node, "value")
-                    .map(|v| self.project_expr_sync(v));
+                    .map(|v| self.project_if_branch_value(v));
                 break;
             }
         }
