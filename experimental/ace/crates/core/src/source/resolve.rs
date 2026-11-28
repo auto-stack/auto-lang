@@ -24769,6 +24769,45 @@ impl<'a, 's> FnResolver<'a, 's> {
             match super::shell_ops::lookup_callee(&callee.name, &vts) {
                 Some(op) => {
                     self.used_intrinsics.insert(op.symbol);
+                    // PLAN-1157: an argument whose declared parameter is
+                    // dynamic is packed at the call site, whatever its own
+                    // type is (the json primitive's rule); text keys and the
+                    // other parameters keep their types. A function is the
+                    // one value type the cast does not pack — refuse it here,
+                    // by name and with the call's span, before the verifier.
+                    if let Some(arg) = args
+                        .iter()
+                        .zip(op.params)
+                        .find(|(_, &param)| param == VT::Dyn)
+                        .map(|(arg, _)| arg)
+                        .filter(|arg| matches!(arg.vt, VT::Function(_)))
+                    {
+                        self.bind_err(
+                            "source.shell-host-argument",
+                            format!(
+                                "shell host builtin `{}` takes a value, not a function (`{}`); a function is carried as source",
+                                callee.name,
+                                arg.vt.as_str()
+                            ),
+                            arg.span,
+                        );
+                        return ResolvedExpr {
+                            span: call_span,
+                            vt: op.result,
+                            kind: RExprKind::Unit,
+                        };
+                    }
+                    let args: Vec<ResolvedExpr> = args
+                        .into_iter()
+                        .zip(op.params)
+                        .map(|(arg, &param)| {
+                            if param == VT::Dyn {
+                                Self::coerce_dynamic(arg, param)
+                            } else {
+                                arg
+                            }
+                        })
+                        .collect();
                     return ResolvedExpr {
                         span: call_span,
                         vt: op.result,

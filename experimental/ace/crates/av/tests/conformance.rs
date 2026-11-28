@@ -396,3 +396,5 @@ mod plan1150_shell_host;
 mod plan1153_age_math_pow;
 #[path = "cases/plan1153_dynamic_rows.rs"]
 mod plan1153_dynamic_rows;
+#[path = "cases/plan1157_state_carry.rs"]
+mod plan1157_state_carry;

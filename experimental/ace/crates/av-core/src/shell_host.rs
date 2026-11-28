@@ -17,6 +17,11 @@
 //! without threading a new parameter through each of them. Both take the
 //! runs as a closure, so the attachment always ends with the call — there is
 //! no scope object a caller could drop out of order or forget.
+//!
+//! PLAN-1157 adds the state-carry pair: `state_save(key, value)` hands a
+//! value to the host's carry table (scalars typed, everything else as JSON
+//! text), and the five `state_load*` builtins read it back — records as the
+//! same `Dyn` as `shell_query`, scalars with their static type restored.
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -41,11 +46,24 @@ pub const RUN: &str = "auto.shell.run.v1";
 pub const STATUS: &str = "auto.shell.status.v1";
 pub const EXPORT: &str = "auto.shell.export.v1";
 pub const EXIT: &str = "auto.shell.exit.v1";
+pub const SAVE: &str = "auto.shell.save.v1";
+pub const LOAD: &str = "auto.shell.load.v1";
+pub const LOAD_INT: &str = "auto.shell.load-int.v1";
+pub const LOAD_TEXT: &str = "auto.shell.load-text.v1";
+pub const LOAD_BOOL: &str = "auto.shell.load-bool.v1";
+pub const LOAD_FLOAT: &str = "auto.shell.load-float.v1";
+
+/// Refusal text of the default state-carry methods: a host that carries no
+/// state fails by name instead of answering with an empty value.
+pub const NO_STATE_CARRY: &str = "state carry is not supported by this host";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Param {
     Text,
     I32,
+    /// A value erased at the call site (the json primitive's rule): any
+    /// argument type is packed into `Dyn` before the call.
+    Dyn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +71,8 @@ enum Ret {
     Str,
     Dyn,
     I32,
+    Bool,
+    F32,
     Unit,
 }
 
@@ -66,6 +86,7 @@ const P_EMPTY: &[Param] = &[];
 const P_TEXT: &[Param] = &[Param::Text];
 const P_2TEXT: &[Param] = &[Param::Text, Param::Text];
 const P_I32: &[Param] = &[Param::I32];
+const P_KEY_VALUE: &[Param] = &[Param::Text, Param::Dyn];
 
 const SPECS: &[ShellSpec] = &[
     ShellSpec {
@@ -97,6 +118,36 @@ const SPECS: &[ShellSpec] = &[
         symbol: EXIT,
         params: P_I32,
         result: Ret::Unit,
+    },
+    ShellSpec {
+        symbol: SAVE,
+        params: P_KEY_VALUE,
+        result: Ret::Unit,
+    },
+    ShellSpec {
+        symbol: LOAD,
+        params: P_TEXT,
+        result: Ret::Dyn,
+    },
+    ShellSpec {
+        symbol: LOAD_INT,
+        params: P_TEXT,
+        result: Ret::I32,
+    },
+    ShellSpec {
+        symbol: LOAD_TEXT,
+        params: P_TEXT,
+        result: Ret::Str,
+    },
+    ShellSpec {
+        symbol: LOAD_BOOL,
+        params: P_TEXT,
+        result: Ret::Bool,
+    },
+    ShellSpec {
+        symbol: LOAD_FLOAT,
+        params: P_TEXT,
+        result: Ret::F32,
     },
 ];
 
@@ -144,15 +195,19 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
             match kind {
                 Param::Text => matches!(ty, Some(MirType::Str | MirType::StrView)),
                 Param::I32 => ty == Some(&MirType::I32),
+                Param::Dyn => ty == Some(&MirType::Dyn),
             }
         });
         let result_ty = module.types.get(sig.result as usize);
         let result_ok = match spec.result {
             Ret::Str => result_ty == Some(&MirType::Str),
             Ret::Dyn => result_ty == Some(&MirType::Dyn),
-            // `exit` declares Unit at the source level; its import signature
-            // records I32, the convention every Unit-returning host builtin
-            // keeps (the call site's statement slot is an I32).
+            Ret::Bool => result_ty == Some(&MirType::Bool),
+            Ret::F32 => result_ty == Some(&MirType::F32),
+            // `exit` and `state_save` declare Unit at the source level; their
+            // import signature records I32, the convention every
+            // Unit-returning host builtin keeps (the call site's statement
+            // slot is an I32).
             Ret::Unit => result_ty == Some(&MirType::I32),
             Ret::I32 => result_ty == Some(&MirType::I32),
         };
@@ -187,6 +242,18 @@ pub struct ShellRun {
     pub stderr: Vec<u8>,
 }
 
+/// One value handed to the host by `state_save` (PLAN-1157): scalars keep
+/// their type, anything else crosses as JSON text — the json primitive's
+/// serialization of the value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StateValue {
+    Text(String),
+    Int(i32),
+    Bool(bool),
+    Float(f64),
+    Records(String),
+}
+
 /// The embedding host's shell operations behind `shell.host/1`. Every method
 /// runs synchronously on the executor's thread; a refusal is `HostError::Io`
 /// with the host's own diagnostic text.
@@ -208,6 +275,19 @@ pub trait ShellHostProvider: Send {
     fn last_status(&mut self) -> i32;
     /// Export an environment variable.
     fn export(&mut self, key: &str, value: &str) -> Result<(), HostError>;
+    /// `state_save`: keep `value` under `key` in the host's carry table. The
+    /// default refuses by name — a host that carries no state must not
+    /// answer with a success the next run cannot read back.
+    fn save(&mut self, key: &str, value: StateValue) -> Result<(), HostError> {
+        let _ = (key, value);
+        Err(HostError::Io(NO_STATE_CARRY.into()))
+    }
+    /// `state_load*`: the JSON text stored under `key`. The default refuses
+    /// by name, like [`Self::save`].
+    fn load(&mut self, key: &str) -> Result<String, HostError> {
+        let _ = key;
+        Err(HostError::Io(NO_STATE_CARRY.into()))
+    }
 }
 
 type SharedHost = Arc<Mutex<dyn ShellHostProvider>>;
@@ -481,10 +561,106 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
             call_host(symbol, |host| host.export(&key, &value))??;
             Ok(ShellOutcome::Value(Value::I32(0)))
         }
+        SAVE => {
+            let key = text_str(&args[0], symbol)?.into_owned();
+            let value = state_value(&args[1], symbol)?;
+            call_host(symbol, |host| host.save(&key, value))??;
+            Ok(ShellOutcome::Value(Value::I32(0)))
+        }
+        LOAD | LOAD_INT | LOAD_TEXT | LOAD_BOOL | LOAD_FLOAT => {
+            let key = text_str(&args[0], symbol)?.into_owned();
+            let state = call_host(symbol, |host| host.load(&key))??;
+            load_value(symbol, &key, state).map(ShellOutcome::Value)
+        }
         _ => Err(HostError::Io(format!(
             "shell.host: unknown symbol `{symbol}`"
         ))),
     }
+}
+
+/// Split one saved value for the host: a scalar keeps its type, anything
+/// else crosses as the json primitive's serialization of it. The decision is
+/// the value's runtime shape — a packed value keeps it inside the share, so
+/// a scalar read out of a dynamic value is a scalar here too. Text crosses
+/// under the text budget on both paths.
+fn state_value(val: &Value, op: &str) -> Result<StateValue, HostError> {
+    let inner = match val {
+        Value::Dyn(dyn_value) => dyn_value.as_value(),
+        other => other,
+    };
+    Ok(match inner {
+        Value::I32(n) => StateValue::Int(*n),
+        Value::Bool(b) => StateValue::Bool(*b),
+        Value::F32(f) => StateValue::Float(*f as f64),
+        Value::F64(f) => StateValue::Float(*f),
+        Value::Str(_) | Value::StrView(_) => {
+            let text = text_str(inner, op)?;
+            if text.len() > MAX_TEXT_BYTES {
+                return Err(HostError::Resource);
+            }
+            StateValue::Text(text.into_owned())
+        }
+        _ => StateValue::Records(stringify(val, op)?),
+    })
+}
+
+/// The json primitive's serialization, under the text budget.
+fn stringify(val: &Value, op: &str) -> Result<String, HostError> {
+    let json = crate::json_value::dispatch("auto.json.stringify.v1", std::slice::from_ref(val))
+        .map_err(|error| match error {
+            HostError::Io(message) => {
+                HostError::Io(format!("{op}: value cannot be serialized: {message}"))
+            }
+            other => other,
+        })?;
+    let text = text_str(&json, op)?.into_owned();
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(HostError::Resource);
+    }
+    Ok(text)
+}
+
+/// Read one stored value back. The host's text is parsed with the json
+/// primitive (`state_load` answers with that `Dyn`); the typed loads take
+/// their scalar off the parsed value and refuse another shape by name.
+fn load_value(symbol: &str, key: &str, state: String) -> Result<Value, HostError> {
+    if state.len() > MAX_TEXT_BYTES {
+        return Err(HostError::Resource);
+    }
+    let parsed = crate::json_value::dispatch("auto.json.parse.v1", &[owned_str(state)]).map_err(
+        |error| match error {
+            HostError::Io(message) => HostError::Io(format!(
+                "{symbol}: state for `{key}` is not valid JSON: {message}"
+            )),
+            other => other,
+        },
+    )?;
+    let inner = match &parsed {
+        Value::Dyn(dyn_value) => dyn_value.as_value().clone(),
+        other => other.clone(),
+    };
+    let not = |shape: &str| HostError::Io(format!("{symbol}: state for `{key}` is not {shape}"));
+    Ok(match symbol {
+        LOAD_INT => match inner {
+            Value::I32(n) => Value::I32(n),
+            _ => return Err(not("an integer")),
+        },
+        LOAD_TEXT => match inner {
+            Value::Str(_) => inner,
+            _ => return Err(not("text")),
+        },
+        LOAD_BOOL => match inner {
+            Value::Bool(b) => Value::Bool(b),
+            _ => return Err(not("a bool")),
+        },
+        LOAD_FLOAT => match inner {
+            Value::F32(f) => Value::F32(f),
+            Value::F64(f) => Value::F32(f as f32),
+            Value::I32(n) => Value::F32(n as f32),
+            _ => return Err(not("a number")),
+        },
+        _ => parsed,
+    })
 }
 
 #[cfg(test)]
@@ -772,5 +948,274 @@ mod tests {
             }
             other => panic!("expected a named failure, got {other:?}"),
         }
+    }
+
+    /// A host with a carry table: every saved value is kept as JSON text,
+    /// which is what `load` hands back, and both calls are logged.
+    struct CarryHost {
+        table: RefCell<std::collections::HashMap<String, String>>,
+        log: RefCell<Vec<String>>,
+    }
+
+    impl CarryHost {
+        fn new() -> Self {
+            CarryHost {
+                table: RefCell::new(std::collections::HashMap::new()),
+                log: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn stored(texts: &[(&str, &str)]) -> Self {
+            let host = Self::new();
+            for (key, json) in texts {
+                host.table
+                    .borrow_mut()
+                    .insert((*key).to_string(), (*json).to_string());
+            }
+            host
+        }
+
+        fn log(&self) -> Vec<String> {
+            self.log.borrow().clone()
+        }
+    }
+
+    impl ShellHostProvider for CarryHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+
+        fn save(&mut self, key: &str, value: StateValue) -> Result<(), HostError> {
+            self.log.borrow_mut().push(format!("save {key} {value:?}"));
+            Ok(())
+        }
+
+        fn load(&mut self, key: &str) -> Result<String, HostError> {
+            self.log.borrow_mut().push(format!("load {key}"));
+            self.table
+                .borrow()
+                .get(key)
+                .cloned()
+                .ok_or_else(|| HostError::Io(format!("nothing saved under `{key}`")))
+        }
+    }
+
+    /// The PLAN-1150 surface only: `save` and `load` keep their defaults.
+    struct PlainHost;
+
+    impl ShellHostProvider for PlainHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+    }
+
+    /// `state_save` hands a scalar over typed; text over the budget is a
+    /// resource denial, as it is for the json path.
+    #[test]
+    fn state_save_hands_scalars_over_typed_under_the_text_budget() {
+        let mut host = CarryHost::new();
+        let mut saved = |args: &[Value]| with_borrowed_host(&mut host, || dispatch(SAVE, args));
+        assert!(saved(&[text("k"), Value::I32(5)]).is_ok());
+        assert!(saved(&[text("k"), Value::Bool(true)]).is_ok());
+        assert!(saved(&[text("k"), Value::F32(1.5)]).is_ok());
+        assert!(saved(&[text("k"), text("你好")]).is_ok());
+
+        let oversized = Value::Str(StrHandle::detached(
+            vec![b'x'; MAX_TEXT_BYTES + 1].into_boxed_slice(),
+        ));
+        assert_eq!(
+            saved(&[text("wide"), oversized]).unwrap_err(),
+            HostError::Resource
+        );
+        assert_eq!(
+            host.log(),
+            vec![
+                "save k Int(5)",
+                "save k Bool(true)",
+                "save k Float(1.5)",
+                "save k Text(\"你好\")",
+            ],
+            "the over-budget save never reached the host"
+        );
+    }
+
+    /// The default `save` and `load` refuse by name, for every state builtin.
+    #[test]
+    fn the_default_state_methods_refuse_by_name() {
+        let mut host = PlainHost;
+        let mut call =
+            |args: &[Value]| with_borrowed_host(&mut host, || dispatch(SAVE, args)).unwrap_err();
+        assert_eq!(
+            call(&[text("k"), Value::I32(1)]),
+            HostError::Io(NO_STATE_CARRY.into())
+        );
+        for (symbol, args) in [
+            (LOAD, vec![text("k")]),
+            (LOAD_INT, vec![text("k")]),
+            (LOAD_TEXT, vec![text("k")]),
+            (LOAD_BOOL, vec![text("k")]),
+            (LOAD_FLOAT, vec![text("k")]),
+        ] {
+            let refused = with_borrowed_host(&mut host, || dispatch(symbol, &args)).unwrap_err();
+            assert_eq!(refused, HostError::Io(NO_STATE_CARRY.into()), "{symbol}");
+        }
+    }
+
+    /// The typed loads take their scalar off the parsed value — a whole
+    /// number still reads as a float — and refuse another shape by name.
+    #[test]
+    fn typed_loads_take_their_scalar_and_refuse_another_shape() {
+        let mut host = CarryHost::stored(&[
+            ("n", "5"),
+            ("neg", "-2"),
+            ("f", "1.5"),
+            ("whole", "2"),
+            ("s", "\"你好\""),
+            ("b", "true"),
+            ("rows", "[{\"name\":\"a.txt\"}]"),
+        ]);
+        let mut load = |symbol: &str, key: &str| {
+            with_borrowed_host(&mut host, || dispatch(symbol, &[text(key)])).unwrap()
+        };
+        assert!(matches!(
+            load(LOAD_INT, "n"),
+            ShellOutcome::Value(Value::I32(5))
+        ));
+        assert!(matches!(
+            load(LOAD_INT, "neg"),
+            ShellOutcome::Value(Value::I32(-2))
+        ));
+        assert!(matches!(load(LOAD_FLOAT, "f"), ShellOutcome::Value(Value::F32(f)) if f == 1.5));
+        assert!(
+            matches!(load(LOAD_FLOAT, "whole"), ShellOutcome::Value(Value::F32(f)) if f == 2.0)
+        );
+        assert!(matches!(
+            load(LOAD_BOOL, "b"),
+            ShellOutcome::Value(Value::Bool(true))
+        ));
+        match load(LOAD_TEXT, "s") {
+            ShellOutcome::Value(Value::Str(handle)) => {
+                assert_eq!(handle.bytes(), "你好".as_bytes());
+            }
+            other => panic!("expected an owned text, got {other:?}"),
+        }
+        assert!(matches!(
+            load(LOAD, "rows"),
+            ShellOutcome::Value(Value::Dyn(_))
+        ));
+
+        let mut refused = |symbol: &str, key: &str, shape: &str| {
+            let refused =
+                with_borrowed_host(&mut host, || dispatch(symbol, &[text(key)])).unwrap_err();
+            assert_eq!(
+                refused,
+                HostError::Io(format!("{symbol}: state for `{key}` is not {shape}")),
+                "{symbol} {key}"
+            );
+        };
+        refused(LOAD_INT, "f", "an integer");
+        refused(LOAD_INT, "rows", "an integer");
+        refused(LOAD_TEXT, "n", "text");
+        refused(LOAD_BOOL, "n", "a bool");
+        refused(LOAD_FLOAT, "s", "a number");
+    }
+
+    /// State that is not JSON is a named failure carrying the symbol and
+    /// the key; over the text budget it is a resource denial.
+    #[test]
+    fn state_that_is_not_json_is_a_named_failure() {
+        for stored in ["", "  ", "not json"] {
+            let mut host = CarryHost::stored(&[("k", stored)]);
+            let refused =
+                with_borrowed_host(&mut host, || dispatch(LOAD, &[text("k")])).unwrap_err();
+            match refused {
+                HostError::Io(message) => assert!(
+                    message.starts_with(&format!("{LOAD}: state for `k` is not valid JSON: ")),
+                    "{message}"
+                ),
+                other => panic!("expected a named failure, got {other:?}"),
+            }
+        }
+        let mut host = CarryHost::stored(&[("wide", &"x".repeat(MAX_TEXT_BYTES + 1))]);
+        let refused =
+            with_borrowed_host(&mut host, || dispatch(LOAD, &[text("wide")])).unwrap_err();
+        assert_eq!(refused, HostError::Resource);
+
+        let mut host = CarryHost::new();
+        let refused =
+            with_borrowed_host(&mut host, || dispatch(LOAD_INT, &[text("nope")])).unwrap_err();
+        assert_eq!(refused, HostError::Io("nothing saved under `nope`".into()));
+    }
+
+    /// A host that reaches for the carry table again from inside `save`.
+    struct ReenteringSaveHost {
+        nested: Cell<Option<Result<Result<String, HostError>, HostError>>>,
+    }
+
+    impl ShellHostProvider for ReenteringSaveHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+
+        fn save(&mut self, _key: &str, _value: StateValue) -> Result<(), HostError> {
+            let nested = call_host(LOAD, |host| host.load("inner"));
+            self.nested.set(Some(nested));
+            Ok(())
+        }
+    }
+
+    /// The reentry guard covers the state builtins: a `load` started from
+    /// inside `save` is refused by name and the outer `save` completes.
+    #[test]
+    fn a_state_load_from_inside_a_save_is_refused_by_name() {
+        let mut host = ReenteringSaveHost {
+            nested: Cell::new(None),
+        };
+        let outer =
+            with_borrowed_host(&mut host, || dispatch(SAVE, &[text("k"), Value::I32(1)])).unwrap();
+        assert!(matches!(outer, ShellOutcome::Value(Value::I32(0))));
+        assert_eq!(
+            host.nested.take(),
+            Some(Err(HostError::Io(format!(
+                "host.reentry: reentrant shell host call for `{LOAD}`"
+            ))))
+        );
+        assert!(!inside_host_call(), "cleared after the outer call");
     }
 }

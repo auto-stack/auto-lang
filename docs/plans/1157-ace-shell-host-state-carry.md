@@ -199,10 +199,14 @@ pub trait ShellHost {
 
 着手实施时，先在当前工具的 TODO 面板登记这些任务 ID。实施工作树 `D:/autostack/.wt/lang-1157/auto-lang`，分支 `plan-1157-dev`，基面为主检出的 master。证据放 `D:/autostack/plan-artifacts/plan-1157/`。
 
-- [ ] T-01 核实机制并冻结设计
+- [x] T-01 核实机制并冻结设计
   - owner_stage: work。用仓外探针核实：调用点擦除在这条车道上对哪些值形可用、需不需要放开降级或校验的门；擦除后的值在执行器里能否按运行期形状区分；保存侧有哪些上限、各在何处发生；宿主追加的尾巴与前导会不会与用户的提交冲突。结果与改变设计的发现记在本节下。关联 AC-01～03。
-- [ ] T-02 建立目录与分派
+  - 2026-11-29 完成。仓外探针 `plan-artifacts/plan-1157/probe`（只依赖 `auto-lang-core` 与 `auto-lang-ace-host` 两个 path 依赖，指向本工作树；冷构建 99s）。四轮运行：L 腿（`t01-run-1.log`）量擦除与读取，M 腿（`t01-run-2.log`）量上限与余下的值形，N 腿（`t01-run-3.log`）量动态浮点算术，T 腿（`t01-run-4.log`）量宿主尾巴与前导。结果就是 §4「T-01 机制核实」那张表。改变设计的发现三条：函数值不能擦除（改为解析处具名拒绝）、序列化器缺 `F32` 分支（补上）、保存侧没有节点预算（§5.2 与 V-06 改写）。没有需要放开的门，设计冻结在第 2 版。
+- [x] T-02 建立目录与分派
   - owner_stage: work。依赖 T-01。在 `shell_ops.rs` 加六个条目与值形参的放行规则；在 `resolve.rs` 的调用点加擦除与函数值的具名拒绝；在 av-core 的规格表、准入与分派里加对应的类型与分支，提供者 trait 加 `save`/`load`、`StateValue` 与默认失败；在 `json_value.rs` 的序列化里补 `F32` 分支。单元与车道用例落地（V-01～V-06、V-11、V-12 与重入）。兑现 AC-01～04。
+  - 2026-11-29 完成。改动：`shell_ops.rs` 六个条目与 `Dyn` 形参的放行规则（`Unit` 除外）；`resolve.rs` 调用点对 `Dyn` 形参擦除、函数值具名拒绝；`av-core/src/shell_host.rs` 规格表加 `Param::Dyn` 与 `Ret::Bool`、`Ret::F32`，`StateValue`、`ShellHostProvider::save`/`load` 与默认失败（`NO_STATE_CARRY`），分派里保存按运行期形状分流、两条路径各查 1 MiB，读取经 json 解析器、类型化读取核对形状；`json_value.rs` 序列化加 `F32` 分支（只加这一个分支，文件其余部分不重排）。`av.rs` 没有改：`PlatformCall` 分支按符号分派，新符号落在既有的 `ShellOutcome::Value` 臂上。
+  - 用例：目录单元 5 例（`t02-core-2.log`；2 例是新的，1 例由六个符号改成十二个）；av-core 单元 14 例（`t02-avcore-5.log`；新增 5 例：标量与文本预算、默认拒绝、类型化读取与错形、非 JSON 与缺键、`save` 里的重入）；json 序列化单元 1 例（`t02-json-2.log`）；车道 `plan1157_state_carry.rs` 22 例（`t02-lane-11.log`，合计 5.03s），覆盖 V-01～V-06、V-11、V-12 与重入。本计划自己的文件里零编译器警告。
+  - 被实测纠正过的用例预期：文本切片 `s[0..2]` 按标量计（得两个字符）；七万元素的列表字面量到不了运行（`TableEntries`），循环 `push` 到第 65,537 个元素得 `ListElems`；资源结局的类别是枚举，`Resource` 一律报 `DynTypeNodes`；`[s, s]` 得 `source.move-required`；动态浮点没有算术（与状态携带无关）。
 - [ ] T-03 公开桥与用例
   - owner_stage: work。依赖 T-02。桥加 `StateValue` 与两个带默认实现的方法，适配器转发；桥用例落地（V-03～V-09 经 `run_shell_script`）。兑现 AC-05 的桥侧证据。
 - [ ] T-04 跑固定组并准备消费者
