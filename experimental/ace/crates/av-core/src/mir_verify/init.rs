@@ -226,9 +226,11 @@ pub(super) fn check_init(
         } else if new_out != out_state[b as usize] {
             out_state[b as usize] = new_out;
         }
-        if visits > (blocks as u64) * 16 + 1024 {
+        if visits > crate::ownership::defensive_visit_bound(blocks, f.slots.len()) {
             // Defensive: the lattice guarantees termination; this only
-            // catches implementation bugs without looping forever.
+            // catches implementation bugs without looping forever (PLAN-1154:
+            // slot-scaled; the frozen MAX_VERIFY_WORK_STEPS budget caps the
+            // real work per visit inside the loop).
             return Err(MirVerifyError::Resource {
                 kind: ResourceKind::VerifySteps,
                 message: "init worklist exceeded its defensive visit bound".to_string(),

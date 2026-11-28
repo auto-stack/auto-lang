@@ -433,6 +433,23 @@ fn words_of(n: usize) -> usize {
     n.div_ceil(64)
 }
 
+/// PLAN-1154：所有权/init 不动点工作队列的**防御性 visit 上界**（防实现 bug
+/// 死循环；格单调性保证正常收敛，真正的资源闸门是循环内每 visit 检查的冻结
+/// `MAX_VERIFY_WORK_STEPS`）。
+///
+/// 上界必须随**槽位数**缩放：单调位集下每槽位翻转有常数次上界（所有权 4 个
+/// 位集 + 稀疏根集增长 ≈ 6 次，系数取 16＝2 后继 × 8 次，留 2× 余量），每次
+/// 变更沿 ≤2 个后继重播 ⇒ 合法收敛 ≤ blocks×(16×n + 16) + 1024 次 visit。
+/// 旧 blocks×16+1024 不随槽位缩放：031-paint 的 ColorPicker 隐藏 handler
+///（261 blocks × 907 slots）实测需 5984 visit 单调收敛（≈23/block，两次运行
+/// 完全一致），旧界 5200 必拒——纯误耗预算。
+pub(crate) fn defensive_visit_bound(blocks: usize, slots: usize) -> u64 {
+    let per_block = 16u64
+        .saturating_mul(slots as u64)
+        .saturating_add(16);
+    (blocks as u64).saturating_mul(per_block).saturating_add(1024)
+}
+
 /// Run the ownership analysis for one function of an OWNED-profile module.
 /// `steps` and `analysis_bytes` charge the shared verification budgets.
 /// Errors carry the function's span mapping via `span_of`.
@@ -2239,7 +2256,8 @@ fn verify_owned_function_impl(
         } else {
             out_state[b as usize] = new_out;
         }
-        if visits > (blocks as u64) * 16 + 1024 {
+        // 防御 visit 上界（随槽位缩放，推导见 [`defensive_visit_bound`]）。
+        if visits > defensive_visit_bound(blocks, n) {
             return Err(MirVerifyError::Resource {
                 kind: crate::contract::ResourceKind::VerifySteps,
                 message: "ownership worklist exceeded its defensive visit bound".to_string(),
@@ -2296,6 +2314,38 @@ fn live_tokens_iterate_across_sparse_words() {
     live.clear(11);
 
     assert_eq!(live.set_indices().collect::<Vec<_>>(), [2, 63, 129, 140]);
+}
+
+#[cfg(test)]
+mod defensive_visit_bound_tests {
+    use super::defensive_visit_bound;
+
+    /// PLAN-1154 实测量级锚点：031-paint 的 ColorPicker 隐藏 handler
+    ///（261 blocks × 907 slots）在放开旧界后实测 5984 visit 单调收敛
+    ///（两次运行逐字节一致）——旧 blocks×16+1024＝5200 必拒；新界必须容下。
+    #[test]
+    fn covers_the_measured_color_picker_convergence() {
+        assert!(defensive_visit_bound(261, 907) >= 5984);
+        // 旧界作为对照必须被拒（防止回退）。
+        assert!(261u64 * 16 + 1024 < 5984);
+    }
+
+    /// 小函数仍保持紧防御（实现 bug 快速暴露）。
+    #[test]
+    fn stays_tight_for_small_functions() {
+        assert_eq!(defensive_visit_bound(10, 8), 10 * (16 * 8 + 16) + 1024);
+        assert!(defensive_visit_bound(10, 8) < 4096);
+    }
+
+    /// 两个维度都单调增长且饱和不溢出。
+    #[test]
+    fn grows_with_blocks_and_slots_without_overflow() {
+        let a = defensive_visit_bound(100, 10);
+        let b = defensive_visit_bound(100, 20);
+        let c = defensive_visit_bound(200, 10);
+        assert!(b > a && c > a);
+        assert_eq!(defensive_visit_bound(usize::MAX, usize::MAX), u64::MAX);
+    }
 }
 
 fn slot_name(f: &crate::mir::MirFunction, s: usize) -> String {
