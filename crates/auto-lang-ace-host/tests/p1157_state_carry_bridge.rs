@@ -1,0 +1,432 @@
+//! PLAN-1157 (T-03): the state-carry builtins through the public bridge — a
+//! real embedding host carrying a table across several `run_shell_script`
+//! calls, over the two public crates only. Each case names the plan row it
+//! closes (PLAN-1157 §6); the host is scripted, so the oracle is the call
+//! sequence, the table, the console report and the terminal outcome.
+
+#![cfg(windows)]
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+
+use auto_lang_ace_host::shell_bridge::{
+    run_shell_script, ShellHost, ShellHostError, ShellRun, StateValue, NO_STATE_CARRY,
+};
+use auto_lang_core::{AceOutcome, AceRequest, AceRunReport};
+
+const ROWS: &str = r#"[{"name":"a.txt","n":3},{"name":"b.txt","n":4}]"#;
+
+/// An embedding host with a carry table. Every saved value is kept as JSON
+/// text — what `load` hands back — and every call is logged.
+struct CarryHost {
+    calls: RefCell<Vec<String>>,
+    saves: RefCell<Vec<(String, StateValue)>>,
+    table: RefCell<HashMap<String, String>>,
+}
+
+fn json_of(value: &StateValue) -> String {
+    match value {
+        StateValue::Text(text) => format!("\"{text}\""),
+        StateValue::Int(int) => int.to_string(),
+        StateValue::Bool(true) => "true".to_string(),
+        StateValue::Bool(false) => "false".to_string(),
+        StateValue::Float(float) if float.fract() == 0.0 => format!("{float:.1}"),
+        StateValue::Float(float) => float.to_string(),
+        StateValue::Records(json) => json.clone(),
+    }
+}
+
+impl CarryHost {
+    fn new() -> Self {
+        CarryHost {
+            calls: RefCell::new(Vec::new()),
+            saves: RefCell::new(Vec::new()),
+            table: RefCell::new(HashMap::new()),
+        }
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl ShellHost for CarryHost {
+    fn run(&mut self, _cmd: &str) -> Result<ShellRun, ShellHostError> {
+        Ok(ShellRun {
+            status: 0,
+            stdout: b"x\n".to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn query(&mut self, _cmd: &str) -> Result<String, ShellHostError> {
+        Ok(ROWS.to_string())
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+
+    fn save(&mut self, key: &str, value: StateValue) -> Result<(), ShellHostError> {
+        self.calls.borrow_mut().push(format!("save {key}"));
+        self.saves
+            .borrow_mut()
+            .push((key.to_string(), value.clone()));
+        self.table
+            .borrow_mut()
+            .insert(key.to_string(), json_of(&value));
+        Ok(())
+    }
+
+    fn load(&mut self, key: &str) -> Result<String, ShellHostError> {
+        self.calls.borrow_mut().push(format!("load {key}"));
+        self.table
+            .borrow()
+            .get(key)
+            .cloned()
+            .ok_or_else(|| ShellHostError::Failed(format!("nothing saved under `{key}`")))
+    }
+}
+
+/// The PLAN-1150 surface only: `save` and `load` keep their defaults.
+struct PlainHost;
+
+impl ShellHost for PlainHost {
+    fn run(&mut self, _cmd: &str) -> Result<ShellRun, ShellHostError> {
+        Ok(ShellRun {
+            status: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+}
+
+/// A host whose `save` starts a nested run that reads the table again.
+struct ReenteringHost {
+    inner: RefCell<Option<String>>,
+}
+
+impl ShellHost for ReenteringHost {
+    fn run(&mut self, _cmd: &str) -> Result<ShellRun, ShellHostError> {
+        Ok(ShellRun {
+            status: 0,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        0
+    }
+
+    fn export(&mut self, _key: &str, _value: &str) -> Result<(), ShellHostError> {
+        Ok(())
+    }
+
+    fn save(&mut self, _key: &str, _value: StateValue) -> Result<(), ShellHostError> {
+        let request = request("var n = state_load_int(\"k\")", None);
+        let report = run_shell_script(&request, self);
+        *self.inner.borrow_mut() = Some(format!("{:?}", report.outcome));
+        Ok(())
+    }
+}
+
+fn request<'a>(source: &'a str, cancel: Option<&'a AtomicBool>) -> AceRequest<'a> {
+    AceRequest {
+        source,
+        entry_def_id: "d_main",
+        capabilities: &[],
+        grants: &[],
+        provider: None,
+        wall: None,
+        cancel,
+        console: true,
+        args: &[],
+        input: None,
+    }
+}
+
+fn stdout_of(report: &AceRunReport) -> String {
+    report
+        .console
+        .as_ref()
+        .map(|c| String::from_utf8_lossy(&c.stdout).into_owned())
+        .unwrap_or_default()
+}
+
+fn message_of(report: &AceRunReport) -> (String, String, String) {
+    match &report.outcome {
+        AceOutcome::Diagnostic {
+            stage,
+            code,
+            message,
+            ..
+        } => (stage.clone(), code.clone(), message.clone()),
+        other => panic!("expected a diagnostic, got {other:?}"),
+    }
+}
+
+/// V-03 / V-04: records and scalars survive to later runs with their
+/// members readable and their static types restored.
+#[test]
+fn v03_v04_state_crosses_three_runs_through_the_public_entry() {
+    let mut host = CarryHost::new();
+    let first = run_shell_script(
+        &request(
+            r#"var rows = shell_query("ls")
+state_save("rows", rows)
+state_save("greeting", "你好")
+state_save("n", 5)
+state_save("f", 1.5)
+var xs = [1, 2]
+state_save("xs", xs)
+var fs = [1.5, 2.5]
+state_save("fs", fs)"#,
+            None,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(first.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        first.outcome
+    );
+    assert_eq!(
+        *host.saves.borrow(),
+        vec![
+            ("rows".to_string(), StateValue::Records(ROWS.to_string())),
+            ("greeting".to_string(), StateValue::Text("你好".to_string())),
+            ("n".to_string(), StateValue::Int(5)),
+            ("f".to_string(), StateValue::Float(1.5)),
+            ("xs".to_string(), StateValue::Records("[1,2]".to_string())),
+            (
+                "fs".to_string(),
+                StateValue::Records("[1.5,2.5]".to_string())
+            ),
+        ]
+    );
+
+    let second = run_shell_script(
+        &request(
+            r#"var rows = state_load("rows")
+var xs = state_load("xs")
+var greeting = state_load_text("greeting")
+var n = state_load_int("n")
+var f = state_load_float("f")
+print(rows[0].name + ":" + rows[1].name)
+print((rows[0].n + rows[1].n).to_str())
+print((xs[0] + xs[1]).to_str())
+var fs = state_load("fs")
+print(greeting)
+print(n)
+print(f.to_str())
+state_save("n", n + 1)"#,
+            None,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(second.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        second.outcome
+    );
+    // A loaded list is dynamic: its int elements add, its float elements do
+    // not (the lane's dynamic arithmetic is int-only, with or without the
+    // carry) — the float list is loaded and left alone.
+    assert_eq!(stdout_of(&second), "a.txt:b.txt\n7\n3\n你好\n5\n1.5\n");
+
+    let third = run_shell_script(
+        &request(
+            r#"var n = state_load_int("n")
+print(n)"#,
+            None,
+        ),
+        &mut host,
+    );
+    assert_eq!(stdout_of(&third), "6\n");
+    assert_eq!(
+        host.calls(),
+        vec![
+            "save rows",
+            "save greeting",
+            "save n",
+            "save f",
+            "save xs",
+            "save fs",
+            "load rows",
+            "load xs",
+            "load greeting",
+            "load n",
+            "load f",
+            "load fs",
+            "save n",
+            "load n",
+        ]
+    );
+}
+
+/// V-05: a host that does not carry state refuses by name — the run's own
+/// diagnostic carrying the bridge's text, for every state builtin.
+#[test]
+fn v05_a_host_without_a_carry_table_refuses_by_name() {
+    let mut host = PlainHost;
+    let expected = format!("shell.failed: {NO_STATE_CARRY}");
+    assert_eq!(
+        expected,
+        "shell.failed: state carry is not supported by this host"
+    );
+    for source in [
+        "state_save(\"k\", 1)",
+        "var v = state_load(\"k\")",
+        "var v = state_load_int(\"k\")",
+        "var v = state_load_text(\"k\")",
+        "var v = state_load_bool(\"k\")",
+        "var v = state_load_float(\"k\")",
+    ] {
+        let report = run_shell_script(&request(source, None), &mut host);
+        assert_eq!(
+            message_of(&report),
+            ("run".to_string(), "av.error".to_string(), expected.clone()),
+            "{source}"
+        );
+    }
+}
+
+/// V-07: a cancel flag raised before the run is seen before the first
+/// callback — nothing reaches the host.
+#[test]
+fn v07_a_preset_cancel_flag_stops_the_run_before_the_host() {
+    let mut host = CarryHost::new();
+    let flag = AtomicBool::new(true);
+    let report = run_shell_script(
+        &request(
+            "state_save(\"k\", 1)\nvar n = state_load_int(\"k\")",
+            Some(&flag),
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Cancelled),
+        "{:?}",
+        report.outcome
+    );
+    assert!(host.calls().is_empty(), "{:?}", host.calls());
+}
+
+/// V-08: console output and the two builtins interleave in program order.
+#[test]
+fn v08_console_and_state_calls_stay_in_program_order() {
+    let mut host = CarryHost::new();
+    let report = run_shell_script(
+        &request(
+            r#"print("a")
+state_save("s", "later")
+print("b")
+var s = state_load_text("s")
+print(s)
+print("c")"#,
+            None,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(stdout_of(&report), "a\nb\nlater\nc\n");
+    assert_eq!(host.calls(), vec!["save s", "load s"]);
+}
+
+/// V-06: state over the text budget is a resource denial through the bridge.
+#[test]
+fn v06_oversized_state_is_a_resource_denial() {
+    let mut host = CarryHost::new();
+    host.table
+        .borrow_mut()
+        .insert("wide".to_string(), "x".repeat((1 << 20) + 1));
+    let report = run_shell_script(&request("var rows = state_load(\"wide\")", None), &mut host);
+    assert!(
+        matches!(report.outcome, AceOutcome::ResourceDenied { ref kind, .. } if kind == "DynTypeNodes"),
+        "{:?}",
+        report.outcome
+    );
+}
+
+/// A function is refused where the call resolves: a source diagnostic naming
+/// the builtin, before anything runs.
+#[test]
+fn a_function_value_is_a_source_diagnostic_before_anything_runs() {
+    let mut host = CarryHost::new();
+    let report = run_shell_script(
+        &request(
+            r#"fn double(x int) int {
+    return x * 2
+}
+print("before")
+state_save("double", double)"#,
+            None,
+        ),
+        &mut host,
+    );
+    let (stage, code, message) = message_of(&report);
+    assert_eq!(stage, "bind");
+    assert_eq!(code, "source.shell-host-argument");
+    assert!(
+        message.contains("shell host builtin `state_save` takes a value, not a function"),
+        "{message}"
+    );
+    assert!(stdout_of(&report).is_empty(), "nothing ran");
+    assert!(host.calls().is_empty());
+}
+
+/// A nested run started from inside `save` cannot reach the host again: it
+/// is refused by name, and the outer run completes.
+#[test]
+fn a_nested_run_from_inside_a_save_is_refused_by_name() {
+    let mut host = ReenteringHost {
+        inner: RefCell::new(None),
+    };
+    let report = run_shell_script(&request("state_save(\"k\", 1)", None), &mut host);
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    let inner = host
+        .inner
+        .borrow()
+        .clone()
+        .expect("the nested run happened");
+    assert!(inner.contains("host.reentry"), "{inner}");
+}
+
+/// A missing key is the host's own refusal: the run ends with its text and
+/// nothing after the call runs.
+#[test]
+fn a_missing_key_is_the_hosts_refusal() {
+    let mut host = CarryHost::new();
+    let report = run_shell_script(
+        &request(
+            "print(\"a\")\nvar n = state_load_int(\"nope\")\nprint(\"b\")",
+            None,
+        ),
+        &mut host,
+    );
+    let (_, _, message) = message_of(&report);
+    assert_eq!(message, "shell.failed: nothing saved under `nope`");
+    assert_eq!(stdout_of(&report), "a\n");
+}

@@ -18,6 +18,13 @@
 //! `cancel` is the host's own flag (the host may raise it inside a callback),
 //! `wall` bounds the run.
 //!
+//! PLAN-1157: the entry is stateless — a run starts from an empty program —
+//! so values that must survive to a later run go through the host's carry
+//! table: `state_save(key, value)` hands a value to [`ShellHost::save`] and
+//! the `state_load*` builtins read it back through [`ShellHost::load`]. Both
+//! methods have a refusing default; a host that carries no state does not
+//! change.
+//!
 //! The front end runs on a dedicated thread with the standard VM stack: it
 //! recurses on nested member chains, and an embedder may call this entry from
 //! a 1 MiB main thread. On the default 16 MiB that covers member chains about
@@ -35,6 +42,9 @@ use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
 /// builtin names resolve (a script's own function of the same name wins).
 pub const SHELL_HOST_CAPABILITY: &str = "shell.host/1";
 
+/// Refusal text of the default state-carry methods.
+pub const NO_STATE_CARRY: &str = "state carry is not supported by this host";
+
 /// One shell run as the host reports it: the exit status plus the captured
 /// streams. A non-zero status is a normal result.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +52,33 @@ pub struct ShellRun {
     pub status: i32,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+/// One value handed to the host by `state_save` (PLAN-1157). A scalar keeps
+/// its type; a dynamic value, a list, an object or a record arrives as the
+/// JSON text the script would have got from the json primitive.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StateValue {
+    Text(String),
+    Int(i32),
+    Bool(bool),
+    Float(f64),
+    /// The JSON serialization of a dynamic value, a list, an object or a
+    /// record.
+    Records(String),
+}
+
+impl From<ace_av_core::shell_host::StateValue> for StateValue {
+    fn from(value: ace_av_core::shell_host::StateValue) -> Self {
+        use ace_av_core::shell_host::StateValue as Inner;
+        match value {
+            Inner::Text(text) => StateValue::Text(text),
+            Inner::Int(int) => StateValue::Int(int),
+            Inner::Bool(bool) => StateValue::Bool(bool),
+            Inner::Float(float) => StateValue::Float(float),
+            Inner::Records(json) => StateValue::Records(json),
+        }
+    }
 }
 
 /// Why the host could not serve a call. Both carry the host's own diagnostic
@@ -97,6 +134,24 @@ pub trait ShellHost {
     }
     /// Export an environment variable.
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
+    /// `state_save`: keep `value` under `key` in the host's carry table, so
+    /// that a later run can read it back with the `state_load*` builtins.
+    /// Scalars arrive typed; a dynamic value, a list, an object or a record
+    /// arrives as JSON text. The default refuses by name — a host that
+    /// carries no state does not have to change.
+    fn save(&mut self, key: &str, value: StateValue) -> Result<(), ShellHostError> {
+        let _ = (key, value);
+        Err(ShellHostError::Failed(NO_STATE_CARRY.into()))
+    }
+    /// `state_load*`: the JSON text stored under `key` by [`Self::save`] —
+    /// the `Records` text as it arrived, a scalar as its JSON spelling
+    /// (`5`, `"text"`, `true`, `1.5`). `state_load` wants any JSON value;
+    /// the typed reads refuse another shape by name. The default refuses by
+    /// name, like [`Self::save`].
+    fn load(&mut self, key: &str) -> Result<String, ShellHostError> {
+        let _ = key;
+        Err(ShellHostError::Failed(NO_STATE_CARRY.into()))
+    }
 }
 
 /// Bridges a borrowed `ShellHost` to the executor's provider trait for the
@@ -135,6 +190,20 @@ impl ShellHostProvider for HostAdapter<'_> {
         self.host
             .export(key, value)
             .map_err(ShellHostError::to_host)
+    }
+
+    fn save(
+        &mut self,
+        key: &str,
+        value: ace_av_core::shell_host::StateValue,
+    ) -> Result<(), HostError> {
+        self.host
+            .save(key, value.into())
+            .map_err(ShellHostError::to_host)
+    }
+
+    fn load(&mut self, key: &str) -> Result<String, HostError> {
+        self.host.load(key).map_err(ShellHostError::to_host)
     }
 }
 

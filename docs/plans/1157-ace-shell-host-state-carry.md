@@ -207,8 +207,9 @@ pub trait ShellHost {
   - 2026-11-29 完成。改动：`shell_ops.rs` 六个条目与 `Dyn` 形参的放行规则（`Unit` 除外）；`resolve.rs` 调用点对 `Dyn` 形参擦除、函数值具名拒绝；`av-core/src/shell_host.rs` 规格表加 `Param::Dyn` 与 `Ret::Bool`、`Ret::F32`，`StateValue`、`ShellHostProvider::save`/`load` 与默认失败（`NO_STATE_CARRY`），分派里保存按运行期形状分流、两条路径各查 1 MiB，读取经 json 解析器、类型化读取核对形状；`json_value.rs` 序列化加 `F32` 分支（只加这一个分支，文件其余部分不重排）。`av.rs` 没有改：`PlatformCall` 分支按符号分派，新符号落在既有的 `ShellOutcome::Value` 臂上。
   - 用例：目录单元 5 例（`t02-core-2.log`；2 例是新的，1 例由六个符号改成十二个）；av-core 单元 14 例（`t02-avcore-5.log`；新增 5 例：标量与文本预算、默认拒绝、类型化读取与错形、非 JSON 与缺键、`save` 里的重入）；json 序列化单元 1 例（`t02-json-2.log`）；车道 `plan1157_state_carry.rs` 22 例（`t02-lane-11.log`，合计 5.03s），覆盖 V-01～V-06、V-11、V-12 与重入。本计划自己的文件里零编译器警告。
   - 被实测纠正过的用例预期：文本切片 `s[0..2]` 按标量计（得两个字符）；七万元素的列表字面量到不了运行（`TableEntries`），循环 `push` 到第 65,537 个元素得 `ListElems`；资源结局的类别是枚举，`Resource` 一律报 `DynTypeNodes`；`[s, s]` 得 `source.move-required`；动态浮点没有算术（与状态携带无关）。
-- [ ] T-03 公开桥与用例
+- [x] T-03 公开桥与用例
   - owner_stage: work。依赖 T-02。桥加 `StateValue` 与两个带默认实现的方法，适配器转发；桥用例落地（V-03～V-09 经 `run_shell_script`）。兑现 AC-05 的桥侧证据。
+  - 2026-11-29 完成。`shell_bridge.rs` 加公开的 `StateValue`（带 `From<av-core 的 StateValue>`）、`NO_STATE_CARRY`、`ShellHost::save`/`load` 的默认实现（`ShellHostError::Failed`，经桥成为 `shell.failed: …`）与适配器转发；签名不含 ACE 内部类型。用例 `tests/p1157_state_carry_bridge.rs` 8 例（`t03-bridge-4.log`，合计 0.08s，`#![cfg(windows)]`）：三次提交的往返（V-03、V-04：第二次的 console 恰为 `a.txt:b.txt\n7\n3\n你好\n5\n1.5\n`，第三次得 `6`，宿主的调用序列逐项相同）、默认宿主对六个内建的拒绝（V-05：`run/av.error`，消息 `shell.failed: state carry is not supported by this host`）、预置取消标志（V-07）、同跑（V-08）、超限（V-06：`DynTypeNodes`）、函数值的源码诊断、`save` 里起嵌套运行的 `host.reentry`、缺键。PLAN-1150 的 14 例桥用例照常通过（`t03-bridge-p1150.log`）。V-09 的仓外消费者留在 T-04。
 - [ ] T-04 跑固定组并准备消费者
   - owner_stage: work。依赖 T-03。跑 `cargo t ace-av`、`ace-facade`、`ace-source`、`ace-host`，与基线对照；在证据目录建仓外 consumer 跑 V-09 的三次提交与三个反例。起草 SD-01 与 SD-02。兑现 V-09、V-10。
 - [ ] T-05 独立复审
