@@ -5891,8 +5891,15 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoLang VM 内建车道（`dialog_open`/`file_basename` 族，继 116 R-23）。
 - **关闭条件**：030 `--project` 装载推进过 `dialog_open` 绑定（具名拒或内建实现均可，但必须具名）。
 
-## D-1154-05 — 012：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB（OPEN，2026-11-29 PLAN-1154 V-05 登记）
+## D-1154-05 — 012：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB（CLOSED 2026-11-29，PLAN-1155 T-05 修复）
 
 - **现象**：012 `--source` 被 `VerifyMemory: ownership analysis needs ~28077120 bytes, above the frozen 16777216 budget` 具名拒——冻结预算按设计工作的正常资源拒绝（资源反控证据，PLAN-1154 未触碰该口径）。PLAN-114 的 027 同款记录曾以分解视图收敛。
 - **owner**：AGE 事件程序的规模收敛（012 应用侧或 lowering 槽位压缩车道，非 1154 范围）。
 - **关闭条件**：012 `--source` 装载退出 0 或预算裁定改判（须用户裁定）。
+- **关闭记录（2026-11-29，PLAN-1155 T-05）**：W110 预算裁定本就规定 AGE 组件面（携带 `ac.age.elem-view.v1`）走 64MB 档，且点名「012 Tick 形」为该档靶标；缺口的只是组件**事件文档**的 Auto/owned 腿没挂元素视图标记（collections 变体 `lower_checked_collections_age_component` 已挂）。PLAN-1155 在 `component_event_sessions.rs::lower_and_admit` 补挂该标记（auto-lang lang-1155 树），预算拒消失。复跑 012 `--source` 的下一首错改为 `mir.use-after-move`（见 D-1155-01，归 PLAN-1153 在途形状）。
+
+## D-1155-01 — 012 `--source`：`d___age_ev_on_Tick` `mir.use-after-move`（slot#108 view source）（OPEN，2026-11-29 PLAN-1155 T-05 登记，owner PLAN-1153）
+
+- **现象**：012 `--source`（`P105_MEM_BACKEND=1`，组件登记入口）在 D-1154-05 关闭后停在 `event program compile failed: admit d___age_ev_on_Tick: Verify(Invalid { code: "mir.use-after-move", message: "read of moved slot slot#108 (view source)" })`（full/states-only 同错）。Tick 巨型 handler 内某视图源的槽在 move 后被再读。四行最小形状（`var shh = f"${.t_set_h}"` → 条件前缀 → 字段赋值 → 拼接复用）**不**复现，需 012 全量 Tick 上下文。
+- **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
+- **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。

@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 4
+current_step: 5
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -95,8 +95,9 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-04 复验 030 并按需续接宿主动作
   - work，AC-03/04。依赖 030 的 T-01。V-06 原入口已通过时直接留证；实际首错为 `dialog_open` 时恢复 116 合同。
   - [✅ 2026-11-29] 登记入口实跑**仍报原首错** `source.module-symbol: unknown function dialog_open`（`--project`/load_app 单元链只过 `prepare_store_units`，不过带 `rewrite_vm_natives` 的 `prepare_package_source`，116 R-23 的改写在该链上漏挂）。恢复 116 合同：`load_front_package` 对每单元补 `rewrite_vm_natives`（幂等）。V-06 回放（AUTO_MPV_LIB + E:/Video 真实媒体）：装载 errors=[]（14 视频 3 组）；TogglePlay→OnDuration 49.429→OnTime 0.26s 步进；SeekFraction 0.5 落到 24.7145（=49.429×0.5 逐位一致）；二次 TogglePlay 后时间冻结在 5.188（暂停生效）；close 后 closed=true、stale/late 全 0；LocalPick（选档）按 116 取消合同空操作无状态损坏。证据 `plan-artifacts/plan-1155/t04/`。
-- [ ] T-05 复验 012 组件登记入口
-  - work，AC-02。依赖 012 的 T-01，可与 T-02～T-04 并行。若命中 1146 T-04 则只在最终回放依赖它的实际修复。若为列表字段或 owned clone，附最小复现给[AV 类型与所有权计划](archive/1154-age-w1-av-types-and-ownership.md)。
+- [x] T-05 复验 012 组件登记入口
+  - work，AC-02。依赖 012 的 T-01，可与 T-02～T-04 并行。若命中 1146 T-04 则只在最终回放依赖它的实际修复。若为列表字段或 owned clone，附最小复现给 AV 类型与所有权计划。
+  - [✅ 2026-11-29] 复验实跑：登记入口（`--source` + `P105_MEM_BACKEND=1`）首错曾是 D-1154-05 的 16MB 冻结预算拒（`VerifyMemory`）。修复：组件**事件文档**的 Auto/owned  lowering 腿补挂 `ac.age.elem-view.v1` 标记（W110 裁定给 AGE 组件面 64MB 档，collections 变体已有同纪律；`component_event_sessions.rs::lower_and_admit`），D-1154-05 关闭。下一首错 `mir.use-after-move: read of moved slot slot#108 (view source)`（Tick 巨型 handler）——四行最小形状（f-string→条件前缀→字段赋值→拼接复用）**不**复现，全量 Tick 上下文才触发；该形状是 **PLAN-1153 在途**登记的同族（其 253/291 行 `retarget_moved_list_locals`），按 T-05 路由规则移交：D-1154-05 关闭记录 + 新债 **D-1155-01**（owner 1153，关闭条件=012 `--source` 装载退出 0 且 `ADnH` 两次 `a_h 7→6→5`）。V-05 被在途兄弟计划阻断，非本计划范围缺口。证据 `plan-artifacts/plan-1155/t05/`。
 - [ ] T-06 冻结验收与规范候选
   - work，AC-01～04。依赖 T-02～T-05 的适用结果，收齐 V-07 与职责组。
 - [ ] T-07 独立复审
