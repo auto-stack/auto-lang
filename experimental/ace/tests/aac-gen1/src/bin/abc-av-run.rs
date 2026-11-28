@@ -50,6 +50,11 @@ fn main() -> Result<(), String> {
     let functions = module.funcs.len();
     let blocks = module.funcs.iter().map(|f| f.blocks.len()).sum::<usize>();
     let entry = module.funcs[module.entry as usize].name.clone();
+    // `ABC_AV_RUN_DUMP=1` also prints the entry function's MIR (debugging aid).
+    if std::env::var_os("ABC_AV_RUN_DUMP").is_some() {
+        eprintln!("{:#?}", module.funcs[module.entry as usize]);
+        eprintln!("slots {:#?}", &module.funcs[module.entry as usize].slots);
+    }
     let units = ace_av::cache::split_units(module).map_err(|e| format!("{e:?}"))?;
     let mut code = Vec::with_capacity(units.len());
     for unit in units {

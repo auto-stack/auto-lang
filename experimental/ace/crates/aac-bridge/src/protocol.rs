@@ -8,17 +8,20 @@ pub const BUILD_BUDGET: Duration = Duration::from_secs(5);
 pub const HOSTED_BUILD_BUDGET: Duration = Duration::from_secs(180);
 pub const CT_BUDGET: Duration = Duration::from_secs(10);
 /// PLAN-1142 T-03: the object-generation ceiling for one ABC, by the ABC's
-/// own size. Small inputs keep `BUILD_BUDGET`; each larger tier is bounded
-/// and measured on the bridge stage alone (about 5.3 us per ABC byte: a
-/// 1,020,070 B ABC takes 5.4 s). The last tier is the hard cap. The parent's
-/// process wall and the worker's execution budget share this rule, and both
-/// stay subject to the caller's remaining deadline. Only AAC object
-/// generation is scaled: the linker, CT and hosted budgets keep their own.
+/// own size. Small inputs keep `BUILD_BUDGET`. The tiers were measured on the
+/// bridge stage alone: decoding and AV admission take under 20 ms, and native
+/// code generation grows faster than linearly (about n^1.8) —
+/// 240 KB: 1.7 s, 510 KB: 5.8 s, 1,020 KB: 19.7 s — so each tier leaves
+/// about 2.5x that measured time, and the last one is the hard cap (below
+/// the hosted budget). The parent's process wall and the worker's execution
+/// budget share this rule, and both stay subject to the caller's remaining
+/// deadline. Only AAC object generation is scaled: the linker, CT and hosted
+/// budgets keep their own.
 pub const BUILD_BUDGET_TIERS: [(usize, Duration); 4] = [
-    (1_000_000, BUILD_BUDGET),
-    (2_000_000, Duration::from_secs(12)),
-    (4_000_000, Duration::from_secs(24)),
-    (usize::MAX, Duration::from_secs(48)),
+    (300_000, BUILD_BUDGET),
+    (600_000, Duration::from_secs(15)),
+    (1_250_000, Duration::from_secs(48)),
+    (usize::MAX, Duration::from_secs(150)),
 ];
 pub const TARGET: &str = ace_native::config::MN_TARGET;
 
@@ -453,10 +456,11 @@ mod build_budget_tests {
     #[test]
     fn build_budget_follows_the_abc_size_tiers() {
         assert_eq!(Mode::NativeCollections.build_budget(0), BUILD_BUDGET);
-        assert_eq!(Mode::NativeCollections.build_budget(999_999), BUILD_BUDGET);
-        // The measured dense ABC (1,020,070 B) needs 5.4 s on the bridge
-        // stage: it sits in the second tier.
-        assert!(Mode::NativeCollections.build_budget(1_020_070) > BUILD_BUDGET);
+        assert_eq!(Mode::NativeCollections.build_budget(300_000), BUILD_BUDGET);
+        // Measured: a 510,125 B ABC takes 5.8 s on the bridge stage and a
+        // 1,020,230 B one 19.7 s: both are above the frozen 5 s.
+        assert!(Mode::NativeCollections.build_budget(510_125) > BUILD_BUDGET);
+        assert!(Mode::NativeCollections.build_budget(1_020_230) >= super::Duration::from_secs(48));
         let mut previous = BUILD_BUDGET;
         for (limit, budget) in BUILD_BUDGET_TIERS {
             assert!(budget >= previous, "tiers never shrink");
