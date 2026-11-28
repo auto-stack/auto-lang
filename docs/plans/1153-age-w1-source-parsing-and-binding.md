@@ -305,6 +305,8 @@ AutoUI 侧各批没有做这种逐批复核：那些用例直接调用 prep 的�
 
 窗口二进制 SHA256 `56c218c237585431cc3c25145648c7eb31b2d5e41c19282779d18a55de9b6fab`（auto-lang `d5493a47d` + auto-ui 变基后分支）。证据 `plan-artifacts/plan-1153/t05-windows/{007-source,011-v01}-rebased.{json,log}`。
 
+固定组（变基后重跑）：ace-syntax PASS；ace-source 1178 过、2 失败（既有红两例）；ace-av 1888 过、16 失败——15 例为已知缺准备 provider，另 1 例 `stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit` 在整组并行下超时（8.48s），隔离复跑通过（4.59s）；按环境归因，不触及本计划改动。
+
 **"移交 1154"的提议已不成立**：1154 已归档（`cb7419b0f` 归档、`24ab823a1` 合并报告，并已回填 985 的 W1 行）。026 的记录字面量定型与 018 的共享 store 布局如果要离开本计划，需要一个新的计划或并入另一个在途计划——去向仍待用户裁定；本计划保持 `blocked`。
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
