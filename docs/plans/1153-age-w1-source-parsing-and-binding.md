@@ -225,6 +225,21 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 
 修法需要选：① 给 `Local` 绑定补 computed 读——把 computed 的值表达式就地内联进 handler（需要遍历 `ComponentStmt` 全部变体做深度替换，并处理 computed 互相引用）；② 让包面的 handler 检查函数改用 `StateFnAt` 绑定（影响所有 handler 的字段重命名，波及面更大）。两者都还没有动手。
 
+**第六轮（2026-11-29）**
+
+**用户裁定：011 按包面收据结案**（第四次询问得到回复）。`--source` 还差的四项组件面能力（函数体 `while`/`break`、`List<str>` 元素域、列表变更语句、`math.pow` 的 f64 执行体）不在本计划内做，归入 §10 的具名债务。V-01 以包面状态级收据为准，显示串 `FF` 未读回这一环照记。
+
+026 本轮：
+
+- 已修并有用例：包面 handler 会内联 computed 的值表达式，但该表达式自己读 view-data 时（026 的 `filter_tree(.dbNodesFull, .treeFilter)`）把未绑定的 `self` 带进 handler——`inline_package_handler_computed_members` 先对这些读做字面量内联（auto-lang `plan-1153-dev`，用例 `p1153_handler_reading_a_view_data_computed_binds`）。
+- **它不是 026 当前首错的原因**。026 的 `activeRows` 是 model 里的无类型列表字段（`activeRows = []`，按 view-data 承载），不是 computed。真实缺口另有最小复现：
+
+      model { var rows = []  var kw str = "" }
+      on { .Reorder -> { var n int = .rows.len() } }     // no local named self
+
+  同一 handler 里只赋值、以及 `for r in .rows`，此前就能过；`.rows.len()`、`.rows.push(1)` 这类读失败。原因在 handler 检查函数：按需物化的 view-data 局部（`let __age_vd… = init`）已经发出，但把 `.name` 解析到该局部的表里只放了形参。
+- 试过直接把这些局部补进那张表：最小复现转绿，但打破了 2 个既有用例（`p105_handler_for_structure_and_named_reject`、`p105_list_index_expr_projects`），且在 `compile_age_package` 路径下仍红。**已回退，未入库**。需要先弄清那两例为什么依赖"`.x` 不被 view-data 局部解析"。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
@@ -245,5 +260,5 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
    另：应用 helper 的导出目前由 AutoUI prep 补 `pub`（第 8 行）。若更希望在语言侧解决（同包函数互相可见），需要用户明确改 960/981 的可见性合同，并重写上面 4 个冻结反控——我没有这样做。
 2. **018 的入口口径**。登记入口是 105 的 `--source`；现行代码里带 `routes` 的应用在 `--source` 下也走包面车道，且路由壳件自身不绑定 store，被 PLAN-111 的“无消费者的 store 拒绝”拦下。包面 `--project` 已装载。可选：(a) 018 的 W1 收据按包面计（与 1146 对 015 的处理一致：债务关闭条件允许二选一入口）；(b) 放宽规则，让 prep 为路由壳件内联的 store 不参与消费者检查。
 3. **`p104_007_real_window_labels_from_state` 的表述**：计划称其为“包面对照”，实际是 `--source` 入口用例。007 的包面 `style-call` 是否需要处理，请确认是否按原入口（不需）结案。
-4. **011 的组件入口**：包面已取状态级收据；`--source` 还差四项组件面能力（函数体 `while`/`break`、`List<str>` 元素域、列表变更语句、`math.pow` 的 f64 执行体）。是否与 018 同口径，按包面收据结案？
+4. **011 的组件入口**（**已裁定，2026-11-29：按包面收据结案**）。债务 D-1153-01：`--source` 还差四项组件面能力（函数体 `while`/`break`、`List<str>` 元素域、列表变更语句、`math.pow` 的 f64 执行体），owner 待定，关闭条件为 011 的 `--source` 装载取得一帧。
 5. **既有红（非本计划引入，基线同样失败）**：AutoUI `ace_source_prep::tests::{p112_normalizes_the_real_025_store_model, real_u03_apps_load_through_desktop_bridge}`。未处理，仅登记。
