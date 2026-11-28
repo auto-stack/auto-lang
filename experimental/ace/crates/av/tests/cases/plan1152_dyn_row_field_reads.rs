@@ -24,7 +24,7 @@
 //!    混合类型记录按变量名取字段的守卫由
 //!    `plan1149_mixed_record_fields_still_refuse_at_compile_time` 钉住。
 
-use ace_av::age_package::live_session::{WidgetProgram, WidgetSession};
+use ace_av::age_package::live_session::WidgetProgram;
 use ace_av::age_package::{ExecLimits, WidgetViewItem};
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{compile_age_package_widget_runtime, compile_age_package_with_scenario};
@@ -74,8 +74,8 @@ fn run(source: &str) -> Result<Vec<String>, String> {
 
 /// V-01 的永久代理：画廊图表形（`fields: List<str>`——1149 的图图形用的是
 /// 裸 `List`，元素非 owned，没走过这道墙）连三种 `d[f]` 形状过受检
-/// widget 运行时编译。变异检查：回退 verify.rs 的两处放行后本例红
-/// （`verify.view-escape` × 形状数）。
+/// widget 运行时编译。变异检查：回退 verify.rs 的文本元素整读放行后
+/// 本例红（`verify.view-escape` × 形状数）。
 #[test]
 fn plan1152_gallery_chart_shape_compiles_through_the_checked_widget_runtime() {
     compile(GALLERY_SHAPES);
@@ -340,7 +340,7 @@ widget App (colors: List<str> = ["#111111", "#222222", "#333333"]) {
 // 写入位的记录元素拷贝（`.saved = .recs[0]`）是包面既有准入（PLAN-1146），
 // 不在「整元素读出」的拒绝面内。
 //
-// 本计划新准入的门控回归由上面的正/负用例承担：ObjectGet 键位准入门控
-// `age_eq`、文本元素整读准入门控 `elem_view_owned && ordinary_auto`——
-// 回退任一处，正用例红；门控写错（如丢掉 `ordinary_auto`），collections
-// 组件面与纯 Auto 面的既有用例（`cargo t ace-source ace-av`）红。
+// 本计划新准入的门控回归由上面的正/负用例承担：文本元素整读准入门控
+// `elem_view_owned && ordinary_auto`——回退后正用例红；门控写错（如丢掉
+// `ordinary_auto`），collections 组件面与纯 Auto 面的既有用例
+// （`cargo t ace-source ace-av`）红。
