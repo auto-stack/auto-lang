@@ -12,7 +12,7 @@
 //! snapshot from another registration, another query or an older version is
 //! reported as `stale_snapshot`, and the caller re-reads without one.
 
-use super::{display_title, list_directory, natural_key, sanitize_rel_dir, PhotoEntry};
+use super::{PhotoEntry, display_title, list_directory, natural_key, sanitize_rel_dir};
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -546,6 +546,108 @@ mod tests {
             .iter()
             .map(|entry| entry.name.as_str())
             .collect()
+    }
+
+    /// PLAN-1135 V-04, the service's own scale: what one directory of `count`
+    /// photos costs on the first window (the listing and its index) and on
+    /// every later one, and that the hot path does not depend on the size.
+    /// Run with `--ignored`; the sizes are the acceptance sizes.
+    fn scale(count: i64) {
+        let root = tmp_root(&format!("scale{count}"));
+        let built = std::time::Instant::now();
+        for number in 1..=count {
+            photo(
+                &root.join(format!("img_{number:05}.png")),
+                BASE + (number % 37) as u64,
+            );
+        }
+        let fixture = built.elapsed();
+        settle(&root);
+        let mut service = PhotoQueryService::new(Some(root.clone()));
+        let query = query("", "", Sort::MtimeDesc);
+
+        // The first window: one listing, one index, then the range.
+        let started = std::time::Instant::now();
+        let first = window(&mut service, query.clone(), 0, 24);
+        let cold = started.elapsed();
+        assert_eq!(first.status, WindowStatus::Ok);
+        assert_eq!(first.total, count as usize);
+        assert_eq!(service.stats().listings_built, 1);
+
+        // The same requests at every size: 50 windows that walk the whole
+        // result (the first few, a jump far down, the tail) and 20 lookups of
+        // neighbours, all under the adopted version.
+        let mut fetched = Vec::new();
+        let mut slowest = std::time::Duration::ZERO;
+        let started = std::time::Instant::now();
+        for step in 0..50 {
+            let start = if step < 3 {
+                step as i64 * 7
+            } else {
+                ((step as i64 - 3) * (count - 64) / 47).max(0)
+            };
+            let read = std::time::Instant::now();
+            let page = service.window(&WindowRequest {
+                query: query.clone(),
+                start,
+                limit: if step % 2 == 0 { 24 } else { 64 },
+                snapshot: Some(first.snapshot.clone()),
+            });
+            slowest = slowest.max(read.elapsed());
+            assert_eq!(page.status, WindowStatus::Ok, "window at {start}");
+            assert_eq!(page.start, start as usize);
+            fetched.push((start, page.items.len()));
+        }
+        let mut neighbours = Vec::new();
+        for step in 0..20 {
+            // A photo of the first window, read under the current version.
+            let read = std::time::Instant::now();
+            let around = service.neighbors(&query, &first.items[step % first.items.len()].id);
+            slowest = slowest.max(read.elapsed());
+            assert_eq!(around.status, WindowStatus::Ok);
+            neighbours.push((around.position, around.total));
+        }
+        let hot = started.elapsed();
+
+        // No later read listed the directory again, and every one was served
+        // from the index.
+        // The hot path does not walk the directory: seventy reads cost a
+        // small share of the one cold read.
+        assert!(
+            hot * 20 < cold,
+            "seventy hot reads {hot:?} vs the cold read {cold:?}"
+        );
+        let stats = service.stats();
+        assert_eq!(
+            stats.listings_built, 1,
+            "one listing for the whole walk: {stats:?}"
+        );
+        assert_eq!(
+            stats.index_hits, 70,
+            "each later read hit the index: {stats:?}"
+        );
+        // A response never carries more than its limit asks for.
+        assert!(fetched.iter().all(|(_, items)| *items <= 64));
+        // The step-0 window asks 24, the step-1 window 64: each gets what it asks.
+        assert_eq!((fetched[0].1, fetched[1].1), (24, 64));
+        eprintln!(
+            "P1135_SCALE count={count} fixture={fixture:?} cold_first_window={cold:?} \
+             hot_70_reads={hot:?} slowest_single_read={slowest:?} fetched={fetched:?} \
+             neighbours={neighbours:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[ignore = "scale run (PLAN-1135 V-04): 1,000 photos; run with --ignored"]
+    fn scale_one_thousand_photos() {
+        scale(1_000);
+    }
+
+    #[test]
+    #[ignore = "scale run (PLAN-1135 V-04): 10,000 photos; run with --ignored"]
+    fn scale_ten_thousand_photos() {
+        scale(10_000);
     }
 
     #[test]
