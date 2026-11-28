@@ -285,7 +285,7 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 | 资源 | 记录列表由来宾 arena 拥有，账本闭合；被捕获的文本是脱离 arena 的自有句柄，由 Rust 所有权释放 | `experimental/ace/crates/av/tests/cases/plan1150_shell_host.rs` |
 | 宿主挂载 | `shell_host::attach_borrowed(&mut dyn ShellHostProvider)`（带借用期的作用域）与 `attach(Option<Arc<Mutex<_>>>)`；执行器单线程同步，作用域析构时恢复先前挂载 | `av-core/src/shell_host.rs` |
 | 公开桥 | `auto_lang_ace_host::shell_bridge::{ShellHost, ShellRun, ShellHostError, run_shell_script}`，签名不含 ACE 内部类型。脚本在普通 Auto 车道编译（顶层语句即脚本体），在调用方线程上执行一次。`AceRequest` 不改：`console` 授权打印，`cancel` 即宿主的标志，`wall` 限界 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
-| 永久验证 | `plan1150_shell_host.rs` 17 例（`ace-av`）、`auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例（`ace-facade`）、`shell_ops.rs` 目录单元 3 例与绑定层能力位门 1 例（`ace-source`） | 同左 |
+| 永久验证 | `plan1150_shell_host.rs` 17 例与 av-core 守卫 1 例（`ace-av`）、`auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例（`ace-facade`）、`shell_ops.rs` 目录单元 3 例与绑定层能力位门 1 例（`ace-source`） | 同左 |
 
 边界（现值开放项）：
 
