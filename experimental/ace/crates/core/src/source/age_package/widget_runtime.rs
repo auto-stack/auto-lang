@@ -639,10 +639,14 @@ fn context_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnosti
         return Err(fail());
     }
     for ((param, _), ty) in handler.params.iter().zip(["str", "int"]) {
+        // PLAN-1135: a widget that keeps guards for the old VM lanes is
+        // specialized for them, and its text fields are then spelled `Str`,
+        // the old name of the same type.
+        let same_type = |field: &str| field == ty || (ty == "str" && field == "Str");
         let stores = handler.stmts.iter().any(|stmt| {
             let ComponentStmt::Assign(assign) = stmt else { return false };
             matches!(&assign.rhs.kind, ExprKind::Var(value) if &value.name == param)
-                && node.fields.iter().any(|field| field.name == assign.field && field.mutable && field.ty == ty)
+                && node.fields.iter().any(|field| field.name == assign.field && field.mutable && same_type(&field.ty))
         });
         if !stores {
             return Err(fail());

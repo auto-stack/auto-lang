@@ -276,3 +276,5 @@ mod plan1134_age_numeric_compat;
 mod plan1134_age_await;
 #[path = "cases/plan1135_viewport_binding.rs"]
 mod plan1135_viewport_binding;
+#[path = "cases/plan1135_context_rule.rs"]
+mod plan1135_context_rule;
