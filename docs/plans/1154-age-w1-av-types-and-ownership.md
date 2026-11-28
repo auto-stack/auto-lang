@@ -128,7 +128,7 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
 - **master 既有红（非本计划引入，两仓 master `e0a3c1aa3` 复现）**：`ace-core` lib 测试 `age_package_legacy_list_default_types_match_their_elements` 与 `packages_reject_private_access_const_assign_store_export_and_templates` 红——疑似今日 PLAN-1150 批次 binder 相关落主所致，登记给债务台账，本计划不修。
 - **020 宿主媒体观察**（V-01）：seek 落点后 mpv 时间推进停滞、FLAC 换曲元数据延迟——宿主媒体流道行为，与装载修复无关，登记债候选。
 - **029 最终入口**：依赖 store 绑定车道（`use gallery_store: GalleryStore`＋`store.Init()` VM 惯用法在无 prep 的 `--source` 道的绑定；`--project` 道的面路由门）——按 §8 条款移交，本计划的两处修复已永久回归。
-- **030 组件面列表字段门**（`st_playlist is []`）：D-985-W1-05 登记项，归 1155/131 车道。
+- **030 组件面列表字段门**（`st_playlist is []`）：D-985-W1-05 登记项，归 1155/131 车道；`--project` 道另停在 `source.module-symbol: unknown function dialog_open`（116 R-23 族，VM 内建车道）。030 与本计划三切片均不同因，V-05 无定向消费证据可增。
 - **012 资源拒绝**：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB——正常资源拒绝（V-05 反控证据），其消解（缩小事件程序工作区）不在本计划三切片内。
 - **固定组 harness**：prepare 清单校验工作树状态——准备期间不得并发编辑组树源文件（本会话已实证会作废清单）；`scripts/__pycache__` 的 pyc 也在状态范围内，运行前清理/设 `PYTHONDONTWRITEBYTECODE=1`。
 
