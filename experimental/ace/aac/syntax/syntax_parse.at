@@ -119,6 +119,9 @@ fn fs_pvals_s() int { return 32 }
 fn fs_pvals_l() int { return 33 }
 fn fs_pops_s() int { return 34 }
 fn fs_pops_l() int { return 35 }
+// Slots 36..39 of the 40-slot frame are spare; 36 holds the reserved end of
+// the frame's child segment in the edge arena (PLAN-1142 T-03).
+fn fs_cend() int { return 36 }
 
 // The frame stack grows by at most one 40-slot frame per machine step.
 // Its 50,000-slot guard runs every 128 steps, before it can reach the
@@ -549,46 +552,57 @@ fn child_push(ef List<List<int>>, fr List<int>, top int, node int, field int, mc
     var cstart = fg(fr, top, fs_cstart())
     let clen = fg(fr, top, fs_clen())
     var at = cstart + clen
-    if (at < mc.get(m_efhi())) {
-        // The segment was OVERTAKEN (deeper frames or an alloc_node's
-        // physical copies now own [at, frontier)): relocate the segment to
-        // the frontier before appending, so no in-place write ever lands in
-        // a live region.
-        let nc = mc.get(m_efhi())
-        var k = 0
-        for (k < clen) {
-            let v = paged_get(ef, (cstart + k) * 2)
-            let f2 = paged_get(ef, (cstart + k) * 2 + 1)
-            let pos = nc + k
-            if (pos * 2 == paged_len(ef)) {
-                paged_push(ef, v)
-                paged_push(ef, f2)
-            } else {
-                paged_set(ef, pos * 2, v)
-                paged_set(ef, pos * 2 + 1, f2)
+    var cend = fg(fr, top, fs_cend())
+    if (at >= cend) {
+        // No room in the frame's reserved segment. A frame that still ends at
+        // the frontier grows in place; one that was OVERTAKEN (deeper frames
+        // or an alloc_node's physical copies now own [cend, frontier))
+        // relocates to the frontier first, so no in-place write ever lands
+        // in a live region.
+        //
+        // PLAN-1142 T-03: the segment reserves geometric headroom. Without a
+        // reservation a wide frame (one statement list) was relocated once
+        // per child, each time copying every earlier sibling: about n^2 / 2
+        // edges, 132 million for the 17,005-statement dense sample. The
+        // headroom is part of the arena (the frontier is its end), so no
+        // other frame is ever allocated inside it.
+        if (cend < mc.get(m_efhi())) {
+            let nc = mc.get(m_efhi())
+            var k = 0
+            for (k < clen) {
+                let v = paged_get(ef, (cstart + k) * 2)
+                let f2 = paged_get(ef, (cstart + k) * 2 + 1)
+                let pos = nc + k
+                if (pos * 2 == paged_len(ef)) {
+                    paged_push(ef, v)
+                    paged_push(ef, f2)
+                } else {
+                    paged_set(ef, pos * 2, v)
+                    paged_set(ef, pos * 2 + 1, f2)
+                }
+                k = k + 1
             }
-            k = k + 1
+            cstart = nc
+            fset(fr, top, fs_cstart(), cstart)
         }
-        cstart = nc
-        at = nc + clen
-        fset(fr, top, fs_cstart(), cstart)
+        var room = clen * 2
+        if (room < clen + 8) { room = clen + 8 }
+        cend = cstart + room
+        var fill = paged_len(ef)
+        for (fill < cend * 2) {
+            paged_push(ef, 0)
+            paged_push(ef, 0)
+            fill = fill + 2
+        }
+        mc.set(m_efhi(), cend)
+        fset(fr, top, fs_cend(), cend)
+        at = cstart + clen
     }
-    if (at * 2 == paged_len(ef)) {
-        paged_push(ef, node)
-        paged_push(ef, field)
-    } else {
-        paged_set(ef, at * 2, node)
-        paged_set(ef, at * 2 + 1, field)
-    }
+    paged_set(ef, at * 2, node)
+    paged_set(ef, at * 2 + 1, field)
     fset(fr, top, fs_clen(), clen + 1)
-    if (at + 1 > mc.get(m_efhi())) {
-        mc.set(m_efhi(), at + 1)
-    }
     return 0
 }
-
-// consume(): flush pending trivia to the top frame, count brackets, append
-// the leaf. Returns the leaf node or -1 (refusal).
 fn consume(pg List<int>, toks List<List<int>>, t List<List<int>>, ef List<List<int>>, mc List<int>, pending List<List<int>>, fr List<int>) int {
     let ti = peek(pg, toks, mc, pending)
     if (ti < 0) {
@@ -858,6 +872,7 @@ fn init_frame(fr List<int>, f int, rule int, field int, save_off int, active int
     fr.set(base + fs_alt(), 0)
     fr.set(base + fs_step(), 0)
     fr.set(base + fs_cstart(), ef_len2)
+    fr.set(base + fs_cend(), ef_len2)
     fr.set(base + fs_clen(), 0)
     fr.set(base + fs_save(), save_off)
     fr.set(base + fs_fsave(), save_off)
