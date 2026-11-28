@@ -3407,23 +3407,66 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             unreachable!("checked by the guard above")
         };
         let owned = ty.kind == TypeRef::Builtin(TypeWord::StrOwned);
-        let arm = |mut arm: Expr| {
+        // An arm that is itself conditional (an `else if` spelled as a nested
+        // `if`) returns through its own branches: the expression form of `if`
+        // is not lowered, so every arm ends in a plain `return`.
+        let owned_wrap = |mut value: Expr| {
             if owned {
-                let span = arm.span;
-                arm = Expr {
+                let span = value.span;
+                value = Expr {
                     span,
                     kind: ExprKind::Method {
-                        recv: Box::new(arm),
+                        recv: Box::new(value),
                         name: Ident { name: "clone".into(), span },
                         args: Vec::new(),
                     },
                 };
             }
+            value
+        };
+        fn wrap_returns(stmts: Vec<Stmt>, owned_wrap: &dyn Fn(Expr) -> Expr) -> Vec<Stmt> {
+            let mut out = Vec::with_capacity(stmts.len());
+            for mut stmt in stmts {
+                let blank = |value: &Expr| Expr {
+                    span: value.span,
+                    kind: ExprKind::IntLit(0),
+                };
+                match &mut stmt {
+                    Stmt::Return { value, .. } => {
+                        let taken = std::mem::replace(value, blank(value));
+                        *value = owned_wrap(taken);
+                    }
+                    Stmt::If { then, els, .. } => {
+                        let inner = std::mem::take(&mut then.stmts);
+                        then.stmts = wrap_returns(inner, owned_wrap);
+                        if let Some(els) = els {
+                            let inner = std::mem::take(&mut els.stmts);
+                            els.stmts = wrap_returns(inner, owned_wrap);
+                        }
+                    }
+                    _ => {}
+                }
+                out.push(stmt);
+            }
+            out
+        }
+        let arm = |mut arm: Expr| -> Vec<Stmt> {
             let span = arm.span;
-            Stmt::Return { value: arm, span }
+            let kind = std::mem::replace(&mut arm.kind, ExprKind::IntLit(0));
+            let stmts = match kind {
+                ExprKind::If { els: Some(_), .. } => {
+                    let mut block = computed_return(Expr { kind, span });
+                    std::mem::take(&mut block.stmts)
+                }
+                kind => {
+                    arm.kind = kind;
+                    vec![Stmt::Return { value: arm, span }]
+                }
+            };
+            wrap_returns(stmts, &owned_wrap)
         };
         let mut otherwise = Block {
-            stmts: vec![arm(*els)],
+            stmts: arm(*els),
             span,
         };
         for (chain_cond, chain_value) in else_chain.into_iter().rev() {
@@ -3431,7 +3474,10 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             otherwise = Block {
                 stmts: vec![Stmt::If {
                     cond: chain_cond,
-                    then: Block { stmts: vec![arm(*chain_value)], span },
+                    then: Block {
+                        stmts: arm(*chain_value),
+                        span,
+                    },
                     els: Some(otherwise),
                     span,
                 }],
@@ -3444,7 +3490,7 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             stmts: vec![Stmt::If {
                 cond: *cond,
                 then: Block {
-                    stmts: vec![arm(*then)],
+                    stmts: arm(*then),
                     span,
                 },
                 els: Some(otherwise),

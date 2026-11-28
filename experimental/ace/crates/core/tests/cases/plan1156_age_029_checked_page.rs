@@ -134,3 +134,49 @@ fn p1156_bool_field_feeds_a_disabled_control_directly() {
 "#;
     compile(child).expect("a bool field is a by-value read, not an owned clone");
 }
+
+/// ⑤ A conditional property whose arm is itself conditional (029's `itemCount`:
+/// `if .win_view { if .store.page_len > 0 { … } else { -1 } } else { -1 }`):
+/// every arm is a return of its own; the expression form of `if` is not lowered.
+#[test]
+fn p1156_conditional_widget_property_with_a_conditional_arm() {
+    let root = "\nwidget App {\n    use { package: official from \"components\" }\n    msg {}\n    model {\n        var flag bool = false\n        var inner bool = false\n        var left str = \"a\"\n        var right str = \"b\"\n    }\n    view {\n        Child (\n            count: if .flag { if .inner { .left.len() } else { -1 } } else { 0 },\n            title: if .flag { if .inner { .left } else { \"none\" } } else { .right }\n        ) {}\n    }\n}\n";
+    let compiled = compile_age_package_widget_runtime(
+        &[unit("app", "main", root), unit("official", "child", CHILD)],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.to_string()],
+    )
+    .expect("a conditional arm inside a conditional property compiles");
+    // Both conditional properties produced an evaluator, and no evaluator
+    // returns the expression form of `if`: every arm is a return of its own.
+    fn returns_conditional(stmts: &[ace_core::source::ast::Stmt]) -> bool {
+        use ace_core::source::ast::{ExprKind, Stmt};
+        stmts.iter().any(|stmt| match stmt {
+            Stmt::Return { value, .. } => matches!(value.kind, ExprKind::If { .. }),
+            Stmt::If { then, els, .. } => {
+                returns_conditional(&then.stmts)
+                    || els.as_ref().is_some_and(|b| returns_conditional(&b.stmts))
+            }
+            _ => false,
+        })
+    }
+    let mut evaluators = Vec::new();
+    for unit in compiled.bound.units.values() {
+        for item in &unit.program.items {
+            if let ace_core::source::ast::Item::Fn(function) = item {
+                if function.name.name.contains("prop_value") {
+                    assert!(
+                        !returns_conditional(&function.body.stmts),
+                        "{} returns an `if` expression: {:?}",
+                        function.name.name,
+                        function.body.stmts
+                    );
+                    evaluators.push(function.name.name.clone());
+                }
+            }
+        }
+    }
+    // A static and a live evaluator for each of the two conditional properties.
+    assert_eq!(evaluators.len(), 4, "{evaluators:?}");
+}
