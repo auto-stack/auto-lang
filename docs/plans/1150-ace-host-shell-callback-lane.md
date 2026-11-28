@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1150
-status: executing
+status: execution_done
 feature_name: ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 2
-current_step: 4
+current_step: 5
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -165,7 +165,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 ## 6. 测试设计
 
-以下均为拟执行，尚未运行。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`。
+V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`；本次降级器也有改动，另加 `ace-lowering`。
 
 | 用例 | AC / 不变量 | 输入或设置 | 入口 | 可观察的预期 | 断言与证据 | 覆盖边界 |
 |---|---|---|---|---|---|---|
@@ -177,11 +177,11 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 | V-06 | AC-04，arena 拥有记录列表 | 脚本做十次 `system` 与一次 `shell_query` 后结束 | 车道执行 | 运行结束 arena 的分配与释放相抵，存活为 0，且记录列表确有分配 | arena 事件 | 被捕获的文本是脱离 arena 的自有句柄，账本不计；不测宿主侧资源 |
 | V-07 | AC-04，回调后的取消 | 假宿主在 `run` 内部把请求的取消标志置位，脚本其后还有一次 `system` 与一次 `print` | `run_shell_script`，带标志的请求 | `AceOutcome::Cancelled`；取消后的 `system` 没有到达宿主；`print` 没有输出 | 结局、console 字节数、调用序列 | 标志在回调内置位 |
 | V-08 | AC-05，console 与回调同跑 | 脚本先 `print` 再 `system` 再 `print` | 同上 | 两段打印与回调结果都在 console | console 捕获 | 单流 |
-| V-09 | AC-05，重入 | 假宿主在 `run` 里再次调用 `run_shell_script` | 同上 | 内层在入口即得 `host.reentry` 的具名拒绝；外层照常结束 | 内层报告 | 单层重入；回调在途时直接触达内建得 `host.reentry` 由车道用例与守卫保证 |
+| V-09 | AC-05，重入 | 假宿主在 `run` 里再次调用 `run_shell_script` | 同上 | 内层在入口即得 `host.reentry` 的具名拒绝；外层照常结束 | 内层报告 | 单层重入；回调在途时直接触达内建得 `host.reentry` 由 av-core 的守卫用例保证（T-05 补，见 §8） |
 | V-10 | AC-05，导出与退出 | `export("K","V")`；`exit(3)` | 同上 | 假宿主收到键值且得 0；`av.exit`，消息含 3 | 调用记录、结局 | — |
 | V-11 | AC-02，记录访问 | 假宿主对 `shell_query` 返回两条记录的 JSON | 同上 | 脚本 `rows[0].name + ":" + rows[1].name` 得 `a.txt:b.txt` | console 捕获 | 两条同形记录 |
 | V-12 | AC-02，空查询 | 假宿主返回 `[]` | 同上 | 脚本照常结束，退出 0 | 结局 | 不测缺成员 |
-| V-13 | AC-01，既有车道不受影响 | 不带 `shell.host/1` 的既有用例 | `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade` | 全部照常通过 | 固定组结果 | 既有用例 |
+| V-13 | AC-01，既有车道不受影响 | 不带 `shell.host/1` 的既有用例 | `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade` | 全部照常通过 | 固定组结果 | 既有用例。实测这四组在基线上各有既有红，通过条件按「相对基线零变化」核对，明细见 §8 的 T-05 记录 |
 | V-14 | AC-06，仓外消费者 | 仓外 consumer 仅依赖两个公开 crate，跑一条用 `system` 与 `shell_query` 的脚本 | `plan-artifacts/plan-1150/` 下的 consumer | 输出与 V-02、V-11 一致；另加一条宿主拒绝的反例 | consumer 输出 | Windows x64 |
 
 ## 7. 验收标准
@@ -213,22 +213,103 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
   - owner_stage: work。依赖 T-03。
   - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
   - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
-- [ ] T-05 跑固定组并准备消费者验证
-  - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`，降级器有改动，另加 `ace-lowering`；在证据目录建仓外 consumer 跑 V-13。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
-  - 进行中：SD-01、SD-02 已起草并提交（`74dc05c37`）。固定组须经准备阶段（`scripts/fixed-tests.py <组> --prepare-only`），冷工作树的准备与运行结果待记。
+- [x] T-05 跑固定组并准备消费者验证
+  - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`，降级器有改动，另加 `ace-lowering`；在证据目录建仓外 consumer 跑 V-14。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
+  - 2026-11-28 完成。冻结提交 `402d56d4b`，测试证据绑定 `0cd4f1dbc`（其后只有一条改规范的提交，代码树相同）。五个固定组相对基面零回归，本计划新增的 30 条用例全绿；四个组里各有基线既有的红灯，逐条形状、基线对照、V-14 的仓外消费者与逐条耗时见下文「T-05 记录」。SD-01、SD-02 已落在 `m2-host.md` 与 `m2-os-apps.md`。
+  - 本步里改了两处：绑定层的 Shell 透传分支补上能力位门（`f8978fef0`），av-core 的重入守卫补上直接用例（`0cd4f1dbc`）；详见记录。
 - [ ] T-06 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-14，核对 AC-01～05 与 SD-01、SD-02，并确认没有指令形状的改动。兑现 AC-06。
 - [ ] T-07 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号与接口说明。兑现 AC-07。
+
+### T-05 记录（2026-11-28，工作树 `plan-1150-dev` @ `402d56d4b`）
+
+**固定组**。驱动是 `scripts/fixed-tests.py`：先 `--prepare-only`，再 `--run-prepared <清单> --out …`，组为 `ace-facade ace-lowering ace-av ace-source ace-host`。清单按 HEAD 与源码内容绑定，每换一次提交都要重新准备。占用检查：每次启动前都看过进程，机器上没有别的 cargo/nextest 在跑（CPU 10%～22%，空闲内存约 14 GB）；另一个会话在跑 auto-reader 的产品门禁（playwright 与 vite），与构建无关，没有等待。
+
+| 测试模块/实际范围 | 结果与执行/排除数 | 准备/构建 | 发现 | 测试 | 清理 | 总墙钟 |
+|---|---|---|---|---|---|---|
+| `ace-lowering` | 通过：执行 9，排除 0 | 五组合计 723s，未按组拆分 | 未单独计时 | nextest 0.10s（进程 1.7s） | 驱动无单独清理阶段 | 计入驱动总计 202s |
+| `ace-facade` | 退出码 100：执行 108，通过 107，红 1（基线既有） | 同上 | 未单独计时 | nextest 2.9s（进程 36.8s） | 同上 | 同上 |
+| `ace-av` | 退出码 100：执行 1881，通过 1866，红 15（基线既有），跳过 33 | 同上 | 未单独计时 | nextest 51.7s（进程 56.6s） | 同上 | 同上 |
+| `ace-source` | 退出码 100：执行 1151，通过 1149，红 2（基线既有），跳过 1 | 同上 | 未单独计时 | nextest 9.5s（进程 12.1s） | 同上 | 同上 |
+| `ace-host` | 退出码 100：执行 145，通过 134，红 11（基线既有），跳过 41 | 同上 | 未单独计时 | nextest 47.9s（进程 50.0s） | 同上 | 同上 |
+
+进程墙钟与 nextest 墙钟之差是解包归档，没有单独计时。跳过的用例是各组原有的 ignore 条件，本计划没有改动。清单 `7705b722b0f751fd`；收据 `plan-artifacts/plan-1150/t05-groups-0cd4f1dbc/results.json`，sha256 前 16 位 `dd2fd8da32e0369d`。
+
+**基线对照**。把工作树内容（索引与文件）临时还原到基面 `65e3fbd90`，用同一个驱动跑四个红组，跑完还原 HEAD 并确认干净。清单 `6aa1a0b97f6821c1`，准备 753s，运行 209s；基线上 `ace-facade` 100 条、`ace-av` 1863 条、`ace-source` 1147 条、`ace-host` 145 条。逐条原子比对：**HEAD 红而基线绿的为 0 条**，上表的红灯在基线上逐条同样红；只在 HEAD 出现的原子就是本计划新增的用例，全绿。收据 `t05-groups-base/results.json`，sha256 前 16 位 `f1b63ccc75fb7a60`。
+
+同一批代码上此前跑过一轮（`74dc05c37`，清单 `3bffcaff4eef1801`，运行 206s，收据 `t05-groups/results.json`，sha256 前 16 位 `436c4247a0a3c335`）：红灯 31 条。比最终轮多出的 2 条是 `ace-host` 的 `cte_probe_corpus_executes_green`（报 `request wall clock 13383ms exceeded the 10000ms cumulative limit`）与 `mir_native_rounds_failure_liveness_and_caps`（报 `mn rounds session exceeded the session wall`）；它们在基线上也红、在最终轮绿，是负载下的墙钟抖动。
+
+**基线既有红 29 条**，按报错形状分类，都不经过本计划改动的路径。归属留给主线的批量回归，不在本计划修：
+
+- 准备缺失 21 条。`ace-av` 的 `c_provider_1125` 8 条报 `parity1093_c closure missing (run the av-providers prepare lane)`，`py_lane_probe_1094` 7 条报 `py.descriptor.json` 不存在；`ace-host` 的 `governance::v04`～`v08` 与 `first_wave_suite_runs_green_with_d_values` 共 6 条报 `AC_AV_CASE_WORKER points at a missing file … target/release/av-worker.exe`。它们依赖别的准备车道或 release 产物，冷工作树里没有。
+- 主线上过期的基线 8 条。`ace-facade` 的 `p969_t02_console_lane_grants_and_capture` 末段仍断言 `d_helper` 入口得 `lower.entry`，而降级器自 PLAN-982 起对 console 面放行具名入口，实际得 `Success { value: I32(1), steps: 2 }`。`ace-source` 的 `packages_reject_private_access_const_assign_store_export_and_templates` 在 `use lib.x.f.g` 上期望 `source.module-path`、得 `source.module-missing`；`age_package_legacy_list_default_types_match_their_elements` 是 AGE legacy list 的默认类型。`ace-host` 的 `document_base_cli_list_and_migration_inventory_complete` 报文档行 97≠68；`av_source_inventory_denominators_replayable` 扫描的示例 `examples/ui/015-notes/src/front/app.at` 已被 `33c3f60a3` 移走；`a2r_hir_first_case_green` 报 `a2x_runtime.rs` 生成字节差，`a2r_hir_worker_credential_pin` 要求同一个 a2r-hir 用例在正确指纹下全绿，连带红；`abi_recipe_binding_exclusivity` 报 `unknown ABI leg "z"`。
+
+**V-14 仓外消费者**。`plan-artifacts/plan-1150/consumer` 只经 `auto-lang-core` 与 `auto-lang-ace-host` 两个公开 crate 的 path 依赖嵌入，依赖指向本工作树；`src/main.rs` sha256 前 16 位 `74c1be2db8397367`，`Cargo.toml` `5d71127258f427b9`。宿主是真的：`system()` 经 `cmd /C` 起进程并捕获输出，`shell_query("ls | sort .name")` 读真实目录，另有一条按命令名拒绝的规则。在 `0cd4f1dbc` 上重建（`cargo build --locked --offline`，退出 0，24s）后运行，退出 0，0.2s：
+
+```text
+p1150 pilot PASS outcome=Success { value: Unit, steps: 241 } stdout="a.txt:b.txt\nmarker\n" stderr_empty=true
+p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "shell.denied: policy: `echo marker` is not allowed here", span: Some(AceSpan { start: 96, end: 117 }) } stdout="a.txt:b.txt\n"
+```
+
+拒绝腿里 `shell_query` 照常交回记录，`system("echo marker")` 被策略拒绝，拒绝之前的打印已捕获、之后的没有（「拒绝后宿主不再被调用」由车道与桥的 V-04 用例压，消费者脚本在拒绝之后没有别的宿主调用）。日志 `t05-consumer-0cd4f1dbc.log`，sha256 前 16 位 `6ca1efbe83d3b459`。
+
+**本步里的两处更正**：
+
+1. 绑定层的透传分支没有按能力位设门。`packages/binding.rs` 里为 Shell 宿主内建加的分支是无条件的：能力位关闭时，包体里未定义的 `exit(3)`、`system("echo hi")` 不再由绑定层以 `source.module-symbol: unknown function` 拒绝，而是漏到 resolver 换一种诊断。固定组里没有用例压这条路，对照没有显出来；读调用链时发现，先写用例看到红（`bind_packages_auto` 返回 `Ok`），再给分支加上与 resolver 相同的能力位门，用例转绿（`f8978fef0`）。规范「名字归属」行随之写明各面的未解析诊断（`3df9ba9b4`）。
+2. V-09 的覆盖声明比事实宽。§6 原写「由车道用例与守卫保证」，但车道层没有任何重入用例，只有桥层的 `v09_…`。补一条 av-core 单元用例直接压 `with_host` 的守卫（`0cd4f1dbc`），§6 的表述同步订正。
+
+**流程上的返工**，都没有影响结论：`--run-prepared` 必须带 `--out`，第一次调用 0.15s 即退；对照脚本把变量命名为 `GROUPS`（bash 的特殊数组），组名被展开成组 ID；准备与运行之间提交了一个只改规范的提交（`74dc05c37`），清单因 HEAD 变化失效，重新准备 23s（零编译）；加守卫用例之前停掉过一次重跑，遗留的租约由驱动的 `_reclaim_dead_lease` 自动回收。
+
+**新增用例 30 条**，均为 debug/test 配置、增量构建，秒数取自最终轮 nextest 的单条墙钟（含用例内的准备与清理）：
+
+| 新用例 | 行为与判据 | 配置 | 实际秒数 | 结果/≤10s 门 |
+|---|---|---|---|---|
+| `ace-av::conformance plan1150_shell_host::v01_shell_names_resolve_to_host_imports_when_requested` | 带能力位时 `system` 解析为宿主 import，模块的 `host_imports` 含 `auto.shell.system.v1` | test | 0.070 | 通过 |
+| `…::v01_shell_names_stay_unresolved_without_the_capability` | 不带能力位时编译得具名源诊断 `no function named \`system\`` | test | 0.070 | 通过 |
+| `…::v01_the_scripts_own_function_wins_over_the_builtin` | 脚本自定义 `fn system` 优先：打印 `mine`，宿主调用序列为空 | test | 0.066 | 通过 |
+| `…::v01_a_wrong_argument_type_is_a_named_diagnostic` | `system(42)` 无重载：诊断含 `has no overload` | test | 0.069 | 通过 |
+| `…::v02_system_returns_stdout_without_the_trailing_newline` | `system` 的返回去掉末尾换行：console 得 `echo marker-out\n`，宿主收到 `echo marker` | test | 0.062 | 通过 |
+| `…::v03_multi_byte_text_round_trips` | 中文与 emoji 逐字节往返：`中文😀-out\n7\n` | test | 0.127 | 通过 |
+| `…::v04_a_host_denial_ends_the_run_with_the_hosts_text` | 宿主拒绝成为 `Error { message: "policy: blocked", span }`；之前的打印在、之后的没有；宿主只被调一次 | test | 0.134 | 通过 |
+| `…::v05_over_the_text_budget_is_a_resource_denial` | 宿主返回 1 MiB 加 1 字节：`Resource`，console 为空 | test | 0.126 | 通过 |
+| `…::v06_the_record_list_is_owned_by_the_guest_arena` | 十次 `system` 加一次 `shell_query` 后 arena 分配与释放逐条相抵、存活 0，且确有分配 | test | 0.119 | 通过 |
+| `…::v07_a_cancel_raised_inside_the_callback_stops_the_next_dispatch` | 回调内置位取消：结局 `Cancelled`，第二个内建没有到达宿主，其后的打印无输出 | test | 0.098 | 通过 |
+| `…::v08_console_and_callbacks_share_one_run` | 打印与回调同一次运行按源码顺序：`a\necho marker-out\nb\n` | test | 0.085 | 通过 |
+| `…::v10_export_reaches_the_host_and_status_reads_back` | `export("K","V")` 到达宿主并返回 0；`system_status()` 读回上次的 3 | test | 0.079 | 通过 |
+| `…::v10_exit_ends_the_evaluation_with_the_code` | `exit(3)`：结局 `Exit { code: 3 }`，其后的打印无输出 | test | 0.083 | 通过 |
+| `…::v11_records_from_shell_query_read_by_index_and_field` | 试点脚本原文：`rows[0].name` 等可读，输出 `a.txt:b.txt\necho marker-out\n`，调用序列两条，arena 闭合 | test | 0.079 | 通过 |
+| `…::v12_an_empty_query_is_an_empty_list` | 宿主交回 `[]`：脚本照常结束并打印 `ok` | test | 0.088 | 通过 |
+| `…::shell_run_returns_the_status` | `shell_run` 报出宿主自己打印那次运行的退出码 3 | test | 0.079 | 通过 |
+| `…::without_an_attached_host_the_builtin_fails_closed` | 没有挂载宿主：具名 `Error`（含 `no host attached`），console 为空 | test | 0.087 | 通过 |
+| `ace-av-core` 单元 `shell_host::tests::a_shell_host_call_from_inside_a_host_callback_is_refused_by_name` | 回调在途时再次触达宿主：内层得 `host.reentry` 且宿主没有被再次调用，外层不受影响，标志在结束后清零 | test | 0.028 | 通过 |
+| `auto-lang-ace-host::p1150_shell_bridge v08_console_and_callbacks_share_one_run` | 经公开桥：打印与回调同一次运行；`engine` 为 `av` | test | 0.084 | 通过 |
+| `…::v11_the_pilot_script_runs_through_the_public_entry` | 经公开桥跑试点脚本原文：输出与调用序列同车道用例 | test | 0.077 | 通过 |
+| `…::v04_a_host_denial_is_the_runs_diagnostic` | 经公开桥：宿主拒绝是 `run/av.error`，消息 `shell.denied: policy: blocked`；宿主只被调一次 | test | 0.068 | 通过 |
+| `…::v07_the_requests_cancel_flag_ends_the_run` | 请求自带的取消标志在回调内置位：`Cancelled`，第二个内建没有到达宿主 | test | 0.179 | 通过 |
+| `…::v09_a_nested_run_from_a_host_callback_is_refused_by_name` | 宿主回调里再起一次运行：内层报告含 `host.reentry`，外层照常结束 | test | 0.171 | 通过 |
+| `…::v10_export_reaches_the_host_and_exit_carries_the_code` | `export` 到达宿主；`exit(3)` 是 `HostFailure { code: "av.exit" }`，消息含 3 | test | 0.062 | 通过 |
+| `…::unsupported_request_inputs_are_refused_by_name` | argv、stdin 文本、非默认入口、额外能力位各得具名拒绝；不带 console 授权打印得 `ace.console/required`；宿主零调用 | test | 0.145 | 通过 |
+| `…::a_source_error_is_reported_before_anything_runs` | 源错误以自己的阶段报告（消息含未知函数名），宿主零调用 | test | 0.154 | 通过 |
+| `ace-core` 单元 `source::shell_ops::tests::catalog_lists_six_fixed_symbols` | 目录恰有六个内建，符号与能力位固定 | test | 0.017 | 通过 |
+| `…::bare_names_are_exactly_the_catalog` | 裸名判定与目录一一对应 | test | 0.025 | 通过 |
+| `…::overload_selection_admits_both_text_values` | 两种文本值类型都选得到重载 | test | 0.017 | 通过 |
+| `ace-core` 单元 `source::packages::binding::tests::shell_host_bare_calls_in_a_package_body_follow_the_capability` | 包面：能力位关闭时未定义的 `exit`、`system` 仍是绑定层的 `source.module-symbol`；打开时透传给 resolver（绑定成功） | test | 0.083 | 通过 |
+
+最长 0.179s。日常用例不调 rustc：这些用例只走进程内的编译器前端、降级器与执行器，或调用已构建好的库。
+
+**V 与 AC 的证据对应**：V-01 → 四条 `v01_*` 加绑定层用例；V-02 → `v02_*` 与桥的 `v11_*`；V-03 → `v03_*`；V-04 → 车道与桥的 `v04_*`；V-05 → `v05_*`；V-06 → `v06_*`；V-07 → 车道与桥的 `v07_*`；V-08 → 两处 `v08_*`；V-09 → 桥的 `v09_*` 与 av-core 守卫用例；V-10 → 车道两条 `v10_*` 与桥的 `v10_*`；V-11、V-12 → 车道 `v11_*`、`v12_*`；V-13 → 上面的固定组与基线对照；V-14 → 仓外消费者。AC-01 由 V-01、V-13 兑现，AC-02 由 V-02、V-03、V-11、V-12，AC-03 由 V-04、V-05，AC-04 由 V-06、V-07，AC-05 由 V-08～V-10。
 
 ## 9. 复审记录
 
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 1 | outcome: pass | next: work/T-01`。依据 [Design 62](../design/62-ace-host-callback-lane.md) r1 与 auto-shell PLAN-084 的缺口表起草：平台操作族加纯 Auto 包装，动态记录与会话文本留作后续阶段。
 - 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 1 | outcome: needs_replan | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 65e3fbd90（零改动） | task_ids: T-01 完成 | evidence: §4 的 T-01 记录 | next: new`。T-01 推翻了第 1 版的三处前提：`fail` 在 sys 车道不存在；sys 包装带出传递的能力位要求；动态记录的访问写法在前端已支持。工作树零改动。
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 2 | outcome: pass | next: work/T-02`。机制改为返回真实值的宿主内建目录，仿 `widget.host/1`；动态记录随 `shell_query` 一并交付。目标、对 auto-shell PLAN-084 的承接与「不改指令形状」的约束不变，属于同一目标下的设计修订，沿原授权继续。§4 留下一个未决项，由 T-03 的首个动作回答。
+- 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 2 | outcome: execution_done | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 402d56d4b（测试证据绑定 0cd4f1dbc，其后一条提交只改规范） | task_ids: T-01～T-05 完成 | evidence: §8 的 T-05 记录 | next: review`。固定组五组相对基面零回归，新增 30 条用例全绿；四个组各有基线既有的红灯（准备缺失 21、主线上过期的基线 8），逐条形状在记录里，不在本计划修。
 
 ## 10. 待澄清事项
 
 - 文本上限沿 `json.value/1` 的 1 MiB。auto-shell 的真实脚本若需要更大的 `system()` 输出，要提高上限或改成分块；实施按 1 MiB 进行，由用户确认是否调整。
 - 普通 Auto 的纯源码入口是否支持 Dyn 的成员读与下标（§4）。**已由 T-03 实测回答：支持**，`rows[0].name` 可用，无需前端改动。
 - 会话里的文本状态、会话内回调与执行中取消属 Design 62 的阶段 2，本计划不涉及；auto-shell PLAN-084 的 T-03 等它。
+- `ace-facade`、`ace-av`、`ace-source`、`ace-host` 四个固定组在基面 `65e3fbd90` 上合计有 29 条既有红（T-05 记录逐条列了形状）：21 条是冷工作树里的准备缺失，8 条是主线上过期的断言或清单。本计划没有让任何一条由绿变红，也没有修它们；它们需要在主线批量回归时归属到具体的计划。
