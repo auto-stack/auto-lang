@@ -1,0 +1,15 @@
+widget App {
+    use { package: official from "components" }
+    msg {}
+    model {
+        var flag bool = false
+        var left str = "a"
+        var right str = "b"
+    }
+    view {
+        Child (
+            count: if .flag { .left.len() } else { -1 },
+            title: if .flag { .left } else { .right }
+        ) {}
+    }
+}

@@ -288,3 +288,5 @@ mod plan1134_age_await;
 mod plan1135_viewport_binding;
 #[path = "cases/plan1135_context_rule.rs"]
 mod plan1135_context_rule;
+#[path = "cases/plan1156_age_029_checked_page.rs"]
+mod plan1156_age_029_checked_page;

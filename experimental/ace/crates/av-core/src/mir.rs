@@ -1171,18 +1171,28 @@ pub struct MirModule {
 }
 
 impl MirModule {
-    /// PLAN-105 W110（D-105-预算裁定 a）：验证分析预算**按面分档**——AGE
-    /// 组件面（携带 `ac.age.elem-view.v1`）的 ownership root 矩阵随视图/
-    /// 占位槽数二次增长，真实组件 handler（012 Tick 形）在 16MB 基线档过紧；
-    /// 该面走 64MB 档（~2x 头寸）。其余 profile 保持冻结基线
+    /// 验证分析预算**按面分档**。
+    ///
+    /// PLAN-105 W110（D-105-预算裁定 a）：AGE 组件面（携带
+    /// `ac.age.elem-view.v1`）的 ownership root 矩阵随视图/占位槽数二次增长，
+    /// 真实组件 handler（012 Tick 形）在 16MB 基线档过紧；该面走
+    /// [`crate::contract::MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT`]。PLAN-117
+    /// （round-38）按 029 真语料的最大 handler（GalQuery + 内联 GalApply）
+    /// 上调该档。其余 profile 保持冻结基线
     /// [`crate::contract::MAX_VERIFY_ANALYSIS_BYTES`]；二次 blowup 门在两档
     /// 均有效（阈值仍先于分配检查）。
+    ///
+    /// PLAN-1156（D-1135-11）：AGE **包面**的动态线（携带
+    /// `av.shared-collection-args/1`，仅 `lower_checked_age_package` 挂载）
+    /// 内联的是同一批 handler，但带 `av.language-values/1` 时有意不挂元素
+    /// 视图标记（两套能力集互斥），此前因此落回 16MB 基线档——同一 029
+    /// handler 的估计 ~33.7MB 在组件面档内、在基线档外。该线同样走 AGE 档。
     pub fn verify_analysis_budget(&self) -> usize {
-        if self
-            .capabilities
-            .iter()
-            .any(|c| c == crate::contract::AGE_ELEM_VIEW_CAPABILITY)
-        {
+        let age_face = self.capabilities.iter().any(|c| {
+            c == crate::contract::AGE_ELEM_VIEW_CAPABILITY
+                || c == crate::contract::SHARED_COLLECTION_ARGS_CAPABILITY
+        });
+        if age_face {
             crate::contract::MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT
         } else {
             crate::contract::MAX_VERIFY_ANALYSIS_BYTES
@@ -1710,4 +1720,45 @@ pub struct MirHostImport {
     pub sig: TypeIdx,
     pub capability: String,
     pub max_call_bytes: u32,
+}
+
+#[cfg(test)]
+mod verify_budget_tier_tests {
+    use super::{MirModule, OwnerScope};
+    use crate::contract::{
+        AGE_ELEM_VIEW_CAPABILITY, MAX_VERIFY_ANALYSIS_BYTES,
+        MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT, SHARED_COLLECTION_ARGS_CAPABILITY,
+    };
+
+    fn module(caps: &[&str]) -> MirModule {
+        let mut module = MirModule::new_dynamic(OwnerScope {
+            schema: "test".into(),
+            module: "p1156".into(),
+        });
+        module.capabilities = caps.iter().map(|c| c.to_string()).collect();
+        module
+    }
+
+    /// The baseline tier stays frozen for every other profile.
+    #[test]
+    fn baseline_tier_is_the_frozen_16_mib() {
+        assert_eq!(module(&[]).verify_analysis_budget(), MAX_VERIFY_ANALYSIS_BYTES);
+        assert_eq!(module(&["av.aggregates/1"]).verify_analysis_budget(), MAX_VERIFY_ANALYSIS_BYTES);
+    }
+
+    /// PLAN-1156 (D-1135-11): the AGE package dynamic line carries
+    /// `av.shared-collection-args/1` instead of the element-view marker and
+    /// inlines the same handlers, so it takes the AGE tier.
+    #[test]
+    fn age_faces_take_the_age_tier() {
+        assert_eq!(
+            module(&[AGE_ELEM_VIEW_CAPABILITY]).verify_analysis_budget(),
+            MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT
+        );
+        assert_eq!(
+            module(&["av.language-values/1", SHARED_COLLECTION_ARGS_CAPABILITY])
+                .verify_analysis_budget(),
+            MAX_VERIFY_ANALYSIS_BYTES_AGE_COMPONENT
+        );
+    }
 }

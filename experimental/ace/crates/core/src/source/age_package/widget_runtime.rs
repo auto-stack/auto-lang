@@ -241,8 +241,9 @@ fn add_runtime_properties(
                 .iter()
                 .find_map(|item| match item {
                     ComponentViewItem::Entry(entry) if entry.key == *name => match &entry.value {
-                        ComponentEntryValue::Expr(value) => Some(value),
-                        _ => None,
+                        ComponentEntryValue::Expr(value) => Some(value.clone()),
+                        // PLAN-1156: a conditional property evaluates its arms live too.
+                        other => super::conditional_entry_expr(other),
                     },
                     _ => None,
                 })
@@ -250,10 +251,10 @@ fn add_runtime_properties(
             let symbol = format!("{}_runtime", evaluators[0]);
             let binding = FieldBinding::runtime_at(index, node, &model.name);
             let scope = ViewScope::with_binding(&symbol, node, binding, &[])?;
-            let value = if is_model_record_list(&ty, expression) {
-                expression.clone()
+            let value = if is_model_record_list(&ty, &expression) {
+                expression
             } else {
-                scope.rename(expression)?
+                scope.rename(&expression)?
             };
             let mut function = widget_prop_evaluator(symbol.clone(), value, &ty, false);
             function.params = widget_input_params(node);

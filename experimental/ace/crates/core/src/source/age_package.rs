@@ -3201,17 +3201,20 @@ impl WidgetArgumentSite<'_> {
             {
                 continue;
             }
+            // PLAN-1156 (029): `records: if .win_view { .store.records } else { .gal_records }`.
+            // A conditional property keeps its branch structure; the evaluator
+            // returns from each arm through the checked statement path.
+            let conditional = arg.and_then(|entry| conditional_entry_expr(&entry.value));
             let provided = match arg {
-                Some(entry) => {
-                    let ComponentEntryValue::Expr(value) = &entry.value else {
-                        return Err(error(
-                            "source.age.widget-prop-value",
-                            format!("widget property `{}` requires a value expression", param.name),
-                            entry.span,
-                        ));
-                    };
-                    Some(value)
-                }
+                Some(entry) => match (&entry.value, conditional.as_ref()) {
+                    (_, Some(value)) => Some(value),
+                    (ComponentEntryValue::Expr(value), None) => Some(value),
+                    _ => return Err(error(
+                        "source.age.widget-prop-value",
+                        format!("widget property `{}` requires a value expression", param.name),
+                        entry.span,
+                    )),
+                },
                 None if param.default.is_some() => None,
                 None => return Err(error(
                     "source.age.widget-prop-required",
@@ -3320,6 +3323,15 @@ impl WidgetArgumentSite<'_> {
                     runtime_evaluator: None,
                 });
             } else {
+                // The loop form turns the evaluator's tail into a loop-scoped
+                // expression; a conditional evaluator has no single tail value.
+                if matches!(expr.kind, ExprKind::If { .. }) {
+                    return Err(error(
+                        "source.age.widget-prop-value",
+                        format!("widget property `{}` cannot take a conditional value inside a `for` loop", param.name),
+                        expr.span,
+                    ));
+                }
                 let (mut function, scope) = make_value(base.clone(), 0)?;
                 let span = expr.span;
                 let Some(Stmt::Return { value, .. }) = function.body.stmts.pop() else {
@@ -3339,6 +3351,30 @@ impl WidgetArgumentSite<'_> {
         }
         Ok(props)
     }
+}
+
+/// PLAN-1156 (029): a conditional view value (`if <cond> { <then> } else { <else> }`,
+/// with any `else if` chain) as the expression form the property evaluators take.
+/// Every arm carries an `else`, so the value is total.
+pub(crate) fn conditional_entry_expr(
+    value: &super::age_component::ComponentEntryValue,
+) -> Option<Expr> {
+    let super::age_component::ComponentEntryValue::If { cond, then_value, else_chain, else_value } =
+        value
+    else {
+        return None;
+    };
+    let span = cond.span.join(else_value.span);
+    Some(Expr {
+        span,
+        kind: ExprKind::If {
+            cond: Box::new(cond.clone()),
+            then: Box::new(then_value.clone()),
+            else_chain: else_chain.iter().map(|(c, v)| (c.clone(), Box::new(v.clone()))).collect(),
+            els: Some(Box::new(else_value.clone())),
+            span,
+        },
+    })
 }
 
 fn widget_prop_signature(name: String, ty: TypeAnn) -> Item {
@@ -3362,6 +3398,65 @@ fn widget_prop_signature(name: String, ty: TypeAnn) -> Item {
 
 fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: bool) -> FnItem {
     let span = value.span;
+    // A conditional value returns from every arm: the statement-branch path
+    // keeps each arm in return inference (the expression form is not lowered).
+    if let ExprKind::If { els: Some(_), .. } = value.kind {
+        let ExprKind::If { cond, then, else_chain, els: Some(els), .. } =
+            std::mem::replace(&mut value.kind, ExprKind::IntLit(0))
+        else {
+            unreachable!("checked by the guard above")
+        };
+        let owned = ty.kind == TypeRef::Builtin(TypeWord::StrOwned);
+        let arm = |mut arm: Expr| {
+            if owned {
+                let span = arm.span;
+                arm = Expr {
+                    span,
+                    kind: ExprKind::Method {
+                        recv: Box::new(arm),
+                        name: Ident { name: "clone".into(), span },
+                        args: Vec::new(),
+                    },
+                };
+            }
+            let span = arm.span;
+            Stmt::Return { value: arm, span }
+        };
+        let mut otherwise = Block {
+            stmts: vec![arm(*els)],
+            span,
+        };
+        for (chain_cond, chain_value) in else_chain.into_iter().rev() {
+            let span = chain_cond.span.join(otherwise.span);
+            otherwise = Block {
+                stmts: vec![Stmt::If {
+                    cond: chain_cond,
+                    then: Block { stmts: vec![arm(*chain_value)], span },
+                    els: Some(otherwise),
+                    span,
+                }],
+                span,
+            };
+        }
+        let Item::Fn(mut function) = computed_fn(name, Expr { kind: ExprKind::IntLit(0), span })
+        else { unreachable!() };
+        function.body = Block {
+            stmts: vec![Stmt::If {
+                cond: *cond,
+                then: Block {
+                    stmts: vec![arm(*then)],
+                    span,
+                },
+                els: Some(otherwise),
+                span,
+            }],
+            span,
+        };
+        if default {
+            function.ret = TypeAnn { kind: ty.kind.clone(), span };
+        }
+        return function;
+    }
     if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
         value = Expr {
             span,
@@ -3455,12 +3550,14 @@ fn finish_widget_properties(
                 };
                 bound.references.entry(function.name.name.clone()).or_default().insert(signature);
             }
-        } else {
-            let Some(Stmt::Let { ann: binding, .. }) = function.body.stmts.first_mut() else {
-                unreachable!("widget value getter has a binding");
-            };
+        } else if let Some(Stmt::Let { ann: binding, .. }) = function.body.stmts.first_mut() {
             *binding = Some(ann.clone());
             function.ret = ann;
+        } else if matches!(function.body.stmts.as_slice(), [Stmt::If { .. }]) {
+            // A conditional getter types its return only: every arm returns.
+            function.ret = ann;
+        } else {
+            unreachable!("widget value getter has a binding");
         }
     }
     Ok(())
