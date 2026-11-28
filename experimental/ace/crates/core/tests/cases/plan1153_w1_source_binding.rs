@@ -277,3 +277,32 @@ fn p1153_inert_labels_and_nested_view_data_reads_compile() {
 "#;
     or_report(compile_main(&[unit("app", "app", app)]));
 }
+
+/// ⑦handler 读一个 computed，而该 computed 自己读 view-data：内联进 handler 的
+/// computed 表达式此前带着未绑定的 `self`。
+#[test]
+fn p1153_handler_reading_a_view_data_computed_binds() {
+    let app = r#"use util: pick
+
+widget App {
+    model {
+        var rows List = [ { id: "a" }, { id: "b" } ]
+        var kw str = ""
+    }
+    computed { active => pick(.rows, .kw) }
+    view { col { spacer {} } }
+    msg { Init, Reorder }
+    on {
+        .Init -> {}
+        .Reorder -> {
+            var n int = .active.len()
+        }
+    }
+}
+"#;
+    let util = "pub fn pick(a List, kw str) List {\n    return a\n}\n";
+    or_report(compile_main(&[
+        unit("app", "app", app),
+        unit("app", "util", util),
+    ]));
+}

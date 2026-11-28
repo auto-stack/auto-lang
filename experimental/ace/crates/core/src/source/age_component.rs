@@ -1753,7 +1753,16 @@ fn computed_expressions(members: &[ComponentMemberRow]) -> Vec<(String, Expr)> {
 pub(super) fn inline_package_handler_computed_members(
     node: &mut ComponentNode,
 ) -> Result<(), Vec<Diagnostic>> {
-    let computed = computed_expressions(&node.members);
+    // PLAN-1153（026）：内联进 handler 的 computed 表达式若自己读 view-data
+    // （`filter_tree(.dbNodesFull, .treeFilter)`），view-data 不进 model 字段表，
+    // 会把未绑定的 `self` 带进 handler。这里先按原字面量内联这些读。
+    let computed: Vec<(String, Expr)> = computed_expressions(&node.members)
+        .into_iter()
+        .map(|(name, value)| {
+            let inlined = super::age_package::inline_view_data_reads(node, &value);
+            (name, inlined.unwrap_or(value))
+        })
+        .collect();
     if !computed.is_empty() {
         for handler in &mut node.handlers {
             inline_computed_stmts(&mut handler.stmts, &computed)?;
