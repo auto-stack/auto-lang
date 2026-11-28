@@ -418,3 +418,67 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
         _ => Err(HostError::Io(format!("shell.host: unknown symbol `{symbol}`"))),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host that reaches for the shell again from inside its own callback,
+    /// which is what a run started by a host that bypasses the public bridge
+    /// would do. It counts its runs and keeps the nested call's result.
+    struct ReenteringHost {
+        runs: std::cell::Cell<u32>,
+        nested: std::cell::RefCell<Option<Result<Result<(), HostError>, HostError>>>,
+    }
+
+    impl ShellHostProvider for ReenteringHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            self.runs.set(self.runs.get() + 1);
+            let nested = with_host(SYSTEM, |host| host.run("echo inner").map(|_| ()));
+            *self.nested.borrow_mut() = Some(nested);
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+    }
+
+    /// The lane-level reentry guard holds without the public bridge: a shell
+    /// host call that starts while another is in flight on this thread is
+    /// refused by name before the host is reached again, the outer call is
+    /// unaffected, and the in-flight flag is cleared when it ends.
+    #[test]
+    fn a_shell_host_call_from_inside_a_host_callback_is_refused_by_name() {
+        let mut host = ReenteringHost {
+            runs: std::cell::Cell::new(0),
+            nested: std::cell::RefCell::new(None),
+        };
+        let scope = attach_borrowed(&mut host);
+        assert!(!inside_host_call(), "idle before the first call");
+
+        let outer = dispatch(SYSTEM, &[owned_str("echo outer".into())]);
+
+        assert!(
+            matches!(outer, Ok(ShellOutcome::Value(Value::Str(_)))),
+            "the outer call is unaffected"
+        );
+        assert!(!inside_host_call(), "cleared after the outer call");
+        drop(scope);
+        assert_eq!(host.runs.get(), 1, "the host ran exactly once");
+        assert_eq!(
+            *host.nested.borrow(),
+            Some(Err(HostError::Io(format!(
+                "host.reentry: reentrant shell host call for `{SYSTEM}`"
+            ))))
+        );
+    }
+}
