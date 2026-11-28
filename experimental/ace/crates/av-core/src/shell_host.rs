@@ -683,6 +683,12 @@ mod tests {
             with_borrowed_host(&mut host, || dispatch(QUERY, &[text("big")])).unwrap_err();
         assert_eq!(refused, HostError::Resource);
 
+        // The JSON text itself is under the same 1 MiB budget.
+        host.records = "x".repeat(MAX_TEXT_BYTES + 1);
+        let refused =
+            with_borrowed_host(&mut host, || dispatch(QUERY, &[text("wide")])).unwrap_err();
+        assert_eq!(refused, HostError::Resource);
+
         host.records = String::new();
         let blank = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("blank")])).unwrap();
         assert!(matches!(blank, ShellOutcome::Value(Value::Dyn(_))));
@@ -703,6 +709,45 @@ mod tests {
                     message.starts_with(&format!("{QUERY}: records are not valid JSON: ")),
                     "{message}"
                 );
+            }
+            other => panic!("expected a named failure, got {other:?}"),
+        }
+    }
+
+    /// A host whose callback panics.
+    struct PanickingHost;
+
+    impl ShellHostProvider for PanickingHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            panic!("host callback panicked")
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+    }
+
+    /// A callback that panics leaves nothing behind: when the closure
+    /// unwinds, the in-flight flag and the attachment are both gone, and the
+    /// thread's next dispatch fails closed by name.
+    #[test]
+    fn a_panicking_callback_leaves_no_flag_or_attachment_behind() {
+        let mut host = PanickingHost;
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            with_borrowed_host(&mut host, || {
+                let _ = dispatch(SYSTEM, &[text("boom")]);
+            })
+        }));
+        assert!(unwound.is_err(), "the panic propagates to the caller");
+        assert!(!inside_host_call(), "the in-flight flag is reset");
+        assert!(!attached(), "the attachment ended with the call");
+        match dispatch(SYSTEM, &[text("later")]) {
+            Err(HostError::Io(message)) => {
+                assert!(message.contains("no host attached"), "{message}")
             }
             other => panic!("expected a named failure, got {other:?}"),
         }

@@ -50,6 +50,7 @@ impl ShellHostProvider for FakeHost {
             "ls | sort .name" => (ROWS.to_vec(), Vec::new()),
             "empty" => (b"[]".to_vec(), Vec::new()),
             "noisy" => (b"out\n".to_vec(), b"err\n".to_vec()),
+            "flood" => (vec![b'o'; 600 * 1024], vec![b'e'; 600 * 1024]),
             "huge" => (
                 format!("[{}]", vec!["0"; 70_000].join(",")).into_bytes(),
                 Vec::new(),
@@ -509,4 +510,39 @@ print(m)"#,
         other => panic!("expected a named Error, got {other:?}"),
     }
     assert!(capture.stdout.is_empty());
+}
+
+/// `shell_run` output past the console run budget is the same resource
+/// denial as a print that overflows it. The step budget is raised here so
+/// that the byte budget, not the fuel, is what gives.
+#[test]
+fn shell_run_output_over_the_console_run_budget_is_a_resource_denial() {
+    let loaded = compile(r#"let rc = shell_run("flood")"#, true).expect("compile");
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let shared: Arc<Mutex<dyn ShellHostProvider>> = Arc::new(Mutex::new(FakeHost {
+        calls: calls.clone(),
+        deny: false,
+        oversized: false,
+        cancel: None,
+        status: 0,
+    }));
+    let limits = ExecLimits {
+        max_steps: 10_000_000,
+        ..ExecLimits::default()
+    };
+    let mut capture = ConsoleCapture::default();
+    let (outcome, _) = ace_av_core::shell_host::with_host(Some(shared), || {
+        execute_sched(&loaded, &limits, &CancelFlag::new(false), &mut capture)
+    });
+    assert!(
+        matches!(
+            outcome,
+            ExecOutcome::Resource {
+                kind: ace_av_core::contract::ResourceKind::ConsoleOutput,
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(calls.lock().unwrap().as_slice(), ["flood"]);
 }
