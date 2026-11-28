@@ -1,15 +1,22 @@
 //! PLAN-1151：两处包面修复的回归。
 //!
-//! 判据（可区分错误实现）：
+//! 判据（在 master 上回退对应修复时变红的用例）：
 //! ① 包面 handler 里的 `math.cos`/`math.sin` 由绑定器层的 `std::age_math` 嫁接解析
 //!    （PLAN-116 的既有行为）；PLAN-131 T-21 的 `__age_math_<f>` 改名只属于组件面
 //!    事件车道，漏到包面时这里报 `unknown function __age_math_cos`；
-//! ② 包面对未登记的 `math.*` 名字仍是具名拒绝，且不被改名；
-//! ③ 没有默认值的 `List` 值参数与空默认 `= []` 同为裸 `List`（元素 `Dyn`）：
-//!    handler 可以遍历它、取长度，不再留下 `self`。用例的形状取自画廊
-//!    `components/area_chart.at` 的 `.Init`（`for f in .fields { for d in .data { … } }`），
-//!    根节点只导入、不实例化图表：根节点挂了调用点时，未修复的代码也能通过；
-//! ④ 带默认值的 `List` 值参数的元素类型不变（`["a"]` → `List<str>`）。
+//! ② 没有默认值的 `List` 值参数与空默认 `= []` 同为裸 `List`（元素 `Dyn`）。修复前
+//!    它没有类型，两个位置各有一种表现，各有一条用例：
+//!    - 调用点传字面量数组（`AreaChart (data: [1, 2])`）被 `source.age.widget-prop-type`
+//!      具名拒绝（"requires a scalar or explicit List<T> type"）；
+//!    - 没有调用点（画廊外壳只导入图表组件，实例化在页面里）或调用点传裸 `List`
+//!      模型字段时未被拒，但参数不生成输入形参，handler 里的 `.data` 读留下 `self`
+//!      （`no local named self`）。用例形状取自画廊 `components/area_chart.at` 的
+//!      `.Init`（`for f in .fields { for d in .data { … } }`）。
+//!
+//! 守卫用例（在 master 上同样通过，只防行为被改坏）：
+//! - 包面对未登记的 `math.*` 名字仍是具名拒绝，且不被改名；
+//! - 空默认 `= []`、带标量默认（`["a"]` → `List<str>`）的 `List` 值参数行为不变；
+//! - 调用点上，没有默认值与 `= []` 的可编译性一致。
 //!
 //! 只做包面编译（共享 verify）；执行面由既有 `plan131_math_round`、`plan1149_*` 覆盖。
 
@@ -66,6 +73,7 @@ fn plan1151_the_package_face_still_resolves_math_cos_and_sin_through_the_binder_
     assert!(ok.is_ok(), "package-face math.cos/sin must compile: {ok:?}");
 }
 
+// 守卫：master 上同样通过；防的是改名重新漏到包面、或具名拒绝被去掉。
 #[test]
 fn plan1151_an_unregistered_math_name_stays_a_named_refusal_on_the_package_face() {
     let err = compile_app("            .c = math.bogus(1.0)").expect_err("math.bogus must not resolve");
@@ -74,8 +82,8 @@ fn plan1151_an_unregistered_math_name_stays_a_named_refusal_on_the_package_face(
 }
 
 /// 图表组件的形状：值参数没有默认值，`Init` 在另一个循环体内遍历它并取长度。
-/// 画廊外壳只导入图表组件、不在包内实例化它（实例化发生在页面里）；根节点挂了
-/// 调用点时未修复的代码也能通过，所以这里不挂。
+/// 根节点只导入、不实例化图表（画廊外壳就是这样）：挂了传裸 `List` 字段的调用点时，
+/// 未修复的代码不会被调用点拒绝，这条用例就失去了判别力。
 const CHART_ROOT: &str = "widget Root {
     use { package: official from \"../official\" }
     model { var shown bool = false }
@@ -135,4 +143,44 @@ fn plan1151_a_list_value_parameter_with_a_scalar_default_keeps_its_element_type(
 ";
     let ok = compile(&[("root", "root", root), ("app", "tagger", source)], "root::root");
     assert!(ok.is_ok(), "{ok:?}");
+}
+
+/// 调用点：父组件传入实参（字面量数组，或裸 `List` 模型字段）。修复前传字面量数组是具名拒绝
+/// `source.age.widget-prop-type`（"requires a scalar or explicit List<T> type"），
+/// 修复后与 `= []` 同样可编译。
+fn root_with_call_site(data: &str) -> String {
+    format!(
+        "widget Root {{
+    use {{ package: official from \"../official\" }}
+    model {{ var rows List = [] }}
+    view {{
+        AreaChart (data: {data}, fields: [\"v\"]) {{}}
+    }}
+}}
+"
+    )
+}
+
+fn compile_with_call_site(params: &str, data: &str) -> Result<(), String> {
+    compile(
+        &[("root", "root", &root_with_call_site(data)), ("official", "area_chart", &chart(params))],
+        "root::root",
+    )
+}
+
+#[test]
+fn plan1151_a_defaultless_list_value_parameter_is_accepted_at_a_call_site() {
+    for data in ["[1, 2]", ".rows"] {
+        let ok = compile_with_call_site("data: List, fields: List<str> = [\"v\"]", data);
+        assert!(ok.is_ok(), "call site with {data}: {ok:?}");
+    }
+}
+
+#[test]
+fn plan1151_a_defaultless_and_an_empty_default_list_value_parameter_agree_at_a_call_site() {
+    for data in ["[1, 2]", ".rows"] {
+        let bare = compile_with_call_site("data: List", data);
+        let empty = compile_with_call_site("data: List = []", data);
+        assert_eq!(bare.is_ok(), empty.is_ok(), "call site with {data}: bare {bare:?} vs empty {empty:?}");
+    }
 }
