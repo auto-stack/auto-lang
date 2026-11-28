@@ -202,6 +202,21 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 | 018 | 未推进（仍停在共享 store 布局校验） |
 | 固定组 | `cargo t ace-source ace-syntax ace-av`（frontdoor 改动后重跑）：ace-syntax PASS；ace-source 1168 过、2 失败（基线既有红两例）；ace-av 1886 过、15 失败（`c_provider_1125`×8、`py_lane_probe_1094`×7，缺准备 provider）。**无新增红** |
 
+**第四轮（2026-11-29）**
+
+诊断：临时在解析器里记录"当前函数名"（已撤，未入库），确认 926 行的失败函数是 `__age_p_hidden_val_0_111`——惰性循环体里元素的 **label** 在 `loops` 为空时被归为 `Value` 检查压入普通桶（`cst/frontdoor.rs` 的 `collect_item_exprs`）。随后两处修复（auto-lang `plan-1153-dev` @ `49887ea37`，用例 `p1153_inert_labels_and_nested_view_data_reads_compile`）：
+
+| 首错 | 根因 | 修复 |
+|---|---|---|
+| 926 行 `no local named r` | 惰性循环体元素的 label 被当普通值检查 | label 也在惰性时跳过 |
+| 951 行 `no local named self` | `f"${.schemaColumns.len()} Columns"`：嵌在调用里的 view-data 读没有内联，只有裸字段才内联 | `hidden_value_fn` 与子组件属性值两处改为先整体 `inline_view_data_reads` |
+
+026 现停在 **560 行 `no local named self`**，已在 core 缩出最小复现（`plan-artifacts/plan-1153/repro/026-computed-read-in-handler.md`）：handler 里读一个 computed（其表达式又读 model 字段 `.kw`）即触发，诊断落在 computed 定义处；对照（空 handler、只赋值、视图循环读同一 computed）都通过。线索指向 `widget_runtime.rs` 约 388 行 `runtime_computed_name` 路径的再次发射。未修。
+
+发现另一面（未处理）：记录列表字面量本身若进检查函数会报 `source.internal: internal adapter error … no accepted case expr.list_new`——view-data 内联到需要求值的检查函数时可能撞上，届时要改为不在检查里物化字面量。
+
+固定组（`49887ea37`）：ace-syntax PASS；ace-source 1169 过、2 失败（基线既有）；ace-av 1886 过、15 失败（缺准备 provider）。无新增红。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
