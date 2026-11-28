@@ -270,7 +270,18 @@ core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 
 | 018 | `p1153_infix_numeric_cast_parses_in_the_package_face` | `p1153_infix_cast_to_a_non_numeric_word_is_a_syntax_error`（`x as labels` 仍拒，且是语法错） | PLAN-1134 的 `.as(T)`/`.to(T)` 用例（同一投影） |
 | 026 | `p1153_computed_argument_reads_of_view_data_are_inlined`、`…_view_data_loop_body_referencing_loop_names_compiles`、`…_inert_labels_and_nested_view_data_reads_compile`、`…_handler_reading_a_view_data_computed_binds`、`…_bind_view_data_reads_outside_the_pending_surfaces`；prep 的 `plan1153_list_param_rewrite_only_touches_the_widget_signature`、`…_inline_lambda_with_trailing_or_sibling_attributes_is_named`、`…_handler_written_untyped_list_fields_become_model_lists`、`…_reads_of_a_moved_list_local_retarget_the_field` | 同一用例内的断言：迭代 `for r in .rows` 与下标 `.rows[0]` 仍具名拒绝；"纯展示的无类型列表不动""普通字符串内的 `sl` 不动""局部之后被重新赋值则不改" | **PLAN-105 两条冻结用例** `p105_handler_for_structure_and_named_reject`、`p105_list_index_expr_projects`（第二轮修法曾打破它们，回退后改用按位置区分的修法，现通过）；PLAN-1072/981 的样式与文法 ID 用例 |
 
-**未做全的一项**：红相只在第一批五处修复上逐例核过（去掉实现后 5 例转红、对照仍绿）。后续各批是先在真实首错上看到红、修复后转绿，但没有再逐批做"去掉该批实现、确认本批用例转红"的复核。独立复审时应补做。
+**后续各批的红相复核（2026-11-29 补做）**。做法：把该批提交改动的实现文件退回它的上一版（测试保持现状），跑 `plan1153` 用例，再恢复。
+
+| 批 | 提交 | 退回实现后 | 结论 |
+|---|---|---|---|
+| 惰性循环体的属性/条件 | `7153c78bf` | `…_view_data_loop_body_referencing_loop_names_compiles` 转红（另有两例依赖它，一并红） | 成立 |
+| 惰性 label ＋ 嵌套 view-data 读 | `49887ea37` | `…_inert_labels_and_nested_view_data_reads_compile` 转红（另一例依赖它） | 成立 |
+| handler 内联 computed 的 view-data 读 | `f52cc40c2` | **用例仍绿**；全量 core 1053 例在去掉它后也全绿 | **没有可区分的 oracle** |
+| 包面 handler 的 view-data 读 | `2179bbe27` | `…_bind_view_data_reads_outside_the_pending_surfaces` 转红 | 成立 |
+
+第三批的问题：它的路径被第四批完整覆盖。按"没有 oracle 的改动不留在树里"处理——已撤掉该实现（auto-lang `plan-1153-dev` @ `e52d0df77`），行为用例 `p1153_handler_reading_a_view_data_computed_binds` 保留并注明由第四批承担。撤后复核：core 1053 例全过；原 026 仍停在同一个位置（`runtime_handler_0_23` 的 `mir.list-type`），011、018 的包面装载不变。
+
+AutoUI 侧各批没有做这种逐批复核：那些用例直接调用 prep 的私有函数，退回实现会让测试编译失败，只能说明"函数不存在"，区分不了行为。它们的反控是同一用例内的"不改写"断言，已在 V-05 表里列出。
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
