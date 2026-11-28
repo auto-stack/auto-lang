@@ -74,6 +74,10 @@ const SPECS: &[WidgetHostSpec] = &[
     WidgetHostSpec { symbol: "auto.widget.file.write-text.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
     WidgetHostSpec { symbol: "auto.widget.env.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
     WidgetHostSpec { symbol: "auto.widget.process.exit.v1", category: CATEGORY_HOST, params: P_I32, result: ResultKind::UnitAsI32 },
+    // PLAN-1155（W1 包面存储宿主）：拥有存储的宿主的读写面。
+    WidgetHostSpec { symbol: "auto.widget.storage.get.v1", category: CATEGORY_HOST, params: P_TEXT, result: ResultKind::Str },
+    WidgetHostSpec { symbol: "auto.widget.storage.set.v1", category: CATEGORY_HOST, params: P_2TEXT, result: ResultKind::UnitAsI32 },
+    WidgetHostSpec { symbol: "auto.widget.time.now-sec.v1", category: CATEGORY_HOST, params: P_EMPTY, result: ResultKind::I32 },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static WidgetHostSpec> {
@@ -174,6 +178,15 @@ pub trait WidgetHostProvider: Send {
     fn file_write_text(&mut self, path: &str, content: &str) -> Result<(), HostError>;
     fn env_get(&mut self, name: &str) -> Result<String, HostError>;
     fn process_exit(&mut self, code: i32) -> Result<(), HostError>;
+
+    /// PLAN-1155: session storage owned by the host. Reads of unwritten keys
+    /// return empty text (legacy localStorage parity); malformed keys are a
+    /// named error, never a silent empty.
+    fn storage_get(&mut self, key: &str) -> Result<String, HostError>;
+    fn storage_set(&mut self, key: &str, value: &str) -> Result<(), HostError>;
+
+    /// PLAN-1155: wall-clock seconds (`Time.now_sec()` parity).
+    fn time_now_sec(&mut self) -> Result<i32, HostError>;
 }
 
 fn text_str<'a>(val: &'a Value, op: &str) -> Result<Cow<'a, str>, HostError> {
@@ -342,6 +355,20 @@ pub fn dispatch(
             let code = int_arg(args.first().ok_or_else(|| HostError::Io("missing code".into()))?, symbol)?;
             guard.process_exit(code)?;
             Ok(Value::I32(0))
+        }
+        "auto.widget.storage.get.v1" => {
+            let key = text_str(args.first().ok_or_else(|| HostError::Io("missing key".into()))?, symbol)?;
+            guard.storage_get(&key).map(owned_str)
+        }
+        "auto.widget.storage.set.v1" => {
+            let [k, v] = args else { return Err(HostError::Io("expected (key, value)".into())); };
+            let key = text_str(k, symbol)?;
+            let value = text_str(v, symbol)?;
+            guard.storage_set(&key, &value)?;
+            Ok(Value::I32(0))
+        }
+        "auto.widget.time.now-sec.v1" => {
+            guard.time_now_sec().map(Value::I32)
         }
         _ => Err(HostError::Io(format!("widget.host.unknown-symbol: {symbol}"))),
     }

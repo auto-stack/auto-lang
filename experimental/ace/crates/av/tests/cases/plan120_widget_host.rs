@@ -155,6 +155,18 @@ impl WidgetHostProvider for FakeWidgetHost {
     fn process_exit(&mut self, _code: i32) -> Result<(), HostError> {
         Ok(())
     }
+
+    fn storage_get(&mut self, _key: &str) -> Result<String, HostError> {
+        Ok(String::new())
+    }
+
+    fn storage_set(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+        Ok(())
+    }
+
+    fn time_now_sec(&mut self) -> Result<i32, HostError> {
+        Ok(0)
+    }
 }
 
 fn open() -> ace_av::component_event_sessions::ComponentEventSession {

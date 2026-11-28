@@ -1,5 +1,6 @@
 const _widgetModuleConstants = new Map();
 const _widgetConsoleLines = [];
+let _widgetHostStorage;
 
 function a2x_widget_host_call(symbol, ...args) {
   const host = globalThis.__a2xWidgetHost;
@@ -55,6 +56,28 @@ function a2x_widget_host_call(symbol, ...args) {
     'auto.widget.env.get.v1': 'env_get',
     'auto.widget.process.exit.v1': 'process_exit',
   };
+  // PLAN-1155：宿主存储在无宿主附着时走进程内回退图（console 回退同款），
+  // 不 trap——读取未写的键回空串，与宿主口径一致。
+  if (symbol === 'auto.widget.storage.get.v1' || symbol === 'auto.widget.storage.set.v1') {
+    const storage = (_widgetHostStorage ??= new Map());
+    if (typeof host?.storage_get === 'function' && typeof host?.storage_set === 'function') {
+      return symbol.endsWith('.get.v1')
+        ? String(host.storage_get(String(args[0] ?? '')) ?? '')
+        : (host.storage_set(String(args[0] ?? ''), String(args[1] ?? '')), 0);
+    }
+    const key = String(args[0] ?? '');
+    if (symbol.endsWith('.get.v1')) {
+      return String(storage.get(key) ?? '');
+    }
+    storage.set(key, String(args[1] ?? ''));
+    return 0;
+  }
+  if (symbol === 'auto.widget.time.now-sec.v1') {
+    if (typeof host?.time_now_sec === 'function') {
+      return host.time_now_sec() | 0;
+    }
+    return Math.floor(Date.now() / 1000);
+  }
   const fnName = map[symbol];
   const target = (host && fnName && typeof host[fnName] === 'function')
     ? host[fnName].bind(host)

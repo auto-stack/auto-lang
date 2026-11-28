@@ -5163,13 +5163,22 @@ fn hook_stmts_lower(
                 out.push(Stmt::While { cond, body: Block { stmts, span: *span }, span: *span });
             }
             ComponentStmt::Effect { value, span } | ComponentStmt::Call { call: value, span } => {
-                if matches!(&value.kind,
-                    ExprKind::MethodCall { recv, .. } | ExprKind::Method { recv, .. }
-                        if matches!(&recv.kind, ExprKind::Var(id) if id.name == "storage"
+                // PLAN-1155（W1 包面存储宿主）：`storage.get/set` 已登记为受检
+                // 宿主目录操作（包面经 AV host import 抵达拥有存储的宿主）——
+                // 登记的动词按宿主通道放行；未登记的 storage 动词仍按
+                // "需要拥有宿主"具名拒（fail-closed）。
+                let storage_receiver_unregistered = match &value.kind {
+                    ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. } => {
+                        matches!(&recv.kind, ExprKind::Var(id) if id.name == "storage"
                             && !scope.iter().any(|(name, _, _)| name == &id.name)
                             && !node.fields.iter().any(|field| field.name == id.name)
-                            && !node.params.iter().any(|param| param.name == id.name)))
-                {
+                            && !node.params.iter().any(|param| param.name == id.name)
+                            && !super::widget_host_ops::is_callee(
+                                &super::widget_host_ops::dotted("storage", &name.name)))
+                    }
+                    _ => false,
+                };
+                if storage_receiver_unregistered {
                     return Err(vec![text_diag(
                         "source.age.handler-effect", "storage calls require the owning host", *span,
                     )]);

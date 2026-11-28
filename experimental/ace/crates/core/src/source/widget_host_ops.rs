@@ -195,6 +195,34 @@ pub const WIDGET_HOST_OPS: &[WidgetHostOp] = &[
         result: VT::Unit,
         capability: WIDGET_HOST_CAPABILITY,
     },
+    // ---- Session storage builtins (widget.host/1) -------------------------
+    // PLAN-1155（W1 包面存储宿主）：`storage.get/set` 抵达拥有存储的宿主。
+    // 键/值为文本；宿主侧具名拒绝畸形键，未写的键读回空串（legacy
+    // localStorage 口径）。组件面仍走 105 的模型字段仿真（事件道无宿主
+    // 执行腿）；包面经本目录解析为 AV host import。
+    WidgetHostOp {
+        callee: "storage.get",
+        symbol: "auto.widget.storage.get.v1",
+        params: P_STR,
+        result: VT::StrOwned,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    WidgetHostOp {
+        callee: "storage.set",
+        symbol: "auto.widget.storage.set.v1",
+        params: P_2STR,
+        result: VT::Unit,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
+    // PLAN-1155（W1 包面存储宿主）：`Time.now_sec()` 的受检宿主对应物
+    // （组件面仍走 105 的种子字段仿真；包面经本目录直达宿主时钟）。
+    WidgetHostOp {
+        callee: "Time.now_sec",
+        symbol: "auto.widget.time.now-sec.v1",
+        params: P_EMPTY,
+        result: VT::I32,
+        capability: WIDGET_HOST_CAPABILITY,
+    },
 ];
 
 pub fn dotted(receiver: &str, verb: &str) -> String {
@@ -202,7 +230,7 @@ pub fn dotted(receiver: &str, verb: &str) -> String {
 }
 
 pub fn is_dotted_receiver(name: &str) -> bool {
-    matches!(name, "fs" | "File" | "Env" | "Process")
+    matches!(name, "fs" | "File" | "Env" | "Process" | "storage" | "Time")
 }
 
 pub fn is_callee(name: &str) -> bool {
