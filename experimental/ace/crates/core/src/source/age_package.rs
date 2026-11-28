@@ -2901,7 +2901,16 @@ pub(crate) fn widget_prop_type(param: &super::age_component::ComponentParam) -> 
     // An authored homogeneous scalar default establishes the legacy List shape.
     let span = param.ty_span;
     let kind = if param.ty == "List" {
-        if matches!(&param.default, Some(Expr { kind: ExprKind::ArrayLit(items), .. }) if items.is_empty()) {
+        // PLAN-1151：没有默认值的 `List` 值参数与空默认 `= []` 同形——裸 `List`
+        // （元素 `Dyn`）。此前无默认即判「无类型」，参数不生成输入形参，handler
+        // 里的 `.data` 读无从改写，留下 `self` 落到共享 verify（画廊图表组件的
+        // `widget AreaChart (data: List, …)`）。
+        let empty_or_absent = match &param.default {
+            None => true,
+            Some(Expr { kind: ExprKind::ArrayLit(items), .. }) => items.is_empty(),
+            _ => false,
+        };
+        if empty_or_absent {
             TypeRef::Record(Ident { name: "List".into(), span })
         } else {
             let element = legacy_widget_default_list_element(param.default.as_ref()?)?;

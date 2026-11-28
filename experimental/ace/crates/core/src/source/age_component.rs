@@ -5469,6 +5469,55 @@ fn hook_stmts_lower(
     Ok(())
 }
 
+/// PLAN-131 T-21 / PLAN-1151：事件车道上的 `math.<f>(args)` → `__age_math_<f>(args)`。
+/// 不是 `math.` 调用返回 `None`；库外名字具名拒，不落到 `no local named math`。
+fn rename_math_call(
+    expr: &Expr,
+    binding: FieldBinding,
+    fields: &[ComponentField],
+    param_locals: &[(String, String, Span)],
+) -> Result<Option<Expr>, Vec<Diagnostic>> {
+    let ExprKind::MethodCall { recv, name, args, .. } = &expr.kind else {
+        return Ok(None);
+    };
+    if !matches!(&recv.kind, ExprKind::Var(id) if id.name == "math") {
+        return Ok(None);
+    }
+    let Some(callee) = age_math_callee(&name.name) else {
+        let registered: Vec<&str> = age_math_graft().1.iter().map(String::as_str).collect();
+        let listed = registered
+            .iter()
+            .map(|n| format!("`math.{n}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(vec![text_diag(
+            "source.import.unresolved",
+            format!(
+                "`math.{}` is not a registered host name on the checked math catalog                  (registered: {listed})",
+                name.name
+            ),
+            expr.span,
+        )]);
+    };
+    let renamed = args
+        .iter()
+        .map(|arg| match arg {
+            crate::source::ast::Arg::Pos(value) => {
+                rename_expr_with_params(value, binding, fields, param_locals)
+                    .map(crate::source::ast::Arg::Pos)
+            }
+            other => Ok(other.clone()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(Expr {
+        span: expr.span,
+        kind: ExprKind::Call {
+            callee: Ident { name: callee, span: name.span },
+            args: renamed,
+        },
+    }))
+}
+
 /// 表达式重命名：model 字段标识符 → 实例局部变量（只支持下述形状，其余具名拒）。
 pub(crate) fn rename_expr(
     expr: &Expr,
@@ -5490,42 +5539,10 @@ pub(crate) fn rename_expr_with_params(
 ) -> Result<Expr, Vec<Diagnostic>> {
     // PLAN-131 T-21：`math.<f>(args)`——AGE 数学库的受检宿主名（见
     // [`age_math_callee`]）。库外名字具名拒，不落到 `no local named math`。
-    if let ExprKind::MethodCall { recv, name, args, .. } = &expr.kind {
-        if matches!(&recv.kind, ExprKind::Var(id) if id.name == "math") {
-            let Some(callee) = age_math_callee(&name.name) else {
-                let registered: Vec<&str> = age_math_graft().1.iter().map(String::as_str).collect();
-                let mut listed = registered
-                    .iter()
-                    .map(|n| format!("`math.{n}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                return Err(vec![text_diag(
-                    "source.import.unresolved",
-                    format!(
-                        "`math.{}` is not a registered host name on the checked math catalog \
-                         (registered: {listed})",
-                        name.name
-                    ),
-                    expr.span,
-                )]);
-            };
-            let renamed = args
-                .iter()
-                .map(|arg| match arg {
-                    crate::source::ast::Arg::Pos(value) => {
-                        rename_expr_with_params(value, binding, fields, param_locals)
-                            .map(crate::source::ast::Arg::Pos)
-                    }
-                    other => Ok(other.clone()),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(Expr {
-                span: expr.span,
-                kind: ExprKind::Call {
-                    callee: Ident { name: callee, span: name.span },
-                    args: renamed,
-                },
-            });
+    // 只在事件车道作用域内生效（PLAN-1151，见 [`MATH_RENAME`]）。
+    if MATH_RENAME.with(std::cell::Cell::get) {
+        if let Some(renamed) = rename_math_call(expr, binding, fields, param_locals)? {
+            return Ok(renamed);
         }
     }
     Ok(match &expr.kind {
@@ -7177,14 +7194,23 @@ pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
         }
     }
     F64_LITERAL_TEXTS.with(|t| *t.borrow_mut() = table);
+    MATH_RENAME.with(|m| m.set(true));
     struct Clear;
     impl Drop for Clear {
         fn drop(&mut self) {
             F64_LITERAL_TEXTS.with(|t| t.borrow_mut().clear());
+            MATH_RENAME.with(|m| m.set(false));
         }
     }
     let _clear = Clear;
     f()
+}
+
+thread_local! {
+    /// PLAN-1151：`math.<f>(…)` 改写成 `__age_math_<f>`（PLAN-131 T-21）只属于
+    /// 组件面事件车道——与 [`with_f64_literal_texts`] 同一作用域。包面与场景车道的
+    /// `math.*` 保持原样，由绑定器层的 `std::age_math` 嫁接（PLAN-116）解析。
+    static MATH_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// 幅值取自原文，符号取自字面量（折叠后）的 f32 位模式。
