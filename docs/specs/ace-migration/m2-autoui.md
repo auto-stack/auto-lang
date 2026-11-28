@@ -1149,3 +1149,32 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - 存入后仍要读的局部列表的边界：只看 handler 顶层语句，嵌套块里的存入不改写；「之后再出现」按名字匹配——存入之后对该局部的 `push` 也会触发拷贝，此时模型字段里是存入当时的快照，看不到后续 `push`（与 VM 的引用别名语义不同）；改写发生时会丢失 handler 臂之间的注释与空行。
 - 赋值位置的只读槽拷贝只接顶层赋值（对象键赋值 `obj["k"] = .tags` 另经容器写入规则拷贝）；可选记录成员赋值（`x.f = .tags`）走另一条路径，不做拷贝。
 - 脚本回放的动作序号随状态变化（键入、筛选后动作表会变），六类 handler 链是分多次回放逐项验证的，没有一条脚本跑完六类。
+
+## 14. W1 类型与所有权补证（PLAN-1154，2026-11-29）
+
+### 14.1 纯 store 单元的 helper 结果位归一（prep 合同）
+
+`front_package_units_with` 把无 `widget` 声明、含顶层 `store` 的单元判为**纯 store 单元**，
+与消费单元同享 PLAN-116 R-20 的顶层 helper 结果位归一（`normalize_store_helper_results`：
+列 0 `fn`/`pub fn` 的结果词 `str` 等长改写为 `Str`，参数位借用 `str` 不动；跳过字符串与
+`//` 注释）。020 `player_store` 实证：store 作为 `app::player_store` 独立模块编译，
+`fn fmt_clock(sec float) str` 的 owned 拼接返回不再被 `expected str, found Str` 拒。
+受检包面"结果位 `str`＝借用结果"的语言边界不变（内存安全的 `verify.borrow-escape`）。
+
+### 14.2 AGE 包面模块 fn 体的 try/catch
+
+模块级 `fn` 体（含包模块函数）在 age-package 面受理 `try { … } catch { … }`
+（`try-stmt`/`catch-clause`/`finally-clause`/`catch-bind`/`r-finally` 对 age-package
+开臂；resolve 走 PLAN-117 的 text 面 Try 降低）。029 `photo_gallery_validate_json`
+的 `json.parse` 失败恢复族实证。`finally` 与 `catch e {` 错误绑定形在 AGE 面仍
+**具名拒**（`source.unsupported`，fail-closed；全 aggregates 面才有）。
+
+### 14.3 标量控件属性直读＝标量读（owned 克隆门）
+
+布尔/整型等 **Copy 标量**的控件属性直读（model 字段与 widget 头形参同；
+029 `disabled: .locked`、027 `tabindex: .revision` 实证）是普通标量读，**零克隆**。
+只读槽（`__age_s_*` 快照、`__age_p_hidden_input_*` 输入参数）在 `let`/`var` 声明位的
+克隆门收敛为 `vt_is_coll_owned`：只对真正持有资源的值（owned 集合/文本/owning 记录与
+元组）包 `OwnedClone`；标量保持纯读。此前"任何非文本值一律 OwnedClone"把 bool 误包，
+落到 Atom 描述符 `expr.owned_clone` 无对应案例（`source.internal`）。VM 作者侧的
+`disabled: .locked == true` 规避拼法保持兼容但不再必要。

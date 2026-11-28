@@ -270,3 +270,15 @@ per-op 诊断消费）。
   规则体重排）→ `bb7d07fb38eca3fe1bf20cbdbc23e3f88867cfccff830ab0773d73da5e4283a3`；
   `age-h0` 与 12 个非 AGE 邻居**逐字节不变**（`plan981_grammar_scope` 已按 975/981 先例重冻结）。
 
+
+## 11. MIR 校验工作队列的防御界与冻结预算（PLAN-1154，2026-11-29）
+
+- **防御性 visit 上界随槽位数缩放**：所有权分析与 init 分析的工作队列共用
+  `defensive_visit_bound(blocks, slots) = blocks×(16×slots+16)+1024`（单调格下每槽位
+  翻转常数次、每次变更沿 ≤2 个后继重播的推导；系数留 2× 余量）。旧 `blocks×16+1024`
+  不随槽位缩放，对大槽位生成函数必误拒——031-paint 的 ColorPicker 隐藏 handler
+  （261 blocks × 907 slots）实测单调收敛于 5984 visit（两次运行逐字节一致），旧界
+  5200 必拒。该界只防实现 bug 死循环，**不是产品资源合同**。
+- **冻结资源族不变**：`MAX_VERIFY_WORK_STEPS`（2M，每 visit 照查，真正的总量闸门）与
+  `VerifyMemory`（每函数 16MiB 工作区）保持冻结——012 的 `d___age_ev_on_Tick`（~28MB）
+  仍被具名拒（正常资源拒绝，fail-closed）。防御界放宽不改变任何冻结口径。
