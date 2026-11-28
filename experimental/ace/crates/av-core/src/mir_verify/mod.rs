@@ -864,6 +864,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || crate::json_value::is_json_symbol(&imp.symbol)
                         || imp.symbol == crate::widget_identity::SYMBOL
                         || crate::widget_host::is_widget_host_symbol(&imp.symbol)
+                        || crate::shell_host::is_shell_symbol(&imp.symbol)
                         || matches!(
                             imp.symbol.as_str(),
                             "age.material2d.color.v1"
@@ -1021,6 +1022,9 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         | crate::widget_identity::CAPABILITY
                         | crate::widget_host::CATEGORY_EDITOR
                         | crate::widget_host::CATEGORY_HOST
+                        // PLAN-1150：Shell 宿主内建能力（`shell.host/1` 目录=
+                        // 已知准入；执行在 PlatformCall 分流内）。
+                        | crate::shell_host::CAPABILITY
                 )
             };
             if !known {
@@ -3039,10 +3043,18 @@ impl<'a, 'r> Verifier<'a, 'r> {
                                 || h.symbol == crate::widget_identity::SYMBOL
                                 || crate::widget_host::is_widget_host_symbol(&h.symbol)
                         });
+                // PLAN-1150：console 打印 ∪ Shell 宿主内建（与 host.rs 的
+                // 结构准入同一口径）。
+                let shell_module = !self.module.host_imports.is_empty()
+                    && self.module.host_imports.iter().all(|h| {
+                        h.symbol.starts_with("auto.console.")
+                            || crate::shell_host::is_shell_symbol(&h.symbol)
+                    });
                 if !self.module.is_host_console_profile()
                     && !sys_platform_module
                     && !json_module
                     && !event_mixed_module
+                    && !shell_module
                 {
                     let syms: Vec<&str> =
                         self.module.host_imports.iter().map(|h| h.symbol.as_str()).collect();
@@ -3065,6 +3077,7 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     && !crate::json_value::is_json_symbol(&h.symbol)
                     && h.symbol != crate::widget_identity::SYMBOL
                     && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+                    && !crate::shell_host::is_shell_symbol(&h.symbol)
                 {
                     return Err(err(
                         "host.category",

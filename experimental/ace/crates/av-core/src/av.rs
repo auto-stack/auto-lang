@@ -715,6 +715,9 @@ fn execute_module_impl_with_host(
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+            // PLAN-1150：Shell 宿主内建同律——本域 PlatformCall 分流，宿主
+            // 经按次运行的挂载作用域提供；缺席在执行点具名 fail-closed。
+            && !crate::shell_host::is_shell_symbol(&h.symbol)
     });
     let needs_platform = m
         .host_imports
@@ -4524,6 +4527,8 @@ fn dispatch_with_host<V: ModuleView>(
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+            // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）。
+            && !crate::shell_host::is_shell_symbol(&h.symbol)
     });
     let needs_platform = v
         .host_imports()
@@ -9549,6 +9554,57 @@ fn dispatch_with_host<V: ModuleView>(
                             return Some(ExecOutcome::Resource {
                                 kind: ResourceKind::ExecutionWall,
                                 message: "widget host call exceeded wall budget".into(),
+                            });
+                        }
+                        continue;
+                    }
+                    // PLAN-1150：Shell 宿主内建复用同一 PlatformCall 指令——
+                    // 执行 = shell_host::dispatch（按次运行挂载的宿主），返回
+                    // 真实 Value（Str / Dyn 记录列表 / I32）写回槽位；宿主拒绝
+                    // 带消息成为 ExecOutcome::Error，`exit` 直接终止求值。
+                    if crate::shell_host::is_shell_symbol(&h.symbol) {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "shell host call exceeds call depth".into(),
+                            });
+                        }
+                        // 取消先于宿主调用：标志已置位则宿主不被调用。
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let arg_vals: Vec<Value> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter().map(|s| fr.slots[*s as usize].clone()).collect()
+                        };
+                        match crate::shell_host::dispatch(&h.symbol, &arg_vals) {
+                            Ok(crate::shell_host::ShellOutcome::Exit(code)) => {
+                                return Some(ExecOutcome::Exit { code });
+                            }
+                            Ok(crate::shell_host::ShellOutcome::Value(value)) => {
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = value;
+                            }
+                            Err(crate::host::HostError::Cancelled) => {
+                                return Some(ExecOutcome::Cancelled);
+                            }
+                            Err(crate::host::HostError::Resource) => {
+                                return Some(ExecOutcome::Resource {
+                                    kind: ResourceKind::DynTypeNodes,
+                                    message: "shell host call exceeded its budget".into(),
+                                });
+                            }
+                            Err(crate::host::HostError::Io(message)) => {
+                                return Some(ExecOutcome::Error {
+                                    message,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                });
+                            }
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "shell host call exceeded wall budget".into(),
                             });
                         }
                         continue;
