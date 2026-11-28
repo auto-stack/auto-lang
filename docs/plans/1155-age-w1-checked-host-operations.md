@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 3
+current_step: 4
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -92,8 +92,9 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-03 接通 012 包面存储
   - work，AC-02/04。依赖 T-01 的包面基线。独立验所有者、成功与拒绝，关闭 V-04。
   - [✅ 2026-11-29] 复现原首错：`--project` 装载报 `source.age.handler-effect: storage calls require the owning host`（包面 widget 单元不过 105 的存储仿真）。修：AutoLang 目录登记 `storage.get/set`（dotted 接收者 `storage`）+ `Time.now_sec`（dotted 接收者 `Time`，同页下一首错）为 `widget.host/1` 宿主 op；age_component 存储守卫对**已登记**动词放行、未登记仍具名拒；av-core spec/dispatch/trait + provider 进程级宿主存储（作者命名空间键、空键/保留分隔符键/超长值具名拒、未写键回空串=legacy 口径、生命周期=进程级随宿主）；TS runtime 回退图（无宿主不 trap）。V-04 回放：装载 errors=[]；Init 读空存储回 ""（5 槽）；AAdd 写 "07:30" 后经宿主两次 Init 重读仍为 "07:30"（写→宿主→读回闭环）；单测 4/4。边界：持久化=进程级（不跨重启，具名记入债务候选）。证据 `plan-artifacts/plan-1155/t03/`。
-- [ ] T-04 复验 030 并按需续接宿主动作
+- [x] T-04 复验 030 并按需续接宿主动作
   - work，AC-03/04。依赖 030 的 T-01。V-06 原入口已通过时直接留证；实际首错为 `dialog_open` 时恢复 116 合同。
+  - [✅ 2026-11-29] 登记入口实跑**仍报原首错** `source.module-symbol: unknown function dialog_open`（`--project`/load_app 单元链只过 `prepare_store_units`，不过带 `rewrite_vm_natives` 的 `prepare_package_source`，116 R-23 的改写在该链上漏挂）。恢复 116 合同：`load_front_package` 对每单元补 `rewrite_vm_natives`（幂等）。V-06 回放（AUTO_MPV_LIB + E:/Video 真实媒体）：装载 errors=[]（14 视频 3 组）；TogglePlay→OnDuration 49.429→OnTime 0.26s 步进；SeekFraction 0.5 落到 24.7145（=49.429×0.5 逐位一致）；二次 TogglePlay 后时间冻结在 5.188（暂停生效）；close 后 closed=true、stale/late 全 0；LocalPick（选档）按 116 取消合同空操作无状态损坏。证据 `plan-artifacts/plan-1155/t04/`。
 - [ ] T-05 复验 012 组件登记入口
   - work，AC-02。依赖 012 的 T-01，可与 T-02～T-04 并行。若命中 1146 T-04 则只在最终回放依赖它的实际修复。若为列表字段或 owned clone，附最小复现给[AV 类型与所有权计划](archive/1154-age-w1-av-types-and-ownership.md)。
 - [ ] T-06 冻结验收与规范候选
