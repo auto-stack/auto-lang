@@ -388,3 +388,5 @@ stage: review | plan_id: PLAN-1149 | plan_revision: r5 | reviewed_commit: 3a8c4f
 **留下的事项**：auto-ui `plan120_auto_edit::iced_editor_change_reaches_the_oninput_handler` 与 `ace-core` lib 的上述两例在 master 上为红，均与本计划无关，未处理。Q5 的边界若要消除需另立计划。
 
 stage: merge | plan_id: PLAN-1149 | plan_revision: r5 | outcome: pass | delivery_commit: auto-lang `dca68441d` | canonical: `docs/specs/ace-migration/m2-autoui.md` | archive: `docs/plans/archive/1149-age-dyn-list-values-and-interpolation.md` | cleaned: 见下
+
+**清理（2026-11-28）**：移除前 4 个工作树逐一确认洁净、提交全在 master 上、`wt-guard.ps1` clean。已移除 `D:/autostack/.wt/lang-1149/{auto-lang,auto-ui,auto-web,auto-down}` 与空的组目录；已删分支 `plan-1149-dev`（`dca68441d`）。`plan-artifacts/plan-1149/` 按「合并即删」整范围删除，无持有项；登记表已记 `plan-1149`＝`deleted-at-merge`。批回归到期检查：1149 不是 10 的倍数，不触发。发布产物不在范围内，未检查。
