@@ -30,7 +30,7 @@ affects: [docs/specs/ace-migration/m2-autoui.md]
 3. **当前 master 上 index 的首错是另一条，且是真回退**：`official::donut_chart: unknown function __age_math_cos`。PLAN-131 T-21 的 `math.*` 改名写在了组件面与包面共用的 `rename_expr_with_params` 里；包面原本由绑定器层的 `std::age_math` 嫁接解析 `math.cos`/`math.sin`，现在被抢先改了名。master 的窗口二进制上 **donut-chart 页退出 4**（985 把它记为「已收」）。
 4. **`no local named self` 的真因**：图表组件的 `widget AreaChart (data: List, …)` 是没有默认值的 `List` 值参数；`widget_prop_type` 对它返回「无类型」，于是既不生成输入形参，handler 里的 `.data` 读也无从改写，留下 `self`。flow-diagram 页的 `widget property `edges` requires a scalar or explicit List<T> type` 是同一个缺口的具名拒绝形态。
 
-本计划交付两处独立的小修复，把这道墙后面的缺口（16 条 `verify.view-escape`，对 `Dyn` 行按键取值）交给 [PLAN-1152](../1152-age-dyn-row-field-reads-in-package-handlers.md)。
+本计划交付两处独立的小修复，把这道墙后面的缺口（16 条 `verify.view-escape`，对 `Dyn` 行按键取值）交给 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md)。
 
 ## 目标
 
@@ -117,7 +117,7 @@ affects: [docs/specs/ace-migration/m2-autoui.md]
 | master 上无默认 `List` 值参数的实测 | 有调用点传字面量数组 → `widget-prop-type` 具名拒绝；有调用点传父组件模型字段（`data: .rows`）→ 通过（`widget_lists` 的调用点推断按调用方列表类型定型）；省略该参数 → `widget-prop-required`；没有调用点 → handler 留下 `self`。修复后四种都可编译 |
 | 第一版引入并修掉的回归 | 改名开关最初挂在 `with_f64_literal_texts` 上，固定组里 `plan131_math_round` 4 例变红；改为包住 `compile_component_event_program` 后恢复 |
 | 固定组（合入前，变基后） | `python scripts/fixed-tests.py ace-source ace-av --prepare-only` 后 `cargo t ace-source ace-av`：`ace-source` 1154 例 1152 过、2 败、1 跳过；`ace-av` 1863 例 1848 过、15 败、33 跳过。17 例失败与 master 基线逐族相同（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`、`c_provider_1125` 8 例、`py_lane_probe_1094` 7 例） |
-| 窗口验收（`--source`，`P105_MEM_BACKEND=1`，auto-ui `5852f7b3` + 本计划分支；二进制 SHA256 `3174371555eb1500d8584db98e872423a9f11aae794f1577808b65298edb6cde`） | **donut-chart**：退出 0、`errors=[]`、`frames_rendered=32`、59 个元素（master 上退出 4）。area/line/bar-chart：退出 0。**flow-diagram**：master 上退出 4（`widget property edges requires a scalar or explicit List<T> type`），现在编译通过、停在运行期 `Trap { ObjectMissing }`（`…flow_diagram___age_p_hidden_widget_view_1_0` 读动态键），归 [PLAN-1152](../1152-age-dyn-row-field-reads-in-package-handlers.md) |
+| 窗口验收（`--source`，`P105_MEM_BACKEND=1`，auto-ui `5852f7b3` + 本计划分支；二进制 SHA256 `3174371555eb1500d8584db98e872423a9f11aae794f1577808b65298edb6cde`） | **donut-chart**：退出 0、`errors=[]`、`frames_rendered=32`、59 个元素（master 上退出 4）。area/line/bar-chart：退出 0。**flow-diagram**：master 上退出 4（`widget property edges requires a scalar or explicit List<T> type`），现在编译通过、停在运行期 `Trap { ObjectMissing }`（`…flow_diagram___age_p_hidden_widget_view_1_0` 读动态键），归 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md) |
 | 画廊 index 的转储单元 | 90 条诊断（`self` 类与 `math.cos`）→ 16 条 `verify.view-escape`（`var v = d[f]`），归 PLAN-1152 |
 
 **独立复审（三轮，同一只读复审子代理；未改任何仓库文件）**

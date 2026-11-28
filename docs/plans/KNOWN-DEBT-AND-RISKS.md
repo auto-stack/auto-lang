@@ -5749,6 +5749,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1135-11 — 029 整页在受检车道过不了 AV 所有权分析的冻结预算（OPEN，2026-11-28 PLAN-1135 work 登记）
 
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](1156-age-029-checked-gallery-dual-lane.md)。实测原 029 handler 的预算路由与所有权分析成本，恢复原页装载。
+
 - **现象**：D-1135-10 的字段补上类型、D-1135-05 的两处改写之后，029 页面的源码阶段通过，装载停在 `verify widget runtime MIR: Resource { kind: VerifyMemory, message: "ownership analysis for `d_p3_appm3_app___age_p_hidden_runtime_handler_0_4` needs ~30315984 b" }`。预算是 `av-core/src/ownership.rs` 里冻结的校验预算（"above the frozen … budget"）。
 - **影响**：029 整页（视图里挂着 AssetBrowser / ImageViewer 包控件、处理块之间互相调用并被内联）在受检车道装不进去，与真实 CollectionView 的窗口化行为验证（T-04）直接相关：即使 PLAN-131 交付，整页还要过这一关。
 - **复现**：`NodeDesktopBridge::load_app` 直接装载 `examples/ui/029-photo-gallery/src/front/app.at`（auto-ui `b17f47be` 之后的树）。
@@ -5757,6 +5759,8 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **PLAN-1135 的处置**：无（冻结预算，不在本计划授权面内）。页面逻辑层的验证用拼接真实处理块的最小页面完成。
 
 ## D-1135-12 — AGE 包面：记录字面量里的非 ASCII 字符串让整个 widget 块解析失败（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](1156-age-029-checked-gallery-dual-lane.md)。复现并修复原记录字面量的 Unicode 文案，交原页正负控和双端回归。
 
 - **现象**：`tabs.push({id: "all", label: "全部", children: []})` 这一句让 029 整页装载报被掩盖的 `source.syntax: expected fn, found widget`；把 `label` 换成 ASCII 文本就通过。029 的 `GalApply` 里有 3 处这样的写法（`"全部"`、`"❤ 收藏"`、`"📂 "`）。视图与其它处理块里的中文字符串（状态文案等）没有这个问题，只有出现在 `{ … }` 记录字面量里时有。
 - **影响**：与 D-1135-07 叠加后完全无法定位。D-1135-11 的预算问题之所以此前没露面，就是因为这一句先把它挡住了。

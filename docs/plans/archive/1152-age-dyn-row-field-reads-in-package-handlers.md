@@ -1,13 +1,15 @@
 ---
 plan_id: PLAN-1152
-status: reviewed           # drafting → executing → execution_done → reviewed → archived
+status: archived
+completion_kind: delivered
+delivered_commit: auto-lang `dde59ad7d`
 feature_name: AGE 包面 handler 里按字符串键读取 Dyn 行的值
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 1
 depends_on: [PLAN-1149, PLAN-1151, auto-ui/PLAN-131]
-current_step: 4
+current_step: 6
 total_steps: 6
 
 # /auto-plan:review 结束时填写：
@@ -108,8 +110,8 @@ body = body + "\n" + f"${name2} ${d[f2]}"
 - [x] **T-02｜work｜实现与永久用例**（V-01～V-04）。（实现与用例已完成，证据如下；2026-11-28 终审 needs_fix 重开后由 ab02e2f97 完成 F-1 卫生修复——注释×2 更新为单一 `elem_view_owned && ordinary_auto` 门、删未用导入 `WidgetSession`，7/7 重跑绿 0.15 s、无新增警告；F-2 frontmatter 元数据已补记。）实现 = `verify.rs` 一处：`view-escape` 的 `ListGet` 分支新增 `elem_text_value_ok`（`elem_view_owned && ordinary_auto && 文本元素`）放行。**门的收窄过程（证据）**：初版另加 `ObjectGet` key 投影（`age_eq` 门），变异检查证其为 `elem_text_value_ok` 的子集（键读必是文本元素读），已删去，只留一处最小放行；`!ordinary_auto` 门在包面不生效（包面验器 ordinary_auto=true），故文本值读用 `ordinary_auto` 门把 collections 组件面排除在外。V-01 重放：16 → 0，`OK: widget_refs=2`。永久用例 `crates/av/tests/cases/plan1152_dyn_row_field_reads.rs` 7 例（注册进 `av/tests/conformance.rs`）：画廊三形状编译代理、int 域最大值（V-02）、f32 位模式（V-03，0.1→0.1、16777217.0→16777216）、插值文本（V-04）、键缺失具名陷阱 `ObjectMissing`（V-05a）、列表载荷进 int 比较 `DynTypeMismatch`（V-05b）、donut 文本元素值读场景路径编译（`var name = lv; name = cs[k]` 形）。**变异检查**：`elem_text_value_ok` 置 false → 重放回 16 条，5 例红（三执行例 + 两编译代理），2 陷阱例绿（字面键读不经准入）；恢复后全绿。
 - [x] **T-03｜work｜具名边界**（V-05、V-06）与回归。V-05 两例（见 T-02）均为具名陷阱非 Infra。V-06 既有守卫复用既有永久用例：记录列表整元素当值绑定（`plan1146_a_whole_record_view_bound_as_a_value_is_still_rejected`）、混合类型 `is arm type mismatch`（`plan1149_mixed_record_fields_still_refuse_at_compile_time`）；容器写位记录拷贝（`.saved = .recs[0]`）是包面既有准入（PLAN-1146），不在拒绝面内。回归：`cargo t ace-source ace-av` 见 §9 收据。
 - [x] **T-04｜work｜固定组与窗口验收**（V-07）。固定组：`ace-av` PASS（1870 执行全绿；首次 15 例 provider 红系暖 lane `prepare-av-providers` 缺席，补跑后 15/15 绿）；`ace-source` 1152/1154——2 例红在基面 `61edf7924` 对照复现，存量红非本计划回退（§9 收据）。窗口验收（V-07）：`ace_node_desktop_window --source`（auto-ui `5852f7b3` + 本计划分支，二进制 SHA256 `a6a5226627899133871053b8a192ec21ffaf0e673668afeea7ee2c1474fa3be6`，`P105_MEM_BACKEND=1`）：**index 退出 0 / errors=[] / 9 帧；area-chart 0/[]/6；bar-chart 0/[]/6；line-chart 0/[]/6；donut-chart 0/[]/7**——画廊首页与四个图表页全过（1151 时 index 的 16 条 `verify.view-escape` 清零）。观察项 flow-diagram：编译已过，装载停在运行期具名陷阱 `Trap { ObjectMissing }`（`flow_diagram` 的 `nd["label"]` 读键，而页面数据 "run" 节点无 `label` 键——widget 的「读了再回落 id」写法与 PLAN-964 缺键即陷阱的合同相撞；具名边界本身按设计工作）。非 V-07 门槛，需 auto-os 侧裁定（数据补 `label` 或 widget 改用 `json.has-key` 前置判定），记入 §9 与 KNOWN-DEBT。
-- [ ] **T-05｜review｜独立复审**。
-- [ ] **T-06｜merge｜落主、规范沉淀、回填 985 与 D-985-W1-05、归档**。
+- [x] **T-05｜review｜独立复审**。（两轮：round 2 needs_fix——F-1 测试文件卫生注释×2/未用导入 + F-2 frontmetadata；round 4 修复面重审 pass，见 §9）
+- [x] **T-06｜merge｜落主、规范沉淀、回填 985 与 D-985-W1-05、归档**。（§9 merge 收据：prepared/landed/canonical_verified/archived/cleaned 检查点）
 
 ## 复审记录
 
