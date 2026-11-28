@@ -1069,6 +1069,14 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 
 顶层 JSON 数组经 `Http.get_json` 写入无类型动态列表字段（`List<Dyn>`）时，类型检查、MIR 校验与所有权检查放行该赋值，运行时移动指令将 `Dyn` 包裹的 JSON 数组解包为列表句柄。`json.from_value` 在包面映射为 `auto.json.stringify.v1`，`av.text.scan/1` 能力统一按 HIR 内建实况派生并放行包面 `StrTrim`。`WidgetProgram` 为单标量记录载荷根消息提供 `payload_messages` 与 `dispatch_fields` 宿主派发入口。
 
+## 受检包面动态列表里的标量与插值显示（PLAN-1149，2026-11-28）
+
+> 来源：[PLAN-1149](../../plans/1149-age-dyn-list-values-and-interpolation.md)（用户裁定 Q1=A、Q2=A）。
+
+- **入槽前装箱**。受检 AGE 包面里，`f32`、`f64`、`int`、`bool` 经 `push`／`insert` 写入元素类型为 `Dyn` 的列表（`var xs List = []`）时，入槽前装箱为 `Dyn`，保留具体类型和值，浮点按位保留。从列表读出的元素仍是 `Dyn`。局部列表与 model 列表同一条规则；同型赋值（`Dyn` 列表到 `Dyn` 列表）原样转移。文本元素与 JSON 值沿用各自的既有通道。
+- **插值时格式化**。`${x}` 中的 `Dyn` 若持有上述标量或文本，按装箱内实际类型的既有显示规则产出文本（`7.5`、`13`、`true`、`false`、原文本），与同类型具体值的插值一致。格式化只发生在这个插值入口，不改动列表里的值和类型；同一元素可重复读取。AV 执行器与 A2X-TS 后端（生成 Vue/SFC 的运行时）给出同样的文本。
+- **拒绝的边界**。装箱的是不能直接显示的载荷（列表、记录等）而进入插值：AV 执行器返回具名语言陷阱 `DynTypeMismatch`，TS 运行时抛同名陷阱；不是基础设施故障。插值之外的 `DynTake` 式强制类型提取、落到具体类型注解位的取值，继续按各自既有规则校验，不因本节放宽。按变量名从混合类型的记录列表取字段（`row[field]`）仍是编译期的 `is arm type mismatch`，与本章无关。
+
 ## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
 
 > 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md)。

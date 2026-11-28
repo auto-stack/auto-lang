@@ -1032,6 +1032,14 @@ impl<'v, 'a> Cx<'v, 'a> {
                     // builds this node on those faces.
                     Ty::Bool => "a2x_str_display_bool",
                     Ty::Dyn if self.widget_json_enabled() => "a2x_dyn_display",
+                    // PLAN-1149（Q2=A）：包面的动态值在插值处按运行时形态显示。没有
+                    // JSON 能力时动态值是普通 JS 值，不带 A2xDyn 标签。
+                    Ty::Dyn
+                        if self.lang == crate::ScriptLang::JavaScript
+                            && self.view.is_age_package() =>
+                    {
+                        "a2x_dyn_display_plain"
+                    }
                     ty => return Err(A2xReject::unsupported_expr(format!("TextDisplay of {ty:?}"))),
                 };
                 Ok(m(self, format!("{display}({o})")))

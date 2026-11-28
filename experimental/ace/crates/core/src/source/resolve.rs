@@ -24905,6 +24905,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                             value
                         }));
                     }
+                    // PLAN-1149（用户裁定 Q2=A）：受检 AGE 包面的 `Dyn` 部件按**装箱内的
+                    // 实际类型**格式化（`TextDisplay`，与同类型具体值的显示同一规则）。
+                    // 格式化只发生在这个插值入口；`DynTake` 式的强制类型提取不在此处。
+                    (_, VT::Dyn) if self.coll.age_package => {
+                        let operand = a.value.clone();
+                        let display = ResolvedExpr {
+                            span: operand.span,
+                            vt: VT::StrOwned,
+                            kind: RExprKind::TextDisplay {
+                                operand: Box::new(operand),
+                            },
+                        };
+                        parts.push(FStrPart::Expr(display));
+                    }
                     (_, VT::Dyn) if self.profile.is_auto_language() => {
                         let text = Self::coerce_dynamic(a.value.clone(), VT::StrOwned);
                         parts.push(FStrPart::Text(text));

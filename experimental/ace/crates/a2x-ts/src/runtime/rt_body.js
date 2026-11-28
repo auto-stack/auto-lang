@@ -971,6 +971,25 @@ export function a2x_str_display_bool(v) {
   return new A2xOwnedStr(_encoder.encode(v ? "true" : "false"));
 }
 
+/**
+ * PLAN-1149: text display of a dynamic value on a package face without the
+ * JSON capability. There a dynamic value is the plain JS value (number, bool,
+ * owned or borrowed text), so it is displayed by its runtime kind — the AV
+ * executor formats the boxed scalar by the same rule. A number that is an
+ * exact f32 prints with the f32 rule; any other number is an f64.
+ */
+export function a2x_dyn_display_plain(v) {
+  if (typeof v === "boolean") return a2x_str_display_bool(v);
+  if (typeof v === "number") {
+    const text = Math.fround(v) === v ? _displayF32(v) : String(v);
+    return new A2xOwnedStr(_encoder.encode(text));
+  }
+  if (typeof v === "bigint") return new A2xOwnedStr(_encoder.encode(String(v)));
+  if (v instanceof A2xOwnedStr) return new A2xOwnedStr(_asBytes(v));
+  if (v instanceof Uint8Array) return new A2xOwnedStr(_asBytes(v));
+  _trap("DynTypeMismatch", "expected a displayable text, number or bool");
+}
+
 function _charValue(c) {
   if (typeof c === "string") {
     if (c.length === 0) _trap("InvalidScalar", "empty character literal");

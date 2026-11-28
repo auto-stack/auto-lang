@@ -8779,12 +8779,21 @@ fn dispatch_with_host<V: ModuleView>(
                             Value::U32(v) => v.to_string().into_bytes(),
                             Value::I64(v) => v.to_string().into_bytes(),
                             Value::F32(v) => v.to_string().into_bytes(),
+                            // PLAN-1149（Q2=A）：装箱的 f64/bool 按各自类型的规则显示
+                            //（f64 与具体 f64 同走控制台格式；bool 为 `true`/`false`）。
+                            Value::F64(v) => fmt_console_f64(*v).into_bytes(),
+                            Value::U64(v) => v.to_string().into_bytes(),
+                            Value::Bool(v) => {
+                                if *v { b"true".to_vec() } else { b"false".to_vec() }
+                            }
                             Value::Str(h) => h.bytes().to_vec(),
+                            // 装箱的是不能直接显示的载荷（列表、记录……）：语言陷阱，
+                            // 不是基础设施故障。
                             other => {
-                                return Some(ExecOutcome::Infra(format!(
-                                    "text-display operand holds Dyn({}) (admission violation)",
-                                    other.type_name(),
-                                )))
+                                return Some(ExecOutcome::Trap {
+                                    kind: crate::contract::TrapKind::DynTypeMismatch,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                })
                             }
                         },
                         other => {
