@@ -1063,6 +1063,41 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
   记录；宿主整体填充的无注解列表归一到动态元素列表，记录字段经动态行投影读。
   041 的 `tree_nodes` 与 TreeView/FileDialog 的记录列表依赖这条车道。
 
+## 受检通知通道与包面宿主存储/时钟（PLAN-1155）
+
+- **通知（W1，复用 legacy `__toast` 通道）**：外部 `toast()`/`toast.<variant>(msg,
+  position:, duration:)` 的 handler 闭包由 AutoUI 包面 prep 归一化为受检 `__toast`
+  模型字段的**追加赋值**（记录格式与 legacy 通道同：`\u{1E}` 分隔、
+  `kind\u{1F}msg\u{1F}position\u{1F}duration_ms` 四段；消息保持作者字面量原样作
+  拼接操作数）。桌面桥在 `diff_and_apply` 按每实例**消费水位线**只解析新增尾巴
+  入队（事件道无宿主清空回写，追加+水位线代替）；宿主编排拍压栈、按
+  `shown_at + duration_ms` 清扫到期（200ms 下限、堆叠上限 8 与 legacy 同）。
+  未登记变体（如 `toast.custom`）不改写——handler 具名缺席
+  （`no on <msg> handler is declared`），不静默成功。事件道宿主效应
+  （`auto.widget.notify.*`）不在本组扩：Atom 描述子无 `eval` 语句形/`unit`
+  类型且授予集不含 `widget.host/1`（116 R-23 记过名的语言面）。
+- **包面存储宿主（W1）**：`storage.get(<key>)`/`storage.set(<key>, <value>)` 登记为
+  `widget.host/1` 宿主内建（dotted 接收者 `storage`，符号
+  `auto.widget.storage.get.v1`/`auto.widget.storage.set.v1`），包面 handler 直达
+  拥有存储的宿主。组件面仍走 PLAN-105 的模型字段仿真（事件道无宿主执行腿）；
+  组件面存储守卫对**已登记**动词放行、未登记动词仍
+  `source.age.handler-effect: storage calls require the owning host` 具名拒。
+  宿主语义：进程级、随宿主生命周期；键为作者命名空间（如 `clock.alarms.*`）；
+  读未写的键回空串（legacy localStorage 口径）；空键/带通道保留分隔符键/超长值
+  具名拒绝；provider 缺席在调用点具名失败（fail-closed）。生命周期=进程级、
+  不跨重启（W1 具名边界）。
+- **包面宿主时钟（W1）**：`Time.now_sec()` 登记为 `widget.host/1` 内建（符号
+  `auto.widget.time.now-sec.v1`），组件面仍走 105 的种子字段仿真。
+- **TS 面**：上述三符号在无宿主附着时走进程内回退（存储回退图读未写键回 `""`、
+  时钟回退 `Date.now()/1000`），不 trap。
+- **load_app 单元链**：`load_front_package` 对每个单元在 `prepare_store_units`
+  之后补 `rewrite_vm_natives`（`dialog_open(…)`→`""` 按 116 R-23 取消合同、
+  `file_basename`→注入 helper），幂等；`--project` 入口因此与
+  `prepare_package_source` 链同口径。
+- **事件文档预算档**：组件事件程序的 MIR 携带 `ac.age.elem-view.v1` 标记
+  （与 collections 变体同纪律），W110 给 AGE 组件面的 64MB verify-analysis 档对
+  Auto/owned 腿同样生效（012 Tick 形巨型 handler 的所有权分析在该档内）。
+
 ## 包面通道载荷、输入回写与记录流派发（AutoUI PLAN-110）
 
 受检 AGE 包面支持分支与循环体内的子组件通道调用，并按源代码所在分支守卫位置发射出站事件；无状态子组件的常量载荷通道（`unit_callback_literal`）通过 `handler_forwards` 携带作者字面量载荷，并保留字面量种类（`"42"` 仍是文本、`7` 仍是整数、`true` 仍是布尔，不按文本回推类型）。子组件向父组件转发的根消息在非 HTTP 包内维持同事务内联回滚语义，在声明 HTTP 的包中入队由宿主重放调度。
