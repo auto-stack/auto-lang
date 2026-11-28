@@ -163,13 +163,24 @@ T-01 和定向源码复现可与 [1154](1154-age-w1-av-types-and-ownership.md)�
 
 AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_prep`：84 过、2 失败（即上面的既有红 `p112_normalizes_the_real_025_store_model`、`real_u03_apps_load_through_desktop_bridge`，基线同样失败）。
 
+**V-04 · 007 真窗收据（已取）**：`ace_node_desktop_window.exe --source examples/ui/007-stats-board/src/front/app.at --evidence <json> --instances 1 --hold-ms 4000 --min-frames 2`，二进制由 auto-ui `66895499` + auto-lang `67bfaa803` 构建（2m35s）。结果：**exit 0、`frames_rendered=8`、`errors=[]`**，4 秒。`sessions[0].labels` 读回 `h2: Dashboard`、`span: Campaign Insights`、`span: Campaign Alerts`、`span: 123k`、`span: System Alerts`、`span: 89k`、`span: Promotional Offers`、`span: 3k`、`span: Traffic Distribution`、`span: 175k`、`span: All Traffic`、`span: 14,582` … 共 60 余条；状态行 `dashboard_title=Dashboard`、`stat1_value=123k`。与 104 的登记收据（60 条 label、texts=0）一致。证据 `plan-artifacts/plan-1153/t05-windows/007-source.{json,log}`。
+观察（不在本计划范围，未处理）：标签里 `span: n32.5k`、`span: n128` 疑为货币符号被替换成 `n`，属文本渲染面，登记备查。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
 
 026 首错所在的实际阶段由 T-01 定位。007 的组件入口是否仍需产品修复同批重放。若复现落到另外两组的已登记职责，保留原验收行并绑定对应交付。
 
-**2026-11-28 首轮执行新增（待用户裁定）**
+**2026-11-28 用户裁定（首轮执行新增三项）**
+
+1. **011**：三个内建（`str.is_digit`、`Str.to_float`、`List<str>.pop`）、两处所有权规则与组件入口的 handler 分支语句，**在本计划内继续补齐**。
+2. **018**：**接受包面收据**（与 1146 对 015 的处理一致）；登记的 `--source` 入口结果原样记录。
+3. **007**：**按原组件入口结案**；包面的 `style-call` 不处理。更正表述：`p104_007_real_window_labels_from_state` 是 `--source` 用例。
+
+以下为裁定前的原始问题记录（保留）：
+
+**2026-11-28 首轮执行新增（已裁定，原记录）**
 
 1. **011 的范围**。原源零改动要装载，需在 checked AGE 面新增 `str.is_digit`、`Str.to_float`、`List<str>.pop` 三个内建（各含解析表、MIR、verify、运行时）并放宽两处所有权规则；组件入口另需放开 age-component profile 的 handler 分支语句（`var`/`for`/push/pop，依赖链会连锁）。这远超本计划“源码解析与包绑定”的立项估计。可选：(a) 在本计划内继续补齐（工作量需重估）；(b) 把内建与所有权部分移交 1154（类型与所有权），本计划只保留已修的解析/绑定；(c) 011 的收据改为只验 Programmer 模式所需的包面路径，表达式引擎 `eval_expr` 单列债务。
    另：应用 helper 的导出目前由 AutoUI prep 补 `pub`（第 8 行）。若更希望在语言侧解决（同包函数互相可见），需要用户明确改 960/981 的可见性合同，并重写上面 4 个冻结反控——我没有这样做。
