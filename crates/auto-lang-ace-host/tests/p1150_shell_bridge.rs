@@ -5,7 +5,7 @@
 
 #![cfg(windows)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::AtomicBool;
 
 use auto_lang_ace_host::shell_bridge::{run_shell_script, ShellHost, ShellHostError, ShellRun};
@@ -71,10 +71,12 @@ impl ShellHost for FakeHost {
         let stdout: Vec<u8> = match cmd {
             "ls | sort .name" => br#"[{"name":"a.txt"},{"name":"b.txt"}]"#.to_vec(),
             "x" if self.deep => br#"[{"a":{"b":{"c":"deep"}}}]"#.to_vec(),
+            // A query answered with records, by a command that exited 3.
+            "jfail" => b"[]".to_vec(),
             other => format!("{other}-out\n").into_bytes(),
         };
         self.status = i32::from(cmd == "fail");
-        if cmd == "fail" {
+        if cmd == "fail" || cmd == "jfail" {
             self.status = 3;
         }
         Ok(ShellRun {
@@ -82,6 +84,10 @@ impl ShellHost for FakeHost {
             stdout,
             stderr: Vec::new(),
         })
+    }
+
+    fn last_status(&mut self) -> i32 {
+        self.status
     }
 
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError> {
@@ -372,24 +378,43 @@ fn shell_run_output_reaches_the_console_report_in_program_order() {
 }
 
 /// A host whose shell has a structured query path serves `shell_query` from
-/// it; its plain `run` is not called for a query.
+/// it for the pipelines it knows; any other query falls back to the default
+/// through its named entry point.
 struct SplitHost {
     runs: RefCell<Vec<String>>,
     queries: RefCell<Vec<String>>,
+    status: Cell<i32>,
 }
 
 impl ShellHost for SplitHost {
     fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
         self.runs.borrow_mut().push(cmd.to_string());
+        // The one command the fallback test uses answers with records and
+        // exits 5.
+        let (stdout, status) = if cmd == "dir /b" {
+            (b"[\"a.txt\"]".to_vec(), 5)
+        } else {
+            (format!("{cmd}-out\n").into_bytes(), 0)
+        };
+        self.status.set(status);
         Ok(ShellRun {
-            status: 0,
-            stdout: format!("{cmd}-out\n").into_bytes(),
+            status,
+            stdout,
             stderr: Vec::new(),
         })
     }
 
+    fn last_status(&mut self) -> i32 {
+        self.status.get()
+    }
+
     fn query(&mut self, cmd: &str) -> Result<String, ShellHostError> {
         self.queries.borrow_mut().push(cmd.to_string());
+        if cmd != "ls" {
+            // Not this path's to answer: the default, by name. Calling
+            // `query` here would be this override again.
+            return self.query_from_run(cmd);
+        }
         Ok("[{\"name\":\"q.txt\"}]".into())
     }
 
@@ -405,6 +430,7 @@ fn shell_query_is_served_by_the_hosts_query_path() {
     let mut host = SplitHost {
         runs: RefCell::new(Vec::new()),
         queries: RefCell::new(Vec::new()),
+        status: Cell::new(0),
     };
     // A record member is Dyn: it reaches `print` through a text join.
     let report = run_shell_script(
@@ -419,6 +445,58 @@ fn shell_query_is_served_by_the_hosts_query_path() {
     assert_eq!(console_stdout(&report), "q.txt\necho hi-out\n");
     assert_eq!(*host.queries.borrow(), vec!["ls"]);
     assert_eq!(*host.runs.borrow(), vec!["echo hi"]);
+}
+
+/// V-22: a `query` override that serves only some pipelines falls back to the
+/// captured stdout for the rest, by the default's name — no recursion — and
+/// the fallback command's exit status is what `system_status()` reports.
+#[test]
+fn a_query_override_falls_back_to_the_captured_stdout_by_name() {
+    let mut host = SplitHost {
+        runs: RefCell::new(Vec::new()),
+        queries: RefCell::new(Vec::new()),
+        status: Cell::new(0),
+    };
+    let report = run_shell_script(
+        &request(
+            "var list = shell_query(\"dir /b\")\nprint(list[0] + \"\")\nprint(system_status())",
+            true,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(console_stdout(&report), "a.txt\n5\n");
+    assert_eq!(*host.queries.borrow(), vec!["dir /b"]);
+    assert_eq!(*host.runs.borrow(), vec!["dir /b"]);
+}
+
+/// V-21: `system_status()` is the host's own notion of the last command's
+/// exit status. A query served by the default path ran a command too, and
+/// that command's status is what the script reads afterwards — the same as
+/// after a `shell_run`.
+#[test]
+fn system_status_after_a_default_query_reports_that_commands_exit_code() {
+    let mut host = FakeHost::new();
+    let report = run_shell_script(
+        &request(
+            "var rows = shell_query(\"jfail\")\nprint(system_status())\nshell_run(\"fail\")\nprint(system_status())",
+            true,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    // `shell_run` shows what it captured, so its stdout is in the console
+    // between the two status lines.
+    assert_eq!(console_stdout(&report), "3\nfail-out\n3\n");
+    assert_eq!(host.calls(), vec!["jfail", "fail"]);
 }
 
 /// The entry is safe to call from a 1 MiB thread (the Windows main-thread

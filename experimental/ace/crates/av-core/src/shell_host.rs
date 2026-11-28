@@ -555,20 +555,21 @@ mod tests {
     struct BytesHost {
         stdout: &'static [u8],
         calls: Cell<u32>,
+        status: i32,
     }
 
     impl ShellHostProvider for BytesHost {
         fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
             self.calls.set(self.calls.get() + 1);
             Ok(ShellRun {
-                status: 0,
+                status: self.status,
                 stdout: self.stdout.to_vec(),
                 stderr: Vec::new(),
             })
         }
 
         fn last_status(&mut self) -> i32 {
-            0
+            self.status
         }
 
         fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
@@ -588,10 +589,28 @@ mod tests {
         let mut host = BytesHost {
             stdout: b"[{\"name\":\"a.txt\"}]",
             calls: Cell::new(0),
+            status: 0,
         };
         let outcome = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("ls")])).unwrap();
         assert!(matches!(outcome, ShellOutcome::Value(Value::Dyn(_))));
         assert_eq!(host.calls.get(), 1, "one `run`, no second call");
+    }
+
+    /// The default `query` runs its command through the provider's own `run`,
+    /// so the exit status of that command is what `system_status()` reads
+    /// afterwards.
+    #[test]
+    fn the_default_query_keeps_the_last_status_true() {
+        let mut host = BytesHost {
+            stdout: b"[]",
+            calls: Cell::new(0),
+            status: 3,
+        };
+        let outcome = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("fail")])).unwrap();
+        assert!(matches!(outcome, ShellOutcome::Value(Value::Dyn(_))));
+        let status = with_borrowed_host(&mut host, || dispatch(STATUS, &[])).unwrap();
+        assert!(matches!(status, ShellOutcome::Value(Value::I32(3))));
+        assert_eq!(host.calls.get(), 1);
     }
 
     /// The default `query` refuses bytes that are not UTF-8 by name rather
@@ -601,6 +620,7 @@ mod tests {
         let mut host = BytesHost {
             stdout: b"[\xff]",
             calls: Cell::new(0),
+            status: 0,
         };
         let refused = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("ls")])).unwrap_err();
         assert_eq!(
@@ -616,6 +636,7 @@ mod tests {
         let mut host = BytesHost {
             stdout: b"out\n",
             calls: Cell::new(0),
+            status: 0,
         };
         let outcome = with_borrowed_host(&mut host, || dispatch(RUN, &[text("noisy")])).unwrap();
         assert!(matches!(

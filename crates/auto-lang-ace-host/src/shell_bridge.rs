@@ -10,18 +10,19 @@
 //! carrying the host's text.
 //!
 //! The signatures carry no ACE internal type. `ShellHost` is implemented by
-//! the embedder and `run_shell_script` takes the same `AceRequest` every other
-//! entry takes. Three of its fields are this lane's own and refused by name
-//! when set: `grants` and `provider` (the console authority is `console`
-//! alone) and any capability besides `shell.host/1`. `cancel` is the host's
-//! own flag (the host may raise it inside a callback), `wall` bounds the run.
+//! the embedder — `run`, `last_status` and `export`, plus `query` when the
+//! shell has a structured query path — and `run_shell_script` takes the same
+//! `AceRequest` every other entry takes. Three of its fields are this lane's
+//! own and refused by name when set: `grants` and `provider` (the console
+//! authority is `console` alone) and any capability besides `shell.host/1`.
+//! `cancel` is the host's own flag (the host may raise it inside a callback),
+//! `wall` bounds the run.
 //!
 //! The front end runs on a dedicated thread with the standard VM stack: it
 //! recurses on nested member chains, and an embedder may call this entry from
-//! a 1 MiB main thread. Execution stays on the calling thread, where the host
-//! lives.
-
-use std::cell::Cell;
+//! a 1 MiB main thread. On the default 16 MiB that covers member chains about
+//! ninety levels deep; deeper ones still overflow the front-end thread.
+//! Execution stays on the calling thread, where the host lives.
 
 use ace_av::console_host::ConsoleCapture;
 use ace_av_core::av::{execute_sched, CancelFlag};
@@ -75,11 +76,20 @@ pub trait ShellHost {
     /// returns the captured stdout; `shell_run` hands both streams to the
     /// run's console and returns the status.
     fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError>;
+    /// The exit status of the most recent command the host ran — through
+    /// `run` or through `query` alike. `system_status()` returns it.
+    fn last_status(&mut self) -> i32;
     /// `shell_query`: the pipeline's records as a JSON array of objects
     /// (`[{"name":"a.txt"}, …]`), which the script indexes (`rows[0].name`).
-    /// A host whose shell has a structured query path overrides this; the
-    /// default serves the call from the captured stdout of [`Self::run`].
+    /// A host whose shell has a structured query path overrides this. The
+    /// default is [`Self::query_from_run`]; an override that serves only some
+    /// commands falls back with `self.query_from_run(cmd)` — calling `query`
+    /// from its own override would recurse into that override.
     fn query(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        self.query_from_run(cmd)
+    }
+    /// The default query: the captured stdout of [`Self::run`], as UTF-8 text.
+    fn query_from_run(&mut self, cmd: &str) -> Result<String, ShellHostError> {
         self.run(cmd).and_then(|run| {
             String::from_utf8(run.stdout)
                 .map_err(|_| ShellHostError::Failed("query records are not valid UTF-8".into()))
@@ -93,7 +103,6 @@ pub trait ShellHost {
 /// duration of one run.
 struct HostAdapter<'a> {
     host: &'a mut dyn ShellHost,
-    last_status: Cell<i32>,
 }
 
 // SAFETY: the adapter never leaves the thread `run_shell_script` was called
@@ -104,13 +113,14 @@ unsafe impl Send for HostAdapter<'_> {}
 
 impl ShellHostProvider for HostAdapter<'_> {
     fn run(&mut self, cmd: &str) -> Result<ace_av_core::shell_host::ShellRun, HostError> {
-        let run = self.host.run(cmd).map_err(ShellHostError::to_host)?;
-        self.last_status.set(run.status);
-        Ok(ace_av_core::shell_host::ShellRun {
-            status: run.status,
-            stdout: run.stdout,
-            stderr: run.stderr,
-        })
+        self.host
+            .run(cmd)
+            .map_err(ShellHostError::to_host)
+            .map(|run| ace_av_core::shell_host::ShellRun {
+                status: run.status,
+                stdout: run.stdout,
+                stderr: run.stderr,
+            })
     }
 
     fn query(&mut self, cmd: &str) -> Result<String, HostError> {
@@ -118,7 +128,7 @@ impl ShellHostProvider for HostAdapter<'_> {
     }
 
     fn last_status(&mut self) -> i32 {
-        self.last_status.get()
+        self.host.last_status()
     }
 
     fn export(&mut self, key: &str, value: &str) -> Result<(), HostError> {
@@ -169,10 +179,12 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     let spawned = std::thread::Builder::new()
         .stack_size(auto_lang_core::vm_thread_stack_size())
         .spawn(move || front_end(source, vec![SHELL_HOST_CAPABILITY.to_string()]));
+    // An executor infrastructure failure, not an authorization refusal: the
+    // same code is a `HostFailure` everywhere else in this crate.
     let joined = match spawned {
         Ok(handle) => handle.join(),
         Err(error) => {
-            return Err(crate::denied_report(
+            return Err(crate::host_report(
                 "ace.executor/infra",
                 format!("cannot start the script's front-end thread: {error}"),
             ))
@@ -181,7 +193,7 @@ fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
     let compiled = match joined {
         Ok(compiled) => compiled,
         Err(_) => {
-            return Err(crate::denied_report(
+            return Err(crate::host_report(
                 "ace.executor/infra",
                 "the script's front end panicked on its own thread",
             ))
@@ -282,10 +294,7 @@ pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> A
         Err(report) => return report,
     };
 
-    let mut adapter = HostAdapter {
-        host,
-        last_status: Cell::new(0),
-    };
+    let mut adapter = HostAdapter { host };
     let mut cap = ConsoleCapture::default();
     let fallback = CancelFlag::new(false);
     let (outcome, _trace) = {
