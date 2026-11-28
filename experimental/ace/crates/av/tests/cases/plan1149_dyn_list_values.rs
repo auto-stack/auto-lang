@@ -167,6 +167,16 @@ fn plan1149_scalars_keep_their_type_and_bits_in_a_dynamic_list() {
         text f"${.coordinates[5]}" {}
         text f"${.coordinates[6]}" {}
         text f"${.coordinates[2]} ${.coordinates[0]}""#;
+    // f32 的 16777217.0 与 0.1：前者在 f32 里取到 16777216（与同值的 f64 可区分，
+    // 说明 f32 没有被存成 f64），后者是 f32 最短十进制（不是 0.10000000149011612）。
+    let f32_edges = r#"            var xs List = []
+            xs.push(16777217.0)
+            xs.push(0.1)
+            .coordinates = xs"#;
+    assert_eq!(
+        run(f32_edges, r#"        text f"${.coordinates[0]} ${.coordinates[1]}""#).unwrap(),
+        ["16777216 0.1"]
+    );
     assert_eq!(
         run(body, view).unwrap_or_else(|e| panic!("boxed scalars interpolate: {e}")),
         ["7.5", "13", "16777217", "42", "true", "false", "note", "16777217 7.5"]
@@ -178,13 +188,15 @@ fn plan1149_scalars_keep_their_type_and_bits_in_a_dynamic_list() {
 fn plan1149_model_list_push_matches_a_local_list_assignment() {
     let local = r#"            var xs List = []
             xs.push(7.5)
-            xs.push(13)
+            xs.push(13.0)
+            xs.push(0.1)
             .coordinates = xs"#;
     let direct = r#"            .coordinates.push(7.5)
-            .coordinates.push(13)"#;
-    let view = r#"        text f"${.coordinates[0]}/${.coordinates[1]}""#;
-    assert_eq!(run(local, view).unwrap(), ["7.5/13"], "local list, then assigned");
-    assert_eq!(run(direct, view).unwrap(), ["7.5/13"], "pushed straight into the model list");
+            .coordinates.push(13.0)
+            .coordinates.push(0.1)"#;
+    let view = r#"        text f"${.coordinates[0]}/${.coordinates[1]} ${.coordinates[2]}""#;
+    assert_eq!(run(local, view).unwrap(), ["7.5/13 0.1"], "local list, then assigned");
+    assert_eq!(run(direct, view).unwrap(), ["7.5/13 0.1"], "pushed straight into the model list");
 }
 
 /// V-05 对照：具体 f32 直接插值不经动态列表，显示不变。
@@ -209,4 +221,21 @@ fn plan1149_an_int_in_a_dynamic_list_takes_the_existing_float_rule() {
         run(body, r#"        text f"${.coordinates[0]}""#).unwrap(),
         ["42"]
     );
+}
+
+/// ⑥：`Dyn` 持列表进入插值——具名陷阱或具名诊断，不是 Infra。
+#[test]
+fn plan1149_a_list_inside_a_dynamic_list_is_refused_by_name_at_interpolation() {
+    let body = r#"            var inner List = []
+            inner.push(1)
+            var xs List = []
+            xs.push(inner)
+            .coordinates = xs"#;
+    let error = run(body, r#"        text f"${.coordinates[0]}""#)
+        .expect_err("a list is not displayed");
+    assert!(
+        error.contains("DynTypeMismatch") || error.contains("source."),
+        "a named refusal, got: {error}"
+    );
+    assert!(!error.contains("Infra") && !error.contains("admission violation"), "{error}");
 }

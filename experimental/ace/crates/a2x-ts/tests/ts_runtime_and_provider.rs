@@ -1372,3 +1372,59 @@ assert.equal(a2x_rt_snapshot().double_free_count, 0);
     std::fs::remove_dir_all(dir).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
+
+/// PLAN-1149 (Q2=A): a dynamic value on a package face without the JSON
+/// capability is a plain JS value; `a2x_dyn_display_plain` renders it by the
+/// AV rules. Expected texts are the AV executor's own by hand: the f32 rule
+/// (`_displayF32`) for a number that is an exact f32, the console rule for an
+/// f64 (`fmt_console_f64`: within 1e-9 of an integer below 1e15 prints that
+/// integer, else the shortest decimal, never exponent notation).
+#[test]
+fn plain_dynamic_display_follows_the_av_rules() {
+    let script = format!(
+        r#"
+import assert from 'node:assert/strict';
+function mount() {{
+{}
+return {{
+  show: value => a2x_str_utf8(a2x_dyn_display_plain(value)),
+  trap: value => a2x_dyn_display_plain(value),
+  owned: value => a2x_str_to_owned(a2x_str_lit(value)),
+  borrowed: a2x_str_lit,
+}};
+}}
+const m = mount();
+const read = m.show;
+assert.equal(read(7.5), '7.5');
+assert.equal(read(13.0), '13');
+assert.equal(read(true), 'true');
+assert.equal(read(false), 'false');
+assert.equal(read(1.5), '1.5');
+assert.equal(read(3.14159), '3.14159');
+// f64: near-integer collapse (1e-10 off), not an exact f32 either way.
+assert.equal(read(13.0000000001), '13');
+assert.equal(read(2.5), '2.5');
+assert.equal(read(1e21), '1' + '0'.repeat(21));
+assert.equal(read(1.5e-8), '0.000000015');
+// Infinity is an exact f32, so it takes the f32 rule (`inf`, as a boxed f32
+// does in AV); a boxed f64 prints `Infinity` there. See the boundary note in
+// the spec section.
+assert.equal(read(Infinity), 'inf');
+assert.equal(read(-Infinity), '-inf');
+assert.equal(read(NaN), 'NaN');
+assert.equal(read(10n), '10');
+assert.equal(read(m.owned('中')), '中');
+assert.equal(read(m.borrowed('ab')), 'ab');
+// not displayable: a list is a named language trap
+assert.throws(() => m.trap([1]), error => error.code === 'DynTypeMismatch');
+"#,
+        ace_a2x_ts::script_widget_runtime_body()
+    );
+    let dir = scratch_dir("plain_dynamic_display");
+    let file = dir.join("display.mjs");
+    std::fs::write(&file, script).unwrap();
+    let result = Command::new(find_node()).arg(&file).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr).to_string();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert!(result.status.success(), "{stderr}");
+}

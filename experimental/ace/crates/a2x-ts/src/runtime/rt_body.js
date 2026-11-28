@@ -972,16 +972,36 @@ export function a2x_str_display_bool(v) {
 }
 
 /**
+ * PLAN-1149: the AV console rule for an f64 (`fmt_console_f64`): a value
+ * within 1e-9 of an integer below 1e15 prints as that integer, otherwise the
+ * shortest round-trip decimal, and never in exponent notation.
+ */
+function _displayF64(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "Infinity";
+  if (value === -Infinity) return "-Infinity";
+  const rounded = Math.round(value);
+  if (Math.abs(value - rounded) < 1e-9 && Math.abs(rounded) < 1e15) {
+    return String(BigInt(rounded));
+  }
+  const text = String(value);
+  // JavaScript switches to exponent notation from 1e21 and below 1e-6.
+  if (!/e/i.test(text)) return text;
+  if (Math.abs(value) >= 1) return BigInt(value).toString();
+  return value.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+/**
  * PLAN-1149: text display of a dynamic value on a package face without the
  * JSON capability. There a dynamic value is the plain JS value (number, bool,
- * owned or borrowed text), so it is displayed by its runtime kind — the AV
- * executor formats the boxed scalar by the same rule. A number that is an
- * exact f32 prints with the f32 rule; any other number is an f64.
+ * owned or borrowed text), so it is displayed by its runtime kind. A number
+ * that is an exact f32 prints with the f32 rule; any other number can only be
+ * an f64 and prints with the f64 rule.
  */
 export function a2x_dyn_display_plain(v) {
   if (typeof v === "boolean") return a2x_str_display_bool(v);
   if (typeof v === "number") {
-    const text = Math.fround(v) === v ? _displayF32(v) : String(v);
+    const text = Math.fround(v) === v ? _displayF32(v) : _displayF64(v);
     return new A2xOwnedStr(_encoder.encode(text));
   }
   if (typeof v === "bigint") return new A2xOwnedStr(_encoder.encode(String(v)));
