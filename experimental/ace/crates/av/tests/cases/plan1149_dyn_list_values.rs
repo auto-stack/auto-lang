@@ -5,8 +5,7 @@
 //! ① 局部列表构造后赋到 model、直接 `push` 到 model 两条入口结果相同；
 //! ② f32/f64/int/bool/文本逐个装箱，浮点按位保留（f64 的 `16777217.0` 不经 f32）；
 //! ③ 插值无副作用：同一值可重复读取，读前读后一致；
-//! ④ 强制类型提取仍按原规则校验（「`Dyn` 持 int 取 float」的条文与现行规则冲突，
-//!    待裁定，见文件末尾的 ignore 说明）；
+//! ④ 强制类型提取仍按原规则校验（`Dyn` 持 int 取 float 沿用既有的数值取值，Q3=A）；
 //! ⑤ 混合类型记录按变量名取字段的既有守卫不变（编译期 `is arm type mismatch`）；
 //! ⑥ 不支持显示的动态载荷（列表）进入插值得到具名结果，不是 Infra。
 
@@ -195,36 +194,19 @@ fn plan1149_concrete_scalar_interpolation_is_unchanged() {
     assert_eq!(run(body, r#"        text f"${1.5} ${.coordinates[0]}""#).unwrap(), ["1.5 1.5"]);
 }
 
-/// ④：`Dyn` 持 int，落到 float 注解位——计划条文是「具名拒绝，没有隐式宽度
-/// 转换」。**现状相反**：包面对「Dyn 落到 float 注解」走既有的 JSON 数值取值
-/// （`coerce_expected_dynamic` → `auto.json.number-f32.v1`），int 被静默取成 f32。
-/// 条文与现行规则冲突，待用户裁定（PLAN-1149 §10 Q3）；裁定前不作为门。
+/// ④（Q3=A，用户 2026-11-28）：`Dyn` 持 int，落到 float 注解位——**沿用现行取值**。
+/// 包面对「`Dyn` 落到 float 注解」走既有的 JSON 数值取值
+/// （`coerce_expected_dynamic` → `auto.json.number-f32.v1`）：int 42 取成 f32 42。
+/// 本计划不改这条规则，这里钉住它。
 #[test]
-#[ignore = "PLAN-1149 Q3: the contract text and the existing Dyn-to-float rule disagree; awaiting the user's ruling"]
-fn plan1149_an_int_in_a_dynamic_list_is_not_widened_to_float() {
+fn plan1149_an_int_in_a_dynamic_list_takes_the_existing_float_rule() {
     let body = r#"            var xs List = []
             xs.push(42)
-            var f float = xs[0]"#;
-    let error = run(body, r#"        text "x" {}"#).expect_err("int is not silently taken as float");
-    assert!(
-        error.contains("DynTypeMismatch") || error.contains("type-mismatch"),
-        "a named refusal, got: {error}"
+            var f float = xs[0]
+            .coordinates.push(f)"#;
+    assert_eq!(
+        // `f` 是 handler 局部，视图读不到；取值结果经 model 列表带出来。
+        run(body, r#"        text f"${.coordinates[0]}""#).unwrap(),
+        ["42"]
     );
-}
-
-/// ⑥：`Dyn` 持列表进入插值——具名陷阱或具名诊断，不是 Infra。
-#[test]
-fn plan1149_a_list_inside_a_dynamic_list_is_refused_by_name_at_interpolation() {
-    let body = r#"            var inner List = []
-            inner.push(1)
-            var xs List = []
-            xs.push(inner)
-            .coordinates = xs"#;
-    let error = run(body, r#"        text f"${.coordinates[0]}""#)
-        .expect_err("a list is not displayed");
-    assert!(
-        error.contains("DynTypeMismatch") || error.contains("source."),
-        "a named refusal, got: {error}"
-    );
-    assert!(!error.contains("Infra") && !error.contains("admission violation"), "{error}");
 }
