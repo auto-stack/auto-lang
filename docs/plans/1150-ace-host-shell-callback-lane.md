@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1150
-status: drafting
+status: executing
 feature_name: ACE 宿主 Shell 回调车道（auto.platform.shell 操作族、std::shell 包装与公开桥）
 author: [ZCode]
 created_at: 2026-11-28
@@ -194,7 +194,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 ## 8. 执行步骤
 
-着手实施时，先在当前工具的 TODO 面板登记这些任务 ID。实施工作树 `D:/autostack/.wt/lang-1150/auto-lang`，分支 `plan-1150-dev`。证据放 `D:/autostack/plan-artifacts/plan-1150/`。
+着手实施时，先在当前工具的 TODO 面板登记这些任务 ID。实施工作树 `D:/autostack/.wt/lang-1150/auto-lang`，分支 `plan-1150-dev`（2026-11-28 已建，基面 master@`65e3fbd90`，组内 auto-down 兄弟为只读依赖）。证据放 `D:/autostack/plan-artifacts/plan-1150/`。
 
 - [ ] T-01 冻结操作表并核实机制
   - owner_stage: work。在实施工作树里用不提交的探针逐条核实 §4 的 H1～H6，按真实树冻结操作族的符号、实参顺序、错误码，写回 §5.1。同时做 Design 62 §5 的两条有界探针（脚本车道动态记录、会话文本），结论作为阶段 2、3 立项的依据。关联 AC-01。
