@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1150
-status: execution_done
+status: executing
 feature_name: ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 2
-current_step: 5
+current_step: 2
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
 new_spec_components: []
 touched_goals: [GOAL-003]
-affects: [ace-migration/m2-host]
+affects: [ace-migration/m2-host, ace-migration/m2-os-apps]
 ---
 
 # [PLAN-1150] ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
@@ -202,18 +202,21 @@ V-01～V-14 均已执行，逐条落点、结果与耗时见 §8 的 T-05 记录
 
 - [x] T-01 核实机制并冻结设计
   - owner_stage: work。核实第 1 版的六条假设，结果与三个改变设计的发现见 §4 的 T-01 记录。原定的「两条有界探针」里的会话文本一项改为读源码：参考会话的变量携带是文本式的，求值前把值作为字面量写进前导，所以只支持 int/bool；会话执行不接 console、后端或授权。这留给 Design 62 的阶段 2。关联 AC-01。
-- [x] T-02 建立 shell.host/1 内建目录与执行分派
+- [ ] T-02 建立 shell.host/1 内建目录与执行分派
+  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的流被丢弃）、R-02（arena 归属声明不成立）、R-03（记录超限的结局类别）、R-06（挂载作用域的内存安全）落在这里；原完成记录保留在下面，返修后更新。
   - owner_stage: work。依赖 T-01。在前端新增目录与裸名拦截，在降级侧生成宿主 import 声明，在 `av-core` 新增准入与分派模块并接进 `av.rs` 的 `PlatformCall` 分支；用例以假宿主落地。兑现 AC-01、AC-03、AC-04。
   - 2026-11-28 完成。提交 `50b86c1c4`（执行器侧）、`969ff74d3`（前端与降级）、`ac6dc5db7`（17 条永久用例与重入守卫）。宿主对象经线程局部的按次挂载作用域带进执行状态，不改任何运行入口的签名。关闭条件已满足：经普通 Auto 车道运行的脚本调用 `system` 拿到文本；取消与拒绝两条反例在车道层可重放（`cargo test -p ace-av --test conformance plan1150`，17 通过，0.10s）。
   - 实施中的两处更正：适配器给内建生成编号时本族须用全名，否则同模块两个内建撞号；`exit` 的 Unit 结果沿控件内建惯例在 import 签名里记为 `I32`。
 - [x] T-03 确认普通 Auto 车道的记录访问
   - owner_stage: work。依赖 T-02。
   - 2026-11-28 完成，答案是**能**：普通 Auto 的纯源码入口里，`shell_query` 返回的 Dyn 可以 `rows[0].name`。试点脚本原文经该车道得 `a.txt:b.txt`，宿主按序收到两次调用，arena 账本闭合（用例 `v11_records_from_shell_query_read_by_index_and_field`）。V-11、V-12 与 V-02、V-03 均已落地。兑现 AC-02。
-- [x] T-04 实现公开桥
+- [ ] T-04 实现公开桥
+  - 2026-11-28 独立终审 `needs_fix` 后重开：R-01（`shell_run` 的输出去向）、R-04（`console=false` 的拒绝在派发之后）、R-05（`grants`、`provider` 被静默忽略）、R-07（1 MiB 主线程上的编译期栈溢出）落在这里；原完成记录保留在下面，返修后更新。
   - owner_stage: work。依赖 T-03。
   - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
   - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
-- [x] T-05 跑固定组并准备消费者验证
+- [ ] T-05 跑固定组并准备消费者验证
+  - 2026-11-28 独立终审 `needs_fix` 后重开：返修会产生新的冻结提交，固定组、基线对照的结论与仓外消费者的证据都要在新提交上重新成立；下面的「T-05 记录」是 `0cd4f1dbc` 那一轮的事实，保留作历史，返修后补新的一轮。
   - owner_stage: work。依赖 T-04。跑 `cargo t ace-av`、`ace-source`、`ace-host`、`ace-facade`，降级器有改动，另加 `ace-lowering`；在证据目录建仓外 consumer 跑 V-14。起草 SD-01、SD-02。兑现 AC-01～05 的最终证据。
   - 2026-11-28 完成。冻结提交 `402d56d4b`，测试证据绑定 `0cd4f1dbc`（其后只有一条改规范的提交，代码树相同）。五个固定组相对基面零回归，本计划新增的 30 条用例全绿；四个组里各有基线既有的红灯，逐条形状、基线对照、V-14 的仓外消费者与逐条耗时见下文「T-05 记录」。SD-01、SD-02 已落在 `m2-host.md` 与 `m2-os-apps.md`。
   - 本步里改了两处：绑定层的 Shell 透传分支补上能力位门（`f8978fef0`），av-core 的重入守卫补上直接用例（`0cd4f1dbc`）；详见记录。
@@ -306,6 +309,9 @@ p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "s
 - 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 1 | outcome: needs_replan | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 65e3fbd90（零改动） | task_ids: T-01 完成 | evidence: §4 的 T-01 记录 | next: new`。T-01 推翻了第 1 版的三处前提：`fail` 在 sys 车道不存在；sys 包装带出传递的能力位要求；动态记录的访问写法在前端已支持。工作树零改动。
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 2 | outcome: pass | next: work/T-02`。机制改为返回真实值的宿主内建目录，仿 `widget.host/1`；动态记录随 `shell_query` 一并交付。目标、对 auto-shell PLAN-084 的承接与「不改指令形状」的约束不变，属于同一目标下的设计修订，沿原授权继续。§4 留下一个未决项，由 T-03 的首个动作回答。
 - 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 2 | outcome: execution_done | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 402d56d4b（测试证据绑定 0cd4f1dbc，其后一条提交只改规范） | task_ids: T-01～T-05 完成 | evidence: §8 的 T-05 记录 | next: review`。固定组五组相对基面零回归，新增 30 条用例全绿；四个组各有基线既有的红灯（准备缺失 21、主线上过期的基线 8），逐条形状在记录里，不在本计划修。
+- 2026-11-28，`stage: review | review_scope: final | reviewer_identity: 为本次终审单独启动的独立子代理上下文，未参与实现；环境披露的模型标识为 GLM-5.4，无会话 ID 可核/limitations: 未重跑完整固定组与 cargo t all（复用 0cd4f1dbc 冻结收据）；包面只做绑定层核对；栈溢出未定位到具体函数，基面其他 Dyn 车道是否同样溢出未验证；每用例耗时取自 nextest（稳定版 rustc 无 --report-time）；仅 Windows x64 | plan_id: PLAN-1150 | plan_revision: 2 | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | reviewed_commit: 402d56d4b784c9ef3cb7f75c1a11e77b00f73a2e | base_commit: 65e3fbd902c45076f1548a0661c2bb15880f3b75 | dependency_revisions: 测试证据绑定 0cd4f1dbc6cbe19fed4695969e7eafd1f4db6c0b（至评审提交仅 1 行规范差异，代码树相同）；master 4214cbebb94ccf5d1ac6b212e8670ba91d0817a4 相对基面只多计划与设计文档提交；rustc 1.98.0 / cargo 1.98.0 / cargo-nextest 0.9.138 | spec_inputs: docs/specs/ace-migration/m2-host.md sha256 9fa445321c904bbfd421c686d431ca48a5d000d5512f3ce7233f2e487bbc452c；docs/specs/ace-migration/m2-os-apps.md sha256 7aeb53bfd805f4116a2091b470de6056378421fe8210c4d61186550310719c0d；计划文件 sha256 16cef9c9fa0c1c4dc92f0526e307af56b5d9d0f97a5b22364996319e62739614 | acceptance_results: AC-01 pass；AC-02 pass；AC-03 partial（记录节点/深度超限为 Error 而非 Resource，R-03）；AC-04 partial（取消子句通过，arena 归属声明与 V-06 判据不成立，R-02）；AC-05 partial（签名、同跑、重入、导出退出通过；shell_run 输出去向与 §5.4 不符 R-01，拒绝在派发之后 R-04，grants/provider 静默忽略 R-05）；V-01～V-05、V-07～V-12、V-14 pass；V-06 partial；V-13 pass（按相对基线零变化口径，29 条基线既有红具名保留）；AC-06 本次评审完成；AC-07 pending(merge) | pending_closeout_gates: 修复后在新冻结提交上重放受影响的 V-04～V-08、V-10 与新增用例，并重跑受影响固定组并集（ace-av、ace-facade、ace-source；改 lowering/av-core 则加 ace-lowering、ace-host）；29 条基线既有红保持具名、不计 PASS；AC-07（规范落盘、合入、wt-guard、向 auto-shell PLAN-084 交接）由 merge 承担 | findings: R-01 blocking；R-02 blocking；R-03 blocking；R-04 should-fix；R-05 should-fix；R-06 should-fix；R-07 should-fix；R-08～R-12 note | evidence: D:/autostack/plan-artifacts/plan-1150/review/review-report.md（sha256 0abcbcc7fb494dbeae64d38dcf791f008ad6b7e8b84693a5971f229ca0189560）及其探针输出、nextest 计时、两套固定组收据 | next: work（计划回到 executing，重开 T-02、T-04、T-05 及其证据；按 R-01～R-07 修复并提交，在新提交上做受影响条目的定向复审）`。
+  - 复审者独立成立的部分：`mir.rs`、`abc.rs`、`contract.rs`、`abc_verify.rs` 与基面逐字节相同；两套收据逐原子比对，HEAD 红而基线绿的为 0，29 条红的 panic 文本两边相同；30 条新用例最长 0.179s，无可达的构建子进程；它自选的 27 个反例里，能力位门（两个面、六个名字）、同名优先、拒绝后不再调用、取消、两处重入、1 MiB 边界、非法 UTF-8、import 准入、`exit` 映射、panic 后的状态、线程隔离全部符合预期。
+  - 发现摘要：R-01 `shell_run` 的 stdout/stderr 校验后被丢弃，§5.4 要求写进 console 捕获；R-02 记录是脱离 arena 账本的 Rust 自有值（只做 `shell_query` 的脚本 arena 分配为 0），「由 arena 拥有」不成立，V-06 的「确有分配」来自脚本自己的字符串拼接；R-03 记录超过 json 节点或深度预算时被改写成 `Error`，不是 `Resource`；R-04 `console=false` 的拒绝发生在宿主回调之后；R-05 `grants`、`provider` 被静默忽略；R-06 `attach_borrowed`/`attach` 的作用域在非 LIFO 释放或 `mem::forget` 下留悬垂指针（安全代码里复现 use-after-free），共享形跨线程释放会泄漏挂载；R-07 三层以上成员读链的拼接在 1 MiB 主线程上编译期栈溢出、进程中止；R-08～R-12 是条文、规范精度与范围外的备注。
 
 ## 10. 待澄清事项
 
