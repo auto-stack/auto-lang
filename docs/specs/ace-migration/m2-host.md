@@ -262,3 +262,36 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
   读新描述符因 `deny_unknown_fields` 报 `foreign.prepared`（fail-closed）。
 - 规则正文与 oracle 见 [language-parity](../auto-av/language-parity.md) 的
   PLAN-1125 增量。
+
+## PLAN-1150：Shell 宿主内建（`shell.host/1`）与公开桥
+
+> 来源：[Design 62](../../design/62-ace-host-callback-lane.md)、
+> [PLAN-1150](../../plans/1150-ace-host-shell-callback-lane.md)。承接 auto-shell
+> [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md) 的宿主回调缺口。
+
+嵌入宿主（首先是 auto-shell 的 `ash`）经公开接口把 Shell 操作交给 AV 脚本。机制仿
+`widget.host/1`：源级目录把裸名映射到固定宿主符号，降级为宿主 import，执行器在
+`PlatformCall` 分支查平台操作表之前分流，把真实 `Value` 写回槽位。不改 `HostCall` 的
+指令形状，不新增 MIR/ABC 指令。
+
+| 面 | 接口/事实 | 来源 |
+|---|---|---|
+| 内建目录 | 能力位与类别同为 `shell.host/1`。`system(cmd) -> StrOwned`（`auto.shell.system.v1`，去掉末尾换行）、`shell_query(cmd) -> Dyn`（`.query.v1`）、`shell_run(cmd) -> I32`、`system_status() -> I32`、`export(k, v) -> I32`、`exit(code)`（源级 Unit，import 签名记 I32） | `experimental/ace/crates/core/src/source/shell_ops.rs`、`experimental/ace/crates/av-core/src/shell_host.rs` |
+| 名字归属 | 这些是裸名：仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数或局部优先；不带能力位时得普通的未解析诊断 | `core/src/source/{resolve,packages/binding}.rs` |
+| 记录形态 | 宿主以 JSON 数组交回记录；`shell_query` 用 `json.value/1` 的解析器转成 `Dyn`，脚本可 `rows[0].name`；空 stdout 视为 `[]` | `av-core/src/shell_host.rs` |
+| 错误 | 宿主拒绝或失败成为 `ExecOutcome::Error { message, span }`，消息带宿主文本；该次运行里宿主不再被调用。命令非零退出不是错误 | `av-core/src/shell_host.rs` |
+| 取消与重入 | 分派前查取消标志，置位则 `Cancelled` 且宿主不被调用；回调在途时再次触达宿主得 `host.reentry` | `av-core/src/{shell_host,av}.rs` |
+| 上限 | 文本每流每次调用 1 MiB（沿 `json.value/1`）；超限是 `Resource`，不截断成成功；非法 UTF-8 是具名失败 | `av-core/src/shell_host.rs` |
+| 资源 | 记录列表由来宾 arena 拥有，账本闭合；被捕获的文本是脱离 arena 的自有句柄，由 Rust 所有权释放 | `experimental/ace/crates/av/tests/cases/plan1150_shell_host.rs` |
+| 宿主挂载 | `shell_host::attach_borrowed(&mut dyn ShellHostProvider)`（带借用期的作用域）与 `attach(Option<Arc<Mutex<_>>>)`；执行器单线程同步，作用域析构时恢复先前挂载 | `av-core/src/shell_host.rs` |
+| 公开桥 | `auto_lang_ace_host::shell_bridge::{ShellHost, ShellRun, ShellHostError, run_shell_script}`，签名不含 ACE 内部类型。脚本在普通 Auto 车道编译（顶层语句即脚本体），在调用方线程上执行一次。`AceRequest` 不改：`console` 授权打印，`cancel` 即宿主的标志，`wall` 限界 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
+| 永久验证 | `plan1150_shell_host.rs` 17 例与 `auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例；固定组 `ace-av`、`ace-facade` | 同左 |
+
+边界（现值开放项）：
+
+- `exit(code)` 沿既有映射为 `HostFailure { code: "av.exit" }`，码在消息里。
+- Dyn 上没有 `.len()`，不能 `for … in`；缺成员读是运行期陷阱 `ObjectMissing`。
+- `shell_query` 不保留 stderr 与退出码；退出码经 `system_status()` 可读。
+- `run_shell_script` 不支持 argv、stdin 文本、非默认入口与额外能力位，均为具名拒绝。
+- 文本上限 1 MiB 沿 json 原语，待 auto-shell 的真实脚本确认是否需要调整。
+- 会话里的文本状态、会话内回调与执行中取消属 Design 62 阶段 2，未交付。
