@@ -277,7 +277,7 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 | 面 | 接口/事实 | 来源 |
 |---|---|---|
 | 内建目录 | 能力位与类别同为 `shell.host/1`。`system(cmd) -> StrOwned`（`auto.shell.system.v1`，去掉末尾换行）、`shell_query(cmd) -> Dyn`（`.query.v1`）、`shell_run(cmd) -> I32`、`system_status() -> I32`、`export(k, v) -> I32`、`exit(code)`（源级 Unit，import 签名记 I32） | `experimental/ace/crates/core/src/source/shell_ops.rs`、`experimental/ace/crates/av-core/src/shell_host.rs` |
-| 名字归属 | 这些是裸名：仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数或局部优先；不带能力位时得普通的未解析诊断 | `core/src/source/{resolve,packages/binding}.rs` |
+| 名字归属 | 这些是裸名：仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数或局部优先；不带能力位时目录完全不参与——纯源码入口得 resolver 的普通未解析诊断，包面沿用绑定层自己的 `unknown function`（`source.module-symbol`），与目录存在之前相同 | `core/src/source/{resolve,packages/binding}.rs` |
 | 记录形态 | 宿主以 JSON 数组交回记录；`shell_query` 用 `json.value/1` 的解析器转成 `Dyn`，脚本可 `rows[0].name`；空 stdout 视为 `[]` | `av-core/src/shell_host.rs` |
 | 错误 | 宿主拒绝或失败成为 `ExecOutcome::Error { message, span }`，消息带宿主文本；该次运行里宿主不再被调用。命令非零退出不是错误 | `av-core/src/shell_host.rs` |
 | 取消与重入 | 分派前查取消标志，置位则 `Cancelled` 且宿主不被调用；回调在途时再次触达宿主得 `host.reentry` | `av-core/src/{shell_host,av}.rs` |
@@ -285,7 +285,7 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 | 资源 | 记录列表由来宾 arena 拥有，账本闭合；被捕获的文本是脱离 arena 的自有句柄，由 Rust 所有权释放 | `experimental/ace/crates/av/tests/cases/plan1150_shell_host.rs` |
 | 宿主挂载 | `shell_host::attach_borrowed(&mut dyn ShellHostProvider)`（带借用期的作用域）与 `attach(Option<Arc<Mutex<_>>>)`；执行器单线程同步，作用域析构时恢复先前挂载 | `av-core/src/shell_host.rs` |
 | 公开桥 | `auto_lang_ace_host::shell_bridge::{ShellHost, ShellRun, ShellHostError, run_shell_script}`，签名不含 ACE 内部类型。脚本在普通 Auto 车道编译（顶层语句即脚本体），在调用方线程上执行一次。`AceRequest` 不改：`console` 授权打印，`cancel` 即宿主的标志，`wall` 限界 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
-| 永久验证 | `plan1150_shell_host.rs` 17 例与 `auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例；固定组 `ace-av`、`ace-facade` | 同左 |
+| 永久验证 | `plan1150_shell_host.rs` 17 例（`ace-av`）、`auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例（`ace-facade`）、`shell_ops.rs` 目录单元 3 例与绑定层能力位门 1 例（`ace-source`） | 同左 |
 
 边界（现值开放项）：
 
