@@ -283,6 +283,30 @@ core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 
 
 AutoUI 侧各批没有做这种逐批复核：那些用例直接调用 prep 的私有函数，退回实现会让测试编译失败，只能说明"函数不存在"，区分不了行为。它们的反控是同一用例内的"不改写"断言，已在 V-05 表里列出。
 
+**第八轮（2026-11-29，健康检查与同步 master）**
+
+健康检查：两仓工作树无残留调试代码（`ZZ1153`、临时 `eprintln!` 均为 0）；改动文件的 rustfmt 漂移与各自基线相同（唯一 +1 的是 `plan981_grammar_scope.rs`，重录文法 ID 的注释行）。
+
+**master 已前进**：PLAN-1154（AV 类型与所有权）在工作期间合入并归档，改了 `resolve.rs`、`age_component.rs`、`mir_verify` 等；auto-ui master 新增 `38a40b7a`（纯 store 单元 helper 的 `str` 结果归一为 `Str`）。两个计划分支已变基到当前 master：
+
+- auto-lang `plan-1153-dev`：基 `7f89e1358`，6 个提交重放为 `123678bb5…6dc1759eb`，另有 `d5493a47d`。`plan981_grammar_scope.rs` 冲突——1153 与 1154 各自重录过 age-package 文法 ID，合并后重算：age-package = `77cf35fc…`（叠在 1154 的 `401f6a19…` 之上），age-component 的 `20f7af84…` 与其余邻居不变。
+- auto-ui `plan-1153-dev`：基 `38a40b7a`，4 个提交无冲突重放。
+
+变基后复核：
+
+| 项 | 结果 |
+|---|---|
+| core conformance | 1060 过、0 失败（含 1154 新增用例） |
+| AutoUI `ace_source_prep` | 89 过、2 失败（既有红两例） |
+| 007 `--source` 真窗 | exit 0、7 帧、`errors=[]`、60 条 label（`Dashboard`/`123k`…） |
+| 011 `--project` 真窗 | exit 0、12 帧、`errors=[]`；五事件 `Ok`，终态 `pbase=HEX`、`pnum_lo=255` |
+| 018 `--project` | LOADED（开窗仍停在共享 store 布局） |
+| 026 `--project` | 与变基前相同：`runtime_handler_0_23` 的 `mir.list-type` |
+
+窗口二进制 SHA256 `56c218c237585431cc3c25145648c7eb31b2d5e41c19282779d18a55de9b6fab`（auto-lang `d5493a47d` + auto-ui 变基后分支）。证据 `plan-artifacts/plan-1153/t05-windows/{007-source,011-v01}-rebased.{json,log}`。
+
+**"移交 1154"的提议已不成立**：1154 已归档（`cb7419b0f` 归档、`24ab823a1` 合并报告，并已回填 985 的 W1 行）。026 的记录字面量定型与 018 的共享 store 布局如果要离开本计划，需要一个新的计划或并入另一个在途计划——去向仍待用户裁定；本计划保持 `blocked`。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
