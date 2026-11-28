@@ -5593,6 +5593,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **2026-11-28 部分关闭（`9a8b8691f`）**：**文本视图 cell 已端到端打通**（`let s = "hello"` 的字面量直接绑定），真实 PE 上 `print(s)`、`s.len()`、`s.view`、`let t = s` 均正确；矩阵 89 PASS / 0 `adapter_error`。**仍开**：(a) owned 文本 cell（`var title Str = "..".clone()`）需要 owned 车道的 cell 载体；(b) List cell：`var items = [20, 22]` + `fn main` 整个程序解析成一个 `script-item`，数组字面量降低只在语句层，模块级 `auto-var-item` 取不到该路径。
 
 - **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
+- **2026-11-29 再关闭一层（`dd6ea1a48`）**：(b) List cell 已端到端打通——`av.parity.1085.list-global` 在真实 PE 上 exit 42，矩阵 90 PASS。该行的根因不在原生 cell 层而在绑定与脚本检查：无标注模块 `var` 被投影成脚本项下的 `var-stmt`（类别 `local_var_decl`），脚本里的函数入口是 `nested-fn-stmt`；见计划 T-04 记录。**仍开**：(a) owned 文本 cell。
 - **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
   1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
   2. 第一墙：`lower_expressions` 只给 core value 通道的行登记表达式，视图通道的字面量及其包装行拿不到表达式（`value < 0`）。放行后第二墙：
@@ -5602,6 +5603,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：约 10 行 required 语料；同时是 `D-1142-06`（脚本顶层 `let`/`var` 第三层）在非标量通道上的延伸。
 - **owner**：PLAN-1142 T-04/T-05（文本与 List 原生 cell 全链），1143 消费实跑证据。
 - **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），逐项按原 oracle 验收应支持的用例及既有预期拒绝，补初始化、借用与所有权负控。矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+
+## D-1142-13 — 定义了 `main` 的脚本同时带顶层语句时被拒；`ace-aac-syntax` 的 `aac1046_corpus_text` 整组并行下撞墙钟门（OPEN，2026-11-29 PLAN-1142 work）
+
+- **现象**：(a) `var a = 1` / `var b = 2` / `a = 3` / `fn main() int { return a + b }` 在 Gen1 编译侧为 `hir.unsupported`——`supported_source_item` 因顶层赋值语句把脚本项判为不受支持，`script_tail` 给出「无尾值」，`lower_core` 拒绝「脚本入口与 `main` 并存」。纯粹的模块声明 + `main`（`var a = 1` + `fn main`）已通过（`dd6ea1a48`）。(b) 固定组 `ace-aac-syntax` 为 52/53：`aac1046_corpus_text` 的 parse 阶段 `Timeout { after: ~8.2s }`。
+- **实测与归因**：(a) 是未定义形态的干净拒绝（有 `main` 时顶层语句何时执行尚无语言语义），不是回归——矩阵 `cl-res46` 相对 `cl-res45` PASS 丢失 0。(b) 用**改动前**的原生驱动（`prep/native-b18*`，2026-11-28 21:39 备）跑同一整组同样 52/53、同一条、同超时；单跑该用例新旧驱动均 PASS（5.6s / 6.5s）。即既有的整组并行墙钟门问题，与 `dd6ea1a48` 无关；按仓规记为首次红 + 对照归因，不充 PASS。
+- **与实现的关系**：(a) 若要支持，需要先定语义（顶层语句并入 `main` 之前？），再让 `promote_module_script` 与脚本入口共存。(b) 需要单测该用例在整组并行下的耗时构成（parse 预算 `FrontBudget::WORK_OWNED_64MIB` 之外的 8s 墙钟来自哪里），再决定是放宽门还是拆用例。
+- **owner**：PLAN-1142 T-04（a）；ACE 语法一致性组 owner（b）。
+- **关闭条件**：(a) 该形态有明确的语言语义并且真实 PE 结果正确，或语料明确其为拒绝用例；(b) `ace-aac-syntax` 整组 53/53，且对照证明不是靠放宽门得到。
 
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
