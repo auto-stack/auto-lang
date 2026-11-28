@@ -1066,16 +1066,20 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 ## 受检通知通道与包面宿主存储/时钟（PLAN-1155）
 
 - **通知（W1，复用 legacy `__toast` 通道）**：外部 `toast()`/`toast.<variant>(msg,
-  position:, duration:)` 的 handler 闭包由 AutoUI 包面 prep 归一化为受检 `__toast`
+  position:, duration:)` 的 handler 闭包由 AutoUI **组件面** prep
+  （`prepare_component_source_for_target`）归一化为受检 `__toast`
   模型字段的**追加赋值**（记录格式与 legacy 通道同：`\u{1E}` 分隔、
   `kind\u{1F}msg\u{1F}position\u{1F}duration_ms` 四段；消息保持作者字面量原样作
   拼接操作数）。桌面桥在 `diff_and_apply` 按每实例**消费水位线**只解析新增尾巴
   入队（事件道无宿主清空回写，追加+水位线代替）；宿主编排拍压栈、按
-  `shown_at + duration_ms` 清扫到期（200ms 下限、堆叠上限 8 与 legacy 同）。
+  `shown_at + duration_ms` 清扫到期（200ms 下限与 legacy 同）；desktop shell
+  腿与 legacy `__toast` 通道共用堆叠（上限 8），node Component 腿（本组验收
+  窗口）为进程级展示栈，无 8 条上限。
   未登记变体（如 `toast.custom`）不改写——handler 具名缺席
-  （`no on <msg> handler is declared`），不静默成功。事件道宿主效应
-  （`auto.widget.notify.*`）不在本组扩：Atom 描述子无 `eval` 语句形/`unit`
-  类型且授予集不含 `widget.host/1`（116 R-23 记过名的语言面）。
+  （`no on <msg> handler is declared`），不静默成功。受检宿主效应路线
+  （通知 op 进宿主目录/AV spec/provider）不在本组扩：事件道 Atom 描述子无
+  `eval` 语句形/`unit` 类型且授予集不含 `widget.host/1`（116 R-23 记过名的
+  语言面，实测双重边界拒）。
 - **包面存储宿主（W1）**：`storage.get(<key>)`/`storage.set(<key>, <value>)` 登记为
   `widget.host/1` 宿主内建（dotted 接收者 `storage`，符号
   `auto.widget.storage.get.v1`/`auto.widget.storage.set.v1`），包面 handler 直达
