@@ -228,3 +228,28 @@ widget App {
         unit("app", "util", util),
     ]));
 }
+
+/// ⑤view-data 字面量循环体：循环体按惰性游走、不带循环作用域；体内引用循环下标/值的
+/// 属性（026 的 `for i, r in … { table-row (key: "ar-" + i) { … } }`）不能再当普通检查
+/// 压入——此前整包以 `no local named i` 拒。对照：循环外的同形 `key` 仍被检查。
+#[test]
+fn p1153_view_data_loop_body_referencing_loop_names_compiles() {
+    let app = r#"widget App {
+    model {
+        var rows List = [ { id: "a" }, { id: "b" } ]
+    }
+    view {
+        col {
+            for i, r in .rows {
+                row (key: "k-" + i) {
+                    text "x" {}
+                }
+            }
+        }
+    }
+    msg { Init }
+    on { .Init -> {} }
+}
+"#;
+    or_report(compile_main(&[unit("app", "app", app)]));
+}

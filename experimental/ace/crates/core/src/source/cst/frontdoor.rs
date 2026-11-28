@@ -1854,12 +1854,16 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // PLAN-980 view-if：条件表达式入绑定验证 +
                                 // 双子树照走。
                                 ComponentViewItem::Cond(c) => {
-                                    checks.push(ScopedViewCheck::Condition(&c.cond), loops);
+                                    // PLAN-1153（026 真语料）：view-data 字面量循环体按惰性游走，不带循环作用域；
+                                    // 体内引用循环变量的表达式不能当普通检查压入（会以 `no local named` 拒）。
+                                    if !inert {
+                                        checks.push(ScopedViewCheck::Condition(&c.cond), loops);
+                                    }
                                     collect_item_exprs(&c.then_items, msgs, view_data, loops, inert, checks)?;
                                     collect_item_exprs(&c.else_items, msgs, view_data, loops, inert, checks)?;
                                 }
                                 ComponentViewItem::Entry(en) => {
-                                    if event_binding_msg(en, msgs).is_some() || en.message_call().is_some() {
+                                    if inert || event_binding_msg(en, msgs).is_some() || en.message_call().is_some() {
                                         continue;
                                     }
                                     match &en.value {
