@@ -702,7 +702,7 @@ impl ComponentEventSession {
         // 只是句柄克隆（共享同一缓冲），`push`/`remove` 立刻改到 cell 上，调用方的
         // "失败后恢复备份"回不去旧态。这里在执行前把每个列表 cell 换成**隔离的缓冲
         // 副本**，整个执行放进全局事务：执行失败（trap/预算/基础设施）连缓冲一起
-        // 回到执行前；成功或挂起（帧保留、稍后续跑）则保留副本。
+        // 回到执行前；成功、挂起或分片让出（帧保留、稍后续跑）则保留副本。
         fn forked(
             snap: &ProgramSnapshot,
             rest: &[usize],
@@ -711,9 +711,10 @@ impl ComponentEventSession {
         ) -> Result<HttpEntryOutcome, String> {
             match rest.split_first() {
                 None => match execute() {
-                    // 成功或挂起：事务提交，隔离缓冲保留。
+                    // 成功、挂起或分片让出：事务提交，隔离缓冲保留。
                     ok @ (HttpEntryOutcome::Completed(ExecOutcome::Success { .. }, _)
-                    | HttpEntryOutcome::Suspended(_)) => Ok(ok),
+                    | HttpEntryOutcome::Suspended(_)
+                    | HttpEntryOutcome::Sliced(_)) => Ok(ok),
                     // 失败：把结果存下并让事务回滚，随后原样交还调用方。
                     failed_outcome => {
                         *failed.borrow_mut() = Some(failed_outcome);
