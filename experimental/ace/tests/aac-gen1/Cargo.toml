@@ -35,5 +35,9 @@ name = "certification"
 path = "tests/certification.rs"
 
 [[bin]]
+name = "abc-av-run"
+path = "src/bin/abc-av-run.rs"
+
+[[bin]]
 name = "prepare-gen1"
 path = "src/bin/prepare-gen1.rs"

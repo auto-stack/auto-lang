@@ -186,7 +186,9 @@ pub(crate) fn run(
             "a complete closure with resolved functions is required",
         ));
     }
-    let budget = remaining(&request, started)?;
+    // PLAN-1142 T-03: object generation alone takes the size-tiered ceiling;
+    // admission above stayed on the mode's base budget.
+    let budget = remaining_for(&request, bytes.len(), started)?;
     #[cfg(test)]
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
@@ -305,9 +307,20 @@ fn bind_program_state(request: &Request, module: &mut MirModule) -> Result<(), F
 }
 
 fn remaining(request: &Request, started: Instant) -> Result<Duration, Failure> {
-    let max = request.mode.budget().min(Duration::from_millis(u64::from(
-        request.options.remaining_ms,
-    )));
+    remaining_for(request, 0, started)
+}
+
+fn remaining_for(
+    request: &Request,
+    abc_bytes: usize,
+    started: Instant,
+) -> Result<Duration, Failure> {
+    let max = request
+        .mode
+        .build_budget(abc_bytes)
+        .min(Duration::from_millis(u64::from(
+            request.options.remaining_ms,
+        )));
     let left = max.saturating_sub(started.elapsed());
     if left.is_zero() {
         Err(Failure::resource(

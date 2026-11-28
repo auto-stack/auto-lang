@@ -7,6 +7,19 @@ pub const RESPONSE_CAP: usize = ace_native::config::MAX_REQUEST_OBJECTS_BYTES;
 pub const BUILD_BUDGET: Duration = Duration::from_secs(5);
 pub const HOSTED_BUILD_BUDGET: Duration = Duration::from_secs(180);
 pub const CT_BUDGET: Duration = Duration::from_secs(10);
+/// PLAN-1142 T-03: the object-generation ceiling for one ABC, by the ABC's
+/// own size. Small inputs keep `BUILD_BUDGET`; each larger tier is bounded
+/// and measured on the bridge stage alone (about 5.3 us per ABC byte: a
+/// 1,020,070 B ABC takes 5.4 s). The last tier is the hard cap. The parent's
+/// process wall and the worker's execution budget share this rule, and both
+/// stay subject to the caller's remaining deadline. Only AAC object
+/// generation is scaled: the linker, CT and hosted budgets keep their own.
+pub const BUILD_BUDGET_TIERS: [(usize, Duration); 4] = [
+    (1_000_000, BUILD_BUDGET),
+    (2_000_000, Duration::from_secs(12)),
+    (4_000_000, Duration::from_secs(24)),
+    (usize::MAX, Duration::from_secs(48)),
+];
 pub const TARGET: &str = ace_native::config::MN_TARGET;
 
 const HEADER_BYTES: usize = 44;
@@ -28,6 +41,18 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// The object-generation ceiling of this mode for an ABC of `abc_bytes`.
+    pub fn build_budget(self, abc_bytes: usize) -> Duration {
+        match self {
+            Self::NativeObjects | Self::NativeCollections => BUILD_BUDGET_TIERS
+                .iter()
+                .find(|(limit, _)| abc_bytes <= *limit)
+                .map(|(_, budget)| *budget)
+                .unwrap_or(BUILD_BUDGET),
+            _ => self.budget(),
+        }
+    }
+
     pub fn budget(self) -> Duration {
         match self {
             Self::NativeObjects | Self::NativeCollections | Self::NativeScheduler => BUILD_BUDGET,
@@ -417,4 +442,43 @@ impl Outcome {
 
 pub(crate) fn hash_bytes(bytes: &[u8]) -> [u8; 32] {
     *blake3::hash(bytes).as_bytes()
+}
+
+#[cfg(test)]
+mod build_budget_tests {
+    use super::{Mode, BUILD_BUDGET, BUILD_BUDGET_TIERS};
+
+    /// Small inputs keep the frozen ceiling; each tier is bounded and the
+    /// last one is the hard cap. Only AAC object generation is scaled.
+    #[test]
+    fn build_budget_follows_the_abc_size_tiers() {
+        assert_eq!(Mode::NativeCollections.build_budget(0), BUILD_BUDGET);
+        assert_eq!(Mode::NativeCollections.build_budget(999_999), BUILD_BUDGET);
+        // The measured dense ABC (1,020,070 B) needs 5.4 s on the bridge
+        // stage: it sits in the second tier.
+        assert!(Mode::NativeCollections.build_budget(1_020_070) > BUILD_BUDGET);
+        let mut previous = BUILD_BUDGET;
+        for (limit, budget) in BUILD_BUDGET_TIERS {
+            assert!(budget >= previous, "tiers never shrink");
+            assert_eq!(Mode::NativeCollections.build_budget(limit), budget);
+            previous = budget;
+        }
+        assert_eq!(
+            Mode::NativeCollections.build_budget(usize::MAX),
+            Mode::NativeCollections.build_budget(usize::MAX - 1)
+        );
+        // The linker, CT and hosted budgets keep their own rules.
+        assert_eq!(
+            Mode::NativeScheduler.build_budget(9_000_000),
+            Mode::NativeScheduler.budget()
+        );
+        assert_eq!(
+            Mode::NativeHostedCollections.build_budget(9_000_000),
+            Mode::NativeHostedCollections.budget()
+        );
+        assert_eq!(
+            Mode::CompileTime.build_budget(9_000_000),
+            Mode::CompileTime.budget()
+        );
+    }
 }

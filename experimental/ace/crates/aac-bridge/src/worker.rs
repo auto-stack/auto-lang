@@ -124,7 +124,8 @@ impl Client {
         let started = Instant::now();
         let mut encoded = Vec::new();
         let hash = write_frame(&mut encoded, REQUEST_MAGIC, REQUEST_CAP, request, abc)?;
-        self.run_encoded(request, encoded, hash, started, cancel)
+        let abc_bytes = abc.len();
+        self.run_encoded(request, abc_bytes, encoded, hash, started, cancel)
     }
 
     /// File transport into the same contained worker exchange. The caller
@@ -160,9 +161,14 @@ impl Client {
                 "request file exceeds the input cap",
             ));
         }
-        let Frame { metadata, hash, .. } =
-            read_frame::<Request>(encoded.as_slice(), REQUEST_MAGIC, REQUEST_CAP)?;
-        let (response, payload) = self.run_encoded(&metadata, encoded, hash, started, None)?;
+        let Frame {
+            metadata,
+            hash,
+            ref bytes,
+            ..
+        } = read_frame::<Request>(encoded.as_slice(), REQUEST_MAGIC, REQUEST_CAP)?;
+        let (response, payload) =
+            self.run_encoded(&metadata, bytes.len(), encoded, hash, started, None)?;
         let parent = target.parent().ok_or_else(|| {
             Failure::admission("bridge.stage", "response path has no parent directory")
         })?;
@@ -184,14 +190,20 @@ impl Client {
     fn run_encoded(
         &self,
         request: &Request,
+        abc_bytes: usize,
         encoded: Vec<u8>,
         hash: [u8; 32],
         started: Instant,
         cancel: Option<&AtomicBool>,
     ) -> Result<(Response, Vec<u8>), Failure> {
-        let max = request.mode.budget().min(Duration::from_millis(u64::from(
-            request.options.remaining_ms,
-        )));
+        // The process wall is the same size-tiered ceiling the worker applies
+        // to its execution, bounded by the caller's remaining deadline.
+        let max = request
+            .mode
+            .build_budget(abc_bytes)
+            .min(Duration::from_millis(u64::from(
+                request.options.remaining_ms,
+            )));
         let remaining = max.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             return Err(Failure::resource(
