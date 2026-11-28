@@ -1826,7 +1826,8 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
 // one discarded push per element, in source order. The elements must already
 // be lowered expressions; anything else is left to the caller's refusal.
 fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, local int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
-    if (kind(pg, ast, stmt) != "let-stmt" && kind(pg, ast, stmt) != "var-stmt") { return -1 }
+    let declaration_form = kind(pg, ast, stmt)
+    if (declaration_form != "let-stmt" && declaration_form != "var-stmt" && declaration_form != "var-item" && declaration_form != "auto-var-item" && declaration_form != "age-let-item") { return -1 }
     let value = child_with_role(pg, ast, links, stmt, "value")
     if (value < 0) { return -1 }
     var node = value
@@ -3744,13 +3745,17 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     var expressions = paged_new()
     let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, fuel, deadline, errors, script, script_value)
     if (lowered != 0) { return lowered }
+    // A valueless script that also declares `main` is only a container for
+    // its module cells; the function is the entry (PLAN-1142 T-04).
+    var script_active = script >= 0
+    if (script_active && script_value == -2 && script_defines_main(pg, ast, links, declarations, src, script)) { script_active = false }
     var row = 0
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
         let category = decl_category(declarations, row)
         if (category == function_decl() || category == method_decl()) {
             let is_entry_main = category == function_decl() && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
-            if (script >= 0 && is_entry_main) {
+            if (script_active && is_entry_main) {
                 return failed(errors, script, hir_unsupported())
             }
             let body = child_with_role(pg, ast, links, row, "body")
@@ -3821,7 +3826,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         }
         row = row + 1
     }
-    if (script >= 0) {
+    if (script_active) {
         // A value-less program returns 0 from its entry. (A Unit entry would
         // match the corpus channel, but this lane's startup wrapper only
         // takes an i32-family entry; see D-1142-09 for the same boundary.)
@@ -6149,6 +6154,29 @@ fn retag_enum_lanes(pg List<int>, ast List<List<int>>, links List<List<int>>, ty
     return 0
 }
 
+// Whether `entry` is a module-level declaration. The binder records the
+// declaration category on the name row, so an item row is recognised through
+// its name child too (PLAN-1142 T-04).
+fn global_entry(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, entry int) bool {
+    if (global_category(decl_category(declarations, entry))) { return true }
+    let name_row = child_with_role(pg, ast, links, entry, "name")
+    if (name_row >= 0 && global_category(decl_category(declarations, name_row))) { return true }
+    let entry_form = kind(pg, ast, entry)
+    return entry_form == "var-item" || entry_form == "auto-var-item" || entry_form == "const-item" || entry_form == "age-let-item"
+}
+
+// Whether the script item declares the program's `main`.
+fn script_defines_main(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, src List<List<int>>, script int) bool {
+    var child = first_child(links, script)
+    for (child >= 0) {
+        var entry = child
+        if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
+        if (entry >= 0 && kind(pg, ast, entry) == "fn-item" && spelling(src, ast, decl_name(declarations, entry)) == "main") { return true }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
 fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, item int) bool {
     let node_kind = kind(pg, ast, item)
     if (global_category(decl_category(declarations, item))) { return true }
@@ -6164,13 +6192,21 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
         return form == "fn-item" || form == "use-tail-p" || form == "type-item" || global_category(decl_category(declarations, actual))
     }
     if (node_kind == "script-item") {
+        // PLAN-1142 T-04: a program written at the top level parses as one
+        // script item that holds module globals next to its module items
+        // (`fn main` among them). A declaration's category sits on its name
+        // row, so a declaration child is recognised by its own kind too.
         var statement = first_child(links, item)
         var globals = 0
         for (statement >= 0) {
             if (kind(pg, ast, statement) == "stmt") {
                 let entry = first_child(links, statement)
-                if (entry < 0 || !global_category(decl_category(declarations, entry))) { return false }
-                globals = globals + 1
+                if (entry < 0) { return false }
+                let entry_form = kind(pg, ast, entry)
+                let declared = global_entry(pg, ast, links, declarations, entry)
+                let item_form = entry_form == "fn-item" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "public-item"
+                if (!declared && !item_form) { return false }
+                if (declared) { globals = globals + 1 }
             }
             statement = next_sibling(links, statement)
         }
@@ -6199,7 +6235,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
         if (kind(pg, ast, statement) == "stmt") {
             let entry = first_child(links, statement)
             if (value >= 0 || entry < 0) { return -1 }
-            if (!global_category(decl_category(declarations, entry))) {
+            if (!global_entry(pg, ast, links, declarations, entry)) {
                 // A top-level local declaration (`var a = 1`) is an ordinary
                 // script statement: it initializes a script-scope local.
                 let entry_form = kind(pg, ast, entry)
@@ -6236,6 +6272,11 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                 if (plain_form == "expr-stmt" && later_statement(pg, ast, links, statement)) {
                     // The value is the last expression; an earlier one is a
                     // discarded effect (the entry body refuses a non-effect).
+                    statement = next_sibling(links, statement)
+                    continue
+                }
+                let item_form = kind(pg, ast, entry)
+                if (item_form == "fn-item" || item_form == "type-item" || item_form == "use-item-p" || item_form == "enum-item" || item_form == "public-item") {
                     statement = next_sibling(links, statement)
                     continue
                 }
