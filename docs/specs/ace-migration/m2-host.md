@@ -266,7 +266,7 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 ## PLAN-1150：Shell 宿主内建（`shell.host/1`）与公开桥
 
 > 来源：[Design 62](../../design/62-ace-host-callback-lane.md)、
-> [PLAN-1150](../../plans/1150-ace-host-shell-callback-lane.md)。承接 auto-shell
+> [PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)。承接 auto-shell
 > [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md) 的宿主回调缺口。
 
 嵌入宿主（首先是 auto-shell 的 `ash`）经公开接口把 Shell 操作交给 AV 脚本。机制仿
