@@ -119,6 +119,8 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
 
 ## 9. 复审记录
 
+2026-11-28 stage: goal | plan_id: PLAN-1154 | plan_revision: r1 | round: 1 | from: work | to: work | status: executing | outcome: pass（T-01～T-04 完成切片） | worktree: D:/autostack/.wt/lang-1154/auto-lang（plan-1154-dev @9b6cfa78a）＋D:/autostack/.wt/lang-1154/auto-ui（plan-1154-dev @38a40b7a） | commit: auto-lang b74e6fa44＋9b6cfa78a / auto-ui 38a40b7a | next: work/T-05（ace-source+ace-av 固定组运行中）
+
 2026-11-28 stage: new | plan_id: PLAN-1154 | revision: r1 | outcome: pass（已核原入口与三片职责） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
 
 ## 10. 待澄清事项
