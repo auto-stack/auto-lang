@@ -20,6 +20,8 @@ touched_goals: [GOAL-002]
 
 2026-11-28 用户要求把 985 r40 的 W1 剩余工作合成三个计划，只立项。本计划承接通知、012 包面存储及在原入口仍可复现时的 030 选档宿主动作。r1，0/8。
 
+2026-11-29 执行中：T-01～T-05 已交付（通知三页收据、012 包面存储宿主、030 dialog_open 合同恢复、012 组件入口预算档修复并移交 D-1155-01 给在途 1153）；T-06 固定组回归进行中。实施树 `D:/autostack/.wt/lang-1155/{auto-lang,auto-ui}`（plan-1155-dev），AutoLang 侧 4 提交、AutoUI 侧 3 提交；证据 `D:/autostack/plan-artifacts/plan-1155/`。
+
 ## 1. 目标
 
 - 原 Toast、Sonner 的受检处理器能通知正确会话，运行读回提示出现、消失或关闭。复验 alertdialog 的 Cancel／Continue 还会依原源更新状态。
