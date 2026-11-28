@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 2
+current_step: 3
 total_steps: 8
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-stdlib-io.md]
@@ -89,8 +89,9 @@ T-01 与 [1153](1153-age-w1-source-parsing-and-binding.md)、[1154](archive/1154
 - [x] T-02 接通通知并取三页收据
   - work，AC-01/04。依赖 T-01 的 Gallery 基线。关闭 V-01～03。
   - [✅ 2026-11-29] 路线判定：受检宿主效应（AutoLang 目录+AV op）实测被事件道双重边界拒（Atom 描述子无 `eval` 语句形/`unit` 类型；授予集固定无 `widget.host/1`）——即 116 R-23 记过名的语言面，按 §2/§10 预案改走状态桥最小接线（AutoUI 单仓，AutoLang 仓零改动，详证 `plan-artifacts/plan-1155/t02-design.md`）。实现：prep `rewrite_toast_notify`（toast 家族→`__toast` 追加赋值+字段注入）；桥 `diff_and_apply` 水位线尾巴消费；宿主 `checked_toast_step`（BridgeTick 编排：压栈/到期/日志）；evidence 增 `checked_toasts`/`checked_toast_stack`。V-01 toast.at 13 处理器全派发、类别/位置/时长正确、2s 通知 +2115ms 到期、在栈快照正确；V-02 sonner 连发同文不重复去重；V-03 alertdialog 同 handler 状态更新+通知、Cancel/Continue 各一；负控 `toast.custom` 处理器具名丢弃（`no on cancelAction handler is declared`）。单测 4/4（prep 形状/边界、邮箱生命周期）。证据 `plan-artifacts/plan-1155/t02/`。
-- [ ] T-03 接通 012 包面存储
+- [x] T-03 接通 012 包面存储
   - work，AC-02/04。依赖 T-01 的包面基线。独立验所有者、成功与拒绝，关闭 V-04。
+  - [✅ 2026-11-29] 复现原首错：`--project` 装载报 `source.age.handler-effect: storage calls require the owning host`（包面 widget 单元不过 105 的存储仿真）。修：AutoLang 目录登记 `storage.get/set`（dotted 接收者 `storage`）+ `Time.now_sec`（dotted 接收者 `Time`，同页下一首错）为 `widget.host/1` 宿主 op；age_component 存储守卫对**已登记**动词放行、未登记仍具名拒；av-core spec/dispatch/trait + provider 进程级宿主存储（作者命名空间键、空键/保留分隔符键/超长值具名拒、未写键回空串=legacy 口径、生命周期=进程级随宿主）；TS runtime 回退图（无宿主不 trap）。V-04 回放：装载 errors=[]；Init 读空存储回 ""（5 槽）；AAdd 写 "07:30" 后经宿主两次 Init 重读仍为 "07:30"（写→宿主→读回闭环）；单测 4/4。边界：持久化=进程级（不跨重启，具名记入债务候选）。证据 `plan-artifacts/plan-1155/t03/`。
 - [ ] T-04 复验 030 并按需续接宿主动作
   - work，AC-03/04。依赖 030 的 T-01。V-06 原入口已通过时直接留证；实际首错为 `dialog_open` 时恢复 116 合同。
 - [ ] T-05 复验 012 组件登记入口
