@@ -8,16 +8,18 @@
 //! the platform op table and writes a real `Value` back to the slot — text
 //! as an owned `Str`, records as the same `Dyn` the json primitives produce.
 //! A host refusal is `HostError::Io(message)` and ends the evaluation as
-//! `ExecOutcome::Error { message }`.
+//! `ExecOutcome::Error { message }`; a budget overrun is `HostError::Resource`
+//! and ends it as `ExecOutcome::Resource`.
 //!
-//! The provider is attached per run through a thread-local scope
-//! ([`attach`]): the executor is single-threaded and synchronous, and this
-//! keeps the host reachable from every run entry without threading a new
-//! parameter through each of them. The scope restores the previous
-//! attachment on drop, so a nested run inside a host callback cannot leak.
+//! The host is attached per run through a thread-local slot
+//! ([`with_host`], [`with_borrowed_host`]): the executor is single-threaded
+//! and synchronous, and this keeps the host reachable from every run entry
+//! without threading a new parameter through each of them. Both take the
+//! runs as a closure, so the attachment always ends with the call — there is
+//! no scope object a caller could drop out of order or forget.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
 
 use crate::contract::{StrHandle, StrViewSrc, Value};
@@ -26,7 +28,9 @@ use crate::mir::{MirHostImport, MirModule, MirType};
 
 pub const CATEGORY: &str = "shell.host/1";
 pub const CAPABILITY: &str = "shell.host/1";
-/// Per-call byte budget recorded on the import (the json primitive tuple).
+/// Per-call byte budget recorded on the import (the json primitive tuple). It
+/// takes part in ABC serialization and admission only; what a call may hand
+/// back is bounded by [`MAX_TEXT_BYTES`], checked at the call.
 pub const MAX_CALL_BYTES: usize = 65_536;
 /// Text budget per call for the captured streams (the json primitive's).
 pub const MAX_TEXT_BYTES: usize = 1 << 20;
@@ -64,12 +68,36 @@ const P_2TEXT: &[Param] = &[Param::Text, Param::Text];
 const P_I32: &[Param] = &[Param::I32];
 
 const SPECS: &[ShellSpec] = &[
-    ShellSpec { symbol: SYSTEM, params: P_TEXT, result: Ret::Str },
-    ShellSpec { symbol: QUERY, params: P_TEXT, result: Ret::Dyn },
-    ShellSpec { symbol: RUN, params: P_TEXT, result: Ret::I32 },
-    ShellSpec { symbol: STATUS, params: P_EMPTY, result: Ret::I32 },
-    ShellSpec { symbol: EXPORT, params: P_2TEXT, result: Ret::I32 },
-    ShellSpec { symbol: EXIT, params: P_I32, result: Ret::Unit },
+    ShellSpec {
+        symbol: SYSTEM,
+        params: P_TEXT,
+        result: Ret::Str,
+    },
+    ShellSpec {
+        symbol: QUERY,
+        params: P_TEXT,
+        result: Ret::Dyn,
+    },
+    ShellSpec {
+        symbol: RUN,
+        params: P_TEXT,
+        result: Ret::I32,
+    },
+    ShellSpec {
+        symbol: STATUS,
+        params: P_EMPTY,
+        result: Ret::I32,
+    },
+    ShellSpec {
+        symbol: EXPORT,
+        params: P_2TEXT,
+        result: Ret::I32,
+    },
+    ShellSpec {
+        symbol: EXIT,
+        params: P_I32,
+        result: Ret::Unit,
+    },
 ];
 
 fn lookup_spec(symbol: &str) -> Option<&'static ShellSpec> {
@@ -137,7 +165,10 @@ pub fn validate_import(module: &MirModule, h: &MirHostImport) -> Result<(), Admi
     {
         return Err(AdmissionError {
             code: "shell.signature",
-            message: format!("shell host signature/capability mismatch for `{}`", h.symbol),
+            message: format!(
+                "shell host signature/capability mismatch for `{}`",
+                h.symbol
+            ),
         });
     }
     if !module.capabilities.iter().any(|c| c == CAPABILITY) {
@@ -161,8 +192,18 @@ pub struct ShellRun {
 /// with the host's own diagnostic text.
 pub trait ShellHostProvider: Send {
     /// Run `cmd` through the host shell and capture its output. A non-zero
-    /// exit status is a normal result, not an error.
+    /// exit status is a normal result, not an error. Nothing is printed here:
+    /// `system()` returns the captured stdout, `shell_run` hands both
+    /// streams to the run's console.
     fn run(&mut self, cmd: &str) -> Result<ShellRun, HostError>;
+    /// `shell_query`: the pipeline's records as a JSON array of objects. A
+    /// provider whose shell has a structured query path overrides this; the
+    /// default serves the call from the captured stdout of [`Self::run`].
+    fn query(&mut self, cmd: &str) -> Result<String, HostError> {
+        let run = self.run(cmd)?;
+        String::from_utf8(run.stdout)
+            .map_err(|_| HostError::Io("shell.host: query records are not valid UTF-8".into()))
+    }
     /// The exit status of the most recent `run`.
     fn last_status(&mut self) -> i32;
     /// Export an environment variable.
@@ -173,22 +214,58 @@ type SharedHost = Arc<Mutex<dyn ShellHostProvider>>;
 
 thread_local! {
     static ATTACHED: RefCell<Option<SharedHost>> = RefCell::new(None);
+    /// A host lent to the runs started on this thread while the body of
+    /// [`with_borrowed_host`] runs (the in-process form; it shadows the
+    /// shared attachment for that time).
+    static BORROWED: Cell<Option<*mut dyn ShellHostProvider>> = const { Cell::new(None) };
+    /// True while a shell host call is in flight on this thread.
+    static IN_HOST: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Restores the previous attachment on drop.
-pub struct ShellHostScope(Option<SharedHost>);
+fn borrowed_ptr() -> Option<*mut dyn ShellHostProvider> {
+    BORROWED.with(Cell::get)
+}
 
-impl Drop for ShellHostScope {
+/// Puts a previous attachment back when dropped, unwind included. Local to
+/// the `with_*` functions: callers never hold one.
+struct RestoreShared(Option<SharedHost>);
+
+impl Drop for RestoreShared {
     fn drop(&mut self) {
         ATTACHED.with(|slot| *slot.borrow_mut() = self.0.take());
     }
 }
 
-/// Attach (or detach, with `None`) a host for the runs started on this
-/// thread while the returned scope is alive.
-pub fn attach(host: Option<SharedHost>) -> ShellHostScope {
+/// The borrowed counterpart of [`RestoreShared`].
+struct RestoreBorrowed(Option<*mut dyn ShellHostProvider>);
+
+impl Drop for RestoreBorrowed {
+    fn drop(&mut self) {
+        BORROWED.with(|slot| slot.set(self.0.take()));
+    }
+}
+
+/// Lend a shared host (or none) to the runs started on this thread while
+/// `body` runs. The previous attachment is back when `body` returns.
+pub fn with_host<R>(host: Option<SharedHost>, body: impl FnOnce() -> R) -> R {
     let previous = ATTACHED.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), host));
-    ShellHostScope(previous)
+    let _restore = RestoreShared(previous);
+    body()
+}
+
+/// Lend a host to the runs started on this thread while `body` runs. The
+/// host is only called on this thread, from inside those runs, and the
+/// attachment ends when `body` returns or unwinds — while the borrow is
+/// still alive.
+pub fn with_borrowed_host<R>(host: &mut dyn ShellHostProvider, body: impl FnOnce() -> R) -> R {
+    // The slot is `'static`, but the pointer is only read back inside `body`,
+    // and the borrow outlives that call: it cannot be used elsewhere until
+    // this function returns, after the slot has been restored.
+    let pointer: *mut dyn ShellHostProvider =
+        unsafe { std::mem::transmute(host as *mut dyn ShellHostProvider) };
+    let previous = BORROWED.with(|slot| slot.replace(Some(pointer)));
+    let _restore = RestoreBorrowed(previous);
+    body()
 }
 
 /// Whether a host is attached on this thread right now.
@@ -196,59 +273,21 @@ pub fn attached() -> bool {
     ATTACHED.with(|slot| slot.borrow().is_some()) || borrowed_ptr().is_some()
 }
 
-thread_local! {
-    /// A host borrowed for the runs started on this thread while its
-    /// [`BorrowedHostScope`] is alive (the in-process form; it shadows the
-    /// shared attachment for the scope's duration).
-    static BORROWED: std::cell::Cell<Option<*mut dyn ShellHostProvider>> =
-        const { std::cell::Cell::new(None) };
-}
-
-fn borrowed_ptr() -> Option<*mut dyn ShellHostProvider> {
-    BORROWED.with(std::cell::Cell::get)
-}
-
-/// Restores the previous borrowed host on drop. It carries the borrow, so the
-/// host cannot be used after the borrow ends.
-pub struct BorrowedHostScope<'a> {
-    previous: Option<*mut dyn ShellHostProvider>,
-    borrow: std::marker::PhantomData<&'a mut dyn ShellHostProvider>,
-}
-
-/// Lend a host to the runs started on this thread while the returned scope is
-/// alive. The host is only called on this thread, from inside those runs.
-pub fn attach_borrowed(host: &mut dyn ShellHostProvider) -> BorrowedHostScope<'_> {
-    // The attachment slot is `'static`, but the pointer is only ever read
-    // back while the returned scope — which holds the borrow — is alive.
-    let pointer: *mut dyn ShellHostProvider =
-        unsafe { std::mem::transmute(host as *mut dyn ShellHostProvider) };
-    let previous = BORROWED.with(|slot| slot.replace(Some(pointer)));
-    BorrowedHostScope { previous, borrow: std::marker::PhantomData }
-}
-
-impl Drop for BorrowedHostScope<'_> {
-    fn drop(&mut self) {
-        BORROWED.with(|slot| slot.set(self.previous));
-    }
-}
-
-thread_local! {
-    /// True while a shell host call is in flight on this thread.
-    static IN_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// Whether a shell host call is in flight on this thread — a run started
 /// from inside a host callback sees this and can refuse by name before it
 /// starts.
 pub fn inside_host_call() -> bool {
-    IN_HOST.with(std::cell::Cell::get)
+    IN_HOST.with(Cell::get)
 }
 
 /// Call the attached host for `symbol`. Reentry is refused by name: a run
 /// started from inside a shell host callback cannot reach the host again,
 /// so a late callback cannot recurse into the shell.
-fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R) -> Result<R, HostError> {
-    if IN_HOST.with(std::cell::Cell::get) {
+fn call_host<R>(
+    symbol: &str,
+    call: impl FnOnce(&mut dyn ShellHostProvider) -> R,
+) -> Result<R, HostError> {
+    if IN_HOST.with(Cell::get) {
         return Err(HostError::Io(format!(
             "host.reentry: reentrant shell host call for `{symbol}`"
         )));
@@ -262,8 +301,8 @@ fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R
     }
     let _reset = Reset;
     if let Some(borrowed) = borrowed_ptr() {
-        // SAFETY: set by `attach_borrowed`, whose scope keeps the borrow
-        // alive and restores the previous pointer before the borrow ends.
+        // SAFETY: set by `with_borrowed_host`, whose `body` keeps the borrow
+        // alive and has not returned yet.
         return Ok(call(unsafe { &mut *borrowed }));
     }
     let host = ATTACHED
@@ -276,11 +315,20 @@ fn with_host<R>(symbol: &str, call: impl FnOnce(&mut dyn ShellHostProvider) -> R
 }
 
 /// What one shell builtin produces for the executor.
+#[derive(Debug)]
 pub enum ShellOutcome {
     /// A guest value for the call's destination slot.
     Value(Value),
     /// The script asked to terminate: the requested exit code.
     Exit(i32),
+    /// `shell_run`: the command's exit status, with its captured streams as
+    /// the run's console output. The executor writes them; the host does not
+    /// print them itself.
+    Through {
+        status: i32,
+        stdout: String,
+        stderr: String,
+    },
 }
 
 fn text_str<'a>(val: &'a Value, op: &str) -> Result<Cow<'a, str>, HostError> {
@@ -344,8 +392,16 @@ fn stream_text(bytes: &[u8], op: &str, stream: &str) -> Result<String, HostError
         .map_err(|_| HostError::Io(format!("{op}: {stream} is not valid UTF-8")))
 }
 
-/// `system()` returns stdout without its trailing line terminators — the
-/// contract auto-shell's AutoVM `system()` already keeps.
+fn cmd_arg(symbol: &str, args: &[Value]) -> Result<String, HostError> {
+    text_str(
+        args.first()
+            .ok_or_else(|| HostError::Io("missing command".into()))?,
+        symbol,
+    )
+    .map(Cow::into_owned)
+}
+
+/// `system()` returns stdout without its trailing line terminators.
 fn trim_trailing_newlines(mut bytes: &[u8]) -> &[u8] {
     while let Some(last) = bytes.last() {
         if *last == b'\n' || *last == b'\r' {
@@ -355,12 +411,6 @@ fn trim_trailing_newlines(mut bytes: &[u8]) -> &[u8] {
         }
     }
     bytes
-}
-
-fn run_arg(symbol: &str, args: &[Value]) -> Result<ShellRun, HostError> {
-    let cmd = text_str(args.first().ok_or_else(|| HostError::Io("missing command".into()))?, symbol)?
-        .into_owned();
-    with_host(symbol, |host| host.run(&cmd))?
 }
 
 /// Dispatch one shell host builtin on the executor's thread.
@@ -377,64 +427,83 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
     match symbol {
         EXIT => Ok(ShellOutcome::Exit(int_arg(&args[0], symbol)?)),
         SYSTEM => {
-            let run = run_arg(symbol, args)?;
+            let cmd = cmd_arg(symbol, args)?;
+            let run = call_host(symbol, |host| host.run(&cmd))??;
             let text = stream_text(&run.stdout, symbol, "stdout")?;
             Ok(ShellOutcome::Value(owned_str(
                 String::from_utf8_lossy(trim_trailing_newlines(text.as_bytes())).into_owned(),
             )))
         }
         QUERY => {
-            let run = run_arg(symbol, args)?;
-            let text = stream_text(&run.stdout, symbol, "stdout")?;
-            // The host reports records as a JSON array; an empty query is an
-            // empty list. The json primitive's parser does the conversion, so
-            // records are the same Dyn the AGE lane already indexes.
-            let json = if text.trim().is_empty() { "[]" } else { text.as_str() };
-            let value = crate::json_value::dispatch(
-                "auto.json.parse.v1",
-                &[owned_str(json.to_string())],
-            )
-            .map_err(|error| match error {
-                HostError::Resource => HostError::Io(format!(
-                    "{symbol}: records exceed the json value budget"
-                )),
-                other => other,
-            })?;
-            Ok(ShellOutcome::Value(value))
+            let cmd = cmd_arg(symbol, args)?;
+            let records = call_host(symbol, |host| host.query(&cmd))??;
+            // The records cross as JSON under the text budget; an empty or
+            // blank answer is an empty list. Whatever JSON arrives becomes the
+            // same Dyn the json primitive produces (an array of objects is
+            // what `shell_query` is for; anything else is the host's choice).
+            if records.len() > MAX_TEXT_BYTES {
+                return Err(HostError::Resource);
+            }
+            let json = if records.trim().is_empty() {
+                "[]"
+            } else {
+                records.as_str()
+            };
+            // The json primitive's own node/depth budget is a resource
+            // denial too: it propagates as `Resource`, never as a text error.
+            crate::json_value::dispatch("auto.json.parse.v1", &[owned_str(json.to_string())])
+                .map_err(|error| match error {
+                    HostError::Io(message) => {
+                        HostError::Io(format!("{symbol}: records are not valid JSON: {message}"))
+                    }
+                    other => other,
+                })
+                .map(ShellOutcome::Value)
         }
         RUN => {
-            let run = run_arg(symbol, args)?;
-            stream_text(&run.stdout, symbol, "stdout")?;
-            stream_text(&run.stderr, symbol, "stderr")?;
-            Ok(ShellOutcome::Value(Value::I32(run.status)))
+            let cmd = cmd_arg(symbol, args)?;
+            let run = call_host(symbol, |host| host.run(&cmd))??;
+            let stdout = stream_text(&run.stdout, symbol, "stdout")?;
+            let stderr = stream_text(&run.stderr, symbol, "stderr")?;
+            Ok(ShellOutcome::Through {
+                status: run.status,
+                stdout,
+                stderr,
+            })
         }
-        STATUS => Ok(ShellOutcome::Value(Value::I32(with_host(symbol, |host| host.last_status())?))),
+        STATUS => Ok(ShellOutcome::Value(Value::I32(call_host(
+            symbol,
+            |host| host.last_status(),
+        )?))),
         EXPORT => {
             let key = text_str(&args[0], symbol)?.into_owned();
             let value = text_str(&args[1], symbol)?.into_owned();
-            with_host(symbol, |host| host.export(&key, &value))??;
+            call_host(symbol, |host| host.export(&key, &value))??;
             Ok(ShellOutcome::Value(Value::I32(0)))
         }
-        _ => Err(HostError::Io(format!("shell.host: unknown symbol `{symbol}`"))),
+        _ => Err(HostError::Io(format!(
+            "shell.host: unknown symbol `{symbol}`"
+        ))),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
 
     /// A host that reaches for the shell again from inside its own callback,
     /// which is what a run started by a host that bypasses the public bridge
     /// would do. It counts its runs and keeps the nested call's result.
     struct ReenteringHost {
-        runs: std::cell::Cell<u32>,
-        nested: std::cell::RefCell<Option<Result<Result<(), HostError>, HostError>>>,
+        runs: Cell<u32>,
+        nested: RefCell<Option<Result<Result<(), HostError>, HostError>>>,
     }
 
     impl ShellHostProvider for ReenteringHost {
         fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
             self.runs.set(self.runs.get() + 1);
-            let nested = with_host(SYSTEM, |host| host.run("echo inner").map(|_| ()));
+            let nested = call_host(SYSTEM, |host| host.run("echo inner").map(|_| ()));
             *self.nested.borrow_mut() = Some(nested);
             Ok(ShellRun {
                 status: 0,
@@ -459,20 +528,19 @@ mod tests {
     #[test]
     fn a_shell_host_call_from_inside_a_host_callback_is_refused_by_name() {
         let mut host = ReenteringHost {
-            runs: std::cell::Cell::new(0),
-            nested: std::cell::RefCell::new(None),
+            runs: Cell::new(0),
+            nested: RefCell::new(None),
         };
-        let scope = attach_borrowed(&mut host);
-        assert!(!inside_host_call(), "idle before the first call");
-
-        let outer = dispatch(SYSTEM, &[owned_str("echo outer".into())]);
-
+        let outer = with_borrowed_host(&mut host, || {
+            assert!(!inside_host_call(), "idle before the first call");
+            dispatch(SYSTEM, &[owned_str("echo outer".into())])
+        });
         assert!(
             matches!(outer, Ok(ShellOutcome::Value(Value::Str(_)))),
             "the outer call is unaffected"
         );
         assert!(!inside_host_call(), "cleared after the outer call");
-        drop(scope);
+        assert!(!attached(), "the attachment ends with the call");
         assert_eq!(host.runs.get(), 1, "the host ran exactly once");
         assert_eq!(
             *host.nested.borrow(),
@@ -480,5 +548,163 @@ mod tests {
                 "host.reentry: reentrant shell host call for `{SYSTEM}`"
             ))))
         );
+    }
+
+    /// A host that answers every command with fixed bytes and records what it
+    /// was asked. It does not override `query`.
+    struct BytesHost {
+        stdout: &'static [u8],
+        calls: Cell<u32>,
+    }
+
+    impl ShellHostProvider for BytesHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            self.calls.set(self.calls.get() + 1);
+            Ok(ShellRun {
+                status: 0,
+                stdout: self.stdout.to_vec(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+    }
+
+    fn text(s: &str) -> Value {
+        owned_str(s.to_string())
+    }
+
+    /// The default `query` is served from `run`'s captured stdout: a host
+    /// whose query output is already JSON needs no override, and one query
+    /// is one `run`.
+    #[test]
+    fn the_default_query_is_served_from_captured_stdout() {
+        let mut host = BytesHost {
+            stdout: b"[{\"name\":\"a.txt\"}]",
+            calls: Cell::new(0),
+        };
+        let outcome = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("ls")])).unwrap();
+        assert!(matches!(outcome, ShellOutcome::Value(Value::Dyn(_))));
+        assert_eq!(host.calls.get(), 1, "one `run`, no second call");
+    }
+
+    /// The default `query` refuses bytes that are not UTF-8 by name rather
+    /// than replacing them.
+    #[test]
+    fn the_default_query_refuses_invalid_utf8() {
+        let mut host = BytesHost {
+            stdout: b"[\xff]",
+            calls: Cell::new(0),
+        };
+        let refused = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("ls")])).unwrap_err();
+        assert_eq!(
+            refused,
+            HostError::Io("shell.host: query records are not valid UTF-8".into())
+        );
+    }
+
+    /// `shell_run` hands the executor both captured streams and the status;
+    /// nothing is trimmed or joined here.
+    #[test]
+    fn shell_run_hands_its_streams_to_the_executor() {
+        let mut host = BytesHost {
+            stdout: b"out\n",
+            calls: Cell::new(0),
+        };
+        let outcome = with_borrowed_host(&mut host, || dispatch(RUN, &[text("noisy")])).unwrap();
+        assert!(matches!(
+            outcome,
+            ShellOutcome::Through {
+                status: 0,
+                ref stdout,
+                ref stderr
+            } if stdout == "out\n" && stderr.is_empty()
+        ));
+    }
+
+    /// A host whose `query` is its own structured path answers with any text.
+    struct QueryHost {
+        records: String,
+        runs: Cell<u32>,
+    }
+
+    impl ShellHostProvider for QueryHost {
+        fn run(&mut self, _cmd: &str) -> Result<ShellRun, HostError> {
+            self.runs.set(self.runs.get() + 1);
+            Ok(ShellRun {
+                status: 0,
+                stdout: Vec::new(),
+                stderr: Vec::new(),
+            })
+        }
+
+        fn query(&mut self, _cmd: &str) -> Result<String, HostError> {
+            Ok(self.records.clone())
+        }
+
+        fn last_status(&mut self) -> i32 {
+            0
+        }
+
+        fn export(&mut self, _key: &str, _value: &str) -> Result<(), HostError> {
+            Ok(())
+        }
+    }
+
+    /// A `query` override is what serves `shell_query`: the host's plain
+    /// `run` is not called for it.
+    #[test]
+    fn a_query_override_serves_shell_query_without_calling_run() {
+        let mut host = QueryHost {
+            records: "[{\"name\":\"q.txt\"}]".into(),
+            runs: Cell::new(0),
+        };
+        let outcome = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("ls")])).unwrap();
+        assert!(matches!(outcome, ShellOutcome::Value(Value::Dyn(_))));
+        assert_eq!(host.runs.get(), 0, "`run` stays the capture path");
+    }
+
+    /// Records over the json node budget are a resource denial, not a text
+    /// error (PLAN-1150 §5.3), and a blank answer is an empty list.
+    #[test]
+    fn records_over_the_json_budget_are_a_resource_denial() {
+        let oversized = format!("[{}]", vec!["0"; 70_000].join(","));
+        let mut host = QueryHost {
+            records: oversized,
+            runs: Cell::new(0),
+        };
+        let refused =
+            with_borrowed_host(&mut host, || dispatch(QUERY, &[text("big")])).unwrap_err();
+        assert_eq!(refused, HostError::Resource);
+
+        host.records = String::new();
+        let blank = with_borrowed_host(&mut host, || dispatch(QUERY, &[text("blank")])).unwrap();
+        assert!(matches!(blank, ShellOutcome::Value(Value::Dyn(_))));
+    }
+
+    /// Records that are not JSON are a named failure carrying the symbol.
+    #[test]
+    fn records_that_are_not_json_are_a_named_failure() {
+        let mut host = QueryHost {
+            records: "not json".into(),
+            runs: Cell::new(0),
+        };
+        let refused =
+            with_borrowed_host(&mut host, || dispatch(QUERY, &[text("bad")])).unwrap_err();
+        match refused {
+            HostError::Io(message) => {
+                assert!(
+                    message.starts_with(&format!("{QUERY}: records are not valid JSON: ")),
+                    "{message}"
+                );
+            }
+            other => panic!("expected a named failure, got {other:?}"),
+        }
     }
 }

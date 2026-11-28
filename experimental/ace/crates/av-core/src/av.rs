@@ -717,8 +717,10 @@ fn execute_module_impl_with_host(
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
             // PLAN-1150：Shell 宿主内建同律——本域 PlatformCall 分流，宿主
             // 经按次运行的挂载作用域提供；缺席在执行点具名 fail-closed。
-            && !crate::shell_host::is_shell_symbol(&h.symbol)
-    });
+            // `shell_run` 例外：它把捕获的流写进 console，所以要 console 宿主。
+            && !(crate::shell_host::is_shell_symbol(&h.symbol)
+                && h.symbol != crate::shell_host::RUN)
+        });
     let needs_platform = m
         .host_imports
         .iter()
@@ -4527,9 +4529,11 @@ fn dispatch_with_host<V: ModuleView>(
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
             && !crate::widget_host::is_widget_host_symbol(&h.symbol)
-            // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）。
-            && !crate::shell_host::is_shell_symbol(&h.symbol)
-    });
+            // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）；
+            // `shell_run` 的流要写进 console，所以它算 console import。
+            && !(crate::shell_host::is_shell_symbol(&h.symbol)
+                && h.symbol != crate::shell_host::RUN)
+        });
     let needs_platform = v
         .host_imports()
         .iter()
@@ -9562,6 +9566,8 @@ fn dispatch_with_host<V: ModuleView>(
                     // 执行 = shell_host::dispatch（按次运行挂载的宿主），返回
                     // 真实 Value（Str / Dyn 记录列表 / I32）写回槽位；宿主拒绝
                     // 带消息成为 ExecOutcome::Error，`exit` 直接终止求值。
+                    // `shell_run` 捕获的两条流是本次运行的 console 输出：经
+                    // 同一个 console 宿主、同一套字节预算写出，再写回退出码。
                     if crate::shell_host::is_shell_symbol(&h.symbol) {
                         if st.frames.len() >= limits.max_frames {
                             return Some(ExecOutcome::Resource {
@@ -9584,6 +9590,27 @@ fn dispatch_with_host<V: ModuleView>(
                             Ok(crate::shell_host::ShellOutcome::Value(value)) => {
                                 let fr = st.frames.last_mut().expect("frame");
                                 fr.slots[*dst as usize] = value;
+                            }
+                            Ok(crate::shell_host::ShellOutcome::Through { status, stdout, stderr }) => {
+                                let Some(provider) = host.as_deref_mut() else {
+                                    return Some(ExecOutcome::Infra(
+                                        "host.unauthorized: shell_run needs a console host".into(),
+                                    ));
+                                };
+                                // stdout before stderr, the order a run's
+                                // console report keeps.
+                                for (stream, bytes) in [
+                                    (crate::host::Stream::Stdout, stdout.as_bytes()),
+                                    (crate::host::Stream::Stderr, stderr.as_bytes()),
+                                ] {
+                                    if let Err(out) = write_console_output(
+                                        provider, st, limits, cancel, started, stream, bytes,
+                                    ) {
+                                        return Some(out);
+                                    }
+                                }
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = Value::I32(status);
                             }
                             Err(crate::host::HostError::Cancelled) => {
                                 return Some(ExecOutcome::Cancelled);
@@ -12311,6 +12338,81 @@ fn console_output_limit(message: &str) -> ExecOutcome {
         kind: ResourceKind::ConsoleOutput,
         message: message.into(),
     }
+}
+
+/// PLAN-1150: `shell_run`'s captured streams are console output. They go
+/// through the same provider and the same budgets as a `print` line — the
+/// per-call and per-run byte caps, fuel, cancel and the wall clock — one
+/// call per chunk, without adding a line break.
+fn write_console_output(
+    provider: &mut dyn crate::host::ConsoleHost,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    started: std::time::Instant,
+    stream: crate::host::Stream,
+    bytes: &[u8],
+) -> Result<(), ExecOutcome> {
+    for chunk in bytes.chunks(crate::host::MAX_CALL_BYTES) {
+        let len = chunk.len();
+        let total = st
+            .output_bytes
+            .checked_add(len)
+            .ok_or_else(|| console_output_limit("run length overflow"))?;
+        if total > crate::host::MAX_RUN_BYTES {
+            return Err(console_output_limit(
+                "console output byte budget exceeded",
+            ));
+        }
+        let peak = st
+            .slot_bytes
+            .checked_add(len.saturating_mul(2))
+            .ok_or_else(|| console_output_limit("output memory overflow"))?;
+        if peak > limits.max_slot_bytes {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::SlotBytes,
+                message: "console staging + retained output exceeds memory budget".into(),
+            });
+        }
+        let steps = st
+            .steps
+            .checked_add(len as u64)
+            .ok_or_else(|| console_output_limit("fuel overflow"))?;
+        if steps > limits.max_steps {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::InstrSteps,
+                message: "console byte work exceeds fuel".into(),
+            });
+        }
+        st.steps = steps;
+        if CancelCheck::poll(cancel) {
+            return Err(ExecOutcome::Cancelled);
+        }
+        if started.elapsed() > limits.wall {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::ExecutionWall,
+                message: "console preparation exceeded wall budget".into(),
+            });
+        }
+        st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(peak as u64);
+        let result = {
+            let _scope = crate::host::ProviderScope::enter()
+                .ok_or_else(|| ExecOutcome::Infra("host.reentry".into()))?;
+            provider.write(stream, chunk, cancel)
+        };
+        result.map_err(|e| match e {
+            crate::host::HostError::Resource => {
+                console_output_limit("provider output resource failure")
+            }
+            crate::host::HostError::Cancelled => ExecOutcome::Cancelled,
+            crate::host::HostError::Io(message) => {
+                ExecOutcome::Infra(format!("host.io: {message}"))
+            }
+        })?;
+        st.output_bytes = total;
+        st.slot_bytes += len;
+    }
+    Ok(())
 }
 /// Borrow/projection happens before formatting; never clone an unbounded text root.
 /// PLAN-967 F0: materialize the borrowed bytes of a ViewText lane from

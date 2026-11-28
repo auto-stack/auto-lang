@@ -142,14 +142,23 @@ mod tests {
                 "auto.shell.exit.v1",
             ]
         );
-        assert!(SHELL_HOST_OPS.iter().all(|op| op.capability == SHELL_HOST_CAPABILITY));
+        assert!(SHELL_HOST_OPS
+            .iter()
+            .all(|op| op.capability == SHELL_HOST_CAPABILITY));
     }
 
     /// The bare names stay out of resolution when nothing asked for them:
     /// the catalog only answers its own names.
     #[test]
     fn bare_names_are_exactly_the_catalog() {
-        for name in ["system", "shell_query", "shell_run", "system_status", "export", "exit"] {
+        for name in [
+            "system",
+            "shell_query",
+            "shell_run",
+            "system_status",
+            "export",
+            "exit",
+        ] {
             assert!(is_bare_callee(name), "{name}");
         }
         for name in ["", "systemx", "File.read_text", "shell.system", "print"] {
@@ -162,7 +171,10 @@ mod tests {
     fn overload_selection_admits_both_text_values() {
         let system = SHELL_HOST_OPS[0].symbol;
         assert_eq!(lookup_callee("system", &[VT::Str]).unwrap().symbol, system);
-        assert_eq!(lookup_callee("system", &[VT::StrOwned]).unwrap().symbol, system);
+        assert_eq!(
+            lookup_callee("system", &[VT::StrOwned]).unwrap().symbol,
+            system
+        );
         assert!(lookup_callee("system", &[]).is_none());
         assert!(lookup_callee("system", &[VT::I32]).is_none());
         assert!(lookup_callee("exit", &[VT::I32]).is_some());

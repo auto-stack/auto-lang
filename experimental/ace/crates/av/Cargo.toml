@@ -70,3 +70,9 @@ sha2 = "0.10"
 [[test]]
 name = "conformance"
 path = "tests/conformance.rs"
+
+# PLAN-1150 V-06: host values are released when the run ends. The proof
+# needs a counting allocator, so it is its own binary.
+[[test]]
+name = "p1150_release"
+path = "tests/p1150_release.rs"

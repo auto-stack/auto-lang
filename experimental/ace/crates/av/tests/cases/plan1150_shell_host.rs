@@ -40,18 +40,38 @@ impl ShellHostProvider for FakeHost {
             return Err(HostError::Io("policy: blocked".into()));
         }
         if self.oversized {
-            return Ok(ShellRun { status: 0, stdout: vec![b'x'; MAX_TEXT_BYTES + 1], stderr: Vec::new() });
+            return Ok(ShellRun {
+                status: 0,
+                stdout: vec![b'x'; MAX_TEXT_BYTES + 1],
+                stderr: Vec::new(),
+            });
         }
-        let stdout: Vec<u8> = match cmd {
-            "ls | sort .name" => ROWS.to_vec(),
-            "empty" => b"[]".to_vec(),
-            other => format!("{other}-out\n").into_bytes(),
+        let (stdout, stderr): (Vec<u8>, Vec<u8>) = match cmd {
+            "ls | sort .name" => (ROWS.to_vec(), Vec::new()),
+            "empty" => (b"[]".to_vec(), Vec::new()),
+            "noisy" => (b"out\n".to_vec(), b"err\n".to_vec()),
+            "huge" => (
+                format!("[{}]", vec!["0"; 70_000].join(",")).into_bytes(),
+                Vec::new(),
+            ),
+            "many" => {
+                let record = format!("{{\"name\":\"a.txt\",\"pad\":\"{}\"}}", "p".repeat(200));
+                (
+                    format!("[{}]", vec![record.as_str(); 3_000].join(",")).into_bytes(),
+                    Vec::new(),
+                )
+            }
+            other => (format!("{other}-out\n").into_bytes(), Vec::new()),
         };
         self.status = i32::from(cmd == "fail");
         if cmd == "fail" {
             self.status = 3;
         }
-        Ok(ShellRun { status: self.status, stdout, stderr: Vec::new() })
+        Ok(ShellRun {
+            status: self.status,
+            stdout,
+            stderr,
+        })
     }
 
     fn last_status(&mut self) -> i32 {
@@ -59,7 +79,10 @@ impl ShellHostProvider for FakeHost {
     }
 
     fn export(&mut self, key: &str, value: &str) -> Result<(), HostError> {
-        self.calls.lock().unwrap().push(format!("export {key}={value}"));
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("export {key}={value}"));
         Ok(())
     }
 }
@@ -73,23 +96,33 @@ struct Opts {
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { capability: true, deny: false, oversized: false, cancel: false }
+        Opts {
+            capability: true,
+            deny: false,
+            oversized: false,
+            cancel: false,
+        }
     }
 }
 
 fn compile(source: &str, capability: bool) -> Result<LoadedModule, Vec<String>> {
-    let caps: Vec<String> = if capability { vec![SHELL.to_string()] } else { Vec::new() };
+    let caps: Vec<String> = if capability {
+        vec![SHELL.to_string()]
+    } else {
+        Vec::new()
+    };
     let path = "plan1150.at";
-    let checked = ace_core::source::adapter::compile_language_source_with(source, path, &caps, |program| {
-        ace_source_query::instances::instantiate_auto_program(program, path, &caps)
-    })
-    .map_err(|ds| {
-        let lines: Vec<String> = ds
-            .iter()
-            .map(|d| format!("{}: {}", d.code, d.message))
-            .collect();
-        lines
-    })?;
+    let checked =
+        ace_core::source::adapter::compile_language_source_with(source, path, &caps, |program| {
+            ace_source_query::instances::instantiate_auto_program(program, path, &caps)
+        })
+        .map_err(|ds| {
+            let lines: Vec<String> = ds
+                .iter()
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect();
+            lines
+        })?;
     let mir = ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0)
         .map_err(|e| vec![format!("lower: {e:?}")])?;
     ace_av_core::verify_mir(&mir).map_err(|e| vec![format!("verify: {e:?}")])?;
@@ -100,6 +133,7 @@ fn compile(source: &str, capability: bool) -> Result<LoadedModule, Vec<String>> 
 struct Observed {
     outcome: ExecOutcome,
     stdout: String,
+    stderr: String,
     calls: Vec<String>,
     arena: ExecTrace,
 }
@@ -112,19 +146,23 @@ fn run(source: &str, opts: Opts) -> Observed {
         calls: calls.clone(),
         deny: opts.deny,
         oversized: opts.oversized,
-        cancel: if opts.cancel { Some(cancel.clone()) } else { None },
+        cancel: if opts.cancel {
+            Some(cancel.clone())
+        } else {
+            None
+        },
         status: 0,
     }));
     let shared: Arc<Mutex<dyn ShellHostProvider>> = host;
     let mut capture = ConsoleCapture::default();
-    let (outcome, arena) = {
-        let _scope = ace_av_core::shell_host::attach(Some(shared));
+    let (outcome, arena) = ace_av_core::shell_host::with_host(Some(shared), || {
         execute_sched(&loaded, &ExecLimits::default(), &cancel, &mut capture)
-    };
+    });
     let calls = calls.lock().unwrap().clone();
     Observed {
         outcome,
         stdout: String::from_utf8(capture.stdout).expect("console UTF-8"),
+        stderr: String::from_utf8(capture.stderr).expect("console UTF-8"),
         calls,
         arena,
     }
@@ -151,9 +189,18 @@ print(marker)"#;
 /// catalog's symbol.
 #[test]
 fn v01_shell_names_resolve_to_host_imports_when_requested() {
-    let loaded = compile(r#"var m = system("x")
-print(m)"#, true).expect("compile");
-    let symbols: Vec<&str> = loaded.module().host_imports.iter().map(|h| h.symbol.as_str()).collect();
+    let loaded = compile(
+        r#"var m = system("x")
+print(m)"#,
+        true,
+    )
+    .expect("compile");
+    let symbols: Vec<&str> = loaded
+        .module()
+        .host_imports
+        .iter()
+        .map(|h| h.symbol.as_str())
+        .collect();
     assert!(symbols.contains(&"auto.shell.system.v1"), "{symbols:?}");
 }
 
@@ -161,10 +208,16 @@ print(m)"#, true).expect("compile");
 /// named source diagnostic, the same text an unknown function gets.
 #[test]
 fn v01_shell_names_stay_unresolved_without_the_capability() {
-    let diags = compile(r#"var m = system("x")
-print(m)"#, false).expect_err("must not resolve");
+    let diags = compile(
+        r#"var m = system("x")
+print(m)"#,
+        false,
+    )
+    .expect_err("must not resolve");
     assert!(
-        diags.iter().any(|d| d.contains("no function named `system`")),
+        diags
+            .iter()
+            .any(|d| d.contains("no function named `system`")),
         "{diags:?}"
     );
 }
@@ -188,14 +241,22 @@ print(system("echo marker"))"#,
 #[test]
 fn v01_a_wrong_argument_type_is_a_named_diagnostic() {
     let diags = compile(r#"let m = system(42)"#, true).expect_err("no overload");
-    assert!(diags.iter().any(|d| d.contains("shell host builtin `system` has no overload")), "{diags:?}");
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.contains("shell host builtin `system` has no overload")),
+        "{diags:?}"
+    );
 }
 
 /// V-02: `system()` returns the captured stdout minus its trailing newline.
 #[test]
 fn v02_system_returns_stdout_without_the_trailing_newline() {
-    let observed = run(r#"var marker = system("echo marker")
-print(marker)"#, Opts::default());
+    let observed = run(
+        r#"var marker = system("echo marker")
+print(marker)"#,
+        Opts::default(),
+    );
     assert!(matches!(observed.outcome, ExecOutcome::Success { .. }));
     assert_eq!(observed.stdout, "echo marker-out\n");
     assert_eq!(observed.calls, vec!["echo marker"]);
@@ -204,9 +265,12 @@ print(marker)"#, Opts::default());
 /// V-03: multi-byte text crosses byte for byte on both streams of the call.
 #[test]
 fn v03_multi_byte_text_round_trips() {
-    let observed = run(r#"let m = system("中文😀")
+    let observed = run(
+        r#"let m = system("中文😀")
 print(m)
-print(m.len())"#, Opts::default());
+print(m.len())"#,
+        Opts::default(),
+    );
     assert!(matches!(observed.outcome, ExecOutcome::Success { .. }));
     // "中文😀-out" is seven Unicode scalars.
     assert_eq!(observed.stdout, "中文😀-out\n7\n");
@@ -221,7 +285,10 @@ fn v04_a_host_denial_ends_the_run_with_the_hosts_text() {
 var m = system("x")
 print(m)
 var n = system("y")"#,
-        Opts { deny: true, ..Opts::default() },
+        Opts {
+            deny: true,
+            ..Opts::default()
+        },
     );
     match observed.outcome {
         ExecOutcome::Error { message, span } => {
@@ -237,30 +304,68 @@ var n = system("y")"#,
 /// V-05: over the text budget is a resource denial, never a truncated success.
 #[test]
 fn v05_over_the_text_budget_is_a_resource_denial() {
-    let observed = run(r#"var m = system("big")
-print(m)"#, Opts { oversized: true, ..Opts::default() });
-    assert!(matches!(observed.outcome, ExecOutcome::Resource { .. }), "{:?}", observed.outcome);
+    let observed = run(
+        r#"var m = system("big")
+print(m)"#,
+        Opts {
+            oversized: true,
+            ..Opts::default()
+        },
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Resource { .. }),
+        "{:?}",
+        observed.outcome
+    );
     assert!(observed.stdout.is_empty());
 }
 
-/// V-06: the record list is a guest value — the arena ledger closes after a
-/// run that made many host values. Coverage boundary: a captured text is a
-/// detached owned handle (its bytes are a `Box`, released by Rust ownership
-/// when its slots drop), so the arena ledger does not count it; only the
-/// records `shell_query` builds allocate in the arena.
+/// V-05: records over the json node budget are the same kind of resource
+/// denial — not a text error dressed up as one.
 #[test]
-fn v06_the_record_list_is_owned_by_the_guest_arena() {
+fn v05_records_over_the_json_budget_are_a_resource_denial() {
+    let observed = run(
+        r#"var rows = shell_query("huge")
+print("unreachable")"#,
+        Opts::default(),
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Resource { .. }),
+        "{:?}",
+        observed.outcome
+    );
+    assert!(observed.stdout.is_empty());
+}
+
+/// V-06: host values live in the guest's slots under the live-slot budget.
+/// Records and captured texts are detached Rust-owned values, not arena
+/// allocations (the release itself is measured with a counting allocator in
+/// `tests/p1150_release.rs`); what this lane case pins is the bound: holding
+/// more than the budget allows ends the run as `Resource { SlotBytes }`, and
+/// the arena ledger still closes.
+#[test]
+fn v06_host_values_are_bounded_by_the_live_slot_budget() {
+    // Twelve held answers of 3,000 padded records each: well over the
+    // 8 MiB live-slot budget once they sit in the script's variables.
     let mut source = String::new();
-    for i in 0..10 {
-        source.push_str(&format!("let m{i} = system(\"cmd {i}\")\n"));
+    for i in 0..12 {
+        source.push_str(&format!("let a{i} = shell_query(\"many\")\n"));
     }
-    source.push_str(PILOT);
+    source.push_str("print(\"unreachable\")");
     let observed = run(&source, Opts::default());
-    assert!(matches!(observed.outcome, ExecOutcome::Success { .. }), "{:?}", observed.outcome);
-    assert_eq!(observed.stdout, "a.txt:b.txt\necho marker-out\n");
-    assert_eq!(observed.calls.len(), 12);
-    let allocations = assert_arena_closed(&observed.arena);
-    assert!(allocations >= 1, "the record list allocates in the guest arena: {allocations}");
+    assert!(
+        matches!(
+            observed.outcome,
+            ExecOutcome::Resource {
+                kind: ace_av_core::contract::ResourceKind::SlotBytes,
+                ..
+            }
+        ),
+        "{:?}",
+        observed.outcome
+    );
+    assert!(observed.stdout.is_empty());
+    assert_arena_closed(&observed.arena);
 }
 
 /// V-07: a cancel raised inside the callback is observed right after it — the
@@ -272,7 +377,10 @@ fn v07_a_cancel_raised_inside_the_callback_stops_the_next_dispatch() {
 var m = system("one")
 var n = system("two")
 print("b")"#,
-        Opts { cancel: true, ..Opts::default() },
+        Opts {
+            cancel: true,
+            ..Opts::default()
+        },
     );
     assert_eq!(observed.outcome, ExecOutcome::Cancelled);
     assert_eq!(observed.stdout, "a\n");
@@ -284,7 +392,11 @@ print("b")"#,
 #[test]
 fn v11_records_from_shell_query_read_by_index_and_field() {
     let observed = run(PILOT, Opts::default());
-    assert!(matches!(observed.outcome, ExecOutcome::Success { .. }), "{:?}", observed.outcome);
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        observed.outcome
+    );
     assert_eq!(observed.stdout, "a.txt:b.txt\necho marker-out\n");
     assert_eq!(observed.calls, vec!["ls | sort .name", "echo marker"]);
     assert_arena_closed(&observed.arena);
@@ -293,9 +405,16 @@ fn v11_records_from_shell_query_read_by_index_and_field() {
 /// V-12: an empty query is an empty list; the script goes on.
 #[test]
 fn v12_an_empty_query_is_an_empty_list() {
-    let observed = run(r#"var rows = shell_query("empty")
-print("ok")"#, Opts::default());
-    assert!(matches!(observed.outcome, ExecOutcome::Success { .. }), "{:?}", observed.outcome);
+    let observed = run(
+        r#"var rows = shell_query("empty")
+print("ok")"#,
+        Opts::default(),
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        observed.outcome
+    );
     assert_eq!(observed.stdout, "ok\n");
 }
 
@@ -307,6 +426,11 @@ fn v08_console_and_callbacks_share_one_run() {
 print(system("echo marker"))
 print("b")"#,
         Opts::default(),
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        observed.outcome
     );
     assert_eq!(observed.stdout, "a\necho marker-out\nb\n");
 }
@@ -329,28 +453,55 @@ print(system_status())"#,
 /// V-10 (lane half): `exit(code)` ends the evaluation with that code.
 #[test]
 fn v10_exit_ends_the_evaluation_with_the_code() {
-    let observed = run(r#"print("before")
+    let observed = run(
+        r#"print("before")
 exit(3)
-print("after")"#, Opts::default());
+print("after")"#,
+        Opts::default(),
+    );
     assert_eq!(observed.outcome, ExecOutcome::Exit { code: 3 });
     assert_eq!(observed.stdout, "before\n");
 }
 
-/// `shell_run` reports the status of a run the host itself printed.
+/// `shell_run` reports the status of a run the host itself printed, and its
+/// captured streams are the run's console output — in program order, stdout
+/// and stderr each on its own stream, nothing trimmed.
 #[test]
-fn shell_run_returns_the_status() {
-    let observed = run(r#"print(shell_run("fail"))"#, Opts::default());
-    assert_eq!(observed.stdout, "3\n");
+fn shell_run_writes_its_streams_to_the_console_and_returns_the_status() {
+    let observed = run(
+        r#"print("before")
+let rc = shell_run("noisy")
+print(rc)
+print(system_status())"#,
+        Opts::default(),
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        observed.outcome
+    );
+    assert_eq!(observed.stdout, "before\nout\n0\n0\n");
+    assert_eq!(observed.stderr, "err\n");
+    assert_eq!(observed.calls, vec!["noisy"]);
 }
 
 /// With no host attached the builtin fails closed by name — it never
 /// pretends the call succeeded.
 #[test]
 fn without_an_attached_host_the_builtin_fails_closed() {
-    let loaded = compile(r#"var m = system("x")
-print(m)"#, true).expect("compile");
+    let loaded = compile(
+        r#"var m = system("x")
+print(m)"#,
+        true,
+    )
+    .expect("compile");
     let mut capture = ConsoleCapture::default();
-    let (outcome, _) = execute_sched(&loaded, &ExecLimits::default(), &CancelFlag::new(false), &mut capture);
+    let (outcome, _) = execute_sched(
+        &loaded,
+        &ExecLimits::default(),
+        &CancelFlag::new(false),
+        &mut capture,
+    );
     match outcome {
         ExecOutcome::Error { message, .. } => {
             assert!(message.contains("no host attached"), "{message}");
