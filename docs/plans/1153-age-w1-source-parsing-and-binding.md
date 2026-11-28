@@ -227,6 +227,8 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 
 **第六轮（2026-11-29）**
 
+**当前阻塞（2026-11-29，待用户裁定）**：026 的记录字面量定型与 018 的共享 store 布局都是类型/所有权面的问题。已向用户提议移交 1154，**两次询问未获回复**。在得到裁定前不继续往 026/018 加改动，也不擅自把验收行移交——`blocked`。解阻动作：用户选择 (a) 两项移交 1154，验收行保留并绑定其交付，本计划进入 T-06；(b) 留在本计划继续修。
+
 **用户裁定：011 按包面收据结案**（第四次询问得到回复）。`--source` 还差的四项组件面能力（函数体 `while`/`break`、`List<str>` 元素域、列表变更语句、`math.pow` 的 f64 执行体）不在本计划内做，归入 §10 的具名债务。V-01 以包面状态级收据为准，显示串 `FF` 未读回这一环照记。
 
 026 本轮：
@@ -257,6 +259,18 @@ core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 
 触发点（prep 后的 app 单元 710–713 行）：`var r = { id: newId, col1: …, col5: "N/A" }` 之后 `.customers.push(r)`、`.activeRows.push(r)`——记录字面量 r 是一个新的匿名记录类型（20），与 `.customers` 的元素类型（12）不同名；且 r 被推入两次。这需要"结构相同的记录字面量可按字段兼容定型"的规则，属于类型面。**建议移交 1154（AV 类型与所有权）**，026 的 V-03 行保留并绑定该交付；是否这样处理待用户确认。
 
 **磁盘**：本轮中 D 盘一度写满（`磁盘空间` 构建失败）。本计划自有三个构建目录共约 36GB（窗口 target 12GB、auto-lang target 3.9GB、ace target 19GB）。已删除窗口 target（可重建，约 3 分钟），删后空闲 21GB。其它目录未动。
+
+**V-05 正反控对账（2026-11-29）**
+
+计划的 V-05 要求 011、018、026 各有最小合法邻例、一个错误输入，以及受影响的已有例。逐条对账如下（都是已提交、已实跑的用例；core 1053 例、av 新增 2 例、AutoUI prep 除既有 2 红外全过）。
+
+| 例 | 最小合法邻例（正控） | 错误输入 / 边界（反控） | 受影响的已有例 |
+|---|---|---|---|
+| 011 | `p1153_nested_conditional_value_projects_as_an_if_operand`、`…_then_arm_accepts_a_nested_conditional`；`plan1153_text_builtins_are_rewritten_to_grafted_helpers`、`…_read_then_pop_and_pushed_text_become_checked_forms`、`plan1153_app_helper_functions_are_promoted…` | `p1153_single_conditional_value_keeps_its_literal_arm`（单层不受影响）；`p1153_unknown_math_name_is_still_rejected`（未登记的 `math.*` 仍拒）；prep 用例里断言"无相关方法时逐字节不变""取值处的下标读不动" | `p107_package_chart_math_uses_the_checked_stdlib`、981 的可见性用例（**未改**，绑定器合同保持）、016/026 用 `pub fn` helper 的既有路径 |
+| 018 | `p1153_infix_numeric_cast_parses_in_the_package_face` | `p1153_infix_cast_to_a_non_numeric_word_is_a_syntax_error`（`x as labels` 仍拒，且是语法错） | PLAN-1134 的 `.as(T)`/`.to(T)` 用例（同一投影） |
+| 026 | `p1153_computed_argument_reads_of_view_data_are_inlined`、`…_view_data_loop_body_referencing_loop_names_compiles`、`…_inert_labels_and_nested_view_data_reads_compile`、`…_handler_reading_a_view_data_computed_binds`、`…_bind_view_data_reads_outside_the_pending_surfaces`；prep 的 `plan1153_list_param_rewrite_only_touches_the_widget_signature`、`…_inline_lambda_with_trailing_or_sibling_attributes_is_named`、`…_handler_written_untyped_list_fields_become_model_lists`、`…_reads_of_a_moved_list_local_retarget_the_field` | 同一用例内的断言：迭代 `for r in .rows` 与下标 `.rows[0]` 仍具名拒绝；"纯展示的无类型列表不动""普通字符串内的 `sl` 不动""局部之后被重新赋值则不改" | **PLAN-105 两条冻结用例** `p105_handler_for_structure_and_named_reject`、`p105_list_index_expr_projects`（第二轮修法曾打破它们，回退后改用按位置区分的修法，现通过）；PLAN-1072/981 的样式与文法 ID 用例 |
+
+**未做全的一项**：红相只在第一批五处修复上逐例核过（去掉实现后 5 例转红、对照仍绿）。后续各批是先在真实首错上看到红、修复后转绿，但没有再逐批做"去掉该批实现、确认本批用例转红"的复核。独立复审时应补做。
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
