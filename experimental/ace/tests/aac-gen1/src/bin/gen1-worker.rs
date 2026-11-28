@@ -240,6 +240,41 @@ impl ChannelKind {
     }
 }
 
+/// The lane family a cell transcript line names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CellFamily {
+    Bool,
+    Int,
+    Str,
+    StrView,
+    List,
+}
+
+/// The type of the slot an access to cell `index` reads or writes: the type
+/// the compiled program itself states for that cell.
+fn cell_type(module: &ace_av_core::mir::MirModule, index: u32) -> Option<u32> {
+    use ace_av_core::mir::MirInstr;
+    for function in &module.funcs {
+        for block in &function.blocks {
+            for instruction in &block.instrs {
+                let slot = match instruction {
+                    MirInstr::GlobalGet { dst, global, .. }
+                    | MirInstr::GlobalTake { dst, global, .. }
+                        if *global == index =>
+                    {
+                        *dst
+                    }
+                    MirInstr::GlobalSet { src, global, .. } if *global == index => *src,
+                    _ => continue,
+                };
+                let ty = function.slots.get(slot as usize)?.ty;
+                return Some(ty);
+            }
+        }
+    }
+    None
+}
+
 /// PLAN-1142 T-05: admit the module cells the compiler transcribed beside the
 /// ABC. The transcript names each cell's lane word and whether it is mutable,
 /// plus the initializer functions in run order; the wire index of a lane is
@@ -263,9 +298,16 @@ fn admit_cells(
                 let name = parts.next().unwrap_or("cell").to_string();
                 let lane = parts.next().unwrap_or("int");
                 let mutable = parts.next() == Some("mut");
-                let wanted = match lane {
-                    "bool" => MirType::Bool,
-                    "int" => MirType::I32,
+                // PLAN-1142 T-04: a cell's type is taken from the ABC itself,
+                // the operand slot of an access to that cell. The transcript's
+                // lane word only names the family (a list's element lane
+                // cannot be spelled in a word).
+                let family = match lane {
+                    "bool" => CellFamily::Bool,
+                    "int" => CellFamily::Int,
+                    "str" => CellFamily::Str,
+                    "str_view" => CellFamily::StrView,
+                    "list" => CellFamily::List,
                     other => {
                         return Err((
                             "gen1.abc",
@@ -273,27 +315,41 @@ fn admit_cells(
                         ))
                     }
                 };
-                let ty = module
-                    .types
-                    .iter()
-                    .position(|ty| *ty == wanted)
-                    .ok_or_else(|| {
-                        (
-                            "gen1.abc",
-                            format!("cell `{name}` lane `{lane}` is absent from the ABC type table"),
-                        )
-                    })? as u32;
-                globals.push(ace_aac_bridge::WireGlobal {
-                    name,
-                    ty,
-                    mutable,
-                });
+                let ty = cell_type(module, globals.len() as u32).ok_or_else(|| {
+                    (
+                        "gen1.abc",
+                        format!("cell `{name}` has no access in the ABC to type it"),
+                    )
+                })?;
+                let agrees = match (family, &module.types[ty as usize]) {
+                    (CellFamily::Bool, MirType::Bool)
+                    | (CellFamily::Int, MirType::I32)
+                    | (CellFamily::Str, MirType::Str)
+                    | (CellFamily::StrView, MirType::StrView)
+                    | (CellFamily::List, MirType::List(_)) => true,
+                    _ => false,
+                };
+                if !agrees {
+                    return Err((
+                        "gen1.abc",
+                        format!(
+                            "cell `{name}` is typed {:?} in the ABC but declared `{lane}`",
+                            module.types[ty as usize]
+                        ),
+                    ));
+                }
+                globals.push(ace_aac_bridge::WireGlobal { name, ty, mutable });
             }
             Some("init") => {
                 let index = parts
                     .next()
                     .and_then(|value| value.parse::<u32>().ok())
-                    .ok_or_else(|| ("gen1.abc", "cell transcript names a malformed initializer".to_string()))?;
+                    .ok_or_else(|| {
+                        (
+                            "gen1.abc",
+                            "cell transcript names a malformed initializer".to_string(),
+                        )
+                    })?;
                 initializers.push(index);
             }
             _ => {}
@@ -552,7 +608,8 @@ fn run_chain(
     // sample shape spends ~7 bytes per row).
     const COMPILE_STEP_FLOOR: u64 = 1_000_000;
     const COMPILE_STEPS_PER_BYTE: u64 = 512;
-    let compile_steps = COMPILE_STEP_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_STEPS_PER_BYTE));
+    let compile_steps =
+        COMPILE_STEP_FLOOR.max(admitted_bytes.saturating_mul(COMPILE_STEPS_PER_BYTE));
     cmd.current_dir(&work)
         .env("A2X_RT_BUDGET", compile_work.to_string())
         .env("AAC1047_STEPS", compile_steps.to_string())
@@ -626,13 +683,21 @@ fn run_chain(
     let channel_kind = entry_channel(&decoded.module);
     let module = &decoded.module;
     let (wire_globals, initializers) = admit_cells(module, &globals_path)?;
-    let (expected_schema, mode) = ace_aac_gen1_conformance::native_bridge_route_module(module)
-        .ok_or_else(|| {
-            (
-                "gen1.abc",
-                format!("unsupported ABC family: {}", module.profile),
-            )
-        })?;
+    // PLAN-1142 T-04: the cells are known here (the bridge binds them after
+    // routing); a non-scalar cell takes the collections lane.
+    let (expected_schema, mode) = ace_aac_gen1_conformance::native_bridge_route_module_with_cells(
+        module,
+        &wire_globals
+            .iter()
+            .map(|global| global.ty)
+            .collect::<Vec<_>>(),
+    )
+    .ok_or_else(|| {
+        (
+            "gen1.abc",
+            format!("unsupported ABC family: {}", module.profile),
+        )
+    })?;
     let request = ace_aac_bridge::Request {
         id: source_digest.as_bytes()[..16]
             .try_into()

@@ -123,6 +123,28 @@ pub(crate) fn admit_layouts_lane(
         // here even without an aggregate capability.
         && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
             && (hosted || !m.host_imports.is_empty()))
+        // PLAN-1142 T-04: a module cell without a scalar carrier (text, a
+        // list) lives in the collections runtime's cell and is shared, moved
+        // and released like any other collection node, so a closures unit
+        // that carries such a cell belongs to this lane.
+        && !(m.profile == ace_av_core::contract::AV_CLOSURES_PROFILE
+            && m.globals.iter().any(|global| {
+                !matches!(
+                    m.types.get(global.ty as usize),
+                    Some(
+                        MirType::I32
+                            | MirType::Bool
+                            | MirType::Char
+                            | MirType::I8
+                            | MirType::U8
+                            | MirType::U32
+                            | MirType::F32
+                            | MirType::I64
+                            | MirType::U64
+                            | MirType::F64
+                    )
+                )
+            }))
     {
         return Err(unsupported(
             "profile",

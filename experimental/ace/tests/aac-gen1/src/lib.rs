@@ -87,6 +87,18 @@ pub fn native_bridge_route(
 pub fn native_bridge_route_module(
     module: &ace_av_core::mir::MirModule,
 ) -> Option<(&'static str, ace_aac_bridge::Mode)> {
+    native_bridge_route_module_with_cells(module, &[])
+}
+
+/// `native_bridge_route_module`, also told the types of the module's cells
+/// (indices into `module.types`). The bridge binds the cells after routing, so
+/// the worker is the only one that knows them. A cell without a scalar
+/// carrier (text, a list) is carried by the collections runtime's cells, so a
+/// closures program with one takes the collections lane (PLAN-1142 T-04).
+pub fn native_bridge_route_module_with_cells(
+    module: &ace_av_core::mir::MirModule,
+    cell_types: &[u32],
+) -> Option<(&'static str, ace_aac_bridge::Mode)> {
     use ace_aac_bridge::Mode::{NativeCollections, NativeHostedCollections, NativeObjects};
     use ace_av_core::contract::{AV_CLOSURES_PROFILE, AV_COLLECTIONS_PROFILE};
     use ace_av_core::mir::{MirInstr, MirType, Terminator};
@@ -126,6 +138,28 @@ pub fn native_bridge_route_module(
         if needs_collections {
             mode = NativeCollections;
         }
+    }
+    if mode == NativeObjects
+        && module.profile == AV_CLOSURES_PROFILE
+        && cell_types.iter().any(|ty| {
+            !matches!(
+                module.types.get(*ty as usize),
+                Some(
+                    MirType::I32
+                        | MirType::Bool
+                        | MirType::Char
+                        | MirType::I8
+                        | MirType::U8
+                        | MirType::U32
+                        | MirType::F32
+                        | MirType::I64
+                        | MirType::U64
+                        | MirType::F64
+                )
+            )
+        })
+    {
+        mode = NativeCollections;
     }
     if !module.host_imports.is_empty()
         && matches!(

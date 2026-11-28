@@ -492,6 +492,11 @@ fn global_category(category int) bool {
     return category == constant_decl() || category == global_var_decl()
 }
 
+// The lanes the Gen1 startup wrapper can carry as the program's result.
+fn entry_scalar(lane int) bool {
+    return lane == integer_type() || lane == boolean_type() || lane == char_type() || lane == f32_type() || lane == f64_type() || exact_scalar_word(lane).len() > 0
+}
+
 fn lower_exact_literal(src List<List<int>>, start int, end int, negative bool, lane int, exact List<List<int>>, fuel List<int>, deadline i64) int {
     if (lane == f32_type() || lane == f64_type()) {
         var bits = List<Str>.new()
@@ -1182,6 +1187,14 @@ fn enclosing_type_item(pg List<int>, ast List<List<int>>, row int) int {
     return -1
 }
 
+// The single child of a wrapper row (`expr`, `unary-expr`, `postfix-expr`,
+// `atom-expr`) that holds its expression, or -1.
+fn node_is_wrapper(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    let wrapper_kind = kind(pg, ast, row)
+    if (wrapper_kind != "expr" && wrapper_kind != "unary-expr" && wrapper_kind != "postfix-expr" && wrapper_kind != "atom-expr") { return -1 }
+    return row
+}
+
 fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, expressions List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
     var owners = paged_new()
     // Expression ids are source rows plus the synthetic ranges the lowering
@@ -1218,7 +1231,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
         let owner = paged_get(owners, row)
         let t = paged_get(facts, row)
-        if (owner >= 0 && (core_value_type(records, t) || t == unit_type())) {
+        // PLAN-1142 T-04: a text literal states the view lane on its own (a
+        // cell initializer has no expected type to adopt); it is still a
+        // value expression.
+        let literal_view = t == text_view_type() && kind(pg, ast, row) == "str-lit"
+        if (owner >= 0 && (core_value_type(records, t) || t == unit_type() || literal_view)) {
             let node_kind = kind(pg, ast, row)
             // PLAN-1142 T-05: `Enum.Member` is the member's discriminant (scalar
             // enums) or a unit variant pack (single-payload enums).
@@ -1781,6 +1798,13 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     if (enclosed >= 0) { paged_set(expressions, row, paged_get(expressions, enclosed)) }
                 }
             }
+        }
+        // PLAN-1142 T-04: a wrapper of a text literal is not a core value row
+        // (the literal states the view lane on its own), but a cell
+        // initializer reads the expression at the wrapper: hand it up.
+        if (owner >= 0 && paged_get(expressions, row) < 0 && node_is_wrapper(pg, ast, links, row) >= 0) {
+            let only = first_child(links, row)
+            if (only >= 0 && next_sibling(links, only) < 0) { paged_set(expressions, row, paged_get(expressions, only)) }
         }
         row = row - 1
     }
@@ -3584,16 +3608,44 @@ fn lower_blocks(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
     return 0
 }
 
-fn lower_global_initializers(count int, layouts List<List<int>>, expression_ids List<List<int>>, defs List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
+fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<int>>, records List<List<int>>, facts List<List<int>>, locals List<List<int>>, statements List<List<int>>, count int, layouts List<List<int>>, expression_ids List<List<int>>, defs List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, fuel List<int>, deadline i64, errors List<int>) int {
     var at = 0
     for (at < paged_len(layouts)) {
         let source = paged_get(layouts, at)
         if (!take_step(fuel, deadline)) { return failed(errors, source, bind_budget()) }
         let value = paged_get(expression_ids, paged_get(layouts, at + 3))
         let lane = paged_get(layouts, at + 1)
-        if ((lane != integer_type() && lane != boolean_type()) || value < 0) { return failed(errors, source, hir_unsupported()) }
         let owner = global_definition(count, source, initializer_mode())
-        let evaluated = append_global_write(count, source, source, owner, value, exprs, expr_pos, args)
+        var held = value
+        let declaration_form = kind(pg, ast, source)
+        if (is_list(records, lane) && (declaration_form == "let-stmt" || declaration_form == "var-stmt")) {
+            // A list cell is built by statements in its initializer block: a
+            // synthetic local takes the list literal the statement-level
+            // lowering already knows how to expand, and the block returns the
+            // setter call over that local (the scalar shape).
+            let local = count * 13 + source
+            paged_push(locals, owner)
+            paged_push(locals, local)
+            paged_push(locals, lane)
+            paged_push(locals, immutable_slot())
+            let built = lower_array_initializer(pg, ast, links, expression_ids, facts, records, source, owner, owner, local, exprs, expr_pos, args, statements, errors, fuel, deadline)
+            if (built == hir_unsupported()) { return failed(errors, source, hir_unsupported()) }
+            if (built != 0) { return built }
+            held = count * 13 + source + 1
+            append_expression(exprs, expr_pos, held, owner, read_op(), lane, local)
+        } else {
+            // PLAN-1142 T-04: a text cell is carried by the collections
+            // runtime's cells, and only a program with a console effect is
+            // built on the closures wire family that carries them (a plain
+            // text program stays on the owned lane, whose cell carrier is
+            // scalar only). Anything else keeps a compile-side refusal.
+            let text_cell_ok = lane == text_view_type() && find_row(exprs, 5, console_print_op(), 2) >= 0
+            if ((lane != integer_type() && lane != boolean_type() && !text_cell_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
+            // A text cell holds a view (the literal as written); an owned cell
+            // takes an owned copy of it.
+            held = owned_text_position(count, layouts, exprs, expr_pos, args, lane, value, owner, source, fuel, deadline)
+        }
+        let evaluated = append_global_write(count, source, source, owner, held, exprs, expr_pos, args)
         paged_push(defs, owner)
         paged_push(defs, integer_type())
         paged_push(defs, owner)
@@ -3688,6 +3740,7 @@ fn tail_if_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts 
 }
 
 fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
+
     var expressions = paged_new()
     let lowered = lower_expressions(pg, ast, links, src, declarations, uses, mappings, facts, types, records, exprs, expr_pos, args, expressions, exact, texts, fuel, deadline, errors, script, script_value)
     if (lowered != 0) { return lowered }
@@ -3789,7 +3842,10 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             lane = tail_if_lane(pg, ast, links, facts, script_value)
             if (lane == 0 || !core_value_type(records, lane)) { return failed(errors, script_value, hir_unsupported()) }
         } else {
-            if (!valueless && (value < 0 || !core_value_type(records, lane))) { return failed(errors, script_value, hir_unsupported()) }
+            // PLAN-1142 T-04: the startup wrapper carries a scalar entry only,
+            // so a text or list script value is refused here rather than at
+            // the bridge.
+            if (!valueless && (value < 0 || !core_value_type(records, lane) || !entry_scalar(lane))) { return failed(errors, script_value, hir_unsupported()) }
         }
         // PLAN-1142 T-05: a script's top-level assignments run in its entry
         // body (its bindings are module cells initialized before entry).
@@ -3799,15 +3855,26 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             var entry = scripted_stmt
             if (kind(pg, ast, scripted_stmt) == "stmt") { entry = first_child(links, scripted_stmt) }
             if (entry >= 0 && (kind(pg, ast, entry) == "let-stmt" || kind(pg, ast, entry) == "var-stmt")) {
-                // A script-scope local: initialize it in the entry body.
-                let initial = child_with_role(pg, ast, links, entry, "value")
-                if (initial < 0) { return failed(errors, entry, hir_unsupported()) }
-                var seeded = paged_get(expressions, initial)
-                if (seeded < 0) { seeded = descendant_expression(links, expressions, initial) }
-                if (seeded < 0) { return failed(errors, entry, hir_unsupported()) }
-                let local_lane = paged_get(facts, entry)
-                seeded = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, local_lane, seeded, script, entry, fuel, deadline)
-                append_statement(statements, script, initialize_op(), entry, seeded, -1)
+                // A script-scope local: initialize it in the entry body. A
+                // declaration that became a module cell is initialized by the
+                // cell's own initializer function, not here (PLAN-1142 T-04:
+                // a list literal has no entry-body expression to seed from).
+                var is_cell = false
+                var cell_scan = 0
+                for (cell_scan < paged_len(layouts)) {
+                    if (paged_get(layouts, cell_scan) == entry) { is_cell = true }
+                    cell_scan = cell_scan + global_layout_stride()
+                }
+                if (!is_cell) {
+                    let initial = child_with_role(pg, ast, links, entry, "value")
+                    if (initial < 0) { return failed(errors, entry, hir_unsupported()) }
+                    var seeded = paged_get(expressions, initial)
+                    if (seeded < 0) { seeded = descendant_expression(links, expressions, initial) }
+                    if (seeded < 0) { return failed(errors, entry, hir_unsupported()) }
+                    let local_lane = paged_get(facts, entry)
+                    seeded = owned_text_position(row_count(ast), facts, exprs, expr_pos, args, local_lane, seeded, script, entry, fuel, deadline)
+                    append_statement(statements, script, initialize_op(), entry, seeded, -1)
+                }
             }
             // PLAN-1142 T-05: a statement-position `if` runs in the entry body;
             // each arm is a small body of its own.
@@ -3922,7 +3989,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         paged_push(defs, script)
         paged_push(defs, script)
     }
-    let initialized = lower_global_initializers(row_count(ast), layouts, expressions, defs, exprs, expr_pos, args, blocks, fuel, deadline, errors)
+    let initialized = lower_global_initializers(pg, ast, links, records, facts, locals, statements, row_count(ast), layouts, expressions, defs, exprs, expr_pos, args, blocks, fuel, deadline, errors)
     if (initialized != 0) { return initialized }
     let registered = add_global_intrinsics(row_count(ast), layouts, defs, locals, fuel, deadline)
     if (registered != 0) { return failed(errors, 0, registered) }
@@ -6446,8 +6513,14 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
         let name_row = decl_name(declarations, cell_source)
         var cell_name = "cell_" + from_int(cell_at / global_layout_stride())
         if (name_row >= 0) { cell_name = spelling(src, ast, name_row) }
+        // The lane word is informational: the worker takes a cell's type from
+        // the ABC itself (the operand slot of an access to the cell).
         var lane_word = "int"
-        if (paged_get(layouts, cell_at + 1) == boolean_type()) { lane_word = "bool" }
+        let cell_lane = paged_get(layouts, cell_at + 1)
+        if (cell_lane == boolean_type()) { lane_word = "bool" }
+        if (cell_lane == owned_text_type()) { lane_word = "str" }
+        if (cell_lane == text_view_type()) { lane_word = "str_view" }
+        if (is_list(records, cell_lane)) { lane_word = "list" }
         var mutable_word = "const"
         if (paged_get(layouts, cell_at + 2) == 1) { mutable_word = "mut" }
         // The cell index disambiguates equal names from different packages
