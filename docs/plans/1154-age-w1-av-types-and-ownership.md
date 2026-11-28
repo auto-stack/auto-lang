@@ -98,6 +98,7 @@ AutoLang 固定组为 `cargo t ace-source ace-av`。在 AutoUI 同组验证树�
   - 2026-11-28 进展①（029 首错前移修复，auto-lang）：包面 CST 的 `try-stmt`/`catch-clause`/`finally-clause`/`catch-bind`/`r-finally` 对 `age-package` 开臂（`auto-source.at`；resolve 侧 PLAN-117 已接 text 面 Try，finally/catch 绑定形仍具名拒 fail-closed）。永久回归 `plan1154_package_module_try`（conformance，3/3：正例＋双负控）。
   - 2026-11-28 进展②（owned clone 根因＋修复，auto-lang）：`resolve.rs` 声明位（PLAN-117 r38/r40 读物化局部克隆点）的 else 分支对**任何**非文本值包 `OwnedClone`；029 的 `disabled: .locked` 读的是 **widget 头参数**（`locked: bool = false`），标量被误包 → 现状报 `source.internal: … no accepted case expr.owned_clone in descriptor`（atom:54:29；985 r38 登记的 verify.type-mismatch 是同根因的早期形态）。修复：克隆门收敛到 `vt_is_coll_owned`（只克隆持有资源的值；标量 Copy 读保持纯读）。永久回归 `plan1154_bool_attr_scalar_read`（conformance，4/4：bool 字段直读、int 字段直读、bool 头形参属性直读、头形参拷贝进局部）。
   - 027 复验：原入口在当前配对装载成功（`027-evidence3.json`：7 帧、`errors=[]`、`BootTick` 推进；Debug 重载下首扫请求未在观察窗内出现，完整受检文件域矩阵归 114 归档收据与 1155）。
+  - 2026-11-28 进展③（029 最终入口的具名开放路径）：try 门与 owned clone 修复后，`--source` 推进至第三墙 `source.age.component-unsupported: model has no field `store`（frontdoor 1457 门，PLAN-117 时代既有，原被 owned clone 掩盖）——029 用 VM store 模块惯用法 `use gallery_store: GalleryStore`＋`store.Init()` 调用，而 `--source` 因 `use back.api` 跳过包面 prep 的 store 别名改写；`--project` 入口另停在面路由门（`expected fn, found widget`，1135 已登记）。按 §8 条款：029 原例最终入口复验依赖 store 绑定车道（1146 T-04/后续 store 刀）交付，本计划的两处修复（try CST 臂、标量克隆门）已永久回归锁定，029 的布尔属性标量读合同由最小复现证明。
 - [ ] T-04 定位并修 031-paint 工作量
   - work，AC-03/04。依赖 031-paint 的 T-01。冻结资源配置、原窗和最小反控。
 - [ ] T-05 收据与固定组核对
