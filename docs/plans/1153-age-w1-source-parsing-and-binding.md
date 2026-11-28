@@ -168,7 +168,30 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
 
 **V-02 · 018 包面（裁定后推进）**：`--project` 编译与装载通过。开窗需要 018 自己的后端：相对 `/api/books` 先报 `http.client: unsupported url scheme`——示例在 split 拓扑下没有把相对字面量前缀到 split 基址，已在窗口示例补上（auto-ui `plan-1153-dev` 第二个提交）；之后后端日志出现 `REQ GET /api/books`，开窗停在下一层：`global.shared-store: value does not match its checked layout`（`store BooksStore` 的 `.books = Http.get_json("/api/books")` 是无类型动态记录列表，在独立链接的壳件与页面两个 widget 程序之间传递时过不了共享 store 的布局校验，`av-core/src/program_snapshot/store.rs`）。**尚未取得一帧**；这是 018 的新首错，属类型/所有权面。另：对工作树示例目录起 `auto service` 会因组内 auto-lang 与主检出 auto-web 的 `links = auto_web_contract` 冲突失败，主检出目录可用（8080，已停）。
 
-**裁定后的其余状态**：011 的三个内建、所有权规则与组件面 handler 语句尚未开工；026 未再推进。
+**V-01 · 011 包面（裁定后推进，已取状态级收据）**
+
+实现没有走"新增三个内建"：一个内建要穿过约 20 个文件（AV、native 降低、verify、描述符、指纹），而三处语义都能用已有的受检能力表达，所以放在 AutoUI 的包面 prep（auto-ui `plan-1153-dev` @ `d4673f0e`，`rewrite_missing_text_builtins`）：
+
+| 原写法 | 包面 prep 改写 | 依据 |
+|---|---|---|
+| `s.is_digit()` / `s.to_float()` | `plan1153_is_digit(s)` / `plan1153_to_float(s)`：纯 Auto helper，用到才嫁接进单元 | 与 `math` 嫁接同一思路 |
+| 语句位 `xs.pop()` | `xs.remove(xs.len() - 1)` | 集合方法表本有 `remove`；`pop` 只是标准库包装且只对 `List<int>` 开放 |
+| `var x str = xs[xs.len() - 1]` 的下一行 `xs.pop()` | `var x Str = xs.remove(xs.len() - 1)` | 整元素读是视图，不能当值绑定 |
+| `xs.push(v.to_string())` | `var __p1153_text Str = v.to_string()` ＋ `xs.push(__p1153_text.move)` | 推入的拥有元素须是整局部 `.move` 或新构造 |
+
+永久用例：`plan1153_text_builtins_are_rewritten_to_grafted_helpers`、`plan1153_read_then_pop_and_pushed_text_become_checked_forms`。`ace_source_prep` 87 过，另 2 例为既有红。
+
+真窗（auto-lang `67bfaa803` + auto-ui `d4673f0e` 构建，二进制 SHA256 `8754db65f81ff402fe0e8d28206e262d199cfcf270c38d8d2e3c42563839e929`）：`ace_node_desktop_window.exe --project examples/ui/011-calculator/src/front/app.at --evidence <json> --instances 1 --hold-ms 9000 --min-frames 2 --script "40:click:0:2,80:click:0:38,120:click:0:34,160:click:0:34,200:click:0:4"`。
+
+- 装载：exit 0、`frames_rendered=50`、`errors=[]`；状态行 15 个 model 字段可读（`mode=basic`、`pbase=DEC`…），Programmer 键盘 43 个动作目标。
+- 回放：`SetMode`→programmer（`Ok`），DEC 下 `PDigit` 2、5、5（三次 `Ok`，`pnum_lo` 2→25→255），`PBase`→HEX（`Ok`）。终态 `mode=programmer`、`pbase=HEX`、`pnum_lo=255`、`perr=""`。
+- 冻结预期（独立于实现）：十进制 255 = 十六进制 FF。状态侧成立。
+- **未直接读回的一环**：显示串（computed `pbig`/`display` 应为 `FF`）没有出现在证据里——包面视图不导出文本叶，`package_states` 里的 `display` 是 model 快照，恒为 `0`。条件分支的成立依据是 `mode`/`pbase` 驱动的视图切换和嵌套条件样式所在视图已可解析，不是画面读回。
+- 反控：外包私有访问具名拒绝由 core `p1153_cross_package_private_function_is_still_rejected` 覆盖。
+
+**V-01 · 011 组件入口 `--source`：未装载，差距已逐项列明。** 视图本身已可解析（含嵌套条件样式）；剩下四项都是组件面没有的能力：① 模块级函数体里的 `while`/`break`（文法不收）；② `List<str>`（`element type str is not in the 822 element domain`）；③ `xs.remove(…)` 这类列表变更语句（`AGE expression statements must perform a unit effect`）；④ `math.pow`（组件面只给 `math.round` 铸了 f64 执行体，前门不收 `float`）。这与 981 把组件面 fail-closed 的理由一致。待裁定是否按 018 的口径以包面收据结案。
+
+**裁定后的其余状态**：011 的三个内建、所有权规则已在包面解决（见上）；组件面 handler 语句未开工；026 未再推进。
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
@@ -190,4 +213,5 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
    另：应用 helper 的导出目前由 AutoUI prep 补 `pub`（第 8 行）。若更希望在语言侧解决（同包函数互相可见），需要用户明确改 960/981 的可见性合同，并重写上面 4 个冻结反控——我没有这样做。
 2. **018 的入口口径**。登记入口是 105 的 `--source`；现行代码里带 `routes` 的应用在 `--source` 下也走包面车道，且路由壳件自身不绑定 store，被 PLAN-111 的“无消费者的 store 拒绝”拦下。包面 `--project` 已装载。可选：(a) 018 的 W1 收据按包面计（与 1146 对 015 的处理一致：债务关闭条件允许二选一入口）；(b) 放宽规则，让 prep 为路由壳件内联的 store 不参与消费者检查。
 3. **`p104_007_real_window_labels_from_state` 的表述**：计划称其为“包面对照”，实际是 `--source` 入口用例。007 的包面 `style-call` 是否需要处理，请确认是否按原入口（不需）结案。
-4. **既有红（非本计划引入，基线同样失败）**：AutoUI `ace_source_prep::tests::{p112_normalizes_the_real_025_store_model, real_u03_apps_load_through_desktop_bridge}`。未处理，仅登记。
+4. **011 的组件入口**：包面已取状态级收据；`--source` 还差四项组件面能力（函数体 `while`/`break`、`List<str>` 元素域、列表变更语句、`math.pow` 的 f64 执行体）。是否与 018 同口径，按包面收据结案？
+5. **既有红（非本计划引入，基线同样失败）**：AutoUI `ace_source_prep::tests::{p112_normalizes_the_real_025_store_model, real_u03_apps_load_through_desktop_bridge}`。未处理，仅登记。
