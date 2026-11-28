@@ -240,6 +240,22 @@ AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_pre
   同一 handler 里只赋值、以及 `for r in .rows`，此前就能过；`.rows.len()`、`.rows.push(1)` 这类读失败。原因在 handler 检查函数：按需物化的 view-data 局部（`let __age_vd… = init`）已经发出，但把 `.name` 解析到该局部的表里只放了形参。
 - 试过直接把这些局部补进那张表：最小复现转绿，但打破了 2 个既有用例（`p105_handler_for_structure_and_named_reject`、`p105_list_index_expr_projects`），且在 `compile_age_package` 路径下仍红。**已回退，未入库**。需要先弄清那两例为什么依赖"`.x` 不被 view-data 局部解析"。
 
+**第七轮（2026-11-29）**
+
+先回答上一轮的问题：`p105_handler_for_structure_and_named_reject` 与 `p105_list_index_expr_projects` 冻结的是 PLAN-105 的两条**待定面**——handler 里**迭代** view-data 列表（`for r in .rows`）和**取下标**（`.rows[0]`）必须具名拒绝。上一轮"把物化局部补进解析表"让这两处也绑定，所以破坏合同。结论：view-data 读不能整体绑定，修法分开。
+
+| 首错 | 修法 | 提交 / 用例 |
+|---|---|---|
+| 026 的 `activeRows` 是无类型 `= []`，被归成 view-data，handler 读它未绑定 | 它被 handler 写入（`.activeRows = sl` ×多处），是状态不是展示数据：prep 把"被 handler 写入的无类型 `= []`"改写成 `List = []` | auto-ui `plan-1153-dev` @ `3911fc58`，`plan1153_handler_written_untyped_list_fields_become_model_lists` |
+| handler 里 `filter_tree(.dbNodesFull, kw)`、`toggle_id(.dbExpanded, id)` 这类读未绑定 | 包面此前**完全不跑** view-data 读改写。新增包面变体 `rewrite_package_handler_view_data_reads`：只改非待定面的读（调用实参、方法接收者、赋值右值），迭代式与下标基座保持原样 | auto-lang `plan-1153-dev` @ `2179bbe27`，`p1153_package_handlers_bind_view_data_reads_outside_the_pending_surfaces`（含两条待定面的反控） |
+| `.activeRows = sl` 之后同一 handler 还读 `sl`（`mir.use-after-move`） | 列表局部移入字段后，余下的读改指字段（同一列表，语义不变）；仅整行移动语句、`var x = []` 局部、且之后未重新赋值 | 同 auto-ui `3911fc58`，`plan1153_reads_of_a_moved_list_local_retarget_the_field` |
+
+core 1053 例全过（含两条 p105 冻结用例）；AutoUI `ace_source_prep` 除既有 2 红外全过。
+
+**026 现停在**：`verify widget runtime MIR in …runtime_handler_0_23: mir.list-type: list-push value 20 != element type 12`——handler 用 `var sl = []` 收集来自不同表（customers、products…）的记录行，列表局部按第一种记录定型，再推入另一种记录被拒。这是**动态列表元素类型**的问题（类型/所有权面），不是解析或绑定，与 1154 的职责相邻。未修。
+
+**磁盘**：本轮中 D 盘一度写满（`磁盘空间` 构建失败）。本计划自有三个构建目录共约 36GB（窗口 target 12GB、auto-lang target 3.9GB、ace target 19GB）。已删除窗口 target（可重建，约 3 分钟），删后空闲 21GB。其它目录未动。
+
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
 ## 10. 待澄清事项
