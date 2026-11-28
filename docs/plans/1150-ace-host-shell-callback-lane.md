@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1150
-status: executing
+status: execution_done
 feature_name: ACE 宿主 Shell 回调车道（shell.host/1 内建目录与公开桥 run_shell_script）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-28
 plan_revision: 3
-current_step: 4
+current_step: 5
 total_steps: 7
 depends_on: [PLAN-964, PLAN-117, PLAN-120, PLAN-1124, auto-shell/PLAN-084]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -175,7 +175,7 @@ pub fn run_shell_script(request: &AceRequest, host: &mut dyn ShellHost) -> AceRu
 
 ## 6. 测试设计
 
-V-01～V-20 已执行；V-21、V-22 随第二轮返修落地。逐条落点、结果与耗时见 §8 的 T-05 记录。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`；本次降级器也有改动，另加 `ace-lowering`。
+V-01～V-20 已执行；V-21、V-22 随第二轮返修落地，均已执行。逐条落点、结果与耗时见 §8 的 T-05 第二轮与第三轮记录。新用例每条须在 10 秒内完成，含准备与清理；日常测试不调 rustc。固定组：`cargo t ace-av`、`cargo t ace-host`、`cargo t ace-facade`，前端有改动时补 `cargo t ace-source`；本次降级器也有改动，另加 `ace-lowering`。
 
 | 用例 | AC / 不变量 | 输入或设置 | 入口 | 可观察的预期 | 断言与证据 | 覆盖边界 |
 |---|---|---|---|---|---|---|
@@ -235,7 +235,7 @@ V-01～V-20 已执行；V-21、V-22 随第二轮返修落地。逐条落点、�
 - [x] T-03 确认普通 Auto 车道的记录访问
   - owner_stage: work。依赖 T-02。
   - 2026-11-28 完成，答案是**能**：普通 Auto 的纯源码入口里，`shell_query` 返回的 Dyn 可以 `rows[0].name`。试点脚本原文经该车道得 `a.txt:b.txt`，宿主按序收到两次调用，arena 账本闭合（用例 `v11_records_from_shell_query_read_by_index_and_field`）。V-11、V-12 与 V-02、V-03 均已落地。兑现 AC-02。
-- [ ] T-04 实现公开桥
+- [x] T-04 实现公开桥
   - 2026-11-28 第二轮终审 `needs_fix` 后再次重开：R-14（默认 `query` 之后 `system_status()` 不再反映那条命令的退出码，是返修引入的回归）、R-13（`query` 的默认实现无法从覆写里调用，自然回退写法无限递归）。
   - **第二轮返修（2026-11-28，`2c4c98bd8`、规范 `17f6254f9`）**：
     - R-14：退出码改由宿主报告。`ShellHost` 增加 `last_status()`，桥原样转发，不再自己从 `run` 的结果里记——`query` 的路径同样会执行命令。V-21：只实现 `run` 的宿主，`shell_query("jfail")` 之后 `system_status()` 得 3，与 `shell_run("fail")` 之后的 3 一致；av-core 单元另有默认 `query` 之后状态如实的一条。
@@ -251,7 +251,8 @@ V-01～V-20 已执行；V-21、V-22 随第二轮返修落地。逐条落点、�
   - owner_stage: work。依赖 T-03。
   - 2026-11-28 完成。提交 `782337944`：`shell_bridge.rs` 的 `ShellHost`、`ShellRun`、`ShellHostError`、`run_shell_script`；用例 `crates/auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 条，是仓内永久的嵌入 fixture。`cargo test -p auto-lang-ace-host --test p1150_shell_bridge` 8 通过，0.07s。兑现 AC-03、AC-05。
   - 实施中的更正：av-core 增加 `attach_borrowed`，桥用带借用期的挂载作用域，不需要裸指针或 `Arc`；宿主回调里再起的运行在桥的入口即被 `host.reentry` 拒绝（V-09）。
-- [ ] T-05 跑固定组并准备消费者验证
+- [x] T-05 跑固定组并准备消费者验证
+  - **第二次返修后完成（2026-11-28，`17f6254f9`）**：五个固定组相对基面零回归，47 条新用例全绿，仓外消费者三腿通过；见第三轮记录。
   - 2026-11-28 第二轮终审后再次重开：R-13、R-14 的返修会产生新的冻结提交，证据要在它上面重新成立。
   - **返修后完成（2026-11-28，`d34f0a940`）**：五个固定组相对基面零回归，本计划的 44 条新用例全绿，仓外消费者在新接口上通过；明细见下面的第二轮记录。
   - 2026-11-28 独立终审 `needs_fix` 后重开：返修会产生新的冻结提交，固定组、基线对照的结论与仓外消费者的证据都要在新提交上重新成立；下面的「T-05 记录」是 `0cd4f1dbc` 那一轮的事实，保留作历史，返修后补新的一轮。
@@ -418,6 +419,46 @@ p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "s
 
 **V 与 AC 的证据对应**：V-01 → 四条 `v01_*` 加绑定层用例；V-02 → `v02_*` 与桥的 `v11_*`；V-03 → `v03_*`；V-04 → 车道与桥的 `v04_*`；V-05 → 车道两条 `v05_*` 与单元的预算用例；V-06 → 车道 `v06_*` 与释放二进制；V-07 → 车道与桥的 `v07_*`；V-08 → 两处 `v08_*`；V-09 → 桥的 `v09_*` 与 av-core 的重入守卫用例；V-10 → 车道两条 `v10_*` 与桥的 `v10_*`；V-11、V-12 → 车道 `v11_*`、`v12_*`；V-13 → 上面的固定组与基线对照；V-14 → 仓外消费者；V-15 → 车道 `shell_run_writes_its_streams…` 与桥 `shell_run_output_reaches…`；V-16 → 桥 `a_console_script_without_the_console_lane…`；V-17 → 桥 `unsupported_request_inputs…`；V-18 → av-core 的重入守卫与 panic 两条单元；V-19 → 桥 `a_deep_member_chain…`；V-20 → av-core 单元两条 `query` 用例与桥 `shell_query_is_served…`。AC-03 由 V-04、V-05 兑现，AC-04 由 V-06、V-07，AC-05 由 V-08～V-10 与 V-15～V-19。
 
+### T-05 记录（第三轮，第二次返修后，2026-11-28，工作树 `plan-1150-dev` @ `17f6254f9`）
+
+返修提交：`2c4c98bd8`（`ShellHost` 增加 `last_status` 与具名的默认入口 `query_from_run`，前端线程失败归 `HostFailure`）、`17f6254f9`（规范 SD-01）。以下都是这个提交上的事实；第二轮记录里的基线收据、29 条基线既有红的清单与归类继续有效，这里不重复。
+
+**固定组**。命令同前。占用检查：启动时另一会话在跑 `ace-av` 的 nextest，等到机器空闲（17:10:07）才启动，空闲内存 11.9 GB。
+
+| 测试模块/实际范围 | 结果与执行/排除数 | 准备/构建 | 发现 | 测试 | 清理 | 总墙钟 |
+|---|---|---|---|---|---|---|
+| `ace-lowering` | 通过：执行 9，排除 0 | 五组合计 235s，未按组拆分 | 未单独计时 | nextest 0.08s（进程 1.7s） | 驱动无单独清理阶段 | 计入驱动总计 220s |
+| `ace-facade` | 退出码 100：执行 114，通过 113，红 1（基线既有） | 同上 | 未单独计时 | nextest 3.4s（进程 38.4s） | 同上 | 同上 |
+| `ace-av` | 退出码 100：执行 1892，通过 1877，红 15（基线既有），跳过 33 | 同上 | 未单独计时 | nextest 52.8s（进程 59.1s） | 同上 | 同上 |
+| `ace-source` | 退出码 100：执行 1151，通过 1149，红 2（基线既有），跳过 1 | 同上 | 未单独计时 | nextest 9.6s（进程 12.1s） | 同上 | 同上 |
+| `ace-host` | 退出码 100：执行 145，通过 133，红 12（基线既有），跳过 41 | 同上 | 未单独计时 | nextest 56.4s（进程 58.4s） | 同上 | 同上 |
+
+清单 `3c8ef8b227030b3f`；收据 `plan-artifacts/plan-1150/t05-groups-17f6254f9/results.json`，sha256 前 16 位 `83347750fa8276b3`。
+
+**基线对照**。与第一轮的基线收据逐原子比对：四个对照组里 HEAD 红而基线绿的为 0 条；只在 HEAD 出现的原子共 56 条，其中 47 条是本计划的用例（全绿），9 条属于没有基线对照的 `ace-lowering` 组。红仍是第二轮那 30 条，形状相同。
+
+**V-14 仓外消费者**。`src/main.rs` 的 `query` 覆写改以 `query_from_run` 回退（原来那条 `ShellHost::query(self, cmd)` 会无限递归），并加一条走回退路径的腿（sha256 前 16 位 `97653f8f36a057f0`）。在 `17f6254f9` 上运行退出 0，0.19s，三腿输出：
+
+```text
+p1150 pilot PASS outcome=Success { value: Unit, steps: 241 } stdout="a.txt:b.txt\nmarker\n" stderr_empty=true
+p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "shell.denied: policy: `echo marker` is not allowed here", span: Some(AceSpan { start: 96, end: 117 }) } stdout="a.txt:b.txt\n"
+p1150 fallback PASS outcome=Success { value: Unit, steps: 89 } stdout="b.txt!\n0\n"
+```
+
+日志 `t06-consumer-17f6254f9.log`，sha256 前 16 位 `939b9e02bcdd2c8b`。写这条腿时出过两处错，都是消费者自己的：脚本里的转义引号多了一层，以及给进程传了相对路径的临时目录（进入该目录后相对路径失效）；改用原始字符串与绝对路径。
+
+**返修期间的定向重放**：av-core 单元 9、桥 14、车道 19、释放二进制 1、前端单元 4，全部通过；改过的三个文件 `rustfmt --check` 零差异。
+
+**新增用例 47 条**：第二轮记录里的 44 条不变，这次加三条。
+
+| 新用例 | 行为与判据 | 配置 | 实际秒数 | 结果/≤10s 门 |
+|---|---|---|---|---|
+| `ace-av-core` 单元 `shell_host::tests::the_default_query_keeps_the_last_status_true` | 默认 `query` 经 provider 自己的 `run` 执行命令，其后 `system_status()` 得那条命令的退出码 3 | test | 0.024 | 通过 |
+| `auto-lang-ace-host::p1150_shell_bridge system_status_after_a_default_query_reports_that_commands_exit_code` | 只实现 `run` 的宿主：默认 `shell_query("jfail")` 之后 `system_status()` 得 3，与 `shell_run("fail")` 之后的 3 一致 | test | 0.164 | 通过 |
+| `…::a_query_override_falls_back_to_the_captured_stdout_by_name` | 覆写 `query` 的宿主对不在结构化路径上的命令以 `query_from_run` 回退：恰一次 `run`，不递归，退出码可读 | test | 0.158 | 通过 |
+
+这轮收据里最长的一条是 0.451s（释放二进制）。V-21 对应前两条，V-22 对应第三条与消费者的回退腿；其余对应关系同第二轮记录。
+
 ## 9. 复审记录
 
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 1 | outcome: pass | next: work/T-01`。依据 [Design 62](../design/62-ace-host-callback-lane.md) r1 与 auto-shell PLAN-084 的缺口表起草：平台操作族加纯 Auto 包装，动态记录与会话文本留作后续阶段。
@@ -431,6 +472,7 @@ p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "s
 - 2026-11-28，`stage: review | review_scope: final | reviewer_identity: 第一轮终审的同一个独立子代理上下文，未参与实现与返修；环境披露的模型标识为 GLM-5.4，无会话 ID 可核/limitations: 未重跑完整固定组与 cargo t all（复用 d34f0a940 冻结收据）；包面仍只做绑定层核对；深成员链只量了阈值、未定位到具体函数；44 条用例的逐用例会话计时与编译器警告检查 NOT_RUN（机器被其他会话占用，按协调者指示不再等待）；仅 Windows x64 | plan_id: PLAN-1150 | plan_revision: 2（评审开始时的现行版本；评审进行中的 16:46:49，master 上的计划改为第 3 版、status executing，提交 6645ac7f4，d34f0a940 未实现第 3 版的 last_status、query_from_run、V-21、V-22） | outcome: needs_fix | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | reviewed_commit: d34f0a9404b899fc658a12195934527e75cf6108 | base_commit: 65e3fbd902c45076f1548a0661c2bb15880f3b75 | dependency_revisions: 返修差异 402d56d4b..d34f0a940（4 个提交）；固定组证据绑定 d34f0a940（清单 72b1c1458c02c8eb）；master 6645ac7f4c91008b505318eb172b10b7d266200e 相对基面只多计划与设计文档提交；rustc 1.98.0 / cargo 1.98.0 / cargo-nextest 0.9.138 | spec_inputs: docs/specs/ace-migration/m2-host.md sha256 84ed8470877f47470f402bf41ab1f231151bf3d0fe37a473d265b67b901df657；docs/specs/ace-migration/m2-os-apps.md sha256 7aeb53bfd805f4116a2091b470de6056378421fe8210c4d61186550310719c0d；计划文件 sha256 评审开始时 ba1e1fa18d2c49d72209bc59d2821dbb61333542e425ec350abc47a4731fcd1f（第 2 版），结束时 fd7833e285bacd1f1ad2c1efd66336cb8b67bef8336e9bdec3eddfabe07c83dc（第 3 版） | acceptance_results: 第一轮 R-01～R-06 关闭，R-07 现实范围内关闭（残余 R-15）；AC-01～AC-05 pass；V-01～V-20 pass（按各自写明的预期；V-14 的 query 回退分支未被脚本执行，R-13）；第 3 版新增的 V-21、V-22 在 d34f0a940 上未实现；AC-06 本次评审完成；AC-07 pending(merge) | pending_closeout_gates: R-13、R-14 返修并提交后，在新提交上重放 V-10、V-14、V-20 与 V-21、V-22 以及车道、桥的受影响用例，重跑受影响固定组并集（ace-av、ace-facade；改 av-core 或前端时加 ace-source、ace-host），并同步 SD-01 的 ShellHost 方法数与 system_status 语义；30 条基线既有红保持具名、不计 PASS；AC-07 由 merge 承担 | findings: R-01～R-06 closed；R-07 closed（残余见 R-15）；R-14 blocking；R-13 should-fix；R-15～R-21 note | evidence: D:/autostack/plan-artifacts/plan-1150/review/review-report-2.md（sha256 125874049b7904f5b3056fd8b7dd59fc44f9e4b1312389e07c0027616323e10d）及同目录的探针输出与两套固定组收据 | next: work（计划已在第 3 版下回到 executing，T-04、T-05 已重开；按 R-13、R-14 修复并提交，在新提交上做受影响条目的定向复审。这是第二次终审未通过，下一次交接前请先核对返修的覆盖调整：V-21、V-22 与带回退的拆分宿主用例）`。
   - 第二轮复审成立的部分：R-01～R-06 逐条关闭，R-07 在现实范围内关闭（从 1 MiB 线程经桥，深度 90 以内可编译）；AC-01～05 与 V-01～V-20 按写明的预期全部通过；`mir.rs`、`abc.rs`、`contract.rs`、`abc_verify.rs`、`instr_spec.rs`、`ownership.rs` 与基面相同；它自己的逐原子比对同样是 HEAD 红而基线绿为 0；44 条新用例全过。新发现两条都出在返修新加的 `query` 默认方法上：R-14（阻断）——默认路径直接调宿主的 `run`，绕过了桥记退出码的地方，默认 `shell_query` 之后 `system_status()` 读到旧值，与 §5.1 相悖；R-13（应修）——默认实现没法从覆写里调用，`ShellHost::query(self, cmd)` 解析回覆写本身，无限递归直至进程中止，仓外消费者恰好带着这条没被试点脚本走到的分支。备注七条：约 95 级以上的成员链仍会中止（R-15）、第二轮记录把第 30 条红写错了名字且 AC-06 仍写 V-01～V-14（R-16）、前端线程失败被报成 `Denied`（R-17）、缺省预算下指令步数先于 1 MiB 上限耗尽（R-18）、脱离账本的文本运行期没有总量上限（R-19）、条文在 `plan_revision: 2` 下变动（R-20）、借用挂载遮蔽嵌套共享挂载只写在代码注释里（R-21）。
 - 2026-11-28，`stage: new | plan_id: PLAN-1150 | plan_revision: 3 | outcome: pass | next: work/T-04`。语义修订：第 2 版到第 3 版改了 §5.1～§5.5 的设计条文、§6 的用例表与 §7 的 AC-03～05 文字，并给公开 trait 加了方法。逐项都是两轮独立终审的更正意见，目标、验收的 ID 与阈值没有放宽：AC-04 从一句不成立的机制陈述改成可验证的同一意图（宿主值不泄漏），另加活槽位预算一条；AC-03、AC-05 是加严；`query`、`query_from_run` 与 `last_status` 是为 auto-shell PLAN-084 的 T-02 补的接口（同一条命令 `system` 要纯文本、`shell_query` 要记录），在 auto-shell 计划 §4 记录的授权之内（用户 2026-11-28 选定「补 auto-lang 接口，保持 PLAN-084 的验收不变」，并授权本会话在 auto-lang 另起计划实施）。返修提交 `64675e53e`、`3421816c1`、`94464f86f`、`d34f0a940` 在第 2 版下完成，证据保留；第 3 版余下的只有 R-13、R-14 与备注项的返修，落在 T-04、T-05。
+- 2026-11-28，`stage: work | plan_id: PLAN-1150 | plan_revision: 3 | outcome: execution_done | worktree_path: D:/autostack/.wt/lang-1150/auto-lang | branch: plan-1150-dev | base_commit: 65e3fbd90 | code_commit: 17f6254f9 | task_ids: T-02、T-04、T-05 第二次返修后重新完成 | evidence: §8 的 T-04 第二轮返修记录与 T-05 第三轮记录 | next: review`。返修提交 `2c4c98bd8` 与 `17f6254f9` 关闭 R-13、R-14 与备注 R-17，并按 R-15、R-18、R-19、R-21 订正规范；R-16 的两处文字已在本文件改正。交接前按复审的要求核对了返修的覆盖：R-14 与 R-13 各有桥与 av-core 两层的直接用例（V-21、V-22），消费者的回退腿走到原先递归的那条分支；新冻结提交上五个固定组相对基面零回归，47 条新用例全绿。
 
 ## 10. 待澄清事项
 
@@ -438,3 +480,4 @@ p1150 deny PASS outcome=Diagnostic { stage: "run", code: "av.error", message: "s
 - 普通 Auto 的纯源码入口是否支持 Dyn 的成员读与下标（§4）。**已由 T-03 实测回答：支持**，`rows[0].name` 可用，无需前端改动。
 - 会话里的文本状态、会话内回调与执行中取消属 Design 62 的阶段 2，本计划不涉及；auto-shell PLAN-084 的 T-03 等它。
 - `ace-facade`、`ace-av`、`ace-source`、`ace-host` 四个固定组在基面 `65e3fbd90` 上合计有 29 条既有红（T-05 记录逐条列了形状）：21 条是冷工作树里的准备缺失，8 条是主线上过期的断言或清单。本计划没有让任何一条由绿变红，也没有修它们；它们需要在主线批量回归时归属到具体的计划。
+- 两条既有的性质不在本计划范围内，建议路由给各自的属主：执行器对脱离 arena 账本的文本没有运行期的总量上限（宿主值一次调用至多 1 MiB，但脚本持有的总量只受源码里变量数限制）；前端对嵌套成员链的递归，缺省 16 MiB 的栈约 90 级即溢出。本计划只把它们写进规范的边界。
