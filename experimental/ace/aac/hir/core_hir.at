@@ -1825,7 +1825,7 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
 // same shape an explicit construction has: one `list_new` initializer and
 // one discarded push per element, in source order. The elements must already
 // be lowered expressions; anything else is left to the caller's refusal.
-fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, local int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, local int, lane int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let declaration_form = kind(pg, ast, stmt)
     if (declaration_form != "let-stmt" && declaration_form != "var-stmt" && declaration_form != "var-item" && declaration_form != "auto-var-item" && declaration_form != "age-let-item") { return -1 }
     let value = child_with_role(pg, ast, links, stmt, "value")
@@ -1837,7 +1837,6 @@ fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<in
         node = first_child(links, node)
     }
     if (node < 0) { return -1 }
-    let lane = paged_get(facts, local)
     if (!is_list(records, lane) || paged_get(facts, node) != lane) { return hir_unsupported() }
     let elements = child_with_kind(pg, ast, links, node, "array-elems")
     var count = 0
@@ -2138,7 +2137,7 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 continue
             }
             if (op == initialize_op()) {
-                let array = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, local, exprs, expr_pos, args, statements, errors, fuel, deadline)
+                let array = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, local, paged_get(facts, local), exprs, expr_pos, args, statements, errors, fuel, deadline)
                 if (array >= 0) {
                     child = next_sibling(links, child)
                     continue
@@ -3629,7 +3628,7 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
             paged_push(locals, local)
             paged_push(locals, lane)
             paged_push(locals, immutable_slot())
-            let built = lower_array_initializer(pg, ast, links, expression_ids, facts, records, source, owner, owner, local, exprs, expr_pos, args, statements, errors, fuel, deadline)
+            let built = lower_array_initializer(pg, ast, links, expression_ids, facts, records, source, owner, owner, local, lane, exprs, expr_pos, args, statements, errors, fuel, deadline)
             if (built == hir_unsupported()) { return failed(errors, source, hir_unsupported()) }
             if (built != 0) { return built }
             held = count * 13 + source + 1
@@ -6171,7 +6170,13 @@ fn script_defines_main(pg List<int>, ast List<List<int>>, links List<List<int>>,
     for (child >= 0) {
         var entry = child
         if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
-        if (entry >= 0 && kind(pg, ast, entry) == "fn-item" && spelling(src, ast, decl_name(declarations, entry)) == "main") { return true }
+        // A function written in a script is a `nested-fn-stmt` whose name is
+        // declared on its `fn-tail` child.
+        var part = entry
+        for (part >= 0) {
+            if (decl_category(declarations, part) == function_decl() && spelling(src, ast, decl_name(declarations, part)) == "main") { return true }
+            part = next_sibling(links, part)
+        }
         child = next_sibling(links, child)
     }
     return false
@@ -6204,7 +6209,7 @@ fn supported_source_item(pg List<int>, ast List<List<int>>, links List<List<int>
                 if (entry < 0) { return false }
                 let entry_form = kind(pg, ast, entry)
                 let declared = global_entry(pg, ast, links, declarations, entry)
-                let item_form = entry_form == "fn-item" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "public-item"
+                let item_form = entry_form == "fn-item" || entry_form == "nested-fn-stmt" || entry_form == "type-item" || entry_form == "use-item-p" || entry_form == "enum-item" || entry_form == "public-item"
                 if (!declared && !item_form) { return false }
                 if (declared) { globals = globals + 1 }
             }
@@ -6235,6 +6240,12 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
         if (kind(pg, ast, statement) == "stmt") {
             let entry = first_child(links, statement)
             if (value >= 0 || entry < 0) { return -1 }
+            if (global_entry(pg, ast, links, declarations, entry)) {
+                // A module declaration is initialized by its own cell
+                // initializer function, not by the entry body.
+                statement = next_sibling(links, statement)
+                continue
+            }
             if (!global_entry(pg, ast, links, declarations, entry)) {
                 // A top-level local declaration (`var a = 1`) is an ordinary
                 // script statement: it initializes a script-scope local.
@@ -6276,7 +6287,7 @@ fn script_tail(pg List<int>, ast List<List<int>>, links List<List<int>>, declara
                     continue
                 }
                 let item_form = kind(pg, ast, entry)
-                if (item_form == "fn-item" || item_form == "type-item" || item_form == "use-item-p" || item_form == "enum-item" || item_form == "public-item") {
+                if (item_form == "fn-item" || item_form == "nested-fn-stmt" || item_form == "type-item" || item_form == "use-item-p" || item_form == "enum-item" || item_form == "public-item") {
                     statement = next_sibling(links, statement)
                     continue
                 }

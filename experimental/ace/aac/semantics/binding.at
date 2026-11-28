@@ -211,6 +211,53 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
     return 0
 }
 
+// Whether a function entry is named `main`: its name row is the declaration
+// carrying the function category (the entry itself, or its `fn-tail`).
+fn module_main_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, entry int) bool {
+    if (decl_category(declarations, entry) == function_decl()) { return spelling(src, ast, decl_name(declarations, entry)) == "main" }
+    var kid = first_child(links, entry)
+    for (kid >= 0) {
+        if (decl_category(declarations, kid) == function_decl()) { return spelling(src, ast, decl_name(declarations, kid)) == "main" }
+        kid = next_sibling(links, kid)
+    }
+    return false
+}
+
+// A script item that defines `main` is a module: its top-level declarations
+// are module cells, not locals of a script entry (the shared grammar projects
+// an unannotated module variable as a statement under the program-level item).
+pub fn promote_module_script(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "script-item") {
+            var child = first_child(links, row)
+            var defines_main = false
+            for (child >= 0) {
+                var entry = child
+                if (kind(pg, ast, child) == "stmt") { entry = first_child(links, child) }
+                if (entry >= 0 && (kind(pg, ast, entry) == "fn-item" || kind(pg, ast, entry) == "nested-fn-stmt") && module_main_name(pg, ast, links, src, declarations, entry)) { defines_main = true }
+                child = next_sibling(links, child)
+            }
+            if (defines_main) {
+                child = first_child(links, row)
+                for (child >= 0) {
+                    if (kind(pg, ast, child) == "stmt") {
+                        let entry = first_child(links, child)
+                        let entry_form = kind(pg, ast, entry)
+                        // Only a statement-level binding is promoted: an
+                        // annotated item already carries its module category.
+                        if (entry_form == "var-stmt") { paged_set(declarations, entry * decl_stride(), global_var_decl()) }
+                        if (entry_form == "let-stmt") { paged_set(declarations, entry * decl_stride(), constant_decl()) }
+                    }
+                    child = next_sibling(links, child)
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
 fn bind_prototypes(ast List<List<int>>, src List<List<int>>, scopes List<List<int>>, heads List<List<int>>, declarations List<List<int>>, prototypes List<List<int>>, definitions List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     var index = 0
     for (index < paged_len(prototypes)) {

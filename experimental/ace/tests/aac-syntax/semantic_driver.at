@@ -22,6 +22,7 @@ use app.binding.bind_instance_inputs
 use app.binding.bind_module
 use app.binding.bind_private
 use app.binding.bind_source
+use app.binding.promote_module_script
 use app.binding.bind_unresolved
 use app.binding.builtin_std_origin
 use app.binding.take_step
@@ -345,6 +346,8 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     if (status != 0) {
         return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + "\n"
     }
+    if (promote_module_script(pg, ast, links, src, declarations) != 0) { return "ERROR bind.budget
+" }
     var initializers = paged_new()
     let ordered = initialize_order(pg, ast, links, src, modules, paged_len(roots), declarations, uses, initializers, errors, fuel, deadline)
     if (ordered != 0) {
