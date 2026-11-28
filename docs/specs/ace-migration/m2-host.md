@@ -297,6 +297,7 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 - 能力位是解析期的门，加上 `validate_import` 在 `verify_mir` 里的结构核对；单模块的 `execute_sched` 车道没有运行期的能力位授权检查。
 - 文本上限 1 MiB 沿 json 原语，待 auto-shell 的真实脚本确认是否需要调整。
 - 值跨运行携带（`state_save` 与类型化读取）和执行中取消的观察点由 [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md) 交付，见下一节；会话内的回调与 console 由本节的公开桥承载。
+
 ## PLAN-1157：状态携带内建（`shell.host/1` 的 `state_save` 与类型化读取）
 
 > 来源：[Design 62](../../design/62-ace-host-callback-lane.md) 阶段 2、
@@ -310,20 +311,20 @@ MIR/ABC 指令。`av.rs` 的 `PlatformCall` 分支没有改，新符号落在既
 | 面 | 接口/事实 | 来源 |
 |---|---|---|
 | 内建目录 | 能力位与类别同为 `shell.host/1`。`state_save(key, value)`（`auto.shell.save.v1`，源级 Unit，import 签名记 I32）、`state_load(key) -> Dyn`（`.load.v1`）、`state_load_int(key) -> I32`（`.load-int.v1`）、`state_load_text(key) -> Str`（`.load-text.v1`，自有文本）、`state_load_bool(key) -> Bool`（`.load-bool.v1`）、`state_load_float(key) -> F32`（`.load-float.v1`）。键都是文本，元数固定 | `experimental/ace/crates/core/src/source/shell_ops.rs`、`experimental/ace/crates/av-core/src/shell_host.rs` |
-| 可擦除的值域 | `state_save` 的值形参记 `Dyn`，按 `json.stringify` 的既有规则在调用点放行并擦除（解析器的 `coerce_dynamic` → HIR `DynCast` → 降级的 `DynPack`）：标量（`bool`、`int`、`float`、`char`、文本及其视图）、列表、对象、`nil`、名义记录、变体与动态值。这条车道是闭包 profile，降级的 `collections()`、MIR 校验的 `dynamic_values()` 与 ABC 的闭包族都已在位，没有一道门需要放开，脚本也不因此得到 `json.value/1`。**函数与闭包不能擦除**：调用解析成功后，解析器给出 `source.shell-host-argument`（`shell host builtin \`state_save\` takes a value, not a function …; a function is carried as source`），带调用的跨度，不留给校验器的 `verify.dyn-cast`。`Unit` 从来不是值，没有 `(str, unit)` 的重载 | `core/src/source/{shell_ops,resolve}.rs`、`lowering/src/hir_adapter.rs`、`av-core/src/mir_verify/mod.rs` |
+| 可擦除的值域 | `state_save` 的值形参记 `Dyn`，按 `json.stringify` 的既有规则在调用点放行并擦除（解析器的 `coerce_dynamic` → HIR `DynCast` → 降级的 `DynPack`）。这条车道是闭包 profile，降级的 `collections()`、MIR 校验的 `dynamic_values()` 与 ABC 的闭包族都已在位，没有一道门需要放开，脚本也不因此得到 `json.value/1`。**函数不能擦除**：实参的类型里只要有函数——直接是函数，或是列表、元组、变体载荷里的函数——解析器就在调用处给出 `source.shell-host-argument`（`shell host builtin \`state_save\` takes a value, not a function (…); a function is carried as source`），带实参的跨度，不留给校验器（校验器的拒绝没有源码跨度）。记录字段里的函数在声明处就被拒，对象字面量里的函数在它自己的擦除处被拒，都到不了这里。`Unit` 从来不是值，没有 `(str, unit)` 的重载 | `core/src/source/{shell_ops,resolve}.rs`、`lowering/src/hir_adapter.rs`、`av-core/src/mir_verify/mod.rs` |
 | 名字归属 | 与上一节相同：仅在嵌入方请求 `shell.host/1` 时参与解析，脚本自己的同名函数优先，不带能力位时得普通的未解析诊断 | `core/src/source/{resolve,packages/binding}.rs` |
-| 保存的分流 | 按擦除后的**运行期形状**：`I32`、`Bool`、`F32`、`F64`、文本成为对应类型的宿主值（`F64` 保持精度，`F32` 展宽不丢），其余经 `auto.json.stringify.v1` 取 JSON 文本成为记录值。从动态值里取出的标量成员也是标量（`rows[0].n` 是整数），`rows[0]` 是它的 JSON。序列化器带 `F32` 分支（这条车道的浮点字面量是 `F32`，含浮点成员的容器照常序列化）。保存交给宿主的是副本，脚本自己的绑定在调用之后照常可用。什么都不打印 | `av-core/src/{shell_host,json_value}.rs` |
-| 读取 | 宿主的 `load` 交回 **JSON 文本**（文本带引号，标量是它的 JSON 写法），经 `auto.json.parse.v1` 变成值：`state_load` 直接交回这个动态值；四个类型化读取在解析后的值上取对应标量。`state_load_float` 接受整数写法（`2` 读成 `2.0`）；`state_load_int` 对 `1.5` 与超出 32 位的整数拒绝。形状不符是具名失败 `<symbol>: state for \`<key>\` is not an integer | text | a bool | a number`；不是 JSON——包括空串与纯空白——是 `<symbol>: state for \`<key>\` is not valid JSON: …`。没有「空串当空列表」的特例（与 `shell_query` 不同）。键不存在由宿主报告，成为带宿主文本的运行错误 | `av-core/src/shell_host.rs` |
+| 保存的分流 | 按擦除后的**运行期形状**：`I32`、`Bool`、`F32`、`F64`、文本成为对应类型的宿主值（`F64` 保持精度，`F32` 展宽：`0.1` 到宿主是 `0.10000000149011612`），其余经 `auto.json.stringify.v1` 取 JSON 文本成为记录值：列表、对象、名义记录、元组（按键位 `{"0":1,"1":"a"}`）、动态值，里面的 `nil` 是 `null`。从动态值里取出的标量成员也是标量（`rows[0].n` 是整数），`rows[0]` 是它的 JSON。序列化器带 `F32` 分支（这条车道的浮点字面量是 `F32`，含浮点成员的容器照常序列化）。保存交给宿主的是副本，脚本自己的绑定在调用之后照常可用。什么都不打印 | `av-core/src/{shell_host,json_value}.rs` |
+| 读取 | 宿主的 `load` 交回 **JSON 文本**（文本带引号，标量是它的 JSON 写法），经 `auto.json.parse.v1` 变成值：`state_load` 直接交回这个动态值；四个类型化读取在解析后的值上取对应标量。`state_load_float` 接受整数写法（`2` 读成 `2.0`）；超出 `float` 范围的数（`1e39`）是具名失败，不交回无穷；`state_load_int` 对 `1.5` 与超出 32 位的整数拒绝。形状不符是具名失败 `<symbol>: state for \`<key>\` is not an integer \| text \| a bool \| a number \| a finite number`；不是 JSON——包括空串与纯空白——是 `<symbol>: state for \`<key>\` is not valid JSON: …`。没有「空串当空列表」的特例（与 `shell_query` 不同）。键不存在由宿主报告，成为带宿主文本的运行错误 | `av-core/src/shell_host.rs` |
 | 默认实现 | 执行器的 `ShellHostProvider` 与公开桥的 `ShellHost` 都带 `save`/`load` 的默认实现，返回 `state carry is not supported by this host`：不携带状态的宿主不用改。车道层直接挂宿主时消息没有前缀；经桥是 `Diagnostic { stage: "run", code: "av.error", message: "shell.failed: state carry is not supported by this host" }`（前缀属于桥的 `ShellHostError`，与上一节的拒绝相同）。六个内建各得这条拒绝，回调一次都不发生 | `av-core/src/shell_host.rs`、`crates/auto-lang-ace-host/src/shell_bridge.rs` |
-| 错误 | 宿主拒绝或失败、形状不符、非 JSON、序列化不了的值都是 `ExecOutcome::Error { message, span }`，该次运行里宿主不再被调用。`char` 能擦除但序列化器不接受：`auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize char`，宿主没被调用 | `av-core/src/shell_host.rs` |
-| 上限 | 读取的文本超过 1 MiB 是 `Resource`，另受 json 解析器的节点（65,536）与深度（256）预算约束。保存侧只有两种上限，都是 `Resource`：文本或 JSON 文本超过 1 MiB；序列化深度超过 256。**保存没有节点预算**。`Resource` 一律报 `DynTypeNodes`。两种列表自己的上限发生在保存之前：列表长度超过 65,536 时 `push` 得 `Resource { ListElems }`；七万元素的列表字面量在校验期就得 `Resource { TableEntries }`（函数表项超过冻结预算）。缺省指令预算（100 万）下，六万次带文本字面量的 `push` 先耗尽 `InstrSteps`，所以这样构造的大容器在缺省预算下到不了保存；用循环翻倍构造的文本可以。 | `av-core/src/{shell_host,json_value}.rs`、`av.rs` |
-| 取消与重入 | 与上一节相同。预置的取消标志在第一次回调之前就被看到（`Cancelled`，宿主零调用）；`save` 里再触达内建得 `host.reentry`，外层保存照常完成 | `av-core/src/{shell_host,av}.rs`、`av/tests/cases/plan1157_state_carry.rs` |
-| 公开桥 | `auto_lang_ace_host::shell_bridge` 加公开的 `StateValue { Text(String), Int(i32), Bool(bool), Float(f64), Records(String) }`、常量 `NO_STATE_CARRY`，以及 `ShellHost::save(key, value)` 与 `ShellHost::load(key)`（默认 `ShellHostError::Failed(NO_STATE_CARRY)`）；适配器原样转发到执行器的提供者 trait，签名不含 ACE 内部类型 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
-| 永久验证 | `ace-av`：`plan1157_state_carry.rs` 22 例、av-core 单元 5 例（`shell_host`）与 1 例（`json_value` 的序列化）；`ace-source`：`shell_ops.rs` 目录单元 5 例（其中 3 例是新的或改名）；`ace-facade`：`auto-lang-ace-host/tests/p1157_state_carry_bridge.rs` 8 例（`#![cfg(windows)]`）。`ace-host` 是共享同一批工具的宿主一致性组（`ace-conformance` 的套件），不含这些用例，作为回归对照一并运行。PLAN-1150 的 19 例车道用例与 14 例桥用例不变 | 同左 |
+| 错误 | 宿主拒绝或失败、形状不符、非 JSON、序列化不了的值都是 `ExecOutcome::Error { message, span }`，该次运行里宿主不再被调用。能擦除但不在 JSON 值域里的类型保存不了：`char` 与变体（`enum` 的臂、`Some(1)`、`None`），无论裸着还是装在列表或对象里，得 `auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize char`（或 `variant`），宿主没被调用 | `av-core/src/shell_host.rs` |
+| 上限 | **读取**：文本恰好 1 MiB 可以，多 1 字节是 `Resource`；json 解析器另有节点预算（65,536），擦除只接纳 128 层嵌套——更深的合法 JSON 得具名失败 `… is not valid JSON: json.parse: value erasure rejected (av.resource.dyn-depth)`；几万元素的列表受运行期活槽位预算（8 MiB）约束，约 57,000 个整数得 `Resource { SlotBytes }`（49,152 个可以），所以保存能接受的最长列表（65,536 个元素）读不回整份。**保存**只有两种上限，都是 `Resource`：文本或 JSON 文本超过 1 MiB；序列化深度超过 256。保存没有节点预算。但在这条公开入口的缺省指令预算（100 万步）下，保存侧的上限到不了：拼接按字节计步，600 字节翻倍九轮（307,200 字节）能到宿主，十轮（614,400 字节）先耗尽 `InstrSteps`；宿主交回的值受读取侧 1 MiB 约束，序列化不会把它变大。两种保存侧的拒绝只在提高指令预算时可达（车道用例用 800 万步到达）。`Resource` 一律报 `DynTypeNodes`，`ListElems`、`SlotBytes`、`TableEntries`、`InstrSteps` 除外（各有自己的类别）。两种列表自己的上限发生在保存之前：列表长度超过 65,536 时 `push` 得 `Resource { ListElems }`；七万元素的列表字面量在校验期就得 `Resource { TableEntries }` | `av-core/src/{shell_host,json_value}.rs`、`av.rs` |
+| 取消与重入 | 与上一节相同。预置的取消标志在第一次回调之前就被看到（`Cancelled`，宿主零调用）；宿主在 `save` 里自己置位的标志让运行在下一条语句之前以 `Cancelled` 结束，宿主不再被调用；`save` 里再触达内建得 `host.reentry`，外层保存照常完成；`save` 或 `load` panic 时在途标志与挂载都不留 | `av-core/src/{shell_host,av}.rs`、`av/tests/cases/plan1157_state_carry.rs` |
+| 公开桥 | `auto_lang_ace_host::shell_bridge` 加公开的 `StateValue { Text(String), Int(i32), Bool(bool), Float(f64), Records(String) }`、常量 `NO_STATE_CARRY`，以及 `ShellHost::save(key, value)` 与 `ShellHost::load(key)`（默认 `ShellHostError::Failed(NO_STATE_CARRY)`）；适配器原样转发到执行器的提供者 trait。公开项里没有 ACE 内部类型（执行器值的转换是私有的） | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
+| 永久验证 | `ace-av`：`plan1157_state_carry.rs` 28 例、av-core 单元 8 例（`shell_host`）与 1 例（`json_value` 的序列化）；`ace-source`：`shell_ops.rs` 目录单元 5 例（其中 3 例是新的或改名）；`ace-facade`：`auto-lang-ace-host/tests/p1157_state_carry_bridge.rs` 10 例（`#![cfg(windows)]`）。`ace-host` 是共享同一批工具的宿主一致性组（`ace-conformance` 的套件），不含这些用例，作为回归对照一并运行。PLAN-1150 的 19 例车道用例与 14 例桥用例不变 | 同左 |
 
 嵌入宿主用这对内建携带会话绑定时的四条约束（PLAN-084 的 T-03 据此实施；T-01 探针实测）：
 
-1. 函数声明经前导源码还原，不走携带表；函数或闭包类型的绑定不能保存，宿主生成的保存尾巴要把它排除在外。
+1. 函数声明经前导源码还原，不走携带表；类型里含函数的绑定不能保存——闭包字面量初始化的变量，或列表、元组里装着函数的变量——宿主生成的保存尾巴要把它排除在外。
 2. 前导里的变量与用户新声明的同名 `fn` 冲突（`text/source.syntax`）：提交里出现 `fn X` 的声明时，宿主把绑定 `X` 从前导里去掉。
 3. 同一作用域里重新声明变量是允许的，初始化式看得到先前的绑定（`var n = n + 1` 得 6）；其余绑定可以原样带回。
 4. 裸表达式语句后面可以接保存尾巴；只有最后一条语句才可能是显示用的非 Unit 表达式，这一点与尾巴不冲突。
@@ -332,7 +333,7 @@ MIR/ABC 指令。`av.rs` 的 `PlatformCall` 分支没有改，新符号落在既
 
 - **执行中取消的观察点**（仓外探针，只经两个公开 crate，对主线 `26acc694c`）：取消标志由调度器轮询。纯计算循环在置位那一拍结束（50 ms 置位，50 ms `Cancelled`）；带宿主回调的循环在下一次回调返回之后结束（300 ms 置位，300 ms，此前的输出保留）；标志预先置位时宿主一次都不被调用；回调在途时不被打破，2000 ms 的回调跑完才 `Cancelled`——打断在途的子进程是宿主自己的事；燃料预算只数指令不数墙钟，每次回调 2 ms 的循环跑了 177 s 才因 `InstrSteps` 被拒，时间上限只有 `wall`。
 - **动态浮点没有算术**：`rows[0] + rows[1]` 对 `[1,2]` 得 3，对 `[1.5,2.5]` 是 `run/av.trap/DynTypeMismatch`，`rows[0] < rows[1]` 对浮点同样是陷阱。`shell_query` 交回的浮点字段与取回的动态列表一样；这是动态值车道既有的性质，不在本节扩展。类型化列表 `[1.5, 2.5]` 的加法正常。
-- 类型化列表与名义记录保存后以 JSON 文本到达宿主，取回只能是 `state_load` 的动态值：整数元素可做动态算术，`.len()`、`.to_str()`、`print` 都不可用（上一节的 Dyn 限制）。恢复原类型需要宿主按源码还原。
-- 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种；其他数值类型可以保存，取回没有对应的条目。
+- 类型化列表与名义记录保存后以 JSON 文本到达宿主，取回只能是 `state_load` 的动态值：整数元素可做动态算术，浮点元素不能，`.len()`、`.to_str()`、`print` 都不可用（上一节的 Dyn 限制）。恢复原类型需要宿主按源码还原。
+- 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种；`double` 可以保存（按 `F64`），取回经 `state_load_float` 窄成 `F32`；其他数值类型在这条车道上造不出来。
 - 列表字面量的元素要新值或 `.move`（`[s, s]` 得 `source.move-required`）；文本切片按 Unicode 标量计。
-
+- 200 层嵌套的列表字面量让前端线程栈溢出并中止进程（上一节已登记的前端递归性质），所以保存侧的深度上限经公开桥到不了。

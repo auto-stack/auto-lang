@@ -46,7 +46,8 @@ SHELL/AI/CODER/CODERS/EDIT/CLOSURE 及 T-05..07 属 M2-B：开工前置 M2A-08
 即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1——`shell.host/1`
 内建目录与公开桥 `run_shell_script`；以及 [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md)，
 阶段 2 的状态携带内建 `state_save` 与类型化读取。已验接口见
-[m2-host](m2-host.md#plan-1150shell-宿主内建shellhost1与公开桥)。
+[m2-host](m2-host.md#plan-1150shell-宿主内建shellhost1与公开桥)；状态携带内建见
+       [PLAN-1157 一节](m2-host.md#plan-1157状态携带内建shellhost1-的-state_save-与类型化读取)。
 
 原脚本闭包、`try/catch` 与取消子进程回收尚未由 AV 验证。普通 Auto 车道上闭包值可用；
 `try/catch` 能编译但接不住 `DivByZero` 陷阱。会话内的回调与 console 由阶段 1 的公开桥承载，
