@@ -42,7 +42,7 @@ SHELL/AI/CODER/CODERS/EDIT/CLOSURE 及 T-05..07 属 M2-B：开工前置 M2A-08
 ### 984/SHELL：AutoShell 脚本与结构化管道
 
 承接方是 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md)。
-本仓侧交付为 [PLAN-1150](../../plans/1150-ace-host-shell-callback-lane.md)，
+本仓侧交付为 [PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)，
 即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1：`shell.host/1`
 内建目录与公开桥 `run_shell_script`。已验接口见
 [m2-host](m2-host.md#plan-1150shell-宿主内建shellhost1与公开桥)。
