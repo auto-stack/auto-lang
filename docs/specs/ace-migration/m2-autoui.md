@@ -1080,6 +1080,17 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 - **A2X-TS 的数值边界**。未启用 JSON 能力时，TS 运行时里的动态值是普通的 JS 数字，不带 f32／f64 标签。恰为 f32 可表示的数字按 f32 规则显示，其余数字（只能是 f64）按 f64 的控制台规则显示。因此一个恰为 f32 可表示的 **f64** 值在 TS 侧按 f32 规则显示，而 AV 按它实际的 f64 类型显示。例如 f64 的 `1.0000001192092896`（1＋2⁻²³）在 TS 显示 `1.0000001`、在 AV 显示 `1.0000001192092896`；f64 的 `Infinity` 在 TS 显示 `inf`、在 AV 显示 `Infinity`；f64 的 `-0.0` 在 TS 显示 `-0`、在 AV 显示 `0`。2²⁴ 以上 f32 可表示的大整数同样受影响：f64 的 `1073741824.0`（2³⁰）在 TS 显示 `1073741800`、在 AV 显示 `1073741824`。启用 JSON 能力时动态值带类型标签，显示按标签走，没有这条边界。
 - **拒绝的边界**。装箱的是不能直接显示的载荷（列表、记录等）而进入插值：AV 执行器返回具名语言陷阱 `DynTypeMismatch`，TS 运行时抛同名陷阱；不是基础设施故障。包面上列表元素的静态类型就是 `Dyn`，所以这种拒绝只有运行时陷阱一种情形，没有编译期诊断。插值之外的 `DynTake` 式强制类型提取、落到具体类型注解位的取值，继续按各自既有规则校验，不因本节放宽：其中 `Dyn` 落到 `float` 注解位沿用既有的 JSON 数值取值（`int` 42 取成 f32 42，PLAN-1149 裁定 Q3=A）。按变量名从混合类型的记录列表取字段（`row[field]`）仍是编译期的 `is arm type mismatch`，与本章无关。
 
+## 包面 handler 里按键读取 `Dyn` 行的值（PLAN-1152，2026-11-28）
+
+> 来源：[PLAN-1152](../../plans/1152-age-dyn-row-field-reads-in-package-handlers.md)。
+> 画廊图表组件的 handler 形：`for d in .data { for f in .fields { var v = d[f] … } }`——
+> `.data` 是无默认值的 `List` 值参数（元素 `Dyn`），`f`/`f2` 是 `str`。原源零改动。
+
+- **读取的形状与类型**。`d[f]`（`Dyn` 基座、变量字符串键）降到 `ObjectGet { base, key }`，结果静态类型是 `Dyn`；编译期不按字段类型分支（混合类型记录按变量名取字段的推断不在本条，仍是 1149 的 `is arm type mismatch`）。键的物化（`List<str>` 循环头的文本元素读）与 `var color = cs[ci]` 一类文本元素值读，在受检 AGE 包面（Auto profile 的 elem-view 变体）是 sanctioned 的消费：整读产生只读副本，不破坏源列表。
+- **取值与比较沿用现行规则**。`var v = d[f]` 后的 `Dyn` 与具体类型比较、赋给具体类型局部，走既有的单侧 `Dyn` coerce（按对侧具体类型提取；载荷不符 → 具名陷阱 `DynTypeMismatch`）；`var vf float = d[f]` 落到 float 注解位沿用 1149 Q3=A 的 JSON 数值取值。`${d[f2]}` 沿用上一节的插值显示。
+- **具名边界**。键不存在 → 运行时具名陷阱 `ObjectMissing`（PLAN-964 的动态键读取合同）；键存在但载荷不支持目标位 → `DynTypeMismatch`；都不是基础设施故障。记录/变体元素的整读出仍按 `view-escape` 拒绝（既有守卫，PLAN-1146）；本放行只作用于文本元素，且只在包面 Auto profile 准入——collections 组件面、纯 Auto 面与冻结窄面不变。
+- **永久 case**：`crates/av/tests/cases/plan1152_dyn_row_field_reads.rs`（三形状执行、具名边界两例、场景/检查函数路径编译代理；变异检查：回退放行后重放回 16 条 `verify.view-escape`、正用例红）。
+
 ## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
 
 > 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md)。
