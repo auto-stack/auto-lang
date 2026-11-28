@@ -488,6 +488,11 @@ p1150 fallback PASS outcome=Success { value: Unit, steps: 89 } stdout="b.txt!\n0
   - 其后主线又合入了 PLAN-1152 的三个代码文件（新用例文件、`av/tests/conformance.rs` 的注册行、`verify.rs`）。第二次变基后的尖端 `62f709df4` 上做定向重放（等机器空闲后）：车道 19（0.20s）、PLAN-1152 的 7 条（0.11s，与本计划的注册行同在一个二进制里）、释放 1、av-core 单元 9、前端单元 4、桥 14，全部通过；三次重编分别 25s、20s、48s。再往后主线只多了一个文档提交，第三次变基后的尖端 `f217fe68e` 与重放过的 `62f709df4` 只差两个文档文件的 4 行，代码树相同。
   - `landed`：主检出上 `git merge --ff-only plan-1150-dev`。第一次尝试被拒——恰在重放之后主线又多了一个文档提交；按规程没有改成普通合并，重新变基后再快进。落地的尖端与分支尖端相同，基面是它的祖先。
   - `canonical_verified`：两份规范在主线上的哈希如上，与评审提交各差一行链接；收据里 30 条基线既有红保持具名，不计通过。
+- 2026-11-28，`stage: merge | PLAN-1150:r3 | checkpoints: archived, cleaned | completion_kind: delivered | delivery_commit: f217fe68e | archive: docs/plans/archive/1150-ace-host-shell-callback-lane.md | archive_commit: 8fb2ca0d2 | cleaned: 两个工作树经 wt-guard 报 clean 后移除，分支与组目录已删，证据范围已删，登记表已刷新`。
+  - `archived`：`git mv` 进 `docs/plans/archive/`，`status: archived`，七个任务全部勾选；本文件里指向 Design 62 的相对链接、Design 62 与两份规范里指向本文件的链接都改到归档路径，逐一从主检出核对解析得到；Design 62 另按复审 R-27 把公开入口补成带模块的完整路径，并补上 `last_status` 与 `query_from_run`，阶段表里阶段 1 记为已交付。文档改动与移动一并提交在主线上（`8fb2ca0d2`）；主检出上其他会话的未提交文档没有被带入。
+  - `cleaned`：移除前再次确认分支尖端在主线的祖先链上、两个工作树都没有未提交改动，`wt-guard.ps1` 对 `D:/autostack/.wt/lang-1150/auto-lang` 与同组的 `auto-down` 都报 clean。随后 `git worktree remove` 两处、`git branch -d plan-1150-dev`（原尖端 `f217fe68e`）、删除空的组目录；构建产物随工作树一起删除，没有回收到别处。证据范围 `D:/autostack/plan-artifacts/plan-1150/` 整个删除（43,200 个文件，约 12.9 GiB，绝大部分是仓外消费者与复审者探针的构建产物），其中仍需要的数字都已写进本文件；`D:/autostack/plan-artifacts/.retention/policy.json` 记下这次删除，没有需要保留的未决项。没有具名的未解决问题需要持有这个范围：30 条基线既有红与两条既有的性质都是主线上有待归属的事项，在主线上可重新得到。
+  - 落地不是部署：本计划只改 auto-lang 的源码与规范，auto-shell 经 path 依赖直接取用，没有需要重建或重启的发布产物。
+  - 批量回归到期检查：1150 能被 10 整除，到期。结果记在下一条。
 
 ## 10. 待澄清事项
 
