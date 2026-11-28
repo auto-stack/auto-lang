@@ -408,6 +408,16 @@ end
 - **方法内隐式 self 字段写 `.f = v`（未提交，记 D-1142-11）**：`self-place-assign-stmt` 的 HIR 降低已做到通过 `verify`（隐式 self 局部 `count*15+owner`、首字段取语句自身 `field`），但原生 lowering 在桥处拒绝 `mn.backend.lowering`：`slot 0 is not an aggregate (slot type 1)`；现有工具读不到该函数的 MIR 槽表，无法在合理代价内定因，已回退，保持原先的编译侧 `hir.unsupported` 拒绝。
 - **脚本顶层文本绑定（未提交，记 D-1142-12）**：语料中约 10 行（`legacy.14_borrow` 的 view/move 族、`string-global-replacement`、`list-global`）同属一个形状——脚本顶层的 `let s = "hello"` 是 module cell 而非入口体局部，其字面量通道是文本视图。编译侧两处放行（视图字面量登记表达式、cell 通道放开 `text_view_type()`）后 HIR 通过 `verify`，但原生 cell 层只收 `bool` / `int`（`gen1-worker` 的 `admit_cells`、av-core 的 `global.type`），故未合入，保持编译侧 `hir.unsupported`。
 
+### T-05 值位置 `if`（`let` 初值与 `return` 值）（`25c573aec`，2026-11-28）
+
+- 触面：`aac/hir/core_hir.at`（`value_if_node`、`value_local`、`value_arm_block`、`lower_value_if`；`lower_block_prefix` 把 `if` 初值的 `let` 交回语句循环；`lower_blocks` 的 `let-stmt` 与 `return-stmt` 两处接线）。
+- 源形：值位置的 `if` 是 `age-if-expr`（`cond` + `then`（单个表达式）+ 可选 `age-if-else`（单个表达式，或 `chain` 嵌套的 `else if`）），不是语句块形态。降低为：一个以该通道零值播种的可变结果局部，每个臂是一个单语句块（`assign(result, 臂表达式)`），调用方读取该局部（`let x` 再由它初始化 / `return` 以它为值）。臂保持惰性求值；无 `else` 臂拒绝。
+- 真实 PE（`prep/gen1-res49` 单请求探针）：`i1`/`r8`（`let b = if a > 0 { 10 } else { 20 }`）→ exit 10；`i3`（`return if ..`）→ 10；`i4` → stdout `10
+` + exit 10；`j1`（else 臂）→ 20；`j2`（`else if` 链）→ 30；`j4`（跨调用 `pick(5)*10 + pick(-5)`）→ 12；`j5`（bool 通道）→ 3；`i2`（语句形对照）→ 10；`b9_enum_guard` → 42（不变）。
+- 过程中修掉的两处自伤：(1) `lower_value_if` 循环体内 `continue` 之后的结构在自举编译里降低出一个不可达块（`verify.block-structure`），改为 `if/else` 收尾；(2) bool 零值的种子表达式先于其操作数入表，被 `verify_binary` 的「操作数先于表达式」拒绝（`hir.reference`），改为操作数先入表。
+- 矩阵 `cl-res34`（`prep/gen1-res49`，exit 0，wall 135.89 s）：与 `cl-res33` 计数一致——**89 PASS** / 76 FAIL / 434 named_gap / 17 skip / 1 no_pair / **0 adapter_error**（语料无该形态的独立行）。固定组（重备原生驱动 `prep/native-b11{,-semantic}`）：`aac1050_mir` 串行 66/66（46.44 s）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 并集内 5 项计时超门（当时机器负载高），整文件单独重跑 **52/53**，唯一红 `aac1046_corpus_text` 单独重放通过（6.25 s，D-1141-01）。
+- **具名残余（未闭）**：臂体为多语句（`if c { n = 7; 10 } else { 20 }`）→ `hir.unsupported`（语句块形态的值 `if` 未降）；脚本顶层的 `let b = if ..` → `hir.unsupported`（脚本的值 `if` 只支持作末尾语句）。
+
 ### 固定组并集（`f69ab377d`）
 
 - `ace-aac-syntax`：并集内 52/53（`aac1046_corpus_text` 8.03 s 超其 8 s 门），**隔离重放 53/53 通过**（`aac1046_corpus_text` 6.53 s）。
