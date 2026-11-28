@@ -125,6 +125,8 @@ body = body + "\n" + f"${name2} ${d[f2]}"
 
 2026-11-28 stage: work | plan_id: PLAN-1152 | plan_revision: r1 | outcome: pass（needs_fix 修复轮） | worktree: D:/autostack/.wt/lang-1152/auto-lang | branch: plan-1152-dev | base_commit: 61edf7924 | code_commit: ab02e2f97 | task_ids: T-02 | evidence: F-1 修复后 7/7 用例重跑绿（0.15 s）、本文件无编译警告；F-2 frontmatter `supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]` 已补记 | blockers: 无 | next_responsible_role: review
 
+2026-11-28 stage: goal | plan_id: PLAN-1152 | plan_revision: r1 | round: 5 | from: merge | to: done | status: archived | outcome: pass | worktree: (removed) | commit: dde59ad7dc1851112cc61c7099bc3cc09cd3637a | next: done
+
 2026-11-28 stage: merge | plan_id: PLAN-1152:r1 | outcome: **pass** | delivery_commit: `dde59ad7dc1851112cc61c7099bc3cc09cd3637a`（master tip 落主后簿记 `29751b6af`）| checkpoints:
 
 | 检查点 | 证据 |
