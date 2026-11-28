@@ -1,0 +1,178 @@
+---
+plan_id: PLAN-1153
+status: executing
+feature_name: W1 AV 源码解析与包绑定补证
+author: [Codex]
+created_at: 2026-11-28
+updated_at: 2026-11-28
+plan_revision: 2
+current_step: 1
+total_steps: 7
+depends_on: [PLAN-1071, auto-ui/PLAN-131]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
+new_spec_components: []
+touched_goals: [GOAL-002]
+---
+
+# PLAN-1153 W1 AV 源码解析与包绑定补证
+
+## 0. 变更摘要
+
+2026-11-28 用户要求把 985 r40 的 W1 剩余工作合成三个计划，只立项。本计划承接源码解析与包绑定。011、018、026 各有独立收据，007 按登记入口复验后按结果处理。r1，0/7。
+
+## 1. 目标
+
+- 原版 011 通过嵌套条件值解析和 `prog_util.pdigit_val` 的包内绑定，再通过 AV 窗口操作。
+- 原版 018、026 经原登记入口装载并满足各自的读回。先定位实际首错，再按最小修复范围施工。
+- 复验 007 的原组件入口。已有包面用例作为对照。若原入口仍报参数化样式调用，再补该入口的支持和原窗收据。
+- 分母、原例源码和原验收范围保持。1152 负责 index 和图表组件，1146 T-04 负责同组件 handler 调用，985 负责 §14 与阶段签发。
+
+## 2. 架构方案
+
+沿扫描、AGE 文法、组件投影和包名解析追到精确诊断。已有合法消费者用于回归对照。011 的值语法与私有符号绑定分别开发。018 和 026 先各取最小复现，恢复被 item 回退掩盖的诊断，按实际层选择修复点。007 只扩大到原例需要的样式调用，复用已有受检样式处理。
+
+## 3. 技术栈
+
+AutoLang `experimental/ace/grammars/auto-source.at`、`ace-core` 的 source / packages / resolve 和 `ace-av`。验收使用 AutoUI 的 `ace_node_desktop_window`、受检包编译入口及既有 SQLite 独立测试。实施树拟用 `D:/autostack/.wt/lang-1153/auto-lang`、`plan-1153-dev`，同组 AutoUI 为消费验证树。证据放 `D:/autostack/plan-artifacts/plan-1153/`。
+
+## 4. 需求分析与背景调查
+
+授权为起草三份计划，本轮停在 `drafting`。规划时 AutoLang 主干为 `bb3880e5f`、AutoUI 为 `bb1b3d7c`。开工时重新记录配对版本、源码及原命令。首错取自 [985 r40](985-ace-m2-certification.md) 和 [131 原入口核实](../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md#L227)；尚未在本计划实跑。当前语言规则以 [AGE 规范](../specs/ace-migration/m2-age.md) 与 [AutoUI 接收规范](../specs/ace-migration/m2-autoui.md) 为依据。
+
+- 011 组件入口记有 `age-if-else` 的 else 值报 `expected expression, found if`。1146 另记包面 `source.module-private`。131 试过两种语法替换均未生效。两条错误分别复现。[1146 入口普查](1146-age-component-notes-015-av-replay.md#L130)
+- 018 的 `app::fmt` 带 `float` 形参。026 报 `expected fn, found widget`，先取得未被回退掩盖的最早错误。两例按 105、113 的已交行为复验。[105 验收](../../../auto-ui/docs/plans/archived/105-autoui-u03-local-interactive-apps-av-vue.md#L1210) · [113 验收](../../../auto-ui/docs/plans/archived/113-autoui-database-av-vue.md#L96)
+- 131 已修 007 的包面 prep，`p104_007_real_window_labels_from_state` 转绿。原组件入口曾报 `source.age.style-call`。[104 验收](../../../auto-ui/docs/plans/archived/104-autoui-u02-pages-and-forms-av-vue.md#L178)
+
+## 5. 详细设计
+
+嵌套条件值沿现有值表达式规则解析，保留分支惰性、位置诊断及相邻合法的 `else if`。包内 helper 的合法调用须在其声明的包可见性内绑定，外部包的私有访问仍具名拒绝。对 018、026 分别记录原源、准备源、首错和最小正反控。007 若已有能力过原入口，记录复验和版本即可。包面试验与登记入口分开署明，防止用换入口掩盖失配。
+
+### 规范增量
+
+| ID | 动作 | 目标 | 拟登记规则 | 验收 |
+|---|---|---|---|---|
+| SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | 记录已复核的值条件、包内绑定、源码准入与拒绝边界。仅沉淀通过验证的实际规则 | AC-01～04 |
+
+## 6. 测试设计
+
+`--source`、`--project` 指 `ace_node_desktop_window` 的对应入口。窗口回放单实例，命令携带 `--evidence`。固定组从 AutoLang 工作树执行 `cargo t ace-source ace-syntax ace-av`。拟新增定向样本由 T-02～T-04 建立，以下均待执行。
+
+| 用例 | 入口与依赖 | 可观察验收 |
+|---|---|---|
+| V-01 · 011 | 原 `examples/ui/011-calculator/src/front/app.at` 用 `--source` 真窗。另由 `--project` 或生产包面编译入口加载原项目和 `prog_util`，记录绑定与负控 | 真窗从普通模式切换 Programmer，检查条件分支和显示读回，输入固定合法数字并核一条已冻结的基底换算预期。包面 helper 调用通过，外包同名私有访问具名拒绝。011 首次收据，具体按键与预期在 T-01 从原源冻结 |
+| V-02 · 018 | 原 `018-book-reader/src/front/app.at` 用 105 登记的 `--source`，保持该例的 `P105_MEM_BACKEND` 关闭口径。含 `app::fmt` 真模块 | 装载至少一帧、`errors=[]`，阅读器标题与内容标签能读回。最小 `float` 形参正例和错误形参诊断可区分 |
+| V-03 · 026 | 原 `026-database/src/front/app.at` 用 113 登记的 `--source`，独立 SQLite 覆盖沿 `plan113_026_sqlite_bridge`、隔离 DB 和原挂载准备 | 窗口装载、提交和回滚派发具名且状态消息可读回。SQLite 独立连接确认提交行存在、回滚行不存在，照原用例核释放 |
+| V-04 · 007 | 原 `007-stats-board/src/front/app.at` 用 104 登记的 `--source`，工作树内保留其 stylekit 单元。包面对照用 `plan104_window_render::p104_007_real_window_labels_from_state` | 原入口达到真窗并读回原统计标签，包面用例保持通过。只有首错仍是参数化样式才进入 T-04 的修复范围 |
+| V-05 · 边界 | 011、018、026 各自最小合法邻例、一个错误输入及经证明受影响的已有例 | 错误停在实际规则并有具名诊断。原例编译或装载与邻例的失败机制可区分 |
+
+## 7. 验收标准
+
+- **AC-01 · work** V-01 的值解析与包绑定分别通过，原 011 真窗收据可复验。
+- **AC-02 · work** V-02、V-03 各按 105、113 登记口径通过。
+- **AC-03 · work** V-04 按原入口取得结论，现行包面用例结果保留。
+- **AC-04 · work** V-05 正反控及受影响固定组通过，SD-01 候选与已验证行为一致。
+- **AC-05 · review** 独立复审逐例核入口、源码身份、反控、可见结果与规格。
+- **AC-06 · merge** 落地核验、沉淀规格、逐例回填 985 §5 和债务台账，归档供 985 消费。
+
+## 8. 执行步骤
+
+开工前有原生 TODO 工具时登记任务 ID。T-01 的各路径取证可并行。T-02、T-03、T-04 按各自首错和符号切分；若碰到同一 resolver 路径，分别验证后串行整合。窗口回放错峰。
+
+T-01 和定向源码复现可与 [1154](1154-age-w1-av-types-and-ownership.md)、[1155](1155-age-w1-checked-host-operations.md) 同期开工。1153 与 1155 若同时修改 AGE 绑定入口，在各自最小复现通过后顺序合入并复验共享路径。985 §14 对账可以同步做。
+
+- [x] T-01 冻结各例原入口
+  - work，AC-01～03。记录各自初错、版本、环境和独立预期。
+  - **配对版本**：AutoLang 开工基面 `87e8558d4`（会话中主干前进，工作树已 `--ff-only` 到 `2d404f1ae` 后重跑，四例首错不变）；AutoUI `bb1b3d7c`；auto-web/auto-down 同组 detached。工作树 `D:/autostack/.wt/lang-1153/{auto-lang,auto-ui,auto-web,auto-down}`，分支 `plan-1153-dev`（auto-ui 同名分支）。
+  - **命令**：`cargo build --locked --offline -p auto-ui-runtime --example ace_node_desktop_window --features ace-bridge`（基线 2m26s），`ace_node_desktop_window.exe --source|--project examples/ui/<例>/src/front/app.at --evidence <json> --instances 1 --hold-ms 4000 --min-frames 1`，单实例串行。证据 `plan-artifacts/plan-1153/t01-base-{src,prj}-<例>/`。
+  - **基线首错（逐例实跑，两入口分列）**：
+
+| 例 | `--source`（组件入口） | `--project`（包面） |
+|---|---|---|
+| 011 | 退出 4 · `source.age.structure: expected spacer at the declared bare-tag slot` @14593 | 退出 4 · `source.module-private: private function app::prog_util.pdigit_val` |
+| 018 | 退出 4 · `source.syntax: module app::fmt: expected , or ), found float` @631 | 同左 |
+| 026 | 退出 4 · `source.syntax: expected fn, found widget` | 同左 |
+| 007 | **退出 0**（prep 空白化 style 面） | 退出 4 · `source.age.style-call: stat_value = section_title(…)` |
+
+  - **与立项记载的差异**：011 组件入口当前首错**不是** `expected expression, found if`，而是 else 臂嵌套条件回溯后留下的误导性提示；007 的原组件入口在现行主干已可装载，只有包面仍报 `style-call`；131 所称“包面对照用例 `p104_007_real_window_labels_from_state`”实为 `--source` 入口（`run_window`），不是包面。
+  - **提示不可信**：AGE 文法的诊断取“最深提示”，位置与真实失败点无关（011 的提示落在无关的 `}`，026/018 的 `expected fn, found widget` 是 item 级回退）。真实失败点由最小复现与逐成员删除取得，见 §9。
+- [ ] T-02 修 011 条件值解析
+  - work，AC-01/04。依赖 T-01 的 011 语法复现。独立验证 else 值和已有合法分支。
+- [ ] T-03 修 011 包内 helper 绑定
+  - work，AC-01/04。依赖 T-01 的包面复现。与 T-02 并行，以独立语料测私有可见性。
+- [ ] T-04 逐例排除 018、026 与 007 首错
+  - work，AC-02～04。依赖各例 T-01 收据。018、026 的最小复现可并行；007 先重放，按实际诊断限定修复。
+- [ ] T-05 取原例收据与固定组结果
+  - work，AC-01～04。依赖相应例的修复，单例满足即记录可消费收据。011 整例依赖 T-02、T-03。
+- [ ] T-06 独立复审
+  - review，AC-05。依赖 T-05。
+- [ ] T-07 落地与回填
+  - merge，AC-06。依赖 T-06。985 §14 统一沉淀和 W1 签发由 985 负责。
+
+## 9. 复审记录
+
+2026-11-28 stage: new | plan_id: PLAN-1153 | revision: r1 | outcome: pass（方案、入口与分工已核对） | next: 按用户指令停在立项，获开工指令后从 T-01 开始 | evidence: 归档和源核查，尚无实施结果。
+
+2026-11-28 stage: work（首轮，**未完**）| plan_id: PLAN-1153 | plan_revision: r2 | outcome: executing | worktree_path: `D:/autostack/.wt/lang-1153/{auto-lang,auto-ui}` | branch: plan-1153-dev×2 | base_commit: auto-lang `87e8558d4`→`2d404f1ae`、auto-ui `bb1b3d7c` | task_ids: T-01 完成；T-02/T-03/T-04 各有已验证的部分修复，均未闭合 | next_responsible_role: work
+
+**已修复并有用例（AutoLang 侧）**
+
+| # | 规则 | 修复点 | 永久用例（红相已核：去掉实现后 5 例转红、对照仍绿） |
+|---|---|---|---|
+| 1 | 条件条目值的**嵌套条件**（011） | 文法新增 `age-if-value`（`age-if-then`/`age-if-else` 的值臂先试 `age-if-expr` 再试 wide-ops），`cst/project.rs` 新增 `project_if_branch_value`，条目值、design 值、`ExprKind::If` 操作数、class-list 四处共用 | `plan1153_w1_source_binding.rs` ①③例 |
+| 2 | ~~同包私有函数绑定（绑定器放宽）~~ **已回退，未入库** | 试过在 `packages/binding.rs` 放行同包私有函数；它同时打破 4 个已冻结的负面控制（981 `p981_age_package_module_graph_failures_are_named`、980 `p980_style_imported_reference_is_literal`、1064 `module_1064_v_pub_stripped_mirror_is_red`、975 `json975_v_load_module_closure`——“删 pub 的镜像必须不可导入”）。960/981 的可见性合同不动，改由下表第 8 行承接 | 无（对应用例已删） |
+| 3 | 中缀数值转换 `x as T`（018） | 文法 postfix-step 增 `r-as + 数值词` 臂（仅 age-package），复用 PLAN-1134 的 `.as(T)` 投影 | 同文件 ③②例 |
+| 4 | computed **实参内**的 view-data 读（026） | `age_package.rs` 新增 `inline_view_data_reads`，接到 `cst/frontdoor.rs` 与 `widget_runtime.rs` 两处 computed 降低 | 同文件 ④例 |
+| 5 | `math.pow`（011 的 `eval_expr`） | `stdlib/ace/age/math.at` 增 `pow`/`ln`/`exp`（纯 Auto float） | ace-av `plan1153_age_math_pow.rs` ②例（六个值域真执行 + 未登记名拒绝） |
+| 6 | 两个 AGE 文法的冻结 ID 重录 | 文法确实变了（第 1、3 行），`plan981_grammar_scope.rs` 按既有做法重录：age-component `38e54991…→20f7af84…`、age-package `aae5ece1…→dc4fb4ef…`；其余 12 个邻居面逐字节不变（该用例实跑通过） | `p981_age_package_grammar_id_is_frozen`、`p981_grammar_ids_match_the_recorded_frozen_values` |
+
+**已修复并有用例（AutoUI 侧，`ace_source_prep.rs`）**
+
+| # | 规则 | 修复点 | 永久用例 |
+|---|---|---|---|
+| 6 | 026 包面源被 prep 损坏 | `rewrite_package_list_params` 从 `widget ` 起找任意首个 `(`，无参 widget 会一路扫进函数体，把体内每个 `[]` 改成 `List<…>`（实测 `children: List< }>,`、`["db/app">, …]`）。改为只认 `widget <Name>(…)` 自己的参数表 | `plan1153_list_param_rewrite_only_touches_the_widget_signature` |
+| 7 | 026 视图内联 lambda | `rewrite_inline_lambda_events` 此前只处理“整行即 lambda”，`onclick: () => { … },`（行尾逗号）与属性括号内同行（`table-head (onclick: () => {…}, text: …)`）都漏改。改为按行内每个出现点处理 | `plan1153_inline_lambda_with_trailing_or_sibling_attributes_is_named` |
+| 8 | 011/018 的**应用 helper 导出**（承接第 2 行） | 新增 `promote_app_helper_fns`，挂在 `prepare_store_units` 的非 store 单元段：列 0 的 `fn ` 提升为 `pub fn`。原语言跨单元 `use` 不要求 `pub`（011 `prog_util.at`、018 `fmt.at` 都不写），AGE 绑定器只认导出面；合同不动，由宿主 prep 在内存态补导出。嵌套函数、`view fn`、store 单元不动 | `plan1153_app_helper_functions_are_promoted_for_the_package_face` |
+
+**四例当前状态（修复后，`--project` 入口探针）**
+
+| 例 | 组件入口 `--source` | 包面 `--project` |
+|---|---|---|
+| 011 | 停在 handler 语句：组件 profile 的分支体不收 `var`/`for`/push/pop（文法只对 age-package 开放，且依赖规则连锁裁剪）；试验性放开会让 age-component 文法编译失败，已回退 | 私有绑定经第 8 行通过；停在 `eval_expr`：`no builtin method is_digit on str`；其后还有 `Str.to_float`、`List<str>.pop`（`stdlib HOF family runs over List<int>`）、view-escape、move-required |
+| 018 | `store BooksStore has no checked widget consumer`（路由壳件自身不消费 store；PLAN-111 规则） | **LOADED** |
+| 026 | 未重跑 | 停在 `for i, r in .activeRows { table-row (key: "ar-" + i) }` 的 `no local named i`（循环下标用在 `key:` 属性） |
+| 007 | 退出 0（基线即如此） | `source.age.style-call`（原入口不含此面，未改） |
+
+**尚未闭合的部分（不充 PASS）**
+
+- 011 两入口都未装载。`eval_expr` 需要三个新内建（`str.is_digit`、`Str.to_float`、`List<str>` 的 `pop`）与两处所有权规则；组件入口还需要扩大 age-component profile 的 handler 语句面。这两项都超出“源码解析与包绑定”的预期范围，**需用户裁定**（见 §10）。
+- 018 只在包面装载；登记的 `--source` 入口因路由壳件无 store 消费者被拒。**需裁定**是否接受包面收据，或放宽壳件规则。
+- 026 修了两层 prep 缺陷和一层语言缺口后仍有多层未探明。
+- V-01～V-05 的真窗收据一条都未取；固定组结果见下。
+
+**提交**：auto-lang `plan-1153-dev` @ `67bfaa803`（基 `2d404f1ae`）；auto-ui `plan-1153-dev` @ `66895499`（基 `bb1b3d7c`）。工作树干净，保留待复审。
+
+**固定组（auto-lang 工作树，`cargo t ace-source ace-syntax ace-av`，预构建 6m16s + 运行 1m49s）**
+
+| 组 | 结果 | 归属 |
+|---|---|---|
+| ace-syntax | PASS | — |
+| ace-source | 1169 跑：1167 过、2 失败、1 跳过 | 2 例均为**基线既有红**（暂存本计划实现后在基线实跑同样失败）：`packages_reject_private_access_const_assign_store_export_and_templates`、`age_package_legacy_list_default_types_match_their_elements` |
+| ace-av | 1901 跑：1885 过、16 失败、33 跳过 | 15 例为 131 已登记的缺准备 provider 基线红（`c_provider_1125`×8、`py_lane_probe_1094`×7）；1 例 `sys973_v03_process_spawn_capture_timeout_exit` 在整组并行下 10.06s 超时，隔离复跑两次通过（7.10s / 5.94s），按环境归因，不触及本计划改动 |
+
+新增用例耗时：core `plan1153_w1_source_binding` 6 例合计 0.05s；av `plan1153_age_math_pow` 2 例合计 0.07s；AutoUI `ace_source_prep` 3 例各 <0.01s。
+
+AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib ace_source_prep`：84 过、2 失败（即上面的既有红 `p112_normalizes_the_real_025_store_model`、`real_u03_apps_load_through_desktop_bridge`，基线同样失败）。
+
+**路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
+
+## 10. 待澄清事项
+
+026 首错所在的实际阶段由 T-01 定位。007 的组件入口是否仍需产品修复同批重放。若复现落到另外两组的已登记职责，保留原验收行并绑定对应交付。
+
+**2026-11-28 首轮执行新增（待用户裁定）**
+
+1. **011 的范围**。原源零改动要装载，需在 checked AGE 面新增 `str.is_digit`、`Str.to_float`、`List<str>.pop` 三个内建（各含解析表、MIR、verify、运行时）并放宽两处所有权规则；组件入口另需放开 age-component profile 的 handler 分支语句（`var`/`for`/push/pop，依赖链会连锁）。这远超本计划“源码解析与包绑定”的立项估计。可选：(a) 在本计划内继续补齐（工作量需重估）；(b) 把内建与所有权部分移交 1154（类型与所有权），本计划只保留已修的解析/绑定；(c) 011 的收据改为只验 Programmer 模式所需的包面路径，表达式引擎 `eval_expr` 单列债务。
+   另：应用 helper 的导出目前由 AutoUI prep 补 `pub`（第 8 行）。若更希望在语言侧解决（同包函数互相可见），需要用户明确改 960/981 的可见性合同，并重写上面 4 个冻结反控——我没有这样做。
+2. **018 的入口口径**。登记入口是 105 的 `--source`；现行代码里带 `routes` 的应用在 `--source` 下也走包面车道，且路由壳件自身不绑定 store，被 PLAN-111 的“无消费者的 store 拒绝”拦下。包面 `--project` 已装载。可选：(a) 018 的 W1 收据按包面计（与 1146 对 015 的处理一致：债务关闭条件允许二选一入口）；(b) 放宽规则，让 prep 为路由壳件内联的 store 不参与消费者检查。
+3. **`p104_007_real_window_labels_from_state` 的表述**：计划称其为“包面对照”，实际是 `--source` 入口用例。007 的包面 `style-call` 是否需要处理，请确认是否按原入口（不需）结案。
+4. **既有红（非本计划引入，基线同样失败）**：AutoUI `ace_source_prep::tests::{p112_normalizes_the_real_025_store_model, real_u03_apps_load_through_desktop_bridge}`。未处理，仅登记。
