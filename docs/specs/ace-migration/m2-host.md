@@ -276,22 +276,24 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 
 | 面 | 接口/事实 | 来源 |
 |---|---|---|
-| 内建目录 | 能力位与类别同为 `shell.host/1`。`system(cmd) -> StrOwned`（`auto.shell.system.v1`，去掉末尾换行）、`shell_query(cmd) -> Dyn`（`.query.v1`）、`shell_run(cmd) -> I32`、`system_status() -> I32`、`export(k, v) -> I32`、`exit(code)`（源级 Unit，import 签名记 I32） | `experimental/ace/crates/core/src/source/shell_ops.rs`、`experimental/ace/crates/av-core/src/shell_host.rs` |
+| 内建目录 | 能力位与类别同为 `shell.host/1`。`system(cmd) -> StrOwned`（`auto.shell.system.v1`，去掉末尾的全部 CR/LF）、`shell_query(cmd) -> Dyn`（`.query.v1`）、`shell_run(cmd) -> I32`（捕获的两条流作为本次运行的 console 输出写出：经同一个 console 宿主、同一套字节预算，先 stdout 后 stderr，不修整；所以带 `shell_run` 的模块需要 console 宿主）、`system_status() -> I32`、`export(k, v) -> I32`、`exit(code)`（源级 Unit，import 签名记 I32） | `experimental/ace/crates/core/src/source/shell_ops.rs`、`experimental/ace/crates/av-core/src/shell_host.rs`、`av.rs` |
 | 名字归属 | 这些是裸名：仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数或局部优先；不带能力位时目录完全不参与——纯源码入口得 resolver 的普通未解析诊断，包面沿用绑定层自己的 `unknown function`（`source.module-symbol`），与目录存在之前相同 | `core/src/source/{resolve,packages/binding}.rs` |
-| 记录形态 | 宿主以 JSON 数组交回记录；`shell_query` 用 `json.value/1` 的解析器转成 `Dyn`，脚本可 `rows[0].name`；空 stdout 视为 `[]` | `av-core/src/shell_host.rs` |
+| 记录形态 | 宿主以 JSON 交回记录，通常是对象数组；`shell_query` 用 `json.value/1` 的解析器转成 `Dyn`，脚本可 `rows[0].name`。数组之外的 JSON（对象、字符串、数字）也作为 `Dyn` 接受，是宿主自己的选择。空或纯空白的应答视为 `[]`；以 BOM 开头被拒；不是 JSON 的应答是具名失败 `<symbol>: records are not valid JSON: …` | `av-core/src/shell_host.rs` |
 | 错误 | 宿主拒绝或失败成为 `ExecOutcome::Error { message, span }`，消息带宿主文本；该次运行里宿主不再被调用。命令非零退出不是错误 | `av-core/src/shell_host.rs` |
 | 取消与重入 | 分派前查取消标志，置位则 `Cancelled` 且宿主不被调用；回调在途时再次触达宿主得 `host.reentry` | `av-core/src/{shell_host,av}.rs` |
-| 上限 | 文本每流每次调用 1 MiB（沿 `json.value/1`）；超限是 `Resource`，不截断成成功；非法 UTF-8 是具名失败 | `av-core/src/shell_host.rs` |
-| 资源 | 记录列表由来宾 arena 拥有，账本闭合；被捕获的文本是脱离 arena 的自有句柄，由 Rust 所有权释放 | `experimental/ace/crates/av/tests/cases/plan1150_shell_host.rs` |
-| 宿主挂载 | `shell_host::attach_borrowed(&mut dyn ShellHostProvider)`（带借用期的作用域）与 `attach(Option<Arc<Mutex<_>>>)`；执行器单线程同步，作用域析构时恢复先前挂载 | `av-core/src/shell_host.rs` |
-| 公开桥 | `auto_lang_ace_host::shell_bridge::{ShellHost, ShellRun, ShellHostError, run_shell_script}`，签名不含 ACE 内部类型。脚本在普通 Auto 车道编译（顶层语句即脚本体），在调用方线程上执行一次。`AceRequest` 不改：`console` 授权打印，`cancel` 即宿主的标志，`wall` 限界 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
-| 永久验证 | `plan1150_shell_host.rs` 17 例与 av-core 守卫 1 例（`ace-av`）、`auto-lang-ace-host/tests/p1150_shell_bridge.rs` 8 例（`ace-facade`）、`shell_ops.rs` 目录单元 3 例与绑定层能力位门 1 例（`ace-source`） | 同左 |
+| 上限 | 每次调用每条流 1 MiB（沿 `json.value/1`），记录的 JSON 文本同样 1 MiB，另受 json 解析器的节点与深度预算约束。文本、JSON 文本、节点或深度任一超限都是 `Resource`（执行器报 `DynTypeNodes`），不截断成成功，也不改写成文本错误；非法 UTF-8 是具名失败。`shell_run` 写进 console 的字节计入 console 的输出预算（每次调用 64 KiB 一块，每次运行 1 MiB）。import 上记录的 `max_call_bytes` 是 65,536，只参与 ABC 序列化与准入，不在调用时执行 | `av-core/src/{shell_host,av}.rs` |
+| 资源 | 记录与捕获的文本都是脱离 arena 账本的 Rust 自有值（句柄没有 arena hook），随帧释放：计数分配器下，持有约 1 MiB 宿主值的运行结束后存活字节回落到运行前。运行期间它们受执行器 8 MiB 活槽位预算约束，超出得 `Resource { SlotBytes }`；arena 账本本身闭合。脱离账本的文本不计入活槽位字节，只按每次调用 1 MiB 受限 | `experimental/ace/crates/av/tests/p1150_release.rs`、`tests/cases/plan1150_shell_host.rs` |
+| 宿主挂载 | `shell_host::with_host(Option<Arc<Mutex<dyn ShellHostProvider>>>, body)` 与 `with_borrowed_host(&mut dyn ShellHostProvider, body)`：闭包执行期间，本线程上起的运行可以触达该宿主；闭包返回或展开时恢复先前的挂载。没有可被乱序释放或遗忘的作用域对象。挂载是线程局部的 | `av-core/src/shell_host.rs` |
+| 公开桥 | `auto_lang_ace_host::shell_bridge::{ShellHost, ShellRun, ShellHostError, run_shell_script}`，签名不含 ACE 内部类型。`ShellHost` 有三个方法，内建各取所需：`run(cmd)` 捕获（`system` 取 stdout，`shell_run` 取两条流与退出码，宿主自己不打印）、`query(cmd)` 交回记录的 JSON（默认从 `run` 的 stdout 取）、`export(k, v)`。脚本在普通 Auto 车道编译（顶层语句即脚本体）。前端（编译、实例化、降级、校验）在标准 VM 栈的线程上进行（`vm_thread_stack_size`，缺省 16 MiB），执行在调用方线程上一次——嵌入方可以在 1 MiB 的主线程上调用。`AceRequest` 不改：`console` 是 console 的唯一授权来源，`cancel` 即宿主的标志，`wall` 限界 | `crates/auto-lang-ace-host/src/shell_bridge.rs` |
+| 永久验证 | `ace-av`：`plan1150_shell_host.rs` 18 例、av-core 单元 7 例、`tests/p1150_release.rs` 1 例；`ace-facade`：`auto-lang-ace-host/tests/p1150_shell_bridge.rs` 12 例（`#![cfg(windows)]`，非 Windows 目标上不编译）；`ace-source`：`shell_ops.rs` 目录单元 3 例与绑定层能力位门 1 例 | 同左 |
 
 边界（现值开放项）：
 
-- `exit(code)` 沿既有映射为 `HostFailure { code: "av.exit" }`，码在消息里。
-- Dyn 上没有 `.len()`，不能 `for … in`；缺成员读是运行期陷阱 `ObjectMissing`。
+- `exit(code)` 沿既有映射为 `HostFailure { code: "av.exit" }`，码在消息里（`process exit requested: <code>`）。
+- Dyn 上没有 `.len()`，不能 `for … in`；Dyn 也不能直接作为 `print` 的实参，须先与文本拼接；布尔或数值成员与文本拼接是运行期 `DynTypeMismatch`；下标越界是 `ListIndex`；缺成员读是 `ObjectMissing`。
+- 嵌套成员链让前端递归：三层以上的成员读链在 1 MiB 的栈上编译期溢出。公开桥在 VM 栈的线程上编译，已保证；直接调用前端的一方要自己保证栈足够。
 - `shell_query` 不保留 stderr 与退出码；退出码经 `system_status()` 可读。
-- `run_shell_script` 不支持 argv、stdin 文本、非默认入口与额外能力位，均为具名拒绝。
+- `run_shell_script` 的任何拒绝都在运行之前：argv、stdin 文本、非默认入口、额外能力位、`grants`、`provider` 各得具名拒绝（`ace.<字段>/unsupported`）；脚本写 console（`print`、`eprint` 或 `shell_run`）而请求未选 console 得 `ace.console/required`，宿主零调用。只与宿主往来、不写 console 的脚本不需要 console 车道。
+- 能力位是解析期的门，加上 `validate_import` 在 `verify_mir` 里的结构核对；单模块的 `execute_sched` 车道没有运行期的能力位授权检查。
 - 文本上限 1 MiB 沿 json 原语，待 auto-shell 的真实脚本确认是否需要调整。
 - 会话里的文本状态、会话内回调与执行中取消属 Design 62 阶段 2，未交付。
