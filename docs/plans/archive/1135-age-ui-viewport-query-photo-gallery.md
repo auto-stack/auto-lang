@@ -843,3 +843,15 @@ Linux/WSL 用例：本范围不涉及。未跑：受影响的 `asset_browser_com
 
 **结论**：F-05、F-06 在计划内的范围关闭；F-02 与 A2Vue 键盘按 r3 裁定具名延后，不随本计划关闭。
 可以进入 T-06（合并两仓、清理工作树与计划材料），计划状态转 `reviewed`。
+
+### 2026-11-28 T-06 · 合并与收尾
+
+- **合并**：auto-lang `cbbc45e47`（feat(ace)：照片窗口服务、受检视口绑定、两条 1135 语料）；
+  auto-ui `bb1b3d7c`（feat(age)：029 窗口化相册与窗口化运行时证据）。两个分支都先合了 master。
+- **合入后复核**（主检出）：auto-ui `--features ace-bridge -E 'binary(/plan1135_/)'` **43/43**；
+  ACE `experimental/ace` 内 `-E 'test(/plan1135/)'` **5/5**；`auto-media-core` 照片窗口与两个规模档 **2/2**。
+- **清理**：`wt-guard.ps1` 对 `lang-1135/{auto-lang,auto-ui,auto-down,auto-web}` 四棵树均 clean → 移除
+  worktree 与 `plan-1135-dev` 分支（auto-ui 两棵树、auto-down/auto-web 两棵兄弟树），删除组目录
+  `D:/autostack/.wt/lang-1135`；`plan-artifacts/plan-1135/`（47 MB / 226 个文件）合并即删，证据已折录于本文件 §9；
+  `.retention/policy.json` 记为 `deleted-at-merge`。
+- **计划状态**：`archived`（终态）。
