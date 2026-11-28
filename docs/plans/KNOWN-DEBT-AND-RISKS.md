@@ -5385,12 +5385,16 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1142-01 — Gen1 原生构建预算（5 s）不足以产出大 ABC 的 COFF（OPEN，2026-11-26 PLAN-1142 work 登记）
 
+- **2026-11-28 复测补充（`3c0186cb6`）**：原先记为「规模墙」的 dense-1x 编译超限，实际主因是 `4aa6e8ab7` 引入的二次方名字扫描（`enum_value` 对每个已解析为局部/字段的 postfix 表达式都按名字扫全源），已修（见 D-1142-04 同日记录）：dense-1x 编译回到 **13 s**（ABC 1,020,070 B 不变）。本项本身仍在：冻结的 5 s 下桥仍在 4.9997 s 处 `bridge.deadline`；把 `BUILD_BUDGET` 临时放宽到 60 s（仅测量、未提交）后整条链在 worker 预算 17 s 内产出真实 PE（exit 16996，链总 19–20 s），即桥阶段需要约 5–7 s。`BUILD_BUDGET` 是冻结的生产上限（`link_driver.rs` 注明测试只能缩短），放宽、按 ABC 规模线性推导或加速单单元大程序的桥 lowering，三项取舍待用户裁定。
+
 - **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
 - **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
 - **owner**：`ace-aac-bridge` / 1051 机器后端服务维护方（与 PLAN-1143 三代认证共用该预算）。
 - **关闭条件**：按 ABC 体量派生或分档的构建预算落地，且同一 ABC 产出对象包、链成 PE、退出码与独立 AV 一致；届时在 1142 §9 与本条同时记录实测数值。
 
 ## D-1142-02 — 自举前端对 119 KB / 17,005 行单源在准入即拒（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **2026-11-28 复测补充**：定位到具体上限——自举解析器虚拟机的表容量（`aac/syntax/syntax_parse.at`：帧栈与提示 50,000、值/操作数/操作符栈 60,000 个扁平元素，底层是 A2X 冻结的 65,536 元素上限），119 KB 单文件超过这些上限，`parse_semantic_source` 以 `-2/-3` 拒绝，表现为 `resource.source`。全树 S 能过是因为每个模块都在上限内。解除途径是把这些解析器表改成分页存储（同 1054 T-10 对 src/token/行存储的做法）或调整冻结合同，属于解析器虚拟机的专项工作，待用户裁定是否纳入 1142。
 
 - **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
 - **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
