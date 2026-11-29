@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 11
+plan_revision: 12
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r12 | outcome: T-06 续查——caps/profile 两轮排除，14 条 List bind 仍开（疑 units 准备链差异） | next: work（比对采用点 units 与 AV 输入）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r11 | outcome: T-06 产品入口 census——8 OK / 20 AC 阶段 / 12 AV 阶段；AC 首因=14 条 List bind（AV 同页成功，属 AC 入口差异） | next: work（定位 List bind 差异）
 
@@ -396,3 +398,12 @@ AC 阶段 20 条的归组：
 - **1 条**：`the view's text leaves are expanded from loop bodies`（既有 arm 拒绝，PLAN-1097 已登记）。
 
 运行器与三次输出存 `plan-artifacts/plan-1097/ac_page_census.rs`＋`census-page-1166{,b}.json`。
+
+## 21. T-06 续查：14 条 List bind 的两轮排除（2026-11-30）
+
+- 排除 **caps**：把包构建的 caps 改为 AV 同面（仅 `PACKAGES_CAPABILITY`）复测，8/20/12 不变 → 非 cap。
+- 排除 **profile 选择**：把 `compile_age_package_event_program` 的 profile 判定改为与 AV 同源（扫描**合并后
+  程序**的 List/Optional/i64/u64/typed-list），复测 8/20/12 不变（改动保留：与 AV 同源、对其它页更正确）。
+- 剩余候选：AC 采用时传入的 units 与 AV 编译时的 units 在**准备链**上仍不同（例如 widget-package 追加、
+  `rewrite_vm_natives`/back-api 合同），或入口键映射差异；错误在 bind 阶段，早于追加项与 infer。
+  下一刀：在采用点把 units 落盘（计划材料）并与 AV 实际输入逐单元比对（源 sha/键/顺序），定位后修入口。
