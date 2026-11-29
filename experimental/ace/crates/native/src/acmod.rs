@@ -21,7 +21,9 @@ use crate::link_driver::{self, ObjectInput};
 use crate::symbols;
 use crate::MnError;
 use ace_av_core::mir::MirModule;
-use ace_core::source::age_component::compile_component_event_program_allow_stateless;
+use ace_core::source::age_component::{
+    compile_component_event_program_allow_stateless, compile_component_event_program_root,
+};
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
 use std::path::Path;
@@ -58,6 +60,9 @@ pub struct AcmodEntry {
     /// A text leaf's host-callable thunk (`(out: i64, cap: i32) -> i32`, see
     /// `acmod_thunk`); `None` for every other kind.
     pub thunk: Option<String>,
+    /// State-root mode: the MIR function the exported `symbol` wraps (the
+    /// wrapper opens and closes the call epoch). `None` in module mode.
+    pub target: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,6 +231,7 @@ pub fn build(
         entries.push(AcmodEntry {
             ordinal: ordinal as u32,
             symbol,
+            target: None,
             params: machine
                 .params
                 .iter()
@@ -401,6 +407,440 @@ pub fn build(
         mir_profile: module.profile.clone(),
         unit_count: units.len(),
     })
+}
+
+/// PLAN-1165 T-01: build the module in **state-root mode**.
+///
+/// Same front door and the same lowering as `build`; the difference is the
+/// product shape: the units are emitted on the stateful lane (every
+/// function's machine frame leads with a `state: i64`), the cells live in
+/// the caller's root instead of a module data object, and the receipt
+/// publishes the root size, one read entry per field and the release entry
+/// instead of cell symbols. `build` (module mode) is untouched.
+pub fn build_root(
+    source: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+) -> Result<AcmodProduct, MnError> {
+    if source.len() > crate::config::MAX_INPUT_BYTES {
+        return Err(MnError::Unsupported(
+            "input-size",
+            format!(
+                "source is {} bytes, above the frozen input cap",
+                source.len()
+            ),
+        ));
+    }
+    let program =
+        compile_component_event_program_root(source, module_path, alias, capabilities, None, true)
+            .map_err(|ds| front_door_error(&ds))?;
+    let init_names = [program.init_def_id.clone()];
+    let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
+        lower_checked_auto_language_with_init(
+            &program.checked,
+            &program.init_def_id,
+            0,
+            &init_names,
+        )
+    } else {
+        lower_checked_owned_with_init(&program.checked, &program.init_def_id, 0, &init_names)
+    }
+    .map_err(|e| MnError::Unsupported("component-lowering", format!("{e:?}")))?;
+    if !module
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY)
+    {
+        module
+            .capabilities
+            .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
+    }
+    ace_av_core::mir_verify::verify_mir(&module)
+        .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
+    // The state-root admission (scalar carriers in this step, MIR zero-arg
+    // initializers, no closure surface).
+    emit::admit_stateful_module(&module)?;
+
+    // The root lane's entry wrappers and state support import the call epoch
+    // (`ac_rt_epoch_*`) and the owned-value release, both of which live in
+    // the text runtime — every root module links it.
+    let needs_text_runtime = true;
+    let text_lib: Option<std::path::PathBuf> = match support_libs.first() {
+        Some(p) => Some(p.clone()),
+        None if needs_text_runtime => {
+            Some(ace_av::text_runtime::text_runtime_lib().map_err(MnError::Infra)?)
+        }
+        None => None,
+    };
+    let text_lib_id = match &text_lib {
+        Some(p) => Some(link_driver::file_identity(p)?),
+        None => None,
+    };
+    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
+
+    // Entries: the same defs, with the state word leading every frame.
+    let entry_defs = entry_defs(&program);
+    let mut entries = Vec::with_capacity(entry_defs.len());
+    for (ordinal, (kind, def_id, msg, payload)) in entry_defs.into_iter().enumerate() {
+        let func = module
+            .funcs
+            .iter()
+            .find(|f| f.name == def_id)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-entry",
+                    format!(
+                        "entry `{def_id}` ({}) is absent from the lowered closure",
+                        kind.as_str()
+                    ),
+                )
+            })?;
+        let machine = emit::cranelift_sig_of(&module, func.sig)?;
+        let mut params = vec!["i64".to_string()];
+        params.extend(machine.params.iter().map(|p| carrier_name(p.value_type)));
+        let target = symbols::function_symbol(&module.owner, &def_id);
+        let symbol = if kind == AcmodEntryKind::Text {
+            // A text leaf reaches the host through its thunk (whose own
+            // frame carries the state word and the out buffer).
+            target.clone()
+        } else {
+            crate::acmod_state::call_entry_symbol(ordinal as u32)
+        };
+        entries.push(AcmodEntry {
+            ordinal: ordinal as u32,
+            symbol,
+            target: Some(target),
+            params,
+            // The host-visible entry is the transaction wrapper: it
+            // always answers with the status word (B-3).
+            result: if kind == AcmodEntryKind::Text {
+                machine
+                    .returns
+                    .iter()
+                    .map(|r| carrier_name(r.value_type))
+                    .collect()
+            } else {
+                vec!["i32".to_string()]
+            },
+            def_id,
+            kind,
+            msg,
+            payload,
+            thunk: None,
+        });
+    }
+
+    // Cells: read back through one entry each; no module data object. The
+    // root layout (cell offsets, str pairs, epoch region) is the module's.
+    let root_layout = crate::acmod_state::layout(&module)?;
+    let mut cells = Vec::with_capacity(program.cell_names.len());
+    for (index, cell_name) in program.cell_names.iter().enumerate() {
+        let ordinal = module
+            .globals
+            .iter()
+            .position(|g| &g.name == cell_name)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-cell",
+                    format!("event cell `{cell_name}` missing from the lowered globals"),
+                )
+            })?;
+        let slot = root_layout.cells.get(ordinal).cloned().ok_or_else(|| {
+            MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!("model field `{cell_name}` has no state-root slot"),
+            )
+        })?;
+        let (name, spelling) = program
+            .fields
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| (cell_name.clone(), String::new()));
+        cells.push(AcmodCell {
+            name,
+            spelling,
+            symbol: crate::acmod_state::field_entry_symbol(ordinal as u32),
+            width: slot.width,
+        });
+    }
+
+    let units = ace_av::cache::split_units(&module)
+        .map_err(|e| MnError::Unsupported("component-units", e))?;
+    let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
+    for unit in &units {
+        let emitted = emit::emit_program_unit_stateful(unit)?;
+        objects.push(ObjectInput {
+            name: emitted.symbol.clone(),
+            bytes: emitted.bytes,
+        });
+    }
+    // One transaction wrapper per non-text entry (a text leaf is already
+    // wrapped by its thunk).
+    for entry in entries
+        .iter()
+        .filter(|entry| entry.kind != AcmodEntryKind::Text)
+    {
+        let target = entry
+            .target
+            .clone()
+            .expect("root-mode non-text entries carry their target");
+        let func = module
+            .funcs
+            .iter()
+            .find(|f| symbols::function_symbol(&module.owner, &f.name) == target)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-entry",
+                    format!("entry target `{target}` is absent from the lowered closure"),
+                )
+            })?;
+        let bytes = crate::acmod_state::emit_entry_wrapper_coff(
+            &module,
+            &target,
+            &entry.symbol,
+            func.sig,
+            entry.kind == AcmodEntryKind::Init,
+        )?;
+        objects.push(ObjectInput {
+            name: entry.symbol.clone(),
+            bytes,
+        });
+    }
+    for entry in entries
+        .iter_mut()
+        .filter(|entry| entry.kind == AcmodEntryKind::Text)
+    {
+        let thunk = crate::acmod_thunk::text_thunk_symbol(entry.ordinal);
+        let bytes = crate::acmod_thunk::emit_text_thunk_coff_stateful(
+            &module,
+            &entry.def_id,
+            &entry.symbol,
+            &thunk,
+        )?;
+        objects.push(ObjectInput {
+            name: thunk.clone(),
+            bytes,
+        });
+        entry.thunk = Some(thunk);
+    }
+    objects.push(ObjectInput {
+        name: "acmod-state".to_string(),
+        bytes: crate::acmod_state::emit_state_support_coff(&module)?,
+    });
+
+    let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
+    exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
+    exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
+    exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
+    exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
+
+    let stem = Path::new(module_path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "module".to_string());
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
+    let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
+    let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
+    let workdir = out_dir.join(format!(".root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workdir);
+    let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
+    if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
+        let _ = std::fs::remove_dir_all(&workdir);
+        return Err(error);
+    }
+    let staged_bytes = match std::fs::read(&staged_dll) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&workdir);
+            return Err(MnError::Infra(format!(
+                "read {}: {e}",
+                staged_dll.display()
+            )));
+        }
+    };
+    let dll_sha = sha256_hex(&staged_bytes);
+    let size = crate::acmod_state::state_size(&module)?;
+    let receipt = receipt_json_root(
+        &program,
+        &module,
+        &entries,
+        &cells,
+        &format!("{stem}.acmod.dll"),
+        &dll_sha,
+        units.len(),
+        text_lib_id.as_deref(),
+        &sha256_hex(source.as_bytes()),
+        size,
+    );
+    let verified = crate::acmod_load::parse_receipt(&receipt)
+        .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
+    if let Err(error) = verified {
+        let _ = std::fs::remove_dir_all(&workdir);
+        return Err(error);
+    }
+    let staged_receipt = workdir.join(format!("{stem}.acmod.json"));
+    if let Err(e) = std::fs::write(&staged_receipt, &receipt) {
+        let _ = std::fs::remove_dir_all(&workdir);
+        return Err(MnError::Infra(format!(
+            "write {}: {e}",
+            staged_receipt.display()
+        )));
+    }
+    let _publishing = PUBLISH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let published = crate::acmod_publish::publish_pair(
+        &crate::acmod_publish::RealFs,
+        &staged_receipt,
+        &staged_dll,
+        &receipt_path,
+        &dll_path,
+        &workdir.join(format!("{stem}.acmod.json.previous")),
+    );
+    drop(_publishing);
+    let keep_scratch = matches!(&published, Err(failure) if !failure.keep.is_empty());
+    if !keep_scratch {
+        let _ = std::fs::remove_dir_all(&workdir);
+    }
+    published.map_err(|failure| MnError::Infra(failure.message))?;
+
+    Ok(AcmodProduct {
+        module_path: dll_path,
+        receipt_path,
+        receipt_json: receipt,
+        entries,
+        cells,
+        owner_axis: symbols::owner_axis(&module.owner),
+        hir_profile: format!("{:?}", program.hir_profile),
+        mir_profile: module.profile.clone(),
+        unit_count: units.len(),
+    })
+}
+
+/// The state-root receipt: `module.state_mode: "root"` plus a `state` block
+/// (abi, size, align, the two state entries); `cells[]` name their read
+/// entry and carry no offsets.
+#[allow(clippy::too_many_arguments)]
+fn receipt_json_root(
+    program: &ace_core::source::age_component::ComponentEventProgram,
+    module: &MirModule,
+    entries: &[AcmodEntry],
+    cells: &[AcmodCell],
+    dll_file_name: &str,
+    dll_sha256: &str,
+    unit_count: usize,
+    text_lib_id: Option<&str>,
+    source_sha256: &str,
+    size: u32,
+) -> String {
+    let mut out = String::new();
+    out.push_str("{\n");
+    out.push_str(&format!("  \"abi\": \"{}\",\n", ACMOD_ABI));
+    out.push_str(&format!(
+        "  \"backend\": \"mn:{}+{}\",\n",
+        ace_av_core::contract::AV_DATA_PROFILE,
+        module.profile
+    ));
+    out.push_str(&format!(
+        "  \"owner_axis\": \"{}\",\n",
+        symbols::owner_axis(&module.owner)
+    ));
+    out.push_str(&format!(
+        "  \"hir_profile\": \"{:?}\",\n",
+        program.hir_profile
+    ));
+    out.push_str(&format!(
+        "  \"mir_profile\": \"{}\",\n",
+        json_escape(&module.profile)
+    ));
+    out.push_str(&format!("  \"source_sha256\": \"{source_sha256}\",\n"));
+    out.push_str(&format!("  \"units\": {unit_count},\n"));
+    out.push_str(&format!(
+        "  \"capabilities\": [{}],\n",
+        module
+            .capabilities
+            .iter()
+            .map(|c| format!("\"{}\"", json_escape(c)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    out.push_str(&format!(
+        "  \"text_lib_blake3\": {},\n",
+        match text_lib_id {
+            Some(id) => format!("\"{}\"", json_escape(id)),
+            None => "null".to_string(),
+        }
+    ));
+    out.push_str(&format!(
+        "  \"module\": {{\"path\": \"{}\", \"sha256\": \"{}\", \"state_mode\": \"root\"}},\n",
+        json_escape(dll_file_name),
+        dll_sha256
+    ));
+    out.push_str(&format!(
+        "  \"state\": {{\"abi\": \"{}\", \"size\": {}, \"align\": 8, \"size_entry\": \"{}\", \"open_entry\": \"{}\", \"release_entry\": \"{}\"}},\n",
+        crate::acmod_state::STATE_ABI,
+        size,
+        crate::acmod_state::STATE_SIZE_SYMBOL,
+        crate::acmod_state::STATE_OPEN_SYMBOL,
+        crate::acmod_state::STATE_RELEASE_SYMBOL
+    ));
+    out.push_str("  \"cells\": [\n");
+    for (index, cell) in cells.iter().enumerate() {
+        out.push_str(&format!(
+            "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}}}{}\n",
+            json_escape(&cell.name),
+            json_escape(&cell.spelling),
+            json_escape(&cell.symbol),
+            cell.width,
+            if index + 1 == cells.len() { "" } else { "," }
+        ));
+    }
+    out.push_str("  ],\n");
+    out.push_str("  \"entries\": [\n");
+    for (index, entry) in entries.iter().enumerate() {
+        out.push_str(&format!(
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}}}{}\n",
+            entry.ordinal,
+            entry.kind.as_str(),
+            json_escape(&entry.def_id),
+            json_escape(&entry.symbol),
+            match &entry.msg {
+                Some(msg) => format!("\"{}\"", json_escape(msg)),
+                None => "null".to_string(),
+            },
+            entry
+                .payload
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            entry
+                .params
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            entry
+                .result
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            match &entry.thunk {
+                Some(thunk) => format!("\"{}\"", json_escape(thunk)),
+                None => "null".to_string(),
+            },
+            if index + 1 == entries.len() { "" } else { "," }
+        ));
+    }
+    out.push_str("  ]\n");
+    out.push_str("}\n");
+    out
 }
 
 type EntrySpec = (AcmodEntryKind, String, Option<String>, Vec<String>);

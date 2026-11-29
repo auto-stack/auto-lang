@@ -54,6 +54,12 @@ pub enum LowerMode {
     Numeric,
     /// Numeric units linked with the checked program's scalar global storage.
     Program,
+    /// PLAN-1165: the stateful lane — the `Program` value surface with the
+    /// cells addressed through a caller-owned instance state root. Every
+    /// function's machine frame gains a leading `state: i64`; there is no
+    /// module data object for cells. The MIR itself is unchanged (the
+    /// state word is a machine-ABI addition only).
+    Stateful,
     /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation
     /// build — the `Numeric` value surface point for point, except trap
     /// branches carry their bounded reason to the typed runtime's
@@ -346,6 +352,7 @@ pub fn emit_function(
     let sweep = sweep_order(unit, f, &str_paths, owned_domain);
 
     let mut fx = FnLowerer {
+        state: None,
         fb: &mut fb,
         om,
         unit,
@@ -368,6 +375,8 @@ pub fn emit_function(
         lit_ids: BTreeMap::new(),
         outlen_slot: None,
         trap_block: None,
+        status_fail: None,
+        status_channel: false,
         typed_trap_block: None,
         console_write: None,
         console_scratch: None,
@@ -403,12 +412,18 @@ pub fn emit_function(
     let params: Vec<_> = (0..n_params)
         .map(|i| fx.fb.block_params(entry_block)[i])
         .collect();
+    // PLAN-1165: the stateful lane's leading `state` word is not a MIR
+    // slot; every MIR parameter starts one machine parameter later.
+    if fx.mode == LowerMode::Stateful {
+        fx.state = Some(params[0]);
+        fx.status_channel = crate::emit::stateful_carries_status(&fx.unit, f.sig);
+    }
     {
         // Entry zeroing FIRST (freeze §2): every own-storage owned-capable
         // slot starts as a zeroed pointer; machine params then overwrite
         // the param slots. Scalar-only units emit nothing here.
         fx.emit_entry_zeroing()?;
-        let mut pi = 0usize;
+        let mut pi = usize::from(fx.mode == LowerMode::Stateful);
         for (si, s) in f.slots.iter().enumerate() {
             if s.kind != SlotKind::Param {
                 continue;
@@ -541,6 +556,42 @@ pub fn emit_function(
     // Trap block (only when some guard referenced it): the all-exit sweep
     // already ran at each trap BRANCH site (freeze §2); the block itself
     // is ExitProcess(70) followed by an unreachable trap.
+    // PLAN-1165 B-3: the stateful failure exit — return `(status, zero…)`.
+    if let Some(block) = fx.status_fail.take() {
+        fx.fb.switch_to_block(block);
+        fx.fb.seal_block(block);
+        let status = fx.fb.block_params(block)[0];
+        // A status-carrying frame leads with the word; a text leaf's
+        // `(ptr, len)` frame reports the same word as a negative length.
+        let mut rets = if fx.status_channel {
+            vec![status]
+        } else {
+            Vec::new()
+        };
+        let skip = usize::from(fx.status_channel);
+        let widths: Vec<_> = fx
+            .fb
+            .func
+            .signature
+            .returns
+            .iter()
+            .skip(skip)
+            .map(|r| r.value_type)
+            .collect();
+        for ty in widths {
+            if !fx.status_channel && ty == types::I32 {
+                rets.push(status);
+                continue;
+            }
+            let zero = match ty {
+                types::F32 => fx.fb.ins().f32const(0.0),
+                types::F64 => fx.fb.ins().f64const(0.0),
+                other => fx.fb.ins().iconst(other, 0),
+            };
+            rets.push(zero);
+        }
+        fx.fb.ins().return_(&rets);
+    }
     if let Some(trap) = fx.trap_block.take() {
         fx.fb.switch_to_block(trap);
         fx.fb.seal_block(trap);
@@ -678,6 +729,9 @@ struct FnLowerer<'a, 'b> {
     unit: &'a MirModule,
     exit_id: cranelift_module::FuncId,
     mode: LowerMode,
+    /// PLAN-1165: the instance state root of the function being lowered
+    /// (the leading machine parameter; `None` outside the stateful lane).
+    state: Option<Value>,
     /// PLAN-1040: the target call convention of this emission (Windows
     /// fastcall for the frozen COFF lane, System V for the Linux ELF lane).
     conv: cranelift_codegen::isa::CallConv,
@@ -706,6 +760,12 @@ struct FnLowerer<'a, 'b> {
     /// One shared 4-byte ABI-C out-length slot per function.
     outlen_slot: Option<StackSlot>,
     trap_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: the status-failure exit of a stateful function
+    /// (one i32 param = the named status word).
+    status_fail: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: does this frame lead its returns with the status
+    /// word? Every stateful frame except a text leaf's `(ptr, len)`.
+    status_channel: bool,
     /// Typed trap block (one i32 param = bounded reason; typed mode only).
     typed_trap_block: Option<(cranelift_codegen::ir::Block, FuncRef)>,
     /// PLAN-947: console shim call ref (console mode only).
@@ -864,6 +924,37 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
+    /// PLAN-1165 B-4: clone a record's owned leaves from `src_addr` into
+    /// `dst_addr`, releasing the destination's own leaves first. Both are
+    /// plain byte addresses (a root cell or an aggregate slot).
+    fn clone_record_to_addr(
+        &mut self,
+        dst_addr: Value,
+        src_addr: Value,
+        ty: u32,
+        size: u64,
+    ) -> Result<(), String> {
+        let flags = MemFlags::trusted();
+        let paths = self.paths_of(ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let old = self.fb.ins().load(types::I64, flags, dst_addr, off);
+            self.rt_free(old);
+        }
+        self.copy_agg_bytes(dst_addr, src_addr, size, ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let sp = self.fb.ins().load(types::I64, flags, src_addr, off);
+            let sl = self.fb.ins().load(types::I32, flags, src_addr, off + 8);
+            let (np, nl) =
+                self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+            self.negative_guard(nl)?;
+            self.fb.ins().store(flags, np, dst_addr, off);
+            self.fb.ins().store(flags, nl, dst_addr, off + 8);
+        }
+        Ok(())
+    }
+
     fn paths_of(&self, ty: u32) -> Vec<Vec<u16>> {
         self.str_paths.get(&ty).cloned().unwrap_or_default()
     }
@@ -938,6 +1029,70 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     ) -> cranelift_codegen::ir::Value {
         let c = self.fb.ins().icmp(cc, a, b);
         self.fb.ins().uextend(types::I32, c)
+    }
+
+    /// PLAN-1165 B-3: the stateful failure exit. Every guard inside a
+    /// stateful function jumps here with a negative status word; the block
+    /// returns `(status, zero…)` — never `ExitProcess`.
+    fn ensure_status_fail_block(&mut self) -> cranelift_codegen::ir::Block {
+        if let Some(b) = self.status_fail {
+            return b;
+        }
+        let block = self.fb.create_block();
+        self.fb.append_block_param(block, types::I32);
+        self.status_fail = Some(block);
+        block
+    }
+
+    /// The machine returns of a call, minus the status word the callee
+    /// carries (a text leaf keeps its `(ptr, len)` shape).
+    fn call_results(&self, call: cranelift_codegen::ir::Inst, status: bool) -> &[Value] {
+        let results = self.fb.func.dfg.inst_results(call);
+        if status {
+            &results[1..]
+        } else {
+            results
+        }
+    }
+
+    /// Emit one call and, on the stateful lane, propagate a negative
+    /// status: sweep the owned slots and leave through the failure block.
+    fn emit_checked_call(
+        &mut self,
+        callee: FuncRef,
+        argv: &[Value],
+        status: bool,
+    ) -> Result<cranelift_codegen::ir::Inst, String> {
+        let call = self.fb.ins().call(callee, argv);
+        if status {
+            let status = self.fb.func.dfg.inst_results(call)[0];
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status, zero);
+            let fail = self.ensure_status_fail_block();
+            let pre = self.fb.create_block();
+            let cont = self.fb.create_block();
+            self.fb.ins().brif(bad, pre, &[], cont, &[]);
+            self.fb.seal_block(cont);
+            self.fb.seal_block(pre);
+            self.fb.switch_to_block(pre);
+            self.emit_exit_sweep(None)?;
+            self.fb.ins().jump(fail, &[status.into()]);
+            self.fb.switch_to_block(cont);
+        }
+        Ok(call)
+    }
+
+    /// The lane's return: status `0` leads a status-carrying frame.
+    fn ret(&mut self, values: &[Value]) {
+        if self.status_channel {
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let mut all = Vec::with_capacity(values.len() + 1);
+            all.push(zero);
+            all.extend_from_slice(values);
+            self.fb.ins().return_(&all);
+        } else {
+            self.fb.ins().return_(values);
+        }
     }
 
     fn ensure_trap_block(&mut self) -> cranelift_codegen::ir::Block {
@@ -2142,6 +2297,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// code into the typed trap helper (PLAN-891: a named trap frame, never
     /// an exit-70 guess).
     fn branch_to_trap_on(&mut self, cond: cranelift_codegen::ir::Value, reason: u32) {
+        if self.mode == LowerMode::Stateful {
+            let fail = self.ensure_status_fail_block();
+            let pre = self.fb.create_block();
+            let cont = self.fb.create_block();
+            self.fb.ins().brif(cond, pre, &[], cont, &[]);
+            self.fb.seal_block(cont);
+            self.fb.seal_block(pre);
+            self.fb.switch_to_block(pre);
+            if self.sweep_live {
+                let _ = self.emit_exit_sweep(None);
+            }
+            let code = self.fb.ins().iconst(
+                types::I32,
+                i64::from(crate::config::STATUS_TRAP_BASE) - i64::from(reason),
+            );
+            self.fb.ins().jump(fail, &[code.into()]);
+            self.fb.switch_to_block(cont);
+            return;
+        }
         if self.mode.trap_carries_reason() {
             let (trap, _) = self.ensure_typed_trap_block();
             let cont = self.fb.create_block();
@@ -2423,6 +2597,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let out_addr = self.fb.ins().stack_addr(types::I64, slot, 0);
         let mut argv = args.to_vec();
         argv.push(out_addr);
+        // `ac_rt_*` shims keep their own ABI (no status word).
         let call = self.fb.ins().call(r, &argv);
         let ptr = self.fb.inst_results(call)[0];
         let len = self
@@ -2765,7 +2940,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .get(ii)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
                 // Marshal arguments per the frozen ABI (freeze §3).
-                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 1);
+                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 2);
+                // PLAN-1165: every callee of the stateful lane takes the
+                // same root first; a unit without one is a backend error.
+                if self.mode == LowerMode::Stateful {
+                    argv.push(
+                        self.state
+                            .ok_or_else(|| "stateful call without a state root".to_string())?,
+                    );
+                }
                 let mut str_args: Vec<u32> = Vec::new();
                 for (arg, pty) in args.iter().zip(sig.params.iter()) {
                     match self.mir_type(*pty)? {
@@ -2805,25 +2988,29 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 }
                 // Result marshalling (the record case appends the hidden
                 // out-aggregate address).
+                // PLAN-1165 B-3: does the callee lead its returns with the
+                // status word? (A text leaf keeps `(ptr, len)`.)
+                let channel = self.mode == LowerMode::Stateful
+                    && crate::emit::stateful_carries_status(&self.unit, imp.sig);
                 let result = self.mir_type(sig.result)?.clone();
                 match result {
                     MirType::I32 | MirType::Bool | MirType::Char => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_scalar(*dst, v)?;
                     }
                     // PLAN-891: a wide result lands on its carrier slot.
                     MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
                         if self.mode == LowerMode::Typed =>
                     {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_wide(*dst, v)?;
                     }
                     MirType::Str | MirType::StrView => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let p = self.fb.inst_results(call)[0];
-                        let l = self.fb.inst_results(call)[1];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let p = self.call_results(call, channel)[0];
+                        let l = self.call_results(call, channel)[1];
                         if matches!(result, MirType::Str) {
                             self.replace_owned_text(*dst, p, l)?;
                         } else {
@@ -2833,7 +3020,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     MirType::Record(_) | MirType::RecordView(_) => {
                         let out = self.agg_addr(*dst)?;
                         argv.push(out);
-                        self.fb.ins().call(r, &argv);
+                        let _ = self.emit_checked_call(r, &argv, channel)?;
                     }
                     _ => {
                         return self.reject(
@@ -3443,11 +3630,52 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global get of a non-scalar cell".to_string())?;
                 let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
                 self.def_num(*dst, bits)?;
             }
+            MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    if let SlotRep::View(view) = self.reps[*dst as usize] {
+                        // A record view aliases the cell (no copy, no free).
+                        self.fb.def_var(view, address);
+                    } else {
+                        let d = self.agg_addr(*dst)?;
+                        self.clone_record_to_addr(
+                            d,
+                            address,
+                            ty,
+                            u64::from(slot.record_size),
+                        )?;
+                    }
+                } else if slot.is_str {
+                    let flags = MemFlags::new();
+                    let p = self.fb.ins().load(types::I64, flags, address, 0);
+                    let l = self.fb.ins().load(types::I32, flags, address, 8);
+                    // A `Str` destination is an owned copy (its own drop
+                    // frees it); only a `StrView` may alias the cell.
+                    if matches!(self.mir_type(self.slot_ty(*dst))?, MirType::Str) {
+                        let (np, nl) =
+                            self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[p, l])?;
+                        self.negative_guard(nl)?;
+                        self.def_pair(*dst, np, nl)?;
+                    } else {
+                        self.def_pair(*dst, p, l)?;
+                    }
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
+                    self.def_num(*dst, bits)?;
+                }
+            }
             MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global set of a non-scalar cell".to_string())?;
                 let bits = self.v_num(*src)?;
                 if self.fb.func.dfg.value_type(bits) != carrier {
                     return Err("global store carrier differs from its declared type".into());
@@ -3455,6 +3683,78 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.fb.ins().store(MemFlags::new(), bits, address, 0);
                 let result = self.fb.ins().iconst(types::I32, 0);
                 self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let src_addr = self.view_addr(*src)?;
+                    self.clone_record_to_addr(
+                        address,
+                        src_addr,
+                        ty,
+                        u64::from(slot.record_size),
+                    )?;
+                } else if slot.is_str {
+                    // Write: clone the source first, then replace — the old
+                    // cell value is released exactly once, through the epoch
+                    // queue when a call is open.
+                    let sp = self.use_ptr(*src)?;
+                    let sl = self.use_len(*src)?;
+                    let (np, nl) =
+                        self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+                    self.negative_guard(nl)?;
+                    let old = self.fb.ins().load(types::I64, flags, address, 0);
+                    self.rt_free(old);
+                    self.fb.ins().store(flags, np, address, 0);
+                    self.fb.ins().store(flags, nl, address, 8);
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.v_num(*src)?;
+                    if self.fb.func.dfg.value_type(bits) != carrier {
+                        return Err("global store carrier differs from its declared type".into());
+                    }
+                    self.fb.ins().store(flags, bits, address, 0);
+                }
+                let result = self.fb.ins().iconst(types::I32, 0);
+                self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalTake { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                if slot.record_size > 0 {
+                    // Move the record out: bytes to the destination (its
+                    // own leaves free first), the cell zeroed.
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let (address, _) = self.global_address(*global)?;
+                    let d = self.agg_addr(*dst)?;
+                    let paths = self.paths_of(ty);
+                    let flags = MemFlags::trusted();
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        let old = self.fb.ins().load(types::I64, flags, d, off);
+                        self.rt_free(old);
+                    }
+                    self.copy_agg_bytes(d, address, u64::from(slot.record_size), ty);
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        self.fb.ins().store(flags, zero, address, off);
+                    }
+                    return Ok(());
+                }
+                if !slot.is_str {
+                    return Err("mn.unsupported.instruction: GlobalTake of a scalar cell".into());
+                }
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                let p = self.fb.ins().load(types::I64, flags, address, 0);
+                let l = self.fb.ins().load(types::I32, flags, address, 8);
+                let zero = self.fb.ins().iconst(types::I64, 0);
+                self.fb.ins().store(flags, zero, address, 0);
+                self.fb.ins().store(flags, zero, address, 8);
+                self.replace_owned_text(*dst, p, l)?;
             }
             MirInstr::GlobalGet { .. } | MirInstr::GlobalTake { .. } | MirInstr::GlobalSet { .. } => {
                 return Err(
@@ -3488,15 +3788,35 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    /// The state-root slot of `ordinal` (module-owned layout).
+    fn stateful_cell(&self, ordinal: u32) -> Result<crate::acmod_state::CellSlot, String> {
+        let layout =
+            crate::acmod_state::layout(self.unit).map_err(|e| format!("state-root layout: {e}"))?;
+        layout
+            .cells
+            .get(ordinal as usize)
+            .cloned()
+            .ok_or_else(|| format!("missing global cell #{ordinal}"))
+    }
+
     fn global_address(
         &mut self,
         ordinal: u32,
-    ) -> Result<(Value, cranelift_codegen::ir::Type), String> {
+    ) -> Result<(Value, Option<cranelift_codegen::ir::Type>), String> {
         let global = self
             .unit
             .globals
             .get(ordinal as usize)
             .ok_or_else(|| format!("missing global cell #{ordinal}"))?;
+        // PLAN-1165: under a state root the cells are `state + offset` from
+        // the module's own layout (scalars 8 bytes, str pairs 16); str cells
+        // have no scalar carrier. Outside the stateful lane the cell stays
+        // the module's own exported data object.
+        if let Some(state) = self.state {
+            let slot = self.stateful_cell(ordinal)?;
+            let address = self.fb.ins().iadd_imm(state, i64::from(slot.offset));
+            return Ok((address, slot.carrier));
+        }
         let carrier = crate::emit::scalar_global_carrier(self.unit.types.get(global.ty as usize))
             .ok_or_else(|| {
             format!("unsupported native global cell type for {}", global.name)
@@ -3508,7 +3828,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .map_err(|error| format!("declare {symbol}: {error}"))?;
         let global = self.om.declare_data_in_func(id, self.fb.func);
         let address = self.fb.ins().global_value(types::I64, global);
-        Ok((address, carrier))
+        Ok((address, Some(carrier)))
     }
 
     /// PLAN-939: marshal ONE resource foreign call at its call site.
@@ -4407,22 +4727,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match self.mir_type(ty)?.clone() {
                     MirType::I32 | MirType::Bool | MirType::Char => {
                         let v = self.fb.use_var(self.v_scalar(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     // PLAN-891: a wide result returns on its carrier —
                     // the machine's own register width, bit-exact.
                     MirType::I64 | MirType::U64 | MirType::F64 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::F32 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::Str | MirType::StrView => {
                         let p = self.use_ptr(*value)?;
                         let l = self.use_len(*value)?;
-                        self.fb.ins().return_(&[p, l]);
+                        self.ret(&[p, l]);
                     }
                     MirType::Record(_) => {
                         let out = self
@@ -4431,7 +4751,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let size = self.record_size_of(ty)?;
                         let src = self.agg_addr(*value)?;
                         self.copy_agg_bytes(out, src, size, ty);
-                        self.fb.ins().return_(&[]);
+                        self.ret(&[]);
                     }
                     other => {
                         return Err(format!(
@@ -4445,6 +4765,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             Terminator::LangFail { .. } => {
                 self.emit_exit_sweep(None)?;
+                if self.mode == LowerMode::Stateful {
+                    let fail = self.ensure_status_fail_block();
+                    let code = self
+                        .fb
+                        .ins()
+                        .iconst(types::I32, i64::from(crate::config::STATUS_LANG_FAIL));
+                    self.fb.ins().jump(fail, &[code.into()]);
+                    return Ok(());
+                }
                 let trap = self.ensure_trap_block();
                 self.fb.ins().jump(trap, &[]);
             }

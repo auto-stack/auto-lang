@@ -1,0 +1,392 @@
+//! PLAN-1165: the state-root lane under the fixed `ace-native` group.
+//!
+//! The probes under `examples/` stay the evidence walkthrough; these cases put
+//! the same assertions on a gate the fixed test group actually runs:
+//!
+//! * two roots from one module keep their own state and release idempotently;
+//! * a short field buffer is the named capacity status, never a truncation;
+//! * a failing entry returns a negative status and its root stays at the last
+//!   commit (an owned value restored, the new clone freed);
+//! * a record cell round-trips through its field entry and releases its owned
+//!   leaves.
+
+#![cfg(windows)]
+
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_native::{acmod, acmod_load};
+
+const COUNTER: &str = r#"
+node Counter {
+    msg { Inc, Dec, Reset }
+    model {
+        var count int = 0
+    }
+    view {
+        col {
+            text "Counter"
+        }
+    }
+    on {
+        .Inc -> { .count += 1 }
+        .Dec -> { .count -= 1 }
+        .Reset -> { .count = 0 }
+    }
+}
+"#;
+
+const STRING: &str = r#"
+node StrProbe {
+    msg { SetB, Clear }
+    model {
+        var name str = "Auto"
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .SetB -> { .name = "Solarized" }
+        .Clear -> { .name = "" }
+    }
+}
+"#;
+
+const FAILING: &str = r#"
+node ExitProbe {
+    msg { Inc, Boom }
+    model {
+        var count int = 0
+        var zero int = 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Inc -> { .count += 1 }
+        .Boom -> { .count = .count / .zero }
+    }
+}
+"#;
+
+const RECORD: &str = r#"
+type Profile {
+    name str
+    years int
+}
+
+widget RecordProbe {
+    msg { Rename, Boom }
+    model {
+        var user Profile = Profile { name: "Auto", years: 0 }
+        var zero int = 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Rename -> { .user = Profile { name: "Solarized", years: 3 } }
+        .Boom -> {
+            .user = Profile { name: "Changed", years: 9 }
+            .zero = .zero / .zero
+        }
+    }
+}
+"#;
+
+const INIT_FAILS: &str = r#"
+node InitFail {
+    model {
+        var count int = 1 / 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+}
+"#;
+
+fn runtime() -> String {
+    std::env::var("ACE_TEXT_RUNTIME_LIB").unwrap_or_else(|_| {
+        panic!(
+            "ACE_TEXT_RUNTIME_LIB is not set: prepare the `text-runtime` tool (cargo t ace-native)"
+        )
+    })
+}
+
+struct Lane {
+    product: acmod::AcmodProduct,
+    receipt: acmod_load::Receipt,
+    module: Option<acmod_load::LoadedModule>,
+}
+
+impl Lane {
+    fn build(source: &str, stem: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("acmod-state-lane-{}-{stem}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let capabilities = ["ac.runtime.text.v1".to_string(), "json.value/1".to_string()];
+        let product = acmod::build_root(
+            source,
+            &format!("{stem}.at"),
+            LegacyWidgetAlias::Accept,
+            &capabilities,
+            &dir,
+            &[std::path::PathBuf::from(runtime())],
+        )
+        .unwrap_or_else(|e| panic!("build_root {stem}: {e}"));
+        let receipt = acmod_load::parse_receipt(&product.receipt_json)
+            .unwrap_or_else(|e| panic!("receipt {stem}: {e}"));
+        let module = acmod_load::LoadedModule::load(&product.module_path, &receipt)
+            .unwrap_or_else(|e| panic!("load {stem}: {e}"));
+        Self {
+            product,
+            receipt,
+            module: Some(module),
+        }
+    }
+
+    fn root(&self) -> Vec<u64> {
+        let state = self.receipt.state.as_ref().expect("root mode state block");
+        vec![0u64; (state.size as usize).div_ceil(8)]
+    }
+
+    fn entry(&self, kind: &str, msg: Option<&str>) -> String {
+        self.product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == kind && e.msg.as_deref() == msg)
+            .unwrap_or_else(|| panic!("no {kind} entry {msg:?}"))
+            .symbol
+            .clone()
+    }
+
+    fn call(&self, symbol: &str, root: &mut Vec<u64>) -> i32 {
+        let s = self
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(symbol)
+            .expect("entry export");
+        // Safety: the exported wrapper frame is `(i64) -> i32`.
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+
+    fn field(&self, ordinal: usize) -> String {
+        self.receipt.cell_symbols[ordinal].clone()
+    }
+
+    fn read(&self, ordinal: usize, root: &mut Vec<u64>, cap: usize) -> Result<Vec<u8>, i32> {
+        let s = self
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(&self.field(ordinal))
+            .expect("field entry");
+        let mut buf = vec![0u8; cap.max(1)];
+        let mut status: i32 = 0;
+        // Safety: `(state, out, cap, status) -> i32`.
+        let written = unsafe {
+            let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                buf.as_mut_ptr() as i64,
+                cap as i32,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        if written < 0 {
+            return Err(written);
+        }
+        buf.truncate(written as usize);
+        Ok(buf)
+    }
+
+    fn read_int(&self, ordinal: usize, root: &mut Vec<u64>) -> i32 {
+        let bytes = self.read(ordinal, root, 8).expect("int read");
+        i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    }
+
+    fn release(&self, root: &mut Vec<u64>) -> i32 {
+        let state = self.receipt.state.as_ref().expect("state block");
+        let s = self
+            .module
+            .as_ref()
+            .expect("module loaded")
+            .symbol(&state.release_entry)
+            .expect("release");
+        // Safety: `(i64) -> i32`.
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+}
+
+impl Drop for Lane {
+    fn drop(&mut self) {
+        // Unmap first: Windows refuses to delete a mapped image.
+        drop(self.module.take());
+        if let Some(dir) = self.product.module_path.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+#[test]
+fn two_roots_from_one_module_keep_their_own_state() {
+    let lane = Lane::build(COUNTER, "counter");
+    assert_eq!(lane.receipt.state_mode, acmod_load::STATE_MODE_ROOT);
+    let init = lane.entry("init", None);
+    let inc = lane.entry("handler", Some("Inc"));
+    let mut a = lane.root();
+    let mut b = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    assert_eq!(lane.call(&init, &mut b), 0);
+    assert_eq!(lane.call(&inc, &mut a), 0);
+    assert_eq!(lane.call(&inc, &mut a), 0);
+    assert_eq!(lane.call(&inc, &mut b), 0);
+    assert_eq!(lane.read_int(0, &mut a), 2);
+    assert_eq!(lane.read_int(0, &mut b), 1);
+    // A short buffer is the named capacity status, never a truncation.
+    assert_eq!(lane.read(0, &mut a, 0), Err(-30));
+    assert_eq!(lane.release(&mut a), 0);
+    assert_eq!(lane.release(&mut a), 0, "release is idempotent");
+    assert_eq!(lane.read_int(0, &mut a), 0);
+    assert_eq!(lane.release(&mut b), 0);
+}
+
+#[test]
+fn owned_str_cells_replace_once_and_release() {
+    let lane = Lane::build(STRING, "string");
+    let init = lane.entry("init", None);
+    let set = lane.entry("handler", Some("SetB"));
+    let clear = lane.entry("handler", Some("Clear"));
+    let mut a = lane.root();
+    let mut b = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    assert_eq!(lane.call(&init, &mut b), 0);
+    assert_eq!(lane.read(0, &mut a, 64).unwrap(), b"Auto");
+    // A short buffer on a `str` cell is `-len` with status 0.
+    assert_eq!(lane.read(0, &mut a, 2), Err(-4));
+    assert_eq!(lane.call(&set, &mut a), 0);
+    assert_eq!(lane.call(&set, &mut a), 0, "replace frees the old value");
+    assert_eq!(lane.read(0, &mut a, 64).unwrap(), b"Solarized");
+    assert_eq!(lane.read(0, &mut b, 64).unwrap(), b"Auto");
+    assert_eq!(lane.call(&clear, &mut a), 0);
+    assert!(lane.read(0, &mut a, 64).unwrap().is_empty());
+    assert_eq!(lane.release(&mut a), 0);
+    assert_eq!(lane.release(&mut b), 0);
+    assert!(lane.read(0, &mut a, 64).unwrap().is_empty());
+}
+
+#[test]
+fn a_failing_entry_returns_a_status_and_keeps_the_last_commit() {
+    let lane = Lane::build(FAILING, "failing");
+    let init = lane.entry("init", None);
+    let inc = lane.entry("handler", Some("Inc"));
+    let boom = lane.entry("handler", Some("Boom"));
+    let mut a = lane.root();
+    let mut b = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    assert_eq!(lane.call(&init, &mut b), 0);
+    assert_eq!(lane.call(&inc, &mut a), 0);
+    assert_eq!(lane.call(&inc, &mut a), 0);
+    let status = lane.call(&boom, &mut a);
+    assert!(status < 0, "the failing entry answered {status}");
+    assert_eq!(
+        lane.read_int(0, &mut a),
+        2,
+        "the root stays at its last commit"
+    );
+    assert_eq!(lane.call(&inc, &mut a), 0, "the instance survives");
+    assert_eq!(lane.read_int(0, &mut a), 3);
+    assert_eq!(
+        lane.call(&inc, &mut b),
+        0,
+        "the other instance is untouched"
+    );
+    assert_eq!(lane.read_int(0, &mut b), 1);
+}
+
+#[test]
+fn a_record_cell_round_trips_and_rolls_back() {
+    let lane = Lane::build(RECORD, "record");
+    let init = lane.entry("init", None);
+    let rename = lane.entry("handler", Some("Rename"));
+    let boom = lane.entry("handler", Some("Boom"));
+    // A canary after the published size catches any write past the root
+    // (the owned-leaf table must fit inside `state.size`).
+    let mut a = lane.root();
+    a.push(0xDEAD_BEEF_DEAD_BEEF);
+    a.push(0xDEAD_BEEF_DEAD_BEEF);
+    let mut b = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    assert_eq!(lane.call(&init, &mut b), 0);
+    assert_eq!(
+        (a[a.len() - 2], a[a.len() - 1]),
+        (0xDEAD_BEEF_DEAD_BEEF, 0xDEAD_BEEF_DEAD_BEEF),
+        "open/init wrote past state.size"
+    );
+    let width = lane.product.cells[0].width;
+    assert!(width >= 16, "record width {width}");
+    assert_eq!(
+        lane.read(0, &mut a, width as usize).unwrap().len(),
+        width as usize
+    );
+    assert_eq!(lane.call(&rename, &mut a), 0);
+    let image = lane.read(0, &mut a, width as usize).unwrap();
+    let name_len = i32::from_le_bytes([image[8], image[9], image[10], image[11]]);
+    let years = i32::from_le_bytes([image[12], image[13], image[14], image[15]]);
+    assert_eq!((name_len, years), (9, 3));
+    // The failing entry first replaces the record, then divides by zero: the
+    // rollback restores the previous record (name_len 9, years 3).
+    let status = lane.call(&boom, &mut a);
+    assert!(status < 0, "the failing record entry answered {status}");
+    let image = lane.read(0, &mut a, width as usize).unwrap();
+    let name_len = i32::from_le_bytes([image[8], image[9], image[10], image[11]]);
+    let years = i32::from_le_bytes([image[12], image[13], image[14], image[15]]);
+    assert_eq!(
+        (name_len, years),
+        (9, 3),
+        "the record rollback restored the old value"
+    );
+    // The other instance is untouched by this one's writes and rollback.
+    let other = lane.read(0, &mut b, width as usize).unwrap();
+    let other_len = i32::from_le_bytes([other[8], other[9], other[10], other[11]]);
+    assert_eq!(other_len, 4, "the other root still reads \"Auto\"");
+    assert_eq!(lane.release(&mut a), 0);
+    assert_eq!(lane.release(&mut a), 0, "record release is idempotent");
+    assert_eq!(lane.release(&mut b), 0);
+    assert_eq!(
+        (a[a.len() - 2], a[a.len() - 1]),
+        (0xDEAD_BEEF_DEAD_BEEF, 0xDEAD_BEEF_DEAD_BEEF),
+        "release wrote past state.size"
+    );
+}
+
+#[test]
+fn a_failing_init_reports_a_status_and_leaves_the_root_zeroed() {
+    let lane = Lane::build(INIT_FAILS, "initfail");
+    let init = lane.entry("init", None);
+    let mut a = lane.root();
+    let status = lane.call(&init, &mut a);
+    assert!(status < 0, "the failing init answered {status}");
+    assert_eq!(
+        lane.read_int(0, &mut a),
+        0,
+        "the root is back at its empty state"
+    );
+    assert_eq!(lane.release(&mut a), 0);
+}

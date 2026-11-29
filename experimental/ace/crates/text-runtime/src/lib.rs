@@ -177,6 +177,8 @@ struct Counters {
     next_id: u32,        // monotonic resource id for the FREE trace channel
     fail_ledger_nth: u32, // 0 = off; nth LEDGER allocation attempt fails (r2)
     ledger_seq: u32,     // ledger allocation invocation ordinal (metadata)
+    epoch_calls: u32,    // PLAN-1165: dispatch epochs committed
+    epoch_rollbacks: u32, // PLAN-1165: dispatch epochs rolled back
 }
 
 static mut C: Counters = Counters {
@@ -194,6 +196,8 @@ static mut C: Counters = Counters {
     next_id: 0,
     fail_ledger_nth: 0,
     ledger_seq: 0,
+    epoch_calls: 0,
+    epoch_rollbacks: 0,
 };
 
 // The producer and receiver may allocate or release text concurrently.
@@ -445,8 +449,28 @@ fn owned_free(ptr: *mut u8) {
     if ptr.is_null() {
         return;
     }
+    // PLAN-1165: under an open dispatch epoch a release is deferred to the
+    // call boundary; the value stays valid until commit (or until the
+    // rollback sweep releases it).
+    unsafe {
+        if crate::epoch::active() {
+            let base = crate::epoch::active_root();
+            let _guard = LedgerGuard::lock();
+            crate::epoch::defer_free(base, ptr);
+            return;
+        }
+    }
     let mut ledger = LedgerGuard::lock();
     let c = ledger.counters();
+    release_locked(ptr, c);
+}
+
+/// The release body with the ledger lock already held (`owned_free`'s
+/// unlocked wrapper and the epoch boundary both use it).
+fn release_locked(ptr: *mut u8, c: &mut Counters) {
+    if ptr.is_null() {
+        return;
+    }
     c.free_attempts += 1;
     let Some((len, id)) = ledger_take(ptr) else {
         c.invalid_frees += 1;
@@ -472,7 +496,6 @@ fn owned_free(ptr: *mut u8) {
     // exact release: the ledger-backed length is always <= live_bytes;
     // subtract plainly so no discrepancy can hide behind a floor
     c.live_bytes -= len as u64;
-    drop(ledger);
     trace_line(|l| {
         l.s("FREE id=");
         l.u(id);
@@ -567,6 +590,7 @@ impl Line {
     }
 }
 
+mod epoch;
 mod freestanding_memory;
 pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
 
@@ -1314,6 +1338,12 @@ fn emit_summary(c: Counters) {
         l.u(c.frees);
         l.s(" invalid=");
         l.u(c.invalid_frees);
+    });
+    trace_line(|l| {
+        l.s("EPOCH calls=");
+        l.u(c.epoch_calls);
+        l.s(" rollbacks=");
+        l.u(c.epoch_rollbacks);
     });
 }
 
