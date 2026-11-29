@@ -125,7 +125,9 @@ impl TauriGenerator {
 
         // SSE: add on_event: tauri::ipc::Channel parameter
         if is_sse {
-            params.push("on_event: tauri::ipc::Channel".to_string());
+            // Tauri 2.13: the item type is a type parameter (`Channel` alone
+            // defaults to `InvokeResponseBody`, which a JSON value is not).
+            params.push("on_event: tauri::ipc::Channel<serde_json::Value>".to_string());
         }
 
         let call_args: Vec<String> = endpoint.params.iter().map(|p| p.name.to_string()).collect();
@@ -228,7 +230,7 @@ impl TauriGenerator {
                 self.indent
             ));
             lines.push(format!(
-                "{}{}let _ = on_event.emit(serde_json::json!(item));",
+                "{}{}let _ = on_event.send(serde_json::json!(item));",
                 self.indent, self.indent
             ));
             lines.push(format!("{}}}", self.indent));
@@ -408,6 +410,12 @@ impl TauriGenerator {
     /// types sourced from `types_crate` (see [`Self::generate_types`]).
     pub fn generate_with_types(&self, module: &ApiModule, types_crate: Option<&str>) -> String {
         let mut output = Vec::new();
+        // The wired form calls `api::<fn>`: bind the backend crate the shell
+        // named. An expression path resolves in this module, not in the
+        // parent, so the shell-root alias alone does not reach `commands`.
+        if types_crate.is_some() {
+            output.push("use crate::api;".to_string());
+        }
 
         // Generate type definitions
         let types = self.generate_types(module, types_crate);
@@ -545,6 +553,7 @@ mod tests {
         use crate::api::TargetGenerator as _;
 
         let wired = gen.generate_with_types(&module, Some("todo_back"));
+        assert!(wired.starts_with("use crate::api;\n"), "{wired}");
         assert!(
             wired.contains("pub use todo_back::types::Todo;\n"),
             "{wired}"
