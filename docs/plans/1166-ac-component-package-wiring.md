@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1166
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing               # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 1
+plan_revision: 2
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 0
+current_step: 1
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -166,7 +166,7 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 8. 执行步骤
 
-- [ ] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
+- [x] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
 - [ ] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
 - [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
 - [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r2 | outcome: T-01 S0 done（B1 选定：绑定器加"入口程序预解析"变体；B2 退役） | next: work（T-02）
 
 2026-11-30 stage: new | plan_id: PLAN-1166 | plan_revision: r1 | outcome: 立项（承接 D-1097-03；S0 未做） | next: work（T-01 S0 spike）
 
@@ -185,3 +187,27 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - Q-1166-02：receipt `units[]` 的指纹算法（有序成员哈希）需在 T-03 冻结并写进规范。
 - Q-1166-03：`use` 页面在真窗（Iced）中的文本叶投影与 AV 腿是否逐字节一致——V-1166-OK 只验状态值，
   文本一致性随 T-05 的真窗复验登记。
+
+## 11. T-01 S0 结论（B1 选定，2026-11-30）
+
+代码走查（`experimental/ace/crates/core/src/source/`）确认 B1 可行，且不需要源级合并（B2 退役）：
+
+- 组件事件派生的**唯一编译点**在 `age_component.rs::compile_component_event_program_inner` 尾部：
+  `let desugared = Program { items: out_items };` → `compile_program_parts_age_elem_view(&desugared, src, …)`
+  → `verify_*`（Auto/Collections/TextRecord 三选一）。派生出的 `out_items`（cell Store 声明、
+  `__age_ev_init/seed/on_*`、文本叶函数、math 嫁接）是纯 `Program`，与入口源文本无关。
+- 包车道在 `age_package.rs::compile_age_package_mode` → `binding.rs::bind_packages_age_mode`
+  → `bind_packages_face_with(inputs, entry, …)`：它把**每个模块的源**解析成 `Program` 后合并/mangle/
+  判可见性，产出 `PackagedAge.bound.program`（合并后的 `Program`）＋`age_components`。
+- 因此 B1 的具体形状是**给绑定器加一个"入口程序已预解析"的变体**：
+  `bind_packages_age_mode_with_entry_program(inputs, entry, entry_program: &Program, caps, budget,
+  scenario, runtime_state)`——入口模块用派生好的 `out_items`，其余模块仍按源解析；合并/mangle/
+  可见性/初始化序全部沿用绑定器（**不新写任何解析语义**）。
+- 之后照包车道尾部走：`infer::complete` → profile 选择（Auto/Collections/TextRecord）→ `verify_*`
+  → `ComponentEventProgram`（`checked` 换成合并后的程序；`fields/handlers/text_def_ids/cell_names`
+  仍取自入口 node）。
+- 风险与边界：入口 `use` 仍由绑定器裁定（缺失/私有/循环照旧具名拒）；派生生成的名字带 `__age_ev_`
+  前缀，绑定器的隐藏名冲突检查需按"注入名"豁免（包车道已有同形 `is_injected` 机制，扩展其判据）。
+
+T-02 的第一个切片即实现该绑定器变体＋把 `compile_component_event_program_inner` 的派生段抽成可复用
+函数；S0 的"003/001 各跑一次派生"在 T-02 落地时用同一对照执行（003 需 themes 包输入，001 无 `use`）。
