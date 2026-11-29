@@ -1155,10 +1155,34 @@ pub fn compile_age_package_event_program(
     product.bound.program.items.extend(derived.items);
     super::infer::complete(&mut product.bound.program)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
-    // The AC lane consumes the text-record/owned surface; a program that needs
-    // the auto-language closure family keeps that profile so lowering picks
-    // the right entry.
-    let profile = if derived.hir_profile == crate::source::SourceProfile::Auto {
+    // The profile must follow the MERGED program, exactly like the AV package
+    // lane: a List / optional / typed-wide surface anywhere in the bound items
+    // (user helpers included, not only the entry's model fields) needs the
+    // auto family; the package face would reject those types.
+    let needs_auto = product.bound.program.items.iter().any(|item| {
+        let ann_needs_auto = |ann: &crate::source::ast::TypeAnn| {
+            crate::source::age_package::is_list_annotation(ann)
+                || matches!(
+                    ann.kind,
+                    TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
+                )
+                || matches!(&ann.kind, TypeRef::Generic { name, args }
+                    if (name.name == "Option" || name.name == "Future") && args.len() == 1)
+        };
+        match item {
+            Item::Fn(function) => {
+                function
+                    .params
+                    .iter()
+                    .any(|param| ann_needs_auto(&param.ty))
+                    || ann_needs_auto(&function.ret)
+                    || crate::source::age_package::function_has_typed_list(function)
+            }
+            Item::Type(record) => record.fields.iter().any(|f| ann_needs_auto(&f.ty)),
+            _ => false,
+        }
+    });
+    let profile = if needs_auto {
         crate::source::SourceProfile::Auto
     } else {
         crate::source::SourceProfile::AgePackage
