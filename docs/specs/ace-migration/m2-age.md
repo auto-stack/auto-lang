@@ -304,3 +304,16 @@ per-op 诊断消费）。
 - **已知限制**：widget 块内处理块语句里的语法错误（如记录字面量里残缺的列表）仍以包面的通用错误
   上报（`source.syntax: expected `fn`, found `widget``，跨度 1..7），不指出出错位置
   （`plan1156_age_029_checked_page` 如实断言此现状；登记为债务候选）。
+
+
+## 13. Platformer 2D 的 AV 有界接管（PLAN-1100）
+
+输入为 AGE 标准方言的**迁移**闭包（`av/tests/fixtures_plan1100/{main,hero,shard,crawler,gate,brink,resources,textkit}.at`，逐行映射 age-examples `ea0fc59` `games/platformer-2d/src/*`；`resources` 正文逐字等于原源，`textkit` 仅两个 `fn` 提升为 `pub fn`）。原源是 PLAN-032 `components2d` 方言（`model { var … }`、`components2d` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot`/`refs.*.move_and_slide`、`sfx.play`），受检前门整体具名拒；按用户裁定（DEC-1100-01，2026-11-29）以有界交付登记。
+
+已验（AV 车道）：根回合状态机经块形 handler（`on { .Got(ph) -> {…} }`，载荷由 `SendArgs` 定向派发）——三枚 + `Reached(1)` ⇒ Won、未齐抵门不胜、`Perished` 仅在 Playing 态置 Failed、终局冻结、同定义实例隔离；HUD 文本随回合变化（`text hud_coins_glyphs(coins) {}`：`0`→`2`→`3`，相位 `Playing`/`Won`/`Failed`）；Hero 指令形 `on Life.Tick` 的跳闸（接地才起跳、空中无二跳）、朝向与姿态（输入快照字经模型字段 `snap` 的初值替代）；场景行冻结值（`shape2d quad` 七固体、实例坐标属性、Shard 圆 `diameter: 0.5`）。
+
+**资源构造器**：`mesh2d.circle(d)` 的 `Mesh2D` 端口 record 取 `(d, d)`——圆的包围盒在 `w`/`h` 两字段上都是直径；形状身份仍由描述面的 `op`（`age.mesh2d.circle.v1`）承担。此前该构造器在 AV 车道被 `age-port.arity` 恒拒（1 个实参对 2 个端口字段）。
+
+**具名未支持**（计划 §9 T-03 P-01..08）：位移/输入快照/物理跳/碰撞、巡逻与触敌、相机、音频 cue 与音画预算、`hud`/`atlas` 槽、触发与 `components2d` 块、终局 fresh Enter 新 Run——均需前门场景元素/服务扩展或宿主 typed op。含 `emit` 的 handler（Shard `Grab`、Gate `Touch`、Brink `Plummet`、Crawler `Wound`）在场景重放车道无宿主，定向派发具名拒 `source.age.component-unsupported`（不跑部分体、不丢通知），故一次性收集的状态轨迹与 relay 运行真值未交。driver 冻结 SDK 身份（overlay @ `0a167f611`）早于块形载荷 handler，该闭包不能开为 driver AV 会话（`D-1099-MIXED-AV-04` 同源）。原 `verify_game2d.py --controls` 验的是旧 VM 链，按 AG014/AG026 收据复用。
+
+永久 oracle：`ace-av` `plan1100_platformer2d_av.rs`（11 例：声明事实与 17 资源、场景冻结值、胜路线、败线与终局冻结、HUD 文本、Hero 跳闸/姿态、Hero 朝向、三具名变异必红、原方言具名拒、Shard 实例隔离与派发拒、relay handler 派发拒）。**本交付不得读作完整 G2-01..09 的 AV 接管**。
