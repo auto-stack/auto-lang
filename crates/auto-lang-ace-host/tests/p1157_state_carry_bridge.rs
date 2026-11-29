@@ -23,6 +23,10 @@ struct CarryHost {
     calls: RefCell<Vec<String>>,
     saves: RefCell<Vec<(String, StateValue)>>,
     table: RefCell<HashMap<String, String>>,
+    /// What `run` answers; `run` is not logged in `calls` (the lane's own
+    /// calls are what the cases count), but in `runs`.
+    stdout: Vec<u8>,
+    runs: RefCell<Vec<String>>,
 }
 
 fn json_of(value: &StateValue) -> String {
@@ -43,6 +47,16 @@ impl CarryHost {
             calls: RefCell::new(Vec::new()),
             saves: RefCell::new(Vec::new()),
             table: RefCell::new(HashMap::new()),
+            stdout: b"x\n".to_vec(),
+            runs: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// A host whose `run` answers with `stdout`.
+    fn serving(stdout: &[u8]) -> Self {
+        CarryHost {
+            stdout: stdout.to_vec(),
+            ..Self::new()
         }
     }
 
@@ -52,10 +66,11 @@ impl CarryHost {
 }
 
 impl ShellHost for CarryHost {
-    fn run(&mut self, _cmd: &str) -> Result<ShellRun, ShellHostError> {
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError> {
+        self.runs.borrow_mut().push(format!("run {cmd}"));
         Ok(ShellRun {
             status: 0,
-            stdout: b"x\n".to_vec(),
+            stdout: self.stdout.clone(),
             stderr: Vec::new(),
         })
     }
@@ -572,14 +587,127 @@ fn a_64_bit_integer_inside_a_dynamic_element_container_reaches_the_save() {
         "auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize u64"
     );
     assert!(host.calls().is_empty());
+
+    // A function in such a container is refused by the verifier at the
+    // literal's own coercion, with the function's span, before any call.
+    for (tail, function_at) in [
+        ("var v = {\"f\": double}", "var v = {\"f\": ".len()),
+        ("var v = [1, 2, double]", "var v = [1, 2, ".len()),
+    ] {
+        let mut host = CarryHost::new();
+        let source =
+            format!("fn double(x int) int {{\n    return x * 2\n}}\n{tail}\nstate_save(\"x\", v)");
+        let report = run_shell_script(&request(&source, None), &mut host);
+        let (stage, code, _) = message_of(&report);
+        assert_eq!(
+            (stage.as_str(), code.as_str()),
+            ("verify", "verify.dyn-cast"),
+            "{tail}"
+        );
+        let AceOutcome::Diagnostic {
+            span: Some(span), ..
+        } = &report.outcome
+        else {
+            panic!("{tail}: {:?}", report.outcome)
+        };
+        let covered = &source[span.start as usize..span.end as usize];
+        assert_eq!(covered, "double", "{tail}: {covered:?}");
+        assert!(host.calls().is_empty(), "{tail}");
+    }
+}
+
+/// The save measures the JSON text, and not every byte of it was paid for
+/// in steps: inside a container, the escapes of a text are 2 to 6 bytes
+/// each, and a text `system()` returned cost no steps at all. Both reach
+/// the save-side text budget under the default budget — a resource denial,
+/// host untouched — where the same text saved bare fits. Pinned as they are.
+#[test]
+fn escaped_and_host_text_reach_the_save_budget_inside_a_container() {
+    // 300,000 lines of `ab` from a command: 899,999 bytes bare, over 1 MiB
+    // once every line break is written as `\n`.
+    let mut host = CarryHost::serving(&"ab\n".repeat(300_000).into_bytes());
+    let report = run_shell_script(
+        &request(
+            "var t = system(\"cat log.txt\")\nvar o = {\"t\": t}\nstate_save(\"k\", o)",
+            None,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(
+            &report.outcome,
+            AceOutcome::ResourceDenied { kind, .. } if kind == "DynTypeNodes"
+        ),
+        "{:?}",
+        report.outcome
+    );
+    assert_eq!(
+        *host.calls.borrow(),
+        Vec::<String>::new(),
+        "no save reached the host"
+    );
+    assert_eq!(*host.runs.borrow(), vec!["run cat log.txt".to_string()]);
+
+    let mut host = CarryHost::serving(&"ab\n".repeat(300_000).into_bytes());
+    let report = run_shell_script(
+        &request(
+            "var t = system(\"cat log.txt\")\nstate_save(\"k\", t)",
+            None,
+        ),
+        &mut host,
+    );
+    assert!(
+        matches!(report.outcome, AceOutcome::Success { .. }),
+        "{:?}",
+        report.outcome
+    );
+    assert!(matches!(
+        &host.saves.borrow()[0].1,
+        StateValue::Text(text) if text.len() == 899_999
+    ));
+
+    // A text literal pays a step a byte, but each of its newlines is two
+    // bytes in the JSON: the edge is 524,284 newlines in an object literal.
+    for (newlines, over) in [(524_284, false), (524_285, true)] {
+        let source = format!(
+            "var o = {{\"a\": \"{}\"}}\nstate_save(\"k\", o)",
+            "\n".repeat(newlines)
+        );
+        let mut host = CarryHost::new();
+        let report = run_shell_script(&request(&source, None), &mut host);
+        if over {
+            assert!(
+                matches!(
+                    &report.outcome,
+                    AceOutcome::ResourceDenied { kind, .. } if kind == "DynTypeNodes"
+                ),
+                "{newlines}: {:?}",
+                report.outcome
+            );
+            assert!(host.calls().is_empty(), "{newlines}");
+        } else {
+            assert!(
+                matches!(report.outcome, AceOutcome::Success { .. }),
+                "{newlines}: {:?}",
+                report.outcome
+            );
+            let saves = host.saves.borrow();
+            assert!(
+                matches!(&saves[0].1, StateValue::Records(json) if json.len() == 1_048_576),
+                "{newlines}: {:?}",
+                saves[0].1
+            );
+        }
+    }
 }
 
 /// A list of long-spelled numbers reaches the save-side text budget under
 /// the default budget with no host call: numbers are written from their
 /// binary value whatever produced them, so a script-computed `double` (300
 /// divisions, 318 characters) grows a list the way a host's `1e-300` does.
-/// Text cannot do that — it pays a step a byte. A resource denial, host
-/// untouched; ten elements fewer fit.
+/// Concatenated text cannot — it pays a step a byte (escaped or host-read
+/// text can: the next case). A resource denial, host untouched; ten
+/// elements fewer fit.
 #[test]
 fn a_script_built_list_of_long_spelled_numbers_reaches_the_save_budget() {
     for (count, over) in [(3_280, false), (3_290, true)] {

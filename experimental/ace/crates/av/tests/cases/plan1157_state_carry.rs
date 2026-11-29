@@ -1210,12 +1210,24 @@ state_save("x", v)"#,
     assert!(host.calls.lock().unwrap().is_empty());
 
     // A narrow integer does not get that far: the literal's own coercion
-    // is refused by the verifier, with or without the call.
-    let diags = compile("var v = [1, 1u8]", true).expect_err("a narrow integer in a mixed list");
-    assert!(
-        diags.iter().any(|d| d.contains("mir.dyn.whitelist")),
-        "{diags:?}"
-    );
+    // is refused by the verifier, with or without the call. A function in
+    // such a container is refused there too, by the dynamic cast.
+    for source in ["var v = [1, 1u8]", "var v = [1, 1u8]\nstate_save(\"x\", v)"] {
+        let diags = compile(source, true).expect_err("a narrow integer in a mixed list");
+        assert!(
+            diags.iter().any(|d| d.contains("mir.dyn.whitelist")),
+            "{source}: {diags:?}"
+        );
+    }
+    for tail in ["var v = {\"f\": double}", "var v = [1, 2, double]"] {
+        let source =
+            format!("fn double(x int) int {{\n    return x * 2\n}}\n{tail}\nstate_save(\"x\", v)");
+        let diags = compile(&source, true).expect_err("a function in a dynamic-element container");
+        assert!(
+            diags.iter().any(|d| d.contains("dyn-cast")),
+            "{tail}: {diags:?}"
+        );
+    }
 }
 
 /// A number that is not finite has no JSON spelling. Bare or inside a
