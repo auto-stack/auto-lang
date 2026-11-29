@@ -427,3 +427,71 @@ fn p1153_a_packed_record_round_trips_as_its_record() {
         .unwrap();
     assert_eq!(format!("{view:?}"), r#"[Text("back=a")]"#);
 }
+
+const DISPLAY_APP: &str = r#"
+widget App {
+    model {
+        var rows List = [ { title: "a", progress: 42 }, { title: "b", progress: 7 } ]
+        var n int = 0
+    }
+    view {
+        for r in .rows {
+            text "width:" + r.progress.to_string() + "%" {}
+        }
+    }
+}
+"#;
+
+/// 动态行的字段用 `.to_string()` 落文本（018 书架视图里的
+/// `style: "width:" + book.progress.to_string() + "%"`）：与 `.str()` 同一个
+/// 显示物化节点，两种拼写都收。
+#[test]
+fn p1153_to_string_on_a_dynamic_field_displays_it() {
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: DISPLAY_APP.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(
+        format!("{view:?}"),
+        r#"[Text("width:42%"), Text("width:7%")]"#
+    );
+}
+
+/// 对照：动态接收者上带实参的 `.to_string(…)` 仍具名拒绝——只放开拼写，不放开形状。
+#[test]
+fn p1153_to_string_with_an_argument_on_a_dynamic_field_is_still_rejected() {
+    let source = DISPLAY_APP.replace("r.progress.to_string()", "r.progress.to_string(1)");
+    let err = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source,
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .expect_err("an argument is not part of the display spelling");
+    assert!(
+        err.iter().any(|d| d.message.contains("to_string")),
+        "{err:?}"
+    );
+}

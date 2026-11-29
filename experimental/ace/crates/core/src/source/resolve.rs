@@ -24263,7 +24263,13 @@ impl<'a, 's> FnResolver<'a, 's> {
         // PLAN-117（round-28 ②）：**Dyn 接收者**的 `.str()` = 显示物化（json
         // 值链成员读的数字/字符串落文本——`e.height.str()`；与数值接收者
         // round-22 同节点 TextDisplay，执行器按值渲染）。
-        if recv.vt == VT::Dyn && name.name == "str" && args.is_empty() && to_word.is_none() {
+        // PLAN-1153：`.to_string()` 拼写同样接受（与数值接收者一致，018 书架
+        // `book.progress.to_string()`）。
+        if recv.vt == VT::Dyn
+            && matches!(name.name.as_str(), "str" | "to_string")
+            && args.is_empty()
+            && to_word.is_none()
+        {
             return ResolvedExpr {
                 span,
                 vt: VT::StrOwned,
