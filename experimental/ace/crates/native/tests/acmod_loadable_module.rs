@@ -938,3 +938,63 @@ fn acmod_text_thunk_copies_the_leaf_text_into_a_host_buffer() {
     let exports = acmod_load::inspect(&product.module_path).unwrap().exports;
     assert!(exports.iter().any(|name| name == thunk));
 }
+
+/// A stateless component (no `model`) still builds: init returns 0, seed
+/// takes no parameters, and the one text leaf reaches the host through its
+/// thunk. The strict AV admission keeps refusing it — only the module build
+/// uses the stateless entry.
+#[test]
+fn acmod_stateless_component_builds_and_reads_its_text() {
+    let scratch = Scratch::new("stateless");
+    let source = "node Hello {
+    view {
+        text \"你好 Auto\"
+    }
+}
+";
+    // The strict admission still refuses it: the AV state face has nothing to observe.
+    let strict = ace_core::source::age_component::compile_component_event_program(
+        source,
+        "app.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_string()],
+        None,
+        true,
+    )
+    .err()
+    .expect("the strict entry refuses a stateless component");
+    assert!(format!("{strict:?}").contains("at least one"), "{strict:?}");
+
+    let product = acmod::build(
+        source,
+        "app.at",
+        LegacyWidgetAlias::Accept,
+        &["ac.runtime.text.v1".to_string()],
+        scratch.path(),
+        &[text_runtime()],
+    )
+    .expect("the module build admits it");
+    assert!(product.cells.is_empty(), "no state cells");
+    let receipt = receipt(&product);
+    let kinds: Vec<&str> = product
+        .entries
+        .iter()
+        .map(|entry| entry.kind.as_str())
+        .collect();
+    assert_eq!(kinds, ["init", "seed", "text"]);
+    assert!(receipt.cell_symbols.is_empty(), "no state cells");
+    let instance = Instance::open(&product.module_path, &receipt);
+    let json: serde_json::Value = serde_json::from_str(&product.receipt_json).unwrap();
+    let thunk = json["entries"][2]["thunk"].as_str().expect("the text thunk");
+    let symbol = instance._module.symbol(thunk).unwrap();
+    let mut buffer = vec![0u8; 64];
+    // Safety: the thunk has the `(out, cap) -> len` frame the receipt names
+    // for it; the buffer is writable for its length.
+    let len = unsafe {
+        let thunk: extern "C" fn(i64, i32) -> i32 = std::mem::transmute(symbol.address());
+        thunk(buffer.as_mut_ptr() as i64, buffer.len() as i32)
+    };
+    assert_eq!(len, "你好 Auto".len() as i32, "the machine evaluated the literal");
+    buffer.truncate(len as usize);
+    assert_eq!(String::from_utf8(buffer).unwrap(), "你好 Auto");
+}

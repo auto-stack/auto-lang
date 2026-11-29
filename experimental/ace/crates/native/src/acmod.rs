@@ -21,7 +21,7 @@ use crate::link_driver::{self, ObjectInput};
 use crate::symbols;
 use crate::MnError;
 use ace_av_core::mir::MirModule;
-use ace_core::source::age_component::compile_component_event_program;
+use ace_core::source::age_component::compile_component_event_program_allow_stateless;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
 use std::path::Path;
@@ -136,9 +136,18 @@ pub fn build(
             ),
         ));
     }
-    let program =
-        compile_component_event_program(source, module_path, alias, capabilities, None, true)
-            .map_err(|ds| front_door_error(&ds))?;
+    // The stateless admission: a component with no `model` field still has
+    // text leaves, and machine code can evaluate them (`init` returns 0,
+    // `seed` takes no parameters).
+    let program = compile_component_event_program_allow_stateless(
+        source,
+        module_path,
+        alias,
+        capabilities,
+        None,
+        true,
+    )
+    .map_err(|ds| front_door_error(&ds))?;
 
     // One lowering, init as the root: the init function references every
     // cell, so the whole event-program closure lands in one module — the
