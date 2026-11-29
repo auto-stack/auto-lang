@@ -11,12 +11,12 @@
 //! 必红"的判别力负控。含 `emit` 的 relay handler（Shard/Gate/Brink/Crawler）
 //! 在场景重放车道无宿主 ⇒ 定向派发具名拒（如实负控，不造绿）。位移/巡逻/
 //! 相机/音频/触发/Enter 新 Run 在受检前门外，具名 pending 于计划 §9。
-use ace_core::atom_text::Span;
 use ace_av::age_component::ComponentFieldValue;
+use ace_av::age_package::{observe_age_package, ObservedAgeComponent, ObservedAgePackage};
+use ace_core::atom_text::Span;
 use ace_core::source::age_component::{ComponentScenario, InitialValue, ScenarioOp};
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{compile_age_package_with_scenario, AgePackageCompilation};
-use ace_av::age_package::{observe_age_package, ObservedAgeComponent, ObservedAgePackage};
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
 
 const MAIN: &str = include_str!("../fixtures_plan1100/main.at");
@@ -138,7 +138,10 @@ fn comp<'a>(o: &'a ObservedAgePackage, name: &str) -> &'a ObservedAgeComponent {
         .unwrap_or_else(|| panic!("{name} observed"))
 }
 
-fn decl<'a>(c: &'a AgePackageCompilation, name: &str) -> &'a ace_core::source::age_package::AgePackageComponent {
+fn decl<'a>(
+    c: &'a AgePackageCompilation,
+    name: &str,
+) -> &'a ace_core::source::age_package::AgePackageComponent {
     c.description
         .components
         .iter()
@@ -195,25 +198,17 @@ fn p1100_closure_exports_and_declaration_facts() {
     );
     let game = decl(&c, "Game");
     let exits: Vec<String> = game.exits.iter().map(|e| format!("{e:?}")).collect();
-    assert_eq!(exits, ["View2d", "View"], "Game：2D 场景出口 + HUD 文本出口");
+    assert_eq!(
+        exits,
+        ["View2d", "View"],
+        "Game：2D 场景出口 + HUD 文本出口"
+    );
     let rows: Vec<&str> = game.scene.iter().map(|r| r.name.as_str()).collect();
     assert_eq!(
         rows,
         [
-            "shardA",
-            "shardB",
-            "shardC",
-            "hero",
-            "foe",
-            "gate",
-            "brink",
-            "deck1",
-            "deck2",
-            "deck3",
-            "ledge",
-            "rimL",
-            "rimR",
-            "cap",
+            "shardA", "shardB", "shardC", "hero", "foe", "gate", "brink", "deck1", "deck2",
+            "deck3", "ledge", "rimL", "rimR", "cap",
         ],
         "场景 14 行声明序（角色 + 三个晶片 + 敌/门/坑 relay + 七固体）"
     );
@@ -222,7 +217,10 @@ fn p1100_closure_exports_and_declaration_facts() {
     let msgs: Vec<&str> = game.handler_msgs.iter().map(|s| s.as_str()).collect();
     assert_eq!(msgs, ["Got", "Reached", "Perished"], "根 on 面（块形）");
     assert_eq!(
-        game.messages.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        game.messages
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
         ["Got", "Reached", "Perished"]
     );
 
@@ -239,7 +237,10 @@ fn p1100_closure_exports_and_declaration_facts() {
             "{name} model"
         );
         assert_eq!(
-            d.messages.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            d.messages
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
             [msg],
             "{name} msg"
         );
@@ -252,8 +253,13 @@ fn p1100_closure_exports_and_declaration_facts() {
     );
     // 资源模块逐字等于原源：17 个具名资源，构造器身份/实参在描述面可读。
     // `mesh2d.circle(0.5)` 此前在 AV 车道被 `age-port.arity` 恒拒（1 个直径对
-    // Mesh2D 的 (w,h) 两字段）——本闭包能编译并观察即该修复的永久回归。
-    assert_eq!(c.description.resources.len(), 17, "resources 模块 17 个资源");
+    // Mesh2D 的 (w,h) 两字段）。本例只核描述面；lowering 修复的**运行**回归由
+    // 本文件 9 个走观察面的用例承担（修复前它们全部在 observe 处被拒）。
+    assert_eq!(
+        c.description.resources.len(),
+        17,
+        "resources 模块 17 个资源"
+    );
     let res = |name: &str| {
         c.description
             .resources
@@ -297,7 +303,11 @@ fn p1100_scene_rows_observe_frozen_level_values() {
             .unwrap_or_else(|| panic!("scene value {row}.{attr}{component:?} missing"))
     };
     // 地面三段 [0,8]/[10,18]/[20,30] × y[-1,0]
-    for (row, cx, w) in [("deck1", 4.0, 8.0), ("deck2", 14.0, 8.0), ("deck3", 25.0, 10.0)] {
+    for (row, cx, w) in [
+        ("deck1", 4.0, 8.0),
+        ("deck2", 14.0, 8.0),
+        ("deck3", 25.0, 10.0),
+    ] {
         assert_eq!(val(row, "position", Some(0)), cx, "{row}.x");
         assert_eq!(val(row, "position", Some(1)), -0.5, "{row}.y");
         assert_eq!(val(row, "size", Some(0)), w, "{row}.w");
@@ -325,7 +335,9 @@ fn p1100_scene_rows_observe_frozen_level_values() {
             })
             .unwrap_or_else(|| panic!("disc.{attr} missing"))
     };
-    assert_eq!(disc("diameter", None), 1.0, "mesh2d.circle(0.5)");
+    // 原引擎 `mesh2d.circle(diameter)`（node2d-pilot `load.rs`）：0.5 是直径，
+    // 不是关卡 `shard_radius`（那是触发半径）。
+    assert_eq!(disc("diameter", None), 0.5, "mesh2d.circle(0.5) 的直径");
     assert_eq!(disc("position", Some(0)), 4.0);
 }
 
@@ -382,7 +394,16 @@ fn p1100_root_round_fail_and_endstate_freeze() {
     let o = observe(
         MAIN,
         HERO,
-        game_ops(MAIN, &[("Perished", 1), ("Got", 1), ("Got", 1), ("Got", 1), ("Reached", 1)]),
+        game_ops(
+            MAIN,
+            &[
+                ("Perished", 1),
+                ("Got", 1),
+                ("Got", 1),
+                ("Got", 1),
+                ("Reached", 1),
+            ],
+        ),
     );
     assert_eq!(round(&o, 0), (2, 3), "Failed 后集齐抵门也不获胜");
     assert_eq!(round(&o, 1), (0, 0), "实例 1 未被定向派发");
@@ -401,7 +422,8 @@ fn p1100_shard_instances_isolated_and_grab_is_named_rejected() {
     match try_compile(MAIN, HERO, vec![grab(0)]) {
         Ok(_) => panic!("dispatching a handler that emits must not run on the replay lane"),
         Err(ds) => assert!(
-            ds.iter().any(|d| d.code == "source.age.component-unsupported"),
+            ds.iter()
+                .any(|d| d.code == "source.age.component-unsupported"),
             "具名诊断: {}",
             diags(&ds)
         ),
@@ -430,7 +452,8 @@ fn p1100_relay_handlers_are_named_rejected_without_host() {
             Ok(_) => panic!("{name} `{msg}` emits and must not run on the replay lane"),
             Err(ds) => {
                 assert!(
-                    ds.iter().any(|d| d.code == "source.age.component-unsupported"),
+                    ds.iter()
+                        .any(|d| d.code == "source.age.component-unsupported"),
                     "{name}: 具名诊断: {}",
                     diags(&ds)
                 );
@@ -451,7 +474,11 @@ fn p1100_hud_text_follows_round() {
         "初局 HUD"
     );
     assert_eq!(
-        texts(&observe(MAIN, HERO, game_ops(MAIN, &[("Got", 1), ("Got", 1)]))),
+        texts(&observe(
+            MAIN,
+            HERO,
+            game_ops(MAIN, &[("Got", 1), ("Got", 1)])
+        )),
         ["2", "Playing"]
     );
     assert_eq!(

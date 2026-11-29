@@ -25,7 +25,7 @@ node Shard(cx: float, cy: float, geo: Mesh2D, tint: Material2D) {
         shape2d disc {
             kind: circle
             position: (4.0, 1.0)
-            diameter: 1.0
+            diameter: 0.5
         }
     }
     view {
