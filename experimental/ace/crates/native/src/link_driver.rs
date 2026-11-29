@@ -786,6 +786,132 @@ pub fn link_only(
     })
 }
 
+/// PLAN-1097 T-02: link a loadable PE module (`/DLL`) from staged COFF
+/// objects and export exactly the listed symbols.
+///
+/// Differences from [`link_only`], all deliberate: no `/entry` (the module
+/// has no process entry), no entry wrapper, no receipt — the product's
+/// identity travels in the module receipt the caller writes. `/NOENTRY`
+/// keeps `DllMain`-less linkage legal, and the export list is explicit so
+/// the host resolves exactly the entries the receipt names. Imports stay
+/// the frozen set (kernel32 + bcrypt); a support library adds @feat.00 /
+/// EH metadata through the CRT stub, exactly as the exe lane does.
+pub fn link_dll(
+    objects: &[ObjectInput],
+    exports: &[String],
+    out_path: &Path,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+) -> Result<PathBuf, MnError> {
+    let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>();
+    if total > MAX_LINK_INPUT_BYTES {
+        return Err(MnError::Resource(
+            "link-input",
+            format!("link inputs total {total} bytes, above the frozen cap"),
+        ));
+    }
+    if exports.is_empty() {
+        return Err(MnError::Unsupported(
+            "module-exports",
+            "a loadable module needs at least one exported entry".into(),
+        ));
+    }
+    std::fs::create_dir_all(workdir)
+        .map_err(|e| MnError::Infra(format!("create {}: {e}", workdir.display())))?;
+    let tag = std::process::id();
+    let mut owned: Vec<PathBuf> = Vec::new();
+    let stub_path = if support_libs.is_empty() {
+        None
+    } else {
+        let bytes = crate::emit::emit_crt_stub_coff()?;
+        let p = workdir.join(format!("mn8-mod-stub-{tag}.obj"));
+        std::fs::write(&p, &bytes)
+            .map_err(|e| MnError::Infra(format!("stage stub {}: {e}", p.display())))?;
+        owned.push(p.clone());
+        Some(p)
+    };
+    let mut stage: Vec<PathBuf> = Vec::with_capacity(objects.len() + 1);
+    for (i, o) in objects.iter().enumerate() {
+        let p = workdir.join(format!("{i:02}-{}.obj", safe_name(&o.name)));
+        std::fs::write(&p, &o.bytes)
+            .map_err(|e| MnError::Infra(format!("stage {}: {e}", p.display())))?;
+        owned.push(p.clone());
+        stage.push(p);
+    }
+    if let Some(p) = stub_path {
+        stage.push(p);
+    }
+
+    let (lld, sdk) = located_tools()?;
+    let tmp_dll = workdir.join(format!(".tmp-mn8-mod-{tag}.dll"));
+    owned.push(tmp_dll.clone());
+
+    let mut cmd = Command::new(&lld);
+    cmd.args(["-flavor", "link", "/nologo"]);
+    // `/noimplib`: a host reaches the module through `GetProcAddress`
+    // against the receipt, never through an import library, and the default
+    // `/implib` would drop a `.lib` beside the published module.
+    cmd.args(["/dll", "/noentry", "/noimplib"]);
+    cmd.arg(format!("/out:{}", tmp_dll.display()));
+    for obj in &stage {
+        cmd.arg(obj.display().to_string());
+    }
+    cmd.arg(format!("/libpath:{}", sdk.display()));
+    cmd.arg("kernel32.lib");
+    cmd.arg("bcrypt.lib");
+    for lib in support_libs {
+        cmd.arg(lib.display().to_string());
+    }
+    for symbol in exports {
+        cmd.arg(format!("/export:{symbol}"));
+    }
+
+    let output = if windows_link_needs_response(&cmd) {
+        let body = coff_response_arguments(&cmd)
+            .map_err(|e| MnError::Infra(format!("encode link response file: {e}")))?;
+        let indirect = workdir.join(format!(".tmp-mn8-mod-{tag}.rsp"));
+        std::fs::write(&indirect, body)
+            .map_err(|e| MnError::Infra(format!("write link response file: {e}")))?;
+        owned.push(indirect.clone());
+        let mut indirect_cmd = Command::new(&lld);
+        indirect_cmd
+            .args(["-flavor", "link"])
+            .arg(format!("@{}", indirect.display()));
+        indirect_cmd
+            .output()
+            .map_err(|e| MnError::Infra(format!("run rust-lld: {e}")))
+    } else {
+        cmd.output()
+            .map_err(|e| MnError::Infra(format!("run rust-lld: {e}")))
+    };
+    let output = output?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        for p in owned.drain(..) {
+            let _ = reclaim(&p);
+        }
+        return Err(MnError::Infra(format!(
+            "module link failed ({}): {}",
+            output.status,
+            stderr.trim()
+        )));
+    }
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| MnError::Infra(format!("create {}: {e}", parent.display())))?;
+    }
+    // Publish atomically: the module either exists complete or not at all.
+    std::fs::rename(&tmp_dll, out_path)
+        .map_err(|e| MnError::Infra(format!("publish {}: {e}", out_path.display())))?;
+    if let Some(pos) = owned.iter().position(|p| p == &tmp_dll) {
+        owned.remove(pos);
+    }
+    for p in owned.drain(..) {
+        let _ = reclaim(&p);
+    }
+    Ok(out_path.to_path_buf())
+}
+
 /// Contained run of an already-published PE (PLAN-871 T-04): single
 /// deadline, kill-on-close job, capped raw capture — the ONLY way this
 /// crate executes a product binary. A crash/timeout is INFRA, never a

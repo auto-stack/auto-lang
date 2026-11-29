@@ -597,6 +597,43 @@ pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError>
     emit_wrapper_coff_impl(&symbol, None, Some(module)).map(|(bytes, _)| bytes)
 }
 
+/// PLAN-1097 T-02: the scalar global cells of a program as a STANDALONE
+/// data object — the same definitions the program wrapper carries, without
+/// `ac_start`, without the entry call and without `ExitProcess`. It is what
+/// a loadable module links its unit objects against (each unit imports
+/// `acg.<owner-axis>.<ordinal>`), and it is why the cells stay addressable
+/// from the host: the symbols are `Linkage::Export`, so a PE export table
+/// can hand their addresses across the module boundary.
+pub fn emit_program_data_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
+    admit_program_startup(module)?;
+    let isa = make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn8-mod-data", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    for (index, global) in module.globals.iter().enumerate() {
+        let symbol = symbols::global_symbol(&module.owner, index as u32);
+        let id = om
+            .declare_data(&symbol, Linkage::Export, true, false)
+            .map_err(|error| MnError::Backend(format!("declare {symbol}: {error}")))?;
+        let size = scalar_global_carrier(module.types.get(global.ty as usize))
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "global-carrier",
+                    format!("{} lacks a scalar global carrier", global.name),
+                )
+            })?
+            .bytes() as usize;
+        let mut storage = cranelift_module::DataDescription::new();
+        storage.define_zeroinit(size);
+        storage.set_align(size as u64);
+        om.define_data(id, &storage)
+            .map_err(|error| MnError::Backend(format!("define {symbol}: {error}")))?;
+    }
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit module data: {e}")))
+}
+
 /// PLAN-947: lower and emit one host-console unit. Console admission is a
 /// dedicated door — the ordinary single-function lanes keep rejecting the
 /// host-console profile (the PLAN-863 compat contract is unchanged); this

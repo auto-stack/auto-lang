@@ -9,6 +9,8 @@
 //! worker, m2-build, abi, comptime and av. The private typed profile ABI is
 //! NOT the public AutoABI of PLAN-797.
 
+pub mod acmod;
+pub mod acmod_load;
 pub mod backend;
 pub mod cache;
 pub mod closures_frontend;

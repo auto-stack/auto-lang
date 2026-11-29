@@ -122,3 +122,15 @@ CLIF/COFF→PE链，专用worker为`mn-collections-worker`；旧五域/default r
 报告绑定worker实际SHA、runtime build/content和linker/SDK/kernel32，集合族stale独立重算；
 身份查询不是语言执行结论。runtime/config在候选commit前重查，失败保旧source/env/root/
 manifest/PE/receipt；漏free反控只能ephemeral。891的typed/wide入口仍是后继规划。
+
+## PLAN-1097：可加载模块通道
+
+`ac-native build-module <file.at> [--output <dir>]` 与 PE exe 通道并列：AutoUI/`node` 组件源经
+**同一共享前门**（`compile_component_event_program`，非新语法前门）一次 lowering 后，走
+`Program` 车道（`emit_program_unit_coff` + 标量全局）发射，由 `link_driver::link_dll`
+（`/DLL /NOENTRY /NOIMPLIB` + 显式 `/EXPORT`，无 `ac_start`、无 `/entry`）链为
+`<stem>.acmod.dll`，附 `<stem>.acmod.json` 回执。命令在报告成功前先按回执校验已发布模块
+（`acmod_load::verify`），装载器会拒的模块不作为产品交出。exe 通道、五 source profile 与
+`arm_of_domain` 判定均不变；带全局的单元在非 `Program` 车道保持原 `mn.surface` 拒绝。
+模块合同（导出表、回执、`state.mode`、拒绝面）见
+[组件可加载模块](component-loadable-module.md)。
