@@ -280,3 +280,97 @@ fn p1153_a_nested_row_list_hands_off_to_a_list_parameter() {
         .unwrap();
     assert_eq!(format!("{view:?}"), r#"[Text("w=2")]"#);
 }
+
+const SHELF_APP: &str = r#"
+use shelf: Books
+
+widget App {
+    msg { Add(str), Report }
+    model { var shown str = "" }
+    on {
+        .Add(name str) -> {
+            store.Add(.name)
+            store.Add(.name)
+        }
+        .Report -> {
+            .shown = f"n=${.store.rows.len()}"
+        }
+    }
+    view { text .shown {} }
+}
+"#;
+
+const SHELF_STORE: &str = r#"
+store Books {
+    model {
+        var rows List = []
+    }
+    msg { Add(str) }
+    on {
+        .Add(name str) -> {
+            .rows.push({ id: 1, title: .name })
+        }
+    }
+}
+"#;
+
+/// 共享 store 的 `List` 字段里是对象行：跨会话同步 store 状态要能带上这些行
+/// （018 的书架）。此前同步时以「值与受检布局不符」挡住整个窗口。
+#[test]
+fn p1153_a_shared_store_carries_its_object_rows_across_sessions() {
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: SHELF_APP.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "shelf".into(),
+                source: SHELF_STORE.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let owner = ace_av::age_package::live_session::WidgetStoreOwner::default();
+    let open = |generation| {
+        let session = program.link_routed(generation, 0, &owner, "i0").unwrap();
+        session.start_routed(&limits, || session.view(&limits)).unwrap();
+        session
+    };
+    let first = open(1);
+    first
+        .routed_transaction(&limits, || {
+            first.dispatch(
+                "Add",
+                &[ComponentFieldValue::Str("c".into())],
+                &limits
+            )?;
+            first.dispatch("Report", &[], &limits)
+        })
+        .unwrap();
+    assert_eq!(
+        format!("{:?}", first.view(&limits).unwrap()),
+        r#"[Text("n=2")]"#
+    );
+    let second = open(2);
+    second
+        .routed_transaction(&limits, || second.dispatch("Report", &[], &limits))
+        .unwrap();
+    assert_eq!(
+        format!("{:?}", second.view(&limits).unwrap()),
+        r#"[Text("n=2")]"#
+    );
+    owner.close();
+}
