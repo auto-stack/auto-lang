@@ -195,8 +195,8 @@ fn acmod_counter_module_receipt_matches_pe_exports() {
     );
     assert_eq!(
         summary.exports.len(),
-        7,
-        "init + seed + 3 handlers + text leaf + 1 cell"
+        8,
+        "init + seed + 3 handlers + text leaf + its thunk + 1 cell"
     );
     assert_eq!(receipt.entry_symbols.len(), 6);
     assert_eq!(receipt.cell_symbols.len(), 1);
@@ -484,7 +484,7 @@ fn acmod_pe_reader_treats_the_image_as_untrusted() {
     let scratch = Scratch::new("pe-reader");
     let product = build(COUNTER, &scratch);
     let good = std::fs::read(&product.module_path).unwrap();
-    assert_eq!(acmod_load::inspect_bytes(&good).unwrap().exports.len(), 7);
+    assert_eq!(acmod_load::inspect_bytes(&good).unwrap().exports.len(), 8);
     let rejected = |label: &str, bytes: &[u8]| match acmod_load::inspect_bytes(bytes) {
         Ok(summary) => panic!("{label} was accepted: {} exports", summary.exports.len()),
         Err(err) => code_of(&err, "acmod.module.mismatch"),
@@ -545,7 +545,7 @@ fn acmod_pe_reader_treats_the_image_as_untrusted() {
                 Err(err) => {
                     code_of(&err, "acmod.module.mismatch");
                 }
-                Ok(summary) => assert_eq!(summary.exports.len(), 7, "prefix of {cut} bytes"),
+                Ok(summary) => assert_eq!(summary.exports.len(), 8, "prefix of {cut} bytes"),
             }
         }
     }
@@ -559,7 +559,7 @@ fn acmod_pe_reader_treats_the_image_as_untrusted() {
             Err(err) => {
                 code_of(&err, "acmod.module.mismatch");
             }
-            Ok(summary) => assert_eq!(summary.exports.len(), 7, "bit {at}"),
+            Ok(summary) => assert_eq!(summary.exports.len(), 8, "bit {at}"),
         }
     }
 }
@@ -887,4 +887,54 @@ fn ac_native_build_module_publishes_a_loadable_module() {
         "`--node-alias reject` keeps the canonical-`node` reading"
     );
     assert!(!out.join("strict.acmod.dll").exists());
+}
+
+/// A text leaf returns a `Str` — two machine return values no host can call.
+/// The build gives it a thunk `(out: i64, cap: i32) -> i32` that copies the
+/// leaf's bytes into a host buffer: the length when it fits, `-length` when
+/// it does not.
+#[test]
+fn acmod_text_thunk_copies_the_leaf_text_into_a_host_buffer() {
+    let scratch = Scratch::new("text-thunk");
+    let product = build(COUNTER, &scratch);
+    let receipt = receipt(&product);
+    let json: serde_json::Value = serde_json::from_str(&product.receipt_json).unwrap();
+    let thunk = json["entries"][5]["thunk"].as_str().unwrap();
+    assert_eq!(json["entries"][5]["kind"], "text");
+    assert_eq!(thunk, "acmod.text.5.v1");
+    assert!(
+        receipt.symbols().contains(thunk),
+        "the thunk is a receipt-named export"
+    );
+    // Only a text leaf carries a thunk.
+    for entry in json["entries"].as_array().unwrap().iter().take(5) {
+        assert!(entry["thunk"].is_null(), "{entry}");
+    }
+
+    let instance = Instance::open(&product.module_path, &receipt);
+    let copy = |capacity: usize| -> (i32, Vec<u8>) {
+        let mut buffer = vec![0xCCu8; capacity.max(1)];
+        let symbol = instance._module.symbol(thunk).unwrap();
+        // Safety: the thunk is a machine function with the frame the receipt
+        // names for it, borrowed for `symbol`'s lifetime; the buffer is
+        // writable for `capacity` bytes.
+        let len = unsafe {
+            let thunk: extern "C" fn(i64, i32) -> i32 = std::mem::transmute(symbol.address());
+            thunk(buffer.as_mut_ptr() as i64, capacity as i32)
+        };
+        buffer.truncate(len.max(0) as usize);
+        (len, buffer)
+    };
+    assert_eq!(copy(7), (7, b"Counter".to_vec()), "an exact-size buffer");
+    assert_eq!(
+        copy(64),
+        (7, b"Counter".to_vec()),
+        "a larger buffer, length returned"
+    );
+    assert_eq!(copy(6).0, -7, "a short buffer reports the length it needs");
+    assert_eq!(copy(0).0, -7, "no room reports the length it needs");
+
+    // A text leaf without a frame a thunk can call is refused at the build.
+    let exports = acmod_load::inspect(&product.module_path).unwrap().exports;
+    assert!(exports.iter().any(|name| name == thunk));
 }

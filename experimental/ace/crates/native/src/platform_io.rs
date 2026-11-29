@@ -1866,13 +1866,8 @@ pub(crate) fn emit_alloc_slot_body(
     fb.switch_to_block(grow_chk);
     let full = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, num, cap);
     let next_num = fb.ins().iadd(num, one32);
-    fb.ins().brif(
-        full,
-        err_blk,
-        &[],
-        use_slot,
-        &[num.into(), next_num.into()],
-    );
+    fb.ins()
+        .brif(full, err_blk, &[], use_slot, &[num.into(), next_num.into()]);
     fb.seal_block(err_blk);
     fb.seal_block(use_slot);
 
