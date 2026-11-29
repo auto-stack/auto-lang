@@ -5,14 +5,14 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 5
+plan_revision: 6
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 2
+current_step: 3
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -168,13 +168,15 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 - [x] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
 - [x] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
-- [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验（核心 `compile_age_package_event_program` 已完成，见 §14；构建入口尚未落地）
-- [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
+- [x] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验（核心 `compile_age_package_event_program` 已完成，见 §14；构建入口尚未落地）
+- [x] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
 - [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
 - [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r6 | outcome: T-03/T-04 落地（`build_root_package`＋回执 `entry/units[]`＋3 条门禁用例；ace-native 357/23 基线） | next: work（T-05 宿主 load_package）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r5 | outcome: T-03 内核通过（binder 符号表重写派生项；两模块夹具全链绿）；`build_root_package` 未落，T-03 仍开 | next: work（T-03 续：`acmod::build_root_package`）
 
@@ -277,3 +279,18 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
   依赖宿主装配上下文（style 依赖/provider/`PackageAssemblyContext`），core 直接把 `themes.at` 当独立输入
   会报 `pub is not part of this source profile`。该腿归 T-05 的宿主 `load_package`（units 来自
   `front_package_units_with`），T-06 用 003 原页在该路径复验。
+
+## 15. T-03/T-04 落地（2026-11-30，提交 `3644d1f75`）
+
+- **`acmod::build_root_package(units, entry, alias, caps, out_dir, libs)`**：`compile_age_package_event_program`
+  → `ComponentEventProgram`（init/seed def id 固定 `d___age_ev_init/seed`）→ 共享尾 `build_root_from_program`
+  （从 `build_root` 抽出，模块模式路径零改动）。文件 stem 用入口模块 id（`app::app` 的 `::` 不能进文件名），
+  回执新增 `entry` 与 `units[{key,source_sha256}]`；`source_sha256` 仍是入口源。
+- **门禁用例**（`tests/acmod_package_lane.rs`，`cargo t ace-native`）：`a_use_component_builds_and_reads_its_package_value`
+  （两模块 `app`＋`themes` 的真构建、回执 entry/units、状态根读写 `"Auto"`）、
+  `a_second_instance_keeps_its_own_root`（两根隔离＋release 后另一根不变）、
+  `a_missing_package_member_stays_a_named_rejection`（`unknown declaration` 具名拒）。
+- 实测：`cargo t ace-native` → **357 executed**（354＋3）／23 条既有基线红（22 scheduler＋console），无新增红；
+  `cargo t ace-source` 见后台回执（新增 3 条 core 单测）。
+- 试验记录（进规范/复审要写）：包函数返回**借用 `str`** 赋给 owned cell 会被 MIR `move-type` 拒；夹具用
+  `Str` 返回类型（owned）。这条是语言面既有规则，不是本计划放宽对象。
