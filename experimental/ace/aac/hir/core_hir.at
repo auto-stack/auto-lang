@@ -1827,7 +1827,7 @@ fn append_global_write(count int, source int, global int, owner int, value int, 
 // be lowered expressions; anything else is left to the caller's refusal.
 fn lower_array_initializer(pg List<int>, ast List<List<int>>, links List<List<int>>, expression_ids List<List<int>>, facts List<List<int>>, records List<List<int>>, stmt int, body int, owner int, local int, lane int, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, statements List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
     let declaration_form = kind(pg, ast, stmt)
-    if (declaration_form != "let-stmt" && declaration_form != "var-stmt" && declaration_form != "var-item" && declaration_form != "auto-var-item" && declaration_form != "age-let-item") { return -1 }
+    if (declaration_form != "let-stmt" && declaration_form != "var-stmt" && declaration_form != "assign-stmt" && declaration_form != "var-item" && declaration_form != "auto-var-item" && declaration_form != "age-let-item") { return -1 }
     let value = child_with_role(pg, ast, links, stmt, "value")
     if (value < 0) { return -1 }
     var node = value
@@ -1920,10 +1920,6 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     var combine = 0
     var f0_node = -1
     var f1_node = -1
-    // Only an indexed write reaches a module cell: a whole-cell store is the
-    // setter call of the initializer, and a field path or a compound scalar
-    // store would write the cell itself.
-    if (cell_target && form != "index-assign-stmt") { return hir_unsupported() }
     if (form == "index-assign-stmt") {
         index = child_with_role(pg, ast, links, stmt, "index")
     } else {
@@ -1996,6 +1992,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (index_value < 0) { return hir_unsupported() }
     }
     if (index < 0 && f0_node < 0 && combine == 0) { return hir_unsupported() }
+    // Only an indexed write reaches a module cell: a field path or a compound
+    // scalar store would write the cell itself.
+    if (cell_target && index < 0) { return hir_unsupported() }
     if (!take_step(fuel, deadline)) { return bind_budget() }
     // The place is read once. The name of these statement forms is not
     // marked as a write by the expression pass, so its registered read is
@@ -2050,10 +2049,16 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
     }
     // A compound indexed write reads the element as well: that side always
     // takes a fresh read of the list.
-    // A compound indexed write reads the cell a second time, which only a
-    // local slot can do.
-    if (cell_target && combine != 0) { return hir_unsupported() }
-    if (index >= 0 && combine != 0) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target) }
+    // A compound indexed write reads the element as well: that side takes a
+    // fresh read of the list; a module cell reuses its one access.
+    if (index >= 0 && combine != 0 && !cell_target) { append_expression(exprs, expr_pos, read_row, owner, read_op(), lane, target) }
+    // A module cell has no local slot for the second read of a compound
+    // write: its access is repeated as a call of the same getter, on a row
+    // above every other row of this statement (the argument stream follows
+    // the expression order, and a row is claimed once).
+    var again = read
+    if (!cell_target) { again = read_row }
+    if (cell_target && combine != 0) { again = read_row + 8 }
     var written = value
     if (index >= 0) {
         // The list operand of both the read and the write.
@@ -2065,9 +2070,9 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (combine != 0) {
             // The read side takes its own read of the list: the claimed one
             // belongs to the write, and a row is claimed once.
-            append_expression(exprs, expr_pos, get_row, owner, list_get_op(), list_element(records, lane), read_row)
+            append_expression(exprs, expr_pos, get_row, owner, list_get_op(), list_element(records, lane), again)
             paged_push(args, get_row)
-            paged_push(args, read_row)
+            paged_push(args, again)
             paged_push(args, 0)
             paged_push(args, get_row)
             paged_push(args, index_value)
@@ -2086,6 +2091,10 @@ fn lower_place_write(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         paged_push(args, set_row)
         paged_push(args, written)
         paged_push(args, 2)
+        if (cell_target && combine != 0) {
+            // A getter takes no argument: nothing joins the argument stream.
+            append_expression(exprs, expr_pos, again, owner, call_op(), lane, paged_get(exprs, paged_get(expr_pos, read) + 4))
+        }
         append_statement(statements, body, eval_statement(), -1, set_row, -1)
         return 0
     }
@@ -2171,8 +2180,27 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 return stmt
             }
             let value = child_with_role(pg, ast, links, stmt, "value")
-            if (value < 0 || paged_get(expression_ids, value) < 0) { return failed(errors, stmt, hir_unsupported()) }
-            var evaluated = paged_get(expression_ids, value)
+            var evaluated = -1
+            if (op == assign_op() && value >= 0 && decl_category(declarations, local) == global_var_decl()) {
+                // A list literal stored into a module list cell is built in a
+                // private local of this body first (the cell takes a value).
+                let cell_lane = paged_get(facts, local)
+                let holder = row_count(ast) * 13 + stmt
+                let built = lower_array_initializer(pg, ast, links, expression_ids, facts, records, stmt, body, owner, holder, cell_lane, exprs, expr_pos, args, statements, errors, fuel, deadline)
+                if (built < -1) { return failed(errors, stmt, built) }
+                if (built == 0) {
+                    paged_push(locals, owner)
+                    paged_push(locals, holder)
+                    paged_push(locals, cell_lane)
+                    paged_push(locals, immutable_slot())
+                    append_expression(exprs, expr_pos, holder + 1, owner, read_op(), cell_lane, holder)
+                    evaluated = holder + 1
+                }
+            }
+            if (evaluated < 0) {
+                if (value < 0 || paged_get(expression_ids, value) < 0) { return failed(errors, stmt, hir_unsupported()) }
+                evaluated = paged_get(expression_ids, value)
+            }
             // Read the target's lane while `local` still names its declaration.
             let wanted = paged_get(facts, local)
             if (op == assign_op() && decl_category(declarations, local) == global_var_decl()) {
