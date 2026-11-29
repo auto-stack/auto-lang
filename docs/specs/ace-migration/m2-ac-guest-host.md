@@ -11,7 +11,8 @@
 |---|---|
 | 选择 | `AUTO_UI_ENGINE=ac`（进程环境）经 `NodeDesktopBridge::load*`；或直接 `NodeDesktopBridge::load_ac(src, path, instances, module_dir)` |
 | AV 臂 | 不改：`AUTO_UI_ENGINE` 为其它值时行为与此前逐字节相同 |
-| 不降级 | 模块缺失、回执被拒、入口帧不符、文本叶数与投影不符、模块带 `Tick` handler、视图的文本叶由循环体展开——都是具名装载失败（`ace.desktop.ac-module: …`），**绝不**静默退回 AV 臂 |
+| 不降级 | 模块缺失、回执被拒、**模块不是所交源的构建**、入口帧不符、文本叶数与投影不符、模块带 `Tick` handler、视图的文本叶由循环体展开——都是具名装载失败（`ace.desktop.ac-module: …`），**绝不**静默退回 AV 臂 |
+| 源绑定 | 乘载时核对回执 `source_sha256` == 所交源的 SHA-256（`SourceBinding::Require`）。仅 `load_ac_unbound_module`（测试专用）解除 |
 | 不做 | 窗口/会话/代际逻辑（全在 `ace_node_desktop`）；guest→host 的 ui980 导入侧 FFI（模块只导入 kernel32/bcrypt）；带载荷的 handler；`str`/record 状态 cell |
 
 ## 2. 装载
@@ -24,8 +25,9 @@
    - 帧检查在映射之前：`init` 与每个 handler 必须是 `() -> i32`；状态 cell 只收
      `int`/`i32`/`bool`（宽 4）与 `f64`（宽 8）；文本叶必须带 thunk；
    - 每实例一份模块副本 `<stem>.i<n>.<pid>-<seq>.acmod.dll`（同路径只映射一份模块，
-     所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名——清扫只匹配
-     终名，所以不会删掉别的进程已写未映射的副本；
+     所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名。清扫按完整
+     终名匹配其它进程的成品副本；暂存副本只有超过一分钟才视为遗留（写入到映射只有毫秒级），
+     所以不会删掉别的进程已写未映射的副本；
    - 清扫同源、属于**其它进程**的副本（仍被活进程映射的删不掉，原样保留）；
    - `run_init`：每实例调用一次 `init`。
 3. 模块来源：显式 `module_dir` → `AUTO_UI_ACMOD_DIR` → 由源现构建（需
@@ -70,7 +72,7 @@ handler 的 `i32` 返回值目前被宿主忽略（见 §7）。装载器不按 
 ## 6. 回归绑定
 
 auto-ui `crates/auto-ui-runtime/tests/ace_node_desktop_ac.rs`（`--features ace-bridge`；需准备的
-ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；6 例合计 1.8s）：
+ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；8 例合计 1.2s）：
 
 | 用例 | 判据 |
 |---|---|
@@ -79,13 +81,16 @@ ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；
 | `ac_node_desktop_close_reopen_late_events` | 关闭后事件不动机器状态；重开新世代、状态延续、显示重提交；迟到事件只计 `late_dropped` |
 | `ac_node_desktop_refuses_a_module_its_receipt_does_not_describe` | 指纹不符与缺失的产物对都是具名拒装 |
 | `ac_node_desktop_two_engines_never_share_state` | 同源两个引擎各有映射副本 |
-| `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine` | 模块由初值 7 的源构建、桥装载初值 0 的源：读回必须是 7（AV 会给 0）——区分"机器值"与"AV 值"的判别性 oracle |
+| `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine` | 模块由初值 7 的源构建、桥装载初值 0 的源：读回必须是 7（AV 会给 0）——区分"机器值"与"AV 值"的判别性 oracle（经测试专用入口解除源绑定） |
+| `ac_node_desktop_binds_the_module_to_the_source` | 同一产物对配改过的源：具名拒装 |
+| `ac_node_desktop_sweep_leaves_fresh_staging_copies_alone` | 清扫删其它进程的成品副本与陈旧暂存副本，不动新鲜暂存副本 |
 
 真窗（V-AC-DESKTOP，2026-11-29 实测）：
 `ace_node_desktop_window.exe --source …/ace-node-counter/src/front/app.at --instances 2 --script
 "3:click:0:2,5:click:0:2,7:click:1:2" --min-frames 4`，环境 `AUTO_UI_ENGINE=ac`、
 `AUTO_UI_ACMOD_DIR=<产物对目录>` → 退出 0；`engine=ac`、`machine_dispatches=3`、
-`frames_rendered=8`、状态 `[[count 2],[count 1]]`、`applies=7`、`errors=[]`。
+`frames_rendered` 8–9、状态 `[[count 2],[count 1]]`、`applies=7`、`errors=[]`；窗口进程的运行时
+轨迹 `LIT id`／`FREE id` 各 10 次（文本读取无泄漏）。
 AV 控制面（`p980_node_desktop_*` 五例）在加入第三臂后保持绿。
 
 ## 7. 未交与后续
