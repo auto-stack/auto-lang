@@ -1,5 +1,4 @@
-//! PLAN-1156（029 整页受检装载）：包面上依次挡住原 `029-photo-gallery` 的四道源码/
-//! 验证门，各带一例正控与具名反控。
+//! PLAN-1156（029 整页受检装载）：包面上依次挡住原 `029-photo-gallery` 的三道源码门，各带一例正控与具名反控。
 //!
 //! 1. 顶层普通 `fn` 体内的 `try { … } catch { … }`（029 的
 //!    `photo_gallery_saved_favorites`）——`age-package` 裁剪此前不含 `try-stmt`，
@@ -9,9 +8,9 @@
 //!    （auto-ui `rewrite_package_list_params`），不是语言面。
 //! 3. 包控件属性的条件值（`records: if .win_view { .store.records } else { .gal_records }`）
 //!    ——此前只收普通表达式，报 `source.age.widget-prop-value`。
-//! 4. 布尔模型字段直接传给控件的 `disabled`（`disabled: .locked`，D-1135-14）——
-//!    只读槽的按值标量读此前一律包成 `OwnedClone`，verify 以
-//!    `owned clone requires the same owned source and result type` 拒绝。
+//!
+//! D-1135-14（布尔字段直接传 `disabled`）的根因修复与回归例由 PLAN-1154 合入
+//!（`plan1154_bool_attr_scalar_read.rs`），本文件不再重复。
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{compile_age_package_widget_runtime, AgePackageCompilation};
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
@@ -122,23 +121,7 @@ fn p1156_conditional_widget_property_compiles() {
     );
 }
 
-/// ④ 布尔模型字段直接传给 `disabled`：通过，且不再是 `owned clone` 拒绝。
-#[test]
-fn p1156_bool_field_feeds_a_disabled_control_directly() {
-    let child = r#"widget Child (locked: bool = false) {
-    model { var draft str = "" }
-    view {
-        input {
-            value: .draft
-            disabled: .locked
-        }
-    }
-}
-"#;
-    compile(child).expect("a bool field is a by-value read, not an owned clone");
-}
-
-/// ⑤ A conditional property whose arm is itself conditional (029's `itemCount`:
+/// ④ A conditional property whose arm is itself conditional (029's `itemCount`:
 /// `if .win_view { if .store.page_len > 0 { … } else { -1 } } else { -1 }`):
 /// every arm is a return of its own; the expression form of `if` is not lowered.
 #[test]
