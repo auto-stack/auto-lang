@@ -261,6 +261,7 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("instances_core.at".into(), include_str!("../../../aac/semantics/instances/instances_core.at").into()),
         ("instances_solve.at".into(), include_str!("../../../aac/semantics/instances/instances_solve.at").into()),
         ("instances_expand.at".into(), include_str!("../../../aac/semantics/instances/instances_expand.at").into()),
+        ("instances_types.at".into(), include_str!("../../../aac/semantics/instances/instances_types.at").into()),
         ("meta.at".into(), include_str!("../../../aac/semantics/meta/meta.at").into()),
         ("resources.at".into(), include_str!("../../../aac/semantics/resources/resources.at").into()),
         ("core_atom_bound.at".into(), include_str!("../../../aac/hir/core_atom_bound.at").into()),

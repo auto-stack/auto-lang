@@ -37,6 +37,7 @@ use app.instances_solve.demand_value
 use app.instances_solve.discover_demands
 use app.instances_solve.instance_index
 use app.instances_solve.key_hex
+use app.instances_types.run_type_pass
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -281,14 +282,18 @@ fn demand_values_into(demands List<List<int>>, at int, out List<List<int>>) int 
     return 0
 }
 
-pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
+pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, package Str, targets List<List<int>>, constant_uses List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, module_total int, fuel List<int>, deadline i64) int {
     var tpls = paged_new()
     var decl_order = paged_new()
     var decl_names = paged_new()
     let collected = collect_templates(pg, ast, links, src, modules, tpls, decl_order, decl_names, fuel, deadline)
     if (collected != 0) { return collected }
     let count = tpl_count(tpls)
-    if (count == 0) { return 0 }
+    if (count == 0) {
+        // Type templates (`type Box<T> { .. }`) are monomorphized by the same
+        // rewrite, with no function instance to materialize.
+        return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
+    }
     var hex_bytes = paged_new()
     var z = 0
     for (z < count * 192) {
@@ -428,5 +433,5 @@ pub fn run_instance_pass(pg List<int>, ast List<List<int>>, links List<List<int>
         d = d + demand_stride_of(demands, d)
         di = di + 1
     }
-    return 0
+    return run_type_pass(pg, ast, links, src, tpls, tpl_stride(), module_total, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
 }

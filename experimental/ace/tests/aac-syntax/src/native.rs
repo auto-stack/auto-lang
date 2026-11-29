@@ -136,6 +136,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/instances/instances_expand.at").into(),
         ),
         (
+            "instances_types.at".into(),
+            include_str!("../../../aac/semantics/instances/instances_types.at").into(),
+        ),
+        (
             "meta.at".into(),
             include_str!("../../../aac/semantics/meta/meta.at").into(),
         ),

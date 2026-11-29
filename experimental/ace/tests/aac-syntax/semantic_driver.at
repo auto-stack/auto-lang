@@ -576,7 +576,7 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     var inst_meta = paged_new()
     var mod_insts = paged_new()
     var lines = List<Str>.new()
-    let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, fuel, deadline)
+    let status = run_instance_pass(pg, ast, links, src, names, package, targets, constant_uses, edits, arena, inst_texts, inst_meta, mod_insts, lines, paged_len(roots), fuel, deadline)
     if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
     if (lines.len() == 0) {
         var i = 0
