@@ -76,6 +76,10 @@ fn prev_decl(declarations List<List<int>>, row int) int { return paged_get(decla
 fn category(node_kind Str) int {
     if (node_kind == "fn-tail" || node_kind == "fn-require-p") { return function_decl() }
     if (node_kind == "param") { return parameter_decl() }
+    // PLAN-1142 T-06: a lambda parameter declares like a parameter; its
+    // scope is the lambda's own body (decl_scope below). The lambda itself
+    // is typed by the checker, not declared here.
+    if (node_kind == "lambda-param") { return parameter_decl() }
     if (node_kind == "let-stmt") { return local_let_decl() }
     if (node_kind == "var-stmt") { return local_var_decl() }
     if (node_kind == "const-item" || node_kind == "age-let-item") { return constant_decl() }
@@ -123,6 +127,13 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         var params = params_or_tail
         let parent_kind = kind(pg, ast, params)
         if (parent_kind == "param-tail" || parent_kind == "type-param-tail") { params = parent(ast, params) }
+        if (parent_kind == "lambda-params" || kind(pg, ast, params) == "lambda-params") {
+            // PLAN-1142 T-06: a lambda parameter scopes to the lambda's own
+            // body block (or expression wrapper).
+            let lambda = parent(ast, params)
+            let body = child_with_role(pg, ast, links, lambda, "body")
+            return body
+        }
         let function = parent(ast, params)
         return child_with_role(pg, ast, links, function, "body")
     }
@@ -149,7 +160,8 @@ fn build_declarations(pg List<int>, ast List<List<int>>, links List<List<int>>, 
             var scope = paged_get(scopes, outer)
             let type_scope = outer_tag == "type-item" || outer_tag == "enum-item" || outer_tag == "enum-arm"
             let match_scope = outer_tag == "match-arm" || outer_tag == "agg-match-arm"
-            if (outer_tag == "program" || outer_tag == "block" || type_scope || match_scope) { scope = outer }
+            // PLAN-1142 T-06: a lambda body scopes its parameters.
+            if (outer_tag == "program" || outer_tag == "block" || outer_tag == "lambda-body" || type_scope || match_scope) { scope = outer }
             paged_set(scopes, row, scope)
         }
         let tag_name = kind(pg, ast, row)

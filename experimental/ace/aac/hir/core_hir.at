@@ -1400,6 +1400,13 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, target)
                 }
             }
+            // PLAN-1142 T-06: a lambda literal creates its closure (the
+            // callee function is the lambda row itself; the checker gave the
+            // row its fn lane and the shape table its signature).
+            if (node_kind == "lambda-expr") {
+                if (t == 0 || closure_shape_at(records, t) < 0) { return failed(errors, row, hir_unsupported()) }
+                add_expression(exprs, expr_pos, expressions, row, owner, create_closure_op(), t, row)
+            }
             let constructor = node_kind == "ctor-expr" || (node_kind == "call" && record_constructor(pg, ast, links, declarations, uses, facts, types, row) >= 0)
             if (constructor) {
                 let status = lower_record_arguments(count, facts, records, mappings, expressions, exprs, expr_pos, args, row, owner, t, fuel, deadline, errors)
@@ -3797,6 +3804,13 @@ fn tail_if_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts 
     return paged_get(facts, value)
 }
 
+// A closure's return lane: the function type's first element.
+fn def_lane_of(records List<List<int>>, fn_lane int) int {
+    let shape = closure_shape_at(records, fn_lane)
+    if (shape < 0) { return 0 }
+    return paged_get(records, shape + 4)
+}
+
 fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, facts List<List<int>>, types List<List<int>>, records List<List<int>>, layouts List<List<int>>, defs List<List<int>>, locals List<List<int>>, exprs List<List<int>>, expr_pos List<List<int>>, args List<List<int>>, blocks List<List<int>>, statements List<List<int>>, exact List<List<int>>, texts List<List<int>>, fuel List<int>, deadline i64, errors List<int>, script int, script_value int) int {
 
     var expressions = paged_new()
@@ -3810,8 +3824,49 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
     for (row < row_count(ast)) {
         if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
         let category = decl_category(declarations, row)
-        if (category == function_decl() || category == method_decl()) {
-            let is_entry_main = category == function_decl() && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
+        let is_lambda = kind(pg, ast, row) == "lambda-expr"
+        if (is_lambda) {
+            // PLAN-1142 T-06: a lambda literal is a function of its own
+            // (the closure's callee); its params are its locals.
+            let body = child_with_role(pg, ast, links, row, "body")
+            if (body < 0) { return failed(errors, row, hir_unsupported()) }
+            var body_block = body
+            if (kind(pg, ast, body_block) == "lambda-body") { body_block = first_child(links, body_block) }
+            if (body_block < 0 || kind(pg, ast, body_block) != "block") { return failed(errors, row, hir_unsupported()) }
+            let fn_lane = paged_get(facts, row)
+            if (fn_lane == 0) { return failed(errors, row, hir_unsupported()) }
+            let result = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, body_block, row, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+            if (result != 0) { return result }
+            paged_push(defs, row)
+            paged_push(defs, def_lane_of(records, fn_lane))
+            paged_push(defs, row)
+            paged_push(defs, body_block)
+            let params = child_with_role(pg, ast, links, row, "params")
+            if (params >= 0) {
+                var child = first_child(links, params)
+                var slot = 0
+                for (child >= 0) {
+                    if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                    let param_kind = kind(pg, ast, child)
+                    var one = child
+                    if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                    if (one >= 0) {
+                        let ty = paged_get(facts, one)
+                        if (!core_value_type(records, ty)) { return failed(errors, one, hir_unsupported()) }
+                        paged_push(locals, row)
+                        paged_push(locals, one)
+                        paged_push(locals, ty)
+                        paged_push(locals, slot)
+                        slot = slot + 1
+                    }
+                    child = next_sibling(links, child)
+                }
+            }
+        }
+        if (!is_lambda) {
+            let category = decl_category(declarations, row)
+            if (category == function_decl() || category == method_decl()) {
+                let is_entry_main = category == function_decl() && source_id(ast, row) == 0 && spelling(src, ast, decl_name(declarations, row)) == "main"
             if (script_active && is_entry_main) {
                 return failed(errors, script, hir_unsupported())
             }
@@ -3880,6 +3935,7 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                 let type_member = category == type_decl() || category == field_decl() || category == variant_decl()
                 if (category != 0 && category != parameter_decl() && category != prototype_decl() && !type_member && !global_category(category)) { return failed(errors, row, hir_unsupported()) }
             }
+        }
         }
         row = row + 1
     }

@@ -310,6 +310,37 @@ pub fn source_record_shapes(pg List<int>, ast List<List<int>>, links List<List<i
         }
         if (lane > 0 && type_kind(types, lane) == function_kind()) {
             let node = kind(pg, ast, definition)
+            // PLAN-1142 T-06: a lambda literal is the closure's definition
+            // row; its shape rides the same table as a fn-typed use site.
+            if (node == "lambda-expr" && closure_shape_at(records, lane) < 0) {
+                let position = paged_len(records)
+                paged_push(records, lane)
+                paged_push(records, 0)
+                paged_push(records, closure_marker())
+                paged_push(records, definition)
+                paged_push(records, type_first(types, lane))
+                var params = child_with_role(pg, ast, links, definition, "params")
+                var count = 1
+                if (params >= 0) {
+                    var child = first_child(links, params)
+                    for (child >= 0) {
+                        if (!take_step(fuel, deadline)) { return bind_budget() }
+                        let param_kind = kind(pg, ast, child)
+                        var one = child
+                        if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                        if (one >= 0) {
+                            let ann = child_with_role(pg, ast, links, one, "ty")
+                            var param_lane = 0
+                            if (ann >= 0) { param_lane = paged_get(facts, ann) }
+                            paged_push(records, one)
+                            paged_push(records, param_lane)
+                            count = count + 1
+                        }
+                        child = next_sibling(links, child)
+                    }
+                }
+                paged_set(records, position + 1, count)
+            }
             if ((node == "fn-type" || (node == "ident" && function_value_use(pg, ast, links, declarations, uses, definition) >= 0)) && closure_shape_at(records, lane) < 0) {
                 let position = paged_len(records)
                 paged_push(records, lane)

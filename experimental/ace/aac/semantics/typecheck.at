@@ -1303,6 +1303,58 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     if (node_kind == "postfix-expr" || node_kind == "condition-postfix" || node_kind == "postfix") {
         return postfix_type(pg, ast, links, src, declarations, uses, facts, types, row, fuel, deadline)
     }
+    if (node_kind == "lambda-expr") {
+        // PLAN-1142 T-06: a lambda with a single-expression body types as
+        // fn(param lanes) -> body lane; a block body has no typing yet.
+        let body = child_with_role(pg, ast, links, row, "body")
+        if (body < 0) { return 0 }
+        let body_kind = kind(pg, ast, body)
+        var body_lane = 0
+        if (body_kind == "expr") {
+            let inner = first_child(links, body)
+            if (inner < 0) { return 0 }
+            body_lane = paged_get(facts, inner)
+        } else {
+            // A block body: the lambda's lane is its return statement's
+            // value lane (the statement typing fills it during the sweep).
+            let blk = first_child(links, body)
+            var stmt_row = -1
+            if (blk >= 0) { stmt_row = first_child(links, blk) }
+            for (stmt_row >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                if (kind(pg, ast, stmt_row) == "return-stmt") {
+                    let value = child_with_role(pg, ast, links, stmt_row, "value")
+                    if (value >= 0) { body_lane = paged_get(facts, value) }
+                }
+                stmt_row = next_sibling(links, stmt_row)
+            }
+        }
+        if (body_lane == 0) { return 0 }
+        let params = child_with_role(pg, ast, links, row, "params")
+        var elements = paged_new()
+        if (params >= 0) {
+            var child = first_child(links, params)
+            for (child >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                let param_kind = kind(pg, ast, child)
+                var one = child
+                if (param_kind == "lambda-param-tail") { one = child_with_kind(pg, ast, links, child, "lambda-param") }
+                if (one >= 0) {
+                    let ann = child_with_role(pg, ast, links, one, "ty")
+                    if (ann < 0) { return 0 }
+                    let lane = paged_get(facts, ann)
+                    if (lane == 0) { return 0 }
+                    paged_push(elements, lane)
+                }
+                child = next_sibling(links, child)
+            }
+        }
+        let chain = intern_sequence(types, elements, fuel, deadline)
+        if (chain < 0) { return bind_budget() }
+        let callable = intern_type(types, function_kind(), body_lane, chain, fuel, deadline)
+        if (callable < 0) { return bind_budget() }
+        return callable
+    }
     if (node_kind == "if-value" || node_kind == "age-if-expr") {
         return conditional_value(pg, ast, links, facts, row, node_kind == "age-if-expr")
     }
