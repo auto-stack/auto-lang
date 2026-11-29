@@ -256,6 +256,7 @@ pub trait ShellHost {
   - 返修 2 的改动：`resolve.rs` 的 `uncarried_leaf` 取代只查函数的判断（叶子白名单：`int`、`bool`、`float`、`double`、`char`、两种文本值、`nil`、`Dyn`；列表、元组、对象、变体、记录递归，带已访问集），消息改成 `cannot carry a value of type <实参类型> (<叶子>) : …`；`shell_host.rs` 的 `state_value` 对非有限的 `F32`/`F64` 具名拒绝，对序列化后的 JSON 文本做一次字符串外扫描，找出 `NaN`、`inf`；`shell_bridge.rs` 只改文档。用例：车道 31 例（`a_container_holding_a_function…` 扩成四腿；新增 `integers_other_than_int…`、`a_number_that_is_not_finite…`、`surrogate_escapes…`；合计 2.02s，`r2-lane-2.log`），av-core 单元 17 例不变（`r2-avcore-1.log`），桥 13 例（新增 `an_integer_other_than_int…`、`a_resaved_host_value_can_exceed_the_save_budget…`、`a_number_that_is_not_finite…`；`r2-bridge-1.log`），目录单元 5 例不变；PLAN-1150 的 19 例车道用例与 14 例桥用例照常通过。本计划自己的文件里零编译器警告。
   - 被返修改写的预期：直接函数值的诊断从 `takes a value, not a function` 变成 `cannot carry a value of type …`；`3.4028235e38` 这样的指数字面量在前端要浮点后缀，溢出改用循环乘法构造。
   - 第 5 版相对第 4 版的合同变化：§4（T-01 核实表加一行）、§5.1（可携带的值域）、§5.2（保存与读取的上限、非有限值、代理对）、§5.4（约束一）、§5.5（第七类错误实现）、SD-01 的描述、§6（V-01、V-04、V-06、V-12、V-13）、§7（AC-01、AC-02）、§10。目标与验收阈值不变；措辞更严，没有放宽。
+  - 固定组在返修 2 的尖端 `073255276` 上重跑（`t04-groups.log`，对照输出 `t04-compare-r2.txt`）：`ace-av` 1942 条，1927 过、15 红；`ace-facade` 127 条，126 过、1 红；`ace-source` 1172 条，1170 过、2 红；`ace-host` 145 条，134 过、11 红。**本分支红而基面绿的用例为 0**；56 条新用例条目全绿，最慢 3.75s；两边都红的仍是那 29 条基线既有红；上一轮那条负载敏感的用例这一轮是绿的。准备 943s 与 241s，运行 82s 与 143s（与别的会话并发，`-j 4`）。
 
 ## 10. 待澄清事项
 
