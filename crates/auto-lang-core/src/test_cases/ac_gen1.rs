@@ -1419,7 +1419,11 @@ fn code_phase(code: &str) -> &'static str {
 /// are reported this way (PLAN-1142 r6); a report of any other shape states
 /// nothing and is identified by its code as before.
 fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
-    if code != "source.argument" {
+    // PLAN-1142 T-06: every source-family rejection (and the inference
+    // conflict, which the original checker reports without the `source.`
+    // prefix) may state its own stage and message; the judge compares those
+    // against the oracle and never looks the stage up by code.
+    if !code.starts_with("source.") && code != "type-mismatch" {
         return None;
     }
     let mut parts = head.splitn(6, char::is_whitespace);
@@ -1698,6 +1702,32 @@ mod tests {
         };
         let run = judge_refusal_row(stated, &wrong, None).unwrap();
         assert_eq!(run.verdict.status, Status::Fail);
+        // PLAN-1142 T-06: the same self-stated comparison covers the
+        // type-mismatch family in both stages.
+        let mismatch = "ERROR source.type-mismatch 0 1..5 verify explicit `bool` disagrees with the argument";
+        let want = Completion::Error {
+            stage: Stage::Verify,
+            code: Some("source.type-mismatch".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(mismatch, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert_eq!(run.phase.as_deref(), Some("verify"));
+        let wrong_stage = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.type-mismatch".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(mismatch, &wrong_stage, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        let inference = "ERROR type-mismatch 0 1..5 resolve arguments disagree on the inferred type";
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("type-mismatch".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(inference, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
         assert!(run.gap.is_none());
         // A success-oracle refusal keeps the earlier, more specific compiler
         // gap; the option face is not separately recorded because the row

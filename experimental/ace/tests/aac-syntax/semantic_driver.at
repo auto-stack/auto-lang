@@ -119,6 +119,12 @@ use app.syntax_program.pg_ok
 use app.syntax_program.rule_kind
 use app.syntax_program.rule_name
 use app.typecheck.infer_source
+use app.typecheck.mismatch_compare
+use app.typecheck.verify_explicit_applications
+use app.typecheck.mismatch_explicit
+use app.typecheck.mismatch_inference
+use app.typecheck.mismatch_list_element
+use app.typecheck.not_callable
 use app.typecheck.type_argument
 use app.typecheck.type_branch
 use app.typecheck.type_condition
@@ -147,6 +153,18 @@ use std.path.join
 use std.text.split
 use std.time.mono_ms
 
+// The self-stated stage and message of the public mismatch diagnostics:
+// ` resolve <message>` / ` verify <message>` appended to the report line,
+// the same shape the argument rejections use (PLAN-1142 r6).
+fn diagnostic_stage(code int) Str {
+    if (code == mismatch_list_element()) { return " resolve expected list element to match the List element lane" }
+    if (code == mismatch_inference()) { return " resolve arguments disagree on the inferred type parameter" }
+    if (code == mismatch_explicit()) { return " verify explicit type application disagrees with the argument" }
+    if (code == mismatch_compare()) { return " verify operand lanes disagree for this operator" }
+    if (code == not_callable()) { return " resolve the callee is not a function" }
+    return ""
+}
+
 fn diagnostic_name(code int) Str {
     if (code == bind_duplicate()) { return "bind.duplicate" }
     if (code == bind_unresolved()) { return "bind.unresolved" }
@@ -166,6 +184,13 @@ fn diagnostic_name(code int) Str {
     if (code == type_return()) { return "type.return" }
     if (code == type_argument()) { return "type.argument" }
     if (code == choice_argument_error()) { return "type.argument" }
+    // PLAN-1142 T-06: the public mismatch diagnostics name the oracle's own
+    // codes; the stage travels in the report line (diagnostic_stage).
+    if (code == mismatch_list_element()) { return "source.type-mismatch" }
+    if (code == mismatch_inference()) { return "type-mismatch" }
+    if (code == mismatch_explicit()) { return "source.type-mismatch" }
+    if (code == mismatch_compare()) { return "source.type-mismatch" }
+    if (code == not_callable()) { return "source.not-callable" }
     if (code == type_branch()) { return "type.branch" }
     if (code == type_condition()) { return "type.condition" }
     if (code == type_member()) { return "type.member" }
@@ -368,7 +393,7 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         var types = paged_new()
         let typed = infer_source(pg, ast, links, src, declarations, uses, mappings, foreign_signatures, foreign_layouts, facts, types, errors, fuel, deadline)
         if (typed != 0) {
-            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + "\n"
+            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(typed) + "\n"
         }
         var layouts = paged_new()
         var accesses = paged_new()
@@ -563,6 +588,13 @@ fn expand_instances(pg List<int>, src List<List<int>>, ast List<List<int>>, base
     // more billing-heavy per element than the old flat stores, so the
     // fixed 5s flat-era window refuses large sources mid-phase.
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
+    // PLAN-1142 T-06: explicit type applications are checked at the verify
+    // stage before the instance pass rewrites the calls away.
+    var pre_errors = List<int>.new()
+    let pre = verify_explicit_applications(pg, ast, links, src, pre_errors, fuel, deadline)
+    if (pre != 0) {
+        return "ERROR " + diagnostic_name(pre) + " " + location(ast, pre_errors.get(0), bases) + diagnostic_stage(pre) + "\n"
+    }
     var targets = paged_new()
     var constant_uses = paged_new()
     var errors = List<int>.new()

@@ -69,9 +69,10 @@ use app.semantic_tree.parent
 use app.semantic_tree.prefix_call
 use app.semantic_tree.row_count
 use app.semantic_tree.source_id
-use app.semantic_tree.span_text
 use app.semantic_tree.spelling
 use app.semantic_tree.start_of
+use app.semantic_tree.span_text
+use app.digest.utf8_bytes
 use app.types.alias_target
 use app.types.annotation_types
 use app.types.apply_type
@@ -108,6 +109,269 @@ pub fn type_branch() int { return -25 }
 pub fn type_condition() int { return -26 }
 pub fn type_member() int { return -27 }
 pub fn type_empty_list() int { return -36 }
+
+// PLAN-1142 T-06: the public mismatch diagnostics. Each code carries the
+// oracle stage its check belongs to; the driver spells the code, the stage
+// and the message in the report line.
+pub fn mismatch_list_element() int { return -83 }
+pub fn mismatch_inference() int { return -84 }
+pub fn mismatch_explicit() int { return -85 }
+pub fn mismatch_compare() int { return -86 }
+pub fn not_callable() int { return -87 }
+
+// ---------------------------------------------------------------------------
+// PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
+// type parameter outright, so the argument check is the oracle's verify
+// stage — it runs here, before the instance pass rewrites the call away.
+// Anything this syntactic check cannot decide is left to the ordinary
+// pipeline: it only ever adds the verify-stage mismatch, never a PASS.
+// ---------------------------------------------------------------------------
+
+fn lane_spelling_of(text Str) Str {
+    if (text == "i32") { return "int" }
+    if (text == "Str") { return "str" }
+    // The parameter is a borrowed view; the owned return lane needs a copy.
+    return text + ""
+}
+
+fn type_param_names(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, fn_row int, names List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    let tail = child_with_kind(pg, ast, links, fn_row, "fn-tail")
+    if (tail < 0) { return -1 }
+    let tp = child_with_role(pg, ast, links, tail, "type_params")
+    if (tp < 0) { return -1 }
+    var child = first_child(links, tp)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (kind(pg, ast, child) == "type-param") {
+            let name = child_with_role(pg, ast, links, child, "name")
+            if (name < 0) { return -1 }
+            let bytes = utf8_bytes(spelling(src, ast, name))
+            paged_push(names, paged_len(arena))
+            paged_push(names, bytes.len())
+            var b = 0
+            for (b < bytes.len()) {
+                paged_push(arena, bytes.get(b))
+                b = b + 1
+            }
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+// The concrete spelling of an annotation with the explicit instance
+// arguments substituted for the template's type parameters. "" = undecided
+// (the caller bails out of the check).
+fn concrete_annotation(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, ann int, tp_names List<List<int>>, tp_arena List<List<int>>, explicit List<List<int>>, explicit_arena List<List<int>>, fuel List<int>, deadline i64) Str {
+    var inner = ann
+    // An annotation wraps its type: the generic application rides the
+    // "generic" role, a bare parameter is the plain first child.
+    if (kind(pg, ast, inner) == "ann-ty") {
+        let generic = child_with_role(pg, ast, links, inner, "generic")
+        if (generic >= 0) { inner = generic } else { inner = first_child(links, inner) }
+        if (inner < 0) { return "" }
+    }
+    for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+        let sub = first_child(links, inner)
+        if (sub < 0) { return "" }
+        inner = sub
+    }
+    let node_kind = kind(pg, ast, inner)
+    if (node_kind == "generic-ty") {
+        let head = child_with_role(pg, ast, links, inner, "name")
+        let args = child_with_role(pg, ast, links, inner, "args")
+        if (head < 0 || args < 0) { return "" }
+        var out = spelling(src, ast, head)
+        var child = first_child(links, args)
+        for (child >= 0) {
+            if (!take_step(fuel, deadline)) { return "" }
+            let arg_kind = kind(pg, ast, child)
+            if (arg_kind == "type-arg" || arg_kind == "type-arg-tail") {
+                let one = concrete_annotation(pg, ast, links, src, child, tp_names, tp_arena, explicit, explicit_arena, fuel, deadline)
+                if (one.len() == 0) { return "" }
+                out = out + "_" + lane_spelling_of(one)
+            }
+            child = next_sibling(links, child)
+        }
+        return out
+    }
+    let text = spelling(src, ast, inner)
+    if (text.len() == 0) { return "" }
+    var i = 0
+    for (i * 2 < paged_len(tp_names)) {
+        let name = span_text(tp_arena, paged_get(tp_names, i * 2), paged_get(tp_names, i * 2) + paged_get(tp_names, i * 2 + 1))
+        if (name == text) {
+            if (i * 2 + 1 >= paged_len(explicit)) { return "" }
+            return lane_spelling_of(span_text(explicit_arena, paged_get(explicit, i * 2), paged_get(explicit, i * 2) + paged_get(explicit, i * 2 + 1)))
+        }
+        i = i + 1
+    }
+    return lane_spelling_of(text)
+}
+
+// The spelling of an actual argument: literals and type applications only.
+fn actual_arg_spelling(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, arg int, fuel List<int>, deadline i64) Str {
+    // Descend every expression/type wrapper until a terminal node; the
+    // terminals this check understands are literals and type applications.
+    var wrapped = arg
+    var guard = 0
+    for (guard < 64) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let k = kind(pg, ast, wrapped)
+        if (k == "int-lit" || k == "int-kw" || k == "i32" || k == "i32-kw") { return "int" }
+        if (k == "bool" || k == "bool-kw") { return "bool" }
+        if (k == "str-kw" || k == "text-kw" || k == "str") { return "str" }
+        if (k == "ident") {
+            let text = spelling(src, ast, wrapped)
+            if (text == "true" || text == "false") { return "bool" }
+            return ""
+        }
+        if (k == "typed-ctor-expr" || k == "generic-ty") {
+            var name_role = "name"
+            if (k == "typed-ctor-expr") { name_role = "ty" }
+            let head = child_with_role(pg, ast, links, wrapped, name_role)
+            let args = child_with_role(pg, ast, links, wrapped, "args")
+            if (head < 0 || args < 0) { return "" }
+            var out = spelling(src, ast, head)
+            var child = first_child(links, args)
+            for (child >= 0) {
+                if (!take_step(fuel, deadline)) { return "" }
+                let arg_kind = kind(pg, ast, child)
+                if (arg_kind == "type-arg" || arg_kind == "type-arg-tail") {
+                    let one = actual_arg_spelling(pg, ast, links, src, child, fuel, deadline)
+                    if (one.len() == 0) { return "" }
+                    out = out + "_" + lane_spelling_of(one)
+                }
+                child = next_sibling(links, child)
+            }
+            return out
+        }
+        let sub = first_child(links, wrapped)
+        if (sub < 0) { return "" }
+        wrapped = sub
+        guard = guard + 1
+    }
+    return ""
+}
+// The verify-stage check over every explicit type application in the source.
+pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    // Names live in one flat byte arena; each lookup walks a stride-2
+    // (ofs, len) directory, the same layout the instance passes use. Whole
+    // owned list elements are not values in this pipeline, so no List<Str>.
+    var templates = paged_new()
+    var tnames = paged_new()
+    var tname_arena = paged_new()
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
+        if (kind(pg, ast, row) == "fn-item") {
+            let tail = child_with_kind(pg, ast, links, row, "fn-tail")
+            let has_tp = tail >= 0 && child_with_role(pg, ast, links, tail, "type_params") >= 0
+            if (has_tp) {
+                // The fn's name hangs off the tail (the fn-item's own
+                // children are just the keyword and the tail).
+                let name = child_with_role(pg, ast, links, tail, "name")
+                if (name >= 0) {
+                    paged_push(templates, row)
+                    let bytes = utf8_bytes(spelling(src, ast, name))
+                    paged_push(tnames, paged_len(tname_arena))
+                    paged_push(tnames, bytes.len())
+                    var b = 0
+                    for (b < bytes.len()) {
+                        paged_push(tname_arena, bytes.get(b))
+                        b = b + 1
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    row = 0
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
+        let node_kind = kind(pg, ast, row)
+        if (node_kind == "generic-call") {
+            let name_token = child_with_role(pg, ast, links, row, "name")
+            let iargs = child_with_role(pg, ast, links, row, "iargs")
+            let cargs = child_with_role(pg, ast, links, row, "cargs")
+            let args = child_with_role(pg, ast, links, row, "args")
+            if (name_token >= 0 && iargs >= 0 && args >= 0) {
+                let callee_name = spelling(src, ast, name_token)
+                var callee = -1
+                var t = 0
+                for (t * 2 < paged_len(tnames)) {
+                    let tname = span_text(tname_arena, paged_get(tnames, t * 2), paged_get(tnames, t * 2) + paged_get(tnames, t * 2 + 1))
+                    if (tname == callee_name) { callee = paged_get(templates, t) }
+                    t = t + 1
+                }
+                if (callee >= 0) {
+                    var tp_names = paged_new()
+                    var tp_arena = paged_new()
+                    var ok = type_param_names(pg, ast, links, src, callee, tp_names, tp_arena, fuel, deadline) == 0
+                    var explicit = paged_new()
+                    var explicit_arena = paged_new()
+                    var counted = 0
+                    if (ok) {
+                        var child = first_child(links, iargs)
+                        for (child >= 0) {
+                            if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
+                            let arg_kind = kind(pg, ast, child)
+                            if (arg_kind == "instance-arg" || arg_kind == "instance-arg-tail") {
+                                var one = child
+                                if (arg_kind == "instance-arg-tail") { one = first_child(links, child) }
+                                if (one < 0) { ok = false }
+                                else {
+                                    let ty = child_with_role(pg, ast, links, one, "ty")
+                                    var text = ""
+                                    if (ty >= 0) { text = lane_spelling_of(spelling(src, ast, ty)) }
+                                    let bytes = utf8_bytes(text)
+                                    paged_push(explicit, paged_len(explicit_arena))
+                                    paged_push(explicit, bytes.len())
+                                    var b = 0
+                                    for (b < bytes.len()) {
+                                        paged_push(explicit_arena, bytes.get(b))
+                                        b = b + 1
+                                    }
+                                    counted = counted + 1
+                                }
+                            }
+                            child = next_sibling(links, child)
+                        }
+                    }
+                    if (ok && counted > 0 && counted * 2 == paged_len(tp_names)) {
+                        // The parameter slots hang off the fn-tail, not the
+                        // fn-item (the same row the instance passes pass).
+                        let tail_row = child_with_kind(pg, ast, links, callee, "fn-tail")
+                        if (tail_row < 0) { }
+                        else {
+                        let slots = call_parameter_slots(pg, ast, links, tail_row)
+                        var arg = first_child(links, args)
+                        var slot_i = 0
+                        for (slot_i < paged_len(slots)) {
+                            if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
+                            let value = first_child(links, arg)
+                            let actual = actual_arg_spelling(pg, ast, links, src, value, fuel, deadline)
+                            if (actual.len() == 0) { break }
+                            let param = paged_get(slots, slot_i)
+                            let ann = child_with_role(pg, ast, links, param, "ty")
+                            let expected = concrete_annotation(pg, ast, links, src, ann, tp_names, tp_arena, explicit, explicit_arena, fuel, deadline)
+                            if (expected.len() == 0) { break }
+                            if (expected != actual) { return failure(errors, row, mismatch_explicit()) }
+                            arg = next_sibling(links, arg)
+                            slot_i = slot_i + 1
+                        }
+                    }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+
 
 fn failure(errors List<int>, row int, code int) int {
     errors.push(row)
@@ -212,15 +476,15 @@ fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts L
     if ((op == "eq" || op == "ne") && left_text && right_text) {
         if (left == right || is_text_literal(pg, ast, links, lhs) || is_text_literal(pg, ast, links, rhs)) { return boolean_type() }
     }
-    if (left != right) { return type_operator() }
+    if (left != right) { return mismatch_compare() }
     if (op == "eq" || op == "ne") { return boolean_type() }
     if (op == "andand" || op == "oror") {
-        if (left != boolean_type()) { return type_operator() }
+        if (left != boolean_type()) { return mismatch_compare() }
         return boolean_type()
     }
-    if (!numeric_type(left)) { return type_operator() }
+    if (!numeric_type(left)) { return mismatch_compare() }
     let bitwise = op == "amp" || op == "vbar" || op == "caret" || op == "shl" || op == "shr"
-    if (bitwise && left >= f32_type()) { return type_operator() }
+    if (bitwise && left >= f32_type()) { return mismatch_compare() }
     if (op == "lt" || op == "gt" || op == "le" || op == "ge") { return boolean_type() }
     return left
 }
@@ -931,10 +1195,43 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         let list_receiver = list_new_receiver(pg, ast, links, src, row)
         if (list_receiver >= 0) {
             let args = call_args(pg, ast, links, row)
-            if (args < 0 || !no_call_args(pg, ast, links, args)) { return type_argument() }
+            if (args < 0) { return type_argument() }
             let result = apply_type(pg, ast, links, src, facts, types, list_receiver, fuel, deadline)
             if (result < 0) { return bind_budget() }
             if (result == 0) { return type_unknown() }
+            if (no_call_args(pg, ast, links, args)) { return result }
+            // One array-literal argument builds the list in place: every
+            // element must carry the List's element lane. Other shapes keep
+            // the plain argument rejection.
+            let arg = child_with_kind(pg, ast, links, args, "arg")
+            let arg_tail = child_with_kind(pg, ast, links, args, "arg-tail")
+            if (arg_tail >= 0) { return type_argument() }
+            if (arg < 0) { return type_argument() }
+            var value = first_child(links, arg)
+            if (value < 0 || next_sibling(links, value) >= 0) { return type_argument() }
+            // The argument wraps its expression; descend to the literal.
+            for (kind(pg, ast, value) == "expr" || kind(pg, ast, value) == "unary-expr" || kind(pg, ast, value) == "postfix-expr" || kind(pg, ast, value) == "atom-expr") {
+                let sub = first_child(links, value)
+                if (sub < 0) { return type_argument() }
+                value = sub
+            }
+            if (kind(pg, ast, value) != "array-lit") { return type_argument() }
+            let elems = child_with_kind(pg, ast, links, value, "array-elems")
+            if (elems < 0) { return type_empty_list() }
+            let element = type_first(types, result)
+            var item = first_child(links, elems)
+            for (item >= 0) {
+                if (!take_step(fuel, deadline)) { return bind_budget() }
+                let item_kind = kind(pg, ast, item)
+                if (item_kind != "expr" && item_kind != "array-elem-tail") { return type_argument() }
+                var expr = item
+                if (item_kind == "array-elem-tail") { expr = first_child(links, item) }
+                if (expr < 0) { return type_argument() }
+                let lane = paged_get(facts, expr)
+                if (lane == 0) { return type_unknown() }
+                if (lane != element) { return mismatch_list_element() }
+                item = next_sibling(links, item)
+            }
             return result
         }
         let choice = call_choice(pg, ast, links, uses, row)
@@ -1240,7 +1537,7 @@ fn validate_indirect(pg List<int>, ast List<List<int>>, links List<List<int>>, f
     let postfix = call_postfix(pg, ast, links, row)
     if (postfix < 0 || paged_get(facts, postfix) == 0) { return failure(errors, row, type_unknown()) }
     let callable = paged_get(facts, postfix)
-    if (type_kind(types, callable) != function_kind()) { return failure(errors, row, type_argument()) }
+    if (type_kind(types, callable) != function_kind()) { return failure(errors, row, not_callable()) }
     var chain = type_second(types, callable)
     let arguments = call_args(pg, ast, links, row)
     if (arguments < 0) { return failure(errors, row, type_argument()) }

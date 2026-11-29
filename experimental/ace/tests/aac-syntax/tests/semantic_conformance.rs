@@ -1113,9 +1113,11 @@ fn checks_text_concatenation_and_rejects_float_bit_operators() {
     assert!(type_report(good).starts_with("aac.type-report/1\n"));
     let bad = "fn join(a float, b float) float { return a & b }";
     let start = bad.find("a & b").unwrap();
+    // PLAN-1142 T-06: an operand-lane mismatch is the oracle's verify-stage
+    // source.type-mismatch (av.parity.1088.spaced-comparison-diagnostic).
     assert_eq!(
         type_report(bad),
-        format!("ERROR type.operator 0 {start}..{}\n", start + 5)
+        format!("ERROR source.type-mismatch 0 {start}..{} verify operand lanes disagree for this operator\n", start + 5)
     );
 }
 
