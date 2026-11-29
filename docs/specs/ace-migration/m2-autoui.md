@@ -932,6 +932,25 @@ it for model reads within that call. Widget inputs and state dispatch remain
 scoped to their instance, and replay uses the ordinary verification and
 resource limits.
 
+## 图表页的数据列完整性与单实例边界（PLAN-1159）
+
+- **动态键缺键即陷阱。** 受检包面里异构记录列（对象字面量行，`Dyn`）的按键读取是
+  `ObjectGet`；键不存在时运行期 trap `av.dyn.object-missing`（PLAN-964 / m2-dynamic）。图表类组件的
+  可选列（`label`/`line`/`head`/`tail`/`shape` 等）因此必须由**作者数据显式给出**：文本列用
+  空串（`label ""` 表示不画边标签，`line ""` 表示实线），枚举列用中性值
+  （`head`/`tail` `"none"` 表示不画字形）。「缺字段 = Int 0」只属于 §17 末段的 legacy sparse
+  行（同一字面形状内推断出来的匿名行），不覆盖异构记录列；组件不能靠它容忍缺键。
+- **`json.has_key` 在组件视图里不可用。** 组件视图中把整条 loop 元素作为值传给
+  `json.has_key(nd, …)` 会撞 `verify.view-escape: a whole owned element is not a value`；
+  有状态组件的容错读法应在宿主/prep 面或数据面解决（本计划取数据完整性）。
+- **单实例边界。** 受检桌面车道按组件名挂有状态实例；同一页的第二个有状态组件实例被
+  `ace.desktop.widget-state-sites: repeated stateful component` 拒绝（无状态组件可重复）。
+  Gallery 页的验收口径是**单实例**；多实例（每站点独立状态）是独立能力缺口（D-1159-02）。
+- **实测锚（PLAN-1159 §6 V-02）。** flow-diagram 原页在补列前退出 5、`ObjectMissing`
+  （span 7623–7631，首错为边列的按键读）；节点 `shape` 与边 `label/line/head/tail` 补齐、
+  页面改单实例后退出 0、`errors=[]`、42 帧，视图含 5 个 rect、5 条 `path` 与标签
+  `开始/就绪?/执行任务/重试/结束/yes/no`。
+
 ## 16. 文件管理器与画廊树组件（PLAN-114）
 
 AGE 包按入口绑定实际导入的组件和辅助模块。原 Widgets Gallery 的

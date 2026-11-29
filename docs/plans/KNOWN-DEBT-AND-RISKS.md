@@ -5548,6 +5548,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
 - **进展（2026-11-28，AutoUI PLAN-131 归档交付，auto-ui `45d884d6` / auto-lang `91c89c829`）**：36 行有收据并入 §14（003、menubar、button/label/input、U02 的 24 页、calendar、sidebar、aspectratio、textarea、toggle、togglegroup）；025 具名移出。**未闭**：011-calculator、画廊 index、toast/sonner（展示级）三行，语言侧缺口登记在 D-985-W1-05；§14 仍未沉淀 104–126 的既有 W1 行（SD-W1-ROWS 的后半）。
+- **进展（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-07 复核）**：画廊 `index` 在当前 master（auto-lang `e4fd7fc61` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，`--source --instances 1 --hold-ms 2000 --min-frames 1`）仍退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @Span { start: 719, end: 720 }`（去/带 `P105_MEM_BACKEND` 同错）。985 r40 记的「1152 收」取自 1152 分支二进制（auto-ui `5852f7b3`）；该提交与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），无法在主线复现绿，故本行**不能**按「已收」签发。归属仍为 prep/结构门（1135/1153/1155/1156 的 prep 系列之间，未定位到单一提交）；关闭条件不变：index `--source` 退出 0、`errors=[]`、`frames_rendered≥1`。
 
 ## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
 
@@ -5903,13 +5904,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
   `routed_blog_contract_uses_the_checked_app_backend`。与本计划无关，未在 1135 内处理。
 - **归属/关闭条件**：AutoUI / AutoLang AGE 前端类型推断属主；关闭条件：master 上三例转绿。
 
-## D-1152-01 — widgets-gallery flow-diagram 页：widget「读了再回落」的写法撞上缺键即陷阱的合同（OPEN，2026-11-28 PLAN-1152 merge 登记）
+## D-1152-01 — widgets-gallery flow-diagram 页：widget「读了再回落」的写法撞上缺键即陷阱的合同（CLOSED 2026-11-29，PLAN-1159 修复）
 
 - **现象**：flow-diagram 页在受检包车道**编译已通过**（1151 修复属性类型后），装载停在运行期具名陷阱 `Trap { ObjectMissing }`（`d_p8_officialm12_flow_diagram___age_p_hidden_widget_view_1_0`，span 7623–7631；`ace_node_desktop_window --source` 退出 5）。组件 `flow_diagram.at:455` 的 `var lbl = nd["label"]` 先读后回落（`lbl = nd["id"]`），而页面数据 `pages/flow-diagram.at:19` 的 `{ id: "run", … }` 节点没有 `label` 键——PLAN-964 动态键读取合同是缺键即陷阱，回落分支永远到不了。
 - **影响**：仅 flow-diagram 一页（画廊 index 与 area/bar/line/donut 四图表页已全绿，见 PLAN-1152 §9 V-07 收据）。陷阱本身是具名边界按设计工作，不是基础设施故障。
 - **owner**：auto-os（widgets-gallery 源）或 AutoLang 合同——两者取其一：给 "run" 节点数据补 `label` 键（最小改动），或 widget 改用 `json.has-key` 前置判定后再读。PLAN-1152 的原源零改动纪律下不动 auto-os。
 - **关闭条件**：flow-diagram 页 `--source` 装载退出 0、`errors=[]`、`frames_rendered≥1`。
 - **复现材料**：`plan-artifacts/plan-1152/window/flow-diagram.log`（merge 收尾后整目录删除；重跑用 `ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --evidence <json> --instances 1 --hold-ms 2000 --min-frames 1`，`P105_MEM_BACKEND=1`）。
+- **关闭记录（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-03）**：上面的归因有误——页面 `run` 节点**一直有** `label`（auto-os 该页自 2026-10-01 `73d02b5` 起未改）。实测首个缺键读在**边循环**（`e["line"]`/`e["head"]`/`e["tail"]`，先于节点循环执行；span 7623–7631 为 8 字节的 `["line"]` 形态），补该三列后陷阱前移（7623→7726→26137），依次暴露节点 `shape` 与边 `label`。组件内 `json.has_key(nd, …)` 的容错读法在本车道不可用（整元素作值撞 `verify.view-escape`），因此按组件文档补齐作者数据：`run.shape "rect"`、五条边的 `label/line/head/tail`。补齐后又撞第二墙——同页两个 `FlowDiagram` 实例被 `ace.desktop.widget-state-sites` 拒绝（组件带 hover 状态，见新债 **D-1159-02**）；页面按组件头注的「单卡目检口径」只挂一个实例。修复提交 auto-os `6881fb4`（组件注释同时改正「缺字段 = Int 0」的旧说法）。复验：退出 0、`errors=[]`、42 帧；视图 1 svg / 5 rect / 5 path（如 `M 144 100 L 192 100`）/ 标签 `开始/就绪?/执行任务/重试/结束/yes/no`；负控=原页同一命令仍退出 5 `ObjectMissing`。相邻四图表页仍绿（30/33/33/33 帧）。
 
 ## D-1154-01 — 029 最终入口：VM store 模块惯用法在无 prep 的 `--source` 道不被绑定（OPEN，2026-11-29 PLAN-1154 移交）
 
@@ -5918,11 +5920,16 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **关闭条件**：029 原入口（任一道）装载退出 0、首帧渲染，`store.*` 调用与 `.store.*` 字段读均生效。
 - **处置记录**：PLAN-1154 已交付其范围内的两处修复（try CST 臂、标量克隆门，永久回归锁定）；本债承接 029 的最终入口复验。
 
-## D-1154-02 — 020 宿主媒体流：seek 落点后时间推进停滞、FLAC 换曲元数据延迟（OPEN，2026-11-29 PLAN-1154 V-01 观察登记）
+## D-1154-02 — 020 宿主媒体流：seek 落点后时间推进停滞、FLAC 换曲元数据延迟（CLOSED 2026-11-29，PLAN-1159 复验不复现）
 
 - **现象**：当前 master 真窗（auto-lang `9616da91c` 线 × auto-ui `38a40b7a`）播放/切曲/seek 落点均正确（`SeekFraction 0.5 → 161.61089` 精确），但 seek 后 mpv `OnTime` 在落点与 0 间交替、时间不再推进；`Next` 到 FLAC 后 9s 观察窗内新曲元数据未到达。属宿主媒体流道（back proxy range/元数据请求）行为，与 PLAN-1154 的装载修复无关（该修复为源拼写归一）。
 - **owner**：AutoUI 媒体宿主（`back_proxy` 媒体流 / mpv uplink 车道）。
 - **关闭条件**：seek 后 `OnTime` 连续推进至曲末；换曲后新曲 `OnDuration` 在 10s 内到达。复现：`ace_node_desktop_window --project <020>/src/front/app.at --media-root E:/Music --app-id checked-desktop --script "300:send:0:SeekFraction:0.5,1200:close"`。
+- **关闭记录（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-05）**：当前 master 配对（auto-lang `e4fd7fc61` × auto-ui `96e82404`，真窗二进制 SHA256 `11ae9432…`，libmpv `D:/autostack/tools/mpv/libmpv-2.dll`，393 首 `E:/Music`）两项现象**均不复现**：
+  - seek：`SeekFraction 0.5` → `st_seek_target 161.61089`（= `323.22177×0.5`，标签 `02:41 / 05:23`、50%），其后 10 个 `OnTime` 样本 `161.61089 → 161.87099 → 162.13098 → 162.391 → 162.65097 → 162.91098 → 163.18098 → 163.44096 → 163.70093 → 163.96097` 严格递增（约 0.26 s/步），无「落点与 0 交替」。
+  - FLAC 切曲：`Next` 到「世界が終るまでは…」（flac）后 `OnDuration 316.93332` 紧随到达（与 116 原收据同值），时间 0→2.46 推进。
+  - 附带：暂停/恢复 `OnPlayState(false/true)`，暂停期间时间冻结在 0.2500837；三支均 `errors=[]`、关闭 `closed=true`、late 0（切曲支 close 后 stale 1 为迟到宿主事件被正常拒收）。
+  - **时序边界**：seek 若在 `OnDuration` 之前发出（首跑 frame 50），页面按时长 0 计算落点 0 且不报错——不是缺陷，但复现脚本必须让元数据先到。
 
 ## D-1154-03 — master 既有红：ace-core 两个 lib 测试（疑似 1150 批次 binder 回归）（OPEN，2026-11-29 PLAN-1154 组跑归因登记）
 
@@ -5950,6 +5957,14 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
 - **关闭记录（2026-11-29，[PLAN-1158](1158-age-tick-moved-str-view-source.md)）**：真因不在 012 语料、也不在 MIR 所有权规则，而在 AutoUI prep 注入的文本谓词 helper：`STR_CONTAINS_HELPER` 以 owned `Str` 声明 `hay`/`needle` 形参，`.fired.contains(cur)` 的调用把 Tick 处理器里的 `cur` 移进 helper，同一 handler 余下的 `.banner = "⏰ 闹钟 " + cur` 再取 `cur` 的视图即 use-after-move（诊断精确指向 view source）。helper 只读 `len`/`slice`/`==`，形参改为借用视图 `str`（与 `__p117_str_split_*` 同纪律，auto-ui `96e82404`）。复验：auto-ui 原例与 `D:/autostack/auto-clock` 原工程两个 `--source` 入口均退出 0、`errors=[]`、43 帧，两次 `ADnH` 后 `dispatch_log` 读回 `a_h 7→6→5`；确定性回归 `plan1158_012_contains_view_args` 2/2（形参借用 + prep 后准入）。auto-lang 零改动，所有权规则未放宽。
+
+## D-1159-02 — 受检桌面车道拒绝同一页的第二个有状态组件实例（OPEN，2026-11-29 PLAN-1159 T-03 实测登记）
+
+- **现象**：`widgets-gallery` 的 flow-diagram 页原本并列两个 `FlowDiagram`（`direction: "lr"` 与默认 td）。补齐记录列后装载停在 `ace.desktop.widget-state-sites: repeated stateful component `FlowDiagram``（退出 4）。规则在 `auto-ui-runtime/src/ui/ace_package_bridge/frame.rs`：组件有 handler 且有字段（或 handler 数与 forward 数不等）时视为有状态，`active_widgets` 以**组件索引**去重，第二个站点即拒；无状态组件可重复（area/bar/line/donut 四页多卡仍绿）。
+- **成因**：包面编译把组件实例数固定为 1（`compile_age_package_with_scenario` 的 `instances: 1`），一个组件的状态函数只有一份；宿主无法按站点分配实例。页面的 `preview-card id` 不参与状态键。
+- **影响**：任何「同页重复有状态组件」的画廊页/应用页在受检桌面车道不可装载。flow-diagram 页本轮按单实例交付（V-02 绿）；组件头注原本就写「双端观感以单卡目检口径为准」。
+- **owner**：AutoUI 受检桌面车道（`widget-state-sites` 的站点键）+ AutoLang 包面实例数（按站点生成 `widget_view_{node}_{instance}`）。
+- **关闭条件**：同一页的两个有状态组件实例按站点各自持有状态并挂载（hover 互不串扰）；flow-diagram 页恢复双卡后 `--source` 仍退出 0、`errors=[]`、`frames_rendered≥1`。复现：`P105_MEM_BACKEND=1 ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --instances 1 --hold-ms 2000 --min-frames 1`（把页面第二个 `preview-card` 恢复即可）。
 
 ## D-1156-01 — 029 收藏夹视图在大目录下切换失败；受检桌面子车道上后端 HTTP 失败不进 `catch`（OPEN，2026-11-29 PLAN-1156 review 登记）
 
