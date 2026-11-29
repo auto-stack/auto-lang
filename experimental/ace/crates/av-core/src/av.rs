@@ -8425,6 +8425,18 @@ fn dispatch_with_host<V: ModuleView>(
                                 }
                             }
                         }
+                        // A `List` slot carries its rows as bare objects
+                        // (model state, object literals); only rows copied
+                        // out of a record list are boxed. Taking a bare
+                        // object as an object is the same tolerance
+                        // `ObjectGet` grants below - either form is a row.
+                        inner @ Value::Object(_) if matches!(want, crate::dynamic::DynType::Object) => {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, inner.clone(), limits)
+                            {
+                                return Some(out);
+                            }
+                        }
                         other => {
                             return Some(ExecOutcome::Infra(format!(
                                 "dyn-take operand holds {} (admission violation)",

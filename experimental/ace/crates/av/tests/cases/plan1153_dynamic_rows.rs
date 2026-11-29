@@ -133,3 +133,74 @@ fn p1153_dynamic_rows_join_a_record_list_and_keep_their_fields() {
         "{only_x}"
     );
 }
+
+const TREE_APP: &str = r#"
+use tree_util: filter_tree
+
+widget App {
+    msg { Init }
+    model {
+        var nodes List = [ { name: "db/app", kind: "db" }, { name: "g/tables", kind: "group" } ]
+        var shown str = ""
+    }
+    on {
+        .Init -> {
+            var hits = filter_tree(.nodes, "g/")
+            var first str = hits[0].name
+            .shown = f"n=${hits.len()} first=${first}"
+        }
+    }
+    view { text .shown {} }
+}
+"#;
+
+const TREE_UTIL: &str = r#"
+pub fn filter_tree(a List, kw str) List {
+    var out = []
+    for r in a {
+        if r.name.contains(kw) || r.kind.contains(kw) {
+            out.push(r)
+        }
+    }
+    return out
+}
+"#;
+
+/// 字面量 `List` 的行以裸对象承载（026 的 `filter_tree(.dbNodesFull, …)` 形）。
+/// 执行面把这些行交给按名取字段时要认这种装法，此前是
+/// `dyn-take operand holds object (admission violation)`。
+#[test]
+fn p1153_a_helper_reads_rows_of_a_literal_list_by_field() {
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: TREE_APP.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "tree_util".into(),
+                source: TREE_UTIL.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Init", &[], &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(format!("{view:?}"), r#"[Text("n=1 first=g/tables")]"#);
+}
+
