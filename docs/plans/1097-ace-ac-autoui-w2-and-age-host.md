@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 22
+plan_revision: 23
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -604,3 +604,10 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   （widget 属性、`self.*`/view-data 重写），AC 包入口尚未执行这些步骤。
 - AC 缺口清单更新：3 条 `Str` 载荷帧（D-1166-02）、1 条包路径 lowering、1 条 loop 展开、**1 条后置转换**、
   1 条 native HTTP；List 边界 5（D-1166-01）。
+
+### 2026-11-30 r23 · T-03 回填：后置转换纳入，011 `self` 残留
+
+- 1166 的包事件编译已按 AV 顺序纳入 bind 后置步骤（widget 属性、record 字面量展开、文本/整型 graft）并为
+  view lambda 体补 view-data 改写；夹具与固定组不变（core 3/3、package lane 3/3）。
+- 页级 census 仍 **8 / 12 / 20**；011-calculator 的 `no local named self` 未消除，诊断落在入口源注释区，
+  指向一个 span 归属不准的**合成项**。AC 缺口清单不变（实为 7 条，`self` 那条仍在）。

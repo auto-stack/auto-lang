@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 15
+plan_revision: 16
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r16 | outcome: 后置转换已纳入（AV 同序）＋lambda view-data 改写；011 的 `self` 仍残留（合成项 span 归属待查） | next: work（落盘派生项定位 self 携带者）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r15 | outcome: eval_expr 已修（入口模块本地声明入改写映射）；下一缺口=包车道后置转换（self/view-data） | next: work（纳入后置转换 → Str 载荷帧）
 
@@ -466,3 +468,15 @@ AC 阶段 20 条的归组：
   事件编译目前只做绑定，未跑这些后置步骤。
 - 结论与下一步：把包车道的后置转换（widget 属性、`self.*`/view-data 重写）纳入 `compile_age_package_event_program`
   的 bind→derive 之间/之后；之后再看 `Str` 载荷帧（D-1166-02）与包路径 lowering 的 `slot 0`。
+
+## 25. T-06 后置转换纳入与 011 残留（2026-11-30，提交 `bbcbc208d`）
+
+- `compile_age_package_event_program` 现按 AV 包车道顺序执行 bind 之后的后置步骤：
+  `finish_widget_properties` → 追加派生项 → `expand_model_record_literals` → 文本谓词/整型解析 graft →
+  `infer::complete`。同时对 view lambda 生成的 handler 体补 `rewrite_view_data_reads`。
+- 结果：夹具与门禁不变（core 3/3、package lane 3/3）；页级 census 仍 8/12/20，011 的
+  `no local named self` **未消除**，且诊断位置落在入口源的注释区——说明仍有一个**合成项**带着 `self`
+  且其 span 归属仍不准（不是 lambda 体、也不在入口源文本里）。
+- 下一步（具名）：在 `AC_DEBUG_ITEMS=<dir>` 下把派生项逐个落盘（`format!("{item:?}")` 已足够定位），
+  找出携带 `self` 的条目与其 span，再决定是补 `self`→cell 的改写还是修 span 归属；之后处理 `Str` 载荷帧
+  （D-1166-02）与包路径 lowering。
