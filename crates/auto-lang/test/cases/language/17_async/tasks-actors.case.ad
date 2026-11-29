@@ -31,6 +31,19 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ## Case: 020-spawn-outside-main
 id: "av.parity.1090.spawn-outside-main"
 tags: ["av-language-parity", "plan-1090"]
@@ -1439,4 +1452,50 @@ message: "await on an already-consumed future"
 
 ```text
 delivered
+```
+
+## Case: 420-future-await-resume
+id: "av.parity.1145.future-await-resume"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn work(n int) ~int { return n + 1 }
+fn main() int {
+    let f = work(41)
+    let v = await f
+    return v
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
 ```

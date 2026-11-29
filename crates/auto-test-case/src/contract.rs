@@ -421,7 +421,20 @@ impl Stage {
             // PLAN-909: "verify" completes the probe diagnostic-stage
             // vocabulary (the HIR verifier's rejections, e.g.
             // verify.immutable-write, were already documented upstream).
-            Adapter::Probe => &["parse", "resolve", "typecheck", "verify", "run"],
+            // PLAN-1145 T-02: "backend" and "link" are the A2R language
+            // lane's own observed outcomes — a lowering refusal of a
+            // verified program (`a2x.unsupported-*`) and a toolchain link
+            // failure are distinguishable stages, not one opaque worker
+            // error (AC-02 requires the entry to attribute the stage).
+            Adapter::Probe => &[
+                "parse",
+                "resolve",
+                "typecheck",
+                "verify",
+                "backend",
+                "link",
+                "run",
+            ],
         }
     }
 

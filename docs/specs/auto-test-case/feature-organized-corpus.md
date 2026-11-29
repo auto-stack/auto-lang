@@ -195,6 +195,22 @@ stdout `value:<n>`/`trap:<Name>`）精确判定。**值行启用**：185 条
 `ac_a2r_lang.rs`（单 spawn 预构建 worker）；profile=language 白名单于
 contract.rs。`case-av-language-parity`（target=av）不受影响（零新增红）。
 
+## PLAN-1145 A2R 视图增量（delta-2026-11-29）
+
+A2R 选中集扩到 **195 行**（suite 37 文件 / 624 Case / 1044 check；选择条件 `adapter=probe && action=run && recipe=ac-a2r/hir-language-run-v1`，全部 `state=RUN`），实测 **192 PASS / 3 FAIL / 0 ERROR**（`cargo t case-a2r-language-parity`，默认并行）。
+
+- **新增同源检查 6 例 9 行**（同一 `### Auto` 下 AV 与 A2R 各自独立 oracle，同一轮核对双目标）：
+  `av.parity.1145.cross-call-finally-cleanup`、`av.parity.1145.move-transfer-value`、
+  `av.parity.1145.repeat-move-keeps-source-live`、
+  `av.parity.1145.immutable-write-named-rejection`（负例，`stage: verify`/`code: verify.immutable-write`，AV 与 A2R 同 stage/code）、
+  `av.parity.1145.generator-yield-sum`、`av.parity.1145.generator-early-close`、
+  `av.parity.1145.future-await-resume`；另给 `av.parity.1087.uncaught-keeps-message` 补 A2R 观察行
+  （`trap:LangError`）、给 `av.parity.1090.ask-reply` 补 A2R 行（`value:42`）。
+- **probe 失败阶段词汇表**追加 `backend`/`link`（`contract::Stage::supported_for(Adapter::Probe)` 与 `author::decode_probe_stage`）。A2R 适配器按 worker 的 `stage` 判定：`link`/`tool` → `Error`（环境，不计语义失败），`frontend`/`lowering`/`compile`/`run` → `Fail` + stage 证据；前端拒绝从嵌套 `diagnostics` 信封解码（含 `message-contains`）。
+- **行隔离**：A2R 行独占 `case_dir`（源与产物）；此前误用套件级 scratch，使并行行互相覆盖（`LNK1104`/`permission denied`/跨行 `value:` 漂移）。
+- **交 1068 的证据**：行级 `identity`（`source_sha256`/`oracle_sha256`）、`detail` 的 `stage=` 归因、以及 195 行 `192 PASS / 3 FAIL` 的用例名清单。残红 3 条 `1082.nested-index-place`、`1088.filter-order-calls`、`1092.singleton-task-reuses-mailbox` 已具名转 D-1145-01～03（owner + 关闭条件）。
+- **未纳入本视图**（维持 1115 的边界）：诊断行需逐行作者化 A2R stage/code 预期、console 行需 print/显示通道、多文件工程行归 [1116](../../../docs/plans/archive/1116-ace-a2r-foreign-and-project-delivery.md) 的 `IF-ACE-A2R-PROJECT/1` 包面。
+
 ## PLAN-1126 增量（script/Python 家族，delta-2026-11-23）
 
 新增 canonical 作者

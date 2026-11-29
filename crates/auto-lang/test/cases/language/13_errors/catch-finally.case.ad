@@ -83,6 +83,19 @@ message-contains: "parity-error-xyz"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ## Case: 030-legacy-16-option-result-009-propagate-ok
 id: "legacy.16_option_result.009_propagate_ok"
 entry-mode: "program"

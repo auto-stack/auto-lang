@@ -3156,6 +3156,9 @@ fn decode_probe_stage(s: &str) -> Option<Stage> {
         "resolve" => Some(Stage::Resolve),
         "typecheck" => Some(Stage::Typecheck),
         "verify" => Some(Stage::Verify),
+        // PLAN-1145 T-02: the A2R language lane's backend/link outcomes.
+        "backend" => Some(Stage::Backend),
+        "link" => Some(Stage::Link),
         "run" => Some(Stage::Run),
         _ => None,
     }

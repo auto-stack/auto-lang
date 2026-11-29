@@ -2457,3 +2457,111 @@ channel: "unit"
 
 ```text
 ```
+
+## Case: 620-move-transfer-value
+id: "av.parity.1145.move-transfer-value"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Boxed { n int }
+fn consume(move b Boxed) int { return b.n }
+fn main() int {
+  let b = Boxed(7)
+  let x = consume(b.move)
+  return x
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.ownership-required"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:7
+```
+
+## Case: 630-repeat-move-keeps-source-live
+id: "av.parity.1145.repeat-move-keeps-source-live"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Boxed { n int }
+fn consume(move b Boxed) int { return b.n }
+fn main() int {
+  let b = Boxed(7)
+  let x = consume(b.move)
+  let y = consume(b.move)
+  return x + y
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.ownership-required"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:14
+```
+
+## Case: 640-immutable-write-named-rejection
+id: "av.parity.1145.immutable-write-named-rejection"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+  let x = 1
+  x = 2
+  return x
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.immutable-write"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "verify"
+code: "verify.immutable-write"

@@ -303,6 +303,18 @@ fn fail(detail: &str) -> ! {
     std::process::exit(2);
 }
 
+/// PLAN-1145 T-02 (AC-02): tag the failing stage so the parent can tell a
+/// TOOL/environment fault (`link`, `tool`) apart from a semantic outcome of
+/// the lane under test (`frontend`, `lowering`, `compile`, `run`). Additive:
+/// the legacy two-key refusal stays byte-identical, `stage` is appended.
+fn fail_at(stage: &str, detail: &str) -> ! {
+    println!(
+        "{}",
+        serde_json::json!({ "status": "error", "stage": stage, "detail": detail })
+    );
+    std::process::exit(2);
+}
+
 /// PLAN-1000 F-1000-02 (GAP-941-A2X-DIAG-01): a refused source compile
 /// ALSO reports the typed diagnostic channel — the structured frontend
 /// facts (stage/code/message/span per cause, source identity, first cause
@@ -342,7 +354,7 @@ fn fail_source_diagnostics(
     });
     println!(
         "{}",
-        serde_json::json!({ "status": "error", "detail": detail, "diagnostics": diagnostics })
+        serde_json::json!({ "status": "error", "stage": "frontend", "detail": detail, "diagnostics": diagnostics })
     );
     std::process::exit(2);
 }
@@ -769,7 +781,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
     };
     let view = match SemanticView::from_checked(&compiled.checked) {
         Ok(view) => view,
-        Err(r) => fail(&format!("view admission: {}", r)),
+        Err(r) => fail_at("lowering", &format!("view admission: {}", r)),
     };
     let (program, entry_fn) = if is_language_profile(&profile) {
         match lower_language_program(&view, &entry) {
@@ -777,7 +789,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 let e = p.entry.clone();
                 (p, e)
             }
-            Err(r) => fail(&format!("lowering: {}", r)),
+            Err(r) => fail_at("lowering", &format!("lowering: {}", r)),
         }
     } else if is_coll_profile(&profile) {
         match lower_collections_program(&view, &entry) {
@@ -785,7 +797,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 let e = p.entry.clone();
                 (p, e)
             }
-            Err(r) => fail(&format!("lowering: {}", r)),
+            Err(r) => fail_at("lowering", &format!("lowering: {}", r)),
         }
     } else {
         match lower_program(&view, &entry) {
@@ -793,7 +805,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 let e = p.entry.clone();
                 (p, e)
             }
-            Err(r) => fail(&format!("lowering: {}", r)),
+            Err(r) => fail_at("lowering", &format!("lowering: {}", r)),
         }
     };
     let (files, manifest) = if is_language_profile(&profile) {
@@ -896,15 +908,15 @@ fn write_out_dir(dir: &str, out: &EmitOutcome) {
     let _ = dir; // callers pass the canonicalized dir already
     let dir = PathBuf::from(dir);
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        fail(&format!("create out_dir: {e}"));
+        fail_at("tool", &format!("create out_dir: {e}"));
     }
     for (p, c) in &out.files {
         if let Err(e) = std::fs::write(dir.join(p), c) {
-            fail(&format!("write {p}: {e}"));
+            fail_at("tool", &format!("write {p}: {e}"));
         }
     }
     if let Err(e) = std::fs::write(dir.join("manifest.json"), &out.manifest) {
-        fail(&format!("write manifest: {e}"));
+        fail_at("tool", &format!("write manifest: {e}"));
     }
 }
 
@@ -2093,12 +2105,14 @@ fn contained(cmd: &mut Command, deadline: std::time::Duration) -> ace_core::link
         },
     ) {
         Ok(r) => r,
-        Err(SubprocError::Deadline) => fail("deadline: the owned tree was killed before finishing"),
-        Err(SubprocError::Spawn(e)) => fail(&format!("spawn: {e}")),
-        Err(SubprocError::ContainmentUnavailable(d)) => {
-            fail(&format!("containment unavailable: {d}"))
+        Err(SubprocError::Deadline) => {
+            fail_at("tool", "deadline: the owned tree was killed before finishing")
         }
-        Err(other) => fail(&format!("contained run failed: {other:?}")),
+        Err(SubprocError::Spawn(e)) => fail_at("tool", &format!("spawn: {e}")),
+        Err(SubprocError::ContainmentUnavailable(d)) => {
+            fail_at("tool", &format!("containment unavailable: {d}"))
+        }
+        Err(other) => fail_at("tool", &format!("contained run failed: {other:?}")),
     }
 }
 
@@ -2126,10 +2140,19 @@ fn compile_and_run(
         std::time::Duration::from_secs(COMPILE_DEADLINE_SECS),
     );
     if out.exit_code != Some(0) {
-        fail(&format!(
-            "{src} compile failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ));
+        // PLAN-1145 AC-02: separate the rustc/LLVM/OS failure classes — a
+        // linker or filesystem fault never reached the program under test
+        // (environment), while a rustc error in the generated Rust IS the
+        // observable outcome of that row (semantic).
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        let stage = if stderr.contains("linking with") || stderr.contains("LNK") || stderr.contains("LINK :") {
+            "link"
+        } else if stderr.contains("could not write output") || stderr.contains("permission denied") {
+            "tool"
+        } else {
+            "compile"
+        };
+        fail_at(stage, &format!("{src} compile failed: {stderr}"));
     }
     // The provider DLL loads as a process dependency — place it next to
     // the produced exe (a DLL search location on Windows).
@@ -2141,7 +2164,7 @@ fn compile_and_run(
     run.current_dir(dir);
     let run = contained(&mut run, std::time::Duration::from_secs(RUN_DEADLINE_SECS));
     if run.exit_code != Some(0) {
-        fail(&format!("{exe_name} exit non-zero"));
+        fail_at("run", &format!("{exe_name} exit non-zero"));
     }
     (
         String::from_utf8_lossy(&run.stdout).trim().to_string(),

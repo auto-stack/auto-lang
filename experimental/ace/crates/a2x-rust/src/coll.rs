@@ -574,6 +574,19 @@ pub fn a2x_lang_take_err() -> A2xStr {
         .unwrap_or(A2xStr { buf: Some(String::new()) })
 }
 
+/// PLAN-1145 T-02: an INDEX trap is catchable (`catch e` sees
+/// `AutoTrap::ListIndex`), but it carried no message, so the A2R catch arm
+/// read `""` where AV hands the author the `IndexError: index N out of
+/// range` text. Record the message at the failing check — the protected
+/// region's intercept takes it back exactly like `fail(msg)`.
+pub fn a2x_lang_note_index(index: i32) {
+    A2X_LANG_ERR.with(|s| {
+        *s.borrow_mut() = Some(A2xStr {
+            buf: Some(format!("IndexError: index {} out of range", index)),
+        })
+    });
+}
+
 impl A2xCollElem for A2xDyn {
     fn a2x_elem_free(&mut self) { *self = A2xDyn::Nil }
     fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
@@ -596,21 +609,26 @@ impl A2xCollElem for A2xDyn {
 /// helper names/shapes as the 902 core, with the collections trap set) +
 /// the list/billing/cleanup layer. Byte-stable for a crate version.
 pub fn collections_runtime_source(marks: &[&'static str]) -> String {
-    coll_family_runtime(marks, COLL_TRAPS_FROZEN, "")
+    coll_family_runtime(marks, COLL_TRAPS_FROZEN, "", false)
 }
 
 /// PLAN-1115 (T-03): the LANGUAGE channel runtime - the collections
 /// substrate with the widened dynamic-surface trap set and the dynamic
 /// value/object runtime appended.
 pub fn language_runtime_source(marks: &[&'static str]) -> String {
-    coll_family_runtime(marks, LANG_TRAPS, DYN_RT)
+    coll_family_runtime(marks, LANG_TRAPS, DYN_RT, true)
 }
 
-fn coll_family_runtime(marks: &[&'static str], traps: &str, extra: &str) -> String {
+fn coll_family_runtime(
+    marks: &[&'static str],
+    traps: &str,
+    extra: &str,
+    language: bool,
+) -> String {
     let mut s = String::new();
     s.push_str("// AUTO-GENERATED typed collections runtime (PLAN-904 AX-C) — DO NOT EDIT.\n");
     s.push_str("#![allow(dead_code)]\n\n");
-    s.push_str(&coll_core(traps));
+    s.push_str(&coll_core(traps, language));
     if !extra.is_empty() {
         s.push_str(extra);
     }
@@ -744,7 +762,7 @@ const LANG_TRAPS: &str = "    Foreign(i32),
     ObjectCycle,
 ";
 
-fn coll_core(traps: &str) -> String {
+fn coll_core(traps: &str, language: bool) -> String {
     let mut names = String::new();
     if !traps.is_empty() {
         // PLAN-1116 (T-03): the language channel adds the foreign
@@ -757,7 +775,35 @@ fn coll_core(traps: &str) -> String {
 "));
         }
     }
-    format!("{COLL_TRAP_HEAD}{traps}{COLL_TRAP_MID}{names}{COLL_TRAP_TAIL}{COLL_REST}")
+    let core = format!("{COLL_TRAP_HEAD}{traps}{COLL_TRAP_MID}{names}{COLL_TRAP_TAIL}{COLL_REST}");
+    // PLAN-1145 T-02: the index-trapped `IndexError` message exists only on
+    // the language channel (it writes the frame error slot). Every other
+    // channel keeps the frozen snippets byte-identically — the substitution
+    // is skipped entirely.
+    if !language {
+        return core;
+    }
+    core.replace(
+        "let idx = usize::try_from(index).map_err(|_| AutoTrap::ListIndex)?;",
+        "let idx = usize::try_from(index).map_err(|_| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })?;",
+    )
+    .replace(
+        "l.buf.get(idx).copied().ok_or(AutoTrap::ListIndex)",
+        "l.buf.get(idx).copied().ok_or_else(|| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })",
+    )
+    .replace(
+        "l.buf.get(idx).ok_or(AutoTrap::ListIndex)",
+        "l.buf.get(idx).ok_or_else(|| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })",
+    )
 }
 
 const COLL_REST: &str = r#"
