@@ -107,7 +107,7 @@ T-01 和定向源码复现可与 [1154](archive/1154-age-w1-av-types-and-ownersh
   - work，AC-01～04。依赖相应例的修复，单例满足即记录可消费收据。011 整例依赖 T-02、T-03。
 - [x] T-06 独立复审
   - review，AC-05。依赖 T-05。
-- [ ] T-07 落地与回填
+- [x] T-07 落地与回填
   - merge，AC-06。依赖 T-06。985 §14 统一沉淀和 W1 签发由 985 负责。
 
 ## 9. 复审记录
@@ -412,10 +412,10 @@ R1 的教训：动态值的**表示**不该为读侧的便利而改；读侧按�
 | `landed` | auto-lang：开发分支变基到 master `ae32f5f9b`（其间 master 只多了两个纯文档提交），`git range-diff` 18/18 个提交均为 `=`（补丁等价）；`git merge --ff-only` 后 master 尖端 = 交付提交 **`89550449c`**，无合并提交。auto-ui：`git merge --ff-only`，master 尖端 = 交付提交 **`d4c7a7af`**。`experimental/` 与 `stdlib/` 在复审提交 `a368de41a` 与交付提交 `89550449c` 之间逐字节相同（`git diff --stat` 为空），故固定组与真窗收据对交付提交有效、未重跑 |
 | `canonical_verified` | `docs/specs/ace-migration/m2-autoui.md` @ `f3f8ee66…`（新增「PLAN-1153 的 W1 源码解析与包绑定补接收」节）；`docs/specs/ace-migration/m2-dynamic.md` @ `e8050092…`（新增「动态行：装法、读侧容忍与无损加宽」节）；均在交付提交 `89550449c` 内 |
 | 回填 | 985 §5：r38 的 011 行补「包面已收」、新增「PLAN-1153 处置注记」（`a6dcc22fc`）；债务台账新增 D-1153-01、D-1153-03、D-1153-04，并把 D-1155-01 的 owner 由「PLAN-1153（在途）」改派为待定（1153 范围不含 012；归档时按其复现命令实跑仍退出 4、同一报错） |
-| `archived` | `docs/plans/archive/1153-age-w1-source-parsing-and-binding.md`，`status: archived`，`completion_kind: delivered`；任务 T-01～T-07 共 7 项 |
-| `cleaned` | 见下一条（清理完成后补记） |
+| `archived` | `docs/plans/archive/1153-age-w1-source-parsing-and-binding.md`，`status: archived`，`completion_kind: delivered`；任务 T-01～T-07 共 7 项、7 项已勾；归档提交 `663eb2a4c`，清理回执随后一个提交 |
+| `cleaned` | `pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 对 `D:/autostack/.wt/lang-1153/{auto-lang,auto-ui,auto-web,auto-down}` 四个均输出 clean；四个工作树 `git status` 干净、未合并提交数 0、HEAD 均已包含在各仓 master；`git worktree remove` 四个全部成功，`git branch -d plan-1153-dev`（auto-lang @ `89550449c`、auto-ui @ `d4c7a7af`）成功，组目录 `D:/autostack/.wt/lang-1153` 已删。`D:/autostack/plan-artifacts/plan-1153/`（约 42GB，其中两个 cargo target 占 33GB＋8.6GB）在记录折叠进本文件后整目录删除，删除前 wt-guard 输出 clean；D 盘可用空间 93GB → 135GB。登记表 `plan-artifacts/.retention/policy.json` 追加本计划的 merge closeout（action=deleted、outcome=delivered/archived、无 artifact hold）；该 scope 开工时未登记（当时漏了），已一并记入。构建中间产物随工作树与 scope 删除，未回收。 |
 
-`stage: merge | plan_id: PLAN-1153 | plan_revision: 3 | outcome: pass | delivery_commit: auto-lang 89550449c, auto-ui d4c7a7af`
+`stage: merge | plan_id: PLAN-1153 | plan_revision: 3 | outcome: pass（delivery、canonical、archive、clean 四项均已核验）| delivery_commit: auto-lang 89550449c, auto-ui d4c7a7af | archive: docs/plans/archive/1153-age-w1-source-parsing-and-binding.md | cleanup: 四个工作树、两个分支、组目录与 plan-artifacts/plan-1153 均已删除`
 
 **未闭合、已具名的项**（不随归档消失）：D-1153-01（011 `--source` 四项组件面能力）、D-1153-03（同一 handler 两次调用同一 helper / 循环体读 model 字段）、D-1153-04（018 另三条路由）；另有 D-1155-01（012 `--source`）原指派本计划，已改派待定。既有红两例（AutoUI prep）与 15 例缺准备 provider 为基线，未处理。
 
