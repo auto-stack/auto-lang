@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 10
+plan_revision: 11
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -18,6 +18,25 @@ affects: [ace, auto-ac, autoui]
 # [PLAN-1097] ACE AutoUI 原生 AC 宿主和 W2 交付
 
 ## 0. 变更摘要
+
+### 2026-11-29 r11 · 复审 r4 pass 与编译器侧切片阶段合入
+
+- **独立复审 r4**（对 `d1ca52ab0`）：**pass**。R-22／23／24 关闭；复审人自行枚举 `publish_pair` 的 10 条
+  分支，除一条极罕见分支（R-27）外无"静默丢旧回执"。留 4 条**不阻断**的备注：
+  R-25 分支 3 的错误文案不说旧回执路径且未测；R-26 "无旧对"时文案仍说"留在旧模块旁"；
+  R-27 `exists()` 把元数据错误当作"不存在"（极罕见，可能静默丢旧回执）；R-28 规范 §3／§7 两句
+  对应过强。**未修**——保持被复审的提交原样，记为后续项（随 1161 或下一切片处理）。
+- **下游组** `cargo t ace-av`（`d1ca52ab0`）：1959 例，1943 过、16 红、33 跳过（80.0s）。16 红 =
+  `c_provider_1125` ×8 + `py_lane_probe_1094` ×7（外部 C／Python 工具链的准备产物缺失，归档计划
+  1152／1154 已记为 master 同形复现）+ `sys973_v03_process_spawn_capture_timeout_exit` ×1（并发负载
+  超墙钟预算；本次隔离重放 2/2 绿，8.6s／8.4s）。
+- **阶段合入**：master **`c96781599`**（`--no-ff` 合并 `plan-1097-dev` 的 5 个提交；与 master 无文件
+  重叠、`merge-tree` 干净）。worktree 已快进到 `c96781599`，合并后的树上 `acmod` 两套 14 例复验全过。
+  worktree **保留**（计划继续），plan-artifacts 目录保留。
+- **Q-1097-03 关闭**：用户未就第四轮复审作答；按先前"接着 WIP 做，完成后走复审／合入"的裁定与计划
+  合同（独立复审 pass 后阶段合入）执行。合入只在本地，未 push。
+- **本切片交付边界**：`IF-1068-AC-DESKTOP` **未签发**——它要 V-AC-DESKTOP／OWNER 的真窗口与机器码
+  事件证据，归 1161。T-02 仍未勾。
 
 ### 2026-11-29 r10 · 复审 r2／r3、两轮修复与三轮上限处的诊断
 
@@ -318,6 +337,10 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 
 ## 9. 复审记录
 
+2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r11 | round: 4（编译器侧切片 `d1ca52ab0`） | from: work | outcome: **pass**（4 条不阻断备注） | findings: R-1097-25..28（见 §0 r11，未修）。R-22／23／24 关闭；复审人自枚举 `publish_pair` 10 条分支，仅 R-27 一条极罕见分支可静默丢旧回执。复验：两套 14 例全过、r7 组运行数字与声称一致、clippy 切片文件仅既有行诊断。| next: merge（阶段合入）。
+
+2026-11-29 stage: merge | plan_id: PLAN-1097 | plan_revision: r11 | scope: T-02 编译器侧切片（阶段落主，非归档） | outcome: pass | master: **`c96781599`**（合并 `plan-1097-dev@d1ca52ab0`，5 提交） | receipt: **未签发** `IF-1068-AC-DESKTOP`（待 1161 的真窗口证据） | gate: `cargo t ace-native` 323/346、23 红＝D-1129-06（22）+ D-1142-05（1）；`cargo t ace-av` 1943/1959、16 红＝外部工具链准备产物缺失（15）+ 并发墙钟超时（1，隔离重放 2/2 绿）| spec 增量: 新 `docs/specs/auto-ac/component-loadable-module.md`；`native-backend-and-retirement.md` 增「PLAN-1097：可加载模块通道」| worktree: 保留并快进到 `c96781599`；plan-artifacts/plan-1097 保留 | 未 push | next: user（Q-1097-04；1161 是否开工）。
+
 2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r10 | round: 3（`25e06b529`） | from: work | outcome: **needs_fix**（1 应修 + 2 备注） | findings: R-1097-22（发布在两条失败分支丢旧回执：新回执改名失败时撤销无物可撤、回滚被判失败却不尝试放回；模块改名失败且撤新回执失败）；R-1097-23（同 stem 并发构建不串行，备注）；R-1097-24（导出目录声明大小过小，备注）。r2 的 6 条：R-17/18/19/20 关闭、R-21 本仓部分关闭、R-16 部分关闭。复审人实测：Windows 上对已映射模块替换失败（winerror 5），`acmod_rebuild_over_a_mapped_module…` 走「保留上一对」分支且对错误实现有效。| next: work（先诊断）。
 
 2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r10 | round: 2（`2ce8c8148`） | from: work | outcome: **needs_fix**（2 应修 + 4 备注） | findings: R-1097-16..21（见 §0 r10 表）。r1 的 15 条：13 关闭、R-05/R-07/R-10 部分关闭。| next: work。
@@ -381,6 +404,8 @@ r41 时 `UI-W1-AV` 因画廊首页 `index`（D-985-W1-06）未收而不签发。
 **未经独立复审**。需要裁定：(a) 对 `d1ca52ab0` 再做一轮独立复审，pass 后阶段合入 master；
 或 (b) 直接阶段合入（风险：发布路径的三条修复只有我这边的测试证据）；或 (c) 暂不合入，先做宿主侧。
 推荐 (a)。合入前拟执行下游消费者组 `ace-av`（V-1160-AV-CONTROL）。
+
+**2026-11-29 r11 关闭**：已执行 (a)——r4 pass 后跑 `ace-av`，阶段合入 master `c96781599`。用户未就本轮提问作答，依先前裁定与计划合同执行；如需撤回，`git revert -m 1 c96781599` 可整体回退。
 
 ### Q-1097-04（待用户裁定，2026-11-29）`str` 状态载体是否立项
 
