@@ -849,7 +849,7 @@ fn receipt_json_root(
     out.push_str(&format!("  \"source_sha256\": \"{source_sha256}\",\n"));
     if let Some((entry, manifest)) = package {
         out.push_str(&format!("  \"entry\": \"{}\",\n", json_escape(entry)));
-        out.push_str("  \"units\": [\n");
+        out.push_str("  \"modules\": [\n");
         for (index, (key, sha)) in manifest.iter().enumerate() {
             out.push_str(&format!(
                 "    {{\"key\": \"{}\", \"source_sha256\": \"{}\"}}{}\n",
