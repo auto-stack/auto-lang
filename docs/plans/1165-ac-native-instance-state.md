@@ -5,7 +5,7 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 5
+plan_revision: 6
 current_step: 3
 total_steps: 7
 depends_on: [PLAN-1097]
@@ -336,10 +336,13 @@ T-03 完成后 T-02 遗留的 AC-02 `take-then-fail` 项才算闭合。
 
 **当前阻断（r5，提交 `4c0399a0e` 后前移）**：cell 物化已补（`event_cell_type` 接受已声明 record →
 `TypeRef::Record`；`cell_placeholder` 用模型初值；seed 跳过 record 字段），v-d 形源已通过前门与 gate，
-现在卡在 MIR 校验：`verify.field-borrow: record type t_rec_Profile's field name has borrowed type str;
-record fields must own their text`。即组件前门对**同一文件内**声明的 record 把 `str` 解释为借用；
-013/023 的 record 走包/类型文件投影路径时会被 AGE 归一成 owned。下一步：在根车道的 record 声明投影处把
-字段 `str` 归一为 `StrOwned`（与 `age_component.rs:3979` 的字段映射同律），再跑探针。
+record 字段 `str`→`StrOwned` 的归一已在 `out_items` 投影处补上（`4c0399a0e` 之后一笔），但探针仍未
+转绿，剩下两处并列阻断：① 带 `on` 的源在 **AGE 视图投影**就报 `source.age.structure: expected spacer at
+the declared bare-tag slot`（handler 体里的 `.user.name` 嵌套写形不被视图/处理器语法接受）；② 无 handler
+的源会退到**场景车道**，那里还有未补的 `field_type(f).expect("field gate passed")` 物化点（
+`age_component.rs` 场景版，需与事件版同改）。下一步：先补场景车道的 record 物化并改探针源为
+**整 record 赋值**（`.user = Profile { ... }`）或改用 `seed` 覆盖，绕开嵌套字段写；若整赋值仍被投影拒，
+则在 AGE 处理器重写里把 `rec.field = v` 归一为 `cell_set` 的 record 更新。
 
 （以下为 r4 时的记录，保留作历史）**前一阻断**：通过 gate 后在 cell 物化处 panic——`event_cell_type(f)` 只认
 builtin/`List`，record 字段还需要：① `TypeRef` 的具名类型注解（`type Profile` → cell 类型）；
