@@ -268,3 +268,26 @@ carry：`take-then-fail` 负控不在本轮落地——`GlobalTake` 唯一产者
 状态化返回；本轮的 `rollback` 只由 `commit` 中毒触发。T-03 落地状态化返回时用同一 epoch 机制补
 `take-then-fail`（0 双释放证据）。AC-02 的其余各项已由上面的探针覆盖。
 
+## 12. T-03 预备记录（B-3，下一步开工点）
+
+T-02 收尾时已定位本轮需要的全部改动面（行号为 `f620a544b` 基面），B-3 按下列顺序做：
+
+1. **机器 ABI 加状态**：`emit.rs::cranelift_sig_of_stateful` 在 returns 首位插 `I32` status（参数侧不变），
+   初始器随之变 `(state) -> (status, value)`（Design 65 §3.3②）。
+2. **返回点**：`lower.rs` 的 `Terminator::Return`（约 :4515–4550）在任何返回形状前补 `iconst 0`；文本叶
+   `(ptr,len)` 变 `(0, ptr, len)`。**trap 块**（:556 起现在的 `ExitProcess(70)`）改为具名状态返回：
+   `${-(1000+reason)}` ＋按签名补零；`LangFail`（:4556）同样返 `-1001`，两者前都跑 `emit_exit_sweep`。
+   这是"模块不导入 `ExitProcess`"的结构保证——不是白名单审计兜底。
+3. **调用点**：`lower.rs` 调用发射（:2790 起）读 `inst_results[0]` 为 status，负则先 sweep 再跳本函数
+   失败块（返回该 status 与零结果）；非负则从 `inst_results[1..]` 取原结果。
+4. **入口包装**（`acmod_state.rs::emit_entry_wrapper_coff`）恢复被 B-2 注掉的 status 检查：负 → `rollback`
+   ＋返回该值；`commit` 中毒 `-31` 同路。文本 thunk（`acmod_thunk.rs`）把叶的负 status 折进
+   `i32::MIN + |status|`（Design 65 §3.2 的 thunk 帧）。
+5. **导入审计**（`emit.rs::admit_stateful_module`）：拒绝 `ExitProcess`／`mn_exit`／`mn_coll_abort`
+   进入根车道产物；PE 导入表实读作证据（探针侧读导出表已有 `acmod_load` 的 PE 解析器可复用）。
+6. **失败载体**（V-1165-EXIT / INITFAIL）：宿主无法调用模块内 `ac_rt_fail_nth_alloc`（运行时静态链进
+   DLL，探针进程里是另一份 ledger），因此受控失败用**语言级运行期错误**（如处理体内除零 trap → 具名状态）
+   作探针源，而不是分配注入；`take-then-fail` 的 `GlobalTake` 产者仍需包访问器（
+   `lowering/src/hir_adapter.rs:6202`），与 B-3 同轮用 MIR 级用例补。
+
+T-03 完成后 T-02 遗留的 AC-02 `take-then-fail` 项才算闭合。
