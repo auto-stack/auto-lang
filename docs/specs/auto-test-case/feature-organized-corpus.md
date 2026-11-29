@@ -309,7 +309,14 @@ Case，分两组：
 lane 逐值对照、事件行逐字对照；`torch_ref.py` 直接调用 CPU PyTorch（`-P -B`）。冻结环境：
 Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 
-来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)；
+分派组的直接执行方式与夹具声明见 [PLAN-1148](../../plans/1148-av-corpus-python-fixtures.md)。
+
+**PLAN-1148 实测（2026-11-29，Windows x64，提交 `12c94074f`）**：`case-av-language-parity` 在该
+提交上三次运行，17 条分派检查逐条真实 PASS（0.68–1.04 s/条，逐条对原 `### Probe av` oracle 判定），
+两条 torch 保持 PASS；与基线 `c646dbf6c` 的组级结果按名对账为新增 17 PASS、SKIP 178→161、消失 0，
+其余逐名相同。Auto 源与 oracle 未改动；`ace-abi` 的 `py_binop_1137` 8 条全绿，
+`case-a2py-language-parity` 38 PASS（A2PY 选择不变）。
 
 ## 两级编号与主类别（PLAN-1140，delta-2026-11-26）
 
