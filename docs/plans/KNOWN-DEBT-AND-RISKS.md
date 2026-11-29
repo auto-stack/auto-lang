@@ -31,7 +31,7 @@
 - **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
 - **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
 
-## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
+## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（CLOSED，2026-11-29 PLAN-1148 merge 关闭）
 
 [python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad)
 的 17 个分派用例依赖确定性模块
@@ -39,8 +39,10 @@
 导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料
 固定为 AV 阶段议题 `AV-ONLY-1078-1096`（owner PLAN-1078），会把这些跳过归到那条议题名下；真实原因是本条。
 用例本身没有欠账：`ace-abi` 的 `py_binop_1137`（AV）与 `ace-a2x-python` 的 `py_binop_1137`（A2PY）在同一份作者源上
-真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器，由 [PLAN-1148](1148-av-corpus-python-fixtures.md) 承接；关闭条件=语料运行器具备夹具导入路径
+真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器，由 [PLAN-1148](archive/1148-av-corpus-python-fixtures.md) 承接；关闭条件=语料运行器具备夹具导入路径
 （或可声明每用例的导入目录），移除这 17 个 `#ignore` 并由运行器直接运行。
+
+- **关闭收据（2026-11-29，PLAN-1148 交付提交 `36c9a3504`）**：关闭条件三项均已满足并经独立复审。① 语料运行器具备夹具导入路径：`### Auto` 的可选属性 `import-module: "<fixture 根相对路径>"`，TestCase 以 sidecar 准入规则读取、哈希并把字节物化到本次运行产物目录，AV worker 在该次运行自己的 provider 会话上把它放到模块搜索路径最前（运行前插入、运行后弹出）；声明与作用域见 [文档式用例](../specs/auto-test-case/document-cases.md) 的"导入夹具"条。② 17 个 `#ignore` 已全部移除（语料 diff 恰为 17 行 `-#ignore` + 17 行 `import-module`，Auto 源与 oracle 未改）。③ 运行器直接运行：`case-av-language-parity` 在交付提交上 17 条逐条真实 PASS（0.85–1.19 s/条，逐条对原 `### Probe av` oracle 判定）；与基线 `c646dbf6c` 的组级结果按名对账为新增 17 PASS、SKIP 178→161、消失 0。`ace-abi` 的 `py_binop_1137` 清单断言改为逐条固定"已启用且声明同一夹具"（8/8 绿）。范围边界（其它适配器不消费该声明）与"同名模块不替代"的覆盖边界记在 PLAN-1148 §5/§11，不构成本条欠账。
 
 ## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
 
@@ -5125,6 +5127,7 @@ PLAN-1109 冻结 `ace-abi` 运行中 25 条 `source_foreign` 用例失败。以�
 
 - 主责归 ABI 源外调和 A2C 运行时维护方。关闭条件是按正式信任来源复核摘要变更，同一完整 ABI 目标确认原 25 条测试的真实恢复结果。
 - 同次 `ace-facade` 基线重放的 `p969_t02_console_lane_grants_and_capture` 属现有 D-1098-01 控制台具名入口断言问题。它维持失败计数，维护归属和关闭条件沿用该项。
+- **同族补充（2026-11-29 PLAN-1148 merge 门观测）**：`ace-adapters` 组的 `test_cases::abi::source_protocol_tests::source_parent_oracle_failure_rejudges_the_same_compiler_root_without_caching_pass` 报同一 `abi worker error restore: foreign.authority.runtime-or-emitter`（118 ok / 1 failed）；基线版本上同一断言同样 FAILED。并入本条族的基线清单，关闭条件同上。
 
 ## D-BATCH-01-PINS-STALE — auto-lang-core aac_baseline/obligation_ledger 身份与收据钉过期（OPEN，2026-11-22）
 
@@ -6089,3 +6092,20 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：带包导入的页面在 AC 模块构建期不可构建。
 - **owner**：AC 组件包接线（与 PLAN-1144 的直接语言缺口按"是否组件面"分工：本条是组件面的包接线，不交 1144）。
 - **关闭条件**：含 `use` 的组件源能经 AC 包接线构建出模块，这 15 页的首个失败点前移或转绿。
+
+## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
+
+- **现象**：`case-av-language-parity` 中 `legacy.cookbook.asynchronous.002_timeout`（check `av`，`ac-av/language-source-run-v1`）FAIL：`completion[outcome] mismatch: expected "success", actual "diag (diag verify.type-mismatch)"`，stdout 期望 `Result: 89
+` 实得空。
+- **归因**：基面既有。基线 `c646dbf6c` 的组级运行与单条重放同为该值；PLAN-1148 未触及该用例及其路径（它不声明夹具、无 foreign provider）。该用例是语料 AV 视图在本基线上唯一的非环境 FAIL。
+- **影响**：`cargo t case-av-language-parity` 的组横幅在 master 上恒为 FAIL（另有 torch 墙钟的 D-1129-04），只能靠按名对账判定回归。
+- **owner**：AV 语言源 verify（类型不匹配）+ `async` cookbook 用例作者。
+- **关闭条件**：定位 `verify.type-mismatch` 的具体类型与来源并修复（或确认用例期望需要更新并说明理由），该检查在 `case-av-language-parity` 转绿。
+
+## D-1148-02 — `corpus` 固定组的只读输入发现自身 panic，组无法进入执行（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
+
+- **现象**：`cargo t corpus` 在准备/发现阶段失败（`read-only input discovery failed: vm-cache-inputs`）：`tests::vm_file_tests::inventory_vm_cache_read_only`（`--ignored`）在 `crates/auto-lang/src/tests/vm_file_tests.rs:198` panic `vm entry 17_cffi/001_strlen: canonical VM case legacy.17_cffi.001_strlen.strlen is absent`，组内用例一条未跑。
+- **归因**：基面既有。基线提交 `c646dbf6c` 上同一 panic；PLAN-1148 未触及 `17_cffi` 条目、迁移映射或 VM 缓存清单。另：冷 worktree 首次运行时该发现步骤先因测试二进制未构建报 `WinError 2`（`corpus` 组 `tools: []`，不自行准备 `auto-lang` 的 lib 测试二进制）。
+- **影响**：`corpus` 组（VM/Cookbook/书稿完整语料）当前无法作为回归门使用。
+- **owner**：VM 缓存输入清单（`vm_file_tests` inventory）与语言语料迁移映射的维护者。
+- **关闭条件**：`inventory_vm_cache_read_only` 在 master 上通过（缺失条目补齐或从清单移除并说明），`cargo t corpus` 进入执行并给出逐用例结果。
