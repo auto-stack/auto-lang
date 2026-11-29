@@ -37,6 +37,9 @@ affects: [ace, auto-ac, autoui]
 - 组：`cargo t ace-native` 348/325、`cargo t ace-av` 1965/1945——红项全部是已登记基线/环境
   （D-1129-06 ×22、D-1142-05 ×1、`foreign.prepared` 外部 C/Python 工具链 ×20 含 1148 新例）；
   合并后树上 `acmod` 16 例、宿主 12 例全过。
+- **T-01 复跑**（静态准入后，107 页）：**8 页**构建出模块（新增 `ace-hello-minimal` 与 `widgets/{absolute,area-chart,bar-chart,donut-chart,line-chart}`），`component-shape` 一类清零；仍 99 页
+  被拒，其中 **73 页**卡在 `str` 状态载体（D-1097-01）、15 页 `use`、5 页槽位、4 页结构、其余各 1。原始
+  结果 `plan-artifacts/plan-1097/t01-probe2/results.tsv`。
 - **收据签发**：`IF-1068-AC-DESKTOP` **已签**，边界具名：Windows x64；`state.mode: module`（每实例一份
   模块副本）；`Str` 载荷与 `str`/record 状态 cell 拒；标量载荷目前只有引擎级驱动面（窗口输入一律铸
   `Str`，尚无 `int` 载荷的产者）。V-AC-DESKTOP 与 V-AC-DESKTOP-OWNER 见 §5／§6。
@@ -154,12 +157,12 @@ Widgets 页；原始结果 `plan-artifacts/plan-1097/t01-probe/results.tsv`）�
 
 | 页数 | 首个失败点 | 性质／责任 |
 |---|---|---|
-| **2** | 无（`ui/ace-node-counter`、`widgets/kitchen-sink` 构建出模块） | 已通构建，待宿主侧实跑 |
-| **72** | `acmod.state.unsupported-carrier`：`str` 类型的 model 字段没有标量状态载体 | 单一根因。原生状态车道只收标量；Design 63 §6 划为"不做、另行立项"。见 D-1097-01 |
+| **2 → 8** | 无（r9：`ui/ace-node-counter`、`widgets/kitchen-sink`；r13 静态准入后新增 `ui/ace-hello-minimal`、`widgets/{absolute,area-chart,bar-chart,donut-chart,line-chart}`） | 已通构建；`ace-node-counter` 与 `ace-hello-minimal` 已在真窗口里机器码执行，其余待接通 |
+| **72 → 73** | `acmod.state.unsupported-carrier`：`str` 类型的 model 字段没有标量状态载体 | 单一根因。原生状态车道只收标量；Design 63 §6 划为"不做、另行立项"。见 D-1097-01 |
 | 15 | `text source.unsupported`：`use` 不在本 source profile | 包导入接线（AV 走包车道的源准备）。见 D-1097-03 |
-| 6 | `text source.age.component-shape`：组件切片要求至少一个 `model` 字段 | 无状态组件（如 `ace-hello-minimal`）不在切片内 |
+| 6 → **0** | ~~`text source.age.component-shape`~~ | r13 静态准入后全部构建通过（`ace-hello-minimal` 等），见上表 |
 | 5 | `text source.age.slot`：声明槽位处期望 `node` | 前门语法，逐页看 |
-| 12 | 结构/裸标签、`model` 字段、view-data 列表字面量、参数化 style 调用、重复 handler、绑定未定义 | 前门各自具名，逐页看 |
+| 12 → 18 | 结构/裸标签、`model` 字段、view-data 列表字面量、参数化 style 调用、重复 handler、绑定未定义 | 前门各自具名，逐页看 |
 
 结论：W2 全量的大头是 **`Str` 状态 cell 进原生模块**（72/107），其次才是宿主接线；这两件都超出
 本切片。
