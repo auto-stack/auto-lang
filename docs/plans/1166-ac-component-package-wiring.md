@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 14
+plan_revision: 15
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r15 | outcome: eval_expr 已修（入口模块本地声明入改写映射）；下一缺口=包车道后置转换（self/view-data） | next: work（纳入后置转换 → Str 载荷帧）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r14 | outcome: 裸 `[]`＝List 载体边界（不扩门，D-1166-01）；AC 缺口收敛到 7 条 | next: work（Str 载荷帧/包 lowering/eval_expr 三刀，或转 T-07 复审）
 
@@ -451,3 +453,16 @@ AC 阶段 20 条的归组：
 - 产品入口页级 census（40 页）最终分类：**OK 8 / AC 缺口 7 / List 边界 5 / AV 阶段 20**。
   AC 缺口 7＝3 条 `Str` 载荷帧、1 条包路径数值 lowering、1 条 loop 展开文本叶、1 条 `eval_expr` 改写缺口、
   1 条 native HTTP 边界。
+
+## 24. T-06 `eval_expr` 缺口修复与下一缺口（2026-11-30，提交 `466cfa7b7`）
+
+- **根因**：`eval_expr` 是入口模块**自己的** `fn`（011-calculator `app.at:1300`），绑定器把它 mangle 成符号；
+  我们的改写映射只覆盖 `use` 导入，没有入口模块自身声明 → 派生 handler 体里的调用解析失败。
+- **修复**：`import_symbol_map` 追加 `bound.origins`／`bound.type_origins` 中 `module == entry` 的声明
+  （fn→符号、type→类型符号），导入优先、同名用 `or_insert` 不覆盖。011 的 `no function named eval_expr` 消除。
+- **重跑 census（40 页）**：OK 8 / AC 12 / AV 20 不变，但**组成变化**：`eval_expr` 页转为下一条首错
+  `app::app:167:34: no local named self / numeric receiver has no method clone`——该表达式依赖包车道在
+  bind **之后**的组件重写（`finish_widget_properties`/view-data `self.*` 重写/场景元素解析），我们的
+  事件编译目前只做绑定，未跑这些后置步骤。
+- 结论与下一步：把包车道的后置转换（widget 属性、`self.*`/view-data 重写）纳入 `compile_age_package_event_program`
+  的 bind→derive 之间/之后；之后再看 `Str` 载荷帧（D-1166-02）与包路径 lowering 的 `slot 0`。

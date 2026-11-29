@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 21
+plan_revision: 22
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -594,3 +594,13 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - List 边界 5：4 条裸 `[]` model 字段（无元素类型，store 推断不给 AC 采用点）＋1 条 `unsupported-carrier`
   `__age_ev_g_cities`——List cell 在根内无载体，属 PLAN-1165 载体边界；登记 D-1166-01，不扩门。
 - AV 阶段 20：非 AC 缺口（页面在 AV 投影/装载阶段即拒），按原 AV 车道归属。
+
+### 2026-11-30 r22 · T-03 回填：`eval_expr` 缺口关闭，下一缺口=包车道后置转换
+
+- PLAN-1166 修复 `eval_expr`：入口模块**本地** `fn`（011-calculator）未进改写映射；现按 `bound.origins`
+  的入口模块声明入映射（fn/type）。`no function named eval_expr` 消除。
+- 产品入口 census：OK 8 / AC 12 / AV 20（数值不变，组成前移）；011 的下一条首错为
+  `no local named self / numeric receiver has no method clone`——依赖包车道 bind 之后的组件后置转换
+  （widget 属性、`self.*`/view-data 重写），AC 包入口尚未执行这些步骤。
+- AC 缺口清单更新：3 条 `Str` 载荷帧（D-1166-02）、1 条包路径 lowering、1 条 loop 展开、**1 条后置转换**、
+  1 条 native HTTP；List 边界 5（D-1166-01）。
