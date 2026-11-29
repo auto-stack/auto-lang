@@ -36,13 +36,13 @@ mod live_view;
 pub(crate) mod text_input;
 pub(crate) mod widget_lists;
 mod widget_runtime;
+pub use live_view::{widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
 pub(crate) use widget_runtime::add_widget_runtime_state;
 pub(crate) use widget_runtime::runtime_computed_name;
 pub use widget_runtime::{
-    widget_timer_interval_ms, AgeWidgetRuntimeComponent, AgeWidgetRuntimeHandler, AgeWidgetRuntimeTimer,
-    AgeWidgetRuntimeWatch, AgeWidgetWatchSource,
+    widget_timer_interval_ms, AgeWidgetRuntimeComponent, AgeWidgetRuntimeHandler,
+    AgeWidgetRuntimeTimer, AgeWidgetRuntimeWatch, AgeWidgetWatchSource,
 };
-pub use live_view::{widget_timer_fn_name_at, widget_view_fn_name_at, ImageSurfaceEventPayload};
 
 pub const WIDGET_UUID_SYMBOL: &str = "auto.widget.uuid.v1";
 pub const WIDGET_UUID_CAPABILITY: &str = "widget.identity/1";
@@ -737,13 +737,20 @@ pub enum AgeWidgetProperty {
         runtime_evaluator: Option<String>,
     },
     /// A scoped argument checked inside the enclosing authored view loops.
-    ScopedValue { name: String, checker: String, span: Span },
+    ScopedValue {
+        name: String,
+        checker: String,
+        span: Span,
+    },
     /// A child message channel bound to a declared parent message.
-    Message { name: String, target: String, payload: Vec<String> },
+    Message {
+        name: String,
+        target: String,
+        payload: Vec<String>,
+    },
 }
 
-pub type AgeWidgetRefs =
-    std::collections::BTreeMap<(String, String), Vec<AgeWidgetRef>>;
+pub type AgeWidgetRefs = std::collections::BTreeMap<(String, String), Vec<AgeWidgetRef>>;
 
 impl AgePackageCompilation {
     pub fn entry_node(&self) -> Option<&ComponentNode> {
@@ -803,6 +810,136 @@ pub fn compile_age_package(
             ops: Vec::new(),
         },
     )
+}
+
+/// PLAN-1166 T-03: the verified event program of a package-mode component.
+///
+/// The event derivation runs over the **bound** entry component (its names are
+/// already mangled), its generated items are appended to the bound merged
+/// program, and the package lane's resolution/typecheck/emit/verify tail runs
+/// unchanged. The result is what the stateful AC lane lowers.
+pub struct PackageEventChecked {
+    pub checked: crate::verify::CheckedModule,
+    pub fields: Vec<(String, String)>,
+    pub handlers: Vec<crate::source::age_component::ComponentEventHandlerOut>,
+    pub text_def_ids: Vec<String>,
+    pub cell_names: Vec<String>,
+    pub text_leaf_count: usize,
+    pub list_fields: Vec<bool>,
+    pub absent_handlers: Vec<(String, String)>,
+    pub hir_profile: crate::source::SourceProfile,
+    /// Package graph identity (entry + every bound module).
+    pub input_hash: String,
+}
+
+pub fn compile_age_package_event_program(
+    inputs: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<PackageEventChecked, Vec<Diagnostic>> {
+    let derived = crate::source::age_component::derive_component_event_items_for_package(
+        inputs,
+        entry,
+        alias,
+        capabilities,
+        node_index,
+        emit_texts,
+    )?;
+    let mut product = derived.product;
+    // Our generated names are hidden-prefixed; a user item must not squat on
+    // them (the binder checked the untouched program, so re-check after the
+    // append set is known).
+    for item in &product.bound.program.items {
+        let user_name = match item {
+            Item::Fn(f) => Some(f.name.name.as_str()),
+            Item::Store(s) => Some(s.name.name.as_str()),
+            _ => None,
+        };
+        if let Some(name) = user_name {
+            if name.starts_with("__age_ev_") {
+                return Err(vec![text_diag(
+                    "source.age.hidden-name",
+                    format!("the program uses the reserved name `{name}`"),
+                    Span { start: 0, end: 0 },
+                )]);
+            }
+        }
+    }
+    product.bound.program.items.extend(derived.items);
+    super::infer::complete(&mut product.bound.program)
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    // The AC lane consumes the text-record/owned surface; a program that needs
+    // the auto-language closure family keeps that profile so lowering picks
+    // the right entry.
+    let profile = if derived.hir_profile == crate::source::SourceProfile::Auto {
+        crate::source::SourceProfile::Auto
+    } else {
+        crate::source::SourceProfile::AgePackage
+    };
+    let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
+        &product.bound.program,
+        capabilities,
+        profile,
+        &[],
+        &[],
+    )
+    .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
+        .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let profile = if legacy_numeric_casts {
+        crate::source::SourceProfile::Auto
+    } else {
+        profile
+    };
+    let parts = crate::source::adapter::emit_resolved_packages_parts_profile(
+        &resolved,
+        &product.bound,
+        "packages",
+        profile,
+    )
+    .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let input_hash = parts.input_hash.clone();
+    let mut checked = if profile == crate::source::SourceProfile::Auto {
+        crate::verify::verify_auto_language_age_elem_view(parts.bundle)
+    } else {
+        crate::verify::verify_text_record_age_elem_view(parts.bundle)
+    }
+    .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
+    let plan = crate::verify::ModuleGlobalsPlan {
+        init_order: product.bound.init_order.clone(),
+        init_fns: product
+            .bound
+            .module_init_order
+            .iter()
+            .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+            .collect(),
+        facts: product
+            .bound
+            .globals
+            .iter()
+            .map(|(sym, decl)| crate::verify::GlobalFact {
+                symbol: sym.clone(),
+                name: decl.name.clone(),
+                mutable: decl.mutable,
+            })
+            .collect(),
+    };
+    checked.set_module_globals(plan);
+    Ok(PackageEventChecked {
+        checked,
+        fields: derived.fields,
+        handlers: derived.handlers,
+        text_def_ids: derived.text_def_ids,
+        cell_names: derived.cell_names,
+        text_leaf_count: derived.text_leaf_count,
+        list_fields: derived.list_fields,
+        absent_handlers: derived.absent_handlers,
+        hir_profile: profile,
+        input_hash,
+    })
 }
 
 /// 同 [`compile_age_package`]，但显式给出**消费者场景**（实例数与定向事件）。
@@ -901,27 +1038,35 @@ fn compile_age_package_mode(
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
     let uses_text_split = inputs.iter().any(|unit| {
         unit.source.match_indices(".split").any(|(index, name)| {
-            unit.source[index + name.len()..].trim_start().starts_with('(')
+            unit.source[index + name.len()..]
+                .trim_start()
+                .starts_with('(')
         })
     });
-    let uses_checked_text_methods = uses_text_split || inputs.iter().any(|unit| {
-        super::adapter::needs_text_predicates(&unit.source)
-            || [".to_lower", ".lower"].into_iter().any(|method| {
-                unit.source.match_indices(method).any(|(index, name)| {
-                    unit.source[index + name.len()..].trim_start().starts_with('(')
+    let uses_checked_text_methods = uses_text_split
+        || inputs.iter().any(|unit| {
+            super::adapter::needs_text_predicates(&unit.source)
+                || [".to_lower", ".lower"].into_iter().any(|method| {
+                    unit.source.match_indices(method).any(|(index, name)| {
+                        unit.source[index + name.len()..]
+                            .trim_start()
+                            .starts_with('(')
+                    })
                 })
-            })
-    });
-    if uses_text_split || inputs.iter().any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
+        });
+    if uses_text_split
+        || inputs
+            .iter()
+            .any(|unit| super::adapter::needs_linked_text_predicates(&unit.source))
         || inputs.iter().any(|unit| unit.source.contains(".substr("))
     {
-        let source = super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
-            .map_err(|d| vec![d])?;
+        let source =
+            super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
+                .map_err(|d| vec![d])?;
         product.sources.push(source);
     }
     // PLAN-118：包面 `.to(int)` 解析接枝（与文本谓词接枝同位，独立 helper）。
-    super::adapter::graft_package_integer_parse(&mut product.bound)
-        .map_err(|d| vec![d])?;
+    super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
 
     // 4) 唯一 verify：几何域 = text-record（与 979/960 同一条链）。
     // 解析/检查用**本面的真实身份**（AgePackage），与发射一致：AGE 的资源端口、
@@ -933,20 +1078,22 @@ fn compile_age_package_mode(
     // and collection verifier.
     let auto_type = |ann: &TypeAnn| {
         is_list_annotation(ann)
-            || matches!(ann.kind, TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64))
+            || matches!(
+                ann.kind,
+                TypeRef::Optional(_) | TypeRef::Builtin(TypeWord::U64 | TypeWord::I64)
+            )
             || matches!(&ann.kind, TypeRef::Generic { name, args } if (name.name == "Option" || name.name == "Future") && args.len() == 1)
     };
     let profile = if uses_checked_text_methods
-        || product.bound.program.items.iter().any(|item| {
-            match item {
-                Item::Fn(function) => {
-                    function_has_typed_list(function) || auto_type(&function.ret) || function.params.iter().any(|param| auto_type(&param.ty))
-                }
-                Item::Type(record) => record.fields.iter().any(|field| auto_type(&field.ty)),
-                _ => false,
+        || product.bound.program.items.iter().any(|item| match item {
+            Item::Fn(function) => {
+                function_has_typed_list(function)
+                    || auto_type(&function.ret)
+                    || function.params.iter().any(|param| auto_type(&param.ty))
             }
-        })
-    {
+            Item::Type(record) => record.fields.iter().any(|field| auto_type(&field.ty)),
+            _ => false,
+        }) {
         SourceProfile::Auto
     } else {
         SourceProfile::AgePackage
@@ -1115,17 +1262,27 @@ fn relabel_package_diags(mut diags: Vec<Diagnostic>) -> Vec<Diagnostic> {
 
 /// 扁平坐标的诊断归位到所属模块（保模块内偏移）——跨模块错误不报合成偏移。
 fn locate_all(bound: &super::packages::BoundPackages, ds: Vec<Diagnostic>) -> Vec<Diagnostic> {
-    ds.into_iter().map(|diagnostic| {
-        let super::packages::PackageDiagnostic { module, mut diagnostic } = bound.locate(diagnostic);
-        if let Some(segment) = bound.segments.iter()
-            .find(|segment| super::packages::unit_key(&segment.package, &segment.module) == module)
-            .filter(|segment| segment.source.is_char_boundary(diagnostic.span.start))
-        {
-            let (line, column) = crate::atom_text::line_col(&segment.source, diagnostic.span.start);
-            diagnostic.message = format!("{module}:{line}:{column}: {}", diagnostic.message);
-        }
-        diagnostic
-    }).collect()
+    ds.into_iter()
+        .map(|diagnostic| {
+            let super::packages::PackageDiagnostic {
+                module,
+                mut diagnostic,
+            } = bound.locate(diagnostic);
+            if let Some(segment) = bound
+                .segments
+                .iter()
+                .find(|segment| {
+                    super::packages::unit_key(&segment.package, &segment.module) == module
+                })
+                .filter(|segment| segment.source.is_char_boundary(diagnostic.span.start))
+            {
+                let (line, column) =
+                    crate::atom_text::line_col(&segment.source, diagnostic.span.start);
+                diagnostic.message = format!("{module}:{line}:{column}: {}", diagnostic.message);
+            }
+            diagnostic
+        })
+        .collect()
 }
 
 fn list_element(ann: &TypeAnn) -> Option<&TypeAnn> {
@@ -1148,8 +1305,10 @@ pub(super) fn is_bare_list_annotation(ann: &TypeAnn) -> bool {
 }
 
 pub(crate) fn is_model_record_list(ann: &TypeAnn, value: &Expr) -> bool {
-    matches!(list_element(ann).map(|elem| &elem.kind), Some(TypeRef::Record(_)))
-        && matches!(&value.kind, ExprKind::ArrayLit(items)
+    matches!(
+        list_element(ann).map(|elem| &elem.kind),
+        Some(TypeRef::Record(_))
+    ) && matches!(&value.kind, ExprKind::ArrayLit(items)
             if items.iter().any(|item| matches!(&item.kind, ExprKind::ObjectLit { .. })))
 }
 
@@ -1168,17 +1327,22 @@ pub(crate) fn view_data_property_value(
     if !matches!(&base.kind, ExprKind::Var(v) if v.name == "self") {
         return None;
     }
-    let field = node.view_data.iter().find(|field| field.name == name.name)?;
+    let field = node
+        .view_data
+        .iter()
+        .find(|field| field.name == name.name)?;
     super::age_component::view_data_init_expr(&field.literal)
 }
-
 
 /// PLAN-1153（026 真语料）：表达式**内部**（调用实参、操作数）对惰性 view-data
 /// 字段的读，与 [`view_data_property_value`] 的裸字段同一消费语义——按原字面量
 /// 内联。view-data 不进 model 字段表，留在表达式里会在求值函数中变成未绑定的
 /// `self`（026 的 `computed { dbNodes => filter_tree(.dbNodesFull, .treeFilter) }`）。
 /// 递归覆盖携带子表达式的全部形；不含 view-data 读时返回 `None`（调用方免克隆）。
-pub(crate) fn inline_view_data_reads(node: &super::age_component::ComponentNode, expr: &Expr) -> Option<Expr> {
+pub(crate) fn inline_view_data_reads(
+    node: &super::age_component::ComponentNode,
+    expr: &Expr,
+) -> Option<Expr> {
     let mut out = expr.clone();
     rewrite_view_data_reads(node, &mut out).then_some(out)
 }
@@ -1249,12 +1413,20 @@ fn child_exprs(expr: &mut Expr) -> Vec<&mut Expr> {
             out.push(base);
             out.extend(bounds.iter_mut().flatten());
         }
-        ExprKind::ObjectLit { fields } => out.extend(fields.iter_mut().map(|field| &mut field.value)),
+        ExprKind::ObjectLit { fields } => {
+            out.extend(fields.iter_mut().map(|field| &mut field.value))
+        }
         ExprKind::Range { start, end, .. } => {
             out.push(start);
             out.push(end);
         }
-        ExprKind::If { cond, then, else_chain, els, .. } => {
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
             out.push(cond);
             out.push(then);
             for (guard, value) in else_chain {
@@ -1263,12 +1435,18 @@ fn child_exprs(expr: &mut Expr) -> Vec<&mut Expr> {
             }
             out.extend(els.iter_mut().map(|value| &mut **value));
         }
-        ExprKind::Method { recv, args: this, .. }
-        | ExprKind::MethodCall { recv, args: this, .. } => {
+        ExprKind::Method {
+            recv, args: this, ..
+        }
+        | ExprKind::MethodCall {
+            recv, args: this, ..
+        } => {
             out.push(recv);
             out.extend(arg_exprs(this));
         }
-        ExprKind::Call { args: this, .. } | ExprKind::ConstCall { args: this, .. } => out.extend(arg_exprs(this)),
+        ExprKind::Call { args: this, .. } | ExprKind::ConstCall { args: this, .. } => {
+            out.extend(arg_exprs(this))
+        }
         ExprKind::CallValue { callee, args: this } => {
             out.push(callee);
             out.extend(arg_exprs(this));
@@ -1278,7 +1456,9 @@ fn child_exprs(expr: &mut Expr) -> Vec<&mut Expr> {
             out.push(rhs);
         }
         ExprKind::Unary { operand, .. } => out.push(operand),
-        ExprKind::CtorNamed { fields, .. } => out.extend(fields.iter_mut().map(|field| &mut field.value)),
+        ExprKind::CtorNamed { fields, .. } => {
+            out.extend(fields.iter_mut().map(|field| &mut field.value))
+        }
         ExprKind::Field { base, .. } => out.push(base),
         ExprKind::UnwrapOr { inner, fallback } => {
             out.push(inner);
@@ -1290,7 +1470,10 @@ fn child_exprs(expr: &mut Expr) -> Vec<&mut Expr> {
 
 fn function_has_typed_list(function: &FnItem) -> bool {
     if is_list_annotation(&function.ret)
-        || function.params.iter().any(|param| is_list_annotation(&param.ty))
+        || function
+            .params
+            .iter()
+            .any(|param| is_list_annotation(&param.ty))
     {
         return true;
     }
@@ -1341,7 +1524,12 @@ fn expand_model_record_literals(program: &mut super::ast::Program) -> Result<(),
         };
         for mut stmt in std::mem::take(&mut function.body.stmts) {
             if model_literal(&stmt) {
-                if let Stmt::Let { ann: Some(ann), value, .. } = &mut stmt {
+                if let Stmt::Let {
+                    ann: Some(ann),
+                    value,
+                    ..
+                } = &mut stmt
+                {
                     literal.expand(value, Some(ann), false)?;
                 }
             }
@@ -1357,14 +1545,24 @@ fn expand_model_record_literals(program: &mut super::ast::Program) -> Result<(),
 fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
     use std::collections::BTreeMap;
 
-    let model_lists: BTreeMap<_, _> = body.stmts.iter().filter_map(|stmt| match stmt {
-        Stmt::Let { name, ann: Some(ann), span, .. }
-            if name.span == *span && name.name.starts_with("__age_s_") && list_element(ann).is_some() =>
-        {
-            Some((name.name.clone(), ann.clone()))
-        }
-        _ => None,
-    }).collect();
+    let model_lists: BTreeMap<_, _> = body
+        .stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Let {
+                name,
+                ann: Some(ann),
+                span,
+                ..
+            } if name.span == *span
+                && name.name.starts_with("__age_s_")
+                && list_element(ann).is_some() =>
+            {
+                Some((name.name.clone(), ann.clone()))
+            }
+            _ => None,
+        })
+        .collect();
     if model_lists.is_empty() {
         return Ok(());
     }
@@ -1375,7 +1573,11 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
     while let Some(block) = pending.pop() {
         for stmt in &block.stmts {
             match stmt {
-                Stmt::Let { name, ann: Some(ann), .. } if list_element(ann).is_some() => {
+                Stmt::Let {
+                    name,
+                    ann: Some(ann),
+                    ..
+                } if list_element(ann).is_some() => {
                     local_lists.insert(name.name.clone(), ann.clone());
                 }
                 Stmt::Assign { target, value, .. } if target.path.is_empty() => {
@@ -1385,7 +1587,9 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
                         if local.name.starts_with("__age_hl_") {
                             // The shared checker also checks any later store,
                             // including an incompatible destination type.
-                            hints.entry(local.name.clone()).or_insert_with(|| ann.clone());
+                            hints
+                                .entry(local.name.clone())
+                                .or_insert_with(|| ann.clone());
                         }
                     }
                 }
@@ -1393,7 +1597,12 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
                     pending.extend(els.iter());
                     pending.push(then);
                 }
-                Stmt::Try { body, catch, finally, .. } => {
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
                     pending.extend(finally.iter());
                     pending.extend(catch.iter().map(|clause| &clause.body));
                     pending.push(body);
@@ -1408,11 +1617,16 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
     while let Some(block) = pending.pop() {
         for stmt in &mut block.stmts {
             match stmt {
-                Stmt::Let { name, ann, value, .. } if ann.is_none()
+                Stmt::Let {
+                    name, ann, value, ..
+                } if ann.is_none()
                     && matches!(&value.kind, ExprKind::ArrayLit(items) if items.is_empty()) =>
                 {
                     if let Some(hint) = hints.remove(&name.name) {
-                        let hint = TypeAnn { kind: hint.kind, span: value.span };
+                        let hint = TypeAnn {
+                            kind: hint.kind,
+                            span: value.span,
+                        };
                         local_lists.insert(name.name.clone(), hint.clone());
                         *ann = Some(hint);
                     }
@@ -1420,7 +1634,9 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
                 Stmt::ExprStmt { value, .. } => bind_handler_record_append(value, &local_lists)?,
                 Stmt::Assign { target, value, .. } if target.path.is_empty() => {
                     if let (Some(ty), ExprKind::ArrayLit(items)) = (
-                        model_lists.get(&target.base.name).and_then(list_record_element),
+                        model_lists
+                            .get(&target.base.name)
+                            .and_then(list_record_element),
                         &mut value.kind,
                     ) {
                         for item in items {
@@ -1432,7 +1648,12 @@ fn bind_handler_list_context(body: &mut Block) -> Result<(), Diagnostic> {
                     pending.extend(els.iter_mut());
                     pending.push(then);
                 }
-                Stmt::Try { body, catch, finally, .. } => {
+                Stmt::Try {
+                    body,
+                    catch,
+                    finally,
+                    ..
+                } => {
                     pending.extend(finally.iter_mut());
                     pending.extend(catch.iter_mut().map(|clause| &mut clause.body));
                     pending.push(body);
@@ -1449,11 +1670,17 @@ fn bind_handler_record_append(
     expr: &mut Expr,
     lists: &std::collections::BTreeMap<String, TypeAnn>,
 ) -> Result<(), Diagnostic> {
-    let ExprKind::Method { recv, name, args } = &mut expr.kind else { return Ok(()) };
+    let ExprKind::Method { recv, name, args } = &mut expr.kind else {
+        return Ok(());
+    };
     let ("push", ExprKind::Var(local), [Arg::Pos(value)]) =
         (name.name.as_str(), &recv.kind, args.as_mut_slice())
-    else { return Ok(()) };
-    let Some(ty) = lists.get(&local.name).and_then(list_record_element) else { return Ok(()) };
+    else {
+        return Ok(());
+    };
+    let Some(ty) = lists.get(&local.name).and_then(list_record_element) else {
+        return Ok(());
+    };
     bind_handler_record(value, ty)
 }
 
@@ -1465,19 +1692,34 @@ fn list_record_element(ann: &TypeAnn) -> Option<&Ident> {
 }
 
 fn bind_handler_record(value: &mut Expr, ty: &Ident) -> Result<(), Diagnostic> {
-    let ExprKind::ObjectLit { fields } = &mut value.kind else { return Ok(()) };
-    let fields = std::mem::take(fields).into_iter().map(|field| {
-        let crate::hir::ObjectKey::Text(name) = field.key else {
-            return Err(text_diag("source.argument", "a record field name must be text", field.span));
-        };
-        Ok(NamedCtorField {
-            name: Ident { name, span: field.span },
-            value: field.value,
-            span: field.span,
+    let ExprKind::ObjectLit { fields } = &mut value.kind else {
+        return Ok(());
+    };
+    let fields = std::mem::take(fields)
+        .into_iter()
+        .map(|field| {
+            let crate::hir::ObjectKey::Text(name) = field.key else {
+                return Err(text_diag(
+                    "source.argument",
+                    "a record field name must be text",
+                    field.span,
+                ));
+            };
+            Ok(NamedCtorField {
+                name: Ident {
+                    name,
+                    span: field.span,
+                },
+                value: field.value,
+                span: field.span,
+            })
         })
-    }).collect::<Result<Vec<_>, Diagnostic>>()?;
+        .collect::<Result<Vec<_>, Diagnostic>>()?;
     value.kind = ExprKind::CtorNamed {
-        ty: Ident { name: ty.name.clone(), span: value.span },
+        ty: Ident {
+            name: ty.name.clone(),
+            span: value.span,
+        },
         args: Vec::new(),
         fields,
     };
@@ -1502,7 +1744,8 @@ impl ModelRecordLiteral<'_> {
         let span = expr.span;
         match &mut expr.kind {
             ExprKind::ArrayLit(items) => {
-                let Some((ann, element)) = ty.and_then(|ann| Some((ann, list_element(ann)?))) else {
+                let Some((ann, element)) = ty.and_then(|ann| Some((ann, list_element(ann)?)))
+                else {
                     return Err(text_diag(
                         "source.type-mismatch",
                         "this array requires a List field",
@@ -1588,8 +1831,10 @@ impl ModelRecordLiteral<'_> {
             | ExprKind::BoolLit(_)
             | ExprKind::CharLit(_)
             | ExprKind::NilLit => {}
-            ExprKind::Unary { op: UnaryOp::Neg, operand }
-                if matches!(operand.kind, ExprKind::IntLit(_)) => {}
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } if matches!(operand.kind, ExprKind::IntLit(_)) => {}
             _ => {
                 return Err(text_diag(
                     "source.age.model-record-literal",
@@ -2063,13 +2308,21 @@ pub(crate) fn view_option_guards(node: &ComponentNode) -> Vec<ViewOptionGuard<'_
         }
     }
     fn is_model_guard(condition: &Expr, optional: &[&str]) -> bool {
-        let ExprKind::Binary { op: BinOp::Eq | BinOp::Ne, lhs, rhs } = &condition.kind else {
+        let ExprKind::Binary {
+            op: BinOp::Eq | BinOp::Ne,
+            lhs,
+            rhs,
+        } = &condition.kind
+        else {
             return false;
         };
-        let is_none = |expr: &Expr| matches!(&expr.kind, ExprKind::Var(name) if name.name == "None");
-        let model_field = |expr: &Expr| matches!(&expr.kind, ExprKind::Field { base, name }
+        let is_none =
+            |expr: &Expr| matches!(&expr.kind, ExprKind::Var(name) if name.name == "None");
+        let model_field = |expr: &Expr| {
+            matches!(&expr.kind, ExprKind::Field { base, name }
             if matches!(&base.kind, ExprKind::Var(root) if root.name == "self")
-                && optional.contains(&name.name.as_str()));
+                && optional.contains(&name.name.as_str()))
+        };
         (is_none(lhs) && model_field(rhs)) || (is_none(rhs) && model_field(lhs))
     }
     fn collect<'a>(
@@ -2081,11 +2334,15 @@ pub(crate) fn view_option_guards(node: &ComponentNode) -> Vec<ViewOptionGuard<'_
             match item {
                 ComponentViewItem::Cond(cond) => {
                     let guarded = is_model_guard(&cond.cond, optional);
-                    for (then_branch, arm) in [(true, &cond.then_items), (false, &cond.else_items)] {
+                    for (then_branch, arm) in [(true, &cond.then_items), (false, &cond.else_items)]
+                    {
                         if guarded {
                             if let (Some(first), Some(last)) = (arm.first(), arm.last()) {
                                 guards.push(ViewOptionGuard {
-                                    branch: Span { start: item_span(first).start, end: item_span(last).end },
+                                    branch: Span {
+                                        start: item_span(first).start,
+                                        end: item_span(last).end,
+                                    },
                                     condition: &cond.cond,
                                     then_branch,
                                 });
@@ -2123,15 +2380,30 @@ pub(crate) fn wrap_view_option_guards(
     span: Span,
     mut rename: impl FnMut(&Expr) -> Result<Expr, Vec<Diagnostic>>,
 ) -> Result<Vec<Stmt>, Vec<Diagnostic>> {
-    for guard in guards.iter().rev().filter(|g| g.branch.start <= span.start && span.end <= g.branch.end) {
+    for guard in guards
+        .iter()
+        .rev()
+        .filter(|g| g.branch.start <= span.start && span.end <= g.branch.end)
+    {
         let cond = rename(guard.condition)?;
         let block = Block { stmts, span };
         let (then, els) = if guard.then_branch {
             (block, None)
         } else {
-            (Block { stmts: Vec::new(), span }, Some(block))
+            (
+                Block {
+                    stmts: Vec::new(),
+                    span,
+                },
+                Some(block),
+            )
         };
-        stmts = vec![Stmt::If { cond, then, els, span }];
+        stmts = vec![Stmt::If {
+            cond,
+            then,
+            els,
+            span,
+        }];
     }
     Ok(stmts)
 }
@@ -2147,7 +2419,11 @@ pub(crate) fn hidden_value_fn(
     use super::age_component::{rename_expr_with_params, FieldBinding};
 
     let binding = FieldBinding::state_at(node_index, 0, node);
-    let loops = if view_expr_uses_loop(expr, loops) { loops } else { &[] };
+    let loops = if view_expr_uses_loop(expr, loops) {
+        loops
+    } else {
+        &[]
+    };
     let (loop_sources, visible) = view_check_loop_sources(name, node, binding, loops)?;
     // PLAN-1153（026）：裸字段与嵌在调用/f 串里的 view-data 读同一语义，先整体内联。
     let inlined = inline_view_data_reads(node, expr);
@@ -2185,10 +2461,7 @@ pub(crate) fn hidden_value_fn(
             kind: TypeRef::Builtin(TypeWord::Int),
             span,
         },
-        body: Block {
-            stmts,
-            span,
-        },
+        body: Block { stmts, span },
         span,
         receiver: Receiver::Free,
         owner: None,
@@ -2202,14 +2475,16 @@ fn view_expr_uses_loop(expr: &Expr, loops: &[&ComponentViewFor]) -> bool {
     if loops.is_empty() {
         return false;
     }
-    let names = loops.iter().flat_map(|loop_| {
-        std::iter::once(loop_.value.clone()).chain(loop_.index.clone())
-    }).collect();
+    let names = loops
+        .iter()
+        .flat_map(|loop_| std::iter::once(loop_.value.clone()).chain(loop_.index.clone()))
+        .collect();
     !super::closure_capture::analyze_capture_uses(
         &[],
         &super::ast::ClosureBody::Expr(expr.clone()),
         &names,
-    ).is_empty()
+    )
+    .is_empty()
 }
 
 /// Check a view-message invocation with the same expression and List rules as
@@ -2224,8 +2499,14 @@ pub(crate) fn check_view_message_call(
 ) -> Result<Option<Item>, Vec<Diagnostic>> {
     use super::age_component::{payload_type, rename_expr_with_params, FieldBinding};
 
-    let Some((name, args)) = entry.message_call() else { return Ok(None) };
-    let Some(variant) = node.messages.iter().find(|variant| variant.name == name.name) else {
+    let Some((name, args)) = entry.message_call() else {
+        return Ok(None);
+    };
+    let Some(variant) = node
+        .messages
+        .iter()
+        .find(|variant| variant.name == name.name)
+    else {
         return Err(vec![text_diag(
             "source.age.msg-unknown",
             format!("view event names undeclared message `{}`", name.name),
@@ -2240,14 +2521,22 @@ pub(crate) fn check_view_message_call(
         }
         return Err(vec![text_diag(
             "source.age.image-surface-payload",
-            format!("image surface event `{}` has an incompatible message payload", entry.key),
+            format!(
+                "image surface event `{}` has an incompatible message payload",
+                entry.key
+            ),
             entry.span,
         )]);
     }
     if args.len() != variant.payload.len() {
         return Err(vec![text_diag(
             "source.age.event-payload-arity",
-            format!("message `{}` expects {} arguments, got {}", name.name, variant.payload.len(), args.len()),
+            format!(
+                "message `{}` expects {} arguments, got {}",
+                name.name,
+                variant.payload.len(),
+                args.len()
+            ),
             entry.span,
         )]);
     }
@@ -2259,7 +2548,10 @@ pub(crate) fn check_view_message_call(
     let (loop_sources, visible) = view_check_loop_sources(&symbol, node, binding, loops)?;
 
     let span = entry.span;
-    let zero = Expr { kind: ExprKind::IntLit(0), span };
+    let zero = Expr {
+        kind: ExprKind::IntLit(0),
+        span,
+    };
     let mut body = Vec::new();
     for (i, (arg, spelling)) in args.iter().zip(&variant.payload).enumerate() {
         let Arg::Pos(expr) = arg else {
@@ -2272,12 +2564,18 @@ pub(crate) fn check_view_message_call(
         let Some(ty) = payload_type(spelling) else {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
-                format!("message `{}` has unsupported event payload type `{spelling}`", name.name),
+                format!(
+                    "message `{}` has unsupported event payload type `{spelling}`",
+                    name.name
+                ),
                 expr.span,
             )]);
         };
         if live_view::is_input_text_argument(expr) {
-            if !matches!(element_tag, "input" | "textarea") || entry.key != "oninput" || ty != TypeWord::StrOwned {
+            if !matches!(element_tag, "input" | "textarea")
+                || entry.key != "oninput"
+                || ty != TypeWord::StrOwned
+            {
                 return Err(vec![text_diag(
                     "source.age.input-event-payload",
                     "`$event` requires a text argument on an `input` or `textarea` `oninput` binding",
@@ -2302,15 +2600,24 @@ pub(crate) fn check_view_message_call(
                 kind: ExprKind::Binary {
                     op,
                     lhs: Box::new(value),
-                    rhs: Box::new(Expr { kind: witness, span }),
+                    rhs: Box::new(Expr {
+                        kind: witness,
+                        span,
+                    }),
                 },
                 span,
             }
         };
         body.push(Stmt::Let {
             kw: span,
-            name: Ident { name: format!("{symbol}_arg_{i}"), span },
-            ann: Some(TypeAnn { kind: TypeRef::Builtin(ty), span }),
+            name: Ident {
+                name: format!("{symbol}_arg_{i}"),
+                span,
+            },
+            ann: Some(TypeAnn {
+                kind: TypeRef::Builtin(ty),
+                span,
+            }),
             mutable: false,
             value,
             span,
@@ -2322,7 +2629,10 @@ pub(crate) fn check_view_message_call(
         name: Ident { name: symbol, span },
         type_params: Vec::new(),
         params: Vec::new(),
-        ret: TypeAnn { kind: TypeRef::Builtin(TypeWord::Int), span },
+        ret: TypeAnn {
+            kind: TypeRef::Builtin(TypeWord::Int),
+            span,
+        },
         body: Block { stmts: body, span },
         span,
         receiver: Receiver::Free,
@@ -2352,38 +2662,81 @@ fn view_check_loop_sources(
     let mut loop_sources = Vec::new();
     for (depth, view_loop) in loops.iter().enumerate() {
         let iter = super::age_component::rename_expr_with_params(
-            &view_loop.iter, binding, &node.fields, &visible,
+            &view_loop.iter,
+            binding,
+            &node.fields,
+            &visible,
         )?;
         let span = view_loop.span;
-        let value = Ident { name: format!("{symbol}_value_{depth}"), span };
+        let value = Ident {
+            name: format!("{symbol}_value_{depth}"),
+            span,
+        };
         visible.insert(0, (view_loop.value.clone(), value.name.clone(), span));
         let index = view_loop.index.as_ref().map(|name| {
-            let index = Ident { name: format!("{symbol}_index_{depth}"), span };
+            let index = Ident {
+                name: format!("{symbol}_index_{depth}"),
+                span,
+            };
             visible.insert(0, (name.clone(), index.name.clone(), span));
             index
         });
-        let source = Ident { name: format!("{symbol}_source_{depth}"), span };
-        loop_sources.push(ViewCheckLoop { source, iter, value, index });
+        let source = Ident {
+            name: format!("{symbol}_source_{depth}"),
+            span,
+        };
+        loop_sources.push(ViewCheckLoop {
+            source,
+            iter,
+            value,
+            index,
+        });
     }
     Ok((loop_sources, visible))
 }
 
 fn wrap_view_check_loops(mut body: Vec<Stmt>, loops: Vec<ViewCheckLoop>) -> Vec<Stmt> {
-    for ViewCheckLoop { source, iter, value, index } in loops.into_iter().rev() {
+    for ViewCheckLoop {
+        source,
+        iter,
+        value,
+        index,
+    } in loops.into_iter().rev()
+    {
         let span = source.span;
         if let Some(index) = index {
             // The checker needs the index type and scope only. Runtime
             // iteration supplies the actual index to the event.
-            body.insert(0, Stmt::Let {
-                kw: span, name: index, ann: None, mutable: false,
-                value: Expr { kind: ExprKind::IntLit(0), span }, span,
-            });
+            body.insert(
+                0,
+                Stmt::Let {
+                    kw: span,
+                    name: index,
+                    ann: None,
+                    mutable: false,
+                    value: Expr {
+                        kind: ExprKind::IntLit(0),
+                        span,
+                    },
+                    span,
+                },
+            );
         }
         body = vec![
-            Stmt::Let { kw: span, name: source.clone(), ann: None, mutable: false, value: iter, span },
+            Stmt::Let {
+                kw: span,
+                name: source.clone(),
+                ann: None,
+                mutable: false,
+                value: iter,
+                span,
+            },
             Stmt::ForIn {
                 var: value,
-                iter: Expr { kind: ExprKind::Var(source), span },
+                iter: Expr {
+                    kind: ExprKind::Var(source),
+                    span,
+                },
                 body: Block { stmts: body, span },
                 span,
             },
@@ -2403,7 +2756,10 @@ pub(crate) fn computed_fn(name: String, value: Expr) -> Item {
         name: Ident { name, span },
         type_params: Vec::new(),
         params: Vec::new(),
-        ret: TypeAnn { kind: TypeRef::Inferred, span },
+        ret: TypeAnn {
+            kind: TypeRef::Inferred,
+            span,
+        },
         body: computed_return(value),
         span,
         receiver: Receiver::Free,
@@ -2419,7 +2775,13 @@ pub(crate) fn computed_fn(name: String, value: Expr) -> Item {
 fn computed_return(mut value: Expr) -> Block {
     let span = value.span;
     let stmt = match std::mem::replace(&mut value.kind, ExprKind::IntLit(0)) {
-        ExprKind::If { cond, then, else_chain, els: Some(els), .. } => {
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els: Some(els),
+            ..
+        } => {
             let mut otherwise = computed_return(*els);
             for (cond, result) in else_chain.into_iter().rev() {
                 let span = cond.span.join(otherwise.span);
@@ -2440,9 +2802,15 @@ fn computed_return(mut value: Expr) -> Block {
                 span,
             }
         }
-        kind => Stmt::Return { value: Expr { kind, span }, span },
+        kind => Stmt::Return {
+            value: Expr { kind, span },
+            span,
+        },
     };
-    Block { stmts: vec![stmt], span }
+    Block {
+        stmts: vec![stmt],
+        span,
+    }
 }
 
 #[derive(Clone)]
@@ -2462,7 +2830,10 @@ impl<'a> ViewScope<'a> {
         loops: &[&ComponentViewFor],
     ) -> Result<Self, Vec<Diagnostic>> {
         Self::with_binding(
-            symbol, node, super::age_component::FieldBinding::state_at(node_index, instance, node), loops,
+            symbol,
+            node,
+            super::age_component::FieldBinding::state_at(node_index, instance, node),
+            loops,
         )
     }
 
@@ -2482,7 +2853,10 @@ impl<'a> ViewScope<'a> {
             let iter = scope.rename(&view_loop.iter)?;
             let span = view_loop.span;
             let (value, index) = scope.bind_loop_names(symbol, view_loop, depth);
-            let source = Ident { name: format!("{symbol}_source_{depth}"), span };
+            let source = Ident {
+                name: format!("{symbol}_source_{depth}"),
+                span,
+            };
             scope.loops.push((source, iter, value, index));
         }
         Ok(scope)
@@ -2495,17 +2869,33 @@ impl<'a> ViewScope<'a> {
             return Ok(literal);
         }
         super::age_component::rename_expr_with_params(
-            expr, self.binding, &self.node.fields, &self.visible,
+            expr,
+            self.binding,
+            &self.node.fields,
+            &self.visible,
         )
     }
 
-    fn bind_loop_names(&mut self, symbol: &str, iteration: &ComponentViewFor, depth: usize) -> (Ident, Option<Ident>) {
+    fn bind_loop_names(
+        &mut self,
+        symbol: &str,
+        iteration: &ComponentViewFor,
+        depth: usize,
+    ) -> (Ident, Option<Ident>) {
         let span = iteration.span;
-        let value = Ident { name: format!("{symbol}_value_{depth}"), span };
-        self.visible.insert(0, (iteration.value.clone(), value.name.clone(), span));
+        let value = Ident {
+            name: format!("{symbol}_value_{depth}"),
+            span,
+        };
+        self.visible
+            .insert(0, (iteration.value.clone(), value.name.clone(), span));
         let index = iteration.index.as_ref().map(|name| {
-            let index = Ident { name: format!("{symbol}_index_{depth}"), span };
-            self.visible.insert(0, (name.clone(), index.name.clone(), span));
+            let index = Ident {
+                name: format!("{symbol}_index_{depth}"),
+                span,
+            };
+            self.visible
+                .insert(0, (name.clone(), index.name.clone(), span));
             index
         });
         (value, index)
@@ -2517,16 +2907,36 @@ impl<'a> ViewScope<'a> {
             if let Some(index) = index {
                 // Runtime iteration supplies the actual position. This body
                 // checks the position's type and scope.
-                body.insert(0, Stmt::Let {
-                    kw: span, name: index, ann: None, mutable: false,
-                    value: Expr { kind: ExprKind::IntLit(0), span }, span,
-                });
+                body.insert(
+                    0,
+                    Stmt::Let {
+                        kw: span,
+                        name: index,
+                        ann: None,
+                        mutable: false,
+                        value: Expr {
+                            kind: ExprKind::IntLit(0),
+                            span,
+                        },
+                        span,
+                    },
+                );
             }
             body = vec![
-                Stmt::Let { kw: span, name: source.clone(), ann: None, mutable: false, value: iter, span },
+                Stmt::Let {
+                    kw: span,
+                    name: source.clone(),
+                    ann: None,
+                    mutable: false,
+                    value: iter,
+                    span,
+                },
                 Stmt::ForIn {
                     var: value,
-                    iter: Expr { kind: ExprKind::Var(source), span },
+                    iter: Expr {
+                        kind: ExprKind::Var(source),
+                        span,
+                    },
                     body: Block { stmts: body, span },
                     span,
                 },
@@ -2555,19 +2965,27 @@ pub(crate) fn check_scoped_view_value(
     let scope = ViewScope::new(&symbol, node, node_index, 0, loops)?;
     let (span, body) = match check {
         ScopedViewCheck::Iteration => (loops.last().expect("scoped view loop").span, Vec::new()),
-        ScopedViewCheck::Value(expr) | ScopedViewCheck::Text(expr)
-        | ScopedViewCheck::Condition(expr) | ScopedViewCheck::Key(expr) => {
+        ScopedViewCheck::Value(expr)
+        | ScopedViewCheck::Text(expr)
+        | ScopedViewCheck::Condition(expr)
+        | ScopedViewCheck::Key(expr) => {
             let span = expr.span;
             let bound = scope.rename(expr)?;
             let value = match check {
                 ScopedViewCheck::Condition(_) => Expr {
-                    span, kind: ExprKind::Unary {
-                        op: UnaryOp::Not, operand: Box::new(bound),
+                    span,
+                    kind: ExprKind::Unary {
+                        op: UnaryOp::Not,
+                        operand: Box::new(bound),
                     },
                 },
                 ScopedViewCheck::Text(_) | ScopedViewCheck::Key(_) => Expr {
-                    span, kind: ExprKind::Call {
-                        callee: Ident { name: "__fstr".into(), span },
+                    span,
+                    kind: ExprKind::Call {
+                        callee: Ident {
+                            name: "__fstr".into(),
+                            span,
+                        },
                         args: vec![Arg::Pos(bound)],
                     },
                 },
@@ -2579,14 +2997,20 @@ pub(crate) fn check_scoped_view_value(
     let body = wrap_view_option_guards(body, guards, span, |cond| scope.rename(cond))?;
     let mut body = scope.wrap(body);
     body.push(Stmt::Return {
-        value: Expr { kind: ExprKind::IntLit(0), span },
+        value: Expr {
+            kind: ExprKind::IntLit(0),
+            span,
+        },
         span,
     });
     Ok(Item::Fn(FnItem {
         name: Ident { name: symbol, span },
         type_params: Vec::new(),
         params: Vec::new(),
-        ret: TypeAnn { kind: TypeRef::Builtin(TypeWord::Int), span },
+        ret: TypeAnn {
+            kind: TypeRef::Builtin(TypeWord::Int),
+            span,
+        },
         body: Block { stmts: body, span },
         span,
         receiver: Receiver::Free,
@@ -2787,29 +3211,43 @@ pub(crate) fn bind_widget_packages(
 
     let mut resolved: AgeWidgetRefs = BTreeMap::new();
     let mut signatures = BTreeSet::new();
-    walk_widget_sites(components, available_packages, scenario.instances.max(1), sites, |site, target| {
-        let properties = site.bind(target, units, &mut signatures)?;
-        let events = site.bind_events(target)?;
-        resolved.entry((site.component.module.clone(), site.component.node.name.name.clone()))
-            .or_default().push(AgeWidgetRef {
-                module: target.module.clone(),
-                node: target.node.name.name.clone(),
-                authored_node: target.node.authored_name.clone(),
-                span: site.element.span,
-                properties,
-                events,
-            });
-        Ok(())
-    })?;
+    walk_widget_sites(
+        components,
+        available_packages,
+        scenario.instances.max(1),
+        sites,
+        |site, target| {
+            let properties = site.bind(target, units, &mut signatures)?;
+            let events = site.bind_events(target)?;
+            resolved
+                .entry((
+                    site.component.module.clone(),
+                    site.component.node.name.name.clone(),
+                ))
+                .or_default()
+                .push(AgeWidgetRef {
+                    module: target.module.clone(),
+                    node: target.node.name.name.clone(),
+                    authored_node: target.node.authored_name.clone(),
+                    span: site.element.span,
+                    properties,
+                    events,
+                });
+            Ok(())
+        },
+    )?;
     for ((module, _), refs) in &resolved {
         // A bound child parameter supplies the context for its value
         // (for instance, copying an owned text field out of a row view).
         // The untyped view-expression check at that same site is redundant.
-        let checked_spans: BTreeSet<_> = refs.iter().flat_map(|widget| &widget.properties)
+        let checked_spans: BTreeSet<_> = refs
+            .iter()
+            .flat_map(|widget| &widget.properties)
             .filter_map(|prop| match prop {
                 AgeWidgetProperty::ScopedValue { span, .. } => Some((span.start, span.end)),
                 _ => None,
-            }).collect();
+            })
+            .collect();
         let view_prefix = format!("{AGE_PACKAGE_HIDDEN_PREFIX}val_");
         if !checked_spans.is_empty() {
             units.get_mut(module).expect("parent module was parsed")
@@ -2829,8 +3267,10 @@ fn walk_widget_sites(
     available_packages: &std::collections::BTreeSet<&str>,
     instances: usize,
     sites: &WidgetSiteTargets,
-    mut visit: impl FnMut(WidgetArgumentSite<'_>, &PackagedAgeComponent)
-        -> Result<(), super::packages::PackageDiagnostic>,
+    mut visit: impl FnMut(
+        WidgetArgumentSite<'_>,
+        &PackagedAgeComponent,
+    ) -> Result<(), super::packages::PackageDiagnostic>,
 ) -> Result<(), super::packages::PackageDiagnostic> {
     use super::age_component::{ComponentEntryValue, ComponentViewItem};
     use std::collections::{BTreeMap, BTreeSet};
@@ -2865,10 +3305,16 @@ fn walk_widget_sites(
                     declaration.span,
                 )));
             }
-            if directories.insert(name, directory).is_some_and(|earlier| earlier != directory) {
+            if directories
+                .insert(name, directory)
+                .is_some_and(|earlier| earlier != directory)
+            {
                 return Err(failure(text_diag(
                     "source.age.component-package-ambiguous",
-                    format!("widget `{}` declares different directories for package `{name}`", node.name.name),
+                    format!(
+                        "widget `{}` declares different directories for package `{name}`",
+                        node.name.name
+                    ),
                     declaration.span,
                 )));
             }
@@ -2878,7 +3324,9 @@ fn walk_widget_sites(
             .iter()
             .filter_map(|name| supplied.get(name))
             .flatten()
-            .filter(|target| target.node.legacy_widget || target.node.public || target.module == component.module)
+            .filter(|target| {
+                target.node.legacy_widget || target.node.public || target.module == component.module
+            })
             .collect();
         let mut use_index = 0;
         let mut work: Vec<_> = node
@@ -2892,15 +3340,22 @@ fn walk_widget_sites(
         while let Some((item, loops)) = work.pop() {
             match item {
                 ComponentViewItem::Element(element) => {
-                    let named = element.tag.starts_with(|letter: char| letter.is_ascii_uppercase());
+                    let named = element
+                        .tag
+                        .starts_with(|letter: char| letter.is_ascii_uppercase());
                     let children = element.items.iter().rev();
                     let imported_widget = component.module_imports.iter().find_map(|import| {
                         if import.bound_name() != element.tag {
                             return None;
                         }
-                        let [module, name] = import.path.as_slice() else { return None; };
+                        let [module, name] = import.path.as_slice() else {
+                            return None;
+                        };
                         supplied.get(own_package)?.iter().copied().find(|target| {
-                            target.module.split_once("::").is_some_and(|(_, id)| id == module)
+                            target
+                                .module
+                                .split_once("::")
+                                .is_some_and(|(_, id)| id == module)
                                 && target.node.authored_name == *name
                                 && target.node.legacy_widget
                         })
@@ -2916,12 +3371,19 @@ fn walk_widget_sites(
                         .map(|&index| &components[index]);
                     let mut matching = widgets.iter().copied().filter(|target| {
                         specialized.map_or_else(
-                            || imported_widget.map_or_else(
-                                || widget_tag_matches(&element.tag, &target.node.name.name),
-                                |selected| selected.module == target.module
-                                    && selected.node.name.name == target.node.name.name,
-                            ),
-                            |selected| selected.module == target.module && selected.node.name.name == target.node.name.name,
+                            || {
+                                imported_widget.map_or_else(
+                                    || widget_tag_matches(&element.tag, &target.node.name.name),
+                                    |selected| {
+                                        selected.module == target.module
+                                            && selected.node.name.name == target.node.name.name
+                                    },
+                                )
+                            },
+                            |selected| {
+                                selected.module == target.module
+                                    && selected.node.name.name == target.node.name.name
+                            },
                         )
                     });
                     let Some(target) = matching.next() else {
@@ -2943,36 +3405,74 @@ fn walk_widget_sites(
                         }
                         return Err(failure(text_diag(
                             "source.age.widget-unresolved",
-                            format!("widget `{}` is absent from the declared component packages", element.tag),
+                            format!(
+                                "widget `{}` is absent from the declared component packages",
+                                element.tag
+                            ),
                             element.span,
                         )));
                     };
                     if let Some(other) = matching.next() {
                         return Err(failure(text_diag(
                             "source.age.widget-ambiguous",
-                            format!("widget `{}` is declared in `{}` and `{}`", element.tag, target.module, other.module),
+                            format!(
+                                "widget `{}` is declared in `{}` and `{}`",
+                                element.tag, target.module, other.module
+                            ),
                             element.span,
                         )));
                     }
-                    work.extend(children.filter(|item| {
-                        !matches!(item, ComponentViewItem::Entry(entry)
+                    work.extend(
+                        children
+                            .filter(|item| {
+                                !matches!(item, ComponentViewItem::Entry(entry)
                             if matches!(entry.value, ComponentEntryValue::ChildEvent(_)))
-                    }).map(|item| (item, loops.clone())));
-                    visit(WidgetArgumentSite {
-                        component, node_index, use_index, element, loops: &loops, instances,
-                    }, target)?;
+                            })
+                            .map(|item| (item, loops.clone())),
+                    );
+                    visit(
+                        WidgetArgumentSite {
+                            component,
+                            node_index,
+                            use_index,
+                            element,
+                            loops: &loops,
+                            instances,
+                        },
+                        target,
+                    )?;
                     use_index += 1;
                 }
                 ComponentViewItem::For(iteration) => {
                     let mut loops = loops;
                     loops.push(iteration);
-                    work.extend(iteration.items.iter().rev().map(|item| (item, loops.clone())));
+                    work.extend(
+                        iteration
+                            .items
+                            .iter()
+                            .rev()
+                            .map(|item| (item, loops.clone())),
+                    );
                 }
                 ComponentViewItem::Cond(branch) => {
-                    work.extend(branch.else_items.iter().rev().map(|item| (item, loops.clone())));
-                    work.extend(branch.then_items.iter().rev().map(|item| (item, loops.clone())));
+                    work.extend(
+                        branch
+                            .else_items
+                            .iter()
+                            .rev()
+                            .map(|item| (item, loops.clone())),
+                    );
+                    work.extend(
+                        branch
+                            .then_items
+                            .iter()
+                            .rev()
+                            .map(|item| (item, loops.clone())),
+                    );
                 }
-                ComponentViewItem::Entry(entry) if matches!(entry.value, ComponentEntryValue::ChildEvent(_)) => {
+                ComponentViewItem::Entry(entry)
+                    if matches!(entry.value, ComponentEntryValue::ChildEvent(_)) =>
+                {
                     return Err(failure(text_diag(
                         "source.age.child-event-site",
                         "`$event` requires an event binding on a declared child widget",
@@ -2987,7 +3487,10 @@ fn walk_widget_sites(
 }
 
 fn fold_widget_tag(tag: &str) -> String {
-    tag.chars().filter(|ch| !matches!(ch, '-' | '_')).collect::<String>().to_lowercase()
+    tag.chars()
+        .filter(|ch| !matches!(ch, '-' | '_'))
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// Match the authored tag and declared name of a package widget.
@@ -2996,18 +3499,27 @@ pub fn widget_tag_matches(tag: &str, name: &str) -> bool {
 }
 
 fn widget_prop_name(kind: &str, widget: &str, property: &str) -> String {
-    format!("{AGE_PACKAGE_HIDDEN_PREFIX}prop_{kind}_{}_{widget}_{property}", widget.len())
+    format!(
+        "{AGE_PACKAGE_HIDDEN_PREFIX}prop_{kind}_{}_{widget}_{property}",
+        widget.len()
+    )
 }
 
 pub(crate) fn legacy_widget_default_list_element(value: &Expr) -> Option<TypeWord> {
     let ExprKind::ArrayLit(items) = &value.kind else {
         return None;
     };
-    if items.iter().all(|item| matches!(item.kind, ExprKind::StrLit(_))) {
+    if items
+        .iter()
+        .all(|item| matches!(item.kind, ExprKind::StrLit(_)))
+    {
         // Keep the established text element type for an empty legacy default.
         return Some(TypeWord::StrOwned);
     }
-    items.iter().all(|item| matches!(item.kind, ExprKind::IntLit(_))).then_some(TypeWord::I32)
+    items
+        .iter()
+        .all(|item| matches!(item.kind, ExprKind::IntLit(_)))
+        .then_some(TypeWord::I32)
 }
 
 pub(crate) fn widget_prop_type(param: &super::age_component::ComponentParam) -> Option<TypeAnn> {
@@ -3023,16 +3535,28 @@ pub(crate) fn widget_prop_type(param: &super::age_component::ComponentParam) -> 
         // `widget AreaChart (data: List, …)`）。
         let empty_or_absent = match &param.default {
             None => true,
-            Some(Expr { kind: ExprKind::ArrayLit(items), .. }) => items.is_empty(),
+            Some(Expr {
+                kind: ExprKind::ArrayLit(items),
+                ..
+            }) => items.is_empty(),
             _ => false,
         };
         if empty_or_absent {
-            TypeRef::Record(Ident { name: "List".into(), span })
+            TypeRef::Record(Ident {
+                name: "List".into(),
+                span,
+            })
         } else {
             let element = legacy_widget_default_list_element(param.default.as_ref()?)?;
             TypeRef::Generic {
-                name: Ident { name: "List".into(), span },
-                args: vec![TypeAnn { kind: TypeRef::Builtin(element), span }],
+                name: Ident {
+                    name: "List".into(),
+                    span,
+                },
+                args: vec![TypeAnn {
+                    kind: TypeRef::Builtin(element),
+                    span,
+                }],
             }
         }
     } else {
@@ -3042,7 +3566,11 @@ pub(crate) fn widget_prop_type(param: &super::age_component::ComponentParam) -> 
 }
 
 pub(crate) fn widget_value_params(node: &ComponentNode) -> &[super::age_component::ComponentParam] {
-    if node.legacy_widget { &node.params } else { &[] }
+    if node.legacy_widget {
+        &node.params
+    } else {
+        &[]
+    }
 }
 
 pub(crate) fn widget_input_name(property: &str) -> String {
@@ -3050,21 +3578,27 @@ pub(crate) fn widget_input_name(property: &str) -> String {
 }
 
 pub(crate) fn widget_input_params(node: &ComponentNode) -> Vec<super::ast::Param> {
-    widget_value_params(node).iter().filter_map(|property| {
-        let ty = widget_prop_type(property)?;
-        let span = property.ty_span;
-        Some(super::ast::Param {
-            name: Ident { name: widget_input_name(&property.name), span },
-            mode: if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
-                super::ast::ParamMode::Move
-            } else {
-                super::ast::ParamMode::Default
-            },
-            ty,
-            default: None,
-            span,
+    widget_value_params(node)
+        .iter()
+        .filter_map(|property| {
+            let ty = widget_prop_type(property)?;
+            let span = property.ty_span;
+            Some(super::ast::Param {
+                name: Ident {
+                    name: widget_input_name(&property.name),
+                    span,
+                },
+                mode: if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
+                    super::ast::ParamMode::Move
+                } else {
+                    super::ast::ParamMode::Default
+                },
+                ty,
+                default: None,
+                span,
+            })
         })
-    }).collect()
+        .collect()
 }
 
 struct WidgetArgumentSite<'a> {
@@ -3079,12 +3613,21 @@ struct WidgetArgumentSite<'a> {
 fn legacy_widget_event<'a>(node: &ComponentNode, property: &'a str) -> Option<&'a str> {
     let event = property.strip_prefix("on_")?;
     (node.legacy_widget
-        && node.params.iter().any(|param| param.name == property && param.ty == "msg")
+        && node
+            .params
+            .iter()
+            .any(|param| param.name == property && param.ty == "msg")
         && !node.handlers.iter().any(|handler| {
-            handler.channel_calls.iter().any(|call| call.channel == property)
+            handler
+                .channel_calls
+                .iter()
+                .any(|call| call.channel == property)
         })
-        && node.messages.iter().any(|msg| msg.outbound && msg.name == event))
-        .then_some(event)
+        && node
+            .messages
+            .iter()
+            .any(|msg| msg.outbound && msg.name == event))
+    .then_some(event)
 }
 
 impl WidgetArgumentSite<'_> {
@@ -3101,17 +3644,31 @@ impl WidgetArgumentSite<'_> {
             let event_name = legacy_widget_event(&child.node, &entry.key)
                 .or_else(|| entry.key.strip_prefix("on"));
             let event = event_name.and_then(|name| {
-                child.node.messages.iter().find(|message| message.outbound && message.name == name)
+                child
+                    .node
+                    .messages
+                    .iter()
+                    .find(|message| message.outbound && message.name == name)
             });
             let (target, implicit) = match &entry.value {
                 ComponentEntryValue::ChildEvent(target) => (target, false),
                 // The authoring Widget face uses `onEvent: .ParentMessage`
                 // to forward the child payload. Resolve this only at a known
                 // child whose matching outbound message is declared.
-                ComponentEntryValue::Expr(Expr { kind: ExprKind::Field { base, name }, .. })
-                    if self.component.node.legacy_widget && event.is_some()
-                        && !child.node.params.iter().any(|param| param.name == entry.key)
-                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => (name, true),
+                ComponentEntryValue::Expr(Expr {
+                    kind: ExprKind::Field { base, name },
+                    ..
+                }) if self.component.node.legacy_widget
+                    && event.is_some()
+                    && !child
+                        .node
+                        .params
+                        .iter()
+                        .any(|param| param.name == entry.key)
+                    && matches!(&base.kind, ExprKind::Var(id) if id.name == "self") =>
+                {
+                    (name, true)
+                }
                 _ => continue,
             };
             let error = |code, message| super::packages::PackageDiagnostic {
@@ -3119,24 +3676,40 @@ impl WidgetArgumentSite<'_> {
                 diagnostic: text_diag(code, message, entry.span),
             };
             let Some(event) = event else {
-                return Err(error("source.age.child-event-unknown", format!(
-                    "widget `{}` has no declared outbound event for `{}`", child.node.name.name, entry.key,
-                )));
+                return Err(error(
+                    "source.age.child-event-unknown",
+                    format!(
+                        "widget `{}` has no declared outbound event for `{}`",
+                        child.node.name.name, entry.key,
+                    ),
+                ));
             };
-            let same_key = |item: &&ComponentViewItem| {
-                matches!(item, ComponentViewItem::Entry(other) if other.key == entry.key)
-            };
+            let same_key = |item: &&ComponentViewItem| matches!(item, ComponentViewItem::Entry(other) if other.key == entry.key);
             if events.iter().any(|bound| bound.name == event.name)
                 || self.element.items.iter().filter(same_key).nth(1).is_some()
             {
-                return Err(error("source.age.child-event-duplicate", format!(
-                    "widget `{}` binds event `{}` more than once", child.node.name.name, event.name,
-                )));
+                return Err(error(
+                    "source.age.child-event-duplicate",
+                    format!(
+                        "widget `{}` binds event `{}` more than once",
+                        child.node.name.name, event.name,
+                    ),
+                ));
             }
-            let Some(parent) = self.component.node.messages.iter().find(|message| message.name == target.name) else {
-                return Err(error("source.age.child-event-target", format!(
-                    "event `{}` targets undeclared parent message `{}`", event.name, target.name,
-                )));
+            let Some(parent) = self
+                .component
+                .node
+                .messages
+                .iter()
+                .find(|message| message.name == target.name)
+            else {
+                return Err(error(
+                    "source.age.child-event-target",
+                    format!(
+                        "event `{}` targets undeclared parent message `{}`",
+                        event.name, target.name,
+                    ),
+                ));
             };
             let same_payload = match (event.payload.as_slice(), parent.payload.as_slice()) {
                 ([], []) => implicit,
@@ -3151,10 +3724,16 @@ impl WidgetArgumentSite<'_> {
                 } else {
                     "must carry the same scalar payload"
                 };
-                return Err(error("source.age.child-event-payload", format!(
-                    "event `{}` ({}) and parent message `{}` ({}) {requirement}",
-                    event.name, event.payload.join(", "), parent.name, parent.payload.join(", "),
-                )));
+                return Err(error(
+                    "source.age.child-event-payload",
+                    format!(
+                        "event `{}` ({}) and parent message `{}` ({}) {requirement}",
+                        event.name,
+                        event.payload.join(", "),
+                        parent.name,
+                        parent.payload.join(", "),
+                    ),
+                ));
             }
             events.push(AgeWidgetEvent {
                 name: event.name.clone(),
@@ -3209,38 +3788,63 @@ impl WidgetArgumentSite<'_> {
                 Some(entry) => match (&entry.value, conditional.as_ref()) {
                     (_, Some(value)) => Some(value),
                     (ComponentEntryValue::Expr(value), None) => Some(value),
-                    _ => return Err(error(
-                        "source.age.widget-prop-value",
-                        format!("widget property `{}` requires a value expression", param.name),
-                        entry.span,
-                    )),
+                    _ => {
+                        return Err(error(
+                            "source.age.widget-prop-value",
+                            format!(
+                                "widget property `{}` requires a value expression",
+                                param.name
+                            ),
+                            entry.span,
+                        ))
+                    }
                 },
                 None if param.default.is_some() => None,
-                None => return Err(error(
-                    "source.age.widget-prop-required",
-                    format!("widget `{widget}` requires property `{}`", param.name),
-                    self.element.span,
-                )),
+                None => {
+                    return Err(error(
+                        "source.age.widget-prop-required",
+                        format!("widget `{widget}` requires property `{}`", param.name),
+                        self.element.span,
+                    ))
+                }
             };
             if param.ty == "msg" {
                 let value = provided.expect("msg has no default");
                 let ExprKind::Field { base, name } = &value.kind else {
                     return Err(error(
                         "source.age.widget-prop-message",
-                        format!("widget channel `{}` requires a declared parent message", param.name),
+                        format!(
+                            "widget channel `{}` requires a declared parent message",
+                            param.name
+                        ),
                         value.span,
                     ));
                 };
-                let variant = self.component.node.messages.iter().find(|m| {
-                    m.name == name.name && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
-                }).ok_or_else(|| error(
-                    "source.age.widget-prop-message",
-                    format!("widget channel `{}` requires a declared parent message", param.name),
-                    value.span,
-                ))?;
-                if !variant.payload.is_empty() && target.node.handlers.iter().any(|handler| {
-                    widget_runtime::unit_callback(&target.node, handler) == Some(param.name.as_str())
-                }) {
+                let variant = self
+                    .component
+                    .node
+                    .messages
+                    .iter()
+                    .find(|m| {
+                        m.name == name.name
+                            && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                    })
+                    .ok_or_else(|| {
+                        error(
+                            "source.age.widget-prop-message",
+                            format!(
+                                "widget channel `{}` requires a declared parent message",
+                                param.name
+                            ),
+                            value.span,
+                        )
+                    })?;
+                if !variant.payload.is_empty()
+                    && target.node.handlers.iter().any(|handler| {
+                        widget_runtime::unit_callback(&target.node, handler)
+                            == Some(param.name.as_str())
+                    })
+                {
                     return Err(error(
                         "source.age.widget-prop-message",
                         format!("widget channel `{}` forwards without a payload", param.name),
@@ -3259,7 +3863,10 @@ impl WidgetArgumentSite<'_> {
                     module: child.clone(),
                     diagnostic: text_diag(
                         "source.age.widget-prop-type",
-                        format!("widget property `{}` requires a scalar or explicit List<T> type", param.name),
+                        format!(
+                            "widget property `{}` requires a scalar or explicit List<T> type",
+                            param.name
+                        ),
                         param.ty_span,
                     ),
                 });
@@ -3267,12 +3874,15 @@ impl WidgetArgumentSite<'_> {
             let sig = widget_prop_name("type", widget, &param.name);
             let default_name = widget_prop_name("default", widget, &param.name);
             if signatures.insert((child.clone(), sig.clone())) {
-                let items = &mut units.get_mut(child).expect("widget module was parsed").program.items;
+                let items = &mut units
+                    .get_mut(child)
+                    .expect("widget module was parsed")
+                    .program
+                    .items;
                 items.push(widget_prop_signature(sig, ty.clone()));
                 if let Some(value) = &param.default {
-                    let default = widget_prop_evaluator(
-                        default_name.clone(), value.clone(), &ty, true,
-                    );
+                    let default =
+                        widget_prop_evaluator(default_name.clone(), value.clone(), &ty, true);
                     items.push(Item::Fn(default));
                 }
             }
@@ -3292,24 +3902,38 @@ impl WidgetArgumentSite<'_> {
                 self.node_index, self.use_index,
             );
             let translate = |mut ds: Vec<Diagnostic>| super::packages::PackageDiagnostic {
-                    module: parent.clone(), diagnostic: ds.remove(0),
+                module: parent.clone(),
+                diagnostic: ds.remove(0),
             };
-            let make_value = |symbol: String, instance: usize| -> Result<_, super::packages::PackageDiagnostic> {
+            let make_value = |symbol: String,
+                              instance: usize|
+             -> Result<_, super::packages::PackageDiagnostic> {
                 let scope = ViewScope::new(
-                    &symbol, &self.component.node, self.node_index, instance, self.loops,
-                ).map_err(translate)?;
+                    &symbol,
+                    &self.component.node,
+                    self.node_index,
+                    instance,
+                    self.loops,
+                )
+                .map_err(translate)?;
                 let value = if is_model_record_list(&ty, expr) {
                     expr.clone()
                 } else {
                     // PLAN-1153（026）：裸字段与嵌在调用里的 view-data 读都按字面量内联。
                     let inlined = inline_view_data_reads(&self.component.node, expr);
-                    scope.rename(inlined.as_ref().unwrap_or(expr)).map_err(translate)?
+                    scope
+                        .rename(inlined.as_ref().unwrap_or(expr))
+                        .map_err(translate)?
                 };
                 let mut function = widget_prop_evaluator(symbol, value, &ty, false);
                 function.params = widget_input_params(&self.component.node);
                 Ok((function, scope))
             };
-            let items = &mut units.get_mut(parent).expect("parent module was parsed").program.items;
+            let items = &mut units
+                .get_mut(parent)
+                .expect("parent module was parsed")
+                .program
+                .items;
             if self.loops.is_empty() {
                 let mut evaluators = Vec::new();
                 for instance in 0..self.instances {
@@ -3319,7 +3943,10 @@ impl WidgetArgumentSite<'_> {
                     evaluators.push(symbol);
                 }
                 props.push(AgeWidgetProperty::Value {
-                    name: param.name.clone(), module: parent.clone(), evaluators, authored_default: false,
+                    name: param.name.clone(),
+                    module: parent.clone(),
+                    evaluators,
+                    authored_default: false,
                     runtime_evaluator: None,
                 });
             } else {
@@ -3343,11 +3970,20 @@ impl WidgetArgumentSite<'_> {
                 function.body.stmts.push(Stmt::ExprStmt { value, span });
                 function.body.stmts = scope.wrap(std::mem::take(&mut function.body.stmts));
                 function.body.stmts.push(Stmt::Return {
-                    value: Expr { kind: ExprKind::IntLit(0), span }, span,
+                    value: Expr {
+                        kind: ExprKind::IntLit(0),
+                        span,
+                    },
+                    span,
                 });
-                function.ret = TypeAnn { kind: TypeRef::Builtin(TypeWord::Int), span };
+                function.ret = TypeAnn {
+                    kind: TypeRef::Builtin(TypeWord::Int),
+                    span,
+                };
                 props.push(AgeWidgetProperty::ScopedValue {
-                    name: param.name.clone(), checker: base, span,
+                    name: param.name.clone(),
+                    checker: base,
+                    span,
                 });
                 items.push(Item::Fn(function));
             }
@@ -3362,8 +3998,12 @@ impl WidgetArgumentSite<'_> {
 pub(crate) fn conditional_entry_expr(
     value: &super::age_component::ComponentEntryValue,
 ) -> Option<Expr> {
-    let super::age_component::ComponentEntryValue::If { cond, then_value, else_chain, else_value } =
-        value
+    let super::age_component::ComponentEntryValue::If {
+        cond,
+        then_value,
+        else_chain,
+        else_value,
+    } = value
     else {
         return None;
     };
@@ -3373,7 +4013,10 @@ pub(crate) fn conditional_entry_expr(
         kind: ExprKind::If {
             cond: Box::new(cond.clone()),
             then: Box::new(then_value.clone()),
-            else_chain: else_chain.iter().map(|(c, v)| (c.clone(), Box::new(v.clone()))).collect(),
+            else_chain: else_chain
+                .iter()
+                .map(|(c, v)| (c.clone(), Box::new(v.clone())))
+                .collect(),
             els: Some(Box::new(else_value.clone())),
             span,
         },
@@ -3382,11 +4025,22 @@ pub(crate) fn conditional_entry_expr(
 
 fn widget_prop_signature(name: String, ty: TypeAnn) -> Item {
     let span = ty.span;
-    let value = Expr { kind: ExprKind::IntLit(0), span };
-    let Item::Fn(mut function) = computed_fn(name, value) else { unreachable!() };
-    function.ret = TypeAnn { kind: TypeRef::Builtin(TypeWord::Int), span };
+    let value = Expr {
+        kind: ExprKind::IntLit(0),
+        span,
+    };
+    let Item::Fn(mut function) = computed_fn(name, value) else {
+        unreachable!()
+    };
+    function.ret = TypeAnn {
+        kind: TypeRef::Builtin(TypeWord::Int),
+        span,
+    };
     function.params.push(super::ast::Param {
-        name: Ident { name: "__age_value".into(), span },
+        name: Ident {
+            name: "__age_value".into(),
+            span,
+        },
         mode: if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
             super::ast::ParamMode::Move
         } else {
@@ -3404,8 +4058,13 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
     // A conditional value returns from every arm: the statement-branch path
     // keeps each arm in return inference (the expression form is not lowered).
     if let ExprKind::If { els: Some(_), .. } = value.kind {
-        let ExprKind::If { cond, then, else_chain, els: Some(els), .. } =
-            std::mem::replace(&mut value.kind, ExprKind::IntLit(0))
+        let ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els: Some(els),
+            ..
+        } = std::mem::replace(&mut value.kind, ExprKind::IntLit(0))
         else {
             unreachable!("checked by the guard above")
         };
@@ -3420,7 +4079,10 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
                     span,
                     kind: ExprKind::Method {
                         recv: Box::new(value),
-                        name: Ident { name: "clone".into(), span },
+                        name: Ident {
+                            name: "clone".into(),
+                            span,
+                        },
                         args: Vec::new(),
                     },
                 };
@@ -3487,8 +4149,15 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
                 span,
             };
         }
-        let Item::Fn(mut function) = computed_fn(name, Expr { kind: ExprKind::IntLit(0), span })
-        else { unreachable!() };
+        let Item::Fn(mut function) = computed_fn(
+            name,
+            Expr {
+                kind: ExprKind::IntLit(0),
+                span,
+            },
+        ) else {
+            unreachable!()
+        };
         function.body = Block {
             stmts: vec![Stmt::If {
                 cond: *cond,
@@ -3502,7 +4171,10 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             span,
         };
         if default {
-            function.ret = TypeAnn { kind: ty.kind.clone(), span };
+            function.ret = TypeAnn {
+                kind: ty.kind.clone(),
+                span,
+            };
         }
         return function;
     }
@@ -3511,23 +4183,45 @@ fn widget_prop_evaluator(name: String, mut value: Expr, ty: &TypeAnn, default: b
             span,
             kind: ExprKind::Method {
                 recv: Box::new(value),
-                name: Ident { name: "clone".into(), span },
+                name: Ident {
+                    name: "clone".into(),
+                    span,
+                },
                 args: Vec::new(),
             },
         };
     }
-    let local = Ident { name: WIDGET_PROPERTY_VALUE.into(), span };
-    let returned = Expr { kind: ExprKind::Var(local.clone()), span };
-    let Item::Fn(mut function) = computed_fn(name, returned) else { unreachable!() };
+    let local = Ident {
+        name: WIDGET_PROPERTY_VALUE.into(),
+        span,
+    };
+    let returned = Expr {
+        kind: ExprKind::Var(local.clone()),
+        span,
+    };
+    let Item::Fn(mut function) = computed_fn(name, returned) else {
+        unreachable!()
+    };
     // A default lives in the declaration's module. The caller's type is
     // filled in after both modules' names have been bound.
-    let annotation = default.then(|| TypeAnn { kind: ty.kind.clone(), span });
+    let annotation = default.then(|| TypeAnn {
+        kind: ty.kind.clone(),
+        span,
+    });
     if let Some(ty) = &annotation {
         function.ret = ty.clone();
     }
-    function.body.stmts.insert(0, Stmt::Let {
-        kw: span, name: local, ann: annotation, mutable: false, value, span,
-    });
+    function.body.stmts.insert(
+        0,
+        Stmt::Let {
+            kw: span,
+            name: local,
+            ann: annotation,
+            mutable: false,
+            value,
+            span,
+        },
+    );
     function
 }
 
@@ -3549,13 +4243,30 @@ fn finish_widget_properties(
         for widget in widgets {
             for prop in &widget.properties {
                 let (name, evaluators, scoped) = match prop {
-                    AgeWidgetProperty::Value { name, module, evaluators, runtime_evaluator, authored_default: false } =>
-                            (name, evaluators.iter().chain(runtime_evaluator).map(|evaluator| symbol(module, evaluator)).collect(), false),
-                    AgeWidgetProperty::ScopedValue { name, checker, .. } =>
-                        (name, vec![symbol(parent, checker)], true),
+                    AgeWidgetProperty::Value {
+                        name,
+                        module,
+                        evaluators,
+                        runtime_evaluator,
+                        authored_default: false,
+                    } => (
+                        name,
+                        evaluators
+                            .iter()
+                            .chain(runtime_evaluator)
+                            .map(|evaluator| symbol(module, evaluator))
+                            .collect(),
+                        false,
+                    ),
+                    AgeWidgetProperty::ScopedValue { name, checker, .. } => {
+                        (name, vec![symbol(parent, checker)], true)
+                    }
                     _ => continue,
                 };
-                let sig = symbol(&widget.module, &widget_prop_name("type", &widget.node, name));
+                let sig = symbol(
+                    &widget.module,
+                    &widget_prop_name("type", &widget.node, name),
+                );
                 types.insert(sig.clone(), None);
                 for evaluator in evaluators {
                     pending.insert(evaluator, (sig.clone(), scoped));
@@ -3572,18 +4283,35 @@ fn finish_widget_properties(
     }
     for item in &mut bound.program.items {
         let Item::Fn(function) = item else { continue };
-        let Some((signature, scoped)) = pending.remove(&function.name.name) else { continue };
-        let Some(Some(ty)) = types.get(&signature) else {
-            return Err(text_diag("source.age.widget-prop-type", "missing bound widget property type", function.span));
+        let Some((signature, scoped)) = pending.remove(&function.name.name) else {
+            continue;
         };
-        let ann = TypeAnn { kind: ty.kind.clone(), span: function.span };
+        let Some(Some(ty)) = types.get(&signature) else {
+            return Err(text_diag(
+                "source.age.widget-prop-type",
+                "missing bound widget property type",
+                function.span,
+            ));
+        };
+        let ann = TypeAnn {
+            kind: ty.kind.clone(),
+            span: function.span,
+        };
         if scoped {
             let mut block = &mut function.body;
-            while let Some(index) = block.stmts.iter().position(|stmt| matches!(stmt, Stmt::ForIn { .. })) {
-                let Stmt::ForIn { body, .. } = &mut block.stmts[index] else { unreachable!() };
+            while let Some(index) = block
+                .stmts
+                .iter()
+                .position(|stmt| matches!(stmt, Stmt::ForIn { .. }))
+            {
+                let Stmt::ForIn { body, .. } = &mut block.stmts[index] else {
+                    unreachable!()
+                };
                 block = body;
             }
-            if let [.., Stmt::Let { ann: binding, .. }, Stmt::ExprStmt { value, span }] = block.stmts.as_mut_slice() {
+            if let [.., Stmt::Let { ann: binding, .. }, Stmt::ExprStmt { value, span }] =
+                block.stmts.as_mut_slice()
+            {
                 *binding = Some(ann);
                 let arg = if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
                     Arg::MovePos(value.clone())
@@ -3593,11 +4321,18 @@ fn finish_widget_properties(
                 *value = Expr {
                     span: *span,
                     kind: ExprKind::Call {
-                        callee: Ident { name: signature.clone(), span: *span },
+                        callee: Ident {
+                            name: signature.clone(),
+                            span: *span,
+                        },
                         args: vec![arg],
                     },
                 };
-                bound.references.entry(function.name.name.clone()).or_default().insert(signature);
+                bound
+                    .references
+                    .entry(function.name.name.clone())
+                    .or_default()
+                    .insert(signature);
             }
         } else if let Some(Stmt::Let { ann: binding, .. }) = function.body.stmts.first_mut() {
             *binding = Some(ann.clone());
@@ -3845,7 +4580,11 @@ pub(crate) fn walk_view_message_calls<'a>(
     items: &'a [ComponentViewItem],
     element_tag: &'a str,
     loops: &mut Vec<&'a ComponentViewFor>,
-    visit: &mut impl FnMut(&'a str, &'a ComponentViewEntry, &[&'a ComponentViewFor]) -> Result<(), Vec<Diagnostic>>,
+    visit: &mut impl FnMut(
+        &'a str,
+        &'a ComponentViewEntry,
+        &[&'a ComponentViewFor],
+    ) -> Result<(), Vec<Diagnostic>>,
 ) -> Result<(), Vec<Diagnostic>> {
     for item in items {
         match item {
@@ -3861,7 +4600,9 @@ pub(crate) fn walk_view_message_calls<'a>(
                 walk_view_message_calls(&cond.then_items, element_tag, loops, visit)?;
                 walk_view_message_calls(&cond.else_items, element_tag, loops, visit)?;
             }
-            ComponentViewItem::Entry(entry) if entry.message_call().is_some() => visit(element_tag, entry, loops)?,
+            ComponentViewItem::Entry(entry) if entry.message_call().is_some() => {
+                visit(element_tag, entry, loops)?
+            }
             ComponentViewItem::Entry(_) | ComponentViewItem::Text(_) => {}
         }
     }
@@ -5154,5 +5895,85 @@ impl QueryTokenWalk {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod package_event_program_tests {
+    use super::*;
+    use crate::source::packages::PackageModuleInput;
+
+    const THEMES: &str = r#"
+pub fn label() str {
+    return "Auto"
+}
+"#;
+
+    const ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Set }
+    model {
+        var name str = label()
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .name = label() }
+    }
+}
+"#;
+
+    fn units() -> Vec<PackageModuleInput> {
+        vec![
+            PackageModuleInput {
+                package: "themes".to_string(),
+                version: "0.1.0".to_string(),
+                id: "themes".to_string(),
+                source: THEMES.to_string(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source: ENTRY.to_string(),
+                provider: None,
+            },
+        ]
+    }
+
+    fn caps() -> Vec<String> {
+        [
+            "ac.runtime.text.v1",
+            "json.value/1",
+            crate::source::packages::PACKAGES_CAPABILITY,
+        ]
+        .iter()
+        .map(|c| c.to_string())
+        .collect()
+    }
+
+    #[test]
+    #[ignore = "T-03 WIP: the generated bodies' package-member references need the entry module's use-scope (binder symbol map) before resolution"]
+    fn a_package_component_compiles_through_the_event_tail() {
+        let checked = compile_age_package_event_program(
+            &units(),
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("package event program: {ds:?}"));
+        assert_eq!(checked.fields.len(), 1);
+        assert_eq!(checked.cell_names.len(), 1);
+        assert_eq!(checked.text_leaf_count, 1);
+        assert!(!checked.input_hash.is_empty());
+        assert!(checked.checked.module_globals().is_some());
     }
 }
