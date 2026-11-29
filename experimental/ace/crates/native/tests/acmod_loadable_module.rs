@@ -392,13 +392,20 @@ fn acmod_negative_controls_reject_before_any_call() {
     tampered["entries"][0]["symbol"] = serde_json::json!("ac8.no_such.export");
     code_of(&refused(load(&tampered)), "acmod.module.mismatch");
 
-    // (g) A loaded module only lends the symbols its receipt names: a name
-    // outside the receipt — exported or not — is a mismatch.
+    // (g) A loaded module only lends the symbols its receipt names. The
+    // refusal is the RECEIPT's doing, not a failed lookup: its text says so.
     let loaded = acmod_load::LoadedModule::load(&product.module_path, &good).unwrap();
-    for name in ["ExitProcess", "acg.no.such.cell"] {
+    for name in [
+        "ExitProcess",
+        "acg.no.such.cell",
+        "ExitProcess".to_lowercase().as_str(),
+    ] {
         match loaded.symbol(name) {
             Ok(_) => panic!("`{name}` is outside the receipt"),
-            Err(err) => code_of(&err, "acmod.module.mismatch"),
+            Err(err) => {
+                let text = code_of(&err, "acmod.module.mismatch");
+                assert!(text.contains("not named by the receipt"), "{text}");
+            }
         };
     }
     for symbol in good.symbols() {
@@ -519,34 +526,116 @@ fn acmod_pe_reader_treats_the_image_as_untrusted() {
     noise[0] = b'M';
     noise[1] = b'Z';
     rejected("noise with an MZ signature", &noise);
-    // Every prefix of the real image: one that cuts a referenced byte is
-    // the named rejection, one that does not still reads the same seven
-    // exports. No prefix is a panic, a hang or a different error. The
-    // headers and every export/import table are referenced, so more than
-    // four prefixes in five are refused; only the unreferenced tail of the
-    // image still reads.
+    // Every prefix of the real image. A prefix that ends before the last
+    // export name string is complete cuts a byte the reader needs, so it is
+    // the named rejection — every one, not a ratio. A longer prefix may
+    // still read the same seven exports. No prefix is a panic, a hang or a
+    // different error.
     let length = good.len();
-    let mut refused = 0;
+    assert!(
+        tables.last_export_name_end < length,
+        "the fixture has bytes past the export names"
+    );
     for cut in 0..length {
-        match acmod_load::inspect_bytes(&good[..cut]) {
-            Err(err) => {
-                code_of(&err, "acmod.module.mismatch");
-                refused += 1;
+        let verdict = acmod_load::inspect_bytes(&good[..cut]);
+        if cut < tables.last_export_name_end {
+            rejected(&format!("prefix of {cut} bytes"), &good[..cut]);
+        } else {
+            match verdict {
+                Err(err) => {
+                    code_of(&err, "acmod.module.mismatch");
+                }
+                Ok(summary) => assert_eq!(summary.exports.len(), 7, "prefix of {cut} bytes"),
             }
-            Ok(summary) => assert_eq!(summary.exports.len(), 7, "prefix of {cut} bytes"),
         }
     }
-    assert!(
-        refused * 100 >= length * 80,
-        "{refused} of {length} prefixes were refused"
-    );
-    // Single bit flips over the headers: each is refused or still read
-    // consistently — never an abort, a hang or an unchecked read.
+    // Single bit flips over the headers: each is the named rejection or
+    // still reads the same seven exports — never an abort, a hang or a
+    // different error.
     for at in (0..tables.pe + 400).step_by(7) {
         let mut bytes = good.clone();
         bytes[at] ^= 0x01;
-        let _ = acmod_load::inspect_bytes(&bytes);
+        match acmod_load::inspect_bytes(&bytes) {
+            Err(err) => {
+                code_of(&err, "acmod.module.mismatch");
+            }
+            Ok(summary) => assert_eq!(summary.exports.len(), 7, "bit {at}"),
+        }
     }
+}
+
+/// Publishing must never leave a receipt beside a module it does not
+/// describe. The realistic failure is a rebuild over a module that another
+/// process still has mapped: on Windows the module cannot be replaced. The
+/// build then either succeeds or fails — and in BOTH cases the directory
+/// holds one consistent pair afterwards: on failure the previous pair is
+/// untouched and still loads.
+#[test]
+fn acmod_rebuild_over_a_mapped_module_keeps_one_consistent_pair() {
+    let scratch = Scratch::new("republish");
+    let first = build(COUNTER, &scratch);
+    let first_bytes = std::fs::read(&first.module_path).unwrap();
+    let mapped = acmod_load::LoadedModule::load(&first.module_path, &receipt(&first)).unwrap();
+
+    // A different source, same stem: the same two product names.
+    let second_source = COUNTER.replacen("var count int = 0", "var count int = 7", 1);
+    let second = acmod::build(
+        &second_source,
+        "app.at",
+        LegacyWidgetAlias::Reject,
+        &["ac.runtime.text.v1".to_string(), "json.value/1".to_string()],
+        scratch.path(),
+        &[text_runtime()],
+    );
+    let on_disk = std::fs::read(&first.module_path).unwrap();
+    match second {
+        Ok(rebuilt) => {
+            // The module was replaced: the mapped copy is the old image, the
+            // published pair is the new one and verifies.
+            assert_ne!(on_disk, first_bytes);
+            acmod_load::verify(&receipt(&rebuilt), &on_disk).expect("the new pair verifies");
+        }
+        Err(error) => {
+            let text = format!("{error:?}");
+            assert!(text.contains("publish"), "{text}");
+            assert!(text.contains("previous pair is kept"), "{text}");
+            assert_eq!(on_disk, first_bytes, "the previous module is untouched");
+            let kept: acmod_load::Receipt =
+                acmod_load::parse_receipt(&std::fs::read_to_string(&first.receipt_path).unwrap())
+                    .unwrap();
+            acmod_load::verify(&kept, &on_disk).expect("the previous pair is whole");
+            let mut left: Vec<String> = std::fs::read_dir(scratch.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            left.sort();
+            assert_eq!(
+                left,
+                ["app.acmod.dll", "app.acmod.json"],
+                "no leftover of the failed publish"
+            );
+        }
+    }
+    drop(mapped);
+    // Unmapped, the same rebuild goes through.
+    let rebuilt = acmod::build(
+        &second_source,
+        "app.at",
+        LegacyWidgetAlias::Reject,
+        &["ac.runtime.text.v1".to_string(), "json.value/1".to_string()],
+        scratch.path(),
+        &[text_runtime()],
+    )
+    .expect("rebuild once the module is unmapped");
+    let on_disk = std::fs::read(&first.module_path).unwrap();
+    acmod_load::verify(&receipt(&rebuilt), &on_disk).unwrap();
+    let instance = Instance::open(&first.module_path, &receipt(&rebuilt));
+    instance.call(&receipt(&rebuilt), "d___age_ev_init");
+    assert_eq!(
+        instance.count(&receipt(&rebuilt)),
+        7,
+        "the rebuilt module is the new source"
+    );
 }
 
 /// An export whose address points back into the export directory is a
@@ -593,6 +682,9 @@ struct PeTables {
     export_rva: u32,
     export_dir: usize,
     eat: usize,
+    /// File offset just past the last export name string: every shorter
+    /// prefix of the image cuts a byte the export reader needs.
+    last_export_name_end: usize,
 }
 
 impl PeTables {
@@ -619,11 +711,20 @@ impl PeTables {
         };
         let export_rva = u32_at(pe + 24 + 112);
         let export_dir = to_offset(export_rva);
+        let names = u32_at(export_dir + 24) as usize;
+        let name_table = to_offset(u32_at(export_dir + 32));
+        let mut last_export_name_end = 0;
+        for index in 0..names {
+            let start = to_offset(u32_at(name_table + index * 4));
+            let end = start + bytes[start..].iter().position(|&b| b == 0).unwrap() + 1;
+            last_export_name_end = last_export_name_end.max(end);
+        }
         Self {
             pe,
             export_rva,
             export_dir,
             eat: to_offset(u32_at(export_dir + 28)),
+            last_export_name_end,
         }
     }
 }

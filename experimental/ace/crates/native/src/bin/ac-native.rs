@@ -112,10 +112,12 @@ fn parse_build_module(args: &[String]) -> Result<BuildModuleReq, String> {
     let mut file = None;
     let mut output = None;
     let mut capabilities = Vec::new();
-    // The production hosts (`ace_native`, `ace_package_lane`, the A2R
-    // bridge) read a component source with the legacy `widget` header
-    // ACCEPTED as the same Node candidate; the product door defaults the
-    // same way. `reject` keeps the canonical-`node`-only reading.
+    // The AV production path reads a component source with the legacy
+    // `widget` header ACCEPTED as the same Node candidate — here in
+    // `crates/av/src/age_package/live_session.rs`, and in the AutoUI hosts
+    // (`auto-ui-runtime/src/ui/ace_native.rs`, `ace_package_lane.rs`,
+    // `ace_a2r_bridge.rs`, `ace_package_sfc.rs`). The product door defaults
+    // the same way; `reject` keeps the canonical-`node`-only reading.
     let mut alias = ace_core::source::age_h0::LegacyWidgetAlias::Accept;
     let mut support_libs = Vec::new();
     let mut i = 0;

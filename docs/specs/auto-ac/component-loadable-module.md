@@ -38,11 +38,13 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
 5. `split_units` → 每单元 `emit_program_unit_coff`；另加一个**独立数据对象**
    （`emit_program_data_coff`，`Linkage::Export` 的 cell 定义）供单元导入、供导出表交出地址。
 6. `link_dll`：`/DLL /NOENTRY /NOIMPLIB`，逐个 `/EXPORT:<symbol>`；每次调用私有暂存目录
-   `.link-<pid>`、暂存对象名带 pid。文本能力模块链入已落地的 `ac.runtime.text.v1` 运行时库
+   `.link-<pid>-<进程内序号>`、暂存对象名带 pid。崩溃进程遗留的暂存目录不在此回收。文本能力模块链入已落地的 `ac.runtime.text.v1` 运行时库
    （调用方给的支持库原样链入；未给而模块需要时自动定位）。
 7. **发布前自校验**：模块先链到暂存目录，回执按暂存模块字节生成，随后按装载器的同一套规则
    （`parse_receipt` + `verify`）核对；不通过的产物**不发布**。通过后先改名回执、再改名模块——
    两次改名之间目录里是"新回执 + 旧模块"，装载器按指纹拒，绝不会出现"旧回执 + 新模块"。
+   模块改名失败时（Windows 上目标模块仍被别的进程映射是现实情形）撤回新回执、放回旧回执，
+   **上一对产物保持完整**，命令以 `publish` 错误退出并注明。
 
 调用约定 `WindowsFastcall`（x64 Windows ABI）。入口的机器帧由回执 `params`/`result` 给出
 （`cranelift_sig_of` 的私 ABI 载体：`i32`/`i64` 字；`Str` 为 `(ptr, len)` 一对，record 为一个
@@ -69,8 +71,14 @@ arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161
 
 ## 5. 装载期校验（`acmod_load`）
 
-解析回执时检查**完整性**：上表各键齐全且类型正确、`entries` 非空、`ordinal` 按序、无符号被
-命名两次、`state_mode == "module"`、`sha256` 是 64 位十六进制。任一不符即 `acmod.module.mismatch`。
+解析回执时检查**装载与派发所依赖的键**：`abi`；`module.sha256`（64 位十六进制）与
+`module.state_mode`（必须是 `module`）；`entries` 非空且每行的 `ordinal`（0..n 按序）、`kind`、
+`def_id`、`symbol`、`msg`（字符串或 null）、`payload[]`、`params[]`、`result[]` 齐全且类型正确
+（`params`/`result` 只收 `i32`/`i64`）；`cells[]` 每行的 `name`、`type`、`symbol`、`width`（4 或 8）；
+无符号被命名两次。任一不符即 `acmod.module.mismatch`。**不校验**的键：`backend`、`mir_profile`、
+`hir_profile`、`owner_axis`、`source_sha256`、`text_lib_blake3`、`capabilities`、`units`、
+`module.path`——它们是身份信息，装载器不据此做决定；入口 `kind` 的先后顺序与 handler 必带
+`msg` 也未强制。
 
 装载前对模块字节依次核对，任一不符即具名拒，**不装载、不调用**：
 
@@ -78,7 +86,7 @@ arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161
 |---|---|
 | 模块字节 SHA-256 == `module.sha256` | `acmod.module.mismatch` |
 | PE 导出表 == 入口符号 ∪ cell 符号（缺、多都拒，报具名符号） | `acmod.module.mismatch` |
-| 任一导出的地址落回导出目录内（转发器） | `acmod.module.mismatch` |
+| 地址表任一槽位的地址落回导出目录内（转发器，不论是否有名字指向它）；导出目录大小为 0 | `acmod.module.mismatch` |
 | 导入 DLL 与延迟加载 DLL ⊆ `{KERNEL32.dll, BCRYPT.dll}`；VA 型延迟加载表不支持 | `acmod.module.import` / `acmod.module.mismatch` |
 | 装载后每个回执符号可 `GetProcAddress` | `acmod.module.mismatch`（已装载的库随句柄释放） |
 
@@ -117,7 +125,7 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | 空导出集 | `module-exports` |
 | 发布前自校验不通过 | 不发布，原样返回 §5 的拒绝 |
 
-被拒的构建不留任何产物。
+被拒的构建不留任何产物；发布失败的构建保留上一对完整产物。
 
 ## 8. 回归绑定
 
@@ -131,9 +139,10 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | `acmod_same_path_maps_one_module_and_shares_state` | 钉住 §6 的边界事实（不是隔离的 PASS） |
 | `acmod_negative_controls_reject_before_any_call` | 删导出、多导出（在装载边界拒并具名）、改指纹、截断、异 ABI、不可解析入口、回执外符号各自具名拒 |
 | `acmod_incomplete_receipts_are_a_named_rejection` | 缺键、乱序 ordinal、错 kind、非机器字载体、错宽度、短指纹、异状态模式、重复符号 |
-| `acmod_pe_reader_treats_the_image_as_untrusted` | 伪造计数/段数/头偏移、空、零、噪声、**每个前缀长度**、头部逐位翻转：只得到具名拒绝或一致读出 |
+| `acmod_pe_reader_treats_the_image_as_untrusted` | 伪造计数/段数/头偏移、空、零、噪声、每个前缀长度（短于最后一个导出名串的前缀**逐个**必须被拒）、头部逐位翻转：只得到具名拒绝或一致读出 |
 | `acmod_forwarded_export_is_refused_with_a_matching_fingerprint` | 指纹吻合的转发器导出仍被拒 |
 | `acmod_build_rejections_name_their_subject_and_leave_no_product` | 指名字段拒绝与输入上限，均无产物 |
+| `acmod_rebuild_over_a_mapped_module_keeps_one_consistent_pair` | 在模块被映射时重建：成功则新产物对自洽；失败则上一对原样保留且仍可装载、无残留 |
 | `acmod_global_cells_stay_outside_the_numeric_lane` | Numeric 车道保持原拒绝，同单元 `Program` 车道放行 |
 | `ac_native_build_module_publishes_a_loadable_module` | CLI 只发两件产物且可装载；非组件源与 `--node-alias reject` 退出非零；默认接受 legacy `widget` 头 |
 

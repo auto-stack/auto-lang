@@ -541,6 +541,22 @@ impl<'a> PeImage<'a> {
         // The name→ordinal table holds 16-bit UNBIASED ordinals: indexes
         // into the address table, not the image's ordinal base.
         let ordinals = self.table(self.u32(dir + 36)? as usize, names, 2, "export ordinal")?;
+        if export_size == 0 {
+            return Err(mismatch(
+                "export directory has size 0, so a forwarder cannot be ruled out",
+            ));
+        }
+        // EVERY address-table slot is inspected, not only the ones a name
+        // points at: a slot that points back into the export directory is a
+        // forwarder whatever reaches it.
+        for slot in 0..functions {
+            let rva = self.u32(eat + slot * 4)? as usize;
+            if rva >= export_rva && rva - export_rva < export_size {
+                return Err(mismatch(format!(
+                    "export address-table slot {slot} is a forwarder to another DLL, outside the audited import set"
+                )));
+            }
+        }
         let mut out = Vec::with_capacity(names);
         for index in 0..names {
             let name = self.c_string(self.u32(name_table + index * 4)? as usize)?;
@@ -548,14 +564,6 @@ impl<'a> PeImage<'a> {
             if ordinal >= functions {
                 return Err(mismatch(format!(
                     "export `{name}` names address-table slot {ordinal}, which does not exist"
-                )));
-            }
-            let rva = self.u32(eat + ordinal * 4)? as usize;
-            let is_forwarder =
-                export_size != 0 && rva >= export_rva && rva - export_rva < export_size;
-            if is_forwarder {
-                return Err(mismatch(format!(
-                    "export `{name}` is a forwarder to another DLL, outside the audited import set"
                 )));
             }
             out.push(name);

@@ -26,6 +26,10 @@ use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
 use std::path::Path;
 
+/// Numbers the scratch dirs of one process so two concurrent builds
+/// never share one.
+static SCRATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// ABI tag of the loadable module transport.
 pub const ACMOD_ABI: &str = "ac.mod/1";
 
@@ -262,9 +266,14 @@ pub fn build(
     // the later build replaces the earlier one whole.
     let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
     let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
-    // A private scratch dir per call: concurrent builds into one output
-    // directory never share a staged object.
-    let workdir = out_dir.join(format!(".link-{}", std::process::id()));
+    // A private scratch dir per call (pid + an in-process sequence number):
+    // concurrent builds into one output directory never share a staged
+    // object. Scratch left by a crashed process is not reclaimed here.
+    let workdir = out_dir.join(format!(
+        ".link-{}-{}",
+        std::process::id(),
+        SCRATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&workdir);
     let scratch = |error| {
         let _ = std::fs::remove_dir_all(&workdir);
@@ -316,11 +325,38 @@ pub fn build(
     // Receipt first, then module: between the two renames the directory
     // holds the NEW receipt beside the OLD module, which the loader refuses
     // by fingerprint — never an old receipt beside a new module.
-    let published = std::fs::rename(&staged_receipt, &receipt_path)
-        .and_then(|_| std::fs::rename(&staged_dll, &dll_path))
-        .map_err(|e| MnError::Infra(format!("publish {}: {e}", dll_path.display())));
+    //
+    // A failed module rename (on Windows the realistic case is a module
+    // another process still has mapped) must leave the PREVIOUS pair whole:
+    // the old receipt is moved aside first and put back, so the directory
+    // never ends up with a receipt beside a module it does not describe.
+    let infra = |what: &str, e: std::io::Error| MnError::Infra(format!("{what}: {e}"));
+    let had_previous = receipt_path.exists();
+    let backup = workdir.join(format!("{stem}.acmod.json.previous"));
+    let published = (|| -> Result<(), MnError> {
+        if had_previous {
+            std::fs::rename(&receipt_path, &backup)
+                .map_err(|e| infra("move the previous receipt aside", e))?;
+        }
+        let replaced = std::fs::rename(&staged_receipt, &receipt_path)
+            .and_then(|_| std::fs::rename(&staged_dll, &dll_path));
+        if let Err(e) = replaced {
+            let mut message = format!("publish {}: {e}", dll_path.display());
+            // Roll the receipt back to the one that describes the module
+            // that is still there.
+            let rolled_back = std::fs::remove_file(&receipt_path).is_ok()
+                && (!had_previous || std::fs::rename(&backup, &receipt_path).is_ok());
+            message.push_str(if rolled_back {
+                " (the previous pair is kept)"
+            } else {
+                " (the previous receipt could NOT be restored: rebuild before loading)"
+            });
+            return Err(MnError::Infra(message));
+        }
+        Ok(())
+    })();
     // link_dll reclaimed its staged objects; the scratch dir now holds
-    // only the leftovers of a failed publish.
+    // only the backup and the leftovers of a failed publish.
     let _ = std::fs::remove_dir_all(&workdir);
     published?;
 
