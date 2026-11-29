@@ -721,7 +721,7 @@ fn p1104_shard_with_emit_has_no_machine_entry() {
 }
 
 /// The oracles above can tell a wrong implementation: the original
-/// `verify_game2d.py` mutations (`winatfirst`, `misscoin`) and three
+/// `verify_game2d.py` mutation (`winatfirst`) and five
 /// statement-level mutations each change the machine module AND break the
 /// original expectation. A mutation that only moved an anchor would not
 /// count — every case here asserts the divergent VALUE.
@@ -768,13 +768,14 @@ fn p1104_named_mutations_break_the_original_oracle() {
         .expect("Reached dispatches");
     assert_eq!(round(&m, &mutant), (0, 3), "the original (1, 3) goes red");
 
-    // `misscoin` on the guard form: the shard is never cleared.
-    let misscoin = replace(
+    // `keepcoin` (a statement-level mutation, not the verifier's `misscoin`,
+    // which drops the `emit`): the shard is never cleared.
+    let keepcoin = replace(
         SHARD_GUARD,
         "                present = 0",
         "                present = 1",
     );
-    let mutant = build(misscoin, "misscoin.at", &scratch);
+    let mutant = build(keepcoin, "keepcoin.at", &scratch);
     let m = Instance::open_in_place(&mutant);
     m.call0("d___age_ev_init");
     m.dispatch(&mutant, "Grab", &[1]).expect("Grab dispatches");
@@ -819,9 +820,10 @@ fn p1104_named_mutations_break_the_original_oracle() {
 }
 
 /// The un-migrated closure is not quietly admitted by the AC door: the
-/// PLAN-1100 AV root (its `use` imports) is refused by name; its Hero (a
-/// `float` cell) and a `Life.Tick` arm are refused with a structure
-/// diagnostic at the offending construct.
+/// PLAN-1100 AV root (its `use` imports) is refused by name; its Hero (the
+/// package-face `view-2d` block) and a `Life.Tick` arm are refused with a
+/// structure diagnostic at the offending construct; a float state cell is
+/// refused at verify.
 #[test]
 fn p1104_closure_original_shape_is_refused_by_the_ac_door() {
     let scratch = Scratch::new("refusals");
@@ -844,6 +846,8 @@ fn p1104_closure_original_shape_is_refused_by_the_ac_door() {
         "{main}"
     );
 
+    // The PLAN-1100 Hero is refused at its `view-2d` block (a package-face
+    // member): a structure diagnostic at the offending construct.
     let hero = attempt(CLOSURE_HERO, "closure_hero.at");
     assert!(
         hero.contains("unexpected token in a `model` field"),
@@ -863,6 +867,19 @@ fn p1104_closure_original_shape_is_refused_by_the_ac_door() {
         "arity.at",
     );
     assert!(arity.contains("component-frontdoor"), "{arity}");
+
+    // A float state cell: the reason the migration projects `vy` as an int.
+    // `float` parses as a model type, but an assigned float cell is refused
+    // at verify — the carrier is an i32.
+    let float_cell = HERO.replace(
+        "        vy int = 0
+",
+        "        vy float = 0.0
+",
+    );
+    assert_ne!(float_cell, HERO, "the variant carries a float cell");
+    let float = attempt(&float_cell, "float_cell.at");
+    assert!(float.contains("expected i32, found f32"), "{float}");
 }
 
 /// The off-repository cold copy: module + receipt copied OUTSIDE any repo
@@ -876,13 +893,12 @@ fn p1104_off_repo_cold_copy_release_and_tamper() {
     let product = build(ROOT, "root.at", &scratch);
     let receipt = receipt(&product);
 
-    // Cold copy: another directory, neither the build dir nor a repo.
-    let cold = std::env::temp_dir().join(format!(
-        "p1104-cold-{}-{}",
-        std::process::id(),
-        SCRATCH_SEQ.load(Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&cold).unwrap();
+    // Cold copy: a sibling of the build dir in the system temp dir — outside
+    // every repo, and removed with the scratch on drop (after the module it
+    // holds has been released), also when a step below panics.
+    let cold_dir = scratch.path().join("冷包 copy");
+    std::fs::create_dir_all(&cold_dir).unwrap();
+    let cold = &cold_dir;
     let dll = cold.join("platformer2d root 冷包.dll");
     std::fs::copy(&product.module_path, &dll).unwrap();
     std::fs::copy(
@@ -906,7 +922,6 @@ fn p1104_off_repo_cold_copy_release_and_tamper() {
         assert_eq!(instance.text(&product, 6), "Won");
     }
     std::fs::remove_file(&dll).expect("the released module is deletable: no mapping is left");
-    let _ = std::fs::remove_dir_all(&cold);
 
     // Tamper: one flipped byte in a copy ⇒ the module is not its receipt.
     let mut bytes = std::fs::read(&product.module_path).unwrap();
