@@ -354,7 +354,7 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 
 ## 9. 复审记录
 
-2026-11-29 stage: merge | plan_id: PLAN-1097 | plan_revision: r12 | scope: T-02 宿主侧切片（阶段落主，非归档） | outcome: pass | master: auto-ui **`cfc9b9ee`**、auto-lang **`7a58e9f1b`** | receipt: V-AC-DESKTOP 的 002 一腿已交；`IF-1068-AC-DESKTOP` **未签发** | gate: 合并后树 `acmod_loadable_module`+`acmod_publish` 15/15、`ace_node_desktop_ac` 9/9；落主前 `cargo t ace-native` 在 `3fc0b8cf6`（同 native 代码）324/347、23 红＝D-1129-06（22）+ D-1142-05（1）；AV 控制面 5 例绿；真窗见 §0 r12 | 复审: 宿主切片四轮，findings 见 1161 §9 | spec 增量: `docs/specs/ace-migration/m2-ac-guest-host.md`（新）、`component-loadable-module.md` §3a／§9 | worktree: 保留并快进到各自 master；同组新增游离 `auto-web` 树 | 未 push | next: user（Q-1097-04／05）。
+2026-11-29 stage: merge | plan_id: PLAN-1097 | plan_revision: r12 | scope: T-02 宿主侧切片（阶段落主，非归档） | outcome: pass | master: auto-ui **`cfc9b9ee`**、auto-lang **`7a58e9f1b`** | receipt: V-AC-DESKTOP 的 002 一腿已交；`IF-1068-AC-DESKTOP` **未签发** | gate: 合并后树 `acmod_loadable_module`+`acmod_publish` 15/15、`ace_node_desktop_ac` 9/9；落主前 `cargo t ace-native` 在 `3fc0b8cf6`（同 native 代码）324/347、23 红＝D-1129-06（22）+ D-1142-05（1）；AV 控制面 5 例绿；真窗见 §0 r12 | 复审: 宿主切片四轮，findings 见 1161 §9 | spec 增量: `docs/specs/ace-migration/m2-ac-guest-host.md`（新）、`component-loadable-module.md` §3a／§9 | 合并后 master 树（auto-lang `b6cb4e092`）`cargo t ace-native`：347 run／324 过／23 红（同上两项基线）／19 skipped，77.4s；`acmod` 12 例全过（`t-ace-native-r10/`）。worktree: 保留并快进到各自 master；同组新增游离 `auto-web` 树 | 未 push | next: user（Q-1097-04／05）。
 
 2026-11-29 stage: work | plan_id: PLAN-1097 | plan_revision: r12 | round: 8 | outcome: pass（T-02 宿主侧切片就绪） | worktree: `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}`（两仓 `plan-1097-dev`） | task_ids: T-02（部分） | 机器上并发：期间他会话有 `cargo build/test`，组运行耗时 36→245s 波动 | next: review。
 
