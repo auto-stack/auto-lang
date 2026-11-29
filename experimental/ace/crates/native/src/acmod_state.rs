@@ -1,43 +1,91 @@
-//! PLAN-1165 T-01: the state-root support exports of a stateful module.
+//! PLAN-1165: the state-root support exports of a stateful module.
 //!
-//! Three exports beyond the component entries themselves:
+//! The module owns the root layout; the host only learns `size` and `align`
+//! (opaque bytes, zero-initialized). B-1 laid out one 8-byte slot per scalar
+//! cell; B-2 adds `str` cells and the call-epoch region:
 //!
-//! * `acmod.state.size.v1 () -> i32` — the root's byte size. The layout is
-//!   the module's own (prototype: one 8-byte slot per cell, in MIR global
-//!   order); the host only allocates that many bytes.
-//! * `acmod.state.release.v1 (state: i64) -> i32` — zero every cell. With
-//!   owned values (B-2) this becomes the per-cell free pass; scalar cells
-//!   only need the zeroing.
-//! * `acmod.field.<n>.v1 (state: i64, out: i64, cap: i32, status: i64) -> i32`
-//!   — read one field. The return value is the bytes written (`4`/`8`), or
-//!   `0` with a negative status in `status` (the `i32` is then undefined).
+//! ```text
+//! +0              epoch header (64 bytes; field layout: text-runtime/epoch.rs)
+//! +cells_off      cells        (per-cell: scalar 8 bytes, str 16 bytes)
+//! +snap_off       snapshot     (cells_size bytes; the epoch copies here)
+//! +queue_off      deferred-free queue (queue_cap * 16 bytes)
+//! +desc_off       str cell offsets (desc_len * 8 bytes)
+//! ```
 //!
-//! The layout is deliberately opaque to the host: no offsets go into the
-//! receipt, so the module can change its layout without an ABI change.
+//! The header leads because `ac_rt_epoch_begin` receives only the root.
+//!
+//! Exports:
+//!
+//! * `acmod.state.size.v1 () -> i32` — total root bytes.
+//! * `acmod.state.open.v1 (state) -> i32` — (re)zero the cells and queue,
+//!   write the epoch header; `init` calls it before its body.
+//! * `acmod.state.release.v1 (state) -> i32` — free every live `str` cell,
+//!   zero the cells and the queue; idempotent.
+//! * `acmod.call.<ordinal>.v1 (state, payload…) -> i32` — the host-visible
+//!   entry: opens the epoch, runs the MIR body, commits on success and rolls
+//!   back on a negative status.
+//! * `acmod.field.<ordinal>.v1 (state, out, cap, status) -> i32` — read one
+//!   cell (Design 65 §3.2 frame).
+//!
+//! No offsets reach the receipt, so the layout can change without an ABI
+//! change — only `size`/`align` are published.
 
 use crate::{emit, MnError};
-use ace_av_core::mir::MirModule;
+use ace_av_core::mir::{MirInstr, MirModule, MirType};
+use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::types;
-use cranelift_codegen::ir::Type;
-use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature};
+use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlags, Signature, Type, Value};
 use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 /// The state ABI tag of this lane.
 pub const STATE_ABI: &str = "ac.state/1";
-/// Prototype layout: one 8-byte slot per cell.
+/// Scalar cell stride (a cell slot is 8 bytes even for a 4-byte carrier).
 pub const CELL_STRIDE: u32 = 8;
-/// `acmod.field.*` status: the host buffer is smaller than the carrier.
+/// A `str` cell holds the owned pair: pointer at +0, length at +8.
+pub const STR_CELL_BYTES: u32 = 16;
+/// `acmod.field.*` status: the scalar host buffer is smaller than the carrier.
 pub const FIELD_CAPACITY_STATUS: i32 = -30;
 
 pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
+pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
 pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
 
-/// The root's byte size for `module`.
-pub fn state_size(module: &MirModule) -> u32 {
-    (module.globals.len() as u32)
-        .saturating_mul(CELL_STRIDE)
-        .max(CELL_STRIDE)
+// Epoch header field offsets — the text runtime reads these (`epoch.rs`).
+pub const H_MAGIC: u32 = 0;
+pub const H_QLEN: u32 = 8;
+pub const H_QCAP: u32 = 16;
+pub const H_QOFF: u32 = 24;
+pub const H_DESC_OFF: u32 = 32;
+pub const H_DESC_LEN: u32 = 40;
+pub const H_CELLS_SIZE: u32 = 48;
+pub const H_CELLS_OFF: u32 = 56;
+pub const HEADER_BYTES: u32 = 64;
+pub const EPOCH_MAGIC: u64 = 0x1165_aced_0001;
+pub const QUEUE_ENTRY: u32 = 16;
+
+/// One cell's place in the root.
+#[derive(Clone, Copy, Debug)]
+pub struct CellSlot {
+    pub offset: u32,
+    pub width: u32,
+    pub carrier: Option<Type>,
+    pub is_str: bool,
+}
+
+/// The whole root layout of one module.
+#[derive(Clone, Debug)]
+pub struct Layout {
+    pub cells: Vec<CellSlot>,
+    pub cells_size: u32,
+    pub cells_off: u32,
+    pub snap_off: u32,
+    pub header_off: u32,
+    pub queue_off: u32,
+    pub queue_cap: u32,
+    pub desc_off: u32,
+    pub desc_len: u32,
+    pub total: u32,
 }
 
 /// The field-read export of cell `ordinal`.
@@ -45,88 +93,317 @@ pub fn field_entry_symbol(ordinal: u32) -> String {
     format!("acmod.field.{ordinal}.v1")
 }
 
-/// Emit `acmod.state.size.v1`, `acmod.state.release.v1` and one
-/// `acmod.field.<n>.v1` per cell as a relocatable COFF object.
+/// The host-callable entry of `ordinal`.
+pub fn call_entry_symbol(ordinal: u32) -> String {
+    format!("acmod.call.{ordinal}.v1")
+}
+
+/// The deferred-free queue must hold every release one call can issue: the
+/// superseded values of `GlobalSet`/`GlobalTake`, the exiting owned
+/// temporaries of the function, and the str cells the release pass walks. A
+/// per-module bound (max over functions) is a safe over-approximation for a
+/// single call.
+fn queue_capacity(module: &MirModule) -> u32 {
+    let str_cells = module
+        .globals
+        .iter()
+        .filter(|g| {
+            matches!(
+                module.types.get(g.ty as usize),
+                Some(MirType::Str | MirType::StrView)
+            )
+        })
+        .count() as u32;
+    let mut worst = 16;
+    for func in &module.funcs {
+        let mut sites = 0u32;
+        for block in &func.blocks {
+            for instr in &block.instrs {
+                if matches!(
+                    instr,
+                    MirInstr::GlobalSet { .. } | MirInstr::GlobalTake { .. }
+                ) {
+                    sites += 1;
+                }
+            }
+        }
+        let owned = func
+            .slots
+            .iter()
+            .filter(|s| {
+                matches!(
+                    module.types.get(s.ty as usize),
+                    Some(MirType::Str | MirType::StrView)
+                )
+            })
+            .count() as u32;
+        worst = worst.max(str_cells + sites + owned + 4);
+    }
+    worst
+}
+
+/// Compute the root layout of `module`.
+pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
+    let mut cells = Vec::with_capacity(module.globals.len());
+    let mut at = HEADER_BYTES;
+    for global in &module.globals {
+        let mirrored = module.types.get(global.ty as usize);
+        if matches!(mirrored, Some(MirType::Str | MirType::StrView)) {
+            cells.push(CellSlot {
+                offset: at,
+                width: STR_CELL_BYTES,
+                carrier: None,
+                is_str: true,
+            });
+            at += STR_CELL_BYTES;
+            continue;
+        }
+        let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
+            MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "cell `{}` has no state-root carrier in this batch",
+                    global.name
+                ),
+            )
+        })?;
+        cells.push(CellSlot {
+            offset: at,
+            width: carrier.bytes(),
+            carrier: Some(carrier),
+            is_str: false,
+        });
+        at += CELL_STRIDE;
+    }
+    let cells_size = (at - HEADER_BYTES).max(CELL_STRIDE);
+    let header_off = 0u32;
+    let cells_off = header_off + HEADER_BYTES;
+    let snap_off = cells_off + cells_size;
+    let queue_off = snap_off + cells_size;
+    let queue_cap = queue_capacity(module);
+    let desc_off = queue_off + queue_cap * QUEUE_ENTRY;
+    let desc_len = cells.iter().filter(|c| c.is_str).count() as u32;
+    let total = (desc_off + desc_len * 8).max(CELL_STRIDE);
+    Ok(Layout {
+        cells,
+        cells_size,
+        cells_off,
+        snap_off,
+        header_off,
+        queue_off,
+        queue_cap,
+        desc_off,
+        desc_len,
+        total,
+    })
+}
+
+/// The root's byte size for `module`.
+pub fn state_size(module: &MirModule) -> Result<u32, MnError> {
+    Ok(layout(module)?.total)
+}
+
+/// The machine call convention of the lane.
+fn conv() -> cranelift_codegen::isa::CallConv {
+    cranelift_codegen::isa::CallConv::WindowsFastcall
+}
+
+fn sig(params: Vec<AbiParam>, returns: Vec<AbiParam>) -> Signature {
+    Signature {
+        call_conv: conv(),
+        params,
+        returns,
+    }
+}
+
+/// Declare + define one exported function whose body is the given block.
+macro_rules! define_export {
+    ($om:expr, $name:expr, $params:expr, $returns:expr, |$fb:ident| $body:block) => {{
+        let signature = sig($params, $returns);
+        let id = $om
+            .declare_function($name, Linkage::Export, &signature)
+            .map_err(|e| MnError::Backend(format!("declare {}: {e}", $name)))?;
+        let mut ctx = $om.make_context();
+        ctx.func.signature = signature;
+        {
+            let mut fb_ctx = cranelift_frontend::FunctionBuilderContext::new();
+            let mut $fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+            let entry = $fb.create_block();
+            $fb.switch_to_block(entry);
+            $fb.append_block_params_for_function_params(entry);
+            $body
+            $fb.seal_all_blocks();
+            $fb.finalize();
+        }
+        $om.define_function(id, &mut ctx)
+            .map_err(|e| MnError::Backend(format!("define {}: {e:?}", $name)))?;
+        Ok::<(), MnError>(())
+    }};
+}
+
+/// The entry block's parameters (the function's own frame).
+fn entry_params(fb: &cranelift_frontend::FunctionBuilder) -> Vec<Value> {
+    let entry = fb.current_block().expect("entry block");
+    fb.block_params(entry).to_vec()
+}
+
+/// Emit the state support exports of `module` as a relocatable COFF object.
 pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     emit::admit_stateful_module(module)?;
+    let layout = layout(module)?;
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
     let mut om = ObjectModule::new(builder);
-    let conv = cranelift_codegen::isa::CallConv::WindowsFastcall;
-    let sig = |params: Vec<AbiParam>, returns: Vec<AbiParam>| Signature {
-        call_conv: conv,
-        params,
-        returns,
-    };
-    let size = state_size(module);
+    let cells_zeros = layout.cells_size.div_ceil(8);
 
-    // `acmod.state.size.v1`
-    let size_sig = sig(vec![], vec![AbiParam::new(types::I32)]);
-    let size_id = om
-        .declare_function(STATE_SIZE_SYMBOL, Linkage::Export, &size_sig)
-        .map_err(|e| MnError::Backend(format!("declare {STATE_SIZE_SYMBOL}: {e}")))?;
-    let mut ctx = om.make_context();
-    ctx.func.signature = size_sig;
-    {
-        let mut fb_ctx = cranelift_frontend::FunctionBuilderContext::new();
-        let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
-        let entry = fb.create_block();
-        fb.switch_to_block(entry);
-        fb.append_block_params_for_function_params(entry);
-        let value = fb.ins().iconst(types::I32, i64::from(size));
-        fb.ins().return_(&[value]);
-        fb.seal_all_blocks();
-        fb.finalize();
-    }
-    om.define_function(size_id, &mut ctx)
-        .map_err(|e| MnError::Backend(format!("define {STATE_SIZE_SYMBOL}: {e}")))?;
-
-    // `acmod.state.release.v1 (state) -> i32`: zero every cell slot.
-    let release_sig = sig(
-        vec![AbiParam::new(types::I64)],
+    // `acmod.state.size.v1 () -> i32`
+    let total = layout.total;
+    define_export!(
+        om,
+        STATE_SIZE_SYMBOL,
+        vec![],
         vec![AbiParam::new(types::I32)],
-    );
-    let release_id = om
-        .declare_function(STATE_RELEASE_SYMBOL, Linkage::Export, &release_sig)
-        .map_err(|e| MnError::Backend(format!("declare {STATE_RELEASE_SYMBOL}: {e}")))?;
-    let mut ctx = om.make_context();
-    ctx.func.signature = release_sig;
-    {
-        let mut fb_ctx = cranelift_frontend::FunctionBuilderContext::new();
-        let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
-        let entry = fb.create_block();
-        fb.switch_to_block(entry);
-        fb.append_block_params_for_function_params(entry);
-        let state = fb.block_params(entry)[0];
-        let zero = fb.ins().iconst(types::I64, 0);
-        let flags = cranelift_codegen::ir::MemFlags::new();
-        for ordinal in 0..module.globals.len() as u32 {
-            let at = fb
-                .ins()
-                .iadd_imm(state, i64::from(ordinal) * i64::from(CELL_STRIDE));
-            fb.ins().store(flags, zero, at, 0);
+        |fb| {
+            let value = fb.ins().iconst(types::I32, i64::from(total));
+            fb.ins().return_(&[value]);
         }
-        let ok = fb.ins().iconst(types::I32, 0);
-        fb.ins().return_(&[ok]);
-        fb.seal_all_blocks();
-        fb.finalize();
+    )?;
+
+    // `acmod.state.open.v1 (state) -> i32`: zero the cells, write the header
+    // the epoch runtime reads (its queue length starts at 0).
+    {
+        let header = layout.header_off;
+        let fields = [
+            (H_MAGIC, EPOCH_MAGIC),
+            (H_QLEN, 0),
+            (H_QCAP, u64::from(layout.queue_cap)),
+            (H_QOFF, u64::from(layout.queue_off)),
+            (H_DESC_OFF, u64::from(layout.desc_off)),
+            (H_DESC_LEN, u64::from(layout.desc_len)),
+            (H_CELLS_SIZE, u64::from(layout.cells_size)),
+            (H_CELLS_OFF, u64::from(layout.cells_off)),
+        ];
+        let desc_off = layout.desc_off;
+        let desc: Vec<u32> = layout
+            .cells
+            .iter()
+            .filter(|c| c.is_str)
+            .map(|c| c.offset)
+            .collect();
+        define_export!(
+            om,
+            STATE_OPEN_SYMBOL,
+            vec![AbiParam::new(types::I64)],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let state = entry_params(&fb)[0];
+                let flags = MemFlags::new();
+                let zero = fb.ins().iconst(types::I64, 0);
+                for slot in 0..cells_zeros {
+                    let at = fb.ins().iadd_imm(
+                        state,
+                        i64::from(layout.cells_off) + i64::from(slot) * i64::from(CELL_STRIDE),
+                    );
+                    fb.ins().store(flags, zero, at, 0);
+                }
+                for (off, value) in fields {
+                    let bits = fb.ins().iconst(types::I64, value as i64);
+                    let at = fb.ins().iadd_imm(state, i64::from(off));
+                    fb.ins().store(flags, bits, at, 0);
+                }
+                for (index, cell_off) in desc.iter().enumerate() {
+                    let bits = fb.ins().iconst(types::I64, i64::from(*cell_off));
+                    let at = fb
+                        .ins()
+                        .iadd_imm(state, i64::from(desc_off) + (index as i64) * 8);
+                    fb.ins().store(flags, bits, at, 0);
+                }
+                let _ = header;
+                let ok = fb.ins().iconst(types::I32, 0);
+                fb.ins().return_(&[ok]);
+            }
+        )?;
     }
-    om.define_function(release_id, &mut ctx)
-        .map_err(|e| MnError::Backend(format!("define {STATE_RELEASE_SYMBOL}: {e}")))?;
+
+    // `acmod.state.release.v1 (state) -> i32`: free every live str cell, then
+    // zero the cells and the queue. A second release walks null pointers
+    // (uncounted no-ops), so it is idempotent.
+    {
+        let str_cells: Vec<u32> = layout
+            .cells
+            .iter()
+            .filter(|c| c.is_str)
+            .map(|c| c.offset)
+            .collect();
+        let free_id = om
+            .declare_function(
+                "ac_rt_own_free",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
+        let header = layout.header_off;
+        define_export!(
+            om,
+            STATE_RELEASE_SYMBOL,
+            vec![AbiParam::new(types::I64)],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let state = entry_params(&fb)[0];
+                let free = om.declare_func_in_func(free_id, fb.func);
+                let flags = MemFlags::new();
+                for off in &str_cells {
+                    let at = fb.ins().iadd_imm(state, i64::from(*off));
+                    let ptr = fb.ins().load(types::I64, flags, at, 0);
+                    fb.ins().call(free, &[ptr]);
+                }
+                let zero = fb.ins().iconst(types::I64, 0);
+                for slot in 0..cells_zeros {
+                    let at = fb.ins().iadd_imm(
+                        state,
+                        i64::from(layout.cells_off) + i64::from(slot) * i64::from(CELL_STRIDE),
+                    );
+                    fb.ins().store(flags, zero, at, 0);
+                }
+                let at = fb.ins().iadd_imm(state, i64::from(header + H_QLEN));
+                fb.ins().store(flags, zero, at, 0);
+                let ok = fb.ins().iconst(types::I32, 0);
+                fb.ins().return_(&[ok]);
+            }
+        )?;
+    }
 
     // One field-read export per cell.
-    for (ordinal, global) in module.globals.iter().enumerate() {
-        let carrier: Type = emit::scalar_global_carrier(module.types.get(global.ty as usize))
-            .ok_or_else(|| {
-                MnError::Unsupported(
-                    "acmod.state.unsupported-carrier",
-                    format!("cell `{}` has no scalar carrier in this step", global.name),
-                )
-            })?;
-        let width = carrier.bytes();
+    let needs_memcpy = layout.cells.iter().any(|c| c.is_str);
+    let memcpy_id = if needs_memcpy {
+        Some(
+            om.declare_function(
+                "memcpy",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I64)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare memcpy: {e}")))?,
+        )
+    } else {
+        None
+    };
+    for (ordinal, cell) in layout.cells.iter().enumerate() {
         let symbol = field_entry_symbol(ordinal as u32);
-        let field_sig = sig(
+        let offset = cell.offset;
+        let is_str = cell.is_str;
+        let width = cell.width;
+        let carrier = cell.carrier;
+        define_export!(
+            om,
+            &symbol,
             vec![
                 AbiParam::new(types::I64),
                 AbiParam::new(types::I64),
@@ -134,55 +411,182 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 AbiParam::new(types::I64),
             ],
             vec![AbiParam::new(types::I32)],
-        );
-        let id = om
-            .declare_function(&symbol, Linkage::Export, &field_sig)
-            .map_err(|e| MnError::Backend(format!("declare {symbol}: {e}")))?;
-        let mut ctx = om.make_context();
-        ctx.func.signature = field_sig;
-        {
-            let mut fb_ctx = cranelift_frontend::FunctionBuilderContext::new();
-            let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
-            let entry = fb.create_block();
-            let too_small = fb.create_block();
-            let fits = fb.create_block();
-            fb.switch_to_block(entry);
-            fb.append_block_params_for_function_params(entry);
-            let state = fb.block_params(entry)[0];
-            let out = fb.block_params(entry)[1];
-            let cap = fb.block_params(entry)[2];
-            let status = fb.block_params(entry)[3];
-            let flags = cranelift_codegen::ir::MemFlags::new();
-            let at = fb
-                .ins()
-                .iadd_imm(state, i64::from(ordinal as u32) * i64::from(CELL_STRIDE));
-            let value = fb.ins().load(carrier, flags, at, 0);
-            let enough = fb.ins().icmp_imm(
-                cranelift_codegen::ir::condcodes::IntCC::SignedGreaterThanOrEqual,
-                cap,
-                i64::from(width),
-            );
-            fb.ins().brif(enough, fits, &[], too_small, &[]);
-            fb.switch_to_block(too_small);
-            let code = fb
-                .ins()
-                .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
-            // `status` is the host's `*mut i32`.
-            fb.ins()
-                .store(cranelift_codegen::ir::MemFlags::new(), code, status, 0);
-            let zero = fb.ins().iconst(types::I32, 0);
-            fb.ins().return_(&[zero]);
-            fb.switch_to_block(fits);
-            fb.ins().store(flags, value, out, 0);
-            let written = fb.ins().iconst(types::I32, i64::from(width));
-            fb.ins().return_(&[written]);
-            fb.seal_all_blocks();
-            fb.finalize();
-        }
-        om.define_function(id, &mut ctx)
-            .map_err(|e| MnError::Backend(format!("define {symbol}: {e}")))?;
+            |fb| {
+                let params = entry_params(&fb);
+                let (state, out, cap, status) = (params[0], params[1], params[2], params[3]);
+                let flags = MemFlags::new();
+                let at = fb.ins().iadd_imm(state, i64::from(offset));
+                if is_str {
+                    let ptr = fb.ins().load(types::I64, flags, at, 0);
+                    let len = fb.ins().load(types::I32, flags, at, 8);
+                    let fits = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, len);
+                    let short = fb.create_block();
+                    let copy = fb.create_block();
+                    fb.ins().brif(fits, copy, &[], short, &[]);
+                    // Capacity short: return -len with status 0 (Design 65 §3.2).
+                    fb.switch_to_block(short);
+                    let neg = fb.ins().ineg(len);
+                    fb.ins().return_(&[neg]);
+                    fb.switch_to_block(copy);
+                    let memcpy = memcpy_id
+                        .map(|id| om.declare_func_in_func(id, fb.func))
+                        .expect("a str cell implies the byte copier");
+                    let len64 = fb.ins().uextend(types::I64, len);
+                    fb.ins().call(memcpy, &[out, ptr, len64]);
+                    fb.ins().return_(&[len]);
+                } else {
+                    let carrier = carrier.expect("a scalar cell has a carrier");
+                    let value = fb.ins().load(carrier, flags, at, 0);
+                    let enough =
+                        fb.ins()
+                            .icmp_imm(IntCC::SignedGreaterThanOrEqual, cap, i64::from(width));
+                    let fits = fb.create_block();
+                    let too_small = fb.create_block();
+                    fb.ins().brif(enough, fits, &[], too_small, &[]);
+                    fb.switch_to_block(too_small);
+                    let code = fb
+                        .ins()
+                        .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+                    fb.ins().store(MemFlags::new(), code, status, 0);
+                    let zero = fb.ins().iconst(types::I32, 0);
+                    fb.ins().return_(&[zero]);
+                    fb.switch_to_block(fits);
+                    fb.ins().store(flags, value, out, 0);
+                    let written = fb.ins().iconst(types::I32, i64::from(width));
+                    fb.ins().return_(&[written]);
+                }
+            }
+        )?;
     }
+
     om.finish()
         .emit()
         .map_err(|e| MnError::Backend(format!("emit state support: {e}")))
+}
+
+/// Emit the host-visible entry `wrapper` around the MIR function `target`.
+///
+/// Frame: `(state, payload…) -> i32`. The wrapper opens the epoch (for
+/// `init` it writes the root header first), calls the body, and closes the
+/// epoch: a negative body status rolls back and is returned as-is; a clean
+/// body commits, and a poisoned commit (`ERR_QUEUE_FULL`) rolls back and
+/// returns that status. The body's own `i32` result is its status word — a
+/// non-negative result is a success and the wrapper returns 0.
+pub fn emit_entry_wrapper_coff(
+    module: &MirModule,
+    target: &str,
+    wrapper: &str,
+    ty: u32,
+    is_init: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let wrapper_sig = Signature {
+        call_conv: conv(),
+        params: target_sig.params.clone(),
+        returns: vec![AbiParam::new(types::I32)],
+    };
+    let target_id = om
+        .declare_function(target, Linkage::Import, &target_sig)
+        .map_err(|e| MnError::Backend(format!("declare {target}: {e}")))?;
+    let open_id = om
+        .declare_function(
+            STATE_OPEN_SYMBOL,
+            Linkage::Import,
+            &sig(
+                vec![AbiParam::new(types::I64)],
+                vec![AbiParam::new(types::I32)],
+            ),
+        )
+        .map_err(|e| MnError::Backend(format!("declare {STATE_OPEN_SYMBOL}: {e}")))?;
+    let begin_id = om
+        .declare_function(
+            "ac_rt_epoch_begin",
+            Linkage::Import,
+            &sig(
+                vec![AbiParam::new(types::I64)],
+                vec![AbiParam::new(types::I32)],
+            ),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_begin: {e}")))?;
+    let commit_id = om
+        .declare_function(
+            "ac_rt_epoch_commit",
+            Linkage::Import,
+            &sig(vec![], vec![AbiParam::new(types::I32)]),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_commit: {e}")))?;
+    let rollback_id = om
+        .declare_function(
+            "ac_rt_epoch_rollback",
+            Linkage::Import,
+            &sig(vec![], vec![AbiParam::new(types::I32)]),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_rollback: {e}")))?;
+
+    define_export!(
+        om,
+        wrapper,
+        wrapper_sig.params.clone(),
+        wrapper_sig.returns.clone(),
+        |fb| {
+            let args = entry_params(&fb);
+            let state = args[0];
+            // Both failure blocks take the status word as their only param.
+            let pre_fail = fb.create_block();
+            fb.append_block_param(pre_fail, types::I32);
+            let post_fail = fb.create_block();
+            fb.append_block_param(post_fail, types::I32);
+            if is_init {
+                let open = om.declare_func_in_func(open_id, fb.func);
+                let call = fb.ins().call(open, &[state]);
+                let status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let ready = fb.create_block();
+                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
+                fb.seal_block(ready);
+            }
+            {
+                let begin = om.declare_func_in_func(begin_id, fb.func);
+                let call = fb.ins().call(begin, &[state]);
+                let status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let ready = fb.create_block();
+                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
+            }
+            let body = om.declare_func_in_func(target_id, fb.func);
+            // PLAN-1165 B-2: the body's own i32 result is not a status word
+            // yet (the component lane uses it as a legacy code); the
+            // status-returning internal ABI and its failure exits arrive with
+            // B-3. The wrapper commits after a completed body.
+            let _ = fb.ins().call(body, &args);
+            let commit = om.declare_func_in_func(commit_id, fb.func);
+            let call = fb.ins().call(commit, &[]);
+            let status = fb.inst_results(call)[0];
+            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+            let done = fb.create_block();
+            fb.ins().brif(bad, post_fail, &[status.into()], done, &[]);
+            fb.switch_to_block(done);
+            let ok = fb.ins().iconst(types::I32, 0);
+            fb.ins().return_(&[ok]);
+            // Before `begin` there is no epoch to roll back.
+            fb.switch_to_block(pre_fail);
+            let status = fb.block_params(pre_fail)[0];
+            fb.ins().return_(&[status]);
+            // After `begin` a failure restores the snapshot first.
+            fb.switch_to_block(post_fail);
+            let status = fb.block_params(post_fail)[0];
+            let rollback = om.declare_func_in_func(rollback_id, fb.func);
+            fb.ins().call(rollback, &[]);
+            fb.ins().return_(&[status]);
+        }
+    )?;
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit {wrapper}: {e}")))
 }

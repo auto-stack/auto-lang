@@ -3464,13 +3464,40 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             | MirInstr::SchedDetach { .. } => {
                 return Err("native.sched-unsupported: the task scheduler surface is not part of the native backend".into())
             }
-            MirInstr::GlobalGet { dst, global } if matches!(self.mode, LowerMode::Program | LowerMode::Stateful) => {
+            MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global get of a non-scalar cell".to_string())?;
                 let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
                 self.def_num(*dst, bits)?;
             }
-            MirInstr::GlobalSet { dst, global, src } if matches!(self.mode, LowerMode::Program | LowerMode::Stateful) => {
+            MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                if slot.is_str {
+                    let flags = MemFlags::new();
+                    let p = self.fb.ins().load(types::I64, flags, address, 0);
+                    let l = self.fb.ins().load(types::I32, flags, address, 8);
+                    // A `Str` destination is an owned copy (its own drop
+                    // frees it); only a `StrView` may alias the cell.
+                    if matches!(self.mir_type(self.slot_ty(*dst))?, MirType::Str) {
+                        let (np, nl) =
+                            self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[p, l])?;
+                        self.negative_guard(nl)?;
+                        self.def_pair(*dst, np, nl)?;
+                    } else {
+                        self.def_pair(*dst, p, l)?;
+                    }
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
+                    self.def_num(*dst, bits)?;
+                }
+            }
+            MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global set of a non-scalar cell".to_string())?;
                 let bits = self.v_num(*src)?;
                 if self.fb.func.dfg.value_type(bits) != carrier {
                     return Err("global store carrier differs from its declared type".into());
@@ -3478,6 +3505,48 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.fb.ins().store(MemFlags::new(), bits, address, 0);
                 let result = self.fb.ins().iconst(types::I32, 0);
                 self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                if slot.is_str {
+                    // Write: clone the source first, then replace — the old
+                    // cell value is released exactly once, through the epoch
+                    // queue when a call is open.
+                    let sp = self.use_ptr(*src)?;
+                    let sl = self.use_len(*src)?;
+                    let (np, nl) =
+                        self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+                    self.negative_guard(nl)?;
+                    let old = self.fb.ins().load(types::I64, flags, address, 0);
+                    self.rt_free(old);
+                    self.fb.ins().store(flags, np, address, 0);
+                    self.fb.ins().store(flags, nl, address, 8);
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.v_num(*src)?;
+                    if self.fb.func.dfg.value_type(bits) != carrier {
+                        return Err("global store carrier differs from its declared type".into());
+                    }
+                    self.fb.ins().store(flags, bits, address, 0);
+                }
+                let result = self.fb.ins().iconst(types::I32, 0);
+                self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalTake { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                if !slot.is_str {
+                    return Err("mn.unsupported.instruction: GlobalTake of a scalar cell".into());
+                }
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                let p = self.fb.ins().load(types::I64, flags, address, 0);
+                let l = self.fb.ins().load(types::I32, flags, address, 8);
+                let zero = self.fb.ins().iconst(types::I64, 0);
+                self.fb.ins().store(flags, zero, address, 0);
+                self.fb.ins().store(flags, zero, address, 8);
+                self.replace_owned_text(*dst, p, l)?;
             }
             MirInstr::GlobalGet { .. } | MirInstr::GlobalTake { .. } | MirInstr::GlobalSet { .. } => {
                 return Err(
@@ -3511,29 +3580,39 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    /// The state-root slot of `ordinal` (module-owned layout).
+    fn stateful_cell(&self, ordinal: u32) -> Result<crate::acmod_state::CellSlot, String> {
+        let layout =
+            crate::acmod_state::layout(self.unit).map_err(|e| format!("state-root layout: {e}"))?;
+        layout
+            .cells
+            .get(ordinal as usize)
+            .copied()
+            .ok_or_else(|| format!("missing global cell #{ordinal}"))
+    }
+
     fn global_address(
         &mut self,
         ordinal: u32,
-    ) -> Result<(Value, cranelift_codegen::ir::Type), String> {
+    ) -> Result<(Value, Option<cranelift_codegen::ir::Type>), String> {
         let global = self
             .unit
             .globals
             .get(ordinal as usize)
             .ok_or_else(|| format!("missing global cell #{ordinal}"))?;
+        // PLAN-1165: under a state root the cells are `state + offset` from
+        // the module's own layout (scalars 8 bytes, str pairs 16); str cells
+        // have no scalar carrier. Outside the stateful lane the cell stays
+        // the module's own exported data object.
+        if let Some(state) = self.state {
+            let slot = self.stateful_cell(ordinal)?;
+            let address = self.fb.ins().iadd_imm(state, i64::from(slot.offset));
+            return Ok((address, slot.carrier));
+        }
         let carrier = crate::emit::scalar_global_carrier(self.unit.types.get(global.ty as usize))
             .ok_or_else(|| {
             format!("unsupported native global cell type for {}", global.name)
         })?;
-        // PLAN-1165: under a state root the cells are `state + 8*ordinal`
-        // (prototype layout: one 8-byte slot per cell; the module owns the
-        // layout and publishes only the total size). Outside the stateful
-        // lane the cell stays the module's own exported data object.
-        if let Some(state) = self.state {
-            let offset = u64::from(ordinal) * u64::from(crate::acmod_state::CELL_STRIDE);
-            let offset = offset as i64;
-            let address = self.fb.ins().iadd_imm(state, offset);
-            return Ok((address, carrier));
-        }
         let symbol = crate::symbols::global_symbol(&self.unit.owner, ordinal);
         let id = self
             .om
@@ -3541,7 +3620,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .map_err(|error| format!("declare {symbol}: {error}"))?;
         let global = self.om.declare_data_in_func(id, self.fb.func);
         let address = self.fb.ins().global_value(types::I64, global);
-        Ok((address, carrier))
+        Ok((address, Some(carrier)))
     }
 
     /// PLAN-939: marshal ONE resource foreign call at its call site.

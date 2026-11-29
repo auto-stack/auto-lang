@@ -58,6 +58,9 @@ pub struct AcmodEntry {
     /// A text leaf's host-callable thunk (`(out: i64, cap: i32) -> i32`, see
     /// `acmod_thunk`); `None` for every other kind.
     pub thunk: Option<String>,
+    /// State-root mode: the MIR function the exported `symbol` wraps (the
+    /// wrapper opens and closes the call epoch). `None` in module mode.
+    pub target: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +186,11 @@ pub fn build(
     // runtime is auto-located when the module needs it. The library's
     // identity joins the receipt: the module's code is only meaningful
     // against the runtime it was linked with.
-    let needs_text_runtime = module
+    // The root lane's entry wrappers and state support import the call
+    // epoch (`ac_rt_epoch_*`) and the owned-value release, both of which
+    // live in the text runtime — every root module links it.
+    let needs_text_runtime = true;
+    let _ = module
         .capabilities
         .iter()
         .any(|c| c == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
@@ -226,6 +233,7 @@ pub fn build(
         entries.push(AcmodEntry {
             ordinal: ordinal as u32,
             symbol,
+            target: None,
             params: machine
                 .params
                 .iter()
@@ -464,10 +472,10 @@ pub fn build_root(
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;
 
-    let needs_text_runtime = module
-        .capabilities
-        .iter()
-        .any(|c| c == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
+    // The root lane's entry wrappers and state support import the call epoch
+    // (`ac_rt_epoch_*`) and the owned-value release, both of which live in
+    // the text runtime — every root module links it.
+    let needs_text_runtime = true;
     let text_lib: Option<std::path::PathBuf> = match support_libs.first() {
         Some(p) => Some(p.clone()),
         None if needs_text_runtime => {
@@ -501,10 +509,18 @@ pub fn build_root(
         let machine = emit::cranelift_sig_of(&module, func.sig)?;
         let mut params = vec!["i64".to_string()];
         params.extend(machine.params.iter().map(|p| carrier_name(p.value_type)));
-        let symbol = symbols::function_symbol(&module.owner, &def_id);
+        let target = symbols::function_symbol(&module.owner, &def_id);
+        let symbol = if kind == AcmodEntryKind::Text {
+            // A text leaf reaches the host through its thunk (whose own
+            // frame carries the state word and the out buffer).
+            target.clone()
+        } else {
+            crate::acmod_state::call_entry_symbol(ordinal as u32)
+        };
         entries.push(AcmodEntry {
             ordinal: ordinal as u32,
             symbol,
+            target: Some(target),
             params,
             result: machine
                 .returns
@@ -519,7 +535,9 @@ pub fn build_root(
         });
     }
 
-    // Cells: read back through one entry each; no module data object.
+    // Cells: read back through one entry each; no module data object. The
+    // root layout (cell offsets, str pairs, epoch region) is the module's.
+    let root_layout = crate::acmod_state::layout(&module)?;
     let mut cells = Vec::with_capacity(program.cell_names.len());
     for (index, cell_name) in program.cell_names.iter().enumerate() {
         let ordinal = module
@@ -532,14 +550,12 @@ pub fn build_root(
                     format!("event cell `{cell_name}` missing from the lowered globals"),
                 )
             })?;
-        let carrier =
-            emit::scalar_global_carrier(module.types.get(module.globals[ordinal].ty as usize))
-                .ok_or_else(|| {
-                    MnError::Unsupported(
-                        "acmod.state.unsupported-carrier",
-                        format!("model field `{cell_name}` has no state-root carrier in this step"),
-                    )
-                })?;
+        let slot = root_layout.cells.get(ordinal).copied().ok_or_else(|| {
+            MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!("model field `{cell_name}` has no state-root slot"),
+            )
+        })?;
         let (name, spelling) = program
             .fields
             .get(index)
@@ -549,7 +565,7 @@ pub fn build_root(
             name,
             spelling,
             symbol: crate::acmod_state::field_entry_symbol(ordinal as u32),
-            width: carrier.bytes(),
+            width: slot.width,
         });
     }
 
@@ -561,6 +577,38 @@ pub fn build_root(
         objects.push(ObjectInput {
             name: emitted.symbol.clone(),
             bytes: emitted.bytes,
+        });
+    }
+    // One transaction wrapper per non-text entry (a text leaf is already
+    // wrapped by its thunk).
+    for entry in entries
+        .iter()
+        .filter(|entry| entry.kind != AcmodEntryKind::Text)
+    {
+        let target = entry
+            .target
+            .clone()
+            .expect("root-mode non-text entries carry their target");
+        let func = module
+            .funcs
+            .iter()
+            .find(|f| symbols::function_symbol(&module.owner, &f.name) == target)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-entry",
+                    format!("entry target `{target}` is absent from the lowered closure"),
+                )
+            })?;
+        let bytes = crate::acmod_state::emit_entry_wrapper_coff(
+            &module,
+            &target,
+            &entry.symbol,
+            func.sig,
+            entry.kind == AcmodEntryKind::Init,
+        )?;
+        objects.push(ObjectInput {
+            name: entry.symbol.clone(),
+            bytes,
         });
     }
     for entry in entries
@@ -589,6 +637,7 @@ pub fn build_root(
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
+    exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
 
     let stem = Path::new(module_path)
@@ -617,7 +666,7 @@ pub fn build_root(
         }
     };
     let dll_sha = sha256_hex(&staged_bytes);
-    let size = crate::acmod_state::state_size(&module);
+    let size = crate::acmod_state::state_size(&module)?;
     let receipt = receipt_json_root(
         &program,
         &module,
@@ -735,10 +784,11 @@ fn receipt_json_root(
         dll_sha256
     ));
     out.push_str(&format!(
-        "  \"state\": {{\"abi\": \"{}\", \"size\": {}, \"align\": 8, \"size_entry\": \"{}\", \"release_entry\": \"{}\"}},\n",
+        "  \"state\": {{\"abi\": \"{}\", \"size\": {}, \"align\": 8, \"size_entry\": \"{}\", \"open_entry\": \"{}\", \"release_entry\": \"{}\"}},\n",
         crate::acmod_state::STATE_ABI,
         size,
         crate::acmod_state::STATE_SIZE_SYMBOL,
+        crate::acmod_state::STATE_OPEN_SYMBOL,
         crate::acmod_state::STATE_RELEASE_SYMBOL
     ));
     out.push_str("  \"cells\": [\n");

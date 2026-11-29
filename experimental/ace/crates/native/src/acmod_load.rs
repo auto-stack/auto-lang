@@ -56,6 +56,7 @@ pub struct StateRoot {
     pub size: u32,
     pub align: u32,
     pub size_entry: String,
+    pub open_entry: String,
     pub release_entry: String,
 }
 
@@ -174,6 +175,10 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 .as_str()
                 .unwrap_or("")
                 .to_string(),
+            open_entry: row_field(state, "state", "open_entry")?
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
             release_entry: row_field(state, "state", "release_entry")?
                 .as_str()
                 .unwrap_or("")
@@ -281,7 +286,8 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 )));
             }
         }
-        if !matches!(row_field(cell, list, "width")?.as_u64(), Some(4 | 8)) {
+        // 4/8 are scalar carriers, 16 is the owned str pair (B-2).
+        if !matches!(row_field(cell, list, "width")?.as_u64(), Some(4 | 8 | 16)) {
             return Err(mismatch(format!(
                 "receipt `cells[{index}].width` is not a scalar carrier width"
             )));
@@ -307,7 +313,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     }
     // The two state exports are part of the module's identity in root mode.
     if let Some(root) = &root {
-        for entry in [&root.size_entry, &root.release_entry] {
+        for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
             if entry.is_empty() {
                 return Err(mismatch("receipt `state` names an empty state entry"));
             }

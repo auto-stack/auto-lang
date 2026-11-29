@@ -137,8 +137,12 @@ fn main() {
     };
 
     // init on both roots, then the 2:1 interleaving.
-    for slot in roots.iter_mut() {
-        if call_init(slot) != 0 {
+    for (index, slot) in roots.iter_mut().enumerate() {
+        let status = call_init(slot);
+        println!("init[{index}] status={status}");
+        let (_, after_init, _) = read_count(slot, 4);
+        println!("init[{index}] count={after_init}");
+        if status != 0 {
             fail("init returned non-zero");
         }
     }
@@ -148,9 +152,10 @@ fn main() {
             "initial read: written={written} value={before_a} status={status}"
         ));
     }
-    call_inc(&mut roots[0]);
-    call_inc(&mut roots[0]);
-    call_inc(&mut roots[1]);
+    let s0 = call_inc(&mut roots[0]);
+    let s1 = call_inc(&mut roots[0]);
+    let s2 = call_inc(&mut roots[1]);
+    println!("inc statuses: {s0} {s1} {s2}");
     let (_, a, status_a) = read_count(&mut roots[0], 4);
     let (_, b, status_b) = read_count(&mut roots[1], 4);
     if status_a != 0 || status_b != 0 || a != 2 || b != 1 {

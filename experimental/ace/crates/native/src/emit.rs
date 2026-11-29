@@ -586,11 +586,16 @@ pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
 /// lose the state word — so `func_addr`/`call_indirect` are refused here.
 pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
     for global in &module.globals {
-        if scalar_global_carrier(module.types.get(global.ty as usize)).is_none() {
+        let cell = module.types.get(global.ty as usize);
+        // B-2: scalars ride a machine word, `str` rides an owned (ptr,len)
+        // pair, records arrive with B-4.
+        let carrier = scalar_global_carrier(cell).is_some()
+            || matches!(cell, Some(MirType::Str | MirType::StrView));
+        if !carrier {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",
                 format!(
-                    "cell `{}` has no state-root carrier in this step (owned cells arrive with the str batch)",
+                    "cell `{}` has no state-root carrier in this batch (records arrive with the record batch)",
                     global.name
                 ),
             ));
@@ -609,6 +614,26 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
                 "acmod.state.initializer",
                 "a state-root initializer is a zero-argument MIR function returning I32".into(),
             ));
+        }
+    }
+    // `GlobalTake` is a str-cell move in this lane; a scalar take has no
+    // ownership to move.
+    for func in &module.funcs {
+        for block in &func.blocks {
+            for ins in &block.instrs {
+                if let ace_av_core::mir::MirInstr::GlobalTake { global, .. } = ins {
+                    let cell = module
+                        .globals
+                        .get(*global as usize)
+                        .and_then(|g| module.types.get(g.ty as usize));
+                    if !matches!(cell, Some(MirType::Str | MirType::StrView)) {
+                        return Err(MnError::Unsupported(
+                            "acmod.state.take",
+                            "GlobalTake is only defined for an owned (str) cell".into(),
+                        ));
+                    }
+                }
+            }
         }
     }
     if module
