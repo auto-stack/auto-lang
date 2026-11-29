@@ -168,7 +168,7 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 - [x] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
 - [x] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
-- [x] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
+- [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验（核心 `compile_age_package_event_program` 已完成，见 §14；构建入口尚未落地）
 - [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
 - [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
 - [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
@@ -176,7 +176,7 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
-2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r5 | outcome: T-03 通过（binder 符号表重写派生项；两模块夹具全链绿；真实页归 T-05 宿主 units） | next: work（T-04 build_root_package 接线）
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r5 | outcome: T-03 内核通过（binder 符号表重写派生项；两模块夹具全链绿）；`build_root_package` 未落，T-03 仍开 | next: work（T-03 续：`acmod::build_root_package`）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r4 | outcome: T-03 第一切片（compile tail）；卡点=追加项的包成员引用缺入口 use 作用域（ignored 测试固化） | next: work（T-03 续：按 binder 符号事实重写派生项）
 
