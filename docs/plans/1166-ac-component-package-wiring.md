@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 9
+plan_revision: 10
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r10 | outcome: T-06 口径定案——units 级 census 不可当页级 census（AV 同 units 同失败）；改按产品装载入口、以采用阶段错误为 AC 判据；已知 AC 缺口=List model cell 载体 | next: work（T-06 续：按入口分类复测）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r9 | outcome: T-06 首探——`load_app` 不是正确 oracle（40 页 2 ok，失败多为 AV 项目 prep/原始源）；改用 `front_package_units_with`→`build_root_package` 复测 | next: work（T-06 续：units 级 census）
 
@@ -348,3 +350,24 @@ T-06 续待办：
 1. 在 auto-ui 加计划材料运行器（`front_package_units_with` → `build_root_package`）复测 24 页并回填 1097；
 2. 对构建成功页跑 `load_package` 读回；
 3. 未通过页按首错归类（语言缺口 → 1144/新债务；项目 prep 缺口 → 记录）。
+
+## 19. T-06 第二探（units 级）与最终口径（2026-11-30）
+
+新增宿主公共函数 `ui::ac_page_units(app)`（`ace_route` 内实现、`ui` re-export）：按 `load_app` 的解析链
+（`front_route_modules` → `front_package_units_with` → `prepare_store_units` → `rewrite_vm_natives` →
+`append_widget_packages`）产出 units 与入口键 `app::app`，供 AC 构建与复测直接使用。
+
+用它逐页（40 个页面入口）喂 `acmod::build_root_package`，并在同一 units 上跑 **AV**
+`compile_age_package_with_scenario` 作对照：
+
+- **2 / 40 构建成功**；37 页在**共享 binder**（AV 同样失败）报
+  `bind source.unsupported: app::app:<n>:1: type \`List<..>\` is not part of this source profile`；
+  1 页 AC 专属：`acmod.state.unsupported-carrier: cell __age_ev_g_cities`（List model cell）。
+- 结论：`load_app` 的 units 不是多数页面在**产品路径**上的 units（非路由页走 `load`/`load_source` 的
+  单单元内联路径；路由页才走 `load_app`），因此该 units 级 census **不能**当作 AC 页级 census；
+  但它证明了：AC 与 AV 在同一 units 上的失败面一致（除 List cell 载体一条），解析合流没有引入新的
+  分歧。
+- **T-06 最终口径**：按产品装载入口逐页运行（路由页 `load_app`、非路由页 `load`/`load_package`），
+  以**采用阶段**的错误为 AC 判据（`ace.desktop.ac-module:` 前缀），AV 投影阶段错误单列、不算 AC 缺口；
+  已知 AC 缺口 = List 类型 model cell 的根内载体（`str`/record 之后的下一个载体类）。
+- 运行器源码与三次原始输出存 `plan-artifacts/plan-1097/`（`ac_package_census*.rs/json`）。
