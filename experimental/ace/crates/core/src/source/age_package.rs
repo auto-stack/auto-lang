@@ -865,6 +865,20 @@ fn import_symbol_map(
             map.insert(bound_name, (type_sym, true));
         }
     }
+    // The entry module's OWN declarations are mangled too (a handler may call
+    // a local helper such as `eval_expr`). Imports keep precedence.
+    for (symbol, (package, module, name)) in &bound.origins {
+        let key = format!("{package}::{module}");
+        if key == entry || module == entry {
+            map.entry(name.clone()).or_insert((symbol.clone(), false));
+        }
+    }
+    for (symbol, (package, module, name)) in &bound.type_origins {
+        let key = format!("{package}::{module}");
+        if key == entry || module == entry {
+            map.entry(name.clone()).or_insert((symbol.clone(), true));
+        }
+    }
     map
 }
 
