@@ -4,8 +4,8 @@ status: executing
 feature_name: AAC CL 编译能力补齐与 HIR 验证收口
 author: [Codex]
 created_at: 2026-11-26
-updated_at: 2026-11-28
-plan_revision: 5
+updated_at: 2026-11-29
+plan_revision: 6
 current_step: 4
 total_steps: 12
 depends_on: [PLAN-1050, PLAN-1054, PLAN-1141]
@@ -27,6 +27,12 @@ r2 将原分立的编译实现和 HIR 复验草案合并。1054/T-14 剩余源�
 2. **解析器表规模（D-1142-02）归 T-03。** 先用 119,052 B / 17,005 行样本核首个触发的 sentinel 及活用/累计高水位。`saves/hints/pvals/pops/optriv` 等已经分页，`fr` 仍是平表。优先复用或回收存储，对实际仍受平表限制的表做窄范围分页，已分页表的旧阈值以包含这些表的总量预算及有界检查承接。保留每个 A2X List 的 65,536 元素合同、语义深度、步数和总内存上限。2× 要实际进入语义并产出经独立回读的 ABC，4× 保留规模测量或具名受限结果。保留原样不可恢复的证据限制，复跑全树单包及 1050 MIR。
 3. **T-06–T-09 按逐行根因分工。** 1142 直接补 AAC 闭包捕获和调用、泛型/trait/spec、通用 CTE/标注、效果/异步的源码语义与 lowering、FFI 的声明和调用接线。按原 target 合同选真实 C/Rust/Python provider 取证。运行时、ABI 或 provider 本身的缺口按对应生产 owner 交接并回验，直接 AC 的用例与证据同步给 1144。1068 继续负责已认领的 std 模块、平台待办、全树 project 与最终矩阵。对 205 行以 Case/check、首个失败阶段和具体实现定位分配一个主责，重跑后更新判定；分项交付到位即可接续。
 4. **文本和 List 模块 cell（D-1142-12）留在 T-04/T-05。** 端到端接 initializer、类型化 MIR/ABC、worker/bridge 准入和原生存储。验证初始化一次、覆盖/释放、借用、类型不匹配和初始化失败，原样 Gen1 及独立 oracle 双验。通用对象/映射字面量转专项后继，先逐行区分已可归正常 record/类型化容器的修复与真正的对象/Map 语义缺口，复用既有 AV/AC 合同。移交的 required 行仍纳入 1143 的完整验收，专项具名交付后回验。本条仅确定立项边界，编号另行分配。
+
+### 2026-11-29 r6 · 按用户委托裁定 cell 验收与负向诊断
+
+1. **T-04 保持进行中，T-05 可以继续。** 两项按各自证据验收。T-04 的 List 整体赋值和复合下标写、无控制台效果的文本 cell、初始化除零路由与释放证据继续由 1142 收口，保留在 D-1142-12。除零须按原 oracle 在真实 Gen1 PE 上观察到运行期陷阱。T-04 须补齐 r5 的五项 cell 验证后才能标记完成。T-05 的三个嵌套函数 PE 探针已由实施侧报告通过，先跑原样矩阵及受影响固定组，记录逐行差异和已有红项，再提交本批。
+2. **释放须有原生运行时证据。** 优先复用 PLAN-919 的 collections 资源事件及解码器。以 Gen1 编译链接的真实 PE 运行模块 cell 覆盖用例，在程序仍运行时确认被替换的 owned 资源在应释放处恰好释放一次，并断言新值可读。对已分配资源后失败的初始化，按运行时契约验证回收和无重复释放。若现有观测缺少 cell 接线，只补必要的测试接线或测试探针，默认执行的 ABI 与输出保持原合同。进程退出后的操作系统回收不计作释放证据。
+3. **负向诊断保持原 AutoDown oracle 和判分合同。** 阶段、诊断码及用例要求的消息均须匹配。AAC 仍输出不同诊断码或缺少所需消息的行保留 FAIL。先核实缺参、重复参数等拒绝条件，再在诊断生产端按已确认的公开语义输出规范码和消息。禁止在 Gen1 判分器加码名映射。用 `av.parity.1080.missing-call-argument` 对照相邻负例验证，避免把整个 `bind.arguments` 族一并归为 `source.argument`。
 
 ## 1. 目标
 
@@ -366,6 +372,14 @@ end
 - 真实 PE（`prep/gen1-res36`）：`elif_tail1`（`if false { 1 } else if false { 2 } else { 3 }`）→ exit 3；`elif_tail2`（`else if true { 2 }`）→ exit 2；`elif1`（函数内 3 分支 `if / else if / else`，`f(false,false)*100 + f(false,true)*10 + f(true,false)`）→ exit 321。
 - 矩阵 `cl-res22`（exit 0，138.46 s）：**64 PASS** / 78 FAIL / 457 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `9555b180…`、rows `7613e87d…`；与 `cl-res21` 逐行比对 +1 PASS（`legacy.04_control_flow.003_if_else_if`，原 `hir.unsupported`）、0 PASS losses。
 - 固定组：`aac1050_mir` 串行 66/66（47.39 s，`prep/native-elif1`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 6.24 s 通过）。
+
+### T-05 块内声明的函数（`c7cedcf7a`，2026-11-29）
+
+- 根因：函数体里嵌套声明的函数是 `nested-fn-stmt` 语句，声明循环已按独立定义降低它，但块的语句前缀（`lower_block_prefix`）把它当成未知语句，整段 `hir.unsupported`（`av.parity.1081.nested-fn-void`）。改法：语句前缀跳过 `nested-fn-stmt`。
+- 真实 PE（`prep/gen1-nfn1`）：`n1`（语料原形：`fn main() { fn inner() { print("hi from inner") } inner() print("after") }`）→ stdout `hi from inner\nafter\n` + exit 0；`n2`（嵌套函数在一条 `if` 之后、带返回值）→ stdout `big\nmid\n` + exit 2；`n3`（嵌套 `fn twice`）→ exit 8。
+- 矩阵 `cl-res48`：90→**91 PASS**（+`av.parity.1081.nested-fn-void`，原 `hir.unsupported`）/ 76 FAIL / 432 named_gap / **0 adapter_error**，逐行比对 PASS 丢失 0。
+- 固定组（`prep/native-b21{,-semantic}`）：`ace-aac`、`ace-aac-bridge`、`ace-aac-gen1`、`ace-aac-host`、`ace-aac-incremental` PASS；`ace-aac-syntax` 52/53（既有红 `aac1046_corpus_text`，见 D-1142-13）。
+- 过程记录（两次作废的回归，均非本改动）：第一次把运行时库路径写成 `/d/autostack/...`；第二次改回 `D:/` 仍 39 条 `adapter_error`，真因是 `experimental/ace/target/runtime-dev/` 下两个运行时库文件已不存在（07:49 该目录被重建，非本会话所动）——worker 的报错文案对「非绝对路径」与「文件不存在」是同一句，不能据文案归因。回归流程固化为 `plan-artifacts` 的 `tools/regress.sh`（先重建两个运行时库并核对存在，再跑矩阵、原生驱动重备、固定组 `--prepare-only` 与逐组串行）。
 
 ### T-05 非入口 `unit` 辅助函数与独立块语句（`28ac5878b`，2026-11-27）
 
