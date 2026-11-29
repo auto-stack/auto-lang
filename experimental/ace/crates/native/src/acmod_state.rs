@@ -242,7 +242,20 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     let queue_off = snap_off + cells_size;
     let queue_cap = queue_capacity(module);
     let desc_off = queue_off + queue_cap * QUEUE_ENTRY;
-    let desc_len = cells.iter().filter(|c| c.is_str).count() as u32;
+    // One entry per owned leaf the root holds: a str cell contributes its
+    // pair pointer, a record cell each of its str leaves. This is the SAME
+    // vector `open` writes and `rollback`'s keep-set reads, so the size, the
+    // header length and the table can never disagree.
+    let desc_len = cells
+        .iter()
+        .map(|c| {
+            if c.is_str {
+                1
+            } else {
+                c.str_offsets.len() as u32
+            }
+        })
+        .sum::<u32>();
     let total = (desc_off + desc_len * 8).max(CELL_STRIDE);
     Ok(Layout {
         cells,
@@ -516,6 +529,14 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 } else if is_str {
                     let ptr = fb.ins().load(types::I64, flags, at, 0);
                     let len = fb.ins().load(types::I32, flags, at, 8);
+                    let empty = fb.ins().icmp_imm(IntCC::Equal, len, 0);
+                    let zero_ret = fb.create_block();
+                    let after = fb.create_block();
+                    fb.ins().brif(empty, zero_ret, &[], after, &[]);
+                    fb.switch_to_block(zero_ret);
+                    let z = fb.ins().iconst(types::I32, 0);
+                    fb.ins().return_(&[z]);
+                    fb.switch_to_block(after);
                     let fits = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, len);
                     let short = fb.create_block();
                     let copy = fb.create_block();

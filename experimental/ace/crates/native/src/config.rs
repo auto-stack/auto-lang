@@ -288,3 +288,18 @@ pub const SOURCE_MEMO_LAYER: LayerSpec = LayerSpec {
     regeneration: Regeneration::FromUpstreamRecipe,
     coverage: LayerCoverage::Codec,
 };
+
+#[cfg(test)]
+mod status_word_tests {
+    use super::{STATUS_LANG_FAIL, STATUS_TRAP_BASE};
+
+    #[test]
+    fn the_lang_fail_word_never_collides_with_a_guard_status() {
+        assert_eq!(STATUS_LANG_FAIL, -2000);
+        for reason in 0..=200u32 {
+            let guard = STATUS_TRAP_BASE - reason as i32;
+            assert_ne!(guard, STATUS_LANG_FAIL, "reason {reason} collides");
+            assert!(guard < 0);
+        }
+    }
+}

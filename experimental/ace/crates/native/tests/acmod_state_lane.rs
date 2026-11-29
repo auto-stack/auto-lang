@@ -326,10 +326,19 @@ fn a_record_cell_round_trips_and_rolls_back() {
     let init = lane.entry("init", None);
     let rename = lane.entry("handler", Some("Rename"));
     let boom = lane.entry("handler", Some("Boom"));
+    // A canary after the published size catches any write past the root
+    // (the owned-leaf table must fit inside `state.size`).
     let mut a = lane.root();
+    a.push(0xDEAD_BEEF_DEAD_BEEF);
+    a.push(0xDEAD_BEEF_DEAD_BEEF);
     let mut b = lane.root();
     assert_eq!(lane.call(&init, &mut a), 0);
     assert_eq!(lane.call(&init, &mut b), 0);
+    assert_eq!(
+        (a[a.len() - 2], a[a.len() - 1]),
+        (0xDEAD_BEEF_DEAD_BEEF, 0xDEAD_BEEF_DEAD_BEEF),
+        "open/init wrote past state.size"
+    );
     let width = lane.product.cells[0].width;
     assert!(width >= 16, "record width {width}");
     assert_eq!(
@@ -353,8 +362,18 @@ fn a_record_cell_round_trips_and_rolls_back() {
         (9, 3),
         "the record rollback restored the old value"
     );
+    // The other instance is untouched by this one's writes and rollback.
+    let other = lane.read(0, &mut b, width as usize).unwrap();
+    let other_len = i32::from_le_bytes([other[8], other[9], other[10], other[11]]);
+    assert_eq!(other_len, 4, "the other root still reads \"Auto\"");
     assert_eq!(lane.release(&mut a), 0);
+    assert_eq!(lane.release(&mut a), 0, "record release is idempotent");
     assert_eq!(lane.release(&mut b), 0);
+    assert_eq!(
+        (a[a.len() - 2], a[a.len() - 1]),
+        (0xDEAD_BEEF_DEAD_BEEF, 0xDEAD_BEEF_DEAD_BEEF),
+        "release wrote past state.size"
+    );
 }
 
 #[test]
