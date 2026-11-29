@@ -8429,8 +8429,18 @@ pub(crate) fn event_list_type(f: &ComponentField) -> Option<TypeAnn> {
     matches!(&ty.kind, TypeRef::Generic { name, .. } if name.name == "List").then_some(ty)
 }
 
-/// PLAN-131 T-20：事件车道的字段 cell 类型——标量 builtin 或列表 `List<T>`。
-fn event_cell_type(f: &ComponentField) -> Option<TypeAnn> {
+/// PLAN-131 T-20：事件车道的字段 cell 类型——标量 builtin、列表 `List<T>`，
+/// 或（PLAN-1165 B-4，仅状态根车道）已声明的 record 类型。
+fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
+    if records.iter().any(|name| f.ty.trim() == name.as_str()) {
+        return Some(TypeAnn {
+            kind: TypeRef::Record(Ident {
+                name: f.ty.trim().to_string(),
+                span: f.ty_span,
+            }),
+            span: f.ty_span,
+        });
+    }
     field_type(f)
         .map(|ty| TypeAnn {
             kind: TypeRef::Builtin(ty),
@@ -8456,6 +8466,7 @@ fn list_elem_ann(ty: &TypeAnn) -> Option<TypeAnn> {
 /// PLAN-131 T-20：cell 声明占位初值（标量零值；列表为 `List<T>.new()`）。
 fn cell_placeholder(f: &ComponentField, ty: &TypeAnn) -> Option<Expr> {
     match &ty.kind {
+        TypeRef::Record(_) => Some(f.init.clone()),
         TypeRef::Builtin(word) => Some(zero_literal(*word, f.span)),
         _ => list_elem_ann(ty).map(|elem| {
             list_new_from_array(
@@ -8706,6 +8717,19 @@ fn compile_component_event_program_inner(
     if let Some(d) = hidden_name_conflict(&items) {
         return Err(vec![d]);
     }
+    // PLAN-1165 B-4: the declared record names the root lane admits as
+    // model fields (empty outside that lane).
+    let record_names: Vec<String> = if root_record_fields() {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(t) => Some(t.name.name.clone()),
+                _ => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     // 字段门（与场景车道同一判：可映射类型 + 至少一字段 + 无重复名）。
     let mut seen_fields: Vec<&str> = Vec::new();
     for f in &node.fields {
@@ -8718,22 +8742,8 @@ fn compile_component_event_program_inner(
         }
         seen_fields.push(&f.name);
     }
-    // PLAN-1165 B-4: the root lane also admits a model field whose type is a
-    // declared record (its leaves are the lane's owned/scalar shapes).
-    let record_names: Vec<&str> = if root_record_fields() {
-        items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Type(t) => Some(t.name.name.as_str()),
-                _ => None,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     for f in &node.fields {
-        let declared_record = record_names.iter().any(|name| f.ty.trim() == *name);
-        if !declared_record && event_cell_type(f).is_none() {
+        if event_cell_type(f, &record_names).is_none() {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
                 format!(
@@ -8927,7 +8937,7 @@ fn compile_component_event_program_inner(
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
     for f in &node.fields {
-        let ty = event_cell_type(f).expect("field gate passed");
+        let ty = event_cell_type(f, &record_names).expect("field gate passed");
         let placeholder = cell_placeholder(f, &ty).expect("field gate passed");
         out_items.push(Item::Store(crate::source::ast::StoreItem {
             name: Ident {
@@ -8943,6 +8953,18 @@ fn compile_component_event_program_inner(
         .fields
         .iter()
         .map(|f| event_list_type(f).is_some())
+        .collect();
+    // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
+    // is written by the init/handler surface, like a list).
+    let record_fields: Vec<bool> = node
+        .fields
+        .iter()
+        .map(|f| {
+            matches!(
+                event_cell_type(f, &record_names).map(|ty| ty.kind),
+                Some(TypeRef::Record(_))
+            )
+        })
         .collect();
     // (2) `__age_ev_init()`：写声明初值（字段声明序；初值表达式里的字段引用
     //     按声明序读 cell——与场景车道的局部序求值同构）。
@@ -9012,8 +9034,9 @@ fn compile_component_event_program_inner(
         let mut params = Vec::new();
         let mut stmts = Vec::new();
         for (i, f) in node.fields.iter().enumerate() {
-            // PLAN-131 T-20：列表字段不进 seed（形参只收标量，下标保持字段序）。
-            if list_fields[i] {
+            // PLAN-131 T-20：列表字段不进 seed（形参只收标量，下标保持字段序）；
+            // PLAN-1165 B-4：record 字段同理。
+            if list_fields[i] || record_fields[i] {
                 continue;
             }
             let ty = field_type(f).expect("field gate passed");
@@ -9196,7 +9219,7 @@ fn compile_component_event_program_inner(
         }
         // 载入：每字段一个可变局部（cell 纯读）。
         for f in &node.fields {
-            let ty = event_cell_type(f).expect("field gate passed");
+            let ty = event_cell_type(f, &record_names).expect("field gate passed");
             stmts.push(Stmt::Let {
                 kw: f.span,
                 name: Ident {
