@@ -8922,6 +8922,24 @@ fn compile_component_event_program_inner(
     // Keep the module declarations in scope for the generated event functions,
     // just as the scenario lane does for its generated state functions.
     let mut out_items = items;
+    // PLAN-1165 B-4: a record used as a model field keeps owned text in the
+    // root lane — the component slice's field mapping (`str` -> owned) applies
+    // to its leaves too, so the record's `str` fields are rewritten to
+    // `StrOwned` before lowering.
+    if root_record_fields() && !record_names.is_empty() {
+        for item in out_items.iter_mut() {
+            if let Item::Type(t) = item {
+                if !record_names.iter().any(|name| t.name.name == *name) {
+                    continue;
+                }
+                for field in t.fields.iter_mut() {
+                    if let TypeRef::Builtin(TypeWord::Str) = field.ty.kind {
+                        field.ty.kind = TypeRef::Builtin(TypeWord::StrOwned);
+                    }
+                }
+            }
+        }
+    }
     // PLAN-131 T-21：源里用到 `math.` 时嫁接 AGE 数学库（与包面 `std::age_math`
     // 同一份源；不用 `math.` 的程序逐字节不变）。
     // 只在源里真的调用了登记名时嫁接（注释或字符串里的 `math.` 不算）。
