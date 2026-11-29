@@ -1,0 +1,125 @@
+// PLAN-1100（T-02）platformer-2d 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/main.at`
+// （sha256 01b1ce4d34e6cf68…，完整值见计划 §9 T-01 收据）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付；逐行映射见计划 §9 T-02 收据）：
+//   * `model { var state = 0 }` → AGE 类型化 `state int = 0`；
+//   * `msg { Got(int) … }` 多变体 → 逗号分隔；
+//   * `components2d { audio / cue / hud / trigger / patrol / atlas }` 整块
+//     pending（受检前门无此规则）：声音 cue、HUD 槽、六触发、巡逻、图集；
+//   * `on { .Got(ph) -> {…} }` 块形保留；`sfx.play(...)` 不迁（音频服务
+//     pending，观察面无音频出口——迁入会得到不可验证的绿）；
+//   * HUD 文本 → `view` 出口的绑定文本叶（原 `text_fn`/`text_field` 槽）；
+//   * 实例行（Shard/Hero/Crawler/Gate/Brink）与坐标属性保留；实例行上的
+//     `geo: resources.<mesh>` / `tint: resources.<material>` 不迁（Mesh2D/
+//     Material2D 值形的场景属性被前门拒 `source.age.scene-value`）；`solid2d`×7 →
+//     `shape2d quad`（尺寸取 resources 模块的同名 mesh 声明值）；
+//   * `camera2d cam` pending（场景元素不受检）。
+use resources: deck_mesh, deck_tint, deck_far_mesh, ledge_mesh, ledge_tint, rim_mesh, rim_tint, cap_mesh, shard_mesh, shard_tint, hero_tint, foe_mesh, foe_tint, gate_mesh, gate_tint, brink_mesh, brink_tint
+use hero: Hero
+use shard: Shard
+use crawler: Crawler
+use gate: Gate
+use brink: Brink
+use textkit: hud_coins_glyphs
+use textkit: hud_phase_glyphs
+
+node Game {
+    model {
+        state int = 0
+        coins int = 0
+    }
+    msg {
+        Got(int),
+        Reached(int),
+        Perished(int)
+    }
+    view-2d {
+        Shard shardA {
+            cx: 4.0
+            cy: 1.0
+        }
+        Shard shardB {
+            cx: 13.0
+            cy: 2.25
+        }
+        Shard shardC {
+            cx: 24.0
+            cy: 1.0
+        }
+        Hero hero {
+            bx: 2.0
+            by: 1.0
+        }
+        Crawler foe {
+            wx: 11.0
+            wy: 0.5
+        }
+        Gate gate {
+            gx: 28.0
+            gy: 1.0
+        }
+        Brink brink {
+            zx: 14.0
+            zy: -3.25
+        }
+        shape2d deck1 {
+            kind: quad
+            position: (4.0, -0.5)
+            size: (8.0, 1.0)
+        }
+        shape2d deck2 {
+            kind: quad
+            position: (14.0, -0.5)
+            size: (8.0, 1.0)
+        }
+        shape2d deck3 {
+            kind: quad
+            position: (25.0, -0.5)
+            size: (10.0, 1.0)
+        }
+        shape2d ledge {
+            kind: quad
+            position: (13.5, 1.125)
+            size: (3.0, 0.25)
+        }
+        shape2d rimL {
+            kind: quad
+            position: (-0.2, 3.0)
+            size: (0.4, 14.0)
+        }
+        shape2d rimR {
+            kind: quad
+            position: (30.2, 3.0)
+            size: (0.4, 14.0)
+        }
+        shape2d cap {
+            kind: quad
+            position: (15.0, 10.2)
+            size: (30.8, 0.4)
+        }
+    }
+    view {
+        text hud_coins_glyphs(coins) {}
+        text hud_phase_glyphs(state) {}
+    }
+    on {
+        .Got(ph) -> {
+            coins = coins + 1
+        }
+        .Reached(ph) -> {
+            if state == 0 {
+                if coins == 3 {
+                    if ph == 1 {
+                        state = 1
+                    }
+                }
+            }
+        }
+        .Perished(ph) -> {
+            if state == 0 {
+                state = 2
+            }
+        }
+    }
+}

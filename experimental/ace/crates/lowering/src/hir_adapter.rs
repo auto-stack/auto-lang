@@ -5992,22 +5992,35 @@ k 0
                                     .find(|(n, _)| *n == op.result_port)
                                     .map(|(_, fs)| fs.len())
                                     .unwrap_or(0);
+                                // PLAN-1100：`mesh2d.circle(d)` 收一个直径，而 `Mesh2D`
+                                // 端口 record 是 (w, h)。圆的包围盒在两个字段上都
+                                // 是该直径——形状身份仍由描述面的 `op` 承担（"port
+                                // alone cannot tell the two apart"）。此前该构造器在
+                                // AV 车道恒被 `age-port.arity` 拒（1 ≠ 2）。
+                                let circle_diameter =
+                                    symbol == "age.mesh2d.circle.v1" && arg_slots.len() == 1;
+                                let want = if circle_diameter { 1 } else { want };
                                 if arg_slots.len() != want {
                                     return Err(AdapterError::inv(
                                         "age-port.arity",
                                         format!(
                                             "port constructor `{}` takes {want} field(s); the call carries {}",
-                                            symbol,
-                                            arg_slots.len()
+                                        symbol,
+                                        arg_slots.len()
                                         ),
                                     ));
                                 }
+                                let operands = if circle_diameter {
+                                    vec![arg_slots[0], arg_slots[0]]
+                                } else {
+                                    arg_slots.clone()
+                                };
                                 let dst = self.temp_ty(result_ty)?;
                                 self.emit(
                                     MirInstr::Aggregate {
                                         dst,
                                         record_ty: result_ty,
-                                        operands: arg_slots.clone(),
+                                        operands,
                                     },
                                     sp,
                                 )?;

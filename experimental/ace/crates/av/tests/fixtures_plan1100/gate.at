@@ -1,0 +1,37 @@
+// PLAN-1100（T-02）platformer-2d Gate 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/gate.at`
+// （sha256 8e53c816847ed75e…）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付）：
+//   * `model { var live = 1 }` → `live int = 1`；
+//   * `shape2d banner { mesh/position: (.gx, .gy)/material/visible: .live }`
+//     → 静态行（声明值 (28,1)；`gate_mesh` = `mesh2d.quad(0.6, 1.0)`）；
+//   * `trigger gate_touch` pending；`on { .Touch(ph) -> { emit .Reached(ph) } }`
+//     逐字保留。
+//   * 追加 `view` 观察叶：AV 包观察面对"有 model 字段而无文本叶"的组件具名拒
+//     （cannot surface its state）；原源的可观察面（`visible:` 动态绑定）在
+//     受检前门外，故以绑定文本叶承载字段值，不改玩法。
+node Gate(gx: float, gy: float, geo: Mesh2D, tint: Material2D) {
+    model {
+        live int = 1
+    }
+    msg {
+        Touch(int)
+    }
+    view-2d {
+        shape2d banner {
+            kind: quad
+            position: (28.0, 1.0)
+            size: (0.6, 1.0)
+        }
+    }
+    view {
+        text "1" (text: .live)
+    }
+
+    on {
+        .Touch(ph) -> {
+            emit .Reached(ph)
+        }
+    }
+}

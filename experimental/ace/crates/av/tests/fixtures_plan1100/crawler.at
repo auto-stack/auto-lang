@@ -1,0 +1,37 @@
+// PLAN-1100（T-02）platformer-2d Crawler 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/crawler.at`
+// （sha256 e2b89d0c3d02f13b…）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付）：
+//   * `model { var live = 1 }` → `live int = 1`；
+//   * `shape2d body { mesh/position: (.wx, .wy)/material/visible: .live }`
+//     → 静态行（首实例声明值；`foe_mesh` = `mesh2d.quad(0.9, 0.9)`）；
+//   * 巡逻运动（`components2d patrol`）与接触触发（`trigger foe_wound`）
+//     pending；`on { .Wound(ph) -> { emit .Perished(ph) } }` 逐字保留。
+//   * 追加 `view` 观察叶：AV 包观察面对"有 model 字段而无文本叶"的组件具名拒
+//     （cannot surface its state）；原源的可观察面（`visible:` 动态绑定）在
+//     受检前门外，故以绑定文本叶承载字段值，不改玩法。
+node Crawler(wx: float, wy: float, geo: Mesh2D, tint: Material2D) {
+    model {
+        live int = 1
+    }
+    msg {
+        Wound(int)
+    }
+    view-2d {
+        shape2d body {
+            kind: quad
+            position: (11.0, 0.5)
+            size: (0.9, 0.9)
+        }
+    }
+    view {
+        text "1" (text: .live)
+    }
+
+    on {
+        .Wound(ph) -> {
+            emit .Perished(ph)
+        }
+    }
+}
