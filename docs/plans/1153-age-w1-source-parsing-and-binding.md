@@ -1,15 +1,15 @@
 ---
 plan_id: PLAN-1153
-status: executing
+status: reviewed
 feature_name: W1 AV 源码解析与包绑定补证
 author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
-plan_revision: 2
-current_step: 6
+plan_revision: 3
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
-supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/ace-migration/m2-dynamic.md]
 new_spec_components: []
 touched_goals: [GOAL-002]
 ---
@@ -51,7 +51,8 @@ AutoLang `experimental/ace/grammars/auto-source.at`、`ace-core` 的 source / pa
 
 | ID | 动作 | 目标 | 拟登记规则 | 验收 |
 |---|---|---|---|---|
-| SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | 记录已复核的值条件、包内绑定、源码准入与拒绝边界。仅沉淀通过验证的实际规则 | AC-01～04 |
+| SD-01 | modify | `docs/specs/ace-migration/m2-autoui.md` | W1 的 011/018/026/007 真窗接收结果（入口、帧、读回的标签）；已复核的值条件、包内绑定、legacy widget 的 int↔float 提升面（含调用实参）、动态接收者的 `.to_string()`、源码准入与拒绝边界。仅沉淀通过验证的实际规则 | AC-01～04 |
+| SD-02 | modify | `docs/specs/ace-migration/m2-dynamic.md` | 动态行规则：行的三种装法（裸对象 / 装箱记录 / 记录）；按目标类型呈现的读侧容忍（装箱记录取成对象、裸对象取成对象、裸对象元素装箱成 `Dyn`）；装箱值的表示不因读而变；动态数只做无损加宽、收窄保持陷阱；共享 store 值模型携带对象行 | AC-02、AC-04 |
 
 ## 6. 测试设计
 
@@ -103,7 +104,7 @@ T-01 和定向源码复现可与 [1154](archive/1154-age-w1-av-types-and-ownersh
   - work，AC-02～04。依赖各例 T-01 收据。018、026 的最小复现可并行；007 先重放，按实际诊断限定修复。
 - [x] T-05 取原例收据与固定组结果
   - work，AC-01～04。依赖相应例的修复，单例满足即记录可消费收据。011 整例依赖 T-02、T-03。
-- [ ] T-06 独立复审
+- [x] T-06 独立复审
   - review，AC-05。依赖 T-05。
 - [ ] T-07 落地与回填
   - merge，AC-06。依赖 T-06。985 §14 统一沉淀和 W1 签发由 985 负责。
@@ -322,34 +323,82 @@ AutoUI 侧的红相复核（2026-11-29 补做）。prep 的私有函数被用例
 
 **第九轮（2026-11-29，用户回复「继续」：留在本计划内修完，解除 `blocked`）**
 
-第八轮的两个阻塞都是**同一个不一致**的两面：执行面把动态行的字段读固定走「`Dyn` → 对象 → 按名取字段」，隐含要求动态列表里的行装的都是对象；而行的实际装法有三种来源——模型字面量/对象字面量是**裸对象**，从记录列表复制出来的行是**装箱的记录**，记录列表的元素是**记录**。逐层修在执行面与降低层，每层都有红绿用例（`crates/av/tests/cases/plan1153_dynamic_rows.rs`，5 例）：
+第八轮的两个阻塞是**同一个不一致**的两面：执行面把动态行的字段读固定走「`Dyn` → 对象 → 按名取字段」，隐含要求动态列表里的行装的都是对象；而行的实际装法有三种来源——模型字面量/对象字面量是**裸对象**，从记录列表复制出来的行是**装箱的记录**，记录列表的元素是**记录**。修在执行面与降低层，每层都有红绿用例（`crates/av/tests/cases/plan1153_dynamic_rows.rs`）。
 
 | 层 | 首错（真窗） | 修法 | 提交 / 用例 |
 |---|---|---|---|
-| 记录列表 ← 动态列表整体写回 | `mir.list-type: list-push value != element type`（装载期） | 推入记录元素列表时按来源值分流：记录原样、对象按字段投影成记录、`Dyn` 按是否装对象分支 | `c58d34e96` / `…_join_a_record_list_and_keep_their_fields` |
-| 视图表体 `for i, r in .activeRows { r.col1 }` | `DynTypeMismatch` @ `r` | 记录装箱成 `Dyn` 时先按字段转成对象：动态列表里的行从此一律装对象 | `3966aa0b9` / 同上（用例加视图读回，退回实现即红） |
-| `filter_tree(.dbNodesFull, …)` 读字面量行的字段 | `dyn-take operand holds object (admission violation)` | 取对象时接受裸对象（与 `ObjectGet` 既有的容忍一致） | `7198f79b3` / `…_a_helper_reads_rows_of_a_literal_list_by_field` |
-| `filter_tree(nd.children, kw)` 把行里的嵌套列表交给 `List` 参数 | `DynTypeMismatch`（`List(Object)` → `List(Dyn)`） | 物化时裸对象元素装箱成 `Dyn(Object)` | `da920fafc` / `…_a_nested_row_list_hands_off_to_a_list_parameter` |
-| 018 共享 store 同步 | `global.shared-store: value does not match its checked layout` | store 值模型补对象行（键为标量、与值成对），恢复时按布局装箱 | `84ba09cba` / `…_a_shared_store_carries_its_object_rows_across_sessions` |
+| 记录列表 ← 动态列表整体写回 | `mir.list-type: list-push value != element type`（装载期） | 推入记录元素列表时按来源值分流：记录原样、对象按字段投影成记录、`Dyn` 按是否装对象分支 | `6b9ce135e` / `…_join_a_record_list_and_keep_their_fields` |
+| 视图表体 `for i, r in .activeRows { r.col1 }` | `DynTypeMismatch` @ `r` | **取对象的那一步**容忍装箱的记录：按描述符的字段名逐字段装箱呈现为对象，装箱进去的值不变 | `eb7e8ff13` / 同上（视图读回）＋ `…_a_packed_record_round_trips_as_its_record` |
+| `filter_tree(.dbNodesFull, …)` 读字面量行的字段 | `dyn-take operand holds object (admission violation)` | 取对象时接受裸对象（与 `ObjectGet` 既有的容忍一致） | `48061a769` / `…_a_helper_reads_rows_of_a_literal_list_by_field` |
+| `filter_tree(nd.children, kw)` 把行里的嵌套列表交给 `List` 参数 | `DynTypeMismatch`（`List(Object)` → `List(Dyn)`） | 物化时裸对象元素装箱成 `Dyn(Object)` | `9446e416b` / `…_a_nested_row_list_hands_off_to_a_list_parameter` |
+| 018 共享 store 同步 | `global.shared-store: value does not match its checked layout` | store 值模型补对象行（键为标量、与值成对），恢复时按布局装箱 | `c809df9d5` / `…_a_shared_store_carries_its_object_rows_across_sessions` |
 
-第二、三层此前被第一层的陷阱挡在前面：第一层修掉后才暴露，且第三层在两个提交上都能单独复现，**不是本计划引入的回归**。宿主侧另修一处（auto-ui `e72c2ea9`）：包面会话的 `last_states` 装载时为空，SQLite 宿主桥派发前取不到状态快照、整条消息静默不镜像——`--sqlite-db` 的 026 窗口只记下 seed。快照改为回退读引擎当前真值（同文件的动作开关已是这个做法）。
+**第二层最初的做法是错的，已由复审推翻（下方 R1）。** `4135a2b3f` 在装箱处把记录直接转成对象（"动态列表里的行从此一律装对象"），改变了每一个装箱记录的表示：记录经动态列表中转后**取不回自己的记录类型**（`DynTypeMismatch`，改前能取回）。改为读侧容忍后装箱处恢复原样。第三、四层是既有缺口，在两个提交上都能单独复现，不是本计划引入的回归。
 
-**真窗收据（最终二进制，auto-lang `84ba09cba` + auto-ui `e72c2ea9`，SHA256 `49044e0758881b0a219ef9d93a3b557e5b9a70a865da3ebaa192fb425fe333b5`；证据 `plan-artifacts/plan-1153/t05-windows/`）**
+宿主侧另修一处（auto-ui `d4c7a7af`）：包面会话的 `last_states` 装载时为空，SQLite 宿主桥派发前取不到状态快照、整条消息静默不镜像——`--sqlite-db` 的 026 窗口只记下 seed。快照改为回退读引擎当前真值（同文件的动作开关已是这个做法）。
+
+**真窗收据（最终二进制：auto-lang `a368de41a` + auto-ui `d4c7a7af`，均已变基到当前 master；SHA256 `b66cc1d2261d740358d3c367e3cdcd32eb583e44ebb50a9a8de4fc2d778af23c`；证据 `plan-artifacts/plan-1153/t05-windows/`）**
+
+包面的视图文本在证据的 `frames[i].labels` / `texts`（壳件）与 `routes.page.frames[i]`（路由页）里，不在 `sessions[].labels`。前几轮说"显示串未读回"是看错了位置——更正见下表 011 行。
 
 | 收据 | 命令要点 | 结果 |
 |---|---|---|
-| V-04 · 007 `--source` | `--hold-ms 4000 --min-frames 2` | exit 0、7 帧、`errors=[]`、60 条 label（`007-source-final`） |
-| V-01 · 011 `--project` | `--hold-ms 9000` ＋ 五次 click 回放 | exit 0、12 帧、`errors=[]`；`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX；终态 `pbase=HEX`、`pnum_lo=255`、`perr=""`（`011-v01-final`）。显示串 `FF` 仍未读回，照记 |
-| **V-03 · 026 `--project`（已取）** | `--sqlite-db <新库> --hold-ms 6000 --min-frames 2 --script "1:send:0:SaveNewRow:0,3:send:0:CommitTx:0"`，另一场把 `CommitTx` 换 `RollbackTx` | 两场各 exit 0、40/39 帧、`errors=[]`。派发读回：`SaveNewRow` → `txStatusMsg = "1 row staged for insert (Uncommitted: 1)"`、`dirtyCount=1`、`totalRows=16`；`CommitTx` → `"✓ Transaction COMMITTED…"`、`dirtyCount=0`；`RollbackTx` → `"↺ Transaction ROLLED BACK…"`。桥事件：`SaveNewRow{sql: INSERT INTO customers …, ok: true, affected: 1, in_tx: true}` → `CommitTx{ok}` / `RollbackTx{ok}`。独立 SQLite 连接：提交场 **16 行**（新行 id=16），回滚场 **15 行**（新行不存在）（`026-v03-CommitTx` / `026-v03-RollbackTx` 的 `{json,log,db}`） |
-| **V-02 · 018 `--project`（已取）** | `AUTO_UI_BACK_TOPOLOGY=split --hold-ms 6000 --min-frames 2` | exit 0、39 帧、`errors=[]`、`backend_wakes=1`（后端日志 `REQ GET /api/books`）、`st_loading=False`（`018-v02`） |
+| V-04 · 007 `--source` | `--hold-ms 4000 --min-frames 2` | exit 0、41 帧、`errors=[]`、60 条 label（`007-source-final`） |
+| V-01 · 011 `--project` | `--hold-ms 9000` ＋ 五次 click 回放 | exit 0、45 帧、`errors=[]`；`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX；终态 `pbase=HEX`、`pnum_lo=255`、`perr=""`。**帧标签读回 `DEC  255`、`HEX  FF`、`BIN  11111111`、`OCT  377`**——前几轮记为"未直接读回的一环"至此闭合，冻结预期 255 = FF 在画面上成立（`011-v01-final`） |
+| **V-03 · 026 `--project`** | `--sqlite-db <新库> --hold-ms 6000 --min-frames 2 --script "1:send:0:SaveNewRow:0,3:send:0:CommitTx:0"`，另一场把 `CommitTx` 换 `RollbackTx` | 两场各 exit 0、38/39 帧、`errors=[]`。派发读回：`SaveNewRow` → `txStatusMsg="1 row staged for insert (Uncommitted: 1)"`、`dirtyCount=1`；`CommitTx` → `"✓ Transaction COMMITTED…"`、`dirtyCount=0`；`RollbackTx` → `"↺ Transaction ROLLED BACK…"`。桥事件：`SaveNewRow{sql: INSERT INTO customers …, ok: true, affected: 1, in_tx: true}` → `CommitTx{ok}` / `RollbackTx{ok}`。帧标签里有表体行（客户电话 `(604) 555-4729` 等）与事务状态文案。独立 SQLite 连接：提交场 **16 行**（新行 id=16），回滚场 **15 行**（新行不存在）（`026-v03-CommitTx` / `026-v03-RollbackTx` 的 `{json,log,db}`） |
+| **V-02 · 018 `--project`** | `AUTO_UI_BACK_TOPOLOGY=split --hold-ms 6000 --min-frames 2` | exit 0、36 帧、`errors=[]`、`backend_wakes=2`（`REQ GET /api/books`）、`routes.error=None`。壳件标签 `Library`、`Settings`、`📖 AutoRead`；**路由页 `/`（bookshelf）帧**：文本 `＋ Add Book`、`▶ Rivers of Time · 33%`，标签 `Library`、`3 books`、`The Silent Garden`/`Ada Lin`/`0%`、`Rivers of Time`/`M. Hartwell`/`33%`、`The Last Lighthouse`/`J. Okada`/`100%`，8 个动作，`book_count=3`、`cont_label="33%"`、`has_continue=true`（`018-v02`） |
 
-收据的两处边界，如实记录：026 的 `send` 脚本步只收数值载荷，新行的四个文本字段取默认空串（插入行为 `(16, '', '', '', '', 'N/A')`）——提交/回滚的语义由行的存在与否判定，不受影响；018 的包面状态只导出标量，书架行本身没有读回，装载成立依据是开窗、后端取数与 `st_loading` 复位。
+018 到这一步连续修了三层，都由复审查出（下方 R2–R4）：路由页的书架此前**根本没编译过**，窗口的 `errors=[]` 掩盖了它——真实结果记在证据的 `routes.error` 里。
 
-**固定组（`84ba09cba`，`python scripts/fixed-tests.py ace-source ace-syntax ace-av`）**：ace-syntax PASS；ace-source 1178 过、2 失败（既有红两例）、1 跳过；ace-av 1893 过、15 失败（131 已登记的缺准备 provider：`c_provider_1125`×8、`py_lane_probe_1094`×7）、33 跳过。**无新增红**。过程记录：与窗口构建并发的那一次 ace-av 另有 3 例失败（`kv_zip_1064::v03_kv_wire_oracle_and_reopen_av`、`…_v03_zip_negative_corrupt_bomb_and_preserve_av`、`bstr_1064::bstr_1064_t01_longest_chain_probe`），三例隔离复跑通过（4.89s / 2.61s / 11.08s），整组在无并发下复跑即回到 15 例基线；按环境归因（并发争用），不触及本计划改动。日志 `t01-base-r9{,-prepare}.log`、`t01-base-r9b-av.log`、`t01-base-r9-av-isolated.log`。
+收据的边界，如实记录：026 的 `send` 脚本步只收数值载荷，新行的四个文本字段取默认空串（插入行为 `(16, '', '', '', '', 'N/A')`）——提交/回滚由行的存在与否判定，不受影响。018 另外三条路由**未通过**，见债务 D-1153-04。
 
-**新发现的缺口（未处理，债务候选 D-1153-03）**：同一个 handler 里**两次调用同一个 helper** 在绑定期被拒（`no local named self in scope`，诊断落在第二次调用所在行）；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。缩出最小复现的途中确认，026 自身不走这条路径（它能整包装载）。属绑定面，与本计划职责相邻，但不在 011/018/026 的装载路径上。
+**固定组（`a368de41a`，`python scripts/fixed-tests.py ace-source ace-syntax ace-av`）**：ace-syntax PASS；ace-source 1178 过、2 失败（既有红两例）、1 跳过；ace-av 1900 过、15 失败（131 已登记的缺准备 provider：`c_provider_1125`×8、`py_lane_probe_1094`×7）、33 跳过。**无新增红**（ace-av 比上一轮多 6 例，即本计划新增用例）。过程记录：`kv_zip_1064::v03_kv_wire_oracle_and_reopen_av` 在两次与其它构建并发的整组运行里各超时一次（10.6s / 11.0s），隔离复跑六次全部通过（2.6s–11.1s），无并发的整组复跑两次都回到 15 例基线；按环境归因（并行争用），不触及本计划改动。日志 `t01-base-r9` … `t01-base-r13{,-prepare}.log`、`t01-base-r10b-av.log`、`t01-base-r9b-av.log`、`t01-base-r9-av-isolated.log`。
 
-**路径对账**：本轮没有新增散落目录；窗口 target 在 `plan-artifacts/plan-1153/target-ui`（计划目录内，随 merge 删除）。诊断用的 `zz1153_probe.rs` 只在 AutoUI 工作树且未入库，已删除。两仓工作树干净。
+AutoUI `cargo test -p auto-ui-runtime --features ace-bridge --lib -- ace_source_prep`：93 过、2 失败（`p112_normalizes_the_real_025_store_model`、`real_u03_apps_load_through_desktop_bridge`）。**这两例在当前 master `fae71113` 上同样失败**（本轮用 master 主检出实跑复核），是既有红。`p104_007_real_window_labels_from_state` 是需要 `AUTO_UI_ACE_NODE_E2E=1` 的真窗用例，按其口径单开窗口实跑通过（4.77s）；不开开关时它在 master 上同样以 "not scheduled" 退出，不是失败。
+
+**路径对账**：本轮没有新增散落目录。为取收据建了三个构建目录，都在计划材料范围内、随收尾删除：`plan-artifacts/plan-1153/target-ui`、`plan-artifacts/plan-1153/target-ui-master`（为在 master 上复核既有红），以及 auto-ui 工作树自带的 `target/`（`p104_007` 用例要求二进制在检出内的默认位置）。诊断用的 `zz1153_probe*.rs` 与运行时的临时 `ZZ1153` 打印均未入库、已全部撤销。
+
+**复审记录（T-06，2026-11-29）**
+
+`stage: review | review_scope: final | plan_id: PLAN-1153 | plan_revision: 3`
+
+- **reviewer_identity / limitations**：与实现同一会话（未获授权另开独立上下文）——不构成独立复审者；裁决一律由工件重建（提交、用例、真窗证据、固定组日志），不采信执行摘要。本条限制如实计入。
+- **worktree / branch / reviewed_commit**：auto-lang `D:/autostack/.wt/lang-1153/auto-lang`，`plan-1153-dev` @ `a368de41a`，base `7a5eb7b7e`（当前 master），17 个提交，工作树干净；auto-ui `D:/autostack/.wt/lang-1153/auto-ui`，`plan-1153-dev` @ `d4c7a7af`，base `fae71113`（当前 master），5 个提交，工作树干净。两仓均在本轮变基，无冲突；重叠文件 3 个（`age_component.rs`、`ace_node_desktop.rs`、`ace_source_prep.rs`），变基后全部证据重取。
+- **dependency_revisions**：auto-web / auto-down 同组 detached（未改动）。
+- **spec_inputs**：`docs/specs/ace-migration/m2-autoui.md` @ `cca5ceb4…`；`docs/specs/ace-migration/m2-dynamic.md` @ `c5274672…`（均为 master 当前内容，本计划尚未写入）。
+- **source identity**：`examples/ui/**` 在两仓分支上零改动（`git diff --stat <base>..HEAD -- examples/ui` 为空），四例都是原源装载；改动只在语言仓与宿主（prep、桥、窗口示例）。
+
+**发现（按严重度）**
+
+| ID | 类别 | 严重度 | 内容 | 处置 |
+|---|---|---|---|---|
+| R1 | 新回归（第九轮引入） | 高 | `4135a2b3f` 在装箱处把记录转成对象，记录经动态列表中转后取不回记录类型（`List<Row>` → 动态列表 → `out[0]` 取 `Row`：改前 `back=a`，改后 `DynTypeMismatch`） | 已修（`eb7e8ff13`，改为读侧容忍）；用例 `…_a_packed_record_round_trips_as_its_record` |
+| R2 | 验收未达（V-02） | 高 | 018 窗口 `errors=[]`，但 `routes.error` 记着路由页 `/` 编译失败（`no builtin method to_string on receiver type Dyn`）——书架页从未渲染，"内容标签能读回"不成立；第九轮初稿的"V-02 已取"是错的 | 已修（`90e757882`）；用例 `…_to_string_on_a_dynamic_field_displays_it` ＋ 带实参仍拒的对照 |
+| R3 | 验收未达（V-02） | 高 | 下一层：`pct(.cont_progress)` 报 `expected f32, found i32`——legacy widget 的 int↔float 提升没覆盖**调用实参** | 已修（`cd4489d41`）；用例 `…_an_int_argument_widens_to_a_float_parameter_in_a_legacy_widget` ＋ 普通 `node` 仍严格同型的对照 |
+| R4 | 验收未达（V-02） | 高 | 再下一层：`pct(b.progress)` 运行期陷阱——装箱的整数交给 float 形参，动态层没有加宽规则 | 已修（`a368de41a`）；用例 `…_a_dynamic_integer_widens_to_a_float_parameter` ＋ 收窄仍陷阱的对照 `…_a_dynamic_float_does_not_narrow_to_an_int_parameter` |
+| R5 | 范围外（债务） | 中 | 018 另三条路由未通过：`/book/:id`、`/book/:id/chapter/:ch` 在路由页车道报 `source.syntax: expected fn, found widget`；`/settings` 报 `store BooksStore has no checked widget consumer`（PLAN-111 规则，第七轮已记） | 登记 D-1153-04；V-02 的可观察验收（≥1 帧、`errors=[]`、标题与内容标签读回）由 `/` 满足 |
+| R6 | 范围外（债务） | 低 | 同一 handler 两次调用同一 helper 被绑定期拒绝（`no local named self`）；另：handler 循环体里读 model 字段同样报 `no local named self` | 登记 D-1153-03；011/018/026 的装载路径不经过它 |
+
+R1 的教训：动态值的**表示**不该为读侧的便利而改；读侧按目标类型呈现即可。
+
+**acceptance_results**
+
+| AC | 结果 | 证据 |
+|---|---|---|
+| AC-01 | pass | core `plan1153_w1_source_binding` 10 例（0.08s）；011 `--project` 真窗含帧标签 `HEX  FF`；外包私有访问反控 `p1153_cross_package_private_function_is_still_rejected` |
+| AC-02 | pass | V-02（018，见上表，路由页 `/` 标签读回）；V-03（026，提交 16 行 / 回滚 15 行，桥事件齐全） |
+| AC-03 | pass | 007 `--source` 真窗 60 条 label；`p104_007_real_window_labels_from_state` 以 `AUTO_UI_ACE_NODE_E2E=1` 实跑通过 |
+| AC-04 | pass | V-05 对账表见第七轮；本计划新增用例 core 10 ＋ av 13 ＋ AutoUI prep 8，全部 <0.2s（整批 0.08s / 0.21s / 3.82s），无超过 10s 的新用例；固定组无新增红 |
+| AC-05 | pass（带上述局限） | 本记录 |
+| AC-06 | 待 merge | 落地核验、沉淀、回填、归档 |
+
+**test-cost**：新增用例逐例实测耗时均在毫秒级（av 13 例合计 0.21s，core 10 例 0.08s）；无新用例超过 10s；无例移入 PERF 或加 ignore。日常组不隐式构建：固定组先 `--prepare-only`，准备清单绑定源码身份（本轮因改了 `resolve.rs` 重准备一次，`ac` 工具冷编译约 10 分钟，属显式准备而非日常路径）。
+
+**health**：两仓分支新增行里 `ZZ1153`/`eprintln!`/`println!`/`dbg!`/`todo!`/`unimplemented!` 计数为 0；新增文件 rustfmt 零漂移；改动到的既有非整洁文件（`av.rs` 32→31、`resolve.rs` 139→139、`hir_adapter.rs`）漂移数不增；新增代码无编译警告（`av.rs:8813` 的 `unused variable` 为 11-24 既有代码，非本计划）。
+
+**pending_closeout_gates**：merge 自有的统一回归（变基后冻结的 `cargo t ace-source ace-syntax ace-av` 并集已在 `a368de41a` 上跑过，输入未变可复用）；规格沉淀 SD-01/SD-02；985 §5 与债务台账回填；`plan-artifacts/plan-1153` 删除。
+
+**outcome: final `pass`（reviewer 与实现同会话的局限如上）| next: merge**
 
 ## 10. 待澄清事项
 
@@ -362,8 +411,9 @@ AutoUI 侧的红相复核（2026-11-29 补做）。prep 的私有函数被用例
 3. **007**：**按原组件入口结案**；包面的 `style-call` 不处理。更正表述：`p104_007_real_window_labels_from_state` 是 `--source` 用例。
 
 6. **第八轮的 `blocked` 已解除**（2026-11-29，用户回复「继续」）：026 的记录字面量定型与 018 的共享 store 布局**留在本计划内修完**，不移交。第九轮记其修法与收据。
-7. **债务 D-1153-03（第九轮新发现，未处理）**：同一个 handler 里两次调用同一个 helper 被绑定期拒绝（`no local named self in scope`）。不在 011/018/026 的装载路径上，owner 待定，关闭条件为该形可编译并执行。
-8. **收据边界**：026 V-03 的新行文本字段为默认空串（`send` 脚本步只收数值载荷）；018 V-02 的书架行未读回（包面状态只导出标量）。两处均不影响装载/提交/回滚的判定，登记备查。
+7. **债务 D-1153-03（第九轮新发现，未处理）**：同一个 handler 里两次调用同一个 helper 被绑定期拒绝（`no local named self in scope`）；handler 循环体里读 model 字段同样报 `no local named self`。不在 011/018/026 的装载路径上，owner 待定，关闭条件为两形都可编译并执行。
+8. **收据边界**：026 V-03 的新行文本字段为默认空串（`send` 脚本步只收数值载荷），不影响提交/回滚的判定。**更正**：此前记"018 V-02 的书架行未读回（包面状态只导出标量）"不成立——包面视图文本在证据的 `frames[].labels` 与 `routes.page.frames[].labels` 里；书架页此前是**根本没编译过**（见复审 R2–R4），修后标题与内容标签均已读回。
+9. **债务 D-1153-04（复审 R5，未处理）**：018 另三条路由未通过——`/book/:id`、`/book/:id/chapter/:ch` 在路由页车道报 `source.syntax: expected fn, found widget`；`/settings` 报 `store BooksStore has no checked widget consumer`。V-02 的可观察验收由 `/` 满足，故不在本计划内闭合；owner 待定，关闭条件为这三条路由各自取得一帧且 `routes.error=None`。
 
 以下为裁定前的原始问题记录（保留）：
 
