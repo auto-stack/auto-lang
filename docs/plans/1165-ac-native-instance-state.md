@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 7
-current_step: 4
+plan_revision: 8
+current_step: 5
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -178,7 +178,7 @@ flowchart TD
   - 做：`User`/`Article` 形状进根（copy/drop 沿既有 field 级语义）；根释放遍历全覆盖。
   - 验证：V-1165-RELEASE 扩面；按原页（023-realworld）构建探测。
   - 验收：AC-05。
-- [ ] T-05 宿主根模式接入与原页复验（B-5）
+- [x] T-05 宿主根模式接入与原页复验（B-5）
   - 依赖：T-04；auto-ui 侧同组 worktree。
   - 做：`AcGuestEngine` 根模式（分配根、读回入口、关闭释放、事务失败转 `errors[]`）；002／001 原页真窗。
   - 验证：V-1165-HOST；`ace_node_desktop_ac` 12 例不回归；两实例对照。
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r8 | outcome: T-05（B-5）pass（V-1165-HOST，auto-ui `5ea21c40`，12/12；真窗帧为本环境排除） | next: work（T-06 ABI 冻结/B2 对照）
 
 2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r7 | outcome: T-04（B-4）pass（V-1165-RELEASE 扩面，提交 `a8be4f8b7`；User 形 record cell、释放全覆盖；嵌套字段写/Article 形列为具名边界） | next: work（T-05 宿主根模式）
 
@@ -382,3 +384,25 @@ V-1165-RELEASE 扩面记录 ledger 配对。
    "str 叶 + 标量叶"的根内布局与释放。
 3. 场景车道（AV 观测）的 record 物化未开：`root_record_fields()` 只在根车道为真，AV/模块模式不可达，
    故该处的 record 分支保持未实现（不是遗留 bug，是范围外）。
+
+### T-05 / V-1165-HOST（2026-11-30）
+
+产物：`auto-ui` worktree `D:/autostack/.wt/lang-1165/auto-ui` 提交 `5ea21c40`
+（`crates/auto-ui-runtime/src/ui/ace_ac_guest.rs`）。
+
+- 引擎按回执 `state_mode` 分派：`root` → **一个模块镜像** ＋ 每实例一块宿主分配的 8 对齐零初始化状态根
+  （大小取回执 `state.size`）；入口帧按 `(i64 state, …) -> i32` 调用，`init` 逐根执行并把非零状态转成
+  具名加载失败，`cell` 读回走 `acmod.field.<n>`（4/8 标量、16 的 `str`/`Str`），文本走
+  `acmod.state` 首参 thunk，派发失败（负 status）转 `acmod.call.status` 错误；引擎析构先对每根调
+  `acmod.state.release.v1` 再卸载模块。`module` 模式原路径保留（12 例的镜像/清理断言仍走它）。
+- 宿主构建改 `acmod::build_root`（`AceGuestEngine::load` 的构建分支）；镜像 staging/rename/清扫逻辑抽成
+  `map_copy` 复用。
+- 实测：`cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_ac
+  -- --test-threads=1` → **12 passed / 0 failed**（含 `ac_node_desktop_counter_runs_in_machine_code`
+  的 0→1→0→0 轨迹与两实例 2:1、`ac_node_desktop_runs_a_stateless_component_text_leaf` 的 001 文本叶、
+  绑定/清扫/两引擎隔离等）。环境前置：`target/ace-node-desktop` 的 provider 已 `--prep-only`，
+  `ACE_NODE_DESKTOP_PREPARED_RUSTC` 与 `ACE_TEXT_RUNTIME_LIB` 已设。
+- 真窗冒烟（`ace_node_desktop_window --source … --evidence …`，`AUTO_UI_ENGINE=ac`）：002 派生
+  Counter 与 001-helloworld 均**装载成功、0 错误**（001 的 `field_names = [theme_name, dark_mode]`），
+  但本会话的窗口框架 **frames 为空**（非交互桌面，画面未渲染）——真窗帧这条腿记为该环境的具名排除，
+  交付面上由上面的 12 例宿主套件覆盖机器码轨迹/文本/两实例；交互桌面复跑一次即可补齐帧证据。
