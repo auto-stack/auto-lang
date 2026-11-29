@@ -6155,7 +6155,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：VM 缓存输入清单（`vm_file_tests` inventory）与语言语料迁移映射的维护者。
 - **关闭条件**：`inventory_vm_cache_read_only` 在 master 上通过（缺失条目补齐或从清单移除并说明），`cargo t corpus` 进入执行并给出逐用例结果。
 
-## D-1097-04 — 无 `model` 的静态组件进不了组件前门，AC 桌面缺"原中文函数"一腿（OPEN，2026-11-29 PLAN-1097 T-02 登记）
+## D-1097-04 — 无 `model` 的静态组件进不了组件前门，AC 桌面缺"原中文函数"一腿（**已关闭 2026-11-29 r13**，PLAN-1097 T-02 登记）
 
 - **现象**：`ace-hello-minimal`（Hello／`你好 Auto`）等无 `model` 字段的组件被 `compile_component_event_program` 以 `text source.age.component-shape: the component slice requires at least one `model` field to observe` 拒绝，`ac-native build-module` 无法为它们产出模块；W1 全量 107 页里 6 页同因。
 - **归因**：组件前门要求至少一个可观测的 `model` 字段。AV 侧对这类源走静态面（`engine=None`），本就不执行业务；AC 侧没有对应的模块形态。
@@ -6163,9 +6163,44 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC 组件前门／模块构建（与 D-1097-01 可同计划）。
 - **关闭条件**：无 `model` 的组件能构建出模块（init＋文本 thunk），在 AC 臂的真实窗口里读回可见文本，1097 T-02 据此签发收据。
 
+**D-1097-04 关闭记录**：组件前门新增 AC 专用准入 `compile_component_event_program_allow_stateless`（同一前门与唯一 verify，只放宽"至少一个 `model`"；strict 入口与 AV 静态面行为不变），`acmod` 走放宽入口；`ac_node_desktop_runs_a_stateless_component_text_leaf` 与 `acmod_stateless_component_builds_and_reads_its_text` 绑定；真实窗口 Hello／`你好 Auto` 由机器码求值（auto-lang `d8f2eec80`／auto-ui `9546befe`）。
+
 ## D-1097-05 — AC 宿主臂的留档备注与未单测面（OPEN，2026-11-29 PLAN-1097/1161 复审留档）
 
 - **内容**：① 编译器切片复审备注 R-1097-25..28（发布失败两条文案不准、`exists()` 把元数据错误当"不存在"、对应规范措辞）；② 宿主切片备注 H-1097-16（清扫里"跳过本进程暂存副本"的判断恒为假，无害）、H-09（进程退出不清实例副本，等下次其它进程清扫）、H-10（四条负控由联合断言判别、无故障注入）；③ `Tick` 拒装与循环体文本叶拒装两条只有代码路径、无夹具用例；④ 文本 thunk 的分配失败路径（`i32::MIN + code`）无用例；⑤ OWNER 的借用／owned 输入与权限撤销未在 AC 臂单测；⑥ 视图解析仍借道 AV 前门（`AceStateEngine::new`），类型信息（叶数、字段名、输入类型）取自 AV。
 - **另**：文本运行库默认把资源诊断（`LIT id=`／`FREE id=`）打到进程 stdout（`ACE_NATIVE_RESOURCE_DIAGNOSTICS` 未设为 `0` 时）——与 D-1142-05 同一处探针；AC 臂的窗口进程会继承这些输出。
+- **r13 追加**：I-1097-02（权限用例的撤权/重新准入是进程级全局状态，panic 在两者之间会污染同二进制后续用例——仓内既有约定，未加 drop 守卫）；I-1097-03（标量载荷只有引擎级驱动面：窗口输入一律铸 `Str` 载荷，尚无 `int` 载荷的产者）；`Str` 载荷与 `Str`/record 状态 cell 仍是具名拒（后者见 D-1097-01）。
 - **owner**：AC 宿主臂（1097 T-02 收尾／D-1097-01 的计划）。
 - **关闭条件**：①②各条逐条关闭或在规范里改写为已接受的残留；③④⑤各补一条用例；⑥ 做出"纯解析入口"的取舍并写进 `m2-ac-guest-host.md`。
+
+## D-1144-01 — 直接 AC 原生车道的普通语言前端覆盖只有 21/619 行（OPEN，2026-11-29 PLAN-1144 T-02/T-03 实测登记）
+
+- **现象**：共享语料 `--target ac`（recipe `ac/mir-native-scalar-v1`）619 行实测：21 行真实 PE 通过，438+1 行在前端 parse/surface 面被拒（`source.syntax`/`source.unsupported`/`source.lex`/`source.fstr-syntax`/`source.entry-order`，`D-1144-C1`），30 行在 Resolve/Typecheck/Verify/Bind 面与 AV 参考判定分歧（`D-1144-C2`；含 `while`/`for-in` 的 41 例「function return type annotation ... required」、泛型/枚举/`task`/属性族）。
+- **归因**：MN 标量事实面（`compile_scalar_source_product`）的前端宽度远窄于 AV 语言车道所用的 CST Auto 前端（`ace_core::source::cst` + packages）；`native/src/driver.rs` 的升级阶梯只对 profile-surface 拒绝（`source.unsupported`@Text）升级，纯语法拒绝在标量面终态。**已试并回退**：把 `incremental.rs::whole_module_units` 接到 `driver::compile_escalating` 阶梯，519 行无一条改变（语法拒绝不升级；828 warm 会话仍走标量门），按"无实测收益的改动不入库"回退。
+- **影响**：直接 AC 对普通语言语料的能力即 21 行；`case-ac-language-parity` 的门绿灯由 598 条具名 skip 维持，真实覆盖不能据此高估。
+- **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
+- **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
+
+## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
+
+- **现象**：`D-1144-C3` 8 行（如 `legacy.03_variables.001_var`＝`var a = 1\na+2`、`legacy.04_control_flow.001_if_true`＝`if true { 1 } else { 2 }`、`plans.add` 断言内嵌 `return` 的 `av.parity.1080.named-args-reordered`）在原生面报 `Verify/verify.no-return-path: body b_main has no return path`。
+- **归因**：`check_entry_matrix`（脚本尾→`return`）只在 `is_entry_unit()` 面执行，`normalize_aggregates_bodies`（脚本尾/尾 if）只在 `is_aggregates()` 面执行；标量面两者都不跑，故尾部表达式停留在 `ExprStmt`，HIR 验证器按合同拒绝。同源在 AV 面（CST/aggregates 面）全绿。
+- **影响**：脚本式（无 `fn main` 声明）普通源在直接 AC 面全部不可用；声明式 `fn main() int { return ... }` 不受影响（21 行通过里含显式 `return` 例）。
+- **owner**：标量事实面入口与 `resolve` 入口矩阵（PLAN-1068 跟踪；若与 D-1144-01 同一桥接一并解决）。
+- **关闭条件**：标量面为脚本主体产出与 `is_entry_unit` 同形的尾 `return`（或该面显式拒绝脚本形态并给 `source.*` 具名诊断），8 行转 PASS 或转具名不适用。
+
+## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 8 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
+
+- **现象**：`D-1144-C4` 8 行：`av.parity.1079.overflow-is-not-wrap` 等以 `Some(70)`（trap 出口）或 `Some(42)/Some(1)` 结束而声明为另一值；`av.parity.1083.nested-is-shadowing` 报 `mn.resource.collections-blob: source has 0 bytes`。
+- **归因**：逐行为候选（trap 出口约定、collections 资源观测的空源事实）；未逐条定根因，仅冻结实测。
+- **影响**：这 8 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
+- **owner**：PLAN-1068（trap 出口与资源观测的判定约定）。
+- **关闭条件**：逐行复跑给出与声明 oracle 一致的结果（修实现或按 1067/1096 的既有判定更新该行的独立预期并说明理由），`#ignore` 移除。
+
+## D-1144-04 — 外部 provider 绑定、节点 CPU oracle、文本/对象返回值在标量 AC profile 无观测出口（OPEN，2026-11-29 PLAN-1144 T-02/T-04 登记）
+
+- **现象**：`D-1144-F1` 72 行（FFI 家族，`foreign: { kind, provider }` 的 AV 来源）、`D-1144-F4` 18 行（`channel: text|object` + `result` 文本返回值）、`D-1144-F3` 1 行（`nodes` 视图文本 CPU oracle）在 `ac/mir-native-scalar-v1` 上没有对应观测面：标量 recipe 不链接 prepared provider，也没有文本返回值/节点视图出口，只有进程 exit。
+- **归因**：profile 能力边界（PLAN-1093 foreign 绑定与 AV 的 prepared provider 属 AV/ABI 面；文本入口值需 console 出口）。
+- **影响**：FFI 与文本返回值族在直接 AC 面按「不适用」保行，不影响 AV/ABI 各自的门；如产品需要 AC 侧观测文本返回值/FFI，需先立 profile 能力，再补行。
+- **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
+- **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
