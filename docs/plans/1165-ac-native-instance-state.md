@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 2
-current_step: 1
+plan_revision: 3
+current_step: 2
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -163,7 +163,7 @@ flowchart TD
   - 做：`LowerMode::Stateful`、`admit_stateful_module`、机器 ABI 前导 state、`global_address` 改 `state+offset`、`acmod.state.{size,init,seed,release}` 与 `acmod.field.<n>` 导出、回执 `state` 块；新建独立进程双根探针宿主（`ace-native` 的 example／bin）。
   - 验证：探针跑 002 式计数器两块根＝V-1165-ROOT；`cargo t ace-native`。
   - 验收：AC-01。
-- [ ] T-02 `str` 字段的存储与生命周期（B-2）
+- [x] T-02 `str` 字段的存储与生命周期（B-2）
   - 依赖：T-01。
   - 做：状态化车道的 `GlobalGet/Set/Take` owned 语义；`text-runtime` 新增 `ac_rt_epoch_begin/commit/rollback`＋全局当前-epoch 指针＋延迟释放队列（根内，容量与溢出）；借用视图失效规则。
   - 验证：V-1165-STR（含 take-then-fail 与视图后写同一 cell 的负控）。
@@ -197,7 +197,7 @@ flowchart TD
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
 
-2026-11-29 stage: work | plan_id: PLAN-1165 | plan_revision: r2 | outcome: T-01（B-1）pass（V-1165-ROOT，commit `ae6a9aada`） | next: work（T-02） | 固定组 23 红全为既有基线债（D-1129-06/D-1142-05），master 零 WIP 正交复跑同错。
+2026-11-29 stage: work | plan_id: PLAN-1165 | plan_revision: r3 | outcome: T-02（B-2）pass（V-1165-STR，提交 `f620a544b`；take-then-fail 负控具名 carry 到 T-03） | next: work（T-03） | outcome: T-01（B-1）pass（V-1165-ROOT，commit `ae6a9aada`） | next: work（T-02） | 固定组 23 红全为既有基线债（D-1129-06/D-1142-05），master 零 WIP 正交复跑同错。
 
 ## 10. 待澄清事项
 
@@ -236,4 +236,35 @@ flowchart TD
 `acmod.state.release.v1`——`init`/`seed` 用的是组件自身入口（它们已收到根），不另设
 `acmod.state.init/seed` 别名；原型根的布局只有 cell 表（`8 × globals`，下限 8），快照与 epoch 区在
 B-2 扩入 `size`。
+
+### T-02 / V-1165-STR（2026-11-29）
+
+产物：`D:/autostack/.wt/lang-1165/auto-lang` 提交 `f620a544b`（承接 T-01 `ae6a9aada`）。
+
+- 根布局（模块所有）：头 64B（magic/queue/cells/desc 字段，`text-runtime/src/epoch.rs` 读）→ cell 表
+  （标量 8B、`str` 16B 的 owned 对）→ 快照 → 延迟释放队列（容量按全模块 `GlobalSet`/`GlobalTake` 站点数＋
+  owned 槽位数的最坏单调用上界，下限 16）→ `str` cell 偏移表。`size`/`align` 是回执唯一发布的布局信息。
+- 事务：每个非文本入口改为 `acmod.call.<n>.v1 (state, 载荷…) -> i32` 包装（`init` 先写头，全部入口
+  `ac_rt_epoch_begin` → 体 → `commit`；`commit` 中毒时 `rollback` 并返回 `-31`）。epoch 下的释放只入队：
+  `ac_rt_own_free` 延迟到调用边界；`rollback` 恢复快照后按 ledger 扫掉本 epoch 内不再被 cell 引用的分配。
+- `str` 语义：读 `StrView` 借视图、读 `Str` 克隆（本轮修掉的双释放：owned 读槽在出口 sweep 时会释放
+  共享指针）；写先克隆后替换，旧值恰好释放一次；`GlobalTake` 移出并清 cell（其释放随 rollback 扫）。
+- V-1165-STR 探针（合成源 `D:/autostack/plan-artifacts/plan-1165/str-probe.at`，002 式 node 形状）：
+  `acmod_str_probe` 退出 0，输出 `initial: both roots read "Auto"`、`capacity: short read is -len`（`-4`，
+  status 0）、`overwrite: a="Solarized"(twice), b="Auto"`（两实例互不串）、`empty: a reads ""`、
+  `released: both roots zeroed, release idempotent`、`PROBE PASS`。
+  ledger：`LIT`/`CLONE` 13 个 id 与 `FREE` 13 个 id **一一配对**（无未释放、无重复释放），
+  `FREE-INVALID` 计数 **0**；初始化基线在本探针进程内为空（首条分配即 id=1），释放后无存活。
+- B-1 探针同时复跑（回执新增 `state.open_entry`、入口符号改包装名后仍绿）：`two roots: a=2 b=1`、
+  `capacity: status=-30`、`refusals: wrong-mode/wrong-frame/unresolved-export named`、`PROBE PASS`。
+- 固定组：`cargo t ace-native` → 348 用例 325 passed / 23 failed / 19 skipped，失败集合与 T-01 基线
+  **逐名相同**（22 `sched_m2_1067`＝D-1129-06，1 `console_out_native_1041`＝D-1142-05）；
+  `cargo t ace-runtime` → PASS。
+- 根车道现在**恒链接文本运行时**（入口包装的 epoch API 与 release 的 `ac_rt_own_free` 都在其中）——已写入
+  回执构建路径注释；`str` cell 宽度 16 进回执，装载器接受 4/8/16 并要求根模式入口 `params[0]=="i64"`。
+
+carry：`take-then-fail` 负控不在本轮落地——`GlobalTake` 唯一产者是包访问器
+（`lowering/src/hir_adapter.rs:6202`，需包导入面），且"入口以失败状态结束"的通道本身就是 B-3 的
+状态化返回；本轮的 `rollback` 只由 `commit` 中毒触发。T-03 落地状态化返回时用同一 epoch 机制补
+`take-then-fail`（0 双释放证据）。AC-02 的其余各项已由上面的探针覆盖。
 
