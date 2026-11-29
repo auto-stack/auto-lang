@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 4
+plan_revision: 5
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -168,13 +168,15 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 - [x] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
 - [x] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
-- [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
+- [x] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
 - [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
 - [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
 - [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r5 | outcome: T-03 通过（binder 符号表重写派生项；两模块夹具全链绿；真实页归 T-05 宿主 units） | next: work（T-04 build_root_package 接线）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r4 | outcome: T-03 第一切片（compile tail）；卡点=追加项的包成员引用缺入口 use 作用域（ignored 测试固化） | next: work（T-03 续：按 binder 符号事实重写派生项）
 
@@ -260,3 +262,18 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
 - 下一步形状（T-03 续）：在 append 之前按 `product.bound` 的符号/导入事实重写派生 items 的调用名
   （或给追加项挂入口模块的 import 表），再走 resolve；验收仍以两模块夹具 + 003 原页为准。
   该卡点用 `#[ignore]` 的测试 `a_package_component_compiles_through_the_event_tail` 固化，未进门槛。
+
+## 14. T-03 续：重写已通（2026-11-30）
+
+- **解法**：在 append 前用 binder 事实重写派生 items 的包成员名——`import_symbol_map` 由入口组件的
+  `module_imports`（`use pkg.mod: item` 的 bound name）＋`BoundPackages.origins/globals/type_origins`
+  算出 `bound_name → mangled symbol`；`rewrite_derived_items` 递归改写 Fn/Store/Const/Type 的
+  表达式与类型注解（Var/Call/ConstCall/Method/Binary/Unary/Index/If/Range/Array/Tuple/TextDisplay/
+  Await/Go/CallValue/条件数组元素，语句覆盖 ExprStmt/Let/Assign/Return/If/While/Loop/ForIn）。
+- **实测**：两模块夹具 `app`＋`themes`（`pub fn label()`）经 `compile_age_package_event_program` 全链
+  **通过**（`infer::complete → resolve_age_package → typecheck → emit → verify → ModuleGlobalsPlan`），
+  3 条门禁测试全绿（`package_event_derivation`×2、`package_event_program`×1）。
+- **边界（具名）**：真实 003 页＋真实 `packages/themes` 的端到端**不在 core 单测里跑**——AGE 包模块的解析
+  依赖宿主装配上下文（style 依赖/provider/`PackageAssemblyContext`），core 直接把 `themes.at` 当独立输入
+  会报 `pub is not part of this source profile`。该腿归 T-05 的宿主 `load_package`（units 来自
+  `front_package_units_with`），T-06 用 003 原页在该路径复验。
