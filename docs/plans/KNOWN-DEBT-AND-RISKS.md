@@ -1,3 +1,25 @@
+## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
+
+- **现象**：`examples/ui/011-calculator/src/front/app.at` 的组件入口 `--source` 退出 4；视图本身已可解析（含嵌套条件样式），剩下四项都是组件面没有的能力：① 模块级函数体里的 `while`/`break`（文法不收）；② `List<str>`（`element type str is not in the 822 element domain`）；③ `xs.remove(…)` 这类列表变更语句（`AGE expression statements must perform a unit effect`）；④ `math.pow`（组件面只给 `math.round` 铸了 f64 执行体，前门不收 `float`）。包面 `--project` 已装载并取得状态级＋画面收据（PLAN-1153 V-01）。
+- **owner**：待定。
+- **关闭条件**：011 的 `--source` 装载取得一帧（`ace_node_desktop_window --source <011-calculator>/src/front/app.at --instances 1 --hold-ms 4000 --min-frames 1` 退出 0）。2026-11-29 复核：四项仍未动。
+
+## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（OPEN，2026-11-29 PLAN-1153 T-06 复审 R6 登记）
+
+- **现象**：同一个 handler 里**两次调用同一个 helper**（`var a str = f(.x)` 之后 `var b str = f(.y)`）在绑定期报 `source.undefined: no local named self in scope`，诊断落在第二次调用所在行；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。另一形：handler 的 `for` 循环体里读 model 字段（`for r in .rows { .shown = .shown + r.title }`）同样报 `no local named self`；改成先累加到局部、循环后再赋给字段则通过。两形都缩出过最小复现（PLAN-1153 第九轮途中），未修。
+- **owner**：待定。
+- **关闭条件**：两形都可编译并执行，各有永久用例。不在 011/018/026/007 的装载路径上，所以 PLAN-1153 未处理。
+
+## D-1153-04 — 018 另三条路由未通过：`/book/:id`、`/book/:id/chapter/:ch`、`/settings`（OPEN，2026-11-29 PLAN-1153 T-06 复审 R5 登记）
+
+- **现象**：018 `--project`（split 拓扑，`AUTO_UI_BACK_TOPOLOGY=split`）的壳件与路由页 `/`（bookshelf）已通过（标题、三本书的标题/作者/进度读回）；`navigate` 到另三条路由时 `routes.error` 如下，页面不出：
+  - `/book/2` → `ace.route.page: module "book_detail" (app::book_detail): source.syntax: expected \`fn\`, found \`widget\``
+  - `/book/2/chapter/1` → `ace.route.page: module "reading" (app::reading): source.syntax: expected \`fn\`, found \`widget\``（与 026 的 T-01 原始首错同类：路由页车道的 prep 不完整）
+  - `/settings` → `source.age.component-unsupported: module \`app::book_store\`: store \`BooksStore\` has no checked widget consumer`（PLAN-111 的「无消费者的 store 拒绝」规则；路由壳件内联的 store 不参与消费者检查）
+  - 复现：`ace_node_desktop_window --project <018-book-reader>/src/front/app.at --evidence <json> --instances 1 --hold-ms 6000 --min-frames 2 --script "1:navigate:/book/2"`，读证据的 `routes.error`（**`errors=[]` 不代表路由页通过**）。
+- **owner**：待定。
+- **关闭条件**：三条路由各自取得一帧且 `routes.error=None`。PLAN-1153 的 V-02 可观察验收（≥1 帧、`errors=[]`、标题与内容标签读回）由 `/` 满足，故未在本计划内闭合。
+
 ## D-1054-CL-INCOMPLETE — AAC Gen1 CL 矩阵仅 31/551 通过，T-14 转后续独立 Plan（OPEN，2026-11-26 PLAN-1054 scoped merge）
 
 - **现象**：PLAN-1054 Phase 1–3 已打通全主体 S（86 模块 Boot / 73 模块 Compiler）`Gen1 → Gen2 → Gen3` 原生自编译固定点与有界 PE 确定性/导入白名单验证（独立判定器在完整合成 CL 回执下产 `UnsignedCandidate`），但在 Phase 4 对规范 `language.suite.ad` 重放 `gen1_cl_matrix_replay`（`551` 校验项，壁钟 `88.24s`）仅得 **`31 PASS`、`248 FAIL`、`106 ERROR`、`128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options`、`1 no_paired_av_check`**；`certification::evaluate_bundle` 据实以 `cert.cl-incomplete` 拒绝签发完整 AAC 证书。
@@ -5905,4 +5927,5 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 - **现象**：012 `--source`（`P105_MEM_BACKEND=1`，组件登记入口）在 D-1154-05 关闭后停在 `event program compile failed: admit d___age_ev_on_Tick: Verify(Invalid { code: "mir.use-after-move", message: "read of moved slot slot#108 (view source)" })`（full/states-only 同错）。Tick 巨型 handler 内某视图源的槽在 move 后被再读。四行最小形状（`var shh = f"${.t_set_h}"` → 条件前缀 → 字段赋值 → 拼接复用）**不**复现，需 012 全量 Tick 上下文。
 - **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
+- **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。

@@ -1027,7 +1027,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | 组 | 行 | 131 交付 | 现状 |
 |---|---|---|---|
 | U01 | 003-converter | 组件面 f64 状态面、`math.round(f64)` 合同、入口 lambda 派发；真实窗口摄氏／华氏双向编辑七组脚本，非法输入具名拒且零效果（auto-lang `plan-131-dev` 已落主） | **已收**（并入 §14） |
-| U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05） |
+| U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05）→ **包面已收**（[PLAN-1153](archive/1153-age-w1-source-parsing-and-binding.md)，`--project` 真窗＋帧标签 `HEX  FF`；`--source` 另差四项，D-1153-01） |
 | U01 / U02 / U03 / 未归属页 | button、label、input、form 及 U02 的 24 页（含 menubar）、calendar、sidebar、aspectratio、textarea、toggle、togglegroup | 宿主把控件族投影成可交互控件并接上派发（开关、浮层、选择、输入、导航、静态展示六批），逐页「操作＋读回」；menubar 另补 FStr 插值收 `bool` | **已收**（并入 §14；alertdialog 的 Cancel/Continue、sidebar 折叠触发器等具名边界见 131 §9） |
 | U03 | toast、sonner | 只有展示级：处理器体是外部 `toast()`，AV 车道不编译 | **部分**（交 AutoLang，D-985-W1-05） |
 | 画廊首页 | index | **r40 收**：1151 修掉 `math.*` 改名越界与无默认 `List` 值参数后剩 16 条 `verify.view-escape`（`var v = d[f]`，`Dyn` 行按键取值）；[PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md) 查实 `d[f]` 降到 `ObjectGet`，共享 verify 放行包面 Auto profile 的文本元素整读（记录/变体元素与组件面不变），16 条清零。**窗口实测**（1152 分支二进制，auto-ui `5852f7b3`）：index 退出 0 / `errors=[]` / 9 帧；area/bar/line/donut-chart 四页同绿（各 6–7 帧） | **已收**（PLAN-1152 交付 `ab02e2f97`；flow-diagram 页另停在设计内 `ObjectMissing` 陷阱——页面 "run" 节点数据缺 `label` 键 vs widget 读了再回落的写法，候选债务见 KNOWN-DEBT，非 index 行门槛） |
@@ -1036,6 +1036,8 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 **r38：22 例不可复现示例的核实结果（D-985-W1-03）**。131 T-00 逐例查登记入口并重放：
 
 **PLAN-1154 处置注记（2026-11-29，供 W1 签发消费）**：1154 承接的 020／027／029／031-paint 四例已交付——020 修复＋真窗全交互收据（auto-ui `38a40b7a`：store 单元 helper 结果位归一；V-01 播放/切曲/seek/关闭绿）；027 原入口装载恢复（BootTick 推进、errors=[]；完整受检文件域矩阵归 1155）；029 交付 try 门＋标量 owned clone 修复（029 最终入口遗留移交 D-1154-01）；031-paint 修复＋V-04 全链收据（工作队列防御界随槽位缩放；auto-lang `9616da91c` 线）。详见 PLAN-1154 归档件 §9。
+
+**PLAN-1153 处置注记（2026-11-29，供 W1 签发消费）**：1153 承接的 011／018／026 三例已交付，007 按原入口复验（auto-lang `89550449c` / auto-ui `d4c7a7af`；规范沉淀在 `m2-autoui.md` 的 1153 节与 `m2-dynamic.md`）。**011**：包面 `--project` 真窗回放 `SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX，终态 `pbase=HEX`、`pnum_lo=255`，帧标签读回 `DEC  255`/`HEX  FF`——r38 行的「缺证」至此补上（`--source` 组件入口另差四项，D-1153-01）。**018**：从「装载级」推进到路由页 `/`（bookshelf）的标题与内容标签读回（`3 books`、三本书的标题/作者/进度）；另三条路由未通过（D-1153-04）。**026**：`--sqlite-db` 下 `SaveNewRow → CommitTx` 提交 16 行、`→ RollbackTx` 回滚 15 行，独立连接核对，桥事件齐全。对账≠签发；018 的 r36「已收（装载级）」行据此可升为路由页读回级，但三条路由的缺口仍具名在册。
 
 | 结论 | 例数 | 例 |
 |---|---|---|
