@@ -5395,11 +5395,56 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - owner：各原 owner；A2R 语言视图的红尚无专门计划。
 - 关闭条件：上述用例在各自车道转绿或由原 owner 以具名裁定排除，并更新本条。
 
-### D-1136-04 — A2R 语言视图的语料探针在 rebase 后的基面上不可复现通过（OPEN，2026-11-25 PLAN-1136 merge）
-- 现象：`cargo t case-a2r-language-parity` 在 `04391169d`+PLAN-1136 的并集里，本计划 `ops.methods.1136.int-tensor-native:a2r` 先为 ERROR（`link.exe` `LNK1104` 打不开输出 exe；隔离重放一次为 `could not write output to …\a2x_lang_run.main.…rcgu.o: permission denied`），把 `TEMP` 指向可写目录后真正执行但输出 `value:42`（期望 `6\n7\n2\nvalue:0`）。同一基面上 A2R 语言视图整体为 35–37 PASS / 134–137 ERROR / 14–19 FAIL（186 选中、按用例名不稳定，另有多条无关用例的 `value:` 值不符），属该车道的存量红族（见 D-1136-BASELINE-REDS），尚无专门 owner 计划。
-- 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
-- owner：A2R 语言车道（PLAN-1115）。
-- 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
+### D-1136-04 — A2R 语言视图的语料探针在 rebase 后的基面上不可复现通过（CLOSED，2026-11-29 PLAN-1145）
+
+- 原现象：`ops.methods.1136.int-tensor-native:a2r` 在 `cargo t case-a2r-language-parity` 中先为 `LNK1104`／`could not write output … permission denied`，`TEMP` 指向可写目录后输出 `value:42`（期望 `6/7/2/value:0`）；同一基面整视图 35–37 PASS / 134–137 ERROR / 14–19 FAIL 且按用例名抖动。
+- 根因（PLAN-1145 T-02 F1 实测）：`dispatch_check` 把**套件级** `run_dir` 交给 A2R 语言适配器，186 行并行共用同一个 `main.at` 与 `a2x_lang_run.exe`，互相覆盖源与输出（LNK 抢同一 exe、`rcgu.o` 抢同一对象、`source_sha256` 与用例对不上）。`ACE_CASE_PARALLEL=0` 串行对照即得 175 PASS / 3 FAIL / 8 ERROR，ERROR 类整体消失。
+- 关闭证据（PLAN-1145 §7 V-01/V-02）：per-case scratch 后 `cargo t case-a2r-language-parity` 默认并行 **195 选中 192 PASS / 3 FAIL / 0 ERROR**；`ops.methods.1136.int-tensor-native:a2r` 隔离重放 PASS（真编真跑，比较 `6
+7
+2
+value:0`）。残留 3 条已具名转 D-1145-01～03。
+- 结论：本条（环境不可复现 + 探针不计 PASS）关闭；语义残红由新条跟踪。
+
+### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：共享语料 `av.parity.1082.nested-index-place`（`m[0][1] = 20`）在 A2R 视图为 `stage=backend`/`a2x.generated-rust`：生成的 `let mut l3___agg_pl_b_2: A2xList<i32> = e25;` 里 `e25` 是 `a2x_coll_list_borrow_elem(&l2_m, 0)` 的 `&A2xList<i32>`（`E0308`）。AV 同源为 exit 42。
+- 根因：`experimental/ace/crates/core/src/source/resolve.rs` 的索引 place 前缀读走共享视图（`borrow_elem`）；嵌套写需要独占元素路径（运行期只有 `a2x_coll_list_borrow_elem`，没有 mut 版），或读改写回（clone → set → 回写父列表）。
+- owner：A2R 语言车道（PLAN-1115 承接；PLAN-1145 转出）。
+- 关闭条件：`av.parity.1082.nested-index-place` 的 A2R 行转绿（真编真跑 `value:42`），且新增一条 `m[0][1] = v` 的正确性行保持绿。
+
+### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1092.singleton-task-reuses-mailbox` 以 `lowering: a2x.unsupported-expr: scheduler intrinsic \`__sched_singleton_Counter\` is outside the a2r support domain` 拒绝；单次 `ask` 的 `av.parity.1090.ask-reply` 在本轮已补 A2R 行并通过（`value:42`）。
+- 根因：任务邮箱复用/单例计数的调度内建未进入 A2R 语言车道的支持域（`sched_rt` 仅覆盖 spawn/ask/stop 的单次面）。
+- owner：调度面（PLAN-1092 语料 / PLAN-1116 工程运行时的 owner；PLAN-1145 转出）。
+- 关闭条件：该行的 A2R 行转绿，或由调度面 owner 具名裁定该形态不属于 a2r 语言域并把行移出 A2R 选择（附裁定理由）。
+
+### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1088.filter-order-calls` 以 `lowering: a2x.unsupported-op: shared (var-cell write-through) captures await the closure-env unit (PLAN-1115 debt)` 拒绝。
+- 根因：闭包环境只实现 Copy/str-view 借用与 move 捕获；写穿捕获需要一个可共享的单元（cell）以及对应的读写序列。`filter`/`find` 的脚本体在捕获外部累加器时命中。
+- owner：A2R 语言车道（PLAN-1115 closure-env unit 的延续；PLAN-1145 转出）。
+- 关闭条件：该行的 A2R 行转绿，并补一条写穿捕获的副作用计数行（读/写各一次）保持绿。
+
+### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：共享源 `av.parity.1145.move-transfer-value`（`type Boxed { n int }` + `fn consume(move b Boxed)` + `consume(b.move)`）在 AV 视图报 `diag mir.ownership-required`（`ac-av/language-source-run-v1`），A2R 视图真编真跑 `value:7`；`av.parity.1145.repeat-move-keeps-source-live`（`.move` 后再 `.move`）同形（A2R `value:14`）。两行已改为 A2R-only，AV 视图不含。
+- 判断依据：`.move` 的转移语义在 A2R 车道有具名实现（`Move{ReadLocal}`），AV 的 MIR 侧要求显式所有权标注才接纳记录值。
+- owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
+- 关闭条件：AV 接纳该形态并给出各自 oracle，或由 AV owner 具名裁定「记录 `.move` 不在 AV 源域」，并同步 `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` 的边界。
+
+### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1145.cross-call-finally-cleanup`（`inner(mut t)`/`middle(mut t)` 两级 `finally` 各写一次，外层 `catch e` 校验 `t.n == 12`）在 AV 视图 `value: 0`（receipt `handled_language_errors: 3`，即 catch 命中但 `t.n` 未写回）；A2R 视图 `value:42`。同文件既有 `010-finally-return-order` 的正常返回路径 AV 为 42，差异只在「错误穿过 `mut` 参数帧」。
+- owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
+- 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
+
+### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（OPEN，2026-11-29 PLAN-1145 复现确认）
+
+- 现象：`case-av-language-parity` 中该行 AV 判定 `diag verify.type-mismatch`，期望 stdout `Result: 89`、`channel: unit`。在 PLAN-1145 的并集与**未改动的主检出**上用同一 AV worker 隔离重放均失败，故非本计划引入。
+- 该 Case 的源使用 `fn main() ~void` + `print(f"Result: ${result}")`（1090 async 语料）；`uint` 结果与 `${...}` 插值组合在 AV 语言通道被判 `verify.type-mismatch`。
+- owner：AV 语言通道（PLAN-1090 语料 / 1078 视图的 owner；PLAN-1145 转出）。
+- 关闭条件：该行在 AV 视图转绿或由 owner 具名裁定源/预期的正确形态；`case-av-language-parity` 届时回到全绿。
 
 ## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
 
