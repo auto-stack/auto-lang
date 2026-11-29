@@ -2,7 +2,8 @@
 // age-examples `ea0fc59` `games/platformer-3d/src/main.at`
 // （sha256 c24f2e86cf5c71f1…，完整值见计划 §9 T-01 收据）。
 //
-// 迁移面（按 A 有界交付组织；逐行映射见计划 §9 T-02 收据）：
+// 迁移面（按 A 有界交付组织——该形态为 agent 默认、未获用户裁定，见计划 §10
+// DEC-1101-01；逐行映射见计划 §9 T-02 收据；本闭包不得读作完整 G3-01..08 的接管）：
 //   * `model { var taken = 0 }` → AGE 类型化 `taken int = 0`；
 //   * `use resources: platform_glb` 与 Platform 的 `model3d skin` 不迁
 //     （`model3d.glb` 在 AV 观察车道被 `lower.intrinsic` 拒；GLB 视觉 pending）；

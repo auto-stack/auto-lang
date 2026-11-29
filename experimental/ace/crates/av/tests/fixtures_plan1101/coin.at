@@ -2,7 +2,8 @@
 // age-examples `ea0fc59` `games/platformer-3d/src/coin.at`
 // （sha256 9ca7eaacd7e357ba…）。
 //
-// 迁移面（按 A 有界交付组织）：
+// 迁移面（按 A 有界交付组织；该形态为 agent 默认、未获用户裁定，见计划 §10
+// DEC-1101-01）：
 //   * `model { var h = 0  var alive = 1  var vx/vy/vz = 0.0 }` → 仅保留有可观察
 //     状态语义的 `alive int = 1`（`h` 是 spawn 的标记句柄，`vx/vy/vz` 只喂
 //     `model3d` 叶的动态 `position: (.vx, .vy, .vz)`——二者在受检前门外）；

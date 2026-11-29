@@ -11,6 +11,9 @@
 //! 冻结值（G3-03 的静态几何），以及"改实现必红"的判别力负控。相机环绕/缩放、
 //! 位移与接地服务、触发快照、对象销毁、GLB 纹理与动画、音频、Enter 新局、
 //! 父 → 子实例调用在受检前门外，具名 pending 于计划 §9。
+//!
+//! 有界形态（计划 §10 DEC-1101-01 的选项 A）为 agent 默认、未获用户裁定；
+//! 本文件不得读作完整 G3-01..08 的 AV 接管。
 use ace_av::age_component::ComponentFieldValue;
 use ace_av::age_package::SceneObserved;
 use ace_av::age_package::{observe_age_package, ObservedAgeComponent, ObservedAgePackage};
@@ -420,6 +423,8 @@ fn p1101_scene_rows_observe_frozen_level_values() {
         }
         assert!(!scene_bool(c, row, None), "{name}.{row} 不可见");
     };
+    // 三个 Platform 实例共用同一个 deck 叶值 (4,-0.5,4)（首实例 p1 的声明值）；
+    // p2/p3 的位置只经上面的实例属性 cx/cz 可见——叶的点前缀动态绑定在受检前门外。
     leaf("Platform", "deck", [4.0, -0.5, 4.0], [4.0, 1.0, 4.0]);
     leaf("Boundary", "pit", [14.0, -3.5, 4.0], [16.0, 1.0, 6.0]);
     leaf("Marker", "mark", [-30.0, 1.0, -30.0], [0.35, 0.08, 0.35]);
@@ -466,7 +471,7 @@ fn p1101_root_trigger_early_goal_never_wins() {
     );
 }
 
-//// 根回合状态机·败线（G3-05）：危险区、两个坑 ⇒ Failed。
+/// 根回合状态机·败线（G3-05）：危险区、两个坑 ⇒ Failed。
 #[test]
 fn p1101_root_trigger_fail_routes() {
     let fail = |pair: i64| {
@@ -488,13 +493,15 @@ fn p1101_root_hit_flags_follow_each_trigger() {
         let o = observe(MAIN, PLAYER, COIN, HUDMAP, game_ops(MAIN, pairs));
         [
             num(&o, "Game", 0, "b1"),
+            num(&o, "Game", 0, "b2"),
             num(&o, "Game", 0, "b3"),
             num(&o, "Game", 0, "bn"),
         ]
     };
-    assert_eq!(flags(&[2]), [0.0, 1.0, 1.0], "命中币 3 ⇒ b3、bn");
+    assert_eq!(flags(&[1]), [0.0, 1.0, 0.0, 1.0], "命中币 2 ⇒ b2、bn");
+    assert_eq!(flags(&[2]), [0.0, 0.0, 1.0, 1.0], "命中币 3 ⇒ b3、bn");
     let o = observe(MAIN, PLAYER, COIN, HUDMAP, game_ops(MAIN, &[0, 5]));
-    assert_eq!(flags(&[0, 5]), [0.0, 0.0, 0.0], "末次为坑 ⇒ 标志归零");
+    assert_eq!(flags(&[0, 5]), [0.0; 4], "末次为坑 ⇒ 标志归零");
     assert_eq!(round(&o, 0), (2, 1), "坑之前的币仍计入");
 }
 
@@ -676,6 +683,30 @@ fn p1101_player_tick_facing_offsets_and_idle_keeps_yaw() {
     // 静止
     let s = player_tick(0, 1, "0.0", 0, 0, "90.0", 1, 0, "2.0", PLAYER);
     assert_eq!((s[3], s[5], s[6]), (0.0, 2.0, 0.0));
+}
+
+/// Player Tick 的朝向偏置·左与后（G3-01「角色朝向运动方向」，八向里的另外
+/// 三向）：左 ⇒ −90°；后 ⇒ 相机 yaw；左后 ⇒ −90°。
+#[test]
+fn p1101_player_tick_facing_left_and_back() {
+    // 左（mz == 0、mx < 0）
+    let s = player_tick(0, 1, "0.0", -1, 0, "0.0", 1, 0, "0.0", PLAYER);
+    assert!(close(s[5], -1.57079632679), "yaw = {}", s[5]);
+    // 后（mx == 0、mz < 0）：yaw = 相机 yaw
+    let s = player_tick(0, 1, "0.0", 0, -1, "90.0", 1, 0, "0.0", PLAYER);
+    assert!(close(s[5], 90.0 * DEG), "yaw = {}", s[5]);
+    // 左后
+    let s = player_tick(0, 1, "0.0", -1, -1, "0.0", 1, 0, "0.0", PLAYER);
+    assert!(close(s[5], -1.57079632679), "yaw = {}", s[5]);
+}
+
+/// Player Tick 的朝向偏置·右后与左前（G3-01）：右后 ⇒ +90°；左前 ⇒ 前偏左 45°。
+#[test]
+fn p1101_player_tick_facing_back_right_and_front_left() {
+    let s = player_tick(0, 1, "0.0", 1, -1, "0.0", 1, 0, "0.0", PLAYER);
+    assert!(close(s[5], 1.57079632679), "yaw = {}", s[5]);
+    let s = player_tick(0, 1, "0.0", -1, 1, "0.0", 1, 0, "0.0", PLAYER);
+    assert!(close(s[5], 3.14159265359 + 0.78539816339), "yaw = {}", s[5]);
 }
 
 /// Player 的 `Frozen`/`Ended`（G3-05 终局冻结的 Player 侧）：派发后 `moving`

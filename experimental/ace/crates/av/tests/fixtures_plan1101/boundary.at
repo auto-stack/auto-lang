@@ -2,7 +2,8 @@
 // age-examples `ea0fc59` `games/platformer-3d/src/boundary.at`
 // （sha256 a7d8f5123e120381…）。
 //
-// 迁移面（按 A 有界交付组织）：
+// 迁移面（按 A 有界交付组织；该形态为 agent 默认、未获用户裁定，见计划 §10
+// DEC-1101-01）：
 //   * 静态 `cylinder3d pit` 行（原下界失败的可见体积占位，不可见）逐值保留；
 //   * 参数 `slot1/slot2/template/target/pair1/pair2`、`model { var p1/p2 }` 与
 //     `Life.Start` 里的 `spawn`/`bind`（两枚 r=4.0 的坑捕获标记）不迁——
