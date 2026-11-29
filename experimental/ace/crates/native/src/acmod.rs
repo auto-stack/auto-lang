@@ -114,6 +114,17 @@ pub fn build(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
+    // The same source cap the exe lane enforces (`config::MAX_INPUT_BYTES`):
+    // the component front door reads the whole source before any bound.
+    if source.len() > crate::config::MAX_INPUT_BYTES {
+        return Err(MnError::Unsupported(
+            "input-size",
+            format!(
+                "source is {} bytes, above the frozen input cap",
+                source.len()
+            ),
+        ));
+    }
     let program =
         compile_component_event_program(source, module_path, alias, capabilities, None, true)
             .map_err(|ds| front_door_error(&ds))?;
@@ -148,20 +159,20 @@ pub fn build(
     // (`ac_rt_own_from_lit`/`ac_rt_own_free`), so a module carrying the text
     // capability links the landed `ac.runtime.text.v1` library — the same
     // split the exe lane uses (driver `build_arm`): a caller-supplied
-    // support lib is the text override, otherwise it is auto-located. The
-    // library's identity joins the receipt: the module's code is only
-    // meaningful against the runtime it was linked with.
+    // support lib is linked as given (never silently dropped), otherwise the
+    // runtime is auto-located when the module needs it. The library's
+    // identity joins the receipt: the module's code is only meaningful
+    // against the runtime it was linked with.
     let needs_text_runtime = module
         .capabilities
         .iter()
         .any(|c| c == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
-    let text_lib: Option<std::path::PathBuf> = if needs_text_runtime {
-        match support_libs.first() {
-            Some(p) => Some(p.clone()),
-            None => Some(ace_av::text_runtime::text_runtime_lib().map_err(MnError::Infra)?),
+    let text_lib: Option<std::path::PathBuf> = match support_libs.first() {
+        Some(p) => Some(p.clone()),
+        None if needs_text_runtime => {
+            Some(ace_av::text_runtime::text_runtime_lib().map_err(MnError::Infra)?)
         }
-    } else {
-        None
+        None => None,
     };
     let text_lib_id = match &text_lib {
         Some(p) => Some(link_driver::file_identity(p)?),
@@ -247,26 +258,71 @@ pub fn build(
         .unwrap_or_else(|| "module".to_string());
     std::fs::create_dir_all(out_dir)
         .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
+    // Two sources with one file stem in one directory name one product;
+    // the later build replaces the earlier one whole.
     let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
-    let workdir = out_dir.join(".link");
-    link_driver::link_dll(&objects, &exports, &dll_path, &workdir, &libs)?;
-    // link_dll reclaims its staged objects; only the empty scratch dir is
-    // left, and the product directory should carry the two products only.
-    let _ = std::fs::remove_dir(&workdir);
-
-    let receipt = receipt_json(
-        &program,
-        &module,
-        &entries,
-        &cells,
-        &dll_path,
-        units.len(),
-        text_lib_id.as_deref(),
-        &sha256_hex(source.as_bytes()),
-    );
     let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
-    std::fs::write(&receipt_path, &receipt)
-        .map_err(|e| MnError::Infra(format!("write {}: {e}", receipt_path.display())))?;
+    // A private scratch dir per call: concurrent builds into one output
+    // directory never share a staged object.
+    let workdir = out_dir.join(format!(".link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&workdir);
+    let scratch = |error| {
+        let _ = std::fs::remove_dir_all(&workdir);
+        Err(error)
+    };
+    // The module is linked into scratch first: the published pair exists
+    // only after it verified against its own receipt.
+    let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
+    if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
+        return scratch(error);
+    }
+    let staged_bytes = match std::fs::read(&staged_dll) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&workdir);
+            return Err(MnError::Infra(format!(
+                "read {}: {e}",
+                staged_dll.display()
+            )));
+        }
+    };
+    let receipt = receipt_json(&ReceiptInput {
+        program: &program,
+        module: &module,
+        entries: &entries,
+        cells: &cells,
+        dll_file_name: &format!("{stem}.acmod.dll"),
+        dll_sha256: &sha256_hex(&staged_bytes),
+        unit_count: units.len(),
+        text_lib_id: text_lib_id.as_deref(),
+        source_sha256: &sha256_hex(source.as_bytes()),
+    });
+    // The build is only done when the LOADER would accept the pair: the
+    // receipt is re-parsed and checked against the staged module exactly as
+    // `LoadedModule::load` will. A refused pair is never published.
+    let verified = crate::acmod_load::parse_receipt(&receipt)
+        .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
+    if let Err(error) = verified {
+        return scratch(error);
+    }
+    let staged_receipt = workdir.join(format!("{stem}.acmod.json"));
+    if let Err(e) = std::fs::write(&staged_receipt, &receipt) {
+        let _ = std::fs::remove_dir_all(&workdir);
+        return Err(MnError::Infra(format!(
+            "write {}: {e}",
+            staged_receipt.display()
+        )));
+    }
+    // Receipt first, then module: between the two renames the directory
+    // holds the NEW receipt beside the OLD module, which the loader refuses
+    // by fingerprint — never an old receipt beside a new module.
+    let published = std::fs::rename(&staged_receipt, &receipt_path)
+        .and_then(|_| std::fs::rename(&staged_dll, &dll_path))
+        .map_err(|e| MnError::Infra(format!("publish {}: {e}", dll_path.display())));
+    // link_dll reclaimed its staged objects; the scratch dir now holds
+    // only the leftovers of a failed publish.
+    let _ = std::fs::remove_dir_all(&workdir);
+    published?;
 
     Ok(AcmodProduct {
         module_path: dll_path,
@@ -397,19 +453,31 @@ fn json_escape(value: &str) -> String {
     out
 }
 
-fn receipt_json(
-    program: &ace_core::source::age_component::ComponentEventProgram,
-    module: &MirModule,
-    entries: &[AcmodEntry],
-    cells: &[AcmodCell],
-    dll_path: &Path,
+/// Everything the receipt states, gathered so the renderer has one input.
+struct ReceiptInput<'a> {
+    program: &'a ace_core::source::age_component::ComponentEventProgram,
+    module: &'a MirModule,
+    entries: &'a [AcmodEntry],
+    cells: &'a [AcmodCell],
+    dll_file_name: &'a str,
+    dll_sha256: &'a str,
     unit_count: usize,
-    text_lib_id: Option<&str>,
-    source_sha256: &str,
-) -> String {
-    let dll_hash = std::fs::read(dll_path)
-        .map(|bytes| sha256_hex(&bytes))
-        .unwrap_or_default();
+    text_lib_id: Option<&'a str>,
+    source_sha256: &'a str,
+}
+
+fn receipt_json(input: &ReceiptInput) -> String {
+    let ReceiptInput {
+        program,
+        module,
+        entries,
+        cells,
+        dll_file_name,
+        dll_sha256,
+        unit_count,
+        text_lib_id,
+        source_sha256,
+    } = *input;
     let mut out = String::new();
     out.push_str("{\n");
     out.push_str(&format!("  \"abi\": \"{}\",\n", ACMOD_ABI));
@@ -450,13 +518,8 @@ fn receipt_json(
     ));
     out.push_str(&format!(
         "  \"module\": {{\"path\": \"{}\", \"sha256\": \"{}\", \"state_mode\": \"module\"}},\n",
-        json_escape(
-            &dll_path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        ),
-        dll_hash
+        json_escape(dll_file_name),
+        dll_sha256
     ));
     out.push_str("  \"cells\": [\n");
     for (index, cell) in cells.iter().enumerate() {

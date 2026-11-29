@@ -8,6 +8,10 @@
 //! is `acmod.module.import`) — raised BEFORE any entry is called, so a
 //! mismatched module never produces a UI effect.
 //!
+//! The PE image is untrusted input: every count and address read from it is
+//! bounded by the bytes actually present, so a corrupt or crafted image is a
+//! named rejection and never an allocation or an out-of-bounds read.
+//!
 //! What this module does NOT do: dispatch an event, own an instance or
 //! release a state root. Those are the host backend's duties (PLAN-1161).
 
@@ -18,6 +22,12 @@ use std::path::{Path, PathBuf};
 /// The only DLLs a loadable module may import (the frozen link set:
 /// `link_dll` links kernel32 + bcrypt and nothing else).
 pub const IMPORT_ALLOWLIST: [&str; 2] = ["KERNEL32.dll", "BCRYPT.dll"];
+
+/// The one state mode this build produces and this loader accepts.
+pub const STATE_MODE_MODULE: &str = "module";
+
+/// The PE format's own ceiling for sections.
+const MAX_SECTIONS: usize = 96;
 
 pub fn mismatch(what: impl Into<String>) -> MnError {
     MnError::Unsupported("acmod.module.mismatch", what.into())
@@ -38,13 +48,58 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[derive(Clone, Debug)]
 pub struct Receipt {
     pub module_sha256: String,
-    /// Every symbol the module must export: the entries, then the cells.
+    /// Every entry's export, in receipt order.
     pub entry_symbols: Vec<String>,
+    /// Every state cell's export, in receipt order.
     pub cell_symbols: Vec<String>,
+    symbols: BTreeSet<String>,
 }
 
-/// Parse a receipt. A receipt of another ABI is a mismatch, never a
-/// best-effort read.
+impl Receipt {
+    /// Every symbol the module must export: the entries and the cells.
+    pub fn symbols(&self) -> &BTreeSet<String> {
+        &self.symbols
+    }
+}
+
+fn row_field<'a>(
+    row: &'a serde_json::Value,
+    list: &str,
+    field: &str,
+) -> Result<&'a serde_json::Value, MnError> {
+    row.get(field)
+        .ok_or_else(|| mismatch(format!("receipt `{list}[].{field}` is missing")))
+}
+
+fn string_list(
+    row: &serde_json::Value,
+    list: &str,
+    field: &str,
+    carriers: bool,
+) -> Result<Vec<String>, MnError> {
+    let items = row_field(row, list, field)?
+        .as_array()
+        .ok_or_else(|| mismatch(format!("receipt `{list}[].{field}` is not an array")))?;
+    items
+        .iter()
+        .map(|item| {
+            let text = item.as_str().ok_or_else(|| {
+                mismatch(format!("receipt `{list}[].{field}` holds a non-string"))
+            })?;
+            if carriers && !matches!(text, "i32" | "i64") {
+                return Err(mismatch(format!(
+                    "receipt `{list}[].{field}` names carrier `{text}`, not a machine word"
+                )));
+            }
+            Ok(text.to_string())
+        })
+        .collect()
+}
+
+/// Parse a receipt and check it is COMPLETE: every key the loader or a host
+/// dispatch relies on is present and well-typed, ordinals are 0..n in
+/// order, and no symbol is named twice. A receipt of another ABI or state
+/// mode is a mismatch, never a best-effort read.
 pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     let value: serde_json::Value =
         serde_json::from_str(json).map_err(|e| mismatch(format!("receipt is not JSON: {e}")))?;
@@ -55,55 +110,121 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             acmod::ACMOD_ABI
         )));
     }
-    let string_list = |key: &str, field: &str| -> Result<Vec<String>, MnError> {
+    let module = value
+        .get("module")
+        .ok_or_else(|| mismatch("receipt `module` is missing"))?;
+    let module_sha256 = row_field(module, "module", "sha256")?
+        .as_str()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if module_sha256.len() != 64 || !module_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(mismatch(
+            "receipt `module.sha256` is not a SHA-256 hex digest",
+        ));
+    }
+    let state_mode = row_field(module, "module", "state_mode")?
+        .as_str()
+        .unwrap_or("");
+    if state_mode != STATE_MODE_MODULE {
+        return Err(mismatch(format!(
+            "receipt state mode `{state_mode}` is not `{STATE_MODE_MODULE}`"
+        )));
+    }
+    let rows = |key: &str| -> Result<&Vec<serde_json::Value>, MnError> {
         value
             .get(key)
             .and_then(|v| v.as_array())
-            .ok_or_else(|| mismatch(format!("receipt `{key}` is missing")))?
-            .iter()
-            .map(|row| {
-                row.get(field)
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-                    .ok_or_else(|| mismatch(format!("receipt `{key}[].{field}` is missing")))
-            })
-            .collect()
+            .ok_or_else(|| mismatch(format!("receipt `{key}` is missing")))
     };
+    let entries = rows("entries")?;
+    if entries.is_empty() {
+        return Err(mismatch("receipt names no entry"));
+    }
+    let mut entry_symbols = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let list = "entries";
+        if row_field(entry, list, "ordinal")?.as_u64() != Some(index as u64) {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}].ordinal` is not `{index}`"
+            )));
+        }
+        let kind = row_field(entry, list, "kind")?.as_str().unwrap_or("");
+        if !matches!(kind, "init" | "seed" | "handler" | "text") {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}].kind` is `{kind}`, not an entry kind"
+            )));
+        }
+        for field in ["def_id", "symbol"] {
+            if row_field(entry, list, field)?
+                .as_str()
+                .is_none_or(str::is_empty)
+            {
+                return Err(mismatch(format!(
+                    "receipt `entries[{index}].{field}` is missing"
+                )));
+            }
+        }
+        let msg = row_field(entry, list, "msg")?;
+        if !msg.is_null() && msg.as_str().is_none() {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}].msg` is neither a string nor null"
+            )));
+        }
+        string_list(entry, list, "payload", false)?;
+        string_list(entry, list, "params", true)?;
+        string_list(entry, list, "result", true)?;
+        entry_symbols.push(entry["symbol"].as_str().unwrap_or("").to_string());
+    }
+    let cells = rows("cells")?;
+    let mut cell_symbols = Vec::with_capacity(cells.len());
+    for (index, cell) in cells.iter().enumerate() {
+        let list = "cells";
+        for field in ["name", "type", "symbol"] {
+            if row_field(cell, list, field)?
+                .as_str()
+                .is_none_or(str::is_empty)
+            {
+                return Err(mismatch(format!(
+                    "receipt `cells[{index}].{field}` is missing"
+                )));
+            }
+        }
+        if !matches!(row_field(cell, list, "width")?.as_u64(), Some(4 | 8)) {
+            return Err(mismatch(format!(
+                "receipt `cells[{index}].width` is not a scalar carrier width"
+            )));
+        }
+        cell_symbols.push(cell["symbol"].as_str().unwrap_or("").to_string());
+    }
+    let mut symbols = BTreeSet::new();
+    for symbol in entry_symbols.iter().chain(&cell_symbols) {
+        if !symbols.insert(symbol.clone()) {
+            return Err(mismatch(format!(
+                "receipt names symbol `{symbol}` more than once"
+            )));
+        }
+    }
     Ok(Receipt {
-        module_sha256: value
-            .get("module")
-            .and_then(|m| m.get("sha256"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_ascii_lowercase(),
-        entry_symbols: string_list("entries", "symbol")?,
-        cell_symbols: string_list("cells", "symbol")?,
+        module_sha256,
+        entry_symbols,
+        cell_symbols,
+        symbols,
     })
 }
 
-impl Receipt {
-    pub fn symbols(&self) -> BTreeSet<String> {
-        self.entry_symbols
-            .iter()
-            .chain(&self.cell_symbols)
-            .cloned()
-            .collect()
-    }
-}
-
-/// Check the module bytes against the receipt: fingerprint, export set and
-/// import set. Pure — nothing is loaded.
+/// Check the module bytes against the receipt: fingerprint, export set (no
+/// forwarder), import set and delay-load set. Pure — nothing is loaded.
 pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
     let actual = sha256_hex(dll_bytes);
-    if receipt.module_sha256.is_empty() || receipt.module_sha256 != actual {
+    if receipt.module_sha256 != actual {
         return Err(mismatch(format!(
             "module sha256 {actual} is not the receipt's {}",
             receipt.module_sha256
         )));
     }
-    let pe = PeView::parse(dll_bytes)?;
-    let exported: BTreeSet<String> = pe.exports()?.into_iter().collect();
+    let summary = inspect_bytes(dll_bytes)?;
     let expected = receipt.symbols();
+    let exported: BTreeSet<String> = summary.exports.iter().cloned().collect();
     let missing: Vec<&String> = expected.difference(&exported).collect();
     if !missing.is_empty() {
         return Err(mismatch(format!(
@@ -116,7 +237,7 @@ pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
                 .join(", ")
         )));
     }
-    let extra: Vec<&String> = exported.difference(&expected).collect();
+    let extra: Vec<&String> = exported.difference(expected).collect();
     if !extra.is_empty() {
         return Err(mismatch(format!(
             "module exports {} symbol(s) the receipt does not name: {}",
@@ -128,10 +249,10 @@ pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
                 .join(", ")
         )));
     }
-    for dll in pe.import_dlls()? {
+    for dll in summary.import_dlls.iter().chain(&summary.delay_import_dlls) {
         if !IMPORT_ALLOWLIST
             .iter()
-            .any(|allowed| allowed.eq_ignore_ascii_case(&dll))
+            .any(|allowed| allowed.eq_ignore_ascii_case(dll))
         {
             return Err(MnError::Unsupported(
                 "acmod.module.import",
@@ -142,18 +263,45 @@ pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
     Ok(())
 }
 
+/// The address of one exported symbol, borrowed from the module that maps
+/// it. The borrow is what keeps the address from outliving the module: a
+/// `Symbol` cannot be held past the `LoadedModule`'s drop, which unloads
+/// the library.
+#[cfg(windows)]
+pub struct Symbol<'a> {
+    address: *const (),
+    _owner: std::marker::PhantomData<&'a LoadedModule>,
+}
+
+#[cfg(windows)]
+impl Symbol<'_> {
+    /// The raw address.
+    ///
+    /// # Safety
+    ///
+    /// The caller must not use the address — call it, read it or copy it
+    /// out for later — after `self`'s borrow of the module ends. The entry
+    /// has the machine frame its receipt row names.
+    pub unsafe fn address(self) -> *const () {
+        self.address
+    }
+}
+
 /// A loaded module. Dropping it unloads the library; there is no other way
-/// to release it, so no entry can be called through a stale handle.
+/// to release it, and every symbol is borrowed from it.
 #[cfg(windows)]
 pub struct LoadedModule {
     handle: windows_sys::Win32::Foundation::HMODULE,
+    /// The receipt's symbols, kept so `symbol` can refuse anything else.
+    symbols: BTreeSet<String>,
     _path: PathBuf,
 }
 
 #[cfg(windows)]
 impl LoadedModule {
     /// Verify `dll_path` against `receipt`, then load it and resolve every
-    /// symbol the receipt names.
+    /// symbol the receipt names. A resolution failure unloads the library
+    /// again before returning.
     pub fn load(dll_path: &Path, receipt: &Receipt) -> Result<Self, MnError> {
         use windows_sys::Win32::System::LibraryLoader::{
             GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
@@ -188,42 +336,50 @@ impl LoadedModule {
         }
         let loaded = Self {
             handle,
+            symbols: receipt.symbols().clone(),
             _path: dll_path.to_path_buf(),
         };
         for symbol in receipt.symbols() {
             let name = std::ffi::CString::new(symbol.as_str())
                 .map_err(|_| mismatch(format!("symbol `{symbol}` is not a C string")))?;
-            // Safety: `handle` is live for `loaded`'s lifetime; the name is a
-            // valid NUL-terminated string.
+            // Safety: `handle` is live for `loaded`'s lifetime; the name is
+            // a valid NUL-terminated string.
             let resolved = unsafe { GetProcAddress(handle, name.as_ptr() as *const u8) };
             if resolved.is_none() {
                 return Err(mismatch(format!(
-                    "module does not resolve exported symbol `{}`",
-                    name.to_string_lossy()
+                    "module does not resolve exported symbol `{symbol}`"
                 )));
             }
         }
         Ok(loaded)
     }
 
-    /// Address of one exported symbol. A symbol the receipt does not name
-    /// is a mismatch: the host can only reach what the receipt binds.
-    pub fn symbol(&self, name: &str) -> Result<*const (), MnError> {
+    /// Borrow one exported symbol by the name its receipt gives it. A name
+    /// outside the receipt this module was loaded against is a mismatch:
+    /// the host can only reach what the receipt binds, whatever else the
+    /// image may export.
+    pub fn symbol(&self, name: &str) -> Result<Symbol<'_>, MnError> {
         use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
-        let name = std::ffi::CString::new(name)
+        if !self.symbols.contains(name) {
+            return Err(mismatch(format!(
+                "`{name}` is not named by the receipt this module was loaded against"
+            )));
+        }
+        let c_name = std::ffi::CString::new(name)
             .map_err(|_| mismatch(format!("symbol `{name}` is not a C string")))?;
         // Safety: `handle` is live for `self`'s lifetime; the name is a
         // valid NUL-terminated string.
-        let export = unsafe { GetProcAddress(self.handle, name.as_ptr() as *const u8) };
-        let Some(export) = export else {
-            return Err(mismatch(format!(
+        let export = unsafe { GetProcAddress(self.handle, c_name.as_ptr() as *const u8) };
+        let address = export.ok_or_else(|| {
+            mismatch(format!(
                 "module does not export `{}`",
-                name.to_string_lossy()
-            )));
-        };
-        // The export is mapped for as long as `self` lives; the caller only
-        // borrows the address through `self`.
-        Ok(export as *const ())
+                c_name.to_string_lossy()
+            ))
+        })?;
+        Ok(Symbol {
+            address: address as *const (),
+            _owner: std::marker::PhantomData,
+        })
     }
 }
 
@@ -232,22 +388,22 @@ impl Drop for LoadedModule {
     fn drop(&mut self) {
         use windows_sys::Win32::Foundation::FreeLibrary;
         // Safety: `handle` came from one successful `LoadLibraryExW` and is
-        // released exactly once, here. No caller can hold an entry address
-        // past this point: `symbol` only lends it through `&self`.
+        // released exactly once, here. No `Symbol` can outlive this point:
+        // each one borrows `self`.
         unsafe { FreeLibrary(self.handle) };
     }
 }
 
-/// Read-only view of a PE32(+) image: enough to enumerate the export names
-/// and the imported DLL names.
-struct PeView<'a> {
+/// Read-only view of a PE32(+) image: enough to enumerate the exports (with
+/// their address-table entries) and the ordinary and delay-load imports.
+struct PeImage<'a> {
     bytes: &'a [u8],
     data_dir: usize,
     num_sections: usize,
     sections: usize,
 }
 
-impl<'a> PeView<'a> {
+impl<'a> PeImage<'a> {
     fn parse(bytes: &'a [u8]) -> Result<Self, MnError> {
         let u16_at = |off: usize| -> Result<u16, MnError> {
             let b = bytes
@@ -264,11 +420,25 @@ impl<'a> PeView<'a> {
         if u16_at(0)? != 0x5A4D {
             return Err(mismatch("not a PE image (no MZ signature)"));
         }
-        let pe = u32_at(0x3C)? as usize;
+        let pe = match u32_at(0x3C)? {
+            // The header offset itself is image data: bound it before it
+            // is used as an index.
+            offset if (offset as usize) < bytes.len() => offset as usize,
+            offset => {
+                return Err(mismatch(format!(
+                    "PE header offset {offset:#x} is past the image"
+                )))
+            }
+        };
         if u32_at(pe)? != 0x0000_4550 {
             return Err(mismatch("bad PE signature"));
         }
         let num_sections = u16_at(pe + 6)? as usize;
+        if num_sections == 0 || num_sections > MAX_SECTIONS {
+            return Err(mismatch(format!(
+                "PE image declares {num_sections} sections, outside 1..={MAX_SECTIONS}"
+            )));
+        }
         let opt_size = u16_at(pe + 20)? as usize;
         let opt = pe + 24;
         let data_dir = match u16_at(opt)? {
@@ -310,6 +480,37 @@ impl<'a> PeView<'a> {
         Err(mismatch(format!("rva {rva:#x} is in no section")))
     }
 
+    /// The data directory at `index` as `(rva, size)`.
+    fn directory(&self, index: usize) -> Result<(usize, usize), MnError> {
+        let base = self.data_dir + index * 8;
+        Ok((self.u32(base)? as usize, self.u32(base + 4)? as usize))
+    }
+
+    fn u16(&self, off: usize) -> Result<u16, MnError> {
+        let b = self
+            .bytes
+            .get(off..off + 2)
+            .ok_or_else(|| mismatch("truncated PE image"))?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+
+    /// File offset of a table of `count` entries of `width` bytes at `rva`.
+    /// The count comes from the image, so it must fit in the bytes that
+    /// hold it BEFORE anything is allocated or indexed for it.
+    fn table(&self, rva: usize, count: usize, width: usize, what: &str) -> Result<usize, MnError> {
+        let start = self.offset_of(rva)?;
+        let fits = count
+            .checked_mul(width)
+            .and_then(|bytes| start.checked_add(bytes))
+            .is_some_and(|end| end <= self.bytes.len());
+        if !fits {
+            return Err(mismatch(format!(
+                "{what} table of {count} entries exceeds the image"
+            )));
+        }
+        Ok(start)
+    }
+
     fn c_string(&self, rva: usize) -> Result<String, MnError> {
         let start = self.offset_of(rva)?;
         let rest = self
@@ -323,19 +524,41 @@ impl<'a> PeView<'a> {
         Ok(String::from_utf8_lossy(&rest[..end]).into_owned())
     }
 
-    /// Sorted names of the export directory (data directory 0).
+    /// The export NAMES of data directory 0. A name whose address-table
+    /// entry points back INSIDE the export directory is a forwarder (its
+    /// "code" is a string naming another DLL's export) and is rejected: it
+    /// would pull a dependency the import audit never sees.
     pub fn exports(&self) -> Result<Vec<String>, MnError> {
-        let export_rva = self.u32(self.data_dir)? as usize;
+        let (export_rva, export_size) = self.directory(0)?;
         if export_rva == 0 {
             return Ok(Vec::new());
         }
         let dir = self.offset_of(export_rva)?;
-        let count = self.u32(dir + 24)? as usize;
-        let names_rva = self.u32(dir + 32)? as usize;
-        let names = self.offset_of(names_rva)?;
-        let mut out = Vec::with_capacity(count);
-        for index in 0..count {
-            out.push(self.c_string(self.u32(names + index * 4)? as usize)?);
+        let functions = self.u32(dir + 20)? as usize;
+        let names = self.u32(dir + 24)? as usize;
+        let eat = self.table(self.u32(dir + 28)? as usize, functions, 4, "export address")?;
+        let name_table = self.table(self.u32(dir + 32)? as usize, names, 4, "export name")?;
+        // The name→ordinal table holds 16-bit UNBIASED ordinals: indexes
+        // into the address table, not the image's ordinal base.
+        let ordinals = self.table(self.u32(dir + 36)? as usize, names, 2, "export ordinal")?;
+        let mut out = Vec::with_capacity(names);
+        for index in 0..names {
+            let name = self.c_string(self.u32(name_table + index * 4)? as usize)?;
+            let ordinal = self.u16(ordinals + index * 2)? as usize;
+            if ordinal >= functions {
+                return Err(mismatch(format!(
+                    "export `{name}` names address-table slot {ordinal}, which does not exist"
+                )));
+            }
+            let rva = self.u32(eat + ordinal * 4)? as usize;
+            let is_forwarder =
+                export_size != 0 && rva >= export_rva && rva - export_rva < export_size;
+            if is_forwarder {
+                return Err(mismatch(format!(
+                    "export `{name}` is a forwarder to another DLL, outside the audited import set"
+                )));
+            }
+            out.push(name);
         }
         out.sort();
         Ok(out)
@@ -343,25 +566,73 @@ impl<'a> PeView<'a> {
 
     /// Names of the imported DLLs (data directory 1).
     pub fn import_dlls(&self) -> Result<Vec<String>, MnError> {
-        let import_rva = self.u32(self.data_dir + 8)? as usize;
+        let (import_rva, _) = self.directory(1)?;
         if import_rva == 0 {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();
         let mut cursor = self.offset_of(import_rva)?;
-        while self.u32(cursor)? != 0 {
+        loop {
+            // Every field is read through `u32`, so a table that runs past
+            // the image is a rejection, not a runaway loop.
+            if self.u32(cursor)? == 0 && self.u32(cursor + 12)? == 0 {
+                return Ok(out);
+            }
             out.push(self.c_string(self.u32(cursor + 12)? as usize)?);
             cursor += 20;
         }
-        Ok(out)
+    }
+
+    /// Names of the DELAY-loaded DLLs (data directory 13). An import audit
+    /// that ignored these would let a module name kernel32 and bcrypt while
+    /// really loading anything.
+    pub fn delay_import_dlls(&self) -> Result<Vec<String>, MnError> {
+        let (delay_rva, _) = self.directory(13)?;
+        if delay_rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut cursor = self.offset_of(delay_rva)?;
+        loop {
+            if self.u32(cursor)? == 0 && self.u32(cursor + 4)? == 0 {
+                return Ok(out);
+            }
+            let attributes = self.u32(cursor)?;
+            // Bit 0 set: the descriptor holds RVAs (32-byte form). Clear:
+            // absolute VAs of the old 24-byte form, which nothing here binds.
+            if attributes & 1 == 0 {
+                return Err(mismatch(
+                    "module has a VA-based delay-load import table, which is not supported",
+                ));
+            }
+            out.push(self.c_string(self.u32(cursor + 4)? as usize)?);
+            cursor += 32;
+        }
     }
 }
 
-/// The exported symbols and imported DLLs of a module image on disk — the
-/// evidence surface a receipt audit reads.
-pub fn inspect(dll_path: &Path) -> Result<(Vec<String>, Vec<String>), MnError> {
+/// What a module image imports and exports, read from its bytes — the
+/// evidence surface a receipt audit reads. No receipt is involved, so the
+/// image is untrusted input.
+#[derive(Debug)]
+pub struct PeSummary {
+    /// Sorted export names.
+    pub exports: Vec<String>,
+    pub import_dlls: Vec<String>,
+    pub delay_import_dlls: Vec<String>,
+}
+
+pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
+    let image = PeImage::parse(bytes)?;
+    Ok(PeSummary {
+        exports: image.exports()?,
+        import_dlls: image.import_dlls()?,
+        delay_import_dlls: image.delay_import_dlls()?,
+    })
+}
+
+pub fn inspect(dll_path: &Path) -> Result<PeSummary, MnError> {
     let bytes = std::fs::read(dll_path)
         .map_err(|e| MnError::Infra(format!("read {}: {e}", dll_path.display())))?;
-    let pe = PeView::parse(&bytes)?;
-    Ok((pe.exports()?, pe.import_dlls()?))
+    inspect_bytes(&bytes)
 }

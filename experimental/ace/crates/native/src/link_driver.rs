@@ -832,7 +832,7 @@ pub fn link_dll(
     };
     let mut stage: Vec<PathBuf> = Vec::with_capacity(objects.len() + 1);
     for (i, o) in objects.iter().enumerate() {
-        let p = workdir.join(format!("{i:02}-{}.obj", safe_name(&o.name)));
+        let p = workdir.join(format!("{i:02}-{tag}-{}.obj", safe_name(&o.name)));
         std::fs::write(&p, &o.bytes)
             .map_err(|e| MnError::Infra(format!("stage {}: {e}", p.display())))?;
         owned.push(p.clone());
@@ -866,7 +866,12 @@ pub fn link_dll(
         cmd.arg(format!("/export:{symbol}"));
     }
 
-    let output = if windows_link_needs_response(&cmd) {
+    // A too-long command line goes through a response file, exactly as
+    // `link_only` does (Windows-only helpers, same guard as there).
+    #[cfg(windows)]
+    let mut cmd = cmd;
+    #[cfg(windows)]
+    if windows_link_needs_response(&cmd) {
         let body = coff_response_arguments(&cmd)
             .map_err(|e| MnError::Infra(format!("encode link response file: {e}")))?;
         let indirect = workdir.join(format!(".tmp-mn8-mod-{tag}.rsp"));
@@ -877,13 +882,11 @@ pub fn link_dll(
         indirect_cmd
             .args(["-flavor", "link"])
             .arg(format!("@{}", indirect.display()));
-        indirect_cmd
-            .output()
-            .map_err(|e| MnError::Infra(format!("run rust-lld: {e}")))
-    } else {
-        cmd.output()
-            .map_err(|e| MnError::Infra(format!("run rust-lld: {e}")))
-    };
+        cmd = indirect_cmd;
+    }
+    let output = cmd
+        .output()
+        .map_err(|e| MnError::Infra(format!("run rust-lld: {e}")));
     let output = output?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();

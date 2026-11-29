@@ -9,7 +9,8 @@
 //!
 //! The builds link the landed text runtime; a PREPARED run exports it
 //! through `ACE_TEXT_RUNTIME_LIB` (`cargo t ace-native` prepares
-//! `text-runtime`). These tests never compile it.
+//! `text-runtime`). These tests require it and never compile it — the CLI
+//! child gets it set explicitly.
 
 #![cfg(windows)]
 
@@ -87,18 +88,22 @@ impl Drop for Scratch {
     }
 }
 
-fn build(source: &str, scratch: &Scratch) -> acmod::AcmodProduct {
-    let runtime = std::env::var_os("ACE_TEXT_RUNTIME_LIB").expect(
+/// The prepared text runtime library. Absent = the run is not prepared:
+/// a named failure, never a build started from inside a test.
+fn text_runtime() -> PathBuf {
+    PathBuf::from(std::env::var_os("ACE_TEXT_RUNTIME_LIB").expect(
         "ACE_TEXT_RUNTIME_LIB is not set: prepare the `text-runtime` tool (cargo t ace-native)",
-    );
-    let libs = vec![PathBuf::from(runtime)];
+    ))
+}
+
+fn build(source: &str, scratch: &Scratch) -> acmod::AcmodProduct {
     acmod::build(
         source,
         "app.at",
         LegacyWidgetAlias::Reject,
         &["ac.runtime.text.v1".to_string(), "json.value/1".to_string()],
         scratch.path(),
-        &libs,
+        &[text_runtime()],
     )
     .expect("module build")
 }
@@ -123,19 +128,26 @@ fn instance_copy(scratch: &Scratch, product: &acmod::AcmodProduct, sub: &str) ->
     target
 }
 
+/// One loaded module instance. Every reach into it re-borrows through
+/// `symbol`, so no address is held past the module.
 struct Instance {
     _module: acmod_load::LoadedModule,
-    cell: *mut i32,
 }
 
 impl Instance {
     fn open(path: &Path, receipt: &acmod_load::Receipt) -> Self {
-        let module = acmod_load::LoadedModule::load(path, receipt).expect("module loads");
-        let cell_symbol = receipt.cell_symbols[0].clone();
-        let cell = module.symbol(&cell_symbol).unwrap() as *mut i32;
         Self {
-            _module: module,
-            cell,
+            _module: acmod_load::LoadedModule::load(path, receipt).expect("module loads"),
+        }
+    }
+
+    fn cell_address(&self, receipt: &acmod_load::Receipt) -> usize {
+        // Safety: the address is only compared here, while the borrow lives.
+        unsafe {
+            self._module
+                .symbol(&receipt.cell_symbols[0])
+                .unwrap()
+                .address() as usize
         }
     }
 
@@ -147,17 +159,20 @@ impl Instance {
             .iter()
             .find(|s| s.ends_with(def_id))
             .unwrap_or_else(|| panic!("no entry for `{def_id}`"));
-        let address = self._module.symbol(symbol).unwrap();
+        let entry = self._module.symbol(symbol).unwrap();
         // Safety: the export is a machine function with the frame the
-        // receipt names, mapped for `self`'s lifetime.
+        // receipt names, mapped and borrowed for `entry`'s lifetime.
         unsafe {
-            let entry: extern "C" fn() -> i32 = std::mem::transmute(address);
+            let entry: extern "C" fn() -> i32 = std::mem::transmute(entry.address());
             entry()
         }
     }
 
-    fn count(&self) -> i32 {
-        unsafe { *self.cell }
+    fn count(&self, receipt: &acmod_load::Receipt) -> i32 {
+        let cell = self._module.symbol(&receipt.cell_symbols[0]).unwrap();
+        // Safety: the cell is the module's i32 state (`width: 4` in the
+        // receipt), borrowed for `cell`'s lifetime.
+        unsafe { *(cell.address() as *const i32) }
     }
 }
 
@@ -169,17 +184,17 @@ fn acmod_counter_module_receipt_matches_pe_exports() {
     let scratch = Scratch::new("exports");
     let product = build(COUNTER, &scratch);
     let receipt = receipt(&product);
-    acmod_load::verify(&receipt, &std::fs::read(&product.module_path).unwrap()).expect("verified");
+    let bytes = std::fs::read(&product.module_path).unwrap();
+    acmod_load::verify(&receipt, &bytes).expect("verified");
 
-    let (exports, imports) = acmod_load::inspect(&product.module_path).unwrap();
-    let mut expected: Vec<String> = receipt.symbols().into_iter().collect();
-    expected.sort();
+    let summary = acmod_load::inspect_bytes(&bytes).unwrap();
+    let expected: Vec<String> = receipt.symbols().iter().cloned().collect();
     assert_eq!(
-        exports, expected,
+        summary.exports, expected,
         "PE export table must equal the receipt symbol set"
     );
     assert_eq!(
-        exports.len(),
+        summary.exports.len(),
         7,
         "init + seed + 3 handlers + text leaf + 1 cell"
     );
@@ -234,11 +249,28 @@ fn acmod_counter_module_receipt_matches_pe_exports() {
     }
 
     assert!(
-        imports.iter().all(|dll| acmod_load::IMPORT_ALLOWLIST
+        summary
+            .import_dlls
             .iter()
-            .any(|a| a.eq_ignore_ascii_case(dll))),
-        "imports {imports:?} must stay inside the frozen link set"
+            .all(|dll| acmod_load::IMPORT_ALLOWLIST
+                .iter()
+                .any(|a| a.eq_ignore_ascii_case(dll))),
+        "imports {:?} must stay inside the frozen link set",
+        summary.import_dlls
     );
+    assert!(
+        summary.delay_import_dlls.is_empty(),
+        "a module has no delay-load imports: {:?}",
+        summary.delay_import_dlls
+    );
+
+    // The product directory carries the pair and nothing else.
+    let mut left: Vec<String> = std::fs::read_dir(scratch.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["app.acmod.dll", "app.acmod.json"]);
 }
 
 /// V-1160-STATE: the counter's state lives in the module, is moved only by
@@ -252,25 +284,30 @@ fn acmod_machine_counter_trajectory_and_two_instance_isolation() {
     let a = Instance::open(&instance_copy(&scratch, &product, "a"), &receipt);
     let b = Instance::open(&instance_copy(&scratch, &product, "b"), &receipt);
     assert_ne!(
-        a.cell as usize, b.cell as usize,
+        a.cell_address(&receipt),
+        b.cell_address(&receipt),
         "two instances, two state cells"
     );
 
     a.call(&receipt, "d___age_ev_init");
     b.call(&receipt, "d___age_ev_init");
-    let mut trajectory = vec![a.count()];
+    let mut trajectory = vec![a.count(&receipt)];
+    assert_eq!(
+        trajectory[0], 0,
+        "a fresh instance starts at the declared 0"
+    );
     a.call(&receipt, "d___age_ev_on_Inc");
-    trajectory.push(a.count());
+    trajectory.push(a.count(&receipt));
     // Two instances, 2:1 — B is driven while A is left alone.
     b.call(&receipt, "d___age_ev_on_Inc");
     b.call(&receipt, "d___age_ev_on_Inc");
-    assert_eq!((a.count(), b.count()), (1, 2));
+    assert_eq!((a.count(&receipt), b.count(&receipt)), (1, 2));
     a.call(&receipt, "d___age_ev_on_Dec");
-    trajectory.push(a.count());
+    trajectory.push(a.count(&receipt));
     a.call(&receipt, "d___age_ev_on_Reset");
-    trajectory.push(a.count());
+    trajectory.push(a.count(&receipt));
     assert_eq!(trajectory, vec![0, 1, 0, 0], "the 002 Counter trajectory");
-    assert_eq!(b.count(), 2, "A's dispatch never touches B's state");
+    assert_eq!(b.count(&receipt), 2, "A's dispatch never touches B's state");
 }
 
 /// The measured limit of `state.mode: module` (Q-63-01): the SAME path maps
@@ -285,47 +322,57 @@ fn acmod_same_path_maps_one_module_and_shares_state() {
     let receipt = receipt(&product);
     let first = Instance::open(&product.module_path, &receipt);
     let second = Instance::open(&product.module_path, &receipt);
-    assert_eq!(first.cell as usize, second.cell as usize);
+    assert_eq!(first.cell_address(&receipt), second.cell_address(&receipt));
     first.call(&receipt, "d___age_ev_init");
     first.call(&receipt, "d___age_ev_on_Inc");
-    assert_eq!(second.count(), 1, "one mapped module, one state");
+    assert_eq!(second.count(&receipt), 1, "one mapped module, one state");
 }
 
 /// V-1160-NEG: the receipt is the only thing a host binds to. A deleted
 /// export, an unnamed extra export, a changed fingerprint, a truncated
-/// module, a foreign ABI and an unresolved name are each a named rejection
-/// BEFORE anything is loaded or called.
+/// module, a foreign ABI and an unresolvable entry are each a named
+/// rejection BEFORE anything is loaded or called.
 #[test]
 fn acmod_negative_controls_reject_before_any_call() {
     let scratch = Scratch::new("negatives");
     let product = build(COUNTER, &scratch);
     let good = receipt(&product);
     let bytes = std::fs::read(&product.module_path).unwrap();
+    let json = || serde_json::from_str::<serde_json::Value>(&product.receipt_json).unwrap();
+    let parse = |value: &serde_json::Value| acmod_load::parse_receipt(&value.to_string());
+    let load = |value: &serde_json::Value| {
+        acmod_load::LoadedModule::load(&product.module_path, &parse(value).unwrap())
+    };
+    let refused = |result: Result<acmod_load::LoadedModule, ace_native::MnError>| match result {
+        Ok(_) => panic!("the module must not load"),
+        Err(err) => err,
+    };
 
     // (a) A receipt that names an export the module does not have — the
     // "deleted export" case: verification names the missing symbol.
-    let mut deleted = good.clone();
-    deleted.entry_symbols[2] = "ac8.99b9d50df509ff55.d___age_ev_on_Inc".to_string() + "_gone";
-    let err = acmod_load::verify(&deleted, &bytes).unwrap_err();
+    let mut deleted = json();
+    deleted["entries"][2]["symbol"] = serde_json::json!(format!("{}_gone", good.entry_symbols[2]));
+    let err = acmod_load::verify(&parse(&deleted).unwrap(), &bytes).unwrap_err();
     assert!(
         code_of(&err, "acmod.module.mismatch").contains("d___age_ev_on_Inc_gone"),
         "{err:?}"
     );
 
-    // (b) A module that exports a symbol the receipt does not name.
-    let mut unnamed = good.clone();
-    unnamed.cell_symbols.clear();
-    let err = acmod_load::verify(&unnamed, &bytes).unwrap_err();
+    // (b) A module that really exports a symbol the receipt does not name
+    // (the state cell dropped from the receipt): refused at LOAD, naming it.
+    let mut unnamed = json();
+    unnamed["cells"] = serde_json::json!([]);
+    let err = refused(load(&unnamed));
     assert!(
-        code_of(&err, "acmod.module.mismatch").contains("does not name"),
+        code_of(&err, "acmod.module.mismatch").contains(&good.cell_symbols[0]),
         "{err:?}"
     );
 
     // (c) A changed fingerprint.
-    let mut stale = good.clone();
-    stale.module_sha256 = "0".repeat(64);
+    let mut stale = json();
+    stale["module"]["sha256"] = serde_json::json!("0".repeat(64));
     code_of(
-        &acmod_load::verify(&stale, &bytes).unwrap_err(),
+        &acmod_load::verify(&parse(&stale).unwrap(), &bytes).unwrap_err(),
         "acmod.module.mismatch",
     );
 
@@ -336,53 +383,292 @@ fn acmod_negative_controls_reject_before_any_call() {
     );
 
     // (e) A receipt of another ABI is not read best-effort.
-    let foreign = product.receipt_json.replace("\"ac.mod/1\"", "\"ac.mod/2\"");
-    code_of(
-        &acmod_load::parse_receipt(&foreign).unwrap_err(),
-        "acmod.module.mismatch",
-    );
+    let foreign =
+        acmod_load::parse_receipt(&product.receipt_json.replace("\"ac.mod/1\"", "\"ac.mod/2\""));
+    code_of(&foreign.unwrap_err(), "acmod.module.mismatch");
 
-    // (f) Loading against a tampered receipt refuses, and nothing maps.
-    let tampered = acmod_load::parse_receipt(&{
-        let mut json: serde_json::Value = serde_json::from_str(&product.receipt_json).unwrap();
-        json["entries"][0]["symbol"] = serde_json::json!("ac8.no_such.export");
-        json.to_string()
-    })
-    .unwrap();
-    let refused = match acmod_load::LoadedModule::load(&product.module_path, &tampered) {
-        Ok(_) => panic!("a tampered receipt must not load the module"),
-        Err(err) => err,
-    };
-    code_of(&refused, "acmod.module.mismatch");
+    // (f) Loading against a receipt whose entry resolves to nothing.
+    let mut tampered = json();
+    tampered["entries"][0]["symbol"] = serde_json::json!("ac8.no_such.export");
+    code_of(&refused(load(&tampered)), "acmod.module.mismatch");
 
-    // (g) A loaded module only lends the symbols its receipt names.
+    // (g) A loaded module only lends the symbols its receipt names: a name
+    // outside the receipt — exported or not — is a mismatch.
     let loaded = acmod_load::LoadedModule::load(&product.module_path, &good).unwrap();
-    code_of(
-        &loaded.symbol("ExitProcess").unwrap_err(),
-        "acmod.module.mismatch",
-    );
+    for name in ["ExitProcess", "acg.no.such.cell"] {
+        match loaded.symbol(name) {
+            Ok(_) => panic!("`{name}` is outside the receipt"),
+            Err(err) => code_of(&err, "acmod.module.mismatch"),
+        };
+    }
+    for symbol in good.symbols() {
+        assert!(
+            loaded.symbol(symbol).is_ok(),
+            "every receipt symbol resolves"
+        );
+    }
     drop(loaded);
 }
 
-/// A model field without a scalar carrier is a build-time rejection that
-/// NAMES the field; no module is produced for it.
+/// A receipt is checked for COMPLETENESS: a host dispatches by these keys,
+/// so a missing or ill-typed one is a mismatch, not a default.
 #[test]
-fn acmod_non_scalar_model_field_is_a_named_build_rejection() {
+fn acmod_incomplete_receipts_are_a_named_rejection() {
+    let scratch = Scratch::new("receipt-shape");
+    let product = build(COUNTER, &scratch);
+    let base = serde_json::from_str::<serde_json::Value>(&product.receipt_json).unwrap();
+    let rejects = |label: &str, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = base.clone();
+        edit(&mut value);
+        match acmod_load::parse_receipt(&value.to_string()) {
+            Ok(_) => panic!("{label} must be a mismatch"),
+            Err(err) => code_of(&err, "acmod.module.mismatch"),
+        }
+    };
+    let text = rejects("no entries", &|v| v["entries"] = serde_json::json!([]));
+    assert!(text.contains("no entry"), "{text}");
+    rejects("no params", &|v| {
+        v["entries"][0].as_object_mut().unwrap().remove("params");
+    });
+    rejects("no def_id", &|v| {
+        v["entries"][3].as_object_mut().unwrap().remove("def_id");
+    });
+    rejects("no cell width", &|v| {
+        v["cells"][0].as_object_mut().unwrap().remove("width");
+    });
+    rejects("no state_mode", &|v| {
+        v["module"].as_object_mut().unwrap().remove("state_mode");
+    });
+    let text = rejects("bad ordinal", &|v| {
+        v["entries"][1]["ordinal"] = serde_json::json!(5)
+    });
+    assert!(text.contains("ordinal"), "{text}");
+    let text = rejects("bad kind", &|v| {
+        v["entries"][0]["kind"] = serde_json::json!("ctor")
+    });
+    assert!(text.contains("kind"), "{text}");
+    let text = rejects("non-machine carrier", &|v| {
+        v["entries"][1]["params"] = serde_json::json!(["str"]);
+    });
+    assert!(text.contains("carrier"), "{text}");
+    let text = rejects("bad width", &|v| {
+        v["cells"][0]["width"] = serde_json::json!(3)
+    });
+    assert!(text.contains("width"), "{text}");
+    let text = rejects("short fingerprint", &|v| {
+        v["module"]["sha256"] = serde_json::json!("abc");
+    });
+    assert!(text.contains("SHA-256"), "{text}");
+    rejects("other state mode", &|v| {
+        v["module"]["state_mode"] = serde_json::json!("root");
+    });
+    let text = rejects("symbol named twice", &|v| {
+        v["cells"][0]["symbol"] = v["entries"][0]["symbol"].clone();
+    });
+    assert!(text.contains("more than once"), "{text}");
+}
+
+/// The PE image is untrusted input. Counts, offsets and tables read from a
+/// corrupt or crafted image are bounded by the bytes present: every case
+/// returns the named rejection — none allocates unchecked, loops or reads
+/// out of bounds.
+#[test]
+fn acmod_pe_reader_treats_the_image_as_untrusted() {
+    let scratch = Scratch::new("pe-reader");
+    let product = build(COUNTER, &scratch);
+    let good = std::fs::read(&product.module_path).unwrap();
+    assert_eq!(acmod_load::inspect_bytes(&good).unwrap().exports.len(), 7);
+    let rejected = |label: &str, bytes: &[u8]| match acmod_load::inspect_bytes(bytes) {
+        Ok(summary) => panic!("{label} was accepted: {} exports", summary.exports.len()),
+        Err(err) => code_of(&err, "acmod.module.mismatch"),
+    };
+    let tables = PeTables::of(&good);
+    let put = |bytes: &mut [u8], at: usize, value: u32| {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes())
+    };
+
+    // An export count that cannot fit in the image.
+    let mut bytes = good.clone();
+    put(&mut bytes, tables.export_dir + 24, u32::MAX);
+    let message = rejected("huge NumberOfNames", &bytes);
+    assert!(message.contains("exceeds the image"), "{message}");
+    let mut bytes = good.clone();
+    put(&mut bytes, tables.export_dir + 20, u32::MAX);
+    rejected("huge NumberOfFunctions", &bytes);
+    // A section count outside the format's ceiling, and a header offset
+    // past the image.
+    let mut bytes = good.clone();
+    bytes[tables.pe + 6..tables.pe + 8].copy_from_slice(&0xFFFFu16.to_le_bytes());
+    let message = rejected("65535 sections", &bytes);
+    assert!(message.contains("sections"), "{message}");
+    let mut bytes = good.clone();
+    put(&mut bytes, 0x3C, 0x7FFF_FFFF);
+    rejected("header offset past the image", &bytes);
+    // Not a PE at all.
+    rejected("empty", &[] as &[u8]);
+    rejected("MZ only", &b"MZ"[..]);
+    rejected("zeros", &vec![0u8; 4096]);
+    let mut noise = vec![0u8; 8192];
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    for byte in noise.iter_mut() {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = state as u8;
+    }
+    noise[0] = b'M';
+    noise[1] = b'Z';
+    rejected("noise with an MZ signature", &noise);
+    // Every prefix of the real image: one that cuts a referenced byte is
+    // the named rejection, one that does not still reads the same seven
+    // exports. No prefix is a panic, a hang or a different error. The
+    // headers and every export/import table are referenced, so more than
+    // four prefixes in five are refused; only the unreferenced tail of the
+    // image still reads.
+    let length = good.len();
+    let mut refused = 0;
+    for cut in 0..length {
+        match acmod_load::inspect_bytes(&good[..cut]) {
+            Err(err) => {
+                code_of(&err, "acmod.module.mismatch");
+                refused += 1;
+            }
+            Ok(summary) => assert_eq!(summary.exports.len(), 7, "prefix of {cut} bytes"),
+        }
+    }
+    assert!(
+        refused * 100 >= length * 80,
+        "{refused} of {length} prefixes were refused"
+    );
+    // Single bit flips over the headers: each is refused or still read
+    // consistently — never an abort, a hang or an unchecked read.
+    for at in (0..tables.pe + 400).step_by(7) {
+        let mut bytes = good.clone();
+        bytes[at] ^= 0x01;
+        let _ = acmod_load::inspect_bytes(&bytes);
+    }
+}
+
+/// An export whose address points back into the export directory is a
+/// FORWARDER: loading it would resolve a dependency the import audit never
+/// saw. It is refused even when the receipt's fingerprint matches the
+/// crafted image.
+#[test]
+fn acmod_forwarded_export_is_refused_with_a_matching_fingerprint() {
+    let scratch = Scratch::new("forwarder");
+    let product = build(COUNTER, &scratch);
+    let mut bytes = std::fs::read(&product.module_path).unwrap();
+    let tables = PeTables::of(&bytes);
+    // Address-table slot 0 -> inside the export directory.
+    let inside = tables.export_rva + 0x10;
+    bytes[tables.eat..tables.eat + 4].copy_from_slice(&inside.to_le_bytes());
+    let mut crafted = acmod_load::parse_receipt(&product.receipt_json).unwrap();
+    crafted.module_sha256 = {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let message = code_of(
+        &acmod_load::verify(&crafted, &bytes).unwrap_err(),
+        "acmod.module.mismatch",
+    );
+    assert!(message.contains("forwarder"), "{message}");
+    // The unmodified image passes with its own receipt.
+    acmod_load::verify(
+        &receipt(&product),
+        &std::fs::read(&product.module_path).unwrap(),
+    )
+    .unwrap();
+}
+
+/// The file offsets of the export tables of a PE32+ image, for the tests
+/// that craft an image.
+struct PeTables {
+    pe: usize,
+    export_rva: u32,
+    export_dir: usize,
+    eat: usize,
+}
+
+impl PeTables {
+    fn of(bytes: &[u8]) -> Self {
+        let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        let u32_at = |at: usize| {
+            u16::from_le_bytes([bytes[at], bytes[at + 1]]) as u32
+                | (u16::from_le_bytes([bytes[at + 2], bytes[at + 3]]) as u32) << 16
+        };
+        let pe = u32_at(0x3C) as usize;
+        assert_eq!(u16_at(pe + 24), 0x20B, "PE32+");
+        let sections = pe + 24 + u16_at(pe + 20) as usize;
+        let to_offset = |rva: u32| {
+            for index in 0..u16_at(pe + 6) as usize {
+                let section = sections + index * 40;
+                let vaddr = u32_at(section + 12);
+                let raw_size = u32_at(section + 16);
+                let raw_ptr = u32_at(section + 20);
+                if rva >= vaddr && rva < vaddr + raw_size.max(1) {
+                    return (rva - vaddr + raw_ptr) as usize;
+                }
+            }
+            panic!("rva {rva:#x} in no section");
+        };
+        let export_rva = u32_at(pe + 24 + 112);
+        let export_dir = to_offset(export_rva);
+        Self {
+            pe,
+            export_rva,
+            export_dir,
+            eat: to_offset(u32_at(export_dir + 28)),
+        }
+    }
+}
+
+/// A model field without a scalar carrier is a build-time rejection that
+/// NAMES the field; no module is produced for it. An oversized source is
+/// refused the same way the exe lane refuses it.
+#[test]
+fn acmod_build_rejections_name_their_subject_and_leave_no_product() {
     let scratch = Scratch::new("str-field");
-    let runtime =
-        std::env::var_os("ACE_TEXT_RUNTIME_LIB").expect("ACE_TEXT_RUNTIME_LIB is not set");
-    let err = acmod::build(
+    let error = acmod::build(
         STR_FIELD,
         "app.at",
         LegacyWidgetAlias::Reject,
         &["ac.runtime.text.v1".to_string()],
         scratch.path(),
-        &[PathBuf::from(runtime)],
+        &[text_runtime()],
     )
     .unwrap_err();
-    let text = code_of(&err, "acmod.state.unsupported-carrier");
+    let text = code_of(&error, "acmod.state.unsupported-carrier");
     assert!(text.contains("`t`") && text.contains("`str`"), "{text}");
     assert!(!scratch.path().join("app.acmod.dll").exists());
+
+    let oversized = format!(
+        "{COUNTER}{}",
+        " ".repeat(ace_native::config::MAX_INPUT_BYTES)
+    );
+    let error = acmod::build(
+        &oversized,
+        "app.at",
+        LegacyWidgetAlias::Reject,
+        &["ac.runtime.text.v1".to_string()],
+        scratch.path(),
+        &[text_runtime()],
+    )
+    .unwrap_err();
+    code_of(&error, "input-size");
+    let left = match std::fs::read_dir(scratch.path()) {
+        Ok(entries) => entries.count(),
+        // A build refused before it stages anything never creates the
+        // output directory at all.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => panic!("read scratch: {e}"),
+    };
+    assert_eq!(left, 0, "a refused build leaves nothing behind");
 }
 
 /// A unit that touches module globals is outside every lane but `Program`:
@@ -427,8 +713,9 @@ fn lowered_counter_units() -> Vec<ace_av_core::mir::MirModule> {
 
 /// The product door: `ac-native build-module` publishes exactly the module
 /// and its receipt, the receipt binds to the published bytes, and the
-/// module loads through it. A source the component slice does not admit
-/// exits non-zero and publishes nothing.
+/// module loads through it. It reads a legacy `widget` header the way the
+/// production hosts do; a non-component source and a rejected header exit
+/// non-zero and publish nothing.
 #[test]
 fn ac_native_build_module_publishes_a_loadable_module() {
     let scratch = Scratch::new("cli");
@@ -436,55 +723,67 @@ fn ac_native_build_module_publishes_a_loadable_module() {
     std::fs::create_dir_all(&out).unwrap();
     let source = scratch.path().join("app.at");
     std::fs::write(&source, COUNTER).unwrap();
-
-    let run = std::process::Command::new(env!("CARGO_BIN_EXE_ac-native"))
-        .args([
-            "build-module",
-            source.to_str().unwrap(),
-            "--output",
-            out.to_str().unwrap(),
-        ])
-        .output()
-        .expect("run ac-native");
-    assert!(
-        run.status.success(),
-        "build-module failed: {}",
-        String::from_utf8_lossy(&run.stderr)
-    );
-    assert_eq!(
-        std::fs::read_dir(&out).unwrap().count(),
-        2,
-        "the module and its receipt, nothing else"
-    );
-    let product = acmod::AcmodProduct {
-        module_path: out.join("app.acmod.dll"),
-        receipt_path: out.join("app.acmod.json"),
-        receipt_json: std::fs::read_to_string(out.join("app.acmod.json")).unwrap(),
-        entries: Vec::new(),
-        cells: Vec::new(),
-        owner_axis: String::new(),
-        hir_profile: String::new(),
-        mir_profile: String::new(),
-        unit_count: 0,
+    let run = |file: &Path, extra: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ac-native"));
+        command
+            .arg("build-module")
+            .arg(file)
+            .arg("--output")
+            .arg(&out)
+            .arg("--support-lib")
+            .arg(text_runtime())
+            .args(extra);
+        command.output().expect("run ac-native")
     };
-    let receipt = receipt(&product);
-    let module = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("loads");
-    drop(module);
+
+    let built = run(&source, &[]);
+    assert!(
+        built.status.success(),
+        "build-module failed: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let mut left: Vec<String> = std::fs::read_dir(&out)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        ["app.acmod.dll", "app.acmod.json"],
+        "the pair, nothing else"
+    );
+    let receipt =
+        acmod_load::parse_receipt(&std::fs::read_to_string(out.join("app.acmod.json")).unwrap())
+            .expect("receipt parses");
+    drop(acmod_load::LoadedModule::load(&out.join("app.acmod.dll"), &receipt).expect("loads"));
 
     let bad = scratch.path().join("bad.at");
     std::fs::write(&bad, "fn main() { }").unwrap();
-    let run = std::process::Command::new(env!("CARGO_BIN_EXE_ac-native"))
-        .args([
-            "build-module",
-            bad.to_str().unwrap(),
-            "--output",
-            out.to_str().unwrap(),
-        ])
-        .output()
-        .expect("run ac-native");
+    let refused = run(&bad, &[]);
     assert!(
-        !run.status.success(),
+        !refused.status.success(),
         "a non-component source is a named build rejection"
     );
     assert!(!out.join("bad.acmod.dll").exists());
+
+    let legacy = scratch.path().join("legacy.at");
+    std::fs::write(
+        &legacy,
+        COUNTER.replacen("node Counter", "widget Counter", 1),
+    )
+    .unwrap();
+    let accepted = run(&legacy, &[]);
+    assert!(
+        accepted.status.success(),
+        "the product door reads a legacy `widget` header like the production hosts: {}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    let strict = scratch.path().join("strict.at");
+    std::fs::copy(&legacy, &strict).unwrap();
+    let refused = run(&strict, &["--node-alias", "reject"]);
+    assert!(
+        !refused.status.success(),
+        "`--node-alias reject` keeps the canonical-`node` reading"
+    );
+    assert!(!out.join("strict.acmod.dll").exists());
 }
