@@ -593,18 +593,15 @@ fn render_expr(e: &RExpr) -> String {
         }
         // PLAN-972 (T-03): capture-free closure literal over the body fn.
         // PLAN-1115 (T-02): env args (captures) lead the body call.
+        // PLAN-1145 T-02: the forwarded argument list is mode-legalized at
+        // lowering (`args`), not derived from the parameter names.
         RExpr::ClosureLit(data) => {
-            let crate::lower::ClosureLitData {
-                func,
-                params,
-                env_args,
-            } = &**data;
+            let crate::lower::ClosureLitData { func, params, args } = &**data;
             let ps: Vec<String> = params
                 .iter()
                 .map(|(n, t)| format!("{}: {}", n, t))
                 .collect();
-            let mut pas: Vec<String> = env_args.iter().map(render_val).collect();
-            pas.extend(params.iter().map(|(n, _)| n.clone()));
+            let pas: Vec<String> = args.iter().map(render_val).collect();
             format!("move |{}| {}({})", ps.join(", "), func, pas.join(", "))
         }
         // PLAN-1115 (T-03): the protected-region error intercept — the

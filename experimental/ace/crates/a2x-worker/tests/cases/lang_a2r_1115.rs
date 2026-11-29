@@ -514,3 +514,33 @@ fn v03_d_target_attribute_overload() {
     let (out, _) = run_lang("v03-d-attrs", src, &[LANG_CAP]);
     assert_value("v03-d-attrs", &out, 42);
 }
+
+/// PLAN-1145 T-03 — a language error raised two frames down runs BOTH
+/// `finally` blocks exactly once each and the enclosing `catch` sees the
+/// message, so the mutations through the `mut` handles are observable
+/// (`t.n` ends at 12). The AV lane's shared-source row does not agree on
+/// this shape (it unwinds the write-back: D-1145-05), so the A2R oracle
+/// lives here rather than in the cross-target corpus.
+#[test]
+fn v1145_cross_call_finally_cleanup() {
+    if !tools_available() {
+        eprintln!("infra-blocked: rustc unavailable — skipped");
+        return;
+    }
+    let src = "type Trace { n int }\n\
+         fn inner(mut t Trace) int {\n\
+           try { fail(\"deep-boom\") } finally { t.n = t.n * 10 + 1 }\n\
+           return 0\n\
+         }\n\
+         fn middle(mut t Trace) int {\n\
+           try { return inner(t.mut) } finally { t.n = t.n * 10 + 2 }\n\
+         }\n\
+         fn main() int {\n\
+           var t = Trace(0)\n\
+           try { let r = middle(t.mut); if r != 0 { return 0 } }\n\
+           catch e { if t.n == 12 { return 42 } }\n\
+           return 0\n\
+         }";
+    let (out, _) = run_lang("v1145-cross-call-finally", src, &[LANG_CAP]);
+    assert_value("v1145-cross-call-finally", &out, 42);
+}

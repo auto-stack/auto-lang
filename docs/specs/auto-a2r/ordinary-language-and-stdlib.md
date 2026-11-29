@@ -52,6 +52,21 @@
 - OwnedClone：List 深拷贝/A2xDyn 深/Str 视图克隆/record 生成助手。
 - 通道字节稳定：COLL_CORE 按 trap 枚举切分参数化重建（904 通道冻结字节不变）；语言陷阱+DYN_RT 仅 language 通道附加。
 
+## 语料实跑范围（PLAN-1145，2026-11-29）
+
+- 选中面：`crates/auto-lang/test/cases/language.suite.ad`（suite `78c26d5e…`，37 文件 / 624 Case / 1047 check）中 `adapter=probe`、`action=run`、`recipe=ac-a2r/hir-language-run-v1` 的 **195 行**，全部 `state=RUN`。
+- 实测：`cargo t case-a2r-language-parity`（默认并行、Windows x64 MSVC、真实 `rustc`+`link.exe`）**192 PASS / 3 FAIL / 0 ERROR**；基面（master `66ffbcee8`，同组同选择）为 45 PASS / 9 FAIL / 132 ERROR。
+- 覆盖族（M2 L 表）：L-01..05 数值/文本 3 行；L-10/15/16/19 组合类型/place/转换 18；L-06..09/48 借用/所有权 22；L-11/17/18 变体/Option/模式 19；L-20..22 动态/闭包 17；L-26..28 控制/错误 21；L-29/31/43 异步/任务 2（+1 行在 `18_metadata`）；L-30 生成器 2；L-32..36 编译期/元数据 11；L-37/41/42 声明/泛型 66；L-47 call/索引 14。
+- 行隔离（PLAN-1145 T-02）：每行独占 `case_dir`——源 `main.at`、`main.rs`、`a2x_lang_run.exe` 均在该行目录内；行间不共享可变产物（此前误用套件级 scratch 导致并行互覆盖）。
+- 复放身份：逐行 `source_sha256`/`oracle_sha256` 见 `test-case-inventory/1`；失败行 `detail` 前缀为 `stage=<frontend|lowering|compile|link|run|tool>`，与 `mismatch.observation="stage"` 同时给出。
+
+## 失败阶段与判定（PLAN-1145）
+
+- worker 失败响应追加 `stage` 键：`frontend`（`a2x.source-diagnostic/1` 信封，逐 cause 带 stage/code/message/span）、`lowering`（`a2x.unsupported-expr|op|type`）、`compile`（生成 Rust 的 rustc 错误）、`link`（链接器/工具链）、`run`（程序非零退出）、`tool`（spawn/截止/IO/containment）。
+- 父侧判定：`link`/`tool` → `Status::Error`（环境故障，被测程序未执行）；`lowering`/`compile`/`run` → `Status::Fail` 并记 `mismatch{observation:"stage"}` + `detail="stage=<x>: …"`。
+- 负例行断言 `stage` + `code`（probe 阶段词汇表为 `parse|resolve|typecheck|verify|backend|link|run`，`backend`/`link` 由 PLAN-1145 追加）；正例行按行自有 oracle（`exit=0` + stdout `value:<n>`/`trap:<Name>`）精确比较。
+- 可观察文本：未捕获 `fail`/`.?` 失败以 `trap:LangError` 出现在 stdout；可捕获的下标陷阱在 `catch e` 中得到 `IndexError: index <n> out of range`。
+
 ## 观察协议（a2xworker/1）
 
 - stdout：精确一行 `value:<n>` 或 `trap:<Name>`。
@@ -63,7 +78,7 @@
 - Shared（var-cell 写穿）捕获=具名债（"closure-env unit"）。
 - dyn 深相等（列表逐元素/跨对象）只做标量/ptr。
 - dyn→typed List 恢复、record/variant 进 dyn=具名拒。
-- 多变体臂 is-链重检查消耗模型=深层缺口。
-- 嵌套 dyn place 基（`m[0][1]` 型）=place_ref 限制。
-- sched intrinsic（1092 async 行）归 1116 调度面。
+- 多变体臂 is-链（守卫臂回落再投影）：同一 scrutinee 被多次投影时先深克隆再 take（PLAN-1145 F6），已支持。
+- 嵌套索引 place 基（`m[0][1] = v` 型）=place_ref 限制（D-1145-01）。
+- sched intrinsic（1092 async 行）归 1116 调度面；同句柄二次 `ask` 的调度单例内建在 a2r 域外（D-1145-02）。单次 spawn/ask/stop 已支持并有用例。
 - store 会话面（a2x-store Family 路由）归 1116 工程交付。

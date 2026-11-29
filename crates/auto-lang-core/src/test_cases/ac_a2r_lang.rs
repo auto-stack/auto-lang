@@ -15,7 +15,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use auto_test_case::contract::{CheckSpec, Completion};
+use auto_test_case::contract::{CheckSpec, Completion, MessageMatcher};
 use auto_test_case::ir::{ResolvedCase, ResolvedOracle};
 
 use super::avm::Verdict;
@@ -35,6 +35,88 @@ fn fail(detail: String) -> Verdict {
         artifacts: vec![],
         native: None,
     }
+}
+
+/// The corpus vocabulary for a failed worker run: `(stage, code)` in the
+/// contract's stage names (`Stage::as_str`), so a negative row can assert
+/// exactly which pipeline boundary refused the source.
+fn backend_outcome(stage_tag: &str, detail: &str) -> (&'static str, String) {
+    match stage_tag {
+        "lowering" => (
+            "backend",
+            first_code(detail).unwrap_or_else(|| "a2x.lowering".to_string()),
+        ),
+        "compile" => ("backend", "a2x.generated-rust".to_string()),
+        "link" => ("link", "a2x.link".to_string()),
+        "run" => ("run", "a2x.program-exit".to_string()),
+        "frontend" => (
+            "verify",
+            first_code(detail).unwrap_or_else(|| "a2x.frontend".to_string()),
+        ),
+        _ => ("backend", "a2x.tool".to_string()),
+    }
+}
+
+/// The first `a2x.<dotted-code>` token in a worker detail string
+/// (`lowering: a2x.unsupported-expr: …` → `a2x.unsupported-expr`).
+fn first_code(detail: &str) -> Option<String> {
+    let start = detail.find("a2x.")?;
+    let rest = &detail[start..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_'))
+        .unwrap_or(rest.len());
+    let code = rest[..end].trim_end_matches('.');
+    if code.len() > "a2x.".len() {
+        Some(code.to_string())
+    } else {
+        None
+    }
+}
+
+/// Which stage a failed worker run failed at, when the worker did not tag it
+/// itself (older worker binaries). The detail prefixes are the worker's own
+/// stable failure strings.
+fn classify_worker_failure(detail: &str) -> &'static str {
+    if detail.contains("linking with") || detail.contains("LNK1104") || detail.contains("LINK :") {
+        return "link";
+    }
+    if detail.contains("could not write output") || detail.contains("permission denied") {
+        return "tool";
+    }
+    if detail.starts_with("main.rs compile failed") || detail.contains("compile failed") {
+        return "compile";
+    }
+    if detail.starts_with("lowering:") || detail.starts_with("view admission:") {
+        return "lowering";
+    }
+    if detail.starts_with("frontend diagnostics") {
+        return "frontend";
+    }
+    if detail.contains("exit non-zero") {
+        return "run";
+    }
+    if detail.starts_with("spawn")
+        || detail.starts_with("deadline")
+        || detail.starts_with("containment")
+        || detail.starts_with("create out_dir")
+        || detail.starts_with("write ")
+    {
+        return "tool";
+    }
+    "tool"
+}
+
+/// Keep a first failing stage readable in the report without pasting the
+/// whole rustc transcript into every row.
+fn truncate_detail(detail: &str) -> String {
+    const CAP: usize = 600;
+    let flat = detail.replace('\n', " / ");
+    if flat.chars().count() <= CAP {
+        return flat;
+    }
+    let mut out: String = flat.chars().take(CAP).collect();
+    out.push_str(" …");
+    out
 }
 
 /// PLAN-1115: run one language case through the prebuilt a2x worker's
@@ -101,66 +183,175 @@ pub fn run_language_check(
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr_text = String::from_utf8_lossy(&output.stderr).to_string();
     if !output.status.success() {
-        // the worker failed: either a structured frontend rejection (the
-        // corpus negative rows) or an infra error.
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(stdout.trim()) {
-            if v["schema"] == "a2x.source-diagnostic/1" {
-                let cause = &v["causes"][v["primary"].as_u64().unwrap_or(0) as usize];
+        // The worker failed: either a structured frontend rejection (the
+        // corpus negative rows) or a staged failure (lowering / generated
+        // Rust compile / link / run / tooling).
+        //
+        // PLAN-1145 T-02: the envelope is nested under `diagnostics`
+        // (`a2x-worker::fail_source_diagnostics`); the original reader
+        // looked for `schema`/`causes` at the TOP level, so every
+        // expected-rejection row would have been reported as an
+        // un-attributable ERROR. Accept the nested shape (and the flat one
+        // for older workers).
+        let parsed = serde_json::from_str::<serde_json::Value>(stdout.trim()).ok();
+        if let Some(v) = parsed.as_ref() {
+            let diag = if v["diagnostics"]["schema"] == "a2x.source-diagnostic/1" {
+                Some(&v["diagnostics"])
+            } else if v["schema"] == "a2x.source-diagnostic/1" {
+                Some(v)
+            } else {
+                None
+            };
+            if let Some(diag) = diag {
+                let cause = &diag["causes"][diag["primary"].as_u64().unwrap_or(0) as usize];
                 let stage = cause["stage"].as_str().unwrap_or("");
                 let code = cause["code"].as_str().unwrap_or("");
-                match oracle.completion.clone() {
-                    Completion::Error {
-                        stage: want_stage,
-                        code: want_code,
-                        ..
-                    } => {
-                        let stage_matches =
-                            want_stage.as_str() == stage;
-                        let code_matches = match &want_code {
-                            Some(want) => want == code,
-                            None => true,
-                        };
-                        if stage_matches && code_matches {
-                            return Ok(Verdict {
-                                status: Status::Pass,
-                                mismatches: vec![],
-                                detail: Some(format!("diagnostic {stage}/{code} as expected")),
-                                artifacts: vec![],
-                                native: None,
-                            });
-                        }
+                let message = cause["message"].as_str().unwrap_or("");
+                if let Completion::Error {
+                    stage: want_stage,
+                    code: want_code,
+                    message: want_message,
+                } = oracle.completion.clone()
+                {
+                    let stage_matches = want_stage.as_str() == stage;
+                    let code_matches = match &want_code {
+                        Some(want) => want == code,
+                        None => true,
+                    };
+                    let message_matches = match &want_message {
+                        None => true,
+                        Some(MessageMatcher::Exact(m)) => m == message,
+                        Some(MessageMatcher::Contains(m)) => message.contains(m.as_str()),
+                    };
+                    if stage_matches && code_matches && message_matches {
                         return Ok(Verdict {
-                            status: Status::Fail,
-                            mismatches: vec![auto_test_case::compare::Mismatch {
-                                observation: "diagnostic".into(),
-                                kind: "text",
-                                expected: format!(
-                                    "{}/{}",
-                                    want_stage.as_str(),
-                                    want_code.as_deref().unwrap_or("*")
-                                ),
-                                actual: format!("{stage}/{code}"),
-                                first_diff: None,
-                            }],
-                            detail: None,
+                            status: Status::Pass,
+                            mismatches: vec![],
+                            detail: Some(format!("diagnostic {stage}/{code} as expected")),
                             artifacts: vec![],
                             native: None,
                         });
                     }
-                    Completion::Success => {
-                        return Ok(fail(format!(
-                            "worker rejected the source ({stage}/{code}) but the row expects a run"
-                        )))
-                    }
+                    return Ok(Verdict {
+                        status: Status::Fail,
+                        mismatches: vec![auto_test_case::compare::Mismatch {
+                            observation: "diagnostic".into(),
+                            kind: "text",
+                            expected: format!(
+                                "{}/{}",
+                                want_stage.as_str(),
+                                want_code.as_deref().unwrap_or("*")
+                            ),
+                            actual: format!("{stage}/{code}"),
+                            first_diff: None,
+                        }],
+                        detail: None,
+                        artifacts: vec![],
+                        native: None,
+                    });
                 }
+                // The row expects a run but the frontend refused it: a
+                // semantic gap in the lane, never a tool fault.
+                return Ok(Verdict {
+                    status: Status::Fail,
+                    mismatches: vec![auto_test_case::compare::Mismatch {
+                        observation: "diagnostic".into(),
+                        kind: "text",
+                        expected: "a run (value/trap on stdout)".into(),
+                        actual: format!("{stage}/{code}: {message}"),
+                        first_diff: None,
+                    }],
+                    detail: None,
+                    artifacts: vec![],
+                    native: None,
+                });
             }
         }
-        return Ok(fail(format!(
-            "a2x worker exit {:?}: {}{}",
+        // PLAN-1145 AC-02: attribute the failing stage instead of collapsing
+        // every failure into one string. The worker tags the stage it failed
+        // at; older workers are classified from the detail prefix.
+        let detail = parsed
+            .as_ref()
+            .and_then(|v| v["detail"].as_str().map(|s| s.to_string()))
+            .unwrap_or_else(|| format!("{}{}", stdout.trim(), stderr_text.trim()));
+        let stage = parsed
+            .as_ref()
+            .and_then(|v| v["stage"].as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| classify_worker_failure(&detail).to_string());
+        let pass_through = format!(
+            "stage={stage}: a2x worker exit {:?}: {}",
             output.status.code(),
-            stdout.trim(),
-            stderr_text.trim()
-        )));
+            truncate_detail(&detail)
+        );
+        // `link` / `tool` are environment faults; the row under test never
+        // got to run. Everything else (lowering refusal, invalid generated
+        // Rust, a non-zero program) IS the observable semantic outcome and
+        // is judged as such.
+        let environment = matches!(stage.as_str(), "link" | "tool");
+        if environment {
+            return Ok(fail(pass_through));
+        }
+        // PLAN-1145 T-02: attribute the backend/link/run stage as a
+        // STRUCTURED completion so corpus negative rows can assert it
+        // (`stage: backend` / `code: a2x.unsupported-expr`).
+        let (obs_stage, obs_code) = backend_outcome(&stage, &detail);
+        if let Completion::Error {
+            stage: want_stage,
+            code: want_code,
+            message: want_message,
+        } = oracle.completion.clone()
+        {
+            let stage_matches = want_stage.as_str() == obs_stage;
+            let code_matches = match &want_code {
+                Some(want) => want.as_str() == obs_code,
+                None => true,
+            };
+            let message_matches = match &want_message {
+                None => true,
+                Some(MessageMatcher::Exact(m)) => detail.contains(m.as_str()),
+                Some(MessageMatcher::Contains(m)) => detail.contains(m.as_str()),
+            };
+            if stage_matches && code_matches && message_matches {
+                return Ok(Verdict {
+                    status: Status::Pass,
+                    mismatches: vec![],
+                    detail: Some(format!("{obs_stage}/{obs_code} as expected")),
+                    artifacts: vec![],
+                    native: None,
+                });
+            }
+            return Ok(Verdict {
+                status: Status::Fail,
+                mismatches: vec![auto_test_case::compare::Mismatch {
+                    observation: "stage".into(),
+                    kind: "text",
+                    expected: format!(
+                        "{}/{}",
+                        want_stage.as_str(),
+                        want_code.as_deref().unwrap_or("*")
+                    ),
+                    actual: format!("{obs_stage}/{obs_code}"),
+                    first_diff: None,
+                }],
+                detail: Some(pass_through),
+                artifacts: vec![],
+                native: None,
+            });
+        }
+        return Ok(Verdict {
+            status: Status::Fail,
+            mismatches: vec![auto_test_case::compare::Mismatch {
+                observation: "stage".into(),
+                kind: "text",
+                expected: "run (value/trap on stdout)".into(),
+                actual: format!("{obs_stage}/{obs_code}"),
+                first_diff: None,
+            }],
+            detail: Some(pass_through),
+            artifacts: vec![],
+            native: None,
+        });
     }
     let resp: serde_json::Value = serde_json::from_str(stdout.trim())
         .map_err(|e| format!("worker response json: {e}"))?;

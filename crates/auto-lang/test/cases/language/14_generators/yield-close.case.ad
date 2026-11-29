@@ -927,3 +927,110 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+## Case: 280-yield-sum
+id: "av.parity.1145.generator-yield-sum"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn counter() ~Iter<int> {
+    yield 1
+    yield 2
+    yield 3
+}
+fn main() int {
+    var sum = 0
+    for n in counter() {
+        sum = sum + n
+    }
+    return sum
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 6
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:6
+```
+
+## Case: 290-early-close
+id: "av.parity.1145.generator-early-close"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn seq() ~Iter<int> {
+    var n = 0
+    for n < 5 {
+        yield n
+        n = n + 1
+    }
+}
+fn main() int {
+    var count = 0
+    for v in seq() {
+        count += v
+        if count >= 3 { break }
+    }
+    return count
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 3
+
+#### stdout
+
+```text
+```
+
+#### stderr
+
+```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:3
+```

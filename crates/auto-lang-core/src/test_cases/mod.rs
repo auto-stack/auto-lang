@@ -1158,13 +1158,21 @@ fn dispatch_check(
         (Adapter::Probe, auto_test_case::contract::Action::Run)
             if check.options.probe_recipe.as_deref() == Some(ac_a2r_lang::A2R_LANG_RUN_RECIPE) =>
         {
+            // PLAN-1145 T-02: this lane materializes `main.at` and lets the
+            // worker write `main.rs` / `a2x_lang_run.exe` into the scratch
+            // root it is handed. Handing it the SUITE-level `run_dir` made
+            // every concurrently running A2R row share one source and one
+            // output executable — the LNK1104 / `rcgu.o: permission denied`
+            // / cross-case `value:` drift recorded in D-1136-04. The
+            // per-case `case_dir` is the isolation boundary every other
+            // adapter already runs under (PLAN-1060).
             ac_a2r_lang::run_language_check(
                 resolved,
                 check,
                 oracle,
                 &project_dir,
                 &artifact_dir,
-                run_dir,
+                &case_dir,
             )
         }
         // PLAN-866: the resident-online av recipe (append-only

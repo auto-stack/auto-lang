@@ -230,6 +230,8 @@ pub fn lower_coll_fn_channel(
         clones: Vec::new(),
         borrow_list_locals: std::collections::HashSet::new(),
         moved_locals: std::collections::HashSet::new(),
+        multi_read_locals: local_read_counts(f.body, 2),
+        multi_project_roots: multi_project_roots(f.body),
         state_temp_sources: std::collections::HashMap::new(),
         pending_project: None,
         pending_writebacks: Vec::new(),
@@ -408,6 +410,17 @@ struct CollLower<'a, 'v> {
     /// record construction (or another consumer) — later error-path and
     /// exit frees of these names are stale (the consumer owns them now).
     moved_locals: std::collections::HashSet<u32>,
+    /// PLAN-1145 T-02: locals READ more than once in this body. A by-value
+    /// (MoveOwn) argument whose source local is read again later must not
+    /// be moved out — AV keeps the caller's binding live (records/lists are
+    /// handles, not consumption sites). The call clones instead.
+    multi_read_locals: std::collections::HashSet<u32>,
+    /// PLAN-1145 T-02: variant scrutinee locals projected MORE THAN ONCE
+    /// (an `is` chain's guard arm falls through to the next arm). The
+    /// projection helper TAKES the variant by value, so a second
+    /// projection borrows an already-moved scrutinee (rustc E0382);
+    /// these roots are deep-cloned before the take instead.
+    multi_project_roots: std::collections::HashSet<u32>,
     /// PLAN-1116 (T-02): generator STATE-field unwrap temps (`__gen_v*`
     /// materializations of a `&mut __ace_iter_*` field) →
     /// (state local, field, option variant). AV aliases every field read
@@ -790,9 +803,38 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     } else {
                         self.expr(*value, &mut out)?
                     };
-                    if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
-                        out.extend(self.free_stmts(frees));
-                    }
+                    // PLAN-1145 T-02: the exit frees run BEFORE the return
+                    // value is evaluated. A value read through a borrow of a
+                    // freed buffer (`return copied[0].id` → `let e: &Rec =
+                    // borrow_elem(&copied, 0); free(copied); return e.f_id`)
+                    // is a use-after-free at the type level (E0502). Pin a
+                    // non-bare value into its deterministic temp first, then
+                    // free, then return the temp — the same order the scalar
+                    // lane already enforces (PLAN-1015 exit frees).
+                    let v = match self.facts.exit_frees.get(&(block.0, Some(si))) {
+                        Some(frees) if !frees.is_empty() => {
+                            let frees = frees.clone();
+                            let v = if matches!(v, RExpr::Local(_)) {
+                                v
+                            } else {
+                                let ty = self
+                                    .view
+                                    .resolve_use_ty(self.f.body.exprs[value.0 as usize].ty)
+                                    .unwrap_or(Ty::I32);
+                                let name = format!("e{}_rv", value.0);
+                                out.push(RStmt::Let {
+                                    name: name.clone(),
+                                    ty,
+                                    mutable: false,
+                                    init: v,
+                                });
+                                RExpr::Local(name)
+                            };
+                            out.extend(self.free_stmts(&frees));
+                            v
+                        }
+                        _ => v,
+                    };
                     out.push(RStmt::Return { value: v });
                 }
                 hir::Stmt::Assign { place, value } => {
@@ -961,13 +1003,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 }
                 hir::Stmt::Break { .. } => {
                     if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
-                        out.extend(self.free_stmts(frees));
+                        out.extend(self.free_stmts(frees).into_iter().filter(|s| {
+                            !free_targets_error_slot(s)
+                        }));
                     }
                     out.push(RStmt::Break);
                 }
                 hir::Stmt::Continue { target } => {
                     if let Some(frees) = self.facts.exit_frees.get(&(block.0, Some(si))) {
-                        out.extend(self.free_stmts(frees));
+                        out.extend(self.free_stmts(frees).into_iter().filter(|s| {
+                            !free_targets_error_slot(s)
+                        }));
                     }
                     // PLAN-1036 (F35): every `continue` IS a back edge — it
                     // pays the same 1-WU poll and cancel check the
@@ -1319,6 +1365,55 @@ impl<'a, 'v> CollLower<'a, 'v> {
         })
     }
 
+    /// PLAN-1145 T-02: deep-copy an owned value whose source binding stays
+    /// live (a second argument / later read). Returns `None` when the type
+    /// has no copy helper on this lane — the caller then keeps the plain
+    /// read (and the existing move bookkeeping applies).
+    fn copy_for_live_source(
+        &mut self,
+        id: hir::ExprId,
+        local: u32,
+        v: RExpr,
+    ) -> Option<RExpr> {
+        let ty = self.local_ty(hir::LocalId(local)).ok()?;
+        match ty {
+            Ty::Record(r) => {
+                let rec = self.view.record(r)?;
+                if !self.clones.contains(&r) {
+                    self.clones.push(r);
+                }
+                Some(self.wrap(
+                    id,
+                    RExpr::StrFn {
+                        func: format!("a2x_rt_clone_{}", rust_record_name(&rec.name)),
+                        args: vec![RExpr::Ref { inner: Box::new(v) }],
+                    },
+                ))
+            }
+            Ty::Variant(vid) => {
+                let var = self.view.variant(vid)?;
+                Some(self.wrap(
+                    id,
+                    RExpr::Call {
+                        func: format!("a2x_coll_clone_{}", rust_variant_name(&var.name)),
+                        args: vec![RExpr::Ref { inner: Box::new(v) }],
+                    },
+                ))
+            }
+            Ty::StrOwned => Some(self.wrap(
+                id,
+                RExpr::StrFn {
+                    func: "a2x_str_clone".into(),
+                    args: vec![RExpr::AsStr {
+                        val: Box::new(v),
+                        owned: true,
+                    }],
+                },
+            )),
+            _ => None,
+        }
+    }
+
     /// Whether an expression node produces an owned value that the facts
     /// model as a pending temp (mirrors `Walker::temp_kind`).
     fn temp_kind_of(&self, e: &hir::Expr) -> Option<OwnedKind> {
@@ -1443,17 +1538,47 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                 }
                 let func = crate::lower::rust_fn_name(f.source_name);
-                let params: Vec<(String, String)> = f
-                    .params
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| (format!("p{}", i), rust_ty_str(self.view, p.ty)))
-                    .collect();
+                // PLAN-1145 T-02: the literal's declared parameter is the
+                // CALLER-facing (owned) type; the forwarded argument is
+                // mode-legalized to the body fn's parameter mode. A View
+                // text/record/list parameter renders as `&'a str` / `&'a R`
+                // / `&'a mut A2xList` in the body signature, so the literal
+                // must borrow (or `.as_str()` on an owned value) instead of
+                // forwarding the bare binding — which produced
+                // `expected &str, found A2xStr` in the generated Rust.
+                let mut params: Vec<(String, String)> = Vec::new();
+                let mut args: Vec<RExpr> = env_args;
+                for (i, p) in f.params.iter().enumerate() {
+                    let name = format!("p{}", i);
+                    let ty = p.ty;
+                    let mut decl = rust_ty_str(self.view, ty);
+                    let arg = match (p.mode, ty) {
+                        (hir::ParamMode::MoveOwn, _) => RExpr::Local(name.clone()),
+                        (_, Ty::StrOwned) => RExpr::AsStr {
+                            val: Box::new(RExpr::Local(name.clone())),
+                            owned: true,
+                        },
+                        (_, Ty::Str) => RExpr::Local(name.clone()),
+                        (hir::ParamMode::View, Ty::Record(_)) => RExpr::Ref {
+                            inner: Box::new(RExpr::Local(name.clone())),
+                        },
+                        (hir::ParamMode::MutBorrow, Ty::Record(_))
+                        | (hir::ParamMode::View, Ty::List(_)) => {
+                            decl = format!("mut {}", decl);
+                            RExpr::RefMut {
+                                inner: Box::new(RExpr::Local(name.clone())),
+                            }
+                        }
+                        _ => RExpr::Local(name.clone()),
+                    };
+                    params.push((name, decl));
+                    args.push(arg);
+                }
                 Ok(RExpr::ClosureLit(Box::new(
                     crate::lower::ClosureLitData {
                         func,
                         params,
-                        env_args,
+                        args,
                     },
                 )))
             }
@@ -1518,11 +1643,38 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 let f = self.expr(callee, out)?;
                 let mut args = Vec::with_capacity(eval_args.len());
                 for a in eval_args {
-                    args.push(self.expr(a, out)?);
+                    let v = self.expr(a, out)?;
+                    // PLAN-1145 T-02: an indirect call has no declared
+                    // parameter modes; a closure's by-value record param
+                    // would MOVE the caller's item, which a later
+                    // `push(item)` still uses (filter builds the output
+                    // from the same binding). Copy when the local is read
+                    // again later.
+                    let cloned = match &self.f.body.exprs[a.0 as usize].kind {
+                        hir::ExprKind::ReadLocal { local }
+                            if self.multi_read_locals.contains(&local.0) =>
+                        {
+                            let local = local.0;
+                            self.copy_for_live_source(id, local, v.clone())
+                        }
+                        _ => None,
+                    };
+                    args.push(cloned.unwrap_or(v));
                 }
-                Ok(RExpr::IndirectCall {
+                // PLAN-1145 T-02: an indirect call is fallible and may
+                // raise the language-level failure from INSIDE the closure
+                // body (`(n) => { fail("x") }`). Inside a protected region
+                // it must ride the same intercept as every other fallible
+                // call — otherwise the caller's `catch` never runs and the
+                // trap escapes to the top (`trap:LangError`).
+                let call = RExpr::IndirectCall {
                     func: Box::new(f),
                     args,
+                };
+                Ok(if self.protected.is_some() {
+                    self.wrap(id, call)
+                } else {
+                    call
                 })
             }
             hir::ExprKind::Binary { op, lhs, rhs, .. } => {
@@ -2258,6 +2410,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     .fn_by_def(target)
                     .map(|t| t.params.iter().map(|p| p.mode).collect())
                     .unwrap_or_default();
+                let mut cloned_args: Vec<usize> = Vec::new();
                 for (i, a) in eval_args.iter().enumerate() {
                     let v = if str_view_param.get(i).copied().unwrap_or(false) {
                         self.operand_str_view(*a, out)?
@@ -2303,6 +2456,30 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             None => v,
                         };
                         args.push(cloned);
+                    } else if modes.get(i) == Some(&hir::ParamMode::MoveOwn)
+                        && matches!(
+                            self.f.body.exprs[a.0 as usize].kind,
+                            hir::ExprKind::ReadLocal { local } if self.multi_read_locals.contains(&local.0)
+                        )
+                    {
+                        // PLAN-1145 T-02: the source binding is read again
+                        // after this call (`base(p) + derived(p)`) — hand
+                        // the callee a copy and keep the caller's value
+                        // live, matching AV's handle semantics. The consumed
+                        // bookkeeping below skips this index.
+                        let local = match self.f.body.exprs[a.0 as usize].kind {
+                            hir::ExprKind::ReadLocal { local } => local,
+                            _ => unreachable!(),
+                        };
+                        match self.copy_for_live_source(id, local.0, v.clone()) {
+                            Some(cloned) => {
+                                cloned_args.push(i);
+                                args.push(cloned);
+                            }
+                            // no copy helper: keep the move and its
+                            // use-after-move bookkeeping
+                            None => args.push(RExpr::Local(self.local_name_of(local))),
+                        }
                     } else {
                         args.push(v);
                     }
@@ -2318,7 +2495,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         // by-value = MoveOwn, or a View param whose type is
                         // NOT in the borrowing set (variants pass by value).
                         let by_value = modes.get(i) == Some(&hir::ParamMode::MoveOwn);
-                        if !by_value {
+                        if !by_value || cloned_args.contains(&i) {
                             continue;
                         }
                         match &self.f.body.exprs[a.0 as usize].kind {
@@ -2803,6 +2980,24 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 if self.shared_list_params.contains(&n) {
                     return Ok(RExpr::Local(n));
                 }
+                // PLAN-1145 T-02: a `mut` param binding already renders as
+                // `&'a mut T`; `.mut` on it is a REBORROW — pass the
+                // binding bare (Rust reborrows at the argument position).
+                // `&mut l0_t` would borrow the BINDING, which is not
+                // declared `mut` (E0596), not the record behind it.
+                let already_exclusive = self
+                    .f
+                    .body
+                    .locals
+                    .get(local.0 as usize)
+                    .map(|d| {
+                        d.param_mode == hir::ParamMode::MutBorrow
+                            || self.borrow_list_locals.contains(&local.0)
+                    })
+                    .unwrap_or(false);
+                if already_exclusive {
+                    return Ok(RExpr::Local(n));
+                }
                 Ok(RExpr::RefMut {
                     inner: Box::new(RExpr::Local(n)),
                 })
@@ -2812,10 +3007,23 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // source local — lower the read FIRST, then record the
                 // kill; any later read rejects by name (the AV lane's
                 // mir.use-after-move equivalent).
+                // PLAN-1145 T-02: EXCEPT when the frontend passes a record
+                // to a by-value spec parameter (an implicit wrapper, no
+                // `.move` in source): the caller's binding stays live in
+                // AV (`base(p) + derived(p)`), so hand over a copy instead
+                // of killing a root that is read again.
                 let v = self.expr(inner, out)?;
                 if let hir::ExprKind::ReadLocal { local } =
                     &self.f.body.exprs[inner.0 as usize].kind
                 {
+                    if self.multi_read_locals.contains(&local.0) {
+                        if let Some(cloned) = self.copy_for_live_source(id, local.0, v.clone()) {
+                            return Ok(cloned);
+                        }
+                    }
+                    // no copy helper for this kind (List): the transfer is
+                    // a real Rust move — keep the named use-after-move
+                    // rejection rather than emitting a moved-from read.
                     self.moved_locals.insert(local.0);
                 }
                 Ok(v)
@@ -3150,6 +3358,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         }
                     }
                 }
+                // PLAN-1145 T-02: a scrutinee that is projected more than
+                // once (guard arm → next arm) must survive the take. Deep
+                // clone it and take out of the clone; the source stays
+                // live for the following arm's test/projection.
+                let r = if let hir::ExprKind::ReadLocal { local: root_local } =
+                    &self.f.body.exprs[root.0 as usize].kind
+                {
+                    if self.multi_project_roots.contains(&root_local.0) {
+                        let clone_call = RExpr::Call {
+                            func: format!("a2x_coll_clone_{}", vname),
+                            args: vec![RExpr::Ref { inner: Box::new(r) }],
+                        };
+                        self.wrap(id, clone_call)
+                    } else {
+                        r
+                    }
+                } else {
+                    r
+                };
                 let call = RExpr::VariantTake {
                     helper: format!("a2x_coll_take_{}_{}", vname, aname),
                     root: Box::new(r),
@@ -3212,6 +3439,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
         };
         let lowered = self.expr(child, out)?;
         if let Some(local) = moved_owned_read {
+            // PLAN-1145 T-02: an owned slot that CONSUMES its operand is
+            // the A2R form of a move. When the source binding is read
+            // again later (the frontend packs a record into a spec
+            // parameter's witness variant and the caller still uses it —
+            // `base(p) + derived(p)`), hand over a copy and keep the
+            // binding live, matching AV's handle semantics.
+            if self.multi_read_locals.contains(&local) {
+                if let Some(cloned) = self.copy_for_live_source(child, local, lowered.clone()) {
+                    return Ok(cloned);
+                }
+            }
             self.moved_locals.insert(local);
         }
         Ok(lowered)
@@ -3306,6 +3544,56 @@ impl<'a, 'v> CollLower<'a, 'v> {
             sanitize(&arm.name),
             arm.payload.is_some(),
         ))
+    }
+}
+
+/// Locals with at least `min_reads` `ReadLocal` uses in this body.
+fn local_read_counts(body: &hir::Body, min_reads: u32) -> std::collections::HashSet<u32> {
+    let mut counts: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    for e in &body.exprs {
+        if let hir::ExprKind::ReadLocal { local } = &e.kind {
+            *counts.entry(local.0).or_insert(0) += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .filter(|(_, n)| *n >= min_reads)
+        .map(|(l, _)| l)
+        .collect()
+}
+
+/// Locals used as the root of more than one `VariantProject` in this body —
+/// the `is`-chain shape where the guard arm's fall-through re-projects the
+/// same scrutinee.
+fn multi_project_roots(body: &hir::Body) -> std::collections::HashSet<u32> {
+    let mut counts: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    for e in &body.exprs {
+        if let hir::ExprKind::VariantProject { root, .. } = &e.kind {
+            if let hir::ExprKind::ReadLocal { local } = &body.exprs[root.0 as usize].kind {
+                *counts.entry(local.0).or_insert(0) += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .filter(|(_, n)| *n > 1)
+        .map(|(l, _)| l)
+        .collect()
+}
+
+/// PLAN-1145 T-02: the frame's language-error slot (`__agg_ce_*`) carries the
+/// pending `fail(msg)` text across a protected region's exit. A `break` /
+/// `continue` never leaves the function, so freeing the slot on that edge
+/// dropped the message the ENCLOSING `catch` still needs (a nested
+/// `try { } finally { }` inside a `try { } catch { }` saw an empty `e`).
+/// The slot is freed at the real return/fail exits, and an ordinary
+/// re-assignment drops the previous buffer like any other value.
+fn free_targets_error_slot(stmt: &RStmt) -> bool {
+    match stmt {
+        RStmt::Free { name, .. } | RStmt::FreeSlot { name, .. } => {
+            name.contains("___agg_ce_")
+        }
+        _ => false,
     }
 }
 
