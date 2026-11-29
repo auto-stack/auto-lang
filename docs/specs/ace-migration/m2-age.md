@@ -290,7 +290,7 @@ per-op 诊断消费）。
   在受检包面受理。静态与运行态两处共用 `conditional_entry_expr`，各臂展开成求值函数里
   逐臂 `return`，owned 类型逐臂克隆；求值函数不被当作绑定。缺 `else` 报
   `source.age.widget-prop-value`；`for` 循环内的条件值具名拒绝（同码，消息写明
-  `inside a `for` loop`）。实证：029 的 `records`/`itemCount`/`itemOffset`。
+  `inside a `for` loop`）。实证：029 的 `itemCount`/`itemOffset`（它的 `records` 是普通值）。
 - **验证分析预算分档**：`verify_analysis_budget()` 以语义标记分档——AGE 组件面
   （`ac.age.elem-view.v1`）与 AGE 包面动态线（`av.shared-collection-args/1`，仅
   `lower_checked_age_package` 挂载）走 AGE 档 256 MiB；其余保持冻结的 16 MiB 基线档
@@ -301,6 +301,6 @@ per-op 诊断消费）。
   路由修正后在 AGE 档内通过，`ownership.rs` 零改动。
 - **D-1135-12 的定因**：包面记录字面量里的非 ASCII 文本本就通过；真因在 AutoUI 宿主 prep
   （见 m2-autoui 同日条目），语言面无改动。
-- **已知限制**：widget 块内属性值位置的语法错误（如残缺的列表字面量）仍以包面的通用错误
+- **已知限制**：widget 块内处理块语句里的语法错误（如记录字面量里残缺的列表）仍以包面的通用错误
   上报（`source.syntax: expected `fn`, found `widget``，跨度 1..7），不指出出错位置
   （`plan1156_age_029_checked_page` 如实断言此现状；登记为债务候选）。
