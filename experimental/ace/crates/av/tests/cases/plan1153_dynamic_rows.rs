@@ -6,7 +6,9 @@
 //! 以 `mir.list-type: list-push value != element type` 拒掉整个包。
 //!
 //! 这里在真实 AV 执行上走完整链路：新建行推进两个列表、再从动态列表整体写回记录
-//! 列表，读回的行数和字段值必须与原程序一致。
+//! 列表，读回的行数和字段值必须与原程序一致。视图直接按字段读动态列表的行：执行面对
+//! 动态行的字段读固定走「转对象再按名取」，所以记录装进动态列表时必须先转成对象
+//! （026 的表体正是 `for i, r in .activeRows { … r.col1 … }`）。
 use ace_av::age_component::ComponentFieldValue;
 use ace_av::age_package::live_session::WidgetProgram;
 use ace_av::age_package::ExecLimits;
@@ -58,7 +60,12 @@ widget App {
             .shown = s
         }
     }
-    view { text f"n=${.total} names=${.shown}" {} }
+    view {
+        text f"n=${.total} names=${.shown}" {}
+        for i, r in .activeRows {
+            text f"row-${i}:${r.id}:${r.name}" {}
+        }
+    }
 }
 "#;
 
@@ -96,7 +103,10 @@ fn p1153_dynamic_rows_join_a_record_list_and_keep_their_fields() {
     session.dispatch("Report", &[], &limits).unwrap();
     let only_a = view(&session);
     assert!(
-        only_a.contains("n=1") && only_a.contains("names=a,"),
+        only_a.contains("n=1")
+            && only_a.contains("names=a,")
+            && only_a.contains("row-0:1:a")
+            && only_a.contains("row-1:2:b"),
         "{only_a}"
     );
 
@@ -119,7 +129,7 @@ fn p1153_dynamic_rows_join_a_record_list_and_keep_their_fields() {
     session.dispatch("Report", &[], &limits).unwrap();
     let only_x = view(&session);
     assert!(
-        only_x.contains("n=1") && only_x.contains("names=x,"),
+        only_x.contains("n=1") && only_x.contains("names=x,") && only_x.contains("row-0:1:a"),
         "{only_x}"
     );
 }
