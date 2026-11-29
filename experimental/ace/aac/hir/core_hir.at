@@ -556,6 +556,14 @@ fn lower_postfix_chain(pg List<int>, ast List<List<int>>, links List<List<int>>,
         var op = record_field_op()
         var data = value
         if (child_with_kind(pg, ast, links, part, "r-move") >= 0) {
+            if (shape == text_view_type()) {
+                // PLAN-1142 T-04: `.move` on a text view is typed as the view
+                // itself (a borrow with no runtime step), like `.view`.
+                if (value < 0) { return 0 }
+                paged_set(expressions, row, value)
+                step = next_sibling(links, step)
+                continue
+            }
             if (shape != owned_text_type() && record_at(records, shape) < 0) { return 0 }
             op = move_value_op()
         } else {
@@ -1234,8 +1242,10 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         // PLAN-1142 T-04: a text literal states the view lane on its own (a
         // cell initializer has no expected type to adopt); it is still a
         // value expression.
-        let literal_view = t == text_view_type() && kind(pg, ast, row) == "str-lit"
-        if (owner >= 0 && (core_value_type(records, t) || t == unit_type() || literal_view)) {
+        // PLAN-1142 T-04: a text view lane is a value expression too (a
+        // literal states it on its own; a `.view` step keeps it).
+        let view_lane = t == text_view_type()
+        if (owner >= 0 && (core_value_type(records, t) || t == unit_type() || view_lane)) {
             let node_kind = kind(pg, ast, row)
             // PLAN-1142 T-05: `Enum.Member` is the member's discriminant (scalar
             // enums) or a unit variant pack (single-payload enums).
@@ -3665,7 +3675,8 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
         let owner = global_definition(count, source, initializer_mode())
         var held = value
         let declaration_form = kind(pg, ast, source)
-        if (is_list(records, lane) && (declaration_form == "let-stmt" || declaration_form == "var-stmt")) {
+        // A top-level `let` is a module item of its own kind (PLAN-1142 T-04).
+        if (is_list(records, lane) && (declaration_form == "let-stmt" || declaration_form == "var-stmt" || declaration_form == "age-let-item")) {
             // A list cell is built by statements in its initializer block: a
             // synthetic local takes the list literal the statement-level
             // lowering already knows how to expand, and the block returns the
