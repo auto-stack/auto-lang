@@ -11,6 +11,7 @@
 
 pub mod acmod;
 pub mod acmod_load;
+pub mod acmod_publish;
 pub mod backend;
 pub mod cache;
 pub mod closures_frontend;

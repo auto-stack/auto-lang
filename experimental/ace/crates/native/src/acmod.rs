@@ -30,6 +30,10 @@ use std::path::Path;
 /// never share one.
 static SCRATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Held while a pair is swapped into place: one publish at a time per
+/// process.
+static PUBLISH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// ABI tag of the loadable module transport.
 pub const ACMOD_ABI: &str = "ac.mod/1";
 
@@ -324,41 +328,33 @@ pub fn build(
     }
     // Receipt first, then module: between the two renames the directory
     // holds the NEW receipt beside the OLD module, which the loader refuses
-    // by fingerprint — never an old receipt beside a new module.
-    //
-    // A failed module rename (on Windows the realistic case is a module
-    // another process still has mapped) must leave the PREVIOUS pair whole:
-    // the old receipt is moved aside first and put back, so the directory
-    // never ends up with a receipt beside a module it does not describe.
-    let infra = |what: &str, e: std::io::Error| MnError::Infra(format!("{what}: {e}"));
-    let had_previous = receipt_path.exists();
-    let backup = workdir.join(format!("{stem}.acmod.json.previous"));
-    let published = (|| -> Result<(), MnError> {
-        if had_previous {
-            std::fs::rename(&receipt_path, &backup)
-                .map_err(|e| infra("move the previous receipt aside", e))?;
-        }
-        let replaced = std::fs::rename(&staged_receipt, &receipt_path)
-            .and_then(|_| std::fs::rename(&staged_dll, &dll_path));
-        if let Err(e) = replaced {
-            let mut message = format!("publish {}: {e}", dll_path.display());
-            // Roll the receipt back to the one that describes the module
-            // that is still there.
-            let rolled_back = std::fs::remove_file(&receipt_path).is_ok()
-                && (!had_previous || std::fs::rename(&backup, &receipt_path).is_ok());
-            message.push_str(if rolled_back {
-                " (the previous pair is kept)"
-            } else {
-                " (the previous receipt could NOT be restored: rebuild before loading)"
-            });
-            return Err(MnError::Infra(message));
-        }
-        Ok(())
-    })();
+    // by fingerprint — never an old receipt beside a new module. Every
+    // failure branch restores the previous pair or names exactly what is
+    // left (`acmod_publish`).
+    let previous = workdir.join(format!("{stem}.acmod.json.previous"));
+    // One publish at a time per process: two builds of one stem into one
+    // directory would otherwise interleave their backup and rollback.
+    // Builds in other processes are not serialized.
+    let _publishing = PUBLISH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let published = crate::acmod_publish::publish_pair(
+        &crate::acmod_publish::RealFs,
+        &staged_receipt,
+        &staged_dll,
+        &receipt_path,
+        &dll_path,
+        &previous,
+    );
+    drop(_publishing);
     // link_dll reclaimed its staged objects; the scratch dir now holds
-    // only the backup and the leftovers of a failed publish.
-    let _ = std::fs::remove_dir_all(&workdir);
-    published?;
+    // only the leftovers. A failure that kept the previous receipt there
+    // needs it to stay.
+    let keep_scratch = matches!(&published, Err(failure) if !failure.keep.is_empty());
+    if !keep_scratch {
+        let _ = std::fs::remove_dir_all(&workdir);
+    }
+    published.map_err(|failure| MnError::Infra(failure.message))?;
 
     Ok(AcmodProduct {
         module_path: dll_path,

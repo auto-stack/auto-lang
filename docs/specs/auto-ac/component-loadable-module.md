@@ -38,13 +38,18 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
 5. `split_units` → 每单元 `emit_program_unit_coff`；另加一个**独立数据对象**
    （`emit_program_data_coff`，`Linkage::Export` 的 cell 定义）供单元导入、供导出表交出地址。
 6. `link_dll`：`/DLL /NOENTRY /NOIMPLIB`，逐个 `/EXPORT:<symbol>`；每次调用私有暂存目录
-   `.link-<pid>-<进程内序号>`、暂存对象名带 pid。崩溃进程遗留的暂存目录不在此回收。文本能力模块链入已落地的 `ac.runtime.text.v1` 运行时库
+   `.link-<pid>-<进程内序号>`、暂存对象名带 pid。崩溃进程遗留的暂存目录不在此回收。
+   **同一进程内一次只发布一对**（进程级锁）；不同进程对同一 stem 的并发构建**不串行化**，
+   其备份与回滚可能交错——结果只可能是缺回执或指纹不符，装载器都拒，但不会得到错误放行。文本能力模块链入已落地的 `ac.runtime.text.v1` 运行时库
    （调用方给的支持库原样链入；未给而模块需要时自动定位）。
 7. **发布前自校验**：模块先链到暂存目录，回执按暂存模块字节生成，随后按装载器的同一套规则
    （`parse_receipt` + `verify`）核对；不通过的产物**不发布**。通过后先改名回执、再改名模块——
    两次改名之间目录里是"新回执 + 旧模块"，装载器按指纹拒，绝不会出现"旧回执 + 新模块"。
-   模块改名失败时（Windows 上目标模块仍被别的进程映射是现实情形）撤回新回执、放回旧回执，
-   **上一对产物保持完整**，命令以 `publish` 错误退出并注明。
+   任一步失败都先尝试回到原状（`acmod_publish::publish_pair`）：模块改名失败时（Windows 上目标
+   模块仍被别的进程映射是现实情形）撤回新回执、放回旧回执，**上一对产物保持完整**，命令以
+   `publish` 错误退出并注明。若回到原状本身失败（新回执撤不掉，或旧回执放不回），错误信息
+   **指明残留物与旧回执的位置**，构建保留该旧回执（不删暂存目录）；此时目录可能不可用，
+   装载器按指纹拒。
 
 调用约定 `WindowsFastcall`（x64 Windows ABI）。入口的机器帧由回执 `params`/`result` 给出
 （`cranelift_sig_of` 的私 ABI 载体：`i32`/`i64` 字；`Str` 为 `(ptr, len)` 一对，record 为一个
@@ -86,7 +91,7 @@ arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161
 |---|---|
 | 模块字节 SHA-256 == `module.sha256` | `acmod.module.mismatch` |
 | PE 导出表 == 入口符号 ∪ cell 符号（缺、多都拒，报具名符号） | `acmod.module.mismatch` |
-| 地址表任一槽位的地址落回导出目录内（转发器，不论是否有名字指向它）；导出目录大小为 0 | `acmod.module.mismatch` |
+| 地址表任一槽位的地址落回导出目录内（转发器，不论是否有名字指向它）；导出目录大小为 0 或装不下自身的头与表（会缩小转发器判定窗口） | `acmod.module.mismatch` |
 | 导入 DLL 与延迟加载 DLL ⊆ `{KERNEL32.dll, BCRYPT.dll}`；VA 型延迟加载表不支持 | `acmod.module.import` / `acmod.module.mismatch` |
 | 装载后每个回执符号可 `GetProcAddress` | `acmod.module.mismatch`（已装载的库随句柄释放） |
 
@@ -143,6 +148,9 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | `acmod_forwarded_export_is_refused_with_a_matching_fingerprint` | 指纹吻合的转发器导出仍被拒 |
 | `acmod_build_rejections_name_their_subject_and_leave_no_product` | 指名字段拒绝与输入上限，均无产物 |
 | `acmod_rebuild_over_a_mapped_module_keeps_one_consistent_pair` | 在模块被映射时重建：成功则新产物对自洽；失败则上一对原样保留且仍可装载、无残留 |
+| `acmod_publish_real_file_system_happy_path` | 真实文件系统上有／无旧对两种情形都整对落地、目录无残留（`tests/acmod_publish.rs`） |
+| `acmod_publish_single_failures_leave_one_whole_pair` | 内存文件系统上每个单点失败（旧回执移不开／新回执就位失败／模块替换失败，各有无旧对两情形）：回到旧对或空目录，不留文件 |
+| `acmod_publish_failed_recovery_names_what_is_left_and_keeps_the_previous_receipt` | 新回执撤不掉、旧回执放不回：错误指明残留与旧回执位置并保留它 |
 | `acmod_global_cells_stay_outside_the_numeric_lane` | Numeric 车道保持原拒绝，同单元 `Program` 车道放行 |
 | `ac_native_build_module_publishes_a_loadable_module` | CLI 只发两件产物且可装载；非组件源与 `--node-alias reject` 退出非零；默认接受 legacy `widget` 头 |
 

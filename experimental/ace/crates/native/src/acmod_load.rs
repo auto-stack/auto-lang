@@ -541,10 +541,15 @@ impl<'a> PeImage<'a> {
         // The name→ordinal table holds 16-bit UNBIASED ordinals: indexes
         // into the address table, not the image's ordinal base.
         let ordinals = self.table(self.u32(dir + 36)? as usize, names, 2, "export ordinal")?;
-        if export_size == 0 {
-            return Err(mismatch(
-                "export directory has size 0, so a forwarder cannot be ruled out",
-            ));
+        // The directory's size bounds the forwarder window (the Windows
+        // loader uses the declared size), so a size that cannot even hold
+        // the directory's own header and tables is refused: it would shrink
+        // that window below what the tables describe.
+        let minimum = 40 + 4 * functions + 6 * names;
+        if (export_size as usize) < minimum {
+            return Err(mismatch(format!(
+                "export directory size {export_size} cannot hold its own tables ({minimum} bytes), so a forwarder cannot be ruled out"
+            )));
         }
         // EVERY address-table slot is inspected, not only the ones a name
         // points at: a slot that points back into the export directory is a
