@@ -10,7 +10,7 @@
     "PASS": 29,
     "FAIL": 5,
     "NOT_APPLICABLE": 3,
-    "executed_atomic_items": 1830
+    "executed_atomic_items": 3025
   },
   "preparation": {
     "command": "cargo t all --prepare-only (single attempt, --out batch-regression-1100/prep)",
