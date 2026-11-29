@@ -607,10 +607,18 @@ mod tests {
                 .as_deref(),
             Some("ace-m2/pyops.py")
         );
-        for bad in ["\"../pyops.py\"", "\"/abs/pyops.py\"", "\"C:/pyops.py\"", "\"a\\\\b.py\""] {
+        for bad in [
+            "\"../pyops.py\"",
+            "\"/abs/pyops.py\"",
+            "\"C:/pyops.py\"",
+            "\"a\\\\b.py\"",
+        ] {
             let v = crate::atom::parse_contract(&src(bad)).unwrap();
             let error = decode_case(&v, &Limits::defaults()).unwrap_err();
-            assert!(format!("{error:?}").contains("import_module"), "{bad}: {error:?}");
+            assert!(
+                format!("{error:?}").contains("import_module"),
+                "{bad}: {error:?}"
+            );
         }
     }
 
@@ -679,10 +687,7 @@ mod tests {
         let root = dir.parent().unwrap();
         let doc = CaseDocument::parse(b"# src ^s\n```auto\nfn main() {}\n```\n").unwrap();
         let limits = Limits::defaults();
-        let spec = with_import_module(
-            spec_with_files(&[&fixture_rel(&dir)]),
-            &fixture_rel(&dir),
-        );
+        let spec = with_import_module(spec_with_files(&[&fixture_rel(&dir)]), &fixture_rel(&dir));
         let error = resolve_case(spec, &doc, root, &limits).unwrap_err();
         assert!(error.message.contains("collides"), "{error:?}");
         std::fs::remove_dir_all(&dir).ok();

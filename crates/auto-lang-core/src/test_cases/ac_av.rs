@@ -3213,7 +3213,7 @@ fn run_check_with_transport(
     // admission all inside (F798-R3-07: the formal turnaround gate
     // measures THIS, never a subtraction of parent call time).
     let request_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let receipt = serde_json::json!({
+    let mut receipt = serde_json::json!({
         "recipe": recipe,
         "protocol": AV_WORKER_PROTOCOL,
         "nonce": nonce,
@@ -3242,6 +3242,15 @@ fn run_check_with_transport(
         "request_wall_ms": request_wall_ms,
         "toolchain": probe_toolchain_axes(&exe_sha, family, receipt_core_override),
     });
+    // PLAN-1148: a declared import fixture is a run input — the receipt names
+    // it and the bytes the run was given, so the file is traceable from the
+    // receipt itself, not only through the report's source identity.
+    if let Some(module) = &case.import_module {
+        receipt["import_module"] = serde_json::json!({
+            "path": module.virtual_path,
+            "sha256": module.sha256,
+        });
+    }
     std::fs::write(
         artifact_dir.join("probe-receipt.json"),
         serde_json::to_string_pretty(&receipt).unwrap_or_default(),

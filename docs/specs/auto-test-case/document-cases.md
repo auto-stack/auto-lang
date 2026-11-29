@@ -57,15 +57,19 @@
     file path`）。夹具字节**不**写进工程，只物化到本次运行的产物目录。
   - **输入身份**：夹具的 `(虚拟路径, sha256)` 追加进 `source_sha256`（仅声明时追加，未声明用例
     的身份逐字节不变）；作者源自身的 `files[..].sha256` 保持独立。夹具内容或映射一变，相关运行
-    收据即失效（STALE）。inventory 的 `input_paths` 列出夹具路径（内容可追溯）。
+    收据即失效（STALE）。可追溯性：inventory 的 `input_paths` 列出夹具路径，AV 运行的
+    `probe-receipt.json` 带 `import_module { path, sha256 }`，运行报告的 `identity.source` 含其哈希。
   - **作用域**：夹具只属于声明它的那个用例。运行器把**准入时读到的字节**写入本次运行产物目录的
     `import-fixture/<模块文件名>`（与 `file:` 载荷一样传字节而非路径，运行导入的就是被哈希的那份），
     把该目录随 `ac-av/language-source-run-v1` 请求的 `import_module { path, dir }` 交给本次 worker；
     worker 在**该次运行自己的 provider 会话**上把它插到解释器模块搜索路径的最前（运行前插入、运行后
     弹出，成败皆弹出；准备或释放失败都是具名错误，用例不运行或结果不被采信）。provider 闭包随每次
     链加载与释放，所以跨请求、跨链的预置无效，这正是作用域的保证。未声明的相邻检查得不到导入
-    能力，搜索路径上已有的同名模块不能替代声明文件。声明了夹具而探针未绑定外部 provider 是具名
-    错误。
+    能力，搜索路径上已有的同名模块不能替代声明文件。
+  - **适用面**：只有 AV 语言源探针（`ac-av/language-source-run-v1` + `foreign`）消费该声明；在 AV
+    运行器里，声明了夹具而探针未绑定外部 provider 是具名错误。其它适配器（avm/a2r/a2py/gen1）**不
+    消费**该声明——它们既不安装夹具也不报错，但夹具仍在 `resolve_case` 被读取、哈希并进入该用例
+    的源码身份。因此带其它适配器检查的用例不要依赖 `import-module` 提供导入能力。
 - 元数据：文件层 `tags`/`links`；用例层 `id`/`tags`/`links`/`module-name`/`entry-mode`
   （两级按序合并去重；`module-name` 只传 a2r；`entry-mode` 取 program/script，默认
   program 且不跨 case 继承）。默认 case id =

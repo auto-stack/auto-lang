@@ -142,7 +142,10 @@ fn p1137_corpus_lists_every_case_in_file_order() {
     );
     for name in EVERY_CASE {
         let (source, probe) = corpus_case(name);
-        assert!(!probe.contains("#ignore\n"), "{name}: the corpus runner must run it");
+        assert!(
+            !probe.contains("#ignore\n"),
+            "{name}: the corpus runner must run it"
+        );
         let dispatch = source.contains("use.py pyops_1137:");
         assert_eq!(
             dispatch,
@@ -158,7 +161,11 @@ fn p1137_corpus_lists_every_case_in_file_order() {
             auto.contains(declared),
             dispatch,
             "{name}: {} the shared import fixture",
-            if dispatch { "declares" } else { "does not declare" }
+            if dispatch {
+                "declares"
+            } else {
+                "does not declare"
+            }
         );
     }
 }

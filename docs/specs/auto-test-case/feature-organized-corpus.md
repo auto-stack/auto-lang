@@ -310,7 +310,7 @@ lane 逐值对照、事件行逐字对照；`torch_ref.py` 直接调用 CPU PyTo
 Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 
 来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)；
-分派组的直接执行方式与夹具声明见 [PLAN-1148](../../plans/1148-av-corpus-python-fixtures.md)。
+分派组的直接执行方式与夹具声明见 [PLAN-1148](../../plans/archive/1148-av-corpus-python-fixtures.md)。
 
 **PLAN-1148 实测（2026-11-29，Windows x64，提交 `12c94074f`）**：`case-av-language-parity` 在该
 提交上三次运行，17 条分派检查逐条真实 PASS（0.68–1.04 s/条，逐条对原 `### Probe av` oracle 判定），
