@@ -386,7 +386,9 @@ state_save("double", double)"#,
     assert_eq!(stage, "bind");
     assert_eq!(code, "source.shell-host-argument");
     assert!(
-        message.contains("shell host builtin `state_save` takes a value, not a function"),
+        message.contains(
+            "cannot carry a value of type `function` (`function`): a function is carried as source"
+        ),
         "{message}"
     );
     assert!(stdout_of(&report).is_empty(), "nothing ran");
@@ -436,26 +438,31 @@ fn a_missing_key_is_the_hosts_refusal() {
 /// never sees it.
 #[test]
 fn a_container_holding_a_function_is_a_source_diagnostic() {
-    let mut host = CarryHost::new();
-    let report = run_shell_script(
-        &request(
-            r#"fn double(x int) int {
-    return x * 2
-}
-var fs = [double, double]
-state_save("fs", fs)"#,
-            None,
-        ),
-        &mut host,
-    );
-    let (stage, code, message) = message_of(&report);
-    assert_eq!(stage, "bind");
-    assert_eq!(code, "source.shell-host-argument");
-    assert!(
-        message.contains("shell host builtin `state_save` takes a value, not a function"),
-        "{message}"
-    );
-    assert!(host.calls().is_empty());
+    for (tail, argument) in [
+        ("var v = [double, double]", "list"),
+        ("var v = (double, 1)", "tuple"),
+        ("var v = Some(double)", "variant"),
+    ] {
+        let mut host = CarryHost::new();
+        let report = run_shell_script(
+            &request(
+                &format!(
+                    "fn double(x int) int {{\n    return x * 2\n}}\n{tail}\nstate_save(\"v\", v)"
+                ),
+                None,
+            ),
+            &mut host,
+        );
+        let (stage, code, message) = message_of(&report);
+        assert_eq!(stage, "bind", "{argument}");
+        assert_eq!(code, "source.shell-host-argument", "{argument}");
+        assert!(
+            message.contains("cannot carry a value of type")
+                && message.contains("(`function`): a function is carried as source"),
+            "{argument}: {message}"
+        );
+        assert!(host.calls().is_empty(), "{argument}");
+    }
 }
 
 /// A stored number past the range of `float` is refused by name through
@@ -482,4 +489,93 @@ fn a_number_past_the_float_range_is_refused_by_name() {
         )
     );
     assert!(stdout_of(&report).is_empty());
+}
+
+/// An integer other than `int` is a source diagnostic too, with the
+/// argument's span: it never reaches the verifier (whose refusal has none).
+#[test]
+fn an_integer_other_than_int_is_a_source_diagnostic() {
+    for (source, leaf) in [
+        ("state_save(\"x\", 1u8)", "u8"),
+        ("state_save(\"x\", [1u8])", "u8"),
+        ("state_save(\"x\", 7i64)", "i64"),
+    ] {
+        let mut host = CarryHost::new();
+        let report = run_shell_script(&request(source, None), &mut host);
+        let (stage, code, message) = message_of(&report);
+        assert_eq!(stage, "bind", "{source}");
+        assert_eq!(code, "source.shell-host-argument", "{source}");
+        assert!(
+            message.contains("cannot carry a value of type")
+                && message.contains(&format!("(`{leaf}`): only `int` has a typed read")),
+            "{source}: {message}"
+        );
+        assert!(host.calls().is_empty(), "{source}");
+    }
+}
+
+/// A value read back from the host can grow when it is saved again: the
+/// json primitive writes numbers positionally (`1e-300` is 302 bytes), so
+/// a modest stored table crosses the save-side text budget under the
+/// default fuel budget — a resource denial, host untouched.
+#[test]
+fn a_resaved_host_value_can_exceed_the_save_budget_under_the_default_budget() {
+    let small = format!("[{}]", vec!["1e-300"; 3_460].join(","));
+    let at_edge = format!("[{}]", vec!["1e-300"; 3_461].join(","));
+    for (stored, over) in [(small, false), (at_edge, true)] {
+        let mut host = CarryHost::new();
+        host.table.borrow_mut().insert("k".to_string(), stored);
+        let report = run_shell_script(
+            &request("state_save(\"k2\", state_load(\"k\"))", None),
+            &mut host,
+        );
+        if over {
+            assert!(
+                matches!(
+                    &report.outcome,
+                    AceOutcome::ResourceDenied { kind, .. } if kind == "DynTypeNodes"
+                ),
+                "{:?}",
+                report.outcome
+            );
+            assert_eq!(
+                *host.calls.borrow(),
+                vec!["load k".to_string()],
+                "no save reached the host"
+            );
+        } else {
+            assert!(
+                matches!(report.outcome, AceOutcome::Success { .. }),
+                "{:?}",
+                report.outcome
+            );
+            let saves = host.saves.borrow();
+            assert!(matches!(&saves[0].1, StateValue::Records(json) if json.len() > 1_000_000));
+        }
+    }
+}
+
+/// A number that is not finite has no JSON spelling: bare or in a
+/// container it is refused by name and the host is not reached.
+#[test]
+fn a_number_that_is_not_finite_is_refused_at_the_save() {
+    for source in [
+        "state_save(\"n\", 5.0 % 0.0)",
+        "state_save(\"n\", [5.0 % 0.0])",
+    ] {
+        let mut host = CarryHost::new();
+        let report = run_shell_script(&request(source, None), &mut host);
+        assert_eq!(
+            message_of(&report),
+            (
+                "run".to_string(),
+                "av.error".to_string(),
+                "auto.shell.save.v1: value cannot be serialized: a number that is not finite has \
+                 no JSON spelling"
+                    .to_string()
+            ),
+            "{source}"
+        );
+        assert!(host.calls().is_empty(), "{source}");
+    }
 }

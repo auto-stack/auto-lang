@@ -582,17 +582,26 @@ pub fn dispatch(symbol: &str, args: &[Value]) -> Result<ShellOutcome, HostError>
 /// else crosses as the json primitive's serialization of it. The decision is
 /// the value's runtime shape — a packed value keeps it inside the share, so
 /// a scalar read out of a dynamic value is a scalar here too. Text crosses
-/// under the text budget on both paths.
+/// under the text budget on both paths. A number that is not finite has no
+/// JSON spelling (`NaN`, `inf`): bare or inside a container it is refused
+/// by name, and the host is not reached — it would otherwise come back as
+/// text the reads refuse.
 fn state_value(val: &Value, op: &str) -> Result<StateValue, HostError> {
     let inner = match val {
         Value::Dyn(dyn_value) => dyn_value.as_value(),
         other => other,
     };
+    let not_finite = || {
+        HostError::Io(format!(
+            "{op}: value cannot be serialized: a number that is not finite has no JSON spelling"
+        ))
+    };
     Ok(match inner {
         Value::I32(n) => StateValue::Int(*n),
         Value::Bool(b) => StateValue::Bool(*b),
-        Value::F32(f) => StateValue::Float(*f as f64),
-        Value::F64(f) => StateValue::Float(*f),
+        Value::F32(f) if f.is_finite() => StateValue::Float(*f as f64),
+        Value::F64(f) if f.is_finite() => StateValue::Float(*f),
+        Value::F32(_) | Value::F64(_) => return Err(not_finite()),
         Value::Str(_) | Value::StrView(_) => {
             let text = text_str(inner, op)?;
             if text.len() > MAX_TEXT_BYTES {
@@ -600,8 +609,44 @@ fn state_value(val: &Value, op: &str) -> Result<StateValue, HostError> {
             }
             StateValue::Text(text.into_owned())
         }
-        _ => StateValue::Records(stringify(val, op)?),
+        _ => {
+            let json = stringify(val, op)?;
+            if holds_not_finite_number(&json) {
+                return Err(not_finite());
+            }
+            StateValue::Records(json)
+        }
     })
+}
+
+/// Whether a JSON text holds a number token that is not JSON — `NaN`,
+/// `inf` or `-inf` outside every string literal — which is how the json
+/// primitive's serializer spells a float that is not finite.
+fn holds_not_finite_number(json: &str) -> bool {
+    let bytes = json.as_bytes();
+    let mut in_string = false;
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        if in_string {
+            if byte == b'\\' {
+                index += 2;
+                continue;
+            }
+            if byte == b'"' {
+                in_string = false;
+            }
+        } else if byte == b'"' {
+            in_string = true;
+        } else {
+            let rest = &bytes[index..];
+            let negative_infinity = byte == b'-' && rest[1..].starts_with(b"inf");
+            if rest.starts_with(b"NaN") || rest.starts_with(b"inf") || negative_infinity {
+                return true;
+            }
+        }
+        index += 1;
+    }
+    false
 }
 
 /// The json primitive's serialization, under the text budget.

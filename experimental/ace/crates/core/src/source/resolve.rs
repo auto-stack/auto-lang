@@ -10660,35 +10660,99 @@ impl<'a, 's> FnResolver<'a, 's> {
         Self::coerce_dynamic(value, expected)
     }
 
-    /// PLAN-1157: whether a value of type `vt` is, or holds at any depth, a
-    /// function — the type the dynamic cast never packs (a list of
-    /// functions, a tuple or a variant with a function payload). Record
-    /// fields never get here: a function field is refused where it is
-    /// declared. A dynamic element type cannot be seen through; an object
-    /// literal holding a function fails its own coercion instead.
-    fn vt_holds_function(&self, vt: VT) -> bool {
+    /// PLAN-1157: the first leaf type in `vt`, at any depth, that
+    /// `state_save` does not carry — a function (the dynamic cast never
+    /// packs it), an integer other than `int` (the narrow ones are refused
+    /// by the verifier with no source span; the 64-bit ones have no typed
+    /// read), a task handle. The carryable leaves are `int`, `bool`,
+    /// `float`, `double`, `char`, both text values, `nil` and `Dyn`; every
+    /// container is judged by what it holds. A dynamic element type cannot
+    /// be seen through: an object literal holding a function fails its own
+    /// coercion instead.
+    fn uncarried_leaf(&self, vt: VT) -> Option<VT> {
+        self.uncarried_leaf_in(vt, &mut Vec::new())
+    }
+
+    fn uncarried_leaf_in(&self, vt: VT, seen: &mut Vec<(u8, usize)>) -> Option<VT> {
+        let carried = |leaf: &VT| {
+            matches!(
+                leaf,
+                VT::I32
+                    | VT::Bool
+                    | VT::Str
+                    | VT::StrOwned
+                    | VT::Char
+                    | VT::F32
+                    | VT::F64
+                    | VT::Nil
+                    | VT::Dyn
+            )
+        };
+        // Recursive types (a record with a list of itself) end at a type
+        // already being judged.
+        let enter = |seen: &mut Vec<(u8, usize)>, kind: u8, index: usize| {
+            if seen.contains(&(kind, index)) {
+                false
+            } else {
+                seen.push((kind, index));
+                true
+            }
+        };
         match vt {
-            VT::Function(_) => true,
-            VT::List(index) => self
-                .coll
-                .lists
-                .get(index)
-                .is_some_and(|element| self.vt_holds_function(*element)),
-            VT::Tuple(index) => self.coll.tuples.get(index).is_some_and(|elements| {
-                elements.iter().any(|element| self.vt_holds_function(*element))
-            }),
-            VT::Object(index) => self
-                .coll
-                .objects
-                .get(index)
-                .is_some_and(|element| self.vt_holds_function(*element)),
-            VT::Variant(index) => self.coll.variants.get(index).is_some_and(|variant| {
-                variant
-                    .arms
-                    .iter()
-                    .any(|(_, payload)| payload.is_some_and(|payload| self.vt_holds_function(payload)))
-            }),
-            _ => false,
+            VT::List(index) => {
+                let fresh = enter(seen, 0, index);
+                self.coll
+                    .lists
+                    .get(index)
+                    .filter(|_| fresh)
+                    .and_then(|element| self.uncarried_leaf_in(*element, seen))
+            }
+            VT::Tuple(index) => {
+                let fresh = enter(seen, 1, index);
+                self.coll
+                    .tuples
+                    .get(index)
+                    .filter(|_| fresh)
+                    .and_then(|elements| {
+                        elements
+                            .iter()
+                            .find_map(|element| self.uncarried_leaf_in(*element, seen))
+                    })
+            }
+            VT::Object(index) => {
+                let fresh = enter(seen, 2, index);
+                self.coll
+                    .objects
+                    .get(index)
+                    .filter(|_| fresh)
+                    .and_then(|element| self.uncarried_leaf_in(*element, seen))
+            }
+            VT::Variant(index) => {
+                let fresh = enter(seen, 3, index);
+                self.coll
+                    .variants
+                    .get(index)
+                    .filter(|_| fresh)
+                    .and_then(|variant| {
+                        variant.arms.iter().find_map(|(_, payload)| {
+                            payload.and_then(|payload| self.uncarried_leaf_in(payload, seen))
+                        })
+                    })
+            }
+            VT::Rec(index) => {
+                let fresh = enter(seen, 4, index);
+                self.records
+                    .get(index)
+                    .filter(|_| fresh)
+                    .and_then(|record| {
+                        record
+                            .fields
+                            .iter()
+                            .find_map(|field| self.uncarried_leaf_in(field.vt, seen))
+                    })
+            }
+            other if carried(&other) => None,
+            other => Some(other),
         }
     }
 
@@ -24804,23 +24868,29 @@ impl<'a, 's> FnResolver<'a, 's> {
                     // PLAN-1157: an argument whose declared parameter is
                     // dynamic is packed at the call site, whatever its own
                     // type is (the json primitive's rule); text keys and the
-                    // other parameters keep their types. A function is the
-                    // one value type the cast does not pack — at any depth
-                    // of the argument's type — so refuse it here, by name
-                    // and with the argument's span, before the verifier.
-                    if let Some(arg) = args
+                    // other parameters keep their types. A leaf the builtin
+                    // does not carry — a function, or an integer other than
+                    // `int`, at any depth of the argument's type — is
+                    // refused here, by name and with the argument's span,
+                    // before the verifier (whose refusal has no span).
+                    if let Some((arg, leaf)) = args
                         .iter()
                         .zip(op.params)
                         .find(|(_, &param)| param == VT::Dyn)
-                        .map(|(arg, _)| arg)
-                        .filter(|arg| self.vt_holds_function(arg.vt))
+                        .and_then(|(arg, _)| self.uncarried_leaf(arg.vt).map(|leaf| (arg, leaf)))
                     {
+                        let why = if matches!(leaf, VT::Function(_)) {
+                            "a function is carried as source".to_string()
+                        } else {
+                            format!("only `int` has a typed read, not `{}`", leaf.as_str())
+                        };
                         self.bind_err(
                             "source.shell-host-argument",
                             format!(
-                                "shell host builtin `{}` takes a value, not a function (`{}`); a function is carried as source",
+                                "shell host builtin `{}` cannot carry a value of type `{}` (`{}`): {why}",
                                 callee.name,
-                                arg.vt.as_str()
+                                arg.vt.as_str(),
+                                leaf.as_str()
                             ),
                             arg.span,
                         );

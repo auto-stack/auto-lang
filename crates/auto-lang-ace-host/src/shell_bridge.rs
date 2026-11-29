@@ -63,8 +63,9 @@ pub enum StateValue {
     Int(i32),
     Bool(bool),
     Float(f64),
-    /// The JSON serialization of a dynamic value, a list, an object or a
-    /// record.
+    /// The JSON serialization of a dynamic value, a list, an object, a
+    /// record or a tuple — valid JSON (a number that is not finite never
+    /// gets this far).
     Records(String),
 }
 
@@ -138,18 +139,23 @@ pub trait ShellHost {
     fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
     /// `state_save`: keep `value` under `key` in the host's carry table, so
     /// that a later run can read it back with the `state_load*` builtins.
-    /// Scalars arrive typed; a dynamic value, a list, an object or a record
-    /// arrives as JSON text. The default refuses by name — a host that
-    /// carries no state does not have to change.
+    /// Scalars arrive typed; a dynamic value, a list, an object, a record or
+    /// a tuple arrives as JSON text (never longer than 1 MiB). A number
+    /// that is not finite, a `char` and a variant are refused before the
+    /// host is reached; a function or an integer other than `int` never
+    /// gets that far (a source diagnostic at the call). The default refuses
+    /// by name — a host that carries no state does not have to change.
     fn save(&mut self, key: &str, value: StateValue) -> Result<(), ShellHostError> {
         let _ = (key, value);
         Err(ShellHostError::Failed(NO_STATE_CARRY.into()))
     }
     /// `state_load*`: the JSON text stored under `key` by [`Self::save`] —
     /// the `Records` text as it arrived, a scalar as its JSON spelling
-    /// (`5`, `"text"`, `true`, `1.5`). `state_load` wants any JSON value;
-    /// the typed reads refuse another shape by name. The default refuses by
-    /// name, like [`Self::save`].
+    /// (`5`, `"text"`, `true`, `1.5`). Write non-ASCII text as UTF-8, not
+    /// as `\u` escapes: a surrogate pair reads back as replacement
+    /// characters. `state_load` wants any JSON value; the typed reads refuse
+    /// another shape by name. The default refuses by name, like
+    /// [`Self::save`].
     fn load(&mut self, key: &str) -> Result<String, ShellHostError> {
         let _ = key;
         Err(ShellHostError::Failed(NO_STATE_CARRY.into()))

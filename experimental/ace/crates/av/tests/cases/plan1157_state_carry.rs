@@ -716,7 +716,7 @@ state_save("add", add)"#,
             diags
                 .iter()
                 .any(|d| d.contains("source.shell-host-argument")
-                    && d.contains("shell host builtin `state_save` takes a value, not a function")),
+                    && d.contains("cannot carry a value of type `function` (`function`): a function is carried as source")),
             "{source}: {diags:?}"
         );
     }
@@ -895,24 +895,36 @@ fn a_variant_is_refused_by_name_at_the_save() {
 
 /// A function anywhere inside the argument's type is refused where the
 /// call resolves — by name, with the argument's span — not by the
-/// verifier's closure check, which carries no source span.
+/// verifier's closure check, which carries no source span. A list, a
+/// tuple and a variant payload are all seen through.
 #[test]
 fn a_container_holding_a_function_is_refused_by_name_at_the_call() {
-    let diags = compile(
-        r#"fn double(x int) int {
+    for (label, tail) in [
+        ("a list of functions", "var v = [double, double]"),
+        ("a tuple holding a function", "var v = (double, 1)"),
+        ("a variant holding a function", "var v = Some(double)"),
+        ("a list of lists of functions", "var v = [[double]]"),
+    ] {
+        let diags = compile(
+            &format!(
+                r#"fn double(x int) int {{
     return x * 2
-}
-var fs = [double, double]
-state_save("fs", fs)"#,
-        true,
-    )
-    .expect_err("a list of functions");
-    assert!(
-        diags.iter().any(|d| {
-            d.contains("source.shell-host-argument") && d.contains("takes a value, not a function")
-        }),
-        "{diags:?}"
-    );
+}}
+{tail}
+state_save("v", v)"#
+            ),
+            true,
+        )
+        .expect_err(label);
+        assert!(
+            diags.iter().any(|d| {
+                d.contains("source.shell-host-argument")
+                    && d.contains("cannot carry a value of type")
+                    && d.contains("(`function`): a function is carried as source")
+            }),
+            "{label}: {diags:?}"
+        );
+    }
 }
 
 /// A stored number past the range of `float` is refused by name, never
@@ -1084,4 +1096,117 @@ print("c")"#,
     assert!(matches!(outcome, ExecOutcome::Cancelled), "{outcome:?}");
     assert_eq!(stdout, "a\n");
     assert_eq!(*calls.lock().unwrap(), vec!["save".to_string()]);
+}
+
+/// Integers other than `int` are refused the same way: the narrow ones
+/// would otherwise fall to the verifier with no source span, and the
+/// 64-bit ones have no typed read (a saved `i64` used to reach the host
+/// as the text `7`, and `state_load_int` refused the wide ones). Bare, in
+/// a list and in a record field alike.
+#[test]
+fn integers_other_than_int_are_refused_by_name_at_the_call() {
+    for (label, tail, leaf) in [
+        ("u8", "var v = 1u8", "u8"),
+        ("i8", "var v = 1i8", "i8"),
+        ("u32", "var v = 1u32", "u32"),
+        ("u64", "var v = 1u64", "u64"),
+        ("i64", "var v = 7i64", "i64"),
+        ("a list of u8", "var v = [1u8]", "u8"),
+        (
+            "a record with a u8 field",
+            "type B { n u8 }\nvar v = B { n: 1 }",
+            "u8",
+        ),
+    ] {
+        let diags = compile(&format!("{tail}\nstate_save(\"v\", v)"), true).expect_err(label);
+        assert!(
+            diags.iter().any(|d| {
+                d.contains("source.shell-host-argument")
+                    && d.contains("cannot carry a value of type")
+                    && d.contains(&format!("(`{leaf}`): only `int` has a typed read"))
+            }),
+            "{label}: {diags:?}"
+        );
+    }
+    // A narrowing that lands on `int` is carried.
+    let saves = saved(&[r#"var v = 5
+state_save("v", v)"#]);
+    assert_eq!(saves[0], ("v".to_string(), StateValue::Int(5)));
+}
+
+/// A number that is not finite has no JSON spelling. Bare or inside a
+/// container it is refused by name and the host is not reached — it would
+/// otherwise come back as text (`[NaN]`) that the reads refuse.
+#[test]
+fn a_number_that_is_not_finite_is_refused_at_the_save() {
+    let refused = "auto.shell.save.v1: value cannot be serialized: a number that is not finite has no JSON spelling";
+    for (label, source) in [
+        ("NaN bare", r#"state_save("n", 5.0 % 0.0)"#),
+        ("NaN in a list", r#"state_save("n", [5.0 % 0.0])"#),
+        (
+            "infinity in a list",
+            r#"var big = 1.0
+for i in 0..200 {
+    big = big * 10000000.0
+}
+state_save("n", [big, 1.5])"#,
+        ),
+        (
+            "NaN in a record",
+            r#"type P { x float; y float }
+var p = P { x: 1.5, y: 5.0 % 0.0 }
+state_save("n", p)"#,
+        ),
+        ("the text NaN is not a number", "\"not this one\""),
+    ] {
+        let host = CarryHost::new();
+        let observed = run(source, &host, false);
+        if label.starts_with("the text") {
+            continue;
+        }
+        assert_eq!(error_message(&observed), refused, "{label}");
+        assert!(host.saves.lock().unwrap().is_empty(), "{label}");
+    }
+    // A text that merely contains the spelling is carried as text.
+    let saves = saved(&[r#"state_save("s", "[NaN]")"#]);
+    assert_eq!(
+        saves[0],
+        ("s".to_string(), StateValue::Text("[NaN]".to_string()))
+    );
+    // A list whose text element contains it is still JSON.
+    let saves = saved(&[r#"var xs = ["aNaNb", "infinite"]
+state_save("xs", xs)"#]);
+    assert_eq!(
+        saves[0],
+        (
+            "xs".to_string(),
+            StateValue::Records(r#"["aNaNb","infinite"]"#.to_string())
+        )
+    );
+}
+
+/// A host that writes non-BMP text as `\u` escapes gets replacement
+/// characters back: the json primitive's parser does not pair surrogates
+/// (a PLAN-117 boundary). A host that stores UTF-8 verbatim round-trips.
+#[test]
+fn surrogate_escapes_in_host_json_read_back_as_replacement_characters() {
+    let observed = run_on(
+        r#"var s = state_load_text("k")
+print(s.len().to_str())"#,
+        CarryHost::answering(r#""\ud83d\ude00""#),
+        false,
+    );
+    assert!(
+        matches!(observed.outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        observed.outcome
+    );
+    assert_eq!(observed.stdout, "2\n", "two U+FFFD");
+    let observed = run_on(
+        r#"var s = state_load_text("k")
+print(s.len().to_str())"#,
+        CarryHost::answering("\"a😀b\""),
+        false,
+    );
+    assert_eq!(observed.stdout, "3\n", "verbatim UTF-8 round-trips");
 }
