@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 3
+plan_revision: 4
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -176,6 +176,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r4 | outcome: T-03 第一切片（compile tail）；卡点=追加项的包成员引用缺入口 use 作用域（ignored 测试固化） | next: work（T-03 续：按 binder 符号事实重写派生项）
+
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r3 | outcome: T-02 done（派生抽出＋已绑定入口组件派生，2 条门禁测试） | next: work（T-03 build_root_package）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r2 | outcome: T-01 S0 done（B1 选定：绑定器加"入口程序预解析"变体；B2 退役） | next: work（T-02）
@@ -243,3 +245,18 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
   `source.module-symbol: unknown declaration`，失败面未放宽）。
 - 试验中发现并记录：包模块不可导出 `pub const`（`const`/`store` 无 `pub` 形），夹具用 `pub fn`；
   入口键是 `包::模块`（组件 `module` 用限定键，`bound.segments.module` 用模块 id）。
+
+## 13. T-03 第一切片与卡点（2026-11-30，提交见 1166 worktree）
+
+- 已实现 `age_package::compile_age_package_event_program(inputs, entry, …) -> PackageEventChecked`：
+  派生（T-02）→ 拒绝用户占用 `__age_ev_` 名 → 派生 items append 到 `product.bound.program`
+  → `infer::complete` → `resolve_age_package` → `typecheck_with` → `emit_resolved_packages_parts_profile`
+  → `verify_*` → `ModuleGlobalsPlan` 钉进 `CheckedModule`。`PackageEventChecked` 带 fields/handlers/
+  cell_names/hir_profile/`input_hash`，供 T-04 的 `build_root_package` 直接喂 `lower_checked_owned_with_init`。
+- **卡点（具名）**：两模块夹具（`app` 用 `themes.themes.label()`）在 `resolve_age_package` 处报
+  `source.undefined: no function named label in this module`。原因：派生 items 是**绑定之后**追加的，
+  其表达式里的包成员引用仍是源名（`label`），而绑定器只为其自己解析过的模块项建立了 import 作用域；
+  追加项没有拿到入口模块的 `use` 表。
+- 下一步形状（T-03 续）：在 append 之前按 `product.bound` 的符号/导入事实重写派生 items 的调用名
+  （或给追加项挂入口模块的 import 表），再走 resolve；验收仍以两模块夹具 + 003 原页为准。
+  该卡点用 `#[ignore]` 的测试 `a_package_component_compiles_through_the_event_tail` 固化，未进门槛。
