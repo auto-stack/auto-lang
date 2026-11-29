@@ -5,8 +5,8 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 15
-current_step: 2
+plan_revision: 16
+current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/auto-ac/native-backend-and-retirement.md]
@@ -264,6 +264,38 @@ AV 收据、70 个 Widgets 页已 69 页有页级收据，唯一未收为画廊�
 
 拆分前，2026-11-19 从 [1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 原 T-04 接过 AC 领域实现和独立交付。收据协议保留 `IF-1068-AC-DESKTOP`、`UI-W2-AC` 与 `IF-AGE-GFX-AC/<cap>`，各收据记录实际生产计划和版本。现为草案，所有验证待执行。
 
+
+### 2026-11-30 r16 · 依赖交付收据：状态能力（PLAN-1165）落主，T-03 重基线
+
+PLAN-1165（AC 原生实例状态，Design 65 的 B-1～B-5）已 merge 并归档：
+auto-lang 合并提交 `7b2928130`、auto-ui 合并提交 `e35e5eaf`；规范
+[docs/specs/auto-ac/native-instance-state.md](../../specs/auto-ac/native-instance-state.md)；Design 65 Q-65-01～06 全关。
+
+**本计划获得的能力（可直接依赖）**：
+
+| 能力 | 落点 | 证据 |
+|---|---|---|
+| 一份模块服务多实例（`ac.state/1` 状态根） | `acmod::build_root`、`acmod.state.{size,open,release}`、`acmod.call.<n>` | `acmod_state_probe` 2:1；`acmod_state_lane` 5 例（固定组） |
+| `str` model 字段的原生状态（D-1097-01 的主阻塞） | str cell（16B owned 对）＋ epoch 延迟释放 | `acmod_str_probe`；lane `owned_str_cells_replace_once_and_release` |
+| record model 字段（`User` 形） | record cell＋根释放覆盖 | lane `a_record_cell_round_trips_and_rolls_back`（含失败回滚与 canary） |
+| 失败不结束宿主 | status 首位内部 ABI、trap→具名状态、导入审计拒 `ExitProcess` | lane `a_failing_entry_*`、`a_failing_init_*`；PE 导入表实读 |
+| 宿主根模式 | `AcGuestEngine`（每实例一块根、`acmod.field` 读回、停止/释放） | `ace_node_desktop_ac` **15/15**（含 002 轨迹/两实例 2:1、001 str 读回、INITFAIL、600B/空串 str） |
+
+**T-03 重基线（本收据的实测）**：把两条 W1 源根（`examples/ui` 的 `src/front/**/*.at` 与
+widgets-gallery `pages/**/*.at`）逐文件经 `acmod::build_root` 构建（census runner 源码存
+`plan-artifacts/plan-1097/acmod_census.rs`，输出 `census-1165.json`）：
+
+- 扫描 208 个 `.at`；其中**声明 `widget`/`node` 的组件页 161 个**：**81 构建成功**，80 失败。
+- 失败分布：`use` 包导入 **50**（D-1097-03，本计划外）／`source.age.slot` 17（多 node/非单组件文件）／
+  `source.age.structure` 7／`mn.backend.lowering` 2／其余 4（style-call 1、component-duplicate 1、
+  component-undefined 1、syntax 1）。
+- **`acmod.state.unsupported-carrier`（`str` 状态载体）归零**：r14 的"107 输入中 73 个首卡在 str"不再是
+  首错；`str` 页（001/002 等）现直接构建并可在宿主读回。
+- `use` 之后的下一层（多 node 的 slot 拒 17、结构 7、lowering 2）是 T-03/T-04 逐页回填的剩余清单。
+
+**D-1097-01 状态更新**：`str`/record 状态载体已交付；该债务的"载体"部分关闭，剩余为各页下一层首错
+（`use` 见 D-1097-03；slot/structure/lowering 见 T-03 逐页回填）。已在 KNOWN-DEBT 更新。
+
 ## 1. 目标
 
 以真实 Windows AC 机器码运行同源 AutoUI/Widgets，通过已有 Iced 宿主验窗口、输入、资源和生命周期，交 IF-1068-AC-DESKTOP 与 UI-W2-AC。
@@ -481,3 +513,5 @@ T-02 的合同是"跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/O
 **2026-11-29 r13 关闭**：按 (a) 补齐——静态组件走 AC 专用准入（strict 入口不变），Hello／`你好 Auto`
 在真实窗口由机器码求值；OWNER 的借用输入以"标量载荷接通、`Str` 载荷具名拒"的边界交付，权限撤销已验。
 `IF-1068-AC-DESKTOP` 据此签发，边界具名（`Str` 载荷、`Str`/record 状态 cell、标量载荷的窗口产者）。
+
+2026-11-30 stage: work | plan_id: PLAN-1097 | plan_revision: r16 | outcome: 依赖收据（PLAN-1165 状态能力落主）＋T-03 重基线（161 组件页 81 成功，str 载体首错归零） | next: work（T-03 逐页回填：slot 17／structure 7／lowering 2；`use` 50 归 D-1097-03）
