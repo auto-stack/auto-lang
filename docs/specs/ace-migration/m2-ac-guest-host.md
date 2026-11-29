@@ -40,6 +40,7 @@
 | 动作 | 机器侧 |
 |---|---|
 | 派发 | 按 `msg` 在回执里找 handler → 按回执 `params` 校形（无形参带载荷、形参不符、`Str` 载荷都在机器码之前具名拒）→ 调导出（`() -> i32` 或 ≤3 个 `i32` 字）→ `machine_dispatches += 1` |
+| 载荷驱动面 | 标量载荷目前只有**引擎级**驱动（`AcGuestEngine::dispatch` 带实参的用例）；窗口的输入事件一律铸 `Str` 载荷（本臂按设计拒），点击不带载荷，所以仓内还没有从窗口把 `msg Add(int)` 派发出去的产者 |
 | 状态 | `read_all`：按回执 `cells[]` 读各实例副本里的 cell |
 | 文本 | `read_texts`：按回执顺序调各文本叶的 thunk `(out: i64, cap: i32) -> i32`（先以容量 0 取长度，再取字节）；thunk 拷完即释放 guest 的 `Str`；guest 取不到文本时 thunk 返回 `i32::MIN + code`，宿主具名报错 |
 | 拒绝 | 无形参 handler 收载荷、载荷数与形参不符、`Str` 载荷、消息无 handler、身份越界 → `acmod.call.rejected` 具名拒，**不进机器码** |
