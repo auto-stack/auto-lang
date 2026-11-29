@@ -5,14 +5,14 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 6
+plan_revision: 7
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 3
+current_step: 4
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -170,11 +170,13 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [x] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
 - [x] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验（核心 `compile_age_package_event_program` 已完成，见 §14；构建入口尚未落地）
 - [x] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
-- [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
+- [x] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例（引擎级与套件新例已落；`load_app/load_package` 的 AC 分支仍待接线，见 §16）
 - [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r7 | outcome: T-05 第一切片（引擎 `load_package`＋`verify_units`＋16/16 套件）；桥层 AC 分支待接 | next: work（T-05 续：桥层接线 → T-06 原页复验）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r6 | outcome: T-03/T-04 落地（`build_root_package`＋回执 `entry/units[]`＋3 条门禁用例；ace-native 357/23 基线） | next: work（T-05 宿主 load_package）
 
@@ -294,3 +296,18 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
   `cargo t ace-source` 见后台回执（新增 3 条 core 单测）。
 - 试验记录（进规范/复审要写）：包函数返回**借用 `str`** 赋给 owned cell 会被 MIR `move-type` 拒；夹具用
   `Str` 返回类型（owned）。这条是语言面既有规则，不是本计划放宽对象。
+
+## 16. T-05 第一切片（2026-11-30）
+
+- **自动-ui**（worktree 提交 `dcaeca48`）：
+  - `AcGuestEngine::load_package(units, entry, instances, module_dir, binding)`：`acmod::build_root_package`
+    构建 → `load_from`（入口源 sha 绑定）→ 新增 **`verify_units`** 用回执 `modules[]` 核对每个单元的
+    源 sha（不同依赖构建的模块不能互相冒充）。
+  - 回执字段名定为 **`modules[]`**（`units` 已被既有数值字段占用；native 侧 `a304d316e` 同步），
+    `parse_receipt_units` 读入 `receipt_units`。
+  - AC 套件新例 `ac_node_desktop_hosts_a_use_component_package`：两模块 `use` 组件在根车道宿主
+    装载、两实例读回 `"Auto"`、派发后另一实例不变、以及"用别的包源复用模块"被 `verify_units` 拒。
+  - 实测：`ace_node_desktop_ac` **16/16 passed**（含原 15 例）。
+- **未接线（下一刀）**：`NodeDesktopBridge::load_app/load_package` 的 AC 分支——把
+  `front_package_units_with` 算好的 units 直接交给 `load_package`（现在桥层只对单源 `load` 有 AC 分支）。
+  接线后 T-06 才能用 003 等**原页**在宿主上复验。
