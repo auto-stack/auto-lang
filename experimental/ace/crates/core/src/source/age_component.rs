@@ -8453,10 +8453,12 @@ fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
             // Only the state-root lane (single source or package) takes the
             // collection spellings; the AV component slice keeps its gate.
             if root_record_fields() {
-                model_list_type(f).map(|kind| TypeAnn {
-                    kind,
-                    span: f.ty_span,
-                })
+                model_list_type(f)
+                    .map(|kind| TypeAnn {
+                        kind,
+                        span: f.ty_span,
+                    })
+                    .or_else(|| field_ann(f))
             } else {
                 None
             }
