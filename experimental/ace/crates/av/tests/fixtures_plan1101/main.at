@@ -1,0 +1,142 @@
+// PLAN-1101（T-02）platformer-3d 根模块的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-3d/src/main.at`
+// （sha256 c24f2e86cf5c71f1…，完整值见计划 §9 T-01 收据）。
+//
+// 迁移面（按 A 有界交付组织；逐行映射见计划 §9 T-02 收据）：
+//   * `model { var taken = 0 }` → AGE 类型化 `taken int = 0`；
+//   * `use resources: platform_glb` 与 Platform 的 `model3d skin` 不迁
+//     （`model3d.glb` 在 AV 观察车道被 `lower.intrinsic` 拒；GLB 视觉 pending）；
+//   * Platform 的 `cylinder3d deck { position: (.cx, -0.5, .cz), solid: true }`
+//     → 静态行（`position` 取首实例 p1 的声明值；点前缀动态绑定被
+//     `source.age.scene-value` 拒，`solid:` 被 `source.age.scene-attr` 拒）；
+//     三个 Platform 实例行的 `cx`/`cz` 属性逐值保留（换行分隔——逗号分隔的
+//     多属性实例行不在受检前门文法内）；
+//   * Marker 的 `object3d { }` 不迁（语法拒）；其静态圆柱行保留；
+//   * `objects3d { … }` / `triggers { … }` / `presentation3d { audio / cue / hud }` /
+//     `camera3d { … }` 整块 pending（受检前门无此规则）：HUD 两槽 → `view` 出口
+//     的文本叶（`text count_text(taken) {}` / `text status_text(status) {}`，
+//     helper 体逐字取原 `hudmap.at`）；
+//   * 实例行上的 `slot/pair/template/target` 属性不迁（对象池/触发池/模板引用）；
+//   * 根的 `on { Life.Tick(dt) -> {…} }`（带载荷 Tick + `events.snapshot()`
+//     触发快照）→ 定向事件 `.Trigger(pr) -> {…}`（块形；指令形不接受载荷）：`pr` = 原 `triggers { … }` 声明序
+//     （0 ca_hit / 1 cb_hit / 2 cc_hit / 3 hazard_hit / 4 goal_hit / 5 void1_hit /
+//     6 void2_hit）。每次派发即原快照里的一个事件；`if .status != 0 { return 0 }`
+//     的提前退出 → `if .status == 0 { … }` 包裹（handler 不可 return 值）；
+//   * `hero.Frozen()` / `hero.Ended()`（父 → 子实例定向调用）不迁：块形 handler 里
+//     过受检前门，但实例调用使 handler 带出受检脚本域，在 AV 观察面定向派发被
+//     `source.age.component-unsupported` 具名拒（如实负控，见用例）；
+//     `hero.Move(dt)` 随带载荷 Tick 一并不迁；`sfx.play("coin", …)` 不迁；
+//   * `events.source(i)`（触发源句柄）→ 命中标志 `b1/b2/b3 = 1`；`bn` 计数、
+//     `objects.despawn_batch` 不迁（对象服务在前门外），`taken = taken + bn` 保留。
+use player: Player
+use coin: Coin
+use boundary: Boundary
+use hudmap: count_text, status_text
+
+node Platform(cx: float, cz: float) {
+    view-3d {
+        cylinder3d deck {
+            position: (4.0, -0.5, 4.0)
+            scale: (4.0, 1.0, 4.0)
+            visible: false
+        }
+    }
+}
+
+node Marker {
+    view-3d {
+        cylinder3d mark {
+            position: (-30.0, 1.0, -30.0)
+            visible: false
+            scale: (0.35, 0.08, 0.35)
+        }
+    }
+}
+
+node Game {
+    model {
+        taken int = 0
+        status int = 0
+        b1 int = 0
+        b2 int = 0
+        b3 int = 0
+        bn int = 0
+    }
+    msg {
+        Trigger(int)
+    }
+    view-3d {
+        Player hero {
+        }
+        Platform p1 {
+            cx: 4.0
+            cz: 4.0
+        }
+        Platform p2 {
+            cx: 14.0
+            cz: 4.0
+        }
+        Platform p3 {
+            cx: 24.0
+            cz: 4.0
+        }
+        Coin ca {
+            px: 4.0
+            py: 1.0
+            pz: 4.0
+        }
+        Coin cb {
+            px: 12.0
+            py: 1.0
+            pz: 2.0
+        }
+        Coin cc {
+            px: 24.0
+            py: 1.0
+            pz: 4.0
+        }
+        Boundary voidz {
+        }
+    }
+    view {
+        text count_text(taken) {}
+        text status_text(status) {}
+    }
+    on {
+        .Trigger(pr) -> {
+            if .status == 0 {
+                .bn = 0
+                .b1 = 0
+                .b2 = 0
+                .b3 = 0
+                if pr == 0 {
+                    .b1 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 1 {
+                    .b2 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 2 {
+                    .b3 = 1
+                    .bn = .bn + 1
+                }
+                if pr == 3 {
+                    .status = 2
+                }
+                if pr == 4 {
+                    if .taken == 3 {
+                        .status = 1
+                    }
+                }
+                if pr == 5 {
+                    .status = 2
+                }
+                if pr == 6 {
+                    .status = 2
+                }
+                .taken = .taken + .bn
+            }
+        }
+    }
+}

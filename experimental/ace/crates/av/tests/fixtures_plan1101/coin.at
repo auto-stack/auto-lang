@@ -1,0 +1,30 @@
+// PLAN-1101（T-02）platformer-3d Coin 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-3d/src/coin.at`
+// （sha256 9ca7eaacd7e357ba…）。
+//
+// 迁移面（按 A 有界交付组织）：
+//   * `model { var h = 0  var alive = 1  var vx/vy/vz = 0.0 }` → 仅保留有可观察
+//     状态语义的 `alive int = 1`（`h` 是 spawn 的标记句柄，`vx/vy/vz` 只喂
+//     `model3d` 叶的动态 `position: (.vx, .vy, .vz)`——二者在受检前门外）；
+//   * `Life.Start` 里的 `spawn(.slot, .template, …)` / `bind(.pair, …)` 不迁
+//     （对象池/触发池服务）；空的 `Life.Tick(dt)` 不迁；
+//   * `view-3d { model3d coin { model: resources.coin_glb … } }` 不迁
+//     （`textured3d.glb` 构造器未知；Model3D 在 AV 观察车道被拒）；
+//   * `.Hit() -> { .alive = 0  .vx = -50.0 }` → 指令形 `on Hit { alive = 0 }`
+//     （handler 不含 `emit`，可在 AV 观察面定向派发）；
+//   * 参数 `px/py/pz: float` 保留（实例行属性逐值取原关卡币位）；
+//   * 追加 `view` 观察叶承载 `alive`。
+node Coin(px: float, py: float, pz: float) {
+    model {
+        alive int = 1
+    }
+    msg {
+        Hit
+    }
+    view {
+        text "alive" (text: .alive)
+    }
+    on Hit {
+        alive = 0
+    }
+}

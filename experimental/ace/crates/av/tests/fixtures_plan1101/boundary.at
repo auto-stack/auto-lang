@@ -1,0 +1,19 @@
+// PLAN-1101（T-02）platformer-3d Boundary 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-3d/src/boundary.at`
+// （sha256 a7d8f5123e120381…）。
+//
+// 迁移面（按 A 有界交付组织）：
+//   * 静态 `cylinder3d pit` 行（原下界失败的可见体积占位，不可见）逐值保留；
+//   * 参数 `slot1/slot2/template/target/pair1/pair2`、`model { var p1/p2 }` 与
+//     `Life.Start` 里的 `spawn`/`bind`（两枚 r=4.0 的坑捕获标记）不迁——
+//     对象池/触发池服务在受检前门外，坑失败的运行真值由根的
+//     `Trigger(5/6)` 状态机承载（见 main.at）。
+node Boundary {
+    view-3d {
+        cylinder3d pit {
+            position: (14.0, -3.5, 4.0)
+            scale: (16.0, 1.0, 6.0)
+            visible: false
+        }
+    }
+}
