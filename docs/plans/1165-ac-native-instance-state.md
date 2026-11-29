@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 6
-current_step: 3
+plan_revision: 7
+current_step: 4
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -173,7 +173,7 @@ flowchart TD
   - 做：整块 trap 块集合按返回形状拆开、每个错误返回路径跑 exit sweep、入口快照/回滚、状态化模块导入符号审计（审计在返回落地后启用）。
   - 验证：V-1165-EXIT、V-1165-INITFAIL；PE 导入表实读无 `ExitProcess`。
   - 验收：AC-03、AC-04。
-- [ ] T-04 record 与根释放全覆盖（B-4）
+- [x] T-04 record 与根释放全覆盖（B-4）
   - 依赖：T-03。
   - 做：`User`/`Article` 形状进根（copy/drop 沿既有 field 级语义）；根释放遍历全覆盖。
   - 验证：V-1165-RELEASE 扩面；按原页（023-realworld）构建探测。
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r7 | outcome: T-04（B-4）pass（V-1165-RELEASE 扩面，提交 `a8be4f8b7`；User 形 record cell、释放全覆盖；嵌套字段写/Article 形列为具名边界） | next: work（T-05 宿主根模式）
 
 2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r4 | outcome: T-03（B-3）pass（V-1165-EXIT，提交 `68d54cea7`；`GlobalTake` 端到端负控随包面）；T-04（B-4）part 1 提交 `aeb60039f`，阻断于 cell 物化 | next: work（T-04 part 2 → T-05）
 
@@ -350,3 +352,33 @@ builtin/`List`，record 字段还需要：① `TypeRef` 的具名类型注解（
 `observed` 观测字段选择（int 叶 `years` 已满足观测通道）。补完这三处后跑 `acmod_record_probe`
 （`D:/autostack/plan-artifacts/plan-1165/record-probe.at`，User 形 `name str` + `years int`）并按
 V-1165-RELEASE 扩面记录 ledger 配对。
+
+### T-04 / V-1165-RELEASE（扩面）（2026-11-30）
+
+产物：提交 `aeb60039f`＋`4c0399a0e`＋`8288c08d8`＋`a8be4f8b7`。
+
+- 根布局：record cell 的 size/align 走 `layout::record_layout`（owned record 的 `Str` 字段是
+  **12 字节**（ptr i64 + len i32，align 8），标量按其宽度 `next_multiple_of`），`str_offsets` 由
+  `str_field_paths` 解析成根内绝对偏移；`release` 遍历所有 owned 叶（str cell 的 pair 指针＋record
+  每个 str 叶）；`acmod.field` 对 record 返回字节镜像（容量不足 `-size`）。
+- lowering：`GlobalGet` 到 `RecordView` 为别名、到 `Record` 走 `clone_record_to_addr`（释放目的旧叶→
+  拷贝字节→逐叶克隆）；`GlobalSet` 同律；`GlobalTake` 搬移＋cell 叶清零。准入接受 `Record` cell。
+- 前门：根车道（thread-local 旗标）接受已声明 record 作为 model 字段，两处 gate 同步；cell 物化用
+  `TypeRef::Record`＋模型初值占位，seed 跳过 record 字段；record 的 `str` 叶在 `out_items` 投影处归一为
+  `StrOwned`（否则 MIR `verify.field-borrow` 拒）。
+- V-1165-RELEASE 扩面探针（`D:/autostack/plan-artifacts/plan-1165/record-probe.at`，User 形
+  `Profile { name str, years int }`）：`acmod_record_probe` 退出 0，输出 `cell user type=Profile width=16`、
+  `initial name_len=4 age=0`、`rename a.name_len=9（b 不动）`、`scalar a.years=1 且 name_len 仍 9`、
+  `clear a.name_len=0`、`released record cell zeroed, release idempotent`、`PROBE PASS`；
+  ledger **11 个分配 id ↔ 11 个 FREE，无未释放、无重复、`FREE-INVALID=0`**。
+- 回归：`acmod_state_probe`／`acmod_str_probe`／`acmod_exit_probe` 三个探针仍 PASS；
+  `cargo t ace-runtime` PASS（84 例 0 红）；`cargo t ace-native` 348 例 325 过 / 23 红（与基线逐名相同）。
+
+**本批边界（具名）**：
+1. `on` 处理体里的**嵌套字段写**（`.user.name = …`）仍被 AGE 视图投影拒（`source.age.structure`）；
+   探针改用**整 record 赋值**（`.user = Profile { … }`），这也正好覆盖 record 的克隆/替换/释放路径。
+   嵌套写归入 023 真页接线（D-1097-03 包面）时的处理器重写工作。
+2. `Article` 形（多 str 叶＋嵌套）未单独探针：其页面依赖包导入，与上一条同批；本轮用 User 形覆盖
+   "str 叶 + 标量叶"的根内布局与释放。
+3. 场景车道（AV 观测）的 record 物化未开：`root_record_fields()` 只在根车道为真，AV/模块模式不可达，
+   故该处的 record 分支保持未实现（不是遗留 bug，是范围外）。
