@@ -317,3 +317,13 @@ per-op 诊断消费）。
 **具名未支持**（计划 §9 T-03 P-01..08）：位移/输入快照/物理跳/碰撞、巡逻与触敌、相机、音频 cue 与音画预算、`hud`/`atlas` 槽、触发与 `components2d` 块、终局 fresh Enter 新 Run——均需前门场景元素/服务扩展或宿主 typed op。含 `emit` 的 handler（Shard `Grab`、Gate `Touch`、Brink `Plummet`、Crawler `Wound`）在场景重放车道无宿主，定向派发具名拒 `source.age.component-unsupported`（不跑部分体、不丢通知），故一次性收集的状态轨迹与 relay 运行真值未交。driver 冻结 SDK 身份（overlay @ `0a167f611`）早于块形载荷 handler，该闭包不能开为 driver AV 会话（`D-1099-MIXED-AV-04` 同源）。原 `verify_game2d.py --controls` 验的是旧 VM 链，按 AG014/AG026 收据复用。
 
 永久 oracle：`ace-av` `plan1100_platformer2d_av.rs`（11 例：声明事实与 17 资源、场景冻结值、胜路线、败线与终局冻结、HUD 文本、Hero 跳闸/姿态、Hero 朝向、三具名变异必红、原方言具名拒、Shard 实例隔离与派发拒、relay handler 派发拒）。**本交付不得读作完整 G2-01..09 的 AV 接管**。
+
+## 14. Platformer 3D 的 AV 有界接管（PLAN-1101）
+
+输入为 AGE 标准方言的**迁移**闭包（`av/tests/fixtures_plan1101/{main,player,coin,boundary,hudmap}.at`，逐行映射 age-examples `ea0fc59` `games/platformer-3d/src/*`；`hudmap` 仅两个 `fn` 提升为 `pub fn`，函数体逐字等于原源）。原源是 PLAN-035 `components-3d-audio-hud` 方言（`model { var … }`、`character3d`/`camera3d`/`objects3d`/`triggers`/`presentation3d` 块、带载荷 `Life.Tick(dt)`、`input.*`/`camera3d.*`/`refs.body.move3d|grounded|pose`、`events.*`、`spawn`/`bind`、`objects.despawn_batch`、`sfx.play`、`round.request`、`animated3d.glb`/`textured3d.glb`），受检前门整体具名拒；按有界交付登记——形态先由实施 agent 默认、后经用户裁定确认（计划 §10 DEC-1101-01 = A，2026-11-30；沿用 DEC-1100-01 先例）。
+
+已验（AV 车道）：根回合状态机经块形 handler（`on { .Trigger(pr) -> {…} }`，`pr` 为原 `triggers {…}` 声明序，载荷由 `SendArgs` 定向派发）——三枚 + 抵终点 ⇒ Won、未齐/早到终点不胜、危险与两个坑 ⇒ Failed、终局后任何触发不改局（原 `if .status != 0 { return 0 }` 先于计数；门只认 Playing，不是「非 Won」）、命中标志随每次触发重置、同定义实例隔离；Coin `on Hit` 的 `alive` 标志；HUD 文本随回合变化（`text count_text(taken) {}` / `text status_text(status) {}`：`0/3`→`2/3`→`3/3`，`Playing`/`Won`/`Failed`）；Player 指令形 `on Life.Tick` 的纯逻辑面（跳闸、固定 `dt` 重力步、单轴 4 与对角 2.828、八向相机相对朝向、idle/walk/jump 的 clip 选择；输入/相机/接地服务结果以模型字段 `jump/mx/mz/cam_yaw/support` 的初值替代）；场景行冻结值（三平台 `cx/cz`、三币 `px/py/pz`、隐形 `cylinder3d` 的 deck/pit/mark）。
+
+**具名未支持**：相机相对位移与真实物理、跟随相机环绕缩放、危险/坑的真实触发、触发快照消费与整批销毁、GLB 模型/外部纹理/动画、音效 cue、Enter 新局、根与 Player 的 Tick 连锁——需前门 3D 组件块/场景元素语义/带载荷 Tick 或宿主 3D typed op。**如实边界**：（1）一次性收集未交——同一币重复触发根计数照加；胜闸取值时点亦不同（原源看整批事件前的 `taken`，末币与终点同 tick 不胜；迁移闭包逐事件即时累加则胜）；（2）父→子实例调用在块形 handler 里过前门、定向派发被 `source.age.component-unsupported` 拒，指令形里语法拒——根终局冻结与 Player 侧不连通；（3）`model3d.glb` 闭包编译通过但 AV 观察车道拒 `lower.intrinsic`，`animated3d`/`textured3d` 构造器未知；（4）原验收要求的「断开纹理或误投相机控制必须被捕获」在本交付无可达判别面。另：绑定字面文本叶 `text "x" (text: .field)` 在 AV 观察面只出字面量、不随状态变，仅作准入叶；场景实例行逗号分隔多属性被报成 `view` 出口重复（误导性诊断，换行分隔合法）。原 `verify_game3d.py --controls` 验的是旧 VM 链，按 AG016/AG026 收据复用；driver 会话面对本闭包未实测。
+
+永久 oracle：`ace-av` `plan1101_platformer3d_av.rs`（24 例）。**本交付不得读作完整 G3-01..08 的 AV 接管。**
