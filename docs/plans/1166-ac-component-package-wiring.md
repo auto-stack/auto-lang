@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 16
+plan_revision: 17
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r17 | outcome: 011 `self`=computed view-data 文本叶（无物化面）；加具名边界 `source.age.view-data-leaf`；真实修复需 view/design 绑定物化 | next: work（binding 物化或转 T-07 复审）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r16 | outcome: 后置转换已纳入（AV 同序）＋lambda view-data 改写；011 的 `self` 仍残留（合成项 span 归属待查） | next: work（落盘派生项定位 self 携带者）
 
@@ -480,3 +482,16 @@ AC 阶段 20 条的归组：
 - 下一步（具名）：在 `AC_DEBUG_ITEMS=<dir>` 下把派生项逐个落盘（`format!("{item:?}")` 已足够定位），
   找出携带 `self` 的条目与其 span，再决定是补 `self`→cell 的改写还是修 span 归属；之后处理 `Str` 载荷帧
   （D-1166-02）与包路径 lowering。
+
+## 26. T-06 011 `self` 定位结果（2026-11-30，提交 `86ff2e6c8`）
+
+- 按 `AC_DEBUG_ITEMS` 落盘派生项（`items-011/`，056/059 命中）：携带 `self` 的是 `__age_ev_text_0` /
+  `__age_ev_text_3` 的**文本叶**，表达式为 `self.pline.<method>`。
+- `pline` **既不是 model 字段**（入口 node.fields 里没有，派生 cell 名也无 `__age_ev_g_pline`），
+  **也不在 `node.view_data`**（`pline => pline_calc(...)` 是 design/view 绑定，不是列表字面量；
+  `ComponentViewDataField` 只携带 `literal` 原文，事件车道无物化面）。因此 `rename_expr` 无法改写，
+  解析器报 `no local named self`，且诊断位置落在入口源注释区（span 归属随 node 坐标而非 flat）。
+- 处置：新增 `computed_view_data_leaf` 检测＋具名拒 `source.age.view-data-leaf`（在事件车道无法物化时
+  直接说清楚，而不是让解析器报 `self`）；011 的真实修复需要 **event 车道的 view/design 绑定物化**
+  （把 `pline => pline_calc(.pop,…)` 的绑定表达式按 model cell 展开成叶内表达式），属独立能力面。
+- 页级 census 仍 **8 / 12 / 20**；AC 缺口清单不变（`self` 一条现在有了具名边界码，实际修复另立项/另刀）。

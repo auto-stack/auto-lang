@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 23
+plan_revision: 24
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -611,3 +611,12 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   view lambda 体补 view-data 改写；夹具与固定组不变（core 3/3、package lane 3/3）。
 - 页级 census 仍 **8 / 12 / 20**；011-calculator 的 `no local named self` 未消除，诊断落在入口源注释区，
   指向一个 span 归属不准的**合成项**。AC 缺口清单不变（实为 7 条，`self` 那条仍在）。
+
+### 2026-11-30 r24 · T-03 回填：011 `self` 定位（computed view-data 文本叶）
+
+- 落盘派生项定位：011 的 `self` 出现在文本叶 `__age_ev_text_0/3`，表达式 `self.pline.<…>`；`pline` 是
+  **design/view 绑定**（`pline => pline_calc(...)`），既非 model 字段也不在 `view_data`（后者只承载列表字面量
+  原文）。事件车道没有该绑定的物化面。
+- 已加**具名边界拒** `source.age.view-data-leaf`（不再让解析器报 `no local named self`）；真实修复需要
+  event 车道展开 design/view 绑定表达式（独立能力面）。
+- 页级 census 仍 8/12/20；AC 缺口 7 条不变（其中 `self` 一条现为具名边界码）。
