@@ -1,0 +1,205 @@
+---
+plan_id: PLAN-1165
+status: executing
+feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
+author: [Codex]
+created_at: 2026-11-29
+updated_at: 2026-11-29
+plan_revision: 1
+current_step: 0
+total_steps: 7
+depends_on: [PLAN-1097]
+supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
+new_spec_components: [docs/specs/auto-ac/native-instance-state.md]
+touched_goals: [GOAL-002]
+affects: [auto-ac, ace-migration, autoui]
+---
+
+# [PLAN-1165] AC 原生模块的实例状态（owned 状态根与首参入口）
+
+## 0. 变更摘要
+
+2026-11-29 立项。实施 [Design 65](../design/65-ac-native-instance-state.md)（L2，r4 独立评审 **approve**），
+解决 D-1097-01：W1 全量 107 个输入里 **73 个**在 AC 模块构建期被 `acmod.state.unsupported-carrier`
+拒（`str` 类型的 model 字段没有原生状态载体）。用户 r14 裁定：`str` 状态载体单独立项、先设计再定实施
+计划；设计已批准，本计划按 Design 65 §8 的 B-1～B-5 分批实施，原型 P1–P6 与独立 oracle 见 §6。
+
+本计划不改 AV／A2R 车道，不做 JIT，不改 MIR/ABC 指令集形状；`List`／`[]T`／可选字段、窗口 `Str` 载荷
+产者、组件包导入（D-1097-03）不在本计划范围内。
+
+## 1. 目标
+
+一份 AC 模块产物在**同一进程内**服务多个实例，每实例一份宿主持有的状态根；`model` 字段（先 `str`，
+record 按原页实际形状）在根内按实例持久化，业务可读、写、覆盖与释放，宿主经版本化入口读回；一实例
+失败不影响另一实例、不结束 Iced 宿主。
+
+成功的样子：
+
+- 002 Counter 式最小程序在两块根上各自计数、互不串；`str` 字段可写、可覆盖、可移出，旧值恰好
+  释放一次，根释放后全部归零、无泄漏、双释放为零。
+- 有状态模块**不导入** `ExitProcess`；失败调用返回具名状态、根停在上一次提交、宿主继续渲染。
+- 初始化失败能回收该实例的根并让宿主与其他实例继续运行。
+- 1097 T-03 可消费本计划的状态能力，把 r13 的 73 个输入逐页推进。
+
+## 2. 架构方案
+
+```mermaid
+flowchart TD
+  SRC["组件源"] --> FE["共享前门 + 唯一 verify"]
+  FE --> LOW["per-def lowering（MIR 不变）"]
+  LOW --> ST["状态化车道<br/>每个函数机器 ABI 多一个前导 state"]
+  ST --> CELL["cell = state + offset<br/>标量字 / owned Str 句柄"]
+  ST --> RET["返回首位 status<br/>（value/ptr,len/out 随形状）"]
+  HOST["宿主：AcGuestEngine 根模式"] --> ROOT["每实例一块根<br/>size/align 由模块导出"]
+  ROOT --> ST
+  HOST -->|"acmod.state.init/seed/release<br/>acmod.call.<n> / acmod.field.<n> / acmod.text.<n>"| ST
+  ST -->|"失败：status + 回滚到上一提交"| HOST
+```
+
+要点（契约细节见 Design 65 §3–§5）：状态字只加在**机器 ABI**上，MIR 签名不动；`global_address` 由导入
+数据符号改为 `state + offset`；`owned Str` 的读是借用视图、写是替换并释放旧值一次、移出交所有权、
+根释放逐 cell 一次；入口级事务（快照＋运行时 epoch＋延迟释放队列，队列在根内且有容量上限）；整套
+共享 trap 块改为"跑 exit sweep、写 status、从当前函数返回"，错误出口不结束宿主；状态化模块的导入
+符号表禁止 `ExitProcess`／`mn_exit`，审计在状态化返回落地后启用。
+
+## 3. 技术栈
+
+`experimental/ace/crates/native`（`lower.rs` 的 `LowerMode`/`global_address`/trap 块、`emit.rs` 的
+`cranelift_sig_of_for`/`emit_program_*`/`admit_*`、`acmod.rs`、`acmod_load.rs`、`acmod_thunk.rs`、新增
+状态化车道与探针）、`experimental/ace/crates/text-runtime`（epoch API 与延迟释放队列）、
+`experimental/ace/crates/av-core`（`ProgramSnapshot` 作语义对照与 oracle）、auto-ui
+`crates/auto-ui-runtime`（`AcGuestEngine` 根模式）。实施在 `D:/autostack/.wt/lang-1165/auto-lang`，
+分支 `plan-1165-dev`（auto-ui 侧同组 `auto-ui` 树，分支同名）；证据归
+`D:/autostack/plan-artifacts/plan-1165/`。
+
+## 4. 需求分析与背景调查
+
+| 事实 | 依据 |
+|---|---|
+| 73/107 输入首错是状态载体；静态准入后 8 页可构建 | 1097 r13 逐页探测；`plan-artifacts/plan-1097/t01-probe2/results.tsv` |
+| 字段形状普查：`str` 478、`int` 134、`bool` 113、`List` 20、`float` 18、`[]str` 13；独立 record 字段只有 023-realworld 的 `User`/`Article` 与 041-auto-edit 的 `list` | `plan-artifacts/plan-1097/survey_field_types.{py,out}` |
+| AV 的 `ProgramSnapshot` 就是逐实例 cell 表：`GlobalGet` 复制/借用、`GlobalTake` 移出清空、`GlobalSet` 替换并释放旧值一次、失败 `with_global_transaction` 回滚 | `av-core/src/program_snapshot.rs` |
+| 原生 Program 车道 cell 是模块导出数据、`global_address` 取导入符号；`admit_program_startup` 拒非标量载体与 `GlobalTake` | `native/src/lower.rs:3487-3512`；`native/src/emit.rs:551-628` |
+| 退出面是一个共享 trap 块、至少四类可达；已交付模块实测导入 `KERNEL32!ExitProcess` | Design 65 §2／§5.1；`window-ac/mod/app.acmod.dll` 导入表 |
+| 文本运行时是 `no_std`、状态在 `static mut`，无事务概念 | `text-runtime/src/lib.rs` |
+| 当前无任何载体能给一份模块分配两块根 | Design 65 §6；`crates/native/src/bin` 与 `acmod_load` 的调用方 |
+
+授权：用户 2026-11-29 裁定"取号建立计划；先完成新计划，再回 1097"；设计已按 r14 要求先出并过四轮
+独立评审（r4 approve）。本计划不做并行面的 1097 工作。
+
+假设：Design 65 §10 的 Q-65-01～06 在对应批次内按原型实测关闭（见 §10）。
+
+## 5. 详细设计
+
+契约以 [Design 65](../design/65-ac-native-instance-state.md) 为准，本节只列实施落点与批次边界。
+
+### 状态根与入口
+
+| 项 | 实施落点 |
+|---|---|
+| 新 `LowerMode::Stateful` + `admit_stateful_module` | `native/src/lower.rs`；准入四项见 Design 65 §3.3 |
+| 机器 ABI 前导 state 与返回首位 status | `emit.rs::cranelift_sig_of_for` 加模式参数（参数与返回两侧）；消费者全列在 Design 65 §3.3 |
+| `global_address` = `state + offset` | `lower.rs::global_address`；偏移由模块布局表给出 |
+| 导出面 | `acmod.state.size/init/seed/release`、`acmod.call.<n>`（状态首参）、`acmod.field.<n>`（status out 指针）、`acmod.text.<n>`（thunk 加 state） |
+| 回执 | `state { mode: "root", abi: "ac.state/1", size, align }`；`cells[]` 只留 `field_entry`；版本问题 Q-65-01 |
+
+### owned 值与事务
+
+| 项 | 实施落点 |
+|---|---|
+| `str` cell＝owned 句柄；读借用、写替换释放旧值一次、移出交所有权、根释放逐 cell 一次 | 状态化车道的 `GlobalGet/Set/Take` lowering；`text-runtime` 的 `ac_rt_own_*` |
+| 事务：入口快照 + epoch + 延迟释放队列（根内，有容量与溢出规则） | 入口包装生成 + `text-runtime` 新增 `ac_rt_epoch_*` 与全局当前-epoch 指针（单线程串行前提写进 Spec） |
+| 失败：回滚到上一提交、status 具名、宿主 `errors[]` | trap 块集合按返回形状拆开；每个错误返回路径跑 `emit_exit_sweep` |
+
+### 规范增量
+
+| delta_id | 动作 | 目标 | 变更前后 | 验收 |
+|---|---|---|---|---|
+| SD-1165-01 | new | `docs/specs/auto-ac/native-instance-state.md`：状态模式、根布局口径、入口帧、owned 语义、事务与错误出口、导入符号审计 | 无 → 有 | AC-01～AC-06 |
+| SD-1165-02 | modify | `docs/specs/auto-ac/component-loadable-module.md`：`state.mode` 增 `root`，`state.mode: module` 保留为对照；回执增 `state` 块 | 只有 module 模式 → 两模式 | AC-01、AC-07 |
+| SD-1165-03 | modify | `docs/specs/auto-ac/mir-native-scalar.md`：状态化车道的机器 ABI 轴与缓存身份 | 单车道 → 加状态化车道 | AC-01、AC-03 |
+
+## 6. 测试设计
+
+原型与 oracle 以 Design 65 §6 为准；本节的稳定 ID 绑定到 AC 与任务。
+
+| 验证 | 真实输入与判据 |
+|---|---|
+| V-1165-ROOT（P1） | 002 式计数器（int 字段）在两块根上：`(2,1)` 互不串；`acmod.field` 逐字段读回；错模式／错帧／无效句柄在机器码前具名拒 |
+| V-1165-STR（P2） | 001-helloworld（`theme_name`）：读、写、覆盖、移出；覆盖后旧值恰好释放一次；take-then-fail 回滚后句柄仍有效；空值／Unicode／内嵌 NUL；视图失效规则。判据：`ac_rt_summary` 的 `invalid_frees == 0`、`live_bytes` 回采样基线、逐 id `LIT`／`FREE` 成对 |
+| V-1165-EXIT（P3） | 受控失败（分配失败或注入负状态）：先在探针宿主验状态化返回，再在进程内模块验；模块不导入 `ExitProcess`（符号级审计＋PE 导入表实读）；根停在上一次提交；宿主继续渲染；另一实例照常 |
+| V-1165-INITFAIL（P4） | 第二实例 `init` 失败：该实例 `release` 后停用；第一实例不变；宿主存活；summary 回基线（进程级计数前后各采一次） |
+| V-1165-RELEASE（P5） | 两实例 `release`：每个活值恰好释放一次；二次 `release` 幂等；重新 `init` 取新代 |
+| V-1165-B2（P6） | 同批页面用每实例模块副本（`state.mode: module`）对照：闭包降级范围、隔离、错误恢复、卸载 |
+| V-1165-HOST（P7，B-5） | `AcGuestEngine` 根模式：窗口里 002／001 原页真跑，状态与文本读回；`ace_node_desktop_ac` 既有 12 例不回归 |
+
+固定组：`cargo t ace-native`（状态化车道、发射、链接、既有模块用例）；文本运行时若不在固定组，以
+`ace-native` 的链接用例覆盖 epoch API；auto-ui 侧按 `ace_node_desktop_ac` 与既有入口逐条运行并记命令
+与退出码。原型宿主为独立进程（B-1 交付），不依赖 Iced。
+
+新增用例单例 ≤10s；每条新增用例必须有能区分"错误实现"的断言（例如"共享模块全局"会在两实例一致性
+上判红；"漏释放"会在 `invalid_frees`／`live_bytes` 上判红）。
+
+## 7. 验收标准
+
+| AC | 阶段 | 通过条件 |
+|---|---|---|
+| AC-01 | work | 状态根与入口帧落地：两块根、`acmod.state.*`、`acmod.field` 读回、错帧/错模式/无效句柄具名拒（V-1165-ROOT） |
+| AC-02 | work | `str` 字段读写移出与借用规则、覆盖恰释放一次、take-then-fail 安全（V-1165-STR） |
+| AC-03 | work | 状态化返回替代整块 trap 块出口；模块不导入 `ExitProcess`；失败回滚到上一提交；宿主存活；另一实例不受影响（V-1165-EXIT） |
+| AC-04 | work | 初始化失败清理与幂等释放，无泄漏（V-1165-INITFAIL、V-1165-RELEASE） |
+| AC-05 | work | record（`User`/`Article`）按原页形状进根，根释放全覆盖（V-1165-RELEASE 扩面） |
+| AC-06 | work | 宿主根模式接入：窗口里 002／001 原页真跑，既有 `ace_node_desktop_ac` 不回归（V-1165-HOST） |
+| AC-07 | work | B2 对照记录与 ABI 冻结（回执版本、读回形状、事务深度）：Design 65 Q-65-01～03 关闭并写进 Spec |
+| AC-REVIEW | review | 独立复核状态根/所有权/事务/退出面/缓存身份与负控真实性 |
+| AC-LAND | merge | 变更落主、规范增量沉淀、向 1097 交状态能力收据与提交号 |
+
+## 8. 执行步骤
+
+在开工前用本会话的 TODO 工具登记下列任务 ID 与标题。
+
+- [ ] T-01 状态根与入口原型（B-1）
+  - 依赖：Design 65 §3；`native` 状态化车道与探针宿主都是**新**路径。
+  - 做：`LowerMode::Stateful`、`admit_stateful_module`、机器 ABI 前导 state、`global_address` 改 `state+offset`、`acmod.state.{size,init,seed,release}` 与 `acmod.field.<n>` 导出、回执 `state` 块；新建独立进程双根探针宿主（`ace-native` 的 example／bin）。
+  - 验证：探针跑 002 式计数器两块根＝V-1165-ROOT；`cargo t ace-native`。
+  - 验收：AC-01。
+- [ ] T-02 `str` 字段的存储与生命周期（B-2）
+  - 依赖：T-01。
+  - 做：状态化车道的 `GlobalGet/Set/Take` owned 语义；`text-runtime` 新增 `ac_rt_epoch_begin/commit/rollback`＋全局当前-epoch 指针＋延迟释放队列（根内，容量与溢出）；借用视图失效规则。
+  - 验证：V-1165-STR（含 take-then-fail 与视图后写同一 cell 的负控）。
+  - 验收：AC-02。
+- [ ] T-03 状态化错误出口与事务（B-3）
+  - 依赖：T-02。
+  - 做：整块 trap 块集合按返回形状拆开、每个错误返回路径跑 exit sweep、入口快照/回滚、状态化模块导入符号审计（审计在返回落地后启用）。
+  - 验证：V-1165-EXIT、V-1165-INITFAIL；PE 导入表实读无 `ExitProcess`。
+  - 验收：AC-03、AC-04。
+- [ ] T-04 record 与根释放全覆盖（B-4）
+  - 依赖：T-03。
+  - 做：`User`/`Article` 形状进根（copy/drop 沿既有 field 级语义）；根释放遍历全覆盖。
+  - 验证：V-1165-RELEASE 扩面；按原页（023-realworld）构建探测。
+  - 验收：AC-05。
+- [ ] T-05 宿主根模式接入与原页复验（B-5）
+  - 依赖：T-04；auto-ui 侧同组 worktree。
+  - 做：`AcGuestEngine` 根模式（分配根、读回入口、关闭释放、事务失败转 `errors[]`）；002／001 原页真窗。
+  - 验证：V-1165-HOST；`ace_node_desktop_ac` 12 例不回归；两实例对照。
+  - 验收：AC-06。
+- [ ] T-06 B2 对照与 ABI 冻结（work）
+  - 依赖：T-05。
+  - 做：P6 对照记录；关闭 Q-65-01～03 并写进 Spec；SD-1165-01/02/03 定稿。
+  - 验证：回执版本/读回形状/事务深度三项在 Spec 中可追溯；`cargo t ace-native` 与 auto-ui 侧用例齐绿。
+  - 验收：AC-07。
+- [ ] T-07 独立复审（review）
+  - 依赖：T-06。逐条核 AC-01～07 与负控真实性；记录 findings。
+- [ ] T-08 合入与交接（merge）
+  - 依赖：T-07 pass。落主两仓、沉淀规范、向 1097 交状态能力收据与提交号。
+
+## 9. 复审记录
+
+2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+## 10. 待澄清事项
+
+- Q-65-01～06 原样承接 Design 65 §10，分别由 T-01／T-02／T-03／T-04／T-06 按原型实测关闭；关闭时
+  更新 Design 65 与 Spec。
+- 单线程串行派发（当前-epoch 全局指针的前提）要写进 SD-1165-01；若将来宿主改为多线程派发，需要
+  重新设计 epoch 绑定。
