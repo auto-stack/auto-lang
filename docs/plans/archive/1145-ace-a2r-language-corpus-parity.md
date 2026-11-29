@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1145
-status: reviewed
+status: archived
 feature_name: ACE/A2R 同源语言用例对账与修复
 author: [Codex]
 created_at: 2026-11-26
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 6
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1096, PLAN-1115, PLAN-1116, PLAN-1140]
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md, docs/specs/auto-test-case/feature-organized-corpus.md]
