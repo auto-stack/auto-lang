@@ -277,3 +277,5 @@ D-1135-11 的阻断层与有效预算已由 T-01/T-03 实测定因（预算路�
 6. **既有问题（非本计划引入，交复审登记）。** master 上 `ace-source` 有两例存量红（`packages_reject_private_access_const_assign_store_export_and_templates`、`age_package_legacy_list_default_types_match_their_elements`），`ace-av` 的 `c_provider_1125` 与 `py_lane_probe_1094` 两组 15 例因 provider 准备件缺席而红。本计划不修、不充 PASS，合入后这两组的红不因 1156 改变。
 
 **归档记录（2026-11-29）**：`completion_kind: delivered`。7/7 任务完成，AC-01～AC-06 逐项结果见 §8。位置 `docs/plans/archive/1156-age-029-checked-gallery-dual-lane.md`。未闭的具名事项在债务表：D-1156-01～05，D-1135-13、15（及 16、17 未动）。
+
+**清理记录（2026-11-29）**：移除前对组内四个 worktree 逐一跑 `wt-guard.ps1`，均 clean，且均无未落地提交、无未提交改动；随后 `git worktree remove` auto-ui、auto-lang 及分组脚本补的 auto-web、auto-down（均 detached），删除分支 `plan-1156-dev`（auto-ui `00da1f27`、auto-lang `ea7eba7df`，已在各自 master 上），删除组目录 `D:/autostack/.wt/lang-1156`。构建中间产物随 worktree 删除，未回收。收尾路径对账：本计划的全部输出都在 `D:/autostack/plan-artifacts/plan-1156/`（26,380 个文件、33,432,861,492 字节，含两个外置 debug target 与各轮日志），已整目录删除；系统临时目录下用过的 Chromium 夹具目录与重放脚本均由用例自删；没有其他盘符或散落目录。无具名持有。登记表 `.retention/policy.json` 已记 `deleted-at-merge`。批量回归：计划号 1156 非 10 的倍数，未达成具名里程碑，不触发。
