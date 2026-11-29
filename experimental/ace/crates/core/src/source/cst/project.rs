@@ -7092,6 +7092,8 @@ impl<'a> Engine<'a> {
         let text_props = self.rule_kind_of("age-text-props");
         let text_literal_props = self.rule_kind_of("age-text-literal-props");
         let text_literal_body = self.rule_kind_of("age-text-literal-body");
+        // PLAN-1162：`text (属性) { "<label>" }`——属性括号＋花括号字面量体。
+        let text_attrs_literal = self.rule_kind_of("age-text-attrs-literal-body");
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
         let compound_element_kind = self.rule_kind_of("age-view-compound-element");
@@ -7111,6 +7113,7 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == text_props
                 || Some(raw_kind) == text_literal_props
                 || Some(raw_kind) == text_literal_body
+                || Some(raw_kind) == text_attrs_literal
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
                 || Some(raw_kind) == compound_element_kind
@@ -7196,7 +7199,10 @@ impl<'a> Engine<'a> {
                         span: self.cx.span_of(item),
                     }));
                 }
-            } else if Some(kind) == text_props || Some(kind) == text_literal_props {
+            } else if Some(kind) == text_props
+                || Some(kind) == text_literal_props
+                || Some(kind) == text_attrs_literal
+            {
                 // 带属性体的文本（001 形）：tag=text 的元素 + label 表达式同时
                 // 入 texts（绑定验证通道与其它文本叶一致）。
                 let comp = self
@@ -7204,7 +7210,11 @@ impl<'a> Engine<'a> {
                     .field_child(item, "component")
                     .expect("text head leaf");
                 let expr_node = self.cx.field_child(item, "text").expect("text expression");
-                let mut label = if Some(kind) == text_literal_props {
+                let mut label = if Some(kind) == text_literal_props
+                    || Some(kind) == text_attrs_literal
+                {
+                    // PLAN-1162：`text (属性) { "<label>" }` 的标签与
+                    // `text "<label>" (属性)` 一样是字面量，按同法解码。
                     let raw = self.cx.spelling(expr_node);
                     Expr {
                         kind: ExprKind::StrLit(lex::decode_str_value(&raw.as_bytes()[1..raw.len() - 1])),

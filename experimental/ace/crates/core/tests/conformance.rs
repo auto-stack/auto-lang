@@ -290,3 +290,6 @@ mod plan1135_viewport_binding;
 mod plan1135_context_rule;
 #[path = "cases/plan1156_age_029_checked_page.rs"]
 mod plan1156_age_029_checked_page;
+
+#[path = "cases/plan1162_text_attrs_literal_body.rs"]
+mod plan1162_text_attrs_literal_body;
