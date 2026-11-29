@@ -44,7 +44,7 @@ SHELL/AI/CODER/CODERS/EDIT/CLOSURE 及 T-05..07 属 M2-B：开工前置 M2A-08
 承接方是 auto-shell 的 [PLAN-084](../../../../auto-shell/docs/plans/084-ace-av-script-pilot.md)。
 本仓侧的交付有两件：[PLAN-1150](../../plans/archive/1150-ace-host-shell-callback-lane.md)，
 即 [Design 62](../../design/62-ace-host-callback-lane.md) 的阶段 1——`shell.host/1`
-内建目录与公开桥 `run_shell_script`；以及 [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md)，
+内建目录与公开桥 `run_shell_script`；以及 [PLAN-1157](../../plans/archive/1157-ace-shell-host-state-carry.md)，
 阶段 2 的状态携带内建 `state_save` 与类型化读取。已验接口见
 [m2-host](m2-host.md#plan-1150shell-宿主内建shellhost1与公开桥)；状态携带内建见
        [PLAN-1157 一节](m2-host.md#plan-1157状态携带内建shellhost1-的-state_save-与类型化读取)。

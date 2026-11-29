@@ -4,7 +4,7 @@
 
 > 2026-11-28 第 2 版。[PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md) 的 T-01 推翻了第 1 版的两处前提，机制与阶段划分随之修订；第 1 版的推理保留在 §7。
 >
-> 2026-11-28 第 3 版。阶段 1 落地后，auto-shell PLAN-084 的 T-02 余下部分与两条有界探针实测了这条车道：阶段 2 收窄为「状态携带内建」，由 [PLAN-1157](../plans/1157-ace-shell-host-state-carry.md) 交付；执行中取消的观察点按实测写进规范。第 2 版对阶段 2 的设想保留在 §5 末。标题里的「会话文本」是第 1、2 版的说法，文件名与标题保持不变，免得改动各处链接。
+> 2026-11-28 第 3 版。阶段 1 落地后，auto-shell PLAN-084 的 T-02 余下部分与两条有界探针实测了这条车道：阶段 2 收窄为「状态携带内建」，由 [PLAN-1157](../plans/archive/1157-ace-shell-host-state-carry.md) 交付；执行中取消的观察点按实测写进规范。第 2 版对阶段 2 的设想保留在 §5 末。标题里的「会话文本」是第 1、2 版的说法，文件名与标题保持不变，免得改动各处链接。
 
 ## 1. 已实测的事实
 
@@ -42,7 +42,7 @@
 | 阶段 | 交付 | 承接 PLAN-084 的缺口 | 状态 |
 |---|---|---|---|
 | 1 | `shell.host/1` 内建目录、公开入口 `run_shell_script`；记录以动态值交付 | ACE-CB-1、ACE-CB-2、ACE-REC-1 | 已交付：[PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md)，2026-11-28 合入 master（`f217fe68e`） |
-| 2 | 状态携带内建：`state_save` 与类型化读取；执行中取消的观察点写进规范 | ACE-SES-1（值跨运行携带的部分） | 立项中：[PLAN-1157](../plans/1157-ace-shell-host-state-carry.md) |
+| 2 | 状态携带内建：`state_save` 与类型化读取；执行中取消的观察点写进规范 | ACE-SES-1（值跨运行携带的部分） | 立项中：[PLAN-1157](../plans/archive/1157-ace-shell-host-state-carry.md) |
 
 第 1 版把「脚本车道的动态记录」单列为阶段 2。T-01 实测动态值的访问写法在前端已支持，所以它并入阶段 1，由 `shell_query` 返回 `Dyn` 交付。是否在普通 Auto 的纯源码入口同样可用，是阶段 1 留下的唯一未决项（PLAN-1150 的 T-03 已实测回答：支持）。
 
@@ -75,7 +75,7 @@
 
 ## 5. 阶段 2：实测与收窄后的范围
 
-第 2 版在这一节写的是读源码所得的约束（保留在本节末）。阶段 1 落地后，auto-shell PLAN-084 用两条有界探针做了实测（仓外，只经两个公开 crate，对主线 `26acc694c`；数字与逐腿结果在 [PLAN-1157](../plans/1157-ace-shell-host-state-carry.md) §4）。
+第 2 版在这一节写的是读源码所得的约束（保留在本节末）。阶段 1 落地后，auto-shell PLAN-084 用两条有界探针做了实测（仓外，只经两个公开 crate，对主线 `26acc694c`；数字与逐腿结果在 [PLAN-1157](../plans/archive/1157-ace-shell-host-state-carry.md) §4）。
 
 **取消的观察点**。取消标志由调度器轮询：纯计算循环在置位那一拍结束（50 ms 置位，50 ms `Cancelled`），带宿主回调的循环在下一次回调返回之后结束（300 ms 置位，300 ms，此前的输出保留）；标志预先置位时宿主一次都不被调用；回调在途时不被打破，2000 ms 的回调跑完才 `Cancelled`；燃料预算只数指令不数墙钟，每次回调 2 ms 的循环跑了 177 s 才因 `InstrSteps` 被拒。所以打断在途的子进程是宿主自己的事，时间上限只有 `wall`。这几条由 PLAN-1157 随 SD-01 写进 `m2-host.md` 的边界节。
 
@@ -87,7 +87,7 @@
 
 ## 6. 执行顺序
 
-阶段 1 是 [PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md)，不依赖阶段 2 的结论。阶段 1 落地后，auto-shell PLAN-084 先做 T-02 的余下部分，同时为阶段 2 立项。每个计划走本仓的标准流程：独立工作树实施、独立复审、合入 master。阶段 2 是 [PLAN-1157](../plans/1157-ace-shell-host-state-carry.md)，它的 T-06 向 PLAN-084 交付提交号与接口说明，PLAN-084 的 T-03 再据此实施。
+阶段 1 是 [PLAN-1150](../plans/archive/1150-ace-host-shell-callback-lane.md)，不依赖阶段 2 的结论。阶段 1 落地后，auto-shell PLAN-084 先做 T-02 的余下部分，同时为阶段 2 立项。每个计划走本仓的标准流程：独立工作树实施、独立复审、合入 master。阶段 2 是 [PLAN-1157](../plans/archive/1157-ace-shell-host-state-carry.md)，它的 T-06 向 PLAN-084 交付提交号与接口说明，PLAN-084 的 T-03 再据此实施。
 
 ## 7. 第 1 版的推理（已被 T-01 修正）
 

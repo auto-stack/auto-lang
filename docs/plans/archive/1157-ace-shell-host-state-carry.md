@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1157
-status: reviewed
+status: archived
 feature_name: ACE 宿主状态携带内建（shell.host/1 的 state_save 与类型化读取）
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-29
 plan_revision: 9
-current_step: 0
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1150]
 supersedes_spec_components: [docs/specs/ace-migration/m2-host.md, docs/specs/ace-migration/m2-os-apps.md]
@@ -19,7 +19,7 @@ affects: [ace-migration/m2-host]
 
 ## 0. 变更摘要
 
-[Design 62](../design/62-ace-host-callback-lane.md) 阶段 2 的首个计划。给 `shell.host/1` 内建目录加六个状态携带内建：`state_save(key, value)` 把一个脚本值交给嵌入宿主的携带表，`state_load(key)` 把宿主保存的容器交回成动态值，另有四个按类型的读取（`state_load_int`、`state_load_text`、`state_load_bool`、`state_load_float`）把保存过的标量交回成静态类型。公开桥 `ShellHost` 加两个带默认实现的方法。不改 `HostCall` 的指令形状，不新增 MIR/ABC 指令。
+[Design 62](../../design/62-ace-host-callback-lane.md) 阶段 2 的首个计划。给 `shell.host/1` 内建目录加六个状态携带内建：`state_save(key, value)` 把一个脚本值交给嵌入宿主的携带表，`state_load(key)` 把宿主保存的容器交回成动态值，另有四个按类型的读取（`state_load_int`、`state_load_text`、`state_load_bool`、`state_load_float`）把保存过的标量交回成静态类型。公开桥 `ShellHost` 加两个带默认实现的方法。不改 `HostCall` 的指令形状，不新增 MIR/ABC 指令。
 
 交付后，auto-shell PLAN-084 的 T-03 让交互会话在 AV 上跨提交保留绑定：宿主在每次提交末尾生成保存尾巴，在下一次提交开头按类型还原。
 
@@ -34,7 +34,7 @@ affects: [ace-migration/m2-host]
 
 ## 2. 架构方案
 
-沿 [PLAN-1150](archive/1150-ace-host-shell-callback-lane.md) 的机制：源级目录把六个名字映射到固定宿主符号，降级为宿主 import，执行器在 `PlatformCall` 分支分流。
+沿 [PLAN-1150](1150-ace-host-shell-callback-lane.md) 的机制：源级目录把六个名字映射到固定宿主符号，降级为宿主 import，执行器在 `PlatformCall` 分支分流。
 
 `state_save` 的值形参记 `Dyn`，按 `json.stringify` 的既有规则在调用点放行任何值类型并擦除：解析器对 `Dyn` 形参放行后经 `coerce_dynamic` 产生 `DynCast`，降级发出既有的 `DynPack`。这条车道的模块是闭包 profile，`collections()` 为真，降级臂、MIR 校验的 `dynamic_values()` 与 ABC 的闭包族都已在位——没有一道门需要放开，也不因此授予脚本 `json.value/1`。执行器看擦除后的值的运行期形状：标量按类型交给宿主，其余经 `auto.json.stringify.v1` 转成 JSON 文本。读取时宿主交回 JSON 文本，`state_load` 经 `auto.json.parse.v1` 变成动态值，四个类型化读取在解析后的值上取标量并做形状核对。
 
@@ -225,8 +225,15 @@ pub trait ShellHost {
 - [x] T-05 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-13，核对 AC-01～05 与 SD-01、SD-02，确认没有指令形状的改动。兑现 AC-06。
   - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮到第六轮（`b6790b4f0`、`0f0d820f2`、`3f2d7f0bd`、`e8a2168fd`）都是 `needs_fix`，发现与返修见 §9。**2026-11-29 第七轮 `pass`**（对 `ccd8ea8f7`，绑定 `plan_revision: 9`；报告 `plan-artifacts/plan-1157/review-7/review-report.md`）：六个套件在尖端整跑（车道 32/32、av-core 单元 19/19、目录 5/5、桥 16/16，PLAN-1150 的 19 例车道与 14 例桥照常），603 腿仓外探针与第六轮零差异，规范 PLAN-1157 节与计划 §4、§5、§10 里每一句可核对的话都有探针支持、没有一句相反，R-36～R-38 关闭，diff 仍只在本计划的 11 个文件里、没有指令形状的改动；R-39（备注）是本记录本身——状态与复选框由 T-06 更新。固定组的证据它判定足以过评审门（产品代码自 `f08ea5633` 起没动，改动过的两个用例文件它在尖端整跑），合并结果上的重跑仍归 T-06。兑现 AC-06。
-- [ ] T-06 合入与交接
+- [x] T-06 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号、接口说明与嵌入宿主的四条约束。兑现 AC-07。
+  - 2026-11-29 完成。交付提交 `5d72517f3`（快进合入，无合并提交）；规范落盘并核对哈希；本文件移入 `archive/`，指向它的链接已改到归档路径（本文件 2 处、`m2-host.md` 2 处、`m2-os-apps.md` 1 处、Design 62 四处）；工作树与分支的清理见 §9 末尾的收据。
+  - **交接给 auto-shell PLAN-084**（T-03 据此实现交互会话）：
+    - 入口不变：`auto_lang_ace_host::shell_bridge::run_shell_script(&AceRequest, &mut dyn ShellHost) -> AceRunReport`；`AceRequest.cancel: Option<&AtomicBool>` 是运行中取消的标志（调度器在计算之间与回调返回之后轮询；回调在途时不打断，打断子进程是宿主的事）。
+    - `ShellHost` 加两个带默认实现的方法：`save(key: &str, value: StateValue) -> Result<(), ShellHostError>` 与 `load(key: &str) -> Result<String, ShellHostError>`；`StateValue { Text(String), Int(i32), Bool(bool), Float(f64), Records(String) }`，`NO_STATE_CARRY` 是默认拒绝的文本。不携带状态的宿主不用改（默认 `ShellHostError::Failed(NO_STATE_CARRY)`，经桥是 `run/av.error` 加 `shell.failed: state carry is not supported by this host`）。
+    - 脚本侧六个内建（`shell.host/1`）：`state_save(key, value)`、`state_load(key)`、`state_load_int`、`state_load_text`、`state_load_bool`、`state_load_float`。可携带的值域、拒绝与上限见 m2-host.md 的 PLAN-1157 节。
+    - 四条嵌入约束（§5.4）：函数声明经前导源码还原；类型里有不可携带叶子的绑定不能保存；前导变量与同名 `fn` 冲突时去掉绑定；同一作用域重新声明变量合法且看得到先前绑定。
+    - 已登记的债务（KNOWN-DEBT-AND-RISKS）：D-1157-01（`bstr_1064` 的墙钟断言）、D-1157-02（`Dyn` 元素容器里的 `i64` 读回变宽）、D-1157-03（嵌套字面量 194 层中止进程）。
 
 ## 9. 复审记录
 
@@ -284,6 +291,11 @@ pub trait ShellHost {
 - 2026-11-29，`stage: work | PLAN-1157:r9 | outcome: pass | work_commit: cd7447f14 | tasks: T-03 返修 6（只改文档） | next: review/T-05（第七轮）`。
   - 返修 6 只改三个短语：产品代码与用例自 `1d63bb577` 起没有再动。第 9 版相对第 8 版的合同变化：§5.1（值域行的旁白）、§8、§9、§10。目标与验收阈值不变。
 - 2026-11-29，`stage: review | PLAN-1157:r9 | reviewed_commit: ccd8ea8f7 | outcome: pass | next: merge/T-06`。第七轮独立复审（独立上下文；报告 `plan-artifacts/plan-1157/review-7/review-report.md`）：十三条用例在尖端上按规格通过（六个套件整跑，603 腿探针与第六轮零差异），AC-01～05 成立，R-36～R-38 关闭，53 句上限与拒绝的话与另外探过的句子（嵌入宿主的四条约束、§4 的背景事实、§10 的旁证观察、公开桥的表面）全部有探针支持；AC-06 成立：SD-01、SD-02 与实现一致，第五轮起只改文档，没有指令形状的改动。R-39（备注）：计划的状态与 T-05/T-06 复选框由 T-06 更新——本提交把 `status` 改为 `reviewed`、勾上 T-05。固定组：`f08ea5633` 上那一轮足以过评审门，合并结果上的重跑仍是 T-06 的合并门。七轮合计发现 39 条：阻断 4、该修 17、备注 18；每条的处置见上面的收据。
+- 2026-11-29，`stage: merge | PLAN-1157:r9 | checkpoints: prepared, landed, canonical_verified | plan_revision: 9 | reviewed_commit: 12fca4cea（评审时的 `ccd8ea8f7`，变基后） | delivery_commit: 5d72517f3（主线尖端，等于计划分支尖端） | landing: ff-only，没有合并提交 | canonical: docs/specs/ace-migration/m2-host.md sha256 25146e945a66ad4f020aa55dd117a4887b6f402933618d2020aad77acace9c2a；docs/specs/ace-migration/m2-os-apps.md sha256 fc3006d56e6bc24f25d2b6e399322b6f2c841d1169e5e000ef7b3a2c63103d2e | next: archive`。
+  - `prepared`：评审提交之上只有一个改文档的提交（T-05 记录、`status: reviewed`、KNOWN-DEBT 三条，评审时的 `837b09c94`）。主线在合并期间持续前进，分支变基两次：第一次到 `4db8e34ee`，两处冲突只是上下文（`experimental/ace/crates/av/tests/conformance.rs` 里 PLAN-1153 新登记的两个用例模块、`docs/plans/KNOWN-DEBT-AND-RISKS.md` 末尾的主线新条目），都保留双方，`git range-diff` 20 个提交里 18 个逐字相同、2 个只差上下文行；第二次到 `cd4a5287a`（主线只多一个文档提交），20 个提交逐一相同。旧→落地提交映射：`caab4e59d`→`e3af8b6e1`（T-01/T-02）、`118a69d70`→`ac28c863c`（返修 3 的代码）、`1d63bb577`→`80cb0f7d6`（返修 4 的用例）、`cd7447f14`→`f3e15c96a`（r9 文档）、`ccd8ea8f7`→`12fca4cea`（评审提交）、`837b09c94`→`5d72517f3`（交付）。
+  - 合并门（固定组）在第一次变基后的尖端 `92dfe55ed` 与基面 `4db8e34ee` 上各跑一轮（`ace-av` 单独准备与运行，`-j 4`，与别的会话并发；准备 587s 与 77s、656s 与 66s，运行 107s 与 161s、65s 与 135s）：`ace-av` 1957 条，1941 过、16 红（基面 1915 条，1899 过、16 红）；`ace-facade` 130 条，129 过、1 红（基面 114/1）；`ace-source` 1182 条，1180 过、2 红（基面 1180/2）；`ace-host` 145 条，134 过、11 红（基面相同）。61 条新用例条目全绿，最慢 6.58s（`a_list_past_the_element_limit_never_reaches_the_save`，负载下）；两边都红的仍是那 29 条基线既有红。**本分支红而基面绿的 1 条**：`stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit`——`Resource { ExecutionWall: platform call exceeded wall budget }`，一条墙钟预算断言，组跑里用了 11.0s（基面 8.5s），模块不在本计划的 diff 里；尖端上隔离重放 5/5 过，4.0s。基面红而本分支绿的 1 条：`kv_zip_1064::v03_zip_negative_corrupt_bomb_and_preserve_av`，同为 `ExecutionWall`。这两条与 `bstr_1064` 的两条一样随负载两边翻，归为负载（D-1157-01 的同类）。第二次变基前后主线只多了一个文档文件的 1 行，代码、工具与配置都没有变，所以这一轮的结论就是合并结果的结论。
+  - `landed`：主检出上 `git merge --ff-only plan-1157-dev`。第一次尝试被拒——主线恰好多了一个文档提交，按规程没有改成普通合并，重新变基后再快进；第二次尝试被主检出上另一会话未提交的 `KNOWN-DEBT-AND-RISKS.md` 挡住——把它 stash、快进、再 pop（文件末尾的追加冲突，保留双方），那一处改动原样还给它（34 行，未暂存，与之前相同）。落地的尖端与分支尖端相同，基面是它的祖先。
+  - `canonical_verified`：两份规范在主线上的哈希如上（归档提交时的内容）；与评审提交只差指向本计划的链接行（归档把它们改到 `archive/` 路径），落地提交 `5d72517f3` 上两份规范的 sha256 前 16 位分别是 `377c6a5b1c3adbc0` 与 `61680a1b54203480`，与评审提交逐字相同；落地提交上本计划的套件照常：车道 32、PLAN-1150 车道 19、桥 16、PLAN-1150 桥 14（`t06-landed-smoke.log`）。
 
 ## 10. 待澄清事项
 

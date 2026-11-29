@@ -296,12 +296,12 @@ Rust 的 `form=pure ret=i32` 可以声明 `(&F0Callback, i32, i32) -> i32`。Aut
 - `run_shell_script` 的任何拒绝都在运行之前：argv、stdin 文本、非默认入口、额外能力位、`grants`、`provider` 各得具名拒绝（`ace.<字段>/unsupported`）；脚本写 console（`print`、`eprint` 或 `shell_run`）而请求未选 console 得 `ace.console/required`，宿主零调用。只与宿主往来、不写 console 的脚本不需要 console 车道。
 - 能力位是解析期的门，加上 `validate_import` 在 `verify_mir` 里的结构核对；单模块的 `execute_sched` 车道没有运行期的能力位授权检查。
 - 文本上限 1 MiB 沿 json 原语，待 auto-shell 的真实脚本确认是否需要调整。
-- 值跨运行携带（`state_save` 与类型化读取）和执行中取消的观察点由 [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md) 交付，见下一节；会话内的回调与 console 由本节的公开桥承载。
+- 值跨运行携带（`state_save` 与类型化读取）和执行中取消的观察点由 [PLAN-1157](../../plans/archive/1157-ace-shell-host-state-carry.md) 交付，见下一节；会话内的回调与 console 由本节的公开桥承载。
 
 ## PLAN-1157：状态携带内建（`shell.host/1` 的 `state_save` 与类型化读取）
 
 > 来源：[Design 62](../../design/62-ace-host-callback-lane.md) 阶段 2、
-> [PLAN-1157](../../plans/1157-ace-shell-host-state-carry.md)。承接上一节：`run_shell_script` 是无状态入口，
+> [PLAN-1157](../../plans/archive/1157-ace-shell-host-state-carry.md)。承接上一节：`run_shell_script` 是无状态入口，
 > 每次运行从空程序开始，脚本声明的绑定在运行结束后不存在；嵌入宿主（auto-shell 的交互会话）要在多次运行之间
 > 保留值，只能由脚本自己交出来。
 
