@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1165
-status: reviewed
+status: archived
 feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
