@@ -640,18 +640,81 @@ pub fn run_foreign_chain(
     foreign: &ForeignSpec,
     capture: &mut ConsoleCapture,
 ) -> Result<(ExecOutcome, ExecTrace), Json> {
-    let (admitted, mut table) = load_provider(foreign)?;
+    match run_foreign_chain_primed(None, source, path, caps, foreign, capture) {
+        // An unprimed chain has no side program, so the outer layer cannot fail.
+        Ok(result) => result,
+        Err(preparation) => unreachable!("unprimed chain has no preparation: {preparation}"),
+    }
+}
+
+/// A side program of a primed chain (PLAN-1148): `(path, source)` run on the
+/// SAME provider session as the case, its console output discarded.
+pub type SideProgram = (&'static str, String);
+
+/// The foreign-capable ordinary chain with optional side programs on the
+/// provider session (PLAN-1148).
+///
+/// The provider closure is loaded by this chain and released when it returns
+/// (`PreparedRustLibrary` is dropped with the stub table), so a separate
+/// chain can never prepare the interpreter for another one: a declared import
+/// fixture has to be installed on the case's own session.
+/// `insert` runs before the case, `release` after it on every outcome.
+///
+/// The outer `Err` is a NAMED preparation/release failure (the case did not
+/// run, or its run cannot be trusted); the inner `Result` is the case's own.
+pub fn run_foreign_chain_primed(
+    sides: Option<(&SideProgram, &SideProgram)>,
+    source: &str,
+    path: &str,
+    caps: &[String],
+    foreign: &ForeignSpec,
+    capture: &mut ConsoleCapture,
+) -> Result<Result<(ExecOutcome, ExecTrace), Json>, String> {
     // PLAN-1094: the py bridge is an ordinary-AV provider like any other,
     // but its failures stage the Python exception lanes — the runtime must
     // attach the error observers so a failed py op unwinds as a
     // `LanguageErrorKind::Python(class)` language error (catchable).
+    let (admitted, mut table) = match load_provider(foreign) {
+        Ok(loaded) => loaded,
+        Err(error) => return Ok(Err(error)),
+    };
     if foreign.provider == "py" {
-        table
-            .bind_python_error_observers(&admitted)
-            .map_err(|e| diag("foreign.py-observer", format!("{}: {}", e.code, e.message)))?;
+        if let Err(e) = table.bind_python_error_observers(&admitted) {
+            return Ok(Err(diag(
+                "foreign.py-observer",
+                format!("{}: {}", e.code, e.message),
+            )));
+        }
     }
-    let program = compile_foreign_program(source, path, "d_main", caps, &admitted)?;
-    execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, &mut table)
+    let run_side = |side: &SideProgram,
+                    table: &mut ForeignStubTable,
+                    capture: &mut ConsoleCapture|
+     -> Result<(), String> {
+        let (side_path, side_source) = side;
+        let program = compile_foreign_program(side_source, side_path, "d_main", caps, &admitted)
+            .map_err(|e| format!("{}: {}", e["stage"], e["message"]))?;
+        match execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, table) {
+            Ok((ExecOutcome::Success { .. }, _)) => Ok(()),
+            Ok((other, _)) => Err(format!("did not succeed: {other:?}")),
+            Err(error) => Err(format!("{}: {}", error["code"], error["message"])),
+        }
+    };
+    if let Some((insert, _)) = &sides {
+        let mut discarded = ConsoleCapture::default();
+        run_side(insert, &mut table, &mut discarded)?;
+    }
+    let program = compile_foreign_program(source, path, "d_main", caps, &admitted);
+    let result = match program {
+        Ok(program) => {
+            execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, &mut table)
+        }
+        Err(error) => Err(error),
+    };
+    if let Some((_, release)) = &sides {
+        let mut discarded = ConsoleCapture::default();
+        run_side(release, &mut table, &mut discarded)?;
+    }
+    Ok(result)
 }
 
 /// Portable output of the ordinary foreign front door.

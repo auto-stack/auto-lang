@@ -131,20 +131,34 @@ fn p1137_corpus_lists_every_case_in_file_order() {
         2,
         "only the torch cases run under the corpus A2PY runner"
     );
-    // The corpus AV runner cannot import the fixture module: every dispatch
-    // probe carries the check-level `#ignore` (recorded as SKIP, never run,
-    // never PASS); only the two torch probes are runnable there.
+    // PLAN-1148: the corpus AV runner imports the fixture module through the
+    // case's declared import fixture — every dispatch probe is enabled (no
+    // check-level `#ignore`) and declares exactly the shared module; a torch
+    // probe imports nothing of its own and declares nothing.
+    let declared = "import-module: \"ace-m2/python-1137/pyops_1137.py\"";
+    assert!(
+        !CORPUS.contains("\n#ignore\n"),
+        "no probe of this corpus is skipped any more"
+    );
     for name in EVERY_CASE {
-        let (_, probe) = corpus_case(name);
+        let (source, probe) = corpus_case(name);
+        assert!(!probe.contains("#ignore\n"), "{name}: the corpus runner must run it");
+        let dispatch = source.contains("use.py pyops_1137:");
         assert_eq!(
-            probe.starts_with("#ignore\n"),
+            dispatch,
             !name.contains("torch-"),
-            "{name}: the corpus runner must {} it",
-            if name.contains("torch-") {
-                "run"
-            } else {
-                "skip"
-            }
+            "{name}: only a dispatch case imports the fixture"
+        );
+        let heading = format!("\n## Case: {name}\n");
+        let (_, tail) = CORPUS.split_once(&heading).expect("named case");
+        let body = tail.split("\n## Case: ").next().expect("case body");
+        // The `### Auto` header is everything of the case before its fence.
+        let auto = body.split_once("\n```auto").expect("auto fence").0;
+        assert_eq!(
+            auto.contains(declared),
+            dispatch,
+            "{name}: {} the shared import fixture",
+            if dispatch { "declares" } else { "does not declare" }
         );
     }
 }

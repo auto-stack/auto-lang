@@ -399,6 +399,42 @@ fn worker_file_sha256(exe: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
+mod import_fixture_tests {
+    use super::*;
+
+    /// V-01: the worker's search-path directory holds EXACTLY the bytes
+    /// admission read — a later change to the authoring file does not reach
+    /// the run — and the file keeps the module's own name.
+    #[test]
+    fn plan1148_fixture_is_materialized_from_the_admitted_bytes() {
+        let root = std::env::temp_dir().join(format!("plan1148-av-{}", std::process::id()));
+        let artifact_dir = root.join("run");
+        std::fs::create_dir_all(&artifact_dir).unwrap();
+        let module = auto_test_case::ir::ResolvedImportModule {
+            virtual_path: "ace-m2/python-1137/pyops_t.py".into(),
+            bytes: b"MARK = 7\n".to_vec(),
+            sha256: "0".repeat(64),
+        };
+        let dir = materialize_import_fixture(&module, &artifact_dir).unwrap();
+        assert_eq!(dir, artifact_dir.join("import-fixture"));
+        assert_eq!(
+            std::fs::read(dir.join("pyops_t.py")).unwrap(),
+            b"MARK = 7\n".to_vec()
+        );
+        // A re-materialization after the admitted bytes changed writes the
+        // new admitted bytes under the same name.
+        let mut changed = module.clone();
+        changed.bytes = b"MARK = 8\n".to_vec();
+        materialize_import_fixture(&changed, &artifact_dir).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("pyops_t.py")).unwrap(),
+            b"MARK = 8\n".to_vec()
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+}
+
+#[cfg(test)]
 mod worker_identity_tests {
     use super::*;
 
@@ -2019,6 +2055,25 @@ fn run_check_impl(
 }
 
 // Transport changes do not create a second admission/expectation comparator.
+/// PLAN-1148: write the admitted import-fixture bytes under `artifact_dir`
+/// and return the directory the worker puts on the module search path.
+fn materialize_import_fixture(
+    module: &auto_test_case::ir::ResolvedImportModule,
+    artifact_dir: &Path,
+) -> Result<PathBuf, String> {
+    let file_name = module
+        .virtual_path
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("import fixture {:?} has no file name", module.virtual_path))?;
+    let dir = artifact_dir.join("import-fixture");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("import fixture dir: {e}"))?;
+    std::fs::write(dir.join(file_name), &module.bytes)
+        .map_err(|e| format!("import fixture materialization: {e}"))?;
+    Ok(dir)
+}
+
 fn run_check_with_transport(
     case: &ResolvedCase,
     check: &CheckSpec,
@@ -2501,6 +2556,26 @@ fn run_check_with_transport(
             "kind": foreign.kind,
             "provider": foreign.provider,
             "artifact_root": root,
+        });
+    }
+    // PLAN-1148: a case that declares an import fixture hands the worker a
+    // directory holding EXACTLY the bytes `resolve_case` read, hashed and
+    // escape-checked — materialized into this run's own artifact dir, so the
+    // imported module is the admitted one (never a later re-read of the
+    // authoring path) and the fixture never enters the project. The search
+    // path belongs to a prepared foreign provider, so a declaration with no
+    // provider binding would be a claim nothing can honour.
+    if let Some(module) = &case.import_module {
+        if av.foreign.is_none() {
+            return Err(format!(
+                "case declares the import fixture {:?} but its probe binds no foreign provider",
+                module.virtual_path
+            ));
+        }
+        let dir = materialize_import_fixture(module, artifact_dir)?;
+        request["import_module"] = serde_json::json!({
+            "path": module.virtual_path,
+            "dir": dir.display().to_string(),
         });
     }
     if family == RecipeFamily::LanguageSource {

@@ -398,3 +398,5 @@ mod plan1153_age_math_pow;
 mod plan1153_dynamic_rows;
 #[path = "cases/plan1157_state_carry.rs"]
 mod plan1157_state_carry;
+#[path = "cases/import_fixture_1148.rs"]
+mod import_fixture_1148;

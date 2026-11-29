@@ -792,6 +792,7 @@ fn decode_one_case(
     let mut auto: Option<String> = None;
     let mut auto_syntax: Option<Syntax> = None;
     let mut auto_path: Option<String> = None;
+    let mut auto_import_module: Option<String> = None;
     let mut vm_result: Vec<VmResultSection> = Vec::new();
     let mut vm_diag: Vec<VmDiagSection> = Vec::new();
     let mut rust_section: Option<RustSection> = None;
@@ -827,6 +828,7 @@ fn decode_one_case(
                     &mut auto,
                     &mut auto_path,
                     &mut auto_syntax,
+                    &mut auto_import_module,
                     &mut vm_result,
                     &mut vm_diag,
                     &mut vm_diag_message,
@@ -1969,6 +1971,7 @@ fn decode_one_case(
             payload: PayloadSpec::Text(source_text),
             syntax: auto_syntax.unwrap_or(Syntax::Auto),
             path: source_path,
+            import_module: auto_import_module,
         },
         files: auto_files
             .iter()
@@ -2215,6 +2218,7 @@ fn decode_h3_section(
     auto: &mut Option<String>,
     auto_path: &mut Option<String>,
     auto_syntax: &mut Option<Syntax>,
+    auto_import_module: &mut Option<String>,
     vm_result: &mut Vec<VmResultSection>,
     vm_diag: &mut Vec<VmDiagSection>,
     vm_diag_message: &mut Vec<VmDiagMessageSection>,
@@ -2233,7 +2237,7 @@ fn decode_h3_section(
 ) -> Result<(), AuthorError> {
     let title = sh.text.trim();
     let known: &[&str] = match title {
-        "Auto" => &["path", "final-newline", "eol", "syntax"],
+        "Auto" => &["path", "final-newline", "eol", "syntax", "import-module"],
         "VM result" => &["check-id", "final-newline", "compare", "tier", "fail-alloc-at"],
         "VM diagnostic" => &["check-id", "stage", "code", "tier", "fail-alloc-at"],
         "VM diagnostic message" => &["check-id", "stage", "code", "contains", "final-newline", "tier"],
@@ -2304,6 +2308,10 @@ fn decode_h3_section(
                 match a.key.as_str() {
                     "path" => *auto_path = Some(want_str(a)?),
                     "final-newline" => final_newline = want_bool(a)?,
+                    // PLAN-1148: the module this case's run must be able to
+                    // import. A virtual path (fixture-root relative) the same
+                    // admission admits as a `file:` payload.
+                    "import-module" => *auto_import_module = Some(want_str(a)?),
                     "syntax" => {
                         // PLAN-1062 CF-01: non-default source syntax is an
                         // explicit pair; default (auto) stays implicit.

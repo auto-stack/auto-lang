@@ -22,6 +22,18 @@ pub struct ResolvedFile {
     pub sha256: String,
 }
 
+/// A declared import fixture (PLAN-1148): one module file a run must be able
+/// to import from outside its own project. The bytes read and hashed at
+/// admission are what the run hands to the worker — the fixture is never
+/// materialized into the project, and `sha256` binds the run identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedImportModule {
+    /// Declared virtual path exactly as authored (fixture-root relative).
+    pub virtual_path: String,
+    pub bytes: Vec<u8>,
+    pub sha256: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedCase {
     pub spec: CaseSpec,
@@ -29,6 +41,8 @@ pub struct ResolvedCase {
     pub files: Vec<ResolvedFile>,
     /// Virtual path of the entry source.
     pub entry_path: String,
+    /// The declared import fixture, if the case declares one.
+    pub import_module: Option<ResolvedImportModule>,
     /// Combined hash over all files' `(virtual_path, sha256)` — the source
     /// identity an oracle PASS is bound to.
     pub source_sha256: String,
@@ -145,6 +159,36 @@ pub fn resolve_case(
         }
     }
 
+    // PLAN-1148: the declared import fixture. It is read and hashed here so a
+    // missing, escaping, oversized or reparse-pointed path is the same named
+    // preparation error every other payload reference gets — never a silent
+    // "the module just was not there". Like a `file:` payload the run gets
+    // THESE bytes, not a path to re-read later.
+    let import_module = match &spec.source.import_module {
+        None => None,
+        Some(rel) => {
+            let full = case_root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+            let bytes = read_bounded(&full, "max_sidecar_bytes", limits.max_sidecar_bytes)
+                .map_err(|e: AdmissionError| fail("import_module".to_string(), e.to_string()))?;
+            Some(ResolvedImportModule {
+                virtual_path: rel.clone(),
+                sha256: hex(&sha256(&bytes)),
+                bytes,
+            })
+        }
+    };
+    if let Some(module) = &import_module {
+        if !seen.insert(module.virtual_path.clone()) {
+            return Err(fail(
+                "import_module".to_string(),
+                format!(
+                    "import fixture {:?} collides with a project file path",
+                    module.virtual_path
+                ),
+            ));
+        }
+    }
+
     let mut combined = String::new();
     let mut ordered: Vec<&ResolvedFile> = files.iter().collect();
     ordered.sort_by(|a, b| a.virtual_path.cmp(&b.virtual_path));
@@ -154,12 +198,22 @@ pub fn resolve_case(
         combined.push_str(&f.sha256);
         combined.push('\0');
     }
+    // Appended only when declared, so every case without a fixture keeps its
+    // historical identity byte-for-byte.
+    if let Some(module) = &import_module {
+        combined.push_str("import-module\0");
+        combined.push_str(&module.virtual_path);
+        combined.push('\0');
+        combined.push_str(&module.sha256);
+        combined.push('\0');
+    }
     let source_sha256 = hex(&sha256(combined.as_bytes()));
 
     Ok(ResolvedCase {
         spec,
         files,
         entry_path,
+        import_module,
         source_sha256,
     })
 }
@@ -432,6 +486,7 @@ mod tests {
                 payload: PayloadSpec::Text("fn main() {}".into()),
                 syntax: Syntax::Auto,
                 path: "main.at".into(),
+                import_module: None,
             },
             files: paths
                 .iter()
@@ -510,5 +565,126 @@ mod tests {
         assert_eq!(rc.files[0].bytes, b"1 + 2\n".to_vec());
         assert_eq!(rc.entry_path, "main.at");
         assert_eq!(rc.source_sha256.len(), 64);
+    }
+
+    // ---- PLAN-1148: the declared import fixture ------------------------
+
+    fn fixture_dir(tag: &str, body: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("plan1148-ir-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pyops_t.py"), body).unwrap();
+        dir
+    }
+
+    /// The fixture directory as the author spells it (fixture-root relative).
+    fn fixture_rel(dir: &std::path::Path) -> String {
+        format!("{}/pyops_t.py", dir.file_name().unwrap().to_string_lossy())
+    }
+
+    fn with_import_module(spec: CaseSpec, rel: &str) -> CaseSpec {
+        let mut spec = spec;
+        spec.source.import_module = Some(rel.to_string());
+        spec
+    }
+
+    #[test]
+    fn import_module_decode_rejects_an_escaping_path() {
+        let src = |import: &str| {
+            format!(
+                "case {{\n  schema: \"autolang.case/1\"\n  id: \"t.import\"\n  \
+                 source: {{ block: \"s\", syntax: \"auto\", path: \"main.at\", import_module: {import} }}\n  \
+                 entry: {{ mode: \"program\" }}\n  \
+                 checks: [ {{ id: \"vm\", adapter: \"avm\", action: \"run\", \
+                 expect: {{ completion: \"success\" }} }} ]\n}}\n"
+            )
+        };
+        let ok = crate::atom::parse_contract(&src("\"ace-m2/pyops.py\"")).unwrap();
+        assert_eq!(
+            decode_case(&ok, &Limits::defaults())
+                .unwrap()
+                .source
+                .import_module
+                .as_deref(),
+            Some("ace-m2/pyops.py")
+        );
+        for bad in ["\"../pyops.py\"", "\"/abs/pyops.py\"", "\"C:/pyops.py\"", "\"a\\\\b.py\""] {
+            let v = crate::atom::parse_contract(&src(bad)).unwrap();
+            let error = decode_case(&v, &Limits::defaults()).unwrap_err();
+            assert!(format!("{error:?}").contains("import_module"), "{bad}: {error:?}");
+        }
+    }
+
+    #[test]
+    fn import_module_is_read_hashed_and_joins_the_source_identity() {
+        let dir = fixture_dir("identity", "MARK = 7\n");
+        let root = dir.parent().unwrap();
+        let doc = CaseDocument::parse(b"# src ^s\n```auto\nfn main() {}\n```\n").unwrap();
+        let limits = Limits::defaults();
+        let plain = resolve_case(spec_with_files(&[]), &doc, root, &limits).unwrap();
+        assert!(plain.import_module.is_none());
+        let declared = resolve_case(
+            with_import_module(spec_with_files(&[]), &fixture_rel(&dir)),
+            &doc,
+            root,
+            &limits,
+        )
+        .unwrap();
+        let module = declared.import_module.as_ref().unwrap();
+        assert_eq!(module.virtual_path, fixture_rel(&dir));
+        // The run gets THESE bytes — no path to re-read later.
+        assert_eq!(module.bytes, b"MARK = 7\n".to_vec());
+        assert_eq!(module.sha256, hex(&sha256(b"MARK = 7\n")));
+        // V-02: the fixture bytes are part of the identity the oracle PASS is
+        // bound to, and a case without a fixture keeps its historical hash.
+        assert_ne!(declared.source_sha256, plain.source_sha256);
+        std::fs::write(dir.join("pyops_t.py"), "MARK = 8\n").unwrap();
+        let changed = resolve_case(
+            with_import_module(spec_with_files(&[]), &fixture_rel(&dir)),
+            &doc,
+            root,
+            &limits,
+        )
+        .unwrap();
+        assert_ne!(changed.source_sha256, declared.source_sha256);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn import_module_missing_is_a_named_preparation_error() {
+        let dir = fixture_dir("missing", "MARK = 7\n");
+        let root = dir.parent().unwrap();
+        let doc = CaseDocument::parse(b"# src ^s\n```auto\nfn main() {}\n```\n").unwrap();
+        let limits = Limits::defaults();
+        // Nothing was written under the declared name: a named error, with
+        // the message naming the file that was looked for.
+        let error = resolve_case(
+            with_import_module(spec_with_files(&[]), "plan1148-ir-absent/pyops_t.py"),
+            &doc,
+            root,
+            &limits,
+        )
+        .unwrap_err();
+        assert_eq!(error.case_id, "t.case");
+        assert_eq!(error.path, "import_module");
+        assert!(
+            error.message.contains("plan1148-ir-absent"),
+            "the diagnostic names the missing fixture: {error:?}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn import_module_cannot_collide_with_a_project_file() {
+        let dir = fixture_dir("collide", "MARK = 7\n");
+        let root = dir.parent().unwrap();
+        let doc = CaseDocument::parse(b"# src ^s\n```auto\nfn main() {}\n```\n").unwrap();
+        let limits = Limits::defaults();
+        let spec = with_import_module(
+            spec_with_files(&[&fixture_rel(&dir)]),
+            &fixture_rel(&dir),
+        );
+        let error = resolve_case(spec, &doc, root, &limits).unwrap_err();
+        assert!(error.message.contains("collides"), "{error:?}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -286,16 +286,18 @@ Case，分两组：
   同一张量在右、在左各写一遍四种运算符，再加运行时 `int`/`f32`/`f64` 左值。
 - **分派组**（十七个 Case）：依赖确定性模块
   [pyops_1137.py](../../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)
-  （小型类与事件表）。两个语料运行器都无法把模块放进导入路径，所以这些 Case 不带
-  `av-language-parity` 标签、没有 `### Probe a2py`，并且 `### Probe av` 带语料**检查级
-  `#ignore` 标记**：`case-av-language-parity` 把它们具名记为 SKIP，不执行导入必然失败的程序
-  （`#ignore` 的跳过文案由语料固定为 AV 阶段议题 `AV-ONLY-1078-1096`，真实原因写在文件头）。
+  （小型类与事件表）。PLAN-1148 起这些 Case 在 `### Auto` 上声明它为导入夹具
+  （`import-module: "ace-m2/python-1137/pyops_1137.py"`，声明与作用域见
+  [文档式用例](document-cases.md) 的"导入夹具"条），`### Probe av` **不再带检查级 `#ignore`**：
+  `case-av-language-parity` 直接执行这十七条检查（此前只能具名记为 SKIP，即 D-1137-01）。
+  这些 Case 仍不带 `av-language-parity` 标签、没有 `### Probe a2py`（A2PY 侧继续走专项
+  `ace-a2x-python` 的 `py_binop_1137`，现行入口不变）。
   检查与其 oracle 保持声明：`### Probe av` 是
   **lane 中立的 oracle**：`stdout`、`error-kind`、`error-span` 在 AV 与 A2PY 上必须相同，
   `message-contains` 写出 Python 类名（`error-type` 只属于 A2PY 探针，这里不用）。由
   `ace-abi` 的 `py_binop_1137`（AV 普通语言入口）与
   `ace-a2x-python` 的 `py_binop_1137`（生成的原生程序）在同一份作者源上执行（A2PY 侧以
-  SHA-256 钉住源码）。
+  SHA-256 钉住源码）；`ace-abi` 的语料清单测试同时固定十七条"已启用且逐条声明同一夹具"。
 
 每个分派 Case 打印各运算的结果（浮点）和随后的事件表；一个正向方法用一条算术规则从自身
 值作答，其反向孪生方法用另一条规则，所以结果本身就指认了运行的方法。未捕获的四个 Case

@@ -50,11 +50,12 @@ venv（`D:\autostack\.tools\a2py-py314-numpy\Scripts\python.exe`）。
 ## 语料运行器的范围
 
 torch 两例带 `av-language-parity` 标签与 `### Probe a2py`，由 `case-av-language-parity` 与
-`case-a2py-language-parity` 运行。分派用例依赖本模块，而两个语料运行器都无法把模块放进
-导入路径，所以它们不带 `av-language-parity` 标签、没有 `### Probe a2py`，并且 `### Probe av`
-带语料检查级的 `#ignore` 标记：AV 运行器把它们**具名记为 SKIP**，而不是去跑一个导入必然失败
-的程序（`#ignore` 的跳过文案由语料固定为 AV 阶段议题 `AV-ONLY-1078-1096`；真实原因即本段，
-写在每个文件的文件头里）。oracle 本身保持声明：`### Probe av` 是 lane 中立的，由
-`experimental/ace/crates/abi/tests/cases/py_binop_1137.rs`（AV）与
-`experimental/ace/crates/a2x-python/tests/py_binop_1137.rs`（A2PY）在同一份作者源上执行并
-与参考对照。
+`case-a2py-language-parity` 运行。分派用例依赖本模块：PLAN-1148 起每个分派用例在 `### Auto` 上
+声明 `import-module: "ace-m2/python-1137/pyops_1137.py"`，AV 运行器读入这份文件、把它绑定进用例
+的源码身份，并在该次运行自己的 provider 会话上把（准入字节的）所在目录放到模块搜索路径最前，
+所以 `### Probe av` 不再带 `#ignore`，由 `case-av-language-parity` 直接执行。这些用例仍不带
+`av-language-parity` 标签、没有 `### Probe a2py`：A2PY 侧继续由专项
+`experimental/ace/crates/a2x-python/tests/py_binop_1137.rs` 把模块副本放到生成入口旁运行。
+oracle 本身保持 lane 中立，由
+`experimental/ace/crates/abi/tests/cases/py_binop_1137.rs`（AV）与上述 A2PY 专项在同一份作者
+源上执行并与参考对照。

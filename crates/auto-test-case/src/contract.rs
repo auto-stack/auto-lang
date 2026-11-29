@@ -168,6 +168,13 @@ pub struct SourceSpec {
     pub syntax: Syntax,
     /// Virtual project path; extension must match `syntax`.
     pub path: String,
+    /// PLAN-1148: a module file this case's run imports from outside the
+    /// project — a virtual path (fixture-root relative) admitted by the same
+    /// rules as a `file:` payload. Its bytes join the case's source identity
+    /// and its directory becomes the run's module search path, so a case that
+    /// needs a prepared fixture no longer has to be skipped. `None` for the
+    /// overwhelming majority of cases, which import nothing of their own.
+    pub import_module: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1021,7 +1028,11 @@ fn decode_source(
     version: ContractVersion,
 ) -> Result<SourceSpec, ContractError> {
     let pairs = as_obj(v, path)?;
-    let f = Fields::new(path, pairs, &["block", "file", "text", "syntax", "path"])?;
+    let f = Fields::new(
+        path,
+        pairs,
+        &["block", "file", "text", "syntax", "path", "import_module"],
+    )?;
     let payload = decode_payload_from(&f)?;
     let syntax = match req_str(&f, "syntax")?.as_str() {
         "auto" => Syntax::Auto,
@@ -1058,10 +1069,22 @@ fn decode_source(
             ),
         ));
     }
+    // PLAN-1148: the declared import fixture is a virtual path, but its
+    // extension belongs to the FOREIGN module (e.g. `.py`), never to the
+    // source syntax, so only the path domain is checked here.
+    let import_module = match opt_str(&f, "import_module")? {
+        None => None,
+        Some(rel) => {
+            validate_virtual_path(&rel)
+                .map_err(|e| err(&f.path_of("import_module"), e.to_string()))?;
+            Some(rel)
+        }
+    };
     Ok(SourceSpec {
         payload,
         syntax,
         path: path_v,
+        import_module,
     })
 }
 
