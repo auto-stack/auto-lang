@@ -1,0 +1,149 @@
+---
+plan_id: PLAN-1161
+status: drafting
+feature_name: AC guest 宿主派发面
+author: [Codex]
+created_at: 2026-11-29
+updated_at: 2026-11-29
+plan_revision: 1
+current_step: 0
+total_steps: 6
+depends_on: [PLAN-1160, PLAN-1097, PLAN-980]
+supersedes_spec_components: []
+new_spec_components: [docs/specs/ace-migration/m2-ac-guest-host.md]
+touched_goals: [GOAL-002]
+affects: [ace-migration, autoui]
+---
+
+# [PLAN-1161] AC guest 宿主派发面
+
+## 0. 变更摘要
+
+2026-11-29 立项。依据 [Design 63](../design/63-ac-autoui-native-host-seam.md) §5 阶段 2。
+[1097](1097-ace-ac-autoui-w2-and-age-host.md) T-01 实测确认：同一 Iced 宿主、`Component`
+路由、会话·实例·代际纪律、guest→host 的 ui980 效果面与 frame/state 读回都可复用，缺的只有
+"in-process、可承载 `Str` 与实例状态的 host→guest 机器派发面"。[1160](1160-ac-component-loadable-module.md)
+交来可加载模块后，本计划把它接进真实窗口并取 V-AC-DESKTOP/OWNER 证据交给 1097 签发
+`IF-1068-AC-DESKTOP`。当前 drafting，0/6，未实施。
+
+## 1. 目标
+
+让宿主在一个真实 Iced 窗口里装载 AC 模块、把 typed 事件派发进机器码、由机器码执行计数类业务
+与绑定，并把状态与可见帧分别读回；同时保 980/981 已交的会话纪律与负控：
+
+- 事件只经受检入口派发；未知消息／arity 错／类型错／权限未授在产生 UI 效果前拒。
+- 两实例共用同一模块、各自状态根，互不串；关闭重开与迟到事件按代际拒绝。
+- 中文文本仍走 ui980 的 `apply_text`（`(ptr, len)` 形态），进程内调用，不经序列化。
+- 负控可判别：拆掉 UI 提交、宿主偷读 AV、切断 AC 派发、rustc 编 guest 四条分别判红。
+
+## 2. 架构方案
+
+```mermaid
+flowchart TD
+  RUN["run -r vm / ace_node_desktop_window<br/>AUTO_UI_ENGINE=ac"] --> ENG{"BridgeEngine"}
+  ENG -->|现有| AV["AV: ComponentEventSession"]
+  ENG -->|本计划| ACG["AC guest 后端"]
+  ACG --> LOAD["RawLibrary::load(&lt;stem&gt;.acmod.dll)<br/>回执校验"]
+  ACG --> ROOT["每实例状态根分配/释放"]
+  ACG --> DISP["事件 → acmod.call.&lt;ordinal&gt;.v1<br/>（state, payload frame）"]
+  DISP --> RD["读回：state.cells 标量 + evidence()"]
+  DISP -->|"机器码调用导入符号"| UI["ui980.apply_text/apply_int/…"]
+```
+
+关键决定：AC guest 与 AV 并存为 `BridgeEngine` 的第三臂，**不改 AV 臂**；窗口、路由、
+实例簿记、证据 JSON 与负控骨架全部复用，新代码集中在装载、状态根、派发与读回四处。
+
+## 3. 技术栈
+
+auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`NodeDesktopBridge`、
+`Ui980Hooks`、`evidence()`）、`examples/ace_node_desktop_window.rs` 驱动；auto-lang
+`crates/auto-lang-ace-host`（`RawLibrary::load` 既有装载路径、provider 受理）与 1160 的模块回执。
+实施跨两仓：`D:/autostack/.wt/lang-1161/auto-lang` 与同组 `auto-ui` 工作树，分支 `plan-1161-dev`；
+证据归 `D:/autostack/plan-artifacts/plan-1161/`。
+
+## 4. 需求分析与背景调查
+
+| 事实 | 证据 |
+|---|---|
+| 宿主入口与窗口路径已交 | `auto-ui-tools/src/run_vm.rs:65-94,188`；`auto-ui-runtime/src/ui/ace_node_desktop.rs:6161-6210` |
+| 事件路由与会话纪律已交 | `NodeDesktopBridge::dispatch_event`、`push_event`、`push_late_event`、`close_host_session` |
+| guest→host 效果面已交 | `Ui980Hooks`＋`ui980.*` 符号；`WidgetHostProvider` |
+| 读回面已交 | `states(instance)`、`evidence()`（frames_rendered/applies/texts/labels/states） |
+| 已有装载能力 | `RawLibrary::load`（`ace_node_desktop.rs:1402`、`ensure_ui980_provider`） |
+| 缺的只有 host→guest 机器派发 | 1097 §5 T-01 冻结表；Design 63 §1 |
+| AV 控制面独立预期 | `p980_node_desktop_counter_trajectory_and_two_instance_ratio` exit 0 |
+
+## 5. 详细设计
+
+### 后端形态
+
+| 项 | 契约 |
+|---|---|
+| 选择 | `AUTO_UI_ENGINE=ac`（与既有 `ace` 并列；`ace` 不动）；缺模块或回执不合法时**不静默降级**到 AV，直接具名失败 |
+| 装载 | 按回执校验 `manifest_fp`、导出集、`state.size/align`；不一致拒装 |
+| 实例 | `open` 分配状态根并跑 init 一次；两实例两状态根；`close` 释放并令该代入口失效 |
+| 派发 | 事件按 `msg` → 回执 ordinal → `acmod.call.<ordinal>.v1(state, frame)`；返回状态与错误分态 |
+| 文本 | 文本叶入口返回值经 ui980 `apply_text` 提交；借用只在调用期有效，提交前复制 |
+| 读回 | `states(instance)` 读状态根标量 cell；`evidence()` 增加 `engine: "ac"` 与模块指纹 |
+| 迟到事件 | 关闭后到达的事件按代际拒，不改新实例状态 |
+
+### 负控（沿用 1097 V-AC-DESKTOP 的判别式）
+
+| 负控 | 期望 |
+|---|---|
+| 拆掉 UI 提交（只算状态不 apply） | 状态对但 `frames_rendered`／`applies` 判红 |
+| 宿主偷读 AV（用 AV 结果填状态） | 机器码未派发即被 `entry_seqs` 类计数抓到，判红 |
+| 切断 AC 派发（不调入口） | 状态不前进，判红 |
+| 用 rustc 编 guest 顶替机器码 | 模块指纹／回执不符，拒装 |
+
+### 规范增量
+
+| ID | 动作 | 目标 | 验收 |
+|---|---|---|---|
+| SD-1161-01 | new | `docs/specs/ace-migration/m2-ac-guest-host.md`（AC guest 后端的装载、状态根、派发、读回、拒绝面） | AC-01～AC-04 |
+
+`m2-autoui.md` 的 AC 宿主条款仍由 1097 的 `SD-AC-DESKTOP` 在 W2 阶段统一沉淀；本计划只提供
+已验证事实与收据，不重复占用该组件的 supersede 权。
+
+## 6. 测试设计
+
+| 验证 | 真实输入与判据 |
+|---|---|
+| V-AC-DESKTOP | `ace_node_desktop_window.exe --source …/ace-node-counter/src/front/app.at --evidence … --script "3:click:0:2,5:click:0:2,7:click:1:2"`：真窗、state 轨迹 `0→1→0→0`、两实例 `2:1`、`frames_rendered ≥ min-frames`、`errors=[]` |
+| V-AC-DESKTOP-OWNER | 借用/owned 输入、错 ABI 或类型、权限、代际、关闭重开与旧代迟到：错误前拒、保旧、复原、最后 owner 释放 |
+| V-AC-NEG | §5 四条负控分别判红 |
+| V-AC-AV-PARITY | 同源 AV 控制面 `p980_node_desktop_counter_trajectory_and_two_instance_ratio` 与 `p980_node_desktop_hello_sources_av_texts_through_ffi` 保持绿 |
+| V-AC-CLOSE | 关闭后释放状态根、重开取新代、迟到事件不复活；进程退出无泄漏句柄 |
+
+真窗单实例错峰；每行独立 `--evidence` 路径。固定组：auto-lang 侧按触面选
+`cargo t ace-abi`／`ace-host`；auto-ui 无固定组，按现有 ACE 桥测试入口逐条运行并记命令与退出码。
+
+## 7. 验收标准
+
+| AC | 阶段 | 通过条件 |
+|---|---|---|
+| AC-01 | work | V-AC-DESKTOP 真窗通过：机器码 handler 真接收 typed 事件，状态与可见帧分别读回 |
+| AC-02 | work | V-AC-DESKTOP-OWNER 通过：双实例、错 ABI、代际、关闭重开、迟到、释放 |
+| AC-03 | work | 四条负控分别可判别地红；AV 控制面未回归 |
+| AC-04 | review | 独立复核装载/派发/读回证据与模块身份，核负控真实性 |
+| AC-05 | merge | 后端落主，向 1097 交 V-AC-DESKTOP* 收据（供 `IF-1068-AC-DESKTOP` 签发）与提交号 |
+
+## 8. 执行步骤
+
+| task | owner_stage | depends_on | 工作及结果 |
+|---|---|---|---|
+| [ ] T-01 装载与回执校验 | work | 1160 合入版本 | `AUTO_UI_ENGINE=ac` 通道、模块装载、回执校验、拒装面 |
+| [ ] T-02 状态根与实例生命周期 | work | T-01 | `open`/`close` 分配释放、两实例隔离、代际失效、重开取新代 |
+| [ ] T-03 事件派发与文本提交 | work | T-02 | `msg`→ordinal 派发、载荷 frame、文本叶经 ui980 提交、错误分态 |
+| [ ] T-04 读回与证据面 | work | T-03 | `states()` 读状态根、`evidence()` 加 engine/模块指纹，供 1097 引用 |
+| [ ] T-05 真窗与负控 | work | T-04 | 跑 §6 五条验证，取真窗证据与四条负控；AV 控制面回归 |
+| [ ] T-06 合入与收据交接 | merge | 独立复审 pass | 落主并向 1097 交收据与提交号；规范增量沉淀 |
+
+## 9. 复审记录
+
+2026-11-29 stage: new | plan_id: PLAN-1161 | plan_revision: r1 | outcome: pass（设计 63 阶段 2 的可执行合同；复用面与缺口均由 1097 T-01 实测支撑） | next: work（待 1160 合入后从 T-01 启动） | 本轮只立项，未实现、未运行、未建树。
+
+## 10. 待澄清事项
+
+- 1160 的状态根定案（B1/B2）决定本计划 `open` 的分配形态；T-01 按回执 `state.mode` 分支实现。
+- 真窗证据的窗口单例与错峰窗口按仓内既有纪律执行；若与 1159 的原页复验冲突，按时间片排队。
