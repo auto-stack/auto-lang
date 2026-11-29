@@ -10,7 +10,8 @@
 宿主进程内装载后按事件调用导出入口。**不新造语义**：值面、cell 表、handler 集与文本叶都是
 AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（机器码 + 导出表，而非 ABC + 解释器）。
 
-不做：JIT；改 MIR/ABC 指令集；`Str`/record 类型 model 字段的原生状态 cell（标量车道边界）；
+不做：JIT；改 MIR/ABC 指令集；`Str`/record 类型 model 字段的原生状态 cell（标量车道边界——
+**根模式车道已交，见 [native-instance-state.md](native-instance-state.md)**）；
 跨 ABI 传 `iced::Element`、Rust trait/闭包或 `String` 借用布局；Linux 腿。
 
 ## 2. 产物

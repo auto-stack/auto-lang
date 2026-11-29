@@ -1,0 +1,81 @@
+# auto-ac 原生实例状态（`ac.state/1` 状态根车道）
+
+> Status: active（2026-11-30 PLAN-1165 交付，Design 65）。一份 AC 机器模块在**同一进程内**服务
+> 多个实例：每实例一块宿主分配、模块布局的**状态根**；`model` 字段（标量、`str`、已声明 record）
+> 在根内按实例持久化，可读、可写、可覆盖、可释放；失败调用返回具名状态、根停在上一次提交，
+> 不结束宿主进程。本文只记录已实现且有探针/宿主套件绑定的契约；§8 列明未交项。
+
+## 1. 产物与模式
+
+| 项 | 契约 |
+|---|---|
+| 构建入口 | `ace_native::acmod::build_root(src, path, alias, capabilities, out_dir, libs)`（宿主 `acmod::build` 是模块模式，未变） |
+| 回执 | `ac.mod/1` 不变，新增 `module.state_mode: "root"` 与 `state {abi, size, align, size_entry, open_entry, release_entry}`；`cells[]` 用 `field_entry`＋`width`（4/8 标量、16 `str` 对、其它 4 的倍数为 record 字节镜像） |
+| 装载 | `acmod_load::parse_receipt` 接受 `module`/`root`；根模式要求 `state` 块、入口 `params[0] == "i64"`、`state` 三项导出都在导出名录内 |
+| 链接 | 根车道**恒链接文本运行时**（入口包装的 epoch API 与 release 的 `ac_rt_own_free` 在其中） |
+| 导入审计 | 根模式回执 `verify` 拒 `ExitProcess`/`mn_exit`/`mn_coll_abort`（`acmod.module.forbidden-import`）；模块模式保留既有进程退出契约 |
+
+## 2. 根布局（模块所有，宿主只拿 size/align）
+
+```text
++0        epoch 头（64B：magic / 队列长度·容量·偏移 / desc 偏移·长度 / cells 大小·偏移）
++cells_off cell 表：标量 8B 槽、str 16B 对（ptr i64, len i32）、record = record_layout 字节像（str 叶 12B、align 8）
++snap_off 快照（cells_size）
++queue_off 延迟释放队列（queue_cap × 16B）
++desc_off str cell 偏移表
+```
+
+`queue_cap` 取全模块 `GlobalSet`/`GlobalTake` 站点数＋owned 槽位数的最坏单调用上界（下限 16）。
+布局不进回执，模块可改布局而不改 ABI。
+
+## 3. 导出与帧
+
+| 导出 | 帧 | 说明 |
+|---|---|---|
+| `acmod.state.size.v1` | `() -> i32` | 根字节数 |
+| `acmod.state.open.v1` | `(state) -> i32` | 清 cell/队列、写头；`init` 包装先调它 |
+| `acmod.state.release.v1` | `(state) -> i32` | 释放根内全部 owned 叶（str cell＋record 的 str 叶）、清零；幂等 |
+| `acmod.call.<n>.v1` | `(state, 载荷…) -> i32` | 宿主可见入口：`begin → 体 → commit`；负 status 或 commit 中毒则 `rollback` 并返回该 status（中毒 = `-31`） |
+| `acmod.text.<n>.v1`（thunk） | `(state, out, cap) -> i32` | `>= 0` 长度、`-len` 容量不足、`i32::MIN + code` guest 失败 |
+| `acmod.field.<n>.v1` | `(state, out, cap, status) -> i32` | 标量写 4/8 字节（cap 不足 → `status = -30`）；`str` 写 len 字节（cap 不足 → 返回 `-len`、status 0）；record 写字节镜像（cap 不足 → `-size`） |
+
+## 4. 内部机器 ABI
+
+- 每个状态化函数的机器帧前导 `state: i64`；**status 首位返回**（`0` 成功、负为具名失败），
+  MIR 签名不变。
+- 文本叶例外：其帧保持 `(state) -> (ptr, len)`（x64 fastcall 三寄存器返回不可用），失败走既有
+  负长度通道，thunk 折进 `i32::MIN + code`。
+- 守卫失败返回 `-1000 - reason`；`LangFail` 返回 `-1001`；两者返回前都跑 exit sweep。状态化
+  车道不再引用 `ExitProcess`。
+
+## 5. owned 值语义
+
+| 动作 | 语义 |
+|---|---|
+| 读 `str`（`StrView` 目的） | 借视图（ptr,len），不复制、不释放 |
+| 读 `str`（`Str` 目的） | 克隆一份 owned 值（其自身 drop 释放） |
+| 写 | 先克隆新值，再替换；旧值恰释放一次（epoch 内入队，提交时释放） |
+| 移出 | 取走 (ptr,len)、cell 置空；失败回滚时该值随 epoch 扫掉（不在恢复后的 cell 引用集中），恰一次 |
+| record 读/写/移出 | 字节拷贝＋逐 str 叶克隆/释放；`RecordView` 为别名、`Record` 为克隆 |
+| 释放 | 根内所有 owned 叶逐次释放；二次 `release` 走空指针，幂等 |
+
+## 6. 调用事务（入口级）
+
+入口包装：`begin`（拷快照、记 ledger 起点、清队列）→ 体 → 成功 `commit`（释放队列）/ 失败
+`rollback`（恢复快照，按 ledger 释放本 epoch 内未被恢复 cell 引用的全部分配）。队列满 = 具名
+失败 `-31` 并回滚，绝不立即释放（否则破坏回滚保证）。嵌套调用共享入口事务。
+
+## 7. 宿主接入（AutoUI）
+
+`AcGuestEngine` 按回执 `state_mode` 分派：根模式 = 一份模块镜像 ＋ 每实例一块状态根；`init`
+逐根执行；`read_all` 走 `acmod.field`，文本走 stateful thunk；派发负 status 转
+`acmod.call.status` 错误；析构先逐根 `release` 再卸载。单线程串行派发是当前 epoch 全局指针的
+前提。
+
+## 8. 未交项
+
+- 组件前门的**嵌套字段写**（`.rec.field = …`）仍被 AGE 视图投影拒；探针用整 record 赋值覆盖。
+- `Article` 形（多 str 叶）与 023 真页需包导入面（D-1097-03）。
+- 宿主多线程派发需重新设计 epoch 绑定（当前仅单线程）。
+- `GlobalTake` 的端到端负控需包访问器产者。
+- 真窗帧渲染证据待交互桌面复跑（本计划在非交互会话只验证装载与 0 错误）。

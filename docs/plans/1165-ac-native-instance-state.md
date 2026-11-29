@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 8
-current_step: 5
+plan_revision: 9
+current_step: 6
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -183,7 +183,7 @@ flowchart TD
   - 做：`AcGuestEngine` 根模式（分配根、读回入口、关闭释放、事务失败转 `errors[]`）；002／001 原页真窗。
   - 验证：V-1165-HOST；`ace_node_desktop_ac` 12 例不回归；两实例对照。
   - 验收：AC-06。
-- [ ] T-06 B2 对照与 ABI 冻结（work）
+- [x] T-06 B2 对照与 ABI 冻结（work）
   - 依赖：T-05。
   - 做：P6 对照记录；关闭 Q-65-01～03 并写进 Spec；SD-1165-01/02/03 定稿。
   - 验证：回执版本/读回形状/事务深度三项在 Spec 中可追溯；`cargo t ace-native` 与 auto-ui 侧用例齐绿。
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r9 | outcome: T-06 pass（B2 对照＋ABI 冻结，规范 `docs/specs/auto-ac/native-instance-state.md`；Q-65-01～06 全关） | next: review（T-07）
 
 2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r8 | outcome: T-05（B-5）pass（V-1165-HOST，auto-ui `5ea21c40`，12/12；真窗帧为本环境排除） | next: work（T-06 ABI 冻结/B2 对照）
 
@@ -406,3 +408,25 @@ V-1165-RELEASE 扩面记录 ledger 配对。
   Counter 与 001-helloworld 均**装载成功、0 错误**（001 的 `field_names = [theme_name, dark_mode]`），
   但本会话的窗口框架 **frames 为空**（非交互桌面，画面未渲染）——真窗帧这条腿记为该环境的具名排除，
   交付面上由上面的 12 例宿主套件覆盖机器码轨迹/文本/两实例；交互桌面复跑一次即可补齐帧证据。
+
+### T-06 / B2 对照与 ABI 冻结（2026-11-30）
+
+**B2 对照（P6）**：同一 002 派生 Counter 源在两条 lane 上的记录：
+
+| 维度 | 模块模式（B2） | 根模式（B1/B5） |
+|---|---|---|
+| 实例隔离载体 | 每实例一份映射镜像（模块自己的 data cells） | 一份镜像 ＋ 每实例一块状态根 |
+| 隔离证据 | `acmod_machine_counter_trajectory_and_two_instance_isolation` **PASS**（0.677s，`ACE_TEXT_RUNTIME_LIB` 已设） | `acmod_state_probe` 2:1＋`ace_node_desktop_ac` `ac_node_desktop_counter_runs_in_machine_code` PASS |
+| `str`/record model 字段 | 拒（标量边界） | 支持（str cell 与 User 形 record） |
+| 失败出口 | trap → `ExitProcess(70)`（进程级） | 具名负 status（`-1000-reason`/`-1001`/`-31`），根回滚，宿主存活 |
+| 文本运行时 | 有文本叶才需要 | 恒需要（epoch API 在运行时里） |
+| 卸载 | 镜像 drop 即释放 | 先逐根 `release` 再卸载 |
+
+**ABI 冻结**：`docs/specs/auto-ac/native-instance-state.md`（新规范，回执版本、读回形状、事务深度、
+导入审计、owned 语义、宿主接入、未交项）；Design 65 §10 的 **Q-65-01～06 全部关闭**并写入设计表；
+`component-loadable-module.md` §1 的"不做"边界加根车道指针不再与之冲突。
+- 回执版本：`ac.mod/1` ＋ `module.state_mode` ＋ `state{}`（Q-65-01）。
+- 读回形状：每 cell 一个 `acmod.field.<n>.v1`＋`status` 分离错误/容量（Q-65-02）。
+- 事务深度：入口级串行、嵌套共享（Q-65-03）。
+- SD-1165-01（单线程串行派发前提）已写入规范 §7；SD-1165-02（`state_mode` 决定导入审计范围）§1；
+  SD-1165-03（文本叶无独立 status 字、折进 `i32::MIN+code`）§4。
