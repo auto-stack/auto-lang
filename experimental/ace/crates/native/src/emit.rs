@@ -72,6 +72,21 @@ pub fn cranelift_sig_of(module: &MirModule, ty: u32) -> Result<Signature, MnErro
     cranelift_sig_of_for(module, ty, WINCALL)
 }
 
+/// PLAN-1165: the stateful lane's machine frame — the private ABI with a
+/// leading `state: i64` parameter (the caller-owned instance state root).
+/// Results are unchanged in this step; the status channel belongs to the
+/// lane's error-exit work.
+pub fn cranelift_sig_of_stateful(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+) -> Result<Signature, MnError> {
+    let mut sig = cranelift_sig_of_for(module, ty, conv)?;
+    sig.params
+        .insert(0, AbiParam::new(cranelift_codegen::ir::types::I64));
+    Ok(sig)
+}
+
 /// PLAN-1040: the same private-ABI carrier mapping under a target-chosen
 /// call convention (`WindowsFastcall` for the frozen Windows target,
 /// `SystemV` for the Linux ELF target). Value surface is identical.
@@ -532,6 +547,21 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
     .map(|(object, _)| object)
 }
 
+/// PLAN-1165: emit one unit on the stateful lane (cells addressed through
+/// the leading `state` parameter; no module data object for cells).
+pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Stateful,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
     match ty {
         Some(
@@ -546,6 +576,64 @@ pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
         Some(MirType::I64 | MirType::U64 | MirType::F64) => Some(ir::types::I64),
         _ => None,
     }
+}
+
+/// PLAN-1165: the stateful lane's admission. It supersedes
+/// `admit_program_startup` for this lane: cells are state-root slots (still
+/// scalar carriers in this step), initializers keep the MIR zero-argument
+/// `I32` rule, and `GlobalTake` is admitted (owned cells arrive in B-2).
+/// The stateful closure may not take a function address — a callback would
+/// lose the state word — so `func_addr`/`call_indirect` are refused here.
+pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
+    for global in &module.globals {
+        if scalar_global_carrier(module.types.get(global.ty as usize)).is_none() {
+            return Err(MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "cell `{}` has no state-root carrier in this step (owned cells arrive with the str batch)",
+                    global.name
+                ),
+            ));
+        }
+    }
+    for &initializer in &module.init {
+        let signature = module
+            .funcs
+            .get(initializer as usize)
+            .and_then(|f| module.sig_of(f.sig));
+        if !signature.is_some_and(|sig| {
+            sig.params.is_empty()
+                && matches!(module.types.get(sig.result as usize), Some(MirType::I32))
+        }) {
+            return Err(MnError::Unsupported(
+                "acmod.state.initializer",
+                "a state-root initializer is a zero-argument MIR function returning I32".into(),
+            ));
+        }
+    }
+    if module
+        .funcs
+        .iter()
+        .flat_map(|func| &func.blocks)
+        .flat_map(|block| &block.instrs)
+        .any(|ins| {
+            // The closure surface is what takes a machine code pointer
+            // (`closures_lower` binds `func_addr` in `CreateClosure` and
+            // calls indirectly in `CallClosure`).
+            matches!(
+                ins,
+                ace_av_core::mir::MirInstr::CreateClosure { .. }
+                    | ace_av_core::mir::MirInstr::CallClosure { .. }
+            )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "acmod.state.function-address",
+            "the stateful closure cannot take a function address: a callback would lose the state word"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn admit_program_startup(module: &MirModule) -> Result<(), MnError> {
@@ -832,7 +920,11 @@ fn emit_unit_coff_impl(
             continue;
         }
         let logical = symbols::import_symbol(&unit.owner, &imp.symbol)?;
-        let sig = cranelift_sig_of_for(unit, imp.sig, conv)?;
+        let sig = if mode == lower::LowerMode::Stateful {
+            cranelift_sig_of_stateful(unit, imp.sig, conv)?
+        } else {
+            cranelift_sig_of_for(unit, imp.sig, conv)?
+        };
         let id = om
             .declare_function(&logical, Linkage::Import, &sig)
             .map_err(|e| MnError::Backend(format!("declare import {}: {e}", logical)))?;
@@ -893,7 +985,11 @@ fn emit_unit_coff_impl(
         }
     }
 
-    let fn_sig = cranelift_sig_of_for(unit, f.sig, conv)?;
+    let fn_sig = if mode == lower::LowerMode::Stateful {
+        cranelift_sig_of_stateful(unit, f.sig, conv)?
+    } else {
+        cranelift_sig_of_for(unit, f.sig, conv)?
+    };
     let symbol = symbols::function_symbol(&unit.owner, &f.name);
     let fid = om
         .declare_function(&symbol, Linkage::Export, &fn_sig)

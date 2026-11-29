@@ -54,6 +54,12 @@ pub enum LowerMode {
     Numeric,
     /// Numeric units linked with the checked program's scalar global storage.
     Program,
+    /// PLAN-1165: the stateful lane — the `Program` value surface with the
+    /// cells addressed through a caller-owned instance state root. Every
+    /// function's machine frame gains a leading `state: i64`; there is no
+    /// module data object for cells. The MIR itself is unchanged (the
+    /// state word is a machine-ABI addition only).
+    Stateful,
     /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation
     /// build — the `Numeric` value surface point for point, except trap
     /// branches carry their bounded reason to the typed runtime's
@@ -346,6 +352,7 @@ pub fn emit_function(
     let sweep = sweep_order(unit, f, &str_paths, owned_domain);
 
     let mut fx = FnLowerer {
+        state: None,
         fb: &mut fb,
         om,
         unit,
@@ -403,12 +410,17 @@ pub fn emit_function(
     let params: Vec<_> = (0..n_params)
         .map(|i| fx.fb.block_params(entry_block)[i])
         .collect();
+    // PLAN-1165: the stateful lane's leading `state` word is not a MIR
+    // slot; every MIR parameter starts one machine parameter later.
+    if fx.mode == LowerMode::Stateful {
+        fx.state = Some(params[0]);
+    }
     {
         // Entry zeroing FIRST (freeze §2): every own-storage owned-capable
         // slot starts as a zeroed pointer; machine params then overwrite
         // the param slots. Scalar-only units emit nothing here.
         fx.emit_entry_zeroing()?;
-        let mut pi = 0usize;
+        let mut pi = usize::from(fx.mode == LowerMode::Stateful);
         for (si, s) in f.slots.iter().enumerate() {
             if s.kind != SlotKind::Param {
                 continue;
@@ -678,6 +690,9 @@ struct FnLowerer<'a, 'b> {
     unit: &'a MirModule,
     exit_id: cranelift_module::FuncId,
     mode: LowerMode,
+    /// PLAN-1165: the instance state root of the function being lowered
+    /// (the leading machine parameter; `None` outside the stateful lane).
+    state: Option<Value>,
     /// PLAN-1040: the target call convention of this emission (Windows
     /// fastcall for the frozen COFF lane, System V for the Linux ELF lane).
     conv: cranelift_codegen::isa::CallConv,
@@ -2765,7 +2780,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .get(ii)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
                 // Marshal arguments per the frozen ABI (freeze §3).
-                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 1);
+                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 2);
+                // PLAN-1165: every callee of the stateful lane takes the
+                // same root first; a unit without one is a backend error.
+                if self.mode == LowerMode::Stateful {
+                    argv.push(
+                        self.state
+                            .ok_or_else(|| "stateful call without a state root".to_string())?,
+                    );
+                }
                 let mut str_args: Vec<u32> = Vec::new();
                 for (arg, pty) in args.iter().zip(sig.params.iter()) {
                     match self.mir_type(*pty)? {
@@ -3441,12 +3464,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             | MirInstr::SchedDetach { .. } => {
                 return Err("native.sched-unsupported: the task scheduler surface is not part of the native backend".into())
             }
-            MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Program => {
+            MirInstr::GlobalGet { dst, global } if matches!(self.mode, LowerMode::Program | LowerMode::Stateful) => {
                 let (address, carrier) = self.global_address(*global)?;
                 let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
                 self.def_num(*dst, bits)?;
             }
-            MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Program => {
+            MirInstr::GlobalSet { dst, global, src } if matches!(self.mode, LowerMode::Program | LowerMode::Stateful) => {
                 let (address, carrier) = self.global_address(*global)?;
                 let bits = self.v_num(*src)?;
                 if self.fb.func.dfg.value_type(bits) != carrier {
@@ -3501,6 +3524,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .ok_or_else(|| {
             format!("unsupported native global cell type for {}", global.name)
         })?;
+        // PLAN-1165: under a state root the cells are `state + 8*ordinal`
+        // (prototype layout: one 8-byte slot per cell; the module owns the
+        // layout and publishes only the total size). Outside the stateful
+        // lane the cell stays the module's own exported data object.
+        if let Some(state) = self.state {
+            let offset = u64::from(ordinal) * u64::from(crate::acmod_state::CELL_STRIDE);
+            let offset = offset as i64;
+            let address = self.fb.ins().iadd_imm(state, offset);
+            return Ok((address, carrier));
+        }
         let symbol = crate::symbols::global_symbol(&self.unit.owner, ordinal);
         let id = self
             .om
