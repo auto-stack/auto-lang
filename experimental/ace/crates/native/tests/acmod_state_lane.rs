@@ -111,6 +111,23 @@ node InitFail {
 }
 "#;
 
+const DOUBLE: &str = r#"
+node Doubles {
+    msg { Bump }
+    model {
+        var ratio double = 1.5
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Bump -> { .ratio += 1.5 }
+    }
+}
+"#;
+
 fn runtime() -> String {
     std::env::var("ACE_TEXT_RUNTIME_LIB").unwrap_or_else(|_| {
         panic!(
@@ -387,6 +404,27 @@ fn a_failing_init_reports_a_status_and_leaves_the_root_zeroed() {
         lane.read_int(0, &mut a),
         0,
         "the root is back at its empty state"
+    );
+    assert_eq!(lane.release(&mut a), 0);
+}
+
+#[test]
+fn a_double_cell_crosses_as_f64() {
+    let lane = Lane::build(DOUBLE, "doubles");
+    let init = lane.entry("init", None);
+    let bump = lane.entry("handler", Some("Bump"));
+    let mut a = lane.root();
+    assert_eq!(lane.call(&init, &mut a), 0);
+    let read = |lane: &Lane, root: &mut Vec<u64>| -> f64 {
+        let bytes = lane.read(0, root, 8).expect("f64 read");
+        f64::from_le_bytes(bytes.try_into().expect("8 bytes"))
+    };
+    assert_eq!(read(&lane, &mut a), 1.5);
+    assert_eq!(lane.call(&bump, &mut a), 0);
+    assert_eq!(
+        read(&lane, &mut a),
+        3.0,
+        "the numeric lane runs in the root"
     );
     assert_eq!(lane.release(&mut a), 0);
 }
