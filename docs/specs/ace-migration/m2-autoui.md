@@ -784,6 +784,72 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 - **D4（失败原地列表变更不回滚）**：受检包面发生运行时错误时，失败的原地列表变更不会自动回滚。本计划未处理该性质；是否属车道既有行为尚未独立归因，按 T-04 复审裁定作为具名车道项交接。
 - **R-09（流事件出队节奏）**：宿主流队列按窗口帧步进逐帧出队。空闲窗口帧率较低时，高并发连发的派发会随之变慢（事件保留在队列、不丢失；给足时间后全部按序派发），T-04 复审已记录该观察。
 
+### W1 分母逐行台账（35 示例＋70 Widgets 页；985 r41 沉淀，2026-11-29）
+
+本节是 `UI-W1-AV` 的**单一消费入口**：985 T-08[B] W1 切片按此账逐行核收据，不再回读 AutoUI 104–126 的归档计划正文。分母与身份：
+
+- **示例 35 例**＝1071 §9 T-01 冻结表实列（1071 文字写「36 目录」，其表与 980 的 35 例 census 一致，按 35 计）。
+- **Widgets 页 70 页**＝`auto-os/widgets-gallery/src/front/pages/` 的磁盘页数；1071 的表只列了 63 页，`aspectratio`/`textarea`/`toggle`/`togglegroup` 4 页此前无 owner，本台账一并登记（分母按磁盘 70 页固定）。
+- **025-sys-monitor 具名移出**（2026-11-27 用户裁定）：112 明写 `ace_node_desktop` 不再是 025 的 AV 入口，走 VM 桌面路线；对真实源 `--package`/`--source` 均退出 4。本页不计入「已收」。
+- 每行的「收据」只记**收据落点**（归档计划 §9 或本规范节＋交付提交）；实跑细节在各自计划里，985 §5「W1 AV 收据对账」按行对账。
+
+**示例（35 例）**
+
+| 示例 | owner 计划 | 登记入口 | 收据 / 状态 |
+|---|---|---|---|
+| 001-helloworld、002-counter | 980 #14 fold（lang `95b0ccb49`/ui `91d549ea`），1071 复核 | 组件面＋真窗 | 已收（1071 §14 U01 子面） |
+| 003-converter | AutoUI 131 | `--source` | 已收（f64 状态面、`math.round(f64)` 合同、入口 lambda 派发；真窗双向编辑七组脚本，非法输入具名拒且零效果） |
+| 004–010（7 例） | AutoUI 104（ui `5a862d46`/lang `2fb094483`） | 真窗 | 已收；005 键入/010 展开与 006/008/009 的 `print` 交互格按 2026-11-19 用户裁定归 A2Vue，AV 行记「不适用」 |
+| 011-calculator | 1153（auto-lang `89550449c` / auto-ui `d4c7a7af`） | `--project` | 已收（`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX，帧标签 `DEC  255`/`HEX  FF`）；`--source` 另差四项，用户裁定按包面结案（D-1153-01） |
+| 012-clock | 105（`0b754af59`/`fe2dd4f1`）＋1155（包面存储）＋1158（`96e82404`）/1159 | `--source`＋`P105_MEM_BACKEND=1` | 已收（组件入口退出 0、`errors=[]`、40–43 帧，两次 `ADnH` `a_h 7→6→5`；包面 `storage.get/set` 写→宿主→读回闭环） |
+| 013-todo | 105＋131（toggle 面） | `--source`＋包面 | 已收（组件面两次 `ToggleAll` 4→0；包面取 1112 的 ASE 入口 `ase_native_todo` 1/1） |
+| 014-weather | AutoUI 106（`292575164`/`f9542a9d`） | 真窗 | 已收 |
+| 015-notes | 1146（auto-lang `339de86a1`/auto-ui `10045cc1`） | `--project`＋真实 Rust 后端 | 已收（`frames_rendered=1`、`errors=[]`，六类 handler 链回放并核后端落库） |
+| 016-calendar | 105 | 真窗 | 已收 |
+| 017-chat | AutoUI 110（`0546fe137`/`37f44b380`） | `--project`＋`--back-origin`＋`--stream-route` | 已收；具名项 T13（原源既有缺口）与 D1/D4/R-09 车道项见本节「017 Chat」 |
+| 018-book-reader | 105＋1153 | `--project` | 已收（路由页 `/` 读回 `3 books`＋三本书标题/作者/进度）；另三条路由具名边界 D-1153-04 |
+| 019-video-app | AutoUI 115（`bb690f003`/`78f1e62e`） | 真窗 | 已收 |
+| 020-music-player | AutoUI 116（`081794df7`/`0d4f4c24`）＋1154（`38a40b7a`）/1159 | 真窗＋libmpv | 已收（seek 0.5→161.61089 后 `OnTime` 连续递增、FLAC `OnDuration` 即到、暂停冻结、关闭清空） |
+| 021-blog-viewer | AutoUI 121（`5c0ac8a89`/`9be7364f8`） | 真窗 | 已收 |
+| 022-kanban | 105＋124（routes/outlet） | 真窗 | 已收（装载级＋路由挂载） |
+| 023-realworld | AutoUI 111（`673881e9d`/`a1d65278`） | 真窗 | 已收 |
+| 024-charts | AutoUI 107（`dd5f3eff5`/`fb343c48`） | 真窗 | 已收 |
+| ~~025-sys-monitor~~ | AutoUI 112（`5d4f7dfe6`/`72b78803`） | — | **具名移出** AV 分母（2026-11-27 用户裁定） |
+| 026-database | AutoUI 113＋1153 | `--project`＋`--sqlite-db` | 已收（`SaveNewRow→CommitTx` 后 16 行、`→RollbackTx` 后 15 行，独立连接核对） |
+| 027-file-manager | AutoUI 114（`0046408c5`/`3dbdc756`）＋1159 | `--project` | 已收（9 个 `BootTick`、`booting=false`、`item_count_str "2 个项目"`、159 帧，关闭后清空；写操作/根外拒绝按 114 原收据） |
+| 028-launcher | AutoUI 122（`19d96ce9f`/`289679ba4`） | `--source` | 已收（查询/方向键/确认、两态遮罩、Thumb 读回 Notes 启动请求且 Launcher 隐藏） |
+| 029-photo-gallery | AutoUI 117（`d13488b7e`/`ca7197b1`）＋1156＋1159 | 真窗＋`AUTO_PHOTO_ROOT` | 已收（`total 4`、`4 项内容`、关闭 `closed=true` late/stale 0）；组件入口 store 绑定具名边界 D-1154-01 |
+| 030-video-player | AutoUI 116＋1155 V-06 | `--project`＋真实媒体 | 已收（装载 `errors=[]`、`OnDuration 49.429`、seek 24.7145 逐位、暂停冻结、关闭清空；`dialog_open` 合同恢复，选档按取消契约） |
+| 031-image-viewer | AutoUI 117 | 真窗 | 已收 |
+| 031-paint | AutoUI 118（`15e3f08c9`/`674871374`）＋1154（`9616da91c` 线） | 真窗 | 已收（V-04 全链、工作队列防御界随槽位缩放） |
+| 032-handler-async-probe | AutoUI 108（`541623c42`/`011a1b11`） | 真窗 | 已收；流式 SSE/结构化返回按接口核对 |
+| 038-minesweeper | AutoUI 119（`6219ce5ea`/`44ba33956`） | 真窗 | 已收 |
+| 041-auto-edit | AutoUI 120 | 真窗 | 已收 |
+
+**Widgets 页（70 页）**
+
+| 页 | owner 计划 | 登记入口 | 收据 / 状态 |
+|---|---|---|---|
+| absolute、alignment、center、col、flex、grid、grid-span、position、responsive、row、sizing、spacing、kitchen-sink | AutoUI 123 | `--source` | 已收（13 布局页；123 §9 逐页） |
+| accordion、collapsible、scroll、scrollarea、pagination、progress、slider | AutoUI 125 | `--source` | 已收（7 页；125 §9 逐页） |
+| area-chart、bar-chart、line-chart、donut-chart | AutoUI 107＋1151（`ab02e2f97` 的 verify 放行）/1159 | `--source` | 已收（donut 的 `math.*` 越界由 1151 修；四页 6–7 帧，r41 复放 area-chart 29 帧 `errors=[]`） |
+| flow-diagram | AutoUI 107＋1159（auto-os `6881fb4`） | `--source` | 已收（补边/节点的 `line/head/tail`、`shape`、`label` 列后 42 帧；r41 复放 22 帧 `errors=[]`）；同页第二个有状态实例为具名边界 D-1159-02，页面按单实例口径 |
+| datatable、table | AutoUI 113 | `--source` | 已收 |
+| filetree、treeview | AutoUI 114 | `--source` | 已收 |
+| carousel | AutoUI 117 | `--source` | 已收 |
+| code-editor | AutoUI 120 | `--source` | 已收 |
+| navigationmenu | AutoUI 121 | `--source` | 已收 |
+| command | AutoUI 122 | `--source` | 已收 |
+| button、label、input | AutoUI 131 | `--source` | 已收（控件投影＋派发；input 键入回读；r41 复放 button 28 帧 `errors=[]`） |
+| form、select、combobox、radiogroup、checkbox、switch、datepicker、dialog、alertdialog、popover、sheet、drawer、hovercard、tooltip、dropdownmenu、contextmenu、tabs、card、avatar、badge、breadcrumb、alert、separator、skeleton | AutoUI 131 | `--source` | 已收（131 §9 逐页「操作＋读回」：勾选/按下/互斥/选项推进/浮层开关/菜单项/tabs 切换/键入；r41 复放 form 29 帧、alertdialog 30 帧 `errors=[]`） |
+| menubar | AutoUI 131 | `--source` | 已收（另补 FStr 插值收 `bool`） |
+| calendar、sidebar | AutoUI 131 | `--source` | 已收（calendar 静态月网格；sidebar 折叠触发器切换分组、菜单按钮派发 `AddProject`/`MessageMore`） |
+| toast、sonner | AutoUI 131（展示）＋1155（处理器面） | `--source` | 已收（1155 V-01 toast 13 处理器全派发、2 s 到期、在栈快照；V-02 同文连发不去重；r41 复放 26/27 帧 `errors=[]`） |
+| aspectratio、textarea、toggle、togglegroup | AutoUI 131 | `--source` | 已收（四页不在 1071 的 63 行表内，本台账补登记：比例图框、键入回读、按下态、单/多选） |
+| **index（画廊首页）** | 待 AutoLang（D-985-W1-06） | `--source` / `--project` 路由 `/` | **未收**：两面均装载失败。最小复现＝「标签带属性括号、花括号体内只有一个字符串字面量」的文本叶（`text (style: "abc") { "hello" }`）不被 AGE view 文法接受——`--source` 报 `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，包面路由报 `expected \`fn\`, found \`widget\``。关闭条件：index 两面装载退出 0、`errors=[]`、`frames_rendered≥1` |
+
+**账面对账（r41）**：示例 35/35 已收（025 具名移出，不计）；页 69/70 已收，唯一未收＝index。具名边界不充收据、按各自债务在册：D-1153-01（011 组件入口）、D-1153-04（018 三条路由）、D-1154-01（029 `--source` store 绑定）、D-1159-02（flow-diagram 第二实例）、D-985-W1-06（index）。`UI-W1-AV` 在这些行关闭前不签发。
+
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 
 - **交付来源**：[PLAN-1072](../../plans/archive/1072-autoui-vue-web.md)（归档件；冻结门 `cargo t ace-source` 923/923 PASS、`cargo t ace-av` 1426/1428 仅预存 `host_console`×2、UI 受影响 10 套件全部零失败、`plan1072_component_style` 19/19 通过）。

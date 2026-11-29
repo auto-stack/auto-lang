@@ -5548,7 +5548,33 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
 - **进展（2026-11-28，AutoUI PLAN-131 归档交付，auto-ui `45d884d6` / auto-lang `91c89c829`）**：36 行有收据并入 §14（003、menubar、button/label/input、U02 的 24 页、calendar、sidebar、aspectratio、textarea、toggle、togglegroup）；025 具名移出。**未闭**：011-calculator、画廊 index、toast/sonner（展示级）三行，语言侧缺口登记在 D-985-W1-05；§14 仍未沉淀 104–126 的既有 W1 行（SD-W1-ROWS 的后半）。
-- **进展（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-07 复核）**：画廊 `index` 在当前 master（auto-lang `e4fd7fc61` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，`--source --instances 1 --hold-ms 2000 --min-frames 1`）仍退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @Span { start: 719, end: 720 }`（去/带 `P105_MEM_BACKEND` 同错）。985 r40 记的「1152 收」取自 1152 分支二进制（auto-ui `5852f7b3`）；该提交与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），无法在主线复现绿，故本行**不能**按「已收」签发。归属仍为 prep/结构门（1135/1153/1155/1156 的 prep 系列之间，未定位到单一提交）；关闭条件不变：index `--source` 退出 0、`errors=[]`、`frames_rendered≥1`。
+- **进展（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-07 复核）**：画廊 `index` 在当前 master（auto-lang `e4fd7fc61` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，`--source --instances 1 --hold-ms 2000 --min-frames 1`）仍退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @Span { start: 719, end: 720 }`（去/带 `P105_MEM_BACKEND` 同错）。985 r40 记的「1152 收」取自 1152 分支二进制（auto-ui `5852f7b3`）；该提交与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），无法在主线复现绿，故本行**不能**按「已收」签发。归属仍为 prep/结构门（1135/1153/1155/1156 的 prep 系列之间，未定位到单一提交）；关闭条件不变：index `--source` 退出 0、`errors=[]`、`frames_rendered≥1`。
+- **进展（2026-11-29，PLAN-985 r41 对账收尾）**：39 行只剩 **index** 一行未闭——011 由 1153 包面收据（用户裁定结案）、toast/sonner 由 1155 的受检通知通道（V-01/V-02）补上处理器面；canonical 沉淀已完成（`m2-autoui.md` §14 「W1 分母逐行台账」，35 示例＋70 页）。index 的阻断已从上面「prep 系列之间、未定位」收窄为语言侧 AGE view 文法缺口，单列 **D-985-W1-06**（含最小复现）。本债的关闭条件因此等价于：D-985-W1-06 关闭（index 两面装载绿）。
+
+## D-985-W1-06 — AGE view 文法缺「属性括号＋字面量花括号体」的文本叶臂（OPEN，2026-11-29 PLAN-985 r41 登记）
+
+- **现象**：`auto-os/widgets-gallery/src/front/pages/index.at:27`、`:30` 的两处文本元素写成「标签带属性括号、花括号体内只有一个字符串字面量」：
+
+  ```
+  text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
+      "A collection of beautifully designed, fully responsive components."
+  }
+  ```
+
+  组件面 `--source` 装载退出 4：`source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`（span 就是那个字面量）；包面 `--project …/front/app.at` 的 `routes.page.error` 为 `ace.route.page: path "/" module "index" (app::index): source.syntax: expected \`fn\`, found \`widget\``（117/123 记的同一条历史首错）。画廊首页因此两面都装不起来。
+- **最小复现**（当前 master auto-lang `c646dbf6c` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，证据 `plan-artifacts/plan-985/w1-reconcile/r41/`）：
+
+  ```
+  widget P {
+      model { q str = "" }
+      view { col (style: "gap") { text (style: "abc") { "hello" } } }
+  }
+  ```
+
+  该片段与整页报错逐字相同；`span (style: "abc") { "hello" }` 同样触发；包内外、带/不带 `P105_MEM_BACKEND`、`P115_LEGACY_PREP=1` 结果一致。
+- **归因更正**：与 prep 和装载入口无关——把页面逐块删减后，hero、搜索栏、9 个分类段与页脚都不是必要条件，最小形就是一个文本叶形状；包内外、带/不带 prep 开关结果一致。旧绿收据的 auto-ui `5852f7b3` 在当前 auto-lang 上已不能编译（E0046），本轮无法重放对照，故不断言「本来就缺」还是「某次文法改动带走」；可断言的是 1153/1154/1156 的三处文法改动各自只放宽 try/catch、`age-if-value`、widget 参数括号，均未触及这条形状。对照既有的两条同义臂：`age-text-literal-body`＝`text { "label" }`、`age-text-literal-props`＝`text "label" (attrs)`；缺的是「属性括号在前、字面量在花括号体内」这一形。70 个 Widgets 页里只有 index 用这个形状（`grep -n '^\s*"' pages/*.at` 只命中 index 两处），所以它是 index 独占的首错。
+- **owner**：AutoLang AGE view 文法（`experimental/ace/grammars/auto-source.at` 的 `age-view-element`/`age-element-props-body` 与 `cst/project.rs` 的文本叶投影）。做法参照 `age-text-literal-props`：新增一条「`<text-head> (attrs) { "<literal>" }`」臂并投影为同一个文本叶（label=字面量，items=属性项）；若扩到任意标签，须先有语义裁定，不默认放宽。
+- **关闭条件**：index `--source` 与 `--project`（路由 `/`）装载退出 0、`errors=[]`、`frames_rendered≥1`；新臂有永久回归（正例＋「属性行＋字面量混写」的负例），两个 AGE 文法 ID 按既有程序重钉且 12 个邻接 profile 逐字节不变。
 
 ## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
 
@@ -5726,7 +5752,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoUI prep / auto-lang ACE 的后续计划；遇到实际语料触发时连同用例一并修。
 - **关闭条件**：各项有用例覆盖并修正，或在规范中明确为不支持形状。
 
-## D-985-W1-03 — 已登记的 W1 示例收据在默认入口下多数不可复现（OPEN，2026-11-27 PLAN-1146 普查登记）
+## D-985-W1-03 — 已登记的 W1 示例收据在默认入口下多数不可复现（**已关闭 2026-11-29**，2026-11-27 PLAN-1146 普查登记）
 
 - **现象**：用含 PLAN-1146 全部修复的 `ace_node_desktop_window.exe`（auto-ui `10045cc1`，SHA256 `8fdcd712…f0510`）对 35 个示例逐个做装载普查，`--project` 与 `--source`（带 `P105_MEM_BACKEND=1`）两个入口结果相同：
   - **6 例装载并渲染**：001、004、014、024、031-image-viewer、038。
@@ -5737,6 +5763,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **关闭条件**：35 个示例在当前 master 二进制上各有一行「按登记入口可复现／已修复／具名移出」的结论，985 §5 的示例对账表据此改准。
 - **边界**：这是签发 `UI-W1-AV` 的前置——原矩阵不仅缺 39 行，已登记的行里还有待核实的。
 - **核实结果（2026-11-28，AutoUI PLAN-131 T-00，已归档）**：9 例按登记入口可复现（002、005、006、008、009、010、016、028、032）；013 已修复并取得两面收据；10 例不能复现（007、012、018、020、025、026、027、029、030、031-paint），其中 025 由用户裁定具名移出，其余 9 例移交 AutoLang（D-985-W1-05）。**更正本债的现象段**：「`--project` 与 `--source` 两个入口结果相同」不成立，两入口首错多数不同；024、038 在组件面退出 4、包面正常。关闭条件改窄为：10 例不可复现的示例各有「已修复／具名移出」的结论。
+- **关闭记录（2026-11-29，PLAN-985 r41）**：10 例各有结论——025 具名移出（用户裁定，2026-11-27）；007、018、026 见 [PLAN-1153](archive/1153-age-w1-source-parsing-and-binding.md)；020、027、029、031-paint 见 [PLAN-1154](archive/1154-age-w1-av-types-and-ownership.md) 与 [PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md)；012 见 [PLAN-1158](archive/1158-age-tick-moved-str-view-source.md)/1159；030 见 [PLAN-1155](archive/1155-age-w1-checked-host-operations.md) V-06。逐行落点已沉到 `m2-autoui.md` §14「W1 分母逐行台账」。示例分母 35/35 已收（025 不计），本债关闭；剩余 index 页问题属 D-985-W1-06。
 
 ## D-985-W1-04 — `auto service --server av` 不接受后端 `api.at` 的 `pub` 项（OPEN，2026-11-27 PLAN-1146 登记）
 
@@ -5801,7 +5828,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1135-11 — 029 整页在受检车道过不了 AV 所有权分析的冻结预算（OPEN，2026-11-28 PLAN-1135 work 登记）
 
-- **后继计划（草案，2026-11-28）**：[PLAN-1156](1156-age-029-checked-gallery-dual-lane.md)。实测原 029 handler 的预算路由与所有权分析成本，恢复原页装载。
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](archive/1156-age-029-checked-gallery-dual-lane.md)。实测原 029 handler 的预算路由与所有权分析成本，恢复原页装载。
 
 - **现象**：D-1135-10 的字段补上类型、D-1135-05 的两处改写之后，029 页面的源码阶段通过，装载停在 `verify widget runtime MIR: Resource { kind: VerifyMemory, message: "ownership analysis for `d_p3_appm3_app___age_p_hidden_runtime_handler_0_4` needs ~30315984 b" }`。预算是 `av-core/src/ownership.rs` 里冻结的校验预算（"above the frozen … budget"）。
 - **影响**：029 整页（视图里挂着 AssetBrowser / ImageViewer 包控件、处理块之间互相调用并被内联）在受检车道装不进去，与真实 CollectionView 的窗口化行为验证（T-04）直接相关：即使 PLAN-131 交付，整页还要过这一关。
@@ -5813,7 +5840,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 
 ## D-1135-12 — AGE 包面：记录字面量里的非 ASCII 字符串让整个 widget 块解析失败（OPEN，2026-11-28 PLAN-1135 work 登记）
 
-- **后继计划（草案，2026-11-28）**：[PLAN-1156](1156-age-029-checked-gallery-dual-lane.md)。复现并修复原记录字面量的 Unicode 文案，交原页正负控和双端回归。
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](archive/1156-age-029-checked-gallery-dual-lane.md)。复现并修复原记录字面量的 Unicode 文案，交原页正负控和双端回归。
 
 - **现象**：`tabs.push({id: "all", label: "全部", children: []})` 这一句让 029 整页装载报被掩盖的 `source.syntax: expected fn, found widget`；把 `label` 换成 ASCII 文本就通过。029 的 `GalApply` 里有 3 处这样的写法（`"全部"`、`"❤ 收藏"`、`"📂 "`）。视图与其它处理块里的中文字符串（状态文案等）没有这个问题，只有出现在 `{ … }` 记录字面量里时有。
 - **影响**：与 D-1135-07 叠加后完全无法定位。D-1135-11 的预算问题之所以此前没露面，就是因为这一句先把它挡住了。
@@ -5837,18 +5864,26 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **PLAN-1135 的处置**：无（不在本计划范围；本计划只解开了它的链接阻塞）。
 - **PLAN-1156 补记（2026-11-29，保持 OPEN）**：受检车道（Iced merged 与 Chromium）上「选卡片 → 查看大图 → 下一张 → 返回」通过；旧 VM 产品门未重跑，关闭条件未动。
 
-## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（OPEN，2026-11-28 PLAN-985 r38 登记）
+## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（**A–F 已闭 2026-11-29；仅 G 四项小项仍在册**，2026-11-28 PLAN-985 r38 登记）
 
 - **来源**：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md) 归档时把下列语言侧缺口移交 AutoLang（其 §10 的 T-00 移交台账与 T-17/T-19）。用户裁定（2026-11-27）：按首错分类、每类开一个 AutoLang 实现刀，131 只做最小复现与移交。131 的 `plan-artifacts/plan-131/` 已按合并即删删除，最小复现源随之删除，下表的定位点取自归档文本。
 - **A｜组件面的列表与 owned clone**：029（`packages/asset-browser/asset_browser.at:103:31`、`collection_view.at:37:74` 的 `owned clone requires the same owned source and result type`）；030（`examples/ui/030-video-player/src/front/player_store.at`，组件面 `field st_playlist is []`）。012 的列表字段与 013 同因，13 已由 131 T-20 放行（master 的组件切片字段门现收 `[]T`/`[N]T`/`List`），012 未按登记入口复验。
 - **B｜源级语法与类型拒绝**：018（`app::fmt` 的 `float` 形参，`source.syntax: expected , or ), found float`）；020（`player_store:22:12` `expected str, found Str`）；026（`source.syntax: expected fn, found widget`）；027（`collection_view:37:74` owned clone）；031-paint（`ownership worklist exceeded its defensive visit bound`，疑与体量相关）。007 的参数化 style 调用只在包面 prep 修掉，组件面 `source.age.style-call` 未动。
 - **C｜包面**：012（`--project` 报 `storage calls require the owning host`）。
 - **D｜011-calculator**：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；131 试过 alt 与独立子规则两种写法均未生效。另差包面的私有函数 `prog_util.pdigit_val`（`source.module-private`）。触发条件未缩出单文件复现。
-- **E｜画廊 index 与 024 的 `no local named self`**：**r39 更正（[PLAN-1151](archive/1151-age-component-self-field-regression.md)，2026-11-28）**——不是 PLAN-120 批次的回退，131 的二分采信了未测的端点。旧配对（auto-ui `a1d65278` + auto-lang `8fd9a357e`）下宿主只把 2 个单元送进编译器，图表组件未被编译；PLAN-1146 阶段一的包闭包组装（auto-ui `05722173`）把图表组件纳入后暴露既有缺口。真因是没有默认值的 `List` 值参数无类型（[PLAN-1151](archive/1151-age-component-self-field-regression.md) 已修，`self` 类诊断清零）。index 现停在 16 条 `verify.view-escape`：`var v = d[f]`，对 `Dyn` 行按字符串键取值进局部——转入 [PLAN-1152](1152-age-dyn-row-field-reads-in-package-handlers.md)。关闭条件改为：index 在当前二进制上装载退出 0。
+- **E｜画廊 index 与 024 的 `no local named self`**：**r39 更正（[PLAN-1151](archive/1151-age-component-self-field-regression.md)，2026-11-28）**——不是 PLAN-120 批次的回退，131 的二分采信了未测的端点。旧配对（auto-ui `a1d65278` + auto-lang `8fd9a357e`）下宿主只把 2 个单元送进编译器，图表组件未被编译；PLAN-1146 阶段一的包闭包组装（auto-ui `05722173`）把图表组件纳入后暴露既有缺口。真因是没有默认值的 `List` 值参数无类型（[PLAN-1151](archive/1151-age-component-self-field-regression.md) 已修，`self` 类诊断清零）。index 现停在 16 条 `verify.view-escape`：`var v = d[f]`，对 `Dyn` 行按字符串键取值进局部——转入 [PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md)。关闭条件改为：index 在当前二进制上装载退出 0。
 - **F｜外部 `toast()` 处理器**：toast/sonner 页只有展示级收据；含非宿主裸调用的处理器体被标 `body_foreign` 并从处理器表丢弃（`age_component.rs`），alertdialog 打开后关不上同因。关闭条件是语言侧把 `toast` 收为宿主操作。
 - **G｜小项**：对 `double` 字段取负 `-.c` 报内部错误（Atom 的 `UnaryOp` 枚举没有 `neg_f64`，`0.0d - .c` 可用）；`dedupe_type_blocks` 对所有源生效、同名两条不同记录被静默合一条；`MEM_BACKEND_TRACK_GUARD` 会替换字符串与注释里的同文；`math.round(x: 1.0)` 的具名实参原样透传。
 - **owner**：AutoLang。A/B/C 各开一个实现刀；D、E 是否并入或单开待用户定。E 是回退，优先。
 - **关闭条件**：A–D、F 各例按登记入口取得装载级以上结果，或由用户具名裁定移出 W1 分母；E 的 index 在当前二进制上装载退出 0（024 的登记入口是包面，已收，不在此项）；G 的四项各有用例或规范边界。
+- **分类收口（2026-11-29，PLAN-985 r41）**：
+  - **A｜已闭**：029 的 `asset_browser.at:103` 直写法由 1154 的标量克隆门修复（`vt_is_coll_owned`），029 真窗收据见 1159；030 的 `st_playlist is []` 组件面经由 1155/1159 的入口复验（030 以包面 V-06 收据结案）。
+  - **B｜已闭**：018（`float` 形参、`x as T`）与 007（包面 prep）见 1153；020（`Str`/`str`）与 027（owned clone）见 1154；026（`expected fn, found widget`）见 1153；031-paint（所有权预算）见 1154。
+  - **C｜已闭**：012 的 `storage calls require the owning host` 由 1155 的宿主存储接通，1158/1159 收组件入口。
+  - **D｜已闭**：011 的嵌套条件值由 1153 的 `age-if-value` 修复，包面真窗收据在案（用户裁定按包面结案，D-1153-01 记 `--source` 四项差）。
+  - **E｜转出**：index 的 `no local named self`／`view-escape` 两段已由 1151/1152 关闭；剩余阻断是另一个形状，单列 **D-985-W1-06**（含最小复现）。
+  - **F｜已闭**：toast/sonner 由 1155 的受检通知通道（`__toast` 状态桥＋宿主 `checked_toast_step`）接通，V-01 13 处理器全派发、V-02 连发不去重；alertdialog 的 Cancel/Continue 同批收到。
+  - **G｜仍在册（本债唯一余项）**：`-.c`（`double` 取负）内部错、`dedupe_type_blocks` 静默并同名记录、`MEM_BACKEND_TRACK_GUARD` 误改字符串/注释同文、`math.round(x: 1.0)` 具名实参透传——四项均无计划承接，遇到语料时连同用例修，或在规范里写成不支持形状。
 - **已知关联红**：auto-ui `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields` 已由 [PLAN-1149](archive/1149-age-dyn-list-values-and-interpolation.md) 承接（已归档），是否转绿未在本登记时复核。
 
 ## D-1135-14 — 受检车道：把布尔模型字段直接传给控件的 `disabled` 参数被校验器以 `owned clone` 拒绝（OPEN，2026-11-28 PLAN-1135 work 登记）
@@ -5911,7 +5946,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：auto-os（widgets-gallery 源）或 AutoLang 合同——两者取其一：给 "run" 节点数据补 `label` 键（最小改动），或 widget 改用 `json.has-key` 前置判定后再读。PLAN-1152 的原源零改动纪律下不动 auto-os。
 - **关闭条件**：flow-diagram 页 `--source` 装载退出 0、`errors=[]`、`frames_rendered≥1`。
 - **复现材料**：`plan-artifacts/plan-1152/window/flow-diagram.log`（merge 收尾后整目录删除；重跑用 `ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --evidence <json> --instances 1 --hold-ms 2000 --min-frames 1`，`P105_MEM_BACKEND=1`）。
-- **关闭记录（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-03）**：上面的归因有误——页面 `run` 节点**一直有** `label`（auto-os 该页自 2026-10-01 `73d02b5` 起未改）。实测首个缺键读在**边循环**（`e["line"]`/`e["head"]`/`e["tail"]`，先于节点循环执行；span 7623–7631 为 8 字节的 `["line"]` 形态），补该三列后陷阱前移（7623→7726→26137），依次暴露节点 `shape` 与边 `label`。组件内 `json.has_key(nd, …)` 的容错读法在本车道不可用（整元素作值撞 `verify.view-escape`），因此按组件文档补齐作者数据：`run.shape "rect"`、五条边的 `label/line/head/tail`。补齐后又撞第二墙——同页两个 `FlowDiagram` 实例被 `ace.desktop.widget-state-sites` 拒绝（组件带 hover 状态，见新债 **D-1159-02**）；页面按组件头注的「单卡目检口径」只挂一个实例。修复提交 auto-os `6881fb4`（组件注释同时改正「缺字段 = Int 0」的旧说法）。复验：退出 0、`errors=[]`、42 帧；视图 1 svg / 5 rect / 5 path（如 `M 144 100 L 192 100`）/ 标签 `开始/就绪?/执行任务/重试/结束/yes/no`；负控=原页同一命令仍退出 5 `ObjectMissing`。相邻四图表页仍绿（30/33/33/33 帧）。
+- **关闭记录（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-03）**：上面的归因有误——页面 `run` 节点**一直有** `label`（auto-os 该页自 2026-10-01 `73d02b5` 起未改）。实测首个缺键读在**边循环**（`e["line"]`/`e["head"]`/`e["tail"]`，先于节点循环执行；span 7623–7631 为 8 字节的 `["line"]` 形态），补该三列后陷阱前移（7623→7726→26137），依次暴露节点 `shape` 与边 `label`。组件内 `json.has_key(nd, …)` 的容错读法在本车道不可用（整元素作值撞 `verify.view-escape`），因此按组件文档补齐作者数据：`run.shape "rect"`、五条边的 `label/line/head/tail`。补齐后又撞第二墙——同页两个 `FlowDiagram` 实例被 `ace.desktop.widget-state-sites` 拒绝（组件带 hover 状态，见新债 **D-1159-02**）；页面按组件头注的「单卡目检口径」只挂一个实例。修复提交 auto-os `6881fb4`（组件注释同时改正「缺字段 = Int 0」的旧说法）。复验：退出 0、`errors=[]`、42 帧；视图 1 svg / 5 rect / 5 path（如 `M 144 100 L 192 100`）/ 标签 `开始/就绪?/执行任务/重试/结束/yes/no`；负控=原页同一命令仍退出 5 `ObjectMissing`。相邻四图表页仍绿（30/33/33/33 帧）。
 
 ## D-1154-01 — 029 最终入口：VM store 模块惯用法在无 prep 的 `--source` 道不被绑定（OPEN，2026-11-29 PLAN-1154 移交）
 
@@ -5925,7 +5960,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **现象**：当前 master 真窗（auto-lang `9616da91c` 线 × auto-ui `38a40b7a`）播放/切曲/seek 落点均正确（`SeekFraction 0.5 → 161.61089` 精确），但 seek 后 mpv `OnTime` 在落点与 0 间交替、时间不再推进；`Next` 到 FLAC 后 9s 观察窗内新曲元数据未到达。属宿主媒体流道（back proxy range/元数据请求）行为，与 PLAN-1154 的装载修复无关（该修复为源拼写归一）。
 - **owner**：AutoUI 媒体宿主（`back_proxy` 媒体流 / mpv uplink 车道）。
 - **关闭条件**：seek 后 `OnTime` 连续推进至曲末；换曲后新曲 `OnDuration` 在 10s 内到达。复现：`ace_node_desktop_window --project <020>/src/front/app.at --media-root E:/Music --app-id checked-desktop --script "300:send:0:SeekFraction:0.5,1200:close"`。
-- **关闭记录（2026-11-29，[PLAN-1159](1159-w1-av-final-regressions-and-receipts.md) T-05）**：当前 master 配对（auto-lang `e4fd7fc61` × auto-ui `96e82404`，真窗二进制 SHA256 `11ae9432…`，libmpv `D:/autostack/tools/mpv/libmpv-2.dll`，393 首 `E:/Music`）两项现象**均不复现**：
+- **关闭记录（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-05）**：当前 master 配对（auto-lang `e4fd7fc61` × auto-ui `96e82404`，真窗二进制 SHA256 `11ae9432…`，libmpv `D:/autostack/tools/mpv/libmpv-2.dll`，393 首 `E:/Music`）两项现象**均不复现**：
   - seek：`SeekFraction 0.5` → `st_seek_target 161.61089`（= `323.22177×0.5`，标签 `02:41 / 05:23`、50%），其后 10 个 `OnTime` 样本 `161.61089 → 161.87099 → 162.13098 → 162.391 → 162.65097 → 162.91098 → 163.18098 → 163.44096 → 163.70093 → 163.96097` 严格递增（约 0.26 s/步），无「落点与 0 交替」。
   - FLAC 切曲：`Next` 到「世界が終るまでは…」（flac）后 `OnDuration 316.93332` 紧随到达（与 116 原收据同值），时间 0→2.46 推进。
   - 附带：暂停/恢复 `OnPlayState(false/true)`，暂停期间时间冻结在 0.2500837；三支均 `errors=[]`、关闭 `closed=true`、late 0（切曲支 close 后 stale 1 为迟到宿主事件被正常拒收）。
@@ -5956,7 +5991,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
 - **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
-- **关闭记录（2026-11-29，[PLAN-1158](1158-age-tick-moved-str-view-source.md)）**：真因不在 012 语料、也不在 MIR 所有权规则，而在 AutoUI prep 注入的文本谓词 helper：`STR_CONTAINS_HELPER` 以 owned `Str` 声明 `hay`/`needle` 形参，`.fired.contains(cur)` 的调用把 Tick 处理器里的 `cur` 移进 helper，同一 handler 余下的 `.banner = "⏰ 闹钟 " + cur` 再取 `cur` 的视图即 use-after-move（诊断精确指向 view source）。helper 只读 `len`/`slice`/`==`，形参改为借用视图 `str`（与 `__p117_str_split_*` 同纪律，auto-ui `96e82404`）。复验：auto-ui 原例与 `D:/autostack/auto-clock` 原工程两个 `--source` 入口均退出 0、`errors=[]`、43 帧，两次 `ADnH` 后 `dispatch_log` 读回 `a_h 7→6→5`；确定性回归 `plan1158_012_contains_view_args` 2/2（形参借用 + prep 后准入）。auto-lang 零改动，所有权规则未放宽。
+- **关闭记录（2026-11-29，[PLAN-1158](archive/1158-age-tick-moved-str-view-source.md)）**：真因不在 012 语料、也不在 MIR 所有权规则，而在 AutoUI prep 注入的文本谓词 helper：`STR_CONTAINS_HELPER` 以 owned `Str` 声明 `hay`/`needle` 形参，`.fired.contains(cur)` 的调用把 Tick 处理器里的 `cur` 移进 helper，同一 handler 余下的 `.banner = "⏰ 闹钟 " + cur` 再取 `cur` 的视图即 use-after-move（诊断精确指向 view source）。helper 只读 `len`/`slice`/`==`，形参改为借用视图 `str`（与 `__p117_str_split_*` 同纪律，auto-ui `96e82404`）。复验：auto-ui 原例与 `D:/autostack/auto-clock` 原工程两个 `--source` 入口均退出 0、`errors=[]`、43 帧，两次 `ADnH` 后 `dispatch_log` 读回 `a_h 7→6→5`；确定性回归 `plan1158_012_contains_view_args` 2/2（形参借用 + prep 后准入）。auto-lang 零改动，所有权规则未放宽。
 
 ## D-1159-02 — 受检桌面车道拒绝同一页的第二个有状态组件实例（OPEN，2026-11-29 PLAN-1159 T-03 实测登记）
 
