@@ -55,6 +55,9 @@ pub struct AcmodEntry {
     pub params: Vec<String>,
     /// Machine carriers of the entry's result (empty = returns nothing).
     pub result: Vec<String>,
+    /// A text leaf's host-callable thunk (`(out: i64, cap: i32) -> i32`, see
+    /// `acmod_thunk`); `None` for every other kind.
+    pub thunk: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,6 +231,7 @@ pub fn build(
             kind,
             msg,
             payload,
+            thunk: None,
         });
     }
 
@@ -257,8 +261,29 @@ pub fn build(
         bytes: emit::emit_program_data_coff(&module)?,
     });
 
+    // Every text leaf gets a host-callable thunk: the leaf's own
+    // `(ptr, len)` result is not a frame a host can call (`acmod_thunk`).
+    for entry in entries
+        .iter_mut()
+        .filter(|entry| entry.kind == AcmodEntryKind::Text)
+    {
+        let thunk = crate::acmod_thunk::text_thunk_symbol(entry.ordinal);
+        let bytes = crate::acmod_thunk::emit_text_thunk_coff(
+            &module,
+            &entry.def_id,
+            &entry.symbol,
+            &thunk,
+        )?;
+        objects.push(ObjectInput {
+            name: thunk.clone(),
+            bytes,
+        });
+        entry.thunk = Some(thunk);
+    }
+
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
 
     let stem = Path::new(module_path)
         .file_stem()
@@ -568,7 +593,7 @@ fn receipt_json(input: &ReceiptInput) -> String {
     out.push_str("  \"entries\": [\n");
     for (index, entry) in entries.iter().enumerate() {
         out.push_str(&format!(
-            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}]}}{}\n",
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}], \"thunk\": {}}}{}",
             entry.ordinal,
             entry.kind.as_str(),
             json_escape(&entry.def_id),
@@ -595,6 +620,10 @@ fn receipt_json(input: &ReceiptInput) -> String {
                 .map(|p| format!("\"{}\"", json_escape(p)))
                 .collect::<Vec<_>>()
                 .join(", "),
+            match &entry.thunk {
+                Some(thunk) => format!("\"{}\"", json_escape(thunk)),
+                None => "null".to_string(),
+            },
             if index + 1 == entries.len() { "" } else { "," }
         ));
     }

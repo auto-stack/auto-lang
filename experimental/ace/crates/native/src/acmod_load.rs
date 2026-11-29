@@ -141,6 +141,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         return Err(mismatch("receipt names no entry"));
     }
     let mut entry_symbols = Vec::with_capacity(entries.len());
+    let mut thunk_symbols = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         let list = "entries";
         if row_field(entry, list, "ordinal")?.as_u64() != Some(index as u64) {
@@ -170,6 +171,29 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 "receipt `entries[{index}].msg` is neither a string nor null"
             )));
         }
+        // A text leaf reaches its host through a thunk; the other kinds
+        // have none (`null` or absent).
+        let thunk = entry.get("thunk").and_then(|v| v.as_str()).unwrap_or("");
+        match (kind, thunk.is_empty()) {
+            ("text", true) => {
+                return Err(mismatch(format!(
+                    "receipt `entries[{index}].thunk` is missing for a text leaf"
+                )))
+            }
+            ("text", false) => {
+                if !thunk_symbols.insert(thunk.to_string()) {
+                    return Err(mismatch(format!(
+                        "receipt names thunk `{thunk}` more than once"
+                    )));
+                }
+            }
+            (_, false) => {
+                return Err(mismatch(format!(
+                    "receipt `entries[{index}].thunk` is set on a `{kind}` entry"
+                )))
+            }
+            (_, true) => {}
+        }
         string_list(entry, list, "payload", false)?;
         string_list(entry, list, "params", true)?;
         string_list(entry, list, "result", true)?;
@@ -197,7 +221,11 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         cell_symbols.push(cell["symbol"].as_str().unwrap_or("").to_string());
     }
     let mut symbols = BTreeSet::new();
-    for symbol in entry_symbols.iter().chain(&cell_symbols) {
+    for symbol in entry_symbols
+        .iter()
+        .chain(&cell_symbols)
+        .chain(&thunk_symbols)
+    {
         if !symbols.insert(symbol.clone()) {
             return Err(mismatch(format!(
                 "receipt names symbol `{symbol}` more than once"

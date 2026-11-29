@@ -17,7 +17,7 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
 
 | 产物 | 内容 |
 |---|---|
-| `<stem>.acmod.dll` | 每个入口一个函数导出 + 每个标量 cell 一个数据导出；只导入 `KERNEL32.dll`/`BCRYPT.dll`，无延迟加载导入、无转发导出；无进程入口、无导入库 |
+| `<stem>.acmod.dll` | 每个入口一个函数导出 + 每个文本叶一个 thunk 导出（§3a）+ 每个标量 cell 一个数据导出；只导入 `KERNEL32.dll`/`BCRYPT.dll`，无延迟加载导入、无转发导出；无进程入口、无导入库 |
 | `<stem>.acmod.json` | 回执，即模块身份（§4） |
 
 入口顺序固定：`init`、`seed`、每个 `on` 分支的 handler（按源声明序）、每个文本叶。
@@ -51,6 +51,21 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
    **指明残留物与旧回执的位置**，构建保留该旧回执（不删暂存目录）；此时目录可能不可用，
    装载器按指纹拒。
 
+### 3a. 文本叶的宿主可调 thunk
+
+文本叶返回 `Str`——私 ABI 下的 `(ptr, len)` 两个机器返回值，宿主无法按稳定的 C 帧调用，
+且指针只在 guest 释放前有效。构建因此给每个文本叶再导出一个链入模块的 cranelift 小函数
+（`acmod_thunk`）：`acmod.text.<ordinal>.v1`，帧为 `(out: i64, cap: i32) -> i32`。
+
+- 文本装得下（`len <= cap`）：拷贝 `len` 字节到 `out`，返回 `len`（空文本返回 0）；
+- 装不下：返回 `-len`，宿主以更大缓冲重试。
+
+thunk 只搬运文本叶的结果，不含组件语义；拷贝后它调用 `ac_rt_own_free` 释放 guest 的 `Str`
+（文本叶为它分配，thunk 是唯一持有者）。guest 取不到文本时（运行时以空指针加负数码报告），
+thunk 返回 `i32::MIN + code`、不拷贝、不释放。回执 `entries[]` 中
+`kind: "text"` 的行带 `"thunk": "<符号>"`，其它种类为 `null`；装载器要求文本叶必须有
+thunk、其它种类不得有，并把 thunk 计入导出集的相等比较。这关闭了 Design 63 的 Q-63-03。
+
 调用约定 `WindowsFastcall`（x64 Windows ABI）。入口的机器帧由回执 `params`/`result` 给出
 （`cranelift_sig_of` 的私 ABI 载体：`i32`/`i64` 字；`Str` 为 `(ptr, len)` 一对，record 为一个
 地址）。最小计数器：handler `() -> i32`，`init () -> i32`，`seed (i32) -> i32`，文本叶 `() -> Str`。
@@ -66,7 +81,7 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
 | `capabilities` | 模块获准的能力族 |
 | `module` | `{path, sha256, state_mode}`；`sha256` 是模块字节 SHA-256 |
 | `cells[]` | `{name, type, symbol, width}`，与源 `model` 声明同序同名；`width` ∈ {4, 8} |
-| `entries[]` | `{ordinal, kind, def_id, symbol, msg, payload[], params[], result[]}`；`kind` ∈ `init`/`seed`/`handler`/`text`；`ordinal` 为 0..n 按序 |
+| `entries[]` | `{ordinal, kind, def_id, symbol, msg, payload[], params[], result[], thunk}`；`kind` ∈ `init`/`seed`/`handler`/`text`；`ordinal` 为 0..n 按序 |
 
 `params`/`result` 只携带机器字名（`i32`/`i64`）。`params` 是**信息性**的：装载器不按它执行
 arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161）。
@@ -139,7 +154,7 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 
 | 用例 | 判据 |
 |---|---|
-| `acmod_counter_module_receipt_matches_pe_exports` | 回执与 PE 导出表逐符号一致；7 个导出（init/seed/3 handler/文本叶/cell）以**源**为独立 oracle；导入在白名单内、无延迟加载；输出目录只有两件产物 |
+| `acmod_counter_module_receipt_matches_pe_exports` | 回执与 PE 导出表逐符号一致；8 个导出（init/seed/3 handler/文本叶/文本 thunk/cell）以**源**为独立 oracle；导入在白名单内、无延迟加载；输出目录只有两件产物 |
 | `acmod_machine_counter_trajectory_and_two_instance_isolation` | 真调用机器 handler，读回 `0→1→0→0`；两副本 `(1, 2)` 互不串 |
 | `acmod_same_path_maps_one_module_and_shares_state` | 钉住 §6 的边界事实（不是隔离的 PASS） |
 | `acmod_negative_controls_reject_before_any_call` | 删导出、多导出（在装载边界拒并具名）、改指纹、截断、异 ABI、不可解析入口、回执外符号各自具名拒 |
@@ -151,6 +166,7 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | `acmod_publish_real_file_system_happy_path` | 真实文件系统上有／无旧对两种情形都整对落地、目录无残留（`tests/acmod_publish.rs`） |
 | `acmod_publish_single_failures_leave_one_whole_pair` | 内存文件系统上每个单点失败（旧回执移不开／新回执就位失败／模块替换失败，各有无旧对两情形）：回到旧对或空目录，不留文件 |
 | `acmod_publish_failed_recovery_names_what_is_left_and_keeps_the_previous_receipt` | 新回执撤不掉、旧回执放不回：错误指明残留与旧回执位置并保留它 |
+| `acmod_text_thunk_copies_the_leaf_text_into_a_host_buffer` | 真调机器 thunk：容量恰为 7／64 时得 `Counter` 与长度 7，容量 6／0 时得 `-7` |
 | `acmod_global_cells_stay_outside_the_numeric_lane` | Numeric 车道保持原拒绝，同单元 `Program` 车道放行 |
 | `ac_native_build_module_publishes_a_loadable_module` | CLI 只发两件产物且可装载；非组件源与 `--node-alias reject` 退出非零；默认接受 legacy `widget` 头 |
 
@@ -165,8 +181,10 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 - 无 `acmod.state.invalid` / `acmod.state.released` / `acmod.call.rejected`：装载器不执行
   ordinal／arity／类型核对，"释放后调用被拒"由宿主的生命周期保证，不在模块层。
 - 导出表不区分函数导出与数据导出；校验是对两个集合的相等比较。
-- 文本叶返回值出口（`Str` 的 `(ptr, len)` 跨导出边界、宿主何时促升/复制）未在机器侧调用验证
-  （Design 63 Q-63-03）。
+- 文本叶返回值出口已以 thunk（§3a）交付，thunk 释放 guest 的 `Str`（运行时轨迹逐次
+  `LIT id=n`／`FREE id=n`）；分配失败路径（`i32::MIN + code`）只有代码，无用例。
+- **ABI 说明**：`ac.mod/1` 未升版，但文本叶的 `thunk` 现为必填——由已落主的编译器切片首版
+  （无 thunk）产出的回执会被装载器以 `acmod.module.mismatch` 拒；模块需用当前编译器重建。
 - 带 `msg` 载荷的 handler、多 cell、`f32`/`f64` 字段只有构建期覆盖，无机器读回用例。
 - 组件源里的 `use`（包导入）不在组件道能力集内；AV 走的是包车道的源准备。AC 侧的包接线
   未做。

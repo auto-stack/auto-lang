@@ -1,0 +1,112 @@
+# ace-migration: m2-ac-guest-host — Node 桌面桥的 AC 宿主臂
+
+> Status: active（2026-11-29 PLAN-1097 T-02 交付，PLAN-1161 范围；Design 63 阶段 2）。
+> 同一份 Node 源在同一个 Iced 窗口里由 **AC 机器码**执行计数类业务：窗口、会话、代际、
+> UI 提交与证据记录沿用 980/981 已交的宿主面，AV 臂本身不改。本文只记录已实现并有回归
+> 绑定的事实；§7 列明未交项。
+
+## 1. 选择与边界
+
+| 项 | 契约 |
+|---|---|
+| 选择 | `AUTO_UI_ENGINE=ac`（进程环境）经 `NodeDesktopBridge::load*`；或直接 `NodeDesktopBridge::load_ac(src, path, instances, module_dir)` |
+| AV 臂 | 不改：`AUTO_UI_ENGINE` 为其它值时行为与此前逐字节相同 |
+| 不降级 | 模块缺失、回执被拒、**模块不是所交源的构建**、入口帧不符、文本叶数与投影不符、模块带 `Tick` handler、视图的文本叶由循环体展开——都是具名装载失败（`ace.desktop.ac-module: …`），**绝不**静默退回 AV 臂 |
+| 源绑定 | 乘载时核对回执 `source_sha256` == 所交源的 SHA-256（`SourceBinding::Require`）。仅 `load_ac_unbound_module`（测试专用）解除 |
+| 不做 | 窗口/会话/代际逻辑（全在 `ace_node_desktop`）；guest→host 的 ui980 导入侧 FFI（模块只导入 kernel32/bcrypt）；带载荷的 handler；`str`/record 状态 cell |
+
+## 2. 装载
+
+1. 桥仍经既有装载器走一遍：用 AV 前门**解析视图**（文本叶数、按钮、输入框及其消息绑定）。
+   这一步是解析，不是业务；其状态与文本随后被机器读回值整体覆盖（§4）。
+2. `AcGuestEngine::load_from(module_dir, path, instances)`：
+   - `<stem>.acmod.dll` + `<stem>.acmod.json`，经 `ace_native::acmod_load::parse_receipt` 与
+     `LoadedModule::load`（指纹、导出集、导入白名单）校验；
+   - 帧检查在映射之前：`init` 与每个 handler 必须是 `() -> i32`；状态 cell 只收
+     `int`/`i32`/`bool`（宽 4）与 `f64`（宽 8）；文本叶必须带 thunk；
+   - 每实例一份模块副本 `<stem>.i<n>.<pid>-<seq>.acmod.dll`（同路径只映射一份模块，
+     所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名。暂存副本按
+     字节写入而非 `fs::copy`——后者保留源文件的修改时间，会让刚写的副本带着产物对的构建时间。
+     清扫按完整终名匹配其它进程的成品副本；暂存副本**按时间**判定：超过一分钟才视为遗留
+     （写入到映射通常只有毫秒级；一个在此间停顿超过一分钟的活进程，其暂存副本会被删掉、随后的
+     装载具名失败——已接受的残留）。
+   - 清扫同源、属于**其它进程**的副本（仍被活进程映射的删不掉，原样保留）；
+   - `run_init`：每实例调用一次 `init`。
+3. 模块来源：显式 `module_dir` → `AUTO_UI_ACMOD_DIR` → 由源现构建（需
+   `ACE_TEXT_RUNTIME_LIB`；产物落 `stable_ui980_root()/acmod`）。
+
+## 3. 派发与读回
+
+| 动作 | 机器侧 |
+|---|---|
+| 派发 | 按 `msg` 在回执里找 handler → 调用其导出 `() -> i32` → `machine_dispatches += 1` |
+| 状态 | `read_all`：按回执 `cells[]` 读各实例副本里的 cell |
+| 文本 | `read_texts`：按回执顺序调各文本叶的 thunk `(out: i64, cap: i32) -> i32`（先以容量 0 取长度，再取字节）；thunk 拷完即释放 guest 的 `Str`；guest 取不到文本时 thunk 返回 `i32::MIN + code`，宿主具名报错 |
+| 拒绝 | 载荷非空、消息无 handler、身份越界 → `acmod.call.rejected` 具名拒，**不进机器码** |
+
+handler 的 `i32` 返回值目前被宿主忽略（见 §7）。装载器不按 ordinal／arity／类型核对，帧检查
+由本引擎在装载期完成。
+
+## 4. 与宿主面的接缝
+
+- `BridgeEngine::Ac(AcGuestEngine)` 是 `BridgeEngine` 的第三臂，只回答 `mount`／`read_all`／
+  `dispatch`；其余对 `BridgeEngine` 的 `match` 走既有 `_ =>`／`matches!` 分支。
+- `adopt_ac_guest` 在装载后替换引擎，并用机器读回值覆盖 `last_states`／`last_texts`
+  （文本叶数与投影不一致即拒）。
+- UI 提交仍是 `ace_node_desktop` 的 `ui_apply_text`／`apply_value`／`diff_and_apply`：机器状态
+  变了才提交，`applies` 只在真实提交时增长。
+- 会话、代际、迟到事件、关闭重开：`HostSession` 簿记原样复用；重开时引擎不重建，机器状态延续。
+- `Mapped` 持 `ManuallyDrop<LoadedModule>`，析构时先卸载再删副本文件；为适配桥的全局
+  `RwLock` 声明 `Send`/`Sync`（OS 模块句柄进程级共享，桥只在写锁内访问）。
+
+## 5. 证据面
+
+`evidence()` 新增三个顶层键：
+
+| 键 | 含义 |
+|---|---|
+| `engine` | `ac` / `av` / `package` / `static` |
+| `module_sha256` | AC 臂：回执里的模块指纹；其它臂为 `null` |
+| `machine_dispatches` | AC 臂：真正到达机器码的 handler 调用数；其它臂为 `null` |
+
+`machine_dispatches` 是把本臂与"宿主偷读 AV"区分开的 oracle：事件数与它必须逐一相等。
+
+## 6. 回归绑定
+
+auto-ui `crates/auto-ui-runtime/tests/ace_node_desktop_ac.rs`（`--features ace-bridge`；需准备的
+ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；9 例合计 1.6s）：
+
+| 用例 | 判据 |
+|---|---|
+| `ac_node_desktop_counter_runs_in_machine_code` | 轨迹 `0→1→0→0`；两实例 `(2, 1)`；显示模型＝机器状态；`applies` 增长；`machine_dispatches == 6`；初始文本 `Counter` 来自机器 |
+| `ac_node_desktop_refuses_before_ui_effects` | 未绑定目标留一行错误且 `applies` 不动；载荷、未知消息、越界身份在引擎层具名拒，`machine_dispatches == 0` |
+| `ac_node_desktop_close_reopen_late_events` | 关闭后事件不动机器状态；重开新世代、状态延续、显示重提交；迟到事件只计 `late_dropped` |
+| `ac_node_desktop_refuses_a_module_its_receipt_does_not_describe` | 指纹不符与缺失的产物对都是具名拒装 |
+| `ac_node_desktop_two_engines_never_share_state` | 同源两个引擎各有映射副本 |
+| `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine` | 模块由初值 7 的源构建、桥装载初值 0 的源：读回必须是 7（AV 会给 0）——区分"机器值"与"AV 值"的判别性 oracle（经测试专用入口解除源绑定） |
+| `ac_node_desktop_binds_the_module_to_the_source` | 同一产物对配改过的源：具名拒装 |
+| `ac_node_desktop_sweep_leaves_fresh_staging_copies_alone` | 清扫删其它进程的成品副本与陈旧暂存副本，不动新鲜暂存副本 |
+| `ac_node_desktop_staging_copies_are_dated_when_written` | 产物对被回拨一年后装载：活引擎的实例副本仍是一分钟内的新文件 |
+
+真窗（V-AC-DESKTOP，2026-11-29 实测）：
+`ace_node_desktop_window.exe --source …/ace-node-counter/src/front/app.at --instances 2 --script
+"3:click:0:2,5:click:0:2,7:click:1:2" --min-frames 4`，环境 `AUTO_UI_ENGINE=ac`、
+`AUTO_UI_ACMOD_DIR=<产物对目录>` → 退出 0；`engine=ac`、`machine_dispatches=3`、
+`frames_rendered` 8–9、状态 `[[count 2],[count 1]]`、`applies=7`、`errors=[]`；窗口进程的运行时
+轨迹 `LIT id`／`FREE id` 各 10 次（文本读取无泄漏）。
+AV 控制面（`p980_node_desktop_*` 五例）在加入第三臂后保持绿。
+
+## 7. 未交与后续
+
+- handler 带载荷（`params` 非空）、`str`/record 状态 cell：拒装（待 D-1097-01 的状态车道）。
+- handler 的 `i32` 返回值语义未在宿主侧处理。
+- 借用/owned 输入、权限撤销两项 OWNER 负控未针对 AC 臂单测（会话与权限面与 AV 臂共用同一段
+  宿主代码）。
+- "宿主偷读 AV"：装载器仍用 AV 前门解析视图并构造 AV 引擎，其 `mount`／`read_all` 结果在被
+   丢弃前已被计算；`last_states`／`last_texts` 由机器值覆盖，叶数、字段名、输入类型等
+   **类型信息**仍取自 AV。判别性 oracle 是上表最后一例。
+- 四条负控中"拆掉 UI 提交"与"切断派发"由 `applies`／`machine_dispatches`／显示值的联合断言
+  判别，没有单独的故障注入用例。
+- 视图解析仍借道 AV 前门（`AceStateEngine::new`）；是否改为纯解析入口待定。
+- `Tick` 拒装与循环体文本叶拒装两条只有代码路径，没有夹具用例（仓内没有现成的最小源）。
+- 进程退出不走析构时，本次的实例副本留到下一次其它进程装载时才被清扫。
