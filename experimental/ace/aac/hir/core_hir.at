@@ -2119,6 +2119,12 @@ fn lower_block_prefix(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                 if (resolved != local_var_decl() && resolved != global_var_decl()) { return failed(errors, stmt, hir_mutability_error()) }
                 op = assign_op()
             }
+            // A function declared in the block is a module-level definition
+            // of its own (the declaration pass lowers it), not a statement.
+            if (kind(pg, ast, stmt) == "nested-fn-stmt") {
+                child = next_sibling(links, child)
+                continue
+            }
             let place_form = kind(pg, ast, stmt)
             if (place_form == "index-assign-stmt" || place_form == "place-assign-stmt" || place_form == "path-assign-stmt") {
                 let written = lower_place_write(pg, ast, links, src, declarations, uses, expression_ids, facts, records, stmt, body, owner, exprs, expr_pos, args, statements, fuel, deadline)
