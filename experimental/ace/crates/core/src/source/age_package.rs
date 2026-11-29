@@ -1468,7 +1468,22 @@ pub fn compile_age_package_event_program(
             }
         }
     }
+    // The package lane's post-bind transforms (the same order the AV pack
+    // lane uses): widget property bindings, then the record-literal
+    // expansion over the merged program (our appended items included).
+    finish_widget_properties(&mut product.bound, &product.widget_refs)
+        .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
     product.bound.program.items.extend(derived.items);
+    expand_model_record_literals(&mut product.bound.program)
+        .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
+    if inputs
+        .iter()
+        .any(|unit| super::adapter::needs_text_predicates(&unit.source))
+    {
+        super::adapter::graft_package_text_predicates(&mut product.bound, false)
+            .map_err(|d| vec![d])?;
+    }
+    super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
     super::infer::complete(&mut product.bound.program)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     // The profile must follow the MERGED program, exactly like the AV package

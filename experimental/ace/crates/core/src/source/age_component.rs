@@ -8803,6 +8803,13 @@ fn derive_event_items(
             find(items, span, &mut stmts);
         }
         let Some(mut stmts) = stmts else { continue };
+        // A view lambda's body may read view-data (`self.<vd>`); the widget
+        // projection leaves those as `self.` references, so rewrite them the
+        // same way the ordinary handlers are rewritten.
+        if !node.view_data.is_empty() {
+            let vd = node.view_data.clone();
+            rewrite_view_data_reads(&mut stmts, &vd);
+        }
         let spelling = match field
             .as_deref()
             .and_then(|f| node.fields.iter().find(|c| c.name == f))
