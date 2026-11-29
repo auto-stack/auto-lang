@@ -74,8 +74,9 @@ pub fn cranelift_sig_of(module: &MirModule, ty: u32) -> Result<Signature, MnErro
 
 /// PLAN-1165: the stateful lane's machine frame — the private ABI with a
 /// leading `state: i64` parameter (the caller-owned instance state root).
-/// Results are unchanged in this step; the status channel belongs to the
-/// lane's error-exit work.
+/// A status word leads the returns (`0` = success, negative = a named
+/// failure); a text leaf's `(ptr, len)` result is the one exception (three
+/// register returns do not fit, and its failure rides the length channel).
 pub fn cranelift_sig_of_stateful(
     module: &MirModule,
     ty: u32,
@@ -599,9 +600,9 @@ pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
 }
 
 /// PLAN-1165: the stateful lane's admission. It supersedes
-/// `admit_program_startup` for this lane: cells are state-root slots (still
-/// scalar carriers in this step), initializers keep the MIR zero-argument
-/// `I32` rule, and `GlobalTake` is admitted (owned cells arrive in B-2).
+/// `admit_program_startup` for this lane: cells are state-root slots
+/// (scalars, owned `str` pairs and records), initializers keep the MIR
+/// zero-argument `I32` rule, and `GlobalTake` is admitted for owned cells.
 /// The stateful closure may not take a function address — a callback would
 /// lose the state word — so `func_addr`/`call_indirect` are refused here.
 pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
@@ -639,8 +640,8 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
             ));
         }
     }
-    // `GlobalTake` is a str-cell move in this lane; a scalar take has no
-    // ownership to move.
+    // `GlobalTake` moves an owned cell (`str` or record); a scalar take has
+    // no ownership to move.
     for func in &module.funcs {
         for block in &func.blocks {
             for ins in &block.instrs {
