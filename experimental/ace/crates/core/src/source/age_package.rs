@@ -1431,6 +1431,24 @@ pub fn compile_age_package_event_program(
     })?;
     let mut derived = derived;
     let mut product = derived.product;
+    // The package lane's AGE-component evaluation functions (view texts,
+    // computed properties) belong to the AV/widget runtime; the AC event lane
+    // derives its own entries and cells, and those functions carry slot shapes
+    // the owned lowering surface does not accept. Drop them (roots only —
+    // nothing else in the merged program calls them).
+    {
+        let page_only: std::collections::BTreeSet<String> = product
+            .bound
+            .origins
+            .iter()
+            .filter(|(_, (_, _, name))| name.starts_with(AGE_PACKAGE_HIDDEN_PREFIX))
+            .map(|(symbol, _)| symbol.clone())
+            .collect();
+        product.bound.program.items.retain(|item| match item {
+            Item::Fn(function) => !page_only.contains(&function.name.name),
+            _ => true,
+        });
+    }
     let own_package = entry
         .split_once("::")
         .map(|(package, _)| package)

@@ -337,8 +337,9 @@ pub fn emit_function(
                     ));
                 }
                 return Err(format!(
-                    "slot {si} type {} is outside the mn data/owned surface",
-                    s.ty
+                    "slot {si} type {} ({:?}) is outside the mn data/owned surface",
+                    s.ty,
+                    unit.types.get(s.ty as usize)
                 ))
             }
             None => return Err(format!("slot {si} type {} is missing", s.ty)),
