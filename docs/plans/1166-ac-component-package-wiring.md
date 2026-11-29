@@ -5,14 +5,14 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 7
+plan_revision: 8
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 4
+current_step: 5
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -176,6 +176,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r8 | outcome: T-05 完成（桥层包入口采用 AC 引擎；17/17 套件） | next: work（T-06 24 页复验与 1097 回填）
+
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r7 | outcome: T-05 第一切片（引擎 `load_package`＋`verify_units`＋16/16 套件）；桥层 AC 分支待接 | next: work（T-05 续：桥层接线 → T-06 原页复验）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r6 | outcome: T-03/T-04 落地（`build_root_package`＋回执 `entry/units[]`＋3 条门禁用例；ace-native 357/23 基线） | next: work（T-05 宿主 load_package）
@@ -311,3 +313,15 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
 - **未接线（下一刀）**：`NodeDesktopBridge::load_app/load_package` 的 AC 分支——把
   `front_package_units_with` 算好的 units 直接交给 `load_package`（现在桥层只对单源 `load` 有 AC 分支）。
   接线后 T-06 才能用 003 等**原页**在宿主上复验。
+
+## 17. T-05 续：桥层接线（2026-11-30）
+
+- `NodeDesktopBridge`：
+  - `adopt_ac_guest_package(units, entry, instances)`（包入口）；`adopt_ac_guest` 的装载后共性抽成
+    `adopt_engine`（identities/init/读回/文本数核对），两条入口共用。
+  - `load_package_leaf` 在构造桥后，若 `AUTO_UI_ENGINE=ac` 即用**同一批 units** 采用 AC 引擎
+    （`units` 先 clone，AV 的 `PackageStateEngine::new_with_root` 仍按原路径消耗）。
+  - `load`（单源）在源含 `use`/route/timer 成员时跳过单源 AC 采用（`source_uses_packages`）——这类源已经
+    走包车道，由 `load_package_leaf` 采用；不再用"单源前门"去撞 `use`。
+- AC 套件新例 `ac_node_desktop_bridge_adopts_the_package_engine`：`AUTO_UI_ENGINE=ac` 下
+  `NodeDesktopBridge::load_package` 两实例读回 `"Auto"`；套件 **17/17 passed**。
