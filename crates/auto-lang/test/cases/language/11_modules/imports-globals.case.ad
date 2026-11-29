@@ -25,6 +25,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe gen1
 recipe: "ac-aac-gen1/native-run-v1"
 entry: "d_main"
@@ -58,6 +68,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 030-missing-import
 id: "av.parity.1085.missing-import"
 tags: ["av-language-parity", "plan-1085"]
@@ -77,6 +97,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-missing"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-missing"
+
 
 ## Case: 040-dependency-reexport-alias
 id: "av.parity.1085.dependency-reexport-alias"
@@ -109,6 +141,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe gen1
 recipe: "ac-aac-gen1/native-run-v1"
 entry: "d_main"
@@ -139,6 +181,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-private"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-private"
+
 
 ## Case: 060-diamond-initializer-order
 id: "av.parity.1085.diamond-initializer-order"
@@ -191,6 +245,16 @@ final-newline: false
 aba
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 070-same-module-name-in-two-packages
 id: "av.parity.1085.same-module-name-in-two-packages"
 tags: ["av-language-parity", "plan-1085"]
@@ -224,6 +288,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 080-cyclic-import
 id: "av.parity.1085.cyclic-import"
@@ -259,6 +333,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-cycle"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-cycle"
+
+
 ## Case: 090-owned-global-move
 id: "av.parity.1085.owned-global-move"
 tags: ["av-language-parity", "plan-1085"]
@@ -279,6 +365,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 100-read-moved-global
 id: "av.parity.1085.read-moved-global"
@@ -301,6 +397,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.trap.global-moved"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.global-moved"
+
 
 ## Case: 110-read-moved-dependency-global
 id: "av.parity.1085.read-moved-dependency-global"
@@ -331,6 +439,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.trap.global-moved"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.global-moved"
+
+
 ## Case: 120-reassign-moved-global
 id: "av.parity.1085.reassign-moved-global"
 tags: ["av-language-parity", "plan-1085"]
@@ -352,6 +472,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 47
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 47
+
+
 ## Case: 130-string-global-replacement
 id: "av.parity.1085.string-global-replacement"
 tags: ["av-language-parity", "plan-1085"]
@@ -370,6 +500,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 5
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.entry-order"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 5
+
 
 ## Case: 140-list-global
 id: "av.parity.1085.list-global"
@@ -390,6 +530,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 150-variant-global
 id: "av.parity.1085.variant-global"
 tags: ["av-language-parity", "plan-1085"]
@@ -408,6 +558,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 160-closure-global
 id: "av.parity.1085.closure-global"
@@ -433,6 +593,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 170-object-global
 id: "av.parity.1085.object-global"
 tags: ["av-language-parity", "plan-1085"]
@@ -456,6 +626,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.entry-order"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 180-use-fn
 id: "legacy.17_modules.001_use_fn"
@@ -507,6 +687,16 @@ world
 3
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 190-script-import
 id: "av.parity.1085.script-import"
 tags: ["av-language-parity", "plan-1085"]
@@ -532,6 +722,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 200-dependency-script-refusal
 id: "av.parity.1085.dependency-script-refusal"
@@ -560,6 +760,18 @@ caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.std
 stage: "resolve"
 code: "source.module-script"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-script"
+
+
 ## Case: 210-competing-entries
 id: "av.parity.1085.competing-entries"
 tags: ["av-language-parity", "plan-1085"]
@@ -579,6 +791,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-duplicate-declaration"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-duplicate-declaration"
+
 
 ## Case: 220-forward-initializer
 id: "av.parity.1085.forward-initializer"
@@ -600,6 +824,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.entry-order"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 230-initializer-cycle
 id: "av.parity.1085.initializer-cycle"
 tags: ["av-language-parity", "plan-1085"]
@@ -620,3 +854,15 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "ac.source.modules.packages/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.module-init-cycle"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.module-init-cycle"
+

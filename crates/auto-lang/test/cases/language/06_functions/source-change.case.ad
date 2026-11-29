@@ -34,6 +34,12 @@ exit: 63
 ```text
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 63
+
+
 ### Probe gen1
 recipe: "ac-aac-gen1/native-run-v1"
 entry: "d_main"

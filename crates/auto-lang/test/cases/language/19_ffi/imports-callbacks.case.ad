@@ -36,6 +36,16 @@ exit: 9
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 9
+
+
 ### Notes
 
 The UTF-8 byte length is 9 — by BYTES, never C-strlen-truncated to the
@@ -72,6 +82,16 @@ exit: 0
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 The empty view is length 0; the empty case and the non-empty NUL-bearing
@@ -107,6 +127,16 @@ exit: 5
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 5
+
+
 ### Notes
 
 Explicit C external library: the provider unit calls the REAL `<string.h>`
@@ -135,6 +165,18 @@ foreign: { kind: "rust", provider: "f0_text" }
 stage: "resolve"
 code: "source.foreign-capability"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.foreign-capability"
+
+
 ### Notes
 
 A foreign import without the explicit `foreign.scalar` capability is a
@@ -161,6 +203,18 @@ caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "consol
 foreign: { kind: "c", provider: "parity1093_c" }
 stage: "resolve"
 code: "source.use-rs.provider"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.use-rs.provider"
+
 
 ### Notes
 

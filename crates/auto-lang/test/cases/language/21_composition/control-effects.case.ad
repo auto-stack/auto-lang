@@ -39,6 +39,16 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Notes
 
 Final acceptance case: a named fn value, a list literal, an anonymous record

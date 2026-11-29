@@ -301,3 +301,23 @@ source函数候选/坐标与深验恢复；正式suite40检查使原14L/V native
   （`mn.diagnostics` 与严格准入）。
 - 残余 owner：`syntax-not-converged` 严格 fallback 端到端触发形状（828 引擎）；`OwnedSourceMnSession`
   暖 API 的 typed 诊断入口（未接，非本通道声称支持）。
+
+## 直接 AC 共享语料入口（PLAN-1144）
+
+公共语言语料的直接 AC 视图是**同一份 Auto 源经受检前端与 Typed MIR 到原生 PE** 的车道：
+
+- 目标视图：`auto-case run --target ac` 只选择 `probe`/`run` 且 recipe 为
+  `ac/mir-native-scalar-v1` 的检查（固定组 `case-ac-language-parity`，suite
+  `crates/auto-lang/test/cases/language.suite.ad`）。`av`/`a2r`/`gen1` 视图不变，互不选择。
+- 每行的独立预期：正例声明进程 exit（真实 PE 的退出码），诊断例声明该车道自己的
+  stage/code（`source-v1` 源码诊断通道）。跨车道复制预期不是合同——stage 词表不同
+  （如 AV 的 `verify` 与原生面 `typecheck`）时以本车道实测为准并具名记录。
+- 入口边界：共享语料的 625 条直接 AC 行中，21 条实测通过
+  （15 条正例真实 PE exit、6 条协议规定的诊断拒绝 stage+code，均为 2026-11-29 冻结轮次），其余按
+  [feature-organized-corpus §2.1](../auto-test-case/feature-organized-corpus.md) 的
+  命名缺口保行（`D-1144-C*`，owner PLAN-1068）。标量事实面对普通源码的前端覆盖是
+  当前决定项：多数行在 parse 面即被拒（`source.syntax`/`source.unsupported`/`source.lex`），
+  这一宽度属 CST Auto 前端→原生的桥接，不在本入口的已验范围内。
+- 原生执行事实：working-exe 为 `mn-worker`（MIR→CLIF→函数 COFF→rust-lld→PE），
+  报告带 worker 与 toolchain 身份；错误的 exit/stage 预期与错误的源/oracle 身份都会使行或门失败
+  （V-02 反控：错预期单行 FAIL、运行期改输入门 `code/config/inputs changed`）。

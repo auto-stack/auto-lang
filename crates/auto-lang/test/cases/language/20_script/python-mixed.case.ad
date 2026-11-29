@@ -56,6 +56,16 @@ exit: 0
 0.0
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -114,6 +124,16 @@ exit: 0
 -0.25
 3
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -184,6 +204,16 @@ find
 2
 -2
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N1"
+skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -270,6 +300,16 @@ find
 23
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -326,6 +366,18 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.py-domain"
+
+
 ## Case: 460-object-attribute
 id: "py.mixed.1133.object-attribute"
 tags: ["av-language-parity", "plan-1133"]
@@ -354,6 +406,18 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.py-domain"
+
 
 ## Case: 470-object-call
 id: "py.mixed.1133.object-call"
@@ -384,6 +448,18 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.py-domain"
+
+
 ## Case: 480-object-chain
 id: "py.mixed.1133.object-chain"
 tags: ["av-language-parity", "plan-1133"]
@@ -412,6 +488,18 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.py-domain"
+
 
 ## Case: 490-object-keyword
 id: "py.mixed.1133.object-keyword"
@@ -442,6 +530,18 @@ stage: "resolve"
 code: "source.py-domain"
 message-contains: "extract an Auto number"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.py-domain"
+
+
 ## Case: 500-list-wrong-pure
 id: "py.mixed.1133.list-wrong-pure"
 tags: ["av-language-parity", "plan-1133"]
@@ -466,6 +566,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N1"
+skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.type-mismatch"
+
 
 ## Case: 510-list-wrong-mixed
 id: "py.mixed.1133.list-wrong-mixed"
@@ -494,3 +606,15 @@ foreign: { kind: "rust", provider: "py" }
 stage: "resolve"
 code: "source.type-mismatch"
 message-contains: "predicate taking one Str element and returning bool"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.type-mismatch"
+

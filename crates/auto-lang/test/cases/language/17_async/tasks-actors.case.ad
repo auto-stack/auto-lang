@@ -31,6 +31,16 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -74,6 +84,16 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 030-async-block-value
 id: "av.parity.1090.async-block-value"
 tags: ["av-language-parity", "plan-1090"]
@@ -101,6 +121,16 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 040-fifo-capacity
 id: "av.parity.1090.fifo-capacity"
@@ -132,6 +162,16 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 050-start-hook
 id: "legacy.23_actor.001_start_hook"
@@ -179,6 +219,16 @@ Greeter started
 got msg
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 060-message-handler
 id: "legacy.23_actor.002_message_handler"
 entry-mode: "program"
@@ -224,6 +274,16 @@ channel: "unit"
 ```text
 got one
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 070-multi-message
 id: "legacy.23_actor.003_multi_message"
@@ -277,6 +337,16 @@ got two
 got one
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 080-else-handler
 id: "legacy.23_actor.004_else_handler"
 entry-mode: "program"
@@ -323,6 +393,16 @@ channel: "unit"
 fell through
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 090-state-write
 id: "legacy.23_actor.005_state_write"
 entry-mode: "program"
@@ -367,6 +447,16 @@ channel: "unit"
 ```text
 handler ran
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 100-state-increment
 id: "legacy.23_actor.006_state_increment"
@@ -421,6 +511,16 @@ channel: "unit"
 reached two
 reached three
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 110-named-variants
 id: "legacy.23_actor.007_named_variants"
@@ -477,6 +577,16 @@ reached eight
 reset
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 120-string-pattern
 id: "legacy.23_actor.008_string_pattern"
 entry-mode: "program"
@@ -532,6 +642,16 @@ farewell
 unknown
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 130-stop-hook
 id: "legacy.23_actor.009_stop_hook"
 entry-mode: "program"
@@ -582,6 +702,16 @@ started
 got one
 stopped
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 140-handle-cross-fn
 id: "legacy.23_actor.010_handle_cross_fn"
@@ -635,6 +765,16 @@ got one
 got one
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 150-handle-param
 id: "legacy.23_actor.011_handle_param"
 entry-mode: "program"
@@ -686,6 +826,16 @@ channel: "unit"
 got one
 got one
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 160-external-enum-msg
 id: "legacy.23_actor.012_external_enum_msg"
@@ -748,6 +898,16 @@ got B
 hello
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.entry-order"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 170-handle-struct-field
 id: "legacy.23_actor.021_handle_struct_field"
 entry-mode: "program"
@@ -803,6 +963,16 @@ sink got one
 sink got one
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 180-future-list
 id: "av.parity.1090.future-list"
 tags: ["av-language-parity", "plan-1090"]
@@ -822,6 +992,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 190-future-record
 id: "av.parity.1090.future-record"
@@ -843,6 +1023,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 200-go-once
 id: "av.parity.1090.go-once"
@@ -875,6 +1065,16 @@ queued
 42
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 210-ordinary-go
 id: "av.parity.1090.ordinary-go"
 tags: ["av-language-parity", "plan-1090"]
@@ -899,6 +1099,16 @@ channel: "unit"
 ```text
 42
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 220-owned-capture
 id: "av.parity.1090.owned-capture"
@@ -932,6 +1142,16 @@ exit: 42
 stays owned
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 230-start-default
 id: "av.parity.1090.start-default"
 tags: ["av-language-parity", "plan-1090"]
@@ -953,6 +1173,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 240-handler-spawn
 id: "av.parity.1090.handler-spawn"
@@ -983,6 +1213,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 250-guard
 id: "av.parity.1090.guard"
 tags: ["av-language-parity", "plan-1090"]
@@ -1001,6 +1241,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 260-closed-send
 id: "av.parity.1090.closed-send"
@@ -1022,6 +1272,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message: "send on a closed task"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ## Case: 270-unreplied
 id: "av.parity.1090.unreplied"
@@ -1050,6 +1312,18 @@ message: "task closed without replying"
 42
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ## Case: 280-consumed
 id: "av.parity.1090.consumed"
 tags: ["av-language-parity", "plan-1090"]
@@ -1076,6 +1350,18 @@ message: "await on an already-consumed future"
 42
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ## Case: 290-cap-zero
 id: "av.parity.1090.cap-zero"
 tags: ["av-language-parity", "plan-1090"]
@@ -1096,6 +1382,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message: "task mailbox capacity must be at least 1"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ## Case: 300-park-and-drain
 id: "av.parity.1090.park-and-drain"
@@ -1134,6 +1432,16 @@ exit: 42
 stopped
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 310-iterator-and-error
 id: "av.parity.1090.iterator-and-error"
 tags: ["av-language-parity", "plan-1090"]
@@ -1170,6 +1478,16 @@ exit: 42
 ```text
 inside future
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ## Case: 320-typed-handle-return
 id: "av.parity.1090.typed-handle-return"
@@ -1208,6 +1526,16 @@ one
 two
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 330-spawn-private-copy
 id: "legacy.rust.plan348.spawn-private-copy"
 tags: ["av-language-parity", "plan-1090"]
@@ -1239,6 +1567,16 @@ channel: "unit"
 0
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 340-await-body-value
 id: "legacy.rust.plan348.await-body-value"
 tags: ["av-language-parity", "plan-1090"]
@@ -1266,6 +1604,16 @@ channel: "unit"
 ```text
 42
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 350-spawn-await-coexist
 id: "legacy.rust.plan348.spawn-await-coexist"
@@ -1298,6 +1646,16 @@ channel: "unit"
 7
 0
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ## Case: 360-timeout
 id: "legacy.cookbook.asynchronous.002_timeout"
@@ -1333,6 +1691,16 @@ channel: "unit"
 Result: 89
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ## Case: 370-recovery-after-error
 id: "av.parity.1090.recovery-after-error"
 tags: ["av-language-parity", "plan-1090"]
@@ -1357,6 +1725,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
+
 ## Case: 380-unhandled-future
 id: "av.parity.1090.unhandled-future"
 tags: ["av-language-parity", "plan-1090"]
@@ -1378,6 +1756,18 @@ stage: "run"
 code: "lang.error"
 message: "future failed"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ## Case: 390-borrowed-async
 id: "av.parity.1090.borrowed-async"
 tags: ["av-language-parity", "plan-1090"]
@@ -1397,6 +1787,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.closure-capture-unsupported"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.closure-capture-unsupported"
+
 
 ## Case: 400-denied-async-console
 id: "av.parity.1090.denied-async-console"
@@ -1420,6 +1822,18 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout"]
 stage: "verify"
 code: "host.unauthorized"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "host.unauthorized"
+
 
 ## Case: 410-late-reply
 id: "av.parity.1090.late-reply"
@@ -1454,6 +1868,18 @@ message: "await on an already-consumed future"
 delivered
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ## Case: 420-future-await-resume
 id: "av.parity.1145.future-await-resume"
 tags: ["av-language-parity", "plan-1145"]
@@ -1486,6 +1912,16 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

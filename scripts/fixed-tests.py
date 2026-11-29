@@ -367,6 +367,14 @@ def case_inventory(group, output, env):
                   and c['recipe'] == 'ac-aac-gen1/native-run-v1']
         if not any(c['state'] == 'RUN' for c in checks):
             raise ValueError('Gen1 target selection has no active check')
+    # PLAN-1144: the direct AC view — the scalar MIR-native recipe's rows
+    # (the shared Auto source through the checked frontend and Typed MIR to
+    # the native backend). Gen1 rows keep their own view.
+    if target_filter == 'ac':
+        checks = [c for c in checks if c['adapter'] == 'probe' and c['action'] == 'run'
+                  and c['recipe'] == 'ac/mir-native-scalar-v1']
+        if not any(c['state'] == 'RUN' for c in checks):
+            raise ValueError('direct AC target selection has no active check')
     return binary, suite, checks
 
 

@@ -30,6 +30,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 14
 
+### Probe ac-direct
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 14
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -93,6 +99,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 3
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C3"
+skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 3
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -132,6 +148,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C3"
+skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 2
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -173,6 +199,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 11
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C3"
+skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 11
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -211,6 +247,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 2
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -251,6 +297,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 41
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C3"
+skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 41
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -289,6 +345,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "verify.immutable-write"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C2"
+skip-reason: "semantic divergence from the AV reference oracle at stage Typecheck on the direct AC scalar face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "verify.immutable-write"
+
+
 ## Case: 080-var-reassignment
 id: "legacy.03_variables.007_var_reassignment"
 entry-mode: "program"
@@ -315,6 +383,16 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C2"
+skip-reason: "semantic divergence from the AV reference oracle at Bind/source.duplicate on the direct AC scalar face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 10
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -358,6 +436,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 10
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -398,6 +486,16 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C3"
+skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 2
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -430,6 +528,14 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.syntax"
+
+### Probe ac-direct
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.syntax"
+
 
 ### Notes
 

@@ -596,3 +596,67 @@ fn author_rejects_invalid_entry_mode_channel_and_stage_code_combos() {
     );
     assert!(decode(&mn_channel, "e.case.ad").is_err());
 }
+
+// ---------------------------------------------------------------- PLAN-1144 --
+// The named check-level skip rides the `#ignore` marker: a backend gap keeps
+// its row, its oracle and a traceable issue/owner instead of the AV-phase
+// phase skip. Attributes without the marker are a located error (a skip that
+// would silently swallow a row nobody asked to skip).
+
+const AC_DIRECT_SECTION: &str = "### Probe ac-direct\n{marker}recipe: \"ac/mir-native-scalar-v1\"\nentry: \"d_main\"\nexit: 3\n";
+
+#[test]
+fn named_skip_rides_the_ignore_marker() {
+    let doc = case_doc(&AC_DIRECT_SECTION.replace(
+        "{marker}",
+        "#ignore\nskip-issue: \"D-1144-01\"\nskip-reason: \"verify.no-return-path\"\nskip-owner: \"PLAN-1144\"\n",
+    ));
+    let cases = decode(&doc, "language/99_test/gap.case.ad").unwrap();
+    let skip = cases[0].spec.checks[0]
+        .skip
+        .as_ref()
+        .expect("named skip carried");
+    assert_eq!(skip.issue, "D-1144-01");
+    assert_eq!(skip.reason, "verify.no-return-path");
+    assert_eq!(skip.owner.as_deref(), Some("PLAN-1144"));
+    // The oracle is preserved: the skipped row still declares its expectation.
+    assert_eq!(cases[0].spec.checks[0].expect.exit, Some(3));
+}
+
+#[test]
+fn bare_ignore_keeps_the_av_phase_skip() {
+    let doc = case_doc(&AC_DIRECT_SECTION.replace("{marker}", "#ignore\n"));
+    let cases = decode(&doc, "language/99_test/bare.case.ad").unwrap();
+    let skip = cases[0].spec.checks[0].skip.as_ref().expect("phase skip");
+    assert_eq!(skip.issue, "AV-ONLY-1078-1096");
+}
+
+#[test]
+fn skip_attributes_without_the_marker_are_a_located_error() {
+    let doc = case_doc(&AC_DIRECT_SECTION.replace(
+        "{marker}",
+        "skip-issue: \"D-1144-01\"\n",
+    ));
+    let error = decode(&doc, "language/99_test/bad.case.ad").unwrap_err();
+    assert!(
+        error.message.contains("#ignore"),
+        "located error names the marker: {}",
+        error.message
+    );
+}
+
+#[test]
+fn skip_owner_without_issue_is_a_located_error() {
+    // PLAN-1144 (review F-07): a named skip must name its gap; a partial
+    // declaration would otherwise inherit the AV phase issue silently.
+    let doc = case_doc(&AC_DIRECT_SECTION.replace(
+        "{marker}",
+        "#ignore\nskip-owner: \"PLAN-1144\"\n",
+    ));
+    let error = decode(&doc, "language/99_test/partial.case.ad").unwrap_err();
+    assert!(
+        error.message.contains("skip-issue"),
+        "located error names the missing attribute: {}",
+        error.message
+    );
+}

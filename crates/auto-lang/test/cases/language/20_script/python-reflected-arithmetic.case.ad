@@ -79,6 +79,16 @@ exit: 0
 16
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -158,6 +168,16 @@ exit: 0
 16
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -228,6 +248,16 @@ exit: 0
 L.add L.sub L.mul L.div
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-02: the left operand's forward method succeeds for unrelated types; no
@@ -280,6 +310,16 @@ exit: 0
 E.add? R.radd E.sub? R.rsub E.mul? R.rmul E.div? R.rdiv
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-02: the left operand returns `NotImplemented` and the right operand's
@@ -331,6 +371,16 @@ exit: 0
 0.875
 S.radd S.rsub S.rmul S.rdiv
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Notes
 
@@ -385,6 +435,16 @@ exit: 0
 K.radd? B.add K.rsub? B.sub K.rmul? B.mul K.rdiv? B.div
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-02: the subclass reflected method runs first, refuses, and only then does
@@ -429,6 +489,16 @@ exit: 0
 caught
 E.sub?
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Notes
 
@@ -476,6 +546,16 @@ caught
 E.sub?
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-03: the left method refuses and the right operand has no reflected method:
@@ -521,6 +601,16 @@ caught
 X.sub!
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-03: a method that RAISES propagates its own `ValueError`; it is not a
@@ -559,6 +649,18 @@ message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "93..98"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ### Notes
 
 V-03: the exhausted fallback is the real, uncaught `TypeError` (`python.3`)
@@ -596,6 +698,18 @@ message-contains: "PyException ValueError"
 error-kind: "python.5"
 error-span: "99..104"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ### Notes
 
 V-03: the method's own uncaught `ValueError` (`python.5`) at `a - b`.
@@ -632,6 +746,18 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "97..114"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -677,6 +803,16 @@ caught
 E.sub?
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-04: the left operand fails, so the right operand's creator (`make:right`)
@@ -717,6 +853,16 @@ exit: 0
 -95
 make:left make:right L.sub
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Notes
 
@@ -759,6 +905,16 @@ exit: 0
 4
 make:left make:right L.div
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Notes
 
@@ -819,6 +975,16 @@ exit: 0
 R.rsub R.rdiv R.rmul
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-01: a RUNTIME `int`, `f32` and `f64` on the left of a Python object; the
@@ -858,6 +1024,18 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "170..175"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -905,6 +1083,16 @@ caught
 X.sub!
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
+
 ### Notes
 
 V-03: the left method RAISES and the right operand DOES have a reflected
@@ -947,6 +1135,16 @@ exit: 0
 107
 S.radd
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 
 ### Notes
 

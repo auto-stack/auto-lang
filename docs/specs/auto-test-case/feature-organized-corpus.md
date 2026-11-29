@@ -25,6 +25,25 @@
 - `#ignore` 不放松公共文档结构/schema 准入；未注册的未来 recipe 保
   Notes/义务表 pending。
 
+## 2.1 命名缺口跳过（PLAN-1144 交付）
+
+后端行在**真实测过的缺口**上保行、保 oracle、带唯一 owner，而不是裸 `#ignore` 或删行：
+
+- 形式：检查小节标题下第一行仍是 `#ignore`（触发检查级 skip），紧随其后可写
+  `skip-issue` / `skip-reason` / `skip-owner` 三个属性；三者覆盖默认的 AV 阶段
+  SkipSpec（`AV-ONLY-1078-1096`）。无 `#ignore` 时写这三个属性是定位错误。
+- 语义：检查仍声明原 recipe/entry/exit 或 stage/code 预期；inventory 状态为 SKIP，
+  不执行、不阻门；`skip-issue` 是缺口编号，`skip-owner` 是关闭责任人。
+- 直接 AC 视图（`--target ac`，fixed group `case-ac-language-parity`）把 623 个
+  共享 Case 逐项标记直接 AC 适用范围：625 行（623 `ac-direct` + 2 旧 `ac-native`）中
+  21 行实测通过（15 行真实 PE 运行 + 6 行协议规定的诊断拒绝），604 行具名（`D-1144-C1` 前端 parse/surface 覆盖 443、
+  `D-1144-C2` 语义分歧 33、`D-1144-C3` 脚本尾返回 8、`D-1144-C4` 运行期观测分歧 8、
+  `D-1144-F1` 外部 provider 绑定 72、`D-1144-F3` 节点 CPU oracle 1、`D-1144-N1`
+  auto-script 不适用 21、`D-1144-N3` 文本/对象返回值无进程出口 18）。缺口行（`C*`/`F*`）
+  照旧声明该车道自己的 oracle（exit 或 stage+code），owner `PLAN-1068`；不适用行
+  （`N*`）记明「无本车道可观测出口」，owner `PLAN-1144`。
+- AV 视图不受影响：623 个已启用 AV 检查保持原判据与全绿身份；AC 行按同一源追加。
+
 ## 3. 迁移映射（交付）
 
 - `language/migration/legacy-map.tsv`：旧义务（repo 路径/Case ID/check ID/动作/
