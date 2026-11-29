@@ -5,7 +5,7 @@ feature_name: ACE 宿主状态携带内建（shell.host/1 的 state_save 与类�
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-29
-plan_revision: 8
+plan_revision: 9
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1150]
@@ -109,7 +109,7 @@ affects: [ace-migration/m2-host]
 | `state_load_bool(key)` | `auto.shell.load-bool.v1` | `Str` | `Bool` | 取回布尔 |
 | `state_load_float(key)` | `auto.shell.load-float.v1` | `Str` | `F32` | 取回浮点 |
 
-- **可携带的值域**：能携带的叶子只有 `int`、`bool`、`float`、`double`、`char`、两种文本值、`nil` 与动态值；列表、元组、对象、变体与记录按它们装的东西判断，递归类型不会绕过。实参的类型里只要有别的叶子——函数、窄整数（`u8`、`i8`、`u32`）、64 位整数（`i64`、`u64`：能擦除，但没有类型化读取）、任务句柄与 future（`Task`、`TaskRef`、`ask` 的 future、`Deferred`——后两种是按代码读出的，没有语法能造出）——解析器就在调用处给出 `source.shell-host-argument`（`shell host builtin \`state_save\` cannot carry a value of type <实参类型> (<叶子>) : …`，原因是三者之一：`a function is carried as source`、`only \`int\` has a typed read, not <叶子>`、`<叶子> is not a value that can be saved or read back`），带实参的跨度，不留给校验器（校验器对窄整数的拒绝没有源码跨度）。这是裸着或装在**类型化**容器里（`[i64]`、`(int, i64)`、记录字段、变体载荷）的情形。静态元素类型为 `Dyn` 的容器——对象字面量、混合的列表字面量 `[1, 7i64]`——的类型里没有叶子可查，里面的东西留给字面量自己的擦除与保存：函数与窄整数由校验器在擦除处拒绝（函数带跨度：`verify/verify.dyn-cast`；窄整数不带：`mir.dyn.whitelist`，没有 `state_save` 时结果相同）；`i64` 作为 JSON 数字携带，读回时在 32 位之内是 `int`（`[1, 7i64]` 读回后 `rows[1] + 0` 得 7），超出 32 位是双精度（`[1, 5000000000i64]` 读回后 `rows[1] + 0` 得 `run/av.trap/DynTypeMismatch`）；`u64` 在保存处被拒（`json.stringify: cannot serialize u64`，见「错误」）。借用来的文本元素直接作实参（`state_save("k", xs[0])`、`xs.get(0)`、`for x in xs` 的循环变量）由校验器以 `verify/verify.view-escape` 拒绝（跨度经桥带到实参），与 `var y = xs[0]` 在绑定期被拒是同一条规则。`Unit` 从来不是值，没有对应的重载。可擦除不等于可保存：`char` 与变体在运行期被序列化器拒绝（§5.2）。
+- **可携带的值域**：能携带的叶子只有 `int`、`bool`、`float`、`double`、`char`、两种文本值、`nil` 与动态值；列表、元组、对象、变体与记录按它们装的东西判断，递归类型不会绕过。实参的类型里只要有别的叶子——函数、窄整数（`u8`、`i8`、`u32`）、64 位整数（`i64`、`u64`：能擦除，但没有类型化读取）、任务句柄与 future（`Task`、`TaskRef`、`ask` 的 future、`Deferred`——其中 `TaskRef` 与 `Deferred` 两种是按代码读出的）——解析器就在调用处给出 `source.shell-host-argument`（`shell host builtin \`state_save\` cannot carry a value of type <实参类型> (<叶子>) : …`，原因是三者之一：`a function is carried as source`、`only \`int\` has a typed read, not <叶子>`、`<叶子> is not a value that can be saved or read back`），带实参的跨度，不留给校验器（校验器对窄整数的拒绝没有源码跨度）。这是裸着或装在**类型化**容器里（`[i64]`、`(int, i64)`、记录字段、变体载荷）的情形。静态元素类型为 `Dyn` 的容器——对象字面量、混合的列表字面量 `[1, 7i64]`——的类型里没有叶子可查，里面的东西留给字面量自己的擦除与保存：函数与窄整数由校验器在擦除处拒绝（函数带跨度：`verify/verify.dyn-cast`；窄整数不带：`mir.dyn.whitelist`，没有 `state_save` 时结果相同）；`i64` 作为 JSON 数字携带，读回时在 32 位之内是 `int`（`[1, 7i64]` 读回后 `rows[1] + 0` 得 7），超出 32 位是双精度（`[1, 5000000000i64]` 读回后 `rows[1] + 0` 得 `run/av.trap/DynTypeMismatch`）；`u64` 在保存处被拒（`json.stringify: cannot serialize u64`，见「错误」）。借用来的文本元素直接作实参（`state_save("k", xs[0])`、`xs.get(0)`、`for x in xs` 的循环变量）由校验器以 `verify/verify.view-escape` 拒绝（跨度经桥带到实参），与 `var y = xs[0]` 在绑定期被拒是同一条规则。`Unit` 从来不是值，没有对应的重载。可擦除不等于可保存：`char` 与变体在运行期被序列化器拒绝（§5.2）。
 - 名字归属与六个内建相同：裸名，仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数优先。
 - `Unit` 结果沿 `exit` 的惯例：import 签名记 `I32`，作为表达式语句可以出现在任何位置。
 - 读取只认 `I32`、`Str`、`Bool`、`F32` 四种静态类型：这条车道的字面量与变量就是这四种。
@@ -224,7 +224,7 @@ pub trait ShellHost {
   - SD-01 与 SD-02 已落到 `m2-host.md`（另起 PLAN-1157 小节，改 PLAN-1150 边界的最后一条）与 `m2-os-apps.md`（984/SHELL 一段）。
 - [ ] T-05 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-13，核对 AC-01～05 与 SD-01、SD-02，确认没有指令形状的改动。兑现 AC-06。
-  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮（对 `b6790b4f0`）、第四轮（对 `0f0d820f2`）与第五轮（对 `3f2d7f0bd`）都是 `needs_fix`，发现与返修见 §9；第六轮待跑：对返修 5 之后的提交重放。
+  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮到第六轮（`b6790b4f0`、`0f0d820f2`、`3f2d7f0bd`、`e8a2168fd`）都是 `needs_fix`，发现与返修见 §9；第七轮待跑：对返修 6 之后的提交重放。
 - [ ] T-06 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号、接口说明与嵌入宿主的四条约束。兑现 AC-07。
 
@@ -274,16 +274,19 @@ pub trait ShellHost {
   - 第 7 版相对第 6 版的合同变化：§4（T-01 核实表加一行、保存侧上限一行改写）、§5.2（三个来源、`u64`）、「JSON 数字」的措辞、§6（V-01、V-06）、§8、§10。目标与验收阈值不变；没有放宽。
 - 2026-11-29，`stage: review | PLAN-1157:r7 | reviewed_commit: 3f2d7f0bd | outcome: needs_fix | next: work/T-03（返修 5）`。第五轮独立复审（独立上下文；报告 `plan-artifacts/plan-1157/review-5/review-report.md`）重放了 V-01～V-13（车道 32/32、单元 19/19、目录 5/5、桥 16/16，510 腿仓外探针零差异），并把规范 PLAN-1157 节与计划 §4、§5 里每一句上限与拒绝的话逐句配上探针（报告里 53 行的表）：全部成立，只剩一句五个字的摘要短语与探针相反；固定组的证据它判定足以过评审门（产品代码自 `f08ea5633` 起没动，它把两个改动过的用例文件在尖端整跑了一遍），合并结果上的重跑仍归 T-06。处置如下。
   - 成立并已改（该修）：R-30 「三者都是宿主零调用的」对其中两个来源不成立——`system()` 的文本之前有一次 `run`，宿主读回的数字之前有一次 `load` 或 `query`；改成「三者被拒的那次保存都不触达宿主」。
-  - 备注（R-31～R-35）：`system()` 的字节不按长度计步但调用本身约 30 步——措辞改；`state_load_text` 读回的文本是同一来源的另一种拼法——写明；DEL（U+007F）也是 6 字节——写明；「255 层的列表字面量能保存」只在 32 MiB 的前端栈上成立，公开桥缺省的 16 MiB 上 194 层起进程先中止——上限行与边界加条件；`TaskRef` 与 `Deferred` 同样被拒（按代码读出）——值域行写明。
+  - 备注（R-31～R-35）：`system()` 的字节不按长度计步但调用本身也计步——措辞改（第 8 版写的「约 30 步」在第六轮被 R-37 否定，第 9 版改为「约 14 步，与交回的字节数无关」）；`state_load_text` 读回的文本是同一来源的另一种拼法——写明；DEL（U+007F）也是 6 字节——写明；「255 层的列表字面量能保存」只在 32 MiB 的前端栈上成立，公开桥缺省的 16 MiB 上 194 层起进程先中止——上限行与边界加条件；`TaskRef` 与 `Deferred` 同样被拒（按代码读出）——值域行写明。
 - 2026-11-29，`stage: work | PLAN-1157:r8 | outcome: pass | work_commit: 9e78e6109 | tasks: T-03 返修 5（只改文档） | next: review/T-05（第六轮）`。
   - 返修 5 只改规范与计划的措辞：产品代码与用例自 `1d63bb577` 起没有再动，套件结果同上一条收据。
   - 第 8 版相对第 7 版的合同变化：§4、§5.1（值域行的 future 清单）、§5.2（三个来源的措辞、深度的前端栈条件）、§8、§10。目标与验收阈值不变；没有放宽。
+- 2026-11-29，`stage: review | PLAN-1157:r8 | reviewed_commit: e8a2168fd | outcome: needs_fix | next: work/T-03（返修 6）`。第六轮独立复审（独立上下文；报告 `plan-artifacts/plan-1157/review-6/review-report.md`）在尖端上把六个套件整跑一遍（车道 32/32、单元 19/19、目录 5/5、桥 16/16，510 腿仓外探针零差异），R-30、R-32～R-35 关闭，53 句上限与拒绝的话没有一句与探针相反；第 8 版新写的两句旁白被探针否定，另一个数字读起来像边界而不是。处置如下。
+  - 成立并已改（该修）：R-36 「后两种是按代码读出的」按字面指的是 `ask` 的 future 与 `Deferred`，而 `ask` 的 future 有语法能造出（探针造出来并被具名拒绝）；只按代码读出的是 `TaskRef` 与 `Deferred`——改成「其中 `TaskRef` 与 `Deferred` 两种」。R-37 「`system()` 调用本身约 30 步」不对：一次调用的脚本是 15 步，之后每多一次调用加 14 步，与交回的字节数无关——改成「约 14 步，与交回的字节数无关」。
+  - 备注（R-38）：「2 MiB 与 8 MiB 上 100 层起」为真但不是边界，边界是 22 层与 96 层——改成边界值。
 
 ## 10. 待澄清事项
 
 - 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种：这条车道的字面量与变量就是这四种（`double` 可以保存，按 `F64` 到宿主，取回经 `state_load_float` 窄成 `F32`）。其他整数类型（`byte`、`uint`、`i64`、`u64`）在这条车道上造得出来，裸着或装在类型化容器里时在调用处被拒：窄整数与 64 位整数都没有类型化读取。装在 `Dyn` 元素的容器里（对象字面量、混合列表）时到得了保存：`i64` 作为 JSON 数字携带，读回在 32 位内是 `int`、超出是双精度（静默变宽，没有诊断）；`u64` 在保存处被拒。要不要在保存处也拒绝 `i64`（序列化器的 `I64` 臂，`json_value.rs`，属 `json.value/1`），或给 64 位整数加读取条目，出现需求时按同一机制加。
 - 借用来的文本元素直接作 `state_save` 的实参（`xs[0]`、`xs.get(0)`、循环变量）由校验器以 `verify/verify.view-escape` 拒绝，消息不点名内建；与 `var y = xs[0]` 在绑定期被拒（`bind/source.view-escape`）是同一条车道规则。本计划在规范里写明，不在解析处另加拒绝。
-- 嵌套的列表字面量在公开桥缺省的 16 MiB 前端栈上 194 层起让进程栈溢出中止（2 MiB、8 MiB 上 100 层起；32 MiB 上 255 层仍能保存），所以经公开入口序列化的深度上限与擦除白名单的拒绝都到不了。这是 PLAN-1150 已登记的前端递归性质，本计划只在规范里写明，建议路由给前端。
+- 嵌套的列表字面量在公开桥缺省的 16 MiB 前端栈上 194 层起让进程栈溢出中止（2 MiB 上 22 层起、8 MiB 上 96 层起；32 MiB 上 255 层仍能保存），所以经公开入口序列化的深度上限与擦除白名单的拒绝都到不了。这是 PLAN-1150 已登记的前端递归性质，本计划只在规范里写明，建议路由给前端。
 - `char` 与变体能擦除但序列化器不接受，保存它们是运行期的具名失败。它们是 json 值域之外的类型，本计划不为它们加条目；变体要不要进 JSON 值域（按载荷形状）是序列化器的决定，建议路由给 `json.value/1` 的属主。
 - 类型化列表与名义记录保存后以 JSON 文本到达宿主，取回只能是 `state_load` 的动态值：整数元素可做动态算术，浮点元素不能，`.len()`、`.to_str()`、`print` 都不可用。恢复原类型需要宿主按源码还原，属嵌入宿主。
 - 动态浮点没有算术（`DynTypeMismatch`），`shell_query` 交回的浮点字段也一样。这是动态值车道既有的性质，本计划不扩展，建议路由给动态值车道的属主。
