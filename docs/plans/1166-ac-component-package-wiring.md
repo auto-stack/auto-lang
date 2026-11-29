@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 8
+plan_revision: 9
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -176,6 +176,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r9 | outcome: T-06 首探——`load_app` 不是正确 oracle（40 页 2 ok，失败多为 AV 项目 prep/原始源）；改用 `front_package_units_with`→`build_root_package` 复测 | next: work（T-06 续：units 级 census）
+
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r8 | outcome: T-05 完成（桥层包入口采用 AC 引擎；17/17 套件） | next: work（T-06 24 页复验与 1097 回填）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r7 | outcome: T-05 第一切片（引擎 `load_package`＋`verify_units`＋16/16 套件）；桥层 AC 分支待接 | next: work（T-05 续：桥层接线 → T-06 原页复验）
@@ -325,3 +327,24 @@ T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段�
     走包车道，由 `load_package_leaf` 采用；不再用"单源前门"去撞 `use`。
 - AC 套件新例 `ac_node_desktop_bridge_adopts_the_package_engine`：`AUTO_UI_ENGINE=ac` 下
   `NodeDesktopBridge::load_package` 两实例读回 `"Auto"`；套件 **17/17 passed**。
+
+## 18. T-06 第一次探测与结论（2026-11-30）
+
+用 `NodeDesktopBridge::load_app`（`AUTO_UI_ENGINE=ac`，1 实例）逐页装载 40 个页面入口：
+**ok=2 / failed=38**（原始输出 `plan-artifacts/plan-1097/census-package-1166.json`，运行器源码存
+`plan-artifacts/plan-1097/ac_package_census.rs`）。失败分类：
+
+- 17 页 `ace.desktop.ac-module: package build failed: bind source.unsupported: app::app:7:1`——`load_app`
+  的叶子路径把**未过 `prepare_page` 的原始源**交给 AC 包入口（AV 侧在 shell 路径才用 `prepared.source`）。
+- 4 `source.lex`（002 等原始页的 f-string/反引号）、4 `no local self`、3 widget-runtime MIR、3
+  `type-ambiguous`、2 `widget-view-unsupported`、2 `type-mismatch`、1 style-call——这些是 **AV 装载**
+  在缺项目 prep 下的首错，不是 AC 包入口的判据。
+
+**结论**：`load_app` 不是 V-1166-PARSE 的正确 oracle（它把"AV 项目装载"与"AC 包入口"混在一起，且缺
+`front_package_units_with` 的项目上下文）。正确做法：按宿主真实路径取 units
+（`front_package_units_with` / `front_route_modules`，含 `prepare_page`）→ 直接喂
+`acmod::build_root_package` → 记录构建首错；宿主装载复验只在**构建成功的页面**上做。
+T-06 续待办：
+1. 在 auto-ui 加计划材料运行器（`front_package_units_with` → `build_root_package`）复测 24 页并回填 1097；
+2. 对构建成功页跑 `load_package` 读回；
+3. 未通过页按首错归类（语言缺口 → 1144/新债务；项目 prep 缺口 → 记录）。
