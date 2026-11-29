@@ -5110,42 +5110,6 @@ k 0
         }
     }
 
-    /// 记录按声明字段转成对象（字段值装箱成 `Dyn`），见 [`Self::push_dynamic_row`]。
-    fn object_from_record(
-        &mut self,
-        record: SlotId,
-        record_ty: RecordTypeRef,
-        sp: Option<SpanInfo>,
-    ) -> Result<SlotId, AdapterError> {
-        let dyn_ty = self.out.intern_type(MirType::Dyn);
-        let str_ty = self.out.intern_type(MirType::Str);
-        let object_ty = self.out.intern_type(MirType::Object { elem: dyn_ty });
-        let mut keys = Vec::with_capacity(record_ty.fields.len());
-        let mut vals = Vec::with_capacity(record_ty.fields.len());
-        for (index, field) in record_ty.fields.iter().enumerate() {
-            let key = self.temp_ty(str_ty)?;
-            let name = self.out.intern_const(MirConst::Str(field.name.as_bytes().into()));
-            self.emit(MirInstr::Const { dst: key, value: name }, sp)?;
-            let value = self.temp_ty(field.ty)?;
-            let owned = ace_av_core::ownership::type_is_owned(self.out, field.ty);
-            self.emit(
-                if owned {
-                    MirInstr::FieldMove { dst: value, root: record, path: vec![index as u16] }
-                } else {
-                    MirInstr::FieldGet { dst: value, base: record, path: vec![index as u16] }
-                },
-                sp,
-            )?;
-            let packed = self.temp_ty(dyn_ty)?;
-            self.emit(MirInstr::DynPack { dst: packed, src: value }, sp)?;
-            keys.push(key);
-            vals.push(packed);
-        }
-        let object = self.temp_ty(object_ty)?;
-        self.emit(MirInstr::ObjectNew { dst: object, keys, vals }, sp)?;
-        Ok(object)
-    }
-
     /// 按记录的声明字段从对象逐个读出并聚合成记录（见 [`Self::push_dynamic_row`]）。
     fn record_from_object(
         &mut self,
@@ -8052,23 +8016,13 @@ k 0
                 if self.collections() || self.json_values() =>
             {
                 let src = self.eval_expr(*operand, depth + 1)?;
-                let src_ty = self.slot_ty_all(src);
                 let dst = self.temp_ty(ty)?;
                 let instr = if *test_nil {
                     let ty = self.out.intern_type(MirType::Nil);
                     MirInstr::DynIs { dst, src, ty }
                 } else {
                     match self.out.types.get(ty as usize) {
-                        // 动态列表里的行一律装对象：记录先按字段转成对象再装箱，
-                        // 读侧「Dyn → Object → 按名取字段」对来源不同的行才一致
-                        // （见 [`Self::object_from_record`]）。
-                        Some(MirType::Dyn) => match self.out.types.get(src_ty as usize) {
-                            Some(MirType::Record(record)) => {
-                                let object = self.object_from_record(src, record.clone(), sp)?;
-                                MirInstr::DynPack { dst, src: object }
-                            }
-                            _ => MirInstr::DynPack { dst, src },
-                        },
+                        Some(MirType::Dyn) => MirInstr::DynPack { dst, src },
                         _ => MirInstr::DynTake { dst, src, ty },
                     }
                 };

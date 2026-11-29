@@ -8399,8 +8399,12 @@ fn dispatch_with_host<V: ModuleView>(
                                     return Some(out);
                                 }
                             } else {
-                                let materialized =
-                                    dyn_materialize_to(d.as_value(), &want);
+                                // A record read as an object (a dynamic row
+                                // whose field is taken by name) presents its
+                                // fields under the descriptor's names; the
+                                // packed record itself stays a record.
+                                let materialized = record_as_object(d.as_value(), d.ty(), &want)
+                                    .or_else(|| dyn_materialize_to(d.as_value(), &want));
                                 match materialized {
                                     Some(m) => {
                                         if let Err(out) = commit_slot_write(
@@ -12452,6 +12456,44 @@ impl ForeignView<'_> {
 /// 之外，允许 `List(Dyn)` 逐元素物化到 `List(elem)`（每个元素自身的描述符
 /// 必须与目标 elem 相容；不可物化 = None → 调用侧维持既有 trap）。纯 share
 /// 语义：不改动源 Dyn 值，新铸目标容器。
+/// A packed record taken as an object: one entry per declared field, keyed by
+/// the descriptor's field names. Only the object target applies - any other
+/// mismatch keeps the ordinary type trap.
+fn record_as_object(value: &Value, descriptor: &crate::dynamic::DynType, want: &crate::dynamic::DynType) -> Option<Value> {
+    if !matches!(want, crate::dynamic::DynType::Object) {
+        return None;
+    }
+    let crate::dynamic::DynType::Record { fields, .. } = descriptor else {
+        return None;
+    };
+    let Value::Record(record) = value else {
+        return None;
+    };
+    if fields.len() != record.fields.len() {
+        return None;
+    }
+    let entries = fields
+        .iter()
+        .zip(&record.fields)
+        .map(|(field, value)| {
+            // Object entries hold boxed values, as every object literal does.
+            crate::dynamic::DynValue::pack(value.clone(), field.ty.clone())
+                .ok()
+                .map(|packed| {
+                    (
+                        ObjectKey::Text(crate::contract::StrHandle::detached(
+                            field.name.as_bytes().to_vec().into(),
+                        )),
+                        Value::Dyn(std::rc::Rc::new(packed)),
+                    )
+                })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Value::Object(std::rc::Rc::new(std::cell::RefCell::new(
+        ObjectData { entries },
+    ))))
+}
+
 fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<Value> {
     match (value, want) {
         (Value::Dyn(d), want) => dyn_materialize_to(d.as_value(), want),

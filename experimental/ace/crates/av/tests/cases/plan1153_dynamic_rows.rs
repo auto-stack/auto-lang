@@ -7,8 +7,9 @@
 //!
 //! 这里在真实 AV 执行上走完整链路：新建行推进两个列表、再从动态列表整体写回记录
 //! 列表，读回的行数和字段值必须与原程序一致。视图直接按字段读动态列表的行：执行面对
-//! 动态行的字段读固定走「转对象再按名取」，所以记录装进动态列表时必须先转成对象
-//! （026 的表体正是 `for i, r in .activeRows { … r.col1 … }`）。
+//! 动态行的字段读固定走「转对象再按名取」，装箱的记录被取成对象时按描述符的字段名
+//! 呈现（026 的表体正是 `for i, r in .activeRows { … r.col1 … }`）；同一行取回记录
+//! 类型时仍是原来的记录（见 [`p1153_a_packed_record_round_trips_as_its_record`])。
 use ace_av::age_component::ComponentFieldValue;
 use ace_av::age_package::live_session::WidgetProgram;
 use ace_av::age_package::ExecLimits;
@@ -373,4 +374,59 @@ fn p1153_a_shared_store_carries_its_object_rows_across_sessions() {
         r#"[Text("n=2")]"#
     );
     owner.close();
+}
+const ROUND_TRIP_APP: &str = r#"
+type Row { id Str }
+
+fn roundtrip(rows List<Row>) Str {
+    var out = []
+    for r in rows {
+        out.push(r)
+    }
+    var picked Row = out[0]
+    return picked.id
+}
+
+widget App {
+    msg { Init }
+    model {
+        var rows List<Row> = [{ id: "a" }, { id: "b" }]
+        var shown str = ""
+    }
+    on {
+        .Init -> {
+            var back Str = roundtrip(.rows)
+            .shown = f"back=${back}"
+        }
+    }
+    view { text .shown {} }
+}
+"#;
+
+/// 记录经动态列表中转后仍能取回自己的记录类型：按字段读对象的容忍只发生在取成
+/// 对象的那一步，不改变装箱进去的值。
+#[test]
+fn p1153_a_packed_record_round_trips_as_its_record() {
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: ROUND_TRIP_APP.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Init", &[], &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(format!("{view:?}"), r#"[Text("back=a")]"#);
 }
