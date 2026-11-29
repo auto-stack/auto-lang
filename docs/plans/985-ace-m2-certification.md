@@ -5,7 +5,7 @@ feature_name: M2两阶段验收与完整义务联合认证
 author: [Codex]
 created_at: 2026-11-06
 updated_at: 2026-11-29
-plan_revision: 41
+plan_revision: 42
 current_step: 6
 total_steps: 14
 depends_on: [PLAN-971, PLAN-972, PLAN-973, PLAN-974, PLAN-975, PLAN-976, PLAN-977, PLAN-978, PLAN-984, PLAN-941, PLAN-1064, PLAN-1065, PLAN-1068, PLAN-1071, PLAN-1072, PLAN-1073, PLAN-1074, PLAN-1075, PLAN-1076, PLAN-1077, PLAN-1097, PLAN-1099, PLAN-1100, PLAN-1101, PLAN-1102, PLAN-1103, PLAN-1104, PLAN-1105]
@@ -19,6 +19,17 @@ touched_goals: [GOAL-002]
 ## 0. 变更摘要
 
 2026-11-19。B 最终按 [AGE 交付表](../design/strategy/age-m2-three-route-strategy.md#后继交付与消费) 逐域接收 AV、AC、A2R 和两游戏发行。源、行为、oracle 和两个 ZIP 原分母保持；已签 A 冻结收据及任务进度保持。
+
+### 2026-11-29 r42 · index 行转绿，`UI-W1-AV` 签发（T-08[B] W1 切片完成）
+
+**W1 分母 70/70 页、35/35 示例（025 具名移出）全部有收据；`UI-W1-AV` 按 1071 冻结分母签发。** T-08 整项仍不勾（跨 W2-W3-OS 最终）。
+
+- **index 修复（[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md)，auto-lang `28a636eb5` + 复审补丁 `8610fcff7`，ff-only 落 master）**：AGE view 新增 `age-text-attrs-literal-body`——`text (属性) { "<label>" }` 与既有的 `text "<label>" (属性)` **同义**（永久用例直接比较两条臂的发射文本，逐字节相等）；花括号里「字面量＋属性行」混写仍具名拒；只认 `text` 头，非文本标签不变。两个 AGE 文法 ID 重钉（age-component `20f7af84…`→`0ba5be47…`、age-package `77cf35fc…`→`29f47f82…`），`plan981_grammar_scope` 逐行冻结证明 12 个非 AGE profile 与 age-h0 逐字节不变。
+- **index 收据（W1 登记入口 `--source`）**：修复后的真窗二进制（auto-ui `96e82404` + 上述提交）两次实跑均退出 0、`errors=[]`（20/21 帧）；两段原本被拒的文案在 `sessions[0].labels`/`texts` 读回——`"A collection of beautifully designed, fully responsive components."`、`"Built with Auto language, styled with Tailwind CSS, powered by Reka UI."`。相邻九页（area/bar/line/donut-chart、flow-diagram、button、form、toast、sonner）`errors=[]`。
+- **固定组**：`cargo t ace-av` **PASS**（1959 执行；先跑 `prepare-av-providers`，D-1156-03 的 15 红全绿）；`cargo t ace-source` 1189/1191，两红＝D-1154-03 存量（在干净 master `05fab350d` 复跑同红，非本批引入）。独立复审（独立上下文、只读重建）结论 pass，findings 全为 info/doc-only，已按 F-1（补非 `text` 头负例）、F-7/F-8（注释）修；F-5 的 §14 台账矛盾在本轮翻行。
+- **包面路由（另债，不阻 W1）**：`--project …/front/app.at` 越过 index 后停在 `official::filetree: unknown module components.tree_util`。用 **master 二进制**把 index 改写成既有拼写 A/B 复现同一错误，证明与本臂无关 → [D-1162-01](KNOWN-DEBT-AND-RISKS.md)。W1 页面行的登记入口是 `--source`，该缺口不影响签发。
+- **签发面**：`UI-W1-AV` = 1071 §9 T-01 冻结分母（36 示例按 35 计 + 70 Widgets 页 + 981 W1 五组）全部有页级/例级 AV/Iced 收据，逐行见 §5 与 `m2-autoui.md` §14「W1 分母逐行台账」。随收据在册的具名边界：D-1153-01（011 组件入口）、D-1153-04（018 三条路由）、D-1154-01（029 `--source` store 绑定）、D-1159-02（flow-diagram 第二实例）、D-1162-01（包面路由模块解析）、D-985-W1-05 G（四项小项）。
+- **债务**：D-985-W1-06 **关闭**；D-985-W1-02 **关闭**（39 行全闭、canonical 沉淀完成）；D-985-W1-03 已于 r41 关闭；D-985-W1-05 只剩 G。
 
 ### 2026-11-29 r41 · W1 AV 收据对账收尾（1153/1154/1155/1156/1158/1159 归档后的最终账；仍不签发）
 
@@ -1039,9 +1050,9 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | U02 的 25 页无页级收据 | 25 | form/select/combobox/radiogroup/checkbox/switch/datepicker/dialog/alertdialog/popover/sheet/drawer/hovercard/tooltip/dropdownmenu/contextmenu/menubar/tabs/card/avatar/badge/breadcrumb/alert/separator/skeleton | **已收**（131 逐页「操作＋读回」，menubar 另补 FStr 插值收 `bool`；r41 复放 form 29 帧、alertdialog 30 帧，`errors=[]`） |
 | U03 余页无页级收据 | 4 | calendar、sidebar、toast、sonner | **已收**（calendar/sidebar 由 131 收；toast/sonner 的处理器面由 [PLAN-1155](archive/1155-age-w1-checked-host-operations.md) 接通宿主通知通道后收——V-01 13 处理器全派发、2 s 到期、在栈快照；V-02 同文连发不去重；r41 复放 toast 26 帧 / sonner 27 帧，`errors=[]`） |
 | 未进 1071 冻结表 | 4 | aspectratio、textarea、toggle、togglegroup | **已收**（131 补页级收据；分母按磁盘 70 页计，本 4 页无 owner 的簿记缺口在 §14 台账里补记） |
-| 画廊首页 | 1 | index | **未收（r41 更正）**：r40 的绿收据取自 1152 分支二进制（auto-ui `5852f7b3`，该提交在当前 auto-lang 上已不能编译），主线两面均红——`--source` 退出 4：`source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`；`--project` 的 `routes.page.error` = `expected \`fn\`, found \`widget\``。最小复现与归属见 §0 r41 与 D-985-W1-06 |
+| 画廊首页 | 1 | index | **已收（r42，[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md)）**：文法补上 `text (属性) { "<label>" }` 之后，`--source` 两次实跑退出 0、`errors=[]`（20/21 帧），两段被拒文案在 `sessions[0].labels` 读回；包面路由另停在既有 `components.tree_util` 缺口（D-1162-01，不阻本行） |
 
-**r41 终账（2026-11-29）**：示例 **35/35** 已收（025 为具名移出，不计）；Widgets 页 **69/70** 已收，唯一未收=画廊 `index`（D-985-W1-06）。账面无「缺证但无 owner」的行；`UI-W1-AV` 仍不签发，只差 index 一行。逐行 canonical 台账见 `m2-autoui.md` §14「W1 分母逐行台账」。
+**r42 终账（2026-11-29）**：示例 **35/35** 已收（025 为具名移出，不计）；Widgets 页 **70/70** 已收（index 由 [PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 补齐）。账面无缺证行；`UI-W1-AV` **已签发**（见 §0 r42 与 §9）。逐行 canonical 台账见 `m2-autoui.md` §14「W1 分母逐行台账」。
 
 **981 W1 五组**：G-INSTANCE/G-LIFECYCLE/G-VIEW·FRAME·INPUT/G-BADEDIT/G-RESOURCE 已绑定 `3047b3481` 并记入 `m2-autoui.md` §14，已收；其中「AGE 节点资源面」归 UI058/1068，不随 W1 关闭。
 
@@ -1064,7 +1075,7 @@ AV波日常不编译执行A2R UI，不跑整套多端UI；Rust宿主/FFI provide
 | U01 | 011-calculator | 未完成：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；两种改法均未生效；另差包面私有函数 `prog_util.pdigit_val` | **缺证**（交 AutoLang，D-985-W1-05）→ **包面已收**（[PLAN-1153](archive/1153-age-w1-source-parsing-and-binding.md)，`--project` 真窗＋帧标签 `HEX  FF`；`--source` 另差四项，D-1153-01） |
 | U01 / U02 / U03 / 未归属页 | button、label、input、form 及 U02 的 24 页（含 menubar）、calendar、sidebar、aspectratio、textarea、toggle、togglegroup | 宿主把控件族投影成可交互控件并接上派发（开关、浮层、选择、输入、导航、静态展示六批），逐页「操作＋读回」；menubar 另补 FStr 插值收 `bool` | **已收**（并入 §14；alertdialog 的 Cancel/Continue、sidebar 折叠触发器等具名边界见 131 §9） |
 | U03 | toast、sonner | 只有展示级：处理器体是外部 `toast()`，AV 车道不编译 | **已收（r41）**：[PLAN-1155](archive/1155-age-w1-checked-host-operations.md) 把 toast 家族改为受检通知通道（prep `rewrite_toast_notify` → `__toast` 追加赋值＋状态桥水线消费＋宿主 `checked_toast_step`），V-01 13 处理器全派发、类别/位置/时长正确、2 s 到期，V-02 同文连发不去重；r41 复放两页 `errors=[]` |
-| 画廊首页 | index | **r40 记「已收」不成立（r41 更正）**：r40 引的是 1152 分支二进制（auto-ui `5852f7b3`）下的绿收据——1151 修掉 `math.*` 改名越界与无默认 `List` 值参数后剩 16 条 `verify.view-escape`，[PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md) 把它清零；该二进制与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），不能在主线复现 | **未收**：主线 `--source` 退出 4（`bare-tag` slot），`--project` 的路由页 `expected fn, found widget`；最小复现=「属性括号＋字面量花括号体」的文本叶不被 AGE view 文法接受，登记 D-985-W1-06 |
+| 画廊首页 | index | **r40 记「已收」不成立（r41 更正）**：r40 引的是 1152 分支二进制（auto-ui `5852f7b3`）下的绿收据——1151 修掉 `math.*` 改名越界与无默认 `List` 值参数后剩 16 条 `verify.view-escape`，[PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md) 把它清零；该二进制与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），不能在主线复现 | **已收（r42）**：PLAN-1162 补上「属性括号＋字面量花括号体」的文本叶臂后，`--source` 退出 0、`errors=[]`（20/21 帧），两段被拒文案读回；包面路由的其余阻断是另一条既有缺口（D-1162-01） |
 | U04 | 025-sys-monitor | 用户裁定具名移出 AV 分母 | **已裁定** |
 
 **r38：22 例不可复现示例的核实结果（D-985-W1-03）**。131 T-00 逐例查登记入口并重放：
@@ -1450,6 +1461,8 @@ T-02依赖T-01；T-03依赖T-02；T-04在所有work能力完成后；T-05→06�
 
 
 ## 9. 复审记录
+
+- 2026-11-29 r42：`stage: merge`（W1 切片，非整包归档）| `outcome: pass` | `receipt: UI-W1-AV` **签发** | `next: work`（W2/W3/OS 与 §5 其余 B 义务按原计划续行；T-08 整项不勾）。交付链：[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 实现 `28a636eb5` → 独立复审 pass（findings F-1/F-7/F-8 已修、F-5 在本轮翻行）→ 复审补丁 `8610fcff7` → ff-only 落 master（master tip=`8610fcff7`，线性无合并提交）。签发依据：1071 §9 T-01 冻结分母（35 示例 + 70 Widgets 页 + 981 W1 五组）逐行有收据（§5 表、`m2-autoui.md` §14 台账）；index 行 `--source` 退出 0、`errors=[]`（20/21 帧）、两段文案读回；相邻九页 `errors=[]`；`cargo t ace-av` PASS（1959）、`cargo t ace-source` 1189/1191（两红＝D-1154-03 存量，干净 master 复跑同红）。具名边界在册：D-1153-01、D-1153-04、D-1154-01、D-1159-02、D-1162-01、D-985-W1-05 G。证据 `plan-artifacts/plan-1162/`（merge 收尾折叠后删除）。债务：D-985-W1-06 **关闭**、D-985-W1-02 **关闭**。
 
 - 2026-11-29 r41：`stage: work`，`outcome: pass`（W1 AV 收据对账收尾；对账≠签发），`next: work`（用户裁定保持不变：index 留在分母，不具名移出；D-985-W1-06 关闭前 `UI-W1-AV` 不签发）。基面 auto-lang `c646dbf6c` / auto-ui `96e82404`。逐行结果见 §0 r41 与 §5「W1 AV 收据对账」；canonical 台账见 `m2-autoui.md` §14「W1 分母逐行台账」；证据 `plan-artifacts/plan-985/w1-reconcile/r41/`（`012-source`、`page-{toast,sonner,alertdialog,button,form,area-chart,flow-diagram}`、`index-project`、`gallery-front/` 副本与 `probe*` 最小复现）。实跑：012 组件入口 40 帧 `a_h 7→6→5`；六页 `errors=[]`（26–30 帧）；index 两面红。未改产品代码、未跑语言固定组（只为窗口回放）。债务：D-985-W1-03 关闭、D-985-W1-05 收口到 G、D-985-W1-02 只剩 index、新增 D-985-W1-06。`UI-W1-AV` 未签发，T-08 不勾选。
 

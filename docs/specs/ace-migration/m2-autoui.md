@@ -755,6 +755,25 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 - 宿主 prep 把以下写法表达为受检形：`is_digit`/`to_float`/语句位 `pop`/读后 pop/推入 `to_string()` 结果；被 handler 写入的无类型 `= []` 字段定型为 model 列表；列表局部移入字段后其余读改指字段。
 - SQLite 宿主桥在每次派发前取状态快照；包面会话的 `last_states` 装载时为空，快照回退读引擎当前真值。
 
+### AGE 文本叶：属性括号＋字面量花括号体（PLAN-1162，2026-11-29）
+
+画廊首页的两处文案写成「标签带属性括号、花括号体内只有一个字符串字面量」：
+
+```
+text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
+    "A collection of beautifully designed, fully responsive components."
+}
+```
+
+这个形状在此前两个 AGE 面上都没有臂（`--source` 报 `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，包面路由退化成 `expected \`fn\`, found \`widget\``），是 `UI-W1-AV` 里 index 一行缺收据的唯一原因（D-985-W1-06）。
+
+- **文法**：新增 `age-text-attrs-literal-body`（`profiles: [age-component, age-package]`），在 `age-view-item` 里排在 `age-text-item` 之前（与 `age-text-literal-body` 同一条理由：`age-text-item` 要求花括号体为空）。头名走 `age-text-head`，所以**只有 `text`** 这个文本标签收这一形；花括号体必须是**恰一个**字符串字面量。
+- **语义**：与既有的 `text "<label>" (属性)` **同义**——标签是文本叶，括号内的属性行是该叶的条目。永久用例 `plan1162_text_attrs_literal_body` 的等价断言直接比较两条臂的发射文本（逐字节相等），而不只是「都能编译」。
+- **负例**：`text (style: "abc") { "hello" style: "xyz" }`（字面量与属性行混写）不在本臂，仍以既有的项首诊断具名拒绝（组件面 `source.age.structure` / 包面 `source.syntax`）。
+- **身份**：两个 AGE 文法 ID 重钉——age-component `20f7af84…` → `0ba5be47…`、age-package `77cf35fc…` → `29f47f82…`；`plan981_grammar_scope` 逐行冻结证明 12 个非 AGE profile 逐字节不变。
+- **收据**：index `--source`（W1 登记入口）退出 0、`errors=[]`、20 帧，两段原本被拒的文案在 `sessions[].labels/texts` 读回（PLAN-1162 V-04）。
+- **边界（另债）**：包面路由 `--project …/front/app.at` 越过 index 后停在 `official::filetree: unknown module components.tree_util`——用 master 二进制把 index 改写成既有拼写同样复现，与本臂无关，登记 D-1162-01。
+
 ### AutoUI PLAN-131 的 W1 补收据（39 行，2026-11-27）
 
 [AutoUI PLAN-131](../../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) 按 [1071 冻结分母](../../plans/archive/1071-autoui-w1-av.md) 为 39 行无收据的行补页级/例级收据。35 个 Widgets 页此前只有装载级结果：AV 宿主把多数控件族按静态子节点画出来、没有可派发站点。AutoUI PLAN-131 因此补了宿主能力（规范见 AutoUI `docs/specs/runtime/ace-package-widgets.md`「Gallery control projections and script activation」）：开关族、浮层族、选择族、输入族、`tabs` 与静态展示族的控件投影；任意标签上的 authored `onclick` 收进事件按钮表；带 authored 按钮的预览页走控件视图；脚本步 `tick:control:实例:序号` 与 `tick:typecontrol:实例:序号:文本` 走与键盘/指针相同的派发路径，回放不注入操作系统输入。入口为 `ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/<页>.at --instances 1 --min-frames 2`，带 `P105_MEM_BACKEND=1`，读回取证据 `sessions[0].widget_state`。
@@ -846,9 +865,9 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | calendar、sidebar | AutoUI 131 | `--source` | 已收（calendar 静态月网格；sidebar 折叠触发器切换分组、菜单按钮派发 `AddProject`/`MessageMore`） |
 | toast、sonner | AutoUI 131（展示）＋1155（处理器面） | `--source` | 已收（1155 V-01 toast 13 处理器全派发、2 s 到期、在栈快照；V-02 同文连发不去重；r41 复放 26/27 帧 `errors=[]`） |
 | aspectratio、textarea、toggle、togglegroup | AutoUI 131 | `--source` | 已收（四页不在 1071 的 63 行表内，本台账补登记：比例图框、键入回读、按下态、单/多选） |
-| **index（画廊首页）** | 待 AutoLang（D-985-W1-06） | `--source` / `--project` 路由 `/` | **未收**：两面均装载失败。最小复现＝「标签带属性括号、花括号体内只有一个字符串字面量」的文本叶（`text (style: "abc") { "hello" }`）不被 AGE view 文法接受——`--source` 报 `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，包面路由报 `expected \`fn\`, found \`widget\``。关闭条件：index 两面装载退出 0、`errors=[]`、`frames_rendered≥1` |
+| **index（画廊首页）** | PLAN-1162（`28a636eb5`） | `--source` | **已收**：新增 `age-text-attrs-literal-body` 后退出 0、`errors=[]`、20/21 帧；两段原本被拒的文案在 `sessions[0].labels`/`texts` 读回（见本节「AGE 文本叶」）。包面路由 `--project` 另停在既有的 `components.tree_util` 模块解析缺口（D-1162-01），不属本行门槛 |
 
-**账面对账（r41）**：示例 35/35 已收（025 具名移出，不计）；页 69/70 已收，唯一未收＝index。具名边界不充收据、按各自债务在册：D-1153-01（011 组件入口）、D-1153-04（018 三条路由）、D-1154-01（029 `--source` store 绑定）、D-1159-02（flow-diagram 第二实例）、D-985-W1-06（index）。`UI-W1-AV` 在这些行关闭前不签发。
+**账面对账（r42，签发）**：示例 35/35 已收（025 具名移出，不计）；页 **70/70** 已收（index 由 PLAN-1162 补齐）。`UI-W1-AV` 已按此账签发（985 §0 r42/§9）。具名边界不充收据、按各自债务在册：D-1153-01（011 组件入口）、D-1153-04（018 三条路由）、D-1154-01（029 `--source` store 绑定）、D-1159-02（flow-diagram 第二实例）、D-1162-01（包面路由模块解析）。
 
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 

@@ -5540,7 +5540,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
 - **关闭记录（2026-11-27，PLAN-1146 阶段二）**：015 原样源经 `--project … --back-origin http://127.0.0.1:8080`（应用真实生成的 Rust 后端）装载并渲染，基准回放 exit 0、`frames_rendered=1`、`errors=[]`；Init/新建/编辑/筛选（文件夹、标签、搜索）/置顶/删除各有一次真实回放，后端落库逐项核对。收据与命令见 1146 §9 round 7，W1 行已入 `m2-autoui.md` §14（auto-lang `339de86a1` / auto-ui `10045cc1`）。
 
-## D-985-W1-02 — W1 原矩阵无 AV 收据的行（OPEN，2026-11-26 PLAN-985 W1 对账登记）
+## D-985-W1-02 — W1 原矩阵无 AV 收据的行（**已关闭 2026-11-29**，2026-11-26 PLAN-985 W1 对账登记）
 
 - **现象**：按 1071 冻结分母，下列行在 AutoUI 104–126 归档计划里找不到页级/例级 AV/Iced 收据：①示例 2 例——003-converter、011-calculator（980 §9 记 003 走主题面旧道、011-pdigit 子面未动；1071 U01 行引用的证据只覆盖 001/002）；②Widgets 页 37 页——U02 的 25 页、U03 的 calendar/sidebar/toast/sonner、U01 的 button/label/input（form 与 U02 同页）、未进 1071 冻结表的 aspectratio/textarea/toggle/togglegroup、画廊首页 index。
 - **附带的簿记缺口**：1071 冻结表只列了 63 个 Widgets 页（磁盘 70 页），上述 4 页无 owner；`m2-autoui.md` §14 只登记 1071/117/121/122/116/110 的 W1 行，104/105/106/107/108/111–115/118–120/123–125 的 W1 行未沉到 canonical；auto-ui `docs/plans/README.md` 仍写 120「执行中」。
@@ -5549,9 +5549,10 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
 - **进展（2026-11-28，AutoUI PLAN-131 归档交付，auto-ui `45d884d6` / auto-lang `91c89c829`）**：36 行有收据并入 §14（003、menubar、button/label/input、U02 的 24 页、calendar、sidebar、aspectratio、textarea、toggle、togglegroup）；025 具名移出。**未闭**：011-calculator、画廊 index、toast/sonner（展示级）三行，语言侧缺口登记在 D-985-W1-05；§14 仍未沉淀 104–126 的既有 W1 行（SD-W1-ROWS 的后半）。
 - **进展（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-07 复核）**：画廊 `index` 在当前 master（auto-lang `e4fd7fc61` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，`--source --instances 1 --hold-ms 2000 --min-frames 1`）仍退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @Span { start: 719, end: 720 }`（去/带 `P105_MEM_BACKEND` 同错）。985 r40 记的「1152 收」取自 1152 分支二进制（auto-ui `5852f7b3`）；该提交与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），无法在主线复现绿，故本行**不能**按「已收」签发。归属仍为 prep/结构门（1135/1153/1155/1156 的 prep 系列之间，未定位到单一提交）；关闭条件不变：index `--source` 退出 0、`errors=[]`、`frames_rendered≥1`。
+- **关闭记录（2026-11-29，PLAN-985 r42 + [PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md)）**：39 行全部闭——最后一行 index 由 1162 的 `age-text-attrs-literal-body` 臂补齐（`--source` 退出 0、`errors=[]`、20/21 帧，两段文案读回）；canonical 台账已在 `m2-autoui.md` §14 落定（35 示例＋70 页）。`UI-W1-AV` 已按此签发。
 - **进展（2026-11-29，PLAN-985 r41 对账收尾）**：39 行只剩 **index** 一行未闭——011 由 1153 包面收据（用户裁定结案）、toast/sonner 由 1155 的受检通知通道（V-01/V-02）补上处理器面；canonical 沉淀已完成（`m2-autoui.md` §14 「W1 分母逐行台账」，35 示例＋70 页）。index 的阻断已从上面「prep 系列之间、未定位」收窄为语言侧 AGE view 文法缺口，单列 **D-985-W1-06**（含最小复现）。本债的关闭条件因此等价于：D-985-W1-06 关闭（index 两面装载绿）。
 
-## D-985-W1-06 — AGE view 文法缺「属性括号＋字面量花括号体」的文本叶臂（OPEN，2026-11-29 PLAN-985 r41 登记）
+## D-985-W1-06 — AGE view 文法缺「属性括号＋字面量花括号体」的文本叶臂（**已关闭 2026-11-29**，PLAN-1162 交付；r41 登记）
 
 - **现象**：`auto-os/widgets-gallery/src/front/pages/index.at:27`、`:30` 的两处文本元素写成「标签带属性括号、花括号体内只有一个字符串字面量」：
 
@@ -5575,6 +5576,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **归因更正**：与 prep 和装载入口无关——把页面逐块删减后，hero、搜索栏、9 个分类段与页脚都不是必要条件，最小形就是一个文本叶形状；包内外、带/不带 prep 开关结果一致。旧绿收据的 auto-ui `5852f7b3` 在当前 auto-lang 上已不能编译（E0046），本轮无法重放对照，故不断言「本来就缺」还是「某次文法改动带走」；可断言的是 1153/1154/1156 的三处文法改动各自只放宽 try/catch、`age-if-value`、widget 参数括号，均未触及这条形状。对照既有的两条同义臂：`age-text-literal-body`＝`text { "label" }`、`age-text-literal-props`＝`text "label" (attrs)`；缺的是「属性括号在前、字面量在花括号体内」这一形。70 个 Widgets 页里只有 index 用这个形状（`grep -n '^\s*"' pages/*.at` 只命中 index 两处），所以它是 index 独占的首错。
 - **owner**：AutoLang AGE view 文法（`experimental/ace/grammars/auto-source.at` 的 `age-view-element`/`age-element-props-body` 与 `cst/project.rs` 的文本叶投影）。做法参照 `age-text-literal-props`：新增一条「`<text-head> (attrs) { "<literal>" }`」臂并投影为同一个文本叶（label=字面量，items=属性项）；若扩到任意标签，须先有语义裁定，不默认放宽。
 - **关闭条件**：index `--source` 与 `--project`（路由 `/`）装载退出 0、`errors=[]`、`frames_rendered≥1`；新臂有永久回归（正例＋「属性行＋字面量混写」的负例），两个 AGE 文法 ID 按既有程序重钉且 12 个邻接 profile 逐字节不变。
+- **关闭记录（2026-11-29，[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 交付 `28a636eb5`＋复审补丁 `8610fcff7`，ff-only 落 master）**：新增 `age-text-attrs-literal-body`（两 AGE 面、只认 `text` 头、体恰一字面量），投影并入既有 `text_props`/`text_literal_props` 分支；永久用例 `plan1162_text_attrs_literal_body` 6/6（含与 `text "<label>" (属性)` **发射逐字节相等**、混写负例、非 `text` 头负例、两兄弟臂对照）；文法 ID 重钉 age-component `20f7af84…`→`0ba5be47…`、age-package `77cf35fc…`→`29f47f82…`，`plan981_grammar_scope` 4/4 证明 12 非 AGE 与 age-h0 逐字节不变。收据：index `--source` 两次退出 0、`errors=[]`（20/21 帧）、`sessions[0].labels` 读回两段文案；相邻九页 `errors=[]`；`cargo t ace-av` PASS。包面 `--project` 的后续阻断另记 **D-1162-01**（不属本条关闭条件：W1 行登记入口是 `--source`）；若将来要以包面路由作整包入口，先闭 D-1162-01。
 
 ## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
 
@@ -6055,3 +6057,11 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：进程内 Iced 车道上，搜索／换查询后可能只显示首窗，直到用户滚动。Chromium 车道上同一流程未观察到（宿主在页面变化后会重投视口）。
 - **owner**：AutoUI 官方组件（`packages/collection-view` 的区间请求在途判定）与 029 页面的查询换代次路径。
 - **关闭条件**：该例在受检 Iced 车道连跑 20 次全绿（含机器繁忙时），或定因后给出修复与正反控。
+
+## D-1162-01 — 画廊包面路由：组件包内的 `use components.<mod>` 解析不到（OPEN，2026-11-29 PLAN-1162 登记）
+
+- **现象**：`ace_node_desktop_window --project auto-os/widgets-gallery/src/front/app.at`（路由 `/`）在 index 的解析问题修掉后（PLAN-1162），路由编译推进到 `source.module-missing: module \`official::filetree\`: unknown module components.tree_util @Span { start: 913, end: 921 }`。`components/filetree.at` 写的是 `use components.tree_util: TreeNode, flatten_tree, toggle_id`（同包兄弟单元）。
+- **不是本计划引入**：用 **master** 二进制（auto-lang `05fab350d` × auto-ui `96e82404`）把 index 的两处文本叶改写成既有的 `text "<label>" (attrs)` 拼写后重跑 `--project`，同一错误逐字复现（证据 `plan-artifacts/plan-1162/check-master-project.json`）。修好 index 只是让这条更早的错误不再是首错。
+- **影响**：画廊的**包面路由**整页起不来（壳件可显示，`routes.page.error` 非空、`routes.page.frames` 为 0）；组件面 `--source` 的逐页收据不受影响（W1 登记的入口就是 `--source`）。`--project` 想作为 gallery 的整包验收入口之前，得先闭这条。
+- **owner**：AutoUI prep 的包面单元装配（`ace_source_prep` 的 package source 组装）或 AutoLang 包面模块解析——取决于 `components.` 前缀在哪一层被去掉（`--source` 路径下同包兄弟可用）。
+- **关闭条件**：`--project …/front/app.at` 的 `routes.page.error` 为空、`routes.page.frames` 非空，且 index/图表页文本可读回；或把该前缀解析写成具名的作者面规则。

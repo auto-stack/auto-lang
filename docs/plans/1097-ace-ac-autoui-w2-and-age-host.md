@@ -30,7 +30,7 @@ AV 控制面同源同预期全绿，AC 面五个 source profile 全部在**前�
 未改产品代码、未签任何收据。T-03 另受 985 `UI-W1-AV` 未签发阻塞（985 r41：35 示例已全有
 AV 收据、70 个 Widgets 页已 69 页有页级收据，唯一未收为画廊首页 `index`，已收窄为 AGE view
 文法的文本叶臂最小复现 D-985-W1-06 并由
-[1162](1162-age-view-text-leaf-attr-literal-body.md) 承接；签发仍待该页关闭）。详见 §5/§6/§10。
+[1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 承接；签发仍待该页关闭）。详见 §5/§6/§10。
 
 **用户 2026-11-29 裁定**：先出正式架构设计再拆专项。已入册
 [Design 63](../design/63-ac-autoui-native-host-seam.md)，并拆出
@@ -213,7 +213,7 @@ T-02 的启动条件改为"1160 合入 + 1161 合入"，本计划消费其收据
 
 985 r41（2026-11-29）已把 W1 分母对账到 **35/35 示例、69/70 Widgets 页**：`UI-W1-AV` 仍**不签发**，
 唯一未收是画廊首页 `index`，已收窄为 AGE view 文法的文本叶臂最小复现（D-985-W1-06），
-由 [1162](1162-age-view-text-leaf-attr-literal-body.md) 承接。本计划 T-03 的入口条件
+由 [1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 承接。本计划 T-03 的入口条件
 "正式 W1 全 U01–U06"因此仍未成立，`UI-W2-AC` 无法在本轮进入；待该页关闭、985 签发后按原顺序接续。
 若用户裁定改以已收 W1 行先行做局部 W2 探测，不改变完整 W2 判据。
 
