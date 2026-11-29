@@ -396,6 +396,7 @@ fn p981_age_package_grammar_id_is_frozen() {
         // PLAN-1162（2026-11-29 具名重基线，画廊 index 真语料）：
         // `age-view-item` 增 `age-text-attrs-literal-body` 臂（`text (属性)
         // { "<label>" }`，两 AGE 面同开）——77cf35fc… → 本值；age-component
-        // 见上表，12 个非 AGE 邻居逐字节不变（下表逐行冻结）。
+        // 见上表；12 个非 AGE 邻居逐字节不变（逐行冻结在
+        // `p981_grammar_ids_match_the_recorded_frozen_values` 的表里）。
         "29f47f82f07bca03504ff786779e394aecc539b58a5fcae5615e6048b3fa147f"    );
 }

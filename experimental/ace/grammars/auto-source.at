@@ -1698,8 +1698,9 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // age-text-item（后者要求花括号体为空，否则只看得到项首回退）。
             alt { age-text-literal-body() {} }
             // PLAN-1162（画廊 index 真语料）：`text (属性) { "<label>" }`——属性
-            // 括号在前、字面量在花括号体内。同须先于 age-text-item（后者要求
-            // 花括号体为空，否则只看得到项首回退）。
+            // 括号在前、字面量在花括号体内。与上面两条字面量臂放在一起；它的
+            // 首 token 是 `(`，与 age-text-item 的 `(` + 空体、label 形的表达式
+            // 头都不同（真实语料里三者不会互相遮蔽）。
             alt { age-text-attrs-literal-body() {} }
             alt { age-text-item() {} }
             alt { age-text-props() {} }

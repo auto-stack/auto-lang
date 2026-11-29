@@ -169,6 +169,28 @@ fn p1162_literal_plus_props_inside_the_braces_stays_refused() {
 }
 
 #[test]
+fn p1162_a_non_text_head_keeps_its_own_shape() {
+    // 头名收窄（复审 F-1）：本臂只认 `age-text-head`（`text`）。同一个花括号体
+    // 挂在别的标签上仍是既有行为——985 r41 实测 `span (…) { "hello" }` 两面皆红。
+    // 若将来把 `name(of: "age-text-head")` 放宽成任意标签，本用例会红。
+    let body = "\x20           span (style: \"abc\") { \"hello\" }\n";
+    let refused = component(&widget(body))
+        .err()
+        .expect("a non-text head must stay unsupported on the component face");
+    assert!(
+        refused.contains("source."),
+        "expected a named refusal, got {refused}"
+    );
+    let refused_pkg = package_parse(&widget(body))
+        .err()
+        .expect("a non-text head must stay unsupported on the package face");
+    assert!(
+        refused_pkg.contains("source."),
+        "expected a named refusal on the package face, got {refused_pkg}"
+    );
+}
+
+#[test]
 fn p1162_the_two_sibling_text_arms_are_unchanged() {
     for (name, body) in [
         ("label-before-parens", LITERAL_THEN_ATTRS),
