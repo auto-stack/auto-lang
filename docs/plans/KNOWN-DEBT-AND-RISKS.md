@@ -6339,3 +6339,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：3 页报 `handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷（ptr+len 两词）的 handler，AC 臂只收 i32 载荷词。
 - **owner**：AutoUI AC 引擎（扩帧：借用的 `Str` 载荷跨边界的所有权/生命周期规则）。
 - **关闭条件**：`Str` 载荷 handler 在根车道可派发且宿主用例覆盖借用/释放。
+
+## D-1166-03 — 事件车道不物化 design/view 绑定，含此类文本叶的页面被具名拒（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：011-calculator 的文本叶读 `self.pline`——`pline => pline_calc(.pop, …)` 是 design/view 绑定
+  （既非 model 字段，也不在 `view_data` 的列表字面量集合里）。事件车道把叶表达式原样发成隐藏函数，
+  `rename_expr` 无法改写，旧表现是 `no local named self`；现以 `source.age.view-data-leaf` 具名拒。
+- **归因**：EV 车道只有 model cell 与 `view_data` 列表字面量两种物化面，缺少"绑定表达式按 cell 展开"。
+- **owner**：AGE 组件面 / 事件车道（binding materialization）。
+- **关闭条件**：该形态的叶能被物化为读 cell 的表达式并构建/读回（011 在宿主 AC 引擎上装载且文本正确）。
