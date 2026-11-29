@@ -4,9 +4,9 @@ status: executing
 feature_name: W1 AV 源码解析与包绑定补证
 author: [Codex]
 created_at: 2026-11-28
-updated_at: 2026-11-28
+updated_at: 2026-11-29
 plan_revision: 2
-current_step: 1
+current_step: 6
 total_steps: 7
 depends_on: [PLAN-1071, auto-ui/PLAN-131]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md]
@@ -95,13 +95,13 @@ T-01 和定向源码复现可与 [1154](archive/1154-age-w1-av-types-and-ownersh
 
   - **与立项记载的差异**：011 组件入口当前首错**不是** `expected expression, found if`，而是 else 臂嵌套条件回溯后留下的误导性提示；007 的原组件入口在现行主干已可装载，只有包面仍报 `style-call`；131 所称“包面对照用例 `p104_007_real_window_labels_from_state`”实为 `--source` 入口（`run_window`），不是包面。
   - **提示不可信**：AGE 文法的诊断取“最深提示”，位置与真实失败点无关（011 的提示落在无关的 `}`，026/018 的 `expected fn, found widget` 是 item 级回退）。真实失败点由最小复现与逐成员删除取得，见 §9。
-- [ ] T-02 修 011 条件值解析
+- [x] T-02 修 011 条件值解析
   - work，AC-01/04。依赖 T-01 的 011 语法复现。独立验证 else 值和已有合法分支。
-- [ ] T-03 修 011 包内 helper 绑定
+- [x] T-03 修 011 包内 helper 绑定
   - work，AC-01/04。依赖 T-01 的包面复现。与 T-02 并行，以独立语料测私有可见性。
-- [ ] T-04 逐例排除 018、026 与 007 首错
+- [x] T-04 逐例排除 018、026 与 007 首错
   - work，AC-02～04。依赖各例 T-01 收据。018、026 的最小复现可并行；007 先重放，按实际诊断限定修复。
-- [ ] T-05 取原例收据与固定组结果
+- [x] T-05 取原例收据与固定组结果
   - work，AC-01～04。依赖相应例的修复，单例满足即记录可消费收据。011 整例依赖 T-02、T-03。
 - [ ] T-06 独立复审
   - review，AC-05。依赖 T-05。
@@ -320,6 +320,37 @@ AutoUI 侧的红相复核（2026-11-29 补做）。prep 的私有函数被用例
 
 **路径对账**：诊断探针 `zz1153_probe.rs` 只存在于 AutoUI 工作树且未入库，提交前已删除；窗口二进制的 target 曾放在 `D:/autostack/.wt/lang-1153/target-ui`（不在计划目录内），收尾时删除，需要时约 2.5 分钟重建。其余材料都在 `plan-artifacts/plan-1153/`。
 
+**第九轮（2026-11-29，用户回复「继续」：留在本计划内修完，解除 `blocked`）**
+
+第八轮的两个阻塞都是**同一个不一致**的两面：执行面把动态行的字段读固定走「`Dyn` → 对象 → 按名取字段」，隐含要求动态列表里的行装的都是对象；而行的实际装法有三种来源——模型字面量/对象字面量是**裸对象**，从记录列表复制出来的行是**装箱的记录**，记录列表的元素是**记录**。逐层修在执行面与降低层，每层都有红绿用例（`crates/av/tests/cases/plan1153_dynamic_rows.rs`，5 例）：
+
+| 层 | 首错（真窗） | 修法 | 提交 / 用例 |
+|---|---|---|---|
+| 记录列表 ← 动态列表整体写回 | `mir.list-type: list-push value != element type`（装载期） | 推入记录元素列表时按来源值分流：记录原样、对象按字段投影成记录、`Dyn` 按是否装对象分支 | `c58d34e96` / `…_join_a_record_list_and_keep_their_fields` |
+| 视图表体 `for i, r in .activeRows { r.col1 }` | `DynTypeMismatch` @ `r` | 记录装箱成 `Dyn` 时先按字段转成对象：动态列表里的行从此一律装对象 | `3966aa0b9` / 同上（用例加视图读回，退回实现即红） |
+| `filter_tree(.dbNodesFull, …)` 读字面量行的字段 | `dyn-take operand holds object (admission violation)` | 取对象时接受裸对象（与 `ObjectGet` 既有的容忍一致） | `7198f79b3` / `…_a_helper_reads_rows_of_a_literal_list_by_field` |
+| `filter_tree(nd.children, kw)` 把行里的嵌套列表交给 `List` 参数 | `DynTypeMismatch`（`List(Object)` → `List(Dyn)`） | 物化时裸对象元素装箱成 `Dyn(Object)` | `da920fafc` / `…_a_nested_row_list_hands_off_to_a_list_parameter` |
+| 018 共享 store 同步 | `global.shared-store: value does not match its checked layout` | store 值模型补对象行（键为标量、与值成对），恢复时按布局装箱 | `84ba09cba` / `…_a_shared_store_carries_its_object_rows_across_sessions` |
+
+第二、三层此前被第一层的陷阱挡在前面：第一层修掉后才暴露，且第三层在两个提交上都能单独复现，**不是本计划引入的回归**。宿主侧另修一处（auto-ui `e72c2ea9`）：包面会话的 `last_states` 装载时为空，SQLite 宿主桥派发前取不到状态快照、整条消息静默不镜像——`--sqlite-db` 的 026 窗口只记下 seed。快照改为回退读引擎当前真值（同文件的动作开关已是这个做法）。
+
+**真窗收据（最终二进制，auto-lang `84ba09cba` + auto-ui `e72c2ea9`，SHA256 `49044e0758881b0a219ef9d93a3b557e5b9a70a865da3ebaa192fb425fe333b5`；证据 `plan-artifacts/plan-1153/t05-windows/`）**
+
+| 收据 | 命令要点 | 结果 |
+|---|---|---|
+| V-04 · 007 `--source` | `--hold-ms 4000 --min-frames 2` | exit 0、7 帧、`errors=[]`、60 条 label（`007-source-final`） |
+| V-01 · 011 `--project` | `--hold-ms 9000` ＋ 五次 click 回放 | exit 0、12 帧、`errors=[]`；`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX；终态 `pbase=HEX`、`pnum_lo=255`、`perr=""`（`011-v01-final`）。显示串 `FF` 仍未读回，照记 |
+| **V-03 · 026 `--project`（已取）** | `--sqlite-db <新库> --hold-ms 6000 --min-frames 2 --script "1:send:0:SaveNewRow:0,3:send:0:CommitTx:0"`，另一场把 `CommitTx` 换 `RollbackTx` | 两场各 exit 0、40/39 帧、`errors=[]`。派发读回：`SaveNewRow` → `txStatusMsg = "1 row staged for insert (Uncommitted: 1)"`、`dirtyCount=1`、`totalRows=16`；`CommitTx` → `"✓ Transaction COMMITTED…"`、`dirtyCount=0`；`RollbackTx` → `"↺ Transaction ROLLED BACK…"`。桥事件：`SaveNewRow{sql: INSERT INTO customers …, ok: true, affected: 1, in_tx: true}` → `CommitTx{ok}` / `RollbackTx{ok}`。独立 SQLite 连接：提交场 **16 行**（新行 id=16），回滚场 **15 行**（新行不存在）（`026-v03-CommitTx` / `026-v03-RollbackTx` 的 `{json,log,db}`） |
+| **V-02 · 018 `--project`（已取）** | `AUTO_UI_BACK_TOPOLOGY=split --hold-ms 6000 --min-frames 2` | exit 0、39 帧、`errors=[]`、`backend_wakes=1`（后端日志 `REQ GET /api/books`）、`st_loading=False`（`018-v02`） |
+
+收据的两处边界，如实记录：026 的 `send` 脚本步只收数值载荷，新行的四个文本字段取默认空串（插入行为 `(16, '', '', '', '', 'N/A')`）——提交/回滚的语义由行的存在与否判定，不受影响；018 的包面状态只导出标量，书架行本身没有读回，装载成立依据是开窗、后端取数与 `st_loading` 复位。
+
+**固定组（`84ba09cba`，`python scripts/fixed-tests.py ace-source ace-syntax ace-av`）**：ace-syntax PASS；ace-source 1178 过、2 失败（既有红两例）、1 跳过；ace-av 1893 过、15 失败（131 已登记的缺准备 provider：`c_provider_1125`×8、`py_lane_probe_1094`×7）、33 跳过。**无新增红**。过程记录：与窗口构建并发的那一次 ace-av 另有 3 例失败（`kv_zip_1064::v03_kv_wire_oracle_and_reopen_av`、`…_v03_zip_negative_corrupt_bomb_and_preserve_av`、`bstr_1064::bstr_1064_t01_longest_chain_probe`），三例隔离复跑通过（4.89s / 2.61s / 11.08s），整组在无并发下复跑即回到 15 例基线；按环境归因（并发争用），不触及本计划改动。日志 `t01-base-r9{,-prepare}.log`、`t01-base-r9b-av.log`、`t01-base-r9-av-isolated.log`。
+
+**新发现的缺口（未处理，债务候选 D-1153-03）**：同一个 handler 里**两次调用同一个 helper** 在绑定期被拒（`no local named self in scope`，诊断落在第二次调用所在行）；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。缩出最小复现的途中确认，026 自身不走这条路径（它能整包装载）。属绑定面，与本计划职责相邻，但不在 011/018/026 的装载路径上。
+
+**路径对账**：本轮没有新增散落目录；窗口 target 在 `plan-artifacts/plan-1153/target-ui`（计划目录内，随 merge 删除）。诊断用的 `zz1153_probe.rs` 只在 AutoUI 工作树且未入库，已删除。两仓工作树干净。
+
 ## 10. 待澄清事项
 
 026 首错所在的实际阶段由 T-01 定位。007 的组件入口是否仍需产品修复同批重放。若复现落到另外两组的已登记职责，保留原验收行并绑定对应交付。
@@ -329,6 +360,10 @@ AutoUI 侧的红相复核（2026-11-29 补做）。prep 的私有函数被用例
 1. **011**：三个内建（`str.is_digit`、`Str.to_float`、`List<str>.pop`）、两处所有权规则与组件入口的 handler 分支语句，**在本计划内继续补齐**。
 2. **018**：**接受包面收据**（与 1146 对 015 的处理一致）；登记的 `--source` 入口结果原样记录。
 3. **007**：**按原组件入口结案**；包面的 `style-call` 不处理。更正表述：`p104_007_real_window_labels_from_state` 是 `--source` 用例。
+
+6. **第八轮的 `blocked` 已解除**（2026-11-29，用户回复「继续」）：026 的记录字面量定型与 018 的共享 store 布局**留在本计划内修完**，不移交。第九轮记其修法与收据。
+7. **债务 D-1153-03（第九轮新发现，未处理）**：同一个 handler 里两次调用同一个 helper 被绑定期拒绝（`no local named self in scope`）。不在 011/018/026 的装载路径上，owner 待定，关闭条件为该形可编译并执行。
+8. **收据边界**：026 V-03 的新行文本字段为默认空串（`send` 脚本步只收数值载荷）；018 V-02 的书架行未读回（包面状态只导出标量）。两处均不影响装载/提交/回滚的判定，登记备查。
 
 以下为裁定前的原始问题记录（保留）：
 
