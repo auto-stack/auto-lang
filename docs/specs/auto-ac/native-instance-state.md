@@ -22,7 +22,7 @@
 +cells_off cell 表：标量 8B 槽、str 16B 对（ptr i64, len i32）、record = record_layout 字节像（str 叶 12B、align 8）
 +snap_off 快照（cells_size）
 +queue_off 延迟释放队列（queue_cap × 16B）
-+desc_off str cell 偏移表
++desc_off 根内 owned 叶偏移表（每个 str cell 一项＋每个 record cell 的每个 str 叶一项；`open` 写、`rollback` 的 keep-set 读，条目数与 `size` 同源）
 ```
 
 `queue_cap` 取全模块 `GlobalSet`/`GlobalTake` 站点数＋owned 槽位数的最坏单调用上界（下限 16）。
@@ -36,7 +36,7 @@
 | `acmod.state.open.v1` | `(state) -> i32` | 清 cell/队列、写头；`init` 包装先调它 |
 | `acmod.state.release.v1` | `(state) -> i32` | 释放根内全部 owned 叶（str cell＋record 的 str 叶）、清零；幂等 |
 | `acmod.call.<n>.v1` | `(state, 载荷…) -> i32` | 宿主可见入口：`begin → 体 → commit`；负 status 或 commit 中毒则 `rollback` 并返回该 status（中毒 = `-31`） |
-| `acmod.text.<n>.v1`（thunk） | `(state, out, cap) -> i32` | `>= 0` 长度、`-len` 容量不足、`i32::MIN + code` guest 失败 |
+| `acmod.text.<n>.v1`（thunk） | `(state, out, cap) -> i32` | `>= 0` 长度、`-len` 容量不足、`i32::MIN + code` guest 失败；叶内的 guard/status 以**绝对值**折进 `code`（负长度通道承载状态字） |
 | `acmod.field.<n>.v1` | `(state, out, cap, status) -> i32` | 标量写 4/8 字节（cap 不足 → `status = -30`）；`str` 写 len 字节（cap 不足 → 返回 `-len`、status 0）；record 写字节镜像（cap 不足 → `-size`） |
 
 ## 4. 内部机器 ABI
@@ -45,7 +45,7 @@
   MIR 签名不变。
 - 文本叶例外：其帧保持 `(state) -> (ptr, len)`（x64 fastcall 三寄存器返回不可用），失败走既有
   负长度通道，thunk 折进 `i32::MIN + code`。
-- 守卫失败返回 `-1000 - reason`；`LangFail` 返回 `-1001`；两者返回前都跑 exit sweep。状态化
+- 守卫失败返回 `-1000 - reason`；`LangFail` 返回 `-2000`；两者返回前都跑 exit sweep。状态化
   车道不再引用 `ExitProcess`。
 
 ## 5. owned 值语义
@@ -79,3 +79,7 @@
 - 宿主多线程派发需重新设计 epoch 绑定（当前仅单线程）。
 - `GlobalTake` 的端到端负控需包访问器产者。
 - 真窗帧渲染证据待交互桌面复跑（本计划在非交互会话只验证装载与 0 错误）。
+- 宿主未接 record cell 读回（`AceStateValue` 无 record 变体）；宿主 `state_mode: module` 路径在
+  本计划后失去自动化覆盖（固定组用例全走根模式）。
+- 所有权计数（`invalid_frees`/`live_bytes`）只在非门禁探针的 stderr 轨迹里；门禁用例断言值与隔离，
+  不直接读运行时摘要。

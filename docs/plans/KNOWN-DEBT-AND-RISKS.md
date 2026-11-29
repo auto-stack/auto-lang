@@ -6277,3 +6277,48 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **绑定字面文本叶不随状态变**：`text "x" (text: .field)` 在 `observe_age_package` 只产出字面量（描述面 `AgePackageText.references == []`），字段变化后 `instance_texts` 不变；`text helper(field) {}` 则随状态变。PLAN-1100/1101 夹具仅以其满足「有 model 字段须有文本叶」的准入。owner：ace-core 文本叶投影 / ace-av 观察面。
 - **场景实例行逗号分隔多属性的诊断错位**：`Coin ca { px: 4.0, py: 1.0 }` 被报 `source.age.view-exit: the view exit is declared twice`（真实原因 = 文法只接受换行分隔）。owner：ace-core CST 投影（`cst/project.rs` 场景成员 alt 的错误恢复）。
 - **关闭条件**：绑定文本叶随状态变并有永久用例；逗号分隔多属性实例行要么接受、要么给出指向该行的具名诊断。
+
+## D-1165-01 — 宿主未接 record cell 的读回（OPEN，2026-11-30 PLAN-1165 T-05 登记）
+
+- **现象**：根模式引擎的 `read_all` 只把 4/8 标量与 16 的 `str` 映射成 `AceStateValue`；record cell 在
+  `load_from` 阶段被拒（`state cell ... has no host read-back in root mode`）。模块车道与探针已支持 record。
+- **影响**：带 record model 字段的页面不能在宿主臂上装载；当前 002/001 页无此形状。
+- **owner**：AutoUI AC 引擎（`AceStateValue` 需 record 变体或按字段展开）+ AutoLang record 读回契约。
+- **关闭条件**：023 真页（D-1097-03 包面）或任一 record 页在宿主臂装载并读回至少一个 record 字段。
+
+## D-1165-02 — 嵌套 record 字段写与 `GlobalTake` 端到端负控（OPEN，2026-11-30 PLAN-1165 T-04/T-07 登记）
+
+- **现象**：`.user.name = …` 被 AGE 视图投影拒（`source.age.structure: expected spacer ...`）；探针改用整
+  record 赋值。`GlobalTake` 的唯一产者是包访问器 `.move()`，其 take-then-fail 端到端用例未落地（lowering
+  与准入已实现）。
+- **影响**：023 类按字段改 record 的页面需换成整值赋值或等包面接线。
+- **owner**：AGE 组件前门（嵌套字段写的处理器重写）＋ 包导入面（D-1097-03）。
+- **关闭条件**：嵌套字段写能构建；`GlobalTake` 有产者且 take-then-fail 双释放为 0 的用例。
+
+## D-1165-03 — 所有权计数只在非门禁探针轨迹里（OPEN，2026-11-30 PLAN-1165 复审 R2-F5 登记）
+
+- **现象**：`invalid_frees`/`live_bytes` 属模块静态链接的文本运行时，测试进程无法读取；固定组用例只断言
+  值与隔离，漏/双释放不会让门禁转红。现有证据是 `examples/acmod_*_probe` 的 stderr `LIT`/`FREE` 配对。
+- **影响**：AC-02/AC-05 的"恰释放一次"判据没有自动化门禁。
+- **owner**：ace-native 测试面（可加 `acmod.state.summary` 导出或测试专用入口）。
+- **关闭条件**：固定组用例能读取并断言 `invalid_frees == 0`、`live` 回到基线。
+
+## D-1165-04 — 单源两实例无法制造"仅一个 init 失败"（OPEN，2026-11-30 复审 R2-m4 登记）
+
+- **现象**：INITFAIL 宿主用例两个实例同时失败，缺"成功兄弟不变"的见证；根模式无按实例的失败注入通道。
+- **owner**：ace-native 故障注入（如 `ac_rt_fail_nth_alloc` 的宿主可见入口）或设计一个新的具名注入点。
+- **关闭条件**：能构造"i0 init 成功、i1 init 失败"的用例并断言 i0 轨迹不变。
+
+## D-1165-05 — delay-import 符号在装载器的解析面（OPEN，2026-11-30 复审 R2-m5/m11 登记）
+
+- **现象**：`PeImage::delay_import_symbols` 按 PE32+/8 字节 INT 解析并对 VA-based 表 fail-closed；无
+  fixture/负控。符号审计已并入 `PeSummary.imports`，但解析面未测试。
+- **owner**：ace-native 装载器测试（构造最小 delay-import 表 fixture）。
+- **关闭条件**：有 delay-import fixture（含 VA-based 拒绝）与符号审计命中的用例。
+
+## D-1165-06 — 真窗帧证据待交互桌面（OPEN，2026-11-30 PLAN-1165 T-05 登记）
+
+- **现象**：本会话的 `ace_node_desktop_window --source … --evidence` 对 002 派生 Counter 与 001-helloworld
+  均装载成功、0 错误，但 `frames` 为空（非交互桌面未渲染），`machine_dispatches` 为 0。
+- **owner**：AutoUI 真窗验证（交互桌面会话）。
+- **关闭条件**：交互桌面下同一命令产出 ≥2 帧、`dispatch_log` 非空、`machine_dispatches > 0`。

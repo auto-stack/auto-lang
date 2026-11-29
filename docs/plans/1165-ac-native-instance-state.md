@@ -5,7 +5,7 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 10
+plan_revision: 11
 current_step: 7
 total_steps: 7
 depends_on: [PLAN-1097]
@@ -144,7 +144,7 @@ flowchart TD
 
 | AC | 阶段 | 通过条件 |
 |---|---|---|
-| AC-01 | work | 状态根与入口帧落地：两块根、`acmod.state.*`、`acmod.field` 读回、错帧/错模式/无效句柄具名拒（V-1165-ROOT） |
+| AC-01 | work | 状态根与入口帧落地：两块根、`acmod.state.*`、`acmod.field` 读回、错帧/错模式/未解析导出具名拒；release 后宿主不得再用（V-1165-ROOT） |
 | AC-02 | work | `str` 字段读写移出与借用规则、覆盖恰释放一次、take-then-fail 安全（V-1165-STR） |
 | AC-03 | work | 状态化返回替代整块 trap 块出口；模块不导入 `ExitProcess`；失败回滚到上一提交；宿主存活；另一实例不受影响（V-1165-EXIT） |
 | AC-04 | work | 初始化失败清理与幂等释放，无泄漏（V-1165-INITFAIL、V-1165-RELEASE） |
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: review | plan_id: PLAN-1165 | plan_revision: r11 | outcome: review round 3 **approve**（F1 越界写修复＋canary；F2/F3/F4/F6 闭合；F5/m4/m5/m6 具名债务） | next: merge（T-08）
 
 2026-11-30 stage: review | plan_id: PLAN-1165 | plan_revision: r10 | outcome: review round 1 request-changes → 15/16 已处置（#7 受控接受） | next: review round 2
 
@@ -398,16 +400,18 @@ V-1165-RELEASE 扩面记录 ledger 配对。
 （`crates/auto-ui-runtime/src/ui/ace_ac_guest.rs`）。
 
 - 引擎按回执 `state_mode` 分派：`root` → **一个模块镜像** ＋ 每实例一块宿主分配的 8 对齐零初始化状态根
-  （大小取回执 `state.size`）；入口帧按 `(i64 state, …) -> i32` 调用，`init` 逐根执行并把非零状态转成
-  具名加载失败，`cell` 读回走 `acmod.field.<n>`（4/8 标量、16 的 `str`/`Str`），文本走
-  `acmod.state` 首参 thunk，派发失败（负 status）转 `acmod.call.status` 错误；引擎析构先对每根调
-  `acmod.state.release.v1` 再卸载模块。`module` 模式原路径保留（12 例的镜像/清理断言仍走它）。
+  （大小取回执 `state.size`）；入口帧按 `(i64 state, …) -> i32` 调用；`cell` 读回走 `acmod.field.<n>`
+  （4/8 标量、16 的 `str`/`Str`，先取长度再按长度读），文本走 stateful thunk，派发失败（负 status）转
+  `acmod.call.status` 错误；**某根 `init` 失败时该根 `release` 后标记停用，其余根与宿主继续**
+  （`stopped_instances()`）；引擎析构先对每根调 `acmod.state.release.v1` 再卸载模块。`module` 模式
+  代码路径保留，但**宿主侧已无自动化用例**（见复审 R2-m1）。
 - 宿主构建改 `acmod::build_root`（`AceGuestEngine::load` 的构建分支）；镜像 staging/rename/清扫逻辑抽成
   `map_copy` 复用。
-- 实测：`cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_ac
-  -- --test-threads=1` → **12 passed / 0 failed**（含 `ac_node_desktop_counter_runs_in_machine_code`
-  的 0→1→0→0 轨迹与两实例 2:1、`ac_node_desktop_runs_a_stateless_component_text_leaf` 的 001 文本叶、
-  绑定/清扫/两引擎隔离等）。环境前置：`target/ace-node-desktop` 的 provider 已 `--prep-only`，
+- 实测（第 1 轮复审后 fixture 已改 `build_root`，全部用例走根模式并在回执上断言 `state_mode:"root"`）：
+  `cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_ac -- --test-threads=1`
+  → 首轮**14 passed**，第二轮补 >256B/空串 str 与 init 停用后**15 passed / 0 failed**（含
+  `ac_node_desktop_counter_runs_in_machine_code` 的 0→1→0→0 与两实例 2:1、001 `theme_name`/`dark_mode`
+  读回、`INITFAIL` 停用、绑定/清扫/两引擎隔离等）。环境前置：`target/ace-node-desktop` 的 provider 已 `--prep-only`，
   `ACE_NODE_DESKTOP_PREPARED_RUSTC` 与 `ACE_TEXT_RUNTIME_LIB` 已设。
 - 真窗冒烟（`ace_node_desktop_window --source … --evidence …`，`AUTO_UI_ENGINE=ac`）：002 派生
   Counter 与 001-helloworld 均**装载成功、0 错误**（001 的 `field_names = [theme_name, dark_mode]`），
@@ -463,4 +467,28 @@ AC-04 的 INITFAIL 与 AC-05 的宿主 record cell 两条仍为具名边界：IN
 （失败 init → 负 status、根归零）＋宿主用例（实例 release 后停用、派发具名拒、宿主存活、`machine_dispatches=0`）
 覆盖；宿主对 record cell 的读回仍未实现（`AceStateValue` 无 record 变体），Spec §8 已登记。
 
-复审第 2 轮：针对上表逐项复核（见下条）。
+### T-07 独立复审（第 2 轮，2026-11-30，处置后）
+
+第二轮复审结论：**request changes**（1 新 blocker + 5 major + 9 minor），逐条处置：
+
+| # | 级别 | 事实 | 处置 |
+|---|---|---|---|
+| F1 | blocker | #8 的修复只改了 desc **内容**，`desc_len`/`total` 仍按"仅 str cell"计数：record 叶条目落在 `state.size` 之外（`open` 越界写 8B），且 header 的 desc 长度截断 keep-set | **已修**：`desc_len` 由同一扁平向量派生（str cell 计 1、record 计其 str 叶数），`total` 同源；lane 的 record 用例在 `size` 后放 2 个 canary 槽，断言 init/dispatch/release 均不越过 `state.size` |
+| F2 | major | Spec 仍写 `LangFail = -1001`（实现已 -2000），且 `-2000` 无钉值测试 | **已修**：Spec 改 -2000；`config.rs` 增单测钉 `-2000` 并断言 `-1000-reason`（0..=200）永不与之撞码；Spec 补"status 以绝对值折进 code" |
+| F3 | major | 处置表 #15 声称改了 AC 措辞，实际未改 | **已修**：V-1165-ROOT 与 AC-01 均改为"release 后宿主不得再用（Q-65-06，不设墓碑）" |
+| F4 | major | `-len` 重试修复无区分性用例（现有 str 仅 4B） | **已修**：新增宿主用例 `ac_node_desktop_reads_long_and_empty_str_cells`（600B 字面量整串读回＋Clear 后空串），旧 256B 实现必红 |
+| F5 | major | 门禁用例不观察所有权计数（AC-02/05 的 `invalid_frees`/`live_bytes` 只在非门禁探针） | **具名接受**：模块把文本运行时静态链接进 DLL，宿主/测试进程无法读其 ledger；探针 stderr 轨迹是现有唯一来源。记入 Spec §8 与 KNOWN-DEBT（D-1165-03） |
+| F6 | major | §11 T-05 仍写"init 非零转具名加载失败 / 12 例走 module 模式" | **已修**：T-05 叙事改为"失败根 release+停用、宿主继续"，套件数改 14→15；Spec §7 记录 stopped-instance 契约 |
+| m1 | minor | 宿主 module 模式路径失去覆盖 | **登记**：Spec §8 明示；auto-lang 侧 module 模式仍由 `acmod_machine_counter_trajectory_and_two_instance_isolation` 覆盖 |
+| m2 | minor | 空 str 时 field 入口执行 `memcpy(null,0)` | **已修**：guest 侧 `len==0` 早退返回 0；宿主侧已有空串用例 |
+| m3 | minor | init 成功分支不清 `stopped` | **已修**：成功分支置 false |
+| m4 | minor | INITFAIL 用例两实例同时失败，缺"成功兄弟不变" | **具名接受**：单源两实例的 init 失败不可分化（无每实例注入通道）；记 D-1165-04 |
+| m5 | minor | delay-import 解析无 fixture/负控、x64-only 假设 | **登记**：注释声明 PE32+/8 字节 INT 假设；VA-based 表 fail-closed；负控随 D-1165-05 |
+| m6 | minor | record take 无产者/无用例；空 record 失败点不一致 | **登记**：`size.max(1)` 保证 record_size>0，不存在 0 长分支；take-then-fail 端到端随包面（D-1165-02） |
+| m7 | minor | `emit.rs` 两处注释仍写 scalar-only | **已修**：同步为 scalars/str/records |
+| m8 | minor | 本轮新增测试有 rustfmt 差异 | **已修**：对新测试与 `acmod_state_lane.rs` 跑 rustfmt；既有 `:884` 按"不重排既有 auto-ui 文件"登记 |
+| m9 | minor | record 用例未断言另一实例与 release 幂等 | **已修**：断言 b 仍读 "Auto"、二次 release 返回 0、canary 不动 |
+
+### T-07 独立复审（第 3 轮，2026-11-30，进行中）
+
+复审方按上表逐项复核并实跑门禁；结论待其回执后登记（未回执前不视为通过，不进入 merge）。
