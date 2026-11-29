@@ -26619,6 +26619,21 @@ impl<'a, 's> FnResolver<'a, 's> {
     fn adapt_argument_type(&mut self, value: &mut ResolvedExpr, want: VT) {
         retag_literal(value, want);
         self.adapt_spec_value(value, want);
+        // PLAN-1153：legacy widget 里的 int 实参落到 float 形参按既有的 int↔float
+        // 提升放宽（018 书架 `pct(.cont_progress)`）——与局部初始化、二元操作数
+        // 同一条提升面；提升面之外的调用点保持严格同型。
+        if want == VT::F32 && value.vt == VT::I32 && self.coll.numeric_promotion_at(value.span) {
+            let span = value.span;
+            let int = std::mem::replace(
+                value,
+                ResolvedExpr {
+                    span,
+                    vt: VT::I32,
+                    kind: RExprKind::IntLit(0),
+                },
+            );
+            *value = self.coll.age_widget_numeric_cast(int, VT::F32);
+        }
         // PLAN-117（round-34 ②）：json 值链实参 coerce——Dyn 实参落到 callee
         // 的具体形参类型按 DYN_TAKE 物化（029 真语料 helper 调用：
         // `__p117_str_lower(p.title)` 的成员读实参；round-31 期望位机制

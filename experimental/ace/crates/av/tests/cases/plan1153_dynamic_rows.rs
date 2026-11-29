@@ -495,3 +495,98 @@ fn p1153_to_string_with_an_argument_on_a_dynamic_field_is_still_rejected() {
         "{err:?}"
     );
 }
+
+const WIDEN_APP: &str = r#"
+use fmt: pct
+
+widget App {
+    msg { Init }
+    model {
+        var progress int = 40
+        var label str = ""
+    }
+    on {
+        .Init -> {
+            .label = pct(.progress) + "%"
+        }
+    }
+    view { text .label {} }
+}
+"#;
+
+const WIDEN_FMT: &str = r#"
+pub fn pct(x float) Str {
+    let whole int = x as int
+    return whole.to_string()
+}
+"#;
+
+/// legacy widget 里的 int 实参落到 float 形参加宽（018 书架 `pct(.cont_progress)`）：
+/// 与局部初始化、二元操作数同一条提升面。
+#[test]
+fn p1153_an_int_argument_widens_to_a_float_parameter_in_a_legacy_widget() {
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: WIDEN_APP.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "fmt".into(),
+                source: WIDEN_FMT.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Init", &[], &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(format!("{view:?}"), r#"[Text("40%")]"#);
+}
+
+/// 对照：提升面之外的调用点保持严格同型——普通 `node` 里同一处仍是类型错。
+#[test]
+fn p1153_an_int_argument_stays_exact_outside_the_legacy_widget_surface() {
+    let source = WIDEN_APP.replace("widget App {", "node App {");
+    let err = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source,
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "fmt".into(),
+                source: WIDEN_FMT.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .expect_err("an ordinary node keeps exact argument types");
+    assert!(
+        err.iter()
+            .any(|d| d.message.contains("expected f32, found i32")),
+        "{err:?}"
+    );
+}
