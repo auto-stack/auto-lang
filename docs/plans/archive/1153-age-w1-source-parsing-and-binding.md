@@ -1,10 +1,11 @@
 ---
 plan_id: PLAN-1153
-status: reviewed
+status: archived
 feature_name: W1 AV 源码解析与包绑定补证
 author: [Codex]
 created_at: 2026-11-28
 updated_at: 2026-11-29
+completion_kind: delivered
 plan_revision: 3
 current_step: 7
 total_steps: 7
@@ -399,6 +400,28 @@ R1 的教训：动态值的**表示**不该为读侧的便利而改；读侧按�
 **pending_closeout_gates**：merge 自有的统一回归（变基后冻结的 `cargo t ace-source ace-syntax ace-av` 并集已在 `a368de41a` 上跑过，输入未变可复用）；规格沉淀 SD-01/SD-02；985 §5 与债务台账回填；`plan-artifacts/plan-1153` 删除。
 
 **outcome: final `pass`（reviewer 与实现同会话的局限如上）| next: merge**
+
+
+**合并回执（T-07，2026-11-29）**
+
+`receipt: PLAN-1153:r3`
+
+| 检查点 | 证据 |
+|---|---|
+| `prepared` | 复审基线 auto-lang `plan-1153-dev` @ `a368de41a`（基 `7a5eb7b7e`）、auto-ui @ `d4c7a7af`（基 `fae71113`）；冻结的规格增量 SD-01/SD-02（r3）。交付提交在复审提交之上只多一个纯文档后代（规格沉淀），实现与依赖未变 |
+| `landed` | auto-lang：开发分支变基到 master `ae32f5f9b`（其间 master 只多了两个纯文档提交），`git range-diff` 18/18 个提交均为 `=`（补丁等价）；`git merge --ff-only` 后 master 尖端 = 交付提交 **`89550449c`**，无合并提交。auto-ui：`git merge --ff-only`，master 尖端 = 交付提交 **`d4c7a7af`**。`experimental/` 与 `stdlib/` 在复审提交 `a368de41a` 与交付提交 `89550449c` 之间逐字节相同（`git diff --stat` 为空），故固定组与真窗收据对交付提交有效、未重跑 |
+| `canonical_verified` | `docs/specs/ace-migration/m2-autoui.md` @ `f3f8ee66…`（新增「PLAN-1153 的 W1 源码解析与包绑定补接收」节）；`docs/specs/ace-migration/m2-dynamic.md` @ `e8050092…`（新增「动态行：装法、读侧容忍与无损加宽」节）；均在交付提交 `89550449c` 内 |
+| 回填 | 985 §5：r38 的 011 行补「包面已收」、新增「PLAN-1153 处置注记」（`a6dcc22fc`）；债务台账新增 D-1153-01、D-1153-03、D-1153-04，并把 D-1155-01 的 owner 由「PLAN-1153（在途）」改派为待定（1153 范围不含 012；归档时按其复现命令实跑仍退出 4、同一报错） |
+| `archived` | `docs/plans/archive/1153-age-w1-source-parsing-and-binding.md`，`status: archived`，`completion_kind: delivered`；任务 T-01～T-07 共 7 项 |
+| `cleaned` | 见下一条（清理完成后补记） |
+
+`stage: merge | plan_id: PLAN-1153 | plan_revision: 3 | outcome: pass | delivery_commit: auto-lang 89550449c, auto-ui d4c7a7af`
+
+**未闭合、已具名的项**（不随归档消失）：D-1153-01（011 `--source` 四项组件面能力）、D-1153-03（同一 handler 两次调用同一 helper / 循环体读 model 字段）、D-1153-04（018 另三条路由）；另有 D-1155-01（012 `--source`）原指派本计划，已改派待定。既有红两例（AutoUI prep）与 15 例缺准备 provider 为基线，未处理。
+
+**批量回归到期检查**：新交付计划编号 1153 不是 10 的倍数，本轮也未达成具名里程碑，**不到期**；`cargo t all` 不在本合并内触发。
+
+**落地≠部署**：本计划只改语言仓与宿主的开发期代码路径和验收示例，没有触及任何面向生产的发布产物；未做、也不需要发布构建或重启。
 
 ## 10. 待澄清事项
 
