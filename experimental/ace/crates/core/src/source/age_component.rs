@@ -7589,6 +7589,59 @@ pub(super) fn rewrite_package_handler_view_data_reads(node: &mut ComponentNode) 
     node.view_data = vd;
 }
 
+/// PLAN-1166 T-06: the first `self.<vd>` reference inside `expr` that names a
+/// view-data binding the model does not declare (a computed binding, not a
+/// list literal the event lane can materialize).
+fn computed_view_data_leaf(expr: &Expr, node: &ComponentNode) -> Option<String> {
+    use super::ast::ExprKind;
+    fn walk(e: &Expr, node: &ComponentNode, out: &mut Option<String>) {
+        if out.is_some() {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Field { base, name } => {
+                if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self")
+                    && node.view_data.iter().any(|vd| vd.name == name.name)
+                    && !node.fields.iter().any(|f| f.name == name.name)
+                {
+                    *out = Some(name.name.clone());
+                    return;
+                }
+                walk(base, node, out);
+            }
+            ExprKind::Call { args, .. } | ExprKind::ConstCall { args, .. } => {
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Method { recv, args, .. } => {
+                walk(recv, node, out);
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                walk(lhs, node, out);
+                walk(rhs, node, out);
+            }
+            ExprKind::Unary { operand, .. } => walk(operand, node, out),
+            ExprKind::TextDisplay(inner) => walk(inner, node, out),
+            _ => {}
+        }
+    }
+    let mut out = None;
+    walk(expr, node, &mut out);
+    out
+}
+
 fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
     rewrite_view_data_reads_in(stmts, vd, false)
 }
@@ -9363,6 +9416,19 @@ fn derive_event_items(
     if emit_texts {
         for (ti, leaf) in node.view.texts.iter().enumerate() {
             let fn_name = format!("__age_ev_text_{ti}");
+            // A text leaf over a COMPUTED view-data binding (`pline =>
+            // pline_calc(...)`) has no event-lane materialization: the plain
+            // handlers get a prologue local, leaves do not. Refuse it by name
+            // instead of letting the resolver report `no local named self`.
+            if let Some(name) = computed_view_data_leaf(&leaf.expr, node) {
+                return Err(vec![text_diag(
+                    "source.age.view-data-leaf",
+                    format!(
+                        "the text leaf reads computed view-data `{name}`; the event lane has no materialization for it yet (boundary)"
+                    ),
+                    leaf.expr.span,
+                )]);
+            }
             let bound = rename_expr(&leaf.expr, FieldBinding::GlobalCell, &node.fields)?;
             // PLAN-131 T-20：叶按静态类型选承载，与场景车道同一判——`int` 字段叶
             // 走 `TextDisplay`（此前一律 clone，`view mini` 的 `text .count` 让
