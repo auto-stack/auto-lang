@@ -6109,3 +6109,18 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：`corpus` 组（VM/Cookbook/书稿完整语料）当前无法作为回归门使用。
 - **owner**：VM 缓存输入清单（`vm_file_tests` inventory）与语言语料迁移映射的维护者。
 - **关闭条件**：`inventory_vm_cache_read_only` 在 master 上通过（缺失条目补齐或从清单移除并说明），`cargo t corpus` 进入执行并给出逐用例结果。
+
+## D-1097-04 — 无 `model` 的静态组件进不了组件前门，AC 桌面缺"原中文函数"一腿（OPEN，2026-11-29 PLAN-1097 T-02 登记）
+
+- **现象**：`ace-hello-minimal`（Hello／`你好 Auto`）等无 `model` 字段的组件被 `compile_component_event_program` 以 `text source.age.component-shape: the component slice requires at least one `model` field to observe` 拒绝，`ac-native build-module` 无法为它们产出模块；W1 全量 107 页里 6 页同因。
+- **归因**：组件前门要求至少一个可观测的 `model` 字段。AV 侧对这类源走静态面（`engine=None`），本就不执行业务；AC 侧没有对应的模块形态。
+- **影响**：V-AC-DESKTOP 的"原 Hello／function 中文"一腿未交，`IF-1068-AC-DESKTOP` 未签（1097 Q-1097-05）。
+- **owner**：AC 组件前门／模块构建（与 D-1097-01 可同计划）。
+- **关闭条件**：无 `model` 的组件能构建出模块（init＋文本 thunk），在 AC 臂的真实窗口里读回可见文本，1097 T-02 据此签发收据。
+
+## D-1097-05 — AC 宿主臂的留档备注与未单测面（OPEN，2026-11-29 PLAN-1097/1161 复审留档）
+
+- **内容**：① 编译器切片复审备注 R-1097-25..28（发布失败两条文案不准、`exists()` 把元数据错误当"不存在"、对应规范措辞）；② 宿主切片备注 H-1097-16（清扫里"跳过本进程暂存副本"的判断恒为假，无害）、H-09（进程退出不清实例副本，等下次其它进程清扫）、H-10（四条负控由联合断言判别、无故障注入）；③ `Tick` 拒装与循环体文本叶拒装两条只有代码路径、无夹具用例；④ 文本 thunk 的分配失败路径（`i32::MIN + code`）无用例；⑤ OWNER 的借用／owned 输入与权限撤销未在 AC 臂单测；⑥ 视图解析仍借道 AV 前门（`AceStateEngine::new`），类型信息（叶数、字段名、输入类型）取自 AV。
+- **另**：文本运行库默认把资源诊断（`LIT id=`／`FREE id=`）打到进程 stdout（`ACE_NATIVE_RESOURCE_DIAGNOSTICS` 未设为 `0` 时）——与 D-1142-05 同一处探针；AC 臂的窗口进程会继承这些输出。
+- **owner**：AC 宿主臂（1097 T-02 收尾／D-1097-01 的计划）。
+- **关闭条件**：①②各条逐条关闭或在规范里改写为已接受的残留；③④⑤各补一条用例；⑥ 做出"纯解析入口"的取舍并写进 `m2-ac-guest-host.md`。

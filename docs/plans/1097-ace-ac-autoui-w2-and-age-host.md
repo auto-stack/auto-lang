@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 11
+plan_revision: 12
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -18,6 +18,23 @@ affects: [ace, auto-ac, autoui]
 # [PLAN-1097] ACE AutoUI 原生 AC 宿主和 W2 交付
 
 ## 0. 变更摘要
+
+### 2026-11-29 r12 · T-02 宿主侧交付：002 Node Counter 在真实窗口里由 AC 机器码执行
+
+宿主侧（1161 范围）已实施、经四轮独立复审（终轮 pass）并阶段落主：auto-ui `cfc9b9ee`、
+auto-lang `7a58e9f1b`；1161 已归档。要点：
+
+- **文本叶出口关闭（Q-63-03）**：每个文本叶多导出一个 cranelift 生成的 thunk
+  `acmod.text.<n>.v1`，帧 `(out: i64, cap: i32) -> i32`，拷出字节并释放 guest 的 `Str`；guest 取不到
+  文本时返回 `i32::MIN + code`。`ac.mod/1` 未升版但 `thunk` 必填——首版编译器切片产出的回执需重建。
+- **`BridgeEngine::Ac`**：`AUTO_UI_ENGINE=ac`／`load_ac` 把桥交给 AC 臂；窗口、会话、代际、UI 提交、
+  证据面全复用，AV 臂代码未改。证据新增 `engine`／`module_sha256`／`machine_dispatches`。
+- **V-AC-DESKTOP（002 一腿）**：真窗 `engine=ac`、3 次机器派发、帧 7–9、状态 `[[count 2],[count 1]]`、
+  `applies=7`、`errors=[]`；运行时轨迹 `LIT`／`FREE` 各 10。套件 `ace_node_desktop_ac` 9/9；
+  AV 控制面 5 例绿。
+- **仍未交，故 T-02 不勾、`IF-1068-AC-DESKTOP` 不签**：① V-AC-DESKTOP 的"原 Hello／function 中文"一腿——
+  无 `model` 的静态组件被组件前门拒（`component-shape`，D-1097-04）；② V-AC-DESKTOP-OWNER 的借用／owned
+  输入与权限撤销未在 AC 臂单测。见 Q-1097-05。
 
 ### 2026-11-29 r11 · 复审 r4 pass 与编译器侧切片阶段合入
 
@@ -129,7 +146,7 @@ Widgets 页；原始结果 `plan-artifacts/plan-1097/t01-probe/results.tsv`）�
 
 用户 2026-11-29 裁定上一会话遗留在 `plan-1097-dev` 树里的未提交 T-02 WIP 由本计划接着做，
 [1160](archive/1160-ac-component-loadable-module.md)（编译器侧）的范围随之并入 1097 T-02 并归档；
-[1161](1161-ac-guest-host-dispatch.md)（宿主侧）保持独立，依赖改指 1097。本轮交付并提交
+[1161](archive/1161-ac-guest-host-dispatch.md)（宿主侧）保持独立，依赖改指 1097。本轮交付并提交
 `433c79034`（**未合入 master**，待独立复审与阶段合入）：
 
 - **更正 r6 的首错归因**：`expected fn, found node` 只是 `ac-native build-source` 的 source-profile
@@ -169,7 +186,7 @@ Widgets 页；原始结果 `plan-artifacts/plan-1097/t01-probe/results.tsv`）�
 正式签发 `UI-W1-AV`，D-985-W1-06 关闭。Q-1097-02 与 Design 63 的 Q-63-04 随之关闭：T-03 的
 W1 分母前提已成立，**不再需要**局部 W2 探测的例外裁定。T-03/T-04/T-09 现仅剩一项前置——
 T-02 交出的正式 `IF-1068-AC-DESKTOP`；T-02 仍等 [1160](archive/1160-ac-component-loadable-module.md)
-→ [1161](1161-ac-guest-host-dispatch.md) 合入（两计划 `drafting`，0/6）。本轮仅计划簿记，未改
+→ [1161](archive/1161-ac-guest-host-dispatch.md) 合入（两计划 `drafting`，0/6）。本轮仅计划簿记，未改
 产品代码、未跑固定组、未签收据。
 
 ### 2026-11-29 r6 · T-01 事实冻结与 T-02 首轮实测（宿主阶段仍阻塞）
@@ -188,7 +205,7 @@ AV 收据、70 个 Widgets 页已 69 页有页级收据，唯一未收为画廊�
 **用户 2026-11-29 裁定**：先出正式架构设计再拆专项。已入册
 [Design 63](../design/63-ac-autoui-native-host-seam.md)，并拆出
 [1160](archive/1160-ac-component-loadable-module.md)（编译器侧：可加载模块与状态根）与
-[1161](1161-ac-guest-host-dispatch.md)（宿主侧：AC guest 派发面）。1097 保留宿主切片验收与
+[1161](archive/1161-ac-guest-host-dispatch.md)（宿主侧：AC guest 派发面）。1097 保留宿主切片验收与
 `IF-1068-AC-DESKTOP` 签发职责，T-02 改为消费两份交据后取 V-AC-DESKTOP/OWNER。
 
 ### 2026-11-29 r5 · 最小 AC 宿主交付与逐页差额
@@ -275,7 +292,7 @@ T-01 在本计划材料目录建立下表，逐条导入已交 W1 的 U01–U06 
 
 | W1 原例／检查 | 原源码与独立预期 | AC 入口与版本 | 首个失败点 | 修复责任 | AC 结果与复验 |
 |---|---|---|---|---|---|
-| U01 · 002 Node Counter 的原窗口与事件检查 | 980/1071 原入口与状态预期；0→1→0→0、两实例 2:1 | `ac-native`（2026-11-26 build，sha256 `96B03FD3…`），五 source profile 全测 | 诊断 ``text source.syntax: expected `fn`, found `node` ``，exit 1（五 profile 同错） | 组件程序到 native 的产品通道归 [1160](archive/1160-ac-component-loadable-module.md)；宿主侧归 [1161](1161-ac-guest-host-dispatch.md) | 未通过。AV 控制面同源同预期 PASS（见上表） |
+| U01 · 002 Node Counter 的原窗口与事件检查 | 980/1071 原入口与状态预期；0→1→0→0、两实例 2:1 | `ac-native`（2026-11-26 build，sha256 `96B03FD3…`），五 source profile 全测 | 诊断 ``text source.syntax: expected `fn`, found `node` ``，exit 1（五 profile 同错） | 组件程序到 native 的产品通道归 [1160](archive/1160-ac-component-loadable-module.md)；宿主侧归 [1161](archive/1161-ac-guest-host-dispatch.md) | 未通过。AV 控制面同源同预期 PASS（见上表） |
 | 980 MIN-A-UI 最小副本 `ace-node-counter` | 同上独立预期，最小 Node 业务面 | 同上 | 同一源首错（前门拒 `node`） | 同上 | 未通过；前门准入后仍需 host→guest 机器入口 |
 | W1 全量（35 示例＋70 Widgets 页中的已收行） | 逐页原 source/oracle/动作/资源条件，按 `m2-autoui.md` §14 登记 | — | 共用阻塞：前门准入＋组件 MIR→native＋host→guest 机器派发三缺一即全页不可跑 | 按 §5 提议专项立项；宿主切片仍由 1097 承担 | 未跑。待共用阻塞清除后按页探测并回填首个失败点 |
 
@@ -330,12 +347,16 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 | task | owner_stage | depends_on | 工作及结果 |
 |---|---|---|---|
 | [ ] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。
-| [ ] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 |
+| [ ] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 **2026-11-29 r12**：宿主侧已交并落主（auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`，复审四轮 pass）；002 Node Counter 真窗机器码执行成立。**仍不勾**：缺"原中文函数"一腿（D-1097-04）与 OWNER 两项 AC 臂单测，`IF-1068-AC-DESKTOP` 未签（Q-1097-05）。
 | [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 |
 | [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。 |
 
 ## 9. 复审记录
+
+2026-11-29 stage: merge | plan_id: PLAN-1097 | plan_revision: r12 | scope: T-02 宿主侧切片（阶段落主，非归档） | outcome: pass | master: auto-ui **`cfc9b9ee`**、auto-lang **`7a58e9f1b`** | receipt: V-AC-DESKTOP 的 002 一腿已交；`IF-1068-AC-DESKTOP` **未签发** | gate: 合并后树 `acmod_loadable_module`+`acmod_publish` 15/15、`ace_node_desktop_ac` 9/9；落主前 `cargo t ace-native` 在 `3fc0b8cf6`（同 native 代码）324/347、23 红＝D-1129-06（22）+ D-1142-05（1）；AV 控制面 5 例绿；真窗见 §0 r12 | 复审: 宿主切片四轮，findings 见 1161 §9 | spec 增量: `docs/specs/ace-migration/m2-ac-guest-host.md`（新）、`component-loadable-module.md` §3a／§9 | worktree: 保留并快进到各自 master；同组新增游离 `auto-web` 树 | 未 push | next: user（Q-1097-04／05）。
+
+2026-11-29 stage: work | plan_id: PLAN-1097 | plan_revision: r12 | round: 8 | outcome: pass（T-02 宿主侧切片就绪） | worktree: `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}`（两仓 `plan-1097-dev`） | task_ids: T-02（部分） | 机器上并发：期间他会话有 `cargo build/test`，组运行耗时 36→245s 波动 | next: review。
 
 2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r11 | round: 4（编译器侧切片 `d1ca52ab0`） | from: work | outcome: **pass**（4 条不阻断备注） | findings: R-1097-25..28（见 §0 r11，未修）。R-22／23／24 关闭；复审人自枚举 `publish_pair` 10 条分支，仅 R-27 一条极罕见分支可静默丢旧回执。复验：两套 14 例全过、r7 组运行数字与声称一致、clippy 切片文件仅既有行诊断。| next: merge（阶段合入）。
 
@@ -377,14 +398,14 @@ AC 宿主阶段（`IF-1068-AC-DESKTOP`）的前置不是"接机器函数"，而�
 ① 组件程序到 native 的产品通道；② 可加载模块与调用方状态根；③ in-process、可承载
 `Str` 与实例状态的 host→guest 机器派发面。用户 2026-11-29 裁定先出架构设计再拆专项：
 [Design 63](../design/63-ac-autoui-native-host-seam.md) 已入册（§7 留 Q-63-01～04），
-拆分 [1160](archive/1160-ac-component-loadable-module.md) 与 [1161](1161-ac-guest-host-dispatch.md)。
+拆分 [1160](archive/1160-ac-component-loadable-module.md) 与 [1161](archive/1161-ac-guest-host-dispatch.md)。
 T-02 的启动条件改为"1160 合入 + 1161 合入"，本计划消费其收据取 V-AC-DESKTOP/OWNER。
 
 **2026-11-29 r8 更新**：用户裁定编译器侧接缝（1160 范围）直接在 1097 内做，1160 归档并入本计划
 T-02。三接缝现状：① 组件程序到 native 的产品通道 **已交**（`acmod::build` / `ac-native build-module`）；
 ② 可加载模块与状态 **以 `state.mode: module` 交付**（每实例一份模块文件即隔离；B1 状态根作首参
 未实现，见 §0 r8）；③ host→guest 机器派发面 —— 编译器侧的导出入口与回执机器帧已交，**进程内
-派发、实例生命周期、ui980 效果面归 [1161](1161-ac-guest-host-dispatch.md)**（未做）。r6 记的
+派发、实例生命周期、ui980 效果面归 [1161](archive/1161-ac-guest-host-dispatch.md)**（未做）。r6 记的
 "前门准入"缺口不成立（见 §0 r8 更正）。
 
 ### Q-1097-02（阻塞 T-03/T-04/T-09，外部条件）——**2026-11-29 r7 关闭**
@@ -414,3 +435,7 @@ T-01 逐页探测显示 W1 全量 107 页中 **72 页**在 AC 模块构建期卡
 2 页。要让 `UI-W2-AC` 的分母成立，需要一条"owned（`Str`／record）状态 cell 进原生模块"的车道——
 Design 63 §6 把它划为不做、另行立项。是否立项、与 B1（状态根作首参）一并设计与否，待裁定。
 不改完整 W2 判据。
+
+### Q-1097-05（待用户裁定，2026-11-29）`IF-1068-AC-DESKTOP` 是否按当前边界签发
+
+T-02 的合同是"跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据……签发 `IF-1068-AC-DESKTOP`"。现状：002 一腿在真实窗口成立；① "原 Hello／function 中文"是无 `model` 的静态组件，被组件前门以 `component-shape` 拒（与 W1 里 6 页同因，D-1097-04）；② OWNER 的借用／owned 输入与权限撤销没有 AC 臂单测（会话与权限面与 AV 臂共用同一段宿主代码）。可选：(a) 等两腿补齐再签；(b) 按当前边界签发并在收据里具名写出两条未交；(c) 不签，等 D-1097-01 一并解决。推荐 (a)——先补 D-1097-04（静态组件的模块形态只需 init＋文本 thunk，范围小）。

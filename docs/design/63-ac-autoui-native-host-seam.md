@@ -93,7 +93,7 @@ flowchart TD
 | 阶段 | 交付 | 承接缺口 | 计划 |
 |---|---|---|---|
 | 1 · 编译器侧 | 组件程序 → 可加载模块：驱动路径、导出表、状态根（B1 优先，B2 退化）、文本叶出口、回执与负控 | §2 的 1/2/3/4 | [PLAN-1160](../plans/archive/1160-ac-component-loadable-module.md) |
-| 2 · 宿主侧 | `AUTO_UI_ENGINE` 级的 AC guest 后端：装载、open/apply/poll/close、实例与代际、ui980 效果面、读回；取 V-AC-DESKTOP/OWNER 证据交 1097 | §2 的 3 | [PLAN-1161](../plans/1161-ac-guest-host-dispatch.md) |
+| 2 · 宿主侧 | `AUTO_UI_ENGINE` 级的 AC guest 后端：装载、open/apply/poll/close、实例与代际、ui980 效果面、读回；取 V-AC-DESKTOP/OWNER 证据交 1097 | §2 的 3 | [PLAN-1161](../plans/archive/1161-ac-guest-host-dispatch.md) |
 | 3 · 全 W2 | `UI-W2-AC`：W1 全量页的 AC 机器业务＋同窗交互 | 由 985 签发 `UI-W1-AV` 后启动 | 归 [PLAN-1097](../plans/1097-ace-ac-autoui-w2-and-age-host.md) T-03 |
 
 阶段 1 与阶段 2 各自独立实施、独立复审、独立合入；阶段 2 只在阶段 1 的合入版本上开工。

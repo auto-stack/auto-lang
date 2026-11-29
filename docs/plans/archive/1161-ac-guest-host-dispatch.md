@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1161
-status: drafting
+status: archived
 feature_name: AC guest 宿主派发面
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 1
-current_step: 0
+plan_revision: 2
+current_step: 6
 total_steps: 6
 depends_on: [PLAN-1097, PLAN-980]
 supersedes_spec_components: []
@@ -19,10 +19,14 @@ affects: [ace-migration, autoui]
 
 ## 0. 变更摘要
 
-2026-11-29 立项。依据 [Design 63](../design/63-ac-autoui-native-host-seam.md) §5 阶段 2。
-[1097](1097-ace-ac-autoui-w2-and-age-host.md) T-01 实测确认：同一 Iced 宿主、`Component`
+**2026-11-29 r2 交付并归档**：用户未就开工作答，依"继续完成 1097"把宿主侧作为 1097 T-02 的另一半实施（与 1160 并入 1097 同一口径），实施树沿用 `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}`、分支两仓均 `plan-1097-dev`（另为 auto-ui 工作区补了同组游离的 `auto-web` 树 `5d97406`）。落主：**auto-ui `cfc9b9ee`**（5 提交：`6b9d73aa`→`806deabe`）、**auto-lang `7a58e9f1b`**（4 提交：`6f01164be`→`66faea70c`，文本 thunk 与规范）。独立复审四轮，终轮 **pass**（H-1097-01..16：应修 7 条全关，备注留档）。规范增量 `docs/specs/ace-migration/m2-ac-guest-host.md`。
+
+**与原合同的差额**（均已在规范与 §9 披露）：状态根为"每实例一份模块副本"而非首参；无 `acmod.call.<ordinal>.v1`／`manifest_fp`／`state.size`；`acmod.state.invalid`／`released` 未实现；带载荷 handler 拒装；四条负控由联合断言判别、无故障注入；OWNER 的借用／owned 输入与权限撤销未在 AC 臂单测；guest→host 不是 ui980 导入侧 FFI 而是宿主拉取再提交；"两实例共用一份模块"不成立。
+
+2026-11-29 立项。依据 [Design 63](../../design/63-ac-autoui-native-host-seam.md) §5 阶段 2。
+[1097](../1097-ace-ac-autoui-w2-and-age-host.md) T-01 实测确认：同一 Iced 宿主、`Component`
 路由、会话·实例·代际纪律、guest→host 的 ui980 效果面与 frame/state 读回都可复用，缺的只有
-"in-process、可承载 `Str` 与实例状态的 host→guest 机器派发面"。[1160](archive/1160-ac-component-loadable-module.md)（已并入 1097 T-02）
+"in-process、可承载 `Str` 与实例状态的 host→guest 机器派发面"。[1160](1160-ac-component-loadable-module.md)（已并入 1097 T-02）
 交来可加载模块后，本计划把它接进真实窗口并取 V-AC-DESKTOP/OWNER 证据交给 1097 签发
 `IF-1068-AC-DESKTOP`。当前 drafting，0/6，未实施。
 
@@ -132,14 +136,18 @@ auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`
 
 | task | owner_stage | depends_on | 工作及结果 |
 |---|---|---|---|
-| [ ] T-01 装载与回执校验 | work | 1097 T-02 合入版本 | `AUTO_UI_ENGINE=ac` 通道、模块装载、回执校验、拒装面 |
-| [ ] T-02 状态根与实例生命周期 | work | T-01 | `open`/`close` 分配释放、两实例隔离、代际失效、重开取新代 |
-| [ ] T-03 事件派发与文本提交 | work | T-02 | `msg`→ordinal 派发、载荷 frame、文本叶经 ui980 提交、错误分态 |
-| [ ] T-04 读回与证据面 | work | T-03 | `states()` 读状态根、`evidence()` 加 engine/模块指纹，供 1097 引用 |
-| [ ] T-05 真窗与负控 | work | T-04 | 跑 §6 五条验证，取真窗证据与四条负控；AV 控制面回归 |
-| [ ] T-06 合入与收据交接 | merge | 独立复审 pass | 落主并向 1097 交收据与提交号；规范增量沉淀 |
+| [x] T-01 装载与回执校验 | work | 1097 T-02 合入版本 | `AUTO_UI_ENGINE=ac` 通道、模块装载、回执校验、拒装面 **2026-11-29 已完成**：`AcGuestEngine::load_from`＋`SourceBinding`；拒装面 5 类。`ac_node_desktop_refuses_a_module_its_receipt_does_not_describe`、`ac_node_desktop_binds_the_module_to_the_source`。 |
+| [x] T-02 状态根与实例生命周期 | work | T-01 | `open`/`close` 分配释放、两实例隔离、代际失效、重开取新代 **2026-11-29 已完成**：每实例一份映射副本（staging→终名）、`run_init`、析构卸载并删副本、清扫。`ac_node_desktop_two_engines_never_share_state`、`ac_node_desktop_sweep_leaves_fresh_staging_copies_alone`、`ac_node_desktop_staging_copies_are_dated_when_written`。 |
+| [x] T-03 事件派发与文本提交 | work | T-02 | `msg`→ordinal 派发、载荷 frame、文本叶经 ui980 提交、错误分态 **2026-11-29 已完成**：`msg`→handler `() -> i32`；文本经 thunk；载荷／未知消息具名拒。`ac_node_desktop_counter_runs_in_machine_code`、`ac_node_desktop_refuses_before_ui_effects`。 |
+| [x] T-04 读回与证据面 | work | T-03 | `states()` 读状态根、`evidence()` 加 engine/模块指纹，供 1097 引用 **2026-11-29 已完成**：`read_all`／`read_texts`；`evidence()` 增 `engine`／`module_sha256`／`machine_dispatches`。同上用例与 `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine`。 |
+| [x] T-05 真窗与负控 | work | T-04 | 跑 §6 五条验证，取真窗证据与四条负控；AV 控制面回归 **2026-11-29 已完成**：真窗：`engine=ac`、3 次机器派发、帧 7–9、状态 2:1、`errors=[]`、轨迹 `LIT`／`FREE` 各 10；AV 控制面 5 例绿；套件 9/9（1.2–1.6s）。 |
+| [x] T-06 合入与收据交接 | merge | 独立复审 pass | 落主并向 1097 交收据与提交号；规范增量沉淀 **2026-11-29 已完成**：落主 auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`；规范 `m2-ac-guest-host.md`；收据记入 1097 §0 r12／§9。 |
 
 ## 9. 复审记录
+
+2026-11-29 stage: review | plan_id: PLAN-1161 | plan_revision: r2 | round: 4（宿主切片，auto-ui `806deabe`／auto-lang `66faea70c`） | from: work | outcome: **pass**（1 备注 H-16） | findings: 累计 H-1097-01..16——应修 7 条全关：循环体文本叶与 `Tick` 改为具名拒装；"宿主偷读 AV"补判别性 oracle（初值 7 的模块配初值 0 的源）；文本 thunk 泄漏 guest `Str` 且分配失败时从空指针拷贝 → thunk 释放并以 `i32::MIN + code` 报错；清扫竞态 → staging 名＋映射后改名＋按时间判定；模块未与源绑定 → `source_sha256` 核对；`fs::copy` 保留 mtime 使新副本被视为陈旧 → 按字节写入（变异验证：改回 `fs::copy` 用例即红）。备注留档：H-09 进程退出不清副本、H-10 负控无注入、H-13 运行时 `LIT` 追踪打到 stdout、H-16 清扫里"跳过本进程暂存副本"的判断恒为假（无害）。| next: merge。
+
+2026-11-29 stage: merge | plan_id: PLAN-1161 | plan_revision: r2 | outcome: pass | master: auto-ui `cfc9b9ee`、auto-lang `7a58e9f1b` | receipt: V-AC-DESKTOP（002 Node Counter 真窗）**已交**，V-AC-DESKTOP-OWNER **部分**（缺借用／owned 输入与权限撤销在 AC 臂的单测） | gate: 合并后树上 `acmod` 两套 15/15、`ace_node_desktop_ac` 9/9 | status: archived | 后续见 1097 Q-1097-05 与 KNOWN-DEBT D-1097-04/05。
 
 2026-11-29 stage: new | plan_id: PLAN-1161 | plan_revision: r1 | outcome: pass（设计 63 阶段 2 的可执行合同；复用面与缺口均由 1097 T-01 实测支撑） | next: work（待 1097 T-02 编译器侧切片合入后从 T-01 启动） | 本轮只立项，未实现、未运行、未建树。
 
