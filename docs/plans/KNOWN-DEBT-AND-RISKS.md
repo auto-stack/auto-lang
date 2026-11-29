@@ -6242,3 +6242,38 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：与 `D-1099-MIXED-AV-04` 同源（基座快照早于 981 B-W1 刀）；另 PLAN-1100 的 `mesh2d.circle` lowering 修复也晚于该 overlay。
 - **owner**：978 SDK + AG 冻结线。
 - **关闭条件**：driver SDK 刷新到含块形载荷 handler 与 circle lowering 修复的 auto-lang 提交后，platformer-2d 闭包经 `AgeSession::open_modules` 开会话，并通过热更新/坏编辑保旧/未名模块拒/关闭回收用例。
+## D-1101-G3-AV-01 — platformer-3d 的 3D 服务调用/组件块/场景元素语义在 AGE 受检前门与 AV 宿主端口之外（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：原 `games/platformer-3d/src`（PLAN-035 `components-3d-audio-hud` 方言）在受检前门整拒。逐构造（PLAN-1101 §9 T-01 ④）：`input.pressed/held`、`camera3d.forward_x/forward_z/right_x/right_z/yaw`、`refs.body.move3d/grounded/pose`、`sfx.play`、`round.request`、`clips.*`、`events.snapshot/phase/pair/source`、`objects.despawn_batch`、`spawn`/`bind` 全部语法拒；`character3d`/`object3d`/`camera3d`/`objects3d`/`triggers`/`presentation3d { audio/cue/hud }` 块语法拒；`cylinder3d { solid: true }` 拒 `source.age.scene-attr`；`position: (.cx, …)`/`visible: .alive` 动态绑定拒 `source.age.scene-value`；带载荷 `Life.Tick(dt)` 与块形 `Life.*` 拒。AV 宿主端口现有 typed op 仅 5 个 2D op（`render2d.spawn`、`age.input.space.v1`、`age.query2d.sweep/segment.v1`、`age.tick.dt.v1`），无 3D 物理/相机/输入快照/对象生命周期/动画/音频/回合 op。
+- **影响**：G3-01 的相机相对位移与真实运动、G3-02 物理跳/落地/平台碰撞、G3-03 平台墙顶地与危险/坑的真实触发、G3-04 触发快照消费/整批销毁/一次性收集、G3-06 跟随相机环绕缩放、G3-08 音效 cue、G3-05 的 Enter 新局与根→Player Tick 连锁，在 AV 车道均未交；§6「断开纹理或误投相机控制必须被捕获」无可达判别面。PLAN-1101 的 22 例只交根状态机、HUD 文本、静态场景行与 Player 纯逻辑（字段替身）。
+- **归因**：与 `D-1100-G2-AV-01`（2D 同因）同源；3D 另缺场景元素语义与 Model3D 观察（见 D-1101-G3-AV-04）。
+- **owner**：AV 宿主端口线后继（UI058/981）+ 图形能力线（AutoUI 099–102 后续场景扩展）+ ACE 前门组件块（`components3d` 类块无 owner）。
+- **关闭条件**：上述服务在 AV 宿主车道可调用、3D 组件块过受检前门、`solid`/动态场景绑定可定型，且 G3-01..03/06/08 的真实行为有永久用例（原 `verify_game3d.py` 的相机/地墙顶反例可区分）。
+
+## D-1101-G3-AV-02 — 父→子实例定向调用在 AV 观察车道不可派发（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：块形 handler 里的 `hero.Frozen()` / `hero.Ended()`（原根对 Player 的终局冻结）过受检前门，但定向派发该 handler 被 `source.age.component-unsupported` 拒（实例调用使 handler 带出受检脚本域，不跑部分体）；指令形 handler 里同一调用被语法拒。
+- **影响**：根的终局冻结只交根状态机；Player 侧 `Frozen`/`Ended` 单独派发验证，二者在 AV 车道不连通；原 `hero.Move(dt)`（根每 tick 先轮询）不可表达。
+- **归因**：与 `D-1100-G2-AV-02`（含 `emit` 的 relay handler 不可派发）同属场景重放车道无宿主通知/调用面。
+- **owner**：组件事件/宿主通知车道（PLAN-1106 线）。
+- **关闭条件**：父→子实例调用在 AV 宿主车道可派发，且「根终局 ⇒ Player `ended=1`、Tick 不再推进」有永久用例。
+
+## D-1101-G3-AV-03 — driver 冻结 SDK 身份未刷新，platformer-3d 闭包的 driver 会话格未验证（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：PLAN-1101 的迁移闭包在 driver `AgeSession` 上能否开、热更新/坏编辑保旧/Run-Stop 归零/保存-SaveAs-搬迁/仓外 AV 冷包均**未实测**（本计划未建 auto-ui worktree）。auto-ui 主检出 `9546befe` 与 PLAN-1100 记录同一提交，SDK 基座未刷新。
+- **归因**：`D-1100-G2-AV-03` / `D-1099-MIXED-AV-04` 同源。不引 1100 的 2D 结论冒认 3D。
+- **owner**：978 SDK + AG 冻结线。
+- **关闭条件**：driver SDK 刷新后，platformer-3d 迁移闭包经 `AgeSession::open_modules` 开会话，并通过热更新/坏编辑保旧/未名模块拒/关闭回收用例。
+
+## D-1101-G3-AV-04 — Model3D 在 AV 观察车道不可观察；动画/纹理 GLB 构造器未知（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：任何使用 `model3d.glb("…")` 的闭包编译通过，但 `observe_age_package` 报 `lower.intrinsic: intrinsics are outside the av.owned/1 first cut`；`animated3d.glb` / `textured3d.glb` 被 `source.module-let-inference` 拒（未知资源服务）。
+- **影响**：G3-07（低模可识别、外部纹理 URI 闭包、idle/walk/jump 动画）在 AV 车道未交。
+- **owner**：ACE 资源服务表 + ace-lowering AV 车道（无 owner）。
+- **关闭条件**：静态 `model3d` 叶与动画/纹理 GLB 资源在 AV 车道可观察（身份 = 内容哈希），「断开纹理」有具名拒用例。
+
+## D-1101-G3-AV-05 — AV 观察面的三处小缺口（OPEN，2026-11-30 PLAN-1101 merge 登记，债务候选）
+
+- **绑定字面文本叶不随状态变**：`text "x" (text: .field)` 在 `observe_age_package` 只产出字面量（描述面 `AgePackageText.references == []`），字段变化后 `instance_texts` 不变；`text helper(field) {}` 则随状态变。PLAN-1100/1101 夹具仅以其满足「有 model 字段须有文本叶」的准入。owner：ace-core 文本叶投影 / ace-av 观察面。
+- **场景实例行逗号分隔多属性的诊断错位**：`Coin ca { px: 4.0, py: 1.0 }` 被报 `source.age.view-exit: the view exit is declared twice`（真实原因 = 文法只接受换行分隔）。owner：ace-core CST 投影（`cst/project.rs` 场景成员 alt 的错误恢复）。
+- **关闭条件**：绑定文本叶随状态变并有永久用例；逗号分隔多属性实例行要么接受、要么给出指向该行的具名诊断。

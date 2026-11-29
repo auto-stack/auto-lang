@@ -1,15 +1,16 @@
 ---
 plan_id: PLAN-1101
-status: reviewed
+status: archived
 feature_name: Platformer 3D 完整项目 AV 接管
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-30
 plan_revision: 1
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1075, PLAN-980, PLAN-981, PLAN-978, ag-examples/PLAN-024, ag-examples/PLAN-025]
 supersedes_spec_components: []
+completion_kind: delivered
 new_spec_components: [docs/specs/ace-migration/m2-age.md#14]
 touched_goals: [GOAL-002]
 affects: [ace, age]
@@ -35,7 +36,7 @@ affects: [ace, age]
 
 ## 4. 需求分析与背景调查
 
-授权范围为规划拆分。来源为 [981 归档合同](archive/981-ace-m2-age.md) §5–8、[AGE 当前规范](../specs/ace-migration/m2-age.md) 及 [AGE 交付顺序](../design/strategy/age-m2-three-route-strategy.md)。规划基面 104074a5b。
+授权范围为规划拆分。来源为 [981 归档合同](981-ace-m2-age.md) §5–8、[AGE 当前规范](../../specs/ace-migration/m2-age.md) 及 [AGE 交付顺序](../../design/strategy/age-m2-three-route-strategy.md)。规划基面 104074a5b。
 
 ## 5. 详细设计
 
@@ -75,6 +76,7 @@ affects: [ace, age]
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
   [✅ 已完成 2026-11-30] 独立子代理两轮：R1 `needs_fix`（R1-01/02 P2 + 6 P3）→ 修复 `7e90a4a5c` → 定向复核 `pass`（附 R2-01 P3，已修 `e2ac4e4d1` 并经变异复放验证）；冻结组 `ace-av` 已在 `188c9fe8c` 实跑（1978/20，20 红 = `foreign.prepared` 环境缺失），见 §9（review 收据）。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+  [✅ 已完成 2026-11-30] auto-lang master `fe409cf27`（ff-only）+ m2-age.md §14 + 债务 `D-1101-G3-AV-01..05` + 归档 + 两树清理 + plan-artifacts 全删，见 §9（merge 收据）。
 
 ## 9. 复审记录
 
@@ -320,3 +322,23 @@ T-01 已核实原用例位置、实际依赖接口与生产入口（§9 T-01 收
 > 永久 oracle：`ace-av` `plan1101_platformer3d_av.rs`（24 例）。**本交付不得读作完整 G3-01..08 的 AV 接管。**
 
 **pending_closeout_gates（merge 持有，均以用户确认 DEC-1101-01 为前提）**：m2-age.md §14 按上述定稿落盘；KNOWN-DEBT 登记 `D-1101-G3-AV-01..05`（草稿在 `plan-artifacts/plan-1101/debt-entries-draft.md`）；归档；wt-guard + 清树；landing checks；batch regression 判定（1101 非 10 的倍数、无具名里程碑 ⇒ 不 due）。**next**: user（DEC-1101-01）→ merge。
+
+2026-11-30 **DEC-1101-01（用户裁定）= A 有界交付**：用户经裁定请求确认按 A 合入——以 AGE 标准方言的同源迁移输入开 AV 会话、只交可达格，其余具名 pending 并登记债务；AC-02 按「适用集」口径验收（§6「漏原玩法行…使验收失败」对受检前门不可达的行不再适用——可达行仍不得省略，不可达行逐项具名）；§6「断开纹理或误投相机控制必须被捕获」明文未满足（P-04/P-05）。此前的 agent 默认由此裁定追认。
+
+2026-11-30 stage: merge（PLAN-1101:r1）| outcome: **landed + canonical_verified** | main: auto-lang master @ `8d1cf5f1a`（自基面 `66d610b8d` 起仅 docs 提交，`docs/` 外零改动）
+
+**prepared**：reviewed_commit `e2ac4e4d1`（两轮独立复审 pass）；规范增量以 docs-only 后继提交落在 worktree：`fec38d1d5`「docs(specs): the platformer 3d bounded AV takeover support scope (Plan 1101)」（仅 `docs/specs/ace-migration/m2-age.md` +10 行，新增 §14）——与 §9 review 收据的规范增量定稿逐点一致，仅 DEC 一句由「未获用户裁定」改为「用户裁定确认」；实现/依赖未变（auto-ui `9546befe` / down `456c86a` / age-examples `ea0fc59` 零改动）。源哈希 `m2-age.md` sha256 前 16 `ab8a2005490ee82d`。
+
+**landed**：worktree 内 `git rebase master`（4 提交，无冲突）；`git range-diff` 四项全等（`=`）。旧→新映射：`188c9fe8c→d6292e980`、`7e90a4a5c→b6fb1d08e`、`e2ac4e4d1→aa890bf0a`、`fec38d1d5→fe409cf27`。主检出 `git merge --ff-only plan-1101-dev`：master tip = **delivery commit `fe409cf27`**，`git log --merges 8d1cf5f1a..master` 为 0（线性）。主检出上他会话的未提交 `docs/design/**` 改动未被触碰。**主检出冒烟**：不在主检出另起构建——冻结组与用例证据取自 rebase 前提交，rebase 仅重放等价补丁（range-diff 全等）且 master 增量仅 docs（实现/依赖/配置/输入未变）。**canonical_verified**：`m2-age.md` §14「Platformer 3D 的 AV 有界接管」在 landed commit（第 321 行），文件 sha256 前 16 `ab8a2005490ee82d` 与 worktree 版本一致；`supersedes_spec_components: []`、`new_spec_components: [docs/specs/ace-migration/m2-age.md#14]`、`touched_goals: [GOAL-002]`；未写 specs.json/legacy ledger。
+
+**债务登记**（`docs/plans/KNOWN-DEBT-AND-RISKS.md`）：`D-1101-G3-AV-01`（3D 服务调用/组件块/场景元素语义在受检前门与 AV 宿主端口之外）、`-02`（父→子实例调用不可派发）、`-03`（driver SDK 基座未刷新，3D 闭包会话格未验证）、`-04`（Model3D 在 AV 车道不可观察、动画/纹理 GLB 构造器未知）、`-05`（绑定字面文本叶不随状态变、实例行逗号分隔属性诊断错位——债务候选）。
+
+**cleaned**：`wt-guard.ps1` 两树全 clean（`lang-1101/{auto-lang,auto-down}` 均无 reparse point）、两树 `git status` 零脏、`master..plan-1101-dev` 未落地提交 0 → `git worktree remove` ×2 → 分支 `plan-1101-dev` 删除（`fe409cf27`，已在 master）→ 组目录 `D:/autostack/.wt/lang-1101` 删除（`git worktree list`/`git branch` 无 1101 残留）。**收尾路径对账**：本计划实际使用的输出目录仅三处——两棵 worktree（含 ACE target 与 review 的 `target/test-groups/prepared` 缓存，随 worktree 删除，不回收）、`D:/autostack/plan-artifacts/plan-1101/`（28 个文件/2.9MB：普查探针与日志、复审日志、变异复放脚本、规范与债务草稿；摘要已折叠进本 §9）与系统临时目录下两个拼接中间件（已删）；无其他盘符/散落目录、无链接。plan-artifacts scope 整删，无具名持有。登记表 `.retention/policy.json` 追加 auto-lang/PLAN-1101 `deleted-at-merge (no holds)`（scopes 24，JSON 校验过，备份 `policy.json.bak-1101`）。
+
+**landing checks**：auto-lang master tip = delivery commit `fe409cf27`（其后为本次归档提交）；ff-only 线性历史（`git log --merges 8d1cf5f1a..master` 为 0）；canonical `m2-age.md` §14 在主分支（sha256 前 16 `ab8a2005490ee82d`）。主检出仍有他会话的未提交 docs 改动（`docs/design/**`、`docs/plans/1097-*.md` 等，docs-only，非本计划所有，未触碰未提交）。**部署面观察**：本计划交付为测试/夹具/规范文档，无 release 二进制或服务重启义务；消费侧缺口见 `D-1101-G3-AV-01..05`。
+
+**merge 会话测试时间表**：无新增用例、无新增测试执行。复用证据 = review 在 `188c9fe8c` 的 `p1101_`+`p1100_` 33/33 与固定组 `ace-av` 1978/20（20 红 = `foreign.prepared` 准备缺失，`D-1156-03` 已登记）、R1/R2 修复后的 35/35 与变异复放（S1–S5、N18 均红）；复用理由 = rebase 仅重放等价补丁（`range-diff` 四项全等）且 master 自基面起仅 docs 提交。**batch regression due 判定：不 due**——`docs/plans/.last-batch-regression.json` 的 `covered_commit 2b7d1b474`（覆盖 PLAN-1162）之后，PLAN-1101 的编号不是 10 的倍数、亦无具名里程碑达成；下次批量随编号为 10 的倍数的计划交付触发。
+
+2026-11-30 stage: merge（PLAN-1101:r1）| outcome: **pass**（landed + canonical_verified + archived + cleaned）| delivery: auto-lang master `fe409cf27`（ff-only）| archive: `docs/plans/archive/1101-age-av-game-3d.md` status: archived | canonical: `docs/specs/ace-migration/m2-age.md` §14 | named_debt: `D-1101-G3-AV-01..05` | cleaned: 两树 + 分支 + 组目录 + plan-artifacts 全删，登记表已刷新 | batch_regression: not due | next: done
+
+2026-11-30 stage: goal | plan_id: PLAN-1101 | plan_revision: r1 | round: 4 | from: merge | to: done | status: archived | outcome: pass | delivery: auto-lang `fe409cf27` | archive: `docs/plans/archive/1101-age-av-game-3d.md` | cleaned: 两树/分支/组目录/plan-artifacts 全删 | next: done
