@@ -280,7 +280,7 @@ AC所用公共语言切片复用language同Case、同source/project指纹，独�
 
 | 交付 | 输入及边界 | 下游 |
 |---|---|---|
-| `IF-1068-AC-DESKTOP` | 980/981 已验接面、同版 ABI/SDK、同源最小中文函数与 002 Node Counter。T-02 取得 V-AC-DESKTOP 和 OWNER 实跑证据，经宿主切片独立复审及阶段合入后签发。 | W2、AGE 实际域、1068/985 |
+| `IF-1068-AC-DESKTOP` | 980/981 已验接面、同版 ABI/SDK、同源最小中文函数与 002 Node Counter。T-02 取得 V-AC-DESKTOP 和 OWNER 实跑证据，经宿主切片独立复审及阶段合入后签发。**2026-11-29 r13 已签**：auto-lang `d8f2eec80`／auto-ui `9546befe`，边界见 §0 r13。 | W2、AGE 实际域、1068/985 |
 | `UI-W2-AC` | 正式 W1 全 U01–U06、Widgets 加已验宿主切片，每行真机器业务、同窗操作、错误及资源。按阶段独立复审并合入，可在 W3 开工前交。 | 1074、OS064、1068/985 |
 
 W2 独立签发。AGE 域由 [1102](1102-age-ac-gallery-fusion-and-capabilities.md)、[1104](1104-age-ac-game-2d.md)、[1105](1105-age-ac-game-3d.md) 消费正式宿主及 W2。宿主/W2 收据记录 source/Schema/compiler/ABI/SDK/机器产物/宿主 hash、oracle 和适用范围。
