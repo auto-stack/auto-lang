@@ -95,7 +95,7 @@ Windows x64 MSVC、真实 `rustc`、ACE A2R、TestCase AutoDown。实施专树 `
 | L-47 call/索引/管道 | `05_calls/binding-pipeline.case.ad` | 14 | 全绿 |
 | **合计** | 21 个语料文件（逐一覆盖，无未归类文件） | **194** | **191 PASS / 3 FAIL / 0 ERROR** |
 
-来源与身份：`language.suite.ad` `78c26d5e…`（37 文件 / 623 Case / 1045 check）；A2R 选中集 `adapter=probe && action=run && recipe=ac-a2r/hir-language-run-v1`，全部 `state=RUN`。逐行身份（`source_sha256`/`oracle_sha256`）与首次失败阶段见 `D:/autostack/plan-artifacts/plan-1145/t05b-results-a2r.json`（`checks[].identity` / `mismatches` / `detail=stage=…`）。
+来源与身份：`language.suite.ad` `78c26d5e…`（37 文件 / 623 Case / 1045 check）；A2R 选中集 `adapter=probe && action=run && recipe=ac-a2r/hir-language-run-v1`，全部 `state=RUN`。逐行身份（`source_sha256`/`oracle_sha256`）与首次失败阶段由 `auto-case inventory` 与本计划的组运行（§7 命令）逐行产出（`checks[].identity` / `mismatches` / `detail=stage=…`）；材料目录按裁定已在 merge 收尾删除，重跑即得同一身份。
 
 ### 剩余缺口（具名，转债务并交 1068）
 
