@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 3
-current_step: 2
+plan_revision: 4
+current_step: 3
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -168,7 +168,7 @@ flowchart TD
   - 做：状态化车道的 `GlobalGet/Set/Take` owned 语义；`text-runtime` 新增 `ac_rt_epoch_begin/commit/rollback`＋全局当前-epoch 指针＋延迟释放队列（根内，容量与溢出）；借用视图失效规则。
   - 验证：V-1165-STR（含 take-then-fail 与视图后写同一 cell 的负控）。
   - 验收：AC-02。
-- [ ] T-03 状态化错误出口与事务（B-3）
+- [x] T-03 状态化错误出口与事务（B-3）
   - 依赖：T-02。
   - 做：整块 trap 块集合按返回形状拆开、每个错误返回路径跑 exit sweep、入口快照/回滚、状态化模块导入符号审计（审计在返回落地后启用）。
   - 验证：V-1165-EXIT、V-1165-INITFAIL；PE 导入表实读无 `ExitProcess`。
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r4 | outcome: T-03（B-3）pass（V-1165-EXIT，提交 `68d54cea7`；`GlobalTake` 端到端负控随包面）；T-04（B-4）part 1 提交 `aeb60039f`，阻断于 cell 物化 | next: work（T-04 part 2 → T-05）
 
 2026-11-29 stage: work | plan_id: PLAN-1165 | plan_revision: r3 | outcome: T-02（B-2）pass（V-1165-STR，提交 `f620a544b`；take-then-fail 负控具名 carry 到 T-03） | next: work（T-03） | outcome: T-01（B-1）pass（V-1165-ROOT，commit `ae6a9aada`） | next: work（T-02） | 固定组 23 红全为既有基线债（D-1129-06/D-1142-05），master 零 WIP 正交复跑同错。
 
@@ -291,3 +293,50 @@ T-02 收尾时已定位本轮需要的全部改动面（行号为 `f620a544b` �
    `lowering/src/hir_adapter.rs:6202`），与 B-3 同轮用 MIR 级用例补。
 
 T-03 完成后 T-02 遗留的 AC-02 `take-then-fail` 项才算闭合。
+
+### T-03 / V-1165-EXIT（2026-11-30）
+
+产物：提交 `68d54cea7`（承接 `f620a544b`）。
+
+- **内部 ABI**：`emit.rs::cranelift_sig_of_stateful` 的 returns 首位加 `I32` status（MIR 签名不变）；
+  **例外是文本叶**——三个寄存器返回超出 Win x64 的 fastcall 上限，且 Design 65 §3.2 已定"文本叶的内部
+  status 折进 `i32::MIN+code`"，故 `stateful_carries_status` 对 `Str` 结果返回 false，失败走既有负长度通道。
+- **出口**：`lower.rs` 新增 `status_fail` 块与 `STATUS_TRAP_BASE(-1000)`/`STATUS_LANG_FAIL(-1001)`；
+  `branch_to_trap_on` 与 `LangFail` 在状态化车道改跳该块（先 `emit_exit_sweep`），按签名补零返回
+  `(status, 0…)`；`ExitProcess(70)` 的 trap 块不再被状态化函数引用。调用点经 `emit_checked_call`
+  读首位 status，负则 sweep 后转失败块传播。
+- **入口包装**恢复 status 检查（负→`rollback`→返回）；`commit` 中毒 `-31` 同路。
+- **导入审计**：`acmod_load::FORBIDDEN_IMPORTS = ["ExitProcess","mn_exit","mn_coll_abort"]`，`verify` 对
+  **根模式**回执做符号级拒绝（`acmod.module.forbidden-import`）；模块模式保留既有进程退出契约
+  （范围由 `state_mode` 决定，模块模式 11 条既有用例因此不回归）。构建路径本身经 `verify` 自检。
+- V-1165-EXIT 探针（`D:/autostack/plan-artifacts/plan-1165/exit-probe.at`，`count/zero/name` 三字段）：
+  退出 0，输出 `imports : [GetEnvironmentVariableA, GetProcessHeap, GetStdHandle, HeapAlloc, HeapFree, WriteFile]`
+  （**PE 导入表实读，无 `ExitProcess`**）、`setup a=2 b=0`、`owned a.name="Solarized"`、
+  `failed status=-1000`、`rollback a still 2`、`owned a.name still "Solarized"（旧值恢复、新克隆释放）`、
+  `alive a=3 b=1`、`PROBE PASS`；ledger 17 个分配 id ↔ 17 个 FREE、无重复、`FREE-INVALID=0`。
+- 固定组：`cargo t ace-native` 348 例 325 过 / 23 红（与基线逐名相同）、`cargo t ace-runtime` PASS。
+
+**take-then-fail 的具名边界**：`GlobalTake` 的 lowering 已实现并通过准入（只许 `str`/record cell），但其
+唯一产者是包访问器的 `.move()`（`lowering/src/hir_adapter.rs:6202`，需包导入面，D-1097-03 范围）。
+本轮用"失败调用先覆盖 owned cell 再 trap"证明了同一回滚规则（快照恢复＋按 ledger 扫掉未被恢复 cell
+引用的本 epoch 分配），旧值恢复、新值恰好释放一次；`GlobalTake` 本身的端到端负控随包导入面落地。
+
+### T-04（B-4）进行中：已落地部分与当前阻断（2026-11-30）
+
+产物：提交 `aeb60039f`（未完成的批次，probe 尚未转绿）。
+
+已落地：
+- `acmod_state` 根布局支持 record cell（size/align 来自 `layout::record_layout`，`str_offsets` 由
+  `str_field_paths` 解析成根内绝对偏移）；`release` 与 `acmod.field.<n>` 覆盖 record（字节镜像读回，
+  容量不足 `-size`）；装载器 `cells[].width` 放宽为 4..=4096 的 4 的倍数。
+- lowering：`GlobalGet/Set/Take` 的 record 分支（读到 `RecordView` 为别名、到 `Record` 走
+  `clone_record_to_addr`：先释放目的旧叶、拷贝字节、再逐叶克隆；take 为字节搬移＋cell 叶清零）。
+- 前门：`compile_component_event_program_root` 经 thread-local 旗标让**根车道**的 model 字段接受已声明
+  record 类型（事件车道与场景车道两处 gate 同步）；模块模式/AV 切片行为不变。
+
+**当前阻断**：通过 gate 后在 `age_component.rs:8123` 的 cell 物化处 panic——`event_cell_type(f)` 只认
+builtin/`List`，record 字段还需要：① `TypeRef` 的具名类型注解（`type Profile` → cell 类型）；
+② `cell_placeholder` 的 record 零值占位（或直接用模型初值表达式）；③ 后续 `init` 写入与
+`observed` 观测字段选择（int 叶 `years` 已满足观测通道）。补完这三处后跑 `acmod_record_probe`
+（`D:/autostack/plan-artifacts/plan-1165/record-probe.at`，User 形 `name str` + `years int`）并按
+V-1165-RELEASE 扩面记录 ledger 配对。
