@@ -65,7 +65,7 @@ flowchart LR
 ## 3. 技术栈
 
 复用 ACE 的共享前门与 lowering（`experimental/ace/crates/core`、`crates/lowering`）、
-`ace-native` 的 `Program` 车道件（`emit_program_unit_coff`、`admit_program_startup`、
+`ace-native` 的 `Program` 车道（`emit_program_unit_coff`、`admit_program_startup`、
 `emit_program_wrapper_coff`、`scalar_global_carrier`）、`ace-abi`／`ace-foreign-contract`
 的导入侧降级、`ace-artifacts` 的 store 与回执纪律。实施在
 `D:/autostack/.wt/lang-1160/auto-lang`，分支 `plan-1160-dev`；证据归
