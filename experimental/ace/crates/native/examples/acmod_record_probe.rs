@@ -140,6 +140,23 @@ fn main() {
     }
     println!("clear    : a.name_len=0");
 
+    // A failing call first replaces the record, then divides by a runtime
+    // zero: the rollback must restore the old record and free the new clone.
+    let boom = entry("handler", Some("Boom"));
+    let status = call(&boom, &mut roots[0]);
+    if status >= 0 {
+        fail(&format!("the failing record entry answered {status}"));
+    }
+    let img = image(&mut roots[0]);
+    if name_len(&img) != 0 || age(&img) != 0 {
+        fail(&format!(
+            "the record rollback did not restore: name_len={} years={}",
+            name_len(&img),
+            age(&img)
+        ));
+    }
+    println!("record fail: status={status}, cell restored (name_len=0 years=0)");
+
     let release = |slot: &mut Vec<u64>| -> i32 {
         let s = module.symbol(&state.release_entry).expect("release export");
         // Safety: `(i64) -> i32`.
