@@ -8,7 +8,7 @@ updated_at: 2026-11-29
 plan_revision: 1
 current_step: 0
 total_steps: 6
-depends_on: [PLAN-1160, PLAN-1097, PLAN-980]
+depends_on: [PLAN-1097, PLAN-980]
 supersedes_spec_components: []
 new_spec_components: [docs/specs/ace-migration/m2-ac-guest-host.md]
 touched_goals: [GOAL-002]
@@ -22,7 +22,7 @@ affects: [ace-migration, autoui]
 2026-11-29 立项。依据 [Design 63](../design/63-ac-autoui-native-host-seam.md) §5 阶段 2。
 [1097](1097-ace-ac-autoui-w2-and-age-host.md) T-01 实测确认：同一 Iced 宿主、`Component`
 路由、会话·实例·代际纪律、guest→host 的 ui980 效果面与 frame/state 读回都可复用，缺的只有
-"in-process、可承载 `Str` 与实例状态的 host→guest 机器派发面"。[1160](1160-ac-component-loadable-module.md)
+"in-process、可承载 `Str` 与实例状态的 host→guest 机器派发面"。[1160](archive/1160-ac-component-loadable-module.md)（已并入 1097 T-02）
 交来可加载模块后，本计划把它接进真实窗口并取 V-AC-DESKTOP/OWNER 证据交给 1097 签发
 `IF-1068-AC-DESKTOP`。当前 drafting，0/6，未实施。
 
@@ -57,7 +57,7 @@ flowchart TD
 
 auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`NodeDesktopBridge`、
 `Ui980Hooks`、`evidence()`）、`examples/ace_node_desktop_window.rs` 驱动；auto-lang
-`crates/auto-lang-ace-host`（`RawLibrary::load` 既有装载路径、provider 受理）与 1160 的模块回执。
+`crates/auto-lang-ace-host`（`RawLibrary::load` 既有装载路径、provider 受理）与 1097 T-02 的模块回执。
 实施跨两仓：`D:/autostack/.wt/lang-1161/auto-lang` 与同组 `auto-ui` 工作树，分支 `plan-1161-dev`；
 证据归 `D:/autostack/plan-artifacts/plan-1161/`。
 
@@ -132,7 +132,7 @@ auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`
 
 | task | owner_stage | depends_on | 工作及结果 |
 |---|---|---|---|
-| [ ] T-01 装载与回执校验 | work | 1160 合入版本 | `AUTO_UI_ENGINE=ac` 通道、模块装载、回执校验、拒装面 |
+| [ ] T-01 装载与回执校验 | work | 1097 T-02 合入版本 | `AUTO_UI_ENGINE=ac` 通道、模块装载、回执校验、拒装面 |
 | [ ] T-02 状态根与实例生命周期 | work | T-01 | `open`/`close` 分配释放、两实例隔离、代际失效、重开取新代 |
 | [ ] T-03 事件派发与文本提交 | work | T-02 | `msg`→ordinal 派发、载荷 frame、文本叶经 ui980 提交、错误分态 |
 | [ ] T-04 读回与证据面 | work | T-03 | `states()` 读状态根、`evidence()` 加 engine/模块指纹，供 1097 引用 |
@@ -141,9 +141,9 @@ auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`
 
 ## 9. 复审记录
 
-2026-11-29 stage: new | plan_id: PLAN-1161 | plan_revision: r1 | outcome: pass（设计 63 阶段 2 的可执行合同；复用面与缺口均由 1097 T-01 实测支撑） | next: work（待 1160 合入后从 T-01 启动） | 本轮只立项，未实现、未运行、未建树。
+2026-11-29 stage: new | plan_id: PLAN-1161 | plan_revision: r1 | outcome: pass（设计 63 阶段 2 的可执行合同；复用面与缺口均由 1097 T-01 实测支撑） | next: work（待 1097 T-02 编译器侧切片合入后从 T-01 启动） | 本轮只立项，未实现、未运行、未建树。
 
 ## 10. 待澄清事项
 
-- 1160 的状态根定案（B1/B2）决定本计划 `open` 的分配形态；T-01 按回执 `state.mode` 分支实现。
+- 1097 T-02 的状态根定案（`state.mode: module`，每实例一份模块文件）决定本计划 `open` 的分配形态：每实例复制模块到专属路径后装载；B1 状态根作首参未实现。
 - 真窗证据的窗口单例与错峰窗口按仓内既有纪律执行；若与 1159 的原页复验冲突，按时间片排队。

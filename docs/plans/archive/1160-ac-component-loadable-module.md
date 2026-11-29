@@ -1,11 +1,11 @@
 ---
 plan_id: PLAN-1160
-status: drafting
+status: archived
 feature_name: AC 组件可加载模块与状态根
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 1
+plan_revision: 2
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1097, PLAN-980, PLAN-1045]
@@ -18,6 +18,24 @@ affects: [auto-ac, ace-migration]
 # [PLAN-1160] AC 组件可加载模块与状态根
 
 ## 0. 变更摘要
+
+**2026-11-29 归档（r2，未执行即并入）**：用户 2026-11-29 裁定编译器侧接缝直接在
+[1097](../1097-ace-ac-autoui-w2-and-age-host.md) T-02 内实施（接续其 worktree 中的 T-02 WIP），本计划
+未开工即并入，`lang-1160` worktree 从未建立。交付与证据以 1097 §0 r8 / §9 为准，代码
+`plan-1097-dev@433c79034`。本计划任务与 1097 的对应：
+
+| 本计划 | 落点（1097 T-02） | 状态 |
+|---|---|---|
+| T-01 状态根与模块形态冻结 | 实测定案 `state.mode: module`（B2）；同路径共享状态由回归钉住。**B1 状态根作首参未做**，Q-63-01 仅对本切片关闭 | 部分 |
+| T-02 组件程序到 native 的驱动路径 | `acmod::build`（共享前门 → 一次 lowering → `Program` 车道单元 + 数据对象） | 已交 |
+| T-03 导出表与 `/DLL` 链接 | `link_driver::link_dll`（`/DLL /NOENTRY /NOIMPLIB` + `/EXPORT`） | 已交 |
+| T-04 回执与装载期校验 | `.acmod.json`；`acmod_load::{parse_receipt, verify, LoadedModule}` | 已交 |
+| T-05 验证与负控 | `tests/acmod_loadable_module.rs` 7 例；`cargo t ace-native` 316/339（23 红＝基线存量 D-1129-06/D-1142-05） | 已交（缺口见下） |
+| T-06 合入与交接 | **未做**：随 1097 的独立复审与阶段合入；接口交 1161 | 未交 |
+
+与原合同的差额：导出名沿既有 `ac8.<owner-axis>.<def_id>` / `acg.<owner-axis>.<n>` 符号，**未**另造
+`acmod.call.<n>.v1` 序号导出（序号在回执 `entries[].ordinal`，宿主按回执解析符号）；文本叶返回值
+出口（Q-63-03）、带载荷 handler 与多 cell/浮点字段的机器读回用例未交。
 
 2026-11-29 立项。依据 [Design 63](../design/63-ac-autoui-native-host-seam.md) §5 阶段 1 与
 [1097](1097-ace-ac-autoui-w2-and-age-host.md) T-01/T-02 的实测：组件源已在共享前门受理
@@ -160,6 +178,8 @@ flowchart LR
 | [ ] T-06 合入与交接 | merge | 独立复审 pass | 落主并交 1161 模块接口与提交号；规范增量沉淀 |
 
 ## 9. 复审记录
+
+2026-11-29 stage: new | plan_id: PLAN-1160 | plan_revision: r2 | outcome: superseded（并入 1097 T-02，用户裁定；未执行、未运行、未建树） | status: archived | next: 无（后续见 1097 与 1161）。
 
 2026-11-29 stage: new | plan_id: PLAN-1160 | plan_revision: r1 | outcome: pass（设计 63 阶段 1 的可执行合同，事实全部来自 1097 T-01 实测） | next: work（T-01 从状态根定案开始） | 本轮只立项，未实现、未运行、未建树。
 
