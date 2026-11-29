@@ -521,6 +521,12 @@ fn p1101_root_trigger_endstate_freeze() {
     // Failed 冻结：终局后集齐抵终点也不获胜
     let o = observe(MAIN, PLAYER, COIN, HUDMAP, game_ops(MAIN, &[3, 0, 1, 2, 4]));
     assert_eq!(round(&o, 0), (2, 0), "Failed 后集齐抵终点也不获胜");
+    // Failed 后的币：不计数、命中标志不置位（门只认 status == 0，不是「非 Won」）
+    let o = observe(MAIN, PLAYER, COIN, HUDMAP, game_ops(MAIN, &[3, 0]));
+    assert_eq!(round(&o, 0), (2, 0), "Failed 后的币不计数");
+    for flag in ["b1", "b2", "b3", "bn"] {
+        assert_eq!(num(&o, "Game", 0, flag), 0.0, "Failed 后 {flag} 不置位");
+    }
     // 实例隔离（同定义 Game 的其它实例不随实例 0 的轨迹走）
     assert_eq!(round(&o, 1), (0, 0));
     assert_eq!(round(&o, 2), (0, 0));
