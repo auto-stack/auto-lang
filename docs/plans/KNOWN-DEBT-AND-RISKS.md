@@ -6478,3 +6478,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **生成的 `commands.rs` 带 `use tauri::Manager;` 未使用警告**：位于既有 `generate_registration` 输出，受 auto-man fixture 字节锁约束未改。
 - **owner**：Tauri 面。
 - **关闭条件**：全新 init 工程经 `run_ui("tauri")` 以开发服务器形态起窗并有收据；`Manager` 未使用警告消除且 fixture 锁同步更新。
+
+## D-1073-06 — Tauri 标量 `int` 返回按 IPC 类型收窄（OPEN，2026-11-30 PLAN-1073 终审登记）
+
+- **现象**：命令签名的 `int` 返回是 `i32`（`tauri_ipc_type`），后端实现返回 `i64`，适配层以 `as i32` 收窄；超过 2^31 的值回绕且无报错。结构体字段保持 `i64`。
+- **owner**：Tauri 面 / `TauriGenerator::to_rust_type` 的 `int`→`i32` 映射。
+- **关闭条件**：标量 `int` 返回与结构体字段同宽（`i64`），或越界时返回具名错误并有永久用例。
+
+## D-1073-07 — 生成的壳 `build.rs` 覆盖用户内容；接线非事务；进程中断时的旧 crate 位置（OPEN，2026-11-30 PLAN-1073 终审登记）
+
+- **现象**：`wire_tauri_shell` 无条件写入生成的 `build.rs`（用户加的 `Attributes::new().plugin(..)` 丢失；capability 是合并的）；四个接线写入在 I/O 错误时不回滚；`commit_plan` 若在两次 rename 之间进程死亡，旧 crate 留在 `gen/back/rust.old-<pid>` 且不自动回收。
+- **owner**：Tauri 面。
+- **关闭条件**：`build.rs` 按 marker 重生成、否则保留并具名提示；接线写入先全部落到暂存再换入；启动时回收 `rust.old-*`。

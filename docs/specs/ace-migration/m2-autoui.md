@@ -1400,7 +1400,7 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 | `src/db.rs`、`src/<stem>.rs` | `db.at` 与伴生模块的 a2r 转译（经 `auto_generation_core::shared_generation` 的公开后处理） |
 | `generation.json` | 收据：输入 fnv1a、端点、命令清单、包名 |
 
-适配层把 IPC 值桥接到转译实现的形状：`i32↔i64` 等整数宽度、`String→&str`、拥有记录→借用、列表元素宽度转换、`Vec<Item>` 或 `impl Stream<Item>` 源；无法桥接的形状在写入前具名拒绝（`tauri.backend.adapter: endpoint …`）。`types`/`api`/`api_impl`/`db` 为生成器保留模块名，伴生 `.at` 不得占用。依赖按生成代码的实际引用添加（`once_cell`、`futures`、`async-stream`、`tokio`、`a2r-std` 等路径依赖）。
+契约类型只支持记录：枚举、别名或无字段的类型在写入前具名拒绝（`tauri.backend.type-shape`）。标量 `int` 返回按 IPC 类型 `as i32` 收窄（超过 2^31 会回绕，记录为债务 D-1073-06）。适配层把 IPC 值桥接到转译实现的形状：`i32↔i64` 等整数宽度（含可选与列表元素）、`String→&str`、拥有记录→借用、`Vec<Item>` 或 `impl Stream<Item>` 源；无法桥接的形状在写入前具名拒绝（`tauri.backend.adapter: endpoint …`）。`types`/`api`/`api_impl`/`db` 为生成器保留模块名，伴生 `.at` 不得占用。依赖按生成代码的实际引用添加（`once_cell`、`futures`、`async-stream`、`tokio`、`a2r-std` 等路径依赖）。
 
 两条 a2r 既有缺口由机械后处理兜底（根因仍归 a2r）：被 `for x in &p` 迭代的 `&[T]` 参数改为拥有 `Vec<T>`，其委托调用处补 `.to_vec()`；提升后的公共类型需带 `PartialEq`（`!= None` 比较）。
 
@@ -1409,14 +1409,14 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 - **参数键**：Tauri 2 按 camelCase 解析 IPC 参数到 snake_case 的 Rust 形参。TS 客户端发送 camelCase 键（`{ noteTitle: note_title }`），TS 形参名不变。
 - **流式端点**（`~Stream<T>`）：Rust 命令为 `async fn f(…, on_event: tauri::ipc::Channel<serde_json::Value>)`，以 `futures::StreamExt::next().await` 消费适配层并以 `send` 逐项推送；TS 客户端为 `function f(…, onEvent: Channel<T>)`，Channel 由调用方持有。Channel 的 IPC 线格式是 `__CHANNEL__:<callback id>`，消息信封为 `{ message, index }`，流结束为 `{ end: true, index }`。
 - **可选类型**：Auto 前缀 `?T` 与后缀 `T?` 均映射 `Option<T>`。
-- **类型单源**：接线形态下 `commands.rs` 首行为 `use crate::api;`，契约类型为 `pub use <backend>::types::*`，不再内联定义。默认 `TauriGenerator::generate()` 输出不变（流式命令除外）。
+- **类型单源**：接线形态下 `commands.rs` 首行为 `use crate::api;`，契约类型为 `pub use <backend>::types::*`，不再内联定义。默认 `TauriGenerator::generate()` 输出只有两处变化：流式命令（原输出不可编译）与前缀可选类型 `?T`（原样透传为非法 Rust）。
 
 ### 壳工程接线（`gen/front/vue/src-tauri`）
 
 - `Cargo.toml`：`<package> = { path = "<相对 gen/back/rust>" }`（可解析；旧 `../../rust` 行被移除），流式命令存在时加 `futures`。
 - `src/lib.rs`：`mod commands;` 与 `use <lib_ident>::api;`，`tauri::Builder::default()` 换成 `commands::register_commands(...)`。
 - `build.rs`：`tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(&[…])))`，命令集取自 `commands.rs` 的 `generate_handler!`。声明 AppManifest 后应用命令**默认被拒**。
-- `capabilities/default.json`：向窗口 `main` 授予 `core:default` 与恰好已注册命令的授权。授权标识由 tauri-build 从命令名派生，`_`→`-`（`list_notes`→`allow-list-notes`；标识符不允许下划线）。用户手写的 capability 保留原内容，只追加缺失授权。
+- `capabilities/default.json`：向窗口 `main` 授予 `core:default` 与恰好已注册命令的授权（生成器自有的文件每次按已注册命令重生成）。授权标识由 tauri-build 从命令名派生，`_`→`-`（`list_notes`→`allow-list-notes`；标识符不允许下划线）。用户手写的 capability 保留原内容，只追加缺失授权。
 - 后端 crate 缺失而 `commands.rs` 存在时接线拒绝（`tauri.shell.backend-missing`），不产出编不过的壳。
 
 ### 验证入口
@@ -1428,4 +1428,5 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 
 - ACE Vue lane **不派生**在 handler 内调用后端 API 的源（`ace.vue-lane-unsupported`，旧道回退禁用）。Tauri 的前端→`@/lib/api` 这一步只在文本层验证。
 - 后端函数体沿既有 a2r 转译道；多文件 ACE A2R 后端闭包归 PLAN-1074，983 的 ACE A2R 腿未接入本面。
-- `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）未实跑；实跑的是内嵌 dist 形态。
+- `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）由终审一次性实跑成立，无永久用例。
+- 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。
