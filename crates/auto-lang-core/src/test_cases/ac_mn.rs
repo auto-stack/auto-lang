@@ -82,6 +82,11 @@ fn hex_stream(raw: &str) -> Result<Vec<u8>, String> {
 }
 
 pub const MN_RECIPE: &str = "ac/mir-native-scalar-v1";
+
+/// PLAN-1163: the ordinary-language native lane — the AV language frontend
+/// (`compile_language_source_with_metadata`) plus the shared auto-language lowering
+/// on the same native backend. Same worker, protocol and parent-side judging.
+pub const LANGUAGE_RECIPE: &str = "ac/mir-native-language-v1";
 /// PLAN-947: the console/1 native lane recipe (shared front door,
 /// persist→restore re-admission, per-run grants, real PE console writes).
 pub const MN_CONSOLE_RECIPE: &str = "ac/mn/console-run-v1";

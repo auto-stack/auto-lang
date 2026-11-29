@@ -40,6 +40,11 @@ enum Domain {
     // rides the same closures-family arm — the plan added ZERO new MIR
     // instructions).
     Aggregates(ace_core::source::CompiledSource),
+    /// PLAN-1163: the ordinary LANGUAGE surface — the AV language frontend
+    /// (`compile_language_source_with_metadata`) and the shared
+    /// `lower_checked_auto_language` lowering. Same MIR type as every other
+    /// domain; the closures/collections native arms consume it.
+    LanguageAuto(ace_core::source::CompiledSource),
 }
 
 /// A profile-surface rejection (`source.unsupported` out of the Text
@@ -168,6 +173,38 @@ fn compile_escalating(
         })
 }
 
+/// PLAN-1163: the ordinary language front door. The AV language lane compiles
+/// the very same shared sources through this frontend; the native consumer
+/// reuses it (never a second parser) and lowers with the shared
+/// `lower_checked_auto_language`. The prepare hook mirrors the AV caller:
+/// generic instances are materialised by the shared source-query pass.
+pub(crate) fn compile_language(
+    src: &str,
+    module_path: &str,
+    caps: &[String],
+) -> Result<Domain, sd::CompileFailure> {
+    let profile = sd::SourceProfile::Language;
+    match ace_core::source::adapter::compile_language_source_with_metadata(
+        src,
+        module_path,
+        caps,
+        |program, _projected, has_instances| {
+            if has_instances {
+                ace_source_query::instantiate_auto_program(program, module_path, caps)?;
+            }
+            Ok(())
+        },
+    ) {
+        Ok((compiled, _metadata)) => Ok(Domain::LanguageAuto(compiled)),
+        Err(diagnostics) => Err(sd::CompileFailure {
+            profile,
+            attempted: vec![profile],
+            surface_rejections: Vec::new(),
+            diagnostics,
+        }),
+    }
+}
+
 impl Domain {
     fn arm(&self) -> Arm {
         match self {
@@ -182,6 +219,9 @@ impl Domain {
             Domain::Numeric(_) => Arm::Numeric,
             // PLAN-962: aggregates likewise (zero new MIR instructions).
             Domain::Aggregates(_) => Arm::Numeric,
+            // PLAN-1163: the language surface rides the same closures-family
+            // backend lane with its own lowering entry.
+            Domain::LanguageAuto(_) => Arm::Language,
         }
     }
     fn checked(&self) -> &ace_core::verify::CheckedModule {
@@ -191,7 +231,8 @@ impl Domain {
             | Domain::Data(c)
             | Domain::Owned(c)
             | Domain::Numeric(c)
-            | Domain::Aggregates(c) => &c.checked,
+            | Domain::Aggregates(c)
+            | Domain::LanguageAuto(c) => &c.checked,
         }
     }
 }
@@ -207,6 +248,9 @@ enum Arm {
     Owned,
     /// PLAN-961: the numeric surface (collections/closures family lowering).
     Numeric,
+    /// PLAN-1163: the ordinary language surface — the auto-language lowering
+    /// (`lower_checked_auto_language`), routed like the numeric arm.
+    Language,
 }
 
 fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
@@ -443,6 +487,51 @@ impl MnDriver {
                 }
                 Err(e) => Err(e),
             }
+        };
+        MnRequest::of(result, obs, workdir)
+    }
+
+    /// PLAN-1163: one language-lane request — compile the ordinary Auto source
+    /// through the AV language frontend and run it through the language arm
+    /// (auto-language lowering -> units -> COFF -> link -> real PE -> exit).
+    /// No source memo: the lane's identity axes are still being established.
+    pub fn request_language(
+        &mut self,
+        src: &str,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+    ) -> MnRequest {
+        let mut obs = Obs::default();
+        let result = if src.len() > MAX_INPUT_BYTES {
+            Err(MnError::Unsupported(
+                "input-size",
+                format!("source is {} bytes, above the frozen input cap", src.len()),
+            ))
+        } else {
+            compile_language(src, "mn.at", caps)
+                .map_err(|failure| {
+                    obs.counter("frontend_reject", 1);
+                    sd::mn_error_from_compile_failure(
+                        src,
+                        "mn.at",
+                        failure,
+                        sd::Operation::cold(src),
+                    )
+                })
+                .and_then(|compiled| {
+                    let snapshot = ace_av_core::contract::fnv1a64(src.as_bytes());
+                    self.run_arm(
+                        compiled.arm(),
+                        compiled.checked(),
+                        entry,
+                        workdir,
+                        trace_lib,
+                        snapshot,
+                        &mut obs,
+                    )
+                })
         };
         MnRequest::of(result, obs, workdir)
     }
@@ -794,8 +883,12 @@ impl MnDriver {
         // PLAN-964: closures-family Numeric modules run through the closures
         // lane (build + execute in one transaction — the run/observe half
         // differs from the generic lane's bare ExitProcess wrapper).
-        if arm == Arm::Numeric {
-            let module = ace_lowering::lower_checked_closures(checked, entry, snapshot).map_err(
+        if matches!(arm, Arm::Numeric | Arm::Language) {
+            let lowered = match arm {
+                Arm::Language => ace_lowering::lower_checked_auto_language(checked, entry, snapshot),
+                _ => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+            };
+            let module = lowered.map_err(
                 |e| match e {
                     ace_lowering::AdapterError::Unsupported { message, .. }
                     | ace_lowering::AdapterError::Invalid { message, .. } => {
@@ -880,7 +973,8 @@ impl MnDriver {
         // on this lane; closures-family modules route to the closures lane
         // before this point, so `arm == Arm::Numeric` here means the
         // generic lane.
-        let needs_text_runtime = matches!(arm, Arm::Owned) || arm == Arm::Numeric;
+        let needs_text_runtime =
+            matches!(arm, Arm::Owned) || matches!(arm, Arm::Numeric | Arm::Language);
         // An explicit `--support-lib` means the DOMAIN runtime library on
         // owned (text/text-record) rows and the trace support library on
         // every other arm — the same split the retiring CLI had (PLAN-871
@@ -898,6 +992,7 @@ impl MnDriver {
                 Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
                 Arm::Owned => ace_lowering::lower_checked_owned(checked, entry, snapshot),
                 Arm::Numeric => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+                Arm::Language => ace_lowering::lower_checked_auto_language(checked, entry, snapshot),
             };
             r.map_err(|e| {
                 o.counter("mir_reject", 1);
@@ -918,7 +1013,7 @@ impl MnDriver {
         // that vocabulary; the generic lane keeps its frozen
         // scalar/data/owned admission (a closure-source build otherwise
         // dies in the slot plan).
-        if arm == Arm::Numeric
+        if matches!(arm, Arm::Numeric | Arm::Language)
             && (closures::module_has_closure_instructions(&module)
                 || closures::module_has_container_instructions(&module))
         {
@@ -927,7 +1022,9 @@ impl MnDriver {
                 self.closures_units_inner(&units, "", entry, workdir, trace_lib, obs, false)?;
             return Ok(build);
         }
-        if arm == Arm::Numeric && collections::module_has_collections_instructions(&module) {
+        if matches!(arm, Arm::Numeric | Arm::Language)
+            && collections::module_has_collections_instructions(&module)
+        {
             let units = ace_av::cache::split_units(&module)
                 .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
             let (build, _) =

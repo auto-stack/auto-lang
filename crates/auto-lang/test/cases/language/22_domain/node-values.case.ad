@@ -42,11 +42,7 @@ nodes: { Hello: ["你好"] }
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-F3"
-skip-reason: "the node view CPU oracle has no direct AC scalar observation; the row keeps its AV exit oracle"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 

@@ -31,7 +31,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 14
 
 ### Probe ac-direct
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 14
 
@@ -100,11 +100,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 3
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C3"
-skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 3
 
@@ -150,11 +146,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C3"
-skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 2
 
@@ -200,11 +192,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 11
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C3"
-skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 11
 
@@ -249,11 +237,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 2
 
@@ -298,11 +282,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 41
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C3"
-skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 41
 
@@ -385,11 +365,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.duplicate on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 10
 
@@ -437,11 +413,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 10
 
@@ -487,11 +459,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C3"
-skip-reason: "script-form body is lowered without its tail return (Verify/verify.no-return-path) on the direct AC scalar fact face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 2
 
