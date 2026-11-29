@@ -6334,7 +6334,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC collections cell 载体（与 collections 车道接线同批）。
 - **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
 
-## D-1166-02 — 包入口的 `Str` 载荷 handler 帧不被 AC 臂接受（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+## D-1166-02 — 包入口的 `Str` 载荷 handler 帧不被 AC 臂接受（**已关闭 2026-11-30**，PLAN-1166 T-06 修复）
 
 - **现象**：3 页报 `handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷（ptr+len 两词）的 handler，AC 臂只收 i32 载荷词。
 - **owner**：AutoUI AC 引擎（扩帧：借用的 `Str` 载荷跨边界的所有权/生命周期规则）。

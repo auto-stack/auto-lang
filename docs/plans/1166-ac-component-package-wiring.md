@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 17
+plan_revision: 18
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r18 | outcome: `Str` 载荷帧支持落地（D-1166-02 关闭）；census OK 11 / AC 9 / AV 20；套件 18/18 | next: work（剩余 5 类缺口或转 T-07）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r17 | outcome: 011 `self`=computed view-data 文本叶（无物化面）；加具名边界 `source.age.view-data-leaf`；真实修复需 view/design 绑定物化 | next: work（binding 物化或转 T-07 复审）
 
@@ -495,3 +497,14 @@ AC 阶段 20 条的归组：
   直接说清楚，而不是让解析器报 `self`）；011 的真实修复需要 **event 车道的 view/design 绑定物化**
   （把 `pline => pline_calc(.pop,…)` 的绑定表达式按 model cell 展开成叶内表达式），属独立能力面。
 - 页级 census 仍 **8 / 12 / 20**；AC 缺口清单不变（`self` 一条现在有了具名边界码，实际修复另立项/另刀）。
+
+## 27. T-06 `Str` 载荷帧（D-1166-02 关闭，2026-11-30，auto-ui 提交见 log）
+
+- 根模式帧规则从"只收 i32"扩为"i32 标量 ＋ 借用 `Str` 的 `(i64 ptr, i32 len)` 对"，状态字后最多 3 个机器字。
+- `call_root_entry` 改为类型化词（`RootWord::{I32,I64}`），覆盖
+  `[i32]`/`[i32,i32]`/`[i32,i32,i32]`/`[i64,i32]`/`[i64,i32,i32]`/`[i32,i64,i32]` 六种帧。
+- 派发按回执帧逐参编组：`i32` 取 `Int/Bool`；`i64,i32` 对取 `AceStateValue::Str` 的指针/长度（借用，宿主缓冲在调用期间有效）。
+- 门禁新例 `ac_node_desktop_str_payload_crosses_the_handler_frame`：`msg Set(str)` + `.Set(v)` 写 str cell，
+  `Str("Solarized")` 跨帧落 cell、`Int(3)` 被具名拒且 cell 不变；AC 套件 **18/18 passed**。
+- 产品入口页级 census：**OK 8→11**、**AC 12→9**（3 条 `Str` 载荷帧全部转绿）。剩余 AC 9：
+  4 裸 `[]` 边界、1 List cell 载体、1 包路径 lowering、1 loop 展开、1 computed view-data 叶、1 native HTTP。

@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 24
+plan_revision: 25
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -620,3 +620,11 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - 已加**具名边界拒** `source.age.view-data-leaf`（不再让解析器报 `no local named self`）；真实修复需要
   event 车道展开 design/view 绑定表达式（独立能力面）。
 - 页级 census 仍 8/12/20；AC 缺口 7 条不变（其中 `self` 一条现为具名边界码）。
+
+### 2026-11-30 r25 · T-03 回填：`Str` 载荷帧支持，页级 OK 11/40
+
+- AC 引擎根模式 handler 帧现接受借用 `Str` 载荷（`(i64 ptr, i32 len)`），派发按回执帧编组；新门禁用例
+  `ac_node_desktop_str_payload_crosses_the_handler_frame`；AC 套件 **18/18**。
+- 产品入口页级 census：**OK 8→11 / AC 12→9 / AV 20**（3 条 `Str` 载荷页转绿）。
+- 剩余 AC 9：4 裸 `[]` 边界（D-1166-01）、1 List cell 载体（D-1166-01）、1 包路径 lowering、1 loop 展开、
+  1 computed view-data 叶（D-1166-03）、1 native HTTP。
