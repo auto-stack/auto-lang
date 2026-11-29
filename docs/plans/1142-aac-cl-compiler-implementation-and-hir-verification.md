@@ -373,7 +373,14 @@ end
 - 矩阵 `cl-res22`（exit 0，138.46 s）：**64 PASS** / 78 FAIL / 457 named_gap / 17 skip / 1 no_pair / **0 adapter_error**；receipt `9555b180…`、rows `7613e87d…`；与 `cl-res21` 逐行比对 +1 PASS（`legacy.04_control_flow.003_if_else_if`，原 `hir.unsupported`）、0 PASS losses。
 - 固定组：`aac1050_mir` 串行 66/66（47.39 s，`prep/native-elif1`）；`ace-aac-gen1` PASS；`ace-aac-bridge` PASS；`ace-aac-syntax` 52/53（`aac1046_corpus_text` 8.03 s 墙钟门，隔离重放 6.24 s 通过）。
 
-### T-05 块内声明的函数（`c7cedcf7a`，2026-11-29）
+### 负向诊断：三种实参拒绝的规范码与消息（`54f8b11c8`，2026-11-29，r6 第 3 条）
+
+- **核实**（`av.parity.1080` 相邻负例）：缺参（必填形参未被覆盖）、重复命名实参（同槽位被填两次）、未知参数名（`named_slot` 找不到名字）是三种不同拒绝条件，同属 `source.argument` 族，消息各异；此前 binder 共用一个内部码 `bind.arguments`，三条 required 行因此只在诊断码上失配。位置/命名混用、超参、记录构造器的未知/重复/缺失字段是另外的语义，保持 `bind.arguments`。**不做判分器码名映射**（`source.argument` 在绑定与 Verify 两个阶段都出现，不能全局登记为 resolve）。
+- **生产端**：`binding.at` 为三种条件各设一个原因码（`argument_missing` / `argument_duplicate` / `argument_unknown`），消息取自实际被调函数名、参数名、必填参数数（带默认值的不计）与实参数，经 `note` 出参只走直接调用路径（`bind_source` → `map_call` → `map_argument_slots`）；定型阶段的间接调用路径与构造器路径不变。`semantic_driver.at` 对这三种拒绝输出 `ERROR source.argument <位置> resolve <消息>`，其余报告格式不变；worker 原样传递。
+- **判分器**（`ac_gen1.rs`）：`source.argument` 报告自带阶段与消息时按自带的比较，行阶段取自带值；其他形态继续按码识别。单测 15/15——自带阶段+码 → PASS；错阶段（verify）→ FAIL；要求的消息匹配 → PASS、不匹配 → FAIL；不带阶段的旧报告仍是 named gap。
+- **验证**：矩阵 `cl-res49`/`cl-res50`：91→**94 PASS**（+`av.parity.1080.missing-call-argument`/`duplicate-named-arg`/`unknown-named-arg`）/ 73 FAIL / 432 named_gap / **0 adapter_error**，PASS 丢失 0。`semantic_conformance` 串行 **78/78**（三条消息逐字、默认参数计数、超参/混用/构造器三类负控）；`aac1050_mir` 串行 **66/66**；`ace-aac`、`ace-aac-bridge`、`ace-aac-gen1`、`ace-aac-host`、`ace-aac-incremental` PASS；`ace-aac-syntax` 52/53（既有红 `aac1046_corpus_text`）。
+- **过程中被验证网拦下的错误**：第一版把构造器字段的未知/重复/缺失也改成了 `source.argument`，`aac1050_mir` 的 `aac1068_t17` 用例（65/66）拦下后收窄到函数调用。
+- **发现（记入流程）**：`semantic_conformance` 与 `aac1050_mir` 两个目标不在任何固定组里——包是 `autotests = false` 且需显式 `--features aac-semantics`，只能单独串行跑；它们的驱动指纹是编译期内嵌的，源码改动后必须先重建 `prepare-native`（`cargo build --features aac-semantics -p ace-aac-syntax-conformance --bin prepare-native`）再重备，否则一律 `AAC native driver preparation is stale`。`regress.sh` 已包含这一步。
 
 - 根因：函数体里嵌套声明的函数是 `nested-fn-stmt` 语句，声明循环已按独立定义降低它，但块的语句前缀（`lower_block_prefix`）把它当成未知语句，整段 `hir.unsupported`（`av.parity.1081.nested-fn-void`）。改法：语句前缀跳过 `nested-fn-stmt`。
 - 真实 PE（`prep/gen1-nfn1`）：`n1`（语料原形：`fn main() { fn inner() { print("hi from inner") } inner() print("after") }`）→ stdout `hi from inner\nafter\n` + exit 0；`n2`（嵌套函数在一条 `if` 之后、带返回值）→ stdout `big\nmid\n` + exit 2；`n3`（嵌套 `fn twice`）→ exit 8。
