@@ -8511,11 +8511,28 @@ fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
                         kind,
                         span: f.ty_span,
                     })
-                    .or_else(|| field_ann(f))
+                    // `[]T`/`[N]T` only: `field_ann` also answers `?T`/`Option<T>`
+                    // and bare record names, which this lane does not carry (an
+                    // admitted optional has no cell carrier and no seed value).
+                    .or_else(|| root_list_ann(f))
             } else {
                 None
             }
         })
+}
+
+/// The `[]T`/`[N]T` spellings only, as `List<T>` — the part of `field_ann` the
+/// state-root lane can materialize (PLAN-1166). `?T`/`Option<T>` and bare
+/// record names stay outside the gate so they refuse by name.
+fn root_list_ann(f: &ComponentField) -> Option<TypeAnn> {
+    let ty = f.ty.trim();
+    let collection = ty.starts_with("[]")
+        || (ty.starts_with('[') && ty[1..].contains(']') && !ty[1..].starts_with(']'));
+    if collection {
+        field_ann(f)
+    } else {
+        None
+    }
 }
 
 /// `List<T>` 的元素类型；借用 `str` 元素在 collections 域按 owned `Str` 承载。
@@ -9018,10 +9035,15 @@ fn derive_event_items(
             span: f.span,
         }));
     }
+    // A list cell is any list the gate admitted: `List<T>` through
+    // `model_type`, or (state-root lane) the `[]T`/`[N]T`/`List` spellings the
+    // package page carries in its collection annotation. Both must skip the
+    // seed: the collection has no scalar parameter, and a half-detected list
+    // (admitted cell, missing seed value) would be a gate/seed disagreement.
     let list_fields: Vec<bool> = node
         .fields
         .iter()
-        .map(|f| event_list_type(f).is_some())
+        .map(|f| event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some()))
         .collect();
     // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
     // is written by the init/handler surface, like a list).
@@ -9108,7 +9130,18 @@ fn derive_event_items(
             if list_fields[i] || record_fields[i] {
                 continue;
             }
-            let ty = field_type(f).expect("field gate passed");
+            // The gate above admits exactly the scalar cells; a field that
+            // reaches here without one is refused by name, never panicked on.
+            let Some(ty) = field_type(f) else {
+                return Err(vec![text_diag(
+                    "source.age.component-unsupported",
+                    format!(
+                        "the component slice supports `int`/`i32`/`bool`/`str`/`f32`/`f64` and `[]T`/`[N]T`/`List` model fields; field `{}` is `{}`",
+                        f.name, f.ty
+                    ),
+                    f.ty_span,
+                )]);
+            };
             // PLAN-1106：str 字段种子同样按借用 `str` 形参 + 一次 clone 落
             // owned 局部（入口准入同 handler 载荷）。
             let borrowed_str = matches!(ty, TypeWord::StrOwned);

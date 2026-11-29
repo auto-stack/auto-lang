@@ -879,6 +879,29 @@ fn import_symbol_map(
             map.entry(name.clone()).or_insert((symbol.clone(), true));
         }
     }
+    // A widget-property model field can name a record the entry module never
+    // imported (013's `st_todos List<Todo>`: `Todo` is declared in a sibling
+    // module of the same package). Bind such a name to its declaration only
+    // when the whole program has exactly one type of that name; an ambiguous
+    // name stays unresolved and fails by name later.
+    let mut unique: std::collections::BTreeMap<&str, Option<&str>> =
+        std::collections::BTreeMap::new();
+    for (symbol, (_, _, name)) in &bound.type_origins {
+        unique
+            .entry(name.as_str())
+            .and_modify(|slot| {
+                if slot.as_deref() != Some(symbol.as_str()) {
+                    *slot = None;
+                }
+            })
+            .or_insert(Some(symbol.as_str()));
+    }
+    for (name, symbol) in unique {
+        if let Some(symbol) = symbol {
+            map.entry(name.to_string())
+                .or_insert((symbol.to_string(), true));
+        }
+    }
     map
 }
 
