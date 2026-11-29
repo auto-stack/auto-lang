@@ -375,6 +375,9 @@ V-1165-RELEASE 扩面记录 ledger 配对。
   `initial name_len=4 age=0`、`rename a.name_len=9（b 不动）`、`scalar a.years=1 且 name_len 仍 9`、
   `clear a.name_len=0`、`released record cell zeroed, release idempotent`、`PROBE PASS`；
   ledger **11 个分配 id ↔ 11 个 FREE，无未释放、无重复、`FREE-INVALID=0`**。
+- 追加（提交 `dd5619cf4`）：同一探针加**失败调用下的 record 回滚**——`Boom` 先把 record 覆盖成
+  `Profile { name: "Changed", years: 9 }` 再除零触发 guard：`status=-1000`、读回 `name_len=0 years=0`
+  （恢复成功，新克隆被回滚扫掉），全程 12 分配 ↔ 12 释放、无重复、`FREE-INVALID=0`。
 - 回归：`acmod_state_probe`／`acmod_str_probe`／`acmod_exit_probe` 三个探针仍 PASS；
   `cargo t ace-runtime` PASS（84 例 0 红）；`cargo t ace-native` 348 例 325 过 / 23 红（与基线逐名相同）。
 
