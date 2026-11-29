@@ -5,7 +5,7 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 4
+plan_revision: 5
 current_step: 3
 total_steps: 7
 depends_on: [PLAN-1097]
@@ -334,7 +334,14 @@ T-03 完成后 T-02 遗留的 AC-02 `take-then-fail` 项才算闭合。
 - 前门：`compile_component_event_program_root` 经 thread-local 旗标让**根车道**的 model 字段接受已声明
   record 类型（事件车道与场景车道两处 gate 同步）；模块模式/AV 切片行为不变。
 
-**当前阻断**：通过 gate 后在 `age_component.rs:8123` 的 cell 物化处 panic——`event_cell_type(f)` 只认
+**当前阻断（r5，提交 `4c0399a0e` 后前移）**：cell 物化已补（`event_cell_type` 接受已声明 record →
+`TypeRef::Record`；`cell_placeholder` 用模型初值；seed 跳过 record 字段），v-d 形源已通过前门与 gate，
+现在卡在 MIR 校验：`verify.field-borrow: record type t_rec_Profile's field name has borrowed type str;
+record fields must own their text`。即组件前门对**同一文件内**声明的 record 把 `str` 解释为借用；
+013/023 的 record 走包/类型文件投影路径时会被 AGE 归一成 owned。下一步：在根车道的 record 声明投影处把
+字段 `str` 归一为 `StrOwned`（与 `age_component.rs:3979` 的字段映射同律），再跑探针。
+
+（以下为 r4 时的记录，保留作历史）**前一阻断**：通过 gate 后在 cell 物化处 panic——`event_cell_type(f)` 只认
 builtin/`List`，record 字段还需要：① `TypeRef` 的具名类型注解（`type Profile` → cell 类型）；
 ② `cell_placeholder` 的 record 零值占位（或直接用模型初值表达式）；③ 后续 `init` 写入与
 `observed` 观测字段选择（int 叶 `years` 已满足观测通道）。补完这三处后跑 `acmod_record_probe`
