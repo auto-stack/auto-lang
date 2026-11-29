@@ -125,7 +125,7 @@ flowchart TD
 
 | 验证 | 真实输入与判据 |
 |---|---|
-| V-1165-ROOT（P1） | 002 式计数器（int 字段）在两块根上：`(2,1)` 互不串；`acmod.field` 逐字段读回；错模式／错帧／无效句柄在机器码前具名拒 |
+| V-1165-ROOT（P1） | 002 式计数器（int 字段）在两块根上：`(2,1)` 互不串；`acmod.field` 逐字段读回；错模式／错帧／未解析导出在机器码前具名拒；`release` 之后宿主不得再用该根（Q-65-06，不设墓碑） |
 | V-1165-STR（P2） | 001-helloworld（`theme_name`）：读、写、覆盖、移出；覆盖后旧值恰好释放一次；take-then-fail 回滚后句柄仍有效；空值／Unicode／内嵌 NUL；视图失效规则。判据：`ac_rt_summary` 的 `invalid_frees == 0`、`live_bytes` 回采样基线、逐 id `LIT`／`FREE` 成对 |
 | V-1165-EXIT（P3） | 受控失败（分配失败或注入负状态）：先在探针宿主验状态化返回，再在进程内模块验；模块不导入 `ExitProcess`（符号级审计＋PE 导入表实读）；根停在上一次提交；宿主继续渲染；另一实例照常 |
 | V-1165-INITFAIL（P4） | 第二实例 `init` 失败：该实例 `release` 后停用；第一实例不变；宿主存活；summary 回基线（进程级计数前后各采一次） |
@@ -148,7 +148,7 @@ flowchart TD
 | AC-02 | work | `str` 字段读写移出与借用规则、覆盖恰释放一次、take-then-fail 安全（V-1165-STR） |
 | AC-03 | work | 状态化返回替代整块 trap 块出口；模块不导入 `ExitProcess`；失败回滚到上一提交；宿主存活；另一实例不受影响（V-1165-EXIT） |
 | AC-04 | work | 初始化失败清理与幂等释放，无泄漏（V-1165-INITFAIL、V-1165-RELEASE） |
-| AC-05 | work | record（`User`/`Article`）按原页形状进根，根释放全覆盖（V-1165-RELEASE 扩面） |
+| AC-05 | work | record `User` 形按原页形状进根、根释放全覆盖；`Article` 形与嵌套字段写按 D-1165-02 具名延后（V-1165-RELEASE 扩面） |
 | AC-06 | work | 宿主根模式接入：窗口里 002／001 原页真跑，既有 `ace_node_desktop_ac` 不回归（V-1165-HOST） |
 | AC-07 | work | B2 对照记录与 ABI 冻结（回执版本、读回形状、事务深度）：Design 65 Q-65-01～03 关闭并写进 Spec |
 | AC-REVIEW | review | 独立复核状态根/所有权/事务/退出面/缓存身份与负控真实性 |
@@ -288,7 +288,7 @@ T-02 收尾时已定位本轮需要的全部改动面（行号为 `f620a544b` �
    初始器随之变 `(state) -> (status, value)`（Design 65 §3.3②）。
 2. **返回点**：`lower.rs` 的 `Terminator::Return`（约 :4515–4550）在任何返回形状前补 `iconst 0`；文本叶
    `(ptr,len)` 变 `(0, ptr, len)`。**trap 块**（:556 起现在的 `ExitProcess(70)`）改为具名状态返回：
-   `${-(1000+reason)}` ＋按签名补零；`LangFail`（:4556）同样返 `-1001`，两者前都跑 `emit_exit_sweep`。
+   `${-(1000+reason)}` ＋按签名补零；`LangFail`（:4556）同样返 `-1001`（复审 R2-F2 后改为 `-2000`），两者前都跑 `emit_exit_sweep`。
    这是"模块不导入 `ExitProcess`"的结构保证——不是白名单审计兜底。
 3. **调用点**：`lower.rs` 调用发射（:2790 起）读 `inst_results[0]` 为 status，负则先 sweep 再跳本函数
    失败块（返回该 status 与零结果）；非负则从 `inst_results[1..]` 取原结果。
@@ -311,7 +311,7 @@ T-03 完成后 T-02 遗留的 AC-02 `take-then-fail` 项才算闭合。
 - **内部 ABI**：`emit.rs::cranelift_sig_of_stateful` 的 returns 首位加 `I32` status（MIR 签名不变）；
   **例外是文本叶**——三个寄存器返回超出 Win x64 的 fastcall 上限，且 Design 65 §3.2 已定"文本叶的内部
   status 折进 `i32::MIN+code`"，故 `stateful_carries_status` 对 `Str` 结果返回 false，失败走既有负长度通道。
-- **出口**：`lower.rs` 新增 `status_fail` 块与 `STATUS_TRAP_BASE(-1000)`/`STATUS_LANG_FAIL(-1001)`；
+- **出口**：`lower.rs` 新增 `status_fail` 块与 `STATUS_TRAP_BASE(-1000)`/`STATUS_LANG_FAIL(-1001)`（本段为 T-03 时值；R2-F2 后 `STATUS_LANG_FAIL` 改为 `-2000`）；
   `branch_to_trap_on` 与 `LangFail` 在状态化车道改跳该块（先 `emit_exit_sweep`），按签名补零返回
   `(status, 0…)`；`ExitProcess(70)` 的 trap 块不再被状态化函数引用。调用点经 `emit_checked_call`
   读首位 status，负则 sweep 后转失败块传播。
@@ -409,14 +409,14 @@ V-1165-RELEASE 扩面记录 ledger 配对。
   `map_copy` 复用。
 - 实测（第 1 轮复审后 fixture 已改 `build_root`，全部用例走根模式并在回执上断言 `state_mode:"root"`）：
   `cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_ac -- --test-threads=1`
-  → 首轮**14 passed**，第二轮补 >256B/空串 str 与 init 停用后**15 passed / 0 failed**（含
+  → 首轮（R1 后）**14 passed**，第二轮补 >256B/空串 str 与 init 停用后**15 passed / 0 failed**（含
   `ac_node_desktop_counter_runs_in_machine_code` 的 0→1→0→0 与两实例 2:1、001 `theme_name`/`dark_mode`
   读回、`INITFAIL` 停用、绑定/清扫/两引擎隔离等）。环境前置：`target/ace-node-desktop` 的 provider 已 `--prep-only`，
   `ACE_NODE_DESKTOP_PREPARED_RUSTC` 与 `ACE_TEXT_RUNTIME_LIB` 已设。
 - 真窗冒烟（`ace_node_desktop_window --source … --evidence …`，`AUTO_UI_ENGINE=ac`）：002 派生
   Counter 与 001-helloworld 均**装载成功、0 错误**（001 的 `field_names = [theme_name, dark_mode]`），
   但本会话的窗口框架 **frames 为空**（非交互桌面，画面未渲染）——真窗帧这条腿记为该环境的具名排除，
-  交付面上由上面的 12 例宿主套件覆盖机器码轨迹/文本/两实例；交互桌面复跑一次即可补齐帧证据。
+  交付面上由 15 例宿主套件覆盖机器码轨迹/文本/两实例/init 停用；交互桌面复跑一次即可补齐帧证据。
 
 ### T-06 / B2 对照与 ABI 冻结（2026-11-30）
 
@@ -427,7 +427,7 @@ V-1165-RELEASE 扩面记录 ledger 配对。
 | 实例隔离载体 | 每实例一份映射镜像（模块自己的 data cells） | 一份镜像 ＋ 每实例一块状态根 |
 | 隔离证据 | `acmod_machine_counter_trajectory_and_two_instance_isolation` **PASS**（0.677s，`ACE_TEXT_RUNTIME_LIB` 已设） | `acmod_state_probe` 2:1＋`ace_node_desktop_ac` `ac_node_desktop_counter_runs_in_machine_code` PASS |
 | `str`/record model 字段 | 拒（标量边界） | 支持（str cell 与 User 形 record） |
-| 失败出口 | trap → `ExitProcess(70)`（进程级） | 具名负 status（`-1000-reason`/`-1001`/`-31`），根回滚，宿主存活 |
+| 失败出口 | trap → `ExitProcess(70)`（进程级） | 具名负 status（`-1000-reason`/`-2000`/`-31`），根回滚，宿主存活 |
 | 文本运行时 | 有文本叶才需要 | 恒需要（epoch API 在运行时里） |
 | 卸载 | 镜像 drop 即释放 | 先逐根 `release` 再卸载 |
 
@@ -460,7 +460,7 @@ V-1165-RELEASE 扩面记录 ledger 配对。
 | 12 | minor | `map_copy` 吞掉 sweep 文档、宿主一处 fmt 违规 | **已修**（原 `:849` 为既有代码，按"不重排既有 auto-ui 文件"保留） |
 | 13 | minor | 计划 record 探针数字（11↔11 vs 日志 12↔12） | **已修**：§11 T-04 增补 `dd5619cf4` 的 12↔12 结果 |
 | 14 | minor | 测试注释"own mapped copy"过时 | **已修**：改为"one image + per-instance state root" |
-| 15 | minor | AC-01 "无效句柄具名拒"与 Q-65-06 矛盾 | **已修**：AC 措辞改为"release 后宿主不得再用" |
+| 15 | minor | AC-01 "无效句柄具名拒"与 Q-65-06 矛盾 | **已修**：AC-01 与 V-1165-ROOT 行均改为"release 后宿主不得再用（Q-65-06，不设墓碑）"；Design 65 §6 P1 行同步 |
 | 16 | minor | 设计 §3.3 要求改 `cranelift_sig_of_for`，实现改新增 `cranelift_sig_of_stateful` | **登记为受控偏离**：既有消费者零改动、风险更低；Spec §4 已按实现记录 |
 
 AC-04 的 INITFAIL 与 AC-05 的宿主 record cell 两条仍为具名边界：INITFAIL 现由 lane 用例
@@ -489,6 +489,20 @@ AC-04 的 INITFAIL 与 AC-05 的宿主 record cell 两条仍为具名边界：IN
 | m8 | minor | 本轮新增测试有 rustfmt 差异 | **已修**：对新测试与 `acmod_state_lane.rs` 跑 rustfmt；既有 `:884` 按"不重排既有 auto-ui 文件"登记 |
 | m9 | minor | record 用例未断言另一实例与 release 幂等 | **已修**：断言 b 仍读 "Auto"、二次 release 返回 0、canary 不动 |
 
-### T-07 独立复审（第 3 轮，2026-11-30，进行中）
+### T-07 独立复审（第 3 轮，2026-11-30）——**approve**（复审方实跑后给出）
 
-复审方按上表逐项复核并实跑门禁；结论待其回执后登记（未回执前不视为通过，不进入 merge）。
+复审方在两棵 worktree clean 的提交上（auto-lang `3388f0828`／auto-ui `4c69c5f0`）逐项复核并**亲自实跑**：
+
+- `cargo nextest run -p ace-native --test acmod_state_lane` → **5/5 passed**（0.366 s）；
+  `--lib -E 'test(status_word_tests)'` → **1/1**；
+- auto-ui `cargo test -p auto-ui-runtime --features ace-bridge --test ace_node_desktop_ac -- --test-threads=1`
+  → **15/15 passed**（1.73 s，`--list` 确认含 600B/空串 str 与 INITFAIL 用例）；
+- 附加整组（非固定组口径，未加 `not test(/::performance::/)`）：370 run / 346 passed / 24 failed——
+  22 `sched_m2_1067`（D-1129-06）＋1 `console_out_native_1041`（D-1142-05）＋1 条 `::performance::`
+  （固定组默认排除）；按固定组口径即 **23 条既有基线红、无新增红**；
+- `pwsh D:/autostack/wt-guard.ps1` 两树均输出 clean。
+
+裁决：F1/F2/F4 双向验证闭合（canary 在旧实现下必红；600B 用例在 256B 实现下必红），F3 在 AC-01 层闭合，
+F6 核心叙事闭合；AC-01/03/06/07 达成，AC-02/04 达成带具名债务，AC-05 部分达成（User 形达成，Article/嵌套
+写按 D-1165-02）。复审附条件为纯文本修正（M2 V-1165-ROOT 措辞、M1 第三轮记录改写、m3–m8 文档/计数），
+**不影响代码合入**；本轮已按其条件修正（见下一条 bookkeeping 提交）。

@@ -82,4 +82,7 @@
 - 宿主未接 record cell 读回（`AceStateValue` 无 record 变体）；宿主 `state_mode: module` 路径在
   本计划后失去自动化覆盖（固定组用例全走根模式）。
 - 所有权计数（`invalid_frees`/`live_bytes`）只在非门禁探针的 stderr 轨迹里；门禁用例断言值与隔离，
-  不直接读运行时摘要。
+  不直接读运行时摘要（D-1165-03）。
+- 单源两实例无法制造"仅一个 init 失败"：缺按实例的故障注入通道，宿主用例只能见证两个实例同时停用
+  （D-1165-04）。
+- delay-import 表的符号解析无 fixture/负控；解析按 PE32+/8 字节 INT，VA-based 表 fail-closed（D-1165-05）。
