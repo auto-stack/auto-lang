@@ -45,9 +45,18 @@ path = "src/bin/runtime-warm.rs"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }
+
+[[test]]
+name = "acmod_loadable_module"
+path = "tests/acmod_loadable_module.rs"
+
+[[test]]
+name = "acmod_publish"
+path = "tests/acmod_publish.rs"
 
 [[test]]
 name = "conformance"

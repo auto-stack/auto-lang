@@ -8,6 +8,9 @@
 //!   HIR input (bind + domain verify + shared-MIR lowering);
 //! - `build-source <file.at> --source-profile <p> --entry <name> --output <exe>`
 //!   — the five frozen source profiles (core/scalar/text/record/text-record);
+//! - `build-module <file.at> --output <dir>` — an AutoUI/`node` component
+//!   program as a LOADABLE module (PLAN-1097 T-02): `<stem>.acmod.dll` +
+//!   the `<stem>.acmod.json` receipt a host binds to;
 //! - `backend [--json]` — the OBSERVABLE switch state (per profile).
 //!
 //! Products: the exe plus `<stem>.ac-link.txt`, a receipt carrying the old
@@ -57,12 +60,22 @@ fn main() -> ExitCode {
                 ExitCode::from(EXIT_USAGE)
             }
         },
+        "build-module" => match parse_build_module(&args[1..]) {
+            Ok(req) => report(run_build_module(&req)),
+            Err(e) => {
+                eprintln!("usage: ac-native build-module <file.at> [--output <dir>] [--capability <name>]... [--support-lib <lib>] [--node-alias <accept|reject>]");
+                eprintln!("error: {e}");
+                ExitCode::from(EXIT_USAGE)
+            }
+        },
         "help" | "--help" | "-h" => {
             usage();
             ExitCode::SUCCESS
         }
         other => {
-            eprintln!("unknown command `{other}`; expected build|build-source|backend");
+            eprintln!(
+                "unknown command `{other}`; expected build|build-source|build-module|backend"
+            );
             ExitCode::from(EXIT_USAGE)
         }
     }
@@ -72,7 +85,174 @@ fn usage() {
     eprintln!("ac-native — PLAN-871 shared-MIR native CLI");
     eprintln!("  build <hir.atom> --entry <id|name> --output <exe> [--capability <name>]... [--support-lib <lib>]");
     eprintln!("  build-source <file.at> --source-profile <core|scalar|text|record|text-record|collections> --entry <name> --output <exe> [--capability <name>]... [--support-lib <lib>]");
+    eprintln!(
+        "  build-module <file.at> [--output <dir>] [--capability <name>]... [--support-lib <lib>] [--node-alias <accept|reject>]"
+    );
+    eprintln!("                    compile an AutoUI/`node` component program to <stem>.acmod.dll + <stem>.acmod.json");
     eprintln!("  backend [--json]   print the AC_NATIVE_BACKEND switch state (per profile)");
+}
+
+/// The `build-module` request: a component source, an output directory
+/// (the source's own directory when omitted), the capabilities the
+/// component program is admitted under and how the legacy `widget` header
+/// is read.
+struct BuildModuleReq {
+    file: PathBuf,
+    output: Option<PathBuf>,
+    capabilities: Vec<String>,
+    support_libs: Vec<PathBuf>,
+    alias: ace_core::source::age_h0::LegacyWidgetAlias,
+}
+
+/// The capabilities `build-module` admits a component program under when
+/// the caller names none — the set the AV component lane runs with.
+const DEFAULT_MODULE_CAPABILITIES: [&str; 2] = ["ac.runtime.text.v1", "json.value/1"];
+
+fn parse_build_module(args: &[String]) -> Result<BuildModuleReq, String> {
+    let mut file = None;
+    let mut output = None;
+    let mut capabilities = Vec::new();
+    // The AV production path reads a component source with the legacy
+    // `widget` header ACCEPTED as the same Node candidate — here in
+    // `crates/av/src/age_package/live_session.rs`, and in the AutoUI hosts
+    // (`auto-ui-runtime/src/ui/ace_native.rs`, `ace_package_lane.rs`,
+    // `ace_a2r_bridge.rs`, `ace_package_sfc.rs`). The product door defaults
+    // the same way; `reject` keeps the canonical-`node`-only reading.
+    let mut alias = ace_core::source::age_h0::LegacyWidgetAlias::Accept;
+    let mut support_libs = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--output" => {
+                i += 1;
+                output = Some(PathBuf::from(args.get(i).ok_or("--output needs a value")?));
+            }
+            "--capability" => {
+                i += 1;
+                capabilities.push(args.get(i).ok_or("--capability needs a value")?.clone());
+            }
+            "--support-lib" => {
+                i += 1;
+                support_libs.push(PathBuf::from(
+                    args.get(i).ok_or("--support-lib needs a value")?,
+                ));
+            }
+            "--node-alias" => {
+                i += 1;
+                alias = match args.get(i).ok_or("--node-alias needs a value")?.as_str() {
+                    "accept" => ace_core::source::age_h0::LegacyWidgetAlias::Accept,
+                    "reject" => ace_core::source::age_h0::LegacyWidgetAlias::Reject,
+                    other => return Err(format!("unknown --node-alias `{other}` (accept|reject)")),
+                };
+            }
+            other => {
+                if other.starts_with("--") {
+                    return Err(format!("unknown option `{other}`"));
+                }
+                if file.is_some() {
+                    return Err(format!("unexpected extra argument `{other}`"));
+                }
+                file = Some(PathBuf::from(other));
+            }
+        }
+        i += 1;
+    }
+    if support_libs.len() > 1 {
+        return Err("at most one --support-lib (the text runtime library)".to_string());
+    }
+    Ok(BuildModuleReq {
+        file: file.ok_or("missing input file")?,
+        output,
+        capabilities,
+        support_libs,
+        alias,
+    })
+}
+
+/// `build-module` subcommand: the component program goes through the shared
+/// front door once, is linked as a loadable module and is verified against
+/// its own receipt BEFORE the command reports success — a module the loader
+/// would refuse is never published as a product.
+fn run_build_module(req: &BuildModuleReq) -> Result<String, (u8, Vec<Diagnostic>)> {
+    use ace_native::MnError;
+    // Bounded read, as the exe lane does: an oversized source is a named
+    // rejection, never an unbounded allocation.
+    let src = read_source(&req.file).map_err(|e| {
+        eprintln!("error: {e}");
+        (EXIT_PIPELINE, Vec::new())
+    })?;
+    let out_dir = req
+        .output
+        .clone()
+        .or_else(|| req.file.parent().map(std::path::Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut capabilities = req.capabilities.clone();
+    if capabilities.is_empty() {
+        capabilities.extend(DEFAULT_MODULE_CAPABILITIES.iter().map(|s| s.to_string()));
+    }
+    let built = match ace_native::acmod::build(
+        &src,
+        &req.file.to_string_lossy(),
+        req.alias,
+        &capabilities,
+        &out_dir,
+        &req.support_libs,
+    ) {
+        Ok(built) => built,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return Err((EXIT_PIPELINE, Vec::new()));
+        }
+    };
+    // `acmod::build` already verified the pair before publishing it; the
+    // door reads the PUBLISHED pair back and binds to it once more.
+    let published = std::fs::read_to_string(&built.receipt_path)
+        .map_err(|e| MnError::Infra(format!("read {}: {e}", built.receipt_path.display())))
+        .and_then(|json| ace_native::acmod_load::parse_receipt(&json))
+        .and_then(|receipt| {
+            std::fs::read(&built.module_path)
+                .map_err(|e| MnError::Infra(format!("read {}: {e}", built.module_path.display())))
+                .and_then(move |module| {
+                    ace_native::acmod_load::verify(&receipt, &module).map(|_| receipt)
+                })
+        });
+    let receipt = match published {
+        Ok(receipt) => receipt,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return Err((EXIT_PIPELINE, Vec::new()));
+        }
+    };
+    Ok(format!(
+        "module: {}\nreceipt: {}\nexports: {}",
+        built.module_path.display(),
+        built.receipt_path.display(),
+        receipt.symbols().len()
+    ))
+}
+
+/// Read a source file up to the frozen input cap plus one byte; anything
+/// longer is a named rejection.
+fn read_source(file: &Path) -> Result<String, ace_native::MnError> {
+    use std::io::Read;
+    let cap = ace_native::config::MAX_INPUT_BYTES;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .map_err(|e| ace_native::MnError::Infra(format!("cannot read {}: {e}", file.display())))?
+        .take(cap as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| ace_native::MnError::Infra(format!("cannot read {}: {e}", file.display())))?;
+    if bytes.len() > cap {
+        return Err(ace_native::MnError::Unsupported(
+            "input-size",
+            format!(
+                "source is {} bytes, above the frozen input cap",
+                bytes.len()
+            ),
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| ace_native::MnError::Infra(format!("{} is not UTF-8: {e}", file.display())))
 }
 
 fn report(result: Result<String, (u8, Vec<Diagnostic>)>) -> ExitCode {

@@ -1,0 +1,604 @@
+//! PLAN-1097 T-02: an AutoUI/`node` component program as a LOADABLE native
+//! module.
+//!
+//! The shared front door already admits the component source
+//! (`compile_component_event_program`) and the shared lowering already
+//! produces the program MIR (field cells as scalars, one function per
+//! handler / text leaf / init / seed). What was missing is a product path:
+//! this module lowers ONCE with the init function as the root, splits the
+//! usual way, emits every unit through the scalar-global `Program` lane,
+//! adds the standalone data object that DEFINES the cell symbols, and links
+//! the closure as a `/DLL` whose export table carries exactly the entries
+//! the receipt names.
+//!
+//! Nothing here re-implements component semantics: the value surface, the
+//! cell table, the handler set and the text leaves are the shared ones the
+//! AV lane executes. The difference is only the product shape — machine
+//! code plus an export table instead of ABC plus an interpreter.
+
+use crate::emit;
+use crate::link_driver::{self, ObjectInput};
+use crate::symbols;
+use crate::MnError;
+use ace_av_core::mir::MirModule;
+use ace_core::source::age_component::compile_component_event_program;
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
+use std::path::Path;
+
+/// Numbers the scratch dirs of one process so two concurrent builds
+/// never share one.
+static SCRATCH_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Held while a pair is swapped into place: one publish at a time per
+/// process.
+static PUBLISH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// ABI tag of the loadable module transport.
+pub const ACMOD_ABI: &str = "ac.mod/1";
+
+/// One callable entry of the module (init / seed / one handler / one text
+/// leaf). `symbol` is the export the host resolves; `def_id` is the shared
+/// front door's def identity, so a receipt can be diffed against the AV
+/// lane's handler table without guessing.
+#[derive(Clone, Debug)]
+pub struct AcmodEntry {
+    pub ordinal: u32,
+    pub symbol: String,
+    pub def_id: String,
+    pub kind: AcmodEntryKind,
+    pub msg: Option<String>,
+    pub payload: Vec<String>,
+    /// Machine carriers of the entry's parameters, in order (the frozen
+    /// private ABI: `i32`/`i64` words). Arity is `params.len()`; a host
+    /// checks it BEFORE building the call frame.
+    pub params: Vec<String>,
+    /// Machine carriers of the entry's result (empty = returns nothing).
+    pub result: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcmodEntryKind {
+    Init,
+    Seed,
+    Handler,
+    Text,
+}
+
+impl AcmodEntryKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AcmodEntryKind::Init => "init",
+            AcmodEntryKind::Seed => "seed",
+            AcmodEntryKind::Handler => "handler",
+            AcmodEntryKind::Text => "text",
+        }
+    }
+}
+
+/// One model field's state cell: where the host reads the current value.
+#[derive(Clone, Debug)]
+pub struct AcmodCell {
+    pub name: String,
+    pub spelling: String,
+    /// Export symbol of the cell's storage (a data export).
+    pub symbol: String,
+    /// Width in bytes of the scalar carrier.
+    pub width: u32,
+}
+
+/// The product of one build.
+#[derive(Clone, Debug)]
+pub struct AcmodProduct {
+    pub module_path: std::path::PathBuf,
+    pub receipt_path: std::path::PathBuf,
+    pub receipt_json: String,
+    pub entries: Vec<AcmodEntry>,
+    pub cells: Vec<AcmodCell>,
+    pub owner_axis: String,
+    pub hir_profile: String,
+    pub mir_profile: String,
+    pub unit_count: usize,
+}
+
+fn front_door_error(ds: &[ace_core::atom_text::Diagnostic]) -> MnError {
+    let joined = ds
+        .iter()
+        .map(|d| format!("{} {}: {}", d.stage.as_str(), d.code, d.message))
+        .collect::<Vec<_>>()
+        .join("; ");
+    MnError::Unsupported("component-frontdoor", joined)
+}
+
+/// Build the loadable module for `source`.
+///
+/// `out_dir` receives `<stem>.acmod.dll` and `<stem>.acmod.json`; `stem` is
+/// derived from `module_path` so a page keeps one identity across rebuilds.
+pub fn build(
+    source: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+) -> Result<AcmodProduct, MnError> {
+    // The same source cap the exe lane enforces (`config::MAX_INPUT_BYTES`):
+    // the component front door reads the whole source before any bound.
+    if source.len() > crate::config::MAX_INPUT_BYTES {
+        return Err(MnError::Unsupported(
+            "input-size",
+            format!(
+                "source is {} bytes, above the frozen input cap",
+                source.len()
+            ),
+        ));
+    }
+    let program =
+        compile_component_event_program(source, module_path, alias, capabilities, None, true)
+            .map_err(|ds| front_door_error(&ds))?;
+
+    // One lowering, init as the root: the init function references every
+    // cell, so the whole event-program closure lands in one module — the
+    // same shape the AV session lowers (see `component_event_sessions`).
+    let init_names = [program.init_def_id.clone()];
+    let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
+        lower_checked_auto_language_with_init(
+            &program.checked,
+            &program.init_def_id,
+            0,
+            &init_names,
+        )
+    } else {
+        lower_checked_owned_with_init(&program.checked, &program.init_def_id, 0, &init_names)
+    }
+    .map_err(|e| MnError::Unsupported("component-lowering", format!("{e:?}")))?;
+    if !module
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY)
+    {
+        module
+            .capabilities
+            .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
+    }
+    ace_av_core::mir_verify::verify_mir(&module)
+        .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
+    // The text leaf (and every owned value) lowers to text-runtime calls
+    // (`ac_rt_own_from_lit`/`ac_rt_own_free`), so a module carrying the text
+    // capability links the landed `ac.runtime.text.v1` library — the same
+    // split the exe lane uses (driver `build_arm`): a caller-supplied
+    // support lib is linked as given (never silently dropped), otherwise the
+    // runtime is auto-located when the module needs it. The library's
+    // identity joins the receipt: the module's code is only meaningful
+    // against the runtime it was linked with.
+    let needs_text_runtime = module
+        .capabilities
+        .iter()
+        .any(|c| c == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);
+    let text_lib: Option<std::path::PathBuf> = match support_libs.first() {
+        Some(p) => Some(p.clone()),
+        None if needs_text_runtime => {
+            Some(ace_av::text_runtime::text_runtime_lib().map_err(MnError::Infra)?)
+        }
+        None => None,
+    };
+    let text_lib_id = match &text_lib {
+        Some(p) => Some(link_driver::file_identity(p)?),
+        None => None,
+    };
+    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
+
+    let entry_defs = entry_defs(&program);
+    let mut entries = Vec::with_capacity(entry_defs.len());
+    for (ordinal, (kind, def_id, msg, payload)) in entry_defs.into_iter().enumerate() {
+        // Every entry must exist as a real function in the lowered closure —
+        // otherwise the receipt would name an export the link cannot resolve.
+        let func = module
+            .funcs
+            .iter()
+            .find(|f| f.name == def_id)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-entry",
+                    format!(
+                        "entry `{def_id}` ({}) is absent from the lowered closure",
+                        kind.as_str()
+                    ),
+                )
+            })?;
+        // The machine carriers the host builds its call frame from — the
+        // frozen private ABI (`cranelift_sig_of_for`), not the MIR names: a
+        // Str crosses as (i64 ptr, i32 len), a record as one i64 address.
+        let machine = emit::cranelift_sig_of(&module, func.sig)?;
+        let symbol = symbols::function_symbol(&module.owner, &def_id);
+        entries.push(AcmodEntry {
+            ordinal: ordinal as u32,
+            symbol,
+            params: machine
+                .params
+                .iter()
+                .map(|p| carrier_name(p.value_type))
+                .collect(),
+            result: machine
+                .returns
+                .iter()
+                .map(|r| carrier_name(r.value_type))
+                .collect(),
+            def_id,
+            kind,
+            msg,
+            payload,
+        });
+    }
+
+    // A model field without a scalar carrier is a named build rejection
+    // that names the field, never a silent skip (`Str`/record fields stay
+    // outside the scalar lane — Design 63 §6).
+    let cells = cell_table(&program, &module)?;
+    // The scalar-global lane's own admission: every initializer is a
+    // zero-argument I32 function and no owned global moves.
+    emit::admit_program_startup(&module)?;
+
+    let units = ace_av::cache::split_units(&module)
+        .map_err(|e| MnError::Unsupported("component-units", e))?;
+    let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 1);
+    // Only the units an entry names are needed; the closure's remaining
+    // helpers ride along when a handler calls them, which the unit split
+    // already guarantees (a callee is its own unit and is linked too).
+    for unit in &units {
+        let emitted = emit::emit_program_unit_coff(unit)?;
+        objects.push(ObjectInput {
+            name: emitted.symbol.clone(),
+            bytes: emitted.bytes,
+        });
+    }
+    objects.push(ObjectInput {
+        name: "acmod-data".to_string(),
+        bytes: emit::emit_program_data_coff(&module)?,
+    });
+
+    let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
+    exports.extend(cells.iter().map(|c| c.symbol.clone()));
+
+    let stem = Path::new(module_path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "module".to_string());
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
+    // Two sources with one file stem in one directory name one product;
+    // the later build replaces the earlier one whole.
+    let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
+    let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
+    // A private scratch dir per call (pid + an in-process sequence number):
+    // concurrent builds into one output directory never share a staged
+    // object. Scratch left by a crashed process is not reclaimed here.
+    let workdir = out_dir.join(format!(
+        ".link-{}-{}",
+        std::process::id(),
+        SCRATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&workdir);
+    let scratch = |error| {
+        let _ = std::fs::remove_dir_all(&workdir);
+        Err(error)
+    };
+    // The module is linked into scratch first: the published pair exists
+    // only after it verified against its own receipt.
+    let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
+    if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
+        return scratch(error);
+    }
+    let staged_bytes = match std::fs::read(&staged_dll) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&workdir);
+            return Err(MnError::Infra(format!(
+                "read {}: {e}",
+                staged_dll.display()
+            )));
+        }
+    };
+    let receipt = receipt_json(&ReceiptInput {
+        program: &program,
+        module: &module,
+        entries: &entries,
+        cells: &cells,
+        dll_file_name: &format!("{stem}.acmod.dll"),
+        dll_sha256: &sha256_hex(&staged_bytes),
+        unit_count: units.len(),
+        text_lib_id: text_lib_id.as_deref(),
+        source_sha256: &sha256_hex(source.as_bytes()),
+    });
+    // The build is only done when the LOADER would accept the pair: the
+    // receipt is re-parsed and checked against the staged module exactly as
+    // `LoadedModule::load` will. A refused pair is never published.
+    let verified = crate::acmod_load::parse_receipt(&receipt)
+        .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
+    if let Err(error) = verified {
+        return scratch(error);
+    }
+    let staged_receipt = workdir.join(format!("{stem}.acmod.json"));
+    if let Err(e) = std::fs::write(&staged_receipt, &receipt) {
+        let _ = std::fs::remove_dir_all(&workdir);
+        return Err(MnError::Infra(format!(
+            "write {}: {e}",
+            staged_receipt.display()
+        )));
+    }
+    // Receipt first, then module: between the two renames the directory
+    // holds the NEW receipt beside the OLD module, which the loader refuses
+    // by fingerprint — never an old receipt beside a new module. Every
+    // failure branch restores the previous pair or names exactly what is
+    // left (`acmod_publish`).
+    let previous = workdir.join(format!("{stem}.acmod.json.previous"));
+    // One publish at a time per process: two builds of one stem into one
+    // directory would otherwise interleave their backup and rollback.
+    // Builds in other processes are not serialized.
+    let _publishing = PUBLISH_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let published = crate::acmod_publish::publish_pair(
+        &crate::acmod_publish::RealFs,
+        &staged_receipt,
+        &staged_dll,
+        &receipt_path,
+        &dll_path,
+        &previous,
+    );
+    drop(_publishing);
+    // link_dll reclaimed its staged objects; the scratch dir now holds
+    // only the leftovers. A failure that kept the previous receipt there
+    // needs it to stay.
+    let keep_scratch = matches!(&published, Err(failure) if !failure.keep.is_empty());
+    if !keep_scratch {
+        let _ = std::fs::remove_dir_all(&workdir);
+    }
+    published.map_err(|failure| MnError::Infra(failure.message))?;
+
+    Ok(AcmodProduct {
+        module_path: dll_path,
+        receipt_path,
+        receipt_json: receipt,
+        entries,
+        cells,
+        owner_axis: symbols::owner_axis(&module.owner),
+        hir_profile: format!("{:?}", program.hir_profile),
+        mir_profile: module.profile.clone(),
+        unit_count: units.len(),
+    })
+}
+
+type EntrySpec = (AcmodEntryKind, String, Option<String>, Vec<String>);
+
+fn entry_defs(program: &ace_core::source::age_component::ComponentEventProgram) -> Vec<EntrySpec> {
+    let mut defs: Vec<EntrySpec> = Vec::new();
+    defs.push((
+        AcmodEntryKind::Init,
+        program.init_def_id.clone(),
+        None,
+        Vec::new(),
+    ));
+    defs.push((
+        AcmodEntryKind::Seed,
+        program.seed_def_id.clone(),
+        None,
+        Vec::new(),
+    ));
+    for handler in &program.handlers {
+        defs.push((
+            AcmodEntryKind::Handler,
+            handler.def_id.clone(),
+            Some(handler.msg.clone()),
+            handler.payload.clone(),
+        ));
+    }
+    for def in &program.text_def_ids {
+        defs.push((AcmodEntryKind::Text, def.clone(), None, Vec::new()));
+    }
+    defs
+}
+
+fn cell_table(
+    program: &ace_core::source::age_component::ComponentEventProgram,
+    module: &MirModule,
+) -> Result<Vec<AcmodCell>, MnError> {
+    let mut cells = Vec::with_capacity(program.cell_names.len());
+    for (index, cell_name) in program.cell_names.iter().enumerate() {
+        let ordinal = module
+            .globals
+            .iter()
+            .position(|g| &g.name == cell_name)
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "component-cell",
+                    format!("event cell `{cell_name}` missing from the lowered globals"),
+                )
+            })?;
+        let global = &module.globals[ordinal];
+        let carrier = emit::scalar_global_carrier(module.types.get(global.ty as usize))
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.state.unsupported-carrier",
+                    format!(
+                        "model field `{}` (`{}`) has no scalar state carrier",
+                        program
+                            .fields
+                            .get(index)
+                            .map(|(name, _)| name.as_str())
+                            .unwrap_or(cell_name),
+                        program
+                            .fields
+                            .get(index)
+                            .map(|(_, spelling)| spelling.as_str())
+                            .unwrap_or("")
+                    ),
+                )
+            })?;
+        let (name, spelling) = program
+            .fields
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| (cell_name.clone(), String::new()));
+        cells.push(AcmodCell {
+            name,
+            spelling,
+            symbol: symbols::global_symbol(&module.owner, ordinal as u32),
+            width: carrier.bytes(),
+        });
+    }
+    Ok(cells)
+}
+
+fn carrier_name(ty: cranelift_codegen::ir::Type) -> String {
+    match ty {
+        cranelift_codegen::ir::types::I32 => "i32".to_string(),
+        cranelift_codegen::ir::types::I64 => "i64".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn json_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Everything the receipt states, gathered so the renderer has one input.
+struct ReceiptInput<'a> {
+    program: &'a ace_core::source::age_component::ComponentEventProgram,
+    module: &'a MirModule,
+    entries: &'a [AcmodEntry],
+    cells: &'a [AcmodCell],
+    dll_file_name: &'a str,
+    dll_sha256: &'a str,
+    unit_count: usize,
+    text_lib_id: Option<&'a str>,
+    source_sha256: &'a str,
+}
+
+fn receipt_json(input: &ReceiptInput) -> String {
+    let ReceiptInput {
+        program,
+        module,
+        entries,
+        cells,
+        dll_file_name,
+        dll_sha256,
+        unit_count,
+        text_lib_id,
+        source_sha256,
+    } = *input;
+    let mut out = String::new();
+    out.push_str("{\n");
+    out.push_str(&format!("  \"abi\": \"{}\",\n", ACMOD_ABI));
+    out.push_str(&format!(
+        "  \"backend\": \"mn:{}+{}\",\n",
+        ace_av_core::contract::AV_DATA_PROFILE,
+        module.profile
+    ));
+    out.push_str(&format!(
+        "  \"owner_axis\": \"{}\",\n",
+        symbols::owner_axis(&module.owner)
+    ));
+    out.push_str(&format!(
+        "  \"hir_profile\": \"{:?}\",\n",
+        program.hir_profile
+    ));
+    out.push_str(&format!(
+        "  \"mir_profile\": \"{}\",\n",
+        json_escape(&module.profile)
+    ));
+    out.push_str(&format!("  \"source_sha256\": \"{source_sha256}\",\n"));
+    out.push_str(&format!("  \"units\": {unit_count},\n"));
+    out.push_str(&format!(
+        "  \"capabilities\": [{}],\n",
+        module
+            .capabilities
+            .iter()
+            .map(|c| format!("\"{}\"", json_escape(c)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    out.push_str(&format!(
+        "  \"text_lib_blake3\": {},\n",
+        match text_lib_id {
+            Some(id) => format!("\"{}\"", json_escape(id)),
+            None => "null".to_string(),
+        }
+    ));
+    out.push_str(&format!(
+        "  \"module\": {{\"path\": \"{}\", \"sha256\": \"{}\", \"state_mode\": \"module\"}},\n",
+        json_escape(dll_file_name),
+        dll_sha256
+    ));
+    out.push_str("  \"cells\": [\n");
+    for (index, cell) in cells.iter().enumerate() {
+        out.push_str(&format!(
+            "    {{\"name\": \"{}\", \"type\": \"{}\", \"symbol\": \"{}\", \"width\": {}}}{}\n",
+            json_escape(&cell.name),
+            json_escape(&cell.spelling),
+            json_escape(&cell.symbol),
+            cell.width,
+            if index + 1 == cells.len() { "" } else { "," }
+        ));
+    }
+    out.push_str("  ],\n");
+    out.push_str("  \"entries\": [\n");
+    for (index, entry) in entries.iter().enumerate() {
+        out.push_str(&format!(
+            "    {{\"ordinal\": {}, \"kind\": \"{}\", \"def_id\": \"{}\", \"symbol\": \"{}\", \"msg\": {}, \"payload\": [{}], \"params\": [{}], \"result\": [{}]}}{}\n",
+            entry.ordinal,
+            entry.kind.as_str(),
+            json_escape(&entry.def_id),
+            json_escape(&entry.symbol),
+            match &entry.msg {
+                Some(msg) => format!("\"{}\"", json_escape(msg)),
+                None => "null".to_string(),
+            },
+            entry
+                .payload
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            entry
+                .params
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            entry
+                .result
+                .iter()
+                .map(|p| format!("\"{}\"", json_escape(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if index + 1 == entries.len() { "" } else { "," }
+        ));
+    }
+    out.push_str("  ]\n");
+    out.push_str("}\n");
+    out
+}
