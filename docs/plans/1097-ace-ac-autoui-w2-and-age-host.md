@@ -313,10 +313,18 @@ widgets-gallery `pages/**/*.at`）逐文件经 `acmod::build_root` 构建（cens
   355 executed / 23 红（与基线逐名相同）；页级 census **14/40 构建成功**（003 转绿）。
 - 宿主冒烟（`AUTO_UI_ENGINE=ac`，003 原页）：装载成功、**0 错误**，`field_names =
   [celsius, fahrenheit, theme_name, dark_mode]`（帧仍因非交互桌面为空，D-1165-06 同因）。
-- 剩余页级首错（27→26）：`use` 15（D-1097-03）／`source.age.slot` 5（多页 `pages{}` 单组件选择）／
-  `source.age.structure` 3／`source.age.style-call` 1／component-undefined 1／
-  `http.client/1 calls are outside the native surface` 1（032-handler-async-probe，native HTTP 属于另一
-  车道能力，按边界登记）。
+- 剩余页级首错（27→26）按"是否 `use`"归类（逐文件核对源码）：
+  - **包导入类（D-1097-03）共 24 页**：直接 `source.unsupported: use` 15 页（011/013/014/016/018/023/
+    024/025/027…）；`source.age.slot: expected node` 5 页（027/029/031-image/031-paint/041，全部声明
+    `use`）；`source.age.structure` 2 页（007-stats-board 2 条 `use`、026-database 2 条）；component-undefined
+    1 页（012-clock，缺 `storage` 绑定＝包成员）。
+  - **native HTTP 边界 1 页**：032-handler-async-probe（`http.client/1 calls are outside the native
+    surface`），属 http/client 车道的 native 能力，另行归属。
+  - **非组件页 fixture 2 个**：`remote-frame-e2e/fixtures` 与 `host` 源（`source.age.structure`），
+    不是 W1 页面。
+- 结论：**`use` 之后的所有剩余 W1 页面首错都归 D-1097-03 包导入接线**（24 页）；按 §5 的规则
+  （同一共用能力阻塞多页、现有计划无实施归属）应就该接线取号立专项计划，1097 在其交付后逐页复验。
+  003 转绿证明状态化车道对"标量+str+f64"页面已无语言侧阻碍。
 
 ## 1. 目标
 
