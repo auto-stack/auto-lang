@@ -19,6 +19,11 @@ use crate::{acmod, MnError};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// PLAN-1165 B-3: symbols no module of this lane may import. A failure
+/// exit that ends the host process (`ExitProcess`) or a runtime abort
+/// would kill an in-process host instead of returning a status.
+pub const FORBIDDEN_IMPORTS: &[&str] = &["ExitProcess", "mn_exit", "mn_coll_abort"];
+
 /// The only DLLs a loadable module may import (the frozen link set:
 /// `link_dll` links kernel32 + bcrypt and nothing else).
 pub const IMPORT_ALLOWLIST: [&str; 2] = ["KERNEL32.dll", "BCRYPT.dll"];
@@ -371,6 +376,23 @@ pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
                 .join(", ")
         )));
     }
+    // The in-process lane is the root lane: its failure exits must return a
+    // status. A module-mode product keeps its frozen process-exit contract
+    // until it adopts the same lane.
+    for name in summary
+        .imports
+        .iter()
+        .filter(|_| receipt.state_mode == STATE_MODE_ROOT)
+    {
+        if FORBIDDEN_IMPORTS.iter().any(|forbidden| forbidden == name) {
+            return Err(MnError::Unsupported(
+                "acmod.module.forbidden-import",
+                format!(
+                    "module imports `{name}`, which ends the in-process host; a failure must return a status"
+                ),
+            ));
+        }
+    }
     for dll in summary.import_dlls.iter().chain(&summary.delay_import_dlls) {
         if !IMPORT_ALLOWLIST
             .iter()
@@ -718,6 +740,46 @@ impl<'a> PeImage<'a> {
         }
     }
 
+    /// Imported symbol names (data directory 1). An ordinal import has no
+    /// name; it is reported as `#<ordinal>` so an audit still sees it.
+    pub fn import_symbols(&self) -> Result<Vec<String>, MnError> {
+        let (import_rva, _) = self.directory(1)?;
+        if import_rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut cursor = self.offset_of(import_rva)?;
+        loop {
+            if self.u32(cursor)? == 0 && self.u32(cursor + 12)? == 0 {
+                return Ok(out);
+            }
+            let thunk_rva = self.u32(cursor)?;
+            let names_rva = if thunk_rva != 0 {
+                thunk_rva
+            } else {
+                self.u32(cursor + 16)?
+            };
+            if names_rva != 0 {
+                let mut slot = self.offset_of(names_rva as usize)?;
+                loop {
+                    let lo = self.u32(slot)? as u64;
+                    let hi = self.u32(slot + 4)? as u64;
+                    let entry = (hi << 32) | lo;
+                    if entry == 0 {
+                        break;
+                    }
+                    if entry & (1 << 63) != 0 {
+                        out.push(format!("#{}", entry & 0xffff));
+                    } else {
+                        out.push(self.c_string((entry + 2) as usize)?);
+                    }
+                    slot += 8;
+                }
+            }
+            cursor += 20;
+        }
+    }
+
     /// Names of the DELAY-loaded DLLs (data directory 13). An import audit
     /// that ignored these would let a module name kernel32 and bcrypt while
     /// really loading anything.
@@ -755,6 +817,8 @@ pub struct PeSummary {
     pub exports: Vec<String>,
     pub import_dlls: Vec<String>,
     pub delay_import_dlls: Vec<String>,
+    /// Imported symbol names (only the names matter to the audit).
+    pub imports: Vec<String>,
 }
 
 pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
@@ -763,6 +827,7 @@ pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
         exports: image.exports()?,
         import_dlls: image.import_dlls()?,
         delay_import_dlls: image.delay_import_dlls()?,
+        imports: image.import_symbols()?,
     })
 }
 

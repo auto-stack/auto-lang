@@ -522,11 +522,17 @@ pub fn build_root(
             symbol,
             target: Some(target),
             params,
-            result: machine
-                .returns
-                .iter()
-                .map(|r| carrier_name(r.value_type))
-                .collect(),
+            // The host-visible entry is the transaction wrapper: it
+            // always answers with the status word (B-3).
+            result: if kind == AcmodEntryKind::Text {
+                machine
+                    .returns
+                    .iter()
+                    .map(|r| carrier_name(r.value_type))
+                    .collect()
+            } else {
+                vec!["i32".to_string()]
+            },
             def_id,
             kind,
             msg,

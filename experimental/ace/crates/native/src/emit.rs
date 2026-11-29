@@ -84,7 +84,27 @@ pub fn cranelift_sig_of_stateful(
     let mut sig = cranelift_sig_of_for(module, ty, conv)?;
     sig.params
         .insert(0, AbiParam::new(cranelift_codegen::ir::types::I64));
+    if stateful_carries_status(module, ty) {
+        // PLAN-1165 B-3: the status word leads the returns (`0` = success,
+        // negative = a named failure). The MIR signature is unchanged.
+        sig.returns
+            .insert(0, AbiParam::new(cranelift_codegen::ir::types::I32));
+    }
     Ok(sig)
+}
+
+/// PLAN-1165 B-3: does this frame carry the status word? Everything except
+/// a text leaf's `(ptr, len)` result, whose failure rides the negative
+/// length channel the thunk already folds into `i32::MIN + code` (three
+/// register returns do not fit the Windows x64 convention).
+pub fn stateful_carries_status(module: &MirModule, ty: u32) -> bool {
+    let Some(signature) = module.sig_of(ty) else {
+        return true;
+    };
+    !matches!(
+        module.types.get(signature.result as usize),
+        Some(MirType::Str | MirType::StrView)
+    )
 }
 
 /// PLAN-1040: the same private-ABI carrier mapping under a target-chosen
@@ -1076,7 +1096,7 @@ fn emit_unit_coff_impl(
     )
     .map_err(|e| MnError::Backend(e))?;
     om.define_function(fid, &mut ctx)
-        .map_err(|e| MnError::Backend(format!("define {symbol}: {e}")))?;
+        .map_err(|e| MnError::Backend(format!("define {symbol}: {e:?}")))?;
 
     let product = om.finish();
     let (bytes, reservation) = coff_buffer::emit(&product.object, resources)?;

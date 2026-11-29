@@ -172,6 +172,33 @@ fn main() {
     }
     println!("capacity : status={short_status}");
 
+    // A text leaf through its stateful thunk: `(state, out, cap) -> i32`.
+    if let Some(text) = product.entries.iter().find(|e| e.kind.as_str() == "text") {
+        let thunk = text.thunk.as_deref().expect("text thunk symbol");
+        let symbol = module.symbol(thunk).expect("text thunk");
+        let mut buf = vec![0u8; 64];
+        // Safety: `(i64, i64, i32) -> i32`.
+        let written = unsafe {
+            let f: extern "C" fn(i64, i64, i32) -> i32 = std::mem::transmute(symbol.address());
+            f(
+                roots[0].as_mut_ptr() as i64,
+                buf.as_mut_ptr() as i64,
+                buf.len() as i32,
+            )
+        };
+        if written < 0 {
+            fail(&format!("text thunk refused: {written}"));
+        }
+        let got = &buf[..written as usize];
+        if got != b"Counter" {
+            fail(&format!(
+                "text thunk read {:?}, want \"Counter\"",
+                String::from_utf8_lossy(got)
+            ));
+        }
+        println!("text     : thunk read \"Counter\"");
+    }
+
     // Release is idempotent and zeroes the cells.
     for slot in roots.iter_mut() {
         release(slot);

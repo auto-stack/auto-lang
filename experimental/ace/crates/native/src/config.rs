@@ -78,6 +78,11 @@ pub const ELF_UNIT_SCHEMA: &str = "ac1040/a09-elf/v1";
 
 /// Exit code of the frozen experiment trap path (landed contract).
 pub const TRAP_EXIT_CODE: i32 = 70;
+/// PLAN-1165 B-3: a guard failure inside a stateful function returns
+/// `STATUS_TRAP_BASE - reason` instead of ending the process.
+pub const STATUS_TRAP_BASE: i32 = -1000;
+/// A language-level failure (`LangFail`) inside a stateful function.
+pub const STATUS_LANG_FAIL: i32 = -1001;
 /// Startup wrapper symbol (landed experiment contract).
 pub const START_SYMBOL: &str = "ac_start";
 

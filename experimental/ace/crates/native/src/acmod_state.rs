@@ -560,11 +560,18 @@ pub fn emit_entry_wrapper_coff(
                 fb.switch_to_block(ready);
             }
             let body = om.declare_func_in_func(target_id, fb.func);
-            // PLAN-1165 B-2: the body's own i32 result is not a status word
-            // yet (the component lane uses it as a legacy code); the
-            // status-returning internal ABI and its failure exits arrive with
-            // B-3. The wrapper commits after a completed body.
-            let _ = fb.ins().call(body, &args);
+            // The body's leading return is its status word: a negative
+            // status rolls the call back and is the entry's answer. A body
+            // whose MIR result is a text pair carries no status word.
+            let call = fb.ins().call(body, &args);
+            if crate::emit::stateful_carries_status(module, ty) {
+                let body_status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, body_status, 0);
+                let after = fb.create_block();
+                fb.ins()
+                    .brif(bad, post_fail, &[body_status.into()], after, &[]);
+                fb.switch_to_block(after);
+            }
             let commit = om.declare_func_in_func(commit_id, fb.func);
             let call = fb.ins().call(commit, &[]);
             let status = fb.inst_results(call)[0];

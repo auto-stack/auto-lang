@@ -168,6 +168,9 @@ fn emit_text_thunk_lane(
             Some(state) => fb.ins().call(callee, &[state]),
             None => fb.ins().call(callee, &[]),
         };
+        // The leaf frame is `(ptr, len)` in every lane (PLAN-1165 B-3: a
+        // text leaf carries no separate status word — its failure rides the
+        // negative length channel and folds into `i32::MIN + code` below).
         let text = fb.inst_results(call);
         let ptr = text[0];
         let len = text[1];
@@ -221,7 +224,9 @@ fn emit_text_thunk_lane(
         fb.ins().return_(&[len]);
 
         fb.switch_to_block(faulted);
-        // `i32::MIN + code`: outside the range any length can spell.
+        // `i32::MIN + code`: outside the range any length can spell. The
+        // guest's own status word folds into the code when it is the
+        // failure (the length channel then carries nothing).
         let reported = fb.ins().iadd_imm(len, i32::MIN as i64);
         fb.ins().return_(&[reported]);
         fb.seal_all_blocks();

@@ -375,6 +375,8 @@ pub fn emit_function(
         lit_ids: BTreeMap::new(),
         outlen_slot: None,
         trap_block: None,
+        status_fail: None,
+        status_channel: false,
         typed_trap_block: None,
         console_write: None,
         console_scratch: None,
@@ -414,6 +416,7 @@ pub fn emit_function(
     // slot; every MIR parameter starts one machine parameter later.
     if fx.mode == LowerMode::Stateful {
         fx.state = Some(params[0]);
+        fx.status_channel = crate::emit::stateful_carries_status(&fx.unit, f.sig);
     }
     {
         // Entry zeroing FIRST (freeze §2): every own-storage owned-capable
@@ -553,6 +556,42 @@ pub fn emit_function(
     // Trap block (only when some guard referenced it): the all-exit sweep
     // already ran at each trap BRANCH site (freeze §2); the block itself
     // is ExitProcess(70) followed by an unreachable trap.
+    // PLAN-1165 B-3: the stateful failure exit — return `(status, zero…)`.
+    if let Some(block) = fx.status_fail.take() {
+        fx.fb.switch_to_block(block);
+        fx.fb.seal_block(block);
+        let status = fx.fb.block_params(block)[0];
+        // A status-carrying frame leads with the word; a text leaf's
+        // `(ptr, len)` frame reports the same word as a negative length.
+        let mut rets = if fx.status_channel {
+            vec![status]
+        } else {
+            Vec::new()
+        };
+        let skip = usize::from(fx.status_channel);
+        let widths: Vec<_> = fx
+            .fb
+            .func
+            .signature
+            .returns
+            .iter()
+            .skip(skip)
+            .map(|r| r.value_type)
+            .collect();
+        for ty in widths {
+            if !fx.status_channel && ty == types::I32 {
+                rets.push(status);
+                continue;
+            }
+            let zero = match ty {
+                types::F32 => fx.fb.ins().f32const(0.0),
+                types::F64 => fx.fb.ins().f64const(0.0),
+                other => fx.fb.ins().iconst(other, 0),
+            };
+            rets.push(zero);
+        }
+        fx.fb.ins().return_(&rets);
+    }
     if let Some(trap) = fx.trap_block.take() {
         fx.fb.switch_to_block(trap);
         fx.fb.seal_block(trap);
@@ -721,6 +760,12 @@ struct FnLowerer<'a, 'b> {
     /// One shared 4-byte ABI-C out-length slot per function.
     outlen_slot: Option<StackSlot>,
     trap_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: the status-failure exit of a stateful function
+    /// (one i32 param = the named status word).
+    status_fail: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: does this frame lead its returns with the status
+    /// word? Every stateful frame except a text leaf's `(ptr, len)`.
+    status_channel: bool,
     /// Typed trap block (one i32 param = bounded reason; typed mode only).
     typed_trap_block: Option<(cranelift_codegen::ir::Block, FuncRef)>,
     /// PLAN-947: console shim call ref (console mode only).
@@ -953,6 +998,70 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     ) -> cranelift_codegen::ir::Value {
         let c = self.fb.ins().icmp(cc, a, b);
         self.fb.ins().uextend(types::I32, c)
+    }
+
+    /// PLAN-1165 B-3: the stateful failure exit. Every guard inside a
+    /// stateful function jumps here with a negative status word; the block
+    /// returns `(status, zero…)` — never `ExitProcess`.
+    fn ensure_status_fail_block(&mut self) -> cranelift_codegen::ir::Block {
+        if let Some(b) = self.status_fail {
+            return b;
+        }
+        let block = self.fb.create_block();
+        self.fb.append_block_param(block, types::I32);
+        self.status_fail = Some(block);
+        block
+    }
+
+    /// The machine returns of a call, minus the status word the callee
+    /// carries (a text leaf keeps its `(ptr, len)` shape).
+    fn call_results(&self, call: cranelift_codegen::ir::Inst, status: bool) -> &[Value] {
+        let results = self.fb.func.dfg.inst_results(call);
+        if status {
+            &results[1..]
+        } else {
+            results
+        }
+    }
+
+    /// Emit one call and, on the stateful lane, propagate a negative
+    /// status: sweep the owned slots and leave through the failure block.
+    fn emit_checked_call(
+        &mut self,
+        callee: FuncRef,
+        argv: &[Value],
+        status: bool,
+    ) -> Result<cranelift_codegen::ir::Inst, String> {
+        let call = self.fb.ins().call(callee, argv);
+        if status {
+            let status = self.fb.func.dfg.inst_results(call)[0];
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status, zero);
+            let fail = self.ensure_status_fail_block();
+            let pre = self.fb.create_block();
+            let cont = self.fb.create_block();
+            self.fb.ins().brif(bad, pre, &[], cont, &[]);
+            self.fb.seal_block(cont);
+            self.fb.seal_block(pre);
+            self.fb.switch_to_block(pre);
+            self.emit_exit_sweep(None)?;
+            self.fb.ins().jump(fail, &[status.into()]);
+            self.fb.switch_to_block(cont);
+        }
+        Ok(call)
+    }
+
+    /// The lane's return: status `0` leads a status-carrying frame.
+    fn ret(&mut self, values: &[Value]) {
+        if self.status_channel {
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let mut all = Vec::with_capacity(values.len() + 1);
+            all.push(zero);
+            all.extend_from_slice(values);
+            self.fb.ins().return_(&all);
+        } else {
+            self.fb.ins().return_(values);
+        }
     }
 
     fn ensure_trap_block(&mut self) -> cranelift_codegen::ir::Block {
@@ -2157,6 +2266,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// code into the typed trap helper (PLAN-891: a named trap frame, never
     /// an exit-70 guess).
     fn branch_to_trap_on(&mut self, cond: cranelift_codegen::ir::Value, reason: u32) {
+        if self.mode == LowerMode::Stateful {
+            let fail = self.ensure_status_fail_block();
+            let pre = self.fb.create_block();
+            let cont = self.fb.create_block();
+            self.fb.ins().brif(cond, pre, &[], cont, &[]);
+            self.fb.seal_block(cont);
+            self.fb.seal_block(pre);
+            self.fb.switch_to_block(pre);
+            if self.sweep_live {
+                let _ = self.emit_exit_sweep(None);
+            }
+            let code = self.fb.ins().iconst(
+                types::I32,
+                i64::from(crate::config::STATUS_TRAP_BASE) - i64::from(reason),
+            );
+            self.fb.ins().jump(fail, &[code.into()]);
+            self.fb.switch_to_block(cont);
+            return;
+        }
         if self.mode.trap_carries_reason() {
             let (trap, _) = self.ensure_typed_trap_block();
             let cont = self.fb.create_block();
@@ -2438,6 +2566,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let out_addr = self.fb.ins().stack_addr(types::I64, slot, 0);
         let mut argv = args.to_vec();
         argv.push(out_addr);
+        // `ac_rt_*` shims keep their own ABI (no status word).
         let call = self.fb.ins().call(r, &argv);
         let ptr = self.fb.inst_results(call)[0];
         let len = self
@@ -2828,25 +2957,29 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 }
                 // Result marshalling (the record case appends the hidden
                 // out-aggregate address).
+                // PLAN-1165 B-3: does the callee lead its returns with the
+                // status word? (A text leaf keeps `(ptr, len)`.)
+                let channel = self.mode == LowerMode::Stateful
+                    && crate::emit::stateful_carries_status(&self.unit, imp.sig);
                 let result = self.mir_type(sig.result)?.clone();
                 match result {
                     MirType::I32 | MirType::Bool | MirType::Char => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_scalar(*dst, v)?;
                     }
                     // PLAN-891: a wide result lands on its carrier slot.
                     MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
                         if self.mode == LowerMode::Typed =>
                     {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_wide(*dst, v)?;
                     }
                     MirType::Str | MirType::StrView => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let p = self.fb.inst_results(call)[0];
-                        let l = self.fb.inst_results(call)[1];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let p = self.call_results(call, channel)[0];
+                        let l = self.call_results(call, channel)[1];
                         if matches!(result, MirType::Str) {
                             self.replace_owned_text(*dst, p, l)?;
                         } else {
@@ -2856,7 +2989,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     MirType::Record(_) | MirType::RecordView(_) => {
                         let out = self.agg_addr(*dst)?;
                         argv.push(out);
-                        self.fb.ins().call(r, &argv);
+                        let _ = self.emit_checked_call(r, &argv, channel)?;
                     }
                     _ => {
                         return self.reject(
@@ -4519,22 +4652,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match self.mir_type(ty)?.clone() {
                     MirType::I32 | MirType::Bool | MirType::Char => {
                         let v = self.fb.use_var(self.v_scalar(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     // PLAN-891: a wide result returns on its carrier —
                     // the machine's own register width, bit-exact.
                     MirType::I64 | MirType::U64 | MirType::F64 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::F32 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::Str | MirType::StrView => {
                         let p = self.use_ptr(*value)?;
                         let l = self.use_len(*value)?;
-                        self.fb.ins().return_(&[p, l]);
+                        self.ret(&[p, l]);
                     }
                     MirType::Record(_) => {
                         let out = self
@@ -4543,7 +4676,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let size = self.record_size_of(ty)?;
                         let src = self.agg_addr(*value)?;
                         self.copy_agg_bytes(out, src, size, ty);
-                        self.fb.ins().return_(&[]);
+                        self.ret(&[]);
                     }
                     other => {
                         return Err(format!(
@@ -4557,6 +4690,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             Terminator::LangFail { .. } => {
                 self.emit_exit_sweep(None)?;
+                if self.mode == LowerMode::Stateful {
+                    let fail = self.ensure_status_fail_block();
+                    let code = self
+                        .fb
+                        .ins()
+                        .iconst(types::I32, i64::from(crate::config::STATUS_LANG_FAIL));
+                    self.fb.ins().jump(fail, &[code.into()]);
+                    return Ok(());
+                }
                 let trap = self.ensure_trap_block();
                 self.fb.ins().jump(trap, &[]);
             }
