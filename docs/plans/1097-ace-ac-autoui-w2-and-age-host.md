@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 16
+plan_revision: 17
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -299,6 +299,25 @@ widgets-gallery `pages/**/*.at`）逐文件经 `acmod::build_root` 构建（cens
 **D-1097-01 状态更新**：`str`/record 状态载体已交付；该债务的"载体"部分关闭，剩余为各页下一层首错
 （`use` 见 D-1097-03；slot/structure/lowering 见 T-03 逐页回填）。已在 KNOWN-DEBT 更新。
 
+
+### 2026-11-30 r17 · T-03 回填第一批：状态化车道的数值载体
+
+重基线后逐页定位首批可独立复现的 AC 语言缺口（T-03 职责内）：
+
+- **003-converter** 首错 `mn.backend.lowering: slot 0 type 0 is outside the mn data/owned surface`：
+  其 model 有 `double` 字段——状态化车道未把 `Stateful` 计入 `wide_carriers()`/`numeric_lane()`。
+- 修复（1097 worktree 提交 `c146383ab`）：`LowerMode::Stateful` 纳入 `wide_carriers()` 与
+  `numeric_lane()`，并把调用参数/结果的 wide 分支从 `mode == Typed` 改为 `mode.wide_carriers()`。
+  新增门禁用例 `acmod_state_lane::a_double_cell_crosses_as_f64`（`double` cell 读写与 `+= 1.5` 数值运算）。
+- 证据：`acmod_state_lane` **6/6 passed**；`cargo t ace-runtime` PASS（84）；`cargo t ace-native`
+  355 executed / 23 红（与基线逐名相同）；页级 census **14/40 构建成功**（003 转绿）。
+- 宿主冒烟（`AUTO_UI_ENGINE=ac`，003 原页）：装载成功、**0 错误**，`field_names =
+  [celsius, fahrenheit, theme_name, dark_mode]`（帧仍因非交互桌面为空，D-1165-06 同因）。
+- 剩余页级首错（27→26）：`use` 15（D-1097-03）／`source.age.slot` 5（多页 `pages{}` 单组件选择）／
+  `source.age.structure` 3／`source.age.style-call` 1／component-undefined 1／
+  `http.client/1 calls are outside the native surface` 1（032-handler-async-probe，native HTTP 属于另一
+  车道能力，按边界登记）。
+
 ## 1. 目标
 
 以真实 Windows AC 机器码运行同源 AutoUI/Widgets，通过已有 Iced 宿主验窗口、输入、资源和生命周期，交 IF-1068-AC-DESKTOP 与 UI-W2-AC。
@@ -518,3 +537,5 @@ T-02 的合同是"跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/O
 `IF-1068-AC-DESKTOP` 据此签发，边界具名（`Str` 载荷、`Str`/record 状态 cell、标量载荷的窗口产者）。
 
 2026-11-30 stage: work | plan_id: PLAN-1097 | plan_revision: r16 | outcome: 依赖收据（PLAN-1165 状态能力落主）＋T-03 重基线（161 组件页 81 成功，str 载体首错归零） | next: work（T-03 逐页回填：slot 17／structure 7／lowering 2；`use` 50 归 D-1097-03）
+
+2026-11-30 stage: work | plan_id: PLAN-1097 | plan_revision: r17 | outcome: T-03 回填①——状态化车道数值载体（003 转绿，页级 14/40；新增 f64 门禁用例） | next: work（slot 5／structure 3／style-call 1；`use` 归 D-1097-03）
