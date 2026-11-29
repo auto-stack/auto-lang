@@ -203,17 +203,9 @@ pub(crate) fn admit_layouts(
                 let ty = m.funcs[0].slots[*src as usize].ty;
                 if !matches!(
                     m.types[ty as usize],
-                    MirType::I8
-                        | MirType::U8
-                        | MirType::I32
-                        | MirType::U32
-                        | MirType::I64
-                        | MirType::U64
+                    MirType::I8 | MirType::U8 | MirType::I32 | MirType::U32 | MirType::I64 | MirType::U64
                 ) {
-                    return Err(unsupported(
-                        "text-display",
-                        "native text display requires an integer input",
-                    ));
+                    return Err(unsupported("text-display", "native text display requires an integer input"));
                 }
                 continue;
             }
@@ -1142,21 +1134,12 @@ impl Lower<'_, '_> {
                     }
                     MirType::I64 => (self.bits(*src), true),
                     MirType::U64 => (self.bits(*src), false),
-                    _ => {
-                        return Err(unsupported(
-                            "text-display",
-                            "native text display requires an integer input",
-                        ))
-                    }
+                    _ => return Err(unsupported("text-display", "native text display requires an integer input")),
                 };
                 let signed = self.fb.ins().iconst(types::I32, i64::from(signed));
                 self.checked(
                     "mn_coll_str_display",
-                    &[
-                        (target, types::I64),
-                        (word, types::I64),
-                        (signed, types::I32),
-                    ],
+                    &[(target, types::I64), (word, types::I64), (signed, types::I32)],
                 )?;
             }
             CharToCodepoint { dst, ch } => {
@@ -2362,30 +2345,15 @@ mod checked_unit_tests {
         let c2 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::I32(1));
         unit.funcs[0].slots = vec![
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_i32,
-                name: None,
-            },
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_i32,
-                name: None,
-            },
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_i32,
-                name: None,
-            },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
         ];
         unit.funcs[0].blocks[0].instrs = vec![
             MirInstr::Const { dst: 0, value: c1 },
             MirInstr::Const { dst: 1, value: c2 },
             MirInstr::Bin {
-                op: BinOp::Num {
-                    op: NumOp::Shl,
-                    ty: NumTy::I32,
-                },
+                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::I32 },
                 dst: 2,
                 lhs: 0,
                 rhs: 1,
@@ -2395,53 +2363,28 @@ mod checked_unit_tests {
         let coff = emit_unit_coff(&unit).expect("i32 Shl emits COFF");
         assert!(!coff.bytes.is_empty());
         unit.funcs[0].blocks[0].instrs[2] = MirInstr::Bin {
-            op: BinOp::Num {
-                op: NumOp::Shr,
-                ty: NumTy::I32,
-            },
+            op: BinOp::Num { op: NumOp::Shr, ty: NumTy::I32 },
             dst: 2,
             lhs: 0,
             rhs: 1,
         };
-        assert!(!emit_unit_coff(&unit)
-            .expect("i32 Shr emits COFF")
-            .bytes
-            .is_empty());
+        assert!(!emit_unit_coff(&unit).expect("i32 Shr emits COFF").bytes.is_empty());
         let t_u32 = unit.intern_type(MirType::U32);
         let u1 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::U32(21));
         let u2 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::U32(1));
         unit.funcs[0].slots = vec![
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_u32,
-                name: None,
-            },
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_u32,
-                name: None,
-            },
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_u32,
-                name: None,
-            },
-            ace_av_core::mir::MirSlot {
-                kind: ace_av_core::mir::SlotKind::Temp,
-                ty: t_i32,
-                name: None,
-            },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
+            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
         ];
         unit.funcs[0].blocks[0].instrs = vec![
             MirInstr::Const { dst: 0, value: u1 },
             MirInstr::Const { dst: 1, value: u2 },
             MirInstr::Bin {
-                op: BinOp::Num {
-                    op: NumOp::Shl,
-                    ty: NumTy::U32,
-                },
+                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::U32 },
                 dst: 2,
                 lhs: 0,
                 rhs: 1,

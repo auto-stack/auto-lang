@@ -5,14 +5,18 @@
 //! cannot call that shape through a stable C frame, and the pointer is only
 //! valid until the guest frees it. So the build gives every text leaf a
 //! second export: a small cranelift function, linked INTO the module, that
-//! calls the leaf and copies its bytes into a buffer the host provides.
+//! calls the leaf, copies its bytes into a buffer the host provides and then
+//! frees the guest's `Str` (the leaf allocated it; this is its only owner).
 //!
 //! Thunk frame (Windows x64 C ABI): `(out: i64, cap: i32) -> i32`.
 //!
-//! * returns the text's byte length when it fits (`len <= cap`);
-//! * returns `-len` when it does not, copying nothing the host can rely on —
-//!   the host retries with a larger buffer;
-//! * returns `0` for an empty text.
+//! * the text's byte length when it fits (`len <= cap`), `0` for an empty
+//!   text;
+//! * `-len` when it does not — the host retries with a larger buffer;
+//! * `i32::MIN + code` when the guest could not produce the text (the text
+//!   runtime reports a failure as a null pointer with a negative code in
+//!   place of the length). That value can never be a length or its negation,
+//!   and nothing is copied from the null pointer.
 //!
 //! Nothing here is component semantics: the leaf is the shared lowering's
 //! own function; the thunk only moves its result across the module edge.
@@ -21,14 +25,15 @@ use crate::{emit, MnError};
 use ace_av_core::mir::MirModule;
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::types::{I32, I64, I8};
-use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature, Value};
+use cranelift_codegen::ir::{AbiParam, InstBuilder, Signature};
 use cranelift_codegen::isa::CallConv;
 use cranelift_module::{default_libcall_names, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 /// Parameter carriers of a text thunk: `(out: i64, cap: i32)`.
 pub const THUNK_PARAMS: [&str; 2] = ["i64", "i32"];
-/// Result carrier of a text thunk: the byte length, or its negation.
+/// Result carrier of a text thunk: the byte length, its negation, or an
+/// error offset from `i32::MIN`.
 pub const THUNK_RESULT: [&str; 1] = ["i32"];
 
 /// The thunk's export symbol for the text entry with `ordinal`.
@@ -62,7 +67,9 @@ pub fn emit_text_thunk_coff(
     if !leaf_sig.params.is_empty() || returns != [I64, I32] {
         return Err(MnError::Unsupported(
             "component-text-thunk",
-            format!("text leaf `{leaf}` does not have the `() -> Str` frame a thunk can call"),
+            format!(
+                "text leaf `{leaf}` does not have the `() -> Str` frame a thunk can call"
+            ),
         ));
     }
     let isa = emit::make_isa()?;
@@ -72,6 +79,16 @@ pub fn emit_text_thunk_coff(
     let leaf_id = om
         .declare_function(leaf_symbol, Linkage::Import, &leaf_sig)
         .map_err(|error| MnError::Backend(format!("declare {leaf_symbol}: {error}")))?;
+    // The text runtime's free entry, the one the leaf's own units already
+    // link against (`lower.rs`: `ac_rt_own_free(ptr)`).
+    let free_sig = Signature {
+        call_conv: CallConv::WindowsFastcall,
+        params: vec![AbiParam::new(I64)],
+        returns: Vec::new(),
+    };
+    let free_id = om
+        .declare_function("ac_rt_own_free", Linkage::Import, &free_sig)
+        .map_err(|error| MnError::Backend(format!("declare ac_rt_own_free: {error}")))?;
     let sig = Signature {
         call_conv: CallConv::WindowsFastcall,
         params: vec![AbiParam::new(I64), AbiParam::new(I32)],
@@ -87,12 +104,19 @@ pub fn emit_text_thunk_coff(
         let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
         let entry = fb.create_block();
         fb.append_block_params_for_function_params(entry);
+        let live = fb.create_block();
+        let faulted = fb.create_block();
         let again = fb.create_block();
         fb.append_block_param(again, I32);
         let copy = fb.create_block();
         let copied = fb.create_block();
+        let too_small_free = fb.create_block();
+        let too_small_done = fb.create_block();
         let too_small = fb.create_block();
+        let fits_free = fb.create_block();
+        let fits_done = fb.create_block();
         let fits = fb.create_block();
+
         fb.switch_to_block(entry);
         let out = fb.block_params(entry)[0];
         let cap = fb.block_params(entry)[1];
@@ -101,6 +125,12 @@ pub fn emit_text_thunk_coff(
         let text = fb.inst_results(call);
         let ptr = text[0];
         let len = text[1];
+        // A negative length is the runtime's error code with a null
+        // pointer: report it, copy nothing, free nothing.
+        let failed = fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
+        fb.ins().brif(failed, faulted, &[], live, &[]);
+
+        fb.switch_to_block(live);
         let count = fb.ins().umin(len, cap);
         let zero = fb.ins().iconst(I32, 0);
         fb.ins().jump(again, &[zero.into()]);
@@ -117,14 +147,38 @@ pub fn emit_text_thunk_coff(
         fb.ins().store(flags, byte, to, 0);
         let next = fb.ins().iadd_imm(index, 1);
         fb.ins().jump(again, &[next.into()]);
+
+        // Release the guest's `Str` (unless the pointer is null), then hand
+        // the result back. The two exits differ only in the value returned.
         fb.switch_to_block(copied);
         let overflow = fb.ins().icmp(IntCC::SignedGreaterThan, len, cap);
-        fb.ins().brif(overflow, too_small, &[], fits, &[]);
+        fb.ins()
+            .brif(overflow, too_small_free, &[], fits_free, &[]);
+        let free = om.declare_func_in_func(free_id, fb.func);
+        for (free_block, done_block, target) in [
+            (too_small_free, too_small_done, too_small),
+            (fits_free, fits_done, fits),
+        ] {
+            fb.switch_to_block(free_block);
+            let is_null = fb.ins().icmp_imm(IntCC::Equal, ptr, 0);
+            let do_free = fb.create_block();
+            fb.ins().brif(is_null, done_block, &[], do_free, &[]);
+            fb.switch_to_block(do_free);
+            fb.ins().call(free, &[ptr]);
+            fb.ins().jump(done_block, &[]);
+            fb.switch_to_block(done_block);
+            fb.ins().jump(target, &[]);
+        }
         fb.switch_to_block(too_small);
         let needed = fb.ins().ineg(len);
         fb.ins().return_(&[needed]);
         fb.switch_to_block(fits);
         fb.ins().return_(&[len]);
+
+        fb.switch_to_block(faulted);
+        // `i32::MIN + code`: outside the range any length can spell.
+        let reported = fb.ins().iadd_imm(len, i32::MIN as i64);
+        fb.ins().return_(&[reported]);
         fb.seal_all_blocks();
         fb.finalize();
     }
