@@ -6116,10 +6116,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1097-01 — `str` 类型的 model 字段没有原生状态载体，r13 复跑 73/107 个输入首错为此（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
 
-- **现象**：`ac-native build-module` 对 W1 全量 107 页（39 个 `examples/ui` 源 + 68 个 Widgets 页）逐页探测，只有 2 页构建出模块（`ui/ace-node-counter`、`widgets/kitchen-sink`）；**72 页**的首个失败点是 `acmod.state.unsupported-carrier: model field `<名>` (`str`) has no scalar state carrier`（如 `widgets/accordion` 的 `activeTab`、`001-helloworld` 的 `theme_name`、`005-login` 的 `email`）。原始结果：`D:/autostack/plan-artifacts/plan-1097/t01-probe/results.tsv`（PLAN-1097 合入时折叠进计划后删除）。
+- **现象**：`ac-native build-module` 对 W1 全量 107 页（39 个 `examples/ui` 源 + 68 个 Widgets 页）逐页探测。r9 时只有 2 页构建出模块、**72 页**首个失败点是 `acmod.state.unsupported-carrier: model field `<名>` (`str`) has no scalar state carrier`（如 `widgets/accordion` 的 `activeTab`、`001-helloworld` 的 `theme_name`、`005-login` 的 `email`）；r13 静态准入后 8 页构建出模块，该类计数为 **73**（`widgets/index` 的 `searchQuery` 从 `component-shape` 一类移入）。原始结果：`plan-artifacts/plan-1097/t01-probe{,-2}/results.tsv`（合入计划后折叠删除）。
 - **归因**：可加载模块把字段 cell 放在 `Program` 车道的标量全局里（`emit::scalar_global_carrier` 只收 int 家族/bool/char/f32/f64），`Str`/record 类型的 model 字段没有载体。[Design 63](../design/63-ac-autoui-native-host-seam.md) §6 明确划为"不承诺、扩 owned 全局车道另行立项"；`admit_program_startup` 也拒 `GlobalTake`。AV 车道不受影响（状态由 `global_cells()` 的值持有）。
 - **影响**：1097 r13 静态准入后的复跑中有 8 个输入构建成功，73/107 个输入仍以状态载体为首错。T-03 按 Case/check 对回 985 正式 W1 分母。
-- **owner**：AC 原生状态车道专项，实施计划待设计评审后编号。[Design 63 §8](../design/63-ac-autoui-native-host-seam.md#8-原生模块实例状态) 一并设计 owned 状态与 B1。
+- **owner**：AC 原生状态车道专项，实施计划待设计评审后编号。[Design 63 §8](../design/63-ac-autoui-native-host-seam.md#8-原生模块实例状态) 为问题与方向，契约/取舍/原型在 [Design 65](../design/65-ac-native-instance-state.md)（r2 待复评）。字段形状普查（`plan-artifacts/plan-1097/survey_field_types.{py,out}`）：`str` 478 个；独立 record 字段只有 023-realworld 的 `User`/`Article` 与 041-auto-edit 的 `list`。
 - **关闭条件**：原页所需的 `str` 和 record 形状可在原生模块中按实例读写、读回、覆盖和释放，失败路径可回收且宿主可继续运行。r13 中 73 个输入逐项复验，记录通过或推进到下一首错，并将已交合同写进 `docs/specs/auto-ac/component-loadable-module.md`。
 
 ## D-1097-02 — `native/src/workload.rs:128` 的 deny 级 clippy `eq_op` 挡住 `ace-native` 整包 lint（OPEN，2026-11-29 PLAN-1097 复审发现，基面既有）
