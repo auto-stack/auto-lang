@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 1
-current_step: 0
+plan_revision: 2
+current_step: 1
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -158,7 +158,7 @@ flowchart TD
 
 在开工前用本会话的 TODO 工具登记下列任务 ID 与标题。
 
-- [ ] T-01 状态根与入口原型（B-1）
+- [x] T-01 状态根与入口原型（B-1）
   - 依赖：Design 65 §3；`native` 状态化车道与探针宿主都是**新**路径。
   - 做：`LowerMode::Stateful`、`admit_stateful_module`、机器 ABI 前导 state、`global_address` 改 `state+offset`、`acmod.state.{size,init,seed,release}` 与 `acmod.field.<n>` 导出、回执 `state` 块；新建独立进程双根探针宿主（`ace-native` 的 example／bin）。
   - 验证：探针跑 002 式计数器两块根＝V-1165-ROOT；`cargo t ace-native`。
@@ -197,9 +197,43 @@ flowchart TD
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
 
+2026-11-29 stage: work | plan_id: PLAN-1165 | plan_revision: r2 | outcome: T-01（B-1）pass（V-1165-ROOT，commit `ae6a9aada`） | next: work（T-02） | 固定组 23 红全为既有基线债（D-1129-06/D-1142-05），master 零 WIP 正交复跑同错。
+
 ## 10. 待澄清事项
 
 - Q-65-01～06 原样承接 Design 65 §10，分别由 T-01／T-02／T-03／T-04／T-06 按原型实测关闭；关闭时
   更新 Design 65 与 Spec。
 - 单线程串行派发（当前-epoch 全局指针的前提）要写进 SD-1165-01；若将来宿主改为多线程派发，需要
   重新设计 epoch 绑定。
+
+## 11. 验证记录（逐步登记）
+
+### T-01 / V-1165-ROOT（2026-11-29）
+
+产物：`D:/autostack/.wt/lang-1165/auto-lang`（分支 `plan-1165-dev`，提交 `ae6a9aada`）。
+
+- 双根探针：`ACE_TEXT_RUNTIME_LIB=<text-runtime lib> experimental/ace/target/debug/examples/acmod_state_probe.exe
+  <ace-node-counter app.at> D:/autostack/plan-artifacts/plan-1165/probe`，退出码 0，输出：
+  `root: size=8 align=8`、`two roots: a=2 b=1`、`capacity: status=-30`、`released: value=0`、
+  `refusals: wrong-mode/wrong-frame/unresolved-export named`、`PROBE PASS`。
+  覆盖：`acmod.state.size.v1` 与回执 `state.size` 一致；每个入口 `params[0] == "i64"`；两块 8 对齐零初始化根
+  各自计数 2:1 互不串；短缓冲是具名容量状态 `-30` 而非静默截断；二次 `release` 幂等且 cell 归零。
+- 机器码前的具名拒（探针内三条负控，全部在 `LoadedModule` 之前/装载期拒绝）：`state_mode: "module"`
+  配根模式 cell → `receipt cells[].symbol is missing`；`entries[0].params` 不以 `i64` 起头 →
+  `does not lead with the state word in root mode`（本轮新增的装载器校验）；`state.release_entry` 指向
+  不存在的导出 → `module does not export 1 receipt symbol(s)`。
+- 固定组：`cargo t ace-native` → 348 用例：325 passed / 23 failed / 19 skipped（56.4 s）。
+  23 条失败逐条属既有基线债、非本计划改动：22 条 `sched_m2_1067`（`D-1129-06`，默认工具档
+  `ac_sched_runtime.lib` 引用 `mn_pio_state_address` 等未解析）＋1 条
+  `console_out_native_1041::out01_…`（`D-1142-05`，基线 `a5eb5836f` 即红的 ANSI/W 导入闭集）。
+  基线对照：在零 WIP 的 master 检出上直接 nextest 复跑
+  `scheduler_zero_capacity_is_a_named_error`，报同一链接错误（`mn_pio_state_address` / `mn_pio_local_alloc_slot`），
+  确认失败集合与本计划无关。
+- 格式：本轮触及文件 `rustfmt --check` 干净（`emit.rs` 的 `mod coff_buffer` 递归风险改为手改单行，
+  未批量重排既有文件）。
+
+与计划文本的差异（T-01 记录，B-2 落地时并回）：状态支持导出本轮为 `acmod.state.size.v1` 与
+`acmod.state.release.v1`——`init`/`seed` 用的是组件自身入口（它们已收到根），不另设
+`acmod.state.init/seed` 别名；原型根的布局只有 cell 表（`8 × globals`，下限 8），快照与 epoch 区在
+B-2 扩入 `size`。
+
