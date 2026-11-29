@@ -6326,3 +6326,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   均装载成功、0 错误，但 `frames` 为空（非交互桌面未渲染），`machine_dispatches` 为 0。
 - **owner**：AutoUI 真窗验证（交互桌面会话）。
 - **关闭条件**：交互桌面下同一命令产出 ≥2 帧、`dispatch_log` 非空、`machine_dispatches > 0`。
+
+## D-1166-01 — `List` 类型 model 字段在 AC 根车道无载体（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：产品入口页级 census 中 5 页因 List model 字段止步：4 页 `component-unsupported: field st_contacts/st_books/st_playlist is []`（**裸 `[]`**，`collection_type=None`，store 的 `var x = []` 由 AV store 准备阶段的 push 点推断，AC 采用点拿不到），1 页 `acmod.state.unsupported-carrier: __age_ev_g_cities`（`List` cell 无根内载体）。
+- **归因**：PLAN-1165 的根车道明确只承载 scalars/`str`/record；List 需要 collections 车道的 cell 表示（以及长度/元素所有权语义），不是门放宽能解决的（放宽后必在 lowering 失败）。
+- **owner**：AC collections cell 载体（与 collections 车道接线同批）。
+- **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
+
+## D-1166-02 — 包入口的 `Str` 载荷 handler 帧不被 AC 臂接受（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：3 页报 `handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷（ptr+len 两词）的 handler，AC 臂只收 i32 载荷词。
+- **owner**：AutoUI AC 引擎（扩帧：借用的 `Str` 载荷跨边界的所有权/生命周期规则）。
+- **关闭条件**：`Str` 载荷 handler 在根车道可派发且宿主用例覆盖借用/释放。

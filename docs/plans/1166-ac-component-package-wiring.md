@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 13
+plan_revision: 14
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r14 | outcome: 裸 `[]`＝List 载体边界（不扩门，D-1166-01）；AC 缺口收敛到 7 条 | next: work（Str 载荷帧/包 lowering/eval_expr 三刀，或转 T-07 复审）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r13 | outcome: List bind 真因=追加项 span 未平移到 flat（已修）＋改写覆盖/根车道集合注解；页级 AC 失败 20→12 | next: work（裸 `[]`/eval_expr/List cell 载体/Str 帧）
 
@@ -433,3 +435,19 @@ AC 阶段 20 条的归组：
 
 下一步（T-06 续）：① 裸 `[]` 字段的注解面；② `eval_expr` 改写缺口；③ List model cell 载体（或具名边界）；
 ④ `Str` 载荷帧扩帧；⑤ 复核 AV 阶段计数口径。
+
+## 23. T-06 裸 `[]` 字段的结论：根车道边界，不扩门（2026-11-30）
+
+实测（`AC_DEBUG_FIELD` 临时打点，已删除）：失败字段是 `st_contacts`，`ty="[]"`、`collection_type=None`
+——**无元素类型的裸空列表**（来自 store 的 `var contacts = []`，AV 侧由 store 准备阶段按 push 点推断，
+不给 AC 采用点的 units）。即便在根车道门放行，`List` model cell 也**没有根内载体**（同批另一页的
+`acmod.state.unsupported-carrier: __age_ev_g_cities` 即此），属于 PLAN-1165 明确的载体边界
+（scalars/`str`/record，List 未纳入）。
+
+因此：
+- **不**扩门去"接住"裸 `[]`（会把无载体的 cell 放进车道，后续必在 lowering 失败）；
+- 4 条裸 `[]` ＋ 1 条 List cell carrier 归为 **List model field 边界**，登记 D-1166-01
+  （owner=collections cell 载体，关闭条件=List cell 在根内有载体且 4 页构建/读回）；
+- 产品入口页级 census（40 页）最终分类：**OK 8 / AC 缺口 7 / List 边界 5 / AV 阶段 20**。
+  AC 缺口 7＝3 条 `Str` 载荷帧、1 条包路径数值 lowering、1 条 loop 展开文本叶、1 条 `eval_expr` 改写缺口、
+  1 条 native HTTP 边界。

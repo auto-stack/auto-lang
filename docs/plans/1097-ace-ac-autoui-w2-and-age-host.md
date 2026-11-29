@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 20
+plan_revision: 21
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -584,3 +584,13 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **OK 8/40**；**AC 阶段失败 12（原 20）**；AV 阶段 20（口径待复核）。
 - AC 12 条：4 条裸 `[]` 字段、3 条 `Str` 载荷帧、1 条包路径数值 lowering、1 条 loop 展开、1 条
   `eval_expr` 改写缺口、1 条 List model cell 载体、1 条 native HTTP 边界。
+
+### 2026-11-30 r21 · 页级 AC census 最终分类（T-03 回填）
+
+产品入口口径 40 页：**OK 8 / AC 缺口 7 / List model field 边界 5 / AV 阶段 20**。
+
+- AC 缺口 7：3 条带 `Str` 载荷的 handler 帧（AC 臂只收 i32 载荷词）、1 条包路径数值 lowering
+  （`slot 0 type 0`）、1 条 loop 展开文本叶（既有 arm 边界）、1 条 `eval_expr` 改写缺口、1 条 native HTTP。
+- List 边界 5：4 条裸 `[]` model 字段（无元素类型，store 推断不给 AC 采用点）＋1 条 `unsupported-carrier`
+  `__age_ev_g_cities`——List cell 在根内无载体，属 PLAN-1165 载体边界；登记 D-1166-01，不扩门。
+- AV 阶段 20：非 AC 缺口（页面在 AV 投影/装载阶段即拒），按原 AV 车道归属。
