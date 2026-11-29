@@ -37,7 +37,7 @@
 - 直接 AC 视图（`--target ac`，fixed group `case-ac-language-parity`）把 623 个
   共享 Case 逐项标记直接 AC 适用范围：625 行（623 `ac-direct` + 2 旧 `ac-native`）中
   21 行实测通过（15 行真实 PE 运行 + 6 行协议规定的诊断拒绝），604 行具名（`D-1144-C1` 前端 parse/surface 覆盖 443、
-  `D-1144-C2` 语义分歧 33、`D-1144-C3` 脚本尾返回 8、`D-1144-C4` 运行期观测分歧 8、
+  `D-1144-C2` 语义分歧 36、`D-1144-C3` 脚本尾返回 8、`D-1144-C4` 运行期观测分歧 5、
   `D-1144-F1` 外部 provider 绑定 72、`D-1144-F3` 节点 CPU oracle 1、`D-1144-N1`
   auto-script 不适用 21、`D-1144-N3` 文本/对象返回值无进程出口 18）。缺口行（`C*`/`F*`）
   照旧声明该车道自己的 oracle（exit 或 stage+code），owner `PLAN-1068`；不适用行

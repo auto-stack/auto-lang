@@ -208,7 +208,7 @@ Windows x64 MSVC、ACE Rust 前端、共享 lowering、Cranelift、TestCase Auto
   | 不适用面 | 21 行 `N1`（auto-script）、18 行 `N3`（文本返回值） | 无本车道出口 | owner PLAN-1144；若需覆盖须先立 profile |
 
   档案与清理：计划归档为 `docs/plans/archive/1144-ace-ac-language-corpus-parity.md`
-  （status archived）；`D:/autostack/plan-artifacts/plan-1144/`（529 文件 / 7,732,172 B 的
+  （status archived）；`D:/autostack/plan-artifacts/plan-1144/`（533 文件 / 7,732,736 B、树前缀 `b7a967812ce16692` 的
   日志、矩阵、探针套件与输出）按 2026-10-31 裁定在本轮全删，无保留件、无具名持有；
   `.retention/policy.json` 登记删除；专树 `D:/autostack/.wt/lang-1144/auto-lang` 经
   `wt-guard`（clean）后移除，分支 `plan-1144-dev` 删除，组内 auto-down worktree 一并移除并
