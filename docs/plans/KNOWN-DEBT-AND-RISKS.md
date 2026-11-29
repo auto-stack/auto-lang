@@ -6212,3 +6212,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：该行的直接 AC 覆盖不可判定；同一族（生成器 finally）其他行不受影响（矩阵其余 622 行正常）。
 - **owner**：共享前端 aggregates lowering（`ace-core` 的 `agg_lower`）；PLAN-1163 的 T-03 前置修复。
 - **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。
+
+## D-1163-02 — 四条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-29 PLAN-1163 T-02 执行探针发现）
+
+- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods` 经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。四行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
+- **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
+- **影响**：4 行覆盖暂不可判真；不影响其余 163 行与 AV 车道。
+- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03）。
+- **关闭条件**：四条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。

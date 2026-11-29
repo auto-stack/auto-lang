@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 1
+current_step: 2
 total_steps: 7
 depends_on: [PLAN-1068, PLAN-1144]
 supersedes_spec_components: [docs/specs/auto-ac/project.md, docs/specs/ace-migration/m2-denominator.md]
@@ -153,8 +153,19 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
     Call 3,278、Move 3,018，另有 List*/Str*/Variant* 等 → 组合族是 T-03 的主战场。
     **结论**：T-02 的可执行目标是 347 编译行 + 24 条 trap 行；96 条（project 22 / auto-script 53 /
     CTE 9 / 其他 12）按 lane 归 T-03/T-04 与 PLAN-1164。
-- [ ] T-02 接通首族（值/算术/控制流/调用/脚本入口）
+- [x] T-02 接通首族（值/算术/控制流/调用/脚本入口）
   - owner_stage: work。依赖 T-01。入口 `d_main`/exit、诊断透传、文本与集合运行期链接；把该族行从 `#ignore` 转 PASS，`C3` 8 行一并关闭。AC-01、AC-02、V-02。
+  - 结果（2026-11-29，提交 `e9dd068c4`）：新增 `Arm::Language` + `Domain::LanguageAuto` +
+    `compile_language`/`MnDriver::request_language`（`native/src/driver.rs`）、`SourceProfile::Language`
+    （`source_diagnostics.rs`）、worker 食谱 `ac/mir-native-language-v1`（同 `mnworker/1` 信封、
+    同 `source-v1` 严格诊断通道）、父侧常量与派发（`ac_mn.rs`/`mod.rs`）、`contract.rs` 注册表、
+    `--target ac` 与驱动过滤双食谱。语料：**159 行从具名缺口转 RUN 并真跑真实 PE**；
+    `case-ac-language-parity` **167/167 PASS**（52.9 s 墙钟，单行 93–4813 ms）。零回归：
+    `case-ac-native`/`case-ac-mn`/`auto-test-case`（165 例）PASS；`case-av-language-parity`
+    620 PASS + 3 条基面既有红（D-1148-01、D-1129-04×2）。执行探针（445 条单文件正例）：
+    159 exit 对齐、4 条 native trap(70)≠声明 42（记 `D-1163-02`）、281 条后端缺口按码分类
+    为 T-03 输入（`mn.backend.lowering` 76、`mn.unsupported.type` 73、`result` 27、`invoke` 15、
+    `instruction` 7、`admit.*` 5，其余为无快照前端拒绝）。
 - [ ] T-03 组合族（记录/枚举/泛型/所有权/错误/生成器）
   - owner_stage: work。依赖 T-02。按矩阵逐族接线与验收，未覆盖族以 `mn.unsupported.backend/<code>` 具名保留。AC-02、AC-03、V-03。
 - [ ] T-04 CT/属性/任务族判定与边界
@@ -181,6 +192,13 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
   `attempt to add with overflow`（panic，非诊断），已登记 `D-1163-01`；这是 AV 车道同源路径的
   潜在崩溃，需在 T-03 之前单独修（前端契约要求诊断而非 panic）。另：`ac/mir-native-scalar-v1`
   的 `.at` 断言使 `N1` 21 行不可用（1144 已判不适用），本计划不再处理。
+
+- 2026-11-29，T-02 首族接通（`stage: work | plan_revision: 1 | outcome: pass | next: work/T-03`）。
+  语言臂 + 新食谱 + 父侧接线全部落地并实测；直接 AC 从 21 行扩到 167 行（159 行走语言车道真跑
+  真实 PE，8 行仍是标量车道既有正/负例）。原始证据在 `D:/autostack/plan-artifacts/plan-1163/`
+  （矩阵、执行探针、准备/门禁日志；merge 时折叠删除）。**T-03 的输入**：281 条后端缺口按码分
+  类（见 T-02 结果末段），4 条 trap 语义分歧（`D-1163-02`），另有 project/auto-script/CTE 三域
+  未在本车道探（归 T-03/T-04 与 PLAN-1164）。
 
 ## 10. 待澄清事项
 
