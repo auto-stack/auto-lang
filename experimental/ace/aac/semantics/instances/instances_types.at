@@ -18,8 +18,14 @@ use app.paged.paged_set
 use app.binding.bind_budget
 use app.binding.take_step
 use app.digest.utf8_bytes
+use app.instances_core.concrete_type_spelling
+use app.instances_core.decl_kind
+use app.instances_core.decl_name_token
 use app.instances_core.instance_arity
 use app.instances_core.instance_unsupported
+use app.instances_core.tp_type
+use app.instances_solve.demand_stride_of
+use app.instances_solve.demand_value
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
@@ -122,6 +128,11 @@ fn assemble(src List<List<int>>, lo int, hi int, edits List<List<int>>, arena Li
 // suffix; anything else is a nominal type name used verbatim.
 // ---------------------------------------------------------------------------
 
+// Sentinel arg_parts status: the site spells a type parameter of the
+// enclosing function template, so only a materialized instance (the demand
+// walk) can concretize it; the caller skips the site.
+fn fn_param_site() int { return -101 }
+
 fn lane_suffix(text Str) Str {
     if (text == "int" || text == "i32") { return "i32" }
     if (text == "bool") { return "bool" }
@@ -136,7 +147,7 @@ fn lane_spelling(text Str) Str {
     return ""
 }
 
-fn suffix_of(text Str) Str {
+pub fn suffix_of(text Str) Str {
     let lane = lane_suffix(text)
     if (lane.len() > 0) { return lane }
     // The parameter is a borrowed view; concatenation yields the owned text
@@ -144,10 +155,63 @@ fn suffix_of(text Str) Str {
     return text + ""
 }
 
-fn spelling_of(text Str) Str {
+pub fn spelling_of(text Str) Str {
     let lane = lane_spelling(text)
     if (lane.len() > 0) { return lane }
     return text + ""
+}
+
+// ---------------------------------------------------------------------------
+// Concrete application naming (shared with the function pass's annotation
+// concretization): `Box<T>` at T=int names the record `Box_i32`. A nested
+// application is named by its own concrete name.
+// ---------------------------------------------------------------------------
+
+pub fn concrete_application_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, node int, fuel List<int>, deadline i64) Str {
+    var name_role = "name"
+    if (kind(pg, ast, node) == "typed-ctor-expr") { name_role = "ty" }
+    let name = child_with_role(pg, ast, links, node, name_role)
+    if (name < 0) { return "" }
+    var out = spelling(src, ast, name)
+    let args = child_with_role(pg, ast, links, node, "args")
+    if (args < 0) { return "" }
+    var child = first_child(links, args)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return "" }
+        let node_kind = kind(pg, ast, child)
+        if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
+            var inner = child
+            for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
+                let sub = first_child(links, inner)
+                if (sub < 0) { return "" }
+                inner = sub
+            }
+            let suffix = concrete_arg_suffix(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, inner, fuel, deadline)
+            if (suffix.len() == 0) { return "" }
+            out = out + "_" + suffix
+        }
+        child = next_sibling(links, child)
+    }
+    return out
+}
+
+fn concrete_arg_suffix(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_order List<List<int>>, sub_names List<List<int>>, sub_tpl int, sub_values List<List<int>>, node int, fuel List<int>, deadline i64) Str {
+    if (kind(pg, ast, node) == "generic-ty") {
+        return concrete_application_name(pg, ast, links, src, tpls, tpl_stride, sub_order, sub_names, sub_tpl, sub_values, node, fuel, deadline)
+    }
+    let text = spelling(src, ast, node)
+    if (text.len() == 0) { return "" }
+    if (sub_tpl >= 0) {
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        if (position < 0) { return "" }
+        if (position >= 0 && paged_len(sub_values) > 0) {
+            let concrete = concrete_type_spelling(paged_get(sub_values, position))
+            if (concrete.len() == 0) { return "" }
+            return suffix_of(concrete)
+        }
+        return ""
+    }
+    return suffix_of(spelling_of(text))
 }
 
 // ---------------------------------------------------------------------------
@@ -257,7 +321,10 @@ fn register_instance(tts List<List<int>>, tis List<List<int>>, tarena List<List<
 }
 
 // Concrete spelling of one type-argument node, appended to `parts`.
-fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, node int, parts List<List<int>>, fuel List<int>, deadline i64) int {
+// `sub_tpl` >= 0 names the enclosing function template whose type parameters
+// substitute from `sub_values` (empty in a template context: a parameter
+// reference then reports fn_param_site()).
+fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, node int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, fuel List<int>, deadline i64) int {
     if (!take_step(fuel, deadline)) { return bind_budget() }
     var inner = node
     for (kind(pg, ast, inner) == "type-arg" || kind(pg, ast, inner) == "type-arg-tail") {
@@ -273,7 +340,7 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
         let args = child_with_role(pg, ast, links, inner, "args")
         if (args < 0) { return instance_arity() }
         var sub = paged_new()
-        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, sub, fuel, deadline)
+        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, sub, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, fuel, deadline)
         if (status != 0) { return status }
         let inst = register_instance(tts, tis, tarena, src, ast, tpl, sub, fuel, deadline)
         if (inst < 0) { return instance_unsupported() }
@@ -283,22 +350,46 @@ fn arg_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
     }
     let text = spelling(src, ast, inner)
     if (text.len() == 0) { return instance_arity() }
+    if (sub_tpl >= 0) {
+        let position = sub_type_param(tpls, tpl_stride, sub_tpl, sub_order, sub_names, src, ast, text, fuel, deadline)
+        if (position < 0) { return position }
+        if (position >= 0 && paged_len(sub_values) == 0) { return fn_param_site() }
+        if (position >= 0) {
+            let concrete = concrete_type_spelling(paged_get(sub_values, position))
+            if (concrete.len() == 0) { return instance_arity() }
+            paged_push(parts, push_bytes(tarena, concrete))
+            paged_push(parts, concrete.len())
+            return 0
+        }
+    }
     let declared = declared_param(params, src, ast, text, fuel, deadline)
     if (declared < 0) { return bind_budget() }
-    if (declared == 1) { return instance_unsupported() }
     let concrete = spelling_of(text)
     paged_push(parts, push_bytes(tarena, concrete))
     paged_push(parts, concrete.len())
     return 0
 }
 
-fn args_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, args int, parts List<List<int>>, fuel List<int>, deadline i64) int {
+// Position of `text` among the function template's type parameters, -1 when
+// it names none, -100 on budget.
+fn sub_type_param(tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, src List<List<int>>, ast List<List<int>>, text Str, fuel List<int>, deadline i64) int {
+    let count = paged_get(tpls, sub_tpl * tpl_stride + 2)
+    var position = 0
+    for (position < count) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        if (decl_kind(sub_order, sub_tpl, position) == tp_type() && spelling(src, ast, decl_name_token(sub_names, sub_tpl, position)) == text) { return position }
+        position = position + 1
+    }
+    return -1
+}
+
+fn args_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tts List<List<int>>, params List<List<int>>, tis List<List<int>>, tarena List<List<int>>, args int, parts List<List<int>>, tpls List<List<int>>, tpl_stride int, sub_tpl int, sub_order List<List<int>>, sub_names List<List<int>>, sub_values List<List<int>>, fuel List<int>, deadline i64) int {
     var child = first_child(links, args)
     for (child >= 0) {
         if (!take_step(fuel, deadline)) { return bind_budget() }
         let node_kind = kind(pg, ast, child)
         if (node_kind == "type-arg" || node_kind == "type-arg-tail") {
-            let status = arg_parts(pg, ast, links, src, tts, params, tis, tarena, child, parts, fuel, deadline)
+            let status = arg_parts(pg, ast, links, src, tts, params, tis, tarena, child, parts, tpls, tpl_stride, sub_tpl, sub_order, sub_names, sub_values, fuel, deadline)
             if (status != 0) { return status }
         }
         child = next_sibling(links, child)
@@ -308,7 +399,7 @@ fn args_parts(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
 
 // The `>` that closes a `name<args>` span: the sibling right after the
 // argument list.
-fn closing_token(pg List<int>, ast List<List<int>>, links List<List<int>>, node int, args int) int {
+pub fn closing_token(pg List<int>, ast List<List<int>>, links List<List<int>>, node int, args int) int {
     var child = first_child(links, node)
     var seen = 0
     for (child >= 0) {
@@ -323,25 +414,33 @@ fn inside(lo int, hi int, start int) bool {
     return start >= lo && start < hi
 }
 
-fn within_template(tts List<List<int>>, tpls List<List<int>>, tpl_stride int, ast List<List<int>>, start int, fuel List<int>, deadline i64) int {
+// A use site inside a type template's declaration is materialized through
+// the enclosing instance's own rewrite, so the use-site scan skips it.
+fn within_type_template(tts List<List<int>>, ast List<List<int>>, start int, fuel List<int>, deadline i64) int {
     var at = 0
     for (at < template_count(tts)) {
         if (!take_step(fuel, deadline)) { return -100 }
         if (inside(template_field(tts, at, 5), template_field(tts, at, 6), start)) { return 1 }
         at = at + 1
     }
-    at = 0
+    return 0
+}
+
+// The function template whose declaration span contains `start`, -1 when
+// none. Use sites inside one concretize through the instance demand walk.
+fn enclosing_fn_template(tpls List<List<int>>, tpl_stride int, ast List<List<int>>, start int, fuel List<int>, deadline i64) int {
+    var at = 0
     for (at < paged_len(tpls) / tpl_stride) {
         if (!take_step(fuel, deadline)) { return -100 }
-        if (inside(paged_get(tpls, at * tpl_stride + 3), paged_get(tpls, at * tpl_stride + 5), start)) { return 1 }
+        if (inside(start_of(ast, paged_get(tpls, at * tpl_stride)), paged_get(tpls, at * tpl_stride + 5), start)) { return at }
         at = at + 1
     }
-    return 0
+    return -1
 }
 
 // A use site nested in another type application is materialized through the
 // enclosing one, so only the outermost node is rewritten.
-fn nested_application(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, fuel List<int>, deadline i64) int {
+pub fn nested_application(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, fuel List<int>, deadline i64) int {
     let start = start_of(ast, row)
     var at = parent(ast, row)
     for (at >= 0) {
@@ -416,7 +515,7 @@ fn decl_text(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<
 
 
 
-pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
+pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, tpls List<List<int>>, tpl_stride int, module_total int, sub_order List<List<int>>, sub_names List<List<int>>, demands List<List<int>>, inst_tpl List<List<int>>, demand_instance List<List<int>>, edits List<List<int>>, arena List<List<int>>, inst_texts List<List<int>>, inst_meta List<List<int>>, mod_insts List<List<int>>, lines List<Str>, fuel List<int>, deadline i64) int {
     var tts = paged_new()
     var params = paged_new()
     var tis = paged_new()
@@ -443,12 +542,16 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                 if (tpl >= 0) {
                     let nested = nested_application(pg, ast, links, row, fuel, deadline)
                     if (nested < 0) { return bind_budget() }
-                    let guarded = within_template(tts, tpls, tpl_stride, ast, open, fuel, deadline)
+                    let guarded = within_type_template(tts, ast, open, fuel, deadline)
                     if (guarded < 0) { return bind_budget() }
-                    if (nested == 0 && guarded == 0) {
+                    let inside_fn = enclosing_fn_template(tpls, tpl_stride, ast, open, fuel, deadline)
+                    if (inside_fn < -1) { return bind_budget() }
+                    if (nested == 0 && guarded == 0 && inside_fn == -1) {
+                        var sub_values = paged_new()
                         var parts = paged_new()
-                        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, fuel, deadline)
-                        if (status == 0) {
+                        let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, -1, sub_order, sub_names, sub_values, fuel, deadline)
+                        if (status != fn_param_site()) {
+                            if (status != 0) { return status }
                             let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
                             if (inst < 0) { return instance_unsupported() }
                             let name_ofs = paged_get(tis, inst + 2)
@@ -465,6 +568,67 @@ pub fn run_type_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             }
         }
         row = row + 1
+    }
+    // Records demanded by materialized function instances: every application
+    // inside a function template concretizes the template's own type
+    // parameters once per instance (`fn read<T>(b Box<T>)` at T=int demands
+    // the record `Box_i32`).
+    var instance = 0
+    for (instance < paged_len(inst_tpl)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let ftpl = paged_get(inst_tpl, instance)
+        var at = 0
+        var di = 0
+        var first = -1
+        for (at < paged_len(demands)) {
+            if (!take_step(fuel, deadline)) { return -100 }
+            if (first < 0 && paged_get(demand_instance, di) == instance) { first = at }
+            at = at + demand_stride_of(demands, at)
+            di = di + 1
+        }
+        if (first < 0) { return instance_arity() }
+        var values = paged_new()
+        let vcount = paged_get(demands, first + 3)
+        var vi = 0
+        for (vi < vcount) {
+            paged_push(values, demand_value(demands, first, vi))
+            vi = vi + 1
+        }
+        let fn_row = paged_get(tpls, ftpl * tpl_stride)
+        let span_lo = start_of(ast, fn_row)
+        let span_hi = paged_get(tpls, ftpl * tpl_stride + 5)
+        var row = 0
+        for (row < row_count(ast)) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            let start = start_of(ast, row)
+            let inside_span = start >= span_lo && start < span_hi
+            if (inside_span) {
+                let node_kind = kind(pg, ast, row)
+                if (node_kind == "generic-ty" || node_kind == "typed-ctor-expr") {
+                    let head = child_with_role(pg, ast, links, row, "name")
+                    let args = child_with_role(pg, ast, links, row, "args")
+                    if (head >= 0 && args >= 0) {
+                        let tpl = match_template(tts, src, ast, head, fuel, deadline)
+                        if (tpl == -100) { return bind_budget() }
+                        if (tpl >= 0) {
+                            let nested = nested_application(pg, ast, links, row, fuel, deadline)
+                            if (nested < 0) { return bind_budget() }
+                            if (nested == 0) {
+                                var parts = paged_new()
+                                let status = args_parts(pg, ast, links, src, tts, params, tis, tarena, args, parts, tpls, tpl_stride, ftpl, sub_order, sub_names, values, fuel, deadline)
+                                if (status != fn_param_site()) {
+                                    if (status != 0) { return status }
+                                    let inst = register_instance(tts, tis, tarena, src, ast, tpl, parts, fuel, deadline)
+                                    if (inst < 0) { return instance_unsupported() }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            row = row + 1
+        }
+        instance = instance + 1
     }
     if (paged_len(tis) == 0) {
         // Nothing concrete to materialize. The declarations stay in the source
