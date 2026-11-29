@@ -375,7 +375,7 @@ fn acmod_publish_failed_recovery_names_what_is_left_and_keeps_the_previous_recei
             assert!(
                 failure
                     .message
-                    .contains(&product.previous.to_string_lossy().as_ref()),
+                    .contains(product.previous.to_string_lossy().as_ref()),
                 "{}",
                 failure.message
             );

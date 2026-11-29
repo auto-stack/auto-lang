@@ -546,7 +546,7 @@ impl<'a> PeImage<'a> {
         // the directory's own header and tables is refused: it would shrink
         // that window below what the tables describe.
         let minimum = 40 + 4 * functions + 6 * names;
-        if (export_size as usize) < minimum {
+        if export_size < minimum {
             return Err(mismatch(format!(
                 "export directory size {export_size} cannot hold its own tables ({minimum} bytes), so a forwarder cannot be ruled out"
             )));
