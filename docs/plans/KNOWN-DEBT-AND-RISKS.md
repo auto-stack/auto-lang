@@ -6072,6 +6072,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归属**：非 PLAN-1156 引入（主检出上同断言同值复现）。两组固定组当前不能整体判绿。
 - **owner**：AutoLang ACE 源码门（前 2 例）；AV provider 准备车道（后 15 例）。
 - **关闭条件**：两组固定组与上述 auto-ui 单元测试在 master 上全绿，或各例具名改判据／归入专用环境。
+- **2026-11-29 PLAN-1100 merge 追记**：新建 worktree `lang-1100` 上 `cargo t ace-av` 复测为 20 例 `foreign.prepared`（`c_provider_1125`×8、`import_fixture_1148`×5、`py_lane_probe_1094`×7；逐族取样均为 `parity1093_c.descriptor.json`/`py.descriptor.json` 缺失）——比本条所记多出 `import_fixture_1148`×5，同因（`--prepare-only` 不含 foreign provider 准备车道；归入本条 owner）。
 
 ## D-1156-04 — 包面 widget 块里属性值位置的语法错误不指出出错位置（OPEN，2026-11-29 PLAN-1156 review 登记）
 
@@ -6220,3 +6221,24 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：4 行覆盖暂不可判真；不影响其余 163 行与 AV 车道。
 - **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03）。
 - **关闭条件**：四条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
+
+## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：原游戏源（PLAN-032 `components2d` 方言）不能开为 AV 会话：`components2d { audio/cue/hud/trigger/patrol/atlas }` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot()`、`refs.*.move_and_slide/grounded` 语法拒；动态 `visible`/参数化 `position` 拒 `source.age.scene-value`。PLAN-1100 按用户裁定（DEC-1100-01）只交有界适用集（根回合状态机、HUD 文本、Hero 跳闸/朝向/姿态纯逻辑、场景冻结值）。G2-01 位移/释放停止、G2-02 物理跳、G2-03 碰撞、G2-05 巡逻/触敌、G2-07 相机、G2-09 音频与音画预算、终局 fresh Enter 新 Run 均未交。
+- **归因**：受检前门无 `components2d` 块与游戏场景元素；AV 宿主端口仅 `render2d.spawn`/`age.input.space.v1`/`age.query2d.*`/`age.tick.dt.v1` 五个 op，无物理/输入快照/对象/音频服务。非 PLAN-1100 引入。
+- **owner**：图形能力线（AutoUI 099–102 后续场景扩展 + AGE 前门）与 UI058/981 宿主端口线后继。
+- **关闭条件**：前门接纳上述元素/服务后，以原源（或逐行等价迁移）在 AV 车道逐项过 G2-01..09，且原 `checks/platformer_runtime.rs` 的断言在 AV 车道可派发；届时 PLAN-1100 的 P-01..08 在规范 §13 撤销。
+
+## D-1100-G2-AV-02 — 含 `emit` 的 relay handler 在 AV 场景重放车道不可派发（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：Shard `Grab`、Gate `Touch`、Brink `Plummet`、Crawler `Wound` 的 handler 体带 `emit`（宿主通道通知）；定向派发被 `source.age.component-unsupported` 拒（场景重放车道无宿主，不得跑部分体/丢通知——正确的 fail-closed）。因此三币一次性收集的状态轨迹与 relay 到根的运行真值在 AV 观察面未交；根状态机以宿主定向事件直接驱动验收。
+- **归因**：relay 的执行需要宿主通知车道；PLAN-1106 component event sessions 车道对该形状亦不可达（复审代理实测：带模型字段或视图字面量的 handler 被拒）。
+- **owner**：组件事件/宿主通知车道（PLAN-1106 线）。
+- **关闭条件**：上述四个 handler 在 AV 宿主车道可派发，且 relay 到根的状态轨迹（coins +1、Won/Failed）可观察并有永久用例。
+
+## D-1100-G2-AV-03 — driver 冻结 SDK 身份早于块形载荷 handler，platformer-2d 闭包不能开为 driver AV 会话（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：auto-ui driver `.sdk-source` = 681 基座 + 1435 overlay @ auto-lang `0a167f611`（`prepare_sdk --verify-only`/`verify_overlay` PASS）。该身份上 `on { .Msg(ph) -> {…} }` 块形载荷 handler、`emit`、嵌套 `if` handler、括号文本绑定、指令形 `Life.Tick` 内调 helper 全部拒；游戏迁移闭包在 `AgeSession::open_modules` 上报 `source.syntax: expected fn, found node`。故游戏闭包的热更新/坏编辑保旧/关闭回收/保存-SaveAs-搬迁/仓外 AV 冷包均未验证（通用端口纪律按身份复用 PLAN-1075/1099 的用例）。
+- **归因**：与 `D-1099-MIXED-AV-04` 同源（基座快照早于 981 B-W1 刀）；另 PLAN-1100 的 `mesh2d.circle` lowering 修复也晚于该 overlay。
+- **owner**：978 SDK + AG 冻结线。
+- **关闭条件**：driver SDK 刷新到含块形载荷 handler 与 circle lowering 修复的 auto-lang 提交后，platformer-2d 闭包经 `AgeSession::open_modules` 开会话，并通过热更新/坏编辑保旧/未名模块拒/关闭回收用例。
