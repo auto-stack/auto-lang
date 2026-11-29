@@ -188,3 +188,32 @@ next: review。
 ## 10. 待澄清事项
 
 T-01 已核（§9 收据）。**观察项（非阻塞）**：①auto-ui master 默认 feature 构建红（`auto-ui-runtime` `ase_gallery.rs:223` 非测试 `todo_closure_files` 与 `iced/renderer/devtools.rs:5452/5462` 引用 `ace-bridge` 门控模块，5×E0433；lang `a47671c78` × ui `9546befe` 基面实测，日志 `plan-artifacts/plan-1073/probe-baseline-build.log`）——非本计划改面，本计划所有 auto-ui-tools 构建以 `--features ace-vue` 规避，候选债务 D-1073-03 记入 KNOWN-DEBT。②原 `tauri_backend.rs` 占位/路径错配/类型双源为既有缺陷，由 T-02 修复（非范围变更：原合同 B-TAURI-I 即"接 Rust backend 生成"）。
+
+2026-11-30 stage: review（T-04 独立终审，`review_scope: final`）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: **needs_fix** | reviewer: 独立上下文子代理（通用型，与实施会话分离；同一冻结树）| reviewed_commit: auto-lang `4fd114beb`, auto-ui `99742d9e`（两树复审前后均干净）| base: lang `a47671c78`, ui `9546befe`。
+
+**复现**：真实窗口档 4/4（6.23s，每例 1.07–1.71s 含 stamp 校验 1.79–2.46s）、预备车道 68.1s、单测 8/8、集成 7/7 + 1/1、auto-lang 5/5 + 6/6；既有 11 红确认为钉死文档哈希的台账用例（与本计划无关）；基面默认 feature 构建红与代码一致。复审者另实跑 `run_tauri_project` 的**开发服务器形态**（全新工程，页面源 `http://localhost:3000`，47.7s `Ok(())`，WM_CLOSE 退出，无残留），并在该真实页面里经官方 `@tauri-apps/api/core` 动态导入生成的 `src/lib/api.ts`：`add_note`→id 3、`rename_note(99)`→null、`sum_ids([1,2,3])`→6、`note_ticks(new Channel())` 按序 3 条——即 UI handler→`@/lib/api` 之外的"生成客户端→后端"一段在真窗内成立（旧前端道）。
+
+**发现**：F-1（must-fix）契约含枚举/别名类型时两个生成器都报 OK 并写盘，`types.rs` 得 `pub struct Status {}`，`cargo check` 失败，只在 `tauri dev` 才暴露——须写前具名拒绝并加负例；F-2（should-fix）`-> []int` 与 `?int` 参数未桥接即拒绝；F-3（should-fix）生成器自有的 capability 再生不收敛（撤掉的命令仍留 `allow-*`，`CAPABILITY_MARKER` 从未被读）；F-4（should-fix）用户 `build.rs` 被无条件覆盖；F-5（must-fix/健康）example `write_stamp` 的 `Result` 未处理；F-6（should-fix）stamp 只绑 7 个文件，未绑生成产物与 `vue.rs`/a2r/`pkg.rs`/example 自身；F-7 规范漏写 `?T` 前缀这一默认输出变化；F-8 标量 `int` 返回 `as i32` 静默截断未记；F-9 V-B-TAURI 的 `cargo t ace-a2x generated-delivery-controls` 腿未跑未排除、§9"未决发现：无"不实；F-10..13 备注（门控关在 libtest 下计为 ok；文本重写规则的已知局限；`tool_ops.rs:182/206` 为基面既有 rustfmt 漂移）。**边界裁定**：(i) lane 不派生调后端的 handler 使 V-TS-CONSUMER-UI 的 Tauri 格不完整——复审认为需用户在 merge 时裁定而非计划自行判为合同外；(ii) 开发服务器支路经复审实跑成立；(iii) 后端函数体沿 a2r 在合同内。
+
+next: work（第 1/3 轮修复）。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 3 | from: review | to: work | status: executing | outcome: needs_fix | worktree: D:/autostack/.wt/lang-1073/{auto-lang,auto-ui} | commit: lang 4fd114beb, ui 99742d9e | next: work`
+
+2026-11-30 stage: work（第 1/3 轮修复，对应终审 F-1..F-9）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass（切片交付）| worktree: 同上 | code_commit: auto-ui `b2b6666c`（基于 `99742d9e`）, auto-lang `826015b81`（文档，基于 `4fd114beb`）。
+
+**闭合行（发现 → 不变量 → 修复 → 永久用例 → 现状）**：
+- F-1 → 契约类型只能是记录 → `plan_tauri_backend` 在解析后、任何规划前拒绝 `alias_of.is_some() || fields.is_empty()` 的类型（`tauri.backend.type-shape: contract type \`X\``）→ `p1073_backend_refuses_non_record_contract_types`（`pub enum Status { Todo, Done }` + `-> Status`：具名拒绝、零写入）→ 闭合。
+- F-2 → 整数宽度桥接对称 → `adapt_ret` 增 `Vec<i64>→Vec<i32>`（`.into_iter().map(|v| v as i32).collect()`）与 `Option<i64>→Option<i32>`；`adapt_arg` 增 `Option<i32>→Option<i64>`（`n.map(|v| v as i64)`）；非整数列表/可选仍具名拒绝 → `plan1073_review_repairs_bridging_capability_and_type_shape` → 闭合。
+- F-3 → 生成器自有的 capability 每次按已注册命令重生成 → `shell_capability` 对含 `CAPABILITY_MARKER` 的文件按 `None` 处理（用户手写仍只追加）→ 同上单测（撤掉的命令失去 `allow-*`；用户文件保留原授权）→ 闭合。
+- F-4（用户 `build.rs` 被覆盖）→ 未改代码，规范边界已写明并记 **D-1073-07**（含接线非事务、中断时 `rust.old-*` 不回收——复审 §6 所列）。
+- F-5 → example `write_stamp(..).expect("stamp")`；重跑日志无 `unused Result` 警告 → 闭合。
+- F-6 → stamp 增 `generated` 组（`gen/back/rust/**`、`api.ts`、`commands.rs`、`lib.rs`、`build.rs`、`Cargo.toml`、`tauri.conf.json`、`default.json` 的 SHA-256），`sources` 组增 example 自身、`vue.rs`、`pkg.rs`、`lib.rs`、`trans/rust.rs`、`shared_generation.rs`；窗口档逐项复核（开发中因前缀 bug 被判 `preparation-stale`，修正后通过——负控顺带成立）→ 闭合。
+- F-7/F-8 → 规范补写默认输出的第二处变化（`?T`）、仅记录类型、`int` 返回收窄（新债务 **D-1073-06**）→ 闭合。
+- F-9 → V-B-TAURI 语言侧腿补跑：`python scripts/fixed-tests.py ace-a2x --prepare-only`（exit 0）后 `cargo t ace-a2x generated-delivery-controls` → **PASS: ace-a2x / PASS: generated-delivery-controls**，397s（含 prep）；§9"未决发现"表述由本记录更正 → 闭合。
+- F-10..13：备注。F-10（门控关时 libtest 计 `ok. 4 passed`）按"条件排除不充 PASS"在本收据与台账口径登记，不改代码。
+
+**修复后实测**：auto-ui `--lib tauri_backend` 9/9（0.00s）；`--test plan1073_tauri_backend` 8/8（1.90s）；`--test plan1073_tauri_wiring` 1/1（5.17s）；预备车道 exit 0（53s、75s 两次）；`AUTO_UI_TAURI_E2E=1 --test plan1073_tauri_window` **4/4**，每例 1.152 / 1.270 / 3.076 / 1.322s（stamp 增项后仍 <10s）。改动文件 rustfmt 0 漂移。
+
+**auto-ui 既有测试（`--features ace-vue --no-fail-fast`，串行）**：`legacy_build_semantics` 0/0（2 ignored）；`plan124_ace_vue_routes` 2/3（`ace_project_uses_the_checked_package_for_the_original_photo_gallery` FAILED）；`plan980_010_form_short` 1/1；`plan980_ace_vue_tool_wiring` 0/1（`p980_ace_vue_tool_wiring_key_gate_and_named_rejects` FAILED）；`tool_process` 22/22（9 ignored）。**两处失败为基面既有红**：在 auto-ui 主检出（master `e35e5eaf`，本计划未触）单独重放，报同一错误（`ace.vue-lane-error … 029-photo-gallery` 与 `ace.vue-lane-unsupported … fp_editor` 缺席 `FpNoteEditor[.DraftEdit/.TogglePreview]`），与本计划改面无关。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 4 | from: work | to: review | status: execution_done | outcome: pass（第 1 轮修复交付）| commits: lang 826015b81, ui b2b6666c | next: review（定向复审）`
