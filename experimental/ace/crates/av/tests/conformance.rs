@@ -394,3 +394,5 @@ mod plan1134_slice;
 mod plan1150_shell_host;
 #[path = "cases/plan1153_age_math_pow.rs"]
 mod plan1153_age_math_pow;
+#[path = "cases/plan1153_dynamic_rows.rs"]
+mod plan1153_dynamic_rows;

@@ -5045,6 +5045,100 @@ k 0
         }
     }
 
+    /// PLAN-1153（026 真语料）：把动态行 `v` 推进记录元素列表 `l`。
+    ///
+    /// AGE 执行面里 handler 现建的对象字面量是 `Object(Dyn)`，经动态列表中转的行是
+    /// 装着记录或对象的 `Dyn`；而 model 字面量列表的行降低成具名记录。原语言里这些
+    /// 是同一种东西（按字段名访问的行），所以在推入点收敧行的表示：
+    ///
+    /// - 值已是记录：原样推入；
+    /// - 值是对象：按记录的声明字段逐个读出（缺字段仍是 `av.dyn.object-missing`
+    ///   拒）、解包成字段类型，聚合成记录再推入；
+    /// - 值是 `Dyn`：运行期判断它装的是对象还是记录，分别走上面两条路。
+    ///
+    /// OBJECT_GET / DYN_TAKE / DYN_IS 都只读，源行保持可继续使用（026 把同一行
+    /// 推进两个列表）。装着其它种类的 `Dyn` 由 DYN_TAKE 以 `DynTypeMismatch` 拒。
+    fn push_dynamic_row(
+        &mut self,
+        list: SlotId,
+        value: SlotId,
+        record_ty: TypeIdx,
+        record: RecordTypeRef,
+        sp: Option<SpanInfo>,
+    ) -> Result<(), AdapterError> {
+        let value_ty = self.slot_ty_all(value);
+        match self.out.types.get(value_ty as usize) {
+            Some(MirType::Record(_)) => {
+                self.emit(MirInstr::ListPush { root: list, value }, sp)
+            }
+            Some(MirType::Object { .. }) => {
+                let row = self.record_from_object(value, record_ty, &record, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)
+            }
+            Some(MirType::Dyn) => {
+                let dyn_ty = self.out.intern_type(MirType::Dyn);
+                let object_ty = self.out.intern_type(MirType::Object { elem: dyn_ty });
+                let bool_ty = self.out.intern_type(MirType::Bool);
+                let holds_object = self.temp_ty(bool_ty)?;
+                self.emit(MirInstr::DynIs { dst: holds_object, src: value, ty: object_ty }, sp)?;
+                let as_object = self.new_block()?;
+                let as_record = self.new_block()?;
+                let done = self.new_block()?;
+                self.set_term(Terminator::Branch {
+                    cond: holds_object,
+                    then: as_object,
+                    else_: as_record,
+                });
+                self.cur = as_object;
+                self.terminated = false;
+                let object = self.temp_ty(object_ty)?;
+                self.emit(MirInstr::DynTake { dst: object, src: value, ty: object_ty }, sp)?;
+                let row = self.record_from_object(object, record_ty, &record, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)?;
+                self.set_term(Terminator::Jump { target: done });
+                self.cur = as_record;
+                self.terminated = false;
+                let row = self.temp_ty(record_ty)?;
+                self.emit(MirInstr::DynTake { dst: row, src: value, ty: record_ty }, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)?;
+                self.set_term(Terminator::Jump { target: done });
+                self.cur = done;
+                self.terminated = false;
+                Ok(())
+            }
+            _ => self.emit(MirInstr::ListPush { root: list, value }, sp),
+        }
+    }
+
+    /// 按记录的声明字段从对象逐个读出并聚合成记录（见 [`Self::push_dynamic_row`]）。
+    fn record_from_object(
+        &mut self,
+        object: SlotId,
+        record_ty: TypeIdx,
+        record: &RecordTypeRef,
+        sp: Option<SpanInfo>,
+    ) -> Result<SlotId, AdapterError> {
+        let dyn_ty = self.out.intern_type(MirType::Dyn);
+        let str_ty = self.out.intern_type(MirType::Str);
+        let mut fields = Vec::with_capacity(record.fields.len());
+        for field in &record.fields {
+            let key = self.temp_ty(str_ty)?;
+            let name = self.out.intern_const(MirConst::Str(field.name.as_bytes().into()));
+            self.emit(MirInstr::Const { dst: key, value: name }, sp)?;
+            let entry = self.temp_ty(dyn_ty)?;
+            self.emit(
+                MirInstr::ObjectGet { dst: entry, obj: object, key, elem: dyn_ty },
+                sp,
+            )?;
+            let typed = self.temp_ty(field.ty)?;
+            self.emit(MirInstr::DynTake { dst: typed, src: entry, ty: field.ty }, sp)?;
+            fields.push(typed);
+        }
+        let row = self.temp_ty(record_ty)?;
+        self.emit(MirInstr::Aggregate { dst: row, record_ty, operands: fields }, sp)?;
+        Ok(row)
+    }
+
     fn temp_ty(&mut self, ty: TypeIdx) -> Result<SlotId, AdapterError> {
         if let Some(reserve) = self.emission_reserve.as_mut() {
             grow_emission(&mut self.extra_slots, &mut self.emission_bytes, *reserve)?;
@@ -7254,7 +7348,21 @@ k 0
                     }
                     _ => v,
                 };
-                self.emit(MirInstr::ListPush { root: l, value: v }, sp)?;
+                // PLAN-1153（026 真语料）：动态行推进**记录元素**列表，见
+                // [`Self::push_dynamic_row`]。
+                let projected = match elem {
+                    Some(e) => match self.out.types.get(e as usize).cloned() {
+                        Some(MirType::Record(record)) => {
+                            self.push_dynamic_row(l, v, e, record, sp)?;
+                            true
+                        }
+                        _ => false,
+                    },
+                    None => false,
+                };
+                if !projected {
+                    self.emit(MirInstr::ListPush { root: l, value: v }, sp)?;
+                }
                 Ok(NO_SLOT)
             }
             hir::ExprKind::ListInsert { list, index, value }

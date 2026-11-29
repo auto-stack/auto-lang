@@ -1,0 +1,125 @@
+//! PLAN-1153（026 真语料）：动态行推进**记录元素**列表。
+//!
+//! AGE 执行面里 model 字面量列表的行降低成具名记录，而 handler 现建的对象字面量是
+//! `Object(Dyn)`、经动态列表中转的行是装着记录或对象的 `Dyn`。原语言里这些是同一种
+//! 行，026 的 `SaveNewRow` / `DeleteRow` 正是把它们混用在同一列表里。此前在降低层
+//! 以 `mir.list-type: list-push value != element type` 拒掉整个包。
+//!
+//! 这里在真实 AV 执行上走完整链路：新建行推进两个列表、再从动态列表整体写回记录
+//! 列表，读回的行数和字段值必须与原程序一致。
+use ace_av::age_component::ComponentFieldValue;
+use ace_av::age_package::live_session::WidgetProgram;
+use ace_av::age_package::ExecLimits;
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::age_package::compile_age_package_widget_runtime;
+use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
+
+const APP: &str = r#"
+widget App {
+    msg { Fill, Add(str), Remove(int), Report }
+    model {
+        var customers = [ { id: 1, name: "a" }, { id: 2, name: "b" } ]
+        var activeRows List = []
+        var shown str = ""
+        var total int = 0
+    }
+    on {
+        .Fill -> {
+            var sl = []
+            for r in .customers {
+                sl.push(r)
+            }
+            .activeRows = sl
+        }
+        .Add(name str) -> {
+            var r = { id: .total + 10, name: .name }
+            .customers.push(r)
+            .activeRows.push(r)
+        }
+        .Remove(idx int) -> {
+            var remaining = []
+            var j = 0
+            for r in .activeRows {
+                if j != idx {
+                    remaining.push(r)
+                }
+                j = j + 1
+            }
+            .customers = remaining
+        }
+        .Report -> {
+            var t int = 0
+            var s str = ""
+            for r in .customers {
+                t = t + 1
+                s = s + r.name + ","
+            }
+            .total = t
+            .shown = s
+        }
+    }
+    view { text f"n=${.total} names=${.shown}" {} }
+}
+"#;
+
+#[test]
+fn p1153_dynamic_rows_join_a_record_list_and_keep_their_fields() {
+    let compiled = compile_age_package_widget_runtime(
+        &[PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "main".into(),
+            source: APP.into(),
+            provider: None,
+        }],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let view = |session: &ace_av::age_package::live_session::WidgetSession| {
+        let view = session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        format!("{view:?}")
+    };
+
+    // 两行字面量行（记录）经动态列表中转，再写回记录列表。
+    session.dispatch("Fill", &[], &limits).unwrap();
+    session
+        .dispatch("Remove", &[ComponentFieldValue::Int(1)], &limits)
+        .unwrap();
+    session.dispatch("Report", &[], &limits).unwrap();
+    let only_a = view(&session);
+    assert!(
+        only_a.contains("n=1") && only_a.contains("names=a,"),
+        "{only_a}"
+    );
+
+    // 新建行（对象）同时进入记录列表和动态列表。
+    session
+        .dispatch("Add", &[ComponentFieldValue::Str("x".into())], &limits)
+        .unwrap();
+    session.dispatch("Report", &[], &limits).unwrap();
+    let with_x = view(&session);
+    assert!(
+        with_x.contains("n=2") && with_x.contains("names=a,x,"),
+        "{with_x}"
+    );
+
+    // 删掉记录行：剩下的只有对象行，整表由动态列表写回。
+    session.dispatch("Fill", &[], &limits).unwrap();
+    session
+        .dispatch("Remove", &[ComponentFieldValue::Int(0)], &limits)
+        .unwrap();
+    session.dispatch("Report", &[], &limits).unwrap();
+    let only_x = view(&session);
+    assert!(
+        only_x.contains("n=1") && only_x.contains("names=x,"),
+        "{only_x}"
+    );
+}
