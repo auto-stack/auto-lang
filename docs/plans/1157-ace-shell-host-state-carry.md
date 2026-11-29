@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1157
-status: drafting
+status: reviewed
 feature_name: ACE 宿主状态携带内建（shell.host/1 的 state_save 与类型化读取）
 author: [ZCode]
 created_at: 2026-11-28
@@ -222,9 +222,9 @@ pub trait ShellHost {
   - 跑法上的两个事实，留给后来的人：其一，`ace-av` 要单独准备与运行——四组一起准备时，后面的组重编了 `av-worker.exe`，第一组的工具回执就对不上，驱动以 `PREPARATION_REQUIRED` 拒绝整次运行；其二，同一工作树上不能同时跑两份固定组脚本，它们会互相还原工作树、互相删证据（这次踩过，废了两轮）。
   - V-09 的仓外消费者：`plan-artifacts/plan-1157/probe`（`Cargo.toml` 只依赖 `auto-lang-core` 与 `auto-lang-ace-host` 两个 path 依赖，指向本工作树）。返修之前的运行 `t04-probe-run.log`（02:07，冷构建 172s，54 腿；两次返修之后没有重建探针，函数值那条反例的消息还是返修前的 `takes a value, not a function`，其余两条反例与正例不受返修影响——第三轮评审 R-26 指出；函数值的现行消息由仓内的车道与桥用例钉住）：同一宿主上先保存后读取、跨多次 `run_shell_script` 调用（L1 保存整数、布尔、浮点、两种文本、列表与记录；L2 取回得 `5 true 7.5 你好 6 8`、`a.txt:b.txt 7`、`3`），三个反例各得具名诊断（不实现 `save`/`load` 的宿主：`shell.failed: state carry is not supported by this host`；`char`：`cannot serialize char`；函数值：`bind/source.shell-host-argument`）。桥用例 `v03_v04_state_crosses_three_runs_through_the_public_entry` 是同一件事在仓内的三次提交。探针的构建产物已删除以腾出磁盘，探针源码与四轮日志保留。
   - SD-01 与 SD-02 已落到 `m2-host.md`（另起 PLAN-1157 小节，改 PLAN-1150 边界的最后一条）与 `m2-os-apps.md`（984/SHELL 一段）。
-- [ ] T-05 独立复审
+- [x] T-05 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-13，核对 AC-01～05 与 SD-01、SD-02，确认没有指令形状的改动。兑现 AC-06。
-  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮到第六轮（`b6790b4f0`、`0f0d820f2`、`3f2d7f0bd`、`e8a2168fd`）都是 `needs_fix`，发现与返修见 §9；第七轮待跑：对返修 6 之后的提交重放。
+  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮到第六轮（`b6790b4f0`、`0f0d820f2`、`3f2d7f0bd`、`e8a2168fd`）都是 `needs_fix`，发现与返修见 §9。**2026-11-29 第七轮 `pass`**（对 `ccd8ea8f7`，绑定 `plan_revision: 9`；报告 `plan-artifacts/plan-1157/review-7/review-report.md`）：六个套件在尖端整跑（车道 32/32、av-core 单元 19/19、目录 5/5、桥 16/16，PLAN-1150 的 19 例车道与 14 例桥照常），603 腿仓外探针与第六轮零差异，规范 PLAN-1157 节与计划 §4、§5、§10 里每一句可核对的话都有探针支持、没有一句相反，R-36～R-38 关闭，diff 仍只在本计划的 11 个文件里、没有指令形状的改动；R-39（备注）是本记录本身——状态与复选框由 T-06 更新。固定组的证据它判定足以过评审门（产品代码自 `f08ea5633` 起没动，改动过的两个用例文件它在尖端整跑），合并结果上的重跑仍归 T-06。兑现 AC-06。
 - [ ] T-06 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号、接口说明与嵌入宿主的四条约束。兑现 AC-07。
 
@@ -283,6 +283,7 @@ pub trait ShellHost {
   - 备注（R-38）：「2 MiB 与 8 MiB 上 100 层起」为真但不是边界，边界是 22 层与 96 层——改成边界值。
 - 2026-11-29，`stage: work | PLAN-1157:r9 | outcome: pass | work_commit: cd7447f14 | tasks: T-03 返修 6（只改文档） | next: review/T-05（第七轮）`。
   - 返修 6 只改三个短语：产品代码与用例自 `1d63bb577` 起没有再动。第 9 版相对第 8 版的合同变化：§5.1（值域行的旁白）、§8、§9、§10。目标与验收阈值不变。
+- 2026-11-29，`stage: review | PLAN-1157:r9 | reviewed_commit: ccd8ea8f7 | outcome: pass | next: merge/T-06`。第七轮独立复审（独立上下文；报告 `plan-artifacts/plan-1157/review-7/review-report.md`）：十三条用例在尖端上按规格通过（六个套件整跑，603 腿探针与第六轮零差异），AC-01～05 成立，R-36～R-38 关闭，53 句上限与拒绝的话与另外探过的句子（嵌入宿主的四条约束、§4 的背景事实、§10 的旁证观察、公开桥的表面）全部有探针支持；AC-06 成立：SD-01、SD-02 与实现一致，第五轮起只改文档，没有指令形状的改动。R-39（备注）：计划的状态与 T-05/T-06 复选框由 T-06 更新——本提交把 `status` 改为 `reviewed`、勾上 T-05。固定组：`f08ea5633` 上那一轮足以过评审门，合并结果上的重跑仍是 T-06 的合并门。七轮合计发现 39 条：阻断 4、该修 17、备注 18；每条的处置见上面的收据。
 
 ## 10. 待澄清事项
 

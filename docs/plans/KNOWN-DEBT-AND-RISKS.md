@@ -5929,3 +5929,22 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
 - **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
+
+## D-1157-01 — `ace-av` 的 `bstr_1064` 模块有两条墙钟断言在机器负载下会红（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：`bstr_1064_t01_longest_chain_probe`（基面红、分支绿，PLAN-1157 的三轮组跑都是）与 `bstr_1064_v01_large_64k_a2r`（断言「A2R 64KB 测试不超过 10s」：隔离 8/8 过 1.9～2.5s，16 路并发 16/16 过 7.7～9.1s，48 路并发 0/48 过 15～41s）。都不在 PLAN-1157 的 diff 里。
+- **owner**：`bstr_1064` 车道的属主（auto-lang）。
+- **关闭条件**：两条断言不再依赖墙钟（或阈值按负载校准），`ace-av` 组跑在并发下稳定。
+
+## D-1157-02 — 状态携带：`Dyn` 元素容器里的 `i64` 作为 JSON 数字携带，读回时超出 32 位静默变成双精度（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：`[1, 5000000000i64]`、`{"n": 7i64}` 的静态类型里没有叶子，调用处的门查不到；保存成 `[1,5000000000]`，读回后 `rows[1] + 0` 得 `run/av.trap/DynTypeMismatch`，变宽本身没有诊断。`u64` 在保存处被拒（`cannot serialize u64`）。规范按实测写明、用例钉住现状（PLAN-1157 第三轮 R-21）。
+- **owner**：`json.value/1` 序列化器的属主（保存处的 `I64` 臂，`experimental/ace/crates/av-core/src/json_value.rs`），或状态携带的后续计划（给 64 位整数加类型化读取）。
+- **关闭条件**：`i64` 在保存处被具名拒绝，或有等价的类型化读取使其往返不失真；钉住现状的用例随之改写。
+
+## D-1157-03 — 嵌套列表字面量在公开桥缺省 16 MiB 前端栈上 194 层起让进程栈溢出中止（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：经 `run_shell_script` 保存一个 194 层嵌套的列表字面量，进程以「thread '<unknown>' has overflowed its stack」中止，宿主无法捕捉；2 MiB 上 22 层起、8 MiB 上 96 层起；32 MiB 上 255 层仍能保存。PLAN-1150 登记的前端递归性质，PLAN-1157 只在规范里写明（第五轮 R-34、第六轮 R-38）。
+- **owner**：ACE 前端（源级解析与解析器的递归深度）。
+- **关闭条件**：超深的嵌套字面量得到具名诊断或 `Resource` 结局而不是进程中止，边界与栈大小的关系有文档。
+
