@@ -50,7 +50,7 @@ fn main() {
         "cell     : {} type={} width={}",
         cell.name, cell.spelling, cell.width
     );
-    if cell.width < 24 {
+    if cell.width < 16 {
         fail(&format!(
             "record width {} is below the User shape",
             cell.width
@@ -94,10 +94,10 @@ fn main() {
         buf.truncate(written as usize);
         buf
     };
-    // The layout of `User { name str, age int }`: name at +0 (ptr, len),
-    // age at +16.
+    // The owned record layout of `Profile { name str, years int }`:
+    // name at +0 (ptr i64, len i32 = 12 bytes, align 8), years at +12.
     let name_len = |img: &[u8]| -> i32 { i32::from_le_bytes([img[8], img[9], img[10], img[11]]) };
-    let age = |img: &[u8]| -> i32 { i32::from_le_bytes([img[16], img[17], img[18], img[19]]) };
+    let age = |img: &[u8]| -> i32 { i32::from_le_bytes([img[12], img[13], img[14], img[15]]) };
 
     for slot in roots.iter_mut() {
         let status = call(&init, slot);
@@ -128,10 +128,10 @@ fn main() {
 
     let grow = entry("handler", Some("Grow"));
     call(&grow, &mut roots[0]);
-    if age(&image(&mut roots[0])) != 1 {
+    if age(&image(&mut roots[0])) != 1 || name_len(&image(&mut roots[0])) != 9 {
         fail("the scalar leaf did not update");
     }
-    println!("scalar   : a.age=1");
+    println!("scalar   : a.years=1 while name_len stays 9");
 
     let clear = entry("handler", Some("Clear"));
     call(&clear, &mut roots[0]);
