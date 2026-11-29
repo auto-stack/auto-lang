@@ -21,7 +21,9 @@ use crate::link_driver::{self, ObjectInput};
 use crate::symbols;
 use crate::MnError;
 use ace_av_core::mir::MirModule;
-use ace_core::source::age_component::compile_component_event_program_allow_stateless;
+use ace_core::source::age_component::{
+    compile_component_event_program_allow_stateless, compile_component_event_program_root,
+};
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_lowering::{lower_checked_auto_language_with_init, lower_checked_owned_with_init};
 use std::path::Path;
@@ -436,15 +438,9 @@ pub fn build_root(
             ),
         ));
     }
-    let program = compile_component_event_program_allow_stateless(
-        source,
-        module_path,
-        alias,
-        capabilities,
-        None,
-        true,
-    )
-    .map_err(|ds| front_door_error(&ds))?;
+    let program =
+        compile_component_event_program_root(source, module_path, alias, capabilities, None, true)
+            .map_err(|ds| front_door_error(&ds))?;
     let init_names = [program.init_def_id.clone()];
     let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
         lower_checked_auto_language_with_init(
@@ -556,7 +552,7 @@ pub fn build_root(
                     format!("event cell `{cell_name}` missing from the lowered globals"),
                 )
             })?;
-        let slot = root_layout.cells.get(ordinal).copied().ok_or_else(|| {
+        let slot = root_layout.cells.get(ordinal).cloned().ok_or_else(|| {
             MnError::Unsupported(
                 "acmod.state.unsupported-carrier",
                 format!("model field `{cell_name}` has no state-root slot"),

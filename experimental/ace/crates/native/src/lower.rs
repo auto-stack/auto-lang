@@ -924,6 +924,37 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
+    /// PLAN-1165 B-4: clone a record's owned leaves from `src_addr` into
+    /// `dst_addr`, releasing the destination's own leaves first. Both are
+    /// plain byte addresses (a root cell or an aggregate slot).
+    fn clone_record_to_addr(
+        &mut self,
+        dst_addr: Value,
+        src_addr: Value,
+        ty: u32,
+        size: u64,
+    ) -> Result<(), String> {
+        let flags = MemFlags::trusted();
+        let paths = self.paths_of(ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let old = self.fb.ins().load(types::I64, flags, dst_addr, off);
+            self.rt_free(old);
+        }
+        self.copy_agg_bytes(dst_addr, src_addr, size, ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let sp = self.fb.ins().load(types::I64, flags, src_addr, off);
+            let sl = self.fb.ins().load(types::I32, flags, src_addr, off + 8);
+            let (np, nl) =
+                self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+            self.negative_guard(nl)?;
+            self.fb.ins().store(flags, np, dst_addr, off);
+            self.fb.ins().store(flags, nl, dst_addr, off + 8);
+        }
+        Ok(())
+    }
+
     fn paths_of(&self, ty: u32) -> Vec<Vec<u16>> {
         self.str_paths.get(&ty).cloned().unwrap_or_default()
     }
@@ -3607,7 +3638,21 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Stateful => {
                 let slot = self.stateful_cell(*global)?;
                 let (address, _) = self.global_address(*global)?;
-                if slot.is_str {
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    if let SlotRep::View(view) = self.reps[*dst as usize] {
+                        // A record view aliases the cell (no copy, no free).
+                        self.fb.def_var(view, address);
+                    } else {
+                        let d = self.agg_addr(*dst)?;
+                        self.clone_record_to_addr(
+                            d,
+                            address,
+                            ty,
+                            u64::from(slot.record_size),
+                        )?;
+                    }
+                } else if slot.is_str {
                     let flags = MemFlags::new();
                     let p = self.fb.ins().load(types::I64, flags, address, 0);
                     let l = self.fb.ins().load(types::I32, flags, address, 8);
@@ -3643,7 +3688,16 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let slot = self.stateful_cell(*global)?;
                 let (address, _) = self.global_address(*global)?;
                 let flags = MemFlags::new();
-                if slot.is_str {
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let src_addr = self.view_addr(*src)?;
+                    self.clone_record_to_addr(
+                        address,
+                        src_addr,
+                        ty,
+                        u64::from(slot.record_size),
+                    )?;
+                } else if slot.is_str {
                     // Write: clone the source first, then replace — the old
                     // cell value is released exactly once, through the epoch
                     // queue when a call is open.
@@ -3669,6 +3723,27 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::GlobalTake { dst, global } if self.mode == LowerMode::Stateful => {
                 let slot = self.stateful_cell(*global)?;
+                if slot.record_size > 0 {
+                    // Move the record out: bytes to the destination (its
+                    // own leaves free first), the cell zeroed.
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let (address, _) = self.global_address(*global)?;
+                    let d = self.agg_addr(*dst)?;
+                    let paths = self.paths_of(ty);
+                    let flags = MemFlags::trusted();
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        let old = self.fb.ins().load(types::I64, flags, d, off);
+                        self.rt_free(old);
+                    }
+                    self.copy_agg_bytes(d, address, u64::from(slot.record_size), ty);
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        self.fb.ins().store(flags, zero, address, off);
+                    }
+                    return Ok(());
+                }
                 if !slot.is_str {
                     return Err("mn.unsupported.instruction: GlobalTake of a scalar cell".into());
                 }
@@ -3720,7 +3795,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         layout
             .cells
             .get(ordinal as usize)
-            .copied()
+            .cloned()
             .ok_or_else(|| format!("missing global cell #{ordinal}"))
     }
 

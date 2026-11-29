@@ -65,12 +65,18 @@ pub const EPOCH_MAGIC: u64 = 0x1165_aced_0001;
 pub const QUEUE_ENTRY: u32 = 16;
 
 /// One cell's place in the root.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct CellSlot {
     pub offset: u32,
     pub width: u32,
     pub carrier: Option<Type>,
     pub is_str: bool,
+    /// A record cell's byte size (0 otherwise).
+    pub record_size: u32,
+    /// Root-relative offsets of the record's owned `str` leaves, in the
+    /// lane's declaration order (the release pass and the write clone
+    /// walk these).
+    pub str_offsets: Vec<u32>,
 }
 
 /// The whole root layout of one module.
@@ -142,10 +148,45 @@ fn queue_capacity(module: &MirModule) -> u32 {
     worst
 }
 
+/// The owned `str` leaf offsets of a record type, root-relative inside the
+/// record.
+fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> {
+    let mut cache = std::collections::BTreeMap::new();
+    let paths = crate::layout::str_field_paths(module, ty)?;
+    let mut offs = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut at = 0u32;
+        let mut cur = ty;
+        for index in &path {
+            let records = match module.types.get(cur as usize) {
+                Some(MirType::Record(r)) => r.clone(),
+                _ => {
+                    return Err(MnError::Unsupported(
+                        "acmod.state.unsupported-carrier",
+                        "str path leaves a non-record type".into(),
+                    ))
+                }
+            };
+            let l = crate::layout::record_layout(module, cur, &records, &mut cache)?;
+            let field = records.fields.get(*index as usize).ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.state.unsupported-carrier",
+                    "str path names a missing field".into(),
+                )
+            })?;
+            at += l.field_off[*index as usize] as u32;
+            cur = field.ty;
+        }
+        offs.push(at);
+    }
+    Ok(offs)
+}
+
 /// Compute the root layout of `module`.
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     let mut cells = Vec::with_capacity(module.globals.len());
     let mut at = HEADER_BYTES;
+    let mut record_layouts = std::collections::BTreeMap::new();
     for global in &module.globals {
         let mirrored = module.types.get(global.ty as usize);
         if matches!(mirrored, Some(MirType::Str | MirType::StrView)) {
@@ -154,8 +195,25 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 width: STR_CELL_BYTES,
                 carrier: None,
                 is_str: true,
+                record_size: 0,
+                str_offsets: Vec::new(),
             });
             at += STR_CELL_BYTES;
+            continue;
+        }
+        if let Some(MirType::Record(r)) = mirrored {
+            let l = crate::layout::record_layout(module, global.ty, r, &mut record_layouts)?;
+            let size = (l.size as u32).max(1);
+            let str_offsets = record_str_offsets(module, global.ty)?;
+            cells.push(CellSlot {
+                offset: at,
+                width: size,
+                carrier: None,
+                is_str: false,
+                record_size: size,
+                str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
+            });
+            at += (size + 7) & !7;
             continue;
         }
         let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
@@ -172,6 +230,8 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             width: carrier.bytes(),
             carrier: Some(carrier),
             is_str: false,
+            record_size: 0,
+            str_offsets: Vec::new(),
         });
         at += CELL_STRIDE;
     }
@@ -330,11 +390,18 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     // zero the cells and the queue. A second release walks null pointers
     // (uncounted no-ops), so it is idempotent.
     {
-        let str_cells: Vec<u32> = layout
+        // Every owned leaf the root holds: a `str` cell's pair pointer and
+        // each `str` field of a record cell.
+        let owned_offsets: Vec<u32> = layout
             .cells
             .iter()
-            .filter(|c| c.is_str)
-            .map(|c| c.offset)
+            .flat_map(|c| {
+                if c.is_str {
+                    vec![c.offset]
+                } else {
+                    c.str_offsets.clone()
+                }
+            })
             .collect();
         let free_id = om
             .declare_function(
@@ -353,7 +420,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 let state = entry_params(&fb)[0];
                 let free = om.declare_func_in_func(free_id, fb.func);
                 let flags = MemFlags::new();
-                for off in &str_cells {
+                for off in &owned_offsets {
                     let at = fb.ins().iadd_imm(state, i64::from(*off));
                     let ptr = fb.ins().load(types::I64, flags, at, 0);
                     fb.ins().call(free, &[ptr]);
@@ -375,7 +442,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     }
 
     // One field-read export per cell.
-    let needs_memcpy = layout.cells.iter().any(|c| c.is_str);
+    let needs_memcpy = layout.cells.iter().any(|c| c.is_str || c.record_size > 0);
     let memcpy_id = if needs_memcpy {
         Some(
             om.declare_function(
@@ -399,6 +466,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
         let symbol = field_entry_symbol(ordinal as u32);
         let offset = cell.offset;
         let is_str = cell.is_str;
+        let record_size = cell.record_size;
         let width = cell.width;
         let carrier = cell.carrier;
         define_export!(
@@ -416,7 +484,29 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 let (state, out, cap, status) = (params[0], params[1], params[2], params[3]);
                 let flags = MemFlags::new();
                 let at = fb.ins().iadd_imm(state, i64::from(offset));
-                if is_str {
+                if record_size > 0 {
+                    // A record read-back is its byte image: `>= 0` the
+                    // bytes written, capacity short = `-size`.
+                    let fits = fb.ins().icmp_imm(
+                        IntCC::SignedGreaterThanOrEqual,
+                        cap,
+                        i64::from(record_size),
+                    );
+                    let short = fb.create_block();
+                    let copy = fb.create_block();
+                    fb.ins().brif(fits, copy, &[], short, &[]);
+                    fb.switch_to_block(short);
+                    let neg = fb.ins().iconst(types::I32, -i64::from(record_size));
+                    fb.ins().return_(&[neg]);
+                    fb.switch_to_block(copy);
+                    let memcpy = memcpy_id
+                        .map(|id| om.declare_func_in_func(id, fb.func))
+                        .expect("a record cell implies the byte copier");
+                    let size64 = fb.ins().iconst(types::I64, i64::from(record_size));
+                    fb.ins().call(memcpy, &[out, at, size64]);
+                    let written = fb.ins().iconst(types::I32, i64::from(record_size));
+                    fb.ins().return_(&[written]);
+                } else if is_str {
                     let ptr = fb.ins().load(types::I64, flags, at, 0);
                     let len = fb.ins().load(types::I32, flags, at, 8);
                     let fits = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, len);

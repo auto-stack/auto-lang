@@ -610,7 +610,10 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
         // B-2: scalars ride a machine word, `str` rides an owned (ptr,len)
         // pair, records arrive with B-4.
         let carrier = scalar_global_carrier(cell).is_some()
-            || matches!(cell, Some(MirType::Str | MirType::StrView));
+            || matches!(
+                cell,
+                Some(MirType::Str | MirType::StrView | MirType::Record(_))
+            );
         if !carrier {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",

@@ -291,8 +291,10 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 )));
             }
         }
-        // 4/8 are scalar carriers, 16 is the owned str pair (B-2).
-        if !matches!(row_field(cell, list, "width")?.as_u64(), Some(4 | 8 | 16)) {
+        // 4/8 are scalar carriers, 16 the owned str pair, larger values a
+        // record's byte image (always a multiple of 4).
+        let width = row_field(cell, list, "width")?.as_u64().unwrap_or(0);
+        if width < 4 || width > 4096 || width % 4 != 0 {
             return Err(mismatch(format!(
                 "receipt `cells[{index}].width` is not a scalar carrier width"
             )));
