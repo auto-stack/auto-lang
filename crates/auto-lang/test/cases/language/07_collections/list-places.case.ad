@@ -1348,8 +1348,8 @@ code: "source.list-new-empty"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C4"
-skip-reason: "runtime/observation divergence from the declared oracle (unclassified)"
+skip-issue: "D-1144-C2"
+skip-reason: "semantic divergence from the AV reference oracle at code source.undefined on the direct AC scalar face"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
