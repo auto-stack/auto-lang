@@ -1,16 +1,16 @@
 ---
 plan_id: PLAN-1073
-status: drafting
+status: execution_done
 feature_name: AutoUI Tauri 工程接管
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-19
+updated_at: 2026-11-30
 plan_revision: 1
-current_step: 0
+current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-978, PLAN-1072]
-supersedes_spec_components: []
-new_spec_components: []
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md#10.1, docs/specs/ace-migration/m2-autoui.md#10.2]
+new_spec_components: [docs/specs/ace-migration/m2-autoui.md#tauri-工程接管plan-10732026-11-30]
 touched_goals: [GOAL-002]
 ---
 
@@ -46,6 +46,17 @@ AutoMan v0.6 的通用 UI CLI 验收聚焦 Vue Web 与 A2R/Iced。本计划沿 T
 
 每组开工确认精确输入源、对应原用例、接口 owner 及身份。共享语义和 ABI 由原 owner 串行写入，变化时重验实际受影响格。已有阶段收据保留其验收边界。
 
+### 规范增量
+
+- **规范目标**：`docs/specs/ace-migration/m2-autoui.md`（worktree 已备，commit `4fd114beb`）
+  - 改 §10.1 TAURI 行与 §10.2 网格 TAURI 行：`待 WEB` → `✅ 落主（PLAN-1073）`，列出窗口档与 prep 入口。
+  - 新增 `## Tauri 工程接管（PLAN-1073，2026-11-30）`：入口序列；后端 crate 布局与写事务（`gen/back/rust.pending` 换入、`tauri.backend.*` 具名零写入拒绝、确定性收据）；适配层桥接表；IPC 契约的 Tauri 2 运行时事实（camelCase 键、Channel 流、`__CHANNEL__:<id>` 线格式、前缀可选、类型单源）；壳接线（path 依赖、`use <backend>::api;`、`build.rs` AppManifest、capability 授权标识 `_`→`-`）；验证入口；边界。
+- **债务账本目标**：`docs/plans/KNOWN-DEBT-AND-RISKS.md`（同 commit）：D-1073-01（lane 不派生调后端的 handler）、D-1073-02（983 ACE A2R 腿未接 Tauri 面）、D-1073-03（auto-ui 默认 feature 构建红，基线既有）、D-1073-04（a2r 两处缺口由后处理兜底）、D-1073-05（`tauri dev` 开发服务器支路与 `commands.rs` 未使用 `Manager` 警告）。
+
+**授权（2026-11-30 `/goal 完成计划1073`）**：全链一次授权——work（含建 worktree）→ review → 合同内有界修复 → merge（规范沉淀、归档、worktree 清理、落地核查）。不改目标/验收/阈值/仓与动作范围；merge 须有绑定当前 `plan_revision` 与已复审提交的 final `pass`。
+
+**实施仓（T-01 路径校正）**：计划 §8 点名的 `auto-ui/crates/auto-ui-tools/src/tauri.rs`、`tauri_backend.rs` 位于独立仓 **`D:/autostack/auto-ui`**（auto-lang 主检出无该路径；`git ls-files | grep auto-ui-tools` 仅命中 `docs/specs/auto-ui-tools/*.md`）。沿 1072 先例以双仓组 `D:/autostack/.wt/lang-1073/{auto-lang,auto-ui}`（+ auto-down detached 兄弟）实施，计划簿记留 auto-lang 主检出。
+
 ## 6. 测试设计
 
 沿原 V-B-TAURI、V-TS-CONSUMER-UI 的 Tauri 格，跑真实产物生成、编译、窗口启动、invoke/事件、拒权、坏源/坏工程、关闭重开与旧 emitter 零回退。
@@ -62,11 +73,11 @@ AutoMan v0.6 的通用 UI CLI 验收聚焦 Vue Web 与 A2R/Iced。本计划沿 T
 
 ## 8. 执行步骤
 
-- [ ] **T-01｜work｜冻结工程**。从原 980 Tauri 工程、`auto-ui/crates/auto-ui-tools/src/tauri.rs` 和 `tauri_backend.rs` 核对调用路径与工具链。
+- [x] **T-01｜work｜冻结工程**。从原 980 Tauri 工程、`auto-ui/crates/auto-ui-tools/src/tauri.rs` 和 `tauri_backend.rs` 核对调用路径与工具链。
 
-- [ ] **T-02｜work｜完成生成与桥接**。接 Vue 生成接口和真实 Rust 后端，复用已有权限、诊断和工程生成事务。
+- [x] **T-02｜work｜完成生成与桥接**。接 Vue 生成接口和真实 Rust 后端，复用已有权限、诊断和工程生成事务。
 
-- [ ] **T-03｜work｜实跑产品窗口**。执行原 V-B-TAURI 工程级命令，收集真实 invoke、事件、失败保旧、退出重开和闭包证据。
+- [x] **T-03｜work｜实跑产品窗口**。执行原 V-B-TAURI 工程级命令，收集真实 invoke、事件、失败保旧、退出重开和闭包证据。
 
 - [ ] **T-04｜review｜独立复审**。逐项核 AC-01..03、原任务和实际反例，修复发现后复验。
 
@@ -76,6 +87,104 @@ AutoMan v0.6 的通用 UI CLI 验收聚焦 Vue Web 与 A2R/Iced。本计划沿 T
 
 2026-11-19 stage: new，规划与交接基面 78b375bf4，实施与复审待执行。
 
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 1 | from: drafting | to: work | status: executing | outcome: pass | worktree: D:/autostack/.wt/lang-1073/{auto-lang,auto-ui,auto-down}（lang/ui @ plan-1073-dev，down detached）| commit: lang a47671c7865201a8b2dfa403f3b8338491df7ebb, ui 9546befe605270ada2eb2e0c9f72759b7749dcdf, down 456c86ac886f9781e56f6153ce9aa41cd59e5c8e | next: work`（授权见 §4；`plan-artifacts/plan-1073/` 已建，owner=PLAN-1073，用途=本计划唯一暂存区，在途。主检出预检：auto-lang 仅 `docs/design/**` WIP、auto-ui 仅 `docs/design`+`docs/plans` WIP，均非代码路径；与 1073 改件零重叠，不触。依赖核：980/978/1072 均 archived，985 executing、1074 drafting 属 Tauri 面之外的前置候选，T-01 核实是否实际消耗。）
+
+2026-11-30 stage: work（T-01 冻结工程）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass | worktree: `D:/autostack/.wt/lang-1073/{auto-lang,auto-ui}` @ `plan-1073-dev` + 兄弟 `{auto-down 456c86ac8, auto-web 5d97406, auto-man 30891a5}` detached（只读消费，不改）| task_ids: T-01 | evidence: 静态勘定 + 两个只读探针（原始输出在 `plan-artifacts/plan-1073/`，摘要如下）。
+
+**①调用路径（冻结）**。`generate_ui("tauri")`=`tool_ops.rs:231-245`（`incremental_compile_changed` → `VueProject::from_workspace_with_request` → 缺则 `generate()` → `generate_tauri_backend`，硬错）；`run_ui("tauri")`=`tauri.rs:42-192`（Vue 工程 → `auto_api_gen::api_gen::generate_api(root,"tauri")` → 后端 crate → 依赖安装 → `tauri init --ci --force` → 再生 commands → 注册 → `tauri dev`）。`build_ui` 不服务 tauri（`host.rs:54`，由 `tauri dev` 自带构建）。
+
+**②既有缺陷（基线实测，T-02 修复面）**：
+- `tauri_backend.rs:143-201` `extract_types`/`extract_commands` 为**硬编码占位**（`getuser/listusers/…`，与任何 `api.at` 无关，`TODO` 自述）；`:205` 包名写死 `api-example-backend`；占位命令用 `#[command]` 非 `#[tauri::command]`。
+- **路径错配**：后端落 `gen/back/rust`（`tool_ops.rs:447` 亦如此声明），`tauri.rs:237-270` 注入的依赖却是 `../../rust`（=`gen/front/rust`）或 `../../../back/rust`，均不可解析——壳工程从未链上后端。
+- **类型双源**：`auto-lang-core/src/api/targets/tauri.rs:319-359` 在 `commands.rs` 内联 `pub struct Todo`（`int`→`i32`），同时命令体调外部 `api::{fn}`（a2r 的 `Todo` 为 `i64`、无 serde）——同名异型，即使路径修好也 E0308。
+- **参数键**：Rust 命令为裸 `#[tauri::command]`，TS 客户端 `api_gen.rs:199-207` 发原始 snake_case 键；Tauri 2 默认期望 camelCase——多词参数必坏（真窗口实证见④）。
+- **流式端点**：Rust 侧 `tauri.rs:122-131` 要求 `on_event: tauri::ipc::Channel`，TS 客户端无 Channel 调用形（`:192/199` 仅 `invoke`）——事件链断。
+- `tauri.rs:116-118` 后端生成失败被降级为 `⚠ skipped`（失败不诊断）；权限面 `capabilities/default.json` 仅 `tauri init` 的 `core:default`，与契约无关联。
+- 仓内**无任何 Tauri 工程夹具/示例**（两仓 `pac.at` 全为 `render: "vue"`）；既有覆盖仅 `tool_process.rs:1457-1483` 目录算术、`auto-api-gen/src/api_gen.rs:252-345` 三例内联单测（mock IPC）、`targets/tauri.rs:397-489` 单测。
+
+**③消费的已交接口（身份）**：
+- **1072 Vue lane**：`vue.rs:8595` `AUTO_UI_ACE_VUE=1` + feature `ace-vue`（缺 feature=`ace.vue-lane-unavailable` 具名拒，`:8775`）；Tauri 两个入口均经 `from_workspace_reads`（`:4189/4406/4744`）与 `incremental_compile_changed`（`:7546/7776/7953`）到达 lane——`app.at` 与 `components/*.at` 走 lane，`pages/widgets/stores/` 及 front 兄弟 `.at` 仍 legacy（1072 §15 边界不变）。
+- **978**：交付物为 `ace-m2-build`/`ac-build`（语言仓 experimental）；Tauri 壳经 `tauri dev`→cargo 构建，后端 crate 消费同族生成 cargo 面 `auto_api_gen::rust_workspace::write_shared_cargo_config`（`auto-generation-core/src/rust_workspace.rs:14`）。不直接调用 `ac-build` CLI。
+- **真实后端 Rust 接口**：`auto_api_gen::shared_generation`（=`auto-generation-core/src/shared_generation.rs`，公开）：`try_full_parse`、`transpile_back_module_to_rs(_with_proofs)`、`post_process_db_rs`、`post_process_companion_rs`、`promote_api_types_in_companion`、`extract_db_fn_names`。
+- **983 ACE A2R 腿**（auto-web 公开 `ace_a2r_lane::{engine_is_ace, emit_api_module}`，`AUTO_WEB_A2R_ENGINE=ace`，子集=int/str/bool 且无 db.at，门外写前具名拒）——Tauri 面是否接入由 T-02 按实测决定。
+- **1074**（公共 A2R 工程宿主链，drafting 0/10）：**本计划不消耗其新增接口**；多文件 A2R 后端闭包仍归 1074，Tauri 后端函数体沿上述既有转译道，具名记账不冒 ACE 交付。
+
+**④工具链（真窗口实证，原型 `probe-tauri-check`）**：`tauri-cli 2.13.0`、crate `tauri 2.13.0`/`tauri-build 2.8.0`/`tauri-macros 2.8.0`、`rustc 1.98.0`、WebView2 Runtime `158.0.4370.45`、MSVC 2022、node `v25.2.1`、npm `11.6.0`/pnpm `11.7.0`/bun `1.3.12`；crates 走 aliyun 镜像。冷 `cargo check` ≤~2 分钟，原型 debug 全量 `cargo build` 47s，增量（仅 capability 变更）3.2s；窗口启动→自驱→关窗退出 **~0.5s/轮，两轮一致**。语义：`rename_all="snake_case"`+snake 键 ✅／camel 键 ❌`missing required key user_name`；`AppManifest` 声明后命令**默认拒**，capability 列 `allow-<cmd>` 才放行，未列者 ❌`<cmd> not allowed. Permissions associated with this command: allow-<cmd>`；无 capability=全拒（含 `core:window:allow-close`）；Channel `invoke('tick',{onEvent:ch})` ✅ 3 条；未注册命令 ❌`nope not allowed. Command not found`。Tauri 2.13 `AppManifest::new()` 无参。
+
+**⑤原分母定位**：V-B-TAURI/AC-B-TAURI=980 §6 第 782 行/§7 第 874 行；V-TS-CONSUMER-UI Tauri 格=980 第 823/893 行；B-TAURI-I/V/R=980 第 1040-1044 行；规范 `m2-autoui.md` §10.1 TAURI 行"待 WEB"、§10.2 网格。原始预期（独立 oracle）：窗口内 invoke 返回值=后端函数真实返回；事件=Channel 消息序列；拒权=ACL 拒绝文案；均不经生成器自证。
+
+next: T-02。
+
+2026-11-30 stage: work（T-02 生成与桥接）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass | worktree: `D:/autostack/.wt/lang-1073/{auto-lang,auto-ui}` @ `plan-1073-dev` | task_ids: T-02 | code_commit: auto-lang `6e8c6dd48`（基于 `a47671c78`）, auto-ui `0a03ffb0`（基于 `9546befe`）| evidence: 单测+集成测试实测（命令与计时见下表）。
+
+**实施（修复 §9 T-01 ② 全部既有断点）**。
+- *auto-lang（IPC 契约两端）* `auto-api-gen/src/api_gen.rs`、`auto-lang-core/src/api/targets/{tauri,mod}.rs`：①TS 客户端 IPC 参数键改 camelCase（Tauri 2 按 camelCase 解析到 snake_case Rust 参数；TS 形参名不变）；②流式端点客户端改为 `function f(..., onEvent: Channel<T>)`（原仅 `invoke`，Rust 命令却要求 `on_event`）；③流式命令体由同步 `for` 改为 `futures::StreamExt::next().await` 消费（a2r 的 `~Stream` 是 `impl futures::Stream`，原命令体不可编译）；④`to_rust_type` 补 Auto 前缀可选 `?T`（原样透传为 `-> ?Todo`）；⑤`TauriGenerator::generate_with_types(Some(ident))`：契约类型改 `pub use <backend>::types::*` 单源（默认 `generate()` 逐字节不变，`test_plan734_tauri_fixture_matches_generator` 锁仍过）；⑥`tauri_ipc_type`（供后端适配层按同一映射生成）与 `tauri_backend_{package_name,lib_ident}`（后端包名单源）。
+- *auto-ui（后端 + 壳 + 流程）* `tauri_backend.rs`（重写）、`tauri.rs`、`tool_ops.rs`：①`plan_tauri_backend` 全内存规划 → `gen/back/rust.pending` 暂存 → 换入；解析/转译/桥接任一失败=`tauri.backend.*` 具名错且**零写入**；②crate=`types.rs`（serde，`int`→`i64` 同 a2r 存储视）+`api.rs`（适配层：IPC 型→实现型，`i32↔i64`/`String→&str`/拥有→借用/列表元素宽度/`Vec`·`Stream` 源）+`api_impl.rs`（api.at 去 `#[api]` 行转译，同形 struct 提升为 `pub use crate::types::X`）+`db.rs`/伴生模块（经 auto-lang 公开 pass）+`generation.json` 收据（fnv1a 输入哈希/命令清单，无时间戳→确定性）；③两条 a2r 既有缺口的机械后处理：被 `for x in &p` 迭代的 `&[T]` 参数改拥有 `Vec<T>`（`&&[T]` 非迭代器 E0277），委托调用处补 `.to_vec()`；④`wire_tauri_shell`：可解析的 path 依赖、`use <ident> as api;`、`build.rs` `AppManifest::new().commands(..)`、capability 向 `main` 窗授予 `core:default` + 恰好契约命令的 `allow-<cmd>`（用户手写 capability 只追加缺失授权）；⑤`generate_ui/run_ui("tauri")`：契约或后端生成失败=硬错（原 `⚠ skipped` 后照常启动）；`generate_ui("tauri")` 补出 IPC 客户端（与 run 路径对齐）。
+
+**边界（不超宣称）**。①后端函数体沿既有 a2r 转译道（auto-lang 公开 `shared_generation`）；多文件 ACE A2R 后端闭包归 PLAN-1074，本计划未消费其接口。②983 的 ACE A2R 腿（`AUTO_WEB_A2R_ENGINE=ace`）**未接入** Tauri 面：其子集门要求"无 db.at 且仅 int/str/bool"，接上只服务无状态纯标量工程，收益不抵面——记候选债务 D-1073-02。③**ACE Vue lane 不派生"handler 内调后端 API"**：`AUTO_UI_ACE_VUE=1` 下 `ace.vue-lane-unsupported`，缺席 `App[.Add/.Load/.Rename/.Sum]`（旧道回退禁用）——1072 遗留（`#6p` 分支内调用形），Tauri 的 V-TS-CONSUMER-UI 格因此只能覆盖 UI 面；UI handler→`@/lib/api` 这一段在文本层验证（见 `p1073_ipc_client_and_commands_match_the_backend_contract`）。④基线红（auto-ui master 默认 feature 构建失败）未动。
+
+**测试（本会话实测，`--features ace-vue`，worktree 冷编后）**：
+
+| 范围 | 结果 | 准备/编译 | 执行 |
+|---|---|---|---|
+| auto-lang `cargo test -p auto-lang-core --lib api::targets::tauri` | 6/6 | 复用热构建 | 0.00s |
+| auto-lang `cargo test -p auto-api-gen --lib` | 5/5（含既有 fixture 锁与 mock IPC 派发） | 复用 | 0.01s |
+| auto-ui `cargo test -p auto-ui-tools --features ace-vue --lib tauri_backend` | 8/8 | 复用 | 0.00s |
+| auto-ui `--test plan1073_tauri_backend` | 7/7 | 复用 | 1.26s |
+| auto-ui `--test plan1073_tauri_wiring -- --test-threads=1` | 1/1 | 复用 | 5.12s |
+| 真实语料编译核（手工，非日用测试） | `013-todo` 与夹具的后端 crate `cargo check` 均 Finished 0 警告 | 探针 target | 0.35–0.39s |
+
+新增用例（均 <10s）：`plan1073_types_reexport_from_backend_crate_or_inline_default`、`plan1073_ipc_type_matches_command_signature_mapping`（lang-core，各 <0.01s）；`plan1073_tauri_client_camel_case_keys_and_channel_streams`、`plan1073_tauri_backend_package_name_is_cargo_valid`（api-gen，各 <0.01s）；`plan1073_{backend_type_matches_a2r_storage_view,adapt_arg_and_ret_bridge_ipc_to_implementation,find_signature_reads_transpiled_functions,stream_sources_are_recognized,companion_stems_are_validated}`、`plan1073_shell_{cargo_dependency_replaces_stale_pre_1073_lines,lib_rs_registers_commands_once,build_rs_and_capability_follow_the_registered_commands}`（auto-ui lib，各 <0.01s）；集成 `p1073_backend_crate_is_generated_from_the_contract`、`p1073_backend_failure_keeps_the_previous_crate`、`p1073_backend_without_contract_is_a_noop`、`p1073_backend_refuses_reserved_companion_modules`、`p1073_backend_plans_a_real_example`、`p1073_ipc_client_and_commands_match_the_backend_contract`、`p1073_shell_wiring_binds_the_generated_backend`（合计 1.26s，串行）；`p1073_generate_ui_tauri_runs_the_ace_vue_lane_with_backend_and_ipc`（5.12s，含三次完整生成）。夹具 `auto-ui/crates/auto-ui-tools/tests/fixtures/plan1073-tauri-notes/`。
+
+next: T-03（预备构建车道 + 真实窗口档）。
+
+2026-11-30 stage: work（T-03 实跑产品窗口）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass | worktree: `D:/autostack/.wt/lang-1073/{auto-lang,auto-ui}` @ `plan-1073-dev` | task_ids: T-03 | code_commit: auto-lang `43fa6336f`（基于 `6e8c6dd48`）, auto-ui `99742d9e`（基于 `0a03ffb0`）| siblings（只读）: auto-down `456c86ac8`, auto-web `5d97406`, auto-man `30891a5` | evidence: 真实工具链实跑（摘要如下；原始日志在 `plan-artifacts/plan-1073/probe-*.log`，merge 时折叠删除）。
+
+**入口与命令（冻结）**。①预备构建车道 `cargo run -p auto-ui-tools --features ace-vue --example plan1073_tauri_build`（`auto-ui/crates/auto-ui-tools/examples/`，显式 prep，日用测试不触发编译）：复制夹具并把 `pac.at` 的 render 置为 `tauri` → `generate_report_with`（`frontends: ["tauri"]`，`AUTO_UI_ACE_VUE=1`）→ `materialize_ui_components`/`npm_install`/`install_shadcn_components` → `tauri::init_tauri` → `generate_api` + `wire_tauri_shell` → `vite build` → 去掉 devUrl 改内嵌 dist → `cargo build`。退出码 0；总耗时 57–66s（generate 3.8s；pnpm 各步 1.4–2.5s；vite build 0.66–2.13s；壳 cargo build 28–35s；撤权变体增量 4.8–5.5s）。产物 `target/p1073/{app-allowed.exe, app-denied.exe}`（debug，14.3MB 各一）+ `stamp.json`（夹具/生成器源/mjs/auto-lang 两文件的 SHA-256、rustc·cargo·node 版本、两仓 HEAD、两 exe 哈希）。②窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`。③真实产品入口 `run_tauri_project`（=`run_ui("tauri")`）一次性实跑探针（未入库）。
+
+**真实工具链在 T-03 揭出并修复的缺陷（单测的单词命令夹具无法暴露，均在首次壳构建中出现）**：(a) `tauri-build: invalid permission identifier 'allow-list_notes'`——Tauri 权限标识符不许下划线，tauri-build 把命令名 `_`→`-`（实测 ACL：`allow-list-notes`/`allow-add-note`…）；`shell_capability` 改按此映射。(b) `cannot find module or crate api`——表达式路径不向父模块解析 `use` 别名，壳根的 `use <backend> as api;` 到不了 `commands` 模块；改为壳根 `use <backend>::api;` + wired 形式的 `commands.rs` 首行 `use crate::api;`。(c) `no method named emit found for struct Channel<TSend>` / `expected InvokeResponseBody, found Value`——Tauri 2.13 的 `Channel` 需 `<serde_json::Value>` 类型参数且方法为 `send`。(d) 预备车道首跑 `frontends: ["vue"]`——夹具 pac 未声明 tauri render，被车道内的"必须产出后端 crate / frontends==tauri"断言当场拦下（断言保留）。
+
+**V-B-TAURI 真实窗口结果（WebView2 Runtime 158.0.4370.45，页面源 `http://tauri.localhost`，IPC 由页面内 `__TAURI_INTERNALS__.invoke` 发出，关闭=向主窗投递 WM_CLOSE）**：
+
+| 用例 | 断言的独立预期 | 实测 | 耗时 |
+|---|---|---|---|
+| `p1073_window_invoke_events_and_close` | `list_notes`=2 条种子；`add_note {noteTitle:"third"}`=`{id:3,…}`；`rename_note {noteId:1,noteTitle:"renamed"}`=`{id:1,title:"renamed"}`；`rename_note(99)`=`null`；`sum_ids {ids:[1,2,3]}`=6；再列可见写入（3 条，首条已改名）；`note_ticks` Channel 按序 3 条消息 + `{end:true,index:3}`；`nope`→`nope not allowed. Command not found`；WM_CLOSE→退出码 0 | 全部相符 | 0.684s |
+| `p1073_window_revoked_command_is_denied`（`app-denied.exe`，撤 `allow-rename-note`） | `list_notes` 仍放行且=种子；`rename_note`→`rename_note not allowed. Permissions associated with this command: allow-rename-note`；退出 0 | 全部相符 | 0.701s |
+| `p1073_window_close_and_reopen_resets_state` | 首开 `add_note`→id 3、退出 0；重开 `list_notes`=2 条种子（内存态复位）、退出 0 | 全部相符 | 1.253s |
+| `p1073_window_frontend_is_the_lane_product` | 页面含 lane 产物按钮 `Ping` 与文本 `Notes: notes`；点击后变 `Notes: pong`；退出 0 | 全部相符 | 0.896s |
+
+`test result: ok. 4 passed`，总 5.22s（含 stamp 逐项校验）。**负控**：门控开而无 `stamp.json` → 4 例具名失败 `tauri.window.preparation-missing`（不跳过）；stamp 条目与现源不符 → 具名失败 `tauri.window.preparation-stale: …`（开发中实测一次，4 FAILED）；门控关（`AUTO_UI_TAURI_E2E` 未设）→ 4 例不执行、打印 `not executed (window lane; not a PASS)`——**条件排除，不充 PASS**。**资源**：每例均经 WM_CLOSE 正常退出（exit 0），用例后无 `app-allowed/app-denied/app.exe` 残留进程。
+
+**真实产品入口**：`run_tauri_project(proj)` → Step 1 API client → Step 2 后端 crate `proj-back`（5 命令）→ Step 3/4 组件与依赖 → Step 5 `tauri dev`（DevCommand `cargo run` → `target\debug\app.exe`）→ 窗口出现 → WM_CLOSE → `Ok(())`，11.35s，无残留进程。**注**：该次探针工程的 `tauri.conf.json` 已被预备车道改为内嵌 dist（无 devUrl），所以 `beforeDevCommand`（vite dev @3000）这条"全新 init 后的开发服务器"支路**未实跑**——`init_tauri` 写出 devUrl 的分支只有代码走查，记观察项。
+
+**失败/恢复/保旧（产品级）**：契约解析失败或桥接拒绝 → 具名错且后端 crate 零写入（T-02 集成，逐字节比对旧 crate）；后端缺失时壳接线拒绝 `tauri.shell.backend-missing`（集成负控）；lane 无法派生的源在 `AUTO_UI_ACE_VUE=1` 下 `ace.vue-lane-unsupported`（集成负控，不回退旧道）；壳 rustc 失败时预备车道在复制前中止，旧预备 exe 不被替换（T-03 开发中 (a)(b)(c) 三次真实失败均如此）；重开=干净的新进程从种子启动。
+
+**资源与身份**：SDK=crates.io（aliyun 镜像）`tauri 2.13.0`/`tauri-build 2.8.0`/`@tauri-apps/{cli,api} 2.13.0`；目标=x86_64-pc-windows-msvc debug；源=夹具 `tests/fixtures/plan1073-tauri-notes/`（4 文件，哈希在 stamp）；平台=Windows 桌面会话（Linux/WSL 腿按 2026-11-14 裁定排除，归专用 Linux 环境）。
+
+**本会话测试汇总（work 阶段终态，均 `--features ace-vue`）**：
+
+| 模块/范围 | 结果 | 执行数/排除数 | 准备 | 执行 |
+|---|---|---|---|---|
+| auto-lang `-p auto-lang-core --lib api::targets::tauri` | 6/6 | 6/0 | 复用热构建 | 0.00s |
+| auto-lang `-p auto-api-gen --lib` | 5/5 | 5/0 | 复用 | 0.01s |
+| auto-ui `--lib tauri_backend` | 8/8 | 8/0 | 复用 | 0.00s |
+| auto-ui `--test plan1073_tauri_backend` | 7/7 | 7/0 | 复用 | 1.29s |
+| auto-ui `--test plan1073_tauri_wiring` | 1/1 | 1/0 | 复用 | 5.16s |
+| auto-ui `--test plan1073_tauri_window`（`AUTO_UI_TAURI_E2E=1`） | 4/4 | 4/0 | 预备车道 61s（显式，单独计时） | 5.22s |
+| auto-ui `--test plan1073_tauri_window`（门控关） | 不执行 | 0/4（条件排除，不充 PASS） | — | 0.00s |
+
+新增窗口用例 4 个均 <10s（见上表）。统一回归门：待终审后由 merge 在冻结提交上跑受影响固定组并集（见 T-04/T-05 收据）。
+
+next: review。
+
+`stage: work | plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1073/{auto-lang,auto-ui} | branch: plan-1073-dev（两仓）| base_commit: auto-lang a47671c7865201a8b2dfa403f3b8338491df7ebb, auto-ui 9546befe605270ada2eb2e0c9f72759b7749dcdf | code_commit: auto-lang 43fa6336f（代码，基于 6e8c6dd48）+ 4fd114beb（规范/债务，文档）, auto-ui 99742d9e（基于 0a03ffb0）| dependency_revisions: auto-down 456c86ac886f9781e56f6153ce9aa41cd59e5c8e, auto-web 5d97406, auto-man 30891a5（只读兄弟）| task_ids: T-01, T-02, T-03 | blockers: 无 | next_responsible_role: review（T-04，`review_scope: final`）`
+
+**移交就绪记录**。①work 自有 AC：AC-01（§5 原分母齐、输入/独立预期/负控/依赖可追溯）=T-01 ①③⑤ + 夹具/stamp；AC-02（真产品入口及适用原检查、故障/恢复/资源/来源身份）=T-03 真实窗口 4/4 + 真实入口 `run_tauri_project` + 负控 + stamp 身份；AC-03（同树冻结独立复审、交付 source/SDK/ABI 与证据）=待 T-04。②合同内未决发现：无（边界五项已具名入 D-1073-01..05，不在本计划合同内）。③统一回归门：**留给 merge 在冻结提交上执行**——auto-lang 受影响固定组并集 `cargo t auto-lang-core auto-api-gen`（本会话已跑一遍，见下）；auto-ui 受影响面=`auto-ui-tools` 的 Tauri/lane/工具协议测试目标（无 `cargo t` 固定组覆盖，按 `--features ace-vue` 显式目标）。④身份：lang HEAD `4fd114beb`、ui HEAD `99742d9e`，两树干净。
+
+**固定组实跑（auto-lang worktree，`cargo t auto-lang-core auto-api-gen`，2026-11-30）**：`auto-api-gen` PASS；`auto-lang-core` 1689 run / 1678 passed / **11 failed** / 128 skipped，总 113s（与另一会话的 `nextest -p ace-native` 并行）。11 红全部为 `test_cases::aac_baseline::tests::v01..v06`（6）与 `test_cases::obligation_ledger::tests::p985_*`（5）——**基面重放**：把本计划改动文件还原到 `a47671c78` 后同 11 例同样失败（3 passed / 11 failed），即基面既有红、与 API targets 改动无关，不判为本计划回归。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 2 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1073/{auto-lang,auto-ui} @ plan-1073-dev | commits: lang 43fa6336f + 4fd114beb, ui 99742d9e | 证据锚点: 真实 Tauri 窗口档 4/4（invoke/Channel 事件/撤权/关闭重开）+ 真实入口 run_tauri_project Ok + 单测/集成 31 例全绿 | next: review`
+
 ## 10. 待澄清事项
 
-由 T-01 核实原用例位置、实际依赖接口与待冻结的生产入口。
+T-01 已核（§9 收据）。**观察项（非阻塞）**：①auto-ui master 默认 feature 构建红（`auto-ui-runtime` `ase_gallery.rs:223` 非测试 `todo_closure_files` 与 `iced/renderer/devtools.rs:5452/5462` 引用 `ace-bridge` 门控模块，5×E0433；lang `a47671c78` × ui `9546befe` 基面实测，日志 `plan-artifacts/plan-1073/probe-baseline-build.log`）——非本计划改面，本计划所有 auto-ui-tools 构建以 `--features ace-vue` 规避，候选债务 D-1073-03 记入 KNOWN-DEBT。②原 `tauri_backend.rs` 占位/路径错配/类型双源为既有缺陷，由 T-02 修复（非范围变更：原合同 B-TAURI-I 即"接 Rust backend 生成"）。
