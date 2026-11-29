@@ -1,0 +1,30 @@
+// PLAN-1104（T-02）platformer-2d Shard 的 AC 组件方言输入（`present` 闸形）——
+// 迁移自 PLAN-1100 迁移闭包 `av/tests/fixtures_plan1100/shard.at`
+// （39cb255493604fc8…；上溯 age-examples `src/shard.at` c50bd09a841cf7e2…）。
+//
+// 迁移面（DEC-1104-01 = A 有界交付，agent 默认、待用户确认）：
+//   * `emit .Got(1)` **不迁**：含 `emit` 的 handler 属 `body_foreign`
+//     （980 #6o 合同：不铸检查函数），AC 模块没有该入口（见
+//     `shard_emit.at` 的边界用例）。去掉 `emit` 后只剩一次性 `present`
+//     闸——**relay 到根的计数真值不可达**，本文件不得读作完整 G2-04；
+//   * `node Shard(cx: float, cy: float, geo: Mesh2D, tint: Material2D)` 参数头
+//     与 `view-2d { shape2d disc { … } }` 不迁（age-package 面 / 场景侧）。
+node Shard {
+    model {
+        present int = 1
+    }
+    msg {
+        Grab(int)
+    }
+    view {
+        text "1" (text: .present)
+    }
+
+    on {
+        .Grab(ph) -> {
+            if present == 1 {
+                present = 0
+            }
+        }
+    }
+}
