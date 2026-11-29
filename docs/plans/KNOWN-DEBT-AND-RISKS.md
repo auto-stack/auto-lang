@@ -5618,6 +5618,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **2026-11-29 再关闭一层（`dd6ea1a48`）**：(b) List cell 已端到端打通——`av.parity.1085.list-global` 在真实 PE 上 exit 42，矩阵 90 PASS。该行的根因不在原生 cell 层而在绑定与脚本检查：无标注模块 `var` 被投影成脚本项下的 `var-stmt`（类别 `local_var_decl`），脚本里的函数入口是 `nested-fn-stmt`；见计划 T-04 记录。**仍开**：(a) owned 文本 cell。
 - **2026-11-29 cell 验证项盘点后仍开（`f63d08952`）**：r5 第 4 条的五项里，「释放」没有可观察的验证手段；初始化失败的除零一例（`var b = a - 1`、`var c = 4 / b`）被路由到不支持 cell 的标量车道，得到 `gen1.scalar-trap`「module global cells are outside the mn surface」而非陷阱；list cell 整体重新赋值（`items = [1, 2]`）与复合下标写（`items[1] += 1`）仍 `hir.unsupported`；无控制台效果的文本 cell（`let s = "hello"` + `s.len()`）仍 `hir.unsupported`（文本 cell 只在带 `print` 的 closures wire family 下被接受）。已验证的五项记录见计划 T-04。
 - **2026-11-29 验收裁定（PLAN-1142 r6）**：T-05 可继续，T-04 保持进行中。释放须取真实 Gen1 PE 的原生资源事件，验证覆盖时旧 owned 资源恰好释放一次，以及初始化失败的清理。除零按原 oracle 实跑到运行期陷阱。其余未支持的 cell 形态仍归 1142。
+- **2026-11-29 r6 收口项全部落地**：list cell 整体赋值与复合下标写（`9d056afb9`，真实 PE exit 3 / 43）；初始化除零在真实 PE 上为陷阱 exit 70（`f1c30d03c`——**更正上面「被路由到不支持 cell 的标量车道」的归因**：PE 本就以陷阱结束，失败的只是 worker 事后取陷阱原因的纯标量探针；陷阱原因 trap 31 由下一条的观测通道给出）；释放的原生运行时证据（`685f888b0`，`lifecycle` 观测面，PLAN-919 事件按资源 ID 对账：覆盖时旧值因 `replaced` 解除持有并恰好 free 一次、早于模块清理；初始化失败后已分配资源回收且无重复释放）；无控制台效果的文本 cell（`6f281116d`，exit 5 / 10 / 40）；`.move` 作用在模块文本 cell 上与顶层 `let` 声明的 list cell（`f6477ec7f`）。**仍开**并转入 D-1142-14：owned 文本 cell（`var title Str = "..".clone()`）、元素为文本视图的数组字面量、脚本尾值为文本或 list 的原生通道、自写探针的独立 oracle。本条的关闭条件（原生 cell 层支持文本与 list 通道、按原 oracle 验收、负控、矩阵零回归、0 adapter_error、`aac1050_mir` 66/66）对已支持的形态均已满足；余项已具名转入 D-1142-14，**建议本条由复审确认为 CLOSED**（未经确认前标题保持 OPEN）。
 
 - **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
   1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
@@ -5636,6 +5637,20 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **与实现的关系**：(a) 若要支持，需要先定语义（顶层语句并入 `main` 之前？），再让 `promote_module_script` 与脚本入口共存。(b) 需要单测该用例在整组并行下的耗时构成（parse 预算 `FrontBudget::WORK_OWNED_64MIB` 之外的 8s 墙钟来自哪里），再决定是放宽门还是拆用例。
 - **owner**：PLAN-1142 T-04（a）；ACE 语法一致性组 owner（b）。
 - **关闭条件**：(a) 该形态有明确的语言语义并且真实 PE 结果正确，或语料明确其为拒绝用例；(b) `ace-aac-syntax` 整组 53/53，且对照证明不是靠放宽门得到。
+
+## D-1142-14 — 借用语料行的四个剩余缺口：文本/list 尾值通道、视图数组、owned 文本 cell、真切片语法（OPEN，2026-11-29 PLAN-1142 work）
+
+- **来源与分类**：`legacy.14_borrow.{008,012,013,015,016,018}` 六行此前笼统记为「切片缺口、`hir.unsupported`」。逐行用真实 PE 探针量清（把尾值换成 `print` 以分离降低与通道）后是四个不同问题：
+  1. **原生程序车道没有文本/list 尾值通道**（012、013、018，以及其余各行的语料形态本身）。这些行的降低已经能跑——`let s = "hello"; let v = s.view; print(v)` 输出 `hello world`、`f"[$v1, $v2]"` 输出 `[hello, hello]`——但语料期望是 `channel: "text"`、`result: "hello world"`，而 `gen1-worker` 的现行约定是「原生程序车道只承载 int 退出码，文本通道不可观测」（`ChannelKind::Text::detail`），编译侧也因此拒绝非标量脚本尾值（D-1142-09）。**这是可观测契约的决定，不是编译器缺口**：需要裁定原生 PE 如何回传文本/list 结果（走哪个流、如何与 stdout 字节区分），未裁定前不动。
+  2. **元素为文本视图的数组字面量**（015：`[s1.view, s2.view]`）。事实链：HIR 文本能正确生成（`list { elem: str }`）；拒绝码来自 `core_records.at` 一处字面量 `-33`（非闭包记录的字段车道不许是文本视图），发生在 HIR 文本回绑时；放开后桥那头的 av-core 校验器接着拒绝 `mir.type.list-elem: uses a borrowed view as an element/payload kind`——**运行时契约禁止元素为借用视图的 list**。正解是语义层面的：字面量持有 owned 拷贝、类型 `list<Str>`。一次实现尝试（定型把元素类型定为 owned 文本 + 降低时逐元素 `owned_text_position` 转 owned）仍停在另一处未定位的类型检查（位置为整个程序范围），九次构建后停手并回退，未提交。下一步应先用「按数值 `-33` 查来源」的办法（覆盖 `core_records.at` / `core_atom_bound.at` 的字面量，而不只是 `core_hir.at` 的 `hir_type_error()`）定位该检查。
+  3. **owned 文本 cell**（`var title Str = "..".clone()`，`av.parity.1085.string-global-replacement`）：需要 owned 车道的 cell 载体（原 D-1142-12 (a)）。
+  4. **真正的切片语法** `s[0..5]` / `s[6..]`：不在上述语料行里（那些行的名字带 slice 但内容是 `.view` 绑定），定型阶段即 `type.unresolved`，从未实现。
+  已闭合的相关形态（`f6477ec7f`）：`.move` 作用在模块文本 cell 上（016 的降低形态，真实 PE 输出 `hello` / 5）；`[x.view, y.view]`（整数接收者，008 的降低形态，长度 2、和 30）；顶层 `let` 声明的 list cell。
+- **r5 第 4 条的「独立 oracle 双验」对本会话自写探针未做**：cell、释放、除零、文本各批的自写探针期望值由源码手工推得；语料行有配对的 AV 校验，自写探针没有另跑独立 oracle。
+- **另一条既有红**：`aac1050_bridge::auto_text_abc_runs_through_bridge_av` 在 `685f888b0` 之前的提交上同样失败（`bridge.capability: request capabilities differ from the typed closure`）；`semantic_conformance` / `aac1050_mir` / `aac1050_bridge` 三个目标不在任何固定组里（包为 `autotests = false` 且需 `--features aac-semantics`），只能单独串行跑。
+- **与实现的关系**：(1) 等契约裁定；(2)(3) 是 1142 的编译器/原生 cell 工作；(4) 需要定型与降低两侧从零实现。**过程教训**：诊断码的来源要按数值查——同一个 `-33` 在三个文件里出现（`core_hir.at` 的 `hir_type_error()`、`core_records.at` 与 `core_atom_bound.at` 的字面量），只给前者打标记会反复扑空。
+- **owner**：PLAN-1142 T-04（(2)(3)(4)）；原生程序车道的 owner 与用户（(1) 的契约）。
+- **关闭条件**：(1) 契约裁定后相关语料行按原 oracle PASS；(2) `[s1.view, s2.view]` 在真实 PE 上各元素可读且 `list` 元素为 owned；(3) `string-global-replacement` 按原 oracle PASS；(4) 切片语法有定型、降低与边界负控并在真实 PE 上验证；自写探针补独立 oracle。全程矩阵 PASS 零回归、0 adapter_error。
 
 ## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
 
