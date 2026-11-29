@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 19
+plan_revision: 20
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -574,3 +574,13 @@ PLAN-1166 T-06（第三探）后的页级口径与结果（40 个页面入口，
   20 页有具名 AC 首因，12 页停在 AV 投影（与 AC 无关）。
 - 下一步（1097 T-03）：先定位 14 条 List bind（AC 包入口 vs AV 包编译的差异），再把 3 条 Str 载荷帧与
   1 条包 lowering 归类（扩帧/债务）；AV 投影 12 页按原 AV 车道归属登记。
+
+### 2026-11-30 r20 · T-03 回填：List bind 真因已修，页级 AC 失败 20→12
+
+PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程序按 flat 偏移定位，导致 `List` 表面检查
+错位（假 List bind 失败）。修复（`93cfd7196`＋根车道集合注解）：45 项 span 平移＋派生项改写覆盖补齐＋
+根车道 model 字段接受集合注解（AV 面不变）。产品入口页级 census：
+
+- **OK 8/40**；**AC 阶段失败 12（原 20）**；AV 阶段 20（口径待复核）。
+- AC 12 条：4 条裸 `[]` 字段、3 条 `Str` 载荷帧、1 条包路径数值 lowering、1 条 loop 展开、1 条
+  `eval_expr` 改写缺口、1 条 List model cell 载体、1 条 native HTTP 边界。

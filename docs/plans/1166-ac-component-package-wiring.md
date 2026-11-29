@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 12
+plan_revision: 13
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r13 | outcome: List bind 真因=追加项 span 未平移到 flat（已修）＋改写覆盖/根车道集合注解；页级 AC 失败 20→12 | next: work（裸 `[]`/eval_expr/List cell 载体/Str 帧）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r12 | outcome: T-06 续查——caps/profile 两轮排除，14 条 List bind 仍开（疑 units 准备链差异） | next: work（比对采用点 units 与 AV 输入）
 
@@ -407,3 +409,27 @@ AC 阶段 20 条的归组：
 - 剩余候选：AC 采用时传入的 units 与 AV 编译时的 units 在**准备链**上仍不同（例如 widget-package 追加、
   `rewrite_vm_natives`/back-api 合同），或入口键映射差异；错误在 bind 阶段，早于追加项与 infer。
   下一刀：在采用点把 units 落盘（计划材料）并与 AV 实际输入逐单元比对（源 sha/键/顺序），定位后修入口。
+
+## 22. T-06 定位与修复：List bind 的真因（2026-11-30，提交 `93cfd7196`＋本笔）
+
+三轮排除（caps／profile／units 准备链）后定位真因：**追加项的 span 是模块内偏移，而合并程序按 flat 偏移定位诊断**
+——追加项被归到 module 0 起始处，`List` 类型的表面检查因此错位。修复：
+- `reanchor_items`：把派生 items 的全部 span（Stmt/Expr/Ident/TypeAnn/Fn/Store/Const/Type/Param）平移到
+  `segment_start(entry) + local`（提交 `93cfd7196`）。
+- 同时补齐派生项改写覆盖（`IsMatch`/`AggIsMatch`/`LetDestruct`/`Hold`/`Try`/`With`/`Yield`/`PlaceAssign`/
+  `IndexAssign`/`ObjectLit`/`GridLit`），并把根车道的 model 字段面扩到集合注解（`model_list_type`／`field_ann`，
+  仅 `root_record_fields()` 生效，AV 面不放宽）。
+
+修复后产品入口页级 census（40 页）：**OK 8 / AC 阶段 12（原 20）/ AV 阶段 20**。AC 12 条现为：
+- 4 条 `component-unsupported`：字段形如 `st_contacts []`（**裸 `[]`**，无元素类型）——`field_ann` 也未覆盖，
+  需要按 `collection_type` 的注解形态补；
+- 3 条 `Str` 载荷 handler 帧（`(i64,i64,i32)`，AC 臂只收 i32 载荷词）；
+- 1 条包路径 lowering `slot 0 type 0`（数值载体）；
+- 1 条 loop 展开文本叶（既有 arm 边界）；
+- 1 条 `source.undefined: no function named eval_expr`（改写覆盖仍缺的表达式位，需复现定位）；
+- 1 条 `unsupported-carrier __age_ev_g_cities`（List model cell 的根内载体——`str`/record 后第三类）；
+- 1 条 `http.client/1`（native HTTP 边界）。
+- AV 阶段 20 的计数变化需复核（分类随访入口变化，非本修复引入的直接回归）。
+
+下一步（T-06 续）：① 裸 `[]` 字段的注解面；② `eval_expr` 改写缺口；③ List model cell 载体（或具名边界）；
+④ `Str` 载荷帧扩帧；⑤ 复核 AV 阶段计数口径。
