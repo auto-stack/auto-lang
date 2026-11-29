@@ -34,7 +34,7 @@ fn bridge_request(mode: Mode, schema: &str, id: u8) -> Request {
         },
         owner: "app.main".to_string(),
         mir_schema: schema.to_string(),
-        options: Options { remaining_ms: 5000 },
+        options: Options { remaining_ms: 5000, ..Default::default() },
         capabilities: vec![],
         external_provider: None,
         globals: vec![],

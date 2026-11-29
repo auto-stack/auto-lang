@@ -383,7 +383,7 @@ mod tests {
             },
             owner: owner.module,
             mir_schema: owner.schema,
-            options: Options { remaining_ms: 2000 },
+            options: Options { remaining_ms: 2000, ..Default::default() },
             capabilities: vec![],
             external_provider: None,
             globals: vec![],

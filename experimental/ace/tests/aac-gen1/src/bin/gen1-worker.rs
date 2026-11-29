@@ -55,6 +55,9 @@ use std::process::Command;
 extern crate serde_json;
 
 const PE_STREAM_CAP: usize = 4096;
+/// The cap the PLAN-919 decoder accepts (a longer stderr is a truncated
+/// observation, refused by the decoder rather than silently cut).
+const LIFECYCLE_STREAM_CAP: usize = ace_native::config::STREAM_CAP;
 
 fn main() {
     let stdin = std::io::stdin();
@@ -159,6 +162,8 @@ enum Face {
     Artifacts,
     Trace,
     Nodes,
+    /// PLAN-1142: the native runtime's PLAN-919 resource events of the real PE.
+    Lifecycle,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -183,6 +188,7 @@ impl Observe {
                 "artifacts" => Face::Artifacts,
                 "trace" => Face::Trace,
                 "nodes" => Face::Nodes,
+                "lifecycle" => Face::Lifecycle,
                 other => return Err(format!("unknown observation face {other:?}")),
             };
             if faces.contains(&face) {
@@ -719,6 +725,9 @@ fn run_chain(
         mir_schema: expected_schema.to_string(),
         options: ace_aac_bridge::Options {
             remaining_ms: budget_ms,
+            // An explicit request only: the entry wrapper then turns the
+            // runtime's observation channel on before the entry runs.
+            observe_lifecycle: observe.includes(Face::Lifecycle),
         },
         capabilities: module.capabilities.clone(),
         external_provider: None,
@@ -785,16 +794,28 @@ fn run_chain(
         file_digest(&image.receipt_path).map_err(|e| ("gen1.link", e.to_string()))?;
     let mut spec = auto_tool_execution::ExecutionSpec::new([std::ffi::OsStr::new(&image.exe_path)]);
     spec.tree_scope = TreeScope::ProcessTree;
-    // Keep runtime accounting telemetry out of the program's console bytes.
-    spec.env
-        .push(("ACE_NATIVE_RESOURCE_DIAGNOSTICS".into(), "0".into()));
+    // Only the collections runtime's entry wrapper carries the PLAN-919
+    // observation switch; a program on the scalar lane has nothing to observe.
+    let lifecycle_requested = observe.includes(Face::Lifecycle);
+    let lifecycle = lifecycle_requested && runtime != ace_aac_bridge::NativeRuntime::None;
+    // Keep runtime accounting telemetry out of the program's console bytes,
+    // unless the lifecycle face was requested: the PLAN-919 decoder needs the
+    // resource summary those diagnostics carry.
+    if !lifecycle {
+        spec.env
+            .push(("ACE_NATIVE_RESOURCE_DIAGNOSTICS".into(), "0".into()));
+    }
     let result = auto_tool_execution::run_bounded(
         &spec,
         &auto_tool_execution::BoundedPolicy {
             exec_deadline: std::time::Duration::from_millis(u64::from(budget_ms)),
             cleanup_deadline: std::time::Duration::from_secs(1),
             stdout_cap: Some(PE_STREAM_CAP),
-            stderr_cap: Some(PE_STREAM_CAP),
+            stderr_cap: Some(if lifecycle {
+                LIFECYCLE_STREAM_CAP
+            } else {
+                PE_STREAM_CAP
+            }),
         },
     )
     .map_err(|e| ("gen1.run", e.to_string()))?;
@@ -861,6 +882,19 @@ fn run_chain(
     if let Some(observation) = scalar_trap {
         evidence["scalar_trap"] = observation;
     }
+    if lifecycle {
+        // The whole event stream or nothing: the decoder refuses a truncated
+        // or over-cap stderr and a missing end marker.
+        let observation = ace_native::collections_observe::decode(Some(code), &stderr)
+            .map_err(|error| ("gen1.lifecycle", format!("{error:?}")))?;
+        evidence["lifecycle"] = lifecycle_json(&observation);
+    } else if lifecycle_requested {
+        evidence["lifecycle"] = json!({
+            "observable": false,
+            "events": [],
+            "reason": "this program runs on the scalar lane, whose entry wrapper has no PLAN-919 observation switch; module cells carried by the collections runtime are observable",
+        });
+    }
     let observations = collect_observations(observe, channel_kind, code);
     Ok(Chain::Ran {
         code,
@@ -868,6 +902,37 @@ fn run_chain(
         stderr,
         evidence,
         observations,
+    })
+}
+
+/// The decoded PLAN-919 observation of one real PE run, as plain data.
+fn lifecycle_json(observation: &ace_native::collections_observe::Observation) -> serde_json::Value {
+    use ace_native::collections_observe::Outcome;
+    let outcome = match observation.outcome {
+        Outcome::Return(code) => json!({ "return": code }),
+        Outcome::Trap(code) => json!({ "trap": code }),
+    };
+    let counts = |rows: &std::collections::BTreeMap<String, u64>| {
+        json!(rows.iter().map(|(k, v)| (k.clone(), *v)).collect::<std::collections::BTreeMap<_, _>>())
+    };
+    json!({
+        "observable": true,
+        "outcome": outcome,
+        "resources": counts(&observation.resources),
+        "text": counts(&observation.text),
+        "events": observation.events.iter().map(|event| {
+            json!({
+                "seq": event.seq,
+                "act": event.act,
+                "kind": event.kind,
+                "id": event.id,
+                "key": event.key,
+                "via": event.via,
+                "frame": event.frame,
+                "slot": event.slot,
+                "bytes": event.bytes,
+            })
+        }).collect::<Vec<_>>(),
     })
 }
 

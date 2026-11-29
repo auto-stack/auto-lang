@@ -139,6 +139,11 @@ pub struct Request {
 pub struct Options {
     /// The remaining budget of the caller's existing request (or CT root).
     pub remaining_ms: u32,
+    /// PLAN-1142: bake the PLAN-919 observation switch into the entry wrapper
+    /// (the native runtime then writes its resource events to stderr). Off by
+    /// default and left out of the wire when off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub observe_lifecycle: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

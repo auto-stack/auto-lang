@@ -153,7 +153,12 @@ pub(crate) fn run(
                 .map_err(abc_admission_failure)?;
         let _provider = permit.verified_image()?;
         remaining(&request, started)?;
-        return native_objects(checked.module(), Mode::NativeObjects, Some(&authority));
+        return native_objects(
+            checked.module(),
+            Mode::NativeObjects,
+            Some(&authority),
+            false,
+        );
     }
     let (loaded, provider) = if let Some(permit) = foreign {
         if !module.globals.is_empty() || !module.init.is_empty() {
@@ -193,7 +198,12 @@ pub(crate) fn run(
     EXECUTION_ENTRIES.with(|entries| entries.set(entries.get() + 1));
     match request.mode {
         Mode::NativeObjects | Mode::NativeCollections | Mode::NativeHostedCollections => {
-            native_objects(loaded.module(), request.mode, None)
+            native_objects(
+                loaded.module(),
+                request.mode,
+                None,
+                request.options.observe_lifecycle,
+            )
         }
         Mode::NativeScheduler => native_scheduler(loaded.module()),
         Mode::CompileTime => ct(&loaded, budget, provider),
@@ -400,6 +410,7 @@ fn native_objects(
     module: &MirModule,
     mode: Mode,
     foreign: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    observe_lifecycle: bool,
 ) -> Result<(Outcome, Vec<u8>), Failure> {
     let collections = matches!(
         mode,
@@ -469,7 +480,9 @@ fn native_objects(
         )?);
     }
     let knobs = ace_native::collections_lower::WrapperKnobs {
-        quiet_text: true,
+        observe: observe_lifecycle,
+        // The resource summary the PLAN-919 decoder reads is text tracing.
+        quiet_text: !observe_lifecycle,
         ..Default::default()
     };
     let hosted_caps = (mode == Mode::NativeHostedCollections).then_some((1536 << 20, 2048 << 20));

@@ -231,6 +231,7 @@ fn run(
         mir_schema: expected_schema.to_string(),
         options: ace_aac_bridge::Options {
             remaining_ms: budget.as_millis().min(u128::from(u32::MAX)) as u32,
+            ..Default::default()
         },
         capabilities: module.capabilities.clone(),
         external_provider: None,

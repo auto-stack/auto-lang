@@ -16,7 +16,7 @@ pub fn request(mode: Mode, mir: &MirModule, id: u8) -> Request {
         },
         owner: mir.owner.module.clone(),
         mir_schema: mir.owner.schema.clone(),
-        options: Options { remaining_ms: 2000 },
+        options: Options { remaining_ms: 2000, ..Default::default() },
         capabilities: mir.capabilities.clone(),
         external_provider: None,
         globals: mir

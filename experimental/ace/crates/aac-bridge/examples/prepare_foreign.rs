@@ -377,7 +377,7 @@ fn write_fixture(
         },
         owner: mir.owner.module,
         mir_schema: mir.owner.schema,
-        options: Options { remaining_ms: 5000 },
+        options: Options { remaining_ms: 5000, ..Default::default() },
         capabilities: mir.capabilities,
         external_provider: Some(*config_hash.as_bytes()),
         globals: vec![],

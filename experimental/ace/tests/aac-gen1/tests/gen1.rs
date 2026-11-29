@@ -208,7 +208,7 @@ fn gen1_end_to_end_source_to_real_pe_exit() {
             module.owner.module.clone()
         },
         mir_schema: expected_schema.to_string(),
-        options: ace_aac_bridge::Options { remaining_ms: 7000 },
+        options: ace_aac_bridge::Options { remaining_ms: 7000, ..Default::default() },
         capabilities: module.capabilities.clone(),
         external_provider: None,
         globals: module
@@ -350,7 +350,7 @@ fn gen1_chain_exit(
             module.owner.module.clone()
         },
         mir_schema: expected_schema.to_string(),
-        options: ace_aac_bridge::Options { remaining_ms: 7000 },
+        options: ace_aac_bridge::Options { remaining_ms: 7000, ..Default::default() },
         capabilities: module.capabilities.clone(),
         external_provider: None,
         globals: module
@@ -1035,4 +1035,148 @@ fn gen1_relocated_package_runs_and_refuses_missing_helper() {
         started.elapsed().as_secs_f64() <= 10.0,
         "relocated V-03 case exceeded the 10-second gate"
     );
+}
+
+/// PLAN-1142 T-04 (r6): drive the worker on one source and return the
+/// response with the `lifecycle` observation requested.
+fn lifecycle_run(tag: &str, source: &str, faces: &[&str]) -> serde_json::Value {
+    use std::io::Write as _;
+    let compile = prepared_compile().expect("prepared Gen1 compile exe");
+    let prep = compile.parent().expect("prep root").to_path_buf();
+    let root = scratch(&format!("lifecycle-{tag}"));
+    let input = root.join("program.at");
+    std::fs::write(&input, source).expect("write source");
+    let request = serde_json::json!({
+        "schema": "gen1worker/1",
+        "nonce": tag,
+        "prep_dir": prep,
+        "source_path": input,
+        "entry": "d_main",
+        "budget_ms": 8000,
+        "observe": faces,
+    });
+    let mut child = std::process::Command::new(prep.join(ace_aac_gen1_conformance::WORKER_EXE))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn the worker");
+    child
+        .stdin
+        .take()
+        .expect("worker stdin")
+        .write_all(format!("{request}\n").as_bytes())
+        .expect("write the request");
+    let output = child.wait_with_output().expect("worker exits");
+    serde_json::from_slice(&output.stdout).expect("worker response")
+}
+
+fn events_of<'a>(
+    response: &'a serde_json::Value,
+    act: &str,
+    id: u64,
+) -> Vec<&'a serde_json::Value> {
+    let events = response["outcome"]["evidence"]["lifecycle"]["events"]
+        .as_array()
+        .expect("decoded lifecycle events");
+    events
+        .iter()
+        .filter(|event| event["act"] == act && event["id"].as_u64() == Some(id))
+        .collect()
+}
+
+/// A module list cell overwritten in the program: the old list is disowned
+/// for the `replaced` reason and freed exactly once while the program still
+/// runs, before the module's own cleanup, and the new list stays readable.
+#[test]
+fn gen1_lifecycle_releases_a_replaced_cell_value_exactly_once() {
+    let response = lifecycle_run(
+        "replaced",
+        "var items = [20, 22]\nfn main() int { items = [1, 2]; return items[0] + items[1] }\n",
+        &["channel", "lifecycle"],
+    );
+    assert_eq!(response["outcome"]["kind"], "exit", "{response}");
+    assert_eq!(response["outcome"]["code"], 3, "{response}");
+    let lifecycle = &response["outcome"]["evidence"]["lifecycle"];
+    assert_eq!(lifecycle["observable"], true, "{lifecycle}");
+    // Two lists exist: the initializer's and the replacement, in that order.
+    let all = lifecycle["events"].as_array().expect("decoded lifecycle events");
+    let created: Vec<u64> = all
+        .iter()
+        .filter(|event| event["act"] == "own" && event["via"] == "created")
+        .map(|event| event["id"].as_u64().unwrap())
+        .collect();
+    assert_eq!(created.len(), 2, "{lifecycle}");
+    // The old list is disowned for the `replaced` reason once, in the cell.
+    let old = created[0];
+    let replaced: Vec<&serde_json::Value> = events_of(&response, "disown", old)
+        .into_iter()
+        .filter(|event| event["via"] == "replaced")
+        .collect();
+    assert_eq!(replaced.len(), 1, "{lifecycle}");
+    assert_eq!(replaced[0]["frame"], 1, "{lifecycle}");
+    assert_eq!(replaced[0]["slot"], 0, "{lifecycle}");
+    // ... and freed exactly once, before the module cleanup releases the
+    // new list (which is the cell's value by then).
+    let events = lifecycle["events"].as_array().unwrap();
+    let position = |act: &str, id: u64| {
+        events
+            .iter()
+            .position(|event| event["act"] == act && event["id"] == id)
+            .unwrap_or(usize::MAX)
+    };
+    assert_eq!(events_of(&response, "free", old).len(), 1, "{lifecycle}");
+    assert!(
+        position("free", old) < position("disown", created[1]),
+        "{lifecycle}"
+    );
+    assert!(events.iter().any(|event| {
+        event["act"] == "own"
+            && event["id"] == created[1]
+            && event["via"] == "received"
+            && event["frame"] == 1
+            && event["slot"] == 0
+    }));
+    let frees = |id: u64| events.iter().filter(|e| e["act"] == "free" && e["id"] == id).count();
+    assert_eq!((frees(created[0]), frees(created[1])), (1, 1), "{lifecycle}");
+}
+
+/// A failed initializer that already allocated: the list is reclaimed once,
+/// nothing stays live and nothing is freed twice.
+#[test]
+fn gen1_lifecycle_reclaims_what_a_failed_initializer_allocated() {
+    for (tag, failure, trap) in [
+        ("index", "var bad = items[9]\n", 21),
+        ("div", "var zero = 0\nvar bad = 4 / zero\n", 31),
+    ] {
+        let response = lifecycle_run(
+            tag,
+            &format!("var items = [20, 22]\n{failure}fn main() int {{ return 0 }}\n"),
+            &["channel", "lifecycle"],
+        );
+        assert_eq!(response["outcome"]["kind"], "exit", "{response}");
+        assert_eq!(response["outcome"]["code"], 70, "{response}");
+        let lifecycle = &response["outcome"]["evidence"]["lifecycle"];
+        assert_eq!(lifecycle["outcome"]["trap"], trap, "{lifecycle}");
+        assert_eq!(lifecycle["resources"]["allocs"], 1, "{lifecycle}");
+        assert_eq!(lifecycle["resources"]["frees"], 1, "{lifecycle}");
+        assert_eq!(lifecycle["resources"]["live"], 0, "{lifecycle}");
+        assert_eq!(events_of(&response, "free", 1).len(), 1, "{lifecycle}");
+    }
+}
+
+/// Without the face nothing changes: no event channel, the program's console
+/// bytes stay clean.
+#[test]
+fn gen1_lifecycle_is_observed_only_when_requested() {
+    let response = lifecycle_run(
+        "plain",
+        "var items = [20, 22]\nfn main() int { return items[0] + items[1] }\n",
+        &["channel"],
+    );
+    let outcome = &response["outcome"];
+    assert_eq!(outcome["code"], 42, "{outcome}");
+    assert_eq!(outcome["stderr"].as_array().map(Vec::len), Some(0), "{outcome}");
+    assert!(outcome.get("lifecycle").is_none(), "{outcome}");
+    assert!(outcome["evidence"].get("lifecycle").is_none(), "{outcome}");
 }
