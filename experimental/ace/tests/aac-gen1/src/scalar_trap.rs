@@ -25,6 +25,28 @@ pub fn prepare(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Whether any function accesses a module cell. The ABC wire carries no cell
+/// table (PLAN-960 keeps the cells on the linked program), so a program with
+/// cells passes the `globals`/`init` emptiness checks while its instructions
+/// still reach for them; the probe links the typed-entry runtime alone and
+/// has no cells to bind (PLAN-1142 T-04: a division by zero in a cell's
+/// initializer exits the real PE with the trap code).
+pub fn accesses_module_cells(module: &ace_av_core::mir::MirModule) -> bool {
+    use ace_av_core::mir::MirInstr;
+    module.funcs.iter().any(|function| {
+        function
+            .blocks
+            .iter()
+            .flat_map(|block| block.instrs.iter())
+            .any(|instruction| {
+                matches!(
+                    instruction,
+                    MirInstr::GlobalGet { .. } | MirInstr::GlobalTake { .. } | MirInstr::GlobalSet { .. }
+                )
+            })
+    })
+}
+
 /// Try the existing pure-scalar trap observer on the very same Gen1 ABC.
 /// The ordinary 1051 executable has already run and supplied the guest streams.
 pub fn observe(
@@ -42,6 +64,7 @@ pub fn observe(
         || !module.imports.is_empty()
         || !module.globals.is_empty()
         || !module.init.is_empty()
+        || accesses_module_cells(module)
     {
         return Ok(None);
     }
@@ -128,4 +151,46 @@ fn read_digest(path: &Path) -> Result<blake3::Hash, String> {
     std::fs::read(path)
         .map(|bytes| blake3::hash(&bytes))
         .map_err(|error| format!("read {}: {error}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accesses_module_cells;
+    use ace_av_core::mir::{MirBlock, MirFunction, MirInstr, MirModule, OwnerScope, Terminator};
+
+    fn module_with(instruction: Option<MirInstr>) -> MirModule {
+        let mut module = MirModule::new(OwnerScope {
+            schema: "av.mir/1".into(),
+            module: "test".into(),
+        });
+        module.funcs.push(MirFunction {
+            owner: module.owner.clone(),
+            name: "main".into(),
+            sig: 0,
+            slots: Vec::new(),
+            blocks: vec![MirBlock {
+                instrs: instruction.into_iter().collect(),
+                term: Terminator::Jump { target: 0 },
+            }],
+            entry: 0,
+            source_snapshot: 0,
+            spans: Vec::new(),
+            env: None,
+        });
+        module
+    }
+
+    #[test]
+    fn a_module_that_reads_or_writes_a_cell_is_not_pure_scalar() {
+        assert!(!accesses_module_cells(&module_with(None)));
+        assert!(accesses_module_cells(&module_with(Some(MirInstr::GlobalGet {
+            dst: 0,
+            global: 0,
+        }))));
+        assert!(accesses_module_cells(&module_with(Some(MirInstr::GlobalSet {
+            dst: 0,
+            global: 0,
+            src: 1,
+        }))));
+    }
 }
