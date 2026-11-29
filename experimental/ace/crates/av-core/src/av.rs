@@ -12526,6 +12526,13 @@ fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<V
         (Value::Bool(_), crate::dynamic::DynType::Bool) => Some(value.clone()),
         (Value::Char(_), crate::dynamic::DynType::Char) => Some(value.clone()),
         (Value::Nil, crate::dynamic::DynType::Nil) => Some(Value::Nil),
+        // A dynamic number taken as a wider numeric type widens (a row's
+        // integer handed to a float parameter). Lossless directions only:
+        // narrowing keeps the type trap.
+        (Value::I32(value), crate::dynamic::DynType::F32) => Some(Value::F32(*value as f32)),
+        (Value::I32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
+        (Value::F32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
+        (Value::I64(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
         _ => None,
     }
 }

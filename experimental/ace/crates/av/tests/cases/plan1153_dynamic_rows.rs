@@ -590,3 +590,98 @@ fn p1153_an_int_argument_stays_exact_outside_the_legacy_widget_surface() {
         "{err:?}"
     );
 }
+
+const DYN_WIDEN_APP: &str = r#"
+use fmt: pct
+
+widget App {
+    model {
+        var rows List = [ { p: 42 }, { p: 7 } ]
+        var n int = 0
+    }
+    view {
+        for r in .rows {
+            text pct(r.p) { }
+        }
+    }
+}
+"#;
+
+/// 动态行里的整数交给 float 形参：装箱的数按无损方向加宽（018 书架
+/// `pct(b.progress)`，行来自 JSON）。收窄仍走类型陷阱。
+#[test]
+fn p1153_a_dynamic_integer_widens_to_a_float_parameter() {
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: DYN_WIDEN_APP.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "fmt".into(),
+                source: WIDEN_FMT.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(format!("{view:?}"), r#"[Text("42"), Text("7")]"#);
+}
+
+/// 对照：动态数**收窄**（浮点交给 int 形参）仍是类型陷阱（视图求值时），不被加宽规则放行。
+#[test]
+fn p1153_a_dynamic_float_does_not_narrow_to_an_int_parameter() {
+    let app = DYN_WIDEN_APP
+        .replace("use fmt: pct", "use fmt: whole")
+        .replace("pct(r.p)", "whole(r.p)")
+        .replace("{ p: 42 }", "{ p: 1.5 }");
+    let fmt = WIDEN_FMT
+        .replace("pub fn pct(x float) Str {", "pub fn whole(x int) Str {")
+        .replace("let whole int = x as int", "let whole int = x");
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: app,
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "fmt".into(),
+                source: fmt,
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    let err = match session.package_view(&compiled.description, &compiled.widget_refs, &limits) {
+        Err(err) => err,
+        Ok(view) => panic!("a float does not narrow to an int parameter: {view:?}"),
+    };
+    assert!(format!("{err:?}").contains("DynTypeMismatch"), "{err:?}");
+}
