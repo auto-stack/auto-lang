@@ -209,5 +209,17 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - 风险与边界：入口 `use` 仍由绑定器裁定（缺失/私有/循环照旧具名拒）；派生生成的名字带 `__age_ev_`
   前缀，绑定器的隐藏名冲突检查需按"注入名"豁免（包车道已有同形 `is_injected` 机制，扩展其判据）。
 
-T-02 的第一个切片即实现该绑定器变体＋把 `compile_component_event_program_inner` 的派生段抽成可复用
-函数；S0 的"003/001 各跑一次派生"在 T-02 落地时用同一对照执行（003 需 themes 包输入，001 无 `use`）。
+**S0 复核修正（同日，读绑定器实现后）**：入口源里的包成员引用会在绑定阶段被 mangle/重写，因此派生
+**不能**在绑定前的 AST 上做（预解析入口程序的变体会让 handler 体里的 `themes.Auto`／`section_title(…)`
+指向未 mangle 的名字）。可行形状改为 **B1′**：
+
+1. 先按包车道原样绑定（`bind_packages_age_mode`，入口含 `use`）；
+2. 从 `product.age_components` 取**入口组件**的已绑定 node（引用已重写），在它上面跑现有事件派生
+   （cells/init/seed/handlers/text fns）；
+3. 把派生 items append 到 `product.bound.program`，再走包车道尾部（`infer::complete` → profile 选择
+   → `verify_*`）；
+4. 隐藏名冲突检查把 `__age_ev_*` 视为注入名（沿用包车道 `is_injected` 机制）。
+
+T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段（自 `let mut out_items = items;`
+到 verify 之前）抽成 `derive_event_items(node, base_items, src, …)`，单源入口改为"解析→派生"，包入口
+改为"绑定→取入口组件→派生→append"。S0 的 003/001 对照在 T-02 落地时执行。
