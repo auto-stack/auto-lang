@@ -9400,6 +9400,8 @@ pub struct PackageEventDerivation {
     pub entry_src: String,
     /// The bound entry component, kept for callers that need its text fns.
     pub entry_module: String,
+    /// The entry module's `use` imports (bind name -> package member).
+    pub entry_imports: Vec<crate::source::packages::PackageImport>,
 }
 
 pub fn derive_component_event_items_for_package(
@@ -9463,6 +9465,7 @@ pub fn derive_component_event_items_for_package(
         }
     }
     let entry_module = product.age_components[entry_index].module.clone();
+    let entry_imports = product.age_components[entry_index].module_imports.clone();
     let entry_src = units
         .iter()
         .find(|unit| unit.id == entry)
@@ -9505,6 +9508,7 @@ pub fn derive_component_event_items_for_package(
         product,
         entry_src,
         entry_module,
+        entry_imports,
     })
 }
 

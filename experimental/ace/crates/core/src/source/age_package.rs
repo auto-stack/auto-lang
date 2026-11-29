@@ -832,6 +832,278 @@ pub struct PackageEventChecked {
     pub input_hash: String,
 }
 
+/// PLAN-1166 T-03: the binder's (bind name → mangled symbol) map for one
+/// module's `use` imports. A symbol that the binder did not declare is left
+/// out (the binder already refused it, so this is a consistency check, not a
+/// second visibility pass).
+fn import_symbol_map(
+    imports: &[crate::source::packages::PackageImport],
+    bound: &crate::source::packages::BoundPackages,
+    entry: &str,
+    own_package: &str,
+) -> std::collections::BTreeMap<String, (String, bool)> {
+    let mut map = std::collections::BTreeMap::new();
+    for import in imports {
+        let (package, module, item) = match import.path.as_slice() {
+            [module, item] => (own_package, module.as_str(), item.as_str()),
+            [package, module, item] => (package.as_str(), module.as_str(), item.as_str()),
+            _ => continue,
+        };
+        let bound_name = import.bound_name().to_string();
+        let fn_sym = crate::source::packages::fn_symbol(package, module, item, entry);
+        if bound.origins.contains_key(&fn_sym) {
+            map.insert(bound_name, (fn_sym, false));
+            continue;
+        }
+        let global_sym = crate::source::packages::global_symbol(package, module, item);
+        if bound.globals.contains_key(&global_sym) {
+            map.insert(bound_name, (global_sym, false));
+            continue;
+        }
+        let type_sym = crate::source::packages::type_symbol(package, module, item);
+        if bound.type_origins.contains_key(&type_sym) {
+            map.insert(bound_name, (type_sym, true));
+        }
+    }
+    map
+}
+
+fn rewrite_type_ann(
+    ann: &mut crate::source::ast::TypeAnn,
+    map: &std::collections::BTreeMap<String, (String, bool)>,
+) {
+    use crate::source::ast::{TypeAnn, TypeRef};
+    match &mut ann.kind {
+        TypeRef::Record(name) => {
+            if let Some((symbol, is_type)) = map.get(&name.name) {
+                if *is_type {
+                    name.name = symbol.clone();
+                }
+            }
+        }
+        TypeRef::Optional(inner) => rewrite_type_ann(inner, map),
+        TypeRef::Generic { args, .. } => {
+            for arg in args {
+                rewrite_type_ann(arg, map);
+            }
+        }
+        _ => {}
+    }
+    let _ = std::mem::size_of::<TypeAnn>();
+}
+
+fn rewrite_expr(
+    expr: &mut crate::source::ast::Expr,
+    map: &std::collections::BTreeMap<String, (String, bool)>,
+) {
+    use crate::source::ast::{Arg, ExprKind};
+    match &mut expr.kind {
+        ExprKind::Var(name) | ExprKind::Call { callee: name, .. } => {
+            if let Some((symbol, is_type)) = map.get(&name.name) {
+                if !*is_type {
+                    name.name = symbol.clone();
+                }
+            }
+            if let ExprKind::Call { args, .. } = &mut expr.kind {
+                for arg in args {
+                    match arg {
+                        Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                            rewrite_expr(value, map)
+                        }
+                    }
+                }
+            }
+        }
+        ExprKind::Method { recv, args, .. } => {
+            rewrite_expr(recv, map);
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        rewrite_expr(value, map)
+                    }
+                }
+            }
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            rewrite_expr(lhs, map);
+            rewrite_expr(rhs, map);
+        }
+        ExprKind::Unary { operand, .. } => rewrite_expr(operand, map),
+        ExprKind::Index { base, index } => {
+            rewrite_expr(base, map);
+            rewrite_expr(index, map);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            rewrite_expr(cond, map);
+            rewrite_expr(then, map);
+            for (condition, value) in else_chain.iter_mut() {
+                rewrite_expr(condition, map);
+                rewrite_expr(value, map);
+            }
+            if let Some(value) = els {
+                rewrite_expr(value, map);
+            }
+        }
+        ExprKind::TupleLit(values) | ExprKind::ArrayLit(values) => {
+            for value in values {
+                rewrite_expr(value, map);
+            }
+        }
+        ExprKind::TextDisplay(inner) | ExprKind::Await(inner) | ExprKind::Go(inner) => {
+            rewrite_expr(inner, map)
+        }
+        ExprKind::Range { start, end, .. } => {
+            rewrite_expr(start, map);
+            rewrite_expr(end, map);
+        }
+        ExprKind::CallValue {
+            callee: value,
+            args,
+        } => {
+            rewrite_expr(value, map);
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        rewrite_expr(value, map)
+                    }
+                }
+            }
+        }
+        ExprKind::ConstCall { callee, args, .. } => {
+            if let Some((symbol, is_type)) = map.get(&callee.name) {
+                if !*is_type {
+                    callee.name = symbol.clone();
+                }
+            }
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        rewrite_expr(value, map)
+                    }
+                }
+            }
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            rewrite_expr(cond, map);
+            rewrite_expr(value, map);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_view_item(
+    item: &mut crate::source::age_component::ComponentViewItem,
+    map: &std::collections::BTreeMap<String, (String, bool)>,
+) {
+    use crate::source::age_component::ComponentViewItem;
+    match item {
+        ComponentViewItem::Text(text) => rewrite_expr(&mut text.expr, map),
+        ComponentViewItem::Element(element) => {
+            for child in element.items.iter_mut() {
+                rewrite_view_item(child, map);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_stmt(
+    stmt: &mut crate::source::ast::Stmt,
+    map: &std::collections::BTreeMap<String, (String, bool)>,
+) {
+    use crate::source::ast::{Block, Stmt};
+    match stmt {
+        Stmt::ExprStmt { value, .. } => rewrite_expr(value, map),
+        Stmt::Let { value, ann, .. } => {
+            rewrite_expr(value, map);
+            if let Some(ann) = ann {
+                rewrite_type_ann(ann, map);
+            }
+        }
+        Stmt::Assign { value, target, .. } => {
+            rewrite_expr(value, map);
+            let _ = target;
+        }
+        Stmt::Return { value, .. } => rewrite_expr(value, map),
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            rewrite_expr(cond, map);
+            rewrite_block(then, map);
+            if let Some(block) = els {
+                rewrite_block(block, map);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            rewrite_expr(cond, map);
+            rewrite_block(body, map);
+        }
+        Stmt::Loop { body, .. } => rewrite_block(body, map),
+        Stmt::ForIn { iter, body, .. } => {
+            rewrite_expr(iter, map);
+            rewrite_block(body, map);
+        }
+        _ => {}
+    }
+    let _ = std::mem::size_of::<Block>();
+}
+
+fn rewrite_block(
+    block: &mut crate::source::ast::Block,
+    map: &std::collections::BTreeMap<String, (String, bool)>,
+) {
+    for stmt in &mut block.stmts {
+        rewrite_stmt(stmt, map);
+    }
+}
+
+/// Rewrite every imported name in `items` to the binder's mangled symbol so
+/// the resolver sees declarations it can find (the binder rewrote its own
+/// items; appended generated items were never through that pass).
+fn rewrite_derived_items(
+    items: &mut [Item],
+    imports: &[crate::source::packages::PackageImport],
+    bound: &crate::source::packages::BoundPackages,
+    entry: &str,
+    own_package: &str,
+) {
+    let map = import_symbol_map(imports, bound, entry, own_package);
+    if map.is_empty() {
+        return;
+    }
+    for item in items {
+        match item {
+            Item::Fn(function) => {
+                rewrite_type_ann(&mut function.ret, &map);
+                for param in &mut function.params {
+                    rewrite_type_ann(&mut param.ty, &map);
+                }
+                rewrite_block(&mut function.body, &map);
+            }
+            Item::Store(store) => {
+                rewrite_type_ann(&mut store.ty, &map);
+                rewrite_expr(&mut store.value, &map);
+            }
+            Item::Const(constant) => {
+                rewrite_type_ann(&mut constant.ty, &map);
+                rewrite_expr(&mut constant.value, &map);
+            }
+            Item::Type(record) => {
+                for field in &mut record.fields {
+                    rewrite_type_ann(&mut field.ty, &map);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 pub fn compile_age_package_event_program(
     inputs: &[crate::source::packages::PackageModuleInput],
     entry: &str,
@@ -848,7 +1120,19 @@ pub fn compile_age_package_event_program(
         node_index,
         emit_texts,
     )?;
+    let mut derived = derived;
     let mut product = derived.product;
+    let own_package = entry
+        .split_once("::")
+        .map(|(package, _)| package)
+        .unwrap_or(entry);
+    rewrite_derived_items(
+        &mut derived.items,
+        &derived.entry_imports,
+        &product.bound,
+        entry,
+        own_package,
+    );
     // Our generated names are hidden-prefixed; a user item must not squat on
     // them (the binder checked the untouched program, so re-check after the
     // append set is known).
@@ -5959,7 +6243,6 @@ node Demo {
     }
 
     #[test]
-    #[ignore = "T-03 WIP: the generated bodies' package-member references need the entry module's use-scope (binder symbol map) before resolution"]
     fn a_package_component_compiles_through_the_event_tail() {
         let checked = compile_age_package_event_program(
             &units(),
