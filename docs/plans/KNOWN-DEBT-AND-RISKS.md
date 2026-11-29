@@ -5793,6 +5793,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoLang AV（`ownership.rs` 的分析预算）+ ACE（处理块内联后的函数规模）。
 - **关闭条件**：029 整页在受检车道装载通过；或预算与「页面规模」的契约被明确写下并给出作者面的具名拒绝（指出是哪个处理块、大了多少）。
 - **PLAN-1135 的处置**：无（冻结预算，不在本计划授权面内）。页面逻辑层的验证用拼接真实处理块的最小页面完成。
+- **PLAN-1156 处置（2026-11-29，关闭，重定因）**：真因不是分析容量，是预算路由——`verify_analysis_budget()` 以语义标记分档，AGE 包面动态线（`av.shared-collection-args/1`）此前落到 16 MiB 基线档；路由到 AGE 档（256 MiB）后原 handler（约 33.7 MB）通过，两档数值未动，`ownership.rs` 零改动。关闭条件「029 整页在受检车道装载通过」已满足（auto-ui `plan1156_gallery_page` 13 例装载原工程）。范围须知：AGE 包面动态线上所有包 handler 都按 256 MiB 档估算（m2-age §12）。
 
 ## D-1135-12 — AGE 包面：记录字面量里的非 ASCII 字符串让整个 widget 块解析失败（OPEN，2026-11-28 PLAN-1135 work 登记）
 
@@ -5804,6 +5805,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoLang ACE `cst`（AGE 面记录字面量里的字符串 token）。
 - **关闭条件**：记录字面量里含非 ASCII 字符串的页面装载通过，回归一例。
 - **PLAN-1135 的处置**：无。029 的这三处文案是产品内容，不在本计划里改。
+- **PLAN-1156 处置（2026-11-29，关闭，改归属）**：记录字面量里的非 ASCII 文本在包面本就通过（`p1156_record_literal_keeps_its_unicode_text`）；真因是 AutoUI 宿主 prep `rewrite_package_list_params` 把 `: []` 当作参数表信号而错位改写（owner 是 AutoUI prep，不是 ACE `cst`）。已修（auto-ui `ace_source_prep.rs`，回归例 `plan1156_list_params_paren_follows_the_widget_name`）。遗留另记 D-1156-04。
 
 ## D-1135-08 补记（2026-11-28）
 
@@ -5817,6 +5819,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：AutoUI 029 旧 VM 车道（`GalSel` 的选择身份 → `OpenSelected` → `OpenPhoto` 的旧路径，或查看区的包控件挂载）。
 - **关闭条件**：该例与被它挡住的 3 条腿在旧 VM 产品门里通过，或具名改判据。
 - **PLAN-1135 的处置**：无（不在本计划范围；本计划只解开了它的链接阻塞）。
+- **PLAN-1156 补记（2026-11-29，保持 OPEN）**：受检车道（Iced merged 与 Chromium）上「选卡片 → 查看大图 → 下一张 → 返回」通过；旧 VM 产品门未重跑，关闭条件未动。
 
 ## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（OPEN，2026-11-28 PLAN-985 r38 登记）
 
@@ -5841,6 +5844,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **关闭条件**：`disabled: .disabled` 直接写法在两条受检车道装载通过；CollectionView 的两处改写还原（auto-ui `fd47d761`）。
 - **PLAN-1135 的处置**：CollectionView 视图模式按钮的两处改为 `.disabled == true`（auto-ui `fd47d761`）。这是绕行，不是修复。
 - **PLAN-1154 处置（2026-11-29，部分关闭）**：语言根因已修——resolve 声明位的只读槽克隆门收敛到 `vt_is_coll_owned`，标量（bool 字段与 widget 头形参）不再被误包 `OwnedClone`（auto-lang `9616da91c` 线；最小复现 `plan1154_bool_attr_scalar_read` 4/4，含 `disabled: .locked` 头形参形与 `tabindex: .revision`；029 的 `asset_browser.at:103` 直写法在同修复下越过 `expr.owned_clone` 无案例错）。两种拼写现均装载通过。**遗留关闭动作**：auto-ui `fd47d761` 的两处 `.disabled == true` 绕行还原为 `.disabled`（owner：auto-ui，走 L0 fix 工作树＋一次 027 装载复验）；还原后本债关闭。
+- **PLAN-1156 处置（2026-11-29，关闭条件补齐）**：CollectionView 的三处绕行（`disabled: .disabled == true`）已还原为直写 `disabled: .disabled`（auto-ui `ea449a89`；接缝与组件包 10/10、auto-ui-tools 4/4 通过）。语言根因见上条 1154 处置。
 
 ## D-1135-15 — A2Vue 受检车道：CollectionView 的键盘导航不生效（OPEN，2026-11-28 PLAN-1135 work 登记）
 
@@ -5851,6 +5855,7 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **owner**：待定。候选：A2Vue 宿主把事件实参交给处理块时的字符串形态（`cv_bound_index` 要把事件带来的标识与重新生成的标识做文本比对）、`.Move` 内 `Env.track() == "vm" || "vue"` 分支里的 `storage.get(...)`（A2Vue 车道的 track 也是 `vue`）。两者都未证实。
 - **关闭条件**：A2Vue 浏览器档的 `end` 步改为门槛并通过：End 请求页尾、装载后焦点落在最后一项、视口跟到那里；方向键在已载入范围内移动焦点。
 - **PLAN-1135 的处置**：无（超出本计划范围：该组件此前从未在 A2Vue 车道上运行过）。
+- **PLAN-1156 补记（2026-11-29，保持 OPEN）**：原 029 页在 Chromium 上 End 仍是「按键到达组件但未动作」（`test_p1156_gallery_chrome.mjs` 的 `end` 报告步，不作门槛），与 1135 一致。
 
 ### D-1135-16 · 受检包车道的续跑没有读依赖失效（`stale`），旧应答会落在未冲突字段上
 
@@ -5930,6 +5935,35 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
 
+## D-1156-01 — 029 收藏夹视图在大目录下切换失败；受检桌面子车道上后端 HTTP 失败不进 `catch`（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：10,000 项目录里把分类切到「收藏」：处理器在整目录 scan 处中断（1 个失败事件），页面留在「全部」；1,000 项正常。实测见 PLAN-1156 归档件 T-05 的收藏夹探针（`r2-scale-10000-*.log`）。
+- **成因**：收藏夹是整目录的客户端列表（D-1135-1），不走窗口；10,000 项的整份条目超出受检前端的 JSON 值节点上限（65,536），`Http.get_json` 报的是语言层 `Error`，在受检桌面子车道上不进页面的 `catch`，处理器就地中断。同一机制下，窗口／邻居／缩略图读取若被服务拒绝也会中断处理器（PLAN-1156 R13 只让页面不发出会被拒的目录读）。
+- **影响**：大相册的收藏夹在受检车道不可用；其它后端拒绝表现为「页面无响应且无提示」。
+- **owner**：AutoUI 029 页面 + AutoLang AV（HTTP 失败的可捕获性合同）。
+- **关闭条件**：10,000 项目录里收藏夹可用；后端 HTTP 失败在受检车道有可捕获或可看门狗的具名路径，页面进入诚实的错误态。
+
+## D-1156-02 — 官方 CollectionView 的行缓存对「原地修改列表元素」是否重建未验（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：`rows` 从每帧重算的 computed 改为 watch 写入的模型缓存，watch 以语言自身的 `==` 逐字段比较（auto-ui `c6b37020`，PLAN-1156 R6）。对条目的原地修改（如 `.items[i].label = x`）是否触发该 watch 没有验证。
+- **影响**：若有调用方原地改条目，网格可能不刷新；029 与 1135 的页面都是换整个列表，未受影响。
+- **owner**：AutoUI 官方组件（`packages/collection-view`）。
+- **关闭条件**：补一例原地修改元素后帧更新的正控（或证明该写法在包面不可达并记入规范）。
+
+## D-1156-03 — master 存量红：`ace-source` 2 例、`ace-av` 15 例（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：`cargo t ace-source` 在 master `7a5eb7b7e` 上有 2 例红：`packages_reject_private_access_const_assign_store_export_and_templates`（`source.module-missing` ≠ `source.module-path`）、`age_package_legacy_list_default_types_match_their_elements`（`packages.rs:872`）。`cargo t ace-av` 有 15 例红，全在 `c_provider_1125`（8）与 `py_lane_probe_1094`（7）：外部 provider 准备件缺席（`closure missing at …parity1093_c.descriptor.json (run the av-providers prepare lane)`）。另有 auto-ui master `d4c7a7af` 的单元测试 `ui::ace_source_prep::tests::p112_normalizes_the_real_025_store_model` 红（配 auto-lang master `4db8e34ee` 在主检出复现；与 PLAN-1156 的 prep 改动无关，撤掉该改动同样红）。
+- **归属**：非 PLAN-1156 引入（主检出上同断言同值复现）。两组固定组当前不能整体判绿。
+- **owner**：AutoLang ACE 源码门（前 2 例）；AV provider 准备车道（后 15 例）。
+- **关闭条件**：两组固定组与上述 auto-ui 单元测试在 master 上全绿，或各例具名改判据／归入专用环境。
+
+## D-1156-04 — 包面 widget 块里属性值位置的语法错误不指出出错位置（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：widget 块内记录字面量的残缺列表（`children: [)`）报 `source.syntax: expected fn, found widget`，跨度 1..7（整个 widget），不是出错的那一行。此前 D-1135-12 的「非 ASCII」记述就是被这层掩盖后误判的。顶层普通函数里的语法错误（如残缺的 `try`）位置正确。
+- **影响**：包面 widget 块里的语法错误无法定位，作者只能二分。
+- **owner**：AutoLang ACE 源码前端（包面 widget 块的解析恢复／错误定位）。
+- **关闭条件**：该例报出出错行与跨度；`plan1156_age_029_checked_page` 的现状断言随之改为位置断言。
+
 ## D-1157-01 — `ace-av` 的 `bstr_1064` 模块有两条墙钟断言在机器负载下会红（OPEN，2026-11-29 PLAN-1157 merge 登记）
 
 - **现象**：`bstr_1064_t01_longest_chain_probe`（基面红、分支绿，PLAN-1157 的三轮组跑都是）与 `bstr_1064_v01_large_64k_a2r`（断言「A2R 64KB 测试不超过 10s」：隔离 8/8 过 1.9～2.5s，16 路并发 16/16 过 7.7～9.1s，48 路并发 0/48 过 15～41s）。都不在 PLAN-1157 的 diff 里。
@@ -5947,4 +5981,11 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **现象**：经 `run_shell_script` 保存一个 194 层嵌套的列表字面量，进程以「thread '<unknown>' has overflowed its stack」中止，宿主无法捕捉；2 MiB 上 22 层起、8 MiB 上 96 层起；32 MiB 上 255 层仍能保存。PLAN-1150 登记的前端递归性质，PLAN-1157 只在规范里写明（第五轮 R-34、第六轮 R-38）。
 - **owner**：ACE 前端（源级解析与解析器的递归深度）。
 - **关闭条件**：超深的嵌套字面量得到具名诊断或 `Resource` 结局而不是进程中止，边界与栈大小的关系有文档。
+## D-1156-05 — 受检 Iced 车道：一次查询的首窗到达后，网格间歇地不请求可见区间（OPEN，2026-11-29 PLAN-1156 landing 登记）
 
+- **现象**：029 原页在进程内 Iced 驾驭上搜索（`p1156_the_original_gallery_filters_by_search_text`）：输入、点击、查询、窗口读取各事件都 Ok，答案被采纳（`st_status = ready`、搜索词正确、总数 10），但之后网格不发出可见区间的请求，页面停在查询时预取的首窗（7 项），只剩 Tick；再投同一个视口也不触发（组件按值去重已请求过的区间），要滚动到别的位置才可能恢复。整页套件整跑里该例间歇红（约 9 次整跑红 3 次，机器繁忙时更多）；单例隔离重放多数为绿。
+- **已排除**：不是输入丢失（输入事件 Ok，帧上可见搜索词）；不是页面的 1.8 s 放弃阈值（状态是 ready 不是 error）。
+- **未证实的推断**：查询变更时网格还有一个未被应答的区间请求在途（页面换代次后丢弃了旧请求），组件等它超时才肯发新请求；与 D-1135-17（续跑与在途请求）同族。未定因。
+- **影响**：进程内 Iced 车道上，搜索／换查询后可能只显示首窗，直到用户滚动。Chromium 车道上同一流程未观察到（宿主在页面变化后会重投视口）。
+- **owner**：AutoUI 官方组件（`packages/collection-view` 的区间请求在途判定）与 029 页面的查询换代次路径。
+- **关闭条件**：该例在受检 Iced 车道连跑 20 次全绿（含机器繁忙时），或定因后给出修复与正反控。
