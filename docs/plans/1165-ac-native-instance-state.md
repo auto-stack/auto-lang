@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1165
-status: executing
+status: reviewed
 feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 11
-current_step: 7
+plan_revision: 12
+current_step: 8
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -188,14 +188,16 @@ flowchart TD
   - 做：P6 对照记录；关闭 Q-65-01～03 并写进 Spec；SD-1165-01/02/03 定稿。
   - 验证：回执版本/读回形状/事务深度三项在 Spec 中可追溯；`cargo t ace-native` 与 auto-ui 侧用例齐绿。
   - 验收：AC-07。
-- [ ] T-07 独立复审（review）
+- [x] T-07 独立复审（review）
   - 依赖：T-06。逐条核 AC-01～07 与负控真实性；记录 findings。
-- [ ] T-08 合入与交接（merge）
+- [x] T-08 合入与交接（merge）
   - 依赖：T-07 pass。落主两仓、沉淀规范、向 1097 交状态能力收据与提交号。
 
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: merge | plan_id: PLAN-1165 | plan_revision: r12 | outcome: **merged**（auto-lang `7b2928130`、auto-ui `e35e5eaf`；post-merge 固定组与基线一致；worktree 已清；规范已沉淀） | next: archived; 回 1097（W2 余下页面）
 
 2026-11-30 stage: review | plan_id: PLAN-1165 | plan_revision: r11 | outcome: review round 3 **approve**（F1 越界写修复＋canary；F2/F3/F4/F6 闭合；F5/m4/m5/m6 具名债务） | next: merge（T-08）
 
@@ -506,3 +508,21 @@ AC-04 的 INITFAIL 与 AC-05 的宿主 record cell 两条仍为具名边界：IN
 F6 核心叙事闭合；AC-01/03/06/07 达成，AC-02/04 达成带具名债务，AC-05 部分达成（User 形达成，Article/嵌套
 写按 D-1165-02）。复审附条件为纯文本修正（M2 V-1165-ROOT 措辞、M1 第三轮记录改写、m3–m8 文档/计数），
 **不影响代码合入**；本轮已按其条件修正（见下一条 bookkeeping 提交）。
+
+## 13. 合入与交接（T-08，2026-11-30）
+
+- **auto-lang**：`plan-1165-dev` 合入 master，合并提交 `7b2928130`（功能面 `9b489677e` 等 9 个提交）。
+  合入后 master 固定组实测：`cargo t ace-runtime` → **PASS（84 例 0 红）**；
+  `cargo t ace-native` → **354 executed / 23 红**（22 `sched_m2_1067`＝D-1129-06 ＋ 1 `console_out_native_1041`
+  ＝D-1142-05，均为基线既有；含新增 `acmod_state_lane` 5 例与 `status_word_tests` 1 例）——无新增红。
+- **auto-ui**：`plan-1165-dev` 合入 master，合并提交 `e35e5eaf`（`ace_ac_guest.rs` +196/−? 与 AC 套件）。
+- **worktree 清理**：三棵树（auto-lang / auto-ui / auto-web）`wt-guard` 均输出 clean 后 `git worktree remove`
+  ＋删除分支；组目录 `D:/autostack/.wt/lang-1165` 退役。构建中间产物随 target 删除（腾出 22 GiB）。
+- **计划材料**：`D:/autostack/plan-artifacts/plan-1165/` 按"merge 即全删"折叠后删除——探针源（counter/str/
+  record/exit）等价形状已内联进 `experimental/ace/crates/native/tests/acmod_state_lane.rs`（门禁用例），
+  探针输出与 stderr 轨迹的关键数字已抄录在 §11。
+- **规范沉淀**：`docs/specs/auto-ac/native-instance-state.md`（新）＋ Design 65 Q-65-01～06 全关＋
+  `component-loadable-module.md` 边界指向；Design 65 标 active。
+- **债务**：D-1165-01～06 登记于 `KNOWN-DEBT-AND-RISKS.md`。
+- **向 1097 的状态能力收据**：见 1097 计划 r15 附录（提交 `7b2928130`/`e35e5eaf`；`ac.state/1` 根车道、
+  str/record cell、status 化失败出口、导入审计；未接项与债务 D-1165-*）。
