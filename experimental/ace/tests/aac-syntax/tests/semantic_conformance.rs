@@ -466,9 +466,13 @@ fn rejects_duplicate_named_argument() {
     let source =
         "fn f(a int, b bool) int { return a }\nfn main() int { return f(b: true, b: false) }";
     let start = source.find("b: false").unwrap();
+    // PLAN-1142 r6: the report states the stage and the message itself.
     assert_eq!(
         observe(source),
-        format!("ERROR bind.arguments 0 {start}..{}\n", start + 8)
+        format!(
+            "ERROR source.argument 0 {start}..{} resolve argument `b` is passed more than once\n",
+            start + 8
+        )
     );
 }
 
@@ -2197,4 +2201,98 @@ fn aac1054_g1_module_admission_is_512k_and_refuses_as_a_resource() {
         run_base_mir_control(&padded_module(524_289), "mir").expect("run past the admission limit");
     assert_eq!(report, "ERROR resource.source\n");
     assert!(abc.is_none(), "a refused module publishes no ABC");
+}
+
+// PLAN-1142 r6: the three argument rejections of the public language. A
+// missing argument, a named argument passed twice and an unknown parameter
+// name are one diagnostic family (`source.argument`) with a message each; the
+// report states its stage and message itself, because the same code is also
+// raised by the verify stage. The other argument rejections keep the binder's
+// own code.
+
+/// The single refusal line of a report that states the `resolve` stage.
+fn stated_refusal(source: &str) -> String {
+    let report = observe(source);
+    let line = report
+        .lines()
+        .find(|line| line.starts_with("ERROR "))
+        .unwrap_or(&report)
+        .to_string();
+    let (stated, message) = line.split_once(" resolve ").expect("the report states its stage");
+    let mut columns = stated.split_whitespace();
+    assert_eq!(columns.next(), Some("ERROR"));
+    assert_eq!(columns.next(), Some("source.argument"));
+    assert!(message.contains('`'), "{line}");
+    line
+}
+
+#[test]
+fn a_missing_argument_states_the_two_counts() {
+    let source = "fn f(a int, b int) int { return a + b }\nfn main() int { return f(42) }\n";
+    assert_eq!(
+        stated_refusal(source),
+        "ERROR source.argument 0 63..68 resolve `f` expects 2 argument(s), found 1"
+    );
+}
+
+#[test]
+fn an_unknown_parameter_name_names_the_function_and_the_name() {
+    let source = "fn sub(a int, b int) int { return a * 3 + b * 2 }\nfn main() int { return sub(a: 1, c: 2) }\n";
+    assert_eq!(
+        stated_refusal(source),
+        "ERROR source.argument 0 83..84 resolve `sub` has no parameter named `c`"
+    );
+}
+
+#[test]
+fn a_defaulted_parameter_is_not_counted_as_expected() {
+    let source = "fn f(a int, b int = 2) int { return a + b }\nfn main() int { return f() }\n";
+    assert_eq!(
+        stated_refusal(source),
+        "ERROR source.argument 0 67..70 resolve `f` expects 1 argument(s), found 0"
+    );
+}
+
+#[test]
+fn the_other_argument_rejections_keep_the_binder_code() {
+    // The binder's own rejection points at the offending argument.
+    let binder_refusal = |source: &str, offending: &str| {
+        let start = source.rfind(offending).unwrap();
+        assert_eq!(
+            observe(source),
+            format!("ERROR bind.arguments 0 {start}..{}\n", start + offending.len())
+        );
+    };
+    // Too many arguments, with and without a defaulted parameter.
+    binder_refusal("fn f(a int) int { return a }\nfn main() int { return f(1, 2) }\n", "2");
+    binder_refusal(
+        "fn f(a int, b int = 2) int { return a + b }\nfn main() int { return f(1, 2, 3) }\n",
+        "3",
+    );
+    // A positional argument after a named one.
+    binder_refusal("fn f(a int, b int) int { return a + b }\nfn main() int { return f(a: 1, 2) }\n", "2");
+}
+
+#[test]
+fn a_constructors_fields_keep_the_binder_code() {
+    // A record constructor's fields are named by the record, not by a
+    // function's parameters: unknown, repeated and missing fields are the
+    // binder's own rejection, never `source.argument`.
+    let source = r#"type Item {
+    value int
+    adjustment int
+}
+fn main() int {
+    let item = Item { adjustment: 2, value: 40 }
+    return item.value + item.adjustment
+}"#;
+    assert!(run_base_mir_case(source.as_bytes()).is_ok(), "{source}");
+    for invalid in [
+        source.replace("adjustment: 2", "other: 2"),
+        source.replace("adjustment: 2", "value: 2"),
+        source.replace("adjustment: 2, ", ""),
+    ] {
+        let report = run_base_mir_case(invalid.as_bytes()).expect_err("invalid record field mapping");
+        assert!(report.contains("ERROR bind.arguments "), "{report}");
+    }
 }

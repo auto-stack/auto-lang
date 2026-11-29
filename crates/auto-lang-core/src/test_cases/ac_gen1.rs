@@ -28,7 +28,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use auto_test_case::compare::{compare_bytes, match_message, Mismatch};
-use auto_test_case::contract::{CheckSpec, Completion, EntryMode, Stage, StreamExpect, Syntax};
+use auto_test_case::contract::{
+    CheckSpec, Completion, EntryMode, MessageMatcher, Stage, StreamExpect, Syntax,
+};
 use auto_test_case::ir::{ResolvedCase, ResolvedOracle};
 use auto_tool_execution::{
     run_bounded, BoundedPolicy, ExecutionSpec, ExitKind, StdioPolicy, TreeScope,
@@ -1293,7 +1295,11 @@ fn judge_refusal_row(
             evidence: None,
         });
     }
-    let Some(stage) = stage_for_code(code) else {
+    // A refusal that states its own stage and message is compared on those
+    // (the same code can belong to more than one stage, so it is never looked
+    // up by code here); every other refusal keeps the code-led identification.
+    let stated = stated_diagnostic(code, head.trim_end());
+    let Some(stage) = stated.as_ref().map(|(stage, _)| *stage).or_else(|| stage_for_code(code)) else {
         // The adapter does not mirror every diagnostic family's Stage (the
         // source checker, the AAC instance solver and the pending-work gate
         // report their own families). A matching CODE alone is not a PASS: the
@@ -1314,7 +1320,11 @@ fn judge_refusal_row(
             evidence: None,
         });
     };
-    let mismatches = diagnostic_mismatches(stage, code, head.trim_end(), completion);
+    let actual_message = stated
+        .as_ref()
+        .map(|(_, message)| message.clone())
+        .unwrap_or_else(|| head.trim_end().to_string());
+    let mismatches = diagnostic_mismatches(stage, code, &actual_message, completion);
     if mismatches.is_empty() {
         if let Some(option) = option_gap {
             // The compiler produced the expected diagnostic, but the check
@@ -1348,7 +1358,7 @@ fn judge_refusal_row(
     }
     Ok(Gen1Run {
         verdict: verdict_for(mismatches),
-        phase: Some(code_phase(code)),
+        phase: Some(stated.map_or_else(|| code_phase(code), |(stage, _)| stage.as_str())),
         code: Some(code.to_string()),
         gap: None,
         channel: None,
@@ -1402,6 +1412,30 @@ fn code_phase(code: &str) -> &'static str {
     } else {
         "compile"
     }
+}
+
+/// The stage and message a refusal report states itself:
+/// `ERROR <code> <source> <span> <stage> <message>`. The argument rejections
+/// are reported this way (PLAN-1142 r6); a report of any other shape states
+/// nothing and is identified by its code as before.
+fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
+    if code != "source.argument" {
+        return None;
+    }
+    let mut parts = head.splitn(6, char::is_whitespace);
+    let _ = parts.next()?;
+    let _ = parts.next()?;
+    let _ = parts.next()?;
+    let _ = parts.next()?;
+    let stage = match parts.next()? {
+        "parse" => Stage::Parse,
+        "resolve" => Stage::Resolve,
+        "typecheck" => Stage::Typecheck,
+        "verify" => Stage::Verify,
+        _ => return None,
+    };
+    let message = parts.next()?.trim_end().to_string();
+    Some((stage, message))
 }
 
 /// The declared diagnostic Stage a code maps to for an ERROR-oracle
@@ -1626,6 +1660,45 @@ mod tests {
             "{:?}",
             run.gap.as_ref().unwrap().detail
         );
+        // PLAN-1142 r6: an argument rejection states its stage and message in
+        // the report; the judge compares those against the oracle and never
+        // looks the stage up by code (`source.argument` is also raised by the
+        // verify stage).
+        let stated = "ERROR source.argument 0 1..5 resolve `f` expects 2 argument(s), found 1";
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.argument".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(stated, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert!(run.gap.is_none());
+        assert_eq!(run.phase.as_deref(), Some("resolve"));
+        // A stated stage that contradicts the oracle is a FAIL, not a gap.
+        let verify = Completion::Error {
+            stage: Stage::Verify,
+            code: Some("source.argument".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(stated, &verify, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert!(run.gap.is_none());
+        // A required message is compared against the stated one, both ways.
+        let matching = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.argument".into()),
+            message: Some(MessageMatcher::Contains("expects 2 argument(s)".into())),
+        };
+        let run = judge_refusal_row(stated, &matching, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        let wrong = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("source.argument".into()),
+            message: Some(MessageMatcher::Contains("expects 3 argument(s)".into())),
+        };
+        let run = judge_refusal_row(stated, &wrong, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Fail);
+        assert!(run.gap.is_none());
         // A success-oracle refusal keeps the earlier, more specific compiler
         // gap; the option face is not separately recorded because the row
         // cannot PASS either way.

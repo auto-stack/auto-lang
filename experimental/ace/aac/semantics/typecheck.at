@@ -1379,7 +1379,7 @@ fn map_deferred_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, 
         if (form == "call" || form == "ctor-expr") {
             let target = resolved_function(pg, ast, links, declarations, uses, row)
             if (target >= 0 && decl_category(declarations, target) == method_decl()) {
-                let status = map_call(pg, ast, links, src, row, target, declarations, mappings, errors, fuel, deadline)
+                let status = map_call(pg, ast, links, src, row, target, declarations, mappings, List<Str>.new(), errors, fuel, deadline)
                 if (status != 0) { return status }
             }
             let owner = record_constructor(pg, ast, links, declarations, uses, facts, types, row)
@@ -1393,7 +1393,7 @@ fn map_deferred_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, 
                     indexed = record_fields(ast, declarations, owner, fields, fuel, deadline)
                 }
                 if (indexed != 0) { return failure(errors, row, indexed) }
-                let mapped = map_argument_slots(pg, ast, links, src, row, fields, declarations, mappings, errors, fuel, deadline)
+                let mapped = map_argument_slots(pg, ast, links, src, row, fields, declarations, mappings, "", List<Str>.new(), errors, fuel, deadline)
                 if (mapped != 0) { return mapped }
             }
         }

@@ -23,6 +23,9 @@ use app.binding.bind_module
 use app.binding.bind_private
 use app.binding.bind_source
 use app.binding.promote_module_script
+use app.binding.argument_duplicate
+use app.binding.argument_missing
+use app.binding.argument_unknown
 use app.binding.bind_unresolved
 use app.binding.builtin_std_origin
 use app.binding.take_step
@@ -150,6 +153,7 @@ fn diagnostic_name(code int) Str {
     if (code == bind_immutable()) { return "bind.immutable" }
     if (code == bind_budget()) { return "resource.semantic" }
     if (code == bind_arguments()) { return "bind.arguments" }
+    if (code == argument_missing() || code == argument_duplicate() || code == argument_unknown()) { return "source.argument" }
     if (code == bind_private()) { return "bind.private" }
     if (code == bind_module()) { return "bind.module" }
     if (code == bind_import_cycle()) { return "bind.import-cycle" }
@@ -342,9 +346,14 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         }
         if (imports.len() > 0) { return imports }
     }
-    let status = bind_source(pg, ast, links, src, modules, roots, package_source, foreign_names, declarations, uses, mappings, errors, fuel, deadline)
+    var argument_note = List<Str>.new()
+    let status = bind_source(pg, ast, links, src, modules, roots, package_source, foreign_names, declarations, uses, mappings, argument_note, errors, fuel, deadline)
     if (status != 0) {
-        return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + "\n"
+        // The three argument rejections state their stage and message in the
+        // report: the same code is also raised by the verify stage elsewhere.
+        var stated = ""
+        if ((status == argument_missing() || status == argument_duplicate() || status == argument_unknown()) && argument_note.len() > 0) { stated = " resolve " + argument_note.remove(0) }
+        return "ERROR " + diagnostic_name(status) + " " + location(ast, errors.get( 0), bases) + stated + "\n"
     }
     if (promote_module_script(pg, ast, links, src, declarations) != 0) { return "ERROR bind.budget
 " }

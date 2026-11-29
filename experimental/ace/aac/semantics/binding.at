@@ -23,6 +23,7 @@ use app.semantic_tree.source_id
 use app.semantic_tree.span_text
 use app.semantic_tree.start_of
 use app.semantic_tree.spelling
+use std.conv.from_int
 use app.syntax_cst.flag_generated
 use std.time.mono_ms
 
@@ -45,6 +46,11 @@ pub fn bind_unresolved() int { return -11 }
 pub fn bind_immutable() int { return -12 }
 pub fn bind_budget() int { return -13 }
 pub fn bind_arguments() int { return -14 }
+// The three argument rejections of the public language: one code family
+// (`source.argument`), each with its own message (PLAN-1142).
+pub fn argument_missing() int { return -80 }
+pub fn argument_duplicate() int { return -81 }
+pub fn argument_unknown() int { return -82 }
 pub fn bind_module() int { return -15 }
 pub fn bind_private() int { return -16 }
 pub fn bind_import_cycle() int { return -17 }
@@ -914,19 +920,20 @@ fn named_slot(src List<List<int>>, ast List<List<int>>, declarations List<List<i
         if (equal == 1) { return slot }
         slot = slot + 1
     }
-    return bind_arguments()
+    return -1
 }
 
 // Each tuple is (call row, evaluation row, formal slot). The append
 // order comes from the argument list; slot assignment never reorders it.
 pub fn call_mapping_stride() int { return 3 }
 
-pub fn map_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, function int, declarations List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn map_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, function int, declarations List<List<int>>, mappings List<List<int>>, note List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     let params = call_parameter_slots(pg, ast, links, function)
-    return map_argument_slots(pg, ast, links, src, call, params, declarations, mappings, errors, fuel, deadline)
+    let callee = spelling(src, ast, decl_name(declarations, function))
+    return map_argument_slots(pg, ast, links, src, call, params, declarations, mappings, callee, note, errors, fuel, deadline)
 }
 
-pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, params List<List<int>>, declarations List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, call int, params List<List<int>>, declarations List<List<int>>, mappings List<List<int>>, callee Str, note List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     let braced = kind(pg, ast, call) == "ctor-expr"
     var args = call_args(pg, ast, links, call)
     if (braced) { args = child_with_kind(pg, ast, links, call, "ctor-fields") }
@@ -961,10 +968,27 @@ pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int
                 let label = child_with_role(pg, ast, links, value, "label")
                 slot = named_slot(src, ast, declarations, params, label, fuel, deadline)
                 evaluation = child_with_role(pg, ast, links, value, "value")
-                if (slot < 0) { return fail(errors, label, slot) }
+                // A constructor's fields keep the binder's own rejection.
+                if (slot == -1 && braced) { return fail(errors, label, bind_arguments()) }
+                if (slot == -1) {
+                    // An unknown parameter name is the public language's
+                    // argument rejection with its own message.
+                    note.push("`" + callee + "` has no parameter named `" + spelling(src, ast, label) + "`")
+                    return fail(errors, label, argument_unknown())
+                }
+                if (slot < -1) { return fail(errors, label, slot) }
             }
-            if ((form >= 0 && form != shape) || slot >= paged_len(params) || paged_get(used, slot) != 0) {
+            // Mixed positional and named arguments, and more arguments than
+            // parameters, keep the binder's own rejection.
+            if ((form >= 0 && form != shape) || slot >= paged_len(params)) {
                 return fail(errors, arg, bind_arguments())
+            }
+            if (paged_get(used, slot) != 0) {
+                if (braced) { return fail(errors, arg, bind_arguments()) }
+                var repeated = spelling(src, ast, decl_name(declarations, paged_get(params, slot)))
+                if (named) { repeated = spelling(src, ast, child_with_role(pg, ast, links, value, "label")) }
+                note.push("argument `" + repeated + "` is passed more than once")
+                return fail(errors, arg, argument_duplicate())
             }
             form = shape
             paged_set(used, slot, 1)
@@ -975,17 +999,25 @@ pub fn map_argument_slots(pg List<int>, ast List<List<int>>, links List<List<int
         }
         child = next_sibling(links, child)
     }
+    var required = 0
+    i = 0
+    for (i < paged_len(params)) {
+        if (child_with_role(pg, ast, links, paged_get(params, i), "default") < 0) { required = required + 1 }
+        i = i + 1
+    }
     i = 0
     for (i < paged_len(params)) {
         if (paged_get(used, i) == 0 && child_with_role(pg, ast, links, paged_get(params, i), "default") < 0) {
-            return fail(errors, call, bind_arguments())
+            if (braced) { return fail(errors, call, bind_arguments()) }
+            note.push("`" + callee + "` expects " + from_int(required) + " argument(s), found " + from_int(supplied))
+            return fail(errors, call, argument_missing())
         }
         i = i + 1
     }
     return 0
 }
 
-pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, package_source bool, external List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, modules List<List<int>>, roots List<List<int>>, package_source bool, external List<List<int>>, declarations List<List<int>>, uses List<List<int>>, mappings List<List<int>>, note List<Str>, errors List<int>, fuel List<int>, deadline i64) int {
     let max_steps = fuel.get(0)
     if (max_steps <= 0 || max_steps > 2000000000 || row_count(ast) > max_steps) {
         return fail(errors, 0, bind_budget())
@@ -1018,7 +1050,7 @@ pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src
             if (callee >= 0) {
                 let decl = paged_get(uses, callee)
                 if (decl >= 0 && decl_category(declarations, decl) == function_decl()) {
-                    let mapped = map_call(pg, ast, links, src, row, decl, declarations, mappings, errors, fuel, deadline)
+                    let mapped = map_call(pg, ast, links, src, row, decl, declarations, mappings, note, errors, fuel, deadline)
                     if (mapped != 0) { return mapped }
                 }
             }
