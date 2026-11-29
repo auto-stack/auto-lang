@@ -6114,13 +6114,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AutoUI prep 的包面单元装配（`ace_source_prep` 的 package source 组装）或 AutoLang 包面模块解析——取决于 `components.` 前缀在哪一层被去掉（`--source` 路径下同包兄弟可用）。
 - **关闭条件**：`--project …/front/app.at` 的 `routes.page.error` 为空、`routes.page.frames` 非空，且 index/图表页文本可读回；或把该前缀解析写成具名的作者面规则。
 
-## D-1097-01 — `str` 类型的 model 字段没有原生状态载体，W1 全量 72/107 页在 AC 模块构建期被拒（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
+## D-1097-01 — `str` 类型的 model 字段没有原生状态载体，r13 复跑 73/107 个输入首错为此（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
 
 - **现象**：`ac-native build-module` 对 W1 全量 107 页（39 个 `examples/ui` 源 + 68 个 Widgets 页）逐页探测，只有 2 页构建出模块（`ui/ace-node-counter`、`widgets/kitchen-sink`）；**72 页**的首个失败点是 `acmod.state.unsupported-carrier: model field `<名>` (`str`) has no scalar state carrier`（如 `widgets/accordion` 的 `activeTab`、`001-helloworld` 的 `theme_name`、`005-login` 的 `email`）。原始结果：`D:/autostack/plan-artifacts/plan-1097/t01-probe/results.tsv`（PLAN-1097 合入时折叠进计划后删除）。
 - **归因**：可加载模块把字段 cell 放在 `Program` 车道的标量全局里（`emit::scalar_global_carrier` 只收 int 家族/bool/char/f32/f64），`Str`/record 类型的 model 字段没有载体。[Design 63](../design/63-ac-autoui-native-host-seam.md) §6 明确划为"不承诺、扩 owned 全局车道另行立项"；`admit_program_startup` 也拒 `GlobalTake`。AV 车道不受影响（状态由 `global_cells()` 的值持有）。
-- **影响**：`UI-W2-AC` 的全量分母里 72/107 页在编译器侧就不可构建，宿主侧派发面（PLAN-1161）做完后能实跑的也只有 2 页。这不是 1097 T-02 切片的缺陷，而是其边界之外的最大缺口。
-- **owner**：AC 原生状态车道（owned 全局／状态根作首参 B1 的设计取舍一并考虑）。
-- **关闭条件**：`str`（及 record）model 字段能进原生模块的状态 cell 并被宿主按实例读回与释放，逐页复验把这 72 页的首个失败点前移或转绿，并写进 `docs/specs/auto-ac/component-loadable-module.md`。
+- **影响**：1097 r13 静态准入后的复跑中有 8 个输入构建成功，73/107 个输入仍以状态载体为首错。T-03 按 Case/check 对回 985 正式 W1 分母。
+- **owner**：AC 原生状态车道专项，实施计划待设计评审后编号。[Design 63 §8](../design/63-ac-autoui-native-host-seam.md#8-原生模块实例状态) 一并设计 owned 状态与 B1。
+- **关闭条件**：原页所需的 `str` 和 record 形状可在原生模块中按实例读写、读回、覆盖和释放，失败路径可回收且宿主可继续运行。r13 中 73 个输入逐项复验，记录通过或推进到下一首错，并将已交合同写进 `docs/specs/auto-ac/component-loadable-module.md`。
 
 ## D-1097-02 — `native/src/workload.rs:128` 的 deny 级 clippy `eq_op` 挡住 `ace-native` 整包 lint（OPEN，2026-11-29 PLAN-1097 复审发现，基面既有）
 
@@ -6204,3 +6204,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：FFI/节点族按缺口保行（owner PLAN-1068），文本返回值族按不适用保行（owner PLAN-1144），均不影响 AV/ABI 各自的门；如产品需要 AC 侧观测文本返回值/FFI，需先立 profile 能力，再补行。
 - **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
 - **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
+
+## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（OPEN，2026-11-29 PLAN-1163 T-01 探针发现）
+
+- **现象**：`av.parity.1089.close-finally-once`（`crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad`）经语言前端 + `lower_checked_auto_language` 时在 `experimental/ace/crates/core/src/source/agg_lower.rs:1463` panic：`attempt to add with overflow`。探针按计划捕获为 `stop=panic`，未中断矩阵（623 行中 1 行）。
+- **归因**：前端/lowering 的某个字节偏移或长度累加在 debug 构建下溢出；不是方言拒绝路径（契约要求诊断而非 panic）。AV 车道走同源代码，若命中同一形状会以 worker panic/捕获形态暴露。
+- **影响**：该行的直接 AC 覆盖不可判定；同一族（生成器 finally）其他行不受影响（矩阵其余 622 行正常）。
+- **owner**：共享前端 aggregates lowering（`ace-core` 的 `agg_lower`）；PLAN-1163 的 T-03 前置修复。
+- **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。

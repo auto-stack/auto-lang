@@ -6,7 +6,7 @@ author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
 plan_revision: 1
-current_step: 0
+current_step: 1
 total_steps: 7
 depends_on: [PLAN-1068, PLAN-1144]
 supersedes_spec_components: [docs/specs/auto-ac/project.md, docs/specs/ace-migration/m2-denominator.md]
@@ -139,8 +139,20 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
 
 开工时在可用任务面板登记下列 ID。
 
-- [ ] T-01 冻结语言 lane 基线与覆盖矩阵
+- [x] T-01 冻结语言 lane 基线与覆盖矩阵
   - owner_stage: work。读 Design 64 与 1144 归档计划；在专树内建语言 lane 的最小接线（前端+lowering+split_units），对 604 具名行跑首轮，产出「首失败 stage/指令/运行期符号/错误码」矩阵。AC-01、V-01。
+  - 结果（2026-11-29，专树 `D:/autostack/.wt/lang-1163/auto-lang`，提交 `d8a575767`）：新增
+    dev-only 探针 `experimental/ace/crates/native/examples/language_lane_matrix.rs`（前端
+    `compile_language_source_with_metadata`（带 instances 钩子）→ `lower_checked_auto_language`
+    → `verify_mir` → `split_units`，逐案 catch_unwind）。623 条 `ac-direct` 行实测：
+    **414 条到达 per-function units**（其中单文件 auto 正例 347/359），前端 203、MIR verify 5、
+    panic 1。单文件 auto 负例 64 条按期望 stage/code 拒绝、24 条「编译接受」（正是 `av.trap.*`
+    运行期期望，需执行面判定）。按 lane 保真度分桶：single-file-auto 347 编译 / 12 前端缺口 /
+    1 panic；project 多文件 22 未探（需 packages 车道）；auto-script 53 未探（`.as`/py 域）；
+    CT 12 编译 + 9 需 CTE。指令族前 6：Const 17,059、Bin 10,579、Copy 8,942、BorrowEnd 3,679、
+    Call 3,278、Move 3,018，另有 List*/Str*/Variant* 等 → 组合族是 T-03 的主战场。
+    **结论**：T-02 的可执行目标是 347 编译行 + 24 条 trap 行；96 条（project 22 / auto-script 53 /
+    CTE 9 / 其他 12）按 lane 归 T-03/T-04 与 PLAN-1164。
 - [ ] T-02 接通首族（值/算术/控制流/调用/脚本入口）
   - owner_stage: work。依赖 T-01。入口 `d_main`/exit、诊断透传、文本与集合运行期链接；把该族行从 `#ignore` 转 PASS，`C3` 8 行一并关闭。AC-01、AC-02、V-02。
 - [ ] T-03 组合族（记录/枚举/泛型/所有权/错误/生成器）
@@ -161,6 +173,14 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
   604 具名）。工作面 492 行（C1 443/C2 36/C3 8/C4 5），`F*/N*` 93 行归 PLAN-1164。代码接缝已
   逐点核对（前端/lowering/单元构建/依赖可达），唯一未测项是语言 MIR 的指令覆盖面，交 T-01
   以有界调查交付决策矩阵。T-01～T-07、AC-01～AC-05 待实施与复验。
+
+- 2026-11-29，T-01 覆盖矩阵（`stage: work | plan_revision: 1 | outcome: pass | next: work/T-02`）。
+  探针与原始矩阵在 `D:/autostack/plan-artifacts/plan-1163/probe/`（merge 时折叠删除）。矩阵四类
+  stop 互斥且总数守恒 623（frontend 203 / verify 5 / panic 1 / none 414）。**新发现的真实缺陷**：
+  `av.parity.1089.close-finally-once` 在共享前端 `core/src/source/agg_lower.rs:1463` 触发
+  `attempt to add with overflow`（panic，非诊断），已登记 `D-1163-01`；这是 AV 车道同源路径的
+  潜在崩溃，需在 T-03 之前单独修（前端契约要求诊断而非 panic）。另：`ac/mir-native-scalar-v1`
+  的 `.at` 断言使 `N1` 21 行不可用（1144 已判不适用），本计划不再处理。
 
 ## 10. 待澄清事项
 
