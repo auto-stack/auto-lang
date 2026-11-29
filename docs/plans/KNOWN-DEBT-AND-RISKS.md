@@ -6173,11 +6173,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC 宿主臂（1097 T-02 收尾／D-1097-01 的计划）。
 - **关闭条件**：①②各条逐条关闭或在规范里改写为已接受的残留；③④⑤各补一条用例；⑥ 做出"纯解析入口"的取舍并写进 `m2-ac-guest-host.md`。
 
-## D-1144-01 — 直接 AC 原生车道的普通语言前端覆盖只有 21/619 行（OPEN，2026-11-29 PLAN-1144 T-02/T-03 实测登记）
+## D-1144-01 — 直接 AC 原生车道的普通语言前端覆盖只有 21/625 行（OPEN，2026-11-29 PLAN-1144 T-02/T-03 实测登记）
 
-- **现象**：共享语料 `--target ac`（recipe `ac/mir-native-scalar-v1`）619 行实测：21 行真实 PE 通过，438+1 行在前端 parse/surface 面被拒（`source.syntax`/`source.unsupported`/`source.lex`/`source.fstr-syntax`/`source.entry-order`，`D-1144-C1`），30 行在 Resolve/Typecheck/Verify/Bind 面与 AV 参考判定分歧（`D-1144-C2`；含 `while`/`for-in` 的 41 例「function return type annotation ... required」、泛型/枚举/`task`/属性族）。
+- **现象**：共享语料 `--target ac`（recipe `ac/mir-native-scalar-v1`）625 行实测：21 行通过（15 行真实 PE、6 行协议诊断拒绝），443 行在前端 parse/surface 面被拒（`source.syntax`/`source.unsupported`/`source.lex`/`source.fstr-syntax`/`source.entry-order`，`D-1144-C1`，含 collections-source 行实测 `source.syntax`），36 行在 Resolve/Typecheck/Verify/Bind 面或诊断码上 与 AV 参考判定分歧（`D-1144-C2`，含 3 条 `code` 分歧；含 `while`/`for-in` 的 41 例「function return type annotation ... required」、泛型/枚举/`task`/属性族）。
 - **归因**：MN 标量事实面（`compile_scalar_source_product`）的前端宽度远窄于 AV 语言车道所用的 CST Auto 前端（`ace_core::source::cst` + packages）；`native/src/driver.rs` 的升级阶梯只对 profile-surface 拒绝（`source.unsupported`@Text）升级，纯语法拒绝在标量面终态。**已试并回退**：把 `incremental.rs::whole_module_units` 接到 `driver::compile_escalating` 阶梯，519 行无一条改变（语法拒绝不升级；828 warm 会话仍走标量门），按"无实测收益的改动不入库"回退。
-- **影响**：直接 AC 对普通语言语料的能力即 21 行；`case-ac-language-parity` 的门绿灯由 598 条具名 skip 维持，真实覆盖不能据此高估。
+- **影响**：直接 AC 对普通语言语料的能力即 21 行（15 真实 PE + 6 诊断拒绝）；`case-ac-language-parity` 的门绿灯由 604 条具名 skip 维持，真实覆盖不能据此高估。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
 
@@ -6189,18 +6189,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：标量事实面入口与 `resolve` 入口矩阵（PLAN-1068 跟踪；若与 D-1144-01 同一桥接一并解决）。
 - **关闭条件**：标量面为脚本主体产出与 `is_entry_unit` 同形的尾 `return`（或该面显式拒绝脚本形态并给 `source.*` 具名诊断），8 行转 PASS 或转具名不适用。
 
-## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 8 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
+## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 5 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
 
-- **现象**：`D-1144-C4` 8 行：`av.parity.1079.overflow-is-not-wrap` 等以 `Some(70)`（trap 出口）或 `Some(42)/Some(1)` 结束而声明为另一值；`av.parity.1083.nested-is-shadowing` 报 `mn.resource.collections-blob: source has 0 bytes`。
+- **现象**：`D-1144-C4` 5 行：`av.parity.1079.overflow-is-not-wrap` 以 `Some(70)`（trap 出口）、`av.parity.1088.local-record-missing`/`spec-default-ambiguity` 以 `Some(42)/Some(1)` 结束而声明为拒绝；`av.parity.1083.nested-is-shadowing` 与 `av.parity.1087.lazy-defaults` 报 `mn.resource.collections-blob: source has 0 bytes`。另有 3 条同批实测的诊断码分歧（`source.undefined`/`source.syntax`）归入 `C2`/D-1144-01。
 - **归因**：逐行为候选（trap 出口约定、collections 资源观测的空源事实）；未逐条定根因，仅冻结实测。
-- **影响**：这 8 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
+- **影响**：这 5 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
 - **owner**：PLAN-1068（trap 出口与资源观测的判定约定）。
 - **关闭条件**：逐行复跑给出与声明 oracle 一致的结果（修实现或按 1067/1096 的既有判定更新该行的独立预期并说明理由），`#ignore` 移除。
 
 ## D-1144-04 — 外部 provider 绑定、节点 CPU oracle、文本/对象返回值在标量 AC profile 无观测出口（OPEN，2026-11-29 PLAN-1144 T-02/T-04 登记）
 
-- **现象**：`D-1144-F1` 72 行（FFI 家族，`foreign: { kind, provider }` 的 AV 来源）、`D-1144-F4` 18 行（`channel: text|object` + `result` 文本返回值）、`D-1144-F3` 1 行（`nodes` 视图文本 CPU oracle）在 `ac/mir-native-scalar-v1` 上没有对应观测面：标量 recipe 不链接 prepared provider，也没有文本返回值/节点视图出口，只有进程 exit。
+- **现象**：`D-1144-F1` 72 行（FFI 家族，`foreign: { kind, provider }` 的 AV 来源）与 `D-1144-F3` 1 行（`nodes` 视图文本 CPU oracle）在 `ac/mir-native-scalar-v1` 上没有对应观测面：标量 recipe 不链接 prepared provider（两族都**保留**各自 Case 的 AV exit 或 stage+code 预期）。另有 18 行 `D-1144-N3`（`channel: text|object` + `result` 文本返回值）判不适用——文本返回值没有进程出口，行内不声明 oracle，owner PLAN-1144（能力取舍）。
 - **归因**：profile 能力边界（PLAN-1093 foreign 绑定与 AV 的 prepared provider 属 AV/ABI 面；文本入口值需 console 出口）。
-- **影响**：FFI 与文本返回值族在直接 AC 面按「不适用」保行，不影响 AV/ABI 各自的门；如产品需要 AC 侧观测文本返回值/FFI，需先立 profile 能力，再补行。
+- **影响**：FFI/节点族按缺口保行（owner PLAN-1068），文本返回值族按不适用保行（owner PLAN-1144），均不影响 AV/ABI 各自的门；如产品需要 AC 侧观测文本返回值/FFI，需先立 profile 能力，再补行。
 - **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
 - **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
