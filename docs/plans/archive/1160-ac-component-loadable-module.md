@@ -29,13 +29,11 @@ affects: [auto-ac, ace-migration]
 | T-01 状态根与模块形态冻结 | 实测定案 `state.mode: module`（B2）；同路径共享状态由回归钉住。**B1 状态根作首参未做**，Q-63-01 仅对本切片关闭 | 部分 |
 | T-02 组件程序到 native 的驱动路径 | `acmod::build`（共享前门 → 一次 lowering → `Program` 车道单元 + 数据对象） | 已交 |
 | T-03 导出表与 `/DLL` 链接 | `link_driver::link_dll`（`/DLL /NOENTRY /NOIMPLIB` + `/EXPORT`） | 已交 |
-| T-04 回执与装载期校验 | `.acmod.json`；`acmod_load::{parse_receipt, verify, LoadedModule}` | 已交 |
+| T-04 回执与装载期校验 | `.acmod.json`；`acmod_load::{parse_receipt, verify, LoadedModule}`（指纹、导出集含转发器、导入与延迟加载、回执完整性） | 部分——**未交**：按 ordinal／arity／类型拒调用的 `acmod.call.rejected`，以及 `acmod.state.invalid`／`released`；装载器不执行这些核对，调用前核对帧归 1161 宿主派发面 |
 | T-05 验证与负控 | `tests/acmod_loadable_module.rs` 7 例；`cargo t ace-native` 316/339（23 红＝基线存量 D-1129-06/D-1142-05） | 已交（缺口见下） |
 | T-06 合入与交接 | **未做**：随 1097 的独立复审与阶段合入；接口交 1161 | 未交 |
 
-与原合同的差额：导出名沿既有 `ac8.<owner-axis>.<def_id>` / `acg.<owner-axis>.<n>` 符号，**未**另造
-`acmod.call.<n>.v1` 序号导出（序号在回执 `entries[].ordinal`，宿主按回执解析符号）；文本叶返回值
-出口（Q-63-03）、带载荷 handler 与多 cell/浮点字段的机器读回用例未交。
+与原合同的差额（1097 r9 独立复审补全，详见 `docs/specs/auto-ac/component-loadable-module.md` §9）：导出名沿既有 `ac8.<owner-axis>.<def_id>` / `acg.<owner-axis>.<n>` 符号，**未**另造 `acmod.call.<n>.v1` 序号导出，也无 `acmod.ping.v1`、`acmod.state.size.v1`；回执无 `state {size, align, cells[].offset}`（cell 以导出符号交出地址）、无 `desugar_hash`、`per_unit_sha256`、`manifest_fp`、`linker`、显式 `arity`（`params[]` 仅为信息性）；诊断 `acmod.state.invalid`／`acmod.state.released`／`acmod.call.rejected` 未实现，V-1160-NEG 的"错 arity／类型在副作用前拒"与 V-1160-STATE 的"释放后再调必拒"由宿主生命周期承担、未在本层实现；导出表不区分函数与数据导出；V-1160-AV-CONTROL（`ace-av`／`ace-lowering`／`ace-abi` 组）未在本切片运行。文本叶返回值出口（Q-63-03）、带载荷 handler 与多 cell/浮点字段的机器读回用例未交。
 
 2026-11-29 立项。依据 [Design 63](../design/63-ac-autoui-native-host-seam.md) §5 阶段 1 与
 [1097](1097-ace-ac-autoui-w2-and-age-host.md) T-01/T-02 的实测：组件源已在共享前门受理

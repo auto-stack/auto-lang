@@ -146,4 +146,5 @@ auto-ui `crates/auto-ui-runtime/src/ui/ace_node_desktop.rs`（`BridgeEngine`、`
 ## 10. 待澄清事项
 
 - 1097 T-02 的状态根定案（`state.mode: module`，每实例一份模块文件）决定本计划 `open` 的分配形态：每实例复制模块到专属路径后装载；B1 状态根作首参未实现。
+- **1097 r9 交接（编译器侧切片 `2ce8c8148`）**：① 装载器不按 ordinal／arity／类型核对，`entries[].params`/`result` 只是信息性——宿主派发前必须自行核对帧并具名拒（`acmod.call.rejected`）；② 每实例一份模块副本路径（同路径只映射一份模块、共享状态）；③ `LoadedModule::symbol` 返回借用模块的`Symbol<'_>`，取裸地址是 `unsafe`；④ W1 全量 107 页中 72 页的 `str` model 字段在原生状态车道被拒（D-1097-01）、15 页含 `use`（D-1097-03）——宿主侧能实跑的当前只有 `ace-node-counter` 与 `widgets/kitchen-sink` 两页。
 - 真窗证据的窗口单例与错峰窗口按仓内既有纪律执行；若与 1159 的原页复验冲突，按时间片排队。

@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 8
+plan_revision: 10
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -18,6 +18,93 @@ affects: [ace, auto-ac, autoui]
 # [PLAN-1097] ACE AutoUI 原生 AC 宿主和 W2 交付
 
 ## 0. 变更摘要
+
+### 2026-11-29 r10 · 复审 r2／r3、两轮修复与三轮上限处的诊断
+
+分支 `plan-1097-dev` 现有 5 个提交（base `d73215390`）：`433c79034` 首版 → `2ce8c8148`（r1 修复）→
+`25e06b529`（r2 修复）→ `bfb08c21e`（r3 修复）→ `d1ca52ab0`（两条 lint）。**仍未合入 master**；
+切片尚未取得独立复审 pass。
+
+| 轮 | 对象 | 结论 | 新 findings | 状态 |
+|---|---|---|---|---|
+| r2 | `2ce8c8148` | needs_fix（2 应修 + 4 备注） | R-16 发布第二次改名失败会留下"新回执 + 旧模块"；R-17 规范声称的回执完整性超过代码；R-18 暂存目录按进程而非按调用；R-19 三处测试偏弱（比例阈值、丢弃结果、空过）；R-20 转发器检查两个盲区；R-21 引用的宿主文件不在本仓 | 前 15 条：13 关闭、2 以"已披露限制"部分关闭 |
+| r3 | `25e06b529` | needs_fix（1 应修 + 2 备注） | R-22 发布还有两条失败分支会丢旧回执；R-23 同 stem 并发构建不串行；R-24 导出目录大小声明过小 | r2 的 6 条：5 关闭、R-16 部分关闭 |
+
+复审人另做了 33 万轮确定性畸形镜像模糊（零 panic）与 12 类手工构造镜像，均已在新读取器上得到
+具名拒绝或一致读出。
+
+**三轮上限处的诊断**（技能规定：连续失败即先诊断再修）。为什么 r1、r2 的检查没抓到 R-22：
+发布路径的失败分支在 Windows 上无法经公开接口确定性触发（要在两次改名之间把目录变只读），
+而回滚被写成"尽力而为、忽略错误"的形式——没有可注入的故障点就没有 oracle，测试只能覆盖
+"模块改名失败、其余成功"这一支。**设计／oracle 调整**：把发布的文件移动抽到
+`acmod_publish::publish_pair`（`PublishFs` trait，真实实现 `RealFs`），新增测试目标
+`tests/acmod_publish.rs` 用按**源路径**注入失败的内存文件系统逐分支驱动；并加进程级发布锁。
+调整后第一跑就抓到测试自身的一处错（故障按目标名注入会同时命中"就位"与"放回"），证明 oracle
+是活的。r3 的三条处置：R-22 已修并逐分支绑定；R-23 同进程串行化、跨进程不串行化写进规范；
+R-24 以"导出目录大小必须装得下自身的头与表"拒绝。**这三条未经第四轮独立复审**。
+
+**最终提交 `d1ca52ab0` 上的证据**：
+- `cargo t ace-native`：运行器汇总 `346 tests run: 323 passed, 23 failed, 19 skipped`（36.4s；准备清单
+  `9e6909d7551c3910` 与运行时源状态一致）；nextest JSON 349 started / 323 ok / 23 failed / 3 ignored。
+  23 红 = 22 × 链接缺 `mn_pio_*`（**D-1129-06**）+ 1 × `GetEnvironmentVariableA` 审计（**D-1142-05**）。
+  上一跑（`bfb08c21e`，r6）有 1 例 sched 报 `prep lock: 拒绝访问 (os error 5)`——并发环境抖动，本跑
+  该例落回链接错；r8 那次同类抖动见 §0 r8 更正。
+- 新增 **14 例**全 PASS：`acmod_loadable_module` 11 例（0.06–1.39s）+ `acmod_publish` 3 例
+  （各约 0.07–0.11s，无需运行时库）。
+- clippy：`cargo clippy -p ace-native --no-deps --lib --bins --tests -- -A clippy::eq_op` 退出 0，
+  切片文件零诊断（不带 `-A` 被 D-1097-02 挡住）；rustfmt 对切片文件干净。
+- 原始输出 `plan-artifacts/plan-1097/t-ace-native-r{4,5,6,7}/`、`clippy-r{2..5}.log`。
+
+**待裁定**（见 §10 Q-1097-03／04）：① 是否对 `d1ca52ab0` 再做一轮独立复审（r4）后阶段合入——
+按规程自动"复审—修复"循环已满三轮，本轮不再自动发起；② 下游消费者组 `ace-av`（V-1160-AV-CONTROL）
+尚未跑，拟作为合入前的受影响并集执行；③ D-1097-01（72/107 页卡在 `str` 状态载体）是否立项。
+
+### 2026-11-29 r9 · 编译器侧切片独立复审 r1（needs_fix）与修复
+
+独立复审（子代理，`/auto-plan:review`）对 `433c79034` 给出 **needs_fix**，无阻断项，15 条
+findings；修复提交 **`2ce8c8148`**（未合入 master）：
+
+- **真实缺陷**（已修）：PE 读取器对镜像里的导出计数不做上界，伪造计数会直接尝试分配上百 GB
+  并中止进程（R-01，复审人独立复现）；`symbol()` 返回不绑生命周期的裸指针（R-02）；并发构建
+  共用暂存目录（R-07）；CLI 测试在未准备环境下会触发文本运行时的 release 构建（R-08）；无输入
+  上限（R-09）；被自校验拒绝的产物仍留在磁盘、哈希读失败会写出空指纹回执（R-10）。
+- **声明强于代码**（已修）：`symbol()` 实际不查回执（R-03）；负控 (g) 空过（R-04）；转发器导出、
+  延迟加载导入未检查（R-05）；回执键"齐全"未校验（R-06）；`link_dll` 缺 `link_only` 的
+  `cfg(windows)` 守卫（R-13）；支持库在模块不需要时被静默丢弃（R-15）。
+- **修复中新引入并被自校验抓到的 bug**：转发器检查起初把 16 位的导出序号表按 32 位读。已修，
+  并由 `acmod_forwarded_export_is_refused_with_a_matching_fingerprint` 绑定。
+- **产品对齐**：`build-module` 原写死 `LegacyWidgetAlias::Reject`，而生产宿主（`ace_native`、
+  `ace_package_lane`、A2R bridge、`ace_package_sfc`）一律 `Accept`。改为默认 `accept`，
+  `--node-alias reject` 保留只认规范 `node` 的读法。
+- **构建内自校验**：模块先链到私有暂存目录，回执按暂存字节生成并经装载器同一套规则核对，
+  通过才发布（先回执后模块）；不通过不留产物。
+- **测试**：7 例 → **10 例**，新增畸形 PE（伪造计数/段数/头偏移、空、零、噪声、镜像**每个前缀
+  长度**、头部逐位翻转）、指纹吻合的转发器、回执完整性、输入上限、CLI 别名。
+- **证据更正**：r8 所记"clippy 对新增代码无告警"未经证实——整包 clippy 被
+  `native/src/workload.rs:128` 的 deny 级 `eq_op`（`d - d`）挡住，当时并未 lint 到 bin 与测试。
+  以 `-A clippy::eq_op` 重跑后本切片文件零诊断（唯一落在 `link_driver.rs` 的一条在第 224 行的
+  既有代码）。见 D-1097-02。
+
+**固定组**（在提交 `2ce8c8148` 上，准备清单 `689a65645a7bce96` 与运行时源状态一致）：
+`cargo t ace-native` 运行器汇总 `342 tests run: 319 passed, 23 failed, 19 skipped`（44.1s）；
+nextest JSON 为 345 started / 319 ok / 23 failed / 3 ignored——两种计数口径之差（342 对 345、
+19 skipped 对 3 ignored）未进一步归因，如实并记。新增 10 例全 PASS，单例 0.16–1.91s。23 红逐例
+归类：22 例链接缺 `mn_pio_*`（**D-1129-06**）、1 例 `GetEnvironmentVariableA` 审计（**D-1142-05**）。
+
+**T-01 逐页探测**（`ac-native build-module` 跑 W1 全量 107 页：39 个 `examples/ui` 源 + 68 个
+Widgets 页；原始结果 `plan-artifacts/plan-1097/t01-probe/results.tsv`）：
+
+| 页数 | 首个失败点 | 性质／责任 |
+|---|---|---|
+| **2** | 无（`ui/ace-node-counter`、`widgets/kitchen-sink` 构建出模块） | 已通构建，待宿主侧实跑 |
+| **72** | `acmod.state.unsupported-carrier`：`str` 类型的 model 字段没有标量状态载体 | 单一根因。原生状态车道只收标量；Design 63 §6 划为"不做、另行立项"。见 D-1097-01 |
+| 15 | `text source.unsupported`：`use` 不在本 source profile | 包导入接线（AV 走包车道的源准备）。见 D-1097-03 |
+| 6 | `text source.age.component-shape`：组件切片要求至少一个 `model` 字段 | 无状态组件（如 `ace-hello-minimal`）不在切片内 |
+| 5 | `text source.age.slot`：声明槽位处期望 `node` | 前门语法，逐页看 |
+| 12 | 结构/裸标签、`model` 字段、view-data 列表字面量、参数化 style 调用、重复 handler、绑定未定义 | 前门各自具名，逐页看 |
+
+结论：W2 全量的大头是 **`Str` 状态 cell 进原生模块**（72/107），其次才是宿主接线；这两件都超出
+本切片。
 
 ### 2026-11-29 r8 · T-02 编译器侧接缝交付（用户裁定：在 1097 内接着 WIP 做）
 
@@ -41,10 +128,13 @@ affects: [ace, auto-ac, autoui]
   模块文件。B1（状态根作首参）需闭包内全部函数改签名透传状态指针，超出"只接产品通道"范围，
   **未实现**，需要单文件多实例时另行立项。
 - **固定组** `cargo t ace-native`：339 例，**316 过／23 红／19 跳过**（36.4s；工具准备 10m45s 首次）。
-  新增 7 例全 PASS，单例 0.19–1.03s。23 红与已登记基线债务逐例吻合：22 例 `sched_m2_1067`
-  ＝ **D-1129-06**（默认工具档链接缺 `mn_pio_state_address` 等），1 例
-  `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` ＝ **D-1142-05**
-  （`GetEnvironmentVariableA` 审计）；PLAN-1142 在基面记的同样是 23 红存量。对照：上回 332 例
+  新增 7 例全 PASS，单例 0.19–1.03s。23 红中 21 例为链接缺 `mn_pio_state_address` 等、1 例为
+  1 例 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api`
+  （`GetEnvironmentVariableA` 审计，**D-1142-05**）；其余 22 例属 `sched_m2_1067`，其中
+  `scheduler_owned_text_state_crosses_spawn` 该次报 `scheduler runtime: prep lock: 拒绝访问
+  (os error 5)`，是并发环境抖动而非链接错（独立复审 R-1097-11 指出；r9 在提交上复跑时该例
+  落回链接缺符号）。**该次组运行早于提交 `433c79034`，不能由产物绑定到提交**；r9 已在提交
+  `2ce8c8148` 上重跑并绑定。对照：上回 332 例
   / 309 过 / 19 跳过 / 23 红，差值恰为本轮新增 7 例。本 diff 未触及调度器/平台 IO/文本运行时源码。
 - **规范增量**（已在 worktree 备好，随合入沉淀）：新 `docs/specs/auto-ac/component-loadable-module.md`；
   `native-backend-and-retirement.md` 增"PLAN-1097：可加载模块通道"一节。
@@ -220,13 +310,23 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 
 | task | owner_stage | depends_on | 工作及结果 |
 |---|---|---|---|
-| [ ] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 |
+| [ ] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。
 | [ ] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 |
 | [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 |
 | [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。 |
 
 ## 9. 复审记录
+
+2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r10 | round: 3（`25e06b529`） | from: work | outcome: **needs_fix**（1 应修 + 2 备注） | findings: R-1097-22（发布在两条失败分支丢旧回执：新回执改名失败时撤销无物可撤、回滚被判失败却不尝试放回；模块改名失败且撤新回执失败）；R-1097-23（同 stem 并发构建不串行，备注）；R-1097-24（导出目录声明大小过小，备注）。r2 的 6 条：R-17/18/19/20 关闭、R-21 本仓部分关闭、R-16 部分关闭。复审人实测：Windows 上对已映射模块替换失败（winerror 5），`acmod_rebuild_over_a_mapped_module…` 走「保留上一对」分支且对错误实现有效。| next: work（先诊断）。
+
+2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r10 | round: 2（`2ce8c8148`） | from: work | outcome: **needs_fix**（2 应修 + 4 备注） | findings: R-1097-16..21（见 §0 r10 表）。r1 的 15 条：13 关闭、R-05/R-07/R-10 部分关闭。| next: work。
+
+2026-11-29 stage: work | plan_id: PLAN-1097 | plan_revision: r10 | round: 7 | outcome: pass（修复就绪，**未经第四轮复审**） | status: executing | worktree: `D:/autostack/.wt/lang-1097/auto-lang`（`plan-1097-dev`，base `d73215390`，code `d1ca52ab0`，树 clean） | task_ids: T-02（部分） | check → finding：R-22 → `tests/acmod_publish.rs` 三例（真实文件系统快乐路径；每个单点失败；回到原状失败时指明残留并保留旧回执）；R-23 → `acmod.rs` 进程级 `PUBLISH_LOCK` + 规范 §3；R-24 → `acmod_load.rs` 导出目录大小下限 + `acmod_pe_reader_treats_the_image_as_untrusted`；R-16/18/19/20 → `acmod_rebuild_over_a_mapped_module_keeps_one_consistent_pair` 与重写的前缀／位翻转／符号负控。 | 诊断: 见 §0 r10「三轮上限处的诊断」。| evidence: 定向套件 11+3 全过；`cargo t ace-native` 在 `d1ca52ab0` 上 323/346 过、23 红＝D-1129-06（22）+ D-1142-05（1）、19 skipped，36.4s；clippy 全目标切片文件零诊断；rustfmt 干净。| 未交: 第四轮独立复审；阶段合入；`ace-av` 等下游消费者组；Linux 编译（R-13 守卫仅照搬 `link_only` 形式）；R-21 中 AutoUI 仓宿主文件引用未经复审人核对。 | next: user（Q-1097-03／04）。
+
+2026-11-29 stage: review | plan_id: PLAN-1097 | plan_revision: r9 | round: 1（编译器侧切片 `433c79034`） | from: work | outcome: **needs_fix**（无阻断项） | findings: R-1097-01..15（should-fix 11、note 4） ——真实缺陷：PE 读取器未上界（独立复现：`NumberOfNames=0xFFFFFFFF` 触发 103GB 分配并中止）、`symbol()` 裸指针无生命周期、并发构建共用暂存目录、CLI 测试可触发运行时构建、无输入上限、被拒产物残留／空指纹回执；声明强于代码：`symbol()` 不查回执、负控 (g) 空过、转发器与延迟加载未检、回执键未校验、缺 `cfg(windows)` 守卫；证据：r8 的 23 红中 1 例误归因、组运行早于提交、clippy 结论不可复现；未披露的合同差额 5 组。| next: work（修复后交 r2）。
+
+2026-11-29 stage: work | plan_id: PLAN-1097 | plan_revision: r9 | round: 5 | outcome: pass（修复就绪，交复审 r2） | status: executing | worktree: `D:/autostack/.wt/lang-1097/auto-lang`（`plan-1097-dev`，base `d73215390`，code `433c79034` → `2ce8c8148`，树 clean） | task_ids: T-02（部分）、T-01（部分） | check → finding：R-01/05 → `acmod_pe_reader_treats_the_image_as_untrusted`、`acmod_forwarded_export_is_refused_with_a_matching_fingerprint`；R-02/03/04 → `acmod_negative_controls_reject_before_any_call`（(b)(g) 重写）；R-06 → `acmod_incomplete_receipts_are_a_named_rejection`；R-07/09/10/15 → `acmod_counter_module_receipt_matches_pe_exports`（目录只有两件）+ `acmod_build_rejections_name_their_subject_and_leave_no_product`；R-08 + 别名 → `ac_native_build_module_publishes_a_loadable_module`；R-12/13/14 → 代码与规范（无行为用例）。 | evidence: 定向套件 10/10（1.06s）；`cargo t ace-native` 在 `2ce8c8148` 上 319/342 过、23 红＝D-1129-06（22）+ D-1142-05（1）、19 skipped，44.1s；rustfmt 干净；clippy 见 §0 r9。原始输出 `plan-artifacts/plan-1097/t-ace-native-r4/`、`clippy-r2.log`。| 未交: 复审 r2 结论；阶段合入；V-1160-AV-CONTROL（`ace-av` 组未跑：本切片只改 `crates/native`，未触共享 lowering/前门；`ace-av` 依赖 `ace-native` crate，合入前由 merge 的受影响并集承担）；Linux 编译（R-13 守卫仅按`link_only` 形式照搬，未在 Linux 上编译）。| next: review（r2）。
 
 2026-11-29 stage: work | plan_id: PLAN-1097 | plan_revision: r8 | round: 4 | outcome: pass（T-02 编译器侧切片，未交整体） | status: executing | worktree: `D:/autostack/.wt/lang-1097/auto-lang`（`plan-1097-dev`，base `d73215390`，code `433c79034`，树 clean） | dependency_revisions: auto-lang master `b1df7a8f5`（未合入，树落后 5 个文档提交）；文本运行时库 blake3 `877557e9c0cffd77…`（worktree 内 `target/runtime-release/ac_text_runtime.lib`） | task_ids: T-02（部分） | evidence: 新增 7 例全 PASS（`acmod_loadable_module`，单例 0.19–1.03s，套件 5.1s/4.1s 两次）；`cargo t ace-native` 316/339 过、23 红＝D-1129-06（22）+ D-1142-05（1）基线存量、19 跳过，36.4s；clippy 对新增代码无告警；rustfmt 对新增/触及文件干净。**oracle 判别力**：轨迹用例以真调用读回，两实例用例在"同路径"条件下由 `acmod_same_path…` 给出相反事实（cell 地址相等、状态共享），即状态实现写错时两者不能同时通过；负控七条各自具名拒。原始输出 `D:/autostack/plan-artifacts/plan-1097/t-ace-native-{prep,r2,r3}.log`（合入时折叠删除）。**机器上并发**：准备前有他会话 `cargo build --release -p ace-av --bin av-worker`（等待 295s 至静默）；组运行期间他会话在跑 `ace-av import_fixture_1148` 与 `auto-shell` 测试。 | 未交: 宿主侧派发面（1161）、文本叶出口机器调用（Q-63-03）、带载荷 handler/多 cell/浮点字段的读回用例、独立复审与阶段合入 | next: review（对本切片做独立复审）→ 1161 宿主侧 → T-02 取 V-AC-DESKTOP/OWNER。
 
@@ -273,3 +373,19 @@ r41 时 `UI-W1-AV` 因画廊首页 `index`（D-985-W1-06）未收而不签发。
 局部 W2 探测的例外路径作废。T-03 现唯一前置为 T-02 的正式 `IF-1068-AC-DESKTOP`（见 Q-1097-01）。
 
 由 T-01 按当前 CLI 和 SDK 冻结真实 AC 选择器、产物及宿主 ABI，录入当时的正式来源（r6 已完成，见 §5）。
+
+### Q-1097-03（待用户裁定，2026-11-29）编译器侧切片的复审与阶段合入
+
+自动"复审—修复"循环已满三轮（r1／r2／r3 均 needs_fix，逐轮收敛：15 条 → 2 应修 → 1 应修），按规程
+不再自动发起第四轮。`d1ca52ab0` 上的 r3 修复（发布逐分支恢复、进程级发布锁、导出目录大小下限）
+**未经独立复审**。需要裁定：(a) 对 `d1ca52ab0` 再做一轮独立复审，pass 后阶段合入 master；
+或 (b) 直接阶段合入（风险：发布路径的三条修复只有我这边的测试证据）；或 (c) 暂不合入，先做宿主侧。
+推荐 (a)。合入前拟执行下游消费者组 `ace-av`（V-1160-AV-CONTROL）。
+
+### Q-1097-04（待用户裁定，2026-11-29）`str` 状态载体是否立项
+
+T-01 逐页探测显示 W1 全量 107 页中 **72 页**在 AC 模块构建期卡在"`str` 类型的 model 字段没有标量
+状态载体"（D-1097-01），15 页卡在 `use`（D-1097-03）。宿主侧派发面（1161）做完后能实跑的也只有
+2 页。要让 `UI-W2-AC` 的分母成立，需要一条"owned（`Str`／record）状态 cell 进原生模块"的车道——
+Design 63 §6 把它划为不做、另行立项。是否立项、与 B1（状态根作首参）一并设计与否，待裁定。
+不改完整 W2 判据。

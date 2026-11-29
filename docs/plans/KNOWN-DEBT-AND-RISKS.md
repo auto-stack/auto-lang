@@ -6065,3 +6065,27 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：画廊的**包面路由**整页起不来（壳件可显示，`routes.page.error` 非空、`routes.page.frames` 为 0）；组件面 `--source` 的逐页收据不受影响（W1 登记的入口就是 `--source`）。`--project` 想作为 gallery 的整包验收入口之前，得先闭这条。
 - **owner**：AutoUI prep 的包面单元装配（`ace_source_prep` 的 package source 组装）或 AutoLang 包面模块解析——取决于 `components.` 前缀在哪一层被去掉（`--source` 路径下同包兄弟可用）。
 - **关闭条件**：`--project …/front/app.at` 的 `routes.page.error` 为空、`routes.page.frames` 非空，且 index/图表页文本可读回；或把该前缀解析写成具名的作者面规则。
+
+## D-1097-01 — `str` 类型的 model 字段没有原生状态载体，W1 全量 72/107 页在 AC 模块构建期被拒（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
+
+- **现象**：`ac-native build-module` 对 W1 全量 107 页（39 个 `examples/ui` 源 + 68 个 Widgets 页）逐页探测，只有 2 页构建出模块（`ui/ace-node-counter`、`widgets/kitchen-sink`）；**72 页**的首个失败点是 `acmod.state.unsupported-carrier: model field `<名>` (`str`) has no scalar state carrier`（如 `widgets/accordion` 的 `activeTab`、`001-helloworld` 的 `theme_name`、`005-login` 的 `email`）。原始结果：`D:/autostack/plan-artifacts/plan-1097/t01-probe/results.tsv`（PLAN-1097 合入时折叠进计划后删除）。
+- **归因**：可加载模块把字段 cell 放在 `Program` 车道的标量全局里（`emit::scalar_global_carrier` 只收 int 家族/bool/char/f32/f64），`Str`/record 类型的 model 字段没有载体。[Design 63](../design/63-ac-autoui-native-host-seam.md) §6 明确划为"不承诺、扩 owned 全局车道另行立项"；`admit_program_startup` 也拒 `GlobalTake`。AV 车道不受影响（状态由 `global_cells()` 的值持有）。
+- **影响**：`UI-W2-AC` 的全量分母里 72/107 页在编译器侧就不可构建，宿主侧派发面（PLAN-1161）做完后能实跑的也只有 2 页。这不是 1097 T-02 切片的缺陷，而是其边界之外的最大缺口。
+- **owner**：AC 原生状态车道（owned 全局／状态根作首参 B1 的设计取舍一并考虑）。
+- **关闭条件**：`str`（及 record）model 字段能进原生模块的状态 cell 并被宿主按实例读回与释放，逐页复验把这 72 页的首个失败点前移或转绿，并写进 `docs/specs/auto-ac/component-loadable-module.md`。
+
+## D-1097-02 — `native/src/workload.rs:128` 的 deny 级 clippy `eq_op` 挡住 `ace-native` 整包 lint（OPEN，2026-11-29 PLAN-1097 复审发现，基面既有）
+
+- **现象**：`cargo clippy -p ace-native --no-deps --lib --bin ac-native --test <target>` 退出 101：`crates/native/src/workload.rs:128` 的 `acc += d - d;` 触发默认 deny 的 `clippy::eq_op`，lib 都过不了，bin 与测试目标从未被 lint。加 `-A clippy::eq_op` 后退出 0。
+- **归因**：既有代码，PLAN-1097 未触及 `workload.rs`。另：同一次运行里 `ace-core`/`ace-av`/`ace-native` 的 lib 各有 20/11/75 条 warning，均在未改动文件。
+- **影响**："零未处理编译警告／干净 lint"的健康检查在 `ace-native` 上无法按常规命令执行，只能靠过滤；AGENTS §3 的 Health Check 对该包名存实亡。
+- **owner**：`ace-native` 包健康（`workload.rs` 的归属计划）。
+- **关闭条件**：`cargo clippy -p ace-native --no-deps --all-targets` 不带任何 `-A` 退出 0，或该 lint 被具名豁免并写明理由。
+
+## D-1097-03 — 组件道不受理 `use`（包导入），W1 全量 15/107 页在 AC 模块构建期被拒（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
+
+- **现象**：15 页的首个失败点是 `text source.unsupported: `use` is not part of this source profile`（如 `ui/011-calculator`）。
+- **归因**：可加载模块走 `compile_component_event_program` 的组件道能力集（`ac.runtime.text.v1` + `json.value/1`），不受理 `use`；AV 侧这类源由包车道（`ace_package_lane`）先做源准备再编译，AC 侧没有对应的包接线。
+- **影响**：带包导入的页面在 AC 模块构建期不可构建。
+- **owner**：AC 组件包接线（与 PLAN-1144 的直接语言缺口按"是否组件面"分工：本条是组件面的包接线，不交 1144）。
+- **关闭条件**：含 `use` 的组件源能经 AC 包接线构建出模块，这 15 页的首个失败点前移或转绿。
