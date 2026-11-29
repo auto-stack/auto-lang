@@ -160,6 +160,13 @@ R独立复核：绑定本批revision/source/工具/SDK/consumer身份核正反�
 I实现：替Shell脚本运行和Auto值桥旧入口，保结构化管道/CLI与沙箱策略；ash-gui若含可达旧执行链映射980，不能只验命令Rust部分。
 V验收：原脚本闭包/try/catch、结构化管道结果与独立expected相符；read-only拒绝不触写，真实错误不系统shell回退；取消子进程回收。
 R独立复核：绑定本批revision/source/工具/SDK/consumer身份核正反例，未执行/缺环境不PASS。
+084/SHELL交付收据（2026-11-29；auto-shell的PLAN-084已归档。这是证据交接，不是B-SHELL完成声明）：
+- 可定位证据：`D:/autostack/auto-shell`的`docs/plans/archive/084-ace-av-script-pilot.md`（main `c5fd9c6`，`status: archived`、`completion_kind: delivered`）——§8.9是逐项覆盖表，§8.10～§8.27是各轮实测与返修，§9是第十四轮独立复审`pass`（`plan_revision: 1`、`reviewed_commit: e022e9b`、规范`313aa7f`）；规范`docs/specs/script-runtime.md`（`eac0b81699d4c3e4…`）。
+- 覆盖：结构化管道结果与独立expected相符（V-01，stdin与脚本文件两入口同为`a.txt:b.txt
+marker
+`）；read-only拒绝不触写（V-02，退出1、标记文件不存在、其后语句不执行）；失败的脚本不换引擎重跑（派发追踪断言+受控变异）；取消子进程回收（V-04，真实控制台Ctrl+C，子进程退出并被回收，取消点之后无副作用）。
+- 部分覆盖：原脚本闭包（带类型的闭包可用；无类型`fn(x)`是`text/source.syntax`）；try/catch（可运行、`try/finally`可用；除零这类语言陷阱接不住，以`run/av.trap/DivByZero`结束）。
+- 未覆盖：仓内35个示例脚本在`av`上的逐个可用性；其他平台（只有Windows x64，`auto-lang-ace-host`只在该平台编译）；`av`仍是非默认候选——默认引擎仍是AutoVM，发布默认切换未验收；AI/CODER/CODERS/EDIT/CLOSURE不在本收据内。
 
 ### 984/AI：AI服务与工具执行桥
 改面（核存在）：`D:/autostack/auto-ai/Cargo.toml`；`D:/autostack/auto-ai/docs/specs/auto-ai-cli/shell-execution.md`。
