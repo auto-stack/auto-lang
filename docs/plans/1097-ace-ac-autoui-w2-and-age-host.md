@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 17
+plan_revision: 18
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -547,3 +547,17 @@ T-02 的合同是"跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/O
 2026-11-30 stage: work | plan_id: PLAN-1097 | plan_revision: r16 | outcome: 依赖收据（PLAN-1165 状态能力落主）＋T-03 重基线（161 组件页 81 成功，str 载体首错归零） | next: work（T-03 逐页回填：slot 17／structure 7／lowering 2；`use` 50 归 D-1097-03）
 
 2026-11-30 stage: work | plan_id: PLAN-1097 | plan_revision: r17 | outcome: T-03 回填①——状态化车道数值载体（003 转绿，页级 14/40；新增 f64 门禁用例） | next: work（slot 5／structure 3／style-call 1；`use` 归 D-1097-03）
+
+### 2026-11-30 r18 · D-1097-03 交付进展（PLAN-1166）与页级口径
+
+- PLAN-1166 已交付到"包入口可构建/可宿主"：`build_root_package`、回执 `entry/modules[]`、
+  `acmod_package_lane` 3 例、宿主 `AcGuestEngine::load_package`＋`verify_units`、桥层
+  `load_package_leaf`/`load` 的 AC 采用，套件 17/17。
+- **页级 census 口径修正（重要）**：`load_app` 的 units 不是多数页面在产品路径上的 units
+  （非路由页走 `load`/`load_source` 单单元内联；路由页才走 `load_app`）。用 `ui::ac_page_units`
+  （`load_app` 链）逐页喂 `build_root_package`，40 页 2 成功；37 页在**共享 binder**（AV 同 units
+  同失败，`List<..>` 不在该面）——**不构成 AC 缺口证据**；1 页 AC 专属
+  （`acmod.state.unsupported-carrier: __age_ev_g_cities`，List model cell）。
+- 因此 T-03 的下一步是**按产品装载入口**逐页复测（路由页 `load_app`、非路由页 `load`/`load_package`），
+  以采用阶段错误（`ace.desktop.ac-module:` 前缀）为 AC 判据；AV 投影错误单列。已知 AC 首缺口：
+  **List 类型 model cell 的根内载体**（`str`/record 之后第三类），与本计划 T-03 的载体普查同源。
