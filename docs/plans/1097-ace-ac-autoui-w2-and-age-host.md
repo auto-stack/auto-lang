@@ -184,7 +184,7 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 
 ## 9. 复审记录
 
-2026-11-29 stage: goal | plan_id: PLAN-1097 | plan_revision: r6 | round: 2 | from: work | outcome: pass（设计/拆分交接） | status: executing | worktree: 未建（仅设计文档、计划簿记与探针） | commit: 工作区未提交 | next: user（等 1160→1161 合入后回本计划 T-02；T-03 仍等 985 `UI-W1-AV`）。本轮按用户裁定落 Design 63 并按 L2 拆 1160/1161；未改产品代码、未跑固定组、未签收据。
+2026-11-29 stage: goal | plan_id: PLAN-1097 | plan_revision: r6 | round: 2 | from: work | outcome: pass（设计/拆分交接） | status: executing | worktree: 未建（仅设计文档、计划簿记与探针） | commit: `fcf517980` | next: user（等 1160→1161 合入后回本计划 T-02；T-03 仍等 985 `UI-W1-AV`）。本轮按用户裁定落 Design 63 并按 L2 拆 1160/1161；未改产品代码、未跑固定组、未签收据。
 
 2026-11-29 stage: goal | plan_id: PLAN-1097 | plan_revision: r6 | round: 1 | from: work（T-01 事实冻结） | outcome: blocked | status: executing | worktree: 未建（本轮仅实测探针与计划簿记，无产品代码改动） | commit: 工作区未提交 | next: user。本轮实跑：`ac-native` 五 profile 对最小 Node Counter 全 exit 1（`text source.syntax: expected fn, found node`）；AV 控制 `p980_node_desktop_counter_trajectory_and_two_instance_ratio` exit 0（0.18s）。结论：AC 编译器侧三接缝（前门准入／组件 MIR→native／host→guest 机器派发）缺一即不可跑，宿主其余面可复用；T-03 另受 985 `UI-W1-AV` 未签发阻塞。
 
