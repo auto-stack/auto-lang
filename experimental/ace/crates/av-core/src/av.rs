@@ -8407,12 +8407,9 @@ fn dispatch_with_host<V: ModuleView>(
                                     .or_else(|| dyn_materialize_to(d.as_value(), &want));
                                 match materialized {
                                     Some(m) => {
-                                        if let Err(out) = commit_slot_write(
-                                            st,
-                                            *dst as usize,
-                                            m,
-                                            limits,
-                                        ) {
+                                        if let Err(out) =
+                                            commit_slot_write(st, *dst as usize, m, limits)
+                                        {
                                             return Some(out);
                                         }
                                     }
@@ -8434,7 +8431,9 @@ fn dispatch_with_host<V: ModuleView>(
                         // out of a record list are boxed. Taking a bare
                         // object as an object is the same tolerance
                         // `ObjectGet` grants below - either form is a row.
-                        inner @ Value::Object(_) if matches!(want, crate::dynamic::DynType::Object) => {
+                        inner @ Value::Object(_)
+                            if matches!(want, crate::dynamic::DynType::Object) =>
+                        {
                             if let Err(out) =
                                 commit_slot_write(st, *dst as usize, inner.clone(), limits)
                             {
@@ -12459,7 +12458,11 @@ impl ForeignView<'_> {
 /// A packed record taken as an object: one entry per declared field, keyed by
 /// the descriptor's field names. Only the object target applies - any other
 /// mismatch keeps the ordinary type trap.
-fn record_as_object(value: &Value, descriptor: &crate::dynamic::DynType, want: &crate::dynamic::DynType) -> Option<Value> {
+fn record_as_object(
+    value: &Value,
+    descriptor: &crate::dynamic::DynType,
+    want: &crate::dynamic::DynType,
+) -> Option<Value> {
     if !matches!(want, crate::dynamic::DynType::Object) {
         return None;
     }

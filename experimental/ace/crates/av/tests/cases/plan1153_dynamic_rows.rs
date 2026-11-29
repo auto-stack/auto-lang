@@ -205,7 +205,6 @@ fn p1153_a_helper_reads_rows_of_a_literal_list_by_field() {
     assert_eq!(format!("{view:?}"), r#"[Text("n=1 first=g/tables")]"#);
 }
 
-
 const NESTED_APP: &str = r#"
 use tree_util: width
 
@@ -347,17 +346,15 @@ fn p1153_a_shared_store_carries_its_object_rows_across_sessions() {
     let owner = ace_av::age_package::live_session::WidgetStoreOwner::default();
     let open = |generation| {
         let session = program.link_routed(generation, 0, &owner, "i0").unwrap();
-        session.start_routed(&limits, || session.view(&limits)).unwrap();
+        session
+            .start_routed(&limits, || session.view(&limits))
+            .unwrap();
         session
     };
     let first = open(1);
     first
         .routed_transaction(&limits, || {
-            first.dispatch(
-                "Add",
-                &[ComponentFieldValue::Str("c".into())],
-                &limits
-            )?;
+            first.dispatch("Add", &[ComponentFieldValue::Str("c".into())], &limits)?;
             first.dispatch("Report", &[], &limits)
         })
         .unwrap();

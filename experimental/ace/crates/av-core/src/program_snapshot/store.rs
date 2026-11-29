@@ -418,8 +418,8 @@ impl StoreValue {
             };
             out.push((key, pair[1].restore_dynamic(program, &DynType::Dyn, arena)?));
         }
-        Ok(Value::Object(Rc::new(std::cell::RefCell::new(ObjectData {
-            entries: out,
-        }))))
+        Ok(Value::Object(Rc::new(std::cell::RefCell::new(
+            ObjectData { entries: out },
+        ))))
     }
 }
