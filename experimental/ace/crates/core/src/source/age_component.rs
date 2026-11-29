@@ -8447,6 +8447,20 @@ fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
             span: f.ty_span,
         })
         .or_else(|| event_list_type(f))
+        // Package-backed pages carry their list model spellings (`[]T`/`[N]T`
+        // via the collection annotation) through the same component fields.
+        .or_else(|| {
+            // Only the state-root lane (single source or package) takes the
+            // collection spellings; the AV component slice keeps its gate.
+            if root_record_fields() {
+                model_list_type(f).map(|kind| TypeAnn {
+                    kind,
+                    span: f.ty_span,
+                })
+            } else {
+                None
+            }
+        })
 }
 
 /// `List<T>` 的元素类型；借用 `str` 元素在 collections 域按 owned `Str` 承载。
@@ -8629,6 +8643,10 @@ fn with_root_record_fields<T>(f: impl FnOnce() -> T) -> T {
     let out = f();
     ROOT_RECORD_FIELDS.with(|flag| flag.set(previous));
     out
+}
+
+pub(crate) fn with_root_lane<T>(f: impl FnOnce() -> T) -> T {
+    with_root_record_fields(f)
 }
 
 fn root_record_fields() -> bool {

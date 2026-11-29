@@ -993,6 +993,18 @@ fn rewrite_expr(
             rewrite_expr(cond, map);
             rewrite_expr(value, map);
         }
+        ExprKind::ObjectLit { fields } => {
+            for field in fields {
+                rewrite_expr(&mut field.value, map);
+            }
+        }
+        ExprKind::GridLit { rows, .. } => {
+            for row in rows {
+                for value in row {
+                    rewrite_expr(value, map);
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -1049,6 +1061,62 @@ fn rewrite_stmt(
             rewrite_expr(iter, map);
             rewrite_block(body, map);
         }
+        Stmt::LetDestruct { names, value, .. } => {
+            let _ = names;
+            rewrite_expr(value, map);
+        }
+        Stmt::Hold { body, .. } => rewrite_block(body, map),
+        Stmt::IndexAssign(assign) => {
+            let _ = &assign.base;
+            rewrite_expr(&mut assign.index, map);
+            rewrite_expr(&mut assign.value, map);
+        }
+        Stmt::PlaceAssign(assign) => {
+            for step in &mut assign.steps {
+                if let crate::source::ast::PlaceStep::Index(index) = step {
+                    rewrite_expr(index, map);
+                }
+            }
+            rewrite_expr(&mut assign.value, map);
+        }
+        Stmt::IsMatch { arms, .. } => {
+            for arm in arms {
+                rewrite_block(&mut arm.body, map);
+            }
+        }
+        Stmt::AggIsMatch {
+            scrutinee, arms, ..
+        } => {
+            rewrite_expr(scrutinee, map);
+            for arm in arms {
+                if let Some(guard) = &mut arm.guard {
+                    rewrite_expr(guard, map);
+                }
+                match &mut arm.body {
+                    crate::source::ast::AggArmBody::Block(block) => rewrite_block(block, map),
+                    crate::source::ast::AggArmBody::Expr(expr) => rewrite_expr(expr, map),
+                }
+            }
+        }
+        Stmt::Try {
+            body,
+            catch,
+            finally,
+            ..
+        } => {
+            rewrite_block(body, map);
+            if let Some(catch) = catch {
+                rewrite_block(&mut catch.body, map);
+            }
+            if let Some(finally) = finally {
+                rewrite_block(finally, map);
+            }
+        }
+        Stmt::With { expr, body, .. } => {
+            rewrite_expr(expr, map);
+            rewrite_block(body, map);
+        }
+        Stmt::Yield { value, .. } => rewrite_expr(value, map),
         _ => {}
     }
     let _ = std::mem::size_of::<Block>();
@@ -1060,6 +1128,229 @@ fn rewrite_block(
 ) {
     for stmt in &mut block.stmts {
         rewrite_stmt(stmt, map);
+    }
+}
+
+/// Shift one span by `delta` (module-local -> flat).
+fn shift(span: &mut crate::atom_text::Span, delta: usize) {
+    span.start += delta;
+    span.end += delta;
+}
+
+fn shift_ann(ann: &mut crate::source::ast::TypeAnn, delta: usize) {
+    shift(&mut ann.span, delta);
+    match &mut ann.kind {
+        crate::source::ast::TypeRef::Optional(inner) => shift_ann(inner, delta),
+        crate::source::ast::TypeRef::Generic { args, .. } => {
+            for arg in args {
+                shift_ann(arg, delta);
+            }
+        }
+        crate::source::ast::TypeRef::Record(name) | crate::source::ast::TypeRef::TyVar(name) => {
+            shift(&mut name.span, delta)
+        }
+        _ => {}
+    }
+}
+
+fn shift_expr(expr: &mut crate::source::ast::Expr, delta: usize) {
+    use crate::source::ast::{Arg, ExprKind};
+    shift(&mut expr.span, delta);
+    match &mut expr.kind {
+        ExprKind::Var(name) => shift(&mut name.span, delta),
+        ExprKind::Call { callee, args } => {
+            shift(&mut callee.span, delta);
+            for arg in args {
+                shift_arg(arg, delta);
+            }
+        }
+        ExprKind::ConstCall { callee, args, .. } => {
+            shift(&mut callee.span, delta);
+            for arg in args {
+                shift_arg(arg, delta);
+            }
+        }
+        ExprKind::Method { recv, name, args } => {
+            shift_expr(recv, delta);
+            shift(&mut name.span, delta);
+            for arg in args {
+                shift_arg(arg, delta);
+            }
+        }
+        ExprKind::Binary { lhs, rhs, .. } => {
+            shift_expr(lhs, delta);
+            shift_expr(rhs, delta);
+        }
+        ExprKind::Unary { operand, .. } => shift_expr(operand, delta),
+        ExprKind::Index { base, index } => {
+            shift_expr(base, delta);
+            shift_expr(index, delta);
+        }
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
+            shift_expr(cond, delta);
+            shift_expr(then, delta);
+            for (condition, value) in else_chain.iter_mut() {
+                shift_expr(condition, delta);
+                shift_expr(value, delta);
+            }
+            if let Some(value) = els {
+                shift_expr(value, delta);
+            }
+        }
+        ExprKind::TupleLit(values) | ExprKind::ArrayLit(values) => {
+            for value in values {
+                shift_expr(value, delta);
+            }
+        }
+        ExprKind::TextDisplay(inner) | ExprKind::Await(inner) | ExprKind::Go(inner) => {
+            shift_expr(inner, delta)
+        }
+        ExprKind::Range { start, end, .. } => {
+            shift_expr(start, delta);
+            shift_expr(end, delta);
+        }
+        ExprKind::CallValue { callee, args } => {
+            shift_expr(callee, delta);
+            for arg in args {
+                shift_arg(arg, delta);
+            }
+        }
+        ExprKind::Field { base, name } => {
+            shift_expr(base, delta);
+            shift(&mut name.span, delta);
+        }
+        ExprKind::ArrayConditionalElem { cond, value } => {
+            shift_expr(cond, delta);
+            shift_expr(value, delta);
+        }
+        _ => {}
+    }
+}
+
+fn shift_arg(arg: &mut crate::source::ast::Arg, delta: usize) {
+    use crate::source::ast::Arg;
+    match arg {
+        Arg::Pos(value) | Arg::MovePos(value) => shift_expr(value, delta),
+        Arg::Named { name, value, span } => {
+            shift(&mut name.span, delta);
+            shift_expr(value, delta);
+            shift(span, delta);
+        }
+    }
+}
+
+fn shift_block(block: &mut crate::source::ast::Block, delta: usize) {
+    shift(&mut block.span, delta);
+    for stmt in &mut block.stmts {
+        shift_stmt(stmt, delta);
+    }
+}
+
+fn shift_stmt(stmt: &mut crate::source::ast::Stmt, delta: usize) {
+    use crate::source::ast::Stmt;
+    match stmt {
+        Stmt::ExprStmt { value, span } => {
+            shift_expr(value, delta);
+            shift(span, delta);
+        }
+        Stmt::Let {
+            kw,
+            name,
+            ann,
+            value,
+            span,
+            ..
+        } => {
+            shift(kw, delta);
+            shift(&mut name.span, delta);
+            if let Some(ann) = ann {
+                shift_ann(ann, delta);
+            }
+            shift_expr(value, delta);
+            shift(span, delta);
+        }
+        Stmt::Assign {
+            target,
+            value,
+            span,
+        } => {
+            shift(&mut target.base.span, delta);
+            shift_expr(value, delta);
+            shift(span, delta);
+        }
+        Stmt::Return { value, .. } => shift_expr(value, delta),
+        Stmt::If {
+            cond, then, els, ..
+        } => {
+            shift_expr(cond, delta);
+            shift_block(then, delta);
+            if let Some(block) = els {
+                shift_block(block, delta);
+            }
+        }
+        Stmt::While { cond, body, .. } => {
+            shift_expr(cond, delta);
+            shift_block(body, delta);
+        }
+        Stmt::Loop { body, .. } => shift_block(body, delta),
+        Stmt::ForIn { iter, body, .. } => {
+            shift_expr(iter, delta);
+            shift_block(body, delta);
+        }
+        _ => {}
+    }
+}
+
+/// PLAN-1166 T-06: re-anchor derived items from module-local spans into the
+/// merged program's flat span space (segment.start + local). Without this the
+/// appended items look as if they sat at the start of module 0 and surface
+/// checks attribute their types to the wrong module.
+fn reanchor_items(items: &mut [Item], delta: usize) {
+    if delta == 0 {
+        return;
+    }
+    for item in items {
+        match item {
+            Item::Fn(function) => {
+                shift(&mut function.span, delta);
+                shift(&mut function.name.span, delta);
+                shift_ann(&mut function.ret, delta);
+                for param in &mut function.params {
+                    shift(&mut param.span, delta);
+                    shift(&mut param.name.span, delta);
+                    shift_ann(&mut param.ty, delta);
+                }
+                shift_block(&mut function.body, delta);
+            }
+            Item::Store(store) => {
+                shift(&mut store.span, delta);
+                shift(&mut store.name.span, delta);
+                shift_ann(&mut store.ty, delta);
+                shift_expr(&mut store.value, delta);
+            }
+            Item::Const(constant) => {
+                shift(&mut constant.span, delta);
+                shift(&mut constant.name.span, delta);
+                shift_ann(&mut constant.ty, delta);
+                shift_expr(&mut constant.value, delta);
+            }
+            Item::Type(record) => {
+                shift(&mut record.span, delta);
+                shift(&mut record.name.span, delta);
+                for field in &mut record.fields {
+                    shift(&mut field.span, delta);
+                    shift(&mut field.name.span, delta);
+                    shift_ann(&mut field.ty, delta);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1112,20 +1403,31 @@ pub fn compile_age_package_event_program(
     node_index: Option<usize>,
     emit_texts: bool,
 ) -> Result<PackageEventChecked, Vec<Diagnostic>> {
-    let derived = crate::source::age_component::derive_component_event_items_for_package(
-        inputs,
-        entry,
-        alias,
-        capabilities,
-        node_index,
-        emit_texts,
-    )?;
+    // The package entry serves the state-root lane, so it runs the derivation
+    // under that lane's (wider) model-field surface.
+    let derived = crate::source::age_component::with_root_lane(|| {
+        crate::source::age_component::derive_component_event_items_for_package(
+            inputs,
+            entry,
+            alias,
+            capabilities,
+            node_index,
+            emit_texts,
+        )
+    })?;
     let mut derived = derived;
     let mut product = derived.product;
     let own_package = entry
         .split_once("::")
         .map(|(package, _)| package)
         .unwrap_or(entry);
+    // Module-local spans -> the merged program's flat space, so diagnostics on
+    // the appended items are attributed to the entry module.
+    let delta = product
+        .bound
+        .segment_start(&derived.entry_module)
+        .unwrap_or(0);
+    reanchor_items(&mut derived.items, delta);
     rewrite_derived_items(
         &mut derived.items,
         &derived.entry_imports,
