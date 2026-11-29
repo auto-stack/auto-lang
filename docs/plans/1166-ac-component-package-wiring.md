@@ -176,6 +176,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r19 | outcome: 003 包路径 `slot 0 type 0` 关闭（宽载体 + double 读回）；census OK 12 / AC 8 / AV 20；套件 19/19 | next: work（剩余 AC 8 全为具名边界 → 可转 T-07）
+
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r18 | outcome: `Str` 载荷帧支持落地（D-1166-02 关闭）；census OK 11 / AC 9 / AV 20；套件 18/18 | next: work（剩余 5 类缺口或转 T-07）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r17 | outcome: 011 `self`=computed view-data 文本叶（无物化面）；加具名边界 `source.age.view-data-leaf`；真实修复需 view/design 绑定物化 | next: work（binding 物化或转 T-07 复审）
@@ -508,3 +510,27 @@ AC 阶段 20 条的归组：
   `Str("Solarized")` 跨帧落 cell、`Int(3)` 被具名拒且 cell 不变；AC 套件 **18/18 passed**。
 - 产品入口页级 census：**OK 8→11**、**AC 12→9**（3 条 `Str` 载荷帧全部转绿）。剩余 AC 9：
   4 裸 `[]` 边界、1 List cell 载体、1 包路径 lowering、1 loop 展开、1 computed view-data 叶、1 native HTTP。
+
+## 28. T-06 003 包路径 `slot 0 type 0` 关闭（2026-11-30，auto-lang `020945ae7`，auto-ui `7f09cc53`）
+
+- 首因分层：`mn.backend.lowering: slot 0 type 0` 的富化诊断显示槽位类型是 `Some(F64)`，而宽载体
+  （F64/F32 走 i64/i32 机器字）的支持只存在于 1097 分支。把 `c146383ab` cherry-pick 进 1166 分支
+  （`020945ae7`）后，状态化 lower 的宽载体/`emit_checked_call`/返回值路径与单源路径对齐。
+- 第二层：003 的视图 lambda `__age_view_lambda_0` 帧为 `(["i64","i64"]) -> ["i32"]`（宽标量载荷），
+  而 AC 宿主只收 i32 标量或 `(ptr,len)`。载荷规则扩为"最多 3 个机器字，每字为 i32 标量、`i64,i32`
+  借用 `Str` 对或单独 `i64` 宽标量"；`call_root_entry` 新增 `[W64]`/`[W64,W64]`/`[W32,W64]` 形状；
+  派发把 `F64`/`F32`/`Int` 编组为 `i64` 词。
+- 第三层（宿主读回）：003 的 `celsius`/`fahrenheit` 声明为 `double`，回执 `cells[].type` 给出的是
+  源拼写，而宿主只认拼写 `f64`，于是"no host read-back"。改为**按载体宽度定族、按拼写定值**：
+  `cell_readable(width, spelling)` 接受 4 字节整数/bool/float、8 字节 `double`/`f64`、16 字节 `str`；
+  `scalar_value` 统一模块模式与根模式的读回（`float`→`F32`，`double`/`f64`→`F64`，其余 4 字节按
+  `bool`/`Int`）。未知宽度/拼写仍是具名拒，不放宽。
+- 门禁新例 `ac_node_desktop_reads_double_model_fields`：真实 003 页经 `themes` 包车道装载，两实例
+  读回 `F64(0.0)`/`F64(32.0)`、`Str("Auto")`、`Bool(false)`。AC 套件 **19/19 passed**。
+- 产品入口页级 census（`census-page-1166-t.json`）：**OK 11→12**、**AC 9→8**、AV 仍 20（AV 阶段与
+  本计划无涉）。剩余 AC 8 全部是已具名边界：010 loop 展开文本叶（`acmod.call.rejected`）、
+  011 computed view-data 叶（D-1166-03）、012 `__age_ev_g_cities` 与 017/018/020/030 裸 `[]`
+  （D-1166-01 List 载体）、032 `http.client` 原生面外。
+- 构建注记：D: 盘满期间 auto-ui 1166 的构建改用 `CARGO_TARGET_DIR=C:/autostack-tmp/ac-ui-1166`
+  （属计划材料，合入前随 worktree 一起清理）；census example 为临时工件（`ac_page_census.rs`
+  不入库），源码留档在 `plan-artifacts/plan-1166/`。

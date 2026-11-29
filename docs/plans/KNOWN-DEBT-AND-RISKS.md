@@ -6334,6 +6334,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC collections cell 载体（与 collections 车道接线同批）。
 - **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
 
+## D-1166-04 — 8 字节整数状态 cell 在 AC 宿主无读回值型（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：`cell_readable` 只接受 4 字节整数/`bool`/`float`、8 字节 `double`/`f64` 与 16 字节 `str`；
+  carrier 为 `I64`/`U64` 的 model 字段（8 字节、拼写 `i64`/`u64`）在装载阶段被具名拒。
+- **归因**：`AceStateValue` 没有 I64 值型，`Int(i32)` 截断读取会是静默错误；W1 40 页的 model 字段
+  实测只有 `str`/`int`/`bool`/`float`/`f64`/`double`，故暂按具名拒处理，不放宽。
+- **owner**：AutoUI 状态桥（`AceStateValue` 增 I64 变体并贯穿比较/渲染）＋ AC 宿主读回。
+- **关闭条件**：`i64`/`u64` model 字段可装载、读回、跨帧派发，且至少一页真实页面用例覆盖。
+
 ## D-1166-02 — 包入口的 `Str` 载荷 handler 帧不被 AC 臂接受（**已关闭 2026-11-30**，PLAN-1166 T-06 修复）
 
 - **现象**：3 页报 `handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷（ptr+len 两词）的 handler，AC 臂只收 i32 载荷词。
