@@ -5,14 +5,14 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 2
+plan_revision: 3
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 1
+current_step: 2
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -167,7 +167,7 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 ## 8. 执行步骤
 
 - [x] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
-- [ ] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
+- [x] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
 - [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
 - [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
 - [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r3 | outcome: T-02 done（派生抽出＋已绑定入口组件派生，2 条门禁测试） | next: work（T-03 build_root_package）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r2 | outcome: T-01 S0 done（B1 选定：绑定器加"入口程序预解析"变体；B2 退役） | next: work（T-02）
 
@@ -223,3 +225,21 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 T-02 的第一切片：把 `compile_component_event_program_inner` 的派生段（自 `let mut out_items = items;`
 到 verify 之前）抽成 `derive_event_items(node, base_items, src, …)`，单源入口改为"解析→派生"，包入口
 改为"绑定→取入口组件→派生→append"。S0 的 003/001 对照在 T-02 落地时执行。
+
+## 12. T-02 落地记录（2026-11-30，提交 `3587f1c2e`）
+
+- **派生段已抽出**：`derive_event_items(node, base_items, src, record_names, allow_stateless,
+  emit_texts) -> DerivedEventItems`（items/fields/handlers/text_def_ids/cell_names/text_leaf_count/
+  list_fields/absent_handlers/hir_profile）。单源入口改为"解析 → 派生 → verify"，行为不变
+  （ace-source 1194 例仅 2 条既有基线红、ace-native 354 例仅 23 条基线红）。
+- **已绑定入口组件上的派生**：`derive_component_event_items_for_package(units, entry, alias, caps,
+  node_index, emit_texts) -> PackageEventDerivation`——先 `bind_packages_age_mode`（与包车道同一次
+  绑定），取入口组件的**已绑定 node**（引用已 mangle/重写），再跑同一 `derive_event_items`；返回派生
+  items＋合并后的 `PackagedAge`（供 T-03 追加并走包车道尾部 verify）。
+- 门禁内新测试（`ace-core` lib 测试，固定组 `cargo t ace-source`）：
+  `the_event_items_derive_over_a_bound_entry_component`（两模块 `app`＋`themes`：生成
+  `__age_ev_init/seed/on_Set/text_0` 与 cell store `__age_ev_g_name`，两模块都在 bound segments 中）；
+  `a_missing_package_member_stays_a_named_rejection`（`use themes.themes: missing` →
+  `source.module-symbol: unknown declaration`，失败面未放宽）。
+- 试验中发现并记录：包模块不可导出 `pub const`（`const`/`store` 无 `pub` 形），夹具用 `pub fn`；
+  入口键是 `包::模块`（组件 `module` 用限定键，`bound.segments.module` 用模块 id）。
