@@ -224,10 +224,14 @@ fn emit_text_thunk_lane(
         fb.ins().return_(&[len]);
 
         fb.switch_to_block(faulted);
-        // `i32::MIN + code`: outside the range any length can spell. The
-        // guest's own status word folds into the code when it is the
-        // failure (the length channel then carries nothing).
-        let reported = fb.ins().iadd_imm(len, i32::MIN as i64);
+        // `i32::MIN + code`: outside the range any length can spell. A
+        // guard/status failure rides the length channel as a bounded status
+        // (`<= -100`), which folds in as its magnitude; a runtime error code
+        // folds in as the negative value it already is.
+        let is_status = fb.ins().icmp_imm(IntCC::SignedLessThanOrEqual, len, -100);
+        let neg = fb.ins().ineg(len);
+        let code = fb.ins().select(is_status, neg, len);
+        let reported = fb.ins().iadd_imm(code, i32::MIN as i64);
         fb.ins().return_(&[reported]);
         fb.seal_all_blocks();
         fb.finalize();

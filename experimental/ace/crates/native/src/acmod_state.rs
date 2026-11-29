@@ -345,11 +345,18 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
             (H_CELLS_OFF, u64::from(layout.cells_off)),
         ];
         let desc_off = layout.desc_off;
+        // Every owned leaf the root holds is a keep-set entry: a str cell's
+        // pair pointer and each record cell's str leaf.
         let desc: Vec<u32> = layout
             .cells
             .iter()
-            .filter(|c| c.is_str)
-            .map(|c| c.offset)
+            .flat_map(|c| {
+                if c.is_str {
+                    vec![c.offset]
+                } else {
+                    c.str_offsets.clone()
+                }
+            })
             .collect();
         define_export!(
             om,

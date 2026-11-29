@@ -188,11 +188,7 @@ pub fn build(
     // runtime is auto-located when the module needs it. The library's
     // identity joins the receipt: the module's code is only meaningful
     // against the runtime it was linked with.
-    // The root lane's entry wrappers and state support import the call
-    // epoch (`ac_rt_epoch_*`) and the owned-value release, both of which
-    // live in the text runtime — every root module links it.
-    let needs_text_runtime = true;
-    let _ = module
+    let needs_text_runtime = module
         .capabilities
         .iter()
         .any(|c| c == ace_av_core::contract::TEXT_RUNTIME_CAPABILITY);

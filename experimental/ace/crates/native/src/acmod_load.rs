@@ -291,10 +291,15 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 )));
             }
         }
-        // 4/8 are scalar carriers, 16 the owned str pair, larger values a
-        // record's byte image (always a multiple of 4).
+        // 4/8 are scalar carriers; root mode also carries the owned str
+        // pair (16) and a record's byte image (a multiple of 4).
         let width = row_field(cell, list, "width")?.as_u64().unwrap_or(0);
-        if width < 4 || width > 4096 || width % 4 != 0 {
+        let width_ok = if state_mode == STATE_MODE_ROOT {
+            (4..=4096).contains(&width) && width % 4 == 0
+        } else {
+            matches!(width, 4 | 8)
+        };
+        if !width_ok {
             return Err(mismatch(format!(
                 "receipt `cells[{index}].width` is not a scalar carrier width"
             )));
@@ -782,6 +787,48 @@ impl<'a> PeImage<'a> {
         }
     }
 
+    /// Imported symbols of the DELAY-load table (data directory 13): a
+    /// name there is an import the loader will resolve on first use, so the
+    /// forbidden-symbol audit has to see it too.
+    pub fn delay_import_symbols(&self) -> Result<Vec<String>, MnError> {
+        let (delay_rva, _) = self.directory(13)?;
+        if delay_rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut cursor = self.offset_of(delay_rva)?;
+        loop {
+            if self.u32(cursor)? == 0 && self.u32(cursor + 4)? == 0 {
+                return Ok(out);
+            }
+            let attributes = self.u32(cursor)?;
+            if attributes & 1 == 0 {
+                return Err(mismatch(
+                    "module has a VA-based delay-load import table, which is not supported",
+                ));
+            }
+            let names_rva = self.u32(cursor + 16)?;
+            if names_rva != 0 {
+                let mut slot = self.offset_of(names_rva as usize)?;
+                loop {
+                    let lo = self.u32(slot)? as u64;
+                    let hi = self.u32(slot + 4)? as u64;
+                    let entry = (hi << 32) | lo;
+                    if entry == 0 {
+                        break;
+                    }
+                    if entry & (1 << 63) != 0 {
+                        out.push(format!("#{}", entry & 0xffff));
+                    } else {
+                        out.push(self.c_string((entry + 2) as usize)?);
+                    }
+                    slot += 8;
+                }
+            }
+            cursor += 32;
+        }
+    }
+
     /// Names of the DELAY-loaded DLLs (data directory 13). An import audit
     /// that ignored these would let a module name kernel32 and bcrypt while
     /// really loading anything.
@@ -829,7 +876,11 @@ pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
         exports: image.exports()?,
         import_dlls: image.import_dlls()?,
         delay_import_dlls: image.delay_import_dlls()?,
-        imports: image.import_symbols()?,
+        imports: {
+            let mut all = image.import_symbols()?;
+            all.extend(image.delay_import_symbols()?);
+            all
+        },
     })
 }
 

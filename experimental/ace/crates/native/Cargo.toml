@@ -55,6 +55,10 @@ name = "acmod_loadable_module"
 path = "tests/acmod_loadable_module.rs"
 
 [[test]]
+name = "acmod_state_lane"
+path = "tests/acmod_state_lane.rs"
+
+[[test]]
 name = "acmod_publish"
 path = "tests/acmod_publish.rs"
 

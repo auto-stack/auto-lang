@@ -618,7 +618,7 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",
                 format!(
-                    "cell `{}` has no state-root carrier in this batch (records arrive with the record batch)",
+                    "cell `{}` has no state-root carrier: the lane carries scalars, `str` and records",
                     global.name
                 ),
             ));
@@ -649,10 +649,13 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
                         .globals
                         .get(*global as usize)
                         .and_then(|g| module.types.get(g.ty as usize));
-                    if !matches!(cell, Some(MirType::Str | MirType::StrView)) {
+                    if !matches!(
+                        cell,
+                        Some(MirType::Str | MirType::StrView | MirType::Record(_))
+                    ) {
                         return Err(MnError::Unsupported(
                             "acmod.state.take",
-                            "GlobalTake is only defined for an owned (str) cell".into(),
+                            "GlobalTake is defined for an owned cell (`str` or record)".into(),
                         ));
                     }
                 }
