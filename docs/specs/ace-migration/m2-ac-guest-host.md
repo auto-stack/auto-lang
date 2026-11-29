@@ -25,9 +25,11 @@
    - 帧检查在映射之前：`init` 与每个 handler 必须是 `() -> i32`；状态 cell 只收
      `int`/`i32`/`bool`（宽 4）与 `f64`（宽 8）；文本叶必须带 thunk；
    - 每实例一份模块副本 `<stem>.i<n>.<pid>-<seq>.acmod.dll`（同路径只映射一份模块，
-     所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名。清扫按完整
-     终名匹配其它进程的成品副本；暂存副本只有超过一分钟才视为遗留（写入到映射只有毫秒级），
-     所以不会删掉别的进程已写未映射的副本；
+     所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名。暂存副本按
+     字节写入而非 `fs::copy`——后者保留源文件的修改时间，会让刚写的副本带着产物对的构建时间。
+     清扫按完整终名匹配其它进程的成品副本；暂存副本**按时间**判定：超过一分钟才视为遗留
+     （写入到映射通常只有毫秒级；一个在此间停顿超过一分钟的活进程，其暂存副本会被删掉、随后的
+     装载具名失败——已接受的残留）。
    - 清扫同源、属于**其它进程**的副本（仍被活进程映射的删不掉，原样保留）；
    - `run_init`：每实例调用一次 `init`。
 3. 模块来源：显式 `module_dir` → `AUTO_UI_ACMOD_DIR` → 由源现构建（需
@@ -72,7 +74,7 @@ handler 的 `i32` 返回值目前被宿主忽略（见 §7）。装载器不按 
 ## 6. 回归绑定
 
 auto-ui `crates/auto-ui-runtime/tests/ace_node_desktop_ac.rs`（`--features ace-bridge`；需准备的
-ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；8 例合计 1.2s）：
+ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；9 例合计 1.6s）：
 
 | 用例 | 判据 |
 |---|---|
@@ -84,6 +86,7 @@ ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；
 | `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine` | 模块由初值 7 的源构建、桥装载初值 0 的源：读回必须是 7（AV 会给 0）——区分"机器值"与"AV 值"的判别性 oracle（经测试专用入口解除源绑定） |
 | `ac_node_desktop_binds_the_module_to_the_source` | 同一产物对配改过的源：具名拒装 |
 | `ac_node_desktop_sweep_leaves_fresh_staging_copies_alone` | 清扫删其它进程的成品副本与陈旧暂存副本，不动新鲜暂存副本 |
+| `ac_node_desktop_staging_copies_are_dated_when_written` | 产物对被回拨一年后装载：活引擎的实例副本仍是一分钟内的新文件 |
 
 真窗（V-AC-DESKTOP，2026-11-29 实测）：
 `ace_node_desktop_window.exe --source …/ace-node-counter/src/front/app.at --instances 2 --script
