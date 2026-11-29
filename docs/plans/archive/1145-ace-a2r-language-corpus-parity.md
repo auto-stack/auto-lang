@@ -183,6 +183,21 @@ value:0`，`v02-int-tensor/report.json`）。干净标量对照：同组全量�
   - 新增 `lang_a2r_1115::v1145_cross_call_finally_cleanup`：PASS。
   - 整组未完成的归因为环境/负载（同族已记 D-1141-01）；本计划改动点在上述两组内已被覆盖。
 
+### 证据留存（材料目录已按裁定删除，摘要与哈希随计划留存）
+
+命令与关键数字已按上述各节折叠；下列文件曾位于 `D:/autostack/plan-artifacts/plan-1145/`，merge 收尾时随目录删除（需要复现时按 §7 命令原地重跑）：
+
+| 文件 | 内容 | sha256（前 16） |
+| --- | --- | --- |
+| `v01-lint.log` | 基线 lint（37 文件 / 617 Case，exit 0） | `4995efea82bf92a6` |
+| `v01-cargo-t-baseline.log` | 基线组运行（45 PASS / 9 FAIL / 132 ERROR） | `59800657bfb7197f` |
+| `v01b-serial-control.log` | `ACE_CASE_PARALLEL=0` 对照（175 PASS / 3 FAIL / 8 ERROR） | `d94fb317c98a560e` |
+| `t05b-results-a2r.json` | 192/195 那轮的逐行 identity/mismatch/detail | `73985f309298955c` |
+| `final-inventory.json` | 最终 inventory（1045 check / 194 行 / 族计数） | `f2a440a728f49d96` |
+| `v05c-ace-a2x-rust.log` | 触面 crate 测试（23/23 PASS） | `ef6b8621bbf41a97` |
+| `recheck-a2x.log` | conformance 受影响子集定向重放（43/43 PASS） | `99348f0bd9b62e4b` |
+| `v05c-ace-a2x-serial.log` | 全组串行尝试（148/420 后卡在未触及的 a2c/C 车道） | `4b284b410516ec1d` |
+
 ## 8. 执行步骤
 
 开工时在可用任务面板登记下列 ID。
