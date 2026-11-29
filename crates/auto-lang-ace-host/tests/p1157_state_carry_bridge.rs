@@ -514,6 +514,103 @@ fn an_integer_other_than_int_is_a_source_diagnostic() {
     }
 }
 
+/// Inside a container whose static element type is dynamic the call's gate
+/// has no leaf to find, so a 64-bit integer reaches the save: `i64` crosses
+/// as a JSON number — an `int` on the way back while it fits 32 bits, a
+/// double otherwise — and `u64` is refused there by name. Pinned as it is.
+#[test]
+fn a_64_bit_integer_inside_a_dynamic_element_container_reaches_the_save() {
+    for (source, json) in [
+        ("var v = [1, 7i64]\nstate_save(\"x\", v)", "[1,7]"),
+        (
+            "var v = [1, 5000000000i64]\nstate_save(\"x\", v)",
+            "[1,5000000000]",
+        ),
+    ] {
+        let mut host = CarryHost::new();
+        let report = run_shell_script(&request(source, None), &mut host);
+        assert!(
+            matches!(report.outcome, AceOutcome::Success { .. }),
+            "{source}: {:?}",
+            report.outcome
+        );
+        let saves = host.saves.borrow();
+        assert_eq!(saves.len(), 1, "{source}");
+        assert!(
+            matches!(&saves[0].1, StateValue::Records(found) if found == json),
+            "{source}: {:?}",
+            saves[0].1
+        );
+    }
+    // Past 32 bits the element comes back a double, which is no integer to
+    // the dynamic arithmetic.
+    let mut host = CarryHost::new();
+    host.table
+        .borrow_mut()
+        .insert("k".to_string(), "[1,5000000000]".to_string());
+    let report = run_shell_script(
+        &request(
+            "var rows = state_load(\"k\")\nprint((rows[1] + 0).to_str())",
+            None,
+        ),
+        &mut host,
+    );
+    assert_eq!(
+        message_of(&report).1,
+        "av.trap/DynTypeMismatch",
+        "{:?}",
+        report.outcome
+    );
+    // `u64` is refused at the save; the host is not reached.
+    let mut host = CarryHost::new();
+    let report = run_shell_script(
+        &request("var v = [1, 1u64]\nstate_save(\"x\", v)", None),
+        &mut host,
+    );
+    assert_eq!(
+        message_of(&report).2,
+        "auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize u64"
+    );
+    assert!(host.calls().is_empty());
+}
+
+/// A list of long-spelled numbers reaches the save-side text budget under
+/// the default budget with no host call: numbers are written from their
+/// binary value whatever produced them, so a script-computed `double` (300
+/// divisions, 318 characters) grows a list the way a host's `1e-300` does.
+/// Text cannot do that — it pays a step a byte. A resource denial, host
+/// untouched; ten elements fewer fit.
+#[test]
+fn a_script_built_list_of_long_spelled_numbers_reaches_the_save_budget() {
+    for (count, over) in [(3_280, false), (3_290, true)] {
+        let source = format!(
+            "var d = 1.0d\nfor i in 0..300 {{\n    d = d / 10.0d\n}}\nvar xs = [{}]\nstate_save(\"k\", xs)",
+            vec!["d"; count].join(",")
+        );
+        let mut host = CarryHost::new();
+        let report = run_shell_script(&request(&source, None), &mut host);
+        if over {
+            assert!(
+                matches!(
+                    &report.outcome,
+                    AceOutcome::ResourceDenied { kind, .. } if kind == "DynTypeNodes"
+                ),
+                "{:?}",
+                report.outcome
+            );
+            assert!(host.calls().is_empty(), "no save reached the host");
+        } else {
+            assert!(
+                matches!(report.outcome, AceOutcome::Success { .. }),
+                "{:?}",
+                report.outcome
+            );
+            let saves = host.saves.borrow();
+            assert!(matches!(&saves[0].1, StateValue::Records(json) if json.len() == 1_046_321));
+        }
+    }
+}
+
 /// A value read back from the host can grow when it is saved again: the
 /// json primitive writes numbers positionally (`1e-300` is 302 bytes), so
 /// a modest stored table crosses the save-side text budget under the

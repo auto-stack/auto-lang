@@ -10,7 +10,7 @@ use ace_av::console_host::ConsoleCapture;
 use ace_av_core::abc::encode_abc;
 use ace_av_core::abc_verify::{verify_abc_bytes, LoadedModule};
 use ace_av_core::av::{execute_sched, ExecLimits, ExecTrace};
-use ace_av_core::contract::{ExecOutcome, ResourceKind};
+use ace_av_core::contract::{ExecOutcome, ResourceKind, TrapKind};
 use ace_av_core::host::HostError;
 use ace_av_core::shell_host::{
     ShellHostProvider, ShellRun, StateValue, MAX_TEXT_BYTES, NO_STATE_CARRY,
@@ -1134,6 +1134,90 @@ state_save("v", v)"#]);
     assert_eq!(saves[0], ("v".to_string(), StateValue::Int(5)));
 }
 
+/// A container whose static element type is dynamic — an object literal, a
+/// mixed list literal — has no leaf for the call's gate to find, so what is
+/// inside it is left to the literal's own coercion and to the save. That
+/// is not the typed route above, and it is pinned as it is: `i64` crosses
+/// as a JSON number and reads back as `int` while it fits 32 bits, as a
+/// double otherwise (which does no dynamic integer arithmetic); `u64` is
+/// refused at the save; a narrow integer is refused by the verifier at the
+/// literal's own coercion, before any call.
+#[test]
+fn integers_inside_a_dynamic_element_container_reach_the_save() {
+    let saves = saved(&[r#"var v = [1, 7i64]
+state_save("x", v)"#]);
+    assert_eq!(
+        saves[0],
+        ("x".to_string(), StateValue::Records("[1,7]".to_string()))
+    );
+    let saves = saved(&[r#"var o = {"xs": [1, 7i64]}
+state_save("x", o)"#]);
+    assert_eq!(
+        saves[0],
+        (
+            "x".to_string(),
+            StateValue::Records("{\"xs\":[1,7]}".to_string())
+        )
+    );
+
+    // Read back: an `int` while it fits 32 bits.
+    let runs = session(&[
+        r#"var v = [1, 7i64]
+state_save("k", v)"#,
+        r#"var rows = state_load("k")
+print((rows[1] + 0).to_str())"#,
+    ]);
+    assert!(
+        matches!(runs[1].outcome, ExecOutcome::Success { .. }),
+        "{:?}",
+        runs[1].outcome
+    );
+    assert_eq!(runs[1].stdout, "7\n");
+
+    // Past 32 bits it comes back as a double, and a double is no integer
+    // to the dynamic arithmetic.
+    let runs = session(&[
+        r#"var v = [1, 5000000000i64]
+state_save("k", v)"#,
+        r#"var rows = state_load("k")
+print((rows[1] + 0).to_str())"#,
+    ]);
+    assert!(
+        matches!(
+            &runs[1].outcome,
+            ExecOutcome::Trap {
+                kind: TrapKind::DynTypeMismatch,
+                ..
+            }
+        ),
+        "{:?}",
+        runs[1].outcome
+    );
+    assert_eq!(runs[1].stdout, "");
+
+    // `u64` is refused at the save; the host is not reached.
+    let host = CarryHost::new();
+    let observed = run(
+        r#"var v = [1, 1u64]
+state_save("x", v)"#,
+        &host,
+        false,
+    );
+    assert_eq!(
+        error_message(&observed),
+        "auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize u64"
+    );
+    assert!(host.calls.lock().unwrap().is_empty());
+
+    // A narrow integer does not get that far: the literal's own coercion
+    // is refused by the verifier, with or without the call.
+    let diags = compile("var v = [1, 1u8]", true).expect_err("a narrow integer in a mixed list");
+    assert!(
+        diags.iter().any(|d| d.contains("mir.dyn.whitelist")),
+        "{diags:?}"
+    );
+}
+
 /// A number that is not finite has no JSON spelling. Bare or inside a
 /// container it is refused by name and the host is not reached — it would
 /// otherwise come back as text (`[NaN]`) that the reads refuse.
@@ -1157,13 +1241,9 @@ state_save("n", [big, 1.5])"#,
 var p = P { x: 1.5, y: 5.0 % 0.0 }
 state_save("n", p)"#,
         ),
-        ("the text NaN is not a number", "\"not this one\""),
     ] {
         let host = CarryHost::new();
         let observed = run(source, &host, false);
-        if label.starts_with("the text") {
-            continue;
-        }
         assert_eq!(error_message(&observed), refused, "{label}");
         assert!(host.saves.lock().unwrap().is_empty(), "{label}");
     }

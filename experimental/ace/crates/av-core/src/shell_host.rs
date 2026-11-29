@@ -1312,6 +1312,25 @@ mod tests {
         assert_eq!(stringify(&over, SAVE).unwrap_err(), HostError::Resource);
     }
 
+    /// The save's JSON check sees a non-finite number by its spelling, only
+    /// outside string literals — the json primitive writes `NaN`, `inf` and
+    /// `-inf` where a number should be, and nothing else produces them.
+    #[test]
+    fn a_non_finite_number_is_found_only_outside_strings() {
+        for json in ["[NaN]", "{\"x\":inf}", "[-inf, 1]", "{\"a\":[{\"b\":NaN}]}"] {
+            assert!(holds_not_finite_number(json), "{json}");
+        }
+        for json in [
+            "[1, 2.5, -3]",
+            "\"NaN\"",
+            "[\"NaN\", \"inf\", \"-inf\"]",
+            "{\"k\": \"a\\\"inf\", \"v\": \"x\\\\-infy\"}",
+            "{\"NaN\": 1}",
+        ] {
+            assert!(!holds_not_finite_number(json), "{json}");
+        }
+    }
+
     /// A host whose `save` and `load` panic.
     struct PanickingStateHost;
 

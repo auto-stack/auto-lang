@@ -24879,10 +24879,15 @@ impl<'a, 's> FnResolver<'a, 's> {
                         .find(|(_, &param)| param == VT::Dyn)
                         .and_then(|(arg, _)| self.uncarried_leaf(arg.vt).map(|leaf| (arg, leaf)))
                     {
-                        let why = if matches!(leaf, VT::Function(_)) {
-                            "a function is carried as source".to_string()
-                        } else {
-                            format!("only `int` has a typed read, not `{}`", leaf.as_str())
+                        let why = match leaf {
+                            VT::Function(_) => "a function is carried as source".to_string(),
+                            VT::I8 | VT::U8 | VT::U32 | VT::I64 | VT::U64 => {
+                                format!("only `int` has a typed read, not `{}`", leaf.as_str())
+                            }
+                            other => format!(
+                                "`{}` is not a value that can be saved or read back",
+                                other.as_str()
+                            ),
                         };
                         self.bind_err(
                             "source.shell-host-argument",
