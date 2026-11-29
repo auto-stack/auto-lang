@@ -3686,7 +3686,7 @@ fn lower_global_initializers(pg List<int>, ast List<List<int>>, links List<List<
             // built on the closures wire family that carries them (a plain
             // text program stays on the owned lane, whose cell carrier is
             // scalar only). Anything else keeps a compile-side refusal.
-            let text_cell_ok = lane == text_view_type() && find_row(exprs, 5, console_print_op(), 2) >= 0
+            let text_cell_ok = lane == text_view_type()
             if ((lane != integer_type() && lane != boolean_type() && !text_cell_ok) || value < 0) { return failed(errors, source, hir_unsupported()) }
             // A text cell holds a view (the literal as written); an owned cell
             // takes an owned copy of it.
@@ -6598,10 +6598,20 @@ fn emit_base_mir(out List<List<int>>, ast List<List<int>>, src List<List<int>>, 
     if (applied != 0) { return applied }
     // Diagnostic escape (PLAN-1068 T-16): control 12 emits ABC without the
     // Auto-side shape check so the AV decoder can report the precise issue.
-    if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline) }
+    // PLAN-1142 T-04: a module cell that is not a scalar (a text view or a
+    // list) is carried by the collections runtime, which the closures wire
+    // family reaches; the family is chosen here, as a console effect is.
+    var cell_family = 0
+    var family_at = 0
+    for (family_at < paged_len(layouts)) {
+        let family_lane = paged_get(layouts, family_at + 1)
+        if (family_lane == text_view_type() || is_list(records, family_lane)) { cell_family = 1 }
+        family_at = family_at + global_layout_stride()
+    }
+    if (control == 12) { return encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family) }
     let verified = verify_base(entry, functions, slots, blocks, instrs, operands, exact, texts, records, cells, fuel, deadline)
     if (verified != 0) { return verified }
-    let encoded = encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline)
+    let encoded = encode_base_abc(out, ast, src, declarations, records, texts, entry, functions, slots, blocks, instrs, operands, exact, fuel, deadline, cell_family)
     if (encoded != 0) { return encoded }
     // PLAN-1142 T-05: the ABC wire carries no cell table (PLAN-960 keeps
     // module cells on the linked program), so the caller learns the cells and

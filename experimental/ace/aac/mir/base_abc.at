@@ -1007,7 +1007,7 @@ fn write_capabilities(out List<List<int>>, platform List<int>, text bool, aggreg
     return 0
 }
 
-pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, entry int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, fuel List<int>, deadline i64, cell_family int) int {
     let count = paged_len(functions) / function_stride()
     let literals = paged_len(exact) / exact_literal_stride()
     let rec_count = record_count(recs)
@@ -1032,7 +1032,9 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
     if (platform.len() > platform_import_limit()) { return bind_budget() }
     let closure_types = has_closure_types(recs)
     let unit_types = closure_types || has_wire_lane(functions, slots, recs, unit_type(), unit_type())
-    var closures = platform.len() > 0 || unit_types
+    // PLAN-1142 T-04: a module with a non-scalar cell is carried by the
+    // closures wire family, like a program with a console effect.
+    var closures = platform.len() > 0 || unit_types || cell_family == 1
     if (!closures) {
         if (!account(fuel, deadline, paged_len(instrs) / instruction_stride())) { return bind_budget() }
         closures = has_wide_display(instrs, slots, block_indices)
