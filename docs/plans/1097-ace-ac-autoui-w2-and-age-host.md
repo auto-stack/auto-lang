@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-29
-plan_revision: 18
+plan_revision: 19
 current_step: 3
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -561,3 +561,16 @@ T-02 的合同是"跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/O
 - 因此 T-03 的下一步是**按产品装载入口**逐页复测（路由页 `load_app`、非路由页 `load`/`load_package`），
   以采用阶段错误（`ace.desktop.ac-module:` 前缀）为 AC 判据；AV 投影错误单列。已知 AC 首缺口：
   **List 类型 model cell 的根内载体**（`str`/record 之后第三类），与本计划 T-03 的载体普查同源。
+
+### 2026-11-30 r19 · 页级 AC census 按产品入口（T-03 回填）
+
+PLAN-1166 T-06（第三探）后的页级口径与结果（40 个页面入口，`AUTO_UI_ENGINE=ac`，`load`→失败回退 `load_app`）：
+
+- **OK 8/40**；**AC 采用阶段失败 20**；AV 投影阶段失败 12（非 AC 缺口）。
+- AC 20 条：14 条 `build_root_package` 的 **List bind** 拒（同页 AV 包编译成功 → AC 入口差异，待定位）；
+  3 条 `Str` 载荷 handler 帧（AC 臂只收 i32 载荷）；1 条包路径 lowering 数值载体；1 条 loop 展开文本叶
+  （既有 arm 边界）。
+- 相对 r17 的 14/40（无包入口）而言：**8 页已在"产品装载入口 + AC 引擎"上真正跑通**（含原 002/001），
+  20 页有具名 AC 首因，12 页停在 AV 投影（与 AC 无关）。
+- 下一步（1097 T-03）：先定位 14 条 List bind（AC 包入口 vs AV 包编译的差异），再把 3 条 Str 载荷帧与
+  1 条包 lowering 归类（扩帧/债务）；AV 投影 12 页按原 AV 车道归属登记。

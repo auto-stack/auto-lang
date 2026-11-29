@@ -5,7 +5,7 @@ feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 10
+plan_revision: 11
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
@@ -175,6 +175,8 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r11 | outcome: T-06 产品入口 census——8 OK / 20 AC 阶段 / 12 AV 阶段；AC 首因=14 条 List bind（AV 同页成功，属 AC 入口差异） | next: work（定位 List bind 差异）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r10 | outcome: T-06 口径定案——units 级 census 不可当页级 census（AV 同 units 同失败）；改按产品装载入口、以采用阶段错误为 AC 判据；已知 AC 缺口=List model cell 载体 | next: work（T-06 续：按入口分类复测）
 
@@ -371,3 +373,26 @@ T-06 续待办：
   以**采用阶段**的错误为 AC 判据（`ace.desktop.ac-module:` 前缀），AV 投影阶段错误单列、不算 AC 缺口；
   已知 AC 缺口 = List 类型 model cell 的根内载体（`str`/record 之后的下一个载体类）。
 - 运行器源码与三次原始输出存 `plan-artifacts/plan-1097/`（`ac_package_census*.rs/json`）。
+
+## 20. T-06 第三探：产品装载入口逐页（2026-11-30）
+
+按产品装载入口逐页（先 `NodeDesktopBridge::load`，AV 投影拒后回退 `load_app`；`AUTO_UI_ENGINE=ac`），
+以错误前缀分类（`ace.desktop.ac-module:` = AC 采用阶段）：
+
+| 结果 | 页数 |
+|---|---|
+| OK（AC 采用并完成初始读回） | **8 / 40**（001、002、004、008、009、两个 ace fixture、一个 gallery 页） |
+| **AC 采用阶段失败** | **20** |
+| AV 投影阶段失败（非 AC 缺口） | 12（`type-ambiguous` 3、`undefined` 3、`type-mismatch` 2、`lex` 2、`style-call` 1、`unsupported` 1） |
+
+AC 阶段 20 条的归组：
+- **14 条**：`package build failed: bind source.unsupported: app::app:<pos>: type \`List<..>\` is not part of
+  this source profile`——发生在 `build_root_package` 的 bind 阶段；**同一页的 AV 包编译（采用前）成功**，
+  说明差异在 AC 包入口自身（入口键/单元选择/追加项 span 归属之一），不是共同语言缺口。**下一刀先定位这一条**。
+- **3 条**：`handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷的 handler（i64 ptr+i32 len）；
+  AC 臂当前只收 i32 载荷词（`SetTheme(str)`/`SetLayout(str)` 类），属臂的已知帧边界，可登记为债务或扩帧。
+- **1 条**：`mn.backend.lowering: slot 0 type 0 is outside the mn data/owned surface`（包路径下的数值载体，
+  与 003 单源修复不同路径）。
+- **1 条**：`the view's text leaves are expanded from loop bodies`（既有 arm 拒绝，PLAN-1097 已登记）。
+
+运行器与三次输出存 `plan-artifacts/plan-1097/ac_page_census.rs`＋`census-page-1166{,b}.json`。
