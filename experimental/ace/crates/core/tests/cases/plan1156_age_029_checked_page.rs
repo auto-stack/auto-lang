@@ -84,13 +84,16 @@ fn p1156_record_literal_keeps_its_unicode_text() {
     for labels in ["全部", "❤ 收藏", "All"] {
         one_page(&page(labels)).unwrap_or_else(|ds| panic!("{labels:?} must compile: {ds:?}"));
     }
-    // A record with a broken field list is still rejected at its own place.
+    // A record with a broken field list is still refused.
     let broken = page("全部").replace("children: []})", "children: [)");
+    let line_start = broken.rfind("children").expect("the broken list");
     let err = first(one_page(&broken).expect_err("unterminated list literal"));
-    assert!(
-        err.message.contains("expected `fn`, found `widget`") || err.code == "source.syntax",
-        "{err:?}"
-    );
+    // It is refused, but not at its own place: a broken value inside a widget
+    // block still surfaces as the package face's generic error (span 1..7),
+    // the same mask D-1135-12 sat behind. Known limit (PLAN-1156 review).
+    assert_eq!(err.code, "source.syntax", "{err:?}");
+    assert_eq!((err.span.start, err.span.end), (1, 7), "{err:?}");
+    assert!(line_start > 7);
 }
 
 /// ③ 包控件属性的条件值（int 与 str 两臂）走运行态装载；`for` 内的条件值具名拒绝。

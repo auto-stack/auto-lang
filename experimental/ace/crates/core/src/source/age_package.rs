@@ -3328,7 +3328,10 @@ impl WidgetArgumentSite<'_> {
                 if matches!(expr.kind, ExprKind::If { .. }) {
                     return Err(error(
                         "source.age.widget-prop-value",
-                        format!("widget property `{}` cannot take a conditional value inside a `for` loop", param.name),
+                        format!(
+                            "widget property `{}` cannot take a conditional value inside a `for` loop",
+                            param.name
+                        ),
                         expr.span,
                     ));
                 }

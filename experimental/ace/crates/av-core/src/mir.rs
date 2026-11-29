@@ -1743,7 +1743,10 @@ mod verify_budget_tier_tests {
     #[test]
     fn baseline_tier_is_the_frozen_16_mib() {
         assert_eq!(module(&[]).verify_analysis_budget(), MAX_VERIFY_ANALYSIS_BYTES);
-        assert_eq!(module(&["av.aggregates/1"]).verify_analysis_budget(), MAX_VERIFY_ANALYSIS_BYTES);
+        assert_eq!(
+            module(&["av.aggregates/1"]).verify_analysis_budget(),
+            MAX_VERIFY_ANALYSIS_BYTES
+        );
     }
 
     /// PLAN-1156 (D-1135-11): the AGE package dynamic line carries

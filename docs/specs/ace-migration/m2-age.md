@@ -282,3 +282,25 @@ per-op 诊断消费）。
 - **冻结资源族不变**：`MAX_VERIFY_WORK_STEPS`（2M，每 visit 照查，真正的总量闸门）与
   `VerifyMemory`（每函数 16MiB 工作区）保持冻结——012 的 `d___age_ev_on_Tick`（~28MB）
   仍被具名拒（正常资源拒绝，fail-closed）。防御界放宽不改变任何冻结口径。
+
+
+## 12. 029 原页的包控件条件属性值与验证预算分档（PLAN-1156，2026-11-29）
+
+- **包控件属性的条件值**：`name: if cond { a } else { b }`（含 `else if` 链与嵌套的条件臂）
+  在受检包面受理。静态与运行态两处共用 `conditional_entry_expr`，各臂展开成求值函数里
+  逐臂 `return`，owned 类型逐臂克隆；求值函数不被当作绑定。缺 `else` 报
+  `source.age.widget-prop-value`；`for` 循环内的条件值具名拒绝（同码，消息写明
+  `inside a `for` loop`）。实证：029 的 `records`/`itemCount`/`itemOffset`。
+- **验证分析预算分档**：`verify_analysis_budget()` 以语义标记分档——AGE 组件面
+  （`ac.age.elem-view.v1`）与 AGE 包面动态线（`av.shared-collection-args/1`，仅
+  `lower_checked_age_package` 挂载）走 AGE 档 256 MiB；其余保持冻结的 16 MiB 基线档
+  （负控 `baseline_tier_is_the_frozen_16_mib`）。两档数值未动。**范围须知**：AGE 包面动态线
+  上的所有包 handler 都按 256 MiB 档估算，不只 029。
+- **D-1135-11 的定因**：不是分析容量不够，是预算路由——同一批 029 handler 因动态包面不挂
+  组件标记而落到基线档（实测 `runtime_handler_0_4`：2434 槽、462 块、约 33.7 MB）。
+  路由修正后在 AGE 档内通过，`ownership.rs` 零改动。
+- **D-1135-12 的定因**：包面记录字面量里的非 ASCII 文本本就通过；真因在 AutoUI 宿主 prep
+  （见 m2-autoui 同日条目），语言面无改动。
+- **已知限制**：widget 块内属性值位置的语法错误（如残缺的列表字面量）仍以包面的通用错误
+  上报（`source.syntax: expected `fn`, found `widget``，跨度 1..7），不指出出错位置
+  （`plan1156_age_029_checked_page` 如实断言此现状；登记为债务候选）。
