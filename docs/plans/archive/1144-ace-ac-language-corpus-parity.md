@@ -192,7 +192,10 @@ Windows x64 MSVC、ACE Rust 前端、共享 lowering、Cranelift、TestCase Auto
 
 - 2026-11-29，T-07 合入（`stage: merge | plan_revision: 3 | outcome: pass | next: archived`）。
   `master` 快进到 `b7fc1281e`（`git merge --ff-only plan-1144-dev`，合并后 master 树与被门禁
-  验证的提交完全相同，无需重复冻结门）。规范落库：`docs/specs/auto-ac/project.md`
+  验证的提交完全相同，无需重复冻结门）；复审收口后再顺次合入 `ab358a5b8`（C4 具名实测
+  观测、诊断码分歧改归 C2）与 `0912505a6`（混合 EOL 文件复原），**交付终态 `0912505a6`**
+  （其后 `b4b0d7082`/`27491505d` 仅计划与规范簿记）。`ab358a5b8` 与 `0912505a6` 亦在
+  同一 `case-ac-language-parity` 树上复跑 PASS。规范落库：`docs/specs/auto-ac/project.md`
   （直接 AC 共享语料入口）与 `docs/specs/auto-test-case/feature-organized-corpus.md`
   §2.1（命名缺口跳过）随合并提交入库；共享状态由应用派生，未写 `specs.json`/索引。
   **交 1068 的消费表**：
