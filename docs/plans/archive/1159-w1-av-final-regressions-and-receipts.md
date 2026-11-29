@@ -206,7 +206,7 @@ auto-ui `96e82404` / auto-os 基面 `e1ab981` | reviewed_commit: auto-os `6881fb
 打印，无语言/API 改动；`index` 既有红不归本计划 | next: merge。
 
 2026-11-29 stage: merge | outcome: pass | landed: auto-os master `6881fb4`（`e1ab981..6881fb4`
-ff-only）；auto-lang 记账 `909915d0a`/`2df5214da`；auto-lang/auto-ui 无本计划代码改动 | spec: m2-autoui SD-01 新节 | debts: D-1152-01
+ff-only）；auto-lang 记账 `a77225d3d`（1159 归档链）；auto-lang/auto-ui 无本计划代码改动 | spec: m2-autoui SD-01 新节 | debts: D-1152-01
 CLOSED、D-1154-02 CLOSED、D-1159-02 OPEN、D-985-W1-02 进展补记 | cleaned: `lang-1159` 组
 （五树）经 `wt-guard` clean 后移除；`plan-artifacts/plan-1159` 折叠进本文后删除 |
 regress due: 1159 非 10 倍数、无新里程碑 → 批量回归不触发 | next: 985 消费（§14 台账与签发）。
