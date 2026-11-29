@@ -6444,3 +6444,37 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
 - **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
 
+## D-1073-01 — ACE Vue lane 不派生"handler 内调用后端 API"（OPEN，2026-11-30 PLAN-1073 登记）
+
+- **现象**：`AUTO_UI_ACE_VUE=1` 下 `app.at` 的 handler 若调用 `use back.api` 的函数，生成报 `ace.vue-lane-unsupported`，缺席如 `App[.Add/.Load/.Rename/.Sum]`，且该键下不回退旧道。
+- **影响**：Tauri（及 WEB）工程的前端无法经 lane 产物调用后端；V-TS-CONSUMER-UI 的 Tauri 格只覆盖 UI 面，前端→`@/lib/api` 仅文本层验证（`p1073_ipc_client_and_commands_match_the_backend_contract`）。
+- **owner**：PLAN-1072 残余（`#6p` 分支内调用形→通道调用承载）/ 982 联合门。
+- **关闭条件**：lane 可派生带后端调用的 handler，真实 Tauri 窗口里由 UI 操作触发 invoke 并渲染结果（永久窗口用例）。
+
+## D-1073-02 — 983 的 ACE A2R 腿未接入 Tauri 后端面（OPEN，2026-11-30 PLAN-1073 登记，候选）
+
+- **现象**：`AUTO_WEB_A2R_ENGINE=ace` 只作用于 HTTP 服务端生成；Tauri 后端 crate 一律走既有 a2r 转译道。
+- **影响**：Tauri 后端函数体不由 ACE A2R 产出；983 子集门（无 `db.at`、仅 int/str/bool）内的工程也未受益。
+- **owner**：Tauri 面（后续计划）/ 1074 公共 A2R 工程宿主链。
+- **关闭条件**：子集门内的 Tauri 后端经 `ace_a2r_lane::emit_api_module` 产出并过真实窗口档，门外仍具名拒绝。
+
+## D-1073-03 — auto-ui master 默认 feature 构建红（OPEN，2026-11-30 PLAN-1073 登记，基线既有）
+
+- **现象**：`cargo test -p auto-ui-tools`（不带 `--features ace-vue`）在 `auto-ui 9546befe` 基面编译失败：`auto-ui-runtime` `src/ui/ase_gallery.rs` 非测试函数 `todo_closure_files` 与 `src/ui/iced/renderer/devtools.rs` 两处引用 `ace-bridge` 门控模块（5×E0433）。
+- **影响**：auto-ui-tools 的默认构建与其全部测试不可用；PLAN-1073 的测试均以 `--features ace-vue` 运行。
+- **owner**：auto-ui-runtime（引入处 PLAN-1097/1161）。
+- **关闭条件**：`cargo test -p auto-ui-tools` 默认 feature 可编译。
+
+## D-1073-04 — a2r 两处缺口由 Tauri 后端生成的后处理兜底（OPEN，2026-11-30 PLAN-1073 登记）
+
+- **现象**：a2r 把 `[]T` 参数转译为 `&[T]` 却以 `for x in &p` 迭代（`&&[T]` 非迭代器，E0277）；类型提升为公共 `crate::types` 后缺 `PartialEq`（`found != None` 不编译）。Tauri 后端生成以机械后处理兜底（参数改拥有 + 调用处 `.to_vec()`；类型派生加 `PartialEq`）。
+- **影响**：同样的源在其它 a2r 消费方（如 HTTP 服务端）仍可能编译失败；后处理是文本规则，非类型推断。
+- **owner**：a2r（`auto-lang-core/src/trans/rust.rs`）。
+- **关闭条件**：a2r 对被迭代的切片参数直接产出可编译形态，后处理成为空操作并有永久用例。
+
+## D-1073-05 — Tauri 两条未实跑的支路（OPEN，2026-11-30 PLAN-1073 登记）
+
+- **`tauri dev` 的开发服务器支路**：`beforeDevCommand`（Vite @3000）+ `devUrl` 的全新 init 形态未实跑；实跑的是内嵌 dist 形态与 `run_tauri_project` 的其余步骤。
+- **生成的 `commands.rs` 带 `use tauri::Manager;` 未使用警告**：位于既有 `generate_registration` 输出，受 auto-man fixture 字节锁约束未改。
+- **owner**：Tauri 面。
+- **关闭条件**：全新 init 工程经 `run_ui("tauri")` 以开发服务器形态起窗并有收据；`Manager` 未使用警告消除且 fixture 锁同步更新。
