@@ -12464,6 +12464,14 @@ fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<V
             Some(Value::List(crate::contract::ListHandle::detached(out)))
         }
         (Value::Object(_), crate::dynamic::DynType::Object) => Some(value.clone()),
+        // A row's bare object meets an opaque dynamic element (a nested
+        // `children` list handed to a `List` parameter): box it as an
+        // object, the form every dynamic-list element otherwise takes.
+        (value @ Value::Object(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Object)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
         (Value::Str(_), crate::dynamic::DynType::Str) => Some(value.clone()),
         (Value::I32(_), crate::dynamic::DynType::I32) => Some(value.clone()),
         (Value::I64(_), crate::dynamic::DynType::I64) => Some(value.clone()),

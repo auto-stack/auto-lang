@@ -204,3 +204,79 @@ fn p1153_a_helper_reads_rows_of_a_literal_list_by_field() {
     assert_eq!(format!("{view:?}"), r#"[Text("n=1 first=g/tables")]"#);
 }
 
+
+const NESTED_APP: &str = r#"
+use tree_util: width
+
+widget App {
+    msg { Init }
+    model {
+        var nodes List = [
+            { id: "db", children: [ { id: "a", children: [] }, { id: "b", children: [] } ] }
+        ]
+        var shown str = ""
+    }
+    on {
+        .Init -> {
+            var w int = width(.nodes)
+            .shown = f"w=${w}"
+        }
+    }
+    view { text .shown {} }
+}
+"#;
+
+const NESTED_UTIL: &str = r#"
+pub fn width(nodes List) int {
+    var n int = 0
+    for nd in nodes {
+        n = n + count(nd.children)
+    }
+    return n
+}
+
+pub fn count(a List) int {
+    var n int = 0
+    for r in a {
+        n = n + 1
+    }
+    return n
+}
+"#;
+
+/// 行里嵌套的列表（026 的 `filter_tree(nd.children, kw)` 形）：行里的 `children`
+/// 装的是对象元素的列表，交给 `List` 参数时元素要能装箱成动态值。
+#[test]
+fn p1153_a_nested_row_list_hands_off_to_a_list_parameter() {
+    let compiled = compile_age_package_widget_runtime(
+        &[
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "main".into(),
+                source: NESTED_APP.into(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".into(),
+                version: "1.0.0".into(),
+                id: "tree_util".into(),
+                source: NESTED_UTIL.into(),
+                provider: None,
+            },
+        ],
+        "app::main",
+        LegacyWidgetAlias::Accept,
+        &[PACKAGES_CAPABILITY.into()],
+    )
+    .unwrap_or_else(|ds| panic!("the package compiles: {ds:?}"));
+    let program = WidgetProgram::prepare(&compiled, "app::main")
+        .unwrap_or_else(|e| panic!("the widget runtime MIR verifies: {e}"));
+    let limits = ExecLimits::default();
+    let session = program.open(1, &limits).unwrap();
+    session.dispatch("Init", &[], &limits).unwrap();
+    let view = session
+        .package_view(&compiled.description, &compiled.widget_refs, &limits)
+        .unwrap();
+    assert_eq!(format!("{view:?}"), r#"[Text("w=2")]"#);
+}
