@@ -6121,9 +6121,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **处置**：PLAN-1165（Design 65 B-1～B-5）交付 `ac.state/1` 状态根车道——`str` cell（owned 对）与
   record `User` 形 cell 均可持久化/读写/释放，宿主根模式读回；auto-lang `7b2928130`、auto-ui `e35e5eaf`，
   规范 `docs/specs/auto-ac/native-instance-state.md`。
-- **重基线（2026-11-30）**：161 个声明 `widget`/`node` 的组件页经 `acmod::build_root` 构建，**81 成功**；
-  `unsupported-carrier` 首错**归零**。剩余首错：`use` 50（D-1097-03）、`source.age.slot` 17、
-  `source.age.structure` 7、`mn.backend.lowering` 2、其余 4。
+- **重基线（2026-11-30）**：两源根 208 个 `.at` 经 `acmod::build_root` 构建 **81 成功**；其中 40 个
+  页面入口文件（`app.at`/`index.at`）**13 成功**、27 失败（`use` 15／slot 5／structure 3／lowering 2／
+  其它 2）；`unsupported-carrier` 首错**归零**。
 - **剩余归属**：`use` 归 D-1097-03；slot/structure/lowering 由 PLAN-1097 T-03 逐页回填。
 - **关闭条件**：剩余首错各自转绿或按页具名延后。
 

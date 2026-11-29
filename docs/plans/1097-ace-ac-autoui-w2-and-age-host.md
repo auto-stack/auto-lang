@@ -285,13 +285,16 @@ auto-lang 合并提交 `7b2928130`、auto-ui 合并提交 `e35e5eaf`；规范
 widgets-gallery `pages/**/*.at`）逐文件经 `acmod::build_root` 构建（census runner 源码存
 `plan-artifacts/plan-1097/acmod_census.rs`，输出 `census-1165.json`）：
 
-- 扫描 208 个 `.at`；其中**声明 `widget`/`node` 的组件页 161 个**：**81 构建成功**，80 失败。
-- 失败分布：`use` 包导入 **50**（D-1097-03，本计划外）／`source.age.slot` 17（多 node/非单组件文件）／
-  `source.age.structure` 7／`mn.backend.lowering` 2／其余 4（style-call 1、component-duplicate 1、
-  component-undefined 1、syntax 1）。
+- 扫描 208 个 `.at`（`src/front/**` 与 gallery `pages/**` 全量）：**81 构建成功**，127 失败
+  （含 `types.at`/`components/*.at` 等非页面单元，以及 40 个页面入口文件）。失败分布：
+  `use` **50**、`source.age.slot` 48、`source.age.structure` 11、`source.age.component-shape` 11、
+  `mn.backend.lowering` 2、其余 5。
+- **页面入口文件**（`app.at`/`index.at`，共 **40** 个）：**13 构建成功**，27 失败——
+  `use` 15（D-1097-03）／`source.age.slot` 5／`source.age.structure` 3／`mn.backend.lowering` 2／
+  `source.age.style-call` 1／component-undefined 1。
 - **`acmod.state.unsupported-carrier`（`str` 状态载体）归零**：r14 的"107 输入中 73 个首卡在 str"不再是
   首错；`str` 页（001/002 等）现直接构建并可在宿主读回。
-- `use` 之后的下一层（多 node 的 slot 拒 17、结构 7、lowering 2）是 T-03/T-04 逐页回填的剩余清单。
+- 剩余清单按上列首错逐页回填（T-03/T-04）；`use` 归 D-1097-03。
 
 **D-1097-01 状态更新**：`str`/record 状态载体已交付；该债务的"载体"部分关闭，剩余为各页下一层首错
 （`use` 见 D-1097-03；slot/structure/lowering 见 T-03 逐页回填）。已在 KNOWN-DEBT 更新。
