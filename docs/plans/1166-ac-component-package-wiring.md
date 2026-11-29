@@ -1,0 +1,187 @@
+---
+plan_id: PLAN-1166
+status: drafting               # drafting → executing → execution_done → reviewed → archived
+feature_name: ac-component-package-wiring
+author: [Codex]
+created_at: 2026-11-30
+updated_at: 2026-11-30
+plan_revision: 1
+
+supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
+new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
+touched_goals: [GOAL-002]
+
+affects: [auto-ac, autoui]
+current_step: 0
+total_steps: 7
+depends_on: [PLAN-1097, PLAN-1165]
+---
+
+# [PLAN-1166] AC 组件源的包导入接线（`use` → 机器模块）
+
+## 0. 变更摘要
+
+2026-11-30 立项，承接 **D-1097-03**：组件道（`acmod::build_root` / `compile_component_event_program_root`）
+不受理 `use`，W1 页面里 **24 个页面入口**在此首错（15 页直接
+`source.unsupported: use is not part of this source profile`，5 页表现为
+`source.age.slot: expected node at the declared node slot`——它们同样声明 `use`，2 页 `source.age.structure`、
+1 页 component-undefined 也都有 `use`）。PLAN-1165 交付状态根车道后，页级 census 为 **14/40 构建成功**；
+**除 1 个 native HTTP 边界页（032）与 2 个非页面 fixture 外，剩余失败全部是包导入**。
+
+本计划把组件源与其 `use` 依赖一起编译成一个 `ac.state/1` 根车道模块，并在 AutoUI 的 AC 引擎上装载；
+不新造语言语义：包解析、可见性、成员绑定沿用 AV 包车道已有的解析/检查面，差别只在产品形状
+（机器模块 + 状态根）。
+
+不做：native HTTP（`http.client/1`，另属 http 车道）；`pages`/路由选择的新语义（沿用现有单 `node`
+候选与 `node_index`）；List/可选字段（PLAN-1165 边界不变）；Linux 腿。
+
+## 1. 目标
+
+带 `use` 的 W1 组件源能构建出根车道模块并在宿主内运行：
+
+- 24 个 `use` 首错页面在 `acmod::build_root*` 下：要么构建成功，要么给出**解析之后的下一层**具名首错
+  （不再停在 `use`）。
+- 至少 002/003 类"标量/`str`/f64 + 包常量或纯函数"页面：模块构建、宿主装载 0 错误、状态读回与
+  无 `use` 同形页面一致。
+- 负控不变：缺失包成员、私有访问、非法 `use` 形态仍是具名拒绝（不能因接线变成静默通过或崩溃）。
+- 无 `use` 的页面行为与 PLAN-1165 交付时逐字节一致（同源、同 receipt 形态）。
+
+成功的样子：`cargo t ace-native` 与 auto-ui AC 套件保持基线绿；页级 census 报告从 14/40 提升，
+新增成功页都在宿主侧有读回证据；本计划把 24 页逐页复验结果回填到 1097 T-03。
+
+## 2. 架构方案
+
+两条现有轨道在**解析层**分叉，本计划在解析层后面合流：
+
+```
+入口源 + use 依赖（src/front/**）
+        │  AV 包车道的解析/检查（PackageModuleInput → 已检查程序）
+        ├──────────────► AV 解释执行（不变）
+        └── 新：组件事件程序派生（cells/handlers/text leaves）→ MIR（owned）
+                              └► 状态化车道（ac.state/1，PLAN-1165）→ acmod.dll + 回执
+宿主：NodeDesktopBridge 的 front_package_units_with 产出的 units 直接喂给 AC 引擎
+```
+
+关键既有件（只用不重写）：
+
+| 件 | 位置 | 用途 |
+|---|---|---|
+| 包解析/检查 | `ace_core::source::age_package::compile_age_package_with_scenario`、`parse_package_source_age`、`PackageModuleInput` | `use` 图、可见性、成员绑定 |
+| 宿主 units 生成 | auto-ui `ace_route::front_package_units_with` / `front_route_modules` | 与 AV 同源的模块集合与路径改写 |
+| 组件事件派生 | `age_component.rs` 的 `ComponentEventProgram`（cells/handlers/text leaves/init/seed） | 事件面与 cell 表 |
+| 状态化发射 | `ace_native::acmod::build_root` ＋ `emit_program_unit_stateful` ＋ `acmod_state` | 机器模块、状态根、回执 |
+| 宿主根模式 | `AcGuestEngine`（PLAN-1165） | 每实例根、`acmod.field` 读回、失败停用 |
+
+## 3. 技术栈
+
+Rust（`ace-core`、`ace-av`、`ace-native`、`auto-ui-runtime`）；测试走固定组 `cargo t ace-native`、
+`cargo t ace-runtime`，auto-ui 侧 `cargo test -p auto-ui-runtime --features ace-bridge --test
+ace_node_desktop_ac`；census 用一次性 runner（计划材料）。
+
+## 4. 需求分析与背景调查
+
+- **D-1097-03 实测（2026-11-30，PLAN-1097 r17）**：两源根 208 个 `.at`，页面入口 40 个：
+  **14 成功 / 26 失败**。失败逐文件核对：24 页声明 `use`（15 直接拒、5 报 `expected node`、2 报
+  structure、1 报缺成员），1 页 native HTTP（032），2 个非页面 fixture。
+- **AV 侧不受此阻**：`NodeDesktopBridge::load_app/load_package` 已用 `front_package_units_with` 装载同源
+  页面（真窗 AV 腿），所以包解析与 units 生成两条腿**已有**，缺的是"units → 组件事件程序 → 状态化 MIR"
+  这一段。
+- **1165 已交付**：根车道、`str`/record cell、status 化失败、导入审计、宿主根模式；剩余阻塞只在解析入口。
+- 相关债务：D-1097-03（本条）、D-1165-01（宿主 record 读回）、D-1165-02（嵌套字段写/GlobalTake）。
+- 规格：`docs/specs/auto-ac/component-loadable-module.md`（本条 supersede 其"不做 `use`"边界）、
+  `docs/specs/auto-ac/native-instance-state.md`。
+
+## 5. 详细设计
+
+### 5.1 先做一个小 spike（S0，决定后续形状）
+
+**问题**：`ComponentEventProgram` 的派生逻辑建立在"单源 AST + `parse_program_items`"上；包车道输出的是
+已检查的多模块程序。两条候选路线：
+
+- **B1（首选）**：新增 `compile_component_event_program_package(units, entry, alias, caps, node_index,
+  emit_texts)`——先用包车道把 units 解析/检查（复用 `compile_age_package_with_scenario` 的内部步骤），
+  再在其**合并后的程序项**上跑现有事件派生（cells/handlers/text leaves）。派生只读 AST 面，不改语义。
+- **B2（回退）**：包车道先做源级合并（把被 `use` 的 `pub` 项按成员名内联进入口源），再走现有单源前门。
+  仅在 B1 无法拿到派生所需的 AST 面时采用；必须证明内联不改变可见性与名字解析。
+
+S0 判据：用 003（2 条 `use`：themes 常量）与 001（无 use）两页各跑一次派生，B1 能在不改
+`ComponentEventProgram` 字段的前提下产出一致的 cells/handlers/text；否则记明原因并转 B2。
+
+### 5.2 AC 构建入口
+
+`acmod::build_root_package(units: &[PackageModuleInput], entry: &str, out_dir, libs, ...)`：
+
+1. 包解析/检查（AV 同源）→ 事件派生（B1/B2）→ owned/stateful lowering → `split_units` 逐单元发射 →
+   状态支持/入口包装/文本 thunk（PLAN-1165 原样）→ 自校验（receipt、导入审计）→ 发布。
+2. 回执新增 `entry`（模块入口源的 sha256 已在 `source_sha256`）与 `units[]`（每个单元的 owner axis 与
+   def 集摘要），供宿主绑定；`ac.mod/1` 版本不变（状态块已在 1165）。
+3. 现有 `build_root(src, …)` 保留为"单源无 `use`"的便捷入口，内部等价于 units=[entry]。
+
+### 5.3 宿主接线
+
+- `AcGuestEngine::load_package(units, entry, instances, module_dir, binding)`：与 `load` 同一引擎，
+  只是构建换成 `build_root_package`；`SourceBinding::Require` 的源指纹改为 **入口源 sha256 ＋ units 成员
+  指纹的有序拼接哈希**（同一入口、不同依赖构建出的模块不能互相冒充）。
+- `NodeDesktopBridge::load_app/load_package` 在 `AUTO_UI_ENGINE=ac` 时把已经算好的 `units` 传给 AC 引擎
+  （不再只传入口源），并在 `adopt_ac_guest` 里对 `use` 页面跳过"单源无 use"的拒绝路径。
+- 失败语义沿用 1165：装载期具名拒（receipt/导入/帧不符）、调用期负 status→`errors[]`、init 失败停用。
+
+### 5.4 可见性与失败面（不得放宽）
+
+- 私有成员、缺失成员、循环 `use`：沿用包车道的具名诊断，**不**在 AC 侧新增宽松分支。
+- 组件事件派生仍拒 `.store.*`（S1 未接线）；`pages{}` 多页语义不变。
+- `use` 只影响解析入口：receipt 的 cells/entries 形状、导入审计（`ExitProcess`）、状态根 ABI 不因
+  `use` 而变。
+
+### 5.5 缓存与身份
+
+- 单元身份：入口源 sha256 ＋（包名、成员名、源 sha256）有序列表进 receipt；模块指纹沿用 sha256。
+- 宿主 copies/staging/sweep 逻辑不变；`state_mode: root` 不变。
+
+## 6. 测试设计
+
+| 验证 | 真实输入与判据 |
+|---|---|
+| V-1166-PARSE | 24 个 `use` 页逐页经 `build_root_package`：记录构建成功或**解析之后**的具名首错；禁止再出现 `use is not part of this source profile` |
+| V-1166-OK | 至少 003（themes 常量）与 002 同形页：模块构建＋宿主装载 0 错误＋`acmod.field` 读回与无 `use` 同形页一致（值级） |
+| V-1166-NEG | 负控：缺失成员、私有成员、非法 `use` 形态、循环依赖仍是具名拒；`ExitProcess` 仍被导入审计拒 |
+| V-1166-ISO | 两实例经同一个包模块：状态 2:1 互不串；失败调用回滚不影响另一实例（复用 1165 用例形状） |
+| V-1166-REG | 无 `use` 页面：receipt 与 1165 交付时同形（cells/entries/state 字段与数值）；固定组 `cargo t ace-native`、`cargo t ace-runtime` 保持基线；auto-ui AC 套件（15 例）全绿 |
+
+固定组：`cargo t ace-native`（新增 `tests/acmod_package_lane.rs`，≥4 例门禁）、`cargo t ace-runtime`；
+auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s；每条用例须有区分错误实现的断言
+（例如"只把入口源传给 AC"会让 003 的宿主装载失败）。
+
+## 7. 验收标准
+
+| AC | 阶段 | 通过条件 |
+|---|---|---|
+| AC-01 | work | 包解析入口落地：`compile_component_event_program_package`＋`acmod::build_root_package`，24 页不再首错 `use`（V-1166-PARSE） |
+| AC-02 | work | 组件事件派生与状态化 lowering 在 units 上正确：003 与 002 同形页构建＋宿主读回一致（V-1166-OK） |
+| AC-03 | work | 可见性/负控不放宽：缺失/私有/循环/审计仍具名拒（V-1166-NEG） |
+| AC-04 | work | 多实例与失败语义保持：2:1 隔离、失败回滚、init 停用（V-1166-ISO） |
+| AC-05 | work | 无 `use` 页面零回归：receipt 同形＋固定组基线（V-1166-REG） |
+| AC-REVIEW | review | 独立复核：解析合流不改语义、缓存身份不可冒充、失败面未放宽、负控真实 |
+| AC-LAND | merge | 两仓落主、规范沉淀、向 1097 交逐页复验收据 |
+
+## 8. 执行步骤
+
+- [ ] T-01 S0 spike：B1/B2 选择与证据（003/001 各一次派生对照）
+- [ ] T-02 核心派生入口：`compile_component_event_program_package`（+ `ComponentEventProgram` 不扩字段）
+- [ ] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验
+- [ ] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
+- [ ] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例
+- [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
+- [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
+
+## 9. 复审记录
+
+2026-11-30 stage: new | plan_id: PLAN-1166 | plan_revision: r1 | outcome: 立项（承接 D-1097-03；S0 未做） | next: work（T-01 S0 spike）
+
+## 10. 待澄清事项
+
+- Q-1166-01：B1 是否能拿到派生所需的 AST/程序项面；不行则 B2 的源级合并边界（只内联 `pub` 项、
+  名字冲突规则）在 S0 记录后再定。
+- Q-1166-02：receipt `units[]` 的指纹算法（有序成员哈希）需在 T-03 冻结并写进规范。
+- Q-1166-03：`use` 页面在真窗（Iced）中的文本叶投影与 AV 腿是否逐字节一致——V-1166-OK 只验状态值，
+  文本一致性随 T-05 的真窗复验登记。
