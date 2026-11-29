@@ -22,7 +22,7 @@
 2. `AcGuestEngine::load_from(module_dir, path, instances)`：
    - `<stem>.acmod.dll` + `<stem>.acmod.json`，经 `ace_native::acmod_load::parse_receipt` 与
      `LoadedModule::load`（指纹、导出集、导入白名单）校验；
-   - 帧检查在映射之前：`init` 与每个 handler 必须是 `() -> i32`；状态 cell 只收
+   - 帧检查在映射之前：`init` 与每个 handler 必须是"一个 `i32` 结果、至多三个 `i32` 参数"（标量载荷）；状态 cell 只收
      `int`/`i32`/`bool`（宽 4）与 `f64`（宽 8）；文本叶必须带 thunk；
    - 每实例一份模块副本 `<stem>.i<n>.<pid>-<seq>.acmod.dll`（同路径只映射一份模块，
      所以副本路径每次装载唯一）：先以 `.staging` 名写入并装载，映射后才改成终名。暂存副本按
@@ -39,10 +39,11 @@
 
 | 动作 | 机器侧 |
 |---|---|
-| 派发 | 按 `msg` 在回执里找 handler → 调用其导出 `() -> i32` → `machine_dispatches += 1` |
+| 派发 | 按 `msg` 在回执里找 handler → 按回执 `params` 校形（无形参带载荷、形参不符、`Str` 载荷都在机器码之前具名拒）→ 调导出（`() -> i32` 或 ≤3 个 `i32` 字）→ `machine_dispatches += 1` |
+| 载荷驱动面 | 标量载荷目前只有**引擎级**驱动（`AcGuestEngine::dispatch` 带实参的用例）；窗口的输入事件一律铸 `Str` 载荷（本臂按设计拒），点击不带载荷，所以仓内还没有从窗口把 `msg Add(int)` 派发出去的产者 |
 | 状态 | `read_all`：按回执 `cells[]` 读各实例副本里的 cell |
 | 文本 | `read_texts`：按回执顺序调各文本叶的 thunk `(out: i64, cap: i32) -> i32`（先以容量 0 取长度，再取字节）；thunk 拷完即释放 guest 的 `Str`；guest 取不到文本时 thunk 返回 `i32::MIN + code`，宿主具名报错 |
-| 拒绝 | 载荷非空、消息无 handler、身份越界 → `acmod.call.rejected` 具名拒，**不进机器码** |
+| 拒绝 | 无形参 handler 收载荷、载荷数与形参不符、`Str` 载荷、消息无 handler、身份越界 → `acmod.call.rejected` 具名拒，**不进机器码** |
 
 handler 的 `i32` 返回值目前被宿主忽略（见 §7）。装载器不按 ordinal／arity／类型核对，帧检查
 由本引擎在装载期完成。
@@ -74,7 +75,7 @@ handler 的 `i32` 返回值目前被宿主忽略（见 §7）。装载器不按 
 ## 6. 回归绑定
 
 auto-ui `crates/auto-ui-runtime/tests/ace_node_desktop_ac.rs`（`--features ace-bridge`；需准备的
-ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；9 例合计 1.6s）：
+ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；12 例合计 1.5s）：
 
 | 用例 | 判据 |
 |---|---|
@@ -84,6 +85,9 @@ ui980 provider 与 `ACE_TEXT_RUNTIME_LIB`，用例内不触发二者的编译；
 | `ac_node_desktop_refuses_a_module_its_receipt_does_not_describe` | 指纹不符与缺失的产物对都是具名拒装 |
 | `ac_node_desktop_two_engines_never_share_state` | 同源两个引擎各有映射副本 |
 | `ac_node_desktop_state_comes_from_the_machine_module_not_the_av_engine` | 模块由初值 7 的源构建、桥装载初值 0 的源：读回必须是 7（AV 会给 0）——区分"机器值"与"AV 值"的判别性 oracle（经测试专用入口解除源绑定） |
+| `ac_node_desktop_runs_a_stateless_component_text_leaf` | 无 `model` 的 Hello／`你好 Auto`：机器码求值文本叶、宿主提交、无状态 cell、`machine_dispatches=0` |
+| `ac_node_desktop_scalar_payloads_cross_and_str_payloads_are_refused` | `Add(int)` 载荷跨入、计数前进；无形参收载荷／个数不符／`Str` 载荷均机器码之前具名拒 |
+| `ac_node_desktop_permission_revocation_refuses_before_dispatch` | 撤权后事件不交付、`applies` 与机器派发数不动、状态不变；重新准入后恢复 |
 | `ac_node_desktop_binds_the_module_to_the_source` | 同一产物对配改过的源：具名拒装 |
 | `ac_node_desktop_sweep_leaves_fresh_staging_copies_alone` | 清扫删其它进程的成品副本与陈旧暂存副本，不动新鲜暂存副本 |
 | `ac_node_desktop_staging_copies_are_dated_when_written` | 产物对被回拨一年后装载：活引擎的实例副本仍是一分钟内的新文件 |
@@ -98,7 +102,10 @@ AV 控制面（`p980_node_desktop_*` 五例）在加入第三臂后保持绿。
 
 ## 7. 未交与后续
 
-- handler 带载荷（`params` 非空）、`str`/record 状态 cell：拒装（待 D-1097-01 的状态车道）。
+- handler 的 `Str` 载荷（借用 ptr+len 的所有权规则）拒调；标量载荷已接通。`str`/record 状态 cell：
+  拒装（待 D-1097-01 的状态车道）。
+- 无 `model` 的静态组件（Hello／中文函数）已可运行：文本叶由机器码求值、宿主提交；模块构建走
+  `compile_component_event_program_allow_stateless`，AV 的 strict 入口未改。
 - handler 的 `i32` 返回值语义未在宿主侧处理。
 - 借用/owned 输入、权限撤销两项 OWNER 负控未针对 AC 臂单测（会话与权限面与 AV 臂共用同一段
   宿主代码）。

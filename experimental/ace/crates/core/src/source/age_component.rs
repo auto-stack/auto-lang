@@ -7764,7 +7764,27 @@ pub fn compile_component_event_program(
     emit_texts: bool,
 ) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
     with_math_rename(|| compile_component_event_program_inner(
-        src, module_path, alias, capabilities, node_index, emit_texts,
+        src, module_path, alias, capabilities, node_index, emit_texts, false,
+    ))
+}
+
+/// PLAN-1097 T-02: the same front door with ONE relaxation — a component with
+/// no `model` field is admitted. A stateless component has nothing for the AV
+/// state face to observe (that is why the strict entry refuses it and the AV
+/// host renders it as a static face), but its view still has text leaves, and
+/// AC machine code can evaluate them: init returns 0, seed takes no
+/// parameters, and every text leaf is still one function. Used by the
+/// loadable-module build (`acmod`) and by nothing else.
+pub fn compile_component_event_program_allow_stateless(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    with_math_rename(|| compile_component_event_program_inner(
+        src, module_path, alias, capabilities, node_index, emit_texts, true,
     ))
 }
 
@@ -7775,6 +7795,7 @@ fn compile_component_event_program_inner(
     capabilities: &[String],
     node_index: Option<usize>,
     emit_texts: bool,
+    allow_stateless: bool,
 ) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
     let src = &desugar_widget_src(src)?;
     let mut candidates = project_component_candidates(src)?;
@@ -7850,7 +7871,7 @@ fn compile_component_event_program_inner(
             )]);
         }
     }
-    if node.fields.is_empty() {
+    if node.fields.is_empty() && !allow_stateless {
         return Err(vec![text_diag(
             "source.age.component-shape",
             "the component slice requires at least one `model` field to observe",

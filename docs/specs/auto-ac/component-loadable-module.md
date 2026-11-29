@@ -28,7 +28,7 @@ AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（�
 ## 3. 构建管线
 
 1. `acmod::build` 先执行源大小上限（`config::MAX_INPUT_BYTES`，与 exe 车道同一常量）。
-2. `compile_component_event_program`（唯一 verify）产 `checked`、各 `def_id`、`cell_names`。
+2. `compile_component_event_program_allow_stateless`（同一前门与唯一 verify 的 AC 专用准入：**无 `model` 字段的静态组件也受理**；strict 入口 `compile_component_event_program` 行为不变，AV 侧仍以 `component-shape` 拒它并走静态面）产 `checked`、各 `def_id`、`cell_names`。
    legacy `widget` 头按调用方给的别名读：产品入口默认 `Accept`（与生产宿主 `ace_native`、
    `ace_package_lane`、A2R bridge 一致），`--node-alias reject` 只认规范 `node`。
 3. 以 `init` 为根一次 lowering；`init` 引用每个 cell，整个事件程序闭包落在同一 module。
@@ -140,7 +140,7 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 | model 字段无标量载体（`str` 等） | `acmod.state.unsupported-carrier`（指名字段与类型） |
 | 入口不在 lowering 闭包内 / 无签名 | `component-entry` |
 | cell 不在 lowered globals | `component-cell` |
-| 组件前门诊断（含非组件源、`--node-alias reject` 下的 `widget` 头） | `component-frontdoor`（带原诊断） |
+| 组件前门诊断（含非组件源、`--node-alias reject` 下的 `widget` 头、strict 入口才拒的 `component-shape`） | `component-frontdoor`（带原诊断） |
 | initializer 非零参 `I32`、出现 `GlobalTake` | `global-initializer` / `global-take`（沿 `admit_program_startup`） |
 | 空导出集 | `module-exports` |
 | 发布前自校验不通过 | 不发布，原样返回 §5 的拒绝 |
@@ -185,7 +185,9 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
   `LIT id=n`／`FREE id=n`）；分配失败路径（`i32::MIN + code`）只有代码，无用例。
 - **ABI 说明**：`ac.mod/1` 未升版，但文本叶的 `thunk` 现为必填——由已落主的编译器切片首版
   （无 thunk）产出的回执会被装载器以 `acmod.module.mismatch` 拒；模块需用当前编译器重建。
-- 带 `msg` 载荷的 handler、多 cell、`f32`/`f64` 字段只有构建期覆盖，无机器读回用例。
+- 带 `msg` 载荷的 handler：**标量（≤3 个 `i32` 字）已在宿主侧接通并按回执 `params` 校形**；
+  `Str` 载荷（借用 ptr+len 的所有权规则）仍被宿主具名拒，无机器读回用例。
+- 多 cell、`f32`/`f64` 字段只有构建期覆盖，无机器读回用例。
 - 组件源里的 `use`（包导入）不在组件道能力集内；AV 走的是包车道的源准备。AC 侧的包接线
   未做。
 - 宿主侧派发面、实例生命周期、ui980 效果面：PLAN-1161。
