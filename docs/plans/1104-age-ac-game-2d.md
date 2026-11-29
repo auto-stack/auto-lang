@@ -193,7 +193,7 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 |---|---|---|
 | `cargo t ace-native` | 360 run：**337 passed / 23 failed / 19 skipped**；`acmod_plan1104_game2d` 12/12 ok、`acmod_loadable_module` ok、`acmod_publish` ok | 准备 `python scripts/fixed-tests.py ace-native --prepare-only` exit 0 / **577.6s**（新 worktree 冷建，启动时 5 个外部构建进程）；执行 `--run-prepared` exit 1 / **53.5s**（driver 37.5s） |
 
-**23 红归属（具名，不充 PASS；与本批 diff 无关——本批只新增一个测试目标、一组夹具和一条 `[[test]]`）**：`sched_m2_1067` ×22 = **D-1129-06**（默认工具档 ``mn.infra: rust-lld: undefined symbol: mn_pio_state_address``，由 `ac_sched_runtime.lib` 引用；调试工具档下转绿，owner=调度器运行时工具档准备）；`conformance$console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` ×1 = 基面即红（`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA`，KNOWN-DEBT 已记）。未换调试工具档重放（不在本批触面）。19 skipped = 原条件排除（非本批）。
+**23 红归属（具名，不充 PASS；与本批 diff 无关——本批只新增一个测试目标、一组夹具和一条 `[[test]]`）**：`sched_m2_1067` ×22 = **D-1129-06**（默认工具档 ``mn.infra: rust-lld: undefined symbol: mn_pio_state_address``，由 `ac_sched_runtime.lib` 引用；调试工具档下转绿，owner=调度器运行时工具档准备）；`conformance$console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` ×1 = 基面即红（`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA`，KNOWN-DEBT 已记）。**调试工具档重放**（同一冻结提交 `836f48a21`，`--prepare-only --debug-tools` exit 0 / 59.9s，prepared `73ebd99c322b818d-debug`；`--run-prepared` exit 1 / 51.2s）：360 run，**358 passed / 2 failed / 19 skipped**，本批 12/12 ok。22 条 `sched_m2_1067` 中 21 条转绿（与 D-1129-06 所记一致）；余 2 红同一家庭——`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA`（`conformance$console_out_native_1041::out01_…` 与 `sched_m2_1067$scheduler_candidate_runs_out_of_repo_kernel32_only`），属基线既有债、非本批触面，不充 PASS。19 skipped = 原条件排除（非本批）。
 
 **组选择理由**：改动触面 = `crates/native` 的测试目标与 manifest → 完整职责组 `ace-native`。`ace-abi`、`ace-av`、`ace-lowering`、根 crate **不选**：库源、共享 AST/语义/IR、前门、lowering 零改动；1100 的 AV oracle（`av/tests/cases/plan1100_platformer2d_av.rs`）与夹具只被本批 `include_str!` 读取、未被改写。
 
@@ -229,7 +229,7 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 
 **AC 证据映射（review 终）**：AC-01 **pass**（映射齐全、归因订正后与探针一致）；AC-02 **有界 pass**（DEC-1104-01 口径：适用集 12 例 + 六变异 + 原形/float/emit 边界负控 + 冷包回收；P-01..P-11 具名 pending）；AC-03 **pass**（独立上下文两轮：R1 `needs_fix` → 修复 `836f48a21` → 定向复核 `pass`；区分性反例：夹具 `coins == 2`⇒5 红、float cell⇒4 红、五组夹具变异全红）；AC-04 归 merge。**规范增量定稿**：SD-01 modify `docs/specs/ace-migration/m2-age.md`，新增 §15「Platformer 2D 的 AC 有界接管（PLAN-1104）」（须含订正后的 float 边界）；`supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]`；`new_spec_components: [docs/specs/ace-migration/m2-age.md#15]`；`touched_goals: [GOAL-002]`。
 
-**pending_closeout_gates（merge 持有）**：**DEC-1104-01 的用户确认（阻 T-05）**；m2-age.md §15 落盘；KNOWN-DEBT 登记 P-01..P-11 与三条债务候选（`acmod` 对 `body_foreign` handler 静默省略、构建期不告警；组件面 `Life.Tick`/指令形载荷/前置 `fn` 只给槽位结构诊断；未赋值的 float cell 出 rc=0 回执而载体为 i32）；归档；wt-guard + 清两树与组目录；plan-artifacts/plan-1104 全删（含 `review-probe/`）。**固定组**：`836f48a21` 上 `cargo t ace-native` 337/23/19（work 记录，review 未重跑；23 红为已登记既有债，不充 PASS）。**next**: merge（T-05），待用户裁定。
+**pending_closeout_gates（merge 持有）**：**DEC-1104-01 的用户确认（阻 T-05）**；m2-age.md §15 落盘；KNOWN-DEBT 登记 P-01..P-11 与三条债务候选（`acmod` 对 `body_foreign` handler 静默省略、构建期不告警；组件面 `Life.Tick`/指令形载荷/前置 `fn` 只给槽位结构诊断；未赋值的 float cell 出 rc=0 回执而载体为 i32）；归档；wt-guard + 清两树与组目录；plan-artifacts/plan-1104 全删（含 `review-probe/`）。**固定组**：`836f48a21` 上 `cargo t ace-native` 默认档 337/23/19、调试工具档 358/2/19（work 记录，review 未重跑；红项均为已登记既有债，不充 PASS）。**next**: merge（T-05），待用户裁定。
 
 ## 10. 待澄清事项
 
