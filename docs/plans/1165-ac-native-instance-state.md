@@ -5,8 +5,8 @@ feature_name: AC 原生模块的实例状态（owned 状态根与首参入口）
 author: [Codex]
 created_at: 2026-11-29
 updated_at: 2026-11-29
-plan_revision: 9
-current_step: 6
+plan_revision: 10
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1097]
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -196,6 +196,8 @@ flowchart TD
 ## 9. 复审记录
 
 2026-11-29 stage: new | plan_id: PLAN-1165 | plan_revision: r1 | outcome: pass（Design 65 r4 已批准，任务与 AC 对齐 §8 分批） | next: work（T-01） | 本轮只立计划，未实现、未建树、未运行。
+
+2026-11-30 stage: review | plan_id: PLAN-1165 | plan_revision: r10 | outcome: review round 1 request-changes → 15/16 已处置（#7 受控接受） | next: review round 2
 
 2026-11-30 stage: work | plan_id: PLAN-1165 | plan_revision: r9 | outcome: T-06 pass（B2 对照＋ABI 冻结，规范 `docs/specs/auto-ac/native-instance-state.md`；Q-65-01～06 全关） | next: review（T-07）
 
@@ -433,3 +435,32 @@ V-1165-RELEASE 扩面记录 ledger 配对。
 - 事务深度：入口级串行、嵌套共享（Q-65-03）。
 - SD-1165-01（单线程串行派发前提）已写入规范 §7；SD-1165-02（`state_mode` 决定导入审计范围）§1；
   SD-1165-03（文本叶无独立 status 字、折进 `i32::MIN+code`）§4。
+
+### T-07 独立复审（第 1 轮，2026-11-30）
+
+外部复审（只读）：**request changes**——1 blocker + 7 major + 9 minor。逐条处置：
+
+| # | 级别 | 事实 | 处置 |
+|---|---|---|---|
+| 1 | blocker | `ace_node_desktop_ac` 的 fixture 用 `acmod::build`（模块模式），12 例**从未进入根模式**；§11 T-05 的"12 例覆盖根模式"不成立 | **已修**：fixture 改 `build_root` 并在 receipt 上断言 `state_mode:"root"`；新增 001 str 模型读回用例（每实例 `theme_name="Auto"`）与 INITFAIL 用例；套件 **14/14 绿**（`5ea21c40`→`07465e2a`→本轮提交） |
+| 2 | major | 探针只在 `examples/`，`cargo t ace-native` 不跑；新车道无门禁 | **已修**：新增 `tests/acmod_state_lane.rs`（5 例：两根 2:1＋`-30`＋release 幂等、str 覆盖/空值、失败 status＋last commit、record 往返＋失败回滚、失败 init），组内执行数 348→**353**，失败集合不变（23 基线） |
+| 3 | major | 宿主 `read_root_cell` 对 str 固定 256B、不按 `-len` 重试 | **已修**：两次调用（先探长度再按长度读） |
+| 4 | major | thunk 失败编码 `len + i32::MIN` 在 status 为负时回绕 | **已修**：`code = \|status\|`（`len <= -100` 判为 status）再 `MIN + code`；宿主解码口径不变 |
+| 5 | major | `build`（模块模式）被误改为无条件链文本运行时 | **已修**：恢复能力驱动；`build_root` 保持恒链并保留注释 |
+| 6 | major | 装载器 width 放宽对两种模式同时生效 | **已修**：仅 `state_mode=="root"` 用 4..=4096/4 倍数，模块模式仍 4\|8 |
+| 7 | major | `age_component.rs` 整文件 rustfmt 重排混进功能提交 | **接受并登记**：提交 `aeb60039f`…`8288c08d8` 已含重排；不改写历史，后续计划禁止整文件重排；本文件 master 原本 227 处 fmt 差异，功能面仅约 120 行 |
+| 8 | minor | 回滚 keep-set 只含 str cell，不含 record 叶 | **已修**：desc 表改列为 str cell＋record 的 str 叶偏移 |
+| 9 | minor | record `GlobalTake` 被准入拒（与实现矛盾）、陈旧文案 | **已修**：准入接受 record take；文案改为"scalars/str/records" |
+| 10 | minor | `-1000-reason` 与 `-1001` 在 reason==1 撞码 | **已修**：`STATUS_LANG_FAIL = -2000` |
+| 11 | minor | 导入符号审计不读 delay import 表 | **已修**：`delay_import_symbols` 并入 `PeSummary.imports` |
+| 12 | minor | `map_copy` 吞掉 sweep 文档、宿主一处 fmt 违规 | **已修**（原 `:849` 为既有代码，按"不重排既有 auto-ui 文件"保留） |
+| 13 | minor | 计划 record 探针数字（11↔11 vs 日志 12↔12） | **已修**：§11 T-04 增补 `dd5619cf4` 的 12↔12 结果 |
+| 14 | minor | 测试注释"own mapped copy"过时 | **已修**：改为"one image + per-instance state root" |
+| 15 | minor | AC-01 "无效句柄具名拒"与 Q-65-06 矛盾 | **已修**：AC 措辞改为"release 后宿主不得再用" |
+| 16 | minor | 设计 §3.3 要求改 `cranelift_sig_of_for`，实现改新增 `cranelift_sig_of_stateful` | **登记为受控偏离**：既有消费者零改动、风险更低；Spec §4 已按实现记录 |
+
+AC-04 的 INITFAIL 与 AC-05 的宿主 record cell 两条仍为具名边界：INITFAIL 现由 lane 用例
+（失败 init → 负 status、根归零）＋宿主用例（实例 release 后停用、派发具名拒、宿主存活、`machine_dispatches=0`）
+覆盖；宿主对 record cell 的读回仍未实现（`AceStateValue` 无 record 变体），Spec §8 已登记。
+
+复审第 2 轮：针对上表逐项复核（见下条）。
