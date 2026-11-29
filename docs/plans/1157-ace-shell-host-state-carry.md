@@ -5,7 +5,7 @@ feature_name: ACE 宿主状态携带内建（shell.host/1 的 state_save 与类�
 author: [ZCode]
 created_at: 2026-11-28
 updated_at: 2026-11-29
-plan_revision: 5
+plan_revision: 6
 current_step: 0
 total_steps: 6
 depends_on: [PLAN-1150]
@@ -84,9 +84,10 @@ affects: [ace-migration/m2-host]
 | 不能擦除的值 | 函数与闭包：校验期 `verify.dyn-cast`，没有跨度。第 1 版漏了这一条，第 2 版改为在解析处具名拒绝（§5.1）。第 3 版只看直接的函数实参，装在列表里的函数漏了过去，落到校验器的 `mir.dyn.whitelist`（有 MIR 的位置，没有源码跨度）；第 4 版改为按实参的类型递归判断（T-05 第一轮 R-03） |
 | `Unit` | 不是值：`state_save("u", f())` 其中 `f` 无返回值，得 `source.shell-host-argument`，没有 `(str, unit)` 的重载 |
 | `char` 与变体 | 运行期具名失败：`auto.shell.save.v1: value cannot be serialized: json.stringify: cannot serialize char`，变体是 `cannot serialize variant`（`enum` 的臂、`Some(1)`、`None`，装在列表或对象里也一样），宿主没被调用。第 3 版把变体列在可擦除的值域里，是错的：能擦除不等于能序列化（T-05 第一轮 R-02） |
-| 保存侧的上限 | 没有「节点预算」这回事。七万元素的列表字面量在校验期就被拒（`Resource { TableEntries }`：函数表项 210,013 超过冻结预算 65,536）；循环 `push` 到第 65,537 个元素时得 `Resource { ListElems }`——两者都到不了保存；列表字面量的边界约 21,841 个元素（每个占三个表项，加上 13 个固定项）。序列化的深度上限（256）其实到不了：擦除白名单先在第 256 层拒绝打包。序列化只有深度上限；文本预算要在标量与 JSON 两条路径上各查一次（第 1 版漏了标量路径）。**缺省指令预算下，脚本自己拼出来的值到不了保存侧的文本预算**（宿主读回的值到得了，见下一行）：拼接按字节计步，600 字节翻倍十轮（614,400 字节）先得 `InstrSteps`，九轮（307,200 字节）能到宿主；第 3 版的 V-06 保存侧两腿就是先死在 `InstrSteps` 上的，用例断言的是「任意 `Resource`」，所以绿着却没有证明任何事（T-05 第一轮 R-01） |
+| 保存侧的上限 | 没有「节点预算」这回事。七万元素的列表字面量在校验期就被拒（`Resource { TableEntries }`：函数表项 210,013 超过冻结预算 65,536）；循环 `push` 到第 65,537 个元素时得 `Resource { ListElems }`——两者都到不了保存；列表字面量的边界约 21,841 个元素（每个占三个表项，加上 13 个固定项）。序列化的深度上限（256）其实到不了：擦除白名单先在第 256 层拒绝打包。序列化只有深度上限；文本预算要在标量与 JSON 两条路径上各查一次（第 1 版漏了标量路径）。**缺省指令预算下，脚本自己拼出来的文本到不了保存侧的文本预算**（数字到得了，不管来历，见下面两行）：拼接按字节计步，600 字节翻倍十轮（614,400 字节）先得 `InstrSteps`，九轮（307,200 字节）能到宿主；第 3 版的 V-06 保存侧两腿就是先死在 `InstrSteps` 上的，用例断言的是「任意 `Resource`」，所以绿着却没有证明任何事（T-05 第一轮 R-01） |
 | 读取侧的上限 | 擦除只接纳 127 层嵌套（值树高 128）：第 128 层起的合法 JSON 得具名失败 `… is not valid JSON: json.parse: value erasure rejected (av.resource.dyn-depth)`；52,426 个整数的列表可以读回、52,427 个得 `Resource { SlotBytes }`（边界随脚本自己的槽位移动），保存能接受的最长列表读不回整份；`state_load_float` 读 `1e39` 原本交回无穷（T-05 第一轮 R-04；边界数值由第二轮 R-15、R-16 校正） |
 | 第二轮评审的实测 | 从宿主读回再保存的值能到保存侧的文本上限（数字按位置重写：3,461 个 `1e-300` 超限）；窄整数 `u8`/`i8`/`u32` 落到校验器且没有跨度，`i64`/`u64` 造得出来，`i64` 以裸文本到达宿主；`5.0 % 0.0` 得 `NaN` 而不陷阱，保存成 `[NaN]` 并报告成功；`\ud83d\ude00` 读回两个替换字符；擦除接纳 127 层嵌套、活槽位边界 52,426 个整数、列表字面量边界约 21,841 个元素（T-05 第二轮 R-11～R-18） |
+| 第三轮评审的实测 | 静态元素类型为 `Dyn` 的容器（对象字面量、混合列表 `[1, 7i64]`）的类型里没有叶子可查：`i64` 作为 JSON 数携带（`[1,7]`；超出 32 位读回是双精度，`rows[1] + 0` 得 `DynTypeMismatch`，在 32 位内得 7），`u64` 在保存处被拒（`cannot serialize u64`），窄整数由校验器在字面量的擦除处拒绝（`mir.dyn.whitelist`，没有跨度，没有 `state_save` 时一样）；脚本自己算出的 `double`（300 次除法，打印成 318 个字符）放进列表字面量，3,280 个是 1,046,321 字节、可以保存，3,290 个 `DynTypeNodes`，都在缺省预算下、宿主零调用——保存侧文本上限能否到达取决于字节怎么产生，不取决于值的来历；借用来的文本元素直接作实参得 `verify/verify.view-escape`（T-05 第三轮 R-21～R-23） |
 | 容器里的浮点 | 第 1 版没发现：序列化器没有 `F32` 分支，`[1.5, 2.5]` 原本得 `cannot serialize f32`。第 2 版补上这一个分支 |
 | 宿主追加的尾巴 | 裸表达式语句后面再接 `state_save(..)` 编译运行都正常；`var n = n + 1` 在同一作用域重新声明是允许的（得 6）；前导里的变量与用户新声明的同名 `fn` 冲突（`text/source.syntax`） |
 | 列表字面量的所有权 | `[s, s]` 得 `source.move-required`，元素要用新值（`[s + "", s + ""]`）或 `.move` |
@@ -107,14 +108,14 @@ affects: [ace-migration/m2-host]
 | `state_load_bool(key)` | `auto.shell.load-bool.v1` | `Str` | `Bool` | 取回布尔 |
 | `state_load_float(key)` | `auto.shell.load-float.v1` | `Str` | `F32` | 取回浮点 |
 
-- **可携带的值域**：能携带的叶子只有 `int`、`bool`、`float`、`double`、`char`、两种文本值、`nil` 与动态值；列表、元组、对象、变体与记录按它们装的东西判断，递归类型不会绕过。实参的类型里只要有别的叶子——函数、窄整数（`u8`、`i8`、`u32`）、64 位整数（`i64`、`u64`：能擦除，但没有类型化读取）、任务句柄——解析器就在调用处给出 `source.shell-host-argument`（`shell host builtin \`state_save\` cannot carry a value of type <实参类型> (<叶子>) : …`），带实参的跨度，不留给校验器（校验器对窄整数的拒绝没有源码跨度）。对象字面量里的函数在它自己的擦除处被拒，到不了这里。`Unit` 从来不是值，没有对应的重载。可擦除不等于可保存：`char` 与变体在运行期被序列化器拒绝（§5.2）。
+- **可携带的值域**：能携带的叶子只有 `int`、`bool`、`float`、`double`、`char`、两种文本值、`nil` 与动态值；列表、元组、对象、变体与记录按它们装的东西判断，递归类型不会绕过。实参的类型里只要有别的叶子——函数、窄整数（`u8`、`i8`、`u32`）、64 位整数（`i64`、`u64`：能擦除，但没有类型化读取）、任务句柄与 `ask` 的 future——解析器就在调用处给出 `source.shell-host-argument`（`shell host builtin \`state_save\` cannot carry a value of type <实参类型> (<叶子>) : …`，原因是三者之一：`a function is carried as source`、`only \`int\` has a typed read, not <叶子>`、`<叶子> is not a value that can be saved or read back`），带实参的跨度，不留给校验器（校验器对窄整数的拒绝没有源码跨度）。这是裸着或装在**类型化**容器里（`[i64]`、`(int, i64)`、记录字段、变体载荷）的情形。静态元素类型为 `Dyn` 的容器——对象字面量、混合的列表字面量 `[1, 7i64]`——的类型里没有叶子可查，里面的东西留给字面量自己的擦除与保存：函数与窄整数由校验器在擦除处拒绝（函数带跨度：`verify/verify.dyn-cast`；窄整数不带：`mir.dyn.whitelist`，没有 `state_save` 时结果相同）；`i64` 作为 JSON 数携带，读回时在 32 位之内是 `int`（`[1, 7i64]` 读回后 `rows[1] + 0` 得 7），超出 32 位是双精度（`[1, 5000000000i64]` 读回后 `rows[1] + 0` 得 `run/av.trap/DynTypeMismatch`）；`u64` 在保存处被拒（`json.stringify: cannot serialize u64`，见「错误」）。借用来的文本元素直接作实参（`state_save("k", xs[0])`、`xs.get(0)`、`for x in xs` 的循环变量）由校验器以 `verify/verify.view-escape` 拒绝（跨度经桥带到实参），与 `var y = xs[0]` 在绑定期被拒是同一条规则。`Unit` 从来不是值，没有对应的重载。可擦除不等于可保存：`char` 与变体在运行期被序列化器拒绝（§5.2）。
 - 名字归属与六个内建相同：裸名，仅在嵌入方请求 `shell.host/1` 时参与解析；脚本自己的同名函数优先。
 - `Unit` 结果沿 `exit` 的惯例：import 签名记 `I32`，作为表达式语句可以出现在任何位置。
 - 读取只认 `I32`、`Str`、`Bool`、`F32` 四种静态类型：这条车道的字面量与变量就是这四种。
 
 ### 5.2 执行
 
-- `state_save`：擦除后的值按运行期形状分流——整数、布尔、`F32`、`F64`、文本成为对应类型的宿主值（`F64` 保持精度，`F32` 展宽：`0.1` 到宿主是 `0.10000000149011612`）；其余（列表、对象、记录、元组、动态值）经 `auto.json.stringify.v1` 取 JSON 文本成为记录值，交到宿主的一定是合法的 JSON。保存侧的上限只有两种，都是 `HostError::Resource`：文本或 JSON 文本超过 1 MiB；序列化深度超过 json 原生的 256（其实到不了：擦除白名单先在第 256 层拒绝打包，255 层能保存）。保存没有节点预算。文本上限能否到达取决于值的来历：脚本自己拼出来的值到不了（拼接按字节计步，600 字节翻倍九轮是 307,200 字节、第 614,022 步到宿主，十轮先得 `InstrSteps`）；从宿主读回再保存的值到得了（json 原语按位置写出数字，`1e-300` 是 302 字节，3,460 个这样的元素是 1,048,381 字节、可以保存，3,461 个超限）。保存不了的值是带符号的具名失败，宿主没被调用：`char`、变体（`cannot serialize char`、`variant`），以及不是有限值的数（`5.0 % 0.0` 得 `NaN`、`f32` 上限的两倍得 `inf`，裸着或装在容器里：`a number that is not finite has no JSON spelling`——否则会以 `[NaN]` 这样的文本到达宿主，读回时被拒）。然后调用宿主；宿主的拒绝或失败照 `shell.host/1` 的惯例成为 `ExecOutcome::Error`。保存交给宿主的是副本，脚本自己的绑定在调用之后照常可用。
+- `state_save`：擦除后的值按运行期形状分流——整数、布尔、`F32`、`F64`、文本成为对应类型的宿主值（`F64` 保持精度，`F32` 展宽：`0.1` 到宿主是 `0.10000000149011612`）；其余（列表、对象、记录、元组、动态值）经 `auto.json.stringify.v1` 取 JSON 文本成为记录值，交到宿主的一定是合法的 JSON。保存侧的上限只有两种，都是 `HostError::Resource`：文本或 JSON 文本超过 1 MiB；序列化深度超过 json 原生的 256（其实到不了：擦除白名单先在第 256 层拒绝打包，255 层能保存）。保存没有节点预算。文本上限能否到达取决于字节是怎么产生的，不取决于值的来历：文本按字节计步，到不了（拼接按字节计步，600 字节翻倍九轮是 307,200 字节、第 614,022 步到宿主，十轮先得 `InstrSteps`）；数字从二进制值重新写出，不按长度计步，够多就到得了，不管是脚本自己算的还是从宿主读回的（json 原语按位置写出数字，`1e-300` 是 302 字节，3,460 个这样的元素是 1,048,381 字节、可以保存，3,461 个超限；脚本自己算的 `double` 放进列表字面量，3,280 个是 1,046,321 字节、可以保存，3,290 个超限，宿主零调用）。保存不了的值是带符号的具名失败，宿主没被调用：`char`、变体（`cannot serialize char`、`variant`），以及不是有限值的数（`5.0 % 0.0` 得 `NaN`、`f32` 上限的两倍得 `inf`，裸着或装在容器里：`a number that is not finite has no JSON spelling`——否则会以 `[NaN]` 这样的文本到达宿主，读回时被拒）。然后调用宿主；宿主的拒绝或失败照 `shell.host/1` 的惯例成为 `ExecOutcome::Error`。保存交给宿主的是副本，脚本自己的绑定在调用之后照常可用。
 - 读取：取宿主交回的 JSON 文本（恰好 1 MiB 可以，多 1 字节是 `Resource`），经 `auto.json.parse.v1` 变成值；解析器的节点预算（65,536）超限是 `Resource`；擦除只接纳 127 层嵌套（值树高 128），第 128 层起合法 JSON 也得具名失败 `<symbol>: state for `<key>` is not valid JSON: json.parse: value erasure rejected (av.resource.dyn-depth)`；不是 JSON——包括空串与纯空白——是带符号与键的具名失败 `<symbol>: state for `<key>` is not valid JSON: …`。`state_load` 直接交回解析得到的动态值（取回的列表受运行期 8 MiB 活槽位预算约束：52,426 个整数可以、52,427 个得 `Resource { SlotBytes }`，边界随脚本自己的槽位移动）；四个类型化读取在解析后的值上取对应标量，形状不符是具名失败 `<symbol>: state for `<key>` is not <an integer | text | a bool | a number>`。`state_load_float` 接受整数写法（`2` 读成 `2.0`）；超出 `float` 上限的数（`1e39`）是具名失败 `… is not a finite number`，不交回无穷；小于下限的数（`1e-50`）读成 `0`。`state_load_int` 对 `1.5`、`2.0`、`1e2`（解析器把它们当成双精度）与超出 32 位的整数拒绝。宿主文本里的 `\u` 转义不配对代理对（`"\ud83d\ude00"` 读回两个替换字符）：宿主携带非 BMP 文本要写 UTF-8。
 - 键不存在由宿主报告（宿主的 `load` 返回错误），成为具名失败；没有「空串当空列表」的特例。
 - 宿主的 `load` 交回的必须是 JSON：文本带引号，标量是它的 JSON 写法（`5`、`true`、`1.5`）。宿主怎么存是它自己的事。
@@ -155,7 +156,7 @@ pub trait ShellHost {
 | 字段 | 内容 |
 |---|---|
 | 规则与边界 | AC-01～05。动态值上的限制同 PLAN-1150；标量必须经类型化读取才有静态类型 |
-| 实际路径 | 裸名调用 → 目录（`state_save` 的值形参放行任何值类型并擦除；实参类型含函数即具名拒绝）→ 宿主 import → `PlatformCall` → 执行器分支 → `ShellHost::save`/`load` |
+| 实际路径 | 裸名调用 → 目录（`state_save` 的值形参放行任何值类型并擦除；实参类型里有任何不可携带的叶子即具名拒绝）→ 宿主 import → `PlatformCall` → 执行器分支 → `ShellHost::save`/`load` |
 | 所有权与状态 | 交给宿主的是脱离 arena 的值的副本；取回的值是 json 解析器产生的自有值，随帧释放 |
 | 区分性用例 | 错误实现有七类：把标量也转成 JSON 文本交给宿主；类型化读取不核对形状；默认实现返回成功而不报错；序列化器缺 `F32` 分支；去掉 JSON 路径上的文本预算检查；把不是有限值的数写成 `NaN` 交出去；只拒绝函数、放过窄整数。见 §6 的 V-02、V-04、V-05、V-12、V-06、V-01 |
 
@@ -163,7 +164,7 @@ pub trait ShellHost {
 
 | delta_id | 操作 | 目标 | 当前与交付规则 | 理由 | 验收 |
 |---|---|---|---|---|---|
-| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` 的 PLAN-1150 节 | 另起「PLAN-1157」小节，接在同一张面表之后：内建目录行加六个符号与可携带的值域（叶子白名单，按整个实参类型在调用处拒绝）；保存一行写明运行期形状的分流、合法 JSON 的保证、非有限数的拒绝与文本上限按值的来历分述；读取一行写明 `load` 的 JSON 写法、擦除深度、活槽位、超出或低于 `float` 范围的数、`state_load_int` 对 `2.0` 与 `1e2` 的拒绝、代理对转义的边界；错误行写明形状不符、非 JSON 与序列化不了的值的具名失败；上限行写明保存侧的两种上限、读取侧的各道上限，以及`ListElems`、`TableEntries` 发生在保存之前；公开桥行加 `save`/`load`/`StateValue`、默认失败的结局形态与嵌入宿主的四条约束；永久验证行列出用例与固定组，并写明 `ace-host` 是共享同一批工具的宿主一致性组、不含这些用例；边界节把「会话里的文本状态……未交付」一条改成已交付的措辞，并写明执行中取消的观察点、动态浮点没有算术、不可携带的叶子 | 让嵌入宿主能在多次运行之间携带值 | AC-01～05 |
+| SD-01 | modify | `docs/specs/ace-migration/m2-host.md` 的 PLAN-1150 节 | 另起「PLAN-1157」小节，接在同一张面表之后：内建目录行加六个符号与可携带的值域（叶子白名单，裸着或装在类型化容器里时按整个实参类型在调用处拒绝；`Dyn` 元素容器里的 64 位整数按实测写明）；保存一行写明运行期形状的分流、合法 JSON 的保证、非有限数的拒绝与文本上限按字节的产生方式分述（文本计步到不了，数字按位置写出、够多就到得了）；读取一行写明 `load` 的 JSON 写法、擦除深度、活槽位、超出或低于 `float` 范围的数、`state_load_int` 对 `2.0` 与 `1e2` 的拒绝、代理对转义的边界；错误行写明形状不符、非 JSON 与序列化不了的值的具名失败；上限行写明保存侧的两种上限、读取侧的各道上限，以及`ListElems`、`TableEntries` 发生在保存之前；公开桥行加 `save`/`load`/`StateValue`、默认失败的结局形态与嵌入宿主的四条约束；永久验证行列出用例与固定组，并写明 `ace-host` 是共享同一批工具的宿主一致性组、不含这些用例；边界节把「会话里的文本状态……未交付」一条改成已交付的措辞，并写明执行中取消的观察点、动态浮点没有算术、不可携带的叶子 | 让嵌入宿主能在多次运行之间携带值 | AC-01～05 |
 | SD-02 | modify | `docs/specs/ace-migration/m2-os-apps.md` 的 984/SHELL 节 | 「会话内回调与执行中取消留待 Design 62 阶段 2」改为：值跨运行携带由 PLAN-1157 交付，链接到 m2-host 的小节；未验证项保持原样 | 这一句在 PLAN-1157 之后不再成立 | AC-01～05 |
 
 ## 6. 测试设计
@@ -172,13 +173,13 @@ pub trait ShellHost {
 
 | 用例 | AC / 不变量 | 输入或设置 | 入口 | 可观察的预期 | 覆盖边界 |
 |---|---|---|---|---|---|
-| V-01 | AC-01，名字归属与值域 | 带 `shell.host/1` 的脚本调用六个内建；另备不带能力位、脚本自定义同名函数、键或元数不对、`Unit` 值、函数值、装着函数的列表／列表的列表／元组／变体载荷、窄整数（`1u8`、`1i8`、`1u32`）、64 位整数（`1u64`、`7i64`）、装着 `u8` 的列表与带 `u8` 字段的记录 | 普通 Auto 编译入口 | 带能力位的解析为六个 import 符号之一；不带的得普通未解析诊断；自定义的按用户函数走且宿主零调用；键或元数不对得 `source.shell-host-argument`；不可携带的叶子得带跨度的同码诊断（`cannot carry a value of type `<实参类型>` (`<叶子>`)`），不是校验器的拒绝 | 六个符号各一遍；每个不可携带的叶子各一遍 |
+| V-01 | AC-01，名字归属与值域 | 带 `shell.host/1` 的脚本调用六个内建；另备不带能力位、脚本自定义同名函数、键或元数不对、`Unit` 值、函数值、装着函数的列表／列表的列表／元组／变体载荷、窄整数（`1u8`、`1i8`、`1u32`）、64 位整数（`1u64`、`7i64`）、装着 `u8` 的列表与带 `u8` 字段的记录；另备 `Dyn` 元素的容器：混合列表 `[1, 7i64]`、`[1, 5000000000i64]`、`[1, 1u64]`、对象字面量 `{"xs": [1, 7i64]}`、`[1, 1u8]` | 普通 Auto 编译入口与车道执行 | 带能力位的解析为六个 import 符号之一；不带的得普通未解析诊断；自定义的按用户函数走且宿主零调用；键或元数不对得 `source.shell-host-argument`；不可携带的叶子得带跨度的同码诊断（`cannot carry a value of type `<实参类型>` (`<叶子>`)`），不是校验器的拒绝。`Dyn` 元素容器里的 `i64` 以 JSON 数携带（`[1,7]`、`{"xs":[1,7]}`；读回在 32 位内 `rows[1] + 0` 得 7，超出 32 位得 `run/av.trap/DynTypeMismatch`），`u64` 在保存处得 `cannot serialize u64` 且宿主没被调用，`[1, 1u8]` 由校验器在字面量的擦除处拒绝（`mir.dyn.whitelist`） | 六个符号各一遍；每个不可携带的叶子各一遍；`Dyn` 元素容器里的四种整数 |
 | V-02 | AC-02，按类型交回 | 脚本对不同的键依次保存整数、布尔、浮点、自有文本、文本视图、整数值表达式（六次保存） | 车道执行，带携带表的假宿主 | 宿主依次收到 `Int(5)`、`Bool(true)`、`Float(7.5)`、`Text("你好")`、`Text("你")`、`Int(6)` | 六种值形 |
 | V-12 | AC-02，容器与运行期形状 | 脚本保存类型化列表、`shell_query` 的记录、含浮点的列表、嵌套列表、对象字面量、`nil`，以及从记录里取出的标量成员与单条记录；另保存 `double`、元组、名义记录、装着 `nil` 的列表与对象；另保存 `enum` 的臂、`Some(1)`、`None`、装着 `char` 的列表；另保存 `5.0 % 0.0`（裸着、装在列表与记录里）与溢出的数 | 车道执行 | 宿主收到 `Records("[1,2,3]")`、与 `shell_query` 交回的逐字相同的 JSON、`Records("[1.5,2.5]")`、`Records("[[1,2],[3]]")`、`Records("{\"a\":1}")`、`Records("null")`；成员是 `Int(3)` 与 `Text("a.txt")`，单条记录是它的 JSON；`double` 是 `Float(0.1)`，元组是 `Records("{\"0\":1,\"1\":\"a\"}")`，记录是它的 JSON，`nil` 是 `null`。变体、`char` 与不是有限值的数各得 `cannot serialize variant`、`cannot serialize char`、`a number that is not finite has no JSON spelling`，宿主没被调用；文本 `[NaN]` 作为文本照常携带 | 含浮点的容器；保存不了的值 |
 | V-03 | AC-03，容器往返 | 第一次运行 `var rows = shell_query(..)` 后 `state_save("rows", rows)`；第二次 `var rows = state_load("rows")`，脚本 `print(rows[0].name + ":" + rows[1].name)` 与 `print((rows[0].n + rows[1].n).to_str())` | 车道执行与桥 | 第二次的 console 恰为 `a.txt:b.txt\n7\n` | 两条记录；嵌套成员 |
 | V-04 | AC-03，类型化读取 | 宿主交回 `5`、`"你好"`、`true`、`1.5`、`6`、`1e-50`；另交回 `1.5`、`2.0`、`1e2`、`"x"`、`[]`、超出 32 位的整数给 `state_load_int`，`5` 给 `state_load_text`，`"x"` 给布尔与浮点读取，`1e39` 与 `-1e39` 给浮点读取；交回空串、纯空白、`not json`、`[1,]` 给 `state_load` | 车道执行、av-core 单元与桥 | 前四者取回后 `print` 与运算照常（console 恰为 `5\n你好\ntrue\n1.5\n6\n2\nyes\n`）；`6` 读成浮点得 `6`，`1e-50` 读成 `0`；形状不符是带符号与键的具名失败；超出 `float` 范围的数是 `… is not a finite number`；非 JSON 是带符号的具名失败 | 四种类型；九种错形；四种非 JSON |
 | V-05 | AC-04，默认实现 | 只实现 PLAN-1150 四个方法的宿主 | 车道执行与桥 | 六个内建各得 `state carry is not supported by this host`（桥上是 `run/av.error`，消息 `shell.failed: …`），回调一次都没发生 | 六个内建各一遍 |
-| V-06 | AC-03，超限 | 宿主交回 1 MiB 加 1 字节；指令预算提到 800 万步后，脚本保存十一轮翻倍后的文本（超过 1 MiB），再保存装着两段 600 KiB 文本的列表；同样的两个脚本在缺省预算（100 万步）下运行；宿主交回 3,460 个与 3,461 个 `1e-300` 的数组，脚本原样再保存；脚本循环 `push` 到七万元素；两万三千元素的列表字面量；单元层把恰好 1 MiB 与多 1 字节的值交给序列化 | 车道执行、av-core 单元与桥 | 读取是 `Resource { DynTypeNodes }`；提高预算后两个保存都是 `Resource { DynTypeNodes }`，宿主没被调用；缺省预算下两个脚本都是 `Resource { InstrSteps }`，宿主也没被调用；读回的 3,460 个元素（1,048,381 字节）在缺省预算下保存成功，3,461 个是 `Resource { DynTypeNodes }`，宿主只被调用了一次读取；`push` 到第 65,537 个元素是 `Resource { ListElems }`；两万三千元素的字面量（69,000 个表项）在校验期得 `Resource { TableEntries }`；序列化的 JSON 恰好 1 MiB 可以，多 1 字节是 `Resource` | 读取、保存的标量路径、保存的 JSON 路径（车道与单元各一层）、缺省预算下的两种真实结局、宿主值变大、两种到不了保存的上限 |
+| V-06 | AC-03，超限 | 宿主交回 1 MiB 加 1 字节；指令预算提到 800 万步后，脚本保存十一轮翻倍后的文本（超过 1 MiB），再保存装着两段 600 KiB 文本的列表；同样的两个脚本在缺省预算（100 万步）下运行；宿主交回 3,460 个与 3,461 个 `1e-300` 的数组，脚本原样再保存；脚本自己算的 `double`（300 次除法）放进列表字面量，3,280 个与 3,290 个，缺省预算；脚本循环 `push` 到七万元素；两万三千元素的列表字面量；单元层把恰好 1 MiB 与多 1 字节的值交给序列化 | 车道执行、av-core 单元与桥 | 读取是 `Resource { DynTypeNodes }`；提高预算后两个保存都是 `Resource { DynTypeNodes }`，宿主没被调用；缺省预算下两个脚本都是 `Resource { InstrSteps }`，宿主也没被调用；读回的 3,460 个元素（1,048,381 字节）在缺省预算下保存成功，3,461 个是 `Resource { DynTypeNodes }`，宿主只被调用了一次读取；脚本自建的 3,280 个（1,046,321 字节）保存成功，3,290 个是 `Resource { DynTypeNodes }`，宿主没被调用；`push` 到第 65,537 个元素是 `Resource { ListElems }`；两万三千元素的字面量（69,000 个表项）在校验期得 `Resource { TableEntries }`；序列化的 JSON 恰好 1 MiB 可以，多 1 字节是 `Resource` | 读取、保存的标量路径、保存的 JSON 路径（车道与单元各一层）、缺省预算下的两种真实结局、宿主值变大、脚本自建的长数列表、两种到不了保存的上限 |
 | V-13 | AC-03，读取侧的上限 | 宿主交回 130 层嵌套的数组与 60,000 个整数的列表；另交回 `"\ud83d\ude00"` 与原始 UTF-8 的 `"a😀b"` | 车道执行 | 130 层是具名失败 `… is not valid JSON: json.parse: value erasure rejected (av.resource.dyn-depth)`；60,000 个整数是 `Resource { SlotBytes }`；代理对转义读回两个替换字符，原始 UTF-8 逐字往返 | 擦除深度、活槽位、宿主文本的编码 |
 | V-07 | AC-05，取消与重入 | 取消标志预置后调用 `state_save` 与 `state_load_int`；宿主在 `save` 里置位运行的取消标志，脚本其后还有 `print`、`shell_run` 与一次读取；宿主在 `save` 里再触达内建；宿主在 `save` 里起一次嵌套的 `run_shell_script`；`save` 与 `load` panic | 车道、av-core 单元、桥 | 预置的标志：`Cancelled` 且宿主没被调用；宿主置位：`Cancelled`，保存之前的输出在，其后的一条都不执行，宿主不再被调用；重入的两种都得 `host.reentry`，外层保存照常完成；panic 之后在途标志与挂载都不留，同一线程的下一次分派照常 | — |
 | V-08 | AC-05，同跑 | 脚本 `print`、`state_save`、`print`、`state_load_text`、`print` 交错 | 车道与桥 | console 恰为 `a\nb\nlater\nc\n`，宿主的调用序列是 `save s`、`load s` | — |
@@ -190,8 +191,8 @@ pub trait ShellHost {
 
 | ID | owner_stage | 通过条件 |
 |---|---|---|
-| AC-01 | work | 六个内建在带 `shell.host/1` 时解析为宿主 import；`state_save` 的值形参放行可携带值域里的任何类型，类型里有函数或其他不可携带的叶子（任意深度）在调用处具名拒绝；不带能力位时不参与解析；脚本自定义的同名函数优先（V-01） |
-| AC-02 | work | 整数、布尔、浮点、文本按类型到达宿主，列表、对象、记录、元组与动态值以合法的 JSON 文本到达，含浮点成员的容器也能序列化；可擦除但不在 JSON 值域的类型（`char`、变体）与不是有限值的数是具名失败；分流按运行期形状（V-02、V-12） |
+| AC-01 | work | 六个内建在带 `shell.host/1` 时解析为宿主 import；`state_save` 的值形参放行可携带值域里的任何类型，类型里有函数或其他不可携带的叶子（任意深度，裸着或装在类型化容器里）在调用处具名拒绝；不带能力位时不参与解析；脚本自定义的同名函数优先（V-01） |
+| AC-02 | work | 整数、布尔、浮点、文本按类型到达宿主，列表、对象、记录、元组与动态值以合法的 JSON 文本到达，含浮点成员的容器也能序列化；可擦除但不在 JSON 值域的类型（`char`、变体）与不是有限值的数是具名失败；`Dyn` 元素容器里的 `u64` 在保存处是具名失败，`i64` 以 JSON 数携带并在用例里钉住读回的两种结局；分流按运行期形状（V-01、V-02、V-12） |
 | AC-03 | work | 容器保存成 JSON、取回后可按下标和字段名访问；标量经类型化读取取回后是静态类型；形状不符、超出 `float` 范围、非 JSON 与超限是具名结局；保存侧的上限在提高的指令预算下得到验证，缺省预算下的真实结局另有一条断言；保存后原绑定仍可用；账本闭合（V-03、V-04、V-06、V-11、V-13） |
 | AC-04 | work | 不实现 `save`/`load` 的宿主得到具名失败（V-05） |
 | AC-05 | work | 签名不含 ACE 内部类型，公开项里不出现内部 crate 的名字；取消（预置与宿主置位）、panic 安全与重入同车道；console 与两个内建可同跑；仓外消费者跨运行携带成功；既有固定组相对基面零变化（V-07～V-10） |
@@ -218,11 +219,11 @@ pub trait ShellHost {
   - 2026-11-29 完成。四个固定组在分支尖端 `f550b7255` 与基面 `24ab823a1`（与主线的合并基）各跑一轮，逐用例对照（`t04-groups.log`、`groups-{head,base}-{av,rest}/run/results.json`，对照输出 `t04-compare.txt`）。**本分支红而基面绿的用例为 0**。两边都红的 29 条是基线既有红：`ace-av` 的 `c_provider_1125` 8 条与 `py_lane_probe_1094` 7 条、`ace-facade` 的 `p969_t02_console_lane_grants_and_capture`、`ace-host` 的 `governance` 7 条与 `rust_lowering` 2 条等共 11 条、`ace-source` 的 `packages` 2 条。基面红而本分支绿的 3 条（`bstr_1064_t01_longest_chain_probe`、`sys973_v03_process_spawn_capture_timeout_exit`、`mir_native_rounds_failure_liveness_and_caps`）都在与本计划无关的模块里，对负载敏感。只在本分支上的 39 条全是本计划的新用例，全绿；只在基面上的 1 条是改名的 `catalog_lists_six_fixed_symbols`。PLAN-1150 的 19 条车道用例与 14 条桥用例照常通过。
   - 计数：`ace-av` 1930 条，1915 过、15 红（基面 1902 条，17 红）；`ace-facade` 122 条，121 过、1 红（基面 114/1）；`ace-source` 1172 条，1170 过、2 红（基面 1170/2）；`ace-host` 145 条，134 过、11 红（基面 133/12）。准备：本分支 `ace-av` 498s、其余三组 39s；基面 `ace-av` 656s、其余 68s（与别的会话并发，`-j 4`）。运行：73s、146s、113s、150s。新用例最长 7.69s（`a_list_past_the_element_limit_never_reaches_the_save`：七万次 `push` 加七万元素的字面量），其余都在 0.3s 以内。
   - 跑法上的两个事实，留给后来的人：其一，`ace-av` 要单独准备与运行——四组一起准备时，后面的组重编了 `av-worker.exe`，第一组的工具回执就对不上，驱动以 `PREPARATION_REQUIRED` 拒绝整次运行；其二，同一工作树上不能同时跑两份固定组脚本，它们会互相还原工作树、互相删证据（这次踩过，废了两轮）。
-  - V-09 的仓外消费者：`plan-artifacts/plan-1157/probe`（`Cargo.toml` 只依赖 `auto-lang-core` 与 `auto-lang-ace-host` 两个 path 依赖，指向本工作树）。最终状态下的运行 `t04-probe-run.log`（冷构建 172s，54 腿）：同一宿主上先保存后读取、跨多次 `run_shell_script` 调用（L1 保存整数、布尔、浮点、两种文本、列表与记录；L2 取回得 `5 true 7.5 你好 6 8`、`a.txt:b.txt 7`、`3`），三个反例各得具名诊断（不实现 `save`/`load` 的宿主：`shell.failed: state carry is not supported by this host`；`char`：`cannot serialize char`；函数值：`bind/source.shell-host-argument`）。桥用例 `v03_v04_state_crosses_three_runs_through_the_public_entry` 是同一件事在仓内的三次提交。探针的构建产物已删除以腾出磁盘，探针源码与四轮日志保留。
+  - V-09 的仓外消费者：`plan-artifacts/plan-1157/probe`（`Cargo.toml` 只依赖 `auto-lang-core` 与 `auto-lang-ace-host` 两个 path 依赖，指向本工作树）。返修之前的运行 `t04-probe-run.log`（02:07，冷构建 172s，54 腿；两次返修之后没有重建探针，函数值那条反例的消息还是返修前的 `takes a value, not a function`，其余两条反例与正例不受返修影响——第三轮评审 R-26 指出；函数值的现行消息由仓内的车道与桥用例钉住）：同一宿主上先保存后读取、跨多次 `run_shell_script` 调用（L1 保存整数、布尔、浮点、两种文本、列表与记录；L2 取回得 `5 true 7.5 你好 6 8`、`a.txt:b.txt 7`、`3`），三个反例各得具名诊断（不实现 `save`/`load` 的宿主：`shell.failed: state carry is not supported by this host`；`char`：`cannot serialize char`；函数值：`bind/source.shell-host-argument`）。桥用例 `v03_v04_state_crosses_three_runs_through_the_public_entry` 是同一件事在仓内的三次提交。探针的构建产物已删除以腾出磁盘，探针源码与四轮日志保留。
   - SD-01 与 SD-02 已落到 `m2-host.md`（另起 PLAN-1157 小节，改 PLAN-1150 边界的最后一条）与 `m2-os-apps.md`（984/SHELL 一段）。
 - [ ] T-05 独立复审
   - owner_stage: review。基于冻结提交重放 V-01～V-13，核对 AC-01～05 与 SD-01、SD-02，确认没有指令形状的改动。兑现 AC-06。
-  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮待跑：对返修 2 之后的提交重放。
+  - 第一轮（对 `ce133fd9a`）`needs_fix`，第二轮（对 `f7782d67e`）`needs_fix`，两轮的发现与两次返修见 §9。第三轮（对 `b6790b4f0`）`needs_fix`，第三轮的发现与返修 3 见 §9；第四轮待跑：对返修 3 之后的提交重放。
 - [ ] T-06 合入与交接
   - owner_stage: merge。规范落盘，按 `AGENTS.md` §5 合入 master，wt-guard 后清树，向 auto-shell PLAN-084 交付提交号、接口说明与嵌入宿主的四条约束。兑现 AC-07。
 
@@ -257,14 +258,18 @@ pub trait ShellHost {
   - 被返修改写的预期：直接函数值的诊断从 `takes a value, not a function` 变成 `cannot carry a value of type …`；`3.4028235e38` 这样的指数字面量在前端要浮点后缀，溢出改用循环乘法构造。
   - 第 5 版相对第 4 版的合同变化：§4（T-01 核实表加一行）、§5.1（可携带的值域）、§5.2（保存与读取的上限、非有限值、代理对）、§5.4（约束一）、§5.5（第七类错误实现）、SD-01 的描述、§6（V-01、V-04、V-06、V-12、V-13）、§7（AC-01、AC-02）、§10。目标与验收阈值不变；措辞更严，没有放宽。
   - 固定组在返修 2 的尖端 `073255276` 上重跑（`t04-groups.log`，对照输出 `t04-compare-r2.txt`）：`ace-av` 1942 条，1927 过、15 红；`ace-facade` 127 条，126 过、1 红；`ace-source` 1172 条，1170 过、2 红；`ace-host` 145 条，134 过、11 红。**本分支红而基面绿的用例为 0**；56 条新用例条目全绿，最慢 3.75s；两边都红的仍是那 29 条基线既有红；上一轮那条负载敏感的用例这一轮是绿的。准备 943s 与 241s，运行 82s 与 143s（与别的会话并发，`-j 4`）。
+- 2026-11-29，`stage: review | PLAN-1157:r5 | reviewed_commit: b6790b4f0 | outcome: needs_fix | next: work/T-02（返修 3）`。第三轮独立复审（独立上下文；报告 `plan-artifacts/plan-1157/review-3/review-report.md`）重放了 V-01～V-13（车道 31/31、单元 18/18、目录 5/5、桥 13/13，另有 413 腿仓外桥探针与 17 腿车道探针）：十三条都按规格通过，AC-01～05 如文成立，第二轮十条全部关闭，固定组由它独立重算与记录一致，diff 只在本计划的文件里、没有指令形状的改动；没有阻断项，两条该修、四条备注。处置如下。
+  - 成立并已改（该修）：R-21 `Dyn` 元素的容器（对象字面量、混合列表 `[1, 7i64]`）的类型里没有叶子可查，第 5 版「其他整数类型在调用处被拒」说得太宽：`i64` 作为 JSON 数携带（`[1,7]`；超出 32 位读回是双精度，`rows[1] + 0` 得 `DynTypeMismatch`），`u64` 在保存处被拒（`cannot serialize u64`），窄整数由校验器在字面量的擦除处拒绝。返修：不改设计（在保存处拒绝 `i64` 要动序列化器的 `I64` 臂，属 `json.value/1`），§4、§5.1、§5.2、§6、§7、§10 与规范按实测写明；诊断的原因文案分三类（函数、`int` 之外的整数、其余叶子）；车道加 `integers_inside_a_dynamic_element_container_reach_the_save`（携带、两种读回、`u64`、窄整数五腿），桥加 `a_64_bit_integer_inside_a_dynamic_element_container_reaches_the_save`（四腿）。R-22 第 5 版说脚本自己拼出来的值到不了保存侧的文本预算，只对文本成立：数字从二进制值重新写出，不按长度计步，脚本自己算的 `double`（300 次除法，318 个字符）放进列表字面量，3,290 个就在缺省预算下超限。返修：规范与 §4、§5.2、§10 改成按字节的产生方式分类；桥加 `a_script_built_list_of_long_spelled_numbers_reaches_the_save_budget`（3,280 个 1,046,321 字节可以保存，3,290 个 `DynTypeNodes`，宿主零调用）。
+  - 备注（R-23～R-26）：借用来的文本元素直接作实参得 `verify/verify.view-escape`、与绑定期被拒是同一条规则——写进规范与 §10；「少一个绑定就多读两个」随绑定的大小而变、「两种保存侧的拒绝」读成两种上限是错的、§5.5 还写着「含函数即拒绝」、`ask` 的 future 与任务句柄同样被拒而原因文案不对——措辞与文案都改；车道文件里一腿跑过即跳过（断言不到任何东西）、`holds_not_finite_number` 没有自己的单元——去掉死腿，加单元 `a_non_finite_number_is_found_only_outside_strings`；V-09 的仓外证据 `t04-probe-run.log` 早于两次返修——T-04 记录据实改写。
 
 ## 10. 待澄清事项
 
-- 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种：这条车道的字面量与变量就是这四种（`double` 可以保存，按 `F64` 到宿主，取回经 `state_load_float` 窄成 `F32`）。其他整数类型（`byte`、`uint`、`i64`、`u64`）在这条车道上造得出来，但在调用处被拒：窄整数与 64 位整数都没有类型化读取。要不要给 64 位整数加读取条目，出现需求时按同一机制加。
+- 类型化读取只建 `I32`、`Str`、`Bool`、`F32` 四种：这条车道的字面量与变量就是这四种（`double` 可以保存，按 `F64` 到宿主，取回经 `state_load_float` 窄成 `F32`）。其他整数类型（`byte`、`uint`、`i64`、`u64`）在这条车道上造得出来，裸着或装在类型化容器里时在调用处被拒：窄整数与 64 位整数都没有类型化读取。装在 `Dyn` 元素的容器里（对象字面量、混合列表）时到得了保存：`i64` 作为 JSON 数携带，读回在 32 位内是 `int`、超出是双精度（静默变宽，没有诊断）；`u64` 在保存处被拒。要不要在保存处也拒绝 `i64`（序列化器的 `I64` 臂，`json_value.rs`，属 `json.value/1`），或给 64 位整数加读取条目，出现需求时按同一机制加。
+- 借用来的文本元素直接作 `state_save` 的实参（`xs[0]`、`xs.get(0)`、循环变量）由校验器以 `verify/verify.view-escape` 拒绝，消息不点名内建；与 `var y = xs[0]` 在绑定期被拒（`bind/source.view-escape`）是同一条车道规则。本计划在规范里写明，不在解析处另加拒绝。
 - `char` 与变体能擦除但序列化器不接受，保存它们是运行期的具名失败。它们是 json 值域之外的类型，本计划不为它们加条目；变体要不要进 JSON 值域（按载荷形状）是序列化器的决定，建议路由给 `json.value/1` 的属主。
 - 类型化列表与名义记录保存后以 JSON 文本到达宿主，取回只能是 `state_load` 的动态值：整数元素可做动态算术，浮点元素不能，`.len()`、`.to_str()`、`print` 都不可用。恢复原类型需要宿主按源码还原，属嵌入宿主。
 - 动态浮点没有算术（`DynTypeMismatch`），`shell_query` 交回的浮点字段也一样。这是动态值车道既有的性质，本计划不扩展，建议路由给动态值车道的属主。
-- 保存侧的文本上限对脚本自己拼出来的值在缺省预算下到不了，对宿主读回的值到得了（§5.2）。把数字按位置写出（`1e-300` 占 302 字节）是 `json.value/1` 序列化器的既有性质，本计划不改它，建议路由给它的属主。读取侧的擦除深度上限（127 层嵌套）来自 PLAN-824 的值擦除，比 json 解析器自己的 256 层更紧，这两处上限不一致是既有的性质，本计划只在规范里写明。
+- 保存侧的文本上限对脚本自己拼出来的文本在缺省预算下到不了，对数字到得了——不管来自宿主还是脚本自己的计算（§5.2）。把数字按位置写出（`1e-300` 占 302 字节）是 `json.value/1` 序列化器的既有性质，本计划不改它，建议路由给它的属主。读取侧的擦除深度上限（127 层嵌套）来自 PLAN-824 的值擦除，比 json 解析器自己的 256 层更紧，这两处上限不一致是既有的性质，本计划只在规范里写明。
 - `\u` 转义的代理对在 `json.value/1` 的解析器里不配对（读回替换字符，PLAN-117 的边界）。本计划只在规范与桥的文档里写明、用例钉住现状；修解析器属它的属主。
 - `ace-conformance` 的 `native_lifecycle::r3_parent_io_lifecycle_overcap_and_deadline` 是一条墙钟断言（`wall < 700`），在机器负载下会红（第二轮评审：隔离 8/8 过，80 路并发 160 次里 75 次红）。与本计划无关，建议路由给它的属主。
-- 评审顺带观察到（与本计划无关）：单独一句 `var s = Some("x")` 在校验期失败（`mir.type.variant-payload`，没有跨度）。建议路由给变体载荷的属主。
+- 评审顺带观察到（与本计划无关）：单独一句 `var s = Some("x")` 在校验期失败（`mir.type.variant-payload`，没有跨度）；`Dyn` 在循环里再包过 126 层后以 `ace.executor/infra: … dyn-depth` 失败，有无 `state_save` 都一样；`var xs = [nil, nil]` 自身过不了校验（`mir.type.list-elem`，没有跨度）。建议路由给各自的属主。
