@@ -735,6 +735,26 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 015 Notes | 原样源装载并渲染（`frames_rendered=1`、`errors=[]`、116 个元素、31 个动作站点）。Init 链取回 6 条种子笔记并算出标签与文件夹词表。真实回放并逐项核对后端：文件夹筛选（`st_active_folder=pinned`）、标签筛选、搜索（`st_search=…`，列表收窄）；选中笔记（`st_active_id` 与草稿随之切换）；编辑标题后在切换笔记、置顶前落盘（`update_note`）；置顶翻转（`toggle_pin`，PATCH）；新建（`create_note`）；删除经确认对话框（`DeleteArmed` → `DeleteConfirmed`，`delete_note`）。每次回放 `errors=[]`。 |
 
 
+### PLAN-1153 的 W1 源码解析与包绑定补接收（Windows AV/Iced；011/018/026/007）
+
+原入口、冻结预期、回放命令与两仓交付身份见 [PLAN-1153](../../plans/archive/1153-age-w1-source-parsing-and-binding.md) §6 与 §9。四例都是 `examples/ui/**` **零改动**的原源经 `ace_node_desktop_window` 进入受检 AGE 面；修复只在语言仓与宿主（包面 prep、SQLite 宿主桥、窗口示例）。包面的视图文本在证据的 `frames[].labels`（壳件）与 `routes.page.frames[].labels`（路由页），不在 `sessions[].labels`——`errors=[]` 不足以判定路由页通过，还要看 `routes.error`。
+
+| W1 原入口 | 真窗接收结果 |
+|---|---|
+| 011 Calculator `src/front/app.at`，`--project` | **已接收**。五次 click 回放：`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX；终态 `pbase=HEX`、`pnum_lo=255`、`perr=""`。帧标签读回 `DEC  255`、`HEX  FF`、`BIN  11111111`、`OCT  377`。`--source` 组件入口另差四项组件面能力，未接收（债务 D-1153-01） |
+| 018 Book Reader `src/front/app.at`，`--project`（split 拓扑，应用自带后端） | **已接收（路由页 `/`）**。壳件标签 `Library`、`Settings`、`📖 AutoRead`；书架页标签 `3 books` 与三本书的标题/作者/进度，`book_count=3`、`cont_label="33%"`。另三条路由未通过（债务 D-1153-04） |
+| 026 Database `src/front/app.at`，`--project` ＋ `--sqlite-db` | **已接收**。`SaveNewRow → CommitTx` 后独立连接读到 16 行（新行 id=16）；`SaveNewRow → RollbackTx` 后仍 15 行；桥事件 `SaveNewRow{ok, affected:1, in_tx:true}` → `CommitTx{ok}` / `RollbackTx{ok}`；帧标签含表体行与事务状态文案 |
+| 007 Stats Board `src/front/app.at`，`--source` | 原入口已有能力，复验通过（60 条 label）。包面的 `style-call` 按裁定不处理 |
+
+已验证的规则（永久用例在 `experimental/ace/crates/{core/tests,av/tests}/cases/plan1153_*.rs` 与 AutoUI `ace_source_prep`）：
+
+- **嵌套条件值**沿值表达式规则解析，保留分支惰性；legacy 中缀数值转换 `x as T` 在包面解析，非数值目标词仍是语法错。
+- **legacy widget 的 int↔float 提升面**覆盖局部初始化、二元操作数、赋值右值，以及**调用实参**（`pct(.cont_progress)`）；提升面之外的调用点（普通 `node`、模块函数）保持严格同型。
+- **动态接收者**的 `.str()` 与 `.to_string()` 是同一个显示物化节点；带实参或类型词仍拒。
+- 包内 helper 的合法调用在其声明的包可见性内绑定；外包同名私有访问仍具名拒绝。
+- 宿主 prep 把以下写法表达为受检形：`is_digit`/`to_float`/语句位 `pop`/读后 pop/推入 `to_string()` 结果；被 handler 写入的无类型 `= []` 字段定型为 model 列表；列表局部移入字段后其余读改指字段。
+- SQLite 宿主桥在每次派发前取状态快照；包面会话的 `last_states` 装载时为空，快照回退读引擎当前真值。
+
 ### AutoUI PLAN-131 的 W1 补收据（39 行，2026-11-27）
 
 [AutoUI PLAN-131](../../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) 按 [1071 冻结分母](../../plans/archive/1071-autoui-w1-av.md) 为 39 行无收据的行补页级/例级收据。35 个 Widgets 页此前只有装载级结果：AV 宿主把多数控件族按静态子节点画出来、没有可派发站点。AutoUI PLAN-131 因此补了宿主能力（规范见 AutoUI `docs/specs/runtime/ace-package-widgets.md`「Gallery control projections and script activation」）：开关族、浮层族、选择族、输入族、`tabs` 与静态展示族的控件投影；任意标签上的 authored `onclick` 收进事件按钮表；带 authored 按钮的预览页走控件视图；脚本步 `tick:control:实例:序号` 与 `tick:typecontrol:实例:序号:文本` 走与键盘/指针相同的派发路径，回放不注入操作系统输入。入口为 `ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/<页>.at --instances 1 --min-frames 2`，带 `P105_MEM_BACKEND=1`，读回取证据 `sessions[0].widget_state`。
