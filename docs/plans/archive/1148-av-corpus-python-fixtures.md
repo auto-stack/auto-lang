@@ -233,5 +233,11 @@ T-01 先核定现有文件声明可否承载 Python 夹具，以及选用的导�
 
 - `completion_kind: delivered`；`git mv docs/plans/1148-av-corpus-python-fixtures.md docs/plans/archive/`，`status: archived`，任务 T-01…T-05 共 5 项全部勾选（`current_step: 5 / total_steps: 5`）；相对链接已按归档目录修正（`../../specs/`、`../../../crates/`、`../KNOWN-DEBT-AND-RISKS.md`、`1137-…`）。
 - 债务：D-1137-01 关闭（关闭收据见该条）；新增 D-1148-01、D-1148-02 两条存量观察，D-1109 条补记 `ace-adapters` 同族 1 条。
+### `cleaned`
+
+- 移除前复核：worktree 干净（`git status` 空）、`plan-1148-dev` 的全部提交已是 master 祖先；`pwsh -NoProfile -File D:/autostack/wt-guard.ps1` 对 `.wt/lang-1148/auto-lang` 与兄弟 `.wt/lang-1148/auto-down` 均报 clean（移除前即时重跑）。
+- 已移除：worktree `D:/autostack/.wt/lang-1148/auto-lang`（约 43 s；两套 cargo `target` 树随之删除，不回收）、分支 `plan-1148-dev`、建组时自动补的 auto-down detached 兄弟检出（经 auto-down 仓 `git worktree remove`，位于其 master 提交 `456c86a`、本计划未改 auto-down）、空组目录 `.wt/lang-1148`。
+- 路径对账：本计划命令/日志实际用到的输出目录逐一核对——① `D:/autostack/plan-artifacts/plan-1148/`（约 16 MB：探针、日志、复跑报告、复审代理草稿）证据已折叠进 §11/§12，整目录删除；② worktree 内 `target/`、`experimental/ace/target/`（含已备 provider 闭包）随 worktree 删除；③ 用例运行器的系统临时目录 `tmcase-*` 由其自身清理（残留 0）；④ 本会话早期失败测试轮次遗留在系统临时目录的 7 个 `plan1148-*`（夹具目录与一份文件清单，按命名与 pid 确认为本会话产物）已删除。未发现其他盘符或散落的 `plan1148-*` 目录。保留件：无（无具名未解决问题持有）。登记表 `.retention/policy.json` 已刷新。
+- 归档后任务计数：T-01…T-05 共 5/5，`current_step: 5 / total_steps: 5`，`status: archived`。
 - 批量回归到期检查：计划号 1148 非 10 的倍数，也未达成具名里程碑，本计划不触发 `cargo t all`。
 - 部署观察：本计划只改测试基础设施与语料，不涉及面向生产的二进制或 Web bundle，无过期部署物。
