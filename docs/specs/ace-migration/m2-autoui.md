@@ -1176,6 +1176,7 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
 | 记录类型同一性 | 单元已从 `back.api` 导入，且自带 `type R { … }` 与后端记录**逐字段同构**（`str`≡`Str`、`[]T`≡`List<T>`） | 改为 `use back.api: … R`，去掉副本。不同构或未导入后端的单元不动 |
 | owned 字段读进字符串局部 | 纯 store handler 里 `f = .<str 字段>`，`f` 是已声明的字符串局部 | 补 `.clone()`（与既有的实参位、`var x str = .field` 同理） |
 | 存入后仍要读的局部列表 | 组件包模块 handler **顶层**的 `.字段 = 局部`，局部在本 handler 以 `List` 或 `List<…>` 声明，且同一 handler 后续语句（字符串之外）再出现 | 先 `for e in 局部 { 拷贝.push(e) }` 逐元素拷贝，再 `.字段 = 拷贝`。其余保持转移语义（见下） |
+| prep 注入的文本谓词 helper 形参借用（PLAN-1158） | `<recv>.contains(<arg>)` 被改写成注入的 `__p105_str_contains(recv, arg)` | helper 形参声明为借用视图 `str`（`__p105_str_contains(hay str, needle str)`），调用点不转移调用方的 owned 字符串；helper 只读 `len`/`slice`/`==`。own `Str` 形参会把 `.fired.contains(cur)` 的 `cur` 移走，使同一 handler 余下的 `+ cur` 视图读报 `mir.use-after-move (view source)`。注入的 `__p117_str_split_*` 同纪律 |
 
 ### 后端合同绑定与宿主入口（auto-ui `ace_back_api` / `ace_node_desktop`）
 

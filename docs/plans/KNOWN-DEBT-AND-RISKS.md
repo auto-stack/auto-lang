@@ -5943,12 +5943,13 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **关闭条件**：012 `--source` 装载退出 0 或预算裁定改判（须用户裁定）。
 - **关闭记录（2026-11-29，PLAN-1155 T-05）**：W110 预算裁定本就规定 AGE 组件面（携带 `ac.age.elem-view.v1`）走 64MB 档，且点名「012 Tick 形」为该档靶标；缺口的只是组件**事件文档**的 Auto/owned 腿没挂元素视图标记（collections 变体 `lower_checked_collections_age_component` 已挂）。PLAN-1155 在 `component_event_sessions.rs::lower_and_admit` 补挂该标记（auto-lang lang-1155 树），预算拒消失。复跑 012 `--source` 的下一首错改为 `mir.use-after-move`（见 D-1155-01，归 PLAN-1153 在途形状）。
 
-## D-1155-01 — 012 `--source`：`d___age_ev_on_Tick` `mir.use-after-move`（slot#108 view source）（OPEN，2026-11-29 PLAN-1155 T-05 登记，owner PLAN-1153）
+## D-1155-01 — 012 `--source`：`d___age_ev_on_Tick` `mir.use-after-move`（slot#108 view source）（CLOSED 2026-11-29，PLAN-1158 修复）
 
 - **现象**：012 `--source`（`P105_MEM_BACKEND=1`，组件登记入口）在 D-1154-05 关闭后停在 `event program compile failed: admit d___age_ev_on_Tick: Verify(Invalid { code: "mir.use-after-move", message: "read of moved slot slot#108 (view source)" })`（full/states-only 同错）。Tick 巨型 handler 内某视图源的槽在 move 后被再读。四行最小形状（`var shh = f"${.t_set_h}"` → 条件前缀 → 字段赋值 → 拼接复用）**不**复现，需 012 全量 Tick 上下文。
 - **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
 - **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
 - **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
+- **关闭记录（2026-11-29，[PLAN-1158](1158-age-tick-moved-str-view-source.md)）**：真因不在 012 语料、也不在 MIR 所有权规则，而在 AutoUI prep 注入的文本谓词 helper：`STR_CONTAINS_HELPER` 以 owned `Str` 声明 `hay`/`needle` 形参，`.fired.contains(cur)` 的调用把 Tick 处理器里的 `cur` 移进 helper，同一 handler 余下的 `.banner = "⏰ 闹钟 " + cur` 再取 `cur` 的视图即 use-after-move（诊断精确指向 view source）。helper 只读 `len`/`slice`/`==`，形参改为借用视图 `str`（与 `__p117_str_split_*` 同纪律，auto-ui `96e82404`）。复验：auto-ui 原例与 `D:/autostack/auto-clock` 原工程两个 `--source` 入口均退出 0、`errors=[]`、43 帧，两次 `ADnH` 后 `dispatch_log` 读回 `a_h 7→6→5`；确定性回归 `plan1158_012_contains_view_args` 2/2（形参借用 + prep 后准入）。auto-lang 零改动，所有权规则未放宽。
 
 ## D-1156-01 — 029 收藏夹视图在大目录下切换失败；受检桌面子车道上后端 HTTP 失败不进 `catch`（OPEN，2026-11-29 PLAN-1156 review 登记）
 
