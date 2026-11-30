@@ -144,7 +144,18 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       另修：`build_root` 的 scratch 目录改为**每次调用独立**（`.root-<pid>-<seq>`）——共享名让并行
       构建互相删除已暂存对象（宿主并行用例踩到）。
       **014-weather 全项通过**（`hourly=list:8`、`daily=list:5`，状态读回齐全）；**024-charts 首错前移**
-      到链接期 `undefined symbol: fmodf`（AC 模块无 CRT，登记 D-1167-04）。
+      到链接期 `undefined symbol: fmodf`（AC 模块无 CRT，登记 D-1167-04，见下条）。
+- [x] T-03 D-1167-04 修复（text-runtime `61f58f2b9c`）：`fmod`/`fmodf` 以精确整数长除法实现
+      （无浮点 `%`、无 libm），AC 模块的浮点取余与解释器逐位一致。门禁 `acmod_state_lane` **7/7**
+      （7.5 % 2.0 = 1.5、除数 0 = NaN）。**024-charts 构建并装载成功**，首错前移为 Tick 投递
+      （D-1167-05：AC 车道无 Tick 泵，属宿主时钟面）。
+- **WAVE2 基线（本分支，四块并行重测 + 按输入去重）**：**67/107**（本轮前 66/107；014 由
+      `build-pkg` 转 ok）。与 1097 分支的 70/107 差 **4 个图表 widget**（`line/area/bar/donut-chart`
+      报 `app::alertdialog: unknown function toast`）——已在 `dd99a20dba`（本轮改动之前）逐页复现，
+      归因为本分支缺少 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），不是本轮回归。
+      余下 40 个失败的最大桶仍是包/模块门（16 页 `bind source.undefined` / `unknown function`），
+      属 1097 包派生面；本车道面只剩 012（`av.text.scan/1`）、013（`list_field_view`，D-1167-02）、
+      024（Tick，D-1167-05）。
 - [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
       （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
       `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 存在时把 in-process 集合库作为第二支撑库传入。

@@ -6419,7 +6419,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：该函数能成功定义（或以具名前端诊断拒绝该页），并用门禁用例覆盖"对象列表构造 > N 项"。
   —— 已满足（014 通过代码生成；`acmod_list_cell_lane` 8 例 + 014 页面构建覆盖构建路径）。
 
-## D-1167-04 — AC 模块链不上 CRT：`fmod`/`fmodf` 导入在 DLL 链接期未定义（OPEN，2026-11-30 PLAN-1167 T-02b 实测）
+## D-1167-04 — AC 模块链不上 CRT：`fmod`/`fmodf` 导入在 DLL 链接期未定义（**已关闭 2026-11-30**，PLAN-1167 `61f58f2b9c`）
+
+- **修复**：text-runtime 以**精确整数长除法**实现 `fmod`/`fmodf`（不使用浮点 `%`、不依赖 libm），
+  AC 模块的 `%` 与解释器逐位一致；collections 运行时（嵌入 text-runtime）同时获得定义。
+- **门禁**：`acmod_state_lane` **7/7**（新增 `7.5 % 2.0 = 1.5`、除数 0 = NaN，经 double cell 往返）；
+  024-charts 由此**构建并装载成功**，首错前移到 Tick 投递（D-1167-05）。
+
+
 
 - **现象**：024-charts 的记录元素读回打通后，首错前移到
   `rust-lld: error: undefined symbol: fmodf`（引用者 `d_p3_stdm8_age_math_principal_angle`）。
@@ -6430,6 +6437,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   改写成可移植序列（引入误差，须与 AV 解释器逐位对齐）。
 - **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
 - **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
+
+## D-1167-05 — AC 宿主车道不投递 `Tick`（OPEN，2026-11-30 PLAN-1167 T-02b 实测）
+
+- **现象**：024-charts 构建/装载通过后，`AcGuestEngine::load_package` 直接拒：
+  `acmod.call.rejected: the module has a 'Tick' handler; timer-driven handlers are not delivered by this arm`。
+- **归因**：宿主 Tick 泵（`ace_node_desktop::step_component_ticks`，20ms 累加、`interval` 门控、
+  250ms 语义）只覆盖 `BridgeEngine::Component`（AV 组件引擎）。AC 车道的引擎没有
+  `tick_interval_ms()`，也不在泵的引擎集合里；AC 模块的 `Tick` 入口因此永远收不到调用。
+- **候选**：①给 AC 引擎实现 `tick_interval_ms()`（模块含 `Tick` handler 且有 `interval` cell 即 250ms）
+  并把 AC 引擎纳入 Tick 泵，`dispatch_event(instance,"Tick",None)` 走 `acmod.call`（payload 0）；
+  ②保持拒绝但在页级具名说明（会永久挡住图表类页）。
+- **owner**：AC 宿主的时钟面（引擎 API + 泵 + 派发）。
+- **关闭条件**：含 `Tick`+`interval` 的 AC 页在宿主中按间隔收到 Tick（值级用例 + 真窗帧），
+  024-charts 进入通项。
 
 ## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
 

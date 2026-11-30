@@ -835,3 +835,17 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **014 首错前移**：`state cell 'hourly' has 'record' elements; the host value model carries
   scalar/str list elements only` —— 即 T-02b（record 元素宿主值型），具名拒绝而非超限。
   WAVE2 仍 70/107（本次只改可构建性，未改页通项计数）。
+
+### 2026-11-30 r41 · T-02b 落地：014 通项；fmod 关闭；024 转 Tick 投递
+
+- 1167 `87a1d998d4` + auto-ui `c70d2cad`（T-02b）：record 列表元素按字段读回
+  （回执 `elements.fields` 发布 name/kind/type/width/offset；元素帧给镜像 + `str` 块；
+  宿主 `AceStateValue::Record`），**014-weather 全项通过**（`hourly=list:8`、`daily=list:5`）。
+  套件：`acmod_list_cell_lane` 9/9、ace-native 固定组 360/383（23 个失败与基线一致）、
+  auto-ui AC 套件单线程 20/20（record 断言翻转为读回）。
+- 1167 `61f58f2b9c`（D-1167-04）：text-runtime 定义 `fmod`/`fmodf`（精确整数长除法），
+  **024-charts 构建并装载成功**；首错前移到 `Tick` 投递（D-1167-05：AC 车道无 Tick 泵）。
+- **WAVE2（1167 分支实测，四块并行 + 去重，107 输入）**：**67/107**（本轮前 66/107）。
+  与 1097 分支 70/107 的差恰是 4 个图表 widget（`app::alertdialog: unknown function toast`），
+  已在 `dd99a20dba` 复现——本分支缺 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），
+  合入时随 1097 同步。余下 40 个失败中 16 页属包/模块门（1097 面），本车道面剩 012/013/024。
