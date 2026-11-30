@@ -83,6 +83,19 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -173,6 +186,21 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+19
+23
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -220,6 +248,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+Greeter started
+got msg
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -276,6 +318,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+got one
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -344,6 +399,21 @@ got two
 got one
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+got one
+got two
+got one
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -399,6 +469,19 @@ channel: "unit"
 fell through
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+fell through
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -446,6 +529,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+handler ran
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -508,6 +604,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+reached two
+reached three
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -644,6 +754,21 @@ farewell
 unknown
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+pong
+farewell
+unknown
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -695,6 +820,21 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+started
+got one
+stopped
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -765,6 +905,20 @@ got one
 got one
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+got one
+got one
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -818,6 +972,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+got one
+got one
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -952,6 +1120,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+sink got one
+sink got one
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -1233,6 +1415,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1271,6 +1466,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1298,6 +1506,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
 
 ### Probe ac-direct
 #ignore
@@ -1328,6 +1549,15 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message: "send on a closed task"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "a2x.program-exit"
+message-contains: "send on a closed task"
 
 ### Probe ac-direct
 #ignore
@@ -1448,6 +1678,15 @@ stage: "run"
 code: "lang.error"
 message: "task mailbox capacity must be at least 1"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "a2x.program-exit"
+message-contains: "mailbox capacity must be at least 1"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -1495,6 +1734,22 @@ exit: 42
 19
 23
 stopped
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+19
+23
+stopped
+value:42
 ```
 
 ### Probe ac-direct
@@ -1601,6 +1856,21 @@ exit: 42
 ```text
 one
 two
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+one
+two
+value:42
 ```
 
 ### Probe ac-direct
@@ -1836,6 +2106,15 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "run"
+code: "a2x.program-exit"
+message-contains: "async body trapped"
 
 ### Probe ac-direct
 #ignore

@@ -31,7 +31,12 @@ pub fn a2x_v_s(v: A2xStr) -> SchedValue { SchedValue::S(v) }
 pub fn a2x_v_unit(_v: ()) -> SchedValue { SchedValue::I(0) }
 pub fn a2x_un_unit(_v: SchedValue) {}
 pub fn a2x_v_lit(v: &str) -> SchedValue { SchedValue::S(a2x_str_from_lit(v).unwrap()) }
-pub fn a2x_un_i(v: SchedValue) -> i32 {
+// PLAN-1168 T-04 (actor messages): the mailbox value domain is int32; a
+// message declared as a 64-bit int narrows on send and widens on receive.
+pub fn a2x_v_i64(v: i64) -> SchedValue { SchedValue::I(v as i32) }
+pub fn a2x_un_i64(v: SchedValue) -> i64 {
+    match v { SchedValue::I(x) => x as i64, SchedValue::B(b) => i64::from(b), SchedValue::S(_) => 0 }
+}pub fn a2x_un_i(v: SchedValue) -> i32 {
     match v { SchedValue::I(x) => x, SchedValue::B(b) => i32::from(b), SchedValue::S(_) => 0 }
 }
 pub fn a2x_un_b(v: SchedValue) -> bool {

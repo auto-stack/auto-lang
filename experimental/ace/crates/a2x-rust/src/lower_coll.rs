@@ -2376,6 +2376,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         "a2x_v_s"
                     }
                 }
+                // PLAN-1168 T-04: the actor message domain is int32; a
+                // 64-bit-typed message value narrows at the boundary.
+                Ty::I64 | Ty::U64 | Ty::U32 | Ty::I8 | Ty::U8 => "a2x_v_i64",
                 _ => "a2x_v_i",
             };
             RExpr::PlainCall {
@@ -2389,6 +2392,9 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ty::Str | Ty::StrOwned => "a2x_un_s",
                 // PLAN-1168 T-03: awaiting a unit-valued future yields unit.
                 Ty::Unit => "a2x_un_unit",
+                // PLAN-1168 T-04: widen the int32 mailbox value back to the
+                // declared 64-bit message type.
+                Ty::I64 | Ty::U64 => "a2x_un_i64",
                 _ => "a2x_un_i",
             };
             RExpr::PlainCall {
