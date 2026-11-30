@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1073
-status: execution_done
+status: reviewed
 feature_name: AutoUI Tauri 工程接管
 author: [Codex]
 created_at: 2026-11-19
@@ -261,3 +261,11 @@ next: work（第 1/3 轮修复）。
 **修复轮次记账（work↔review 上限 3）**：review#1→修复1（F-1..F-9）、review#2→修复2（用户裁定补验 + lane 承载）、review#3→修复3（F-19/F-21/F-22/F-23 + 规范）、review#4→本次 F-25/F-26/F-27 小修（用户裁定已确认闭合；仅存测试时长与措辞）。已达上限，后续只做定向确认，不再开新一轮全量复审。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 7 | from: work | to: review | status: execution_done | outcome: pass（第 3 轮修复交付）| commits: lang 258cb1f84, ui e3e9e2cd | next: review（定向确认）`
+
+2026-11-30 stage: review（T-04 独立终审，`review_scope: final`，收口）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: **pass** | reviewer: 独立上下文子代理（与实施会话分离，同一冻结树）| reviewed_commit: auto-ui `e3e9e2cd`（+ 其定向确认后按复审预授权的精确两行修正 `b3519b82`）, auto-lang `258cb1f84`（+ `11a5882ba` 记录句修正）| base: lang `a47671c78`, ui `9546befe`。
+
+**复审轨迹（4 轮全量 + 1 轮定向确认，均在冻结树、两树干净）**：review#1 needs_fix（F-1 非记录类型写前拒绝、F-2 宽度桥接、F-3 capability 重生成、F-5 未处理 Result、F-6 stamp 绑定、F-7/8 规范、F-9 语言腿、F-4/F-10..13 记录）→ 修复 1；review#2 needs_fix（F-14 非 optional 路径的 `?int`、F-15 空记录、F-16..18 记录）→ 修复 2；用户裁定 V-TS-CONSUMER-UI 的 Tauri 格必须由界面 handler 触发 → lane 契约调用承载 + 真窗收据；review#3 确认用户裁定收据（非空反控）并把 F-19 归因更正（包面路径既有）、F-21/F-22/F-23 修复；review#4 只剩 F-25（新用例 >10s）与 F-26/F-27（措辞）→ 修复 3；定向确认 F-25/26/27 全过，新增 F-29（最小化用例空见证）→ 按复审给的可区分写法修正（handler 调 `store.Bump()`；缺单元即红）。
+
+**终审结论**：用户裁定的收据独立复现（生成界面点击 → `await add_note` → 后端记录渲染；撤权反控非空：同一断言在断链下失败，ACL 错误文本被复审者实测捕获）；AC-01/AC-02/AC-03 全 pass；F-19/F-21/F-22/F-25/F-26/F-27 闭合；剩余项皆"备注"级或已入债务（D-1073-01..08）。复审明示：F-29 修正后 **PLAN-1073 可合入**。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 8 | from: review | to: merge | status: reviewed | outcome: pass | reviewed_commit: ui b3519b82 + e3e9e2cd, lang 11a5882ba + 258cb1f84 | next: merge`
