@@ -243,25 +243,24 @@ pub fn a2x_sched_reply(value: SchedValue) -> i32 {
     0
 }
 
-pub fn a2x_sched_await(port: i32) -> SchedValue {
-    // PLAN-1067 review R-1067-4: an out-of-range or already-consumed future is
-    // the SAME named outcome as the other two lanes — never a silent zero.
+pub fn a2x_sched_await(port: i32) -> A2xResult<SchedValue> {
+    // PLAN-1168 T-05: an out-of-range, already-consumed or closed future is a
+    // CATCHABLE language error (the AV lane's `lang.error`), not a process
+    // abort — the ordinary `try`/`catch` chain observes it like any trap.
     let rrx = {
         let mut reg = registry().lock().unwrap();
         let idx = (port - 1).max(0) as usize;
         if idx >= reg.awaiters.len() {
-            a2x_sched_fail("sched: await on an unknown future");
+            return Err(AutoTrap::LangError);
         }
         reg.awaiters[idx].take()
     };
     let Some(rrx) = rrx else {
-        a2x_sched_fail("sched: await on an already-consumed future");
+        return Err(AutoTrap::LangError);
     };
     match rrx.recv() {
-        Ok(v) => v,
-        // The producer closed without publishing: the SAME named outcome the
-        // AV and native lanes report, never a silent zero value.
-        Err(_) => a2x_sched_fail("sched: task closed without replying"),
+        Ok(v) => Ok(v),
+        Err(_) => Err(AutoTrap::LangError),
     }
 }
 
@@ -393,14 +392,24 @@ fn a2x_sched_materialize(handle: i32) -> i32 {
 
 /// PLAN-1116 T-02: `await` on any deferred value (an ask future's live
 /// port or a lazy future's handle).
-pub fn a2x_sched_await_any(handle: i32) -> SchedValue {
+pub fn a2x_sched_await_any(handle: i32) -> A2xResult<SchedValue> {
     a2x_sched_await(a2x_sched_materialize(handle))
 }
 
 /// PLAN-1116 T-02: `go` on a future — materialize the lazy body (its
 /// thread runs to completion at the orderly drain) and discard the port.
 pub fn a2x_sched_detach(handle: i32) -> i32 {
-    let _ = a2x_sched_materialize(handle);
+    // PLAN-1168 T-05: `go` CONSUMES the deferred value — the terminal is
+    // spent, so a later `await` on the same handle is the catchable
+    // already-consumed language error (AV's late-reply `lang.error`).
+    let port = a2x_sched_materialize(handle);
+    if port >= 1 {
+        let mut reg = registry().lock().unwrap();
+        let idx = (port - 1) as usize;
+        if idx < reg.awaiters.len() {
+            reg.awaiters[idx] = None;
+        }
+    }
     0
 }
 

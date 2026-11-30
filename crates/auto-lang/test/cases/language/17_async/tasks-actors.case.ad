@@ -1641,9 +1641,14 @@ recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
-stage: "run"
-code: "a2x.program-exit"
-message-contains: "already-consumed future"
+exit: 0
+
+#### stdout
+
+```text
+42
+trap:LangError
+```
 
 ### Probe ac-direct
 #ignore
@@ -2281,6 +2286,20 @@ message: "await on an already-consumed future"
 
 ```text
 delivered
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+delivered
+trap:LangError
 ```
 
 ### Probe ac-direct
