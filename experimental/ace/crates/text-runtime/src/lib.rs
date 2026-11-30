@@ -1806,7 +1806,8 @@ pub extern "system" fn ac_rt_str_find(
         rt_fail(ERR_LEN_NEGATIVE);
         return ERR_LEN_NEGATIVE;
     }
-    if utf8_check(text, text_len as u32).is_err() || utf8_check(pattern, pattern_len as u32).is_err()
+    if utf8_check(text, text_len as u32).is_err()
+        || utf8_check(pattern, pattern_len as u32).is_err()
     {
         rt_fail(ERR_INVALID_UTF8);
         return ERR_INVALID_UTF8;

@@ -9049,7 +9049,9 @@ fn derive_event_items(
     let list_fields: Vec<bool> = node
         .fields
         .iter()
-        .map(|f| event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some()))
+        .map(|f| {
+            event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some())
+        })
         .collect();
     // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
     // is written by the init/handler surface, like a list).

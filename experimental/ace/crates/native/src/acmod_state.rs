@@ -234,12 +234,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
     };
     match module.types.get(elem as usize) {
         Some(
-            MirType::I32
-            | MirType::Bool
-            | MirType::Char
-            | MirType::I8
-            | MirType::U8
-            | MirType::U32,
+            MirType::I32 | MirType::Bool | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
         ) => Ok(meta(ListElemKind::Scalar, "int", 4, 0, Vec::new())),
         Some(MirType::I64) => Ok(meta(ListElemKind::Scalar, "i64", 8, 0, Vec::new())),
         Some(MirType::U64) => Ok(meta(ListElemKind::Scalar, "u64", 8, 0, Vec::new())),
@@ -250,9 +245,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             Ok(meta(ListElemKind::Str, "str", 16, 0, Vec::new()))
         }
         Some(MirType::Dyn) => Ok(meta(ListElemKind::Dyn, "dyn", 16, 0, Vec::new())),
-        Some(MirType::Object { .. }) => {
-            Ok(meta(ListElemKind::Object, "object", 16, 0, Vec::new()))
-        }
+        Some(MirType::Object { .. }) => Ok(meta(ListElemKind::Object, "object", 16, 0, Vec::new())),
         Some(MirType::Record(r)) => {
             let mut cache = std::collections::BTreeMap::new();
             let l = crate::layout::record_layout(module, elem, r, &mut cache)?;
@@ -262,19 +255,14 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             // nested record/collection leaf needs its own value form).
             let mut fields = Vec::with_capacity(r.fields.len());
             for (index, field) in r.fields.iter().enumerate() {
-                let (kind, width, type_name) =
-                    match module.types.get(field.ty as usize) {
+                let (kind, width, type_name) = match module.types.get(field.ty as usize) {
                     Some(MirType::F32) => (ListElemKind::Scalar, 4, "float"),
                     Some(MirType::F64) => (ListElemKind::Scalar, 8, "f64"),
                     Some(MirType::I64) => (ListElemKind::Scalar, 8, "i64"),
                     Some(MirType::U64) => (ListElemKind::Scalar, 8, "u64"),
                     Some(MirType::Bool) => (ListElemKind::Scalar, 4, "bool"),
                     Some(
-                        MirType::I32
-                        | MirType::Char
-                        | MirType::I8
-                        | MirType::U8
-                        | MirType::U32,
+                        MirType::I32 | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
                     ) => (ListElemKind::Scalar, 4, "int"),
                     Some(MirType::Str | MirType::StrView) => (ListElemKind::Str, 0, "str"),
                     other => {
@@ -287,7 +275,7 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
                             ),
                         ))
                     }
-                    };
+                };
                 fields.push(ElementField {
                     name: field.name.clone(),
                     kind,
@@ -711,7 +699,10 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
             .declare_function(
                 "mn_coll_list_len",
                 Linkage::Import,
-                &sig(vec![AbiParam::new(types::I64)], vec![AbiParam::new(types::I32)]),
+                &sig(
+                    vec![AbiParam::new(types::I64)],
+                    vec![AbiParam::new(types::I32)],
+                ),
             )
             .map_err(|e| MnError::Backend(format!("declare mn_coll_list_len: {e}")))?;
         let get = om
@@ -760,7 +751,10 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
             .declare_function(
                 "mn_coll_str_len_bytes",
                 Linkage::Import,
-                &sig(vec![AbiParam::new(types::I64)], vec![AbiParam::new(types::I32)]),
+                &sig(
+                    vec![AbiParam::new(types::I64)],
+                    vec![AbiParam::new(types::I32)],
+                ),
             )
             .map_err(|e| MnError::Backend(format!("declare mn_coll_str_len_bytes: {e}")))?;
         let drop = om
@@ -826,8 +820,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                     let len_fn = om.declare_func_in_func(len_id, fb.func);
                     let call = fb.ins().call(len_fn, &[bits]);
                     let len = fb.inst_results(call)[0];
-                    let okay =
-                        fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, len, 0);
+                    let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, len, 0);
                     let fail = fb.create_block();
                     let fits = fb.create_block();
                     let short = fb.create_block();
@@ -838,11 +831,9 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                     let neg = fb.ins().iconst(types::I32, -1);
                     fb.ins().return_(&[neg]);
                     fb.switch_to_block(fits);
-                    let enough = fb.ins().icmp_imm(
-                        IntCC::SignedGreaterThanOrEqual,
-                        cap,
-                        i64::from(4),
-                    );
+                    let enough =
+                        fb.ins()
+                            .icmp_imm(IntCC::SignedGreaterThanOrEqual, cap, i64::from(4));
                     fb.ins().brif(enough, write, &[], short, &[]);
                     fb.switch_to_block(short);
                     let minus = fb.ins().iconst(types::I32, -4);
@@ -954,19 +945,19 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 let flags = MemFlags::new();
                 let at = fb.ins().iadd_imm(state, i64::from(offset));
                 let bits = fb.ins().load(types::I64, flags, at, 0);
-                let scratch = fb.create_sized_stack_slot(
-                    cranelift_codegen::ir::StackSlotData::new(
+                let scratch =
+                    fb.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
                         cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
                         16,
                         3,
-                    ),
-                );
+                    ));
                 let scratch_addr = fb.ins().stack_addr(types::I64, scratch, 0);
                 let get = om.declare_func_in_func(get_id, fb.func);
                 let call = fb.ins().call(get, &[scratch_addr, bits, index]);
                 let runtime_status = fb.inst_results(call)[0];
-                let okay =
-                    fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, runtime_status, 0);
+                let okay = fb
+                    .ins()
+                    .icmp_imm(IntCC::SignedGreaterThanOrEqual, runtime_status, 0);
                 let fail = fb.create_block();
                 let elem = fb.create_block();
                 fb.ins().brif(okay, elem, &[], fail, &[]);
@@ -1067,8 +1058,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                                 let text = fb.ins().load(types::I64, flags, *addr, 0);
                                 let len_call = fb.ins().call(str_len, &[text]);
                                 let len = fb.inst_results(len_call)[0];
-                                let bad_len =
-                                    fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
+                                let bad_len = fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
                                 let next = fb.create_block();
                                 fb.ins().brif(bad_len, fail, &[len.into()], next, &[]);
                                 fb.switch_to_block(next);
@@ -1078,16 +1068,14 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                             }
                         }
                         // `needed = record_size + Σ (4 + len)`.
-                        let mut total =
-                            fb.ins().iconst(types::I32, i64::from(element.record_size));
+                        let mut total = fb.ins().iconst(types::I32, i64::from(element.record_size));
                         for slot in lens.iter().flatten() {
                             let at_len = fb.ins().stack_addr(types::I64, *slot, 0);
                             let len = fb.ins().load(types::I32, flags, at_len, 0);
                             total = fb.ins().iadd(total, len);
                             total = fb.ins().iadd_imm(total, 4);
                         }
-                        let enough =
-                            fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, total);
+                        let enough = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, total);
                         let fits = fb.create_block();
                         let short = fb.create_block();
                         fb.ins().brif(enough, fits, &[], short, &[]);
@@ -1147,8 +1135,9 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         fb.ins().return_(&[neg]);
                     }
                     ListElemKind::Dyn | ListElemKind::Object => {
-                        let code =
-                            fb.ins().iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
+                        let code = fb
+                            .ins()
+                            .iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
                         fb.ins().store(flags, code, status, 0);
                         let neg = fb.ins().iconst(types::I32, -1);
                         fb.ins().return_(&[neg]);

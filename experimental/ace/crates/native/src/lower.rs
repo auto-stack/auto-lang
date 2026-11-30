@@ -1213,13 +1213,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .ok_or_else(|| "storage.get needs a key argument".to_string())?;
         let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
         const SCRATCH: u32 = 4096;
-        let ss = self.fb.create_sized_stack_slot(
-            cranelift_codegen::ir::StackSlotData::new(
+        let ss = self
+            .fb
+            .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
                 cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
                 SCRATCH,
                 3,
-            ),
-        );
+            ));
         let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
         let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
         let r = self.coll_i32_call(
@@ -1233,7 +1233,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let owned = self.fb.create_block();
         self.fb.append_block_param(owned, types::I32);
         let minus_one = self.fb.ins().iconst(types::I32, -1);
-        self.fb.ins().brif(bad, fail, &[minus_one.into()], owned, &[r.into()]);
+        self.fb
+            .ins()
+            .brif(bad, fail, &[minus_one.into()], owned, &[r.into()]);
         self.fb.switch_to_block(owned);
         self.fb.seal_block(owned);
         let len = self.fb.block_params(owned)[0];
@@ -5524,10 +5526,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let r = self.coll_i32_call(
             "mn_coll_object_set",
             &[
-                types::I64, types::I64, types::I64, types::I64, types::I64, types::I64,
-                types::I64, types::I64, types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
             ],
-            &[bits, key_addr, tag, w[0], w[1], w[2], w[3], value_addr, init],
+            &[
+                bits, key_addr, tag, w[0], w[1], w[2], w[3], value_addr, init,
+            ],
         )?;
         self.negative_guard_reason(r, 30)?;
         Ok(())
@@ -5543,12 +5554,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// Fill `addr` with a RECORD node built from the record value at
     /// `src_addr`: each field is one `mn_coll_record_put`, which takes the
     /// field Cell (the runtime moves its value into the node).
-    fn fill_record_node(
-        &mut self,
-        ty: u32,
-        src_addr: Value,
-        addr: Value,
-    ) -> Result<(), String> {
+    fn fill_record_node(&mut self, ty: u32, src_addr: Value, addr: Value) -> Result<(), String> {
         let r = match self.mir_type(ty)? {
             MirType::Record(r) | MirType::RecordView(r) => r.clone(),
             _ => return Err(format!("list element type {ty} is not a record")),
@@ -5556,8 +5562,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let l = layout::record_layout(self.unit, ty, &r, &mut self.layouts)
             .map_err(|e| format!("record layout of {ty}: {e:?}"))?;
         let count = self.fb.ins().iconst(types::I64, r.fields.len() as i64);
-        let status =
-            self.coll_i32_call("mn_coll_record_new", &[types::I64, types::I64], &[addr, count])?;
+        let status = self.coll_i32_call(
+            "mn_coll_record_new",
+            &[types::I64, types::I64],
+            &[addr, count],
+        )?;
         self.negative_guard(status)?;
         let node = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
         for (index, field) in r.fields.iter().enumerate() {
@@ -5649,13 +5658,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             SlotRep::Pair { .. } => {
                 let node = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
                 const SCRATCH: u32 = 4096;
-                let ss = self.fb.create_sized_stack_slot(
-                    cranelift_codegen::ir::StackSlotData::new(
-                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
-                        SCRATCH,
-                        3,
-                    ),
-                );
+                let ss =
+                    self.fb
+                        .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            SCRATCH,
+                            3,
+                        ));
                 let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
                 let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
                 let len = self.coll_i32_call(
@@ -5669,15 +5678,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let owned = self.fb.create_block();
                 self.fb.append_block_param(owned, types::I32);
                 let minus_one = self.fb.ins().iconst(types::I32, -1);
-                self.fb.ins().brif(bad, fail, &[minus_one.into()], owned, &[len.into()]);
+                self.fb
+                    .ins()
+                    .brif(bad, fail, &[minus_one.into()], owned, &[len.into()]);
                 self.fb.switch_to_block(owned);
                 self.fb.seal_block(owned);
                 let len = self.fb.block_params(owned)[0];
-                let (p, l) = self.abic_call(
-                    "ac_rt_own_from_lit",
-                    &[types::I64, types::I32],
-                    &[buf, len],
-                )?;
+                let (p, l) =
+                    self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[buf, len])?;
                 self.negative_guard(l)?;
                 self.replace_owned_text(dst, p, l)?;
                 Ok(())
@@ -5689,9 +5697,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.copy_cell(cell, to);
                 Ok(())
             }
-            _ => Err(
-                "PLAN-1167 T-02b: record list elements need the host value model".to_string(),
-            ),
+            _ => Err("PLAN-1167 T-02b: record list elements need the host value model".to_string()),
         }
     }
 

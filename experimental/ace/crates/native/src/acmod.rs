@@ -553,8 +553,14 @@ fn build_root_from_program(
         eprintln!("ZZMIR ENTER funcs={}", module.funcs.len());
         for f in &module.funcs {
             eprintln!("ZZMIR fn {} blocks={}", f.name, f.blocks.len());
+            for (si, sl) in f.slots.iter().enumerate() {
+                eprintln!("ZZMIR  s{si} ty={} kind={:?}", sl.ty, sl.kind);
+            }
             for b in &f.blocks {
                 eprintln!("ZZMIR  block insns={}", b.instrs.len());
+                for ins in &b.instrs {
+                    eprintln!("ZZMIR   {ins:?}");
+                }
             }
         }
     }
@@ -860,7 +866,10 @@ pub fn build_root_package(
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("ACE_DUMP_MIR").is_ok() {
-        eprintln!("BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}", units.len());
+        eprintln!(
+            "BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}",
+            units.len()
+        );
     }
     let checked = ace_core::source::age_package::compile_age_package_event_program(
         units,

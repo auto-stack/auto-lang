@@ -304,6 +304,22 @@ impl ListLane {
         String::from_utf8(buf).expect("utf8")
     }
 
+    /// `acmod.state.release`: free every live owned cell, zero the root.
+    fn release(&self, root: &mut Vec<u64>) -> i32 {
+        let state = self.receipt.state.as_ref().expect("state block");
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(&state.release_entry)
+            .expect("release export");
+        // Safety: the release frame is `(state) -> i32`.
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+
     /// Read an i32 cell through its field frame.
     fn read_int(&self, ordinal: usize, root: &mut Vec<u64>) -> i32 {
         let symbol = &self.receipt.cell_symbols[ordinal];
@@ -594,4 +610,60 @@ fn a_text_element_view_copies_out() {
     assert_eq!(lane.init(&mut root), 0, "init");
     assert_eq!(lane.call_msg("Copy", &mut root), 0, "rows[1] view");
     assert_eq!(lane.read_str(1, &mut root), "Jing", "the view copied out");
+}
+
+
+const ROLLBACK_SOURCE: &str = r#"
+node RollbackProbe {
+    msg { Reset, Boom }
+    model {
+        var rows []int = [1, 2]
+        var zero int = 0
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on {
+        .Reset -> { .rows = [7, 8] }
+        .Boom -> {
+            .rows = [9]
+            .n = .n / .zero
+        }
+    }
+}
+"#;
+
+/// AC-03: a failing call's list write is rolled back — the epoch restores the
+/// cell image, the superseded node is released through the deferred queue, and
+/// the NEW node allocated inside the failed call never becomes the cell's
+/// value (a write-then-fail leaves the previous list readable).
+#[test]
+fn a_failed_call_rolls_the_list_back() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(ROLLBACK_SOURCE, "list_rollback");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.len(0, &mut root), 2, "the declared two elements");
+    assert_eq!(lane.call_msg("Reset", &mut root), 0, "a rewrite commits");
+    let first = lane.elem(0, 0, &mut root, 4).expect("element 0");
+    assert_eq!(
+        i32::from_le_bytes([first[0], first[1], first[2], first[3]]),
+        7,
+        "the committed rewrite"
+    );
+    // The write lands, then the divide by zero fails the call: rollback.
+    assert!(lane.call_msg("Boom", &mut root) < 0, "the failing call");
+    assert_eq!(lane.len(0, &mut root), 2, "the pre-failure list is back");
+    let first = lane.elem(0, 0, &mut root, 4).expect("element 0 after rollback");
+    assert_eq!(
+        i32::from_le_bytes([first[0], first[1], first[2], first[3]]),
+        7,
+        "the rolled-back write is gone"
+    );
+    assert_eq!(
+ lane.release(&mut root),
+        0,
+        "release after a rollback still succeeds"
+    );
 }
