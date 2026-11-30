@@ -1376,3 +1376,41 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   已逐一对照确认是环境而非回归（011 在错误库下红、正确库下绿）。
 - **未做**：D-1097-16（嵌套列表字段）与 D-1097-15 缺口 2（列表元素读出）的 lowering 实现；两 worktree 无
   auto-ui 改动。T-04/T-09 仍按 r49 裁定挂起。
+
+### 2026-11-30 r70 · D-1097-16 落地：记录值内的嵌套 List 载体（028 再前移一层，WAVE2 仍 84/107）
+
+auto-lang 提交 `3e8a710171`（`plan-1097-dev`）；auto-ui 无改动。
+
+- **定位**：028 的拒绝来自 `ApplyFilter` 内 `command_results.push({… keywords: [], …})`——对象字面量铸成的
+  行记录带 `keywords: List` 字段（记录 `t_rec_…_PaletteCommand`），mn 的布局面只认标量/文本/嵌套记录。
+- **实现**（`native/src/layout.rs`、`lower.rs`）：`List` 字段按 collections `Cell { bits, owned }` 镜像占 16B/8 对齐，
+  成为记录里与 `Str` 路径并列的 owned 叶；新增 `list_field_paths`，在 Str 路径的全部消费点同构接入：
+  入口清零、出口清扫（`mn_coll_drop`）、`Aggregate`（转入＋嵌套记录操作数清零）、`FieldSet`（旧节点 drop、
+  新值转入）、`FieldMove`、`Move`、`Drop`、`Clone`（`mn_coll_clone` 受检引用拷贝）；字段读（`FieldGet`）取
+  引用拷贝；记录进列表节点时列表字段按引用共享（`fill_record_node`）。仅 wide-carrier 车道，其余车道具名拒。
+- **状态根边界**：根内的**记录 cell**带嵌套列表字段时具名拒（`acmod.state.unsupported-carrier`）——根按
+  `str_offsets` 逐叶释放/读回，尚无嵌套列表叶的形式；避免释放时泄漏节点。
+- **顺带修的既有缺口**：状态根延迟释放队列容量估计只数 `Str` 槽，不数带 `Str` 字段的记录槽；构造记录临时值的
+  handler 会溢出并污染 epoch（`-31`）。估计器改为按"文本叶"计数（文本槽 1、记录槽按 Str 路径数）。
+- **判别力**：新增 `acmod_package_lane::a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares`
+  （构造带 `["a","b"]` 的记录 → 整记录 `move` 替换 → 读 `u.tags[1]` 得 `b` → 推入 `List<Tagged>`）。负控：暂存
+  lowering 改动后用例在布局处红（`type … List … outside the mn data/owned surface`）。用例为**单次派发**——见
+  D-1097-17。调试期间逐项二分（仅构造／仅读／仅 move／仅 push 各自绿），并用运行库 trace 取到真实计数。
+- **结果**：WAVE2 **84/107 不变**，p22→p23 逐页无页转红（`wave2-p23-107.json`）。
+  - **028-launcher**：越过嵌套列表布局，现停在
+    `object/dynamic slot type 8 (Nil) … fn d_p15_…_palette_commands`——同一 handler 内 `.ranked = []` 重赋值后该列表
+    的 HIR 元素型为 `Nil`，`for item in .ranked` 的 `ListPlace`/`PlaceGet` 结果槽即 `Nil`。属列表元素型推断
+    （D-1097-14 同族），记 **D-1097-18**。
+  - **treeview/filetree**：未变——它们停在更早的 `mir.clone-type: clone from type 37 into type 3`（filetree 40→7），
+    尚未走到嵌套列表布局；r68 记的 `mir.dyn.whitelist` 要在给了声明元素型之后才出现。D-1097-16 的**载体层**已
+    落地，**构造/元素型层**仍 OPEN。
+- **回归**：`acmod_package_lane` 6/6；`cargo t ace-native` 389 run / **366 过** / 23 红 / 19 跳过（23 红＝`sched_m2_1067`
+  22 条 D-1129-06 ＋ `console_out_native_1041` 1 条 D-1142-05，基线）；`ace-core --lib` 126 过 / 2 红（既有）；
+  auto-ui `ace_node_desktop_ac` **20/20**。
+- **环境备注**：本轮中途 worktree 的 `experimental/ace/target/runtime-release` 与 auto-ui 的
+  `target/ace-node-desktop/out` 被清掉（非本会话操作），表现为"tool identity 路径不存在"/"prepared Rust provider
+  missing or stale"。已按原配方恢复（`tests/text-runtime` 下 `cargo build -p ace-text-runtime --profile
+  runtime-release --locked`；`ace_node_desktop_window --prep-only`，**不带** `ACE_NODE_DESKTOP_PREPARED_RUSTC`，
+  该变量只在跑测试时设），恢复后三套均回到基线。
+- **未做**：从列表读回带嵌套列表的记录（D-1097-15 缺口 2 的元素读出桥，记录元素在 mn 里是 Cell 镜像而非布局字节）；
+  根内记录 cell 的嵌套列表叶形式；treeview/filetree 的元素型/构造层。

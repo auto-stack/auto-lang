@@ -6283,6 +6283,31 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   ——记录字段内嵌套 `List` 过不了 mn 布局面（`native/src/layout.rs` 只认标量/文本/嵌套记录）。即本债务除了
   构造路径，还含**载体/布局**一层：记录内的列表字段需按 collections `Cell` 镜像（16B）入 mn 布局。
   关闭条件追加：028-launcher 原页越过该拒绝。
+- **进展（2026-11-30 r70，auto-lang `3e8a710171`）**：**载体/布局层已落地**——`List` 字段按 16B Cell 镜像入 mn 记录布局，
+  并以 `list_field_paths` 接入 Str 路径的全部所有权点（清扫/转移/替换/克隆/节点共享）。028 已越过该拒绝（现停在
+  D-1097-18 的 `Nil` 元素型）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
+  （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
+  关闭条件不变：treeview/filetree 原页复验。
+
+## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：`acmod_state::queue_capacity` 以"文本槽数 + GlobalSet/Take 点数 + 4"估计一次派发的文本释放数。临时槽被
+  回收复用时每次写入各释放一次（循环体尤甚），实际释放数无静态上界；溢出即污染 epoch，调用返回 `-31`
+  （`ERR_QUEUE_FULL`）并回滚。实测：一个构造两条嵌套列表记录并读一个元素的 handler，首次派发释放 16、第二次 21，
+  估计值 18（r70 修正前为 14）。
+- **已做**：估计器补记记录槽的 `Str` 路径（原先只数文本槽，记录临时值一律漏计）。
+- **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
+  不能在调用中途盲目冲刷（回滚要靠延迟保活）。
+- **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
+
+## D-1097-18 — `.ranked = []` 重赋值后列表元素型为 `Nil`（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：028-launcher `ApplyFilter` 里 `var ranked = []`（模型字段）在 handler 内 `.ranked = []` 重赋值后，该列表的
+  HIR 元素型成为 `Nil`；`for item in .ranked` 经 `read_list_place`/`elem_vt_of` 得到 `ListPlace{elem: Nil}`，
+  `PlaceGet` 的结果槽类型为 `Nil`，被 mn 以 `object/dynamic slot type … (Nil) is outside the mn data/owned surface` 拒。
+- **归口**：resolver/HIR 对空列表字面量重赋值的元素型推断（与 D-1097-14 同族：元素型未从后续 push 传播）。AV 面按动态
+  值执行，不受影响。
+- **关闭条件**：028-launcher 越过该槽并继续到下一层；须有"空列表重赋值后元素型仍为元素记录/Dyn"的定向用例。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
