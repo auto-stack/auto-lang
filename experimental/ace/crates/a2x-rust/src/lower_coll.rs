@@ -590,6 +590,23 @@ impl<'a, 'v> CollLower<'a, 'v> {
         }
     }
 
+    /// PLAN-1168 T-03: an IMMUTABLE record receiver's field place — a
+    /// View-mode record param (`&self`) whose field this expression reads.
+    fn field_of_view_record_param(&self, e: hir::ExprId) -> bool {
+        let hir::ExprKind::FieldGet { base, .. } = &self.f.body.exprs[e.0 as usize].kind else {
+            return false;
+        };
+        let hir::ExprKind::ReadLocal { local } = &self.f.body.exprs[base.0 as usize].kind else {
+            return false;
+        };
+        let Some(d) = self.f.body.locals.get(local.0 as usize) else {
+            return false;
+        };
+        matches!(d.role, hir::LocalRole::Param)
+            && !matches!(d.param_mode, hir::ParamMode::MutBorrow | hir::ParamMode::MoveOwn)
+            && matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Record(_)))
+    }
+
     /// PLAN-1168 T-02 (D-1145-01): the resolver's nested index-place base
     /// temp (`__agg_pl_b_*`) — it holds an ELEMENT PLACE, never a value.
     fn is_index_place_base(&self, id: hir::LocalId) -> bool {        self.locals
@@ -2250,6 +2267,25 @@ impl<'a, 'v> CollLower<'a, 'v> {
         Ok(RExpr::Local(name))
     }
 
+    /// A temp the generated code passes as `&mut` at a call site the HIR
+    /// does not model (PLAN-1168 T-03) — always a mutable binding.
+    fn coll_temp_mut(
+        &self,
+        id: hir::ExprId,
+        ty_str: String,
+        call: RExpr,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        let name = format!("e{}", id.0);
+        out.push(RStmt::CollLet {
+            name: name.clone(),
+            ty_str,
+            mutable: true,
+            init: self.wrap(id, call),
+        });
+        Ok(RExpr::Local(name))
+    }
+
     #[allow(clippy::too_many_lines)]
     /// PLAN-968: lower one scheduler intrinsic call on the collections
     /// path — the same runtime mapping as the scalar lane (threads +
@@ -2864,7 +2900,44 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             // produced `&mut (&mut ...)` behind `&self`.
                             || matches!(&v, RExpr::RefMut { .. });
                         if !bare_param {
-                            args.push(RExpr::RefMut { inner: Box::new(v) });
+
+                            if self.field_of_view_record_param(*a) {
+                                // PLAN-1168 T-03: a `&self` receiver cannot
+                                // lend `&mut` to its fields. The callee's
+                                // contract is READ-ONLY over the immutable
+                                // receiver, so lend a CLONE instead (AV
+                                // readers observe the same values).
+                                let place = match v {
+                                    RExpr::Ref { .. } => v,
+                                    RExpr::RefMut { inner } => RExpr::Ref { inner },
+                                    other => RExpr::Ref {
+                                        inner: Box::new(other),
+                                    },
+                                };
+                                let list_ty =
+                                    self.view.resolve_use_ty(self.f.body.exprs[a.0 as usize].ty)?;
+                                if let Ty::List(list_id) = list_ty {
+                                    let elem = self.view.list_elem(list_id)?;
+                                    let call = RExpr::CollCall {
+                                        func: "a2x_coll_list_clone".into(),
+                                        turbo: Some(rust_ty_str(self.view, elem)),
+                                        args: vec![place],
+                                    };
+                                    let temp = self.coll_temp_mut(
+                                        *a,
+                                        rust_ty_str(self.view, list_ty),
+                                        call,
+                                        out,
+                                    )?;
+                                    args.push(RExpr::RefMut {
+                                        inner: Box::new(temp),
+                                    });
+                                } else {
+                                    args.push(RExpr::RefMut { inner: Box::new(place) });
+                                }
+                            } else {
+                                args.push(RExpr::RefMut { inner: Box::new(v) });
+                            }
                         } else {
                             args.push(v);
                         }
@@ -3406,12 +3479,31 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // field path — never a copy (independence needs an
                 // explicit `.clone()`).
                 if matches!(fty, Ty::List(_)) {
-                    return Ok(RExpr::RefMut {
-                        inner: Box::new(RExpr::FieldPath {
-                            base: Box::new(b),
-                            path: names,
-                        }),
-                    });
+                    let fp = RExpr::FieldPath {
+                        base: Box::new(b),
+                        path: names,
+                    };
+                    // PLAN-1168 T-03: a `&self` receiver cannot lend its
+                    // field as `&mut`; the read CLONES (an immutable
+                    // receiver's field is read-only by contract).
+                    if self.field_of_view_record_param(id) {
+                        let list_ty = self.view.resolve_use_ty(e.ty)?;
+                        if let Ty::List(lid) = list_ty {
+                            let elem = self.view.list_elem(lid)?;
+                            let call = RExpr::CollCall {
+                                func: "a2x_coll_list_clone".into(),
+                                turbo: Some(rust_ty_str(self.view, elem)),
+                                args: vec![RExpr::Ref { inner: Box::new(fp) }],
+                            };
+                            return self.coll_temp(
+                                id,
+                                rust_ty_str(self.view, list_ty),
+                                call,
+                                out,
+                            );
+                        }
+                    }
+                    return Ok(RExpr::RefMut { inner: Box::new(fp) });
                 }
                 // PLAN-1115 (T-05): an OWNED field read (text / record /
                 // variant) CLONES — a partial move out of the record would
@@ -4133,7 +4225,21 @@ fn owned_target(w: &CollLower<'_, '_>, local: u32) -> bool {
 }
 
 fn is_copy(ty: Ty) -> bool {
-    matches!(ty, Ty::I32 | Ty::Bool | Ty::Char)
+    // PLAN-1168 T-03: every numeric scalar is a Copy cell (list element
+    // reads copy; never a borrow view). Floats joined with the JSON library.
+    matches!(
+        ty,
+        Ty::I32
+            | Ty::I8
+            | Ty::U8
+            | Ty::U32
+            | Ty::I64
+            | Ty::U64
+            | Ty::F32
+            | Ty::F64
+            | Ty::Bool
+            | Ty::Char
+    )
 }
 
 /// The nominal variant table of a collections view (PLAN-904).

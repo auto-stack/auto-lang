@@ -748,6 +748,48 @@ pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
 pub fn a2x_lang_u64_i32(value: u64) -> A2xResult<i32> {
     i32::try_from(value).map_err(|_| AutoTrap::Overflow)
 }
+// PLAN-1168 T-03: the float element forms (`List<f64>` in the ordinary JSON
+// library) are Copy cells with no owned payload.
+impl A2xCollElem for f64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for f32 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for i64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for u64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for u32 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
 /// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
 /// scalars render as Display text, containers as the AV lane's literal
 /// rendering (`[a, "b"]`, `{k: 1}`; strings quoted inside containers, bare
