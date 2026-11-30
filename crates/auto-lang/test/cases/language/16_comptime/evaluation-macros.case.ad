@@ -418,6 +418,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
 exit: 2
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:2
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -625,6 +638,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.sourc
 stage: "resolve"
 code: "cte.capability/denied"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.capability/denied"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -735,6 +756,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.sourc
 stage: "resolve"
 code: "cte.type/value-domain"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.type/value-domain"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -763,6 +792,14 @@ fn main() int { let xs = #{ [40, 2] }; return xs[0] + xs[1] }
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "cte.type/value-domain"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "cte.type/value-domain"
 

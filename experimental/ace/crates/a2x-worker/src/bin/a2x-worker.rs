@@ -752,8 +752,13 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                     ace_source_query::instantiate_auto_program(program, &module_path, &caps)?;
                 }
                 if src.contains('#') {
-                    let mut service =
-                        ace_source_cte::CtService::new(ace_source_cte::MemoryEnvelopeSink::new());
+                    // PLAN-1168 T-03: the CT service carries the request's
+                    // capability axes (the AV lane's own constructor), so
+                    // meta/capability diagnostics match the declared caps.
+                    let mut service = ace_source_cte::CtService::for_auto(
+                        ace_source_cte::MemoryEnvelopeSink::new(),
+                        caps.clone(),
+                    );
                     let _counters = service.counters();
                     ace_source_cte::product::prepare_auto_ct(
                         &mut service,
