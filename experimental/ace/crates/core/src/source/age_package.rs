@@ -6917,4 +6917,49 @@ widget App {
         )
         .unwrap_or_else(|ds| panic!("derived record-list cell: {ds:?}"));
     }
+
+    // PLAN-1097 T-03b: a `{ … }` literal pushed into a `[]Record` model list
+    // is a fresh construction of that record (016's `cells.push({ … })`).
+    // The AGE execution face erases the values to Dyn; each is materialized at
+    // the declared field type and a borrowed `str` is owned.
+    const OBJECT_PUSH_ENTRY: &str = r#"
+type Row {
+    x int
+    label str
+}
+widget App {
+    msg { Add }
+    model {
+        rows []Row = []
+    }
+    on {
+        .Add -> {
+            .rows.push({ x: 1, label: "a" })
+        }
+    }
+    view {
+        text "x"
+    }
+}
+"#;
+
+    #[test]
+    fn an_object_literal_pushed_into_a_record_list_is_a_fresh_construction() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: OBJECT_PUSH_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("object literal push into a record list: {ds:?}"));
+    }
 }

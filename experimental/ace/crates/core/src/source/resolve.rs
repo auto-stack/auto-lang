@@ -10652,6 +10652,74 @@ impl<'a, 's> FnResolver<'a, 's> {
         }
     }
 
+    /// PLAN-1097 T-03b: reinterpret a `{ … }` object literal as a fresh
+    /// construction of the record the target list carries. Every declared
+    /// field must appear exactly once; literals retag to the field type and a
+    /// borrowed `str` value is owned (`.to(Str)`), which keeps the source
+    /// local readable (016's `date: ds` also used in `cell_class`).
+    /// Returns false (leaving `value` untouched) when the shape does not map.
+    fn object_to_record_ctor(&mut self, elem: VT, value: &mut ResolvedExpr) -> bool {
+        let VT::Rec(ri) = elem else {
+            return false;
+        };
+        let RExprKind::ObjectCtor { keys, args } = &value.kind else {
+            return false;
+        };
+        let field_vts: Vec<(String, VT)> = self
+            .records
+            .get(ri)
+            .map(|record| {
+                record
+                    .fields
+                    .iter()
+                    .map(|field| (field.name.clone(), field.vt))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if field_vts.is_empty() || keys.len() != args.len() || field_vts.len() != keys.len() {
+            return false;
+        }
+        let keys = keys.clone();
+        let args = args.clone();
+        let mut resolved: Vec<(String, ResolvedExpr)> = Vec::with_capacity(args.len());
+        let mut seen: Vec<String> = Vec::new();
+        for (key, mut arg) in keys.into_iter().zip(args) {
+            let Some(name) = key.text().map(str::to_string) else {
+                return false;
+            };
+            let Some((field, want)) = field_vts.iter().find(|(field, _)| *field == name) else {
+                return false;
+            };
+            if seen.contains(field) {
+                return false;
+            }
+            seen.push(field.clone());
+            retag_literal(&mut arg, *want);
+            if arg.vt == VT::Dyn {
+                // The AGE execution face erases object-literal values to Dyn;
+                // materialize each at the declared field type (DYN_TAKE).
+                arg = self.coerce_expected_dynamic(arg, *want);
+            }
+            if *want == VT::StrOwned && arg.vt == VT::Str {
+                arg = Self::own_dynamic_text(arg);
+            }
+            if arg.vt != *want {
+                return false;
+            }
+            resolved.push((name, arg));
+        }
+        if seen.len() != field_vts.len() {
+            return false;
+        }
+        let span = value.span;
+        *value = ResolvedExpr {
+            span,
+            vt: elem,
+            kind: RExprKind::CtorNamed { rec: ri, fields: resolved },
+        };
+        true
+    }
+
     fn coerce_expected_dynamic(&mut self, value: ResolvedExpr, expected: VT) -> ResolvedExpr {
         if self.coll.age_package && value.vt == VT::Dyn && expected == VT::F32 {
             let op = super::json_ops::JSON_NUMBER_F32;
@@ -16360,6 +16428,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                             retag_literal(&mut a.value, fvt.vt);
                         }
                     }
+                }
+            }
+            // PLAN-1097 T-03b: a `{ … }` literal pushed into a list of a
+            // named record is a fresh construction of that record (016's
+            // `cells.push({ label: …, date: ds, … })`). Map the keys onto the
+            // declared fields and own a borrowed `str` field value; otherwise
+            // keep the named move-required rejection.
+            RExprKind::ObjectCtor { .. } if matches!(*elem, VT::Rec(_)) => {
+                if !self.object_to_record_ctor(*elem, value) {
+                    self.bind_err(
+                        "source.move-required",
+                        "an owned element value must be a whole-local `.move` or a fresh construction"
+                            .to_string(),
+                        span,
+                    );
                 }
             }
             RExprKind::Method {
