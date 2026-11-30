@@ -999,3 +999,32 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `widget compile thread panicked` 拦下（AV 投影线程；与 r27 记录的环境性摆动同型）。
   项目链真窗需单独定位该 panic，不能据此判 AC 页失败；单源 widget 页真窗已成立。
 - 真窗覆盖仍以逐页/代表页推进；76→79 的页级结果不冒充真窗通过。
+
+### 2026-11-30 r48 · 最小复现与归口：装配缺口已补，027/019/future 归能力面
+
+- **装配平权提交**（auto-lang `b3223ac258`）：AC 事件程序改与 AV 包车道同口径——
+  ①`.split(…)` 不再硬编码为未链接（`split=true`）；②派生体可能来自被投影的 store 单元，
+  import 映射改用**全部绑定单元的并集**；③`import_symbol_map` 补多段包模块
+  （`bps.navigation.filetree.tree_util`）；④传入 legacy widget 与数值提升跨度
+  （被内联进 widget 的 store 体允许 int↔float 提升）。WAVE2 仍 **79/107**、无回归；
+  `ace-core` 124 过（2 红为 master 既有）；`ace_node_desktop_ac` 20/20。
+- **前移**（未转绿）：025 越过 `name_key`/数值提升到 `native f32 text display is unsupported`；
+  041 越过 `toggle_id`/参数提升到 verify 参数面（f32 形参 vs i32 实参）；031-paint 越过 `split`
+  到 `view-escape`（owned 元素视图）。
+- **最小复现结论与归口**：
+
+  | 面 | 页 | 复现事实 | 归口 |
+  |---|---|---|---|
+  | `auto.*` 宿主原生 | 027 | `components::native_directory: unknown module auto`；`stdlib/auto/{fs,file,image,path}.at` 是 `#[vm]` 宿主函数，AC 宿主无对应 action | **能力面**：AC 宿主原生 provider（D-1097-09） |
+  | router navigation | 019 | `source.age.handler-navigation`；`ace_ac_guest` 无导航入口/路由宿主协议 | **能力面**：AutoUI 路由宿主协议（D-1097-10） |
+  | future/scheduler | 022、031-image | `expected list, found future`、`future.clone` | **能力面**：A2R/调度车道（D-1097-11） |
+  | 裸 `[]` 宿主 JSON | 017/020/030 | 只有 `Http.get_json`/`data.entries` 赋值，无唯一元素类型 | **T-03b 债务** D-1097-08（usage-derived 形状） |
+  | `list_remove` | 038 | `av.collections/1` 指令在 mn 面外 | **1167 collections 车道**扩展 |
+  | f32 文本显示 | 025 | `native f32 text display is unsupported` | lowering 文本显示面 |
+  | 参数数值提升 | 041 | verify：param 0 (f32) vs eval_args[0] (i32) | verify/type 面 |
+  | view-escape | 031-paint | 整 owned 元素当值读 | 所有权车道 |
+  | `mir.clone-type` | filetree/treeview | clone 类型不匹配 | MIR/lowering |
+  | 其余 | 002/003/005/007/011/015/016/018/021/023/026/028/029/032/code-editor | 各自具名首错（lex/style-call/self/None/返回注解/路由页 fn/`?T`/record/outbound/move/http.client） | 按页登记 |
+
+- **结论**：包派生面里能靠“同 AV 装配”修的都已在 T-03b 收口；剩下 28 页不再是 T-03b 的接线问题，
+  逐页归入上述能力/车道面。1097 保留原页复验与 W2 签发，T-04/T-09 待能力面回收后再走。

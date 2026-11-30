@@ -6181,6 +6181,28 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：由视图字段访问推出唯一元素形状并落到 List cell 读回，或提供可读回的动态列表载体；
   否则维持具名拒绝并在 W2 分母中按用户裁定具名排除。
 
+## D-1097-09 — AC 宿主没有 `auto.*` 原生 provider（fs/file/image/path）（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：027-file-manager 的 `components::native_directory` 报 `unknown module auto`；源码为
+  `use auto.fs/auto.file/auto.image/auto.path`，而 `stdlib/auto/*.at` 的这些函数是 `#[vm]` 宿主
+  原生（无 Auto 体）。
+- **归口**：**能力面**——AC 宿主需要对应的 fs/file/image/path host action（或按验收合同具名排除该页）；
+  不是包单元装配能补的（组件单元已进 units，缺的是原生实现）。
+- **关闭条件**：027 在 AC 包车道构建并在缺失原生面之外完成读回，或该页按合同具名排除并记入 W2 分母说明。
+
+## D-1097-10 — AC 事件车道没有 router navigation 宿主入口（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：019-video-app 报 `source.age.handler-navigation: router navigation requires a checked widget host`；
+  `ace_ac_guest` 无导航/路由代次提交入口。
+- **归口**：**能力面**——AutoUI 路由宿主协议（与 AV 的 checked widget host 导航同语义）。
+- **关闭条件**：AC 臂提供受检导航 action 并有 019 的原页复验证据；否则按合同具名排除。
+
+## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
+- **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
+- **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
+
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
 - **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。
