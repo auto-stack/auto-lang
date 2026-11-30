@@ -1525,12 +1525,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
                     continue
                 }
                 var text_op = builtin_text_op(pg, ast, links, src, row)
-                if (text_op == text_display_op() && builtin_member_call(pg, ast, links, src, facts, types, row) != owned_text_type()) { text_op = 0 }
+                if (text_op == text_display_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) != owned_text_type()) { text_op = 0 }
                 if (text_op == 0 && list_push_receiver(pg, ast, links, src, facts, records, row) >= 0) { text_op = list_push_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "get") >= 0) { text_op = list_get_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "remove") >= 0) { text_op = list_remove_op() }
                 if (text_op == 0 && list_member_receiver(pg, ast, links, src, facts, records, row, "set") >= 0) { text_op = list_set_op() }
-                if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row) == char_type()) {
+                if (text_op == char_from_codepoint_op() && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == char_type()) {
                     let call_arguments = call_args(pg, ast, links, row)
                     let argument = child_with_kind(pg, ast, links, call_arguments, "arg")
                     let operand = paged_get(expressions, first_child(links, argument))

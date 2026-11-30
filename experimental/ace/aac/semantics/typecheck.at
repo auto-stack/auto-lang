@@ -133,6 +133,9 @@ pub fn mismatch_option() int { return -93 }
 // PLAN-1142 T-06: a typed closure's declared result disagrees with its body
 // (verify-stage source.type-mismatch).
 pub fn mismatch_closure() int { return -95 }
+// PLAN-1142 T-06: a list HOF's predicate/step closure has the wrong result
+// lane (the oracle scores it at resolve: source.type-mismatch).
+pub fn mismatch_predicate() int { return -98 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -963,7 +966,7 @@ pub fn builtin_u64_parse(pg List<int>, ast List<List<int>>, links List<List<int>
 /// `Str.char_at(i) -> char`, `char.to_codepoint() -> int`,
 /// `char.from_codepoint(p) -> char`. Returns the result type or -1 when the
 /// call is not one of these shapes (so the normal paths keep their errors).
-pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, call int) int {
+pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, call int, fuel List<int>, deadline i64) int {
     let postfix = call_postfix(pg, ast, links, call)
     if (postfix < 0) { return -1 }
     let atom = first_child(links, postfix)
@@ -1044,6 +1047,45 @@ pub fn builtin_member_call(pg List<int>, ast List<List<int>>, links List<List<in
         if (receiver != text_view_type() && receiver != owned_text_type()) { return -1 }
         if (no_call_args(pg, ast, links, args)) { return integer_type() }
         return -1
+    }
+    // PLAN-1142 T-06: the list HOF family. The predicate is a closure lane;
+    // its result must be `bool` (filter/find/any/all) or the element lane
+    // (reduce's step). A wrong result lane is the resolve-stage predicate
+    // rejection; an argument whose own typing is still in flight defers.
+    if (name == "filter" || name == "find" || name == "any" || name == "all") {
+        let receiver = paged_get(facts, atom)
+        if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
+        let arg = child_with_kind(pg, ast, links, args, "arg")
+        if (arg < 0 || child_with_kind(pg, ast, links, args, "arg-tail") >= 0) { return -1 }
+        let value = first_child(links, arg)
+        if (value < 0) { return -1 }
+        let lane = paged_get(facts, value)
+        if (lane == 0) { return 0 }
+        if (type_kind(types, lane) != function_kind()) { return mismatch_predicate() }
+        if (type_first(types, lane) != boolean_type()) { return mismatch_predicate() }
+        if (name == "filter") { return receiver }
+        if (name == "find") { return intern_type(types, option_kind(), type_first(types, receiver), 0, fuel, deadline) }
+        return boolean_type()
+    }
+    if (name == "reduce") {
+        let receiver = paged_get(facts, atom)
+        if (receiver <= 0 || type_kind(types, receiver) != list_kind()) { return -1 }
+        let element = type_first(types, receiver)
+        let first = child_with_kind(pg, ast, links, args, "arg")
+        let tail = child_with_kind(pg, ast, links, args, "arg-tail")
+        if (first < 0 || tail < 0 || child_with_kind(pg, ast, links, tail, "arg-tail") >= 0) { return -1 }
+        let init = first_child(links, first)
+        let step_arg = child_with_kind(pg, ast, links, tail, "arg")
+        if (init < 0 || step_arg < 0) { return -1 }
+        let step = first_child(links, step_arg)
+        if (step < 0) { return -1 }
+        let init_lane = paged_get(facts, init)
+        let step_lane = paged_get(facts, step)
+        if (init_lane == 0 || step_lane == 0) { return 0 }
+        if (init_lane != element) { return mismatch_predicate() }
+        if (type_kind(types, step_lane) != function_kind()) { return mismatch_predicate() }
+        if (type_first(types, step_lane) != element) { return mismatch_predicate() }
+        return element
     }
     if (name == "from_codepoint") {
         if (spelling(src, ast, atom) != "char") { return -1 }
@@ -1278,12 +1320,18 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             for (item >= 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
                 let item_kind = kind(pg, ast, item)
-                if (item_kind != "expr" && item_kind != "array-elem-tail") { return type_argument() }
+                if (item_kind != "expr" && item_kind != "array-elem-tail" && item_kind != "array-conditional-elem") { return type_argument() }
                 var expr = item
-                if (item_kind == "array-elem-tail") { expr = first_child(links, item) }
+                // The tail production is `comma expr`; the element is the
+                // `expr` child, never the comma.
+                if (item_kind == "array-elem-tail") { expr = child_with_kind(pg, ast, links, item, "expr") }
                 if (expr < 0) { return type_argument() }
                 let lane = paged_get(facts, expr)
-                if (lane == 0) { return type_unknown() }
+                // PLAN-1142 T-06: an element whose own typing is still in
+                // flight (`[if c { .. }]` is an `array-conditional-elem`)
+                // defers this element check instead of failing the call —
+                // the fixpoint revisits it once the lane lands.
+                if (lane == 0) { return 0 }
                 if (lane != element) { return mismatch_list_element() }
                 item = next_sibling(links, item)
             }
@@ -1294,8 +1342,11 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             return choice_call_type(pg, ast, links, declarations, uses, facts, types, row, choice, fuel, deadline)
         }
         if (text_length_receiver(pg, ast, links, src, facts, row) >= 0) { return integer_type() }
-        let builtin = builtin_member_call(pg, ast, links, src, facts, types, row)
+        let builtin = builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline)
         if (builtin >= 0) { return builtin }
+        // -1 is "not a builtin member"; any other negative code is a real
+        // rejection (e.g. the list method's predicate lane) and must surface.
+        if (builtin != -1) { return builtin }
         let owner = record_constructor(pg, ast, links, declarations, uses, facts, types, row)
         if (owner >= 0) { return paged_get(facts, owner) }
         let callee = direct_callee(pg, ast, links, row)
@@ -1344,7 +1395,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         return paged_get(facts, value)
     }
     if (node_kind == "leading-dot") {
-        let function = enclosing_function(ast, declarations, row)
+        let function = enclosing_function(pg, ast, declarations, row)
         if (function < 0 || decl_category(declarations, function) != method_decl()) { return type_member() }
         let form = parent(ast, function)
         if (kind(pg, ast, form) == "static-method") { return type_member() }
@@ -1443,9 +1494,12 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     return literal_type(src, ast, row, node_kind, fuel, deadline)
 }
 
-fn enclosing_function(ast List<List<int>>, declarations List<List<int>>, row int) int {
+fn enclosing_function(pg List<int>, ast List<List<int>>, declarations List<List<int>>, row int) int {
     var at = parent(ast, row)
     for (at >= 0) {
+        // A lambda is a function of its own: its returns never belong to the
+        // named function that encloses the literal.
+        if (kind(pg, ast, at) == "lambda-expr") { return -1 }
         if (function_category(decl_category(declarations, at))) { return at }
         at = parent(ast, at)
     }
@@ -1714,8 +1768,11 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
             var expected = paged_get(facts, row)
             var code = type_value()
             if (node_kind == "return-stmt") {
-                let function = enclosing_function(ast, declarations, row)
+                let function = enclosing_function(pg, ast, declarations, row)
+                // A return inside a lambda literal (or at script level) has no
+                // declared outer lane to answer to.
                 if (function >= 0) { expected = paged_get(facts, function) }
+                if (function < 0) { expected = actual }
                 code = type_return()
             }
             if (node_kind == "assign-stmt") {
@@ -1761,7 +1818,7 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                     // validated by `console_print_call` in `derive`.
                     let print_callee = direct_callee(pg, ast, links, row)
                     let printed = print_callee >= 0 && console_print_kind(paged_get(uses, print_callee)) == 1
-                    if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row) < 0) {
+                    if (!printed && builtin_member_call(pg, ast, links, src, facts, types, row, fuel, deadline) == -1) {
                         let status = validate_indirect(pg, ast, links, facts, types, row, errors, fuel, deadline)
                         if (status != 0) { return status }
                     }
@@ -1888,7 +1945,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             if (applied != 0) { return applied }
         }
         if (kind(pg, ast, row) == "return-stmt") {
-            let function = enclosing_function(ast, declarations, row)
+            let function = enclosing_function(pg, ast, declarations, row)
             if (function >= 0) {
                 paged_set(explicit_returns, function, 1)
                 let value = child_with_role(pg, ast, links, row, "value")
