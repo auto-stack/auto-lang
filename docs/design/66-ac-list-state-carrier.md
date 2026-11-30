@@ -84,6 +84,11 @@
   `= [ … ]` 的构造、`.len`/索引读、`GlobalSet` 的旧 handle 释放都走该桥。
 - 结论：L1 的实际范围＝"布局 + 集合桥（构造/长度/索引 + 释放）"，不是"只加一个 slot"。
   T-01 拆成 T-01a（slot/布局）与 T-01b（集合桥与链接），T-02 读回协议不变。
+- **T-01a 实测补充（2026-11-30）**：布局/准入/slot 面已收（`MirType::List` → 8B handle slot，
+  窄车道具名拒），但最小 list-cell 组件的 init 必然发 `List<T>.new()`，在 `lower.rs` 的集合指令门
+  被拒（ListNew/ListLen/ListPush/ListGet/ListSet/ListRemove/ListField*/Place*/Variant* 共 20 条）——
+  T-01b 必须先翻这些指令（至少 ListNew/ListPush/ListLen/ListGet），并链接集合运行时、扩导入 allowlist，
+  构级门禁才能开启。
 
 ## 7. 风险
 

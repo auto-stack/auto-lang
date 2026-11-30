@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1167
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-list-state-carrier
 author: [Codex]
 created_at: 2026-11-30
@@ -92,9 +92,14 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 
 ## 执行步骤
 
-- [ ] T-01a L1 布局与 lowering：`acmod_state::layout` 收 List handle slot；`lower` 的 slot_rep/
-      Global* 分支；构建期元素形状具名拒。验证：带 list cell 的最小组件过 `build_root` 布局
-      （无初始化字面量；Design 66 §6a：构造在 T-01b）。
+- [x] T-01a L1 布局与 lowering（`9168b333b`）：`acmod_state::layout` 为 `MirType::List` 分配
+      8 字节 handle slot（`carrier = I64`，`list_element_shape` 具名拒嵌套/未知元素）；
+      `admit_stateful_module` 收 list handle；`lower::slot_rep` 在宽载体车道收 List→`Wide(I64)`，
+      窄车道保持具名拒。门禁：`acmod_state` 新增 2 例（8 字节 handle slot；嵌套元素
+      `acmod.state.unsupported-element`）**2/2 passed**；`acmod_state_lane` **6/6 passed**。
+      **构级门禁转 T-01b**：最小 list-cell 组件在 init 里必然发 `List<T>.new()`，被
+      `lower.rs` 的集合指令门拒（`av.collections/1 list/variant instructions are outside the mn surface`，
+      ListNew/ListLen/ListPush/ListGet/ListSet/ListRemove/ListField*/Place*/Variant* 共 20 条）。
 - [ ] T-01b L1 集合桥：状态化车道经 `mn.collections.cell/3` 构造/长度/索引，`acmod` 链集合
       运行时并扩导入 allowlist；`= [ … ]` 初始化可构建（014 的 init 形态）。
 - [ ] T-02 L1 回执与宿主读回（依赖 T-01a/T-01b）：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
