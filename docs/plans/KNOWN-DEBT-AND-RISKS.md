@@ -6216,6 +6216,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **r55 进展**：owned 元素归一部分已交付（auto-lang `9c23315cac`，对象字面量推入 `[]Record` 视为
   fresh 构造、Dyn 字段物化、借用 str 拥有）；临时注解下 `calendar_util:114` 的 move-required 消除，
   首错前移到 `app::app:67` 的 `self` computed view-data 绑定面。剩余：AGE 返回注解推断 + 视图绑定面。
+- **r56 进展**：AGE 包面返回注解推断已交付（auto-lang `e936f57255`：`Inferred` 标记 + 包级跨单元
+  签名种子补全 + 具名 `source.inference`）。16 原始语料现报 `days` 的名称推断错误（`var cells = []`
+  局部无元素类型）；含 `CalendarCell` 注解时首错为 `unknown type CalendarCell`——page-only computed
+  evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
+  跨单元类型可见性。
 
 ## D-1097-13 — code-editor 需要 AC-HOST widget 服务（cursor-line/cursor-col）（OPEN，2026-11-30 PLAN-1097 T-03b）
 

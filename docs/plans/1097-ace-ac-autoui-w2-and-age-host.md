@@ -1121,3 +1121,21 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `an_object_literal_pushed_into_a_record_list_is_a_fresh_construction`；`ace_node_desktop_ac` 20/20；
   全量 WAVE2 **81/107**、无回归（`wave2-p09-107.json`）。
 - **016 剩余**：AGE 返回注解推断（D-1097-12）与 computed view-data 绑定面；本轮的 owned 元素归一已完成。
+
+### 2026-11-30 r56 · AGE 返回注解推断落地；016 定位到 computed view-data 跨单元类型面
+
+- **实现**（auto-lang `e936f57255`）：AGE 作者面缺返回注解时不再解析期拒绝，标 `Inferred`；
+  绑定器收齐全部单元后用**跨单元签名种子**跑 `complete_with_seed` 补全（单元自身声明优先），
+  无法推断的体保留具名 `source.inference`。新增单测
+  `an_unannotated_package_function_infers_its_return_type`。
+- **016 原始语料**：解析期注解拒绝消失，首错变为
+  `source.inference: the return type of __age_p_hidden_computed_0_0_days cannot be inferred`
+  （`build_month_grid` 的 `var cells = []` 局部无元素类型）。
+- **016 + 临时 CalendarCell 注解（已回退）**：首错为
+  `bind source.module-symbol: unknown type CalendarCell`——page-only 的 computed 求值函数
+  （`days => build_month_grid(...)`）的推断返回引用了**另一个单元**的记录类型，入口绑定看不到它。
+  这就是 `app::app:67` 的 computed view-data 绑定面：page-only evaluator 的跨单元类型可见性
+  （运行期该函数会被 AC 事件程序丢弃，但绑定期仍需可见）。
+- **回归**：WAVE2 **81/107**、无回归（`wave2-p10-107.json`）；`ace-core --lib` 126 过 / 2 红
+  （master 既有）；`age_package` 18/18；`ace_node_desktop_ac` 20/20。诊断证据
+  `wave2-diag-016g.json`。
