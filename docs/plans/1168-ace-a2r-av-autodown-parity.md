@@ -247,6 +247,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 6 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r6/report.json`、`run-pend-r6b/report.json`、
   `run-r6-final/report.json`、`whitelist-cumulative.json`（252 条生成行白名单）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 7 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `35320cba81`） | next: work（T-03 续作：generator finally aliasing / json 接收者 / nil 运行时）
+
+- T-03 第七批：异步块的私有标量捕获与 stderr 观察归一——
+  - `~{ x = 1 }.go` 的写标量捕获按 K06 私有副本语义处理：源绑定保持存活且不被改写
+    （不进入 moved 集），调用方 `print(x)` 得 0，与 AV 输出一致；
+  - 异步体/闭包体的可写 Move 捕获参数声明为 `mut`，体内赋值可编译；
+  - A2R adapter 的 stderr 判定改为去尾换行比较（worker 与 stdout 同样 trim 观察），
+    `runtime-log-streams` 转绿。
+- 实跑新增 **3 行**绿：`legacy.rust.plan348.spawn-await-coexist`、
+  `legacy.rust.plan348.spawn-private-copy`、`av.parity.1091.runtime-log-streams`；
+  语料 A2R 448→**451**，冻结视图 **451/451 PASS（exit 0）**（suite 1927 check）。
+- 余 51 条：generator close/finally aliasing 5、json 编码器 `&self` 接收者 5（另 2 条撞 stderr
+  输出 cap）、nil 运行时 6、FFI 5、CT/元数据 8、async 3、所有权 8、其他。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r7b/report.json`、`run-r7-final/report.json`、
+  `whitelist-cumulative.json`（255 条生成行白名单）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
