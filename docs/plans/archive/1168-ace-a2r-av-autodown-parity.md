@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1168
-status: reviewed
+status: archived
 feature_name: "ACE A2R 与 AV 同源 AutoDown 用例齐平"
 author: [Codex]
 created_at: 2026-11-30
@@ -764,6 +764,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r2 | round: 32 | from: review 
 - 交接：`IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 收据（533/520/956、337+91+1、freeze_union
   pass_modulo_named_exclusions）交 PLAN-1074（W3 正式签收）与 PLAN-1068（M2b 切片）；
   W3 图形证据仍由 1074 自身 Iced/窗口档承担。
+
+### 证据折叠（merge 收尾，2026-12-01）
+
+- 命令与结果：`cargo t case-a2r-language-parity case-av-language-parity ace-a2x auto-test-case`
+  → a2r PASS 533/520/956（2009 checks，exit 0）、ace-a2x PASS（421）、auto-test-case PASS（165）、
+  AV 组 621 PASS + 5 具名排除（1 AV 红 D-1145-06 + 3 Python infra）；run `run-3ti2p20e`，
+  prepared `6f69c45243a5fdef`，config `8f68dfda…`，toolchain `1fb10dcd…`。
+- 身份哈希：suite `78c26d5ecacf9dfb70a8c02c59e0d4697c97893a59e8f4e3528d406b2b4750b1`；
+  whitelist joined `6b9ca4289f63d33d6e11ba51023c19a62618d50201947858a7cba23ead2b5f70`（339）；
+  results `f19b444bdd2cba8bd6fddf124f25707977b030df7d3ecba314186f5316093c13`；
+  工具 a2x `256414b0…`、av-providers `3d341c04…`、case-parent `3deb1ee5…`。
+- 负控：v01 改预期 → FAIL（`expected value:43 actual value:42`）；v01b `#ignore` → SKIP 9；
+  v01c 去检查 → checks 25→24。
+- 合并提交 `bf5da88f3a`（42 文件，+5906/−126）；收据在 `plan-artifacts/plan-1168/parity-receipt.json`
+  （随后随计划材料删除，数值已折入本文件与 SD-01/02/03）。
+- 账本：533 行 = 194 基线 + 339 新增；429 = 337 已采纳 + 91 待办 + 1 AV 红；规范分母 428。
 
 ## 10. 待澄清事项
 
