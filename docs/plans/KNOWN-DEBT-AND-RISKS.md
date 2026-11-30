@@ -6485,6 +6485,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。
 - **关闭记录（2026-11-30）**：根因是恢复哨兵未在表达式遍历中跳过——`offset_step_locals_expr` 对 `ReadLocal`/`VariantGuardTest`/`VariantProject`/`BorrowMut` 的局部引用无条件加偏移，遇到 `source.undefined` 恢复节点的 `usize::MAX` 溢出。修复按语句遍历同规则跳过哨兵（`experimental/ace/crates/core/src/source/agg_lower.rs`，PLAN-1163 T-03）。实证：该源现于前端返回 `bind/source.nested-fn-no-capture` 诊断（worker 不再 panic）；`source::resolve::agg_lower::tests::error_recovery_sentinel_survives_the_expr_offset_step` 与 `an_ordinary_local_still_shifts` 两条单测固化溢出面与正常偏移。
 
+## D-1170-01 — collections 运行时 `prepare` 只有进程内互斥，冷 target 下多进程 nextest 会竞争（OPEN，2026-12-01 PLAN-1170 T-07 复审发现）
+
+- **现象**：`native/src/collections_runtime.rs::prepare` 用进程内 `Mutex` 串行化「删旧库 → cargo 构建 → 写身份戳」；
+  nextest 每个测试各一个进程，冷 target 下多个进程同时走到「身份戳过期」分支，一个在构建、另一个 `remove_file`
+  碰到链接器占用的文件，报 `Infra("collections runtime: 拒绝访问。 (os error 5)")`。PLAN-1170 的
+  `lang_error_t03_1170::catch_a_callee_fail_delivers_the_message` 冷跑时复现一次，热跑与预置路径
+  （`fixed-tests.py --prepare-only`）不受影响。
+- **影响**：仅冷构建目录下的 nextest 首轮可能出一条环境红；不影响固定组与真实运行结果。
+- **owner**：`ace-native` 的 `collections_runtime.rs`；`sched_runtime.rs::prepare` 已有跨进程锁
+  （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
+- **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
+
 ## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
 
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
