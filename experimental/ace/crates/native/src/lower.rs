@@ -306,10 +306,20 @@ pub fn emit_function(
             Some(MirType::F32) if mode.wide_carriers() => {
                 SlotRep::Wide(fb.declare_var(types::I32))
             }
-            // PLAN-1167 L1: a list value rides the collections handle
-            // (PLAN-946 already crosses it as an I64 in the private ABI).
+            // PLAN-1167 T-01b1: a list value is the collections runtime's
+            // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
+            // its address; the root cell uses the same 16-byte image.
             Some(MirType::List(_)) if mode.wide_carriers() => {
-                SlotRep::Wide(fb.declare_var(types::I64))
+                let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ));
+                SlotRep::Agg {
+                    size: 16,
+                    slot: Some(ss),
+                    incoming: None,
+                }
             }
             // A list slot in the scalar-only lane stays a named rejection
             // (PLAN-1167 admits it only where wide carriers exist).
@@ -3342,6 +3352,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.fb.ins().store(flags, zero, s, off);
                         }
                     }
+                    // PLAN-1167 T-01b1: the 16-byte Cell image transfers
+                    // whole; the runtime owns the node behind `bits`.
+                    MirType::List(_) => {
+                        if dst == src {
+                            return Ok(());
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.agg_addr(*src)?;
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        self.copy_cell(s, d);
+                        let flags = MemFlags::new();
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, s, 0);
+                        self.fb.ins().store(flags, zero, s, 8);
+                    }
                     _ => {
                         return self.reject(
                             "mn.unsupported.instruction",
@@ -3567,6 +3593,57 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard(r)?;
                 self.def_scalar(*dst, r)?;
             }
+            // ---- PLAN-1167 T-01b1: the scalar-element list bridge --------
+            // The collections runtime owns the nodes; the lane only moves
+            // `Cell { bits, owned }` images. str/record elements need the
+            // owned-node interop and stay refused by name (T-01b2).
+            MirInstr::ListNew { dst, cap, .. } if self.mode == LowerMode::Stateful => {
+                let addr = self.agg_addr(*dst)?;
+                let cap = self.fb.ins().iconst(types::I64, i64::from(*cap));
+                let r = self.coll_i32_call(
+                    "mn_coll_list_new",
+                    &[types::I64, types::I64],
+                    &[addr, cap],
+                )?;
+                self.negative_guard(r)?;
+            }
+            MirInstr::ListLen { dst, src } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*src)?;
+                let r = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
+                self.negative_guard(r)?;
+                self.def_scalar(*dst, r)?;
+            }
+            MirInstr::ListPush { root, value } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*root)?;
+                let len = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
+                self.negative_guard(len)?;
+                let elem = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_list_insert",
+                    &[types::I64, types::I32, types::I64],
+                    &[bits, len, elem],
+                )?;
+                self.negative_guard(r)?;
+            }
+            MirInstr::ListGet { dst, base, index } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*base)?;
+                let idx = self.v_num(*index)?;
+                let idx = if self.fb.func.dfg.value_type(idx) == types::I64 {
+                    self.fb.ins().ireduce(types::I32, idx)
+                } else {
+                    idx
+                };
+                let out = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, out, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_get",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard(r)?;
+                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                self.def_element(*dst, value)?;
+            }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
@@ -3670,6 +3747,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             u64::from(slot.record_size),
                         )?;
                     }
+                } else if slot.is_list {
+                    // The 16-byte Cell image is copied; the destination owns
+                    // its own image (`owned` word included).
+                    let d = self.agg_addr(*dst)?;
+                    self.copy_cell(address, d);
                 } else if slot.is_str {
                     let flags = MemFlags::new();
                     let p = self.fb.ins().load(types::I64, flags, address, 0);
@@ -3715,6 +3797,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         ty,
                         u64::from(slot.record_size),
                     )?;
+                } else if slot.is_list {
+                    // Replace the image; the old one is dropped through the
+                    // collections runtime (a zero cell drops as a no-op).
+                    let src_addr = self.agg_addr(*src)?;
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[address]);
+                    self.copy_cell(src_addr, address);
                 } else if slot.is_str {
                     // Write: clone the source first, then replace — the old
                     // cell value is released exactly once, through the epoch
@@ -3760,6 +3849,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let off = self.path_offset_of(ty, p)? as i32;
                         self.fb.ins().store(flags, zero, address, off);
                     }
+                    return Ok(());
+                }
+                if slot.is_list {
+                    // Move the image out without dropping it: the value keeps
+                    // moving with its owner.
+                    let (address, _) = self.global_address(*global)?;
+                    let d = self.agg_addr(*dst)?;
+                    self.copy_cell(address, d);
+                    let flags = MemFlags::new();
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.fb.ins().store(flags, zero, address, 0);
+                    self.fb.ins().store(flags, zero, address, 8);
                     return Ok(());
                 }
                 if !slot.is_str {
@@ -4702,6 +4803,97 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         if size - off >= 1 {
             let v = self.fb.ins().load(types::I8, flags, src, off as i32);
             self.fb.ins().store(flags, v, dst, off as i32);
+        }
+    }
+
+    /// A collections-runtime call (Fastcall import, status-first `i32`).
+    fn coll_i32_call(
+        &mut self,
+        sym: &'static str,
+        params: &[types::Type],
+        args: &[Value],
+    ) -> Result<Value, String> {
+        let r = self.rt_ref(sym, params, &[types::I32])?;
+        let call = self.fb.ins().call(r, args);
+        Ok(self.fb.inst_results(call)[0])
+    }
+
+    /// A 16-byte scratch `Cell { bits, owned }` for one element argument.
+    fn scratch_cell(&mut self) -> StackSlot {
+        self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            16,
+            3,
+        ))
+    }
+
+    /// Copy a 16-byte `Cell { bits, owned }` image.
+    fn copy_cell(&mut self, from: Value, to: Value) {
+        let flags = MemFlags::new();
+        for off in [0, 8] {
+            let word = self.fb.ins().load(types::I64, flags, from, off);
+            self.fb.ins().store(flags, word, to, off);
+        }
+    }
+
+    /// The `bits` word of a list slot's Cell image.
+    fn list_bits(&mut self, slot: u32) -> Result<Value, String> {
+        let addr = self.agg_addr(slot)?;
+        Ok(self.fb.ins().load(types::I64, MemFlags::new(), addr, 0))
+    }
+
+    /// Fill a scratch Cell with a scalar element (`owned = 0`) and return its
+    /// address. str/record elements are T-01b2 (owned-node interop).
+    fn element_cell(&mut self, slot: u32) -> Result<Value, String> {
+        let bits = match self.reps[slot as usize] {
+            SlotRep::Scalar(v) => {
+                let w = self.fb.use_var(v);
+                self.fb.ins().uextend(types::I64, w)
+            }
+            SlotRep::Wide(v) => {
+                let w = self.fb.use_var(v);
+                if self.fb.func.dfg.value_type(w) == types::I32 {
+                    self.fb.ins().uextend(types::I64, w)
+                } else {
+                    w
+                }
+            }
+            _ => {
+                return Err(
+                    "PLAN-1167 T-01b2: str/record list elements need the owned-node bridge"
+                        .to_string(),
+                )
+            }
+        };
+        let cell = self.scratch_cell();
+        let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+        let flags = MemFlags::new();
+        self.fb.ins().store(flags, bits, addr, 0);
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        self.fb.ins().store(flags, zero, addr, 8);
+        Ok(addr)
+    }
+
+    /// Land a scalar element's `bits` word into its slot.
+    fn def_element(&mut self, slot: u32, bits: Value) -> Result<(), String> {
+        match self.reps[slot as usize] {
+            SlotRep::Scalar(_) => {
+                let w = self.fb.ins().ireduce(types::I32, bits);
+                self.def_scalar(slot, w)
+            }
+            SlotRep::Wide(v) => {
+                let current = self.fb.use_var(v);
+                if self.fb.func.dfg.value_type(current) == types::I32 {
+                    let w = self.fb.ins().ireduce(types::I32, bits);
+                    self.fb.def_var(v, w);
+                    Ok(())
+                } else {
+                    self.def_num(slot, bits)
+                }
+            }
+            _ => Err(
+                "PLAN-1167 T-01b2: str/record list elements need the owned-node bridge".to_string(),
+            ),
         }
     }
 

@@ -199,11 +199,15 @@ pub fn build(
         }
         None => None,
     };
-    let text_lib_id = match &text_lib {
+    // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
+    // which embeds its own text runtime copy — linking the standalone text
+    // lib too would define every `ac_rt_*` twice. A module without list
+    // cells keeps the text lib alone.
+    let libs = support_lib_plan(&program, text_lib.as_ref(), support_libs)?;
+    let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
     };
-    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
 
     let entry_defs = entry_defs(&program);
     let mut entries = Vec::with_capacity(entry_defs.len());
@@ -451,6 +455,33 @@ pub fn build_root(
 /// PLAN-1166 T-03: the shared state-root build tail — everything after a
 /// `ComponentEventProgram` exists (single source or package).
 #[allow(clippy::too_many_arguments)]
+/// PLAN-1167 T-01b1: which support libraries a state-root module links.
+///
+/// The caller passes the text runtime first and (for list-cell programs) the
+/// collections runtime second. The collections staticlib embeds the text
+/// runtime, so exactly one of them is linked.
+fn support_lib_plan(
+    program: &ace_core::source::age_component::ComponentEventProgram,
+    text_lib: Option<&std::path::PathBuf>,
+    support_libs: &[std::path::PathBuf],
+) -> Result<Vec<std::path::PathBuf>, MnError> {
+    let needs_collections = program
+        .cell_names
+        .iter()
+        .enumerate()
+        .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false));
+    if needs_collections {
+        let collections = support_libs.get(1).cloned().ok_or_else(|| {
+            MnError::Infra(
+                "a list-cell module needs the collections runtime lib as the second support lib"
+                    .to_string(),
+            )
+        })?;
+        return Ok(vec![collections]);
+    }
+    Ok(text_lib.cloned().into_iter().collect())
+}
+
 fn build_root_from_program(
     program: ace_core::source::age_component::ComponentEventProgram,
     source_sha256: &str,
@@ -497,11 +528,15 @@ fn build_root_from_program(
         }
         None => None,
     };
-    let text_lib_id = match &text_lib {
+    // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
+    // which embeds its own text runtime copy — linking the standalone text
+    // lib too would define every `ac_rt_*` twice. A module without list
+    // cells keeps the text lib alone.
+    let libs = support_lib_plan(&program, text_lib.as_ref(), support_libs)?;
+    let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
     };
-    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
 
     // Entries: the same defs, with the state word leading every frame.
     let entry_defs = entry_defs(&program);

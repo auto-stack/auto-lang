@@ -16,6 +16,7 @@ use core::ptr::{null_mut, read, write};
 extern "system" {
     fn GetStdHandle(which: i32) -> isize;
     fn WriteFile(h: isize, p: *const u8, n: u32, done: *mut u32, over: *mut u8) -> i32;
+    #[cfg(not(feature = "in-process"))]
     fn ExitProcess(code: u32) -> !;
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
@@ -2686,5 +2687,14 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     ac_text_runtime::ac_rt_release_idle_metadata();
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
     mn_coll_summary();
-    ExitProcess(70)
+    #[cfg(not(feature = "in-process"))]
+    {
+        ExitProcess(70)
+    }
+    // In-process: a fatal collections abort is a guest trap. The AC wrapper
+    // maps it to a negative status; the host process keeps running.
+    #[cfg(feature = "in-process")]
+    {
+        core::arch::asm!("ud2", options(noreturn));
+    }
 }
