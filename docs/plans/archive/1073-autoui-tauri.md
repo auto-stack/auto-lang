@@ -278,3 +278,13 @@ next: work（第 1/3 轮修复）。
 - **`archived`**：本文件 `git mv` 至 `docs/plans/archive/`，frontmatter `status: archived`，与主检出簿记一并提交；相对链接从新父目录校验（`../../specs/overview.md`、`980-ace-m2-autoui.md#0-变更摘要`）。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 9 | from: merge | to: done | status: archived | outcome: pass | landed_master: lang 1fcffacd1, ui 3e357cd3 | next: done`
+
+### `cleaned`（2026-11-30）
+- **守卫**：五棵 worktree（`lang-1073/{auto-lang,auto-ui,auto-down,auto-web,auto-man}`）`wt-guard.ps1` 全部输出 clean；auto-ui 的 326 个 pnpm 符号链接（都在 `target/p1073` 的 node_modules 内，目标全部在树内）已按"只删链接、不穿透"规则先清除。
+- **移除**：五棵 worktree 全部 `git worktree remove`；两仓 `plan-1073-dev` 已删（auto-lang 指向 `1fcffacd1`、auto-ui 指向 `3e357cd3`）；组目录 `D:/autostack/.wt/lang-1073` 已删；两仓 `git worktree list` 均无 1073 残留。
+- **暂存区**：`D:/autostack/plan-artifacts/plan-1073/`（2.7 GB：预备车道探针、转译/后端探针、全部日志、复审 scratch 含 2.1 MB 探针工程）在结论折叠进本文件 §9 后整目录删除；`.retention/policy.json` 已登记 closeout（`merge_closeouts` 34 条，`last_merge_closeout=2026-11-30T10:16:14+08:00`，`holds=[]`），JSON 经 `json.load` 校验。无具名未解决问题持有。
+- **完成文档**：本收据与 archived 状态已提交到 auto-lang 主检出（归档提交 `bab769e92`；其后主检出新增的其他计划提交不触及本计划文件）。
+- **落地/部署观察**：本计划为源码+规范交付，未隐式触发发行/发布构建；消费者如需发布态二进制（auto-ui tools／Tauri 壳工程）请按各仓规范显式构建。预备产物（`app-allowed.exe`/`app-denied.exe` 及壳工程）随 worktree 删除，符合"构建中间产物不回收"裁定。
+- **批回归到期检查**：PLAN-1073 编号非 10 的倍数，亦非具名里程碑；按 regress due-check 不触发 `cargo t all`（下一次批量由编号 10 倍数或具名里程碑触发）。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 10 | from: merge | to: done | status: archived | outcome: pass | landed_master: lang 1fcffacd1, ui 3e357cd3 | spec: docs/specs/ace-migration/m2-autoui.md (§16, sha256 d5ee7abe79a8176aba1076262529f302e1dcbe3bb042b7c6aefeab3aa1bdd5e2) | debt: D-1073-01..08 | archive: docs/plans/archive/1073-autoui-tauri.md | cleanup: 5 worktrees + 2 branches + group dir + 2.7 GB scratch removed; registry refreshed | next: done`
