@@ -466,3 +466,99 @@ fn a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares() {
     assert_eq!(rooted.read_cell(0, &mut root), b"b");
     assert_eq!(rooted.release(&mut root), 0);
 }
+
+/// PLAN-1097 T-03b（D-1097-18）: a `Dyn`-typed local enters with the
+/// resolver's entry placeholder (`dummy_expr_for_vt(VT::Dyn)` = `Const Nil` +
+/// `DynPack`), not with the value it is later assigned. The stateful lane had
+/// no `Nil` slot representation, so the first such local rejected the whole
+/// function (`object/dynamic slot type … (Nil) is outside the mn data/owned
+/// surface`).
+///
+/// 028-launcher's real shape: a page `command_palette` package-module function
+/// that binds `json.parse(json.stringify(item))` — a `Dyn` local — and then
+/// reads fields off it. The `json` value ops are themselves the AC-HOST
+/// service boundary (D-1097-13), so the module cannot build green in this
+/// lane; the discriminating assertion is that the refusal MOVES off the `Nil`
+/// slot and onto the named host boundary. Without the zero-Cell `Nil` slot the
+/// build stops at the slot, never reaching the service seam.
+///
+/// One dispatch: the root's deferred-free queue is sized per call (D-1097-17).
+const DYN_LOCAL_ENTRY: &str = r#"
+use palette.palette: palette_label
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = palette_label() }
+    }
+}
+"#;
+
+const DYN_LOCAL_PACKAGE: &str = r#"
+pub fn palette_label() Str {
+    let record = json.parse(json.stringify("item"))
+    let id str = if json.has_key(record, "id") { record.id } else { "" }
+    return id + "Auto"
+}
+"#;
+
+#[test]
+fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-package-lane-{}-dyn-nil",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let units = vec![
+        PackageModuleInput {
+            package: "palette".to_string(),
+            version: "0.1.0".to_string(),
+            id: "palette".to_string(),
+            source: DYN_LOCAL_PACKAGE.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: DYN_LOCAL_ENTRY.to_string(),
+            provider: None,
+        },
+    ];
+    let mut libs = vec![std::path::PathBuf::from(runtime())];
+    // The `Dyn` value rides the list-cell (collections) surface.
+    libs.push(std::path::PathBuf::from(
+        std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+            .expect("the in-process collections runtime"),
+    ));
+    let error = match acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    ) {
+        Ok(_) => panic!("the `json` value ops are the AC-HOST seam: the build must stop there"),
+        Err(error) => error.to_string(),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    // The `Dyn` local's `Nil` entry placeholder no longer rejects the function.
+    assert!(
+        !error.contains("slot type") || !error.contains("outside the mn data/owned surface"),
+        "the `Nil` entry placeholder must lower to the zero Cell, not reject the slot: {error}"
+    );
+    // It stops at the named AC-HOST service seam instead (028's first error).
+    assert!(
+        error.contains("auto.json.stringify.v1") && error.contains("AC-HOST"),
+        "the refusal is the named AC-HOST boundary: {error}"
+    );
+}
