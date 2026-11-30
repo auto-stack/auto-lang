@@ -1195,3 +1195,15 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **结果**：026 → `view-escape`、027 → `unknown module auto`、029 → `move-required`（各自真实首错）；
   WAVE2 **82/107**，无页由绿转红（`wave2-p16-107.json`）。
 - **回归**：`ace-core --lib` 126 过 / 2 红（master 既有）；`age_package` 18/18；`ace_node_desktop_ac` 20/20。
+
+### 2026-11-30 r61 · 026/029 所有权面定位：fn 局部列表的元素型推断缺口
+
+- **026 `view-escape`**：`sl.push(r)` 中 `sl` 是 `var sl = []`，被动态空列表规则定成 `List<Str>`；
+  `r` 是 `for r in .customers` 的**记录元素视图**（`elem=StrOwned`、`vt=Rec`、whole=true）。
+  推送拷贝不能修（元素型本身错），需要**从循环源列表的元素型推断 `sl`**（`customers` 的元素记录）。
+- **029 `move-required`**：`dlist.push({ name: d.name, rel_path: d.rel_path })`，元素来自 JSON
+  `data.dirs` 的 `d`；对象字面量字段是元素字段投影，`dlist` 元素型未定。
+- 试验过“整元素视图按值拷贝入同型列表”，对 026 无效（elem 是 StrOwned 而非记录型），已回退，
+  未留代码。两页仍以各自首错失败，WAVE2 保持 **82/107**。
+- **归口**：fn 局部列表的元素类型推断扩展（从 `for <v> in <list>` / JSON 元素的已知型传播），
+  记 D-1097-14；属 T-03b 已有 `infer_fn_list_locals` 的下一刀，不是新载体。

@@ -6239,6 +6239,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：**能力面**——AC 宿主需要 code-editor 的 widget-host action（cursor line/col 等）。
 - **关闭条件**：AC 臂提供对应 host action 并有 code-editor 原页复验；否则按合同具名排除。
 
+## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成
+  `List<Str>`，推送记录元素视图报 `source.view-escape`/`source.move-required`；029-photo-gallery 的
+  `dlist.push({ name: d.name, … })`（`d` 来自 JSON `data.dirs`）同样缺元素型，报 `move-required`。
+- **归口**：`infer_fn_list_locals`（auto-ui）的扩展——从 `for <v> in <list>` 的源列表元素型、以及
+  JSON 行字段投影推断局部列表元素；不是新的运行时载体。
+- **关闭条件**：026/029 的局部列表得到正确元素型并在 WAVE2 构建/读回，或按合同具名排除。
+
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
 - **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。
