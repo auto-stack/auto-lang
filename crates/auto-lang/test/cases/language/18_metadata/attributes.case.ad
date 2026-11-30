@@ -99,6 +99,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.attribute-unknown"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.attribute-unknown"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -133,6 +141,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.attribute-duplicate"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.attribute-duplicate"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -163,6 +179,14 @@ fn main() int { return 0 }
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.attribute-position"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
 stage: "resolve"
 code: "source.attribute-position"
 
@@ -266,6 +290,14 @@ fn main() int { return #{ ct_field_count(Pair) } }
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
+stage: "resolve"
+code: "source.cte.meta-capability"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "source.cte.meta-capability"
 
@@ -542,6 +574,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.instances-bound"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "resolve"
+code: "source.instances-bound"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -670,6 +710,14 @@ fn main() int { return identity(42) }
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.attribute-duplicate"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
 stage: "resolve"
 code: "source.attribute-duplicate"
 

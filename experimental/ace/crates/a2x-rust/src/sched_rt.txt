@@ -54,6 +54,12 @@ pub fn a2x_print_bool(v: bool) { println!("{}", v); }
 pub fn a2x_eprint_str(s: &str) { eprintln!("{}", s); }
 pub fn a2x_eprint_i32(v: i32) { eprintln!("{}", v); }
 pub fn a2x_eprint_bool(v: bool) { eprintln!("{}", v); }
+// PLAN-1168 T-03: float console faces (the ordinary language corpus prints
+// f32/f64 through the same text protocol as the AV lane's Display).
+pub fn a2x_print_f32(v: f32) { println!("{}", v); }
+pub fn a2x_print_f64(v: f64) { println!("{}", v); }
+pub fn a2x_eprint_f32(v: f32) { eprintln!("{}", v); }
+pub fn a2x_eprint_f64(v: f64) { eprintln!("{}", v); }
 
 /// One mailbox envelope: the message, its reply port (0 = send mode) and
 /// the reply sender for ask deliveries.
@@ -127,6 +133,35 @@ pub fn a2x_sched_spawn(
     let mut reg = registry().lock().unwrap();
     reg.tasks.push(TaskEntry { tx: Some(tx), stopped, handle: Some(handle) });
     reg.tasks.len() as i32
+}
+
+// PLAN-1168 T-02 (D-1145-02): a `#[single]` task's static handle. The
+// registry is keyed by the task name: every static access reuses the one
+// driver/mailbox the first spawn created (AV's singleton semantics — two
+// asks on the same name observe the same mailbox).
+thread_local! {
+    static SINGLETON_TASKS: std::cell::RefCell<Vec<(String, i32)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn a2x_sched_singleton(
+    name: &str,
+    cap: i32,
+    inits: Vec<SchedValue>,
+    driver: fn(Vec<SchedValue>),
+) -> i32 {
+    let key = name.to_string();
+    if let Some(handle) = SINGLETON_TASKS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(n, _)| n == &key)
+            .map(|(_, h)| *h)
+    }) {
+        return handle;
+    }
+    let handle = a2x_sched_spawn(cap, inits, driver);
+    SINGLETON_TASKS.with(|t| t.borrow_mut().push((key, handle)));
+    handle
 }
 
 /// PLAN-1067 T-06: a delivery to a stopped/closed (or unknown) task is the

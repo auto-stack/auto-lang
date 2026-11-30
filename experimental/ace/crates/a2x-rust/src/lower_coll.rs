@@ -73,9 +73,12 @@ pub fn rust_ty_str(view: &SemanticView<'_>, ty: Ty) -> String {
                     .unwrap_or_else(|_| "()".into());
                 // the closure body fn is fallible (A2xResult) — the literal
                 // forwards it and the call site unwraps with `?`.
-                format!("impl Fn({}) -> A2xResult<{}>", ps.join(", "), r)
+                // PLAN-1168 T-02 (D-1145-03): `FnMut` so a SHARED (var-cell)
+                // capture can write through; an Fn closure still satisfies
+                // the bound at every call site.
+                format!("impl FnMut({}) -> A2xResult<{}>", ps.join(", "), r)
             }
-            None => "impl Fn".into(),
+            None => "impl FnMut".into(),
         },
         // PLAN-1115 (T-03): the whole dynamic family (nil/dyn/object) is
         // the checked dynamic value — one runtime type.
@@ -105,7 +108,9 @@ pub fn lower_language_program(
 ) -> Result<RustProgram, A2xReject> {
     // PLAN-1115 (T-03): the language lane — the collections-family surface
     // WITH the cross-frame error slot machinery enabled.
-    let entry = view.entry(entry_name)?;
+    // PLAN-1168 T-02: the language entry accepts `void` too (unit mains are
+    // observed through their prints; the wrapper prints no value line).
+    let entry = view.entry_language(entry_name)?;
     let mut p = lower_coll_functions_channel(view, true)?;
     p.entry = rust_fn_name(entry.source_name);
     Ok(p)
@@ -237,6 +242,7 @@ pub fn lower_coll_fn_channel(
         pending_writebacks: Vec::new(),
         protected: None,
         lang_channel,
+        shared_captures: std::collections::HashSet::new(),
     };
     // param names follow the HIR local table (l<LocalId>_<name>) so body
     // references and the signature agree on one naming
@@ -264,8 +270,47 @@ pub fn lower_coll_fn_channel(
         .map(|(i, l)| (i as u32, l))
         .collect();
     capture_locals.sort_by_key(|(_, l)| l.index.unwrap_or(u32::MAX));
-    for (idx, l) in &capture_locals {
+    // PLAN-1168 T-02 (D-1145-03): the closure's capture MODES come from the
+    // CreateClosure site(s) whose callee is this def (the checked HIR keeps
+    // the body's Capture locals but not their mode). A mode-less body (no
+    // site in this view) keeps the previous named-reject behavior.
+    let capture_modes = capture_modes_for(view, f.def_index, capture_locals.len());
+    for (i, (idx, l)) in capture_locals.iter().enumerate() {
         let ty = view.resolve_use_ty(l.ty)?;
+        let shared = matches!(
+            capture_modes.as_ref().and_then(|m| m.get(i)).copied(),
+            Some(hir::CaptureMode::Shared)
+        );
+        if shared {
+            // The write-through cell is a scalar Copy domain: the cell
+            // contract never shares an owned aggregate or promotes a borrow.
+            if !matches!(
+                ty,
+                Ty::I32
+                    | Ty::I8
+                    | Ty::U8
+                    | Ty::U32
+                    | Ty::I64
+                    | Ty::U64
+                    | Ty::F32
+                    | Ty::F64
+                    | Ty::Bool
+                    | Ty::Char
+            ) {
+                return Err(A2xReject::unsupported_op(format!(
+                    "shared (var-cell write-through) capture of `{}` is outside the scalar cell domain",
+                    ty.as_str()
+                )));
+            }
+            w.shared_captures.insert(*idx);
+            named_params.push(RustParam {
+                name: local_name(&l.name, *idx),
+                ty,
+                mode: hir::ParamMode::MutBorrow,
+                ty_text: Some(format!("&mut {}", rust_ty_str(view, ty))),
+            });
+            continue;
+        }
         named_params.push(RustParam {
             name: local_name(&l.name, *idx),
             ty,
@@ -386,6 +431,31 @@ fn local_name(name: &str, id: u32) -> String {
     format!("l{}_{}", id, sanitize(name))
 }
 
+/// PLAN-1168 T-02 (D-1145-03): the capture modes of the closure body
+/// `def_index`, as declared by the CreateClosure site(s) that produce it
+/// in this view. The checked HIR keeps the body's Capture-role locals but
+/// not their mode, so the enclosing literal is the authority. `None` means
+/// "no usable site" and the caller keeps the previous behavior.
+fn capture_modes_for(
+    view: &SemanticView<'_>,
+    def_index: usize,
+    count: usize,
+) -> Option<Vec<hir::CaptureMode>> {
+    if count == 0 {
+        return None;
+    }
+    for f in view.functions() {
+        for e in &f.body.exprs {
+            if let hir::ExprKind::CreateClosure { callee, captures } = &e.kind {
+                if callee.0 as usize == def_index && captures.len() == count {
+                    return Some(captures.iter().map(|c| c.mode).collect());
+                }
+            }
+        }
+    }
+    None
+}
+
 struct CollLower<'a, 'v> {
     /// PLAN-946: names of View-mode List params (rendered `&'a mut
     /// A2xList<E>`); their in-body place refs pass the name bare — Rust
@@ -445,6 +515,12 @@ struct CollLower<'a, 'v> {
     /// the language runtime; the collections channel keeps its frozen
     /// `a2x_coll_fail` shape.
     lang_channel: bool,
+    /// PLAN-1168 T-02 (D-1145-03): Capture-role locals whose capture mode
+    /// is SHARED (the var-cell write-through). Their Rust binding is an
+    /// exclusive borrow of the enclosing binding (`&mut T`), so body
+    /// reads dereference and body writes store through it — a write inside
+    /// the closure is visible to the caller (AV alias semantics).
+    shared_captures: std::collections::HashSet<u32>,
 }
 
 impl<'a, 'v> CollLower<'a, 'v> {
@@ -461,6 +537,43 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .get(id.0 as usize)
             .ok_or_else(|| A2xReject::new("a2x.internal", "local index out of range"))?;
         self.view.resolve_use_ty(l.ty)
+    }
+
+    /// PLAN-1168 T-02 (D-1145-01): the resolver's nested index-place base
+    /// temp (`__agg_pl_b_*`) — it holds an ELEMENT PLACE, never a value.
+    fn is_index_place_base(&self, id: hir::LocalId) -> bool {
+        self.locals
+            .get(id.0 as usize)
+            .is_some_and(|l| l.name.starts_with("__agg_pl_b_"))
+    }
+
+    /// PLAN-1168 T-02: build an EXCLUSIVE place for a nested index chain
+    /// (`m[0]`, `m[0][1]`, `r.xs[0]`) — the base is an exclusive borrow and
+    /// each index step is the runtime's checked mutable element view. The
+    /// result is the element place itself (`&mut E`), so the enclosing
+    /// ListSet mutates the real element instead of a discarded copy.
+    fn place_mut_chain(
+        &mut self,
+        e: hir::ExprId,
+        out: &mut Vec<RStmt>,
+    ) -> Result<RExpr, A2xReject> {
+        match &self.f.body.exprs[e.0 as usize].kind {
+            hir::ExprKind::ListGet { list, index } => {
+                let l = self.place_mut_chain(*list, out)?;
+                let i = self.expr(*index, out)?;
+                // the element view is a fallible runtime call — carry its
+                // `?` at this level so a nested chain composes.
+                Ok(self.wrap(
+                    e,
+                    RExpr::CollCall {
+                        func: "a2x_coll_list_borrow_elem_mut".into(),
+                        turbo: None,
+                        args: vec![l, i],
+                    },
+                ))
+            }
+            _ => self.place_ref(e, true, out),
+        }
     }
 
     /// Resolve a sequence of field declaration IDs into sanitized Rust field
@@ -662,6 +775,20 @@ impl<'a, 'v> CollLower<'a, 'v> {
     /// PLAN-1115 (T-03): inside a PROTECTED region the wrap INTERCEPTS the
     /// language error (kind=4 + the stored message + break to the catch
     /// arm); other traps keep propagating.
+    /// PLAN-1168 T-02 (D-1145-02): emit a generated RAW fn item once per
+    /// block scope. The same task's adapter is byte-identical at every call
+    /// site; two definitions in one block are a Rust E0428 error, while a
+    /// definition in a sibling block stays scoped there.
+    fn emit_raw_fn_once(&self, out: &mut Vec<RStmt>, text: String) {
+        if out
+            .iter()
+            .any(|s| matches!(s, RStmt::RawFn { text: t } if t == &text))
+        {
+            return;
+        }
+        out.push(RStmt::RawFn { text });
+    }
+
     fn wrap(&self, id: hir::ExprId, inner: RExpr) -> RExpr {
         let frees = self.err_frees_of(id.0);
         if let Some((kind, msg)) = &self.protected.clone().filter(|_| self.lang_channel) {
@@ -700,6 +827,32 @@ impl<'a, 'v> CollLower<'a, 'v> {
         for (si, stmt) in stmts.iter().enumerate() {
             match stmt {
                 hir::Stmt::Let { local, value } => {
+                    // PLAN-1168 T-02 (D-1145-01): the resolver hoists a
+                    // nested index-place base (`m[0][1] = v` → base `m[0]`)
+                    // into an `__agg_pl_b_*` temp. Binding that temp by the
+                    // ordinary read path materializes a SHARED borrow view
+                    // (`&A2xList`), which cannot receive the element write.
+                    // Bind the exclusive element place instead: the write
+                    // then mutates the real element in place (AV alias
+                    // semantics), through the language channel's checked
+                    // `a2x_coll_list_borrow_elem_mut`.
+                    if self.is_index_place_base(*local)
+                        && matches!(
+                            self.f.body.exprs[value.0 as usize].kind,
+                            hir::ExprKind::ListGet { .. }
+                        )
+                    {
+                        let ty = self.local_ty(*local)?;
+                        let place = self.place_mut_chain(*value, &mut out)?;
+                        self.borrow_list_locals.insert(local.0);
+                        out.push(RStmt::CollLet {
+                            name: self.local_name_of(*local),
+                            ty_str: format!("&mut {}", rust_ty_str(self.view, ty)),
+                            mutable: false,
+                            init: place,
+                        });
+                        continue;
+                    }
                     // an owned-position literal promotes (a2x_str_from_lit)
                     let mut v = if is_lit(self.f.body, *value) && owned_target(self, local.0) {
                         self.owned_or_plain_child(*value, &mut out)?
@@ -786,7 +939,23 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         out.push(RStmt::CollLet {
                             name: self.local_name_of(*local),
                             ty_str,
-                            mutable: self.local_needs_mut(local.0),
+                            // PLAN-1168 T-02 (D-1145-03): a closure with a
+                            // SHARED capture mutates through its `&mut`
+                            // environment, so calling it needs a mutable
+                            // binding (FnMut).
+                            mutable: self.local_needs_mut(local.0)
+                                // PLAN-1168 T-02: a closure-typed local is
+                                // called through a mutable binding (`impl
+                                // FnMut`), and a shared-capture literal
+                                // mutates its environment as well.
+                                || matches!(ty, Ty::Closure(_))
+                                || matches!(
+                                    &self.f.body.exprs[value.0 as usize].kind,
+                                    hir::ExprKind::CreateClosure { captures, .. }
+                                        if captures
+                                            .iter()
+                                            .any(|c| c.mode == hir::CaptureMode::Shared)
+                                ),
                             init: v,
                         });
                     }
@@ -906,7 +1075,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 let _ = old;
                             }
                             out.push(RStmt::Assign {
-                                name: self.local_name_of(p.local),
+                                // PLAN-1168 T-02 (D-1145-03): a SHARED
+                                // capture writes THROUGH the caller's cell.
+                                name: if self.shared_captures.contains(&p.local.0) {
+                                    format!("*{}", self.local_name_of(p.local))
+                                } else {
+                                    self.local_name_of(p.local)
+                                },
                                 value: v,
                             });
                             if let Some(src) = src_read {
@@ -1454,10 +1629,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         e.span.end
                     )));
                 }
-                Ok(RExpr::Local(self.local_name_of(local)))
+                // PLAN-1168 T-02 (D-1145-03): a SHARED (var-cell) capture
+                // binds as `&mut T`; every read observes the caller's cell.
+                let name = self.local_name_of(local);
+                if self.shared_captures.contains(&local.0) {
+                    return Ok(RExpr::Local(format!("*{name}")));
+                }
+                Ok(RExpr::Local(name))
             }
-            hir::ExprKind::Constant { value } => Ok(RExpr::I32Lit(value)),
-            // PLAN-1115 (T-02): the zero-width unit value — the return
+            hir::ExprKind::Constant { value } => Ok(RExpr::I32Lit(value)),            // PLAN-1115 (T-02): the zero-width unit value — the return
             // operand of a Unit-result function on the ordinary face.
             hir::ExprKind::Unit => Ok(RExpr::UnitExpr),
             // PLAN-972 (T-03): typed numeric constants ride the shared
@@ -1530,10 +1710,51 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             }
                         }
                         hir::CaptureMode::Shared => {
-                            return Err(A2xReject::unsupported_op(
-                                "shared (var-cell write-through) captures await the \
-                                 closure-env unit (PLAN-1115 debt)",
-                            ));
+                            // PLAN-1168 T-02 (D-1145-03): the var-cell
+                            // write-through. The body's Capture param is an
+                            // exclusive borrow (`&mut T`), so the literal
+                            // lends the enclosing binding; a nested closure
+                            // re-lends the outer cell it already holds.
+                            let ty = self.local_ty(c.local)?;
+                            if !matches!(
+                                ty,
+                                Ty::I32
+                                    | Ty::I8
+                                    | Ty::U8
+                                    | Ty::U32
+                                    | Ty::I64
+                                    | Ty::U64
+                                    | Ty::F32
+                                    | Ty::F64
+                                    | Ty::Bool
+                                    | Ty::Char
+                            ) {
+                                return Err(A2xReject::unsupported_op(format!(
+                                    "shared (var-cell write-through) capture of `{}` is outside the scalar cell domain",
+                                    ty.as_str()
+                                )));
+                            }
+                            let name = self.local_name_of(c.local);
+                            let arg = if self.shared_captures.contains(&c.local.0) {
+                                // nested closure: re-lend the outer cell
+                                RExpr::Local(name)
+                            } else {
+                                // hoist the exclusive borrow OUTSIDE the
+                                // literal: a `move` closure must capture the
+                                // reference, not re-borrow its own copy.
+                                let temp =
+                                    format!("__cap_ref_{}_{}", id.0, env_args.len());
+                                out.push(RStmt::CollLet {
+                                    name: temp.clone(),
+                                    ty_str: format!("&mut {}", rust_ty_str(self.view, ty)),
+                                    mutable: false,
+                                    init: RExpr::RefMut {
+                                        inner: Box::new(RExpr::Local(name)),
+                                    },
+                                });
+                                RExpr::Local(temp)
+                            };
+                            env_args.push(arg);
                         }
                     }
                 }
@@ -1835,13 +2056,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
     ) -> Result<RExpr, A2xReject> {
         let name = format!("e{}", id.0);
         // PLAN-1115 (T-05): closure-typed temps infer at their binding
-        // (`impl Trait` is not a binding type).
-        let ty_str = if ty_str.starts_with("impl Fn") {
+        // (`impl Trait` is not a binding type). PLAN-1168 T-02: a closure
+        // temp is called through a mutable binding (`impl FnMut`).
+        let closure = ty_str.starts_with("impl Fn");
+        let ty_str = if closure {
             String::new()
         } else {
             ty_str
         };
-        let m = self.temp_needs_mut(id);
+        let m = self.temp_needs_mut(id) || closure;
         out.push(RStmt::CollLet {
             name: name.clone(),
             ty_str,
@@ -1861,12 +2084,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
     ) -> Result<RExpr, A2xReject> {
         let name = format!("e{}", id.0);
         // PLAN-1115 (T-05): closure-typed temps infer at their binding.
-        let ty_str = if ty_str.starts_with("impl Fn") {
+        // PLAN-1168 T-02: a closure temp is called through a mutable
+        // binding (`impl FnMut`).
+        let closure = ty_str.starts_with("impl Fn");
+        let ty_str = if closure {
             String::new()
         } else {
             ty_str
         };
-        let m = self.temp_needs_mut(id);
+        let m = self.temp_needs_mut(id) || closure;
         out.push(RStmt::CollLet {
             name: name.clone(),
             ty_str,
@@ -1904,9 +2130,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 (true, "str.v1") => "a2x_print_str",
                 (true, "i32.v1") => "a2x_print_i32",
                 (true, "bool.v1") => "a2x_print_bool",
+                // PLAN-1168 T-03: the wide/float console faces (the
+                // ordinary language corpus prints f32/f64 and wide ints).
+                (true, "f32.v1") => "a2x_print_f32",
+                (true, "f64.v1") => "a2x_print_f64",
                 (false, "str.v1") => "a2x_eprint_str",
                 (false, "i32.v1") => "a2x_eprint_i32",
                 (false, "bool.v1") => "a2x_eprint_bool",
+                (false, "f32.v1") => "a2x_eprint_f32",
+                (false, "f64.v1") => "a2x_eprint_f64",
                 _ => {
                     return Err(A2xReject::unsupported_expr(format!(
                         "console intrinsic `{symbol}` is outside the scheduler surface"
@@ -2001,6 +2233,30 @@ impl<'a, 'v> CollLower<'a, 'v> {
             plain("a2x_sched_port", Vec::new())
         } else if rest.starts_with("stopping_") {
             plain("a2x_sched_stopping", Vec::new())
+        } else if let Some(t) = rest.strip_prefix("singleton_") {
+            // PLAN-1168 T-02 (D-1145-02): a `#[single]` task's static
+            // access — the SAME driver/mailbox is reused across spawn
+            // sites (the runtime keys its registry by the task name), so
+            // repeated asks observe one mailbox.
+            let name = args[0].clone();
+            let cap = args[1].clone();
+            let mut vals = Vec::new();
+            for (k, a) in args[2..].iter().enumerate() {
+                vals.push(wrap(a.clone(), &sig_params[2 + k]));
+            }
+            let adapter = format!("__sched_task_adapter_{t}");
+            self.emit_raw_fn_once(out, sched_task_adapter_text(t, &sig_params[2..]));
+            let vec_call = match vals.len() {
+                0 => plain("a2x_sched_vec0", Vec::new()),
+                1 => plain("a2x_sched_vec1", vals),
+                2 => plain("a2x_sched_vec2", vals),
+                3 => plain("a2x_sched_vec3", vals),
+                _ => plain("a2x_sched_vec", vals),
+            };
+            plain(
+                "a2x_sched_singleton",
+                vec![name, cap, vec_call, RExpr::Local(adapter)],
+            )
         } else if let Some(t) = rest.strip_prefix("spawn_") {
             let cap = args[1].clone();
             let mut vals = Vec::new();
@@ -2008,9 +2264,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 vals.push(wrap(a.clone(), &sig_params[2 + k]));
             }
             let adapter = format!("__sched_task_adapter_{t}");
-            out.push(RStmt::RawFn {
-                text: sched_task_adapter_text(t, &sig_params[2..]),
-            });
+            self.emit_raw_fn_once(out, sched_task_adapter_text(t, &sig_params[2..]));
             let vec_call = match vals.len() {
                 0 => plain("a2x_sched_vec0", Vec::new()),
                 1 => plain("a2x_sched_vec1", vals),
@@ -2029,9 +2283,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 vals.push(wrap(a.clone(), &sig_params[1 + k]));
             }
             let adapter = format!("__sched_go_adapter_{name}");
-            out.push(RStmt::RawFn {
-                text: sched_go_adapter_text(&name, &sig_params[1..]),
-            });
+            self.emit_raw_fn_once(out, sched_go_adapter_text(&name, &sig_params[1..]));
             let vec_call = match vals.len() {
                 0 => plain("a2x_sched_vec0", Vec::new()),
                 1 => plain("a2x_sched_vec1", vals),
@@ -2114,14 +2366,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 )));
             }
             let adapter = format!("__sched_future_adapter_{name}");
-            out.push(RStmt::RawFn {
-                text: sched_future_adapter_text(
+            self.emit_raw_fn_once(
+                out,
+                sched_future_adapter_text(
                     &name,
                     &crate::lower::rust_fn_name(f.source_name),
                     &env_tys,
                     &f.result,
                 ),
-            });
+            );
             let vec_call = match env_vals.len() {
                 0 => plain("a2x_sched_vec0", Vec::new()),
                 1 => plain("a2x_sched_vec1", env_vals),

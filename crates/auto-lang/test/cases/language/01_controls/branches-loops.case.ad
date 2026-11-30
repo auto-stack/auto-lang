@@ -39,6 +39,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.syntax"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "parse"
+code: "source.syntax"
+
 ### Probe ac-direct
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -420,6 +428,19 @@ channel: "unit"
 3
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+3
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -596,6 +617,21 @@ exit: 42
 ```text
 first
 second
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+first
+second
+value:42
 ```
 
 ### Probe ac-direct

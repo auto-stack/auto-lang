@@ -1006,6 +1006,17 @@ impl<'a> SemanticView<'a> {
     /// Select the entry function by explicit source name: it must exist, be
     /// a zero-parameter free function with an i32 result (plan §5.1).
     pub fn entry(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
+        self.entry_with(name, false)
+    }
+
+    /// PLAN-1168 T-02: the LANGUAGE channel's entry — an ordinary-language
+    /// `fn main` may return `void` (the script corpus' unit mains, observed
+    /// through their prints) as well as `int`.
+    pub fn entry_language(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
+        self.entry_with(name, true)
+    }
+
+    fn entry_with(&self, name: &str, allow_unit: bool) -> Result<&FnFacts<'a>, A2xReject> {
         let f = self
             .functions
             .iter()
@@ -1026,7 +1037,7 @@ impl<'a> SemanticView<'a> {
                 f.params.len()
             )));
         }
-        if f.result != Ty::I32 {
+        if f.result != Ty::I32 && !(allow_unit && f.result == Ty::Unit) {
             return Err(A2xReject::entry(format!(
                 "entry `{}` must result in i32 (found {})",
                 name,

@@ -66,6 +66,22 @@ echo: world
 >> reversed(world)
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+echo: hello
+>> reversed(hello)
+echo: world
+>> reversed(world)
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -146,6 +162,25 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+echo: hello
+HELLO
+wrote: hello
+echo: world
+WORLD
+wrote: world
+20_tool_registry: all assertions passed
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
 
 #### stdout
 
@@ -272,6 +307,25 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+ran: ls
+read: file.txt
+read: data.txt
+--- batch ---
+blocked: Bash not read-only
+ok: read: a.txt
+31_tool_exec_with_perm: all assertions passed
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
 
 #### stdout
 
@@ -617,6 +671,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "source.type-mismatch"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "verify"
+code: "source.type-mismatch"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
@@ -691,6 +753,19 @@ channel: "unit"
 value: test
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value: test
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -716,6 +791,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+bc
+abcd
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
 
 #### stdout
 
@@ -758,6 +847,19 @@ channel: "unit"
 value: test
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value: test
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -792,6 +894,19 @@ channel: "unit"
 outer quote test
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+outer quote test
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -818,6 +933,20 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+STRASSE CAFÉ ΩFFI
+xStraße café ωﬃy
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
 
 #### stdout
 

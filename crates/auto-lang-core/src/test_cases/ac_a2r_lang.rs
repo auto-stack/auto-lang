@@ -73,11 +73,24 @@ fn first_code(detail: &str) -> Option<String> {
     }
 }
 
+/// PLAN-1168 T-02: translate the worker's frontend cause stages onto the
+/// corpus diagnostic vocabulary. The checked frontend names its boundaries
+/// `text` / `bind` / `type` / `verify`; the corpus rows (shared with AV) say
+/// `parse` / `resolve` / `typecheck` / `verify`. Backend/link/run stages are
+/// already in the corpus vocabulary.
+fn corpus_stage(stage: &str) -> &str {
+    match stage {
+        "text" => "parse",
+        "bind" => "resolve",
+        "type" => "typecheck",
+        other => other,
+    }
+}
+
 /// Which stage a failed worker run failed at, when the worker did not tag it
 /// itself (older worker binaries). The detail prefixes are the worker's own
 /// stable failure strings.
-fn classify_worker_failure(detail: &str) -> &'static str {
-    if detail.contains("linking with") || detail.contains("LNK1104") || detail.contains("LINK :") {
+fn classify_worker_failure(detail: &str) -> &'static str {    if detail.contains("linking with") || detail.contains("LNK1104") || detail.contains("LINK :") {
         return "link";
     }
     if detail.contains("could not write output") || detail.contains("permission denied") {
@@ -131,8 +144,16 @@ pub fn run_language_check(
 ) -> Result<Verdict, String> {
     let started = Instant::now();
     // single-file program sources only on this lane (multi-module rows
-    // ride the package seam later)
-    if case.spec.source.syntax != auto_test_case::contract::Syntax::Auto {
+    // ride the package seam later). PLAN-1168 T-02: BOTH ordinary source
+    // dialects are accepted — the `.at` program form and the `.as` script
+    // form (the corpus labels program-mode sources written with the script
+    // dialect `auto-script`); the entry contract (`fn main`) is enforced by
+    // the worker's own entry lookup, so a script-top source still gets its
+    // named rejection instead of a harness-side skip.
+    if !matches!(
+        case.spec.source.syntax,
+        auto_test_case::contract::Syntax::Auto | auto_test_case::contract::Syntax::AutoScript
+    ) {
         return Ok(fail(format!(
             "{} does not accept syntax {:?}",
             A2R_LANG_RUN_RECIPE,
@@ -204,7 +225,7 @@ pub fn run_language_check(
             };
             if let Some(diag) = diag {
                 let cause = &diag["causes"][diag["primary"].as_u64().unwrap_or(0) as usize];
-                let stage = cause["stage"].as_str().unwrap_or("");
+                let stage = corpus_stage(cause["stage"].as_str().unwrap_or(""));
                 let code = cause["code"].as_str().unwrap_or("");
                 let message = cause["message"].as_str().unwrap_or("");
                 if let Completion::Error {

@@ -203,8 +203,16 @@ fn assemble_family_file_set(
             "    if let Err(t) = generated::{init}() {{ println!(\"trap:{{}}\", t.name()); return; }}\n"
         ));
     }
+    // PLAN-1168 T-02: a unit-returning ordinary-language entry (the script
+    // corpus' `void` mains) is observed through its prints — no value line.
+    let unit_entry = schema == LANG_FILESET_SCHEMA
+        && matches!(
+            view.entry_language(entry_source_name).map(|f| f.result),
+            Ok(ace_a2x_core::Ty::Unit)
+        );
     wrapper.push_str(&format!(
-        "    let outcome: A2xResult<i32> = generated::{}();\n",
+        "    let outcome: A2xResult<{}> = generated::{}();\n",
+        if unit_entry { "()" } else { "i32" },
         program.entry
     ));
     // PLAN-968: the orderly scheduler drain runs after the user main
@@ -213,7 +221,11 @@ fn assemble_family_file_set(
         wrapper.push_str("    a2x_runtime::a2x_sched_drain();\n");
     }
     wrapper.push_str("    match outcome {\n");
-    wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    if unit_entry {
+        wrapper.push_str("        Ok(_) => {}\n");
+    } else {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    }
     wrapper.push_str("        Err(t) => println!(\"trap:{}\", t.name()),\n");
     wrapper.push_str("    }\n}\n");
 
@@ -616,8 +628,36 @@ pub fn collections_runtime_source(marks: &[&'static str]) -> String {
 /// substrate with the widened dynamic-surface trap set and the dynamic
 /// value/object runtime appended.
 pub fn language_runtime_source(marks: &[&'static str]) -> String {
-    coll_family_runtime(marks, LANG_TRAPS, DYN_RT, true)
+    let mut s = coll_family_runtime(marks, LANG_TRAPS, DYN_RT, true);
+    // PLAN-1168 T-02 (D-1145-01): the exclusive element view — a nested
+    // index place (`m[0][1] = v`) mutates the real element in place. The
+    // collections/scalar channels keep their frozen bytes (the 904 channel
+    // identity), so this helper rides only the language channel.
+    s.push_str(LANG_MUT_PLACE_RT);
+    s
 }
+
+/// Language-channel-only runtime addition: the checked mutable element
+/// view. The index check traps `ListIndex` (with the language channel's
+/// frame note so `catch e` reports the index) before any access.
+const LANG_MUT_PLACE_RT: &str = r#"
+/// PLAN-1168 T-02: checked EXCLUSIVE view of one owned element (the nested
+/// index-place write). The index check traps ListIndex before any access.
+pub fn a2x_coll_list_borrow_elem_mut<'a, E>(
+    l: &'a mut A2xList<E>,
+    index: i32,
+) -> A2xResult<&'a mut E> {
+    let idx = usize::try_from(index).map_err(|_| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })?;
+    l.buf.get_mut(idx).ok_or_else(|| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })
+}
+"#;
+
 
 fn coll_family_runtime(
     marks: &[&'static str],
