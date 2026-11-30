@@ -163,6 +163,16 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       text runtime `ERR_SHIM=-6`：模块内存储服务的分配器/状态初始化路径不成立（collections 运行时的
       分配器安装纪律需在该调用形状上先建立）。⇒ AC-HOST 存储需要独立设计切片（含 Unit 适配、
       运行时初始化纪律、宿主侧存储语义），不以机会性桥接落地。WIP 已回退，只保留 `81dfa21e9` 诊断。
+- [x] T-03 list-place 链（`1c8801522`）：Place 槽位按 16B Cell 像、`ListPlace/PlaceGet/PlaceSet`
+      与 `ListSet` 在状态化车道落地（元素 Cell 复用 push 装填；`str` 元素经 `mn_coll_str_copy` +
+      `ac_rt_own_from_lit` 回填）；列表 `GlobalGet` 改为**借用**像（`owned=0`，本地不释放根持有的节点）；
+      collections 运行时增 `mn_coll_init_hosted`（安装文本分配器 + 开预算），由状态根 `open` 在集合类模块
+      上先跑一次——此前 `precheck` 预算为 0 会让 place mint 失败。
+      门禁：`acmod_list_cell_lane` **6/6**（新增 `rows[0] = 9` 构级门禁）、`acmod_state_lane` 6/6、
+      `acmod_storage_host` 2/2、`acmod_loadable_module` 13/13、`acmod_package_lane` 3/3。
+      **运行期实测遗留**：`.rows[0] = 9` 写入成功（ListSet=0），随后 `.rows[0]` 读回报
+      `-1014`（`mn_coll_list_get` 返回 INVALID=-23：句柄不是 LIST 节点）——疑似 ListSet 后列表节点
+      身份被替换/失效，需与 collections 车道作者核对 place/epoch 纪律（记为 D-1167-01）。
 - **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
       `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
       下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。
