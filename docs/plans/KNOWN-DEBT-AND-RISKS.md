@@ -6355,12 +6355,21 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AutoUI 真窗验证（交互桌面会话）。
 - **关闭条件**：交互桌面下同一命令产出 ≥2 帧、`dispatch_log` 非空、`machine_dispatches > 0`。
 
-## D-1166-01 — `List` 类型 model 字段在 AC 根车道无载体（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+## D-1166-01 — `List` 类型 model 字段在 AC 根车道无载体（**载体已交（PLAN-1167），页级余项 OPEN**，
+2026-11-30 PLAN-1166 T-06 登记）
 
 - **现象**：产品入口页级 census 中 5 页因 List model 字段止步：4 页 `component-unsupported: field st_contacts/st_books/st_playlist is []`（**裸 `[]`**，`collection_type=None`，store 的 `var x = []` 由 AV store 准备阶段的 push 点推断，AC 采用点拿不到），1 页 `acmod.state.unsupported-carrier: __age_ev_g_cities`（`List` cell 无根内载体）。
 - **归因**：PLAN-1165 的根车道明确只承载 scalars/`str`/record；List 需要 collections 车道的 cell 表示（以及长度/元素所有权语义），不是门放宽能解决的（放宽后必在 lowering 失败）。
 - **owner**：AC collections cell 载体（与 collections 车道接线同批）。
-- **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
+- **进展（PLAN-1167）**：根内 List 载体、长度/元素帧、逐元素读回（scalar/str/record，含 `str` 叶）、
+  写回与回滚、释放纪律全部落地；W2 四页（012/013/014/024）在宿主 AC 引擎构建并读回。
+  `cities` 页（012）已通项。
+- **余项**：4 页的裸 `[]`（`var x = []`，元素类型由 store 的 push 点推断）在 AC 停在前门更早处
+  （`bind source.undefined/type-ambiguous/component-unsupported` 等），即使过前门，裸 `[]` 也只会
+  成为 `List<dyn>` 而被宿主按元素类具名拒——需要**裸 `[]` 的元素类型推断**（AV store 准备阶段的
+  推断在 AC 派生里没有对应物）或按 push 点重建 `List<record>`。归包派生（1097）。
+- **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放（**已满足**），且上述 4+1 页在宿主
+  AC 引擎上构建并读回（1/5；余 4 页待裸 `[]` 元素推断）。
 
 ## D-1166-05 — 部件属性注入的隐藏记录类型在入口模块不可见（**修复在 1097 分支 `200105eb0`，待合入**，2026-11-30 PLAN-1166 T-07 登记）
 
