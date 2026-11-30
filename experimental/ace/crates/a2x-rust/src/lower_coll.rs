@@ -2792,7 +2792,16 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             "module.global.get call carries arguments",
                         ));
                     }
-                    return self.coll_temp_plain(id, "i32".into(), RExpr::GlobalRead { name }, out);
+                    // PLAN-1168 T-04: the read temp carries the GLOBAL's
+                    // declared type (the static is emitted with it) — a u64
+                    // global read must not be typed i32.
+                    let ty = self.view.resolve_use_ty(e.ty)?;
+                    return self.coll_temp_plain(
+                        id,
+                        rust_ty_str(self.view, ty),
+                        RExpr::GlobalRead { name },
+                        out,
+                    );
                 }
                 let mut trace_name: Option<&'static str> = None;
                 let mut fn_call = false;

@@ -390,6 +390,23 @@ exit: 0
 wide=18446744073709551615
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+5000000000
+10000000000
+5000000000
+wide=18446744073709551615
+value:0
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"

@@ -226,6 +226,8 @@ pub fn run_language_check(
     for (_, text) in &sources {
         for line in text.lines() {
             let trimmed = line.trim_start();
+            // a re-export is a `pub use` line — the package naming must see it
+            let trimmed = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
             let Some(rest) = trimmed.strip_prefix("use ") else {
                 continue;
             };

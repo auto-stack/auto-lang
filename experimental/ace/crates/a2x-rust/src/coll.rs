@@ -879,10 +879,19 @@ fn coll_family_runtime(
         } else {
             ("b", "2")
         };
+        // PLAN-1168 T-04: the ORDINARY LANGUAGE lane's trace marks are
+        // side-effect free (AV records marks in its trace, never on stderr,
+        // and language rows assert the process streams). The collections
+        // channel keeps its frozen stderr-mark bytes.
+        let body = if language {
+            format!("    {value}\n")
+        } else {
+            format!("    eprintln!(\"mark_{suffix}\");\n    {value}\n")
+        };
         s.push_str(&format!(
-            "\npub fn a2x_mark_{suf}() -> i32 {{\n    eprintln!(\"mark_{suf}\");\n    {val}\n}}\n",
+            "\npub fn a2x_mark_{suf}() -> i32 {{\n{body}}}\n",
             suf = suffix,
-            val = value
+            body = body
         ));
     }
     // PLAN-972 (T-03): the numeric runtime helpers join the collections
