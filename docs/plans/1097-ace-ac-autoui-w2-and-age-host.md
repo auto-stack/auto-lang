@@ -4,10 +4,10 @@ status: executing
 feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-29
-plan_revision: 25
+updated_at: 2026-11-30
+plan_revision: 27
 current_step: 3
-total_steps: 5
+total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
 supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/auto-ac/native-backend-and-retirement.md]
 new_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
@@ -448,7 +448,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 |---|---|---|---|
 | [x] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。 **2026-11-29 r13 完成**：源/入口/SDK/两側 ABI/AV 独立预期于 r6 冻结；逐页 AC 差额表已按 107 页实跑回填首个失败点（r13 重跑后 8 页构建、73 页卡 `str` 状态载体、15 页 `use`、其余前门具名），原始结果在 `plan-artifacts/plan-1097/t01-probe{,-2}/results.tsv`。后续随 T-03 复验。"  |
 | [x] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 **2026-11-29 r12**：宿主侧已交并落主（auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`，复审四轮 pass）；002 Node Counter 真窗机器码执行成立。**仍不勾**：缺"原中文函数"一腿（D-1097-04）与 OWNER 两项 AC 臂单测，`IF-1068-AC-DESKTOP` 未签（Q-1097-05）。 **2026-11-29 r12/r13 已完成**：编译器侧（可加载模块、回执、装载校验、文本 thunk）与宿主侧（AC 臂、实例副本、派发、读回、证据）均已落主并经独立复审；002 Node Counter 与 Hello／`你好 Auto` 都在真实窗口里由机器码执行；OWNER 的帧/回执/载荷/权限/代际/关闭重开/迟到已验。`IF-1068-AC-DESKTOP` 已签（边界见 §0 r13）。 |
-| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 |
+| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r44 基线 31 页，P-01/P-02 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 |
+| [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r44 基线 31 页；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01/P-02 已落地，见 §0 r44）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 |
 | [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。 |
 
@@ -880,3 +881,59 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   与 1097 分支 70/107 的差恰是 4 个图表 widget（`app::alertdialog: unknown function toast`），
   已在 `dd99a20dba` 复现——本分支缺 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），
   合入时随 1097 同步。余下 40 个失败中 16 页属包/模块门（1097 面），本车道面剩 012/013/024。
+
+### 2026-11-30 r43 · T-03 收尾立项：AC 包派生面作为 T-03b（不另开计划）
+
+- **用户裁定**：剩余工作全部是 AC 包派生面，在 PLAN-1097 内**加 phase**（T-03b），不新建计划。
+  1167 车道已收（List/Dyn/Object/存储/文本扫描/元素视图/载荷帧/Tick 落主），不在此面继续推。
+- **当前分母**：36 失败 = **34 页前门/包派生（T-03b）** + 1 页 `http.client/1`（原生面外，具名排除）
+  + 1 页包面文本诊断；真窗帧归 T-03/T-04。
+- **本轮实核**（master 后树 + transient WAVE2 oracle）：
+  - `widgets/alertdialog` 单源路径 **ok**；`widgets/area-chart` 同树失败
+    `bind source.module-symbol: module app::alertdialog: unknown function toast`。
+    ⇒ 图表四页的失败是**包单元整收兄弟页**的串扰，不是图表页自身或 1167 车道缺口。
+  - `front_route_modules`（auto-ui `ace_route.rs:15-52`）把 `front/pages/**` 全量收进 units；
+    `derive_component_event_items_for_package`（auto-lang `age_component.rs:9541`）的
+    `bind_packages_age_mode` 绑定**全部** units，任一单元失败即整包失败。
+  - `append_widget_packages`（auto-ui `ace_widget_packages.rs:349-413`）只处理
+    `node.package_imports`（`use { package: … }`），不处理 `use components.<mod>`；
+    018/027/038/041 因此仍以模块/记录缺失失败。
+  - oracle 环境：013-todo 需 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB`
+    （`collections-runtime-inprocess` 工具，`target-runtime-ip/runtime-release`），
+    否则 `mn.infra: a list-cell module needs the collections runtime lib`——runner 环境问题，
+    不是代码回归。
+- **工作项**（已写入 §8 T-03b）：P-01 页级单元闭包（4 图表页不再含 `app::alertdialog`；
+  gallery `routes{}` 按显式路由集合保留）；P-02 `use components.<mod>` 走部件包链；
+  P-03 裸 `[]` model 字段元素类型推断；P-04 `print`/`toast` 前导函数具名处置与其余按页边界。
+- **下一步**：T-03b P-01 先落地，复跑 107 输入并重基线。
+
+### 2026-11-30 r44 · T-03b P-01/P-02 落地：census 71→76/107，四图表 widget 转绿
+
+- **P-01 页级单元闭包（auto-ui `ace_route.rs`，已实现）**：新增 `ac_page_modules`——入口页只收
+  `use`/`app.<mod>` 可达的 `app::*` 模块；有 `routes {}` 的多页 app 仍收全部页（显式页集）。
+  `ac_page_units` 改用它。`widgets/{area,bar,donut,line}-chart` 不再绑定无关兄弟页
+  `app::alertdialog`，四页全部转绿并读回 record 列表（如 `monthly=list:[record:{desktop:int:186,...}]`）。
+- **P-02 兄弟部件包（已实现，净零但前移 027）**：新增 `ac_page_component_modules`，把
+  `use components.<mod>` 解析为同项目的 `components` 包单元（`PackageModuleInput{package:"components"}`），
+  组件内部的裸 `use x` 在该包内解析。027 首错从 `no function named fm_path_index`
+  前移到 `module components::native_directory: unknown module auto`（`use auto.fs/file/image/path`
+  原生 provider）；018/038/041 不变。
+- **全量 census（master 后树 + 上述改动，107 输入）**：**76 通 / 31 失败**（P-01 前 71/36；
+  无回归，P-02 前后同为 76）。失败 31 按首错分类：components/native provider 1（027）、
+  store 合成记录身份 2（038 `BoardRow`/041 `TabsRow`：store 注入类型已在 `app` 单元，但包绑定仍报
+  `no type named`，疑 D-1097-07 同族的第二身份）、裸 `[]`/record model 字段 5（017/020/021/023/030）、
+  `print` 前导 3（006/008/009）、路由/视图/widget 面 6（018 路由页 widget、019 routing host、
+  028 handler-outbound、002 lex 反引号、022 future、code-editor duplicate handler）、
+  003/005 widget-view、007 style-call、011 `self`、015 `None` 标注、016 返回注解、025/031-paint
+  stdlib 文本、026 view-escape、029 move-required、031-image future.clone、treeview `toggle_id`、
+  filetree `mir.clone-type`、032 `http.client/1`（原生面外）。
+- **环境（重要）**：`ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 必须是 **in-process** 构建
+  （`experimental/ace/target-runtime-ip/runtime-release`，feature `in-process`）；误用普通
+  runtime-release 会得到 `acmod.module.forbidden-import: ExitProcess`（模块把进程退出带进 in-process 宿主）。
+- **测试证据**：`ace_route::tests` **6/6**（新增：页闭包含 helper 不含无关兄弟页；`routes{}` 保留
+  全页集；`use components.x` 以 `components` 包单元进入）；auto-ui `ace_node_desktop_ac`
+  **20/20**（单线程，`ACE_NODE_DESKTOP_PREPARED_RUSTC` 已准备；未准备时 14 红是
+  `PREPARATION_REQUIRED`，非代码失败）。基线文件 `plan-artifacts/plan-1097/wave2-p01-107.json`、
+  `wave2-p02-107.json`、`ac-host-p01p02b.log`。
+- **下一步**：P-03 裸 `[]`/record model 字段与 038/041 store 类型身份；P-04 `print`；再逐页清剩余
+  具名面。改动在 `D:/autostack/.wt/lang-1097/auto-ui`（分支 `plan-1097-dev`，未提交）。
