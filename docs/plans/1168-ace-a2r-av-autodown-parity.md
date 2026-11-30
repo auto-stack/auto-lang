@@ -231,6 +231,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 5 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r5b/report.json`、`run-r5-final2/report.json`、
   `whitelist-cumulative.json`（246 条生成行白名单）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 6 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `3e2ea64afa`） | next: work（T-03 续作：generator finally aliasing / json 编码器接收者 / nil 运行时）
+
+- T-03 第六批：文本切片边界、`is` 守卫回落与 `?int` 显示——
+  - `a2x_str_slice` 接受 start/end == 字符数（空切片），`s.slice(len)`/`sub(len,len)` 不再 trap
+    TextIndex（修正 SSE 解析等真实文本 API 的尾部切片）；
+  - `is` 投影根把 VariantGuardTest 也计入 multi-project，守卫臂回落前先克隆再 take（消除 E0382）；
+  - `is` scrutinee 由会被再次读取的局部提升时深拷贝而非 move（循环携带的 `for frame != None`）；
+  - 合成 `?int` 文本显示 helper（Some 载荷 / None → "None"），f-string `$val` 与 AV 输出一致。
+- 实跑新增 **6 行**绿：`av.parity.1124.csv-rfc4180`、`legacy.99_plan231.001/002/004/005`、
+  `av.parity.1083.guard-not-evaluated`；语料 A2R 442→**448**，冻结视图
+  **448/448 PASS（exit 0）**（suite 1924 check）。
+- 余 54 条；`1124.json-dynamic-tree`/`json-encodable-schema` 在 stderr 输出上限（>1MiB cap）
+  处失败，需按输出预算与生成代码诊断面单独核。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r6/report.json`、`run-pend-r6b/report.json`、
+  `run-r6-final/report.json`、`whitelist-cumulative.json`（252 条生成行白名单）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
