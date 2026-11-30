@@ -1688,6 +1688,21 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 });
             }
             _ => {
+                // PLAN-1168 T-04: a VALUE of list type (a call result, a
+                // list literal, a CT-produced value) is materialized for a
+                // READ; a write through a temporary would be lost, so only
+                // the shared-place form is admitted here.
+                if !mut_
+                    && matches!(
+                        self.view.resolve_use_ty(self.f.body.exprs[e.0 as usize].ty),
+                        Ok(Ty::List(_))
+                    )
+                {
+                    let temp = self.expr(e, out)?;
+                    return Ok(RExpr::Ref {
+                        inner: Box::new(temp),
+                    });
+                }
                 // PLAN-1168 T-03: name the offending operand span so a
                 // corpus row can be traced to its source construct.
                 let span = self.f.body.exprs[e.0 as usize].span;
