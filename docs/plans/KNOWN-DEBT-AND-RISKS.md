@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — code-editor 需要 AC-HOST widget 服务（cursor-line/cursor-col）（OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（OPEN，设计草案 Design 67；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6250,6 +6250,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
+- **进展（2026-12-01 r73，设计草案）**：[Design 67](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+  **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
+  不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
+  router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
+  **仍 OPEN**：设计待评审（决策点 R2：no_std 浮点拼写一致性），两层均未实施。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6268,7 +6273,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
   两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
   （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
-## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（OPEN，2026-11-30 PLAN-1097 T-03b 探测）
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
 
 - **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
   取得声明元素型后，`mir.clone-type` 消失，但下一关为
@@ -6285,7 +6290,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   关闭条件追加：028-launcher 原页越过该拒绝。
 - **进展（2026-11-30 r70，auto-lang `3e8a710171`）**：**载体/布局层已落地**——`List` 字段按 16B Cell 镜像入 mn 记录布局，
   并以 `list_field_paths` 接入 Str 路径的全部所有权点（清扫/转移/替换/克隆/节点共享）。028 已越过该拒绝（现停在
-  D-1097-18 的 `Nil` 元素型）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
+  D-1097-18 的 `Nil` 元素型；该层已于 r72 关闭）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
   （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
   关闭条件不变：treeview/filetree 原页复验。
 
@@ -6299,6 +6304,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
   不能在调用中途盲目冲刷（回滚要靠延迟保活）。
 - **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
+- **进展（2026-12-01 r72）**：**仍 OPEN，按设计不随本计划关闭**——队列容量是 PLAN-1165 的 epoch 队列设计问题（运行期可增长
+  队列，或"仅对快照仍引用的值延迟"判据），不能在调用中途盲目冲刷（回滚靠延迟保活）。本计划的用例继续按单次派发约束
+  （r70/r72 的嵌套列表与 `Dyn` 占位用例都是单次派发，注释里写明）。
 
 ## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
 
@@ -6837,3 +6845,38 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：此类源不能用契约调用承载（`use back.api` 与 `use { package }`/store 内联并存时）。
 - **owner**：ACE Vue lane 包面/组件源 prep（`ace_source_prep` / `ace_package_sfc`）。
 - **关闭条件**：包面源可同时声明契约客户端导入并生成（承载 handler 正常），并有永久用例。
+
+## D-1168-01 — A2R 生成器跨挂起捕获 List 视图参数无可观察别名（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：6 条 AV-only 生成器行（`av.parity.1089.*`，如 `drain-finally-once`、`nested-close`）在 generator body 的 `finally` 里 `events.push(…)`，期望关闭后调用方列表可见；A2R 生成器状态字段是 owned 快照，变更对调用方不可见。
+- **owner**：PLAN-1116（生成器状态表示）。
+- **关闭条件**：跨挂起捕获的 List 视图参数以真共享句柄（或等价借用状态）别名，6 行以独立 oracle 实跑绿；`A2xList` 为 904 冻结拥有式 Vec，需 1116 裁定表示升级。
+
+## D-1168-02 — 跨线程 trap 传播未进 catch 链（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1090.recovery-after-error`（AV 期望 `exit 42`，`try { leaf().await } catch` 捕获 future 失败）在 A2R 中以进程级 sched fail 终止，`catch` 无法接收；该行曾被误作 adopted run-stage 行，本轮已撤下（语料 533 行）。
+- **owner**：PLAN-1116（scheduler 运行时）。
+- **关闭条件**：future body 的 trap 经 reply/端口通道回传为可捕获 `LangError`，该行按 `value:42` 实跑绿。
+
+## D-1168-03 — 调度器变体消息载荷缺失（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`legacy.23_actor.007_named_variants`、`legacy.23_actor.012_external_enum_msg` 以变体作为消息（`Add(3)`/枚举）；`SchedValue` 仅 int32/bool/text，无法承载变体载荷。
+- **owner**：PLAN-0968/1116（sched 值域）。
+- **关闭条件**：SchedValue 增变体载荷（或指针/句柄形式）并保持既有行字节/行为不变，两行实跑绿。
+
+## D-1168-04 — 调度死锁检测与跨任务执行序（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：① `av.parity.1090.unreplied`（任务不回复即 await）在 AV 侧报 `lang.error`（调度器检测死锁），A2R 的 await 会挂起；② `av.parity.1090.typed-handle-return` 断言 `one\ntwo` 跨任务打印序，A2R 为 1116 规范的线程并发模型，顺序不保证（实测 flaky），该行已从冻结视图撤下。
+- **owner**：PLAN-1116（调度器语义）。
+- **关闭条件**：① 无回复等待以具名 `LangError` 收束；② 若需顺序义务，规范须给出跨任务序保证（或行改为顺序无关 oracle）。
+
+## D-1168-05 — A2R 包车道残余缺口（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 两臂条件 + `use auto.math.answer` + `#{answer(40)}`）在包车道报 `source.module-missing: unknown module auto.math`；单臂变体同源可解析并返回 `value:42`，故缺口是**死臂的分支内模块解析**，不是缺工程上下文。`av.parity.1085.list-global` 实际被**标量域类型检查**拒绝（`module global items has type list — only compute-surface scalar globals`），不存在 list-operand 路径。
+- **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
+- **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
+
+## 相关既有债
+
+- **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
+- **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。

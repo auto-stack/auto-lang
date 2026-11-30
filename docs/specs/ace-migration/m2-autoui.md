@@ -322,6 +322,15 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 - 预存红台账（KNOWN-DEBT）：ace-abi source_foreign 25、ui_gen::rust 2、
   ace-host 13——不判 980、不充 PASS。
 
+### 10.4 W3 语言收据（IF-ACE-A2R-AV-LANGUAGE-PARITY/1，PLAN-1168）
+
+W3 签收以 PLAN-1168 的语言收据为前提：A2R 视图 **533 行**（194 基线 + 339 新增）、
+429 AV-only = **337 已采纳 + 91 待办 + 1 AV 红（D-1145-06）**；冻结组
+`cargo t case-a2r-language-parity` **533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**；收据
+`plan-artifacts/plan-1168/parity-receipt.json` 记录 suite/whitelist/run/config/tool 哈希与
+`freeze_union`（a2r/ace-a2x/auto-test-case PASS，AV 组具名排除）。图形实证与语言收据并行接收：
+语言收据不替代 Iced 工程/真窗口证据；§8 的 AXR0 i32 `value:` 岛边界不变。
+
 ## 11. WEB 首切片：976 provider 的 UI fragment 消费（2026-11-16）
 
 PLAN-980 WEB 批首个已验切片（B-WEB 任务保持开放）：生产表达式形态经

@@ -189,6 +189,19 @@ stage: "run"
 code: "lang.error"
 message-contains: "error"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -333,6 +346,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+propagated error
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -526,6 +552,22 @@ leaf
 outer
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+middle
+leaf
+outer
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -602,6 +644,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message-contains: "origin"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
 
 ### Probe ac-direct
 #ignore
@@ -685,6 +740,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -723,6 +791,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message-contains: "imported"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
 
 ### Probe ac-direct
 #ignore
@@ -810,6 +891,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -892,6 +986,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.propagate-incompatible"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.propagate-incompatible"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -936,6 +1038,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.propagate-incompatible"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.propagate-incompatible"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -975,6 +1085,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message: "original error"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
 
 ### Probe ac-direct
 #ignore

@@ -51,6 +51,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.pattern-nonexhaustive"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.pattern-nonexhaustive"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -102,6 +110,19 @@ channel: "unit"
 small
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+small
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -135,6 +156,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+high
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -266,6 +300,14 @@ fn main() int { return is 1 { 1 -> 40, 1 -> 42, else -> 0 } }
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.pattern-duplicate"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.pattern-duplicate"
@@ -434,6 +476,19 @@ channel: "unit"
 n
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+n
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -512,6 +567,14 @@ fn main() int { return is 1 { 1 -> 40 } }
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.pattern-nonexhaustive"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.pattern-nonexhaustive"

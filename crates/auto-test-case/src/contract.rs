@@ -3161,7 +3161,7 @@ fn decode_options(
                 }
                 let hpath = f.path_of("a2x_hir");
                 let pairs = as_obj(v, &hpath)?;
-                let hf = Fields::new(&hpath, pairs, &["profile", "entry", "caps", "python-error"])?;
+                let hf = Fields::new(&hpath, pairs, &["profile", "entry", "caps", "python-error", "foreign"])?;
                 let profile = req_str(&hf, "profile")?;
                 let profile_ok = match recipe.as_str() {
                     "ac-a2r/hir-scalar-emit-v1" => {
@@ -3247,11 +3247,53 @@ fn decode_options(
                         })
                     }
                 };
+                let foreign = match hf.sub("foreign") {
+                    None => None,
+                    Some(fv) => {
+                        // PLAN-1168 T-05: the A2R language run binds the same
+                        // prepared foreign provider the AV language-source
+                        // recipe binds (declarative kind/provider only; every
+                        // artifact identity rides the prepared closure the
+                        // worker loads).
+                        if recipe != "ac-a2r/hir-language-run-v1" {
+                            return Err(err(
+                                &hf.path_of("foreign"),
+                                format!(
+                                    "a2x_hir.foreign belongs to ac-a2r/hir-language-run-v1, not this recipe ({recipe:?})"
+                                ),
+                            ));
+                        }
+                        let fpath = hf.path_of("foreign");
+                        let fpairs = as_obj(fv, &fpath)?;
+                        let ff = Fields::new(&fpath, fpairs, &["kind", "provider"])?;
+                        let kind = req_str(&ff, "kind")?;
+                        if kind != "rust" && kind != "c" {
+                            return Err(err(
+                                &ff.path_of("kind"),
+                                format!("unknown foreign provider kind {kind:?} (rust | c)"),
+                            ));
+                        }
+                        let provider = req_str(&ff, "provider")?;
+                        if provider.is_empty()
+                            || provider.len() > 128
+                            || !provider
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                        {
+                            return Err(err(
+                                &ff.path_of("provider"),
+                                "foreign provider id must be 1-128 chars of [A-Za-z0-9_.-]",
+                            ));
+                        }
+                        Some(ProbeAvForeignSpec { kind, provider })
+                    }
+                };
                 Some(ProbeA2xHirSpec {
                     profile,
                     entry,
                     caps,
                     python_error,
+                    foreign,
                 })
             }
         };
@@ -3682,6 +3724,8 @@ pub struct ProbeA2xHirSpec {
     pub entry: String,
     pub caps: Vec<String>,
     pub python_error: Option<ProbePythonErrorExpect>,
+    /// PLAN-1168 T-05: the prepared foreign provider this A2R run binds.
+    pub foreign: Option<ProbeAvForeignSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
