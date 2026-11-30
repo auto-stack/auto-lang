@@ -4,8 +4,8 @@ status: executing
 feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-30
-plan_revision: 27
+updated_at: 2026-12-01
+plan_revision: 28
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -1435,3 +1435,33 @@ auto-lang 提交 `950a81c329`（`plan-1097-dev`）；auto-ui 无改动。
 - **回归**：`cargo t ace-native` 389 run / **366 过** / 23 红 / 19 跳过（基线集）；`ace-core --lib` 126 过 / 2 红（既有）；
   auto-ui `ace_node_desktop_ac` **20/20**。
 - **未做**：D-1097-18 的定向用例；treeview/filetree（仍在 `mir.clone-type`）；D-1097-17（延迟释放队列）。
+
+### 2026-12-01 r72 · D-1097-18 关闭：`Dyn` 局部入口占位值的判别性用例（19 提交阶段合入 master）
+
+auto-lang 提交 `f544af3aca`（`plan-1097-dev`）；auto-ui 无改动。
+
+- **补齐 r71 的判别力缺口**：r71 落地了 zero-Cell `Nil` 槽但没有判别性用例。r70/r71 三次语言内尝试失败的原因是没找到
+  真实源形——028 的形状是页面 `command_palette` 包模块函数里绑 `json.parse(json.stringify(item))`（`Dyn` 局部）再读字段。
+  新用例 `acmod_package_lane::a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane` 照此搭：`palette` 包模块
+  （`pub fn palette_label() Str`，内含该 `let record = json.parse(json.stringify("item"))`）＋入口 node 调用它。
+- **判别力（双向实测）**：
+  - 带 r71 修复：构建停在 **AC-HOST 具名边界**（`mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted
+    widget-host service (AC-HOST)`）——`Nil` 槽已过，这正是 028 的首错，断言"拒绝点前移到服务面"。
+  - 仅回退 `lower.rs` 的 `Nil` 分支（`git checkout 950a81c329^ -- .../lower.rs`，其余不动）：同一用例红在
+    `object/dynamic slot type 3 is outside the mn data/owned surface`——即债务原文的槽拒绝。
+  - `json` 值原语本身是 D-1097-13 的服务面，所以本车道内**不可能**构建成绿模块；"停在具名边界"就是本用例的断言形态，
+    已写进用例注释。
+- **关闭**：D-1097-18 关闭条件"定向用例落地并在暂存该修复时为红"满足——回退实测红、带修复实测绿。债务表与
+  `KNOWN-DEBT-AND-RISKS.md` 同步改写为已关闭。
+- **回归**：`cargo t ace-native` **390 run / 367 过 / 23 红**（较 r70 的 389/366 各 +1，红集不变：22 条
+  `sched_m2_1067`＝D-1129-06、1 条 `conformance`＝D-1142-05；`acmod_package_lane` 7/7）；`ace-core --lib` 126 过 / 2 红
+  （`source::packages::*` 两条，KNOWN-DEBT 6021/6071 记的 master 既有红，非本轮引入）；auto-ui `ace_node_desktop_ac`
+  **20/20**（单线程，`ACE_NODE_DESKTOP_PREPARED_RUSTC`；未准备时 19 红是 `PREPARATION_REQUIRED`）。
+- **环境**：本轮起 `experimental/ace/target/runtime-release` 与 auto-ui `target/ace-node-desktop/out` 仍在（r70 恢复后
+  未再被清）。**注意** `ACE_TEXT_RUNTIME_LIB` 要指向 **prepared 清单里的 `ac_text_runtime.lib`**
+  （`target/test-groups/prepared/<hash>/tools/text-runtime/ac_text_runtime.lib`），不是 `target/runtime-release/*.dll`
+  ——该 crate 是 `staticlib`，没有 DLL 产物；r70 笔记里写 `.dll` 是笔误。
+- **阶段合入**：本计划 r64 以来在 `plan-1097-dev` 上累积的 **19 个提交**（auto-lang）与 **8 个提交**（auto-ui）
+  本轮一并合入 master，见 §9 merge 行。
+- **未做**：treeview/filetree（仍在 `mir.clone-type`，D-1097-16 的构造层）；D-1097-15 缺口 2（列表元素读出）；
+  D-1097-17（延迟释放队列，归 PLAN-1165 的 epoch 队列设计）；028/025 的 AC-HOST 服务面（D-1097-13）。

@@ -6300,7 +6300,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   不能在调用中途盲目冲刷（回滚要靠延迟保活）。
 - **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
 
-## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（载体已落地，**欠定向用例**，2026-11-30 PLAN-1097 T-03b）
+## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
 
 - **现象（r71 更正，r70 的"空列表重赋值元素型"归因作废）**：resolver 给 `Dyn` 类型局部生成入口占位值
   （`agg_lower::dummy_expr_for_vt(VT::Dyn)` ＝ nil→Dyn），HIR 为 `Const Nil` ＋ `DynPack`。stateful 车道原无 `Nil` 槽表示，
@@ -6309,9 +6309,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **已做**（r71，auto-lang `950a81c329`）：wide-carrier 车道上 `Nil` 槽＝零 Cell，`Const Nil` 写零，`DynPack` 源为 `Nil` 时以
   空 Cell＋Nil 描述符打包（与动态车道 `collections_lower` 同一零字做法）。028 已越过该槽，首错到 D-1097-13 的
   `auto.json.stringify.v1` 具名边界。
-- **仍欠**：判别性定向用例——三次语言内尝试均未走到占位路径（模型 `Dyn` 列表重置／带文本行的列表／入口单元内 `pub fn`
-  绑定失败）。需要找到一个最小的、含 `Dyn` 局部的包模块函数源形。
-- **关闭条件**：上述定向用例落地并在暂存该修复时为红。
+- **关闭记录（2026-12-01 r72，auto-lang `f544af3aca`）**：r70/r71 三次语言内尝试失败是因为没找到真实源形——028 的形状是
+  包模块函数里绑 `json.parse(json.stringify(item))`（`Dyn` 局部）。用例
+  `acmod_package_lane::a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane` 照此搭（`palette` 包模块
+  `pub fn` 内含该绑定 ＋ 入口 node 调用）。**双向实测**：带 r71 修复时构建停在 AC-HOST 具名边界
+  （`auto.json.stringify.v1`，即 028 的首错）；仅回退 `lower.rs` 的 `Nil` 分支时同一用例红在
+  `object/dynamic slot type 3 is outside the mn data/owned surface`。`json` 值原语本身属 D-1097-13 服务面，本车道内不可能
+  构建成绿模块，"停在具名边界"即本用例的断言形态。关闭条件满足。
+- **余下同族（不在本债务内）**：028/025 的 AC-HOST 服务面仍 OPEN（D-1097-13）；treeview/filetree 的构造层归 D-1097-16。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
