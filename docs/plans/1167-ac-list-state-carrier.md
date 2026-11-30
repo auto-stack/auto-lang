@@ -92,9 +92,12 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 
 ## 执行步骤
 
-- [ ] T-01 L1 布局与 lowering：`acmod_state::layout` 收 List handle slot；`lower` 的 slot_rep/
-      Global* 分支；构建期元素形状具名拒。验证：012/024 构建通过（宿主读回暂拒）。
-- [ ] T-02 L1 回执与宿主读回：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
+- [ ] T-01a L1 布局与 lowering：`acmod_state::layout` 收 List handle slot；`lower` 的 slot_rep/
+      Global* 分支；构建期元素形状具名拒。验证：带 list cell 的最小组件过 `build_root` 布局
+      （无初始化字面量；Design 66 §6a：构造在 T-01b）。
+- [ ] T-01b L1 集合桥：状态化车道经 `mn.collections.cell/3` 构造/长度/索引，`acmod` 链集合
+      运行时并扩导入 allowlist；`= [ … ]` 初始化可构建（014 的 init 形态）。
+- [ ] T-02 L1 回执与宿主读回（依赖 T-01a/T-01b）：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
       V-1167-READ。
 - [ ] T-03 L2 写回与释放：014 `= [...]`；V-1167-WRITE（释放恰一次、回滚复原）。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。

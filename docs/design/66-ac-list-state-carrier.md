@@ -75,6 +75,16 @@
 4. **规范沉淀**：`native-instance-state.md` 布局/ABI 增补、`component-package-wiring.md` §8 更新、
    D-1166-01 关闭；`ac.state/1` 保持加法兼容。
 
+## 6a. 实施前实测（2026-11-30，T-01 预研）
+
+- 标准状态化 lowering（`native/src/lower.rs`/`emit.rs`）**没有任何** `ArrayLit`/集合构造路径；
+  容器值的构造/元素访问只存在于集合车道（`collections_lower`，ABI `mn.collections.cell/3`）。
+- 因此 L1 除了布局/lowering 的 slot 面，还必须**把集合构造/访问桥进状态化车道**：
+  `acmod` 的 support libs 目前只链文本运行时，需增加集合运行时的链接与导入审计 allowlist；
+  `= [ … ]` 的构造、`.len`/索引读、`GlobalSet` 的旧 handle 释放都走该桥。
+- 结论：L1 的实际范围＝"布局 + 集合桥（构造/长度/索引 + 释放）"，不是"只加一个 slot"。
+  T-01 拆成 T-01a（slot/布局）与 T-01b（集合桥与链接），T-02 读回协议不变。
+
 ## 7. 风险
 
 - 跨域 handle 生命周期（集合运行时对象 vs 根 epoch 队列）是唯一的高风险点：L1 必须用
