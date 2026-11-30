@@ -718,6 +718,28 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 31 | from: work | 
 - 证据锚：`parity-receipt.json`（533/194/339/337/2）、`dispositions.json`、
   `target/test-groups/run-6pl0u05x/results.json`、`scratch/run-r31-b/report.json`。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r2 | round: 32 | from: review | to: merge | status: executing | outcome: pass（复审 r4 阻塞项 1/2 已修；进入 AC-06 合并） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `b90fb4a3c6`；SD 沉淀 `6adc2c3e27`） | next: merge（合并 + 合并树复跑并集 + 收据重签 + 归档清理）
+
+- 复审 r4 结论 needs_fix（三项）：
+  1）并集门禁 `gate_passed:false` 未转成可辩护判定——收据需显式 `verdict` 与逐行排除；
+  2）`sd-draft.md` 仍是恢复前契约（可捕获 await / 静默 marks），而 SD-01/02/03 已按**恢复后**
+     契约沉淀（`6adc2c3e27`）；
+  3）合并候选落后 master 95 提交、master 另改 15 个 ACE 前端文件（+1643/−104），AC-06 必须在
+     **合并树**上复跑冻结并集并重签收据。
+- 本轮修复 1/2：
+  - 收据 `freeze_union` 增 `verdict: pass_modulo_named_exclusions`、`verdict_basis`、
+    `observed_non_pass`（逐行列 5 条：1 AV 红 D-1145-06 + 4 条 Python 车道 infra）与精确
+    `named_exclusions`（不再用 `py.reflected.1137.* (4)` 简写）；工具原始 `gate_passed:false`
+    保留不改写。
+  - `sd-draft.md` 改为 APPLIED 状态并同步恢复后契约（具名进程级 sched fail、stderr 授权 marks）；
+    已落地的 SD-01/02/03（`6adc2c3e27`）文本即最终沉淀：SD-01 引用 D-1145-04 / D-1145-06、
+    标量域枚举、`a2x.program-exit` 与 `trap:` 双信封；SD-02 记录 533/194+339、337+91+1 与
+    取行/计数规则；SD-03 增 W3 语言收据小节。
+- AC-06 口径：冻结并集（a2r/av/ace-a2x/auto-test-case）在**合并/合并候选树**上复跑；除
+  5 条具名排除外不得有非 PASS；收据绑定合并提交、`generated_at`/`plan_revision`/
+  `prepared_source_state`/逐组命令与计数重签。
+- 证据锚：`parity-receipt.json`（freeze_union verdict）、`sd-draft.md`、`6adc2c3e27`。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
