@@ -6207,6 +6207,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
   023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
+- **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
+  `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
 - **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
 - **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
 

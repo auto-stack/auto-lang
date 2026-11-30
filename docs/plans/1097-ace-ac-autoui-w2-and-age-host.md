@@ -1298,3 +1298,18 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   D-1097-10 的宿主入口（随 AC-HOST 车道回收），本条不宣称真窗导航已通。
 - **回归**：`ace-core --lib` **126 过 / 2 红**（master 既有）；auto-ui
   `ace_node_desktop_ac` **20/20**（`--test-threads=1`）。
+
+### 2026-11-30 r67 · 015-notes 的 owned 文本 push：按值拷贝/动态提取（首错前移到 future）
+
+- **最小复现**：`notes_store.at` 的 `tl.push(t)`（循环元素视图）与
+  `.all_tags.push(req["tag"])`（Dyn `ObjectGet`）被 owned 元素规则以
+  `source.move-required` 拒收；多处同类。
+- **修复**（auto-lang `4ee63e3ed1`，`resolve.rs::check_push_value`）：age package 面的
+  owned `Str` 元素 push 按 let 绑定同一值语义处理——owned 局部/整元素视图走
+  `copy_legacy_text_local`（clone/物化），`Dyn` 值走 `coerce_dynamic`（`DYN_TAKE`），
+  `DynCast` 右值按 owned 临时接受；显式 `.move` 与新鲜构造的分支不变。
+- **结果**：015 的全部 `move-required` 消除，首错前移到
+  `verify source.type-mismatch: expected list, found future`（32 处）——与 019/023
+  同归 D-1097-11。WAVE2 仍 **84/107**，p20→p21 无页增减、无页转红；029 的首错文本
+  随同一路径变化（仍属合同排除，不计 PASS）。
+- **回归**：`ace-core --lib` **126 过 / 2 红**（master 既有）。
