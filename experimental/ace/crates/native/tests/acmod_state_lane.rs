@@ -148,13 +148,19 @@ impl Lane {
             std::env::temp_dir().join(format!("acmod-state-lane-{}-{stem}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let capabilities = ["ac.runtime.text.v1".to_string(), "json.value/1".to_string()];
+        // The text runtime is always first; a list-cell module needs the
+        // in-process collections runtime as the second support lib.
+        let mut support_libs = vec![std::path::PathBuf::from(runtime())];
+        if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+            support_libs.push(std::path::PathBuf::from(collections));
+        }
         let product = acmod::build_root(
             source,
             &format!("{stem}.at"),
             LegacyWidgetAlias::Accept,
             &capabilities,
             &dir,
-            &[std::path::PathBuf::from(runtime())],
+            &support_libs,
         )
         .unwrap_or_else(|e| panic!("build_root {stem}: {e}"));
         let receipt = acmod_load::parse_receipt(&product.receipt_json)
@@ -470,5 +476,59 @@ fn a_float_remainder_resolves_without_the_crt() {
     assert_eq!(read(&lane, &mut root), 1.5, "7.5 % 2.0 is exact");
     assert_eq!(lane.call(&zero, &mut root), 0);
     assert!(read(&lane, &mut root).is_nan(), "a zero divisor answers NaN");
+    assert_eq!(lane.release(&mut root), 0);
+}
+
+/// 028-launcher's own shape: a `str` model cell and a list model cell (the
+/// list field is what puts the page on the `Auto` profile, which is where the
+/// `.lower()`/`.upper()` intrinsics resolve).
+const CASE_PROBE: &str = r#"
+widget CaseProbe {
+    msg { Lower, Upper }
+    model {
+        var text str = "ΟΔΟΣ Straße"
+        var names []str = []
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Lower -> { .text = .text.lower() }
+        .Upper -> { .text = .text.upper() }
+    }
+}
+"#;
+
+/// PLAN-1097 T-03d: `av.text.case/1` on the stateful lane. 028-launcher's
+/// `.q.lower()` handler was the first W2 page to reach these instructions;
+/// before this arm every AC build refused the page with
+/// `av.text.case/1 instructions are outside the native profile`.
+///
+/// The Unicode oracle is the AV interpreter's own reference
+/// (`av-core/src/av.rs:6910`, `text.to_lowercase()` / `:6875`
+/// `char::to_uppercase`), so the assertions are the strings Rust's own
+/// `str::to_lowercase` / `str::to_uppercase` answer for the same input —
+/// including the Final_Sigma pair (`ΟΔΟΣ` → `οδος`, not `οδοσ`).
+#[test]
+fn the_case_instructions_lower_on_the_stateful_lane() {
+    let lane = Lane::build(CASE_PROBE, "case-probe");
+    let init = lane.entry("init", None);
+    let lower = lane.entry("handler", Some("Lower"));
+    let upper = lane.entry("handler", Some("Upper"));
+    let mut root = lane.root();
+    assert_eq!(lane.call(&init, &mut root), 0);
+    let text = |lane: &Lane, root: &mut Vec<u64>| -> String {
+        String::from_utf8(lane.read(0, root, 256).expect("text read")).expect("UTF-8 model cell")
+    };
+    let source = "ΟΔΟΣ Straße";
+    assert_eq!(text(&lane, &mut root), source, "the model's initial text");
+    assert_eq!(lane.call(&lower, &mut root), 0);
+    assert_eq!(text(&lane, &mut root), source.to_lowercase());
+    // The Final_Sigma half is what a context-free lowercaser gets wrong.
+    assert_eq!(text(&lane, &mut root), "οδος straße");
+    assert_eq!(lane.call(&upper, &mut root), 0);
+    assert_eq!(text(&lane, &mut root), "ΟΔΟΣ STRASSE");
     assert_eq!(lane.release(&mut root), 0);
 }

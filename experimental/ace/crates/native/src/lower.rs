@@ -5037,12 +5037,27 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 }
             }
             // PLAN-1170 T-05: `to_upper()` is the text runtime's owned
-            // uppercase copy (full Unicode mapping) in an owned Str slot —
-            // the ordinary-language route only.
-            MirInstr::StrUpper { dst, view } if self.mode == LowerMode::Language => {
+            // uppercase copy (full Unicode mapping) in an owned Str slot.
+            // PLAN-1097 T-03d: the stateful lane admits it too — a component
+            // handler on `.lower()` (028-launcher) is the same owned copy.
+            MirInstr::StrUpper { dst, view }
+                if self.mode == LowerMode::Language || self.mode == LowerMode::Stateful =>
+            {
                 let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
                 let (owned, owned_len) =
                     self.abic_call("ac_rt_own_upper", &[types::I64, types::I32], &[p, l])?;
+                self.negative_guard(owned_len)?;
+                self.replace_owned_text(*dst, owned, owned_len)?;
+            }
+            // PLAN-1097 T-03d: the lowercase mirror. `lower_len` ignores the
+            // Final_Sigma distinction (both sigma forms are 2 bytes), so the
+            // size pass matches the fill pass exactly.
+            MirInstr::StrLower { dst, view }
+                if self.mode == LowerMode::Language || self.mode == LowerMode::Stateful =>
+            {
+                let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
+                let (owned, owned_len) =
+                    self.abic_call("ac_rt_own_lower", &[types::I64, types::I32], &[p, l])?;
                 self.negative_guard(owned_len)?;
                 self.replace_owned_text(*dst, owned, owned_len)?;
             }
