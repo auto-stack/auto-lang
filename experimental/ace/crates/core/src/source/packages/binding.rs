@@ -699,6 +699,67 @@ fn bind_packages_face_with(
             return Err(error);
         }
     }
+    // PLAN-1097 T-03b: page-only computed evaluators may carry an inferred
+    // return that names a record from a sibling unit. The AC event lane drops
+    // those evaluators after binding, so a unit-local copy of the declaration
+    // is enough for the bind; the capability keeps this off the AV lane.
+    if face == Faces::Age
+        && caps.iter().any(|cap| cap == super::PAGE_ONLY_TYPE_BRIDGE_CAPABILITY)
+    {
+        let mut declarations: BTreeMap<String, TypeItem> = BTreeMap::new();
+        for syntax in units.values() {
+            for item in &syntax.program.items {
+                if let Item::Type(ty) = item {
+                    declarations.entry(ty.name.name.clone()).or_insert_with(|| ty.clone());
+                }
+            }
+        }
+        for syntax in units.values_mut() {
+            let mut declared: BTreeSet<String> = syntax
+                .program
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Type(ty) => Some(ty.name.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            // A name the unit already imports is visible through the import
+            // map; a local copy would be a duplicate declaration.
+            let imported: BTreeSet<String> = syntax
+                .imports
+                .iter()
+                .map(|import| import.bound_name().to_string())
+                .collect();
+            let mut needed: BTreeSet<String> = BTreeSet::new();
+            for item in &syntax.program.items {
+                if let Item::Fn(function) = item {
+                    if function.name.name.starts_with(crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX) {
+                        collect_record_names(&function.ret, &mut needed);
+                        for param in &function.params {
+                            collect_record_names(&param.ty, &mut needed);
+                        }
+                    }
+                }
+            }
+            for name in needed {
+                if declared.contains(&name) || imported.contains(&name) {
+                    continue;
+                }
+                let Some(ty) = declarations.get(&name) else {
+                    continue;
+                };
+                let ready = ty
+                    .fields
+                    .iter()
+                    .all(|field| type_item_names(&field.ty).iter().all(|dep| declared.contains(dep)));
+                if ready {
+                    syntax.program.items.push(Item::Type(ty.clone()));
+                    declared.insert(name);
+                }
+            }
+        }
+    }
     if let Some(out) = age_out.as_ref() {
         // Each imported Store hands its consumer the referenced imports of its
         // own unit (a Store that calls backend functions keeps them reachable).
@@ -7641,4 +7702,26 @@ fn first_inferred_signature(units: &BTreeMap<String, PackageSyntax>) -> Option<(
         }
     }
     None
+}
+
+/// PLAN-1097 T-03b: record names referenced by one type annotation.
+fn collect_record_names(ann: &TypeAnn, out: &mut BTreeSet<String>) {
+    match &ann.kind {
+        TypeRef::Record(name) => {
+            out.insert(name.name.clone());
+        }
+        TypeRef::Generic { args, .. } | TypeRef::Tuple(args) => {
+            for arg in args {
+                collect_record_names(arg, out);
+            }
+        }
+        TypeRef::Optional(inner) => collect_record_names(inner, out),
+        _ => {}
+    }
+}
+
+fn type_item_names(ann: &TypeAnn) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    collect_record_names(ann, &mut out);
+    out
 }
