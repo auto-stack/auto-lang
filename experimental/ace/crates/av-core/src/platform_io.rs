@@ -3965,7 +3965,7 @@ fn linux_auxv_page_size() -> Option<u32> {
 /// PLAN-1040: the Linux leg of `PlatformIoBackend` — direct kernel entry
 /// points only (write/mmap/munmap/openat/close via raw syscall), page
 /// size from this process's auxv. `std_handle` returns the fixed Linux
-/// std fds (1/2) — no query call exists or is needed.
+/// std fds (0/1/2) — no query call exists or is needed.
 #[derive(Debug, Default)]
 pub struct LinuxPlatformIo {
     pub dispatches: DispatchCounters,
@@ -3988,11 +3988,118 @@ impl LinuxPlatformIo {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl LinuxPlatformIo {
+    fn map_open_flags(flags: i32) -> i32 {
+        use linux_oflags as o;
+        let mut native = if flags & OPEN_WRITE != 0 || flags & OPEN_APPEND != 0 {
+            if flags & OPEN_READ != 0 {
+                o::O_RDWR
+            } else {
+                o::O_WRONLY
+            }
+        } else {
+            o::O_RDONLY
+        };
+        if flags & OPEN_CREATE != 0 {
+            native |= o::O_CREAT;
+        }
+        if flags & OPEN_TRUNCATE != 0 {
+            native |= o::O_TRUNC;
+        }
+        if flags & OPEN_EXCLUSIVE != 0 {
+            native |= o::O_EXCL;
+        }
+        if flags & OPEN_APPEND != 0 {
+            native |= o::O_APPEND;
+        }
+        native | o::O_CLOEXEC
+    }
+
+    fn path_z(path: &[u8]) -> Result<[u8; MAX_PROBE_PATH_BYTES + 1], u32> {
+        if path.len() + 1 > MAX_PROBE_PATH_BYTES + 1 {
+            return Err(36); // ENAMETOOLONG
+        }
+        let mut buf = [0u8; MAX_PROBE_PATH_BYTES + 1];
+        buf[..path.len()].copy_from_slice(path);
+        Ok(buf)
+    }
+
+    /// Read the x86-64 `struct stat` fields via `fstat` into a stack
+    /// buffer; returns (size, mtime_ms) — the fixed offsets are the
+    /// glibc/kernel stat64 layout (size at 48, mtim at 96).
+    fn fstat_fields(os_handle: usize) -> Result<(u64, i64), u32> {
+        let mut st = [0u8; 144];
+        let ret = unsafe {
+            linux_asm::syscall2(
+                linux_sysno::FSTAT,
+                os_handle as isize,
+                st.as_mut_ptr() as isize,
+            )
+        };
+        if linux_is_errno(ret) {
+            return Err((-ret) as u32);
+        }
+        if ret != 0 {
+            return Err(linux_non_errno_fault(ret));
+        }
+        let size = u64::from_le_bytes(st[48..56].try_into().unwrap());
+        let sec = i64::from_le_bytes(st[96..104].try_into().unwrap());
+        let nsec = i64::from_le_bytes(st[104..112].try_into().unwrap());
+        Ok((size, sec.saturating_mul(1000) + nsec / 1_000_000))
+    }
+
+    /// Attribute bits via O_PATH open + fstat (no path content is touched).
+    fn attrs_by_open(path: &[u8]) -> Result<i32, u32> {
+        let buf = Self::path_z(path)?;
+        let fd = unsafe {
+            linux_asm::syscall4(
+                linux_sysno::OPENAT,
+                PROBE_AT_FDCWD as isize,
+                buf.as_ptr() as isize,
+                (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
+                0,
+            )
+        };
+        if linux_is_errno(fd) {
+            return Err((-fd) as u32);
+        }
+        let mut st = [0u8; 144];
+        let ret = unsafe { linux_asm::syscall2(linux_sysno::FSTAT, fd, st.as_mut_ptr() as isize) };
+        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
+        if linux_is_errno(ret) || ret != 0 {
+            return Err(5);
+        }
+        let mode = u32::from_le_bytes(st[24..28].try_into().unwrap());
+        let mut bits = 0;
+        if mode & 0o170000 == 0o040000 {
+            bits |= 1; // S_IFDIR
+        }
+        if mode & 0o200 == 0 {
+            bits |= 2; // owner-write bit clear = read-only
+        }
+        Ok(bits)
+    }
+
+    fn clock_ms(clk_id: isize) -> Result<i64, u32> {
+        // clock_gettime(clk, &timespec{tv_sec i64, tv_nsec i64})
+        let mut ts = [0i64; 2];
+        let ret = unsafe {
+            linux_asm::syscall2(linux_sysno::CLOCK_GETTIME, clk_id, ts.as_mut_ptr() as isize)
+        };
+        if linux_is_errno(ret) || ret != 0 {
+            return Err(22);
+        }
+        Ok(ts[0].saturating_mul(1000) + ts[1] / 1_000_000)
+    }
+}
+
 impl PlatformIoBackend for LinuxPlatformIo {
     #[cfg(target_os = "linux")]
     fn std_handle(&mut self, stream: StreamKind) -> Result<usize, u32> {
         self.dispatches.std_handle += 1;
         Ok(match stream {
+            StreamKind::Stdin => 0,
             StreamKind::Stdout => 1,
             StreamKind::Stderr => 2,
         })
@@ -4213,43 +4320,6 @@ impl PlatformIoBackend for LinuxPlatformIo {
     // Win32 arms on a Windows host.
 
     #[cfg(target_os = "linux")]
-    fn map_open_flags(flags: i32) -> i32 {
-        use linux_oflags as o;
-        let mut native = if flags & OPEN_WRITE != 0 || flags & OPEN_APPEND != 0 {
-            if flags & OPEN_READ != 0 {
-                o::O_RDWR
-            } else {
-                o::O_WRONLY
-            }
-        } else {
-            o::O_RDONLY
-        };
-        if flags & OPEN_CREATE != 0 {
-            native |= o::O_CREAT;
-        }
-        if flags & OPEN_TRUNCATE != 0 {
-            native |= o::O_TRUNC;
-        }
-        if flags & OPEN_EXCLUSIVE != 0 {
-            native |= o::O_EXCL;
-        }
-        if flags & OPEN_APPEND != 0 {
-            native |= o::O_APPEND;
-        }
-        native | o::O_CLOEXEC
-    }
-
-    #[cfg(target_os = "linux")]
-    fn path_z(path: &[u8]) -> Result<[u8; MAX_PROBE_PATH_BYTES + 1], u32> {
-        if path.len() + 1 > MAX_PROBE_PATH_BYTES + 1 {
-            return Err(36); // ENAMETOOLONG
-        }
-        let mut buf = [0u8; MAX_PROBE_PATH_BYTES + 1];
-        buf[..path.len()].copy_from_slice(path);
-        Ok(buf)
-    }
-
-    #[cfg(target_os = "linux")]
     fn file_open_bytes(&mut self, path: &[u8], flags: i32) -> Result<usize, u32> {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
@@ -4367,7 +4437,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
-        Ok(ret)
+        Ok(ret as i64)
     }
 
     #[cfg(target_os = "linux")]
@@ -4377,32 +4447,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         if linux_is_errno(ret) {
             return Err((-ret) as u32);
         }
-        Ok(ret)
-    }
-
-    /// Read the x86-64 `struct stat` fields via `fstat` into a stack
-    /// buffer; returns (size, mtime_ms) — the fixed offsets are the
-    /// glibc/kernel stat64 layout (size at 48, mtim at 96).
-    #[cfg(target_os = "linux")]
-    fn fstat_fields(os_handle: usize) -> Result<(u64, i64), u32> {
-        let mut st = [0u8; 144];
-        let ret = unsafe {
-            linux_asm::syscall2(
-                linux_sysno::FSTAT,
-                os_handle as isize,
-                st.as_mut_ptr() as isize,
-            )
-        };
-        if linux_is_errno(ret) {
-            return Err((-ret) as u32);
-        }
-        if ret != 0 {
-            return Err(linux_non_errno_fault(ret));
-        }
-        let size = u64::from_le_bytes(st[48..56].try_into().unwrap());
-        let sec = i64::from_le_bytes(st[96..104].try_into().unwrap());
-        let nsec = i64::from_le_bytes(st[104..112].try_into().unwrap());
-        Ok((size, sec.saturating_mul(1000) + nsec / 1_000_000))
+        Ok(ret as i64)
     }
 
     #[cfg(target_os = "linux")]
@@ -4441,43 +4486,10 @@ impl PlatformIoBackend for LinuxPlatformIo {
         Ok(())
     }
 
-    /// Attribute bits via O_PATH open + fstat (no path content is touched).
-    #[cfg(target_os = "linux")]
-    fn attrs_by_open(&mut self, path: &[u8]) -> Result<i32, u32> {
-        let buf = Self::path_z(path)?;
-        let fd = unsafe {
-            linux_asm::syscall4(
-                linux_sysno::OPENAT,
-                PROBE_AT_FDCWD as isize,
-                buf.as_ptr() as isize,
-                (linux_oflags::O_PATH | linux_oflags::O_CLOEXEC) as isize,
-                0,
-            )
-        };
-        if linux_is_errno(fd) {
-            return Err((-fd) as u32);
-        }
-        let mut st = [0u8; 144];
-        let ret = unsafe { linux_asm::syscall2(linux_sysno::FSTAT, fd, st.as_mut_ptr() as isize) };
-        unsafe { linux_asm::syscall1(linux_sysno::CLOSE, fd) };
-        if linux_is_errno(ret) || ret != 0 {
-            return Err(5);
-        }
-        let mode = u32::from_le_bytes(st[24..28].try_into().unwrap());
-        let mut bits = 0;
-        if mode & 0o170000 == 0o040000 {
-            bits |= 1; // S_IFDIR
-        }
-        if mode & 0o200 == 0 {
-            bits |= 2; // owner-write bit clear = read-only
-        }
-        Ok(bits)
-    }
-
     #[cfg(target_os = "linux")]
     fn path_attrs_bytes(&mut self, path: &[u8]) -> Result<i32, u32> {
         self.dispatches.sys += 1;
-        self.attrs_by_open(path)
+        Self::attrs_by_open(path)
     }
 
     #[cfg(target_os = "linux")]
@@ -4485,7 +4497,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
-            linux_asm::syscall4(
+            linux_asm::syscall3(
                 linux_sysno::UNLINKAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
@@ -4506,7 +4518,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         self.dispatches.sys += 1;
         let buf = Self::path_z(path)?;
         let ret = unsafe {
-            linux_asm::syscall4(
+            linux_asm::syscall3(
                 linux_sysno::MKDIRAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
@@ -4528,7 +4540,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
         let buf = Self::path_z(path)?;
         // AT_REMOVEDIR = 0x200
         let ret = unsafe {
-            linux_asm::syscall4(
+            linux_asm::syscall3(
                 linux_sysno::UNLINKAT,
                 PROBE_AT_FDCWD as isize,
                 buf.as_ptr() as isize,
@@ -4715,19 +4727,6 @@ impl PlatformIoBackend for LinuxPlatformIo {
     }
 
     #[cfg(target_os = "linux")]
-    fn clock_ms(clk_id: isize) -> Result<i64, u32> {
-        // clock_gettime(clk, &timespec{tv_sec i64, tv_nsec i64})
-        let mut ts = [0i64; 2];
-        let ret = unsafe {
-            linux_asm::syscall2(linux_sysno::CLOCK_GETTIME, clk_id, ts.as_mut_ptr() as isize)
-        };
-        if linux_is_errno(ret) || ret != 0 {
-            return Err(22);
-        }
-        Ok(ts[0].saturating_mul(1000) + ts[1] / 1_000_000)
-    }
-
-    #[cfg(target_os = "linux")]
     fn clock_unix_ms(&mut self) -> Result<i64, u32> {
         self.dispatches.sys += 1;
         Self::clock_ms(0) // CLOCK_REALTIME
@@ -4860,7 +4859,7 @@ impl PlatformIoBackend for LinuxPlatformIo {
     }
 
     #[cfg(target_os = "linux")]
-    fn child_exit_code(&mut self, os_handle: usize) -> Result<i32, u32> {
+    fn child_exit_code(&mut self, _os_handle: usize) -> Result<i32, u32> {
         self.dispatches.sys += 1;
         let status = self.last_wait_status;
         if status & 0x7F == 0 {
