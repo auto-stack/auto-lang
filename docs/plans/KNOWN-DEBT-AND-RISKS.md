@@ -6203,6 +6203,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
 - **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
 
+## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（OPEN，2026-11-30 PLAN-1097 T-03b 诊断）
+
+- **现象**：`app::calendar_util` 的 `pub fn build_month_grid(...)` 缺返回注解，AGE 包面在解析期
+  以 `source.unsupported: function return type annotation … is required` 拒绝。
+- **诊断**：Auto 包面 parser 无法解析同一单元（`[12]int` 局部拼写被拒），`complete_auto_signatures`
+  不可直接复用；临时补 `type CalendarCell`/`[]CalendarCell` 返回与类型化局部后，首错前移到
+  `app::calendar_util:114` 的 `move-required`（owned 元素值），说明注解之外还有所有权墙。
+- **归口**：AGE 包面签名推断（语言面）＋ owned 元素所有权车道；不是 AC 包入口的单点装配。
+- **关闭条件**：AGE 面能对无注解模块 fn 推断返回类型（或作者面显式注解成为语料约定），且
+  `calendar_util` 的 owned 元素读通过；016 在 WAVE2 构建并读回。
+
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
 - **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。

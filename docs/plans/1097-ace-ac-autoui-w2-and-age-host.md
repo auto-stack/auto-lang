@@ -1075,3 +1075,17 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **测试**：新增 `plan1097_folds_local_styles_for_the_package_entry`（参数化依赖样式、别名、
   声明空白化、`use` 行保留、注释不动）；`ace_node_desktop_ac` 20/20。
 - **剩余 26 页**：同 r50 清单去掉 007；下一批继续 016/021/041 与 capability 面。
+
+### 2026-11-30 r52 · 016 诊断：AGE 返回注解面与 Auto 面不通用，且注解后仍有所有权墙
+
+- **AGE 面**：`calendar_util.build_month_grid` 缺返回注解，AGE 包 parser 在解析期直接
+  `source.unsupported: function return type annotation … is required`。
+- **复用 Auto 推断受阻**：`parse_packages_front_auto` 解析同一单元在 `[12]int` 局部拼写处
+  `source.unsupported: locals must be initialized at declaration`（偏移 1399）——Auto 包面与 AGE
+  作者面的局部拼写不通用，`complete_auto_signatures` 无法直接复用。
+- **加注解诊断（临时改源、已回退）**：补 `type CalendarCell { … }`、`[]CalendarCell` 返回与
+  `var cells []CalendarCell = []` 后，首错前移到 `bind source.move-required:
+  app::calendar_util:114:15: an owned element value must be a whole-local .move or a fresh construction`
+  ——即使注解可推，016 仍有 owned 元素所有权面。
+- **结论**：016 需要“AGE 面返回注解推断 + owned 元素所有权”两个面，不是单一接线修复；本轮不加代码，
+  WAVE2 保持 **81/107**。诊断证据：`wave2-diag-016.json`；源与 core 探针已回退。
