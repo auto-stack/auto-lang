@@ -103,14 +103,9 @@ small
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 025-is-or-groups
 id: "legacy.04_control_flow.009_is_or_groups"
@@ -148,14 +143,9 @@ high
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 035-nested-result-option
 id: "av.parity.1083.nested-result-option"
@@ -193,11 +183,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -241,11 +227,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -337,11 +319,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C4"
-skip-reason: "runtime/observation divergence from the declared oracle (mn.resource.collections-blob: source has 0 bytes)"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -395,11 +373,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -461,14 +435,9 @@ n
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Notes
 
@@ -504,11 +473,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 1
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 1
 
@@ -597,11 +562,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -651,11 +612,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -714,11 +671,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 30
 
@@ -766,11 +719,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 

@@ -12,7 +12,7 @@ use crate::resources::Partition;
 use crate::source_diagnostics as sd;
 use crate::{emit, MnError};
 use ace_artifacts::store::ManagedStore;
-use ace_av_core::mir::MirType;
+use ace_av_core::mir::{MirInstr, MirModule, MirType};
 use ace_av_core::mir_verify::{verify_mir, MirVerifyError};
 use ace_core::link::CaptureCaps;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,11 @@ enum Domain {
     // rides the same closures-family arm — the plan added ZERO new MIR
     // instructions).
     Aggregates(ace_core::source::CompiledSource),
+    /// PLAN-1163: the ordinary LANGUAGE surface — the AV language frontend
+    /// (`compile_language_source_with_metadata`) and the shared
+    /// `lower_checked_auto_language` lowering. Same MIR type as every other
+    /// domain; the closures/collections native arms consume it.
+    LanguageAuto(ace_core::source::CompiledSource),
 }
 
 /// A profile-surface rejection (`source.unsupported` out of the Text
@@ -168,6 +173,38 @@ fn compile_escalating(
         })
 }
 
+/// PLAN-1163: the ordinary language front door. The AV language lane compiles
+/// the very same shared sources through this frontend; the native consumer
+/// reuses it (never a second parser) and lowers with the shared
+/// `lower_checked_auto_language`. The prepare hook mirrors the AV caller:
+/// generic instances are materialised by the shared source-query pass.
+pub(crate) fn compile_language(
+    src: &str,
+    module_path: &str,
+    caps: &[String],
+) -> Result<Domain, sd::CompileFailure> {
+    let profile = sd::SourceProfile::Language;
+    match ace_core::source::adapter::compile_language_source_with_metadata(
+        src,
+        module_path,
+        caps,
+        |program, _projected, has_instances| {
+            if has_instances {
+                ace_source_query::instantiate_auto_program(program, module_path, caps)?;
+            }
+            Ok(())
+        },
+    ) {
+        Ok((compiled, _metadata)) => Ok(Domain::LanguageAuto(compiled)),
+        Err(diagnostics) => Err(sd::CompileFailure {
+            profile,
+            attempted: vec![profile],
+            surface_rejections: Vec::new(),
+            diagnostics,
+        }),
+    }
+}
+
 impl Domain {
     fn arm(&self) -> Arm {
         match self {
@@ -182,6 +219,9 @@ impl Domain {
             Domain::Numeric(_) => Arm::Numeric,
             // PLAN-962: aggregates likewise (zero new MIR instructions).
             Domain::Aggregates(_) => Arm::Numeric,
+            // PLAN-1163: the language surface rides the same closures-family
+            // backend lane with its own lowering entry.
+            Domain::LanguageAuto(_) => Arm::Language,
         }
     }
     fn checked(&self) -> &ace_core::verify::CheckedModule {
@@ -191,7 +231,8 @@ impl Domain {
             | Domain::Data(c)
             | Domain::Owned(c)
             | Domain::Numeric(c)
-            | Domain::Aggregates(c) => &c.checked,
+            | Domain::Aggregates(c)
+            | Domain::LanguageAuto(c) => &c.checked,
         }
     }
 }
@@ -207,6 +248,9 @@ enum Arm {
     Owned,
     /// PLAN-961: the numeric surface (collections/closures family lowering).
     Numeric,
+    /// PLAN-1163: the ordinary language surface — the auto-language lowering
+    /// (`lower_checked_auto_language`), routed like the numeric arm.
+    Language,
 }
 
 fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
@@ -273,6 +317,10 @@ pub struct MnDriver {
     /// the new one is registered, so superseded memo→manifest→unit chains
     /// stay GC-collectable exactly like bare manifests.
     last_source_memo: std::collections::HashMap<(String, String, String), String>,
+    /// PLAN-1163 (T-03): the NEXT collections wrapper's exit derivation —
+    /// `DynI32` unboxes the language lane's script tail value. Reset to
+    /// `Cell` when consumed by `finish_collections`.
+    pub(crate) collections_exit_mode: crate::collections_lower::ExitMode,
 }
 
 pub struct MnRequest {
@@ -334,6 +382,7 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             last_source_memo: std::collections::HashMap::new(),
         }
     }
@@ -352,6 +401,7 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             last_source_memo: std::collections::HashMap::new(),
         })
     }
@@ -371,6 +421,7 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
             last_source_memo: std::collections::HashMap::new(),
         }
     }
@@ -443,6 +494,51 @@ impl MnDriver {
                 }
                 Err(e) => Err(e),
             }
+        };
+        MnRequest::of(result, obs, workdir)
+    }
+
+    /// PLAN-1163: one language-lane request — compile the ordinary Auto source
+    /// through the AV language frontend and run it through the language arm
+    /// (auto-language lowering -> units -> COFF -> link -> real PE -> exit).
+    /// No source memo: the lane's identity axes are still being established.
+    pub fn request_language(
+        &mut self,
+        src: &str,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+    ) -> MnRequest {
+        let mut obs = Obs::default();
+        let result = if src.len() > MAX_INPUT_BYTES {
+            Err(MnError::Unsupported(
+                "input-size",
+                format!("source is {} bytes, above the frozen input cap", src.len()),
+            ))
+        } else {
+            compile_language(src, "mn.at", caps)
+                .map_err(|failure| {
+                    obs.counter("frontend_reject", 1);
+                    sd::mn_error_from_compile_failure(
+                        src,
+                        "mn.at",
+                        failure,
+                        sd::Operation::cold(src),
+                    )
+                })
+                .and_then(|compiled| {
+                    let snapshot = ace_av_core::contract::fnv1a64(src.as_bytes());
+                    self.run_arm(
+                        compiled.arm(),
+                        compiled.checked(),
+                        entry,
+                        workdir,
+                        trace_lib,
+                        snapshot,
+                        &mut obs,
+                    )
+                })
         };
         MnRequest::of(result, obs, workdir)
     }
@@ -794,8 +890,12 @@ impl MnDriver {
         // PLAN-964: closures-family Numeric modules run through the closures
         // lane (build + execute in one transaction — the run/observe half
         // differs from the generic lane's bare ExitProcess wrapper).
-        if arm == Arm::Numeric {
-            let module = ace_lowering::lower_checked_closures(checked, entry, snapshot).map_err(
+        if matches!(arm, Arm::Numeric | Arm::Language) {
+            let lowered = match arm {
+                Arm::Language => ace_lowering::lower_checked_auto_language(checked, entry, snapshot),
+                _ => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+            };
+            let module = lowered.map_err(
                 |e| match e {
                     ace_lowering::AdapterError::Unsupported { message, .. }
                     | ace_lowering::AdapterError::Invalid { message, .. } => {
@@ -807,9 +907,22 @@ impl MnDriver {
                 },
             )?;
             if closures::module_has_closure_instructions(&module) {
-                let units = closures::units_from_checked(checked, snapshot)?;
-                let (build, run) =
-                    self.closures_units_inner(&units, "", entry, workdir, trace_lib, obs, true)?;
+                let units = if arm == Arm::Language {
+                    let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                    closures::units_from_checked_with(checked, snapshot, &caps)?
+                } else {
+                    closures::units_from_checked(checked, snapshot)?
+                };
+                let (build, run) = self.closures_units_inner(
+                    &units,
+                    "",
+                    entry,
+                    workdir,
+                    trace_lib,
+                    obs,
+                    true,
+                    arm == Arm::Language,
+                )?;
                 let run = run.ok_or_else(|| {
                     MnError::Infra("closures candidate did not execute".to_string())
                 })?;
@@ -821,11 +934,22 @@ impl MnDriver {
                     build.manifest_artifact_id,
                 ));
             }
-            if collections::module_has_collections_instructions(&module) {
+            if collections::module_has_collections_instructions(&module)
+                || (arm == Arm::Language
+                    && collections::module_has_dynamic_value_face(&module))
+            {
                 let units = ace_av::cache::split_units(&module)
                     .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
-                let (build, run) =
-                    self.collections_units_inner(&units, "", entry, workdir, None, obs, true)?;
+                let (build, run) = self.collections_units_inner(
+                    &units,
+                    "",
+                    entry,
+                    workdir,
+                    None,
+                    obs,
+                    true,
+                    arm == Arm::Language,
+                )?;
                 let run = run.ok_or_else(|| {
                     MnError::Infra("collections candidate did not execute".to_string())
                 })?;
@@ -880,7 +1004,8 @@ impl MnDriver {
         // on this lane; closures-family modules route to the closures lane
         // before this point, so `arm == Arm::Numeric` here means the
         // generic lane.
-        let needs_text_runtime = matches!(arm, Arm::Owned) || arm == Arm::Numeric;
+        let needs_text_runtime =
+            matches!(arm, Arm::Owned) || matches!(arm, Arm::Numeric | Arm::Language);
         // An explicit `--support-lib` means the DOMAIN runtime library on
         // owned (text/text-record) rows and the trace support library on
         // every other arm — the same split the retiring CLI had (PLAN-871
@@ -898,6 +1023,7 @@ impl MnDriver {
                 Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
                 Arm::Owned => ace_lowering::lower_checked_owned(checked, entry, snapshot),
                 Arm::Numeric => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+                Arm::Language => ace_lowering::lower_checked_auto_language(checked, entry, snapshot),
             };
             r.map_err(|e| {
                 o.counter("mir_reject", 1);
@@ -918,20 +1044,45 @@ impl MnDriver {
         // that vocabulary; the generic lane keeps its frozen
         // scalar/data/owned admission (a closure-source build otherwise
         // dies in the slot plan).
-        if arm == Arm::Numeric
+        if matches!(arm, Arm::Numeric | Arm::Language)
             && (closures::module_has_closure_instructions(&module)
                 || closures::module_has_container_instructions(&module))
         {
-            let units = closures::units_from_checked(checked, snapshot)?;
-            let (build, _) =
-                self.closures_units_inner(&units, "", entry, workdir, trace_lib, obs, false)?;
+            let units = if arm == Arm::Language {
+                let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                closures::units_from_checked_with(checked, snapshot, &caps)?
+            } else {
+                closures::units_from_checked(checked, snapshot)?
+            };
+            let (build, _) = self.closures_units_inner(
+                &units,
+                "",
+                entry,
+                workdir,
+                trace_lib,
+                obs,
+                false,
+                arm == Arm::Language,
+            )?;
             return Ok(build);
         }
-        if arm == Arm::Numeric && collections::module_has_collections_instructions(&module) {
+        if matches!(arm, Arm::Numeric | Arm::Language)
+            && (collections::module_has_collections_instructions(&module)
+                || (arm == Arm::Language
+                    && collections::module_has_dynamic_value_face(&module)))
+        {
             let units = ace_av::cache::split_units(&module)
                 .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
-            let (build, _) =
-                self.collections_units_inner(&units, "", entry, workdir, None, obs, false)?;
+            let (build, _) = self.collections_units_inner(
+                &units,
+                "",
+                entry,
+                workdir,
+                None,
+                obs,
+                false,
+                arm == Arm::Language,
+            )?;
             return Ok(build);
         }
         let checked_mir = obs.span("mir_verify", |o| {
@@ -960,13 +1111,46 @@ impl MnDriver {
         }
 
         let persist = self.cache_mode != CacheMode::ReadOnly;
-        let (objects, mut entries) = self.collect_objects(
-            &units,
-            &CoffMeta::for_unit,
-            &emit::emit_unit_coff,
-            obs,
-            None,
-        )?;
+        // PLAN-1163 (T-03): the language arm's unit objects ride the
+        // language emission door (Unit token value + console/1 host calls);
+        // every other arm keeps the frozen source-lane emitter.
+        let emit_fn: &dyn Fn(&MirModule) -> Result<emit::UnitObject, MnError> = match arm {
+            Arm::Language => &emit::emit_language_unit_coff,
+            _ => &emit::emit_unit_coff,
+        };
+        let (mut objects, mut entries) =
+            self.collect_objects(&units, &CoffMeta::for_unit, emit_fn, obs, None)?;
+        // PLAN-1163: the console/1 host calls dispatch to the console shim
+        // object (the same one the console lane links); the platform shim
+        // joins when a platform call is live.
+        if matches!(arm, Arm::Language) {
+            let uses_host = checked_mir.module().funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    b.instrs
+                        .iter()
+                        .any(|i| matches!(i, MirInstr::HostCall { .. }))
+                })
+            });
+            if uses_host {
+                objects.push(ObjectInput {
+                    name: "mn-console-shim".into(),
+                    bytes: crate::console::emit_console_shim_coff()?,
+                });
+            }
+            let uses_platform = checked_mir.module().funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    b.instrs
+                        .iter()
+                        .any(|i| matches!(i, MirInstr::PlatformCall { .. }))
+                })
+            });
+            if uses_platform {
+                objects.push(ObjectInput {
+                    name: "mn-platform-shim".into(),
+                    bytes: crate::platform_io::emit_platform_shim_coff()?,
+                });
+            }
+        }
 
         // ---- link identities + manifest -----------------------------------
         let entry_unit = units
@@ -978,20 +1162,26 @@ impl MnDriver {
                     format!("entry unit `{entry}` not among the split units"),
                 )
             })?;
-        let entry_meta = CoffMeta::for_unit(entry_unit, cache::unit_fp(entry_unit))?;
+        let entry_meta = CoffMeta::for_unit(entry_unit, cache::unit_fp_for(entry_unit))?;
         // The frozen wrapper contract: the entry function is zero-param
-        // with an I32-family result (freeze §3). Anything else rejects by
-        // name before any object is emitted.
+        // with an I32-family result (freeze §3). PLAN-1163: the language
+        // arm additionally admits a Unit entry (the script `fn main()`
+        // form) — the wrapper calls it and exits 0. Anything else rejects
+        // by name before any object is emitted.
+        let mut unit_entry = false;
         {
             let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
                 MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
             })?;
-            if !sig.params.is_empty()
-                || !matches!(
-                    entry_unit.types.get(sig.result as usize),
-                    Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char)
-                )
-            {
+            let result_ok = match entry_unit.types.get(sig.result as usize) {
+                Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char) => true,
+                Some(MirType::Unit) if matches!(arm, Arm::Language) => {
+                    unit_entry = true;
+                    true
+                }
+                _ => false,
+            };
+            if !sig.params.is_empty() || !result_ok {
                 return Err(MnError::Unsupported(
                     "entry",
                     "entry must be zero-param with an i32-family result (wrapper contract)"
@@ -1110,7 +1300,14 @@ impl MnDriver {
         // ---- wrapper + real multi-object link -----------------------------
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
-            emit::emit_wrapper_coff(&entry_meta.symbol)
+            // PLAN-1163: a Unit-entry language function is called and the
+            // process exits 0 (the unit-body contract); the i32 wrapper is
+            // unchanged for every other entry.
+            if unit_entry {
+                crate::console::emit_console_wrapper_coff(&entry_meta.symbol, false)
+            } else {
+                emit::emit_wrapper_coff(&entry_meta.symbol)
+            }
         })?;
         obs.ledger.charge(Partition::Staging, wrapper.len() as u64);
         let mut support_libs: Vec<std::path::PathBuf> = Vec::new();

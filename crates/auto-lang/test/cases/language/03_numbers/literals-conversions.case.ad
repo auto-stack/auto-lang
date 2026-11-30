@@ -41,7 +41,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -262,13 +262,12 @@ channel: "unit"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d_main`: console argument type F32 is outside the console/1 lanes"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 050-as-float-to-int
 id: "legacy.04_control_flow.011_as_float_to_int"
@@ -302,12 +301,6 @@ channel: "unit"
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.undefined on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
-

@@ -23,11 +23,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -66,14 +62,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -213,13 +204,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "frontend verify/source.cte.unserved: a `#{ ... }` compile-time demand was not served — this compile lane carries                      no CT service"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 070-imported-record-metadata
 id: "av.parity.1092.imported-record-metadata"
@@ -316,11 +306,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -408,13 +394,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -483,13 +468,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -528,13 +512,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "frontend verify/source.cte.unserved: a `#{ ... }` compile-time demand was not served — this compile lane carries                      no CT service"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 150-with-requires-a-nominal-witness
 id: "av.parity.1092.with-requires-a-nominal-witness"
@@ -597,11 +580,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -640,11 +619,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 

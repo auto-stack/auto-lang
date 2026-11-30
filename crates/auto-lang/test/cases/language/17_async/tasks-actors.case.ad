@@ -33,13 +33,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Q`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -86,13 +85,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Q`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 030-async-block-value
 id: "av.parity.1090.async-block-value"
@@ -124,13 +122,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_await_deferred_0` belongs to the"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 040-fifo-capacity
 id: "av.parity.1090.fifo-capacity"
@@ -165,13 +162,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Echo`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 050-start-hook
 id: "legacy.23_actor.001_start_hook"
@@ -221,13 +217,12 @@ got msg
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Greeter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 060-message-handler
 id: "legacy.23_actor.002_message_handler"
@@ -277,13 +272,12 @@ got one
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Echo`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 070-multi-message
 id: "legacy.23_actor.003_multi_message"
@@ -339,13 +333,12 @@ got one
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Echo`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 080-else-handler
 id: "legacy.23_actor.004_else_handler"
@@ -395,13 +388,12 @@ fell through
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Router`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 090-state-write
 id: "legacy.23_actor.005_state_write"
@@ -450,13 +442,12 @@ handler ran
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 100-state-increment
 id: "legacy.23_actor.006_state_increment"
@@ -514,13 +505,12 @@ reached three
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 110-named-variants
 id: "legacy.23_actor.007_named_variants"
@@ -579,13 +569,12 @@ reset
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.instruction: collections native instruction SchedStopping { dst: 10 } is not supported"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 120-string-pattern
 id: "legacy.23_actor.008_string_pattern"
@@ -644,13 +633,12 @@ unknown
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Echo`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 130-stop-hook
 id: "legacy.23_actor.009_stop_hook"
@@ -705,13 +693,12 @@ stopped
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Worker`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 140-handle-cross-fn
 id: "legacy.23_actor.010_handle_cross_fn"
@@ -767,13 +754,12 @@ got one
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 150-handle-param
 id: "legacy.23_actor.011_handle_param"
@@ -829,13 +815,12 @@ got one
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 160-external-enum-msg
 id: "legacy.23_actor.012_external_enum_msg"
@@ -900,13 +885,12 @@ hello
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.entry-order"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.instruction: collections native instruction SchedStopping { dst: 10 } is not supported"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 170-handle-struct-field
 id: "legacy.23_actor.021_handle_struct_field"
@@ -965,13 +949,12 @@ sink got one
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Sink`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 180-future-list
 id: "av.parity.1090.future-list"
@@ -995,13 +978,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 190-future-record
 id: "av.parity.1090.future-record"
@@ -1026,13 +1008,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 200-go-once
 id: "av.parity.1090.go-once"
@@ -1067,13 +1048,12 @@ queued
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 210-ordinary-go
 id: "av.parity.1090.ordinary-go"
@@ -1102,13 +1082,12 @@ channel: "unit"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d_main`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 220-owned-capture
 id: "av.parity.1090.owned-capture"
@@ -1144,13 +1123,12 @@ stays owned
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_await_deferred_0` belongs to the"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 230-start-default
 id: "av.parity.1090.start-default"
@@ -1176,13 +1154,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_T`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 240-handler-spawn
 id: "av.parity.1090.handler-spawn"
@@ -1215,13 +1192,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Leaf`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 250-guard
 id: "av.parity.1090.guard"
@@ -1244,13 +1220,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_T`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 260-closed-send
 id: "av.parity.1090.closed-send"
@@ -1434,13 +1409,12 @@ stopped
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Sink`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 310-iterator-and-error
 id: "av.parity.1090.iterator-and-error"
@@ -1481,13 +1455,12 @@ inside future
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_await_deferred_0` belongs to the"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 320-typed-handle-return
 id: "av.parity.1090.typed-handle-return"
@@ -1528,13 +1501,12 @@ two
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d___task_One`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 330-spawn-private-copy
 id: "legacy.rust.plan348.spawn-private-copy"
@@ -1569,13 +1541,12 @@ channel: "unit"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_detach` belongs to the scheduler"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 340-await-body-value
 id: "legacy.rust.plan348.await-body-value"
@@ -1607,13 +1578,12 @@ channel: "unit"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_await_deferred_0` belongs to the"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 350-spawn-await-coexist
 id: "legacy.rust.plan348.spawn-await-coexist"
@@ -1649,13 +1619,12 @@ channel: "unit"
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_await_deferred_1` belongs to the"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 360-timeout
 id: "legacy.cookbook.asynchronous.002_timeout"
@@ -1693,13 +1662,12 @@ Result: 89
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "frontend verify/verify.type-mismatch: return value type does not match function result in body `k0`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 370-recovery-after-error
 id: "av.parity.1090.recovery-after-error"
@@ -1727,13 +1695,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 380-unhandled-future
 id: "av.parity.1090.unhandled-future"
@@ -1915,13 +1882,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

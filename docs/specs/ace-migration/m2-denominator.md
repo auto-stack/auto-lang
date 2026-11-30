@@ -425,3 +425,32 @@ FINAL-COVERAGE/FINAL-CONTROLS 的可区分失败控制齐备；非 AV 检查保 
   B-09 双字符串形、B-10 完成口车道域——帧域扩展归后续 Plan；B-03
   image/frame 域 owner 980/OS064、B-04 TLS/proxy 974 r2、B-05 Linux 1063
   沿原归属。
+
+## delta-2026-11-30（PLAN-1163 语言源原生车道的族级覆盖）
+
+来源身份：auto-lang plan-1163-dev worktree
+（`D:/autostack/.wt/lang-1163/auto-lang`），冻结轮次 2026-11-30，规范落点
+[auto-ac/language-native-lane.md](../auto-ac/language-native-lane.md)。本 delta 只**登记
+族级覆盖计数与具名归属**，不改写任何冻结行（§10 第 1/3 条）：直接 AC 视图（共享语言
+语料，`--target ac`）由 PLAN-1163 语言车道逐行重判——**264 条实测 PASS**（T-02 为 167，
+PLAN-1144 冻结轮为 21），其余按行具名保留。
+
+| 族（语料目录） | 转 PASS | 保留 | 具名 owner / 码 |
+|---|---|---|---|
+| 01_controls / 02_basics / 04_text / 05_calls / 09_patterns / 22_domain | 52 | 0 | — |
+| 03_numbers | 5 | 4 | `mn.unsupported.instruction`、float 打印（host-console）、`type` |
+| 06_functions | 10 | 1 | `type` |
+| 07_collections | 10 | 8 | closures List/Variant（PLAN-1068 族） |
+| 08_types | 33 | 3 | float 打印、`mn.backend.lowering` |
+| 10_dynamic | 23 | 6 | 入口拒绝/`runtime-value`/frontend |
+| 11_modules | 0 | 8 | frontend（packages 车道） |
+| 12_ownership | 31 | 10 | FieldMove/ListFieldView/text.scan |
+| 13_errors / 14_generators | 19 | 20 | `mn.invoke`（错误展开，AV 运行时语义） |
+| 15_generics | 65 | 14 | closures List/Variant/backend.lowering |
+| 16_comptime | 5 | 6 | frontend（CTE 车道未接入，PLAN-1068） |
+| 17_async / 18_metadata | 5 | 38 | sched-lane（独立调度臂，PLAN-1068/后续） |
+| 19_ffi / 20_script | 1 | 57 | frontend（入口域，PLAN-1164） |
+| 21_composition / 23_stdlib | 1 | 10 | frontend/instruction/mn.invoke |
+
+族级判据、值面与具名边界见落点规范 §1–§5；原始证据（探针、矩阵、门禁日志）随
+PLAN-1163 merge 折叠进计划文件后删除。

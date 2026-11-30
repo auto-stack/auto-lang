@@ -44,6 +44,9 @@ pub enum SourceProfile {
     /// PLAN-962: the aggregates source surface (numeric superset +
     /// composites; attempted truly last).
     Aggregates,
+    /// PLAN-1163: the ordinary LANGUAGE surface (the AV language frontend +
+    /// the shared auto-language lowering).
+    Language,
 }
 
 impl SourceProfile {
@@ -55,6 +58,7 @@ impl SourceProfile {
             SourceProfile::TextRecord => "text-record",
             SourceProfile::Numeric => "numeric",
             SourceProfile::Aggregates => "aggregates",
+            SourceProfile::Language => "language",
         }
     }
 }

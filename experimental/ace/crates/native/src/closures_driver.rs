@@ -43,6 +43,18 @@ pub(crate) fn units_from_checked(
     checked: &ace_core::verify::CheckedModule,
     snapshot: u64,
 ) -> Result<Vec<MirModule>, crate::MnError> {
+    units_from_checked_with(checked, snapshot, &[])
+}
+
+/// PLAN-1163 (T-03): the language lane's per-function units carry the
+/// checked module's capabilities (console/1 and text-scan requirements the
+/// ordinary `print` surface needs); the frozen closures/numeric lanes keep
+/// the empty list they always passed.
+pub(crate) fn units_from_checked_with(
+    checked: &ace_core::verify::CheckedModule,
+    snapshot: u64,
+    capabilities: &[String],
+) -> Result<Vec<MirModule>, crate::MnError> {
     let bundle = checked.bundle();
     let module = bundle
         .modules
@@ -56,9 +68,13 @@ pub(crate) fn units_from_checked(
         .collect();
     let mut units = Vec::with_capacity(defs.len());
     for def in &defs {
-        let unit =
-            ace_lowering::hir_adapter::lower_function_closures_unit(bundle, def, &[], snapshot)
-                .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?;
+        let unit = ace_lowering::hir_adapter::lower_function_closures_unit(
+            bundle,
+            def,
+            capabilities,
+            snapshot,
+        )
+        .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?;
         crate::closures_lower::admit_layouts(&unit)?;
         units.push(unit);
     }
@@ -123,6 +139,11 @@ struct ClosureInterface {
     env: Option<Vec<layout::Descriptor>>,
     imports: Vec<(String, layout::Descriptor, Option<Vec<layout::Descriptor>>)>,
     entry_eligible: bool,
+    /// PLAN-1163 (T-03): the language lane's script `fn main()` Unit
+    /// entry (zero params, no env). Only admitted when the caller says the
+    /// language lane owns the request; the frozen closures lane keeps its
+    /// i32-only entry.
+    unit_result: bool,
 }
 fn closures_interface_parts(
     unit: &MirModule,
@@ -145,6 +166,9 @@ fn closures_interface_parts(
     }
     let entry_eligible = matches!(&unit.types[function.sig as usize], MirType::Fn(sig)
         if sig.params.is_empty() && matches!(unit.types[sig.result as usize], MirType::I32) && function.env.is_none());
+    let unit_result = matches!(&unit.types[function.sig as usize], MirType::Fn(sig)
+        if sig.params.is_empty() && matches!(unit.types[sig.result as usize], MirType::Unit)
+            && function.env.is_none());
     Ok(ClosureInterface {
         owner: unit.owner.clone(),
         name: function.name.clone(),
@@ -157,6 +181,7 @@ fn closures_interface_parts(
         }),
         imports,
         entry_eligible,
+        unit_result,
     })
 }
 /// Cross-unit closure link admission: one owner, unique names, every
@@ -164,7 +189,11 @@ fn closures_interface_parts(
 /// and exactly one eligible entry. CreateClosure sites were already checked
 /// against the callee's declared env by shared verify; this pins the units
 /// actually being linked.
-fn check_closures_interfaces(units: &[MirModule], entry: &str) -> Result<Entry, crate::MnError> {
+fn check_closures_interfaces(
+    units: &[MirModule],
+    entry: &str,
+    unit_entry: bool,
+) -> Result<Entry, crate::MnError> {
     let mut functions = std::collections::HashMap::new();
     let mut owner = None;
     for unit in units {
@@ -203,7 +232,7 @@ fn check_closures_interfaces(units: &[MirModule], entry: &str) -> Result<Entry, 
         return Err(bad("entry is missing or ambiguous"));
     }
     let entry = hits[0];
-    if !entry.entry_eligible {
+    if !(entry.entry_eligible || (unit_entry && entry.unit_result)) {
         return Err(bad(
             "the closures entry must be an ordinary zero-argument int function",
         ));
@@ -212,6 +241,7 @@ fn check_closures_interfaces(units: &[MirModule], entry: &str) -> Result<Entry, 
         owner: entry.owner.clone(),
         unit: entry.name.clone(),
         symbol: crate::symbols::function_symbol(&entry.owner, &entry.name),
+        dyn_entry: false,
     })
 }
 
@@ -239,6 +269,7 @@ fn check_closures_entry(units: &[MirModule], entry: &str) -> Result<Entry, MnErr
         owner: f.owner.clone(),
         unit: f.name.clone(),
         symbol: crate::symbols::function_symbol(&f.owner, &f.name),
+        dyn_entry: false,
     })
 }
 
@@ -264,8 +295,10 @@ impl MnDriver {
             Ok::<_, crate::MnError>(cold)
         })?;
         let units = cold.units;
-        self.closures_units_inner(&units, source, entry, workdir, support, &mut obs, false)
-            .map(|r| r.0)
+        self.closures_units_inner(
+            &units, source, entry, workdir, support, &mut obs, false, false,
+        )
+        .map(|r| r.0)
     }
 
     /// PLAN-924: the closures resource request — the SAME closures pipeline
@@ -308,8 +341,9 @@ impl MnDriver {
                 Ok::<_, crate::MnError>(cold)
             })?;
             let units = cold.units;
-            let (build, run) =
-                self.closures_units_inner(&units, source, entry, workdir, support, &mut obs, true)?;
+            let (build, run) = self.closures_units_inner(
+                &units, source, entry, workdir, support, &mut obs, true, false,
+            )?;
             let run = run.ok_or_else(|| bad("missing candidate execution"))?;
             Ok((
                 run.exit_code,
@@ -339,8 +373,9 @@ impl MnDriver {
         support: Option<&Path>,
         obs: &mut Obs,
         execute: bool,
+        unit_entry: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
-        let entry_meta = check_closures_interfaces(units, entry)?;
+        let entry_meta = check_closures_interfaces(units, entry, unit_entry)?;
         let mir_bytes: u64 = units.iter().map(|u| u.heap_estimate() as u64).sum();
         if mir_bytes > crate::resources::PARTITION_CAPS[0] {
             return Err(crate::MnError::Resource(

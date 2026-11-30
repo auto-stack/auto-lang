@@ -82,6 +82,11 @@ fn hex_stream(raw: &str) -> Result<Vec<u8>, String> {
 }
 
 pub const MN_RECIPE: &str = "ac/mir-native-scalar-v1";
+
+/// PLAN-1163: the ordinary-language native lane — the AV language frontend
+/// (`compile_language_source_with_metadata`) plus the shared auto-language lowering
+/// on the same native backend. Same worker, protocol and parent-side judging.
+pub const LANGUAGE_RECIPE: &str = "ac/mir-native-language-v1";
 /// PLAN-947: the console/1 native lane recipe (shared front door,
 /// persist→restore re-admission, per-run grants, real PE console writes).
 pub const MN_CONSOLE_RECIPE: &str = "ac/mn/console-run-v1";
@@ -806,7 +811,8 @@ mod source_diag {
 /// PLAN-868: admission mirror of `ace_lowering::MIR_LOWERING_VERSION` —
 /// the mn pipeline lowers through the shared crate; a lowering contract
 /// bump without a mirror update fails the identity axis loudly.
-pub const EXPECTED_MIR_LOWERING_VERSION: &str = "5";
+/// PLAN-1163 T-03 pinned the live lowering contract at v6.
+pub const EXPECTED_MIR_LOWERING_VERSION: &str = "6";
 
 pub fn current_toolchain_identity() -> std::collections::BTreeMap<String, String> {
     let mut m = std::collections::BTreeMap::new();

@@ -44,14 +44,9 @@ channel: "unit"
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 020-no-dup
 id: "legacy.22_generator.002_no_dup"
@@ -95,14 +90,9 @@ channel: "unit"
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 030-string-yields
 id: "legacy.22_generator.003_string_yields"
@@ -146,14 +136,9 @@ abc
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 040-indirect-return
 id: "legacy.22_generator.004_indirect_return"
@@ -202,14 +187,9 @@ channel: "unit"
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 050-indirect-generator
 id: "av.parity.1089.indirect-generator"
@@ -242,11 +222,7 @@ exit: 6
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 6
 
@@ -297,13 +273,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_values` cannot capture outer local `closed`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 070-no-borrow-across-yield
 id: "av.parity.1089.no-borrow-across-yield"
@@ -336,11 +311,7 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -417,13 +388,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 100-closed-before-first-next
 id: "av.parity.1089.closed-before-first-next"
@@ -454,13 +424,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 110-owned-string-drain
 id: "av.parity.1089.owned-string-drain"
@@ -485,11 +454,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -525,13 +490,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 130-loop-local
 id: "av.parity.1089.loop-local"
@@ -565,11 +529,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -659,11 +619,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -791,14 +747,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1163-02"
+skip-reason: "native trap exit 70 vs AV 42 on this shape"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
-
 
 ## Case: 190-early-break-outer-finally
 id: "av.parity.1089.early-break-outer-finally"
@@ -839,14 +793,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
-
 
 ## Case: 200-drain-finally-once
 id: "av.parity.1089.drain-finally-once"
@@ -880,13 +832,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 210-cancel-during-suspension
 id: "av.parity.1089.cancel-during-suspension"
@@ -931,13 +882,12 @@ twenty-two
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1163-02"
+skip-reason: "native trap exit 70 vs AV 42 on this shape"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 220-borrow-before-loop-suspension
 id: "av.parity.1089.borrow-before-loop-suspension"
@@ -972,11 +922,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1012,11 +958,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -1110,13 +1052,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1163-02"
+skip-reason: "native trap exit 70 vs AV 42 on this shape"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 260-nested-close-errors-from-calls
 id: "av.parity.1089.nested-close-errors-from-calls"
@@ -1153,13 +1094,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 270-two-finally-producers-interleaved
 id: "av.parity.1089.two-finally-producers-interleaved"
@@ -1196,13 +1136,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 280-yield-sum
 id: "av.parity.1145.generator-yield-sum"
@@ -1244,11 +1183,7 @@ exit: 6
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 6
 
@@ -1309,11 +1244,7 @@ exit: 3
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 3
 

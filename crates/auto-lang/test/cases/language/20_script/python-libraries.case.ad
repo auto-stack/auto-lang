@@ -88,13 +88,12 @@ true
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -180,13 +179,12 @@ caught: PyException ValueError: cannot reshape array of size 6 into shape (4,2)
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"

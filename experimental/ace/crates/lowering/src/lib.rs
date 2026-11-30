@@ -45,6 +45,14 @@ pub use hir_adapter::*;
 /// (no `CalleeRef`). (F32/F64 interning in this domain predates this
 /// change — it landed with the AGE numeric type-table work — so the new
 /// float console lanes reuse it rather than adding it.)
-pub const MIR_LOWERING_VERSION: &str = "5";
+/// v6 (PLAN-1163 T-03): the single-function closures unit admits referenced
+/// INTRINSIC defs — each referenced intrinsic declares its host import
+/// (console/platform/config/json/shell by the same symbol table the
+/// whole-module path uses) instead of rejecting the module with
+/// `lower.function-kind`; scheduler intrinsics stay a named rejection.
+pub const MIR_LOWERING_VERSION: &str = "6";
 /// Ordinary Auto lowering identity, including the checked error edges.
-pub const AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "9";
+/// v10 (PLAN-1163 T-03): the Nil-only face declares the
+/// `av.language-values/1` capability (the native dynamic value lane's
+/// admission), alongside the Dyn face it already covered.
+pub const AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "10";
