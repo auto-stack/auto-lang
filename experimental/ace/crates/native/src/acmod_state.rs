@@ -329,7 +329,12 @@ fn needs_collections(module: &MirModule) -> bool {
     let storage_host = module
         .host_imports
         .iter()
-        .any(|h| h.symbol.starts_with("auto.widget.storage."));
+        .any(|h| h.symbol.starts_with("auto.widget.storage."))
+        // PLAN-1097 T-03c: the JSON value services live in the same runtime.
+        || module
+            .host_imports
+            .iter()
+            .any(|h| h.symbol.starts_with("auto.json."));
     let list_instr = module.funcs.iter().any(|f| {
         f.blocks.iter().any(|b| {
             b.instrs.iter().any(|i| {

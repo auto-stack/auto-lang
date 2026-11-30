@@ -476,12 +476,11 @@ fn a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares() {
 ///
 /// 028-launcher's real shape: a page `command_palette` package-module function
 /// that binds `json.parse(json.stringify(item))` — a `Dyn` local — and then
-/// reads fields off it. The `json` value ops are themselves the AC-HOST
-/// service boundary (D-1097-13), so the module cannot build green in this
-/// lane; the discriminating assertion is that the refusal MOVES off the `Nil`
-/// slot and onto the named host boundary. Without the zero-Cell `Nil` slot the
-/// build stops at the slot, never reaching the service seam.
-///
+/// reads fields off it. Since PLAN-1097 T-03c the `json` value ops are served
+/// in-module (Design 67 §4), so the whole module builds, links, loads and the
+/// handler runs: the discriminating assertion is the build AND the dispatch.
+/// Without the zero-Cell `Nil` slot the build stops at the slot instead
+/// (`object/dynamic slot type … outside the mn data/owned surface`).
 /// One dispatch: the root's deferred-free queue is sized per call (D-1097-17).
 const DYN_LOCAL_ENTRY: &str = r#"
 use palette.palette: palette_label
@@ -539,26 +538,56 @@ fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
         std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
             .expect("the in-process collections runtime"),
     ));
-    let error = match acmod::build_root_package(
+    let product = acmod::build_root_package(
         &units,
         "app::app",
         LegacyWidgetAlias::Accept,
         &caps(),
         &dir,
         &libs,
-    ) {
-        Ok(_) => panic!("the `json` value ops are the AC-HOST seam: the build must stop there"),
-        Err(error) => error.to_string(),
+    )
+    .unwrap_or_else(|e| panic!("a `Dyn` local's nil placeholder must lower: {e}"));
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let module = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let entry = |kind: &str, msg: Option<&str>| {
+        let entry = product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == kind && e.msg.as_deref() == msg)
+            .unwrap_or_else(|| panic!("entry {kind} {msg:?}"));
+        // Safety: the module is loaded and outlives the call.
+        unsafe { module.symbol(&entry.symbol).expect("entry export").address() }
     };
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    // Safety: every wrapper frame here is `(i64) -> i32`.
+    let call = |address: *const (), root: &mut Vec<u64>| unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(address);
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(call(entry("init", None), &mut root), 0, "init");
+    assert_eq!(call(entry("handler", Some("Set")), &mut root), 0, "the handler runs");
+    // The handler stored `"" + "Auto"`: the parsed object has no `id`.
+    let picked = product
+        .cells
+        .iter()
+        .position(|c| c.name == "picked")
+        .expect("the `picked` cell");
+    let field = module.symbol(&receipt.cell_symbols[picked]).expect("field entry");
+    let mut out = [0u8; 16];
+    let mut status: i32 = 0;
+    // Safety: a field entry is `(root, out, cap, status) -> written`.
+    let written = unsafe {
+        let f: extern "C" fn(i64, *mut u8, i32, *mut i32) -> i32 =
+            std::mem::transmute(field.address());
+        f(
+            root.as_mut_ptr() as i64,
+            out.as_mut_ptr(),
+            out.len() as i32,
+            &mut status,
+        )
+    };
+    assert_eq!(status, 0, "field read status");
+    assert_eq!(&out[..written as usize], b"Auto");
     let _ = std::fs::remove_dir_all(&dir);
-    // The `Dyn` local's `Nil` entry placeholder no longer rejects the function.
-    assert!(
-        !error.contains("slot type") || !error.contains("outside the mn data/owned surface"),
-        "the `Nil` entry placeholder must lower to the zero Cell, not reject the slot: {error}"
-    );
-    // It stops at the named AC-HOST service seam instead (028's first error).
-    assert!(
-        error.contains("auto.json.stringify.v1") && error.contains("AC-HOST"),
-        "the refusal is the named AC-HOST boundary: {error}"
-    );
 }

@@ -285,3 +285,201 @@ pub fn closure_fingerprint(descriptors: &[Descriptor]) -> String {
     }
     h.finalize().to_hex().to_string()
 }
+
+// ---- PLAN-1097 T-03c (Design 67 §4): the in-module JSON value services ----
+
+/// The descriptor words of every value shape a parsed JSON value can take.
+/// The runtime compares against these; it never reconstructs a fingerprint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JsonWords {
+    pub dynamic: [u64; 4],
+    pub object: [u64; 4],
+    pub list: [u64; 4],
+    pub text: [u64; 4],
+    pub int: [u64; 4],
+    pub float: [u64; 4],
+    pub float32: [u64; 4],
+    pub boolean: [u64; 4],
+    pub nil: [u64; 4],
+}
+
+impl JsonWords {
+    /// The runtime's `#[repr(C)]` image (nine × four little-endian words).
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(9 * 32);
+        for set in [
+            self.dynamic,
+            self.object,
+            self.list,
+            self.text,
+            self.int,
+            self.float,
+            self.float32,
+            self.boolean,
+            self.nil,
+        ] {
+            for word in set {
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+        out
+    }
+}
+
+/// The exact-value condition of `descriptors` (one definition, two uses).
+fn exact_values(m: &MirModule) -> bool {
+    m.profile == ace_av_core::contract::AV_DYNAMIC_PROFILE
+        || m.capabilities
+            .iter()
+            .any(|cap| cap == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY)
+}
+
+/// A leaf descriptor, by the same recipe `descriptors` hashes it with.
+fn leaf(name: &str) -> [u64; 4] {
+    let mut h = blake3::Hasher::new();
+    text(&mut h, LAYOUT);
+    text(&mut h, name);
+    std::array::from_fn(|i| {
+        u64::from_le_bytes(
+            h.finalize().as_bytes()[i * 8..i * 8 + 8]
+                .try_into()
+                .unwrap(),
+        )
+    })
+}
+
+/// The words `descriptors` gives `ty` when the module's type table holds it,
+/// else the same fingerprint computed on its own. Both paths must agree: the
+/// lookup cross-checks the recipe, so a drift between them surfaces here.
+fn words_of(m: &MirModule, descs: &[Descriptor], ty: &MirType, lone: [u64; 4]) -> [u64; 4] {
+    match m.types.iter().position(|t| t == ty) {
+        Some(i) => {
+            let table = descs[i].words();
+            debug_assert_eq!(table, lone, "leaf recipe drifted for {ty:?}");
+            table
+        }
+        None => lone,
+    }
+}
+
+fn boxed(kind: &str, elem: [u64; 4]) -> [u64; 4] {
+    let mut h = blake3::Hasher::new();
+    text(&mut h, LAYOUT);
+    text(&mut h, kind);
+    // `descriptors` hashes the child's 32 fingerprint bytes, which are
+    // exactly the child's four words in little-endian order.
+    for word in elem {
+        h.update(&word.to_le_bytes());
+    }
+    std::array::from_fn(|i| {
+        u64::from_le_bytes(
+            h.finalize().as_bytes()[i * 8..i * 8 + 8]
+                .try_into()
+                .unwrap(),
+        )
+    })
+}
+
+/// The JSON value shapes for one module. Run after the shared verify and the
+/// native type whitelist, like `descriptors`.
+pub fn json_words(m: &MirModule) -> Result<JsonWords, MnError> {
+    let descs = descriptors(m)?;
+    let exact = exact_values(m);
+    let numeric = leaf(if exact { "f64" } else { "numeric-immediate" });
+    let numeric32 = leaf(if exact { "f32" } else { "numeric-immediate" });
+    let dynamic = words_of(m, &descs, &MirType::Dyn, leaf("dynamic/cell16"));
+    let dyn_index = dyn_index(m);
+    Ok(JsonWords {
+        dynamic,
+        object: words_of(
+            m,
+            &descs,
+            &MirType::Object { elem: dyn_index },
+            boxed("object/cell16", dynamic),
+        ),
+        list: words_of(
+            m,
+            &descs,
+            &MirType::List(ListTypeRef { elem: dyn_index }),
+            boxed("list/cell16", dynamic),
+        ),
+        text: words_of(m, &descs, &MirType::Str, leaf("utf8")),
+        int: words_of(m, &descs, &MirType::I32, leaf("i32")),
+        float: numeric,
+        float32: numeric32,
+        boolean: words_of(m, &descs, &MirType::Bool, leaf("bool")),
+        nil: words_of(m, &descs, &MirType::Nil, leaf("nil")),
+    })
+}
+
+fn dyn_index(m: &MirModule) -> TypeIdx {
+    m.types
+        .iter()
+        .position(|t| matches!(t, MirType::Dyn))
+        .map_or(0, |i| i as TypeIdx)
+}
+
+const JSON_TABLE_MAGIC: u32 = 0x6A54_4231; // "jTB1"
+const JSON_TABLE_RECORD: u64 = 1;
+const JSON_TABLE_LIST: u64 = 2;
+
+/// The type table the runtime's `stringify` reads: every record type of the
+/// module with its field names and field descriptors, and every list type
+/// with its element descriptor, each keyed by the type's own descriptor.
+/// Record and list nodes store cells in order — the names live only here.
+pub fn json_type_table(m: &MirModule) -> Result<Vec<u8>, MnError> {
+    let descs = descriptors(m)?;
+    let mut rows: Vec<(&MirType, [u64; 4], Vec<[u64; 4]>, Vec<u8>)> = Vec::new();
+    for (i, ty) in m.types.iter().enumerate() {
+        let words = descs[i].words();
+        match ty {
+            MirType::Record(r) | MirType::RecordView(r) => {
+                let fields: Vec<[u64; 4]> = r
+                    .fields
+                    .iter()
+                    .map(|f| descs[f.ty as usize].words())
+                    .collect();
+                let names: Vec<u8> = r
+                    .fields
+                    .iter()
+                    .flat_map(|f| f.name.bytes().chain([0]))
+                    .collect();
+                rows.push((ty, words, fields, names));
+            }
+            MirType::List(l) => {
+                rows.push((ty, words, vec![descs[l.elem as usize].words()], Vec::new()));
+            }
+            _ => {}
+        }
+    }
+    // Record and record-view share a descriptor; keep one row per descriptor.
+    rows.sort_by(|a, b| a.1.cmp(&b.1));
+    rows.dedup_by(|a, b| a.1 == b.1);
+    let mut out = Vec::new();
+    out.extend_from_slice(&JSON_TABLE_MAGIC.to_le_bytes());
+    out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+    for (ty, words, field_words, names) in rows {
+        let kind = if matches!(ty, MirType::List(_)) {
+            JSON_TABLE_LIST
+        } else {
+            JSON_TABLE_RECORD
+        };
+        for word in words {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&(field_words.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(names.len() as u64).to_le_bytes());
+        // Entry head is 64 bytes: words, kind, count, names length, the
+        // length of the per-field (or element) descriptors — in that order,
+        // and nothing after them (`json.rs` reads the same layout).
+        out.extend_from_slice(&((field_words.len() * 32) as u64).to_le_bytes());
+        out.extend_from_slice(&names);
+        for set in field_words {
+            for word in set {
+                out.extend_from_slice(&word.to_le_bytes());
+            }
+        }
+    }
+    Ok(out)
+}

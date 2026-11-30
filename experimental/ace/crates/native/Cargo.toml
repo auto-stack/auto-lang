@@ -71,6 +71,10 @@ name = "acmod_package_lane"
 path = "tests/acmod_package_lane.rs"
 
 [[test]]
+name = "acmod_json_lane"
+path = "tests/acmod_json_lane.rs"
+
+[[test]]
 name = "acmod_publish"
 path = "tests/acmod_publish.rs"
 
