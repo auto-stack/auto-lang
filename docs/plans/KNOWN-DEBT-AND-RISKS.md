@@ -6369,6 +6369,25 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
+## D-1097-23 — 非入口包单元里的 `widget` 声明在 AC 包车道被拒（OPEN，2026-12-01 PLAN-1097 r75 定位）
+
+- **现象**：018/020/030/041 四页在 WAVE2 里报
+  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``
+  （041 是入口单元自己的 `widget App`，其余三页是 `use <module>: <Widget>` 引到的手写部件单元）。
+- **定位**：`age-package` 文法里**包单元只能持普通包项**（`fn`/`type`/`store`/`use`），
+  AGE 组件声明只在**入口模块**经 `derive_component_event_items_for_package` 取出；
+  `project_age_package_unit` → `parse_packages_front_age` 对每个非入口单元的全文按包项解析，
+  于是任何 `widget`/`node` 声明都先被语法拒在 `expected fn, found widget`，走不到组件前门。
+  多层路由页（018 的 `pages/book_detail.at` 等）与多部件页（020/030/041 的手写部件）都落在这一条。
+- **不是接线缺口**：P-01～P-04（r49）已把可达闭包、兄弟部件包、类型推断、前导函数接完；
+  本条的阻碍是**"一个 AC 模块承载多个组件"**这个能力面的缺失——`age_component` 的
+  `candidates.len() != 1` 约束（`age_component.rs:3412/9864`）也印证同一形状。
+- **归口**：AC 包车道的多组件派生（每单元一个组件实例，或按路由表逐页派生模块）。
+  体量属能力面而非接线修复，需与 D-1097-11（await 桥）/PLAN-1172（B 层）一并排期；
+  当前无已立项计划。
+- **关闭条件**：上述四页在 WAVE2 里越过该语法拒；有定向用例（一个入口单元 + 一个声明组件的兄弟单元）。
+- **现状**：四页在 107 分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+
 ## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
 
 - **现象**：WAVE2 p25 起 028-launcher 的首错为

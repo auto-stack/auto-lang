@@ -1595,7 +1595,7 @@ auto-lang 提交 `48c7f5e4d3`（`plan-1097-dev`，base = 合入 master `0072d136
   | 类 | 页数 | 归口 |
   |---|---|---|
   | model 字段是 `future`（`expected list/record, found future`） | 4 | D-1097-11 await 桥 |
-  | 包单元里的 `widget` 声明（`expected fn, found widget`） | 4 | 包单元组件前门（未立项，见下） |
+  | 包单元里的 `widget` 声明（`expected fn, found widget`） | 4 | **D-1097-23**（本轮定位：包单元只持普通包项，多组件派生是能力面，未立项） |
   | `widget-view-unsupported` / component slice 形状 | 4 | 组件前门能力面 |
   | B 层宿主态（`http.client/1` ×2、`editor.cursor-*` ×1） | 3 | PLAN-1172 |
   | `T-01b2` 列表元素桥（D-1097-15 缺口 2） | 2 | 本计划 T-03b |
