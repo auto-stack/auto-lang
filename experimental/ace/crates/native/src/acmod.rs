@@ -760,7 +760,14 @@ fn build_root_from_program(
         .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
     let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
     let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
-    let workdir = out_dir.join(format!(".root-{}", std::process::id()));
+    // A per-call scratch dir: concurrent builders into ONE out dir (the
+    // host's page-adoption tests, parallel cases) must never share it — a
+    // shared name let one build's cleanup delete another's staged objects.
+    let workdir = out_dir.join(format!(
+        ".root-{}-{}",
+        std::process::id(),
+        SCRATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&workdir);
     let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
     if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
@@ -1002,8 +1009,29 @@ fn receipt_json_root(
                         crate::acmod_state::ListElemKind::Dyn => "dyn",
                         crate::acmod_state::ListElemKind::Object => "object",
                     };
+                    // PLAN-1167 T-02b: a record element publishes its field
+                    // descriptors (name/kind/width/image offset, declaration
+                    // order) so the host can build the record value.
+                    let fields = element
+                        .fields
+                        .iter()
+                        .map(|field| {
+                            let kind = match field.kind {
+                                crate::acmod_state::ListElemKind::Str => "str",
+                                _ => "scalar",
+                            };
+                            format!(
+                                "{{\"name\": \"{}\", \"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"offset\": {}}}",
+                                json_escape(&field.name),
+                                json_escape(field.type_name),
+                                field.width,
+                                field.offset
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     format!(
-                        ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}]}}, \"element_entry\": \"{}\"",
+                        ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}], \"fields\": [{}]}}, \"element_entry\": \"{}\"",
                         element.type_name,
                         element.width,
                         element.record_size,
@@ -1013,6 +1041,7 @@ fn receipt_json_root(
                             .map(|offset| offset.to_string())
                             .collect::<Vec<_>>()
                             .join(", "),
+                        fields,
                         json_escape(&crate::acmod_state::list_elem_symbol(cell.ordinal as u32))
                     )
                 })

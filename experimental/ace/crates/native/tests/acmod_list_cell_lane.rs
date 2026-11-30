@@ -465,3 +465,58 @@ fn a_list_write_survives_the_call_for_a_later_read() {
     let elem0 = lane.elem(0, 0, &mut root, 4).expect("element 0");
     assert_eq!(i32::from_le_bytes([elem0[0], elem0[1], elem0[2], elem0[3]]), 9);
 }
+
+
+const RECORD_LIST_READ: &str = r#"
+type Row {
+    m str
+    desktop int
+    mobile int
+}
+
+node ListCell {
+    msg { Tick }
+    model {
+        var seed []Row = [Row { m: "Jan", desktop: 186, mobile: 80 }]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on { .Tick -> { .n = .n + 1 } }
+}
+"#;
+
+/// T-02b: a record element list reads back field by field — the probe answers
+/// `-needed`, the fill writes the record image (scalars at their MIR offsets)
+/// followed by each `str` as (u32 LE length, UTF-8 bytes).
+#[test]
+fn a_record_element_list_reads_back() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(RECORD_LIST_READ, "list_read_record");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.len(0, &mut root), 1, "one element");
+    // Row: `m` str at 0 (12 bytes: ptr + len), `desktop` at 12, `mobile` at
+    // 16 -> record_size 24; needed = 24 + 4 + len("Jan").
+    let needed = 24 + 4 + 3;
+    assert_eq!(lane.elem(0, 0, &mut root, 0), Err(-needed), "probe answers -needed");
+    let packed = lane.elem(0, 0, &mut root, needed as usize).expect("element 0");
+    assert_eq!(packed.len(), needed as usize);
+    assert_eq!(
+        i32::from_le_bytes(packed[12..16].try_into().unwrap()),
+        186,
+        "desktop at its MIR offset"
+    );
+    assert_eq!(
+        i32::from_le_bytes(packed[16..20].try_into().unwrap()),
+        80,
+        "mobile at its MIR offset"
+    );
+    assert_eq!(
+        u32::from_le_bytes(packed[24..28].try_into().unwrap()),
+        3,
+        "str length word"
+    );
+    assert_eq!(&packed[28..], b"Jan", "str bytes after the image");
+}
