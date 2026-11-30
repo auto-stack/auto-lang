@@ -16395,6 +16395,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                 _ => borrowed,
             };
         }
+        // PLAN-1097 T-03b（015 真语料）：an owned-`str` element taken from a
+        // loop/element view (or read from an owned local) is a VALUE copy at
+        // an owned-text list push — the same copy the let-binding lane makes.
+        // Explicit `.move` and fresh constructions keep their arms below.
+        if self.coll.age_package && *elem == VT::StrOwned {
+            let original = std::mem::replace(value, instances::pending_expression(value.span));
+            *value = if original.vt == VT::Dyn {
+                // A dynamic JSON member (`req["tag"]`) materializes through
+                // the checked DynTake crossing.
+                Self::coerce_dynamic(original, VT::StrOwned)
+            } else {
+                Self::copy_legacy_text_local(original, Some(VT::StrOwned))
+            };
+        }
         // PLAN-962: storing a whole-element view would alias an owned
         // element into another container.
         self.reject_elem_view_use(value, "the stored value");
@@ -16461,7 +16475,10 @@ impl<'a, 's> FnResolver<'a, 's> {
             RExprKind::Binary { .. }
             | RExprKind::StrLit(_)
             | RExprKind::CallFn { .. }
-            | RExprKind::VariantCtor { .. } => {
+            | RExprKind::VariantCtor { .. }
+            // PLAN-1097 T-03b（015 真语料）：a checked dynamic extraction
+            // materializes an owned temp (`req["tag"]` into a text list).
+            | RExprKind::DynCast { .. } => {
                 // a fresh rvalue transfers at commit
                 value.vt = *elem;
             }
