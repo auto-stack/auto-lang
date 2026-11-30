@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1166
-status: reviewed                # drafting → executing → execution_done → reviewed → archived
+status: archived                # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
@@ -620,3 +620,22 @@ reviewed commits auto-lang `95e607148`、auto-ui `2d5fd8ea`；base master `e297f
 
 **结论**：final `pass`；plan → `reviewed`。余项按具名边界入债务（D-1166-01/03/05/06/07），
 不阻塞本计划的接线交付；merge（T-08）负责两仓落主、规范沉淀与 1097 收据。
+
+## 30. T-08 合入、规范沉淀与收尾（2026-11-30）
+
+- **两仓落主**：auto-lang `23f58a967`（merge `plan-1166-dev`@`95e607148`，8 文件 +2753/−395）；
+  auto-ui `acbd90a0`（merge `plan-1166-dev`@`2d5fd8ea`，5 文件 +605/−55）。
+- **规范沉淀**（auto-lang `c64f9c72d`）：新增 `docs/specs/auto-ac/component-package-wiring.md`；
+  `component-loadable-module.md` §4 增 `entry`/`modules[]` 回执行、§9 三条未交项更新为已交付
+  （`use` 包接线、`Str` 载荷帧、多 cell/浮点宿主读回）。
+- **主检出冻结门禁**（合并后）：`cargo t ace-source ace-native ace-runtime`——
+  ace-source 1195 例 1193 过 / 2 红 / 1 跳过，ace-native 358 例 335 过 / 23 红 / 19 跳过，
+  ace-runtime PASS；红项身份与基面逐一相同（`packages_reject_private_access…`、
+  `age_package_legacy_list_default_types…`、22×`sched_m2_1067`、1×`console_out_native_1041`）。
+  合并前 worktree 内 AC 套件 19/19、产品入口 census 12/16/12（`census-page-1166-final.json`）。
+- **收尾**：`wt-guard` 对两个 worktree 报 clean 后移除；删除 `plan-1166-dev` 与组目录
+  `D:/autostack/.wt/lang-1166`；删除 `plan-artifacts/plan-1166/`（证据已折入本文件 §28–§30）；
+  删除仓外构建缓存 `C:/autostack-tmp/ac-ui-1166`（auto-ui 1166 构建用；不属任何仓）。
+  census 临时 example（`ac_page_census.rs`/`ac_pkg_build_census.rs`）未入库，源码留档随
+  plan-artifacts 一并删除（口径与命令记录在本文件）。
+- **交 1097 收据**：见 `docs/plans/1097-…md` r28。
