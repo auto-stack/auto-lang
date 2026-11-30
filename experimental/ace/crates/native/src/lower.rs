@@ -3678,8 +3678,23 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard(nl)?;
                 self.replace_owned_text(*dst, np, nl)?;
             }
-            // Render the checked integer lane as decimal owned text.
+            // Render the checked integer lane as decimal owned text; a text
+            // input copies (a display leaf of a `str` is the text itself).
             MirInstr::TextDisplay { dst, src } => {
+                if matches!(
+                    self.unit.types.get(self.slot_ty(*src) as usize),
+                    Some(MirType::Str | MirType::StrView)
+                ) {
+                    let (p, l) = (self.use_ptr(*src)?, self.use_len(*src)?);
+                    let (np, nl) = self.abic_call(
+                        "ac_rt_own_clone",
+                        &[types::I64, types::I32],
+                        &[p, l],
+                    )?;
+                    self.negative_guard(nl)?;
+                    self.replace_owned_text(*dst, np, nl)?;
+                    return Ok(());
+                }
                 let (symbol, ty, value) = match self.unit.types.get(self.slot_ty(*src) as usize) {
                     Some(MirType::I32) => {
                         let value = self.v_scalar(*src)?;
@@ -3706,6 +3721,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         };
                         let value = self.v_wide(*src)?;
                         (symbol, types::I64, self.fb.use_var(value))
+                    }
+                    Some(MirType::Bool) => {
+                        // `true`/`false`, exactly what the interpreter renders.
+                        let value = self.v_scalar(*src)?;
+                        ("ac_rt_own_display_bool", types::I32, self.fb.use_var(value))
                     }
                     Some(MirType::F32) => return Err("native f32 text display is unsupported".into()),
                     _ => return Err("native text display requires an integer input".into()),

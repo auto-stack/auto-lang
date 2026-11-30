@@ -906,6 +906,43 @@ fn display_integer(mut magnitude: u64, negative: bool, out_len: *mut i32) -> *mu
     }
 }
 
+/// PLAN-1167: `bool` display — the interpreter renders a `bool` as
+/// `true`/`false` in text (av.rs `TextDisplay`), so a display leaf of a bool
+/// field answers the same owned bytes.
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_bool(value: i32, out_len: *mut i32) -> *mut u8 {
+    let word: &[u8] = if value != 0 { b"true" } else { b"false" };
+    let len = word.len();
+    trace_line(|l| {
+        l.s("DISPLAY len=");
+        l.i(len as i32);
+    });
+    match try_alloc(len as u32) {
+        Ok((p, _id)) if p.is_null() => {
+            unsafe { write_volatile(out_len, 0) };
+            core::ptr::null_mut()
+        }
+        Ok((p, id)) => {
+            let mut w = 0usize;
+            while w < len {
+                unsafe { write_volatile(p.add(w), word[w]) };
+                w += 1;
+            }
+            trace_line(|l| {
+                l.s("DISPLAY id=");
+                l.u(id);
+            });
+            unsafe { write_volatile(out_len, len as i32) };
+            p
+        }
+        Err(code) => {
+            rt_fail(code);
+            unsafe { write_volatile(out_len, code) };
+            core::ptr::null_mut()
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn ac_rt_own_from_lit(
     lit_ptr: *const u8,
