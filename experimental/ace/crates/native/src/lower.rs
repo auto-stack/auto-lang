@@ -6125,9 +6125,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let packed_addr = self.fb.ins().stack_addr(types::I64, packed, 0);
                 self.pack_dynamic(packed_addr, text_addr, key_ty)?;
                 // `mn_coll_literal` left the scratch owning the text node;
-                // the packed value holds the only reference it needs.
-                let r = self.coll_i32_call("mn_coll_drop", &[types::I64], &[text_addr])?;
-                self.negative_guard(r)?;
+                // the packed value holds the only reference it needs. The
+                // drop returns nothing (the same declaration the sweep uses).
+                let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                self.fb.ins().call(drop, &[text_addr]);
                 let bits = self
                     .fb
                     .ins()
@@ -6147,8 +6148,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         )?;
         self.negative_guard_reason(r, 34)?;
         if let Some(packed_addr) = temporary {
-            let r = self.coll_i32_call("mn_coll_drop", &[types::I64], &[packed_addr])?;
-            self.negative_guard(r)?;
+            let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+            self.fb.ins().call(drop, &[packed_addr]);
         }
         let zero = self.fb.ins().iconst(types::I32, 0);
         let truth = self.icmp_bool(IntCC::NotEqual, r, zero);

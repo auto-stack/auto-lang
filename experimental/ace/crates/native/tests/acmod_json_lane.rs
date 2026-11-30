@@ -58,6 +58,17 @@ pub fn key_exists(text str, key str) bool {
 /// A record reaches `stringify` as a fresh construction (the shared
 /// verifier's erasable closure: a record PARAMETER is a borrowed view and
 /// is refused — the same rule the real pages go through).
+pub fn list_id(xs List<str>) List<str> {
+    return xs
+}
+
+pub fn has_after_a_drop(text str, key str) bool {
+    let xs List<str> = ["a"]
+    let ys List<str> = list_id(xs)
+    let v = json.parse(text)
+    return json.has_key(v, key)
+}
+
 pub fn enc_row() Str {
     let item Row = Row { id: "a", n: 7, ratio: 0.5, on: true }
     return json.stringify(item)
@@ -125,10 +136,11 @@ fn package_source() -> String {
 }
 
 const ENTRY: &str = r#"
-use jsonpkg.jsonpkg: round, name_of, age_of, ok_of, key_exists, enc_row, enc_list, enc_f32, enc_f32_neg, loop_round, big_round, big_list, too_big
+use jsonpkg.jsonpkg: round, name_of, age_of, ok_of, key_exists, has_after_a_drop, enc_row, enc_list, enc_f32, enc_f32_neg, loop_round, big_round,
+    big_list, too_big
 
 node Demo {
-    msg { Round(str), Name(str), Age(str), Ok(str), Has(str, str), Row, List, F32, F32Neg, LoopRound(int), BigRound, BigList, TooBig }
+    msg { Round(str), Name(str), Age(str), Ok(str), Has(str, str), HasAfterDrop(str, str), Row, List, F32, F32Neg, LoopRound(int), BigRound, BigList, TooBig }
     model {
         var out str = "seed"
         var n int = 0
@@ -145,6 +157,7 @@ node Demo {
         .Age(t) -> { .n = age_of(t) }
         .Ok(t) -> { .flag = ok_of(t) }
         .Has(t, k) -> { .flag = key_exists(t, k) }
+        .HasAfterDrop(t, k) -> { .flag = has_after_a_drop(t, k) }
         .Row -> { .out = enc_row() }
         .List -> { .out = enc_list() }
         .F32 -> { .out = enc_f32() }
@@ -441,6 +454,21 @@ fn joined(parts: &[Vec<u8>]) -> Vec<u8> {
 }
 
 // ---- the cases ------------------------------------------------------------
+
+/// The regression for a lowering panic the page census found: `mn_coll_drop`
+/// returns nothing, and the runtime reference is cached per symbol, so a
+/// `has_key` that boxes its text key after the same function has already
+/// declared that void drop must use the void form (`lower.rs` indexed a
+/// status out of an empty result and the compiler panicked on a real page).
+#[test]
+fn has_key_with_a_text_key_lowers_after_a_void_drop_in_the_same_function() {
+    let mut rooted = Rooted::build();
+    for (key, want) in [("a", 1), ("z", 0)] {
+        assert_eq!(rooted.call_text2("HasAfterDrop", "{\"a\":1}", key), 0);
+        assert_eq!(rooted.int_cell(FLAG), want, "has_key({key:?}) after a drop");
+    }
+    assert_eq!(rooted.release(), 0);
+}
 
 /// The grammar, the number rule, the float spelling and the escaping, all
 /// against the interpreter's own bytes.
