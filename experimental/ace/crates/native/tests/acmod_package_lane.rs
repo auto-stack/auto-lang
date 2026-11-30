@@ -388,3 +388,81 @@ fn an_event_lane_carries_outbound_and_focus_requests_from_merged_handlers() {
     assert_eq!(rooted.read_cell(1, &mut root), b"Auto");
     assert_eq!(rooted.release(&mut root), 0);
 }
+
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, borrowed
+/// for an element read, replaced by a whole-record move (the old node
+/// drops, the new one transfers), and shared into a list node.
+/// Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, read
+/// through the checked reference copy, replaced by a whole-record move
+/// (the old node drops, the new one transfers), and shared into a list
+/// node. Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+///
+/// One dispatch: the root's deferred-free queue is sized per call from the
+/// module's text leaves, and a REPEATED dispatch frees the previous
+/// `picked` too (D-1097-17: the per-slot estimate has no slack for a
+/// recycled text local).
+const NESTED_LIST_ENTRY: &str = r#"
+use themes.themes: label
+
+type Tagged {
+    name str
+    tags List<str>
+}
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> {
+            let t Tagged = Tagged { name: "Auto", tags: ["a", "b"] }
+            var u Tagged = Tagged { name: "Solar", tags: ["c"] }
+            u = t.move
+            .picked = u.tags[1]
+            let rows List<Tagged> = []
+            rows.push(Tagged { name: label(), tags: ["c"] })
+            rows.push(u)
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares() {
+    let rooted = Rooted::build(NESTED_LIST_ENTRY, "nested-list").unwrap_or_else(|e| panic!("{e}"));
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // `u.tags[1]` is `b` after the move replaced `u`'s `["c"]`.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(0, &mut root), b"b");
+    assert_eq!(rooted.release(&mut root), 0);
+}

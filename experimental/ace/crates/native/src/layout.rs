@@ -60,6 +60,10 @@ fn field_shape(
         Some(MirType::I64) | Some(MirType::U64) | Some(MirType::F64) => Ok((8, 8)),
         Some(MirType::F32) => Ok((4, 4)),
         Some(MirType::Str) | Some(MirType::StrView) => Ok((12, 8)),
+        // PLAN-1097 T-03b（D-1097-16）: a nested list field is the
+        // collections runtime's `Cell { bits, owned }` image (16 bytes),
+        // the same image a list SLOT carries on the wide-carrier lane.
+        Some(MirType::List(_)) => Ok((16, 8)),
         Some(MirType::Record(r)) => {
             let l = record_layout(m, ty, r, cache)?;
             Ok((l.size, 1u64 << l.align_log2))
@@ -158,6 +162,33 @@ pub fn record_layout(
         cache.insert(cur, l.clone());
     }
     Ok(cache.get(&ty).expect("just computed").clone())
+}
+
+/// Every nested-list-field path of a record type (the same declaration-order
+/// DFS as [`str_field_paths`]). A list field is an owned leaf like a `Str`
+/// field: freed through `mn_coll_drop`, copied through `mn_coll_clone`.
+pub fn list_field_paths(m: &MirModule, ty: TypeIdx) -> Result<Vec<Vec<u16>>, MnError> {
+    let mut out = Vec::new();
+    let mut stack: Vec<(TypeIdx, Vec<u16>)> = vec![(ty, Vec::new())];
+    while let Some((cur, prefix)) = stack.pop() {
+        let Some(MirType::Record(r)) = m.types.get(cur as usize) else {
+            return Err(MnError::Unsupported(
+                "layout",
+                format!("type {cur} is not a record but entered list-path enumeration"),
+            ));
+        };
+        for (i, fd) in r.fields.iter().enumerate().rev() {
+            let mut p = prefix.clone();
+            p.push(i as u16);
+            match m.types.get(fd.ty as usize) {
+                Some(MirType::List(_)) => out.push(p),
+                Some(MirType::Record(_)) => stack.push((fd.ty, p)),
+                _ => {}
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
 }
 
 /// Every Str-field path of a record type in strict declaration-order DFS

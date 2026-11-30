@@ -755,7 +755,12 @@ fn sweep_order(
         let ty = f.slots[si].ty;
         match unit.types.get(ty as usize) {
             Some(MirType::Str) => true,
-            Some(MirType::Record(_)) => str_paths.get(&ty).map(|p| !p.is_empty()).unwrap_or(false),
+            Some(MirType::Record(_)) => {
+                str_paths.get(&ty).map(|p| !p.is_empty()).unwrap_or(false)
+                    || layout::list_field_paths(unit, ty)
+                        .map(|p| !p.is_empty())
+                        .unwrap_or(false)
+            }
             // PLAN-1167: a list/Dyn local owning a collections node drops it
             // at the exit sweep; a borrowed image (`owned = 0`) releases
             // nothing, so sweeping every such slot is safe.
@@ -1043,6 +1048,67 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.str_paths.get(&ty).cloned().unwrap_or_default()
     }
 
+    /// PLAN-1097 T-03b（D-1097-16）: the nested-list-field paths of a record
+    /// type. A list field is the 16-byte Cell image at its field offset; it
+    /// is an owned leaf beside the `Str` paths (same free/transfer/clone
+    /// discipline, through the collections runtime). Empty off the
+    /// wide-carrier lane, where a list field is a named rejection instead.
+    fn list_paths_of(&self, ty: u32) -> Result<Vec<Vec<u16>>, String> {
+        if !self.mode.wide_carriers() {
+            return Ok(Vec::new());
+        }
+        layout::list_field_paths(self.unit, ty).map_err(|e| format!("list paths of {ty}: {e:?}"))
+    }
+
+    /// `mn_coll_drop` over every nested-list leaf of the record at `addr`
+    /// (a zeroed/borrowed image releases nothing).
+    fn drop_list_paths(&mut self, addr: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)?;
+            let at = self.addr_plus(addr, off as i32);
+            self.fb.ins().call(drop, &[at]);
+        }
+        Ok(())
+    }
+
+    /// Zero every nested-list leaf of the record at `addr` (a transfer out:
+    /// the image moved, the leaf no longer owns the node).
+    fn zero_list_paths(&mut self, addr: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        let flags = MemFlags::trusted();
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            self.fb.ins().store(flags, zero, addr, off);
+            self.fb.ins().store(flags, zero, addr, off + 8);
+        }
+        Ok(())
+    }
+
+    /// `mn_coll_clone` from every nested-list leaf of the record at `src`
+    /// into the same leaf of the record at `dst` (a deep copy: the runtime's
+    /// checked reference copy).
+    fn clone_list_paths(&mut self, dst: Value, src: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let d = self.addr_plus(dst, off);
+            let sp = self.addr_plus(src, off);
+            let r = self.coll_i32_call(
+                "mn_coll_clone",
+                &[types::I64, types::I64],
+                &[d, sp],
+            )?;
+            self.negative_guard_reason(r, 23)?;
+        }
+        Ok(())
+    }
+
     fn path_offset_of(&mut self, base_ty: u32, path: &[u16]) -> Result<u64, String> {
         layout::path_offset(self.unit, base_ty, path, &mut self.layouts)
             .map_err(|e| format!("path {path:?}: {e:?}"))
@@ -1085,7 +1151,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         continue; // caller memory — never zeroed here
                     }
                     let paths = self.paths_of(ty);
-                    if paths.is_empty() {
+                    let list_paths = self.list_paths_of(ty)?;
+                    if paths.is_empty() && list_paths.is_empty() {
                         continue;
                     }
                     let addr = self.agg_addr(si)?;
@@ -1095,6 +1162,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let off = self.path_offset_of(ty, p)? as i32;
                         self.fb.ins().store(flags, zero, addr, off);
                     }
+                    self.zero_list_paths(addr, ty)?;
                 }
                 _ => {}
             }
@@ -1804,6 +1872,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let bp = self.fb.ins().load(types::I64, flags, addr, off);
                         self.rt_free(bp);
                     }
+                    self.drop_list_paths(addr, ty)?;
                 }
                 Some(MirType::List(_)) | Some(MirType::Dyn) | Some(MirType::Object { .. }) => {
                     let addr = self.agg_addr(si)?;
@@ -3282,13 +3351,24 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             // Resource-record field: transfer — zero the
                             // operand's Str paths.
                             let paths = self.paths_of(fd.ty);
-                            if !paths.is_empty() {
-                                let zero = self.fb.ins().iconst(types::I64, 0);
-                                for p in paths {
-                                    let poff = self.path_offset_of(fd.ty, &p)? as i32;
-                                    self.fb.ins().store(MemFlags::trusted(), zero, src, poff);
-                                }
+                            let zero = self.fb.ins().iconst(types::I64, 0);
+                            for p in paths {
+                                let poff = self.path_offset_of(fd.ty, &p)? as i32;
+                                self.fb.ins().store(MemFlags::trusted(), zero, src, poff);
                             }
+                            self.zero_list_paths(src, fd.ty)?;
+                        }
+                        // PLAN-1097 T-03b（D-1097-16）: a nested list field
+                        // takes the operand's Cell image whole (transfer in,
+                        // operand zeroed).
+                        MirType::List(_) if self.mode.wide_carriers() => {
+                            let tgt = self.addr_plus(dst_addr, off);
+                            let src = self.agg_addr(op)?;
+                            self.copy_cell(src, tgt);
+                            let zero = self.fb.ins().iconst(types::I64, 0);
+                            let flags = MemFlags::trusted();
+                            self.fb.ins().store(flags, zero, src, 0);
+                            self.fb.ins().store(flags, zero, src, 8);
                         }
                         _ => {
                             return self.reject(
@@ -3348,6 +3428,33 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let s = self.addr_plus(base_addr, off);
                         self.copy_agg_bytes(d, s, size, fty);
                     }
+                    // PLAN-1097 T-03b（D-1097-16）: a list field READ is a
+                    // value copy — the runtime's checked reference copy
+                    // into the destination's own image. (A borrowed
+                    // `owned = 0` alias is not enough: the list-place ops
+                    // retag the image they are given, so the reader's sweep
+                    // would release the root's node.)
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        if !matches!(
+                            self.mir_type(self.slot_ty(*dst))?,
+                            MirType::List(_)
+                        ) {
+                            return self.reject(
+                                "mn.unsupported.instruction",
+                                "owned list field extraction must use FieldMove",
+                            );
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let sp = self.addr_plus(base_addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[d, sp],
+                        )?;
+                        self.negative_guard_reason(r, 23)?;
+                    }
                     _ => {
                         return self.reject(
                             "mn.unsupported.instruction",
@@ -3399,6 +3506,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let old = self.fb.ins().load(types::I64, flags, tgt, poff);
                             self.rt_free(old);
                         }
+                        self.drop_list_paths(tgt, fty)?;
                         let size = self.record_size_of(fty)?;
                         self.copy_agg_bytes(tgt, src, size, fty);
                         if !paths.is_empty() {
@@ -3408,6 +3516,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                                 self.fb.ins().store(flags, zero, src, poff);
                             }
                         }
+                        self.zero_list_paths(src, fty)?;
+                    }
+                    // PLAN-1097 T-03b（D-1097-16）: nested list field
+                    // replace — drop the old node, move the value's image
+                    // in, zero the value slot (transfer in).
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        let tgt = self.addr_plus(root_addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[tgt]);
+                        let src = self.agg_addr(*value)?;
+                        self.copy_cell(src, tgt);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, src, 0);
+                        self.fb.ins().store(flags, zero, src, 8);
                     }
                     _ => {
                         return self.reject(
@@ -3459,6 +3581,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.fb.ins().store(flags, np, d, off);
                             self.fb.ins().store(flags, nl, d, off + 8);
                         }
+                        // PLAN-1097 T-03b（D-1097-16）: nested list leaves
+                        // deep-copy through the runtime's checked reference
+                        // copy (the byte copy aliased the source's nodes).
+                        self.clone_list_paths(d, s, ty)?;
                     }
                     // PLAN-1167 T-03: a list/Dyn/place clone is the
                     // collections runtime's checked reference copy.
@@ -3502,7 +3628,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     MirType::Record(_) => {
                         let paths = self.paths_of(ty);
-                        if paths.is_empty() {
+                        let list_paths = self.list_paths_of(ty)?;
+                        if paths.is_empty() && list_paths.is_empty() {
                             return self.reject(
                                 "mn.unsupported.instruction",
                                 "MOVE of a copyable (pure) record is ownership-required",
@@ -3518,6 +3645,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let old = self.fb.ins().load(types::I64, flags, d, off);
                             self.rt_free(old);
                         }
+                        self.drop_list_paths(d, ty)?;
                         let size = self.record_size_of(ty)?;
                         self.copy_agg_bytes(d, s, size, ty);
                         let zero = self.fb.ins().iconst(types::I64, 0);
@@ -3525,6 +3653,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let off = self.path_offset_of(ty, p)? as i32;
                             self.fb.ins().store(flags, zero, s, off);
                         }
+                        self.zero_list_paths(s, ty)?;
                     }
                     // PLAN-1167 T-01b1: the 16-byte Cell image transfers
                     // whole; the runtime owns the node behind `bits`.
@@ -3581,6 +3710,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.rt_free(bp);
                             self.fb.ins().store(flags, zero, addr, off);
                         }
+                        self.drop_list_paths(addr, ty)?;
+                        self.zero_list_paths(addr, ty)?;
                     }
                     _ => {
                         return self
@@ -3616,6 +3747,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let poff = self.path_offset_of(fty, &p)? as i32;
                             self.fb.ins().store(flags, zero, s, poff);
                         }
+                        self.zero_list_paths(s, fty)?;
+                    }
+                    // PLAN-1097 T-03b（D-1097-16）: a nested list leaf moves
+                    // out whole (the root's image zeroed in place).
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        if !matches!(self.mir_type(self.slot_ty(*dst))?, MirType::List(_)) {
+                            return self.reject(
+                                "mn.unsupported.instruction",
+                                "FIELDMOVE of a list field needs a list destination",
+                            );
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.addr_plus(addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        self.copy_cell(s, d);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, s, 0);
+                        self.fb.ins().store(flags, zero, s, 8);
                     }
                     _ => {
                         return self.reject(
@@ -5666,6 +5816,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 MirType::Record(_) => {
                     let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
                     self.fill_record_node(field.ty, sub, field_addr)?;
+                }
+                // PLAN-1097 T-03b（D-1097-16）: a nested list field is a
+                // reference to the field's node (shared, like a list element).
+                MirType::List(_) => {
+                    let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
+                    let status = self.coll_i32_call(
+                        "mn_coll_clone",
+                        &[types::I64, types::I64],
+                        &[field_addr, sub],
+                    )?;
+                    self.negative_guard_reason(status, 24)?;
                 }
                 other => {
                     return Err(format!(
