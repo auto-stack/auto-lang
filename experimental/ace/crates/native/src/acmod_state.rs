@@ -265,6 +265,41 @@ pub fn list_elem_symbol(ordinal: u32) -> String {
     format!("acmod.list.{ordinal}.elem.v1")
 }
 
+/// Whether this module's code touches the collections runtime (list/place
+/// cells, the list-place chain or the in-module storage service).
+fn needs_collections(module: &MirModule) -> bool {
+    let list_global = module.globals.iter().any(|g| {
+        matches!(
+            module.types.get(g.ty as usize),
+            Some(MirType::List(_) | MirType::Place(_))
+        )
+    });
+    let storage_host = module
+        .host_imports
+        .iter()
+        .any(|h| h.symbol.starts_with("auto.widget.storage."));
+    let list_instr = module.funcs.iter().any(|f| {
+        f.blocks.iter().any(|b| {
+            b.instrs.iter().any(|i| {
+                matches!(
+                    i,
+                    MirInstr::ListNew { .. }
+                        | MirInstr::ListLen { .. }
+                        | MirInstr::ListGet { .. }
+                        | MirInstr::ListSet { .. }
+                        | MirInstr::ListPush { .. }
+                        | MirInstr::ListInsert { .. }
+                        | MirInstr::ListRemove { .. }
+                        | MirInstr::ListPlace { .. }
+                        | MirInstr::PlaceGet { .. }
+                        | MirInstr::PlaceSet { .. }
+                )
+            })
+        })
+    });
+    list_global || storage_host || list_instr
+}
+
 /// Compute the root layout of `module`.
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     let mut cells = Vec::with_capacity(module.globals.len());
@@ -477,6 +512,24 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 }
             })
             .collect();
+        // PLAN-1167: a module whose code touches the collections runtime
+        // initializes it once here (allocator installed, budgets opened)
+        // before any handler runs.
+        let collections_init = if needs_collections(module) {
+            Some(
+                om.declare_function(
+                    "mn_coll_init_hosted",
+                    Linkage::Import,
+                    &sig(
+                        vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+                        vec![AbiParam::new(types::I32)],
+                    ),
+                )
+                .map_err(|e| MnError::Backend(format!("declare mn_coll_init_hosted: {e}")))?,
+            )
+        } else {
+            None
+        };
         define_export!(
             om,
             STATE_OPEN_SYMBOL,
@@ -484,6 +537,22 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
             vec![AbiParam::new(types::I32)],
             |fb| {
                 let state = entry_params(&fb)[0];
+                if let Some(init_id) = collections_init {
+                    let init_fn = om.declare_func_in_func(init_id, fb.func);
+                    let guest = fb.ins().iconst(types::I64, 1 << 20);
+                    let managed = fb.ins().iconst(types::I64, 1 << 30);
+                    let call = fb.ins().call(init_fn, &[guest, managed]);
+                    let st = fb.inst_results(call)[0];
+                    let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, st, 0);
+                    let fail = fb.create_block();
+                    let cont = fb.create_block();
+                    fb.ins().brif(okay, cont, &[], fail, &[]);
+                    fb.switch_to_block(fail);
+                    fb.seal_block(fail);
+                    fb.ins().return_(&[st]);
+                    fb.switch_to_block(cont);
+                    fb.seal_block(cont);
+                }
                 let flags = MemFlags::new();
                 let zero = fb.ins().iconst(types::I64, 0);
                 for slot in 0..cells_zeros {

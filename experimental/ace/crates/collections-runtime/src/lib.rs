@@ -2687,6 +2687,17 @@ pub extern "system" fn mn_coll_set_budget(bytes: u64) {
     let cap = state().guest_cap;
     state().budget = (bytes as usize).min(cap);
 }
+/// PLAN-1167: one-shot hosted initialization for the AC state-root lane: the
+/// text allocator is installed and the budgets opened, so list/place/storage
+/// operations have caps and an allocator before their first call.
+#[no_mangle]
+pub extern "system" fn mn_coll_init_hosted(guest: u64, managed: u64) -> i32 {
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    mn_coll_set_hosted_caps(guest, managed);
+    0
+}
 #[no_mangle]
 pub extern "system" fn mn_coll_set_hosted_caps(guest: u64, managed: u64) {
     let g = (guest as usize).clamp(GUEST_CAP, 2048 << 20);

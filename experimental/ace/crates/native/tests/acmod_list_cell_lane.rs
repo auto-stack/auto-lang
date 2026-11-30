@@ -336,3 +336,35 @@ fn a_str_element_list_cell_reads_back() {
     let second = lane.elem(0, 1, &mut root, 8).expect("element 1");
     assert_eq!(second, b"Jing");
 }
+
+
+const PLACE_SOURCE: &str = r#"
+node PlaceProbe {
+    msg { Write }
+    model {
+        var rows []int = [1, 2]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on {
+        .Write -> { .rows[0] = 9 }
+    }
+}
+"#;
+
+/// T-03: a list write (`rows[0] = 9`, the list-place / list-set chain) lowers
+/// on the state root and the module builds.
+#[test]
+fn a_list_element_write_builds() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let product = build(PLACE_SOURCE, "list_place").expect("list element write builds");
+    assert!(
+        cells(&product)
+            .iter()
+            .any(|(name, spelling, width)| name == "rows" && spelling == "[]int" && *width == 16),
+        "{:?}",
+        cells(&product)
+    );
+}
