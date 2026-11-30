@@ -258,6 +258,16 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   （`discovery_complete: false`，并发竞争下的发现/串行性判定）；单独重跑时 `stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit`
   报「平台调用超出墙钟预算」（当时 4 个外部构建），隔离重放 PASS ×2——负载归因，与本计划改动无关（前两轮门同组 PASS）。
   第三轮复审进行中。
+- 2026-12-01，T-07 第三轮复审（`stage: review | plan_revision: 1 | outcome: needs_fix | next: work`）。前两轮的伪造全部
+  确认堵住（伪造消息、固定尾行、硬编码随机数尾行、尾行夹中间、trap 前伪造尾行均为普通退出；8 条 `lang.error` 行、
+  调度路由失败任务、同源两次随机数不同均确认）；第二轮三条建议项确认。**必修 1 项**：规范称「程序拿不到随机数」
+  不成立——带 `platform.mem`/`file`/`process` 的程序能读自身命令行并打开留在 workdir 的自身 exe，随机数是其中的明文。
+  **取舍**：进程内没有对这类程序保密的值，不再换通道，改为把保证范围说准并强制——嵌入随机数的链接按名拒绝这三类
+  能力（`mn.unsupported.native.lang-error-channel`；语料无 ac-direct 行用到）。代码+规范 `18ed5acf0b`，设计 `046a1e3cea`；
+  本计划测试 34/34，全量探针无变化。**V-06 第四次（代码 `18ed5acf0b`；准备 134 s）**：`case-ac-language-parity` PASS 337（68 s）；
+  `case-ac-native`/`case-ac-mn`/`case-ac-cte`/`auto-test-case`/`ace-lowering` PASS；`ace-av` PASS 2002（73 s）；
+  `case-av-language-parity` 620 PASS + 同一组 3 条基面红；`ace-source` 1198/1200；`ace-native` 377/400 同集基线红。
+  第四轮复审（范围限定能力边界）进行中。
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
