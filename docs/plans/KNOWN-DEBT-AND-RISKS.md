@@ -6489,3 +6489,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`wire_tauri_shell` 无条件写入生成的 `build.rs`（用户加的 `Attributes::new().plugin(..)` 丢失；capability 是合并的）；四个接线写入在 I/O 错误时不回滚；`commit_plan` 若在两次 rename 之间进程死亡，旧 crate 留在 `gen/back/rust.old-<pid>` 且不自动回收。
 - **owner**：Tauri 面。
 - **关闭条件**：`build.rs` 按 marker 重生成、否则保留并具名提示；接线写入先全部落到暂存再换入；启动时回收 `rust.old-*`。
+
+## D-1073-08 — 包面源的文件级契约导入与 store 内联互斥（OPEN，2026-11-30 PLAN-1073 终审 #3 登记）
+
+- **现象**：带包面 use 的前端源（如 013-todo 的 `use themes.themes: …`，或包内 store）若在文件级再加 `use back.api: <fn>`，组件源 prep 后由包面生成器接管，报 `ace.vue-lane-error: 包面 SFC 生成失败：source.age.component-unsupported: model has no field store`（具名拒绝，非静默）。
+- **影响**：此类源不能用契约调用承载（`use back.api` 与 `use { package }`/store 内联并存时）。
+- **owner**：ACE Vue lane 包面/组件源 prep（`ace_source_prep` / `ace_package_sfc`）。
+- **关闭条件**：包面源可同时声明契约客户端导入并生成（承载 handler 正常），并有永久用例。
