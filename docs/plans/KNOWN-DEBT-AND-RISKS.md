@@ -6135,13 +6135,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：`ace-native` 包健康（`workload.rs` 的归属计划）。
 - **关闭条件**：`cargo clippy -p ace-native --no-deps --all-targets` 不带任何 `-A` 退出 0，或该 lint 被具名豁免并写明理由。
 
-## D-1097-03 — 组件道不受理 `use`（包导入），W1 全量 15/107 页在 AC 模块构建期被拒（OPEN，2026-11-29 PLAN-1097 T-01 逐页探测登记）
+## D-1097-03 — 组件道不受理 `use`（包导入），W1 全量 15/107 页在 AC 模块构建期被拒（**已关闭 2026-11-30**，PLAN-1166 交付）
 
 - **现象**：15 页的首个失败点是 `text source.unsupported: `use` is not part of this source profile`（如 `ui/011-calculator`）。
 - **归因**：可加载模块走 `compile_component_event_program` 的组件道能力集（`ac.runtime.text.v1` + `json.value/1`），不受理 `use`；AV 侧这类源由包车道（`ace_package_lane`）先做源准备再编译，AC 侧没有对应的包接线。
 - **影响**：带包导入的页面在 AC 模块构建期不可构建。
 - **owner**：AC 组件包接线（与 PLAN-1144 的直接语言缺口按"是否组件面"分工：本条是组件面的包接线，不交 1144）。
 - **关闭条件**：含 `use` 的组件源能经 AC 包接线构建出模块，这 15 页的首个失败点前移或转绿。
+- **关闭记录（2026-11-30，PLAN-1166）**：`compile_component_event_program_package`＋
+  `acmod::build_root_package`＋宿主 `load_package` 已落主（auto-lang `23f58a967`、auto-ui `acbd90a0`；
+  规范 `docs/specs/auto-ac/component-package-wiring.md`）。产品入口 40 输入 census：`use is not part of
+  this source profile` 归零；16 页 AC 阶段首错全部具名（转 D-1166-01/03/05/06/07 与 native HTTP 面），
+  003 转绿并有两实例值级读回。
 
 ## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
 
