@@ -858,7 +858,21 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   显示 `str`/`bool`；**widgets/menubar 全项通过**。
 - **WAVE2（1167 分支实测，六轮四块并行 + 去重，107 输入）**：**71/107**（本轮起点 66/107；
   012、013、014、024、menubar 转 ok，无回归）。四页 W2 目标（012/013/014/024）**全部通项**；
-  余下 36 个失败里 34 页是包/模块门（1097 包派生面），1 页 `http.client/1`，1 页包面文本诊断。**更正**：4 个图表 widget 的失败在两分支与 1097 worktree 上
+  余下 36 个失败里 34 页是包/模块门（1097 包派生面），1 页 `http.client/1`，1 页包面文本诊断。
+
+### 2026-11-30 r42 · PLAN-1167 已复核并合入两仓：W2 四页通项
+
+- 1167 复核记录：AC-01/02/04/05 通过，AC-03 的"释放恰一次"按 **D-1167-09** 记录（回滚复原已用
+  新用例覆盖，`acmod_list_cell_lane` 11/11）；健康检查通过（本轮改动文件 rustfmt 干净、无游离
+  调试输出、无新警告）。规范沉淀：重写 `docs/specs/auto-ac/native-instance-state.md`
+  §2/§3/新增 §3a/§7/§8。
+- 合入：auto-lang `1948b981c4`（merge plan-1167-dev），auto-ui `a357ff57`（同）。计划归档
+  `docs/plans/archive/1167-ac-list-state-carrier.md`（status: archived）。D-1166-01 载体部分关闭、
+  4 页裸 `[]` 余项转包派生（元素类型推断）。
+- **对 1097 的直接影响**：T-03 的车道面（List/Dyn/Object/place/存储/文本扫描/元素视图/载荷帧/
+  Tick/文本叶显示）全部落主；WAVE2 四页通项，1097 待办只剩包/模块门 34 页（包派生面，含 4 个
+  图表 widget 的 `alertdialog: unknown function toast`）、1 页 `http.client/1` 与真窗帧
+  （V-AC-DESKTOP）。PLAN-1097 的 T-03 全量收尾与 T-04/T-09 仍 OPEN。**更正**：4 个图表 widget 的失败在两分支与 1097 worktree 上
   完全相同（`app::alertdialog: unknown function toast`），此前「本分支缺 1097 核心提交」的
   归因不成立（两分支都含 `200105eb04`/`470f36fd47`）；09:18 的 70/107 不可复现，以合入后新测为准。
   与 1097 分支 70/107 的差恰是 4 个图表 widget（`app::alertdialog: unknown function toast`），

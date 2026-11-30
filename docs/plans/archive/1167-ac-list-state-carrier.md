@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1167
-status: reviewed              # drafting → executing → execution_done → reviewed → archived
+status: archived              # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-list-state-carrier
 author: [Codex]
 created_at: 2026-11-30
