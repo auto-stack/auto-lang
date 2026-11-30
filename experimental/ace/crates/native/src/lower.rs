@@ -677,6 +677,33 @@ pub fn emit_function(
     Ok(())
 }
 
+/// PLAN-1167: the instruction name for a rejected collections-domain op, so a
+/// page's first error names what is still missing.
+fn collection_instr_name(i: &MirInstr) -> &'static str {
+    match i {
+        MirInstr::ListNew { .. } => "list_new",
+        MirInstr::ListLen { .. } => "list_len",
+        MirInstr::ListCap { .. } => "list_cap",
+        MirInstr::ListGet { .. } => "list_get",
+        MirInstr::ListPush { .. } => "list_push",
+        MirInstr::ListInsert { .. } => "list_insert",
+        MirInstr::ListSet { .. } => "list_set",
+        MirInstr::ListRemove { .. } => "list_remove",
+        MirInstr::ListFieldGet { .. } => "list_field_get",
+        MirInstr::ListFieldSet { .. } => "list_field_set",
+        MirInstr::ListFieldView { .. } => "list_field_view",
+        MirInstr::ListPlace { .. } => "list_place",
+        MirInstr::PlaceGet { .. } => "place_get",
+        MirInstr::PlaceSet { .. } => "place_set",
+        MirInstr::VariantPack { .. } => "variant_pack",
+        MirInstr::VariantDisc { .. } => "variant_disc",
+        MirInstr::VariantGuard { .. } => "variant_guard",
+        MirInstr::VariantProject { .. } => "variant_project",
+        MirInstr::VariantSwitch { .. } => "variant_switch",
+        _ => "collections-op",
+    }
+}
+
 /// How one MIR slot lives in the emitted function.
 #[derive(Clone, Copy, Debug)]
 enum SlotRep {
@@ -3875,6 +3902,43 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard_reason(r, 19)?;
                 self.def_element_from_cell(*dst, d)?;
             }
+            MirInstr::ListFieldGet {
+                dst,
+                base,
+                index,
+                path,
+            } if self.mode == LowerMode::Stateful => {
+                // `rows[i].field…`: peek the element into a Cell, then walk
+                // the record path field by field; the leaf lands per shape.
+                let bits = self.list_bits(*base)?;
+                let idx = self.index_i32(*index)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_peek",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 25)?;
+                let mut current = addr;
+                let mut scratch_cells = 0;
+                for step in path {
+                    let step_cell = self.scratch_cell();
+                    scratch_cells += 1;
+                    let step_addr = self.fb.ins().stack_addr(types::I64, step_cell, 0);
+                    let cur_bits = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                    let index_v = self.fb.ins().iconst(types::I64, i64::from(*step));
+                    let r = self.coll_i32_call(
+                        "mn_coll_field_get",
+                        &[types::I64, types::I64, types::I64],
+                        &[step_addr, cur_bits, index_v],
+                    )?;
+                    self.negative_guard_reason(r, 26)?;
+                    current = step_addr;
+                }
+                let _ = scratch_cells;
+                self.def_element_from_cell(*dst, current)?;
+            }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
@@ -3895,10 +3959,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             | MirInstr::ListPlace { .. }
             | MirInstr::PlaceGet { .. }
             | MirInstr::PlaceSet { .. } => {
-                return Err(
-                    "av.collections/1 list/variant instructions are outside the mn surface"
-                        .to_string(),
-                )
+                return Err(format!(
+                    "av.collections/1 list/variant instruction `{}` is outside the mn surface",
+                    collection_instr_name(i)
+                ))
             }
             MirInstr::CreateClosure { .. }
             | MirInstr::CallClosure { .. }

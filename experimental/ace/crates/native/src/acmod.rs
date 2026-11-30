@@ -849,7 +849,7 @@ pub fn build_root_package(
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
     if std::env::var("AC_DUMP_MIR").is_ok() {
-        eprintln!("BUILD_ROOT_PACKAGE_ENTER entry={entry}");
+        eprintln!("BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}", units.len());
     }
     let checked = ace_core::source::age_package::compile_age_package_event_program(
         units,
