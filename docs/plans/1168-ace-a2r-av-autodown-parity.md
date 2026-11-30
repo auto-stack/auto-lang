@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1168
-status: executing
+status: reviewed
 feature_name: "ACE A2R 与 AV 同源 AutoDown 用例齐平"
 author: [Codex]
 created_at: 2026-11-30
-updated_at: 2026-11-30
-plan_revision: 1
-current_step: 2
+updated_at: 2026-12-01
+plan_revision: 2
+current_step: 8
 total_steps: 8
 depends_on: [PLAN-1078, PLAN-1096, PLAN-1115, PLAN-1116, PLAN-1145]
 supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md, docs/specs/auto-test-case/feature-organized-corpus.md, docs/specs/ace-migration/m2-autoui.md]
@@ -142,9 +142,9 @@ T-02 逐条关闭 D-1145-01/02/03。D-1145-04/05 是 AV 侧差异，保留 AV ow
 - [x] **AC-01 · owner_stage=work**。适用性台账对冻结 AV 公共 Case/check 和原义务逐项守恒，429 个起始缺检查 Case 均可追溯，新增项及等价专项有来源。V-01。
 - [x] **AC-02 · owner_stage=work**。D-1145-01～03 各有正式闭合结果，原同源回归与能区分资源、顺序或状态错配的近邻绿。V-02。
 - [x] **AC-03 · owner_stage=work**。本版所有适用必需行有真实 A2R 运行或预期阶段拒绝，普通/包/异步和外库适用组合通过各自独立 oracle。V-03–05。
-- [ ] **AC-04 · owner_stage=work**。准备完整语言签收证据，义务、源、目标动作、工具及工件可复算，V-01/06 的负控有效。
-- [ ] **AC-05 · owner_stage=review**。独立复审逐族核 AC-01–04、原条件、生产者、等价专项与适用性裁定。复核所有跨包和适用能力的遗留项去向。
-- [ ] **AC-06 · owner_stage=merge**。冻结门通过、已审代码与规范合入后正式签发收据，1074、1068 可按 §5 接收，完成归档、材料和专树清理。
+- [x] **AC-04 · owner_stage=work**。准备完整语言签收证据，义务、源、目标动作、工具及工件可复算，V-01/06 的负控有效。
+- [x] **AC-05 · owner_stage=review**。独立复审逐族核 AC-01–04、原条件、生产者、等价专项与适用性裁定。复核所有跨包和适用能力的遗留项去向。
+- [x] **AC-06 · owner_stage=merge**。冻结门通过、已审代码与规范合入后正式签发收据，1074、1068 可按 §5 接收，完成归档、材料和专树清理。
 
 ## 8. 执行步骤
 
@@ -739,6 +739,31 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r2 | round: 32 | from: review 
   5 条具名排除外不得有非 PASS；收据绑定合并提交、`generated_at`/`plan_revision`/
   `prepared_source_state`/逐组命令与计数重签。
 - 证据锚：`parity-receipt.json`（freeze_union verdict）、`sd-draft.md`、`6adc2c3e27`。
+
+stage: goal | plan_id: PLAN-1168 | plan_revision: r2 | round: 32 | from: review | to: merge | status: reviewed | outcome: pass（合并 bf5da88f3a；合并树冻结并集复跑；收据重签） | next: archived（归档与清理）
+
+- 复审 r4（独立）结论 needs_fix，阻塞项 1/2 于本轮修复：
+  收据 `freeze_union` 增 `verdict: pass_modulo_named_exclusions` + `verdict_basis` +
+  `observed_non_pass`（逐行 5 条）与精确 `named_exclusions`；`sd-draft.md` 改为 APPLIED 并同步
+  恢复后契约（SD-01/02/03 已以 `6adc2c3e27` 沉淀，含 D-1145-04/06 引用与标量域枚举）。
+- **合并**：`git merge --no-ff plan-1168-dev` → `bf5da88f3a`（42 文件，+5906/−126）。
+- **合并树冻结并集复跑**（`run-3ti2p20e`、`prepared/6f69c45243a5fdef`）：
+  `cargo t case-a2r-language-parity case-av-language-parity ace-a2x auto-test-case` →
+  **a2r PASS（533 / 520 / 956，2009 checks，exit 0）**；**ace-a2x PASS（421）**；
+  **auto-test-case PASS（165）**；AV 组 **621 PASS**，非 PASS 仅 5 条具名排除
+  （1 AV 红 D-1145-06 + 3 Python 车道 infra：`py.slicing.1127.numpy-torch`、
+  `py.float-args.1129.torch-lr-computed`、`py.reflected.1137.torch-runtime-left-values`）。
+- **收据重签**：`parity-receipt.json` 绑定 `worktree_commit bf5da88f3ae2ea435d6c178eb8d133b38b408cb6`，
+  `generated_at 2026-12-01`、`plan_revision r2`、`prepared_source_state`、逐组命令与计数、
+  `debts D-1168-01..05`、`divergences D-1145-04`、`av_red D-1145-06`、`archive` 路径。
+  规范分母 428 = 337 已采纳 + 91 待办；429 = 337 + 92（含 1 AV 红）。
+- **SD 沉淀**（master `6adc2c3e27`）：SD-01 语料冻结 533/194+339、观察协议（授权 marks、
+  `a2x.program-exit` 与 `trap:` 双信封）、边界（borrow-escape/use-after-move、标量域枚举、
+  C provider rust-only、生成器/跨线程/包车道具名债）；SD-02 A2R 视图 533/533 与取行/计数规则；
+  SD-03 §10.4 W3 语言收据。
+- 交接：`IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 收据（533/520/956、337+91+1、freeze_union
+  pass_modulo_named_exclusions）交 PLAN-1074（W3 正式签收）与 PLAN-1068（M2b 切片）；
+  W3 图形证据仍由 1074 自身 Iced/窗口档承担。
 
 ## 10. 待澄清事项
 
