@@ -3919,10 +3919,13 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         } else {
             if (category == local_let_decl() || category == local_var_decl() || category == pattern_binding_decl()) {
                 var owner = parent(ast, row)
-                for (owner >= 0 && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
+                for (owner >= 0 && kind(pg, ast, owner) != "lambda-body" && decl_category(declarations, owner) != function_decl() && decl_category(declarations, owner) != method_decl()) {
                     if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
                     owner = parent(ast, owner)
                 }
+                // PLAN-1142 T-06: a local declared in a lambda body belongs to
+                // the lambda's own function (its owner is the lambda row).
+                if (owner >= 0 && kind(pg, ast, owner) == "lambda-body") { owner = parent(ast, owner) }
                 if (owner < 0 && script >= 0) {
                     // PLAN-1142 T-05: a script has no enclosing function, so
                     // its top-level local declarations are locals of the
