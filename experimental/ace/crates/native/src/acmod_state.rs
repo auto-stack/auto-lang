@@ -44,6 +44,11 @@ pub const STATE_ABI: &str = "ac.state/1";
 pub const CELL_STRIDE: u32 = 8;
 /// A `str` cell holds the owned pair: pointer at +0, length at +8.
 pub const STR_CELL_BYTES: u32 = 16;
+/// A `List` cell is the collections runtime's own cell image
+/// (`Cell { bits, owned }`, Design 66 §3), so `mn_coll_*` can take its address.
+pub const LIST_CELL_BYTES: u32 = 16;
+/// `acmod.field.*` status: list cells have no read-back frame yet (T-02).
+pub const LIST_UNSUPPORTED_STATUS: i32 = i32::MIN + 2;
 /// `acmod.field.*` status: the scalar host buffer is smaller than the carrier.
 pub const FIELD_CAPACITY_STATUS: i32 = -30;
 
@@ -71,6 +76,9 @@ pub struct CellSlot {
     pub width: u32,
     pub carrier: Option<Type>,
     pub is_str: bool,
+    /// A `List` cell (the collections runtime's `Cell` image); its read-back
+    /// frame arrives with T-02.
+    pub is_list: bool,
     /// A record cell's byte size (0 otherwise).
     pub record_size: u32,
     /// Root-relative offsets of the record's owned `str` leaves, in the
@@ -224,6 +232,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 width: STR_CELL_BYTES,
                 carrier: None,
                 is_str: true,
+                is_list: false,
                 record_size: 0,
                 str_offsets: Vec::new(),
             });
@@ -239,6 +248,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 width: size,
                 carrier: None,
                 is_str: false,
+                is_list: false,
                 record_size: size,
                 str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
             });
@@ -252,13 +262,14 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             list_element_shape(module, element.elem)?;
             cells.push(CellSlot {
                 offset: at,
-                width: CELL_STRIDE,
-                carrier: Some(types::I64),
+                width: LIST_CELL_BYTES,
+                carrier: None,
                 is_str: false,
+                is_list: true,
                 record_size: 0,
                 str_offsets: Vec::new(),
             });
-            at += CELL_STRIDE;
+            at += LIST_CELL_BYTES;
             continue;
         }
         let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
@@ -275,6 +286,7 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             width: carrier.bytes(),
             carrier: Some(carrier),
             is_str: false,
+            is_list: false,
             record_size: 0,
             str_offsets: Vec::new(),
         });
@@ -549,7 +561,15 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 let (state, out, cap, status) = (params[0], params[1], params[2], params[3]);
                 let flags = MemFlags::new();
                 let at = fb.ins().iadd_imm(state, i64::from(offset));
-                if record_size > 0 {
+                if cell.is_list {
+                    // PLAN-1167 T-01b: the element frame is T-02; until it
+                    // exists a list cell refuses by status, never by a
+                    // scalar/str-shaped misread.
+                    let code = fb.ins().iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
+                    fb.ins().store(MemFlags::new(), code, status, 0);
+                    let neg = fb.ins().iconst(types::I32, -1);
+                    fb.ins().return_(&[neg]);
+                } else if record_size > 0 {
                     // A record read-back is its byte image: `>= 0` the
                     // bytes written, capacity short = `-size`.
                     let fits = fb.ins().icmp_imm(
@@ -779,7 +799,7 @@ mod tests {
 
     /// PLAN-1167 T-01a: a `List` cell takes an 8-byte handle slot in the root.
     #[test]
-    fn a_list_cell_takes_an_eight_byte_handle_slot() {
+    fn a_list_cell_takes_the_collections_cell_image() {
         let mir = module_with(
             vec![MirType::I32, MirType::List(ListTypeRef { elem: 0 })],
             vec![MirGlobal {
@@ -790,9 +810,10 @@ mod tests {
         );
         let layout = layout(&mir).expect("a list cell lays out");
         assert_eq!(layout.cells.len(), 1);
-        assert_eq!(layout.cells[0].width, CELL_STRIDE);
+        assert_eq!(layout.cells[0].width, LIST_CELL_BYTES);
         assert_eq!(layout.cells[0].offset, HEADER_BYTES);
-        assert!(layout.cells[0].carrier.is_some(), "the handle rides a word");
+        assert!(layout.cells[0].is_list, "the slot is a collections Cell");
+        assert!(layout.cells[0].carrier.is_none(), "no scalar carrier");
         assert!(!layout.cells[0].is_str);
     }
 
