@@ -448,7 +448,7 @@ PLAN-1144 冻结轮为 21），其余按行具名保留。
 | 13_errors / 14_generators | 19 | 20 | `mn.invoke`（错误展开，AV 运行时语义） |
 | 15_generics | 65 | 14 | closures List/Variant/backend.lowering |
 | 16_comptime | 5 | 6 | frontend（CTE 车道未接入，PLAN-1068） |
-| 17_async / 18_metadata | 5 | 36 | sched-lane（独立调度臂，PLAN-1068/后续） |
+| 17_async / 18_metadata | 5 | 38 | sched-lane（独立调度臂，PLAN-1068/后续） |
 | 19_ffi / 20_script | 1 | 57 | frontend（入口域，PLAN-1164） |
 | 21_composition / 23_stdlib | 1 | 10 | frontend/instruction/mn.invoke |
 
