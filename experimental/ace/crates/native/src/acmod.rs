@@ -20,7 +20,7 @@ use crate::emit;
 use crate::link_driver::{self, ObjectInput};
 use crate::symbols;
 use crate::MnError;
-use ace_av_core::mir::MirModule;
+use ace_av_core::mir::{MirInstr, MirModule};
 use ace_core::source::age_component::{
     compile_component_event_program_allow_stateless, compile_component_event_program_root,
 };
@@ -504,7 +504,11 @@ fn support_lib_plan(
             .cell_names
             .iter()
             .enumerate()
-            .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false));
+            .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false))
+        // PLAN-1097 T-03b: an inlined computed expression can build/return a
+        // list without any list state cell (016's `build_month_grid`), so the
+        // lowered instructions decide too.
+        || module_needs_collections(module);
     if needs_collections {
         let collections = support_libs.get(1).cloned().ok_or_else(|| {
             MnError::Infra(
@@ -1348,4 +1352,43 @@ fn receipt_json(input: &ReceiptInput) -> String {
     out.push_str("  ]\n");
     out.push_str("}\n");
     out
+}
+
+/// PLAN-1097 T-03b: does the lowered module reference the collections runtime
+/// surface (list/variant/place/dyn/object instructions)?
+fn module_needs_collections(module: &MirModule) -> bool {
+    module.funcs.iter().any(|function| {
+        function.blocks.iter().any(|block| {
+            block.instrs.iter().any(|instr| {
+                matches!(
+                    instr,
+                    MirInstr::ListNew { .. }
+                        | MirInstr::ListLen { .. }
+                        | MirInstr::ListCap { .. }
+                        | MirInstr::ListGet { .. }
+                        | MirInstr::ListPush { .. }
+                        | MirInstr::ListInsert { .. }
+                        | MirInstr::ListSet { .. }
+                        | MirInstr::ListRemove { .. }
+                        | MirInstr::ListFieldGet { .. }
+                        | MirInstr::ListFieldSet { .. }
+                        | MirInstr::ListFieldView { .. }
+                        | MirInstr::ListPlace { .. }
+                        | MirInstr::PlaceGet { .. }
+                        | MirInstr::PlaceSet { .. }
+                        | MirInstr::VariantPack { .. }
+                        | MirInstr::VariantDisc { .. }
+                        | MirInstr::VariantGuard { .. }
+                        | MirInstr::VariantProject { .. }
+                        | MirInstr::VariantSwitch { .. }
+                        | MirInstr::DynPack { .. }
+                        | MirInstr::DynIs { .. }
+                        | MirInstr::DynTake { .. }
+                        | MirInstr::ObjectNew { .. }
+                        | MirInstr::ObjectGet { .. }
+                        | MirInstr::ObjectSet { .. }
+                )
+            })
+        })
+    })
 }

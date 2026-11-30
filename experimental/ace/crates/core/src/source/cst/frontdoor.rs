@@ -1456,6 +1456,12 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 }
                 node.payload_records.extend(payload_records.iter().cloned());
                 crate::source::age_component::inline_package_handler_computed_members(&mut node)?;
+                // PLAN-1097 T-03b: the single-source path inlines computed
+                // members into text leaves and view items
+                // (`inline_computed_members`); the package path only did the
+                // handlers, so `text .month_label` kept a `self.month_label`
+                // read in the event lane (016).
+                crate::source::age_component::inline_computed_members(&mut node)?;
                 // PLAN-1153（026）：handler 里非待定面的 view-data 读解析到物化局部。
                 crate::source::age_component::rewrite_package_handler_view_data_reads(&mut node);
                 if !node.fields.iter().any(|field| field.name == "store") {
