@@ -1462,7 +1462,11 @@ fn gap_note(code: &str, head: &str, pending: Option<&'static str>) -> GapNote {
         "hir.unsupported" => "hir",
         code if code.starts_with("mir.") => "mir",
         code if code.starts_with("instance.") => "instances",
-        code if code.starts_with("source.") => "parse",
+        // The source-family codes name the stage they were raised at: the
+        // syntax family is the parse stage, the module/attribute/mismatch
+        // families are resolution verdicts (their stage rides the report).
+        "source.syntax" | "source.utf8" => "parse",
+        code if code.starts_with("source.") => "resolve",
         code if code.starts_with("bind.") => "resolve",
         code if code.starts_with("type.") => "typecheck",
         code if code.starts_with("resource.") => "resource",
@@ -1658,7 +1662,9 @@ mod tests {
         let run = judge_refusal_row("ERROR source.argument 0 1..5", &unmapped, None).unwrap();
         assert_eq!(run.verdict.status, Status::Error);
         assert_eq!(run.gap.as_ref().unwrap().code, "source.argument");
-        assert_eq!(run.phase.as_deref(), Some("parse"));
+        // The source family (except the syntax/utf8 pair) reports under the
+        // resolve stage family.
+        assert_eq!(run.phase.as_deref(), Some("resolve"));
         assert!(
             run.gap.as_ref().unwrap().detail.contains("source.argument"),
             "{:?}",

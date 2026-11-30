@@ -530,7 +530,7 @@ fn resolves_a_reexport_to_its_own_package_namespace() {
     let start = facade.find("answer").unwrap();
     assert_eq!(
         report,
-        format!("ERROR bind.private 1 {start}..{}\n", start + "answer".len())
+        format!("ERROR source.module-private 1 {start}..{} resolve the name is private to its module\n", start + "answer".len())
     );
 }
 
@@ -617,7 +617,7 @@ fn rejects_private_import_and_import_cycle_separately() {
     let start = root.find("hidden").unwrap();
     assert_eq!(
         project(&[("alpha", root), ("beta", private)]),
-        format!("ERROR bind.private 0 {start}..{}\n", start + 6)
+        format!("ERROR source.module-private 0 {start}..{} resolve the name is private to its module\n", start + 6)
     );
     assert!(project(&[("alpha", root), ("beta", public)]).starts_with("aac.binding-report/1\n"));
     let cycle = project(&[
@@ -630,7 +630,7 @@ fn rejects_private_import_and_import_cycle_separately() {
             "use alpha.there\npub fn back() int { return there() }",
         ),
     ]);
-    assert!(cycle.starts_with("ERROR bind.import-cycle "), "{cycle}");
+    assert!(cycle.starts_with("ERROR source.module-cycle 0 ") && cycle.contains(" resolve "), "{cycle}");
 }
 
 #[test]
@@ -654,7 +654,7 @@ fn orders_global_initializers_using_transitive_reads() {
     let circular = root.replace("Seed + 1", "Buffer + 1");
     let report = project(&[("root", &circular), ("base", base)]);
     assert!(
-        report.starts_with("ERROR bind.initializer-cycle 0 "),
+        report.starts_with("ERROR source.module-init-cycle 0 ") && report.contains(" resolve "),
         "{report}"
     );
 }
