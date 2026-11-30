@@ -621,6 +621,21 @@ fn render_expr(e: &RExpr) -> String {
             let d = &**data;
             let mut frees = String::new();
             for (name, call) in &d.frees {
+                // PLAN-1168 T-03: the propagating-exit cleanup must NOT run on
+                // the CAUGHT path for the caller's own bindings (`l<id>_name`)
+                // — the program continues and still reads them. Only the
+                // call's internal temporaries (`l<id>___agg_*`) are released.
+                let user_local = name
+                    .strip_prefix('l')
+                    .and_then(|rest| rest.split_once('_'))
+                    .is_some_and(|(digits, tail)| {
+                        !digits.is_empty()
+                            && digits.chars().all(|c| c.is_ascii_digit())
+                            && !tail.starts_with('_')
+                    });
+                if user_local {
+                    continue;
+                }
                 frees.push_str(&format!("            {call}(&mut {name});
 "));
             }
