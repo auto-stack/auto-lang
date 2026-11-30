@@ -7,12 +7,15 @@
 //! in-process and runs the checked Auto source through the shared
 //! admitted-foreign front door.
 
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
 
 use ace_av_core::abc::encode_abc;
 use ace_av_core::av::{execute_console_foreign, CancelFlag, ExecLimits, ExecTrace};
 use ace_av_core::contract::ExecOutcome;
-use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub, ForeignStubTable};
+#[cfg(windows)]
+use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub};
+use ace_av_core::foreign_exec::ForeignStubTable;
 use ace_av_core::mir_verify::MirVerifyError;
 use ace_av_core::verify_mir;
 use ace_core::source::adapter::compile_language_source_with_foreign;
@@ -86,6 +89,7 @@ fn diag(code: &str, message: impl Into<String>) -> Json {
     json!({"stage":"admit","code":code,"message":message.into()})
 }
 
+#[cfg(windows)]
 fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, String> {
     let wide: Vec<u16> = path
         .to_string_lossy()
@@ -100,6 +104,7 @@ fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, 
     Ok(library)
 }
 
+#[cfg(windows)]
 fn export_of(
     library: windows_sys::Win32::Foundation::HMODULE,
     name: &str,
@@ -109,17 +114,20 @@ fn export_of(
         .ok_or_else(|| format!("export `{name}` missing from the provider DLL"))
 }
 
+#[cfg(windows)]
 fn free_library(library: windows_sys::Win32::Foundation::HMODULE) {
     unsafe {
         windows_sys::Win32::Foundation::FreeLibrary(library as _);
     }
 }
 
+#[cfg(windows)]
 fn sha256_hex(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read artifact {}: {e}", path.display()))?;
     Ok(ace_core::runtime_contract::sha256_hex(&bytes))
 }
 
+#[cfg(windows)]
 fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
@@ -128,6 +136,7 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
 }
 
 /// Resolve the prepared closure for the declared provider.
+#[cfg(windows)]
 pub fn load_provider(
     spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
@@ -166,8 +175,20 @@ pub fn load_provider(
     }
 }
 
+/// Prepared providers currently use the Windows DLL loader.
+#[cfg(not(windows))]
+pub fn load_provider(
+    _spec: &ForeignSpec,
+) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
+    Err(diag(
+        "foreign.platform",
+        "prepared foreign providers require the Windows DLL loader",
+    ))
+}
+
 /// Derive the Rust provider manifest from the frozen source (pure) and
 /// load the PREPARED cdylib (stamp + sha verified; no compiler here).
+#[cfg(windows)]
 fn load_prepared_rust(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -267,6 +288,7 @@ fn load_prepared_rust(
     Ok((admitted, table))
 }
 
+#[cfg(windows)]
 #[derive(Debug)]
 struct PreparedRustLibrary(windows_sys::Win32::Foundation::HMODULE);
 
@@ -276,6 +298,7 @@ unsafe impl Send for PreparedRustLibrary {}
 #[cfg(windows)]
 unsafe impl Sync for PreparedRustLibrary {}
 
+#[cfg(windows)]
 impl Drop for PreparedRustLibrary {
     fn drop(&mut self) {
         free_library(self.0);
@@ -288,6 +311,7 @@ impl Drop for PreparedRustLibrary {
 /// `library` must be the pinned image built from the checked `manifest` and
 /// its generated C shim. The table must keep that image leased through the
 /// lifetime of every bound entry.
+#[cfg(windows)]
 pub unsafe fn bind_rust_exports(
     library: windows_sys::Win32::Foundation::HMODULE,
     manifest: &auto_bindgen::rust_import::RustProviderManifest,
@@ -473,6 +497,7 @@ pub unsafe fn bind_rust_exports(
 /// Load a prepared C provider closure (manifest JSON + DLL) and map its
 /// entries onto the AV stub table. The physical param shapes live in the
 /// resource signature; the frozen domain admits the ViewText scalar pair.
+#[cfg(windows)]
 fn load_prepared_c(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -615,11 +640,13 @@ fn load_prepared_c(
     Ok((admitted, table))
 }
 
+#[cfg(windows)]
 fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
     move |message| diag(code, message)
 }
 
 /// The F0 panic-flag export a generated Rust shim always provides.
+#[cfg(windows)]
 fn bind_rust_panic_flag(
     library: windows_sys::Win32::Foundation::HMODULE,
     table: &mut ForeignStubTable,
