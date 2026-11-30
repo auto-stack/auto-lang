@@ -79,11 +79,11 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
 | modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
-| scheduler（`17_async/*`） | 5 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
+| scheduler（`17_async/*`） | 5 | T-05：`unreplied`（AV 的调度死锁检测；A2R await 在无回复任务上挂起）、`named-variants`/`external-enum-msg`（变体消息载荷需 SchedValue 扩展）、cookbook `~uint` body（`~uint` 未来值的前端类型）、以及 `typed-handle-return` 撤下后的模型边界行 |
 | generator（`1089.*`） | 6 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：**两条均为 C provider 冻结域边界**——A2R FFI 域为 rust-only（`a2x.foreign-kind`）；`c-header-spelling-rejected` 的 `source.use-rs.provider` 诊断在 AV 侧由 prepared C closure 的 family 校验产生（AV 测试 `plan1125_c_header_spelling_reaches_the_source_rejection`），无 C closure 即无从产生 |
 | t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
-| t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
+| t03-residual | 1 | `legacy.14_borrow.017_str_slice_mixed`：AV `mir.mut-conflict`（视图被 move 失效）；A2R 规范「owned 文本读=拷贝」使该程序合法并真实运行（`value:first`）——按 A2R 契约**不适用**，SD-01 记录该语义差异 |
 
 计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
 Case（280 行）计入实跑绿。r16 修复合入后，原「未列 2 行」已实现并采纳：
