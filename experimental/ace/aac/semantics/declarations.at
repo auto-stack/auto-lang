@@ -1,8 +1,20 @@
+use app.paged.paged_new
 use app.paged.paged_push
 use app.paged.paged_get
 use app.paged.paged_len
 use app.binding.bind_budget
 use app.binding.take_step
+use app.binding.call_argument
+use app.binding.call_args
+use app.binding.call_parameter_slots
+use app.specs.annotation_word
+use app.specs.argument_type_row
+use app.specs.callee_name_of
+use app.specs.declaration_claims
+use app.specs.instances_bound
+use app.specs.spec_row_by_name
+use app.specs.type_name_table
+use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
@@ -97,6 +109,56 @@ fn annotation_allowed(name Str, owner_kind Str) bool {
     return true
 }
 
+// PLAN-1142 T-06: a with-clause names its type parameters; naming the same
+// one twice is the duplicate rejection (`#[with(T, T)]`). The names are the
+// entry's with-attribute-parameter children (the tail production wraps each
+// comma-separated follower).
+fn with_parameter_name(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    if (node < 0) { return -1 }
+    let node_kind = kind(pg, ast, node)
+    if (node_kind == "with-attribute-parameter") {
+        return child_with_role(pg, ast, links, node, "name")
+    }
+    if (node_kind == "with-attribute-tail") {
+        let inner = child_with_kind(pg, ast, links, node, "with-attribute-parameter")
+        if (inner < 0) { return -1 }
+        return child_with_role(pg, ast, links, inner, "name")
+    }
+    return -1
+}
+
+fn with_parameter_node(pg List<int>, ast List<List<int>>, links List<List<int>>, node int) int {
+    if (node < 0) { return -1 }
+    let node_kind = kind(pg, ast, node)
+    if (node_kind == "with-attribute-parameter") { return node }
+    if (node_kind == "with-attribute-tail") {
+        return child_with_kind(pg, ast, links, node, "with-attribute-parameter")
+    }
+    return -1
+}
+
+fn with_duplicate_parameter(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, args int, fuel List<int>, deadline i64) bool {
+    if (args < 0) { return false }
+    var names = paged_new()
+    var child = first_child(links, args)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return false }
+        let name = with_parameter_name(pg, ast, links, child)
+        if (name >= 0) {
+            let text = spelling(src, ast, name)
+            var prior = 0
+            for (prior < paged_len(names)) {
+                let seen = paged_get(names, prior)
+                if (spelling(src, ast, seen) == text) { return true }
+                prior = prior + 1
+            }
+            paged_push(names, name)
+        }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
 // Facts carry the actual target AST, attribute entry, and name row. Runtime
 // or compile-time consumers can address the argument children using the same
 // projection, including source IDs and the original byte spans.
@@ -135,6 +197,13 @@ pub fn collect_declaration_inputs(pg List<int>, ast List<List<int>>, links List<
                 errors.push(name)
                 return attribute_position()
             }
+            if (attribute_name.clone() == "with") {
+                let args = child_with_role(pg, ast, links, row, "args")
+                if (args >= 0 && with_duplicate_parameter(pg, ast, links, src, args, fuel, deadline)) {
+                    errors.push(name)
+                    return attribute_duplicate()
+                }
+            }
             // A repeated attribute on the same owner is the duplicate
             // rejection; the metadata table is short so the scan is cheap.
             var seen = 0
@@ -152,6 +221,131 @@ pub fn collect_declaration_inputs(pg List<int>, ast List<List<int>>, links List<
             paged_push(metadata, owner)
             paged_push(metadata, row)
             paged_push(metadata, name)
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// The witness an argument names for one with-constrained parameter, or -1
+// when the argument is not a declared nominal the checker can attribute.
+fn with_argument_witness(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, constrained List<List<int>>, word int, value int, fuel List<int>, deadline i64) int {
+    let word_text = spelling(src, ast, word)
+    var entry = 0
+    for (entry * 2 < paged_len(constrained)) {
+        let bound_name = paged_get(constrained, entry * 2)
+        if (spelling(src, ast, bound_name) == word_text) {
+            let spec_row = spec_row_by_name(pg, ast, links, src, paged_get(constrained, entry * 2 + 1), fuel, deadline)
+            let type_row = argument_type_row(pg, ast, links, src, names, value, fuel, deadline)
+            if (spec_row >= 0 && type_row >= 0) {
+                if (!declaration_claims(pg, ast, links, src, type_row, spec_row, fuel, deadline)) { return 1 }
+            }
+            return 0
+        }
+        entry = entry + 1
+    }
+    return 0
+}
+
+// The with-clause witness demand: `#[with(T as S)]` binds T to the spec S, so
+// a call that instantiates T with a declared type demands that type's own
+// `as S` claim. A plain `#[with(T)]` (no constraint) asks for nothing.
+fn check_with_calls(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, function int, fn_name int, constrained List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    let wanted = spelling(src, ast, fn_name)
+    let slots = call_parameter_slots(pg, ast, links, function)
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
+        if (kind(pg, ast, row) == "call") {
+            let callee = callee_name_of(pg, ast, links, row)
+            if (callee >= 0 && spelling(src, ast, callee) == wanted) {
+                let args = call_args(pg, ast, links, row)
+                if (args >= 0) {
+                    var child = first_child(links, args)
+                    var index = 0
+                    for (child >= 0) {
+                        if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
+                        let argument = call_argument(pg, ast, links, child)
+                        if (argument >= 0) {
+                            let value = first_child(links, argument)
+                            if (value >= 0 && index < paged_len(slots)) {
+                                let param = paged_get(slots, index)
+                                if (param >= 0) {
+                                    let word = annotation_word(pg, ast, links, child_with_role(pg, ast, links, param, "ty"))
+                                    if (word >= 0) {
+                                        let missing = with_argument_witness(pg, ast, links, src, names, constrained, word, value, fuel, deadline)
+                                        if (missing > 0) {
+                                            errors.push(row)
+                                            return instances_bound()
+                                        }
+                                    }
+                                }
+                            }
+                            index = index + 1
+                        }
+                        child = next_sibling(links, child)
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// Every `#[with(T as S)]` function is a template over T whose uses must name a
+// type that declares S. The check runs at resolve, before inference tries the
+// call, so an unwitnessed argument names its own verdict.
+pub fn verify_with_witnesses(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var names = paged_new()
+    let listed = type_name_table(pg, ast, links, names, fuel, deadline)
+    if (listed != 0) { return listed }
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
+        if (kind(pg, ast, row) == "attribute-entry") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0 && spelling(src, ast, name) == "with") {
+                let owner = attribute_owner(pg, ast, links, row)
+                if (owner >= 0 && kind(pg, ast, owner) == "fn-item") {
+                    let args = child_with_role(pg, ast, links, row, "args")
+                    if (args >= 0) {
+                        var constrained = paged_new()
+                        var child = first_child(links, args)
+                        for (child >= 0) {
+                            if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
+                            let pname = with_parameter_name(pg, ast, links, child)
+                            let pnode = with_parameter_node(pg, ast, links, child)
+                            if (pname >= 0 && pnode >= 0) {
+                                let constraint = child_with_role(pg, ast, links, pnode, "constraint")
+                                if (constraint >= 0) {
+                                    let bound = child_with_role(pg, ast, links, constraint, "bound")
+                                    if (bound >= 0) {
+                                        paged_push(constrained, pname)
+                                        paged_push(constrained, bound)
+                                    }
+                                }
+                            }
+                            child = next_sibling(links, child)
+                        }
+                        if (paged_len(constrained) > 0) {
+                            // The name and the parameter list both hang off the
+                            // fn-tail — the row the binder declares the
+                            // function on.
+                            var function = owner
+                            let tail = child_with_kind(pg, ast, links, owner, "fn-tail")
+                            if (tail >= 0) { function = tail }
+                            let fn_name = child_with_role(pg, ast, links, function, "name")
+                            if (fn_name >= 0) {
+                                let status = check_with_calls(pg, ast, links, src, names, function, fn_name, constrained, errors, fuel, deadline)
+                                if (status != 0) { return status }
+                            }
+                        }
+                    }
+                }
+            }
         }
         row = row + 1
     }

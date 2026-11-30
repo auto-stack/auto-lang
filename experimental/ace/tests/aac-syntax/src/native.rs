@@ -48,6 +48,10 @@ pub fn semantic_modules() -> Vec<(String, String)> {
             include_str!("../../../aac/semantics/declarations.at").into(),
         ),
         (
+            "specs.at".into(),
+            include_str!("../../../aac/semantics/specs.at").into(),
+        ),
+        (
             "foreign_contract.at".into(),
             include_str!("../../../aac/semantics/foreign_contract.at").into(),
         ),

@@ -58,6 +58,9 @@ use app.declarations.attribute_unknown
 use app.declarations.collect_declaration_inputs
 use app.declarations.deferred_stride
 use app.declarations.pending_foreign
+use app.declarations.verify_with_witnesses
+use app.specs.instances_bound
+use app.specs.spec_witness_missing
 use app.foreign_contract.admit_foreign_provider
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
@@ -181,6 +184,8 @@ fn diagnostic_stage(code int) Str {
     if (code == bind_import_cycle()) { return " resolve the module imports form a cycle" }
     if (code == source_unresolved()) { return " resolve the declaration has no definition" }
     if (code == nested_fn_capture()) { return " resolve a nested named function cannot capture an outer local" }
+    if (code == instances_bound()) { return " resolve the type argument does not declare the spec as a witness" }
+    if (code == spec_witness_missing()) { return " verify the argument type does not declare the spec" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
 }
@@ -251,6 +256,8 @@ fn diagnostic_name(code int) Str {
     if (code == attribute_unknown()) { return "source.attribute-unknown" }
     if (code == attribute_position()) { return "source.attribute-position" }
     if (code == attribute_duplicate()) { return "source.attribute-duplicate" }
+    if (code == instances_bound()) { return "source.instances-bound" }
+    if (code == spec_witness_missing()) { return "source.type-mismatch" }
     if (code == instance_unsupported()) { return "instance.unsupported" }
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }
@@ -386,6 +393,11 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     let cataloged = collect_declaration_inputs(pg, ast, links, src, metadata, pending, errors, fuel, deadline)
     if (cataloged != 0) {
         return "ERROR " + diagnostic_name(cataloged) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(cataloged) + "\n"
+    }
+    // PLAN-1142 T-06: a with-clause's spec demand is a resolve verdict.
+    let witnessed = verify_with_witnesses(pg, ast, links, src, errors, fuel, deadline)
+    if (witnessed != 0) {
+        return "ERROR " + diagnostic_name(witnessed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(witnessed) + "\n"
     }
     var foreign_names = paged_new()
     var foreign_signatures = paged_new()

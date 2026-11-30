@@ -59,6 +59,10 @@ use app.patterns.enum_payload_fields
 use app.patterns.match_source_patterns
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
+use app.specs.declaration_claims
+use app.specs.nominal_owner
+use app.specs.spec_owner
+use app.specs.spec_witness_missing
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
@@ -625,7 +629,44 @@ fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, dec
     return type_member()
 }
 
+// PLAN-1142 T-06: a member of a spec declaration. The spec's methods are not
+// declared rows (they carry no body to bind), so the callable lane is built
+// from the member's own annotation facts. A witness value only needs the
+// member to exist and type; its concrete target is a later dispatch concern.
+fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
+    let wanted = spelling(src, ast, token)
+    let end = end_of(ast, owner)
+    var row = owner + 1
+    for (row < row_count(ast) && start_of(ast, row) < end) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (kind(pg, ast, row) == "spec-member") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0 && spelling(src, ast, name) == wanted) {
+                let result = child_with_role(pg, ast, links, row, "ty")
+                if (result < 0 || paged_get(facts, result) == 0) { return 0 }
+                let params = call_parameter_slots(pg, ast, links, row)
+                var elements = paged_new()
+                var index = 0
+                for (index < paged_len(params)) {
+                    let lane = paged_get(facts, paged_get(params, index))
+                    if (lane == 0) { return 0 }
+                    paged_push(elements, lane)
+                    index = index + 1
+                }
+                let chain = intern_sequence(types, elements, fuel, deadline)
+                if (chain < 0) { return bind_budget() }
+                return intern_type(types, function_kind(), paged_get(facts, result), chain, fuel, deadline)
+            }
+        }
+        row = row + 1
+    }
+    return type_member()
+}
+
 fn member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, declarations List<List<int>>, uses List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, static_receiver bool, fuel List<int>, deadline i64) int {
+    if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "spec-item") {
+        return spec_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
+    }
     let member = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
     if (member < 0) { return member }
     paged_set(uses, token, member)
@@ -1756,9 +1797,22 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
         let actual = paged_get(facts, argument)
         if (actual == 0) { return failure(errors, argument, type_unknown()) }
         if (actual != expected) {
-            let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, argument)
-            let borrow = function >= 0 && actual == owned_text_type() && expected == text_view_type()
-            if (!promote && !borrow) { return failure(errors, argument, type_argument()) }
+            // PLAN-1142 T-06: a formal of spec type accepts only a nominal
+            // argument whose declaration claims that spec (`type X as S`).
+            var witnessed = false
+            if (function >= 0) {
+                let spec_row = spec_owner(pg, ast, types, expected)
+                if (spec_row >= 0) {
+                    let owner_row = nominal_owner(types, actual)
+                    if (owner_row >= 0 && declaration_claims(pg, ast, links, src, owner_row, spec_row, fuel, deadline)) { witnessed = true }
+                    if (!witnessed) { return failure(errors, argument, spec_witness_missing()) }
+                }
+            }
+            if (!witnessed) {
+                let promote = actual == text_view_type() && expected == owned_text_type() && is_text_literal(pg, ast, links, argument)
+                let borrow = function >= 0 && actual == owned_text_type() && expected == text_view_type()
+                if (!promote && !borrow) { return failure(errors, argument, type_argument()) }
+            }
         }
         row = row + call_mapping_stride()
     }

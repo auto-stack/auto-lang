@@ -1,0 +1,157 @@
+// PLAN-1142 T-06: nominal spec witnesses. A `type X as S { .. }` claim is
+// the only way a value of type X may stand in for a parameter of spec type S,
+// and a with-clause (`#[with(T as S)]`) demands the same claim from whatever
+// type instantiates T. The two rejections name the oracle's public codes:
+// resolve-stage source.instances-bound and verify-stage source.type-mismatch.
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_push
+use app.binding.bind_budget
+use app.binding.direct_callee
+use app.binding.take_step
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
+use app.semantic_tree.row_count
+use app.semantic_tree.spelling
+use app.types.nominal_kind
+use app.types.type_first
+use app.types.type_kind
+
+pub fn instances_bound() int { return -96 }
+pub fn spec_witness_missing() int { return -97 }
+
+// The spec declaration a lane names, or -1 when the lane is not a spec.
+pub fn spec_owner(pg List<int>, ast List<List<int>>, types List<List<int>>, lane int) int {
+    if (lane <= 0) { return -1 }
+    if (type_kind(types, lane) != nominal_kind()) { return -1 }
+    let owner = type_first(types, lane)
+    if (owner < 0 || owner >= row_count(ast)) { return -1 }
+    if (kind(pg, ast, owner) == "spec-item") { return owner }
+    return -1
+}
+
+// The declaration a nominal lane names (a type or enum item), else -1.
+pub fn nominal_owner(types List<List<int>>, lane int) int {
+    if (lane <= 0) { return -1 }
+    if (type_kind(types, lane) != nominal_kind()) { return -1 }
+    return type_first(types, lane)
+}
+
+pub fn spec_name_row(pg List<int>, ast List<List<int>>, links List<List<int>>, wanted_spec int) int {
+    if (wanted_spec < 0) { return -1 }
+    return child_with_role(pg, ast, links, wanted_spec, "name")
+}
+
+// `type X as S { .. }`: the tail's `specs` list names X's claims. The first
+// reference sits on the list itself, each follower under an `as-spec-tail`.
+pub fn declaration_claims(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, claimed_type int, wanted_spec int, fuel List<int>, deadline i64) bool {
+    let wanted = spec_name_row(pg, ast, links, wanted_spec)
+    if (wanted < 0) { return false }
+    let text = spelling(src, ast, wanted)
+    let tail = child_with_role(pg, ast, links, claimed_type, "tail")
+    if (tail < 0) { return false }
+    let specs = child_with_role(pg, ast, links, tail, "specs")
+    if (specs < 0) { return false }
+    var child = first_child(links, specs)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return false }
+        var reference = child
+        if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
+        if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
+            let claim = child_with_role(pg, ast, links, reference, "spec")
+            if (claim >= 0 && spelling(src, ast, claim) == text) { return true }
+        }
+        child = next_sibling(links, child)
+    }
+    return false
+}
+
+// The type word an annotation names (`T` in `x T`, `Op` in `op Op`).
+pub fn annotation_word(pg List<int>, ast List<List<int>>, links List<List<int>>, ann int) int {
+    var node = ann
+    var guard = 0
+    for (guard < 8) {
+        if (node < 0) { return -1 }
+        if (kind(pg, ast, node) == "ident") { return node }
+        let word = child_with_role(pg, ast, links, node, "word")
+        if (word >= 0) { return word }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return -1
+}
+
+// A name -> declaration table for the declared nominal types, stride 2.
+pub fn type_name_table(pg List<int>, ast List<List<int>>, links List<List<int>>, names List<List<int>>, fuel List<int>, deadline i64) int {
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let node_kind = kind(pg, ast, row)
+        if (node_kind == "type-item" || node_kind == "enum-item") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0) {
+                paged_push(names, name)
+                paged_push(names, row)
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// The spec declaration named by an ident row, else -1.
+pub fn spec_row_by_name(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name int, fuel List<int>, deadline i64) int {
+    if (name < 0) { return -1 }
+    let text = spelling(src, ast, name)
+    var row = 0
+    let count = row_count(ast)
+    for (row < count) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (kind(pg, ast, row) == "spec-item") {
+            let name_row = child_with_role(pg, ast, links, row, "name")
+            if (name_row >= 0 && spelling(src, ast, name_row) == text) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+// The callee ident of a plain call (the binder's own postfix/atom shape).
+pub fn callee_name_of(pg List<int>, ast List<List<int>>, links List<List<int>>, call int) int {
+    return direct_callee(pg, ast, links, call)
+}
+
+// The declared type a concrete argument expression names: a constructor call
+// (`X(..)`) or a brace constructor (`X { .. }`). -1 means "not a declared
+// nominal the checker can attribute", so the caller leaves the value alone.
+pub fn argument_type_row(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, value int, fuel List<int>, deadline i64) int {
+    var node = value
+    var guard = 0
+    for (guard < 40) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        let node_kind = kind(pg, ast, node)
+        var name = -1
+        if (node_kind == "call") { name = callee_name_of(pg, ast, links, node) }
+        if (node_kind == "ctor-expr") { name = child_with_role(pg, ast, links, node, "ty") }
+        if (node_kind == "typed-ctor-expr") { name = child_with_role(pg, ast, links, node, "ty") }
+        if (name >= 0) {
+            let text = spelling(src, ast, name)
+            var index = 0
+            for (index * 2 < paged_len(names)) {
+                if (spelling(src, ast, paged_get(names, index * 2)) == text) { return paged_get(names, index * 2 + 1) }
+                index = index + 1
+            }
+            return -1
+        }
+        if (node_kind == "ident") { return -1 }
+        let sub = first_child(links, node)
+        if (sub < 0) { return -1 }
+        node = sub
+        guard = guard + 1
+    }
+    return -1
+}

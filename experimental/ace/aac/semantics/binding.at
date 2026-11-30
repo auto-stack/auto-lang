@@ -91,6 +91,10 @@ fn category(node_kind Str) int {
     if (node_kind == "const-item" || node_kind == "age-let-item") { return constant_decl() }
     if (node_kind == "var-item" || node_kind == "auto-var-item") { return global_var_decl() }
     if (node_kind == "type-item" || node_kind == "enum-item") { return type_decl() }
+    // PLAN-1142 T-06: a spec is a declared nominal name too — `Op` in
+    // `fn invoke(op Op, ..)` binds to the spec-item and its lane is the
+    // nominal type the dispatch witness check reads.
+    if (node_kind == "spec-item") { return type_decl() }
     if (node_kind == "field-member") { return field_decl() }
     if (node_kind == "enum-arm") { return variant_decl() }
     if (node_kind == "arm-payload" || node_kind == "arm-binding-tail") { return pattern_binding_decl() }
