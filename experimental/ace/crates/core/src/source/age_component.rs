@@ -9621,6 +9621,17 @@ pub fn derive_component_event_items_for_package(
         true,
         emit_texts,
     )?;
+    let mut derived = derived;
+    // The component's synthesized record types (record-list element shapes such
+    // as `__age_p_hidden_record_App_0`) are declared in the same items the
+    // single-source front door extends; the package lane appends the derived
+    // cells/handlers to the bound program instead, so the declarations must
+    // travel with them or resolve reports `no record type named …`.
+    if !node.inferred_records.is_empty() {
+        derived
+            .items
+            .extend(node.inferred_records.iter().cloned().map(Item::Type));
+    }
     Ok(PackageEventDerivation {
         items: derived.items,
         fields: derived.fields,
