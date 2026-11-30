@@ -66,6 +66,33 @@ affects: [auto-a2r, auto-test-case, ace-migration]
 `value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
 诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
 
+### 适用性台账（T-01 复核，round 16：按 AV-only 429 Case 重冻）
+
+r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01/AC-04 记账错误。本轮按
+**AV-only Case** 重算（`plan-artifacts/plan-1168/dispositions.json`，脚本 `tools/dispositions.py`）：
+
+- 冻结：AV Case **625**（623 基线 + 本计划新增 2）、AV-only **429**；
+- A2R 视图：**476 行 / 472 Case** = 196 基线行 + 本计划 **280 行（276 Case）**；
+- 闭合：**429 = 276 已采纳 + 153 待办**（逐 Case 唯一归族，见下）。
+
+| 待办族 | Case 数 | 处置与依据 |
+|---|---|---|
+| python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
+| modules（`1085.*`、`11_modules`、`03_numbers` 全局） | 24 | T-04 包车道：多文件/包工程走 a2x-store 冷路径（`ProjectInputs` 单源限制，project-runtime §工程构建「具名边界」）；**单文件脚本全局子集是未闭合实现缺口**（CST 把顶层语句与项包进嵌套函数），不冒充规范边界 |
+| scheduler（`17_async/*`） | 27 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
+| generator（`1089.*`） | 9 | T-05：其中 6 条为规范已记的 **List 视图别名具名债**；`close-finally-once`（模块级 int 捕获）与 2 条邻例是未闭合实现缺口 |
+| ffi（`1093.*`） | 5 | T-05：rust provider 行已采纳；C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 是未补齐的前端诊断 |
+| t04-package（`1088/1091/1092/1095/1124` 模块组合） | 16 | T-04 包车道：跨模块模板/元数据/CT/组合 |
+| t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
+
+计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
+Case（280 行）计入实跑绿。r16 修复合入后，原「未列 2 行」已实现并采纳：
+`1090.denied-async-console`（控制台授权预检 → `verify/host.unauthorized`）与
+`1095.cte-and-ordinary-library`（非 place 列表操作数物化）——语料 476/476 PASS。
+新增 A2R 行以同一 Auto 源为准，A2R oracle 由 AV 行的独立预期按观察协议换算（int：
+`value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
+诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
+
 ### 具名边界与残余工作（T-01 复核，round 13）
 
 对 r12 余额 30 条按**现行规范**逐族复核（引用 1116 已审落主规范，不新造裁定）：
@@ -121,7 +148,7 @@ T-02 逐条关闭 D-1145-01/02/03。D-1145-04/05 是 AV 侧差异，保留 AV ow
 | Case ID | 负责 / 验收 | 真实入口与区别性断言 |
 |---|---|---|
 | V-01 | T-01/T-06 / AC-01/04 | 用现有 `auto-case lint/inventory` 加固定视图对账。试去掉任一必需 check、替换源/预期或将其标成 #ignore，收据对账应报缺失；恢复原合法输入后能接收。 |
-| V-02 | T-02 / AC-02 | 重放 `av.parity.1082.nested-index-place`（真运行 `value:42`，另核相邻索引原值和副作用次数）、`av.parity.1088.filter-order-calls`（保原独立调用顺序预期，近邻证明写穿可见）、`av.parity.1092.singleton-task-reuses-mailbox`（两次 ask 使用同一邮箱，核原独立预期并保单次 ask 近邻）。 |
+| V-02 | T-02 / AC-02 | 重放 `av.parity.1082.nested-index-place`（真运行 `value:28`，另核相邻索引原值和副作用次数）、`av.parity.1088.filter-order-calls`（保原独立调用顺序预期，近邻证明写穿可见）、`av.parity.1092.singleton-task-reuses-mailbox`（两次 ask 使用同一邮箱，核原独立预期并保单次 ask 近邻）。 |
 | V-03 | T-03 / AC-03 | 用现有语言 recipe 真跑有可区分输出的 console/文本、执行副作用和错误支路，并核合法近邻及具名负例的原始 stage/code/span；故意替换 A2R 产物或判定值能失败。 |
 | V-04 | T-04 / AC-03 | 在真实多模块 A2R 工程验跨模块调用、全局初始化和异常清理；改依赖模块再构建运行，观察结果变化；坏编辑具名失败并可从旧有效根恢复。记录实际包/SDK 入口和出错阶段。 |
 | V-05 | T-05 / AC-03 | 复用已交调度与 `use.rs` 入口，观察正常完成、取消或迟到、生成器关闭及适用的 Rust owner/代次；错误授权在真实 dispatch 前拒绝，正确近邻有独立输出并由原 provider 释放。 |
@@ -419,6 +446,34 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 15 | from: work | 
 - AC-01/AC-02/AC-03 置为完成；AC-04 收据已备待复审核；AC-05（独立复审）与 AC-06（合并归档）待办。
 - 证据锚：`target/test-groups/run-25n96ibz/results.json`、`parity-receipt.json`。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 16 | from: review | to: work | status: executing | outcome: needs_fix（已修复两处阻塞并重收据；T-04/T-05 仍开放） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `99e278107b`） | next: work（T-04 包车道 + T-05 生成器/FFI 缺口；再复审）
+
+- T-07 独立复审（revision-bound，reviewer 子代理）：**needs_fix**。认定交付真实可复现
+  （独立重跑 `cargo t case-a2r-language-parity` → PASS 475/520/956），但记账不成立：
+  1）两个适用行无处置（`1090.denied-async-console` 实际运行成功而规范要求 `host.unauthorized`；
+  `1095.cte-and-ordinary-library` lowering 失败）；2）收据计数错（av_cases 624→625、
+  added 279→281 实际 280 行/276 Case、preexisting 196→194、处置和 416≠429，缺 toolchain/平台/报告 sha）；
+  3）规范沉淀会与收据矛盾（ordinary-language 规范仍记 195 行/192 PASS、D-1145 未闭合条目）。
+  阻断 3 项、非阻断 10 项（V-02 `value:42` 应为 28、5 行缺 cte.scalar cap、stderr trim 未写入
+  观察协议、`exit non-zero` 死分支、`close-finally-once` 归错族、generator detail 截断掩盖真实错误、
+  rustfmt nits、SINGLETON_TASKS 未清理、module_path 回退、V-01 负控缺证据）。
+- 修复（本轮）：
+  - **控制台授权预检**（worker `emit`，language profile）：`eprint(` 缺 `console.stderr`、`print(`
+    缺 `console.stdout` → 结构化 `verify/host.unauthorized`（与 AV 同义务）；语料行按 AV caps
+    原样带入 console 能力（含 cte.scalar），修正 1 条基线行 caps；
+  - **非 place 列表操作数**：`xs.filter(p)[0]` 等经 owned 临时物化后索引（写穿仍拒绝）；
+  - 两个适用行实现并采纳：`1090.denied-async-console`、`1095.cte-and-ordinary-library`；
+  - 语料重建：剥离并按白名单重生成 280 行（保留 196 基线行），**476/476 PASS**；
+  - 收据重算：`parity-receipt.json`（625/429/476 = 196+280 行、276 已采纳 Case + 153 待办族，
+    toolchain `1fb10dcd…`、平台、run sha `b724c51b…`、工具 sha），处置脚本 `tools/dispositions.py`；
+  - V-01 负控：改 oracle → FAIL exit 1；`#ignore` → SKIP 不计 PASS；删检查 → 检查总数 25→24；
+  - 受治理组重跑：`prepared/81417f371952b6ba` + `cargo t case-a2r-language-parity` →
+    **PASS**，476 PASS / 520 SKIP / 956 NOT_RUN，exit 0，wall 67.9s。
+- 仍开放（阻断完成）：T-04 包车道（modules 24 + t04-package 16）、T-05 生成器（9：6 具名债 + 3 缺口）
+  与 FFI（5：2 规范边界 + 3 缺口，含 `c-header-spelling-rejected` 诊断）、T-03 残余 5、python 67（他车道）。
+  AC-04/05/06 保持未完成。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-r16-d/report.json`、`target/test-groups/run-r614b2ry/results.json`、
+  `parity-receipt.json`、`dispositions.json`、`scratch/v01*-out/`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
