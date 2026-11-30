@@ -120,6 +120,10 @@
   exe 车道）。因此控制台桥对 012 无效并已回退；012 的缺口是 **AC-HOST 进程内 widget-host 服务**
   （storage/router/file），需在 Design 63 的宿主接缝上设计后再实施。拒绝面现在点名符号，
   `auto.widget.*` 具名为 AC-HOST 边界。
+- **AC-HOST 存储实测（2026-11-30，未落地）**：`storage.set` 被适配层拒（生成文本引用 `unit` 类型与
+  `eval` 语句，AGE 包面未绑定 Unit）；`storage.get` lowering 与链接可行（仅 kernel32 导入），但运行期
+  返回 `ERR_SHIM=-6`——模块内存储服务的分配器/状态初始化纪律不成立。结论：AC-HOST 存储是独立设计
+  切片（Unit 适配 + 运行时初始化 + 宿主存储语义），不宜以机会性桥接并入 1167 的列表工作。
 - **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
   + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
   的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，

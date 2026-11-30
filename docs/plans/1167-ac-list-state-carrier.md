@@ -148,6 +148,12 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       组件面没有 console print（那是 exe 车道），因此"控制台 host-call 桥"对 012 无效——该尝试
       已回退（未入库），只保留上述具名诊断。012 进入 WAVE2 依赖 **AC-HOST**：在进程内为模块提供
       widget-host 服务（storage/router/file）的宿主桥，属 Design 63/AC-HOST 的设计决定项。
+- [ ] T-03 AC-HOST 存储桥（尝试未入库，实测结论）：①`storage.set` 在适配层即被拒——
+      生成的 Atom 文本引用 `unit` 类型（`bind.dangling-type-ref: unit`）与 `eval` 语句，AGE 包面
+      未绑定 Unit 结果；②`storage.get` 的 lowering 可达链接（模块只导入 kernel32），但运行期返回
+      text runtime `ERR_SHIM=-6`：模块内存储服务的分配器/状态初始化路径不成立（collections 运行时的
+      分配器安装纪律需在该调用形状上先建立）。⇒ AC-HOST 存储需要独立设计切片（含 Unit 适配、
+      运行时初始化纪律、宿主侧存储语义），不以机会性桥接落地。WIP 已回退，只保留 `81dfa21e9` 诊断。
 - [ ] T-03（续：写回释放/回滚恰一次）与上列首错：AC-HOST 服务桥（012）、Dyn 列表/槽位（013/014）、
       list-place 链（024）。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
