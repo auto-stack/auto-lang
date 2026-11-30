@@ -114,30 +114,21 @@ Case（280 行）计入实跑绿。r16 修复合入后，原「未列 2 行」�
 具名边界或具名债（随 1116 规范与 owner 跟踪，不充 PASS）；FFI 5 行由 T-05 接线后补跑；
 T-03 残余 5 行按上表逐条定位。
 
-### T-04 工程入口调研（round 17，结论：需接包编译面）
+### T-04 包车道（round 18：单文件标量全局已通，多文件待续）
 
-单文件 `run-language` 前门（`compile_language_source_prepared`）不承载模块全局/包：
-`var left int = right + 2` 被 CST 投影为脚本语句并把 `fn main` 收进
-`__nested_main_main`，即使携带 `ac.source.modules.packages/v1` 仍报
-`source.undefined` + `source.nested-fn-no-capture`。AV 车道的模块行走的是**包编译面**：
-`experimental/ace/crates/source-query/src/modules/packages.rs`
-（`parse_package_source` → `bind_packages` → `compile_bound_packages[_aggregates]` /
-`compile_package_product_auto[_prepared]`，输入 `PackageModuleInput`、产物 `PackageProduct`），
-且 `use.rs/use.c` 前门、重导出、模块初始化顺序都在该面内。
-
-T-04 的最小实现路径（下轮开工）：
-1. worker 增 `run-language-package`：按 Case 的 `files`（entry + fixture/import 模块）构
-   `PackageModuleInput`，走 `compile_package_product_auto_prepared` 前的 **HIR** 装配
-   （需要 bound `Program` + `resolve_with(Auto)`/`typecheck_with` 的受检 HIR，而非 AV 的
-   Atom 产物），把结果交给现有 a2x-rust 语言降落；
-2. 语言通道编译身份/诊断沿用 `PackageDiagnostic` 定位（stage/code 已是现行词汇）；
-3. 先覆盖单文件脚本全局（8 条标量/非标量 `1085.*` + `1122.legacy-global`），再扩到
-   `use` fixture 与跨模块模板（`1088/1091/1092/1095/1124` 16 条）；
-4. 非标量全局（list/variant/closure/object/string）依规范「标量域」仍为具名边界，
-   标量全局必须实跑。
-
-该调研同时解释 `1093.c-header-spelling-rejected` 的 `source.use-rs.provider` 缺失——
-该诊断属包面 `use.rs/use.c` 前门，单源前门不产生。
+- **已实现**：worker 的 `run-language` 增 `package` 请求键——以 `PackageModuleInput` 走包面
+  `compile_package_product_auto`（普通 Auto resolver + 语言 HIR），把绑定器全局图钉成
+  `ModuleGlobalsPlan`（init_order / init_fns / 全局事实）后交同一 `SemanticView`；
+  A2R 语料行在其 caps 含 `ac.source.modules.packages/v1` 且为单文件时自动走该门。
+- 实跑绿（3 行）：`1085.forward-initializer`（前向初始化序，`value:42`）、
+  `1085.initializer-cycle`（`source.module-init-cycle` 诊断）、`1085.competing-entries`
+  （入口冲突诊断）。语料 A2R 476→**479**。
+- **标量域边界**（规范 §模块/全局「标量域」）：非标量全局在 lowering 处具名拒并保持不采纳——
+  `Str`/`list`/`variant`/`closure`/`object` 全局 5 行 + 记录全局 `module.global.take` 2 行
+  （`owned-global-move`/`reassign-moved-global` 的 `Packet` 值）。
+- **仍开放（phase 2）**：多文件/`use` fixture 行（`1085.*` 12 条 + `1122.legacy-global`）与
+  `t04-package` 16 条——需把多文件输入构造成包图并在多模块 bundle 上取受检 HIR
+  （`SemanticView` 现要求单模块；`single_module`），即 1116 工程入口的多模块视图/模块内联。
 ### 逐 Case 对账与闭合
 
 T-01 用现行 suite inventory 与 1096/M2 公共义务重冻。台账每行记录 AV Case/check 和义务、原始源码与项目闭包 digest、A2R check/目标动作、适用平台和旧条件、独立预期、实际运行状态、证据或责任方。新增或移动 Case 须能追溯原义务。对有多个 check 的 Case 按义务对账，避免一个标量通过替代同 Case 的诊断、效果或资源义务。
@@ -514,6 +505,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 17 | from: work | 
 - 本轮无新语料行；冻结视图保持 **476/476 PASS**（受治理组 `run-r614b2ry`）。
 - 证据锚：本次 worker 探针（`scratch/modprobe/`，packages cap 下仍失败）、§5 调研小节、
   `docs/specs/auto-a2r/project-runtime-and-distribution.md` §工程构建「具名边界」。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 18 | from: work | to: work | status: executing | outcome: pass（T-04 单文件标量全局 + 包车道落地） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `26587993c9`） | next: work（多文件/use fixture 的模块内联或工程入口；再复审）
+
+- T-04 phase 1 落地：
+  - worker `run-language` 增 `package` 键：`PackageModuleInput` → 包面
+    `compile_package_product_auto`（Auto resolver + 语言 HIR）→ 绑定器全局图钉
+    `ModuleGlobalsPlan`（init_order/init_fns/facts）→ 同一 `SemanticView` → 既有 Rust 降落；
+  - A2R adapter：caps 含 `ac.source.modules.packages/v1` 且单文件时自动置 `package: "app"`；
+  - 首批 3 行绿：`1085.forward-initializer`（前向初始化，value:42）、
+    `1085.initializer-cycle`（module-init-cycle 诊断）、`1085.competing-entries`（入口冲突诊断）。
+- 语料 A2R 476→**479**，本地全量 **479/479 PASS（exit 0）**；非标量全局 7 行按规范
+  「标量域」具名拒（Str/list/variant/closure/object/记录 take），列为边界不采纳。
+- 待办：多文件/`use` fixture（`1085.*` 12 + `1122.legacy-global`）与 `t04-package` 16 需多模块
+  视图/模块内联；T-05 生成器 9、FFI 2、调度 26；T-03 残余 5；AC-04/05/06。
+- 证据锚：`scratch/run-r18-a/report.json`（候选 10 行→3 绿）、`run-r18-b/report.json`（479 行全绿）。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
