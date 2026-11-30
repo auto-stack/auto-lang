@@ -3767,6 +3767,8 @@ fn compile_component_scenario_full(
             || vd_collections
             || handler_collections
             || outbound::has_navigation(node)
+            || outbound::has_messages(node)
+            || outbound::has_focus(node)
         {
             SourceProfile::Collections
         } else {
@@ -8821,37 +8823,7 @@ fn derive_event_items(
     emit_texts: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
-    // PLAN-1097 T-03b（019/023 真语料）：the state-root/loadable-module lanes
-    // carry a navigation request as a per-dispatch queue. Give the node a
-    // hidden `List<str>` cell so the host can read the requests back; the
-    // event functions commit it with the rest of the model fields.
-    if (root_record_fields() || allow_stateless) && outbound::has_navigation(node) {
-        let span = node.span;
-        node.fields.push(ComponentField {
-            name: outbound::NAVIGATION_FIELD.to_string(),
-            ty: "List".to_string(),
-            ty_span: span,
-            collection_type: Some(TypeAnn {
-                kind: TypeRef::Generic {
-                    name: Ident {
-                        name: "List".to_string(),
-                        span,
-                    },
-                    args: vec![TypeAnn {
-                        kind: TypeRef::Builtin(TypeWord::StrOwned),
-                        span,
-                    }],
-                },
-                span,
-            }),
-            init: Expr {
-                kind: ExprKind::ArrayLit(Vec::new()),
-                span,
-            },
-            mutable: true,
-            span,
-        });
-    }
+    let queue_lanes = root_record_fields() || allow_stateless;
     // PLAN-1165 B-4: the declared record names the root lane admits as
     // model fields (empty outside that lane). The package lane passes the
     // names across its units; `base_items` carries the single-source ones.
@@ -9134,6 +9106,52 @@ fn derive_event_items(
         .collect();
     if !math_used.is_empty() {
         out_items.extend(age_math_graft_items(&math_used)?);
+    }
+    // PLAN-1097 T-03b（019/023 导航、028 组件回调）：the state-root/
+    // loadable-module lanes carry host-effect requests as per-dispatch
+    // queues. Give the node a hidden `List<str>` cell per requested queue so
+    // the host can read the requests back; the event functions commit it
+    // with the rest of the model fields. Appended **after** the handler
+    // set is final (view lambdas become hidden handlers above, and 028's
+    // outbound messages all live in lambda bodies).
+    if queue_lanes {
+        let span = node.span;
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound::has_navigation(node) {
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        if outbound::has_messages(node) {
+            queues.push(outbound::FIELD);
+        }
+        if outbound::has_focus(node) {
+            queues.push(outbound::FOCUS_FIELD);
+        }
+        for queue in queues {
+            node.fields.push(ComponentField {
+                name: queue.to_string(),
+                ty: "List".to_string(),
+                ty_span: span,
+                collection_type: Some(TypeAnn {
+                    kind: TypeRef::Generic {
+                        name: Ident {
+                            name: "List".to_string(),
+                            span,
+                        },
+                        args: vec![TypeAnn {
+                            kind: TypeRef::Builtin(TypeWord::StrOwned),
+                            span,
+                        }],
+                    },
+                    span,
+                }),
+                init: Expr {
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                    span,
+                },
+                mutable: true,
+                span,
+            });
+        }
     }
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
@@ -9495,12 +9513,26 @@ fn derive_event_items(
         // 业务语句：与场景重放/检查函数共用同一条脱糖（无第二求值器）。
         // PLAN-1097 T-03b：navigation requests queue per dispatch; the
         // hidden model cell is committed with the rest of the fields.
-        let nav_requests = outbound::has_navigation(node);
+        let nav_requests = queue_lanes && outbound::has_navigation(node);
+        let outbound_requests = queue_lanes && outbound::has_messages(node);
+        let focus_requests = queue_lanes && outbound::has_focus(node);
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound_requests {
+            queues.push(outbound::FIELD);
+        }
+        if focus_requests {
+            queues.push(outbound::FOCUS_FIELD);
+        }
         if nav_requests {
-            stmts.push(outbound::empty_queue(outbound::NAVIGATION_FIELD, h.span));
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        for queue in &queues {
+            stmts.push(outbound::empty_queue(queue, h.span));
         }
         let mut hook_locals = HandlerLocals::default();
         hook_locals.allow_navigation = nav_requests;
+        hook_locals.allow_outbound = outbound_requests;
+        hook_locals.allow_focus = focus_requests;
         hook_handler_lower(
             FieldBinding::Local(0),
             hi,
@@ -9510,20 +9542,20 @@ fn derive_event_items(
             &mut stmts,
             &mut hook_locals,
         )?;
-        if nav_requests {
+        for queue in &queues {
             // Copy the per-dispatch queue into the hidden model local; the
-            // commit loop below writes it to the navigation cell.
+            // commit loop below writes it to the queue cell.
             stmts.push(Stmt::Assign {
                 target: crate::source::ast::AssignTarget {
                     base: Ident {
-                        name: event_field_local(outbound::NAVIGATION_FIELD),
+                        name: event_field_local(queue),
                         span: h.span,
                     },
                     path: Vec::new(),
                 },
                 value: Expr {
                     kind: ExprKind::Var(Ident {
-                        name: outbound::NAVIGATION_FIELD.to_string(),
+                        name: queue.to_string(),
                         span: h.span,
                     }),
                     span: h.span,

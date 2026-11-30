@@ -10278,7 +10278,27 @@ impl<'a, 's> FnResolver<'a, 's> {
             };
             rargs.push(self.expr_iterative(x));
         }
-        let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        let mut vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        // PLAN-1097 T-03b（028 真语料）：`storage.set(key, nr[i])` passes an
+        // erased member of an untyped list. The AV face hands the runtime
+        // value to the host; here a declared-text parameter materializes a
+        // `Dyn` argument as owned text through the checked DynTake crossing.
+        if super::widget_host_ops::lookup_callee(&dotted, &vts).is_none() {
+            if let Some(shape) = super::widget_host_ops::WIDGET_HOST_OPS
+                .iter()
+                .find(|op| op.callee == dotted && op.params.len() == rargs.len())
+            {
+                for (arg, want) in rargs.iter_mut().zip(shape.params) {
+                    if arg.vt == VT::Dyn && want.is_text() {
+                        *arg = Self::coerce_dynamic(std::mem::replace(
+                            arg,
+                            instances::pending_expression(e.span),
+                        ), VT::StrOwned);
+                    }
+                }
+                vts = rargs.iter().map(|r| r.vt).collect();
+            }
+        }
         match super::widget_host_ops::lookup_callee(&dotted, &vts) {
             Some(op) => {
                 self.used_intrinsics.insert(op.symbol);
@@ -24605,7 +24625,26 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
         }
-        let Some((method, params, _result)) = builtin_method(recv.vt, &name.name) else {
+        // PLAN-1097 T-03b（028 真语料）：a member of an untyped-list row
+        // (`scored[best].title`) is an erased value; the AV face dispatches
+        // on the runtime value. A text method on it materializes the receiver
+        // as owned text through the checked DynTake crossing (a non-text
+        // value traps by name at run time).
+        let (recv, table) = match builtin_method(recv.vt, &name.name) {
+            Some(table) => (recv, Some(table)),
+            None
+                if self.coll.age_package
+                    && recv.vt == VT::Dyn
+                    && to_word.is_none()
+                    && builtin_method(VT::StrOwned, &name.name).is_some() =>
+            {
+                let recv = Self::coerce_dynamic(recv, VT::StrOwned);
+                let table = builtin_method(recv.vt, &name.name);
+                (recv, table)
+            }
+            None => (recv, None),
+        };
+        let Some((method, params, _result)) = table else {
             self.bind_err(
                 "source.undefined",
                 format!(

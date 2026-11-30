@@ -90,13 +90,18 @@ impl Rooted {
         let dir =
             std::env::temp_dir().join(format!("acmod-package-lane-{}-{stem}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let mut libs = vec![std::path::PathBuf::from(runtime())];
+        if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+            // A list-cell module links the in-process collections runtime.
+            libs.push(std::path::PathBuf::from(collections));
+        }
         let product = acmod::build_root_package(
             &units(entry_source),
             "app::app",
             LegacyWidgetAlias::Accept,
             &caps(),
             &dir,
-            &[std::path::PathBuf::from(runtime())],
+            &libs,
         )
         .map_err(|e| e.to_string())?;
         let receipt = acmod_load::parse_receipt(&product.receipt_json)
@@ -126,9 +131,14 @@ impl Rooted {
     }
 
     fn read_name(&self, root: &mut Vec<u64>) -> Vec<u8> {
+        self.read_cell(0, root)
+    }
+
+    /// One state cell's text, by receipt order.
+    fn read_cell(&self, index: usize, root: &mut Vec<u64>) -> Vec<u8> {
         let module = self.module.as_ref().expect("module");
         let s = module
-            .symbol(&self.receipt.cell_symbols[0])
+            .symbol(&self.receipt.cell_symbols[index])
             .expect("field entry");
         let mut buf = vec![0u8; 64];
         let mut status: i32 = 0;
@@ -301,4 +311,80 @@ fn a_package_record_list_keeps_its_element_identity() {
     let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
     acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// PLAN-1097 T-03b（028 真语料）: the root/event lane merges two `on Msg`
+/// blocks into one handler, and the second block's outbound message is only
+/// visible AFTER that merge. The two hidden per-dispatch queues must be
+/// appended once the handler set is final, or the send is refused for want
+/// of a queue (`handler-outbound`) / the handler reads a cell that does not
+/// exist.
+const EVENT_QUEUE_ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Fired(str), Set }
+    model {
+        var name str = "seed"
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = label() }
+        .Set -> {
+            .Fired(.name)
+            ui.focus("name-input")
+        }
+    }
+}
+"#;
+
+#[test]
+fn an_event_lane_carries_outbound_and_focus_requests_from_merged_handlers() {
+    let rooted = Rooted::build(EVENT_QUEUE_ENTRY, "event-queues").unwrap_or_else(|e| panic!("{e}"));
+    let receipt = &rooted.product.receipt_json;
+    assert!(
+        receipt.contains("__age_p_hidden_outbound"),
+        "the outbound queue is a model cell: {}{}",
+        &receipt[receipt.find("\"cells\"").unwrap_or(0)..],
+        rooted.product.entries.iter().map(|e| format!("{}:{}", e.kind.as_str(), e.msg.as_deref().unwrap_or(""))).collect::<Vec<_>>().join(",")
+    );
+    assert!(
+        receipt.contains("__age_p_hidden_focus"),
+        "the focus queue is a model cell"
+    );
+    // Both blocks run from ONE merged handler.
+    let set_handlers = rooted
+        .product
+        .entries
+        .iter()
+        .filter(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .count();
+    assert_eq!(set_handlers, 1);
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // The merged handler commits its queues with the rest of the fields.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(1, &mut root), b"Auto");
+    assert_eq!(rooted.release(&mut root), 0);
 }

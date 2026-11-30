@@ -8688,7 +8688,17 @@ fn lower_function_with_emission(
                             lower.out.types.get(lower.slot_ty_all(v) as usize),
                             Some(MirType::StrView)
                         );
-                    if view_into_owned_str {
+                    // PLAN-1097 T-03b（028/031 真语料）：a whole-local read of
+                    // owned text is a VALUE copy (`let label = if c { "x" }
+                    // else { group }` keeps `group` readable below). Only a
+                    // named local's slot copies — temps and explicit `.move`
+                    // keep the transfer.
+                    let text_local_copy = lower.owned
+                        && slot_ty == Some(MirType::Str)
+                        && lower.slot_of_local.iter().any(|&s| s == v);
+                    if text_local_copy {
+                        lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                    } else if view_into_owned_str {
                         lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
                     } else if is_closure {
                         lower.emit(MirInstr::Move { dst, src: v }, sp)?;
@@ -8786,7 +8796,13 @@ fn lower_function_with_emission(
                                         ace_av_core::ownership::type_is_owned_type_of(lower.out, t)
                                     })
                                     .unwrap_or(false);
-                                if view_into_owned_str {
+                                // PLAN-1097 T-03b: the same owned-text value copy
+                                // as the binding arm above (`s = t` keeps `t`).
+                                let text_local_copy = slot_ty == Some(MirType::Str)
+                                    && lower.slot_of_local.iter().any(|&s| s == v);
+                                if text_local_copy {
+                                    lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                                } else if view_into_owned_str {
                                     lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
                                 } else if is_owned {
                                     lower.emit(MirInstr::Move { dst, src: v }, sp)?;
