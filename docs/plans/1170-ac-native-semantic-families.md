@@ -1,10 +1,10 @@
 ---
 plan_id: PLAN-1170
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: execution_done          # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-native-semantic-families
 author: [Codex]
 created_at: 2026-11-30
-updated_at: 2026-11-30
+updated_at: 2026-12-01
 
 # /auto-plan:review 结束时填写：
 supersedes_spec_components: [docs/specs/auto-ac/language-native-lane.md]
@@ -12,7 +12,7 @@ new_spec_components: [docs/specs/auto-ac/native-scheduler-and-unwind.md]
 touched_goals: [GOAL-002, GOAL-016]
 
 affects: [auto-ac, ace-migration, auto-test-case]
-current_step: 3
+current_step: 6
 total_steps: 8
 ---
 
@@ -142,13 +142,13 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
 - [x] T-01 冻结 A 类分母与决策（work）。逐行分类 102 行；出调度臂/错误展开/float 打印/
   function-kind/D-1163-02 的决策记录；必要时立 Design 65。AC-01、V-01。
 - [x] T-02 调度臂接线（work）。语言模块 → 调度单元 → 真实 PE；`17_async` 族转 PASS。AC-02、V-02。
-- [ ] T-03 错误展开（work）。按 T-01 决策实现 Invoke/Raise 的加法方案；`13_errors`/
+- [x] T-03 错误展开（work）。按 T-01 决策实现 Invoke/Raise 的加法方案；`13_errors`/
   `14_generators` 族验收。AC-02、V-03。
 - [x] T-04 闭包+容器（work）。closures 单元携带 List/Variant；`07_collections`/`15_generics`
   族验收；1163 的 closure 行零回退。AC-03、V-04。
-- [ ] T-05 剩余指令与边界（work）。FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/
+- [x] T-05 剩余指令与边界（work）。FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/
   verify；float 打印与 function-kind 裁定落地；`D-1163-02` 裁定。AC-03、V-05。
-- [ ] T-06 汇总并复验（work）。冻结逐行结果与族表，跑 V-06，准备规范增量。AC-01～03。
+- [x] T-06 汇总并复验（work）。冻结逐行结果与族表，跑 V-06，准备规范增量。AC-01～03。
 - [ ] T-07 独立复审（review）。AC-04。
 - [ ] T-08 合入并交（merge）。AC-05。
 
@@ -175,6 +175,37 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   **基线红核实**：`sched_m2_1067`（基面 28 中 20 红，`mn_pio_state_address`）与 `closures_typed_tier` 3 条
   （缺 `ACE_COLLECTIONS_RUNTIME_LIB`）在未改动基面同红（临时专树复跑后已清理），非本计划引入。
   T-03（错误展开 lowering）实施中；T-05 收尾、T-06 冻结门、T-07、T-08 未开始。
+
+- 2026-12-01，T-03/T-05/T-06（`stage: work | plan_revision: 1 | outcome: pass | next: review/T-07`）。
+  代码提交 `9dd1254b35`（其后仅文档提交）。**T-03 错误展开**：`Invoke`/`Raise`/`LangFail` 降为失败值 + 显式分支
+  （每线程错误记录、失败在调用点离帧、每个 Return 复查、未捕获经包装层打印 `MN-LANG-ERROR` 并 exit 70、
+  handler 下越界按 AV 文案成为语言错误），通用/collections/closures/调度四条语言路由；worker+父侧把语言错误
+  传输报告为 `run/lang.error`。**T-05 收尾**：`D-1163-02` 五行裁定为原生表示缺陷（记档，仍 OPEN，owner 为
+  生成器/变体状态表示）。**T-06**：直接 AC 视图 **337 RUN / 286 SKIP**（本计划翻转 73 行：调度 21、闭包容器/
+  方法单元/文本/字段/float 28、错误展开 24），其余保留行的 `skip-reason` 刷新为当前实测码。
+  **V-06 冻结门（专树，机器空闲时单实例；冻结代码 `9dd1254b35`）**：
+
+  | 组 | 结果 | 墙钟 |
+  |---|---|---|
+  | `case-ac-language-parity` | **PASS**：337 PASS / 447 SKIP / 884 NOT_RUN（target=ac） | 71 s |
+  | `case-ac-native` / `case-ac-mn` / `case-ac-cte` / `auto-test-case` | PASS | 18 / 6 / 7 / 5 s |
+  | `ace-lowering` / `ace-av` | PASS | 5 / 114 s |
+  | `case-av-language-parity` | 620 PASS + 3 红（`legacy.cookbook.asynchronous.002_timeout` FAIL、`py.slicing.1127.numpy-torch`、`py.float-args.1129.torch-lr-computed` ERROR）——与 PLAN-1163 记录的基面红同集，AV 零回归 | 208 s |
+  | `ace-source` | 1198/1200，2 红 = packages 既有红（与 1163 同） | 35 s |
+  | `ace-native` | 377/400，23 红 = 22 条 `sched_*` + `console_out_native_1041::out01…import_closure` | 108 s |
+
+  准备：`python scripts/fixed-tests.py <10 组> --prepare-only` 13 m 27 s（冷）+ 53 s（父侧修正后增量）；资源等待
+  约 2 min（另一会话 PLAN-1097 在跑 `cargo t ace-native`，等其结束才启动）。**基线红核实**（临时基面专树
+  `1791e9abf8` 复跑后已清理）：`sched_m2_1067` 基面 28 中 20 红（`mn_pio_state_address`）；
+  `out01…import_closure` 基面同行同消息红（`GetEnvironmentVariableA` 被 PE 导入审计拒绝）——均非本计划引入。
+  **本计划新增用例（13 条，debug，均含准备/清理）**：`closures_t04_1170`（3 条：1.38 / 1.65 / 1.77 s）、
+  `plan1170_t05_text`（4 条：0.32 / 0.52 / 1.11 / 1.48 s）、`lang_error_t03_1170`（6 条：0.50–1.09 s）。
+  **逐行探针**（595 条单文件 `.at` 行，真实 worker，6 并行）：70 s，单例最长 4.06 s。探针口径修正：
+  auto-script 语法行不在本车道（曾误翻 5 行，门首跑暴露后恢复）。**门首跑红**：父侧未读语言配方的
+  `ok.diagnostic`（8 条 `lang.error` 行被当成功运行）——已修；重跑全绿。
+  **已知限制**（记入规范 §3）：恢复路径未设包装层开关；`task` 体内 try/catch 在调度路由为具名拒绝；
+  通用车道 `Invoke` 下 `ListGet`/`ListPlace`/`ForeignCall`/`HttpCall`/`SchedAwait` 为具名拒绝。
+  T-07 独立复审、T-08 合入未开始。
 
 ## 10. 待澄清事项
 
