@@ -203,10 +203,20 @@ pub fn run_language_check(
         "caps": caps,
         "nonce": "0".repeat(64),
     });
+    let mut request = request;
+    // PLAN-1168 T-04: module-scope globals need the PACKAGE front door (the
+    // binder's global graph + init chain). A row declaring the packages
+    // capability compiles its single file as one package module.
+    if caps
+        .iter()
+        .any(|c| c == "ac.source.modules.packages/v1")
+        && case.files.len() == 1
+    {
+        request["package"] = "app".into();
+    }
     // PLAN-1168 T-05: a row that declares a prepared foreign provider binds
     // the SAME closure the AV language-source recipe binds; the harness
     // forwards its root through `ACE_AV_PROVIDER_ROOT`.
-    let mut request = request;
     if let Some(foreign) = check
         .options
         .probe_a2x_hir

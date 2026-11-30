@@ -780,7 +780,89 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 .and_then(|n| n.to_str())
                 .map(|n| n.to_string())
                 .unwrap_or_else(|| "a2x-worker".to_string());
-            match &foreign {
+            // PLAN-1168 T-04: the PACKAGE front door (`package` request key).
+            // Module-scope globals and `use` module graphs need the package
+            // binder/init graph — the ordinary Auto resolver + language HIR
+            // (`compile_package_product_auto`), whose checked module feeds the
+            // SAME semantic view the single-source door yields.
+            if let Some(package) = v.get("package").and_then(|p| p.as_str()) {
+                let stem = std::path::Path::new(v["source_path"].as_str().unwrap_or("main.at"))
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("main");
+                let mut inputs = vec![ace_core::source::packages::PackageModuleInput {
+                    package: package.to_string(),
+                    version: "1.0.0".into(),
+                    id: stem.to_string(),
+                    source: src.clone(),
+                    provider: None,
+                }];
+                // Additional modules (fixtures/imports) ride `files`.
+                if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+                    for file in files {
+                        let Some(path) = file.get("path").and_then(|p| p.as_str()) else {
+                            continue;
+                        };
+                        let Some(text) = file.get("text").and_then(|t| t.as_str()) else {
+                            continue;
+                        };
+                        let Some(id) = std::path::Path::new(path)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                        else {
+                            continue;
+                        };
+                        if id == stem {
+                            continue;
+                        }
+                        inputs.push(ace_core::source::packages::PackageModuleInput {
+                            package: package.to_string(),
+                            version: "1.0.0".into(),
+                            id: id.to_string(),
+                            source: text.to_string(),
+                            provider: None,
+                        });
+                    }
+                }
+                let entry_key = format!("{package}::{stem}");
+                match ace_source_query::modules::packages::compile_package_product_auto(
+                    &inputs,
+                    &entry_key,
+                    &caps,
+                    ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+                ) {
+                    Ok(product) => {
+                        // PLAN-981's frozen pattern: the binder's global facts
+                        // pin the ModuleGlobalsPlan on the checked module; the
+                        // scalar-global representation is the flattened
+                        // single-module program + that plan.
+                        let mut product = product;
+                        let plan = ace_core::verify::ModuleGlobalsPlan {
+                            init_order: product.bound.init_order.clone(),
+                            init_fns: product
+                                .bound
+                                .module_init_order
+                                .iter()
+                                .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+                                .collect(),
+                            facts: product
+                                .bound
+                                .globals
+                                .iter()
+                                .map(|(sym, decl)| ace_core::verify::GlobalFact {
+                                    symbol: sym.clone(),
+                                    name: decl.name.clone(),
+                                    mutable: decl.mutable,
+                                })
+                                .collect(),
+                        };
+                        product.compiled.checked.set_module_globals(plan);
+                        Ok(product.compiled)
+                    }
+                    Err(ds) => Err(ds.into_iter().map(|d| d.diagnostic).collect()),
+                }
+            } else {
+                match &foreign {
                 Some((admitted, _, _)) => ace_core::source::adapter::compile_language_source_with_foreign(
                     &src,
                     &module_path,
@@ -816,6 +898,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 }
             },
             ),
+            }
             }
         }
         other => fail(&format!("unknown source profile `{}`", other)),
