@@ -123,6 +123,9 @@ pub fn not_callable() int { return -87 }
 // rejection (av.parity.1122.implicit-float-rejected), unlike a comparison
 // mismatch, which it scores at verify.
 pub fn mismatch_numeric() int { return -88 }
+// PLAN-1142 T-06: an Option lane stored where a plain value is expected is
+// the oracle's verify-stage source.type-mismatch (the value needs handling).
+pub fn mismatch_option() int { return -93 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -1671,7 +1674,13 @@ fn validate(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<L
                 // PLAN-1142 T-05: an enum value is carried as its integer
                 // discriminant, so it fills an integer position.
                 let discriminant = expected == integer_type() && enum_lane(pg, ast, types, actual)
-                if (!promote && !discriminant) { return failure(errors, value, code) }
+                if (!promote && !discriminant) {
+                    // An unhandled Option stored by an initializer or an
+                    // assignment is the oracle's option-needs-handling; a
+                    // return keeps its own return-lane code.
+                    if (code == type_value() && type_kind(types, actual) == option_kind() && type_kind(types, expected) != option_kind()) { return failure(errors, value, mismatch_option()) }
+                    return failure(errors, value, code)
+                }
             }
         }
         if (node_kind == "if-stmt" || node_kind == "aac-for-cond-stmt") {
