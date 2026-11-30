@@ -132,8 +132,19 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       `acmod_state_lane` 6/6、`acmod_loadable_module` 13/13、`acmod_package_lane` 3/3；
       auto-ui AC 套件 **20/20**（新例：`[]str` 读回 `List([Str("Bei"),Str("Jing")])`，
       record 元素列装载期拒 "host value model"）。
-- [ ] T-02b（记录元素宿主值型）：`[]Row` 元素在读回/视图绑定中的宿主表示（T-02 目前具名拒），
-      需 Design 66 §4 增补后实施；013/014/024 的列表状态均依赖它。
+- [x] T-02b（记录元素宿主值型，native `87a1d998d4` + auto-ui `c70d2cad`）：Design 66 §4 冻结
+      record 元素协议——字段 Cell 逐个 `mn_coll_field_get`，标量按 MIR 布局偏移进镜像，`str` 叶按
+      声明序追加 `(u32 LE 长度, 字节)`，`cap=0` 探测得 `-needed`；回执 `elements.fields` 发布
+      字段描述（name/kind/type/width/offset），宿主 `AceStateValue::Record` 按声明序构值；
+      字段 Cell 每条返回路径都 drop。
+      门禁：`acmod_list_cell_lane` **9/9**（新增 record 读回：offsets 12/16、str 块、`-31` 探测）、
+      ace-native 固定组 **360/383**（23 个失败与基线逐项一致）、auto-ui AC 套件**单线程 20/20**
+      （`reads_list_state_from_the_root` 的"record 被拒"断言翻转为读回断言；并行模式下 provider
+      共享会话的 `-3` 属既有顺序敏感，基线提交同样复现）。
+      另修：`build_root` 的 scratch 目录改为**每次调用独立**（`.root-<pid>-<seq>`）——共享名让并行
+      构建互相删除已暂存对象（宿主并行用例踩到）。
+      **014-weather 全项通过**（`hourly=list:8`、`daily=list:5`，状态读回齐全）；**024-charts 首错前移**
+      到链接期 `undefined symbol: fmodf`（AC 模块无 CRT，登记 D-1167-04）。
 - [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
       （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
       `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 存在时把 in-process 集合库作为第二支撑库传入。

@@ -6419,6 +6419,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：该函数能成功定义（或以具名前端诊断拒绝该页），并用门禁用例覆盖"对象列表构造 > N 项"。
   —— 已满足（014 通过代码生成；`acmod_list_cell_lane` 8 例 + 014 页面构建覆盖构建路径）。
 
+## D-1167-04 — AC 模块链不上 CRT：`fmod`/`fmodf` 导入在 DLL 链接期未定义（OPEN，2026-11-30 PLAN-1167 T-02b 实测）
+
+- **现象**：024-charts 的记录元素读回打通后，首错前移到
+  `rust-lld: error: undefined symbol: fmodf`（引用者 `d_p3_stdm8_age_math_principal_angle`）。
+- **归因**：`lower.rs` 的浮点取余把 `fmod`/`fmodf` 声明为 `Linkage::Import`（exe 车道由 CRT
+  解析）；AC 模块 DLL 只链接支撑运行时（text/collections，均 no_std、无 CRT），因此该导入无定义。
+- **候选**：①在 collections/text 运行时提供 `fmod`/`fmodf`（需精确 IEEE 语义实现，不能用 Rust `%`
+  自引）；②AC 模块链接 ucrt（跨 CRT 风险，且与"进程内无分配穿越"的纪律冲突）；③前端把浮点取余
+  改写成可移植序列（引入误差，须与 AV 解释器逐位对齐）。
+- **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
+- **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
+
 ## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
 
 - **现象**：013-todo 的 `St_ToggleTodo` 在 `ListFieldView` 处被状态根车道具名拒；核对 `collections_lower`

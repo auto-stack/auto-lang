@@ -51,11 +51,20 @@
 | `acmod.list.<ordinal>.elem` | `(state, index, out, cap, status)` | 拷出第 `index` 个元素：标量 4/8 字节、`str` 为 `(ptr,len)`+字节、record 为 flat 拷贝（`str` 叶按记录内偏移再拷出） |
 
 - 逐元素顺序读，宿主按 `len` 预分配；`index` 越界 = 具名 status（`-3`），不越界读。
-- record 元素携带 `str` 叶时，元素帧一次调用完成"flat + 叶缓冲"两段：`cap` 需 ≥ flat 大小，
-  叶按记录内偏移写入 `out` 后的追加区（偏移表随回执 `cells[].elements.offsets` 发布）。
-- 回执扩展（**加法**）：`cells[]` 行对列表 cell 增 `"elements": { "kind": "scalar|str|record",
-  "width": n, "offsets": [...] }`；`ac.state/1` 不升版，旧宿主忽略未知键，新宿主按 `elements`
-  决定读回帧；无 `elements` 的列表 cell 视为不支持并由宿主具名拒（fail-closed）。
+- **record 元素（T-02b，2026-11-30 冻结为下述形状）**：字段 Cell 逐个经 `mn_coll_field_get`
+  取出；标量按 MIR 记录布局偏移写入 `out[0..record_size]`，`str` 叶按**声明序**写在镜像之后，
+  每叶为 `(u32 LE 字节长, UTF-8 字节)`。一次帧调用的答案为
+  `needed = record_size + Σ(4 + len(str叶))`：`cap = 0` 探测得 `-needed`（status 0），
+  `cap ≥ needed` 填充并得 `needed`。字段 Cell 在每条返回路径上都被释放（`mn_coll_drop`），
+  运行时失败字进 `status` 且返回 `-1`。
+- 回执扩展（**加法**）：`cells[]` 行对列表 cell 增
+  `"elements": { "kind": "scalar|str|record|dyn|object", "type": ..., "width": n,
+  "record_size": n, "offsets": [...], "fields": [{"name","kind","type","width","offset"}] }`
+  与 `element_entry`；`fields` 为 record 元素的字段描述（声明序），宿主据此构造记录值。
+  `ac.state/1` 不升版，旧宿主忽略未知键，新宿主按 `elements` 决定读回帧；无 `elements` 的
+  列表 cell 视为不支持并由宿主具名拒（fail-closed）；`dyn`/`object` 元素仍具名拒。
+  宿主值型：`AceStateValue::Record(Vec<(String, AceStateValue)>)`（字段按声明序；无
+  component-initial/provider 载荷形式，与 `List` 同级 fail-closed）。
 
 ## 5. 失败语义
 
