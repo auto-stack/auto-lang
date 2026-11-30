@@ -102,6 +102,11 @@
   `mn_coll_abort` 的 `ExitProcess` 改为 `ud2`（AC 包裹层映射为负 status，宿主不死）；②collections
   静态库**内嵌** text runtime，因此 list-cell 模块只链 collections 库（正文库二选一），否则
   `ac_rt_*` 重复定义；③回执 `text_lib_blake3` 记录实际链接的支撑库身份。
+- **T-01b2 落地（2026-11-30，`cb5569899`）**：`str` 元素经 `mn_coll_literal`（运行时复制字节，
+  写 TEXT 节点）；record 元素经 `mn_coll_record_new` + `mn_coll_record_put`，字段按标量/`str`/
+  嵌套 record 递归装填（`record_put` 取走字段 Cell）。读回方向（元素节点→宿主值）仍属 T-02，
+  因此列表元素的 `ListGet` 只收标量（其余具名拒）。in-process 运行时由新工具
+  `collections-runtime-inprocess` 提供（独立 target 目录，避免覆盖常规 collections 库）。
 - **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
   + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
   的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，

@@ -111,8 +111,15 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       text runtime，避免 `ac_rt_*` 重复定义），回执身份跟随实际链接库。
       门禁：`[]int` 最小组件 `build_root` → **BUILD OK cells=["rows:[]int(16)", "n:int(4)"]**；
       `acmod_state` 2/2、`acmod_state_lane` 6/6、`acmod_loadable_module` 13/13。
-- [ ] T-01b2 集合桥（`str`/record 元素）：元素装填走文本/记录节点 `owned` 互操作；门禁：012
-      `[]str` 与 024 record 元素组件过 `build_root`（构级门禁对这两页在此打开）。
+- [x] T-01b2 集合桥（`str`/record 元素，`cb5569899`）：`element_cell` 对标量/`str`/record 分派；
+      owned `str` 经 `mn_coll_literal` 建 TEXT 节点（运行时拷字节），record 经
+      `mn_coll_record_new` + 逐字段 `mn_coll_record_put`（字段 Cell 标量/`str`/嵌套 record 递归装填）。
+      新增固定组目标 `acmod_list_cell_lane`（3 例：`[]int`/`[]str`/`[]Row`）与
+      `collections-runtime-inprocess` 工具（独立 target 目录 `experimental/ace/target-runtime-ip`，
+      环境名 `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB`），接入 ace-native 组。
+      门禁：三变体探针 **BUILD OK**（`rows:[]int(16)`／`cities:[]str(16)`／`seed:[]Row(16)`）；
+      `cargo t ace-native` **375 run / 352 passed / 23 failed（22 sched + 1 console 基线）/ 19 skipped**，
+      三个新例在组内 ok（0.54s/0.56s/0.58s）。
 - [ ] T-02 L1 回执与宿主读回（依赖 T-01a/T-01b）：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
       V-1167-READ。
 - [ ] T-03 L2 写回与释放：014 `= [...]`；V-1167-WRITE（释放恰一次、回滚复原）。
