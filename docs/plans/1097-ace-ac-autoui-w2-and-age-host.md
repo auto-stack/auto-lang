@@ -657,3 +657,17 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - 对 1097 的口径：`use` 包接线（D-1097-03）已不再是任何页面的首错来源；剩余 AC 缺口分属
   List 载体、view-data 物化、注入类型可见性、文本链接四个独立能力面，1097 的 W2 页级验收据此
   可把"AC 入口不可达"从 W2 缺口清单移出，改为按能力面跟踪。
+
+### 2026-11-30 r28 · 收据：PLAN-1166 两仓落主，D-1097-03 关闭
+
+- auto-lang master **`23f58a967`**（8 文件 +2753/−395）、auto-ui master **`acbd90a0`**（5 文件 +605/−55）；
+  规范沉淀 `c64f9c72d`（新 `docs/specs/auto-ac/component-package-wiring.md`＋
+  `component-loadable-module.md` §4/§9 更新）。PLAN-1166 已归档。
+- 合并后主检出门禁：ace-source 1193/1195（2 红＝既有基面）、ace-native 335/358（22 sched
+  D-1129-06＋1 console D-1142-05）、ace-runtime PASS；AC 宿主套件 19/19；产品入口页级 census
+  12/16/12（16 条 AC 首错全具名：D-1166-01/03/05/06/07、native HTTP）。
+- **D-1097-03 关闭**：`use` 包导入不再是任何页面的首错来源；组件道的包接线、`Str` 载荷帧与
+  宽载体（`f64`/`double`）宿主读回均已交付。1097 剩余页级缺口不再含"AC 入口不可达"，
+  转由上述具名能力面承受（List 载体、view-data 物化、注入类型可见性、文本链接）。
+- 1097 的 W2 口径据此更新：T-03 页级复验以本 census 为基线；V-AC-WAVE2 用
+  `ui::ac_page_units`（1166 交付的公共解析入口）可直接按页面源产出 units，无需 AV 投影。
