@@ -217,3 +217,21 @@ next: work（第 1/3 轮修复）。
 **auto-ui 既有测试（`--features ace-vue --no-fail-fast`，串行）**：`legacy_build_semantics` 0/0（2 ignored）；`plan124_ace_vue_routes` 2/3（`ace_project_uses_the_checked_package_for_the_original_photo_gallery` FAILED）；`plan980_010_form_short` 1/1；`plan980_ace_vue_tool_wiring` 0/1（`p980_ace_vue_tool_wiring_key_gate_and_named_rejects` FAILED）；`tool_process` 22/22（9 ignored）。**两处失败为基面既有红**：在 auto-ui 主检出（master `e35e5eaf`，本计划未触）单独重放，报同一错误（`ace.vue-lane-error … 029-photo-gallery` 与 `ace.vue-lane-unsupported … fp_editor` 缺席 `FpNoteEditor[.DraftEdit/.TogglePreview]`），与本计划改面无关。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 4 | from: work | to: review | status: execution_done | outcome: pass（第 1 轮修复交付）| commits: lang 826015b81, ui b2b6666c | next: review（定向复审）`
+
+2026-11-30 stage: work（用户裁定补验：V-TS-CONSUMER-UI 的 Tauri 格必须由演示产生的界面 handler 触发）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass（判定条件闭环）| worktree: 同上 | code_commit: auto-ui `b32841f0`（基于 `b2b6666c`）, auto-lang `2014b823c`（文档，基于 `826015b81`）。
+
+**裁定与裁定前状态**：终审与用户均指出，真窗证据此前只证明 IPC/后端/权限/事件；"生成客户端 → 后端"一段是复审者在旧前端道上动态导入客户端直接调用的结果，缺"界面 handler 触发"的证据。用户裁定该调用链属 1073 必验范围，`D-1073-01` 在收据补齐前为合入阻塞项；最小补验=Notes 夹具点「添加」→ handler 经生成客户端调 `add_note` → 页面显示后端返回记录，并保留断链反控。
+
+**补齐（lane 侧能力按用户"可由 Vue lane 维护方修"的许可在本仓实现）**：
+- `auto-ui-runtime/src/ui/ace_vue_script.rs`：承载判定（PLAN-108 具名承载）扩面——handler 体除 Http 效应族外，`use <mod>.api: …` 声明的**契约函数调用**同样视为承载的有效原因；其它域外调用保持具名缺席硬拒。契约函数名来自文件级 AST（`extract_api_imports_from_ast`）与原始源码扫描（`api_contract_import_names`，文件级 AST 对 app.at 的 `use` 不可见时兜底）。lane 基稿 `VueGenerator::with_project_api_functions` 拿到同一清单，承载体因此发射 `import { … } from '@/lib/api'` 与 `await …`。诊断行改为 `ace.vue-lane-carried: … 的 Http 效应/契约调用 handler 由受检旧道体承载：…`（逐名在案，不静默）。
+- `auto-ui-tools/src/vue.rs`：`use back.api: …` 是契约客户端导入、不是 store 单元——不再触发会抹掉该行的组件源 prep（此前正是它让承载体缺 import/await）。
+- 夹具 `tests/fixtures/plan1073-tauri-notes/src/front/app.at`：新增「Add」按钮，`.Add` handler `let note = add_note("from-ui")` 并把 `note.id`/`note.title` 显示到 `Last: …`；`Ping` 保留为纯状态 lane 派生件。
+- 预备车道：撤权变体改为同时撤 `allow-rename-note` 与 **`allow-add-note`**（界面调用链的断链反控）。
+- 窗口档新增 `p1073_window_ui_handler_calls_the_backend`：`app-allowed.exe` 点「Add」→ 页面出现 `Added: 1` 与 `Last: 3 from-ui`（后端返回的记录）；`app-denied.exe` 同一点击 → 状态保持 `Added: 0` / `Last: 0 none`（撤权后调用链断开）。
+- 接线测试（`plan1073_tauri_wiring`）拆两段：纯状态源证明 lane 开关（`a2x_rt.mjs` 产物）；契约调用源证明承载体（`@/lib/api` 导入 + `await add_note(`）。
+
+**实测（冻结提交 `b32841f0` / `2014b823c`，两树干净）**：unit 9/9（0.00s）；集成 8/8（1.93s）；接线 1/1（6.85s，四次生成）；窗口 `AUTO_UI_TAURI_E2E=1` **5/5**（8.69s；invoke 0.684 / denied 0.647 / reopen 1.863 / frontend 0.920 / **ui_handler→backend 0.966 + frontend_denied 1.482**）；`plan980_010_form_short` 1/1、`tool_process` 22/22（9 ignored）；既有两红（`plan124` 相册、`plan980` 的 `fp_editor`）在本次 lane 改动后**仍旧同形失败**（同一用例、同一消息），属基面既有红。预备车道 exit 0（82s）。改动文件 rustfmt 0 漂移，`git status` 空。
+
+**规范/债务**：`m2-autoui.md` §16 边界改为"契约调用 handler 由受检旧道体承载（具名诊断）"，验证入口补该窗口用例；`KNOWN-DEBT` `D-1073-01` 收窄为残余（lane **原生**派生 handler body 与通用"分支内调用形→通道调用承载"仍归 1072 `#6p`/982；真窗收据已具备）。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 5 | from: work | to: review | status: execution_done | outcome: pass（用户裁定补验闭环）| commits: lang 2014b823c, ui b32841f0 | next: review（定向复审 #3）`
