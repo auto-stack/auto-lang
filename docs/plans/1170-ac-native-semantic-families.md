@@ -207,6 +207,27 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   通用车道 `Invoke` 下 `ListGet`/`ListPlace`/`ForeignCall`/`HttpCall`/`SchedAwait` 为具名拒绝。
   T-07 独立复审、T-08 合入未开始。
 
+- 2026-12-01，T-07 独立复审第一轮（`stage: review | plan_revision: 1 | outcome: needs_fix | next: work`）。
+  全新上下文的复审子代理按「核实不信任」审计（HEAD `9b20b6b1b9`）。**确认成立**：语料算术 623 = 337 + 286
+  （基面 359 ignored，翻转 73）；337 条 live 行经真实 worker 330 PASS（其余 7 条为探针读不了的判据，由门覆盖）；
+  8 条 `lang.error` 行消息与 AV 文本逐字一致；43 条带 stdout 的翻转行逐字节相等；零回退（按 id 对账 595 行，
+  260 → 335）；`ace-lowering` 为加法；共享运行时的修复成立；无调试打印/被削弱的断言。**必修 5 项**：
+  (1) 调度路由上未被保护的调用失败后所在帧继续执行；(2) `lang.error` 靠嗅探 stderr 可被程序伪造；
+  (3) 12 条 skip 原因非当前实测码；(4) `av.parity.1090.late-reply` 的 `native.sched-unsupported` 未经裁定；
+  (5) closures 放宽有多处未按路由门控（捕获/签名域、指令白名单、`BorrowEnd` drop；`lower.rs` 三条文本指令同类）。
+  **修复**（代码提交 `183fdb14f3`，语料 `f017de7b70`，规范 `2bc99398bb`）：(1) 通用 lowerer 在未被保护的
+  `Call` 后查失败标志并跳失败出口；(2) 新增 `LANG_ERROR_EXIT_CODE = 73`，只有语言车道错误出口帮助函数能产生，
+  worker 按「73 + 标记行」判定，1067 调度车道保持 exit 70；(3)(4) skip 原因改为实测码，`late-reply` 裁定为 future 族
+  边界；(5) 全部按 language 标志选择。修复后独立复核：全量探针逐行无变化、本计划测试 17/17、`ace-lowering` 9/9、
+  closures tier 既有拒绝断言 4/4。**V-06 复跑（修复后代码 `183fdb14f3`，机器空闲时单实例）**：准备 213 s；
+  `case-ac-language-parity` PASS 337（74 s）；`case-ac-native`/`case-ac-mn`/`case-ac-cte`/`auto-test-case`/
+  `ace-lowering`/`ace-av` PASS（20/8/7/5/7/114 s）；`case-av-language-parity` 620 PASS + 同一组 3 条基面红（137 s）；
+  `ace-source` 1198/1200（19 s）；`ace-native` 377/400，23 红 = 22 条 `sched_*` + 1 条 console 审计（96 s），与首轮同集。
+  **记入的已知差**（规范 §3/§4）：声明了 task 的模块中任何 try/catch 在调度路由为具名拒绝；`typed-handle-return`
+  并发 handler 的 stdout 顺序不确定（探针只钉 exit）。**未修、记债**：collections 运行时 `prepare` 只有进程内互斥，
+  冷 target 下多进程 nextest 可能 os error 5（调度运行时的 `prepare` 有跨进程锁可照搬）。
+  第二轮复审（限定上述修复）进行中；T-08 未开始。
+
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
