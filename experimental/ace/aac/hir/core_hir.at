@@ -1227,6 +1227,12 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
         if (outer >= 0) { owner = paged_get(owners, outer) }
         if (script >= 0 && (row == script_value || script_statement(ast, links, script, row))) { owner = script }
         if (decl_category(declarations, row) == function_decl() || decl_category(declarations, row) == method_decl()) { owner = row }
+        // PLAN-1142 T-06: a lambda body's expressions belong to the lambda's
+        // own function (lower_core opens it at the lambda row).
+        if (kind(pg, ast, row) == "lambda-body") {
+            let lambda_row = parent(ast, row)
+            if (lambda_row >= 0 && kind(pg, ast, lambda_row) == "lambda-expr") { owner = lambda_row }
+        }
         if (global_category(decl_category(declarations, row))) {
             owner = global_definition(count, row, initializer_mode())
         }

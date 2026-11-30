@@ -126,7 +126,7 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         let params_or_tail = parent(ast, row)
         var params = params_or_tail
         let parent_kind = kind(pg, ast, params)
-        if (parent_kind == "param-tail" || parent_kind == "type-param-tail") { params = parent(ast, params) }
+        if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail") { params = parent(ast, params) }
         if (parent_kind == "lambda-params" || kind(pg, ast, params) == "lambda-params") {
             // PLAN-1142 T-06: a lambda parameter scopes to the lambda's own
             // body block (or expression wrapper).

@@ -62,6 +62,7 @@ use app.semantic_tree.child_with_role
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
 use app.semantic_tree.kind
+use std.env.get
 use app.semantic_tree.next_sibling
 use app.semantic_tree.origin_of
 use app.semantic_tree.role
@@ -1306,24 +1307,34 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
     if (node_kind == "lambda-expr") {
         // PLAN-1142 T-06: a lambda with a single-expression body types as
         // fn(param lanes) -> body lane; a block body has no typing yet.
-        let body = child_with_role(pg, ast, links, row, "body")
+        var body = child_with_role(pg, ast, links, row, "body")
         if (body < 0) { return 0 }
-        let body_kind = kind(pg, ast, body)
+        var body_kind = kind(pg, ast, body)
+        if (body_kind == "lambda-body") {
+            // The lambda-body is a wrapper; its child is the block or the
+            // single expression.
+            body = first_child(links, body)
+            if (body < 0) { return 0 }
+            body_kind = kind(pg, ast, body)
+        }
         var body_lane = 0
         if (body_kind == "expr") {
-            let inner = first_child(links, body)
+            var inner = first_child(links, body)
             if (inner < 0) { return 0 }
+            let inner_kind = kind(pg, ast, inner)
+            if (inner_kind == "expr" || inner_kind == "unary-expr" || inner_kind == "postfix-expr" || inner_kind == "atom-expr" || inner_kind == "condition-expr") { inner = first_child(links, inner) }
             body_lane = paged_get(facts, inner)
         } else {
             // A block body: the lambda's lane is its return statement's
             // value lane (the statement typing fills it during the sweep).
-            let blk = first_child(links, body)
-            var stmt_row = -1
-            if (blk >= 0) { stmt_row = first_child(links, blk) }
+            // The block's children are `stmt` wrappers.
+            var stmt_row = first_child(links, body)
             for (stmt_row >= 0) {
                 if (!take_step(fuel, deadline)) { return bind_budget() }
-                if (kind(pg, ast, stmt_row) == "return-stmt") {
-                    let value = child_with_role(pg, ast, links, stmt_row, "value")
+                var entry = stmt_row
+                if (kind(pg, ast, entry) == "stmt") { entry = first_child(links, entry) }
+                if (entry >= 0 && kind(pg, ast, entry) == "return-stmt") {
+                    let value = child_with_role(pg, ast, links, entry, "value")
                     if (value >= 0) { body_lane = paged_get(facts, value) }
                 }
                 stmt_row = next_sibling(links, stmt_row)
@@ -1344,6 +1355,9 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                     if (ann < 0) { return 0 }
                     let lane = paged_get(facts, ann)
                     if (lane == 0) { return 0 }
+                    // The body reads the parameter by name: its fact lives on
+                    // the declaration row the binder resolved uses to.
+                    if (paged_get(facts, one) == 0) { paged_set(facts, one, lane) }
                     paged_push(elements, lane)
                 }
                 child = next_sibling(links, child)
@@ -1766,6 +1780,21 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     }
     init_types(types)
     if (annotation_types(pg, ast, links, src, declarations, uses, facts, types, errors, fuel, deadline) != 0) { return bind_budget() }
+    // PLAN-1142 T-06: a lambda parameter's lane comes from its annotation;
+    // seeding it here breaks the cycle with the lambda's own typing (the
+    // body's expressions read the parameter's declaration row).
+    var prow = 0
+    for (prow < count) {
+        if (!take_step(fuel, deadline)) { return failure(errors, prow, bind_budget()) }
+        if (kind(pg, ast, prow) == "lambda-param") {
+            let ann = child_with_role(pg, ast, links, prow, "ty")
+            if (ann >= 0 && paged_get(facts, prow) == 0) {
+                let lane = paged_get(facts, ann)
+                if (lane > 0) { paged_set(facts, prow, lane) }
+            }
+        }
+        prow = prow + 1
+    }
     row = 0
     for (row < count) {
         if (!take_step(fuel, deadline)) { return failure(errors, row, bind_budget()) }
@@ -1840,6 +1869,7 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
     }
     let patterns = match_source_patterns(pg, ast, links, src, declarations, uses, facts, types, true, errors, fuel, deadline)
     if (patterns < 0) { return patterns }
+    // only when explicitly requested (the sweep is quadratic in the source).
     let layouts = verify_source_layouts(pg, ast, links, declarations, facts, types, errors, fuel, deadline)
     if (layouts == bind_budget()) { return failure(errors, 0, layouts) }
     if (layouts != 0) { return layouts }
