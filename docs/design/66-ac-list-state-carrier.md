@@ -112,6 +112,9 @@
   文本节点字节经新增 `mn_coll_str_copy` 拷出。**record 元素**在读回与宿主两侧都具名拒（T-02b：
   宿主值型缺记录形式）；因此 013/014/024 的列表状态仍不可读回，012 的 `[]str` 可读回但 handler
   `for c in .cities` 需要非标量 `ListGet` lowering（T-03 一并做）。
+- **T-03 实测（2026-11-30）**：List 返回/参数已按 handle 跨 ABI；四页在 1167+1097 合并分支上的首错
+  分别是控制台 host-call（012）、`List<Dyn>`（013）、Dyn 槽位（014）、`Place(List)` 链（024）——
+  都不是 list-carrier 本身，而是三条独立能力面；WAVE2 通项依赖它们。
 - **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
   + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
   的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，

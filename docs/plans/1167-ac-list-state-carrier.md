@@ -134,7 +134,15 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       record 元素列装载期拒 "host value model"）。
 - [ ] T-02b（记录元素宿主值型）：`[]Row` 元素在读回/视图绑定中的宿主表示（T-02 目前具名拒），
       需 Design 66 §4 增补后实施；013/014/024 的列表状态均依赖它。
-- [ ] T-03 L2 写回与释放：014 `= [...]`；V-1167-WRITE（释放恰一次、回滚复原）。
+- [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
+      （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
+      `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 存在时把 in-process 集合库作为第二支撑库传入。
+      门禁：`acmod_list_cell_lane` 5/5、`acmod_state_lane` 6/6、auto-ui AC 套件 **20/20**。
+      **四页真实首错（1167+1097 分支合并后实测）**：012 `on_Init` 调 `av.host-console/1`（控制台车道，
+      非列表面）；013 `List<Dyn>` 元素（动态元素）；014 `object/dynamic slot type 3`（Dyn）；024
+      `slot Place(List)`（list-place 链）。四页进入 WAVE2 通项尚需：控制台 host-call 桥、动态（Dyn）
+      列表/槽位、list-place 链——逐项归 T-03 后续切片，不以放宽校验绕过。
+- [ ] T-03（续：写回释放/回滚恰一次）与上列三项能力面。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
 - [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
 
