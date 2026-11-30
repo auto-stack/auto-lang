@@ -1108,3 +1108,16 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   clone/move 归一。store 体已有 `normalize_store_element_ownership`，**普通模块 fn** 没有对应归一。
 - 结论：016 = AGE 返回注解推断 + 模块 fn 的 owned 元素归一（两处语言/所有权面）；本轮仅诊断，
   源已回退，WAVE2 保持 81/107。
+
+### 2026-11-30 r55 · owned 元素归一落地：016 的 calendar_util:114 move-required 消除
+
+- **实现**（auto-lang `9c23315cac`）：resolver 的 `check_push_value` 把推入 `[]Record` 的 `{ … }` 对象字面量
+  视为该记录的 fresh 构造：键必须恰好覆盖每个字段一次；AGE 执行面擦成 `Dyn` 的字段按声明字段型物化；
+  借用 `str` 值经 `.to(Str)` 拥有（同一字面量里复用的局部保持可读）。不匹配时保留具名 move-required。
+- **016 验证**（临时给 `calendar_util` 补 `CalendarCell` 注解、已回退）：`calendar_util:114:15` 的
+  `move-required` **消除**，首错前移到 `app::app:67:30: no local named self`（computed view-data 绑定面，
+  与 D-1166-03 同族）。证据 `wave2-diag-016d.json`。
+- **回归**：`ace-core --lib` 124 过 / 2 红（master 既有）；`age_package` conformance 18/18；新增
+  `an_object_literal_pushed_into_a_record_list_is_a_fresh_construction`；`ace_node_desktop_ac` 20/20；
+  全量 WAVE2 **81/107**、无回归（`wave2-p09-107.json`）。
+- **016 剩余**：AGE 返回注解推断（D-1097-12）与 computed view-data 绑定面；本轮的 owned 元素归一已完成。

@@ -6213,6 +6213,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：AGE 包面签名推断（语言面）＋ owned 元素所有权车道；不是 AC 包入口的单点装配。
 - **关闭条件**：AGE 面能对无注解模块 fn 推断返回类型（或作者面显式注解成为语料约定），且
   `calendar_util` 的 owned 元素读通过；016 在 WAVE2 构建并读回。
+- **r55 进展**：owned 元素归一部分已交付（auto-lang `9c23315cac`，对象字面量推入 `[]Record` 视为
+  fresh 构造、Dyn 字段物化、借用 str 拥有）；临时注解下 `calendar_util:114` 的 move-required 消除，
+  首错前移到 `app::app:67` 的 `self` computed view-data 绑定面。剩余：AGE 返回注解推断 + 视图绑定面。
 
 ## D-1097-13 — code-editor 需要 AC-HOST widget 服务（cursor-line/cursor-col）（OPEN，2026-11-30 PLAN-1097 T-03b）
 
