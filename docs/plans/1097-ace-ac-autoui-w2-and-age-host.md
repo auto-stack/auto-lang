@@ -724,5 +724,6 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   报 `expected fn, found widget/name`——这些文件是部件/元数据，不是普通模块单元；正确路径是
   部件包准备（`append_widget_packages` 的候选/包声明链），不是扩模块清单。027/038/041 的
   `no record type named FileManagerRow/BoardRow/TabsRow` 因此仍归 D-1097-06 的 components 半边。
+- **验证（1097 分支，未合入）**：ace-core 包派生 3 例全过；auto-ui AC 宿主套件 **19/19**。
 - **下一步**：components 半边走部件包链（D-1097-06）；`back::api` 生成单元的 `None` 标注（015）；
   `component-mir global.type`（014/024，D-1097-07）；`handler-navigation` 的路由宿主能力（019）。
