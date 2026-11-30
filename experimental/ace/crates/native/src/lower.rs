@@ -326,6 +326,21 @@ pub fn emit_function(
                     incoming: None,
                 }
             }
+            // PLAN-1097 T-03b（D-1097-18）: a `Nil` value on the wide-carrier
+            // lane is the zero Cell (the dynamic lane's zero word) — the
+            // entry placeholder a `Dyn`-typed local is initialized with.
+            Some(MirType::Nil) if mode.wide_carriers() => {
+                let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ));
+                SlotRep::Agg {
+                    size: 16,
+                    slot: Some(ss),
+                    incoming: None,
+                }
+            }
             // A list/place slot in the scalar-only lane stays a named
             // rejection (PLAN-1167 admits it only where wide carriers exist).
             Some(
@@ -2947,6 +2962,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     Some(MirConst::Bool(b)) => {
                         let val = self.fb.ins().iconst(types::I32, if *b { 1 } else { 0 });
                         self.def_scalar(*dst, val)?;
+                    }
+                    // PLAN-1097 T-03b（D-1097-18）: the nil literal is the
+                    // zero Cell (no node, nothing owned).
+                    Some(MirConst::Nil) if self.mode.wide_carriers() => {
+                        let addr = self.agg_addr(*dst)?;
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        let flags = MemFlags::new();
+                        self.fb.ins().store(flags, zero, addr, 0);
+                        self.fb.ins().store(flags, zero, addr, 8);
                     }
                     // PLAN-870: Char crosses as its Unicode scalar value.
                     Some(MirConst::Char(c)) => {
@@ -5677,6 +5701,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match self.mir_type(ty)? {
                     MirType::Record(_) | MirType::RecordView(_) => {
                         self.fill_record_node(ty, src, addr)?
+                    }
+                    // PLAN-1097 T-03b（D-1097-18）: a nil value packs as the
+                    // empty Cell under its own descriptor (the dynamic lane's
+                    // zero word + nil identity).
+                    MirType::Nil => {
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.store_cell(addr, zero);
                     }
                     // A list/Dyn value used as an element is shared, not deep
                     // copied: the element Cell receives a runtime reference.
