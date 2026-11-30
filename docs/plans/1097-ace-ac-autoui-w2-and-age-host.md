@@ -1277,3 +1277,24 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **处置**：试做改动（`hir_adapter.rs` 的 Let/Assign 值拷贝判定、`lower.rs` 的 ListGet Str/Dyn
   元素桥）**已回退，不入库**（无页转绿）。缺口记 D-1097-15，作为 AC-HOST 服务面落地时的同批前置；
   两 worktree 干净。
+
+### 2026-11-30 r66 · 019/023 导航请求进事件态车道（首错前移到 future）
+
+- **最小复现**：019-video-app / 023-realworld 的 `navigate` handler 在组件面被
+  `source.age.handler-navigation` 拒收。根因是 `behavior_check_fn` 与根事件车道的
+  `HandlerLocals` 把 navigation 绑在 `package_lists`（包列表面）上，而 AC 的
+  state-root/可装载模块车道走的是组件面（false），于是路由应用被整页拒收。
+- **修复**（auto-lang `53007345bc`，`age_component.rs`）：
+  1. `derive_event_items` 在根/可装载车道为有 navigation 的节点追加隐藏
+     `List<str>` model cell `__age_p_hidden_navigation`；每 handler 发 per-dispatch
+     队列，并把队列写回该字段再统一提交（导航请求可从状态读回）。
+  2. `behavior_check_fn` 与场景面按节点实际 navigation 放行（不再依赖
+     `package_lists`）；带 navigation 体的 program 升 Collections profile。
+- **结果**：019/023 越过 navigation 拒收，首错前移到
+  `verify source.type-mismatch: expected list/record, found future`（019 七处、023 二十处）
+  ——即 D-1097-11 的 future/调度面，未转绿。WAVE2 仍 **84/107**，p19→p20 无页增减、
+  无页转红（`wave2-p20-107.json`）。
+- **边界**：隐藏 cell 只保证“请求从状态可读回”；宿主把该队列消费成真实路由动作仍是
+  D-1097-10 的宿主入口（随 AC-HOST 车道回收），本条不宣称真窗导航已通。
+- **回归**：`ace-core --lib` **126 过 / 2 红**（master 既有）；auto-ui
+  `ace_node_desktop_ac` **20/20**（`--test-threads=1`）。

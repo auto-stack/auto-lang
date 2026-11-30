@@ -6195,11 +6195,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：019-video-app 报 `source.age.handler-navigation: router navigation requires a checked widget host`；
   `ace_ac_guest` 无导航/路由代次提交入口。
 - **归口**：**能力面**——AutoUI 路由宿主协议（与 AV 的 checked widget host 导航同语义）。
+- **r66 进展（2026-11-30）**：语言侧拒收已解除（auto-lang `53007345bc`）——事件态车道为
+  navigation 节点追加隐藏 `List<str>` cell `__age_p_hidden_navigation`，每 handler 提交
+  per-dispatch 队列，请求已可从状态读回；019/023 首错前移到 D-1097-11 的 `found future`。
+  剩余缺口收窄为**宿主消费该队列并执行路由/代次提交**（019 原页复验仍待）。
 - **关闭条件**：AC 臂提供受检导航 action 并有 019 的原页复验证据；否则按合同具名排除。
 
 ## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
 
 - **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
+- **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
+  023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
+  的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
 - **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
 
