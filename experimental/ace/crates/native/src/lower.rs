@@ -3827,6 +3827,23 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
                 self.def_element(*dst, value)?;
             }
+            MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
+                // PLAN-1097 T-03b: same shape as ListGet, removing instead of
+                // reading. 038-minesweeper's reveal/collapse path needs it;
+                // the collections runtime already provides the call.
+                let bits = self.list_bits(*root)?;
+                let idx = self.index_i32(*index)?;
+                let out = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, out, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_remove",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard(r)?;
+                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                self.def_element(*dst, value)?;
+            }
             // ---- PLAN-1167 T-03: the list-place chain --------------------
             MirInstr::ListPlace { dst, base, index } if self.mode == LowerMode::Stateful => {
                 let bits = self.list_bits(*base)?;
