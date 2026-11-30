@@ -1773,7 +1773,7 @@ fn completes_implicit_signatures_and_rejects_a_conflicting_call() {
     assert_eq!(
         type_report(missing),
         format!(
-            "ERROR bind.unresolved 0 {start}..{}\n",
+            "ERROR source.unresolved 0 {start}..{} resolve the declaration has no definition\n",
             start + prototype.len()
         )
     );

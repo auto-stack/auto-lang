@@ -54,6 +54,9 @@ pub fn argument_unknown() int { return -82 }
 pub fn bind_module() int { return -15 }
 pub fn bind_private() int { return -16 }
 pub fn bind_import_cycle() int { return -17 }
+// PLAN-1142 T-06: a prototype without a definition is the oracle's
+// resolve-stage source.unresolved.
+pub fn source_unresolved() int { return -92 }
 
 // The semantic driver supplies this origin after appending the released
 // standard helper. File-backed project modules use origin zero.
@@ -297,7 +300,7 @@ fn bind_prototypes(ast List<List<int>>, src List<List<int>>, scopes List<List<in
             }
             candidate = prev_decl(declarations, candidate)
         }
-        if (definition < 0) { return fail(errors, proto, bind_unresolved()) }
+        if (definition < 0) { return fail(errors, proto, source_unresolved()) }
         paged_push(definitions, definition)
         index = index + 1
     }
