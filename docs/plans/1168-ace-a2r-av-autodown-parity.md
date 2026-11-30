@@ -59,7 +59,7 @@ affects: [auto-a2r, auto-test-case, ace-migration]
 | diag（AV `stage`/`code`） | 108 | 前端诊断按 stage 映射（text→parse / bind→resolve / type→typecheck）+ 同 code，74 绿；`run` 阶段 21 行改按 A2R `trap:<Name>` 观察，15 绿、5 待、1 未映射 | §5 公共负例 |
 | text-result（`channel: text`/`result`） | 18 | 语言车道标量文本入口（dyn 标量按 Display 文本打印 `value:<text>`）；13 绿、5 待（容器文本渲染） | spec 入口契约 |
 | python（`use.py`/py 互操作） | 67 | 不属 A2R 语言域，归 A2PY 车道（PLAN-1169 owner），具名排除 | spec §边界 |
-| modules（`use` 模块/包） | 29 | T-04 包车道（1116 工程入口）承接 | §5 T-04 |
+| modules（`use` 模块/包、模块全局） | 29 | T-04 包车道（1116 工程入口）承接；其中 10 条 `1085.*` 的 AV 行携带 `ac.source.modules.packages/v1`，单文件语言车道不承担模块全局 | §5 T-04 |
 | scheduler（task/spawn/ask） | 26 | T-05 / 1116 运行时面；单次 spawn/ask/stop 已有行在 194 基线内 | spec §边界 + 1116 |
 
 新增 A2R 行以同一 Auto 源为准，A2R oracle 由 AV 行的独立预期按观察协议换算（int：
@@ -196,6 +196,24 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 3 | from: work | t
   `fn JsonValue_json_encode` 只取 `&self` 却写字段）。
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r3b/report.json`、`run-r3-final/report.json`、
   `tools/recheck_pending.py`（逐 case 快速复评器）。
+
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 4 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `b760d421bd`） | next: work（T-03 续作：generator close 语义 / json-csv stdlib / nil 运行时）
+
+- T-03 第四批：脚本结果协议与容器文本——
+  - dyn 入口按 AV literal 渲染（`a2x_dyn_render`，language 通道）：标量 Display；list `[a, "b"]`、
+    object `{k: 1}`，容器内字符串带引号、顶层文本裸值；
+  - typed list → dyn 的打包辅助（i32/bool/str 元素），脚本尾列表字面量不再 E0308；
+  - 候选 oracle 生成器按文档转义解码文本结果（`\"`→`"`），消除假红假绿。
+- 实跑新增 **7 行**绿：`if_in_array`、`view_in_array`、`str_slice_in_array`、`borrow_diff_types`、
+  `nested_mutation.008`、`nested_mutation.014`、`last_block_or_object`；语料 A2R 431→**438**，
+  冻结视图 **438/438 PASS（exit 0）**（suite 1914 check）。
+- 台账更新：`11_modules` 的 10 条 `1085.*` 经复核归 T-04 包车道（AV 行携带
+  `ac.source.modules.packages/v1`，单文件语言车道不承担模块全局），不列本车道待办。
+- 余 64 条候选：generator close/finally 语义 5、json/csv stdlib（`&self` 写字段）8、
+  nil 运行时语义 5、FFI 诊断 5、CT/元数据 8、async 6、所有权 8、变体 2、对象操作数深拷贝 3、
+  其他 4。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r4b/report.json`、`run-r4-final2/report.json`、
+  `whitelist-cumulative.json`（242 条生成行白名单）。
 
 ## 10. 待澄清事项
 
