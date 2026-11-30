@@ -1799,6 +1799,21 @@ id ok
 from fn ok
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+title ok
+id ok
+from fn ok
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"

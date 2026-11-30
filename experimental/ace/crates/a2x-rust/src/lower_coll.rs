@@ -552,6 +552,28 @@ impl<'a, 'v> CollLower<'a, 'v> {
             .then_some(*local)
     }
 
+    /// PLAN-1168 T-03: whether this text operand renders as a BORROWED view
+    /// (`&str`) — a `str`-typed local or a View-mode param/capture read.
+    fn text_operand_is_view(&self, e: hir::ExprId) -> bool {
+        let hir::ExprKind::ReadLocal { local } = &self.f.body.exprs[e.0 as usize].kind else {
+            return false;
+        };
+        let Some(d) = self.f.body.locals.get(local.0 as usize) else {
+            return false;
+        };
+        let Ok(ty) = self.view.resolve_use_ty(d.ty) else {
+            return false;
+        };
+        match ty {
+            Ty::Str => true,
+            Ty::StrOwned => {
+                matches!(d.role, hir::LocalRole::Param | hir::LocalRole::Capture)
+                    && !matches!(d.param_mode, hir::ParamMode::MoveOwn)
+            }
+            _ => false,
+        }
+    }
+
     /// PLAN-1168 T-02 (D-1145-01): the resolver's nested index-place base
     /// temp (`__agg_pl_b_*`) — it holds an ELEMENT PLACE, never a value.
     fn is_index_place_base(&self, id: hir::LocalId) -> bool {        self.locals
@@ -1536,9 +1558,13 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 });
             }
             _ => {
-                return Err(A2xReject::unsupported_expr(
-                    "list operand must be a whole-local read",
-                ))
+                // PLAN-1168 T-03: name the offending operand span so a
+                // corpus row can be traced to its source construct.
+                let span = self.f.body.exprs[e.0 as usize].span;
+                return Err(A2xReject::unsupported_expr(format!(
+                    "list operand must be a whole-local read (operand at {}..{})",
+                    span.start, span.end
+                )));
             }
         };
         Ok(if mut_ {
@@ -2212,6 +2238,8 @@ impl<'a, 'v> CollLower<'a, 'v> {
             let f = match t {
                 Ty::Bool => "a2x_un_b",
                 Ty::Str | Ty::StrOwned => "a2x_un_s",
+                // PLAN-1168 T-03: awaiting a unit-valued future yields unit.
+                Ty::Unit => "a2x_un_unit",
                 _ => "a2x_un_i",
             };
             RExpr::PlainCall {
@@ -2383,7 +2411,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 env_tys.push(ty);
                 env_vals.push(wrap(RExpr::Local(self.local_name_of(c.local)), &ty));
             }
-            if !matches!(f.result, Ty::I32 | Ty::Bool | Ty::Str | Ty::StrOwned) {
+            if !matches!(
+                f.result,
+                Ty::I32 | Ty::Bool | Ty::Str | Ty::StrOwned | Ty::Unit
+            ) {
                 return Err(A2xReject::unsupported_type(format!(
                     "an async body returning `{}` is outside the scheduler value domain",
                     f.result.as_str()
@@ -3123,9 +3154,32 @@ impl<'a, 'v> CollLower<'a, 'v> {
             } => {
                 // source-order argument temps first (owned/promoted values
                 // materialize exactly where the facts model them)
+                let rec = self
+                    .view
+                    .record(record.0)
+                    .ok_or_else(|| A2xReject::new("a2x.internal", "record out of range"))?;
                 let mut arg_vals: Vec<RExpr> = Vec::new();
                 for a in &eval_args {
-                    arg_vals.push(self.owned_or_plain_child(*a, out)?);
+                    let val = self.owned_or_plain_child(*a, out)?;
+                    // PLAN-1168 T-03: an owned text field receiving a
+                    // borrowed VIEW (a `str` param/local read renders `&str`)
+                    // copies; values that already produce an owned A2xStr
+                    // (literal promotion, clone/concat) pass through.
+                    let field_ty = bindings
+                        .iter()
+                        .find(|b| eval_args.get(b.arg as usize) == Some(a))
+                        .and_then(|b| rec.fields.get(b.field as usize))
+                        .map(|f| f.ty);
+                    let promoted = matches!(field_ty, Some(Ty::StrOwned))
+                        && self.text_operand_is_view(*a);
+                    arg_vals.push(if promoted {
+                        RExpr::StrFn {
+                            func: "a2x_str_to_owned".into(),
+                            args: vec![val],
+                        }
+                    } else {
+                        val
+                    });
                 }
                 // ctor charge (fallible; frees = the pending arg temps)
                 out.push(RStmt::EvalExpr {
@@ -3138,10 +3192,6 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         },
                     ),
                 });
-                let rec = self
-                    .view
-                    .record(record.0)
-                    .ok_or_else(|| A2xReject::new("a2x.internal", "record out of range"))?;
                 let rname = rust_record_name(&rec.name);
                 // PLAN-1115 (T-02): a whole owned LOCAL moved into a field
                 // dies here — later error-path/exit frees of its name are
@@ -3818,24 +3868,19 @@ impl<'a, 'v> CollLower<'a, 'v> {
     }
 
     fn list_elem_of(&self, list_place: hir::ExprId) -> Result<Ty, A2xReject> {
-        // list operand is a ReadLocal of list type
-        match &self.f.body.exprs[list_place.0 as usize].kind {
-            hir::ExprKind::ReadLocal { local } => {
-                let l = self
-                    .locals
-                    .get(local.0 as usize)
-                    .ok_or_else(|| A2xReject::new("a2x.internal", "local index out of range"))?;
-                match self.view.resolve_use_ty(l.ty)? {
-                    Ty::List(id) => self.view.list_elem(id),
-                    other => Err(A2xReject::unsupported_type(format!(
-                        "expected list operand, found `{}`",
-                        other.as_str()
-                    ))),
-                }
-            }
-            _ => Err(A2xReject::unsupported_expr(
-                "list operand must be a whole-local read",
-            )),
+        // PLAN-1168 T-03: the operand's RESOLVED type is authoritative —
+        // whole-local reads, record-field paths and nested index chains all
+        // carry it (the old kind-only match rejected legal non-local list
+        // places).
+        let ty = self
+            .view
+            .resolve_use_ty(self.f.body.exprs[list_place.0 as usize].ty)?;
+        match ty {
+            Ty::List(id) => self.view.list_elem(id),
+            other => Err(A2xReject::unsupported_type(format!(
+                "expected list operand, found `{}`",
+                other.as_str()
+            ))),
         }
     }
 
@@ -4057,6 +4102,9 @@ fn wrap_helper(t: &Ty) -> &'static str {
     match t {
         Ty::Bool => "a2x_v_b",
         Ty::Str | Ty::StrOwned => "a2x_v_s",
+        // PLAN-1168 T-03: a unit-returning async body joins the scheduler
+        // value domain as the zero int (only its completion is observed).
+        Ty::Unit => "a2x_v_unit",
         _ => "a2x_v_i",
     }
 }
