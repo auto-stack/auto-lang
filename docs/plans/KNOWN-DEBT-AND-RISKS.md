@@ -6438,6 +6438,29 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
 - **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
 
+## D-1167-07 — AC 宿主载荷帧只收三字（**已关闭 2026-11-30**，auto-ui `2c1aca54`）
+
+- **现象**：013-todo 的 `St_RequestTodo` 帧为 `(state, i64, i64, i32, i32, i64, i32, i32)`，装载期被
+  拒「up to three i32 payload words」。
+- **修复**：三字上限原是 fastcall 寄存器预算；Win64 的整数实参一律走 64 位寄存器槽或 8 字节栈槽，
+  故超过枚举形状的载荷改用**统一字视图**（`u64` 形参，`i32` 位零扩展；state + 7 字 = 8 机器实参），
+  入口按自己的声明宽度读取。
+- **证据**：013 的 `St_RequestTodo` 被接纳，首错前移到存储列表元素类型；AC 套件单线程 20/20；
+  本分支 WAVE2 69/107（无回归）。
+
+## D-1167-08 — 包导入的 store 列表在根模型里退化为 `List<Dyn>`（OPEN，2026-11-30 实测）
+
+- **现象**：013-todo 构建通过后，根 cell `st_todos` 的元素类为 `dyn`（宿主值型具名拒）。
+  store 源声明是 `var todos List<Todo> = []`（记录元素），记录类型 `Todo` 在包内兄弟模块。
+- **归因**：包派生/类型重写在把 store 字段提升为根模型字段时没有保留 `Todo` 的记录身份，注解退化。
+  同一工作树在 1097 分支**更早**就失败（当时连 List 载体都没有），故本项属**包派生面**（1097），
+  不是状态根车道的遗漏。
+- **候选**：①把 store 字段的类型注解走 `bound.type_origins` 的唯一定位（`rewrite_type_ann` 已实现该
+  规则，需确认 `List<Todo>` 的泛型实参在提升路径上被重写）；②提升时按字段声明重建 `List<record>`
+  类型；③宿主侧扩展 `dyn` 元素读回（需按元素运行时类型标识分派，代价更高）。
+- **owner**：包派生（store 字段提升）× 类型重写。
+- **关闭条件**：`st_todos` 以 `[]Todo` 进入根模型，013-todo 全项通过并有记录元素读回用例。
+
 ## D-1167-06 — 文本扫描族在状态根车道无 lowering（**已关闭 2026-11-30**，PLAN-1167 `e1a4fcbee0`）
 
 - **现象**：012-clock 的 `d___age_ev_on_Tick` 被拒 `av.text.scan/1 instructions are outside the
@@ -6473,7 +6496,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：含 `Tick`+`interval` 的 AC 页在宿主中按间隔收到 Tick（值级用例 + 真窗帧），
   024-charts 进入通项。—— 值级与页级已满足；真窗帧由 V-AC-DESKTOP 单独承接。
 
-## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
+## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（**已关闭 2026-11-30**，PLAN-1167 `1a8f37b3c2`）
 
 - **现象**：013-todo 的 `St_ToggleTodo` 在 `ListFieldView` 处被状态根车道具名拒；核对 `collections_lower`
   亦无该指令的 lowering 臂（仅 `av-core` 的解释器/ABC 路径与 `mir_verify` 有）。
@@ -6481,7 +6504,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的缺口，不是状态根车道单独遗漏。AV 走解释器可运行，故 985 的 W1 收据不受影响。
 - **owner**：native 集合面（desugar 或 collections/stateful 两车道任一实现，需先定语义：视图按值物化
   （record 本地聚合）还是按节点视图暴露）。
+- **修复**：状态根车道 `ListFieldView` 落地——peek 借用的元素 Cell，按 path 逐段
+  `mn_coll_field_get`，末节点经新导出 `mn_coll_str_view` 暴露为 `(data, len)` **零拷贝借用视图**
+  （不 retain、不拷贝；节点仍由元素/列表持有，与 `StrView` 同一借用读纪律），中途字段 Cell 逐个 drop。
+  **门禁**：`acmod_list_cell_lane` **10/10**（新增 `[]str` 元素视图经 `StrToOwned` 拷出 = "Jing"）；
+  013-todo **构建通过**，首错前移到宿主载荷帧。
 - **关闭条件**：含 `list[i].field` 视图读的组件在 native 车道构建通过并有值级用例；013 首错前移。
+  —— 已满足（页面构建 + 值级用例）；013 的余下阻塞见 D-1167-08（宿主载荷帧已由 D-1167-07 关闭）。
 
 ## D-1167-01 — 状态根车道上 list 写入后读回得到 INVALID（**已关闭 2026-11-30**，PLAN-1167 `2995a388f`）
 
