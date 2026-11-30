@@ -727,3 +727,25 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **验证（1097 分支，未合入）**：ace-core 包派生 3 例全过；auto-ui AC 宿主套件 **19/19**。
 - **下一步**：components 半边走部件包链（D-1097-06）；`back::api` 生成单元的 `None` 标注（015）；
   `component-mir global.type`（014/024，D-1097-07）；`handler-navigation` 的路由宿主能力（019）。
+
+### 2026-11-30 r31 · T-03 续：D-1097-07 关闭（合成记录单一标称身份），014/024 前移到 `List` 载体
+
+- **根因**：记录列表视图数据（`var hourly = [ {…} ]` / `var seed = [ {…} ]`）在组件投影期合成记录
+  `__age_p_hidden_record_App_0`；包绑定器把**声明** mangle 成 `t3_appm3_app___age_p_hidden_record_App_0`，
+  而部件属性投影与派生项仍用**源名**引用它。派生 store 的 cell 类型是 `List<裸名>`，而注入侧槽位是
+  `List<mangled>`——两个不等价 nominal 类型，MIR 校验报 `global.type`（读另一类型槽位）。
+  （此前的 `200105eb0` 追加裸声明只是让"裸名"有定义，未消除两种身份。）
+- **修法（`470f36fd4`）**：在包事件编译里建立"合成记录裸名 → 绑定器符号"映射（按入口模块
+  `type_symbol` 与已声明类型名求交），①把映射并入派生项改写；②对**合并程序整体**做同名归一
+  （类型注解、表达式构造名 `CtorNamed`、record 字面量），在派生项并入与绑定后转换之后各跑一次；
+  ③丢弃被映射掉的裸声明，避免第二身份残留。另把 `global.type` 诊断从一句话扩为"槽位类型 / global 名 /
+  global 类型"，便于按类型定位。
+- **效果（`wave2-baseline-19.json`，107 输入）**：总体 **70 通 / 37 具名失败**不变，**通项集合逐一相同
+  （无回归）**；`component-mir global.type` **2 → 0**，014-weather 与 024-charts 前移到
+  `acmod.state.unsupported-carrier`（`__age_ev_g_hourly` / `__age_ev_g_seed`，即 D-1166-01 的
+  `List` 载体边界）。失败类分布：`component-unsupported` 5、`unsupported-carrier` 4（012/013/014/024）、
+  `no type named` 4、`no function named print` 3、`no record type named` 3，其余 18 单页类。
+- **验证**：ace-core 包派生 3/3；`age_package` 8 过 + 1 既有基面红（`age_package_legacy_list_default_types`）；
+  av-core `mir_verify` 18/18；auto-ui AC 宿主套件 **19/19**。
+- **下一步**：`List` 状态载体（D-1166-01）现为最大共用面（4 页）；`component-unsupported` 5 页
+  （含裸 `[]`/组件字形）、`no type named` 4 页、`print` 前导 3 页。

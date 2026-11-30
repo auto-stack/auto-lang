@@ -6161,12 +6161,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   模块单元加入（`expected fn, found widget`），须走部件包链（`append_widget_packages`），027/038/041
   的导入记录类型仍在此等待。
 
-## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（OPEN，2026-11-30 PLAN-1097 T-03 基线登记）
+## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
 - **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。
 - **归因**：派生项里对某 cell 的全局读与目标槽位类型不一致（疑似 f32/f64 或 record 叶子），属 lowering 侧形状错误而非门放宽面。
 - **owner**：包事件 lowering（`acmod_state`/`lower` 的 GlobalGet 类型推导）。
 - **关闭条件**：两页构建通过或给出带页面上下文的具名前端诊断；不得以放开校验关闭。
+- **关闭记录**：根因是合成记录 `__age_p_hidden_record_App_0` 的两种身份（绑定器符号 vs 源名）导致
+  cell 类型 `List<裸名>` 与注入槽位 `List<mangled>` 不等；包事件编译现对合并程序统一映射到绑定器符号
+  并丢弃裸声明，`global.type` 2 页归零、014/024 前移到 `List` 载体（D-1166-01），107 输入通项集合不变。
 
 ## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
 
