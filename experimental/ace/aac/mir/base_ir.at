@@ -105,6 +105,9 @@ pub fn not_detail() int { return 2 }
 pub fn typed_neg_detail() int { return 3 }
 pub fn create_closure_instruction() int { return 0x32 }
 pub fn call_closure_instruction() int { return 0x33 }
+// PLAN-1142 T-06: read capture `field` from the closure environment
+// (the av-core env_get layout: u32 dst, u16 field).
+pub fn env_get_instruction() int { return 0x34 }
 // AV opcode 0x24 (LIST_REMOVE): dst, base, index.
 pub fn list_set_instruction() int { return 35 }
 pub fn list_remove_instruction() int { return 36 }

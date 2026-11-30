@@ -18,6 +18,7 @@ use app.base_ir.platform_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
+use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.platform_capability_operations
 use app.base_ir.place_get_instruction
@@ -588,7 +589,28 @@ fn write_instr(out List<List<int>>, instrs List<List<int>>, at int, slots List<L
         word(out, dst, 4)
         paged_push(out, 0)
         word(out, first, 4)
-        paged_push(out, 0)
+        // PLAN-1142 T-06: the trailing byte is the capture count; each
+        // capture is (kind, source slot) in the av-core create-closure
+        // layout. No captures keeps the historical single zero byte.
+        paged_push(out, detail)
+        if (detail > 0) {
+            if (second < 0 || second > paged_len(operands) - detail * 2) { return invalid_mir_reference() }
+            var capture = 0
+            for (capture < detail) {
+                let source = paged_get(operands, second + capture * 2)
+                let kind = paged_get(operands, second + capture * 2 + 1)
+                paged_push(out, kind)
+                word(out, paged_get(slot_map, source), 4)
+                capture = capture + 1
+            }
+        }
+        return 0
+    }
+    if (op == env_get_instruction()) {
+        // av-core env_get layout: u32 destination slot, u16 capture index.
+        word(out, dst, 4)
+        paged_push(out, first % 256)
+        paged_push(out, first / 256)
         return 0
     }
     if (op == platform_call_instruction() || op == call_closure_instruction()) {
@@ -853,7 +875,7 @@ fn source_row(ast List<List<int>>, origin int) int {
     return 0
 }
 
-fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int) int {
+fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<int>>, src List<List<int>>, declarations List<List<int>>, recs List<List<int>>, texts List<List<int>>, function int, functions List<List<int>>, slots List<List<int>>, blocks List<List<int>>, instrs List<List<int>>, operands List<List<int>>, exact List<List<int>>, views List<List<int>>, slot_map List<List<int>>, block_map List<List<int>>, fuel List<int>, deadline i64, text_types int, extra int, platform List<int>, function_types int, environment int, env_wire List<List<int>>, env_ofs int, env_count int) int {
     var slot_rows = List<int>.new()
     slot_rows.push(0)
     slot_rows.push(0)
@@ -925,11 +947,23 @@ fn write_function(out List<List<int>>, sidecar List<List<int>>, ast List<List<in
         }
         row_index = row_index + 1
     }
-    // In the Closures family, a CREATE_CLOSURE target declares an empty
-    // environment. Other functions carry the wire's absent declaration.
+    // In the Closures family, a CREATE_CLOSURE target declares its
+    // environment: the flag byte, the capture count and one wire type index
+    // per capture (PLAN-1142 T-06; a capture-free target keeps count 0, the
+    // same bytes as the historical empty declaration). Other functions carry
+    // the wire's absent declaration.
     if (environment >= 0) {
         paged_push(out, environment)
-        if (environment == 1) { paged_push(out, 0) }
+        // Only a declared environment (flag 1) carries the count and types;
+        // flag 0 is the wire's one-byte absent declaration.
+        if (environment == 1) {
+            paged_push(out, env_count)
+            var env_at = 0
+            for (env_at < env_count) {
+                word(out, paged_get(env_wire, env_ofs + env_at), 4)
+                env_at = env_at + 1
+            }
+        }
     }
     word(sidecar, 0, 8)
     word(sidecar, ordinal, 4)
@@ -1040,6 +1074,17 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         closures = has_wide_display(instrs, slots, block_indices)
     }
     var environments = paged_new()
+    var env_span = paged_new()
+    var env_wire = paged_new()
+    // The per-function (offset, count) directory exists for every module so
+    // the writer's lookup never reads past it; only the closures family
+    // fills capture layouts.
+    var env_index = 0
+    for (env_index < count) {
+        paged_push(env_span, 0)
+        paged_push(env_span, 0)
+        env_index = env_index + 1
+    }
     if (closure_types) {
         if (!account(fuel, deadline, count + paged_len(instrs) / instruction_stride())) { return bind_budget() }
         var index = 0
@@ -1052,6 +1097,28 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
             if (paged_get(instrs, instruction + 1) == create_closure_instruction()) {
                 let target = paged_get(instrs, instruction + 3)
                 if (target < 0 || target >= count) { return invalid_mir_reference() }
+                // PLAN-1142 T-06: the callee's environment layout is the wire
+                // type of each captured source slot, in capture order.
+                if (paged_get(environments, target) == 0) {
+                    let second = paged_get(instrs, instruction + 4)
+                    let detail = paged_get(instrs, instruction + 5)
+                    if (detail > 0) {
+                        if (second < 0 || second > paged_len(operands) - detail * 2) { return invalid_mir_reference() }
+                        let ofs = paged_len(env_wire)
+                        var capture = 0
+                        for (capture < detail) {
+                            let source = paged_get(operands, second + capture * 2)
+                            if (source < 0 || source >= paged_len(slots) / slot_stride()) { return invalid_mir_reference() }
+                            let lane = paged_get(slots, source * slot_stride() + 1)
+                            let wire = wire_lane_type(recs, lane, text_types, extra, unit_types)
+                            if (wire < 0) { return invalid_mir_reference() }
+                            paged_push(env_wire, wire)
+                            capture = capture + 1
+                        }
+                        paged_set(env_span, target * 2, ofs)
+                        paged_set(env_span, target * 2 + 1, detail)
+                    }
+                }
                 paged_set(environments, target, 1)
             }
             instruction = instruction + instruction_stride()
@@ -1201,7 +1268,7 @@ pub fn encode_base_abc(out List<List<int>>, ast List<List<int>>, src List<List<i
         var environment = -1
         if (closures) { environment = 0 }
         if (closure_types) { environment = paged_get(environments, func) }
-        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment)
+        let status = write_function(out, sidecar, ast, src, declarations, recs, texts, func, functions, slots, blocks, instrs, operands, exact, views, slot_indices, block_indices, fuel, deadline, text_types, extra, platform, function_types, environment, env_wire, paged_get(env_span, func * 2), paged_get(env_span, func * 2 + 1))
         if (status != 0) { return status }
         func = func + 1
     }

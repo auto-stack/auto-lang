@@ -24,6 +24,7 @@ use app.base_ir.platform_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
+use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.place_get_instruction
 use app.base_ir.variant_pack_instruction
@@ -44,6 +45,7 @@ use app.core_ops.list_push_op
 use app.core_ops.list_remove_op
 use app.core_ops.platform_call_op
 use app.core_ops.create_closure_op
+use app.core_ops.env_get_op
 use app.core_ops.call_closure_op
 use app.core_ops.char_literal_op
 use app.core_ops.char_to_codepoint_op
@@ -364,11 +366,12 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 continue
             }
             if (!account(fuel, deadline, 1)) { return bind_budget() }
-            if (op == create_closure_op()) {
-                let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
-                if (target < 0) { return target }
+            if (op == env_get_op()) {
+                // PLAN-1142 T-06: a captured value, read from the closure
+                // environment by capture index (data).
+                if (data < 0) { return invalid_mir_reference() }
                 let dst = temp_slot(slots, owner, lane, spare, bound)
-                add_instruction(instrs, block, create_closure_instruction(), dst, target, -1, 0, expr)
+                add_instruction(instrs, block, env_get_instruction(), dst, data, -1, 0, expr)
                 paged_push(results, dst)
                 continue
             }
@@ -392,7 +395,7 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 push_expr(work, lhs, 0, 0, 0)
                 continue
             }
-            if (op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
+            if (op != create_closure_op() && op != call_op() && op != call_closure_op() && op != platform_call_op() && !binary_op(op) && op != record_constructor_op() && op != record_field_op() && op != record_view_op() && op != text_literal_op() && op != text_length_op() && op != char_at_op() && op != char_to_codepoint_op() && op != len_bytes_op() && op != clone_op() && op != slice_op() && op != list_len_op() && op != list_new_op() && op != list_get_op() && op != list_push_op() && op != list_set_op() && op != field_set_op() && op != option_none_op() && op != option_some_op() && op != list_remove_op() && op != env_get_op() && op != not_op() && op != neg_op() && op != char_from_codepoint_op() && op != text_from_char_op() && op != text_to_owned_op() && op != text_display_op() && op != console_print_op() && op != result_ok_pack_op() && op != result_err_pack_op() && op != result_ok_guard_op() && op != result_err_guard_op() && op != result_ok_project_op() && op != result_err_project_op() && !enum_pack_form(op) && !enum_guard_form(op) && !enum_project_form(op)) { return outside_base_profile() }
             push_expr(work, expr, 1, paged_len(results), 0)
             if (op == list_new_op() || op == option_none_op()) { continue }
             if (op == record_view_op()) {
@@ -795,6 +798,27 @@ fn lower_expression(id int, owner int, current List<List<int>>, views List<List<
                 release_borrow(slots, instrs, block, value, value, expr)
                 at = at + 1
             }
+            for (paged_len(results) > first) { paged_pop(results) }
+            paged_push(results, dst)
+            continue
+        }
+        if (op == create_closure_op()) {
+            // PLAN-1142 T-06: the capture arguments were evaluated through
+            // the ordinary argument expansion; the instruction carries them
+            // as (source slot, capture kind) pairs.
+            let target = indexed_id(views, function_index(), data, function_stride(), fuel, deadline)
+            if (target < 0) { return target }
+            let dst = temp_slot(slots, owner, lane, spare, bound)
+            let count = paged_len(results) - first
+            var begin = -1
+            var captured = 0
+            for (captured < count) {
+                if (begin < 0) { begin = paged_len(operands) }
+                paged_push(operands, paged_get(results, first + captured))
+                paged_push(operands, 0)
+                captured = captured + 1
+            }
+            add_instruction(instrs, block, create_closure_instruction(), dst, target, begin, count, expr)
             for (paged_len(results) > first) { paged_pop(results) }
             paged_push(results, dst)
             continue

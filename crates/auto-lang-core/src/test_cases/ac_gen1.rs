@@ -363,6 +363,12 @@ pub fn run_check_observed(
             // backend: a gap, never a PASS.
             let native_backend = code == "gen1.bridge"
                 && detail.contains("mn.backend.lowering");
+            // PLAN-1142 T-06: a capturing closure reaches the native lane,
+            // whose closure environment unit (PLAN-972) is not built yet —
+            // the named production boundary of that lane, never a PASS and
+            // never an unowned adapter error.
+            let closure_env = code == "gen1.bridge"
+                && (detail.contains("closure-env unit") || detail.contains("EnvGet"));
             let (phase, gap) = if resource {
                 (
                     Some("compile"),
@@ -390,6 +396,16 @@ pub fn run_check_observed(
                         family: "native",
                         code: "gen1.native-backend".into(),
                         owner: "PLAN-1142",
+                        detail: format!("{code}: {detail}"),
+                    }),
+                )
+            } else if closure_env {
+                (
+                    Some("bridge"),
+                    Some(GapNote {
+                        family: "native",
+                        code: "gen1.native-closure-env".into(),
+                        owner: "PLAN-972",
                         detail: format!("{code}: {detail}"),
                     }),
                 )

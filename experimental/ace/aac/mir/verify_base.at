@@ -38,6 +38,7 @@ use app.base_ir.platform_call_instruction
 use app.base_ir.global_get_instruction
 use app.base_ir.global_set_instruction
 use app.base_ir.create_closure_instruction
+use app.base_ir.env_get_instruction
 use app.base_ir.call_closure_instruction
 use app.base_ir.place_get_instruction
 use app.base_ir.variant_pack_instruction
@@ -74,6 +75,7 @@ use app.core_ops.comparison_op
 use app.core_ops.equality_op
 use app.core_ops.logical_op
 use app.platform_data.platform_args_word
+use app.core_records.core_value_type
 use app.core_records.is_list
 use app.core_records.is_option
 use app.core_records.option_payload
@@ -233,7 +235,23 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
     }
     if (op == create_closure_instruction()) {
         let shape = closure_shape_at(recs, dst)
-        if (shape < 0 || second != -1 || detail != 0) { return invalid_mir_type() }
+        if (shape < 0) { return invalid_mir_type() }
+        // PLAN-1142 T-06: no captures is (second == -1, detail == 0); a
+        // capture list is (second >= 0, detail pairs of slot + kind).
+        if (detail == 0 && second != -1) { return invalid_mir_type() }
+        if (detail < 0 || (detail > 0 && second < 0)) { return invalid_mir_type() }
+        if (detail > 0) {
+            if (second > paged_len(operands) - detail * 2) { return invalid_mir_reference() }
+            if (!account(fuel, deadline, detail)) { return bind_budget() }
+            var capture = 0
+            for (capture < detail) {
+                let source = paged_get(operands, second + capture * 2)
+                let kind = paged_get(operands, second + capture * 2 + 1)
+                if (kind != 0) { return invalid_mir_type() }
+                if (!in_table(slots, slot_stride(), source)) { return invalid_mir_reference() }
+                capture = capture + 1
+            }
+        }
         if (first < 0 || first >= paged_len(functions) / function_stride()) { return invalid_mir_reference() }
         let function = first * function_stride()
         let arity = paged_get(recs, shape + 1) - 1
@@ -250,6 +268,13 @@ fn check_instruction(functions List<List<int>>, slots List<List<int>>, blocks Li
             if (paged_get(slots, at + 1) != paged_get(recs, shape + 6 + index * 2)) { return invalid_mir_type() }
             index = index + 1
         }
+        return 0
+    }
+    if (op == env_get_instruction()) {
+        // PLAN-1142 T-06: the capture index must be non-negative and the
+        // destination lane must be a known value type (dst carries the lane).
+        if (first < 0) { return invalid_mir_reference() }
+        if (!core_value_type(recs, dst)) { return invalid_mir_type() }
         return 0
     }
     if (op == call_closure_instruction()) {

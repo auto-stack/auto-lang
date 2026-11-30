@@ -94,6 +94,7 @@ use app.core_records.enum_is_single_payload
 use app.core_ops.option_project_op
 use app.core_ops.platform_call_op
 use app.core_ops.create_closure_op
+use app.core_ops.env_get_op
 use app.core_ops.call_closure_op
 use app.core_ops.char_literal_op
 use app.core_ops.char_to_codepoint_op
@@ -3868,6 +3869,60 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
                     child = next_sibling(links, child)
                 }
             }
+            // PLAN-1142 T-06: capture registration. A read inside the lambda
+            // body whose local belongs to an enclosing function is captured
+            // by value at creation: one synthetic read of that local is
+            // registered as the closure expression's argument, and the
+            // lowering turns the arguments into the capture list.
+            var captured_locals = paged_new()
+            var synth_base = row_count(ast) * 16
+            var scanned = 0
+            for (scanned < paged_len(exprs)) {
+                if (!take_step(fuel, deadline)) { return failed(errors, row, bind_budget()) }
+                let owner_of = paged_get(exprs, scanned + 1)
+                let op_of = paged_get(exprs, scanned + 2)
+                if (owner_of == row && op_of == read_op()) {
+                    let captured = paged_get(exprs, scanned + 4)
+                    var declaring_owner = -1
+                    var local_at = 0
+                    for (local_at < paged_len(locals)) {
+                        if (paged_get(locals, local_at + 1) == captured && paged_get(locals, local_at) != row) {
+                            declaring_owner = paged_get(locals, local_at)
+                        }
+                        local_at = local_at + 4
+                    }
+                    if (declaring_owner >= 0) {
+                        var known = 0
+                        var capture_index = -1
+                        var seen_at = 0
+                        for (seen_at < paged_len(captured_locals)) {
+                            if (paged_get(captured_locals, seen_at) == captured) { known = 1; capture_index = seen_at }
+                            seen_at = seen_at + 1
+                        }
+                        if (known == 0) {
+                            let capture_ty = paged_get(facts, captured)
+                            if (!core_value_type(records, capture_ty)) { return failed(errors, captured, hir_unsupported()) }
+                            let synth = synth_base + paged_len(captured_locals)
+                            paged_push(captured_locals, captured)
+                            // A synthetic row lives above the source rows, so
+                            // it appends the expression without the per-row
+                            // id table (which spans the source rows only).
+                            append_expression(exprs, expr_pos, synth, declaring_owner, read_op(), capture_ty, captured)
+                            paged_push(args, row)
+                            paged_push(args, synth)
+                            paged_push(args, paged_len(captured_locals) - 1)
+                            capture_index = paged_len(captured_locals) - 1
+                        }
+                        // The body reads the captured value from the closure
+                        // environment by its capture index.
+                        if (capture_index >= 0) {
+                            paged_set(exprs, scanned + 2, env_get_op())
+                            paged_set(exprs, scanned + 4, capture_index)
+                        }
+                    }
+                }
+                scanned = scanned + 5
+            }
         }
         if (!is_lambda) {
             let category = decl_category(declarations, row)
@@ -5484,7 +5539,7 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
         let type_id = paged_get(exprs, position + 3)
         let data = paged_get(exprs, position + 4)
         var status = hir_reference_error()
-        if (op == constant_op() || op == read_op() || op == call_op()) { status = 0 }
+        if (op == constant_op() || op == read_op() || op == call_op() || op == env_get_op()) { status = 0 }
         if (!core_value_type(records, type_id)) { status = hir_type_error() }
         // The console builtin states a unit result; every other op states a
         // core value lane.
@@ -5507,6 +5562,11 @@ fn verify(defs List<List<int>>, parameters List<List<int>>, exprs List<List<int>
             } else {
                 if (paged_get(parameters, param + 2) != type_id) { status = hir_type_error() }
             }
+        }
+        if (op == env_get_op()) {
+            // PLAN-1142 T-06: the capture index rides in data (u16 on the
+            // wire); its lane is the captured value's own lane.
+            if (data < 0 || data > 65535) { status = hir_type_error() }
         }
         if (op == constant_op() && type_id != integer_type()) { status = hir_type_error() }
         if (op == exact_constant_op()) {

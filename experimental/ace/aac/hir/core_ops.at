@@ -119,6 +119,9 @@ pub fn list_set_op() int { return 50 }
 pub fn platform_call_op() int { return 51 }
 pub fn create_closure_op() int { return 52 }
 pub fn call_closure_op() int { return 53 }
+// PLAN-1142 T-06: a captured value read from the closure environment
+// (65 follows the field-set op; 54 belongs to the char literal).
+pub fn env_get_op() int { return 65 }
 pub fn char_literal_op() int { return 54 }
 pub fn text_display_op() int { return 55 }
 pub fn char_to_codepoint_op() int { return 24 }
