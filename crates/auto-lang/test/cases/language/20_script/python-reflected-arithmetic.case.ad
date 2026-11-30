@@ -12,21 +12,20 @@ Two groups share this file:
 * **torch cases** (`av-language-parity`, both probes) — run by
   `case-av-language-parity` and `case-a2py-language-parity`.
 * **dispatch cases** (an `### Probe av` oracle only) — need the deterministic
-  module `ace-m2/python-1137/pyops_1137.py`, which neither corpus runner puts
-  on an import path. Each dispatch case keeps its `### Probe av` as the
-  lane-neutral oracle and marks it with the corpus check-level `#ignore`, so
-  the AV corpus runner records it as SKIP instead of running a program whose
-  import must fail (the corpus fixes the skip wording to the AV-phase issue
-  `AV-ONLY-1078-1096`; the real reason is this paragraph). The lane tests
-  `ace-abi` `py_binop_1137.rs` and `ace-a2x-python` `py_binop_1137.rs` run
-  the SAME author source on both lanes
-  (AV puts the fixture directory on `sys.path` through a `use.py sys: path`
-  program of the language itself; the generated A2PY program gets a copy of
-  the module beside its entry) and compare both with the probe oracle and
-  with the independent reference `ace-m2/python-1137/reflected_ref.py`. For
-  these cases the probe oracle is lane-neutral: stdout, error kind and error
-  span must be identical on AV and A2PY; the Python class is the one
-  `error-kind` names (`python.3` is `TypeError`, `python.5` is `ValueError`).
+  module `ace-m2/python-1137/pyops_1137.py`. Each dispatch case declares it
+  as its import fixture (`import-module` on `### Auto`, PLAN-1148): the AV
+  corpus runner reads and hashes that file, binds it to the case's source
+  identity and hands its directory to the worker, which puts it at the FRONT
+  of the prepared interpreter's `sys.path` for that run only. The probe
+  oracle is lane-neutral: stdout, error kind and error span must be identical
+  on AV and A2PY; the Python class is the one `error-kind` names (`python.3`
+  is `TypeError`, `python.5` is `ValueError`). The lane tests `ace-abi`
+  `py_binop_1137.rs` and `ace-a2x-python` `py_binop_1137.rs` run the SAME
+  author source on both lanes (AV puts the fixture directory on `sys.path`
+  through a `use.py sys: path` program of the language itself; the generated
+  A2PY program gets a copy of the module beside its entry) and compare both
+  with the probe oracle and with the independent reference
+  `ace-m2/python-1137/reflected_ref.py`.
 
 A dispatch case prints each operation's result (a float) and then the
 recorded method events. A forward method answers `L.*`, `B.*`; a refused
@@ -79,6 +78,15 @@ exit: 0
 10
 16
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `tensor` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -159,6 +167,15 @@ exit: 0
 16
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `tensor` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -190,6 +207,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Left, Right, reset, events
@@ -212,7 +230,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -229,6 +246,15 @@ exit: 0
 L.add L.sub L.mul L.div
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 V-02: the left operand's forward method succeeds for unrelated types; no
@@ -242,6 +268,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same, Right, reset, events
@@ -264,7 +291,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -281,6 +307,15 @@ exit: 0
 E.add? R.radd E.sub? R.rsub E.mul? R.rmul E.div? R.rdiv
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 V-02: the left operand returns `NotImplemented` and the right operand's
@@ -294,6 +329,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Right, Sub, reset, events
@@ -316,7 +352,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -333,6 +368,15 @@ exit: 0
 S.radd S.rsub S.rmul S.rdiv
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 V-02: the right operand is a real subclass of the left operand's type and
@@ -347,6 +391,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Base, Kid, reset, events
@@ -369,7 +414,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -386,6 +430,15 @@ exit: 0
 K.radd? B.add K.rsub? B.sub K.rmul? B.mul K.rdiv? B.div
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 V-02: the subclass reflected method runs first, refuses, and only then does
@@ -399,6 +452,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same, reset, events
@@ -417,7 +471,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -430,6 +483,15 @@ exit: 0
 caught
 E.sub?
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -445,6 +507,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same, Left, reset, events
@@ -463,7 +526,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -476,6 +538,15 @@ exit: 0
 caught
 E.sub?
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -490,6 +561,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Boom, Left, reset, events
@@ -508,7 +580,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -521,6 +592,15 @@ exit: 0
 caught
 X.sub!
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -536,6 +616,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same
@@ -549,7 +630,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -559,6 +639,18 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "93..98"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `Same` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -573,6 +665,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Boom, Left
@@ -586,7 +679,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -596,6 +688,18 @@ code: "lang.error"
 message-contains: "PyException ValueError"
 error-kind: "python.5"
 error-span: "99..104"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `Boom` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -609,6 +713,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same, Left, make, reset, events
@@ -623,7 +728,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -633,6 +737,18 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "97..114"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -648,6 +764,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Same, make, reset, events
@@ -664,7 +781,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -677,6 +793,15 @@ exit: 0
 caught
 E.sub?
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -691,6 +816,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: make, reset, events
@@ -705,7 +831,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -718,6 +843,15 @@ exit: 0
 -95
 make:left make:right L.sub
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -733,6 +867,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: make, reset, events
@@ -747,7 +882,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -761,6 +895,15 @@ exit: 0
 make:left make:right L.div
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 V-04 (division): the same single-evaluation order for `/`.
@@ -773,6 +916,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Right, reset, events
@@ -804,7 +948,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -819,6 +962,15 @@ exit: 0
 6
 R.rsub R.rdiv R.rmul
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -835,6 +987,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 // 位移：非 ASCII 前缀把后面每个表达式的字节位置推后。
@@ -849,7 +1002,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -859,6 +1011,18 @@ code: "lang.error"
 message-contains: "PyException TypeError"
 error-kind: "python.3"
 error-span: "170..175"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `Same` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Notes
 
@@ -874,6 +1038,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Boom, Right, reset, events
@@ -892,7 +1057,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -905,6 +1069,15 @@ exit: 0
 caught
 X.sub!
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -920,6 +1093,7 @@ entry-mode: "program"
 ### Auto
 path: "main.as"
 syntax: "auto-script"
+import-module: "ace-m2/python-1137/pyops_1137.py"
 
 ```auto
 use.py pyops_1137: Seen, reset, events
@@ -935,7 +1109,6 @@ fn main() int {
 ```
 
 ### Probe av
-#ignore
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
@@ -948,6 +1121,15 @@ exit: 0
 107
 S.radd
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `reset` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 

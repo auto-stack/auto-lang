@@ -23,7 +23,7 @@
 //! cache keys must not move).
 
 use ace_core::hir;
-use ace_core::source::{http_ops, json_ops};
+use ace_core::source::{http_ops, json_ops, widget_host_ops};
 use ace_core::source::SourceParts;
 use ace_core::text_resources::TextResourcePlan;
 use ace_core::verify::{CheckedFunction, CheckedModule, ModuleGlobalsPlan};
@@ -782,6 +782,16 @@ impl<'a> SemanticView<'a> {
                 if symbol == ace_core::source::age_package::WIDGET_UUID_SYMBOL)
     }
 
+    pub fn age_widget_host_op(&self, def_index: usize) -> Option<&'static widget_host_ops::WidgetHostOp> {
+        if !self.age_package {
+            return None;
+        }
+        match self.module.defs.get(def_index).map(|def| &def.kind) {
+            Some(hir::DefKind::Intrinsic { symbol, .. }) => widget_host_ops::by_symbol(symbol),
+            _ => None,
+        }
+    }
+
     /// Checked direct call paths that can suspend for a browser HTTP read.
     pub fn age_http_suspends(&self, def_index: usize) -> bool {
         self.http_suspending.contains(&def_index)
@@ -996,6 +1006,17 @@ impl<'a> SemanticView<'a> {
     /// Select the entry function by explicit source name: it must exist, be
     /// a zero-parameter free function with an i32 result (plan §5.1).
     pub fn entry(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
+        self.entry_with(name, false)
+    }
+
+    /// PLAN-1168 T-02: the LANGUAGE channel's entry — an ordinary-language
+    /// `fn main` may return `void` (the script corpus' unit mains, observed
+    /// through their prints) as well as `int`.
+    pub fn entry_language(&self, name: &str) -> Result<&FnFacts<'a>, A2xReject> {
+        self.entry_with(name, true)
+    }
+
+    fn entry_with(&self, name: &str, allow_unit: bool) -> Result<&FnFacts<'a>, A2xReject> {
         let f = self
             .functions
             .iter()
@@ -1016,7 +1037,10 @@ impl<'a> SemanticView<'a> {
                 f.params.len()
             )));
         }
-        if f.result != Ty::I32 {
+        if f.result != Ty::I32
+            && !(allow_unit
+                && matches!(f.result, Ty::Unit | Ty::Dyn | Ty::Str | Ty::StrOwned))
+        {
             return Err(A2xReject::entry(format!(
                 "entry `{}` must result in i32 (found {})",
                 name,
@@ -1280,6 +1304,7 @@ impl<'a> SemanticView<'a> {
                     || self.text_scan_symbol(target).is_some()
                     || self.age_json_op(target).is_some()
                     || self.is_age_widget_uuid(target)
+                    || self.age_widget_host_op(target).is_some()
                     || self.age_widget_http_op(target).is_some()
                     || self.external_by_def(target).is_some()
                     || self.foreign_by_def(target).is_some()
@@ -1897,6 +1922,16 @@ fn collect_trace_defs(
                     )));
                 }
                 continue;
+            }
+            if age_package {
+                if let Some(op) = widget_host_ops::by_symbol(symbol) {
+                    if !bundle.requires.iter().any(|capability| capability == op.capability) {
+                        return Err(A2xReject::unauthorized_intrinsic(format!(
+                            "Widget host intrinsic `{symbol}` requires `{}`", op.capability,
+                        )));
+                    }
+                    continue;
+                }
             }
             if symbol == "__ace_text_lower"
                 || (symbol == "__ace_text_find" && bundle.domain == hir::HirDomain::Closures)

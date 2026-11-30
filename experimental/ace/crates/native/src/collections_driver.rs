@@ -18,6 +18,9 @@ pub(crate) struct Entry {
     pub(crate) owner: ace_av_core::mir::OwnerScope,
     pub(crate) unit: String,
     pub(crate) symbol: String,
+    /// PLAN-1163 (T-03): the language lane's script entry returns `Dyn`;
+    /// the wrapper unboxes an i32 payload for the process exit.
+    pub(crate) dyn_entry: bool,
 }
 /// Immutable declaration projection of an admitted unit. A resident link only
 /// reads these interfaces; it never walks an unchanged unit's MIR body again.
@@ -28,6 +31,14 @@ pub(crate) struct CollectionInterface {
     signature: layout::Descriptor,
     imports: Vec<(String, layout::Descriptor)>,
     entry_eligible: bool,
+    /// PLAN-1163 (T-03): the language lane's script `fn main()` entry —
+    /// zero params, `Unit` result. Only admitted when the caller says the
+    /// language lane owns the request (`unit_entry`); the frozen
+    /// collections/closure lanes keep their i32/bool-only entry.
+    unit_result: bool,
+    /// PLAN-1163 (T-03): the language lane's script `fn main()` entry with
+    /// a `Dyn` result — the wrapper unboxes the tail value's i32 payload.
+    dyn_result: bool,
 }
 pub(crate) fn module_has_collections_instructions(module: &MirModule) -> bool {
     use ace_av_core::mir::{MirInstr, Terminator};
@@ -64,6 +75,33 @@ pub(crate) fn module_has_collections_instructions(module: &MirModule) -> bool {
     })
 }
 
+/// PLAN-1163 (T-03): the ordinary-language dynamic/object value face —
+/// `Dyn`/`Nil`/`Object` slots and the object opcodes. The generic lane's
+/// slot plan has no cell for these; the collections emitter (dynamic
+/// capability) owns them.
+pub(crate) fn module_has_dynamic_value_face(module: &MirModule) -> bool {
+    use ace_av_core::mir::MirInstr;
+    module
+        .types
+        .iter()
+        .any(|t| matches!(t, MirType::Dyn | MirType::Nil | MirType::Object { .. }))
+        || module.funcs.iter().any(|f| {
+            f.blocks.iter().any(|b| {
+                b.instrs.iter().any(|i| {
+                    matches!(
+                        i,
+                        MirInstr::DynPack { .. }
+                            | MirInstr::DynIs { .. }
+                            | MirInstr::DynTake { .. }
+                            | MirInstr::ObjectNew { .. }
+                            | MirInstr::ObjectGet { .. }
+                            | MirInstr::ObjectSet { .. }
+                    )
+                })
+            })
+        })
+}
+
 pub(crate) fn collection_interface(unit: &MirModule) -> Result<CollectionInterface, MnError> {
     let shapes = lower::admit_layouts(unit)?;
     collection_interface_parts(unit, &shapes)
@@ -96,17 +134,24 @@ fn collection_interface_parts(
     }
     let entry_eligible = matches!(&unit.types[function.sig as usize],MirType::Fn(sig)
         if sig.params.is_empty() && matches!(unit.types[sig.result as usize],MirType::I32|MirType::Bool));
+    let unit_result = matches!(&unit.types[function.sig as usize], MirType::Fn(sig)
+        if sig.params.is_empty() && matches!(unit.types[sig.result as usize], MirType::Unit));
+    let dyn_result = matches!(&unit.types[function.sig as usize], MirType::Fn(sig)
+        if sig.params.is_empty() && matches!(unit.types[sig.result as usize], MirType::Dyn));
     Ok(CollectionInterface {
         owner: unit.owner.clone(),
         name: function.name.clone(),
         signature: shapes[function.sig as usize].clone(),
         imports,
         entry_eligible,
+        unit_result,
+        dyn_result,
     })
 }
 fn check_interfaces<'a>(
     interfaces: impl IntoIterator<Item = &'a CollectionInterface>,
     entry: &str,
+    unit_entry: bool,
 ) -> Result<Entry, MnError> {
     let mut functions = HashMap::new();
     let mut owner = None;
@@ -139,21 +184,25 @@ fn check_interfaces<'a>(
         return Err(bad("entry is missing or ambiguous"));
     }
     let entry = hits[0];
-    if !entry.entry_eligible {
+    // PLAN-1163 (T-03): the language lane additionally admits the script
+    // `fn main()` Unit entry; every frozen caller passes `unit_entry = false`
+    // and keeps the i32/bool-only rule.
+    if !(entry.entry_eligible || (unit_entry && (entry.unit_result || entry.dyn_result))) {
         return Err(bad("entry must take no arguments and return int or bool"));
     }
     Ok(Entry {
         owner: entry.owner.clone(),
         unit: entry.name.clone(),
         symbol: crate::symbols::function_symbol(&entry.owner, &entry.name),
+        dyn_entry: entry.dyn_result,
     })
 }
-fn check_closure(units: &[MirModule], entry: &str) -> Result<Entry, MnError> {
+fn check_closure(units: &[MirModule], entry: &str, unit_entry: bool) -> Result<Entry, MnError> {
     let interfaces: Vec<_> = units
         .iter()
         .map(collection_interface)
         .collect::<Result<_, _>>()?;
-    check_interfaces(&interfaces, entry)
+    check_interfaces(&interfaces, entry, unit_entry)
 }
 
 #[derive(Clone)]
@@ -170,7 +219,7 @@ pub(crate) fn check_resident_interfaces<'a>(
     interfaces: impl IntoIterator<Item = &'a CollectionInterface>,
     entry: &str,
 ) -> Result<(), MnError> {
-    check_interfaces(interfaces, entry).map(|_| ())
+    check_interfaces(interfaces, entry, false).map(|_| ())
 }
 
 /// PLAN-923 V-08: the shared restore verification chain's output — the
@@ -333,7 +382,7 @@ impl MnDriver {
         workdir: &Path,
         obs: &mut Obs,
     ) -> Result<(MnBuild, link_driver::PeRun, Option<art::Blob>, [String; 3]), MnError> {
-        let entry = check_interfaces(units.iter().map(|unit| &unit.interface), entry)?;
+        let entry = check_interfaces(units.iter().map(|unit| &unit.interface), entry, false)?;
         let (lld, sdk, kernel32) = obs.span("link_identity", |_| {
             link_driver::collections_link_identities()
         })?;
@@ -513,8 +562,9 @@ impl MnDriver {
             })?;
             let units = cold.units;
             drop(cold.env);
-            let (build, run) = self
-                .collections_units_inner(&units, source, entry, workdir, support, &mut obs, true)?;
+            let (build, run) = self.collections_units_inner(
+                &units, source, entry, workdir, support, &mut obs, true, false,
+            )?;
             let run = run.ok_or_else(|| bad("missing candidate execution"))?;
             Ok((
                 run.exit_code,
@@ -545,7 +595,7 @@ impl MnDriver {
         obs: &mut Obs,
         execute: bool,
     ) -> Result<MnBuild, MnError> {
-        self.collections_units_inner(units, source, entry, workdir, support, obs, execute)
+        self.collections_units_inner(units, source, entry, workdir, support, obs, execute, false)
             .map(|r| r.0)
     }
 
@@ -558,8 +608,27 @@ impl MnDriver {
         support: Option<&Path>,
         obs: &mut Obs,
         execute: bool,
+        unit_entry: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
-        let entry_meta = check_closure(units, entry)?;
+        let entry_meta = check_closure(units, entry, unit_entry)?;
+        // PLAN-1163 (T-03): a Dyn-result language entry unboxes its i32
+        // tail value for the process exit; every other entry keeps the
+        // frozen cell ABI.
+        self.collections_exit_mode = if entry_meta.dyn_entry {
+            let entry_unit = units
+                .iter()
+                .find(|u| u.funcs[0].name == entry_meta.unit)
+                .ok_or_else(|| bad("entry unit is missing from the split set"))?;
+            let layouts = crate::collections_layout::descriptors(entry_unit)?;
+            let idx = entry_unit
+                .types
+                .iter()
+                .position(|t| matches!(t, MirType::I32))
+                .ok_or_else(|| bad("Dyn entry has no i32 descriptor"))?;
+            crate::collections_lower::ExitMode::DynI32(layouts[idx].words())
+        } else {
+            crate::collections_lower::ExitMode::Cell
+        };
         let mir_bytes: u64 = units.iter().map(|u| u.heap_estimate() as u64).sum();
         if mir_bytes > crate::resources::PARTITION_CAPS[0] {
             return Err(MnError::Resource(
@@ -571,13 +640,38 @@ impl MnDriver {
         let runtime = obs.span("runtime_prepare", |_| runtime::prepare(support))?;
         obs.counter("runtime_cargo_invocations", runtime.cargo_invocations);
         let identity = runtime.identity.clone();
-        let (objects, entries) = self.collect_objects(
+        // PLAN-1170 T-03 (D-1170-04): an ordinary-language program with
+        // error edges propagates failures through the link's language-error
+        // record. The axis rides the unit cache identity (the same unit emits
+        // differently), the shim object carries the record, and the
+        // request's wrapper reports an uncaught failure.
+        let lang_err = unit_entry && units.iter().any(|u| lower::module_has_error_edges(u));
+        self.collections_lang_error = lang_err;
+        let (mut objects, entries) = self.collect_objects(
             units,
-            &|u, fp| CoffMeta::for_collections_unit(u, fp, &identity),
-            &lower::emit_unit_coff,
+            &|u, fp| {
+                let mut meta = CoffMeta::for_collections_unit(u, fp, &identity)?;
+                if lang_err {
+                    meta.flags.push(';');
+                    meta.flags.push_str(crate::console::LANG_ERROR_CACHE_AXIS);
+                }
+                Ok(meta)
+            },
+            &|u| lower::emit_unit_coff_language(u, lang_err),
             obs,
             None,
         )?;
+        if lang_err {
+            crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )?;
+            objects.push(ObjectInput {
+                name: "mn-lang-error-shim".into(),
+                bytes: crate::console::emit_lang_error_shim_coff(false, self.lang_nonce)?,
+            });
+        }
         let (lld, sdk, kernel32) = obs.span("link_identity", |_| {
             link_driver::collections_link_identities()
         })?;
@@ -655,13 +749,13 @@ impl MnDriver {
             // The in-memory identity still describes every admitted unit. It
             // cannot be restored: no store id is emitted for an ephemeral build.
             for (unit, object) in units.iter().zip(&objects) {
-                let meta =
-                    CoffMeta::for_collections_unit(unit, cache::unit_fp(unit), &manifest.runtime)?;
+                let fp = cache::unit_fp_for(unit);
+                let meta = CoffMeta::for_collections_unit(unit, fp.clone(), &manifest.runtime)?;
                 manifest.units.push(art::Unit {
                     meta: (&meta).into(),
                     mir: art::Blob {
                         kind: "mir".into(),
-                        hash: cache::unit_fp(unit),
+                        hash: fp,
                         len: 0,
                         pages: vec![],
                         slice_offset: None,
@@ -983,7 +1077,7 @@ impl MnDriver {
             mir_bytes.push(unit.heap_estimate());
             units.push(unit);
         }
-        let entry = check_closure(&units, &manifest.entry)?;
+        let entry = check_closure(&units, &manifest.entry, false)?;
         if entry.symbol != manifest.entry_symbol || entry.unit != manifest.entry {
             return Err(bad("entry identity/symbol mismatch"));
         }
@@ -1062,7 +1156,7 @@ impl MnDriver {
             .into_iter()
             .filter_map(|(name, unit)| needed.contains(&name).then_some(unit))
             .collect();
-        let entry = check_closure(&units, entry_name)?;
+        let entry = check_closure(&units, entry_name, false)?;
         let observed_hash =
             obs.span("runtime_identity", |_| runtime::file_hash(runtime_library))?;
         if observed_hash != runtime_hash {
@@ -1141,10 +1235,20 @@ impl MnDriver {
         execute: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
         self.last_collections_run = None;
-        let knobs = self.resource_knobs;
+        let mut knobs = self.resource_knobs;
+        // PLAN-1163 (T-03): consume the request's exit derivation (the
+        // language lane's Dyn entry); every other path keeps the cell ABI.
+        let exit_mode = std::mem::take(&mut self.collections_exit_mode);
+        // PLAN-1170 T-03: consume the request's language-error report flag.
+        knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
-            lower::emit_wrapper_coff(symbol, &knobs)
+            match exit_mode {
+                lower::ExitMode::Cell => lower::emit_wrapper_coff(symbol, &knobs),
+                lower::ExitMode::DynI32(words) => {
+                    lower::emit_wrapper_coff_dyn_entry(symbol, &knobs, words)
+                }
+            }
         })?;
         obs.ledger.charge(Partition::Staging, wrapper.len() as u64);
         if !obs.ledger.violations().is_empty() {
@@ -1342,7 +1446,7 @@ mod tests {
             .position(|u| u.funcs[0].name == "d_value")
             .unwrap();
         units[slot] = foreign;
-        assert!(check_closure(&units, "main")
+        assert!(check_closure(&units, "main", false)
             .err()
             .unwrap()
             .message()
@@ -1352,6 +1456,6 @@ mod tests {
             "mn.at",
         )
         .unwrap();
-        assert!(check_closure(&ambiguous.units, "d_main").is_err());
+        assert!(check_closure(&ambiguous.units, "d_main", false).is_err());
     }
 }

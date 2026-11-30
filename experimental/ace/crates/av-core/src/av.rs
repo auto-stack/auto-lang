@@ -714,7 +714,13 @@ fn execute_module_impl_with_host(
             // provider 语义；其缺席在执行点具名 fail-closed。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
-    });
+            && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+            // PLAN-1150：Shell 宿主内建同律——本域 PlatformCall 分流，宿主
+            // 经按次运行的挂载作用域提供；缺席在执行点具名 fail-closed。
+            // `shell_run` 例外：它把捕获的流写进 console，所以要 console 宿主。
+            && !(crate::shell_host::is_shell_symbol(&h.symbol)
+                && h.symbol != crate::shell_host::RUN)
+        });
     let needs_platform = m
         .host_imports
         .iter()
@@ -1458,6 +1464,8 @@ pub struct SuspendedHttp {
 pub enum HttpEntryOutcome {
     Completed(ExecOutcome, ExecTrace),
     Suspended(SuspendedHttp),
+    /// PLAN-1134（T-02）：本执行段用完步数预算，帧保留待续（不提交、不结算）。
+    Sliced(SuspendedHttp),
 }
 
 /// PLAN-108（T-03c M2/M3）：携带宿主 HTTP provider 的会话派发入口
@@ -1471,9 +1479,32 @@ pub fn execute_program_entry_args_with_http(
     args: &[EntryArg<'_>],
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
 ) -> (ExecOutcome, ExecTrace) {
-    match execute_program_http_resumable(prog, def_id, limits, cancel, args, http, None) {
+    execute_program_entry_args_with_hosts(prog, def_id, limits, cancel, args, http, None)
+}
+
+/// Dispatch an entry with optional HTTP and widget-host providers.
+pub fn execute_program_entry_args_with_hosts(
+    prog: &crate::program_snapshot::ProgramSnapshot,
+    def_id: &str,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    args: &[EntryArg<'_>],
+    http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
+) -> (ExecOutcome, ExecTrace) {
+    match execute_program_http_resumable_with_widget_host(
+        prog,
+        def_id,
+        limits,
+        cancel,
+        args,
+        http,
+        widget_host,
+        None,
+        None,
+    ) {
         HttpEntryOutcome::Completed(out, trace) => (out, trace),
-        HttpEntryOutcome::Suspended(_) => (
+        HttpEntryOutcome::Suspended(_) | HttpEntryOutcome::Sliced(_) => (
             ExecOutcome::Infra("http.client: parked without a resume lane".into()),
             ExecTrace::default(),
         ),
@@ -1491,12 +1522,33 @@ pub fn execute_program_http_resumable(
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
     resume: Option<SuspendedHttp>,
 ) -> HttpEntryOutcome {
+    execute_program_http_resumable_with_widget_host(prog, def_id, limits, cancel, args, http, None, resume, None)
+}
+
+/// PLAN-1134（T-02）/ PLAN-1146：统一入口——`slice` = 本次执行段的步数预算
+/// （`None` = 一次跑完，旧语义逐字节不变）。用尽即返回
+/// [`HttpEntryOutcome::Sliced`]，帧全部保留；调用方在**两次派发之间**处理
+/// 输入/绘制，再以 `resume` 传回继续。让出点**不产生提交**（handler 的提交在
+/// 体尾统一一次）。`widget_host` 是 master 侧（PLAN-1146 系）加的控件宿主通道。
+#[allow(clippy::too_many_arguments)]
+pub fn execute_program_http_resumable_with_widget_host(
+    prog: &crate::program_snapshot::ProgramSnapshot,
+    def_id: &str,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    args: &[EntryArg<'_>],
+    http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
+    resume: Option<SuspendedHttp>,
+    slice: Option<u64>,
+) -> HttpEntryOutcome {
     let (mut st, values) = match resume {
         Some(s) => (*s.st, s.values),
         None => {
             let mut st = LoopState {
                 arena: crate::owned_text::StrArena::new(),
                 http,
+                widget_host,
                 ..Default::default()
             };
             st.trace.arena = Some(st.arena.clone());
@@ -1545,8 +1597,17 @@ pub fn execute_program_http_resumable(
         return HttpEntryOutcome::Completed(out, st.trace);
     };
     let view = prog.unit_view_at(slot as u32);
-    let out = dispatch(&view, limits, cancel, &values, &mut st, None, false)
-        .expect("no budget: the loop always terminates with an outcome");
+    let out = match dispatch(&view, limits, cancel, &values, &mut st, slice, false) {
+        Some(out) => out,
+        None => {
+            // 步数预算用尽：帧/值/arena 全留，交调用方在两段之间处理输入。
+            return HttpEntryOutcome::Sliced(SuspendedHttp {
+                st: Box::new(st),
+                def_id: def_id.to_string(),
+                values,
+            });
+        }
+    };
     if st.http_park.is_some() {
         return HttpEntryOutcome::Suspended(SuspendedHttp {
             st: Box::new(st),
@@ -2115,6 +2176,8 @@ struct LoopState {
     /// PLAN-108（T-03c M2）：宿主 HTTP provider（UI 桥注入；None=HttpCall
     /// 具名 fail-closed——M1 语义保持）。
     http: Option<std::sync::Arc<std::sync::Mutex<dyn crate::http_client::HttpProvider>>>,
+    /// PLAN-120 (T-14): host readback/effect provider for checked widgets.
+    widget_host: Option<std::sync::Arc<std::sync::Mutex<dyn crate::widget_host::WidgetHostProvider>>>,
     /// PLAN-108（T-03c M3）：Http 挂起簿记——Some=HttpCall 已启动 job 并挂起
     /// （ip 回退、帧保留）；续跑 poll job，命中则写 dst 继续。
     http_park: Option<HttpPark>,
@@ -4465,7 +4528,12 @@ fn dispatch_with_host<V: ModuleView>(
             // 分流；进程内执行无外部 provider 语义）。
             && !crate::json_value::is_json_symbol(&h.symbol)
             && h.symbol != crate::widget_identity::SYMBOL
-    });
+            && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+            // PLAN-1150：Shell 宿主内建同律（本域 PlatformCall 分流）；
+            // `shell_run` 的流要写进 console，所以它算 console import。
+            && !(crate::shell_host::is_shell_symbol(&h.symbol)
+                && h.symbol != crate::shell_host::RUN)
+        });
     let needs_platform = v
         .host_imports()
         .iter()
@@ -8331,16 +8399,17 @@ fn dispatch_with_host<V: ModuleView>(
                                     return Some(out);
                                 }
                             } else {
-                                let materialized =
-                                    dyn_materialize_to(d.as_value(), &want);
+                                // A record read as an object (a dynamic row
+                                // whose field is taken by name) presents its
+                                // fields under the descriptor's names; the
+                                // packed record itself stays a record.
+                                let materialized = record_as_object(d.as_value(), d.ty(), &want)
+                                    .or_else(|| dyn_materialize_to(d.as_value(), &want));
                                 match materialized {
                                     Some(m) => {
-                                        if let Err(out) = commit_slot_write(
-                                            st,
-                                            *dst as usize,
-                                            m,
-                                            limits,
-                                        ) {
+                                        if let Err(out) =
+                                            commit_slot_write(st, *dst as usize, m, limits)
+                                        {
                                             return Some(out);
                                         }
                                     }
@@ -8355,6 +8424,20 @@ fn dispatch_with_host<V: ModuleView>(
                                         });
                                     }
                                 }
+                            }
+                        }
+                        // A `List` slot carries its rows as bare objects
+                        // (model state, object literals); only rows copied
+                        // out of a record list are boxed. Taking a bare
+                        // object as an object is the same tolerance
+                        // `ObjectGet` grants below - either form is a row.
+                        inner @ Value::Object(_)
+                            if matches!(want, crate::dynamic::DynType::Object) =>
+                        {
+                            if let Err(out) =
+                                commit_slot_write(st, *dst as usize, inner.clone(), limits)
+                            {
+                                return Some(out);
                             }
                         }
                         other => {
@@ -8708,6 +8791,10 @@ fn dispatch_with_host<V: ModuleView>(
                         Value::U64(value) => value.to_string().into_bytes(),
                         Value::F32(value) => value.to_string().into_bytes(),
                         Value::F64(value) => fmt_console_f64(value).into_bytes(),
+                        // PLAN-131：bool 参与文本插值（`f"show = ${.flag}"`）。
+                        Value::Bool(value) => {
+                            if value { b"true".to_vec() } else { b"false".to_vec() }
+                        }
                         // PLAN-117（round-36 ②）：json 值链的 Dyn 标量显示
                         //（`p.sort_key.str()`——成员读的 Dyn 标量落文本）。
                         Value::Dyn(d) => match d.as_value() {
@@ -8716,12 +8803,21 @@ fn dispatch_with_host<V: ModuleView>(
                             Value::U32(v) => v.to_string().into_bytes(),
                             Value::I64(v) => v.to_string().into_bytes(),
                             Value::F32(v) => v.to_string().into_bytes(),
+                            // PLAN-1149（Q2=A）：装箱的 f64/bool 按各自类型的规则显示
+                            //（f64 与具体 f64 同走控制台格式；bool 为 `true`/`false`）。
+                            Value::F64(v) => fmt_console_f64(*v).into_bytes(),
+                            Value::U64(v) => v.to_string().into_bytes(),
+                            Value::Bool(v) => {
+                                if *v { b"true".to_vec() } else { b"false".to_vec() }
+                            }
                             Value::Str(h) => h.bytes().to_vec(),
+                            // 装箱的是不能直接显示的载荷（列表、记录……）：语言陷阱，
+                            // 不是基础设施故障。
                             other => {
-                                return Some(ExecOutcome::Infra(format!(
-                                    "text-display operand holds Dyn({}) (admission violation)",
-                                    other.type_name(),
-                                )))
+                                return Some(ExecOutcome::Trap {
+                                    kind: crate::contract::TrapKind::DynTypeMismatch,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                })
                             }
                         },
                         other => {
@@ -9435,6 +9531,123 @@ fn dispatch_with_host<V: ModuleView>(
                                 message: format!("widget.identity: {error:?}"),
                                 span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
                             }),
+                        }
+                        continue;
+                    }
+                    if crate::widget_host::is_widget_host_symbol(&h.symbol) {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "widget host call exceeds call depth".into(),
+                            });
+                        }
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let arg_vals: Vec<Value> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter().map(|s| fr.slots[*s as usize].clone()).collect()
+                        };
+                        match crate::widget_host::dispatch(&h.symbol, &arg_vals, st.widget_host.as_ref()) {
+                            Ok(value) => {
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = value;
+                            }
+                            Err(crate::host::HostError::Cancelled) => {
+                                return Some(ExecOutcome::Cancelled);
+                            }
+                            Err(crate::host::HostError::Resource) => {
+                                return Some(ExecOutcome::Resource {
+                                    kind: ResourceKind::DynTypeNodes,
+                                    message: "widget host call exceeded its budget".into(),
+                                });
+                            }
+                            Err(crate::host::HostError::Io(message)) => {
+                                return Some(ExecOutcome::Error {
+                                    message,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                });
+                            }
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "widget host call exceeded wall budget".into(),
+                            });
+                        }
+                        continue;
+                    }
+                    // PLAN-1150：Shell 宿主内建复用同一 PlatformCall 指令——
+                    // 执行 = shell_host::dispatch（按次运行挂载的宿主），返回
+                    // 真实 Value（Str / Dyn 记录列表 / I32）写回槽位；宿主拒绝
+                    // 带消息成为 ExecOutcome::Error，`exit` 直接终止求值。
+                    // `shell_run` 捕获的两条流是本次运行的 console 输出：经
+                    // 同一个 console 宿主、同一套字节预算写出，再写回退出码。
+                    if crate::shell_host::is_shell_symbol(&h.symbol) {
+                        if st.frames.len() >= limits.max_frames {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::Frames,
+                                message: "shell host call exceeds call depth".into(),
+                            });
+                        }
+                        // 取消先于宿主调用：标志已置位则宿主不被调用。
+                        if CancelCheck::poll(cancel) {
+                            return Some(ExecOutcome::Cancelled);
+                        }
+                        let arg_vals: Vec<Value> = {
+                            let fr = st.frames.last().expect("frame");
+                            args.iter().map(|s| fr.slots[*s as usize].clone()).collect()
+                        };
+                        match crate::shell_host::dispatch(&h.symbol, &arg_vals) {
+                            Ok(crate::shell_host::ShellOutcome::Exit(code)) => {
+                                return Some(ExecOutcome::Exit { code });
+                            }
+                            Ok(crate::shell_host::ShellOutcome::Value(value)) => {
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = value;
+                            }
+                            Ok(crate::shell_host::ShellOutcome::Through { status, stdout, stderr }) => {
+                                let Some(provider) = host.as_deref_mut() else {
+                                    return Some(ExecOutcome::Infra(
+                                        "host.unauthorized: shell_run needs a console host".into(),
+                                    ));
+                                };
+                                // stdout before stderr, the order a run's
+                                // console report keeps.
+                                for (stream, bytes) in [
+                                    (crate::host::Stream::Stdout, stdout.as_bytes()),
+                                    (crate::host::Stream::Stderr, stderr.as_bytes()),
+                                ] {
+                                    if let Err(out) = write_console_output(
+                                        provider, st, limits, cancel, started, stream, bytes,
+                                    ) {
+                                        return Some(out);
+                                    }
+                                }
+                                let fr = st.frames.last_mut().expect("frame");
+                                fr.slots[*dst as usize] = Value::I32(status);
+                            }
+                            Err(crate::host::HostError::Cancelled) => {
+                                return Some(ExecOutcome::Cancelled);
+                            }
+                            Err(crate::host::HostError::Resource) => {
+                                return Some(ExecOutcome::Resource {
+                                    kind: ResourceKind::DynTypeNodes,
+                                    message: "shell host call exceeded its budget".into(),
+                                });
+                            }
+                            Err(crate::host::HostError::Io(message)) => {
+                                return Some(ExecOutcome::Error {
+                                    message,
+                                    span: span_of(func, flat).map(|sp| v.map_span(func_idx, sp)),
+                                });
+                            }
+                        }
+                        if started.elapsed() > limits.wall {
+                            return Some(ExecOutcome::Resource {
+                                kind: ResourceKind::ExecutionWall,
+                                message: "shell host call exceeded wall budget".into(),
+                            });
                         }
                         continue;
                     }
@@ -12141,6 +12354,81 @@ fn console_output_limit(message: &str) -> ExecOutcome {
         message: message.into(),
     }
 }
+
+/// PLAN-1150: `shell_run`'s captured streams are console output. They go
+/// through the same provider and the same budgets as a `print` line — the
+/// per-call and per-run byte caps, fuel, cancel and the wall clock — one
+/// call per chunk, without adding a line break.
+fn write_console_output(
+    provider: &mut dyn crate::host::ConsoleHost,
+    st: &mut LoopState,
+    limits: &ExecLimits,
+    cancel: &CancelFlag,
+    started: std::time::Instant,
+    stream: crate::host::Stream,
+    bytes: &[u8],
+) -> Result<(), ExecOutcome> {
+    for chunk in bytes.chunks(crate::host::MAX_CALL_BYTES) {
+        let len = chunk.len();
+        let total = st
+            .output_bytes
+            .checked_add(len)
+            .ok_or_else(|| console_output_limit("run length overflow"))?;
+        if total > crate::host::MAX_RUN_BYTES {
+            return Err(console_output_limit(
+                "console output byte budget exceeded",
+            ));
+        }
+        let peak = st
+            .slot_bytes
+            .checked_add(len.saturating_mul(2))
+            .ok_or_else(|| console_output_limit("output memory overflow"))?;
+        if peak > limits.max_slot_bytes {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::SlotBytes,
+                message: "console staging + retained output exceeds memory budget".into(),
+            });
+        }
+        let steps = st
+            .steps
+            .checked_add(len as u64)
+            .ok_or_else(|| console_output_limit("fuel overflow"))?;
+        if steps > limits.max_steps {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::InstrSteps,
+                message: "console byte work exceeds fuel".into(),
+            });
+        }
+        st.steps = steps;
+        if CancelCheck::poll(cancel) {
+            return Err(ExecOutcome::Cancelled);
+        }
+        if started.elapsed() > limits.wall {
+            return Err(ExecOutcome::Resource {
+                kind: ResourceKind::ExecutionWall,
+                message: "console preparation exceeded wall budget".into(),
+            });
+        }
+        st.trace.peak_slot_bytes = st.trace.peak_slot_bytes.max(peak as u64);
+        let result = {
+            let _scope = crate::host::ProviderScope::enter()
+                .ok_or_else(|| ExecOutcome::Infra("host.reentry".into()))?;
+            provider.write(stream, chunk, cancel)
+        };
+        result.map_err(|e| match e {
+            crate::host::HostError::Resource => {
+                console_output_limit("provider output resource failure")
+            }
+            crate::host::HostError::Cancelled => ExecOutcome::Cancelled,
+            crate::host::HostError::Io(message) => {
+                ExecOutcome::Infra(format!("host.io: {message}"))
+            }
+        })?;
+        st.output_bytes = total;
+        st.slot_bytes += len;
+    }
+    Ok(())
+}
 /// Borrow/projection happens before formatting; never clone an unbounded text root.
 /// PLAN-967 F0: materialize the borrowed bytes of a ViewText lane from
 /// the guest slot — an owned `Str` root or a `StrView` (static or
@@ -12167,6 +12455,48 @@ impl ForeignView<'_> {
 /// 之外，允许 `List(Dyn)` 逐元素物化到 `List(elem)`（每个元素自身的描述符
 /// 必须与目标 elem 相容；不可物化 = None → 调用侧维持既有 trap）。纯 share
 /// 语义：不改动源 Dyn 值，新铸目标容器。
+/// A packed record taken as an object: one entry per declared field, keyed by
+/// the descriptor's field names. Only the object target applies - any other
+/// mismatch keeps the ordinary type trap.
+fn record_as_object(
+    value: &Value,
+    descriptor: &crate::dynamic::DynType,
+    want: &crate::dynamic::DynType,
+) -> Option<Value> {
+    if !matches!(want, crate::dynamic::DynType::Object) {
+        return None;
+    }
+    let crate::dynamic::DynType::Record { fields, .. } = descriptor else {
+        return None;
+    };
+    let Value::Record(record) = value else {
+        return None;
+    };
+    if fields.len() != record.fields.len() {
+        return None;
+    }
+    let entries = fields
+        .iter()
+        .zip(&record.fields)
+        .map(|(field, value)| {
+            // Object entries hold boxed values, as every object literal does.
+            crate::dynamic::DynValue::pack(value.clone(), field.ty.clone())
+                .ok()
+                .map(|packed| {
+                    (
+                        ObjectKey::Text(crate::contract::StrHandle::detached(
+                            field.name.as_bytes().to_vec().into(),
+                        )),
+                        Value::Dyn(std::rc::Rc::new(packed)),
+                    )
+                })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Value::Object(std::rc::Rc::new(std::cell::RefCell::new(
+        ObjectData { entries },
+    ))))
+}
+
 fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<Value> {
     match (value, want) {
         (Value::Dyn(d), want) => dyn_materialize_to(d.as_value(), want),
@@ -12179,6 +12509,14 @@ fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<V
             Some(Value::List(crate::contract::ListHandle::detached(out)))
         }
         (Value::Object(_), crate::dynamic::DynType::Object) => Some(value.clone()),
+        // A row's bare object meets an opaque dynamic element (a nested
+        // `children` list handed to a `List` parameter): box it as an
+        // object, the form every dynamic-list element otherwise takes.
+        (value @ Value::Object(_), crate::dynamic::DynType::Dyn) => {
+            crate::dynamic::DynValue::pack(value.clone(), crate::dynamic::DynType::Object)
+                .ok()
+                .map(|d| Value::Dyn(std::rc::Rc::new(d)))
+        }
         (Value::Str(_), crate::dynamic::DynType::Str) => Some(value.clone()),
         (Value::I32(_), crate::dynamic::DynType::I32) => Some(value.clone()),
         (Value::I64(_), crate::dynamic::DynType::I64) => Some(value.clone()),
@@ -12188,6 +12526,13 @@ fn dyn_materialize_to(value: &Value, want: &crate::dynamic::DynType) -> Option<V
         (Value::Bool(_), crate::dynamic::DynType::Bool) => Some(value.clone()),
         (Value::Char(_), crate::dynamic::DynType::Char) => Some(value.clone()),
         (Value::Nil, crate::dynamic::DynType::Nil) => Some(Value::Nil),
+        // A dynamic number taken as a wider numeric type widens (a row's
+        // integer handed to a float parameter). Lossless directions only:
+        // narrowing keeps the type trap.
+        (Value::I32(value), crate::dynamic::DynType::F32) => Some(Value::F32(*value as f32)),
+        (Value::I32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
+        (Value::F32(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
+        (Value::I64(value), crate::dynamic::DynType::F64) => Some(Value::F64(*value as f64)),
         _ => None,
     }
 }

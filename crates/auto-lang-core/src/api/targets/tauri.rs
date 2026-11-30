@@ -37,8 +37,12 @@ impl TauriGenerator {
             return self.to_rust_type(inner);
         }
 
-        // Handle optional types (ending with ?)
-        let (base_type, is_optional) = if let Some(inner) = trimmed.strip_suffix('?') {
+        // Handle optional types: Auto prefix `?T` (the form the examples use)
+        // and suffix `T?`. PLAN-1073: the prefix form used to fall through
+        // verbatim (`-> ?Todo` — not Rust).
+        let (base_type, is_optional) = if let Some(inner) = trimmed.strip_prefix('?') {
+            (inner, true)
+        } else if let Some(inner) = trimmed.strip_suffix('?') {
             (inner, true)
         } else {
             (trimmed, false)
@@ -121,7 +125,9 @@ impl TauriGenerator {
 
         // SSE: add on_event: tauri::ipc::Channel parameter
         if is_sse {
-            params.push("on_event: tauri::ipc::Channel".to_string());
+            // Tauri 2.13: the item type is a type parameter (`Channel` alone
+            // defaults to `InvokeResponseBody`, which a JSON value is not).
+            params.push("on_event: tauri::ipc::Channel<serde_json::Value>".to_string());
         }
 
         let call_args: Vec<String> = endpoint.params.iter().map(|p| p.name.to_string()).collect();
@@ -207,35 +213,36 @@ impl TauriGenerator {
         // Plan 329: SSE handler → for loop + channel.emit (streaming).
         // Non-SSE → call api::fn and return result.
         if is_sse {
-            // SSE: iterate the generator stream and emit each item via Channel
+            // SSE: the backend adapter yields a `futures::Stream` of items;
+            // each is emitted to the command's Channel as it arrives.
+            // PLAN-1073: this used to be a synchronous `for` loop over the
+            // adapter — the transpiled stream is `impl futures::Stream`, so
+            // that body did not compile.
+            lines.push(format!("{}use futures::StreamExt;", self.indent));
             lines.push(format!(
-                "{}for item in api::{}({}) {{",
+                "{}let mut items = std::pin::pin!(api::{}({}));",
                 self.indent,
                 endpoint.fn_name,
                 call_args.join(", ")
             ));
             lines.push(format!(
-                "{}{}let _ = on_event.emit(serde_json::json!(item));",
+                "{}while let Some(item) = items.next().await {{",
+                self.indent
+            ));
+            lines.push(format!(
+                "{}{}let _ = on_event.send(serde_json::json!(item));",
                 self.indent, self.indent
             ));
             lines.push(format!("{}}}", self.indent));
         } else {
-            let rt = endpoint.return_type.trim();
-            if rt == "()" || rt == "void" {
-                lines.push(format!(
-                    "{}api::{}({})",
-                    self.indent,
-                    endpoint.fn_name,
-                    call_args.join(", ")
-                ));
-            } else {
-                lines.push(format!(
-                    "{}api::{}({})",
-                    self.indent,
-                    endpoint.fn_name,
-                    call_args.join(", ")
-                ));
-            }
+            // The adapter returns exactly the command's declared type (unit
+            // included), so the call is the whole body.
+            lines.push(format!(
+                "{}api::{}({})",
+                self.indent,
+                endpoint.fn_name,
+                call_args.join(", ")
+            ));
         }
 
         lines.push("}".to_string());
@@ -275,7 +282,7 @@ impl TauriGenerator {
         output.push("".to_string());
 
         // Type definitions
-        let types = self.generate_types(module);
+        let types = self.generate_types(module, None);
         if !types.is_empty() {
             output.push(types);
             output.push("".to_string());
@@ -315,10 +322,27 @@ impl TauriGenerator {
         lines.join("\n")
     }
 
-    /// Generate type definitions
-    fn generate_types(&self, module: &ApiModule) -> String {
+    /// Generate type definitions.
+    ///
+    /// PLAN-1073: `types_crate = Some(ident)` emits a re-export of the
+    /// contract types from the generated backend crate instead of inline
+    /// structs — one definition of each record serves the command signatures
+    /// (`-> Todo`) and the backend bodies (`api::Todo`), so the two cannot
+    /// drift into same-name/different-type halves. `None` keeps the inline
+    /// emission (default; byte-identical to the pre-1073 output).
+    fn generate_types(&self, module: &ApiModule, types_crate: Option<&str>) -> String {
         if module.types.is_empty() {
             return String::new();
+        }
+
+        if let Some(ident) = types_crate {
+            let names = module
+                .types
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return format!("pub use {ident}::types::{names};\n");
         }
 
         let mut lines = vec![
@@ -359,12 +383,42 @@ impl TauriGenerator {
     }
 }
 
+/// PLAN-1073: the IPC-facing Rust type for an Auto type — exactly what the
+/// generated command signature uses (`int` → `i32`, `str` → `String`, …).
+/// The backend adapter is generated against this same mapping so a command's
+/// parameter types and the adapter's always agree.
+pub fn tauri_ipc_type(auto_type: &str) -> String {
+    TauriGenerator::new().to_rust_type(auto_type)
+}
+
 impl TargetGenerator for TauriGenerator {
     fn generate(&self, module: &ApiModule) -> String {
+        self.generate_with_types(module, None)
+    }
+
+    fn extension(&self) -> &str {
+        ".rs"
+    }
+
+    fn subdirectory(&self) -> &str {
+        "tauri"
+    }
+}
+
+impl TauriGenerator {
+    /// PLAN-1073: the `TargetGenerator::generate` emission with the contract
+    /// types sourced from `types_crate` (see [`Self::generate_types`]).
+    pub fn generate_with_types(&self, module: &ApiModule, types_crate: Option<&str>) -> String {
         let mut output = Vec::new();
+        // The wired form calls `api::<fn>`: bind the backend crate the shell
+        // named. An expression path resolves in this module, not in the
+        // parent, so the shell-root alias alone does not reach `commands`.
+        if types_crate.is_some() {
+            output.push("use crate::api;".to_string());
+        }
 
         // Generate type definitions
-        let types = self.generate_types(module);
+        let types = self.generate_types(module, types_crate);
         if !types.is_empty() {
             output.push(types);
         }
@@ -383,14 +437,6 @@ impl TargetGenerator for TauriGenerator {
         output.push(self.generate_registration(&module.endpoints));
 
         output.join("\n")
-    }
-
-    fn extension(&self) -> &str {
-        ".rs"
-    }
-
-    fn subdirectory(&self) -> &str {
-        "tauri"
     }
 }
 
@@ -485,5 +531,49 @@ mod tests {
         let result = gen.generate_command(&endpoint);
         assert!(result.contains("#[tauri::command]"));
         assert!(result.contains("pub fn get_user(id: i32) -> User"));
+    }
+
+    /// PLAN-1073: contract types have one definition — the backend crate's.
+    /// `generate_with_types(Some)` re-exports them and emits no inline
+    /// struct; `None` is byte-identical to the default `generate` (fixture
+    /// lock unchanged).
+    #[test]
+    fn plan1073_types_reexport_from_backend_crate_or_inline_default() {
+        let module = crate::api::ApiModule {
+            name: "api".into(),
+            endpoints: vec![],
+            types: vec![crate::api::ApiType {
+                name: "Todo".into(),
+                fields: vec![],
+                doc: None,
+                alias_of: None,
+            }],
+        };
+        let gen = TauriGenerator::new();
+        use crate::api::TargetGenerator as _;
+
+        let wired = gen.generate_with_types(&module, Some("todo_back"));
+        assert!(wired.starts_with("use crate::api;\n"), "{wired}");
+        assert!(
+            wired.contains("pub use todo_back::types::Todo;\n"),
+            "{wired}"
+        );
+        assert!(!wired.contains("pub struct Todo {"), "{wired}");
+
+        assert_eq!(
+            gen.generate(&module),
+            gen.generate_with_types(&module, None)
+        );
+        assert!(gen.generate(&module).contains("pub struct Todo {"));
+    }
+
+    /// PLAN-1073: the backend adapter is generated against the same mapping
+    /// the command signatures use.
+    #[test]
+    fn plan1073_ipc_type_matches_command_signature_mapping() {
+        assert_eq!(super::tauri_ipc_type("int"), "i32");
+        assert_eq!(super::tauri_ipc_type("[]Todo"), "Vec<Todo>");
+        assert_eq!(super::tauri_ipc_type("?Todo"), "Option<Todo>");
+        assert_eq!(super::tauri_ipc_type("Todo?"), "Option<Todo>");
     }
 }

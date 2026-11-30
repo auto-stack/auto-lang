@@ -154,6 +154,9 @@ pub enum ComponentFieldValue {
     Bool(bool),
     Str(String),
     F32(f32),
+    /// PLAN-131 T-18：`double`/`f64` 状态字段。与 `F32` 同一按位判等规则
+    ///（`to_bits`，因此 `-0.0 ≠ 0.0`、NaN payload 可判别）。
+    F64(f64),
 }
 
 impl PartialEq for ComponentFieldValue {
@@ -163,6 +166,7 @@ impl PartialEq for ComponentFieldValue {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Str(a), Self::Str(b)) => a == b,
             (Self::F32(a), Self::F32(b)) => a.to_bits() == b.to_bits(),
+            (Self::F64(a), Self::F64(b)) => a.to_bits() == b.to_bits(),
             _ => false,
         }
     }
@@ -223,6 +227,15 @@ pub fn observe_component_states(compiled: &ComponentCompilation) -> Result<Obser
                         other => {
                             return Err(format!(
                                 "state `{}` did not produce an f32: {other:?}",
+                                s.fn_name
+                            ))
+                        }
+                    },
+                    "f64" | "double" => match execute_value(&compiled.checked, &s.def_id)? {
+                        Value::F64(v) => ComponentFieldValue::F64(v),
+                        other => {
+                            return Err(format!(
+                                "state `{}` did not produce an f64: {other:?}",
                                 s.fn_name
                             ))
                         }

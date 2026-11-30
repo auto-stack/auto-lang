@@ -1,0 +1,147 @@
+---
+plan_id: PLAN-1147
+status: drafting
+feature_name: M2 字节缓冲、流式 I/O 与文件传输
+author: [codex]
+created_at: 2026-11-27
+updated_at: 2026-11-27
+plan_revision: 1
+depends_on: [PLAN-1043, PLAN-1051, PLAN-1064, PLAN-1065]
+supersedes_spec_components: [docs/specs/ace-migration/m2-stdlib-io.md, docs/specs/ace-migration/m2-stdlib-network.md, docs/specs/stdlib/design/http-file-transfer.md]
+new_spec_components: [docs/specs/stdlib/design/ace-byte-stream-io.md]
+touched_goals: [GOAL-002, GOAL-003]
+affects: [stdlib, ace-migration, auto-av, auto-ac, auto-a2r]
+current_step: 0
+total_steps: 8
+---
+
+# [PLAN-1147] M2 字节缓冲、流式 I/O 与文件传输
+
+## 0. 变更摘要
+
+2026-11-27 r1。用一套 Auto 字节缓冲与流式 I/O 串起真实磁盘和 TCP，在普通多文件 Auto 工程交付 HTTP/1.1 文件下载、续传、raw 与 multipart 上传。接替旧库文件传输规范列明的四条 Windows 用例。确认前保持草案。
+
+## 1. 目标
+
+- 公共字节 API 可操作任意二进制，文件与 socket 使用同一套短读、短写、EOF、期限、取消和关闭合同。
+- Windows x64 上由同一个 Auto 工程分别经 AV 执行、AC 生成并运行原生 PE、A2R 生成后经真实 `rustc` 构建执行。独立回环端核对请求和收到的文件数据，宿主重开目标文件核对结果。
+- 本包覆盖客户端文件传输。完整 `auto.http` facade、旧 `FileTransfer` 的队列/进度/异步句柄、上传自动重试、服务端上传/Range、重定向、TLS/代理、连接池、通用 URL API、摘要库和整支 `03_image_scraper.at` 迁移各自保留原归属或后续登记。文件替换合同覆盖运行期失败与取消，断电持久性沿用旧规范的范围边界。
+
+## 2. 架构方案
+
+`普通工程 → std 字节缓冲/视图 → 已绑定的流式读写 → Auto HTTP 与文件事务 → 受检 platform.* → 目标 OS`。
+
+- **共享 Auto 源**负责缓冲游标、端序/varint、部分读写循环、限额、HTTP 报文与 multipart、续传判断、临时文件提交次序。内存流和真实流共用语义。复用既有装配、平台导入、能力门和资源台账。
+- **OS 适配**负责独占打开、读写、seek/stat、同步、原子发布、关闭、删除，以及 TCP 建连/读写/等待/关闭。Windows AV 与 AC 默认路径走公开 Win32/WinSock 接口。A2R 目标侧的文件/套接字薄适配可用 Rust 宿主接口，A2PY 可用 Python 宿主接口。协议和文件提交策略保留在共享 Auto 源。
+- **实现边界**沿用 Design56。默认路径不装配业务 `use.c`/`use.rs` provider，不取用旧 VM、`a2r-std` 文件传输核心、C stdio 或第三方 HTTP 客户端。AV 显式 C/Rust 来源复用同一 Auto 上层，只更换实际使用的底层端口，资源从创建到关闭由同一来源负责。
+
+## 3. 技术栈
+
+工作范围为 `auto-lang`。拟新增 `stdlib/ace/std/io.at`、`stdlib/ace/std/http_transfer.at`；字节入口优先扩 `stdlib/ace/asm/bytes.at` 或按现有正式装配划分公开 byte-buffer 模块。系统侧复用 `stdlib/ace/sys/{file,syscommon,sysplat_win,sysplat_lnx}.at`、`stdlib/ace/internal/platform_mem.at`、`experimental/ace/crates/core/src/source/{packages/stdlib,platform_io}.rs`，后端接缝为 `av-core/src/platform_io.rs`、`native/src/platform_io.rs`（及 1051 既有 WinSock 接缝）、`a2x-rust/src/rt.rs` 和 `a2x-python/src/ports.rs`。上述 crate 均位于 `experimental/ace/crates/`。T-01 以实际通路确定签名和最小改动清单。
+
+同一工作树实施、验证和独立复审。拟用 `D:/autostack/.wt/lang-1147/auto-lang`，分支 `plan-1147-dev`，材料按仓规登记至 `D:/autostack/plan-artifacts/plan-1147/`。
+
+## 4. 需求分析与背景调查
+
+取材基线 `master@8a61741ae`。先读[总览](../specs/overview.md)，以 [Design56 §0.2、§0.5–0.8](../design/56-ace-m2-ffi-and-native-stdlib.md)、[M2 核心库](../specs/ace-migration/m2-stdlib-core.md)、[系统库](../specs/ace-migration/m2-stdlib-io.md)、[网络库](../specs/ace-migration/m2-stdlib-network.md)和[旧文件传输合同](../specs/stdlib/design/http-file-transfer.md)为依据。
+
+- PLAN-1043 已交来源装配。PLAN-1064 的 `std.bytes` 已有 UTF-8/Hex/Base64 解码和字节 region 用例，`std.file` 的公开 `read_bytes` 为 `?List<int>` 整读接口。PLAN-973/1065 的平台合同已有 file open/read/write/seek/sync/close/replace，Windows `CREATE_NEW` 有实际适配。现存文本、字节编解码、文件哨兵值与权限语义由原用例守卫。
+- [PLAN-974 的源码入口](../../stdlib/ace/std/net.at)仍用固定小缓冲和 `status*10000+body_len`，`net_974` 含真实回环；AV 当前 Windows TCP 走 Rust `std::net`。PLAN-1051 有经 WinSock 的 AC 原生网络证据，适用车道与本包普通工程组合需先实证。`MAX_PLATFORM_CALL_BYTES=65_536`，既有文件和网络各有 1 MiB 运行总量限制。已有文件或 TCP 单独运行通过，不能替代三端工程组合、预算或发布语义证据。
+- [旧文件传输接替合同](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)已明确 PLAN-954 的四条真实路径义务。原始用例在 `plan349_tests.rs` 与 `plan727_http_transfer_tests.rs`，Rust 侧规模锚为 `crates/a2r-std/tests/http_transfer.rs` 的 12 MiB 下载。旧队列、并发、1 GiB 默认单文件上限和进度收据仍属于旧库合同。本包的局部支持范围见 §5。
+- [PLAN-1068 T-03](1068-ace-m2b-three-backend-parity-and-aac-proof.md)接收共享前端和三端组合证据。若与其共享下沉故障，沿唯一实现修复并双向交付对应证据，不另造一套端口。`03_image_scraper.at` 调用 `http.request(...).header(...).timeout(...).send()`、`body_bytes` 和 `file.write_bytes`；[PLAN-982](982-ace-m2-man-gen.md)负责整支脚本及其 HTTPS、CLI/argv。该计划可消费本包的传输入口。Linux 代码/用例按适用域提交，实跑沿 [PLAN-1063](1063-ace-stdlib-linux-deferred-validation.md)。
+- 授权记录：用户要求创建本计划并先审阅。授权本轮写草案与中央取号。实施、建工作树和执行验证等待用户确认。本轮未编译或运行新能力。
+
+## 5. 详细设计
+
+### 字节缓冲与流
+
+| 规则 | 可观察合同 | 对应任务 |
+|---|---|---|
+| B-01 字节和值 | 拟提供 owned buffer 和有界只读/可写视图，公开长度、容量、读、写、切片以及追加/复用。数据在 `0..255` 域，NUL、无效 UTF-8 不改变字节；显式 UTF-8 解码沿用既有方法。越界或容量不足具名失败且不部分改写；跨模块传递沿现有借用/移动规则，视图不能活过 owner 或跨失效操作。 | T-01、T-02 |
+| B-02 二进制读写 | 首片提供 `u16/u32/u64` 两种端序和无符号 LEB128。截断、溢出或超长编码可区分；失败不推进游标，成功推进实消费字节数。 | T-02 |
+| B-03 流与生命周期 | 公共读写协定区别 `Data(n>0)`、EOF、暂未就绪、超时、取消和 I/O 错误。零长度请求不派发且不消耗 EOF。`read_exact` 提前结束报截断；`write_all` 保留短写偏移，暂未就绪有界等待，零进展不忙等。`copy`/`copy_limited` 只在收到 sink 确认后增加已写计数。文件/socket 句柄错来源、过期或重复关闭具名拒绝，出作用域回收漏关资源，每个 OS 句柄只关闭一次。 | T-02、T-03 |
+| B-04 有界资源 | I/O 单次 ≤64 KiB，每传输至多两个 ≤64 KiB 的载荷块，流缓冲高水位不随文件长度增长，独立计 HTTP 头、响应体和路径元数据。首版建议每笔传输载荷上限 16 MiB，头部总计 ≤32 KiB、上传响应体 ≤64 KiB；较小调用方限额生效。T-01 核定现有账本上的局部计费与期限：文件字节、网络字节（含 framing）、运行预算分别受限，不提高其他平台调用的 1 MiB 默认值。跨 1 MiB 与 12 MiB 均走实际流，超限必须具名失败。 | T-01、T-03、T-05、T-06 |
+
+首任务用同一正式包入口探测 `buffer/view → file read/write → TCP region read/write → close` 的最短往返，分别记录 AV/AC/A2R 实际通过的阶段。准入或派发尚缺时，保留原失败并用有界探针确认现有各段真运行、薄适配能闭合接缝；正式组合结果由 T-03/T-06 补齐。对照平台授权、取消轮询、staging 所需独占和原子发布能力，写出 A2PY 与 AV/C/Rust 的实际端口及阻断证据，验证 1 MiB 上限触发位置。允许基于现有端口的薄适配和追加操作。若必须改变公共语言语义、MIR/ABI 所有权模型或全局预算，T-01 提交可复现阻断与备选设计，停止依赖实现并交回范围裁定。
+
+### HTTP 文件传输
+
+- 以请求参数承载 HTTP 地址、路径、限额与期限，首片支持 `http://` 和回环验收。HTTP/1.1 接收支持 `Content-Length` 与 chunked；仅在允许关闭界定的响应中接受 EOF 结束。Auto 处理分段头部、chunk 边界和响应计数，含冲突 framing、截断、非成功状态的具名错误。有界期限用单调时钟。上传源文件先打开并核定长度，raw/multipart 均流式读取；回环核对 `Content-Length`、文件 part 和原字节。非幂等上传本包只发送一次。
+- 下载先验证状态与长度约定，再在目标同目录排他创建 staging。完整接收、预算/校验、文件同步并关闭后才进入一次原子发布。`overwrite` 原子替换，`fail` 使用 OS 不覆盖的提交操作，禁止先检查后覆盖或先删目标。网络/写入/同步/发布失败和发布前取消保留已有目标或保持缺席，并清理 staging；清理失败独立报告残留路径。发布成功后的迟到取消不回滚。首包以单笔同步入口验收，不扩大为旧版跨传输队列仲裁。
+- 正偏移续传要求目标实长等于 offset，请求 `Range` + `Accept-Encoding: identity`，按旧合同可带强 ETag 或 Last-Modified 的 `If-Range`。合法 `206` 校验起点、末尾、总长和实际字节，分块复制前缀进入 staging；返回 `200` 时重下完整体；`416`、坏/短范围、弱 ETag 和错前缀不能提交。下载计数包含已校验前缀，上传计数只含实际文件数据。
+
+### 旧版兼容矩阵
+
+| ID | 旧入口／原用例 | 本包兼容承诺 | 路径特有行为 |
+|---|---|---|---|
+| C-01 | `http.download(url,path) -> bool`，`plan349_tests::test_http_download` | 新包提供同形的同步 `download` 兼容入口；2xx 且已发布返回 `true`，失败 `false`。回环响应与目标文件逐字节相等。 | 旧 `use auto.http` 的自动装载与旧 VM yield 调度另记；新用例显式导入正式包。 |
+| C-02 | `http.download_resume(url,path,offset) -> bool`，`plan349_tests::test_http_download_resume` | 新包同步兼容入口接收受检 offset，保留旧合法非负值、`206` 拼合和 `200` 重下的输出校验；`416` 和不匹配失败保旧。 | 保留旧 VM i32 offset 限制事实，新增逻辑使用显式宽度并验溢出。 |
+| C-03 | `http.upload -> Response`，`plan349_tests::test_multipart_file_functional` | 行为等价：真实文件以默认 `file` part 上传，保留文件名、载荷、HTTP 状态与有界响应体。本包另验 raw；端点读取整份请求并断言 multipart 文件内容。 | 完整旧 `Response` 方法族、builder 链及 Rust `u32` 门面保持 legacy，新增入口返回类型化收据。 |
+| C-04 | `transfer_download` + `transfer_wait`，`plan727_vm_transfer_download_wait_success` | 新入口同步返回等价终态，验证状态、`bytes`/`total`、错误类别和已有目标的原子替换。 | 不用同步结果充旧非阻塞提交、进度单次交付、JSON 收据 ABI、异步 future 或句柄 Drop 的兼容证据；这些义务继续登记。 |
+
+四条替代用例均覆盖真实 Windows 路径 `root\run\notes\transfer\…`（`r/n/t` 开头段）、Unicode 与普通路径。若夹具把路径转成 Auto 源字面量，另验证回转并用缺少转义的对照变红。合并后逐项回链到原用例和迁移台账。未覆盖的 legacy 入口、预算、生命周期及目标维持各自状态。
+
+### 规范增量
+
+| ID | 动作 | Spec | 变化与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | add | `docs/specs/stdlib/design/ace-byte-stream-io.md` | 冻结字节缓冲/视图、流状态、预算、错误和选择规则，供多个消费者复用。 | AC-01、02、05 |
+| SD-02 | modify | `docs/specs/ace-migration/m2-stdlib-io.md` | 补真实文件端口、staging 原子发布、传输计费和逐端来源。 | AC-02、03、05 |
+| SD-03 | modify | `docs/specs/ace-migration/m2-stdlib-network.md` | 用核验过的 HTTP 文件传输切片替换相应 pending，登记默认 WinSock、范围和其余缺口。 | AC-03、05 |
+| SD-04 | modify | `docs/specs/stdlib/design/http-file-transfer.md` | 四项逐一引用新证据，保留旧合同和未接替 API，允许按实际覆盖讨论后续退役。 | AC-04、07 |
+
+## 6. 测试设计
+
+同一 `.at` 工程及库版本，按目标装配薄端口。永久用例由各任务挂到既有 conformance 入口，底层故障注入和真实 I/O 分别观察。真回环用例由独立测试服务器同步确认监听就绪，临时目录独占，避免公共网络与固定端口。校验预期来自测试输入和独立读盘/报文分析，不由被测 Auto 程序自己生成。
+
+| ID | 入口与输入 | 独立预期 | 适用路径／任务 |
+|---|---|---|---|
+| V-01 | 普通多文件包导入，空缓冲、NUL、`0xff`、边界切片、端序与 varint 公共操作，加上越界和非法借用。 | 字节和游标逐项相等；截断/溢出/越界走约定拒绝，失败后原数据和游标一致；逃逸前置拒绝。 | 三端同源 + A2PY，T-02 |
+| V-02 | 同一 `copy` 在受控端口和真实文件/TCP 上运行。注入短读/写、暂未就绪、零进展、EOF、停滞、错 handle/跨来源、重复关闭和缺授权。 | 传输字节相等；短写后继续剩余区间；期限/取消/EOF 可区分；越权零派发；正常、拒绝、失败均核资源关闭与高水位。 | 三端真实腿 + 适用来源，T-03、T-06 |
+| V-03 | 四条旧源对应输入。回环 `200` 下载（分别以长度、chunked 和允许的 EOF 分帧）、合法及坏 `206`、`200` 重下、`416`、multipart 上传与替换旧文件，加 raw、Unicode/Windows 路径和受控缺转义。 | 读盘和回环请求逐字节核验；Range/If-Range 与 multipart 元数据正确；成功态只在发布后出现；负控保旧。 | 三端同源真运行，T-04、T-05 |
+| V-04 | 真实旧目标和目标缺席各做失败控制；冲突 framing、截断 chunk/响应体、超限、写/同步/发布失败、发布时已有目标。分别在实际传输停滞、发布前及发布后注入取消。 | 旧文件哈希保持或目标仍缺席；`on_exists=fail` 不覆盖竞争者；已发布的成功不因迟到取消丢失；句柄和 staging 收口或明确报告清理失败。 | 三端；真实中断及链路故障注入分别记录，T-05 |
+| V-05 | 固定二进制载荷跨 1 MiB 和 12 MiB，确认分段报文和连续流；另测低限额正反对照。 | 回环和磁盘数据/计数吻合；常驻载荷块 ≤2×64 KiB，峰值不随体长同比增长；原接口超预算行为保持。规模取证与固定正确性用例分别执行。 | 三端 12 MiB 专项，A2PY 和适用 AV 来源运行代表文件传输，T-05、T-06 |
+| V-06 | 同源工程装配/产物来源审计，移除可选 provider 的默认路径和选定来源路径，注入缺端口或错来源。 | AV 用生产 ABC、AC 启动生成的 Windows PE、A2R 启动真实 `rustc` 产物；记录源闭包和导入/依赖。OS 适配与共享算法可追溯，无业务外库回落，缺端口/错来源具名拒。 | 三端主验；A2PY 真解释器、AV/C/Rust 实际切换，T-06 |
+
+- Windows 主矩阵为 AV 默认、AC、A2R 的 V-01 至 V-06，逐端记录字节、状态、错误类别和资源。A2PY 保既有新增公共能力适用要求，验证同模块和实际 transfer 入口。AV/C 与 AV/Rust 分别验证本包所用实际平台端口、真实文件/回环和来源释放；纯 Auto 计算复用并核同一源码身份，不复制算法。同一失败语义须覆盖适用路径，故障注入允许复用已有对照。原 A2C 义务和可运行近邻保留，完整对齐按 M2-B 增强口径列示。Linux 记具名 `NOT_RUN` 交 1063，Windows 禁跑 WSL/Linux 用例。
+- 固定组经 `cargo t --list` 核对。冻结候选计划运行 `cargo t ace-stdlib stdlib ace-source ace-semantics ace-lowering ace-av ace-native ace-a2x ace-runtime ace-abi`；如实际改动涉及工程/SDK 入口，加入 `ace-m2-build`，涉及普通语言对齐适配时加入对应 `case-av-language-parity`、`case-a2r-language-parity` 或 `case-a2py-language-parity`。回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 及本包命名反例。若修改旧门面，增跑对应 `http`、`a2r-std`。规模用例按仓规走 `cargo t ace-perf` 的具名 `::performance::` 路径，单实例，不附加整套性能门。T-06 定稿合并组并记录选择理由。
+- 上述 V-01 至 V-06 均为计划验证。本轮只读源码、规范与旧用例并列出固定组。记录各组的选中/实跑/排除数、产物身份、阶段耗时和原始退出状态；跨端共同输出不替代独立预期。
+
+## 7. 验收标准
+
+- [ ] **AC-01 · owner_stage=work**。正式包入口上的字节缓冲与视图、端序和 varint 符合 B-01/B-02，V-01 的正反例和原 bytes 近邻通过。
+- [ ] **AC-02 · owner_stage=work**。文件和 socket 消费同一 Auto 流算法。V-02 的短读/短写/EOF/期限/取消、错句柄、资源与授权结果满足 B-03/B-04；V-05 证明有界缓冲。
+- [ ] **AC-03 · owner_stage=work**。Windows AV/AC/A2R 三端真实下载、续传、raw/multipart 上传主链及 Windows 路径对照通过，提交前失败/取消按 V-03/V-04 收口。
+- [ ] **AC-04 · owner_stage=work**。C-01 至 C-04 均有原用例到新入口和实际文件/报文结果的映射。未承接的 ABI、旧 API 和生命周期具名保留。
+- [ ] **AC-05 · owner_stage=work**。V-05/V-06 绑定同源产物，覆盖三端和适用的 A2PY、AV 多来源与原 A2C。默认来源通过真实调用链审计，Linux 保延期状态。相关旧近邻证据和冻结候选的完整组清单齐备。
+- [ ] **AC-06 · owner_stage=review**。独立复审逐条核 AC-01 至 AC-05、四个旧用例、预算、清理和 Spec 增量；重放三端有代表性的成功与失败控制，绑定冻结提交和证据身份。
+- [ ] **AC-07 · owner_stage=merge**。冻结验证通过后落主并沉淀 Spec；回链 PLAN-1068、PLAN-982 与 Linux 交接，归档并按仓规清理同一实施树和材料。
+
+## 8. 执行步骤
+
+确认后从 T-01 开始。当前 harness 若提供原生 TODO，先登记以下任务 ID。实际证据写入任务及 §9，独立复审和归档各自计步。
+
+- [ ] T-01 核定正式入口与平台接缝
+  - `owner_stage=work`。在计划工作树重验基线和 1043/1051/1064/1065。写最短跨端路径与局部预算实证，确定所需端口、错误表、路径身份、取消和提交流程。记录 AC-01/02/05 的入场证据、适用矩阵及任何必须交回的阻断。依据 §5 停止条件放行 T-02/03。
+- [ ] T-02 实现纯 Auto 字节缓冲与流算法
+  - `owner_stage=work`，依赖 T-01。落正式装配、内存流、端序、varint、read-exact/write-all/copy，做 V-01 和 V-02 内存负控。对应 AC-01/02、SD-01。
+- [ ] T-03 接入文件与 socket 薄原语
+  - `owner_stage=work`，依赖 T-01/02。复用平台操作及同源句柄台账；打通普通工程三端及适用端口来源。真实文件和 TCP 重放 V-02，核既有操作限制与取消、失败后资源清理。对应 AC-02/05、SD-02。
+- [ ] T-04 实现 Auto HTTP 文件事务与兼容入口
+  - `owner_stage=work`，依赖 T-02/03。交 HTTP 报文、raw/multipart、续传和原子提交，经公共模块接入 C-01 至 C-04。拟新增 `examples/stdlib/file-transfer/` 作为真实客户端工程，由 conformance 直接复用源码并提供独立回环对端。对应 AC-03/04、SD-03/04。
+- [ ] T-05 接替旧用例并验证有界传输
+  - `owner_stage=work`，依赖 T-04。执行 V-03 至 V-05，覆盖真实 Windows 路径、磁盘结果、回环上传、断点续传与错误分态；保存逐端原用例映射和规模高水位。对应 AC-02 至 AC-05。
+- [ ] T-06 复验后端来源与交付矩阵
+  - `owner_stage=work`，依赖 T-03/05。完成 V-06，重放受影响近邻，按真实改动选定完整职责组与必要消费者组供 T-08 执行。记录每个适用端口和构建/运行结果，整理拟沉淀的规范差量与交接。对应 AC-05。
+- [ ] T-07 独立复审
+  - `owner_stage=review`，依赖 T-06。基于同一工作树与冻结提交重验 AC-06，记录判定和具名差额，完成实际 Spec 影响对账。
+- [ ] T-08 合并、沉淀与清理
+  - `owner_stage=merge`，依赖 T-07。运行冻结候选门，落主、核对规范与交接、归档和清理材料。移除工作树前执行 `wt-guard.ps1`。对应 AC-07。
+
+## 9. 复审记录
+
+- `stage: new | PLAN-1147 | revision: 1 | outcome: blocked | next: 用户审阅并确认草案后，work / T-01`。已对照既有规范、源码、旧夹具及固定组；实施尚未开始，无独立实现复审或运行收据。
+
+## 10. 待澄清事项
+
+- 请审阅首包范围，特别是四项旧行为迁移、首版 16 MiB 局部限额、显式 HTTP 首片和旧 `FileTransfer` 异步 ABI 保留。若认可这些范围，T-01 核定局部预算实现与端口签名；遇到超出 §5 的架构变动再带证据交回。

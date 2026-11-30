@@ -1,0 +1,79 @@
+// PLAN-1104（T-02）platformer-2d Hero 的 AC 组件方言输入——迁移自
+// PLAN-1100 迁移闭包 `av/tests/fixtures_plan1100/hero.at`
+// （53e8f4e89d718347…；上溯 age-examples `src/hero.at` 8eb8fa0acc78b118…）。
+//
+// 迁移面（DEC-1104-01 = A 有界交付，agent 默认、待用户确认）：
+//   * `on Life.Tick { … }` → 无载荷消息臂 `on { .Tick -> { … } }`（`Life.*`
+//     限定名只在 age-package 面；组件面的 Tick 触发由用例定向派发）；
+//   * `vy float = 0.0` / `vy = 8.0` / `pose_for(…, vy float, …)` 的
+//     `vy > 0.0` → **int 离散投影** `vy int` / `vy = 8` / `vy > 0`：AC 状态
+//     cell 只有 i32；在可达值域 {0, 8} 上与原源逐值一致（重力步
+//     `.vy = .vy - 20.0 * dt` 在前门外，不可达，故值域封闭）；
+//   * `node Hero(bx: float, by: float, tint: Material2D)` 参数头不迁（位置/
+//     外观属场景侧；组件面 handler 内也不可引用 node 参数）；
+//   * `view-2d { shape2d form { … } }` 不迁（age-package 面）；
+//   * `snap` 仍是以字段初值替代输入字的模型字段（1100 迁移面不变）；
+//   * 保留的语句与原源同序：跳闸、朝向、姿态选择。纯 helper
+//     （snap_axis/snap_jump/pose_for）逐字保留原源，仅上述 float→int。
+node Hero {
+    model {
+        vy int = 0
+        grounded int = 0
+        pose int = 0
+        facing int = 1
+        snap int = 0
+    }
+    msg {
+        Tick
+    }
+    view {
+        text "0" (text: .pose)
+        text "1" (text: .facing)
+    }
+
+    on {
+        .Tick -> {
+            let axis = snap_axis(snap)
+            if snap_jump(snap) == 1 {
+                if grounded == 1 {
+                    vy = 8
+                }
+            }
+            if axis > 0 {
+                facing = 1
+            }
+            if axis < 0 {
+                facing = -1
+            }
+            pose = pose_for(grounded, vy, axis)
+        }
+    }
+}
+
+// held Left = bit 0, held Right = bit 1 of the snapshot word.
+fn snap_axis(snap int) int {
+    let held = snap - ((snap / 64) * 64)
+    let hr = (held / 2) - ((held / 4) * 2)
+    let hl = held - ((held / 2) * 2)
+    return hr - hl
+}
+
+// pressed Jump = bit 8 of the snapshot word (64*4).
+fn snap_jump(snap int) int {
+    let pr = snap / 64
+    return (pr / 4) - ((pr / 8) * 2)
+}
+
+// grounded runs (axis != 0) or idles; airborne rises while vy > 0, falls after.
+fn pose_for(grounded int, vy int, axis int) int {
+    if grounded == 1 {
+        if axis != 0 {
+            return 1
+        }
+        return 0
+    }
+    if vy > 0 {
+        return 2
+    }
+    return 3
+}

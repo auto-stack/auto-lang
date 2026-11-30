@@ -39,6 +39,28 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.admit.mir: Unsupported { code: 'mir.profile-type', message: 'type #6 (Dyn) exists only in the `av.dynamic/1` profile', span: None }"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 Final acceptance case: a named fn value, a list literal, an anonymous record

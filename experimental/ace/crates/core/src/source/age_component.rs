@@ -87,7 +87,10 @@ pub enum ComponentStmt {
         span: Span,
     },
     /// A unit-valued expression executed in handler order.
-    Effect { value: Expr, span: Span },
+    Effect {
+        value: Expr,
+        span: Span,
+    },
     /// `if <cond> { … } else { … }`——分支各自拿当前作用域快照，分支内
     /// 绑定不外泄。
     If {
@@ -111,11 +114,19 @@ pub enum ComponentStmt {
         span: Span,
     },
     /// End the current handler and publish its effects up to this point.
-    Return { span: Span },
+    Return {
+        span: Span,
+    },
     /// Request focus in this widget when the host publishes the frame.
-    Focus { target: Expr, span: Span },
+    Focus {
+        target: Expr,
+        span: Span,
+    },
     /// Request navigation after a checked transition commits.
-    Navigate { destination: Option<Expr>, span: Span },
+    Navigate {
+        destination: Option<Expr>,
+        span: Span,
+    },
     /// PLAN-117（U05 029 真语料）：`try { … } catch { … }`——宿主/解析类
     /// 失败恢复（json.parse 坏串、Http 未就绪）。try 体语句失败时执行
     /// catch 体；两体共用分支面（赋值/let/if/for/while/调用）。
@@ -180,8 +191,16 @@ const CHECKED_TRACK: &str = "ace";
 /// `try { Http.post(...) } catch { }`）。覆盖 `Http.verb(...)` 的两种 AST 形。
 pub(crate) fn is_http_host_call(e: &Expr) -> bool {
     const VERBS: &[&str] = &[
-        "get", "get_json", "get_msg", "post", "post_json", "put", "put_json", "patch",
-        "patch_json", "delete",
+        "get",
+        "get_json",
+        "get_msg",
+        "post",
+        "post_json",
+        "put",
+        "put_json",
+        "patch",
+        "patch_json",
+        "delete",
     ];
     match &e.kind {
         ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. } => {
@@ -189,22 +208,47 @@ pub(crate) fn is_http_host_call(e: &Expr) -> bool {
                 && VERBS.contains(&name.name.as_str())
         }
         ExprKind::Call { callee, .. } => {
-            callee.name.starts_with("Http.")
-                && VERBS.iter().any(|verb| callee.name.ends_with(verb))
+            callee.name.starts_with("Http.") && VERBS.iter().any(|verb| callee.name.ends_with(verb))
         }
         _ => false,
     }
 }
 
+fn is_foreign_call_expr(call: &Expr) -> bool {
+    match &call.kind {
+        ExprKind::MethodCall { recv, name, .. } => {
+            let list_or_conv = matches!(
+                name.name.as_str(),
+                "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
+            );
+            let dotted_host = matches!(
+                &recv.kind,
+                ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
+            );
+            // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
+            // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
+            // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
+            // live 车道拒铸转移（041 的 CloseTab 等）。
+            let store_call = match &recv.kind {
+                ExprKind::Var(id) => id.name == "store",
+                ExprKind::Field { base, name } => {
+                    name.name == "store"
+                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                }
+                _ => false,
+            };
+            !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
+        }
+        ExprKind::Call { callee, .. } => {
+            !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-        ComponentStmt::Call { call, .. } => {
-            !matches!(
-                &call.kind,
-                ExprKind::MethodCall { name, .. } if matches!(name.name.as_str(),
-                    "push" | "get" | "len" | "pop" | "clear" | "set" | "to" | "to_string" | "to_str")
-            ) && !is_http_host_call(call)
-        }
+        ComponentStmt::Call { call, .. } => is_foreign_call_expr(call),
         ComponentStmt::If { then, els, .. } => {
             has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
         }
@@ -214,10 +258,40 @@ pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     })
 }
 
+/// PLAN-1097 T-03b P-04: the named host-effect builtins whose handlers the
+/// AV/Vue contract records as not applicable (m2-autoui D-④-4). They are
+/// projected as unit-valued effects, which `has_foreign_handler_calls`
+/// deliberately leaves alone (an effect-position free call is still a checked
+/// call, resolved at bind). The AC event lane marks only these names absent.
+const FOREIGN_EFFECT_BUILTINS: &[&str] = &["print", "toast"];
+
+pub(crate) fn has_foreign_effect_builtin(stmts: &[ComponentStmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        ComponentStmt::Effect { value, .. } | ComponentStmt::Call { call: value, .. } => {
+            matches!(&value.kind, ExprKind::Call { callee, .. }
+                if FOREIGN_EFFECT_BUILTINS.contains(&callee.name.as_str()))
+        }
+        ComponentStmt::If { then, els, .. } => {
+            has_foreign_effect_builtin(then) || els.as_deref().is_some_and(has_foreign_effect_builtin)
+        }
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+            has_foreign_effect_builtin(body)
+        }
+        ComponentStmt::Try { body, catch, .. } => {
+            has_foreign_effect_builtin(body) || has_foreign_effect_builtin(catch)
+        }
+        _ => false,
+    })
+}
+
 fn is_legacy_track(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::Method { recv, name, args } | ExprKind::MethodCall { recv, name, args, .. } => {
-            name.name == "track" && args.is_empty()
+        ExprKind::Method { recv, name, args }
+        | ExprKind::MethodCall {
+            recv, name, args, ..
+        } => {
+            name.name == "track"
+                && args.is_empty()
                 && matches!(&recv.kind, ExprKind::Var(name) if name.name == "Env")
         }
         _ => false,
@@ -226,13 +300,21 @@ fn is_legacy_track(expr: &Expr) -> bool {
 
 fn checked_guard(expr: &Expr) -> Option<bool> {
     use super::ast::BinOp;
-    let ExprKind::Binary { op, lhs, rhs } = &expr.kind else { return None };
+    let ExprKind::Binary { op, lhs, rhs } = &expr.kind else {
+        return None;
+    };
     if matches!(op, BinOp::And | BinOp::Or) {
         let left = checked_guard(lhs)?;
         let right = checked_guard(rhs)?;
-        return Some(if *op == BinOp::And { left && right } else { left || right });
+        return Some(if *op == BinOp::And {
+            left && right
+        } else {
+            left || right
+        });
     }
-    let ExprKind::StrLit(track) = &rhs.kind else { return None };
+    let ExprKind::StrLit(track) = &rhs.kind else {
+        return None;
+    };
     if !is_legacy_track(lhs) || !matches!(track.as_str(), "vm" | "vue" | CHECKED_TRACK) {
         return None;
     }
@@ -251,11 +333,17 @@ fn specialize_legacy_vm_handlers(
     fn span(stmt: &ComponentStmt) -> Span {
         match stmt {
             ComponentStmt::Assign(assign) => assign.span,
-            ComponentStmt::Let { span, .. } | ComponentStmt::If { span, .. }
-            | ComponentStmt::While { span, .. } | ComponentStmt::Send { span, .. }
-            | ComponentStmt::Focus { span, .. } | ComponentStmt::Navigate { span, .. } | ComponentStmt::For { span, .. }
-            | ComponentStmt::AssignLocal { span, .. } | ComponentStmt::Effect { span, .. }
-            | ComponentStmt::Call { span, .. } | ComponentStmt::Try { span, .. }
+            ComponentStmt::Let { span, .. }
+            | ComponentStmt::If { span, .. }
+            | ComponentStmt::While { span, .. }
+            | ComponentStmt::Send { span, .. }
+            | ComponentStmt::Focus { span, .. }
+            | ComponentStmt::Navigate { span, .. }
+            | ComponentStmt::For { span, .. }
+            | ComponentStmt::AssignLocal { span, .. }
+            | ComponentStmt::Effect { span, .. }
+            | ComponentStmt::Call { span, .. }
+            | ComponentStmt::Try { span, .. }
             | ComponentStmt::Return { span } => *span,
         }
     }
@@ -279,7 +367,9 @@ fn specialize_legacy_vm_handlers(
                 ComponentStmt::For { name, body, .. } => {
                     visit(body, shadowed || name.name == "Env", inactive);
                 }
-                ComponentStmt::If { cond, then, els, .. } => {
+                ComponentStmt::If {
+                    cond, then, els, ..
+                } => {
                     if let Some(checked) = (!shadowed).then(|| checked_guard(cond)).flatten() {
                         inactive.push(cond.span);
                         cond.kind = ExprKind::BoolLit(checked);
@@ -310,7 +400,8 @@ fn specialize_legacy_vm_handlers(
         let before = inactive.len();
         visit(&mut handler.stmts, shadowed, inactive);
         if inactive.len() != before {
-            handler.body_foreign = handler.unprojected_body || has_foreign_handler_calls(&handler.stmts);
+            handler.body_foreign =
+                handler.unprojected_body || has_foreign_handler_calls(&handler.stmts);
         }
     }
 }
@@ -338,7 +429,9 @@ pub(crate) fn specialize_legacy_vm_guards(node: &mut ComponentNode, inactive: &m
         for mut item in std::mem::take(items) {
             match &mut item {
                 ComponentViewItem::Cond(branch) => {
-                    if let Some(checked) = (!shadowed).then(|| checked_guard(&branch.cond)).flatten() {
+                    if let Some(checked) =
+                        (!shadowed).then(|| checked_guard(&branch.cond)).flatten()
+                    {
                         inactive.push(branch.cond.span);
                         let (remaining, removed) = if checked {
                             (&mut branch.then_items, &branch.else_items)
@@ -353,9 +446,12 @@ pub(crate) fn specialize_legacy_vm_guards(node: &mut ComponentNode, inactive: &m
                     visit_view(&mut branch.then_items, shadowed, inactive);
                     visit_view(&mut branch.else_items, shadowed, inactive);
                 }
-                ComponentViewItem::Element(element) => visit_view(&mut element.items, shadowed, inactive),
+                ComponentViewItem::Element(element) => {
+                    visit_view(&mut element.items, shadowed, inactive)
+                }
                 ComponentViewItem::For(row) => {
-                    let shadowed = shadowed || row.value == "Env" || row.index.as_deref() == Some("Env");
+                    let shadowed =
+                        shadowed || row.value == "Env" || row.index.as_deref() == Some("Env");
                     visit_view(&mut row.items, shadowed, inactive);
                 }
                 ComponentViewItem::Text(_) | ComponentViewItem::Entry(_) => {}
@@ -377,9 +473,10 @@ pub(crate) fn specialize_legacy_vm_guards(node: &mut ComponentNode, inactive: &m
         let texts = std::mem::take(&mut node.view.texts);
         let exits = std::mem::take(&mut node.view.text_exits);
         for (text, exit) in texts.into_iter().zip(exits) {
-            if !inactive[view_start..].iter().any(|span| {
-                span.start <= text.span.start && text.span.end <= span.end
-            }) {
+            if !inactive[view_start..]
+                .iter()
+                .any(|span| span.start <= text.span.start && text.span.end <= span.end)
+            {
                 node.view.texts.push(text);
                 node.view.text_exits.push(exit);
             }
@@ -640,8 +737,12 @@ impl ComponentViewEntry {
     /// Bare `.Msg` entries are references used by hosts and child components.
     pub fn message_call(&self) -> Option<(&Ident, &[Arg])> {
         let ComponentEntryValue::Expr(Expr {
-            kind: ExprKind::MethodCall { recv, name, args, .. }, ..
-        }) = &self.value else {
+            kind: ExprKind::MethodCall {
+                recv, name, args, ..
+            },
+            ..
+        }) = &self.value
+        else {
             return None;
         };
         (self.is_event && matches!(&recv.kind, ExprKind::Var(id) if id.name == "self"))
@@ -1052,12 +1153,18 @@ struct StoreFieldMap<'a> {
 
 impl StoreFieldMap<'_> {
     fn qualified(&self, name: &str) -> Option<&str> {
-        self.names.iter().find(|(field, _)| field == name).map(|(_, field)| field.as_str())
+        self.names
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, field)| field.as_str())
     }
 
     /// The checked-model field behind `.store.<field>` / `<Store>.<field>`.
     fn owned(&self, name: &str) -> Option<&str> {
-        self.all.iter().find(|(field, _)| field == name).map(|(_, field)| field.as_str())
+        self.all
+            .iter()
+            .find(|(field, _)| field == name)
+            .map(|(_, field)| field.as_str())
     }
 
     fn is_store_name(&self, name: &str) -> bool {
@@ -1162,7 +1269,13 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
         }
         // PLAN-110：`if` 表达式（computed 的常见形态）分支里的 `.store.*` 也要按 store 字段映射重写，
         // 否则原样留下最终落到隐藏函数的 `no local named self`。
-        ExprKind::If { cond, then, else_chain, els, .. } => {
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
             rewrite_store_expr(cond, map)?;
             rewrite_store_expr(then, map)?;
             for (condition, value) in else_chain {
@@ -1202,9 +1315,14 @@ fn rewrite_store_expr(e: &mut Expr, map: &StoreFieldMap<'_>) -> Result<(), Vec<D
     }
 }
 
-fn rewrite_store_arg(a: &mut crate::source::ast::Arg, map: &StoreFieldMap<'_>) -> Result<(), Vec<Diagnostic>> {
+fn rewrite_store_arg(
+    a: &mut crate::source::ast::Arg,
+    map: &StoreFieldMap<'_>,
+) -> Result<(), Vec<Diagnostic>> {
     match a {
-        crate::source::ast::Arg::Pos(e) | crate::source::ast::Arg::MovePos(e) => rewrite_store_expr(e, map),
+        crate::source::ast::Arg::Pos(e) | crate::source::ast::Arg::MovePos(e) => {
+            rewrite_store_expr(e, map)
+        }
         crate::source::ast::Arg::Named { value, .. } => rewrite_store_expr(value, map),
     }
 }
@@ -1225,7 +1343,10 @@ fn rewrite_store_stmts(
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
-            | ComponentStmt::Navigate { destination: Some(value), .. }
+            | ComponentStmt::Navigate {
+                destination: Some(value),
+                ..
+            }
             | ComponentStmt::AssignLocal { value, .. } => rewrite_store_expr(value, map)?,
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1253,7 +1374,10 @@ fn rewrite_store_stmts(
                 rewrite_store_stmts(body, map)?;
                 rewrite_store_stmts(catch, map)?;
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1262,7 +1386,9 @@ fn rewrite_store_stmts(
 /// `store.<Msg>(args)` 调用识别：返回 (Msg, args)。
 fn store_call_parts(call: &Expr) -> Option<(String, Vec<Expr>)> {
     match &call.kind {
-        ExprKind::MethodCall { recv, name, args, .. } => {
+        ExprKind::MethodCall {
+            recv, name, args, ..
+        } => {
             if !is_store_base(recv) {
                 return None;
             }
@@ -1294,7 +1420,10 @@ fn tag_qualified_store_calls(stmts: &mut [ComponentStmt], store: &str, tag: Opti
         if let ExprKind::MethodCall { recv, name, .. } = &mut call.kind {
             if matches!(&recv.kind, ExprKind::Var(v) if v.name == store) {
                 let span = recv.span;
-                recv.kind = ExprKind::Var(Ident { name: "store".to_string(), span });
+                recv.kind = ExprKind::Var(Ident {
+                    name: "store".to_string(),
+                    span,
+                });
                 if let Some(tag) = tag {
                     name.name = format!("{tag}_{}", name.name);
                 }
@@ -1384,7 +1513,13 @@ fn subst_params_expr(e: &mut Expr, subs: &[(String, Expr)]) {
             subst_params_expr(lhs, subs);
             subst_params_expr(rhs, subs);
         }
-        ExprKind::If { cond, then, else_chain, els, .. } => {
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
             subst_params_expr(cond, subs);
             subst_params_expr(then, subs);
             for (condition, value) in else_chain {
@@ -1409,6 +1544,25 @@ fn subst_params_expr(e: &mut Expr, subs: &[(String, Expr)]) {
                 }
             }
         }
+        // PLAN-120（T-14）：集合/记录字面量里的形参引用必须一起替换——store
+        // handler 体展开（`store.Mark(k)` → 体内 `.tabs.push(TabsRow { … k … })`）
+        // 此前不下钻 `ArrayLit`/`ObjectLit`/`CtorNamed`，展开后的字面量仍带
+        // 形参名，进 verify 报 `no local named k`（041 的元素字段写形态）。
+        ExprKind::TupleLit(items) | ExprKind::ArrayLit(items) => {
+            for item in items {
+                subst_params_expr(item, subs);
+            }
+        }
+        ExprKind::ObjectLit { fields } => {
+            for field in fields {
+                subst_params_expr(&mut field.value, subs);
+            }
+        }
+        ExprKind::CtorNamed { fields, .. } => {
+            for field in fields {
+                subst_params_expr(&mut field.value, subs);
+            }
+        }
         _ => {}
     }
 }
@@ -1421,7 +1575,10 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
-            | ComponentStmt::Navigate { destination: Some(value), .. }
+            | ComponentStmt::Navigate {
+                destination: Some(value),
+                ..
+            }
             | ComponentStmt::AssignLocal { value, .. } => subst_params_expr(value, subs),
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1449,7 +1606,10 @@ fn subst_params_stmts(stmts: &mut [ComponentStmt], subs: &[(String, Expr)]) {
                 subst_params_stmts(body, subs);
                 subst_params_stmts(catch, subs);
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => {}
         }
     }
 }
@@ -1603,7 +1763,13 @@ fn inline_computed_expr(
             }
             Ok(())
         }
-        ExprKind::If { cond, then, else_chain, els, .. } => {
+        ExprKind::If {
+            cond,
+            then,
+            else_chain,
+            els,
+            ..
+        } => {
             inline_computed_expr(cond, computed, depth)?;
             inline_computed_expr(then, computed, depth)?;
             for (condition, value) in else_chain {
@@ -1630,7 +1796,10 @@ fn inline_computed_stmts(
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
-            | ComponentStmt::Navigate { destination: Some(value), .. }
+            | ComponentStmt::Navigate {
+                destination: Some(value),
+                ..
+            }
             | ComponentStmt::AssignLocal { value, .. } => inline_computed_expr(value, computed, 0)?,
             ComponentStmt::Send { args, .. } => {
                 for arg in args {
@@ -1658,7 +1827,10 @@ fn inline_computed_stmts(
                 inline_computed_stmts(body, computed)?;
                 inline_computed_stmts(catch, computed)?;
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -1740,6 +1912,88 @@ pub(crate) fn inline_computed_members(node: &mut ComponentNode) -> Result<(), Ve
     Ok(())
 }
 
+/// PLAN-120（T-14）：legacy widget 未写 `msg` 块时，`.Msg(i) -> { store.Msg(i) }`
+/// 的载荷由投影期合成——非赋值体走缺省 `str`。导入 store 之后按 store 的
+/// `msg` 声明（缺省退到 handler 形参注解）回填这些消息的载荷拼写，使展开后的
+/// store 体（`.tabs[i]` 等）拿到声明的 `int`。作者显式注解优先，不改。
+pub(crate) fn bind_store_delegation_payloads(widget: &mut ComponentNode, store: &ComponentStore) {
+    let mut updates: Vec<(String, Vec<String>)> = Vec::new();
+    for handler in &widget.handlers {
+        if handler.msg == "Tick" || handler.empty_params || handler.params.is_empty() {
+            continue;
+        }
+        if handler
+            .param_annotations
+            .iter()
+            .any(|annotation| annotation.is_some())
+        {
+            continue;
+        }
+        let Some(target) = handler.stmts.iter().find_map(|statement| match statement {
+            ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
+                store_call_message(call)
+            }
+            _ => None,
+        }) else {
+            continue;
+        };
+        let payload = store
+            .messages
+            .iter()
+            .find(|message| message.name == target)
+            .map(|message| message.payload.clone())
+            .or_else(|| {
+                store
+                    .handlers
+                    .iter()
+                    .find(|handler| handler.msg == target)
+                    .map(|handler| {
+                        handler
+                            .param_annotations
+                            .iter()
+                            .map(|annotation| {
+                                annotation
+                                    .as_ref()
+                                    .map(|(spelling, _)| spelling.clone())
+                                    .unwrap_or_else(|| "str".to_string())
+                            })
+                            .collect()
+                    })
+            });
+        let Some(payload) = payload else { continue };
+        if payload.len() != handler.params.len() {
+            continue;
+        }
+        updates.push((handler.msg.clone(), payload));
+    }
+    for (name, payload) in updates {
+        if let Some(message) = widget
+            .messages
+            .iter_mut()
+            .find(|message| message.name == name)
+        {
+            message.payload = payload;
+        }
+    }
+}
+
+/// `store.Msg(args)` / `.store.Msg(args)` 的 store 消息名。
+fn store_call_message(call: &Expr) -> Option<String> {
+    let (ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. }) =
+        &call.kind
+    else {
+        return None;
+    };
+    let is_store = match &recv.kind {
+        ExprKind::Var(id) => id.name == "store",
+        ExprKind::Field { base, name } => {
+            name.name == "store" && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+        }
+        _ => false,
+    };
+    is_store.then(|| name.name.clone())
+}
+
 /// 把 node 内 `store` 声明内联成前缀字段/消息/处理器，并重写组件侧
 /// `.store.field` 引用。返回具名诊断（未知字段 / store 方法 / 多 store）。
 pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diagnostic>> {
@@ -1758,8 +2012,13 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             msg.to_string()
         }
     };
-    let store_names: Vec<String> = node.stores.iter().map(|store| store.name.name.clone()).collect();
-    if std::collections::BTreeSet::from_iter(store_names.iter().cloned()).len() != store_names.len() {
+    let store_names: Vec<String> = node
+        .stores
+        .iter()
+        .map(|store| store.name.name.clone())
+        .collect();
+    if std::collections::BTreeSet::from_iter(store_names.iter().cloned()).len() != store_names.len()
+    {
         return Err(vec![text_diag(
             "source.age.component-unsupported",
             "a unit may bind each Store at most once (S1)".to_string(),
@@ -1928,7 +2187,8 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
         if depth > 8 {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
-                "store method expansion exceeded the depth limit (recursive store calls)".to_string(),
+                "store method expansion exceeded the depth limit (recursive store calls)"
+                    .to_string(),
                 Span { start: 0, end: 0 },
             )]);
         }
@@ -1937,14 +2197,10 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             match st {
                 ComponentStmt::Call { call, span } => {
                     if let Some((msg, args)) = store_call_parts(&call) {
-                        let Some((_, body, params)) =
-                            find_store_body(bodies, owners, &msg)
-                        else {
+                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg) else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
-                                format!(
-                                    "`store.{msg}(…)` has no store handler `{msg}` (S1)"
-                                ),
+                                format!("`store.{msg}(…)` has no store handler `{msg}` (S1)"),
                                 span,
                             )]);
                         };
@@ -1973,7 +2229,10 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                     }
                 }
                 ComponentStmt::If {
-                    cond, then, els, span,
+                    cond,
+                    then,
+                    els,
+                    span,
                 } => {
                     out.push(ComponentStmt::If {
                         cond,
@@ -1986,7 +2245,10 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                     });
                 }
                 ComponentStmt::For {
-                    name, iter, body, span,
+                    name,
+                    iter,
+                    body,
+                    span,
                 } => {
                     out.push(ComponentStmt::For {
                         name,
@@ -2001,8 +2263,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                 // 这里与 `Call` 走同一展开逻辑。
                 ComponentStmt::Effect { value, span } => {
                     if let Some((msg, args)) = store_call_parts(&value) {
-                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg)
-                        else {
+                        let Some((_, body, params)) = find_store_body(bodies, owners, &msg) else {
                             return Err(vec![text_diag(
                                 "source.age.component-unsupported",
                                 format!("`store.{msg}(…)` has no store handler `{msg}` (S1)"),
@@ -2049,7 +2310,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
             ComponentStmt::If { then, els, .. } => {
                 contains_call(then) || els.as_deref().is_some_and(contains_call)
             }
-            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => contains_call(body),
+            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                contains_call(body)
+            }
             ComponentStmt::Try { body, catch, .. } => contains_call(body) || contains_call(catch),
             _ => false,
         })
@@ -2087,7 +2350,9 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
                             flat(e, out);
                         }
                     }
-                    ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => flat(body, out),
+                    ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                        flat(body, out)
+                    }
                     _ => {}
                 }
             }
@@ -2115,7 +2380,7 @@ pub(crate) fn inline_store_decl(node: &mut ComponentNode) -> Result<(), Vec<Diag
     for (_, items) in &mut node.view.named_trees {
         rewrite_store_view_items(items, &widget_fields)?;
     }
-// PLAN-110: computed/watch member values share the same `.store.*` rewrite.
+    // PLAN-110: computed/watch member values share the same `.store.*` rewrite.
     for member in &mut node.members {
         if let Some(value) = &mut member.value {
             rewrite_store_expr(value, &widget_fields)?;
@@ -2138,16 +2403,32 @@ fn needs_collections_face(node: &ComponentNode) -> bool {
             | ComponentStmt::Let { value, .. }
             | ComponentStmt::Effect { value, .. }
             | ComponentStmt::Focus { target: value, .. }
-            | ComponentStmt::Navigate { destination: Some(value), .. }
+            | ComponentStmt::Navigate {
+                destination: Some(value),
+                ..
+            }
             | ComponentStmt::AssignLocal { value, .. } => needs_collections_face_expr(value),
             ComponentStmt::Send { args, .. } => args.iter().any(needs_collections_face_expr),
-            ComponentStmt::If { cond, then, els, .. } => {
-                needs_collections_face_expr(cond) || then.iter().any(stmt_needs) || els.as_ref().is_some_and(|e| e.iter().any(stmt_needs))
+            ComponentStmt::If {
+                cond, then, els, ..
+            } => {
+                needs_collections_face_expr(cond)
+                    || then.iter().any(stmt_needs)
+                    || els.as_ref().is_some_and(|e| e.iter().any(stmt_needs))
             }
-            ComponentStmt::For { iter, body, .. } => needs_collections_face_expr(iter) || body.iter().any(stmt_needs),
-            ComponentStmt::While { cond, body, .. } => needs_collections_face_expr(cond) || body.iter().any(stmt_needs),
-            ComponentStmt::Try { body, catch, .. } => body.iter().any(stmt_needs) || catch.iter().any(stmt_needs),
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => false,
+            ComponentStmt::For { iter, body, .. } => {
+                needs_collections_face_expr(iter) || body.iter().any(stmt_needs)
+            }
+            ComponentStmt::While { cond, body, .. } => {
+                needs_collections_face_expr(cond) || body.iter().any(stmt_needs)
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                body.iter().any(stmt_needs) || catch.iter().any(stmt_needs)
+            }
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => false,
         }
     }
     node.handlers.iter().any(|h| h.stmts.iter().any(stmt_needs))
@@ -2164,16 +2445,27 @@ fn needs_collections_face_expr(e: &Expr) -> bool {
         ExprKind::ArrayLit(_) | ExprKind::Index { .. } => true,
         ExprKind::GenericType { .. } => true,
         ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
-            needs_collections_face_expr(recv) || args.iter().any(|a| match a {
-                crate::source::ast::Arg::Pos(x) | crate::source::ast::Arg::MovePos(x) => needs_collections_face_expr(x),
-                crate::source::ast::Arg::Named { value, .. } => needs_collections_face_expr(value),
-            })
+            needs_collections_face_expr(recv)
+                || args.iter().any(|a| match a {
+                    crate::source::ast::Arg::Pos(x) | crate::source::ast::Arg::MovePos(x) => {
+                        needs_collections_face_expr(x)
+                    }
+                    crate::source::ast::Arg::Named { value, .. } => {
+                        needs_collections_face_expr(value)
+                    }
+                })
         }
-        ExprKind::TextDisplay(x) | ExprKind::Await(x) | ExprKind::Go(x) => needs_collections_face_expr(x),
+        ExprKind::TextDisplay(x) | ExprKind::Await(x) | ExprKind::Go(x) => {
+            needs_collections_face_expr(x)
+        }
         ExprKind::Unary { operand, .. } => needs_collections_face_expr(operand),
-        ExprKind::Binary { lhs, rhs, .. } => needs_collections_face_expr(lhs) || needs_collections_face_expr(rhs),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            needs_collections_face_expr(lhs) || needs_collections_face_expr(rhs)
+        }
         ExprKind::Call { args, .. } => args.iter().any(|a| match a {
-            crate::source::ast::Arg::Pos(x) | crate::source::ast::Arg::MovePos(x) => needs_collections_face_expr(x),
+            crate::source::ast::Arg::Pos(x) | crate::source::ast::Arg::MovePos(x) => {
+                needs_collections_face_expr(x)
+            }
             crate::source::ast::Arg::Named { value, .. } => needs_collections_face_expr(value),
         }),
         _ => false,
@@ -2274,7 +2566,7 @@ fn expr_refs_store(e: &Expr) -> bool {
         ExprKind::Field { base, .. } => is_store_base(e) || expr_refs_store(base),
         ExprKind::Method { recv, .. } | ExprKind::MethodCall { recv, .. } => {
             is_store_base(recv) || expr_refs_store(recv)
-        },
+        }
         ExprKind::TextDisplay(inner) => expr_refs_store(inner),
         ExprKind::Binary { lhs, rhs, .. } => expr_refs_store(lhs) || expr_refs_store(rhs),
         ExprKind::Call { args, .. } => args.iter().any(|a| match a {
@@ -2299,8 +2591,14 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
             ComponentStmt::Call { call: value, span }
             | ComponentStmt::Let { value, span, .. }
             | ComponentStmt::Effect { value, span }
-            | ComponentStmt::Focus { target: value, span }
-            | ComponentStmt::Navigate { destination: Some(value), span }
+            | ComponentStmt::Focus {
+                target: value,
+                span,
+            }
+            | ComponentStmt::Navigate {
+                destination: Some(value),
+                span,
+            }
             | ComponentStmt::AssignLocal { value, span, .. } => {
                 if expr_refs_store(value) {
                     return Some(*span);
@@ -2311,7 +2609,12 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                     return Some(*span);
                 }
             }
-            ComponentStmt::If { cond, then, els, span } => {
+            ComponentStmt::If {
+                cond,
+                then,
+                els,
+                span,
+            } => {
                 if expr_refs_store(cond) {
                     return Some(*span);
                 }
@@ -2332,7 +2635,9 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                     return Some(s);
                 }
             }
-            ComponentStmt::For { iter, body, span, .. } => {
+            ComponentStmt::For {
+                iter, body, span, ..
+            } => {
                 if expr_refs_store(iter) {
                     return Some(*span);
                 }
@@ -2340,13 +2645,18 @@ pub(crate) fn stmt_refs_store(stmts: &[ComponentStmt]) -> Option<Span> {
                     return Some(s);
                 }
             }
-            ComponentStmt::Try { body, catch, span, .. } => {
+            ComponentStmt::Try {
+                body, catch, span, ..
+            } => {
                 if let Some(s) = stmt_refs_store(body).or_else(|| stmt_refs_store(catch)) {
                     return Some(s);
                 }
                 let _ = span;
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => {}
         }
     }
     None
@@ -2372,11 +2682,7 @@ pub fn compile_age_component(
             .iter()
             .find(|t| expr_refs_store(&t.expr))
             .map(|t| t.span)
-            .or_else(|| {
-                n.handlers
-                    .iter()
-                    .find_map(|h| stmt_refs_store(&h.stmts))
-            })
+            .or_else(|| n.handlers.iter().find_map(|h| stmt_refs_store(&h.stmts)))
     }) {
         return Err(vec![text_diag(
             "source.age.component-unsupported",
@@ -2401,7 +2707,7 @@ pub fn compile_age_component(
     // 前缀字段）。store 方法调度/未知字段仍具名拒（见 `inline_store_decl`）。
     for node in candidates.iter_mut() {
         inline_store_decl(node)?;
-    }    // 未接线的语义：具名拒绝（不是静默忽略）。
+    } // 未接线的语义：具名拒绝（不是静默忽略）。
     if let Some(h) = candidates.iter().find_map(|n| n.handlers.first()) {
         return Err(vec![text_diag(
             "source.age.component-unsupported",
@@ -2471,7 +2777,14 @@ pub fn compile_age_component(
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
     let input_hash = parts.input_hash.clone();
-    let checked = match if hir_profile == SourceProfile::Collections { crate::verify::verify_collection_family_age_elem_view(parts.bundle, crate::hir::HirDomain::Collections) } else { crate::verify::verify_text_record_age(parts.bundle) } {
+    let checked = match if hir_profile == SourceProfile::Collections {
+        crate::verify::verify_collection_family_age_elem_view(
+            parts.bundle,
+            crate::hir::HirDomain::Collections,
+        )
+    } else {
+        crate::verify::verify_text_record_age(parts.bundle)
+    } {
         Ok(c) => c,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
@@ -2722,11 +3035,23 @@ fn hidden_fn(name: &str, expr: &Expr, span: Span, display: bool, owned_text: boo
             return FnItem {
                 proto: false,
                 test_attribute: None,
-                name: Ident { name: name.to_string(), span },
+                name: Ident {
+                    name: name.to_string(),
+                    span,
+                },
                 type_params: Vec::new(),
                 params: Vec::new(),
-                ret: TypeAnn { kind: TypeRef::Builtin(TypeWord::StrOwned), span },
-                body: Block { stmts: vec![Stmt::Return { value: expr.clone(), span }], span },
+                ret: TypeAnn {
+                    kind: TypeRef::Builtin(TypeWord::StrOwned),
+                    span,
+                },
+                body: Block {
+                    stmts: vec![Stmt::Return {
+                        value: expr.clone(),
+                        span,
+                    }],
+                    span,
+                },
                 span,
                 script: false,
                 owner: None,
@@ -2928,6 +3253,8 @@ pub enum InitialValue {
     /// PLAN-981（`D-981-F32-CONSUMER-WINDOW`）：f32 字段的 props/种子初值
     ///（承载精度就是 f32 本身；`1.25` 这类二进制可精确表示的值原样进入）。
     Float(f32),
+    /// PLAN-131 T-18：`double`/`f64` 字段的种子初值，承载精度就是 f64。
+    Double(f64),
 }
 
 /// 组件驱动的观察结果（编码值）。
@@ -3149,6 +3476,19 @@ fn compile_component_scenario_full(
         }
         seen_fields.push(&f.name);
     }
+    // PLAN-1165 B-4: the root lane accepts a model field whose type is a
+    // declared record (its leaves are the lane's owned/scalar shapes).
+    let record_names: Vec<&str> = if root_record_fields() {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(t) => Some(t.name.name.as_str()),
+                _ => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     // 模型限制（本步）：字段类型须可映射（int/i32/bool）；观测字段另由下方规则校验
     // （缺省首个 int 字段，或按名指定）。
     for f in &node.fields {
@@ -3156,7 +3496,12 @@ fn compile_component_scenario_full(
         // （collections 域 `List<T>`）；状态观测通道只打包 int 字段，其余跳过。
         // PLAN-113（U04 026 真语料）：**裸 `List`** 泛型字段同样承载（`List<str>`
         // 或经记录推断的 `List<Record>`——`dbNodesFull`/`dbExpanded` 树与选择态）。
-        if field_type(f).is_none() && field_ann(f).is_none() && model_list_type(f).is_none() {
+        let declared_record = record_names.iter().any(|name| f.ty.trim() == *name);
+        if !declared_record
+            && field_type(f).is_none()
+            && field_ann(f).is_none()
+            && model_list_type(f).is_none()
+        {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
                 format!(
@@ -3399,10 +3744,10 @@ fn compile_component_scenario_full(
     } // 文本求值函数：字段引用 → 该实例的 `__age_state_<i>()` 调用。
       // states-only 模式（PLAN-980 STATE）跳过文本叶发射：f-string 叶的
       // `TextDisplay` 在 av.owned/1 车道不可 lowering，而状态通道不依赖文本叶。
-    // PLAN-117（round-27）：view-data 读物化的集合形状补判——读驱动的物化
-    // Let（view_data_init_expr 解析产物为集合形状）与 handler 体的发射形状
-    //（event_stmt_collections）任一命中即升 collections 域。既有
-    // needs_collections_face 判定保持不变（叠加，不替换）。
+      // PLAN-117（round-27）：view-data 读物化的集合形状补判——读驱动的物化
+      // Let（view_data_init_expr 解析产物为集合形状）与 handler 体的发射形状
+      //（event_stmt_collections）任一命中即升 collections 域。既有
+      // needs_collections_face 判定保持不变（叠加，不替换）。
     let vd_collections = node.handlers.iter().any(|h| {
         let reads = handler_reads_view_data(&h.stmts, &node.view_data);
         node.view_data.iter().enumerate().any(|(vi, vd)| {
@@ -3412,18 +3757,23 @@ fn compile_component_scenario_full(
                     .unwrap_or(false)
         })
     });
-    let handler_collections = node
-        .handlers
-        .iter()
-        .any(|h| h.stmts.iter().any(|s| event_stmt_collections(s, &node.view_data)));
-    let hir_profile = if candidates.iter().any(needs_collections_face)
-        || vd_collections
-        || handler_collections
-    {
-        SourceProfile::Collections
-    } else {
-        SourceProfile::TextRecord
-    };
+    let handler_collections = node.handlers.iter().any(|h| {
+        h.stmts
+            .iter()
+            .any(|s| event_stmt_collections(s, &node.view_data))
+    });
+    let hir_profile =
+        if candidates.iter().any(needs_collections_face)
+            || vd_collections
+            || handler_collections
+            || outbound::has_navigation(node)
+            || outbound::has_messages(node)
+            || outbound::has_focus(node)
+        {
+            SourceProfile::Collections
+        } else {
+            SourceProfile::TextRecord
+        };
     let mut leaves: Vec<(String, usize, usize)> = Vec::new();
     if emit_view_texts {
         for inst in 0..scenario.instances {
@@ -3522,7 +3872,14 @@ fn compile_component_scenario_full(
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
     let input_hash = parts.input_hash.clone();
-    let checked = match if hir_profile == SourceProfile::Collections { crate::verify::verify_collection_family_age_elem_view(parts.bundle, crate::hir::HirDomain::Collections) } else { crate::verify::verify_text_record_age(parts.bundle) } {
+    let checked = match if hir_profile == SourceProfile::Collections {
+        crate::verify::verify_collection_family_age_elem_view(
+            parts.bundle,
+            crate::hir::HirDomain::Collections,
+        )
+    } else {
+        crate::verify::verify_text_record_age(parts.bundle)
+    } {
         Ok(c) => c,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
@@ -3661,11 +4018,24 @@ pub(crate) fn payload_type(spelling: &str) -> Option<TypeWord> {
     }
 }
 
+/// PLAN-131 T-22：字段载荷类型——在 [`payload_type`] 之上，`double`/`f64` 字段
+/// 也可作载荷。**只用于入口 lambda 的隐藏 handler**（用户追认的范围是 003 所需
+/// 的组件输入事件）；一般 handler 的 `double` 载荷仍是不可绑定的具名缺席。
+pub(crate) fn field_payload_type(spelling: &str) -> Option<TypeWord> {
+    match spelling {
+        "double" | "f64" => Some(TypeWord::Double),
+        _ => payload_type(spelling),
+    }
+}
+
 fn handler_payload(node: &ComponentNode, spelling: &str, span: Span) -> Option<TypeAnn> {
     let kind = if let Some(ty) = payload_type(spelling) {
         TypeRef::Builtin(ty)
     } else if node.payload_records.iter().any(|name| name == spelling) {
-        TypeRef::Record(Ident { name: spelling.to_owned(), span })
+        TypeRef::Record(Ident {
+            name: spelling.to_owned(),
+            span,
+        })
     } else {
         return None;
     };
@@ -3772,7 +4142,10 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                 if written != expected && !equivalent {
                     return Err(vec![text_diag(
                         "source.age.handler-parameter-type",
-                        format!("handler `{}` declares `{written}` for a `{expected}` payload", h.msg),
+                        format!(
+                            "handler `{}` declares `{written}` for a `{expected}` payload",
+                            h.msg
+                        ),
                         *span,
                     )]);
                 }
@@ -3817,9 +4190,13 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                         collect_assign_targets(body, out);
                         collect_assign_targets(catch, out);
                     }
-                    ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
-                    | ComponentStmt::Call { .. } | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. }
+                    ComponentStmt::Let { .. }
+                    | ComponentStmt::AssignLocal { .. }
+                    | ComponentStmt::Call { .. }
+                    | ComponentStmt::Effect { .. }
+                    | ComponentStmt::Send { .. }
+                    | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Navigate { .. }
                     | ComponentStmt::Return { .. } => {}
                 }
             }
@@ -3844,9 +4221,13 @@ pub(crate) fn check_handler_bindings(node: &ComponentNode) -> Result<(), Vec<Dia
                     | ComponentStmt::AssignLocal { .. }
                     | ComponentStmt::Call { .. }
                     | ComponentStmt::Effect { .. }
-                    | ComponentStmt::Send { .. } | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. }
+                    | ComponentStmt::Send { .. }
+                    | ComponentStmt::Focus { .. }
+                    | ComponentStmt::Navigate { .. }
                     | ComponentStmt::Return { .. } => {}
-                    ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => collect_local_names(body, out),
+                    ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                        collect_local_names(body, out)
+                    }
                     ComponentStmt::Try { body, catch, .. } => {
                         collect_local_names(body, out);
                         collect_local_names(catch, out);
@@ -3942,14 +4323,24 @@ fn walk_stmt_exprs(
                     return Err(ds);
                 }
             }
-            ComponentStmt::Let { value, .. } | ComponentStmt::AssignLocal { value, .. }
-            | ComponentStmt::Call { call: value, .. } | ComponentStmt::Effect { value, .. } => {
+            ComponentStmt::Let { value, .. }
+            | ComponentStmt::AssignLocal { value, .. }
+            | ComponentStmt::Call { call: value, .. }
+            | ComponentStmt::Effect { value, .. } => {
                 if let Some(ds) = f(value) {
                     return Err(ds);
                 }
             }
-            ComponentStmt::For { iter: condition, body, .. }
-            | ComponentStmt::While { cond: condition, body, .. } => {
+            ComponentStmt::For {
+                iter: condition,
+                body,
+                ..
+            }
+            | ComponentStmt::While {
+                cond: condition,
+                body,
+                ..
+            } => {
                 if let Some(ds) = f(condition) {
                     return Err(ds);
                 }
@@ -3974,7 +4365,10 @@ fn walk_stmt_exprs(
                 }
             }
             ComponentStmt::Focus { target, .. }
-            | ComponentStmt::Navigate { destination: Some(target), .. } => {
+            | ComponentStmt::Navigate {
+                destination: Some(target),
+                ..
+            } => {
                 if let Some(ds) = f(target) {
                     return Err(ds);
                 }
@@ -3983,7 +4377,10 @@ fn walk_stmt_exprs(
                 walk_stmt_exprs(body, f)?;
                 walk_stmt_exprs(catch, f)?;
             }
-            ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+            ComponentStmt::Navigate {
+                destination: None, ..
+            }
+            | ComponentStmt::Return { .. } => {}
         }
     }
     Ok(())
@@ -4069,7 +4466,9 @@ pub(crate) fn handler_check_fn(
     // 同律不铸检查函数（装载通过，派发按 handler 具名拒）。包面契约（p105
     // list-iteration pending surface）保持原样——本跳过只作用于组件面车道。
     if !package_lists
-        && handler_reads_view_data(&h.stmts, &node.view_data).into_iter().any(|read| read)
+        && handler_reads_view_data(&h.stmts, &node.view_data)
+            .into_iter()
+            .any(|read| read)
     {
         return None;
     }
@@ -4080,20 +4479,37 @@ pub(crate) fn handler_check_fn(
     if h.body_foreign {
         return None;
     }
-    let payload = node.messages.iter().find(|v| v.name == h.msg)
-        .map_or_else(
-            // PLAN-113（026 真语料）：未声明消息（组件回调）按 handler 形参
-            // 合成载荷拼写——注解优先，缺省 `str`（与 check_handler_bindings
-            // 的组件面合成同律）。
-            || h.param_annotations.iter().map(|ann| {
-                ann.as_ref().map(|(s, _)| s.clone()).unwrap_or_else(|| "str".to_string())
-            }).collect::<Vec<_>>(),
-            |variant| variant.payload.clone(),
-        );
-    behavior_check_fn(node, node_index, handler_index, prefix, package_lists, Behavior {
-        body: &h.stmts, params: &h.params, payload: &payload, channels: &h.channel_calls, span: h.span,
-        allow_outbound: true,
-    })
+    let payload = node.messages.iter().find(|v| v.name == h.msg).map_or_else(
+        // PLAN-113（026 真语料）：未声明消息（组件回调）按 handler 形参
+        // 合成载荷拼写——注解优先，缺省 `str`（与 check_handler_bindings
+        // 的组件面合成同律）。
+        || {
+            h.param_annotations
+                .iter()
+                .map(|ann| {
+                    ann.as_ref()
+                        .map(|(s, _)| s.clone())
+                        .unwrap_or_else(|| "str".to_string())
+                })
+                .collect::<Vec<_>>()
+        },
+        |variant| variant.payload.clone(),
+    );
+    behavior_check_fn(
+        node,
+        node_index,
+        handler_index,
+        prefix,
+        package_lists,
+        Behavior {
+            body: &h.stmts,
+            params: &h.params,
+            payload: &payload,
+            channels: &h.channel_calls,
+            span: h.span,
+            allow_outbound: true,
+        },
+    )
 }
 
 pub(crate) fn watch_check_fn(
@@ -4103,12 +4519,31 @@ pub(crate) fn watch_check_fn(
     prefix: &str,
     row: &ComponentMemberRow,
 ) -> Result<Item, Vec<Diagnostic>> {
-    behavior_check_fn(node, node_index, index, prefix, true, Behavior {
-        body: row.watch_body.as_deref().expect("checked package watch body"),
-        params: &[], payload: &[], channels: &[], span: row.span, allow_outbound: false,
-    }).ok_or_else(|| vec![text_diag(
-        "source.age.watch-model", "a checked watch requires a model", row.span,
-    )])?
+    behavior_check_fn(
+        node,
+        node_index,
+        index,
+        prefix,
+        true,
+        Behavior {
+            body: row
+                .watch_body
+                .as_deref()
+                .expect("checked package watch body"),
+            params: &[],
+            payload: &[],
+            channels: &[],
+            span: row.span,
+            allow_outbound: false,
+        },
+    )
+    .ok_or_else(|| {
+        vec![text_diag(
+            "source.age.watch-model",
+            "a checked watch requires a model",
+            row.span,
+        )]
+    })?
 }
 
 struct Behavior<'a> {
@@ -4128,8 +4563,14 @@ fn behavior_check_fn(
     package_lists: bool,
     behavior: Behavior<'_>,
 ) -> Option<Result<Item, Vec<Diagnostic>>> {
-    let first_field = node.fields.iter().find(|field| package_lists || field_type(field).is_some());
-    let has_navigation = package_lists && outbound::has_navigation(node);
+    let first_field = node
+        .fields
+        .iter()
+        .find(|field| package_lists || field_type(field).is_some());
+    // PLAN-1097 T-03b（019/023 真语料）：navigation is a host-effect request,
+    // not a package-list feature; the component face carries it through the
+    // hidden per-dispatch queue just like the package lane.
+    let has_navigation = outbound::has_navigation(node);
     if first_field.is_none() && !has_navigation {
         return None;
     }
@@ -4141,7 +4582,10 @@ fn behavior_check_fn(
                 // owned str 载荷按 `move` 形参铸造——handler 体把值写进 owned 字段，
                 // 只读视图形参会在检查时报 ownership（与真实派发路径的 owned let
                 // 局部同语义）；int/bool 是拷贝值，Default 即可。
-                let mode = if matches!(ty.kind, TypeRef::Builtin(TypeWord::StrOwned) | TypeRef::Record(_)) {
+                let mode = if matches!(
+                    ty.kind,
+                    TypeRef::Builtin(TypeWord::StrOwned) | TypeRef::Record(_)
+                ) {
                     crate::source::ast::ParamMode::Move
                 } else {
                     crate::source::ast::ParamMode::Default
@@ -4178,7 +4622,9 @@ fn behavior_check_fn(
         // 列表字段的空数组初值规范化为 `List<T>.new()`（与场景路径同律）。
         let init = match (&ty.kind, &init.kind) {
             (TypeRef::Generic { name, args }, ExprKind::ArrayLit(_))
-                if name.name == "List" && (f.ty.starts_with('[') || f.ty.trim() == "List") && !args.is_empty() =>
+                if name.name == "List"
+                    && (f.ty.starts_with('[') || f.ty.trim() == "List")
+                    && !args.is_empty() =>
             {
                 list_new_from_array(init, &args[0])
             }
@@ -4250,7 +4696,10 @@ fn behavior_check_fn(
         stmts.push(outbound::empty_queue(outbound::FOCUS_FIELD, behavior.span));
     }
     if has_navigation {
-        stmts.push(outbound::empty_queue(outbound::NAVIGATION_FIELD, behavior.span));
+        stmts.push(outbound::empty_queue(
+            outbound::NAVIGATION_FIELD,
+            behavior.span,
+        ));
     }
     if let Err(ds) = hook_handler_lower(
         binding,
@@ -4278,12 +4727,7 @@ fn behavior_check_fn(
     // 文本）。未验证的实参拼写绝不直接拼接。
     for (ci, cc) in behavior.channels.iter().enumerate() {
         for (ai, arg) in cc.args.iter().enumerate() {
-            let renamed = match rename_expr_with_params(
-                arg,
-                binding,
-                &node.fields,
-                &param_locals,
-            ) {
+            let renamed = match rename_expr_with_params(arg, binding, &node.fields, &param_locals) {
                 Ok(v) => v,
                 Err(ds) => return Some(Err(ds)),
             };
@@ -4305,11 +4749,25 @@ fn behavior_check_fn(
             Ok(ty) => ty,
             Err(ds) => return Some(Err(ds)),
         };
-        (field.span, ExprKind::Var(Ident { name: local_name(inst, &field.name), span: field.span }), ty)
+        (
+            field.span,
+            ExprKind::Var(Ident {
+                name: local_name(inst, &field.name),
+                span: field.span,
+            }),
+            ty,
+        )
     } else {
         let span = behavior.span;
         // The live transition replaces this check-only return with its model.
-        (span, ExprKind::IntLit(0), TypeAnn { kind: TypeRef::Builtin(TypeWord::I32), span })
+        (
+            span,
+            ExprKind::IntLit(0),
+            TypeAnn {
+                kind: TypeRef::Builtin(TypeWord::I32),
+                span,
+            },
+        )
     };
     stmts.push(Stmt::Return {
         value: Expr { kind: value, span },
@@ -4394,7 +4852,9 @@ pub(crate) fn lambda_value_fn(
         // 列表字段的空数组初值规范化为 `List<T>.new()`（与场景路径同律）。
         let init = match (&ann.kind, &init.kind) {
             (TypeRef::Generic { name, args }, ExprKind::ArrayLit(_))
-                if name.name == "List" && (f.ty.starts_with('[') || f.ty.trim() == "List") && !args.is_empty() =>
+                if name.name == "List"
+                    && (f.ty.starts_with('[') || f.ty.trim() == "List")
+                    && !args.is_empty() =>
             {
                 list_new_from_array(init, &args[0])
             }
@@ -4515,9 +4975,13 @@ pub(crate) fn lambda_value_fn(
                         span: *span,
                     });
                 }
-                ComponentStmt::Let { .. } | ComponentStmt::AssignLocal { .. }
-                | ComponentStmt::Effect { .. } | ComponentStmt::Send { .. }
-                | ComponentStmt::Focus { .. } | ComponentStmt::Navigate { .. } | ComponentStmt::Return { .. } => return None,
+                ComponentStmt::Let { .. }
+                | ComponentStmt::AssignLocal { .. }
+                | ComponentStmt::Effect { .. }
+                | ComponentStmt::Send { .. }
+                | ComponentStmt::Focus { .. }
+                | ComponentStmt::Navigate { .. }
+                | ComponentStmt::Return { .. } => return None,
                 // View inline lambdas have no try/catch in the view-stmt grammar;
                 // treat as not-wired (fail-closed, same as the other lambda gaps).
                 ComponentStmt::Try { span, .. } => {
@@ -4604,19 +5068,32 @@ pub(crate) fn hook_local_name(instance: usize, seq: usize, k: usize, name: &str)
 }
 
 fn legacy_disjoint_arm(stmt: &ComponentStmt) -> Option<(&str, i32)> {
-    let ComponentStmt::If { cond, then, els: None, .. } = stmt else {
+    let ComponentStmt::If {
+        cond,
+        then,
+        els: None,
+        ..
+    } = stmt
+    else {
         return None;
     };
-    let ExprKind::Binary { op: crate::source::ast::BinOp::Eq, lhs, rhs } = &cond.kind else {
+    let ExprKind::Binary {
+        op: crate::source::ast::BinOp::Eq,
+        lhs,
+        rhs,
+    } = &cond.kind
+    else {
         return None;
     };
     let (ExprKind::Var(local), ExprKind::IntLit(key)) = (&lhs.kind, &rhs.kind) else {
         return None;
     };
-    let scalar_or_local = |expr: &Expr| matches!(
-        expr.kind,
-        ExprKind::Var(_) | ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_)
-    );
+    let scalar_or_local = |expr: &Expr| {
+        matches!(
+            expr.kind,
+            ExprKind::Var(_) | ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_)
+        )
+    };
     // A model-field write or an append to a different local can move
     // resources without assigning the scalar used to select the arm.
     let preserves_key = |stmt: &ComponentStmt| match stmt {
@@ -4645,23 +5122,40 @@ fn snapshot_legacy_list_input(
     local: &str,
     out: &mut Vec<Stmt>,
 ) -> Option<Expr> {
-    let ExprKind::Var(input_name) = &input.kind else { return None };
-    let property = super::age_package::widget_value_params(node).iter()
-        .find(|property| super::age_package::widget_input_name(&property.name) == input_name.name)?;
+    let ExprKind::Var(input_name) = &input.kind else {
+        return None;
+    };
+    let property = super::age_package::widget_value_params(node)
+        .iter()
+        .find(|property| {
+            super::age_package::widget_input_name(&property.name) == input_name.name
+        })?;
     let ty = super::age_package::widget_prop_type(property)?;
     if !matches!(&ty.kind, TypeRef::Generic { name, .. } if name.name == "List") {
         return None;
     }
     let span = input.span;
-    let list = Ident { name: format!("{local}_input_snapshot"), span };
-    let item = Ident { name: format!("{local}_input_item"), span };
-    let read = |name: &Ident| Expr { kind: ExprKind::Var(name.clone()), span };
+    let list = Ident {
+        name: format!("{local}_input_snapshot"),
+        span,
+    };
+    let item = Ident {
+        name: format!("{local}_input_item"),
+        span,
+    };
+    let read = |name: &Ident| Expr {
+        kind: ExprKind::Var(name.clone()),
+        span,
+    };
     out.push(Stmt::Let {
         kw: span,
         name: list.clone(),
         ann: Some(ty),
         mutable: true,
-        value: Expr { kind: ExprKind::ArrayLit(Vec::new()), span },
+        value: Expr {
+            kind: ExprKind::ArrayLit(Vec::new()),
+            span,
+        },
         span,
     });
     out.push(Stmt::ForIn {
@@ -4672,7 +5166,10 @@ fn snapshot_legacy_list_input(
                 value: Expr {
                     kind: ExprKind::MethodCall {
                         recv: Box::new(read(&list)),
-                        name: Ident { name: "push".into(), span },
+                        name: Ident {
+                            name: "push".into(),
+                            span,
+                        },
                         args: vec![Arg::Pos(read(&item))],
                         instance: None,
                     },
@@ -4793,7 +5290,10 @@ fn hook_handler_lower(
             name: flag,
             ann: None,
             mutable: true,
-            value: Expr { kind: ExprKind::BoolLit(false), span },
+            value: Expr {
+                kind: ExprKind::BoolLit(false),
+                span,
+            },
             span,
         });
     }
@@ -4804,14 +5304,19 @@ fn hook_handler_lower(
 /// Guard each suffix as a block so its local bindings keep their scope.
 /// End exited loops before their next condition or element evaluation.
 fn guard_handler_exit(stmts: &mut Vec<Stmt>, flag: &Ident) -> bool {
-    let read_flag = |span| Expr { kind: ExprKind::Var(flag.clone()), span };
+    let read_flag = |span| Expr {
+        kind: ExprKind::Var(flag.clone()),
+        span,
+    };
     let mut guarded_tail = None;
     for (index, stmt) in stmts.iter_mut().enumerate() {
         let exits = match stmt {
             Stmt::Assign { target, .. } => target.base.name == flag.name,
             Stmt::If { then, els, .. } => {
                 let then_exits = guard_handler_exit(&mut then.stmts, flag);
-                let else_exits = els.as_mut().is_some_and(|block| guard_handler_exit(&mut block.stmts, flag));
+                let else_exits = els
+                    .as_mut()
+                    .is_some_and(|block| guard_handler_exit(&mut block.stmts, flag));
                 then_exits || else_exits
             }
             Stmt::While { body, .. } | Stmt::ForIn { body, .. } => {
@@ -4820,7 +5325,10 @@ fn guard_handler_exit(stmts: &mut Vec<Stmt>, flag: &Ident) -> bool {
                     let span = body.span;
                     body.stmts.push(Stmt::If {
                         cond: read_flag(span),
-                        then: Block { stmts: vec![Stmt::Break { span }], span },
+                        then: Block {
+                            stmts: vec![Stmt::Break { span }],
+                            span,
+                        },
                         els: None,
                         span,
                     });
@@ -4829,7 +5337,9 @@ fn guard_handler_exit(stmts: &mut Vec<Stmt>, flag: &Ident) -> bool {
             }
             Stmt::Try { body, catch, .. } => {
                 let body_exits = guard_handler_exit(&mut body.stmts, flag);
-                let catch_exits = catch.as_mut().is_some_and(|clause| guard_handler_exit(&mut clause.body.stmts, flag));
+                let catch_exits = catch
+                    .as_mut()
+                    .is_some_and(|clause| guard_handler_exit(&mut clause.body.stmts, flag));
                 body_exits || catch_exits
             }
             _ => false,
@@ -4839,14 +5349,19 @@ fn guard_handler_exit(stmts: &mut Vec<Stmt>, flag: &Ident) -> bool {
             break;
         }
     }
-    let Some(tail_start) = guarded_tail else { return false };
+    let Some(tail_start) = guarded_tail else {
+        return false;
+    };
     if tail_start < stmts.len() {
         let mut tail = stmts.split_off(tail_start);
         let span = flag.span;
         guard_handler_exit(&mut tail, flag);
         stmts.push(Stmt::If {
             cond: read_flag(span),
-            then: Block { stmts: Vec::new(), span },
+            then: Block {
+                stmts: Vec::new(),
+                span,
+            },
             els: Some(Block { stmts: tail, span }),
             span,
         });
@@ -4872,8 +5387,7 @@ fn hook_stmts_lower(
     let mut remaining = body.iter().peekable();
     while let Some(st) = remaining.next() {
         locals.charge_statement()?;
-        if let ComponentStmt::Try { .. } = st {
-        }
+        if let ComponentStmt::Try { .. } = st {}
         match st {
             ComponentStmt::Assign(assign) => {
                 // PLAN-105 T-02（U03 真语料 012）：裸名先查执行路径绑定表
@@ -4882,26 +5396,26 @@ fn hook_stmts_lower(
                 if assign.bare {
                     let scoped = scope.iter().rev().find(|(n, _, _)| n == &assign.field);
                     if let Some((_, local, _)) = scoped {
-                    let value = rename_expr_with_params(
-                        &assign.rhs,
-                        binding,
-                        &node.fields,
-                        &scope,
-                    )?;
-                    // 局部写只在**文本**局部上按 owned-str 位置语义补 `.clone()`
-                    // （016 的 `.accent_color = .store.accent_color` 镜像链）；
-                    // bool/int 局部补 clone 会打成 `clone on bool`。
-                    let value = if text_locals.contains(local) { clone_if_place(value) } else { value };
-                    out.push(Stmt::Assign {
-                        target: crate::source::ast::AssignTarget {
-                            base: Ident {
-                                name: local.clone(),
-                                span: assign.span,
+                        let value =
+                            rename_expr_with_params(&assign.rhs, binding, &node.fields, &scope)?;
+                        // 局部写只在**文本**局部上按 owned-str 位置语义补 `.clone()`
+                        // （016 的 `.accent_color = .store.accent_color` 镜像链）；
+                        // bool/int 局部补 clone 会打成 `clone on bool`。
+                        let value = if text_locals.contains(local) {
+                            clone_if_place(value)
+                        } else {
+                            value
+                        };
+                        out.push(Stmt::Assign {
+                            target: crate::source::ast::AssignTarget {
+                                base: Ident {
+                                    name: local.clone(),
+                                    span: assign.span,
+                                },
+                                path: Vec::new(),
                             },
-                            path: Vec::new(),
-                        },
-                        value,
-                        span: assign.span,
+                            value,
+                            span: assign.span,
                         });
                         continue;
                     }
@@ -4909,7 +5423,9 @@ fn hook_stmts_lower(
                 let Some(field) = node.fields.iter().find(|f| f.name == assign.field) else {
                     // PLAN-106（014 真语料）：view-data 字段写=惰性收据（展示读
                     // view_data 初值，不落 state cell）——bind 已核，这里跳过发射。
-                    if assign.path.is_empty() && node.view_data.iter().any(|f| f.name == assign.field) {
+                    if assign.path.is_empty()
+                        && node.view_data.iter().any(|f| f.name == assign.field)
+                    {
                         continue;
                     }
                     return Err(vec![text_diag(
@@ -4947,12 +5463,7 @@ fn hook_stmts_lower(
                 span,
             } => {
                 let local = locals.bind(inst, seq, &name.name);
-                let bound = rename_expr_with_params(
-                    value,
-                    binding,
-                    &node.fields,
-                    &scope,
-                )?;
+                let bound = rename_expr_with_params(value, binding, &node.fields, &scope)?;
                 // Binding a legacy list prop makes a local value. Copy its
                 // elements through the checked list operations before the
                 // new local can consume or mutate them.
@@ -4974,7 +5485,10 @@ fn hook_stmts_lower(
                 } else {
                     bound
                 };
-                if matches!(ann.as_ref().map(|a| &a.kind), Some(TypeRef::Builtin(TypeWord::StrOwned | TypeWord::Str))) {
+                if matches!(
+                    ann.as_ref().map(|a| &a.kind),
+                    Some(TypeRef::Builtin(TypeWord::StrOwned | TypeWord::Str))
+                ) {
                     text_locals.insert(local.clone());
                 }
                 out.push(Stmt::Let {
@@ -4995,63 +5509,99 @@ fn hook_stmts_lower(
                     .iter()
                     .rev()
                     .find(|(source, _, _)| source == &name.name)
-                    .ok_or_else(|| vec![text_diag(
-                        "source.age.component-event",
-                        format!("no handler-local binding named `{}`", name.name),
-                        name.span,
-                    )])?;
+                    .ok_or_else(|| {
+                        vec![text_diag(
+                            "source.age.component-event",
+                            format!("no handler-local binding named `{}`", name.name),
+                            name.span,
+                        )]
+                    })?;
                 out.push(Stmt::Assign {
                     target: crate::source::ast::AssignTarget {
-                        base: Ident { name: local.clone(), span: name.span },
+                        base: Ident {
+                            name: local.clone(),
+                            span: name.span,
+                        },
                         path: Vec::new(),
                     },
                     value: rename_expr_with_params(value, binding, &node.fields, &scope)?,
                     span: *span,
                 });
             }
-            ComponentStmt::For { name, iter, body, span } => {
-                let iter = rename_expr_with_params(
-                    iter, binding, &node.fields, &scope,
-                )?;
+            ComponentStmt::For {
+                name,
+                iter,
+                body,
+                span,
+            } => {
+                let iter = rename_expr_with_params(iter, binding, &node.fields, &scope)?;
                 let local = locals.bind(inst, seq, &name.name);
                 let mut scoped = scope.clone();
                 scoped.push((name.name.clone(), local.clone(), name.span));
                 let mut stmts = Vec::new();
                 hook_stmts_lower(binding, seq, node, body, &scoped, &mut stmts, locals)?;
                 out.push(Stmt::ForIn {
-                    var: Ident { name: local, span: name.span },
+                    var: Ident {
+                        name: local,
+                        span: name.span,
+                    },
                     iter,
                     body: Block { stmts, span: *span },
                     span: *span,
                 });
             }
             ComponentStmt::While { cond, body, span } => {
-                let cond = rename_expr_with_params(
-                    cond, binding, &node.fields, &scope,
-                )?;
+                let cond = rename_expr_with_params(cond, binding, &node.fields, &scope)?;
                 let mut stmts = Vec::new();
                 hook_stmts_lower(binding, seq, node, body, &scope, &mut stmts, locals)?;
-                out.push(Stmt::While { cond, body: Block { stmts, span: *span }, span: *span });
+                out.push(Stmt::While {
+                    cond,
+                    body: Block { stmts, span: *span },
+                    span: *span,
+                });
             }
             ComponentStmt::Effect { value, span } | ComponentStmt::Call { call: value, span } => {
-                if matches!(&value.kind,
-                    ExprKind::MethodCall { recv, .. } | ExprKind::Method { recv, .. }
-                        if matches!(&recv.kind, ExprKind::Var(id) if id.name == "storage"
+                // PLAN-1155（W1 包面存储宿主）：`storage.get/set` 已登记为受检
+                // 宿主目录操作（包面经 AV host import 抵达拥有存储的宿主）——
+                // 登记的动词按宿主通道放行；未登记的 storage 动词仍按
+                // "需要拥有宿主"具名拒（fail-closed）。
+                let storage_receiver_unregistered = match &value.kind {
+                    ExprKind::MethodCall { recv, name, .. }
+                    | ExprKind::Method { recv, name, .. } => {
+                        matches!(&recv.kind, ExprKind::Var(id) if id.name == "storage"
                             && !scope.iter().any(|(name, _, _)| name == &id.name)
                             && !node.fields.iter().any(|field| field.name == id.name)
-                            && !node.params.iter().any(|param| param.name == id.name)))
-                {
+                            && !node.params.iter().any(|param| param.name == id.name)
+                            && !super::widget_host_ops::is_callee(
+                                &super::widget_host_ops::dotted("storage", &name.name)))
+                    }
+                    _ => false,
+                };
+                if storage_receiver_unregistered {
                     return Err(vec![text_diag(
-                        "source.age.handler-effect", "storage calls require the owning host", *span,
+                        "source.age.handler-effect",
+                        "storage calls require the owning host",
+                        *span,
                     )]);
                 }
                 if matches!(st, ComponentStmt::Call { .. }) {
                     let list_method = matches!(&value.kind,
                         ExprKind::MethodCall { name, .. } | ExprKind::Method { name, .. }
                             if matches!(name.name.as_str(), "push" | "get" | "len" | "pop" | "clear" | "set" | "insert" | "remove"));
+                    // PLAN-120（T-14）：受检控件内建是语言面已登记的宿主调用
+                    // （`code_editor_*` 与 `fs.*` / `File.*` / `console_*` 等），
+                    // 与列表操作同样在 handler 体内直接求值。
+                    let host_dotted = matches!(&value.kind,
+                        ExprKind::MethodCall { recv, name, .. } | ExprKind::Method { recv, name, .. }
+                            if matches!(&recv.kind, ExprKind::Var(id)
+                                if super::widget_host_ops::is_callee(
+                                    &super::widget_host_ops::dotted(&id.name, &name.name))));
+                    let host_bare = matches!(&value.kind,
+                        ExprKind::Call { callee, .. }
+                            if super::widget_host_ops::is_bare_callee(&callee.name));
                     // PLAN-110: 受检 handler 允许宿主 HTTP 调用（live 道 uses_http 承载）。
                     let http_host = is_http_host_call(&value);
-                    if !list_method && !http_host {
+                    if !(list_method || host_dotted || host_bare || http_host) {
                         return Err(vec![text_diag(
                             "source.age.component-unsupported",
                             "handler calls require a declared widget message, same-unit store method, or checked list operation",
@@ -5073,9 +5623,7 @@ fn hook_stmts_lower(
                         }
                     }
                 }
-                let value = rename_expr_with_params(
-                    &value, binding, &node.fields, &scope,
-                )?;
+                let value = rename_expr_with_params(&value, binding, &node.fields, &scope)?;
                 out.push(Stmt::ExprStmt { value, span: *span });
             }
             ComponentStmt::If {
@@ -5090,11 +5638,16 @@ fn hook_stmts_lower(
                     let mut keys = std::collections::BTreeSet::from([key]);
                     let mut arms = vec![(cond, then, *span)];
                     while let Some(next) = remaining.peek() {
-                        let Some((name, key)) = legacy_disjoint_arm(next) else { break };
+                        let Some((name, key)) = legacy_disjoint_arm(next) else {
+                            break;
+                        };
                         if name != local || !keys.insert(key) {
                             break;
                         }
-                        let Some(ComponentStmt::If { cond, then, span, .. }) = remaining.next() else {
+                        let Some(ComponentStmt::If {
+                            cond, then, span, ..
+                        }) = remaining.next()
+                        else {
                             unreachable!("peeked at a disjoint arm");
                         };
                         locals.charge_statement()?;
@@ -5105,7 +5658,8 @@ fn hook_stmts_lower(
                         // allocation stable, then connect the false edges.
                         let mut lowered = Vec::with_capacity(arms.len());
                         for (cond, then, span) in arms {
-                            let cond = rename_expr_with_params(cond, binding, &node.fields, &scope)?;
+                            let cond =
+                                rename_expr_with_params(cond, binding, &node.fields, &scope)?;
                             let mut stmts = Vec::new();
                             hook_stmts_lower(binding, seq, node, then, &scope, &mut stmts, locals)?;
                             lowered.push((cond, Block { stmts, span }));
@@ -5114,7 +5668,12 @@ fn hook_stmts_lower(
                         for (cond, then) in lowered.into_iter().rev() {
                             let span = then.span;
                             tail = Some(Block {
-                                stmts: vec![Stmt::If { cond, then, els: tail, span }],
+                                stmts: vec![Stmt::If {
+                                    cond,
+                                    then,
+                                    els: tail,
+                                    span,
+                                }],
                                 span,
                             });
                         }
@@ -5123,8 +5682,7 @@ fn hook_stmts_lower(
                         continue;
                     }
                 }
-                let bound_cond =
-                    rename_expr_with_params(cond, binding, &node.fields, &scope)?;
+                let bound_cond = rename_expr_with_params(cond, binding, &node.fields, &scope)?;
                 let mut then_out = Vec::new();
                 hook_stmts_lower(binding, seq, node, then, &scope, &mut then_out, locals)?;
                 let els_out = match els {
@@ -5151,7 +5709,9 @@ fn hook_stmts_lower(
             ComponentStmt::Focus { target, span } => {
                 if !locals.allow_focus {
                     return Err(vec![text_diag(
-                        "source.age.handler-focus", "ui.focus requires a checked widget host", *span,
+                        "source.age.handler-focus",
+                        "ui.focus requires a checked widget host",
+                        *span,
                     )]);
                 }
                 let target = rename_expr_with_params(target, binding, &node.fields, &scope)?;
@@ -5161,10 +5721,13 @@ fn hook_stmts_lower(
             ComponentStmt::Navigate { destination, span } => {
                 if !locals.allow_navigation {
                     return Err(vec![text_diag(
-                        "source.age.handler-navigation", "router navigation requires a checked widget host", *span,
+                        "source.age.handler-navigation",
+                        "router navigation requires a checked widget host",
+                        *span,
                     )]);
                 }
-                let destination = destination.as_ref()
+                let destination = destination
+                    .as_ref()
                     .map(|value| rename_expr_with_params(value, binding, &node.fields, &scope))
                     .transpose()?;
                 let name = locals.bind(inst, seq, "route_destination");
@@ -5174,30 +5737,56 @@ fn hook_stmts_lower(
                 let flag = match &locals.exit_flag {
                     Some(flag) => flag.clone(),
                     None => {
-                        let flag = Ident { name: locals.bind(inst, seq, "handler_return"), span: *span };
+                        let flag = Ident {
+                            name: locals.bind(inst, seq, "handler_return"),
+                            span: *span,
+                        };
                         locals.exit_flag = Some(flag.clone());
                         flag
                     }
                 };
                 out.push(Stmt::Assign {
-                    target: crate::source::ast::AssignTarget { base: flag, path: Vec::new() },
-                    value: Expr { kind: ExprKind::BoolLit(true), span: *span },
+                    target: crate::source::ast::AssignTarget {
+                        base: flag,
+                        path: Vec::new(),
+                    },
+                    value: Expr {
+                        kind: ExprKind::BoolLit(true),
+                        span: *span,
+                    },
                     span: *span,
                 });
             }
-            ComponentStmt::Send { message, args, span } => {
+            ComponentStmt::Send {
+                message,
+                args,
+                span,
+            } => {
                 let diagnostic = |code, message| vec![text_diag(code, message, *span)];
-                let variant = node.messages.iter().find(|v| v.name == *message)
-                    .ok_or_else(|| diagnostic(
-                        "source.age.handler-message", format!("unknown widget message `{message}`"),
-                    ))?;
+                let variant = node
+                    .messages
+                    .iter()
+                    .find(|v| v.name == *message)
+                    .ok_or_else(|| {
+                        diagnostic(
+                            "source.age.handler-message",
+                            format!("unknown widget message `{message}`"),
+                        )
+                    })?;
                 if args.len() != variant.payload.len() {
                     return Err(diagnostic(
                         "source.age.handler-payload",
-                        format!("message `{message}` expects {} values, found {}", variant.payload.len(), args.len()),
+                        format!(
+                            "message `{message}` expects {} values, found {}",
+                            variant.payload.len(),
+                            args.len()
+                        ),
                     ));
                 }
-                let Some((ordinal, target)) = node.handlers.iter().enumerate()
+                let Some((ordinal, target)) = node
+                    .handlers
+                    .iter()
+                    .enumerate()
                     .find(|(_, handler)| handler.msg == *message)
                 else {
                     if !locals.allow_outbound {
@@ -5206,10 +5795,20 @@ fn hook_stmts_lower(
                             format!("message `{message}` requires a checked widget event consumer"),
                         ));
                     }
-                    let values = args.iter()
+                    let values = args
+                        .iter()
                         .map(|arg| rename_expr_with_params(arg, binding, &node.fields, &scope))
                         .collect::<Result<Vec<_>, _>>()?;
-                    outbound::append(message, &variant.payload, values, inst, seq, *span, out, locals)?;
+                    outbound::append(
+                        message,
+                        &variant.payload,
+                        values,
+                        inst,
+                        seq,
+                        *span,
+                        out,
+                        locals,
+                    )?;
                     continue;
                 };
                 if target.params.len() != variant.payload.len() {
@@ -5226,25 +5825,35 @@ fn hook_stmts_lower(
                 }
                 if locals.calls.iter().any(|&(active, _)| active == ordinal) {
                     return Err(diagnostic(
-                        "source.age.handler-cycle", format!("recursive message call to `{message}`"),
+                        "source.age.handler-cycle",
+                        format!("recursive message call to `{message}`"),
                     ));
                 }
                 if locals.calls.len() >= 64 {
                     return Err(diagnostic(
-                        "source.age.handler-expansion", "message calls are nested more than 64 levels".into(),
+                        "source.age.handler-expansion",
+                        "message calls are nested more than 64 levels".into(),
                     ));
                 }
                 let mut stmts = Vec::new();
                 let mut params = Vec::new();
-                for ((arg, spelling), (name, param_span)) in args.iter().zip(&variant.payload).zip(&target.params) {
-                    let ty = handler_payload(node, spelling, arg.span).ok_or_else(|| diagnostic(
+                for ((arg, spelling), (name, param_span)) in
+                    args.iter().zip(&variant.payload).zip(&target.params)
+                {
+                    let ty =
+                        handler_payload(node, spelling, arg.span).ok_or_else(|| {
+                            diagnostic(
                         "source.age.handler-payload",
                         format!("message `{message}` uses unsupported payload type `{spelling}`"),
-                    ))?;
+                    )
+                        })?;
                     let local = locals.bind(inst, seq, name);
                     let mut value = rename_expr_with_params(arg, binding, &node.fields, &scope)?;
                     if matches!(ty.kind, TypeRef::Record(_))
-                        && matches!(value.kind, ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. })
+                        && matches!(
+                            value.kind,
+                            ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+                        )
                     {
                         return Err(vec![text_diag(
                             "source.age.handler-record-transfer",
@@ -5252,15 +5861,21 @@ fn hook_stmts_lower(
                             arg.span,
                         )]);
                     }
-                    if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) && matches!(
-                        value.kind, ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
-                    ) {
+                    if ty.kind == TypeRef::Builtin(TypeWord::StrOwned)
+                        && matches!(
+                            value.kind,
+                            ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+                        )
+                    {
                         let arg_span = value.span;
                         value = clone_handler_value(value, arg_span);
                     }
                     stmts.push(Stmt::Let {
                         kw: arg.span,
-                        name: Ident { name: local.clone(), span: arg.span },
+                        name: Ident {
+                            name: local.clone(),
+                            span: arg.span,
+                        },
                         ann: Some(ty),
                         mutable: false,
                         value,
@@ -5294,12 +5909,23 @@ fn hook_stmts_lower(
                     }
                 }
                 locals.calls.push((ordinal, *span));
-                let lowered = hook_handler_lower(binding, seq, node, &target.stmts, &params, &mut stmts, locals);
+                let lowered = hook_handler_lower(
+                    binding,
+                    seq,
+                    node,
+                    &target.stmts,
+                    &params,
+                    &mut stmts,
+                    locals,
+                );
                 locals.calls.pop();
                 lowered?;
                 // Keep the argument bindings and callee locals inside their call.
                 out.push(Stmt::If {
-                    cond: Expr { kind: ExprKind::BoolLit(true), span: *span },
+                    cond: Expr {
+                        kind: ExprKind::BoolLit(true),
+                        span: *span,
+                    },
                     then: Block { stmts, span: *span },
                     els: None,
                     span: *span,
@@ -5314,10 +5940,16 @@ fn hook_stmts_lower(
                 let mut catch_out = Vec::new();
                 hook_stmts_lower(binding, seq, node, catch, &scope, &mut catch_out, locals)?;
                 out.push(Stmt::Try {
-                    body: Block { stmts: try_out, span: *span },
+                    body: Block {
+                        stmts: try_out,
+                        span: *span,
+                    },
                     catch: Some(CatchClause {
                         bind: None,
-                        body: Block { stmts: catch_out, span: *span },
+                        body: Block {
+                            stmts: catch_out,
+                            span: *span,
+                        },
                         span: *span,
                     }),
                     finally: None,
@@ -5327,6 +5959,61 @@ fn hook_stmts_lower(
         }
     }
     Ok(())
+}
+
+/// PLAN-131 T-21 / PLAN-1151：事件车道上的 `math.<f>(args)` → `__age_math_<f>(args)`。
+/// 不是 `math.` 调用返回 `None`；库外名字具名拒，不落到 `no local named math`。
+fn rename_math_call(
+    expr: &Expr,
+    binding: FieldBinding,
+    fields: &[ComponentField],
+    param_locals: &[(String, String, Span)],
+) -> Result<Option<Expr>, Vec<Diagnostic>> {
+    let ExprKind::MethodCall {
+        recv, name, args, ..
+    } = &expr.kind
+    else {
+        return Ok(None);
+    };
+    if !matches!(&recv.kind, ExprKind::Var(id) if id.name == "math") {
+        return Ok(None);
+    }
+    let Some(callee) = age_math_callee(&name.name) else {
+        let registered: Vec<&str> = age_math_graft().1.iter().map(String::as_str).collect();
+        let listed = registered
+            .iter()
+            .map(|n| format!("`math.{n}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(vec![text_diag(
+            "source.import.unresolved",
+            format!(
+                "`math.{}` is not a registered host name on the checked math catalog                  (registered: {listed})",
+                name.name
+            ),
+            expr.span,
+        )]);
+    };
+    let renamed = args
+        .iter()
+        .map(|arg| match arg {
+            crate::source::ast::Arg::Pos(value) => {
+                rename_expr_with_params(value, binding, fields, param_locals)
+                    .map(crate::source::ast::Arg::Pos)
+            }
+            other => Ok(other.clone()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(Expr {
+        span: expr.span,
+        kind: ExprKind::Call {
+            callee: Ident {
+                name: callee,
+                span: name.span,
+            },
+            args: renamed,
+        },
+    }))
 }
 
 /// 表达式重命名：model 字段标识符 → 实例局部变量（只支持下述形状，其余具名拒）。
@@ -5348,6 +6035,14 @@ pub(crate) fn rename_expr_with_params(
     fields: &[ComponentField],
     param_locals: &[(String, String, Span)],
 ) -> Result<Expr, Vec<Diagnostic>> {
+    // PLAN-131 T-21：`math.<f>(args)`——AGE 数学库的受检宿主名（见
+    // [`age_math_callee`]）。库外名字具名拒，不落到 `no local named math`。
+    // 只在事件车道作用域内生效（PLAN-1151，见 [`MATH_RENAME`]）。
+    if MATH_RENAME.with(std::cell::Cell::get) {
+        if let Some(renamed) = rename_math_call(expr, binding, fields, param_locals)? {
+            return Ok(renamed);
+        }
+    }
     Ok(match &expr.kind {
         ExprKind::IntLit(_)
         | ExprKind::BoolLit(_)
@@ -5359,34 +6054,56 @@ pub(crate) fn rename_expr_with_params(
         ExprKind::ArrayLit(items) => Expr {
             span: expr.span,
             kind: ExprKind::ArrayLit(
-                items.iter().map(|item| rename_expr_with_params(item, binding, fields, param_locals))
+                items
+                    .iter()
+                    .map(|item| rename_expr_with_params(item, binding, fields, param_locals))
                     .collect::<Result<Vec<_>, _>>()?,
             ),
         },
         ExprKind::ObjectLit { fields: entries } => Expr {
             kind: ExprKind::ObjectLit {
-                fields: entries.iter().map(|entry| {
-                    Ok(crate::source::ast::ObjectField {
-                        key: entry.key.clone(),
-                        value: rename_expr_with_params(&entry.value, binding, fields, param_locals)?,
-                        span: entry.span,
+                fields: entries
+                    .iter()
+                    .map(|entry| {
+                        Ok(crate::source::ast::ObjectField {
+                            key: entry.key.clone(),
+                            value: rename_expr_with_params(
+                                &entry.value,
+                                binding,
+                                fields,
+                                param_locals,
+                            )?,
+                            span: entry.span,
+                        })
                     })
-                }).collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
+                    .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
             },
             span: expr.span,
         },
-        ExprKind::CtorNamed { ty, args, fields: entries } => Expr {
+        ExprKind::CtorNamed {
+            ty,
+            args,
+            fields: entries,
+        } => Expr {
             span: expr.span,
             kind: ExprKind::CtorNamed {
                 ty: ty.clone(),
                 args: args.clone(),
-                fields: entries.iter().map(|entry| {
-                    Ok(super::ast::NamedCtorField {
-                        name: entry.name.clone(),
-                        span: entry.span,
-                        value: rename_expr_with_params(&entry.value, binding, fields, param_locals)?,
+                fields: entries
+                    .iter()
+                    .map(|entry| {
+                        Ok(super::ast::NamedCtorField {
+                            name: entry.name.clone(),
+                            span: entry.span,
+                            value: rename_expr_with_params(
+                                &entry.value,
+                                binding,
+                                fields,
+                                param_locals,
+                            )?,
+                        })
                     })
-                }).collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
+                    .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
             },
         },
         // PLAN-981（D-981-AGE-F32-SURFACE）：类型化数值字面量（`0.5`/`1.5f32`/
@@ -5397,7 +6114,8 @@ pub(crate) fn rename_expr_with_params(
         // PLAN-980：widget DSL 的  引用（投影为 Field{base: Var("self")}）
         // = model 字段引用——与裸 Var 同一重命名通道；PLAN-981 PARAMS-B：
         // `.field` **不**走形参遮蔽（形参只遮蔽裸标识符）。
-        ExprKind::Field { base, name } if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self") => {
+        ExprKind::Field { base, name } if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self") =>
+        {
             match fields.iter().find(|f| f.name == name.name) {
                 Some(f) => match binding {
                     FieldBinding::Local(inst) | FieldBinding::WidgetLocal { inst, .. } => Expr {
@@ -5417,7 +6135,9 @@ pub(crate) fn rename_expr_with_params(
                             args: Vec::new(),
                         },
                     },
-                    FieldBinding::StateFnAt { .. } => binding.package_field(f, name.span, expr.span)?,
+                    FieldBinding::StateFnAt { .. } => {
+                        binding.package_field(f, name.span, expr.span)?
+                    }
                     FieldBinding::GlobalCell => Expr {
                         span: expr.span,
                         kind: ExprKind::Call {
@@ -5429,18 +6149,23 @@ pub(crate) fn rename_expr_with_params(
                         },
                     },
                 },
-                None => binding.computed_read(name, expr.span)
+                None => binding
+                    .computed_read(name, expr.span)
                     .or_else(|| binding.widget_input(name, expr.span))
                     .or_else(|| {
                         // PLAN-110：仅当 `.x` 不是 model/computed/input 字段时才查视图循环/局部绑定
                         // （保持 PLAN-981 PARAMS-B：`.field` 不被同名 `var` 局部遮蔽；支持 017 视图循环 `.c.id`）。
-                        param_locals.iter().rev().find(|(p, _, _)| *p == name.name).map(|(_, local, _)| Expr {
-                            span: expr.span,
-                            kind: ExprKind::Var(Ident {
-                                name: local.clone(),
-                                span: name.span,
-                            }),
-                        })
+                        param_locals
+                            .iter()
+                            .rev()
+                            .find(|(p, _, _)| *p == name.name)
+                            .map(|(_, local, _)| Expr {
+                                span: expr.span,
+                                kind: ExprKind::Var(Ident {
+                                    name: local.clone(),
+                                    span: name.span,
+                                }),
+                            })
                     })
                     .unwrap_or_else(|| expr.clone()),
             }
@@ -5507,7 +6232,9 @@ pub(crate) fn rename_expr_with_params(
                             args: Vec::new(),
                         },
                     },
-                    FieldBinding::StateFnAt { .. } => binding.package_field(f, id.span, expr.span)?,
+                    FieldBinding::StateFnAt { .. } => {
+                        binding.package_field(f, id.span, expr.span)?
+                    }
                     FieldBinding::GlobalCell => Expr {
                         span: expr.span,
                         kind: ExprKind::Call {
@@ -5519,7 +6246,9 @@ pub(crate) fn rename_expr_with_params(
                         },
                     },
                 },
-                None => binding.computed_read(id, expr.span).unwrap_or_else(|| expr.clone()),
+                None => binding
+                    .computed_read(id, expr.span)
+                    .unwrap_or_else(|| expr.clone()),
             }
         }
         ExprKind::Binary { op, lhs, rhs } => Expr {
@@ -5533,30 +6262,59 @@ pub(crate) fn rename_expr_with_params(
         ExprKind::Index { base, index } => Expr {
             span: expr.span,
             kind: ExprKind::Index {
-                base: Box::new(rename_expr_with_params(base, binding, fields, param_locals)?),
-                index: Box::new(rename_expr_with_params(index, binding, fields, param_locals)?),
+                base: Box::new(rename_expr_with_params(
+                    base,
+                    binding,
+                    fields,
+                    param_locals,
+                )?),
+                index: Box::new(rename_expr_with_params(
+                    index,
+                    binding,
+                    fields,
+                    param_locals,
+                )?),
             },
         },
-        ExprKind::IsExpr { scrutinee, arms } if arms.iter().all(|arm| {
-            matches!((&arm.pat, &arm.body, &arm.guard),
-                (MatchPattern::BoolLit(_), AggArmBody::Expr(_), None))
-        }) => Expr {
-            span: expr.span,
-            kind: ExprKind::IsExpr {
-                scrutinee: Box::new(rename_expr_with_params(scrutinee, binding, fields, param_locals)?),
-                arms: arms.iter().map(|arm| {
-                    let AggArmBody::Expr(value) = &arm.body else {
-                        unreachable!("a selector arm is a value")
-                    };
-                    Ok(AggMatchArm {
-                        pat: arm.pat.clone(),
-                        body: AggArmBody::Expr(rename_expr_with_params(value, binding, fields, param_locals)?),
-                        guard: None,
-                        span: arm.span,
-                    })
-                }).collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
-            },
-        },
+        ExprKind::IsExpr { scrutinee, arms }
+            if arms.iter().all(|arm| {
+                matches!(
+                    (&arm.pat, &arm.body, &arm.guard),
+                    (MatchPattern::BoolLit(_), AggArmBody::Expr(_), None)
+                )
+            }) =>
+        {
+            Expr {
+                span: expr.span,
+                kind: ExprKind::IsExpr {
+                    scrutinee: Box::new(rename_expr_with_params(
+                        scrutinee,
+                        binding,
+                        fields,
+                        param_locals,
+                    )?),
+                    arms: arms
+                        .iter()
+                        .map(|arm| {
+                            let AggArmBody::Expr(value) = &arm.body else {
+                                unreachable!("a selector arm is a value")
+                            };
+                            Ok(AggMatchArm {
+                                pat: arm.pat.clone(),
+                                body: AggArmBody::Expr(rename_expr_with_params(
+                                    value,
+                                    binding,
+                                    fields,
+                                    param_locals,
+                                )?),
+                                guard: None,
+                                span: arm.span,
+                            })
+                        })
+                        .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
+                },
+            }
+        }
         ExprKind::Call { callee, args } => Expr {
             span: expr.span,
             kind: ExprKind::Call {
@@ -5620,31 +6378,46 @@ pub(crate) fn rename_expr_with_params(
         } => Expr {
             span: expr.span,
             kind: ExprKind::If {
-                cond: Box::new(rename_expr_with_params(cond, binding, fields, param_locals)?),
-                then: Box::new(rename_expr_with_params(then, binding, fields, param_locals)?),
+                cond: Box::new(rename_expr_with_params(
+                    cond,
+                    binding,
+                    fields,
+                    param_locals,
+                )?),
+                then: Box::new(rename_expr_with_params(
+                    then,
+                    binding,
+                    fields,
+                    param_locals,
+                )?),
                 else_chain: else_chain
                     .iter()
                     .map(|(c, t)| {
                         Ok((
                             rename_expr_with_params(c, binding, fields, param_locals)?,
-                            Box::new(rename_expr_with_params(
-                                t,
-                                binding,
-                                fields,
-                                param_locals,
-                            )?),
+                            Box::new(rename_expr_with_params(t, binding, fields, param_locals)?),
                         ))
                     })
                     .collect::<Result<Vec<_>, Vec<Diagnostic>>>()?,
                 els: els
                     .as_ref()
                     .map(|e| {
-                        rename_expr_with_params(e, binding, fields, param_locals)
-                            .map(Box::new)
+                        rename_expr_with_params(e, binding, fields, param_locals).map(Box::new)
                     })
                     .transpose()?,
                 span: expr.span,
             },
+        },
+        // PLAN-1134（T-02）：`~T` 的显式等待位——表达式形状原样透传，内部
+        // 调用/实参走同一重命名通道（await 本身不改变绑定）。
+        ExprKind::Await(inner) => Expr {
+            span: expr.span,
+            kind: ExprKind::Await(Box::new(rename_expr_with_params(
+                inner,
+                binding,
+                fields,
+                param_locals,
+            )?)),
         },
         _ => {
             return Err(vec![text_diag(
@@ -5686,7 +6459,10 @@ fn wrap_owned_transfer(value: Expr, field: &ComponentField) -> Expr {
                         span,
                         kind: ExprKind::GenericType { name, args },
                     }),
-                    name: Ident { name: "new".to_string(), span },
+                    name: Ident {
+                        name: "new".to_string(),
+                        span,
+                    },
                     args: Vec::new(),
                     instance: None,
                 },
@@ -5730,7 +6506,10 @@ fn clone_handler_value(value: Expr, name_span: Span) -> Expr {
         span: value.span,
         kind: ExprKind::Method {
             recv: Box::new(value),
-            name: Ident { name: "clone".into(), span: name_span },
+            name: Ident {
+                name: "clone".into(),
+                span: name_span,
+            },
             args: Vec::new(),
         },
     }
@@ -5741,18 +6520,26 @@ fn model_text_element(
     fields: &[ComponentField],
     scope: &[(String, String, Span)],
 ) -> bool {
-    let ExprKind::Index { base, .. } = &value.kind else { return false };
+    let ExprKind::Index { base, .. } = &value.kind else {
+        return false;
+    };
     let name = match &base.kind {
-        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => name,
+        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Var(id) if id.name == "self") => {
+            name
+        }
         ExprKind::Var(id) if !scope.iter().any(|(name, _, _)| *name == id.name) => id,
         _ => return false,
     };
-    fields.iter().find(|field| field.name == name.name)
+    fields
+        .iter()
+        .find(|field| field.name == name.name)
         .and_then(model_list_type)
-        .is_some_and(|ty| matches!(ty, TypeRef::Generic { args, .. }
+        .is_some_and(|ty| {
+            matches!(ty, TypeRef::Generic { args, .. }
             if matches!(args.as_slice(), [TypeAnn {
                 kind: TypeRef::Builtin(TypeWord::Str | TypeWord::StrOwned), ..
-            }])))
+            }]))
+        })
 }
 
 /// 场景：单个实例的局部状态 + 定向 ops（驱动、状态函数与文本函数共用形状）。
@@ -5781,7 +6568,9 @@ pub(crate) fn instance_stmts(
         let mut pushes: Vec<Expr> = Vec::new();
         let init = match (&ty.kind, &init.kind) {
             (TypeRef::Generic { name, args }, ExprKind::ArrayLit(elems))
-                if name.name == "List" && (f.ty.starts_with('[') || f.ty.trim() == "List") && !args.is_empty() =>
+                if name.name == "List"
+                    && (f.ty.starts_with('[') || f.ty.trim() == "List")
+                    && !args.is_empty() =>
             {
                 if elems.is_empty() {
                     list_new_from_array(init, &args[0])
@@ -6037,7 +6826,9 @@ impl<'a> FieldBinding<'a> {
 
     pub(crate) fn state_at(index: usize, inst: usize, node: &'a ComponentNode) -> Self {
         Self::StateFnAt {
-            node: index, inst, members: &node.members,
+            node: index,
+            inst,
+            members: &node.members,
             properties: super::age_package::widget_value_params(node),
             model: None,
         }
@@ -6045,7 +6836,9 @@ impl<'a> FieldBinding<'a> {
 
     pub(crate) fn runtime_at(index: usize, node: &'a ComponentNode, model: &'a Ident) -> Self {
         Self::StateFnAt {
-            node: index, inst: 0, members: &node.members,
+            node: index,
+            inst: 0,
+            members: &node.members,
             properties: super::age_package::widget_value_params(node),
             model: Some(model),
         }
@@ -6057,10 +6850,18 @@ impl<'a> FieldBinding<'a> {
         name_span: Span,
         span: Span,
     ) -> Result<Expr, Vec<Diagnostic>> {
-        let Self::StateFnAt { node, inst, model, .. } = self else { unreachable!() };
+        let Self::StateFnAt {
+            node, inst, model, ..
+        } = self
+        else {
+            unreachable!()
+        };
         if let Some(model) = model {
             return Ok(widget_model_field(
-                model, &field.name, span, name_span,
+                model,
+                &field.name,
+                span,
+                name_span,
                 field_type(field) == Some(TypeWord::StrOwned),
             ));
         }
@@ -6071,14 +6872,20 @@ impl<'a> FieldBinding<'a> {
         if ty_text.starts_with('[') && !ty_text.starts_with("[]") {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
-                format!("package view cannot observe bracket list model field `{}`", field.name),
+                format!(
+                    "package view cannot observe bracket list model field `{}`",
+                    field.name
+                ),
                 name_span,
             )]);
         }
         Ok(Expr {
             span,
             kind: ExprKind::Call {
-                callee: Ident { name: state_fn_name_at(node, inst, &field.name), span: name_span },
+                callee: Ident {
+                    name: state_fn_name_at(node, inst, &field.name),
+                    span: name_span,
+                },
                 args: self.widget_args(span),
             },
         })
@@ -6092,59 +6899,100 @@ impl<'a> FieldBinding<'a> {
     }
 
     fn widget_input(self, name: &Ident, span: Span) -> Option<Expr> {
-        let property = self.widget_properties().iter().find(|p| p.name == name.name)?;
+        let property = self
+            .widget_properties()
+            .iter()
+            .find(|p| p.name == name.name)?;
         let ty = super::age_package::widget_prop_type(property)?;
         Some(widget_input_expr(property, &ty, span))
     }
 
     pub(crate) fn widget_args(self, span: Span) -> Vec<Arg> {
-        self.widget_properties().iter().filter_map(|property| {
-            let ty = super::age_package::widget_prop_type(property)?;
-            let value = widget_input_expr(property, &ty, span);
-            Some(if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
-                Arg::MovePos(value)
-            } else {
-                Arg::Pos(value)
+        self.widget_properties()
+            .iter()
+            .filter_map(|property| {
+                let ty = super::age_package::widget_prop_type(property)?;
+                let value = widget_input_expr(property, &ty, span);
+                Some(if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
+                    Arg::MovePos(value)
+                } else {
+                    Arg::Pos(value)
+                })
             })
-        }).collect()
+            .collect()
     }
 
     fn computed_read(self, name: &Ident, span: Span) -> Option<Expr> {
-        let Self::StateFnAt { node, inst, members, model, .. } = self else { return None };
-        members.iter().any(|member| {
-            member.role == "computed" && member.name == name.name && member.value.is_some()
-        }).then(|| {
-            let mut args = self.widget_args(span);
-            let symbol = if let Some(model) = model {
-                args.push(Arg::Pos(Expr { span, kind: ExprKind::Var(model.clone()) }));
-                super::age_package::runtime_computed_name(node, &name.name)
-            } else {
-                super::age_package::computed_fn_name_at(node, inst, &name.name)
-            };
-            Expr {
-                span,
-                kind: ExprKind::Call {
-                    callee: Ident { name: symbol, span: name.span },
-                    args,
-                },
-            }
-        })
+        let Self::StateFnAt {
+            node,
+            inst,
+            members,
+            model,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        members
+            .iter()
+            .any(|member| {
+                member.role == "computed" && member.name == name.name && member.value.is_some()
+            })
+            .then(|| {
+                let mut args = self.widget_args(span);
+                let symbol = if let Some(model) = model {
+                    args.push(Arg::Pos(Expr {
+                        span,
+                        kind: ExprKind::Var(model.clone()),
+                    }));
+                    super::age_package::runtime_computed_name(node, &name.name)
+                } else {
+                    super::age_package::computed_fn_name_at(node, inst, &name.name)
+                };
+                Expr {
+                    span,
+                    kind: ExprKind::Call {
+                        callee: Ident {
+                            name: symbol,
+                            span: name.span,
+                        },
+                        args,
+                    },
+                }
+            })
     }
 }
 
-pub(crate) fn widget_model_field(model: &Ident, field: &str, span: Span, name_span: Span, clone_text: bool) -> Expr {
+pub(crate) fn widget_model_field(
+    model: &Ident,
+    field: &str,
+    span: Span,
+    name_span: Span,
+    clone_text: bool,
+) -> Expr {
     let read = Expr {
         span,
         kind: ExprKind::Field {
-            base: Box::new(Expr { span, kind: ExprKind::Var(model.clone()) }),
-            name: Ident { name: field.into(), span: name_span },
+            base: Box::new(Expr {
+                span,
+                kind: ExprKind::Var(model.clone()),
+            }),
+            name: Ident {
+                name: field.into(),
+                span: name_span,
+            },
         },
     };
     if clone_text {
         Expr {
             span,
             kind: ExprKind::Method {
-                recv: Box::new(read), name: Ident { name: "clone".into(), span }, args: Vec::new(),
+                recv: Box::new(read),
+                name: Ident {
+                    name: "clone".into(),
+                    span,
+                },
+                args: Vec::new(),
             },
         }
     } else {
@@ -6155,14 +7003,20 @@ pub(crate) fn widget_model_field(model: &Ident, field: &str, span: Span, name_sp
 fn widget_input_expr(property: &ComponentParam, ty: &TypeAnn, span: Span) -> Expr {
     let value = Expr {
         span,
-        kind: ExprKind::Var(Ident { name: super::age_package::widget_input_name(&property.name), span }),
+        kind: ExprKind::Var(Ident {
+            name: super::age_package::widget_input_name(&property.name),
+            span,
+        }),
     };
     if ty.kind == TypeRef::Builtin(TypeWord::StrOwned) {
         Expr {
             span,
             kind: ExprKind::Method {
                 recv: Box::new(value),
-                name: Ident { name: "clone".into(), span },
+                name: Ident {
+                    name: "clone".into(),
+                    span,
+                },
                 args: Vec::new(),
             },
         }
@@ -6271,6 +7125,9 @@ fn validate_initials(
                 // PLAN-981（D-981-F32-CONSUMER-WINDOW）：f32 字段的种子只接受
                 // Float（`Int` 不隐式转 f32——与语言面"混宽不提升"同一纪律）。
                 (InitialValue::Float(_), Some(TypeWord::Float)) => true,
+                // PLAN-131 T-18：f64 种子只进 `double`/`f64` 字段；f32 与 f64
+                // 互不隐式转换（混宽照旧是具名宽不符）。
+                (InitialValue::Double(_), Some(TypeWord::Double)) => true,
                 _ => false,
             };
             if !ty_ok {
@@ -6307,6 +7164,11 @@ fn initial_literal(v: &InitialValue, span: Span) -> Expr {
         InitialValue::Float(f) => ExprKind::TypedLit {
             ty: TypeWord::Float,
             bits: f.to_bits() as u64,
+        },
+        // PLAN-131 T-18：f64 种子同样按位进字面量。
+        InitialValue::Double(f) => ExprKind::TypedLit {
+            ty: TypeWord::Double,
+            bits: f.to_bits(),
         },
     };
     Expr { span, kind }
@@ -6359,13 +7221,11 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
         }
     }
     let ty = f.ty.trim();
-    let elem = ty
-        .strip_prefix("[]")
-        .or_else(|| {
-            // `[N]T` 定长数组：取 `]` 之后的元素类型。
-            ty.strip_prefix('[')
-                .and_then(|rest| rest.find(']').map(|i| &rest[i + 1..]))
-        });
+    let elem = ty.strip_prefix("[]").or_else(|| {
+        // `[N]T` 定长数组：取 `]` 之后的元素类型。
+        ty.strip_prefix('[')
+            .and_then(|rest| rest.find(']').map(|i| &rest[i + 1..]))
+    });
     if let Some(elem) = elem {
         let elem = elem.trim();
         let inner = match elem {
@@ -6426,7 +7286,9 @@ pub fn field_ann(f: &ComponentField) -> Option<TypeAnn> {
 /// A bare type name that can only be a record declared in the package.
 fn is_record_name(name: &str) -> bool {
     let mut bytes = name.bytes();
-    bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+    bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
@@ -6441,20 +7303,30 @@ pub fn field_type(f: &ComponentField) -> Option<TypeWord> {
         // 组件面 `f32` 是普通 ident、包面是关键字 token——两条投影路径都归到
         // 同一 `Float`（f32）宽度，**不做**隐式提升/`float`→f64 分化。
         "f32" | "float" => Some(TypeWord::Float),
+        // PLAN-131 T-18（用户裁定）：`double`/`f64` 状态字段。f64 与 f32 同属
+        // 浮点族但不做隐式降级：状态函数按 F64 返回，窄读回走
+        // `ComponentFieldValue::F64`（按位比较，-0.0 可判别）。
+        "f64" | "double" => Some(TypeWord::Double),
         _ => None,
     }
 }
 
 /// The legacy AGE package list spelling covers the tree's owned string IDs.
 fn text_list_args(span: Span) -> Vec<TypeAnn> {
-    vec![TypeAnn { kind: TypeRef::Builtin(TypeWord::StrOwned), span }]
+    vec![TypeAnn {
+        kind: TypeRef::Builtin(TypeWord::StrOwned),
+        span,
+    }]
 }
 
 fn model_list_type(field: &ComponentField) -> Option<TypeRef> {
     let span = field.ty_span;
     if field.ty == "List" && field.collection_type.is_none() {
         return Some(TypeRef::Generic {
-            name: Ident { name: "List".into(), span },
+            name: Ident {
+                name: "List".into(),
+                span,
+            },
             args: text_list_args(span),
         });
     }
@@ -6476,27 +7348,44 @@ pub(crate) fn model_type(
     // The package Store projection uses `[]` for untyped mutable lists.
     // Legacy package text lists also keep the dynamic element type used for
     // values from JSON. Other declarations still use their element annotation.
+    // D-1167-08: the dynamic rule is for an UNTYPED mutable list (a bare
+    // `[]`/`List` whose element type the store projection leaves open). A
+    // list with an explicit element annotation (`List<Todo>`) keeps it even
+    // when its initializer is empty — otherwise the store's record list
+    // degrades to `List<dyn>` on the root.
     let empty_dynamic_list = package_lists
-        && matches!(
+        && field.collection_type.is_none()
+        && (matches!(
             field.ty.trim().strip_prefix("[]").map(str::trim),
             Some("" | "str" | "Str")
-        )
+        ) || matches!(field.ty.trim(), "List" | "list"))
         && matches!(&field.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
-    let kind = field_type(field).map(TypeRef::Builtin)
-        .or_else(|| empty_dynamic_list.then(|| TypeRef::Record(Ident {
-            name: "List".to_string(),
-            span,
-        })))
-        .or_else(|| (package_lists || field.ty.trim() == "List").then(|| model_list_type(field)).flatten())
+    let kind = field_type(field)
+        .map(TypeRef::Builtin)
+        .or_else(|| {
+            empty_dynamic_list.then(|| {
+                TypeRef::Record(Ident {
+                    name: "List".to_string(),
+                    span,
+                })
+            })
+        })
+        .or_else(|| {
+            (package_lists || field.ty.trim() == "List")
+                .then(|| model_list_type(field))
+                .flatten()
+        })
         .or_else(|| field_ann(field).map(|ty| ty.kind))
-        .ok_or_else(|| vec![text_diag(
-            "source.age.component-unsupported",
-            format!(
-                "`model` field `{}` has type `{}`, which this slice cannot hold yet",
-                field.name, field.ty
-            ),
-            span,
-        )])?;
+        .ok_or_else(|| {
+            vec![text_diag(
+                "source.age.component-unsupported",
+                format!(
+                    "`model` field `{}` has type `{}`, which this slice cannot hold yet",
+                    field.name, field.ty
+                ),
+                span,
+            )]
+        })?;
     Ok(TypeAnn { kind, span })
 }
 
@@ -6524,6 +7413,14 @@ pub struct ComponentEventProgram {
     pub cell_names: Vec<String>,
     /// 文本叶数（描述面；求值函数是否发射由 `emit_texts` 决定）。
     pub text_leaf_count: usize,
+    /// PLAN-131 T-20：字段 → 是否列表字段（与 `fields`/`cell_names` 同序）。
+    /// 列表字段有 cell 但不是可观测状态，seed 也不带它的形参。
+    pub list_fields: Vec<bool>,
+    /// PLAN-131 T-20：载荷不可绑定而缺席的 handler（消息名, 具名原因）。
+    pub absent_handlers: Vec<(String, String)>,
+    /// PLAN-131 T-20：本程序编译所用的源 profile（ lowering 按它选降落入口：
+    /// Auto profile 的已检模块属 closures-superset 家族域，owned 面不收）。
+    pub hir_profile: SourceProfile,
 }
 
 /// PLAN-1106 T-02：单事件入口的描述面。
@@ -6581,24 +7478,35 @@ fn event_stmt_collections(st: &ComponentStmt, vd: &[ComponentViewDataField]) -> 
         | ComponentStmt::Let { value: call, .. }
         | ComponentStmt::Effect { value: call, .. }
         | ComponentStmt::Focus { target: call, .. }
-        | ComponentStmt::Navigate { destination: Some(call), .. }
+        | ComponentStmt::Navigate {
+            destination: Some(call),
+            ..
+        }
         | ComponentStmt::AssignLocal { value: call, .. } => needs_collections_face_expr(call),
         ComponentStmt::Send { args, .. } => args.iter().any(needs_collections_face_expr),
-        ComponentStmt::If { cond, then, els, .. } => {
+        ComponentStmt::If {
+            cond, then, els, ..
+        } => {
             needs_collections_face_expr(cond)
                 || then.iter().any(|s| event_stmt_collections(s, vd))
                 || els
                     .as_ref()
                     .is_some_and(|e| e.iter().any(|s| event_stmt_collections(s, vd)))
         }
-        ComponentStmt::For { iter, body, .. } | ComponentStmt::While { cond: iter, body, .. } => {
+        ComponentStmt::For { iter, body, .. }
+        | ComponentStmt::While {
+            cond: iter, body, ..
+        } => {
             needs_collections_face_expr(iter) || body.iter().any(|s| event_stmt_collections(s, vd))
         }
         ComponentStmt::Try { body, catch, .. } => {
             body.iter().any(|s| event_stmt_collections(s, vd))
                 || catch.iter().any(|s| event_stmt_collections(s, vd))
         }
-        ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => false,
+        ComponentStmt::Navigate {
+            destination: None, ..
+        }
+        | ComponentStmt::Return { .. } => false,
     }
 }
 
@@ -6611,10 +7519,7 @@ pub(super) fn handler_reads_view_data(
     fn expr_reads(e: &Expr, vd: &[ComponentViewDataField], hits: &mut Vec<bool>) {
         // 读改写后的形态（Var(local_name(0, name))）先判——本检查在改写后跑。
         if let ExprKind::Var(v) = &e.kind {
-            if let Some(i) = vd
-                .iter()
-                .position(|f| v.name == local_name(0, &f.name))
-            {
+            if let Some(i) = vd.iter().position(|f| v.name == local_name(0, &f.name)) {
                 hits[i] = true;
             }
             return;
@@ -6646,7 +7551,9 @@ pub(super) fn handler_reads_view_data(
             ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
                 expr_reads(recv, vd, hits);
                 args.iter().for_each(|a| match a {
-                    super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => expr_reads(x, vd, hits),
+                    super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => {
+                        expr_reads(x, vd, hits)
+                    }
                     super::ast::Arg::Named { value, .. } => expr_reads(value, vd, hits),
                 });
             }
@@ -6671,11 +7578,16 @@ pub(super) fn handler_reads_view_data(
                     expr_reads(call, vd, hits)
                 }
                 ComponentStmt::Focus { target, .. }
-                | ComponentStmt::Navigate { destination: Some(target), .. } => expr_reads(target, vd, hits),
+                | ComponentStmt::Navigate {
+                    destination: Some(target),
+                    ..
+                } => expr_reads(target, vd, hits),
                 ComponentStmt::Send { args, .. } => {
                     args.iter().for_each(|a| expr_reads(a, vd, hits))
                 }
-                ComponentStmt::If { cond, then, els, .. } => {
+                ComponentStmt::If {
+                    cond, then, els, ..
+                } => {
                     expr_reads(cond, vd, hits);
                     stmt_reads(then, vd, hits);
                     if let Some(e) = els {
@@ -6683,7 +7595,9 @@ pub(super) fn handler_reads_view_data(
                     }
                 }
                 ComponentStmt::For { iter, body, .. }
-                | ComponentStmt::While { cond: iter, body, .. } => {
+                | ComponentStmt::While {
+                    cond: iter, body, ..
+                } => {
                     expr_reads(iter, vd, hits);
                     stmt_reads(body, vd, hits);
                 }
@@ -6691,7 +7605,10 @@ pub(super) fn handler_reads_view_data(
                     stmt_reads(body, vd, hits);
                     stmt_reads(catch, vd, hits);
                 }
-                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+                ComponentStmt::Navigate {
+                    destination: None, ..
+                }
+                | ComponentStmt::Return { .. } => {}
             }
         }
     }
@@ -6703,9 +7620,84 @@ pub(super) fn handler_reads_view_data(
 /// PLAN-117：handler 体语句树里的 view-data 读改写——`Field{Var(self), name}`
 /// 且 name ∈ view_data → `Var(local_name(0, name))`（与 fn 入口的物化 Let
 /// 对应；写侧既有 PLAN-106 收据跳过不变）。
-fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
+/// [`rewrite_view_data_reads`] 的包面变体（PLAN-1153，026 真语料）。
+///
+/// 包面此前完全不跑这条改写，handler 里对 view-data 的任何读都留下未绑定的
+/// `self`。PLAN-105 冻结了两条待定面：**迭代**（`for r in .xs`）和**下标**
+/// （`.xs[i]`）必须具名拒绝——本变体只改其它位置的读（调用实参、赋值右值、
+/// 方法接收者），这两处保持原样。
+pub(super) fn rewrite_package_handler_view_data_reads(node: &mut ComponentNode) {
+    let vd = std::mem::take(&mut node.view_data);
+    for handler in &mut node.handlers {
+        rewrite_view_data_reads_in(&mut handler.stmts, &vd, true);
+    }
+    node.view_data = vd;
+}
+
+/// PLAN-1166 T-06: the first `self.<vd>` reference inside `expr` that names a
+/// view-data binding the model does not declare (a computed binding, not a
+/// list literal the event lane can materialize).
+fn computed_view_data_leaf(expr: &Expr, node: &ComponentNode) -> Option<String> {
     use super::ast::ExprKind;
-    fn rewrite_expr(e: &mut Expr, vd: &[ComponentViewDataField]) {
+    fn walk(e: &Expr, node: &ComponentNode, out: &mut Option<String>) {
+        if out.is_some() {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Field { base, name } => {
+                if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self")
+                    && node.view_data.iter().any(|vd| vd.name == name.name)
+                    && !node.fields.iter().any(|f| f.name == name.name)
+                {
+                    *out = Some(name.name.clone());
+                    return;
+                }
+                walk(base, node, out);
+            }
+            ExprKind::Call { args, .. } | ExprKind::ConstCall { args, .. } => {
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Method { recv, args, .. } => {
+                walk(recv, node, out);
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                walk(lhs, node, out);
+                walk(rhs, node, out);
+            }
+            ExprKind::Unary { operand, .. } => walk(operand, node, out),
+            ExprKind::TextDisplay(inner) => walk(inner, node, out),
+            _ => {}
+        }
+    }
+    let mut out = None;
+    walk(expr, node, &mut out);
+    out
+}
+
+fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
+    rewrite_view_data_reads_in(stmts, vd, false)
+}
+
+fn rewrite_view_data_reads_in(
+    stmts: &mut [ComponentStmt],
+    vd: &[ComponentViewDataField],
+    pending_surfaces: bool,
+) {
+    use super::ast::ExprKind;
+    fn rewrite_expr(e: &mut Expr, vd: &[ComponentViewDataField], pending_surfaces: bool) {
         if let ExprKind::Field { base, name } = &mut e.kind {
             if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self")
                 && vd.iter().any(|f| f.name == name.name)
@@ -6716,92 +7708,122 @@ fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataF
                 });
                 return;
             }
-            rewrite_expr(base, vd);
+            rewrite_expr(base, vd, pending_surfaces);
             return;
         }
         // 递归容器。
         match &mut e.kind {
             ExprKind::ArrayLit(items) => {
                 for it in items {
-                    rewrite_expr(it, vd);
+                    rewrite_expr(it, vd, pending_surfaces);
                 }
             }
             ExprKind::ObjectLit { fields } => {
                 for f in fields.iter_mut() {
-                    rewrite_expr(&mut f.value, vd);
+                    rewrite_expr(&mut f.value, vd, pending_surfaces);
                 }
             }
             ExprKind::Binary { lhs, rhs, .. } => {
-                rewrite_expr(lhs, vd);
-                rewrite_expr(rhs, vd);
+                rewrite_expr(lhs, vd, pending_surfaces);
+                rewrite_expr(rhs, vd, pending_surfaces);
             }
-            ExprKind::Unary { operand, .. } => rewrite_expr(operand, vd),
+            ExprKind::Unary { operand, .. } => rewrite_expr(operand, vd, pending_surfaces),
             ExprKind::Index { base, index } => {
-                rewrite_expr(base, vd);
-                rewrite_expr(index, vd);
+                // 包面：`.xs[i]` 是待定面，基座保持原样（下标表达式照改）。
+                if !pending_surfaces {
+                    rewrite_expr(base, vd, pending_surfaces);
+                }
+                rewrite_expr(index, vd, pending_surfaces);
             }
             ExprKind::Field { base, name } => {
-                rewrite_expr(base, vd);
+                rewrite_expr(base, vd, pending_surfaces);
                 let _ = name;
             }
             ExprKind::Method { recv, args, .. } | ExprKind::MethodCall { recv, args, .. } => {
-                rewrite_expr(recv, vd);
+                rewrite_expr(recv, vd, pending_surfaces);
                 for a in args.iter_mut() {
                     match a {
-                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd),
-                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd),
+                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => {
+                            rewrite_expr(x, vd, pending_surfaces)
+                        }
+                        super::ast::Arg::Named { value, .. } => {
+                            rewrite_expr(value, vd, pending_surfaces)
+                        }
                     }
                 }
             }
             ExprKind::Call { callee: _, args } => {
                 for a in args.iter_mut() {
                     match a {
-                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => rewrite_expr(x, vd),
-                        super::ast::Arg::Named { value, .. } => rewrite_expr(value, vd),
+                        super::ast::Arg::Pos(x) | super::ast::Arg::MovePos(x) => {
+                            rewrite_expr(x, vd, pending_surfaces)
+                        }
+                        super::ast::Arg::Named { value, .. } => {
+                            rewrite_expr(value, vd, pending_surfaces)
+                        }
                     }
                 }
             }
-            ExprKind::Await(x) | ExprKind::Go(x) => rewrite_expr(x, vd),
+            ExprKind::Await(x) | ExprKind::Go(x) => rewrite_expr(x, vd, pending_surfaces),
             _ => {}
         }
     }
-    fn rewrite_stmts(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
+    fn rewrite_stmts(
+        stmts: &mut [ComponentStmt],
+        vd: &[ComponentViewDataField],
+        pending_surfaces: bool,
+    ) {
         for st in stmts.iter_mut() {
             match st {
-                ComponentStmt::Assign(a) => rewrite_expr(&mut a.rhs, vd),
+                ComponentStmt::Assign(a) => rewrite_expr(&mut a.rhs, vd, pending_surfaces),
                 ComponentStmt::Let { value, .. } | ComponentStmt::AssignLocal { value, .. } => {
-                    rewrite_expr(value, vd)
+                    rewrite_expr(value, vd, pending_surfaces)
                 }
                 ComponentStmt::Call { call, .. } | ComponentStmt::Effect { value: call, .. } => {
-                    rewrite_expr(call, vd)
+                    rewrite_expr(call, vd, pending_surfaces)
                 }
                 ComponentStmt::Focus { target, .. }
-                | ComponentStmt::Navigate { destination: Some(target), .. } => rewrite_expr(target, vd),
+                | ComponentStmt::Navigate {
+                    destination: Some(target),
+                    ..
+                } => rewrite_expr(target, vd, pending_surfaces),
                 ComponentStmt::Send { args, .. } => {
                     for a in args.iter_mut() {
-                        rewrite_expr(a, vd);
+                        rewrite_expr(a, vd, pending_surfaces);
                     }
                 }
-                ComponentStmt::If { cond, then, els, .. } => {
-                    rewrite_expr(cond, vd);
-                    rewrite_stmts(then, vd);
+                ComponentStmt::If {
+                    cond, then, els, ..
+                } => {
+                    rewrite_expr(cond, vd, pending_surfaces);
+                    rewrite_stmts(then, vd, pending_surfaces);
                     if let Some(e) = els {
-                        rewrite_stmts(e, vd);
+                        rewrite_stmts(e, vd, pending_surfaces);
                     }
                 }
-                ComponentStmt::For { iter, body, .. } | ComponentStmt::While { cond: iter, body, .. } => {
-                    rewrite_expr(iter, vd);
-                    rewrite_stmts(body, vd);
+                ComponentStmt::While { cond, body, .. } => {
+                    rewrite_expr(cond, vd, pending_surfaces);
+                    rewrite_stmts(body, vd, pending_surfaces);
+                }
+                // 包面：`for r in .xs` 是待定面，迭代式保持原样（循环体照改）。
+                ComponentStmt::For { iter, body, .. } => {
+                    if !pending_surfaces {
+                        rewrite_expr(iter, vd, pending_surfaces);
+                    }
+                    rewrite_stmts(body, vd, pending_surfaces);
                 }
                 ComponentStmt::Try { body, catch, .. } => {
-                    rewrite_stmts(body, vd);
-                    rewrite_stmts(catch, vd);
+                    rewrite_stmts(body, vd, pending_surfaces);
+                    rewrite_stmts(catch, vd, pending_surfaces);
                 }
-                ComponentStmt::Navigate { destination: None, .. } | ComponentStmt::Return { .. } => {}
+                ComponentStmt::Navigate {
+                    destination: None, ..
+                }
+                | ComponentStmt::Return { .. } => {}
             }
         }
     }
-    rewrite_stmts(stmts, vd);
+    rewrite_stmts(stmts, vd, pending_surfaces);
 }
 
 fn cell_set_stmt(bind: &str, field: &str, value: Expr, span: Span) -> Stmt {
@@ -6841,12 +7863,818 @@ fn cell_get_expr(field: &str, span: Span) -> Expr {
     }
 }
 
+/// PLAN-131 T-22：视图事件位上的**内联 lambda**（`oninput: () => { .f = … }`）在
+/// 事件车道上的消息名前缀。序号 = 视图遍历序（主视图，然后命名视图按声明序）。
+pub const VIEW_LAMBDA_MSG_PREFIX: &str = "__age_view_lambda_";
+
+pub fn view_lambda_message(index: usize) -> String {
+    format!("{VIEW_LAMBDA_MSG_PREFIX}{index}")
+}
+
+/// PLAN-131 T-22：内联 lambda 所在 entry 的 span 与它所在的输入框绑定的字段名
+/// （`input (value: .f) { oninput: () => {…} }`；没有绑定字段为 `None`），按
+/// [`view_lambda_message`] 的序。只收事件位上、语句面完整（非 `foreign`）的
+/// lambda。宿主据此把输入框的键入路由到对应的隐藏 handler。
+pub fn view_lambda_entries(node: &ComponentNode) -> Vec<(Span, Option<String>)> {
+    fn bound_field(items: &[ComponentViewItem]) -> Option<String> {
+        items.iter().find_map(|item| match item {
+            ComponentViewItem::Entry(en) if !en.is_event && en.key == "value" => {
+                let ComponentEntryValue::Expr(expr) = &en.value else {
+                    return None;
+                };
+                let ExprKind::Field { base, name } = &expr.kind else {
+                    return None;
+                };
+                matches!(&base.kind, ExprKind::Var(v) if v.name == "self")
+                    .then(|| name.name.clone())
+            }
+            _ => None,
+        })
+    }
+    fn walk(
+        items: &[ComponentViewItem],
+        field: Option<&str>,
+        out: &mut Vec<(Span, Option<String>)>,
+    ) {
+        for item in items {
+            match item {
+                ComponentViewItem::Text(_) => {}
+                ComponentViewItem::Element(e) => {
+                    let field = bound_field(&e.items);
+                    // 顺序与宿主（auto-ui `project_view_shape`）一致：本元素的直接
+                    // lambda 先于嵌套元素里的。
+                    for sub in &e.items {
+                        if let ComponentViewItem::Entry(en) = sub {
+                            if en.is_event {
+                                if let ComponentEntryValue::Lambda { foreign: false, .. } =
+                                    &en.value
+                                {
+                                    out.push((en.span, field.clone()));
+                                }
+                            }
+                        }
+                    }
+                    for sub in &e.items {
+                        if !matches!(sub, ComponentViewItem::Entry(_)) {
+                            walk(std::slice::from_ref(sub), field.as_deref(), out);
+                        }
+                    }
+                }
+                ComponentViewItem::For(f) => walk(&f.items, field, out),
+                ComponentViewItem::Cond(c) => {
+                    walk(&c.then_items, field, out);
+                    walk(&c.else_items, field, out);
+                }
+                ComponentViewItem::Entry(en) => {
+                    if en.is_event {
+                        if let ComponentEntryValue::Lambda { foreign: false, .. } = &en.value {
+                            out.push((en.span, field.map(str::to_string)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&node.view.tree, None, &mut out);
+    for (_, items) in &node.view.named_trees {
+        walk(items, None, &mut out);
+    }
+    out
+}
+
+fn lambda_assigns(stmts: &[ComponentStmt], out: &mut Vec<ComponentAssign>) {
+    for st in stmts {
+        match st {
+            ComponentStmt::Assign(a) => out.push(a.clone()),
+            ComponentStmt::If { then, els, .. } => {
+                lambda_assigns(then, out);
+                if let Some(els) = els {
+                    lambda_assigns(els, out);
+                }
+            }
+            ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+                lambda_assigns(body, out)
+            }
+            ComponentStmt::Try { body, catch, .. } => {
+                lambda_assigns(body, out);
+                lambda_assigns(catch, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+thread_local! {
+    /// PLAN-131 T-22：事件车道编译期间，源里不带后缀的十进制浮点字面量
+    /// （span → 按原文解析的 f64）。只在 [`with_f64_literal_texts`] 的作用域内有效。
+    static F64_LITERAL_TEXTS: std::cell::RefCell<Vec<(usize, usize, f64)>> =
+        std::cell::RefCell::new(Vec::new());
+}
+
+/// PLAN-131 T-22：登记 `src` 里的不带后缀浮点字面量并在作用域内跑 `f`，退出时清空。
+pub(crate) fn with_f64_literal_texts<T>(src: &str, f: impl FnOnce() -> T) -> T {
+    let mut table: Vec<(usize, usize, f64)> = Vec::new();
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c.is_ascii_digit() {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_digit() || bytes[i] == b'_' || bytes[i] == b'.')
+            {
+                i += 1;
+            }
+            let text = &src[start..i];
+            let after_digit =
+                i < bytes.len() && (bytes[i].is_ascii_alphabetic() | bytes[i].is_ascii_digit());
+            if text.contains('.') && text.chars().any(|c| c.is_ascii_digit()) && !after_digit {
+                let clean: String = text.chars().filter(|c| *c != '_').collect();
+                if let Ok(value) = clean.parse::<f64>() {
+                    table.push((start, i, value));
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    F64_LITERAL_TEXTS.with(|t| *t.borrow_mut() = table);
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            F64_LITERAL_TEXTS.with(|t| t.borrow_mut().clear());
+        }
+    }
+    let _clear = Clear;
+    f()
+}
+
+thread_local! {
+    /// PLAN-1151：`math.<f>(…)` 改写成 `__age_math_<f>`（PLAN-131 T-21）只属于
+    /// 组件面事件车道（[`compile_component_event_program`] 的整个编译期间，见
+    /// [`with_math_rename`]）。包面与场景车道的
+    /// `math.*` 保持原样，由绑定器层的 `std::age_math` 嫁接（PLAN-116）解析。
+    static MATH_RENAME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// PLAN-1151：在 `f` 的作用域内启用事件车道的 `math.*` 改名（PLAN-131 T-21），
+/// 退出时恢复原值。事件车道的改名点不全在 [`with_f64_literal_texts`] 的闭包里
+/// （文本叶函数在它之前铸），所以开关挂在本函数上。
+fn with_math_rename<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MATH_RENAME.with(|m| m.set(self.0));
+        }
+    }
+    let restore = Restore(MATH_RENAME.replace(true));
+    let _ = &restore;
+    f()
+}
+
+/// 幅值取自原文，符号取自字面量（折叠后）的 f32 位模式。
+pub(crate) fn with_literal_sign(magnitude: f64, f32_bits: u64) -> f64 {
+    let magnitude = magnitude.abs();
+    if f32_bits & 0x8000_0000 != 0 {
+        -magnitude
+    } else {
+        magnitude
+    }
+}
+
+pub(crate) fn f64_literal_text(span: Span) -> Option<f64> {
+    F64_LITERAL_TEXTS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(s, e, _)| *s == span.start && *e == span.end)
+            .map(|(_, _, v)| *v)
+    })
+}
+
+/// PLAN-131 T-21：`double` 字段的不带后缀浮点字面量初值按**字段声明类型**定型。
+///
+/// `var c double = 0.0`：字面量取它所初始化的字段的声明宽度（f64，按原文重新
+/// 解析，不经 f32 中转）。这只是声明位的上下文定型，不是值转换——运算位上
+/// f64 与 f32 字面量的混合宽度仍是具名拒绝（003 的 `.c * 9.0`，待裁定）。
+/// 其余字段形状原样返回。
+fn double_field_init<'a>(
+    f: &ComponentField,
+    init: &'a Expr,
+    src: &str,
+) -> std::borrow::Cow<'a, Expr> {
+    if field_type(f) != Some(TypeWord::Double) {
+        return std::borrow::Cow::Borrowed(init);
+    }
+    // 声明位的负字面量（`-1.5`）在初值里是 `Unary(Neg, 字面量)`：定型内层字面量，
+    // 取负留给一元运算。
+    if let ExprKind::Unary { op, operand } = &init.kind {
+        if matches!(op, crate::source::ast::UnaryOp::Neg) {
+            return match double_field_init(f, operand, src) {
+                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(init),
+                std::borrow::Cow::Owned(inner) => std::borrow::Cow::Owned(Expr {
+                    span: init.span,
+                    kind: ExprKind::Unary {
+                        op: crate::source::ast::UnaryOp::Neg,
+                        operand: Box::new(inner),
+                    },
+                }),
+            };
+        }
+        return std::borrow::Cow::Borrowed(init);
+    }
+    let ExprKind::TypedLit { ty, bits } = &init.kind else {
+        return std::borrow::Cow::Borrowed(init);
+    };
+    if matches!(ty, TypeWord::Double | TypeWord::F64) {
+        return std::borrow::Cow::Borrowed(init);
+    }
+    let text = src.get(init.span.start..init.span.end).unwrap_or("");
+    // 只认不带后缀的十进制浮点字面量原文。
+    let Ok(value) = text.trim_start_matches('-').parse::<f64>() else {
+        return std::borrow::Cow::Borrowed(init);
+    };
+    let _ = bits;
+    let value = value.abs();
+    std::borrow::Cow::Owned(Expr {
+        span: init.span,
+        kind: ExprKind::TypedLit {
+            ty: TypeWord::Double,
+            bits: value.to_bits(),
+        },
+    })
+}
+
+/// PLAN-131 T-21：类型位是否 List 形（`List<T>` 或裸 `List`）。
+fn type_ann_holds_list(ty: &TypeAnn) -> bool {
+    matches!(
+        &ty.kind,
+        TypeRef::Generic { name, .. } | TypeRef::Record(name) if name.name == "List"
+    )
+}
+
+/// PLAN-131 T-21：组件面事件车道的 **`math.*` 受检宿主名合同**。
+///
+/// `math.<f>(…)` 绑定到 AGE 数学库（`stdlib/ace/age/math.at`，与包面嫁接的
+/// `std::age_math` 同一份源）：纯 Auto、经共享 verify 的函数，不是外部调用。
+/// 源里用到 `math.` 时把整库的函数（名字加前缀 `__age_math_`）嫁接进本模块，
+/// `math.<f>(args)` 改写成对 `__age_math_<f>` 的调用。库外名字具名拒。
+const AGE_MATH_PREFIX: &str = "__age_math_";
+
+/// 嫁接源 + 库内登记的函数名（源序）。
+fn age_math_graft() -> &'static (String, Vec<String>) {
+    static GRAFT: std::sync::OnceLock<(String, Vec<String>)> = std::sync::OnceLock::new();
+    GRAFT.get_or_init(|| {
+        let src = super::packages::stdlib::age_math_source();
+        let mut names: Vec<String> = Vec::new();
+        let mut at = 0usize;
+        while let Some(i) = src[at..].find("pub fn ") {
+            let head = at + i + 7;
+            let rest = &src[head..];
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let name = &rest[..len];
+            if !name.is_empty() && !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+            at = head + len.max(1);
+        }
+        // 库里以文档登记、执行体由 [`ROUND_FAMILY`] 铸成的合同名（`round`）。
+        for def in ROUND_FAMILY {
+            if !names.iter().any(|n| n == def.name) && def.name == "round" {
+                names.push(def.name.to_string());
+            }
+        }
+        // 登记名 = 库的公开函数（`pub fn`）＋文档登记的 `round`。
+        // 标识符级前缀改写：前面不是 `.` 的库内函数名（声明位与调用位同形）。
+        let bytes = src.as_bytes();
+        let mut out = String::with_capacity(src.len() + 16 * names.len());
+        let mut i = 0usize;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if c.is_ascii_alphabetic() || c == b'_' {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &src[start..i];
+                let dotted = start > 0 && bytes[start - 1] == b'.';
+                if !dotted && names.iter().any(|n| n == word) {
+                    out.push_str(AGE_MATH_PREFIX);
+                }
+                out.push_str(word);
+            } else if c.is_ascii() {
+                out.push(c as char);
+                i += 1;
+            } else {
+                let ch = src[i..].chars().next().expect("char boundary");
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        (out, names)
+    })
+}
+
+/// `math.<name>` 是否登记；登记则给出模块内符号名。
+pub(crate) fn age_math_callee(name: &str) -> Option<String> {
+    let (_, names) = age_math_graft();
+    names
+        .iter()
+        .any(|n| n == name)
+        .then(|| format!("{AGE_MATH_PREFIX}{name}"))
+}
+
+fn age_math_graft_items(used: &[String]) -> Result<Vec<Item>, Vec<Diagnostic>> {
+    let (_, names) = age_math_graft();
+    let mut needed: Vec<String> = used.to_vec();
+    needed.retain(|n| names.iter().any(|c| c == n));
+    // 组件面只给 f64 的 `round` 铸执行体；库里其余名字（f32 族）在组件面没有
+    // 可编译拼写（组件面前门不收 `float`）——点名拒绝，不落到通用的名字解析。
+    if let Some(other) = needed.iter().find(|n| n.as_str() != "round") {
+        return Err(vec![text_diag(
+            "source.import.unsupported",
+            format!(
+                "`math.{other}` is registered on the AGE package face only; the component face wires `math.round` (checked f64)"
+            ),
+            Span { start: 0, end: 0 },
+        )]);
+    }
+    // 组件面前门的 fn 文法不收 `double`，也没有哪条通用文法认 `x double` 形的
+    // f64 参数——所以这里不解析库源，直接按 [`ROUND_FAMILY`] 的定义铸 AST。
+    // 合同（签名、无副作用、中点远离零）登记在 `stdlib/ace/age/math.at` 的文档块，
+    // 那里没有 `round` 函数；这里的结果对照 `f64::round`。
+    Ok(ROUND_FAMILY.iter().map(|f| f.item()).collect())
+}
+
+/// 组件面嫁接用的 f64 函数定义（名字不带前缀；[`MathFnDef::item`] 加前缀）。
+struct MathFnDef {
+    name: &'static str,
+    params: &'static [&'static str],
+    /// 槽位：形参 0..params，其后的局部按声明序。
+    body: fn(&[Expr], &mut Vec<Expr>, &mut Vec<Stmt>),
+}
+
+const ZERO: Span = Span { start: 0, end: 0 };
+const D: TypeWord = TypeWord::Double;
+
+fn f64_lit(bits: f64) -> Expr {
+    Expr {
+        span: ZERO,
+        kind: ExprKind::TypedLit {
+            ty: D,
+            bits: bits.to_bits(),
+        },
+    }
+}
+
+fn slot(i: usize) -> Expr {
+    Expr {
+        span: ZERO,
+        kind: ExprKind::Var(Ident {
+            name: format!("am{i}"),
+            span: ZERO,
+        }),
+    }
+}
+
+fn bin(op: super::ast::BinOp, lhs: Expr, rhs: Expr) -> Expr {
+    Expr {
+        span: ZERO,
+        kind: ExprKind::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+        },
+    }
+}
+
+fn call(callee: &str, args: Vec<Expr>) -> Expr {
+    Expr {
+        span: ZERO,
+        kind: ExprKind::Call {
+            callee: Ident {
+                name: format!("{AGE_MATH_PREFIX}{callee}"),
+                span: ZERO,
+            },
+            args: args.into_iter().map(crate::source::ast::Arg::Pos).collect(),
+        },
+    }
+}
+
+fn assign(name: &str, value: Expr) -> Stmt {
+    Stmt::Assign {
+        target: crate::source::ast::AssignTarget {
+            base: Ident {
+                name: name.to_string(),
+                span: ZERO,
+            },
+            path: Vec::new(),
+        },
+        value,
+        span: ZERO,
+    }
+}
+
+fn block(stmts: Vec<Stmt>) -> Block {
+    Block { stmts, span: ZERO }
+}
+
+impl MathFnDef {
+    fn item(&self) -> Item {
+        let params: Vec<crate::source::ast::Param> = self
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, name)| crate::source::ast::Param {
+                name: Ident {
+                    name: format!("am{i}"),
+                    span: ZERO,
+                },
+                ty: TypeAnn {
+                    kind: TypeRef::Builtin(D),
+                    span: ZERO,
+                },
+                mode: crate::source::ast::ParamMode::Default,
+                default: None,
+                span: ZERO,
+            })
+            .collect();
+        let mut locals: Vec<Expr> = Vec::new();
+        let mut stmts = Vec::new();
+        (self.body)(
+            &params
+                .iter()
+                .enumerate()
+                .map(|(i, _)| slot(i))
+                .collect::<Vec<_>>(),
+            &mut locals,
+            &mut stmts,
+        );
+        // 局部槽位紧随形参：`let` 声明先于使用（倒序插入到语句前）。
+        let mut all = Vec::new();
+        let base = self.params.len();
+        for (k, value) in locals.iter().rev().enumerate() {
+            let i = base + locals.len() - 1 - k;
+            all.push(Stmt::Let {
+                kw: ZERO,
+                name: Ident {
+                    name: format!("am{i}"),
+                    span: ZERO,
+                },
+                ann: Some(TypeAnn {
+                    kind: TypeRef::Builtin(D),
+                    span: ZERO,
+                }),
+                mutable: true,
+                value: value.clone(),
+                span: ZERO,
+            });
+        }
+        all.extend(stmts);
+        Item::Fn(FnItem {
+            name: Ident {
+                name: format!("{AGE_MATH_PREFIX}{}", self.name),
+                span: ZERO,
+            },
+            type_params: Vec::new(),
+            params,
+            ret: TypeAnn {
+                kind: TypeRef::Builtin(D),
+                span: ZERO,
+            },
+            body: block(all),
+            span: ZERO,
+            receiver: Receiver::Free,
+            owner: None,
+            script: false,
+            proto: false,
+            test_attribute: None,
+        })
+    }
+}
+
+/// `am{i}` 读槽位；`locals` 的下标 k 对应槽位 `params + k`。
+fn lp(base: usize, k: usize) -> Expr {
+    slot(base + k)
+}
+
+/// 库里 f64 族的定义：`round`、`round_abs`、`round_floor`
+/// （合同登记在 `stdlib/ace/age/math.at`；这里不带局部变量，幅值 floor 写成
+/// 递归——合成局部在受检 fn 面不可读）。
+static ROUND_FAMILY: &[MathFnDef] = &[
+    MathFnDef {
+        name: "round",
+        params: &["x"],
+        body: round_body,
+    },
+    MathFnDef {
+        name: "round_neg",
+        params: &["x"],
+        body: round_neg_body,
+    },
+    MathFnDef {
+        name: "round_pos",
+        params: &["x"],
+        body: round_pos_body,
+    },
+    MathFnDef {
+        name: "round_abs",
+        params: &["x"],
+        body: round_abs_body,
+    },
+    MathFnDef {
+        name: "round_floor",
+        params: &["x"],
+        body: round_floor_body,
+    },
+    MathFnDef {
+        name: "round_floor_scaled",
+        params: &["x", "scale"],
+        body: round_floor_scaled_body,
+    },
+    MathFnDef {
+        name: "round_acc",
+        params: &["x", "scale", "acc"],
+        body: round_acc_body,
+    },
+];
+
+fn ret(value: Expr) -> Stmt {
+    Stmt::Return { value, span: ZERO }
+}
+
+fn iff(cond: Expr, value: Expr) -> Stmt {
+    Stmt::If {
+        cond,
+        then: block(vec![ret(value)]),
+        els: None,
+        span: ZERO,
+    }
+}
+
+/// round(x)：零保持符号；否则把 |x| 交给符号分支。
+fn round_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Eq, Lt};
+    let _ = locals;
+    let x = p[0].clone();
+    stmts.push(iff(bin(Eq, x.clone(), f64_lit(0.0)), x.clone()));
+    stmts.push(iff(
+        bin(Lt, x.clone(), f64_lit(0.0)),
+        call("round_neg", vec![x.clone()]),
+    ));
+    stmts.push(ret(call("round_pos", vec![x])));
+}
+
+/// round_neg(x)（x < 0）：-( round(|x|) )——中点远离零。
+fn round_neg_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Eq, Mul, Sub};
+    let _ = locals;
+    let x = p[0].clone();
+    let magnitude = call("round_pos", vec![call("round_abs", vec![x.clone()])]);
+    // 幅值舍成零时结果是 -0.0（与 `f64::round(-0.25)` 一致）：`0.0 - 0.0` 是 +0.0，
+    // 用 `x * 0.0` 保留符号。
+    stmts.push(iff(
+        bin(Eq, magnitude.clone(), f64_lit(0.0)),
+        bin(Mul, x, f64_lit(0.0)),
+    ));
+    stmts.push(ret(bin(Sub, f64_lit(0.0), magnitude)));
+}
+
+/// round_pos(x)（x ≥ 0）：floor(x)，小数部分 ≥ 0.5 则加一。
+fn round_pos_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Add, Ge, Sub};
+    let _ = locals;
+    let x = p[0].clone();
+    let floor = || call("round_floor", vec![x.clone()]);
+    stmts.push(iff(
+        bin(Ge, bin(Sub, x.clone(), floor()), f64_lit(0.5)),
+        bin(Add, floor(), f64_lit(1.0)),
+    ));
+    stmts.push(ret(floor()));
+}
+
+fn round_abs_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Lt, Sub};
+    let _ = locals;
+    stmts.push(iff(
+        bin(Lt, p[0].clone(), f64_lit(0.0)),
+        bin(Sub, f64_lit(0.0), p[0].clone()),
+    ));
+    stmts.push(ret(p[0].clone()));
+}
+
+/// 循环体里给外层局部赋值在受检 fn 面不被接受（`no local named`），所以幅值
+/// floor 写成三个递归函数：先倍增到不小于 x 的刻度，再逐位折半累加。
+/// x ≥ 2^52 时 x 本身已是整数，直接返回。
+fn round_floor_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::Ge;
+    let _ = locals;
+    let x = p[0].clone();
+    stmts.push(iff(
+        bin(Ge, x.clone(), f64_lit(4503599627370496.0)),
+        x.clone(),
+    ));
+    stmts.push(ret(call("round_floor_scaled", vec![x, f64_lit(1.0)])));
+}
+
+fn round_floor_scaled_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Le, Mul};
+    let _ = locals;
+    let (x, scale) = (p[0].clone(), p[1].clone());
+    stmts.push(iff(
+        bin(Le, bin(Mul, scale.clone(), f64_lit(2.0)), x.clone()),
+        call(
+            "round_floor_scaled",
+            vec![x.clone(), bin(Mul, scale.clone(), f64_lit(2.0))],
+        ),
+    ));
+    stmts.push(ret(call("round_acc", vec![x, scale, f64_lit(0.0)])));
+}
+
+fn round_acc_body(p: &[Expr], locals: &mut Vec<Expr>, stmts: &mut Vec<Stmt>) {
+    use super::ast::BinOp::{Add, Div, Le, Lt};
+    let _ = locals;
+    let (x, scale, acc) = (p[0].clone(), p[1].clone(), p[2].clone());
+    let half = bin(Div, scale.clone(), f64_lit(2.0));
+    stmts.push(iff(bin(Lt, scale.clone(), f64_lit(1.0)), acc.clone()));
+    stmts.push(iff(
+        bin(Le, bin(Add, acc.clone(), scale.clone()), x.clone()),
+        call(
+            "round_acc",
+            vec![
+                x.clone(),
+                half.clone(),
+                bin(Add, acc.clone(), scale.clone()),
+            ],
+        ),
+    ));
+    stmts.push(ret(call("round_acc", vec![x, half, acc])));
+}
+
 /// 零值字面量（cell 声明占位初值与函数返回用；真实初值由 init 写入）。
+/// PLAN-131 T-20：事件车道承载的**列表字段**类型（`[]T`/`[N]T`/`List` →
+/// `List<T>`，与场景车道 [`model_type`] 同一判）。列表字段同样落 `store`
+/// cell（与包面 store 共用全局 cell 机制），但不是可观测状态：`read_states`
+/// 只回标量字段，seed 也不带列表形参（列表不能作入口实参）。标量字段与
+/// 其他形状（记录、可选、未知名字）返回 `None`，仍由字段门具名拒绝。
+pub(crate) fn event_list_type(f: &ComponentField) -> Option<TypeAnn> {
+    if field_type(f).is_some() {
+        return None;
+    }
+    let ty = model_type(f, false).ok()?;
+    matches!(&ty.kind, TypeRef::Generic { name, .. } if name.name == "List").then_some(ty)
+}
+
+/// PLAN-131 T-20：事件车道的字段 cell 类型——标量 builtin、列表 `List<T>`，
+/// 或（PLAN-1165 B-4，仅状态根车道）已声明的 record 类型。
+fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
+    if records.iter().any(|name| f.ty.trim() == name.as_str()) {
+        return Some(TypeAnn {
+            kind: TypeRef::Record(Ident {
+                name: f.ty.trim().to_string(),
+                span: f.ty_span,
+            }),
+            span: f.ty_span,
+        });
+    }
+    field_type(f)
+        .map(|ty| TypeAnn {
+            kind: TypeRef::Builtin(ty),
+            span: f.ty_span,
+        })
+        .or_else(|| event_list_type(f))
+        // Package-backed pages carry their list model spellings (`[]T`/`[N]T`
+        // via the collection annotation) through the same component fields.
+        .or_else(|| {
+            // Only the state-root lane (single source or package) takes the
+            // collection spellings; the AV component slice keeps its gate.
+            if root_record_fields() {
+                model_list_type(f)
+                    .map(|kind| TypeAnn {
+                        kind,
+                        span: f.ty_span,
+                    })
+                    // `[]T`/`[N]T` only: `field_ann` also answers `?T`/`Option<T>`
+                    // and bare record names, which this lane does not carry (an
+                    // admitted optional has no cell carrier and no seed value).
+                    .or_else(|| root_list_ann(f))
+            } else {
+                None
+            }
+        })
+}
+
+/// The `[]T`/`[N]T` spellings only, as `List<T>` — the part of `field_ann` the
+/// state-root lane can materialize (PLAN-1166). `?T`/`Option<T>` and bare
+/// record names stay outside the gate so they refuse by name.
+fn root_list_ann(f: &ComponentField) -> Option<TypeAnn> {
+    let ty = f.ty.trim();
+    let collection = ty.starts_with("[]")
+        || (ty.starts_with('[') && ty[1..].contains(']') && !ty[1..].starts_with(']'));
+    if collection {
+        field_ann(f)
+    } else {
+        None
+    }
+}
+
+/// `List<T>` 的元素类型；借用 `str` 元素在 collections 域按 owned `Str` 承载。
+fn list_elem_ann(ty: &TypeAnn) -> Option<TypeAnn> {
+    match &ty.kind {
+        TypeRef::Generic { args, .. } if args.len() == 1 => {
+            let mut elem = args[0].clone();
+            if matches!(elem.kind, TypeRef::Builtin(TypeWord::Str)) {
+                elem.kind = TypeRef::Builtin(TypeWord::StrOwned);
+            }
+            Some(elem)
+        }
+        _ => None,
+    }
+}
+
+/// PLAN-131 T-20：cell 声明占位初值（标量零值；列表为 `List<T>.new()`）。
+fn cell_placeholder(f: &ComponentField, ty: &TypeAnn) -> Option<Expr> {
+    match &ty.kind {
+        TypeRef::Record(_) => Some(f.init.clone()),
+        TypeRef::Builtin(word) => Some(zero_literal(*word, f.span)),
+        _ => list_elem_ann(ty).map(|elem| {
+            list_new_from_array(
+                Expr {
+                    span: f.span,
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                },
+                &elem,
+            )
+        }),
+    }
+}
+
+/// PLAN-131 T-20：列表字段的初值语句（声明局部 `local`）——空数组 →
+/// `List<T>.new()`；非空数组 → `List<T>.new()` + 逐元素 `push`（数组字面量
+/// 只允许出现在 let/var 初值位，不能做实参；与场景车道同律）。
+fn list_init_stmts(f: &ComponentField, ty: &TypeAnn, local: &str, init: Expr) -> Option<Vec<Stmt>> {
+    let elem_ty = list_elem_ann(ty)?;
+    let (init, pushes) = match &init.kind {
+        ExprKind::ArrayLit(elems) if !elems.is_empty() => (
+            list_new_from_array(
+                Expr {
+                    span: init.span,
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                },
+                &elem_ty,
+            ),
+            elems.clone(),
+        ),
+        _ => (init, Vec::new()),
+    };
+    let mut stmts = vec![Stmt::Let {
+        kw: f.span,
+        name: Ident {
+            name: local.to_string(),
+            span: f.span,
+        },
+        ann: Some(ty.clone()),
+        mutable: true,
+        value: init,
+        span: f.span,
+    }];
+    for p in pushes {
+        stmts.push(Stmt::ExprStmt {
+            value: Expr {
+                span: f.span,
+                kind: ExprKind::MethodCall {
+                    recv: Box::new(Expr {
+                        span: f.span,
+                        kind: ExprKind::Var(Ident {
+                            name: local.to_string(),
+                            span: f.span,
+                        }),
+                    }),
+                    name: Ident {
+                        name: "push".to_string(),
+                        span: f.span,
+                    },
+                    args: vec![crate::source::ast::Arg::Pos(p)],
+                    instance: None,
+                },
+            },
+            span: f.span,
+        });
+    }
+    Some(stmts)
+}
+
 fn zero_literal(ty: TypeWord, span: Span) -> Expr {
     let kind = match ty {
         TypeWord::I32 => ExprKind::IntLit(0),
         TypeWord::Bool => ExprKind::BoolLit(false),
         TypeWord::StrOwned => ExprKind::StrLit(String::new()),
+        TypeWord::Double => ExprKind::TypedLit {
+            ty: TypeWord::Double,
+            bits: 0f64.to_bits(),
+        },
         _ => ExprKind::TypedLit {
             ty: TypeWord::Float,
             bits: 0f32.to_bits() as u64,
@@ -6876,56 +8704,143 @@ pub fn compile_component_event_program(
     node_index: Option<usize>,
     emit_texts: bool,
 ) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
-    let src = &desugar_widget_src(src)?;
-    let mut candidates = project_component_candidates(src)?;
-    if !alias.is_accept() {
-        if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {
-            return Err(vec![text_diag(
-                "source.age.legacy-widget",
-                "legacy `widget` declarations require the AGE legacy-widget compat config; \
-                 write `node` or enable the compat config explicitly",
-                n.head_span,
-            )]);
-        }
-    }
-    if node_index.is_none() && candidates.len() != 1 {
-        let span = candidates
-            .first()
-            .map(|n| n.span)
-            .unwrap_or(Span { start: 0, end: 0 });
-        return Err(vec![text_diag(
-            "source.age.component-shape",
-            format!(
-                "the component slice holds exactly one node definition; found {}",
-                candidates.len()
-            ),
-            span,
-        )]);
-    }
-    let node = match node_index {
-        Some(i) => {
-            if i >= candidates.len() {
-                let span = candidates
-                    .first()
-                    .map(|n| n.span)
-                    .unwrap_or(Span { start: 0, end: 0 });
-                return Err(vec![text_diag(
-                    "source.age.component-shape",
-                    format!(
-                        "node index {i} is out of range; the source declares {} node(s)",
-                        candidates.len()
-                    ),
-                    span,
-                )]);
-            }
-            &mut candidates[i]
-        }
-        None => &mut candidates[0],
+    with_math_rename(|| {
+        compile_component_event_program_inner(
+            src,
+            module_path,
+            alias,
+            capabilities,
+            node_index,
+            emit_texts,
+            false,
+        )
+    })
+}
+
+/// PLAN-1097 T-02: the same front door with ONE relaxation — a component with
+/// no `model` field is admitted. A stateless component has nothing for the AV
+/// state face to observe (that is why the strict entry refuses it and the AV
+/// host renders it as a static face), but its view still has text leaves, and
+/// AC machine code can evaluate them: init returns 0, seed takes no
+/// parameters, and every text leaf is still one function. Used by the
+/// loadable-module build (`acmod`) and by nothing else.
+pub fn compile_component_event_program_allow_stateless(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    with_math_rename(|| {
+        compile_component_event_program_inner(
+            src,
+            module_path,
+            alias,
+            capabilities,
+            node_index,
+            emit_texts,
+            true,
+        )
+    })
+}
+
+/// PLAN-1165 B-4: the state-root lane's front door. Same component slice,
+/// plus `record` model fields whose leaves are the lane's owned/scalar
+/// shapes (the root keeps them per instance; the AV observation channel
+/// still packs only int fields).
+thread_local! {
+    /// PLAN-1165 B-4: inside the state-root lane's front door only,
+    /// `record` model fields are part of the slice.
+    static ROOT_RECORD_FIELDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn with_root_record_fields<T>(f: impl FnOnce() -> T) -> T {
+    let previous = ROOT_RECORD_FIELDS.with(|flag| flag.replace(true));
+    let out = f();
+    ROOT_RECORD_FIELDS.with(|flag| flag.set(previous));
+    out
+}
+
+pub(crate) fn with_root_lane<T>(f: impl FnOnce() -> T) -> T {
+    with_root_record_fields(f)
+}
+
+fn root_record_fields() -> bool {
+    ROOT_RECORD_FIELDS.with(|flag| flag.get())
+}
+
+pub fn compile_component_event_program_root(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    with_root_record_fields(|| {
+        with_math_rename(|| {
+            compile_component_event_program_inner(
+                src,
+                module_path,
+                alias,
+                capabilities,
+                node_index,
+                emit_texts,
+                true,
+            )
+        })
+    })
+}
+
+/// PLAN-1166 T-02: the component event derivation over ONE component node.
+///
+/// Pure AST work: it generates the cell `store` declarations, the
+/// `__age_ev_init`/`__age_ev_seed` entries, one entry per handler and the
+/// text-leaf functions, then hands the items back. Name resolution,
+/// visibility and module mangling belong to the caller that produced
+/// `node` — the single-source lane parses one module, the package lane
+/// appends the result to its bound, merged program.
+struct DerivedEventItems {
+    items: Vec<Item>,
+    fields: Vec<(String, String)>,
+    handlers: Vec<ComponentEventHandlerOut>,
+    text_def_ids: Vec<String>,
+    cell_names: Vec<String>,
+    text_leaf_count: usize,
+    list_fields: Vec<bool>,
+    absent_handlers: Vec<(String, String)>,
+    hir_profile: SourceProfile,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_event_items(
+    node: &mut ComponentNode,
+    base_items: Vec<Item>,
+    src: &str,
+    record_names: &[String],
+    allow_stateless: bool,
+    emit_texts: bool,
+) -> Result<DerivedEventItems, Vec<Diagnostic>> {
+    let items = base_items;
+    let queue_lanes = root_record_fields() || allow_stateless;
+    // PLAN-1165 B-4: the declared record names the root lane admits as
+    // model fields (empty outside that lane). The package lane passes the
+    // names across its units; `base_items` carries the single-source ones.
+    // Keep both — recomputing from `base_items` alone dropped every package
+    // record (023's `st_me User`).
+    let record_names: Vec<String> = if root_record_fields() {
+        let mut names = record_names.to_vec();
+        names.extend(items.iter().filter_map(|item| match item {
+            Item::Type(t) => Some(t.name.name.clone()),
+            _ => None,
+        }));
+        names.sort();
+        names.dedup();
+        names
+    } else {
+        Vec::new()
     };
-    let items = parse_program_items(src)?;
-    if let Some(d) = hidden_name_conflict(&items) {
-        return Err(vec![d]);
-    }
     // 字段门（与场景车道同一判：可映射类型 + 至少一字段 + 无重复名）。
     let mut seen_fields: Vec<&str> = Vec::new();
     for f in &node.fields {
@@ -6939,18 +8854,18 @@ pub fn compile_component_event_program(
         seen_fields.push(&f.name);
     }
     for f in &node.fields {
-        if field_type(f).is_none() {
+        if event_cell_type(f, &record_names).is_none() {
             return Err(vec![text_diag(
                 "source.age.component-unsupported",
                 format!(
-                    "the component slice supports `int`/`i32`/`bool`/`str`/`f32` model fields; field `{}` is `{}`",
+                    "the component slice supports `int`/`i32`/`bool`/`str`/`f32`/`f64` and `[]T`/`[N]T`/`List` model fields; field `{}` is `{}`",
                     f.name, f.ty
                 ),
                 f.ty_span,
             )]);
         }
     }
-    if node.fields.is_empty() {
+    if node.fields.is_empty() && !allow_stateless {
         return Err(vec![text_diag(
             "source.age.component-shape",
             "the component slice requires at least one `model` field to observe",
@@ -6958,6 +8873,43 @@ pub fn compile_component_event_program(
         )]);
     }
     // 重复 `on <Msg>` 具名拒（同场景车道）。
+    // PLAN-1097 T-03b: the root/event lane runs every authored handler in
+    // declaration order, so two `on Msg` blocks mean both bodies run. Merge
+    // them (a silent first-wins would drop behaviour, which is why the
+    // component slice refuses); differing parameter or unprojected shapes
+    // stay a named refusal. Non-root faces keep the strict gate.
+    if root_record_fields() {
+        let mut merged: Vec<ComponentHandler> = Vec::with_capacity(node.handlers.len());
+        for handler in node.handlers.drain(..) {
+            if let Some(existing) = merged.iter_mut().find(|m| m.msg == handler.msg) {
+                if existing.params != handler.params
+                    || existing.param_annotations != handler.param_annotations
+                    || existing.empty_params != handler.empty_params
+                    || existing.unprojected_body
+                    || handler.unprojected_body
+                {
+                    return Err(vec![text_diag(
+                        "source.age.component-duplicate",
+                        format!(
+                            "duplicate `on {}` handler with a different parameter or unprojected \
+                             shape; the event lane cannot merge them",
+                            handler.msg
+                        ),
+                        handler.span,
+                    )]);
+                }
+                existing.stmts.extend(handler.stmts);
+                existing.assigns.extend(handler.assigns);
+                existing.channel_calls.extend(handler.channel_calls);
+                existing.body_foreign |= handler.body_foreign;
+                existing.from_widget &= handler.from_widget;
+                existing.span = existing.span.join(handler.span);
+            } else {
+                merged.push(handler);
+            }
+        }
+        node.handlers = merged;
+    }
     let mut seen_msgs: Vec<String> = Vec::new();
     for h in &node.handlers {
         if seen_msgs.contains(&h.msg) {
@@ -6976,15 +8928,117 @@ pub fn compile_component_event_program(
     // 形参 ↔ 载荷声明级核对 + 通道调用值位拒（同场景车道）。
     check_handler_bindings(node)?;
     validate_channel_value_use(node)?;
+    // PLAN-131 T-22：视图事件位上的内联 lambda 编成隐藏 handler。此前这类输入在
+    // 事件车道没有派发面（003 的两个 `oninput: () => {…}`）。lambda 所在输入框
+    // 绑定了字段时，handler 的载荷就是该字段的类型（键入值由宿主解析），第一条
+    // 语句把载荷写进字段，再跑 lambda 体——即"先写值、再派发"的两段语义；没有
+    // 绑定字段的 lambda 载荷为 str 且不绑定。`foreign` 的 lambda 不铸。
+    for (index, (span, field)) in view_lambda_entries(node).into_iter().enumerate() {
+        let mut stmts: Option<Vec<ComponentStmt>> = None;
+        fn find(items: &[ComponentViewItem], span: Span, stmts: &mut Option<Vec<ComponentStmt>>) {
+            for item in items {
+                match item {
+                    ComponentViewItem::Element(e) => find(&e.items, span, stmts),
+                    ComponentViewItem::For(f) => find(&f.items, span, stmts),
+                    ComponentViewItem::Cond(c) => {
+                        find(&c.then_items, span, stmts);
+                        find(&c.else_items, span, stmts);
+                    }
+                    ComponentViewItem::Entry(en) => {
+                        if en.span.start == span.start {
+                            if let ComponentEntryValue::Lambda { stmts: body, .. } = &en.value {
+                                *stmts = Some(body.clone());
+                            }
+                        }
+                    }
+                    ComponentViewItem::Text(_) => {}
+                }
+            }
+        }
+        find(&node.view.tree, span, &mut stmts);
+        for (_, items) in &node.view.named_trees {
+            find(items, span, &mut stmts);
+        }
+        let Some(mut stmts) = stmts else { continue };
+        // A view lambda's body may read view-data (`self.<vd>`); the widget
+        // projection leaves those as `self.` references, so rewrite them the
+        // same way the ordinary handlers are rewritten.
+        if !node.view_data.is_empty() {
+            let vd = node.view_data.clone();
+            rewrite_view_data_reads(&mut stmts, &vd);
+        }
+        let spelling = match field
+            .as_deref()
+            .and_then(|f| node.fields.iter().find(|c| c.name == f))
+        {
+            Some(decl) if field_payload_type(&decl.ty).is_some() => decl.ty.clone(),
+            _ => String::new(),
+        };
+        let (payload, params, annotations) = if spelling.is_empty() {
+            (vec!["str".to_string()], Vec::new(), Vec::new())
+        } else {
+            let name = "__age_typed".to_string();
+            (
+                vec![spelling.clone()],
+                vec![(name.clone(), span)],
+                vec![Some((spelling.clone(), span))],
+            )
+        };
+        if let Some(field) = &field {
+            if !spelling.is_empty() {
+                stmts.insert(
+                    0,
+                    ComponentStmt::Assign(ComponentAssign {
+                        field: field.clone(),
+                        path: Vec::new(),
+                        bare: false,
+                        rhs: Expr {
+                            span,
+                            kind: ExprKind::Var(Ident {
+                                name: "__age_typed".to_string(),
+                                span,
+                            }),
+                        },
+                        span,
+                    }),
+                );
+            }
+        }
+        let mut assigns = Vec::new();
+        lambda_assigns(&stmts, &mut assigns);
+        let msg = view_lambda_message(index);
+        node.messages.push(ComponentMsgVariant {
+            name: msg.clone(),
+            outbound: false,
+            payload,
+            span,
+        });
+        node.handlers.push(ComponentHandler {
+            msg,
+            params,
+            param_annotations: annotations,
+            empty_params: false,
+            from_widget: false,
+            body_foreign: false,
+            unprojected_body: false,
+            channel_calls: Vec::new(),
+            stmts,
+            assigns,
+            span,
+        });
+    }
     // The event lane can materialize a scalar list from its literal. Reassigned
     // view data, empty lists, and untyped record rows stay projection-only.
     let view_data = &node.view_data;
     let scalar_lists: Vec<_> = view_data
         .iter()
         .map(|field| {
-            if node.handlers.iter().flat_map(|handler| &handler.assigns).any(|assign| {
-                !assign.bare && assign.field == field.name
-            }) {
+            if node
+                .handlers
+                .iter()
+                .flat_map(|handler| &handler.assigns)
+                .any(|assign| !assign.bare && assign.field == field.name)
+            {
                 return false;
             }
             let Some(init) = view_data_init_expr(&field.literal) else {
@@ -6995,12 +9049,16 @@ pub fn compile_component_event_program(
             };
             !elements.is_empty()
                 && elements.iter().all(|element| {
-                    matches!(element.kind, ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_))
+                    matches!(
+                        element.kind,
+                        ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::StrLit(_)
+                    )
                 })
         })
         .collect();
     node.handlers.retain(|handler| {
-        !handler.body_foreign && handler.channel_calls.is_empty()
+        !handler.body_foreign
+            && handler.channel_calls.is_empty()
             && !handler_reads_view_data(&handler.stmts, view_data)
                 .into_iter()
                 .zip(&scalar_lists)
@@ -7019,29 +9077,149 @@ pub fn compile_component_event_program(
     // Keep the module declarations in scope for the generated event functions,
     // just as the scenario lane does for its generated state functions.
     let mut out_items = items;
+    // PLAN-1165 B-4: a record used as a model field keeps owned text in the
+    // root lane — the component slice's field mapping (`str` -> owned) applies
+    // to its leaves too, so the record's `str` fields are rewritten to
+    // `StrOwned` before lowering.
+    if root_record_fields() && !record_names.is_empty() {
+        for item in out_items.iter_mut() {
+            if let Item::Type(t) = item {
+                if !record_names.iter().any(|name| t.name.name == *name) {
+                    continue;
+                }
+                for field in t.fields.iter_mut() {
+                    if let TypeRef::Builtin(TypeWord::Str) = field.ty.kind {
+                        field.ty.kind = TypeRef::Builtin(TypeWord::StrOwned);
+                    }
+                }
+            }
+        }
+    }
+    // PLAN-131 T-21：源里用到 `math.` 时嫁接 AGE 数学库（与包面 `std::age_math`
+    // 同一份源；不用 `math.` 的程序逐字节不变）。
+    // 只在源里真的调用了登记名时嫁接（注释或字符串里的 `math.` 不算）。
+    let (_, math_names) = age_math_graft();
+    let math_used: Vec<String> = math_names
+        .iter()
+        .filter(|n| src.contains(&format!("math.{n}(")))
+        .cloned()
+        .collect();
+    if !math_used.is_empty() {
+        out_items.extend(age_math_graft_items(&math_used)?);
+    }
+    // PLAN-1097 T-03b（019/023 导航、028 组件回调）：the state-root/
+    // loadable-module lanes carry host-effect requests as per-dispatch
+    // queues. Give the node a hidden `List<str>` cell per requested queue so
+    // the host can read the requests back; the event functions commit it
+    // with the rest of the model fields. Appended **after** the handler
+    // set is final (view lambdas become hidden handlers above, and 028's
+    // outbound messages all live in lambda bodies).
+    if queue_lanes {
+        let span = node.span;
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound::has_navigation(node) {
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        if outbound::has_messages(node) {
+            queues.push(outbound::FIELD);
+        }
+        if outbound::has_focus(node) {
+            queues.push(outbound::FOCUS_FIELD);
+        }
+        for queue in queues {
+            node.fields.push(ComponentField {
+                name: queue.to_string(),
+                ty: "List".to_string(),
+                ty_span: span,
+                collection_type: Some(TypeAnn {
+                    kind: TypeRef::Generic {
+                        name: Ident {
+                            name: "List".to_string(),
+                            span,
+                        },
+                        args: vec![TypeAnn {
+                            kind: TypeRef::Builtin(TypeWord::StrOwned),
+                            span,
+                        }],
+                    },
+                    span,
+                }),
+                init: Expr {
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                    span,
+                },
+                mutable: true,
+                span,
+            });
+        }
+    }
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
     for f in &node.fields {
-        let ty = field_type(f).expect("field gate passed");
+        let ty = event_cell_type(f, &record_names).expect("field gate passed");
+        let placeholder = cell_placeholder(f, &ty).expect("field gate passed");
         out_items.push(Item::Store(crate::source::ast::StoreItem {
             name: Ident {
                 name: event_cell_name(&f.name),
                 span: f.span,
             },
-            ty: TypeAnn {
-                kind: TypeRef::Builtin(ty),
-                span: f.ty_span,
-            },
-            value: zero_literal(ty, f.span),
+            ty: ty.clone(),
+            value: placeholder,
             span: f.span,
         }));
     }
+    // A list cell is any list the gate admitted: `List<T>` through
+    // `model_type`, or (state-root lane) the `[]T`/`[N]T`/`List` spellings the
+    // package page carries in its collection annotation. Both must skip the
+    // seed: the collection has no scalar parameter, and a half-detected list
+    // (admitted cell, missing seed value) would be a gate/seed disagreement.
+    let list_fields: Vec<bool> = node
+        .fields
+        .iter()
+        .map(|f| {
+            event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some())
+        })
+        .collect();
+    // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
+    // is written by the init/handler surface, like a list).
+    let record_fields: Vec<bool> = node
+        .fields
+        .iter()
+        .map(|f| {
+            matches!(
+                event_cell_type(f, &record_names).map(|ty| ty.kind),
+                Some(TypeRef::Record(_))
+            )
+        })
+        .collect();
     // (2) `__age_ev_init()`：写声明初值（字段声明序；初值表达式里的字段引用
     //     按声明序读 cell——与场景车道的局部序求值同构）。
     {
         let mut stmts = Vec::new();
         for (i, f) in node.fields.iter().enumerate() {
-            let init = rename_expr(&f.init, FieldBinding::GlobalCell, &node.fields)?;
+            if let Some(ty) = event_list_type(f) {
+                let init = rename_expr(&f.init, FieldBinding::GlobalCell, &node.fields)?;
+                let local = format!("__age_ev_il_{i}");
+                stmts.extend(list_init_stmts(f, &ty, &local, init).expect("field gate passed"));
+                stmts.push(cell_set_stmt(
+                    &format!("__age_ev_is_{i}"),
+                    &f.name,
+                    Expr {
+                        span: f.span,
+                        kind: ExprKind::Var(Ident {
+                            name: local,
+                            span: f.span,
+                        }),
+                    },
+                    f.span,
+                ));
+                continue;
+            }
+            let init = rename_expr(
+                &double_field_init(f, &f.init, src),
+                FieldBinding::GlobalCell,
+                &node.fields,
+            )?;
             stmts.push(cell_set_stmt(
                 &format!("__age_ev_iw_{i}"),
                 &f.name,
@@ -7082,7 +9260,23 @@ pub fn compile_component_event_program(
         let mut params = Vec::new();
         let mut stmts = Vec::new();
         for (i, f) in node.fields.iter().enumerate() {
-            let ty = field_type(f).expect("field gate passed");
+            // PLAN-131 T-20：列表字段不进 seed（形参只收标量，下标保持字段序）；
+            // PLAN-1165 B-4：record 字段同理。
+            if list_fields[i] || record_fields[i] {
+                continue;
+            }
+            // The gate above admits exactly the scalar cells; a field that
+            // reaches here without one is refused by name, never panicked on.
+            let Some(ty) = field_type(f) else {
+                return Err(vec![text_diag(
+                    "source.age.component-unsupported",
+                    format!(
+                        "the component slice supports `int`/`i32`/`bool`/`str`/`f32`/`f64` and `[]T`/`[N]T`/`List` model fields; field `{}` is `{}`",
+                        f.name, f.ty
+                    ),
+                    f.ty_span,
+                )]);
+            };
             // PLAN-1106：str 字段种子同样按借用 `str` 形参 + 一次 clone 落
             // owned 局部（入口准入同 handler 载荷）。
             let borrowed_str = matches!(ty, TypeWord::StrOwned);
@@ -7164,24 +9358,52 @@ pub fn compile_component_event_program(
     // (4) 每 handler 一个单事件入口：载入 cell → hook_stmts_lower（同一脱糖）
     //     → 统一提交全部 cell → 返回 0。
     let mut handlers_out = Vec::new();
-    for (hi, h) in node.handlers.iter().enumerate() {
+    // PLAN-131 T-20：载荷槽不可绑定的 handler **缺席**（不铸入口），与场景车道
+    // “载荷不可承载 ⇒ 该 handler 不铸、fail-closed”同一纪律；此前这里是整程序
+    // 拒绝，一条带记录载荷的 handler 会让其余可执行 handler 一起消失。缺席
+    // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
+    let mut absent_handlers: Vec<(String, String)> = Vec::new();
+    'handler: for (hi, h) in node.handlers.iter().enumerate() {
+        // PLAN-1097 T-03b P-04: a handler whose body is a foreign host effect
+        // is **absent** on this lane — the AV and Vue lanes record the same
+        // rows as "not applicable" (m2-autoui D-④-4, 2026-11-19 ruling).
+        // `print`/`toast` are projected as effects (named explicitly); other
+        // foreign bodies arrive through `body_foreign`. Do not mint an entry
+        // that would call an unknown function; dispatch refuses the message.
+        if h.body_foreign || h.unprojected_body || has_foreign_effect_builtin(&h.stmts) {
+            absent_handlers.push((
+                h.msg.clone(),
+                format!(
+                    "handler `{}` uses a foreign host effect; the event lane leaves it absent \
+                     (the AV/Vue contract records the same row as not applicable)",
+                    h.msg
+                ),
+            ));
+            continue 'handler;
+        }
         let variant = node.messages.iter().find(|v| v.name == h.msg);
         let payload = variant
             .map(|v| v.payload.iter().map(|s| s.to_string()).collect::<Vec<_>>())
             .unwrap_or_default();
         let mut params = Vec::new();
         let mut param_locals: Vec<(String, String, Span)> = Vec::new();
+        let entry_lambda = h.msg.starts_with(VIEW_LAMBDA_MSG_PREFIX);
         for (pi, ((name, p_span), spelling)) in h.params.iter().zip(payload.iter()).enumerate() {
-            let Some(ty) = payload_type(spelling) else {
-                return Err(vec![text_diag(
-                    "source.age.component-unsupported",
+            let ty = if entry_lambda {
+                field_payload_type(spelling)
+            } else {
+                payload_type(spelling)
+            };
+            let Some(ty) = ty else {
+                absent_handlers.push((
+                    h.msg.clone(),
                     format!(
                         "handler `{}` payload slot #{pi} carries type `{spelling}`, which the \
                          event lane cannot bind",
                         h.msg
                     ),
-                    *p_span,
-                )]);
+                ));
+                continue 'handler;
             };
             // PLAN-1106：str 载荷按**借用** `str` 形参铸造（执行器入口准入
             // 只接纳 StrView 实参——owned `Str` 不能作入口实参），随后一次
@@ -7251,17 +9473,14 @@ pub fn compile_component_event_program(
         }
         // 载入：每字段一个可变局部（cell 纯读）。
         for f in &node.fields {
-            let ty = field_type(f).expect("field gate passed");
+            let ty = event_cell_type(f, &record_names).expect("field gate passed");
             stmts.push(Stmt::Let {
                 kw: f.span,
                 name: Ident {
                     name: event_field_local(&f.name),
                     span: f.span,
                 },
-                ann: Some(TypeAnn {
-                    kind: TypeRef::Builtin(ty),
-                    span: f.ty_span,
-                }),
+                ann: Some(ty),
                 mutable: true,
                 value: cell_get_expr(&f.name, f.span),
                 span: f.span,
@@ -7292,10 +9511,58 @@ pub fn compile_component_event_program(
             }
         }
         // 业务语句：与场景重放/检查函数共用同一条脱糖（无第二求值器）。
+        // PLAN-1097 T-03b：navigation requests queue per dispatch; the
+        // hidden model cell is committed with the rest of the fields.
+        let nav_requests = queue_lanes && outbound::has_navigation(node);
+        let outbound_requests = queue_lanes && outbound::has_messages(node);
+        let focus_requests = queue_lanes && outbound::has_focus(node);
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound_requests {
+            queues.push(outbound::FIELD);
+        }
+        if focus_requests {
+            queues.push(outbound::FOCUS_FIELD);
+        }
+        if nav_requests {
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        for queue in &queues {
+            stmts.push(outbound::empty_queue(queue, h.span));
+        }
+        let mut hook_locals = HandlerLocals::default();
+        hook_locals.allow_navigation = nav_requests;
+        hook_locals.allow_outbound = outbound_requests;
+        hook_locals.allow_focus = focus_requests;
         hook_handler_lower(
-            FieldBinding::Local(0), hi, &node, &h.stmts, &param_locals, &mut stmts,
-            &mut HandlerLocals::default(),
+            FieldBinding::Local(0),
+            hi,
+            &node,
+            &h.stmts,
+            &param_locals,
+            &mut stmts,
+            &mut hook_locals,
         )?;
+        for queue in &queues {
+            // Copy the per-dispatch queue into the hidden model local; the
+            // commit loop below writes it to the queue cell.
+            stmts.push(Stmt::Assign {
+                target: crate::source::ast::AssignTarget {
+                    base: Ident {
+                        name: event_field_local(queue),
+                        span: h.span,
+                    },
+                    path: Vec::new(),
+                },
+                value: Expr {
+                    kind: ExprKind::Var(Ident {
+                        name: queue.to_string(),
+                        span: h.span,
+                    }),
+                    span: h.span,
+                },
+                span: h.span,
+            });
+        }
         // 提交：全部字段统一写回 cell（业务中途 trap ⇒ 不达此处 ⇒ 旧态保留）。
         for (i, f) in node.fields.iter().enumerate() {
             stmts.push(cell_set_stmt(
@@ -7346,43 +9613,333 @@ pub fn compile_component_event_program(
             def_id,
         });
     }
+    let materializes_view_data = node.handlers.iter().any(|h| {
+        let reads = handler_reads_view_data(&h.stmts, &node.view_data);
+        reads.into_iter().any(|read| read)
+    });
+    let handler_collections = node.handlers.iter().any(|h| {
+        h.stmts
+            .iter()
+            .any(|s| event_stmt_collections(s, &node.view_data))
+    });
+    let has_list_fields = list_fields.iter().any(|b| *b);
+    // PLAN-131 T-20：两种形状要求 Auto profile，与包面同一先例（`age_package.rs`
+    // 按需切 Auto profile + `verify_auto_language_age_elem_view`）：
+    // ① **列表字段**——cell 是 `store` 项，`List<T>` 注解只在 auto language 面走
+    //    collections 类型表（其他面的 `vt_of_ann` 在类型位拒 `type `List<..>``）；
+    // ② **带 List 字段的记录**（013 的 `TodoCompletion.rows`）——复合记录字段是
+    //    aggregates 面的形状，collections 面具名拒 `source.list-value-context`。
+    let record_holds_list = out_items.iter().any(
+        |item| matches!(item, Item::Type(t) if t.fields.iter().any(|f| type_ann_holds_list(&f.ty))),
+    );
+    let hir_profile = if record_holds_list || has_list_fields {
+        SourceProfile::Auto
+    } else if handler_collections || materializes_view_data {
+        SourceProfile::Collections
+    } else {
+        SourceProfile::TextRecord
+    };
     // (5) 文本叶求值函数（纯读 cell；`emit_texts=false` 跳过——states-only）。
     let mut text_def_ids = Vec::new();
     if emit_texts {
         for (ti, leaf) in node.view.texts.iter().enumerate() {
             let fn_name = format!("__age_ev_text_{ti}");
+            // A text leaf over a COMPUTED view-data binding (`pline =>
+            // pline_calc(...)`) has no event-lane materialization: the plain
+            // handlers get a prologue local, leaves do not. Refuse it by name
+            // instead of letting the resolver report `no local named self`.
+            if let Some(name) = computed_view_data_leaf(&leaf.expr, node) {
+                return Err(vec![text_diag(
+                    "source.age.view-data-leaf",
+                    format!(
+                        "the text leaf reads computed view-data `{name}`; the event lane has no materialization for it yet (boundary)"
+                    ),
+                    leaf.expr.span,
+                )]);
+            }
             let bound = rename_expr(&leaf.expr, FieldBinding::GlobalCell, &node.fields)?;
-            out_items.push(Item::Fn(hidden_fn(&fn_name, &bound, leaf.expr.span, false, false)));
+            // PLAN-131 T-20：叶按静态类型选承载，与场景车道同一判——`int` 字段叶
+            // 走 `TextDisplay`（此前一律 clone，`view mini` 的 `text .count` 让
+            // 整个带文本叶的形态不可编译，程序退到 states-only）；collections /
+            // Auto profile 下 owned 文本按值返回。
+            out_items.push(Item::Fn(hidden_fn(
+                &fn_name,
+                &bound,
+                leaf.expr.span,
+                text_leaf_is_int_field(&leaf.expr, &node.fields),
+                hir_profile != SourceProfile::TextRecord,
+            )));
             text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));
         }
     }
-    let desugared = Program { items: out_items };
-    // Use the collection domain for a checked collection operation or an
-    // emitted view-data initializer.
-    let materializes_view_data = node.handlers.iter().any(|h| {
-        let reads = handler_reads_view_data(&h.stmts, &node.view_data);
-        reads.into_iter().any(|read| read)
-    });
-    let handler_collections = node
-        .handlers
-        .iter()
-        .any(|h| h.stmts.iter().any(|s| event_stmt_collections(s, &node.view_data)));
-    let hir_profile = if handler_collections || materializes_view_data {
-        SourceProfile::Collections
-    } else {
-        SourceProfile::TextRecord
-    };
-    let parts = match super::adapter::compile_program_parts_age_elem_view(
-        &desugared,
-        src,
-        module_path,
-        capabilities,
+    Ok(DerivedEventItems {
+        fields: node
+            .fields
+            .iter()
+            .map(|f| (f.name.clone(), f.ty.clone()))
+            .collect(),
+        cell_names: node
+            .fields
+            .iter()
+            .map(|f| event_cell_name(&f.name))
+            .collect(),
+        text_leaf_count: node.view.texts.len(),
+        items: out_items,
+        handlers: handlers_out,
+        text_def_ids,
+        list_fields,
+        absent_handlers,
         hir_profile,
-    ) {
+    })
+}
+
+/// PLAN-1166 T-02: the event derivation over a **package-bound** entry
+/// component.
+///
+/// The package lane binds the entry and every `use` module first (visibility,
+/// member binding and mangling all happen there); this function then takes the
+/// bound entry component — whose references are already rewritten — and runs
+/// the SAME derivation the single-source lane uses. The returned items are
+/// appended to the bound program by the package tail (`acmod::build_root_package`).
+///
+/// `units` are the host-resolved module inputs (entry included); `entry` names
+/// the entry module key. Returns the derived items, the bound product (its
+/// merged program is the base the caller appends to) and the derivation parts.
+pub struct PackageEventDerivation {
+    pub items: Vec<Item>,
+    pub fields: Vec<(String, String)>,
+    pub handlers: Vec<ComponentEventHandlerOut>,
+    pub text_def_ids: Vec<String>,
+    pub cell_names: Vec<String>,
+    pub text_leaf_count: usize,
+    pub list_fields: Vec<bool>,
+    pub absent_handlers: Vec<(String, String)>,
+    pub hir_profile: SourceProfile,
+    /// The bound product (merged program WITHOUT the derived items yet).
+    pub product: crate::source::packages::PackagedAge,
+    /// The entry module's source text (span re-anchoring / literal rewrite).
+    pub entry_src: String,
+    /// The bound entry component, kept for callers that need its text fns.
+    pub entry_module: String,
+    /// The entry module's `use` imports (bind name -> package member).
+    pub entry_imports: Vec<crate::source::packages::PackageImport>,
+}
+
+pub fn derive_component_event_items_for_package(
+    units: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
+    // 1) Bind exactly as the package lane does (one parse/visibility/mangle).
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: Vec::new(),
+    };
+    let mut product = crate::source::packages::bind_packages_age_mode(
+        units,
+        entry,
+        capabilities,
+        FrontBudget::WORK_OWNED_64MIB,
+        &scenario,
+        false,
+    )
+    .map_err(|failure| {
+        let mut diagnostic = failure.diagnostic;
+        if failure.module != entry {
+            diagnostic.message = format!("module `{}`: {}", failure.module, diagnostic.message);
+        }
+        vec![diagnostic]
+    })?;
+    // 2) The compat gate, over the bound components.
+    if !alias.is_accept() {
+        if let Some(c) = product.age_components.iter().find(|c| c.node.legacy_widget) {
+            return Err(vec![text_diag(
+                "source.age.legacy-widget",
+                "legacy `widget` declarations require the AGE legacy-widget compat config;                  write `node` or enable the compat config explicitly",
+                c.node.head_span,
+            )]);
+        }
+    }
+    // 3) Pick the entry component (the entry module's node, by index).
+    let entry_index = product
+        .age_components
+        .iter()
+        .position(|c| c.module == entry)
+        .ok_or_else(|| {
+            vec![text_diag(
+                "source.age.component-shape",
+                format!("the entry module `{entry}` declares no component"),
+                Span { start: 0, end: 0 },
+            )]
+        })?;
+    let mut node = product.age_components[entry_index].node.clone();
+    if let Some(index) = node_index {
+        if index != 0 {
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!("node index {index} is out of range; the entry module declares one node"),
+                node.span,
+            )]);
+        }
+    }
+    let entry_module = product.age_components[entry_index].module.clone();
+    let entry_imports = product.age_components[entry_index].module_imports.clone();
+    let entry_src = units
+        .iter()
+        .find(|unit| unit.id == entry)
+        .map(|unit| unit.source.clone())
+        .unwrap_or_default();
+    // 4) The declared record names the root lane admits (across every unit).
+    // Take them from the binder's type origins: a package unit with `use`
+    // lines or a store body does not parse through the single-source item
+    // parser, which silently dropped every record (023's `User` lives in the
+    // back.api contract unit, so `st_me User` was refused).
+    let mut record_names: Vec<String> = Vec::new();
+    if root_record_fields() {
+        record_names.extend(product.bound.type_origins.values().map(|(_, _, name)| name.clone()));
+        record_names.sort();
+        record_names.dedup();
+    }
+    // 5) Derive on the bound node (its references are already mangled).
+    let derived = derive_event_items(
+        &mut node,
+        Vec::new(),
+        &entry_src,
+        &record_names,
+        true,
+        emit_texts,
+    )?;
+    let mut derived = derived;
+    // The component's synthesized record types (record-list element shapes such
+    // as `__age_p_hidden_record_App_0`) are declared in the same items the
+    // single-source front door extends; the package lane appends the derived
+    // cells/handlers to the bound program instead, so the declarations must
+    // travel with them or resolve reports `no record type named …`.
+    if !node.inferred_records.is_empty() {
+        derived
+            .items
+            .extend(node.inferred_records.iter().cloned().map(Item::Type));
+    }
+    Ok(PackageEventDerivation {
+        items: derived.items,
+        fields: derived.fields,
+        handlers: derived.handlers,
+        text_def_ids: derived.text_def_ids,
+        cell_names: derived.cell_names,
+        text_leaf_count: derived.text_leaf_count,
+        list_fields: derived.list_fields,
+        absent_handlers: derived.absent_handlers,
+        hir_profile: derived.hir_profile,
+        product,
+        entry_src,
+        entry_module,
+        entry_imports,
+    })
+}
+
+fn compile_component_event_program_inner(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    allow_stateless: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    let src = &desugar_widget_src(src)?;
+    let mut candidates = project_component_candidates(src)?;
+    if !alias.is_accept() {
+        if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {
+            return Err(vec![text_diag(
+                "source.age.legacy-widget",
+                "legacy `widget` declarations require the AGE legacy-widget compat config; \
+                 write `node` or enable the compat config explicitly",
+                n.head_span,
+            )]);
+        }
+    }
+    if node_index.is_none() && candidates.len() != 1 {
+        let span = candidates
+            .first()
+            .map(|n| n.span)
+            .unwrap_or(Span { start: 0, end: 0 });
+        return Err(vec![text_diag(
+            "source.age.component-shape",
+            format!(
+                "the component slice holds exactly one node definition; found {}",
+                candidates.len()
+            ),
+            span,
+        )]);
+    }
+    let node = match node_index {
+        Some(i) => {
+            if i >= candidates.len() {
+                let span = candidates
+                    .first()
+                    .map(|n| n.span)
+                    .unwrap_or(Span { start: 0, end: 0 });
+                return Err(vec![text_diag(
+                    "source.age.component-shape",
+                    format!(
+                        "node index {i} is out of range; the source declares {} node(s)",
+                        candidates.len()
+                    ),
+                    span,
+                )]);
+            }
+            &mut candidates[i]
+        }
+        None => &mut candidates[0],
+    };
+    let items = parse_program_items(src)?;
+    if let Some(d) = hidden_name_conflict(&items) {
+        return Err(vec![d]);
+    }
+    // PLAN-1165 B-4: the declared record names the root lane admits as
+    // model fields (empty outside that lane).
+    let record_names: Vec<String> = if root_record_fields() {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(t) => Some(t.name.name.clone()),
+                _ => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let DerivedEventItems {
+        items: out_items,
+        fields,
+        handlers: handlers_out,
+        text_def_ids,
+        cell_names,
+        text_leaf_count,
+        list_fields,
+        absent_handlers,
+        hir_profile,
+    } = derive_event_items(node, items, src, &record_names, allow_stateless, emit_texts)?;
+    let desugared = Program { items: out_items };
+    let parts = with_f64_literal_texts(src, || {
+        super::adapter::compile_program_parts_age_elem_view(
+            &desugared,
+            src,
+            module_path,
+            capabilities,
+            hir_profile,
+        )
+    });
+    let parts = match parts {
         Ok(p) => p,
         Err(ds) => return Err(relabel_leaf_diags(ds, &candidates)),
     };
-    let checked = match if hir_profile == SourceProfile::Collections {
+    let checked = match if hir_profile == SourceProfile::Auto {
+        crate::verify::verify_auto_language_age_elem_view(parts.bundle)
+    } else if hir_profile == SourceProfile::Collections {
         crate::verify::verify_collection_family_age_elem_view(
             parts.bundle,
             crate::hir::HirDomain::Collections,
@@ -7395,20 +9952,151 @@ pub fn compile_component_event_program(
     };
     Ok(ComponentEventProgram {
         checked,
-        fields: node
-            .fields
-            .iter()
-            .map(|f| (f.name.clone(), f.ty.clone()))
-            .collect(),
+        fields,
         handlers: handlers_out,
         text_def_ids,
         init_def_id: super::adapter::free_fn_def_id("__age_ev_init"),
         seed_def_id: super::adapter::free_fn_def_id("__age_ev_seed"),
-        cell_names: node
-            .fields
-            .iter()
-            .map(|f| event_cell_name(&f.name))
-            .collect(),
-        text_leaf_count: node.view.texts.len(),
+        cell_names,
+        text_leaf_count,
+        list_fields,
+        absent_handlers,
+        hir_profile,
     })
+}
+
+#[cfg(test)]
+mod package_event_derivation_tests {
+    use super::*;
+    use crate::source::packages::PackageModuleInput;
+
+    const THEMES: &str = r#"
+pub fn label() str {
+    return "Auto"
+}
+"#;
+
+    const ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Set }
+    model {
+        var name str = label()
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .name = label() }
+    }
+}
+"#;
+
+    fn test_caps() -> Vec<String> {
+        [
+            "ac.runtime.text.v1",
+            "json.value/1",
+            crate::source::packages::PACKAGES_CAPABILITY,
+        ]
+        .iter()
+        .map(|c| c.to_string())
+        .collect()
+    }
+
+    const ENTRY_KEY: &str = "app::app";
+
+    fn units() -> Vec<PackageModuleInput> {
+        vec![
+            PackageModuleInput {
+                package: "themes".to_string(),
+                version: "0.1.0".to_string(),
+                id: "themes".to_string(),
+                source: THEMES.to_string(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source: ENTRY.to_string(),
+                provider: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn the_event_items_derive_over_a_bound_entry_component() {
+        let caps = test_caps();
+        let derived = derive_component_event_items_for_package(
+            &units(),
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("derivation: {ds:?}"));
+        let names: Vec<String> = derived
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) => Some(f.name.name.clone()),
+                Item::Store(s) => Some(s.name.name.clone()),
+                _ => None,
+            })
+            .collect();
+        for expected in ["__age_ev_init", "__age_ev_seed", "__age_ev_on_Set"] {
+            assert!(
+                names.iter().any(|n| n == expected),
+                "missing {expected} in {names:?}"
+            );
+        }
+        assert!(
+            names.iter().any(|n| n.starts_with("__age_ev_g_")),
+            "missing the model cell store: {names:?}"
+        );
+        assert_eq!(derived.fields.len(), 1);
+        assert_eq!(derived.cell_names.len(), 1);
+        // The bound program knows both modules (the entry's `use` resolved).
+        let modules: Vec<&str> = derived
+            .product
+            .bound
+            .segments
+            .iter()
+            .map(|s| s.module.as_str())
+            .collect();
+        assert!(modules.contains(&"app"), "{modules:?}");
+        assert!(modules.contains(&"themes"), "{modules:?}");
+    }
+
+    #[test]
+    fn a_missing_package_member_stays_a_named_rejection() {
+        let mut broken = units();
+        broken[1].source = ENTRY
+            .replace("label()", "missing()")
+            .replace("label", "missing");
+        let caps = test_caps();
+        let error = match derive_component_event_items_for_package(
+            &broken,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+        ) {
+            Ok(_) => panic!("a missing member must be refused"),
+            Err(error) => error,
+        };
+        let text = format!("{error:?}");
+        assert!(
+            text.contains("missing")
+                || text.contains("unknown declaration")
+                || text.contains("undefined")
+                || text.contains("no local"),
+            "{text}"
+        );
+    }
 }

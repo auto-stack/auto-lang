@@ -72,6 +72,15 @@ exit: 0
 [3, 4, 5]
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `range` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -173,6 +182,15 @@ step
 99
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `range` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -243,6 +261,15 @@ PyException ValueError: slice step cannot be zero
 [1, 3]
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -301,6 +328,18 @@ error-span: "71..79"
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -362,6 +401,15 @@ PyException ValueError: step must be greater than zero
 1
 [1, 3]
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -438,6 +486,15 @@ PyException JSONDecodeError: Expecting property name enclosed in double quotes: 
 1
 [0, 2]
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -517,6 +574,15 @@ PyException JSONDecodeError: Expecting property name enclosed in double quotes: 
 1
 [0, 2]
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"

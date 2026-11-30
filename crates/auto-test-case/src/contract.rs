@@ -168,6 +168,13 @@ pub struct SourceSpec {
     pub syntax: Syntax,
     /// Virtual project path; extension must match `syntax`.
     pub path: String,
+    /// PLAN-1148: a module file this case's run imports from outside the
+    /// project — a virtual path (fixture-root relative) admitted by the same
+    /// rules as a `file:` payload. Its bytes join the case's source identity
+    /// and its directory becomes the run's module search path, so a case that
+    /// needs a prepared fixture no longer has to be skipped. `None` for the
+    /// overwhelming majority of cases, which import nothing of their own.
+    pub import_module: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -414,7 +421,20 @@ impl Stage {
             // PLAN-909: "verify" completes the probe diagnostic-stage
             // vocabulary (the HIR verifier's rejections, e.g.
             // verify.immutable-write, were already documented upstream).
-            Adapter::Probe => &["parse", "resolve", "typecheck", "verify", "run"],
+            // PLAN-1145 T-02: "backend" and "link" are the A2R language
+            // lane's own observed outcomes — a lowering refusal of a
+            // verified program (`a2x.unsupported-*`) and a toolchain link
+            // failure are distinguishable stages, not one opaque worker
+            // error (AC-02 requires the entry to attribute the stage).
+            Adapter::Probe => &[
+                "parse",
+                "resolve",
+                "typecheck",
+                "verify",
+                "backend",
+                "link",
+                "run",
+            ],
         }
     }
 
@@ -1021,7 +1041,11 @@ fn decode_source(
     version: ContractVersion,
 ) -> Result<SourceSpec, ContractError> {
     let pairs = as_obj(v, path)?;
-    let f = Fields::new(path, pairs, &["block", "file", "text", "syntax", "path"])?;
+    let f = Fields::new(
+        path,
+        pairs,
+        &["block", "file", "text", "syntax", "path", "import_module"],
+    )?;
     let payload = decode_payload_from(&f)?;
     let syntax = match req_str(&f, "syntax")?.as_str() {
         "auto" => Syntax::Auto,
@@ -1058,10 +1082,22 @@ fn decode_source(
             ),
         ));
     }
+    // PLAN-1148: the declared import fixture is a virtual path, but its
+    // extension belongs to the FOREIGN module (e.g. `.py`), never to the
+    // source syntax, so only the path domain is checked here.
+    let import_module = match opt_str(&f, "import_module")? {
+        None => None,
+        Some(rel) => {
+            validate_virtual_path(&rel)
+                .map_err(|e| err(&f.path_of("import_module"), e.to_string()))?;
+            Some(rel)
+        }
+    };
     Ok(SourceSpec {
         payload,
         syntax,
         path: path_v,
+        import_module,
     })
 }
 
@@ -3125,7 +3161,7 @@ fn decode_options(
                 }
                 let hpath = f.path_of("a2x_hir");
                 let pairs = as_obj(v, &hpath)?;
-                let hf = Fields::new(&hpath, pairs, &["profile", "entry", "caps", "python-error"])?;
+                let hf = Fields::new(&hpath, pairs, &["profile", "entry", "caps", "python-error", "foreign"])?;
                 let profile = req_str(&hf, "profile")?;
                 let profile_ok = match recipe.as_str() {
                     "ac-a2r/hir-scalar-emit-v1" => {
@@ -3211,11 +3247,53 @@ fn decode_options(
                         })
                     }
                 };
+                let foreign = match hf.sub("foreign") {
+                    None => None,
+                    Some(fv) => {
+                        // PLAN-1168 T-05: the A2R language run binds the same
+                        // prepared foreign provider the AV language-source
+                        // recipe binds (declarative kind/provider only; every
+                        // artifact identity rides the prepared closure the
+                        // worker loads).
+                        if recipe != "ac-a2r/hir-language-run-v1" {
+                            return Err(err(
+                                &hf.path_of("foreign"),
+                                format!(
+                                    "a2x_hir.foreign belongs to ac-a2r/hir-language-run-v1, not this recipe ({recipe:?})"
+                                ),
+                            ));
+                        }
+                        let fpath = hf.path_of("foreign");
+                        let fpairs = as_obj(fv, &fpath)?;
+                        let ff = Fields::new(&fpath, fpairs, &["kind", "provider"])?;
+                        let kind = req_str(&ff, "kind")?;
+                        if kind != "rust" && kind != "c" {
+                            return Err(err(
+                                &ff.path_of("kind"),
+                                format!("unknown foreign provider kind {kind:?} (rust | c)"),
+                            ));
+                        }
+                        let provider = req_str(&ff, "provider")?;
+                        if provider.is_empty()
+                            || provider.len() > 128
+                            || !provider
+                                .chars()
+                                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                        {
+                            return Err(err(
+                                &ff.path_of("provider"),
+                                "foreign provider id must be 1-128 chars of [A-Za-z0-9_.-]",
+                            ));
+                        }
+                        Some(ProbeAvForeignSpec { kind, provider })
+                    }
+                };
                 Some(ProbeA2xHirSpec {
                     profile,
                     entry,
                     caps,
                     python_error,
+                    foreign,
                 })
             }
         };
@@ -3282,6 +3360,9 @@ pub const REGISTERED_PROBE_RECIPES: &[&str] = &[
     "cte/scalar-query-v1",
     // PLAN-818: the MIR-native experimental recipe, same seam contract.
     "ac/mir-native-scalar-v1",
+    // PLAN-1163: the ordinary-language native lane (the AV language frontend
+    // plus the shared auto-language lowering on the same native backend).
+    "ac/mir-native-language-v1",
     // PLAN-1053: the Gen1 native AAC corpus runner (whole-subject Auto
     // compiler -> 1051 bridge -> parent-side link -> real PE run; the
     // bounded gen1-worker transport, parent-side judging).
@@ -3643,6 +3724,8 @@ pub struct ProbeA2xHirSpec {
     pub entry: String,
     pub caps: Vec<String>,
     pub python_error: Option<ProbePythonErrorExpect>,
+    /// PLAN-1168 T-05: the prepared foreign provider this A2R run binds.
+    pub foreign: Option<ProbeAvForeignSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

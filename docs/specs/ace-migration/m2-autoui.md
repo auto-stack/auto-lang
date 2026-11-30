@@ -92,6 +92,13 @@ if/else、component、outlet/memo、memo/exact、link）、view-fn、style-recip
 - **f-string**：widget 反引号形 `` `text ${expr}` `` 在 AGE 组件面入口统一源级
   desugar 为 `__fstr(...)`（沿 PLAN-964 机制与边界——f-string 内部 span 可能
   移位，外部字节精确；未闭合/嵌 brace 拒 `source.fstr-syntax`）。
+  插值部分接受 `Str`/`int`/`float`，**AGE 面（组件/包/H0）另接受 `bool`**，
+  显示为 `true`/`false`（PLAN-131 T-16；执行器 `TEXT_DISPLAY` 有 Bool 分支，
+  `av.owned/1` 的 MIR 校验放行，其他 profile 仍拒）。AGE 之外的 text-record
+  面仍由共享 `source.fstr-arg` 具名拒，永久 case：
+  `plan131_age_faces_display_a_bool_in_a_text_position` 与
+  `plan131_bool_in_a_text_position_stays_refused_outside_age`
+  （`plan116_bool_property` 文件内；原“文本位 bool 一律拒”的负控按用户裁定退休）。
 - **共享 verify**：场景驱动支持 `str` 状态字段（观测仍限 int）；`.field` 自引用
   （投影为 `Field{base:Var("self")}`）与 `!` 一元在脱糖重命名通道内；text-record
   描述符附加 `text_display`/`fstr` case（binder/verify 共享实现原就支持）。
@@ -109,8 +116,9 @@ if/else、component、outlet/memo、memo/exact、link）、view-fn、style-recip
 
 ## 5. 边界与已知限制（未交付面保持显式）
 
-- `style`/`setup`/`actions`/widget 级 `use{}` 四槽位在成员 span 具名拒绝
+- `style`/`setup`/widget 级 `use{}` 三槽位在成员 span 具名拒绝
   （KNOWN-DEBT 登记，关闭条件在案）——具名拒绝即交付面，非静默缺口。
+  `actions` 已由 AutoUI PLAN-120 交付，见「受检 `actions` 成员槽」。
 - `parse_ui` 为单文件语义：多模块工程源（`use store:` 等跨文件引用）独立解析
   报 `undefined variable`——完整批的语料验证按工程闭包入口执行。
 - `ViewEvent.inline` 在 parse 输出上恒 `None`（内联 lambda parse 期铸造为
@@ -291,7 +299,7 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 | RUST(AXR0) | ✅ 落主 | lang `cargo t ace-a2x generated-delivery-controls`；ui `--features ace-bridge --test ace_a2r_axr0`；构建道=`ace_a2r_axr0_build.exe` 一次性（回执 target/ace-a2r-axr0/）；driver=PLAN-792 全量（43/43） | app-a2r.at + "Hello A2R"=9 字节；F0 冻结 provider |
 | NATIVE | ✅ 落主 | `--features ace-bridge --test ace_native_window`（窗口面同 env 门控）；V 行点名=desktop_behavior+image_surface_contract 原样；run 缝=`AUTO_UI_ENGINE=ace` | 001 真源（examples/ui/001-helloworld） |
 | WEB | 待做（976 已归档解锁） | 见 §6 V-B-WEB 行（cargo tu 单进程 + 真实浏览器挂载）；I 冻结 ts provider 消费命令时更新本表 | 待 I 冻结（vue 例程源） |
-| TAURI | 待 WEB | 见 §6 V-B-TAURI | 待 I 冻结 |
+| TAURI | ✅ 落主（PLAN-1073） | 窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`；prep=显式 example `plan1073_tauri_build`；见「Tauri 工程接管」节 | 夹具 `auto-ui/crates/auto-ui-tools/tests/fixtures/plan1073-tauri-notes` |
 | PARITY | 待 NATIVE✓/WEB/TAURI；**源面（V-UI-SOURCE）+NATIVE 腿可先行** | 见 §6 V-B-PARITY + V-UI-SOURCE | 001/002 + 覆盖表（V-UI-SOURCE） |
 
 ### 10.2 模式网格（r11：v0.6=NATIVE/WEB/RUST/TAURI）
@@ -301,7 +309,7 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 | NATIVE | ✅（001 真窗/状态写主题/关闭重开；交互档=既有手工/环境门控档） |
 | RUST | AXR0 ✅；多文件 emitter 替换待 IF-981-MODULE 消费（已落主 e352e462b） |
 | WEB | 976 provider 已归档（660fe72b5）——适配器切换归本包 WEB 批 |
-| TAURI | 传递依赖 WEB |
+| TAURI | ✅（真实窗 invoke/Channel 事件/撤权/关闭重开；lane 不派生调后端的 handler，见「Tauri 工程接管」边界） |
 | JET/ARK | M3（v0.7）——r11 裁定 |
 
 ### 10.3 共享纪律（冻结）
@@ -313,6 +321,15 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 - 排窗：`AUTO_UI_ACE_HELLO_E2E=1` 单实例串行；GPU/媒体档沿仓内既有门。
 - 预存红台账（KNOWN-DEBT）：ace-abi source_foreign 25、ui_gen::rust 2、
   ace-host 13——不判 980、不充 PASS。
+
+### 10.4 W3 语言收据（IF-ACE-A2R-AV-LANGUAGE-PARITY/1，PLAN-1168）
+
+W3 签收以 PLAN-1168 的语言收据为前提：A2R 视图 **533 行**（194 基线 + 339 新增）、
+429 AV-only = **337 已采纳 + 91 待办 + 1 AV 红（D-1145-06）**；冻结组
+`cargo t case-a2r-language-parity` **533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**；收据
+`plan-artifacts/plan-1168/parity-receipt.json` 记录 suite/whitelist/run/config/tool 哈希与
+`freeze_union`（a2r/ace-a2x/auto-test-case PASS，AV 组具名排除）。图形实证与语言收据并行接收：
+语言收据不替代 Iced 工程/真窗口证据；§8 的 AXR0 i32 `value:` 岛边界不变。
 
 ## 11. WEB 首切片：976 provider 的 UI fragment 消费（2026-11-16）
 
@@ -670,7 +687,13 @@ export 语句剥除/checked-add 语义按 rt_body.js 冻结式手写——`<scri
 - **010 列表字段边界（交 1072 共享接口）**：`010-contact-form` 的 `faqs`（list-of-structs）为**仅视图数据源**（model 只读、`for` 渲染、无事件写）；列表字段在生成面按只读数据源处理（Vue v-for/等价），不作为可变 state 通道；AGE 列表语义归 collections owner 单写。
 - **预存红台账（具名排除）**：lang `ace-av` `host_console::{av_console_entry_selection_cannot_bypass_main_policy, av_console_owned_front_door_enforces_console_entry_only}`（981 §9 既有漂移）；UI `gallery_vue_golden`（auto-os widgets-gallery 源↔auto-ui golden 基线跨仓漂移，V-B-PARITY 面归 985/auto-ui owner 线，983 r25 已点名）。
 - **边界（保持）**：U02–U06 示例级 AV 完整逐例仍压 980 ④-A 解锁路径（980 §9 :1739「B-AV-I 保持未勾——全分母仍压 ④」）；`UI-W1-AV` 最终汇总收据由 980 `B-AV-R` 签发（981 §9 交接约定），本接收记录其已交子面与生产入口证据，不冒全包完成。
-- **PLAN-104 补记（U02 AV harness 能力与边界，2026-11-19，merge 落地）**：AV 组件面 `ace_node_desktop` 的显示模型 harness 现支持——①view 条件项按实例状态求值可见性（不可见叶不呈现、叶序保持）；②元素 label（`h2`/`span` 族）作为展示行（不占 AV 叶编号）；③`view for` 循环体叶按仅视图数据（`ComponentViewDataField`）展开为具体叶（010 faqs：4 项×q/a=8 叶），不支持形状具名拒；④`style` 面不被 harness 消费（按原字节空白化，样式由 A2Vue/1072 负责）；⑤`ui_apply_bool` 的 Auto 面标量为 `i32`（0/1）。**保持边界**：foreign handler（`print` 等，D-④-4）在 AV 与 Vue lane 均具名缺席（`absent`/零效果拒）；entry-λ `oninput` 与无消息输入在 AV 场景面无派发面，输入类格以 A2Vue 收据为准（2026-11-19 用户裁定）；U02–U06 示例级 AV 完整逐例仍随 ④-A 解锁路径推进。
+- **PLAN-104 补记（U02 AV harness 能力与边界，2026-11-19，merge 落地）**：AV 组件面 `ace_node_desktop` 的显示模型 harness 现支持——①view 条件项按实例状态求值可见性（不可见叶不呈现、叶序保持）；②元素 label（`h2`/`span` 族）作为展示行（不占 AV 叶编号）；③`view for` 循环体叶按仅视图数据（`ComponentViewDataField`）展开为具体叶（010 faqs：4 项×q/a=8 叶），不支持形状具名拒；④`style` 面不被 harness 消费（按原字节空白化，样式由 A2Vue/1072 负责）；⑤`ui_apply_bool` 的 Auto 面标量为 `i32`（0/1）。**保持边界**：foreign handler（`print` 等，D-④-4）在 AV 与 Vue lane 均具名缺席（`absent`/零效果拒）；entry-λ `oninput` 与无消息输入在 AV **场景面**无派发面，输入类格以 A2Vue 收据为准（2026-11-19 用户裁定；**事件车道上的入口 lambda 输入已由 PLAN-131 T-22 放开**，见下条）；U02–U06 示例级 AV 完整逐例仍随 ④-A 解锁路径推进。
+- **PLAN-131 T-21/T-22 补记（AGE 组件面事件车道，用户裁定 2026-11-27）**：
+  - **`math.round(f64) -> f64` 受检宿主名合同**：签名 `round(x double) double`，纯函数、无副作用；取最近整数，**中点远离零**（与旧 VM `Math.round` 即 `f64::round` 逐位一致，`round(-0.25)` 为 `-0.0`）。合同登记在 `stdlib/ace/age/math.at` 的文档块，执行体在事件车道上以 AST 铸成（包面词法没有 `double` 类型词）。组件面上 `math.round(args)` 绑定到它；f32/int 实参与 arity 错是具名拒绝，不做宽度转换；未登记的 `math.*` 名字 `source.import.unresolved` 点名拒绝，库里的 f32 族（`math.floor`/`sin`/…）在组件面 `source.import.unsupported`（登记在包面）。永久 case：`av/tests/cases/plan131_math_round.rs`。
+  - **入口 lambda 输入的派发面**（追认范围：003 所需的 AV 组件输入事件）：视图事件位上的 `() => {…}` 在事件车道上编成隐藏 handler（`__age_view_lambda_<序>`，序＝视图遍历序）。输入框绑定了字段时，**绑定字段先接收类型正确的值，再执行 lambda**；键入文本按字段类型解析（double 按 f64），非法输入报错且字段与事件状态都不变。永久 case：`plan131_entry_lambda_inputs_dispatch_and_take_f64_literals_on_operators`、`plan131_entry_lambda_writes_the_bound_field_before_the_lambda_body`。
+  - **浮点字面量按上下文定型**（追认范围）：仅当运算另一侧已是 `f64` 时，**无后缀十进制浮点字面量**按原文直接定型为 `f64`（事件车道编译入口按 span 登记，不经 f32 中转）；显式 `f32` 字面量与已定型的 `f32` 值仍按原规则拒绝混宽运算，普通 Auto 入口沿用现行规则。`double` 字段的不带后缀字面量初值同理按字段声明类型定型。永久 case：`plan131_f64_literal_typing_stays_within_the_ratified_scope`。
+  - **PLAN-1151 补记（作用域更正，2026-11-28）**：上面两条 T-21 规则里的 `math.*` 改名与嫁接**只属于组件面事件车道**。包面与场景车道里的 `math.cos`/`math.sin`/`math.floor` 等仍按 PLAN-116 由绑定器层的 `std::age_math` 嫁接解析，不改写成 `__age_math_<f>`；未登记的名字在包面仍是具名拒绝。包面的 `math.round` 不在 `std::age_math` 嫁接里（`unknown function std::age_math.round`），是既有的具名边界，本补记不改。T-21 的实现曾把改名写进两条车道共用的表达式重命名，使包面上的 `math.cos` 落成 `unknown function __age_math_cos`（画廊 donut-chart 页因此退出 4）。
+  - **PLAN-1151 补记（`List` 值参数的类型）**：legacy widget 头上的 `List` 值参数（`(data: List, …)`）按默认值定型——没有默认值与空默认 `= []` 同为裸 `List`（元素 `Dyn`）；非空默认值给出元素类型（`["v"]` → `List<str>`）。此前没有默认值即判「无类型」，master 上的表现（实测）分两种：有调用点且传字面量数组（`AreaChart (data: [1, 2])`）被 `source.age.widget-prop-type` 具名拒绝；没有调用点（画廊外壳只导入图表组件，实例化在页面里）时参数不生成输入形参，handler 里的 `.data` 读无法改写，留下 `self`（画廊图表组件的 `.Init`）。有调用点且实参是父组件的模型字段时（如 `data: .rows`）此前就能通过：`widget_lists` 的调用点推断按调用方的列表类型给参数定型，字面量与局部量不触发这条推断（实参是字面量时见上，省略该参数是 `source.age.widget-prop-required`）；行为不变。现在三种情况都可编译，与 `= []` 一致。永久 case：`core/tests/cases/plan1151_package_value_params.rs`。按字符串键读取 `Dyn` 行的值（`var v = d[f]`）不在本条内，由 [PLAN-1152](../../plans/archive/1152-age-dyn-row-field-reads-in-package-handlers.md) 裁定。
 
 ### PLAN-117 的 W1 U05 接收（Windows AV/Iced）
 
@@ -712,7 +735,70 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 | 020 Music Player | 原生代理扫描真实曲库 393 首。实窗验证播放、暂停和恢复、前后换曲、进度定位及自然曲末续播。列表末尾播放完毕后停止。切曲后接收当前来源的回报，关闭清除模型和绑定。 |
 | 030 Video Player | 原生代理扫描 14 个视频并显示 3 个目录分组。实窗验证播放、暂停和恢复，50% 定位到 24.7145 秒并更新进度，关闭清除模型和绑定。受检 AV 的本地文件对话框按取消处理。 |
 
-### PLAN-110 的 W1 U04 接收（Windows AV/Iced）
+### PLAN-1146 的 W1 U03 接收（Windows AV/Iced，015-notes）
+
+原入口为 `examples/ui/015-notes/src/front/app.at`，经 `ace_node_desktop_window --project … --back-origin http://127.0.0.1:8080` 进入受检 AGE 包面；后端是应用自己的生成 Rust 服务（`auto service --server rust`，自示例目录启动）。原入口、回放命令与两仓交付身份见 [PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md) §9 round 7；适配清单见下文「015 Notes 原样装载的包面适配」。
+
+| W1 原入口 | 验证结果 |
+|---|---|
+| 015 Notes | 原样源装载并渲染（`frames_rendered=1`、`errors=[]`、116 个元素、31 个动作站点）。Init 链取回 6 条种子笔记并算出标签与文件夹词表。真实回放并逐项核对后端：文件夹筛选（`st_active_folder=pinned`）、标签筛选、搜索（`st_search=…`，列表收窄）；选中笔记（`st_active_id` 与草稿随之切换）；编辑标题后在切换笔记、置顶前落盘（`update_note`）；置顶翻转（`toggle_pin`，PATCH）；新建（`create_note`）；删除经确认对话框（`DeleteArmed` → `DeleteConfirmed`，`delete_note`）。每次回放 `errors=[]`。 |
+
+
+### PLAN-1153 的 W1 源码解析与包绑定补接收（Windows AV/Iced；011/018/026/007）
+
+原入口、冻结预期、回放命令与两仓交付身份见 [PLAN-1153](../../plans/archive/1153-age-w1-source-parsing-and-binding.md) §6 与 §9。四例都是 `examples/ui/**` **零改动**的原源经 `ace_node_desktop_window` 进入受检 AGE 面；修复只在语言仓与宿主（包面 prep、SQLite 宿主桥、窗口示例）。包面的视图文本在证据的 `frames[].labels`（壳件）与 `routes.page.frames[].labels`（路由页），不在 `sessions[].labels`——`errors=[]` 不足以判定路由页通过，还要看 `routes.error`。
+
+| W1 原入口 | 真窗接收结果 |
+|---|---|
+| 011 Calculator `src/front/app.at`，`--project` | **已接收**。五次 click 回放：`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX；终态 `pbase=HEX`、`pnum_lo=255`、`perr=""`。帧标签读回 `DEC  255`、`HEX  FF`、`BIN  11111111`、`OCT  377`。`--source` 组件入口另差四项组件面能力，未接收（债务 D-1153-01） |
+| 018 Book Reader `src/front/app.at`，`--project`（split 拓扑，应用自带后端） | **已接收（路由页 `/`）**。壳件标签 `Library`、`Settings`、`📖 AutoRead`；书架页标签 `3 books` 与三本书的标题/作者/进度，`book_count=3`、`cont_label="33%"`。另三条路由未通过（债务 D-1153-04） |
+| 026 Database `src/front/app.at`，`--project` ＋ `--sqlite-db` | **已接收**。`SaveNewRow → CommitTx` 后独立连接读到 16 行（新行 id=16）；`SaveNewRow → RollbackTx` 后仍 15 行；桥事件 `SaveNewRow{ok, affected:1, in_tx:true}` → `CommitTx{ok}` / `RollbackTx{ok}`；帧标签含表体行与事务状态文案 |
+| 007 Stats Board `src/front/app.at`，`--source` | 原入口已有能力，复验通过（60 条 label）。包面的 `style-call` 按裁定不处理 |
+
+已验证的规则（永久用例在 `experimental/ace/crates/{core/tests,av/tests}/cases/plan1153_*.rs` 与 AutoUI `ace_source_prep`）：
+
+- **嵌套条件值**沿值表达式规则解析，保留分支惰性；legacy 中缀数值转换 `x as T` 在包面解析，非数值目标词仍是语法错。
+- **legacy widget 的 int↔float 提升面**覆盖局部初始化、二元操作数、赋值右值，以及**调用实参**（`pct(.cont_progress)`）；提升面之外的调用点（普通 `node`、模块函数）保持严格同型。
+- **动态接收者**的 `.str()` 与 `.to_string()` 是同一个显示物化节点；带实参或类型词仍拒。
+- 包内 helper 的合法调用在其声明的包可见性内绑定；外包同名私有访问仍具名拒绝。
+- 宿主 prep 把以下写法表达为受检形：`is_digit`/`to_float`/语句位 `pop`/读后 pop/推入 `to_string()` 结果；被 handler 写入的无类型 `= []` 字段定型为 model 列表；列表局部移入字段后其余读改指字段。
+- SQLite 宿主桥在每次派发前取状态快照；包面会话的 `last_states` 装载时为空，快照回退读引擎当前真值。
+
+### AGE 文本叶：属性括号＋字面量花括号体（PLAN-1162，2026-11-29）
+
+画廊首页的两处文案写成「标签带属性括号、花括号体内只有一个字符串字面量」：
+
+```
+text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
+    "A collection of beautifully designed, fully responsive components."
+}
+```
+
+这个形状在此前两个 AGE 面上都没有臂（`--source` 报 `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`，包面路由退化成 `expected \`fn\`, found \`widget\``），是 `UI-W1-AV` 里 index 一行缺收据的唯一原因（D-985-W1-06）。
+
+- **文法**：新增 `age-text-attrs-literal-body`（`profiles: [age-component, age-package]`），在 `age-view-item` 里排在 `age-text-item` 之前（与 `age-text-literal-body` 同一条理由：`age-text-item` 要求花括号体为空）。头名走 `age-text-head`，所以**只有 `text`** 这个文本标签收这一形；花括号体必须是**恰一个**字符串字面量。
+- **语义**：与既有的 `text "<label>" (属性)` **同义**——标签是文本叶，括号内的属性行是该叶的条目。永久用例 `plan1162_text_attrs_literal_body` 的等价断言直接比较两条臂的发射文本（逐字节相等），而不只是「都能编译」。
+- **负例**：`text (style: "abc") { "hello" style: "xyz" }`（字面量与属性行混写）不在本臂，仍以既有的项首诊断具名拒绝（组件面 `source.age.structure` / 包面 `source.syntax`）。
+- **身份**：两个 AGE 文法 ID 重钉——age-component `20f7af84…` → `0ba5be47…`、age-package `77cf35fc…` → `29f47f82…`；`plan981_grammar_scope` 逐行冻结证明 12 个非 AGE profile 逐字节不变。
+- **收据**：index `--source`（W1 登记入口）退出 0、`errors=[]`、20 帧，两段原本被拒的文案在 `sessions[].labels/texts` 读回（PLAN-1162 V-04）。
+- **边界（另债）**：包面路由 `--project …/front/app.at` 越过 index 后停在 `official::filetree: unknown module components.tree_util`——用 master 二进制把 index 改写成既有拼写同样复现，与本臂无关，登记 D-1162-01。
+
+### AutoUI PLAN-131 的 W1 补收据（39 行，2026-11-27）
+
+[AutoUI PLAN-131](../../../../auto-ui/docs/plans/archived/131-w1-av-missing-row-receipts.md) 按 [1071 冻结分母](../../plans/archive/1071-autoui-w1-av.md) 为 39 行无收据的行补页级/例级收据。35 个 Widgets 页此前只有装载级结果：AV 宿主把多数控件族按静态子节点画出来、没有可派发站点。AutoUI PLAN-131 因此补了宿主能力（规范见 AutoUI `docs/specs/runtime/ace-package-widgets.md`「Gallery control projections and script activation」）：开关族、浮层族、选择族、输入族、`tabs` 与静态展示族的控件投影；任意标签上的 authored `onclick` 收进事件按钮表；带 authored 按钮的预览页走控件视图；脚本步 `tick:control:实例:序号` 与 `tick:typecontrol:实例:序号:文本` 走与键盘/指针相同的派发路径，回放不注入操作系统输入。入口为 `ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/<页>.at --instances 1 --min-frames 2`，带 `P105_MEM_BACKEND=1`，读回取证据 `sessions[0].widget_state`。
+
+| W1 原入口 | 实窗接收结果 |
+|---|---|
+| U02：form、select、combobox、radiogroup、checkbox、switch、datepicker、dialog、alertdialog、popover、sheet、drawer、hovercard、tooltip、dropdownmenu、contextmenu、tabs | checkbox 勾选翻转（`checks`），禁用项具名拒绝；switch/toggle 按下态；radiogroup 互斥选中（`radios`）；select 选项推进（`selected`）；combobox 触发器打开并经 `command-item` 派发 `PickVue`、模型 `selected="Vue"`；dialog/alertdialog/popover/sheet/drawer/tooltip/dropdownmenu/contextmenu/datepicker/hovercard 打开与关闭（`overlays`/`disclosure`，alertdialog 经模型 `show` 绑定）；dropdownmenu 经菜单项关闭；tabs 切换面板（`pages`）；form 与 input、textarea 键入回读（`inputs`） |
+| U03：calendar、sidebar、toast、sonner | calendar 静态月网格（展示级）；sidebar 折叠触发器切换分组（`bindings`），菜单按钮派发 `AddProject`/`MessageMore`；toast、sonner 的提示卡与彩色字均画出（展示级） |
+| U01：button、label、input | 页面与控件画出（展示级）；input 键入回读 |
+| 未进冻结表的页：aspectratio、textarea、toggle、togglegroup | aspectratio 比例图框画出；textarea 键入回读；toggle 按下态；togglegroup 单/多选按下（`expanded`） |
+| U02：menubar | **未收**：装载退出 4，`source.age.leaf-expr: FStr interpolation admits Str/int parts, found bool` |
+| 画廊 index | **未收**：装载退出 4，`official::area_chart:89:22: no local named self`；回退落在 auto-lang `8fd9a357e..ad02fc2f8`（PLAN-120 批次），待 AutoLang owner 复核 |
+| U01：003-converter | **未收**：装载退出 4，组件切片不收 `double` model 字段 |
+| U01：011-calculator | **未收**：装载退出 4，`button f"OCT  ${.poct}" {` 裸标签位被拒 |
+
+具名边界：alertdialog 的 `Cancel`/`Continue` 与 toast/sonner 的触发按钮，处理器体调用外部 `toast()`，AV 车道不编译这些处理器；sidebar 的 `open: .projOpen` 触发器没有 authored 处理器，只更新宿主侧绑定（组件车道没有模型字段回写）；combobox 序号 2 一次连带派发其余四项，待查。`UI-W1-AV` 仍不能签发：menubar、index、003、011 四行未收，003/011 与 11 例不可复现的示例已按用户裁定走 AutoLang 实现刀。
 
 `017-chat` 通过 `ace_node_desktop_window --project src/front/app.at --back-origin http://127.0.0.1:8080 --stream-route "Typing=St_Typing,NewMessage=St_RefreshMessages"` 接入受检 AGE 包面。原入口、实窗回放、正反回归及两仓交付身份见 [AutoUI PLAN-110](../../../../auto-ui/docs/plans/archived/110-autoui-chat-av-vue.md) §9。
 
@@ -725,6 +811,72 @@ AutoUI `fdde1591`、AutoLang `249e836b2` 提供下列入口。实窗回放使用
 - **D1（T6 刷新呈现）**：017 的 `messages` 为动态列表，`Http.get_json` 返回动态 JSON 对象，若向其直接追加 `NewMessage(Message)` 的 typed 记录会导致后续视图/过渡触发 `DynTypeMismatch`，因此 AV 端通过 `--stream-route NewMessage=St_RefreshMessages` 以推送触发 HTTP 刷新呈现新消息（外部可见结果与 T6 一致，机制不同于 A2Vue 的单条追加）。
 - **D4（失败原地列表变更不回滚）**：受检包面发生运行时错误时，失败的原地列表变更不会自动回滚。本计划未处理该性质；是否属车道既有行为尚未独立归因，按 T-04 复审裁定作为具名车道项交接。
 - **R-09（流事件出队节奏）**：宿主流队列按窗口帧步进逐帧出队。空闲窗口帧率较低时，高并发连发的派发会随之变慢（事件保留在队列、不丢失；给足时间后全部按序派发），T-04 复审已记录该观察。
+
+### W1 分母逐行台账（35 示例＋70 Widgets 页；985 r41 沉淀，2026-11-29）
+
+本节是 `UI-W1-AV` 的**单一消费入口**：985 T-08[B] W1 切片按此账逐行核收据，不再回读 AutoUI 104–126 的归档计划正文。分母与身份：
+
+- **示例 35 例**＝1071 §9 T-01 冻结表实列（1071 文字写「36 目录」，其表与 980 的 35 例 census 一致，按 35 计）。
+- **Widgets 页 70 页**＝`auto-os/widgets-gallery/src/front/pages/` 的磁盘页数；1071 的表只列了 63 页，`aspectratio`/`textarea`/`toggle`/`togglegroup` 4 页此前无 owner，本台账一并登记（分母按磁盘 70 页固定）。
+- **025-sys-monitor 具名移出**（2026-11-27 用户裁定）：112 明写 `ace_node_desktop` 不再是 025 的 AV 入口，走 VM 桌面路线；对真实源 `--package`/`--source` 均退出 4。本页不计入「已收」。
+- 每行的「收据」只记**收据落点**（归档计划 §9 或本规范节＋交付提交）；实跑细节在各自计划里，985 §5「W1 AV 收据对账」按行对账。
+
+**示例（35 例）**
+
+| 示例 | owner 计划 | 登记入口 | 收据 / 状态 |
+|---|---|---|---|
+| 001-helloworld、002-counter | 980 #14 fold（lang `95b0ccb49`/ui `91d549ea`），1071 复核 | 组件面＋真窗 | 已收（1071 §14 U01 子面） |
+| 003-converter | AutoUI 131 | `--source` | 已收（f64 状态面、`math.round(f64)` 合同、入口 lambda 派发；真窗双向编辑七组脚本，非法输入具名拒且零效果） |
+| 004–010（7 例） | AutoUI 104（ui `5a862d46`/lang `2fb094483`） | 真窗 | 已收；005 键入/010 展开与 006/008/009 的 `print` 交互格按 2026-11-19 用户裁定归 A2Vue，AV 行记「不适用」 |
+| 011-calculator | 1153（auto-lang `89550449c` / auto-ui `d4c7a7af`） | `--project` | 已收（`SetMode`→programmer、`PDigit` 2/5/5、`PBase`→HEX，帧标签 `DEC  255`/`HEX  FF`）；`--source` 另差四项，用户裁定按包面结案（D-1153-01） |
+| 012-clock | 105（`0b754af59`/`fe2dd4f1`）＋1155（包面存储）＋1158（`96e82404`）/1159 | `--source`＋`P105_MEM_BACKEND=1` | 已收（组件入口退出 0、`errors=[]`、40–43 帧，两次 `ADnH` `a_h 7→6→5`；包面 `storage.get/set` 写→宿主→读回闭环） |
+| 013-todo | 105＋131（toggle 面） | `--source`＋包面 | 已收（组件面两次 `ToggleAll` 4→0；包面取 1112 的 ASE 入口 `ase_native_todo` 1/1） |
+| 014-weather | AutoUI 106（`292575164`/`f9542a9d`） | 真窗 | 已收 |
+| 015-notes | 1146（auto-lang `339de86a1`/auto-ui `10045cc1`） | `--project`＋真实 Rust 后端 | 已收（`frames_rendered=1`、`errors=[]`，六类 handler 链回放并核后端落库） |
+| 016-calendar | 105 | 真窗 | 已收 |
+| 017-chat | AutoUI 110（`0546fe137`/`37f44b380`） | `--project`＋`--back-origin`＋`--stream-route` | 已收；具名项 T13（原源既有缺口）与 D1/D4/R-09 车道项见本节「017 Chat」 |
+| 018-book-reader | 105＋1153 | `--project` | 已收（路由页 `/` 读回 `3 books`＋三本书标题/作者/进度）；另三条路由具名边界 D-1153-04 |
+| 019-video-app | AutoUI 115（`bb690f003`/`78f1e62e`） | 真窗 | 已收 |
+| 020-music-player | AutoUI 116（`081794df7`/`0d4f4c24`）＋1154（`38a40b7a`）/1159 | 真窗＋libmpv | 已收（seek 0.5→161.61089 后 `OnTime` 连续递增、FLAC `OnDuration` 即到、暂停冻结、关闭清空） |
+| 021-blog-viewer | AutoUI 121（`5c0ac8a89`/`9be7364f8`） | 真窗 | 已收 |
+| 022-kanban | 105＋124（routes/outlet） | 真窗 | 已收（装载级＋路由挂载） |
+| 023-realworld | AutoUI 111（`673881e9d`/`a1d65278`） | 真窗 | 已收 |
+| 024-charts | AutoUI 107（`dd5f3eff5`/`fb343c48`） | 真窗 | 已收 |
+| ~~025-sys-monitor~~ | AutoUI 112（`5d4f7dfe6`/`72b78803`） | — | **具名移出** AV 分母（2026-11-27 用户裁定） |
+| 026-database | AutoUI 113＋1153 | `--project`＋`--sqlite-db` | 已收（`SaveNewRow→CommitTx` 后 16 行、`→RollbackTx` 后 15 行，独立连接核对） |
+| 027-file-manager | AutoUI 114（`0046408c5`/`3dbdc756`）＋1159 | `--project` | 已收（9 个 `BootTick`、`booting=false`、`item_count_str "2 个项目"`、159 帧，关闭后清空；写操作/根外拒绝按 114 原收据） |
+| 028-launcher | AutoUI 122（`19d96ce9f`/`289679ba4`） | `--source` | 已收（查询/方向键/确认、两态遮罩、Thumb 读回 Notes 启动请求且 Launcher 隐藏） |
+| 029-photo-gallery | AutoUI 117（`d13488b7e`/`ca7197b1`）＋1156＋1159 | 真窗＋`AUTO_PHOTO_ROOT` | 已收（`total 4`、`4 项内容`、关闭 `closed=true` late/stale 0）；组件入口 store 绑定具名边界 D-1154-01 |
+| 030-video-player | AutoUI 116＋1155 V-06 | `--project`＋真实媒体 | 已收（装载 `errors=[]`、`OnDuration 49.429`、seek 24.7145 逐位、暂停冻结、关闭清空；`dialog_open` 合同恢复，选档按取消契约） |
+| 031-image-viewer | AutoUI 117 | 真窗 | 已收 |
+| 031-paint | AutoUI 118（`15e3f08c9`/`674871374`）＋1154（`9616da91c` 线） | 真窗 | 已收（V-04 全链、工作队列防御界随槽位缩放） |
+| 032-handler-async-probe | AutoUI 108（`541623c42`/`011a1b11`） | 真窗 | 已收；流式 SSE/结构化返回按接口核对 |
+| 038-minesweeper | AutoUI 119（`6219ce5ea`/`44ba33956`） | 真窗 | 已收 |
+| 041-auto-edit | AutoUI 120 | 真窗 | 已收 |
+
+**Widgets 页（70 页）**
+
+| 页 | owner 计划 | 登记入口 | 收据 / 状态 |
+|---|---|---|---|
+| absolute、alignment、center、col、flex、grid、grid-span、position、responsive、row、sizing、spacing、kitchen-sink | AutoUI 123 | `--source` | 已收（13 布局页；123 §9 逐页） |
+| accordion、collapsible、scroll、scrollarea、pagination、progress、slider | AutoUI 125 | `--source` | 已收（7 页；125 §9 逐页） |
+| area-chart、bar-chart、line-chart、donut-chart | AutoUI 107＋1151（`ab02e2f97` 的 verify 放行）/1159 | `--source` | 已收（donut 的 `math.*` 越界由 1151 修；四页 6–7 帧，r41 复放 area-chart 29 帧 `errors=[]`） |
+| flow-diagram | AutoUI 107＋1159（auto-os `6881fb4`） | `--source` | 已收（补边/节点的 `line/head/tail`、`shape`、`label` 列后 42 帧；r41 复放 22 帧 `errors=[]`）；同页第二个有状态实例为具名边界 D-1159-02，页面按单实例口径 |
+| datatable、table | AutoUI 113 | `--source` | 已收 |
+| filetree、treeview | AutoUI 114 | `--source` | 已收 |
+| carousel | AutoUI 117 | `--source` | 已收 |
+| code-editor | AutoUI 120 | `--source` | 已收 |
+| navigationmenu | AutoUI 121 | `--source` | 已收 |
+| command | AutoUI 122 | `--source` | 已收 |
+| button、label、input | AutoUI 131 | `--source` | 已收（控件投影＋派发；input 键入回读；r41 复放 button 28 帧 `errors=[]`） |
+| form、select、combobox、radiogroup、checkbox、switch、datepicker、dialog、alertdialog、popover、sheet、drawer、hovercard、tooltip、dropdownmenu、contextmenu、tabs、card、avatar、badge、breadcrumb、alert、separator、skeleton | AutoUI 131 | `--source` | 已收（131 §9 逐页「操作＋读回」：勾选/按下/互斥/选项推进/浮层开关/菜单项/tabs 切换/键入；r41 复放 form 29 帧、alertdialog 30 帧 `errors=[]`） |
+| menubar | AutoUI 131 | `--source` | 已收（另补 FStr 插值收 `bool`） |
+| calendar、sidebar | AutoUI 131 | `--source` | 已收（calendar 静态月网格；sidebar 折叠触发器切换分组、菜单按钮派发 `AddProject`/`MessageMore`） |
+| toast、sonner | AutoUI 131（展示）＋1155（处理器面） | `--source` | 已收（1155 V-01 toast 13 处理器全派发、2 s 到期、在栈快照；V-02 同文连发不去重；r41 复放 26/27 帧 `errors=[]`） |
+| aspectratio、textarea、toggle、togglegroup | AutoUI 131 | `--source` | 已收（四页不在 1071 的 63 行表内，本台账补登记：比例图框、键入回读、按下态、单/多选） |
+| **index（画廊首页）** | PLAN-1162（`28a636eb5`） | `--source` | **已收**：新增 `age-text-attrs-literal-body` 后退出 0、`errors=[]`、20/21 帧；两段原本被拒的文案在 `sessions[0].labels`/`texts` 读回（见本节「AGE 文本叶」）。包面路由 `--project` 另停在既有的 `components.tree_util` 模块解析缺口（D-1162-01），不属本行门槛 |
+
+**账面对账（r42，签发）**：示例 35/35 已收（025 具名移出，不计）；页 **70/70** 已收（index 由 PLAN-1162 补齐）。`UI-W1-AV` 已按此账签发（985 §0 r42/§9）。具名边界不充收据、按各自债务在册：D-1153-01（011 组件入口）、D-1153-04（018 三条路由）、D-1154-01（029 `--source` store 绑定）、D-1159-02（flow-diagram 第二实例）、D-1162-01（包面路由模块解析）。
 
 ## 15. Vue 与生产 TS/JS 接管（PLAN-1072，2026-11-19）
 
@@ -874,6 +1026,25 @@ it for model reads within that call. Widget inputs and state dispatch remain
 scoped to their instance, and replay uses the ordinary verification and
 resource limits.
 
+## 图表页的数据列完整性与单实例边界（PLAN-1159）
+
+- **动态键缺键即陷阱。** 受检包面里异构记录列（对象字面量行，`Dyn`）的按键读取是
+  `ObjectGet`；键不存在时运行期 trap `av.dyn.object-missing`（PLAN-964 / m2-dynamic）。图表类组件的
+  可选列（`label`/`line`/`head`/`tail`/`shape` 等）因此必须由**作者数据显式给出**：文本列用
+  空串（`label ""` 表示不画边标签，`line ""` 表示实线），枚举列用中性值
+  （`head`/`tail` `"none"` 表示不画字形）。「缺字段 = Int 0」只属于 §17 末段的 legacy sparse
+  行（同一字面形状内推断出来的匿名行），不覆盖异构记录列；组件不能靠它容忍缺键。
+- **`json.has_key` 在组件视图里不可用。** 组件视图中把整条 loop 元素作为值传给
+  `json.has_key(nd, …)` 会撞 `verify.view-escape: a whole owned element is not a value`；
+  有状态组件的容错读法应在宿主/prep 面或数据面解决（本计划取数据完整性）。
+- **单实例边界。** 受检桌面车道按组件名挂有状态实例；同一页的第二个有状态组件实例被
+  `ace.desktop.widget-state-sites: repeated stateful component` 拒绝（无状态组件可重复）。
+  Gallery 页的验收口径是**单实例**；多实例（每站点独立状态）是独立能力缺口（D-1159-02）。
+- **实测锚（PLAN-1159 §6 V-02）。** flow-diagram 原页在补列前退出 5、`ObjectMissing`
+  （span 7623–7631，首错为边列的按键读）；节点 `shape` 与边 `label/line/head/tail` 补齐、
+  页面改单实例后退出 0、`errors=[]`、42 帧，视图含 5 个 rect、5 条 `path` 与标签
+  `开始/就绪?/执行任务/重试/结束/yes/no`。
+
 ## 16. 文件管理器与画廊树组件（PLAN-114）
 
 AGE 包按入口绑定实际导入的组件和辅助模块。原 Widgets Gallery 的
@@ -956,6 +1127,114 @@ A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可�
 
 运行中包会话有已获授权的宿主 HTTP provider 时，初始化及后续事件派发均可使用 HTTP。关闭会话取消待处理的 HTTP 工作。
 
+## 受检 `actions` 成员槽（AutoUI PLAN-120）
+
+AGE 的两个包编译入口（组件面 `age-component` 与包面 `age-package`）接受 widget 的 `actions { … }` 成员。此前该槽位在成员 span 具名拒绝，原样 041 因此在入口报 `expected fn, found widget`。
+
+- **语法**：`actions` 进入 contextual 声明表；`age-node-member` 增加 `age-actions-member` 备选。条目体接纳下列词元形式：`action (id: …, handler: .Msg, title: …, icon: …, shortcut: …, enabled_if: …, checked_if: …)`、`toolbar { item (action: "<id>") | sep }`、嵌套块，以及 ident、int/`affix-num`、字符串、`sep`、`.`/`:`/`,`/括号/`-`/`+`。布尔关键字 token（`true`/`false`）不在其中。`sep` 在两个 AGE profile 中是软关键字（ident 拼写 `age-bare-sep`），须单列。属性值位置的 `.Msg` 拼写由条目体接纳，无需单独规则。条目体不参与受检执行。
+- **投影**：投影行为 `role: "actions"`，`text` 取花括号之间的原文；条目与工具栏顺序由宿主侧解析（AutoUI `ace_actions`），不在语言侧建注册表模型。
+- **校验**（按作者书写形扫描 `action (` 与首个 `toolbar {`；均在引用的源位置具名拒绝）：
+  - `handler` 未命中本 widget `on` 块声明的事件 → `source.age.action-handler`；
+  - `id` 重复 → `source.age.action-duplicate`（消息带首次声明的字节位置）；
+  - `toolbar` 的 `item (action: "<id>")` 引用本成员未声明过的 id → `source.age.action-toolbar`，位置落在该 id 值。
+- **两端触发语义**：
+  - 快捷键：带 `shortcut` 且 handler 为零载荷 `on` 事件的动作并入窗口级快捷键表（Iced `ace_shortcuts::widget_shortcuts` 与 Vue `createCheckedWidgetView` 的 `onShortcut` 读同一张表）。同一键 `bind` 优先；带载荷 handler 不进表；拼写按旧 `action_config::normalize_shortcut`：只认 `Ctrl`/`Control` 与 `Alt` 修饰键并前置，`Shift` 拼写被忽略，单字符键一律小写（`Ctrl+Shift+Z` → `Ctrl+z`），多字符键保留原拼写（`Alt+F4`）。Iced 的命名键通道目前不含 `F4`，`Alt+F4` 的实际派发只在 Vue 侧成立。
+  - 工具栏：视图里没有子元素的 `toolbar` 元素按 `actions.toolbar` 的**显式** `item` 顺序合成按钮，`sep` 渲染为分隔符字形（Iced `│`，Vue `|`）；按钮与快捷键派发同一 handler。合成行不应用元素自带的 `style`。`actions.toolbar` 自身为空时得到空行，不合成按钮——不从动作清单自动补项。
+  - 条件：`enabled_if` 对合并根状态求值，支持字段读（`.store.x`/`.x`/`x`，导入 store 字段兼容 `st_` 前缀）、整数与布尔字面量、比较、`&&`/`||`/`!` 与括号；读不到或认不出按禁用处理。指向同一 handler 的多条动作都声明条件时须全部为真。禁用时快捷键与按钮都不派发；Iced 按钮置灰，Vue 按钮带 `disabled`。
+  - `checked_if` 仍只解析、尚无消费方；菜单勾选态由 `menubar-checkbox-item` 的 `checked` 属性承接。
+  - 未声明的 action id 在渲染面点名（`ace.actions: unknown action …`）；源位置校验先拒后，渲染面只留防御。
+- **未声明 `actions` 的应用**：快捷键表为空；无子元素的 `toolbar` 仍走占位渲染并得到空行（不合成按钮）；其他元素行为不变。
+
+## 受检编辑器与宿主内建（AutoUI PLAN-120）
+
+受检 AGE 的编辑器与宿主调用有唯一目录 `core/src/source/widget_host_ops.rs`
+（能力键 `widget.editor/1` 与 `widget.host/1`），源面解析、HIR intrinsic、
+AV MIR 准入/执行与 A2X TS 发射都读这张表。
+
+- **编辑器内建（`widget.editor/1`）**：`code_editor_text`、`code_editor_set_text`、
+  `code_editor_cursor_line`、`code_editor_cursor_col`、`code_editor_selection_len`、
+  `code_editor_undo`、`code_editor_redo`、`code_editor_select_all`、
+  `code_editor_cut`、`code_editor_copy`、`code_editor_paste`、
+  `code_editor_fold_toggle`、`code_editor_fold_hidden_count`。参数与返回类型按目录
+  固定；未登记函数仍以 `source.module-symbol` 具名拒绝，参数个数/类型不匹配报
+  `source.widget-host-argument`。局部声明遮蔽目录名时按遮蔽后的符号解析。
+- **宿主内建（`widget.host/1`）**：`console_log`/`console_lines`/`console_clear`、
+  `fs.tree`/`fs.join`、`File.exists`/`File.read_text`/`File.write_text`、
+  `Env.get`、`Process.exit`。源面同时接受裸名与 `fs.`/`File.`/`Env.`/`Process.`
+  点号形；包绑定与 handler 调用检查把它们当受检调用，不再算外来调用。
+- **执行面**：内建经 `WidgetHostProvider` 执行；provider 缺席时在调用点具名
+  拒绝（不静默成功）。编辑器键经 `code_editor::storage_key` 归一，宿主内建与
+  受检帧渲染的是同一注册表条目；读不到键时 `code_editor_text` 以
+  `no editor registered for key` 具名失败，`code_editor_set_text` 可在元素构建
+  前建实例。`Process.exit` 记录进程级退出码，窗口壳读到后以该码真实退出。
+- **Node 面**：A2X TS 把内建发射为 `a2x_widget_host_call("auto.widget…")`；
+  Node 运行时从 `globalThis.__a2xWidgetHost` 取宿主，缺席时抛具名 `A2xTrap`。
+- **浏览器面（A2Vue，PLAN-120 T-06）**：生成的 Vue 工程在 `src/lib/widgetHost.ts`
+  安装 `globalThis.__a2xWidgetHost`（`main.ts` 先于 `App.vue` 导入），与桌面
+  `UiWidgetHostProvider` 同一目录、同一缺省语义。**每个生成的 Vue 工程都会安装
+  该 provider**（未走受检车道的工程只是多一个惰性全局；`regenerate_source_files`
+  与自愈路径同步补写该文件，旧工程再生成不会出现悬空导入）：
+  - `Env.get` 未命中返回 `""`；`File.read_text` 读不到返回 `""`；`File.write_text`
+    恒成功（失败经随后的读回观察）；`Process.exit(code)` 记录 `__AUTO_UI_EXIT`
+    并返回 0，浏览器不终止页面。
+  - 浏览器没有文件系统：`fs.tree` 与 `File.*` 落在**虚拟工程树**上；宿主页可在
+    挂载前注入 `globalThis.__AUTO_UI_ENV`（`Record<string,string>`）与
+    `globalThis.__AUTO_UI_FILES`（`path → text`）。`fs.tree` 的 JSON 形状与
+    `av-core::widget_host::fs_tree_json` 一致（id=相对根的全路径、`kind`/`icon`/
+    `is_leaf`/`badge`、目录优先排序、跳过点文件与构建目录）。
+  - 编辑器内建仍经 `editorBridge`：生成壳把 CodeMirror 原语挂到
+    `globalThis.__a2xEditorHost`，受检 `code_editor` 元素按键注册/注销。
+  - `FileDialog` 包的 `fd_command`/`fd_view`/`fd_event` 邮箱在浏览器面由生成视图的
+    `pumpFileDialogs`（100 ms）驱动（桌面面为 Rust `CheckedFileDialogIo`）；读路径
+    投影（active/currentDirectory/entries/selected/canAccept/mode/saveName 等）与
+    `DialogModel` 同形，`accepted`/`cancelled` 经同一通道回父件。**具名 hold**：
+    浏览器泵暂不实现 overwrite 确认臂（`confirmOverwrite`/`overwriteBack` 返回
+    nil）与非法命令的 `error` 事件（`invalid_path`），这两项只在桌面面成立。
+  - 能力键与准入不变：`widget.host/1`/`widget.editor/1` 的源面目录、参数与返回
+    类型在浏览器面同表校验，未登记调用仍具名拒绝。
+- **动态行装载**：`json.to_value(<text>)` 走 `json.parse`，`fs.tree` 返回目录
+  记录；宿主整体填充的无注解列表归一到动态元素列表，记录字段经动态行投影读。
+  041 的 `tree_nodes` 与 TreeView/FileDialog 的记录列表依赖这条车道。
+
+## 受检通知通道与包面宿主存储/时钟（PLAN-1155）
+
+- **通知（W1，复用 legacy `__toast` 通道）**：外部 `toast()`/`toast.<variant>(msg,
+  position:, duration:)` 的 handler 闭包由 AutoUI **组件面** prep
+  （`prepare_component_source_for_target`）归一化为受检 `__toast`
+  模型字段的**追加赋值**（记录格式与 legacy 通道同：`\u{1E}` 分隔、
+  `kind\u{1F}msg\u{1F}position\u{1F}duration_ms` 四段；消息保持作者字面量原样作
+  拼接操作数）。桌面桥在 `diff_and_apply` 按每实例**消费水位线**只解析新增尾巴
+  入队（事件道无宿主清空回写，追加+水位线代替）；宿主编排拍压栈、按
+  `shown_at + duration_ms` 清扫到期（200ms 下限与 legacy 同）；desktop shell
+  腿与 legacy `__toast` 通道共用堆叠（上限 8），node Component 腿（本组验收
+  窗口）为进程级展示栈，无 8 条上限。
+  未登记变体（如 `toast.custom`）不改写——handler 具名缺席
+  （`no on <msg> handler is declared`），不静默成功。受检宿主效应路线
+  （通知 op 进宿主目录/AV spec/provider）不在本组扩：事件道 Atom 描述子无
+  `eval` 语句形/`unit` 类型且授予集不含 `widget.host/1`（116 R-23 记过名的
+  语言面，实测双重边界拒）。
+- **包面存储宿主（W1）**：`storage.get(<key>)`/`storage.set(<key>, <value>)` 登记为
+  `widget.host/1` 宿主内建（dotted 接收者 `storage`，符号
+  `auto.widget.storage.get.v1`/`auto.widget.storage.set.v1`），包面 handler 直达
+  拥有存储的宿主。组件面仍走 PLAN-105 的模型字段仿真（事件道无宿主执行腿）；
+  组件面存储守卫对**已登记**动词放行、未登记动词仍
+  `source.age.handler-effect: storage calls require the owning host` 具名拒。
+  宿主语义：进程级、随宿主生命周期；键为作者命名空间（如 `clock.alarms.*`）；
+  读未写的键回空串（legacy localStorage 口径）；空键/带通道保留分隔符键/超长值
+  具名拒绝；provider 缺席在调用点具名失败（fail-closed）。生命周期=进程级、
+  不跨重启（W1 具名边界）。
+- **包面宿主时钟（W1）**：`Time.now_sec()` 登记为 `widget.host/1` 内建（符号
+  `auto.widget.time.now-sec.v1`），组件面仍走 105 的种子字段仿真。
+- **TS 面**：上述三符号在无宿主附着时走进程内回退（存储回退图读未写键回 `""`、
+  时钟回退 `Date.now()/1000`），不 trap。
+- **load_app 单元链**：`load_front_package` 对每个单元在 `prepare_store_units`
+  之后补 `rewrite_vm_natives`（`dialog_open(…)`→`""` 按 116 R-23 取消合同、
+  `file_basename`→注入 helper），幂等；`--project` 入口因此与
+  `prepare_package_source` 链同口径。
+- **事件文档预算档**：组件事件程序的 MIR 携带 `ac.age.elem-view.v1` 标记
+  （与 collections 变体同纪律），W110 给 AGE 组件面的 64MB verify-analysis 档对
+  Auto/owned 腿同样生效（012 Tick 形巨型 handler 的所有权分析在该档内）。
+
 ## 包面通道载荷、输入回写与记录流派发（AutoUI PLAN-110）
 
 受检 AGE 包面支持分支与循环体内的子组件通道调用，并按源代码所在分支守卫位置发射出站事件；无状态子组件的常量载荷通道（`unit_callback_literal`）通过 `handler_forwards` 携带作者字面量载荷，并保留字面量种类（`"42"` 仍是文本、`7` 仍是整数、`true` 仍是布尔，不按文本回推类型）。子组件向父组件转发的根消息在非 HTTP 包内维持同事务内联回滚语义，在声明 HTTP 的包中入队由宿主重放调度。
@@ -963,3 +1242,203 @@ A2Vue 将受检弹窗渲染为浏览器模态，禁用的编辑器恢复后可�
 `input (value: .field)` 在组件无文本载荷 `oninput` 或与文本输入联动时，由会话为模型文本字段合成受检 setter 并在 `dispatch_input` 中先于 handler 写入。`computed` / `watch` 成员中的 `.store.*` 引用及 `if` 表达式递归与视图保持同源重命名，视图事件实参支持点前缀循环变量。
 
 顶层 JSON 数组经 `Http.get_json` 写入无类型动态列表字段（`List<Dyn>`）时，类型检查、MIR 校验与所有权检查放行该赋值，运行时移动指令将 `Dyn` 包裹的 JSON 数组解包为列表句柄。`json.from_value` 在包面映射为 `auto.json.stringify.v1`，`av.text.scan/1` 能力统一按 HIR 内建实况派生并放行包面 `StrTrim`。`WidgetProgram` 为单标量记录载荷根消息提供 `payload_messages` 与 `dispatch_fields` 宿主派发入口。
+
+## 受检包面动态列表里的标量与插值显示（PLAN-1149，2026-11-28）
+
+> 来源：[PLAN-1149](../../plans/archive/1149-age-dyn-list-values-and-interpolation.md)（用户裁定 Q1=A、Q2=A）。
+
+- **入槽前装箱**。受检 AGE 包面里，`f32`、`f64`、`int`、`bool` 经 `push`／`insert` 写入元素类型为 `Dyn` 的列表（`var xs List = []`）时，入槽前装箱为 `Dyn`，保留具体类型和值，浮点按位保留。从列表读出的元素仍是 `Dyn`。局部列表与 model 列表同一条规则；同型赋值（`Dyn` 列表到 `Dyn` 列表）原样转移。文本元素与 JSON 值沿用各自的既有通道。
+- **插值时格式化**。`${x}` 中的 `Dyn` 若持有上述标量或文本，按装箱内实际类型的既有显示规则产出文本（`7.5`、`13`、`true`、`false`、原文本），与同类型具体值的插值一致。格式化只发生在这个插值入口，不改动列表里的值和类型；同一元素可重复读取。AV 执行器与 A2X-TS 后端（生成 Vue/SFC 的运行时）给出同样的文本，只有下面这一处边界不同。
+- **A2X-TS 的数值边界**。未启用 JSON 能力时，TS 运行时里的动态值是普通的 JS 数字，不带 f32／f64 标签。恰为 f32 可表示的数字按 f32 规则显示，其余数字（只能是 f64）按 f64 的控制台规则显示。因此一个恰为 f32 可表示的 **f64** 值在 TS 侧按 f32 规则显示，而 AV 按它实际的 f64 类型显示。例如 f64 的 `1.0000001192092896`（1＋2⁻²³）在 TS 显示 `1.0000001`、在 AV 显示 `1.0000001192092896`；f64 的 `Infinity` 在 TS 显示 `inf`、在 AV 显示 `Infinity`；f64 的 `-0.0` 在 TS 显示 `-0`、在 AV 显示 `0`。2²⁴ 以上 f32 可表示的大整数同样受影响：f64 的 `1073741824.0`（2³⁰）在 TS 显示 `1073741800`、在 AV 显示 `1073741824`。启用 JSON 能力时动态值带类型标签，显示按标签走，没有这条边界。
+- **拒绝的边界**。装箱的是不能直接显示的载荷（列表、记录等）而进入插值：AV 执行器返回具名语言陷阱 `DynTypeMismatch`，TS 运行时抛同名陷阱；不是基础设施故障。包面上列表元素的静态类型就是 `Dyn`，所以这种拒绝只有运行时陷阱一种情形，没有编译期诊断。插值之外的 `DynTake` 式强制类型提取、落到具体类型注解位的取值，继续按各自既有规则校验，不因本节放宽：其中 `Dyn` 落到 `float` 注解位沿用既有的 JSON 数值取值（`int` 42 取成 f32 42，PLAN-1149 裁定 Q3=A）。按变量名从混合类型的记录列表取字段（`row[field]`）仍是编译期的 `is arm type mismatch`，与本章无关。
+
+## 包面 handler 里按键读取 `Dyn` 行的值（PLAN-1152，2026-11-28）
+
+> 来源：[PLAN-1152](../../plans/archive/1152-age-dyn-row-field-reads-in-package-handlers.md)。
+> 画廊图表组件的 handler 形：`for d in .data { for f in .fields { var v = d[f] … } }`——
+> `.data` 是无默认值的 `List` 值参数（元素 `Dyn`），`f`/`f2` 是 `str`。原源零改动。
+
+- **读取的形状与类型**。`d[f]`（`Dyn` 基座、变量字符串键）降到 `ObjectGet { base, key }`，结果静态类型是 `Dyn`；编译期不按字段类型分支（混合类型记录按变量名取字段的推断不在本条，仍是 1149 的 `is arm type mismatch`）。键的物化（`List<str>` 循环头的文本元素读）与 `var color = cs[ci]` 一类文本元素值读，在受检 AGE 包面（Auto profile 的 elem-view 变体）是 sanctioned 的消费：整读产生只读副本，不破坏源列表。
+- **取值与比较沿用现行规则**。`var v = d[f]` 后的 `Dyn` 与具体类型比较、赋给具体类型局部，走既有的单侧 `Dyn` coerce（按对侧具体类型提取；载荷不符 → 具名陷阱 `DynTypeMismatch`）；`var vf float = d[f]` 落到 float 注解位沿用 1149 Q3=A 的 JSON 数值取值。`${d[f2]}` 沿用上一节的插值显示。
+- **具名边界**。键不存在 → 运行时具名陷阱 `ObjectMissing`（PLAN-964 的动态键读取合同）；键存在但载荷不支持目标位 → `DynTypeMismatch`；都不是基础设施故障。记录/变体元素的整读出仍按 `view-escape` 拒绝（既有守卫，PLAN-1146）；本放行只作用于文本元素，且只在包面 Auto profile 准入——collections 组件面、纯 Auto 面与冻结窄面不变。
+- **永久 case**：`crates/av/tests/cases/plan1152_dyn_row_field_reads.rs`（三形状执行、具名边界两例、场景/检查函数路径编译代理；变异检查：回退放行后重放回 16 条 `verify.view-escape`、正用例红）。
+
+## 015 Notes 原样装载的包面适配（PLAN-1146，2026-11-27）
+
+> 来源：[PLAN-1146](../../plans/1146-age-component-notes-015-av-replay.md)。
+> 本节只写**已验行为与边界**。原源零改动，下列适配全部发生在宿主 prep、宿主入口与
+> 三处编译器规则上。
+>
+> **现状（阶段二）**：015 原样源已在 `ace_node_desktop_window --project` 装载并渲染
+> （`frames_rendered=1`、`errors=[]`、116 个元素（种子数据）、31 个动作站点），Init/新建/编辑/筛选
+> （文件夹、标签、搜索）/置顶/删除六类 handler 链各有一次真实回放，后端落库逐项核对。
+> 入口为 `--project …/015-notes/src/front/app.at --back-origin <真实后端 origin>`，
+> 后端是应用自己的生成 Rust 服务（`auto service --server rust`，自 `examples/ui/015-notes`
+> 启动）。进程内的旧 VM 后端替身对记录列表回 `[null, …]`，不可用于本例；
+> `auto service --server av` 不接受 `api.at` 的 `pub` 项，本例未用。
+
+### 宿主 prep（auto-ui `ace_source_prep` / `ace_widget_packages`）
+
+| 适配 | 触发条件 | 行为与边界 |
+|---|---|---|
+| `view fn` 片段在调用点内联 | 行首的 `view fn Name(p: T, …) { … }` 声明 + 独占一行的调用 `Name(key: expr, …)` | 形参名换成 `(实参)`；片段里未被形参覆盖的名字（调用方的循环变量）原样保留。属性键位（行首，或紧跟 `{`/`,` 之后，且后随 `:`）不替换；字符串与行注释跳过。缺实参、调用行带尾随记号、声明畸形时原样留给 AGE。**一轮展开**：片段体内对另一片段的调用，只有被调片段声明在调用方之后时才展开 |
+| 兄弟单元声明的组件包 | 应用任一 `app` 单元含 `use { package: … }` | 逐单元收集并装配（此前只看入口单元）；同包按 `package::id` 去重 |
+| 对象字面量的保留字键 | 组件包模块源里，花括号前一个非空白字符为 `( = , : [ ? & \|` 或 `return` | 顶层键若为 AGE 保留字（如 `tag`）改写成字符串键 `"tag"`；JSON 键名不变。嵌套在值里的对象不递归 |
+| 元素字段写重建取兄弟单元的记录表 | `.字段[下标].成员 = 值` 的记录类型声明在别的单元 | 既有 `xs.set(i, R { … })` 重建照常执行；本单元声明优先 |
+| 字符串字面量拼整数字段 | 纯 store 单元里 `"字面量" + .<int 字段>` | 补 `.to_string()`。int 字段名取 model 与各单元 `type` 声明的并集 |
+| 记录类型同一性 | 单元已从 `back.api` 导入，且自带 `type R { … }` 与后端记录**逐字段同构**（`str`≡`Str`、`[]T`≡`List<T>`） | 改为 `use back.api: … R`，去掉副本。不同构或未导入后端的单元不动 |
+| owned 字段读进字符串局部 | 纯 store handler 里 `f = .<str 字段>`，`f` 是已声明的字符串局部 | 补 `.clone()`（与既有的实参位、`var x str = .field` 同理） |
+| 存入后仍要读的局部列表 | 组件包模块 handler **顶层**的 `.字段 = 局部`，局部在本 handler 以 `List` 或 `List<…>` 声明，且同一 handler 后续语句（字符串之外）再出现 | 先 `for e in 局部 { 拷贝.push(e) }` 逐元素拷贝，再 `.字段 = 拷贝`。其余保持转移语义（见下） |
+| prep 注入的文本谓词 helper 形参借用（PLAN-1158） | `<recv>.contains(<arg>)` 被改写成注入的 `__p105_str_contains(recv, arg)` | helper 形参声明为借用视图 `str`（`__p105_str_contains(hay str, needle str)`），调用点不转移调用方的 owned 字符串；helper 只读 `len`/`slice`/`==`。own `Str` 形参会把 `.fired.contains(cur)` 的 `cur` 移走，使同一 handler 余下的 `+ cur` 视图读报 `mir.use-after-move (view source)`。注入的 `__p117_str_split_*` 同纪律 |
+
+### 后端合同绑定与宿主入口（auto-ui `ace_back_api` / `ace_node_desktop`）
+
+| 适配 | 行为与边界 |
+|---|---|
+| PATCH 与文本列表请求体 | 方法 `PATCH` 走 `Http.patch_json`；必填的 `[]str`/`List<str>` **请求体**参数落 `List<Str>` 并进 JSON 载荷。查询/路径上的列表参数仍具名拒 |
+| GET/DELETE 的参数走查询串 | 非路径参数拼成 `?名=值&名=值`（整数 `to_string()`），不再把 JSON 载荷接在 `?` 之后；无参数时仍是 `?`。**没有 URL 编码**：值按原样拼接，含空格、`&`、`#` 或非 ASCII 的查询值不被支持（具名限制）。GET/DELETE 上带 bool 或列表参数的端点无法拼进查询串，保持原先的 JSON 载荷写法（`url + payload`），应用照常装载；这类请求本身不被真实后端接受（013 `remove_completed(done bool)`） |
+| `--back-origin` 作用于生成的绑定 | 宿主的地址改写同样作用于生成的后端绑定单元；`"auto:back:/api/…` 改写为 `"<origin>/api/…`，调用直达真实后端，不经进程内代理 |
+| 逐单元收集组件包 | 见上表 |
+
+### 编译器规则（auto-lang `ace-core`）
+
+| 规则 | 行为 |
+|---|---|
+| Store 声明预筛 | 只有**行首**（仅空白前导）的 `store` 记号才算声明了 Store 的单元；注释或调用实参里的 `store` 不再触发 Store 声明投影 |
+| 借来的元素存进未定型列表 | 元素类型为 `Dyn` 的列表在 `push`/`set`/`insert` 处同样拷贝整元素视图（文本克隆、记录按值拷贝），此前只有同型列表的 `push` 会拷贝。同型列表在 `set`/`insert` 处的既有规则不变 |
+| 只读槽的读取拷贝 | 状态快照槽 `__age_s_*` 与 widget 输入参数槽 `__age_p_hidden_input_*` 同规则：`let` 绑定、调用实参、容器写入与**赋值**位置的列表/owned 文本读取一律拷贝，槽保持可读（`.base_tags = .tags` 之后仍可遍历 `.tags`） |
+
+### 保持不变的所有权规则
+
+「**局部**列表存入模型字段是一次转移」不变（PLAN-107）：`.last_tags = arr` 之后再读 `arr`
+仍报 `mir.use-after-move`，重叠的两次转移仍必须报错。VM 作者源里的这种写法由宿主 prep
+改写（见上表），不在语言层放宽。
+
+### 已知缺口（具名）
+
+- `view fn` 内联：实参表达式按出现次数重复内联（无一次性求值）；无逗号换行的对象条目不加引号。
+- 字符串字面量拼整数按字段名并集匹配，另一记录的同名字符串字段会被误加 `.to_string()`；`var f str = .field` 的声明即初始化写法不在克隆规则内。
+- GET/DELETE 查询值没有 URL 编码；记录同一性共享与 `Dyn` 列表在 `set`/`insert` 处的拷贝没有端到端用例。
+- 存入后仍要读的局部列表的边界：只看 handler 顶层语句，嵌套块里的存入不改写；「之后再出现」按名字匹配——存入之后对该局部的 `push` 也会触发拷贝，此时模型字段里是存入当时的快照，看不到后续 `push`（与 VM 的引用别名语义不同）；改写发生时会丢失 handler 臂之间的注释与空行。
+- 赋值位置的只读槽拷贝只接顶层赋值（对象键赋值 `obj["k"] = .tags` 另经容器写入规则拷贝）；可选记录成员赋值（`x.f = .tags`）走另一条路径，不做拷贝。
+- 脚本回放的动作序号随状态变化（键入、筛选后动作表会变），六类 handler 链是分多次回放逐项验证的，没有一条脚本跑完六类。
+
+## 14. W1 类型与所有权补证（PLAN-1154，2026-11-29）
+
+### 14.1 纯 store 单元的 helper 结果位归一（prep 合同）
+
+`front_package_units_with` 把无 `widget` 声明、含顶层 `store` 的单元判为**纯 store 单元**，
+与消费单元同享 PLAN-116 R-20 的顶层 helper 结果位归一（`normalize_store_helper_results`：
+列 0 `fn`/`pub fn` 的结果词 `str` 等长改写为 `Str`，参数位借用 `str` 不动；跳过字符串与
+`//` 注释）。020 `player_store` 实证：store 作为 `app::player_store` 独立模块编译，
+`fn fmt_clock(sec float) str` 的 owned 拼接返回不再被 `expected str, found Str` 拒。
+受检包面"结果位 `str`＝借用结果"的语言边界不变（内存安全的 `verify.borrow-escape`）。
+
+### 14.2 AGE 包面模块 fn 体的 try/catch
+
+模块级 `fn` 体（含包模块函数）在 age-package 面受理 `try { … } catch { … }`
+（`try-stmt`/`catch-clause`/`finally-clause`/`catch-bind`/`r-finally` 对 age-package
+开臂；resolve 走 PLAN-117 的 text 面 Try 降低）。029 `photo_gallery_validate_json`
+的 `json.parse` 失败恢复族实证。`finally` 与 `catch e {` 错误绑定形在 AGE 面仍
+**具名拒**（`source.unsupported`，fail-closed；全 aggregates 面才有）。
+
+### 14.3 标量控件属性直读＝标量读（owned 克隆门）
+
+布尔/整型等 **Copy 标量**的控件属性直读（model 字段与 widget 头形参同；
+029 `disabled: .locked`、027 `tabindex: .revision` 实证）是普通标量读，**零克隆**。
+只读槽（`__age_s_*` 快照、`__age_p_hidden_input_*` 输入参数）在 `let`/`var` 声明位的
+克隆门收敛为 `vt_is_coll_owned`：只对真正持有资源的值（owned 集合/文本/owning 记录与
+元组）包 `OwnedClone`；标量保持纯读。此前"任何非文本值一律 OwnedClone"把 bool 误包，
+落到 Atom 描述符 `expr.owned_clone` 无对应案例（`source.internal`）。VM 作者侧的
+`disabled: .locked == true` 规避拼法保持兼容但不再必要。
+
+
+## 029 原页在受检双车道的装载、窗口消费与规模（PLAN-1156，2026-11-29）
+
+- **宿主 prep**：`rewrite_package_list_params` 的参数括号只取紧跟 widget 名字的 `(`；此前把
+  记录里的 `: []` 当作参数表信号而错位改写（D-1135-12 的真因，回归例
+  `plan1156_list_params_paren_follows_the_widget_name`）。
+- **受检后端的请求形**：有受检后端的车道上，页面的相对路径并入 `auto:back:` 作用域形；进程内
+  会话的 GET/DELETE 接受页面自己的查询文本（非 `{` 开头者原样透传，与 split 线上写法一致），
+  无查询也接受。整条原生照片臂（scan/thumb/full/窗口查询）按会话的应用身份直答。
+- **`/api/photos/scan?entries=0`**（目录摘要）：`entries` 恒为 `[]`，仍带 `dirs` 与
+  `root_missing`；服务端照旧列目录，省的是传输与前端解析。窗口视图的页面只请求这一形
+  （整目录应答约 559 字节/项，10,000 项超出受检前端的 JSON 值节点上限 65,536）。
+- **窗口行交给 AssetBrowser**：受检 AV 车道上定型记录不是动态对象，页面须把已载入窗口的行
+  转成对象字面量再发布（只转窗口内的行，r2 记录形状）。语言层的「定型记录可作动态对象读」
+  需另立合同。
+- **官方 CollectionView**：`rows` 是模型缓存，由 watch 写入；每帧用语言自身的 `==` 逐字段比较
+  条目与列（`cv_same_items`/`cv_same_columns`），值变了才重建行与绑定（父组件每帧传入新列表，
+  所以「变了」按值判定）。每一行（卡片或占位）按页内逻辑位置作 key。效果：27 张卡片的帧
+  从每事件约 130 ms 降到约 55–70 ms（debug）。**未验**：原地修改列表元素（如
+  `.items[i].label = x`）是否触发该 watch。
+- **页面的两条产品规则**：① 窗口读取失败交给 Store 的失败臂，同一窗口最多发 3 次，放弃后在
+  页面自己的状态行写明（不写浏览器的 `errorMessage`，那会让浏览器拒绝一切区间请求）；
+  ② `dir:` 目录只可能是页面自己发布的目录树里的，其余目录请求在发出任何读之前按名拒绝
+  （受检两车道与旧 VM 车道都适用）。**具名边界**：受检桌面子车道上后端的 HTTP 失败是不进 `catch` 的语言层
+  `Error`，处理器就地中断；收藏夹视图是整目录的客户端列表，实测 10,000 项目录下切换收藏夹失败
+  （1,000 项正常），见 D-1156-01。
+- **验收证据的口径**（细节与逐例耗时见 PLAN-1156 归档件）：Iced 车道 13 例是**进程内驾驭**
+  （merged/split），视口几何与卡片点击由宿主投递，不是真窗滚动；真窗只有首帧模型证据。
+  Chromium 1 例在真实浏览器里跑生成的受检 SFC（选择、进查看器、失败提示是门槛；键盘 End
+  是报告项，D-1135-15）。未验：卸载结算（沿用 1135）。规模：1,000 与 10,000 项在固定需求下
+  的窗口请求数、取行、驻留与在途完全相同（10 次请求、请求 `limit` 之和 150、驻留 ≤26、
+  在途峰值 1），冷启动只建一次索引；耗时随目录变大的是冷启动。「输入到帧」是进程内驾驭的口径：
+  从投递输入到页面采纳新窗口后第一帧标签发生变化，读数等于窗口采纳时间加至多一步，不含真实
+  窗口的绘制与呈现延迟。
+
+## Tauri 工程接管（PLAN-1073，2026-11-30）
+
+Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与失败语义。真实工具链：`tauri 2.13` / `tauri-build 2.8` / `tauri-cli 2.13` / WebView2（Windows）；其余平台未验证。
+
+### 入口序列
+
+- `generate_ui("tauri")`：Vue 增量编译与工程生成（`app.at`、`components/*.at` 在 `AUTO_UI_ACE_VUE=1` 且构建带 `ace-vue` feature 时走 ACE Vue lane，见 §15 边界）→ IPC 客户端与 Tauri 命令（`auto_api_gen::api_gen::generate_api(root, "tauri")`）→ 后端 crate（`tauri_backend::generate_tauri_backend`）。
+- `run_ui("tauri")`：上述生成 → 依赖安装 → `tauri init` → 再生 IPC → `wire_tauri_shell` → `tauri dev`。`build_ui` 不服务 tauri（`tauri dev` 自带构建）。
+- 契约或后端生成失败一律返回错误；不再降级为警告后继续启动。
+
+### 后端 crate（`gen/back/rust`，包名 `<工程目录名>-back`）
+
+无 `api.at` 契约时不生成。有契约时整体先在内存规划，再暂存到 `gen/back/rust.pending` 换入；规划期任何失败都是 `tauri.backend.*` 具名错误且**零写入**，既有 crate 保持不变。重复生成逐字节确定（收据无时间戳）。
+
+| 文件 | 内容 |
+|---|---|
+| `src/types.rs` | 契约类型，`serde` 派生，`int`→`i64`（与 a2r 存储视一致） |
+| `src/api.rs` | 适配层：命令调用的 `api::<fn>`，签名按 IPC 类型映射生成（`auto_lang_core::api::targets::tauri::tauri_ipc_type`，`int`→`i32`、`str`→`String`） |
+| `src/api_impl.rs` | `api.at` 去掉 `#[api(...)]` 行后的 a2r 转译；与契约同形的 struct 提升为 `pub use crate::types::X` |
+| `src/db.rs`、`src/<stem>.rs` | `db.at` 与伴生模块的 a2r 转译（经 `auto_generation_core::shared_generation` 的公开后处理） |
+| `generation.json` | 收据：输入 fnv1a、端点、命令清单、包名 |
+
+契约类型只支持记录：枚举、别名或无字段的类型在写入前具名拒绝（`tauri.backend.type-shape`）。标量 `int` 返回按 IPC 类型 `as i32` 收窄（超过 2^31 会回绕，记录为债务 D-1073-06）。适配层把 IPC 值桥接到转译实现的形状：`i32↔i64` 等整数宽度（含可选与列表元素）、`String→&str`、拥有记录→借用、`Vec<Item>` 或 `impl Stream<Item>` 源；无法桥接的形状在写入前具名拒绝（`tauri.backend.adapter: endpoint …`）。`types`/`api`/`api_impl`/`db` 为生成器保留模块名，伴生 `.at` 不得占用。依赖按生成代码的实际引用添加（`once_cell`、`futures`、`async-stream`、`tokio`、`a2r-std` 等路径依赖）。
+
+两条 a2r 既有缺口由机械后处理兜底（根因仍归 a2r）：被 `for x in &p` 迭代的 `&[T]` 参数改为拥有 `Vec<T>`，其委托调用处补 `.to_vec()`；提升后的公共类型需带 `PartialEq`（`!= None` 比较）。
+
+### IPC 契约（Tauri 2 运行时事实）
+
+- **参数键**：Tauri 2 按 camelCase 解析 IPC 参数到 snake_case 的 Rust 形参。TS 客户端发送 camelCase 键（`{ noteTitle: note_title }`），TS 形参名不变。
+- **流式端点**（`~Stream<T>`）：Rust 命令为 `async fn f(…, on_event: tauri::ipc::Channel<serde_json::Value>)`，以 `futures::StreamExt::next().await` 消费适配层并以 `send` 逐项推送；TS 客户端为 `function f(…, onEvent: Channel<T>)`，Channel 由调用方持有。Channel 的 IPC 线格式是 `__CHANNEL__:<callback id>`，消息信封为 `{ message, index }`，流结束为 `{ end: true, index }`。
+- **可选类型**：Auto 前缀 `?T` 与后缀 `T?` 均映射 `Option<T>`。
+- **类型单源**：接线形态下 `commands.rs` 首行为 `use crate::api;`，契约类型为 `pub use <backend>::types::*`，不再内联定义。默认 `TauriGenerator::generate()` 输出只有两处变化：流式命令（原输出不可编译）与前缀可选类型 `?T`（原样透传为非法 Rust）。
+
+### 壳工程接线（`gen/front/vue/src-tauri`）
+
+- `Cargo.toml`：`<package> = { path = "<相对 gen/back/rust>" }`（可解析；旧 `../../rust` 行被移除），流式命令存在时加 `futures`。
+- `src/lib.rs`：`mod commands;` 与 `use <lib_ident>::api;`，`tauri::Builder::default()` 换成 `commands::register_commands(...)`。
+- `build.rs`：`tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(&[…])))`，命令集取自 `commands.rs` 的 `generate_handler!`。声明 AppManifest 后应用命令**默认被拒**。
+- `capabilities/default.json`：向窗口 `main` 授予 `core:default` 与恰好已注册命令的授权（生成器自有的文件每次按已注册命令重生成）。授权标识由 tauri-build 从命令名派生，`_`→`-`（`list_notes`→`allow-list-notes`；标识符不允许下划线）。用户手写的 capability 保留原内容，只追加缺失授权。
+- 后端 crate 缺失而 `commands.rs` 存在时接线拒绝（`tauri.shell.backend-missing`），不产出编不过的壳。
+
+### 验证入口
+
+- 显式构建车道 `cargo run -p auto-ui-tools --features ace-vue --example plan1073_tauri_build`：生成→安装→`tauri init`→接线→`vite build`→内嵌 dist→`cargo build`，产出 `app-allowed.exe`、撤权变体 `app-denied.exe` 与来源 `stamp.json`。日用测试不触发编译。
+- 真实窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`：invoke 形状、Channel 事件、撤权拒绝、WM_CLOSE 关闭与重开、lane 前端存活，以及 **V-TS-CONSUMER-UI 的 Tauri 格**（生成界面 handler 点击 → 生成客户端 `await add_note(…)` → 页面显示后端返回记录；负控=撤掉该命令授权后同一点击不产生记录）。预备缺失或陈旧为具名失败。门控未设时不执行（条件排除，不充 PASS）。
+
+### 边界
+
+- ACE Vue lane **不派生**在 handler 内调用后端 API 的 body；此类 handler 由**受检旧道体承载**（具名诊断 `ace.vue-lane-carried`，逐名在案，不静默回落）：`use back.api: …` 的契约函数调用与 Http 效应族同等视为承载的有效原因，承载体经旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。其它域外调用仍是具名缺席硬拒。handler body 的 **lane 原生派生**（而非旧道承载）仍归 1072 `#6p` 残余（债务 D-1073-01）。
+- 后端函数体沿既有 a2r 转译道；多文件 ACE A2R 后端闭包归 PLAN-1074，983 的 ACE A2R 腿未接入本面。
+- `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）由终审一次性实跑成立，无永久用例。
+- 契约调用承载只服务**无 store 单元**的前端源。含单元 use（`use <unit>: <Store>`）或包面 use 的源在文件级再加 `use back.api: …` 时，由包面生成器具名拒绝（`ace.vue-lane-error: 包面 SFC 生成失败 …`），而不是逐 handler 缺席——债务 D-1073-08。
+- 模块形态 `use back.api`（无符号清单）+ `api.<fn>(…)` 不进承载判定（具名缺席）——承载只认 `use back.api: <符号清单>` 形态。
+- 存在同名文件级 `fn` 时该名字不参与承载：该文件中的调用保持具名缺席（fail-closed，不静默改调客户端，也不用本地函数顶替）。
+- 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。

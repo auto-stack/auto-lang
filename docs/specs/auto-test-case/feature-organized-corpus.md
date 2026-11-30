@@ -25,6 +25,25 @@
 - `#ignore` 不放松公共文档结构/schema 准入；未注册的未来 recipe 保
   Notes/义务表 pending。
 
+## 2.1 命名缺口跳过（PLAN-1144 交付）
+
+后端行在**真实测过的缺口**上保行、保 oracle、带唯一 owner，而不是裸 `#ignore` 或删行：
+
+- 形式：检查小节标题下第一行仍是 `#ignore`（触发检查级 skip），紧随其后可写
+  `skip-issue` / `skip-reason` / `skip-owner` 三个属性；三者覆盖默认的 AV 阶段
+  SkipSpec（`AV-ONLY-1078-1096`）。无 `#ignore` 时写这三个属性是定位错误。
+- 语义：检查仍声明原 recipe/entry/exit 或 stage/code 预期；inventory 状态为 SKIP，
+  不执行、不阻门；`skip-issue` 是缺口编号，`skip-owner` 是关闭责任人。
+- 直接 AC 视图（`--target ac`，fixed group `case-ac-language-parity`）把 623 个
+  共享 Case 逐项标记直接 AC 适用范围：625 行（623 `ac-direct` + 2 旧 `ac-native`）中
+  21 行实测通过（15 行真实 PE 运行 + 6 行协议规定的诊断拒绝），604 行具名（`D-1144-C1` 前端 parse/surface 覆盖 443、
+  `D-1144-C2` 语义分歧 36、`D-1144-C3` 脚本尾返回 8、`D-1144-C4` 运行期观测分歧 5、
+  `D-1144-F1` 外部 provider 绑定 72、`D-1144-F3` 节点 CPU oracle 1、`D-1144-N1`
+  auto-script 不适用 21、`D-1144-N3` 文本/对象返回值无进程出口 18）。缺口行（`C*`/`F*`）
+  照旧声明该车道自己的 oracle（exit 或 stage+code），owner `PLAN-1068`；不适用行
+  （`N*`）记明「无本车道可观测出口」，owner `PLAN-1144`。
+- AV 视图不受影响：623 个已启用 AV 检查保持原判据与全绿身份；AC 行按同一源追加。
+
 ## 3. 迁移映射（交付）
 
 - `language/migration/legacy-map.tsv`：旧义务（repo 路径/Case ID/check ID/动作/
@@ -180,20 +199,28 @@ source-mutation-sensitive，oracle 源绑定——改错必红，2026-11-22 故�
 保持 AV-ONLY `#ignore`/未选。0 份旧 VM 文档迁移行（§PLAN-1096 清单为 0），
 全路线 required 并集由既有 canonical 语料承接。
 
-## PLAN-1115 A2R 视图（delta-2026-11-22）
+## PLAN-1115 / 1145 / 1168 A2R 视图（PLAN-1168 冻结，2026-12-01）
 
-固定组 `case-a2r-language-parity`（runner=case，target=a2r）选择
-`language.suite.ad` 中 recipe 为 `ac-a2r/hir-language-run-v1` 的 probe/run
-检查。该 recipe 消费 `a2xworker/1` 协议的 `run-language` 操作：普通源经
-language 通道降落+真实 rustc 编译+受控执行；父侧按行自有 oracle（exit=0+
-stdout `value:<n>`/`trap:<Name>`）精确判定。**值行启用**：185 条
-（PLAN-1115 扫一轮起 230 条→剔 45 条非单文件 i32 入口车道行后收敛），
-172 PASS（93%）；余 13 行 7 类具名缺口记录在 PLAN-1115 §8。**未启用面**：
-94 条诊断行（需逐行作者化 A2R 面 stage/code 预期）、113 条 console 行
-（需 print/显示通道）、多文件包行 31 条（归包车道后续）、脚本行（归 1094
-面）。recipe 注册于 `contract::REGISTERED_PROBE_RECIPES`；适配器
-`ac_a2r_lang.rs`（单 spawn 预构建 worker）；profile=language 白名单于
-contract.rs。`case-av-language-parity`（target=av）不受影响（零新增红）。
+固定组 `case-a2r-language-parity`（runner=case，target=a2r）选择 `language.suite.ad` 中
+recipe 为 `ac-a2r/hir-language-run-v1` 的 probe/run 检查；普通源经 language 通道降落+真实
+rustc 编译+受控执行，父侧按行自有 oracle 精确判定。
+
+- **冻结规模**：suite 37 文件 / 625 Case / 2009 check；A2R **533 行**（194 基线 + 339 本计划
+  新增；337 条 AV-only Case + 2 条 1168 邻例行），`cargo t case-a2r-language-parity`
+  **533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**（`prepared/5b227c996967d7d3`）。
+- **计数规则**：429 AV-only = 337 已采纳 + 91 待办族 + 1 AV 侧红（D-1145-06，AV oracle 自身
+  `verify.type-mismatch`，不计入规范分母 428）；边界、具名债、未闭合缺口与 AV 侧红一律不充 PASS。
+- **取行规则**：每条 A2R 行取与 AV 行相同的 `### Auto` 源，携带 AV 行的准入 caps（仅打印行走
+  console caps）；A2R 编译身份需要包前门的行声明 `ac.source.modules.packages/v1`（对应 AV 行
+  通常已声明）；`a2x_hir.foreign:{kind,provider}` 用于同源 rust provider 行，C/Python provider
+  在 A2R 域外（`a2x.foreign-kind`）。
+- **未纳入/待办族**（逐族 owner 见计划 §5 与 KNOWN-DEBT）：python 67（A2PY 车道）、modules 9
+  （标量域边界：5 类型拒 + 4 记录 take 准入侵拒）、generator 6（List 视图别名债 D-1168-01）、
+  scheduler 5（变体载荷/`unreplied`/撤下的顺序行/跨线程 catch 债 D-1168-02..04）、ffi 2
+  （C provider 准入边界）、t03 1（D-1145-04 语义差异）、t04 1（`#in sys` 两臂解析 D-1168-05）。
+- **证据规则**：行级 `identity`（source/oracle sha256）、`detail` 的 `stage=` 归因、收据
+  `parity-receipt.json`（533/194/339、337+92+1、`freeze_union` 与具名排除）；`--target av`
+  视图不受 A2R 行影响。
 
 ## PLAN-1126 增量（script/Python 家族，delta-2026-11-23）
 
@@ -286,16 +313,18 @@ Case，分两组：
   同一张量在右、在左各写一遍四种运算符，再加运行时 `int`/`f32`/`f64` 左值。
 - **分派组**（十七个 Case）：依赖确定性模块
   [pyops_1137.py](../../../crates/auto-lang/test/cases/ace-m2/python-1137/pyops_1137.py)
-  （小型类与事件表）。两个语料运行器都无法把模块放进导入路径，所以这些 Case 不带
-  `av-language-parity` 标签、没有 `### Probe a2py`，并且 `### Probe av` 带语料**检查级
-  `#ignore` 标记**：`case-av-language-parity` 把它们具名记为 SKIP，不执行导入必然失败的程序
-  （`#ignore` 的跳过文案由语料固定为 AV 阶段议题 `AV-ONLY-1078-1096`，真实原因写在文件头）。
+  （小型类与事件表）。PLAN-1148 起这些 Case 在 `### Auto` 上声明它为导入夹具
+  （`import-module: "ace-m2/python-1137/pyops_1137.py"`，声明与作用域见
+  [文档式用例](document-cases.md) 的"导入夹具"条），`### Probe av` **不再带检查级 `#ignore`**：
+  `case-av-language-parity` 直接执行这十七条检查（此前只能具名记为 SKIP，即 D-1137-01）。
+  这些 Case 仍不带 `av-language-parity` 标签、没有 `### Probe a2py`（A2PY 侧继续走专项
+  `ace-a2x-python` 的 `py_binop_1137`，现行入口不变）。
   检查与其 oracle 保持声明：`### Probe av` 是
   **lane 中立的 oracle**：`stdout`、`error-kind`、`error-span` 在 AV 与 A2PY 上必须相同，
   `message-contains` 写出 Python 类名（`error-type` 只属于 A2PY 探针，这里不用）。由
   `ace-abi` 的 `py_binop_1137`（AV 普通语言入口）与
   `ace-a2x-python` 的 `py_binop_1137`（生成的原生程序）在同一份作者源上执行（A2PY 侧以
-  SHA-256 钉住源码）。
+  SHA-256 钉住源码）；`ace-abi` 的语料清单测试同时固定十七条"已启用且逐条声明同一夹具"。
 
 每个分派 Case 打印各运算的结果（浮点）和随后的事件表；一个正向方法用一条算术规则从自身
 值作答，其反向孪生方法用另一条规则，所以结果本身就指认了运行的方法。未捕获的四个 Case
@@ -307,7 +336,14 @@ Case，分两组：
 lane 逐值对照、事件行逐字对照；`torch_ref.py` 直接调用 CPU PyTorch（`-P -B`）。冻结环境：
 Windows x64，CPython 3.14.2，torch 2.14.0+cpu，rustc 1.98.0。
 
-来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)。
+来源见 [PLAN-1137](../../plans/archive/1137-ace-python-reflected-arithmetic.md)；
+分派组的直接执行方式与夹具声明见 [PLAN-1148](../../plans/archive/1148-av-corpus-python-fixtures.md)。
+
+**PLAN-1148 实测（2026-11-29，Windows x64，提交 `12c94074f`）**：`case-av-language-parity` 在该
+提交上三次运行，17 条分派检查逐条真实 PASS（0.68–1.04 s/条，逐条对原 `### Probe av` oracle 判定），
+两条 torch 保持 PASS；与基线 `c646dbf6c` 的组级结果按名对账为新增 17 PASS、SKIP 178→161、消失 0，
+其余逐名相同。Auto 源与 oracle 未改动；`ace-abi` 的 `py_binop_1137` 8 条全绿，
+`case-a2py-language-parity` 38 PASS（A2PY 选择不变）。
 
 ## 两级编号与主类别（PLAN-1140，delta-2026-11-26）
 

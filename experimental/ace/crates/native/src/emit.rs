@@ -72,6 +72,42 @@ pub fn cranelift_sig_of(module: &MirModule, ty: u32) -> Result<Signature, MnErro
     cranelift_sig_of_for(module, ty, WINCALL)
 }
 
+/// PLAN-1165: the stateful lane's machine frame — the private ABI with a
+/// leading `state: i64` parameter (the caller-owned instance state root).
+/// A status word leads the returns (`0` = success, negative = a named
+/// failure); a text leaf's `(ptr, len)` result is the one exception (three
+/// register returns do not fit, and its failure rides the length channel).
+pub fn cranelift_sig_of_stateful(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+) -> Result<Signature, MnError> {
+    let mut sig = cranelift_sig_of_for(module, ty, conv)?;
+    sig.params
+        .insert(0, AbiParam::new(cranelift_codegen::ir::types::I64));
+    if stateful_carries_status(module, ty) {
+        // PLAN-1165 B-3: the status word leads the returns (`0` = success,
+        // negative = a named failure). The MIR signature is unchanged.
+        sig.returns
+            .insert(0, AbiParam::new(cranelift_codegen::ir::types::I32));
+    }
+    Ok(sig)
+}
+
+/// PLAN-1165 B-3: does this frame carry the status word? Everything except
+/// a text leaf's `(ptr, len)` result, whose failure rides the negative
+/// length channel the thunk already folds into `i32::MIN + code` (three
+/// register returns do not fit the Windows x64 convention).
+pub fn stateful_carries_status(module: &MirModule, ty: u32) -> bool {
+    let Some(signature) = module.sig_of(ty) else {
+        return true;
+    };
+    !matches!(
+        module.types.get(signature.result as usize),
+        Some(MirType::Str | MirType::StrView)
+    )
+}
+
 /// PLAN-1040: the same private-ABI carrier mapping under a target-chosen
 /// call convention (`WindowsFastcall` for the frozen Windows target,
 /// `SystemV` for the Linux ELF target). Value surface is identical.
@@ -79,6 +115,26 @@ pub fn cranelift_sig_of_for(
     module: &MirModule,
     ty: u32,
     conv: CallConv,
+) -> Result<Signature, MnError> {
+    private_signature(module, ty, conv, false)
+}
+
+/// PLAN-1163 (T-03): the language lane's private signature — identical to
+/// [`cranelift_sig_of_for`] except that a `Unit` RESULT is admitted as the
+/// no-return shape (the language lowering's script-body/print call slots).
+pub fn cranelift_sig_of_language(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+) -> Result<Signature, MnError> {
+    private_signature(module, ty, conv, true)
+}
+
+fn private_signature(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+    unit_result: bool,
 ) -> Result<Signature, MnError> {
     let Some(sig) = module.sig_of(ty) else {
         return Err(MnError::Unsupported(
@@ -161,6 +217,8 @@ pub fn cranelift_sig_of_for(
         Some(MirType::List(_)) | Some(MirType::Variant(_)) => {
             vec![AbiParam::new(cranelift_codegen::ir::types::I64)]
         }
+        // PLAN-1163 (T-03): the language lane's Unit result — no value.
+        Some(MirType::Unit) if unit_result => vec![],
         Some(_) => {
             return Err(MnError::Unsupported(
                 "result",
@@ -212,6 +270,78 @@ fn has_foreign(unit: &MirModule) -> bool {
                 .any(|i| matches!(i, ace_av_core::mir::MirInstr::ForeignCall { .. }))
         })
     })
+}
+
+/// PLAN-1163 (T-03): the language lane's host-call admission. The lane
+/// keeps the console/1 host surface (the ordinary Auto source's `print`
+/// spellings) and the frozen platform op table; a HostCall whose declared
+/// symbol is not a console/1 symbol, or a PlatformCall outside the table
+/// (or of the net category), is a named rejection — never a silent drop.
+fn admit_language_host_calls(unit: &MirModule) -> Result<(), MnError> {
+    for f in &unit.funcs {
+        for b in &f.blocks {
+            for i in &b.instrs {
+                match i {
+                    ace_av_core::mir::MirInstr::HostCall { host, .. } => {
+                        let Some(h) = unit.host_imports.get(*host as usize) else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host declaration {host} is missing in the unit"),
+                            ));
+                        };
+                        if ace_av_core::host::signature(&h.symbol).is_none() {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host symbol `{}` is not a console/1 symbol", h.symbol),
+                            ));
+                        }
+                    }
+                    ace_av_core::mir::MirInstr::PlatformCall { host, args, .. } => {
+                        let Some(h) = unit.host_imports.get(*host as usize) else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host declaration {host} is missing in the unit"),
+                            ));
+                        };
+                        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol) else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!(
+                                    "host symbol `{}` is not a supported platform.* symbol",
+                                    h.symbol
+                                ),
+                            ));
+                        };
+                        if spec.category == ace_av_core::platform_io::CATEGORY_NET {
+                            return Err(MnError::Unsupported(
+                                "native.net-unsupported",
+                                format!(
+                                    "platform.net `{}` is outside the native support domain",
+                                    h.symbol
+                                ),
+                            ));
+                        }
+                        if spec.params.len() != args.len() {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("platform symbol `{}` arity mismatch", h.symbol),
+                            ));
+                        }
+                        // The same structural capability/dimension checks the
+                        // console lane applies to a platform declaration.
+                        if let Err(err) = ace_av_core::platform_io::validate_import(unit, h, spec) {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("{}: {}", err.code, err.message),
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// PLAN-947: the console-lane admission door. Admits ONLY the host-console
@@ -532,6 +662,21 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
     .map(|(object, _)| object)
 }
 
+/// PLAN-1165: emit one unit on the stateful lane (cells addressed through
+/// the leading `state` parameter; no module data object for cells).
+pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Stateful,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
     match ty {
         Some(
@@ -546,6 +691,98 @@ pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
         Some(MirType::I64 | MirType::U64 | MirType::F64) => Some(ir::types::I64),
         _ => None,
     }
+}
+
+/// PLAN-1165: the stateful lane's admission. It supersedes
+/// `admit_program_startup` for this lane: cells are state-root slots
+/// (scalars, owned `str` pairs and records), initializers keep the MIR
+/// zero-argument `I32` rule, and `GlobalTake` is admitted for owned cells.
+/// The stateful closure may not take a function address — a callback would
+/// lose the state word — so `func_addr`/`call_indirect` are refused here.
+pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
+    for global in &module.globals {
+        let cell = module.types.get(global.ty as usize);
+        // B-2: scalars ride a machine word, `str` rides an owned (ptr,len)
+        // pair, records arrive with B-4.
+        let carrier = scalar_global_carrier(cell).is_some()
+            || matches!(
+                cell,
+                Some(MirType::Str | MirType::StrView | MirType::Record(_))
+            )
+            // PLAN-1167 L1: a list cell holds the collections runtime handle
+            // (the element shape is admitted by the root layout).
+            || matches!(cell, Some(MirType::List(_)));
+        if !carrier {
+            return Err(MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "cell `{}` has no state-root carrier: the lane carries scalars, `str`, records and list handles",
+                    global.name
+                ),
+            ));
+        }
+    }
+    for &initializer in &module.init {
+        let signature = module
+            .funcs
+            .get(initializer as usize)
+            .and_then(|f| module.sig_of(f.sig));
+        if !signature.is_some_and(|sig| {
+            sig.params.is_empty()
+                && matches!(module.types.get(sig.result as usize), Some(MirType::I32))
+        }) {
+            return Err(MnError::Unsupported(
+                "acmod.state.initializer",
+                "a state-root initializer is a zero-argument MIR function returning I32".into(),
+            ));
+        }
+    }
+    // `GlobalTake` moves an owned cell (`str` or record); a scalar take has
+    // no ownership to move.
+    for func in &module.funcs {
+        for block in &func.blocks {
+            for ins in &block.instrs {
+                if let ace_av_core::mir::MirInstr::GlobalTake { global, .. } = ins {
+                    let cell = module
+                        .globals
+                        .get(*global as usize)
+                        .and_then(|g| module.types.get(g.ty as usize));
+                    if !matches!(
+                        cell,
+                        Some(MirType::Str | MirType::StrView | MirType::Record(_))
+                    ) {
+                        return Err(MnError::Unsupported(
+                            "acmod.state.take",
+                            "GlobalTake is defined for an owned cell (`str` or record)".into(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if module
+        .funcs
+        .iter()
+        .flat_map(|func| &func.blocks)
+        .flat_map(|block| &block.instrs)
+        .any(|ins| {
+            // The closure surface is what takes a machine code pointer
+            // (`closures_lower` binds `func_addr` in `CreateClosure` and
+            // calls indirectly in `CallClosure`).
+            matches!(
+                ins,
+                ace_av_core::mir::MirInstr::CreateClosure { .. }
+                    | ace_av_core::mir::MirInstr::CallClosure { .. }
+            )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "acmod.state.function-address",
+            "the stateful closure cannot take a function address: a callback would lose the state word"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn admit_program_startup(module: &MirModule) -> Result<(), MnError> {
@@ -595,6 +832,43 @@ pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError>
         .ok_or_else(|| MnError::Unsupported("entry", "missing program entry".into()))?;
     let symbol = symbols::function_symbol(&module.owner, &entry.name);
     emit_wrapper_coff_impl(&symbol, None, Some(module)).map(|(bytes, _)| bytes)
+}
+
+/// PLAN-1097 T-02: the scalar global cells of a program as a STANDALONE
+/// data object — the same definitions the program wrapper carries, without
+/// `ac_start`, without the entry call and without `ExitProcess`. It is what
+/// a loadable module links its unit objects against (each unit imports
+/// `acg.<owner-axis>.<ordinal>`), and it is why the cells stay addressable
+/// from the host: the symbols are `Linkage::Export`, so a PE export table
+/// can hand their addresses across the module boundary.
+pub fn emit_program_data_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
+    admit_program_startup(module)?;
+    let isa = make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn8-mod-data", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    for (index, global) in module.globals.iter().enumerate() {
+        let symbol = symbols::global_symbol(&module.owner, index as u32);
+        let id = om
+            .declare_data(&symbol, Linkage::Export, true, false)
+            .map_err(|error| MnError::Backend(format!("declare {symbol}: {error}")))?;
+        let size = scalar_global_carrier(module.types.get(global.ty as usize))
+            .ok_or_else(|| {
+                MnError::Unsupported(
+                    "global-carrier",
+                    format!("{} lacks a scalar global carrier", global.name),
+                )
+            })?
+            .bytes() as usize;
+        let mut storage = cranelift_module::DataDescription::new();
+        storage.define_zeroinit(size);
+        storage.set_align(size as u64);
+        om.define_data(id, &storage)
+            .map_err(|error| MnError::Backend(format!("define {symbol}: {error}")))?;
+    }
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit module data: {e}")))
 }
 
 /// PLAN-947: lower and emit one host-console unit. Console admission is a
@@ -647,6 +921,69 @@ pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
         true,
         crate::mn_target::MnOsTarget::LinuxGnu,
         None,
+    )
+    .map(|(object, _)| object)
+}
+
+/// PLAN-1163 (T-03): the ordinary-language lane's unit object — the
+/// `Language` emission mode (numeric value surface + console/1 host calls
+/// + the Unit token value), the private ABI with the Unit no-return shape,
+/// and the console/1 host-call door. Link accepts the console shim object
+/// the host calls dispatch to.
+pub fn emit_language_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_language_unit_coff_with(unit, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): `emit_language_unit_coff` for a program that
+/// carries language-error edges — the unit then checks the link's
+/// language-error record at every return and implements `Invoke` / `Raise` /
+/// `LangFail`. `lang_err == false` is the frozen language emission.
+pub fn emit_language_unit_coff_with(
+    unit: &MirModule,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// PLAN-1170 (T-02): one unit of an ordinary-language module that carries
+/// scheduler operations — the `Language` emission mode (Unit token value,
+/// language signatures, console/1 host-call door) plus the PLAN-1067 lane
+/// table, so every SCHED_* operation lowers against the real
+/// `mn.sched.runtime/1` helpers exactly like the scheduler lane.
+pub fn emit_language_sched_unit_coff(
+    unit: &MirModule,
+    sched: &lower::SchedCtx,
+) -> Result<UnitObject, MnError> {
+    emit_language_sched_unit_coff_with(unit, sched, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): `emit_language_sched_unit_coff` for a program
+/// with language-error edges (the record is the scheduler runtime's
+/// thread-local one; a task driver that fails reports it from its thunk).
+pub fn emit_language_sched_unit_coff_with(
+    unit: &MirModule,
+    sched: &lower::SchedCtx,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        Some(sched),
+        lang_err,
     )
     .map(|(object, _)| object)
 }
@@ -734,6 +1071,34 @@ fn emit_unit_coff_impl(
     target: crate::mn_target::MnOsTarget,
     sched: Option<&lower::SchedCtx>,
 ) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        resources,
+        mode,
+        console,
+        target,
+        sched,
+        false,
+    )
+}
+
+/// `emit_unit_coff_impl` with the language-error flag of PLAN-1170 T-03
+/// (D-1170-04): `lang_err` says the PROGRAM carries error edges and this is
+/// the ordinary-language route — only then does the lowered unit propagate
+/// failures through the link's language-error record. Every frozen door
+/// passes `false` and emits exactly as before.
+#[allow(clippy::too_many_arguments)]
+fn emit_unit_coff_mode(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    resources: Option<&ace_source_query::resources::Resources>,
+    mode: lower::LowerMode,
+    console: bool,
+    target: crate::mn_target::MnOsTarget,
+    sched: Option<&lower::SchedCtx>,
+    lang_err: bool,
+) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
     if sched.is_some() {
         admit_sched_unit(unit)?;
     } else if console {
@@ -748,6 +1113,14 @@ fn emit_unit_coff_impl(
         }
     } else {
         admit_unit(unit)?;
+        // PLAN-1163 (T-03): the language lane's host-call door — every live
+        // HostCall must index a declared console/1 import the shared
+        // av-core host contract knows, and any PlatformCall must resolve
+        // through the frozen platform op table (the platform shim object
+        // is linked by the caller when present).
+        if mode == lower::LowerMode::Language {
+            admit_language_host_calls(unit)?;
+        }
     }
     let mut workspace = match resources {
         Some(resources) => {
@@ -795,7 +1168,17 @@ fn emit_unit_coff_impl(
             continue;
         }
         let logical = symbols::import_symbol(&unit.owner, &imp.symbol)?;
-        let sig = cranelift_sig_of_for(unit, imp.sig, conv)?;
+        // PLAN-1163: the language lane admits the Unit no-return shape on
+        // every import signature, exactly like the unit's own entry.
+        // PLAN-1165: the stateful lane threads the leading state word
+        // through every callee signature.
+        let sig = if mode == lower::LowerMode::Language {
+            cranelift_sig_of_language(unit, imp.sig, conv)?
+        } else if mode == lower::LowerMode::Stateful {
+            cranelift_sig_of_stateful(unit, imp.sig, conv)?
+        } else {
+            cranelift_sig_of_for(unit, imp.sig, conv)?
+        };
         let id = om
             .declare_function(&logical, Linkage::Import, &sig)
             .map_err(|e| MnError::Backend(format!("declare import {}: {e}", logical)))?;
@@ -856,7 +1239,13 @@ fn emit_unit_coff_impl(
         }
     }
 
-    let fn_sig = cranelift_sig_of_for(unit, f.sig, conv)?;
+    let fn_sig = if mode == lower::LowerMode::Language {
+        cranelift_sig_of_language(unit, f.sig, conv)?
+    } else if mode == lower::LowerMode::Stateful {
+        cranelift_sig_of_stateful(unit, f.sig, conv)?
+    } else {
+        cranelift_sig_of_for(unit, f.sig, conv)?
+    };
     let symbol = symbols::function_symbol(&unit.owner, &f.name);
     let fid = om
         .declare_function(&symbol, Linkage::Export, &fn_sig)
@@ -864,7 +1253,9 @@ fn emit_unit_coff_impl(
 
     // PLAN-947: console units with a live host call target the console
     // shim import (resolved by the shim object at the console link).
-    let console_write = if console || sched.is_some() {
+    // PLAN-1163: the language lane shares the same host-call emission, so
+    // its units declare the shim under `Language` mode too.
+    let console_write = if console || sched.is_some() || mode == lower::LowerMode::Language {
         let uses_host = f.blocks.iter().any(|b| {
             b.instrs
                 .iter()
@@ -898,7 +1289,7 @@ fn emit_unit_coff_impl(
 
     let mut ctx = om.make_context();
     ctx.func.signature = fn_sig;
-    lower::emit_function(
+    lower::emit_function_with(
         unit,
         &mut om,
         fid,
@@ -915,10 +1306,30 @@ fn emit_unit_coff_impl(
         console_write,
         conv,
         sched,
+        lang_err,
     )
     .map_err(|e| MnError::Backend(e))?;
+    // D-1167-03 diagnostic: the CLIF body size before define_function — the
+    // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
+    // count (not MIR instruction count) is the number that matters.
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        let func = &ctx.func;
+        let insts: usize = func
+            .layout
+            .blocks()
+            .map(|b| func.layout.block_insts(b).count())
+            .sum();
+        eprintln!(
+            "ZZCLIF fn {} values={} insts={} blocks={} slots={}",
+            symbol,
+            func.dfg.values().len(),
+            insts,
+            func.layout.blocks().count(),
+            func.sized_stack_slots.len(),
+        );
+    }
     om.define_function(fid, &mut ctx)
-        .map_err(|e| MnError::Backend(format!("define {symbol}: {e}")))?;
+        .map_err(|e| MnError::Backend(format!("define {symbol}: {e:?}")))?;
 
     let product = om.finish();
     let (bytes, reservation) = coff_buffer::emit(&product.object, resources)?;
@@ -965,6 +1376,17 @@ pub(crate) fn event_symbol(e: ace_av_core::mir::TraceEvent) -> &'static str {
 /// unit artifact (contract-decision §8 note).
 pub fn emit_wrapper_coff(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
     emit_wrapper_coff_impl(entry_symbol, None, None).map(|(bytes, _)| bytes)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): the startup wrapper of an ordinary-language
+/// program that carries error edges — before the entry runs the text
+/// runtime's per-operation trace is switched off (the uncaught-error marker
+/// must be the run's first stderr line), and after the entry returned the
+/// wrapper calls `mn_lang_error_report` (an uncaught failure prints the
+/// marker line and exits 70; a clear record returns) and then forwards the
+/// i32 result as `emit_wrapper_coff` does.
+pub fn emit_wrapper_coff_lang_error(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_coff_with(entry_symbol, None, None, true).map(|(bytes, _)| bytes)
 }
 
 /// A tiny object resolving the CRT/EH metadata symbols the no_std runtime
@@ -1044,6 +1466,16 @@ fn emit_wrapper_coff_impl(
     resources: Option<&ace_source_query::resources::Resources>,
     program: Option<&MirModule>,
 ) -> Result<(Vec<u8>, Option<ace_source_query::resources::Reservation>), MnError> {
+    emit_wrapper_coff_with(entry_symbol, resources, program, false)
+}
+
+fn emit_wrapper_coff_with(
+    entry_symbol: &str,
+    resources: Option<&ace_source_query::resources::Resources>,
+    program: Option<&MirModule>,
+    // PLAN-1170 T-03: report an uncaught language error after the entry.
+    lang_error: bool,
+) -> Result<(Vec<u8>, Option<ace_source_query::resources::Reservation>), MnError> {
     let mut workspace = match resources {
         Some(resources) => Some(
             resources
@@ -1095,6 +1527,42 @@ fn emit_wrapper_coff_impl(
         params: vec![],
         returns: vec![],
     };
+    // PLAN-1170 T-03: the language-error helpers a wrapper of an error-edge
+    // program links (the text trace switch + the report).
+    let (ops_id, report_id) = if lang_error {
+        let ops_sig = Signature {
+            call_conv: WINCALL,
+            params: vec![AbiParam::new(ir::types::I32)],
+            returns: vec![],
+        };
+        let ops_id = om
+            .declare_function(
+                crate::console::LANG_TRACE_OPS_SYMBOL,
+                Linkage::Import,
+                &ops_sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_TRACE_OPS_SYMBOL
+                ))
+            })?;
+        let report_id = om
+            .declare_function(
+                crate::console::LANG_ERROR_REPORT_SYMBOL,
+                Linkage::Import,
+                &start_sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_ERROR_REPORT_SYMBOL
+                ))
+            })?;
+        (Some(ops_id), Some(report_id))
+    } else {
+        (None, None)
+    };
     let start_id = om
         .declare_function(START_SYMBOL, Linkage::Export, &start_sig)
         .map_err(|e| MnError::Backend(format!("declare {}: {e}", START_SYMBOL)))?;
@@ -1108,12 +1576,26 @@ fn emit_wrapper_coff_impl(
         fb.seal_block(blk);
         let entry_ref = om.declare_func_in_func(entry_id, &mut fb.func);
         let exit_ref = om.declare_func_in_func(exit_id, &mut fb.func);
+        let ops_ref = ops_id.map(|id| om.declare_func_in_func(id, &mut fb.func));
+        let report_ref = report_id.map(|id| om.declare_func_in_func(id, &mut fb.func));
         for initializer in initializers {
             let callee = om.declare_func_in_func(initializer, fb.func);
             fb.ins().call(callee, &[]);
         }
+        if let Some(ops_ref) = ops_ref {
+            // The uncaught-error marker must be the run's FIRST stderr line
+            // (the worker's `lang.error` transport reads no further): the
+            // per-operation text trace is off before the entry runs.
+            let off = fb.ins().iconst(ir::types::I32, 0);
+            fb.ins().call(ops_ref, &[off]);
+        }
         let call = fb.ins().call(entry_ref, &[]);
         let result = fb.inst_results(call)[0];
+        if let Some(report_ref) = report_ref {
+            // An uncaught language error ends the process here (exit 70 +
+            // the marker line); a clear record returns.
+            fb.ins().call(report_ref, &[]);
+        }
         fb.ins().call(exit_ref, &[result]);
         fb.ins().return_(&[]);
         fb.finalize();

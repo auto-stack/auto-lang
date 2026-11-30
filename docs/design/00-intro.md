@@ -115,8 +115,8 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 14 | [Developer Tools](14-developer-tools.md) | LSP、Web Playground、AutoLab、MCP Server | Playground 细化设计归 [documents/](documents/README.md) |
 | 15 | [AI Daemon Infrastructure](15-ai-daemon-infrastructure.md) | AutoOS 共享 LLM Harness、并发仲裁、Key Vault | 跨仓主题，实现在 auto-os 生态 |
 | 28 | [Rust Interop Architecture](28-rust-interop-architecture.md) | Auto↔Rust 互操作：类型信息生命周期铁律、三时刻能力模型、编译预言机原则、430 管线实勘、双轨迁移模式 | 2026-09-07 立档；源 musk VM 轨 JSON 桥追问的全链定案，PLAN-591 的架构依据 |
-| 31 | [AutoScape / AutoWeb](31-autoscape-autoweb.md) | Auto 原生浏览器与统一应用寻址运行时：URI/Intent/AppResolver、AppRealm/AppSession/AppProvider、AutoFrame/BrowsingContext、AutoWeb 部署模型、远程语义流；含术语×本地实现对照与差距分析 | 📝 Draft（2026-09-20 立档；外来设计输入融入重排版，v0.6 主打候选 M1 见其 §13） |
-| 31 专题 | [AutoScape 浏览器外壳](autoscape/browser-shell.md) · [AutoWeb 服务与访问协议](autoscape/autoweb-service-protocol.md) | 原生浏览器七区、导航与收藏；HTTPS 上的 Auto 原生发布与服务绑定 | 2026-11-20 草案 |
+| 31 | [AutoScape / AutoWeb](../../../auto-scape/docs/design/31-autoscape-autoweb.md) | Auto 原生浏览器与统一应用寻址运行时 | 正文已迁至 AutoScape 仓（2026-11-25） |
+| 31 专题 | [AutoScape 浏览器外壳](../../../auto-scape/docs/design/autoscape/browser-shell.md) · [AutoWeb 服务与访问协议](../../../auto-scape/docs/design/autoscape/autoweb-service-protocol.md) | 原生浏览器七区、导航与收藏，HTTPS 上的 Auto 原生发布与服务绑定 | 正文已迁至 AutoScape 仓（2026-11-25） |
 | 33 | [Stdlib Runtime & HTTP](33-stdlib-runtime-and-http.md) | 标准库多后台实际装配、AutoUI API 拓扑、Axum/VM owner 与 HTTP/task 分阶段路线 | 696–738 主线及 751/755 修复已交付；v0.6 下一项 776 返回资源/异步终值 drafting；剩余四阶段见进度审计 |
 | 34 | [VM Store 所有权与 Handler 阻塞纪律](34-vm-store-ownership-and-handler-discipline.md) | 决策工件：段执行/actor 双形态下的 store 所有权（Erlang vs Go 式）与 handler 阻塞纪律（类型化 vs ui_lint+段切预算）两案对比、迁移面评估与裁定建议 | 📝 决策工件（PLAN-702 T-07 产出，待用户裁定；不含实现） |
 | 50 | [AutoWeb服务框架与仓库边界](50-autoweb-service-framework-and-repo-boundaries.md) | 独立auto-web仓首期：Web/语言/Man/UI职责、HTTP生成与运行、测试发行、Blog消费及885/887/888交接 | target-state r3（2026-10-30）；890实施/完整交付→[auto-ui/014结构收口草案](../../../auto-ui/docs/plans/archived/014-ui-man-structure-closure.md)→按007原门推进；014仅规划 |
@@ -127,6 +127,13 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 57 | [Auto ROS2 SDK](57-auto-ros2-sdk.md) | 实际工作SDK、类型/运行语义、ACE/AGE/Autonix依赖、v0.6必做与扩面；[R0–R5路线](strategy/ros2-sdk-delivery-roadmap.md) | proposed（2026-11-12）；1007 r5的A批执行中，官方首组1018/1019及其余计划仍drafting |
 | 59 | [AAC编译器主体与原生自举](59-aac-native-bootstrap-and-compiler-subject.md) | 主体范围、CS/CL两轴、语言/模块化库需求审计、显式后端/AV桥、代际验收；[执行路线](strategy/aac-delivery-roadmap.md) | proposed r4（2026-11-16）；1044–1056仅规划，M2-A稳定后可与M2-B并行，独立验收且非M2硬门 |
 | 60 | [ACE Rust 路线](60-ace-rust-route.md) | AV/RS 普通工程、`*.rs.at` 标准库、纯 Rust A2R 和 v0.5 接管 | 2026-11-20 规划，1113–1117 按 AV/RS → A2R 推进 |
+| 62 | [ACE 宿主回调车道](62-ace-host-callback-lane.md) | Shell 宿主回调走平台操作车道、脚本侧动态记录、会话文本 | 2026-11-28 规划，1150 交付阶段 1；承接 auto-shell PLAN-084 |
+| 63 | [AC 组件宿主接缝](63-ac-autoui-native-host-seam.md) | AutoUI 源到 AC 机器码的可加载模块、状态根与宿主派发面；AV 侧已有面复用、三件接缝取舍 | 2026-11-29 规划，1160（编译器侧）/1161（宿主侧）承接；1097 保留收据签发 |
+| 64 | [ACE 语言源直达原生 PE](64-cst-language-native-bridge.md) | 复用 AV 语言前端与共享 Typed MIR，把同一 Auto 源编到 ace-native 真实 PE；族覆盖矩阵与分阶段收口，面域（脚本入口/文本返回值/FFI）另立 | 2026-11-29 规划，由 PLAN-1144 的 604 条具名缺口与用户裁定驱动；1163（桥接）/1164（语料扩容）承接 |
+| 66 | [AC 状态根的 `List` 状态载体](66-ac-list-state-carrier.md) | 根车道 `List` 模型字段：handle cell、epoch 释放、宿主长度/逐元素读回协议、元素形状准入 | 2026-11-30 设计草案（L2，待评审；承接 PLAN-1097 T-03 与 D-1166-01，实施见 PLAN-1167） |
+| 65 | [AC 原生模块的实例状态](65-ac-native-instance-state.md) | owned 状态根与状态根作首参入口：`str` 字段的持久化/读写/释放，record 按原页形状；错误出口不结束宿主 | 2026-11-29 设计草案（L2，待评审；承接 Design 63 §8 与 1097 r14） |
+| 67 | [AC-HOST 服务面](67-ac-host-service-face.md) | 状态根车道的宿主服务分两层：模块内值服务（`json.*` → 集合运行时 `mn_json_*`）与宿主态服务（`back.api` Http、部件 action → 受控回调表，与 await 桥合并设计） | 2026-12-01 设计 r2（r1 评审 `needs_revision` 后修订）；**A 层已落地**（PLAN-1097 T-03c，与 AV 逐字节一致）；B 层另立计划、独立评审 |
+| 68 | [AC 原生语义面加法决策](68-ac-native-scheduler-and-unwind.md) | 语言调度路由（lane 表 + 宽整数 tag）、错误展开（失败值 + 显式分支，无 landing pad）与剩余指令族的取舍、分母冻结与具名边界 | 2026-11-30，PLAN-1170 T-01 决策记录；承接 Design 64 与 1163 冻结的 359 条具名缺口 |
 
 专题设计：[ACE原生平台I/O：Windows/Linux无libc基础库](stdlib/native-platform-io.md)——Draft 0.7（2026-11-16）；Zig/Go固定源码、Windows DLL装载/按需加载、直接syscall及Auto算法分层；1039–1043已交，Linux后续分支先实现不测试，1061隔离入口、1063待环境完善后验证。
 
@@ -152,9 +159,9 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 
 **需求级设计子目录**（各篇头部有归位注记，保留原 Design NN 对应）：
 
-- [AutoScape：基于 ACE / AGE 的原生 UI Gallery](strategy/autoscape-native-gallery.md)（Design31 专题补充；独立制品/会话、本地服务绑定、AutoFrame 与可见性预算、v0.6 真实原型及对照验证，2026-11-12 proposed，未实施）
+- [AutoScape：基于 ACE / AGE 的原生 UI Gallery](../../../auto-scape/docs/design/strategy/autoscape-native-gallery.md)（正文迁至 AutoScape 仓）
 
-- [ASE M0 最小原型实施路线](strategy/ase-m0-delivery-roadmap.md)（Auto Scape Engine框架、AutoScape浏览器；1020–1023已交可视交互原型，2026-11-19 r3更正内部历史重放验收；[1106](../plans/archive/1106-ase-incremental-event-sessions-and-replay-audit-repair.md)已交付真实增量会话（2026-11-20），严格M0无重放子门已闭，不重开1023）
+- [ASE M0 最小原型实施路线](../../../auto-scape/docs/design/strategy/ase-m0-delivery-roadmap.md)（正文迁至 AutoScape 仓，含 M0 历史收据和产品后继排程）
 
 - [`autoui/app-presentation-host`](autoui/app-presentation-host.md)（App 呈现宿主：Region/Section/Surface 声明、Feature UI 目标绑定、灵活布局与整页栏目，Design 38 前置设计，2026-10-14 draft）
 

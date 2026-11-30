@@ -58,6 +58,15 @@ exit: 0
 0000000000000000
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -145,6 +154,15 @@ int
 True
 'F:1.25F:2.5'
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `repr` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -239,6 +257,15 @@ rel2
 0
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `isclose` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -315,6 +342,15 @@ exit: 0
 3fb999999999999a
 3f800001
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -403,6 +439,15 @@ exit: 0
 8000000000000000
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `isinf` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -469,6 +514,15 @@ exit: 0
 80000000
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -528,6 +582,15 @@ exit: 0
 1.25
 3
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `Fraction` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -617,6 +680,15 @@ PyException ValueError: expected a nonnegative input, got -0.4000000059604645
 bfc999999999999a
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -696,6 +768,15 @@ missing
 'a'F:1.25
 'a''a''a''a'
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `dict` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -801,6 +882,15 @@ torch.Size([4, 1])
 0.20397256
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `manual_seed` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -882,6 +972,15 @@ PyException ValueError: expected a nonnegative input, got -4.0
 3
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -946,6 +1045,18 @@ error-span: "138..149"
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -1015,6 +1126,15 @@ error-span: "132..150"
 PyException ValueError: expected a nonnegative input, got -4.0
 1
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -1086,6 +1206,15 @@ error-span: "154..172"
 PyException ValueError: expected a nonnegative input, got -4.0
 1
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"

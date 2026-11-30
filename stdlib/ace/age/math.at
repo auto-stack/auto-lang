@@ -137,3 +137,86 @@ pub fn floor(x float) float {
     }
     return acc
 }
+/// PLAN-131 T-21（003 真语料）：**`math.round(f64) -> f64` 受检宿主名合同**。
+///
+/// - 签名：`round(x: double) double`——实参与结果都是 f64；f32/int 实参、
+///   arity 错各是具名拒绝，不做任何宽度转换。
+/// - 效应：纯函数、无副作用（不读写任何状态）。
+/// - 舍入：取最近的整数，**中点远离零**（2.5 → 3.0，-2.5 → -3.0），与旧 VM
+///   的 `Math.round`（`f64::round`）逐位一致；`round(-0.25)` 是 `-0.0`。
+///   不用 `floor(x + 0.5)`：`0.49999999999999994 + 0.5` 在 f64 里进位成 1.0。
+///
+/// 执行体在 ACE 组件面事件车道上以 AST 铸成（auto-lang
+/// `core/src/source/age_component.rs` 的 `ROUND_FAMILY`：幅值上取精确 floor，
+/// 再看小数部分），因为包面词法没有 `double` 类型词，这里写不出可编译的
+/// `fn`。未登记的 `math.*` 名字在该车道具名拒绝。
+
+/// PLAN-1153（011 真语料）：`math.pow(x, y)` 是 VM/TS 车道的数值内建，checked
+/// AGE 面此前没有实现——011 的表达式引擎在 `^` 上调用它（实参是解析出的 float）。
+///
+/// 纯 Auto、**只用 float 运算**：`exp(y · ln(x))`。`ln` 把 x 归一到
+/// [√½, √2) 后走 atanh 级数（|t| ≤ 0.1716，9 项足够 f32）；`exp` 先按
+/// ln2 约化到 |r| ≤ ln2/2 再取 13 项泰勒级数，最后按 2 的幂缩放。
+/// 负底数只对整数指数有定义（结果符号随指数奇偶），其余返回 0.0。
+pub fn pow(x float, y float) float {
+    if y == 0.0 { return 1.0 }
+    if x == 0.0 { return 0.0 }
+    if x < 0.0 {
+        if floor(y) != y { return 0.0 }
+        let p float = pow(0.0 - x, y)
+        let half float = y / 2.0
+        if floor(half) == half { return p }
+        return 0.0 - p
+    }
+    return exp(y * ln(x))
+}
+
+/// 自然对数：x = m · 2^k，m ∈ [√½, √2)，ln(m) = 2·atanh((m−1)/(m+1))。
+/// 该面没有 int→float 转换拼写，计数一律用 float。
+pub fn ln(x float) float {
+    if x <= 0.0 { return 0.0 }
+    var m float = x
+    var k float = 0.0
+    while m >= 1.4142135623730951 {
+        m = m * 0.5
+        k = k + 1.0
+    }
+    while m < 0.7071067811865476 {
+        m = m * 2.0
+        k = k - 1.0
+    }
+    let t float = (m - 1.0) / (m + 1.0)
+    let t2 float = t * t
+    var term float = t
+    var sum float = t
+    var order float = 3.0
+    while order <= 19.0 {
+        term = term * t2
+        sum = sum + term / order
+        order = order + 2.0
+    }
+    return 2.0 * sum + k * 0.6931471805599453
+}
+
+/// 自然指数：z = n·ln2 + r，|r| ≤ ln2/2，e^r 取 13 项泰勒级数后按 2^n 缩放。
+pub fn exp(x float) float {
+    var n float = floor(x / 0.6931471805599453 + 0.5)
+    var r float = x - n * 0.6931471805599453
+    var term float = 1.0
+    var sum float = 1.0
+    var order float = 1.0
+    while order <= 13.0 {
+        term = term * r / order
+        sum = sum + term
+        order = order + 1.0
+    }
+    while n > 0.0 {
+        sum = sum * 2.0
+        n = n - 1.0
+    }
+    while n < 0.0 {
+        sum = sum * 0.5
+        n = n + 1.0
+    }
+    return sum
+}

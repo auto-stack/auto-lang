@@ -1027,7 +1027,19 @@ impl<'v, 'a> Cx<'v, 'a> {
                 let display = match self.expr_ty(operand)? {
                     Ty::I32 => "a2x_str_display_i32",
                     Ty::F32 => "a2x_str_display_f32",
+                    // PLAN-131 T-16: the AGE faces display a bool as true/false
+                    // (the AV executor gained the same arm); the resolver only
+                    // builds this node on those faces.
+                    Ty::Bool => "a2x_str_display_bool",
                     Ty::Dyn if self.widget_json_enabled() => "a2x_dyn_display",
+                    // PLAN-1149（Q2=A）：包面的动态值在插值处按运行时形态显示。没有
+                    // JSON 能力时动态值是普通 JS 值，不带 A2xDyn 标签。
+                    Ty::Dyn
+                        if self.lang == crate::ScriptLang::JavaScript
+                            && self.view.is_age_package() =>
+                    {
+                        "a2x_dyn_display_plain"
+                    }
                     ty => return Err(A2xReject::unsupported_expr(format!("TextDisplay of {ty:?}"))),
                 };
                 Ok(m(self, format!("{display}({o})")))
@@ -1266,6 +1278,37 @@ impl<'v, 'a> Cx<'v, 'a> {
                 return Ok("a2x_widget_uuid()".into());
             }
             return Err(A2xReject::unsupported_expr("UUID requires the checked widget host"));
+        }
+        if let Some(op) = self.view.age_widget_host_op(target) {
+            if !self.widget_host || self.lang != ScriptLang::JavaScript {
+                return Err(A2xReject::unsupported_expr(
+                    "widget host builtins require the checked JS widget host",
+                ));
+            }
+            if eval_args.len() != op.params.len() {
+                return Err(A2xReject::new("a2x.internal", "invalid widget host argument count"));
+            }
+            let mut lowered_args = Vec::with_capacity(eval_args.len() + 1);
+            lowered_args.push(js_string(op.symbol));
+            for (&arg, &param) in eval_args.iter().zip(op.params.iter()) {
+                let expr = self.lower_expr(arg)?;
+                match param {
+                    ace_core::source::resolve::VT::Str => {
+                        lowered_args.push(format!("a2x_str_utf8({expr})"));
+                    }
+                    _ => lowered_args.push(expr),
+                }
+            }
+            let call = format!("a2x_widget_host_call({})", lowered_args.join(", "));
+            return Ok(match op.result {
+                ace_core::source::resolve::VT::StrOwned => {
+                    format!("a2x_str_to_owned(a2x_str_lit({call}))")
+                }
+                ace_core::source::resolve::VT::Bool => format!("Boolean({call})"),
+                ace_core::source::resolve::VT::I32 => format!("({call} | 0)"),
+                ace_core::source::resolve::VT::Unit => call,
+                _ => call,
+            });
         }
         if let Some(op) = self.view.age_widget_http_op(target) {
             if !self.widget_http {

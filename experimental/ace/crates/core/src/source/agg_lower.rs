@@ -1459,7 +1459,12 @@ fn offset_step_locals_expr(e: &mut ResolvedExpr, offset: usize) {
             | RExprKind::VariantGuardTest { local: lref, .. }
             | RExprKind::VariantProject { local: lref, .. }
             | RExprKind::BorrowMut { local: lref } => {
-                if lref.0 >= 1 {
+                // PLAN-1163 (D-1163-01): the same error-recovery sentinel
+                // the statement walker guards — an undefined-local
+                // recovery node (`usize::MAX`) is not a real local; adding
+                // the offset would overflow. The pending diagnostic fails
+                // the compile anyway.
+                if lref.0 >= 1 && lref.0 != usize::MAX {
                     lref.0 += offset;
                 }
             }
@@ -3316,5 +3321,43 @@ fn build_retired_fn(
         receiver: ast::Receiver::Free,
         owner_rec: None,
         owner_var: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expr(kind: RExprKind) -> ResolvedExpr {
+        ResolvedExpr {
+            kind,
+            span: Span { start: 0, end: 0 },
+            vt: VT::I32,
+        }
+    }
+
+    /// D-1163-01 regression: the undefined-local recovery sentinel
+    /// (`usize::MAX`) reaching the expression offset walker must stay
+    /// untouched — adding an offset to it used to overflow (debug panic).
+    #[test]
+    fn error_recovery_sentinel_survives_the_expr_offset_step() {
+        let mut e = expr(RExprKind::ReadLocal(LocalRef(usize::MAX)));
+        offset_step_locals_expr(&mut e, 3);
+        let RExprKind::ReadLocal(l) = &e.kind else {
+            unreachable!("the walker keeps the node kind")
+        };
+        assert_eq!(l.0, usize::MAX);
+    }
+
+    /// The guard must not lose the real shift: an ordinary local still
+    /// moves by the step offset.
+    #[test]
+    fn an_ordinary_local_still_shifts() {
+        let mut e = expr(RExprKind::ReadLocal(LocalRef(2)));
+        offset_step_locals_expr(&mut e, 3);
+        let RExprKind::ReadLocal(l) = &e.kind else {
+            unreachable!("the walker keeps the node kind")
+        };
+        assert_eq!(l.0, 5);
     }
 }

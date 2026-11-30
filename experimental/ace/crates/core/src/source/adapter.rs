@@ -5704,7 +5704,11 @@ impl PlanCtx<'_> {
                 });
                 plan.exprs.len() - 1
             }
-            RExprKind::CallGlobalSet { global, value } => {
+            RExprKind::CallGlobalSet {
+                global,
+                value,
+                declared,
+            } => {
                 let mut v = self.plan_expr(plan, f, value);
                 // PLAN-981：模块常量写回的合成 setter 把一个 **record** 值当参数
                 // 传递，而 verify 要求记录实参以借用包装到达（`plan_arg` 只对已解析
@@ -5721,9 +5725,12 @@ impl PlanCtx<'_> {
                     });
                     v = plan.exprs.len() - 1;
                 }
+                // The global's declared type, never the assigned value's: an
+                // empty `[]` literal is `List<dyn>` and would degrade a
+                // `List<Todo>` cell to `List<dyn>` (D-1167-08).
                 self.global_first_use
                     .entry(format!("module.global.set:{global}"))
-                    .or_insert((true, value.vt, e.span));
+                    .or_insert((true, *declared, e.span));
                 plan.exprs.push(ENode {
                     kind: EKind::GlobalSet(global.clone(), v),
                     vt: VT::I32,
@@ -6050,6 +6057,18 @@ impl<'p> Emitter<'p> {
     fn ty_use_ref(&self, vt: VT) -> String {
         match vt {
             VT::Unit => "unit".to_string(),
+            // PLAN-1134（T-02）：AGE 两面的 `~T` 是**文档类型**——调用点必须
+            // `.await`，而函数体与发射值仍是 payload。没有 scheduler 任务表
+            // 的模块里 `Deferred` 只可能来自 AGE 的 `~T`（scheduler 面的
+            // future 句柄保持 `t_i32`，任务表非空）。
+            VT::Deferred(i) if self.program.sched_tasks.is_empty() => {
+                let result = self.program.function_types[i].result;
+                if result == VT::Unit {
+                    "unit".to_string()
+                } else {
+                    format!("\"{}\"", self.ty_name(result))
+                }
+            }
             other => format!("\"{}\"", self.ty_name(other)),
         }
     }
@@ -6177,6 +6196,9 @@ impl<'p> Emitter<'p> {
                 .or_else(|| super::json_ops::capability_of(sym))
                 .or_else(|| (*sym == super::age_package::WIDGET_UUID_SYMBOL)
                     .then_some(super::age_package::WIDGET_UUID_CAPABILITY))
+                .or_else(|| super::widget_host_ops::capability_of(sym))
+                // PLAN-1150：Shell 宿主内建自带 `shell.host/1` 能力键。
+                .or_else(|| super::shell_ops::capability_of(sym))
                 // PLAN-981：AGE 资源服务自带能力键。
                 .or_else(|| super::age_resources::by_symbol(sym).map(|op| op.capability))
                 .unwrap_or(TRACE_CAPABILITY);
@@ -6273,6 +6295,25 @@ impl<'p> Emitter<'p> {
             nl!(12);
         } else if uses_f32 {
             frag!("type t_f32 f32 {}", program_span);
+            spans.types.push(program_span);
+            nl!(12);
+        }
+        // PLAN-131 T-18：`double`/`f64` 状态字段需要 `t_f64` 行；只在程序真的
+        // 用到 f64 时补，无 f64 的程序逐字节不变（同 uses_f32 的纪律）。
+        let uses_f64 = self
+            .plans
+            .iter()
+            .any(|p| p.exprs.iter().any(|e| e.vt == VT::F64))
+            || self.program.fns.iter().any(|f| {
+                f.result == VT::F64
+                    || f.params.iter().any(|v| *v == VT::F64)
+                    || f.locals.iter().any(|l| l.vt == VT::F64)
+            });
+        if uses_f64
+            && !self.profile.is_numeric()
+            && self.profile != SourceProfile::AgePackage
+        {
+            frag!("type t_f64 f64 {}", program_span);
             spans.types.push(program_span);
             nl!(12);
         }
@@ -6638,6 +6679,14 @@ impl<'p> Emitter<'p> {
                 (ps.join(", "), self.ty_use_ref(op.result))
             } else if *sym == super::age_package::WIDGET_UUID_SYMBOL {
                 (String::new(), self.ty_use_ref(VT::StrOwned))
+            } else if let Some(op) = super::widget_host_ops::by_symbol(sym) {
+                let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
+                (ps.join(", "), self.ty_use_ref(op.result))
+            } else if let Some(op) = super::shell_ops::by_symbol(sym) {
+                // PLAN-1150：Shell 宿主内建签名 = 目录里的精确参数 VT +
+                // 结果 VT（与 resolve 侧同一声明行，不另写一份）。
+                let ps: Vec<String> = op.params.iter().map(|t| self.ty_use_ref(*t)).collect();
+                (ps.join(", "), self.ty_use_ref(op.result))
             } else if let Some(op) = super::json_ops::by_symbol(sym) {
                 // PLAN-117（B-05 S1a）：json 值原语签名 = 目录里的精确参数 VT
                 // + 结果 VT（与 resolve 侧同一声明行，不另写一份）。
@@ -8057,6 +8106,13 @@ fn intrinsic_id_suffix(sym: &str) -> String {
         // 符号都用全名。
         || sym.starts_with("auto.http.")
         || sym.starts_with("auto.json.")
+        // PLAN-120（T-14）：控件内建的符号形如 `auto.widget.editor.text.v1`——
+        // 只取末段会让同模块的两处不同内建塌成 `v1`（重复 type id），与
+        // console/platform/config/http/json 同纪律用全名。
+        || sym.starts_with("auto.widget.")
+        // PLAN-1150：Shell 宿主内建同律（`auto.shell.system.v1` 与
+        // `auto.shell.query.v1` 的末段同为 `v1`）。
+        || sym.starts_with("auto.shell.")
     {
         sym.replace('.', "_").replace('-', "_")
     } else {

@@ -39,6 +39,22 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.syntax"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "parse"
+code: "source.syntax"
+
+### Probe ac-direct
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "parse"
+code: "source.syntax"
+
+
 ### Notes
 
 Named AV and VM difference in PLAN-1087. The AV source is unchanged; PLAN-962 admits range syntax in iterable position.
@@ -67,6 +83,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 1
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 1
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -110,6 +132,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 55
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 55
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -148,6 +176,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 2
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 2
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -185,6 +219,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 3
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 3
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -246,6 +286,29 @@ result: "succ"
 I won!
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+I won!
+value:succ
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 045-for-each-object
 id: "legacy.05_loops.004_for_each_object"
 entry-mode: "program"
@@ -287,6 +350,26 @@ Hi Bob
 Hi Charlie
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+Hi Alice
+Hi Bob
+Hi Charlie
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 050-for-range
 id: "legacy.05_loops.001_for_range"
 entry-mode: "program"
@@ -315,6 +398,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 45
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 45
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -368,6 +457,24 @@ channel: "unit"
 3
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 060-short-circuit
 id: "av.parity.1078.short-circuit"
 tags: ["av-language-parity", "plan-1078", "basics"]
@@ -391,6 +498,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -441,6 +554,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -482,6 +601,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "[\"osal\", \"al\"]"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:["osal", "al"]
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 080-conditional-list-effects
 id: "av.parity.1087.conditional-list-effects"
 tags: ["av-language-parity", "plan-1087"]
@@ -520,4 +661,22 @@ first
 second
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
+#### stdout
+
+```text
+first
+second
+value:42
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42

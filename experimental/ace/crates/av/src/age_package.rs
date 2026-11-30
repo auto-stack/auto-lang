@@ -24,6 +24,8 @@ use ace_core::source::age_package::{
 };
 
 mod live_view;
+mod tilemap;
+pub use tilemap::{observe_tilemap_rows, ObservedTileMapRow};
 pub mod live_session;
 pub use live_view::{WidgetElement, WidgetEvent, WidgetTimer, WidgetViewItem};
 use ace_lowering::lower_checked_age_package;
@@ -129,6 +131,29 @@ pub fn observe_age_package_layout_inputs(
     let mut components = Vec::new();
     for (component_index, c) in compiled.description.components.iter().enumerate() {
         if c.texts.is_empty() {
+            if c.scene.iter().any(|row| {
+                matches!(&row.element, ace_core::source::age_package::AgeSceneElement::TileMap(_))
+            }) {
+                let instance_scalar_states = (0..instances.max(1))
+                    .map(|inst| observe_package_scalar_states(compiled, component_index, inst))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let instance_states = instance_scalar_states.iter().map(|row| {
+                    row.iter().filter_map(|(_, value)| match value {
+                        ComponentFieldValue::Int(value) => Some(*value),
+                        _ => None,
+                    }).collect()
+                }).collect();
+                components.push(ObservedAgeComponent {
+                    name: c.name.clone(),
+                    module: c.module.clone(),
+                    instance_texts: Vec::new(),
+                    instance_states,
+                    instance_scalar_states,
+                    handler_msgs: c.handler_msgs.clone(),
+                    scene_values: observe_scene_values(compiled, c)?,
+                });
+                continue;
+            }
             // R70-1：有 model 字段却无文本叶的组件，AV 在本切片里**看不到**它的状态
             // （场景节点），静默给空行会让消费者把"没观察"当成"状态为 0"。具名拒。
             if !c.fields.is_empty() {

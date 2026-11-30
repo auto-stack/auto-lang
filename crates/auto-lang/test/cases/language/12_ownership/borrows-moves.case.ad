@@ -30,6 +30,11 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -72,6 +77,12 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -119,6 +130,12 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -165,6 +182,27 @@ code: "mir.use-after-move"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-expr"
+message-contains: "use-after-move"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.use-after-move', message: 'read of moved slot `a` (list source)', span: Some(SpanInfo { func: 0, start: 65, end: 72 }) }"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "mir.use-after-move"
+
+
 ## Case: 050-collections-str
 id: "av.parity.1086.collections-str"
 tags: ["av-language-parity", "plan-1086"]
@@ -193,6 +231,12 @@ fn main() int {
 recipe: "ac-av/collections-source-run-v1"
 entry: "d_main"
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -225,6 +269,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -262,6 +312,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -298,6 +354,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -327,6 +389,11 @@ type P { s Str }; fn bump(mut p P) { p.s = p.s + "!" }; fn main() int { var p = 
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
 exit: 42
 
 ### Probe a2r
@@ -360,6 +427,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -389,6 +462,11 @@ type P { n int; mut fn bump() { self.n = self.n + 2 } }; fn main() int { var p =
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
 exit: 42
 
 ### Probe a2r
@@ -423,6 +501,26 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "verify.immutable-write"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.immutable-write"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: expr `e2`: local `l0` is immutable and cannot be mutably borrowed"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "verify.immutable-write"
+
+
 ## Case: 130-mut-alias-rejected
 id: "av.parity.1086.mut-alias-rejected"
 tags: ["av-language-parity", "plan-1086"]
@@ -441,6 +539,26 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "verify.mut-conflict"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.mut-conflict"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.mut-conflict: multiple accesses to local `p` during one mutable call"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "verify.mut-conflict"
+
 
 ## Case: 140-view-basic
 id: "legacy.14_borrow.001_view_basic"
@@ -470,6 +588,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 150-view-multiple
 id: "legacy.14_borrow.002_view_multiple"
 entry-mode: "program"
@@ -497,6 +637,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 84
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 84
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -539,6 +685,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 170-view-preserves
 id: "legacy.14_borrow.005_view_preserves"
 entry-mode: "program"
@@ -565,6 +733,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 100
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 100
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -606,6 +780,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -649,6 +829,12 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 30
+
+
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
@@ -688,6 +874,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 15
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 15
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -730,6 +922,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "first"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:first
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 220-str-sliceview
 id: "legacy.14_borrow.012_str_sliceview"
 entry-mode: "program"
@@ -757,6 +971,28 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello world"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello world
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
 
 ## Case: 230-str-slice-multi
 id: "legacy.14_borrow.013_str_slice_multi"
@@ -787,6 +1023,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "[hello, hello]"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:[hello, hello]
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 240-str-slice-nested
 id: "legacy.14_borrow.014_str_slice_nested"
 entry-mode: "program"
@@ -815,6 +1073,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 250-str-slice-take
 id: "legacy.14_borrow.016_str_slice_take"
 entry-mode: "program"
@@ -842,6 +1122,28 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
 
 ## Case: 260-str-slice-mixed
 id: "legacy.14_borrow.017_str_slice_mixed"
@@ -872,6 +1174,18 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "mir.mut-conflict"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.admit.mir: Invalid { code: 'mir.mut-conflict', message: 'MOVE of `s` conflicts an active borrow', span: Some(SpanInfo { func: 0, start: 39, end: 45 }) }"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "mir.mut-conflict"
+
+
 ## Case: 270-str-slice-preserves
 id: "legacy.14_borrow.018_str_slice_preserves"
 entry-mode: "program"
@@ -899,6 +1213,28 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "hello"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
 
 ## Case: 280-mutfn-int-return
 id: "legacy.99_plan231.006_mutfn_int_return"
@@ -950,6 +1286,26 @@ v1: 2
 v2: 1
 mutfn int return OK
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+v1: 2
+v2: 1
+mutfn int return OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 290-mutfn-void-return
 id: "legacy.99_plan231.007_mutfn_void_return"
@@ -1004,6 +1360,25 @@ count: 3
 mutfn void return OK
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+count: 3
+mutfn void return OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 300-like-vmtest09
 id: "legacy.99_plan231.008_like_vmtest09"
 entry-mode: "program"
@@ -1057,6 +1432,25 @@ channel: "unit"
 count: 3
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+=== Self field access test ===
+count: 3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 310-mutfn-print-direct
 id: "legacy.99_plan231.009_mutfn_print_direct"
 entry-mode: "program"
@@ -1104,6 +1498,25 @@ channel: "unit"
 3
 mutfn print direct OK
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+3
+mutfn print direct OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 320-mutfn-int-no-fstr
 id: "legacy.99_plan231.010_mutfn_int_no_fstr"
@@ -1156,6 +1569,26 @@ channel: "unit"
 mutfn int no fstr OK
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+2
+1
+mutfn int no fstr OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 330-return-external-view
 id: "av.parity.1086.return-external-view"
 entry-mode: "program"
@@ -1172,6 +1605,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -1205,6 +1644,27 @@ stage: "verify"
 code: "mir.borrow-escape"
 message-contains: "rooted at this frame"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-expr"
+message-contains: "borrow-escape"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.borrow-escape: Invalid { code: 'mir.borrow-escape', message: 'returned view `slot#5` is rooted at this frame's slot `s` (dies at return)', span: Some(SpanInfo { func: 0, start: 63, end: 64 }) "
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "mir.borrow-escape"
+
+
 ## Case: 350-borrow-loop
 id: "av.parity.1086.borrow-loop"
 entry-mode: "program"
@@ -1221,6 +1681,12 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -1263,6 +1729,28 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "[10, 20]"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:[10, 20]
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing/truncated/over-cap stderr"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 370-borrow-diff-types
 id: "legacy.14_borrow.010_borrow_diff_types"
 entry-mode: "program"
@@ -1290,6 +1778,28 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "[42, \"hello\"]"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:[42, "hello"]
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
 
 ## Case: 380-field-rw
 id: "legacy.99_idiom2.m01_field_rw"
@@ -1348,6 +1858,27 @@ inc=12
 after set_to=99
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+get=10
+inc=11
+inc=12
+after set_to=99
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 390-receiver-forms
 id: "legacy.99_idiom2.m08_receiver_forms"
 entry-mode: "program"
@@ -1403,6 +1934,27 @@ after=300
 after_self=300
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+short=3
+self=3
+after=300
+after_self=300
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 400-method-name-set
 id: "legacy.99_idiom2.m09_method_name_set"
 entry-mode: "program"
@@ -1447,6 +1999,24 @@ channel: "unit"
 set_get=42
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+set_get=42
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 410-str-param
 id: "legacy.08_strings.013_str_param"
 entry-mode: "program"
@@ -1478,6 +2048,24 @@ channel: "unit"
 ```text
 5
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+5
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 420-simple-for-option
 id: "legacy.99_plan231.003_simple_for_option"
@@ -1542,6 +2130,25 @@ total: 6
 for-option OK
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+total: 6
+for-option OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 430-for-option-no-is
 id: "legacy.99_plan231.004_for_option_no_is"
 entry-mode: "program"
@@ -1596,6 +2203,26 @@ got: 2
 got: 1
 done
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+got: 2
+got: 1
+done
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 440-mutfn-no-loop
 id: "legacy.99_plan231.005_mutfn_no_loop"
@@ -1655,6 +2282,27 @@ v3: None
 mutfn no loop OK
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+v1: 2
+v2: 1
+v3: None
+mutfn no loop OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 450-legacy-15-nested-mutation-015-self-list-push
 id: "legacy.15_nested_mutation.015_self_list_push"
 entry-mode: "program"
@@ -1705,6 +2353,24 @@ channel: "unit"
 3
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+3
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 460-mut-basic
 id: "legacy.14_borrow.003_mut_basic"
 entry-mode: "program"
@@ -1739,6 +2405,28 @@ result: "hello world"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:hello world
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
+
 ## Case: 470-str-slice-in-array
 id: "legacy.14_borrow.015_str_slice_in_array"
 entry-mode: "program"
@@ -1771,6 +2459,28 @@ result: "[\"hello\", \"world\"]"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:["hello", "world"]
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-N3"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
+skip-owner: "PLAN-1144"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+
 
 ## Case: 480-nested-mutfn
 id: "legacy.99_plan231.001_nested_mutfn"
@@ -1853,6 +2563,25 @@ SSE parser OK
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+events: 1
+SSE parser OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 490-direct-drain
 id: "legacy.99_plan231.002_direct_drain"
 entry-mode: "program"
@@ -1930,6 +2659,25 @@ direct drain OK
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+events: 1
+direct drain OK
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 500-sub-semantics
 id: "legacy.08_strings.017_sub_semantics.sub_semantics"
 entry-mode: "program"
@@ -1983,6 +2731,28 @@ o
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+el
+ell
+el
+
+o
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 510-loop-concat-churn
 id: "legacy.08_strings.018_loop_concat_churn"
 entry-mode: "program"
@@ -2026,6 +2796,24 @@ res *.tmp|res *.bak|res *.log|
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+res *.tmp|res *.bak|res *.log|
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 520-slice
 id: "legacy.99_slice.001_slice"
@@ -2080,6 +2868,24 @@ channel: "unit"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+99_slice: all assertions passed
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
 
 ## Case: 530-legacy-29-list-shims-002-struct-list
 id: "legacy.29_list_shims.002_struct_list"
@@ -2138,6 +2944,32 @@ beta
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+2
+alpha
+beta
+beta
+1
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.instruction: closures native instruction ListFieldView { dst: 10, base: 1, index: 9, path: [0] } is not supported"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 540-struct-in-array
 id: "legacy.10_types.036_struct_in_array"
 entry-mode: "program"
@@ -2190,6 +3022,25 @@ second id ok
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+array field ok
+second id ok
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 550-heaprc-string-pool
 id: "legacy.08_strings.016_heaprc_string_pool"
 entry-mode: "program"
@@ -2230,6 +3081,15 @@ exit: 50000
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 50000
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -2277,6 +3137,31 @@ code: "av.trap.list-index"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-04"
+skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "av.trap.list-index"
+
+
 ## Case: 570-copy-independent
 id: "av.parity.1086.copy-independent"
 entry-mode: "program"
@@ -2313,6 +3198,25 @@ after
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+before
+after
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
 ## Case: 580-explicit-owned-record
 id: "av.parity.1086.explicit-owned-record"
 entry-mode: "program"
@@ -2345,6 +3249,26 @@ code: "source.view-escape"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.view-escape"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.view-escape"
+
 
 ## Case: 590-mutable-legacy-record
 id: "av.parity.1086.mutable-legacy-record"
@@ -2379,6 +3303,26 @@ code: "source.view-escape"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.view-escape"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.view-escape: a whole owned element is a view, not a value; read through it (`the bound value.get(i)`, field projection) or move it out (`remove`)"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.view-escape"
+
+
 ## Case: 600-unicode-find-slice
 id: "av.parity.1086.unicode-find-slice"
 entry-mode: "program"
@@ -2408,6 +3352,11 @@ exit: 2
 
 ```text
 ```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 2
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -2457,3 +3406,167 @@ channel: "unit"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+河道😀
+5
+0
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 0
+
+## Case: 620-move-transfer-value
+id: "av.parity.1145.move-transfer-value"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Boxed { n int }
+fn consume(move b Boxed) int { return b.n }
+fn main() int {
+  let b = Boxed(7)
+  let x = consume(b.move)
+  return x
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.ownership-required"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C2"
+skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "mir.ownership-required"
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:7
+```
+
+## Case: 630-repeat-move-keeps-source-live
+id: "av.parity.1145.repeat-move-keeps-source-live"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+type Boxed { n int }
+fn consume(move b Boxed) int { return b.n }
+fn main() int {
+  let b = Boxed(7)
+  let x = consume(b.move)
+  let y = consume(b.move)
+  return x + y
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "mir.ownership-required"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C2"
+skip-reason: "native language lane named gap mn.unsupported.mir: mir.mir.ownership-required: Invalid { code: 'mir.ownership-required', message: 'MOVE of copyable type 1 (ownership transfer is for owned data)', span: Some(SpanInfo { func: 1, start: 118, end: 124 }) "
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "mir.ownership-required"
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:14
+```
+
+## Case: 640-immutable-write-named-rejection
+id: "av.parity.1145.immutable-write-named-rejection"
+tags: ["av-language-parity", "plan-1145"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+  let x = 1
+  x = 2
+  return x
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "verify.immutable-write"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-C2"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: local `l0` is immutable and cannot be assigned"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "verify"
+code: "verify.immutable-write"
+
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+stage: "verify"
+code: "verify.immutable-write"

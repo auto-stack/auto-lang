@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{
     computed_fn, is_model_record_list, live_view, text_diag, widget_input_params,
     widget_prop_evaluator, widget_prop_type, widget_value_params, AgeWidgetProperty, AgeWidgetRef, AgeWidgetRefs,
-    PackagedAgeComponent, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, WIDGET_CONTEXT_BINDING,
+    PackagedAgeComponent, ViewScope, AGE_PACKAGE_HIDDEN_PREFIX, WIDGET_CONTEXT_BINDING, WIDGET_VIEWPORT_BINDING,
 };
 use crate::atom_text::{Diagnostic, Span};
 use crate::source::age_component::{
@@ -36,6 +36,8 @@ pub struct AgeWidgetRuntimeComponent {
     pub navigation: bool,
     /// Host-only transition for a mount token and logical viewport width.
     pub context_handler: Option<String>,
+    /// PLAN-1135: handler the host tells the visible item range to, as one str.
+    pub viewport_handler: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -239,8 +241,9 @@ fn add_runtime_properties(
                 .iter()
                 .find_map(|item| match item {
                     ComponentViewItem::Entry(entry) if entry.key == *name => match &entry.value {
-                        ComponentEntryValue::Expr(value) => Some(value),
-                        _ => None,
+                        ComponentEntryValue::Expr(value) => Some(value.clone()),
+                        // PLAN-1156: a conditional property evaluates its arms live too.
+                        other => super::conditional_entry_expr(other),
                     },
                     _ => None,
                 })
@@ -248,10 +251,10 @@ fn add_runtime_properties(
             let symbol = format!("{}_runtime", evaluators[0]);
             let binding = FieldBinding::runtime_at(index, node, &model.name);
             let scope = ViewScope::with_binding(&symbol, node, binding, &[])?;
-            let value = if is_model_record_list(&ty, expression) {
-                expression.clone()
+            let value = if is_model_record_list(&ty, &expression) {
+                expression
             } else {
-                scope.rename(expression)?
+                scope.rename(&expression)?
             };
             let mut function = widget_prop_evaluator(symbol.clone(), value, &ty, false);
             function.params = widget_input_params(node);
@@ -362,6 +365,7 @@ fn add_model(
         focus: outbound::has_focus(node),
         navigation: outbound::has_navigation(node),
         context_handler: context_handler(node)?,
+        viewport_handler: viewport_handler(node)?,
     };
     let model_param = runtime_model_param(node, index);
     let binding = model_param.as_ref().map_or_else(
@@ -382,6 +386,9 @@ fn add_model(
         for member in &node.members {
             if member.role == "computed" {
                 if let Some(value) = &member.value {
+                    // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
+                    let inlined = super::inline_view_data_reads(node, value);
+                    let value = inlined.as_ref().unwrap_or(value);
                     let value = rename_expr(value, binding, &node.fields)?;
                     let Item::Fn(mut function) =
                         computed_fn(runtime_computed_name(index, &member.name), value)
@@ -458,11 +465,11 @@ fn add_model(
         {
             continue;
         }
-        let unsupported = || {
+        let unsupported = |stage: &str| {
             vec![text_diag(
                 "source.age.widget-runtime-handler",
                 format!(
-                    "cannot emit a checked widget transition for handler `{}`",
+                    "cannot emit a checked widget transition for handler `{}` ({stage})",
                     handler.msg
                 ),
                 handler.span,
@@ -475,10 +482,10 @@ fn add_model(
         let Some(Item::Fn(function)) =
             handler_check_fn(node, index, ordinal, &handler_prefix, true).transpose()?
         else {
-            return Err(unsupported());
+            return Err(unsupported("check function"));
         };
         let Some(mut function) = model_transition(node, &model_param, model, &queues, function) else {
-            return Err(unsupported());
+            return Err(unsupported("model transition"));
         };
         // PLAN-110：通道调用 → 出站 tape（消息名 = 通道参数名，实参按 str 文本化）。
         if !handler.channel_calls.is_empty() {
@@ -636,14 +643,39 @@ fn context_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnosti
         return Err(fail());
     }
     for ((param, _), ty) in handler.params.iter().zip(["str", "int"]) {
+        // PLAN-1135: a widget that keeps guards for the old VM lanes is
+        // specialized for them, and its text fields are then spelled `Str`,
+        // the old name of the same type.
+        let same_type = |field: &str| field == ty || (ty == "str" && field == "Str");
         let stores = handler.stmts.iter().any(|stmt| {
             let ComponentStmt::Assign(assign) = stmt else { return false };
             matches!(&assign.rhs.kind, ExprKind::Var(value) if &value.name == param)
-                && node.fields.iter().any(|field| field.name == assign.field && field.mutable && field.ty == ty)
+                && node.fields.iter().any(|field| field.name == assign.field && field.mutable && same_type(&field.ty))
         });
         if !stores {
             return Err(fail());
         }
+    }
+    Ok(Some(name.clone()))
+}
+
+/// PLAN-1135: `"widget:viewport"` names a handler taking one str. Unlike the context
+/// binding the payload is not fixed by the compiler, so the handler body is the author's.
+fn viewport_handler(node: &ComponentNode) -> Result<Option<String>, Vec<Diagnostic>> {
+    let mut rows = node.members.iter()
+        .filter(|row| row.role == "bind" && row.name == WIDGET_VIEWPORT_BINDING);
+    let Some(row) = rows.next() else { return Ok(None) };
+    let fail = || vec![text_diag("source.age.widget-viewport",
+        "widget:viewport must bind one handler that takes a str payload",
+        row.span)];
+    if rows.next().is_some() {
+        return Err(fail());
+    }
+    let name = row.text.as_ref().ok_or_else(fail)?;
+    node.handlers.iter().find(|handler| &handler.msg == name).ok_or_else(fail)?;
+    let message = node.messages.iter().find(|message| &message.name == name).ok_or_else(fail)?;
+    if message.payload != ["str"] {
+        return Err(fail());
     }
     Ok(Some(name.clone()))
 }

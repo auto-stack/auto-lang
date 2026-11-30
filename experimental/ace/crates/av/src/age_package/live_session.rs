@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use ace_av_core::contract::{ExecOutcome, Value, TEXT_RUNTIME_CAPABILITY};
 use ace_av_core::function_code::FunctionCode;
 use ace_av_core::http_client::HttpProvider;
+pub use ace_av_core::widget_host::WidgetHostProvider;
 use ace_av_core::mir::{
     CalleeRef, FnSig, MirBlock, MirFunction, MirGlobal, MirInstr, MirModule, MirSlot, MirType,
     SlotKind, Terminator,
@@ -23,7 +24,8 @@ pub use ace_av_core::program_snapshot::HostInput;
 use ace_av_core::program_snapshot::{PreparedGlobalUpdate, ProgramSnapshot, StoreLayout};
 use ace_av_core::span_map::SpanSegments;
 use ace_av_core::{
-    execute_program_entry_args, execute_program_http_resumable, EntryArg, HttpEntryOutcome,
+    execute_program_entry_args_with_hosts, execute_program_http_resumable_with_widget_host,
+    EntryArg, HttpEntryOutcome, SuspendedHttp,
 };
 use ace_core::source::age_package::{
     AgePackageCompilation, AgePackageDescription, AgeWidgetRefs, AGE_PACKAGE_HIDDEN_PREFIX,
@@ -38,6 +40,7 @@ mod children;
 mod store;
 mod watch;
 use children::{Children, ChildrenProgram};
+pub use children::ChildInstance;
 pub use store::{WidgetStoreLease, WidgetStoreOwner};
 
 /// Verified code is shared by all mounts. Each session owns its model and other cells.
@@ -74,6 +77,11 @@ pub struct WidgetSession {
     context_token: Option<String>,
     viewport_width: Cell<i32>,
     http_worker: RefCell<Option<WidgetHttpWorker>>,
+    widget_host: RefCell<Option<Arc<Mutex<dyn WidgetHostProvider>>>>,
+    /// PLAN-1134（T-02）：owner 模式下最近一次挂起的帧（`execute` 单步写出）。
+    parked_out: RefCell<Option<SuspendedHttp>>,
+    /// PLAN-1134（T-02）：owner 在续跑段之前放入的挂起帧（`execute` 取走）。
+    resume_in: RefCell<Option<SuspendedHttp>>,
     /// One lease per Store the root binds, in `use` order.
     store: Vec<(StoreLayout, Arc<WidgetStoreLease>)>,
     store_version: RefCell<Option<Vec<u64>>>,
@@ -86,6 +94,9 @@ struct WidgetHttpWorker {
     cancel: Arc<CancelFlag>,
     started: Instant,
     timeout: Duration,
+    /// PLAN-1134（T-02）：true = 每次 `execute` 只跑一段，挂起即交还 owner
+    /// 循环（实例 owner 线程在段之间处理同实例的其它事件）。
+    owner_step: bool,
 }
 
 struct HttpWorkerScope<'a> {
@@ -126,6 +137,26 @@ pub struct WidgetChildTimer {
     pub mount: u64,
     pub message: String,
     pub every_ms: u32,
+}
+
+/// PLAN-1134（T-02）：`execute` 在 owner 模式下挂起时返回的哨兵错误——调用方
+/// （实例 owner 循环）据此知道"本段停在 HTTP 上、事务已回滚、帧在 `take_parked`"。
+pub const PARKED: &str = "ace.desktop.widget-parked";
+
+/// PLAN-1134（T-02）：一个在 HTTP 上挂起、等待 owner 续跑的 widget 事件。
+pub struct ParkedWidgetEvent {
+    pub message: String,
+    susp: Option<SuspendedHttp>,
+    park_model: Option<std::rc::Rc<ace_av_core::contract::RecordValue>>,
+    pub started: Instant,
+}
+
+/// PLAN-1134（T-02）：推进一个挂起事件一段的结果。
+pub enum ParkedStep {
+    /// handler 完成；`conflicts` = 挂起期间被并发改写、本事件零提交的字段名。
+    Done { conflicts: Vec<String> },
+    /// handler 再次挂起。
+    Parked,
 }
 
 pub struct PreparedWidgetUpdate<'a, T> {
@@ -271,7 +302,7 @@ impl WidgetProgram {
         }
         let children = (!root.imported_stores.is_empty() || compiled.widget_runtime.iter().any(|runtime| {
             runtime.outbound || runtime.focus || runtime.navigation || runtime.context_handler.is_some()
-                || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
+                || runtime.viewport_handler.is_some() || !runtime.watches.is_empty() || (runtime.node != index && !runtime.timers.is_empty())
         }))
             .then(|| ChildrenProgram::prepare(compiled, &mut mir, index, model_cell as u32))
             .transpose()?;
@@ -434,6 +465,23 @@ impl WidgetProgram {
         Ok(session)
     }
 
+    /// PLAN-120（T-14）：带**已挂宿主通道**的打开。入口/初始化处理器在
+    /// `start` 里就执行，`Env.get` 这类控件内建若在那里被调用，必须先挂好
+    /// provider——先 open 后 `set_widget_host` 会得到
+    /// `widget.host: no host provider attached`。
+    pub fn open_with_viewport_host(
+        self: &Arc<Self>,
+        generation: u64,
+        viewport_width: i32,
+        limits: &ExecLimits,
+        host: Arc<Mutex<dyn WidgetHostProvider>>,
+    ) -> Result<WidgetSession, String> {
+        let session = self.link(generation, viewport_width)?;
+        session.set_widget_host(host);
+        session.start(limits)?;
+        Ok(session)
+    }
+
     /// Open with a host HTTP provider in scope. The initializer and `Init` run
     /// inside the worker scope, so a start-up handler may wait for a reply. This
     /// call can block for the reply and must stay off the UI thread.
@@ -497,6 +545,9 @@ impl WidgetProgram {
             context_token: self.context_handler.as_ref().map(|_| fresh_context_token()),
             viewport_width: Cell::new(viewport_width.max(0)),
             http_worker: RefCell::new(None),
+            widget_host: RefCell::new(None),
+            parked_out: RefCell::new(None),
+            resume_in: RefCell::new(None),
             store: Vec::new(),
             store_version: RefCell::new(None),
             queue_root_forwards: Cell::new(false),
@@ -542,11 +593,36 @@ impl WidgetSession {
         timeout: Duration,
         operation: impl FnOnce() -> T,
     ) -> T {
+        self.with_http_worker_mode(provider, cancel, timeout, false, operation)
+    }
+
+    /// PLAN-1134（T-02）：同 [`Self::with_http_worker`]，但 `execute` **单步**——
+    /// handler 在 HTTP 上挂起时立刻把帧交还调用方（[`WidgetSession::take_parked`]），
+    /// 由实例 owner 循环决定何时续跑（见 [`WidgetSession::resume_parked_event`]）。
+    pub fn with_http_worker_owner<T>(
+        &self,
+        provider: Arc<Mutex<dyn HttpProvider>>,
+        cancel: Arc<CancelFlag>,
+        timeout: Duration,
+        operation: impl FnOnce() -> T,
+    ) -> T {
+        self.with_http_worker_mode(provider, cancel, timeout, true, operation)
+    }
+
+    fn with_http_worker_mode<T>(
+        &self,
+        provider: Arc<Mutex<dyn HttpProvider>>,
+        cancel: Arc<CancelFlag>,
+        timeout: Duration,
+        owner_step: bool,
+        operation: impl FnOnce() -> T,
+    ) -> T {
         let previous = self.http_worker.replace(Some(WidgetHttpWorker {
             provider,
             cancel,
             started: Instant::now(),
             timeout,
+            owner_step,
         }));
         let _scope = HttpWorkerScope { slot: &self.http_worker, previous };
         operation()
@@ -554,6 +630,10 @@ impl WidgetSession {
 
     pub fn set_viewport_width(&self, width: i32) {
         self.viewport_width.set(width.max(0));
+    }
+
+    pub fn set_widget_host(&self, provider: Arc<Mutex<dyn WidgetHostProvider>>) {
+        self.widget_host.replace(Some(provider));
     }
 
     fn apply_context(&self, entry: &str, token: &str, limits: &ExecLimits) -> Result<(), String> {
@@ -602,9 +682,11 @@ impl WidgetSession {
         args: &[EntryArg<'_>],
         limits: &ExecLimits,
     ) -> Result<Value, String> {
+        let widget_host = self.widget_host.borrow().clone();
         let worker = self.http_worker.borrow();
         let outcome = if let Some(worker) = worker.as_ref() {
-            let mut resume = None;
+            // PLAN-1134（T-02）：owner 模式下由外部传入上一次挂起的帧。
+            let mut resume = self.resume_in.borrow_mut().take();
             loop {
                 if worker.cancel.load(Ordering::Relaxed) {
                     break ExecOutcome::Cancelled;
@@ -615,19 +697,27 @@ impl WidgetSession {
                         span: None,
                     };
                 }
-                match execute_program_http_resumable(
+                match execute_program_http_resumable_with_widget_host(
                     &self.snapshot, name, limits, &worker.cancel, args,
-                    Some(Arc::clone(&worker.provider)), resume,
+                    Some(Arc::clone(&worker.provider)), widget_host.clone(), resume, None,
                 ) {
                     HttpEntryOutcome::Completed(outcome, _) => break outcome,
-                    HttpEntryOutcome::Suspended(pending) => {
+                    // 分片/挂起同一处置：帧保留、短睡眠后继续。
+                    HttpEntryOutcome::Suspended(pending) | HttpEntryOutcome::Sliced(pending) => {
+                        if worker.owner_step {
+                            // 单步：帧交还 owner 循环（事务按失败回滚——本事件尚未提交）。
+                            *self.parked_out.borrow_mut() = Some(pending);
+                            return Err(PARKED.into());
+                        }
                         resume = Some(pending);
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }
             }
         } else {
-            execute_program_entry_args(&self.snapshot, name, limits, &CancelFlag::new(false), args).0
+            execute_program_entry_args_with_hosts(
+                &self.snapshot, name, limits, &CancelFlag::new(false), args, None, widget_host,
+            ).0
         };
         match outcome {
             ExecOutcome::Success { value, .. } => Ok(value),
@@ -830,6 +920,52 @@ impl WidgetSession {
         self.children.borrow().timers.clone()
     }
 
+    /// PLAN-120：当前组合视图里已挂载的子件实例（按渲染位置排序）。宿主
+    /// 按 `instance` 代号维持每实例会话，重挂后代号变化即丢弃旧状态。
+    pub fn child_instances(&self) -> Vec<ChildInstance> {
+        match &self.program.children {
+            Some(program) => program.instances(&self.children.borrow()),
+            None => Vec::new(),
+        }
+    }
+
+    /// PLAN-120：读一个已挂载子件 model 的标量字段（宿主读回面）。
+    pub fn child_scalars(
+        &self,
+        position: &[usize],
+    ) -> Result<Vec<(String, ComponentFieldValue)>, String> {
+        let program = self
+            .program
+            .children
+            .as_ref()
+            .ok_or("widget has no live child instances")?;
+        program.child_scalars(&self.children.borrow(), position)
+    }
+
+    /// PLAN-120：写一个已挂载子件 model 的标量字段（宿主回写面）。与一次
+    /// 事件派发同样在全局事务里提交：失败不留下半写状态。
+    pub fn set_child_scalar(
+        &self,
+        position: &[usize],
+        name: &str,
+        value: ComponentFieldValue,
+    ) -> Result<(), String> {
+        self.transaction(|| {
+            let program = self
+                .program
+                .children
+                .as_ref()
+                .ok_or("widget has no live child instances")?;
+            program.set_child_scalar(
+                self,
+                &mut self.children.borrow_mut(),
+                position,
+                name,
+                value,
+            )
+        })
+    }
+
     /// Deliver a child event from the current rendered widget path.
     pub fn dispatch_child(
         &self,
@@ -871,6 +1007,123 @@ impl WidgetSession {
                 live_view::decode_view(self.execute(entry, &[], limits)?)
             })
         })
+    }
+
+    /// PLAN-1134（T-02）：取走本线程刚挂起的 handler 帧，登记为一个**挂起事件**。
+    ///
+    /// `park_model` 记下首次挂起时已提交的模型——续跑完成时据此识别"挂起期间被
+    /// 同实例其它事件改过的字段"。
+    pub fn take_parked(&self, message: &str) -> Option<ParkedWidgetEvent> {
+        let susp = self.parked_out.borrow_mut().take()?;
+        Some(ParkedWidgetEvent {
+            message: message.to_owned(),
+            susp: Some(susp),
+            park_model: self.owned_model(),
+            started: Instant::now(),
+        })
+    }
+
+    /// 模型的**深拷贝**（`global_cells()` 里的 `Rc<RecordValue>` 与活模型别名共享，
+    /// 留作对照的快照必须自己持有字段）。
+    fn owned_model(&self) -> Option<std::rc::Rc<ace_av_core::contract::RecordValue>> {
+        match self.snapshot.global_cells().get(self.program.model_cell) {
+            Some(Value::Record(record)) => Some(std::rc::Rc::new(ace_av_core::contract::RecordValue {
+                ty: record.ty.clone(),
+                fields: record.fields.clone(),
+            })),
+            _ => None,
+        }
+    }
+
+    /// PLAN-1134（T-02）：推进一个挂起事件**一段**（在它自己的 Store 事务里）。
+    ///
+    /// - handler 再次挂起 → [`ParkedStep::Parked`]（帧放回 `parked`，事务未提交）；
+    /// - handler 完成 → 只提交**本事件自己的字段增量**：挂起期间被其它事件改过、且
+    ///   本事件也写了的模型字段保留并发者的值（并发者胜出），字段名经
+    ///   [`ParkedStep::Done::conflicts`] 交给调用方结算终态。
+    ///
+    /// "本事件也写了"的判据是运行时的：续跑后的值 ≠ 挂起前的值（挂起时事务已回滚，
+    /// `park_model` 即本事件开始前的模型）。
+    ///
+    /// 局限（具名）：写入值与挂起前相同的写入按零变更处理（并发者保留、不报
+    /// `Conflict`——结果状态与冲突路径一致）；不区分"读依赖被改"的 `stale`；子实例
+    /// 模型不参与合并。
+    pub fn resume_parked_event(
+        &self,
+        parked: &mut ParkedWidgetEvent,
+        limits: &ExecLimits,
+        dispatch: impl FnOnce() -> Result<(), String>,
+    ) -> Result<ParkedStep, String> {
+        let susp = parked
+            .susp
+            .take()
+            .ok_or_else(|| "ace.desktop.widget-parked: event is not parked".to_string())?;
+        let before = self.owned_model();
+        // 挂起期间被同实例其它事件改过的字段（并发者）。
+        let concurrent: Vec<usize> = match (&parked.park_model, &before) {
+            (Some(then), Some(now)) => (0..self.program.fields.len())
+                .filter(|&i| i < then.fields.len() && i < now.fields.len())
+                .filter(|&i| then.fields[i] != now.fields[i])
+                .collect(),
+            _ => Vec::new(),
+        };
+        *self.resume_in.borrow_mut() = Some(susp);
+        self.parked_out.borrow_mut().take();
+        let park_model = parked.park_model.clone();
+        let mut conflicts: Vec<usize> = Vec::new();
+        let result = self.routed_transaction(limits, || {
+            // 重走该事件原本的派发入口（根/子实例）：`execute` 取到 `resume_in` 后从帧
+            // 续跑，入口参数不再使用；派发自己的事务收集根效应。
+            dispatch()?;
+            let (Some(then), Some(now)) = (park_model.as_ref(), before.as_ref()) else {
+                return Ok(());
+            };
+            let cells = self.snapshot.global_cells();
+            let Some(Value::Record(post)) = cells.get(self.program.model_cell) else {
+                return Err("ace.desktop.widget-parked: model cell is not a record".into());
+            };
+            // 本事件自己的写入 = 续跑后值 ≠ 挂起前值（挂起时事务已回滚，`park_model`
+            // 就是本事件开始前的模型）。handler 尾声整体回写的其余字段不算写入。
+            let own_write = |i: usize| i < then.fields.len() && post.fields[i] != then.fields[i];
+            let mut merged = ace_av_core::contract::RecordValue {
+                ty: post.ty,
+                fields: post.fields.clone(),
+            };
+            for &index in &concurrent {
+                if let Some(kept) = now.fields.get(index) {
+                    if own_write(index) {
+                        conflicts.push(index);
+                    }
+                    // 并发者胜出：本事件对这些字段零提交。
+                    merged.fields[index] = kept.clone();
+                }
+            }
+            self.snapshot.replace_global_cell(
+                self.program.model_cell,
+                Value::Record(std::rc::Rc::new(merged)),
+            )?;
+            Ok(())
+        });
+        match result {
+            Ok(()) => Ok(ParkedStep::Done {
+                conflicts: conflicts
+                    .iter()
+                    .map(|&index| self.program.fields[index].0.clone())
+                    .collect(),
+            }),
+            Err(error) if error == PARKED => {
+                let susp = self
+                    .parked_out
+                    .borrow_mut()
+                    .take()
+                    .ok_or_else(|| "ace.desktop.widget-parked: missing parked frame".to_string())?;
+                parked.susp = Some(susp);
+                Ok(ParkedStep::Parked)
+            }
+            Err(error) => {
+                Err(error)
+            }
+        }
     }
 
     pub fn directory_reply(
@@ -1474,6 +1727,124 @@ store CounterStore {
         assert!(from_child.contains("root 2") && from_child.contains("child 2 draft 1"), "{from_child}");
         let separate = view(&second);
         assert!(separate.contains("root 0") && separate.contains("child 0 draft 0"), "{separate}");
+    }
+
+    /// PLAN-120（FileDialog 可行性探针）：宿主必须能对已挂载子件的 model
+    /// 做"读命令 → 写回视图/事件"的回合。这里用与 FileDialog 同形的子件
+    /// 夹具钉住四件事：`child_instances` 按渲染位置找到实例；`child_scalars`
+    /// 读回子件 handler 写下的命令；`set_child_scalar` 写回的字段在下一次
+    /// 子件 Tick 被消费；子件 outbound 事件到达父件 handler。
+    #[test]
+    fn a_host_can_read_and_write_a_mounted_child_model_field() {
+        let input = |package: &str, id: &str, source: &str| PackageModuleInput {
+            package: package.into(),
+            version: "1.0.0".into(),
+            id: id.into(),
+            source: source.into(),
+            provider: None,
+        };
+        let parent = r#"
+widget App {
+    use { package: picker from "./picker" }
+    msg { Accepted(str) }
+    model { var seen str = "" }
+    on { .Accepted(payload) -> { .seen = payload } }
+    view {
+        col {
+            file-picker () {}
+            text f"seen ${.seen}" {}
+        }
+    }
+}
+"#;
+        let child = r#"
+widget FilePicker {
+    model {
+        var interval int = 50
+        var command str = ""
+        var active bool = false
+    }
+    msg { Tick, Arm }
+    on {
+        .Arm -> { .command = "open" }
+        .Tick -> { .active = .command == "confirm" }
+    }
+    view { text f"cmd ${.command}" {} }
+}
+"#;
+        let compiled = compile_age_package_widget_runtime(
+            &[input("app", "app", parent), input("picker", "picker", child)],
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &[PACKAGES_CAPABILITY.into()],
+        )
+        .unwrap_or_else(|diagnostics| panic!("the probe fixture must compile: {diagnostics:?}"));
+        let program = WidgetProgram::prepare(&compiled, "app::app").unwrap();
+        let limits = ExecLimits::default();
+        let session = program.open(1, &limits).unwrap();
+        session
+            .package_view(&compiled.description, &compiled.widget_refs, &limits)
+            .unwrap();
+        let instances = session.child_instances();
+        assert_eq!(instances.len(), 1, "{instances:?}");
+        let picker = &instances[0];
+        assert_eq!(picker.component, "FilePicker");
+        let position = picker.position.clone();
+        // 1) 子件自己的 handler 写下命令，宿主读回。
+        session.dispatch_child(&position, "Arm", &[], &limits).unwrap();
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .expect("the child model exposes its command");
+        assert_eq!(command.1, ComponentFieldValue::Str("open".into()));
+        // 2) 宿主写回与声明同型的字段；写回值可读回，并进入组合视图。
+        session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Str("confirm".into()))
+            .unwrap();
+        let fields = session.child_scalars(&position).unwrap();
+        assert_eq!(
+            fields
+                .iter()
+                .find(|(name, _)| name == "command")
+                .expect("the host-written field stays readable")
+                .1,
+            ComponentFieldValue::Str("confirm".into()),
+        );
+        let view = format!(
+            "{:?}",
+            session
+                .package_view(&compiled.description, &compiled.widget_refs, &limits)
+                .unwrap()
+        );
+        assert!(view.contains("cmd confirm"), "{view}");
+        // 3) 子件下一次 Tick 消费宿主写回的字段。
+        session.dispatch_child(&position, "Tick", &[], &limits).unwrap();
+        let active = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "active")
+            .expect("the child model exposes its active flag");
+        assert_eq!(active.1, ComponentFieldValue::Bool(true));
+        // 4) 未声明字段具名拒绝，不写坏模型。
+        let refused = session
+            .set_child_scalar(&position, "missing", ComponentFieldValue::Str("x".into()))
+            .unwrap_err();
+        assert!(refused.contains("unknown child field"), "{refused}");
+        // 5) 错误类型具名拒绝（`command` 是 str，写 bool 不生效）。
+        let refused = session
+            .set_child_scalar(&position, "command", ComponentFieldValue::Bool(true))
+            .unwrap_err();
+        assert!(refused.contains("not the written scalar kind"), "{refused}");
+        let command = session
+            .child_scalars(&position)
+            .unwrap()
+            .into_iter()
+            .find(|(name, _)| name == "command")
+            .unwrap();
+        assert_eq!(command.1, ComponentFieldValue::Str("confirm".into()));
     }
 
     /// PLAN-116（U05 020/030 真语料）：store 单元内的**限定自调用**

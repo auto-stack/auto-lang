@@ -225,6 +225,8 @@ fn suite_inventory_impl(
                     "source_ref": format!("{:?}", spec.source.payload),
                     "input_paths": std::iter::once(&spec.source.payload).chain(spec.files.iter().map(|f| &f.payload))
                         .filter_map(|p|match p {auto_test_case::contract::PayloadSpec::File(rel)=>Some(loaded.fixture_base.join(rel)),_=>None})
+                        // PLAN-1148: the declared import fixture is a run input too.
+                        .chain(case.import_module.iter().map(|m| loaded.fixture_base.join(&m.virtual_path)))
                         .chain(oracle.artifacts.iter().filter_map(|a|a.file.as_ref().map(|f|loaded.fixture_base.join(f)))).collect::<Vec<_>>(),
                     "oracle_sha256": oracle.oracle_sha256, "oracle_artifacts": artifacts,
                     "expected_exit": oracle.exit,
@@ -565,6 +567,10 @@ fn suite_migration_inventory_impl(
                 if let PayloadSpec::File(rel) = &f.payload {
                     input_paths.push(loaded.fixture_base.join(rel));
                 }
+            }
+            // PLAN-1148: the declared import fixture is a run input too.
+            if let Some(rel) = &spec.source.import_module {
+                input_paths.push(loaded.fixture_base.join(rel));
             }
             for (ordinal, check) in spec.checks.iter().enumerate() {
                 let (effective, _origins) = apply_defaults(check, &loaded.suite.defaults);

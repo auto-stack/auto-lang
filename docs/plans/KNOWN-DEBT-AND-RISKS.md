@@ -1,3 +1,25 @@
+## D-1153-01 — 011 `--source`：组件入口差四项组件面能力（OPEN，2026-11-28 PLAN-1153 首轮登记，2026-11-29 用户裁定：011 按包面收据结案）
+
+- **现象**：`examples/ui/011-calculator/src/front/app.at` 的组件入口 `--source` 退出 4；视图本身已可解析（含嵌套条件样式），剩下四项都是组件面没有的能力：① 模块级函数体里的 `while`/`break`（文法不收）；② `List<str>`（`element type str is not in the 822 element domain`）；③ `xs.remove(…)` 这类列表变更语句（`AGE expression statements must perform a unit effect`）；④ `math.pow`（组件面只给 `math.round` 铸了 f64 执行体，前门不收 `float`）。包面 `--project` 已装载并取得状态级＋画面收据（PLAN-1153 V-01）。
+- **owner**：待定。
+- **关闭条件**：011 的 `--source` 装载取得一帧（`ace_node_desktop_window --source <011-calculator>/src/front/app.at --instances 1 --hold-ms 4000 --min-frames 1` 退出 0）。2026-11-29 复核：四项仍未动。
+
+## D-1153-03 — 同一 handler 两次调用同一 helper、以及循环体里读 model 字段，被绑定期拒绝（OPEN，2026-11-29 PLAN-1153 T-06 复审 R6 登记）
+
+- **现象**：同一个 handler 里**两次调用同一个 helper**（`var a str = f(.x)` 之后 `var b str = f(.y)`）在绑定期报 `source.undefined: no local named self in scope`，诊断落在第二次调用所在行；只调一次通过，嵌套调用（`collect_ids(filter_tree(…))`）也通过。另一形：handler 的 `for` 循环体里读 model 字段（`for r in .rows { .shown = .shown + r.title }`）同样报 `no local named self`；改成先累加到局部、循环后再赋给字段则通过。两形都缩出过最小复现（PLAN-1153 第九轮途中），未修。
+- **owner**：待定。
+- **关闭条件**：两形都可编译并执行，各有永久用例。不在 011/018/026/007 的装载路径上，所以 PLAN-1153 未处理。
+
+## D-1153-04 — 018 另三条路由未通过：`/book/:id`、`/book/:id/chapter/:ch`、`/settings`（OPEN，2026-11-29 PLAN-1153 T-06 复审 R5 登记）
+
+- **现象**：018 `--project`（split 拓扑，`AUTO_UI_BACK_TOPOLOGY=split`）的壳件与路由页 `/`（bookshelf）已通过（标题、三本书的标题/作者/进度读回）；`navigate` 到另三条路由时 `routes.error` 如下，页面不出：
+  - `/book/2` → `ace.route.page: module "book_detail" (app::book_detail): source.syntax: expected \`fn\`, found \`widget\``
+  - `/book/2/chapter/1` → `ace.route.page: module "reading" (app::reading): source.syntax: expected \`fn\`, found \`widget\``（与 026 的 T-01 原始首错同类：路由页车道的 prep 不完整）
+  - `/settings` → `source.age.component-unsupported: module \`app::book_store\`: store \`BooksStore\` has no checked widget consumer`（PLAN-111 的「无消费者的 store 拒绝」规则；路由壳件内联的 store 不参与消费者检查）
+  - 复现：`ace_node_desktop_window --project <018-book-reader>/src/front/app.at --evidence <json> --instances 1 --hold-ms 6000 --min-frames 2 --script "1:navigate:/book/2"`，读证据的 `routes.error`（**`errors=[]` 不代表路由页通过**）。
+- **owner**：待定。
+- **关闭条件**：三条路由各自取得一帧且 `routes.error=None`。PLAN-1153 的 V-02 可观察验收（≥1 帧、`errors=[]`、标题与内容标签读回）由 `/` 满足，故未在本计划内闭合。
+
 ## D-1054-CL-INCOMPLETE — AAC Gen1 CL 矩阵仅 31/551 通过，T-14 转后续独立 Plan（OPEN，2026-11-26 PLAN-1054 scoped merge）
 
 - **现象**：PLAN-1054 Phase 1–3 已打通全主体 S（86 模块 Boot / 73 模块 Compiler）`Gen1 → Gen2 → Gen3` 原生自编译固定点与有界 PE 确定性/导入白名单验证（独立判定器在完整合成 CL 回执下产 `UnsignedCandidate`），但在 Phase 4 对规范 `language.suite.ad` 重放 `gen1_cl_matrix_replay`（`551` 校验项，壁钟 `88.24s`）仅得 **`31 PASS`、`248 FAIL`、`106 ERROR`、`128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options`、`1 no_paired_av_check`**；`certification::evaluate_bundle` 据实以 `cert.cl-incomplete` 拒绝签发完整 AAC 证书。
@@ -9,7 +31,7 @@
 - **关闭条件**：[1143](1143-aac-cl-three-generation-certification.md) 对同源 Gen1/Gen2/Gen3 各跑真实且完整的 CL/CS，所有 required 行符合原契约，独立认证越过 `cert.cl-incomplete` 并取得正式证据。
 - **进展（2026-11-26 PLAN-1141 落主）**：适配器/入口/选项接入债务已关闭——历史 `128 adapter_error`、`32 unsupported_entry`、`5 unsupported_av_options` 的对应项全部转为 PASS/FAIL/具名缺口；现行 `language.suite.ad`（37 文件/617 例）在 Gen1 上的 required 分母 599，收据 `aac-cl-receipt/1` 记录 34 PASS / 78 FAIL / 487 named_gap（owner PLAN-1142），0 adapter_error；逐行 `phase`/`code`/`gap_family`/`owner` 台账交 1142 分派、1143 认证。关闭条件不变。
 
-## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（OPEN，2026-11-26 PLAN-1137 merge 登记）
+## D-1137-01 — 分派语料用例对 AV 语料运行器只能具名跳过（CLOSED，2026-11-29 PLAN-1148 merge 关闭）
 
 [python-reflected-arithmetic.case.ad](../../crates/auto-lang/test/cases/language/20_script/python-reflected-arithmetic.case.ad)
 的 17 个分派用例依赖确定性模块
@@ -17,8 +39,10 @@
 导入路径。它们的 `### Probe av` 带语料检查级 `#ignore`，`case-av-language-parity` 记为 SKIP——`#ignore` 的文案由语料
 固定为 AV 阶段议题 `AV-ONLY-1078-1096`（owner PLAN-1078），会把这些跳过归到那条议题名下；真实原因是本条。
 用例本身没有欠账：`ace-abi` 的 `py_binop_1137`（AV）与 `ace-a2x-python` 的 `py_binop_1137`（A2PY）在同一份作者源上
-真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器；关闭条件=语料运行器具备夹具导入路径
+真运行并与手写参考逐值对照（PLAN-1137 复审确认）。owner=TestCase 语料运行器，由 [PLAN-1148](archive/1148-av-corpus-python-fixtures.md) 承接；关闭条件=语料运行器具备夹具导入路径
 （或可声明每用例的导入目录），移除这 17 个 `#ignore` 并由运行器直接运行。
+
+- **关闭收据（2026-11-29，PLAN-1148 交付提交 `36c9a3504`）**：关闭条件三项均已满足并经独立复审。① 语料运行器具备夹具导入路径：`### Auto` 的可选属性 `import-module: "<fixture 根相对路径>"`，TestCase 以 sidecar 准入规则读取、哈希并把字节物化到本次运行产物目录，AV worker 在该次运行自己的 provider 会话上把它放到模块搜索路径最前（运行前插入、运行后弹出）；声明与作用域见 [文档式用例](../specs/auto-test-case/document-cases.md) 的"导入夹具"条。② 17 个 `#ignore` 已全部移除（语料 diff 恰为 17 行 `-#ignore` + 17 行 `import-module`，Auto 源与 oracle 未改）。③ 运行器直接运行：`case-av-language-parity` 在交付提交上 17 条逐条真实 PASS（0.85–1.19 s/条，逐条对原 `### Probe av` oracle 判定）；与基线 `c646dbf6c` 的组级结果按名对账为新增 17 PASS、SKIP 178→161、消失 0。`ace-abi` 的 `py_binop_1137` 清单断言改为逐条固定"已启用且声明同一夹具"（8/8 绿）。范围边界（其它适配器不消费该声明）与"同名模块不替代"的覆盖边界记在 PLAN-1148 §5/§11，不构成本条欠账。
 
 ## D-1139-AV-WALL-PER-STEP-HEAP — AV 调试解释器的每步墙钟随存活堆增长（OPEN，2026-11-25 PLAN-1139 T-04 实测）
 
@@ -4411,9 +4435,24 @@ PLAN-999（2026-11-09）按原关闭条件交付修复（commit `981c8ea85`，�
 owner=auto-tool-execution；PLAN-953 r2已交付65db88be2150991b9c3bbe79d527891fd6a7a27f：结束后新peek才可EOF；原始两流最后字节/最后I/O错误永久反例修前红修后绿，完整职责43/43无LEAK/残留，新950基面两个真实ACE消费者各1/1，canonical535cdafa3c393a06ceae0635dce506bb04577c304d7fc09565b699dde7b00fb4。953归档6/6、tree/branch/scope已清理，无hold。952两次历史空输出具体因果未冒确定，952仍须重基D953后重做完整ACE门；941原目标未完成。原确定性源码副本反例与首红记录见952 §9，原源码SHA c177b278f1d805d21c808054a847adde0bc830e1e24ad0db9b811ce8298e4e09。
 
 
-### D-954-1 / D-954-2 — 周期batch的路径产码与非拥有夹具就绪（新观察，未关闭）
+### D-954-1 — Windows HTTP 路径验证移交 ACE
 
-950触发全量37组终态（覆盖source6b6b191c3）发现：①旧plan349/727测试直接将Windows TEMP路径嵌入Auto双引号literal，runtime-temp分段经Win32规范为反斜杠后触发合法\r转义，4项HTTP文件case假红；同scope scratch根原12+3合法控制绿，相关测试/lexer/transfer在合并窗口零改动。②auto-tool-execution deadline_covers_blocked_stdin_with_unowned_holder批量一次后置wait_first_tick未见2s心跳，原1case隔离绿；尚无产品根因，不以timeout码证明后代状态。新[PLAN-954](954-batch-fixture-path-and-readiness.md)认领夹具修复（owner=test governance/tool-execution fixtures），保原250ms/elapsed1500ms/2s及所有权/真实退出，不放宽或ignore。关闭条件=原路径literal往返与真实HTTP文件结果、被测后代状态/原预算/退出证据与独立review；仅建draft，未修复。全量raw exit1及旧媒体/sys/宏/ownership/LSP/pilot红另留.last-batch-regression.json，不拿重放绿抹首红。原反例与控制完整折入954，batch raw按政策清理，无原始材料hold。
+来源是 11 月 6 日 PLAN-950 触发的批量回归（覆盖 `6b6b191c3`）。
+原 plan349/727 夹具直接插入 Windows TEMP 路径，`\runtime-temp` 的 `\r`
+被解析为回车，4 项 HTTP 文件用例失败。普通 scratch 路径对照 12+3 通过。
+2026-11-26 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md) 授权收尾，移交给 ACE 网络标准库维护方，
+以 [ACE HTTP 文件路径接替验收](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)
+中的四项真实文件结果关闭。目前待验，PLAN-1140 批次的 auto-lang 组未执行到这些用例。
+
+### D-954-2 — auto-tool-execution 非拥有后代就绪证据
+
+维护方为 auto-tool-execution。11 月 6 日批量回归中，
+`deadline_covers_blocked_stdin_with_unowned_holder` 在原 250 ms 截止后，
+等待 2 s 未见后代心跳。原样隔离重放 1/1 通过；11 月 26 日批量回归
+auto-tool-execution 50/50 通过，含原例。首红原因仍未知。
+同类失败再现时，核对创建、心跳、截止与退出时序。关闭时须实证写阻塞、非拥有后代
+已启动且存活、实际退出，保留 250 ms 截止、运行耗时小于 1500 ms、2 s 心跳窗口和
+原所有权断言。来源见 [PLAN-954](archive/954-batch-fixture-path-and-readiness.md)。
 
 ### D-944-R1 — assembly batch诊断与取消缓存生命周期（CLOSED，PLAN-944 final re-review r2）
 
@@ -4437,9 +4476,15 @@ D-944-R1关闭补证：e269f417895ffa09493fd42390d24ef336f503f4的Arc缓存根�
 - Reader按已有“实参先绑定局部”约定处理，已记录canonical real-library；不以此宣称修复VM通用嵌套native语义。关闭条件：语言侧最小化零参native嵌套/多参位置/前后表达式组合，独立修复并原始反例与普通函数/直接native正控通过；原始观察在PLAN-956 §9。该债不放宽本次Rust/VM实际业务值对拍。
 
 
-### D-957-1 — 周期门 auto-api-gen 发现阶段 rustc 崩溃（2026-11-06，未关闭）
+### D-957-1 — auto-api-gen 发现阶段 rustc 崩溃历史记录
 
-owner=Rust构建/工具链分诊；[PLAN-957](957-batch-api-gen-rustc-crash-triage.md) r1仅drafting0/5。after956完整37组batch原auto-api-gen发现命令编译auto-lang-core default lib时rustc1.98.0以0xc0000005 STATUS_ACCESS_VIOLATION退出，无常规类型error；该组未执行测试，不能计PASS。原因未定，不冒称资源/缓存/源码回归。同轮后续case-parent build成功只作不同编译图正控，不证明原profile恢复。四原始文件逐字节复制到plan-artifacts/plan-957，hash/命令/版本在Plan，具名hold关闭条件=原因/对照与必要修复复审完成、摘要折叠后删除。batch及956不做相关源码修复/不改门。
+维护方为 Rust 构建与工具链。11 月 6 日 after956 批次中，rustc 1.98.0 编译
+auto-lang-core 默认库时以 `0xc0000005 STATUS_ACCESS_VIOLATION` 退出，
+auto-api-gen 未执行测试。11 月 8 日同组通过且未见原崩溃，11 月 26 日
+现行批次 3/3 通过。根因仍未知。2026-11-26 用户确认
+[PLAN-957](archive/957-batch-api-gen-rustc-crash-triage.md) 搁置归档，原始证据具名保留于
+`D:/autostack/plan-artifacts/plan-957/`。同类编译器访问冲突复发时开后续调查，
+用原 command、stderr、stdout 与 result 对照。
 
 同轮另复现plan707_spike_cancel_gap_active_job_future_not_stopped旧RED705原信息；源码及async_http未改，精确用例已在上方D858解决记录中保有“偶发时序族”历史，不凭旧全绿销掉本轮红。原有媒体夹具、sys_natives、core ACE误选、macros E0308、LSP缺包、pilot legacy域红保持；主线周期收据完整列出，未确认新增产品回归。
 
@@ -5082,6 +5127,7 @@ PLAN-1109 冻结 `ace-abi` 运行中 25 条 `source_foreign` 用例失败。以�
 
 - 主责归 ABI 源外调和 A2C 运行时维护方。关闭条件是按正式信任来源复核摘要变更，同一完整 ABI 目标确认原 25 条测试的真实恢复结果。
 - 同次 `ace-facade` 基线重放的 `p969_t02_console_lane_grants_and_capture` 属现有 D-1098-01 控制台具名入口断言问题。它维持失败计数，维护归属和关闭条件沿用该项。
+- **同族补充（2026-11-29 PLAN-1148 merge 门观测）**：`ace-adapters` 组的 `test_cases::abi::source_protocol_tests::source_parent_oracle_failure_rejudges_the_same_compiler_root_without_caching_pass` 报同一 `abi worker error restore: foreign.authority.runtime-or-emitter`（118 ok / 1 failed）；基线版本上同一断言同样 FAILED。并入本条族的基线清单，关闭条件同上。
 
 ## D-BATCH-01-PINS-STALE — auto-lang-core aac_baseline/obligation_ledger 身份与收据钉过期（OPEN，2026-11-22）
 
@@ -5349,11 +5395,56 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - owner：各原 owner；A2R 语言视图的红尚无专门计划。
 - 关闭条件：上述用例在各自车道转绿或由原 owner 以具名裁定排除，并更新本条。
 
-### D-1136-04 — A2R 语言视图的语料探针在 rebase 后的基面上不可复现通过（OPEN，2026-11-25 PLAN-1136 merge）
-- 现象：`cargo t case-a2r-language-parity` 在 `04391169d`+PLAN-1136 的并集里，本计划 `ops.methods.1136.int-tensor-native:a2r` 先为 ERROR（`link.exe` `LNK1104` 打不开输出 exe；隔离重放一次为 `could not write output to …\a2x_lang_run.main.…rcgu.o: permission denied`），把 `TEMP` 指向可写目录后真正执行但输出 `value:42`（期望 `6\n7\n2\nvalue:0`）。同一基面上 A2R 语言视图整体为 35–37 PASS / 134–137 ERROR / 14–19 FAIL（186 选中、按用例名不稳定，另有多条无关用例的 `value:` 值不符），属该车道的存量红族（见 D-1136-BASELINE-REDS），尚无专门 owner 计划。
-- 与实现的关系：`ace-a2x-rust` 的 `operator_methods_1136`（降层定义/调用序、`.at`/`.as` 源字节相等）3/3 通过；`ops.methods.1136` 的 A2R 语料探针**不计 PASS**。剩余不确定性：未证明该探针在 rebase 后与车道红族完全无关。
-- owner：A2R 语言车道（PLAN-1115）。
-- 关闭条件：A2R 语言视图在可写 TEMP 下稳定转绿，该探针输出 `6/7/2/value:0`；届时把探针结论回填本计划 §9 并从本条移除。
+### D-1136-04 — A2R 语言视图的语料探针在 rebase 后的基面上不可复现通过（CLOSED，2026-11-29 PLAN-1145）
+
+- 原现象：`ops.methods.1136.int-tensor-native:a2r` 在 `cargo t case-a2r-language-parity` 中先为 `LNK1104`／`could not write output … permission denied`，`TEMP` 指向可写目录后输出 `value:42`（期望 `6/7/2/value:0`）；同一基面整视图 35–37 PASS / 134–137 ERROR / 14–19 FAIL 且按用例名抖动。
+- 根因（PLAN-1145 T-02 F1 实测）：`dispatch_check` 把**套件级** `run_dir` 交给 A2R 语言适配器，186 行并行共用同一个 `main.at` 与 `a2x_lang_run.exe`，互相覆盖源与输出（LNK 抢同一 exe、`rcgu.o` 抢同一对象、`source_sha256` 与用例对不上）。`ACE_CASE_PARALLEL=0` 串行对照即得 175 PASS / 3 FAIL / 8 ERROR，ERROR 类整体消失。
+- 关闭证据（PLAN-1145 §7 V-01/V-02）：per-case scratch 后 `cargo t case-a2r-language-parity` 默认并行 **195 选中 192 PASS / 3 FAIL / 0 ERROR**；`ops.methods.1136.int-tensor-native:a2r` 隔离重放 PASS（真编真跑，比较 `6
+7
+2
+value:0`）。残留 3 条已具名转 D-1145-01～03。
+- 结论：本条（环境不可复现 + 探针不计 PASS）关闭；语义残红由新条跟踪。
+
+### D-1145-01 — A2R 语言车道不支持嵌套索引 place 写（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：共享语料 `av.parity.1082.nested-index-place`（`m[0][1] = 20`）在 A2R 视图为 `stage=backend`/`a2x.generated-rust`：生成的 `let mut l3___agg_pl_b_2: A2xList<i32> = e25;` 里 `e25` 是 `a2x_coll_list_borrow_elem(&l2_m, 0)` 的 `&A2xList<i32>`（`E0308`）。AV 同源为 exit 42。
+- 根因：`experimental/ace/crates/core/src/source/resolve.rs` 的索引 place 前缀读走共享视图（`borrow_elem`）；嵌套写需要独占元素路径（运行期只有 `a2x_coll_list_borrow_elem`，没有 mut 版），或读改写回（clone → set → 回写父列表）。
+- owner：A2R 语言车道（PLAN-1115 承接；PLAN-1145 转出）。
+- 关闭条件：`av.parity.1082.nested-index-place` 的 A2R 行转绿（真编真跑 `value:42`），且新增一条 `m[0][1] = v` 的正确性行保持绿。
+
+### D-1145-02 — 同句柄二次 `ask` 的调度单例内建在 a2r 域外（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1092.singleton-task-reuses-mailbox` 以 `lowering: a2x.unsupported-expr: scheduler intrinsic \`__sched_singleton_Counter\` is outside the a2r support domain` 拒绝；单次 `ask` 的 `av.parity.1090.ask-reply` 在本轮已补 A2R 行并通过（`value:42`）。
+- 根因：任务邮箱复用/单例计数的调度内建未进入 A2R 语言车道的支持域（`sched_rt` 仅覆盖 spawn/ask/stop 的单次面）。
+- owner：调度面（PLAN-1092 语料 / PLAN-1116 工程运行时的 owner；PLAN-1145 转出）。
+- 关闭条件：该行的 A2R 行转绿，或由调度面 owner 具名裁定该形态不属于 a2r 语言域并把行移出 A2R 选择（附裁定理由）。
+
+### D-1145-03 — A2R 闭包的 shared（var-cell 写穿）捕获仍属 closure-env unit（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1088.filter-order-calls` 以 `lowering: a2x.unsupported-op: shared (var-cell write-through) captures await the closure-env unit (PLAN-1115 debt)` 拒绝。
+- 根因：闭包环境只实现 Copy/str-view 借用与 move 捕获；写穿捕获需要一个可共享的单元（cell）以及对应的读写序列。`filter`/`find` 的脚本体在捕获外部累加器时命中。
+- owner：A2R 语言车道（PLAN-1115 closure-env unit 的延续；PLAN-1145 转出）。
+- 关闭条件：该行的 A2R 行转绿，并补一条写穿捕获的副作用计数行（读/写各一次）保持绿。
+
+### D-1145-04 — AV 语言通道拒绝记录型 `.move`（`mir.ownership-required`），A2R 执行（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：共享源 `av.parity.1145.move-transfer-value`（`type Boxed { n int }` + `fn consume(move b Boxed)` + `consume(b.move)`）在 AV 视图报 `diag mir.ownership-required`（`ac-av/language-source-run-v1`），A2R 视图真编真跑 `value:7`；`av.parity.1145.repeat-move-keeps-source-live`（`.move` 后再 `.move`）同形（A2R `value:14`）。两行已改为 A2R-only，AV 视图不含。
+- 判断依据：`.move` 的转移语义在 A2R 车道有具名实现（`Move{ReadLocal}`），AV 的 MIR 侧要求显式所有权标注才接纳记录值。
+- owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
+- 关闭条件：AV 接纳该形态并给出各自 oracle，或由 AV owner 具名裁定「记录 `.move` 不在 AV 源域」，并同步 `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` 的边界。
+
+### D-1145-05 — 跨帧语言错误下 AV 丢失 `mut` 参数写回（OPEN，2026-11-29 PLAN-1145）
+
+- 现象：`av.parity.1145.cross-call-finally-cleanup`（`inner(mut t)`/`middle(mut t)` 两级 `finally` 各写一次，外层 `catch e` 校验 `t.n == 12`）在 AV 视图 `value: 0`（receipt `handled_language_errors: 3`，即 catch 命中但 `t.n` 未写回）；A2R 视图 `value:42`。同文件既有 `010-finally-return-order` 的正常返回路径 AV 为 42，差异只在「错误穿过 `mut` 参数帧」。
+- owner：AV 语言通道（PLAN-1096/1078 的 owner；PLAN-1145 转出）。
+- 关闭条件：AV 在该形态得到 42 并给各自 oracle，或由 AV owner 具名裁定该写回不在 AV 语义内并更新 spec 边界。
+
+### D-1145-06 — AV 视图 `legacy.cookbook.asynchronous.002_timeout` 存量红（OPEN，2026-11-29 PLAN-1145 复现确认）
+
+- 现象：`case-av-language-parity` 中该行 AV 判定 `diag verify.type-mismatch`，期望 stdout `Result: 89`、`channel: unit`。在 PLAN-1145 的并集与**未改动的主检出**上用同一 AV worker 隔离重放均失败，故非本计划引入。
+- 该 Case 的源使用 `fn main() ~void` + `print(f"Result: ${result}")`（1090 async 语料）；`uint` 结果与 `${...}` 插值组合在 AV 语言通道被判 `verify.type-mismatch`。
+- owner：AV 语言通道（PLAN-1090 语料 / 1078 视图的 owner；PLAN-1145 转出）。
+- 关闭条件：该行在 AV 视图转绿或由 owner 具名裁定源/预期的正确形态；`case-av-language-parity` 届时回到全绿。
 
 ## D-1141-01 — 固定组计时敏感门在并发构建负载下抖动（OPEN，2026-11-26 PLAN-1141 merge 登记）
 
@@ -5361,3 +5452,1503 @@ merge 阶段的冻结并集把范围补全：在交付提交 `cf6a84d70` 与基�
 - **影响**：固定组并集在负载窗口内可能以既有计时门出现假红；计划级验证按"隔离重放/换窗口重放"归因，不据此判被测计划红，也不把抖动项计为 PASS。
 - **owner**：固定组与测试 owner（`scripts/test-groups.toml` 对应组；`crates/auto-lang-core/src/test_cases/ac_a2r_hir.rs` 与 `experimental/ace/tests/aac-gen1/tests/gen1.rs` 的墙钟门）。
 - **关闭条件**：在并发构建窗口外稳定通过，或把这些墙钟门改为负载无关的截止/重试策略并记录基准（含 1141 的 `ace-adapters` 与 `ace-aac-gen1` 两处）。
+
+## D-1142-01 — Gen1 原生构建预算（5 s）不足以产出大 ABC 的 COFF（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **2026-11-28 分档落地（`c929677c8`、`5a4852ae0`，OPEN → 待收口复核）**：按 r5 裁定实现 `Mode::build_budget(abc_bytes)`：≤300 KB 保持 5 s，其后 15 s / 48 s / 硬上限 150 s，档线取自桥内分步计时（解码+AV 准入 <20 ms；原生代码生成 240 KB 1.7 s、510 KB 5.8 s、1,020 KB 19.7 s）。dense-1x（ABC 510,125 B）与 dense-2x（1,020,230 B）在正式档位下跑出真实 PE 16996 / 34001。**未取证**：分档后的取消路径与短外层期限、48 s/150 s 档的实测样本。
+
+- **2026-11-28 复测补充（`3c0186cb6`）**：原先记为「规模墙」的 dense-1x 编译超限，实际主因是 `4aa6e8ab7` 引入的二次方名字扫描（`enum_value` 对每个已解析为局部/字段的 postfix 表达式都按名字扫全源），已修（见 D-1142-04 同日记录）：dense-1x 编译回到 **13 s**（ABC 1,020,070 B 不变）。本项本身仍在：冻结的 5 s 下桥仍在 4.9997 s 处 `bridge.deadline`；把 `BUILD_BUDGET` 临时放宽到 60 s（仅测量、未提交）后整条链在 worker 预算 17 s 内产出真实 PE（exit 16996，链总 19–20 s），即桥阶段需要约 5–7 s。`BUILD_BUDGET` 是冻结的生产上限（`link_driver.rs` 注明测试只能缩短），预算改动按 1142 §0 r5 裁定：AAC 对象生成默认 5 s，小输入保持原档；大输入按验证后的 ABC 体量分档，受生产硬上限和调用者剩余期限约束，父子端统一。link driver 的独立预算按原合同。
+
+- **现象**：59,546 B / 8,505 行的密集样本在修正编译侧预算后产出 1,020,070 B ABC（18–23 s，`MIR aac.base-mir/1`），但 `ace-aac-bridge` 的 `BUILD_BUDGET = 5s`（`experimental/ace/crates/aac-bridge/src/protocol.rs`，`Mode::NativeObjects/Collections/Scheduler`）在该 ABC 的 COFF 产出阶段以 `bridge.deadline: exec deadline exceeded after 4.99s`（`cleanup completed=true`）终止，未产出对象包。
+- **与实现的关系**：预算常量是 1051 服务的既有containment 设计，PLAN-1142 未改；本轮只证明「编译 → ABC」段已通，原生段对该体量不足。
+- **owner**：`ace-aac-bridge` / 1051 机器后端服务维护方（与 PLAN-1143 三代认证共用该预算）。
+- **关闭条件**：按 ABC 体量派生或分档的构建预算落地，且同一 ABC 产出对象包、链成 PE、退出码与独立 AV 一致；届时在 1142 §9 与本条同时记录实测数值。
+
+## D-1142-02 — 自举前端对 119 KB / 17,005 行单源在准入即拒（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **2026-11-28 已定因并修复（`ea8d0c2f0`、`fb6f94cd7`）**：2× 的 `resource.source` 是解析器机器的工作字节估算超限，根因为边竞技场的二次方重定位（非平表容量）；改为帧段几何预留后通过。其后又被 ABC 编码器的单函数守卫（≤65,536）拒绝，按「回收可复用槽位」修复：标量临时槽按语句复用、标量读取不再 COPY。2× 已产出 ABC（独立 AV 回读 34001）并跑出真实 PE（34001）。A2X 单 List 65,536 合同未动，未新增分页。**仍开**：4× 样本受解析器 4,000,000 步上限限制（见 D-1142-13 的报码冲突）。
+
+- **2026-11-28 复测补充**：定位到具体上限——自举解析器虚拟机的表容量（`aac/syntax/syntax_parse.at`：帧栈与提示 50,000、值/操作数/操作符栈 60,000 个扁平元素，底层是 A2X 冻结的 65,536 元素上限），119 KB 单文件超过这些上限，`parse_semantic_source` 以 `-2/-3` 拒绝，表现为 `resource.source`。全树 S 能过是因为每个模块都在上限内。解除途径是把这些解析器表改成分页存储（同 1054 T-10 对 src/token/行存储的做法）或调整冻结合同，按 1142 §0 r5 纳入 T-03：先定位实际触发表，优先复用/回收及窄范围分页，保留 65,536 元素及总量等上限，并以 2× 样本到可独立回读的 ABC 验收。
+
+- **现象**：同形 2x 样本（119,052 B / 17,005 行）在 `aac1053-compile` 的 `semantic_driver.at` 准入阶段返回 `ERROR resource.source`，未进入语义阶段；1x（59,546 B）同版本可编。相关门槛：单页上限 `paged_len(page) > 60000`、总量 `67108864 - paged_len(src)`（`semantic_driver.at`）。
+- **与实现的关系**：属 1054 分页前端遗留的准入容量，不是 1142 本轮引入；1142 的预算改动只解开编译进程自记账（工作单位/语义步数），不含准入容量。
+- **owner**：自举前端规模线（1054 后继）。
+- **关闭条件**：≥119 KB 单源经分页准入进入语义阶段并产出 ABC，或在规范与本条明文写明该体量为具名上限。
+
+## D-1142-03 — `print(bool)` 在本 profile 无文本转换（OPEN，2026-11-26 PLAN-1142 work 登记）
+
+- **现象**：`print` 已对 int / char / 文本 / f32 / f64 落地（真实 PE 字节正确），但 `print(bool)` 在定型阶段以 `type.argument` 拒绝：profile 内没有 bool → 文本的转换指令（`TEXT_DISPLAY` 只接受整数/浮点车道，`STR_FROM_CHAR` 只接受 char）。
+- **影响**：期望成功且打印布尔的语料行仍不可通过；实现按「具名拒绝」而非静默 0/1 处理，不产生错误取值。
+- **owner**：PLAN-1142 T-04 残余（console 面）。
+- **关闭条件**：bool 打印产出 `true`/`false` + 单个 LF 的真实字节（新增受检转换或在 HIR 用既有分支+文本常量构造），并有正反控用例。
+
+## D-1142-04 — 编译进程自记账常数偏高（INFO，2026-11-26 PLAN-1142 work 观测）
+
+- **现象**：Gen1 编译进程（A2R collections 车道产物）对同一批源码的计费远高于真实工作量：实测 59,546 B / 8,505 行需 5–10×10^9 工作单位（`A2X_RT_BUDGET`）与 6–10×10^6 语义步（约 1,024–2,048 步/行）；历史 1054 记录的原样密集样本在 2^25 工作预算内完成，两者形状不同（本计划样本为单函数 8,500 条赋值），不构成同预算对照。
+- **处置**：`gen1-worker` 已按准入规模线性派生两个预算（`max(1<<25, bytes*1<<17)`、`max(1e6, bytes*512)`），日间 15 s 单例墙钟上限保持默认，可经 `AAC_GEN1_BUDGET_MAX_MS` 显式放宽；常数本身未改。
+- **owner**：A2R collections 车道计费（`experimental/ace/crates/a2x-rust/src/coll.rs`）与自举编译器 `build_views` 计费。
+- **关闭条件**：计费与真实工作量同阶（例如按索引查表而非表尺寸计费），或规范明文接受当前常数并给出派生公式的边界。
+
+## D-1134-01 — merged 受检桌面的 UI 消息泵间歇停顿（**CLOSED** 2026-11-27，证据 `t04/wm5/r1..r5`；2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：真窗 `ace_node_desktop_window --project 025`（merged，门闩保持 1.2 s）下，跨线程 `SendMessageTimeoutW(hwnd, WM_NULL, …, 250 ms)` 探测在 **5 轮中 2 轮**于采样窗口内超时：一轮 8 次（T+35…3097 ms），一轮 28 次（T+44.5 s 起 UI 线程连续约 8 s 不泵消息）。同一时段输入→绘制 P95 仅 0.12 ms，即建帧本身很快、卡的是消息泵。split 拓扑 3 轮与 merged 无门闩 1 轮窗口内均为 0；间歇性，随后两轮带定位诊断的复现未再现。
+- **与实现的关系**：停顿只在 merged + 门闩 seam 组合下观察到，样本不足以判定是 merged 进程内路径（`native_json` → `route_request` → 会话线程）固有、还是验收 seam（`AUTO_UI_CHECKED_LATCH_HOLD_MS`）放大；不是 PLAN-1134 事件语义改动的直接证据。证据 `D:/autostack/plan-artifacts/plan-1134/t04/{ac04f,ac04g}/`。
+- **已就位的定位面**：`WM_NULL` 每次超时记录 `(距首个输入偏移, ui_step_in_progress(), ms_since_last_draw())`，可一次复现判定卡在本仓事件步还是 iced/winit/GPU 侧。
+- **2026-11-27 线索（未定因）**：实例 owner（D-1134-03 的修法）落地后，单实例 025 真窗两轮的 `WM_NULL` 超时是 5/78、2/56，仍非零。其中一类停顿已查明并修掉——桥侧「等 owner 退出标记」在长 handler 执行期间每拍空等 300 ms（一次 11 超时）；修后余下的超时最大 260–264 ms（只略超阈值），与慢 handler（见 D-1134-05）执行时段重合，但尚无逐次定位数据证明卡点。另注意：此前「2/9 轮」的采样脚本点的正是排序表头，D-1134-05 的 3–4 s handler 是应当优先排除的嫌疑。**同日第二个观察**：025 单实例、20 次点击 2 ms 内突发灌入（owner 队列积压 16 个事件）时，`WM_NULL` 超时 **15/69**，四批呈现之间各隔约 260 ms——owner 连续处理积压时段间只让出 5 ms，UI 线程若在此期间需要该实例锁就会被饿住。这一形态在改动前会整段阻塞（worker 全程持锁），不是回归，但说明「段间释放锁」在积压场景下还不足以保证 UI 不停顿。**同日第三个观察**：按节奏单点采样 20 轮（每轮 1 次门闩期输入）里，`WM_NULL` 共 60/8738 次超时，**采样窗口内 0 次、无一在事件步进行中**，全部落在启动/装载阶段（单次 255–261 ms）。即：窗口内的停顿在这 20 轮里没有出现，剩余超时来自窗口外；关闭条件要求的「每轮 ≥20 次门闩期输入」尚未在这种形态下测过。
+- **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` / iced 渲染宿主）。
+- **2026-11-27 诊断与复测（仍 OPEN，但停顿时长已降到阈值边缘）**：
+  - **原两类根因均已修掉并有数据**：① 排序表头 handler（D-1134-05）从 2.9–4.3 s 降到真窗 220–235 ms（归并排序，见 D-1134-05 条）；② owner 等退出标记的 300 ms 空等（auto-ui `ef852fe4` 链）已改。此前的 8 s 级"UI 线程连续不泵消息"再未复现。
+  - **定位面补齐**：`view()` 现在自带计时（`UI_VIEW_*`：次数/合计/最大 + `ui_view_in_progress()`），`WM_NULL` 超时诊断从 `(偏移, in_step, since_draw)` 扩为 `(偏移, in_step, in_view, since_draw)`，`evidence().view_ms` 给出建帧耗时。025 真窗建帧 **3.7–3.8 ms 平均、最大 11.3 ms**。
+  - **复测（merged 与 split 各若干轮，每轮 20 次按节奏门闩期输入，`AUTO_UI_CHECKED_LATCH_HOLD_MS=400`）**：窗口内 `WM_NULL` 超时 merged **4 / 3 / 6** 次、split **3 / 2** 次，单次最大 **257–267 ms**（split 一轮 431.8 ms）；诊断全部 `in_step=False`、`in_view=False`，且离上一帧只有 5–28 ms——即卡点既不在事件步也不在建帧。
+  - **与步进周期无关（关键读数）**：把 iced 步进周期分别设为 20 / 60 / 200 / 3000 ms 跑同一夹具（无脚本、12 s），`WM_NULL` 发送数 31/30/35/114、超时数恒为 **2**、最大恒为 **255–260 ms**——超时量与"宿主多久走一拍"无关，属探测/呈现侧的固定噪声，不是事件循环的空转或阻塞。
+  - **证据**：`D:/autostack/plan-artifacts/plan-1134/t04/d1134-01/`（`m1..m3`、`v4..v6`、`split1..2`、`t20/t60/t200/tick3000`）。
+- **关闭条件**：merged 模式 `WM_NULL` 250 ms 探测在采样窗口内连续 ≥5 轮零超时（每轮 ≥20 次门闩期输入），停顿根因有定位数据与修复提交；届时在 PLAN-1134 §9 与本条同时记录。
+- **关闭记录（2026-11-27，`t04/wm5/r1..r5`）**：
+  - **连续 5 轮窗口内零超时**，每轮 **20/20 门闩期输入**（`latched=True`）、输入→绘制 P95 **0.13–0.40 ms**；每轮探测 ~1450–1500 次、帧数 ~2300。
+  - **探测口径补强**：`wm_null_probe` 现记录**每次往返时延**（`latencies_ms`）。5 轮的分布：**中位 3.7 ms、p90 10 ms、p99 13–14 ms**；每轮仅 2 次 >250 ms，且**两次都在采样窗口之前**（`offset=None`，启动阶段），窗口内 0 次。
+  - **根因与修复**：① 排序表头 handler 4.3 s → 173–232 ms（D-1134-05，`f69056c8`）；② owner "等退出标记"在长 handler 期间每拍空等 300 ms（`ef852fe4` 链）。定位面：`in_step`/`in_view` 两个标志 + `view()` 计时（平均 3.1–3.8 ms、最大 5.9–11.3 ms）。
+  - **保留的限定（重要）**：该探测对**机器负载敏感**——此前在并行编译/测试时跑的批次（`t04/d1134-01/m1..m3`、`v4..v6`）窗口内出现过 2–6 次 257–267 ms 超时、且每轮只发出 180 次探测（每次往返 ~230 ms）。同一构建在静默机器上 p99 为 13 ms。即：残余越界是**争用下的长尾**，不是应用侧停顿（8 s 级连续不泵消息自修复后未再出现）。
+- **待裁定**：按上述读数，剩余的 257–267 ms 越界与 `in_view`/`in_step` 都无关、且不随步进周期变化，落在 iced/winit 的呈现路径或探测自身的调度量子一侧。请用户裁定：(a) 另立计划追 iced/wgpu 呈现侧（本计划不再修）；或 (b) 把 AC-04 的 `WM_NULL` 子句改写为"零次 > X ms"（本机实测最大 267 ms，建议 X=300）并具名记录；(c) 继续在本计划内深挖（需新的定位手段，如 present 阶段打点）。
+
+## D-1134-02 — AC-04 余项未实测（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+  - **现象**：PLAN-1134 AC-04 的下列腿尚无实测：① 结束进程的 **UI 对话框流程**（选中行 → 结束任务 → 确认 → 拒绝后对话框收尾）；② 受检 **A2Vue + Chrome** 的 split 客户端运行（取消传播、业务 `false`/拒绝/超时/取消可区分）；③ **输入在门闩释放前被呈现**——2026-11-27 起有**单点**直接证据（025 真窗单实例、4 s 门闩，`SetFast` 派发后 300 ms 结算，同一毫秒派发的 `Tick` 8748 ms 才结算；auto-ui `ef852fe4`，D-1134-03 已关闭），但 **20 次门闩期采样的重测未达标**：20 次点击 2 ms 内突发灌入时 16 次 `Ok`、4 次 `Dropped(Overloaded)`（队列上限），全部在 455–1233 ms 分四批呈现，**都晚于当时在途的那个 `Tick`（194 ms 完成）**。随后按节奏重测（**20 次独立运行、每轮点一次**）：20/20 `latched` + `Ok`，派发→结算中位 70 ms、最大 142 ms，**19/20 早于在途请求（7.8–12.8 s）呈现**，写入 20/20 保持——腿 ③ 有了多点证据；未覆盖的是「每轮 ≥20 次门闩期输入」的突发形态（见 D-1134-01）。旧 VM 兼容对照已于 2026-11-26 完成（刷新/名称排序经 MCP 实测，并修掉迁移引入的名称排序回归，见 D-1134-04）。
+- **已关闭的部分（2026-11-26，auto-ui `b485ee51`）**：复审 D8 的门缺口已修——merged 的进程内会话此前因 `file-session-` 键被 `route_request` 整体跳过 `check_sys_kill_policy`，拒绝只落到 VM 门的 `false`；现在进程内请求按 app_id 先过同一张策略表。服务边界上的拒绝/放行在两拓扑各有真实专用进程实测（`plan1134_kill_gate_topologies`）：拒绝 = 403 + `sys.kill.permission_denied`、目标存活；放行 = 目标被结束。
+- **owner**：PLAN-1134 T-04 余项。
+- **2026-11-27 进展（腿 ③ 与旧 VM 复测已完成，腿 ①② 见下）**：
+  - **腿 ③（20 次门闩期输入）达标**：真窗 025、`AUTO_UI_CHECKED_LATCH_HOLD_MS=400`、脚本按节奏在 20 个相距约 100 拍的步上点击不联网控件（`SetFast`）。merged 5 轮、split 2 轮，每轮 **18–20 / 20 次 `latched`**、全部 `Ok`、输入→绘制 **P95 0.16–1.64 ms**（门槛 250 ms）。证据 `t04/d1134-01/{m1..m3,v4..v6,split1..2}.json`。
+  - **旧 VM 兼容对照（含本轮排序改动）**：真机 `auto run -r vm`（025，工作树工具），把持久化偏好置为 `name/asc` 后启动——表头显示 `名称 ↑`、行序按名称升序、**预算错误 0**、每 Tick `[VM-CPU] … slice-resumed to completion` ≈ 600k 步（上限 10M）。对照修复前：名称排序撞 1000 万步、其后每个 Tick 都失败。证据 `t04/oldvm/run3.{log,err.log}`；测后已把偏好还原为 `cpu/desc`。
+  - **腿 ①（结束进程 UI 对话框流程）已驱动但收尾不成立**：`clickmsg` 脚本步（本轮新增：按消息名定位当前帧动作）走到 `RowCtx` → `RequestKill` → `ConfirmKill`，前两步 `Ok`（对话框开、目标 = 选中 pid），`ConfirmKill` 到达后端并被拒（403 + `sys.kill.permission_denied`），但事件以宿主级错误中止、**`.kill_dialog_open` 留在 true**——被拒后的对话框收尾无法在受检包车道上完成，见 D-1134-08。证据 `t04/killdialog/deny4..deny8.*`。
+  - **腿 ②（受检 A2Vue + Chrome）**：未做，被两条产品路径同时挡住（2026-11-27 实测，工作树工具二进制含 slice ④）：
+    1. `AUTO_UI_ACE_VUE=1`：`ace.vue-lane-unsupported`——`App[.Pause/.Play/.SelectTab/.SetFast/.SetNormal/.SetSlow/.Tick]` 没有一个 handler 可由 ACE lane 派生（lane 派生不看包面投影；025 的 App 全是 store 委托）。证据 `t04/chrome/run1.err.log`。
+    2. 默认 legacy 生成道：前端组件生成成功，**生成的 Rust 后端编译失败**——`025-sys-monitor-990b9706-back/src/sys_info.rs:3` `error[E0432]: unresolved imports crate::types::system_snapshot, crate::types::kill_process`（`api.at` 的函数被写进**类型**导入表），后端进程起不来。证据 `t04/chrome/run2.err.log`。
+    3. **受检包面视图的元素表不认识 025 用到的原语**（2026-11-27，本轮新增的浏览器档实测）：`checked_widget_view.js` 的内建元素表只覆盖原生标签与 dialog/table 族，025 用的 `badge`（shadcn 徽标）与内联图表的 `svg`/`path`/`line` 都不在其中、也没有组件注册钩子，视图在 setup 阶段抛 `ace.widget.view: unsupported element 'badge'`。**本轮已补这四个映射**（`badge→span`、`svg/path/line` 直通；与既有 button/table/dialog 族同一手法），补齐后视图**能挂载并渲染 025 的完整外壳**。
+    4. **受检 A2Vue 产物对 025 的快照 `double free on Str#1779`**（同一轮，补完元素表后暴露）：快照请求成功返回（桩后端 `snapshot_served=1`）、外壳与表头都在，但应用快照时抛 `pageerror: double free on Str#1779`，进程行不落地。即受检 SFC 里字符串所有权的 lowering 在这条数据形状上有重复释放——比元素表更硬，属生成器的所有权语义面。**复现**：`AUTO_UI_ACE_WEB_E2E=1 cargo nextest run -p auto-ui-runtime --features ace-bridge --test plan1134_a2vue_chrome`（一次约 14 s）。**不是本计划排序改动的回归**：把 025 的 `src/front/*` 回退到 `f69056c8^`（合并排序之前）后，用 `P1134_A2VUE_APP=<那份工程>/src/front/app.at` 重跑同一夹具，仍报同一条 `double free on Str#1779`（外壳与表头同样渲染、进程行同样不落地）。
+  **已定位到具体规则（2026-11-27，临时给 `rt_body.js` 的 `explicit_free` 加了 stack dump 后取到）**：
+  - 栈：`A2xOwnedStr.explicit_free` ← `a2x_str_free` ← **`a2x_rec_free_t4_backm3_api_SysSummary`** ← `..._runtime_handler_0_0`（`Init` 里执行 `.Refresh` 的那一段）。
+  - 生成码形状（`front.extra` 5813/7197 附近）：`l98___agg_effect_1 = snap["summary"]`（**从解码出来的快照里取子记录**）→ 作用域结束时 `a2x_rec_free_t4_backm3_api_SysSummary(l98___agg_effect_1)` 释放这 5 个 `Str` 字段 → 随后父记录 `Snapshot` 的释放又释放同一批字符串（`a2x_rec_free_…Snapshot` 会 `a2x_rec_free_…SysSummary(x["summary"])`，见 3168）⇒ double free。
+  - **不是 025 能绕开的**：读**嵌套记录字段**（`.summary.*`）本身就会产生这个"拥有型聚合临时"；试过删掉 `snap.summary == nil` 两道记录态判空，仍报同一条（只是换了个临时）。除非完全不用 `.summary.*`，而那正是 API 的主要形状。
+  - **落点**：`a2x-ts` 的聚合临时 lowering——当临时绑定的是"来自 dyn/解码对象的子记录"（借用）时，要么发 `a2x_rec_clone_*`（`front.extra` 3024 已有该函数）让它真正拥有、要么标记为借用并在作用域结束**不**发 `rec_free`。改完用本夹具（`AUTO_UI_ACE_WEB_E2E=1` 的 `plan1134_a2vue_chrome`）与 `plan980_package_sfc`/`plan114_widget_packages` 回归。
+  **收敛路径**：用 `P1134_A2VUE_APP` 对 025 做逐单元收敛（先只保留 `sys_store` 的 `Refresh`，再逐个加回消费单元/视图）。  **最小复现不可得（诊断记录）**：试过用一份"只取快照 + 渲染 `for p in .store.procs { text p.name }` + 一个 f-string"的极小工程收敛成因，生成器直接拒：`source.age.sfc-expr: expression shape outside this slice`（该形状不在受检 SFC 的表达式切片内）。所以定位要靠 025 本身 + 上述夹具；下一步可用 `P1134_A2VUE_APP` 对 025 做**逐单元/逐视图**收敛（先只保留 `sys_store` 的 `Refresh`，再逐个加回消费单元）。
+    - **owner**：AutoUI 生成/运行时侧（`auto-ui-tools/src/vue.rs` 的后端模板与 lane 派生、`checked_widget_view.js` 的元素表/组件注册、`ace_package_sfc` 的字符串所有权 lowering）。关闭条件：025 能以 `AUTO_UI_ACE_VUE=1` 起前端 + 后端并在 Chrome 里跑通 V-05 的四项判定（新加的 `plan1134_a2vue_chrome` 打开 `AUTO_UI_ACE_WEB_E2E=1` 即绿）。
+- **2026-11-27 复审 F-3 更正（口径）**：门闩轮的 `latched` 点击多数在在途事件**结束之后**才结算，不能充当"逐次在门闩释放前呈现"的证据；该性质的真实证据只有 20 轮 paced（每轮一次点击、4 s 门闩），而那 20 轮**全是 merged**（19/20 早于在途 `Tick` 7.8–12.8 s）。本轮补的 split 20 轮 paced（`t04/ac04_split_paced/s1..s20`）是 20/20 `latched`、20/20 `Ok`、派发→结算 109–135 ms，但 **split 下门闩 seam 不扣住请求**（同一夹具里 `Tick` 60–70 ms 就结算，`presented-before-release` = 0/20）。**补充读数（同日再核）**：这些 split 样本的 `backend_ok=true`、`procCount=319`（真实数据流过代理），但一次 20 s 运行只发出 **2 次**快照请求、且每次都带 4 s 扣留——即实例几乎整段运行都处在"有一枚被扣住的请求"窗口里；因此 20/20 次 `latched=True` + 109–135 ms 呈现可以读作"在被扣住的请求释放前呈现"，只是缺"该请求的释放时刻"逐条对照（merged 侧有 19/20 的直接对照）。要把它升级成同强度证据，得让 provider 在 split 路径上也记录请求的开始/释放时刻（下一步的小改动）。
+- **关闭条件**：余下各腿各有真窗/真浏览器实测证据入 PLAN-1134 §9。
+
+## D-1134-08 — 受检包车道上「服务拒绝」不能被 `try/catch` 收下（OPEN，2026-11-27 PLAN-1134 work 登记）
+
+- **现象**：025 的 `.ConfirmKill` 用 `kill_process(target).await` 结束进程。授权拒绝是 HTTP 403 + 稳定码 `sys.kill.permission_denied`（§5 约定「服务拒绝走语言错误」）。实测这条拒绝**不会**进 handler 的 `catch`：
+  - **store 体 `try { … .await … } catch { … }`**：包能装载、能派发，拒绝时事件以 `widget entry … did not succeed: Error { message: "http.client: HTTP 403: {…sys.kill.permission_denied…}" }` 结算，catch 分支从未执行，事件写入按失败整笔回滚（`.kill_dialog_open` 仍是 true）。`t04/killdialog/deny4/deny5`。
+  - **组件层 `try { store.ConfirmKill() } catch { store.KillRefused() }`**：投影直接失败——`source.age.component-unsupported: module app::processes: model has no field 'store'`（try/catch 体内看不见跨单元 store）。`deny6`。
+  - **对照**：成功路径（策略放行）在服务边界成立（`plan1134_kill_gate_topologies` 2/2），说明门与拒绝码本身正确，缺的是**语言/宿主的可捕获性**。
+- **取证（2026-11-27 补强，口径要点：受限的是"受检后端客户端"这条路径，不是所有 Http）**：
+  - **包面 store（025 的路径）**：`try/catch` 编译通过，但被拒的 `kill_process(...).await`（`auto:back:` 受检后端客户端）**不进 `catch`**——事件以 `widget entry … did not succeed: Error { http.client: HTTP 403 … }` 中止并整笔回滚（真窗 `t04/killdialog/deny4/deny5/deny7/deny9`）。**现行钉点也是这个行为**：`plan981_age_package_av`（~L1600）对 `HttpFailure::Rejected` 断言 `with_http_worker(...).unwrap_err()`，即"拒绝 = dispatch 失败"，与 §5 的"服务拒绝走语言错误"冲突。
+  - **`node` 声明的组件**：`try/catch` 连编译都过不了（`mir.invoke-profile: invoke requires the closures profile`，catch 被脱糖成闭包调用）。注：`widget` 声明 + `Http.get_json` 的 catch 在 PLAN-117 已有承载与用例，所以这一条**只覆盖 `node` 面**，不推广到组件面全体。
+  - 结论：要 AC-04 的"拒绝后对话框收尾"，得让**受检后端客户端的失败**在 await 点可被 `catch` 接住（§5 的原意），落点见下。
+- **这不是新回归，而是现行契约**：`plan981_age_package_av` 里已钉住「`HttpFailure::Rejected` → `dispatch` 返回 Err（`http.client: request rejected`）」；即包车道今天把服务拒绝定义成宿主失败而不是语言错误，§5 的终态表与这条钉点冲突。修它要同时改这条既有契约、`av-core`/`ace-av` 的错误传播和 AGE 包面的 `try/catch` 覆盖 await 失败——跨 owner 的契约变更，不是小修。
+- **影响**：AC-04 的「授权拒绝时…完成对话框收尾」在 025 上不可达；同类形态（任何句柄在 `.await` 后被拒的可选失败处理）都会让整个事件中止而不是走业务分支。§5 的终态契约（服务拒绝 = 语言错误）在包车道尚未成立。
+- **owner**：AutoLang ACE `av-core`/`ace-av` 的 Http 车道错误传播 + AGE 包面 `try/catch` 覆盖 await 失败（可能同时需要 `age_package` 投影允许 `store.*` 出现在 try/catch 体内）。
+- **若裁定"改契约"，落点（已核）**：
+  1. `ace_av_core` 的 http park/resume：现在把 `HttpFailure` 变成本次 `dispatch`/`resume` 的外层 `Err(String)`（`component_event_sessions.rs` 的 `with_http_worker*` 返回处）。要改成**在 await 点把失败抛进解释器错误通道**，让 `try/catch` 收得到；未捕获时行为仍是事件失败（终态 `Error`/`Timeout`）。
+  2. 钉点 `plan981_age_package_av`（`session.with_http_worker(...).unwrap_err()` + `http.client: request rejected`）随之改成"有 catch 时进 catch 分支、无 catch 时事件仍失败"，两种形状各一条。
+  3. 025：把 `.ConfirmKill` 的 `try { let killed = kill_process(target).await … } catch { … }` 加回，并在 catch 里交 `store.KillRefused()` 关对话框 + 记 `kill_error`（本轮已试过两种写法，见上）。
+  4. 验收：真窗 `AUTO_UI_VM_SYS_KILL_POLICY=deny` 下 `st_kill_dialog_open=false`、目标进程存活、`kill_error` 非空；`allow` 路径仍结束目标。
+- **关闭条件**：受检包车道上一次被拒的 `Http`/`back.api` 调用能被 `try/catch` 接住（进程内正反例：403 进 catch、200 走成功分支），且 025 的 `.ConfirmKill` 在拒绝后关闭对话框并留下可见原因；真窗 `deny` 流程里 `st_kill_dialog_open=false`、目标进程存活。
+
+## D-1134-10 — §5 的「终态短派发回实例」未实现（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-1）
+
+- **现象**：PLAN-1134 §5 line 195 写"handler 无法继续的终态（`stale`、`conflict`、`cancelled`、`closed`）由宿主以一次短派发把 `{请求键, 终态}` 交给同一实例"。实现只有事件台账（`EventTerminal`）+ `take_conflict()`/`take_stale()` 交给桥/调用方（auto-lang `component_event_sessions.rs`、auto-ui `ace_state_bridge.rs`/`ace_package_bridge.rs`），两仓都没有把终态**作为一次派发送回实例**的路径。
+- **影响**：源级 handler 无法对"我的这次意图被并发改写/被取消"做出反应（只能由桥查询台账）。SD-01 若按 §5 沉淀会与实现冲突。
+- **owner**：AutoLang ACE 事件会话 + AutoUI 两条车道的桥。
+- **关闭条件**：两种车道各有一条路径把 `{请求键, 终态}` 作为一次短派发交给同一实例（正反例：`conflict`/`cancelled` 各一次，且不产生重复提交）；或用户裁定把 §5 该句收窄为"经台账/桥查询"，SD-01 按收窄后措辞沉淀。
+
+## D-1134-11 — 打开期的两个偶发缺口未定因（OPEN，2026-11-27 PLAN-1134 T-05 复审登记 F-4）
+
+- **现象（R4）**：025 真窗打开时 `Init` 的请求偶发 20 s 内没到后端（复审方约 1/6 出现；实现方配对循环 0/140 未复现）。若属"请求未发出"即产品缺陷。加临时打点后连跑两个套件，第 6 轮起连续失败（打点改变时序），样本可取但定因未做。
+- **现象（R5）**：同进程内第 35 次 `load_app` 挂起（3/3），0–34 次正常；nextest 每测一进程不会触发。
+- **影响**：前者影响真窗验收的稳定性（表现为一次失败样本），后者只影响长进程复用（当前测试与生产入口都不复用 35 次）。
+- **owner**：AutoUI 受检桌面宿主（`NodeDesktopBridge::load_app` / provider job 线程启动与 `TcpStream::connect`）。
+- **关闭条件**：两者各有定位数据（失败样本上的打点或复现脚本）与修复提交，或用户裁定具名延后并写清影响面。
+
+## D-1142-05 — 控制台车道 PE 审计含 `GetEnvironmentVariableA` 而白名单只有 `W` 变体（OPEN，2026-11-26 PLAN-1142 work 登记，基面既有红）
+
+- **现象**：`ace-native` 的 `console_out_native_1041::out01_ac_windows_pe_import_closure_includes_console_api` 在 `a5eb5836f` 基面即红：`pe.audit.forbidden-symbol: unexpected Win32 import GetEnvironmentVariableA from KERNEL32.dll in the native platform-io lane`。程序本身构建并运行正确（stdout `audit
+`），只有导入闭集审计失败。
+- **归因**：`ALLOWED_KERNEL32_IMPORTS`（`experimental/ace/crates/native/src/platform_io.rs`）列 `GetEnvironmentVariableW`，而文本运行库的资源诊断探针（`resource_diagnostics_enabled`，PLAN-1054 `1298d46f9` 引入）调用 ANSI 变体；控制台车道链接文本运行库后即出现该导入。
+- **与 PLAN-1142 的关系**：本轮在基线 worktree（`a5eb5836f` 独立检出）复跑同一用例，同样失败，与本计划的改动无关；本计划未改该白名单或文本运行库探针。
+- **owner**：控制台车道 / 文本运行库（1041 与 1054 后继）。
+- **关闭条件**：车道审计转绿（改调 W 变体、或把 ANSI 变体列入具名允许集），并在 1142 §9 记录基线对照。
+
+## D-985-W1-01 — 015-notes 原样 AV 回放仍不可装载（**已关闭 2026-11-27**，2026-11-26 PLAN-985 W1 对账登记；承接 AutoUI PLAN-105 具名债务）
+
+- **现象**：原样 `auto-ui/examples/ui/015-notes/src/front/app.at` 在 `ace_node_desktop_window.exe` 上四个入口全部退出 4。组件面 `--source`（含 `P105_MEM_BACKEND=1`）：`source.age.component-unsupported: the component slice supports int/i32/bool/str/f32 model fields; field st_notes is []Note`；包面 `--project`（含同开关）：`source.age.back-api: …/src/back/api.at: unsupported checked signature for toggle_pin`（`pub fn toggle_pin(id int) ?Note`）。
+- **与 PLAN-105 记录的关系**：105 §9（2026-11-21）记的首个阻断是 `.Init` 体内的 `.SeedVocab()` handler 间调用被场景重放车道具名拒。本轮实测首个阻断已前移到列表 model 字段与可选返回签名；`experimental/ace/crates/core/src/source/age_component.rs` 场景重放车道的通道调用 fail-closed 分支仍在，前两处放行后它仍是墙。105 浏览器腿与 028 Launcher 读回 Notes 启动请求不受影响。
+- **owner**：AGE 组件面/包面的列表 model 字段、`?T` 返回签名、回放车道 handler 调用三处能力的 owner（AutoLang）；补证后由 AutoUI 按 105 附录命令复验 015 六 handler 链。**用户裁定（2026-11-26）**：新开 AutoLang 实现刀补证，015 留在 W1 分母，不带债务签发 `UI-W1-AV`。实现刀=[PLAN-1146](1146-age-component-notes-015-av-replay.md)（drafting）。
+- **进展（2026-11-26，PLAN-1146 round 3）**：已过四道墙（详见 1146 §9），`--project` 回放现卡在 `packages/tag-input/tag_input.at`：发 `."changed"(json.stringify({ … }))`（带引号子事件派发、多行 `json.stringify` 记录字面量载荷）解析不过，报 `source.syntax: module tag_input::tag_input: expected fn, found widget`。根因是对象字面量的键名 `tag`（AGE 保留字，不能作裸键）；此前记的「带引号子事件派发」「以局部变量为值的字段」是探针误判（1146 round 5 已更正）。该包之后的 view-escape 是「借来的列表元素存进未定型列表」，同样已修。以上及后续共十处修复已于 2026-11-27 阶段复审 pass 后快进合入两仓 master（auto-lang `4844f0fca` / auto-ui `353b099f`，详见 1146 §9）。**当前阻断**：015 的源码级检查已全部通过，卡在 MIR 校验——`tag_input` 的 handler 内 `for tg in .tags`（handler 里遍历 widget 的列表型输入）报 `mir.use-after-move: read of moved slot __age_p_hidden_input_tags (list source)`；视图里的同一写法已修（auto-lang `a8d49696a`/`274ae8993`），handler 里的 move 点未定位。
+- **关闭条件**：015 原样源在 `--source` 或 `--project` 入口装载并回放 Init/新建/编辑/筛选/置顶/删除链，frames≥1、errors=0；收据入 985 §5「W1 AV 收据对账」。
+- **证据**：`plan-artifacts/plan-985/w1-reconcile/015-*.log`（按 2026-10-31 裁定随 985 收尾删除，要点已在上文）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：015 原样源经 `--project … --back-origin http://127.0.0.1:8080`（应用真实生成的 Rust 后端）装载并渲染，基准回放 exit 0、`frames_rendered=1`、`errors=[]`；Init/新建/编辑/筛选（文件夹、标签、搜索）/置顶/删除各有一次真实回放，后端落库逐项核对。收据与命令见 1146 §9 round 7，W1 行已入 `m2-autoui.md` §14（auto-lang `339de86a1` / auto-ui `10045cc1`）。
+
+## D-985-W1-02 — W1 原矩阵无 AV 收据的行（**已关闭 2026-11-29**，2026-11-26 PLAN-985 W1 对账登记）
+
+- **现象**：按 1071 冻结分母，下列行在 AutoUI 104–126 归档计划里找不到页级/例级 AV/Iced 收据：①示例 2 例——003-converter、011-calculator（980 §9 记 003 走主题面旧道、011-pdigit 子面未动；1071 U01 行引用的证据只覆盖 001/002）；②Widgets 页 37 页——U02 的 25 页、U03 的 calendar/sidebar/toast/sonner、U01 的 button/label/input（form 与 U02 同页）、未进 1071 冻结表的 aspectratio/textarea/toggle/togglegroup、画廊首页 index。
+- **附带的簿记缺口**：1071 冻结表只列了 63 个 Widgets 页（磁盘 70 页），上述 4 页无 owner；`m2-autoui.md` §14 只登记 1071/117/121/122/116/110 的 W1 行，104/105/106/107/108/111–115/118–120/123–125 的 W1 行未沉到 canonical；auto-ui `docs/plans/README.md` 仍写 120「执行中」。
+- **边界**：「无收据」不等于「不能跑」——本轮装载级回放 index 仍红（`source.age.structure: expected spacer at the declared bare-tag slot @719`），button、form 两页装载退出 0、errors 为空，但未做交互 oracle。104 的 U02 行里 005/010 输入格与 006/008/009 的 `print` 格按 2026-11-19 用户裁定 B 归 A2Vue，属已裁定边界，不在本债内。
+- **owner**：示例与 Widgets 页的 AV 交付归 AutoUI 的 U 组后继计划（104/105 的后继）；§14 沉淀归 985 T-08[B] 签发前；README 归 auto-ui 簿记。**用户裁定（2026-11-26）**：39 行全部留在 W1 分母，由 AutoUI U 组后继计划补收据，不具名移出。后继计划=[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md)（drafting，2026-11-26 立项，auto-ui `5d376833`；用户核实 127–130 为未开工的组件库立项目并同意一并提交后取 131）。
+- **关闭条件**：上述 39 行各有归档交付的 AV/Iced 页级或例级收据并入 `m2-autoui.md` §14，或由用户具名裁定移出 W1 分母；在此之前 `UI-W1-AV` 不签发。
+- **进展（2026-11-28，AutoUI PLAN-131 归档交付，auto-ui `45d884d6` / auto-lang `91c89c829`）**：36 行有收据并入 §14（003、menubar、button/label/input、U02 的 24 页、calendar、sidebar、aspectratio、textarea、toggle、togglegroup）；025 具名移出。**未闭**：011-calculator、画廊 index、toast/sonner（展示级）三行，语言侧缺口登记在 D-985-W1-05；§14 仍未沉淀 104–126 的既有 W1 行（SD-W1-ROWS 的后半）。
+- **进展（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-07 复核）**：画廊 `index` 在当前 master（auto-lang `e4fd7fc61` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，`--source --instances 1 --hold-ms 2000 --min-frames 1`）仍退出 4：`source.age.structure: expected spacer at the declared bare-tag slot @Span { start: 719, end: 720 }`（去/带 `P105_MEM_BACKEND` 同错）。985 r40 记的「1152 收」取自 1152 分支二进制（auto-ui `5852f7b3`）；该提交与更早的 `bb1b3d7c` 在当前 auto-lang 上已不能编译（E0046 漂移），无法在主线复现绿，故本行**不能**按「已收」签发。归属仍为 prep/结构门（1135/1153/1155/1156 的 prep 系列之间，未定位到单一提交）；关闭条件不变：index `--source` 退出 0、`errors=[]`、`frames_rendered≥1`。
+- **关闭记录（2026-11-29，PLAN-985 r42 + [PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md)）**：39 行全部闭——最后一行 index 由 1162 的 `age-text-attrs-literal-body` 臂补齐（`--source` 退出 0、`errors=[]`、20/21 帧，两段文案读回）；canonical 台账已在 `m2-autoui.md` §14 落定（35 示例＋70 页）。`UI-W1-AV` 已按此签发。
+- **进展（2026-11-29，PLAN-985 r41 对账收尾）**：39 行只剩 **index** 一行未闭——011 由 1153 包面收据（用户裁定结案）、toast/sonner 由 1155 的受检通知通道（V-01/V-02）补上处理器面；canonical 沉淀已完成（`m2-autoui.md` §14 「W1 分母逐行台账」，35 示例＋70 页）。index 的阻断已从上面「prep 系列之间、未定位」收窄为语言侧 AGE view 文法缺口，单列 **D-985-W1-06**（含最小复现）。本债的关闭条件因此等价于：D-985-W1-06 关闭（index 两面装载绿）。
+
+## D-985-W1-06 — AGE view 文法缺「属性括号＋字面量花括号体」的文本叶臂（**已关闭 2026-11-29**，PLAN-1162 交付；r41 登记）
+
+- **现象**：`auto-os/widgets-gallery/src/front/pages/index.at:27`、`:30` 的两处文本元素写成「标签带属性括号、花括号体内只有一个字符串字面量」：
+
+  ```
+  text (style: "text-base md:text-lg text-muted-foreground max-w-2xl mx-auto") {
+      "A collection of beautifully designed, fully responsive components."
+  }
+  ```
+
+  组件面 `--source` 装载退出 4：`source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot`（span 就是那个字面量）；包面 `--project …/front/app.at` 的 `routes.page.error` 为 `ace.route.page: path "/" module "index" (app::index): source.syntax: expected \`fn\`, found \`widget\``（117/123 记的同一条历史首错）。画廊首页因此两面都装不起来。
+- **最小复现**（当前 master auto-lang `c646dbf6c` × auto-ui `96e82404`，`P105_MEM_BACKEND=1`，证据 `plan-artifacts/plan-985/w1-reconcile/r41/`）：
+
+  ```
+  widget P {
+      model { q str = "" }
+      view { col (style: "gap") { text (style: "abc") { "hello" } } }
+  }
+  ```
+
+  该片段与整页报错逐字相同；`span (style: "abc") { "hello" }` 同样触发；包内外、带/不带 `P105_MEM_BACKEND`、`P115_LEGACY_PREP=1` 结果一致。
+- **归因更正**：与 prep 和装载入口无关——把页面逐块删减后，hero、搜索栏、9 个分类段与页脚都不是必要条件，最小形就是一个文本叶形状；包内外、带/不带 prep 开关结果一致。旧绿收据的 auto-ui `5852f7b3` 在当前 auto-lang 上已不能编译（E0046），本轮无法重放对照，故不断言「本来就缺」还是「某次文法改动带走」；可断言的是 1153/1154/1156 的三处文法改动各自只放宽 try/catch、`age-if-value`、widget 参数括号，均未触及这条形状。对照既有的两条同义臂：`age-text-literal-body`＝`text { "label" }`、`age-text-literal-props`＝`text "label" (attrs)`；缺的是「属性括号在前、字面量在花括号体内」这一形。70 个 Widgets 页里只有 index 用这个形状（`grep -n '^\s*"' pages/*.at` 只命中 index 两处），所以它是 index 独占的首错。
+- **owner**：AutoLang AGE view 文法（`experimental/ace/grammars/auto-source.at` 的 `age-view-element`/`age-element-props-body` 与 `cst/project.rs` 的文本叶投影）。做法参照 `age-text-literal-props`：新增一条「`<text-head> (attrs) { "<literal>" }`」臂并投影为同一个文本叶（label=字面量，items=属性项）；若扩到任意标签，须先有语义裁定，不默认放宽。
+- **关闭条件**：index `--source` 与 `--project`（路由 `/`）装载退出 0、`errors=[]`、`frames_rendered≥1`；新臂有永久回归（正例＋「属性行＋字面量混写」的负例），两个 AGE 文法 ID 按既有程序重钉且 12 个邻接 profile 逐字节不变。
+- **关闭记录（2026-11-29，[PLAN-1162](archive/1162-age-view-text-leaf-attr-literal-body.md) 交付 `28a636eb5`＋复审补丁 `8610fcff7`，ff-only 落 master）**：新增 `age-text-attrs-literal-body`（两 AGE 面、只认 `text` 头、体恰一字面量），投影并入既有 `text_props`/`text_literal_props` 分支；永久用例 `plan1162_text_attrs_literal_body` 6/6（含与 `text "<label>" (属性)` **发射逐字节相等**、混写负例、非 `text` 头负例、两兄弟臂对照）；文法 ID 重钉 age-component `20f7af84…`→`0ba5be47…`、age-package `77cf35fc…`→`29f47f82…`，`plan981_grammar_scope` 4/4 证明 12 非 AGE 与 age-h0 逐字节不变。收据：index `--source` 两次退出 0、`errors=[]`（20/21 帧）、`sessions[0].labels` 读回两段文案；相邻九页 `errors=[]`；`cargo t ace-av` PASS。包面 `--project` 的后续阻断另记 **D-1162-01**（不属本条关闭条件：W1 行登记入口是 `--source`）；若将来要以包面路由作整包入口，先闭 D-1162-01。
+
+## D-1142-06 — 脚本顶层 `let`/`var`（全局）三层缺口：解析层已闭、HIR 语句层与 MIR 全局层仍开（OPEN，2026-11-26 PLAN-1142 work）
+
+- **第一层（已闭 `ca2ddae55`）**：`collect_global_facts` 把脚本顶层全局使用的 owner（合成 script def，不是声明行）当作错误，任何脚本全局访问都以 `type.global` 拒绝。该检查只服务 facts 报告，真正的守卫是其后的车道一致比较；放行 owner 缺失后，20 行从 `type.global` 前进到下一层，矩阵 36/78/485/0 不变、PASS 零回归。
+- **第三层（已闭 `ec7ba6f93`）**：AAC 的 base MIR 现产出 `GLOBAL_GET`/`GLOBAL_SET`（内部指令 id 即 PLAN-960 线码 0x38/0x39）、按 layouts 建 cell 表与 getter/setter 访问表、两个 lowering pass 跳过无 body 的 intrinsic def、`verify_base` 校验 cell 越界与车道一致；`emit_base_mir` 另把 cell 名/车道/可变性/初始化函数顺序写成 transcript（`AAC1055_GLOBALS`，因为 ABC 线格式按 PLAN-960 不带 cell 表），`gen1-worker` 读入后填 bridge request 的 `globals`/`initializers`。矩阵 36→44 PASS（`legacy.03_variables.005_let_binding`、`av.parity.1085.script-import`、`legacy.14_borrow.002/005/006/007/009`），0 回归、0 adapter_error；`aac1050_mir` 66/66。**上述残余已闭（2026-11-27 `8dc47b523`）**：根因是脚本顶层 `var` 解析为**局部声明**（`var-stmt`，不是模块项），因此从未进入 cell layouts，`script_tail` 又把它当未知语句拒绝，模块于是没有脚本入口。修法三处：`script_tail` 接受 `let-stmt`/`var-stmt` 作普通脚本语句；声明预扫把脚本顶层局部声明归到脚本入口 body；脚本 body 按其 kind 降级（模块 cell 走 cell 写、脚本局部 `var` 走本地 assign）。实测 `var a = 1`+`1`→1、`var a = 1`+`a = 2`+`a`→2、`var a = 1`+`var b = 2`+`b`→2、`let x = 42`+`let v = x`+`v`→42；矩阵 44→47 PASS（+`legacy.03_variables.001_var/002_var_assign/003_var_mut`），0 回归、0 adapter_error。
+- **第二层（部分）脚本语句尾部**：`script_tail`（`aac/hir/core_hir.at`）只接受「全局声明 + 一个末尾表达式」，顶层赋值语句直接 `hir.unsupported`（`var a = 1` + `a = 2` + `a`、`legacy.03_variables.008_simple_block`、`legacy.14_borrow.001/004/011/016` 等）。此外脚本顶层语句的表达式 `owner` 只在尾表达式上被设为 script（`lower_expressions` 第 940 行），其余顶层语句即使放行也不会被降低——脚本需要一个自己的 body block 逐条降低（全局声明由 initializer def 承担，赋值走 global write）。
+- **路线 (b) 的实测否定（2026-11-26）**：原先设想「脚本顶层绑定降为 script def 的局部变量」以绕开 MIR 全局。实测表明该路线对脚本**不成立**——脚本模块的顶层 `let`/`var` 是**独立的模块项（global item）**，`script-item` 只承载尾部语句序列（`let x = 42` 与尾表达式 `x` 是同一模块的两个成员）。因此 `script-item` 的 children 里没有这些绑定（探针里 `first_child(links, script)` 的首个元素就是尾表达式），无法就地降级；即便强行把模块全局排除出 layouts，入口也会失去初始化语句与槽。**结论：脚本程序的顶层绑定必须走真正的 globals（路线 a）**，工作量集中在 AAC 的 MIR 生产侧（见下一条）。
+- **第三层（OPEN）MIR 全局面不存在**：`aac/mir/{base_ir,lower_base,verify_base,base_abc}.at` 完全没有 `global` 相关代码（`grep -n global` 零命中）。HIR 侧已把全局建模为 getter/setter intrinsic + initializer def（`core_globals.at`），但 MIR 不会把它们变成 `GlobalGet`/`GlobalSet`，也不产出 av-core `MirModule.globals`/`init`，因此任何脚本全局读写都在 `lower_base` 的 profile 白名单处报 `mir.base-profile`（最小复现 `let x = 42` + `x`）。av-core 的 MIR/ABC 本身支持 globals，缺口纯在 AAC 的 MIR 生产侧。
+- **影响**：`legacy.03_variables.*`（5）、`legacy.14_borrow.*`（借用族 20 行新前沿）、`av.parity.1083.script-tail-is-value`、`av.parity.1085.script-import`、`legacy.07_objects.*` 与 `legacy.15_nested_mutation.*`（还需对象字面量）等数十行全部卡在这两层之后。
+- **owner**：PLAN-1142 T-04/T-05（脚本入口与全局初始化）。
+- **关闭条件**：脚本顶层赋值被 `script_tail` 接受并随脚本 body 降低；MIR 产出 globals 表与 `GlobalGet`/`GlobalSet`（含可变性验证）；`let x = 42` + `x` 与 `var a = 1` + `a = 2` + `a` 有真实 PE 正例，且未标注全局的类型不符仍有负控。
+
+## D-1142-07 — `.view` 落在 owned text 上产生 `mir.type`（OPEN，2026-11-26 PLAN-1142 work）
+
+- **现象**：`let s = "hello"; let v = s.view; return v.len()` 在 MIR 阶段报 `mir.type`：共享借用返回 `StrView` 车道，而相关槽仍是 `Str` 车道，缺少显式视图槽。
+- **与实现的关系**：PLAN-1142 T-05 本轮只放行了非文本车道的 `.view`（借用即接收者表达式）；文本借用需要 MIR 侧真正建立 VIEW 槽并在作用域结束释放。
+- **owner**：PLAN-1142 T-05（借用与文本视图）。
+- **关闭条件**：owned text 的 `.view` 产出可用 `StrView` 绑定（`len`/切片/比较可读），并有借用结束后仍可使用源值的正例与越界使用的反控。
+
+## D-1142-08 — `is` 的聚合臂节点家族（`agg-is-stmt`/`agg-match-arm`）：Result 与 option 已闭、脚本顶层与 `.?` 仍开（PARTIAL，2026-11-27 PLAN-1142 work）
+
+- **根因（实测）**：`experimental/ace/grammars/auto-source.at` 为 `is` 声明了**两套**规则，且两套都进入 `aac` profile 的规范语法数据（`aac/syntax/syntax_grammar_data.at` 的 `aac_parts` 解出 `is-stmt` 3 次、`agg-is-stmt` 1 次、`match-arm` 2 次、`agg-match-arm` 1 次、`agg-arm-rhs` 1 次）：
+  - `is-stmt` + `match-arm` + `block(field: "body")`——块臂；
+  - `agg-is-stmt` + `agg-match-arm` + `agg-arm-pat{pattern,payload}` + `agg-arm-rhs{block|expr|assign-stmt|return-stmt}`——单语句臂只有这套能解析，scrutinee 被包进 `condition-expr`。
+  块臂源码两套都能解析，`is-stmt` 胜出；单语句臂的节点 kind 因此是 `agg-is-stmt`。
+- **已闭（Result 面，2026-11-27 `bdd581b3f`）**：`lower_blocks` 放行 `agg-is-stmt`，`lower_result_match` 同时解析两种臂形状（`pattern`/`body` 与 `agg-arm-pat`/`agg-arm-rhs`），scrutinee 经 `scrutinee_row` 取带 use 事实的行；表达式臂降为丢弃效果语句、`return` 臂降为带 `return_exit` 的单语句块。真实 PE：`Ok(n) -> return n` → exit 5，`Ok(n) -> print(n)`/`Err(e) -> print("zero!")` → stdout `zero!
+`；矩阵 47→48 PASS（+`av.parity.1083.result-fn-str-error`），PASS 零回归。
+- **仍开（同族三处，均实测）**：
+  1. ~~option 的聚合臂~~ **已闭（2026-11-27 `40445dafa`）**：`lower_option_match` 两形状解析；真实 PE `None` 腿 → `none\n`、`Some(10)` 腿 → exit 10。
+  2. ~~脚本顶层 `is`~~ **已闭（2026-11-27 `cad4aa986`）**：根因不是 `is`，是函数尾表达式里的构造未定型 + 无尾值脚本被拒；脚本 `var r = pick(2)` + `is r { Ok(n) -> print(n) .. }` 真实 PE → `10\n`。顶层 `let` 形态另属 D-1142-10（Result 全局）。
+  3. **`.?` 传播**：**函数内局部形态已闭（2026-11-27 `90506359e`）**——`let a = x.?` 真实 PE 两条腿（Ok→3 / Err 传播→7；Some→3 / None→9）。调用接收者 `f(b).?` **已闭（2026-11-27 `ab3d77c7b`）**：链式 `parse(2).?` + `parse(3).?` 真实 PE → exit 5，Err 腿传播 → exit 7。仍开：(b) 脚本位置的传播（无外层函数，语义是错误退出）；(c) 定型侧不校验外层函数族，靠 HIR 具名拒绝。`legacy.16_option_result.007/008/009/010/011/012/020` 因此仍不 PASS（另见 D-1142-10 的 Result 全局）。
+- **影响**：`legacy.16_option_result.020_result_propagate`（脚本级 + `.?` + 单语句臂三者叠加）与 `legacy.04_control_flow.008/009`（或模式 + 单语句臂）仍不 PASS。
+- **owner**：PLAN-1142 T-05（结果/option 分支与传播）。
+- **关闭条件**：`.?` 的脚本位置有真实 PE 正例与错误腿，且不兼容的外层函数在定型阶段即具名拒绝。
+
+## D-1142-10 — 模块全局的初始化器只支持 int/bool 车道（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：顶层 `let r = pick(0)`（`pick` 返回 `!int`/`?int`）在 HIR 报 `hir.unsupported`/`hir.reference`；同一初始化在函数内或脚本局部 `var r = pick(0)` 正常。
+- **根因**：带函数的模块里，顶层 `let` 是**模块项（全局 cell）**而不是脚本语句；`lower_global_initializers` 明确只放行 `lane == integer || lane == boolean`，cell transcript 也只写 `int|bool` 车道字。Result/Option/text 车道的 cell 需要 MIR cell 车道表、transcript 与 bridge `WireGlobal{ty}` 一并放行。
+- **影响**：`legacy.16_option_result.020_result_propagate`（`let result = chain()`）即便 `.?` 落地也过不了这一层；任何以 option/result/text 全局开头的程序同理。
+- **owner**：PLAN-1142 T-05（全局初始化）/ T-06。
+- **关闭条件**：`let r = <result/option 调用>` 顶层绑定在真实 PE 上可读（取到 Ok/Some 载荷），text 全局有正例，车道不符仍有负控。
+
+## D-1142-11 — 原生后端校验器拒绝「转换结果进 text_display」且无可读诊断（OPEN，2026-11-27 PLAN-1142 work）
+
+- **现象**：`let x = 3; print(x.as(float).as(int))` 在桥接后由机器后端报 `mn.backend.lowering: Compilation error: Verifier errors`，无细节（错误文本来自外部 mn 工具链）。函数内与脚本内同形均失败；`print(x.as(int))` 与「转换结果作返回值」正常。
+- **与实现的关系**：存量原生缺口；`6925a4e56`/`cad4aa986` 让脚本层通过后才首次暴露为无主 `adapter_error`，矩阵适配器已命名为 `gen1.native-backend`（owner PLAN-1142，仍是 gap）。AAC 侧另有 `print(<f32 局部>)` 报 `mir.type`（`n9`/`n10`），是 AAC 自己的缺口。
+- **影响**：`legacy.04_control_flow.011_as_float_to_int`。
+- **owner**：原生后端（mn）/ PLAN-1142 T-05（数值）。
+- **关闭条件**：该 MIR 在原生后端通过校验并有真实 PE 正例（输出 `3`），或后端给出可读诊断使 AAC 能具名拒绝。
+
+## D-1142-09 — Gen1 原生车道入口不能返回 owned 文本，也不能是 Unit（OPEN，2026-11-27 PLAN-1142 work）
+
+- **2026-11-27 扩充（`8e042d409`）**：同一边界也挡住**无尾值程序**。语料对「只打印、无尾值」的程序期望 `unit` 通道；AAC 现在能编译并正确运行它们，但入口只能合成「返回 0」的整数入口（通道 `value`），`legacy.04_control_flow.008/009` 因此从 named_gap 变为 FAIL（`av_channel` 不匹配）。Unit 入口的尝试已撤回：HIR 可放宽，但 av-core 要求返回槽被写过（`mir.uninitialized-read: return of uninitialized slot`），且本车道启动包装只收零参 i32 族入口。
+
+
+- **现象**：脚本的值是文本时（`if succ { print("I won!") "succ" } else { .. "failed" }`，或纯字面量 `"done"`），编译产出 MIR/ABC 后在桥接处失败：`mir.entry-sig`（collections/closures 家族入口结果必须是标量）或 `bridge.native-entry`（启动包装要求零参 i32 族入口）。
+- **与实现的关系**：av-core `mir_verify` 的入口合同只对标量（data 面另放行 owned `Str` 结果，但要求 host 侧接收并单次释放）；Gen1 的 PE 车道以退出码承载入口值，没有文本通道。此前这类源码在更早阶段（`hir.unsupported`）即被拒，边界从未被触及；`6925a4e56` 让脚本值位置 `if` 通过后首次暴露为无主 `adapter_error`，矩阵适配器已把它命名为 `gen1.entry-result`（owner PLAN-1142，仍是 gap）。
+- **影响**：`legacy.04_control_flow.004_if_with_bool` 及任何文本值脚本/程序在 Gen1 车道上不可能 PASS。
+- **owner**：PLAN-1142 T-05（脚本入口）/ 1143（三代表认证的入口合同）。
+- **关闭条件**：入口结果为 owned 文本时有明确的车道合同（host 接收并释放，或具名拒绝在编译侧而非桥接侧），`004_if_with_bool` 要么 PASS 要么成为编译侧具名拒绝，且矩阵保持 0 adapter_error。
+
+## D-1142-12 — 脚本顶层文本绑定是非标量 module cell：原生 cell 层只收 int/bool（OPEN，2026-11-28 PLAN-1142 work）
+
+- **2026-11-28 部分关闭（`9a8b8691f`）**：**文本视图 cell 已端到端打通**（`let s = "hello"` 的字面量直接绑定），真实 PE 上 `print(s)`、`s.len()`、`s.view`、`let t = s` 均正确；矩阵 89 PASS / 0 `adapter_error`。**仍开**：(a) owned 文本 cell（`var title Str = "..".clone()`）需要 owned 车道的 cell 载体；(b) List cell：`var items = [20, 22]` + `fn main` 整个程序解析成一个 `script-item`，数组字面量降低只在语句层，模块级 `auto-var-item` 取不到该路径。
+
+- **现象**：脚本（`entry-mode: program`）顶层的 `let s = "hello"` / `var title Str = "..".clone()` 在 Gen1 编译侧为 `hir.unsupported`，位置是该声明行。受影响语料行（均为 `named_gap hir.unsupported`）：`legacy.14_borrow.{001_view_basic,004_move_basic,011_move_chaining,012_str_sliceview,013_str_slice_multi,014_str_slice_nested,015_str_slice_in_array,016_str_slice_take,018_str_slice_preserves}`（017 为 `FAIL`）与 `av.parity.1085.string-global-replacement`；同族 `av.parity.1085.list-global`（`var items = [20, 22]`）是 list cell，同一堵墙。
+- **2026-11-29 再关闭一层（`dd6ea1a48`）**：(b) List cell 已端到端打通——`av.parity.1085.list-global` 在真实 PE 上 exit 42，矩阵 90 PASS。该行的根因不在原生 cell 层而在绑定与脚本检查：无标注模块 `var` 被投影成脚本项下的 `var-stmt`（类别 `local_var_decl`），脚本里的函数入口是 `nested-fn-stmt`；见计划 T-04 记录。**仍开**：(a) owned 文本 cell。
+- **2026-11-29 cell 验证项盘点后仍开（`f63d08952`）**：r5 第 4 条的五项里，「释放」没有可观察的验证手段；初始化失败的除零一例（`var b = a - 1`、`var c = 4 / b`）被路由到不支持 cell 的标量车道，得到 `gen1.scalar-trap`「module global cells are outside the mn surface」而非陷阱；list cell 整体重新赋值（`items = [1, 2]`）与复合下标写（`items[1] += 1`）仍 `hir.unsupported`；无控制台效果的文本 cell（`let s = "hello"` + `s.len()`）仍 `hir.unsupported`（文本 cell 只在带 `print` 的 closures wire family 下被接受）。已验证的五项记录见计划 T-04。
+- **2026-11-29 验收裁定（PLAN-1142 r6）**：T-05 可继续，T-04 保持进行中。释放须取真实 Gen1 PE 的原生资源事件，验证覆盖时旧 owned 资源恰好释放一次，以及初始化失败的清理。除零按原 oracle 实跑到运行期陷阱。其余未支持的 cell 形态仍归 1142。
+- **2026-11-29 r6 收口项全部落地**：list cell 整体赋值与复合下标写（`9d056afb9`，真实 PE exit 3 / 43）；初始化除零在真实 PE 上为陷阱 exit 70（`f1c30d03c`——**更正上面「被路由到不支持 cell 的标量车道」的归因**：PE 本就以陷阱结束，失败的只是 worker 事后取陷阱原因的纯标量探针；陷阱原因 trap 31 由下一条的观测通道给出）；释放的原生运行时证据（`685f888b0`，`lifecycle` 观测面，PLAN-919 事件按资源 ID 对账：覆盖时旧值因 `replaced` 解除持有并恰好 free 一次、早于模块清理；初始化失败后已分配资源回收且无重复释放）；无控制台效果的文本 cell（`6f281116d`，exit 5 / 10 / 40）；`.move` 作用在模块文本 cell 上与顶层 `let` 声明的 list cell（`f6477ec7f`）。**仍开**并转入 D-1142-14：owned 文本 cell（`var title Str = "..".clone()`）、元素为文本视图的数组字面量、脚本尾值为文本或 list 的原生通道、自写探针的独立 oracle。本条的关闭条件（原生 cell 层支持文本与 list 通道、按原 oracle 验收、负控、矩阵零回归、0 adapter_error、`aac1050_mir` 66/66）对已支持的形态均已满足；余项已具名转入 D-1142-14，**建议本条由复审确认为 CLOSED**（未经确认前标题保持 OPEN）。
+
+- **实测链路（2026-11-28，逐环定位，均已回退未提交）**：
+  1. 语法：脚本顶层 `let` 是 `age-let-item`（不是函数体里的 `let-stmt`），属 module 全局，`collect_global_facts` 把它排进 `layouts`（cell + initializer）。其字面量行是 `str-lit`，**通道是文本视图（lane id 4 = `text_view_type()`，owned 为 3）**，被 `unary-expr > postfix-expr > atom-expr` 包裹，owner 是该 cell 的 initializer def。
+  2. 第一墙：`lower_expressions` 只给 core value 通道的行登记表达式，视图通道的字面量及其包装行拿不到表达式（`value < 0`）。放行后第二墙：
+  3. 第二墙：`lower_global_initializers` 只接受 `integer_type()` / `boolean_type()` 通道的 cell（`hir.unsupported`）。放开 `text_view_type()` 后 HIR 通过 `verify`，到桥处失败：
+  4. 第三墙（原生）：`gen1-worker` 的 `admit_cells` 只认 cell transcript 的 `bool` / `int` 两种 lane，其它 lane 以 `gen1.abc`「cell has unsupported lane」拒绝；av-core `mir_verify` 对 `GlobalGet` 校验「global read into a slot of another type」（`global.type`）。即 module cell 的原生实现没有文本（`Str` / `StrView`）与 list 存储。
+- **与实现的关系**：编译侧 HIR 两处放行只是前置条件，真正缺口在原生 cell 层（`aac-bridge` 的 `globals` / `initializers`、collections 运行时的 cell 存储、av-core 的 cell 类型等价）。保持现状时这些行是干净的编译侧 `hir.unsupported`；若只合入编译侧放行，会变成桥失败（可能计 `adapter_error`），因此未合入。回退版的 diff 留在 `plan-artifacts/plan-1142/logs/wip-script-text-cells-reverted.diff`（计划材料，merge 时删除）。
+- **影响**：约 10 行 required 语料；同时是 `D-1142-06`（脚本顶层 `let`/`var` 第三层）在非标量通道上的延伸。
+- **owner**：PLAN-1142 T-04/T-05（文本与 List 原生 cell 全链），1143 消费实跑证据。
+- **关闭条件**：原生 cell 层支持文本与 list 通道（cell 存储、initializer 调用、`GlobalGet`/`GlobalSet` 类型等价、worker 的 lane 准入），逐项按原 oracle 验收应支持的用例及既有预期拒绝，补初始化、借用与所有权负控。矩阵 PASS 零回归、0 adapter_error、`aac1050_mir` 66/66。
+
+## D-1142-13 — 定义了 `main` 的脚本同时带顶层语句时被拒；`ace-aac-syntax` 的 `aac1046_corpus_text` 整组并行下撞墙钟门（OPEN，2026-11-29 PLAN-1142 work）
+
+- **现象**：(a) `var a = 1` / `var b = 2` / `a = 3` / `fn main() int { return a + b }` 在 Gen1 编译侧为 `hir.unsupported`——`supported_source_item` 因顶层赋值语句把脚本项判为不受支持，`script_tail` 给出「无尾值」，`lower_core` 拒绝「脚本入口与 `main` 并存」。纯粹的模块声明 + `main`（`var a = 1` + `fn main`）已通过（`dd6ea1a48`）。(b) 固定组 `ace-aac-syntax` 为 52/53：`aac1046_corpus_text` 的 parse 阶段 `Timeout { after: ~8.2s }`。
+- **实测与归因**：(a) 是未定义形态的干净拒绝（有 `main` 时顶层语句何时执行尚无语言语义），不是回归——矩阵 `cl-res46` 相对 `cl-res45` PASS 丢失 0。(b) 用**改动前**的原生驱动（`prep/native-b18*`，2026-11-28 21:39 备）跑同一整组同样 52/53、同一条、同超时；单跑该用例新旧驱动均 PASS（5.6s / 6.5s）。即既有的整组并行墙钟门问题，与 `dd6ea1a48` 无关；按仓规记为首次红 + 对照归因，不充 PASS。
+- **与实现的关系**：(a) 若要支持，需要先定语义（顶层语句并入 `main` 之前？），再让 `promote_module_script` 与脚本入口共存。(b) 需要单测该用例在整组并行下的耗时构成（parse 预算 `FrontBudget::WORK_OWNED_64MIB` 之外的 8s 墙钟来自哪里），再决定是放宽门还是拆用例。
+- **owner**：PLAN-1142 T-04（a）；ACE 语法一致性组 owner（b）。
+- **关闭条件**：(a) 该形态有明确的语言语义并且真实 PE 结果正确，或语料明确其为拒绝用例；(b) `ace-aac-syntax` 整组 53/53，且对照证明不是靠放宽门得到。
+
+## D-1142-14 — 借用语料行的四个剩余缺口：文本/list 尾值通道、视图数组、owned 文本 cell、真切片语法（OPEN，2026-11-29 PLAN-1142 work）
+
+- **来源与分类**：`legacy.14_borrow.{008,012,013,015,016,018}` 六行此前笼统记为「切片缺口、`hir.unsupported`」。逐行用真实 PE 探针量清（把尾值换成 `print` 以分离降低与通道）后是四个不同问题：
+  1. **原生程序车道没有文本/list 尾值通道**（012、013、018，以及其余各行的语料形态本身）。这些行的降低已经能跑——`let s = "hello"; let v = s.view; print(v)` 输出 `hello world`、`f"[$v1, $v2]"` 输出 `[hello, hello]`——但语料期望是 `channel: "text"`、`result: "hello world"`，而 `gen1-worker` 的现行约定是「原生程序车道只承载 int 退出码，文本通道不可观测」（`ChannelKind::Text::detail`），编译侧也因此拒绝非标量脚本尾值（D-1142-09）。**这是可观测契约的决定，不是编译器缺口**：需要裁定原生 PE 如何回传文本/list 结果（走哪个流、如何与 stdout 字节区分），未裁定前不动。
+  2. **元素为文本视图的数组字面量**（015：`[s1.view, s2.view]`）。事实链：HIR 文本能正确生成（`list { elem: str }`）；拒绝码来自 `core_records.at` 一处字面量 `-33`（非闭包记录的字段车道不许是文本视图），发生在 HIR 文本回绑时；放开后桥那头的 av-core 校验器接着拒绝 `mir.type.list-elem: uses a borrowed view as an element/payload kind`——**运行时契约禁止元素为借用视图的 list**。正解是语义层面的：字面量持有 owned 拷贝、类型 `list<Str>`。一次实现尝试（定型把元素类型定为 owned 文本 + 降低时逐元素 `owned_text_position` 转 owned）仍停在另一处未定位的类型检查（位置为整个程序范围），九次构建后停手并回退，未提交。下一步应先用「按数值 `-33` 查来源」的办法（覆盖 `core_records.at` / `core_atom_bound.at` 的字面量，而不只是 `core_hir.at` 的 `hir_type_error()`）定位该检查。
+  3. **owned 文本 cell**（`var title Str = "..".clone()`，`av.parity.1085.string-global-replacement`）：需要 owned 车道的 cell 载体（原 D-1142-12 (a)）。
+  4. **真正的切片语法** `s[0..5]` / `s[6..]`：不在上述语料行里（那些行的名字带 slice 但内容是 `.view` 绑定），定型阶段即 `type.unresolved`，从未实现。
+  已闭合的相关形态（`f6477ec7f`）：`.move` 作用在模块文本 cell 上（016 的降低形态，真实 PE 输出 `hello` / 5）；`[x.view, y.view]`（整数接收者，008 的降低形态，长度 2、和 30）；顶层 `let` 声明的 list cell。
+- **r5 第 4 条的「独立 oracle 双验」对本会话自写探针未做**：cell、释放、除零、文本各批的自写探针期望值由源码手工推得；语料行有配对的 AV 校验，自写探针没有另跑独立 oracle。
+- **另一条既有红**：`aac1050_bridge::auto_text_abc_runs_through_bridge_av` 在 `685f888b0` 之前的提交上同样失败（`bridge.capability: request capabilities differ from the typed closure`）；`semantic_conformance` / `aac1050_mir` / `aac1050_bridge` 三个目标不在任何固定组里（包为 `autotests = false` 且需 `--features aac-semantics`），只能单独串行跑。
+- **与实现的关系**：(1) 等契约裁定；(2)(3) 是 1142 的编译器/原生 cell 工作；(4) 需要定型与降低两侧从零实现。**过程教训**：诊断码的来源要按数值查——同一个 `-33` 在三个文件里出现（`core_hir.at` 的 `hir_type_error()`、`core_records.at` 与 `core_atom_bound.at` 的字面量），只给前者打标记会反复扑空。
+- **owner**：PLAN-1142 T-04（(2)(3)(4)）；原生程序车道的 owner 与用户（(1) 的契约）。
+- **关闭条件**：(1) 契约裁定后相关语料行按原 oracle PASS；(2) `[s1.view, s2.view]` 在真实 PE 上各元素可读且 `list` 元素为 owned；(3) `string-global-replacement` 按原 oracle PASS；(4) 切片语法有定型、降低与边界负控并在真实 PE 上验证；自写探针补独立 oracle。全程矩阵 PASS 零回归、0 adapter_error。
+
+## D-1134-03 — 受检包车道在请求在途时不能提交同实例的其它输入（**CLOSED** 2026-11-27，auto-lang `f87204be4` / auto-ui `ef852fe4`；2026-11-26 PLAN-1134 work 登记）
+
+> **关闭记录（2026-11-27）**：改为**实例 owner**——`uses_http` 实例的事件交给该实例的 owner 线程，在途期间后到的同实例事件入队、在挂起事件的段之间执行并立即出帧；续跑的挂起事件只提交自己的字段增量（并发者胜出 + `Conflict`）。包车道新增事件台账，`Dropped`/`Overloaded`/`Cancelled`/`Closed`/`Conflict` 全部结算。关闭条件逐项：同实例不联网 handler 在在途期间执行并提交可见状态——**025 真窗单实例、4 s 门闩，`SetFast` 台账 `latched=true`/`Ok`、派发后 300 ms 结算，而同一毫秒派发的 `Tick` 8748 ms 才结算**；同键不并发（owner 串行）；`HttpBusy` 不再产生、过载进台账为 `Overloaded`。回归面 31/31、稳定性 20 轮 0 败，详见 PLAN-1134 §9「2026-11-27 work · T-02 切片⑨」。**关闭不覆盖的具名局限**（留在计划里，不冒充已解决）：写入值与挂起前相同的写入按零变更处理；包车道无 `stale` 读依赖判定；字段合并只覆盖根模型；定时器在 owner 存活期间仍跳过。
+
+- **现象**：025 走的受检包车道（`PackageStateEngine`）里，只要某实例有一个 HTTP 事件在途（Tick 刷新），该实例的**任何**其它输入——包括不联网的排序、切页——都只能排队到在途结束后才派发。实测：脚本在刷新在途时点击"名称"，`dispatch_log` 里没有 `SortName`；恢复排队门后同一点击在在途结束时派发（`t04/deferred/`）。
+- **与实现的关系**：不是漏接线，是结构使然——`live.update` 在整个更新期间（含 `with_http_worker` 等待 HTTP）持有该实例 widget 的 `Mutex<MountedWidget>`，且 `http_work` 每实例只有一个槽；`025` 的包 `uses_http()`，于是 `dispatch_checked` 把**所有**事件都送进 `start_http_update`。组件车道（`AceStateEngine`）侧"挂起期提交无关事件"成立（`plan1134_conflict`/`plan1134_stale`），但那不是 025 的路径。PLAN-1134 §5 的 AC-01"等待期间可提交独立输入"在 025 的实际路径上**未满足**。
+- **连带教训（已撤回）**：`4d0ae810` 曾把 `step_package_lane` 的 `ready` 门放开成"在途期间也取输入"，结果取走后被引擎以 `Dropped(HttpBusy)` **静默丢弃**（不进 `errors`/`dispatch_log`）——比原来的排队更糟。`8082bd49` 已恢复原门。AC-04 的"门闩期样本"因此只量到"注入 → 下一帧"，曾被我误报为达标，已在计划 §9 更正。
+- **可观察性缺口**：`Dropped(HttpBusy)` 既不进 `errors` 也不进事件台账，调用方无从得知输入被丢。
+- **owner**：AutoUI 受检包车道（`ace_package_bridge` / `ace_package_bridge/live.rs`）。
+- **关闭条件**：请求在途期间，同实例不联网的 handler 能执行并**提交可见状态**（真窗 `dispatch_log` 在在途结束前出现该消息且帧更新），同键重入与写按键串行保持；`HttpBusy` 丢弃进事件台账。PLAN-1134 AC-01/AC-04 据此重测。
+
+## D-1134-04 — `char_at` 跨面返回类型不一致，受检面缺文本序比较（OPEN，2026-11-26 PLAN-1134 work 登记）
+
+- **现象**：同一份 AGE 源里 `s.char_at(i)` 在**旧 VM** 直接返回码点 `int`，在**受检 AGE 面**返回 `char`、需再 `.to_codepoint()`；旧 VM 对 int 调 `to_codepoint()` 不报错而是静默得 `None`。受检面既没有 Str 的 `>`/`<`，也没有 char 的 `>`/`<`（AV 的 `StrCmp` 只判相等）。因此**不存在两面通用的文本序比较拼写**。
+- **后果（已修的应用侧回归）**：PLAN-1134 的 025 迁移把名称比较写成 `a.char_at(i).to_codepoint()`——在旧 VM 上比较恒假（退化成按长度，语义错误），且每字符循环让排序与其后每个 Tick 撞 1000 万步预算，偏好持久化后连 `Init` 都失败。原版用原生 `>` 无此问题。auto-ui `458d60b4` 改为只用两面语义一致的原子（`split`/`substr`/`==`/`len`）查秩，永久回归 `plan1134_name_order` 在两面以码点字典序为 oracle 验证。
+- **残留局限**：应用侧修法前三个字符相同的名字仍逐位比较（正确，旧 VM 上较慢）；同位两个非 ASCII 字符秩相同、视为相等。其它受检源若需要文本排序仍面临同一缺口。
+- **owner**：AutoLang——受检 AGE 面（文本序比较或 char 序比较的 HIR/AV 落点），及 `char_at` 两面语义是否对齐的产品决策。
+- **关闭条件**：受检 AGE 面提供与旧 VM 同语义的文本序比较（`>`/`<` on Str，或等价原生），025 的 `str_gt` 可回到原生拼写且 `plan1134_name_order` 继续成立；或规范明文写明该差异为具名边界。
+
+## D-1134-05 — 025 `SortName` 在受检包车道上单次点击耗时约 3–4 s（**CLOSED** 2026-11-27，auto-ui `f69056c8`；2026-11-27 PLAN-1134 work 登记）
+
+- **现象**：真窗 `ace_node_desktop_window --project 025`（单实例、merged），点击排序表头后该事件从派发到结算 **2883 ms**；**无任何请求在途**时单独点击是 **4307 ms**（排它后面的 `Tick` 因此等了 5305 ms）。同一窗口里普通的 `Tick`（含一次 HTTP 快照请求）是 65–250 ms。即慢的是 `SortName` handler 自身，与在途/排队无关。
+- **与实现的关系**：不是实例 owner（D-1134-03 修法）引入的——handler 执行期间 owner 持有该实例锁，这一点与改动前 worker 持锁相同；改动前后没有可比的耗时数据，**是否一直如此未核实**。handler 是 `.Sort(col)` → 两次 `storage.set` + `.ApplySort()`（约 387 个进程的排序），三段各自占多少未拆分。可疑点：受检面上排序用的比较（D-1134-04 的 `str_gt`/`name_key` 路径）或 `storage.set`。
+- **影响**：与 D-1134-01 的 UI 停顿时段重合（handler 执行期间 `WM_NULL` 探针超时），且 AC-04 采样脚本点的就是排序表头。
+- **owner**：AutoUI——025 示例（`examples/ui/025-sys-monitor`）或受检包车道的 AV 执行，取决于拆分结果。
+- **关闭条件**：拆分出耗时归属并有数据；单次 `SortName` 在真窗台账里的派发→结算 ≤ 250 ms（与 `Tick` 同量级），或具名写明该示例的排序成本为已知边界。
+- **关闭记录（2026-11-27，auto-ui `f69056c8`）**：
+  - **归属拆分（真窗 025、merged、`AUTO_CHECKED_LATCH_HOLD_MS=0`）**：handler 成本 ≈ 645 ms（`ApplySort` 的选择排序）+ 121 ms（`Sort(col)` 的两次 `storage.set` + 事件开销）。受检 AGE 面每次迭代很贵（调试构建下约 1.5–2 µs/语句），旧的 O(行数 × 120) 选择排序在 387 行 × 120 轮上就是 ~400k 条语句——慢的是**算法形状**，不是 `storage.set`，也不是字符串回落（把 `str_gt` 回落整个去掉反而更慢，说明瓶颈在语句数）。
+  - **修复**：`ApplySort` 改为**自底向上稳定归并**（只对行下标排序，键按列预抽取成基本类型；名称列两个 4 字符序键 `nameKey`/`nameKey2` + 8 字符相同时才回落 `str_gt`），记录只在最后复制选中项。稳定归并 ⇒ 同值取先出现者，输出与旧选择排序逐项一致（`plan1134_apply_sort`：从 `sys_store.at` 抽真实循环，130 行 × 6 列 × 升降序对拍 12/12）。
+  - **实测**：真窗 025 单实例点击 `SortName` 的派发→结算 **173/210/213/219/220/224/232 ms**（8 轮中 7 轮 ≤250 ms），同一批次的 `Tick` 60–76 ms；**偶发 267–434 ms 的样本与 `Tick` 请求在途重合**（队列等待，不是 handler 成本）。修复前后：4307 ms → 220 ms 量级。
+  - **遗留（具名边界）**：点击与一次在途 `Tick` 撞在同一毫秒时，台账里的 `SortName` 含前面的排队等待（最大 434 ms）；纯 handler 成本按无在途样本读为 **173–232 ms**。旧 VM 同源复核见 D-1134-04/PLAN-1134 §9（名称排序每 Tick ~600k 步、0 预算错误）。
+
+## D-1134-06 — 受检包车道的终态契约比 §5 窄：无 `stale`、同值写入不报 `Conflict`（OPEN，2026-11-27 PLAN-1134 T-05 复审登记）
+
+- **现象**：PLAN-1134 §5 的事件终态表对每个事件列出 `stale` 与 `conflict`。受检包车道（实例 owner，auto-ui `ef852fe4`/`e0b0d279`）的挂起续跑 `WidgetSession::resume_parked_event` 只实现了字段级 `conflict`，且「本事件也写了」用运行时判据（续跑后的值 ≠ 挂起前的值）：
+  1. **同值写入**：挂起事件写入的值与挂起前相同时按零变更处理——并发者的值保留，但结算为 `Ok` 而不是 `Conflict`（结果状态与冲突路径一致，终态标注偏松）。包车道的 `WidgetProgram` 不携带源级赋值集，接过去是另一笔改动。
+  2. **无 `stale`**：挂起事件读了、没写、且挂起期间被改过的字段不触发重发；组件车道（`ComponentEventSession`）有这项。
+- **影响**：同一条 AGE 源在两条车道上的终态语义不一致；调用方不能据包车道台账判断「输入意图是否基于过期读」。
+- **owner**：AutoLang ACE `age_package::live_session`（`WidgetProgram` 增源级读集/写集）+ AutoUI owner 循环结算。
+- **关闭条件**：包车道续跑按源级写集判定冲突（同值写入报 `Conflict`）、按源级读集判定 `stale` 并零提交重发；两面各有正反例，PLAN-1134 §5 的终态表对包车道成立。
+
+## D-1134-07 — 空闲宿主不会因 HTTP 完成被唤醒（**CLOSED** 2026-11-27，auto-ui `8c45615e`；2026-11-27 PLAN-1134 T-05 复审登记）
+
+- **现象**：PLAN-1134 V-01/§5 写了「空闲宿主被完成唤醒」；实际两车道都是宿主每拍 `step()` 轮询 `poll_http_*` 才发现完成，没有任何唤醒原语（事件、条件变量或消息）。复审 R-扫描指出该项既未实现也未登记；规范增量 SD-03 的「唤醒…的已验范围」措辞与之矛盾。
+- **影响**：空闲时仍需按帧率空转轮询；完成到呈现的延迟下限 = 宿主的步进周期。功能正确性不受影响（本计划的各项证据都是在轮询宿主上取得的）。
+- **owner**：AutoUI 受检桌面宿主（`ace_node_desktop` 的步进循环）+ 两条车道的完成通知。
+- **关闭条件**：在途事件完成时宿主被显式唤醒（空闲宿主无空转轮询仍有呈现），真窗或进程内有「空闲 → 完成 → 呈现」且期间零步进空转的证据；SD-03 据实改写。
+- **关闭记录（2026-11-27，auto-ui `8c45615e`）**：
+  - **实现**：进程级完成信号（`tokio::sync::Notify` + 计数）。组件车道的 provider job 线程在**任何**结局（成功/失败/拒绝）落地时、包车道 owner 每次向 UI 交结果时都调 `notify_backend_completion()`；iced 侧新增 `BackendWake` 订阅与消息臂，收到即走一拍（结算 + 重绘）。另加 `AUTO_UI_TICK_INTERVAL_MS` 验收 seam（默认 20 ms = 生产值），用来把"唤醒"与"计时器步进"分开。
+  - **进程内证据（零步进、零 poll）**：`plan1134_wake` 2 例（包车道在途 → 不 step 也收到唤醒，被唤醒的那一拍把应答落账；空闲无事不被唤醒）+ lib 用例 `p1134_provider_completion_wakes_the_idle_host_without_a_poll`（不 poll 也收到唤醒，随后一次 poll 取到 body `11`）。3 轮重复 2/2 全绿。
+  - **真窗证据**：025、`AUTO_UI_TICK_INTERVAL_MS=3000`（步进周期 3 s）时，应答仍在派发后 **~60 ms** 结算、`backend_wakes=5`、`frames_rendered=5`——远快于计时器周期且没有按帧空转（`t04/wake/wake3.json`）。
+  - **残留**：包车道 owner 在"仍有挂起事件"时依旧每 5 ms 轮询一次自己的队列（UI 线程侧已由唤醒驱动）；这条属 owner 内部节流，不影响"宿主不再空转轮询"的关闭条件。
+  - **复审 F-12（observation）**：唤醒源是**单一进程级** `Notify`；`notify_one` 只叫醒一个等待者，双窗口时另一个会退化为 20 ms 计时器（许可会合并，不会漏完成，只会延迟）。多窗口同时收完成的情形未做专门验证。
+
+## D-1146-01 — 控件输入参数槽的只读拷贝规则没有回归用例（**已关闭 2026-11-27**，2026-11-27 PLAN-1146 阶段复审登记）
+
+- **现象**：auto-lang `resolve.rs` 把 `__age_p_hidden_input_*` 与状态快照槽 `__age_s_*` 同等对待（`is_age_state_slot` / `is_age_readonly_slot`：store 位置与 `let` 绑定位置的读取一律拷贝）。这条规则对所有带控件输入参数的 AGE 包程序生效，但没有用例。
+- **为什么没补**：`WidgetProgram::prepare` 的单元入口只把无输入参数的子控件视图列入 MIR 校验入口；尝试「根控件 + 带列表输入的子控件（视图里遍历两次）」的用例，加不加事件绑定，在把规则临时关掉后仍然通过，已删除。
+- **owner**：PLAN-1146 后续轮（与 ⑩c 一并处理；届时需要能走到带参数子视图片段 MIR 校验的测试入口）。
+- **关闭条件**：一条在关掉输入参数槽规则时会红的永久用例进入 ACE 固定组。
+- **边界**：当前唯一的判别证据是 015 的实跑推进（`tag_input` 视图片段的 use-after-move 消失）。
+- **关闭记录（2026-11-27，PLAN-1146 阶段二）**：AV 用例 `plan1146_stored_list_reads::p1146_a_view_may_iterate_its_list_input_more_than_once`（auto-lang `339de86a1`）从根初始化函数降低可达闭包后直接 `verify_mir`；关掉输入参数槽规则时该例失败，报 `read of moved slot __age_p_hidden_input_tags (move source)`。同文件另 3 例固定「输入参数存入模型字段后可再读」与「局部列表存入模型字段仍是转移」的边界。
+
+## D-1146-02 — 1146 阶段一 prep 适配的已知窄缺口（OPEN，2026-11-27 PLAN-1146 阶段复审登记）
+
+- **内容**（均不在 015 路径上触发，影响面小）：
+  1. `view fn` 内联：实参表达式按出现次数重复内联，无一次性求值；无逗号换行的对象条目不给保留字键加引号。
+  2. 字符串字面量拼整数按「字段名并集」匹配，另一记录的同名字符串字段会被误加 `.to_string()`。
+  3. 字符串局部量的克隆规则按全单元收集名字，且不覆盖 `var f str = .field` 的声明即初始化写法。
+  4. 后端合同绑定（PATCH / 文本列表请求体）与记录同一性共享只有文本级断言，没有端到端编译用例；`Dyn` 列表在 `set`/`insert` 处的拷贝没有用例。
+- **owner**：AutoUI prep / auto-lang ACE 的后续计划；遇到实际语料触发时连同用例一并修。
+- **关闭条件**：各项有用例覆盖并修正，或在规范中明确为不支持形状。
+
+## D-985-W1-03 — 已登记的 W1 示例收据在默认入口下多数不可复现（**已关闭 2026-11-29**，2026-11-27 PLAN-1146 普查登记）
+
+- **现象**：用含 PLAN-1146 全部修复的 `ace_node_desktop_window.exe`（auto-ui `10045cc1`，SHA256 `8fdcd712…f0510`）对 35 个示例逐个做装载普查，`--project` 与 `--source`（带 `P105_MEM_BACKEND=1`）两个入口结果相同：
+  - **6 例装载并渲染**：001、004、014、024、031-image-viewer、038。
+  - **7 例编译与 MIR 校验通过、只差真实后端或准备好的 provider**（exit 5）：015（接真实后端后 exit 0）、017、019、021、022、023、041。
+  - **22 例装载失败**（exit 4）：002、003、005、006、007、008、009、010、011、012、013、016、018、020、025、026、027、028、029、030、031-paint、032。逐例首错见 1146 §9 round 8 的普查表。
+- **与既有收据的关系**：985 r36 的对账把 32 个示例记为「有归档交付的 AV 收据」，依据是各归档计划的文字，没有在当前代码上重放。各计划登记的入口并不相同（`--source`、`--project`、`--back-origin` 加真实后端、或先准备 provider），所以本次默认入口的普查**不能直接判定收据失效**；但其中 4 例已用改动前的 master 二进制（2026-11-26 13:50 构建）对照，首错逐字相同——012、013、018、022 的 105 收据在 PLAN-1146 之前就已不可复现。其余 18 例是否因入口或准备步骤不同而仍可复现，没有逐一核对。
+- **owner**：AutoUI PLAN-131（承接 39 行无收据行）一并处理：按各计划登记的入口与准备步骤逐例重放，能复现的补记当前二进制上的结果，不能复现的由原 owner 计划修复或改口径。
+- **关闭条件**：35 个示例在当前 master 二进制上各有一行「按登记入口可复现／已修复／具名移出」的结论，985 §5 的示例对账表据此改准。
+- **边界**：这是签发 `UI-W1-AV` 的前置——原矩阵不仅缺 39 行，已登记的行里还有待核实的。
+- **核实结果（2026-11-28，AutoUI PLAN-131 T-00，已归档）**：9 例按登记入口可复现（002、005、006、008、009、010、016、028、032）；013 已修复并取得两面收据；10 例不能复现（007、012、018、020、025、026、027、029、030、031-paint），其中 025 由用户裁定具名移出，其余 9 例移交 AutoLang（D-985-W1-05）。**更正本债的现象段**：「`--project` 与 `--source` 两个入口结果相同」不成立，两入口首错多数不同；024、038 在组件面退出 4、包面正常。关闭条件改窄为：10 例不可复现的示例各有「已修复／具名移出」的结论。
+- **关闭记录（2026-11-29，PLAN-985 r41）**：10 例各有结论——025 具名移出（用户裁定，2026-11-27）；007、018、026 见 [PLAN-1153](archive/1153-age-w1-source-parsing-and-binding.md)；020、027、029、031-paint 见 [PLAN-1154](archive/1154-age-w1-av-types-and-ownership.md) 与 [PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md)；012 见 [PLAN-1158](archive/1158-age-tick-moved-str-view-source.md)/1159；030 见 [PLAN-1155](archive/1155-age-w1-checked-host-operations.md) V-06。逐行落点已沉到 `m2-autoui.md` §14「W1 分母逐行台账」。示例分母 35/35 已收（025 不计），本债关闭；剩余 index 页问题属 D-985-W1-06。
+
+## D-985-W1-04 — `auto service --server av` 不接受后端 `api.at` 的 `pub` 项（OPEN，2026-11-27 PLAN-1146 登记）
+
+- **现象**：对 015 执行 `auto service --server av` 失败：`ace.service/source: av service compile: source.syntax: expected statement, found pub`。
+- **影响**：受检 AV 后端服务轨道无法直接承载带 `pub fn` / `pub type` 的后端入口；015 的回放改用应用生成的 Rust 后端。
+- **owner**：`auto service` 的 AV 轨道（auto-man / ACE 服务编译）owner。
+- **关闭条件**：带 `pub` 项的 `api.at` 能在 `--server av` 下编译启动，并有回归用例。
+
+
+## D-1135-05 — 受检包车道：widget 处理块里的 `try` 块与循环体内不绑定 store 消息（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：页面的处理块里，`try { … } catch` 块内或 `while` 循环体内出现 `store.X()` 时，装载报 `source.age.component-unsupported: model has no field store. Declare the store in the same package unit.`；同一调用放在处理块顶层或普通 `if` 块里正常。循环条件里读 `.store.x` 正常。
+- **影响**：作者按自然写法（请求放在 try 里、重试放在循环里）会被一条与真因无关的报错挡住，只能靠改写绕开。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 g3、lp1）：`use gallery_store: GalleryStore` 的页面，处理块 `try { store.Range(1, 2) } catch { }`。
+- **owner**：AutoLang ACE 包面（`age_component` 的导入 store 绑定；`frontdoor.rs` 的「处理块引用了 store 而组件没有 store 字段」判定）。
+- **关闭条件**：嵌套块内的 store 消息与顶层同样绑定，正反例各一；或把这条限制写成具名的作者面错误（指明位置与改法）。
+- **PLAN-1135 的处置**：029 页面把 store 调用移到块外，过期重试改为第二个处理块（auto-ui `ccf3579a`）。这是改写，不是修复。
+
+## D-1135-06 — 受检包车道：记录类型的端点形参过不了 widget 运行时 MIR 校验（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`api.at` 里 `pub fn f(req SomeRequest) SomeAnswer` 这类记录形参的端点，生成的客户端能通过 `append_contract`，但装载走到 `verify_mir` 被拒：`mir.dyn.whitelist`，`DYN_PACK src type … is outside the erasable closure`，落在生成的绑定函数上。标量形参（含多个）加上带记录列表的应答可以通过。
+- **影响**：受检车道上的端点只能逐个传标量；既有的受检示例恰好都是标量形参，所以此前没有暴露。ace_back_api 里钉「记录形参按形参名投递」的用例只覆盖生成面。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 ap2、ap3）。
+- **owner**：AutoUI `ace_back_api` 的客户端生成 + AutoLang AV `mir_verify`（请求体打包指令的类型规则）。
+- **关闭条件**：记录形参的端点在受检车道装载并运行（一项正例），或在 `append_contract` 处具名拒绝（不再等到 MIR 校验）。
+- **PLAN-1135 的处置**：两个窗口端点改成标量形参（auto-ui `ccf3579a`），原生臂同时接受两种请求体形状。
+
+## D-1135-07 — AGE 面解析失败时报出回落面的诊断，掩盖真因（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：AGE 包面的页面只要有语法错误节点（哪怕只是一处括号、一个未声明的写法），装载最后报的往往是 `source.syntax: expected fn, found widget`。它是 AGE 面失败后依次回落到 Auto / Ct 面时由通用投影给出的诊断，与真因无关。
+- **影响**：这条报错无法定位。PLAN-1135 为它做了逐层探针才找到五条互不相同的真因（§4 D-1135-4 ②）；此前登记的「029 `--project` 装载停在 `expected fn, found widget`」和门 C 的报错文本都需要按此重新理解。
+- **owner**：AutoLang ACE `cst::frontdoor` / `cst::project`（回落链与首错保留）。
+- **关闭条件**：AGE 面失败时报 AGE 面的首条诊断（含位置），不再以回落面诊断代替；给「页面含语法错误节点」一例回归。
+- **PLAN-1135 的处置**：无（超出本计划授权面）。
+
+## D-1135-08 — 受检包车道：`Env.track()` 只在 store 处理块里被接受（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：widget 处理块里写 `Env.track()`（任何比较形式），装载报 `model has no field store`（同 D-1135-05 的掩盖性报错）；同一调用写在 store 的处理块里正常（013 即如此）。
+- **影响**：页面无法自己判断车道；按车道分支的页面必须把判断放进 store。
+- **复现**：`plan-artifacts/plan-1135/t01/probes/`（原 rt5、rt6、rt11）。
+- **owner**：AutoLang ACE `age_component`（widget 处理块的环境内建面）。
+- **关闭条件**：widget 处理块里 `Env.track()` 可用，正例一；或在作者面具名拒绝并指明改法。
+- **PLAN-1135 的处置**：store 的 `Init` 读车道（`windowed`），页面读 store（auto-ui `ccf3579a`）。
+
+## D-1135-09 — 受检包车道：对含 `null` 字段的记录做 `json.stringify` 触发不可捕获的陷阱（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`.await` 得到的记录里某个 `str`/`int` 字段实际是 JSON `null` 时，`json.stringify(answer)` 触发 `Trap { kind: DynTypeMismatch }`，外层 `try/catch` 收不下，整个处理块中止。按声明类型直接读该记录的非空字段正常。
+- **影响**：声明的记录类型没有可选字段，宿主端点一旦按 `null` 表示「缺席」，页面侧就没有安全的读法。
+- **复现**：`plan1135_gallery_runtime` 的一次中间版本（用不存在的 id 调 `photo_neighbors`，随后 `json.stringify(around)`）。
+- **owner**：AutoLang AV（`json.stringify` 对动态值的类型检查）+ 端点应答契约（是否允许 `null`）。
+- **关闭条件**：`null` 字段被序列化为 `null`（与 JSON 语义一致），或作者面具名拒绝；原生照片臂的应答形状有回归用例。
+- **PLAN-1135 的处置**：原生臂对「没有前驱/后继」「未知照片」应答 `""` 与 `0`，与生成后端自己的应答体一致（auto-ui `ccf3579a`，`plan1135_photo_window` 钉住）。运行时的序列化行为本身未动。
+
+## D-1135-10 — 受检包车道：无类型标注的列表模型字段在处理块里读不到（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：模型里写 `var fav_records = []`（没有类型标注）时，处理块里任何对该字段的读取（取长度、传给辅助函数、落到局部变量）装载都报 `source.undefined: app::app:N:C: no local named self in scope`。同一字段声明成 `var fav_records List = []` 就正常。标量字段有无标注都正常。
+- **影响**：这是旧 VM 上很自然的写法；029 在 master 上有 7 个这样的字段（`photos`/`dirs`/`fav_records`/`gal_records`/`gal_folders`/`view_list`/`view_ids`），是 029 整页在受检车道装不进去的**首要真因**（此前只看得到被掩盖的 `expected fn, found widget`）。
+- **复现**：`plan-artifacts/plan-1135/t01/mk_page.py` + 探针页面（`decl: untyped, read len` 一组）。
+- **owner**：AutoLang ACE `age_component`（模型字段的隐式 `self` 槽位只对带类型标注的字段生成）。
+- **关闭条件**：无类型标注的列表字段与带 `List` 标注的行为一致，正例一（读长度、传参各一）。
+- **PLAN-1135 的处置**：029 的 7 个字段补上 `List`（auto-ui `b17f47be`）。这是改源，不是修复。
+
+## D-1135-11 — 029 整页在受检车道过不了 AV 所有权分析的冻结预算（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](archive/1156-age-029-checked-gallery-dual-lane.md)。实测原 029 handler 的预算路由与所有权分析成本，恢复原页装载。
+
+- **现象**：D-1135-10 的字段补上类型、D-1135-05 的两处改写之后，029 页面的源码阶段通过，装载停在 `verify widget runtime MIR: Resource { kind: VerifyMemory, message: "ownership analysis for `d_p3_appm3_app___age_p_hidden_runtime_handler_0_4` needs ~30315984 b" }`。预算是 `av-core/src/ownership.rs` 里冻结的校验预算（"above the frozen … budget"）。
+- **影响**：029 整页（视图里挂着 AssetBrowser / ImageViewer 包控件、处理块之间互相调用并被内联）在受检车道装不进去，与真实 CollectionView 的窗口化行为验证（T-04）直接相关：即使 PLAN-131 交付，整页还要过这一关。
+- **复现**：`NodeDesktopBridge::load_app` 直接装载 `examples/ui/029-photo-gallery/src/front/app.at`（auto-ui `b17f47be` 之后的树）。
+- **owner**：AutoLang AV（`ownership.rs` 的分析预算）+ ACE（处理块内联后的函数规模）。
+- **关闭条件**：029 整页在受检车道装载通过；或预算与「页面规模」的契约被明确写下并给出作者面的具名拒绝（指出是哪个处理块、大了多少）。
+- **PLAN-1135 的处置**：无（冻结预算，不在本计划授权面内）。页面逻辑层的验证用拼接真实处理块的最小页面完成。
+- **PLAN-1156 处置（2026-11-29，关闭，重定因）**：真因不是分析容量，是预算路由——`verify_analysis_budget()` 以语义标记分档，AGE 包面动态线（`av.shared-collection-args/1`）此前落到 16 MiB 基线档；路由到 AGE 档（256 MiB）后原 handler（约 33.7 MB）通过，两档数值未动，`ownership.rs` 零改动。关闭条件「029 整页在受检车道装载通过」已满足（auto-ui `plan1156_gallery_page` 13 例装载原工程）。范围须知：AGE 包面动态线上所有包 handler 都按 256 MiB 档估算（m2-age §12）。
+
+## D-1135-12 — AGE 包面：记录字面量里的非 ASCII 字符串让整个 widget 块解析失败（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **后继计划（草案，2026-11-28）**：[PLAN-1156](archive/1156-age-029-checked-gallery-dual-lane.md)。复现并修复原记录字面量的 Unicode 文案，交原页正负控和双端回归。
+
+- **现象**：`tabs.push({id: "all", label: "全部", children: []})` 这一句让 029 整页装载报被掩盖的 `source.syntax: expected fn, found widget`；把 `label` 换成 ASCII 文本就通过。029 的 `GalApply` 里有 3 处这样的写法（`"全部"`、`"❤ 收藏"`、`"📂 "`）。视图与其它处理块里的中文字符串（状态文案等）没有这个问题，只有出现在 `{ … }` 记录字面量里时有。
+- **影响**：与 D-1135-07 叠加后完全无法定位。D-1135-11 的预算问题之所以此前没露面，就是因为这一句先把它挡住了。
+- **复现**：`plan-artifacts/plan-1135/t01/bisect_stmt.py … GalApply keep=3`，再做 `push without nested list` / `push with ascii label` 两个变体。
+- **owner**：AutoLang ACE `cst`（AGE 面记录字面量里的字符串 token）。
+- **关闭条件**：记录字面量里含非 ASCII 字符串的页面装载通过，回归一例。
+- **PLAN-1135 的处置**：无。029 的这三处文案是产品内容，不在本计划里改。
+- **PLAN-1156 处置（2026-11-29，关闭，改归属）**：记录字面量里的非 ASCII 文本在包面本就通过（`p1156_record_literal_keeps_its_unicode_text`）；真因是 AutoUI 宿主 prep `rewrite_package_list_params` 把 `: []` 当作参数表信号而错位改写（owner 是 AutoUI prep，不是 ACE `cst`）。已修（auto-ui `ace_source_prep.rs`，回归例 `plan1156_list_params_paren_follows_the_widget_name`）。遗留另记 D-1156-04。
+
+## D-1135-08 补记（2026-11-28）
+
+- 处理块里的**注释**文本只要拼出 `Env.track()` 这几个字，同样触发车道检查并报 `model has no field store`——检查按文本扫，不排除注释。029 里一条解释性注释因此让整页装不进去，已改写（auto-ui `b17f47be`）。
+
+## D-1135-13 — 029 旧 VM 车道：「选中 → 查看大图」进不了查看区（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：旧 VM 产品门 `verify_asset_picker.py --backend native` 的 029 段里，「V-04 029 选择身份 → 查看器」失败：点卡片得到选择身份（`corner-marked`）后点「查看大图」，快照里没有「返回网格」；其后的「收藏控制不回退」「目录导航不回退」等 3 条腿因此未跑。同一会话里「029 库面消费 AssetBrowser（真实 scan）」通过。
+- **归属**：master 既有。对照运行用的是 master 的 029 页面（只把旧 VM 链接不到的 `json_is_valid` 换成就地判断，否则整段 `not_run`），同样 1 败 / 3 未跑，失败的是同一例。在此之前 029 的旧 VM 腿根本跑不起来（链接失败），所以这条从未暴露。
+- **复现**：`plan-artifacts/plan-1135/t01/gate-asset-picker-{fix,base}/`（`report.json`、`session-*.log`）。
+- **owner**：AutoUI 029 旧 VM 车道（`GalSel` 的选择身份 → `OpenSelected` → `OpenPhoto` 的旧路径，或查看区的包控件挂载）。
+- **关闭条件**：该例与被它挡住的 3 条腿在旧 VM 产品门里通过，或具名改判据。
+- **PLAN-1135 的处置**：无（不在本计划范围；本计划只解开了它的链接阻塞）。
+- **PLAN-1156 补记（2026-11-29，保持 OPEN）**：受检车道（Iced merged 与 Chromium）上「选卡片 → 查看大图 → 下一张 → 返回」通过；旧 VM 产品门未重跑，关闭条件未动。
+
+## D-985-W1-05 — AutoUI PLAN-131 移交的 AutoLang 缺口（**A–F 已闭 2026-11-29；仅 G 四项小项仍在册**，2026-11-28 PLAN-985 r38 登记）
+
+- **来源**：[AutoUI PLAN-131](../../../auto-ui/docs/plans/archive/131-w1-av-missing-row-receipts.md) 归档时把下列语言侧缺口移交 AutoLang（其 §10 的 T-00 移交台账与 T-17/T-19）。用户裁定（2026-11-27）：按首错分类、每类开一个 AutoLang 实现刀，131 只做最小复现与移交。131 的 `plan-artifacts/plan-131/` 已按合并即删删除，最小复现源随之删除，下表的定位点取自归档文本。
+- **A｜组件面的列表与 owned clone**：029（`packages/asset-browser/asset_browser.at:103:31`、`collection_view.at:37:74` 的 `owned clone requires the same owned source and result type`）；030（`examples/ui/030-video-player/src/front/player_store.at`，组件面 `field st_playlist is []`）。012 的列表字段与 013 同因，13 已由 131 T-20 放行（master 的组件切片字段门现收 `[]T`/`[N]T`/`List`），012 未按登记入口复验。
+- **B｜源级语法与类型拒绝**：018（`app::fmt` 的 `float` 形参，`source.syntax: expected , or ), found float`）；020（`player_store:22:12` `expected str, found Str`）；026（`source.syntax: expected fn, found widget`）；027（`collection_view:37:74` owned clone）；031-paint（`ownership worklist exceeded its defensive visit bound`，疑与体量相关）。007 的参数化 style 调用只在包面 prep 修掉，组件面 `source.age.style-call` 未动。
+- **C｜包面**：012（`--project` 报 `storage calls require the owning host`）。
+- **D｜011-calculator**：`button … { style: if … { } else { if .dark_mode { } else { } } }` 的嵌套条件值在 `age-if-else` 的 else 位报 `expected expression, found if`；131 试过 alt 与独立子规则两种写法均未生效。另差包面的私有函数 `prog_util.pdigit_val`（`source.module-private`）。触发条件未缩出单文件复现。
+- **E｜画廊 index 与 024 的 `no local named self`**：**r39 更正（[PLAN-1151](archive/1151-age-component-self-field-regression.md)，2026-11-28）**——不是 PLAN-120 批次的回退，131 的二分采信了未测的端点。旧配对（auto-ui `a1d65278` + auto-lang `8fd9a357e`）下宿主只把 2 个单元送进编译器，图表组件未被编译；PLAN-1146 阶段一的包闭包组装（auto-ui `05722173`）把图表组件纳入后暴露既有缺口。真因是没有默认值的 `List` 值参数无类型（[PLAN-1151](archive/1151-age-component-self-field-regression.md) 已修，`self` 类诊断清零）。index 现停在 16 条 `verify.view-escape`：`var v = d[f]`，对 `Dyn` 行按字符串键取值进局部——转入 [PLAN-1152](archive/1152-age-dyn-row-field-reads-in-package-handlers.md)。关闭条件改为：index 在当前二进制上装载退出 0。
+- **F｜外部 `toast()` 处理器**：toast/sonner 页只有展示级收据；含非宿主裸调用的处理器体被标 `body_foreign` 并从处理器表丢弃（`age_component.rs`），alertdialog 打开后关不上同因。关闭条件是语言侧把 `toast` 收为宿主操作。
+- **G｜小项**：对 `double` 字段取负 `-.c` 报内部错误（Atom 的 `UnaryOp` 枚举没有 `neg_f64`，`0.0d - .c` 可用）；`dedupe_type_blocks` 对所有源生效、同名两条不同记录被静默合一条；`MEM_BACKEND_TRACK_GUARD` 会替换字符串与注释里的同文；`math.round(x: 1.0)` 的具名实参原样透传。
+- **owner**：AutoLang。A/B/C 各开一个实现刀；D、E 是否并入或单开待用户定。E 是回退，优先。
+- **关闭条件**：A–D、F 各例按登记入口取得装载级以上结果，或由用户具名裁定移出 W1 分母；E 的 index 在当前二进制上装载退出 0（024 的登记入口是包面，已收，不在此项）；G 的四项各有用例或规范边界。
+- **分类收口（2026-11-29，PLAN-985 r41）**：
+  - **A｜已闭**：029 的 `asset_browser.at:103` 直写法由 1154 的标量克隆门修复（`vt_is_coll_owned`），029 真窗收据见 1159；030 的 `st_playlist is []` 组件面经由 1155/1159 的入口复验（030 以包面 V-06 收据结案）。
+  - **B｜已闭**：018（`float` 形参、`x as T`）与 007（包面 prep）见 1153；020（`Str`/`str`）与 027（owned clone）见 1154；026（`expected fn, found widget`）见 1153；031-paint（所有权预算）见 1154。
+  - **C｜已闭**：012 的 `storage calls require the owning host` 由 1155 的宿主存储接通，1158/1159 收组件入口。
+  - **D｜已闭**：011 的嵌套条件值由 1153 的 `age-if-value` 修复，包面真窗收据在案（用户裁定按包面结案，D-1153-01 记 `--source` 四项差）。
+  - **E｜转出**：index 的 `no local named self`／`view-escape` 两段已由 1151/1152 关闭；剩余阻断是另一个形状，单列 **D-985-W1-06**（含最小复现）。
+  - **F｜已闭**：toast/sonner 由 1155 的受检通知通道（`__toast` 状态桥＋宿主 `checked_toast_step`）接通，V-01 13 处理器全派发、V-02 连发不去重；alertdialog 的 Cancel/Continue 同批收到。
+  - **G｜仍在册（本债唯一余项）**：`-.c`（`double` 取负）内部错、`dedupe_type_blocks` 静默并同名记录、`MEM_BACKEND_TRACK_GUARD` 误改字符串/注释同文、`math.round(x: 1.0)` 具名实参透传——四项均无计划承接，遇到语料时连同用例修，或在规范里写成不支持形状。
+- **已知关联红**：auto-ui `plan114_widget_packages::p107_chart_builder_uses_types_of_selected_bound_record_fields` 已由 [PLAN-1149](archive/1149-age-dyn-list-values-and-interpolation.md) 承接（已归档），是否转绿未在本登记时复核。
+
+## D-1135-14 — 受检车道：把布尔模型字段直接传给控件的 `disabled` 参数被校验器以 `owned clone` 拒绝（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：`button (disabled: .disabled, …)`（`.disabled` 是布尔模型字段）在两条受检车道上都报 `verify.type-mismatch: … owned clone requires the same owned source and result type`；写成 `disabled: .disabled == true` 即通过。PLAN-131 台账里 B 类的 `collection_view:37:74 owned clone` 就是它。
+- **影响**：这是把布尔字段传给控件参数最自然的写法。PLAN-1135 用一处改写绕过之后，`widget:context` 规则的问题（已修）和 A2Vue 的宿主问题（已修）才露出来——此前三层都叠在这一条报错后面。
+- **复现**：最小页面挂 `packages/collection-view`，在 auto-ui `daadad37`（对齐 master 后、改写前）上 `load_app` / `generate_package_front_sfc`。
+- **owner**：AutoLang AV（`mir_verify` 对布尔字段读取的 owned clone 判定）。
+- **关闭条件**：`disabled: .disabled` 直接写法在两条受检车道装载通过；CollectionView 的两处改写还原（auto-ui `fd47d761`）。
+- **PLAN-1135 的处置**：CollectionView 视图模式按钮的两处改为 `.disabled == true`（auto-ui `fd47d761`）。这是绕行，不是修复。
+- **PLAN-1154 处置（2026-11-29，部分关闭）**：语言根因已修——resolve 声明位的只读槽克隆门收敛到 `vt_is_coll_owned`，标量（bool 字段与 widget 头形参）不再被误包 `OwnedClone`（auto-lang `9616da91c` 线；最小复现 `plan1154_bool_attr_scalar_read` 4/4，含 `disabled: .locked` 头形参形与 `tabindex: .revision`；029 的 `asset_browser.at:103` 直写法在同修复下越过 `expr.owned_clone` 无案例错）。两种拼写现均装载通过。**遗留关闭动作**：auto-ui `fd47d761` 的两处 `.disabled == true` 绕行还原为 `.disabled`（owner：auto-ui，走 L0 fix 工作树＋一次 027 装载复验）；还原后本债关闭。
+- **PLAN-1156 处置（2026-11-29，关闭条件补齐）**：CollectionView 的三处绕行（`disabled: .disabled == true`）已还原为直写 `disabled: .disabled`（auto-ui `ea449a89`；接缝与组件包 10/10、auto-ui-tools 4/4 通过）。语言根因见上条 1154 处置。
+
+## D-1135-15 — A2Vue 受检车道：CollectionView 的键盘导航不生效（OPEN，2026-11-28 PLAN-1135 work 登记）
+
+- **现象**：真实 Chromium 里，聚焦一张卡片后按 End / 方向键：按键到达卡片的监听并派发进组件的 `Keyboard` 处理块（宿主侧已追踪确认），组件随后重绘、焦点落回 body，既不移动焦点也不发出区间请求。同一流程在 Iced 车道上断言通过（End → 请求页尾 `(93,100)`，Home → `(0,7)`）。
+- **已排除**：不是宿主丢键（派发追踪可见 `onkeydown.end.self.prevent` 命中）；不是组件入口条件（条目数 100、状态 ready、未禁用、配置无错、条目标识在组件内比对通过）；不是聚焦后重绘的时序（聚焦后等 150 ms 再按，结果相同）。
+- **影响**：A2Vue 车道上键盘无法在网格里导航，也无法越窗。鼠标滚动与窗口缩放不受影响（已验）。
+- **复现**：`plan1135_collection_chrome` 浏览器档的 `end` 步（报告为已报告项）；`plan-artifacts/plan-1135/t01/cvchrome-run/`。
+- **owner**：待定。候选：A2Vue 宿主把事件实参交给处理块时的字符串形态（`cv_bound_index` 要把事件带来的标识与重新生成的标识做文本比对）、`.Move` 内 `Env.track() == "vm" || "vue"` 分支里的 `storage.get(...)`（A2Vue 车道的 track 也是 `vue`）。两者都未证实。
+- **关闭条件**：A2Vue 浏览器档的 `end` 步改为门槛并通过：End 请求页尾、装载后焦点落在最后一项、视口跟到那里；方向键在已载入范围内移动焦点。
+- **PLAN-1135 的处置**：无（超出本计划范围：该组件此前从未在 A2Vue 车道上运行过）。
+- **PLAN-1156 补记（2026-11-29，保持 OPEN）**：原 029 页在 Chromium 上 End 仍是「按键到达组件但未动作」（`test_p1156_gallery_chrome.mjs` 的 `end` 报告步，不作门槛），与 1135 一致。
+
+### D-1135-16 · 受检包车道的续跑没有读依赖失效（`stale`），旧应答会落在未冲突字段上
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：`WidgetSession::resume_parked_event`（auto-lang `experimental/ace/crates/av/src/age_package/live_session.rs:1051`）
+  只做字段级冲突结算，源码注释具名「不区分读依赖被改的 `stale`」；`ComponentEventSession::take_stale`
+  只覆盖会话路径。实测：换查询后放行旧应答，`want_seq` 停留新值、`need` 被旧应答改回 false、窗口是旧的。
+- **1135 的处理**：页面把答案的裁决放进独立事件（`WinTake` 只看当前状态），旧应答零发布并按新查询重取；
+  正确性不依赖车道。代价是每个窗口请求多一个 20 ms 事件与两个投递字段。
+- **归属/关闭条件**：AutoLang ACE（包 owner 路径）。关闭条件：`resume_parked_event` 与会话路径一样快照
+  源码级读集并在续跑前比对，新意图（页面字段）变化即零提交并结算 `Stale`；届时 1135 的投递层可以回收为
+  直接裁决。参考以 `plan1134::stale` 的会话侧用例为判据。
+
+### D-1135-17 · 有在途 http 时定时器照常派发，守卫的“未答复”计数包含在途时间
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：`ace_package_bridge::dispatch_due_timer` 的 `http_work` 判定不覆盖页面请求线程——请求在途时
+  定时器仍派发（实测：扣住的请求期间 16 个 `WinCheck`）；页面因此无法区分「等待中」与「没答复」。
+- **1135 的处理**：给尽窗口取 45 tick（1.8 s），比 10,000 项冷读（819 ms）宽；迟到的应答仍会被裁决层
+  采纳，所以给尽只会短暂显示 `error`，不会丢数据。给尽时间与慢应答的边界写在 §4。
+- **关闭条件**：若要把「在途」从计时里排除，需要宿主或车道给出可读的在途标记（页面无时钟，也没有该状态）。
+
+### D-1135-18 · master 基线红：plan117_viewer_backend × 2、plan124_routes × 1
+
+- **登记**：2026-11-28，PLAN-1135（T-05 轮 3）。
+- **事实**：在主检出 `D:/autostack/auto-ui`（master）+ master auto-lang 上，这三例同样红：
+  `declared_viewer_api_binds_typed_calls_to_the_private_transport`、
+  `original_viewer_emits_the_checked_thumbnail_and_backend_handlers`（装载 `examples/ui/031-image-viewer/src/front/app.at`，
+  `no builtin method len/clone on receiver type future`）与
+  `routed_blog_contract_uses_the_checked_app_backend`。与本计划无关，未在 1135 内处理。
+- **归属/关闭条件**：AutoUI / AutoLang AGE 前端类型推断属主；关闭条件：master 上三例转绿。
+
+## D-1152-01 — widgets-gallery flow-diagram 页：widget「读了再回落」的写法撞上缺键即陷阱的合同（CLOSED 2026-11-29，PLAN-1159 修复）
+
+- **现象**：flow-diagram 页在受检包车道**编译已通过**（1151 修复属性类型后），装载停在运行期具名陷阱 `Trap { ObjectMissing }`（`d_p8_officialm12_flow_diagram___age_p_hidden_widget_view_1_0`，span 7623–7631；`ace_node_desktop_window --source` 退出 5）。组件 `flow_diagram.at:455` 的 `var lbl = nd["label"]` 先读后回落（`lbl = nd["id"]`），而页面数据 `pages/flow-diagram.at:19` 的 `{ id: "run", … }` 节点没有 `label` 键——PLAN-964 动态键读取合同是缺键即陷阱，回落分支永远到不了。
+- **影响**：仅 flow-diagram 一页（画廊 index 与 area/bar/line/donut 四图表页已全绿，见 PLAN-1152 §9 V-07 收据）。陷阱本身是具名边界按设计工作，不是基础设施故障。
+- **owner**：auto-os（widgets-gallery 源）或 AutoLang 合同——两者取其一：给 "run" 节点数据补 `label` 键（最小改动），或 widget 改用 `json.has-key` 前置判定后再读。PLAN-1152 的原源零改动纪律下不动 auto-os。
+- **关闭条件**：flow-diagram 页 `--source` 装载退出 0、`errors=[]`、`frames_rendered≥1`。
+- **复现材料**：`plan-artifacts/plan-1152/window/flow-diagram.log`（merge 收尾后整目录删除；重跑用 `ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --evidence <json> --instances 1 --hold-ms 2000 --min-frames 1`，`P105_MEM_BACKEND=1`）。
+- **关闭记录（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-03）**：上面的归因有误——页面 `run` 节点**一直有** `label`（auto-os 该页自 2026-10-01 `73d02b5` 起未改）。实测首个缺键读在**边循环**（`e["line"]`/`e["head"]`/`e["tail"]`，先于节点循环执行；span 7623–7631 为 8 字节的 `["line"]` 形态），补该三列后陷阱前移（7623→7726→26137），依次暴露节点 `shape` 与边 `label`。组件内 `json.has_key(nd, …)` 的容错读法在本车道不可用（整元素作值撞 `verify.view-escape`），因此按组件文档补齐作者数据：`run.shape "rect"`、五条边的 `label/line/head/tail`。补齐后又撞第二墙——同页两个 `FlowDiagram` 实例被 `ace.desktop.widget-state-sites` 拒绝（组件带 hover 状态，见新债 **D-1159-02**）；页面按组件头注的「单卡目检口径」只挂一个实例。修复提交 auto-os `6881fb4`（组件注释同时改正「缺字段 = Int 0」的旧说法）。复验：退出 0、`errors=[]`、42 帧；视图 1 svg / 5 rect / 5 path（如 `M 144 100 L 192 100`）/ 标签 `开始/就绪?/执行任务/重试/结束/yes/no`；负控=原页同一命令仍退出 5 `ObjectMissing`。相邻四图表页仍绿（30/33/33/33 帧）。
+
+## D-1154-01 — 029 最终入口：VM store 模块惯用法在无 prep 的 `--source` 道不被绑定（OPEN，2026-11-29 PLAN-1154 移交）
+
+- **现象**：029 `--source`（因 `use back.api` 跳过包面 prep）在 `try` 门与 owned clone 修复（PLAN-1154）后，推进至 `source.age.component-unsupported: model has no field store`（frontdoor 1457 门，PLAN-117 时代既有）：`use gallery_store: GalleryStore`＋`store.Init()` 调用的绑定需要 prep 的 store 别名改写或包绑定器的跨单元 store 导入解析；`--project` 道另停在面路由门 `expected fn, found widget`（1135 已登记）。
+- **owner**：AutoLang store 绑定车道（或 auto-ui prep 对 back.api 源补 store 别名改写）。
+- **关闭条件**：029 原入口（任一道）装载退出 0、首帧渲染，`store.*` 调用与 `.store.*` 字段读均生效。
+- **处置记录**：PLAN-1154 已交付其范围内的两处修复（try CST 臂、标量克隆门，永久回归锁定）；本债承接 029 的最终入口复验。
+
+## D-1154-02 — 020 宿主媒体流：seek 落点后时间推进停滞、FLAC 换曲元数据延迟（CLOSED 2026-11-29，PLAN-1159 复验不复现）
+
+- **现象**：当前 master 真窗（auto-lang `9616da91c` 线 × auto-ui `38a40b7a`）播放/切曲/seek 落点均正确（`SeekFraction 0.5 → 161.61089` 精确），但 seek 后 mpv `OnTime` 在落点与 0 间交替、时间不再推进；`Next` 到 FLAC 后 9s 观察窗内新曲元数据未到达。属宿主媒体流道（back proxy range/元数据请求）行为，与 PLAN-1154 的装载修复无关（该修复为源拼写归一）。
+- **owner**：AutoUI 媒体宿主（`back_proxy` 媒体流 / mpv uplink 车道）。
+- **关闭条件**：seek 后 `OnTime` 连续推进至曲末；换曲后新曲 `OnDuration` 在 10s 内到达。复现：`ace_node_desktop_window --project <020>/src/front/app.at --media-root E:/Music --app-id checked-desktop --script "300:send:0:SeekFraction:0.5,1200:close"`。
+- **关闭记录（2026-11-29，[PLAN-1159](archive/1159-w1-av-final-regressions-and-receipts.md) T-05）**：当前 master 配对（auto-lang `e4fd7fc61` × auto-ui `96e82404`，真窗二进制 SHA256 `11ae9432…`，libmpv `D:/autostack/tools/mpv/libmpv-2.dll`，393 首 `E:/Music`）两项现象**均不复现**：
+  - seek：`SeekFraction 0.5` → `st_seek_target 161.61089`（= `323.22177×0.5`，标签 `02:41 / 05:23`、50%），其后 10 个 `OnTime` 样本 `161.61089 → 161.87099 → 162.13098 → 162.391 → 162.65097 → 162.91098 → 163.18098 → 163.44096 → 163.70093 → 163.96097` 严格递增（约 0.26 s/步），无「落点与 0 交替」。
+  - FLAC 切曲：`Next` 到「世界が終るまでは…」（flac）后 `OnDuration 316.93332` 紧随到达（与 116 原收据同值），时间 0→2.46 推进。
+  - 附带：暂停/恢复 `OnPlayState(false/true)`，暂停期间时间冻结在 0.2500837；三支均 `errors=[]`、关闭 `closed=true`、late 0（切曲支 close 后 stale 1 为迟到宿主事件被正常拒收）。
+  - **时序边界**：seek 若在 `OnDuration` 之前发出（首跑 frame 50），页面按时长 0 计算落点 0 且不报错——不是缺陷，但复现脚本必须让元数据先到。
+
+## D-1154-03 — master 既有红：ace-core 两个 lib 测试（疑似 1150 批次 binder 回归）（OPEN，2026-11-29 PLAN-1154 组跑归因登记）
+
+- **现象**：`age_package_legacy_list_default_types_match_their_elements` 与 `packages_reject_private_access_const_assign_store_export_and_templates` 在 master `e0a3c1aa3` 复现红（非 PLAN-1154 引入；1154 的 ace-source 组跑 1168/1170 即含此 2 红）。
+- **owner**：PLAN-1150 批次 binder 改动（auto-lang）。
+- **关闭条件**：两个测试在 master 转绿且 ace-source 组跑全绿。
+
+## D-1154-04 — 030 `--project`：`dialog_open` 未知符号（OPEN，2026-11-29 PLAN-1154 V-05 登记）
+
+- **现象**：030 原 `--project` 入口停在 `source.module-symbol: unknown function dialog_open`（116 R-23 族 VM 内建的车道覆盖缺口）；`--source` 组件面的 `st_playlist is []` 列表字段门为 D-985-W1-05 既有登记（归 1155/131 车道）。均与 PLAN-1154 三切片不同因。
+- **owner**：AutoLang VM 内建车道（`dialog_open`/`file_basename` 族，继 116 R-23）。
+- **关闭条件**：030 `--project` 装载推进过 `dialog_open` 绑定（具名拒或内建实现均可，但必须具名）。
+
+## D-1154-05 — 012：`d___age_ev_on_Tick` ownership 工作区 ~28MB 超冻结 16MiB（CLOSED 2026-11-29，PLAN-1155 T-05 修复）
+
+- **现象**：012 `--source` 被 `VerifyMemory: ownership analysis needs ~28077120 bytes, above the frozen 16777216 budget` 具名拒——冻结预算按设计工作的正常资源拒绝（资源反控证据，PLAN-1154 未触碰该口径）。PLAN-114 的 027 同款记录曾以分解视图收敛。
+- **owner**：AGE 事件程序的规模收敛（012 应用侧或 lowering 槽位压缩车道，非 1154 范围）。
+- **关闭条件**：012 `--source` 装载退出 0 或预算裁定改判（须用户裁定）。
+- **关闭记录（2026-11-29，PLAN-1155 T-05）**：W110 预算裁定本就规定 AGE 组件面（携带 `ac.age.elem-view.v1`）走 64MB 档，且点名「012 Tick 形」为该档靶标；缺口的只是组件**事件文档**的 Auto/owned 腿没挂元素视图标记（collections 变体 `lower_checked_collections_age_component` 已挂）。PLAN-1155 在 `component_event_sessions.rs::lower_and_admit` 补挂该标记（auto-lang lang-1155 树），预算拒消失。复跑 012 `--source` 的下一首错改为 `mir.use-after-move`（见 D-1155-01，归 PLAN-1153 在途形状）。
+
+## D-1155-01 — 012 `--source`：`d___age_ev_on_Tick` `mir.use-after-move`（slot#108 view source）（CLOSED 2026-11-29，PLAN-1158 修复）
+
+- **现象**：012 `--source`（`P105_MEM_BACKEND=1`，组件登记入口）在 D-1154-05 关闭后停在 `event program compile failed: admit d___age_ev_on_Tick: Verify(Invalid { code: "mir.use-after-move", message: "read of moved slot slot#108 (view source)" })`（full/states-only 同错）。Tick 巨型 handler 内某视图源的槽在 move 后被再读。四行最小形状（`var shh = f"${.t_set_h}"` → 条件前缀 → 字段赋值 → 拼接复用）**不**复现，需 012 全量 Tick 上下文。
+- **owner**：PLAN-1153（在途；其计划 253/291 行已登记同族「move 语句后余下读」`retarget_moved_list_locals` 形状与正/负控，今日第五轮正在 handler 绑定区施工）。1155 按 T-05 路由规则移交，不在本计划扩语言所有权车道。
+- **改派（2026-11-29，PLAN-1153 归档时复核）**：上面的 owner 指派由 1155 按「同族形状」路由规则作出；**PLAN-1153 的范围是 011/018/026/007，不含 012**，它的 `retarget_moved_list_locals` 是 AutoUI 包面 prep 里"整行移动的列表局部"这一种形状，与这里的"视图源槽在 Tick 巨型 handler 内被 move 后再读"不是同一条路径。1153 的最终二进制（auto-lang `a368de41a` + auto-ui `d4c7a7af`）按上面的复现命令实跑：**仍退出 4、同一报错**（`slot#108 (view source)`）。owner 因此改为**待定**，需要新计划或并入在途计划；关闭条件不变。
+- **关闭条件**：012 `--source` 装载退出 0，闹钟页 `ADnH` 两次字段 `a_h 7→6→5` 真窗读回。复现：`ace_node_desktop_window --source <012-clock>/src/front/app.at --instances 1 --hold-ms 8000 --min-frames 2`（auto-lang ≥ lang-1155 事件文档标记修复后；证据 `D:/autostack/plan-artifacts/plan-1155/t05/`）。
+- **关闭记录（2026-11-29，[PLAN-1158](archive/1158-age-tick-moved-str-view-source.md)）**：真因不在 012 语料、也不在 MIR 所有权规则，而在 AutoUI prep 注入的文本谓词 helper：`STR_CONTAINS_HELPER` 以 owned `Str` 声明 `hay`/`needle` 形参，`.fired.contains(cur)` 的调用把 Tick 处理器里的 `cur` 移进 helper，同一 handler 余下的 `.banner = "⏰ 闹钟 " + cur` 再取 `cur` 的视图即 use-after-move（诊断精确指向 view source）。helper 只读 `len`/`slice`/`==`，形参改为借用视图 `str`（与 `__p117_str_split_*` 同纪律，auto-ui `96e82404`）。复验：auto-ui 原例与 `D:/autostack/auto-clock` 原工程两个 `--source` 入口均退出 0、`errors=[]`、43 帧，两次 `ADnH` 后 `dispatch_log` 读回 `a_h 7→6→5`；确定性回归 `plan1158_012_contains_view_args` 2/2（形参借用 + prep 后准入）。auto-lang 零改动，所有权规则未放宽。
+
+## D-1159-02 — 受检桌面车道拒绝同一页的第二个有状态组件实例（OPEN，2026-11-29 PLAN-1159 T-03 实测登记）
+
+- **现象**：`widgets-gallery` 的 flow-diagram 页原本并列两个 `FlowDiagram`（`direction: "lr"` 与默认 td）。补齐记录列后装载停在 `ace.desktop.widget-state-sites: repeated stateful component `FlowDiagram``（退出 4）。规则在 `auto-ui-runtime/src/ui/ace_package_bridge/frame.rs`：组件有 handler 且有字段（或 handler 数与 forward 数不等）时视为有状态，`active_widgets` 以**组件索引**去重，第二个站点即拒；无状态组件可重复（area/bar/line/donut 四页多卡仍绿）。
+- **成因**：包面编译把组件实例数固定为 1（`compile_age_package_with_scenario` 的 `instances: 1`），一个组件的状态函数只有一份；宿主无法按站点分配实例。页面的 `preview-card id` 不参与状态键。
+- **影响**：任何「同页重复有状态组件」的画廊页/应用页在受检桌面车道不可装载。flow-diagram 页本轮按单实例交付（V-02 绿）；组件头注原本就写「双端观感以单卡目检口径为准」。
+- **owner**：AutoUI 受检桌面车道（`widget-state-sites` 的站点键）+ AutoLang 包面实例数（按站点生成 `widget_view_{node}_{instance}`）。
+- **关闭条件**：同一页的两个有状态组件实例按站点各自持有状态并挂载（hover 互不串扰）；flow-diagram 页恢复双卡后 `--source` 仍退出 0、`errors=[]`、`frames_rendered≥1`。复现：`P105_MEM_BACKEND=1 ace_node_desktop_window --source <auto-os>/widgets-gallery/src/front/pages/flow-diagram.at --instances 1 --hold-ms 2000 --min-frames 1`（把页面第二个 `preview-card` 恢复即可）。
+
+## D-1156-01 — 029 收藏夹视图在大目录下切换失败；受检桌面子车道上后端 HTTP 失败不进 `catch`（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：10,000 项目录里把分类切到「收藏」：处理器在整目录 scan 处中断（1 个失败事件），页面留在「全部」；1,000 项正常。实测见 PLAN-1156 归档件 T-05 的收藏夹探针（`r2-scale-10000-*.log`）。
+- **成因**：收藏夹是整目录的客户端列表（D-1135-1），不走窗口；10,000 项的整份条目超出受检前端的 JSON 值节点上限（65,536），`Http.get_json` 报的是语言层 `Error`，在受检桌面子车道上不进页面的 `catch`，处理器就地中断。同一机制下，窗口／邻居／缩略图读取若被服务拒绝也会中断处理器（PLAN-1156 R13 只让页面不发出会被拒的目录读）。
+- **影响**：大相册的收藏夹在受检车道不可用；其它后端拒绝表现为「页面无响应且无提示」。
+- **owner**：AutoUI 029 页面 + AutoLang AV（HTTP 失败的可捕获性合同）。
+- **关闭条件**：10,000 项目录里收藏夹可用；后端 HTTP 失败在受检车道有可捕获或可看门狗的具名路径，页面进入诚实的错误态。
+
+## D-1156-02 — 官方 CollectionView 的行缓存对「原地修改列表元素」是否重建未验（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：`rows` 从每帧重算的 computed 改为 watch 写入的模型缓存，watch 以语言自身的 `==` 逐字段比较（auto-ui `c6b37020`，PLAN-1156 R6）。对条目的原地修改（如 `.items[i].label = x`）是否触发该 watch 没有验证。
+- **影响**：若有调用方原地改条目，网格可能不刷新；029 与 1135 的页面都是换整个列表，未受影响。
+- **owner**：AutoUI 官方组件（`packages/collection-view`）。
+- **关闭条件**：补一例原地修改元素后帧更新的正控（或证明该写法在包面不可达并记入规范）。
+
+## D-1156-03 — master 存量红：`ace-source` 2 例、`ace-av` 15 例（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：`cargo t ace-source` 在 master `7a5eb7b7e` 上有 2 例红：`packages_reject_private_access_const_assign_store_export_and_templates`（`source.module-missing` ≠ `source.module-path`）、`age_package_legacy_list_default_types_match_their_elements`（`packages.rs:872`）。`cargo t ace-av` 有 15 例红，全在 `c_provider_1125`（8）与 `py_lane_probe_1094`（7）：外部 provider 准备件缺席（`closure missing at …parity1093_c.descriptor.json (run the av-providers prepare lane)`）。另有 auto-ui master `d4c7a7af` 的单元测试 `ui::ace_source_prep::tests::p112_normalizes_the_real_025_store_model` 红（配 auto-lang master `4db8e34ee` 在主检出复现；与 PLAN-1156 的 prep 改动无关，撤掉该改动同样红）。
+- **归属**：非 PLAN-1156 引入（主检出上同断言同值复现）。两组固定组当前不能整体判绿。
+- **owner**：AutoLang ACE 源码门（前 2 例）；AV provider 准备车道（后 15 例）。
+- **关闭条件**：两组固定组与上述 auto-ui 单元测试在 master 上全绿，或各例具名改判据／归入专用环境。
+- **2026-11-29 PLAN-1100 merge 追记**：新建 worktree `lang-1100` 上 `cargo t ace-av` 复测为 20 例 `foreign.prepared`（`c_provider_1125`×8、`import_fixture_1148`×5、`py_lane_probe_1094`×7；逐族取样均为 `parity1093_c.descriptor.json`/`py.descriptor.json` 缺失）——比本条所记多出 `import_fixture_1148`×5，同因（`--prepare-only` 不含 foreign provider 准备车道；归入本条 owner）。
+
+## D-1156-04 — 包面 widget 块里属性值位置的语法错误不指出出错位置（OPEN，2026-11-29 PLAN-1156 review 登记）
+
+- **现象**：widget 块内记录字面量的残缺列表（`children: [)`）报 `source.syntax: expected fn, found widget`，跨度 1..7（整个 widget），不是出错的那一行。此前 D-1135-12 的「非 ASCII」记述就是被这层掩盖后误判的。顶层普通函数里的语法错误（如残缺的 `try`）位置正确。
+- **影响**：包面 widget 块里的语法错误无法定位，作者只能二分。
+- **owner**：AutoLang ACE 源码前端（包面 widget 块的解析恢复／错误定位）。
+- **关闭条件**：该例报出出错行与跨度；`plan1156_age_029_checked_page` 的现状断言随之改为位置断言。
+
+## D-1157-01 — `ace-av` 的 `bstr_1064` 模块有两条墙钟断言在机器负载下会红（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：`bstr_1064_t01_longest_chain_probe`（基面红、分支绿，PLAN-1157 的三轮组跑都是）与 `bstr_1064_v01_large_64k_a2r`（断言「A2R 64KB 测试不超过 10s」：隔离 8/8 过 1.9～2.5s，16 路并发 16/16 过 7.7～9.1s，48 路并发 0/48 过 15～41s）。都不在 PLAN-1157 的 diff 里。
+- **owner**：`bstr_1064` 车道的属主（auto-lang）。
+- **关闭条件**：两条断言不再依赖墙钟（或阈值按负载校准），`ace-av` 组跑在并发下稳定。
+
+## D-1157-02 — 状态携带：`Dyn` 元素容器里的 `i64` 作为 JSON 数字携带，读回时超出 32 位静默变成双精度（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：`[1, 5000000000i64]`、`{"n": 7i64}` 的静态类型里没有叶子，调用处的门查不到；保存成 `[1,5000000000]`，读回后 `rows[1] + 0` 得 `run/av.trap/DynTypeMismatch`，变宽本身没有诊断。`u64` 在保存处被拒（`cannot serialize u64`）。规范按实测写明、用例钉住现状（PLAN-1157 第三轮 R-21）。
+- **owner**：`json.value/1` 序列化器的属主（保存处的 `I64` 臂，`experimental/ace/crates/av-core/src/json_value.rs`），或状态携带的后续计划（给 64 位整数加类型化读取）。
+- **关闭条件**：`i64` 在保存处被具名拒绝，或有等价的类型化读取使其往返不失真；钉住现状的用例随之改写。
+
+## D-1157-03 — 嵌套列表字面量在公开桥缺省 16 MiB 前端栈上 194 层起让进程栈溢出中止（OPEN，2026-11-29 PLAN-1157 merge 登记）
+
+- **现象**：经 `run_shell_script` 保存一个 194 层嵌套的列表字面量，进程以「thread '<unknown>' has overflowed its stack」中止，宿主无法捕捉；2 MiB 上 22 层起、8 MiB 上 96 层起；32 MiB 上 255 层仍能保存。PLAN-1150 登记的前端递归性质，PLAN-1157 只在规范里写明（第五轮 R-34、第六轮 R-38）。
+- **owner**：ACE 前端（源级解析与解析器的递归深度）。
+- **关闭条件**：超深的嵌套字面量得到具名诊断或 `Resource` 结局而不是进程中止，边界与栈大小的关系有文档。
+## D-1156-05 — 受检 Iced 车道：一次查询的首窗到达后，网格间歇地不请求可见区间（OPEN，2026-11-29 PLAN-1156 landing 登记）
+
+- **现象**：029 原页在进程内 Iced 驾驭上搜索（`p1156_the_original_gallery_filters_by_search_text`）：输入、点击、查询、窗口读取各事件都 Ok，答案被采纳（`st_status = ready`、搜索词正确、总数 10），但之后网格不发出可见区间的请求，页面停在查询时预取的首窗（7 项），只剩 Tick；再投同一个视口也不触发（组件按值去重已请求过的区间），要滚动到别的位置才可能恢复。整页套件整跑里该例间歇红（约 9 次整跑红 3 次，机器繁忙时更多）；单例隔离重放多数为绿。
+- **已排除**：不是输入丢失（输入事件 Ok，帧上可见搜索词）；不是页面的 1.8 s 放弃阈值（状态是 ready 不是 error）。
+- **未证实的推断**：查询变更时网格还有一个未被应答的区间请求在途（页面换代次后丢弃了旧请求），组件等它超时才肯发新请求；与 D-1135-17（续跑与在途请求）同族。未定因。
+- **影响**：进程内 Iced 车道上，搜索／换查询后可能只显示首窗，直到用户滚动。Chromium 车道上同一流程未观察到（宿主在页面变化后会重投视口）。
+- **owner**：AutoUI 官方组件（`packages/collection-view` 的区间请求在途判定）与 029 页面的查询换代次路径。
+- **关闭条件**：该例在受检 Iced 车道连跑 20 次全绿（含机器繁忙时），或定因后给出修复与正反控。
+
+## D-1162-01 — 画廊包面路由：组件包内的 `use components.<mod>` 解析不到（OPEN，2026-11-29 PLAN-1162 登记）
+
+- **现象**：`ace_node_desktop_window --project auto-os/widgets-gallery/src/front/app.at`（路由 `/`）在 index 的解析问题修掉后（PLAN-1162），路由编译推进到 `source.module-missing: module \`official::filetree\`: unknown module components.tree_util @Span { start: 913, end: 921 }`。`components/filetree.at` 写的是 `use components.tree_util: TreeNode, flatten_tree, toggle_id`（同包兄弟单元）。
+- **不是本计划引入**：用 **master** 二进制（auto-lang `05fab350d` × auto-ui `96e82404`）把 index 的两处文本叶改写成既有的 `text "<label>" (attrs)` 拼写后重跑 `--project`，同一错误逐字复现（证据 `plan-artifacts/plan-1162/check-master-project.json`）。修好 index 只是让这条更早的错误不再是首错。
+- **影响**：画廊的**包面路由**整页起不来（壳件可显示，`routes.page.error` 非空、`routes.page.frames` 为 0）；组件面 `--source` 的逐页收据不受影响（W1 登记的入口就是 `--source`）。`--project` 想作为 gallery 的整包验收入口之前，得先闭这条。
+- **owner**：AutoUI prep 的包面单元装配（`ace_source_prep` 的 package source 组装）或 AutoLang 包面模块解析——取决于 `components.` 前缀在哪一层被去掉（`--source` 路径下同包兄弟可用）。
+- **关闭条件**：`--project …/front/app.at` 的 `routes.page.error` 为空、`routes.page.frames` 非空，且 index/图表页文本可读回；或把该前缀解析写成具名的作者面规则。
+
+## D-1097-01 — `str` 类型的 model 字段没有原生状态载体（**载体部分已关闭 2026-11-30**，PLAN-1165 交付；2026-11-29 PLAN-1097 T-01 逐页探测登记）
+
+- **现象（r13）**：107 个输入中 73 个在 AC 模块构建期首错为 `acmod.state.unsupported-carrier`（`str` 字段）。
+- **处置**：PLAN-1165（Design 65 B-1～B-5）交付 `ac.state/1` 状态根车道——`str` cell（owned 对）与
+  record `User` 形 cell 均可持久化/读写/释放，宿主根模式读回；auto-lang `7b2928130`、auto-ui `e35e5eaf`，
+  规范 `docs/specs/auto-ac/native-instance-state.md`。
+- **重基线（2026-11-30）**：两源根 208 个 `.at` 经 `acmod::build_root` 构建 **81 成功**；其中 40 个
+  页面入口文件（`app.at`/`index.at`）**13 成功**、27 失败（`use` 15／slot 5／structure 3／lowering 2／
+  其它 2）；`unsupported-carrier` 首错**归零**。
+- **剩余归属**：`use` 归 D-1097-03；slot/structure/lowering 由 PLAN-1097 T-03 逐页回填。
+- **关闭条件**：剩余首错各自转绿或按页具名延后。
+
+## D-1097-02 — `native/src/workload.rs:128` 的 deny 级 clippy `eq_op` 挡住 `ace-native` 整包 lint（OPEN，2026-11-29 PLAN-1097 复审发现，基面既有）
+
+- **现象**：`cargo clippy -p ace-native --no-deps --lib --bin ac-native --test <target>` 退出 101：`crates/native/src/workload.rs:128` 的 `acc += d - d;` 触发默认 deny 的 `clippy::eq_op`，lib 都过不了，bin 与测试目标从未被 lint。加 `-A clippy::eq_op` 后退出 0。
+- **归因**：既有代码，PLAN-1097 未触及 `workload.rs`。另：同一次运行里 `ace-core`/`ace-av`/`ace-native` 的 lib 各有 20/11/75 条 warning，均在未改动文件。
+- **影响**："零未处理编译警告／干净 lint"的健康检查在 `ace-native` 上无法按常规命令执行，只能靠过滤；AGENTS §3 的 Health Check 对该包名存实亡。
+- **owner**：`ace-native` 包健康（`workload.rs` 的归属计划）。
+- **关闭条件**：`cargo clippy -p ace-native --no-deps --all-targets` 不带任何 `-A` 退出 0，或该 lint 被具名豁免并写明理由。
+
+## D-1097-03 — 组件道不受理 `use`（包导入），W1 全量 15/107 页在 AC 模块构建期被拒（**已关闭 2026-11-30**，PLAN-1166 交付）
+
+- **现象**：15 页的首个失败点是 `text source.unsupported: `use` is not part of this source profile`（如 `ui/011-calculator`）。
+- **归因**：可加载模块走 `compile_component_event_program` 的组件道能力集（`ac.runtime.text.v1` + `json.value/1`），不受理 `use`；AV 侧这类源由包车道（`ace_package_lane`）先做源准备再编译，AC 侧没有对应的包接线。
+- **影响**：带包导入的页面在 AC 模块构建期不可构建。
+- **owner**：AC 组件包接线（与 PLAN-1144 的直接语言缺口按"是否组件面"分工：本条是组件面的包接线，不交 1144）。
+- **关闭条件**：含 `use` 的组件源能经 AC 包接线构建出模块，这 15 页的首个失败点前移或转绿。
+- **关闭记录（2026-11-30，PLAN-1166）**：`compile_component_event_program_package`＋
+  `acmod::build_root_package`＋宿主 `load_package` 已落主（auto-lang `23f58a967`、auto-ui `acbd90a0`；
+  规范 `docs/specs/auto-ac/component-package-wiring.md`）。产品入口 40 输入 census：`use is not part of
+  this source profile` 归零；16 页 AC 阶段首错全部具名（转 D-1166-01/03/05/06/07 与 native HTTP 面），
+  003 转绿并有两实例值级读回。
+
+## D-1097-06 — pac 声明的依赖包单元没有进入 AC 包事件单元的 units（**back.api 半边已修 2026-11-30**；components 半边 OPEN）
+
+- **现象**：WAVE2 107 输入里 11 页因此首错：8 页 `unknown module back.api`（015/019/021/022/023/025/029/031-image），3 页 `no record type named FileManagerRow/BoardRow/TabsRow`（027/038/041，`use components.<mod>: <Record>`）。
+- **归因**：`ui::ac_page_units`/路由单元链只收集 `front/**` 的直接 `.at`（package `app`）；pac 声明/点分引用指向的兄弟包（`components`、`back`）没有作为 units 交给包绑定器。产品 `load_front_package` 链会补 `append_widget_packages`／`append_contract`，AC 侧的页面单元入口尚未跑同一条链。
+- **影响**：带后端或 `components` 子包的真实 W1 页面在 AC 包车道不可构建（AV 同页可跑）。
+- **owner**：AC 页面单元解析（`ace_route` 的 `ac_page_units` 接入 `load_front_package` 同级单元链）。
+- **关闭条件**：上述 11 页在 WAVE2 oracle 里不再以 `unknown module` / `no record type named` 首错；至少一页的 state 读回进入 oracle 通项。
+- **进展（2026-11-30 r30）**：`ui::ac_page_units` 已接 `append_contract`（与 `load_front_package` 同链），
+  `unknown module back.api` 8 页归零，8 页首错前移（015 `None` 标注、019 路由宿主、025 文本链接、
+  029 owned 元素、031-image `future`）。**components 半边仍开**：`front/components/*.at` 不能作为普通
+  模块单元加入（`expected fn, found widget`），须走部件包链（`append_widget_packages`），027/038/041
+  的导入记录类型仍在此等待。**2026-11-30 r43**：用户裁定该面作为 PLAN-1097 **T-03b** phase
+  （不另开计划）；P-01 页级单元闭包先修 4 图表页的兄弟页串扰，P-02 走 `append_widget_packages`
+  的 `LoadedPackage` 链接 `use components.<mod>`。关闭条件不变。
+  **r44 进展**：`ac_page_component_modules` 已把 `use components.<mod>` 作为同项目 `components` 包单元
+  接入（auto-ui `ace_route.rs`，单测覆盖）。027 首错前移到 `components::native_directory: unknown
+  module auto`（`use auto.fs/file/image/path` 原生 provider）；018 路由页 widget、038/041 store 合成
+  记录类型仍以 `expected fn, found widget` / `no type named BoardRow|TabsRow` 失败，components 半边
+  仍未关闭。
+
+## D-1097-08 — 裸 `[]` store 字段只有宿主 JSON 赋值，无唯一元素类型（OPEN，2026-11-30 PLAN-1097 T-03b 登记）
+
+- **现象**：017-chat 的 `var contacts = []`（只 `.contacts = Http.get_json("/api/contacts")`）、
+  020/030 的 `var playlist = []`（只 `data.entries ?? []` 整表赋值）经 store 投影后是 `st_contacts`/
+  `st_playlist []`，组件门以 `source.age.component-unsupported: … field `st_contacts` is `[]`` 拒绝。
+- **归因**：`normalize_store_model`/`infer_element_type` 只能从列表字面量或 push 点定型；宿主 JSON 整表
+  赋值是动态元素，视图里的字段访问（`item.title` 等）尚未做 usage-derived 记录形状推断。按用户
+  2026-11-30 裁定，无法唯一推断时不放宽为 `dyn`，保留具名拒绝。
+- **影响**：017/020/030 三页停在组件门；不冒充 PASS，不计入已验证的页级通项。
+- **owner**：AC store 投影／组件门（PLAN-1097 T-03b）。
+- **关闭条件**：由视图字段访问推出唯一元素形状并落到 List cell 读回，或提供可读回的动态列表载体；
+  否则维持具名拒绝并在 W2 分母中按用户裁定具名排除。
+
+## D-1097-09 — AC 宿主没有 `auto.*` 原生 provider（fs/file/image/path）（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：027-file-manager 的 `components::native_directory` 报 `unknown module auto`；源码为
+  `use auto.fs/auto.file/auto.image/auto.path`，而 `stdlib/auto/*.at` 的这些函数是 `#[vm]` 宿主
+  原生（无 Auto 体）。
+- **归口**：**能力面**——AC 宿主需要对应的 fs/file/image/path host action（或按验收合同具名排除该页）；
+  不是包单元装配能补的（组件单元已进 units，缺的是原生实现）。
+- **关闭条件**：027 在 AC 包车道构建并在缺失原生面之外完成读回，或该页按合同具名排除并记入 W2 分母说明。
+
+## D-1097-10 — AC 事件车道没有 router navigation 宿主入口（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：019-video-app 报 `source.age.handler-navigation: router navigation requires a checked widget host`；
+  `ace_ac_guest` 无导航/路由代次提交入口。
+- **归口**：**能力面**——AutoUI 路由宿主协议（与 AV 的 checked widget host 导航同语义）。
+- **r66 进展（2026-11-30）**：语言侧拒收已解除（auto-lang `53007345bc`）——事件态车道为
+  navigation 节点追加隐藏 `List<str>` cell `__age_p_hidden_navigation`，每 handler 提交
+  per-dispatch 队列，请求已可从状态读回；019/023 首错前移到 D-1097-11 的 `found future`。
+  剩余缺口收窄为**宿主消费该队列并执行路由/代次提交**（019 原页复验仍待）。
+- **关闭条件**：AC 臂提供受检导航 action 并有 019 的原页复验证据；否则按合同具名排除。
+
+## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
+- **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
+  023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
+  的首错即落在本条，是当前 AC 事件车道最大的单一面。
+- **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
+  `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
+- **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
+- **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
+
+## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
+
+- **现象**：`app::calendar_util` 的 `pub fn build_month_grid(...)` 缺返回注解，AGE 包面在解析期
+  以 `source.unsupported: function return type annotation … is required` 拒绝。
+- **诊断**：Auto 包面 parser 无法解析同一单元（`[12]int` 局部拼写被拒），`complete_auto_signatures`
+  不可直接复用；临时补 `type CalendarCell`/`[]CalendarCell` 返回与类型化局部后，首错前移到
+  `app::calendar_util:114` 的 `move-required`（owned 元素值），说明注解之外还有所有权墙。
+- **归口**：AGE 包面签名推断（语言面）＋ owned 元素所有权车道；不是 AC 包入口的单点装配。
+- **关闭条件**：AGE 面能对无注解模块 fn 推断返回类型（或作者面显式注解成为语料约定），且
+  `calendar_util` 的 owned 元素读通过；016 在 WAVE2 构建并读回。
+- **r55 进展**：owned 元素归一部分已交付（auto-lang `9c23315cac`，对象字面量推入 `[]Record` 视为
+  fresh 构造、Dyn 字段物化、借用 str 拥有）；临时注解下 `calendar_util:114` 的 move-required 消除，
+  首错前移到 `app::app:67` 的 `self` computed view-data 绑定面。剩余：AGE 返回注解推断 + 视图绑定面。
+- **r58 进展**：page-only 求值器的跨单元类型可见性已交付（auto-lang `b609498c48` + auto-ui `74aec225`
+  的 `ac.source.page-only-type-bridge/1`：未声明且未导入的兄弟记录注入单元本地副本）。016 首错前移到
+  `app::app:67:30: no local named self`（computed view-data 叶求值，D-1166-03）。
+- **关闭记录（2026-11-30 r59）**：AGE 返回注解推断（`e936f57255`/`0128afb980`）、模块 fn 局部列表推断
+  （auto-ui `6b612d4a`）、owned 元素归一（`9c23315cac`）、page-only 类型桥（`b609498c48`/`74aec225`）与
+  computed 叶内联＋集合运行时链接（`394bee8509`）全部落地；**016-calendar 在 WAVE2 构建、装载、读回通过**
+  （81 → 82/107），D-1097-12 关闭。
+- **r57 进展**：模块 fn 局部列表元素类型推断已交付（auto-ui `6b612d4a`：`var cells = []` + 对象字面量
+  push → 合成 `CellsRow` 并重写局部；auto-lang `0128afb980` 包级补全固定点）。016 的 `days` 推断错误
+  消除，首错前移到 `unknown type CellsRow`（page-only computed evaluator 的跨单元类型可见性）。
+- **r56 进展**：AGE 包面返回注解推断已交付（auto-lang `e936f57255`：`Inferred` 标记 + 包级跨单元
+  签名种子补全 + 具名 `source.inference`）。16 原始语料现报 `days` 的名称推断错误（`var cells = []`
+  局部无元素类型）；含 `CalendarCell` 注解时首错为 `unknown type CalendarCell`——page-only computed
+  evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
+  跨单元类型可见性。
+
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 68；2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
+  `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
+- **归口**：**能力面**——AC 宿主需要 code-editor 的 widget-host action（cursor line/col 等）。
+- **r64 追加（2026-11-30）**：025-sys-monitor 越过 f32 显示/列表 insert 后，首错前移到
+  `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
+  （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
+- **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
+- **进展（2026-12-01 r73，设计草案）**：[Design 68](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+  **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
+  不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
+  router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
+  r1 评审 `needs_revision`（`core` 浮点优先、`stringify` 容量契约），r2 修订后用户裁定保留浮点支持并立即实施 A 层。
+- **A 层落地（2026-12-01 r74，PLAN-1097 T-03c，auto-lang `6ae23f27c5`＋`c63f8d13c1`）**：`json.parse/stringify/has_key`
+  由集合运行时在模块内服务（`collections-runtime/src/json.rs`），与 storage 同纪律、不改装载契约。`core` 的 `f64`
+  `Display`/`FromStr` 实链进 Windows in-process 模块，装载导入审计通过；与 AV 的 `dispatch` **逐字节一致**
+  （`acmod_json_lane` 11/11：`-0.0`、`f32`/`f64` 精度差、超 `i32` 整数、极端指数、转义、非 ASCII、重复键；
+  原生 `f32`/记录/列表；输出 288 KiB 与 1.15 MiB）。撤掉 lowering 四个服务臂 → 0/11，均为具名 AC-HOST 拒绝。
+  顺带补上状态车道 `Copy`（`Dyn`/`List`/`Object` → `mn_coll_share`）与记录/列表节点的描述符绑定。
+  **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
+  `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
+  031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
+- **仍 OPEN**：B 层（`back.api` Http、`editor.cursor-*`、router/file → 受控回调表，与 D-1097-11 的 await 桥合并设计），
+  另立计划、独立评审。**A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
+
+## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **缺口 1**：Auto profile 的 owned `str` 局部**值拷贝绑定**。`var up1 str = ch1`（whole-local read）
+  在 `hir_adapter.rs` 的 Let/Assign 里走 `Move`，源局部被转移，后续读即
+  `mir.use-after-move`（031-paint `paint_color.at:47-51` 最小复现）。实现方向：dst 为 owned `Str`
+  且初值是 `ReadLocal` 时发 `Clone`（不再 `Move`）；试做经 WAVE2 107 无回归（84/107）验证。
+- **缺口 2**：动态/容器元素的 ListGet 出口。`pxs[i]`（`List` 动态元素）dst 为 `Dyn` 或 owned `Str`
+  时 `def_element` 只认标量/宽标量（T-01b2 具名拒）。实现方向：owned `Str` 走
+  `mn_coll_str_copy`→`ac_rt_own_from_lit` 并释放 retained Cell；`Dyn`/`List`/`Place` 采纳 Cell 镜像。
+- **关闭条件**：上述两处随 D-1097-13（AC-HOST，031 末段为 `auto.json.parse.v1`）同批落地并由
+  031-paint 原页复验；单独落地时须有页转绿或其他同族页证据。若最终以合同具名排除 031，
+  两条一并按排除关闭并记录理由。
+- **进展（2026-11-30 r69，auto-lang `5d1813e11f`）**：缺口 1 **已落地**——Let/Assign 的 dst 为 owned `Str`
+  且源是具名局部槽时发 `Clone`（仅 owned profile）。证据：028-launcher 的
+  `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
+  两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
+  （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
+
+- **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
+  取得声明元素型后，`mir.clone-type` 消失，但下一关为
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`——对象字面量转记录时，
+  嵌套 `List<Record>` 字段经 `DynPack` + `DynTake` 聚合，非“可擦除闭包”被验据拒。
+- **归口**：lowering 的 aggregate/object→record 构造面——嵌套列表字段应直接 `ListNew`+逐元素
+  `push`（与 016/038 的记录元素构造同路），而不是 Dyn 值域中转。
+- **关闭条件**：上述路径改为直接构造并由 treeview/filetree 原页复验（或按合同具名排除）。
+- **备注**：本次探测改动（声明元素型覆盖 + `List<Record>` 初值规范化）已回退，未入库。
+- **同族命中（2026-11-30 r69）**：028-launcher 清掉事件车道/Dyn 文本/use-after-move 三层后，停在
+  `mn.backend.lowering: slot 19: type 2 (Some(List(ListTypeRef { elem: 0 }))) is outside the mn data/owned surface`
+  ——记录字段内嵌套 `List` 过不了 mn 布局面（`native/src/layout.rs` 只认标量/文本/嵌套记录）。即本债务除了
+  构造路径，还含**载体/布局**一层：记录内的列表字段需按 collections `Cell` 镜像（16B）入 mn 布局。
+  关闭条件追加：028-launcher 原页越过该拒绝。
+- **进展（2026-11-30 r70，auto-lang `3e8a710171`）**：**载体/布局层已落地**——`List` 字段按 16B Cell 镜像入 mn 记录布局，
+  并以 `list_field_paths` 接入 Str 路径的全部所有权点（清扫/转移/替换/克隆/节点共享）。028 已越过该拒绝（现停在
+  D-1097-18 的 `Nil` 元素型；该层已于 r72 关闭）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
+  （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
+  关闭条件不变：treeview/filetree 原页复验。
+
+## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：`acmod_state::queue_capacity` 以"文本槽数 + GlobalSet/Take 点数 + 4"估计一次派发的文本释放数。临时槽被
+  回收复用时每次写入各释放一次（循环体尤甚），实际释放数无静态上界；溢出即污染 epoch，调用返回 `-31`
+  （`ERR_QUEUE_FULL`）并回滚。实测：一个构造两条嵌套列表记录并读一个元素的 handler，首次派发释放 16、第二次 21，
+  估计值 18（r70 修正前为 14）。
+- **已做**：估计器补记记录槽的 `Str` 路径（原先只数文本槽，记录临时值一律漏计）。
+- **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
+  不能在调用中途盲目冲刷（回滚要靠延迟保活）。
+- **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
+- **进展（2026-12-01 r72）**：仍 OPEN——队列容量是 PLAN-1165 的 epoch 队列设计问题（运行期可增长队列，或"仅对快照仍引用的
+  值延迟"判据），不能在调用中途盲目冲刷（回滚靠延迟保活）。
+- **优先级上调（2026-12-01 r74，A 层落地后）**：**首次派发即溢出**，不再只是"连续派发"的问题，且已有两条定向用例
+  （`acmod_json_lane`）：
+  - `a_loop_that_grows_text_still_hits_the_deferred_free_queue`：handler 里循环拼接文本，每轮释放上一份 → `-31`；
+  - `a_parsed_document_with_more_strings_than_the_queue_estimate_fails_at_the_sweep`：派发期间**任何**文本缓冲的释放都被
+    `owned_free` 推迟进 epoch 队列（`text-runtime/src/epoch.rs`），**包括集合节点内部释放的**。解析出的值里有几个字符串，
+    收尾就占几个槽；而 `queue_capacity` 只数模块的静态文本叶（`Dyn`/`List` 槽记 0）。4 个字符串的文档在预算内，
+    120 层对象（120 个键）即溢出。
+  即：**在 D-1097-17 关闭之前，JSON 较多的 handler 能构建、能解析，但不能实际运行**。这是 A 层（D-1097-13）之后
+  剩余页面真正的运行期门槛。两条用例在债务关闭时须转绿（关闭条件里的"定向用例"即指它们）。
+  判据提示：集合运行时的 `OBJECT_MISSING` 也是 `-31`；epoch 溢出会打印 `QUEUE-OVERFLOW`。
+
+## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
+
+- **现象（r71 更正，r70 的"空列表重赋值元素型"归因作废）**：resolver 给 `Dyn` 类型局部生成入口占位值
+  （`agg_lower::dummy_expr_for_vt(VT::Dyn)` ＝ nil→Dyn），HIR 为 `Const Nil` ＋ `DynPack`。stateful 车道原无 `Nil` 槽表示，
+  整个函数被 `object/dynamic slot type … (Nil) is outside the mn data/owned surface` 拒。028 的命中点是页面
+  `command_palette` 包模块的 `palette_commands`（按槽转储确认：该槽只被这两条指令使用）。
+- **已做**（r71，auto-lang `950a81c329`）：wide-carrier 车道上 `Nil` 槽＝零 Cell，`Const Nil` 写零，`DynPack` 源为 `Nil` 时以
+  空 Cell＋Nil 描述符打包（与动态车道 `collections_lower` 同一零字做法）。028 已越过该槽，首错到 D-1097-13 的
+  `auto.json.stringify.v1` 具名边界。
+- **关闭记录（2026-12-01 r72，auto-lang `f544af3aca`）**：r70/r71 三次语言内尝试失败是因为没找到真实源形——028 的形状是
+  包模块函数里绑 `json.parse(json.stringify(item))`（`Dyn` 局部）。用例
+  `acmod_package_lane::a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane` 照此搭（`palette` 包模块
+  `pub fn` 内含该绑定 ＋ 入口 node 调用）。**双向实测**：带 r71 修复时构建停在 AC-HOST 具名边界
+  （`auto.json.stringify.v1`，即 028 的首错）；仅回退 `lower.rs` 的 `Nil` 分支时同一用例红在
+  `object/dynamic slot type 3 is outside the mn data/owned surface`。`json` 值原语本身属 D-1097-13 服务面，本车道内不可能
+  构建成绿模块，"停在具名边界"即本用例的断言形态。关闭条件满足。
+- **用例随 A 层增强（2026-12-01 r74）**：`json` 值原语在 T-03c 已被服务，同一 fixture 现在**构建、链接、装载并派发**
+  （读回 `Auto`），断言随之改为成功；撤掉 `lower.rs` 的 `Nil` 槽臂仍在同一处变红。
+- **余下同族（不在本债务内）**：028/025 的 AC-HOST 服务面仍 OPEN（D-1097-13）；treeview/filetree 的构造层归 D-1097-16。
+
+## D-1097-19 — `ace-av` 的 `p107_chart_empty_model_list_uses_the_handler_record_shape` 在 master 上是红的（OPEN，非 1097 引入，2026-12-01）
+
+- **现象**：`cargo t ace-av` 21 红中的第 21 条（其余 20 条是已登记的外部工具链环境红：`c_provider_1125`×8、
+  `py_lane_probe_1094`×7、`import_fixture_1148`×5）。`crates/av/tests/cases/plan981_age_package_av.rs:2306`
+  断言 `inconsistent append shapes must fail` 未成立。
+- **归属**：在**干净 master**（`bf5da88f3a`，`feat(ace): A2R/AV language corpus parity (Plan 1168)`）上单独复跑同样红——
+  master 既有，PLAN-1097 的改动（只在 native lowering 与集合运行时）不触及该路径。
+- **归口**：PLAN-981/PLAN-1168 一线核是否为近次落主引入的回归，或断言已过时。未登记过。
+- **关闭条件**：该用例转绿，或按合同具名排除并记录理由。
+
+## D-1097-20 — 失败路径的回滚把状态根里的隐藏 cell 当文本克隆（OPEN，2026-12-01 PLAN-1097 T-03c 顺带发现）
+
+- **现象**：带 `str` 载荷的 handler 失败时，运行时跟踪出现 `RT-FAIL code=-2`（`ERR_LEN_NEGATIVE`）。顺序是：
+  回滚先把已提交的文本 cell 从快照 `CLONE` 回来（成功），接着对一个"长度"为负的 cell 再 `ac_rt_own_clone` → 失败。
+  事件车道加进状态根的**隐藏 cell**（每派发队列，如 `__age_p_hidden_outbound`）的长度字段是哨兵值，不是文本长度。
+- **已知范围**：只在**失败路径**出现（通过的派发 0 次）；状态车道原有的失败用例（`acmod_state_lane`）没有隐藏 cell，
+  所以此前没暴露。
+- **未核实**：失败后那些隐藏 cell 的值是否被正确回滚——克隆失败后写回的是 `(null, -2)` 还是快照值，尚未查。
+- **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
+- **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
+
+## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（028 当前首错；OPEN，2026-12-01 PLAN-1097 T-03c）
+
+- **现象**：WAVE2 p25 起 028-launcher 的首错为
+  `palette_search.palette_rank: mn.unsupported.instruction: owned field extraction must use FieldMove`
+  （`lower.rs` 的 `FieldGet` 臂）。源码是 `fn palette_rank(item PaletteCommand, query str)` 里的
+  `let label = palette_ascii_lower(item.label)`——记录**形参**是借用视图，取它的 `str` 叶。
+- **归口**：状态车道 `FieldGet` 对 `RecordView` 的 `Str` 叶——应发"借用读＋按值拷贝"（与 r69 给 owned `str` 局部
+  补的 `Clone` 同族），而不是要求 `FieldMove`（形参不可移动）。
+- **关闭条件**：028 越过该处并由 WAVE2 普查复验；有定向用例。
+
+## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
+
+- **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成
+  `List<Str>`，推送记录元素视图报 `source.view-escape`/`source.move-required`；029-photo-gallery 的
+  `dlist.push({ name: d.name, … })`（`d` 来自 JSON `data.dirs`）同样缺元素型，报 `move-required`。
+- **归口**：`infer_fn_list_locals`（auto-ui）的扩展——从 `for <v> in <list>` 的源列表元素型、以及
+  JSON 行字段投影推断局部列表元素；不是新的运行时载体。
+- **r62 试做结论**：循环来源 + 作用域推断可让 `sl.push(r)` 前移，但 026 的同名 `sl` 在 5 个 handler
+  承载**不同列形状**，`.resRows` 等字面量列类型也不一致（`ResRow.col1` i32 vs Str）——正确模型是
+  **动态/异构行列表（Dyn 元素）**，记录合成会制造新型错误；试验已回退。
+- **关闭条件**：提供可读回的动态行列表载体（026/029），或按能力面/合同具名排除这两页。
+- **关闭记录（2026-11-30 r63）**：[native-instance-state.md](../specs/auto-ac/native-instance-state.md) §8 已载明
+  “`dyn`/`object` 列表元素与嵌套 `List`/变体元素仍无宿主值型（装载期具名拒）”。026/029 所需的是
+  动态/异构行列表，正落在该既有边界内；两页登记为 AC W2 的**合同具名排除**（不计 PASS），
+  D-1097-14 关闭，后续如需支持应另立动态行载体能力计划。
+
+## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
+
+- **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。
+- **归因**：派生项里对某 cell 的全局读与目标槽位类型不一致（疑似 f32/f64 或 record 叶子），属 lowering 侧形状错误而非门放宽面。
+- **owner**：包事件 lowering（`acmod_state`/`lower` 的 GlobalGet 类型推导）。
+- **关闭条件**：两页构建通过或给出带页面上下文的具名前端诊断；不得以放开校验关闭。
+- **关闭记录**：根因是合成记录 `__age_p_hidden_record_App_0` 的两种身份（绑定器符号 vs 源名）导致
+  cell 类型 `List<裸名>` 与注入槽位 `List<mangled>` 不等；包事件编译现对合并程序统一映射到绑定器符号
+  并丢弃裸声明，`global.type` 2 页归零、014/024 前移到 `List` 载体（D-1166-01），107 输入通项集合不变。
+
+## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
+
+- **现象**：`case-av-language-parity` 中 `legacy.cookbook.asynchronous.002_timeout`（check `av`，`ac-av/language-source-run-v1`）FAIL：`completion[outcome] mismatch: expected "success", actual "diag (diag verify.type-mismatch)"`，stdout 期望 `Result: 89
+` 实得空。
+- **归因**：基面既有。基线 `c646dbf6c` 的组级运行与单条重放同为该值；PLAN-1148 未触及该用例及其路径（它不声明夹具、无 foreign provider）。该用例是语料 AV 视图在本基线上唯一的非环境 FAIL。
+- **影响**：`cargo t case-av-language-parity` 的组横幅在 master 上恒为 FAIL（另有 torch 墙钟的 D-1129-04），只能靠按名对账判定回归。
+- **owner**：AV 语言源 verify（类型不匹配）+ `async` cookbook 用例作者。
+- **关闭条件**：定位 `verify.type-mismatch` 的具体类型与来源并修复（或确认用例期望需要更新并说明理由），该检查在 `case-av-language-parity` 转绿。
+
+## D-1148-02 — `corpus` 固定组的只读输入发现自身 panic，组无法进入执行（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
+
+- **现象**：`cargo t corpus` 在准备/发现阶段失败（`read-only input discovery failed: vm-cache-inputs`）：`tests::vm_file_tests::inventory_vm_cache_read_only`（`--ignored`）在 `crates/auto-lang/src/tests/vm_file_tests.rs:198` panic `vm entry 17_cffi/001_strlen: canonical VM case legacy.17_cffi.001_strlen.strlen is absent`，组内用例一条未跑。
+- **归因**：基面既有。基线提交 `c646dbf6c` 上同一 panic；PLAN-1148 未触及 `17_cffi` 条目、迁移映射或 VM 缓存清单。另：冷 worktree 首次运行时该发现步骤先因测试二进制未构建报 `WinError 2`（`corpus` 组 `tools: []`，不自行准备 `auto-lang` 的 lib 测试二进制）。
+- **影响**：`corpus` 组（VM/Cookbook/书稿完整语料）当前无法作为回归门使用。
+- **owner**：VM 缓存输入清单（`vm_file_tests` inventory）与语言语料迁移映射的维护者。
+- **关闭条件**：`inventory_vm_cache_read_only` 在 master 上通过（缺失条目补齐或从清单移除并说明），`cargo t corpus` 进入执行并给出逐用例结果。
+
+## D-1097-04 — 无 `model` 的静态组件进不了组件前门，AC 桌面缺"原中文函数"一腿（**已关闭 2026-11-29 r13**，PLAN-1097 T-02 登记）
+
+- **现象**：`ace-hello-minimal`（Hello／`你好 Auto`）等无 `model` 字段的组件被 `compile_component_event_program` 以 `text source.age.component-shape: the component slice requires at least one `model` field to observe` 拒绝，`ac-native build-module` 无法为它们产出模块；W1 全量 107 页里 6 页同因。
+- **归因**：组件前门要求至少一个可观测的 `model` 字段。AV 侧对这类源走静态面（`engine=None`），本就不执行业务；AC 侧没有对应的模块形态。
+- **影响**：V-AC-DESKTOP 的"原 Hello／function 中文"一腿未交，`IF-1068-AC-DESKTOP` 未签（1097 Q-1097-05）。
+- **owner**：AC 组件前门／模块构建（与 D-1097-01 可同计划）。
+- **关闭条件**：无 `model` 的组件能构建出模块（init＋文本 thunk），在 AC 臂的真实窗口里读回可见文本，1097 T-02 据此签发收据。
+
+**D-1097-04 关闭记录**：组件前门新增 AC 专用准入 `compile_component_event_program_allow_stateless`（同一前门与唯一 verify，只放宽"至少一个 `model`"；strict 入口与 AV 静态面行为不变），`acmod` 走放宽入口；`ac_node_desktop_runs_a_stateless_component_text_leaf` 与 `acmod_stateless_component_builds_and_reads_its_text` 绑定；真实窗口 Hello／`你好 Auto` 由机器码求值（auto-lang `d8f2eec80`／auto-ui `9546befe`）。
+
+## D-1097-05 — AC 宿主臂的留档备注与未单测面（OPEN，2026-11-29 PLAN-1097/1161 复审留档）
+
+- **内容**：① 编译器切片复审备注 R-1097-25..28（发布失败两条文案不准、`exists()` 把元数据错误当"不存在"、对应规范措辞）；② 宿主切片备注 H-1097-16（清扫里"跳过本进程暂存副本"的判断恒为假，无害）、H-09（进程退出不清实例副本，等下次其它进程清扫）、H-10（四条负控由联合断言判别、无故障注入）；③ `Tick` 拒装与循环体文本叶拒装两条只有代码路径、无夹具用例；④ 文本 thunk 的分配失败路径（`i32::MIN + code`）无用例；⑤ OWNER 的借用／owned 输入与权限撤销未在 AC 臂单测；⑥ 视图解析仍借道 AV 前门（`AceStateEngine::new`），类型信息（叶数、字段名、输入类型）取自 AV。
+- **另**：文本运行库默认把资源诊断（`LIT id=`／`FREE id=`）打到进程 stdout（`ACE_NATIVE_RESOURCE_DIAGNOSTICS` 未设为 `0` 时）——与 D-1142-05 同一处探针；AC 臂的窗口进程会继承这些输出。
+- **r13 追加**：I-1097-02（权限用例的撤权/重新准入是进程级全局状态，panic 在两者之间会污染同二进制后续用例——仓内既有约定，未加 drop 守卫）；I-1097-03（标量载荷只有引擎级驱动面：窗口输入一律铸 `Str` 载荷，尚无 `int` 载荷的产者）；`Str` 载荷与 `Str`/record 状态 cell 仍是具名拒（后者见 D-1097-01）。
+- **owner**：AC 宿主臂（1097 T-02 收尾／D-1097-01 的计划）。
+- **关闭条件**：①②各条逐条关闭或在规范里改写为已接受的残留；③④⑤各补一条用例；⑥ 做出"纯解析入口"的取舍并写进 `m2-ac-guest-host.md`。
+
+## D-1144-01 — 直接 AC 原生车道的普通语言前端覆盖只有 21/625 行（OPEN，2026-11-29 PLAN-1144 T-02/T-03 实测登记）
+
+- **现象**：共享语料 `--target ac`（recipe `ac/mir-native-scalar-v1`）625 行实测：21 行通过（15 行真实 PE、6 行协议诊断拒绝），443 行在前端 parse/surface 面被拒（`source.syntax`/`source.unsupported`/`source.lex`/`source.fstr-syntax`/`source.entry-order`，`D-1144-C1`，含 collections-source 行实测 `source.syntax`），36 行在 Resolve/Typecheck/Verify/Bind 面或诊断码上 与 AV 参考判定分歧（`D-1144-C2`，含 3 条 `code` 分歧；含 `while`/`for-in` 的 41 例「function return type annotation ... required」、泛型/枚举/`task`/属性族）。
+- **归因**：MN 标量事实面（`compile_scalar_source_product`）的前端宽度远窄于 AV 语言车道所用的 CST Auto 前端（`ace_core::source::cst` + packages）；`native/src/driver.rs` 的升级阶梯只对 profile-surface 拒绝（`source.unsupported`@Text）升级，纯语法拒绝在标量面终态。**已试并回退**：把 `incremental.rs::whole_module_units` 接到 `driver::compile_escalating` 阶梯，519 行无一条改变（语法拒绝不升级；828 warm 会话仍走标量门），按"无实测收益的改动不入库"回退。
+- **影响**：直接 AC 对普通语言语料的能力即 21 行（15 真实 PE + 6 诊断拒绝）；`case-ac-language-parity` 的门绿灯由 604 条具名 skip 维持，真实覆盖不能据此高估。
+- **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
+- **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
+- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待 PLAN-1171 审计/立项；N1/N3/F1（D 类 44）归 PLAN-1164。
+- **PARTIAL（2026-12-01 PLAN-1170）**：原生后端语义族已接线——直接 AC 视图 **337 RUN / 286 SKIP**（1163 为 264 / 359，本计划翻转 73 行：调度 21、闭包容器/方法单元/文本/字段/float 28、错误展开 24）。族表见 [language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4，决策见 [Design 68](../design/68-ac-native-scheduler-and-unwind.md)。**交 PLAN-1164（面域）**：N1 auto-script（含 5 条曾被判`mn.unsupported.param` 的行，实为 auto-script 源）、N3 文本返回值观测（`legacy.14_borrow.*` 的 `Dyn entry has no i32 descriptor` 10 行与 `collections-observation`）、F1 FFI 16 行、运行期 trap 观测（8 行 `D-1144-04`，原生 exit 70 对 AV 的 run 阶段 trap 种类）。**交前端面计划（1171，待立）**：`mn.unsupported.frontend` 约 178 行（`source.undefined`、CTE、nested-fn、nil-op 等）与 packages/多文件行。**仍归原生后端（本计划具名边界，规范 `native-scheduler-and-unwind.md` §4）**：future/deferred/detach 15 行、singleton 1、RecordView 形参 1、未回复 ask 1、closures 车道 owned 元素 place 7、`Dyn(List)` 动态下标 5、`mir.profile-type` 1、`D-1163-02` 五行及同类生成器 3 行。
+
+## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
+
+- **现象**：`D-1144-C3` 8 行（如 `legacy.03_variables.001_var`＝`var a = 1\na+2`、`legacy.04_control_flow.001_if_true`＝`if true { 1 } else { 2 }`、`plans.add` 断言内嵌 `return` 的 `av.parity.1080.named-args-reordered`）在原生面报 `Verify/verify.no-return-path: body b_main has no return path`。
+- **归因**：`check_entry_matrix`（脚本尾→`return`）只在 `is_entry_unit()` 面执行，`normalize_aggregates_bodies`（脚本尾/尾 if）只在 `is_aggregates()` 面执行；标量面两者都不跑，故尾部表达式停留在 `ExprStmt`，HIR 验证器按合同拒绝。同源在 AV 面（CST/aggregates 面）全绿。
+- **影响**：脚本式（无 `fn main` 声明）普通源在直接 AC 面全部不可用；声明式 `fn main() int { return ... }` 不受影响（21 行通过里含显式 `return` 例）。
+- **owner**：标量事实面入口与 `resolve` 入口矩阵（PLAN-1068 跟踪；若与 D-1144-01 同一桥接一并解决）。
+- **关闭条件**：标量面为脚本主体产出与 `is_entry_unit` 同形的尾 `return`（或该面显式拒绝脚本形态并给 `source.*` 具名诊断），8 行转 PASS 或转具名不适用。
+- **CLOSED（2026-11-30 PLAN-1163 T-03）**：语言车道由 CST 语言前端归一化脚本形态（`normalize_script_if`/尾 return），该条具名的脚本尾返回形状（`legacy.03_variables.*`、控制流脚本、`av.parity.1080.named-args-reordered` 等）经 `ac/mir-native-language-v1` 真实 PE exit 与 oracle 一致并按行更新 `ac-direct` 块；标量 recipe 保留为独立入口。
+
+## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 5 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
+
+- **现象**：`D-1144-C4` 5 行：`av.parity.1079.overflow-is-not-wrap` 以 `Some(70)`（trap 出口）、`av.parity.1088.local-record-missing`/`spec-default-ambiguity` 以 `Some(42)/Some(1)` 结束而声明为拒绝；`av.parity.1083.nested-is-shadowing` 与 `av.parity.1087.lazy-defaults` 报 `mn.resource.collections-blob: source has 0 bytes`。另有 3 条同批实测的诊断码分歧（`source.undefined`/`source.syntax`）归入 `C2`/D-1144-01。
+- **归因**：逐行为候选（trap 出口约定、collections 资源观测的空源事实）；未逐条定根因，仅冻结实测。
+- **影响**：这 5 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
+- **owner**：PLAN-1068（trap 出口与资源观测的判定约定）。
+- **关闭条件**：逐行复跑给出与声明 oracle 一致的结果（修实现或按 1067/1096 的既有判定更新该行的独立预期并说明理由），`#ignore` 移除。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：语言车道下 `av.parity.1083.nested-is-shadowing` 与 `av.parity.1087.lazy-defaults` 已转 PASS（行块更新）；其余 3 行（`1079.overflow-is-not-wrap`、`1088.local-record-missing`、`1088.spec-default-ambiguity`）仍与声明 oracle 分歧，保留 `#ignore` 待后续计划。
+
+## D-1144-04 — 外部 provider 绑定、节点 CPU oracle、文本/对象返回值在标量 AC profile 无观测出口（OPEN，2026-11-29 PLAN-1144 T-02/T-04 登记）
+
+- **现象**：`D-1144-F1` 72 行（FFI 家族，`foreign: { kind, provider }` 的 AV 来源）与 `D-1144-F3` 1 行（`nodes` 视图文本 CPU oracle）在 `ac/mir-native-scalar-v1` 上没有对应观测面：标量 recipe 不链接 prepared provider（两族都**保留**各自 Case 的 AV exit 或 stage+code 预期）。另有 18 行 `D-1144-N3`（`channel: text|object` + `result` 文本返回值）判不适用——文本返回值没有进程出口，行内不声明 oracle，owner PLAN-1144（能力取舍）。
+- **归因**：profile 能力边界（PLAN-1093 foreign 绑定与 AV 的 prepared provider 属 AV/ABI 面；文本入口值需 console 出口）。
+- **影响**：FFI/节点族按缺口保行（owner PLAN-1068），文本返回值族按不适用保行（owner PLAN-1144），均不影响 AV/ABI 各自的门；如产品需要 AC 侧观测文本返回值/FFI，需先立 profile 能力，再补行。
+- **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
+- **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
+
+## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（CLOSED，2026-11-30 PLAN-1163 T-03 修复）
+
+- **现象**：`av.parity.1089.close-finally-once`（`crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad`）经语言前端 + `lower_checked_auto_language` 时在 `experimental/ace/crates/core/src/source/agg_lower.rs:1463` panic：`attempt to add with overflow`。探针按计划捕获为 `stop=panic`，未中断矩阵（623 行中 1 行）。
+- **归因**：前端/lowering 的某个字节偏移或长度累加在 debug 构建下溢出；不是方言拒绝路径（契约要求诊断而非 panic）。AV 车道走同源代码，若命中同一形状会以 worker panic/捕获形态暴露。
+- **影响**：该行的直接 AC 覆盖不可判定；同一族（生成器 finally）其他行不受影响（矩阵其余 622 行正常）。
+- **owner**：共享前端 aggregates lowering（`ace-core` 的 `agg_lower`）；PLAN-1163 的 T-03 前置修复。
+- **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。
+- **关闭记录（2026-11-30）**：根因是恢复哨兵未在表达式遍历中跳过——`offset_step_locals_expr` 对 `ReadLocal`/`VariantGuardTest`/`VariantProject`/`BorrowMut` 的局部引用无条件加偏移，遇到 `source.undefined` 恢复节点的 `usize::MAX` 溢出。修复按语句遍历同规则跳过哨兵（`experimental/ace/crates/core/src/source/agg_lower.rs`，PLAN-1163 T-03）。实证：该源现于前端返回 `bind/source.nested-fn-no-capture` 诊断（worker 不再 panic）；`source::resolve::agg_lower::tests::error_recovery_sentinel_survives_the_expr_offset_step` 与 `an_ordinary_local_still_shifts` 两条单测固化溢出面与正常偏移。
+
+## D-1170-01 — collections 运行时 `prepare` 只有进程内互斥，冷 target 下多进程 nextest 会竞争（OPEN，2026-12-01 PLAN-1170 T-07 复审发现）
+
+- **现象**：`native/src/collections_runtime.rs::prepare` 用进程内 `Mutex` 串行化「删旧库 → cargo 构建 → 写身份戳」；
+  nextest 每个测试各一个进程，冷 target 下多个进程同时走到「身份戳过期」分支，一个在构建、另一个 `remove_file`
+  碰到链接器占用的文件，报 `Infra("collections runtime: 拒绝访问。 (os error 5)")`。PLAN-1170 的
+  `lang_error_t03_1170::catch_a_callee_fail_delivers_the_message` 冷跑时复现一次，热跑与预置路径
+  （`fixed-tests.py --prepare-only`）不受影响。
+- **影响**：仅冷构建目录下的 nextest 首轮可能出一条环境红；不影响固定组与真实运行结果。
+- **owner**：`ace-native` 的 `collections_runtime.rs`；`sched_runtime.rs::prepare` 已有跨进程锁
+  （`CrossProcessLock`，创建-重试-偷陈旧锁）可直接照搬。
+- **关闭条件**：`prepare` 持跨进程文件锁后再做哈希/重建/删除，并有测试钉住两个进程并发冷准备。
+
+## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
+
+- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
+- **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
+- **影响**：5 行覆盖暂不可判真；不影响其余 260 条已转 PASS 行与 AV 车道（AV 视图 620 PASS 与 3 条具名基面红不变）。
+- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择；**PLAN-1170 T-05** 负责 AV 等价判定（修或按已接受差异记档），验收 owner 1068。
+- **关闭条件**：五条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
+
+- **PLAN-1170 T-05 裁定（2026-11-30，记档，仍 OPEN）**：五行都**不是**出口码分歧，而是原生表示缺陷，
+  PLAN-1170 的错误展开（失败值 + 显式分支，`Invoke`/`Raise`/`LangFail`）够不到：四行在生成器/变体状态上
+  投影已 move 的载荷或判别式不符，collections 运行时以 `MN-COLL-TRAP code=24` 拒绝；
+  `boxed-nil-arithmetic-script-catch` 在 boxed 脚本值的 nil 算术上以 code=30 拒绝，先于任何 handler。
+  AV 均以 42 完成。五行保留 `#ignore`，`skip-reason` 已改为实测码。修复归属生成器/变体状态表示的 owner
+  （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
+## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：原游戏源（PLAN-032 `components2d` 方言）不能开为 AV 会话：`components2d { audio/cue/hud/trigger/patrol/atlas }` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot()`、`refs.*.move_and_slide/grounded` 语法拒；动态 `visible`/参数化 `position` 拒 `source.age.scene-value`。PLAN-1100 按用户裁定（DEC-1100-01）只交有界适用集（根回合状态机、HUD 文本、Hero 跳闸/朝向/姿态纯逻辑、场景冻结值）。G2-01 位移/释放停止、G2-02 物理跳、G2-03 碰撞、G2-05 巡逻/触敌、G2-07 相机、G2-09 音频与音画预算、终局 fresh Enter 新 Run 均未交。
+- **归因**：受检前门无 `components2d` 块与游戏场景元素；AV 宿主端口仅 `render2d.spawn`/`age.input.space.v1`/`age.query2d.*`/`age.tick.dt.v1` 五个 op，无物理/输入快照/对象/音频服务。非 PLAN-1100 引入。
+- **owner**：图形能力线（AutoUI 099–102 后续场景扩展 + AGE 前门）与 UI058/981 宿主端口线后继。
+- **关闭条件**：前门接纳上述元素/服务后，以原源（或逐行等价迁移）在 AV 车道逐项过 G2-01..09，且原 `checks/platformer_runtime.rs` 的断言在 AV 车道可派发；届时 PLAN-1100 的 P-01..08 在规范 §13 撤销。
+
+## D-1100-G2-AV-02 — 含 `emit` 的 relay handler 在 AV 场景重放车道不可派发（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：Shard `Grab`、Gate `Touch`、Brink `Plummet`、Crawler `Wound` 的 handler 体带 `emit`（宿主通道通知）；定向派发被 `source.age.component-unsupported` 拒（场景重放车道无宿主，不得跑部分体/丢通知——正确的 fail-closed）。因此三币一次性收集的状态轨迹与 relay 到根的运行真值在 AV 观察面未交；根状态机以宿主定向事件直接驱动验收。
+- **归因**：relay 的执行需要宿主通知车道；PLAN-1106 component event sessions 车道对该形状亦不可达（复审代理实测：带模型字段或视图字面量的 handler 被拒）。
+- **owner**：组件事件/宿主通知车道（PLAN-1106 线）。
+- **关闭条件**：上述四个 handler 在 AV 宿主车道可派发，且 relay 到根的状态轨迹（coins +1、Won/Failed）可观察并有永久用例。
+
+## D-1100-G2-AV-03 — driver 冻结 SDK 身份早于块形载荷 handler，platformer-2d 闭包不能开为 driver AV 会话（OPEN，2026-11-29 PLAN-1100 merge 登记）
+
+- **现象**：auto-ui driver `.sdk-source` = 681 基座 + 1435 overlay @ auto-lang `0a167f611`（`prepare_sdk --verify-only`/`verify_overlay` PASS）。该身份上 `on { .Msg(ph) -> {…} }` 块形载荷 handler、`emit`、嵌套 `if` handler、括号文本绑定、指令形 `Life.Tick` 内调 helper 全部拒；游戏迁移闭包在 `AgeSession::open_modules` 上报 `source.syntax: expected fn, found node`。故游戏闭包的热更新/坏编辑保旧/关闭回收/保存-SaveAs-搬迁/仓外 AV 冷包均未验证（通用端口纪律按身份复用 PLAN-1075/1099 的用例）。
+- **归因**：与 `D-1099-MIXED-AV-04` 同源（基座快照早于 981 B-W1 刀）；另 PLAN-1100 的 `mesh2d.circle` lowering 修复也晚于该 overlay。
+- **owner**：978 SDK + AG 冻结线。
+- **关闭条件**：driver SDK 刷新到含块形载荷 handler 与 circle lowering 修复的 auto-lang 提交后，platformer-2d 闭包经 `AgeSession::open_modules` 开会话，并通过热更新/坏编辑保旧/未名模块拒/关闭回收用例。
+## D-1101-G3-AV-01 — platformer-3d 的 3D 服务调用/组件块/场景元素语义在 AGE 受检前门与 AV 宿主端口之外（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：原 `games/platformer-3d/src`（PLAN-035 `components-3d-audio-hud` 方言）在受检前门整拒。逐构造（PLAN-1101 §9 T-01 ④）：`input.pressed/held`、`camera3d.forward_x/forward_z/right_x/right_z/yaw`、`refs.body.move3d/grounded/pose`、`sfx.play`、`round.request`、`clips.*`、`events.snapshot/phase/pair/source`、`objects.despawn_batch`、`spawn`/`bind` 全部语法拒；`character3d`/`object3d`/`camera3d`/`objects3d`/`triggers`/`presentation3d { audio/cue/hud }` 块语法拒；`cylinder3d { solid: true }` 拒 `source.age.scene-attr`；`position: (.cx, …)`/`visible: .alive` 动态绑定拒 `source.age.scene-value`；带载荷 `Life.Tick(dt)` 与块形 `Life.*` 拒。AV 宿主端口现有 typed op 仅 5 个 2D op（`render2d.spawn`、`age.input.space.v1`、`age.query2d.sweep/segment.v1`、`age.tick.dt.v1`），无 3D 物理/相机/输入快照/对象生命周期/动画/音频/回合 op。
+- **影响**：G3-01 的相机相对位移与真实运动、G3-02 物理跳/落地/平台碰撞、G3-03 平台墙顶地与危险/坑的真实触发、G3-04 触发快照消费/整批销毁/一次性收集、G3-06 跟随相机环绕缩放、G3-08 音效 cue、G3-05 的 Enter 新局与根→Player Tick 连锁，在 AV 车道均未交；§6「断开纹理或误投相机控制必须被捕获」无可达判别面。PLAN-1101 的 22 例只交根状态机、HUD 文本、静态场景行与 Player 纯逻辑（字段替身）。
+- **归因**：与 `D-1100-G2-AV-01`（2D 同因）同源；3D 另缺场景元素语义与 Model3D 观察（见 D-1101-G3-AV-04）。
+- **owner**：AV 宿主端口线后继（UI058/981）+ 图形能力线（AutoUI 099–102 后续场景扩展）+ ACE 前门组件块（`components3d` 类块无 owner）。
+- **关闭条件**：上述服务在 AV 宿主车道可调用、3D 组件块过受检前门、`solid`/动态场景绑定可定型，且 G3-01..03/06/08 的真实行为有永久用例（原 `verify_game3d.py` 的相机/地墙顶反例可区分）。
+
+## D-1101-G3-AV-02 — 父→子实例定向调用在 AV 观察车道不可派发（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：块形 handler 里的 `hero.Frozen()` / `hero.Ended()`（原根对 Player 的终局冻结）过受检前门，但定向派发该 handler 被 `source.age.component-unsupported` 拒（实例调用使 handler 带出受检脚本域，不跑部分体）；指令形 handler 里同一调用被语法拒。
+- **影响**：根的终局冻结只交根状态机；Player 侧 `Frozen`/`Ended` 单独派发验证，二者在 AV 车道不连通；原 `hero.Move(dt)`（根每 tick 先轮询）不可表达。
+- **归因**：与 `D-1100-G2-AV-02`（含 `emit` 的 relay handler 不可派发）同属场景重放车道无宿主通知/调用面。
+- **owner**：组件事件/宿主通知车道（PLAN-1106 线）。
+- **关闭条件**：父→子实例调用在 AV 宿主车道可派发，且「根终局 ⇒ Player `ended=1`、Tick 不再推进」有永久用例。
+
+## D-1101-G3-AV-03 — driver 冻结 SDK 身份未刷新，platformer-3d 闭包的 driver 会话格未验证（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：PLAN-1101 的迁移闭包在 driver `AgeSession` 上能否开、热更新/坏编辑保旧/Run-Stop 归零/保存-SaveAs-搬迁/仓外 AV 冷包均**未实测**（本计划未建 auto-ui worktree）。auto-ui 主检出 `9546befe` 与 PLAN-1100 记录同一提交，SDK 基座未刷新。
+- **归因**：`D-1100-G2-AV-03` / `D-1099-MIXED-AV-04` 同源。不引 1100 的 2D 结论冒认 3D。
+- **owner**：978 SDK + AG 冻结线。
+- **关闭条件**：driver SDK 刷新后，platformer-3d 迁移闭包经 `AgeSession::open_modules` 开会话，并通过热更新/坏编辑保旧/未名模块拒/关闭回收用例。
+
+## D-1101-G3-AV-04 — Model3D 在 AV 观察车道不可观察；动画/纹理 GLB 构造器未知（OPEN，2026-11-30 PLAN-1101 merge 登记）
+
+- **现象**：任何使用 `model3d.glb("…")` 的闭包编译通过，但 `observe_age_package` 报 `lower.intrinsic: intrinsics are outside the av.owned/1 first cut`；`animated3d.glb` / `textured3d.glb` 被 `source.module-let-inference` 拒（未知资源服务）。
+- **影响**：G3-07（低模可识别、外部纹理 URI 闭包、idle/walk/jump 动画）在 AV 车道未交。
+- **owner**：ACE 资源服务表 + ace-lowering AV 车道（无 owner）。
+- **关闭条件**：静态 `model3d` 叶与动画/纹理 GLB 资源在 AV 车道可观察（身份 = 内容哈希），「断开纹理」有具名拒用例。
+
+## D-1101-G3-AV-05 — AV 观察面的三处小缺口（OPEN，2026-11-30 PLAN-1101 merge 登记，债务候选）
+
+- **绑定字面文本叶不随状态变**：`text "x" (text: .field)` 在 `observe_age_package` 只产出字面量（描述面 `AgePackageText.references == []`），字段变化后 `instance_texts` 不变；`text helper(field) {}` 则随状态变。PLAN-1100/1101 夹具仅以其满足「有 model 字段须有文本叶」的准入。owner：ace-core 文本叶投影 / ace-av 观察面。
+- **场景实例行逗号分隔多属性的诊断错位**：`Coin ca { px: 4.0, py: 1.0 }` 被报 `source.age.view-exit: the view exit is declared twice`（真实原因 = 文法只接受换行分隔）。owner：ace-core CST 投影（`cst/project.rs` 场景成员 alt 的错误恢复）。
+- **关闭条件**：绑定文本叶随状态变并有永久用例；逗号分隔多属性实例行要么接受、要么给出指向该行的具名诊断。
+
+## D-1165-01 — 宿主未接 record cell 的读回（OPEN，2026-11-30 PLAN-1165 T-05 登记）
+
+- **现象**：根模式引擎的 `read_all` 只把 4/8 标量与 16 的 `str` 映射成 `AceStateValue`；record cell 在
+  `load_from` 阶段被拒（`state cell ... has no host read-back in root mode`）。模块车道与探针已支持 record。
+- **影响**：带 record model 字段的页面不能在宿主臂上装载；当前 002/001 页无此形状。
+- **owner**：AutoUI AC 引擎（`AceStateValue` 需 record 变体或按字段展开）+ AutoLang record 读回契约。
+- **关闭条件**：023 真页（D-1097-03 包面）或任一 record 页在宿主臂装载并读回至少一个 record 字段。
+
+## D-1165-02 — 嵌套 record 字段写与 `GlobalTake` 端到端负控（OPEN，2026-11-30 PLAN-1165 T-04/T-07 登记）
+
+- **现象**：`.user.name = …` 被 AGE 视图投影拒（`source.age.structure: expected spacer ...`）；探针改用整
+  record 赋值。`GlobalTake` 的唯一产者是包访问器 `.move()`，其 take-then-fail 端到端用例未落地（lowering
+  与准入已实现）。
+- **影响**：023 类按字段改 record 的页面需换成整值赋值或等包面接线。
+- **owner**：AGE 组件前门（嵌套字段写的处理器重写）＋ 包导入面（D-1097-03）。
+- **关闭条件**：嵌套字段写能构建；`GlobalTake` 有产者且 take-then-fail 双释放为 0 的用例。
+
+## D-1165-03 — 所有权计数只在非门禁探针轨迹里（OPEN，2026-11-30 PLAN-1165 复审 R2-F5 登记）
+
+- **现象**：`invalid_frees`/`live_bytes` 属模块静态链接的文本运行时，测试进程无法读取；固定组用例只断言
+  值与隔离，漏/双释放不会让门禁转红。现有证据是 `examples/acmod_*_probe` 的 stderr `LIT`/`FREE` 配对。
+- **影响**：AC-02/AC-05 的"恰释放一次"判据没有自动化门禁。
+- **owner**：ace-native 测试面（可加 `acmod.state.summary` 导出或测试专用入口）。
+- **关闭条件**：固定组用例能读取并断言 `invalid_frees == 0`、`live` 回到基线。
+
+## D-1165-04 — 单源两实例无法制造"仅一个 init 失败"（OPEN，2026-11-30 复审 R2-m4 登记）
+
+- **现象**：INITFAIL 宿主用例两个实例同时失败，缺"成功兄弟不变"的见证；根模式无按实例的失败注入通道。
+- **owner**：ace-native 故障注入（如 `ac_rt_fail_nth_alloc` 的宿主可见入口）或设计一个新的具名注入点。
+- **关闭条件**：能构造"i0 init 成功、i1 init 失败"的用例并断言 i0 轨迹不变。
+
+## D-1165-05 — delay-import 符号在装载器的解析面（OPEN，2026-11-30 复审 R2-m5/m11 登记）
+
+- **现象**：`PeImage::delay_import_symbols` 按 PE32+/8 字节 INT 解析并对 VA-based 表 fail-closed；无
+  fixture/负控。符号审计已并入 `PeSummary.imports`，但解析面未测试。
+- **owner**：ace-native 装载器测试（构造最小 delay-import 表 fixture）。
+- **关闭条件**：有 delay-import fixture（含 VA-based 拒绝）与符号审计命中的用例。
+
+## D-1165-06 — 真窗帧证据待交互桌面（OPEN，2026-11-30 PLAN-1165 T-05 登记）
+
+- **现象**：本会话的 `ace_node_desktop_window --source … --evidence` 对 002 派生 Counter 与 001-helloworld
+  均装载成功、0 错误，但 `frames` 为空（非交互桌面未渲染），`machine_dispatches` 为 0。
+- **owner**：AutoUI 真窗验证（交互桌面会话）。
+- **关闭条件**：交互桌面下同一命令产出 ≥2 帧、`dispatch_log` 非空、`machine_dispatches > 0`。
+
+## D-1166-01 — `List` 类型 model 字段在 AC 根车道无载体（**载体已交（PLAN-1167），页级余项 OPEN**，
+2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：产品入口页级 census 中 5 页因 List model 字段止步：4 页 `component-unsupported: field st_contacts/st_books/st_playlist is []`（**裸 `[]`**，`collection_type=None`，store 的 `var x = []` 由 AV store 准备阶段的 push 点推断，AC 采用点拿不到），1 页 `acmod.state.unsupported-carrier: __age_ev_g_cities`（`List` cell 无根内载体）。
+- **归因**：PLAN-1165 的根车道明确只承载 scalars/`str`/record；List 需要 collections 车道的 cell 表示（以及长度/元素所有权语义），不是门放宽能解决的（放宽后必在 lowering 失败）。
+- **owner**：AC collections cell 载体（与 collections 车道接线同批）。
+- **进展（PLAN-1167）**：根内 List 载体、长度/元素帧、逐元素读回（scalar/str/record，含 `str` 叶）、
+  写回与回滚、释放纪律全部落地；W2 四页（012/013/014/024）在宿主 AC 引擎构建并读回。
+  `cities` 页（012）已通项。
+- **余项**：4 页的裸 `[]`（`var x = []`，元素类型由 store 的 push 点推断）在 AC 停在前门更早处
+  （`bind source.undefined/type-ambiguous/component-unsupported` 等），即使过前门，裸 `[]` 也只会
+  成为 `List<dyn>` 而被宿主按元素类具名拒——需要**裸 `[]` 的元素类型推断**（AV store 准备阶段的
+  推断在 AC 派生里没有对应物）或按 push 点重建 `List<record>`。归包派生（1097）。
+- **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放（**已满足**），且上述 4+1 页在宿主
+  AC 引擎上构建并读回（1/5；余 4 页待裸 `[]` 元素推断）。
+
+## D-1166-05 — 部件属性注入的隐藏记录类型在入口模块不可见（**修复在 1097 分支 `200105eb0`，待合入**，2026-11-30 PLAN-1166 T-07 登记）
+
+- **现象**：025-sys-monitor 等页面的包事件程序里，部件属性注入产生的字段/局部类型写作
+  `__age_p_hidden_record_App_0`；该类型是注入它的模块的私有名，入口模块 `app` 绑定期报
+  `no record type named ... in this module`（具名，不 panic）。
+- **归因**：注入点把模块私有类型名带进合并程序，而派生项重写只映射入口模块可见声明与唯一同名类型
+  （F-01 已加唯一类型兜底）；私有隐藏名不在 `type_origins` 的可见面里，也不该作为程序级类型名出现。
+- **owner**：部件包注入（`ace_widget_packages`/`widget_props`）＋ 包事件派生的类型重写。
+- **关闭条件**：注入的隐藏类型在合并程序里以程序级唯一名出现（或注入处改为不引入新类型名），
+  且 025/026/027/038/041 至少这些页面不再以该诊断首错。
+
+## D-1166-06 — 事件程序里调用的辅助函数含 stdlib 文本方法未链接（OPEN，2026-11-30）
+
+- **现象**：026-database 的 `app::fmt` 辅助函数在事件程序里被调用，绑定期报
+  `the stdlib text method is not linked`（随后 `len`/索引按 `unit` 连锁报错）。
+- **归因**：包事件编译只在 `needs_text_predicates`/`graft_package_integer_parse` 两个 graft 里接
+  文本谓词与整数解析，文本方法的运行时链接面没有随合并程序一起 graft（AV 包车道有独立准备）。
+- **owner**：包事件编译的文本能力 graft（与文本运行时链接面同批）。
+- **关闭条件**：事件程序可达的辅助函数里的 stdlib 文本方法按能力正确链接或具名拒（不再以 `unit` 连锁报错）。
+
+## D-1166-07 — 视图数据列表字面量的 owned 元素要求 `.move`/新建（OPEN，2026-11-30）
+
+- **现象**：029-photo-gallery 报 `an owned element value must be a whole-local .move or a fresh construction`
+  两处（app 534/551），并伴随 `no type named GalleryItem`。
+- **归因**：视图数据（列表字面量）在事件车道按常量物化时，元素是局部借用/字段读而非新建，
+  与 owned 元素准入冲突；类型名同时不在入口模块可见面（与 D-1166-05 同族）。
+- **owner**：事件车道的视图数据物化（D-1166-03 的同一能力面：design/view 绑定与列表字面量物化）。
+- **关闭条件**：视图数据列表元素按 owned 规则物化（`.move` 或新建）或给出页面级具名边界，
+  029 不再以该诊断首错。
+
+## D-1167-03 — 对象列表构建函数在 native 代码生成期 `CodeTooLarge`（**已关闭 2026-11-30**，PLAN-1167 `3a97091448`）
+
+- **现象**：014-weather 的 `d_p3_appm12_weather_data_hourly_for` 在 cranelift 定义函数时返回
+  `Compilation(CodeTooLarge)`；该函数由对象列表构造（`[{…}, …]` 视图数据）生成。
+- **量测（2026-11-30，`dd99a20dba` 把 `ACE_DUMP_MIR` 前移到 verify/emit 之前；注意沙箱只透传
+  `ACE_*` 环境变量，原名 `AC_DUMP_MIR` 在进程内不可见）**：
+  `weather_data_hourly_for` = **1327 条 MIR 指令 / 19 块**，`daily_for` = 897/…；最大 149 条的函数
+  对应单个 `__age_state_0_*`。**MIR 体量并不过分**，超限来自本车道每条集合操作的**代码展开系数**
+  （元素 Cell 装填、`def_element_from_cell` 的 2–4 个分支块、每次 16B scratch 栈槽、以及每个
+  trap/退出点按槽位复制的退出清扫）。⇒ 下一刀是降低展开系数，而不是"函数太大要拆"。
+- **根因与修复（2026-11-30，`3a97091448`）**：`CodeTooLarge` 是 regalloc2 的 **2M 虚拟寄存器上限**，
+  而 CLIF 膨胀是**每个 guard 站点都内联复制整张退出清扫表**（槽位数 × 检查调用数，二次增长）。
+  失败块改为**每函数清扫一次**，guard 直接带状态字跳入；`0014` 函数量测：
+  **修复前 values=1,075,598 / insts=3,540,212 / blocks=5,018（超限）→ 修复后 values=26,998 /
+  insts=40,513 / blocks=2,519（定义成功，约 40×/87×/2× 降幅）**，栈槽 1541 不变。
+  同批修复：元素回读帧按**模块 global 序号**（状态根布局序）导出/记账，原先用 program 字段序号，
+  014 因此先报 `undefined symbol: acmod.list.21.elem.v1`；`AcmodCell` 现携带 `ordinal`，
+  导出表与 receipt 两处都按它命名。
+- **证据**：`ACE_DUMP_MIR=1` 现同时打印每函数 CLIF 体量（values/insts/blocks/stack slots，在
+  `define_function` 之前）；ace-native 固定组 359/382，23 个失败与基线逐项一致（22 个
+  `sched_m2_1067` 链接缺 `mn_pio_*` + 1 个 platform-io 审计，均已在基线提交复现，属环境/工具链）。
+- **残余（非本债）**：014 构建越过代码生成后停在 **record 列表元素的宿主值型**（T-02b），
+  已是具名拒绝而非超限；该面由 T-02b 承接。
+- **owner**：状态根 × 集合构建的代码生成体量（已收敛为函数级单点清扫）。
+- **关闭条件**：该函数能成功定义（或以具名前端诊断拒绝该页），并用门禁用例覆盖"对象列表构造 > N 项"。
+  —— 已满足（014 通过代码生成；`acmod_list_cell_lane` 8 例 + 014 页面构建覆盖构建路径）。
+
+## D-1167-04 — AC 模块链不上 CRT：`fmod`/`fmodf` 导入在 DLL 链接期未定义（**已关闭 2026-11-30**，PLAN-1167 `61f58f2b9c`）
+
+- **修复**：text-runtime 以**精确整数长除法**实现 `fmod`/`fmodf`（不使用浮点 `%`、不依赖 libm），
+  AC 模块的 `%` 与解释器逐位一致；collections 运行时（嵌入 text-runtime）同时获得定义。
+- **门禁**：`acmod_state_lane` **7/7**（新增 `7.5 % 2.0 = 1.5`、除数 0 = NaN，经 double cell 往返）；
+  024-charts 由此**构建并装载成功**，首错前移到 Tick 投递（D-1167-05）。
+
+
+
+- **现象**：024-charts 的记录元素读回打通后，首错前移到
+  `rust-lld: error: undefined symbol: fmodf`（引用者 `d_p3_stdm8_age_math_principal_angle`）。
+- **归因**：`lower.rs` 的浮点取余把 `fmod`/`fmodf` 声明为 `Linkage::Import`（exe 车道由 CRT
+  解析）；AC 模块 DLL 只链接支撑运行时（text/collections，均 no_std、无 CRT），因此该导入无定义。
+- **候选**：①在 collections/text 运行时提供 `fmod`/`fmodf`（需精确 IEEE 语义实现，不能用 Rust `%`
+  自引）；②AC 模块链接 ucrt（跨 CRT 风险，且与"进程内无分配穿越"的纪律冲突）；③前端把浮点取余
+  改写成可移植序列（引入误差，须与 AV 解释器逐位对齐）。
+- **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
+- **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
+
+## D-1167-07 — AC 宿主载荷帧只收三字（**已关闭 2026-11-30**，auto-ui `2c1aca54`）
+
+- **现象**：013-todo 的 `St_RequestTodo` 帧为 `(state, i64, i64, i32, i32, i64, i32, i32)`，装载期被
+  拒「up to three i32 payload words」。
+- **修复**：三字上限原是 fastcall 寄存器预算；Win64 的整数实参一律走 64 位寄存器槽或 8 字节栈槽，
+  故超过枚举形状的载荷改用**统一字视图**（`u64` 形参，`i32` 位零扩展；state + 7 字 = 8 机器实参），
+  入口按自己的声明宽度读取。
+- **证据**：013 的 `St_RequestTodo` 被接纳，首错前移到存储列表元素类型；AC 套件单线程 20/20；
+  本分支 WAVE2 69/107（无回归）。
+
+## D-1167-09 — List 写回的"释放恰一次"无宿主可达计数器（OPEN，2026-11-30 PLAN-1167 复核登记）
+
+- **现状**：`acmod_list_cell_lane` 覆盖同调用/跨调用写后读与"写后失败 → 回滚复原"，但"覆盖时旧节点
+  恰释放一次"只在运行时内部（epoch 延迟队列 + ledger）保证，宿主侧没有可断言的计数口
+  （`ac_rt_check_invariant`/`ac_rt_owned_audit` 是支撑库导出，模块 DLL 不导出、测试也取不到地址）。
+- **候选**：①给状态模块加一个受检的审计导出（如 `acmod.state.audit.v1 () -> i32`，转调集合运行时
+  invariant），测试在若干次重写后断言仍为 0 且 live 节点数为 1；②用文本运行时的 stderr 轨迹
+  （CLONE/FREE 行）做计数断言，成本高且脆。
+- **owner**：状态根 × 集合运行时的可观测面。
+- **关闭条件**：有门禁用例直接断言"覆盖 N 次后旧节点释放次数 = N、live = 1"（或等价审计导出为 0）。
+
+## D-1167-08 — 包导入的 store 列表在根模型里退化为 `List<Dyn>`（**已关闭 2026-11-30**，PLAN-1167 `34d95567d8`）
+
+- **现象**：013-todo 构建通过后，根 cell `st_todos` 的元素类为 `dyn`（宿主值型具名拒）。
+  store 源声明是 `var todos List<Todo> = []`（记录元素），记录类型 `Todo` 在包内兄弟模块。
+- **归因**：包派生/类型重写在把 store 字段提升为根模型字段时没有保留 `Todo` 的记录身份，注解退化。
+  同一工作树在 1097 分支**更早**就失败（当时连 List 载体都没有），故本项属**包派生面**（1097），
+  不是状态根车道的遗漏。
+- **候选**：①把 store 字段的类型注解走 `bound.type_origins` 的唯一定位（`rewrite_type_ann` 已实现该
+  规则，需确认 `List<Todo>` 的泛型实参在提升路径上被重写）；②提升时按字段声明重建 `List<record>`
+  类型；③宿主侧扩展 `dyn` 元素读回（需按元素运行时类型标识分派，代价更高）。
+- **根因（两处叠加）**：①`model_type` 的 legacy 动态列表规则对**带元素注解**的空列表也生效，
+  `List<Todo> = []` 被降为裸 `List`（动态）；②全局写访问器的类型取自**被赋值的类型**——
+  init 写的是动态 `[]`，于是 cell 与访问器都声明成 `List<dyn>`（尽管声明处是 `List<Todo>`）。
+- **修复**：①动态规则只对**无注解**列表生效（`collection_type.is_none()`）；②`CallGlobalSet`
+  携带全局的**声明类型**（setter 形参类型），adapter 按它记账，不再用赋值值的类型。
+- **证据**：013-todo **全项通过**（根 cell `[]Todo` = id/text/done，宿主读回 7 条记录列表）；
+  `acmod_package_lane` 新增记录列表用例 **4/4**（**负控**：把 `declared` 换回 `value.vt` 该用例即红）；
+  ace-native 固定组 **363/386**（23 个失败与基线一致）；AC 套件单线程 20/20；本分支 WAVE2 **71/107**。
+- **关闭条件**：`st_todos` 以 `[]Todo` 进入根模型，013-todo 全项通过并有记录元素读回用例。
+  —— 已满足。
+
+## D-1167-06 — 文本扫描族在状态根车道无 lowering（**已关闭 2026-11-30**，PLAN-1167 `e1a4fcbee0`）
+
+- **现象**：012-clock 的 `d___age_ev_on_Tick` 被拒 `av.text.scan/1 instructions are outside the
+  native profile`（`StrFind`/`StrTrim` 在 native 车道从未实现）。
+- **修复**：text-runtime 新增 `ac_rt_trim_range`（保留字节长度 + 首字节偏移；两端裁
+  space/tab/LF/CR）与 `ac_rt_str_find`（**标量索引**、miss = -1、错误只出现在 -2 及以下，故
+  命中/未命中/错误三分不撞号）；状态根车道 `StrTrim` 落为 owned 文本（`ac_rt_own_from_lit` 取
+  保留段）或裁剪后的标量计数（`ac_rt_text_scalars`），`StrFind` 与解释器同索引。
+- **证据**：**012-clock 全项通过**（页级 oracle，状态读回齐全）；ace-native 固定组 **361/384**
+  （23 个失败与基线逐项一致）；本分支 WAVE2 **69/107**（本轮唯一变化就是 012）。
+- **覆盖说明**：合成组件/包单测无法触达扫描方法面——该面的 source 绑定受 **auto-language profile**
+  门控（AGE 组件与包模块 profile 不暴露 `trim`/`find` 方法），真实管线（ui 包单元）可达，故页级
+  oracle 是当前证据；若后续要单测该面，需先在组件 profile 开放文本方法或有 MIR 级夹具。
+
+## D-1167-05 — AC 宿主车道不投递 `Tick`（**已关闭 2026-11-30**，PLAN-1167 auto-ui `b46a5f10`）
+
+- **现象**：024-charts 构建/装载通过后，`AcGuestEngine::load_package` 直接拒：
+  `acmod.call.rejected: the module has a 'Tick' handler; timer-driven handlers are not delivered by this arm`。
+- **归因**：宿主 Tick 泵（`ace_node_desktop::step_component_ticks`，20ms 累加、`interval` 门控、
+  250ms 语义）只覆盖 `BridgeEngine::Component`（AV 组件引擎）。AC 车道的引擎没有
+  `tick_interval_ms()`，也不在泵的引擎集合里；AC 模块的 `Tick` 入口因此永远收不到调用。
+- **候选**：①给 AC 引擎实现 `tick_interval_ms()`（模块含 `Tick` handler 且有 `interval` cell 即 250ms）
+  并把 AC 引擎纳入 Tick 泵，`dispatch_event(instance,"Tick",None)` 走 `acmod.call`（payload 0）；
+  ②保持拒绝但在页级具名说明（会永久挡住图表类页）。
+- **owner**：AC 宿主的时钟面（引擎 API + 泵 + 派发）。
+- **修复**：`AcGuestEngine` 增 `tick_interval_ms()`（同一 AV 规则：有 `.Tick` handler 且有
+  `interval` cell 即 250ms）与 `live_identities()`；宿主 Tick 泵同时覆盖 AC 引擎，`Tick` 以
+  组件载荷（int 0）走 `acmod.call`；装载期的一刀切拒绝删除。
+- **证据**：**024-charts 全项通过**（`seed=list:6`、`monthly=list:6`，记录元素逐字段读回；
+  `interval=int:400` 等标量齐全）；auto-ui AC 套件单线程 20/20；本分支 WAVE2 **68/107**。
+- **残余**：AC Tick 的**真窗帧**尚未产出（V-AC-DESKTOP 需交互式桌面），值级通项已由页级
+  oracle 覆盖。
+- **关闭条件**：含 `Tick`+`interval` 的 AC 页在宿主中按间隔收到 Tick（值级用例 + 真窗帧），
+  024-charts 进入通项。—— 值级与页级已满足；真窗帧由 V-AC-DESKTOP 单独承接。
+
+## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（**已关闭 2026-11-30**，PLAN-1167 `1a8f37b3c2`）
+
+- **现象**：013-todo 的 `St_ToggleTodo` 在 `ListFieldView` 处被状态根车道具名拒；核对 `collections_lower`
+  亦无该指令的 lowering 臂（仅 `av-core` 的解释器/ABC 路径与 `mir_verify` 有）。
+- **归因**：`rows[i].<record 字段>` 的零拷贝视图在 native 侧从未实现——属**前端/desugar 或两车道共同**
+  的缺口，不是状态根车道单独遗漏。AV 走解释器可运行，故 985 的 W1 收据不受影响。
+- **owner**：native 集合面（desugar 或 collections/stateful 两车道任一实现，需先定语义：视图按值物化
+  （record 本地聚合）还是按节点视图暴露）。
+- **修复**：状态根车道 `ListFieldView` 落地——peek 借用的元素 Cell，按 path 逐段
+  `mn_coll_field_get`，末节点经新导出 `mn_coll_str_view` 暴露为 `(data, len)` **零拷贝借用视图**
+  （不 retain、不拷贝；节点仍由元素/列表持有，与 `StrView` 同一借用读纪律），中途字段 Cell 逐个 drop。
+  **门禁**：`acmod_list_cell_lane` **10/10**（新增 `[]str` 元素视图经 `StrToOwned` 拷出 = "Jing"）；
+  013-todo **构建通过**，首错前移到宿主载荷帧。
+- **关闭条件**：含 `list[i].field` 视图读的组件在 native 车道构建通过并有值级用例；013 首错前移。
+  —— 已满足（页面构建 + 值级用例）；013 的余下阻塞见 D-1167-08（宿主载荷帧已由 D-1167-07 关闭）。
+
+## D-1167-01 — 状态根车道上 list 写入后读回得到 INVALID（**已关闭 2026-11-30**，PLAN-1167 `2995a388f`）
+
+- **现象**：最小页（`rows []int = [1,2]`，handler `.rows[0] = 9`）构造级通过、`mn_coll_list_set` 返回 0，
+  随后 `.rows[0]` 读回时 `mn_coll_list_get` 返回 `INVALID=-23`（句柄不被识别为 LIST 节点），
+  包裹层映射为 `-1000-14`。
+- **归因（待核）**：写入路径（ListSet）或增量重分配改变了节点身份/epoch，而读路径的句柄来自根 cell 的
+  借用像；需与集合车道的 place/epoch 纪律核对（单写成功、单读成功的组合未覆盖此序列）。
+- **owner**：AC 状态根 × collections 车道接缝（list 写入后读回的组合语义）。
+- **关闭条件**：上述序列在状态根车道上 `write=0 且 read=9`，并有门禁用例覆盖"写后读"与"写后跨调用读"。
+- **关闭记录**：根因＝place 写回形状（`.rows[0] = 9` 后 MIR 发 `GlobalSet rows ← 同一列表`）在
+  GlobalSet 的列表分支先 `mn_coll_drop` 旧像再拷贝，把正要写回的节点释放掉了。修法：拷贝前比较
+  新旧 bits，同一节点不 drop；列表写同时按 MOVE 语义清零源像（根 cell 单一所有者）。列表读改为借用像
+  （`owned=0`）。门禁：`acmod_list_cell_lane` **8/8**（同调用写后读、跨调用写后读各一例，
+  断言 `out=9`/`elem0=9`）；其余 acmod 套件 6/2/13/3 全绿。收尾：`AC_DUMP_MIR` 作为可选诊断钩子保留。
+
+## D-1166-04 — 8 字节整数状态 cell 在 AC 宿主无读回值型（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：`cell_readable` 只接受 4 字节整数/`bool`/`float`、8 字节 `double`/`f64` 与 16 字节 `str`；
+  carrier 为 `I64`/`U64` 的 model 字段（8 字节、拼写 `i64`/`u64`）在装载阶段被具名拒。
+- **归因**：`AceStateValue` 没有 I64 值型，`Int(i32)` 截断读取会是静默错误；W1 40 页的 model 字段
+  实测只有 `str`/`int`/`bool`/`float`/`f64`/`double`，故暂按具名拒处理，不放宽。
+- **owner**：AutoUI 状态桥（`AceStateValue` 增 I64 变体并贯穿比较/渲染）＋ AC 宿主读回。
+- **关闭条件**：`i64`/`u64` model 字段可装载、读回、跨帧派发，且至少一页真实页面用例覆盖。
+
+## D-1166-02 — 包入口的 `Str` 载荷 handler 帧不被 AC 臂接受（**已关闭 2026-11-30**，PLAN-1166 T-06 修复）
+
+- **现象**：3 页报 `handler ... has frame (["i64","i64","i32"]) -> ["i32"]`——带 `Str` 载荷（ptr+len 两词）的 handler，AC 臂只收 i32 载荷词。
+- **owner**：AutoUI AC 引擎（扩帧：借用的 `Str` 载荷跨边界的所有权/生命周期规则）。
+- **关闭条件**：`Str` 载荷 handler 在根车道可派发且宿主用例覆盖借用/释放。
+
+## D-1166-03 — 事件车道不物化 design/view 绑定，含此类文本叶的页面被具名拒（OPEN，2026-11-30 PLAN-1166 T-06 登记）
+
+- **现象**：011-calculator 的文本叶读 `self.pline`——`pline => pline_calc(.pop, …)` 是 design/view 绑定
+  （既非 model 字段，也不在 `view_data` 的列表字面量集合里）。事件车道把叶表达式原样发成隐藏函数，
+  `rename_expr` 无法改写，旧表现是 `no local named self`；现以 `source.age.view-data-leaf` 具名拒。
+- **归因**：EV 车道只有 model cell 与 `view_data` 列表字面量两种物化面，缺少"绑定表达式按 cell 展开"。
+- **owner**：AGE 组件面 / 事件车道（binding materialization）。
+- **关闭条件**：该形态的叶能被物化为读 cell 的表达式并构建/读回（011 在宿主 AC 引擎上装载且文本正确）。
+
+## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（OPEN，2026-11-30 PLAN-1104 merge 登记）
+
+- **现象**：AC 通道（`acmod`/`acmod_load`）只收单文件、单 `node`、`int` 状态的组件。原 G2-01..09 中 0 行完整可达、5 行部分（状态机/纯逻辑/文本面）；位移/输入快照/物理跳/碰撞（G2-01/02/03）、巡逻与触敌（G2-05）、相机（G2-07）、音频 cue 与音画预算（G2-09）、`emit` relay 与真销毁（G2-04）、终局 fresh Enter（G2-06）、`hud`/`atlas` 槽、场景行/实例行/17 资源均不可达（计划 §9 T-03 P-01..P-08）。规范：`m2-age.md` §15。
+- **影响**：原合同 IF-AGE-GFX-AC 的 G2 行只以有界形态交付；「漏原玩法行使验收失败」对这些行未闭合。
+- **owner**：能力生产方分三家——(a) AGE 包车道 → AC 可加载模块（`compile_age_package` → `acmod`，`use`/`view-2d`/资源/`Life.Tick`）：AC 宿主线（1097 后继 / 1102 公共域）；(b) float 状态 cell 与 float 运算的机器载体：1160 后继（Design 63）；(c) 物理/输入/巡逻/相机/音频/`components2d` 块/Enter：与 D-1100-G2-AV-01 同源。
+- **关闭条件**：以上能力任一交付后，在 AC 通道按 PLAN-1100 迁移闭包（非 AC 方言再迁移）验收对应 G2 行并有永久 oracle；各行分别具名关闭，不以一行代全。
+
+## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+
+- **现象**：含 `emit`（或其它域外调用）的 handler 属 `body_foreign`（PLAN-980 #6o：不铸检查函数）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布；AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`。实测：`fixtures/plan1104_ac/shard_emit.at` 回执 0 个 handler（`shard_guard.at` 1 个）；边界由 `acmod_plan1104_game2d::p1104_shard_with_emit_has_no_machine_entry` 钉住。
+- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
+- **owner**：`experimental/ace/crates/native/src/acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线，1106 同源）。
+- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit` 走 host 车道产生真实入口；`p1104_shard_with_emit_has_no_machine_entry` 随之改写为对新行为的断言。
+
+## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+
+- **未赋值的 float cell 出 rc=0 回执**：`vy float = 0.0`（从不赋值/比较）在组件面构建成功，回执 `type: float`、`width: 4`、seed 载体 `i32`——载体与类型不符而不报错；只有被赋值或参与比较时才在 verify 被拒 `source.type-mismatch: expected i32, found f32`。owner：组件前门 model 类型准入（`age-model-ty` 组件面臂）。
+- **结构诊断未具名到构造**：`Life.Tick`、指令形带载荷 handler `on Got(ph) {}`、置于 `node` 之前的 `fn`，都只给 `source.age.structure: expected <X> at the declared <slot> slot`。能定位但不能据码判断「该构造只在 age-package 面」。owner：ace-core 组件面 CST 投影。
+- **PLAN-1100 Hero 的拒因易被误读**：它的结构诊断来自 `view-2d` 块而非 float（PLAN-1104 T-01 初稿即误记，复审 R1-01 订正）。属上一条的同源，单列以免再误判。
+- **关闭条件**：float cell 在类型处即具名拒（或载体与类型一致并有读回）；上述三类构造各给出指明「组件面不支持、见 age-package 面」的具名诊断码，并有永久负控。
+
+## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-11-30 PLAN-1104 merge 登记）
+
+- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂（`NodeDesktopBridge::load`），AC 运行通道吃多单元工程夹具；G2 根组件未在真实窗口里由机器码出帧（计划 P-09）。(b) 宿主后端 `AcGuestEngine`（1161）对 G2 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像，产品宿主的同类检查只由 1097 的 Adder 用例承担。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 的发行包故障注入未运行（P-10）。
+- **影响**：§6「机器行为、GPU/输入、错 ABI、关闭及仓外冷包」中，GPU 帧、真实输入、发行包三格在 AC 上未实测。
+- **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
+- **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+
+## D-1073-01 — 契约调用 handler 无 lane 原生派生（收窄；OPEN，2026-11-30 PLAN-1073 登记，同日按用户裁定部分闭合）
+
+- **已闭（2026-11-30 用户裁定后）**：`use back.api: …` 的契约函数调用被承载判定接受（与 Http 效应族同等），handler 由受检旧道体承载并以具名诊断 `ace.vue-lane-carried` 放行；承载体由旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。真窗收据：`p1073_window_ui_handler_calls_the_backend`（点「Add」→ `Last: 3 from-ui`；撤掉 `allow-add-note` 后同一点击不产生记录）、`p1073_generate_ui_tauri_runs_the_ace_vue_lane_with_backend_and_ipc` ②b（`@/lib/api` 导入 + `await add_note(`）。
+- **残余（OPEN）**：handler body 仍由旧道受检体承载，**不是 lane 原生派生**；通用的"分支内调用形→通道调用承载"（1072 `#6p` 谱系）与 lane 侧对承载体本身的语义重放仍未交。
+- **owner**：ACE Vue lane（1072 残余）/ 982 联合门。
+- **关闭条件**：lane 原生派生契约调用 handler body（不再依赖旧道体），且真窗用例在 lane 原生实现上复跑通过。
+## D-1073-02 — 983 的 ACE A2R 腿未接入 Tauri 后端面（OPEN，2026-11-30 PLAN-1073 登记，候选）
+
+- **现象**：`AUTO_WEB_A2R_ENGINE=ace` 只作用于 HTTP 服务端生成；Tauri 后端 crate 一律走既有 a2r 转译道。
+- **影响**：Tauri 后端函数体不由 ACE A2R 产出；983 子集门（无 `db.at`、仅 int/str/bool）内的工程也未受益。
+- **owner**：Tauri 面（后续计划）/ 1074 公共 A2R 工程宿主链。
+- **关闭条件**：子集门内的 Tauri 后端经 `ace_a2r_lane::emit_api_module` 产出并过真实窗口档，门外仍具名拒绝。
+
+## D-1073-03 — auto-ui master 默认 feature 构建红（OPEN，2026-11-30 PLAN-1073 登记，基线既有）
+
+- **现象**：`cargo test -p auto-ui-tools`（不带 `--features ace-vue`）在 `auto-ui 9546befe` 基面编译失败：`auto-ui-runtime` `src/ui/ase_gallery.rs` 非测试函数 `todo_closure_files` 与 `src/ui/iced/renderer/devtools.rs` 两处引用 `ace-bridge` 门控模块（5×E0433）。
+- **影响**：auto-ui-tools 的默认构建与其全部测试不可用；PLAN-1073 的测试均以 `--features ace-vue` 运行。
+- **owner**：auto-ui-runtime（引入处 PLAN-1097/1161）。
+- **关闭条件**：`cargo test -p auto-ui-tools` 默认 feature 可编译。
+
+## D-1073-04 — a2r 两处缺口由 Tauri 后端生成的后处理兜底（OPEN，2026-11-30 PLAN-1073 登记）
+
+- **现象**：a2r 把 `[]T` 参数转译为 `&[T]` 却以 `for x in &p` 迭代（`&&[T]` 非迭代器，E0277）；类型提升为公共 `crate::types` 后缺 `PartialEq`（`found != None` 不编译）。Tauri 后端生成以机械后处理兜底（参数改拥有 + 调用处 `.to_vec()`；类型派生加 `PartialEq`）。
+- **影响**：同样的源在其它 a2r 消费方（如 HTTP 服务端）仍可能编译失败；后处理是文本规则，非类型推断。
+- **owner**：a2r（`auto-lang-core/src/trans/rust.rs`）。
+- **关闭条件**：a2r 对被迭代的切片参数直接产出可编译形态，后处理成为空操作并有永久用例。
+
+## D-1073-05 — Tauri 两条未实跑的支路（OPEN，2026-11-30 PLAN-1073 登记）
+
+- **`tauri dev` 的开发服务器支路**：`beforeDevCommand`（Vite @3000）+ `devUrl` 的全新 init 形态未实跑；实跑的是内嵌 dist 形态与 `run_tauri_project` 的其余步骤。
+- **生成的 `commands.rs` 带 `use tauri::Manager;` 未使用警告**：位于既有 `generate_registration` 输出，受 auto-man fixture 字节锁约束未改。
+- **owner**：Tauri 面。
+- **关闭条件**：全新 init 工程经 `run_ui("tauri")` 以开发服务器形态起窗并有收据；`Manager` 未使用警告消除且 fixture 锁同步更新。
+
+## D-1073-06 — Tauri 标量 `int` 返回按 IPC 类型收窄（OPEN，2026-11-30 PLAN-1073 终审登记）
+
+- **现象**：命令签名的 `int` 返回是 `i32`（`tauri_ipc_type`），后端实现返回 `i64`，适配层以 `as i32` 收窄；超过 2^31 的值回绕且无报错。结构体字段保持 `i64`。
+- **owner**：Tauri 面 / `TauriGenerator::to_rust_type` 的 `int`→`i32` 映射。
+- **关闭条件**：标量 `int` 返回与结构体字段同宽（`i64`），或越界时返回具名错误并有永久用例。
+
+## D-1073-07 — 生成的壳 `build.rs` 覆盖用户内容；接线非事务；进程中断时的旧 crate 位置（OPEN，2026-11-30 PLAN-1073 终审登记）
+
+- **现象**：`wire_tauri_shell` 无条件写入生成的 `build.rs`（用户加的 `Attributes::new().plugin(..)` 丢失；capability 是合并的）；四个接线写入在 I/O 错误时不回滚；`commit_plan` 若在两次 rename 之间进程死亡，旧 crate 留在 `gen/back/rust.old-<pid>` 且不自动回收。
+- **owner**：Tauri 面。
+- **关闭条件**：`build.rs` 按 marker 重生成、否则保留并具名提示；接线写入先全部落到暂存再换入；启动时回收 `rust.old-*`。
+
+## D-1073-08 — 包面源的文件级契约导入与 store 内联互斥（OPEN，2026-11-30 PLAN-1073 终审 #3 登记）
+
+- **现象**：带包面 use 或**store 单元 use** 的前端源（如 013-todo 的 `use themes.themes: …`、`use mystore: MyStore`）若在文件级再加 `use back.api: <fn>`，组件源 prep 后由包面生成器接管，报 `ace.vue-lane-error: 包面 SFC 生成失败：source.age.component-unsupported: model has no field store`（具名拒绝，非静默）。
+- **影响**：此类源不能用契约调用承载（`use back.api` 与 `use { package }`/store 内联并存时）。
+- **owner**：ACE Vue lane 包面/组件源 prep（`ace_source_prep` / `ace_package_sfc`）。
+- **关闭条件**：包面源可同时声明契约客户端导入并生成（承载 handler 正常），并有永久用例。
+
+## D-1168-01 — A2R 生成器跨挂起捕获 List 视图参数无可观察别名（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：6 条 AV-only 生成器行（`av.parity.1089.*`，如 `drain-finally-once`、`nested-close`）在 generator body 的 `finally` 里 `events.push(…)`，期望关闭后调用方列表可见；A2R 生成器状态字段是 owned 快照，变更对调用方不可见。
+- **owner**：PLAN-1116（生成器状态表示）。
+- **关闭条件**：跨挂起捕获的 List 视图参数以真共享句柄（或等价借用状态）别名，6 行以独立 oracle 实跑绿；`A2xList` 为 904 冻结拥有式 Vec，需 1116 裁定表示升级。
+
+## D-1168-02 — 跨线程 trap 传播未进 catch 链（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1090.recovery-after-error`（AV 期望 `exit 42`，`try { leaf().await } catch` 捕获 future 失败）在 A2R 中以进程级 sched fail 终止，`catch` 无法接收；该行曾被误作 adopted run-stage 行，本轮已撤下（语料 533 行）。
+- **owner**：PLAN-1116（scheduler 运行时）。
+- **关闭条件**：future body 的 trap 经 reply/端口通道回传为可捕获 `LangError`，该行按 `value:42` 实跑绿。
+
+## D-1168-03 — 调度器变体消息载荷缺失（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`legacy.23_actor.007_named_variants`、`legacy.23_actor.012_external_enum_msg` 以变体作为消息（`Add(3)`/枚举）；`SchedValue` 仅 int32/bool/text，无法承载变体载荷。
+- **owner**：PLAN-0968/1116（sched 值域）。
+- **关闭条件**：SchedValue 增变体载荷（或指针/句柄形式）并保持既有行字节/行为不变，两行实跑绿。
+
+## D-1168-04 — 调度死锁检测与跨任务执行序（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：① `av.parity.1090.unreplied`（任务不回复即 await）在 AV 侧报 `lang.error`（调度器检测死锁），A2R 的 await 会挂起；② `av.parity.1090.typed-handle-return` 断言 `one\ntwo` 跨任务打印序，A2R 为 1116 规范的线程并发模型，顺序不保证（实测 flaky），该行已从冻结视图撤下。
+- **owner**：PLAN-1116（调度器语义）。
+- **关闭条件**：① 无回复等待以具名 `LangError` 收束；② 若需顺序义务，规范须给出跨任务序保证（或行改为顺序无关 oracle）。
+
+## D-1168-05 — A2R 包车道残余缺口（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 两臂条件 + `use auto.math.answer` + `#{answer(40)}`）在包车道报 `source.module-missing: unknown module auto.math`；单臂变体同源可解析并返回 `value:42`，故缺口是**死臂的分支内模块解析**，不是缺工程上下文。`av.parity.1085.list-global` 实际被**标量域类型检查**拒绝（`module global items has type list — only compute-surface scalar globals`），不存在 list-operand 路径。
+- **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
+- **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
+
+## 相关既有债
+
+- **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
+- **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。

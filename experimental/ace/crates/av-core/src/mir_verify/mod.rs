@@ -863,6 +863,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         || crate::http_client::is_http_symbol(&imp.symbol)
                         || crate::json_value::is_json_symbol(&imp.symbol)
                         || imp.symbol == crate::widget_identity::SYMBOL
+                        || crate::widget_host::is_widget_host_symbol(&imp.symbol)
+                        || crate::shell_host::is_shell_symbol(&imp.symbol)
                         || matches!(
                             imp.symbol.as_str(),
                             "age.material2d.color.v1"
@@ -1025,6 +1027,11 @@ impl<'a, 'r> Verifier<'a, 'r> {
                         // 依赖，执行在 PlatformCall 分流内）。
                         | crate::json_value::CATEGORY
                         | crate::widget_identity::CAPABILITY
+                        | crate::widget_host::CATEGORY_EDITOR
+                        | crate::widget_host::CATEGORY_HOST
+                        // PLAN-1150：Shell 宿主内建能力（`shell.host/1` 目录=
+                        // 已知准入；执行在 PlatformCall 分流内）。
+                        | crate::shell_host::CAPABILITY
                 )
             };
             if !known {
@@ -1498,8 +1505,43 @@ impl<'a, 'r> Verifier<'a, 'r> {
             self.module.types.get(a as usize),
             self.module.types.get(b as usize),
         ) {
-            (Some(x), Some(y)) => x == y,
+            (Some(x), Some(y)) => {
+                x == y
+                    // PLAN-120（T-14）：**动态元素列表**。AGE 的 `list` 只有
+                    // 静态元素型，运行期是同一个值容器；受检源面已放行动态
+                    // 列表边界（`expect_vt`），MIR 面若仍按元素型区隔，
+                    // `.field = 动态列表` 会落 `mir.move-type` /
+                    // `mir.call-result-type`。只在**一侧元素是 `Dyn`** 时等价；
+                    // 记录/variant 等名义类型不受影响。
+                    || matches!(
+                        (x, y),
+                        (MirType::List(x), MirType::List(y))
+                            if self.is_dynamic(x.elem) || self.is_dynamic(y.elem)
+                    )
+            }
             _ => false,
+        }
+    }
+
+    /// PLAN-120（T-14）: the dynamic (`Dyn`) type — see `ty_equiv`.
+    fn is_dynamic(&self, index: TypeIdx) -> bool {
+        matches!(self.module.types.get(index as usize), Some(MirType::Dyn))
+    }
+
+    /// Diagnostic rendering of a type index: nominal records carry their
+    /// owner, which is what makes two same-named records (one per AGE unit)
+    /// unequal. Kept compact so a mismatch message stays one line.
+    fn type_label(&self, index: TypeIdx) -> String {
+        match self.module.types.get(index as usize) {
+            Some(MirType::Record(record)) => {
+                format!("record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::RecordView(record)) => {
+                format!("view of record `{}` of `{}`", record.name, record.owner_module)
+            }
+            Some(MirType::List(element)) => format!("list of {}", self.type_label(element.elem)),
+            Some(other) => format!("{other:?}"),
+            None => "unknown".to_string(),
         }
     }
 
@@ -2930,7 +2972,12 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     if !self.ty_equiv(dst_ty, g.ty) {
                         return Err(err(
                             "global.type",
-                            "global read into a slot of another type".into(),
+                            format!(
+                                "global read into a slot of another type: slot is {}, global `{}` is {}",
+                                self.type_label(dst_ty),
+                                g.name,
+                                self.type_label(g.ty)
+                            ),
                         ));
                     }
                 }
@@ -3006,11 +3053,20 @@ impl<'a, 'r> Verifier<'a, 'r> {
                             crate::http_client::is_http_symbol(&h.symbol)
                                 || crate::json_value::is_json_symbol(&h.symbol)
                                 || h.symbol == crate::widget_identity::SYMBOL
+                                || crate::widget_host::is_widget_host_symbol(&h.symbol)
                         });
+                // PLAN-1150：console 打印 ∪ Shell 宿主内建（与 host.rs 的
+                // 结构准入同一口径）。
+                let shell_module = !self.module.host_imports.is_empty()
+                    && self.module.host_imports.iter().all(|h| {
+                        h.symbol.starts_with("auto.console.")
+                            || crate::shell_host::is_shell_symbol(&h.symbol)
+                    });
                 if !self.module.is_host_console_profile()
                     && !sys_platform_module
                     && !json_module
                     && !event_mixed_module
+                    && !shell_module
                 {
                     let syms: Vec<&str> =
                         self.module.host_imports.iter().map(|h| h.symbol.as_str()).collect();
@@ -3032,6 +3088,8 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     // 类别（符号/签名由 json_value 目录核）。
                     && !crate::json_value::is_json_symbol(&h.symbol)
                     && h.symbol != crate::widget_identity::SYMBOL
+                    && !crate::widget_host::is_widget_host_symbol(&h.symbol)
+                    && !crate::shell_host::is_shell_symbol(&h.symbol)
                 {
                     return Err(err(
                         "host.category",
@@ -3362,7 +3420,13 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 if !self.ty_equiv(dt, st) && !json_into_dynamic_list {
                     return Err(err(
                         "mir.move-type",
-                        format!("move from type {} into type {}", st, dt),
+                        format!(
+                            "move from type {} ({}) into type {} ({})",
+                            st,
+                            self.type_label(st),
+                            dt,
+                            self.type_label(dt)
+                        ),
                     ));
                 }
                 if !json_into_dynamic_list && !crate::ownership::type_is_owned(self.module, st) {
@@ -4565,7 +4629,18 @@ impl<'a, 'r> Verifier<'a, 'r> {
                 let source = slot_ty_of(f, *src, sp, "display source")?;
                 let output = slot_ty_of(f, *dst, sp, "display destination")?;
                 let source = self.module.types.get(source as usize);
+                // PLAN-131：AGE 组件面的元素视图允许把 bool 显示成 `true`/`false`
+                // （`f"show = ${.show_urls}"`）；执行器有对应的 Bool 分支。
                 let displayable = matches!(source, Some(MirType::I32 | MirType::F32))
+                    // PLAN-131：AGE 的 owned 值面把 bool 显示成 `true`/`false`
+                    //（元素视图的 `f"show = ${.flag}"`），执行器有对应分支。
+                    // PLAN-131 T-20：AGE 的**元素视图面**同样显示 bool——解析侧按
+                    // `elem_view_admission`/`age_package` 放行（T-16），包面车道落在
+                    // collections 家族域而不是 owned 面；此前只认 owned profile，
+                    // 包面的 bool 插值在执行前被 `mir.text-display` 拒。
+                    || ((self.module.profile == crate::contract::AV_OWNED_PROFILE
+                        || self.elem_view_surface())
+                        && matches!(source, Some(MirType::Bool)))
                     || (self.is_closures
                         && matches!(
                             source,
@@ -6117,5 +6192,56 @@ mod tests {
         let err = verify_mir(&m).unwrap_err();
         let msg = format!("{err:?}");
         assert!(msg.contains("mir.clone-type"), "got {msg}");
+    }
+
+    /// PLAN-131：TEXT_DISPLAY 在 `av.owned/1` 面上接受 bool（显示 `true`/`false`），
+    /// 其他 profile 上仍是具名拒绝。
+    #[test]
+    fn text_display_admits_bool_only_on_the_owned_profile() {
+        let build = |profile: &str| {
+            let mut m = MirModule::new(owner());
+            m.profile = profile.to_string();
+            if profile == crate::contract::AV_OWNED_PROFILE {
+                m.owner.schema = crate::contract::MIR_OWNED_SCHEMA.to_string();
+            }
+            let tb = m.intern_type(MirType::Bool);
+            let ts = m.intern_type(MirType::Str);
+            let sig = m.intern_type(MirType::Fn(FnSig {
+                params: vec![],
+                result: tb,
+            }));
+            let f = MirFunction {
+                owner: m.owner.clone(),
+                name: "display".to_string(),
+                sig,
+                slots: vec![
+                    MirSlot { kind: SlotKind::Local, ty: tb, name: Some("flag".into()) },
+                    MirSlot { kind: SlotKind::Local, ty: ts, name: Some("text".into()) },
+                ],
+                blocks: vec![MirBlock {
+                    instrs: vec![
+                        MirInstr::Const { dst: 0, value: m.intern_const(MirConst::Bool(false)) },
+                        MirInstr::TextDisplay { dst: 1, src: 0 },
+                    ],
+                    term: Terminator::Return { value: 0 },
+                }],
+                entry: 0,
+                source_snapshot: 0,
+                spans: vec![],
+                env: None,
+            };
+            m.funcs.push(f);
+            m.entry = 0;
+            verify_mir(&m)
+        };
+        build(crate::contract::AV_OWNED_PROFILE).expect("bool display on the owned profile");
+        // 非 owned 面要么在更早的 profile 关卡就拒（不同 profile 的槽位/类型面不同），
+        // 要么停在 `mir.text-display`；两者都不是"被接受了"。
+        // 负控：owned 面之外，这段程序本身就过不了 profile 门（非 owned 面没有 `Str`
+        // 类型），所以这里只能断言"被拒"，不能断言拒在 `mir.text-display`。
+        assert!(
+            build(crate::contract::AV_PROFILE).is_err(),
+            "bool display must not be accepted outside the owned profile"
+        );
     }
 }

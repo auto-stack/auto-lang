@@ -2,7 +2,9 @@
 //!
 //! Plan 102 Phase 5.2-5.3: Code generators for different deployment targets
 
-mod tauri;
+// PLAN-1073: `pub` — the backend adapter generator (auto-ui) is built
+// against the same IPC type mapping the command signatures use.
+pub mod tauri;
 
 pub use tauri::TauriGenerator;
 

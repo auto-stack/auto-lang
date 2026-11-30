@@ -41,7 +41,8 @@ pub fn codegen_build() -> &'static str {
 }
 
 /// Reuses the collections descriptor SHAPE (kind codes 0..4 identical; see
-/// `collections_layout`) plus kind 5 = a Closure value (env handle) carrying
+/// `collections_layout`; PLAN-1170 T-04 carries the List/Variant/Place
+/// descriptors a closures-lane unit may hold) plus kind 5 = a Closure value (env handle) carrying
 /// its signature. Kept as a local walk so the collections family's codegen
 /// identity never depends on closure admissions.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +115,17 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 text(&mut h, "bool");
                 (0, 0)
             }
+            // PLAN-1163 (T-03): the language lane's Unit value — kind-0
+            // zero-representation token (never a field/payload).
+            MirType::Unit => {
+                text(&mut h, "unit");
+                (0, 0)
+            }
+            // PLAN-1170 (T-04): the char scalar — kind 0, its codepoint.
+            MirType::Char => {
+                text(&mut h, "char");
+                (0, 0)
+            }
             MirType::Str | MirType::StrView => {
                 text(&mut h, "utf8");
                 (1, 0)
@@ -147,6 +159,13 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     }
                 }
                 (4, v.arms.len() as u32)
+            }
+            // PLAN-1170 (T-04): a place is an opaque Copy token (Cell.bits =
+            // registry id); the runtime re-validates it per access, so no
+            // static type binding rides here (the collections layout's rule).
+            MirType::Place(_) => {
+                text(&mut h, "place/token");
+                (0, 0)
             }
             MirType::Fn(s) => {
                 text(&mut h, "fn/out-cell/2");

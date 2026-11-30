@@ -38,6 +38,17 @@
 
 sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_frozen_std_sys_module()` + `assemble_stdlib_sys_inputs`（binding 双点身份）。车道门：resolve/verify（Aggregates/Closures 平台准入）、lowering 内在路径、abc 编解码、host 平台导入准入、mir_verify 能力拼写 KNOWN 准入（运行账本为权威）、`ExecOutcome::Exit` 六消费点。`#in` 目标选择经 966 `#if/#is`（Windows/Linux 装配绑定已验，Linux 运行→1063）。
 
+## 5.1 包面 widget 宿主存储（PLAN-1155，与 `std.storage` ACE-KV 分账）
+
+受检 UI 包面的键值存储不走 `std.storage`（ACE-KV 文件族），走 AutoUI 宿主目录
+`widget.host/1` 的 `storage.get/set`（符号 `auto.widget.storage.get/set.v1`）：
+宿主拥有、进程级生命周期（随宿主消亡，不跨重启）、作者命名空间键
+（如 `clock.alarms.*`）；读未写的键回空串（legacy localStorage 口径）；
+空键/带通道保留分隔符键/超长值具名拒绝；provider 缺席在调用点具名失败
+（fail-closed）；组件面仍按 PLAN-105 模型字段仿真（事件道无宿主执行腿），
+未登记 storage 动词仍 `source.age.handler-effect` 具名拒。完整规则见
+[m2-autoui](m2-autoui.md)「受检通知通道与包面宿主存储/时钟（PLAN-1155）」。
+
 ## 6. 覆盖矩阵（SD-COVERAGE，2026-11-16 实跑）
 
 | 路径 | 状态 | 证据 |

@@ -37,6 +37,15 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 Nested Python calls (`str` inside `int`), the keyword-spelled member imports
@@ -77,6 +86,15 @@ error-span: "51..61"
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -142,6 +160,18 @@ error-span: "45..55"
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "run"
+code: "lang.error"
+
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -190,6 +220,15 @@ exit: 42
 error-kind: "python.4"
 error-span: "81..92"
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
 profile: "python-script"
@@ -234,6 +273,15 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "py" }
+exit: 7
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
 exit: 7
 
 ### Probe a2py
@@ -295,6 +343,15 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 `with closing(buf) as r` enters real CPython context managers; the body
@@ -335,6 +392,15 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `str` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
 
 ### Notes
 
@@ -381,6 +447,15 @@ exit: 0
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 Legacy 99_py_dispatch/01_dual_len: `.len()` on a Python object is the
@@ -423,6 +498,25 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
+### Probe ac-direct
+recipe: "ac/mir-native-language-v1"
+entry: "d_main"
+exit: 42
+
+
 ### Notes
 
 Legacy 99_py_dispatch/02_auto_str_unchanged: pure Auto values (str / List)
@@ -464,6 +558,15 @@ end
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -516,6 +619,15 @@ end
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 Legacy 99_script_err/04_with_as_propagate: a Python error raised INSIDE a
@@ -557,6 +669,15 @@ caught: PyException TypeError: 'int' object is not callable
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
 
 ### Notes
 
@@ -605,6 +726,15 @@ exit: 42
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
+
 ### Notes
 
 WITH-EXITS (break): `break` inside a `with` body routes through `__exit__`
@@ -648,6 +778,15 @@ exit: 42
 
 ```text
 ```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 42
 
 ### Notes
 

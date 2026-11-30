@@ -3338,8 +3338,23 @@ impl Verifier {
                             && text_concat_used.contains(&(ei as u32))
                             && Self::list_elem_type_is_text(m, &body.exprs[list.0 as usize].ty, self);
 
+                        // PLAN-1152: the AGE package face (Auto profile + AGE
+                        // elem views) reads a whole owned TEXT element as a
+                        // value — the dynamic key of `d[f]` and
+                        // `var color = cs[ci]` store a read-only copy (the
+                        // legacy dynamic list carrier holds Dyn values at
+                        // runtime; the read copies, never moves). Record and
+                        // Variant elements keep the whole-element rejection
+                        // (V-06); the collections component face
+                        // (`elem_view_owned` without the Auto profile), plain
+                        // Auto and the frozen narrow profiles are unchanged.
+                        let elem_text_value_ok = self.elem_view_owned
+                            && ordinary_auto
+                            && Self::list_elem_type_is_text(m, &body.exprs[list.0 as usize].ty, self);
+
                         if Self::list_elem_owned(m, &body.exprs[list.0 as usize].ty, self)
                             && !elem_text_concat_ok
+                            && !elem_text_value_ok
                             && !projected.contains(&(ei as u32))
                             && !text_consumed.contains(&(ei as u32))
                         {

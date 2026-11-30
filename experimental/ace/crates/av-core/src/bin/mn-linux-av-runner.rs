@@ -189,10 +189,12 @@ fn main() {
             Value::I32(n) => *n,
             _ => i32::MAX,
         },
+        ExecOutcome::Exit { code } => *code,
         _ => -1,
     };
     let outcome_kind = match &outcome {
         ExecOutcome::Success { .. } => "success",
+        ExecOutcome::Exit { .. } => "exit",
         ExecOutcome::Trap { .. } => "trap",
         ExecOutcome::Resource { .. } => "resource",
         ExecOutcome::Cancelled => "cancelled",

@@ -9,6 +9,13 @@ use crate::atom_text::{Diagnostic, Span, Stage};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const PACKAGES_CAPABILITY: &str = "ac.source.modules.packages/v1";
+
+/// PLAN-1097 T-03b: the AC event lane drops the package lane's page-only
+/// computed evaluators after binding. Their inferred signatures may name a
+/// record from another unit; this capability lets the binder inject a
+/// unit-local copy of that declaration so the bind resolves (the copy never
+/// reaches the AC event program, which drops the evaluators).
+pub const PAGE_ONLY_TYPE_BRIDGE_CAPABILITY: &str = "ac.source.page-only-type-bridge/1";
 pub const PACKAGES_BINDING_VERSION: &str = "source-module-binding/2";
 /// PLAN-1043（T-03）：packages-ct 面显式能力（`#in` 编译期命名空间上下文
 /// + `pub spec fn` 需求声明 + provider 装配）。携带本能力时 packages 前门
@@ -496,7 +503,49 @@ pub(crate) fn declares_age_store(input: &PackageModuleInput) -> bool {
             input.source[offset + token.len()..].starts_with(char::is_whitespace)
                 && input.source[..offset].chars().next_back()
                     .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
+                // A declaration starts its own line. Prose that merely names
+                // the store (a comment, a call argument) must not send the unit
+                // through the Store projection, which rejects sibling `view`
+                // declarations.
+                && input.source[..offset]
+                    .rsplit(['\n', '\r'])
+                    .next()
+                    .is_none_or(|line| line.chars().all(char::is_whitespace))
         })
+}
+
+#[cfg(test)]
+mod declares_age_store_tests {
+    use super::*;
+
+    fn input(source: &str) -> PackageModuleInput {
+        PackageModuleInput {
+            package: "app".into(),
+            version: String::new(),
+            id: "sidebar".into(),
+            source: source.into(),
+            provider: None,
+        }
+    }
+
+    #[test]
+    fn plan1146_prose_naming_a_store_is_not_a_store_declaration() {
+        assert!(!declares_age_store(&input(
+            "// 列表遍历的是 store 算好的索引表\nwidget NavTree() {}\n",
+        )));
+        assert!(!declares_age_store(&input("let owner = pick(store 1)\n")));
+        assert!(!declares_age_store(&input("let stored = 1\n")));
+    }
+
+    #[test]
+    fn plan1146_a_line_initial_store_declaration_is_detected() {
+        assert!(declares_age_store(&input(
+            "store NotesStore {\n    model {}\n}\n",
+        )));
+        assert!(declares_age_store(&input(
+            "widget A {}\n  store NotesStore {}\n",
+        )));
+    }
 }
 
 /// Project one route unit with the same Store bindings as package compilation.
@@ -557,7 +606,19 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
     if let Err(ds) = require_packages_capabilities(capabilities) {
         return Err(ds);
     }
-    super::cst::parse_packages_front_age(src, budget, scenario, node_base, defer_styles, store_imports)
+    let mut syntax = super::cst::parse_packages_front_age(
+        src,
+        budget,
+        scenario,
+        node_base,
+        defer_styles,
+        store_imports,
+    )?;
+    // PLAN-1097 T-03b: the AGE author face marks a missing return annotation
+    // as `Inferred` instead of rejecting at parse time. Completion runs in the
+    // binder, once every unit's concrete signatures are known (a return can
+    // call a function from another unit).
+    Ok(syntax)
 }
 
 mod binding;
@@ -567,7 +628,7 @@ pub use binding::{
     bind_package_syntax_assembled_aggregates, bind_packages, bind_packages_age,
     bind_packages_aggregates, bind_packages_assembled, bind_packages_assembled_aggregates,
     bind_packages_auto, bind_packages_auto_with_context, fn_symbol, global_symbol, init_symbol,
-    type_symbol, unit_key, BoundPackages, GlobalDecl, PackageDiagnostic, PackageImplLayer,
+    type_symbol, unit_key, BoundPackages, GlobalDecl, PackagedAge, PackageDiagnostic, PackageImplLayer,
     PackageImplSyntax, PackageModuleInput, PackageSegment, PackagedAgeComponent, GLOBAL_GET_PREFIX,
     GLOBAL_SET_PREFIX, GLOBAL_TAKE_PREFIX,
 };
@@ -656,6 +717,7 @@ widget Counter {
                 if matches!(body.as_slice(), [ComponentStmt::Assign(_)])
         ));
     }
+
 
     #[test]
     fn age_package_distinguishes_message_sends_from_checked_free_calls() {

@@ -34,6 +34,8 @@ pub mod config_ops;
 pub mod console;
 pub mod http_ops;
 pub mod json_ops;
+pub mod shell_ops;
+pub mod widget_host_ops;
 pub mod cst;
 pub mod decl_env;
 pub mod domain;
@@ -325,6 +327,13 @@ impl SourceProfile {
     /// opposed to the frozen narrow profiles it was seeded from).
     pub fn is_auto_language(&self) -> bool {
         matches!(self, SourceProfile::Auto)
+    }
+
+    /// PLAN-1134（T-02）：the two AGE author faces (component and package)
+    /// share the `~T` / `.await` surface — ordinary helpers spell a
+    /// suspending read `fn f() ~T` and callers materialize it with `.await`.
+    pub fn is_age_family(&self) -> bool {
+        matches!(self, SourceProfile::AgeComponent | SourceProfile::AgePackage)
     }
 
     /// PLAN-864: whether the collections surface is accepted — List<T>/

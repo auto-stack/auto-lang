@@ -209,6 +209,15 @@ impl Selection {
                 "gen1" => check.adapter == Adapter::Probe
                     && check.action == auto_test_case::contract::Action::Run
                     && check.options.probe_recipe.as_deref() == Some("ac-aac-gen1/native-run-v1"),
+                // PLAN-1144: the direct AC view — the shared Auto source
+                // through the checked ACE frontend and Typed MIR to the
+                // native backend (the scalar MIR-native recipe's rows).
+                "ac" => check.adapter == Adapter::Probe
+                    && check.action == auto_test_case::contract::Action::Run
+                    && matches!(
+                        check.options.probe_recipe.as_deref(),
+                        Some(ac_mn::MN_RECIPE) | Some(ac_mn::LANGUAGE_RECIPE)
+                    ),
                 _ => false,
             })
     }
@@ -287,13 +296,14 @@ fn run_suite_selected_impl(
     }
 
     // PLAN-1078/1115: the corpus target views — `av` (the AV run checks)
-    // and `a2r` (the ordinary-language A2R run rows).
+    // and `a2r` (the ordinary-language A2R run rows); PLAN-1053 `gen1`;
+    // PLAN-1144 `ac` (the direct AC native rows).
     if selection
         .target
         .as_deref()
-        .is_some_and(|target| !matches!(target, "av" | "a2r" | "gen1"))
+        .is_some_and(|target| !matches!(target, "av" | "a2r" | "gen1" | "ac"))
     {
-        return Err("bad selector: target must be av, a2r or gen1".into());
+        return Err("bad selector: target must be av, a2r, gen1 or ac".into());
     }
     let loaded = load_suite(suite_path, limits).map_err(|e| format!("suite load: {}", e))?;
 
@@ -1158,13 +1168,21 @@ fn dispatch_check(
         (Adapter::Probe, auto_test_case::contract::Action::Run)
             if check.options.probe_recipe.as_deref() == Some(ac_a2r_lang::A2R_LANG_RUN_RECIPE) =>
         {
+            // PLAN-1145 T-02: this lane materializes `main.at` and lets the
+            // worker write `main.rs` / `a2x_lang_run.exe` into the scratch
+            // root it is handed. Handing it the SUITE-level `run_dir` made
+            // every concurrently running A2R row share one source and one
+            // output executable — the LNK1104 / `rcgu.o: permission denied`
+            // / cross-case `value:` drift recorded in D-1136-04. The
+            // per-case `case_dir` is the isolation boundary every other
+            // adapter already runs under (PLAN-1060).
             ac_a2r_lang::run_language_check(
                 resolved,
                 check,
                 oracle,
                 &project_dir,
                 &artifact_dir,
-                run_dir,
+                &case_dir,
             )
         }
         // PLAN-866: the resident-online av recipe (append-only
@@ -1288,6 +1306,8 @@ fn dispatch_check(
                     | Some(ac_mn::RESOURCE_EVENTS_RECIPE)
                     | Some(ac_mn::RESOURCE_GUARDS_RECIPE)
                     | Some(ac_mn::CLOSURES_RESOURCE_RECIPE)
+                    // PLAN-1163: the ordinary-language native lane.
+                    | Some(ac_mn::LANGUAGE_RECIPE)
             ) =>
         {
             ac_mn::run_check(
@@ -1440,4 +1460,100 @@ fn scoped_skip(
     row.status = Status::Skip;
     row.detail = Some(format!("skip: {} (issue {})", skip.reason, skip.issue));
     Some(row)
+}
+
+#[cfg(test)]
+mod target_view_tests {
+    //! PLAN-1144: the corpus target views are distinct lanes over the same
+    //! declared checks. The `ac` view selects exactly the direct-AC native
+    //! rows (the scalar MIR-native recipe), never the Gen1 takeover, the AV
+    //! language-source lane, the A2R lane or a golden-emit recipe.
+
+    use super::*;
+    use auto_test_case::contract::{
+        Action, Adapter, CheckSpec, Completion, ExpectSpec, Options,
+    };
+
+    fn check(id: &str, adapter: Adapter, action: Action, recipe: Option<&str>) -> CheckSpec {
+        CheckSpec {
+            id: id.into(),
+            adapter,
+            action,
+            tier: None,
+            options: Options {
+                probe_recipe: recipe.map(str::to_string),
+                ..Options::default()
+            },
+            expect: ExpectSpec {
+                completion: Completion::Success,
+                result: None,
+                stdout: None,
+                stderr: None,
+                artifacts: Vec::new(),
+                exit: None,
+                perf: None,
+                probe: None,
+                av_channel: None,
+                typed: None,
+                trace: None,
+                nodes: None,
+            },
+            product_from: None,
+            skip: None,
+        }
+    }
+
+    fn select(target: &str, c: &CheckSpec) -> bool {
+        Selection {
+            target: Some(target.into()),
+            ..Selection::default()
+        }
+        .matches("case.x", c)
+    }
+
+    #[test]
+    fn ac_target_selects_exactly_the_direct_ac_native_rows() {
+        let direct = check(
+            "ac-direct",
+            Adapter::Probe,
+            Action::Run,
+            Some(ac_mn::MN_RECIPE),
+        );
+        assert!(select("ac", &direct));
+        // The AV language-source lane and the Gen1 takeover keep their views.
+        let av = check(
+            "av",
+            Adapter::Probe,
+            Action::Run,
+            Some("ac-av/language-source-run-v1"),
+        );
+        let gen1 = check(
+            "ac-native",
+            Adapter::Probe,
+            Action::Run,
+            Some("ac-aac-gen1/native-run-v1"),
+        );
+        let a2r = check(
+            "a2r",
+            Adapter::Probe,
+            Action::Run,
+            Some("ac-a2r/hir-language-run-v1"),
+        );
+        let emit = check(
+            "a2r-emit",
+            Adapter::Probe,
+            Action::Run,
+            Some("ac-a2r/hir-scalar-emit-v1"),
+        );
+        for other in [&av, &gen1, &a2r, &emit] {
+            assert!(!select("ac", other), "{} must not ride the ac view", other.id);
+        }
+        // The pre-1144 views do not silently widen either.
+        assert!(!select("av", &direct));
+        assert!(!select("gen1", &direct));
+        assert!(!select("a2r", &direct));
+        // The ac adapter's own build/run rows are a different (v2) lane.
+        let ac_adapter = check("ac-core", Adapter::Ac, Action::Run, None);
+        assert!(!select("ac", &ac_adapter));
+    }
 }

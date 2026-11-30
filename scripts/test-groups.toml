@@ -600,7 +600,7 @@ runner = "nextest"
 workspace = "experimental/ace"
 args = ["-p", "ace-native", "--lib", "--tests", "--config-file", "../../.config/nextest-full.toml"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime", "collections-runtime-inprocess"]
 domain = "ace"
 all = false
 
@@ -712,6 +712,23 @@ workspace = "."
 args = []
 expression = "all()"
 target = "gen1"
+tools = []
+domain = "ace"
+suite = "crates/auto-lang/test/cases/language.suite.ad"
+all = false
+
+# PLAN-1144: the public language corpus direct AC view — the scalar
+# MIR-native recipe's rows (same Auto sources; the checked ACE frontend and
+# Typed MIR -> the native backend -> a real PE, judged on each row's own
+# oracle). Gen1 rows keep the `gen1` view.
+[[group]]
+name = "case-ac-language-parity"
+title = "TestCase 公共语言语料直接 AC 视图（PLAN-1144 原生 MIR 行）"
+runner = "case"
+workspace = "."
+args = []
+expression = "all()"
+target = "ac"
 tools = []
 domain = "ace"
 suite = "crates/auto-lang/test/cases/language.suite.ad"
@@ -1759,7 +1776,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang-core", "--lib", "--features", "code-editor", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^test_cases::(ac|abi|sema|ace_)/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime", "collections-runtime-inprocess"]
 domain = "ace"
 all = false
 

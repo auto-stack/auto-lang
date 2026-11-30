@@ -174,6 +174,18 @@
       "target": "experimental/ace/target",
       "env": "ACE_COLLECTIONS_RUNTIME_LIB"
     },
+    "collections-runtime-inprocess": {
+      "workspace": "experimental/ace",
+      "package": "ace-collections-runtime",
+      "binaries": [],
+      "artifacts": [
+        "ace_collections_runtime.lib"
+      ],
+      "profile": "runtime-release",
+      "features": "in-process",
+      "target": "experimental/ace/target-runtime-ip",
+      "env": "ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB"
+    },
     "store-gc": {
       "workspace": "experimental/ace",
       "package": "ace-artifacts",

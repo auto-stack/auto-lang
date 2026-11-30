@@ -24,7 +24,10 @@
 //!   swallowed.
 //! * Language errors are NOT success sentinels: `mn_sched_fail(code)` writes
 //!   the frozen message to stderr and exits with the native trap code (70),
-//!   the same classification `fail(...)`/`.?` use on this lane.
+//!   the same classification `fail(...)`/`.?` use on this lane. The
+//!   ordinary-language scheduler route (PLAN-1170) reports its uncaught
+//!   language errors and named failures through `mn_sched_lang_report` /
+//!   `mn_sched_lang_fail(_span)` instead: same stderr, exit 73.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -34,7 +37,7 @@ mod net;
 
 use core::ffi::c_void;
 use core::ptr::{addr_of_mut, null_mut};
-use core::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 // The lane links exactly ONE Rust support staticlib, so this archive must
 // also carry the freestanding mem* intrinsics core lowers to (memcpy /
@@ -69,6 +72,49 @@ const HEAP_ZERO_MEMORY: u32 = 0x0000_0008;
 const INFINITE: u32 = 0xFFFF_FFFF;
 const STD_ERROR_HANDLE: i32 = -12;
 const EXIT_TRAP: u32 = 70;
+/// PLAN-1170 (T-03 review): the language-error exit of an uncaught language
+/// error / a named scheduler failure on the ordinary-language scheduler
+/// route (the only transport that produces it — never a guest trap).
+const EXIT_LANG_ERROR: u32 = 73;
+/// PLAN-1170 (round-2 review): the prefix of the LAST stderr line of every
+/// language-error exit here, written immediately before
+/// `ExitProcess(EXIT_LANG_ERROR)`: `MN-LANG-EXIT <nonce>` with the
+/// per-request nonce (`LANG_NONCE`) as 16 lowercase hex digits. Twin of
+/// `ace_native::config::LANG_ERROR_TRAILER_PREFIX` (the worker compares
+/// against exactly these bytes for ITS nonce; keep both in step).
+const LANG_ERROR_TRAILER_PREFIX: &[u8] = b"MN-LANG-EXIT ";
+/// The per-request language-error nonce of the ordinary-language scheduler
+/// route (the worker generates it; the route's startup wrapper hands it over
+/// through `mn_sched_lang_nonce_set` before the entry runs). The PLAN-1067
+/// lane never sets it and never prints a trailer.
+static LANG_NONCE: AtomicU64 = AtomicU64::new(0);
+
+/// PLAN-1170 (round-2 review): the language route's startup wrapper calls
+/// this with the worker's per-request nonce BEFORE the entry runs, so every
+/// language-error report of this process (`mn_sched_lang_report`,
+/// `mn_sched_lang_fail(_span)`, from any task thread) ends with the trailer
+/// line naming it. Additive: the PLAN-1067 lane never calls it.
+#[no_mangle]
+pub extern "system" fn mn_sched_lang_nonce_set(nonce: u64) {
+    LANG_NONCE.store(nonce, Ordering::SeqCst);
+}
+
+/// The trailer line: `MN-LANG-EXIT <16 lowercase hex digits of the nonce>`.
+unsafe fn write_lang_error_trailer(handle: isize) {
+    let nonce = LANG_NONCE.load(Ordering::SeqCst);
+    write_diagnostic(handle, LANG_ERROR_TRAILER_PREFIX);
+    let mut digits = [0u8; 16];
+    for (i, d) in digits.iter_mut().enumerate() {
+        let nibble = ((nonce >> (4 * (15 - i))) & 0xF) as u8;
+        *d = if nibble < 10 {
+            b'0' + nibble
+        } else {
+            b'a' + (nibble - 10)
+        };
+    }
+    write_diagnostic(handle, &digits);
+    write_diagnostic(handle, b"\n");
+}
 
 // Separate from the scheduler registry. A guest may do platform I/O while
 // another task is parked in the scheduler, without holding a mailbox lock.
@@ -136,7 +182,8 @@ extern "system" {
 /// `a`/`b`; the native lane materializes the bytes into an owned-text-runtime
 /// buffer at the handoff, so the RECEIVER frees it with `ac_rt_own_free`).
 /// The three-word shape keeps the ABI open for the typed/payload surface
-/// without a second entry set.
+/// without a second entry set. Tag 3 (PLAN-1170, additive) is a wide
+/// integer word in `a` — only the ordinary-language scheduler route emits it.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct SchedVal {
@@ -163,7 +210,8 @@ impl SchedVal {
 unsafe fn materialize(val: *const SchedVal) -> Option<SchedVal> {
     let value = core::ptr::read_volatile(val);
     match value.tag {
-        0 | 1 => Some(value),
+        // PLAN-1170 (T-02): tag 3 is the wide-integer word (no owned bytes).
+        0 | 1 | 3 => Some(value),
         2 => {
             if value.b < 0 || (value.b > 0 && value.a == 0) {
                 return None;
@@ -1243,7 +1291,8 @@ unsafe fn write_diagnostic(handle: isize, message: &[u8]) {
     );
 }
 
-/// The scheduler's language-error transport. Its legacy stderr stays
+/// The scheduler's trap transport (the frozen PLAN-1067 lane: exit 70, NO
+/// language-error trailer). Its legacy stderr stays
 /// byte-identical when the caller has no source position.
 #[no_mangle]
 pub extern "system" fn mn_sched_fail(code: i32) -> ! {
@@ -1274,6 +1323,49 @@ pub extern "system" fn mn_sched_fail_span(code: i32, function: u32, start: u32, 
     }
 }
 
+/// PLAN-1170 (T-03 review): `mn_sched_fail`'s transport on the
+/// ordinary-language scheduler route — the same stderr, then the trailer
+/// line, the language-error exit (73). Additive: the PLAN-1067 lane keeps
+/// `mn_sched_fail` / 70 WITHOUT the trailer.
+#[no_mangle]
+pub extern "system" fn mn_sched_lang_fail(code: i32) -> ! {
+    unsafe {
+        let handle = GetStdHandle(STD_ERROR_HANDLE);
+        if handle != 0 && handle != -1 {
+            write_diagnostic(handle, fail_message(code));
+            write_lang_error_trailer(handle);
+        }
+        ExitProcess(EXIT_LANG_ERROR);
+    }
+}
+
+/// PLAN-1170 (T-03 review): `mn_sched_fail_span`'s transport on the
+/// ordinary-language scheduler route (same stderr, then the trailer line,
+/// exit 73). Additive.
+#[no_mangle]
+pub extern "system" fn mn_sched_lang_fail_span(
+    code: i32,
+    function: u32,
+    start: u32,
+    end: u32,
+) -> ! {
+    unsafe {
+        let handle = GetStdHandle(STD_ERROR_HANDLE);
+        if handle != 0 && handle != -1 {
+            write_diagnostic(handle, fail_message(code));
+            write_diagnostic(handle, b"sched: source function ");
+            write_number(handle, function);
+            write_diagnostic(handle, b" bytes ");
+            write_number(handle, start);
+            write_diagnostic(handle, b"..");
+            write_number(handle, end);
+            write_diagnostic(handle, b"\n");
+            write_lang_error_trailer(handle);
+        }
+        ExitProcess(EXIT_LANG_ERROR);
+    }
+}
+
 unsafe fn write_number(handle: isize, mut value: u32) {
     let mut digits = [0u8; 10];
     let mut begin = digits.len();
@@ -1292,4 +1384,103 @@ unsafe fn write_number(handle: isize, mut value: u32) {
         handle,
         core::slice::from_raw_parts(digits.as_ptr().add(begin), digits.len() - begin),
     );
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1170 T-03 (D-1170-04): the thread-local language-error record
+// ---------------------------------------------------------------------------
+// A language-error program on the scheduler route propagates a failure through
+// the same 24-byte record `{flag, pad, ptr, len, pad}` as the static lanes,
+// but tasks run on OS threads: a static record would cross talks between the
+// main thread and task drivers. Every thread takes one record from a fixed
+// pool on first use (bound to the thread through the runtime's second TLS
+// index); a thread beyond the pool shares record 0. Both helpers are additive
+// and import nothing new.
+
+/// The record layout the generated code and the emitted shim agree on.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct LangErrRecord {
+    flag: i32,
+    _pad: i32,
+    ptr: *mut u8,
+    len: i32,
+    _pad2: i32,
+}
+const LANG_ERR_EMPTY: LangErrRecord = LangErrRecord {
+    flag: 0,
+    _pad: 0,
+    ptr: null_mut(),
+    len: 0,
+    _pad2: 0,
+};
+/// One record per thread of the longest-lived scheduler run (every task and
+/// `go` chain owns at most one thread at a time; 4x the task table).
+const LANG_ERR_SLOTS: usize = 1024;
+static mut LANG_ERR: [LangErrRecord; LANG_ERR_SLOTS] = [LANG_ERR_EMPTY; LANG_ERR_SLOTS];
+static LANG_ERR_TLS: AtomicU32 = AtomicU32::new(u32::MAX);
+static LANG_ERR_TAKEN: AtomicU32 = AtomicU32::new(0);
+
+/// `i64 mn_sched_lang_error()`: the calling thread's language-error record.
+#[no_mangle]
+pub extern "system" fn mn_sched_lang_error() -> *mut u8 {
+    unsafe {
+        let mut index = LANG_ERR_TLS.load(Ordering::SeqCst);
+        if index == u32::MAX {
+            let allocated = TlsAlloc();
+            index = match LANG_ERR_TLS.compare_exchange(
+                u32::MAX,
+                allocated,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => allocated,
+                Err(winner) => winner,
+            };
+        }
+        if index == u32::MAX {
+            // No TLS slot: the shared fallback record.
+            return addr_of_mut!(LANG_ERR[0]) as *mut u8;
+        }
+        let mut raw = TlsGetValue(index) as isize;
+        if raw == 0 {
+            let taken = LANG_ERR_TAKEN.fetch_add(1, Ordering::SeqCst);
+            // Slot 0 is the shared overflow record; 1.. are per thread.
+            raw = if (taken as usize) < LANG_ERR_SLOTS - 1 {
+                (taken + 1) as isize
+            } else {
+                -1
+            };
+            TlsSetValue(index, raw as *mut c_void);
+        }
+        let slot = if raw > 0 { raw as usize } else { 0 };
+        addr_of_mut!(LANG_ERR[slot]) as *mut u8
+    }
+}
+
+/// `void mn_sched_lang_report()`: an uncaught language error of the calling
+/// thread's frame ends the process here with the scheduler's diagnostic
+/// transport (`sched: <message>`, then the trailer line naming the nonce,
+/// the language-error exit 73); a clear record returns.
+#[no_mangle]
+pub extern "system" fn mn_sched_lang_report() {
+    unsafe {
+        let record = mn_sched_lang_error() as *const LangErrRecord;
+        if (*record).flag != 1 {
+            return;
+        }
+        let handle = GetStdHandle(STD_ERROR_HANDLE);
+        if handle != 0 && handle != -1 {
+            write_diagnostic(handle, b"sched: ");
+            if (*record).len > 0 {
+                write_diagnostic(
+                    handle,
+                    core::slice::from_raw_parts((*record).ptr, (*record).len as usize),
+                );
+            }
+            write_diagnostic(handle, b"\n");
+            write_lang_error_trailer(handle);
+        }
+        ExitProcess(EXIT_LANG_ERROR);
+    }
 }

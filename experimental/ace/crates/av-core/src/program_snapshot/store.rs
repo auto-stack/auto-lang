@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::contract::{RecordValue, Value, VariantValue};
+use crate::contract::{ObjectData, ObjectKey, RecordValue, Value, VariantValue};
 use crate::dynamic::{DynType, DynValue};
 use crate::mir::{MirConst, MirModule, MirType, TypeIdx};
 use crate::owned_text::StrArena;
@@ -44,6 +44,8 @@ enum StoreValue {
     List(Vec<Self>),
     Variant(u32, Option<Box<Self>>),
     Dynamic(DynType, Box<Self>),
+    /// Entry order: a scalar key alternates with its value.
+    Object(Vec<Self>),
 }
 
 impl StoreLayout {
@@ -246,6 +248,20 @@ impl StoreValue {
                 let payload = Self::capture(value.as_value(), depth + 1)?;
                 return Ok(Self::Dynamic(value.ty().clone(), Box::new(payload)));
             }
+            // A `List` row is a bare object; its keys go handle-free too.
+            Value::Object(object) => {
+                let mut entries = Vec::new();
+                for (key, value) in object.borrow().entries.iter() {
+                    let key = match key {
+                        ObjectKey::Text(text) => MirConst::Str(text.bytes().into()),
+                        ObjectKey::Int(value) => MirConst::I32(*value),
+                        ObjectKey::Bool(value) => MirConst::Bool(*value),
+                    };
+                    entries.push(Self::Scalar(key));
+                    entries.push(Self::capture(value, depth + 1)?);
+                }
+                return Ok(Self::Object(entries));
+            }
             _ => return Err(INVALID.into()),
         };
         Ok(Self::Scalar(scalar))
@@ -328,6 +344,16 @@ impl StoreValue {
                 })?;
                 Ok(Value::Dyn(Rc::new(packed)))
             }
+            (Self::List(items), DynType::Dyn) => {
+                let items = items
+                    .iter()
+                    .map(|item| item.restore_dynamic(program, &DynType::Dyn, arena))
+                    .collect::<Result<_, _>>()?;
+                arena
+                    .try_alloc_list(items, 0)
+                    .map(Value::List)
+                    .map_err(|_| "global.shared-store: list allocation failed".into())
+            }
             (Self::List(items), DynType::List(elem)) => {
                 let items = items
                     .iter()
@@ -371,7 +397,29 @@ impl StoreValue {
                     )?;
                 self.restore(program, index as TypeIdx, arena)
             }
+            (entries @ Self::Object(_), DynType::Object | DynType::Dyn) => {
+                entries.restore_object(program, arena)
+            }
             _ => Err(INVALID.into()),
         }
+    }
+
+    fn restore_object(&self, program: &MirModule, arena: &StrArena) -> Result<Value, String> {
+        let Self::Object(entries) = self else {
+            return Err(INVALID.into());
+        };
+        let mut out = Vec::with_capacity(entries.len() / 2);
+        for pair in entries.chunks_exact(2) {
+            let key = match &pair[0] {
+                Self::Scalar(MirConst::Str(text)) => ObjectKey::Text(arena.alloc(text)),
+                Self::Scalar(MirConst::I32(value)) => ObjectKey::Int(*value),
+                Self::Scalar(MirConst::Bool(value)) => ObjectKey::Bool(*value),
+                _ => return Err(INVALID.into()),
+            };
+            out.push((key, pair[1].restore_dynamic(program, &DynType::Dyn, arena)?));
+        }
+        Ok(Value::Object(Rc::new(std::cell::RefCell::new(
+            ObjectData { entries: out },
+        ))))
     }
 }

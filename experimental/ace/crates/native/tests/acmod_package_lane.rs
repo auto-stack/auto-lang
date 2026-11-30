@@ -1,0 +1,593 @@
+//! PLAN-1166: the package wiring under the fixed `ace-native` group.
+//!
+//! A component source with a `use` of a **package module** builds into the
+//! state-root lane: the package lane binds the modules, the event derivation
+//! runs over the bound entry component, and the module serves a state root.
+//! The missing-member control keeps the package visibility surface intact.
+
+#![cfg(windows)]
+
+use ace_core::source::age_h0::LegacyWidgetAlias;
+use ace_core::source::packages::PackageModuleInput;
+use ace_native::{acmod, acmod_load};
+
+const THEMES: &str = r#"
+pub type Row {
+    label Str
+    n int
+}
+
+pub fn label() Str {
+    return "Auto"
+}
+"#;
+
+const ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Set }
+    model {
+        var name str = label()
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .name = label() }
+    }
+}
+"#;
+
+fn runtime() -> String {
+    std::env::var("ACE_TEXT_RUNTIME_LIB").unwrap_or_else(|_| {
+        panic!(
+            "ACE_TEXT_RUNTIME_LIB is not set: prepare the `text-runtime` tool (cargo t ace-native)"
+        )
+    })
+}
+
+fn caps() -> Vec<String> {
+    [
+        "ac.runtime.text.v1",
+        "json.value/1",
+        ace_core::source::packages::PACKAGES_CAPABILITY,
+    ]
+    .iter()
+    .map(|c| c.to_string())
+    .collect()
+}
+
+fn units(entry_source: &str) -> Vec<PackageModuleInput> {
+    vec![
+        PackageModuleInput {
+            package: "themes".to_string(),
+            version: "0.1.0".to_string(),
+            id: "themes".to_string(),
+            source: THEMES.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: entry_source.to_string(),
+            provider: None,
+        },
+    ]
+}
+
+struct Rooted {
+    product: acmod::AcmodProduct,
+    receipt: acmod_load::Receipt,
+    module: Option<acmod_load::LoadedModule>,
+}
+
+impl Rooted {
+    fn build(entry_source: &str, stem: &str) -> Result<Self, String> {
+        let dir =
+            std::env::temp_dir().join(format!("acmod-package-lane-{}-{stem}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut libs = vec![std::path::PathBuf::from(runtime())];
+        if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+            // A list-cell module links the in-process collections runtime.
+            libs.push(std::path::PathBuf::from(collections));
+        }
+        let product = acmod::build_root_package(
+            &units(entry_source),
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            &dir,
+            &libs,
+        )
+        .map_err(|e| e.to_string())?;
+        let receipt = acmod_load::parse_receipt(&product.receipt_json)
+            .map_err(|e| format!("receipt: {e}"))?;
+        let module = acmod_load::LoadedModule::load(&product.module_path, &receipt)
+            .map_err(|e| format!("load: {e}"))?;
+        Ok(Self {
+            product,
+            receipt,
+            module: Some(module),
+        })
+    }
+
+    fn root(&self) -> Vec<u64> {
+        let state = self.receipt.state.as_ref().expect("root mode");
+        vec![0u64; (state.size as usize).div_ceil(8)]
+    }
+
+    fn call(&self, symbol: &str, root: &mut Vec<u64>) -> i32 {
+        let module = self.module.as_ref().expect("module");
+        let s = module.symbol(symbol).expect("entry export");
+        // Safety: the wrapper frame is `(i64) -> i32`.
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+
+    fn read_name(&self, root: &mut Vec<u64>) -> Vec<u8> {
+        self.read_cell(0, root)
+    }
+
+    /// One state cell's text, by receipt order.
+    fn read_cell(&self, index: usize, root: &mut Vec<u64>) -> Vec<u8> {
+        let module = self.module.as_ref().expect("module");
+        let s = module
+            .symbol(&self.receipt.cell_symbols[index])
+            .expect("field entry");
+        let mut buf = vec![0u8; 64];
+        let mut status: i32 = 0;
+        // Safety: `(i64, i64, i32, i64) -> i32`.
+        let written = unsafe {
+            let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                buf.as_mut_ptr() as i64,
+                buf.len() as i32,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        assert_eq!(status, 0, "field read status");
+        assert!(written >= 0, "field read written {written}");
+        buf.truncate(written as usize);
+        buf
+    }
+
+    fn release(&self, root: &mut Vec<u64>) -> i32 {
+        let module = self.module.as_ref().expect("module");
+        let state = self.receipt.state.as_ref().expect("state");
+        let s = module.symbol(&state.release_entry).expect("release");
+        // Safety: `(i64) -> i32`.
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+}
+
+impl Drop for Rooted {
+    fn drop(&mut self) {
+        drop(self.module.take());
+        if let Some(dir) = self.product.module_path.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+#[test]
+fn a_use_component_builds_and_reads_its_package_value() {
+    let rooted = Rooted::build(ENTRY, "pkg-app").unwrap_or_else(|e| panic!("{e}"));
+    // The receipt publishes the package identity beside the entry digest.
+    assert!(rooted
+        .product
+        .receipt_json
+        .contains("\"entry\": \"app::app\""));
+    assert!(rooted
+        .product
+        .receipt_json
+        .contains("\"key\": \"themes::themes\""));
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    assert_eq!(rooted.read_name(&mut root), b"Auto");
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_name(&mut root), b"Auto");
+    assert_eq!(rooted.release(&mut root), 0);
+}
+
+#[test]
+fn a_missing_package_member_stays_a_named_rejection() {
+    let broken = ENTRY.replace("label", "missing");
+    let error = match Rooted::build(&broken, "pkg-broken") {
+        Ok(_) => panic!("a missing member must be refused"),
+        Err(error) => error,
+    };
+    assert!(
+        error.contains("unknown declaration") || error.contains("missing"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_second_instance_keeps_its_own_root() {
+    let rooted = Rooted::build(ENTRY, "pkg-two").unwrap_or_else(|e| panic!("{e}"));
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let mut a = rooted.root();
+    let mut b = rooted.root();
+    assert_eq!(rooted.call(&init, &mut a), 0);
+    assert_eq!(rooted.call(&init, &mut b), 0);
+    assert_eq!(rooted.read_name(&mut a), b"Auto");
+    assert_eq!(rooted.read_name(&mut b), b"Auto");
+    assert_eq!(rooted.release(&mut a), 0);
+    assert_eq!(
+        rooted.read_name(&mut b),
+        b"Auto",
+        "the other root is untouched"
+    );
+    assert_eq!(rooted.release(&mut b), 0);
+}
+
+
+const RECORD_LIST_ENTRY: &str = r#"
+use themes.themes: Row
+
+node ListDemo {
+    msg { Tick }
+    model {
+        var rows List<Row> = []
+        var n int = 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Tick -> { .n = .n + 1 }
+    }
+}
+"#;
+
+/// D-1167-08: a package record list with an EMPTY initializer keeps its
+/// element identity. The init writes a dynamic `[]`, so the cell's type must
+/// come from the field's declaration — never from the assigned value.
+#[test]
+fn a_package_record_list_keeps_its_element_identity() {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-package-lane-{}-record-list",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let product = acmod::build_root_package(
+        &units(RECORD_LIST_ENTRY),
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &[
+            std::path::PathBuf::from(runtime()),
+            std::path::PathBuf::from(
+                std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+                    .expect("the in-process collections runtime"),
+            ),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("record list package builds: {e}"));
+    assert!(
+        product
+            .receipt_json
+            .contains("\"elements\": {\"kind\": \"record\""),
+        "the list cell declares record elements: {}",
+        product.receipt_json
+    );
+    // The pair must load: a `dyn` element class is what the host refuses.
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// PLAN-1097 T-03b（028 真语料）: the root/event lane merges two `on Msg`
+/// blocks into one handler, and the second block's outbound message is only
+/// visible AFTER that merge. The two hidden per-dispatch queues must be
+/// appended once the handler set is final, or the send is refused for want
+/// of a queue (`handler-outbound`) / the handler reads a cell that does not
+/// exist.
+const EVENT_QUEUE_ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Fired(str), Set }
+    model {
+        var name str = "seed"
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = label() }
+        .Set -> {
+            .Fired(.name)
+            ui.focus("name-input")
+        }
+    }
+}
+"#;
+
+#[test]
+fn an_event_lane_carries_outbound_and_focus_requests_from_merged_handlers() {
+    let rooted = Rooted::build(EVENT_QUEUE_ENTRY, "event-queues").unwrap_or_else(|e| panic!("{e}"));
+    let receipt = &rooted.product.receipt_json;
+    assert!(
+        receipt.contains("__age_p_hidden_outbound"),
+        "the outbound queue is a model cell: {}{}",
+        &receipt[receipt.find("\"cells\"").unwrap_or(0)..],
+        rooted.product.entries.iter().map(|e| format!("{}:{}", e.kind.as_str(), e.msg.as_deref().unwrap_or(""))).collect::<Vec<_>>().join(",")
+    );
+    assert!(
+        receipt.contains("__age_p_hidden_focus"),
+        "the focus queue is a model cell"
+    );
+    // Both blocks run from ONE merged handler.
+    let set_handlers = rooted
+        .product
+        .entries
+        .iter()
+        .filter(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .count();
+    assert_eq!(set_handlers, 1);
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // The merged handler commits its queues with the rest of the fields.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(1, &mut root), b"Auto");
+    assert_eq!(rooted.release(&mut root), 0);
+}
+
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, borrowed
+/// for an element read, replaced by a whole-record move (the old node
+/// drops, the new one transfers), and shared into a list node.
+/// Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, read
+/// through the checked reference copy, replaced by a whole-record move
+/// (the old node drops, the new one transfers), and shared into a list
+/// node. Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+///
+/// One dispatch: the root's deferred-free queue is sized per call from the
+/// module's text leaves, and a REPEATED dispatch frees the previous
+/// `picked` too (D-1097-17: the per-slot estimate has no slack for a
+/// recycled text local).
+const NESTED_LIST_ENTRY: &str = r#"
+use themes.themes: label
+
+type Tagged {
+    name str
+    tags List<str>
+}
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> {
+            let t Tagged = Tagged { name: "Auto", tags: ["a", "b"] }
+            var u Tagged = Tagged { name: "Solar", tags: ["c"] }
+            u = t.move
+            .picked = u.tags[1]
+            let rows List<Tagged> = []
+            rows.push(Tagged { name: label(), tags: ["c"] })
+            rows.push(u)
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares() {
+    let rooted = Rooted::build(NESTED_LIST_ENTRY, "nested-list").unwrap_or_else(|e| panic!("{e}"));
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // `u.tags[1]` is `b` after the move replaced `u`'s `["c"]`.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(0, &mut root), b"b");
+    assert_eq!(rooted.release(&mut root), 0);
+}
+
+/// PLAN-1097 T-03b（D-1097-18）: a `Dyn`-typed local enters with the
+/// resolver's entry placeholder (`dummy_expr_for_vt(VT::Dyn)` = `Const Nil` +
+/// `DynPack`), not with the value it is later assigned. The stateful lane had
+/// no `Nil` slot representation, so the first such local rejected the whole
+/// function (`object/dynamic slot type … (Nil) is outside the mn data/owned
+/// surface`).
+///
+/// 028-launcher's real shape: a page `command_palette` package-module function
+/// that binds `json.parse(json.stringify(item))` — a `Dyn` local — and then
+/// reads fields off it. Since PLAN-1097 T-03c the `json` value ops are served
+/// in-module (Design 67 §4), so the whole module builds, links, loads and the
+/// handler runs: the discriminating assertion is the build AND the dispatch.
+/// Without the zero-Cell `Nil` slot the build stops at the slot instead
+/// (`object/dynamic slot type … outside the mn data/owned surface`).
+/// One dispatch: the root's deferred-free queue is sized per call (D-1097-17).
+const DYN_LOCAL_ENTRY: &str = r#"
+use palette.palette: palette_label
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = palette_label() }
+    }
+}
+"#;
+
+const DYN_LOCAL_PACKAGE: &str = r#"
+pub fn palette_label() Str {
+    let record = json.parse(json.stringify("item"))
+    let id str = if json.has_key(record, "id") { record.id } else { "" }
+    return id + "Auto"
+}
+"#;
+
+#[test]
+fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-package-lane-{}-dyn-nil",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let units = vec![
+        PackageModuleInput {
+            package: "palette".to_string(),
+            version: "0.1.0".to_string(),
+            id: "palette".to_string(),
+            source: DYN_LOCAL_PACKAGE.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: DYN_LOCAL_ENTRY.to_string(),
+            provider: None,
+        },
+    ];
+    let mut libs = vec![std::path::PathBuf::from(runtime())];
+    // The `Dyn` value rides the list-cell (collections) surface.
+    libs.push(std::path::PathBuf::from(
+        std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+            .expect("the in-process collections runtime"),
+    ));
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    )
+    .unwrap_or_else(|e| panic!("a `Dyn` local's nil placeholder must lower: {e}"));
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    let module = acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let entry = |kind: &str, msg: Option<&str>| {
+        let entry = product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == kind && e.msg.as_deref() == msg)
+            .unwrap_or_else(|| panic!("entry {kind} {msg:?}"));
+        // Safety: the module is loaded and outlives the call.
+        unsafe { module.symbol(&entry.symbol).expect("entry export").address() }
+    };
+    let state = receipt.state.as_ref().expect("root mode");
+    let mut root = vec![0u64; (state.size as usize).div_ceil(8)];
+    // Safety: every wrapper frame here is `(i64) -> i32`.
+    let call = |address: *const (), root: &mut Vec<u64>| unsafe {
+        let f: extern "C" fn(i64) -> i32 = std::mem::transmute(address);
+        f(root.as_mut_ptr() as i64)
+    };
+    assert_eq!(call(entry("init", None), &mut root), 0, "init");
+    assert_eq!(call(entry("handler", Some("Set")), &mut root), 0, "the handler runs");
+    // The handler stored `"" + "Auto"`: the parsed object has no `id`.
+    let picked = product
+        .cells
+        .iter()
+        .position(|c| c.name == "picked")
+        .expect("the `picked` cell");
+    let field = module.symbol(&receipt.cell_symbols[picked]).expect("field entry");
+    let mut out = [0u8; 16];
+    let mut status: i32 = 0;
+    // Safety: a field entry is `(root, out, cap, status) -> written`.
+    let written = unsafe {
+        let f: extern "C" fn(i64, *mut u8, i32, *mut i32) -> i32 =
+            std::mem::transmute(field.address());
+        f(
+            root.as_mut_ptr() as i64,
+            out.as_mut_ptr(),
+            out.len() as i32,
+            &mut status,
+        )
+    };
+    assert_eq!(status, 0, "field read status");
+    assert_eq!(&out[..written as usize], b"Auto");
+    let _ = std::fs::remove_dir_all(&dir);
+}

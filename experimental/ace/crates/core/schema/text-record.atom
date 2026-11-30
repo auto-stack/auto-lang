@@ -27,7 +27,7 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
         enum ExprKind { cases: [read_local, constant, binary, unary, logical, call, str_lit, char_lit, text_len, text_len_bytes, text_char_at, text_slice, text_concat, text_clone, text_to_owned, text_to_borrowed, char_to_codepoint, char_from_codepoint, text_from_char, record_ctor, field_get, borrow_view, borrow_mut, record_clone, move, text_display, fstr, nil_lit, dyn_cast, dyn_is_nil, object_ctor, object_get, object_set] }
         // PLAN-981: `f32` joins the type cases (AGE resource/coordinate values).
         enum TypeKind { cases: [i32, bool, str, Str, char, f32, function, record, nil, dyn, object] }
-        enum BinOp { cases: [add_i32, sub_i32, mul_i32, div_i32, rem_i32, lt_i32, le_i32, gt_i32, ge_i32, eq, ne, add_f32, sub_f32, mul_f32, div_f32, rem_f32, lt_f32, le_f32, gt_f32, ge_f32, eq_f32, ne_f32] }
+        enum BinOp { cases: [add_i32, sub_i32, mul_i32, div_i32, rem_i32, lt_i32, le_i32, gt_i32, ge_i32, eq, ne, add_f32, sub_f32, mul_f32, div_f32, rem_f32, lt_f32, le_f32, gt_f32, ge_f32, eq_f32, ne_f32, add_f64, sub_f64, mul_f64, div_f64, rem_f64, lt_f64, le_f64, gt_f64, ge_f64, eq_f64, ne_f64] }
         enum UnaryOp { cases: [neg_i32, not_bool, neg_f32] }
         enum LogicOp { cases: [and, or] }
         enum OverflowPolicy { cases: [trap] }
@@ -146,7 +146,7 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
 
         node block {
             slots: [Id]
-            statements: [let, return, if, loop, assign, break, continue, drop]
+            statements: [let, return, if, loop, assign, break, continue, drop, eval]
         }
 
         node let { fields { local: LocalRef; value: ExprRef } }
@@ -157,6 +157,10 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
         node break { fields { target: LoopRef } }
         node continue { fields { target: LoopRef } }
         node drop { fields { local: LocalRef } }
+        // PLAN-1167 T-03 (AC-HOST): a unit-typed effect statement — a
+        // widget-host call whose result is Unit (`storage.set`, `File.write_text`)
+        // in statement position.
+        node eval { fields { value: ExprRef } }
     }
 
     branches {
@@ -168,6 +172,8 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
         branch(key: "type.char") { forbid: [params, result, fields] }
         // PLAN-981: an f32 entry carries no shape (like i32/bool).
         branch(key: "type.f32") { forbid: [params, result, fields] }
+        // PLAN-131 T-18：`double`/`f64` 状态字段的类型行（与 f32 同一形状）。
+        branch(key: "type.f64") { forbid: [params, result, fields] }
         branch(key: "type.function") { require: [params, result]; forbid: [fields] }
         branch(key: "type.record") { require: [fields]; forbid: [params, result] }
         branch(key: "type.nil") { forbid: [params, result, fields, elem, arms] }
@@ -292,6 +298,50 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
             forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
         }
         branch(key: "expr.binary:ne_f32") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:add_f64") {
+            require: [type, op, overflow, lhs, rhs]
+            forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:sub_f64") {
+            require: [type, op, overflow, lhs, rhs]
+            forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:mul_f64") {
+            require: [type, op, overflow, lhs, rhs]
+            forbid: [local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:div_f64") {  // PLAN-131 T-21：除法/取余不带 overflow（与 f32 及发射侧一致；T-18 误抄了加减的分支）
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:rem_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:lt_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:le_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:gt_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:ge_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:eq_f64") {
+            require: [type, op, lhs, rhs]
+            forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
+        }
+        branch(key: "expr.binary:ne_f64") {
             require: [type, op, lhs, rhs]
             forbid: [overflow, local, value, text, scalar, operand, index, start, end, callee, eval_args, bindings, record, field_args, ctor_bindings, base, path]
         }

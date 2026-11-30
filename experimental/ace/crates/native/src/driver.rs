@@ -10,9 +10,9 @@ use crate::link_driver::{self, ObjectInput};
 use crate::observe::Obs;
 use crate::resources::Partition;
 use crate::source_diagnostics as sd;
-use crate::{emit, MnError};
+use crate::{emit, sched, MnError};
 use ace_artifacts::store::ManagedStore;
-use ace_av_core::mir::MirType;
+use ace_av_core::mir::{MirInstr, MirModule, MirType};
 use ace_av_core::mir_verify::{verify_mir, MirVerifyError};
 use ace_core::link::CaptureCaps;
 use std::path::{Path, PathBuf};
@@ -40,6 +40,11 @@ enum Domain {
     // rides the same closures-family arm — the plan added ZERO new MIR
     // instructions).
     Aggregates(ace_core::source::CompiledSource),
+    /// PLAN-1163: the ordinary LANGUAGE surface — the AV language frontend
+    /// (`compile_language_source_with_metadata`) and the shared
+    /// `lower_checked_auto_language` lowering. Same MIR type as every other
+    /// domain; the closures/collections native arms consume it.
+    LanguageAuto(ace_core::source::CompiledSource),
 }
 
 /// A profile-surface rejection (`source.unsupported` out of the Text
@@ -168,6 +173,38 @@ fn compile_escalating(
         })
 }
 
+/// PLAN-1163: the ordinary language front door. The AV language lane compiles
+/// the very same shared sources through this frontend; the native consumer
+/// reuses it (never a second parser) and lowers with the shared
+/// `lower_checked_auto_language`. The prepare hook mirrors the AV caller:
+/// generic instances are materialised by the shared source-query pass.
+pub(crate) fn compile_language(
+    src: &str,
+    module_path: &str,
+    caps: &[String],
+) -> Result<Domain, sd::CompileFailure> {
+    let profile = sd::SourceProfile::Language;
+    match ace_core::source::adapter::compile_language_source_with_metadata(
+        src,
+        module_path,
+        caps,
+        |program, _projected, has_instances| {
+            if has_instances {
+                ace_source_query::instantiate_auto_program(program, module_path, caps)?;
+            }
+            Ok(())
+        },
+    ) {
+        Ok((compiled, _metadata)) => Ok(Domain::LanguageAuto(compiled)),
+        Err(diagnostics) => Err(sd::CompileFailure {
+            profile,
+            attempted: vec![profile],
+            surface_rejections: Vec::new(),
+            diagnostics,
+        }),
+    }
+}
+
 impl Domain {
     fn arm(&self) -> Arm {
         match self {
@@ -182,6 +219,9 @@ impl Domain {
             Domain::Numeric(_) => Arm::Numeric,
             // PLAN-962: aggregates likewise (zero new MIR instructions).
             Domain::Aggregates(_) => Arm::Numeric,
+            // PLAN-1163: the language surface rides the same closures-family
+            // backend lane with its own lowering entry.
+            Domain::LanguageAuto(_) => Arm::Language,
         }
     }
     fn checked(&self) -> &ace_core::verify::CheckedModule {
@@ -191,7 +231,8 @@ impl Domain {
             | Domain::Data(c)
             | Domain::Owned(c)
             | Domain::Numeric(c)
-            | Domain::Aggregates(c) => &c.checked,
+            | Domain::Aggregates(c)
+            | Domain::LanguageAuto(c) => &c.checked,
         }
     }
 }
@@ -207,6 +248,9 @@ enum Arm {
     Owned,
     /// PLAN-961: the numeric surface (collections/closures family lowering).
     Numeric,
+    /// PLAN-1163: the ordinary language surface — the auto-language lowering
+    /// (`lower_checked_auto_language`), routed like the numeric arm.
+    Language,
 }
 
 fn arm_of_domain(d: ace_core::hir::HirDomain) -> Option<Arm> {
@@ -273,6 +317,31 @@ pub struct MnDriver {
     /// the new one is registered, so superseded memo→manifest→unit chains
     /// stay GC-collectable exactly like bare manifests.
     last_source_memo: std::collections::HashMap<(String, String, String), String>,
+    /// PLAN-1163 (T-03): the NEXT collections wrapper's exit derivation —
+    /// `DynI32` unboxes the language lane's script tail value. Reset to
+    /// `Cell` when consumed by `finish_collections`.
+    pub(crate) collections_exit_mode: crate::collections_lower::ExitMode,
+    /// PLAN-1170 T-03: the NEXT cell-lane request's program carries
+    /// language-error edges — its wrapper reports an uncaught failure
+    /// (consumed by `finish_collections` / `finish_closures`, like the exit
+    /// mode).
+    pub(crate) collections_lang_error: bool,
+    /// PLAN-1170 (round-2 review): the language-error nonce of the NEXT
+    /// language-route request(s) — the worker generates one per request and
+    /// hands it over through `set_lang_nonce`; 0 (the default) means "no
+    /// nonce" and the worker then classifies nothing as `lang.error`. Every
+    /// emitter of a language-error exit path embeds it: the shim object's
+    /// trailer data (generic / collections / closures lanes) and, through
+    /// `mn_sched_lang_nonce_set`, the scheduler language route's wrapper.
+    pub lang_nonce: u64,
+}
+
+impl MnDriver {
+    /// PLAN-1170 (round-2 review): set the per-request language-error nonce
+    /// (see the field; the worker calls this before `request_language`).
+    pub fn set_lang_nonce(&mut self, nonce: u64) {
+        self.lang_nonce = nonce;
+    }
 }
 
 pub struct MnRequest {
@@ -334,6 +403,9 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
+            collections_lang_error: false,
+            lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
     }
@@ -352,6 +424,9 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
+            collections_lang_error: false,
+            lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         })
     }
@@ -371,6 +446,9 @@ impl MnDriver {
             cache_mode: CacheMode::Reuse,
             last_publication: std::collections::HashMap::new(),
             pending_source_memo: None,
+            collections_exit_mode: crate::collections_lower::ExitMode::Cell,
+            collections_lang_error: false,
+            lang_nonce: 0,
             last_source_memo: std::collections::HashMap::new(),
         }
     }
@@ -443,6 +521,51 @@ impl MnDriver {
                 }
                 Err(e) => Err(e),
             }
+        };
+        MnRequest::of(result, obs, workdir)
+    }
+
+    /// PLAN-1163: one language-lane request — compile the ordinary Auto source
+    /// through the AV language frontend and run it through the language arm
+    /// (auto-language lowering -> units -> COFF -> link -> real PE -> exit).
+    /// No source memo: the lane's identity axes are still being established.
+    pub fn request_language(
+        &mut self,
+        src: &str,
+        entry: &str,
+        caps: &[String],
+        workdir: &Path,
+        trace_lib: Option<&Path>,
+    ) -> MnRequest {
+        let mut obs = Obs::default();
+        let result = if src.len() > MAX_INPUT_BYTES {
+            Err(MnError::Unsupported(
+                "input-size",
+                format!("source is {} bytes, above the frozen input cap", src.len()),
+            ))
+        } else {
+            compile_language(src, "mn.at", caps)
+                .map_err(|failure| {
+                    obs.counter("frontend_reject", 1);
+                    sd::mn_error_from_compile_failure(
+                        src,
+                        "mn.at",
+                        failure,
+                        sd::Operation::cold(src),
+                    )
+                })
+                .and_then(|compiled| {
+                    let snapshot = ace_av_core::contract::fnv1a64(src.as_bytes());
+                    self.run_arm(
+                        compiled.arm(),
+                        compiled.checked(),
+                        entry,
+                        workdir,
+                        trace_lib,
+                        snapshot,
+                        &mut obs,
+                    )
+                })
         };
         MnRequest::of(result, obs, workdir)
     }
@@ -794,22 +917,39 @@ impl MnDriver {
         // PLAN-964: closures-family Numeric modules run through the closures
         // lane (build + execute in one transaction — the run/observe half
         // differs from the generic lane's bare ExitProcess wrapper).
-        if arm == Arm::Numeric {
-            let module = ace_lowering::lower_checked_closures(checked, entry, snapshot).map_err(
-                |e| match e {
-                    ace_lowering::AdapterError::Unsupported { message, .. }
-                    | ace_lowering::AdapterError::Invalid { message, .. } => {
-                        MnError::Unsupported("adapter", message)
-                    }
-                    ace_lowering::AdapterError::Resource { message, .. } => {
-                        MnError::Resource("adapter", message)
-                    }
-                },
-            )?;
+        if matches!(arm, Arm::Numeric | Arm::Language) {
+            let lowered = match arm {
+                Arm::Language => {
+                    ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+                }
+                _ => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+            };
+            let module = lowered.map_err(|e| match e {
+                ace_lowering::AdapterError::Unsupported { message, .. }
+                | ace_lowering::AdapterError::Invalid { message, .. } => {
+                    MnError::Unsupported("adapter", message)
+                }
+                ace_lowering::AdapterError::Resource { message, .. } => {
+                    MnError::Resource("adapter", message)
+                }
+            })?;
             if closures::module_has_closure_instructions(&module) {
-                let units = closures::units_from_checked(checked, snapshot)?;
-                let (build, run) =
-                    self.closures_units_inner(&units, "", entry, workdir, trace_lib, obs, true)?;
+                let units = if arm == Arm::Language {
+                    let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                    closures::units_from_checked_with(checked, snapshot, &caps, true)?
+                } else {
+                    closures::units_from_checked(checked, snapshot)?
+                };
+                let (build, run) = self.closures_units_inner(
+                    &units,
+                    "",
+                    entry,
+                    workdir,
+                    trace_lib,
+                    obs,
+                    true,
+                    arm == Arm::Language,
+                )?;
                 let run = run.ok_or_else(|| {
                     MnError::Infra("closures candidate did not execute".to_string())
                 })?;
@@ -821,11 +961,32 @@ impl MnDriver {
                     build.manifest_artifact_id,
                 ));
             }
-            if collections::module_has_collections_instructions(&module) {
+            // PLAN-1170 T-03: an ordinary-language module that carries
+            // scheduler operations AND language-error edges takes the
+            // scheduler route (the cell lanes admit no SCHED_*
+            // instruction): a `fail` in a task body used to be classified
+            // "collections" by the LangFail predicate and die on the SCHED_*
+            // rejection. Every other scheduler module keeps its lane.
+            let sched_lane_module = arm == Arm::Language
+                && sched::module_has_sched_instructions(&module)
+                && crate::collections_lower::module_has_error_edges(&module);
+            if !sched_lane_module
+                && (collections::module_has_collections_instructions(&module)
+                    || (arm == Arm::Language
+                        && collections::module_has_dynamic_value_face(&module)))
+            {
                 let units = ace_av::cache::split_units(&module)
                     .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
-                let (build, run) =
-                    self.collections_units_inner(&units, "", entry, workdir, None, obs, true)?;
+                let (build, run) = self.collections_units_inner(
+                    &units,
+                    "",
+                    entry,
+                    workdir,
+                    None,
+                    obs,
+                    true,
+                    arm == Arm::Language,
+                )?;
                 let run = run.ok_or_else(|| {
                     MnError::Infra("collections candidate did not execute".to_string())
                 })?;
@@ -880,7 +1041,8 @@ impl MnDriver {
         // on this lane; closures-family modules route to the closures lane
         // before this point, so `arm == Arm::Numeric` here means the
         // generic lane.
-        let needs_text_runtime = matches!(arm, Arm::Owned) || arm == Arm::Numeric;
+        let needs_text_runtime =
+            matches!(arm, Arm::Owned) || matches!(arm, Arm::Numeric | Arm::Language);
         // An explicit `--support-lib` means the DOMAIN runtime library on
         // owned (text/text-record) rows and the trace support library on
         // every other arm — the same split the retiring CLI had (PLAN-871
@@ -898,6 +1060,9 @@ impl MnDriver {
                 Arm::Data => ace_lowering::lower_checked_data(checked, entry, snapshot),
                 Arm::Owned => ace_lowering::lower_checked_owned(checked, entry, snapshot),
                 Arm::Numeric => ace_lowering::lower_checked_closures(checked, entry, snapshot),
+                Arm::Language => {
+                    ace_lowering::lower_checked_auto_language(checked, entry, snapshot)
+                }
             };
             r.map_err(|e| {
                 o.counter("mir_reject", 1);
@@ -918,20 +1083,50 @@ impl MnDriver {
         // that vocabulary; the generic lane keeps its frozen
         // scalar/data/owned admission (a closure-source build otherwise
         // dies in the slot plan).
-        if arm == Arm::Numeric
+        if matches!(arm, Arm::Numeric | Arm::Language)
             && (closures::module_has_closure_instructions(&module)
                 || closures::module_has_container_instructions(&module))
         {
-            let units = closures::units_from_checked(checked, snapshot)?;
-            let (build, _) =
-                self.closures_units_inner(&units, "", entry, workdir, trace_lib, obs, false)?;
+            let units = if arm == Arm::Language {
+                let caps = ace_lowering::hir_adapter::base_capabilities(checked);
+                closures::units_from_checked_with(checked, snapshot, &caps, true)?
+            } else {
+                closures::units_from_checked(checked, snapshot)?
+            };
+            let (build, _) = self.closures_units_inner(
+                &units,
+                "",
+                entry,
+                workdir,
+                trace_lib,
+                obs,
+                false,
+                arm == Arm::Language,
+            )?;
             return Ok(build);
         }
-        if arm == Arm::Numeric && collections::module_has_collections_instructions(&module) {
+        // PLAN-1170 T-03: see `request_language` — a scheduler module with
+        // language-error edges takes the scheduler route below.
+        let sched_lane_module = arm == Arm::Language
+            && sched::module_has_sched_instructions(&module)
+            && crate::collections_lower::module_has_error_edges(&module);
+        if matches!(arm, Arm::Numeric | Arm::Language)
+            && !sched_lane_module
+            && (collections::module_has_collections_instructions(&module)
+                || (arm == Arm::Language && collections::module_has_dynamic_value_face(&module)))
+        {
             let units = ace_av::cache::split_units(&module)
                 .map_err(|e| MnError::Backend(format!("unit split: {e}")))?;
-            let (build, _) =
-                self.collections_units_inner(&units, "", entry, workdir, None, obs, false)?;
+            let (build, _) = self.collections_units_inner(
+                &units,
+                "",
+                entry,
+                workdir,
+                None,
+                obs,
+                false,
+                arm == Arm::Language,
+            )?;
             return Ok(build);
         }
         let checked_mir = obs.span("mir_verify", |o| {
@@ -960,13 +1155,103 @@ impl MnDriver {
         }
 
         let persist = self.cache_mode != CacheMode::ReadOnly;
-        let (objects, mut entries) = self.collect_objects(
-            &units,
-            &CoffMeta::for_unit,
-            &emit::emit_unit_coff,
-            obs,
-            None,
-        )?;
+        // PLAN-1163 (T-03): the language arm's unit objects ride the
+        // language emission door (Unit token value + console/1 host calls);
+        // every other arm keeps the frozen source-lane emitter.
+        // PLAN-1170 (T-02): an ordinary-language module that carries
+        // scheduler operations emits through the PLAN-1067 lane table (the
+        // Language value surface + the real `mn.sched.runtime/1` helpers).
+        let sched_lane =
+            arm == Arm::Language && sched::module_has_sched_instructions(checked_mir.module());
+        let sched_ctx = if sched_lane {
+            Some(
+                sched::sched_callees_for(checked_mir.module(), true).map_err(|d| {
+                    MnError::Unsupported("sched.value", format!("{}: {}", d.code, d.message))
+                })?,
+            )
+        } else {
+            None
+        };
+        // PLAN-1170 T-03 (D-1170-04): an ordinary-language program with
+        // error edges propagates failures through the link's language-error
+        // record (thread-local on the scheduler route). The axis rides the
+        // unit cache identity (the same unit emits differently), the shim
+        // object carries / forwards the record, and the wrapper reports an
+        // uncaught failure.
+        let lang_err = arm == Arm::Language
+            && crate::collections_lower::module_has_error_edges(checked_mir.module());
+        // PLAN-1170 (T-07): the nonce (error-edge shim, or always on the
+        // scheduler language route) is a constant in the linked image — the
+        // platform capabilities that could read it are refused by name.
+        if lang_err || sched_lane {
+            crate::console::admit_lang_error_channel(
+                checked_mir
+                    .module()
+                    .host_imports
+                    .iter()
+                    .map(|h| h.symbol.as_str()),
+            )?;
+        }
+        let emit_fn: &dyn Fn(&MirModule) -> Result<emit::UnitObject, MnError> =
+            match (&sched_ctx, arm) {
+                (Some(ctx), _) => {
+                    &|unit| emit::emit_language_sched_unit_coff_with(unit, ctx, lang_err)
+                }
+                (None, Arm::Language) => &|unit| emit::emit_language_unit_coff_with(unit, lang_err),
+                (None, _) => &emit::emit_unit_coff,
+            };
+        let meta_for = |unit: &MirModule, fp: String| {
+            let mut meta = CoffMeta::for_unit(unit, fp)?;
+            if lang_err {
+                meta.flags.push(';');
+                meta.flags.push_str(crate::console::LANG_ERROR_CACHE_AXIS);
+            }
+            Ok::<CoffMeta, MnError>(meta)
+        };
+        let (mut objects, mut entries) =
+            self.collect_objects(&units, &meta_for, emit_fn, obs, None)?;
+        // PLAN-1163: the console/1 host calls dispatch to the console shim
+        // object (the same one the console lane links); the platform shim
+        // joins when a platform call is live.
+        if matches!(arm, Arm::Language) {
+            let uses_host = checked_mir.module().funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    b.instrs
+                        .iter()
+                        .any(|i| matches!(i, MirInstr::HostCall { .. }))
+                })
+            });
+            if uses_host {
+                objects.push(ObjectInput {
+                    name: "mn-console-shim".into(),
+                    bytes: crate::console::emit_console_shim_coff()?,
+                });
+            }
+            let uses_platform = checked_mir.module().funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    b.instrs
+                        .iter()
+                        .any(|i| matches!(i, MirInstr::PlatformCall { .. }))
+                })
+            });
+            // PLAN-1170 (T-02): the scheduler library's platform state
+            // symbols resolve through the same shim on every scheduler link.
+            if uses_platform || sched_lane {
+                objects.push(ObjectInput {
+                    name: "mn-platform-shim".into(),
+                    bytes: crate::platform_io::emit_platform_shim_with_net(sched_lane)?,
+                });
+            }
+        }
+        // PLAN-1170 T-03: the language-error record + report. The scheduler
+        // route's record is the runtime's thread-local one — the shim only
+        // forwards to it.
+        if lang_err {
+            objects.push(ObjectInput {
+                name: "mn-lang-error-shim".into(),
+                bytes: crate::console::emit_lang_error_shim_coff(sched_lane, self.lang_nonce)?,
+            });
+        }
 
         // ---- link identities + manifest -----------------------------------
         let entry_unit = units
@@ -978,20 +1263,26 @@ impl MnDriver {
                     format!("entry unit `{entry}` not among the split units"),
                 )
             })?;
-        let entry_meta = CoffMeta::for_unit(entry_unit, cache::unit_fp(entry_unit))?;
+        let entry_meta = CoffMeta::for_unit(entry_unit, cache::unit_fp_for(entry_unit))?;
         // The frozen wrapper contract: the entry function is zero-param
-        // with an I32-family result (freeze §3). Anything else rejects by
-        // name before any object is emitted.
+        // with an I32-family result (freeze §3). PLAN-1163: the language
+        // arm additionally admits a Unit entry (the script `fn main()`
+        // form) — the wrapper calls it and exits 0. Anything else rejects
+        // by name before any object is emitted.
+        let mut unit_entry = false;
         {
             let sig = entry_unit.sig_of(entry_unit.funcs[0].sig).ok_or_else(|| {
                 MnError::Unsupported("entry", format!("entry `{entry}` has no signature"))
             })?;
-            if !sig.params.is_empty()
-                || !matches!(
-                    entry_unit.types.get(sig.result as usize),
-                    Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char)
-                )
-            {
+            let result_ok = match entry_unit.types.get(sig.result as usize) {
+                Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Char) => true,
+                Some(MirType::Unit) if matches!(arm, Arm::Language) => {
+                    unit_entry = true;
+                    true
+                }
+                _ => false,
+            };
+            if !sig.params.is_empty() || !result_ok {
                 return Err(MnError::Unsupported(
                     "entry",
                     "entry must be zero-param with an i32-family result (wrapper contract)"
@@ -1008,7 +1299,9 @@ impl MnDriver {
         // PLAN-870: the owned domain links the landed text runtime
         // (ac.runtime.text.v1) — located/built through the shared probe
         // seam, memoized per process; data/scalar domains never do.
-        let text_lib: Option<std::path::PathBuf> = if needs_text_runtime {
+        // PLAN-1170 (T-02): the scheduler static library embeds the owned-text
+        // runtime, so the scheduler route links that one library instead.
+        let text_lib: Option<std::path::PathBuf> = if needs_text_runtime && !sched_lane {
             match text_override {
                 Some(p) => Some(p.to_path_buf()),
                 None => Some(ace_av::text_runtime::text_runtime_lib().map_err(MnError::Infra)?),
@@ -1107,18 +1400,65 @@ impl MnDriver {
             self.pending_source_memo = None;
         }
 
+        // PLAN-1170 (T-02): the scheduler static library embeds the owned-text
+        // runtime, so the scheduler route links that one library instead.
+        let uses_platform = sched_lane
+            && checked_mir.module().funcs.iter().any(|f| {
+                f.blocks.iter().any(|b| {
+                    b.instrs
+                        .iter()
+                        .any(|i| matches!(i, MirInstr::PlatformCall { .. }))
+                })
+            });
+        let sched_lib = if sched_lane {
+            let prepared = obs.span("sched_runtime", |_| crate::sched_runtime::prepare())?;
+            obs.counter(
+                "sched_runtime_cargo_invocations",
+                prepared.cargo_invocations,
+            );
+            Some(prepared.library.clone())
+        } else {
+            None
+        };
         // ---- wrapper + real multi-object link -----------------------------
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
-            emit::emit_wrapper_coff(&entry_meta.symbol)
+            // PLAN-1170 (T-02): the scheduler route always exits through the
+            // orderly drain (a non-zero residue is the named `sched.leak` 72).
+            if sched_lane {
+                return sched::emit_sched_language_wrapper_coff(
+                    &entry_meta.symbol,
+                    uses_platform,
+                    unit_entry,
+                    lang_err,
+                    self.lang_nonce,
+                );
+            }
+            // PLAN-1163: a Unit-entry language function is called and the
+            // process exits 0 (the unit-body contract); the i32 wrapper is
+            // unchanged for every other entry.
+            // PLAN-1170 T-03: a language-error program reports an uncaught
+            // failure right after the entry returned.
+            if unit_entry {
+                crate::console::emit_console_wrapper_coff_with(&entry_meta.symbol, false, lang_err)
+            } else if lang_err {
+                emit::emit_wrapper_coff_lang_error(&entry_meta.symbol)
+            } else {
+                emit::emit_wrapper_coff(&entry_meta.symbol)
+            }
         })?;
         obs.ledger.charge(Partition::Staging, wrapper.len() as u64);
         let mut support_libs: Vec<std::path::PathBuf> = Vec::new();
-        if let Some(t) = trace_lib {
-            support_libs.push(t.to_path_buf());
-        }
-        if let Some(t) = &text_lib {
+        // the scheduler library replaces the trace/text pair (it embeds text)
+        if let Some(t) = &sched_lib {
             support_libs.push(t.clone());
+        } else {
+            if let Some(t) = trace_lib {
+                support_libs.push(t.to_path_buf());
+            }
+            if let Some(t) = &text_lib {
+                support_libs.push(t.clone());
+            }
         }
         let linked = obs.span("link", |o| {
             o.counter("link_invocations", 1);

@@ -192,7 +192,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         r-copy { literal: "copy" }
         r-dep { literal: "dep" }
         r-ext { literal: "ext" }
-        r-finally(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: "finally" }
+        r-finally(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) { literal: "finally" }
         r-go { literal: "go" }
         r-has { literal: "has" }
         r-hold { literal: "hold" }
@@ -271,7 +271,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         vbar(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "|" }
         age-line-text(profiles: [age-component, age-package]) { line-text: "|", close: "}" }
         caret(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { literal: "^" }
-        tilde(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: "~" }
+        tilde(profiles: [aggregates, auto, scheduler, auto-packages, age-component, age-package]) { literal: "~" }
         bang { literal: "!" }
         dotquestion(profiles: [aggregates, auto, scheduler, auto-packages]) { literal: ".?" }
         questionquestion(profiles: [aggregates, auto, scheduler, auto-packages, age-component, age-package]) { literal: "??" }
@@ -333,6 +333,10 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         //（同一拼写只在成员槽位有结构含义；普通标识符上下文保持）。
         name(age-msg-head) { spelling: "msg", token: "ident", role: "msg", profiles: [age-component, age-package] }
         name(age-design-head) { spelling: "design", token: "ident", role: "design", profiles: [age-component, age-package] }
+        // PLAN-120（U06 041 真语料）：动作注册表 `actions { action (id: …, handler: …) … }`
+        // ——数据成员：条目按原文切片交给 UI 宿主（快捷键回退 / 工具栏合成），
+        // 不参与受检执行。
+        name(age-actions-head) { spelling: "actions", token: "ident", role: "actions", profiles: [age-component, age-package] }
         name(age-bind-head) { spelling: "bind", token: "ident", role: "bind", profiles: [age-component, age-package] }
         name(age-expose-head) { spelling: "expose", token: "ident", role: "expose", profiles: [age-component, age-package] }
         name(age-lifecycle-head) { spelling: "lifecycle", token: "ident", role: "lifecycle", profiles: [age-component, age-package] }
@@ -650,6 +654,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-component, age-package]) { age-watch-member() {} }
             alt(profiles: [age-component, age-package]) { age-timer-member() {} }
             alt(profiles: [age-package]) { age-scoped-style-member() {} }
+            // PLAN-120：动作注册表成员（见 age-actions-member）。
+            alt(profiles: [age-component, age-package]) { age-actions-member() {} }
             // PLAN-117（U05 029 真语料）：应用面（age-component）的 widget
             // 体同样嵌入包子组件（`use { package: asset_browser … }` + view
             // 里的组件实例）——与包面同一声明/投影规则。
@@ -658,6 +664,33 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         age-scoped-style-member(profiles: [age-package]) {
             name(of: "style-head") {}
             age-css-block(field: "css") {}
+        }
+        // PLAN-120：`actions { … }` 的条目体按词元序列整体接纳（嵌套的
+        // `toolbar { … }` 同样接纳），投影只取花括号之间的原文。
+        age-actions-member(profiles: [age-component, age-package], expect: "an `actions { action (id: …, handler: …) … }` block") {
+            name(of: "age-actions-head", field: "head") {}
+            age-actions-block(field: "block") {}
+        }
+        age-actions-block(profiles: [age-component, age-package]) {
+            lbrace(field: "open") {}
+            many { age-actions-item() {} }
+            rbrace(field: "close") {}
+        }
+        age-actions-item(profiles: [age-component, age-package]) {
+            alt { age-actions-block() {} }
+            // `sep` 在 AGE 两个 profile 里是软关键字（ident 拼写，不钉成保留字）。
+            alt { name(of: "age-bare-sep") {} }
+            alt { ident() {} }
+            alt { int-lit() {} }
+            alt { affix-num() {} }
+            alt { str-lit() {} }
+            alt { colon() {} }
+            alt { comma() {} }
+            alt { dot() {} }
+            alt { lparen() {} }
+            alt { rparen() {} }
+            alt { minus() {} }
+            alt { plus() {} }
         }
         age-css-block(profiles: [age-package]) {
             lbrace(field: "open") {}
@@ -765,9 +798,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-if-then(field: "then")
             age-if-else(repeat: "opt")
         }
+        // PLAN-1153（011 真语料）：分支值可以是**嵌套条件**
+        // （`else { if … { … } else { … } }`）——嵌套臂先于 wide-ops，投影为
+        // `ExprKind::If` 操作数；`age-class-if` 复用同一 then/else。
         age-if-then(profiles: [age-component, age-package]) {
             lbrace(same-line: true) {}
-            pratt(of: "wide-ops", field: "value")
+            age-if-value(field: "value")
             rbrace() {}
         }
         // PLAN-106（014 真语料）：条件条目值的 **else-if 链**——`else if <cond>`
@@ -779,9 +815,13 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt {
                 else(field: "kw")
                 lbrace(same-line: true) {}
-                pratt(of: "wide-ops", field: "value")
+                age-if-value(field: "value")
                 rbrace() {}
             }
+        }
+        age-if-value(profiles: [age-component, age-package]) {
+            alt { age-if-expr() {} }
+            alt { pratt(of: "wide-ops") {} }
         }
         // PLAN-980：`on { .Msg -> { <stmts> } … }`——传统 widget on 块形态
         //（与 979 的 `on <Msg> { assigns }` 并存，投影为同一 handler 结构）。
@@ -1112,9 +1152,12 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             pratt(of: "wide-ops", field: "value") {}
         }
         // PLAN-980：`use themes.themes: Auto, Solarized` 模块导入。
+        // PLAN-120（T-14）：模块路径可多于两段（041 的
+        // `use bps.navigation.filetree.tree_util: toggle_id`）——点分余段沿用
+        // `use-seg`，投影把首两段与其后各段按源序拼成同一条模块路径。
         age-use-module-item(profiles: [age-component, age-package, auto-packages], expect: "a `use <module>.<name>: Item, …` import") {
             r-use(field: "kw") {}
-            ident(field: "module") dot(same-line: true) {} ident(field: "name") colon() {}
+            ident(field: "module") dot(same-line: true) {} ident(field: "name") many { use-seg() {} } colon() {}
             ident(field: "import") {} many { age-use-import-tail() {} }
         }
         age-use-import-tail(profiles: [age-component, age-package, auto-packages]) {
@@ -1645,11 +1688,20 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [age-package]) { age-node-ref() {} }
             alt { age-view-entry() {} }
             alt { age-view-compound-element() {} }
+            // PLAN-120（041 真语料）：只有标签名的带连字符元素（`menubar-separator`）。
+            // 无尾可配给 age-view-compound-element，若不在此接住会被当成
+            // `a - b` 减法表达式。
+            alt { age-view-compound-bare() {} }
             alt { age-text-line() {} }
             alt { age-text-literal-props() {} }
             // PLAN-116（U05 020 真语料）：`text { "<label>" }` 简写——须先于
             // age-text-item（后者要求花括号体为空，否则只看得到项首回退）。
             alt { age-text-literal-body() {} }
+            // PLAN-1162（画廊 index 真语料）：`text (属性) { "<label>" }`——属性
+            // 括号在前、字面量在花括号体内。与上面两条字面量臂放在一起；它的
+            // 首 token 是 `(`，与 age-text-item 的 `(` + 空体、label 形的表达式
+            // 头都不同（真实语料里三者不会互相遮蔽）。
+            alt { age-text-attrs-literal-body() {} }
             alt { age-text-item() {} }
             alt { age-text-props() {} }
             alt { age-text-bare() {} }
@@ -1703,6 +1755,19 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         // 此形，保持具名拒）。
         age-text-literal-body(profiles: [age-component, age-package], expect: "a `text { label }` leaf") {
             name(of: "age-text-head", field: "component")
+            lbrace(same-line: true) {}
+            str-lit(field: "text") {}
+            rbrace() {}
+        }
+        // PLAN-1162（画廊 index 真语料）：`text (属性) { "<label>" }`——属性括号
+        // 在前、标签字面量写在花括号体内的文本叶。与 `text "<label>" (属性)`
+        // 同义：标签投影为文本叶，括号内的属性行成为该叶的条目。花括号里另有
+        // 属性行的形不在本臂（保持具名拒，不静默升格）。
+        age-text-attrs-literal-body(profiles: [age-component, age-package], expect: "a `text (props) { label }` leaf") {
+            name(of: "age-text-head", field: "component")
+            lparen(same-line: true) {}
+            list-nl { age-view-entry() {} }
+            rparen() {}
             lbrace(same-line: true) {}
             str-lit(field: "text") {}
             rbrace() {}
@@ -2244,11 +2309,11 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             r-as(field: "kw") {}
             ident(field: "alias")
         }
-        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-path(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             ident(field: "head")
             many { use-seg() {} }
         }
-        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages, auto]) {
+        use-seg(profiles: [packages-modules, packages-ct, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, age-component, auto-packages, auto]) {
             dot(same-line: true) {}
             ident(field: "seg")
         }
@@ -2611,6 +2676,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
+            // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
+            alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { optional-ty(field: "optional") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, record, record-instances, entry-unit, collections, closures, scalar-instances, scalar-ct, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { ident(field: "word") }
@@ -2645,6 +2712,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [record, record-instances, collections, closures, numeric, aggregates, auto, packages-modules, packages-ct, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, auto-packages]) { generic-ty(field: "generic") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { tilde-ty(field: "tilde") }
             alt(profiles: [auto]) { future-ty(field: "tilde") }
+            // PLAN-1134（T-02）：AGE 两面的事件 API 等待类型 `~T`。
+            alt(profiles: [age-component, age-package]) { age-future-ty(field: "tilde") }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { err-ty(field: "err") }
             alt(profiles: [collections, closures, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, auto-packages]) { optional-ty(field: "optional") }
             alt(profiles: [text, text-record, age-h0, age-component, text-record-instances, host-console, record, record-instances, entry-unit, collections, closures, scalar-instances, scalar-ct, packages-modules, packages-ct, numeric, aggregates, auto, packages-aggregates, scheduler, packages-aggregates-ct, packages-aggregates-ct, packages-aggregates-ct, age-package, config-document, auto-packages]) { ident(field: "word") }
@@ -2700,8 +2769,8 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { i64-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { u64-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { float-kw(field: "word") }
-            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f32-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { float-kw(field: "word") }
+            alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages, age-package]) { f32-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { double-kw(field: "word") }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { f64-kw(field: "word") }
             alt { generic-ty(field: "generic") }
@@ -2745,6 +2814,24 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
         future-ty(profiles: [auto]) {
             tilde(field: "t")
             err-inner(field: "inner")
+        }
+        // PLAN-1134（T-02）：AGE 两面的 `~T`（延迟结果）只收本面已放行的
+        // 标量/列表/泛型/记录名注解，不启用 err 面的宽类型词。
+        age-future-ty(profiles: [age-component, age-package]) {
+            tilde(field: "t")
+            age-future-inner(field: "inner")
+        }
+        age-future-inner(profiles: [age-component, age-package]) {
+            alt { int-kw(field: "word") }
+            alt { i32(field: "word") }
+            alt { bool(field: "word") }
+            alt(profiles: [age-package]) { float-kw(field: "word") }
+            alt(profiles: [age-package]) { f32-kw(field: "word") }
+            alt { age-list-ty(field: "list") }
+            alt { generic-ty(field: "generic") }
+            // 包面 ret-ty 已收 `?T`；`~?T`（可选应答客户端）同形。
+            alt(profiles: [age-package]) { optional-ty(field: "optional") }
+            alt { ident(field: "word") }
         }
         err-ty(profiles: [aggregates, auto, scheduler, auto-packages]) {
             bang(field: "b")
@@ -3308,7 +3395,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             // 面按 965 拆分走 agg-is-stmt，不在此列）。
             alt(profiles: [collections, closures, numeric, packages-aggregates, packages-aggregates-ct, packages-aggregates-ct]) { is-stmt() {} }
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { agg-is-stmt() {} }
-            alt(profiles: [aggregates, auto, scheduler, auto-packages]) { try-stmt() {} }
+            alt(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) { try-stmt() {} }
             // PLAN-1094：`with <expr> [as <name>] { body }` —— Python 上下文
             // 管理器语句（进入调 __enter__、任何出口调 __exit__ 恰一次）。
             alt(profiles: [auto, auto-packages]) { with-stmt() {} }
@@ -3620,7 +3707,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt { expr(field: "expr") }
             alt(profiles: [auto, auto-packages]) { return-stmt(field: "stmt") }
         }
-        try-stmt(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        try-stmt(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-try(field: "kw")
             block(field: "body")
             opt { catch-clause(field: "catch") }
@@ -3638,16 +3725,16 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             r-as(field: "kw")
             ident(field: "name")
         }
-        catch-clause(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        catch-clause(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-catch(field: "kw")
             opt { catch-bind(field: "bind") }
             block(field: "body")
         }
-        catch-bind(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        catch-bind(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             alt { lparen() {} ident(field: "name") rparen() {} }
             alt { ident(field: "name") }
         }
-        finally-clause(profiles: [aggregates, auto, scheduler, auto-packages]) {
+        finally-clause(profiles: [aggregates, auto, scheduler, auto-packages, age-package]) {
             r-finally(field: "kw")
             block(field: "body")
         }
@@ -3765,7 +3852,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-view(same-line: true, field: "member") }
             // PLAN-965（M2-A）：`May.nil` 变体无载荷成员后缀（`nil` 为保留 token）。
             alt(profiles: [aggregates, auto, scheduler, auto-packages]) { dot(same-line: true) r-nil(same-line: true, field: "member") }
-            alt(profiles: [auto]) { dot(same-line: true) r-await(field: "member") }
+            alt(profiles: [auto, age-component, age-package]) { dot(same-line: true) r-await(field: "member") }
             alt(profiles: [auto]) { dot(same-line: true) r-go(field: "member") }
             // PLAN-968: `Task.spawn` — the reserved `spawn` as a method
             // member (scheduler face only).
@@ -3783,7 +3870,25 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [numeric, aggregates, auto, scheduler, packages-aggregates-ct, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) num-ty-word(field: "word") rparen() {} }
             alt(profiles: [auto, auto-packages]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) ident(field: "word") rparen() {} }
+            // PLAN-1134（D-1134-2/C）：AGE 面的数值转换同时接受 legacy `.as(T)`
+            // 拼写与 float/f32 目标；两端都解析成与 `.to(T)` 相同的 NumTo（共享
+            // resolve 已按 `as`/`to` + 数值类型词分派，见 `resolve.rs` 的
+            // `"as" | "to"` 臂）。仅 age-package 增臂，其它 profile 的裁剪不变。
             alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-to(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) int-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) i32(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) float-kw(field: "word") rparen() {} }
+            alt(profiles: [age-package]) { dot(same-line: true) r-as(same-line: true, field: "member") lparen(same-line: true) f32-kw(field: "word") rparen() {} }
+            // PLAN-1153（018 真语料）：legacy 的**中缀**转换拼写 `x as T`
+            // （`let whole int = x as int`），目标词与上面方法式同一组；
+            // 投影走同一条 `.as(T)` 路径（r-as 步 + 类型词），不新增语义。
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") int-kw(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") i32(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") float-kw(field: "word") }
+            alt(profiles: [age-package]) { r-as(same-line: true, field: "member") f32-kw(field: "word") }
         }
         py-slice-subscript(profiles: [auto, auto-packages]) {
             lbracket(same-line: true)
@@ -4227,9 +4332,15 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
             age-compound-tag(field: "tag") {}
             age-compound-element-tail(field: "tail") {}
         }
+        age-view-compound-bare(profiles: [age-component, age-package], expect: "a bare hyphenated element tag (`menubar-separator`)") {
+            age-compound-tag(field: "tag") {}
+        }
+        // PLAN-120（041 真语料）：label 起始行受限。只有标签名的带连字符元素
+        // （`menubar-separator`）占一整行，无行限制的 label 会把下一行的
+        // `menubar-item` 读成 `menubar - item` 减法式。
         age-compound-element-tail(profiles: [age-component, age-package]) {
             alt {
-                pratt(of: "wide-ops", field: "label")
+                pratt(of: "wide-ops", field: "label", same-line: true)
                 lbrace(same-line: true, cut: true) {}
                 many { age-view-item() {} }
                 rbrace() {}
@@ -4245,7 +4356,7 @@ grammar(name: "auto-source", revision: 3, newline: true, stmt-end: ["semi", "rbr
                 rparen() {}
                 opt { age-element-props-body() {} }
             }
-            alt { pratt(of: "wide-ops", field: "label") }
+            alt { pratt(of: "wide-ops", field: "label", same-line: true) }
         }
         // Identifier-shaped keywords can appear anywhere in a compound tag.
         // Adjacency keeps whitespace and comments out of the name's source span.

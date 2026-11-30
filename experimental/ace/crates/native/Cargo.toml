@@ -45,9 +45,42 @@ path = "src/bin/runtime-warm.rs"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
 ] }
+
+[[test]]
+name = "acmod_loadable_module"
+path = "tests/acmod_loadable_module.rs"
+
+[[test]]
+name = "acmod_state_lane"
+path = "tests/acmod_state_lane.rs"
+[[test]]
+name = "acmod_list_cell_lane"
+path = "tests/acmod_list_cell_lane.rs"
+[[test]]
+name = "acmod_storage_host"
+path = "tests/acmod_storage_host.rs"
+
+
+
+[[test]]
+name = "acmod_package_lane"
+path = "tests/acmod_package_lane.rs"
+
+[[test]]
+name = "acmod_json_lane"
+path = "tests/acmod_json_lane.rs"
+
+[[test]]
+name = "acmod_publish"
+path = "tests/acmod_publish.rs"
+
+[[test]]
+name = "acmod_plan1104_game2d"
+path = "tests/acmod_plan1104_game2d.rs"
 
 [[test]]
 name = "conformance"
@@ -64,6 +97,18 @@ path = "tests/typed_entry_incremental_tier.rs"
 [[test]]
 name = "sched_m2_1067"
 path = "tests/sched_m2_1067.rs"
+
+[[test]]
+name = "plan1170_t05_text"
+path = "tests/plan1170_t05_text.rs"
+
+[[test]]
+name = "closures_t04_1170"
+path = "tests/closures_t04_1170.rs"
+
+[[test]]
+name = "lang_error_t03_1170"
+path = "tests/lang_error_t03_1170.rs"
 
 [dev-dependencies]
 auto-tool-execution = { path = "../../../../crates/auto-tool-execution" }

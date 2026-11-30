@@ -1,0 +1,1363 @@
+//! PLAN-1165: the state-root support exports of a stateful module.
+//!
+//! The module owns the root layout; the host only learns `size` and `align`
+//! (opaque bytes, zero-initialized). B-1 laid out one 8-byte slot per scalar
+//! cell; B-2 adds `str` cells and the call-epoch region:
+//!
+//! ```text
+//! +0              epoch header (64 bytes; field layout: text-runtime/epoch.rs)
+//! +cells_off      cells        (per-cell: scalar 8 bytes, str 16 bytes)
+//! +snap_off       snapshot     (cells_size bytes; the epoch copies here)
+//! +queue_off      deferred-free queue (queue_cap * 16 bytes)
+//! +desc_off       str cell offsets (desc_len * 8 bytes)
+//! ```
+//!
+//! The header leads because `ac_rt_epoch_begin` receives only the root.
+//!
+//! Exports:
+//!
+//! * `acmod.state.size.v1 () -> i32` — total root bytes.
+//! * `acmod.state.open.v1 (state) -> i32` — (re)zero the cells and queue,
+//!   write the epoch header; `init` calls it before its body.
+//! * `acmod.state.release.v1 (state) -> i32` — free every live `str` cell,
+//!   zero the cells and the queue; idempotent.
+//! * `acmod.call.<ordinal>.v1 (state, payload…) -> i32` — the host-visible
+//!   entry: opens the epoch, runs the MIR body, commits on success and rolls
+//!   back on a negative status.
+//! * `acmod.field.<ordinal>.v1 (state, out, cap, status) -> i32` — read one
+//!   cell (Design 65 §3.2 frame).
+//!
+//! No offsets reach the receipt, so the layout can change without an ABI
+//! change — only `size`/`align` are published.
+
+use crate::{emit, MnError};
+use ace_av_core::mir::{MirInstr, MirModule, MirType};
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::types;
+use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlags, Signature, Type, Value};
+use cranelift_module::{default_libcall_names, Linkage, Module};
+use cranelift_object::{ObjectBuilder, ObjectModule};
+
+/// The state ABI tag of this lane.
+pub const STATE_ABI: &str = "ac.state/1";
+/// Scalar cell stride (a cell slot is 8 bytes even for a 4-byte carrier).
+pub const CELL_STRIDE: u32 = 8;
+/// A `str` cell holds the owned pair: pointer at +0, length at +8.
+pub const STR_CELL_BYTES: u32 = 16;
+/// A `List` cell is the collections runtime's own cell image
+/// (`Cell { bits, owned }`, Design 66 §3), so `mn_coll_*` can take its address.
+pub const LIST_CELL_BYTES: u32 = 16;
+/// `acmod.field.*` status: list cells have no read-back frame yet (T-02).
+pub const LIST_UNSUPPORTED_STATUS: i32 = i32::MIN + 2;
+/// `acmod.field.*` status: the scalar host buffer is smaller than the carrier.
+pub const FIELD_CAPACITY_STATUS: i32 = -30;
+
+pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
+pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
+pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
+
+// Epoch header field offsets — the text runtime reads these (`epoch.rs`).
+pub const H_MAGIC: u32 = 0;
+pub const H_QLEN: u32 = 8;
+pub const H_QCAP: u32 = 16;
+pub const H_QOFF: u32 = 24;
+pub const H_DESC_OFF: u32 = 32;
+pub const H_DESC_LEN: u32 = 40;
+pub const H_CELLS_SIZE: u32 = 48;
+pub const H_CELLS_OFF: u32 = 56;
+pub const HEADER_BYTES: u32 = 64;
+pub const EPOCH_MAGIC: u64 = 0x1165_aced_0001;
+pub const QUEUE_ENTRY: u32 = 16;
+
+/// What one list element read-back answers (Design 66 §4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListElemKind {
+    /// A machine word: 4 or 8 bytes copied out as-is.
+    Scalar,
+    /// An owned `str` node; the element frame copies the UTF-8 bytes.
+    Str,
+    /// A record node read back field by field (PLAN-1167 T-02b).
+    Record,
+    /// A dynamic (type-erased) element: no host value form yet, a named status.
+    Dyn,
+    /// A shared mutable object element: no host value form yet.
+    Object,
+}
+
+#[derive(Clone, Debug)]
+pub struct ListElement {
+    pub kind: ListElemKind,
+    /// The element's source-level type name (`int`/`bool`/`float`/`f64`/
+    /// `str`/`i64`/`u64`/…), so the host value model can pick its value.
+    pub type_name: &'static str,
+    pub width: u32,
+    pub record_size: u32,
+    pub str_offsets: Vec<u32>,
+    /// Record elements only: the field descriptors the host reads back
+    /// (empty for scalar/`str`/dyn/object elements).
+    pub fields: Vec<ElementField>,
+}
+
+/// One cell's place in the root.
+#[derive(Clone, Debug)]
+pub struct CellSlot {
+    pub offset: u32,
+    pub width: u32,
+    pub carrier: Option<Type>,
+    pub is_str: bool,
+    /// A `List` cell (the collections runtime's `Cell` image).
+    pub is_list: bool,
+    /// The list element read-back shape (None for non-list cells).
+    pub element: Option<ListElement>,
+    /// A record cell's byte size (0 otherwise).
+    pub record_size: u32,
+    /// Root-relative offsets of the record's owned `str` leaves, in the
+    /// lane's declaration order (the release pass and the write clone
+    /// walk these).
+    pub str_offsets: Vec<u32>,
+}
+
+/// The whole root layout of one module.
+#[derive(Clone, Debug)]
+pub struct Layout {
+    pub cells: Vec<CellSlot>,
+    pub cells_size: u32,
+    pub cells_off: u32,
+    pub snap_off: u32,
+    pub header_off: u32,
+    pub queue_off: u32,
+    pub queue_cap: u32,
+    pub desc_off: u32,
+    pub desc_len: u32,
+    pub total: u32,
+}
+
+/// The field-read export of cell `ordinal`.
+pub fn field_entry_symbol(ordinal: u32) -> String {
+    format!("acmod.field.{ordinal}.v1")
+}
+
+/// The host-callable entry of `ordinal`.
+pub fn call_entry_symbol(ordinal: u32) -> String {
+    format!("acmod.call.{ordinal}.v1")
+}
+
+/// The deferred-free queue must hold every release one call can issue: the
+/// superseded values of `GlobalSet`/`GlobalTake`, the exiting owned
+/// temporaries of the function, and the str cells the release pass walks. A
+/// per-module bound (max over functions) is a safe over-approximation for a
+/// single call.
+fn queue_capacity(module: &MirModule) -> u32 {
+    // A value's text leaves: one for a text cell, one per `Str` field path
+    // of a record (a record slot is swept path by path, exactly like a
+    // text slot — PLAN-1097 T-03b: counting only text slots under-sized the
+    // queue for handlers that build record temporaries, and the overflow
+    // poisoned the epoch).
+    let text_leaves = |ty: u32| -> u32 {
+        match module.types.get(ty as usize) {
+            Some(MirType::Str | MirType::StrView) => 1,
+            Some(MirType::Record(_)) => crate::layout::str_field_paths(module, ty)
+                .map(|paths| paths.len() as u32)
+                .unwrap_or(0),
+            _ => 0,
+        }
+    };
+    let str_cells = module.globals.iter().map(|g| text_leaves(g.ty)).sum::<u32>();
+    let mut worst = 16;
+    for func in &module.funcs {
+        let mut sites = 0u32;
+        for block in &func.blocks {
+            for instr in &block.instrs {
+                if matches!(
+                    instr,
+                    MirInstr::GlobalSet { .. } | MirInstr::GlobalTake { .. }
+                ) {
+                    sites += 1;
+                }
+            }
+        }
+        let owned = func.slots.iter().map(|s| text_leaves(s.ty)).sum::<u32>();
+        worst = worst.max(str_cells + sites + owned + 4);
+    }
+    worst
+}
+
+/// The owned `str` leaf offsets of a record type, root-relative inside the
+/// record.
+fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> {
+    let mut cache = std::collections::BTreeMap::new();
+    let paths = crate::layout::str_field_paths(module, ty)?;
+    let mut offs = Vec::with_capacity(paths.len());
+    for path in paths {
+        let mut at = 0u32;
+        let mut cur = ty;
+        for index in &path {
+            let records = match module.types.get(cur as usize) {
+                Some(MirType::Record(r)) => r.clone(),
+                _ => {
+                    return Err(MnError::Unsupported(
+                        "acmod.state.unsupported-carrier",
+                        "str path leaves a non-record type".into(),
+                    ))
+                }
+            };
+            let l = crate::layout::record_layout(module, cur, &records, &mut cache)?;
+            let field = records.fields.get(*index as usize).ok_or_else(|| {
+                MnError::Unsupported(
+                    "acmod.state.unsupported-carrier",
+                    "str path names a missing field".into(),
+                )
+            })?;
+            at += l.field_off[*index as usize] as u32;
+            cur = field.ty;
+        }
+        offs.push(at);
+    }
+    Ok(offs)
+}
+
+/// Whether a list element shape can cross the root cell and the host
+/// read-back protocol (Design 66 §3/§4): scalar, owned `str`, or a record whose
+/// leaves are those. Anything else is a named rejection.
+fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnError> {
+    let meta = |kind, type_name, width, record_size, str_offsets| ListElement {
+        kind,
+        type_name,
+        width,
+        record_size,
+        str_offsets,
+        fields: Vec::new(),
+    };
+    match module.types.get(elem as usize) {
+        Some(
+            MirType::I32 | MirType::Bool | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
+        ) => Ok(meta(ListElemKind::Scalar, "int", 4, 0, Vec::new())),
+        Some(MirType::I64) => Ok(meta(ListElemKind::Scalar, "i64", 8, 0, Vec::new())),
+        Some(MirType::U64) => Ok(meta(ListElemKind::Scalar, "u64", 8, 0, Vec::new())),
+        Some(MirType::F64) => Ok(meta(ListElemKind::Scalar, "f64", 8, 0, Vec::new())),
+        Some(MirType::F32) => Ok(meta(ListElemKind::Scalar, "float", 4, 0, Vec::new())),
+        Some(MirType::Bool) => Ok(meta(ListElemKind::Scalar, "bool", 4, 0, Vec::new())),
+        Some(MirType::Str | MirType::StrView) => {
+            Ok(meta(ListElemKind::Str, "str", 16, 0, Vec::new()))
+        }
+        Some(MirType::Dyn) => Ok(meta(ListElemKind::Dyn, "dyn", 16, 0, Vec::new())),
+        Some(MirType::Object { .. }) => Ok(meta(ListElemKind::Object, "object", 16, 0, Vec::new())),
+        Some(MirType::Record(r)) => {
+            let mut cache = std::collections::BTreeMap::new();
+            let l = crate::layout::record_layout(module, elem, r, &mut cache)?;
+            let offs = record_str_offsets(module, elem)?;
+            // PLAN-1167 T-02b: the host reads a record element back field by
+            // field; scalar and `str` leaves are the admitted surface (a
+            // nested record/collection leaf needs its own value form).
+            let mut fields = Vec::with_capacity(r.fields.len());
+            for (index, field) in r.fields.iter().enumerate() {
+                let (kind, width, type_name) = match module.types.get(field.ty as usize) {
+                    Some(MirType::F32) => (ListElemKind::Scalar, 4, "float"),
+                    Some(MirType::F64) => (ListElemKind::Scalar, 8, "f64"),
+                    Some(MirType::I64) => (ListElemKind::Scalar, 8, "i64"),
+                    Some(MirType::U64) => (ListElemKind::Scalar, 8, "u64"),
+                    Some(MirType::Bool) => (ListElemKind::Scalar, 4, "bool"),
+                    Some(
+                        MirType::I32 | MirType::Char | MirType::I8 | MirType::U8 | MirType::U32,
+                    ) => (ListElemKind::Scalar, 4, "int"),
+                    Some(MirType::Str | MirType::StrView) => (ListElemKind::Str, 0, "str"),
+                    other => {
+                        return Err(MnError::Unsupported(
+                            "acmod.state.unsupported-element",
+                            format!(
+                                "field `{}` of list element record `{}` has type {other:?}, \
+                                 which has no host value form",
+                                field.name, r.name
+                            ),
+                        ))
+                    }
+                };
+                fields.push(ElementField {
+                    name: field.name.clone(),
+                    kind,
+                    type_name,
+                    width,
+                    offset: l.field_off[index] as u32,
+                });
+            }
+            let mut element = meta(
+                ListElemKind::Record,
+                "record",
+                (l.size as u32).max(1),
+                (l.size as u32).max(1),
+                offs,
+            );
+            element.fields = fields;
+            Ok(element)
+        }
+        other => Err(MnError::Unsupported(
+            "acmod.state.unsupported-element",
+            format!("list element type {other:?} is outside the root/host read-back surface"),
+        )),
+    }
+}
+
+/// The per-element read-back frame of a list cell.
+/// One field of a record list element (PLAN-1167 T-02b): the host builds
+/// its record value from these, in declaration order.
+#[derive(Clone, Debug)]
+pub struct ElementField {
+    pub name: String,
+    pub kind: ListElemKind,
+    /// The field's source type spelling, so the host picks the same value
+    /// form it picks for a scalar element (`int`/`bool`/`float`/`f64`/…).
+    pub type_name: &'static str,
+    /// Carrier width for a scalar field (0 for `str`).
+    pub width: u32,
+    /// Offset of the field in the record image (the MIR record layout).
+    pub offset: u32,
+}
+
+pub fn list_elem_symbol(ordinal: u32) -> String {
+    format!("acmod.list.{ordinal}.elem.v1")
+}
+
+/// Whether this module's code touches the collections runtime (list/place
+/// cells, the list-place chain or the in-module storage service).
+fn needs_collections(module: &MirModule) -> bool {
+    let list_global = module.globals.iter().any(|g| {
+        matches!(
+            module.types.get(g.ty as usize),
+            Some(MirType::List(_) | MirType::Place(_))
+        )
+    });
+    let storage_host = module
+        .host_imports
+        .iter()
+        .any(|h| h.symbol.starts_with("auto.widget.storage."))
+        // PLAN-1097 T-03c: the JSON value services live in the same runtime.
+        || module
+            .host_imports
+            .iter()
+            .any(|h| h.symbol.starts_with("auto.json."));
+    let list_instr = module.funcs.iter().any(|f| {
+        f.blocks.iter().any(|b| {
+            b.instrs.iter().any(|i| {
+                matches!(
+                    i,
+                    MirInstr::ListNew { .. }
+                        | MirInstr::ListLen { .. }
+                        | MirInstr::ListGet { .. }
+                        | MirInstr::ListSet { .. }
+                        | MirInstr::ListPush { .. }
+                        | MirInstr::ListInsert { .. }
+                        | MirInstr::ListRemove { .. }
+                        | MirInstr::ListPlace { .. }
+                        | MirInstr::PlaceGet { .. }
+                        | MirInstr::PlaceSet { .. }
+                )
+            })
+        })
+    });
+    list_global || storage_host || list_instr
+}
+
+/// Compute the root layout of `module`.
+pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
+    let mut cells = Vec::with_capacity(module.globals.len());
+    let mut at = HEADER_BYTES;
+    let mut record_layouts = std::collections::BTreeMap::new();
+    for global in &module.globals {
+        let mirrored = module.types.get(global.ty as usize);
+        if matches!(mirrored, Some(MirType::Str | MirType::StrView)) {
+            cells.push(CellSlot {
+                offset: at,
+                width: STR_CELL_BYTES,
+                carrier: None,
+                is_str: true,
+                is_list: false,
+                element: None,
+                record_size: 0,
+                str_offsets: Vec::new(),
+            });
+            at += STR_CELL_BYTES;
+            continue;
+        }
+        if let Some(MirType::Record(r)) = mirrored {
+            // PLAN-1097 T-03b（D-1097-16）: mn lays a nested list field out
+            // as a Cell image inside a record VALUE, but a record CELL in
+            // the root is released and read back leaf by leaf (`str_offsets`)
+            // and has no form for a nested list leaf yet — refuse by name
+            // rather than leak the node on release.
+            if !crate::layout::list_field_paths(module, global.ty)?.is_empty() {
+                return Err(MnError::Unsupported(
+                    "acmod.state.unsupported-carrier",
+                    format!(
+                        "record cell `{}` holds a nested list field, which has no root-cell form",
+                        r.name
+                    ),
+                ));
+            }
+            let l = crate::layout::record_layout(module, global.ty, r, &mut record_layouts)?;
+            let size = (l.size as u32).max(1);
+            let str_offsets = record_str_offsets(module, global.ty)?;
+            cells.push(CellSlot {
+                offset: at,
+                width: size,
+                carrier: None,
+                is_str: false,
+                is_list: false,
+                element: None,
+                record_size: size,
+                str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
+            });
+            at += (size + 7) & !7;
+            continue;
+        }
+        if let Some(MirType::List(element)) = mirrored {
+            // PLAN-1167: a list cell is the collections runtime's Cell image;
+            // its element metadata drives the length/element read-back frames.
+            let element = list_element_meta(module, element.elem)?;
+            cells.push(CellSlot {
+                offset: at,
+                width: LIST_CELL_BYTES,
+                carrier: None,
+                is_str: false,
+                is_list: true,
+                element: Some(element),
+                record_size: 0,
+                str_offsets: Vec::new(),
+            });
+            at += LIST_CELL_BYTES;
+            continue;
+        }
+        let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
+            MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "cell `{}` has no state-root carrier in this batch",
+                    global.name
+                ),
+            )
+        })?;
+        cells.push(CellSlot {
+            offset: at,
+            width: carrier.bytes(),
+            carrier: Some(carrier),
+            is_str: false,
+            is_list: false,
+            element: None,
+            record_size: 0,
+            str_offsets: Vec::new(),
+        });
+        at += CELL_STRIDE;
+    }
+    let cells_size = (at - HEADER_BYTES).max(CELL_STRIDE);
+    let header_off = 0u32;
+    let cells_off = header_off + HEADER_BYTES;
+    let snap_off = cells_off + cells_size;
+    let queue_off = snap_off + cells_size;
+    let queue_cap = queue_capacity(module);
+    let desc_off = queue_off + queue_cap * QUEUE_ENTRY;
+    // One entry per owned leaf the root holds: a str cell contributes its
+    // pair pointer, a record cell each of its str leaves. This is the SAME
+    // vector `open` writes and `rollback`'s keep-set reads, so the size, the
+    // header length and the table can never disagree.
+    let desc_len = cells
+        .iter()
+        .map(|c| {
+            if c.is_str {
+                1
+            } else {
+                c.str_offsets.len() as u32
+            }
+        })
+        .sum::<u32>();
+    let total = (desc_off + desc_len * 8).max(CELL_STRIDE);
+    Ok(Layout {
+        cells,
+        cells_size,
+        cells_off,
+        snap_off,
+        header_off,
+        queue_off,
+        queue_cap,
+        desc_off,
+        desc_len,
+        total,
+    })
+}
+
+/// The root's byte size for `module`.
+pub fn state_size(module: &MirModule) -> Result<u32, MnError> {
+    Ok(layout(module)?.total)
+}
+
+/// The machine call convention of the lane.
+fn conv() -> cranelift_codegen::isa::CallConv {
+    cranelift_codegen::isa::CallConv::WindowsFastcall
+}
+
+fn sig(params: Vec<AbiParam>, returns: Vec<AbiParam>) -> Signature {
+    Signature {
+        call_conv: conv(),
+        params,
+        returns,
+    }
+}
+
+/// Declare + define one exported function whose body is the given block.
+macro_rules! define_export {
+    ($om:expr, $name:expr, $params:expr, $returns:expr, |$fb:ident| $body:block) => {{
+        let signature = sig($params, $returns);
+        let id = $om
+            .declare_function($name, Linkage::Export, &signature)
+            .map_err(|e| MnError::Backend(format!("declare {}: {e}", $name)))?;
+        let mut ctx = $om.make_context();
+        ctx.func.signature = signature;
+        {
+            let mut fb_ctx = cranelift_frontend::FunctionBuilderContext::new();
+            let mut $fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+            let entry = $fb.create_block();
+            $fb.switch_to_block(entry);
+            $fb.append_block_params_for_function_params(entry);
+            $body
+            $fb.seal_all_blocks();
+            $fb.finalize();
+        }
+        $om.define_function(id, &mut ctx)
+            .map_err(|e| MnError::Backend(format!("define {}: {e:?}", $name)))?;
+        Ok::<(), MnError>(())
+    }};
+}
+
+/// The entry block's parameters (the function's own frame).
+fn entry_params(fb: &cranelift_frontend::FunctionBuilder) -> Vec<Value> {
+    let entry = fb.current_block().expect("entry block");
+    fb.block_params(entry).to_vec()
+}
+
+/// Emit the state support exports of `module` as a relocatable COFF object.
+pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
+    emit::admit_stateful_module(module)?;
+    let layout = layout(module)?;
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn8-state-root", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let cells_zeros = layout.cells_size.div_ceil(8);
+
+    // `acmod.state.size.v1 () -> i32`
+    let total = layout.total;
+    define_export!(
+        om,
+        STATE_SIZE_SYMBOL,
+        vec![],
+        vec![AbiParam::new(types::I32)],
+        |fb| {
+            let value = fb.ins().iconst(types::I32, i64::from(total));
+            fb.ins().return_(&[value]);
+        }
+    )?;
+
+    // `acmod.state.open.v1 (state) -> i32`: zero the cells, write the header
+    // the epoch runtime reads (its queue length starts at 0).
+    {
+        let header = layout.header_off;
+        let fields = [
+            (H_MAGIC, EPOCH_MAGIC),
+            (H_QLEN, 0),
+            (H_QCAP, u64::from(layout.queue_cap)),
+            (H_QOFF, u64::from(layout.queue_off)),
+            (H_DESC_OFF, u64::from(layout.desc_off)),
+            (H_DESC_LEN, u64::from(layout.desc_len)),
+            (H_CELLS_SIZE, u64::from(layout.cells_size)),
+            (H_CELLS_OFF, u64::from(layout.cells_off)),
+        ];
+        let desc_off = layout.desc_off;
+        // Every owned leaf the root holds is a keep-set entry: a str cell's
+        // pair pointer and each record cell's str leaf.
+        let desc: Vec<u32> = layout
+            .cells
+            .iter()
+            .flat_map(|c| {
+                if c.is_str {
+                    vec![c.offset]
+                } else {
+                    c.str_offsets.clone()
+                }
+            })
+            .collect();
+        // PLAN-1167: a module whose code touches the collections runtime
+        // initializes it once here (allocator installed, budgets opened)
+        // before any handler runs.
+        let collections_init = if needs_collections(module) {
+            Some(
+                om.declare_function(
+                    "mn_coll_init_hosted",
+                    Linkage::Import,
+                    &sig(
+                        vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+                        vec![AbiParam::new(types::I32)],
+                    ),
+                )
+                .map_err(|e| MnError::Backend(format!("declare mn_coll_init_hosted: {e}")))?,
+            )
+        } else {
+            None
+        };
+        define_export!(
+            om,
+            STATE_OPEN_SYMBOL,
+            vec![AbiParam::new(types::I64)],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let state = entry_params(&fb)[0];
+                if let Some(init_id) = collections_init {
+                    let init_fn = om.declare_func_in_func(init_id, fb.func);
+                    let guest = fb.ins().iconst(types::I64, 1 << 20);
+                    let managed = fb.ins().iconst(types::I64, 1 << 30);
+                    let call = fb.ins().call(init_fn, &[guest, managed]);
+                    let st = fb.inst_results(call)[0];
+                    let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, st, 0);
+                    let fail = fb.create_block();
+                    let cont = fb.create_block();
+                    fb.ins().brif(okay, cont, &[], fail, &[]);
+                    fb.switch_to_block(fail);
+                    fb.seal_block(fail);
+                    fb.ins().return_(&[st]);
+                    fb.switch_to_block(cont);
+                    fb.seal_block(cont);
+                }
+                let flags = MemFlags::new();
+                let zero = fb.ins().iconst(types::I64, 0);
+                for slot in 0..cells_zeros {
+                    let at = fb.ins().iadd_imm(
+                        state,
+                        i64::from(layout.cells_off) + i64::from(slot) * i64::from(CELL_STRIDE),
+                    );
+                    fb.ins().store(flags, zero, at, 0);
+                }
+                for (off, value) in fields {
+                    let bits = fb.ins().iconst(types::I64, value as i64);
+                    let at = fb.ins().iadd_imm(state, i64::from(off));
+                    fb.ins().store(flags, bits, at, 0);
+                }
+                for (index, cell_off) in desc.iter().enumerate() {
+                    let bits = fb.ins().iconst(types::I64, i64::from(*cell_off));
+                    let at = fb
+                        .ins()
+                        .iadd_imm(state, i64::from(desc_off) + (index as i64) * 8);
+                    fb.ins().store(flags, bits, at, 0);
+                }
+                let _ = header;
+                let ok = fb.ins().iconst(types::I32, 0);
+                fb.ins().return_(&[ok]);
+            }
+        )?;
+    }
+
+    // `acmod.state.release.v1 (state) -> i32`: free every live str cell, then
+    // zero the cells and the queue. A second release walks null pointers
+    // (uncounted no-ops), so it is idempotent.
+    {
+        // Every owned leaf the root holds: a `str` cell's pair pointer and
+        // each `str` field of a record cell.
+        let owned_offsets: Vec<u32> = layout
+            .cells
+            .iter()
+            .flat_map(|c| {
+                if c.is_str {
+                    vec![c.offset]
+                } else {
+                    c.str_offsets.clone()
+                }
+            })
+            .collect();
+        let free_id = om
+            .declare_function(
+                "ac_rt_own_free",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
+        let header = layout.header_off;
+        define_export!(
+            om,
+            STATE_RELEASE_SYMBOL,
+            vec![AbiParam::new(types::I64)],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let state = entry_params(&fb)[0];
+                let free = om.declare_func_in_func(free_id, fb.func);
+                let flags = MemFlags::new();
+                for off in &owned_offsets {
+                    let at = fb.ins().iadd_imm(state, i64::from(*off));
+                    let ptr = fb.ins().load(types::I64, flags, at, 0);
+                    fb.ins().call(free, &[ptr]);
+                }
+                let zero = fb.ins().iconst(types::I64, 0);
+                for slot in 0..cells_zeros {
+                    let at = fb.ins().iadd_imm(
+                        state,
+                        i64::from(layout.cells_off) + i64::from(slot) * i64::from(CELL_STRIDE),
+                    );
+                    fb.ins().store(flags, zero, at, 0);
+                }
+                let at = fb.ins().iadd_imm(state, i64::from(header + H_QLEN));
+                fb.ins().store(flags, zero, at, 0);
+                let ok = fb.ins().iconst(types::I32, 0);
+                fb.ins().return_(&[ok]);
+            }
+        )?;
+    }
+
+    // One field-read export per cell.
+    let has_lists = layout.cells.iter().any(|c| c.is_list);
+    let list_runtime = if has_lists {
+        let len = om
+            .declare_function(
+                "mn_coll_list_len",
+                Linkage::Import,
+                &sig(
+                    vec![AbiParam::new(types::I64)],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_list_len: {e}")))?;
+        let get = om
+            .declare_function(
+                "mn_coll_list_get",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I32),
+                    ],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_list_get: {e}")))?;
+        let copy = om
+            .declare_function(
+                "mn_coll_str_copy",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I32),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_str_copy: {e}")))?;
+        let field_get = om
+            .declare_function(
+                "mn_coll_field_get",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_field_get: {e}")))?;
+        let str_len = om
+            .declare_function(
+                "mn_coll_str_len_bytes",
+                Linkage::Import,
+                &sig(
+                    vec![AbiParam::new(types::I64)],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_str_len_bytes: {e}")))?;
+        let drop = om
+            .declare_function(
+                "mn_coll_drop",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_coll_drop: {e}")))?;
+        Some((len, get, copy, field_get, str_len, drop))
+    } else {
+        None
+    };
+    let needs_memcpy = layout.cells.iter().any(|c| c.is_str || c.record_size > 0);
+    let memcpy_id = if needs_memcpy {
+        Some(
+            om.declare_function(
+                "memcpy",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I64)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare memcpy: {e}")))?,
+        )
+    } else {
+        None
+    };
+    for (ordinal, cell) in layout.cells.iter().enumerate() {
+        let symbol = field_entry_symbol(ordinal as u32);
+        let offset = cell.offset;
+        let is_str = cell.is_str;
+        let record_size = cell.record_size;
+        let width = cell.width;
+        let carrier = cell.carrier;
+        define_export!(
+            om,
+            &symbol,
+            vec![
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I64),
+            ],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let params = entry_params(&fb);
+                let (state, out, cap, status) = (params[0], params[1], params[2], params[3]);
+                let flags = MemFlags::new();
+                let at = fb.ins().iadd_imm(state, i64::from(offset));
+                if cell.is_list {
+                    // PLAN-1167 T-02: a list cell's field frame answers the
+                    // element count (i32 at `out`); the bytes come from the
+                    // per-element frame.
+                    let (len_id, ..) =
+                        list_runtime.expect("a list cell implies the runtime imports");
+                    let bits = fb.ins().load(types::I64, flags, at, 0);
+                    let len_fn = om.declare_func_in_func(len_id, fb.func);
+                    let call = fb.ins().call(len_fn, &[bits]);
+                    let len = fb.inst_results(call)[0];
+                    let okay = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, len, 0);
+                    let fail = fb.create_block();
+                    let fits = fb.create_block();
+                    let short = fb.create_block();
+                    let write = fb.create_block();
+                    fb.ins().brif(okay, fits, &[], fail, &[]);
+                    fb.switch_to_block(fail);
+                    fb.ins().store(MemFlags::new(), len, status, 0);
+                    let neg = fb.ins().iconst(types::I32, -1);
+                    fb.ins().return_(&[neg]);
+                    fb.switch_to_block(fits);
+                    let enough =
+                        fb.ins()
+                            .icmp_imm(IntCC::SignedGreaterThanOrEqual, cap, i64::from(4));
+                    fb.ins().brif(enough, write, &[], short, &[]);
+                    fb.switch_to_block(short);
+                    let minus = fb.ins().iconst(types::I32, -4);
+                    fb.ins().return_(&[minus]);
+                    fb.switch_to_block(write);
+                    fb.ins().store(MemFlags::new(), len, out, 0);
+                    let written = fb.ins().iconst(types::I32, 4);
+                    fb.ins().return_(&[written]);
+                } else if record_size > 0 {
+                    // A record read-back is its byte image: `>= 0` the
+                    // bytes written, capacity short = `-size`.
+                    let fits = fb.ins().icmp_imm(
+                        IntCC::SignedGreaterThanOrEqual,
+                        cap,
+                        i64::from(record_size),
+                    );
+                    let short = fb.create_block();
+                    let copy = fb.create_block();
+                    fb.ins().brif(fits, copy, &[], short, &[]);
+                    fb.switch_to_block(short);
+                    let neg = fb.ins().iconst(types::I32, -i64::from(record_size));
+                    fb.ins().return_(&[neg]);
+                    fb.switch_to_block(copy);
+                    let memcpy = memcpy_id
+                        .map(|id| om.declare_func_in_func(id, fb.func))
+                        .expect("a record cell implies the byte copier");
+                    let size64 = fb.ins().iconst(types::I64, i64::from(record_size));
+                    fb.ins().call(memcpy, &[out, at, size64]);
+                    let written = fb.ins().iconst(types::I32, i64::from(record_size));
+                    fb.ins().return_(&[written]);
+                } else if is_str {
+                    let ptr = fb.ins().load(types::I64, flags, at, 0);
+                    let len = fb.ins().load(types::I32, flags, at, 8);
+                    let empty = fb.ins().icmp_imm(IntCC::Equal, len, 0);
+                    let zero_ret = fb.create_block();
+                    let after = fb.create_block();
+                    fb.ins().brif(empty, zero_ret, &[], after, &[]);
+                    fb.switch_to_block(zero_ret);
+                    let z = fb.ins().iconst(types::I32, 0);
+                    fb.ins().return_(&[z]);
+                    fb.switch_to_block(after);
+                    let fits = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, len);
+                    let short = fb.create_block();
+                    let copy = fb.create_block();
+                    fb.ins().brif(fits, copy, &[], short, &[]);
+                    // Capacity short: return -len with status 0 (Design 65 §3.2).
+                    fb.switch_to_block(short);
+                    let neg = fb.ins().ineg(len);
+                    fb.ins().return_(&[neg]);
+                    fb.switch_to_block(copy);
+                    let memcpy = memcpy_id
+                        .map(|id| om.declare_func_in_func(id, fb.func))
+                        .expect("a str cell implies the byte copier");
+                    let len64 = fb.ins().uextend(types::I64, len);
+                    fb.ins().call(memcpy, &[out, ptr, len64]);
+                    fb.ins().return_(&[len]);
+                } else {
+                    let carrier = carrier.expect("a scalar cell has a carrier");
+                    let value = fb.ins().load(carrier, flags, at, 0);
+                    let enough =
+                        fb.ins()
+                            .icmp_imm(IntCC::SignedGreaterThanOrEqual, cap, i64::from(width));
+                    let fits = fb.create_block();
+                    let too_small = fb.create_block();
+                    fb.ins().brif(enough, fits, &[], too_small, &[]);
+                    fb.switch_to_block(too_small);
+                    let code = fb
+                        .ins()
+                        .iconst(types::I32, i64::from(FIELD_CAPACITY_STATUS));
+                    fb.ins().store(MemFlags::new(), code, status, 0);
+                    let zero = fb.ins().iconst(types::I32, 0);
+                    fb.ins().return_(&[zero]);
+                    fb.switch_to_block(fits);
+                    fb.ins().store(flags, value, out, 0);
+                    let written = fb.ins().iconst(types::I32, i64::from(width));
+                    fb.ins().return_(&[written]);
+                }
+            }
+        )?;
+    }
+
+    // PLAN-1167 T-02: one per-element frame per list cell. Scalar elements
+    // answer their machine word, `str` elements copy the owned text node's
+    // bytes (short buffer = `-len`, status 0); record elements wait for the
+    // host value model and refuse by status.
+    for (ordinal, cell) in layout.cells.iter().enumerate() {
+        let Some(element) = cell.element.clone() else {
+            continue;
+        };
+        let symbol = list_elem_symbol(ordinal as u32);
+        let offset = cell.offset;
+        let (_, get_id, copy_id, field_get_id, str_len_id, drop_id) =
+            list_runtime.expect("a list cell implies the runtime");
+        define_export!(
+            om,
+            &symbol,
+            vec![
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I64),
+                AbiParam::new(types::I32),
+                AbiParam::new(types::I64),
+            ],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let params = entry_params(&fb);
+                let (state, index, out, cap, status) =
+                    (params[0], params[1], params[2], params[3], params[4]);
+                let flags = MemFlags::new();
+                let at = fb.ins().iadd_imm(state, i64::from(offset));
+                let bits = fb.ins().load(types::I64, flags, at, 0);
+                let scratch =
+                    fb.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                        16,
+                        3,
+                    ));
+                let scratch_addr = fb.ins().stack_addr(types::I64, scratch, 0);
+                let get = om.declare_func_in_func(get_id, fb.func);
+                let call = fb.ins().call(get, &[scratch_addr, bits, index]);
+                let runtime_status = fb.inst_results(call)[0];
+                let okay = fb
+                    .ins()
+                    .icmp_imm(IntCC::SignedGreaterThanOrEqual, runtime_status, 0);
+                let fail = fb.create_block();
+                let elem = fb.create_block();
+                fb.ins().brif(okay, elem, &[], fail, &[]);
+                fb.switch_to_block(fail);
+                fb.ins().store(flags, runtime_status, status, 0);
+                let neg = fb.ins().iconst(types::I32, -1);
+                fb.ins().return_(&[neg]);
+                fb.switch_to_block(elem);
+                match element.kind {
+                    ListElemKind::Scalar => {
+                        let width = element.width;
+                        let value = fb.ins().load(types::I64, flags, scratch_addr, 0);
+                        let enough = fb.ins().icmp_imm(
+                            IntCC::SignedGreaterThanOrEqual,
+                            cap,
+                            i64::from(width),
+                        );
+                        let fits = fb.create_block();
+                        let short = fb.create_block();
+                        fb.ins().brif(enough, fits, &[], short, &[]);
+                        fb.switch_to_block(short);
+                        let need = fb.ins().iconst(types::I32, -i64::from(width));
+                        fb.ins().return_(&[need]);
+                        fb.switch_to_block(fits);
+                        if width == 4 {
+                            let narrow = fb.ins().ireduce(types::I32, value);
+                            fb.ins().store(flags, narrow, out, 0);
+                        } else {
+                            fb.ins().store(flags, value, out, 0);
+                        }
+                        let written = fb.ins().iconst(types::I32, i64::from(width));
+                        fb.ins().return_(&[written]);
+                    }
+                    ListElemKind::Str => {
+                        let node = fb.ins().load(types::I64, flags, scratch_addr, 0);
+                        let copy = om.declare_func_in_func(copy_id, fb.func);
+                        let call = fb.ins().call(copy, &[out, cap, node]);
+                        let answer = fb.inst_results(call)[0];
+                        // A short buffer already answers `-len` (status 0).
+                        fb.ins().return_(&[answer]);
+                    }
+                    ListElemKind::Record => {
+                        // PLAN-1167 T-02b: field-by-field read-back. Every
+                        // field Cell is fetched first (zeroed beforehand so a
+                        // failure path can drop it safely), `str` leaves
+                        // answer their byte length, and the packed answer is
+                        // `record_size` bytes of scalars at their MIR offsets
+                        // followed by each `str` as (u32 LE length, bytes).
+                        let node = fb.ins().load(types::I64, flags, scratch_addr, 0);
+                        let field_get = om.declare_func_in_func(field_get_id, fb.func);
+                        let str_len = om.declare_func_in_func(str_len_id, fb.func);
+                        let text_copy = om.declare_func_in_func(copy_id, fb.func);
+                        let drop_fn = om.declare_func_in_func(drop_id, fb.func);
+                        let fail = fb.create_block();
+                        fb.append_block_param(fail, types::I32);
+                        let mut cells: Vec<(cranelift_codegen::ir::StackSlot, Value)> =
+                            Vec::with_capacity(element.fields.len());
+                        for _ in &element.fields {
+                            let slot = fb.create_sized_stack_slot(
+                                cranelift_codegen::ir::StackSlotData::new(
+                                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                                    16,
+                                    3,
+                                ),
+                            );
+                            let addr = fb.ins().stack_addr(types::I64, slot, 0);
+                            let zero = fb.ins().iconst(types::I64, 0);
+                            fb.ins().store(flags, zero, addr, 0);
+                            fb.ins().store(flags, zero, addr, 8);
+                            cells.push((slot, addr));
+                        }
+                        let mut lens: Vec<Option<cranelift_codegen::ir::StackSlot>> =
+                            Vec::with_capacity(element.fields.len());
+                        for field in &element.fields {
+                            if field.kind == ListElemKind::Str {
+                                let slot = fb.create_sized_stack_slot(
+                                    cranelift_codegen::ir::StackSlotData::new(
+                                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                                        4,
+                                        2,
+                                    ),
+                                );
+                                lens.push(Some(slot));
+                            } else {
+                                lens.push(None);
+                            }
+                        }
+                        for (index, (_, addr)) in cells.iter().enumerate() {
+                            let at_index = fb.ins().iconst(types::I64, index as i64);
+                            let call = fb.ins().call(field_get, &[*addr, node, at_index]);
+                            let answer = fb.inst_results(call)[0];
+                            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, answer, 0);
+                            let cont = fb.create_block();
+                            fb.ins().brif(bad, fail, &[answer.into()], cont, &[]);
+                            fb.switch_to_block(cont);
+                            fb.seal_block(cont);
+                            if let Some(slot) = lens[index] {
+                                let text = fb.ins().load(types::I64, flags, *addr, 0);
+                                let len_call = fb.ins().call(str_len, &[text]);
+                                let len = fb.inst_results(len_call)[0];
+                                let bad_len = fb.ins().icmp_imm(IntCC::SignedLessThan, len, 0);
+                                let next = fb.create_block();
+                                fb.ins().brif(bad_len, fail, &[len.into()], next, &[]);
+                                fb.switch_to_block(next);
+                                fb.seal_block(next);
+                                let at_len = fb.ins().stack_addr(types::I64, slot, 0);
+                                fb.ins().store(flags, len, at_len, 0);
+                            }
+                        }
+                        // `needed = record_size + Σ (4 + len)`.
+                        let mut total = fb.ins().iconst(types::I32, i64::from(element.record_size));
+                        for slot in lens.iter().flatten() {
+                            let at_len = fb.ins().stack_addr(types::I64, *slot, 0);
+                            let len = fb.ins().load(types::I32, flags, at_len, 0);
+                            total = fb.ins().iadd(total, len);
+                            total = fb.ins().iadd_imm(total, 4);
+                        }
+                        let enough = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, total);
+                        let fits = fb.create_block();
+                        let short = fb.create_block();
+                        fb.ins().brif(enough, fits, &[], short, &[]);
+                        fb.switch_to_block(short);
+                        fb.seal_block(short);
+                        let need = fb.ins().ineg(total);
+                        for (_, addr) in &cells {
+                            fb.ins().call(drop_fn, &[*addr]);
+                        }
+                        fb.ins().return_(&[need]);
+                        fb.switch_to_block(fits);
+                        fb.seal_block(fits);
+                        // Scalars land in the record image at their offsets.
+                        for ((_, addr), field) in cells.iter().zip(element.fields.iter()) {
+                            if field.kind != ListElemKind::Scalar {
+                                continue;
+                            }
+                            let word = fb.ins().load(types::I64, flags, *addr, 0);
+                            let at_field = fb.ins().iadd_imm(out, i64::from(field.offset));
+                            if field.width == 4 {
+                                let narrow = fb.ins().ireduce(types::I32, word);
+                                fb.ins().store(flags, narrow, at_field, 0);
+                            } else {
+                                fb.ins().store(flags, word, at_field, 0);
+                            }
+                        }
+                        // Then each `str` as (u32 LE length, bytes).
+                        let mut cursor =
+                            fb.ins().iconst(types::I32, i64::from(element.record_size));
+                        for ((_, addr), slot) in cells.iter().zip(lens.iter()) {
+                            let Some(slot) = slot else { continue };
+                            let text = fb.ins().load(types::I64, flags, *addr, 0);
+                            let at_len = fb.ins().stack_addr(types::I64, *slot, 0);
+                            let len = fb.ins().load(types::I32, flags, at_len, 0);
+                            let wide = fb.ins().uextend(types::I64, cursor);
+                            let at_cursor = fb.ins().iadd(out, wide);
+                            fb.ins().store(flags, len, at_cursor, 0);
+                            let after = fb.ins().iadd_imm(at_cursor, 4);
+                            fb.ins().call(text_copy, &[after, len, text]);
+                            cursor = fb.ins().iadd(cursor, len);
+                            cursor = fb.ins().iadd_imm(cursor, 4);
+                        }
+                        for (_, addr) in &cells {
+                            fb.ins().call(drop_fn, &[*addr]);
+                        }
+                        fb.ins().return_(&[total]);
+                        // The failure arm: report the runtime word, release
+                        // every fetched field Cell, answer -1.
+                        fb.switch_to_block(fail);
+                        fb.seal_block(fail);
+                        let code = fb.block_params(fail)[0];
+                        fb.ins().store(flags, code, status, 0);
+                        for (_, addr) in &cells {
+                            fb.ins().call(drop_fn, &[*addr]);
+                        }
+                        let neg = fb.ins().iconst(types::I32, -1);
+                        fb.ins().return_(&[neg]);
+                    }
+                    ListElemKind::Dyn | ListElemKind::Object => {
+                        let code = fb
+                            .ins()
+                            .iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
+                        fb.ins().store(flags, code, status, 0);
+                        let neg = fb.ins().iconst(types::I32, -1);
+                        fb.ins().return_(&[neg]);
+                    }
+                }
+            }
+        )?;
+    }
+
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit state support: {e}")))
+}
+
+/// Emit the host-visible entry `wrapper` around the MIR function `target`.
+///
+/// Frame: `(state, payload…) -> i32`. The wrapper opens the epoch (for
+/// `init` it writes the root header first), calls the body, and closes the
+/// epoch: a negative body status rolls back and is returned as-is; a clean
+/// body commits, and a poisoned commit (`ERR_QUEUE_FULL`) rolls back and
+/// returns that status. The body's own `i32` result is its status word — a
+/// non-negative result is a success and the wrapper returns 0.
+pub fn emit_entry_wrapper_coff(
+    module: &MirModule,
+    target: &str,
+    wrapper: &str,
+    ty: u32,
+    is_init: bool,
+) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let target_sig = emit::cranelift_sig_of_stateful(module, ty, conv())?;
+    let wrapper_sig = Signature {
+        call_conv: conv(),
+        params: target_sig.params.clone(),
+        returns: vec![AbiParam::new(types::I32)],
+    };
+    let target_id = om
+        .declare_function(target, Linkage::Import, &target_sig)
+        .map_err(|e| MnError::Backend(format!("declare {target}: {e}")))?;
+    let open_id = om
+        .declare_function(
+            STATE_OPEN_SYMBOL,
+            Linkage::Import,
+            &sig(
+                vec![AbiParam::new(types::I64)],
+                vec![AbiParam::new(types::I32)],
+            ),
+        )
+        .map_err(|e| MnError::Backend(format!("declare {STATE_OPEN_SYMBOL}: {e}")))?;
+    let begin_id = om
+        .declare_function(
+            "ac_rt_epoch_begin",
+            Linkage::Import,
+            &sig(
+                vec![AbiParam::new(types::I64)],
+                vec![AbiParam::new(types::I32)],
+            ),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_begin: {e}")))?;
+    let commit_id = om
+        .declare_function(
+            "ac_rt_epoch_commit",
+            Linkage::Import,
+            &sig(vec![], vec![AbiParam::new(types::I32)]),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_commit: {e}")))?;
+    let rollback_id = om
+        .declare_function(
+            "ac_rt_epoch_rollback",
+            Linkage::Import,
+            &sig(vec![], vec![AbiParam::new(types::I32)]),
+        )
+        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_rollback: {e}")))?;
+
+    define_export!(
+        om,
+        wrapper,
+        wrapper_sig.params.clone(),
+        wrapper_sig.returns.clone(),
+        |fb| {
+            let args = entry_params(&fb);
+            let state = args[0];
+            // Both failure blocks take the status word as their only param.
+            let pre_fail = fb.create_block();
+            fb.append_block_param(pre_fail, types::I32);
+            let post_fail = fb.create_block();
+            fb.append_block_param(post_fail, types::I32);
+            if is_init {
+                let open = om.declare_func_in_func(open_id, fb.func);
+                let call = fb.ins().call(open, &[state]);
+                let status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let ready = fb.create_block();
+                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
+                fb.seal_block(ready);
+            }
+            {
+                let begin = om.declare_func_in_func(begin_id, fb.func);
+                let call = fb.ins().call(begin, &[state]);
+                let status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let ready = fb.create_block();
+                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
+                fb.switch_to_block(ready);
+            }
+            let body = om.declare_func_in_func(target_id, fb.func);
+            // The body's leading return is its status word: a negative
+            // status rolls the call back and is the entry's answer. A body
+            // whose MIR result is a text pair carries no status word.
+            let call = fb.ins().call(body, &args);
+            if crate::emit::stateful_carries_status(module, ty) {
+                let body_status = fb.inst_results(call)[0];
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, body_status, 0);
+                let after = fb.create_block();
+                fb.ins()
+                    .brif(bad, post_fail, &[body_status.into()], after, &[]);
+                fb.switch_to_block(after);
+            }
+            let commit = om.declare_func_in_func(commit_id, fb.func);
+            let call = fb.ins().call(commit, &[]);
+            let status = fb.inst_results(call)[0];
+            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+            let done = fb.create_block();
+            fb.ins().brif(bad, post_fail, &[status.into()], done, &[]);
+            fb.switch_to_block(done);
+            let ok = fb.ins().iconst(types::I32, 0);
+            fb.ins().return_(&[ok]);
+            // Before `begin` there is no epoch to roll back.
+            fb.switch_to_block(pre_fail);
+            let status = fb.block_params(pre_fail)[0];
+            fb.ins().return_(&[status]);
+            // After `begin` a failure restores the snapshot first.
+            fb.switch_to_block(post_fail);
+            let status = fb.block_params(post_fail)[0];
+            let rollback = om.declare_func_in_func(rollback_id, fb.func);
+            fb.ins().call(rollback, &[]);
+            fb.ins().return_(&[status]);
+        }
+    )?;
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit {wrapper}: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ace_av_core::contract::MIR_OWNED_SCHEMA;
+    use ace_av_core::mir::{ListTypeRef, MirGlobal, OwnerScope};
+
+    fn module_with(types: Vec<MirType>, globals: Vec<MirGlobal>) -> MirModule {
+        let mut mir = MirModule::new(OwnerScope {
+            schema: MIR_OWNED_SCHEMA.into(),
+            module: "p1167".into(),
+        });
+        mir.types = types;
+        mir.globals = globals;
+        mir
+    }
+
+    /// PLAN-1167 T-01a: a `List` cell takes an 8-byte handle slot in the root.
+    #[test]
+    fn a_list_cell_takes_the_collections_cell_image() {
+        let mir = module_with(
+            vec![MirType::I32, MirType::List(ListTypeRef { elem: 0 })],
+            vec![MirGlobal {
+                name: "rows".into(),
+                ty: 1,
+                mutable: true,
+            }],
+        );
+        let layout = layout(&mir).expect("a list cell lays out");
+        assert_eq!(layout.cells.len(), 1);
+        assert_eq!(layout.cells[0].width, LIST_CELL_BYTES);
+        assert_eq!(layout.cells[0].offset, HEADER_BYTES);
+        assert!(layout.cells[0].is_list, "the slot is a collections Cell");
+        assert!(layout.cells[0].carrier.is_none(), "no scalar carrier");
+        assert!(!layout.cells[0].is_str);
+    }
+
+    /// PLAN-1167 T-01a: an element shape the host cannot read back is refused
+    /// by name, not laid out.
+    #[test]
+    fn an_unsupported_list_element_is_a_named_rejection() {
+        let mir = module_with(
+            vec![
+                MirType::I32,
+                // List<List<int>>: nested containers stay outside the surface.
+                MirType::List(ListTypeRef { elem: 2 }),
+                MirType::List(ListTypeRef { elem: 0 }),
+            ],
+            vec![MirGlobal {
+                name: "grid".into(),
+                ty: 1,
+                mutable: true,
+            }],
+        );
+        let error = layout(&mir).expect_err("nested list elements are refused");
+        assert!(
+            format!("{error}").contains("acmod.state.unsupported-element"),
+            "{error}"
+        );
+    }
+}

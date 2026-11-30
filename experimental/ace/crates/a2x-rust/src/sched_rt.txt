@@ -26,8 +26,17 @@ impl Clone for SchedValue {
 pub fn a2x_v_i(v: i32) -> SchedValue { SchedValue::I(v) }
 pub fn a2x_v_b(v: bool) -> SchedValue { SchedValue::B(v) }
 pub fn a2x_v_s(v: A2xStr) -> SchedValue { SchedValue::S(v) }
+// PLAN-1168 T-03: a unit-returning async body joins the value domain as 0
+// (the future's completion is the observation) and awaiting it yields unit.
+pub fn a2x_v_unit(_v: ()) -> SchedValue { SchedValue::I(0) }
+pub fn a2x_un_unit(_v: SchedValue) {}
 pub fn a2x_v_lit(v: &str) -> SchedValue { SchedValue::S(a2x_str_from_lit(v).unwrap()) }
-pub fn a2x_un_i(v: SchedValue) -> i32 {
+// PLAN-1168 T-04 (actor messages): the mailbox value domain is int32; a
+// message declared as a 64-bit int narrows on send and widens on receive.
+pub fn a2x_v_i64(v: i64) -> SchedValue { SchedValue::I(v as i32) }
+pub fn a2x_un_i64(v: SchedValue) -> i64 {
+    match v { SchedValue::I(x) => x as i64, SchedValue::B(b) => i64::from(b), SchedValue::S(_) => 0 }
+}pub fn a2x_un_i(v: SchedValue) -> i32 {
     match v { SchedValue::I(x) => x, SchedValue::B(b) => i32::from(b), SchedValue::S(_) => 0 }
 }
 pub fn a2x_un_b(v: SchedValue) -> bool {
@@ -54,6 +63,12 @@ pub fn a2x_print_bool(v: bool) { println!("{}", v); }
 pub fn a2x_eprint_str(s: &str) { eprintln!("{}", s); }
 pub fn a2x_eprint_i32(v: i32) { eprintln!("{}", v); }
 pub fn a2x_eprint_bool(v: bool) { eprintln!("{}", v); }
+// PLAN-1168 T-03: float console faces (the ordinary language corpus prints
+// f32/f64 through the same text protocol as the AV lane's Display).
+pub fn a2x_print_f32(v: f32) { println!("{}", v); }
+pub fn a2x_print_f64(v: f64) { println!("{}", v); }
+pub fn a2x_eprint_f32(v: f32) { eprintln!("{}", v); }
+pub fn a2x_eprint_f64(v: f64) { eprintln!("{}", v); }
 
 /// One mailbox envelope: the message, its reply port (0 = send mode) and
 /// the reply sender for ask deliveries.
@@ -129,6 +144,35 @@ pub fn a2x_sched_spawn(
     reg.tasks.len() as i32
 }
 
+// PLAN-1168 T-02 (D-1145-02): a `#[single]` task's static handle. The
+// registry is keyed by the task name: every static access reuses the one
+// driver/mailbox the first spawn created (AV's singleton semantics — two
+// asks on the same name observe the same mailbox).
+thread_local! {
+    static SINGLETON_TASKS: std::cell::RefCell<Vec<(String, i32)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn a2x_sched_singleton(
+    name: &str,
+    cap: i32,
+    inits: Vec<SchedValue>,
+    driver: fn(Vec<SchedValue>),
+) -> i32 {
+    let key = name.to_string();
+    if let Some(handle) = SINGLETON_TASKS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(n, _)| n == &key)
+            .map(|(_, h)| *h)
+    }) {
+        return handle;
+    }
+    let handle = a2x_sched_spawn(cap, inits, driver);
+    SINGLETON_TASKS.with(|t| t.borrow_mut().push((key, handle)));
+    handle
+}
+
 /// PLAN-1067 T-06: a delivery to a stopped/closed (or unknown) task is the
 /// SAME named language error the AV and native lanes report — never the
 /// silent success this lane used to return (three-end divergence found by
@@ -200,8 +244,9 @@ pub fn a2x_sched_reply(value: SchedValue) -> i32 {
 }
 
 pub fn a2x_sched_await(port: i32) -> SchedValue {
-    // PLAN-1067 review R-1067-4: an out-of-range or already-consumed future is
-    // the SAME named outcome as the other two lanes — never a silent zero.
+    // PLAN-1067/PLAN-968 frozen contract: an out-of-range, already-consumed or
+    // closed future is a NAMED process-level sched failure (the lane's
+    // conformance tests assert exit 70 + the named stderr cause).
     let rrx = {
         let mut reg = registry().lock().unwrap();
         let idx = (port - 1).max(0) as usize;
@@ -215,8 +260,6 @@ pub fn a2x_sched_await(port: i32) -> SchedValue {
     };
     match rrx.recv() {
         Ok(v) => v,
-        // The producer closed without publishing: the SAME named outcome the
-        // AV and native lanes report, never a silent zero value.
         Err(_) => a2x_sched_fail("sched: task closed without replying"),
     }
 }
@@ -356,7 +399,17 @@ pub fn a2x_sched_await_any(handle: i32) -> SchedValue {
 /// PLAN-1116 T-02: `go` on a future — materialize the lazy body (its
 /// thread runs to completion at the orderly drain) and discard the port.
 pub fn a2x_sched_detach(handle: i32) -> i32 {
-    let _ = a2x_sched_materialize(handle);
+    // PLAN-1168 T-05: `go` CONSUMES the deferred value — the terminal is
+    // spent, so a later `await` on the same handle is the catchable
+    // already-consumed language error (AV's late-reply `lang.error`).
+    let port = a2x_sched_materialize(handle);
+    if port >= 1 {
+        let mut reg = registry().lock().unwrap();
+        let idx = (port - 1) as usize;
+        if idx < reg.awaiters.len() {
+            reg.awaiters[idx] = None;
+        }
+    }
     0
 }
 

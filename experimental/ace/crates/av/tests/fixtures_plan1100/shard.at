@@ -1,0 +1,43 @@
+// PLAN-1100（T-02）platformer-2d Shard 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/shard.at`
+// （sha256 c50bd09a841cf7e2…）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付）：
+//   * `model { var present = 1 }` → `present int = 1`；
+//   * `shape2d disc { mesh/position: (.cx, .cy)/material/visible: .present }`
+//     → 静态行（`position` 取首实例 shardA 的声明值、`diameter` 取
+//     `mesh2d.circle(0.5)` 的直径；参数化位置与 `visible` 动态绑定在受检
+//     前门外）；
+//   * `obj.despawn(.handle)` pending（对象服务/真销毁不可达；`present`
+//     guard 与一次性计数状态保留）；
+//   * `on { .Grab(ph) -> {…} }` 块形与 `emit .Got(1)` 逐字保留。
+//   * 追加 `view` 观察叶：AV 包观察面对"有 model 字段而无文本叶"的组件具名拒
+//     （cannot surface its state）；原源的可观察面（`visible:` 动态绑定）在
+//     受检前门外，故以绑定文本叶承载字段值，不改玩法。
+node Shard(cx: float, cy: float, geo: Mesh2D, tint: Material2D) {
+    model {
+        present int = 1
+    }
+    msg {
+        Grab(int)
+    }
+    view-2d {
+        shape2d disc {
+            kind: circle
+            position: (4.0, 1.0)
+            diameter: 0.5
+        }
+    }
+    view {
+        text "1" (text: .present)
+    }
+
+    on {
+        .Grab(ph) -> {
+            if present == 1 {
+                present = 0
+                emit .Got(1)
+            }
+        }
+    }
+}

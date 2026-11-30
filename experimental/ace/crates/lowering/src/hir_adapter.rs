@@ -102,7 +102,11 @@ fn add_text_scan_capability(capabilities: &mut Vec<String>, scan: bool) {
 }
 
 /// The required capability list plus the text-scan capability the HIR actually uses.
-fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
+/// PLAN-1163 (T-03): the checked module's MIR capability list — the one
+/// source the whole-module lowering seeds units with. Public so the
+/// native language lane can seed its per-function units identically
+/// (console/1 and text-scan requirements included).
+pub fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
     let scan = checked
         .bundle()
         .modules
@@ -663,11 +667,15 @@ fn lower_checked_collection_family(
     for c in extra_caps {
         out.capabilities.push((*c).to_string());
     }
+    // PLAN-1163 (T-03): the language-values capability also rides the
+    // Nil-only face (the ordinary `null` value) — the native dynamic
+    // value lane's suspension admission needs it, and Nil-only modules
+    // otherwise carry no dynamic cell at all.
     if auto_language
         && module
             .types
             .iter()
-            .any(|t| matches!(t.kind, hir::TypeKind::Dyn))
+            .any(|t| matches!(t.kind, hir::TypeKind::Dyn | hir::TypeKind::Nil))
     {
         out.capabilities
             .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
@@ -744,6 +752,21 @@ fn lower_checked_collection_family(
                         env: None,
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
+                } else if auto_language
+                    && ace_core::source::age_resources::is_gfx_host_symbol(symbol)
+                    && module.defs.iter().any(|def| {
+                        matches!(&def.kind, hir::DefKind::Intrinsic { symbol, .. }
+                            if symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL)
+                    })
+                {
+                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                    let import = out.intern_import(MirImport {
+                        symbol: symbol.clone(),
+                        effect: Effect::Observable,
+                        sig,
+                        env: None,
+                    });
+                    def_map.insert(di as u32, CalleeRef::Import(import));
                 } else if ace_av_core::http_client::is_http_symbol(symbol) {
                     // PLAN-117（round-35 ②）：PLAN-1106 增量入口把 handler 体
                     // 内联进场景 state fn——http 效应随体进入 collections
@@ -766,16 +789,31 @@ fn lower_checked_collection_family(
                     }
                 } else if ace_av_core::json_value::is_json_symbol(symbol)
                     || symbol == ace_av_core::widget_identity::SYMBOL
+                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                    || ace_av_core::shell_host::is_shell_symbol(symbol)
                 {
                     // PLAN-117（round-35 ②）：json 值原语随内联体进入
                     // collections 车道——同 http：目录声明 + PlatformCall
                     // 归入 json 族 host imports（线族门已按 json 族放行）。
-                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
-                    let h = if symbol == ace_av_core::widget_identity::SYMBOL {
-                        ace_av_core::widget_identity::declaration(sig)
+                    let (h, sig) = if symbol == ace_av_core::widget_identity::SYMBOL {
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        (ace_av_core::widget_identity::declaration(sig), sig)
+                    } else if ace_av_core::widget_host::is_widget_host_symbol(symbol) {
+                        let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
+                        let h = ace_av_core::widget_host::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
+                    } else if ace_av_core::shell_host::is_shell_symbol(symbol) {
+                        // PLAN-1150：Shell 宿主内建同律（collections 表下的签名）。
+                        let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, false)?;
+                        let h = ace_av_core::shell_host::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     } else {
-                        ace_av_core::json_value::declaration(symbol, sig)
-                            .map_err(|e| AdapterError::inv(e.code, e.message))?
+                        let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                        let h = ace_av_core::json_value::declaration(symbol, sig)
+                            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                        (h, sig)
                     };
                     if !out.capabilities.contains(&h.capability) {
                         out.capabilities.push(h.capability.clone());
@@ -1019,6 +1057,7 @@ pub fn lower_function_closures_unit(
         capabilities,
         source_snapshot,
         &ModuleScanFacts,
+        false,
     )
 }
 
@@ -1106,6 +1145,7 @@ pub fn lower_function_closures_unit_checked(
         capabilities,
         source_snapshot,
         &checked,
+        false,
     )
 }
 
@@ -1251,12 +1291,52 @@ impl ClosureFacts for CheckedClosureFacts<'_> {
     }
 }
 
+/// PLAN-1170 (T-04): lower ONE `DefKind::Function` OR `DefKind::Method` def
+/// of a checked module to a closures-profile unit — the native language
+/// lane's per-function path. Additive over [`lower_function_closures_unit`]:
+/// a method target lowers as an ordinary function under the owner-qualified
+/// [`mir_name_of_def`] name (the whole-module language path's PLAN-1080
+/// rule) and a referenced method binds as a `fn:<m.<Rec>.<name>>` import.
+/// Function targets and every frozen caller keep byte-identical output
+/// and the frozen credential path (`language = false`). `Ok(None)` = the def is
+/// neither kind.
+pub fn lower_def_closures_unit(
+    bundle: &hir::Bundle,
+    def_id_text: &str,
+    capabilities: &[String],
+    source_snapshot: u64,
+) -> Result<Option<MirModule>, AdapterError> {
+    let module = bundle.modules.first();
+    let lowerable = module.is_some_and(|module| {
+        module.defs.iter().any(|def| {
+            def.id_text == def_id_text
+                && matches!(
+                    def.kind,
+                    hir::DefKind::Function { .. } | hir::DefKind::Method { .. }
+                )
+        })
+    });
+    if !lowerable {
+        return Ok(None);
+    }
+    lower_function_closures_unit_with(
+        bundle,
+        def_id_text,
+        capabilities,
+        source_snapshot,
+        &ModuleScanFacts,
+        true,
+    )
+    .map(Some)
+}
+
 fn lower_function_closures_unit_with(
     bundle: &hir::Bundle,
     def_id_text: &str,
     capabilities: &[String],
     source_snapshot: u64,
     facts: &dyn ClosureFacts,
+    language: bool,
 ) -> Result<MirModule, AdapterError> {
     if bundle.domain != hir::HirDomain::Closures {
         return Err(AdapterError::uns(
@@ -1284,16 +1364,24 @@ fn lower_function_closures_unit_with(
     let mut out = MirModule::closures_unit(owner);
     out.capabilities = capabilities.to_vec();
 
-    // Keep the currently supported whole-module shape check, then find this
-    // unit's body before building imports. Import and env signatures for
-    // unrelated definitions would change this unit's wire fingerprint even
-    // though its body has no dependency on them.
+    // PLAN-1163 (T-03): the ordinary-language bundle declares its
+    // externals (print/… intrinsics) as module defs. The unit lowering
+    // only needs the definitions its body actually references, and an
+    // Intrinsic becomes a host import (the call site's host path handles
+    // it) — so the whole-module scan admits functions and intrinsics,
+    // while every other kind keeps the frozen rejection.
     for def in &module.defs {
-        if !matches!(def.kind, hir::DefKind::Function { .. }) {
-            return Err(AdapterError::uns(
-                "lower.function-kind",
-                "closures source units currently require free functions only".to_string(),
-            ));
+        match def.kind {
+            hir::DefKind::Function { .. } | hir::DefKind::Intrinsic { .. } => {}
+            // PLAN-1170 (T-04): record language are ordinary units on the
+            // language lane (the whole-module path's PLAN-1080 rule).
+            hir::DefKind::Method { .. } if language => {}
+            _ => {
+                return Err(AdapterError::uns(
+                    "lower.function-kind",
+                    "closures source units currently require free functions only".to_string(),
+                ))
+            }
         }
     }
     let Some((di, target_def)) = module
@@ -1307,10 +1395,22 @@ fn lower_function_closures_unit_with(
             format!("no function named `{}` in module", def_id_text),
         ));
     };
-    let hir::DefKind::Function { ty, body, .. } = &target_def.kind else {
-        unreachable!("the function-kind check above covers every definition");
+    let (ty, body, target_name) = match &target_def.kind {
+        hir::DefKind::Function { ty, body, .. } => (*ty, *body, target_def.id_text.clone()),
+        // PLAN-1170 (T-04): a method unit carries the owner-qualified
+        // `m.<Rec>.<name>` name its callers import.
+        hir::DefKind::Method { ty, body, .. } if language => {
+            (*ty, *body, mir_name_of_def(module, di)?)
+        }
+        hir::DefKind::Method { .. } => {
+            return Err(AdapterError::uns(
+                "lower.function-kind",
+                "closures source units currently require free functions only".to_string(),
+            ))
+        }
+        _ => unreachable!("the function-kind check above covers every definition"),
     };
-    let target_sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+    let target_sig = collections_fn_sig_for_def(module, di as u32, ty, &mut out)?;
     let target_body = module.bodies.get(body.0 as usize).ok_or_else(|| {
         AdapterError::inv("lower.body-ref", format!("body {} out of range", body.0))
     })?;
@@ -1332,31 +1432,65 @@ fn lower_function_closures_unit_with(
                 format!("callee def {} out of range", def_index),
             )
         })?;
-        let hir::DefKind::Function { ty, body, .. } = &def.kind else {
-            return Err(AdapterError::uns(
-                "lower.function-kind",
-                "closures source units currently require free functions only".to_string(),
-            ));
-        };
-        let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
-        let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
-        let import = out.intern_import(MirImport {
-            symbol: format!("fn:{}", def.id_text),
-            effect: Effect::Pure,
-            sig,
-            env,
-        });
-        def_map.insert(def_index, CalleeRef::Import(import));
+        match &def.kind {
+            hir::DefKind::Function { ty, body, .. } => {
+                let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
+                let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
+                let import = out.intern_import(MirImport {
+                    symbol: format!("fn:{}", def.id_text),
+                    effect: Effect::Pure,
+                    sig,
+                    env,
+                });
+                def_map.insert(def_index, CalleeRef::Import(import));
+            }
+            // PLAN-1170 (T-04): a referenced method binds as a `fn:` import
+            // under the same owner-qualified name its unit exports. A
+            // method is never a closure body (no body creates it), so the
+            // env declaration is `None` by the shared fact provider.
+            hir::DefKind::Method { ty, body, .. } if language => {
+                let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
+                let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
+                let import = out.intern_import(MirImport {
+                    symbol: format!("fn:{}", mir_name_of_def(module, def_index as usize)?),
+                    effect: Effect::Pure,
+                    sig,
+                    env,
+                });
+                def_map.insert(def_index, CalleeRef::Import(import));
+            }
+            // PLAN-1163 (T-03): a referenced intrinsic becomes a host
+            // import declaration — the call site's host path (HostCall /
+            // PlatformCall) resolves it by symbol; no CalleeRef entry.
+            // PLAN-1170 (T-04): on the language lane the text-scan
+            // intrinsics lower to their own MIR at the call site
+            // (`StrFind`/`StrTrim`/… — the whole-module path's rule); no
+            // CalleeRef, no host declaration. The frozen callers
+            // (`language = false`) keep the named host-table rejection.
+            hir::DefKind::Intrinsic { symbol, ty, .. } => {
+                let text_scan =
+                    language && ace_core::source::adapter::text_scan_signature(symbol).is_some();
+                if !text_scan {
+                    closures_unit_declare_intrinsic(module, def_index, *ty, symbol, &mut out)?;
+                }
+            }
+            _ => {
+                return Err(AdapterError::uns(
+                    "lower.function-kind",
+                    "closures source units currently require free functions only".to_string(),
+                ))
+            }
+        }
     }
     let function = lower_function_with(
         module,
         &mut out,
         di as u32,
-        *body,
+        body,
         target_sig,
         source_snapshot,
         &def_map,
-        target_def.id_text.clone(),
+        target_name,
         false,
         true,
         &BTreeMap::new(),
@@ -1365,6 +1499,53 @@ fn lower_function_closures_unit_with(
     out.funcs.push(function);
     out.entry = 0;
     Ok(out)
+}
+
+/// PLAN-1163 (T-03): the host-import declaration one referenced intrinsic
+/// needs in a closures unit. Only the host-table spellings the call site
+/// resolves by symbol are admitted; anything else stays a named rejection.
+fn closures_unit_declare_intrinsic(
+    module: &hir::Module,
+    def_index: u32,
+    ty: hir::TypeId,
+    symbol: &str,
+    out: &mut MirModule,
+) -> Result<(), AdapterError> {
+    if symbol.starts_with("auto.console.") {
+        let sig = owned_fn_sig_for_def(module, def_index, ty, out, &BTreeMap::new())?;
+        let h = ace_av_core::host::declaration(symbol, sig)
+            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+        out.host_imports.push(h);
+        return Ok(());
+    }
+    if symbol.starts_with("auto.platform.")
+        || ace_av_core::config_document::is_config_symbol(symbol)
+        || ace_av_core::json_value::is_json_symbol(symbol)
+        || symbol == ace_av_core::widget_identity::SYMBOL
+        || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+        || ace_av_core::shell_host::is_shell_symbol(symbol)
+    {
+        let sig = owned_fn_sig_for_def(module, def_index, ty, out, &BTreeMap::new())?;
+        let h = ace_av_core::platform_io::declaration(symbol, sig)
+            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+        out.host_imports.push(h);
+        return Ok(());
+    }
+    if symbol.starts_with("__sched_") {
+        // The scheduler intrinsics are rewritten into SCHED_* operations at
+        // call sites on the scheduler lane (PLAN-1067); the closures unit
+        // lane keeps its named rejection until T-04 decides the wiring.
+        return Err(AdapterError::uns(
+            "lower.intrinsic",
+            format!(
+                "scheduler intrinsic `{symbol}` needs the native scheduler route, which this module cannot take (it carries closures or try/catch)"
+            ),
+        ));
+    }
+    Err(AdapterError::uns(
+        "lower.intrinsic",
+        format!("intrinsic `{symbol}` is outside the closures unit host table"),
+    ))
 }
 
 /// The `fn:` import environment declaration of a referenced def: `None` for
@@ -1402,6 +1583,47 @@ fn closures_env_for_def(
 fn next_import_dummy() -> ImportIdx {
     // placeholder index replaced by the real intern position below
     u32::MAX
+}
+
+/// Lower a widget-host intrinsic signature while keeping Unit-returning ops as `I32` in MIR
+/// so collections/dynamic profiles never intern `MirType::Unit`.
+fn widget_host_fn_sig_for_def(
+    m: &hir::Module,
+    ty: hir::TypeId,
+    out: &mut MirModule,
+    owned_lane: bool,
+) -> Result<TypeIdx, AdapterError> {
+    let Some(td) = m.types.get(ty.0 as usize) else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            format!("widget host signature type {} out of range", ty.0),
+        ));
+    };
+    let hir::TypeKind::Function(sig) = &td.kind else {
+        return Err(AdapterError::inv(
+            "lower.type-ref",
+            "widget host signature is not a function type".to_string(),
+        ));
+    };
+    let mut memo = BTreeMap::new();
+    let mut visiting = std::collections::BTreeSet::new();
+    let mut params = Vec::with_capacity(sig.params.len());
+    for p in &sig.params {
+        let idx = if owned_lane {
+            owned_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        } else {
+            collections_type_idx_of(p, m, out, &mut memo, &mut visiting)?
+        };
+        params.push(idx);
+    }
+    let result = if matches!(sig.result, hir::TypeUse::Builtin(hir::BuiltinType::Unit)) {
+        out.intern_type(MirType::I32)
+    } else if owned_lane {
+        owned_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    } else {
+        collections_type_idx_of(&sig.result, m, out, &mut memo, &mut visiting)?
+    };
+    Ok(out.intern_type(MirType::Fn(FnSig { params, result })))
 }
 
 /// PLAN-864: function signature type under the collections type tables.
@@ -1604,6 +1826,20 @@ pub fn lower_checked_age_package(
         out.owner.schema = ace_av_core::contract::MIR_DYNAMIC_SCHEMA.to_string();
         out.profile = ace_av_core::contract::AV_DYNAMIC_PROFILE.to_string();
         out.capabilities.push(ace_av_core::contract::SHARED_COLLECTION_ARGS_CAPABILITY.into());
+        // PLAN-131 T-20：AGE 包面的 MIR 带上元素视图标记——该面的 HIR 已按
+        // 元素视图裁决（`verify_auto_language_age_elem_view`），MIR verify 据此
+        // 同样放行 bool 文本显示（与组件面 owned 面的 T-16 分支同一契约）。
+        // 带 `av.language-values/1` 的动态模块不加：元素视图面与值面在 MIR 准入
+        // 里是两套能力集，同挂会让值面能力落成 `mir.capability-unknown`
+        // （`age_package_bare_list_preserves_dynamic_records_through_av` 实证）。
+        // 动态 AGE 包面的 bool 显示仍停在 `mir.text-display`，是具名边界。
+        if !out
+            .capabilities
+            .iter()
+            .any(|c| c == ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY)
+        {
+            out.capabilities.push(AGE_ELEM_VIEW_CAPABILITY.into());
+        }
         for function in &mut out.funcs {
             function.owner.schema.clone_from(&out.owner.schema);
         }
@@ -1767,10 +2003,29 @@ fn lower_checked_owned_module(
                 out.host_imports.push(ace_av_core::widget_identity::declaration(sig));
             }
             hir::DefKind::Intrinsic { symbol, ty, .. }
+                if ace_av_core::widget_host::is_widget_host_symbol(symbol) =>
+            {
+                let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, true)?;
+                let h = ace_av_core::widget_host::declaration(symbol, sig)
+                    .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                out.host_imports.push(h);
+            }
+            hir::DefKind::Intrinsic { symbol, ty, .. }
                 if ace_av_core::json_value::is_json_symbol(symbol) =>
             {
                 let sig = owned_fn_sig_for_def(module, di as u32, *ty, &mut out, &BTreeMap::new())?;
                 let h = ace_av_core::json_value::declaration(symbol, sig)
+                    .map_err(|e| AdapterError::inv(e.code, e.message))?;
+                out.host_imports.push(h);
+            }
+            // PLAN-1150：Shell 宿主内建同 json 值原语的声明路径——签名取
+            // 目录给出的精确参数与结果类型（parse → Dyn 槽），归入 host imports。
+            // Unit 结果按控件内建的既有惯例记为 I32（调用点的语句槽是 I32）。
+            hir::DefKind::Intrinsic { symbol, ty, .. }
+                if ace_av_core::shell_host::is_shell_symbol(symbol) =>
+            {
+                let sig = widget_host_fn_sig_for_def(module, *ty, &mut out, true)?;
+                let h = ace_av_core::shell_host::declaration(symbol, sig)
                     .map_err(|e| AdapterError::inv(e.code, e.message))?;
                 out.host_imports.push(h);
             }
@@ -4956,6 +5211,100 @@ k 0
         }
     }
 
+    /// PLAN-1153（026 真语料）：把动态行 `v` 推进记录元素列表 `l`。
+    ///
+    /// AGE 执行面里 handler 现建的对象字面量是 `Object(Dyn)`，经动态列表中转的行是
+    /// 装着记录或对象的 `Dyn`；而 model 字面量列表的行降低成具名记录。原语言里这些
+    /// 是同一种东西（按字段名访问的行），所以在推入点收敧行的表示：
+    ///
+    /// - 值已是记录：原样推入；
+    /// - 值是对象：按记录的声明字段逐个读出（缺字段仍是 `av.dyn.object-missing`
+    ///   拒）、解包成字段类型，聚合成记录再推入；
+    /// - 值是 `Dyn`：运行期判断它装的是对象还是记录，分别走上面两条路。
+    ///
+    /// OBJECT_GET / DYN_TAKE / DYN_IS 都只读，源行保持可继续使用（026 把同一行
+    /// 推进两个列表）。装着其它种类的 `Dyn` 由 DYN_TAKE 以 `DynTypeMismatch` 拒。
+    fn push_dynamic_row(
+        &mut self,
+        list: SlotId,
+        value: SlotId,
+        record_ty: TypeIdx,
+        record: RecordTypeRef,
+        sp: Option<SpanInfo>,
+    ) -> Result<(), AdapterError> {
+        let value_ty = self.slot_ty_all(value);
+        match self.out.types.get(value_ty as usize) {
+            Some(MirType::Record(_)) => {
+                self.emit(MirInstr::ListPush { root: list, value }, sp)
+            }
+            Some(MirType::Object { .. }) => {
+                let row = self.record_from_object(value, record_ty, &record, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)
+            }
+            Some(MirType::Dyn) => {
+                let dyn_ty = self.out.intern_type(MirType::Dyn);
+                let object_ty = self.out.intern_type(MirType::Object { elem: dyn_ty });
+                let bool_ty = self.out.intern_type(MirType::Bool);
+                let holds_object = self.temp_ty(bool_ty)?;
+                self.emit(MirInstr::DynIs { dst: holds_object, src: value, ty: object_ty }, sp)?;
+                let as_object = self.new_block()?;
+                let as_record = self.new_block()?;
+                let done = self.new_block()?;
+                self.set_term(Terminator::Branch {
+                    cond: holds_object,
+                    then: as_object,
+                    else_: as_record,
+                });
+                self.cur = as_object;
+                self.terminated = false;
+                let object = self.temp_ty(object_ty)?;
+                self.emit(MirInstr::DynTake { dst: object, src: value, ty: object_ty }, sp)?;
+                let row = self.record_from_object(object, record_ty, &record, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)?;
+                self.set_term(Terminator::Jump { target: done });
+                self.cur = as_record;
+                self.terminated = false;
+                let row = self.temp_ty(record_ty)?;
+                self.emit(MirInstr::DynTake { dst: row, src: value, ty: record_ty }, sp)?;
+                self.emit(MirInstr::ListPush { root: list, value: row }, sp)?;
+                self.set_term(Terminator::Jump { target: done });
+                self.cur = done;
+                self.terminated = false;
+                Ok(())
+            }
+            _ => self.emit(MirInstr::ListPush { root: list, value }, sp),
+        }
+    }
+
+    /// 按记录的声明字段从对象逐个读出并聚合成记录（见 [`Self::push_dynamic_row`]）。
+    fn record_from_object(
+        &mut self,
+        object: SlotId,
+        record_ty: TypeIdx,
+        record: &RecordTypeRef,
+        sp: Option<SpanInfo>,
+    ) -> Result<SlotId, AdapterError> {
+        let dyn_ty = self.out.intern_type(MirType::Dyn);
+        let str_ty = self.out.intern_type(MirType::Str);
+        let mut fields = Vec::with_capacity(record.fields.len());
+        for field in &record.fields {
+            let key = self.temp_ty(str_ty)?;
+            let name = self.out.intern_const(MirConst::Str(field.name.as_bytes().into()));
+            self.emit(MirInstr::Const { dst: key, value: name }, sp)?;
+            let entry = self.temp_ty(dyn_ty)?;
+            self.emit(
+                MirInstr::ObjectGet { dst: entry, obj: object, key, elem: dyn_ty },
+                sp,
+            )?;
+            let typed = self.temp_ty(field.ty)?;
+            self.emit(MirInstr::DynTake { dst: typed, src: entry, ty: field.ty }, sp)?;
+            fields.push(typed);
+        }
+        let row = self.temp_ty(record_ty)?;
+        self.emit(MirInstr::Aggregate { dst: row, record_ty, operands: fields }, sp)?;
+        Ok(row)
+    }
+
     fn temp_ty(&mut self, ty: TypeIdx) -> Result<SlotId, AdapterError> {
         if let Some(reserve) = self.emission_reserve.as_mut() {
             grow_emission(&mut self.extra_slots, &mut self.emission_bytes, *reserve)?;
@@ -5601,6 +5950,8 @@ k 0
                         hir::DefKind::Intrinsic { symbol, .. }
                             if ace_av_core::json_value::is_json_symbol(symbol)
                                 || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                || ace_av_core::shell_host::is_shell_symbol(symbol)
                     );
                     if self.out.is_host_console_profile()
                         || sched_module
@@ -5684,7 +6035,9 @@ k 0
                                 || symbol.starts_with("auto.platform.")
                                 || ace_av_core::config_document::is_config_symbol(symbol)
                                 || ace_av_core::json_value::is_json_symbol(symbol)
-                                || symbol == ace_av_core::widget_identity::SYMBOL)
+                                || symbol == ace_av_core::widget_identity::SYMBOL
+                                || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                || ace_av_core::shell_host::is_shell_symbol(symbol))
                             {
                                 // fall through to the generic call path
                             } else {
@@ -5717,6 +6070,10 @@ k 0
                                 // dst 按声明的结果类型（parse → Dyn 槽）。
                                 if ace_av_core::json_value::is_json_symbol(symbol)
                                     || symbol == ace_av_core::widget_identity::SYMBOL
+                                    || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+                                    // PLAN-1150：Shell 宿主内建同律——dst 按目录
+                                    // 声明的结果类型（system → Str，query → Dyn）。
+                                    || ace_av_core::shell_host::is_shell_symbol(symbol)
                                 {
                                     let dst = self.temp_ty(ty)?;
                                     self.emit(
@@ -5801,22 +6158,35 @@ k 0
                                     .find(|(n, _)| *n == op.result_port)
                                     .map(|(_, fs)| fs.len())
                                     .unwrap_or(0);
+                                // PLAN-1100：`mesh2d.circle(d)` 收一个直径，而 `Mesh2D`
+                                // 端口 record 是 (w, h)。圆的包围盒在两个字段上都
+                                // 是该直径——形状身份仍由描述面的 `op` 承担（"port
+                                // alone cannot tell the two apart"）。此前该构造器在
+                                // AV 车道恒被 `age-port.arity` 拒（1 ≠ 2）。
+                                let circle_diameter =
+                                    symbol == "age.mesh2d.circle.v1" && arg_slots.len() == 1;
+                                let want = if circle_diameter { 1 } else { want };
                                 if arg_slots.len() != want {
                                     return Err(AdapterError::inv(
                                         "age-port.arity",
                                         format!(
                                             "port constructor `{}` takes {want} field(s); the call carries {}",
-                                            symbol,
-                                            arg_slots.len()
+                                        symbol,
+                                        arg_slots.len()
                                         ),
                                     ));
                                 }
+                                let operands = if circle_diameter {
+                                    vec![arg_slots[0], arg_slots[0]]
+                                } else {
+                                    arg_slots.clone()
+                                };
                                 let dst = self.temp_ty(result_ty)?;
                                 self.emit(
                                     MirInstr::Aggregate {
                                         dst,
                                         record_ty: result_ty,
-                                        operands: arg_slots.clone(),
+                                        operands,
                                     },
                                     sp,
                                 )?;
@@ -7157,7 +7527,21 @@ k 0
                     }
                     _ => v,
                 };
-                self.emit(MirInstr::ListPush { root: l, value: v }, sp)?;
+                // PLAN-1153（026 真语料）：动态行推进**记录元素**列表，见
+                // [`Self::push_dynamic_row`]。
+                let projected = match elem {
+                    Some(e) => match self.out.types.get(e as usize).cloned() {
+                        Some(MirType::Record(record)) => {
+                            self.push_dynamic_row(l, v, e, record, sp)?;
+                            true
+                        }
+                        _ => false,
+                    },
+                    None => false,
+                };
+                if !projected {
+                    self.emit(MirInstr::ListPush { root: l, value: v }, sp)?;
+                }
                 Ok(NO_SLOT)
             }
             hir::ExprKind::ListInsert { list, index, value }
@@ -8461,7 +8845,28 @@ fn lower_function_with_emission(
                         .get(lower.slot_ty_cache[dst as usize] as usize)
                         .cloned();
                     let is_closure = matches!(slot_ty, Some(MirType::Closure(_)));
-                    if is_closure {
+                    // PLAN-1097（011 真语料）：`var c str = input.slice(..)` — the
+                    // Auto profile types `str` as OWNED text while a slice read
+                    // yields a StrView. The binding must materialize the view
+                    // (StrToOwned), never MOVE it (`mir.move-type`).
+                    let view_into_owned_str = matches!(slot_ty, Some(MirType::Str))
+                        && matches!(
+                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                            Some(MirType::StrView)
+                        );
+                    // PLAN-1097 T-03b（028/031 真语料）：a whole-local read of
+                    // owned text is a VALUE copy (`let label = if c { "x" }
+                    // else { group }` keeps `group` readable below). Only a
+                    // named local's slot copies — temps and explicit `.move`
+                    // keep the transfer.
+                    let text_local_copy = lower.owned
+                        && slot_ty == Some(MirType::Str)
+                        && lower.slot_of_local.iter().any(|&s| s == v);
+                    if text_local_copy {
+                        lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                    } else if view_into_owned_str {
+                        lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                    } else if is_closure {
                         lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                     } else if lower.owned {
                         // The binding's slot type decides: owned kinds
@@ -8545,13 +8950,27 @@ fn lower_function_with_emission(
                                     .types
                                     .get(lower.slot_ty_cache[dst as usize] as usize)
                                     .cloned();
+                                let view_into_owned_str =
+                                    matches!(slot_ty, Some(MirType::Str))
+                                        && matches!(
+                                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                                            Some(MirType::StrView)
+                                        );
                                 let is_owned = slot_ty
                                     .as_ref()
                                     .map(|t| {
                                         ace_av_core::ownership::type_is_owned_type_of(lower.out, t)
                                     })
                                     .unwrap_or(false);
-                                if is_owned {
+                                // PLAN-1097 T-03b: the same owned-text value copy
+                                // as the binding arm above (`s = t` keeps `t`).
+                                let text_local_copy = slot_ty == Some(MirType::Str)
+                                    && lower.slot_of_local.iter().any(|&s| s == v);
+                                if text_local_copy {
+                                    lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                                } else if view_into_owned_str {
+                                    lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                                } else if is_owned {
                                     lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                                 } else {
                                     lower.emit(MirInstr::Copy { dst, src: v }, sp)?;

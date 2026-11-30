@@ -286,8 +286,11 @@ pub const EXPECTED_AV_CORE_VERSION: &str = "av.core-i32/1";
 /// PLAN-868: admission mirror of `ace_lowering::MIR_LOWERING_VERSION` —
 /// every av recipe family lowers HIR→MIR through the shared crate; a
 /// lowering contract bump without a mirror update fails the identity axis.
-pub const EXPECTED_MIR_LOWERING_VERSION: &str = "5";
-const EXPECTED_AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "9";
+/// PLAN-1163 T-03 pinned the live lowering contract at v6.
+pub const EXPECTED_MIR_LOWERING_VERSION: &str = "6";
+/// PLAN-1163 T-03: the auto-language lowering contract is v10 (the
+/// Nil-only face declares av.language-values/1).
+const EXPECTED_AUTO_LANGUAGE_MIR_LOWERING_VERSION: &str = "10";
 
 fn expected_mir_lowering_version(family: RecipeFamily) -> &'static str {
     if family == RecipeFamily::LanguageSource {
@@ -396,6 +399,42 @@ fn worker_file_sha256(exe: &Path) -> Result<String, String> {
     // reference; the SHA-256 bytes and admission policy stay identical.
     let bytes = std::fs::read(exe).map_err(|e| format!("read worker exe: {e}"))?;
     Ok(hex(&Sha256::digest(&bytes)))
+}
+
+#[cfg(test)]
+mod import_fixture_tests {
+    use super::*;
+
+    /// V-01: the worker's search-path directory holds EXACTLY the bytes
+    /// admission read — a later change to the authoring file does not reach
+    /// the run — and the file keeps the module's own name.
+    #[test]
+    fn plan1148_fixture_is_materialized_from_the_admitted_bytes() {
+        let root = std::env::temp_dir().join(format!("plan1148-av-{}", std::process::id()));
+        let artifact_dir = root.join("run");
+        std::fs::create_dir_all(&artifact_dir).unwrap();
+        let module = auto_test_case::ir::ResolvedImportModule {
+            virtual_path: "ace-m2/python-1137/pyops_t.py".into(),
+            bytes: b"MARK = 7\n".to_vec(),
+            sha256: "0".repeat(64),
+        };
+        let dir = materialize_import_fixture(&module, &artifact_dir).unwrap();
+        assert_eq!(dir, artifact_dir.join("import-fixture"));
+        assert_eq!(
+            std::fs::read(dir.join("pyops_t.py")).unwrap(),
+            b"MARK = 7\n".to_vec()
+        );
+        // A re-materialization after the admitted bytes changed writes the
+        // new admitted bytes under the same name.
+        let mut changed = module.clone();
+        changed.bytes = b"MARK = 8\n".to_vec();
+        materialize_import_fixture(&changed, &artifact_dir).unwrap();
+        assert_eq!(
+            std::fs::read(dir.join("pyops_t.py")).unwrap(),
+            b"MARK = 8\n".to_vec()
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
 }
 
 #[cfg(test)]
@@ -2019,6 +2058,25 @@ fn run_check_impl(
 }
 
 // Transport changes do not create a second admission/expectation comparator.
+/// PLAN-1148: write the admitted import-fixture bytes under `artifact_dir`
+/// and return the directory the worker puts on the module search path.
+fn materialize_import_fixture(
+    module: &auto_test_case::ir::ResolvedImportModule,
+    artifact_dir: &Path,
+) -> Result<PathBuf, String> {
+    let file_name = module
+        .virtual_path
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("import fixture {:?} has no file name", module.virtual_path))?;
+    let dir = artifact_dir.join("import-fixture");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("import fixture dir: {e}"))?;
+    std::fs::write(dir.join(file_name), &module.bytes)
+        .map_err(|e| format!("import fixture materialization: {e}"))?;
+    Ok(dir)
+}
+
 fn run_check_with_transport(
     case: &ResolvedCase,
     check: &CheckSpec,
@@ -2501,6 +2559,26 @@ fn run_check_with_transport(
             "kind": foreign.kind,
             "provider": foreign.provider,
             "artifact_root": root,
+        });
+    }
+    // PLAN-1148: a case that declares an import fixture hands the worker a
+    // directory holding EXACTLY the bytes `resolve_case` read, hashed and
+    // escape-checked — materialized into this run's own artifact dir, so the
+    // imported module is the admitted one (never a later re-read of the
+    // authoring path) and the fixture never enters the project. The search
+    // path belongs to a prepared foreign provider, so a declaration with no
+    // provider binding would be a claim nothing can honour.
+    if let Some(module) = &case.import_module {
+        if av.foreign.is_none() {
+            return Err(format!(
+                "case declares the import fixture {:?} but its probe binds no foreign provider",
+                module.virtual_path
+            ));
+        }
+        let dir = materialize_import_fixture(module, artifact_dir)?;
+        request["import_module"] = serde_json::json!({
+            "path": module.virtual_path,
+            "dir": dir.display().to_string(),
         });
     }
     if family == RecipeFamily::LanguageSource {
@@ -3138,7 +3216,7 @@ fn run_check_with_transport(
     // admission all inside (F798-R3-07: the formal turnaround gate
     // measures THIS, never a subtraction of parent call time).
     let request_wall_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let receipt = serde_json::json!({
+    let mut receipt = serde_json::json!({
         "recipe": recipe,
         "protocol": AV_WORKER_PROTOCOL,
         "nonce": nonce,
@@ -3167,6 +3245,15 @@ fn run_check_with_transport(
         "request_wall_ms": request_wall_ms,
         "toolchain": probe_toolchain_axes(&exe_sha, family, receipt_core_override),
     });
+    // PLAN-1148: a declared import fixture is a run input — the receipt names
+    // it and the bytes the run was given, so the file is traceable from the
+    // receipt itself, not only through the report's source identity.
+    if let Some(module) = &case.import_module {
+        receipt["import_module"] = serde_json::json!({
+            "path": module.virtual_path,
+            "sha256": module.sha256,
+        });
+    }
     std::fs::write(
         artifact_dir.join("probe-receipt.json"),
         serde_json::to_string_pretty(&receipt).unwrap_or_default(),

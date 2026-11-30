@@ -54,6 +54,12 @@ pub enum LowerMode {
     Numeric,
     /// Numeric units linked with the checked program's scalar global storage.
     Program,
+    /// PLAN-1165: the stateful lane — the `Program` value surface with the
+    /// cells addressed through a caller-owned instance state root. Every
+    /// function's machine frame gains a leading `state: i64`; there is no
+    /// module data object for cells. The MIR itself is unchanged (the
+    /// state word is a machine-ABI addition only).
+    Stateful,
     /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation
     /// build — the `Numeric` value surface point for point, except trap
     /// branches carry their bounded reason to the typed runtime's
@@ -75,6 +81,17 @@ pub enum LowerMode {
     /// scheduler profile is an aggregates superset) plus the SCHED_* task
     /// operations and the console/1 host imports scheduler modules carry.
     Sched,
+    /// PLAN-1163 (T-03): the ordinary-language native lane — the `Numeric`
+    /// value surface point for point, plus the two facts the ordinary
+    /// Auto source form needs that the frozen source lanes never carried:
+    /// (a) console/1 `HostCall` emission (the same guest-side formatting +
+    /// `mn_console_write` shim the console lane owns), and (b) the
+    /// language lowering's `Unit` value (script `fn main()` bodies and
+    /// print-intrinsic slots) as a zero-representation token. Everything
+    /// else — wide carriers, checked numerics, the data/owned instruction
+    /// set — is identical to `Numeric`, so the lane cannot silently widen
+    /// the frozen surface.
+    Language,
 }
 
 impl LowerMode {
@@ -85,7 +102,12 @@ impl LowerMode {
     pub fn numeric_lane(self) -> bool {
         matches!(
             self,
-            LowerMode::Numeric | LowerMode::Program | LowerMode::TrapProbe | LowerMode::Sched
+            LowerMode::Numeric
+                | LowerMode::Program
+                | LowerMode::TrapProbe
+                | LowerMode::Sched
+                | LowerMode::Language
+                | LowerMode::Stateful
         )
     }
 
@@ -98,6 +120,8 @@ impl LowerMode {
                 | LowerMode::Program
                 | LowerMode::TrapProbe
                 | LowerMode::Sched
+                | LowerMode::Language
+                | LowerMode::Stateful
         )
     }
 
@@ -107,10 +131,14 @@ impl LowerMode {
         matches!(self, LowerMode::Typed | LowerMode::TrapProbe)
     }
 
-    /// The lane admits console/1 host calls (console/1 lane and the
-    /// scheduler modules that print from main and from task drivers).
+    /// The lane admits console/1 host calls (console/1 lane, the scheduler
+    /// modules that print from main and from task drivers, and PLAN-1163's
+    /// ordinary-language lane where `print` is the shared source surface).
     pub fn allows_host_calls(self) -> bool {
-        matches!(self, LowerMode::Console | LowerMode::Sched)
+        matches!(
+            self,
+            LowerMode::Console | LowerMode::Sched | LowerMode::Language
+        )
     }
 }
 
@@ -126,6 +154,10 @@ pub enum SchedArgKind {
     /// materialized into a fresh owned buffer by the runtime (the receiver
     /// owns and frees it).
     Str,
+    /// PLAN-1170 (T-02): a wide integer word (i64/u64) rides the payload
+    /// word unchanged — the ordinary-language profile types an `int`
+    /// message handler as I64 (tag 3, an additive `mn.sched.runtime/1` tag).
+    I64,
 }
 
 /// One scheduler callee (a desugared `__task_<Name>` driver or a plain
@@ -164,6 +196,40 @@ pub struct SchedCtx {
 pub fn emit_function(
     unit: &MirModule,
     om: &mut cranelift_object::ObjectModule,
+    fid: cranelift_module::FuncId,
+    import_ids: &[cranelift_module::FuncId],
+    trace_ids: &[(String, cranelift_module::FuncId)],
+    exit_id: cranelift_module::FuncId,
+    ctx: &mut cranelift_codegen::Context,
+    mode: LowerMode,
+    console_write: Option<cranelift_module::FuncId>,
+    conv: cranelift_codegen::isa::CallConv,
+    sched: Option<&SchedCtx>,
+) -> Result<(), String> {
+    emit_function_with(
+        unit,
+        om,
+        fid,
+        import_ids,
+        trace_ids,
+        exit_id,
+        ctx,
+        mode,
+        console_write,
+        conv,
+        sched,
+        false,
+    )
+}
+
+/// `emit_function` for one unit of a program that carries language-error
+/// edges (PLAN-1170 T-03, D-1170-04): `lang_err` admits the failure-value
+/// propagation on the ordinary-language route; `false` is the frozen
+/// emission, byte for byte.
+#[allow(clippy::too_many_arguments)]
+pub fn emit_function_with(
+    unit: &MirModule,
+    om: &mut cranelift_object::ObjectModule,
     _fid: cranelift_module::FuncId,
     import_ids: &[cranelift_module::FuncId],
     trace_ids: &[(String, cranelift_module::FuncId)],
@@ -176,8 +242,15 @@ pub fn emit_function(
     // SCHED_SPAWN/SCHED_GO driver symbols + their parameter kinds); `None`
     // on every other lane — SCHED_* stays the named rejection there.
     sched: Option<&SchedCtx>,
+    // PLAN-1170 T-03 (D-1170-04): the PROGRAM carries language-error edges
+    // and this is the ordinary-language route — the unit then propagates a
+    // failure through the link's language-error record (checked at every
+    // return) and implements `Invoke` / `Raise` / `LangFail`. `false` is the
+    // frozen emission, byte for byte.
+    lang_err: bool,
 ) -> Result<(), String> {
     let f = &unit.funcs[0];
+    let lang_err = lang_err && mode == LowerMode::Language;
 
     let mut fb_ctx = FunctionBuilderContext::new();
     let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
@@ -217,9 +290,15 @@ pub fn emit_function(
                     remaining[*else_ as usize] += 1;
                 }
             }
-            Terminator::Invoke { .. } | Terminator::Raise { .. } => {
-                return Err("mn.invoke: language-error unwind is supported by AV".into())
+            // PLAN-1170 T-03: an error edge is ordinary control flow (a
+            // Branch with both arms on one block counts once, as below).
+            Terminator::Invoke { normal, unwind, .. } => {
+                remaining[*normal as usize] += 1;
+                if unwind != normal {
+                    remaining[*unwind as usize] += 1;
+                }
             }
+            Terminator::Raise { target, .. } => remaining[*target as usize] += 1,
             Terminator::Return { .. } | Terminator::LangFail { .. } => {}
         }
     }
@@ -283,6 +362,12 @@ pub fn emit_function(
             }
             Some(MirType::RecordView(_)) => SlotRep::View(fb.declare_var(types::I64)),
             Some(MirType::MutRef) => SlotRep::Token,
+            // PLAN-1163 (T-03): the language lane's Unit value is a
+            // zero-representation token (script `fn main()` results and the
+            // print intrinsics' call slots). No instruction may READ a
+            // Unit slot — verify already forces every consumer to be
+            // unit-typed; the token simply carries no machine value.
+            Some(MirType::Unit) if mode == LowerMode::Language => SlotRep::Token,
             // PLAN-891 typed carriers: I64/U64/F64 ride I64, F32 rides
             // I32 (low 32 bits, 4-byte storage). Logical kinds stay
             // distinct in admission/fingerprints; the carrier is machine
@@ -295,22 +380,68 @@ pub fn emit_function(
             Some(MirType::F32) if mode.wide_carriers() => {
                 SlotRep::Wide(fb.declare_var(types::I32))
             }
+            // PLAN-1167 T-01b1: a list value is the collections runtime's
+            // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
+            // its address; the root cell uses the same 16-byte image.
+            Some(MirType::List(_))
+            | Some(MirType::Place(_))
+            | Some(MirType::Dyn)
+            | Some(MirType::Object { .. })
+                if mode.wide_carriers() =>
+            {
+                let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ));
+                SlotRep::Agg {
+                    size: 16,
+                    slot: Some(ss),
+                    incoming: None,
+                }
+            }
+            // PLAN-1097 T-03b（D-1097-18）: a `Nil` value on the wide-carrier
+            // lane is the zero Cell (the dynamic lane's zero word) — the
+            // entry placeholder a `Dyn`-typed local is initialized with.
+            Some(MirType::Nil) if mode.wide_carriers() => {
+                let ss = fb.create_sized_stack_slot(StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ));
+                SlotRep::Agg {
+                    size: 16,
+                    slot: Some(ss),
+                    incoming: None,
+                }
+            }
+            // A list/place slot in the scalar-only lane stays a named
+            // rejection (PLAN-1167 admits it only where wide carriers exist).
+            Some(
+                MirType::List(_)
+                | MirType::Place(_)
+                | MirType::Dyn
+                | MirType::Object { .. },
+            ) => {
+                return Err(format!(
+                    "slot {si} type {} (list/place/dyn/object) needs the wide-carrier lane",
+                    s.ty
+                ))
+            }
             Some(
                 MirType::I64
                 | MirType::U64
                 | MirType::F32
                 | MirType::F64
                 | MirType::Fn(_)
-                | MirType::List(_)
                 | MirType::Variant(_)
-                | MirType::Place(_)
                 | MirType::Closure(_)
-                | MirType::Dyn
                 // PLAN-862's entry-unit Unit type (av.entry-unit/1) is a
                 // fourth profile's value — a named rejection keeps mn's
                 // admitted set frozen at the three shared profiles.
                 | MirType::Unit
-                // PLAN-964: Nil is a zero-width null value; Object is the
+                // PLAN-1167: Object slots are the collections OBJECT image.
+            // PLAN-964: Nil is a zero-width null value; Object is the
                 // shared object cell — both outside the mn data/owned
                 // surface (the instruction gate below already rejects the
                 // object opcodes; these arms keep the type match total).
@@ -331,8 +462,9 @@ pub fn emit_function(
                     ));
                 }
                 return Err(format!(
-                    "slot {si} type {} is outside the mn data/owned surface",
-                    s.ty
+                    "slot {si} type {} ({:?}) is outside the mn data/owned surface",
+                    s.ty,
+                    unit.types.get(s.ty as usize)
                 ))
             }
             None => return Err(format!("slot {si} type {} is missing", s.ty)),
@@ -346,6 +478,7 @@ pub fn emit_function(
     let sweep = sweep_order(unit, f, &str_paths, owned_domain);
 
     let mut fx = FnLowerer {
+        state: None,
         fb: &mut fb,
         om,
         unit,
@@ -368,6 +501,11 @@ pub fn emit_function(
         lit_ids: BTreeMap::new(),
         outlen_slot: None,
         trap_block: None,
+        status_fail: None,
+        status_channel: false,
+        type_descriptors: None,
+        json_words: None,
+        json_table: None,
         typed_trap_block: None,
         console_write: None,
         console_scratch: None,
@@ -376,6 +514,11 @@ pub fn emit_function(
         sched_span: None,
         sched_refs: BTreeMap::new(),
         sched_callee_refs: BTreeMap::new(),
+        lang_err,
+        lang_error_ref: None,
+        lang_sweep_block: None,
+        lang_zero_block: None,
+        lang_invoke_result: None,
         blocks,
     };
     fx.sweep_live = !fx.sweep.is_empty();
@@ -403,12 +546,18 @@ pub fn emit_function(
     let params: Vec<_> = (0..n_params)
         .map(|i| fx.fb.block_params(entry_block)[i])
         .collect();
+    // PLAN-1165: the stateful lane's leading `state` word is not a MIR
+    // slot; every MIR parameter starts one machine parameter later.
+    if fx.mode == LowerMode::Stateful {
+        fx.state = Some(params[0]);
+        fx.status_channel = crate::emit::stateful_carries_status(&fx.unit, f.sig);
+    }
     {
         // Entry zeroing FIRST (freeze §2): every own-storage owned-capable
         // slot starts as a zeroed pointer; machine params then overwrite
         // the param slots. Scalar-only units emit nothing here.
         fx.emit_entry_zeroing()?;
-        let mut pi = 0usize;
+        let mut pi = usize::from(fx.mode == LowerMode::Stateful);
         for (si, s) in f.slots.iter().enumerate() {
             if s.kind != SlotKind::Param {
                 continue;
@@ -439,15 +588,25 @@ pub fn emit_function(
                     fx.fb.def_var(v, pv);
                 }
                 SlotRep::Agg { size, slot, .. } => {
-                    // Data domain: the param gets a PRIVATE copy of the
-                    // caller's aggregate (AV shares params into callee
-                    // frame slots — callee writes stay private).
                     let pv = params[pi];
                     pi += 1;
                     let ss = slot.expect("own-storage aggregate has a stack slot");
                     let dst = fx.fb.ins().stack_addr(types::I64, ss, 0);
                     let ty = s.ty;
-                    fx.copy_agg_bytes(dst, pv, size, ty);
+                    // PLAN-1167 T-03: a list param carries the borrowed
+                    // collections handle; the callee's cell image aliases it
+                    // with `owned = 0` (no cross-unit free).
+                    if matches!(fx.mir_type(ty)?, MirType::List(_)) {
+                        let flags = MemFlags::new();
+                        fx.fb.ins().store(flags, pv, dst, 0);
+                        let zero = fx.fb.ins().iconst(types::I64, 0);
+                        fx.fb.ins().store(flags, zero, dst, 8);
+                    } else {
+                        // Data domain: the param gets a PRIVATE copy of the
+                        // caller's aggregate (AV shares params into callee
+                        // frame slots — callee writes stay private).
+                        fx.copy_agg_bytes(dst, pv, size, ty);
+                    }
                 }
                 SlotRep::View(v) => {
                     let pv = params[pi];
@@ -501,6 +660,64 @@ pub fn emit_function(
             }
             fx.emit_instr(instr)
                 .map_err(|e| format!("`{}`: {e}", f.name))?;
+            // PLAN-1170 T-03: with no `Invoke` guarding this block, a call
+            // that failed leaves the frame at once (the frame's own
+            // pending-failure exit; the record stays set for the caller).
+            if fx.lang_err
+                && !matches!(b.term, Terminator::Invoke { .. })
+                && matches!(instr, MirInstr::Call { .. })
+            {
+                let set = fx
+                    .lang_error_set()
+                    .map_err(|e| format!("`{}`: {e}", f.name))?;
+                let raise = fx.lang_sweep_return_block();
+                let next = fx.fb.create_block();
+                fx.fb.ins().brif(set, raise, &[], next, &[]);
+                // Its one predecessor is declared — seal now (a block sealed
+                // late would not see a value defined through another path).
+                fx.fb.seal_block(next);
+                fx.fb.switch_to_block(next);
+            }
+        }
+        // PLAN-1170 T-03: the result slot an `Invoke` zeroes on its
+        // exceptional edge (`MirBlock::invoke_result_slot` is av-core-
+        // private).
+        fx.lang_invoke_result = match (&b.term, b.instrs.last()) {
+            (Terminator::Invoke { .. }, Some(last)) => match last {
+                MirInstr::Call { dst, .. }
+                | MirInstr::CallClosure { dst, .. }
+                | MirInstr::ListGet { dst, .. }
+                | MirInstr::ListPlace { dst, .. }
+                | MirInstr::ForeignCall { dst, .. }
+                | MirInstr::HttpCall { dst, .. }
+                | MirInstr::SchedAwait { dst, .. } => Some(*dst),
+                _ => None,
+            },
+            _ => None,
+        };
+        if fx.lang_err {
+            if let (Terminator::Invoke { .. }, Some(last)) = (&b.term, b.instrs.last()) {
+                if matches!(
+                    last,
+                    MirInstr::ListGet { .. }
+                        | MirInstr::ListPlace { .. }
+                        | MirInstr::ForeignCall { .. }
+                        | MirInstr::HttpCall { .. }
+                        | MirInstr::SchedAwait { .. }
+                ) {
+                    return Err(format!(
+                        "`{}`: mn.invoke: a guarded {} on the generic language route keeps its named trap; the catchable form is admitted on the collections lane",
+                        f.name,
+                        match last {
+                            MirInstr::ListGet { .. } => "list read",
+                            MirInstr::ListPlace { .. } => "list place",
+                            MirInstr::ForeignCall { .. } => "foreign call",
+                            MirInstr::HttpCall { .. } => "http call",
+                            _ => "scheduler await",
+                        }
+                    ));
+                }
+            }
         }
         fx.emit_term(&b.term)
             .map_err(|e| format!("`{}`: {e}", f.name))?;
@@ -523,8 +740,14 @@ pub fn emit_function(
                     touch(&mut fx, *else_, &mut sealed, &mut remaining);
                 }
             }
-            Terminator::Invoke { .. } | Terminator::Raise { .. } => {
-                return Err("mn.invoke: language-error unwind is supported by AV".into())
+            Terminator::Invoke { normal, unwind, .. } => {
+                touch(&mut fx, *normal, &mut sealed, &mut remaining);
+                if unwind != normal {
+                    touch(&mut fx, *unwind, &mut sealed, &mut remaining);
+                }
+            }
+            Terminator::Raise { target, .. } => {
+                touch(&mut fx, *target, &mut sealed, &mut remaining);
             }
             Terminator::Return { .. } | Terminator::LangFail { .. } => {}
         }
@@ -541,6 +764,78 @@ pub fn emit_function(
     // Trap block (only when some guard referenced it): the all-exit sweep
     // already ran at each trap BRANCH site (freeze §2); the block itself
     // is ExitProcess(70) followed by an unreachable trap.
+    // PLAN-1165 B-3: the stateful failure exit — return `(status, zero…)`.
+    if let Some(block) = fx.status_fail.take() {
+        fx.fb.switch_to_block(block);
+        fx.fb.seal_block(block);
+        // PLAN-1167 D-1167-03: the single failure sweep lives here.
+        fx.emit_exit_sweep(None)
+            .map_err(|e| format!("{}: failure sweep: {e}", f.name))?;
+        let status = fx.fb.block_params(block)[0];
+        // A status-carrying frame leads with the word; a text leaf's
+        // `(ptr, len)` frame reports the same word as a negative length.
+        let mut rets = if fx.status_channel {
+            vec![status]
+        } else {
+            Vec::new()
+        };
+        let skip = usize::from(fx.status_channel);
+        let widths: Vec<_> = fx
+            .fb
+            .func
+            .signature
+            .returns
+            .iter()
+            .skip(skip)
+            .map(|r| r.value_type)
+            .collect();
+        for ty in widths {
+            if !fx.status_channel && ty == types::I32 {
+                rets.push(status);
+                continue;
+            }
+            let zero = match ty {
+                types::F32 => fx.fb.ins().f32const(0.0),
+                types::F64 => fx.fb.ins().f64const(0.0),
+                other => fx.fb.ins().iconst(other, 0),
+            };
+            rets.push(zero);
+        }
+        fx.fb.ins().return_(&rets);
+    }
+    // PLAN-1170 T-03: the pending-failure exit. A frame whose error record
+    // is set at a `Return` releases its own buffers here (AV's callee-frame
+    // pop) and answers zero values; a `LangFail` already swept (minus its
+    // message) and jumps straight to the zero return.
+    if let Some(block) = fx.lang_sweep_block.take() {
+        fx.fb.switch_to_block(block);
+        fx.fb.seal_block(block);
+        fx.emit_exit_sweep(None)
+            .map_err(|e| format!("{}: failure sweep: {e}", f.name))?;
+        let zero = fx.lang_zero_return_block();
+        fx.fb.ins().jump(zero, &[]);
+    }
+    if let Some(block) = fx.lang_zero_block.take() {
+        fx.fb.switch_to_block(block);
+        fx.fb.seal_block(block);
+        let widths: Vec<types::Type> = fx
+            .fb
+            .func
+            .signature
+            .returns
+            .iter()
+            .map(|r| r.value_type)
+            .collect();
+        let rets: Vec<Value> = widths
+            .into_iter()
+            .map(|ty| match ty {
+                types::F32 => fx.fb.ins().f32const(0.0),
+                types::F64 => fx.fb.ins().f64const(0.0),
+                other => fx.fb.ins().iconst(other, 0),
+            })
+            .collect();
+        fx.fb.ins().return_(&rets);
+    }
     if let Some(trap) = fx.trap_block.take() {
         fx.fb.switch_to_block(trap);
         fx.fb.seal_block(trap);
@@ -587,6 +882,33 @@ pub fn emit_function(
     Ok(())
 }
 
+/// PLAN-1167: the instruction name for a rejected collections-domain op, so a
+/// page's first error names what is still missing.
+fn collection_instr_name(i: &MirInstr) -> &'static str {
+    match i {
+        MirInstr::ListNew { .. } => "list_new",
+        MirInstr::ListLen { .. } => "list_len",
+        MirInstr::ListCap { .. } => "list_cap",
+        MirInstr::ListGet { .. } => "list_get",
+        MirInstr::ListPush { .. } => "list_push",
+        MirInstr::ListInsert { .. } => "list_insert",
+        MirInstr::ListSet { .. } => "list_set",
+        MirInstr::ListRemove { .. } => "list_remove",
+        MirInstr::ListFieldGet { .. } => "list_field_get",
+        MirInstr::ListFieldSet { .. } => "list_field_set",
+        MirInstr::ListFieldView { .. } => "list_field_view",
+        MirInstr::ListPlace { .. } => "list_place",
+        MirInstr::PlaceGet { .. } => "place_get",
+        MirInstr::PlaceSet { .. } => "place_set",
+        MirInstr::VariantPack { .. } => "variant_pack",
+        MirInstr::VariantDisc { .. } => "variant_disc",
+        MirInstr::VariantGuard { .. } => "variant_guard",
+        MirInstr::VariantProject { .. } => "variant_project",
+        MirInstr::VariantSwitch { .. } => "variant_switch",
+        _ => "collections-op",
+    }
+}
+
 /// How one MIR slot lives in the emitted function.
 #[derive(Clone, Copy, Debug)]
 enum SlotRep {
@@ -626,7 +948,16 @@ fn sweep_order(
         let ty = f.slots[si].ty;
         match unit.types.get(ty as usize) {
             Some(MirType::Str) => true,
-            Some(MirType::Record(_)) => str_paths.get(&ty).map(|p| !p.is_empty()).unwrap_or(false),
+            Some(MirType::Record(_)) => {
+                str_paths.get(&ty).map(|p| !p.is_empty()).unwrap_or(false)
+                    || layout::list_field_paths(unit, ty)
+                        .map(|p| !p.is_empty())
+                        .unwrap_or(false)
+            }
+            // PLAN-1167: a list/Dyn local owning a collections node drops it
+            // at the exit sweep; a borrowed image (`owned = 0`) releases
+            // nothing, so sweeping every such slot is safe.
+            Some(MirType::List(_)) | Some(MirType::Dyn) | Some(MirType::Object { .. }) => true,
             _ => false,
         }
     };
@@ -678,6 +1009,15 @@ struct FnLowerer<'a, 'b> {
     unit: &'a MirModule,
     exit_id: cranelift_module::FuncId,
     mode: LowerMode,
+    /// PLAN-1167: the module's collections descriptors (built on first Dyn use).
+    type_descriptors: Option<Vec<crate::collections_layout::Descriptor>>,
+    /// PLAN-1097 T-03c: the module's JSON descriptor words and its record/
+    /// list type table, in read-only data (declared on first `json.*` use).
+    json_words: Option<cranelift_module::DataId>,
+    json_table: Option<(cranelift_module::DataId, usize)>,
+    /// PLAN-1165: the instance state root of the function being lowered
+    /// (the leading machine parameter; `None` outside the stateful lane).
+    state: Option<Value>,
     /// PLAN-1040: the target call convention of this emission (Windows
     /// fastcall for the frozen COFF lane, System V for the Linux ELF lane).
     conv: cranelift_codegen::isa::CallConv,
@@ -706,6 +1046,12 @@ struct FnLowerer<'a, 'b> {
     /// One shared 4-byte ABI-C out-length slot per function.
     outlen_slot: Option<StackSlot>,
     trap_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: the status-failure exit of a stateful function
+    /// (one i32 param = the named status word).
+    status_fail: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1165 B-3: does this frame lead its returns with the status
+    /// word? Every stateful frame except a text leaf's `(ptr, len)`.
+    status_channel: bool,
     /// Typed trap block (one i32 param = bounded reason; typed mode only).
     typed_trap_block: Option<(cranelift_codegen::ir::Block, FuncRef)>,
     /// PLAN-947: console shim call ref (console mode only).
@@ -719,6 +1065,21 @@ struct FnLowerer<'a, 'b> {
     sched_span: Option<ace_av_core::SpanInfo>,
     sched_refs: BTreeMap<&'static str, FuncRef>,
     sched_callee_refs: BTreeMap<u32, FuncRef>,
+    /// PLAN-1170 T-03: this unit propagates language errors (the ordinary-
+    /// language route of a program with error edges).
+    lang_err: bool,
+    /// PLAN-1170 T-03: the link's language-error record accessor.
+    lang_error_ref: Option<FuncRef>,
+    /// PLAN-1170 T-03: the shared pending-failure exit of a return — the
+    /// all-exit sweep, then the zero-return block (created on first use).
+    lang_sweep_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1170 T-03: the shared zero-value return of a failed frame
+    /// (created on first use).
+    lang_zero_block: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1170 T-03: the result slot of the fallible instruction the
+    /// `Invoke` being emitted follows (set by the block loop, read by the
+    /// terminator).
+    lang_invoke_result: Option<u32>,
     blocks: Vec<cranelift_codegen::ir::Block>,
 }
 
@@ -864,8 +1225,101 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
+    /// PLAN-1165 B-4: clone a record's owned leaves from `src_addr` into
+    /// `dst_addr`, releasing the destination's own leaves first. Both are
+    /// plain byte addresses (a root cell or an aggregate slot).
+    fn clone_record_to_addr(
+        &mut self,
+        dst_addr: Value,
+        src_addr: Value,
+        ty: u32,
+        size: u64,
+    ) -> Result<(), String> {
+        let flags = MemFlags::trusted();
+        let paths = self.paths_of(ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let old = self.fb.ins().load(types::I64, flags, dst_addr, off);
+            self.rt_free(old);
+        }
+        self.copy_agg_bytes(dst_addr, src_addr, size, ty);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let sp = self.fb.ins().load(types::I64, flags, src_addr, off);
+            let sl = self.fb.ins().load(types::I32, flags, src_addr, off + 8);
+            let (np, nl) =
+                self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+            self.negative_guard(nl)?;
+            self.fb.ins().store(flags, np, dst_addr, off);
+            self.fb.ins().store(flags, nl, dst_addr, off + 8);
+        }
+        Ok(())
+    }
+
     fn paths_of(&self, ty: u32) -> Vec<Vec<u16>> {
         self.str_paths.get(&ty).cloned().unwrap_or_default()
+    }
+
+    /// PLAN-1097 T-03b（D-1097-16）: the nested-list-field paths of a record
+    /// type. A list field is the 16-byte Cell image at its field offset; it
+    /// is an owned leaf beside the `Str` paths (same free/transfer/clone
+    /// discipline, through the collections runtime). Empty off the
+    /// wide-carrier lane, where a list field is a named rejection instead.
+    fn list_paths_of(&self, ty: u32) -> Result<Vec<Vec<u16>>, String> {
+        if !self.mode.wide_carriers() {
+            return Ok(Vec::new());
+        }
+        layout::list_field_paths(self.unit, ty).map_err(|e| format!("list paths of {ty}: {e:?}"))
+    }
+
+    /// `mn_coll_drop` over every nested-list leaf of the record at `addr`
+    /// (a zeroed/borrowed image releases nothing).
+    fn drop_list_paths(&mut self, addr: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)?;
+            let at = self.addr_plus(addr, off as i32);
+            self.fb.ins().call(drop, &[at]);
+        }
+        Ok(())
+    }
+
+    /// Zero every nested-list leaf of the record at `addr` (a transfer out:
+    /// the image moved, the leaf no longer owns the node).
+    fn zero_list_paths(&mut self, addr: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        let flags = MemFlags::trusted();
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            self.fb.ins().store(flags, zero, addr, off);
+            self.fb.ins().store(flags, zero, addr, off + 8);
+        }
+        Ok(())
+    }
+
+    /// `mn_coll_clone` from every nested-list leaf of the record at `src`
+    /// into the same leaf of the record at `dst` (a deep copy: the runtime's
+    /// checked reference copy).
+    fn clone_list_paths(&mut self, dst: Value, src: Value, ty: u32) -> Result<(), String> {
+        let paths = self.list_paths_of(ty)?;
+        for p in &paths {
+            let off = self.path_offset_of(ty, p)? as i32;
+            let d = self.addr_plus(dst, off);
+            let sp = self.addr_plus(src, off);
+            let r = self.coll_i32_call(
+                "mn_coll_clone",
+                &[types::I64, types::I64],
+                &[d, sp],
+            )?;
+            let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
+            self.negative_guard_reason(r, 23)?;
+        }
+        Ok(())
     }
 
     fn path_offset_of(&mut self, base_ty: u32, path: &[u16]) -> Result<u64, String> {
@@ -910,7 +1364,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         continue; // caller memory — never zeroed here
                     }
                     let paths = self.paths_of(ty);
-                    if paths.is_empty() {
+                    let list_paths = self.list_paths_of(ty)?;
+                    if paths.is_empty() && list_paths.is_empty() {
                         continue;
                     }
                     let addr = self.agg_addr(si)?;
@@ -920,6 +1375,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let off = self.path_offset_of(ty, p)? as i32;
                         self.fb.ins().store(flags, zero, addr, off);
                     }
+                    self.zero_list_paths(addr, ty)?;
                 }
                 _ => {}
             }
@@ -938,6 +1394,68 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     ) -> cranelift_codegen::ir::Value {
         let c = self.fb.ins().icmp(cc, a, b);
         self.fb.ins().uextend(types::I32, c)
+    }
+
+    /// PLAN-1165 B-3: the stateful failure exit. Every guard inside a
+    /// stateful function jumps here with a negative status word; the block
+    /// returns `(status, zero…)` — never `ExitProcess`.
+    fn ensure_status_fail_block(&mut self) -> cranelift_codegen::ir::Block {
+        if let Some(b) = self.status_fail {
+            return b;
+        }
+        let block = self.fb.create_block();
+        self.fb.append_block_param(block, types::I32);
+        self.status_fail = Some(block);
+        block
+    }
+
+    /// The machine returns of a call, minus the status word the callee
+    /// carries (a text leaf keeps its `(ptr, len)` shape).
+    fn call_results(&self, call: cranelift_codegen::ir::Inst, status: bool) -> &[Value] {
+        let results = self.fb.func.dfg.inst_results(call);
+        if status {
+            &results[1..]
+        } else {
+            results
+        }
+    }
+
+    /// Emit one call and, on the stateful lane, propagate a negative
+    /// status: sweep the owned slots and leave through the failure block.
+    fn emit_checked_call(
+        &mut self,
+        callee: FuncRef,
+        argv: &[Value],
+        status: bool,
+    ) -> Result<cranelift_codegen::ir::Inst, String> {
+        let call = self.fb.ins().call(callee, argv);
+        if status {
+            let status = self.fb.func.dfg.inst_results(call)[0];
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status, zero);
+            let fail = self.ensure_status_fail_block();
+            let cont = self.fb.create_block();
+            // PLAN-1167 D-1167-03: the failure block owns the one sweep —
+            // a per-site copy made CLIF growth quadratic in the number of
+            // checked calls (regalloc2's vreg ceiling -> CodeTooLarge).
+            self.fb.ins().brif(bad, fail, &[status.into()], cont, &[]);
+            self.fb.switch_to_block(cont);
+            self.fb.seal_block(cont);
+        }
+        Ok(call)
+    }
+
+    /// The lane's return: status `0` leads a status-carrying frame.
+    fn ret(&mut self, values: &[Value]) {
+        if self.status_channel {
+            let zero = self.fb.ins().iconst(types::I32, 0);
+            let mut all = Vec::with_capacity(values.len() + 1);
+            all.push(zero);
+            all.extend_from_slice(values);
+            self.fb.ins().return_(&all);
+        } else {
+            self.fb.ins().return_(values);
+        }
     }
 
     fn ensure_trap_block(&mut self) -> cranelift_codegen::ir::Block {
@@ -967,6 +1485,85 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    /// PLAN-1167 T-03 (AC-HOST): `storage.get(key)` — read through a 4 KiB
+    /// stack scratch, then an owned text result (absent key = empty).
+    fn emit_storage_get(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let key = args
+            .first()
+            .copied()
+            .ok_or_else(|| "storage.get needs a key argument".to_string())?;
+        let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
+        const SCRATCH: u32 = 4096;
+        let ss = self
+            .fb
+            .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                SCRATCH,
+                3,
+            ));
+        let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
+        let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
+        let r = self.coll_i32_call(
+            "ac_rt_storage_get",
+            &[types::I64, types::I32, types::I64, types::I32],
+            &[kp, kl, buf, cap],
+        )?;
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
+        let fail = self.ensure_status_fail_block();
+        let owned = self.fb.create_block();
+        self.fb.append_block_param(owned, types::I32);
+        let minus_one = self.fb.ins().iconst(types::I32, -1);
+        self.fb
+            .ins()
+            .brif(bad, fail, &[minus_one.into()], owned, &[r.into()]);
+        self.fb.switch_to_block(owned);
+        self.fb.seal_block(owned);
+        let len = self.fb.block_params(owned)[0];
+        let is_empty = self.fb.ins().icmp_imm(IntCC::Equal, len, 0);
+        let ret_empty = self.fb.create_block();
+        let ret_copy = self.fb.create_block();
+        self.fb.ins().brif(is_empty, ret_empty, &[], ret_copy, &[]);
+        self.fb.switch_to_block(ret_empty);
+        self.fb.seal_block(ret_empty);
+        self.zero_pair(dst)?;
+        let join = self.fb.create_block();
+        self.fb.ins().jump(join, &[]);
+        self.fb.switch_to_block(ret_copy);
+        self.fb.seal_block(ret_copy);
+        let (p, l) =
+            self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[buf, len])?;
+        self.negative_guard(l)?;
+        self.replace_owned_text(dst, p, l)?;
+        self.fb.ins().jump(join, &[]);
+        self.fb.switch_to_block(join);
+        self.fb.seal_block(join);
+        Ok(())
+    }
+
+    /// PLAN-1167 T-03 (AC-HOST): `storage.set(key, value)` answers the unit
+    /// status (`0`/negative).
+    fn emit_storage_set(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let key = args
+            .first()
+            .copied()
+            .ok_or_else(|| "storage.set needs a key".to_string())?;
+        let value = args
+            .get(1)
+            .copied()
+            .ok_or_else(|| "storage.set needs a value".to_string())?;
+        let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
+        let (vp, vl) = (self.use_ptr(value)?, self.use_len(value)?);
+        let r = self.coll_i32_call(
+            "ac_rt_storage_set",
+            &[types::I64, types::I32, types::I64, types::I32],
+            &[kp, kl, vp, vl],
+        )?;
+        self.negative_guard(r)?;
+        self.def_scalar(dst, r)?;
+        Ok(())
+    }
+
     fn console_write_ref(&mut self) -> Result<FuncRef, String> {
         if let Some(r) = self.console_write {
             return Ok(r);
@@ -986,6 +1583,47 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.fb
             .ins()
             .store(cranelift_codegen::ir::MemFlags::trusted(), b, addr, 0);
+    }
+
+    /// PLAN-1170 T-05: copy a runtime-owned text (`ptr`, `len`) into the
+    /// console scratch buffer at offset 0, append the LF, answer
+    /// `(buffer base, len + 1)` for the per-call budget and the dispatch.
+    /// The owner stays alive until the dispatch (the slot sweep frees it
+    /// afterwards, like every owned temp).
+    fn console_copy_owned(
+        &mut self,
+        buf_base: Value,
+        ptr: Value,
+        len: Value,
+    ) -> Result<(Value, Value), String> {
+        use cranelift_codegen::ir::condcodes::IntCC;
+        let flags = MemFlags::trusted();
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        let one64 = self.fb.ins().iconst(types::I64, 1);
+        let len64 = self.fb.ins().uextend(types::I64, len);
+        let loop_blk = self.fb.create_block();
+        let done_blk = self.fb.create_block();
+        self.fb.append_block_param(loop_blk, types::I64); // i
+        self.fb.ins().jump(loop_blk, &[zero.into()]);
+        self.fb.switch_to_block(loop_blk);
+        let i = self.fb.block_params(loop_blk)[0];
+        let more = self.fb.ins().icmp(IntCC::UnsignedLessThan, i, len64);
+        let body = self.fb.create_block();
+        self.fb.ins().brif(more, body, &[], done_blk, &[]);
+        self.fb.seal_block(body);
+        self.fb.switch_to_block(body);
+        let src = self.fb.ins().iadd(ptr, i);
+        let byte = self.fb.ins().load(types::I8, flags, src, 0);
+        let dst = self.fb.ins().iadd(buf_base, i);
+        self.fb.ins().store(flags, byte, dst, 0);
+        let next = self.fb.ins().iadd(i, one64);
+        self.fb.ins().jump(loop_blk, &[next.into()]);
+        self.fb.seal_block(loop_blk);
+        self.fb.seal_block(done_blk);
+        self.fb.switch_to_block(done_blk);
+        self.console_putc(buf_base, len64, b'\n' as i64);
+        let total = self.fb.ins().iadd(len64, one64);
+        Ok((buf_base, total))
     }
 
     /// PLAN-947 console/1 host-call emission. Mirrors the AV interpreter
@@ -1286,6 +1924,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let total = self.fb.ins().iadd(len, one64);
                 (buf_base, total)
             }
+            // PLAN-1170 T-05: AV's console float text (NaN/Infinity, whole
+            // numbers as integers, otherwise Rust's shortest form) is the
+            // text runtime's `ac_rt_own_display_*`; the bytes ride the same
+            // scratch buffer + single dispatch as a Str.
+            MirType::F64 => {
+                let v = self.v_num(arg)?;
+                let (p, l) = self.abic_call("ac_rt_own_console_f64", &[types::I64], &[v])?;
+                self.negative_guard(l)?;
+                self.console_copy_owned(buf_base, p, l)?
+            }
+            MirType::F32 => {
+                let v = self.v_num(arg)?;
+                let (p, l) = self.abic_call("ac_rt_own_console_f32", &[types::I32], &[v])?;
+                self.negative_guard(l)?;
+                self.console_copy_owned(buf_base, p, l)?
+            }
             other => {
                 return Err(format!(
                     "console argument type {other:?} is outside the console/1 lanes"
@@ -1488,6 +2142,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let bp = self.fb.ins().load(types::I64, flags, addr, off);
                         self.rt_free(bp);
                     }
+                    self.drop_list_paths(addr, ty)?;
+                }
+                Some(MirType::List(_)) | Some(MirType::Dyn) | Some(MirType::Object { .. }) => {
+                    let addr = self.agg_addr(si)?;
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[addr]);
                 }
                 _ => {}
             }
@@ -2142,6 +2802,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// code into the typed trap helper (PLAN-891: a named trap frame, never
     /// an exit-70 guess).
     fn branch_to_trap_on(&mut self, cond: cranelift_codegen::ir::Value, reason: u32) {
+        if self.mode == LowerMode::Stateful {
+            let fail = self.ensure_status_fail_block();
+            let cont = self.fb.create_block();
+            let code = self.fb.ins().iconst(
+                types::I32,
+                i64::from(crate::config::STATUS_TRAP_BASE) - i64::from(reason),
+            );
+            self.fb.ins().brif(cond, fail, &[code.into()], cont, &[]);
+            self.fb.seal_block(cont);
+            self.fb.switch_to_block(cont);
+            return;
+        }
         if self.mode.trap_carries_reason() {
             let (trap, _) = self.ensure_typed_trap_block();
             let cont = self.fb.create_block();
@@ -2423,6 +3095,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let out_addr = self.fb.ins().stack_addr(types::I64, slot, 0);
         let mut argv = args.to_vec();
         argv.push(out_addr);
+        // `ac_rt_*` shims keep their own ABI (no status word).
         let call = self.fb.ins().call(r, &argv);
         let ptr = self.fb.inst_results(call)[0];
         let len = self
@@ -2438,6 +3111,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let zero = self.fb.ins().iconst(types::I32, 0);
         let neg = self.icmp_bool(IntCC::SignedLessThan, v, zero);
         self.branch_to_trap_on(neg, 0);
+        Ok(())
+    }
+
+    /// PLAN-1167: a negative status with a distinguishing trap reason, so a
+    /// collection-runtime failure names its operation (`-1000-reason`).
+    fn negative_guard_reason(&mut self, v: Value, reason: u32) -> Result<(), String> {
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        let neg = self.icmp_bool(IntCC::SignedLessThan, v, zero);
+        self.branch_to_trap_on(neg, reason);
         Ok(())
     }
 
@@ -2536,6 +3218,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let val = self.fb.ins().iconst(types::I32, if *b { 1 } else { 0 });
                         self.def_scalar(*dst, val)?;
                     }
+                    // PLAN-1097 T-03b（D-1097-18）: the nil literal is the
+                    // zero Cell (no node, nothing owned).
+                    Some(MirConst::Nil) if self.mode.wide_carriers() => {
+                        let addr = self.agg_addr(*dst)?;
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        let flags = MemFlags::new();
+                        self.fb.ins().store(flags, zero, addr, 0);
+                        self.fb.ins().store(flags, zero, addr, 8);
+                    }
                     // PLAN-870: Char crosses as its Unicode scalar value.
                     Some(MirConst::Char(c)) => {
                         let val = self.fb.ins().iconst(types::I32, *c as u32 as i64);
@@ -2620,11 +3311,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     // PLAN-891: a wide copy moves the carrier — bitwise,
                     // no float round trip, sNaN payloads intact.
-                    MirType::I64 | MirType::U64 | MirType::F64 if self.mode == LowerMode::Typed => {
+                    MirType::I64 | MirType::U64 | MirType::F64 if self.mode.wide_carriers() => {
                         let v = self.fb.use_var(self.v_wide(*src)?);
                         self.def_wide(*dst, v)?;
                     }
-                    MirType::F32 if self.mode == LowerMode::Typed => {
+                    MirType::F32 if self.mode.wide_carriers() => {
                         let v = self.fb.use_var(self.v_wide(*src)?);
                         self.def_wide(*dst, v)?;
                     }
@@ -2632,6 +3323,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let p = self.use_ptr(*src)?;
                         let l = self.use_len(*src)?;
                         self.def_pair(*dst, p, l)?;
+                    }
+                    // PLAN-1097 T-03c: a runtime-owned cell (a parsed `Dyn`,
+                    // a list, an object) copies as a SHARED reference —
+                    // `let v = json.parse(..)` is this copy. Verify only
+                    // reads the source here (no kill), and both slots are
+                    // swept, so each releases its own reference.
+                    MirType::Dyn
+                    | MirType::List(_)
+                    | MirType::Object { .. }
+                        if self.mode == LowerMode::Stateful =>
+                    {
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.agg_addr(*src)?;
+                        let r = self.coll_i32_call(
+                            "mn_coll_share",
+                            &[types::I64, types::I64],
+                            &[d, s],
+                        )?;
+                        self.negative_guard_reason(r, 36)?;
                     }
                     MirType::Record(_) | MirType::RecordView(_) => {
                         // av.data/1 pure-value record copy (a resource
@@ -2765,7 +3475,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .get(ii)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
                 // Marshal arguments per the frozen ABI (freeze §3).
-                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 1);
+                let mut argv: Vec<Value> = Vec::with_capacity(args.len() + 2);
+                // PLAN-1165: every callee of the stateful lane takes the
+                // same root first; a unit without one is a backend error.
+                if self.mode == LowerMode::Stateful {
+                    argv.push(
+                        self.state
+                            .ok_or_else(|| "stateful call without a state root".to_string())?,
+                    );
+                }
                 let mut str_args: Vec<u32> = Vec::new();
                 for (arg, pty) in args.iter().zip(sig.params.iter()) {
                     match self.mir_type(*pty)? {
@@ -2775,7 +3493,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         // PLAN-891: wide arguments cross on their integer
                         // bit carrier — one machine value per argument.
                         MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
-                            if self.mode == LowerMode::Typed =>
+                            if self.mode.wide_carriers() =>
                         {
                             argv.push(self.fb.use_var(self.v_wide(*arg)?));
                         }
@@ -2786,8 +3504,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                                 str_args.push(*arg);
                             }
                         }
-                        MirType::Record(_) | MirType::RecordView(_) => {
+                        // PLAN-1163 (T-03): a borrowed record parameter
+                        // crosses as the caller's ADDRESS — a RecordView
+                        // slot already holds that pointer (`View`), while
+                        // an owned Record slot is the aggregate storage.
+                        MirType::Record(_) => {
                             argv.push(self.agg_addr(*arg)?);
+                        }
+                        // PLAN-1097（011 真语料）：a list crosses the private
+                        // ABI on its I64 handle carrier (emit.rs, PLAN-946);
+                        // the callee's param cell aliases it with owned=0, so
+                        // the caller keeps ownership (no cross-unit free).
+                        MirType::List(_) => {
+                            argv.push(self.list_bits(*arg)?);
+                        }
+                        MirType::RecordView(_) => {
+                            argv.push(self.view_addr(*arg)?);
                         }
                         _ => {
                             return self.reject(
@@ -2805,25 +3537,29 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 }
                 // Result marshalling (the record case appends the hidden
                 // out-aggregate address).
+                // PLAN-1165 B-3: does the callee lead its returns with the
+                // status word? (A text leaf keeps `(ptr, len)`.)
+                let channel = self.mode == LowerMode::Stateful
+                    && crate::emit::stateful_carries_status(&self.unit, imp.sig);
                 let result = self.mir_type(sig.result)?.clone();
                 match result {
                     MirType::I32 | MirType::Bool | MirType::Char => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_scalar(*dst, v)?;
                     }
                     // PLAN-891: a wide result lands on its carrier slot.
                     MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
-                        if self.mode == LowerMode::Typed =>
+                        if self.mode.wide_carriers() =>
                     {
-                        let call = self.fb.ins().call(r, &argv);
-                        let v = self.fb.inst_results(call)[0];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let v = self.call_results(call, channel)[0];
                         self.def_wide(*dst, v)?;
                     }
                     MirType::Str | MirType::StrView => {
-                        let call = self.fb.ins().call(r, &argv);
-                        let p = self.fb.inst_results(call)[0];
-                        let l = self.fb.inst_results(call)[1];
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let p = self.call_results(call, channel)[0];
+                        let l = self.call_results(call, channel)[1];
                         if matches!(result, MirType::Str) {
                             self.replace_owned_text(*dst, p, l)?;
                         } else {
@@ -2833,6 +3569,28 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     MirType::Record(_) | MirType::RecordView(_) => {
                         let out = self.agg_addr(*dst)?;
                         argv.push(out);
+                        let _ = self.emit_checked_call(r, &argv, channel)?;
+                    }
+                    // PLAN-1097（025 真语料）：a list result hands its I64
+                    // node handle back (PLAN-946/1167 T-03). The callee's
+                    // return zéros its own cell, so the handle arrives
+                    // owned: adopt it into the destination cell.
+                    MirType::List(_) => {
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let bits = self.call_results(call, channel)[0];
+                        let addr = self.agg_addr(*dst)?;
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[addr]);
+                        let flags = MemFlags::new();
+                        self.fb.ins().store(flags, bits, addr, 0);
+                        let one = self.fb.ins().iconst(types::I64, 1);
+                        self.fb.ins().store(flags, one, addr, 8);
+                    }
+                    // PLAN-1163 (T-03): a Unit result is a call with no
+                    // value — the language lane's script-body calls. The
+                    // dst slot is a zero-representation token, so nothing
+                    // is stored; verify keeps every consumer unit-typed.
+                    MirType::Unit if self.mode == LowerMode::Language => {
                         self.fb.ins().call(r, &argv);
                     }
                     _ => {
@@ -2905,13 +3663,24 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             // Resource-record field: transfer — zero the
                             // operand's Str paths.
                             let paths = self.paths_of(fd.ty);
-                            if !paths.is_empty() {
-                                let zero = self.fb.ins().iconst(types::I64, 0);
-                                for p in paths {
-                                    let poff = self.path_offset_of(fd.ty, &p)? as i32;
-                                    self.fb.ins().store(MemFlags::trusted(), zero, src, poff);
-                                }
+                            let zero = self.fb.ins().iconst(types::I64, 0);
+                            for p in paths {
+                                let poff = self.path_offset_of(fd.ty, &p)? as i32;
+                                self.fb.ins().store(MemFlags::trusted(), zero, src, poff);
                             }
+                            self.zero_list_paths(src, fd.ty)?;
+                        }
+                        // PLAN-1097 T-03b（D-1097-16）: a nested list field
+                        // takes the operand's Cell image whole (transfer in,
+                        // operand zeroed).
+                        MirType::List(_) if self.mode.wide_carriers() => {
+                            let tgt = self.addr_plus(dst_addr, off);
+                            let src = self.agg_addr(op)?;
+                            self.copy_cell(src, tgt);
+                            let zero = self.fb.ins().iconst(types::I64, 0);
+                            let flags = MemFlags::trusted();
+                            self.fb.ins().store(flags, zero, src, 0);
+                            self.fb.ins().store(flags, zero, src, 8);
                         }
                         _ => {
                             return self.reject(
@@ -2958,10 +3727,30 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let l = self.fb.ins().load(types::I32, flags, base_addr, off + 8);
                             self.def_pair(*dst, p, l)?;
                         }
+                        // PLAN-1170 T-05: a Str field read that lands in an
+                        // OWNED Str slot (the data/collections field-read
+                        // rule; the owned profile lands a view above) is a
+                        // fresh owned copy. AV's `field_get_val` clones the
+                        // field value and the root keeps its owner, so the
+                        // same `ac_rt_own_clone` a `Clone` of a Str performs
+                        // is the faithful lowering. It is never an alias of
+                        // the field's buffer (a later drop would free twice).
+                        MirType::Str => {
+                            let flags = MemFlags::trusted();
+                            let p = self.fb.ins().load(types::I64, flags, base_addr, off);
+                            let l = self.fb.ins().load(types::I32, flags, base_addr, off + 8);
+                            let (np, nl) = self.abic_call(
+                                "ac_rt_own_clone",
+                                &[types::I64, types::I32],
+                                &[p, l],
+                            )?;
+                            self.negative_guard(nl)?;
+                            self.replace_owned_text(*dst, np, nl)?;
+                        }
                         _ => {
                             return self.reject(
                                 "mn.unsupported.instruction",
-                                "owned field extraction must use FieldMove",
+                                "a Str field read must land in an owned Str or a StrView slot",
                             )
                         }
                     },
@@ -2970,6 +3759,33 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let d = self.agg_addr(*dst)?;
                         let s = self.addr_plus(base_addr, off);
                         self.copy_agg_bytes(d, s, size, fty);
+                    }
+                    // PLAN-1097 T-03b（D-1097-16）: a list field READ is a
+                    // value copy — the runtime's checked reference copy
+                    // into the destination's own image. (A borrowed
+                    // `owned = 0` alias is not enough: the list-place ops
+                    // retag the image they are given, so the reader's sweep
+                    // would release the root's node.)
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        if !matches!(
+                            self.mir_type(self.slot_ty(*dst))?,
+                            MirType::List(_)
+                        ) {
+                            return self.reject(
+                                "mn.unsupported.instruction",
+                                "owned list field extraction must use FieldMove",
+                            );
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let sp = self.addr_plus(base_addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[d, sp],
+                        )?;
+                        self.negative_guard_reason(r, 23)?;
                     }
                     _ => {
                         return self.reject(
@@ -3022,6 +3838,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let old = self.fb.ins().load(types::I64, flags, tgt, poff);
                             self.rt_free(old);
                         }
+                        self.drop_list_paths(tgt, fty)?;
                         let size = self.record_size_of(fty)?;
                         self.copy_agg_bytes(tgt, src, size, fty);
                         if !paths.is_empty() {
@@ -3031,6 +3848,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                                 self.fb.ins().store(flags, zero, src, poff);
                             }
                         }
+                        self.zero_list_paths(src, fty)?;
+                    }
+                    // PLAN-1097 T-03b（D-1097-16）: nested list field
+                    // replace — drop the old node, move the value's image
+                    // in, zero the value slot (transfer in).
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        let tgt = self.addr_plus(root_addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[tgt]);
+                        let src = self.agg_addr(*value)?;
+                        self.copy_cell(src, tgt);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, src, 0);
+                        self.fb.ins().store(flags, zero, src, 8);
                     }
                     _ => {
                         return self.reject(
@@ -3082,6 +3913,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.fb.ins().store(flags, np, d, off);
                             self.fb.ins().store(flags, nl, d, off + 8);
                         }
+                        // PLAN-1097 T-03b（D-1097-16）: nested list leaves
+                        // deep-copy through the runtime's checked reference
+                        // copy (the byte copy aliased the source's nodes).
+                        self.clone_list_paths(d, s, ty)?;
+                    }
+                    // PLAN-1167 T-03: a list/Dyn/place clone is the
+                    // collections runtime's checked reference copy.
+                    MirType::List(_) | MirType::Dyn | MirType::Place(_) => {
+                        let d = self.agg_addr(*dst)?;
+                        let sp = self.agg_addr(*src)?;
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[d, sp],
+                        )?;
+                        self.negative_guard_reason(r, 23)?;
                     }
                     _ => {
                         return self.reject(
@@ -3113,7 +3960,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     MirType::Record(_) => {
                         let paths = self.paths_of(ty);
-                        if paths.is_empty() {
+                        let list_paths = self.list_paths_of(ty)?;
+                        if paths.is_empty() && list_paths.is_empty() {
                             return self.reject(
                                 "mn.unsupported.instruction",
                                 "MOVE of a copyable (pure) record is ownership-required",
@@ -3129,6 +3977,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let old = self.fb.ins().load(types::I64, flags, d, off);
                             self.rt_free(old);
                         }
+                        self.drop_list_paths(d, ty)?;
                         let size = self.record_size_of(ty)?;
                         self.copy_agg_bytes(d, s, size, ty);
                         let zero = self.fb.ins().iconst(types::I64, 0);
@@ -3136,6 +3985,23 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let off = self.path_offset_of(ty, p)? as i32;
                             self.fb.ins().store(flags, zero, s, off);
                         }
+                        self.zero_list_paths(s, ty)?;
+                    }
+                    // PLAN-1167 T-01b1: the 16-byte Cell image transfers
+                    // whole; the runtime owns the node behind `bits`.
+                    MirType::List(_) => {
+                        if dst == src {
+                            return Ok(());
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.agg_addr(*src)?;
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        self.copy_cell(s, d);
+                        let flags = MemFlags::new();
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, s, 0);
+                        self.fb.ins().store(flags, zero, s, 8);
                     }
                     _ => {
                         return self.reject(
@@ -3176,6 +4042,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.rt_free(bp);
                             self.fb.ins().store(flags, zero, addr, off);
                         }
+                        self.drop_list_paths(addr, ty)?;
+                        self.zero_list_paths(addr, ty)?;
                     }
                     _ => {
                         return self
@@ -3211,6 +4079,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             let poff = self.path_offset_of(fty, &p)? as i32;
                             self.fb.ins().store(flags, zero, s, poff);
                         }
+                        self.zero_list_paths(s, fty)?;
+                    }
+                    // PLAN-1097 T-03b（D-1097-16）: a nested list leaf moves
+                    // out whole (the root's image zeroed in place).
+                    MirType::List(_) if self.mode.wide_carriers() => {
+                        if !matches!(self.mir_type(self.slot_ty(*dst))?, MirType::List(_)) {
+                            return self.reject(
+                                "mn.unsupported.instruction",
+                                "FIELDMOVE of a list field needs a list destination",
+                            );
+                        }
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.addr_plus(addr, off);
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[d]);
+                        self.copy_cell(s, d);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, s, 0);
+                        self.fb.ins().store(flags, zero, s, 8);
                     }
                     _ => {
                         return self.reject(
@@ -3297,8 +4184,23 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard(nl)?;
                 self.replace_owned_text(*dst, np, nl)?;
             }
-            // Render the checked integer lane as decimal owned text.
+            // Render the checked integer lane as decimal owned text; a text
+            // input copies (a display leaf of a `str` is the text itself).
             MirInstr::TextDisplay { dst, src } => {
+                if matches!(
+                    self.unit.types.get(self.slot_ty(*src) as usize),
+                    Some(MirType::Str | MirType::StrView)
+                ) {
+                    let (p, l) = (self.use_ptr(*src)?, self.use_len(*src)?);
+                    let (np, nl) = self.abic_call(
+                        "ac_rt_own_clone",
+                        &[types::I64, types::I32],
+                        &[p, l],
+                    )?;
+                    self.negative_guard(nl)?;
+                    self.replace_owned_text(*dst, np, nl)?;
+                    return Ok(());
+                }
                 let (symbol, ty, value) = match self.unit.types.get(self.slot_ty(*src) as usize) {
                     Some(MirType::I32) => {
                         let value = self.v_scalar(*src)?;
@@ -3326,7 +4228,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let value = self.v_wide(*src)?;
                         (symbol, types::I64, self.fb.use_var(value))
                     }
-                    Some(MirType::F32) => return Err("native f32 text display is unsupported".into()),
+                    Some(MirType::Bool) => {
+                        // `true`/`false`, exactly what the interpreter renders.
+                        let value = self.v_scalar(*src)?;
+                        ("ac_rt_own_display_bool", types::I32, self.fb.use_var(value))
+                    }
+                    Some(MirType::F32) => {
+                        // PLAN-1097（011/025 真语料）：float display leaf —
+                        // shortest round-trip fixed decimal on the I32
+                        // carrier bits (text runtime `ac_rt_own_display_f32`).
+                        let value = self.v_wide(*src)?;
+                        (
+                            "ac_rt_own_display_f32",
+                            types::I32,
+                            self.fb.use_var(value),
+                        )
+                    }
                     _ => return Err("native text display requires an integer input".into()),
                 };
                 let (np, nl) = self.abic_call(symbol, &[ty], &[value])?;
@@ -3362,6 +4279,338 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.negative_guard(r)?;
                 self.def_scalar(*dst, r)?;
             }
+            // ---- PLAN-1167 T-01b1: the scalar-element list bridge --------
+            // The collections runtime owns the nodes; the lane only moves
+            // `Cell { bits, owned }` images. str/record elements need the
+            // owned-node interop and stay refused by name (T-01b2).
+            MirInstr::ListNew { dst, cap, .. } if self.mode == LowerMode::Stateful => {
+                let addr = self.agg_addr(*dst)?;
+                let cap = self.fb.ins().iconst(types::I64, i64::from(*cap));
+                let r = self.coll_i32_call(
+                    "mn_coll_list_new",
+                    &[types::I64, types::I64],
+                    &[addr, cap],
+                )?;
+                self.negative_guard_reason(r, 11)?;
+                // PLAN-1097 T-03c: bind the list to its descriptor so the
+                // JSON runtime knows the element type of an immediate cell.
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                self.bind_node_type(bits, 3, 1, self.slot_ty(*dst), 31)?;
+            }
+            MirInstr::ListLen { dst, src } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*src)?;
+                let r = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
+                self.negative_guard_reason(r, 12)?;
+                self.def_scalar(*dst, r)?;
+            }
+            MirInstr::ListPush { root, value } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*root)?;
+                let len = self.coll_i32_call("mn_coll_list_len", &[types::I64], &[bits])?;
+                self.negative_guard(len)?;
+                let elem = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_list_insert",
+                    &[types::I64, types::I32, types::I64],
+                    &[bits, len, elem],
+                )?;
+                self.negative_guard(r)?;
+            }
+            MirInstr::ListInsert { root, index, value } if self.mode == LowerMode::Stateful => {
+                // PLAN-1097（025 真语料）：the checked `insert(i, v)` form —
+                // the same runtime entry ListPush uses, with the source index.
+                let bits = self.list_bits(*root)?;
+                let idx = self.index_i32(*index)?;
+                let elem = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_list_insert",
+                    &[types::I64, types::I32, types::I64],
+                    &[bits, idx, elem],
+                )?;
+                self.negative_guard(r)?;
+            }
+            MirInstr::ListSet { root, index, value } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*root)?;
+                let idx = self.index_i32(*index)?;
+                let cell = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_list_set",
+                    &[types::I64, types::I32, types::I64],
+                    &[bits, idx, cell],
+                )?;
+                self.negative_guard_reason(r, 13)?;
+            }
+            MirInstr::ListGet { dst, base, index } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*base)?;
+                let idx = self.v_num(*index)?;
+                let idx = if self.fb.func.dfg.value_type(idx) == types::I64 {
+                    self.fb.ins().ireduce(types::I32, idx)
+                } else {
+                    idx
+                };
+                let out = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, out, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_get",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 14)?;
+                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                self.def_element(*dst, value)?;
+            }
+            MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
+                // PLAN-1097 T-03b: `remove` transfers the element out of the
+                // list, so the destination takes the cell image (a `str`
+                // element is copied into an owned node, a list/Dyn element
+                // takes the reference) — not the borrowed `def_element` view
+                // ListGet uses.
+                let bits = self.list_bits(*root)?;
+                let idx = self.index_i32(*index)?;
+                let out = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, out, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_remove",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard(r)?;
+                self.def_element_from_cell(*dst, addr)?;
+            }
+            // ---- PLAN-1167 T-03: the list-place chain --------------------
+            MirInstr::ListPlace { dst, base, index } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*base)?;
+                let idx = self.index_i32(*index)?;
+                let out = self.agg_addr(*dst)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_place_mint",
+                    &[types::I64, types::I64, types::I32],
+                    &[out, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 15)?;
+            }
+            MirInstr::PlaceGet { dst, src } if self.mode == LowerMode::Stateful => {
+                let place = self.agg_addr(*src)?;
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), place, 0);
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_place_get",
+                    &[types::I64, types::I64],
+                    &[addr, bits],
+                )?;
+                self.negative_guard_reason(r, 16)?;
+                self.def_element_from_cell(*dst, addr)?;
+            }
+            MirInstr::PlaceSet { place, value } if self.mode == LowerMode::Stateful => {
+                let place_addr = self.agg_addr(*place)?;
+                let value_cell = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_place_set",
+                    &[types::I64, types::I64],
+                    &[place_addr, value_cell],
+                )?;
+                self.negative_guard_reason(r, 17)?;
+            }
+            // ---- PLAN-1167 T-03: the Dyn surface (packed type identity) ---
+            MirInstr::DynPack { dst, src } if self.mode == LowerMode::Stateful => {
+                // `src` is the TYPED value (e.g. an i32 slot): it is packed
+                // through an element Cell, not addressed as an aggregate.
+                let d = self.agg_addr(*dst)?;
+                let sp = self.element_cell(*src)?;
+                let ty = self.slot_ty(*src);
+                let words = self.dyn_words(ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_pack",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[d, sp, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 18)?;
+            }
+            MirInstr::DynIs { dst, src, ty } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*src)?;
+                let words = self.dyn_words(*ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_is",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[bits, w[0], w[1], w[2], w[3]],
+                )?;
+                let zero = self.fb.ins().iconst(types::I32, 0);
+                let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
+                let fail = self.ensure_status_fail_block();
+                let cont = self.fb.create_block();
+                self.fb.ins().brif(bad, fail, &[r.into()], cont, &[]);
+                self.fb.switch_to_block(cont);
+                self.fb.seal_block(cont);
+                let truth = self.fb.ins().icmp_imm(IntCC::NotEqual, r, 0);
+                self.def_scalar(*dst, truth)?;
+            }
+            MirInstr::DynTake { dst, src, ty } if self.mode == LowerMode::Stateful => {
+                // The destination is the TYPED slot, not a Cell: the runtime
+                // writes a scratch Cell, then the value lands per its shape.
+                let cell = self.scratch_cell();
+                let d = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let bits = self.list_bits(*src)?;
+                let words = self.dyn_words(*ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_take",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[d, bits, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 19)?;
+                self.def_element_from_cell(*dst, d)?;
+            }
+            MirInstr::ListFieldGet {
+                dst,
+                base,
+                index,
+                path,
+            } if self.mode == LowerMode::Stateful => {
+                // `rows[i].field…`: peek the element into a Cell, then walk
+                // the record path field by field; the leaf lands per shape.
+                let bits = self.list_bits(*base)?;
+                let idx = self.index_i32(*index)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_peek",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 25)?;
+                let mut current = addr;
+                let mut scratch_cells = 0;
+                for step in path {
+                    let step_cell = self.scratch_cell();
+                    scratch_cells += 1;
+                    let step_addr = self.fb.ins().stack_addr(types::I64, step_cell, 0);
+                    let cur_bits = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                    let index_v = self.fb.ins().iconst(types::I64, i64::from(*step));
+                    let r = self.coll_i32_call(
+                        "mn_coll_field_get",
+                        &[types::I64, types::I64, types::I64],
+                        &[step_addr, cur_bits, index_v],
+                    )?;
+                    self.negative_guard_reason(r, 26)?;
+                    current = step_addr;
+                }
+                let _ = scratch_cells;
+                self.def_element_from_cell(*dst, current)?;
+            }
+            // PLAN-1167 D-1167-02: `rows[i].field` as a BORROWED text view —
+            // the element Cell's (record-walked) TEXT node is exposed as
+            // `(data, len)` without copying; the node stays owned by the
+            // element, so the view lives exactly as long as that owner is
+            // untouched (the borrowed-read rule every `StrView` follows).
+            MirInstr::ListFieldView {
+                dst,
+                base,
+                index,
+                path,
+            } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*base)?;
+                let idx = self.index_i32(*index)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_peek",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 25)?;
+                let mut current = addr;
+                let mut acquired: Vec<Value> = Vec::new();
+                for step in path {
+                    let step_cell = self.scratch_cell();
+                    let step_addr = self.fb.ins().stack_addr(types::I64, step_cell, 0);
+                    let cur_bits = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                    let index_v = self.fb.ins().iconst(types::I64, i64::from(*step));
+                    let r = self.coll_i32_call(
+                        "mn_coll_field_get",
+                        &[types::I64, types::I64, types::I64],
+                        &[step_addr, cur_bits, index_v],
+                    )?;
+                    self.negative_guard_reason(r, 26)?;
+                    acquired.push(step_addr);
+                    current = step_addr;
+                }
+                let node = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                let pair = self.scratch_cell();
+                let pair_addr = self.fb.ins().stack_addr(types::I64, pair, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_str_view",
+                    &[types::I64, types::I64],
+                    &[node, pair_addr],
+                )?;
+                self.negative_guard_reason(r, 31)?;
+                let data = self.fb.ins().load(types::I64, MemFlags::new(), pair_addr, 0);
+                let len = self.fb.ins().load(types::I32, MemFlags::new(), pair_addr, 8);
+                for cell_addr in acquired {
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[cell_addr]);
+                }
+                self.def_pair(*dst, data, len)?;
+            }
+            // ---- PLAN-1167 T-03: the Object surface -----------------------
+            MirInstr::ObjectNew { dst, keys, vals } if self.mode == LowerMode::Stateful => {
+                let staged = self.scratch_cell();
+                let staged_addr = self.fb.ins().stack_addr(types::I64, staged, 0);
+                let r = self.coll_i32_call("mn_coll_object_new", &[types::I64], &[staged_addr])?;
+                self.negative_guard_reason(r, 27)?;
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), staged_addr, 0);
+                for (&key, &value) in keys.iter().zip(vals) {
+                    self.emit_object_set(bits, key, value, true)?;
+                }
+                let out = self.agg_addr(*dst)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_move",
+                    &[types::I64, types::I64],
+                    &[out, staged_addr],
+                )?;
+                self.negative_guard_reason(r, 28)?;
+            }
+            MirInstr::ObjectGet {
+                dst,
+                obj,
+                key,
+                elem,
+            } if self.mode == LowerMode::Stateful => {
+                let obj_bits = self.list_bits(*obj)?;
+                let (key_addr, key_tag) = self.object_key(*key)?;
+                let words = self.dyn_words(*elem)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let tag = self.fb.ins().iconst(types::I64, key_tag);
+                let r = self.coll_i32_call(
+                    "mn_coll_object_get",
+                    &[
+                        types::I64, types::I64, types::I64, types::I64, types::I64,
+                        types::I64, types::I64, types::I64,
+                    ],
+                    &[addr, obj_bits, key_addr, tag, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 29)?;
+                self.def_element_from_cell(*dst, addr)?;
+            }
+            MirInstr::ObjectSet { obj, key, value } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*obj)?;
+                self.emit_object_set(bits, *key, *value, false)?;
+            }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
@@ -3382,10 +4631,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             | MirInstr::ListPlace { .. }
             | MirInstr::PlaceGet { .. }
             | MirInstr::PlaceSet { .. } => {
-                return Err(
-                    "av.collections/1 list/variant instructions are outside the mn surface"
-                        .to_string(),
-                )
+                return Err(format!(
+                    "av.collections/1 list/variant instruction `{}` is outside the mn surface",
+                    collection_instr_name(i)
+                ))
             }
             MirInstr::CreateClosure { .. }
             | MirInstr::CallClosure { .. }
@@ -3400,8 +4649,79 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             MirInstr::PlatformCall { dst, host, args } if self.mode.allows_host_calls() => {
                 self.emit_console_platform_call(*dst, *host, args)?;
             }
-            MirInstr::HostCall { .. } | MirInstr::PlatformCall { .. } => {
-                return Err("av.host-console/1 calls are outside the native surface".into())
+            // PLAN-1167 T-03 (AC-HOST): the widget-host storage service is
+            // served in-module by the collections runtime's storage table.
+            MirInstr::PlatformCall { dst, host, args } if self.mode == LowerMode::Stateful => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                match symbol.as_str() {
+                    "auto.widget.storage.get.v1" => self.emit_storage_get(*dst, args)?,
+                    "auto.widget.storage.set.v1" => self.emit_storage_set(*dst, args)?,
+                    "auto.widget.time.now-sec.v1" => {
+                        let now = self.rt_i32_call("ac_rt_time_now_sec", &[], &[])?;
+                        self.def_scalar(*dst, now)?;
+                    }
+                    // PLAN-1097 T-03c (Design 67 §4): the JSON value
+                    // services are pure value functions — served in-module by
+                    // the collections runtime, like storage, with no host.
+                    "auto.json.parse.v1" => self.emit_json_parse(*dst, args)?,
+                    "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
+                    "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
+                    "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
+                    _ => {
+                        return Err(format!(
+                            "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host \
+                             service (AC-HOST) and is outside this lane"
+                        ))
+                    }
+                }
+            }
+            // PLAN-1167 T-03: a widget-host call (`auto.widget.*`, e.g.
+            // `storage.get` on the platform-call path) is the hosted service
+            // seam — it needs the in-process widget-host bridge (AC-HOST).
+            // Name it as such instead of reporting a console refusal.
+            MirInstr::PlatformCall { host, .. }
+                if self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .is_some_and(|h| h.symbol.starts_with("auto.widget.")) =>
+            {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host service                      (AC-HOST) and is outside this lane"
+                ));
+            }
+            MirInstr::HostCall { host, .. } => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "av.host-console/1 call `{symbol}` is outside the native surface"
+                ));
+            }
+            MirInstr::PlatformCall { host, .. } => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "platform call `{symbol}` is outside the native surface"
+                ));
             }
             // PLAN-108（T-03b M1）：Http 效应不在 native 面（组件事件程序由
             // AV 执行器直链；具名拒绝）。
@@ -3422,7 +4742,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             | MirInstr::SchedRecv { .. }
             | MirInstr::SchedPort { .. }
             | MirInstr::SchedStopping { .. }
-                if self.mode == LowerMode::Sched =>
+                if self.mode == LowerMode::Sched || (self.mode == LowerMode::Language && self.sched_ctx.is_some()) =>
             {
                 self.emit_sched_instr(i)?;
             }
@@ -3443,11 +4763,62 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global get of a non-scalar cell".to_string())?;
                 let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
                 self.def_num(*dst, bits)?;
             }
+            MirInstr::GlobalGet { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    if let SlotRep::View(view) = self.reps[*dst as usize] {
+                        // A record view aliases the cell (no copy, no free).
+                        self.fb.def_var(view, address);
+                    } else {
+                        let d = self.agg_addr(*dst)?;
+                        self.clone_record_to_addr(
+                            d,
+                            address,
+                            ty,
+                            u64::from(slot.record_size),
+                        )?;
+                    }
+                } else if slot.is_list {
+                    // The 16-byte Cell image is copied BORROWED (`owned = 0`):
+                    // the root cell keeps ownership, and a local read must not
+                    // free the node at its exit sweep. Writes through the
+                    // borrowed handle still reach the cell's list.
+                    let d = self.agg_addr(*dst)?;
+                    self.copy_cell(address, d);
+                    let flags = MemFlags::new();
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.fb.ins().store(flags, zero, d, 8);
+                } else if slot.is_str {
+                    let flags = MemFlags::new();
+                    let p = self.fb.ins().load(types::I64, flags, address, 0);
+                    let l = self.fb.ins().load(types::I32, flags, address, 8);
+                    // A `Str` destination is an owned copy (its own drop
+                    // frees it); only a `StrView` may alias the cell.
+                    if matches!(self.mir_type(self.slot_ty(*dst))?, MirType::Str) {
+                        let (np, nl) =
+                            self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[p, l])?;
+                        self.negative_guard(nl)?;
+                        self.def_pair(*dst, np, nl)?;
+                    } else {
+                        self.def_pair(*dst, p, l)?;
+                    }
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.fb.ins().load(carrier, MemFlags::new(), address, 0);
+                    self.def_num(*dst, bits)?;
+                }
+            }
             MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Program => {
                 let (address, carrier) = self.global_address(*global)?;
+                let carrier = carrier
+                    .ok_or_else(|| "module-mode global set of a non-scalar cell".to_string())?;
                 let bits = self.v_num(*src)?;
                 if self.fb.func.dfg.value_type(bits) != carrier {
                     return Err("global store carrier differs from its declared type".into());
@@ -3455,6 +4826,120 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.fb.ins().store(MemFlags::new(), bits, address, 0);
                 let result = self.fb.ins().iconst(types::I32, 0);
                 self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalSet { dst, global, src } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                if slot.record_size > 0 {
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let src_addr = self.view_addr(*src)?;
+                    self.clone_record_to_addr(
+                        address,
+                        src_addr,
+                        ty,
+                        u64::from(slot.record_size),
+                    )?;
+                } else if slot.is_list {
+                    // Replace the image; the old one is dropped through the
+                    // collections runtime (a zero cell drops as a no-op).
+                    // The write is a MOVE into the cell: the source image is
+                    // zeroed after the copy, so the cell is the single owner
+                    // and the local's exit sweep cannot free the node
+                    // (D-1167-01: a shared image left the root dangling).
+                    let src_addr = self.agg_addr(*src)?;
+                    let flags = MemFlags::new();
+                    // Writing the value the cell already holds (the place
+                    // write-back shape) must NOT drop it: the drop would free
+                    // the very node being stored (D-1167-01).
+                    let old_bits = self.fb.ins().load(types::I64, flags, address, 0);
+                    let new_bits = self.fb.ins().load(types::I64, flags, src_addr, 0);
+                    let same = self.fb.ins().icmp(IntCC::Equal, old_bits, new_bits);
+                    let keep = self.fb.create_block();
+                    let drop_old = self.fb.create_block();
+                    self.fb.ins().brif(same, keep, &[], drop_old, &[]);
+                    self.fb.switch_to_block(drop_old);
+                    self.fb.seal_block(drop_old);
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[address]);
+                    self.fb.ins().jump(keep, &[]);
+                    self.fb.switch_to_block(keep);
+                    self.fb.seal_block(keep);
+                    self.copy_cell(src_addr, address);
+                    let flags = MemFlags::new();
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.fb.ins().store(flags, zero, src_addr, 0);
+                    self.fb.ins().store(flags, zero, src_addr, 8);
+                } else if slot.is_str {
+                    // Write: clone the source first, then replace — the old
+                    // cell value is released exactly once, through the epoch
+                    // queue when a call is open.
+                    let sp = self.use_ptr(*src)?;
+                    let sl = self.use_len(*src)?;
+                    let (np, nl) =
+                        self.abic_call("ac_rt_own_clone", &[types::I64, types::I32], &[sp, sl])?;
+                    self.negative_guard(nl)?;
+                    let old = self.fb.ins().load(types::I64, flags, address, 0);
+                    self.rt_free(old);
+                    self.fb.ins().store(flags, np, address, 0);
+                    self.fb.ins().store(flags, nl, address, 8);
+                } else {
+                    let carrier = slot.carrier.expect("scalar cell has a carrier");
+                    let bits = self.v_num(*src)?;
+                    if self.fb.func.dfg.value_type(bits) != carrier {
+                        return Err("global store carrier differs from its declared type".into());
+                    }
+                    self.fb.ins().store(flags, bits, address, 0);
+                }
+                let result = self.fb.ins().iconst(types::I32, 0);
+                self.def_scalar(*dst, result)?;
+            }
+            MirInstr::GlobalTake { dst, global } if self.mode == LowerMode::Stateful => {
+                let slot = self.stateful_cell(*global)?;
+                if slot.record_size > 0 {
+                    // Move the record out: bytes to the destination (its
+                    // own leaves free first), the cell zeroed.
+                    let ty = self.unit.globals[*global as usize].ty;
+                    let (address, _) = self.global_address(*global)?;
+                    let d = self.agg_addr(*dst)?;
+                    let paths = self.paths_of(ty);
+                    let flags = MemFlags::trusted();
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        let old = self.fb.ins().load(types::I64, flags, d, off);
+                        self.rt_free(old);
+                    }
+                    self.copy_agg_bytes(d, address, u64::from(slot.record_size), ty);
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    for p in &paths {
+                        let off = self.path_offset_of(ty, p)? as i32;
+                        self.fb.ins().store(flags, zero, address, off);
+                    }
+                    return Ok(());
+                }
+                if slot.is_list {
+                    // Move the image out without dropping it: the value keeps
+                    // moving with its owner.
+                    let (address, _) = self.global_address(*global)?;
+                    let d = self.agg_addr(*dst)?;
+                    self.copy_cell(address, d);
+                    let flags = MemFlags::new();
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.fb.ins().store(flags, zero, address, 0);
+                    self.fb.ins().store(flags, zero, address, 8);
+                    return Ok(());
+                }
+                if !slot.is_str {
+                    return Err("mn.unsupported.instruction: GlobalTake of a scalar cell".into());
+                }
+                let (address, _) = self.global_address(*global)?;
+                let flags = MemFlags::new();
+                let p = self.fb.ins().load(types::I64, flags, address, 0);
+                let l = self.fb.ins().load(types::I32, flags, address, 8);
+                let zero = self.fb.ins().iconst(types::I64, 0);
+                self.fb.ins().store(flags, zero, address, 0);
+                self.fb.ins().store(flags, zero, address, 8);
+                self.replace_owned_text(*dst, p, l)?;
             }
             MirInstr::GlobalGet { .. } | MirInstr::GlobalTake { .. } | MirInstr::GlobalSet { .. } => {
                 return Err(
@@ -3478,6 +4963,89 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         .to_string(),
                 )
             }
+            // ---- PLAN-1167 D-1167-06: the text scan family ---------------
+            // `find` answers the scalar index (-1 miss, `<= -2` a runtime
+            // status — the runtime never uses -1 for an error), `trim` keeps
+            // space/tab/LF/CR off both ends and lands as a scalar count or an
+            // owned text, exactly as the interpreter does. Admitted for the
+            // stateful lane (as before PLAN-1170) and the ordinary-language
+            // route only — every other lane keeps the named rejection.
+            MirInstr::StrFind {
+                dst,
+                text,
+                pattern,
+                start,
+            } if self.mode == LowerMode::Stateful || self.mode == LowerMode::Language => {
+                let (tp, tl) = (self.use_ptr(*text)?, self.use_len(*text)?);
+                let (pp, pl) = (self.use_ptr(*pattern)?, self.use_len(*pattern)?);
+                let at = self.index_i32(*start)?;
+                let found = self.rt_i32_call(
+                    "ac_rt_str_find",
+                    &[types::I64, types::I32, types::I64, types::I32, types::I32],
+                    &[tp, tl, pp, pl, at],
+                )?;
+                let bad = self.fb.ins().icmp_imm(IntCC::SignedLessThan, found, -1);
+                let fail = self.ensure_status_fail_block();
+                let cont = self.fb.create_block();
+                self.fb.ins().brif(bad, fail, &[found.into()], cont, &[]);
+                self.fb.switch_to_block(cont);
+                self.fb.seal_block(cont);
+                self.def_scalar(*dst, found)?;
+            }
+            MirInstr::StrTrim { dst, view }
+                if self.mode == LowerMode::Stateful || self.mode == LowerMode::Language =>
+            {
+                let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
+                let first = self.scratch_cell();
+                let first_addr = self.fb.ins().stack_addr(types::I64, first, 0);
+                let kept = self.rt_i32_call(
+                    "ac_rt_trim_range",
+                    &[types::I64, types::I32, types::I64],
+                    &[p, l, first_addr],
+                )?;
+                self.negative_guard(kept)?;
+                let first_byte =
+                    self.fb
+                        .ins()
+                        .load(types::I32, MemFlags::new(), first_addr, 0);
+                let wide = self.fb.ins().uextend(types::I64, first_byte);
+                let start = self.fb.ins().iadd(p, wide);
+                match self.reps[*dst as usize] {
+                    SlotRep::Scalar(_) => {
+                        let count = self.rt_i32_call(
+                            "ac_rt_text_scalars",
+                            &[types::I64, types::I32],
+                            &[start, kept],
+                        )?;
+                        self.negative_guard(count)?;
+                        self.def_scalar(*dst, count)?;
+                    }
+                    SlotRep::Pair { .. } => {
+                        let (owned, owned_len) = self.abic_call(
+                            "ac_rt_own_from_lit",
+                            &[types::I64, types::I32],
+                            &[start, kept],
+                        )?;
+                        self.negative_guard(owned_len)?;
+                        self.replace_owned_text(*dst, owned, owned_len)?;
+                    }
+                    _ => {
+                        return Err(format!(
+                            "PLAN-1167: str.trim destination slot {dst} has no text/scalar carrier"
+                        ))
+                    }
+                }
+            }
+            // PLAN-1170 T-05: `to_upper()` is the text runtime's owned
+            // uppercase copy (full Unicode mapping) in an owned Str slot —
+            // the ordinary-language route only.
+            MirInstr::StrUpper { dst, view } if self.mode == LowerMode::Language => {
+                let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
+                let (owned, owned_len) =
+                    self.abic_call("ac_rt_own_upper", &[types::I64, types::I32], &[p, l])?;
+                self.negative_guard(owned_len)?;
+                self.replace_owned_text(*dst, owned, owned_len)?;
+            }
             MirInstr::StrFind { .. } | MirInstr::StrTrim { .. } => {
                 return Err("av.text.scan/1 instructions are outside the native profile".into());
             }
@@ -3488,15 +5056,35 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    /// The state-root slot of `ordinal` (module-owned layout).
+    fn stateful_cell(&self, ordinal: u32) -> Result<crate::acmod_state::CellSlot, String> {
+        let layout =
+            crate::acmod_state::layout(self.unit).map_err(|e| format!("state-root layout: {e}"))?;
+        layout
+            .cells
+            .get(ordinal as usize)
+            .cloned()
+            .ok_or_else(|| format!("missing global cell #{ordinal}"))
+    }
+
     fn global_address(
         &mut self,
         ordinal: u32,
-    ) -> Result<(Value, cranelift_codegen::ir::Type), String> {
+    ) -> Result<(Value, Option<cranelift_codegen::ir::Type>), String> {
         let global = self
             .unit
             .globals
             .get(ordinal as usize)
             .ok_or_else(|| format!("missing global cell #{ordinal}"))?;
+        // PLAN-1165: under a state root the cells are `state + offset` from
+        // the module's own layout (scalars 8 bytes, str pairs 16); str cells
+        // have no scalar carrier. Outside the stateful lane the cell stays
+        // the module's own exported data object.
+        if let Some(state) = self.state {
+            let slot = self.stateful_cell(ordinal)?;
+            let address = self.fb.ins().iadd_imm(state, i64::from(slot.offset));
+            return Ok((address, slot.carrier));
+        }
         let carrier = crate::emit::scalar_global_carrier(self.unit.types.get(global.ty as usize))
             .ok_or_else(|| {
             format!("unsupported native global cell type for {}", global.name)
@@ -3508,7 +5096,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .map_err(|error| format!("declare {symbol}: {error}"))?;
         let global = self.om.declare_data_in_func(id, self.fb.func);
         let address = self.fb.ins().global_value(types::I64, global);
-        Ok((address, carrier))
+        Ok((address, Some(carrier)))
     }
 
     /// PLAN-939: marshal ONE resource foreign call at its call site.
@@ -3783,6 +5371,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             "mn_sched_stop" => (&[types::I32], true),
             "mn_sched_sleep" => (&[types::I32], true),
             "mn_sched_fail" => (&[types::I32], false),
+            "mn_sched_lang_fail" => (&[types::I32], false),
+            "mn_sched_lang_fail_span" => (&[types::I32, types::I32, types::I32, types::I32], false),
             other => return Err(format!("unknown scheduler helper `{other}`")),
         };
         let mut sig = Signature::new(self.conv);
@@ -3835,14 +5425,26 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     }
 
     fn sched_failure(&mut self, status: Value) -> Result<(), String> {
+        // PLAN-1170 (T-03 review): the ordinary-language scheduler route
+        // reports through the language-error transport (same stderr, exit
+        // 73); the PLAN-1067 lane keeps its frozen `mn_sched_fail` / 70.
+        let language = self.language_sched();
         if let Some(span) = self.sched_span {
             let function = self.fb.ins().iconst(types::I32, i64::from(span.func));
             let start = self.fb.ins().iconst(types::I32, i64::from(span.start));
             let end = self.fb.ins().iconst(types::I32, i64::from(span.end));
-            let fail = self.sched_helper("mn_sched_fail_span")?;
+            let fail = self.sched_helper(if language {
+                "mn_sched_lang_fail_span"
+            } else {
+                "mn_sched_fail_span"
+            })?;
             self.fb.ins().call(fail, &[status, function, start, end]);
         } else {
-            let fail = self.sched_helper("mn_sched_fail")?;
+            let fail = self.sched_helper(if language {
+                "mn_sched_lang_fail"
+            } else {
+                "mn_sched_fail"
+            })?;
             self.fb.ins().call(fail, &[status]);
         }
         self.fb
@@ -3858,10 +5460,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             Some(MirType::I32) | Some(MirType::Char) => Ok(SchedArgKind::I32),
             Some(MirType::Bool) => Ok(SchedArgKind::Bool),
             Some(MirType::Str) | Some(MirType::StrView) => Ok(SchedArgKind::Str),
+            Some(MirType::I64) | Some(MirType::U64) if self.language_sched() => {
+                Ok(SchedArgKind::I64)
+            }
             other => Err(format!(
                 "native.sched-value: slot type {other:?} cannot cross the scheduler handoff"
             )),
         }
+    }
+
+    /// PLAN-1170 (T-02): the ordinary-language scheduler route (the Language
+    /// emission mode carrying a lane table) admits the wide-integer value
+    /// tag; the PLAN-1067 scheduler lane keeps its frozen three-tag surface.
+    fn language_sched(&self) -> bool {
+        self.mode == LowerMode::Language && self.sched_ctx.is_some()
     }
 
     /// A three-word `SchedVal` array on the stack: tag, payload, spare.
@@ -3902,6 +5514,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let wide_len = self.fb.ins().sextend(types::I64, len);
                 (2i64, ptr, wide_len)
             }
+            SchedArgKind::I64 => {
+                let wide = self.fb.use_var(self.v_wide(slot)?);
+                (3i64, wide, self.fb.ins().iconst(types::I64, 0))
+            }
         };
         let tagv = self.fb.ins().iconst(types::I64, tag);
         self.fb.ins().store(MemFlags::trusted(), tagv, base, offset);
@@ -3924,6 +5540,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             Some(MirType::I32 | MirType::Char) => 0,
             Some(MirType::Bool) => 1,
             Some(MirType::Str) => 2,
+            Some(MirType::I64 | MirType::U64) if self.language_sched() => 3,
             other => {
                 return Err(format!(
                     "native.sched-value: slot type {other:?} cannot cross the scheduler handoff"
@@ -3978,6 +5595,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .load(types::I64, MemFlags::trusted(), base, 16);
                 let len = self.fb.ins().ireduce(types::I32, wide_len);
                 self.replace_owned_text(dst, ptr, len)
+            }
+            Some(MirType::I64 | MirType::U64) => {
+                let wide = self.fb.ins().load(types::I64, MemFlags::trusted(), base, 8);
+                self.def_wide(dst, wide)
             }
             other => Err(format!(
                 "native.sched-value: slot type {other:?} cannot cross the scheduler handoff"
@@ -4051,6 +5672,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     SchedArgKind::I32 | SchedArgKind::Bool => {
                         argv.push(tfb.ins().ireduce(types::I32, wide));
                     }
+                    SchedArgKind::I64 => argv.push(wide),
                     SchedArgKind::Str => {
                         let wide_len =
                             tfb.ins()
@@ -4080,6 +5702,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let free_ref = self.om.declare_func_in_func(free_id, tfb.func);
                     tfb.ins().call(free_ref, &[ptr]);
                 }
+            }
+            if self.lang_err {
+                // PLAN-1170 T-03: a driver that failed leaves the thread's
+                // language-error record set — the runtime reports it (`sched:
+                // <message>`, exit 73) before the thunk answers.
+                let report_sig = Signature::new(self.conv);
+                let report_id = self
+                    .om
+                    .declare_function(
+                        crate::console::LANG_ERROR_SCHED_REPORT_SYMBOL,
+                        Linkage::Import,
+                        &report_sig,
+                    )
+                    .map_err(|e| format!("declare language-error report: {e}"))?;
+                let report_ref = self.om.declare_func_in_func(report_id, tfb.func);
+                tfb.ins().call(report_ref, &[]);
             }
             let zero = tfb.ins().iconst(types::I32, 0);
             tfb.ins().return_(&[zero]);
@@ -4367,6 +6005,616 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
     }
 
+    /// A collections-runtime call (Fastcall import, status-first `i32`).
+    fn coll_i32_call(
+        &mut self,
+        sym: &'static str,
+        params: &[types::Type],
+        args: &[Value],
+    ) -> Result<Value, String> {
+        let r = self.rt_ref(sym, params, &[types::I32])?;
+        let call = self.fb.ins().call(r, args);
+        Ok(self.fb.inst_results(call)[0])
+    }
+
+    /// A 16-byte scratch `Cell { bits, owned }` for one element argument.
+    fn scratch_cell(&mut self) -> StackSlot {
+        self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            16,
+            3,
+        ))
+    }
+
+    /// Copy a 16-byte `Cell { bits, owned }` image.
+    fn copy_cell(&mut self, from: Value, to: Value) {
+        let flags = MemFlags::new();
+        for off in [0, 8] {
+            let word = self.fb.ins().load(types::I64, flags, from, off);
+            self.fb.ins().store(flags, word, to, off);
+        }
+    }
+
+    /// The `bits` word of a list slot's Cell image.
+    fn list_bits(&mut self, slot: u32) -> Result<Value, String> {
+        let addr = self.agg_addr(slot)?;
+        Ok(self.fb.ins().load(types::I64, MemFlags::new(), addr, 0))
+    }
+
+    /// Fill a scratch Cell for one element and return its address.
+    ///
+    /// Scalars land as `bits = value, owned = 0`; an owned `str` becomes a
+    /// TEXT node through `mn_coll_literal` (the runtime copies the bytes); a
+    /// record becomes a RECORD node whose fields are filled recursively.
+    fn element_cell(&mut self, slot: u32) -> Result<Value, String> {
+        let cell = self.scratch_cell();
+        let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+        match self.reps[slot as usize] {
+            SlotRep::Scalar(v) => {
+                let w = self.fb.use_var(v);
+                let bits = self.fb.ins().uextend(types::I64, w);
+                self.store_cell(addr, bits);
+                Ok(addr)
+            }
+            SlotRep::Wide(v) => {
+                let w = self.fb.use_var(v);
+                let bits = if self.fb.func.dfg.value_type(w) == types::I32 {
+                    self.fb.ins().uextend(types::I64, w)
+                } else {
+                    w
+                };
+                self.store_cell(addr, bits);
+                Ok(addr)
+            }
+            SlotRep::Pair { .. } => {
+                // An owned `str` element becomes a TEXT node.
+                let ptr = self.use_ptr(slot)?;
+                let len = self.use_len(slot)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_literal",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, ptr, len],
+                )?;
+                self.negative_guard(r)?;
+                Ok(addr)
+            }
+            SlotRep::Agg { .. } => {
+                let ty = self.slot_ty(slot);
+                let src = self.agg_addr(slot)?;
+                match self.mir_type(ty)? {
+                    MirType::Record(_) | MirType::RecordView(_) => {
+                        self.fill_record_node(ty, src, addr)?
+                    }
+                    // PLAN-1097 T-03b（D-1097-18）: a nil value packs as the
+                    // empty Cell under its own descriptor (the dynamic lane's
+                    // zero word + nil identity).
+                    MirType::Nil => {
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.store_cell(addr, zero);
+                    }
+                    // A list/Dyn value used as an element is shared, not deep
+                    // copied: the element Cell receives a runtime reference.
+                    MirType::List(_) | MirType::Dyn | MirType::Object { .. } => {
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[addr, src],
+                        )?;
+                        self.negative_guard_reason(r, 24)?;
+                    }
+                    other => {
+                        return Err(format!(
+                            "PLAN-1167 T-02b: {other:?} as a list element has no node bridge"
+                        ))
+                    }
+                }
+                Ok(addr)
+            }
+            _ => Err("PLAN-1167 T-01b2: this list element shape has no node bridge".to_string()),
+        }
+    }
+
+    /// PLAN-1167 T-03: the key Cell and the runtime's key tag for an object
+    /// key (`1` text, `2` i32, `3` bool — the frozen object-key mapping).
+    fn object_key(&mut self, slot: u32) -> Result<(Value, i64), String> {
+        let tag = match self.mir_type(self.slot_ty(slot))? {
+            MirType::Str | MirType::StrView => 1,
+            MirType::I32 => 2,
+            MirType::Bool => 3,
+            other => {
+                return Err(format!(
+                    "PLAN-1167: object key type {other:?} is outside the frozen mapping"
+                ))
+            }
+        };
+        let addr = self.element_cell(slot)?;
+        Ok((addr, tag))
+    }
+
+    /// PLAN-1167 T-03: one `mn_coll_object_set` over the value's identity
+    /// words (the `initializing` flag distinguishes construction).
+    fn emit_object_set(
+        &mut self,
+        bits: Value,
+        key: u32,
+        value: u32,
+        initializing: bool,
+    ) -> Result<(), String> {
+        let (key_addr, key_tag) = self.object_key(key)?;
+        let value_ty = self.slot_ty(value);
+        let value_addr = self.element_cell(value)?;
+        let words = self.dyn_words(value_ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        let tag = self.fb.ins().iconst(types::I64, key_tag);
+        let init = self.fb.ins().iconst(types::I64, i64::from(initializing));
+        let r = self.coll_i32_call(
+            "mn_coll_object_set",
+            &[
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[
+                bits, key_addr, tag, w[0], w[1], w[2], w[3], value_addr, init,
+            ],
+        )?;
+        self.negative_guard_reason(r, 30)?;
+        Ok(())
+    }
+
+    fn store_cell(&mut self, addr: Value, bits: Value) {
+        let flags = MemFlags::new();
+        self.fb.ins().store(flags, bits, addr, 0);
+        let zero = self.fb.ins().iconst(types::I64, 0);
+        self.fb.ins().store(flags, zero, addr, 8);
+    }
+
+    /// Fill `addr` with a RECORD node built from the record value at
+    /// `src_addr`: each field is one `mn_coll_record_put`, which takes the
+    /// field Cell (the runtime moves its value into the node).
+    fn fill_record_node(&mut self, ty: u32, src_addr: Value, addr: Value) -> Result<(), String> {
+        let r = match self.mir_type(ty)? {
+            MirType::Record(r) | MirType::RecordView(r) => r.clone(),
+            _ => return Err(format!("list element type {ty} is not a record")),
+        };
+        let l = layout::record_layout(self.unit, ty, &r, &mut self.layouts)
+            .map_err(|e| format!("record layout of {ty}: {e:?}"))?;
+        let count = self.fb.ins().iconst(types::I64, r.fields.len() as i64);
+        let status = self.coll_i32_call(
+            "mn_coll_record_new",
+            &[types::I64, types::I64],
+            &[addr, count],
+        )?;
+        self.negative_guard(status)?;
+        let node = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+        for (index, field) in r.fields.iter().enumerate() {
+            let off = l.field_off[index] as i32;
+            let field_cell = self.scratch_cell();
+            let field_addr = self.fb.ins().stack_addr(types::I64, field_cell, 0);
+            let flags = MemFlags::new();
+            match self.mir_type(field.ty)?.clone() {
+                MirType::I32
+                | MirType::Bool
+                | MirType::Char
+                | MirType::I8
+                | MirType::U8
+                | MirType::U32
+                | MirType::F32 => {
+                    let w = self.fb.ins().load(types::I32, flags, src_addr, off);
+                    let bits = self.fb.ins().uextend(types::I64, w);
+                    self.store_cell(field_addr, bits);
+                }
+                MirType::I64 | MirType::U64 | MirType::F64 => {
+                    let bits = self.fb.ins().load(types::I64, flags, src_addr, off);
+                    self.store_cell(field_addr, bits);
+                }
+                MirType::Str | MirType::StrView => {
+                    let ptr = self.fb.ins().load(types::I64, flags, src_addr, off);
+                    let len = self.fb.ins().load(types::I32, flags, src_addr, off + 8);
+                    let status = self.coll_i32_call(
+                        "mn_coll_literal",
+                        &[types::I64, types::I64, types::I32],
+                        &[field_addr, ptr, len],
+                    )?;
+                    self.negative_guard(status)?;
+                }
+                MirType::Record(_) => {
+                    let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
+                    self.fill_record_node(field.ty, sub, field_addr)?;
+                }
+                // PLAN-1097 T-03b（D-1097-16）: a nested list field is a
+                // reference to the field's node (shared, like a list element).
+                MirType::List(_) => {
+                    let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
+                    let status = self.coll_i32_call(
+                        "mn_coll_clone",
+                        &[types::I64, types::I64],
+                        &[field_addr, sub],
+                    )?;
+                    self.negative_guard_reason(status, 24)?;
+                }
+                other => {
+                    return Err(format!(
+                        "PLAN-1167 T-01b2: record field type {other:?} has no node bridge"
+                    ))
+                }
+            }
+            let index_v = self.fb.ins().iconst(types::I64, index as i64);
+            let status = self.coll_i32_call(
+                "mn_coll_record_put",
+                &[types::I64, types::I64, types::I64],
+                &[node, index_v, field_addr],
+            )?;
+            self.negative_guard(status)?;
+        }
+        // PLAN-1097 T-03c: the node now has its full arity — bind it to the
+        // record's descriptor so the JSON runtime can name its fields.
+        self.bind_node_type(node, 2, r.fields.len() as u32, ty, 31)?;
+        Ok(())
+    }
+
+    /// PLAN-1097 T-03c: bind a fresh record/list node to its type descriptor
+    /// (`mn_coll_type`, mode 1). RECORD and LIST nodes store cells in order;
+    /// the descriptor is the only key the JSON runtime has to their names.
+    fn bind_node_type(
+        &mut self,
+        bits: Value,
+        kind: u32,
+        arity: u32,
+        ty: u32,
+        reason: u32,
+    ) -> Result<(), String> {
+        let words = self.dyn_words(ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        // `(bits, kind: u32, arity: u32, a, b, c, d, mode: u32) -> i32`.
+        let kind = self.fb.ins().iconst(types::I32, i64::from(kind));
+        let arity = self.fb.ins().iconst(types::I32, i64::from(arity));
+        let bind = self.fb.ins().iconst(types::I32, 1);
+        let r = self.coll_i32_call(
+            "mn_coll_type",
+            &[
+                types::I64,
+                types::I32,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I32,
+            ],
+            &[bits, kind, arity, w[0], w[1], w[2], w[3], bind],
+        )?;
+        self.negative_guard_reason(r, reason)?;
+        Ok(())
+    }
+
+    /// PLAN-1097 T-03c: the read-only JSON statics of this module and the
+    /// table's length: `(words address, type table address, table length)`.
+    fn json_statics(&mut self) -> Result<(Value, Value, Value), String> {
+        let words = match self.json_words {
+            Some(id) => id,
+            None => {
+                let bytes = crate::collections_layout::json_words(self.unit)
+                    .map_err(|e| format!("json words: {e}"))?
+                    .bytes();
+                let id = self
+                    .om
+                    .declare_data("mn_json_words", Linkage::Local, false, false)
+                    .map_err(|e| format!("declare json words: {e}"))?;
+                let mut desc = cranelift_module::DataDescription::new();
+                desc.define(bytes.into_boxed_slice());
+                desc.set_align(8);
+                self.om
+                    .define_data(id, &desc)
+                    .map_err(|e| format!("define json words: {e}"))?;
+                self.json_words = Some(id);
+                id
+            }
+        };
+        let (table, table_len) = match self.json_table {
+            Some((id, len)) => (id, len),
+            None => {
+                let bytes = crate::collections_layout::json_type_table(self.unit)
+                    .map_err(|e| format!("json type table: {e}"))?;
+                let len = bytes.len();
+                let id = self
+                    .om
+                    .declare_data("mn_json_table", Linkage::Local, false, false)
+                    .map_err(|e| format!("declare json type table: {e}"))?;
+                let mut desc = cranelift_module::DataDescription::new();
+                desc.define(bytes.into_boxed_slice());
+                desc.set_align(8);
+                self.om
+                    .define_data(id, &desc)
+                    .map_err(|e| format!("define json type table: {e}"))?;
+                self.json_table = Some((id, len));
+                (id, len)
+            }
+        };
+        let words_in_func = self.om.declare_data_in_func(words, self.fb.func);
+        let words_addr = self.fb.ins().symbol_value(types::I64, words_in_func);
+        let table_in_func = self.om.declare_data_in_func(table, self.fb.func);
+        let table_addr = self.fb.ins().symbol_value(types::I64, table_in_func);
+        let table_len = self.fb.ins().iconst(types::I32, table_len as i64);
+        Ok((words_addr, table_addr, table_len))
+    }
+
+    /// PLAN-1097 T-03c: `json.parse(text) -> Dyn`.
+    fn emit_json_parse(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let text = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.parse needs text".to_string())?;
+        let (ptr, len) = (self.use_ptr(text)?, self.use_len(text)?);
+        let (words, _, _) = self.json_statics()?;
+        let out = self.agg_addr(dst)?;
+        let r = self.coll_i32_call(
+            "mn_json_parse",
+            &[types::I64, types::I32, types::I64, types::I64],
+            &[ptr, len, out, words],
+        )?;
+        self.negative_guard_reason(r, 32)
+    }
+
+    /// PLAN-1097 T-03c: `json.stringify(value) -> str`. The runtime sizes
+    /// and allocates the output; on a negative status the destination slot
+    /// is never written.
+    fn emit_json_stringify(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let value = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.stringify needs a value".to_string())?;
+        let bits = self.list_bits(value)?;
+        let (words, table, table_len) = self.json_statics()?;
+        let ptr_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            8,
+            3,
+        ));
+        let len_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            4,
+            2,
+        ));
+        let ptr_addr = self.fb.ins().stack_addr(types::I64, ptr_slot, 0);
+        let len_addr = self.fb.ins().stack_addr(types::I64, len_slot, 0);
+        let r = self.coll_i32_call(
+            "mn_json_stringify",
+            &[
+                types::I64,
+                types::I64,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[bits, table, table_len, ptr_addr, len_addr, words],
+        )?;
+        self.negative_guard_reason(r, 33)?;
+        let ptr = self.fb.ins().load(types::I64, MemFlags::new(), ptr_addr, 0);
+        let len = self.fb.ins().load(types::I32, MemFlags::new(), len_addr, 0);
+        self.def_pair(dst, ptr, len)
+    }
+
+    /// PLAN-1097 T-03c: `json.has_key(value, key) -> bool`. The key is a
+    /// dynamic text when the resolver boxed it (a literal) and a plain
+    /// borrowed text when it is a parameter; the latter is boxed here for
+    /// the call and the temporary is released after it.
+    fn emit_json_has_key(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let [value, key] = args else {
+            return Err("json.has_key needs a value and a key".to_string());
+        };
+        let bits = self.list_bits(*value)?;
+        let key_ty = self.slot_ty(*key);
+        let (key_bits, temporary) = match self.mir_type(key_ty)? {
+            MirType::Dyn => (self.list_bits(*key)?, None),
+            MirType::Str | MirType::StrView => {
+                let text = self.scratch_cell();
+                let text_addr = self.fb.ins().stack_addr(types::I64, text, 0);
+                let (ptr, len) = (self.use_ptr(*key)?, self.use_len(*key)?);
+                let r = self.coll_i32_call(
+                    "mn_coll_literal",
+                    &[types::I64, types::I64, types::I32],
+                    &[text_addr, ptr, len],
+                )?;
+                self.negative_guard(r)?;
+                let packed = self.scratch_cell();
+                let packed_addr = self.fb.ins().stack_addr(types::I64, packed, 0);
+                self.pack_dynamic(packed_addr, text_addr, key_ty)?;
+                // `mn_coll_literal` left the scratch owning the text node;
+                // the packed value holds the only reference it needs. The
+                // drop returns nothing (the same declaration the sweep uses).
+                let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                self.fb.ins().call(drop, &[text_addr]);
+                let bits = self
+                    .fb
+                    .ins()
+                    .load(types::I64, MemFlags::new(), packed_addr, 0);
+                (bits, Some(packed_addr))
+            }
+            other => {
+                return Err(format!(
+                    "PLAN-1097 T-03c: json.has_key key type {other:?} is not text"
+                ))
+            }
+        };
+        let r = self.coll_i32_call(
+            "mn_json_has_key",
+            &[types::I64, types::I64],
+            &[bits, key_bits],
+        )?;
+        self.negative_guard_reason(r, 34)?;
+        if let Some(packed_addr) = temporary {
+            let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+            self.fb.ins().call(drop, &[packed_addr]);
+        }
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        let truth = self.icmp_bool(IntCC::NotEqual, r, zero);
+        self.def_scalar(dst, truth)
+    }
+
+    /// PLAN-1097 T-03c: box the cell at `src` into a dynamic node at `dst`
+    /// under the words of type `ty` (the shape `DynPack` lowers to).
+    fn pack_dynamic(&mut self, dst: Value, src: Value, ty: u32) -> Result<(), String> {
+        let words = self.dyn_words(ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        let r = self.coll_i32_call(
+            "mn_coll_dyn_pack",
+            &[
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[dst, src, w[0], w[1], w[2], w[3]],
+        )?;
+        self.negative_guard_reason(r, 18)
+    }
+
+    /// PLAN-1097 T-03c: `json.number_f32(value) -> f32`.
+    fn emit_json_number_f32(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let value = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.number_f32 needs a value".to_string())?;
+        let bits = self.list_bits(value)?;
+        let (words, _, _) = self.json_statics()?;
+        let out = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            4,
+            2,
+        ));
+        let out_addr = self.fb.ins().stack_addr(types::I64, out, 0);
+        let r = self.coll_i32_call(
+            "mn_json_number_f32",
+            &[types::I64, types::I64, types::I64],
+            &[bits, out_addr, words],
+        )?;
+        self.negative_guard_reason(r, 35)?;
+        let v = self.fb.ins().load(types::I32, MemFlags::new(), out_addr, 0);
+        self.def_scalar(dst, v)
+    }
+
+    /// The packed type-identity words of `ty` (the collections descriptor).
+    fn dyn_words(&mut self, ty: u32) -> Result<[u64; 4], String> {
+        if self.type_descriptors.is_none() {
+            let descs = crate::collections_layout::descriptors(self.unit)
+                .map_err(|e| format!("type descriptors: {e}"))?;
+            self.type_descriptors = Some(descs);
+        }
+        let descs = self.type_descriptors.as_ref().expect("descriptors");
+        descs
+            .get(ty as usize)
+            .map(|d| d.words())
+            .ok_or_else(|| format!("no type descriptor for {ty}"))
+    }
+
+    /// A list index slot as the runtime's `i32`.
+    fn index_i32(&mut self, slot: u32) -> Result<Value, String> {
+        let v = self.v_num(slot)?;
+        Ok(if self.fb.func.dfg.value_type(v) == types::I64 {
+            self.fb.ins().ireduce(types::I32, v)
+        } else {
+            v
+        })
+    }
+
+    /// Land one element Cell (as `mn_coll_place_get`/`list_get` produced it)
+    /// into a destination slot: scalars read the bits word, `str` copies the
+    /// text node's bytes into an owned buffer; record elements need the host
+    /// value model (T-02b).
+    fn def_element_from_cell(&mut self, dst: u32, cell: Value) -> Result<(), String> {
+        match self.reps[dst as usize] {
+            SlotRep::Scalar(_) | SlotRep::Wide(_) => {
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
+                self.def_element(dst, bits)
+            }
+            SlotRep::Pair { .. } => {
+                let node = self.fb.ins().load(types::I64, MemFlags::new(), cell, 0);
+                const SCRATCH: u32 = 4096;
+                let ss =
+                    self.fb
+                        .create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                            SCRATCH,
+                            3,
+                        ));
+                let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
+                let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
+                let len = self.coll_i32_call(
+                    "mn_coll_str_copy",
+                    &[types::I64, types::I32, types::I64],
+                    &[buf, cap, node],
+                )?;
+                let zero = self.fb.ins().iconst(types::I32, 0);
+                let bad = self.fb.ins().icmp(IntCC::SignedLessThan, len, zero);
+                let fail = self.ensure_status_fail_block();
+                let owned = self.fb.create_block();
+                self.fb.append_block_param(owned, types::I32);
+                let minus_one = self.fb.ins().iconst(types::I32, -1);
+                self.fb
+                    .ins()
+                    .brif(bad, fail, &[minus_one.into()], owned, &[len.into()]);
+                self.fb.switch_to_block(owned);
+                self.fb.seal_block(owned);
+                let len = self.fb.block_params(owned)[0];
+                let (p, l) =
+                    self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[buf, len])?;
+                self.negative_guard(l)?;
+                self.replace_owned_text(dst, p, l)?;
+                Ok(())
+            }
+            SlotRep::Agg { .. } => {
+                // A list/Dyn destination takes the runtime Cell image as-is
+                // (DynTake transfers the reference; the exit sweep drops it).
+                let to = self.agg_addr(dst)?;
+                self.copy_cell(cell, to);
+                Ok(())
+            }
+            _ => Err("PLAN-1167 T-02b: record list elements need the host value model".to_string()),
+        }
+    }
+
+    /// Land a scalar element's `bits` word into its slot.
+    fn def_element(&mut self, slot: u32, bits: Value) -> Result<(), String> {
+        match self.reps[slot as usize] {
+            SlotRep::Scalar(_) => {
+                let w = self.fb.ins().ireduce(types::I32, bits);
+                self.def_scalar(slot, w)
+            }
+            SlotRep::Wide(v) => {
+                let current = self.fb.use_var(v);
+                if self.fb.func.dfg.value_type(current) == types::I32 {
+                    let w = self.fb.ins().ireduce(types::I32, bits);
+                    self.fb.def_var(v, w);
+                    Ok(())
+                } else {
+                    self.def_num(slot, bits)
+                }
+            }
+            _ => Err(
+                "PLAN-1167 T-01b2: str/record list elements need the owned-node bridge".to_string(),
+            ),
+        }
+    }
+
     fn rt_i32_call(
         &mut self,
         sym: &'static str,
@@ -4376,6 +6624,112 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let r = self.rt_ref(sym, params, &[types::I32])?;
         let call = self.fb.ins().call(r, args);
         Ok(self.fb.inst_results(call)[0])
+    }
+
+    /// PLAN-1170 T-03: the link's language-error record accessor (`i64
+    /// mn_lang_error()` — a static record on the generic route, the
+    /// scheduler runtime's thread-local one on the scheduler route).
+    fn lang_error_fn(&mut self) -> Result<FuncRef, String> {
+        if let Some(r) = self.lang_error_ref {
+            return Ok(r);
+        }
+        let sig = Signature {
+            call_conv: self.conv,
+            params: vec![],
+            returns: vec![AbiParam::new(types::I64)],
+        };
+        let id = self
+            .om
+            .declare_function(crate::console::LANG_ERROR_SYMBOL, Linkage::Import, &sig)
+            .map_err(|e| format!("declare {}: {e}", crate::console::LANG_ERROR_SYMBOL))?;
+        let r = self.om.declare_func_in_func(id, self.fb.func);
+        self.lang_error_ref = Some(r);
+        Ok(r)
+    }
+
+    /// PLAN-1170 T-03: the record address (one accessor call per use — a
+    /// cached SSA value must not cross blocks).
+    fn lang_error_address(&mut self) -> Result<Value, String> {
+        let r = self.lang_error_fn()?;
+        let call = self.fb.ins().call(r, &[]);
+        Ok(self.fb.inst_results(call)[0])
+    }
+
+    /// PLAN-1170 T-03: `bool` — is a language error pending?
+    fn lang_error_set(&mut self) -> Result<Value, String> {
+        let record = self.lang_error_address()?;
+        let flag = self
+            .fb
+            .ins()
+            .load(types::I32, MemFlags::trusted(), record, 0);
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        Ok(self.icmp_bool(IntCC::NotEqual, flag, zero))
+    }
+
+    fn lang_sweep_return_block(&mut self) -> cranelift_codegen::ir::Block {
+        if let Some(b) = self.lang_sweep_block {
+            return b;
+        }
+        let b = self.fb.create_block();
+        self.lang_sweep_block = Some(b);
+        b
+    }
+
+    fn lang_zero_return_block(&mut self) -> cranelift_codegen::ir::Block {
+        if let Some(b) = self.lang_zero_block {
+            return b;
+        }
+        let b = self.fb.create_block();
+        self.lang_zero_block = Some(b);
+        b
+    }
+
+    /// PLAN-1170 T-03: make slot `slot` look moved-out — its buffer(s) die
+    /// (null-safe) and its representation reads as zero (the entry-zeroing
+    /// invariant every later read relies on).
+    fn kill_slot(&mut self, slot: u32) -> Result<(), String> {
+        match self.reps[slot as usize] {
+            SlotRep::Scalar(_) => {
+                let zero = self.fb.ins().iconst(types::I32, 0);
+                self.def_scalar(slot, zero)
+            }
+            SlotRep::Wide(_) => {
+                let zero = self.fb.ins().iconst(types::I64, 0);
+                self.def_wide(slot, zero)
+            }
+            SlotRep::Pair { .. } => {
+                let p = self.use_ptr(slot)?;
+                self.rt_free(p);
+                self.zero_pair(slot)
+            }
+            SlotRep::Agg { .. } => {
+                let ty = self.slot_ty(slot);
+                let addr = self.agg_addr(slot)?;
+                let flags = MemFlags::trusted();
+                match self.mir_type(ty)?.clone() {
+                    MirType::Record(_) => {
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        for p in self.paths_of(ty) {
+                            let off = self.path_offset_of(ty, &p)? as i32;
+                            let bp = self.fb.ins().load(types::I64, flags, addr, off);
+                            self.rt_free(bp);
+                            self.fb.ins().store(flags, zero, addr, off);
+                        }
+                        Ok(())
+                    }
+                    MirType::List(_) | MirType::Dyn | MirType::Object { .. } => {
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[addr]);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, addr, 0);
+                        self.fb.ins().store(flags, zero, addr, 8);
+                        Ok(())
+                    }
+                    _ => Ok(()),
+                }
+            }
+            SlotRep::View(_) | SlotRep::Token => Ok(()),
+        }
     }
 
     fn emit_term(&mut self, t: &Terminator) -> Result<(), String> {
@@ -4400,6 +6754,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.fb.ins().brif(c, tb, &[], eb, &[]);
             }
             Terminator::Return { value } => {
+                // PLAN-1170 T-03: a pending failure floats through this
+                // return (the record stays set; the caller's `Invoke`
+                // selects its unwind edge).
+                if self.lang_err {
+                    let set = self.lang_error_set()?;
+                    let fail = self.lang_sweep_return_block();
+                    let normal = self.fb.create_block();
+                    self.fb.ins().brif(set, fail, &[], normal, &[]);
+                    self.fb.seal_block(normal);
+                    self.fb.switch_to_block(normal);
+                }
                 // All-exit cleanup BEFORE the result leaves (the result
                 // slot is excluded — its responsibility transfers out).
                 self.emit_exit_sweep(Some(*value))?;
@@ -4407,22 +6772,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match self.mir_type(ty)?.clone() {
                     MirType::I32 | MirType::Bool | MirType::Char => {
                         let v = self.fb.use_var(self.v_scalar(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     // PLAN-891: a wide result returns on its carrier —
                     // the machine's own register width, bit-exact.
                     MirType::I64 | MirType::U64 | MirType::F64 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::F32 => {
                         let v = self.fb.use_var(self.v_wide(*value)?);
-                        self.fb.ins().return_(&[v]);
+                        self.ret(&[v]);
                     }
                     MirType::Str | MirType::StrView => {
                         let p = self.use_ptr(*value)?;
                         let l = self.use_len(*value)?;
-                        self.fb.ins().return_(&[p, l]);
+                        self.ret(&[p, l]);
                     }
                     MirType::Record(_) => {
                         let out = self
@@ -4431,6 +6796,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let size = self.record_size_of(ty)?;
                         let src = self.agg_addr(*value)?;
                         self.copy_agg_bytes(out, src, size, ty);
+                        self.ret(&[]);
+                    }
+                    // PLAN-1167 T-03: a list result transfers its handle
+                    // (the node moves with it; the local cell is zeroed).
+                    MirType::List(_) => {
+                        let addr = self.agg_addr(*value)?;
+                        let flags = MemFlags::new();
+                        let bits = self.fb.ins().load(types::I64, flags, addr, 0);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, addr, 0);
+                        self.fb.ins().store(flags, zero, addr, 8);
+                        self.ret(&[bits]);
+                    }
+                    // PLAN-1163 (T-03): a Unit return carries no value —
+                    // the language lane's script bodies return nothing.
+                    MirType::Unit if self.mode == LowerMode::Language => {
                         self.fb.ins().return_(&[]);
                     }
                     other => {
@@ -4440,11 +6821,88 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                 }
             }
-            Terminator::Invoke { .. } | Terminator::Raise { .. } => {
-                return Err("mn.invoke: language-error unwind is supported by AV".into())
+            Terminator::Invoke {
+                normal,
+                unwind,
+                message,
+            } => {
+                if !self.lang_err {
+                    return Err("mn.invoke: language-error unwind is supported by AV".into());
+                }
+                let set = self.lang_error_set()?;
+                let prep = self.fb.create_block();
+                self.fb
+                    .ins()
+                    .brif(set, prep, &[], self.blocks[*normal as usize], &[]);
+                self.fb.switch_to_block(prep);
+                // A pending failure: consume it. The message lands in the
+                // handler slot (its previous buffer dies), the result slot
+                // looks moved-out, and the exceptional edge is taken.
+                let record = self.lang_error_address()?;
+                let flags = MemFlags::trusted();
+                let zero32 = self.fb.ins().iconst(types::I32, 0);
+                self.fb.ins().store(flags, zero32, record, 0);
+                let p = self.fb.ins().load(types::I64, flags, record, 8);
+                let l = self.fb.ins().load(types::I32, flags, record, 16);
+                self.replace_owned_text(*message, p, l)?;
+                if let Some(result) = self.lang_invoke_result {
+                    self.kill_slot(result)?;
+                }
+                let unwind = self.blocks[*unwind as usize];
+                self.fb.ins().jump(unwind, &[]);
+                self.fb.seal_block(prep);
+            }
+            Terminator::Raise {
+                message,
+                target,
+                destination,
+                ..
+            } => {
+                if !self.lang_err {
+                    return Err("mn.invoke: language-error unwind is supported by AV".into());
+                }
+                // Same-frame delivery: the owned message moves into the
+                // handler slot (the source empties — no double free).
+                if destination != message {
+                    let p = self.use_ptr(*message)?;
+                    let l = self.use_len(*message)?;
+                    self.replace_owned_text(*destination, p, l)?;
+                    self.zero_pair(*message)?;
+                }
+                let target = self.blocks[*target as usize];
+                self.fb.ins().jump(target, &[]);
+            }
+            Terminator::LangFail { message, .. } if self.lang_err => {
+                // PLAN-1170 T-03: the message (ptr, len) moves into the
+                // link's language-error record — it is EXCLUDED from the
+                // sweep (the catcher owns it) — and the frame answers zero.
+                let p = self.use_ptr(*message)?;
+                let l = self.use_len(*message)?;
+                self.emit_exit_sweep(Some(*message))?;
+                self.zero_pair(*message)?;
+                let record = self.lang_error_address()?;
+                let flags = MemFlags::trusted();
+                let one = self.fb.ins().iconst(types::I32, 1);
+                self.fb.ins().store(flags, one, record, 0);
+                self.fb.ins().store(flags, p, record, 8);
+                self.fb.ins().store(flags, l, record, 16);
+                let zero = self.lang_zero_return_block();
+                self.fb.ins().jump(zero, &[]);
+                return Ok(());
             }
             Terminator::LangFail { .. } => {
-                self.emit_exit_sweep(None)?;
+                if self.mode != LowerMode::Stateful {
+                    self.emit_exit_sweep(None)?;
+                }
+                if self.mode == LowerMode::Stateful {
+                    let fail = self.ensure_status_fail_block();
+                    let code = self
+                        .fb
+                        .ins()
+                        .iconst(types::I32, i64::from(crate::config::STATUS_LANG_FAIL));
+                    self.fb.ins().jump(fail, &[code.into()]);
+                    return Ok(());
+                }
                 let trap = self.ensure_trap_block();
                 self.fb.ins().jump(trap, &[]);
             }

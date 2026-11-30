@@ -1,4 +1,94 @@
 const _widgetModuleConstants = new Map();
+const _widgetConsoleLines = [];
+let _widgetHostStorage;
+
+function a2x_widget_host_call(symbol, ...args) {
+  const host = globalThis.__a2xWidgetHost;
+  switch (symbol) {
+    case 'auto.widget.console.log.v1': {
+      if (host && typeof host.console_log === 'function') {
+        host.console_log(String(args[0] ?? ''));
+        return 0;
+      }
+      _widgetConsoleLines.push(String(args[0] ?? ''));
+      if (_widgetConsoleLines.length > 500) _widgetConsoleLines.shift();
+      return 0;
+    }
+    case 'auto.widget.console.lines.v1': {
+      if (host && typeof host.console_lines === 'function') {
+        return String(host.console_lines() ?? '');
+      }
+      const take = Math.min(200, _widgetConsoleLines.length);
+      const out = [];
+      for (let i = _widgetConsoleLines.length - 1; i >= _widgetConsoleLines.length - take; i--) {
+        out.push(_widgetConsoleLines[i]);
+      }
+      return out.join('\n');
+    }
+    case 'auto.widget.console.clear.v1': {
+      if (host && typeof host.console_clear === 'function') {
+        host.console_clear();
+        return 0;
+      }
+      _widgetConsoleLines.length = 0;
+      return 0;
+    }
+  }
+  const map = {
+    'auto.widget.editor.text.v1': 'code_editor_text',
+    'auto.widget.editor.set-text.v1': 'code_editor_set_text',
+    'auto.widget.editor.cursor-line.v1': 'code_editor_cursor_line',
+    'auto.widget.editor.cursor-col.v1': 'code_editor_cursor_col',
+    'auto.widget.editor.selection-len.v1': 'code_editor_selection_len',
+    'auto.widget.editor.undo.v1': 'code_editor_undo',
+    'auto.widget.editor.redo.v1': 'code_editor_redo',
+    'auto.widget.editor.select-all.v1': 'code_editor_select_all',
+    'auto.widget.editor.cut.v1': 'code_editor_cut',
+    'auto.widget.editor.copy.v1': 'code_editor_copy',
+    'auto.widget.editor.paste.v1': 'code_editor_paste',
+    'auto.widget.editor.fold-toggle.v1': 'code_editor_fold_toggle',
+    'auto.widget.editor.fold-hidden-count.v1': 'code_editor_fold_hidden_count',
+    'auto.widget.fs.tree.v1': 'fs_tree',
+    'auto.widget.fs.join.v1': 'fs_join',
+    'auto.widget.file.exists.v1': 'file_exists',
+    'auto.widget.file.read-text.v1': 'file_read_text',
+    'auto.widget.file.write-text.v1': 'file_write_text',
+    'auto.widget.env.get.v1': 'env_get',
+    'auto.widget.process.exit.v1': 'process_exit',
+  };
+  // PLAN-1155：宿主存储在无宿主附着时走进程内回退图（console 回退同款），
+  // 不 trap——读取未写的键回空串，与宿主口径一致。
+  if (symbol === 'auto.widget.storage.get.v1' || symbol === 'auto.widget.storage.set.v1') {
+    const storage = (_widgetHostStorage ??= new Map());
+    if (typeof host?.storage_get === 'function' && typeof host?.storage_set === 'function') {
+      return symbol.endsWith('.get.v1')
+        ? String(host.storage_get(String(args[0] ?? '')) ?? '')
+        : (host.storage_set(String(args[0] ?? ''), String(args[1] ?? '')), 0);
+    }
+    const key = String(args[0] ?? '');
+    if (symbol.endsWith('.get.v1')) {
+      return String(storage.get(key) ?? '');
+    }
+    storage.set(key, String(args[1] ?? ''));
+    return 0;
+  }
+  if (symbol === 'auto.widget.time.now-sec.v1') {
+    if (typeof host?.time_now_sec === 'function') {
+      return host.time_now_sec() | 0;
+    }
+    return Math.floor(Date.now() / 1000);
+  }
+  const fnName = map[symbol];
+  const target = (host && fnName && typeof host[fnName] === 'function')
+    ? host[fnName].bind(host)
+    : (fnName && typeof globalThis[fnName] === 'function')
+      ? globalThis[fnName]
+      : null;
+  if (!target) {
+    _trap('Internal', `widget.host: provider is unavailable for ${symbol}`);
+  }
+  return target(...args);
+}
 
 function a2x_widget_uuid() {
   const crypto = globalThis.crypto;

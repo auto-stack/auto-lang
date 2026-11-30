@@ -286,6 +286,10 @@ struct ProbeSection {
     turnaround: Option<CVal>,
     /// PLAN-1095: the node CPU oracle (raw CVal; `{ Name: [texts] }`).
     nodes: Option<CVal>,
+    /// PLAN-1144: the named check-level skip `(issue, reason, owner)`
+    /// riding the `#ignore` marker — a backend gap keeps its row, oracle and
+    /// a traceable owner instead of the AV-phase phase skip.
+    named_skip: Option<(Option<String>, Option<String>, Option<String>)>,
     artifacts: Vec<RustArtifact>,
     streams: Vec<StreamBlock>,
     /// CF-07 per-step expectations (#### Observation N, 1-based order).
@@ -792,6 +796,7 @@ fn decode_one_case(
     let mut auto: Option<String> = None;
     let mut auto_syntax: Option<Syntax> = None;
     let mut auto_path: Option<String> = None;
+    let mut auto_import_module: Option<String> = None;
     let mut vm_result: Vec<VmResultSection> = Vec::new();
     let mut vm_diag: Vec<VmDiagSection> = Vec::new();
     let mut rust_section: Option<RustSection> = None;
@@ -827,6 +832,7 @@ fn decode_one_case(
                     &mut auto,
                     &mut auto_path,
                     &mut auto_syntax,
+                    &mut auto_import_module,
                     &mut vm_result,
                     &mut vm_diag,
                     &mut vm_diag_message,
@@ -1659,11 +1665,34 @@ fn decode_one_case(
                             }
                             _ => return err(p.section_line, "Python 异常检查需要 python-script 运行 profile 及 error-type、error-kind、error-span"),
                         };
+                        let foreign = match &p.foreign {
+                            None => None,
+                            Some(CVal::Obj(pairs)) => {
+                                // PLAN-1168 T-05: the A2R language run binds
+                                // the same prepared provider as the AV row.
+                                obj_keys_ok(pairs, &["kind", "provider"], "foreign", p.section_line)?;
+                                Some(ProbeAvForeignSpec {
+                                    kind: obj_str(pairs, "kind", p.section_line)?.ok_or_else(
+                                        || AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 kind".into(),
+                                        },
+                                    )?,
+                                    provider: obj_str(pairs, "provider", p.section_line)?
+                                        .ok_or_else(|| AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 provider".into(),
+                                        })?,
+                                })
+                            }
+                            Some(_) => return err(p.section_line, "foreign 需要对象值"),
+                        };
                         options.probe_a2x_hir = Some(ProbeA2xHirSpec {
                             profile: profile.0.clone(),
                             entry: p.entry.clone(),
                             caps: p.caps.clone(),
                             python_error,
+                            foreign,
                         });
                     }
                 }
@@ -1927,7 +1956,13 @@ fn decode_one_case(
                         options,
                         expect,
                         product_from: None,
-                        skip: None,
+                        // PLAN-1144: a named skip keeps its own issue/reason;
+                        // the bare marker is applied after the section decoders.
+                        skip: p.named_skip.as_ref().map(|(issue, reason, owner)| SkipSpec {
+                            issue: issue.clone().unwrap_or_else(|| AV_PHASE_SKIP_ISSUE.into()),
+                            reason: reason.clone().unwrap_or_else(|| AV_PHASE_SKIP_REASON.into()),
+                            owner: owner.clone(),
+                        }),
                     },
                 )?;
             }
@@ -1969,6 +2004,7 @@ fn decode_one_case(
             payload: PayloadSpec::Text(source_text),
             syntax: auto_syntax.unwrap_or(Syntax::Auto),
             path: source_path,
+            import_module: auto_import_module,
         },
         files: auto_files
             .iter()
@@ -2215,6 +2251,7 @@ fn decode_h3_section(
     auto: &mut Option<String>,
     auto_path: &mut Option<String>,
     auto_syntax: &mut Option<Syntax>,
+    auto_import_module: &mut Option<String>,
     vm_result: &mut Vec<VmResultSection>,
     vm_diag: &mut Vec<VmDiagSection>,
     vm_diag_message: &mut Vec<VmDiagMessageSection>,
@@ -2233,7 +2270,7 @@ fn decode_h3_section(
 ) -> Result<(), AuthorError> {
     let title = sh.text.trim();
     let known: &[&str] = match title {
-        "Auto" => &["path", "final-newline", "eol", "syntax"],
+        "Auto" => &["path", "final-newline", "eol", "syntax", "import-module"],
         "VM result" => &["check-id", "final-newline", "compare", "tier", "fail-alloc-at"],
         "VM diagnostic" => &["check-id", "stage", "code", "tier", "fail-alloc-at"],
         "VM diagnostic message" => &["check-id", "stage", "code", "contains", "final-newline", "tier"],
@@ -2254,6 +2291,8 @@ fn decode_h3_section(
             "error-kind", "error-span", "error-type",
             // PLAN-1095: the node CPU oracle (node name → view text values).
             "nodes",
+            // PLAN-1144: the named check-level skip (requires `#ignore`).
+            "skip-issue", "skip-reason", "skip-owner",
         ],
         t if t.starts_with("AC ") => &[
             "action", "profile", "target", "entry", "cache", "budget", "caps", "support-lib",
@@ -2304,6 +2343,10 @@ fn decode_h3_section(
                 match a.key.as_str() {
                     "path" => *auto_path = Some(want_str(a)?),
                     "final-newline" => final_newline = want_bool(a)?,
+                    // PLAN-1148: the module this case's run must be able to
+                    // import. A virtual path (fixture-root relative) the same
+                    // admission admits as a `file:` payload.
+                    "import-module" => *auto_import_module = Some(want_str(a)?),
                     "syntax" => {
                         // PLAN-1062 CF-01: non-default source syntax is an
                         // explicit pair; default (auto) stays implicit.
@@ -2767,6 +2810,9 @@ fn decode_h3_section(
             let mut history = None;
             let mut turnaround = None;
             let mut nodes = None;
+            let mut skip_issue = None;
+            let mut skip_reason = None;
+            let mut skip_owner = None;
             for a in &attrs {
                 match a.key.as_str() {
                     "recipe" => recipe = Some(want_str(a)?),
@@ -2812,6 +2858,9 @@ fn decode_h3_section(
                     // PLAN-1095: the node CPU oracle rides the raw CVal to
                     // the contract decode (`nodes: { Name: [texts] }`).
                     "nodes" => nodes = Some(a.value.clone()),
+                    "skip-issue" => skip_issue = Some(want_str(a)?.to_string()),
+                    "skip-reason" => skip_reason = Some(want_str(a)?.to_string()),
+                    "skip-owner" => skip_owner = Some(want_str(a)?.to_string()),
                     _ => unreachable!(),
                 }
             }
@@ -2835,6 +2884,26 @@ fn decode_h3_section(
                 return err(
                     sh.line,
                     "message / message-contains 需要与 stage 成对（诊断错误预期）",
+                );
+            }
+            // PLAN-1144: the named skip rides the `#ignore` marker and
+            // names its owner gap; a bare phase marker keeps the AV-phase
+            // skip, and skip attributes without the marker are an error.
+            let skip_attrs = (skip_issue.is_some() || skip_reason.is_some() || skip_owner.is_some())
+                .then_some((skip_issue, skip_reason, skip_owner));
+            if skip_attrs.is_some() && !is_av_phase_ignore_line(doc, lines, sh.line + 1) {
+                return err(
+                    sh.line,
+                    "skip-issue / skip-reason / skip-owner 需要检查级 #ignore 标记",
+                );
+            }
+            // PLAN-1144 (review F-07): a named skip always names its gap. A
+            // partial declaration would otherwise masquerade as the legacy
+            // AV phase skip while claiming a new owner.
+            if let Some((None, _, _)) = &skip_attrs {
+                return err(
+                    sh.line,
+                    "命名缺口需要 skip-issue（skip-reason / skip-owner 单独出现会继承 AV 阶段缺口号）",
                 );
             }
             probes.push(ProbeSection {
@@ -2875,6 +2944,7 @@ fn decode_h3_section(
                 history,
                 turnaround,
                 nodes,
+                named_skip: skip_attrs,
                 artifacts: Vec::new(),
                 streams: Vec::new(),
                 observations: Vec::new(),
@@ -3148,6 +3218,9 @@ fn decode_probe_stage(s: &str) -> Option<Stage> {
         "resolve" => Some(Stage::Resolve),
         "typecheck" => Some(Stage::Typecheck),
         "verify" => Some(Stage::Verify),
+        // PLAN-1145 T-02: the A2R language lane's backend/link outcomes.
+        "backend" => Some(Stage::Backend),
+        "link" => Some(Stage::Link),
         "run" => Some(Stage::Run),
         _ => None,
     }

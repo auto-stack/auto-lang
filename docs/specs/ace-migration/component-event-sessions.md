@@ -123,3 +123,59 @@ get/get_json/post/post_json/put/put_json/patch/patch_json/delete；
 ## 受检媒体包的 HTTP 与定时器（PLAN-117）
 
 受检 UI `Http.get_json` 成功返回解析后的 JSON 值，文本动词成功返回响应文本。已发起的请求发生传输、协议或非 2xx 响应时，对应语言错误可由外层 `catch` 捕获。缺 provider、宿主拒绝、取消和 JSON 解码失败沿各自的失败路径传播。已标记元素视图能力的 Collections 模块携带受检宿主段。普通 Collections 采用既有线格式。受检包的定时器按活动 widget 实例调度。
+
+## 可挂起事件与终态（PLAN-1134）
+
+> 来源：PLAN-1134（2026-11-27 交付；工作树 auto-lang `plan-1134-dev` / auto-ui `plan-1134-dev`，复审见计划 §9）。只写已验行为与具名边界。
+
+### 可挂起事件与终态（PLAN-1134 已验）
+
+- **写法不变**：`on event -> { … }` 仍是唯一事件面；等待用后缀 `.await`，`~T`/`Future<T>`
+  只作**结果文档类型**（函数体 `return` 仍是 payload；未 `.await` 就当 `T` 用具名
+  `source.type-mismatch`；非 `~T` 值 `.await` 记 `source.age.await`；前缀 `await` 不在作者面）。
+- **单步挂起**：handler 在 Http 上挂起时帧交还宿主（哨兵 `PARKED`），
+  `take_parked`/`resume_parked_event` 登记并每拍推进一段；续跑重走该事件原本的派发入口
+  （根或子实例）。
+- **终态集**（每事件恰一次，记在实例的事件台账，序号单调）：`Ok`、`InFlight`、
+  `Error(String)`、`Timeout(String)`、`Conflict(Vec<字段名>)`、`Stale(Vec<字段名>)`、
+  `Dropped(原因)`（`HttpBusy`/`Superseded`/`Overloaded`/`InstanceReleased`）、
+  `Cancelled`、`Closed`、`Overloaded`。台账有界 256 行（丢最旧），可按序号查。
+- **字段级提交**：挂起时快照本事件已赋值字段与"读到且不写"的字段；续跑前再取。
+  写了且值变了 ⇒ 并发者胜出、本事件对这些字段零提交并报 `Conflict`；
+  只读的字段变了 ⇒ `Stale`，该事件零发布、当前状态原样交回，并由桥按最新意图重发一次。
+- **按键**：读（handler 无源级赋值）按请求键合并——同键在途时新读取代旧者，旧者
+  `Dropped(Superseded)` 零发布；写（有源级赋值）同键在途仍是 `HttpBusy` 拒绝，绝不叠写。
+  判据是 `handler_assigns(msg)`。
+- **有界队列与过载**：组件车道每实例在途 Http 事件上限 `EVENT_INFLIGHT_CAP = 8`，
+  满了新事件立即 `Dropped(Overloaded)`（UI 入队不阻塞）。
+- **切片让出**：`set_slice_steps(Some(n))` 后长 handler 每执行段有步数预算，用尽即
+  `DispatchState::Sliced`（帧/值/arena 保留，**让出点零提交**），宿主每拍续一段。
+- **完成唤醒**：在途请求落地（成功/失败/拒绝都算）时 provider 调
+  `notify_backend_completion()`；桌面宿主的 iced 订阅把它变成一次 `BackendWake` → 立刻走
+  一拍（结算 + 重绘），不依赖计时器周期。`backend_wake_count()` 供证据面读取。
+- **超时**：`checked_http_timeout()`（默认 30 s；验收 seam `AUTO_UI_CHECKED_TIMEOUT_MS`）；
+  超时按传输终态结算为 `Timeout`，零发布。
+- **包车道（AGE 包面，025 的实际路径）**：`uses_http` 的包每个实例有 owner 线程——
+  在途期间后到事件入队（上限 `OWNER_QUEUE_CAP = 16`，超出 `Overloaded`；**不按消息合并**，
+  同消息两次点击是两个意图），由 owner 在挂起事件的段之间执行并立即建帧；执行顺序 =
+  派发顺序；段间让出实例锁；续跑只提交本事件的字段增量（冲突判据是"续跑后的值 ≠ 挂起前的值"）。
+
+
+**具名边界（本规格不承诺）**：
+1. 包车道**无 `stale` 重发**、同值写入不报 `Conflict`（按零变更处理）——记 D-1134-06。
+2. 服务拒绝在受检包车道上**以宿主级错误中止事件**（`http.client: response status N`），
+   不经 `catch`；这与现行钉点 `plan981_age_package_av` 一致——记 D-1134-08。
+3. §5 的"宿主以一次短派发把 `{请求键, 终态}` 交给同一实例"**未实现**，终态经台账与
+   `take_conflict()`/`take_stale()` 交给桥/调用方——记 D-1134-10。
+
+### float 形状的现行归属（分面，2026-11-27 实测）
+
+- **store model 的 `[]float` / `[]f32` 字段**：**可通过**（T-01 的旧归因不成立——旧探针
+  生成器丢换行把多行 arm 压成一行，产生了伪门）。
+- **`List<float>` / `List<f32>`**：产品预处理（`normalize_store_model`）产出的真实形状，
+  `type-arg` 已接受（SD-04）。
+- **`api.at` 后端 JSON 的 float 字段与 `[]float`**：`ace_back_api::JsonType` 有 float 臂；
+  记录 float 字段与标量/记录列表不再整端点拒绝。
+- **剩余缺席按 A2Vue 分母逐项归属**：lane 派生对 store 委托的 handler 缺席、legacy 生成道的
+  后端 E0432、受检视图元素表不含 `badge`——都记在 D-1134-02（owner：AutoUI 生成/运行时侧），
+  不是 float 形状本身的问题。

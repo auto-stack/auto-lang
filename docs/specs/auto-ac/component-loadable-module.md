@@ -1,0 +1,196 @@
+# auto-ac 组件可加载模块（ac.mod/1）
+
+> Status: active（2026-11-29 PLAN-1097 T-02 交付，Design 63 阶段 1）。AutoUI/`node` 组件程序
+> 的 AC 机器模块形态：产物、导出表、回执、状态模式与拒绝面。宿主侧装载后的派发/实例/代际
+> 不在本文件（PLAN-1161）。本文只记录已实现并有回归绑定的事实；§9 列明未交项。
+
+## 1. 目标与边界
+
+同一份 Node 源的业务与绑定由 AC 机器码执行：组件源 → 共享前门 → MIR → 机器函数 + 导出表，
+宿主进程内装载后按事件调用导出入口。**不新造语义**：值面、cell 表、handler 集与文本叶都是
+AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（机器码 + 导出表，而非 ABC + 解释器）。
+
+不做：JIT；改 MIR/ABC 指令集；`Str`/record 类型 model 字段的原生状态 cell（标量车道边界——
+**根模式车道已交，见 [native-instance-state.md](native-instance-state.md)**）；
+跨 ABI 传 `iced::Element`、Rust trait/闭包或 `String` 借用布局；Linux 腿。
+
+## 2. 产物
+
+| 产物 | 内容 |
+|---|---|
+| `<stem>.acmod.dll` | 每个入口一个函数导出 + 每个文本叶一个 thunk 导出（§3a）+ 每个标量 cell 一个数据导出；只导入 `KERNEL32.dll`/`BCRYPT.dll`，无延迟加载导入、无转发导出；无进程入口、无导入库 |
+| `<stem>.acmod.json` | 回执，即模块身份（§4） |
+
+入口顺序固定：`init`、`seed`、每个 `on` 分支的 handler（按源声明序）、每个文本叶。
+符号沿既有私名空间：函数 `ac8.<owner-axis>.<def_id>`，cell `acg.<owner-axis>.<ordinal>`。
+输出目录只含这两个文件。`stem` 取自源文件名：同一输出目录里同名源指同一产品，后一次构建整体
+替换前一次。
+
+## 3. 构建管线
+
+1. `acmod::build` 先执行源大小上限（`config::MAX_INPUT_BYTES`，与 exe 车道同一常量）。
+2. `compile_component_event_program_allow_stateless`（同一前门与唯一 verify 的 AC 专用准入：**无 `model` 字段的静态组件也受理**；strict 入口 `compile_component_event_program` 行为不变，AV 侧仍以 `component-shape` 拒它并走静态面）产 `checked`、各 `def_id`、`cell_names`。
+   legacy `widget` 头按调用方给的别名读：产品入口默认 `Accept`（与生产宿主 `ace_native`、
+   `ace_package_lane`、A2R bridge 一致），`--node-alias reject` 只认规范 `node`。
+3. 以 `init` 为根一次 lowering；`init` 引用每个 cell，整个事件程序闭包落在同一 module。
+   `verify_mir`。
+4. cell 表（无标量载体即指名字段拒绝）→ `admit_program_startup`（零参 `I32` initializer、
+   无 `GlobalTake`）。
+5. `split_units` → 每单元 `emit_program_unit_coff`；另加一个**独立数据对象**
+   （`emit_program_data_coff`，`Linkage::Export` 的 cell 定义）供单元导入、供导出表交出地址。
+6. `link_dll`：`/DLL /NOENTRY /NOIMPLIB`，逐个 `/EXPORT:<symbol>`；每次调用私有暂存目录
+   `.link-<pid>-<进程内序号>`、暂存对象名带 pid。崩溃进程遗留的暂存目录不在此回收。
+   **同一进程内一次只发布一对**（进程级锁）；不同进程对同一 stem 的并发构建**不串行化**，
+   其备份与回滚可能交错——结果只可能是缺回执或指纹不符，装载器都拒，但不会得到错误放行。文本能力模块链入已落地的 `ac.runtime.text.v1` 运行时库
+   （调用方给的支持库原样链入；未给而模块需要时自动定位）。
+7. **发布前自校验**：模块先链到暂存目录，回执按暂存模块字节生成，随后按装载器的同一套规则
+   （`parse_receipt` + `verify`）核对；不通过的产物**不发布**。通过后先改名回执、再改名模块——
+   两次改名之间目录里是"新回执 + 旧模块"，装载器按指纹拒，绝不会出现"旧回执 + 新模块"。
+   任一步失败都先尝试回到原状（`acmod_publish::publish_pair`）：模块改名失败时（Windows 上目标
+   模块仍被别的进程映射是现实情形）撤回新回执、放回旧回执，**上一对产物保持完整**，命令以
+   `publish` 错误退出并注明。若回到原状本身失败（新回执撤不掉，或旧回执放不回），错误信息
+   **指明残留物与旧回执的位置**，构建保留该旧回执（不删暂存目录）；此时目录可能不可用，
+   装载器按指纹拒。
+
+### 3a. 文本叶的宿主可调 thunk
+
+文本叶返回 `Str`——私 ABI 下的 `(ptr, len)` 两个机器返回值，宿主无法按稳定的 C 帧调用，
+且指针只在 guest 释放前有效。构建因此给每个文本叶再导出一个链入模块的 cranelift 小函数
+（`acmod_thunk`）：`acmod.text.<ordinal>.v1`，帧为 `(out: i64, cap: i32) -> i32`。
+
+- 文本装得下（`len <= cap`）：拷贝 `len` 字节到 `out`，返回 `len`（空文本返回 0）；
+- 装不下：返回 `-len`，宿主以更大缓冲重试。
+
+thunk 只搬运文本叶的结果，不含组件语义；拷贝后它调用 `ac_rt_own_free` 释放 guest 的 `Str`
+（文本叶为它分配，thunk 是唯一持有者）。guest 取不到文本时（运行时以空指针加负数码报告），
+thunk 返回 `i32::MIN + code`、不拷贝、不释放。回执 `entries[]` 中
+`kind: "text"` 的行带 `"thunk": "<符号>"`，其它种类为 `null`；装载器要求文本叶必须有
+thunk、其它种类不得有，并把 thunk 计入导出集的相等比较。这关闭了 Design 63 的 Q-63-03。
+
+调用约定 `WindowsFastcall`（x64 Windows ABI）。入口的机器帧由回执 `params`/`result` 给出
+（`cranelift_sig_of` 的私 ABI 载体：`i32`/`i64` 字；`Str` 为 `(ptr, len)` 一对，record 为一个
+地址）。最小计数器：handler `() -> i32`，`init () -> i32`，`seed (i32) -> i32`，文本叶 `() -> Str`。
+
+## 4. 回执（`ac.mod/1`）
+
+| 键 | 含义 |
+|---|---|
+| `abi` | `ac.mod/1`；其它值在解析期即 `acmod.module.mismatch` |
+| `backend` / `mir_profile` / `hir_profile` / `owner_axis` | 身份轴 |
+| `source_sha256` | 源字节 SHA-256 |
+| `text_lib_blake3` | 链入的文本运行时库身份（不链时为 `null`） |
+| `capabilities` | 模块获准的能力族 |
+| `module` | `{path, sha256, state_mode}`；`sha256` 是模块字节 SHA-256 |
+| `cells[]` | `{name, type, symbol, width}`，与源 `model` 声明同序同名；`width` ∈ {4, 8} |
+| `entries[]` | `{ordinal, kind, def_id, symbol, msg, payload[], params[], result[], thunk}`；`kind` ∈ `init`/`seed`/`handler`/`text`；`ordinal` 为 0..n 按序 |
+| `entry` / `modules[]` | **仅包构建**（PLAN-1166）：入口 `package::module` 与有序 `{key, source_sha256}` 单元身份；单源回执不含这两个键 |
+
+`params`/`result` 只携带机器字名（`i32`/`i64`）。`params` 是**信息性**的：装载器不按它执行
+arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161）。
+
+**回执即身份**：宿主只按回执装载与派发，不按名字猜导出。回执未签名——导入审计的可信度以回执
+本身的可信度为上限。
+
+## 5. 装载期校验（`acmod_load`）
+
+解析回执时检查**装载与派发所依赖的键**：`abi`；`module.sha256`（64 位十六进制）与
+`module.state_mode`（必须是 `module`）；`entries` 非空且每行的 `ordinal`（0..n 按序）、`kind`、
+`def_id`、`symbol`、`msg`（字符串或 null）、`payload[]`、`params[]`、`result[]` 齐全且类型正确
+（`params`/`result` 只收 `i32`/`i64`）；`cells[]` 每行的 `name`、`type`、`symbol`、`width`（4 或 8）；
+无符号被命名两次。任一不符即 `acmod.module.mismatch`。**不校验**的键：`backend`、`mir_profile`、
+`hir_profile`、`owner_axis`、`source_sha256`、`text_lib_blake3`、`capabilities`、`units`、
+`module.path`——它们是身份信息，装载器不据此做决定；入口 `kind` 的先后顺序与 handler 必带
+`msg` 也未强制。
+
+装载前对模块字节依次核对，任一不符即具名拒，**不装载、不调用**：
+
+| 核对 | 不符时 |
+|---|---|
+| 模块字节 SHA-256 == `module.sha256` | `acmod.module.mismatch` |
+| PE 导出表 == 入口符号 ∪ cell 符号（缺、多都拒，报具名符号） | `acmod.module.mismatch` |
+| 地址表任一槽位的地址落回导出目录内（转发器，不论是否有名字指向它）；导出目录大小为 0 或装不下自身的头与表（会缩小转发器判定窗口） | `acmod.module.mismatch` |
+| 导入 DLL 与延迟加载 DLL ⊆ `{KERNEL32.dll, BCRYPT.dll}`；VA 型延迟加载表不支持 | `acmod.module.import` / `acmod.module.mismatch` |
+| 装载后每个回执符号可 `GetProcAddress` | `acmod.module.mismatch`（已装载的库随句柄释放） |
+
+PE 镜像按**不可信输入**读：段数上限、表长按"必须落在实际字节内"先行核定，畸形/截断/噪声
+镜像只会得到具名拒绝，不会越界读或按伪造计数分配内存。
+
+装载用 `LoadLibraryExW(DLL_LOAD_DIR | SYSTEM32)`——只搜模块自身目录与 System32，不搜 CWD。
+`LoadedModule` 记下装载时所依据的回执符号集；`symbol()` 对集合之外的名字一律拒绝。`symbol()`
+返回的 `Symbol<'_>` 借用模块本身，`Drop`（即 `FreeLibrary`）后无法再持有；取裸地址是 `unsafe`
+操作，由调用方保证不在借用期之后使用。
+
+已知限制：校验对**磁盘上的字节**做哈希，装载却按路径映射；若同一路径此前已被映射，
+`LoadLibraryExW` 返回既有模块而不管磁盘现状。宿主须保证一个路径只对应一次构建。
+
+## 6. 状态模式与实例隔离
+
+`state.mode: module`（当前唯一模式）：标量 cell 是模块自身的可写数据。实测事实：
+
+- **同一路径只映射一份模块**——对该路径的两次装载拿到同一 cell 地址、共享状态。
+- **实例隔离靠每实例一份模块文件**（不同路径 → 不同映射 → 各自 cell）。
+
+因此宿主后端必须为每个实例使用独立的模块副本路径；`cells[].symbol` 的地址按模块实例解析。
+Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函数改签名以透传状态指针，超出本次
+"只接产品通道"的范围。需要单文件多实例时另行立项。
+
+## 7. 构建期拒绝
+
+| 情形 | 诊断 |
+|---|---|
+| 源超过输入上限 | `input-size` |
+| model 字段无标量载体（`str` 等） | `acmod.state.unsupported-carrier`（指名字段与类型） |
+| 入口不在 lowering 闭包内 / 无签名 | `component-entry` |
+| cell 不在 lowered globals | `component-cell` |
+| 组件前门诊断（含非组件源、`--node-alias reject` 下的 `widget` 头、strict 入口才拒的 `component-shape`） | `component-frontdoor`（带原诊断） |
+| initializer 非零参 `I32`、出现 `GlobalTake` | `global-initializer` / `global-take`（沿 `admit_program_startup`） |
+| 空导出集 | `module-exports` |
+| 发布前自校验不通过 | 不发布，原样返回 §5 的拒绝 |
+
+被拒的构建不留任何产物；发布失败的构建保留上一对完整产物。
+
+## 8. 回归绑定
+
+`crates/native/tests/acmod_loadable_module.rs`（`cargo t ace-native`；需准备的
+`ACE_TEXT_RUNTIME_LIB`，测试与 CLI 子进程都显式使用它、不触发其编译）：
+
+| 用例 | 判据 |
+|---|---|
+| `acmod_counter_module_receipt_matches_pe_exports` | 回执与 PE 导出表逐符号一致；8 个导出（init/seed/3 handler/文本叶/文本 thunk/cell）以**源**为独立 oracle；导入在白名单内、无延迟加载；输出目录只有两件产物 |
+| `acmod_machine_counter_trajectory_and_two_instance_isolation` | 真调用机器 handler，读回 `0→1→0→0`；两副本 `(1, 2)` 互不串 |
+| `acmod_same_path_maps_one_module_and_shares_state` | 钉住 §6 的边界事实（不是隔离的 PASS） |
+| `acmod_negative_controls_reject_before_any_call` | 删导出、多导出（在装载边界拒并具名）、改指纹、截断、异 ABI、不可解析入口、回执外符号各自具名拒 |
+| `acmod_incomplete_receipts_are_a_named_rejection` | 缺键、乱序 ordinal、错 kind、非机器字载体、错宽度、短指纹、异状态模式、重复符号 |
+| `acmod_pe_reader_treats_the_image_as_untrusted` | 伪造计数/段数/头偏移、空、零、噪声、每个前缀长度（短于最后一个导出名串的前缀**逐个**必须被拒）、头部逐位翻转：只得到具名拒绝或一致读出 |
+| `acmod_forwarded_export_is_refused_with_a_matching_fingerprint` | 指纹吻合的转发器导出仍被拒 |
+| `acmod_build_rejections_name_their_subject_and_leave_no_product` | 指名字段拒绝与输入上限，均无产物 |
+| `acmod_rebuild_over_a_mapped_module_keeps_one_consistent_pair` | 在模块被映射时重建：成功则新产物对自洽；失败则上一对原样保留且仍可装载、无残留 |
+| `acmod_publish_real_file_system_happy_path` | 真实文件系统上有／无旧对两种情形都整对落地、目录无残留（`tests/acmod_publish.rs`） |
+| `acmod_publish_single_failures_leave_one_whole_pair` | 内存文件系统上每个单点失败（旧回执移不开／新回执就位失败／模块替换失败，各有无旧对两情形）：回到旧对或空目录，不留文件 |
+| `acmod_publish_failed_recovery_names_what_is_left_and_keeps_the_previous_receipt` | 新回执撤不掉、旧回执放不回：错误指明残留与旧回执位置并保留它 |
+| `acmod_text_thunk_copies_the_leaf_text_into_a_host_buffer` | 真调机器 thunk：容量恰为 7／64 时得 `Counter` 与长度 7，容量 6／0 时得 `-7` |
+| `acmod_global_cells_stay_outside_the_numeric_lane` | Numeric 车道保持原拒绝，同单元 `Program` 车道放行 |
+| `ac_native_build_module_publishes_a_loadable_module` | CLI 只发两件产物且可装载；非组件源与 `--node-alias reject` 退出非零；默认接受 legacy `widget` 头 |
+
+## 9. 未交与后续
+
+相对 Design 63 / 原 PLAN-1160 合同，以下**未实现**：
+
+- 导出名沿既有 `ac8.`/`acg.` 符号；无 `acmod.call.<ordinal>.v1`、`acmod.ping.v1`、
+  `acmod.state.size.v1`。
+- 回执无 `state {size, align, cells[].offset}`（cell 以导出符号交出地址）、无 `desugar_hash`、
+  `per_unit_sha256`、`manifest_fp`、`linker`、显式 `arity`。
+- 无 `acmod.state.invalid` / `acmod.state.released` / `acmod.call.rejected`：装载器不执行
+  ordinal／arity／类型核对，"释放后调用被拒"由宿主的生命周期保证，不在模块层。
+- 导出表不区分函数导出与数据导出；校验是对两个集合的相等比较。
+- 文本叶返回值出口已以 thunk（§3a）交付，thunk 释放 guest 的 `Str`（运行时轨迹逐次
+  `LIT id=n`／`FREE id=n`）；分配失败路径（`i32::MIN + code`）只有代码，无用例。
+- **ABI 说明**：`ac.mod/1` 未升版，但文本叶的 `thunk` 现为必填——由已落主的编译器切片首版
+  （无 thunk）产出的回执会被装载器以 `acmod.module.mismatch` 拒；模块需用当前编译器重建。
+- 带 `msg` 载荷的 handler：**标量（≤3 个 `i32` 字）已在宿主侧接通并按回执 `params` 校形**；
+  `Str` 载荷（借用 ptr+len 的所有权规则）仍被宿主具名拒，无机器读回用例。
+- 多 cell、`f32`/`f64`/`double` 字段已有构建期覆盖与**宿主读回用例**（PLAN-1166：载体重宽定族、
+  源拼写定值；真实 003 页 `F64(0.0)/F64(32.0)`）。
+- 组件源里的 `use`（包导入）不在组件道能力集内；AV 走的是包车道的源准备。AC 侧的包接线
+  未做。
+- 宿主侧派发面、实例生命周期、ui980 效果面：PLAN-1161。

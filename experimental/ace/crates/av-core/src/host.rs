@@ -148,6 +148,16 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
             crate::http_client::is_http_symbol(&h.symbol)
                 || crate::json_value::is_json_symbol(&h.symbol)
                 || h.symbol == crate::widget_identity::SYMBOL
+                || crate::widget_host::is_widget_host_symbol(&h.symbol)
+        })
+        && !module.host_imports.is_empty();
+    // PLAN-1150：Shell 宿主内建与 console 打印同模块并用——宿主回调与
+    // 输出在同一次执行里可用；准入在此，per-run 能力由 authorize 核。
+    let shell_module = module
+        .host_imports
+        .iter()
+        .all(|h| {
+            h.symbol.starts_with("auto.console.") || crate::shell_host::is_shell_symbol(&h.symbol)
         })
         && !module.host_imports.is_empty();
     if !module.is_host_console_profile()
@@ -158,6 +168,7 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
         && !http_module
         && !json_module
         && !event_mixed_module
+        && !shell_module
         && !module.host_imports.is_empty()
     {
         return Err(err(
@@ -233,6 +244,10 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
             crate::widget_identity::validate_import(module, h)?;
             continue;
         }
+        if crate::widget_host::is_widget_host_symbol(&h.symbol) {
+            crate::widget_host::validate_import(module, h)?;
+            continue;
+        }
         if crate::json_value::is_json_symbol(&h.symbol) {
             if h.category != crate::json_value::CATEGORY
                 || h.capability != crate::json_value::CAPABILITY
@@ -249,6 +264,12 @@ pub fn validate(module: &MirModule) -> Result<(), AdmissionError> {
                     "json capability requirement is missing",
                 ));
             }
+            continue;
+        }
+        // PLAN-1150：Shell 宿主内建是宿主车道上的又一声明类别——类别/签名/
+        // 预算/能力由目录逐项核（准入 key 是 `shell.host/1`）。
+        if crate::shell_host::is_shell_symbol(&h.symbol) {
+            crate::shell_host::validate_import(module, h)?;
             continue;
         }
         if crate::http_client::is_http_symbol(&h.symbol) {

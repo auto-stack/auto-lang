@@ -1155,6 +1155,7 @@ fn structural_first_diag(cx: &Cx, tree: &CstTree) -> Option<Diagnostic> {
     ))
 }
 
+
 /// 错误区域之后首个 token 的终点（旧 `span.join(end)` 形态的近似）。
 fn leaf_end(_cx: &Cx, tree: &CstTree, node: u32) -> usize {
     let leaves = lex::collect_leaves(tree);
@@ -6082,7 +6083,19 @@ impl<'a> Engine<'a> {
                         // 组件实例 → 一条场景行：kind + name + 属性值表达式。
                         let kind_leaf = self.cx.field_child(c, "kind").expect("component kind");
                         let name_leaf = self.cx.field_child(c, "name").expect("component name");
+                        let is_view_2d = kind == "view-2d";
                         let kind = self.cx.spelling(kind_leaf);
+                        if kind == "tilemap" && !is_view_2d {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.tilemap-exit",
+                                    "tilemap requires a view-2d exit",
+                                    span,
+                                )
+                            });
+                        }
                         let cname = self.cx.spelling(name_leaf);
                         let mut attrs = Vec::new();
                         for a in self.cx.children(c) {
@@ -6376,6 +6389,26 @@ impl<'a> Engine<'a> {
                         watch_body: None,
                     });
                 }
+                "age-actions-member" => {
+                    // PLAN-120：动作注册表按原文成行，交给 UI 宿主消费。
+                    let block = self.cx.field_child(member, "block").expect("actions block");
+                    let open = self.cx.field_child(block, "open").expect("actions opening brace");
+                    let close = self.cx.field_child(block, "close").expect("actions closing brace");
+                    let start = self.cx.span_of(open).end as u64;
+                    let end = self.cx.span_of(close).start as u64;
+                    member_rows.push(ComponentMemberRow {
+                        role: "actions",
+                        name: String::new(),
+                        value: None,
+                        text: Some(self.cx.spelling_by_range(start, end)),
+                        num: None,
+                        stmts: Vec::new(),
+                        sources: Vec::new(),
+                        source_spans: Vec::new(),
+                        span: self.cx.span_of(member),
+                        watch_body: None,
+                    });
+                }
                 _ => {}
             }
         }
@@ -6404,6 +6437,7 @@ impl<'a> Engine<'a> {
             Vec::new()
         };
         self.reject_duplicate_variants(&messages);
+        self.reject_bad_actions(&member_rows, &handlers);
         let mut component = ComponentNode {
             head_role,
             head_spelling: head_spelling.clone(),
@@ -7048,8 +7082,8 @@ impl<'a> Engine<'a> {
                 let else_value = self.cx.field_child(otherwise, "value").expect("false class value");
                 parts.push(ComponentClassPart::If {
                     cond: self.project_expr_sync(self.unwrap_child(cond)),
-                    then_value: self.project_expr_sync(then_value),
-                    else_value: self.project_expr_sync(else_value),
+                    then_value: self.project_if_branch_value(then_value),
+                    else_value: self.project_if_branch_value(else_value),
                 });
             } else {
                 parts.push(ComponentClassPart::Value(self.project_expr_sync(item)));
@@ -7070,9 +7104,12 @@ impl<'a> Engine<'a> {
         let text_props = self.rule_kind_of("age-text-props");
         let text_literal_props = self.rule_kind_of("age-text-literal-props");
         let text_literal_body = self.rule_kind_of("age-text-literal-body");
+        // PLAN-1162：`text (属性) { "<label>" }`——属性括号＋花括号字面量体。
+        let text_attrs_literal = self.rule_kind_of("age-text-attrs-literal-body");
         let entry_kind = self.rule_kind_of("age-view-entry");
         let element_kind = self.rule_kind_of("age-view-element");
         let compound_element_kind = self.rule_kind_of("age-view-compound-element");
+        let compound_bare_kind = self.rule_kind_of("age-view-compound-bare");
         let cond_kind = self.rule_kind_of("age-view-if");
         let cond_block_kind = self.rule_kind_of("age-view-if-then");
         let cond_else_kind = self.rule_kind_of("age-view-else");
@@ -7088,9 +7125,11 @@ impl<'a> Engine<'a> {
                 || Some(raw_kind) == text_props
                 || Some(raw_kind) == text_literal_props
                 || Some(raw_kind) == text_literal_body
+                || Some(raw_kind) == text_attrs_literal
                 || Some(raw_kind) == entry_kind
                 || Some(raw_kind) == element_kind
                 || Some(raw_kind) == compound_element_kind
+                || Some(raw_kind) == compound_bare_kind
                 || Some(raw_kind) == cond_kind
                 || Some(raw_kind) == for_kind;
             // PLAN-980 B-AV U01（#6m 投影缺口根因）：先按自身 kind 匹配
@@ -7172,7 +7211,10 @@ impl<'a> Engine<'a> {
                         span: self.cx.span_of(item),
                     }));
                 }
-            } else if Some(kind) == text_props || Some(kind) == text_literal_props {
+            } else if Some(kind) == text_props
+                || Some(kind) == text_literal_props
+                || Some(kind) == text_attrs_literal
+            {
                 // 带属性体的文本（001 形）：tag=text 的元素 + label 表达式同时
                 // 入 texts（绑定验证通道与其它文本叶一致）。
                 let comp = self
@@ -7180,7 +7222,11 @@ impl<'a> Engine<'a> {
                     .field_child(item, "component")
                     .expect("text head leaf");
                 let expr_node = self.cx.field_child(item, "text").expect("text expression");
-                let mut label = if Some(kind) == text_literal_props {
+                let mut label = if Some(kind) == text_literal_props
+                    || Some(kind) == text_attrs_literal
+                {
+                    // PLAN-1162：`text (属性) { "<label>" }` 的标签与
+                    // `text "<label>" (属性)` 一样是字面量，按同法解码。
                     let raw = self.cx.spelling(expr_node);
                     Expr {
                         kind: ExprKind::StrLit(lex::decode_str_value(&raw.as_bytes()[1..raw.len() - 1])),
@@ -7289,7 +7335,7 @@ impl<'a> Engine<'a> {
                         .cx
                         .field_child(inner, "then")
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v))
+                        .map(|v| self.project_if_branch_value(v))
                         .expect("if-expr then");
                     // PLAN-106（014 真语料）：else-if 链——`age-if-else` 的
                     // `chain` 臂是**嵌套 age-if-expr**（递归投影；源序收集
@@ -7316,7 +7362,7 @@ impl<'a> Engine<'a> {
                                 .cx
                                 .field_child(chain, "then")
                                 .and_then(|w| self.cx.field_child(w, "value"))
-                                .map(|v| self.project_expr_sync(v))
+                                .map(|v| self.project_if_branch_value(v))
                                 .expect("if-expr chain then");
                             else_chain.push((chain_cond, chain_then));
                             cursor = chain;
@@ -7324,7 +7370,7 @@ impl<'a> Engine<'a> {
                             else_value = self
                                 .cx
                                 .field_child(els, "value")
-                                .map(|v| self.project_expr_sync(v));
+                                .map(|v| self.project_if_branch_value(v));
                             break;
                         }
                     }
@@ -7477,6 +7523,19 @@ impl<'a> Engine<'a> {
                     is_event,
                     key: key_name,
                     value,
+                    span: self.cx.span_of(item),
+                }));
+            } else if Some(kind) == compound_bare_kind {
+                // PLAN-120（041）：只有标签名的带连字符元素——标签本身即元素。
+                let tag = self
+                    .cx
+                    .field_child(item, "tag")
+                    .expect("bare compound tag");
+                let tag_name = self.cx.spelling(tag);
+                out.push(ComponentViewItem::Element(ComponentViewElement {
+                    tag: tag_name,
+                    label: None,
+                    items: Vec::new(),
                     span: self.cx.span_of(item),
                 }));
             } else if Some(kind) == element_kind || Some(kind) == compound_element_kind {
@@ -8021,6 +8080,141 @@ impl<'a> Engine<'a> {
 
     /// R65-1：重复变体必须**跨 `msg` 块**也拒——块内去重会漏掉 `msg { Inc }` +
     /// `msg { Inc }`，并让 payload 的匹配命中错误变体。
+    /// PLAN-120：动作注册表的 `handler` 必须命中本节点的 on 事件，`id` 不得重复。
+    /// 条目体不被受检执行，只在这里按原文核对这两项。
+    fn reject_bad_actions(&mut self, member_rows: &[ComponentMemberRow], handlers: &[ComponentHandler]) {
+        for row in member_rows.iter().filter(|row| row.role == "actions") {
+            let Some(text) = row.text.as_deref() else { continue };
+            let spelling = self.cx.spelling_by_range(row.span.start as u64, row.span.end as u64);
+            let Some(text_at) = spelling.find(text) else { continue };
+            let bytes = text.as_bytes();
+            let position = |offset: usize| Span {
+                start: row.span.start + text_at + offset,
+                end: row.span.start + text_at + offset + 1,
+            };
+            let mut seen: Vec<(String, usize)> = Vec::new();
+            let mut i = 0usize;
+            let mut in_str = false;
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'"' => {
+                        in_str = !in_str;
+                        i += 1;
+                    }
+                    _ if in_str => i += 1,
+                    b'a' if text[i..].starts_with("action (") => {
+                        let head = i;
+                        let mut j = i + "action (".len();
+                        let (mut depth, mut entry_str) = (1usize, false);
+                        while j < bytes.len() && depth > 0 {
+                            match bytes[j] {
+                                b'"' => entry_str = !entry_str,
+                                b'(' if !entry_str => depth += 1,
+                                b')' if !entry_str => depth -= 1,
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                        let entry = &text[head..j.min(text.len())];
+                        // `(键位置, 值)`：值截至逗号、右括号或字符串结束。
+                        let field = |key: &str| -> Option<(usize, String)> {
+                            let at = entry.find(key)? + key.len();
+                            let rest = &entry[at..];
+                            let value = rest.trim_start();
+                            // 字符串值取到闭引号，其余取到逗号或右括号。
+                            let end = if let Some(quoted) = value.strip_prefix('"') {
+                                return quoted.find('"').map(|close| {
+                                    (at + rest.len() - quoted.len(), quoted[..close].to_string())
+                                });
+                            } else {
+                                value.find(|c: char| c == ',' || c == ')').unwrap_or(value.len())
+                            };
+                            Some((at + rest.len() - value.len(), value[..end].trim().trim_start_matches('.').to_string()))
+                        };
+                        if let Some((offset, id)) = field("id:") {
+                            if let Some((_, first)) = seen.iter().find(|(name, _)| *name == id) {
+                                let message = format!(
+                                    "duplicate action id `{id}` (first declared at byte {first})"
+                                );
+                                self.cx.reject(position(head + offset), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-duplicate",
+                                        message.clone(),
+                                        position(head + offset),
+                                    )
+                                });
+                            } else {
+                                seen.push((id, position(head + offset).start));
+                            }
+                        }
+                        if let Some((offset, handler)) = field("handler:") {
+                            if !handlers.iter().any(|row| row.msg == handler) {
+                                let message = format!(
+                                    "action handler `.{handler}` does not match any `on` event"
+                                );
+                                self.cx.reject(position(head + offset), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-handler",
+                                        message.clone(),
+                                        position(head + offset),
+                                    )
+                                });
+                            }
+                        }
+                        i = j;
+                    }
+                    _ => i += 1,
+                }
+            }
+            // PLAN-120（V-06 第三反例）：`toolbar` 项只能引用本 `actions` 成员
+            // 声明过的 id——未知 id 在源位置具名拒绝（此前只在渲染面上屏）。
+            if let Some(block) = text.find("toolbar {") {
+                let from = block + "toolbar {".len();
+                let (mut j, mut depth, mut in_string) = (from, 1usize, false);
+                while j < bytes.len() && depth > 0 {
+                    match bytes[j] {
+                        b'"' => in_string = !in_string,
+                        b'{' if !in_string => depth += 1,
+                        b'}' if !in_string => depth -= 1,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                let end = if depth == 0 { j - 1 } else { text.len() };
+                let mut k = from;
+                while k < end {
+                    let Some(found) = text[k..end].find("action:") else { break };
+                    let at = k + found + "action:".len();
+                    let rest = &text[at..end];
+                    let trimmed = rest.trim_start();
+                    if let Some(quoted) = trimmed.strip_prefix('"') {
+                        if let Some(close) = quoted.find('"') {
+                            let id = &quoted[..close];
+                            if !seen.iter().any(|(name, _)| name == id) {
+                                let value_at = at + (rest.len() - trimmed.len()) + 1;
+                                let message =
+                                    format!("toolbar item references unknown action `{id}`");
+                                self.cx.reject(position(value_at), || {
+                                    Diagnostic::new(
+                                        Stage::Text,
+                                        "source.age.action-toolbar",
+                                        message.clone(),
+                                        position(value_at),
+                                    )
+                                });
+                            }
+                            k = at + (rest.len() - trimmed.len()) + 1 + close + 1;
+                            continue;
+                        }
+                    }
+                    k = at;
+                }
+            }
+        }
+    }
+
     fn reject_duplicate_variants(&mut self, messages: &[ComponentMsgVariant]) {
         let mut seen: Vec<(String, Span)> = Vec::new();
         for v in messages {
@@ -8111,7 +8305,7 @@ impl<'a> Engine<'a> {
                         .cx
                         .field_child(inner, "then")
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v));
+                        .map(|v| self.project_if_branch_value(v));
                     // else 分支不是 inner 的字段，而是 `age-if-else` 子规则。
                     else_value = self
                         .cx
@@ -8119,7 +8313,7 @@ impl<'a> Engine<'a> {
                         .into_iter()
                         .find(|&w| Some(self.cx.tree.kind(w)) == else_kind)
                         .and_then(|w| self.cx.field_child(w, "value"))
-                        .map(|v| self.project_expr_sync(v));
+                        .map(|v| self.project_if_branch_value(v));
                 }
             }
             let key = self.cx.field_child(c, "key").expect("design key");
@@ -9075,9 +9269,13 @@ impl<'a> Engine<'a> {
                         kind: TypeRef::Builtin(TypeWord::Void),
                         span,
                     }
-                } else if self.cx.profile.is_auto_language() {
+                } else if self.cx.profile.is_auto_language() || self.cx.age_face {
                     // PLAN-1080（D-04）：auto 面无返回注解 = 推导标记（补全遍
                     // 从体推导；`fn main()` 无尾值时落 Unit）。
+                    // PLAN-1097 T-03b: the AGE package author face admits the
+                    // same marker; `parse_package_source_age` runs the
+                    // completion pass before binding and keeps a named
+                    // diagnostic when the body cannot be inferred.
                     TypeAnn {
                         kind: TypeRef::Inferred,
                         span,
@@ -12179,6 +12377,18 @@ impl<'a> Engine<'a> {
 
     // ------------------------------------------------------------ exprs
 
+    /// PLAN-1153（011 真语料）：条件分支值可以是嵌套的 `age-if-expr`
+    /// （`else { if … { … } else { … } }`），按 `ExprKind::If` 操作数投影；
+    /// 其它分支值仍是普通表达式。
+    fn project_if_branch_value(&mut self, value: u32) -> Expr {
+        let inner = self.unwrap_child(value);
+        if Some(self.cx.tree.kind(inner)) == self.rule_kind_of("age-if-expr") {
+            self.project_if_expr_node(inner)
+        } else {
+            self.project_expr_sync(inner)
+        }
+    }
+
     /// PLAN-962: project ONE expression subtree synchronously (used by
     /// the array-literal atom and the index postfix step, whose inner
     /// expressions ride under rule nodes the frame walk reaches later).
@@ -12199,7 +12409,7 @@ impl<'a> Engine<'a> {
             .cx
             .field_child(inner, "then")
             .and_then(|w| self.cx.field_child(w, "value"))
-            .map(|v| self.project_expr_sync(v))
+            .map(|v| self.project_if_branch_value(v))
             .unwrap_or_else(|| Expr { span, kind: ExprKind::NilLit });
         let mut else_chain: Vec<(Expr, Box<Expr>)> = Vec::new();
         let mut els: Option<Expr> = None;
@@ -12223,7 +12433,7 @@ impl<'a> Engine<'a> {
                     .cx
                     .field_child(chain, "then")
                     .and_then(|w| self.cx.field_child(w, "value"))
-                    .map(|v| self.project_expr_sync(v))
+                    .map(|v| self.project_if_branch_value(v))
                     .unwrap_or_else(|| Expr { span, kind: ExprKind::NilLit });
                 else_chain.push((chain_cond, Box::new(chain_then)));
                 cursor = chain;
@@ -12231,7 +12441,7 @@ impl<'a> Engine<'a> {
                 els = self
                     .cx
                     .field_child(els_node, "value")
-                    .map(|v| self.project_expr_sync(v));
+                    .map(|v| self.project_if_branch_value(v));
                 break;
             }
         }
@@ -13406,6 +13616,12 @@ impl<'a> Engine<'a> {
                 || mk == self.cx.k.tok_r_spawn
                 || (self.cx.profile.is_auto_language()
                     && (mk == self.cx.k.tok_r_await || mk == self.cx.k.tok_r_go))
+                // PLAN-1134（T-02）：AGE 两面接受 `.await` 后缀（`~T` 的显式
+                // 等待位）；`.go` 不在本切片（不新增发射面）。
+                || (self.cx.profile.is_age_family() && mk == self.cx.k.tok_r_await)
+                // PLAN-1134（T-02）：AGE 包面以 TextRecord 域投影（`age_face`
+                // 标记），`~T` 的 `.await` 后缀按作者面放行，不进其它包面。
+                || (self.cx.age_face && mk == self.cx.k.tok_r_await)
                 || (self.cx.profile.is_auto_language()
                     && ([self.cx.k.tok_int_lit, self.cx.k.tok_true, self.cx.k.tok_false]
                         .contains(&mk)

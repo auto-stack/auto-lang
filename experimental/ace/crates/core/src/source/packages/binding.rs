@@ -160,7 +160,10 @@ fn valid_id(id: &str) -> bool {
 
 fn valid_module_id(id: &str, face: Faces) -> bool {
     if face == Faces::Age {
-        id.split('-').all(valid_id)
+        // PLAN-120（T-14）：包内多级模块路径的 id 是点分标识符
+        // （`navigation.filetree.tree_util`），各段仍须是合法标识符；
+        // 前导/尾随/连续点是空段，按非法拒绝。
+        id.split(['-', '.']).all(valid_id) && !id.contains("..")
     } else {
         valid_id(id)
     }
@@ -209,7 +212,7 @@ fn sym_part(s: &str) -> String {
 }
 
 fn module_symbol(module: &str) -> String {
-    if !module.contains('-') {
+    if !module.contains(['-', '.']) {
         return format!("m{}_{}", module.len(), module);
     }
     // Route aliases are exact file stems. Keep the escaped namespace distinct
@@ -623,6 +626,140 @@ fn bind_packages_face_with(
         }
         units.insert(key, syntax);
     }
+    // PLAN-1097 T-03b: complete inferred AGE signatures package-wide. A
+    // return that calls a function declared in another unit needs that unit's
+    // concrete result; the per-unit parse only leaves the `Inferred` marker.
+    if face == Faces::Age {
+        // Fixed point: a unit's inferred result can feed another unit's
+        // completion (016's `days` calls `build_month_grid`), so refresh the
+        // cross-unit seed and retry while the Inferred count drops.
+        let mut last_error: Option<PackageDiagnostic> = None;
+        for _round in 0..(units.len() * 2 + 2) {
+            let mut seed: BTreeMap<String, TypeAnn> = BTreeMap::new();
+            for syntax in units.values() {
+                for item in &syntax.program.items {
+                    if let Item::Fn(function) = item {
+                        if function.ret.kind != TypeRef::Inferred
+                            && !matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void))
+                        {
+                            seed.entry(function.name.name.clone())
+                                .or_insert_with(|| function.ret.clone());
+                        }
+                    }
+                }
+            }
+            let before = inferred_signature_count(&units);
+            let mut round_error = None;
+            for (key, syntax) in units.iter_mut() {
+                if !needs_signature_completion(&syntax.program) {
+                    continue;
+                }
+                if let Err(mut ds) =
+                    crate::source::infer::complete_with_seed(&mut syntax.program, &seed)
+                {
+                    round_error = Some(PackageDiagnostic {
+                        module: key.clone(),
+                        diagnostic: ds.remove(0),
+                    });
+                }
+            }
+            let after = inferred_signature_count(&units);
+            let had_round_error = round_error.is_some();
+            if let Some(error) = round_error {
+                last_error = Some(error);
+            }
+            if after == 0 {
+                // A completion error is fatal even if the pass left the
+                // program concrete enough to count zero slots (partial write).
+                if !had_round_error {
+                    last_error = None;
+                }
+                break;
+            }
+            if after >= before {
+                if last_error.is_none() {
+                    if let Some((module, name)) = first_inferred_signature(&units) {
+                        last_error = Some(PackageDiagnostic {
+                            module,
+                            diagnostic: crate::atom_text::Diagnostic::new(
+                                crate::atom_text::Stage::Bind,
+                                "source.inference",
+                                format!(
+                                    "the return type of `{name}` cannot be inferred from its body"
+                                ),
+                                zero,
+                            ),
+                        });
+                    }
+                }
+                break;
+            }
+        }
+        if let Some(error) = last_error {
+            return Err(error);
+        }
+    }
+    // PLAN-1097 T-03b: page-only computed evaluators may carry an inferred
+    // return that names a record from a sibling unit. The AC event lane drops
+    // those evaluators after binding, so a unit-local copy of the declaration
+    // is enough for the bind; the capability keeps this off the AV lane.
+    if face == Faces::Age
+        && caps.iter().any(|cap| cap == super::PAGE_ONLY_TYPE_BRIDGE_CAPABILITY)
+    {
+        let mut declarations: BTreeMap<String, TypeItem> = BTreeMap::new();
+        for syntax in units.values() {
+            for item in &syntax.program.items {
+                if let Item::Type(ty) = item {
+                    declarations.entry(ty.name.name.clone()).or_insert_with(|| ty.clone());
+                }
+            }
+        }
+        for syntax in units.values_mut() {
+            let mut declared: BTreeSet<String> = syntax
+                .program
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Type(ty) => Some(ty.name.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            // A name the unit already imports is visible through the import
+            // map; a local copy would be a duplicate declaration.
+            let imported: BTreeSet<String> = syntax
+                .imports
+                .iter()
+                .map(|import| import.bound_name().to_string())
+                .collect();
+            let mut needed: BTreeSet<String> = BTreeSet::new();
+            for item in &syntax.program.items {
+                if let Item::Fn(function) = item {
+                    if function.name.name.starts_with(crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX) {
+                        collect_record_names(&function.ret, &mut needed);
+                        for param in &function.params {
+                            collect_record_names(&param.ty, &mut needed);
+                        }
+                    }
+                }
+            }
+            for name in needed {
+                if declared.contains(&name) || imported.contains(&name) {
+                    continue;
+                }
+                let Some(ty) = declarations.get(&name) else {
+                    continue;
+                };
+                let ready = ty
+                    .fields
+                    .iter()
+                    .all(|field| type_item_names(&field.ty).iter().all(|dep| declared.contains(dep)));
+                if ready {
+                    syntax.program.items.push(Item::Type(ty.clone()));
+                    declared.insert(name);
+                }
+            }
+        }
+    }
     if let Some(out) = age_out.as_ref() {
         // Each imported Store hands its consumer the referenced imports of its
         // own unit (a Store that calls backend functions keeps them reachable).
@@ -645,6 +782,19 @@ fn bind_packages_face_with(
             unit.imports.retain(|import| !matches!(import.path.as_slice(), [unit, name]
                 if unit == provider && name == &store.name));
             for import in inherited_imports {
+                // PLAN-1135: a consumer may already hold the declaration itself (a host
+                // prep inlines the Store's record imports into the page and blanks its
+                // own import line); that copy serves, and a second import would be a
+                // duplicate declaration of the name.
+                let inlined = |item: &Item| match item {
+                    Item::Fn(f) => f.name.name == import.bound_name(),
+                    Item::Type(t) => t.name.name == import.bound_name(),
+                    _ => false,
+                };
+                if unit.program.items.iter().any(&inlined) {
+                    unit.referenced.insert(import.bound_name().to_owned());
+                    continue;
+                }
                 if let Some(existing) = unit.imports.iter().find(|existing| existing.bound_name() == import.bound_name()) {
                     if existing.path != import.path {
                         return Err(fail(&module, "source.age.store-import",
@@ -1359,6 +1509,14 @@ fn bind_package_syntax_inner(
                 {
                     (unit_key(&path[0], "csv"), path[3].clone())
                 }
+                // PLAN-120（T-14）：包内多级模块路径（041 的
+                // `use bps.navigation.filetree.tree_util: toggle_id`）——
+                // 首段为包名，末段为符号，中间各段拼成点分模块 id（与 VM
+                // use 扫描器的模块路径同义）。
+                n if n >= 4 => (
+                    unit_key(&path[0], &path[1..n - 1].join(".")),
+                    path[n - 1].clone(),
+                ),
                 _ => {
                     return Err(fail(
                         owner,
@@ -1804,6 +1962,13 @@ fn bind_package_syntax_inner(
         && caps
             .iter()
             .any(|cap| cap == crate::source::META_CAPABILITY);
+    // PLAN-1150: the shell host builtins pass through to the resolver only
+    // when the embedder requested `shell.host/1` — the same gate the resolver
+    // applies. Off, an undefined `exit`/`system` keeps this binder's own
+    // rejection, as it did before the catalog existed.
+    let shell_host = caps
+        .iter()
+        .any(|cap| cap == crate::source::shell_ops::SHELL_HOST_CAPABILITY);
     for (key, unit) in &units {
         let (pkg, module) = split_key(key);
         identity.push_str(&format!(
@@ -1865,6 +2030,7 @@ fn bind_package_syntax_inner(
             asm_lane: (in_face && aggregates) || face == Faces::Auto,
             auto_language: face == Faces::Auto,
             age: face == Faces::Age,
+            shell_host,
         };
         let mut inits: Vec<String> = Vec::new();
         for item in &unit.program.items {
@@ -2957,6 +3123,10 @@ struct Walker<'a> {
     asm_lane: bool,
     auto_language: bool,
     age: bool,
+    /// PLAN-1150：嵌入方请求了 `shell.host/1`——Shell 宿主内建（`system`、
+    /// `exit` 等裸名）才在包体透传给 resolver；关闭时沿用绑定层自己的
+    /// `unknown function` 拒绝（目录存在之前的行为）。
+    shell_host: bool,
 }
 
 const WALK_WORK_BUDGET: usize = 1 << 22;
@@ -3120,6 +3290,11 @@ impl<'a> Walker<'a> {
             return Ok(name.name.clone());
         }
         if self.age && name.name == "List" {
+            return Ok(name.name.clone());
+        }
+        // PLAN-1134（T-02）：AGE 两面的 `~T` 投影成 `Future<T>` 文档类型；答案
+        // 不是模块符号（resolver 按内置名义类型定型），保持原名。
+        if self.age && name.name == "Future" {
             return Ok(name.name.clone());
         }
         if self.my_decls().types.contains_key(&name.name) {
@@ -3759,6 +3934,20 @@ impl<'a> Walker<'a> {
                         // eprint/say）在包体原样透传给 resolver（其按 profile
                         // 绑定为 console 内在调用——同 PLAN-1041 平台保留名
                         // 纪律）。
+                    } else if crate::source::widget_host_ops::is_bare_callee(&callee.name) {
+                        // PLAN-120（T-14）：受检控件内建（`code_editor_*`、
+                        // `console_*` 等）在包体原样透传给 resolver；其按老化
+                        // profile 与目录绑定为宿主内在调用，绑定层不改写符号。
+                    } else if self.shell_host
+                        && crate::source::shell_ops::is_bare_callee(&callee.name)
+                    {
+                        // PLAN-1150：Shell 宿主内建（`system`、`shell_query`
+                        // 等）仅在嵌入方请求了 `shell.host/1` 时才在包体原样
+                        // 透传给 resolver（脚本自己的同名定义已在上方命中，
+                        // 所以这里只剩未定义的裸调用）；resolver 按目录绑定
+                        // 为宿主内在调用。能力位关闭时不走此分支：这些名字
+                        // 太普通，未定义时仍由绑定层按 `unknown function`
+                        // 拒绝。绑定层不改写符号。
                     } else if self.auto_language && matches!(callee.name.as_str(), "mark_a" | "mark_b" | "take" | "__fstr") {
                         // Capability admission remains the shared resolver's job.
                     } else if self.auto_language && matches!(callee.name.as_str(), "assert" | "assert_eq") {
@@ -4249,6 +4438,45 @@ mod tests {
             &[PACKAGES_CAPABILITY.into()],
             FrontBudget::WORK_OWNED_64MIB,
         )
+    }
+
+    /// PLAN-1150: the shell host catalog takes part in the package face only
+    /// when the embedder requested `shell.host/1`. Its callees are bare,
+    /// ordinary-looking names, so with the capability off an undefined
+    /// `exit`/`system` keeps the binder's own rejection — the behaviour from
+    /// before the catalog existed. With it on the call is passed through to
+    /// the shared resolver, which binds it by the catalog.
+    #[test]
+    fn shell_host_bare_calls_in_a_package_body_follow_the_capability() {
+        let app = |source: &str| input("app", "main", source);
+        let budget = FrontBudget::WORK_OWNED_64MIB;
+        for source in [
+            "fn main() int { exit(3)\n return 1 }",
+            "fn main() int { system(\"echo hi\")\n return 1 }",
+        ] {
+            let off = bind_packages_auto(
+                &[app(source)],
+                "app::main",
+                &[PACKAGES_CAPABILITY.into()],
+                budget,
+            )
+            .unwrap_err();
+            assert_eq!(
+                off.diagnostic.code,
+                "source.module-symbol",
+                "{source:?}: {off:?}"
+            );
+        }
+        let on = bind_packages_auto(
+            &[app("fn main() int { exit(3)\n return 1 }")],
+            "app::main",
+            &[
+                PACKAGES_CAPABILITY.into(),
+                crate::source::shell_ops::SHELL_HOST_CAPABILITY.into(),
+            ],
+            budget,
+        );
+        assert!(on.is_ok(), "{on:?}");
     }
 
     #[test]
@@ -7422,4 +7650,78 @@ mod plan966_tests {
             vec![1, 2]
         );
     }
+}
+
+/// PLAN-1097 T-03b: a unit still carrying an `Inferred` signature slot.
+fn needs_signature_completion(program: &Program) -> bool {
+    program.items.iter().any(|item| match item {
+        Item::Fn(function) => {
+            function.ret.kind == TypeRef::Inferred
+                || function
+                    .params
+                    .iter()
+                    .any(|param| param.ty.kind == TypeRef::Inferred)
+        }
+        _ => false,
+    })
+}
+
+/// How many `Inferred` signature slots remain across the units.
+fn inferred_signature_count(units: &BTreeMap<String, PackageSyntax>) -> usize {
+    units
+        .values()
+        .flat_map(|syntax| syntax.program.items.iter())
+        .map(|item| match item {
+            Item::Fn(function) => {
+                usize::from(function.ret.kind == TypeRef::Inferred)
+                    + function
+                        .params
+                        .iter()
+                        .filter(|param| param.ty.kind == TypeRef::Inferred)
+                        .count()
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The first unit/fn that still carries an `Inferred` signature slot.
+fn first_inferred_signature(units: &BTreeMap<String, PackageSyntax>) -> Option<(String, String)> {
+    for (key, syntax) in units {
+        for item in &syntax.program.items {
+            if let Item::Fn(function) = item {
+                if function.ret.kind == TypeRef::Inferred
+                    || function
+                        .params
+                        .iter()
+                        .any(|param| param.ty.kind == TypeRef::Inferred)
+                {
+                    return Some((key.clone(), function.name.name.clone()));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// PLAN-1097 T-03b: record names referenced by one type annotation.
+fn collect_record_names(ann: &TypeAnn, out: &mut BTreeSet<String>) {
+    match &ann.kind {
+        TypeRef::Record(name) => {
+            out.insert(name.name.clone());
+        }
+        TypeRef::Generic { args, .. } | TypeRef::Tuple(args) => {
+            for arg in args {
+                collect_record_names(arg, out);
+            }
+        }
+        TypeRef::Optional(inner) => collect_record_names(inner, out),
+        _ => {}
+    }
+}
+
+fn type_item_names(ann: &TypeAnn) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    collect_record_names(ann, &mut out);
+    out
 }

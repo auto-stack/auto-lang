@@ -52,6 +52,8 @@ pub mod project;
 pub mod python_transpile;
 pub mod rust_transpile;
 pub mod script_transpile;
+/// PLAN-1150: the public Shell host bridge (`ShellHost`, `run_shell_script`).
+pub mod shell_bridge;
 pub mod session_bridge;
 
 pub const ENGINE_ID: &str = "av";

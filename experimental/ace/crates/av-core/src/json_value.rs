@@ -125,6 +125,10 @@ fn serialize_value(
         Value::Bool(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
         Value::I32(x) => out.extend_from_slice(x.to_string().as_bytes()),
         Value::I64(x) => out.extend_from_slice(x.to_string().as_bytes()),
+        // PLAN-1157: the ordinary lane's float literal is `F32`; a list or a
+        // record holding one is still a JSON value (the same spelling the
+        // wide value gets).
+        Value::F32(x) => out.extend_from_slice(format!("{x}").as_bytes()),
         Value::F64(x) => out.extend_from_slice(format!("{x}").as_bytes()),
         Value::Str(h) => serialize_text(
             std::str::from_utf8(h.bytes())
@@ -570,5 +574,23 @@ impl<'a> Parser<'a> {
         text.parse::<f64>()
             .map(Value::F64)
             .map_err(|_| HostError::Io(format!("json.parse: bad number `{text}`")))
+    }
+}
+
+#[cfg(test)]
+mod serialize_tests {
+    use super::*;
+
+    /// A `float` is a JSON number like its wide sibling (PLAN-1157: the
+    /// ordinary lane's float literal is `F32`, and a list holding one is
+    /// carried through `state_save`).
+    #[test]
+    fn a_float_serializes_as_a_number() {
+        let mut out = Vec::new();
+        serialize_value(&Value::F32(1.5), None, &mut out, 0).unwrap();
+        assert_eq!(out, b"1.5");
+        let mut out = Vec::new();
+        serialize_value(&Value::F32(2.0), None, &mut out, 0).unwrap();
+        assert_eq!(out, b"2");
     }
 }

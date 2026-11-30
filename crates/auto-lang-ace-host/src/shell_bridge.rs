@@ -1,0 +1,394 @@
+//! PLAN-1150: the public Shell host bridge — [`ShellHost`] and
+//! [`run_shell_script`].
+//!
+//! An embedding host hands its shell operations to AV scripts through the
+//! `shell.host/1` builtins (`system`, `shell_query`, `shell_run`,
+//! `system_status`, `export`, `exit`). The source compiles on the ordinary
+//! Auto lane (PLAN-1124) — top-level statements need no `fn main` — and runs
+//! once on the calling thread with the host attached. Nothing here retries the
+//! AutoVM or a system shell: a host refusal comes back as the run's own error,
+//! carrying the host's text.
+//!
+//! The signatures carry no ACE internal type. `ShellHost` is implemented by
+//! the embedder — `run`, `last_status` and `export`, plus `query` when the
+//! shell has a structured query path — and `run_shell_script` takes the same
+//! `AceRequest` every other entry takes. Three of its fields are this lane's
+//! own and refused by name when set: `grants` and `provider` (the console
+//! authority is `console` alone) and any capability besides `shell.host/1`.
+//! `cancel` is the host's own flag (the host may raise it inside a callback),
+//! `wall` bounds the run.
+//!
+//! PLAN-1157: the entry is stateless — a run starts from an empty program —
+//! so values that must survive to a later run go through the host's carry
+//! table: `state_save(key, value)` hands a value to [`ShellHost::save`] and
+//! the `state_load*` builtins read it back through [`ShellHost::load`]. Both
+//! methods have a refusing default; a host that carries no state does not
+//! change.
+//!
+//! The front end runs on a dedicated thread with the standard VM stack: it
+//! recurses on nested member chains, and an embedder may call this entry from
+//! a 1 MiB main thread. On the default 16 MiB that covers member chains about
+//! ninety levels deep; deeper ones still overflow the front-end thread.
+//! Execution stays on the calling thread, where the host lives.
+
+use ace_av::console_host::ConsoleCapture;
+use ace_av_core::av::{execute_sched, CancelFlag};
+use ace_av_core::host::HostError;
+use ace_av_core::mir::MirModule;
+use ace_av_core::shell_host::ShellHostProvider;
+use auto_lang_core::{AceConsoleReport, AceRequest, AceRunReport};
+
+/// The capability the script is compiled with; it is what makes the bare
+/// builtin names resolve (a script's own function of the same name wins).
+pub const SHELL_HOST_CAPABILITY: &str = "shell.host/1";
+
+/// Refusal text of the default state-carry methods.
+pub const NO_STATE_CARRY: &str = "state carry is not supported by this host";
+
+/// One shell run as the host reports it: the exit status plus the captured
+/// streams. A non-zero status is a normal result.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellRun {
+    pub status: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// One value handed to the host by `state_save` (PLAN-1157). A scalar keeps
+/// its type; a dynamic value, a list, an object or a record arrives as the
+/// JSON text the script would have got from the json primitive.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StateValue {
+    Text(String),
+    Int(i32),
+    Bool(bool),
+    Float(f64),
+    /// The JSON serialization of a dynamic value, a list, an object, a
+    /// record or a tuple — valid JSON (a number that is not finite never
+    /// gets this far).
+    Records(String),
+}
+
+impl StateValue {
+    /// Take the executor's value over. Private: no public item of this
+    /// crate names an ACE internal type.
+    fn from_inner(value: ace_av_core::shell_host::StateValue) -> Self {
+        use ace_av_core::shell_host::StateValue as Inner;
+        match value {
+            Inner::Text(text) => StateValue::Text(text),
+            Inner::Int(int) => StateValue::Int(int),
+            Inner::Bool(bool) => StateValue::Bool(bool),
+            Inner::Float(float) => StateValue::Float(float),
+            Inner::Records(json) => StateValue::Records(json),
+        }
+    }
+}
+
+/// Why the host could not serve a call. Both carry the host's own diagnostic
+/// text; the run ends with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellHostError {
+    /// The host's policy refused the command.
+    Denied(String),
+    /// The command could not be run at all.
+    Failed(String),
+}
+
+impl ShellHostError {
+    fn to_host(self) -> HostError {
+        match self {
+            ShellHostError::Denied(text) => HostError::Io(format!("shell.denied: {text}")),
+            ShellHostError::Failed(text) => HostError::Io(format!("shell.failed: {text}")),
+        }
+    }
+}
+
+/// The embedding host's shell operations behind the `shell.host/1` builtins.
+/// Every method is called synchronously on the thread that called
+/// [`run_shell_script`].
+///
+/// The builtin tells the methods apart, so a host can serve each one the way
+/// its own shell does: `system` captures, `shell_query` asks for records,
+/// `shell_run` captures what the shell would have printed (the run shows it).
+/// Nothing is printed on the host's side.
+pub trait ShellHost {
+    /// Run `cmd` through the host shell and capture its output. `system()`
+    /// returns the captured stdout; `shell_run` hands both streams to the
+    /// run's console and returns the status.
+    fn run(&mut self, cmd: &str) -> Result<ShellRun, ShellHostError>;
+    /// The exit status of the most recent command the host ran — through
+    /// `run` or through `query` alike. `system_status()` returns it.
+    fn last_status(&mut self) -> i32;
+    /// `shell_query`: the pipeline's records as a JSON array of objects
+    /// (`[{"name":"a.txt"}, …]`), which the script indexes (`rows[0].name`).
+    /// A host whose shell has a structured query path overrides this. The
+    /// default is [`Self::query_from_run`]; an override that serves only some
+    /// commands falls back with `self.query_from_run(cmd)` — calling `query`
+    /// from its own override would recurse into that override.
+    fn query(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        self.query_from_run(cmd)
+    }
+    /// The default query: the captured stdout of [`Self::run`], as UTF-8 text.
+    fn query_from_run(&mut self, cmd: &str) -> Result<String, ShellHostError> {
+        self.run(cmd).and_then(|run| {
+            String::from_utf8(run.stdout)
+                .map_err(|_| ShellHostError::Failed("query records are not valid UTF-8".into()))
+        })
+    }
+    /// Export an environment variable.
+    fn export(&mut self, key: &str, value: &str) -> Result<(), ShellHostError>;
+    /// `state_save`: keep `value` under `key` in the host's carry table, so
+    /// that a later run can read it back with the `state_load*` builtins.
+    /// Scalars arrive typed; a dynamic value, a list, an object, a record or
+    /// a tuple arrives as JSON text (never longer than 1 MiB). A number
+    /// that is not finite, a `char` and a variant are refused before the
+    /// host is reached; a function or an integer other than `int` never
+    /// gets that far (a source diagnostic at the call). The default refuses
+    /// by name — a host that carries no state does not have to change.
+    fn save(&mut self, key: &str, value: StateValue) -> Result<(), ShellHostError> {
+        let _ = (key, value);
+        Err(ShellHostError::Failed(NO_STATE_CARRY.into()))
+    }
+    /// `state_load*`: the JSON text stored under `key` by [`Self::save`] —
+    /// the `Records` text as it arrived, a scalar as its JSON spelling
+    /// (`5`, `"text"`, `true`, `1.5`). Write non-ASCII text as UTF-8, not
+    /// as `\u` escapes: a surrogate pair reads back as replacement
+    /// characters. `state_load` wants any JSON value; the typed reads refuse
+    /// another shape by name. The default refuses by name, like
+    /// [`Self::save`].
+    fn load(&mut self, key: &str) -> Result<String, ShellHostError> {
+        let _ = key;
+        Err(ShellHostError::Failed(NO_STATE_CARRY.into()))
+    }
+}
+
+/// Bridges a borrowed `ShellHost` to the executor's provider trait for the
+/// duration of one run.
+struct HostAdapter<'a> {
+    host: &'a mut dyn ShellHost,
+}
+
+// SAFETY: the adapter never leaves the thread `run_shell_script` was called
+// on — `with_borrowed_host` stores it in this thread's slot for the body of
+// one call. The provider trait requires `Send` for the shared (Arc)
+// attachment form, which this bridge does not use.
+unsafe impl Send for HostAdapter<'_> {}
+
+impl ShellHostProvider for HostAdapter<'_> {
+    fn run(&mut self, cmd: &str) -> Result<ace_av_core::shell_host::ShellRun, HostError> {
+        self.host
+            .run(cmd)
+            .map_err(ShellHostError::to_host)
+            .map(|run| ace_av_core::shell_host::ShellRun {
+                status: run.status,
+                stdout: run.stdout,
+                stderr: run.stderr,
+            })
+    }
+
+    fn query(&mut self, cmd: &str) -> Result<String, HostError> {
+        self.host.query(cmd).map_err(ShellHostError::to_host)
+    }
+
+    fn last_status(&mut self) -> i32 {
+        self.host.last_status()
+    }
+
+    fn export(&mut self, key: &str, value: &str) -> Result<(), HostError> {
+        self.host
+            .export(key, value)
+            .map_err(ShellHostError::to_host)
+    }
+
+    fn save(
+        &mut self,
+        key: &str,
+        value: ace_av_core::shell_host::StateValue,
+    ) -> Result<(), HostError> {
+        self.host
+            .save(key, StateValue::from_inner(value))
+            .map_err(ShellHostError::to_host)
+    }
+
+    fn load(&mut self, key: &str) -> Result<String, HostError> {
+        self.host.load(key).map_err(ShellHostError::to_host)
+    }
+}
+
+/// What the front end hands back from its thread.
+enum Compiled {
+    Module(MirModule),
+    Source(Vec<ace_core::atom_text::Diagnostic>),
+    Lower { code: String, detail: String },
+    Verify(String),
+}
+
+/// Compile, instantiate, lower and verify — the part that recurses deeply.
+fn front_end(source: String, caps: Vec<String>) -> Compiled {
+    let path = "p1150.at";
+    let checked = match ace_core::source::adapter::compile_language_source_with(
+        &source,
+        path,
+        &caps,
+        |program| ace_source_query::instances::instantiate_auto_program(program, path, &caps),
+    ) {
+        Ok(checked) => checked,
+        Err(diags) => return Compiled::Source(diags),
+    };
+    let mir = match ace_lowering::lower_checked_auto_language(&checked.checked, "d_main", 0) {
+        Ok(mir) => mir,
+        Err(e) => {
+            return Compiled::Lower {
+                code: e.code().to_string(),
+                detail: format!("{e:?}"),
+            }
+        }
+    };
+    match ace_av_core::verify_mir(&mir) {
+        Ok(_checked) => Compiled::Module(mir),
+        Err(e) => Compiled::Verify(format!("{e:?}")),
+    }
+}
+
+/// Run the front end on a thread with the standard VM stack.
+fn compile_on_vm_stack(source: &str) -> Result<MirModule, AceRunReport> {
+    let source = source.to_string();
+    let spawned = std::thread::Builder::new()
+        .stack_size(auto_lang_core::vm_thread_stack_size())
+        .spawn(move || front_end(source, vec![SHELL_HOST_CAPABILITY.to_string()]));
+    // An executor infrastructure failure, not an authorization refusal: the
+    // same code is a `HostFailure` everywhere else in this crate.
+    let joined = match spawned {
+        Ok(handle) => handle.join(),
+        Err(error) => {
+            return Err(crate::host_report(
+                "ace.executor/infra",
+                format!("cannot start the script's front-end thread: {error}"),
+            ))
+        }
+    };
+    let compiled = match joined {
+        Ok(compiled) => compiled,
+        Err(_) => {
+            return Err(crate::host_report(
+                "ace.executor/infra",
+                "the script's front end panicked on its own thread",
+            ))
+        }
+    };
+    match compiled {
+        Compiled::Module(mir) => Ok(mir),
+        Compiled::Source(diags) => Err(crate::diag_list_report(&diags)),
+        Compiled::Lower { code, detail } => Err(crate::diag_report("lower", &code, detail, None)),
+        Compiled::Verify(message) => Err(crate::diag_report(
+            "verify",
+            "ace.mir/verify-failed",
+            message,
+            None,
+        )),
+    }
+}
+
+/// Run one script through the `shell.host/1` builtins on the calling thread.
+///
+/// `request.source` is ordinary Auto source — top-level statements are the
+/// script body — compiled with the shell host capability and executed once
+/// with `host` attached. The console report carries what the script printed
+/// and what its `shell_run` calls captured, in program order. The outcome is
+/// the run's own terminal state: a host refusal is `Diagnostic { stage: "run", .. }`
+/// with the host's text, the cancel flag yields `Cancelled`, `exit(code)` is
+/// the `av.exit` host failure whose message carries the code.
+///
+/// Every refusal happens before anything runs: a request field this lane
+/// does not take, or a script that writes to the console while `console` is
+/// not selected (`ace.console/required`).
+pub fn run_shell_script(request: &AceRequest<'_>, host: &mut dyn ShellHost) -> AceRunReport {
+    if ace_av_core::shell_host::inside_host_call() {
+        return crate::denied_report(
+            "host.reentry",
+            "reentrant shell host call: a script run started from inside a shell host callback is refused",
+        );
+    }
+    if !request.args.is_empty() {
+        return crate::denied_report(
+            "ace.args/unsupported",
+            "the shell script lane takes no argv; the request is refused rather than silently dropped",
+        );
+    }
+    if request.input.is_some() {
+        return crate::denied_report(
+            "ace.input/unsupported",
+            "the shell script lane takes no stdin text; the request is refused rather than silently dropped",
+        );
+    }
+    if request.entry_def_id != "d_main" {
+        return crate::denied_report(
+            "ace.entry/unsupported",
+            "the shell script lane runs the script's implicit entry `d_main`",
+        );
+    }
+    if !request.capabilities.is_empty() {
+        return crate::denied_report(
+            "ace.capability/unsupported",
+            "the shell script lane grants exactly `shell.host/1`; other capabilities are refused",
+        );
+    }
+    if !request.grants.is_empty() {
+        return crate::denied_report(
+            "ace.grant/unsupported",
+            "the shell script lane takes its console authority from `console` alone; per-run grants are refused rather than ignored",
+        );
+    }
+    if request.provider.is_some() {
+        return crate::denied_report(
+            "ace.provider/unsupported",
+            "the shell script lane takes no provider; the request is refused rather than silently dropped",
+        );
+    }
+
+    let mir = match compile_on_vm_stack(request.source) {
+        Ok(mir) => mir,
+        Err(report) => return report,
+    };
+
+    // Per-run console authority, decided before anything runs (a structural
+    // credential carries none): a script that prints, or whose `shell_run`
+    // writes its output, needs the console lane selected.
+    let uses_console = mir.host_imports.iter().any(|h| {
+        h.capability == ace_av_core::host::STDOUT
+            || h.capability == ace_av_core::host::STDERR
+            || h.symbol == ace_av_core::shell_host::RUN
+    });
+    if uses_console && !request.console {
+        return crate::denied_report(
+            "ace.console/required",
+            "the script writes to the console (print or shell_run) but the request did not select the console lane",
+        );
+    }
+
+    let loaded = match crate::wire_admit(&mir, None) {
+        Ok(loaded) => loaded,
+        Err(report) => return report,
+    };
+
+    let mut adapter = HostAdapter { host };
+    let mut cap = ConsoleCapture::default();
+    let fallback = CancelFlag::new(false);
+    let (outcome, _trace) = {
+        ace_av_core::shell_host::with_borrowed_host(&mut adapter, || {
+            execute_sched(
+                &loaded,
+                &crate::limits_from(request),
+                crate::cancel_flag(request, &fallback),
+                &mut cap,
+            )
+        })
+    };
+    let mut out = crate::map_outcome(outcome, None, None);
+    out.console = Some(AceConsoleReport {
+        stdout: cap.stdout.clone(),
+        stderr: cap.stderr.clone(),
+        dispatches: cap.dispatches,
+    });
+    out
+}

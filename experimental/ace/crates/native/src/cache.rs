@@ -126,13 +126,24 @@ impl CoffMeta {
         fp: String,
         runtime: &crate::collections_runtime::Identity,
     ) -> Result<Self, MnError> {
+        Self::for_closures_unit_with(unit, fp, runtime, false)
+    }
+
+    /// PLAN-1170 (T-04): `language` admits the ordinary-language route's
+    /// widened closures domain (container cells next to closures).
+    pub fn for_closures_unit_with(
+        unit: &MirModule,
+        fp: String,
+        runtime: &crate::collections_runtime::Identity,
+        language: bool,
+    ) -> Result<Self, MnError> {
         if runtime.abi != crate::collections_runtime::ABI {
             return Err(MnError::Admit(
                 "runtime-abi",
                 "closures runtime ABI mismatch".into(),
             ));
         }
-        let layouts = crate::closures_lower::admit_layouts(unit)?;
+        let layouts = crate::closures_lower::admit_layouts_with(unit, language)?;
         let mut meta = Self::base(unit, fp)?;
         meta.abi = crate::closures_lower::ABI.into();
         meta.backend = format!(
@@ -1145,6 +1156,20 @@ pub fn parse_link_manifest(bytes: &[u8]) -> Result<LinkManifest, MnError> {
 /// Fingerprint helper for driver-side unit collection.
 pub fn unit_fp(unit: &MirModule) -> String {
     fingerprint::unit_fingerprint(unit).expect("verified unit renders")
+}
+
+/// PLAN-1163 (T-03): the profile-aware unit fingerprint. Closures-family
+/// units (the ordinary-language lane's modules and the numeric source
+/// surface) identity on their ABC wire bytes — the same rule
+/// `collect_objects` applies — because the generic render rejects the
+/// console host declarations the language lane now carries. Every other
+/// profile keeps the frozen render.
+pub fn unit_fp_for(unit: &MirModule) -> String {
+    if unit.profile == ace_av_core::contract::AV_CLOSURES_PROFILE {
+        crate::closures_layout::unit_fp(unit).expect("verified closures unit encodes")
+    } else {
+        unit_fp(unit)
+    }
 }
 
 // ---------------------------------------------------------------------------

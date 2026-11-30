@@ -150,8 +150,16 @@ pub struct RBlock {
 #[derive(Clone, Debug)]
 pub struct ClosureLitData {
     pub func: String,
+    /// The literal's declared parameter list `(name, type text)`.
     pub params: Vec<(String, String)>,
-    pub env_args: Vec<RExpr>,
+    /// PLAN-1145 T-02: the arguments forwarded to the body fn — the capture
+    /// arguments first (the body fn's leading capture params), then one
+    /// mode-legalized argument per declared parameter. A `Str`-typed View
+    /// parameter must be forwarded as `&str` (`.as_str()` on an owned
+    /// value), a record/list View parameter as a borrow; forwarding the
+    /// bare binding made the literal's owned parameter type disagree with
+    /// the body signature (`expected &str, found A2xStr`).
+    pub args: Vec<RExpr>,
 }
 
 /// PLAN-1115 (T-03): the protected-region intercept payload.

@@ -27,6 +27,8 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
 /// wrapper switches it off so that lane's stderr is byte-identical to AV's.
 static TRACE_ON: AtomicBool = AtomicBool::new(true);
 static RESOURCE_DIAGNOSTICS: AtomicU8 = AtomicU8::new(0);
+// PLAN-1170 T-03: the per-operation trace switch (`ac_rt_trace_ops`).
+static TRACE_OPS: AtomicBool = AtomicBool::new(true);
 
 // ---------------------------------------------------------------------------
 // kernel32 surface (the only OS dependency, same as ac-core test-support)
@@ -47,6 +49,8 @@ extern "system" {
     fn GetProcessHeap() -> isize;
     fn HeapAlloc(h_heap: isize, dw_flags: u32, dw_bytes: usize) -> *mut core::ffi::c_void;
     fn HeapFree(h_heap: isize, dw_flags: u32, lp_mem: *mut core::ffi::c_void) -> i32;
+    // PLAN-1167 T-03: the widget-host clock service (`Time.now_sec`).
+    fn GetSystemTimeAsFileTime(out: *mut u64);
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +181,8 @@ struct Counters {
     next_id: u32,        // monotonic resource id for the FREE trace channel
     fail_ledger_nth: u32, // 0 = off; nth LEDGER allocation attempt fails (r2)
     ledger_seq: u32,     // ledger allocation invocation ordinal (metadata)
+    epoch_calls: u32,    // PLAN-1165: dispatch epochs committed
+    epoch_rollbacks: u32, // PLAN-1165: dispatch epochs rolled back
 }
 
 static mut C: Counters = Counters {
@@ -194,6 +200,8 @@ static mut C: Counters = Counters {
     next_id: 0,
     fail_ledger_nth: 0,
     ledger_seq: 0,
+    epoch_calls: 0,
+    epoch_rollbacks: 0,
 };
 
 // The producer and receiver may allocate or release text concurrently.
@@ -445,8 +453,28 @@ fn owned_free(ptr: *mut u8) {
     if ptr.is_null() {
         return;
     }
+    // PLAN-1165: under an open dispatch epoch a release is deferred to the
+    // call boundary; the value stays valid until commit (or until the
+    // rollback sweep releases it).
+    unsafe {
+        if crate::epoch::active() {
+            let base = crate::epoch::active_root();
+            let _guard = LedgerGuard::lock();
+            crate::epoch::defer_free(base, ptr);
+            return;
+        }
+    }
     let mut ledger = LedgerGuard::lock();
     let c = ledger.counters();
+    release_locked(ptr, c);
+}
+
+/// The release body with the ledger lock already held (`owned_free`'s
+/// unlocked wrapper and the epoch boundary both use it).
+fn release_locked(ptr: *mut u8, c: &mut Counters) {
+    if ptr.is_null() {
+        return;
+    }
     c.free_attempts += 1;
     let Some((len, id)) = ledger_take(ptr) else {
         c.invalid_frees += 1;
@@ -472,7 +500,6 @@ fn owned_free(ptr: *mut u8) {
     // exact release: the ledger-backed length is always <= live_bytes;
     // subtract plainly so no discrepancy can hide behind a floor
     c.live_bytes -= len as u64;
-    drop(ledger);
     trace_line(|l| {
         l.s("FREE id=");
         l.u(id);
@@ -567,8 +594,19 @@ impl Line {
     }
 }
 
+mod epoch;
 mod freestanding_memory;
+// PLAN-1170 T-05: console float text (AV rule + no_std shortest printer)
+// and the av.text.case/1 uppercase helper.
+mod float_digits;
+mod float_text;
+pub use float_digits::{console_into, rust_display_into};
+pub use float_text::{ac_rt_own_console_f32, ac_rt_own_console_f64};
+mod case_table;
+mod text_case;
+pub use case_table::{next_scalar, upper_into, upper_len};
 pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
+pub use text_case::ac_rt_own_upper;
 
 /// Runtime probes default to resource diagnostics. A PE run can turn those
 /// diagnostics off in its startup environment before the first operation.
@@ -600,9 +638,31 @@ fn emit_line(f: impl FnOnce(&mut Line)) {
 }
 
 fn trace_line(f: impl FnOnce(&mut Line)) {
+    if !TRACE_OPS.load(AtomicOrdering::SeqCst) {
+        return;
+    }
     if resource_diagnostics_enabled() {
         emit_line(f);
     }
+}
+
+// The exit summary lines: resource diagnostics that no per-operation switch
+// silences (the native lanes' exit audit reads them).
+fn summary_line(f: impl FnOnce(&mut Line)) {
+    if resource_diagnostics_enabled() {
+        emit_line(f);
+    }
+}
+
+/// PLAN-1170 T-03: switch the PER-OPERATION trace lines (every
+/// `trace_line`) on or off; the exit summary lines (`emit_line`) are not part
+/// of this switch. A native language program that carries error edges turns
+/// the per-operation trace off, so its uncaught-error marker line is the
+/// run's FIRST stderr line (the worker's `lang.error` transport reads no
+/// further) while the exit audit's summary stays. Additive; default on.
+#[no_mangle]
+pub extern "system" fn ac_rt_trace_ops(on: i32) {
+    TRACE_OPS.store(on != 0, AtomicOrdering::SeqCst);
 }
 
 /// PLAN-770: every negative status return writes one `RT-FAIL code=<n>`
@@ -662,6 +722,16 @@ pub extern "system" fn ac_rt_own_make(seed: i32, len: i32, out_len: *mut i32) ->
             core::ptr::null_mut()
         }
     }
+}
+
+/// PLAN-1167 T-03: `auto.widget.time.now-sec.v1` — seconds since the Unix
+/// epoch (the 1601-based FILETIME shifted by the documented offset).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_time_now_sec() -> i32 {
+    let mut filetime: u64 = 0;
+    GetSystemTimeAsFileTime(&mut filetime);
+    let secs = (filetime / 10_000_000).saturating_sub(11_644_473_600);
+    secs as i32
 }
 
 #[no_mangle]
@@ -852,6 +922,107 @@ fn display_integer(mut magnitude: u64, negative: bool, out_len: *mut i32) -> *mu
             let mut w = 0usize;
             while w < len {
                 let byte = unsafe { read_volatile(buf.as_ptr().add(start + w)) };
+                unsafe { write_volatile(p.add(w), byte) };
+                w += 1;
+            }
+            trace_line(|l| {
+                l.s("DISPLAY id=");
+                l.u(id);
+            });
+            unsafe { write_volatile(out_len, len as i32) };
+            p
+        }
+        Err(code) => {
+            rt_fail(code);
+            unsafe { write_volatile(out_len, code) };
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// PLAN-1167: `bool` display — the interpreter renders a `bool` as
+/// `true`/`false` in text (av.rs `TextDisplay`), so a display leaf of a bool
+/// field answers the same owned bytes.
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_bool(value: i32, out_len: *mut i32) -> *mut u8 {
+    let word: &[u8] = if value != 0 { b"true" } else { b"false" };
+    let len = word.len();
+    trace_line(|l| {
+        l.s("DISPLAY len=");
+        l.i(len as i32);
+    });
+    match try_alloc(len as u32) {
+        Ok((p, _id)) if p.is_null() => {
+            unsafe { write_volatile(out_len, 0) };
+            core::ptr::null_mut()
+        }
+        Ok((p, id)) => {
+            let mut w = 0usize;
+            while w < len {
+                unsafe { write_volatile(p.add(w), word[w]) };
+                w += 1;
+            }
+            trace_line(|l| {
+                l.s("DISPLAY id=");
+                l.u(id);
+            });
+            unsafe { write_volatile(out_len, len as i32) };
+            p
+        }
+        Err(code) => {
+            rt_fail(code);
+            unsafe { write_volatile(out_len, code) };
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// PLAN-1097（011/025 真语料）：`f32` display leaf. `core::fmt`'s float
+/// `Display` is the shortest round-tripping decimal in fixed notation — the
+/// same text the checked interpreter and the a2x-ts runtime write
+/// (`_displayF32`), and it keeps `NaN`/`inf`/`-inf` identical. `bits` is the
+/// f32 carrier word.
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_f32(bits: i32, out_len: *mut i32) -> *mut u8 {
+    struct FixedBuf {
+        bytes: [u8; 80],
+        len: usize,
+    }
+    impl core::fmt::Write for FixedBuf {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let b = s.as_bytes();
+            if self.len + b.len() > self.bytes.len() {
+                return Err(core::fmt::Error);
+            }
+            let mut i = 0usize;
+            while i < b.len() {
+                self.bytes[self.len + i] = b[i];
+                i += 1;
+            }
+            self.len += b.len();
+            Ok(())
+        }
+    }
+    let mut buf = FixedBuf {
+        bytes: [0u8; 80],
+        len: 0,
+    };
+    let value = f32::from_bits(bits as u32);
+    let _ = core::fmt::write(&mut buf, format_args!("{}", value));
+    let len = buf.len;
+    trace_line(|l| {
+        l.s("DISPLAY len=");
+        l.i(len as i32);
+    });
+    match try_alloc(len as u32) {
+        Ok((p, _id)) if p.is_null() => {
+            unsafe { write_volatile(out_len, 0) };
+            core::ptr::null_mut()
+        }
+        Ok((p, id)) => {
+            let mut w = 0usize;
+            while w < len {
+                let byte = unsafe { read_volatile(buf.bytes.as_ptr().add(w)) };
                 unsafe { write_volatile(p.add(w), byte) };
                 w += 1;
             }
@@ -1293,7 +1464,7 @@ pub extern "system" fn ac_rt_shim_error() -> i32 {
 }
 
 fn emit_summary(c: Counters) {
-    trace_line(|l| {
+    summary_line(|l| {
         l.s("SUMMARY attempts=");
         l.u(c.attempts);
         l.s(" allocs=");
@@ -1307,13 +1478,19 @@ fn emit_summary(c: Counters) {
         l.s(" peak=");
         l.uu(c.peak);
     });
-    trace_line(|l| {
+    summary_line(|l| {
         l.s("FREESTAT free_attempts=");
         l.u(c.free_attempts);
         l.s(" frees_ok=");
         l.u(c.frees);
         l.s(" invalid=");
         l.u(c.invalid_frees);
+    });
+    summary_line(|l| {
+        l.s("EPOCH calls=");
+        l.u(c.epoch_calls);
+        l.s(" rollbacks=");
+        l.u(c.epoch_rollbacks);
     });
 }
 
@@ -1442,6 +1619,344 @@ pub extern "system" fn ac_rt_text_ne(
     } else {
         1 - eq
     }
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1167 D-1167-04: the float-remainder libcalls.
+//
+// The native lane emits `fmod`/`fmodf` as IMPORTS (the exe lane resolves them
+// from the CRT). An AC module DLL links only these no_std runtimes — no CRT —
+// so the very same import needs a definition here. The algorithm is the
+// classic exact one (integer remainder of the normalized significands): IEEE
+// `fmod` is exact, so every intermediate here is exact too, and a module's
+// `%` matches the interpreter bit for bit.
+// ---------------------------------------------------------------------------
+
+/// `fmod` on the raw bits: `(|x| mod |y|)` with x's sign, NaN for a zero
+/// divisor / infinite or NaN input.
+pub fn fmod_pure(x: f64, y: f64) -> f64 {
+    let mut uxi = x.to_bits();
+    let uyi = y.to_bits();
+    let mut ex = ((uxi >> 52) & 0x7ff) as i32;
+    let ey = ((uyi >> 52) & 0x7ff) as i32;
+    let sx = uxi >> 63;
+    if (uyi << 1) == 0 || y.is_nan() || ex == 0x7ff {
+        // y == 0, y NaN or x NaN/Inf: (x*y)/(x*y) is the NaN they all answer.
+        return (x * y) / (x * y);
+    }
+    if (uxi << 1) <= (uyi << 1) {
+        if (uxi << 1) == (uyi << 1) {
+            return 0.0 * x;
+        }
+        return x;
+    }
+    // Normalize x and y: the significand carries its implicit bit, and `ex`
+    // / `ey` become the unbiased exponents the loop walks.
+    if ex == 0 {
+        let mut i = uxi << 12;
+        while (i >> 63) == 0 {
+            ex -= 1;
+            i <<= 1;
+        }
+        uxi <<= -ex + 1;
+    } else {
+        uxi &= u64::MAX >> 12;
+        uxi |= 1u64 << 52;
+    }
+    let mut uyi = uyi;
+    if ey == 0 {
+        let mut ey = ey;
+        let mut i = uyi << 12;
+        while (i >> 63) == 0 {
+            ey -= 1;
+            i <<= 1;
+        }
+        uyi <<= -ey + 1;
+        return fmod_scaled(uxi, uyi, ex, ey, sx);
+    }
+    uyi &= u64::MAX >> 12;
+    uyi |= 1u64 << 52;
+    fmod_scaled(uxi, uyi, ex, ey, sx)
+}
+
+/// The long-division loop over normalized significands (exact).
+fn fmod_scaled(mut uxi: u64, uyi: u64, mut ex: i32, ey: i32, sx: u64) -> f64 {
+    while ex > ey {
+        let i = uxi.wrapping_sub(uyi);
+        if (i >> 63) == 0 {
+            if i == 0 {
+                return 0.0 * f64::from_bits(sx << 63);
+            }
+            uxi = i;
+        }
+        uxi <<= 1;
+        ex -= 1;
+    }
+    let i = uxi.wrapping_sub(uyi);
+    if (i >> 63) == 0 {
+        if i == 0 {
+            return 0.0 * f64::from_bits(sx << 63);
+        }
+        uxi = i;
+    }
+    while (uxi >> 52) == 0 {
+        uxi <<= 1;
+        ex -= 1;
+    }
+    // Scale the result back: re-insert the exponent, or shift a subnormal.
+    if ex > 0 {
+        uxi -= 1u64 << 52;
+        uxi |= (ex as u64) << 52;
+    } else {
+        uxi >>= -ex + 1;
+    }
+    uxi |= sx << 63;
+    f64::from_bits(uxi)
+}
+
+/// `fmodf`, the f32 twin (same algorithm at 23-bit precision).
+pub fn fmodf_pure(x: f32, y: f32) -> f32 {
+    let mut uxi = x.to_bits();
+    let uyi = y.to_bits();
+    let mut ex = ((uxi >> 23) & 0xff) as i32;
+    let ey = ((uyi >> 23) & 0xff) as i32;
+    let sx = uxi >> 31;
+    if (uyi << 1) == 0 || y.is_nan() || ex == 0xff {
+        return (x * y) / (x * y);
+    }
+    if (uxi << 1) <= (uyi << 1) {
+        if (uxi << 1) == (uyi << 1) {
+            return 0.0 * x;
+        }
+        return x;
+    }
+    if ex == 0 {
+        let mut i = uxi << 9;
+        while (i >> 31) == 0 {
+            ex -= 1;
+            i <<= 1;
+        }
+        uxi <<= -ex + 1;
+    } else {
+        uxi &= u32::MAX >> 9;
+        uxi |= 1u32 << 23;
+    }
+    let mut uyi = uyi;
+    let mut ey = ey;
+    if ey == 0 {
+        let mut i = uyi << 9;
+        while (i >> 31) == 0 {
+            ey -= 1;
+            i <<= 1;
+        }
+        uyi <<= -ey + 1;
+    } else {
+        uyi &= u32::MAX >> 9;
+        uyi |= 1u32 << 23;
+    }
+    while ex > ey {
+        let i = uxi.wrapping_sub(uyi);
+        if (i >> 31) == 0 {
+            if i == 0 {
+                return 0.0 * f32::from_bits(sx << 31);
+            }
+            uxi = i;
+        }
+        uxi <<= 1;
+        ex -= 1;
+    }
+    let i = uxi.wrapping_sub(uyi);
+    if (i >> 31) == 0 {
+        if i == 0 {
+            return 0.0 * f32::from_bits(sx << 31);
+        }
+        uxi = i;
+    }
+    while (uxi >> 23) == 0 {
+        uxi <<= 1;
+        ex -= 1;
+    }
+    if ex > 0 {
+        uxi -= 1u32 << 23;
+        uxi |= (ex as u32) << 23;
+    } else {
+        uxi >>= -ex + 1;
+    }
+    uxi |= sx << 31;
+    f32::from_bits(uxi)
+}
+
+#[no_mangle]
+pub extern "C" fn fmod(x: f64, y: f64) -> f64 {
+    fmod_pure(x, y)
+}
+
+#[no_mangle]
+pub extern "C" fn fmodf(x: f32, y: f32) -> f32 {
+    fmodf_pure(x, y)
+}
+
+// ---------------------------------------------------------------------------
+// PLAN-1167 D-1167-06 (012): the text scan family.
+//
+// `StrFind` answers the SCALAR index of `pattern` in `text` starting at the
+// scalar index `start` (-1 = miss; the AV interpreter's rule exactly), and
+// `StrTrim` trims space / tab / LF / CR at both ends. Both are exported for
+// the stateful lane; the pure halves below hold the semantics so the AV and
+// native lanes agree on every boundary (mid-scalar starts, empty pattern,
+// all-whitespace text).
+// ---------------------------------------------------------------------------
+
+/// The byte offset of scalar `index` in `text`, or None when the index is
+/// out of range or lands inside a scalar (the AV `scalar_boundary` rule).
+pub fn scalar_offset(text: &[u8], index: i32) -> Option<usize> {
+    if index < 0 {
+        return None;
+    }
+    let mut seen: i32 = 0;
+    let mut at = 0usize;
+    while at < text.len() {
+        if seen == index {
+            return Some(at);
+        }
+        at += 1;
+        while at < text.len() && (text[at] & 0xC0) == 0x80 {
+            at += 1;
+        }
+        seen += 1;
+    }
+    if seen == index {
+        Some(at)
+    } else {
+        None
+    }
+}
+
+/// The first byte position of `needle` in `haystack` (empty needle = 0).
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    let mut at = 0usize;
+    while at + needle.len() <= haystack.len() {
+        if &haystack[at..at + needle.len()] == needle {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The scalar count of a UTF-8 slice (continuation bytes excluded).
+fn scalar_count(text: &[u8]) -> i32 {
+    let mut count = 0i32;
+    for byte in text {
+        if (byte & 0xC0) != 0x80 {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// `find` in scalar-index domain: -1 on a miss, the start's scalar index plus
+/// the scalars before the hit otherwise.
+pub fn str_find_pure(text: &[u8], pattern: &[u8], start: i32) -> i32 {
+    let Some(offset) = scalar_offset(text, start) else {
+        return -1;
+    };
+    let tail = &text[offset..];
+    match find_bytes(tail, pattern) {
+        Some(byte) => start + scalar_count(&tail[..byte]),
+        None => -1,
+    }
+}
+
+/// The kept byte range after trimming space / tab / LF / CR at both ends:
+/// `(first byte offset, kept byte length)`.
+pub fn trim_range(text: &[u8]) -> (usize, usize) {
+    let is_space = |b: u8| matches!(b, b' ' | 0x09 | 0x0A | 0x0D);
+    let mut first = 0usize;
+    while first < text.len() && is_space(text[first]) {
+        first += 1;
+    }
+    let mut end = text.len();
+    while end > first && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    (first, end - first)
+}
+
+/// `ac_rt_str_find(text, text_len, pattern, pattern_len, start) -> i32`:
+/// the scalar index of the hit, `-1` for a miss, and a runtime status at
+/// `-2` or below for invalid input (never `-1`, so hit/miss/error split).
+#[no_mangle]
+pub extern "system" fn ac_rt_str_find(
+    text: *const u8,
+    text_len: i32,
+    pattern: *const u8,
+    pattern_len: i32,
+    start: i32,
+) -> i32 {
+    if text_len < 0 || pattern_len < 0 {
+        rt_fail(ERR_LEN_NEGATIVE);
+        return ERR_LEN_NEGATIVE;
+    }
+    if utf8_check(text, text_len as u32).is_err()
+        || utf8_check(pattern, pattern_len as u32).is_err()
+    {
+        rt_fail(ERR_INVALID_UTF8);
+        return ERR_INVALID_UTF8;
+    }
+    let text_bytes = if text_len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(text, text_len as usize) }
+    };
+    let pattern_bytes = if pattern_len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(pattern, pattern_len as usize) }
+    };
+    let found = str_find_pure(text_bytes, pattern_bytes, start);
+    trace_line(|l| {
+        l.s("STR-FIND at=");
+        l.i(found);
+    });
+    found
+}
+
+/// `ac_rt_trim_range(ptr, len, out_first) -> i32`: the kept byte length
+/// written as the answer and the first kept byte offset into `out_first`;
+/// a negative status for invalid input.
+#[no_mangle]
+pub extern "system" fn ac_rt_trim_range(ptr: *const u8, len: i32, out_first: *mut i32) -> i32 {
+    if len < 0 {
+        rt_fail(ERR_LEN_NEGATIVE);
+        return ERR_LEN_NEGATIVE;
+    }
+    if utf8_check(ptr, len as u32).is_err() {
+        rt_fail(ERR_INVALID_UTF8);
+        return ERR_INVALID_UTF8;
+    }
+    let bytes = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(ptr, len as usize) }
+    };
+    let (first, kept) = trim_range(bytes);
+    if !out_first.is_null() {
+        unsafe { write_volatile(out_first, first as i32) };
+    }
+    trace_line(|l| {
+        l.s("STR-TRIM first=");
+        l.i(first as i32);
+        l.s(" kept=");
+        l.i(kept as i32);
+    });
+    kept as i32
 }
 
 #[panic_handler]

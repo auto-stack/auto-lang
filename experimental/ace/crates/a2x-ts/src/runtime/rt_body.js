@@ -966,6 +966,68 @@ export function a2x_str_display_f32(v) {
   return new A2xOwnedStr(_encoder.encode(_displayF32(a2x_f32_round(v))));
 }
 
+/** Owned Str `true` / `false` of a checked bool (AGE text display). */
+export function a2x_str_display_bool(v) {
+  return new A2xOwnedStr(_encoder.encode(v ? "true" : "false"));
+}
+
+/**
+ * PLAN-1149: the AV console rule for an f64 (`fmt_console_f64`): a value
+ * within 1e-9 of an integer below 1e15 prints as that integer, otherwise the
+ * shortest round-trip decimal, and never in exponent notation.
+ */
+function _displayF64(value) {
+  if (Number.isNaN(value)) return "NaN";
+  if (value === Infinity) return "Infinity";
+  if (value === -Infinity) return "-Infinity";
+  const rounded = Math.round(value);
+  if (Math.abs(value - rounded) < 1e-9 && Math.abs(rounded) < 1e15) {
+    return String(BigInt(rounded));
+  }
+  // The shortest decimal that reads back as the value, correctly rounded at
+  // each length the way the Rust formatter picks it.
+  let text = value.toPrecision(17);
+  for (let precision = 1; precision <= 17; precision += 1) {
+    text = value.toPrecision(precision);
+    if (Number(text) === value) break;
+  }
+  // Expand any exponent notation into plain digits (never truncated).
+  const negative = text.startsWith("-");
+  const [mantissa, exponent] = (negative ? text.slice(1) : text).split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const digits = (whole + fraction).replace(/^0+(?=\d)/, "");
+  const scale = (exponent === undefined ? 0 : Number(exponent)) - fraction.length;
+  let plain;
+  if (scale >= 0) {
+    plain = digits + "0".repeat(scale);
+  } else if (scale > -digits.length) {
+    const cut = digits.length + scale;
+    plain = `${digits.slice(0, cut)}.${digits.slice(cut)}`;
+  } else {
+    plain = `0.${"0".repeat(-digits.length - scale)}${digits}`;
+  }
+  return negative ? `-${plain}` : plain;
+}
+
+/**
+ * PLAN-1149: text display of a dynamic value on a package face without the
+ * JSON capability. There a dynamic value is the plain JS value (number, bool,
+ * owned or borrowed text), so it is displayed by its runtime kind. A number
+ * that is an exact f32 prints with the f32 rule; any other number can only be
+ * an f64 and prints with the f64 rule.
+ */
+export function a2x_dyn_display_plain(v) {
+  if (typeof v === "boolean") return a2x_str_display_bool(v);
+  if (typeof v === "number") {
+    const text = Math.fround(v) === v ? _displayF32(v) : _displayF64(v);
+    return new A2xOwnedStr(_encoder.encode(text));
+  }
+  if (typeof v === "bigint") return new A2xOwnedStr(_encoder.encode(String(v)));
+  if (v instanceof A2xOwnedStr) return new A2xOwnedStr(_asBytes(v));
+  if (v instanceof Uint8Array) return new A2xOwnedStr(_asBytes(v));
+  _trap("DynTypeMismatch", "expected a displayable text, number or bool");
+}
+
 function _charValue(c) {
   if (typeof c === "string") {
     if (c.length === 0) _trap("InvalidScalar", "empty character literal");

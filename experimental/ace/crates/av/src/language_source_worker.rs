@@ -42,6 +42,8 @@ pub fn serve(request: &Json) -> Result<Json, String> {
         "store_root",
         // PLAN-1093: an optional prepared foreign provider binding.
         "foreign",
+        // PLAN-1148: an optional declared import fixture (module search path).
+        "import_module",
         // The shared request builder reserves these for the resource recipe.
         "limits",
         "cancel_after_ms",
@@ -57,6 +59,11 @@ pub fn serve(request: &Json) -> Result<Json, String> {
         .ok_or("missing language-source steps")?;
     if steps.len() != 1 || steps[0] != json!({"op":"run"}) {
         return Err("language-source requires exactly one run step".into());
+    }
+    // PLAN-1148: a module search path is a property of a prepared foreign
+    // provider; without one there is nothing to prepare.
+    if object.contains_key("import_module") && !object.contains_key("foreign") {
+        return Err("an import fixture requires a foreign provider binding".into());
     }
     let nonce = request["nonce"].as_str().ok_or("missing nonce")?;
     if nonce.len() != 64 || !nonce.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -165,21 +172,37 @@ pub fn serve(request: &Json) -> Result<Json, String> {
             ));
         }
         let mut capture = ConsoleCapture::default();
-        let result =
-            crate::foreign_source::run_foreign_chain(&source, path, &caps, &foreign, &mut capture)
-                .map(|(outcome, trace)| {
-                    handled_errors = trace.handled_language_errors;
-                    runtime_calls = trace.call_frame_commits;
-                    script_sources = 0;
-                    let locate = |span: SpanInfo| {
-                        in_submitted_source(span, source_len)
-                            .then(|| json!({"path":path,"start":span.start,"end":span.end}))
-                    };
-                    if let Some(error) = observed_language_error(&trace, locate) {
-                        step["language_error"] = error;
-                    }
-                    outcome
-                });
+        // PLAN-1148: a declared import fixture is installed on the case's own
+        // provider session before the case program runs and taken back out
+        // after it — the search path is part of the run's inputs, not
+        // something the case source is rewritten to carry.
+        let sides = match object.get("import_module") {
+            Some(value) => Some(import_fixture_sides(value)?),
+            None => None,
+        };
+        let sides = sides.as_ref().map(|(insert, release)| (insert, release));
+        let result = crate::foreign_source::run_foreign_chain_primed(
+            sides,
+            &source,
+            path,
+            &caps,
+            &foreign,
+            &mut capture,
+        )
+        .map_err(|message| format!("foreign.import-fixture: {message}"))?
+        .map(|(outcome, trace)| {
+            handled_errors = trace.handled_language_errors;
+            runtime_calls = trace.call_frame_commits;
+            script_sources = 0;
+            let locate = |span: SpanInfo| {
+                in_submitted_source(span, source_len)
+                    .then(|| json!({"path":path,"start":span.start,"end":span.end}))
+            };
+            if let Some(error) = observed_language_error(&trace, locate) {
+                step["language_error"] = error;
+            }
+            outcome
+        });
         (result, capture)
     } else {
         let mut capture = ConsoleCapture::default();
@@ -323,6 +346,80 @@ pub fn serve(request: &Json) -> Result<Json, String> {
     Ok(
         json!({"recipe":RECIPE,"steps":[step],"worker_version":"avworker/1.0","av_core_version":AV_LANGUAGE_PROFILE}),
     )
+}
+
+/// PLAN-1148: the declared import fixture a case carries — the module's
+/// virtual path (for diagnostics) and the absolute directory holding the
+/// admitted bytes (the search path entry). The parent already read, hashed
+/// and escape-checked the file and materialized those very bytes; nothing
+/// here re-decides admission.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportModule {
+    path: String,
+    dir: String,
+}
+
+/// PLAN-1148: the two side programs a declared import fixture needs on the
+/// case's provider session. The entry program puts the fixture directory at
+/// the FRONT of the interpreter's module search path; the release program
+/// pops that entry again. Both act through the language itself, exactly as
+/// the dedicated lane tests do — no start-up environment variable is relied
+/// on. Inserting at the front (not appending) means a same-named module
+/// elsewhere on the search path can never stand in for the declared fixture.
+fn import_fixture_sides(
+    value: &Json,
+) -> Result<
+    (
+        crate::foreign_source::SideProgram,
+        crate::foreign_source::SideProgram,
+    ),
+    String,
+> {
+    let module: ImportModule = serde_json::from_value(value.clone())
+        .map_err(|e| format!("invalid import fixture binding: {e}"))?;
+    if module.path.is_empty() {
+        return Err("import fixture needs a module path".into());
+    }
+    let dir = Path::new(&module.dir);
+    if !dir.is_absolute() {
+        return Err(format!(
+            "import fixture {}: search directory must be absolute: {}",
+            module.path, module.dir
+        ));
+    }
+    if !dir.is_dir() {
+        return Err(format!(
+            "import fixture {}: search directory is missing: {}",
+            module.path, module.dir
+        ));
+    }
+    let literal = auto_path_literal(&module.dir)?;
+    let insert = format!(
+        "use.py sys: path\nfn main() int {{\n    var search = path\n    \
+         var primed = search.insert(0, {literal})\n    return 0\n}}\n"
+    );
+    let release = "use.py sys: path\nfn main() int {\n    var search = path\n    \
+         var removed = search.pop(0)\n    return 0\n}\n"
+        .to_string();
+    Ok((
+        ("import-fixture.at", insert),
+        ("import-fixture-release.at", release),
+    ))
+}
+
+/// The Auto source spelling of a directory. Backslashes become the portable
+/// separator CPython accepts on every host; a quote or control character
+/// cannot be written as a literal, so it is a named rejection instead of a
+/// silently mangled search path.
+fn auto_path_literal(dir: &str) -> Result<String, String> {
+    let text = dir.replace('\\', "/");
+    if text.is_empty() || text.chars().any(|c| c == '"' || c.is_control()) {
+        return Err(format!(
+            "import fixture: search directory is not expressible as a source literal: {dir:?}"
+        ));
+    }
+    Ok(format!("\"{text}\""))
 }
 
 /// PLAN-1095: observe the AGE node CPU facts of an ordinary source via the

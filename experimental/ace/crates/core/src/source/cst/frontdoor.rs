@@ -1418,6 +1418,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             module: module.clone(), name: store.name.name.clone(), fields: Vec::new(),
                         });
                         widget.stores.push(store.clone());
+                        // PLAN-120（T-14）：无 `msg` 块的 legacy widget——`.Msg(i) ->
+                        // { store.Msg(i) } 的载荷按 store 声明回填（缺省 `str` 会让
+                        // store 体里的 `.tabs[i]` 报 index-type）。
+                        crate::source::age_component::bind_store_delegation_payloads(widget, store);
                     }
                     for store in &stores {
                         // 同源 store 与导入 store 并存时按名去重后再追加。
@@ -1452,6 +1456,14 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 }
                 node.payload_records.extend(payload_records.iter().cloned());
                 crate::source::age_component::inline_package_handler_computed_members(&mut node)?;
+                // PLAN-1097 T-03b: the single-source path inlines computed
+                // members into text leaves and view items
+                // (`inline_computed_members`); the package path only did the
+                // handlers, so `text .month_label` kept a `self.month_label`
+                // read in the event lane (016).
+                crate::source::age_component::inline_computed_members(&mut node)?;
+                // PLAN-1153（026）：handler 里非待定面的 view-data 读解析到物化局部。
+                crate::source::age_component::rewrite_package_handler_view_data_reads(&mut node);
                 if !node.fields.iter().any(|field| field.name == "store") {
                     if let Some(span) = node.handlers.iter().find_map(|handler| {
                         crate::source::age_component::stmt_refs_store(&handler.stmts)
@@ -1602,6 +1614,9 @@ pub(crate) fn project_packages_front_with_widget_lists(
                     );
                     for member in node.members.iter().filter(|member| member.role == "computed") {
                         if let Some(value) = &member.value {
+                            // PLAN-1153（026）：实参里的 view-data 读按原字面量内联。
+                            let inlined = crate::source::age_package::inline_view_data_reads(&node, value);
+                            let value = inlined.as_ref().unwrap_or(value);
                             let bound = crate::source::age_component::rename_expr(value, binding, &node.fields)?;
                             let name = crate::source::age_package::computed_fn_name_at(
                                 node_index, inst, &member.name,
@@ -1813,7 +1828,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 }
                                 ComponentViewItem::Element(e) => {
                                     if let Some(l) = &e.label {
-                                        let check = if loops.is_empty() {
+                                        // PLAN-1153：惰性循环体内没有循环作用域，label 不进检查。
+                                        let check = if inert {
+                                            continue;
+                                        } else if loops.is_empty() {
                                             ScopedViewCheck::Value(l)
                                         } else {
                                             ScopedViewCheck::Text(l)
@@ -1847,12 +1865,16 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // PLAN-980 view-if：条件表达式入绑定验证 +
                                 // 双子树照走。
                                 ComponentViewItem::Cond(c) => {
-                                    checks.push(ScopedViewCheck::Condition(&c.cond), loops);
+                                    // PLAN-1153（026 真语料）：view-data 字面量循环体按惰性游走，不带循环作用域；
+                                    // 体内引用循环变量的表达式不能当普通检查压入（会以 `no local named` 拒）。
+                                    if !inert {
+                                        checks.push(ScopedViewCheck::Condition(&c.cond), loops);
+                                    }
                                     collect_item_exprs(&c.then_items, msgs, view_data, loops, inert, checks)?;
                                     collect_item_exprs(&c.else_items, msgs, view_data, loops, inert, checks)?;
                                 }
                                 ComponentViewItem::Entry(en) => {
-                                    if event_binding_msg(en, msgs).is_some() || en.message_call().is_some() {
+                                    if inert || event_binding_msg(en, msgs).is_some() || en.message_call().is_some() {
                                         continue;
                                     }
                                     match &en.value {
@@ -1869,7 +1891,8 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                             // 契约：文字列表属性=同质字面量）。
                                             let homogeneous =
                                                 items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(_)))
-                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::IntLit(_)));
+                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::IntLit(_)))
+                                                    || items.iter().all(|i| matches!(i.kind, ExprKind::ObjectLit { .. }));
                                             if !homogeneous {
                                                 let item = items
                                                     .iter()
@@ -2135,7 +2158,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         let is_2d_leaf = scene.kind == "shape2d";
                         // 3D 叶种类必须属于冻结集合（`cylinder3d`/`model3d`/`group3d`）；
                         // 2D 场景只允许 `shape2d`（以及 `Disc` 这类组件实例名）。
-                        if scene.kind != "shape2d"
+                        if !matches!(scene.kind.as_str(), "shape2d" | "tilemap")
                             && !scene
                                 .kind
                                 .chars()
@@ -2170,8 +2193,11 @@ pub(crate) fn project_packages_front_with_widget_lists(
                         // 按普通值处理；`shape2d` / 3D 元素仍只接受已知属性。
                         let is_component_instance =
                             !crate::source::age_resources::is_3d_element(scene.kind.as_str())
-                                && scene.kind != "shape2d";
-                        let kind = match crate::source::age_resources::attr_value_kind(&attr.key) {
+                                && !matches!(scene.kind.as_str(), "shape2d" | "tilemap");
+                        let kind = match crate::source::age_resources::scene_attr_value_kind(
+                            &scene.kind,
+                            &attr.key,
+                        ) {
                             Some(k) => k,
                             None if is_component_instance => {
                                 crate::source::age_resources::AttrValueKind::Value
@@ -2284,6 +2310,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // 裁定（`age_package::check_scene_resource_refs`）；这里
                                 // 不伪造值类型，也不降级成函数（目标声明决定其类型）。
                             }
+                            AttrValueKind::TileMapScalar => {}
                             AttrValueKind::Value => {
                                 match crate::source::age_package::hidden_fns_scene_value(
                                     &name,
@@ -2654,6 +2681,19 @@ pub(crate) fn project_packages_front_with_widget_lists(
                 }
                 let module = text(tree, field(tree, node, "module").expect("use module"));
                 let name = text(tree, field(tree, node, "name").expect("use member"));
+                // PLAN-120（T-14）：`use bps.navigation.filetree.tree_util: …`
+                // 的模块路径可多于两段——点分余段（`use-seg`）按源序接在
+                // [package, module] 之后，投影成同一条点分模块路径。
+                let mut module_path = vec![module, name];
+                let use_seg = rule("use-seg");
+                for child in tree.children(node) {
+                    if Some(tree.kind(child)) != use_seg {
+                        continue;
+                    }
+                    if let Some(seg) = field(tree, child, "seg") {
+                        module_path.push(text(tree, seg));
+                    }
+                }
                 let mut syms: Vec<(String, u64)> = Vec::new();
                 if let Some(head) = field(tree, node, "import") {
                     let (a, _) = tree.abs_range(head);
@@ -2683,8 +2723,10 @@ pub(crate) fn project_packages_front_with_widget_lists(
                             span,
                         ));
                     }
+                    let mut path = module_path.clone();
+                    path.push(sym);
                     imports.push(PackageImport {
-                        path: vec![module.clone(), name.clone(), sym],
+                        path,
                         alias: None,
                         reexport: false,
                         span,
@@ -3866,8 +3908,12 @@ fn replace_style_in_entry_expr(
             }
         }
         crate::source::ast::ExprKind::Call { callee, .. } => {
+            // PLAN-1097 T-03b: only a `style` entry is the style surface. An
+            // imported function call in another entry (a `for` iterable, a
+            // computed value inlined into the tree) is an ordinary call and
+            // must not be reported as a pending style call.
             if lits.contains_key(&callee.name)
-                || imports.contains(&callee.name)
+                || (entry_key == "style" && imports.contains(&callee.name))
                 || (scope == StyleScope::Component && entry_key == "style")
             {
                 return Err(crate::atom_text::Diagnostic::new(

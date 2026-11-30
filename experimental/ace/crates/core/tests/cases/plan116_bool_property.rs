@@ -12,8 +12,15 @@
 //! `text_display`/`fstr`。一个"把所有非字面量值都当条件"的错误实现能编译，但会把
 //! `size: .store.icon_size` 发成 `true`/`false`——被数值对照钉住。
 //!
-//! 边界（负控）：文本位（循环内的 `label:`）里的布尔值不在本缺口内，仍由共享的
-//! f-string 规则具名拒；类型不可由形状判定的值（函数调用结果、循环行成员）同理。
+//! 边界（负控）：文本位（循环内的 `label:`）里的布尔值不在本缺口内；类型不可由
+//! 形状判定的值（函数调用结果、循环行成员）同理。
+//!
+//! **PLAN-131 更新（用户裁定 2026-11-27）**：AGE 面（组件/包/H0）的文本位现在接受
+//! bool 并显示 `true`/`false`（menubar 的 `text f"show_urls = ${.show_urls}"`）。
+//! 原先“文本位 bool 一律具名拒”的负控因此**退休**（原用例名
+//! `p116_bool_in_a_text_position_keeps_its_named_refusal` 删除），规则改由
+//! `plan131_age_faces_display_a_bool_in_a_text_position`（AGE 面显示）与
+//! `plan131_bool_in_a_text_position_stays_refused_outside_age`（AGE 外仍拒）承接。
 use ace_core::source::age_component::ComponentScenario;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::compile_age_package_with_scenario;
@@ -183,19 +190,40 @@ fn p116_numeric_and_text_property_values_are_still_displayed() {
     assert_eq!(displayed, [1, 1, 1], "{}", body.join("\n"));
 }
 
+/// PLAN-131（用户裁定，2026-11-27）：AGE 面（组件/包/H0）的文本位现在**接受** bool
+/// 并把值显示成 `true`/`false`（menubar 的 `text f"show_urls = ${.show_urls}"`）。
+/// 上面那条 `p116_bool_in_a_text_position_keeps_its_named_refusal` 的边界改由本条
+/// 承接：AGE 之外的 text-record 面仍由共享 f-string 规则具名拒。
 #[test]
-fn p116_bool_in_a_text_position_keeps_its_named_refusal() {
-    // 负控：文本位（循环内 `label:`）的布尔值不在"属性值"缺口内——共享的
-    // f-string 规则照旧具名拒，不因本轮放宽而静默变成 `true`/`false` 文本。
+fn plan131_age_faces_display_a_bool_in_a_text_position() {
     let bad = CONSUMER_UNIT.replace(
         "size: .store.icon_size, state: .store.show_playlist)",
         "size: 15, label: .store.show_playlist)",
     );
     let units = [unit("player_store", STORE_UNIT), unit("main", &bad)];
-    let refused = compile(&units).expect_err("a bool in a text position must stay refused");
+    let compiled = compile(&units).expect("a bool in an AGE text position is displayed now");
+    let body = view_body(&compiled);
+    assert!(
+        body.iter().any(|line| line.contains("field_get { type: t_bool;") ),
+        "the bool field is read in a text position: {}",
+        body.join("
+")
+    );
+}
+
+/// 负控：同样的 bool 插值放在**非 AGE** 的 text-record 面上仍是具名拒绝。
+#[test]
+fn plan131_bool_in_a_text_position_stays_refused_outside_age() {
+    let src = "fn show(flag bool) str {
+    return f\"on = ${flag}\"
+}
+";
+    let refused = ace_core::source::adapter::compile_text_record_source(src, "app.main", &[])
+        .expect_err("the plain text-record face keeps the named refusal");
     assert!(
         refused.iter().any(|d| d.code == "source.fstr-arg" && d.message.contains("found `bool`")),
         "expected the named f-string refusal, got {}",
         diags(&refused)
     );
 }
+

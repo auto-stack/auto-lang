@@ -7,12 +7,15 @@
 //! in-process and runs the checked Auto source through the shared
 //! admitted-foreign front door.
 
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
 
 use ace_av_core::abc::encode_abc;
 use ace_av_core::av::{execute_console_foreign, CancelFlag, ExecLimits, ExecTrace};
 use ace_av_core::contract::ExecOutcome;
-use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub, ForeignStubTable};
+#[cfg(windows)]
+use ace_av_core::foreign_exec::{ForeignCallable, ForeignStub};
+use ace_av_core::foreign_exec::ForeignStubTable;
 use ace_av_core::mir_verify::MirVerifyError;
 use ace_av_core::verify_mir;
 use ace_core::source::adapter::compile_language_source_with_foreign;
@@ -86,6 +89,7 @@ fn diag(code: &str, message: impl Into<String>) -> Json {
     json!({"stage":"admit","code":code,"message":message.into()})
 }
 
+#[cfg(windows)]
 fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, String> {
     let wide: Vec<u16> = path
         .to_string_lossy()
@@ -100,6 +104,7 @@ fn load_library(path: &Path) -> Result<windows_sys::Win32::Foundation::HMODULE, 
     Ok(library)
 }
 
+#[cfg(windows)]
 fn export_of(
     library: windows_sys::Win32::Foundation::HMODULE,
     name: &str,
@@ -109,17 +114,20 @@ fn export_of(
         .ok_or_else(|| format!("export `{name}` missing from the provider DLL"))
 }
 
+#[cfg(windows)]
 fn free_library(library: windows_sys::Win32::Foundation::HMODULE) {
     unsafe {
         windows_sys::Win32::Foundation::FreeLibrary(library as _);
     }
 }
 
+#[cfg(windows)]
 fn sha256_hex(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("read artifact {}: {e}", path.display()))?;
     Ok(ace_core::runtime_contract::sha256_hex(&bytes))
 }
 
+#[cfg(windows)]
 fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD
@@ -128,6 +136,7 @@ fn b64_bytes(value: &str, code: &str) -> Result<Vec<u8>, Json> {
 }
 
 /// Resolve the prepared closure for the declared provider.
+#[cfg(windows)]
 pub fn load_provider(
     spec: &ForeignSpec,
 ) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
@@ -166,8 +175,20 @@ pub fn load_provider(
     }
 }
 
+/// Prepared providers currently use the Windows DLL loader.
+#[cfg(not(windows))]
+pub fn load_provider(
+    _spec: &ForeignSpec,
+) -> Result<(ace_foreign_contract::manual::AdmittedForeign, ForeignStubTable), Json> {
+    Err(diag(
+        "foreign.platform",
+        "prepared foreign providers require the Windows DLL loader",
+    ))
+}
+
 /// Derive the Rust provider manifest from the frozen source (pure) and
 /// load the PREPARED cdylib (stamp + sha verified; no compiler here).
+#[cfg(windows)]
 fn load_prepared_rust(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -267,6 +288,7 @@ fn load_prepared_rust(
     Ok((admitted, table))
 }
 
+#[cfg(windows)]
 #[derive(Debug)]
 struct PreparedRustLibrary(windows_sys::Win32::Foundation::HMODULE);
 
@@ -276,6 +298,7 @@ unsafe impl Send for PreparedRustLibrary {}
 #[cfg(windows)]
 unsafe impl Sync for PreparedRustLibrary {}
 
+#[cfg(windows)]
 impl Drop for PreparedRustLibrary {
     fn drop(&mut self) {
         free_library(self.0);
@@ -288,6 +311,7 @@ impl Drop for PreparedRustLibrary {
 /// `library` must be the pinned image built from the checked `manifest` and
 /// its generated C shim. The table must keep that image leased through the
 /// lifetime of every bound entry.
+#[cfg(windows)]
 pub unsafe fn bind_rust_exports(
     library: windows_sys::Win32::Foundation::HMODULE,
     manifest: &auto_bindgen::rust_import::RustProviderManifest,
@@ -473,6 +497,7 @@ pub unsafe fn bind_rust_exports(
 /// Load a prepared C provider closure (manifest JSON + DLL) and map its
 /// entries onto the AV stub table. The physical param shapes live in the
 /// resource signature; the frozen domain admits the ViewText scalar pair.
+#[cfg(windows)]
 fn load_prepared_c(
     descriptor: &ProviderDescriptor,
     root: &Path,
@@ -615,11 +640,13 @@ fn load_prepared_c(
     Ok((admitted, table))
 }
 
+#[cfg(windows)]
 fn diag_wrap(code: &'static str) -> impl Fn(String) -> Json {
     move |message| diag(code, message)
 }
 
 /// The F0 panic-flag export a generated Rust shim always provides.
+#[cfg(windows)]
 fn bind_rust_panic_flag(
     library: windows_sys::Win32::Foundation::HMODULE,
     table: &mut ForeignStubTable,
@@ -640,18 +667,81 @@ pub fn run_foreign_chain(
     foreign: &ForeignSpec,
     capture: &mut ConsoleCapture,
 ) -> Result<(ExecOutcome, ExecTrace), Json> {
-    let (admitted, mut table) = load_provider(foreign)?;
+    match run_foreign_chain_primed(None, source, path, caps, foreign, capture) {
+        // An unprimed chain has no side program, so the outer layer cannot fail.
+        Ok(result) => result,
+        Err(preparation) => unreachable!("unprimed chain has no preparation: {preparation}"),
+    }
+}
+
+/// A side program of a primed chain (PLAN-1148): `(path, source)` run on the
+/// SAME provider session as the case, its console output discarded.
+pub type SideProgram = (&'static str, String);
+
+/// The foreign-capable ordinary chain with optional side programs on the
+/// provider session (PLAN-1148).
+///
+/// The provider closure is loaded by this chain and released when it returns
+/// (`PreparedRustLibrary` is dropped with the stub table), so a separate
+/// chain can never prepare the interpreter for another one: a declared import
+/// fixture has to be installed on the case's own session.
+/// `insert` runs before the case, `release` after it on every outcome.
+///
+/// The outer `Err` is a NAMED preparation/release failure (the case did not
+/// run, or its run cannot be trusted); the inner `Result` is the case's own.
+pub fn run_foreign_chain_primed(
+    sides: Option<(&SideProgram, &SideProgram)>,
+    source: &str,
+    path: &str,
+    caps: &[String],
+    foreign: &ForeignSpec,
+    capture: &mut ConsoleCapture,
+) -> Result<Result<(ExecOutcome, ExecTrace), Json>, String> {
     // PLAN-1094: the py bridge is an ordinary-AV provider like any other,
     // but its failures stage the Python exception lanes — the runtime must
     // attach the error observers so a failed py op unwinds as a
     // `LanguageErrorKind::Python(class)` language error (catchable).
+    let (admitted, mut table) = match load_provider(foreign) {
+        Ok(loaded) => loaded,
+        Err(error) => return Ok(Err(error)),
+    };
     if foreign.provider == "py" {
-        table
-            .bind_python_error_observers(&admitted)
-            .map_err(|e| diag("foreign.py-observer", format!("{}: {}", e.code, e.message)))?;
+        if let Err(e) = table.bind_python_error_observers(&admitted) {
+            return Ok(Err(diag(
+                "foreign.py-observer",
+                format!("{}: {}", e.code, e.message),
+            )));
+        }
     }
-    let program = compile_foreign_program(source, path, "d_main", caps, &admitted)?;
-    execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, &mut table)
+    let run_side = |side: &SideProgram,
+                    table: &mut ForeignStubTable,
+                    capture: &mut ConsoleCapture|
+     -> Result<(), String> {
+        let (side_path, side_source) = side;
+        let program = compile_foreign_program(side_source, side_path, "d_main", caps, &admitted)
+            .map_err(|e| format!("{}: {}", e["stage"], e["message"]))?;
+        match execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, table) {
+            Ok((ExecOutcome::Success { .. }, _)) => Ok(()),
+            Ok((other, _)) => Err(format!("did not succeed: {other:?}")),
+            Err(error) => Err(format!("{}: {}", error["code"], error["message"])),
+        }
+    };
+    if let Some((insert, _)) = &sides {
+        let mut discarded = ConsoleCapture::default();
+        run_side(insert, &mut table, &mut discarded)?;
+    }
+    let program = compile_foreign_program(source, path, "d_main", caps, &admitted);
+    let result = match program {
+        Ok(program) => {
+            execute_foreign_program(&program, caps, &CancelFlag::new(false), capture, &mut table)
+        }
+        Err(error) => Err(error),
+    };
+    if let Some((_, release)) = &sides {
+        let mut discarded = ConsoleCapture::default();
+        run_side(release, &mut table, &mut discarded)?;
+    }
+    Ok(result)
 }
 
 /// Portable output of the ordinary foreign front door.

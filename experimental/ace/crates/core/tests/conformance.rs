@@ -95,6 +95,28 @@ mod plan116_handler_return;
 // PLAN-116（U05 020/030 真语料）：跨单元 store 导入的最小复现。
 #[path = "cases/plan116_store_import.rs"]
 mod plan116_store_import;
+#[path = "cases/plan120_actions_member.rs"]
+mod plan120_actions_member;
+// PLAN-1146（015 真语料）：借来的列表元素存进未定型列表的最小复现。
+#[path = "cases/plan1146_store_borrow_push.rs"]
+mod plan1146_store_borrow_push;
+#[path = "cases/plan1151_package_value_params.rs"]
+mod plan1151_package_value_params;
+// PLAN-1154（029 真语料）：AGE 包面模块 fn 体的 try/catch（CST 臂 + 负控）。
+#[path = "cases/plan1154_package_module_try.rs"]
+mod plan1154_package_module_try;
+// PLAN-1154（027/029 真语料）：bool/int 控件属性直读＝标量读（owned clone 误包修复）。
+#[path = "cases/plan1154_bool_attr_scalar_read.rs"]
+mod plan1154_bool_attr_scalar_read;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1、widget.host/1）的源面准入。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
+// PLAN-120（U06 041）：包内多级模块路径导入（`use pkg.a.b.mod: item`）。
+#[path = "cases/plan120_deep_module_import.rs"]
+mod plan120_deep_module_import;
+
+#[path = "cases/plan120_dynamic_rows.rs"]
+mod plan120_dynamic_rows;
 #[path = "cases/plan111_multi_store.rs"]
 mod plan111_multi_store;
 #[path = "cases/plan111_store_records.rs"]
@@ -157,6 +179,8 @@ mod plan981_ma_sources;
 mod plan981_members_slot;
 #[path = "cases/plan981_model3d.rs"]
 mod plan981_model3d;
+#[path = "cases/plan099_tilemap.rs"]
+mod plan099_tilemap;
 #[path = "cases/plan981_model_field_types.rs"]
 mod plan981_model_field_types;
 #[path = "cases/plan981_model_handlers.rs"]
@@ -255,3 +279,19 @@ mod py_float_args_1129;
 mod py_slicing_1127;
 #[path = "cases/operator_methods_1136.rs"]
 mod operator_methods_1136;
+
+#[path = "cases/plan1134_age_numeric_compat.rs"]
+mod plan1134_age_numeric_compat;
+#[path = "cases/plan1153_w1_source_binding.rs"]
+mod plan1153_w1_source_binding;
+#[path = "cases/plan1134_age_await.rs"]
+mod plan1134_age_await;
+#[path = "cases/plan1135_viewport_binding.rs"]
+mod plan1135_viewport_binding;
+#[path = "cases/plan1135_context_rule.rs"]
+mod plan1135_context_rule;
+#[path = "cases/plan1156_age_029_checked_page.rs"]
+mod plan1156_age_029_checked_page;
+
+#[path = "cases/plan1162_text_attrs_literal_body.rs"]
+mod plan1162_text_attrs_literal_body;

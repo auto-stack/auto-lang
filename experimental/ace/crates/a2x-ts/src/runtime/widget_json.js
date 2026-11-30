@@ -103,10 +103,16 @@ function a2x_dyn_display(value) {
   if (!(value instanceof A2xDyn)) _trap("DynTypeMismatch", "expected a dynamic scalar");
   if (value.type === "str") return new A2xOwnedStr(value.value);
   if (value.type === "f32") return a2x_str_display_f32(value.value);
-  if (["i32", "u32", "i64", "u64", "f64"].includes(value.type)) {
+  // PLAN-1149 (Q2=A): a boxed bool prints true/false and a boxed f64 takes
+  // the AV console rule, as the AV executor does for the same boxed values.
+  if (value.type === "bool") return a2x_str_display_bool(value.value);
+  if (value.type === "f64") {
+    return new A2xOwnedStr(_encoder.encode(_displayF64(value.value)));
+  }
+  if (["i32", "u32", "i64", "u64"].includes(value.type)) {
     return new A2xOwnedStr(_encoder.encode(String(value.value)));
   }
-  _trap("DynTypeMismatch", "expected displayable text or number");
+  _trap("DynTypeMismatch", "expected displayable text, number or bool");
 }
 
 const _jsonMaxText = 1 << 20;

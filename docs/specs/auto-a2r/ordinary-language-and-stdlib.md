@@ -52,18 +52,57 @@
 - OwnedClone：List 深拷贝/A2xDyn 深/Str 视图克隆/record 生成助手。
 - 通道字节稳定：COLL_CORE 按 trap 枚举切分参数化重建（904 通道冻结字节不变）；语言陷阱+DYN_RT 仅 language 通道附加。
 
+## 语料实跑范围（PLAN-1168，2026-12-01 冻结）
+
+- 选中面：`crates/auto-lang/test/cases/language.suite.ad`（suite `78c26d5e…`，37 文件 /
+  625 Case / 2009 check）中 `adapter=probe`、`action=run`、`recipe=ac-a2r/hir-language-run-v1`
+  的 **533 行**（194 基线 + 339 本计划新增；其中 337 条 AV-only Case + 2 条 1168 邻例行），
+  全部 `state=RUN`。
+- 实测：`cargo t case-a2r-language-parity`（Windows x64 MSVC，真实 rustc+link.exe，
+  `prepared/5b227c996967d7d3`）**533 PASS / 520 SKIP / 956 NOT_RUN，exit 0**。
+- 冻结并集门禁：`cargo t case-a2r-language-parity case-av-language-parity ace-a2x
+  auto-test-case` → a2r PASS / ace-a2x PASS / auto-test-case PASS；AV 组 620 PASS，余
+  **1 具名 AV 红（D-1145-06）** 与 **4 条 Python 车道 infra（A2PY 业主）**，均记具名排除。
+- 口径：429 条 AV-only = **337 已采纳 + 91 待办族 + 1 AV 侧红（D-1145-06）**；规范分母 428。
+  待办族与依据见 KNOWN-DEBT-AND-RISKS 的 D-1168-01..05。D-1145-01/02/03 已闭合
+  （`1082.nested-index-place` `value:28`、`1088.filter-order-calls` `value:42`、
+  `1092.singleton-task-reuses-mailbox` `value:42`）。
+- 行隔离：每行独占 `case_dir`（源、`main.rs`、可执行文件）；`detail` 前缀 `stage=<frontend|
+  lowering|compile|link|run|tool>`；`source_sha256`/`oracle_sha256` 见 test-case-inventory。
+
+## 失败阶段与判定（PLAN-1145）
+
+- worker 失败响应追加 `stage` 键：`frontend`（`a2x.source-diagnostic/1` 信封，逐 cause 带 stage/code/message/span）、`lowering`（`a2x.unsupported-expr|op|type`）、`compile`（生成 Rust 的 rustc 错误）、`link`（链接器/工具链）、`run`（程序非零退出）、`tool`（spawn/截止/IO/containment）。
+- 父侧判定：`link`/`tool` → `Status::Error`（环境故障，被测程序未执行）；`lowering`/`compile`/`run` → `Status::Fail` 并记 `mismatch{observation:"stage"}` + `detail="stage=<x>: …"`。
+- 负例行断言 `stage` + `code`（probe 阶段词汇表为 `parse|resolve|typecheck|verify|backend|link|run`，`backend`/`link` 由 PLAN-1145 追加）；正例行按行自有 oracle（`exit=0` + stdout `value:<n>`/`trap:<Name>`）精确比较。
+- 可观察文本：未捕获 `fail`/`.?` 失败以 `trap:LangError` 出现在 stdout；可捕获的下标陷阱在 `catch e` 中得到 `IndexError: index <n> out of range`。
+
 ## 观察协议（a2xworker/1）
 
-- stdout：精确一行 `value:<n>` 或 `trap:<Name>`。
-- stderr：authorized marks（mark_a/mark_b 按执行序）。
-- 前端拒绝：结构化 `a2x.source-diagnostic/1` 信封（stage/code/span）。
+- stdout：精确一行 `value:<n>`（int 结果）或 `trap:<Name>`（未捕获语言陷阱）；文本结果行为
+  `value:<text>`。
+- stderr：程序自身的 stderr 与**授权 marks**（`mark_a`/`mark_b` 按执行序；语言车道与
+  collections 通道一致）。源含 `hir.test.mark_*` 的行在 stderr oracle 中显式声明 marks。
+- 前端拒绝：结构化 `a2x.source-diagnostic/1` 信封（stage/code/span）；负例行断言 `stage`+`code`
+  （含 `message-contains`）。
+- run 阶段失败：`stage: run` + `code: a2x.program-exit` + `message-contains`（调度/进程级
+  abort 的具名原因）；可捕获语言陷阱仍以 stdout 的 `trap:<Name>` 表述。
 
 ## 边界
 
-- Shared（var-cell 写穿）捕获=具名债（"closure-env unit"）。
-- dyn 深相等（列表逐元素/跨对象）只做标量/ptr。
-- dyn→typed List 恢复、record/variant 进 dyn=具名拒。
-- 多变体臂 is-链重检查消耗模型=深层缺口。
-- 嵌套 dyn place 基（`m[0][1]` 型）=place_ref 限制。
-- sched intrinsic（1092 async 行）归 1116 调度面。
+- A2R 具名拒：`use-after-move`、`borrow-escape`（返回帧内局部派生的 `str` 视图）、
+  非标量模块全局（`only compute-surface scalar globals …`；标量域为 i8..u64/f32/f64/bool，
+  Str/variant/object/closure/List 全局与记录 `module.global.take` 在域外）、C provider
+  （`a2x.foreign-kind`，rust-only FFI 域）。
+- 调度：std 线程 + 有界通道（协作序不保证）；`await` 的消耗/关闭/未知 future 为具名进程级
+  sched fail（`already-consumed`/`closed without replying`），`go` 消耗 deferred；跨线程陷阱
+  传播未进 catch 链=具名债 D-1168-02。
+- 生成器跨挂起捕获 List 视图参数=具名债 D-1168-01（`A2xList` 为 904 冻结拥有式 Vec）。
+- dyn 深相等（列表逐元素/跨对象）只做标量/ptr；dyn→typed List 恢复、record/variant 进 dyn=具名拒。
+- 多变体臂 is-链（守卫臂回落再投影）：同一 scrutinee 被多次投影时先深克隆再 take（PLAN-1145 F6），
+  已支持。
+- 文本语义：owned 文本读=拷贝；`legacy.14_borrow.017` 的 AV `mir.mut-conflict`（视图被 move
+  失效）在 A2R 不适用（D-1145-04 类语义差异）。
+- 包工程：多文件/包走 a2x-store 冷路径；`#in sys` 两臂编译期包解析、变体消息载荷（D-1168-03）、
+  `unreplied` 死锁检测（D-1168-04）、`1091.assembly-namespace-package`（D-1168-05）为具名缺口。
 - store 会话面（a2x-store Family 路由）归 1116 工程交付。

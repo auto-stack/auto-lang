@@ -15,6 +15,9 @@
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+// PLAN-1170 (round-2 review): the language-error classifier the worker
+// applies to a finished language run (the crate's real-PE tests drive it too).
+use ace_native::config::language_run_error;
 
 mod console_case_run {
     //! PLAN-947: the `ac/mn/console-run-v1` recipe — the console/1 native
@@ -1452,6 +1455,11 @@ mod case_run {
         if recipe == "ac/mn/console-run-v1" {
             return console_case_run::serve_console(&req, echo);
         }
+        // PLAN-1163: the ordinary language lane (AV language frontend ->
+        // shared auto-language MIR -> the native backend's language arm).
+        if recipe == "ac/mir-native-language-v1" {
+            return serve_language(&req, echo);
+        }
 
         if recipe != "ac/mir-native-scalar-v1" {
             return fail(
@@ -1661,6 +1669,443 @@ mod case_run {
             }
             _ => fail(echo, "mn.worker.internal", "inconsistent result".into()),
         }
+    }
+
+    pub const LANGUAGE_RECIPE: &str = "ac/mir-native-language-v1";
+
+    /// PLAN-1163: one-shot language-lane serving. Same `mnworker/1` envelope
+    /// and the SAME strict diagnostics channel (`source-v1`) as the scalar
+    /// recipe; the pipeline is the ordinary-language front door
+    /// (`compile_language_source_with_metadata`) plus the native language arm
+    /// (auto-language lowering -> units -> COFF -> link -> real PE -> exit).
+    /// One `run` step; no store/memo yet (the lane's identity axes are still
+    /// being established).
+    pub fn serve_language(req: &serde_json::Value, echo: serde_json::Value) -> ExitCode {
+        use base64::Engine as _;
+        let fail = |echo: serde_json::Value, code: &str, message: String| -> ExitCode {
+            let mut r = echo;
+            r["error"] = serde_json::json!({"code": code, "message": message});
+            println!("{r}");
+            ExitCode::FAILURE
+        };
+        let allowed = [
+            "recipe",
+            "nonce",
+            "request_hash",
+            "source_b64",
+            "entry",
+            "caps",
+            "workdir",
+            "tracelib",
+            "steps",
+            "store_root",
+            "diagnostics",
+        ];
+        if req
+            .as_object()
+            .map(|o| o.keys().any(|k| !allowed.contains(&k.as_str())))
+            == Some(true)
+        {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "unknown language request field".into(),
+            );
+        }
+        // The parent's plain one-shot request carries NO `steps` (only the
+        // rounds/incremental shapes do); when present it must be one run step.
+        if let Some(steps) = req.get("steps") {
+            if steps != &serde_json::json!([{ "op": "run" }]) {
+                return fail(
+                    echo,
+                    "mn.worker.request",
+                    "the language recipe requires exactly one run step".into(),
+                );
+            }
+        }
+        let diag_mode = match parse_diag_mode(req) {
+            Ok(m) => m,
+            Err(e) => return fail(echo, "mn.worker.request", e),
+        };
+        let Some(source_b64) = req.get("source_b64").and_then(|v| v.as_str()) else {
+            return fail(echo, "mn.worker.request", "missing source_b64".into());
+        };
+        let Ok(source) = base64::engine::general_purpose::STANDARD.decode(source_b64) else {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "source_b64 is not valid base64".into(),
+            );
+        };
+        let Ok(source) = String::from_utf8(source) else {
+            return fail(echo, "mn.worker.request", "source is not UTF-8".into());
+        };
+        let entry = req
+            .get("entry")
+            .and_then(|v| v.as_str())
+            .unwrap_or("d_main")
+            .to_string();
+        if entry != "d_main" {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "the language recipe requires d_main".into(),
+            );
+        }
+        let caps: Vec<String> = req
+            .get("caps")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let workdir = req
+            .get("workdir")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if workdir.is_empty() {
+            return fail(echo, "mn.worker.request", "missing workdir".into());
+        }
+        let tracelib = req
+            .get("tracelib")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from);
+        let mut driver = ace_native::driver::MnDriver::ephemeral();
+        // PLAN-1170 (round-2 review): the request's language-error nonce —
+        // generated HERE, handed to the driver only (it embeds it into the
+        // language-error exit paths), never into the source, the environment
+        // or the command line. It IS a constant in the linked image, so a
+        // link that embeds it refuses the platform capabilities that could
+        // read that image (`console::admit_lang_error_channel`).
+        let lang_nonce = lang_error_nonce(req.get("nonce").and_then(|v| v.as_str()));
+        driver.set_lang_nonce(lang_nonce);
+        let r = driver.request_language(
+            &source,
+            &entry,
+            &caps,
+            Path::new(&workdir),
+            tracelib.as_deref(),
+        );
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut ok = serde_json::json!({
+            "recipe": LANGUAGE_RECIPE,
+            "worker_version": MN_WORKER_VERSION,
+            "mn_abi": ace_native::config::MN_ABI,
+            "mn_target": ace_native::config::MN_TARGET,
+            "counters": {},
+            "spans": {},
+        });
+        for (k, v) in &r.obs.counters {
+            ok["counters"][k] = serde_json::json!(v);
+        }
+        for (k, v) in &r.obs.spans {
+            ok["spans"][k] = serde_json::json!(v);
+        }
+        if let Some(fp) = &r.manifest_fp {
+            ok["manifest_fp"] = serde_json::json!(fp);
+        }
+        echo_mode(&mut ok, diag_mode);
+        let mut resp = echo.clone();
+        resp["ok"] = ok;
+        match (&r.ok, &r.error) {
+            (true, None) => {
+                // PLAN-1170 (T-03): an UNCAUGHT language error is a run-stage
+                // `lang.error` diagnosis, not a process-exit observation. The
+                // native lanes report it through the language-error transport:
+                // the language-error exit (`config::LANG_ERROR_EXIT_CODE`) AND
+                // the trailer line `MN-LANG-EXIT <nonce>` (16 lowercase hex
+                // digits of THIS request's nonce) as the last stderr line,
+                // written right before the exit. The message is the line
+                // before it: `MN-LANG-ERROR: <message>` (generic / cell
+                // lanes) or `sched: <message>` (the scheduler language
+                // route). See `language_run_error`.
+                match language_run_error(r.exit_code, &r.stderr, lang_nonce) {
+                    Some(message) => {
+                        resp["ok"]["diagnostic"] =
+                            serde_json::json!({"code": "lang.error", "message": message});
+                    }
+                    None => {
+                        resp["ok"]["exit_code"] = serde_json::json!(r.exit_code);
+                        resp["ok"]["stderr_hex"] = serde_json::json!(hex(&r.stderr));
+                        resp["ok"]["stdout_hex"] = serde_json::json!(hex(&r.stdout));
+                    }
+                }
+                println!("{resp}");
+                ExitCode::SUCCESS
+            }
+            (false, Some(e)) => {
+                if let (DiagMode::SourceV1, Some(snap)) = (diag_mode, e.source_diagnostic()) {
+                    attach_source_error(&mut resp, snap);
+                } else {
+                    resp["ok"]["diagnostic"] =
+                        serde_json::json!({"code": e.code(), "message": e.message()});
+                }
+                println!("{resp}");
+                ExitCode::SUCCESS
+            }
+            _ => fail(echo, "mn.worker.internal", "inconsistent result".into()),
+        }
+    }
+}
+
+/// PLAN-1170 (round-2 review): the language-error nonce of one request — a
+/// non-zero `u64` the guest cannot know or guess. Mixes the wall clock
+/// (nanoseconds), the process id, a per-process sequence number and the
+/// request's protocol nonce through splitmix64. No new dependency.
+fn lang_error_nonce(request_nonce: Option<&str>) -> u64 {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    fn splitmix64(mut x: u64) -> u64 {
+        x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = x;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // FNV-1a over the protocol nonce (public, but it only salts the mix).
+    let mut fnv = 0xcbf2_9ce4_8422_2325_u64;
+    for b in request_nonce.unwrap_or("").as_bytes() {
+        fnv = (fnv ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    let mixed = splitmix64(nanos ^ splitmix64(fnv ^ (u64::from(std::process::id()) << 32) ^ seq));
+    // 0 means "no nonce": never hand that out.
+    mixed | (u64::from(mixed == 0) << 63)
+}
+
+#[cfg(test)]
+mod language_run_error_tests {
+    use super::{lang_error_nonce, language_run_error};
+    use ace_native::config::{lang_error_trailer_line, LANG_ERROR_EXIT_CODE, TRAP_EXIT_CODE};
+
+    const NONCE: u64 = 0x0000_0123_4567_89ab_cdef & 0xffff_ffff_ffff_ffff;
+
+    /// The trailer of `NONCE` as the helpers write it (with line end).
+    fn trailer() -> String {
+        lang_error_trailer_line(NONCE)
+    }
+
+    fn stderr(parts: &[&str]) -> Vec<u8> {
+        let mut s = String::new();
+        for p in parts {
+            s.push_str(p);
+        }
+        s.push_str(&trailer());
+        s.into_bytes()
+    }
+
+    /// The trailer line format: prefix, 16 zero-padded lowercase hex digits.
+    #[test]
+    fn the_trailer_line_is_16_lowercase_hex_digits() {
+        assert_eq!(
+            lang_error_trailer_line(0),
+            "MN-LANG-EXIT 0000000000000000\n"
+        );
+        assert_eq!(
+            lang_error_trailer_line(1),
+            "MN-LANG-EXIT 0000000000000001\n"
+        );
+        assert_eq!(
+            lang_error_trailer_line(u64::MAX),
+            "MN-LANG-EXIT ffffffffffffffff\n"
+        );
+        assert_eq!(
+            lang_error_trailer_line(0xABCDEF),
+            "MN-LANG-EXIT 0000000000abcdef\n"
+        );
+    }
+
+    /// The real transports: the message line, the request's trailer
+    /// LAST, exit 73 — on both routes.
+    #[test]
+    fn the_right_trailer_last_on_exit_73_is_lang_error() {
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["MN-LANG-ERROR: boom\n"]),
+                NONCE
+            ),
+            Some("boom".to_string())
+        );
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["sched: task boom\n"]),
+                NONCE
+            ),
+            Some("task boom".to_string())
+        );
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["sched: source function 3 bytes 0..9\n"]),
+                NONCE
+            ),
+            Some("source function 3 bytes 0..9".to_string())
+        );
+    }
+
+    /// Guest noise BEFORE the uncaught error no longer breaks the
+    /// classification (the first-line contract is gone).
+    #[test]
+    fn guest_noise_before_the_message_keeps_lang_error() {
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["MN-LANG-ERROR: older\nnoise\n\nsched: fake\nMN-LANG-ERROR: boom\n"]),
+                NONCE
+            ),
+            Some("boom".to_string())
+        );
+    }
+
+    /// A trailer naming ANOTHER nonce (off by one, zero, the max) is
+    /// never the transport: the guest cannot know this request's nonce.
+    #[test]
+    fn a_trailer_with_a_wrong_nonce_is_not_lang_error() {
+        let bytes = stderr(&["MN-LANG-ERROR: boom\n"]);
+        for wrong in [NONCE.wrapping_add(1), NONCE.wrapping_sub(1), 0, u64::MAX, 1] {
+            assert_eq!(
+                language_run_error(Some(LANG_ERROR_EXIT_CODE), &bytes, wrong),
+                None,
+                "nonce {wrong:#x}"
+            );
+        }
+    }
+
+    /// A request without a nonce (0) classifies nothing, even over a
+    /// trailer naming zero.
+    #[test]
+    fn no_nonce_classifies_nothing() {
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["MN-LANG-ERROR: boom\n"]),
+                0
+            ),
+            None
+        );
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&["MN-LANG-ERROR: boom\n"]),
+                NONCE
+            ),
+            Some("boom".to_string())
+        );
+    }
+
+    /// No trailer (a forged message line, noise) is a plain exit.
+    #[test]
+    fn no_trailer_is_a_plain_exit() {
+        for bytes in [
+            &b""[..],
+            b"\n",
+            b"MN-LANG-ERROR: boom\n",
+            b"sched: task boom\n",
+            b"noise\nMN-LANG-ERROR: x\n",
+            b"MN-LANG-EXIT\n",
+        ] {
+            assert_eq!(
+                language_run_error(Some(LANG_ERROR_EXIT_CODE), bytes, NONCE),
+                None,
+                "{:?}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        assert_eq!(
+            language_run_error(None, &stderr(&["MN-LANG-ERROR: x\n"]), NONCE),
+            None
+        );
+    }
+
+    /// A trailer in the MIDDLE followed by more guest output is not the
+    /// transport: the trailer must be the last line.
+    #[test]
+    fn a_trailer_in_the_middle_is_not_lang_error() {
+        let mut bytes = trailer();
+        bytes.push_str("noise\nsched: fake\nMN-LANG-ERROR: fake\n");
+        assert_eq!(
+            language_run_error(Some(LANG_ERROR_EXIT_CODE), bytes.as_bytes(), NONCE),
+            None
+        );
+        // A guest line after a forged transport line does not help either:
+        // without the real trailer nothing is a transport.
+        let mut bytes = stderr(&["MN-LANG-ERROR: real\nnoise\n"]);
+        bytes.extend_from_slice(b"more guest output\n");
+        assert_eq!(
+            language_run_error(Some(LANG_ERROR_EXIT_CODE), &bytes, NONCE),
+            None
+        );
+    }
+
+    /// Any other exit is NEVER `lang.error`, the right trailer included:
+    /// the trap (70), success, the console rejects, a signal-shaped
+    /// code, an unknown exit.
+    #[test]
+    fn any_other_exit_is_not_lang_error() {
+        let bytes = stderr(&["MN-LANG-ERROR: fake\n"]);
+        for code in [TRAP_EXIT_CODE, 0, 1, 71, 72, 74, -1] {
+            assert_eq!(
+                language_run_error(Some(code), &bytes, NONCE),
+                None,
+                "exit {code} must stay a plain exit"
+            );
+        }
+    }
+
+    /// Without a transport line before the trailer there is no message.
+    #[test]
+    fn the_message_needs_a_transport_line_before_the_trailer() {
+        for bytes in [
+            stderr(&["noise\n"]),
+            stderr(&["xMN-LANG-ERROR: x\n"]),
+            stderr(&["MN-LANG-EXIT 0000000000000001\n"]),
+        ] {
+            assert_eq!(
+                language_run_error(Some(LANG_ERROR_EXIT_CODE), &bytes, NONCE),
+                None
+            );
+        }
+    }
+
+    /// The cell lanes print their exit audit between the message and the
+    /// trailer (no guest code runs there): the NEAREST transport line is
+    /// the message; an older forged one before it is not.
+    #[test]
+    fn exit_audit_lines_between_the_message_and_the_trailer_are_skipped() {
+        assert_eq!(
+            language_run_error(
+                Some(LANG_ERROR_EXIT_CODE),
+                &stderr(&[
+                    "MN-LANG-ERROR: older\n",
+                    "MN-COLL-TRAP code=0\n",
+                    "MN-COLL live=0\n",
+                    "MN-LANG-ERROR: boom\n",
+                    "MN-COLL process_private_base=512000\n",
+                    "SUMMARY attempts=1 allocs=1\n",
+                ]),
+                NONCE
+            ),
+            Some("boom".to_string())
+        );
+    }
+
+    /// The generated nonce is never 0 and differs between requests.
+    #[test]
+    fn generated_nonces_are_non_zero_and_distinct() {
+        let a = lang_error_nonce(Some("x"));
+        let b = lang_error_nonce(Some("x"));
+        let c = lang_error_nonce(None);
+        assert!(a != 0 && b != 0 && c != 0);
+        assert_ne!(a, b);
+        assert_ne!(a, c);
     }
 }
 

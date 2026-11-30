@@ -106,6 +106,7 @@ pub fn discover_auto_instance_calls(
         Some(&probe),
         false,
         None,
+        None,
     )
     .err()
     .expect("instance discovery never publishes a resolved program");

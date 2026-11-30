@@ -10,6 +10,9 @@ mod abc_semantics_tier;
 mod component_event_sessions_1106;
 #[path = "cases/plan108_http_component.rs"]
 mod plan108_http_component;
+// PLAN-120（U06 041）：受检控件内建（widget.editor/1）的执行面。
+#[path = "cases/plan120_widget_host.rs"]
+mod plan120_widget_host;
 #[path = "cases/plan1106_t01_probe.rs"]
 mod plan1106_t01_probe;
 #[path = "cases/plan1120_generic_list_hof.rs"]
@@ -320,6 +323,8 @@ mod plan980_state_face;
 mod plan1099_mixed_showcase_av;
 #[path = "cases/plan981_age_package_av.rs"]
 mod plan981_age_package_av;
+#[path = "cases/plan1146_stored_list_reads.rs"]
+mod plan1146_stored_list_reads;
 #[path = "cases/plan118_join.rs"]
 mod plan118_join;
 #[path = "cases/plan116_dynamic_equality.rs"]
@@ -330,6 +335,16 @@ mod plan981_cross_module_nodes;
 mod plan981_event_b_av;
 #[path = "cases/plan981_f32_surface.rs"]
 mod plan981_f32_surface;
+#[path = "cases/plan131_f64_state.rs"]
+mod plan131_f64_state;
+#[path = "cases/plan131_event_lists.rs"]
+mod plan131_event_lists;
+#[path = "cases/plan131_math_round.rs"]
+mod plan131_math_round;
+#[path = "cases/plan1149_dyn_list_values.rs"]
+mod plan1149_dyn_list_values;
+#[path = "cases/plan1152_dyn_row_field_reads.rs"]
+mod plan1152_dyn_row_field_reads;
 #[path = "cases/plan981_gfx_hooks.rs"]
 mod plan981_gfx_hooks;
 #[path = "cases/plan981_gfx_host.rs"]
@@ -368,3 +383,28 @@ mod plan1090_tasks_actors;
 mod plan1095_ordinary_composition;
 #[path = "cases/operator_methods_1136.rs"]
 mod operator_methods_1136;
+
+#[path = "cases/plan1134_conflict.rs"]
+mod plan1134_conflict;
+#[path = "cases/plan1134_stale.rs"]
+mod plan1134_stale;
+#[path = "cases/plan1134_slice.rs"]
+mod plan1134_slice;
+#[path = "cases/plan1150_shell_host.rs"]
+mod plan1150_shell_host;
+#[path = "cases/plan1153_age_math_pow.rs"]
+mod plan1153_age_math_pow;
+#[path = "cases/plan1153_dynamic_rows.rs"]
+mod plan1153_dynamic_rows;
+#[path = "cases/plan1157_state_carry.rs"]
+mod plan1157_state_carry;
+#[path = "cases/import_fixture_1148.rs"]
+mod import_fixture_1148;
+#[path = "cases/plan1100_platformer2d_av.rs"]
+mod plan1100_platformer2d_av;
+
+#[path = "cases/plan1101_platformer3d_av.rs"]
+mod plan1101_platformer3d_av;
+
+#[path = "cases/plan099_tilemap.rs"]
+mod plan099_tilemap;

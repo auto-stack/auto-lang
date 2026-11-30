@@ -36,6 +36,29 @@ exit: 9
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+exit: 0
+
+#### stdout
+
+```text
+value:9
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 9
+
 ### Notes
 
 The UTF-8 byte length is 9 — by BYTES, never C-strlen-truncated to the
@@ -72,6 +95,29 @@ exit: 0
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+exit: 0
+
+#### stdout
+
+```text
+value:0
+```
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 0
+
 ### Notes
 
 The empty view is length 0; the empty case and the non-empty NUL-bearing
@@ -107,6 +153,15 @@ exit: 5
 ```text
 ```
 
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `c_strlen` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+exit: 5
+
 ### Notes
 
 Explicit C external library: the provider unit calls the REAL `<string.h>`
@@ -135,6 +190,27 @@ foreign: { kind: "rust", provider: "f0_text" }
 stage: "resolve"
 code: "source.foreign-capability"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+stage: "resolve"
+code: "source.foreign-capability"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `text_byte_len` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.foreign-capability"
+
+
 ### Notes
 
 A foreign import without the explicit `foreign.scalar` capability is a
@@ -161,6 +237,18 @@ caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "consol
 foreign: { kind: "c", provider: "parity1093_c" }
 stage: "resolve"
 code: "source.use-rs.provider"
+
+### Probe ac-direct
+#ignore
+skip-issue: "D-1144-F1"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `c_strlen` in this module"
+skip-owner: "PLAN-1068"
+recipe: "ac/mir-native-scalar-v1"
+entry: "d_main"
+diagnostics: "source-v1"
+stage: "resolve"
+code: "source.use-rs.provider"
+
 
 ### Notes
 
