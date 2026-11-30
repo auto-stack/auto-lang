@@ -844,23 +844,30 @@ fn import_symbol_map(
 ) -> std::collections::BTreeMap<String, (String, bool)> {
     let mut map = std::collections::BTreeMap::new();
     for import in imports {
-        let (package, module, item) = match import.path.as_slice() {
-            [module, item] => (own_package, module.as_str(), item.as_str()),
-            [package, module, item] => (package.as_str(), module.as_str(), item.as_str()),
+        let (package, module, item): (&str, String, &str) = match import.path.as_slice() {
+            [module, item] => (own_package, module.clone(), item.as_str()),
+            [package, module, item] => (package.as_str(), module.clone(), item.as_str()),
+            // PLAN-120（T-14）/ PLAN-1097 P-02: a nested package module
+            // (`bps.navigation.filetree.tree_util: toggle_id`). The binder
+            // joins the middle segments into the dotted module id; the derived
+            // items need the same symbol mapping or the call stays bare.
+            [package, rest @ .., item] if rest.len() >= 2 => {
+                (package.as_str(), rest.join("."), item.as_str())
+            }
             _ => continue,
         };
         let bound_name = import.bound_name().to_string();
-        let fn_sym = crate::source::packages::fn_symbol(package, module, item, entry);
+        let fn_sym = crate::source::packages::fn_symbol(package, &module, item, entry);
         if bound.origins.contains_key(&fn_sym) {
             map.insert(bound_name, (fn_sym, false));
             continue;
         }
-        let global_sym = crate::source::packages::global_symbol(package, module, item);
+        let global_sym = crate::source::packages::global_symbol(package, &module, item);
         if bound.globals.contains_key(&global_sym) {
             map.insert(bound_name, (global_sym, false));
             continue;
         }
-        let type_sym = crate::source::packages::type_symbol(package, module, item);
+        let type_sym = crate::source::packages::type_symbol(package, &module, item);
         if bound.type_origins.contains_key(&type_sym) {
             map.insert(bound_name, (type_sym, true));
         }
@@ -1588,9 +1595,19 @@ pub fn compile_age_package_event_program(
         }
     }
     reanchor_items(&mut derived.items, delta);
+    // PLAN-1097 T-03b: the derived bodies can come from a projected store unit
+    // (`sys_store.at` calls `fmt.name_key`), so the entry's imports alone do
+    // not name every callee. Map the union of all bound units' imports; the
+    // entry keeps precedence inside `import_symbol_map`.
+    let derived_imports: Vec<crate::source::packages::PackageImport> = product
+        .bound
+        .units
+        .values()
+        .flat_map(|unit| unit.imports.iter().cloned())
+        .collect();
     rewrite_derived_items(
         &mut derived.items,
-        &derived.entry_imports,
+        &derived_imports,
         &product.bound,
         entry,
         own_package,
@@ -1650,11 +1667,24 @@ pub fn compile_age_package_event_program(
     product.bound.program.items.extend(derived.items);
     expand_model_record_literals(&mut product.bound.program)
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
-    if inputs
-        .iter()
-        .any(|unit| super::adapter::needs_text_predicates(&unit.source))
+    // PLAN-1097 T-03b: the AC event program is the same package lane as the AV
+    // package face, so it must link the same text surface. It previously
+    // hard-coded `split: false`, leaving `.split(…)` unresolved ("stdlib text
+    // method is not linked") for 025/031-paint; detect it from the units.
+    let uses_text_split = inputs.iter().any(|unit| {
+        unit.source.match_indices(".split").any(|(index, name)| {
+            unit.source[index + name.len()..]
+                .trim_start()
+                .starts_with('(')
+        })
+    });
+    if uses_text_split
+        || inputs
+            .iter()
+            .any(|unit| super::adapter::needs_text_predicates(&unit.source))
+        || inputs.iter().any(|unit| unit.source.contains(".substr("))
     {
-        super::adapter::graft_package_text_predicates(&mut product.bound, false)
+        super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
     }
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
@@ -1718,12 +1748,41 @@ pub fn compile_age_package_event_program(
     } else {
         crate::source::SourceProfile::AgePackage
     };
+    // PLAN-1097 T-03b: the AV package lane admits int↔float promotion inside
+    // legacy widget bodies and the store units they inline (PLAN-1134 D-2/C).
+    // The AC event program used empty spans, so a store-derived `f32 >= i32`
+    // was rejected (025/041). Pass the same spans.
+    let legacy_widgets: Vec<Span> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| {
+            let offset = product.bound.segment_start(&component.module)?;
+            let span = component.node.span;
+            Some(Span {
+                start: offset + span.start,
+                end: offset + span.end,
+            })
+        })
+        .collect();
+    let mut numeric_promote = legacy_widgets.clone();
+    if !legacy_widgets.is_empty() {
+        for segment in &product.bound.segments {
+            for (start, end) in use_statement_lines(&segment.source) {
+                numeric_promote.push(Span {
+                    start: segment.start + start,
+                    end: segment.start + end,
+                });
+            }
+        }
+    }
+    numeric_promote.sort_unstable_by_key(|span| span.start);
     let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
         &product.bound.program,
         capabilities,
         profile,
-        &[],
-        &[],
+        &legacy_widgets,
+        &numeric_promote,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
