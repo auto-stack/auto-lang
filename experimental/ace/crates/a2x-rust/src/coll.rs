@@ -205,14 +205,34 @@ fn assemble_family_file_set(
     }
     // PLAN-1168 T-02: a unit-returning ordinary-language entry (the script
     // corpus' `void` mains) is observed through its prints — no value line.
-    let unit_entry = schema == LANG_FILESET_SCHEMA
-        && matches!(
-            view.entry_language(entry_source_name).map(|f| f.result),
-            Ok(ace_a2x_core::Ty::Unit)
-        );
+    // PLAN-1168 T-02: a unit-returning ordinary-language entry (the script
+    // corpus' `void` mains) is observed through its prints — no value line.
+    // A DYNAMIC entry (a script trailing member/value read) is unwrapped to
+    // an int, exactly the AV lane's observed exit for those rows.
+    let entry_result = if schema == LANG_FILESET_SCHEMA {
+        view.entry_language(entry_source_name)
+            .map(|f| f.result)
+            .ok()
+    } else {
+        None
+    };
+    let unit_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Unit));
+    let dyn_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Dyn));
+    let str_view_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Str));
+    let str_owned_entry = matches!(entry_result, Some(ace_a2x_core::Ty::StrOwned));
     wrapper.push_str(&format!(
         "    let outcome: A2xResult<{}> = generated::{}();\n",
-        if unit_entry { "()" } else { "i32" },
+        if unit_entry {
+            "()"
+        } else if dyn_entry {
+            "a2x_runtime::A2xDyn"
+        } else if str_view_entry {
+            "&'static str"
+        } else if str_owned_entry {
+            "A2xStr"
+        } else {
+            "i32"
+        },
         program.entry
     ));
     // PLAN-968: the orderly scheduler drain runs after the user main
@@ -223,6 +243,17 @@ fn assemble_family_file_set(
     wrapper.push_str("    match outcome {\n");
     if unit_entry {
         wrapper.push_str("        Ok(_) => {}\n");
+    } else if dyn_entry {
+        wrapper.push_str(
+            "        Ok(v) => match a2x_runtime::a2x_dyn_entry_text(&v) {\n\
+             \x20           Ok(s) => println!(\"value:{}\", s),\n\
+             \x20           Err(t) => println!(\"trap:{}\", t.name()),\n\
+             \x20       },\n",
+        );
+    } else if str_view_entry {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    } else if str_owned_entry {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v.as_str()),\n");
     } else {
         wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
     }
@@ -634,8 +665,56 @@ pub fn language_runtime_source(marks: &[&'static str]) -> String {
     // collections/scalar channels keep their frozen bytes (the 904 channel
     // identity), so this helper rides only the language channel.
     s.push_str(LANG_MUT_PLACE_RT);
+    // PLAN-1168 T-03: the wide/float display and checked narrow-conversion
+    // helpers — language-channel only (the shared 961 conv matrix and the
+    // 904 channel bytes stay frozen).
+    s.push_str(LANG_NUM_RT);
     s
 }
+
+/// Language-channel-only numeric surface: display for the wide/float
+/// scalar forms the ordinary corpus prints, and the checked u64 -> i32
+/// narrowing (AV's `av.trap.int-overflow`).
+const LANG_NUM_RT: &str = r#"
+pub fn a2x_str_display_u64(value: u64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_i64(value: i64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_u32(value: u32) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_f64(value: f64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+/// Checked u64 -> i32 narrowing: a value outside the i32 range traps
+/// Overflow (the AV lane's `av.trap.int-overflow`).
+pub fn a2x_lang_u64_i32(value: u64) -> A2xResult<i32> {
+    i32::try_from(value).map_err(|_| AutoTrap::Overflow)
+}
+/// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
+/// scalar dyns render as their Display text — the same observation the AV
+/// lane's `channel: text/result` rows assert.
+pub fn a2x_dyn_entry_text(v: &A2xDyn) -> A2xResult<String> {
+    match v {
+        A2xDyn::Int(i) => Ok(format!("{}", i)),
+        A2xDyn::Bool(b) => Ok(format!("{}", b)),
+        A2xDyn::Char(c) => Ok(format!("{}", c)),
+        A2xDyn::Str(s) => Ok(s.as_str().to_string()),
+        _ => Err(AutoTrap::DynType),
+    }
+}
+"#;
+
 
 /// Language-channel-only runtime addition: the checked mutable element
 /// view. The index check traps `ListIndex` (with the language channel's

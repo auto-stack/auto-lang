@@ -189,6 +189,19 @@ stage: "run"
 code: "lang.error"
 message-contains: "error"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -632,6 +645,19 @@ stage: "run"
 code: "lang.error"
 message-contains: "origin"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -1020,6 +1046,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "lang.error"
 message: "original error"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
 
 ### Probe ac-direct
 #ignore

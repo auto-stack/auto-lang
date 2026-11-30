@@ -539,10 +539,22 @@ impl<'a, 'v> CollLower<'a, 'v> {
         self.view.resolve_use_ty(l.ty)
     }
 
+    /// PLAN-1168 T-03: the local behind a borrowed list ALIAS read (a
+    /// View `&mut A2xList` param or an alias binding), when `e` is exactly
+    /// a whole-local read of it. Used where an OWNED value slot would
+    /// otherwise receive the borrow.
+    fn alias_list_local(&self, e: hir::ExprId) -> Option<hir::LocalId> {
+        let hir::ExprKind::ReadLocal { local } = &self.f.body.exprs[e.0 as usize].kind else {
+            return None;
+        };
+        let name = self.local_name_of(*local);
+        (self.shared_list_params.contains(&name) || self.borrow_list_locals.contains(&local.0))
+            .then_some(*local)
+    }
+
     /// PLAN-1168 T-02 (D-1145-01): the resolver's nested index-place base
     /// temp (`__agg_pl_b_*`) — it holds an ELEMENT PLACE, never a value.
-    fn is_index_place_base(&self, id: hir::LocalId) -> bool {
-        self.locals
+    fn is_index_place_base(&self, id: hir::LocalId) -> bool {        self.locals
             .get(id.0 as usize)
             .is_some_and(|l| l.name.starts_with("__agg_pl_b_"))
     }
@@ -1657,6 +1669,18 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 })?;
                 if from_b == to {
                     return Ok(o);
+                }
+                // PLAN-1168 T-03: the language channel carries the checked
+                // u64 -> i32 narrowing (AV traps int-overflow outside the
+                // range); the shared 961 matrix stays frozen.
+                if self.lang_channel
+                    && from_b == hir::BuiltinType::U64
+                    && to == hir::BuiltinType::I32
+                {
+                    return Ok(RExpr::Checked {
+                        func: "a2x_lang_u64_i32",
+                        args: vec![o],
+                    });
                 }
                 let func = crate::lower::conv_helper(from_b, to)?;
                 Ok(RExpr::Checked {
@@ -2874,9 +2898,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 Ok(o)
             }
             hir::ExprKind::TextDisplay { operand } => {
-                if root_ty_of(self, operand)? == Ty::F32 {
-                    return Err(A2xReject::unsupported_expr("Rust f32 text display"));
-                }
+                // PLAN-1168 T-03: the language channel renders every
+                // printable scalar (the ordinary corpus prints u64/f64 and
+                // the wide forms); other channels keep the frozen i32
+                // display.
+                let oty = root_ty_of(self, operand)?;
+                let func = if self.lang_channel {
+                    match oty {
+                        Ty::U64 => "a2x_str_display_u64",
+                        Ty::I64 => "a2x_str_display_i64",
+                        Ty::U32 => "a2x_str_display_u32",
+                        Ty::F64 => "a2x_str_display_f64",
+                        Ty::F32 => "a2x_str_display_f32",
+                        _ => "a2x_str_display_i32",
+                    }
+                } else {
+                    if oty == Ty::F32 {
+                        return Err(A2xReject::unsupported_expr("Rust f32 text display"));
+                    }
+                    "a2x_str_display_i32"
+                };
                 // PLAN-968: the scheduler f-string chain renders an i32
                 // into an owned buffer.
                 let o = self.expr(operand, out)?;
@@ -2884,7 +2925,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     id,
                     "A2xStr".into(),
                     RExpr::StrFn {
-                        func: "a2x_str_display_i32".into(),
+                        func: func.into(),
                         args: vec![o],
                     },
                     out,
@@ -3556,7 +3597,27 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     .get(disc as usize)
                     .ok_or_else(|| A2xReject::new("a2x.internal", "arm out of range"))?;
                 let payload_expr = match payload {
-                    Some(p) => Some(self.owned_or_plain_child(p, out)?),
+                    Some(p) => {
+                        let val = self.owned_or_plain_child(p, out)?;
+                        // PLAN-1168 T-03: a generator state-field alias is a
+                        // `&mut A2xList` param; an OWNED payload slot needs
+                        // the value, so deep-clone the alias (AV's field read
+                        // materializes a value there).
+                        if let (Some(Ty::List(list_idx)), Some(_alias)) =
+                            (arm.payload, self.alias_list_local(p))
+                        {
+                            let elem = self.view.list_elem(list_idx)?;
+                            let elem_text = rust_ty_str(self.view, elem);
+                            let call = RExpr::CollCall {
+                                func: "a2x_coll_list_clone".into(),
+                                turbo: Some(elem_text),
+                                args: vec![val],
+                            };
+                            Some(self.wrap(p, call))
+                        } else {
+                            Some(val)
+                        }
+                    }
                     None => None,
                 };
                 out.push(RStmt::EvalExpr {

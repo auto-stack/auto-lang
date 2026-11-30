@@ -1037,7 +1037,10 @@ impl<'a> SemanticView<'a> {
                 f.params.len()
             )));
         }
-        if f.result != Ty::I32 && !(allow_unit && f.result == Ty::Unit) {
+        if f.result != Ty::I32
+            && !(allow_unit
+                && matches!(f.result, Ty::Unit | Ty::Dyn | Ty::Str | Ty::StrOwned))
+        {
             return Err(A2xReject::entry(format!(
                 "entry `{}` must result in i32 (found {})",
                 name,

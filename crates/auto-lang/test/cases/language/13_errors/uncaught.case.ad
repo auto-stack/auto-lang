@@ -35,6 +35,19 @@ message-contains: "final-parity-uncaught"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
