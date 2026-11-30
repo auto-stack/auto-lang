@@ -6233,6 +6233,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：直接 AC 对普通语言语料的能力即 21 行（15 真实 PE + 6 诊断拒绝）；`case-ac-language-parity` 的门绿灯由 604 条具名 skip 维持，真实覆盖不能据此高估。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
 
 ## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
 
@@ -6241,6 +6242,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：脚本式（无 `fn main` 声明）普通源在直接 AC 面全部不可用；声明式 `fn main() int { return ... }` 不受影响（21 行通过里含显式 `return` 例）。
 - **owner**：标量事实面入口与 `resolve` 入口矩阵（PLAN-1068 跟踪；若与 D-1144-01 同一桥接一并解决）。
 - **关闭条件**：标量面为脚本主体产出与 `is_entry_unit` 同形的尾 `return`（或该面显式拒绝脚本形态并给 `source.*` 具名诊断），8 行转 PASS 或转具名不适用。
+- **CLOSED（2026-11-30 PLAN-1163 T-03）**：语言车道由 CST 语言前端归一化脚本形态（`normalize_script_if`/尾 return），该条具名的脚本尾返回形状（`legacy.03_variables.*`、控制流脚本、`av.parity.1080.named-args-reordered` 等）经 `ac/mir-native-language-v1` 真实 PE exit 与 oracle 一致并按行更新 `ac-direct` 块；标量 recipe 保留为独立入口。
 
 ## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 5 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
 
@@ -6249,6 +6251,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：这 5 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
 - **owner**：PLAN-1068（trap 出口与资源观测的判定约定）。
 - **关闭条件**：逐行复跑给出与声明 oracle 一致的结果（修实现或按 1067/1096 的既有判定更新该行的独立预期并说明理由），`#ignore` 移除。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：语言车道下 `av.parity.1083.nested-is-shadowing` 与 `av.parity.1087.lazy-defaults` 已转 PASS（行块更新）；其余 3 行（`1079.overflow-is-not-wrap`、`1088.local-record-missing`、`1088.spec-default-ambiguity`）仍与声明 oracle 分歧，保留 `#ignore` 待后续计划。
 
 ## D-1144-04 — 外部 provider 绑定、节点 CPU oracle、文本/对象返回值在标量 AC profile 无观测出口（OPEN，2026-11-29 PLAN-1144 T-02/T-04 登记）
 
@@ -6258,21 +6261,22 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
 - **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
 
-## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（OPEN，2026-11-29 PLAN-1163 T-01 探针发现）
+## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（CLOSED，2026-11-30 PLAN-1163 T-03 修复）
 
 - **现象**：`av.parity.1089.close-finally-once`（`crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad`）经语言前端 + `lower_checked_auto_language` 时在 `experimental/ace/crates/core/src/source/agg_lower.rs:1463` panic：`attempt to add with overflow`。探针按计划捕获为 `stop=panic`，未中断矩阵（623 行中 1 行）。
 - **归因**：前端/lowering 的某个字节偏移或长度累加在 debug 构建下溢出；不是方言拒绝路径（契约要求诊断而非 panic）。AV 车道走同源代码，若命中同一形状会以 worker panic/捕获形态暴露。
 - **影响**：该行的直接 AC 覆盖不可判定；同一族（生成器 finally）其他行不受影响（矩阵其余 622 行正常）。
 - **owner**：共享前端 aggregates lowering（`ace-core` 的 `agg_lower`）；PLAN-1163 的 T-03 前置修复。
 - **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。
+- **关闭记录（2026-11-30）**：根因是恢复哨兵未在表达式遍历中跳过——`offset_step_locals_expr` 对 `ReadLocal`/`VariantGuardTest`/`VariantProject`/`BorrowMut` 的局部引用无条件加偏移，遇到 `source.undefined` 恢复节点的 `usize::MAX` 溢出。修复按语句遍历同规则跳过哨兵（`experimental/ace/crates/core/src/source/agg_lower.rs`，PLAN-1163 T-03）。实证：该源现于前端返回 `bind/source.nested-fn-no-capture` 诊断（worker 不再 panic）；`source::resolve::agg_lower::tests::error_recovery_sentinel_survives_the_expr_offset_step` 与 `an_ordinary_local_still_shifts` 两条单测固化溢出面与正常偏移。
 
-## D-1163-02 — 四条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-29 PLAN-1163 T-02 执行探针发现）
+## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
 
-- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods` 经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。四行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
+- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
-- **影响**：4 行覆盖暂不可判真；不影响其余 163 行与 AV 车道。
-- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03）。
-- **关闭条件**：四条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
+- **影响**：5 行覆盖暂不可判真；不影响其余 260 条已转 PASS 行与 AV 车道（AV 视图 620 PASS 与 3 条具名基面红不变）。
+- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03 交后续计划/1068 台账）。
+- **关闭条件**：五条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
