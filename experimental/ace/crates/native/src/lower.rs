@@ -453,6 +453,8 @@ pub fn emit_function(
         status_fail: None,
         status_channel: false,
         type_descriptors: None,
+        json_words: None,
+        json_table: None,
         typed_trap_block: None,
         console_write: None,
         console_scratch: None,
@@ -856,6 +858,10 @@ struct FnLowerer<'a, 'b> {
     mode: LowerMode,
     /// PLAN-1167: the module's collections descriptors (built on first Dyn use).
     type_descriptors: Option<Vec<crate::collections_layout::Descriptor>>,
+    /// PLAN-1097 T-03c: the module's JSON descriptor words and its record/
+    /// list type table, in read-only data (declared on first `json.*` use).
+    json_words: Option<cranelift_module::DataId>,
+    json_table: Option<(cranelift_module::DataId, usize)>,
     /// PLAN-1165: the instance state root of the function being lowered
     /// (the leading machine parameter; `None` outside the stateful lane).
     state: Option<Value>,
@@ -1142,6 +1148,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 &[types::I64, types::I64],
                 &[d, sp],
             )?;
+            let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
             self.negative_guard_reason(r, 23)?;
         }
         Ok(())
@@ -3092,6 +3099,25 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let l = self.use_len(*src)?;
                         self.def_pair(*dst, p, l)?;
                     }
+                    // PLAN-1097 T-03c: a runtime-owned cell (a parsed `Dyn`,
+                    // a list, an object) copies as a SHARED reference —
+                    // `let v = json.parse(..)` is this copy. Verify only
+                    // reads the source here (no kill), and both slots are
+                    // swept, so each releases its own reference.
+                    MirType::Dyn
+                    | MirType::List(_)
+                    | MirType::Object { .. }
+                        if self.mode == LowerMode::Stateful =>
+                    {
+                        let d = self.agg_addr(*dst)?;
+                        let s = self.agg_addr(*src)?;
+                        let r = self.coll_i32_call(
+                            "mn_coll_share",
+                            &[types::I64, types::I64],
+                            &[d, s],
+                        )?;
+                        self.negative_guard_reason(r, 36)?;
+                    }
                     MirType::Record(_) | MirType::RecordView(_) => {
                         // av.data/1 pure-value record copy (a resource
                         // record is not copyable — verify rejects; mn
@@ -4021,6 +4047,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[addr, cap],
                 )?;
                 self.negative_guard_reason(r, 11)?;
+                // PLAN-1097 T-03c: bind the list to its descriptor so the
+                // JSON runtime knows the element type of an immediate cell.
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+                self.bind_node_type(bits, 3, 1, self.slot_ty(*dst), 31)?;
             }
             MirInstr::ListLen { dst, src } if self.mode == LowerMode::Stateful => {
                 let bits = self.list_bits(*src)?;
@@ -4390,6 +4420,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let now = self.rt_i32_call("ac_rt_time_now_sec", &[], &[])?;
                         self.def_scalar(*dst, now)?;
                     }
+                    // PLAN-1097 T-03c (Design 67 §4): the JSON value
+                    // services are pure value functions — served in-module by
+                    // the collections runtime, like storage, with no host.
+                    "auto.json.parse.v1" => self.emit_json_parse(*dst, args)?,
+                    "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
+                    "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
+                    "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
                     _ => {
                         return Err(format!(
                             "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host \
@@ -5910,7 +5947,259 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             )?;
             self.negative_guard(status)?;
         }
+        // PLAN-1097 T-03c: the node now has its full arity — bind it to the
+        // record's descriptor so the JSON runtime can name its fields.
+        self.bind_node_type(node, 2, r.fields.len() as u32, ty, 31)?;
         Ok(())
+    }
+
+    /// PLAN-1097 T-03c: bind a fresh record/list node to its type descriptor
+    /// (`mn_coll_type`, mode 1). RECORD and LIST nodes store cells in order;
+    /// the descriptor is the only key the JSON runtime has to their names.
+    fn bind_node_type(
+        &mut self,
+        bits: Value,
+        kind: u32,
+        arity: u32,
+        ty: u32,
+        reason: u32,
+    ) -> Result<(), String> {
+        let words = self.dyn_words(ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        // `(bits, kind: u32, arity: u32, a, b, c, d, mode: u32) -> i32`.
+        let kind = self.fb.ins().iconst(types::I32, i64::from(kind));
+        let arity = self.fb.ins().iconst(types::I32, i64::from(arity));
+        let bind = self.fb.ins().iconst(types::I32, 1);
+        let r = self.coll_i32_call(
+            "mn_coll_type",
+            &[
+                types::I64,
+                types::I32,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I32,
+            ],
+            &[bits, kind, arity, w[0], w[1], w[2], w[3], bind],
+        )?;
+        self.negative_guard_reason(r, reason)?;
+        Ok(())
+    }
+
+    /// PLAN-1097 T-03c: the read-only JSON statics of this module and the
+    /// table's length: `(words address, type table address, table length)`.
+    fn json_statics(&mut self) -> Result<(Value, Value, Value), String> {
+        let words = match self.json_words {
+            Some(id) => id,
+            None => {
+                let bytes = crate::collections_layout::json_words(self.unit)
+                    .map_err(|e| format!("json words: {e}"))?
+                    .bytes();
+                let id = self
+                    .om
+                    .declare_data("mn_json_words", Linkage::Local, false, false)
+                    .map_err(|e| format!("declare json words: {e}"))?;
+                let mut desc = cranelift_module::DataDescription::new();
+                desc.define(bytes.into_boxed_slice());
+                desc.set_align(8);
+                self.om
+                    .define_data(id, &desc)
+                    .map_err(|e| format!("define json words: {e}"))?;
+                self.json_words = Some(id);
+                id
+            }
+        };
+        let (table, table_len) = match self.json_table {
+            Some((id, len)) => (id, len),
+            None => {
+                let bytes = crate::collections_layout::json_type_table(self.unit)
+                    .map_err(|e| format!("json type table: {e}"))?;
+                let len = bytes.len();
+                let id = self
+                    .om
+                    .declare_data("mn_json_table", Linkage::Local, false, false)
+                    .map_err(|e| format!("declare json type table: {e}"))?;
+                let mut desc = cranelift_module::DataDescription::new();
+                desc.define(bytes.into_boxed_slice());
+                desc.set_align(8);
+                self.om
+                    .define_data(id, &desc)
+                    .map_err(|e| format!("define json type table: {e}"))?;
+                self.json_table = Some((id, len));
+                (id, len)
+            }
+        };
+        let words_in_func = self.om.declare_data_in_func(words, self.fb.func);
+        let words_addr = self.fb.ins().symbol_value(types::I64, words_in_func);
+        let table_in_func = self.om.declare_data_in_func(table, self.fb.func);
+        let table_addr = self.fb.ins().symbol_value(types::I64, table_in_func);
+        let table_len = self.fb.ins().iconst(types::I32, table_len as i64);
+        Ok((words_addr, table_addr, table_len))
+    }
+
+    /// PLAN-1097 T-03c: `json.parse(text) -> Dyn`.
+    fn emit_json_parse(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let text = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.parse needs text".to_string())?;
+        let (ptr, len) = (self.use_ptr(text)?, self.use_len(text)?);
+        let (words, _, _) = self.json_statics()?;
+        let out = self.agg_addr(dst)?;
+        let r = self.coll_i32_call(
+            "mn_json_parse",
+            &[types::I64, types::I32, types::I64, types::I64],
+            &[ptr, len, out, words],
+        )?;
+        self.negative_guard_reason(r, 32)
+    }
+
+    /// PLAN-1097 T-03c: `json.stringify(value) -> str`. The runtime sizes
+    /// and allocates the output; on a negative status the destination slot
+    /// is never written.
+    fn emit_json_stringify(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let value = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.stringify needs a value".to_string())?;
+        let bits = self.list_bits(value)?;
+        let (words, table, table_len) = self.json_statics()?;
+        let ptr_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            8,
+            3,
+        ));
+        let len_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            4,
+            2,
+        ));
+        let ptr_addr = self.fb.ins().stack_addr(types::I64, ptr_slot, 0);
+        let len_addr = self.fb.ins().stack_addr(types::I64, len_slot, 0);
+        let r = self.coll_i32_call(
+            "mn_json_stringify",
+            &[
+                types::I64,
+                types::I64,
+                types::I32,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[bits, table, table_len, ptr_addr, len_addr, words],
+        )?;
+        self.negative_guard_reason(r, 33)?;
+        let ptr = self.fb.ins().load(types::I64, MemFlags::new(), ptr_addr, 0);
+        let len = self.fb.ins().load(types::I32, MemFlags::new(), len_addr, 0);
+        self.def_pair(dst, ptr, len)
+    }
+
+    /// PLAN-1097 T-03c: `json.has_key(value, key) -> bool`. The key is a
+    /// dynamic text when the resolver boxed it (a literal) and a plain
+    /// borrowed text when it is a parameter; the latter is boxed here for
+    /// the call and the temporary is released after it.
+    fn emit_json_has_key(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let [value, key] = args else {
+            return Err("json.has_key needs a value and a key".to_string());
+        };
+        let bits = self.list_bits(*value)?;
+        let key_ty = self.slot_ty(*key);
+        let (key_bits, temporary) = match self.mir_type(key_ty)? {
+            MirType::Dyn => (self.list_bits(*key)?, None),
+            MirType::Str | MirType::StrView => {
+                let text = self.scratch_cell();
+                let text_addr = self.fb.ins().stack_addr(types::I64, text, 0);
+                let (ptr, len) = (self.use_ptr(*key)?, self.use_len(*key)?);
+                let r = self.coll_i32_call(
+                    "mn_coll_literal",
+                    &[types::I64, types::I64, types::I32],
+                    &[text_addr, ptr, len],
+                )?;
+                self.negative_guard(r)?;
+                let packed = self.scratch_cell();
+                let packed_addr = self.fb.ins().stack_addr(types::I64, packed, 0);
+                self.pack_dynamic(packed_addr, text_addr, key_ty)?;
+                // `mn_coll_literal` left the scratch owning the text node;
+                // the packed value holds the only reference it needs.
+                let r = self.coll_i32_call("mn_coll_drop", &[types::I64], &[text_addr])?;
+                self.negative_guard(r)?;
+                let bits = self
+                    .fb
+                    .ins()
+                    .load(types::I64, MemFlags::new(), packed_addr, 0);
+                (bits, Some(packed_addr))
+            }
+            other => {
+                return Err(format!(
+                    "PLAN-1097 T-03c: json.has_key key type {other:?} is not text"
+                ))
+            }
+        };
+        let r = self.coll_i32_call(
+            "mn_json_has_key",
+            &[types::I64, types::I64],
+            &[bits, key_bits],
+        )?;
+        self.negative_guard_reason(r, 34)?;
+        if let Some(packed_addr) = temporary {
+            let r = self.coll_i32_call("mn_coll_drop", &[types::I64], &[packed_addr])?;
+            self.negative_guard(r)?;
+        }
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        let truth = self.icmp_bool(IntCC::NotEqual, r, zero);
+        self.def_scalar(dst, truth)
+    }
+
+    /// PLAN-1097 T-03c: box the cell at `src` into a dynamic node at `dst`
+    /// under the words of type `ty` (the shape `DynPack` lowers to).
+    fn pack_dynamic(&mut self, dst: Value, src: Value, ty: u32) -> Result<(), String> {
+        let words = self.dyn_words(ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        let r = self.coll_i32_call(
+            "mn_coll_dyn_pack",
+            &[
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+                types::I64,
+            ],
+            &[dst, src, w[0], w[1], w[2], w[3]],
+        )?;
+        self.negative_guard_reason(r, 18)
+    }
+
+    /// PLAN-1097 T-03c: `json.number_f32(value) -> f32`.
+    fn emit_json_number_f32(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let value = args
+            .first()
+            .copied()
+            .ok_or_else(|| "json.number_f32 needs a value".to_string())?;
+        let bits = self.list_bits(value)?;
+        let (words, _, _) = self.json_statics()?;
+        let out = self.fb.create_sized_stack_slot(StackSlotData::new(
+            cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+            4,
+            2,
+        ));
+        let out_addr = self.fb.ins().stack_addr(types::I64, out, 0);
+        let r = self.coll_i32_call(
+            "mn_json_number_f32",
+            &[types::I64, types::I64, types::I64],
+            &[bits, out_addr, words],
+        )?;
+        self.negative_guard_reason(r, 35)?;
+        let v = self.fb.ins().load(types::I32, MemFlags::new(), out_addr, 0);
+        self.def_scalar(dst, v)
     }
 
     /// The packed type-identity words of `ty` (the collections descriptor).

@@ -9,6 +9,7 @@
 // this static library. Linking two independent no_std panic handlers conflicts.
 extern crate ac_text_runtime;
 mod arena;
+mod json;
 mod physical;
 
 use core::ptr::{null_mut, read, write};
