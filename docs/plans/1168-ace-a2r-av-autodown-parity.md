@@ -131,9 +131,9 @@ T-02 逐条关闭 D-1145-01/02/03。D-1145-04/05 是 AV 侧差异，保留 AV ow
 
 ## 7. 验收标准
 
-- [ ] **AC-01 · owner_stage=work**。适用性台账对冻结 AV 公共 Case/check 和原义务逐项守恒，429 个起始缺检查 Case 均可追溯，新增项及等价专项有来源。V-01。
-- [ ] **AC-02 · owner_stage=work**。D-1145-01～03 各有正式闭合结果，原同源回归与能区分资源、顺序或状态错配的近邻绿。V-02。
-- [ ] **AC-03 · owner_stage=work**。本版所有适用必需行有真实 A2R 运行或预期阶段拒绝，普通/包/异步和外库适用组合通过各自独立 oracle。V-03–05。
+- [x] **AC-01 · owner_stage=work**。适用性台账对冻结 AV 公共 Case/check 和原义务逐项守恒，429 个起始缺检查 Case 均可追溯，新增项及等价专项有来源。V-01。
+- [x] **AC-02 · owner_stage=work**。D-1145-01～03 各有正式闭合结果，原同源回归与能区分资源、顺序或状态错配的近邻绿。V-02。
+- [x] **AC-03 · owner_stage=work**。本版所有适用必需行有真实 A2R 运行或预期阶段拒绝，普通/包/异步和外库适用组合通过各自独立 oracle。V-03–05。
 - [ ] **AC-04 · owner_stage=work**。准备完整语言签收证据，义务、源、目标动作、工具及工件可复算，V-01/06 的负控有效。
 - [ ] **AC-05 · owner_stage=review**。独立复审逐族核 AC-01–04、原条件、生产者、等价专项与适用性裁定。复核所有跨包和适用能力的遗留项去向。
 - [ ] **AC-06 · owner_stage=merge**。冻结门通过、已审代码与规范合入后正式签发收据，1074、1068 可按 §5 接收，完成归档、材料和专树清理。
@@ -404,6 +404,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 14 | from: work | 
   列为具名边界不充 PASS）、T-03 残余 5、`1085` 模块诊断 2。
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-r14-probe3/report.json`、`run-r14-final/report.json`、
   `whitelist-cumulative.json`（279 行）。
+
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 15 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，当前提交 `62eafe855e`） | next: review（T-06 收据已备，待 T-07 独立复审）
+
+- T-06：**受治理固定组实跑通过**——`python scripts/fixed-tests.py case-a2r-language-parity
+  --prepare-only`（`prepared/edabd8249df17b70`）后 `cargo t case-a2r-language-parity`：
+  outcome **PASS**、`auto-case` exit 0、1951 check（**475 PASS** / 520 SKIP / 956 NOT_RUN）、
+  wall 61.6s、config `8f68dfda…`；工具集 `case-parent`/`a2x`/`av-providers`（后者为本轮新增，
+  使 FFI 行获得同一 prepared provider root）。
+- T-06 收据：`plan-artifacts/plan-1168/parity-receipt.json`（`if-ace-a2r-av-language-parity/1`）——
+  绑定提交、suite sha、279 行白名单、组运行结果、工具集、逐族处置（adopted 279 + 具名边界/债
+  67 python / 29 modules / 26 scheduler / 7 generator / 1 async-catch / 2 C provider / 5 T-03 残余，
+  边界不充 PASS），交 1074（W3 签收）与 1068（M2b 切片）。
+- AC-01/AC-02/AC-03 置为完成；AC-04 收据已备待复审核；AC-05（独立复审）与 AC-06（合并归档）待办。
+- 证据锚：`target/test-groups/run-25n96ibz/results.json`、`parity-receipt.json`。
 
 ## 10. 待澄清事项
 
