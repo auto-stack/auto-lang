@@ -80,8 +80,8 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
 | modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
 | scheduler（`17_async/*`） | 4 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
-| generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
-| ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
+| generator（`1089.*`） | 6 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
+| ffi（`1093.*`） | 2 | T-05：**两条均为 C provider 冻结域边界**——A2R FFI 域为 rust-only（`a2x.foreign-kind`）；`c-header-spelling-rejected` 的 `source.use-rs.provider` 诊断在 AV 侧由 prepared C closure 的 family 校验产生（AV 测试 `plan1125_c_header_spelling_reaches_the_source_rejection`），无 C closure 即无从产生 |
 | t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
 | t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
 
@@ -641,6 +641,24 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 25 | from: work | 
   `named-variants`/`external-enum-msg`（变体消息需 SchedValue 变体载荷）、cookbook `~uint` body。
 - 证据锚：`scratch/run-r25-a/report.json`、`run-r25-b/report.json`（531 行全绿）、
   `target/test-groups/run-q8521xgh/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 26 | from: work | to: work | status: executing | outcome: pass（+1 行：生成器模块全局 finally） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `f19923a180`） | next: work（生成器 List 视图债与其余缺口；再复审）
+
+- `1089.close-finally-once` 转绿：该行捕获的是**模块级 int 全局**（非 List 视图），其 A2R 编译
+  身份需要包前门（全局是真 static，finally 的赋值对调用方可见）。通过行级能力声明
+  （`ac.source.modules.packages/v1`）走包车道，实跑 `value:42`；生成器脚本新增 `EXTRA_CAPS`
+  行级能力覆盖，并在计划中记录「A2R 编译身份所需能力可超出 AV 行」的裁定。
+- 生成器族余 6 条 = 规范已记的 **List 视图别名具名债**（跨挂起捕获需真共享句柄，
+  `A2xList` 为 904 冻结拥有式 Vec）。
+- FFI 族结论修正：`1093.c-header-spelling-rejected` 并非缺失前端诊断——AV 的
+  `source.use-rs.provider` 由 prepared C closure 的 family 校验产生；A2R FFI 域为 rust-only，
+  故两条 `1093.*` 同为 C provider 冻结域边界。
+- 语料 A2R 531→**532**；本地全量 **532/532 PASS**；受治理组 **PASS**
+  （`prepared/05b799d637112aff`、`run-zhn5k1v4`、532 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `ffdc0db7…`）。
+- 记账：429 = **336 已采纳 + 93 待办**（python 67 / modules 9 / scheduler 4 / generator 6 /
+  ffi 2 / t03-residual 4 / t04-package 1）。
+- 证据锚：`scratch/run-r26-b/report.json`、`run-r26-c/report.json`（532 行全绿）、
+  `target/test-groups/run-zhn5k1v4/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
