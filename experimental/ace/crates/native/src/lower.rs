@@ -482,15 +482,25 @@ pub fn emit_function(
                     fx.fb.def_var(v, pv);
                 }
                 SlotRep::Agg { size, slot, .. } => {
-                    // Data domain: the param gets a PRIVATE copy of the
-                    // caller's aggregate (AV shares params into callee
-                    // frame slots — callee writes stay private).
                     let pv = params[pi];
                     pi += 1;
                     let ss = slot.expect("own-storage aggregate has a stack slot");
                     let dst = fx.fb.ins().stack_addr(types::I64, ss, 0);
                     let ty = s.ty;
-                    fx.copy_agg_bytes(dst, pv, size, ty);
+                    // PLAN-1167 T-03: a list param carries the borrowed
+                    // collections handle; the callee's cell image aliases it
+                    // with `owned = 0` (no cross-unit free).
+                    if matches!(fx.mir_type(ty)?, MirType::List(_)) {
+                        let flags = MemFlags::new();
+                        fx.fb.ins().store(flags, pv, dst, 0);
+                        let zero = fx.fb.ins().iconst(types::I64, 0);
+                        fx.fb.ins().store(flags, zero, dst, 8);
+                    } else {
+                        // Data domain: the param gets a PRIVATE copy of the
+                        // caller's aggregate (AV shares params into callee
+                        // frame slots — callee writes stay private).
+                        fx.copy_agg_bytes(dst, pv, size, ty);
+                    }
                 }
                 SlotRep::View(v) => {
                     let pv = params[pi];
@@ -5056,6 +5066,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let src = self.agg_addr(*value)?;
                         self.copy_agg_bytes(out, src, size, ty);
                         self.ret(&[]);
+                    }
+                    // PLAN-1167 T-03: a list result transfers its handle
+                    // (the node moves with it; the local cell is zeroed).
+                    MirType::List(_) => {
+                        let addr = self.agg_addr(*value)?;
+                        let flags = MemFlags::new();
+                        let bits = self.fb.ins().load(types::I64, flags, addr, 0);
+                        let zero = self.fb.ins().iconst(types::I64, 0);
+                        self.fb.ins().store(flags, zero, addr, 0);
+                        self.fb.ins().store(flags, zero, addr, 8);
+                        self.ret(&[bits]);
                     }
                     other => {
                         return Err(format!(
