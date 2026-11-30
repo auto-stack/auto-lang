@@ -78,7 +78,7 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 | 待办族 | Case 数 | 处置与依据 |
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
-| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 13 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
+| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
 | scheduler（`17_async/*`） | 26 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
 | generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
@@ -564,6 +564,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 20 | from: work | 
   的嵌套解析）。非标量全局仍为「标量域」具名边界。
 - 证据锚：`scratch/run-r20-a/report.json`（8 残余→4 绿）、`run-r20-b/report.json`（502 行全绿）、
   `target/test-groups/run-swcjkzdg/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 21 | from: work | to: work | status: executing | outcome: pass（T-04 残余清零：+3 行） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `6496ff06a1`） | next: work（T-05 生成器/调度/FFI 残余；再复审）
+
+- T-04 残余 3 行全部转绿：
+  - `1085.diamond-initializer-order`：语言车道的 trace marks 改为**无副作用**
+    （AV 把 mark 记在 trace，不写 stderr；collections 通道保持冻结的 stderr 字节）；
+  - `1085.dependency-reexport-alias`：adapter 的包名推导识别 `pub use`（re-export 行），
+    `support/lib.at` 归入包 `support`、模块 `lib`；
+  - `1122.legacy-global`：模块全局读临时改为按**全局声明类型**落地（u64 全局不再被写成 i32），
+    `parse_u64`/`to_str` 与 18446744073709551615 取值全绿。
+- 语料 A2R 502→**505**；本地全量 **505/505 PASS**；受治理组 **PASS**
+  （`prepared/b13d20d23565c29d`、`run-ell57dk6`、505 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `dbf0cb63…`）。
+- 记账：429 = **309 已采纳 + 120 待办**（python 67 / modules 10 / scheduler 26 / generator 7 /
+  ffi 2 / t03-residual 5 / t04-package 3）。非标量全局仍为「标量域」具名边界（不采纳）。
+- 证据锚：`scratch/run-r21-b/report.json`（3 残余全绿）、`run-r21-d/report.json`（505 行全绿）、
+  `target/test-groups/run-ell57dk6/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
