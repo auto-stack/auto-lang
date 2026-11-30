@@ -312,7 +312,13 @@ pub fn lower_coll_fn_channel(
             continue;
         }
         named_params.push(RustParam {
-            name: local_name(&l.name, *idx),
+            // PLAN-1168 T-03: a writable Move capture (K06 private env) is
+            // assigned inside the body — the binding must be `mut`.
+            name: if l.mutable {
+                format!("mut {}", local_name(&l.name, *idx))
+            } else {
+                local_name(&l.name, *idx)
+            },
             ty,
             mode: hir::ParamMode::View,
             ty_text: Some(rust_ty_str(view, ty)),
@@ -2471,7 +2477,26 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         // dies here (the verifier's scheduled free is
                         // filtered by the moved set — same contract as
                         // every other consuming move site).
-                        self.moved_locals.insert(c.local.0);
+                        // PLAN-1168 T-03: a Copy SCALAR written inside the
+                        // async block is a PRIVATE COPY (K06) — the source
+                        // binding stays live and unchanged (AV's
+                        // `~{ x = 1 }.go; print(x)` prints 0).
+                        let copy_scalar = matches!(
+                            ty,
+                            Ty::I32
+                                | Ty::I8
+                                | Ty::U8
+                                | Ty::U32
+                                | Ty::I64
+                                | Ty::U64
+                                | Ty::F32
+                                | Ty::F64
+                                | Ty::Bool
+                                | Ty::Char
+                        );
+                        if !copy_scalar {
+                            self.moved_locals.insert(c.local.0);
+                        }
                     }
                     hir::CaptureMode::Borrow => match ty {
                         Ty::I32

@@ -426,9 +426,14 @@ pub fn run_language_check(
             });
             }
             if let Some(expect) = &oracle.stderr {
-                if let Some(bad) =
-                    auto_test_case::compare::compare_text_exact(&expect.text, got_stderr, "stderr")
-                {
+                // PLAN-1168 T-03: the worker trims the observed stderr (the
+                // same discipline as stdout); a trailing newline is framing,
+                // not an observable line, so compare the trimmed texts.
+                if let Some(bad) = auto_test_case::compare::compare_text_exact(
+                    expect.text.trim_end(),
+                    got_stderr.trim_end(),
+                    "stderr",
+                ) {
                     mismatches.push(bad);
                 }
             } else if !got_stderr.trim().is_empty() {
