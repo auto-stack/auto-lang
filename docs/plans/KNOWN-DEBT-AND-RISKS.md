@@ -6392,6 +6392,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：视图数据列表元素按 owned 规则物化（`.move` 或新建）或给出页面级具名边界，
   029 不再以该诊断首错。
 
+## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
+
+- **现象**：013-todo 的 `St_ToggleTodo` 在 `ListFieldView` 处被状态根车道具名拒；核对 `collections_lower`
+  亦无该指令的 lowering 臂（仅 `av-core` 的解释器/ABC 路径与 `mir_verify` 有）。
+- **归因**：`rows[i].<record 字段>` 的零拷贝视图在 native 侧从未实现——属**前端/desugar 或两车道共同**
+  的缺口，不是状态根车道单独遗漏。AV 走解释器可运行，故 985 的 W1 收据不受影响。
+- **owner**：native 集合面（desugar 或 collections/stateful 两车道任一实现，需先定语义：视图按值物化
+  （record 本地聚合）还是按节点视图暴露）。
+- **关闭条件**：含 `list[i].field` 视图读的组件在 native 车道构建通过并有值级用例；013 首错前移。
+
 ## D-1167-01 — 状态根车道上 list 写入后读回得到 INVALID（**已关闭 2026-11-30**，PLAN-1167 `2995a388f`）
 
 - **现象**：最小页（`rows []int = [1,2]`，handler `.rows[0] = 9`）构造级通过、`mn_coll_list_set` 返回 0，

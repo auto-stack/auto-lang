@@ -184,6 +184,13 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 - [x] T-03 续（`b83b1d8d3`）：`DynPack` 打包类型化源（经元素 Cell）、`DynTake` 经 scratch Cell 落回类型化
       dst、list/Dyn 槽位纳入退出清扫（`mn_coll_drop`，借用像 `owned=0` 不释放）、list/Dyn 作为列表元素时
       走 `mn_coll_clone` 共享。套件 8/6/2/13/3 全绿。
+- [x] T-03 续（`16e4baae91`）：`ListFieldGet`（`rows[i].field`）落地——`mn_coll_list_peek` 取元素
+      Cell，按 path 逐段 `mn_coll_field_get`，叶值按形状回填（标量/`str`/list-Dyn；record 仍 T-02b）；
+      被拒的集合指令现在**点名指令**（`list_field_get`/`list_field_view`/…），便于逐页定位。
+      套件 8/6/2/13/3 全绿。
+      **013 新结论**：下一个缺口是 `list_field_view`——**集合车道本身也没有 lowering**（`collections_lower`
+      无该指令臂，仅 av-core 解释器/ABC 与 verify 有），属 native 两车道共同的**前端/desugar 缺口**，
+      不属状态根车道的遗漏；013 由此转出 1167 的增量移植队列（登记为跨车道待办）。
 - [x] T-03 架构评估（Design 66 §6b）：**委派不在本计划内切换**——集合车道全槽 Cell+frame/globals 纪律
       与状态根类型化槽+epoch ABI 不同，单元级委派需逐参数 Cell↔类型转换，整程序委派则改 `ac.state/1`
       的 cell 与宿主读回契约（L2 设计议题）。计划继续增量移植；实测长尾：012 `av.text.scan/1`、

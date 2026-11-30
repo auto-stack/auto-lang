@@ -796,3 +796,11 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - 页级实测：012 `av.text.scan/1`（文本扫描族，未覆盖）、013 `St_ToggleTodo` 的 list/variant 指令、
   014 Object 面、024 record 元素宿主值型。
 - 架构结论（Design 66 §6b）：委派集合车道需改 ABI/宿主读回契约，不在 1167 切换；WAVE2 仍 70/107。
+
+### 2026-11-30 r37 · T-03 回填：list_field_get 落地；013 转出（list_field_view 属跨车道缺口）
+
+- 1167 `16e4baae91`：`ListFieldGet` 落地（peek + path 逐段 field_get + 形状回填）；集合指令拒绝统一
+  点名（`list_field_get`/`list_field_view`/…）。acmod 套件 8/6/2/13/3 全绿。
+- 013-todo 新首错 `list_field_view`：**collections 车道也没有该指令的 lowering**（仅 av-core 解释器/ABC
+  与 verify 有）——是 native 两车道共同的前端/desugar 缺口，不属状态根车道遗漏；013 转出 1167 的
+  增量队列，登记为跨车道待办。WAVE2 仍 70/107。
