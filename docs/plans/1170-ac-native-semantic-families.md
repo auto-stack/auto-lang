@@ -244,6 +244,20 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   （两种前缀）、exit 73 无尾行、尾行夹在中间后面还有程序输出、exit 70 + 伪造尾行。
   修复进行中；修复后须再复审并通过，才进入 T-08。
 
+- 2026-12-01，第二轮必修项修复与门复跑（`stage: work | plan_revision: 1 | outcome: pass | next: review`）。
+  修复子代理指出「固定尾行」仍可被程序打印，最终通道加**每请求随机数**：worker 生成，只嵌在本次发射的
+  目标里（调度路由由包装层在入口前经加法的 `mn_sched_lang_nonce_set` 交给运行时）；worker 规则为
+  「exit 73 + stderr 末行 = `MN-LANG-EXIT <nonce>`」，消息取尾行前最近的一条传输行（cell 车道二者之间有
+  退出审计行）。代码提交 `7a56d22505`，规范/设计 `5ec7155d29`。独立复核：三种伪造（伪造消息、固定尾行、
+  硬编码随机数尾行）均为普通退出；全量探针逐行无变化；本计划测试 + worker 单测 33/33；`ace-lowering` 9/9；
+  closures tier 断言 4/4。**V-06 第三次（代码 `7a56d22505`；机器持续有其他会话的构建，准备 1094 s）**：
+  `case-ac-language-parity` PASS 337（74 s）；`case-ac-native`/`case-ac-mn`/`case-ac-cte`/`auto-test-case`/
+  `ace-lowering` PASS；`case-av-language-parity` 621 PASS + 2 条基面红（`legacy.cookbook.asynchronous.002_timeout`、
+  `py.float-args.1129.torch-lr-computed`；`py.slicing.1127.numpy-torch` 本轮通过）（118 s）；`ace-source` 1198/1200；
+  `ace-native` 377/400（同集基线红，63 s）。**`ace-av`**：2002 条测试全部 PASS，但运行器判组 FAIL
+  （`discovery_complete: false`，并发竞争下的发现/串行性判定）；单独重跑时 `stdlib_sys_973::sys973_v03_process_spawn_capture_timeout_exit`
+  报「平台调用超出墙钟预算」（当时 4 个外部构建），隔离重放 PASS ×2——负载归因，与本计划改动无关（前两轮门同组 PASS）。
+  第三轮复审进行中。
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
