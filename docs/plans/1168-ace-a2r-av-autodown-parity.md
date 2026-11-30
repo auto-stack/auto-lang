@@ -66,79 +66,32 @@ affects: [auto-a2r, auto-test-case, ace-migration]
 `value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
 诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
 
-### 适用性台账（T-01 复核，round 16：按 AV-only 429 Case 重冻）
+### 适用性台账（T-01 最终冻结，round 30：按 AV-only 429 Case 重冻）
 
-r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01/AC-04 记账错误。本轮按
-**AV-only Case** 重算（`plan-artifacts/plan-1168/dispositions.json`，脚本 `tools/dispositions.py`）：
+独立复审 r2 指出三处记账漂移（§5 旧块、收据、台账三套数字），本轮按语料/收据的
+**同一口径**重写并冻结（`plan-artifacts/plan-1168/dispositions.json`、`tools/dispositions.py`）：
 
-- 冻结：AV Case **625**（623 基线 + 本计划新增 2）、AV-only **429**；
-- A2R 视图：**476 行 / 472 Case** = 196 基线行 + 本计划 **280 行（276 Case）**；
-- 闭合：**429 = 276 已采纳 + 153 待办**（逐 Case 唯一归族，见下）。
+- AV Case **625**（623 基线 + 本计划新增 2）；AV-only **429**，其中 **1 条 AV 侧红**
+  （`legacy.cookbook.asynchronous.002_timeout`，AV oracle 自身 `verify.type-mismatch`，
+  D-1145-06）——不计入 A2R 义务分母，规范分母 **428**；
+- A2R 视图：**533 行 / 533 Case** = **194 基线行 + 339 本计划新增行**（其中 337 条 AV-only
+  Case 采纳 + 2 条 `av.parity.1168.*` 邻例行，后者亦在本计划新增）；
+- 闭合：**428 = 337 已采纳 + 91 待办**（逐 Case 唯一归族，见下）。
 
 | 待办族 | Case 数 | 处置与依据 |
 |---|---|---|
-| python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
-| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
-| scheduler（`17_async/*`） | 5 | T-05：`unreplied`（AV 的调度死锁检测；A2R await 在无回复任务上挂起）、`named-variants`/`external-enum-msg`（变体消息载荷需 SchedValue 扩展）、cookbook `~uint` body（`~uint` 未来值的前端类型）、以及 `typed-handle-return` 撤下后的模型边界行 |
-| generator（`1089.*`） | 6 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
-| ffi（`1093.*`） | 2 | T-05：**两条均为 C provider 冻结域边界**——A2R FFI 域为 rust-only（`a2x.foreign-kind`）；`c-header-spelling-rejected` 的 `source.use-rs.provider` 诊断在 AV 侧由 prepared C closure 的 family 校验产生（AV 测试 `plan1125_c_header_spelling_reaches_the_source_rejection`），无 C closure 即无从产生 |
-| t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
-| t03-residual | 1 | `legacy.14_borrow.017_str_slice_mixed`：AV `mir.mut-conflict`（视图被 move 失效）；A2R 规范「owned 文本读=拷贝」使该程序合法并真实运行（`value:first`）——按 A2R 契约**不适用**，SD-01 记录该语义差异 |
+| python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169）；`ac-a2r/hir-language-run-v1` 无 Python 前门（规范入口分离） |
+| modules（`1085.*`、`11_modules`、`03_numbers` 全局） | 9 | 规范「标量域」具名边界：非标量/记录 `module.global.take` 全局在 lowering 具名拒（`module global X has type … — only compute-surface scalar globals`）；`list-global` 为内部 list-operand 缺口 |
+| generator（`1089.*`） | 6 | 规范具名债：生成器跨挂起捕获 List 视图需真共享句柄（`A2xList` 为 904 冻结拥有式 Vec）；`close-finally-once` 已经包车道采纳 |
+| scheduler（`17_async/*`） | 5 | T-05：变体消息载荷（SchedValue 仅 int32/bool/text）、`unreplied` 死锁检测（AV 侧）、撤下的跨任务顺序行（模型边界：AV 协作序 vs 线程并发）、跨线程 catch-chain 行（D-1168 债） |
+| ffi（`1093.*`） | 2 | 规范冻结域：C provider rust-only（`a2x.foreign-kind`）；`c-header-spelling-rejected` 的 AV 诊断由 prepared C closure family 校验产生，A2R 域外 |
+| t03-residual | 1 | `14_borrow.017`：AV `mir.mut-conflict` vs A2R「owned 文本读=拷贝」；按 A2R 契约不适用，SD-01 记录 |
+| t04-package | 1 | `assembly-namespace-package`：`#in sys` 编译期命名空间包需工程上下文，未闭合缺口 |
+| av-red（不计入分母） | 1 | `cookbook.002` = D-1145-06 AV 侧红，业主 AV 车道 |
 
-计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
-Case（280 行）计入实跑绿。r16 修复合入后，原「未列 2 行」已实现并采纳：
-`1090.denied-async-console`（控制台授权预检 → `verify/host.unauthorized`）与
-`1095.cte-and-ordinary-library`（非 place 列表操作数物化）——语料 476/476 PASS。
-新增 A2R 行以同一 Auto 源为准，A2R oracle 由 AV 行的独立预期按观察协议换算（int：
-`value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
-诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
+计数规则：边界、具名债、未闭合缺口、他车道行与 AV 侧红一律**不充 PASS**；收据把 339 行
+（337 AV-only Case + 2 邻例）计入实跑绿，并显式列出 91 待办与 1 AV-red。
 
-### 具名边界与残余工作（T-01 复核，round 13）
-
-对 r12 余额 30 条按**现行规范**逐族复核（引用 1116 已审落主规范，不新造裁定）：
-
-| 族 | 行数 | 处置 | 规范依据 |
-|---|---|---|---|
-| 模块脚本全局 / 模块初始化诊断（`1085.*`） | 10 | **具名边界**：多模块（包）工程走 a2x-store 包冷路径，`ProjectInputs` 现单源限制；单文件语言车道不承担模块全局 | `docs/specs/auto-a2r/project-runtime-and-distribution.md` §工程构建与仓外分发「具名边界」 |
-| 生成器 close/finally 捕获 List 视图 | 7 | **具名债**（owner：1116 生成器状态表示）：跨挂起捕获 List 视图参数需真共享句柄别名；`A2xList` 为 904 冻结拥有式 Vec，当前 A2R 逐读克隆（状态字段 owned 快照） | 同上 §调度与生成器运行时「具名债」 |
-| Rust FFI（`1093.*`） | 5 | **T-05 接线**：车道已支持 prepared `foreign` 段（与 AV 同形状）；缺的是 A2R 语料行的 provider 准备/传递（AV 适配器已具备） | 同上 §同源 `use.rs` 外库 |
-| `1124.json-dynamic-tree` | 1 | T-03 残余：动态树构造语义（运行值 17≠42），须单独定位 | — |
-| `1086.return-local-view` | 1 | T-03 残余：局部视图跨返回边界（AV `mir.borrow-escape` / A2R 生成码触 rustc 借用错），须具名 reject 或 sound 克隆返回 | — |
-| async（`1090.recovery-after-error`） | 1 | **具名债**：跨线程陷阱传播归 catch 链（规范已记） | 同上 §调度与生成器运行时 |
-| `cookbook.asynchronous.002_timeout` | 1 | T-03 残余：`~uint` 体入口适配 | — |
-| CT `capability-revoked` | 1 | T-03 残余：A2R 侧无撤销注入通道 | — |
-| `1085.competing-entries` / `initializer-cycle` | 2 | 同模块边界（模块声明诊断） | 同上 |
-| `14_borrow.017` | 1 | T-03 残余：mut-conflict 仅在 AV MIR verify 侧成立，A2R 语言车道接受并真实运行 | — |
-
-结论：T-03 在「普通源 + 单文件」适用域内闭合；模块 / 生成器 / 跨线程 catch 三族依现行规范为
-具名边界或具名债（随 1116 规范与 owner 跟踪，不充 PASS）；FFI 5 行由 T-05 接线后补跑；
-T-03 残余 5 行按上表逐条定位。
-
-### T-04 包车道（round 18：单文件标量全局已通，多文件待续）
-
-- **已实现**：worker 的 `run-language` 增 `package` 请求键——以 `PackageModuleInput` 走包面
-  `compile_package_product_auto`（普通 Auto resolver + 语言 HIR），把绑定器全局图钉成
-  `ModuleGlobalsPlan`（init_order / init_fns / 全局事实）后交同一 `SemanticView`；
-  A2R 语料行在其 caps 含 `ac.source.modules.packages/v1` 且为单文件时自动走该门。
-- 实跑绿（3 行）：`1085.forward-initializer`（前向初始化序，`value:42`）、
-  `1085.initializer-cycle`（`source.module-init-cycle` 诊断）、`1085.competing-entries`
-  （入口冲突诊断）。语料 A2R 476→**479**。
-- **标量域边界**（规范 §模块/全局「标量域」）：非标量全局在 lowering 处具名拒并保持不采纳——
-  `Str`/`list`/`variant`/`closure`/`object` 全局 5 行 + 记录全局 `module.global.take` 2 行
-  （`owned-global-move`/`reassign-moved-global` 的 `Packet` 值）。
-- **phase 2 已落地（round 19）**：A2R adapter 把 Case 的 `#### <file>.at` fixture 作为同包模块
-  （`files`）随请求下发；包面按模块 id 绑定后仍收成单 bundle，`SemanticView` 无需改多模块表示。
-  实跑新增 **19 行**绿（跨模块记录/模板、`1087.module*`、`1089.module-*`、`1092.target-excluded-*`、
-  `1095.module-closure-generic`、`1124.json-csv-packages`、`1085.module-global-once`/`private-import`/
-  `script-import`/`dependency-script-refusal` 等）。语料 A2R 479→**498**。
-- **仍开放（phase 2 残余 8 例）**：
-  - fixture 以 `auto.<mod>` 包名导入（`legacy.17_modules.001_use_fn`、`1091.assembly-namespace-package`、
-    `1091.readonly-module-value`）——需按 `use <pkg>.<mod>` 给 fixture 分配包名；
-  - 嵌套模块路径（`support/lib.at` 的 `dependency-reexport-alias`）——模块 id 需保留子路径；
-  - 包内 CT（`1092.imported-record-metadata` 的 `#{...}` 未服务）——包前门需接 CT prepare；
-  - `1122.legacy-global` 生成码编译错（u64 全局/显示路径待查）；
-  - `diamond-initializer-order` 的 stderr 观察差异与 `same-module-name-in-two-packages`
-    的包身份诊断（`source.module-identity`）。
 ### 逐 Case 对账与闭合
 
 T-01 用现行 suite inventory 与 1096/M2 公共义务重冻。台账每行记录 AV Case/check 和义务、原始源码与项目闭包 digest、A2R check/目标动作、适用平台和旧条件、独立预期、实际运行状态、证据或责任方。新增或移动 Case 须能追溯原义务。对有多个 check 的 Case 按义务对账，避免一个标量通过替代同 Case 的诊断、效果或资源义务。
@@ -708,6 +661,32 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 29 | from: work | 
   属规范记载的语义差异，待复审裁定是否按 A2R 契约表述）。
 - 证据锚：`scratch/run-r29-a/report.json`、`run-r29-c/report.json`（534 行全绿）、
   `target/test-groups/run-2u2ulwv6/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 30 | from: work | to: work | status: executing | outcome: pass（复审 r2 阻塞项已修；台账三口径归一） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `45e34c7726`） | next: review（AC-05 复审 r3）
+
+- 独立复审 r2（reviewer 子代理）判定 needs_fix，阻塞项：
+  1）`av.parity.1090.recovery-after-error` 以**反向 oracle** 计入 adopted（AV 期望 `exit 42`，A2R 行断言 run-stage abort，且被硬编码进 `RUNFAIL`）；
+  2）收据语料算术仍差 2（基线 194 行 + 2 条 `av.parity.1168.*` 邻例行未入白名单）；
+  3）§5 台账三套数字并存（476/472/196/280 vs 收据 196/338 vs 表内 92）；
+  4）收据族裁定过时/事实错误（generator 仍称 close-finally-once 是缺口、scheduler/modules 表述与 §5 矛盾）；
+  5）`cookbook.002` 被误归 A2R `~uint` 缺口，实为 AV 侧红 D-1145-06。
+- 本轮修复：
+  - 撤下 `recovery-after-error` 行（语料 534→533），按 D-1168-02 登记跨线程 catch 债；
+  - 白名单纳入 2 条 `av.parity.1168.*` 邻例行（339 条 = 337 AV-only 采纳 + 2 邻例），收据
+    `preexisting 194 / added 339 / total 533`；
+  - §5 台账按**单一冻结口径**重写：`428 = 337 已采纳 + 91 待办`，并单列 `1 AV-red (D-1145-06)`
+    （`429 = 337 + 91 + 1`）；
+  - 收据族裁定重写（generator 6 = 具名债，close-finally-once 已采纳；scheduler 5 = 变体载荷/
+    `unreplied`/撤下的顺序行/跨线程 catch；modules 9 = 标量域边界 8 + `list-global` 内部缺口；
+    av-red 单列）；`av_only_canonical 428`、`av_red_excluded 1` 入收据；
+  - KNOWN-DEBT 登记 D-1168-01..05（生成器别名债、跨线程 catch、变体消息、调度死锁/顺序、
+    包车道残余）并引用 D-1145-04 / D-1145-06。
+- 受治理组实跑 **PASS**（`prepared/70f00cf3d5529bb1`、`run-tier381m`、533 PASS / 520 SKIP /
+  956 NOT_RUN、2009 checks、exit 0、run sha `38205dd6…`）。
+- 仍未闭合（复审 r2 非阻塞项留待后续或 SD-01 记录）：`list-global` 内部缺口、
+  `#in sys` 工程上下文、c-header 的 A2R 负例表述、D-1145-04 引用、stderr/观察协议文本。
+- 证据锚：`parity-receipt.json`（533/194/339/337/92）、`dispositions.json`、
+  `target/test-groups/run-tier381m/results.json`。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。

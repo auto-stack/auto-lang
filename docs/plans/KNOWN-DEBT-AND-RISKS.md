@@ -6840,3 +6840,38 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：此类源不能用契约调用承载（`use back.api` 与 `use { package }`/store 内联并存时）。
 - **owner**：ACE Vue lane 包面/组件源 prep（`ace_source_prep` / `ace_package_sfc`）。
 - **关闭条件**：包面源可同时声明契约客户端导入并生成（承载 handler 正常），并有永久用例。
+
+## D-1168-01 — A2R 生成器跨挂起捕获 List 视图参数无可观察别名（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：6 条 AV-only 生成器行（`av.parity.1089.*`，如 `drain-finally-once`、`nested-close`）在 generator body 的 `finally` 里 `events.push(…)`，期望关闭后调用方列表可见；A2R 生成器状态字段是 owned 快照，变更对调用方不可见。
+- **owner**：PLAN-1116（生成器状态表示）。
+- **关闭条件**：跨挂起捕获的 List 视图参数以真共享句柄（或等价借用状态）别名，6 行以独立 oracle 实跑绿；`A2xList` 为 904 冻结拥有式 Vec，需 1116 裁定表示升级。
+
+## D-1168-02 — 跨线程 trap 传播未进 catch 链（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1090.recovery-after-error`（AV 期望 `exit 42`，`try { leaf().await } catch` 捕获 future 失败）在 A2R 中以进程级 sched fail 终止，`catch` 无法接收；该行曾被误作 adopted run-stage 行，本轮已撤下（语料 533 行）。
+- **owner**：PLAN-1116（scheduler 运行时）。
+- **关闭条件**：future body 的 trap 经 reply/端口通道回传为可捕获 `LangError`，该行按 `value:42` 实跑绿。
+
+## D-1168-03 — 调度器变体消息载荷缺失（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`legacy.23_actor.007_named_variants`、`legacy.23_actor.012_external_enum_msg` 以变体作为消息（`Add(3)`/枚举）；`SchedValue` 仅 int32/bool/text，无法承载变体载荷。
+- **owner**：PLAN-0968/1116（sched 值域）。
+- **关闭条件**：SchedValue 增变体载荷（或指针/句柄形式）并保持既有行字节/行为不变，两行实跑绿。
+
+## D-1168-04 — 调度死锁检测与跨任务执行序（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：① `av.parity.1090.unreplied`（任务不回复即 await）在 AV 侧报 `lang.error`（调度器检测死锁），A2R 的 await 会挂起；② `av.parity.1090.typed-handle-return` 断言 `one\ntwo` 跨任务打印序，A2R 为 1116 规范的线程并发模型，顺序不保证（实测 flaky），该行已从冻结视图撤下。
+- **owner**：PLAN-1116（调度器语义）。
+- **关闭条件**：① 无回复等待以具名 `LangError` 收束；② 若需顺序义务，规范须给出跨任务序保证（或行改为顺序无关 oracle）。
+
+## D-1168-05 — A2R 包车道残余缺口（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
+
+- **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 编译期命名空间 + `use auto.math.answer` + `#{answer(40)}`）需要工程上下文，单文件包车道报 `source.module-missing`；`av.parity.1085.list-global` 在 lowering 报 `list operand must be a whole-local read`（非标量全局的列表操作数路径）。
+- **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
+- **关闭条件**：两行在包/工程车道实跑绿，或规范把 `#in sys` 与列表全局操作数列为具名边界。
+
+## 相关既有债
+
+- **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
+- **D-1145-06**（AV 自身红）：`legacy.cookbook.asynchronous.002_timeout` 的 AV oracle 以 `verify.type-mismatch` 失败，已从 A2R 义务分母排除（429 → 428 规范分母）。
