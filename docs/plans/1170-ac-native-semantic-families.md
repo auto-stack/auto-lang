@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1170
-status: execution_done          # drafting → executing → execution_done → reviewed → archived
+status: reviewed                # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-native-semantic-families
 author: [Codex]
 created_at: 2026-11-30
@@ -12,7 +12,7 @@ new_spec_components: [docs/specs/auto-ac/native-scheduler-and-unwind.md]
 touched_goals: [GOAL-002, GOAL-016]
 
 affects: [auto-ac, ace-migration, auto-test-case]
-current_step: 6
+current_step: 7
 total_steps: 8
 ---
 
@@ -149,7 +149,7 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
 - [x] T-05 剩余指令与边界（work）。FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/
   verify；float 打印与 function-kind 裁定落地；`D-1163-02` 裁定。AC-03、V-05。
 - [x] T-06 汇总并复验（work）。冻结逐行结果与族表，跑 V-06，准备规范增量。AC-01～03。
-- [ ] T-07 独立复审（review）。AC-04。
+- [x] T-07 独立复审（review）。AC-04。
 - [ ] T-08 合入并交（merge）。AC-05。
 
 ## 9. 复审记录
@@ -268,6 +268,15 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   `case-ac-native`/`case-ac-mn`/`case-ac-cte`/`auto-test-case`/`ace-lowering` PASS；`ace-av` PASS 2002（73 s）；
   `case-av-language-parity` 620 PASS + 同一组 3 条基面红；`ace-source` 1198/1200；`ace-native` 377/400 同集基线红。
   第四轮复审（范围限定能力边界）进行中。
+- 2026-12-01，T-07 第四轮复审（`stage: review | plan_revision: 1 | outcome: pass | next: merge/T-08`；
+  `reviewed_commit` `47ad713561`）。范围限定第三轮的能力边界：101 个平台符号逐一映射到能力，四条嵌入随机数的
+  链接（通用/collections/closures/调度路由）的检查点全部确认；真实 worker 探测——带错误边缘且调用被拒操作的程序、
+  调度路由调用被拒操作的程序均以 `mn.unsupported.native.lang-error-channel` 具名拒绝，不带错误边缘的程序行为不变；
+  随机数不进环境变量和命令行；全量探针对 `probe-fix.json` 零判定变化；本计划测试 + worker 单测 34/34（最慢 3.9 s）；
+  `ace-lowering` 9/9；五文件 rustfmt 无差异。低优先级意见 4 条：时钟能力可缩小随机数的时间候选（已写入规范）、
+  拒绝消息里的空格串（已修）、两处过时注释（已修）、collections 车道平台导入本就链接不上（既有缺口，非本计划）。
+  四轮合计 3 次 `needs_fix`（5 + 1 + 1 项）全部闭合。T-08 合入开始。
+
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
