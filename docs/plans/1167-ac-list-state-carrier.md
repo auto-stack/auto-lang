@@ -200,6 +200,18 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       IR/代码体量超限（记为 D-1167-03）。量测（`dd99a20dba`，`ACE_DUMP_MIR` 前移）：该函数
       **1327 MIR / 19 块**，MIR 不大——超限来自每条集合操作的代码展开系数（元素 Cell/分支块/
       16B scratch 槽/逐槽退出清扫）；下一刀是降展开系数。
+- [x] T-03 D-1167-03 修复（`3a97091448`）：`CodeTooLarge` 的真身是 regalloc2 的 **2M 虚拟寄存器上限**，
+      膨胀项是**每个 guard 站点都内联复制整张退出清扫表**（槽位 × 检查调用，二次增长）。
+      ①失败块改为每函数清扫一次（guard 带状态字直跳），`emit_checked_call`/`branch_to_trap_on`/
+      `LangFail`/place 与 storage 的短缓冲臂全部去掉站点内清扫；②元素回读帧按**模块 global 序号**
+      导出与记账（原先用 program 字段序号，014 先报 `undefined symbol: acmod.list.21.elem.v1`；
+      `AcmodCell` 增 `ordinal`）；③`ACE_DUMP_MIR` 增打 CLIF 体量（values/insts/blocks/stack slots，
+      在 `define_function` 之前）。
+      **量测（014 `d_p3_appm12_weather_data_hourly_for`）**：修复前 values **1,075,598** / insts
+      **3,540,212** / blocks **5,018**（超限）；修复后 values **26,998** / insts **40,513** /
+      blocks **2,519**（定义成功）。门禁：ace-native 固定组 **359/382**，23 个失败与基线逐项一致
+      （22 `sched_m2_1067` 链接缺 `mn_pio_*` + 1 platform-io 审计，均已在基线提交复现，环境/工具链归因）；
+      状态根套件 8/6/2/13 全绿。**014 首错前移**至 record 列表元素宿主值型（T-02b）。
 - [x] T-03 架构评估（Design 66 §6b）：**委派不在本计划内切换**——集合车道全槽 Cell+frame/globals 纪律
       与状态根类型化槽+epoch ABI 不同，单元级委派需逐参数 Cell↔类型转换，整程序委派则改 `ac.state/1`
       的 cell 与宿主读回契约（L2 设计议题）。计划继续增量移植；实测长尾：012 `av.text.scan/1`、

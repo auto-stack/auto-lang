@@ -821,3 +821,17 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `CodeTooLarge` 来自本车道集合操作的代码展开系数（元素 Cell、分支块、scratch 槽、逐槽退出清扫）。
 - 下一页动作：降展开系数（共享 scratch、合并 def_element 分支、把退出清扫收敛到函数级一次），
   而非拆分函数。WAVE2 仍 70/107。
+
+### 2026-11-30 r40 · D-1167-03 关闭：014 越过代码生成，首错前移到 record 元素宿主值型
+
+- 1167 `3a97091448`：失败清扫改为**每函数一次**（guard 带状态字直跳失败块），元素回读帧按
+  **模块 global 序号**导出/记账（原用 program 字段序号，导致 014 链接期
+  `undefined symbol: acmod.list.21.elem.v1`），`ACE_DUMP_MIR` 增打 CLIF 体量。
+- 量测：`weather_data_hourly_for` 修复前 **values 1,075,598 / insts 3,540,212 / blocks 5,018**
+  （regalloc2 2M 虚拟寄存器上限 → `CodeTooLarge`），修复后 **26,998 / 40,513 / 2,519**（定义成功）。
+- 门禁：ace-native 固定组 **359/382**；23 个失败与基线逐项一致（22 `sched_m2_1067` 缺
+  `mn_pio_*` 链接符号 + 1 platform-io 审计）——已在基线提交复现，归环境/工具链；状态根套件
+  8/6/2/13 全绿。
+- **014 首错前移**：`state cell 'hourly' has 'record' elements; the host value model carries
+  scalar/str list elements only` —— 即 T-02b（record 元素宿主值型），具名拒绝而非超限。
+  WAVE2 仍 70/107（本次只改可构建性，未改页通项计数）。
