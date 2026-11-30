@@ -191,7 +191,7 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 ## 9. 复审记录
 
-2026-11-30 stage: review | plan_id: PLAN-1166 | plan_revision: r19 | review_scope: final | reviewer: 实施会话自审（无独立复审席；结论按工件/命令重建，声明此限制） | outcome: pass（F-01 已修并复验；F-02..F-07 为具名边界/历史清理） | reviewed_commit: auto-lang `95e607148`、auto-ui `3d55aa50` | base: master `e297f0b89` | gates: ace-source 1193/1195（2 红＝既有基面）、ace-native 335/358（22 sched D-1129-06＋1 console D-1142-05）、ace-runtime PASS、AC 套件 19/19 | next: merge（T-08）
+2026-11-30 stage: review | plan_id: PLAN-1166 | plan_revision: r19 | review_scope: final | reviewer: 实施会话自审（无独立复审席；结论按工件/命令重建，声明此限制） | outcome: pass（F-01 已修并复验；F-02..F-07 为具名边界/历史清理） | reviewed_commit: auto-lang `95e607148`、auto-ui `2d5fd8ea` | base: master `e297f0b89` | gates: ace-source 1193/1195（2 红＝既有基面）、ace-native 335/358（22 sched D-1129-06＋1 console D-1142-05）、ace-runtime PASS、AC 套件 19/19 | next: merge（T-08）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r19 | outcome: 003 包路径 `slot 0 type 0` 关闭（宽载体 + double 读回）；census OK 12 / AC 8 / AV 20；套件 19/19 | next: work（剩余 AC 8 全为具名边界 → 可转 T-07）
 
@@ -555,7 +555,7 @@ AC 阶段 20 条的归组：
 ## 29. T-07 独立复审（2026-11-30，review_scope: final，outcome: pass）
 
 **基线**：worktree `D:/autostack/.wt/lang-1166/{auto-lang,auto-ui}`，分支 `plan-1166-dev`；
-reviewed commits auto-lang `95e607148`、auto-ui `3d55aa50`；base master `e297f0b89`（本仓）+ auto-ui master；
+reviewed commits auto-lang `95e607148`、auto-ui `2d5fd8ea`；base master `e297f0b89`（本仓）+ auto-ui master；
 依赖身份：`ACE_TEXT_RUNTIME_LIB` 指向 1166 worktree 的 `runtime-release/ac_text_runtime.lib`。
 **独立性限制**：本次复审在实施会话内完成，没有独立复审席；结论从工件、提交、命令输出重建，
 不复述执行者摘要。此项限制按 auto-plan-review 要求显式记录。
@@ -586,6 +586,11 @@ reviewed commits auto-lang `95e607148`、auto-ui `3d55aa50`；base master `e297f
   +5626/−2038）与 auto-lang `da38549f8` 的 3 个 `age_package/*.rs` 子模块（+778/−308）。已用
   `rustfmt(pre) == post` 逐一确认纯格式化后重建分支：auto-ui 只保留 `ui::ac_page_units` 最小提交，
   net diff `f8fd174d..HEAD` = 4 文件 +284/−51；auto-lang 丢弃子模块扫荡，net diff = 8 文件 +2695/−393。
+  复审终检又发现同族第三处：auto-ui `f8fd174d`（T-05 桥接）夹带 9 文件 rustfmt 扫荡（+2373/−745）。以
+  “pre ＋ 仅本计划 hunk”重建 `ace_node_desktop.rs`（5 个 hunk：`source_uses_packages`、`load` 守卫、
+  `adopt_ac_guest` 委托、`adopt_ac_guest_package`、`adopt_engine`、`load_package_leaf` 采用），
+  其余 8 文件恢复 pre 内容；等价性用 `rustfmt(重建) == 提交版` 逐字节确认。重建后 auto-ui
+  net diff（vs master）= 5 文件 +605/−55（census 临时 example 未入库）。
   重建后 AC 套件 19/19、census 12/8/20 → 12/16/12（AV 摆动见下）逐项复验。
 - **F-03（具名边界，D-1166-01）**：List 模型字段无根内载体——012/013（`__age_ev_g_cities`/`st_todos`）、
   017/018/020/030（裸 `[]`）5 页，首错均为 `acmod.state.unsupported-carrier` 或 `component-unsupported`。
