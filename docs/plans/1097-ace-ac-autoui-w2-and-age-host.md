@@ -987,3 +987,15 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   026、028、029、031-image、002 lex、032 `http.client/1` 原生面外）；038 `list_remove` 车道。
 - **下一步**：按用户裁定为 027 `auto.*`、019 路由宿主、stdlib/future 类做最小复现，确认能否经正确装配
   接入；否则交对应能力计划。1097 继续持有原页复验与 W2 签发；真窗收据与 T-04/T-09。
+
+### 2026-11-30 r47 · V-AC-WAVE2 真窗：`widgets/alertdialog` 由 AC 机器码渲染
+
+- **收据**：`plan-artifacts/plan-1097/window-alertdialog.json`——`engine=ac`、
+  `frames_rendered=34`、`errors=[]`、`machine_dispatches=0`（未给输入脚本）、
+  `module_sha256=be3cfa018f05…dceb`，状态字段 `activeTab`/`show`/`__toast`。
+  入口：`ace_node_desktop_window --source auto-os/widgets-gallery/src/front/pages/alertdialog.at`
+  （`AUTO_UI_ENGINE=ac`，`ACE_NODE_DESKTOP_PREPARED_RUSTC` 已准备）。
+- **限制**：同一 harness 的 `--project 014-weather/src/front/app.at` 在 AC 采用前被
+  `widget compile thread panicked` 拦下（AV 投影线程；与 r27 记录的环境性摆动同型）。
+  项目链真窗需单独定位该 panic，不能据此判 AC 页失败；单源 widget 页真窗已成立。
+- 真窗覆盖仍以逐页/代表页推进；76→79 的页级结果不冒充真窗通过。
