@@ -39,8 +39,13 @@ fn ct_bool() int { return 2 }
 // one is left for the refusal layer.
 fn loop_budget() int { return 1024 }
 
-// Evaluation depth (nested function calls) before an expression is left alone.
-fn depth_budget() int { return 64 }
+// The evaluator's frame budget (nested function calls). Exhausting it is the
+// compile-time service's frame refusal, not an undecided expression.
+fn depth_budget() int { return 512 }
+
+// Internal verdicts of one expansion round.
+fn ct_frames_hit() int { return -2 }
+pub fn cte_frames() int { return -59 }
 
 // ---------------------------------------------------------------------------
 // Source edits: (start, end, arena offset, length), kept sorted by start.
@@ -193,7 +198,8 @@ fn call_argument_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, 
 // expression is outside what is expanded here, 1 when `out` holds
 // [kind, value], negative on budget.
 fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, values List<List<int>>, kinds List<List<int>>, node int, out List<int>, depth int, fuel List<int>, deadline i64) int {
-    if (node < 0 || depth > depth_budget()) { return 0 }
+    if (node < 0) { return 0 }
+    if (depth > depth_budget()) { return ct_frames_hit() }
     if (!take_step(fuel, deadline)) { return bind_budget() }
     let node_kind = kind(pg, ast, node)
     if (node_kind == "int-lit" || node_kind == "affix-num") {
@@ -302,8 +308,11 @@ fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Li
         out.push(env_value(names, values, src, ast, node))
         return 1
     }
-    if (node_kind == "call") {
-        let callee = direct_callee(pg, ast, links, node)
+    if (node_kind == "call" || node_kind == "generic-call") {
+        // An explicit instance application (`same<int>(42)`) evaluates as the
+        // call itself: the type argument does not change a scalar value.
+        var callee = direct_callee(pg, ast, links, node)
+        if (node_kind == "generic-call") { callee = child_with_role(pg, ast, links, node, "name") }
         let function = function_named(pg, ast, links, src, callee, fuel, deadline)
         if (function < 0) { return 0 }
         let params = call_parameter_slots(pg, ast, links, function)
@@ -427,9 +436,51 @@ fn chosen_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, row int,
     return child_with_kind(pg, ast, links, holder, "block")
 }
 
+// The expression's terminal node: the first node the wrapper chain leads
+// to that is not a plain wrapper.
+fn ct_terminal(pg List<int>, ast List<List<int>>, links List<List<int>>, expr int) int {
+    var node = expr
+    var guard = 0
+    for (guard < 16) {
+        if (node < 0) { return -1 }
+        let node_kind = kind(pg, ast, node)
+        if (!wrapper_kind(node_kind.clone()) && node_kind != "unary-expr") { return node }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return -1
+}
+
+// The type declaration named by an identifier.
+fn type_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name int) int {
+    if (name < 0) { return -1 }
+    let wanted = spelling(src, ast, name)
+    var row = 0
+    for (row < row_count(ast)) {
+        if (kind(pg, ast, row) == "type-item") {
+            let candidate = child_with_role(pg, ast, links, row, "name")
+            if (candidate >= 0 && spelling(src, ast, candidate) == wanted) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+// The number of fields a type declaration holds.
+fn field_count(pg List<int>, ast List<List<int>>, owner int) int {
+    let finish = end_of(ast, owner)
+    var count = 0
+    var row = owner + 1
+    for (row < row_count(ast) && start_of(ast, row) < finish) {
+        if (kind(pg, ast, row) == "field-member") { count = count + 1 }
+        row = row + 1
+    }
+    return count
+}
+
 // One expansion round. Returns 0 with `edits` holding the round's source
 // edits (possibly none), negative on budget.
-pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, meta_cap bool, errors List<int>, fuel List<int>, deadline i64) int {
     var covered = -1
     var row = 0
     for (row < row_count(ast)) {
@@ -440,12 +491,42 @@ pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src
             if (node_kind == "hash-expr") {
                 let expr = child_with_role(pg, ast, links, row, "expr")
                 var no_names = paged_new()
-    var no_values = paged_new()
-    var no_kinds = paged_new()
+                var no_values = paged_new()
+                var no_kinds = paged_new()
                 var out = List<int>.new()
-                if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, expr, out, 0, fuel, deadline) == 1) {
-                    let status = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), literal_text(out), fuel, deadline)
-                    if (status != 0) { return status }
+                let status = ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, expr, out, 0, fuel, deadline)
+                if (status == ct_frames_hit()) {
+                    errors.push(row)
+                    return cte_frames()
+                }
+                if (status < 0) { return status }
+                var text = ""
+                if (status == 1) { text = literal_text(out) }
+                if (status != 1 && meta_cap) {
+                    // The metadata query `ct_field_count(T)`: the number of
+                    // the named type's own fields.
+                    let terminal = ct_terminal(pg, ast, links, expr)
+                    var counted = -1
+                    if (terminal >= 0 && kind(pg, ast, terminal) == "call") {
+                        let callee = direct_callee(pg, ast, links, terminal)
+                        if (callee >= 0 && spelling(src, ast, callee) == "ct_field_count") {
+                            var arguments = paged_new()
+                            let collected = call_argument_rows(pg, ast, links, terminal, arguments, fuel, deadline)
+                            if (collected != 0) { return collected }
+                            if (paged_len(arguments) == 1) {
+                                let arg_terminal = ct_terminal(pg, ast, links, paged_get(arguments, 0))
+                                if (arg_terminal >= 0 && kind(pg, ast, arg_terminal) == "ident") {
+                                    let owner = type_named(pg, ast, links, src, arg_terminal)
+                                    if (owner >= 0) { counted = field_count(pg, ast, owner) }
+                                }
+                            }
+                        }
+                    }
+                    if (counted >= 0) { text = from_int(counted) }
+                }
+                if (text.len() > 0) {
+                    let replaced = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), text, fuel, deadline)
+                    if (replaced != 0) { return replaced }
                 }
             }
             if (node_kind == "ct-if-item" || node_kind == "hash-if-stmt") {

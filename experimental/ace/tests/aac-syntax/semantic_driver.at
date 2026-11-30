@@ -67,6 +67,7 @@ use app.ct_bounds.cte_meta_capability
 use app.ct_bounds.cte_undefined_macro
 use app.ct_bounds.cte_value_domain
 use app.ct_bounds.verify_compile_time_bounds
+use app.ct_expand.cte_frames
 use app.ct_expand.run_ct_pass
 use app.specs.instances_bound
 use app.specs.spec_witness_missing
@@ -209,6 +210,7 @@ fn diagnostic_stage(code int) Str {
     if (code == cte_capability_denied()) { return " resolve compile-time evaluation may not reach console output" }
     if (code == cte_capability()) { return " resolve the compile-time capability is not granted" }
     if (code == cte_meta_capability()) { return " resolve the metadata capability is not granted" }
+    if (code == cte_frames()) { return " resolve the compile-time evaluation exceeded its frame budget" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
 }
@@ -316,6 +318,7 @@ fn diagnostic_name(code int) Str {
     if (code == cte_capability_denied()) { return "cte.capability/denied" }
     if (code == cte_capability()) { return "source.cte.capability" }
     if (code == cte_meta_capability()) { return "source.cte.meta-capability" }
+    if (code == cte_frames()) { return "cte.resource/Frames" }
     if (code == instance_unsupported()) { return "instance.unsupported" }
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }
@@ -820,8 +823,14 @@ fn expand_compile_time(pg List<int>, src List<List<int>>, ast List<List<int>>, b
     var deadline = started + 5000i64 + paged_len(src).to(i64) * 64i64
     var edits = paged_new()
     var arena = paged_new()
-    let status = run_ct_pass(pg, ast, links, src, edits, arena, fuel, deadline)
-    if (status != 0) { return "ERROR " + diagnostic_name(status) + "\n" }
+    var ct_errors = List<int>.new()
+    let status = run_ct_pass(pg, ast, links, src, edits, arena, cap_granted("cte.meta.fields/v1"), ct_errors, fuel, deadline)
+    if (status != 0) {
+        // A budget verdict carries no row; report it at the module start.
+        var at = 0
+        if (ct_errors.len() > 0) { at = ct_errors.get( 0) }
+        return "ERROR " + diagnostic_name(status) + " " + location(ast, at, bases) + diagnostic_stage(status) + "\n"
+    }
     if (paged_len(edits) == 0) { return "none" }
     var module = 0
     for (module < paged_len(roots)) {
