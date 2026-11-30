@@ -6438,7 +6438,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
 - **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
 
-## D-1167-05 — AC 宿主车道不投递 `Tick`（OPEN，2026-11-30 PLAN-1167 T-02b 实测）
+## D-1167-05 — AC 宿主车道不投递 `Tick`（**已关闭 2026-11-30**，PLAN-1167 auto-ui `b46a5f10`）
 
 - **现象**：024-charts 构建/装载通过后，`AcGuestEngine::load_package` 直接拒：
   `acmod.call.rejected: the module has a 'Tick' handler; timer-driven handlers are not delivered by this arm`。
@@ -6449,8 +6449,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   并把 AC 引擎纳入 Tick 泵，`dispatch_event(instance,"Tick",None)` 走 `acmod.call`（payload 0）；
   ②保持拒绝但在页级具名说明（会永久挡住图表类页）。
 - **owner**：AC 宿主的时钟面（引擎 API + 泵 + 派发）。
+- **修复**：`AcGuestEngine` 增 `tick_interval_ms()`（同一 AV 规则：有 `.Tick` handler 且有
+  `interval` cell 即 250ms）与 `live_identities()`；宿主 Tick 泵同时覆盖 AC 引擎，`Tick` 以
+  组件载荷（int 0）走 `acmod.call`；装载期的一刀切拒绝删除。
+- **证据**：**024-charts 全项通过**（`seed=list:6`、`monthly=list:6`，记录元素逐字段读回；
+  `interval=int:400` 等标量齐全）；auto-ui AC 套件单线程 20/20；本分支 WAVE2 **68/107**。
+- **残余**：AC Tick 的**真窗帧**尚未产出（V-AC-DESKTOP 需交互式桌面），值级通项已由页级
+  oracle 覆盖。
 - **关闭条件**：含 `Tick`+`interval` 的 AC 页在宿主中按间隔收到 Tick（值级用例 + 真窗帧），
-  024-charts 进入通项。
+  024-charts 进入通项。—— 值级与页级已满足；真窗帧由 V-AC-DESKTOP 单独承接。
 
 ## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
 

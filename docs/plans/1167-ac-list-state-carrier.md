@@ -149,13 +149,16 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       （无浮点 `%`、无 libm），AC 模块的浮点取余与解释器逐位一致。门禁 `acmod_state_lane` **7/7**
       （7.5 % 2.0 = 1.5、除数 0 = NaN）。**024-charts 构建并装载成功**，首错前移为 Tick 投递
       （D-1167-05：AC 车道无 Tick 泵，属宿主时钟面）。
-- **WAVE2 基线（本分支，四块并行重测 + 按输入去重）**：**67/107**（本轮前 66/107；014 由
+- [x] T-03 D-1167-05 修复（auto-ui `b46a5f10`）：AC 引擎增 `tick_interval_ms()`/`live_identities()`，
+      宿主 Tick 泵覆盖 AC 车道（`Tick` 以 int 载荷走 `acmod.call`），装载期拒绝删除。
+      **024-charts 全项通过**（`seed=list:6`、`monthly=list:6`）；AC 套件单线程 20/20。
+- **WAVE2 基线（本分支，两轮四块并行 + 按输入去重）**：**68/107**（本轮前 66/107；014、024 由
       `build-pkg` 转 ok）。与 1097 分支的 70/107 差 **4 个图表 widget**（`line/area/bar/donut-chart`
       报 `app::alertdialog: unknown function toast`）——已在 `dd99a20dba`（本轮改动之前）逐页复现，
       归因为本分支缺少 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），不是本轮回归。
-      余下 40 个失败的最大桶仍是包/模块门（16 页 `bind source.undefined` / `unknown function`），
-      属 1097 包派生面；本车道面只剩 012（`av.text.scan/1`）、013（`list_field_view`，D-1167-02）、
-      024（Tick，D-1167-05）。
+      余下 39 个失败的最大桶仍是包/模块门（16 页 `bind source.undefined` / `unknown function`），
+      属 1097 包派生面；本车道面只剩 012（`av.text.scan/1`）、013（`list_field_view`，D-1167-02）
+      与 1 页 `http.client/1`（HTTP 宿主面，不属本计划）。
 - [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
       （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
       `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 存在时把 in-process 集合库作为第二支撑库传入。
