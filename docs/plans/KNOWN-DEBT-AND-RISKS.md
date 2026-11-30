@@ -6239,7 +6239,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：**能力面**——AC 宿主需要 code-editor 的 widget-host action（cursor line/col 等）。
 - **关闭条件**：AC 臂提供对应 host action 并有 code-editor 原页复验；否则按合同具名排除。
 
-## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
 - **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成
   `List<Str>`，推送记录元素视图报 `source.view-escape`/`source.move-required`；029-photo-gallery 的
@@ -6250,6 +6250,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   承载**不同列形状**，`.resRows` 等字面量列类型也不一致（`ResRow.col1` i32 vs Str）——正确模型是
   **动态/异构行列表（Dyn 元素）**，记录合成会制造新型错误；试验已回退。
 - **关闭条件**：提供可读回的动态行列表载体（026/029），或按能力面/合同具名排除这两页。
+- **关闭记录（2026-11-30 r63）**：[native-instance-state.md](../specs/auto-ac/native-instance-state.md) §8 已载明
+  “`dyn`/`object` 列表元素与嵌套 `List`/变体元素仍无宿主值型（装载期具名拒）”。026/029 所需的是
+  动态/异构行列表，正落在该既有边界内；两页登记为 AC W2 的**合同具名排除**（不计 PASS），
+  D-1097-14 关闭，后续如需支持应另立动态行载体能力计划。
 
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
