@@ -673,6 +673,23 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 27 | from: work | 
   `1086.return-local-view`（局部视图跨返回边界）、`14_borrow.017`（AV MIR mut-conflict 判定）。
 - 证据锚：`scratch/run-r27-a/report.json`、`run-r27-b/report.json`（533 行全绿）、
   `target/test-groups/run-5gysz3_g/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 28 | from: work | to: work | status: executing | outcome: pass（+1 行：catch 后调用方绑定存活） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `9729c35694`） | next: work（T-03 余 2；调度余 4；生成器债；再复审）
+
+- **运行期修复（catch 路径）**：受保护调用的错误拦截臂此前会执行「传播退出的清理」，
+  把调用方仍存活的绑定（如 json 接收者记录）一并释放；被 `catch` 后继续使用即触发
+  `trap:ListIndex`。现拦截臂只释放该调用自身的临时（`l<id>___agg_*`），调用方的用户
+  绑定保持存活（真正的传播退出仍在 `else` 分支清理）。
+- `1124.json-dynamic-tree` 由此转绿（`get_str("n")` 的 TypeError 与 `get_int("missing")` 的
+  JsonError 均被捕获，计数 2，返回 42）。
+- 语料 A2R 533→**534**；本地全量 **534/534 PASS**；受治理组 **PASS**
+  （`prepared/b16fb8649a534d44`、`run-_x13wkzz`、534 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `28a48505…`）。
+- 记账：429 = **338 已采纳 + 91 待办**（python 67 / modules 9 / scheduler 4 / generator 6 /
+  ffi 2 / t03-residual 2 / t04-package 1）。
+- T-03 余 2：`1086.return-local-view`（局部视图跨返回边界）、`14_borrow.017`（AV MIR
+  mut-conflict 判定，A2R owned 文本读=拷贝，属语义差异需裁定）。
+- 证据锚：`scratch/run-r28-a/report.json`、`run-r28-b/report.json`（534 行全绿）、
+  `target/test-groups/run-_x13wkzz/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
