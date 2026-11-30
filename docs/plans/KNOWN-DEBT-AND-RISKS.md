@@ -6216,6 +6216,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **r55 进展**：owned 元素归一部分已交付（auto-lang `9c23315cac`，对象字面量推入 `[]Record` 视为
   fresh 构造、Dyn 字段物化、借用 str 拥有）；临时注解下 `calendar_util:114` 的 move-required 消除，
   首错前移到 `app::app:67` 的 `self` computed view-data 绑定面。剩余：AGE 返回注解推断 + 视图绑定面。
+- **r58 进展**：page-only 求值器的跨单元类型可见性已交付（auto-lang `b609498c48` + auto-ui `74aec225`
+  的 `ac.source.page-only-type-bridge/1`：未声明且未导入的兄弟记录注入单元本地副本）。016 首错前移到
+  `app::app:67:30: no local named self`（computed view-data 叶求值，D-1166-03）。
 - **r57 进展**：模块 fn 局部列表元素类型推断已交付（auto-ui `6b612d4a`：`var cells = []` + 对象字面量
   push → 合成 `CellsRow` 并重写局部；auto-lang `0128afb980` 包级补全固定点）。016 的 `days` 推断错误
   消除，首错前移到 `unknown type CellsRow`（page-only computed evaluator 的跨单元类型可见性）。

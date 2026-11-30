@@ -1155,3 +1155,18 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **回归**：WAVE2 **81/107**、无回归（`wave2-p12-107.json`）；`ace-core --lib` 126 过 / 2 红
   （master 既有）；`age_package` 18/18；`ace_node_desktop_ac` 20/20；新增单测
   `plan1097_infers_a_module_fn_local_list_record`。
+
+### 2026-11-30 r58 · page-only 求值器类型桥落地：016 前移到 computed view-data 叶
+
+- **实现**：新增 `ac.source.page-only-type-bridge/1`（auto-ui `74aec225` 由 AC 引擎声明；
+  auto-lang `b609498c48` 在绑定器实现）——对含 `__age_p_hidden_` 前缀的 page-only 求值器，
+  若其签名引用的记录既未在本单元声明、也未被 import，则从兄弟单元注入一份**单元本地**声明副本
+  （仅当其字段类型已可见）。AC 事件程序随后丢弃这些求值器，副本不进入事件程序；AV 车道不带该
+  capability。import 守卫避免“已导入类型再注入”的 `module-duplicate-declaration`。
+- **016 结果**：`unknown type CellsRow` **消除**，首错前移为
+  `bind source.undefined: app::app:67:30: no local named self`（`text .month_label` 的 computed
+  view-data 叶求值面，D-1166-03 同族）。证据 `wave2-diag-016m.json`。
+- **回归**：WAVE2 **81/107**；全量对比仅 016 首错前移（filetree/treeview 为既有 MIR clone-type
+  摆动），015/021/027/028/029 回到各自原首错，无 duplicate 回归（`wave2-p14-107.json`）；
+  `ace-core --lib` 126 过 / 2 红（master 既有）；`ace_node_desktop_ac` 20/20。
+- **016 剩余**：computed view-data 叶在事件车道的求值（`self` 绑定物化），属 D-1166-03 视图数据面。
