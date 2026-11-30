@@ -79,7 +79,7 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
 | modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
-| scheduler（`17_async/*`） | 4 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
+| scheduler（`17_async/*`） | 5 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
 | generator（`1089.*`） | 6 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：**两条均为 C provider 冻结域边界**——A2R FFI 域为 rust-only（`a2x.foreign-kind`）；`c-header-spelling-rejected` 的 `source.use-rs.provider` 诊断在 AV 侧由 prepared C closure 的 family 校验产生（AV 测试 `plan1125_c_header_spelling_reaches_the_source_rejection`），无 C closure 即无从产生 |
 | t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
@@ -690,6 +690,24 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 28 | from: work | 
   mut-conflict 判定，A2R owned 文本读=拷贝，属语义差异需裁定）。
 - 证据锚：`scratch/run-r28-a/report.json`、`run-r28-b/report.json`（534 行全绿）、
   `target/test-groups/run-_x13wkzz/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 29 | from: work | to: work | status: executing | outcome: pass（T-03 余 1；撤下顺序依赖行） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `c85cfba6a3`） | next: work（最后 1 条 T-03；调度余 5；生成器债；再复审）
+
+- `1086.return-local-view` 转绿（A2R 具名拒）：Return 降落新增 **borrow-escape** 判定——返回
+  帧内局部派生出的 `str` 视图（`let v = s.view` 等）在 lowering 处具名拒；根为 param/capture 的
+  视图仍合法返回。行按 `backend/a2x.unsupported-expr` + `message-contains: borrow-escape` 表述。
+- **撤下顺序依赖行** `1090.typed-handle-return`：该行断言跨任务打印顺序（`one\ntwo`），
+  而 A2R 调度器是 1116 规范的 **std 线程 + 有界通道** 并发模型，不保证跨任务执行序；
+  实测双跑出现 `two\none`（flaky），从冻结视图撤下并在台账记为调度模型边界
+  （AV 协作式顺序 vs A2R 线程并发），不充 PASS。
+- 语料 A2R 535→**534**（+borrow-escape −顺序行）；本地全量 **534/534 PASS**；受治理组
+  **PASS**（`prepared/5ee27e6514a340ed`、`run-2u2ulwv6`、534 PASS / 520 SKIP / 956 NOT_RUN、
+  exit 0、run sha `680c5f8e…`）。
+- 记账：429 = **338 已采纳 + 91 待办**（python 67 / modules 9 / scheduler 5 / generator 6 /
+  ffi 2 / t03-residual 1 / t04-package 1）。
+- T-03 余 1：`14_borrow.017`（AV `mir.mut-conflict`；A2R owned 文本读=拷贝 → 程序合法运行，
+  属规范记载的语义差异，待复审裁定是否按 A2R 契约表述）。
+- 证据锚：`scratch/run-r29-a/report.json`、`run-r29-c/report.json`（534 行全绿）、
+  `target/test-groups/run-2u2ulwv6/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
