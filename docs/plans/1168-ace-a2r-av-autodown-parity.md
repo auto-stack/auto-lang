@@ -79,7 +79,7 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
 | modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
-| scheduler（`17_async/*`） | 5 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
+| scheduler（`17_async/*`） | 4 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
 | generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
 | t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
@@ -625,6 +625,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 24 | from: work | 
   ffi 2 / t03-residual 4 / t04-package 1）。
 - 证据锚：`scratch/run-r24-a/report.json`、`run-r24-b/report.json`（530 行全绿）、
   `target/test-groups/run-0blneucy/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 25 | from: work | to: work | status: executing | outcome: pass（+1 行：可捕获的 scheduler await） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `7176147bf6`） | next: work（T-05 生成器/FFI 残余；再复审）
+
+- T-05 调度语义：`a2x_sched_await`/`await_any` 改为**可捕获**（消耗/关闭/未知 future →
+  `Err(AutoTrap::LangError)`，普通 `try`/`catch` 可见，不再进程级 abort）；`go` 现**消耗** deferred
+  （清空 awaiter 槽），迟到 `await` 即 language error。
+- 行重述：`1090.consumed`/`1090.unhandled-future` 按新语义重述（前者转 trap 行、后者仍为
+  跨线程 abort 的具名 run-stage 失败）；`1090.late-reply` 转绿（`delivered` + `trap:LangError`）。
+- 语料 A2R 530→**531**；本地全量 **531/531 PASS**；受治理组 **PASS**
+  （`prepared/c14e8d9a6ec84814`、`run-q8521xgh`、531 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `f656000a…`）。
+- 记账：429 = **335 已采纳 + 94 待办**（python 67 / modules 9 / scheduler 4 / generator 7 /
+  ffi 2 / t03-residual 4 / t04-package 1）。
+- 剩余 scheduler 4：`unreplied`（AV 的 scheduler 死锁检测，我方 await 会挂起——具名缺口）、
+  `named-variants`/`external-enum-msg`（变体消息需 SchedValue 变体载荷）、cookbook `~uint` body。
+- 证据锚：`scratch/run-r25-a/report.json`、`run-r25-b/report.json`（531 行全绿）、
+  `target/test-groups/run-q8521xgh/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
