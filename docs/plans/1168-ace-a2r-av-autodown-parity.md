@@ -66,6 +66,27 @@ affects: [auto-a2r, auto-test-case, ace-migration]
 `value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
 诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
 
+### 具名边界与残余工作（T-01 复核，round 13）
+
+对 r12 余额 30 条按**现行规范**逐族复核（引用 1116 已审落主规范，不新造裁定）：
+
+| 族 | 行数 | 处置 | 规范依据 |
+|---|---|---|---|
+| 模块脚本全局 / 模块初始化诊断（`1085.*`） | 10 | **具名边界**：多模块（包）工程走 a2x-store 包冷路径，`ProjectInputs` 现单源限制；单文件语言车道不承担模块全局 | `docs/specs/auto-a2r/project-runtime-and-distribution.md` §工程构建与仓外分发「具名边界」 |
+| 生成器 close/finally 捕获 List 视图 | 7 | **具名债**（owner：1116 生成器状态表示）：跨挂起捕获 List 视图参数需真共享句柄别名；`A2xList` 为 904 冻结拥有式 Vec，当前 A2R 逐读克隆（状态字段 owned 快照） | 同上 §调度与生成器运行时「具名债」 |
+| Rust FFI（`1093.*`） | 5 | **T-05 接线**：车道已支持 prepared `foreign` 段（与 AV 同形状）；缺的是 A2R 语料行的 provider 准备/传递（AV 适配器已具备） | 同上 §同源 `use.rs` 外库 |
+| `1124.json-dynamic-tree` | 1 | T-03 残余：动态树构造语义（运行值 17≠42），须单独定位 | — |
+| `1086.return-local-view` | 1 | T-03 残余：局部视图跨返回边界（AV `mir.borrow-escape` / A2R 生成码触 rustc 借用错），须具名 reject 或 sound 克隆返回 | — |
+| async（`1090.recovery-after-error`） | 1 | **具名债**：跨线程陷阱传播归 catch 链（规范已记） | 同上 §调度与生成器运行时 |
+| `cookbook.asynchronous.002_timeout` | 1 | T-03 残余：`~uint` 体入口适配 | — |
+| CT `capability-revoked` | 1 | T-03 残余：A2R 侧无撤销注入通道 | — |
+| `1085.competing-entries` / `initializer-cycle` | 2 | 同模块边界（模块声明诊断） | 同上 |
+| `14_borrow.017` | 1 | T-03 残余：mut-conflict 仅在 AV MIR verify 侧成立，A2R 语言车道接受并真实运行 | — |
+
+结论：T-03 在「普通源 + 单文件」适用域内闭合；模块 / 生成器 / 跨线程 catch 三族依现行规范为
+具名边界或具名债（随 1116 规范与 owner 跟踪，不充 PASS）；FFI 5 行由 T-05 接线后补跑；
+T-03 残余 5 行按上表逐条定位。
+
 ### 逐 Case 对账与闭合
 
 T-01 用现行 suite inventory 与 1096/M2 公共义务重冻。台账每行记录 AV Case/check 和义务、原始源码与项目闭包 digest、A2R check/目标动作、适用平台和旧条件、独立预期、实际运行状态、证据或责任方。新增或移动 Case 须能追溯原义务。对有多个 check 的 Case 按义务对账，避免一个标量通过替代同 Case 的诊断、效果或资源义务。
