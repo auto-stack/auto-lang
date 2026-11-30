@@ -804,3 +804,12 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - 013-todo 新首错 `list_field_view`：**collections 车道也没有该指令的 lowering**（仅 av-core 解释器/ABC
   与 verify 有）——是 native 两车道共同的前端/desugar 缺口，不属状态根车道遗漏；013 转出 1167 的
   增量队列，登记为跨车道待办。WAVE2 仍 70/107。
+
+### 2026-11-30 r38 · T-03 回填：Object 面落地，014 首错进到代码生成体量
+
+- 1167 `ad521730a5`：`Object{elem}` 槽位、`ObjectNew/ObjectGet/ObjectSet`、Object 列表元素（共享引用）
+  全部落地；acmod 套件 8/6/2/13/3 全绿。
+- 014-weather 复测：集合/对象 lowering 全过，首错变为
+  `Compilation(CodeTooLarge)`（`weather_data_hourly_for`）——生成函数体量超限的新类，登记 D-1167-03。
+- 012/013/024 首错不变（`av.text.scan/1` / `list_field_view`（D-1167-02）/ record 元素 T-02b）。
+  WAVE2 仍 70/107。

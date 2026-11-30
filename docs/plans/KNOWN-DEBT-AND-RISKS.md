@@ -6392,6 +6392,16 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：视图数据列表元素按 owned 规则物化（`.move` 或新建）或给出页面级具名边界，
   029 不再以该诊断首错。
 
+## D-1167-03 — 对象列表构建函数在 native 代码生成期 `CodeTooLarge`（OPEN，2026-11-30 PLAN-1167 T-03 实测）
+
+- **现象**：014-weather 的 `d_p3_appm12_weather_data_hourly_for` 在 cranelift 定义函数时返回
+  `Compilation(CodeTooLarge)`；该函数由对象列表构造（`[{…}, …]` 视图数据）生成。
+- **归因（待核）**：生成函数的 IR/机器码体量超限——可能来自列表/对象构造在循环内的逐元素展开，
+  或本车道每个集合操作引入的额外块/栈槽（`scratch_cell` 每次新建 16B 槽与分支块）。需按该函数的
+  MIR 体量与实际循环结构定位（dump 钩子 `AC_DUMP_MIR` 目前在 emit 之后，需前移）。
+- **owner**：状态根 × 集合构建的代码生成体量（循环内构造的复用/内联策略）。
+- **关闭条件**：该函数能成功定义（或以具名前端诊断拒绝该页），并用门禁用例覆盖"对象列表构造 > N 项"。
+
 ## D-1167-02 — `list_field_view` 在 native 两车道均无 lowering（OPEN，2026-11-30 PLAN-1167 T-03 实测）
 
 - **现象**：013-todo 的 `St_ToggleTodo` 在 `ListFieldView` 处被状态根车道具名拒；核对 `collections_lower`

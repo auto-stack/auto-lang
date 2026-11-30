@@ -191,6 +191,13 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       **013 新结论**：下一个缺口是 `list_field_view`——**集合车道本身也没有 lowering**（`collections_lower`
       无该指令臂，仅 av-core 解释器/ABC 与 verify 有），属 native 两车道共同的**前端/desugar 缺口**，
       不属状态根车道的遗漏；013 由此转出 1167 的增量移植队列（登记为跨车道待办）。
+- [x] T-03 Object 面（`ad521730a5`）：`Object{elem}` 槽位按 16B Cell 像；`ObjectNew`（staged Cell +
+      逐键 `mn_coll_object_set(initializing=1)` + `mn_coll_move` 到 dst）、`ObjectGet`（key 标签
+      1/2/3 + 元素描述符四字 + `def_element_from_cell`）、`ObjectSet`；Object 列表元素经
+      `mn_coll_clone` 共享，布局登记 `object` 元素类（宿主读回具名拒）。套件 8/6/2/13/3 全绿。
+      **014 复测**：全部集合/对象 lowering 通过，首错进到代码生成
+      `Compilation(CodeTooLarge)`（`d_p3_appm12_weather_data_hourly_for`）——新类：该生成函数的
+      IR/代码体量超限，需按循环/展开分析（记为 D-1167-03）。
 - [x] T-03 架构评估（Design 66 §6b）：**委派不在本计划内切换**——集合车道全槽 Cell+frame/globals 纪律
       与状态根类型化槽+epoch ABI 不同，单元级委派需逐参数 Cell↔类型转换，整程序委派则改 `ac.state/1`
       的 cell 与宿主读回契约（L2 设计议题）。计划继续增量移植；实测长尾：012 `av.text.scan/1`、
