@@ -12,6 +12,11 @@ use ace_core::source::packages::PackageModuleInput;
 use ace_native::{acmod, acmod_load};
 
 const THEMES: &str = r#"
+pub type Row {
+    label Str
+    n int
+}
+
 pub fn label() Str {
     return "Auto"
 }
@@ -237,4 +242,63 @@ fn a_second_instance_keeps_its_own_root() {
         "the other root is untouched"
     );
     assert_eq!(rooted.release(&mut b), 0);
+}
+
+
+const RECORD_LIST_ENTRY: &str = r#"
+use themes.themes: Row
+
+node ListDemo {
+    msg { Tick }
+    model {
+        var rows List<Row> = []
+        var n int = 0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Tick -> { .n = .n + 1 }
+    }
+}
+"#;
+
+/// D-1167-08: a package record list with an EMPTY initializer keeps its
+/// element identity. The init writes a dynamic `[]`, so the cell's type must
+/// come from the field's declaration — never from the assigned value.
+#[test]
+fn a_package_record_list_keeps_its_element_identity() {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-package-lane-{}-record-list",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let product = acmod::build_root_package(
+        &units(RECORD_LIST_ENTRY),
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &[
+            std::path::PathBuf::from(runtime()),
+            std::path::PathBuf::from(
+                std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+                    .expect("the in-process collections runtime"),
+            ),
+        ],
+    )
+    .unwrap_or_else(|e| panic!("record list package builds: {e}"));
+    assert!(
+        product
+            .receipt_json
+            .contains("\"elements\": {\"kind\": \"record\""),
+        "the list cell declares record elements: {}",
+        product.receipt_json
+    );
+    // The pair must load: a `dyn` element class is what the host refuses.
+    let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
+    acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
+    let _ = std::fs::remove_dir_all(&dir);
 }

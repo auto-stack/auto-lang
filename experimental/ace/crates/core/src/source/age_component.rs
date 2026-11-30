@@ -7309,7 +7309,13 @@ pub(crate) fn model_type(
     // The package Store projection uses `[]` for untyped mutable lists.
     // Legacy package text lists also keep the dynamic element type used for
     // values from JSON. Other declarations still use their element annotation.
+    // D-1167-08: the dynamic rule is for an UNTYPED mutable list (a bare
+    // `[]`/`List` whose element type the store projection leaves open). A
+    // list with an explicit element annotation (`List<Todo>`) keeps it even
+    // when its initializer is empty — otherwise the store's record list
+    // degrades to `List<dyn>` on the root.
     let empty_dynamic_list = package_lists
+        && field.collection_type.is_none()
         && (matches!(
             field.ty.trim().strip_prefix("[]").map(str::trim),
             Some("" | "str" | "Str")
