@@ -6263,6 +6263,17 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：上述两处随 D-1097-13（AC-HOST，031 末段为 `auto.json.parse.v1`）同批落地并由
   031-paint 原页复验；单独落地时须有页转绿或其他同族页证据。若最终以合同具名排除 031，
   两条一并按排除关闭并记录理由。
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（OPEN，2026-11-30 PLAN-1097 T-03b 探测）
+
+- **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
+  取得声明元素型后，`mir.clone-type` 消失，但下一关为
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`——对象字面量转记录时，
+  嵌套 `List<Record>` 字段经 `DynPack` + `DynTake` 聚合，非“可擦除闭包”被验据拒。
+- **归口**：lowering 的 aggregate/object→record 构造面——嵌套列表字段应直接 `ListNew`+逐元素
+  `push`（与 016/038 的记录元素构造同路），而不是 Dyn 值域中转。
+- **关闭条件**：上述路径改为直接构造并由 treeview/filetree 原页复验（或按合同具名排除）。
+- **备注**：本次探测改动（声明元素型覆盖 + `List<Record>` 初值规范化）已回退，未入库。
+
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
 - **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成

@@ -1313,3 +1313,22 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   同归 D-1097-11。WAVE2 仍 **84/107**，p20→p21 无页增减、无页转红；029 的首错文本
   随同一路径变化（仍属合同排除，不计 PASS）。
 - **回归**：`ace-core --lib` **126 过 / 2 红**（master 既有）。
+
+### 2026-11-30 r68 · D-1097-11 future 承载面定位：AC 事件车道无 await/后端服务入口
+
+- **最小复现**：015-notes `on Init { .notes = list_notes() }`；`list_notes` 来自
+  `back.api`（`#[api]` 端点）。auto-ui 的 `ace_back_api` 为前端生成的客户端声明返回
+  `~T`（single-layer future），调用方需 `.await`；AC 事件程序直接以 future 值赋给
+  `[]Note` 字段，verify 报 `expected list, found future`（015 32 处、019 7 处、023 20 处）。
+- **车道现状**（native `lower.rs`）：stateful 面只承 `auto.widget.storage.get/set.v1` 与
+  `auto.widget.time.now-sec.v1` 三个内置服务；`MirInstr::HttpCall` 一律
+  `http.client/1 calls are outside the native surface`，`Sched*`（含 `SchedAwait`）仅在
+  `LowerMode::Sched` 车道可发射。即 AC 事件车道**没有任何后端/HTTP 服务入口，也没有 await 承载**。
+- **结论**：D-1097-11 不是 resolver 的类型小缺口，而是 AC-HOST 的异步/后端服务能力面：
+  需要 (a) 宿主服务注册（back.api 端点 / http.client）与 (b) 在 stateful 车道把
+  `Await` 落成该服务的同步/回调桥。属 D-1097-13 同族、需要在宿主侧设计后落地。
+- **附带探测**（未入库，已回退）：treeview/filetree 的
+  `List<TreeNode> = [ {…} ]` 模型初值给了声明元素型后，克隆错消失但暴露
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`——
+  对象字面量转记录时嵌套列表字段仍走 `DynPack/DynTake` 聚合路径，需在 lowering 直接构造
+  嵌套列表（记 D-1097-16）。两 worktree 干净。
