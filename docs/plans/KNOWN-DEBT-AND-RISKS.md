@@ -6242,6 +6242,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
 
+## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **缺口 1**：Auto profile 的 owned `str` 局部**值拷贝绑定**。`var up1 str = ch1`（whole-local read）
+  在 `hir_adapter.rs` 的 Let/Assign 里走 `Move`，源局部被转移，后续读即
+  `mir.use-after-move`（031-paint `paint_color.at:47-51` 最小复现）。实现方向：dst 为 owned `Str`
+  且初值是 `ReadLocal` 时发 `Clone`（不再 `Move`）；试做经 WAVE2 107 无回归（84/107）验证。
+- **缺口 2**：动态/容器元素的 ListGet 出口。`pxs[i]`（`List` 动态元素）dst 为 `Dyn` 或 owned `Str`
+  时 `def_element` 只认标量/宽标量（T-01b2 具名拒）。实现方向：owned `Str` 走
+  `mn_coll_str_copy`→`ac_rt_own_from_lit` 并释放 retained Cell；`Dyn`/`List`/`Place` 采纳 Cell 镜像。
+- **关闭条件**：上述两处随 D-1097-13（AC-HOST，031 末段为 `auto.json.parse.v1`）同批落地并由
+  031-paint 原页复验；单独落地时须有页转绿或其他同族页证据。若最终以合同具名排除 031，
+  两条一并按排除关闭并记录理由。
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
 - **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成

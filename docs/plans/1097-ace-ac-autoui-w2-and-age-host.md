@@ -1259,3 +1259,21 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `cargo t ace-native` 384/387，3 红均为 `sched_m2_1067` 的 `mn_pio_*` 缺符号
   （D-1129-06 默认工具档既有，已在本轮主检出复现同样 3 红）。
 - **分母**：84/107 中 2 页（026/029）为合同排除，实际待清 **21 页**；T-04/T-09 仍按用户裁定挂起。
+
+### 2026-11-30 r65 · 031-paint 诊断：两处 lowering 缺口已定位（试做回退，首错到 AC-HOST）
+
+- **首错**（`wave2-p19` 前）：`component-mir: mir.use-after-move: read of moved slot ch1 (view source)`。
+  真语料 `paint_color.at`:47-51 为 `var ch1 str = raw.substr(i2, 1)`、`var up1 str = ch1`；
+  Auto profile 的 `str` 是 owned text，`var x str = <whole-local read>` 在 Let/Assign 走 `Move`，
+  把源局部转移走，后续读 `ch1` 即 use-after-move。正确语义是 **值拷贝（Clone）**。
+- **第二处**：修掉后前移到 `pxs[i]`（`List` 动态元素）的 ListGet——dst 是 `Dyn`（再 `DynTake` 到
+  owned Str）或直接是 owned Str 时，`def_element` 只认标量/宽标量。owned Str 需要
+  “`mn_coll_str_copy` → `ac_rt_own_from_lit` + 释放 list_get 的 retained Cell”，Dyn/List/Place
+  需要采纳 Cell 镜像。
+- **试做结果**：两处按上述实现后，031 越过 `mir.use-after-move` 与列表元素读出，首错前移到
+  `mn.unsupported.widget-host: auto.json.parse.v1 needs the hosted widget-host service (AC-HOST)`
+  （`on_PickCommitted`）——与 025 的 `json.stringify.v1` 同属 D-1097-13 服务面；WAVE2 仍
+  **84/107**，p18→p19 逐页无增无减、无页转红（`wave2-p19-107.json`）。
+- **处置**：试做改动（`hir_adapter.rs` 的 Let/Assign 值拷贝判定、`lower.rs` 的 ListGet Str/Dyn
+  元素桥）**已回退，不入库**（无页转绿）。缺口记 D-1097-15，作为 AC-HOST 服务面落地时的同批前置；
+  两 worktree 干净。
