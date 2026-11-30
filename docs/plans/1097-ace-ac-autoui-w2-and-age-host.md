@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 28
+plan_revision: 29
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -1467,3 +1467,30 @@ auto-lang 提交 `f544af3aca`（`plan-1097-dev`）；auto-ui 无改动。
   本轮一并合入 master，见 §9 merge 行。
 - **未做**：treeview/filetree（仍在 `mir.clone-type`，D-1097-16 的构造层）；D-1097-15 缺口 2（列表元素读出）；
   D-1097-17（延迟释放队列，归 PLAN-1165 的 epoch 队列设计）；028/025 的 AC-HOST 服务面（D-1097-13）。
+
+### 2026-12-01 r73 · AC-HOST 服务面设计草案：Design 67（两层拆分，A 层拟作 T-03c）
+
+无代码改动；新增 [Design 67](../design/67-ac-host-service-face.md)（草案，待评审）并登记 `00-intro.md`。
+
+- **盘点（源码级，2026-12-01）**：剩余页的宿主面分两层——**A 模块内值服务**（纯函数，输入输出都是值）与
+  **B 宿主态服务**（需要宿主进程的状态或 I/O）。
+
+  | 页 | 首错 | 用到的宿主面 | 归层 |
+  |---|---|---|---|
+  | 028-launcher | `auto.json.stringify.v1` | `json.parse/stringify/has_key`、`storage.*`（已交付）、`ui.focus`（已交付） | A |
+  | 025-sys-monitor | `auto.json.stringify.v1` | `json.*`、`storage.*`、`back.api`（Http） | A ＋ B |
+  | 031-paint | `auto.json.parse.v1` | `json.parse`、`storage.*` | A（另欠 D-1097-15 缺口 2） |
+  | widgets/code-editor | `auto.widget.editor.cursor-line.v1` | 部件 action | B |
+
+- **A 层方案**：`mn_json_parse/stringify/has_key/number_f32` 进集合运行时，操作既有 `Cell`（运行时已依赖文本运行时、
+  Object/List 节点已持子 Cell），生成代码在 Stateful 的 `PlatformCall` 臂里发一条调用——与 storage/clock 同纪律；
+  所有权/释放/epoch 延迟释放全部复用，不新增释放点、不改装载契约。行为合同逐项对齐
+  `av-core::json_value`（整数→I32 否则 F64、Object 插入序、紧凑无空白、预算 1 MiB/256/65 536/64 KiB），
+  判别力以 **AV 与 A 层 stringify 字节逐字节相等** 为硬证据。
+- **B 层方向**：受控回调表（装载后、首个 handler 前一次性绑定；未绑定即 `ac.host.unbound-service`），
+  同步取值（`Http.get_json`）需要挂起/恢复 handler 帧——与 **D-1097-11 的 await 桥是同一机制，合并设计**。
+  否决"模块直接导入宿主 DLL"：`IMPORT_ALLOWLIST` 只收 `KERNEL32.dll`/`BCRYPT.dll`。
+- **拆分**：S1（运行时）＋ S2（lowering＋用例）体量小、无契约变更，拟作本计划 **T-03c**；S3/S4 改装载契约，另立计划。
+- **评审决策点**：R2 浮点拼写——集合运行时是 no_std，`core` 无浮点 `Display`/`FromStr`，要与 AV 的 `{x}` 逐字节一致
+  须引入 no_std 最短 round-trip 实现（推荐），或把非 i32 数值降级为具名拒（兜底，含小数的 JSON 页面因此不通）。
+- **未做**：设计评审；A/B 两层实施。T-04/T-09 仍按 r49 挂起；D-1097-16 构造层、D-1097-15 缺口 2、D-1097-17 不变。

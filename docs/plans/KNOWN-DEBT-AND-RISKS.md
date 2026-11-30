@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — code-editor 需要 AC-HOST widget 服务（cursor-line/cursor-col）（OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（OPEN，设计草案 Design 67；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6250,6 +6250,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
+- **进展（2026-12-01 r73，设计草案）**：[Design 67](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+  **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
+  不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
+  router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
+  **仍 OPEN**：设计待评审（决策点 R2：no_std 浮点拼写一致性），两层均未实施。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6867,9 +6872,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1168-05 — A2R 包车道残余缺口（OPEN，2026-12-01 PLAN-1168 复审 r2 登记）
 
-- **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 编译期命名空间 + `use auto.math.answer` + `#{answer(40)}`）需要工程上下文，单文件包车道报 `source.module-missing`；`av.parity.1085.list-global` 在 lowering 报 `list operand must be a whole-local read`（非标量全局的列表操作数路径）。
+- **现象**：`av.parity.1091.assembly-namespace-package`（`#in sys` 两臂条件 + `use auto.math.answer` + `#{answer(40)}`）在包车道报 `source.module-missing: unknown module auto.math`；单臂变体同源可解析并返回 `value:42`，故缺口是**死臂的分支内模块解析**，不是缺工程上下文。`av.parity.1085.list-global` 实际被**标量域类型检查**拒绝（`module global items has type list — only compute-surface scalar globals`），不存在 list-operand 路径。
 - **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
-- **关闭条件**：两行在包/工程车道实跑绿，或规范把 `#in sys` 与列表全局操作数列为具名边界。
+- **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
 
 ## 相关既有债
 
