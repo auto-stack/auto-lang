@@ -78,11 +78,11 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 | 待办族 | Case 数 | 处置与依据 |
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
-| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 15 | T-04 包车道：标量全局已通（round 18/19）；残余为 fixture 包名/嵌套模块路径/CT-in-package 等，见 §5 T-04「phase 2 残余」；非标量全局按规范「标量域」具名边界 |
+| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 13 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
 | scheduler（`17_async/*`） | 26 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
 | generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
-| t04-package（`1092/1095` 组合残余） | 5 | T-04：包内 CT `#{...}` 未服务、跨模块元数据/组合残余 |
+| t04-package（`1092/1095` 组合残余） | 3 | T-04：包内 CT 已接（round 20），残余为跨模块组合/元数据个别行 |
 | t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
 
 计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
@@ -545,6 +545,25 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 19 | from: work | 
   ffi 2 / t03-residual 5 / t04-package 5）；收据 `parity-receipt.json` 已按实跑重算。
 - 证据锚：`scratch/run-r19-a/report.json`（27 候选→19 绿）、`run-r19-b/report.json`（498 行全绿）、
   `target/test-groups/run-4a0uvjpt/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 20 | from: work | to: work | status: executing | outcome: pass（T-04 phase 3：fixture 包名/包内 CT/包身份，+4 行） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `a53769d75c`） | next: work（T-04 残余 3、T-05 生成器/FFI、再复审）
+
+- T-04 phase 3 落地：
+  - adapter 按源内 `use <pkg>.<module>...` / `use <module>.<item>` 推导**每个 fixture 的包名**
+    （`auto.*`/`one.*`/`two.*`/目录前缀包），并可带显式模块 `id`（嵌套 `support/lib.at`）；
+  - worker 的包前门改走 `compile_package_product_auto_prepared`，在 prepare 钩子里用同一
+    `CtService::for_auto` 服务包内 `#{...}` CT 需求（1092 元数据行由此转绿）。
+- 实跑新增 **4 行**绿：`1085.same-module-name-in-two-packages`（两包同名模块）、
+  `1091.readonly-module-value`（`auto.math` 包）、`1092.imported-record-metadata`（包内 CT）、
+  `legacy.17_modules.001_use_fn`（`auto.greet_mod` 带符号表）。语料 A2R 498→**502**。
+- 本地全量 **502/502 PASS**；受治理组 **PASS**（`prepared/22f6ff64277d21d1`、`run-swcjkzdg`、
+  502 PASS / 520 SKIP / 956 NOT_RUN、exit 0、run sha `241bfa2e…`）。
+- 记账：429 = **306 已采纳 + 123 待办**（python 67 / modules 13 / scheduler 26 / generator 7 /
+  ffi 2 / t03-residual 5 / t04-package 3）；收据 `parity-receipt.json` 已按实跑重算。
+- T-04 残余 3：`1122.legacy-global`（生成码编译错）、`diamond-initializer-order`（runtime marks
+  写 stderr 与 AV 空 stderr 预期）、`dependency-reexport-alias`（`pub use support.lib.answer`
+  的嵌套解析）。非标量全局仍为「标量域」具名边界。
+- 证据锚：`scratch/run-r20-a/report.json`（8 残余→4 绿）、`run-r20-b/report.json`（502 行全绿）、
+  `target/test-groups/run-swcjkzdg/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
