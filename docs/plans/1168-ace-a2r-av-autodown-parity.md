@@ -82,7 +82,7 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 | scheduler（`17_async/*`） | 5 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
 | generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
-| t04-package（`1092/1095` 组合残余） | 3 | T-04：包内 CT 已接（round 20），残余为跨模块组合/元数据个别行 |
+| t04-package（`1091/1095` 组合残余） | 1 | T-04：`#in sys` 编译期命名空间包行（assembly-namespace-package）待项目/包上下文解析 |
 | t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
 
 计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
@@ -611,6 +611,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 23 | from: work | 
   ffi 2 / t03-residual 4 / t04-package 3）。
 - 证据锚：`scratch/run-r23-a/report.json`、`run-r23-b/report.json`（528 行全绿）、
   `target/test-groups/run-3vn8xuce/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 24 | from: work | to: work | status: executing | outcome: pass（+2 行：任务组合与静态访问负例） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `af6bf3320a`） | next: work（T-05 生成器/FFI 残余；再复审）
+
+- 新增 **2 行**绿：
+  - `1095.task-language-composition`：`task` + `Task.spawn`/`ask`/`stop` 与对象/`finally` 的组合
+    真跑 `value:42`；
+  - `1092.ordinary-task-rejects-static-access`：非 `#[single]` 任务的静态访问负例行，
+    A2R 前端主因 `resolve/source.sched-singleton` 与 AV 同码同阶段。
+- 语料 A2R 528→**530**；本地全量 **530/530 PASS**；受治理组 **PASS**
+  （`prepared/66894522a1a2301b`、`run-0blneucy`、530 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `166ce941…`）。
+- 记账：429 = **334 已采纳 + 95 待办**（python 67 / modules 9 / scheduler 5 / generator 7 /
+  ffi 2 / t03-residual 4 / t04-package 1）。
+- 证据锚：`scratch/run-r24-a/report.json`、`run-r24-b/report.json`（530 行全绿）、
+  `target/test-groups/run-0blneucy/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
