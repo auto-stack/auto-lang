@@ -1661,6 +1661,168 @@ pub extern "C" fn fmodf(x: f32, y: f32) -> f32 {
     fmodf_pure(x, y)
 }
 
+// ---------------------------------------------------------------------------
+// PLAN-1167 D-1167-06 (012): the text scan family.
+//
+// `StrFind` answers the SCALAR index of `pattern` in `text` starting at the
+// scalar index `start` (-1 = miss; the AV interpreter's rule exactly), and
+// `StrTrim` trims space / tab / LF / CR at both ends. Both are exported for
+// the stateful lane; the pure halves below hold the semantics so the AV and
+// native lanes agree on every boundary (mid-scalar starts, empty pattern,
+// all-whitespace text).
+// ---------------------------------------------------------------------------
+
+/// The byte offset of scalar `index` in `text`, or None when the index is
+/// out of range or lands inside a scalar (the AV `scalar_boundary` rule).
+pub fn scalar_offset(text: &[u8], index: i32) -> Option<usize> {
+    if index < 0 {
+        return None;
+    }
+    let mut seen: i32 = 0;
+    let mut at = 0usize;
+    while at < text.len() {
+        if seen == index {
+            return Some(at);
+        }
+        at += 1;
+        while at < text.len() && (text[at] & 0xC0) == 0x80 {
+            at += 1;
+        }
+        seen += 1;
+    }
+    if seen == index {
+        Some(at)
+    } else {
+        None
+    }
+}
+
+/// The first byte position of `needle` in `haystack` (empty needle = 0).
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    let mut at = 0usize;
+    while at + needle.len() <= haystack.len() {
+        if &haystack[at..at + needle.len()] == needle {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The scalar count of a UTF-8 slice (continuation bytes excluded).
+fn scalar_count(text: &[u8]) -> i32 {
+    let mut count = 0i32;
+    for byte in text {
+        if (byte & 0xC0) != 0x80 {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// `find` in scalar-index domain: -1 on a miss, the start's scalar index plus
+/// the scalars before the hit otherwise.
+pub fn str_find_pure(text: &[u8], pattern: &[u8], start: i32) -> i32 {
+    let Some(offset) = scalar_offset(text, start) else {
+        return -1;
+    };
+    let tail = &text[offset..];
+    match find_bytes(tail, pattern) {
+        Some(byte) => start + scalar_count(&tail[..byte]),
+        None => -1,
+    }
+}
+
+/// The kept byte range after trimming space / tab / LF / CR at both ends:
+/// `(first byte offset, kept byte length)`.
+pub fn trim_range(text: &[u8]) -> (usize, usize) {
+    let is_space = |b: u8| matches!(b, b' ' | 0x09 | 0x0A | 0x0D);
+    let mut first = 0usize;
+    while first < text.len() && is_space(text[first]) {
+        first += 1;
+    }
+    let mut end = text.len();
+    while end > first && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    (first, end - first)
+}
+
+/// `ac_rt_str_find(text, text_len, pattern, pattern_len, start) -> i32`:
+/// the scalar index of the hit, `-1` for a miss, and a runtime status at
+/// `-2` or below for invalid input (never `-1`, so hit/miss/error split).
+#[no_mangle]
+pub extern "system" fn ac_rt_str_find(
+    text: *const u8,
+    text_len: i32,
+    pattern: *const u8,
+    pattern_len: i32,
+    start: i32,
+) -> i32 {
+    if text_len < 0 || pattern_len < 0 {
+        rt_fail(ERR_LEN_NEGATIVE);
+        return ERR_LEN_NEGATIVE;
+    }
+    if utf8_check(text, text_len as u32).is_err() || utf8_check(pattern, pattern_len as u32).is_err()
+    {
+        rt_fail(ERR_INVALID_UTF8);
+        return ERR_INVALID_UTF8;
+    }
+    let text_bytes = if text_len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(text, text_len as usize) }
+    };
+    let pattern_bytes = if pattern_len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(pattern, pattern_len as usize) }
+    };
+    let found = str_find_pure(text_bytes, pattern_bytes, start);
+    trace_line(|l| {
+        l.s("STR-FIND at=");
+        l.i(found);
+    });
+    found
+}
+
+/// `ac_rt_trim_range(ptr, len, out_first) -> i32`: the kept byte length
+/// written as the answer and the first kept byte offset into `out_first`;
+/// a negative status for invalid input.
+#[no_mangle]
+pub extern "system" fn ac_rt_trim_range(ptr: *const u8, len: i32, out_first: *mut i32) -> i32 {
+    if len < 0 {
+        rt_fail(ERR_LEN_NEGATIVE);
+        return ERR_LEN_NEGATIVE;
+    }
+    if utf8_check(ptr, len as u32).is_err() {
+        rt_fail(ERR_INVALID_UTF8);
+        return ERR_INVALID_UTF8;
+    }
+    let bytes = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(ptr, len as usize) }
+    };
+    let (first, kept) = trim_range(bytes);
+    if !out_first.is_null() {
+        unsafe { write_volatile(out_first, first as i32) };
+    }
+    trace_line(|l| {
+        l.s("STR-TRIM first=");
+        l.i(first as i32);
+        l.s(" kept=");
+        l.i(kept as i32);
+    });
+    kept as i32
+}
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // The shim never panics by construction; if it ever does, die loudly

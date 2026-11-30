@@ -4331,6 +4331,75 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         .to_string(),
                 )
             }
+            // ---- PLAN-1167 D-1167-06: the text scan family ---------------
+            // `find` answers the scalar index (-1 miss, `<= -2` a runtime
+            // status — the runtime never uses -1 for an error), `trim` keeps
+            // space/tab/LF/CR off both ends and lands as a scalar count or an
+            // owned text, exactly as the interpreter does.
+            MirInstr::StrFind {
+                dst,
+                text,
+                pattern,
+                start,
+            } if self.mode == LowerMode::Stateful => {
+                let (tp, tl) = (self.use_ptr(*text)?, self.use_len(*text)?);
+                let (pp, pl) = (self.use_ptr(*pattern)?, self.use_len(*pattern)?);
+                let at = self.index_i32(*start)?;
+                let found = self.rt_i32_call(
+                    "ac_rt_str_find",
+                    &[types::I64, types::I32, types::I64, types::I32, types::I32],
+                    &[tp, tl, pp, pl, at],
+                )?;
+                let bad = self.fb.ins().icmp_imm(IntCC::SignedLessThan, found, -1);
+                let fail = self.ensure_status_fail_block();
+                let cont = self.fb.create_block();
+                self.fb.ins().brif(bad, fail, &[found.into()], cont, &[]);
+                self.fb.switch_to_block(cont);
+                self.fb.seal_block(cont);
+                self.def_scalar(*dst, found)?;
+            }
+            MirInstr::StrTrim { dst, view } if self.mode == LowerMode::Stateful => {
+                let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
+                let first = self.scratch_cell();
+                let first_addr = self.fb.ins().stack_addr(types::I64, first, 0);
+                let kept = self.rt_i32_call(
+                    "ac_rt_trim_range",
+                    &[types::I64, types::I32, types::I64],
+                    &[p, l, first_addr],
+                )?;
+                self.negative_guard(kept)?;
+                let first_byte =
+                    self.fb
+                        .ins()
+                        .load(types::I32, MemFlags::new(), first_addr, 0);
+                let wide = self.fb.ins().uextend(types::I64, first_byte);
+                let start = self.fb.ins().iadd(p, wide);
+                match self.reps[*dst as usize] {
+                    SlotRep::Scalar(_) => {
+                        let count = self.rt_i32_call(
+                            "ac_rt_text_scalars",
+                            &[types::I64, types::I32],
+                            &[start, kept],
+                        )?;
+                        self.negative_guard(count)?;
+                        self.def_scalar(*dst, count)?;
+                    }
+                    SlotRep::Pair { .. } => {
+                        let (owned, owned_len) = self.abic_call(
+                            "ac_rt_own_from_lit",
+                            &[types::I64, types::I32],
+                            &[start, kept],
+                        )?;
+                        self.negative_guard(owned_len)?;
+                        self.replace_owned_text(*dst, owned, owned_len)?;
+                    }
+                    _ => {
+                        return Err(format!(
+                            "PLAN-1167: str.trim destination slot {dst} has no text/scalar carrier"
+                        ))
+                    }
+                }
+            }
             MirInstr::StrFind { .. } | MirInstr::StrTrim { .. } => {
                 return Err("av.text.scan/1 instructions are outside the native profile".into());
             }
