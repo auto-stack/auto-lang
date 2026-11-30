@@ -59,9 +59,11 @@ use app.patterns.enum_payload_fields
 use app.patterns.match_source_patterns
 use app.semantic_tree.child_with_kind
 use app.semantic_tree.child_with_role
+use app.specs.claimed_specs
 use app.specs.declaration_claims
 use app.specs.nominal_owner
 use app.specs.spec_owner
+use app.specs.spec_row_by_name
 use app.specs.spec_witness_missing
 use app.semantic_tree.end_of
 use app.semantic_tree.first_child
@@ -136,6 +138,12 @@ pub fn mismatch_closure() int { return -95 }
 // PLAN-1142 T-06: a list HOF's predicate/step closure has the wrong result
 // lane (the oracle scores it at resolve: source.type-mismatch).
 pub fn mismatch_predicate() int { return -98 }
+// PLAN-1142 T-06: a parameterized type whose head names nothing at all is the
+// oracle's resolve-stage source.undefined ("no parameterized type named").
+pub fn undefined_type() int { return -75 }
+// PLAN-1142 T-06: two claimed specs provide the same member (the oracle's
+// resolve-stage ambiguous-candidates).
+pub fn ambiguous_candidates() int { return -76 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -400,6 +408,28 @@ fn function_category(category int) bool {
     return category == function_decl() || category == method_decl()
 }
 
+// The head word an annotation names, through an `ann-ty` wrapper and a
+// `generic-ty` application.
+fn annotation_head(pg List<int>, ast List<List<int>>, links List<List<int>>, ann int) int {
+    var at = ann
+    var guard = 0
+    for (guard < 4) {
+        if (at < 0) { return -1 }
+        if (kind(pg, ast, at) == "ident") { return at }
+        let generic = child_with_role(pg, ast, links, at, "generic")
+        if (generic >= 0) { at = generic }
+        else {
+            let word = child_with_role(pg, ast, links, at, "word")
+            if (word >= 0) { return word }
+            let inner = child_with_role(pg, ast, links, at, "name")
+            if (inner >= 0) { return inner }
+            at = first_child(links, at)
+        }
+        guard = guard + 1
+    }
+    return -1
+}
+
 fn annotation_of(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
     if (kind(pg, ast, row) == "enum-arm") { return child_with_role(pg, ast, links, row, "payload") }
     let annotation = child_with_role(pg, ast, links, row, "ty")
@@ -636,12 +666,14 @@ fn member_definition(pg List<int>, ast List<List<int>>, src List<List<int>>, dec
 // declared rows (they carry no body to bind), so the callable lane is built
 // from the member's own annotation facts. A witness value only needs the
 // member to exist and type; its concrete target is a later dispatch concern.
-fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
+// -1: no member of that name; 0: member found but its annotations are still
+// in flight; >0: the member's callable lane.
+fn spec_member_at(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, spec_row int, token int, fuel List<int>, deadline i64) int {
     let wanted = spelling(src, ast, token)
-    let end = end_of(ast, owner)
-    var row = owner + 1
+    let end = end_of(ast, spec_row)
+    var row = spec_row + 1
     for (row < row_count(ast) && start_of(ast, row) < end) {
-        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (!take_step(fuel, deadline)) { return -1 }
         if (kind(pg, ast, row) == "spec-member") {
             let name = child_with_role(pg, ast, links, row, "name")
             if (name >= 0 && spelling(src, ast, name) == wanted) {
@@ -657,12 +689,45 @@ fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
                     index = index + 1
                 }
                 let chain = intern_sequence(types, elements, fuel, deadline)
-                if (chain < 0) { return bind_budget() }
+                if (chain < 0) { return 0 }
                 return intern_type(types, function_kind(), paged_get(facts, result), chain, fuel, deadline)
             }
         }
         row = row + 1
     }
+    return -1
+}
+
+fn spec_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
+    let callable = spec_member_at(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
+    if (callable < 0) { return type_member() }
+    return callable
+}
+
+// PLAN-1142 T-06: a type that claims several specs inherits their members. A
+// member exactly one claim provides resolves to that spec's signature; a
+// member two claims provide is the oracle's ambiguous-candidates.
+fn claimed_member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, facts List<List<int>>, types List<List<int>>, owner int, token int, fuel List<int>, deadline i64) int {
+    var claims = paged_new()
+    let listed = claimed_specs(pg, ast, links, owner, claims, fuel, deadline)
+    if (listed != 0) { return listed }
+    var found = 0
+    var count = 0
+    var index = 0
+    for (index < paged_len(claims)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let spec_row = spec_row_by_name(pg, ast, links, src, paged_get(claims, index), fuel, deadline)
+        if (spec_row >= 0) {
+            let callable = spec_member_at(pg, ast, links, src, facts, types, spec_row, token, fuel, deadline)
+            if (callable >= 0) {
+                count = count + 1
+                found = callable
+            }
+        }
+        index = index + 1
+    }
+    if (count > 1) { return ambiguous_candidates() }
+    if (count == 1) { return found }
     return type_member()
 }
 
@@ -671,7 +736,13 @@ fn member_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Lis
         return spec_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
     }
     let member = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
-    if (member < 0) { return member }
+    if (member < 0) {
+        // No own member: the type may inherit one from the specs it claims.
+        if (owner >= 0 && owner < row_count(ast) && kind(pg, ast, owner) == "type-item") {
+            return claimed_member_type(pg, ast, links, src, facts, types, owner, token, fuel, deadline)
+        }
+        return member
+    }
     paged_set(uses, token, member)
     if (decl_category(declarations, member) == method_decl()) {
         return signature(pg, ast, links, facts, types, member, fuel, deadline)
@@ -1966,7 +2037,17 @@ pub fn infer_source(pg List<int>, ast List<List<int>>, links List<List<int>>, sr
             let annotation = annotation_of(pg, ast, links, row)
             if (annotation >= 0) {
                 let type_id = paged_get(facts, annotation)
-                if (type_id == 0) { return failure(errors, annotation, type_unknown()) }
+                if (type_id == 0) {
+                    // A head the binder could not resolve at all is the
+                    // oracle's undefined parameterized type, not an unresolved
+                    // inference variable.
+                    let head = annotation_head(pg, ast, links, annotation)
+                    if (head >= 0 && paged_get(uses, head) < 0 && kind(pg, ast, annotation) == "ann-ty") {
+                        let generic = child_with_role(pg, ast, links, annotation, "generic")
+                        if (generic >= 0) { return failure(errors, annotation, undefined_type()) }
+                    }
+                    return failure(errors, annotation, type_unknown())
+                }
                 paged_set(facts, row, type_id)
             } else {
                 if (category == type_decl()) {

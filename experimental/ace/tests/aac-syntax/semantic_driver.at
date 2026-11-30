@@ -62,6 +62,8 @@ use app.declarations.verify_with_witnesses
 use app.specs.instances_bound
 use app.specs.spec_witness_missing
 use app.typecheck.mismatch_predicate
+use app.typecheck.undefined_type
+use app.typecheck.ambiguous_candidates
 use app.foreign_contract.admit_foreign_provider
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
@@ -188,8 +190,33 @@ fn diagnostic_stage(code int) Str {
     if (code == instances_bound()) { return " resolve the type argument does not declare the spec as a witness" }
     if (code == spec_witness_missing()) { return " verify the argument type does not declare the spec" }
     if (code == mismatch_predicate()) { return " resolve the closure result lane does not match the list method" }
+    if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
+}
+
+// The head word of an annotation (through the ann-ty wrapper and a generic
+// application), used to name an undefined parameterized type in the report.
+fn annotation_head_word(pg List<int>, ast List<List<int>>, links List<List<int>>, row int) int {
+    var at = row
+    var guard = 0
+    for (guard < 6) {
+        if (at < 0) { return -1 }
+        if (kind(pg, ast, at) == "ident") { return at }
+        let generic = child_with_role(pg, ast, links, at, "generic")
+        if (generic >= 0) {
+            at = generic
+            guard = guard + 1
+        } else {
+            let word = child_with_role(pg, ast, links, at, "word")
+            if (word >= 0) { return word }
+            let name = child_with_role(pg, ast, links, at, "name")
+            if (name >= 0) { return name }
+            at = first_child(links, at)
+            guard = guard + 1
+        }
+    }
+    return -1
 }
 
 fn diagnostic_name(code int) Str {
@@ -261,6 +288,8 @@ fn diagnostic_name(code int) Str {
     if (code == instances_bound()) { return "source.instances-bound" }
     if (code == spec_witness_missing()) { return "source.type-mismatch" }
     if (code == mismatch_predicate()) { return "source.type-mismatch" }
+    if (code == undefined_type()) { return "source.undefined" }
+    if (code == ambiguous_candidates()) { return "ambiguous-candidates" }
     if (code == instance_unsupported()) { return "instance.unsupported" }
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }
@@ -439,7 +468,12 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
         var types = paged_new()
         let typed = infer_source(pg, ast, links, src, declarations, uses, mappings, foreign_signatures, foreign_layouts, facts, types, errors, fuel, deadline)
         if (typed != 0) {
-            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(typed) + "\n"
+            var stage = diagnostic_stage(typed)
+            if (typed == undefined_type() && errors.len() > 0) {
+                let head = annotation_head_word(pg, ast, links, errors.get( 0))
+                if (head >= 0) { stage = " resolve no parameterized type named `" + spelling(src, ast, head) + "`" }
+            }
+            return "ERROR " + diagnostic_name(typed) + " " + location(ast, errors.get( 0), bases) + stage + "\n"
         }
         var layouts = paged_new()
         var accesses = paged_new()

@@ -69,6 +69,26 @@ pub fn declaration_claims(pg List<int>, ast List<List<int>>, links List<List<int
     return false
 }
 
+// The spec declarations a type claims (`type X as A, B`), as ident rows.
+pub fn claimed_specs(pg List<int>, ast List<List<int>>, links List<List<int>>, type_row int, out List<List<int>>, fuel List<int>, deadline i64) int {
+    let tail = child_with_role(pg, ast, links, type_row, "tail")
+    if (tail < 0) { return 0 }
+    let specs = child_with_role(pg, ast, links, tail, "specs")
+    if (specs < 0) { return 0 }
+    var child = first_child(links, specs)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        var reference = child
+        if (kind(pg, ast, child) == "as-spec-tail") { reference = child_with_kind(pg, ast, links, child, "spec-ref") }
+        if (reference >= 0 && kind(pg, ast, reference) == "spec-ref") {
+            let name = child_with_role(pg, ast, links, reference, "spec")
+            if (name >= 0) { paged_push(out, name) }
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
 // The type word an annotation names (`T` in `x T`, `Op` in `op Op`).
 pub fn annotation_word(pg List<int>, ast List<List<int>>, links List<List<int>>, ann int) int {
     var node = ann

@@ -1435,11 +1435,12 @@ fn code_phase(code: &str) -> &'static str {
 /// are reported this way (PLAN-1142 r6); a report of any other shape states
 /// nothing and is identified by its code as before.
 fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
-    // PLAN-1142 T-06: every source-family rejection (and the inference
-    // conflict, which the original checker reports without the `source.`
-    // prefix) may state its own stage and message; the judge compares those
-    // against the oracle and never looks the stage up by code.
-    if !code.starts_with("source.") && code != "type-mismatch" {
+    // PLAN-1142 T-06: every source-family rejection (and the prefix-less
+    // codes the checker states itself — the inference conflict and the
+    // ambiguous spec-member candidates) may carry its own stage and message;
+    // the judge compares those against the oracle and never looks the stage
+    // up by code.
+    if !code.starts_with("source.") && code != "type-mismatch" && code != "ambiguous-candidates" {
         return None;
     }
     let mut parts = head.splitn(6, char::is_whitespace);
@@ -1749,6 +1750,17 @@ mod tests {
             message: None,
         };
         let run = judge_refusal_row(inference, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert!(run.gap.is_none());
+        // The prefix-less ambiguous-candidates verdict states its own stage
+        // too (several claimed specs provide the member).
+        let ambiguous = "ERROR ambiguous-candidates 0 1..5 resolve several claimed specs provide this member";
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("ambiguous-candidates".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(ambiguous, &want, None).unwrap();
         assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
         assert!(run.gap.is_none());
         // A success-oracle refusal keeps the earlier, more specific compiler
