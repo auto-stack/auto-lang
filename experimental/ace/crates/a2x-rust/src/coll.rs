@@ -422,6 +422,39 @@ pub fn a2x_dyn_pack_list(mut l: A2xList<A2xDyn>) -> A2xResult<A2xDyn> {
     a2x_coll_list_free(&mut l);
     Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
 }
+/// PLAN-1168 T-03: pack a TYPED (non-dyn) list into the shared dynamic list —
+/// the script-result position of a list literal with statically typed
+/// elements (`["a", "b"]`, `[1, 2]`). Elements move; the source is consumed.
+pub fn a2x_dyn_pack_list_i32(mut l: A2xList<i32>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Int(v));
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+pub fn a2x_dyn_pack_list_bool(mut l: A2xList<bool>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Bool(v));
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+pub fn a2x_dyn_pack_list_str(mut l: A2xList<A2xStr>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Str(v));
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
 
 pub fn a2x_key_text(s: &str) -> A2xKey { A2xKey::Text(s.to_string()) }
 pub fn a2x_key_int(i: i32) -> A2xKey { A2xKey::Int(i) }
@@ -702,15 +735,48 @@ pub fn a2x_lang_u64_i32(value: u64) -> A2xResult<i32> {
     i32::try_from(value).map_err(|_| AutoTrap::Overflow)
 }
 /// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
-/// scalar dyns render as their Display text — the same observation the AV
-/// lane's `channel: text/result` rows assert.
+/// scalars render as Display text, containers as the AV lane's literal
+/// rendering (`[a, "b"]`, `{k: 1}`; strings quoted inside containers, bare
+/// at the top level).
 pub fn a2x_dyn_entry_text(v: &A2xDyn) -> A2xResult<String> {
+    Ok(a2x_dyn_render(v, false))
+}
+fn a2x_dyn_render(v: &A2xDyn, quote_str: bool) -> String {
     match v {
-        A2xDyn::Int(i) => Ok(format!("{}", i)),
-        A2xDyn::Bool(b) => Ok(format!("{}", b)),
-        A2xDyn::Char(c) => Ok(format!("{}", c)),
-        A2xDyn::Str(s) => Ok(s.as_str().to_string()),
-        _ => Err(AutoTrap::DynType),
+        A2xDyn::Nil => "null".to_string(),
+        A2xDyn::Int(i) => format!("{}", i),
+        A2xDyn::Bool(b) => format!("{}", b),
+        A2xDyn::Char(c) => c.to_string(),
+        A2xDyn::Str(s) => {
+            if quote_str {
+                format!("\"{}\"", s.as_str())
+            } else {
+                s.as_str().to_string()
+            }
+        }
+        A2xDyn::List(l) => {
+            let items: Vec<String> = l
+                .borrow()
+                .iter()
+                .map(|e| a2x_dyn_render(e, true))
+                .collect();
+            format!("[{}]", items.join(", "))
+        }
+        A2xDyn::Object(o) => {
+            let items: Vec<String> = o
+                .borrow()
+                .iter()
+                .map(|(k, val)| {
+                    let key = match k {
+                        A2xKey::Text(s) => s.clone(),
+                        A2xKey::Int(i) => format!("{}", i),
+                        A2xKey::Bool(b) => format!("{}", b),
+                    };
+                    format!("{}: {}", key, a2x_dyn_render(val, true))
+                })
+                .collect();
+            format!("{{{}}}", items.join(", "))
+        }
     }
 }
 "#;
