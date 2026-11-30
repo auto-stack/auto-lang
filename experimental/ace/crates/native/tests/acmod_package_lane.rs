@@ -591,3 +591,99 @@ fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
     assert_eq!(&out[..written as usize], b"Auto");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 031-paint's `paint_color.px_node` shape, verbatim in its essentials: a
+/// PACKAGE module fn whose parameter is a bare `List` and which reads one
+/// element into an owned `str` local:
+///
+/// ```text
+/// fn px_node(pxs List, i int) str {
+///     var colr str = pxs[i]
+///     ...
+/// }
+/// ```
+///
+/// A bare `List` gives the element type `Dyn`, so the read lowers to
+/// `MirInstr::ListGet` — the arm that used to hand the element's raw bits
+/// word to `def_element`, which only answers scalars and refused every text
+/// element by name (`PLAN-1167 T-01b2: str/record list elements need the
+/// owned-node bridge`). An owned `[]str` element takes the place path and
+/// never reaches that arm, which is why the same read must be pinned HERE on
+/// the package lane, with a `List` parameter.
+const PX_NODE: &str = r##"
+pub fn px_node(pxs List, i int) Str {
+    var colr Str = pxs[i]
+    return colr
+}
+"##;
+
+const PX_ENTRY: &str = r##"
+use px_nodes.px_nodes: px_node
+
+node PaintProbe {
+    msg { Hit }
+    model {
+        var picked str = ""
+        var colors List = []
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Hit -> { .picked = px_node(.colors, 0) }
+    }
+}
+"##;
+
+/// D-1097-15 gap 2: the `ListGet` element read, on the package lane.
+#[test]
+fn a_dynamic_list_element_reads_into_an_owned_text_cell() {
+    if std::env::var("ACE_TEXT_RUNTIME_LIB").is_err() {
+        eprintln!("SKIP: ACE_TEXT_RUNTIME_LIB is not set");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("acmod-px-node-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut libs = vec![std::path::PathBuf::from(runtime())];
+    if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+        libs.push(std::path::PathBuf::from(collections));
+    }
+    let units = vec![
+        PackageModuleInput {
+            package: "px_nodes".to_string(),
+            version: "0.1.0".to_string(),
+            id: "px_nodes".to_string(),
+            source: PX_NODE.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: PX_ENTRY.to_string(),
+            provider: None,
+        },
+    ];
+    let product = acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    match product {
+        Ok(_) => {}
+        Err(error) => {
+            let text = error.to_string();
+            assert!(
+                !text.contains("T-01b2"),
+                "the list element read must not hit the owned-node bridge: {text}"
+            );
+            panic!("package px_node build failed: {text}");
+        }
+    }
+}

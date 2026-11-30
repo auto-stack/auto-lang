@@ -4341,12 +4341,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::ListGet { dst, base, index } if self.mode == LowerMode::Stateful => {
                 let bits = self.list_bits(*base)?;
-                let idx = self.v_num(*index)?;
-                let idx = if self.fb.func.dfg.value_type(idx) == types::I64 {
-                    self.fb.ins().ireduce(types::I32, idx)
-                } else {
-                    idx
-                };
+                let idx = self.index_i32(*index)?;
                 let out = self.scratch_cell();
                 let addr = self.fb.ins().stack_addr(types::I64, out, 0);
                 let r = self.coll_i32_call(
@@ -4355,8 +4350,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[addr, bits, idx],
                 )?;
                 self.negative_guard_reason(r, 14)?;
-                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
-                self.def_element(*dst, value)?;
+                // PLAN-1097 T-03e（D-1097-15 缺口 2）: the element Cell is
+                // read-backed, not word-backed. `mn_coll_list_get` retains the
+                // element (the copy is the borrow), so a `str` element copies
+                // its bytes into a fresh owned buffer and a `List`/`Dyn`
+                // element adopts the retained reference — `def_element`'s
+                // raw-word view could only answer scalars and refused every
+                // `str`/record element by name (`T-01b2`). 031-paint's
+                // `pxs[i]` is exactly this read.
+                self.def_element_from_cell(*dst, addr)?;
             }
             MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
                 // PLAN-1097 T-03b: `remove` transfers the element out of the
