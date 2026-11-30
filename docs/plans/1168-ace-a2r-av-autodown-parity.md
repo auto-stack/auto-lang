@@ -597,6 +597,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 22 | from: work | 
   `named-variants`/`external-enum-msg`（变体消息类型编译）、cookbook `~uint` body。
 - 证据锚：`scratch/run-r22-a/report.json`（26 候选→18 绿）、`run-r22-b/report.json`（526 行全绿）、
   `target/test-groups/run-n99r1nai/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 23 | from: work | to: work | status: executing | outcome: pass（+2 行：CT 普通库与缺模块诊断） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `d2e33ac91d`） | next: work（T-05 生成器/FFI 残余；T-03 残余；再复审）
+
+- 修复/新增：
+  - `1095.cte-and-ordinary-library`：list 类型的**非 place 操作数**（`xs.filter(p)[0]`）在只读位
+    经 owned 临时物化后索引（写穿仍拒），CT `#{scale(21)}` + list 方法的组合转绿（此前该行
+    未进入白名单，本轮补入）；
+  - `1085.missing-import`：`use absent.answer` 的 `resolve/source.module-missing` 负例行补齐。
+- 实跑新增 **2 行**绿；语料 A2R 526→**528**；本地全量 **528/528 PASS**；受治理组 **PASS**
+  （`prepared/edb50edd10646298`、`run-3vn8xuce`、528 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `e2b7dbdb…`）。
+- 记账：429 = **332 已采纳 + 97 待办**（python 67 / modules 9 / scheduler 5 / generator 7 /
+  ffi 2 / t03-residual 4 / t04-package 3）。
+- 证据锚：`scratch/run-r23-a/report.json`、`run-r23-b/report.json`（528 行全绿）、
+  `target/test-groups/run-3vn8xuce/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
