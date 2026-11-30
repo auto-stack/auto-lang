@@ -8863,6 +8863,43 @@ fn derive_event_items(
         )]);
     }
     // 重复 `on <Msg>` 具名拒（同场景车道）。
+    // PLAN-1097 T-03b: the root/event lane runs every authored handler in
+    // declaration order, so two `on Msg` blocks mean both bodies run. Merge
+    // them (a silent first-wins would drop behaviour, which is why the
+    // component slice refuses); differing parameter or unprojected shapes
+    // stay a named refusal. Non-root faces keep the strict gate.
+    if root_record_fields() {
+        let mut merged: Vec<ComponentHandler> = Vec::with_capacity(node.handlers.len());
+        for handler in node.handlers.drain(..) {
+            if let Some(existing) = merged.iter_mut().find(|m| m.msg == handler.msg) {
+                if existing.params != handler.params
+                    || existing.param_annotations != handler.param_annotations
+                    || existing.empty_params != handler.empty_params
+                    || existing.unprojected_body
+                    || handler.unprojected_body
+                {
+                    return Err(vec![text_diag(
+                        "source.age.component-duplicate",
+                        format!(
+                            "duplicate `on {}` handler with a different parameter or unprojected \
+                             shape; the event lane cannot merge them",
+                            handler.msg
+                        ),
+                        handler.span,
+                    )]);
+                }
+                existing.stmts.extend(handler.stmts);
+                existing.assigns.extend(handler.assigns);
+                existing.channel_calls.extend(handler.channel_calls);
+                existing.body_foreign |= handler.body_foreign;
+                existing.from_widget &= handler.from_widget;
+                existing.span = existing.span.join(handler.span);
+            } else {
+                merged.push(handler);
+            }
+        }
+        node.handlers = merged;
+    }
     let mut seen_msgs: Vec<String> = Vec::new();
     for h in &node.handlers {
         if seen_msgs.contains(&h.msg) {
