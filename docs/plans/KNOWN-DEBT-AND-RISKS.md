@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（OPEN，设计草案 Design 67；2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 67；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6254,7 +6254,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
   不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
   router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
-  **仍 OPEN**：设计待评审（决策点 R2：no_std 浮点拼写一致性），两层均未实施。
+  r1 评审 `needs_revision`（`core` 浮点优先、`stringify` 容量契约），r2 修订后用户裁定保留浮点支持并立即实施 A 层。
+- **A 层落地（2026-12-01 r74，PLAN-1097 T-03c，auto-lang `6ae23f27c5`＋`c63f8d13c1`）**：`json.parse/stringify/has_key`
+  由集合运行时在模块内服务（`collections-runtime/src/json.rs`），与 storage 同纪律、不改装载契约。`core` 的 `f64`
+  `Display`/`FromStr` 实链进 Windows in-process 模块，装载导入审计通过；与 AV 的 `dispatch` **逐字节一致**
+  （`acmod_json_lane` 11/11：`-0.0`、`f32`/`f64` 精度差、超 `i32` 整数、极端指数、转义、非 ASCII、重复键；
+  原生 `f32`/记录/列表；输出 288 KiB 与 1.15 MiB）。撤掉 lowering 四个服务臂 → 0/11，均为具名 AC-HOST 拒绝。
+  顺带补上状态车道 `Copy`（`Dyn`/`List`/`Object` → `mn_coll_share`）与记录/列表节点的描述符绑定。
+  **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
+  `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
+  031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
+- **仍 OPEN**：B 层（`back.api` Http、`editor.cursor-*`、router/file → 受控回调表，与 D-1097-11 的 await 桥合并设计），
+  另立计划、独立评审。**A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6304,9 +6315,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
   不能在调用中途盲目冲刷（回滚要靠延迟保活）。
 - **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
-- **进展（2026-12-01 r72）**：**仍 OPEN，按设计不随本计划关闭**——队列容量是 PLAN-1165 的 epoch 队列设计问题（运行期可增长
-  队列，或"仅对快照仍引用的值延迟"判据），不能在调用中途盲目冲刷（回滚靠延迟保活）。本计划的用例继续按单次派发约束
-  （r70/r72 的嵌套列表与 `Dyn` 占位用例都是单次派发，注释里写明）。
+- **进展（2026-12-01 r72）**：仍 OPEN——队列容量是 PLAN-1165 的 epoch 队列设计问题（运行期可增长队列，或"仅对快照仍引用的
+  值延迟"判据），不能在调用中途盲目冲刷（回滚靠延迟保活）。
+- **优先级上调（2026-12-01 r74，A 层落地后）**：**首次派发即溢出**，不再只是"连续派发"的问题，且已有两条定向用例
+  （`acmod_json_lane`）：
+  - `a_loop_that_grows_text_still_hits_the_deferred_free_queue`：handler 里循环拼接文本，每轮释放上一份 → `-31`；
+  - `a_parsed_document_with_more_strings_than_the_queue_estimate_fails_at_the_sweep`：派发期间**任何**文本缓冲的释放都被
+    `owned_free` 推迟进 epoch 队列（`text-runtime/src/epoch.rs`），**包括集合节点内部释放的**。解析出的值里有几个字符串，
+    收尾就占几个槽；而 `queue_capacity` 只数模块的静态文本叶（`Dyn`/`List` 槽记 0）。4 个字符串的文档在预算内，
+    120 层对象（120 个键）即溢出。
+  即：**在 D-1097-17 关闭之前，JSON 较多的 handler 能构建、能解析，但不能实际运行**。这是 A 层（D-1097-13）之后
+  剩余页面真正的运行期门槛。两条用例在债务关闭时须转绿（关闭条件里的"定向用例"即指它们）。
+  判据提示：集合运行时的 `OBJECT_MISSING` 也是 `-31`；epoch 溢出会打印 `QUEUE-OVERFLOW`。
 
 ## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
 
@@ -6324,7 +6344,40 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   （`auto.json.stringify.v1`，即 028 的首错）；仅回退 `lower.rs` 的 `Nil` 分支时同一用例红在
   `object/dynamic slot type 3 is outside the mn data/owned surface`。`json` 值原语本身属 D-1097-13 服务面，本车道内不可能
   构建成绿模块，"停在具名边界"即本用例的断言形态。关闭条件满足。
+- **用例随 A 层增强（2026-12-01 r74）**：`json` 值原语在 T-03c 已被服务，同一 fixture 现在**构建、链接、装载并派发**
+  （读回 `Auto`），断言随之改为成功；撤掉 `lower.rs` 的 `Nil` 槽臂仍在同一处变红。
 - **余下同族（不在本债务内）**：028/025 的 AC-HOST 服务面仍 OPEN（D-1097-13）；treeview/filetree 的构造层归 D-1097-16。
+
+## D-1097-19 — `ace-av` 的 `p107_chart_empty_model_list_uses_the_handler_record_shape` 在 master 上是红的（OPEN，非 1097 引入，2026-12-01）
+
+- **现象**：`cargo t ace-av` 21 红中的第 21 条（其余 20 条是已登记的外部工具链环境红：`c_provider_1125`×8、
+  `py_lane_probe_1094`×7、`import_fixture_1148`×5）。`crates/av/tests/cases/plan981_age_package_av.rs:2306`
+  断言 `inconsistent append shapes must fail` 未成立。
+- **归属**：在**干净 master**（`bf5da88f3a`，`feat(ace): A2R/AV language corpus parity (Plan 1168)`）上单独复跑同样红——
+  master 既有，PLAN-1097 的改动（只在 native lowering 与集合运行时）不触及该路径。
+- **归口**：PLAN-981/PLAN-1168 一线核是否为近次落主引入的回归，或断言已过时。未登记过。
+- **关闭条件**：该用例转绿，或按合同具名排除并记录理由。
+
+## D-1097-20 — 失败路径的回滚把状态根里的隐藏 cell 当文本克隆（OPEN，2026-12-01 PLAN-1097 T-03c 顺带发现）
+
+- **现象**：带 `str` 载荷的 handler 失败时，运行时跟踪出现 `RT-FAIL code=-2`（`ERR_LEN_NEGATIVE`）。顺序是：
+  回滚先把已提交的文本 cell 从快照 `CLONE` 回来（成功），接着对一个"长度"为负的 cell 再 `ac_rt_own_clone` → 失败。
+  事件车道加进状态根的**隐藏 cell**（每派发队列，如 `__age_p_hidden_outbound`）的长度字段是哨兵值，不是文本长度。
+- **已知范围**：只在**失败路径**出现（通过的派发 0 次）；状态车道原有的失败用例（`acmod_state_lane`）没有隐藏 cell，
+  所以此前没暴露。
+- **未核实**：失败后那些隐藏 cell 的值是否被正确回滚——克隆失败后写回的是 `(null, -2)` 还是快照值，尚未查。
+- **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
+- **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
+
+## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（028 当前首错；OPEN，2026-12-01 PLAN-1097 T-03c）
+
+- **现象**：WAVE2 p25 起 028-launcher 的首错为
+  `palette_search.palette_rank: mn.unsupported.instruction: owned field extraction must use FieldMove`
+  （`lower.rs` 的 `FieldGet` 臂）。源码是 `fn palette_rank(item PaletteCommand, query str)` 里的
+  `let label = palette_ascii_lower(item.label)`——记录**形参**是借用视图，取它的 `str` 叶。
+- **归口**：状态车道 `FieldGet` 对 `RecordView` 的 `Str` 叶——应发"借用读＋按值拷贝"（与 r69 给 owned `str` 局部
+  补的 `Clone` 同族），而不是要求 `FieldMove`（形参不可移动）。
+- **关闭条件**：028 越过该处并由 WAVE2 普查复验；有定向用例。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 

@@ -2,7 +2,10 @@
 
 > Status: draft（2026-12-01，L2 设计；承接 PLAN-1097 T-03b 实测与 D-1097-13：025/028/031 三页的
 > 首错都停在 `mn.unsupported.widget-host: auto.json.* needs the hosted widget-host service (AC-HOST)`）。
-> 本设计冻结"状态根车道的宿主服务分两层、各自怎么落地"；实施按 §6 拆分。未经评审不得实施。
+> 本设计冻结"状态根车道的宿主服务分两层、各自怎么落地"；实施按 §6 拆分。
+> **r2（2026-12-01）**：按用户评审 r1 的两条必改修订（`core` 浮点优先、`stringify` 容量契约），用户裁定
+> 保留浮点支持并立即在 PLAN-1097 T-03c 实施 A 层。**A 层已实施**（`acmod_json_lane` 10/10，与 AV 逐字节
+> 对照；实施回填见 §4.6）。B 层未开工，另立计划、独立评审。
 
 ## 1. 问题与实测
 
@@ -15,7 +18,7 @@
   |---|---|---|---|
   | 028-launcher | `auto.json.stringify.v1`（`command_palette.palette_commands`） | `json.parse`×3、`json.stringify`×1、`json.has_key`×8（包）、`storage.get/set`×16、`ui.focus`×1（已落地） | **A 层** |
   | 025-sys-monitor | `auto.json.stringify.v1`（`api_kill_process`） | `storage.get/set`×13、`back.api`×2（Http 族） | **A 层** ＋ **B 层** |
-  | 031-paint | `auto.json.parse.v1`（末段） | `storage.get/set`×2、`json.parse`×1 | **A 层**（另欠 D-1097-15 缺口 2） |
+  | 031-paint | **`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`**（D-1097-15 缺口 2）；`json.parse` 在页面更后面，p24/p25 普查均未走到 | `storage.get/set`×2、`json.parse`×1 | 缺口 2 在先，A 层不动这一页。**r2 更正**：r1 写"031 首错是 `json.parse`"沿用了 r68 的叙述，与普查数据不符 |
   | widgets/code-editor | `auto.widget.editor.cursor-line.v1` | 部件宿主 action | **B 层** |
 
 - **已落地的前置**：storage 与 clock 已按"模块内服务"交付（r33，`ac_rt_storage_get/set` 在集合运行时内，
@@ -57,11 +60,13 @@ A 层不需要宿主参与，可先做并独立清页（028 整页、031 的 jso
 
 ```text
 mn_json_parse(src: *const u8, len: i32, dst: *mut Cell, words: *const JsonWords) -> i32
-mn_json_stringify(bits: u64, names: *const u8, names_len: u32,
-                   out_ptr: *mut u64, out_len: *mut i32) -> i32
-mn_json_has_key(bits: u64, key: *const u8, key_len: i32) -> i32     // 0 / 1
-mn_json_number_f32(bits: u64, out: *mut f32) -> i32
+mn_json_stringify(bits: u64, table: *const u8, table_len: u32,
+                   out_ptr: *mut u64, out_len: *mut i32, words: *const JsonWords) -> i32
+mn_json_has_key(bits: u64, key: u64) -> i32     // 1 / 0；key 是 Dyn(TEXT) 节点 handle
+mn_json_number_f32(bits: u64, out: *mut f32, words: *const JsonWords) -> i32
 ```
+
+（以上为实施定稿的签名；与 r2 草案的差别及原因见 §4.6。）
 
 - **描述符由 lowering 传入，运行时不自造**（实测约束，2026-12-01）。native 的 Dyn 值是带
   `[u64; 4]` 描述符的 DYNAMIC 节点，描述符是 `collections_layout::descriptors` 按模块类型表算出的
@@ -163,6 +168,68 @@ Dyn 节点或文本视图**，lowering 不需要再做类型桥：
   已建节点全部 `release`，`dst` 不动（§4.4 第 4 条以 `mn_coll_live_nodes` 钉住）。
 - **对照用例跨过 4 KiB**（§4.4 第 3 条）：这是能验出 r1 与 r2 差异的那条用例。
 
+### 4.6 实施回填（PLAN-1097 T-03c，2026-12-01）
+
+实施中实测确认、并已按此落地的事实；与上文 r2 草案不一致处**以本节为准**。
+
+**签名与表**
+
+- `stringify` 与 `number_f32` 也收 `words`：运行时要拿叶子的描述符去比对一个即时 Cell 是 `I32`、`F32`、
+  `F64`、`Bool` 还是 `Nil`，而这些指纹只有 lowering 知道。
+- `has_key` 的键是**节点 handle**而不是 `(ptr, len)`：实测 MIR 里字面量键是 `DynPack` 出来的 `Dyn(TEXT)`，
+  而 `str` 形参键是借用的文本视图——两种都由 lowering 归一到 `Dyn(TEXT)` 节点（文本键现场装一次、用完释放）。
+- 类型表不只记字段名：**记录条目带每个字段的描述符，列表条目带元素描述符**。只记名字不够——记录/列表里的
+  标量是裸的即时 Cell，没有描述符就分不清 `I32` 与 `F32`。
+- **RECORD/LIST 节点要先绑定描述符**：状态车道此前不调 `mn_coll_type`，节点 `type_bound=false`、`type_fp` 全零，
+  运行时无从查表。lowering 现在在 `fill_record_node`（记录装满后）与 `ListNew` 两处绑定。
+
+**状态车道被 A 层暴露并补上的一处缺口**
+
+- `Copy` 一个运行时持有的 Cell 槽（`Dyn`/`List`/`Object`）原先落在拒绝臂——`let v = json.parse(..)` 生成的
+  正是它。r71 的 fixture 里这条指令排在 `stringify` 之后，从未被走到。共享验证器对 owned 槽的 `Copy` 只做读检查、
+  不杀源，所以语义是**共享**：lowering 现在发 `mn_coll_share`（引用计数 +1，两个槽各扫各的）。
+
+**共享验证器的既有规则（未改，A 层绕行）**
+
+- 记录**形参**是借用视图，不在 `DynPack` 的"可擦除闭包"里（`mir.dyn.whitelist`）——`json.stringify(item)`
+  的 `item` 必须是新建的记录，而不是形参。028 的真实路径本就如此（`copy_age_record_element`）。
+
+**预算的实测阈值**
+
+- "深度 256"不是嵌套层数。AV 的解析器说 256，但真正强制的是随后的擦除：每个容器占 **2** 个深度单位
+  （盒 + 容器），容器里的叶子再占 **1**，全文超过 256 即拒。在 AV 自己的 `dispatch` 上实测：数组嵌套
+  ≤128 接受、129 拒绝；对象嵌套 ≤127 接受、128 拒绝（最内层叶子是第 257 个单位）。A 层按同一记账实现。
+
+**D-1097-17 是 A 层在 handler 里的实际门槛（重要）**
+
+- 派发期间，**任何**文本缓冲的释放都会被 `owned_free` 推迟进状态根的 epoch 队列——包括集合节点内部释放的。
+  解析出的值里有几个字符串，收尾时就占几个队列槽；而队列容量按模块的**静态**文本叶估计，解析值不在其中。
+  所以一个字符串数超过估计值的文档能构建、能解析，然后在收尾以 `-31`（`ERR_QUEUE_FULL`）失败并回滚。
+  用例 `a_parsed_document_with_more_strings_than_the_queue_estimate_fails_at_the_sweep` 钉住这一点
+  （4 个字符串在预算内，120 层对象即溢出）。**在 D-1097-17 关闭之前，JSON 较多的 handler 不能实际运行**；
+  该债务的优先级因此上调。深度边界的对象用例也因此只能用数组来验（见该用例的注释）。
+- 另一个 `-31` 的来源须区分：集合运行时的 `OBJECT_MISSING` 也是 `-31`。判据是 epoch 溢出会打印 `QUEUE-OVERFLOW`。
+
+**顺带发现（未在本层处理，候选债务）**
+
+- 失败路径的回滚把状态根里的**隐藏 cell**（事件车道的每派发队列，其"长度"字段是哨兵值）当文本去
+  `ac_rt_own_clone`，长度为负而失败（跟踪行 `RT-FAIL code=-2`）。带 `str` 载荷的 handler 失败时可见；
+  状态车道原有的失败用例没有隐藏 cell，所以此前没暴露。回滚后那些隐藏 cell 的值是否正确尚未核实。
+- `json.number-f32` 在 AGE 源面没有 callee（只由适配器直接发射），所以没有源级用例；lowering 臂已接，未验。
+- `def_element_from_cell`（把文本节点落进 `str` 槽，`storage.get` 也走这里）本就有 4 KiB 固定栈缓冲——
+  A 层的 `stringify` 不经它，但解析出的长字符串经 `DynTake` 落进 `str` 局部时会撞上。
+
+**页级（WAVE2 p25，107 输入）**：84/107，与 p24 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
+`palette_search.palette_rank`——从借用的记录形参取 `str` 字段（`FieldGet`，D-1097-21）；025 越过 `json.stringify`，停在
+`http.client/1 calls are outside the native surface`（B 层）；031 不动。普查还抓到一个单测漏掉的 lowering panic
+（`has_key` 的文本键临时值经无返回的 `mn_coll_drop` 释放——运行时引用按符号缓存，同函数先声明过无返回形式时取到零个结果）；
+已修并补回归用例 `has_key_with_a_text_key_lowers_after_a_void_drop_in_the_same_function`（撤修复即复现同一 panic）。
+
+**证据**：`acmod_json_lane` 11/11；撤掉 lowering 的四个服务臂后 0/10（每条都是具名的 AC-HOST 拒绝）。
+字节对照语料覆盖 `-0.0`、`0.1`/`1.5`/`2.0`、`1e308`、`5e-324`、`1e-400`、`2147483648`、`-2147483649`、
+`9007199254740993`、`0.30000000000000004`、`1.0000000000000002`、转义、非 ASCII、重复键、空容器；
+原生 `f32`（`0.1`、`16777217.0`、`-0.0`、`1.0`）、记录、`List<int>`；输出 288 KiB 与 1.15 MiB。
+
 ## 5. B 层设计方向（宿主态服务，另评审后实施）
 
 - **回调表**：`AcGuestEngine::load_package` 在装载成功后、首个 handler 之前，向模块实例注入一张
@@ -189,7 +256,7 @@ Dyn 节点或文本视图**，lowering 不需要再做类型桥：
 | 切片 | 内容 | 前置 | 清页预期 |
 |---|---|---|---|
 | **S1** | A 层运行时：`mn_json_*` 四函数 ＋ 预算；**第一步**是 Windows in-process 模块实链 `core` 的 `f64` `Display`/`FromStr` 并核对导入审计 | 本设计 r2 | 无（仅运行时） |
-| **S2** | A 层 lowering（`JsonWords` ＋ 记录字段名表）＋ `needs_collections` 判定 ＋ 定向用例 ＋ 负控 ＋ 容量用例 | S1 | 028、031 首错越过 json 段；025 越过 `json.stringify` 段（HTTP 仍卡 B 层） |
+| **S2** | A 层 lowering（`JsonWords` ＋ 类型表）＋ `needs_collections` 判定 ＋ 定向用例 ＋ 负控 ＋ 容量用例 | S1 | **实测（p25）**：028 越过 json 段、首错前移到 `palette_rank` 的 `FieldGet`（D-1097-21）；025 越过 `json.stringify`、停在 `http.client/1`（B 层）；031 不动（缺口 2 在先） |
 | **S3** | B 层独立设计（回调表 ＋ await 桥合并 ＋ §5 的四件事） | **另立计划、独立评审** | — |
 | **S4** | B 层实施：装载绑定 ＋ `back.api` Http ＋ editor action | S3 | 025、code-editor |
 
