@@ -744,6 +744,17 @@ fn lower_checked_collection_family(
                         env: None,
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
+                } else if auto_language
+                    && symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL
+                {
+                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                    let import = out.intern_import(MirImport {
+                        symbol: symbol.clone(),
+                        effect: Effect::Observable,
+                        sig,
+                        env: None,
+                    });
+                    def_map.insert(di as u32, CalleeRef::Import(import));
                 } else if ace_av_core::http_client::is_http_symbol(symbol) {
                     // PLAN-117（round-35 ②）：PLAN-1106 增量入口把 handler 体
                     // 内联进场景 state fn——http 效应随体进入 collections

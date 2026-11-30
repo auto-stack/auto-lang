@@ -66,10 +66,15 @@ pub struct AgeGfxSession {
 impl AgeGfxSession {
     /// 注册 provider（一个会话一次；`stop()` 后不可复活，须新建会话）。
     pub fn new(provider: Box<dyn AgeGfxHost>) -> Self {
+        Self::after_tick(provider, 0)
+    }
+
+    /// Stage a provider for the next scene Tick from a committed Tick index.
+    pub fn after_tick(provider: Box<dyn AgeGfxHost>, committed: u64) -> Self {
         Self {
             provider: Rc::new(RefCell::new(Some(provider))),
             ledger: Rc::new(RefCell::new(Ledger::default())),
-            tick: 0,
+            tick: committed,
             stopped: false,
             callback_seq: 0,
             query_epoch: Rc::new(RefCell::new(0)),

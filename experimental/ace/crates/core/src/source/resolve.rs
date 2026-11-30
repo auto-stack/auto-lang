@@ -2534,7 +2534,9 @@ pub(crate) fn resolve_detailed_in_mode(
     // `program.items` 的 fn 上（它们在领域行里），故仅凭"程序是否用到服务/注解"
     // 会漏掉 `node Disc(…, tint: Material2D)` 这种合法源。AGE 前门本来就把
     // 整份文档交给本函数，所以对它一律登记——这也是与发射器同一判据。
-    let uses_age_ports = surface == SourceProfile::AgePackage
+    // AGE can select the Auto profile for list types without leaving its domain.
+    let uses_age_ports = coll.age_package
+        || surface == SourceProfile::AgePackage
         || program.items.iter().any(|it| match it {
             ast::Item::Fn(f) => {
                 uses_age_service(&f.body)
