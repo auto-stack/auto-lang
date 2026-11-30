@@ -384,6 +384,27 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 13 | from: work | 
 - 未新增语料行（本轮为边界/债务定案与规范对账）；冻结视图保持 **472/472 PASS**。
 - 证据锚：`plan-artifacts/plan-1168/ledger-cats.json`、本文件 §5 具名边界表；规范引用见上。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 14 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `62eafe855e`） | next: work（T-06 收据与固定组；T-03 残余 5；C provider 行定界）
+
+- T-05 接线：A2R 语料行可绑定**同一 prepared foreign provider**——
+  - `auto-test-case` 的 A2R 探针词汇新增 `foreign: { kind, provider }`（`a2x_hir.foreign`，
+    与 AV 行同形状、同一校验），authoring 路径落入 `ProbeA2xHirSpec.foreign`；
+  - A2R adapter 把 binding 转成 worker 的 `foreign` 请求段（`artifact_root` 取
+    `ACE_AV_PROVIDER_ROOT`）；`prepare_tools.case_tools` 为 A2R 语言 recipe 准备
+    `av-providers`（与 AV 视图同一 provider root）；
+  - worker 链接修复：provider 产物同时有 staticlib 与 cdylib **import lib**（同名基座），
+    `#[link]` 命中 staticlib 致 shim 符号未解析（link.exe 1120）——现显式把
+    `<dll>.lib` import library 交给 linker。
+- 实跑新增 **3 行**绿：`1093.rust-length-not-strlen`（value:9，真跨 FFI 运行）、
+  `1093.rust-empty-value`、`1093.rust-missing-capability`（`source.foreign-capability` 诊断）；
+  语料 A2R 472→**475**，冻结视图 **475/475 PASS（exit 0）**（suite 1951 check，需 provider
+  prepare root）。
+- 余 27 条：modules 10（T-04 包边界）、generator 7（具名债）、async 跨线程 catch 1（具名债）、
+  **C provider 2 行**（规范 §冻结域：C provider 具名拒 `a2x.foreign-kind`，A2R FFI 域为 rust-only，
+  列为具名边界不充 PASS）、T-03 残余 5、`1085` 模块诊断 2。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-r14-probe3/report.json`、`run-r14-final/report.json`、
+  `whitelist-cumulative.json`（279 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
