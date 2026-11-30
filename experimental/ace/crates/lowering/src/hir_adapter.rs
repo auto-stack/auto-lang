@@ -8679,7 +8679,18 @@ fn lower_function_with_emission(
                         .get(lower.slot_ty_cache[dst as usize] as usize)
                         .cloned();
                     let is_closure = matches!(slot_ty, Some(MirType::Closure(_)));
-                    if is_closure {
+                    // PLAN-1097（011 真语料）：`var c str = input.slice(..)` — the
+                    // Auto profile types `str` as OWNED text while a slice read
+                    // yields a StrView. The binding must materialize the view
+                    // (StrToOwned), never MOVE it (`mir.move-type`).
+                    let view_into_owned_str = matches!(slot_ty, Some(MirType::Str))
+                        && matches!(
+                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                            Some(MirType::StrView)
+                        );
+                    if view_into_owned_str {
+                        lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                    } else if is_closure {
                         lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                     } else if lower.owned {
                         // The binding's slot type decides: owned kinds
@@ -8763,13 +8774,21 @@ fn lower_function_with_emission(
                                     .types
                                     .get(lower.slot_ty_cache[dst as usize] as usize)
                                     .cloned();
+                                let view_into_owned_str =
+                                    matches!(slot_ty, Some(MirType::Str))
+                                        && matches!(
+                                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                                            Some(MirType::StrView)
+                                        );
                                 let is_owned = slot_ty
                                     .as_ref()
                                     .map(|t| {
                                         ace_av_core::ownership::type_is_owned_type_of(lower.out, t)
                                     })
                                     .unwrap_or(false);
-                                if is_owned {
+                                if view_into_owned_str {
+                                    lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                                } else if is_owned {
                                     lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                                 } else {
                                     lower.emit(MirInstr::Copy { dst, src: v }, sp)?;

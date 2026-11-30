@@ -943,6 +943,70 @@ pub extern "system" fn ac_rt_own_display_bool(value: i32, out_len: *mut i32) -> 
     }
 }
 
+/// PLAN-1097（011/025 真语料）：`f32` display leaf. `core::fmt`'s float
+/// `Display` is the shortest round-tripping decimal in fixed notation — the
+/// same text the checked interpreter and the a2x-ts runtime write
+/// (`_displayF32`), and it keeps `NaN`/`inf`/`-inf` identical. `bits` is the
+/// f32 carrier word.
+#[no_mangle]
+pub extern "system" fn ac_rt_own_display_f32(bits: i32, out_len: *mut i32) -> *mut u8 {
+    struct FixedBuf {
+        bytes: [u8; 80],
+        len: usize,
+    }
+    impl core::fmt::Write for FixedBuf {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let b = s.as_bytes();
+            if self.len + b.len() > self.bytes.len() {
+                return Err(core::fmt::Error);
+            }
+            let mut i = 0usize;
+            while i < b.len() {
+                self.bytes[self.len + i] = b[i];
+                i += 1;
+            }
+            self.len += b.len();
+            Ok(())
+        }
+    }
+    let mut buf = FixedBuf {
+        bytes: [0u8; 80],
+        len: 0,
+    };
+    let value = f32::from_bits(bits as u32);
+    let _ = core::fmt::write(&mut buf, format_args!("{}", value));
+    let len = buf.len;
+    trace_line(|l| {
+        l.s("DISPLAY len=");
+        l.i(len as i32);
+    });
+    match try_alloc(len as u32) {
+        Ok((p, _id)) if p.is_null() => {
+            unsafe { write_volatile(out_len, 0) };
+            core::ptr::null_mut()
+        }
+        Ok((p, id)) => {
+            let mut w = 0usize;
+            while w < len {
+                let byte = unsafe { read_volatile(buf.bytes.as_ptr().add(w)) };
+                unsafe { write_volatile(p.add(w), byte) };
+                w += 1;
+            }
+            trace_line(|l| {
+                l.s("DISPLAY id=");
+                l.u(id);
+            });
+            unsafe { write_volatile(out_len, len as i32) };
+            p
+        }
+        Err(code) => {
+            rt_fail(code);
+            unsafe { write_volatile(out_len, code) };
+            core::ptr::null_mut()
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn ac_rt_own_from_lit(
     lit_ptr: *const u8,

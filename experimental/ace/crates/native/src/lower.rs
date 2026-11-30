@@ -3140,6 +3140,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         MirType::Record(_) | MirType::RecordView(_) => {
                             argv.push(self.agg_addr(*arg)?);
                         }
+                        // PLAN-1097（011 真语料）：a list crosses the private
+                        // ABI on its I64 handle carrier (emit.rs, PLAN-946);
+                        // the callee's param cell aliases it with owned=0, so
+                        // the caller keeps ownership (no cross-unit free).
+                        MirType::List(_) => {
+                            argv.push(self.list_bits(*arg)?);
+                        }
                         _ => {
                             return self.reject(
                                 "mn.unsupported.param",
@@ -3189,6 +3196,21 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let out = self.agg_addr(*dst)?;
                         argv.push(out);
                         let _ = self.emit_checked_call(r, &argv, channel)?;
+                    }
+                    // PLAN-1097（025 真语料）：a list result hands its I64
+                    // node handle back (PLAN-946/1167 T-03). The callee's
+                    // return zéros its own cell, so the handle arrives
+                    // owned: adopt it into the destination cell.
+                    MirType::List(_) => {
+                        let call = self.emit_checked_call(r, &argv, channel)?;
+                        let bits = self.call_results(call, channel)[0];
+                        let addr = self.agg_addr(*dst)?;
+                        let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                        self.fb.ins().call(drop, &[addr]);
+                        let flags = MemFlags::new();
+                        self.fb.ins().store(flags, bits, addr, 0);
+                        let one = self.fb.ins().iconst(types::I64, 1);
+                        self.fb.ins().store(flags, one, addr, 8);
                     }
                     _ => {
                         return self.reject(
@@ -3729,7 +3751,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let value = self.v_scalar(*src)?;
                         ("ac_rt_own_display_bool", types::I32, self.fb.use_var(value))
                     }
-                    Some(MirType::F32) => return Err("native f32 text display is unsupported".into()),
+                    Some(MirType::F32) => {
+                        // PLAN-1097（011/025 真语料）：float display leaf —
+                        // shortest round-trip fixed decimal on the I32
+                        // carrier bits (text runtime `ac_rt_own_display_f32`).
+                        let value = self.v_wide(*src)?;
+                        (
+                            "ac_rt_own_display_f32",
+                            types::I32,
+                            self.fb.use_var(value),
+                        )
+                    }
                     _ => return Err("native text display requires an integer input".into()),
                 };
                 let (np, nl) = self.abic_call(symbol, &[ty], &[value])?;
@@ -3797,6 +3829,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard(r)?;
             }
+            MirInstr::ListInsert { root, index, value } if self.mode == LowerMode::Stateful => {
+                // PLAN-1097（025 真语料）：the checked `insert(i, v)` form —
+                // the same runtime entry ListPush uses, with the source index.
+                let bits = self.list_bits(*root)?;
+                let idx = self.index_i32(*index)?;
+                let elem = self.element_cell(*value)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_list_insert",
+                    &[types::I64, types::I32, types::I64],
+                    &[bits, idx, elem],
+                )?;
+                self.negative_guard(r)?;
+            }
             MirInstr::ListSet { root, index, value } if self.mode == LowerMode::Stateful => {
                 let bits = self.list_bits(*root)?;
                 let idx = self.index_i32(*index)?;
@@ -3828,9 +3873,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.def_element(*dst, value)?;
             }
             MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
-                // PLAN-1097 T-03b: same shape as ListGet, removing instead of
-                // reading. 038-minesweeper's reveal/collapse path needs it;
-                // the collections runtime already provides the call.
+                // PLAN-1097 T-03b: `remove` transfers the element out of the
+                // list, so the destination takes the cell image (a `str`
+                // element is copied into an owned node, a list/Dyn element
+                // takes the reference) — not the borrowed `def_element` view
+                // ListGet uses.
                 let bits = self.list_bits(*root)?;
                 let idx = self.index_i32(*index)?;
                 let out = self.scratch_cell();
@@ -3841,8 +3888,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[addr, bits, idx],
                 )?;
                 self.negative_guard(r)?;
-                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
-                self.def_element(*dst, value)?;
+                self.def_element_from_cell(*dst, addr)?;
             }
             // ---- PLAN-1167 T-03: the list-place chain --------------------
             MirInstr::ListPlace { dst, base, index } if self.mode == LowerMode::Stateful => {
