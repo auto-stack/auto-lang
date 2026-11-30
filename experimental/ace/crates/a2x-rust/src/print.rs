@@ -123,6 +123,15 @@ pub fn print_program(p: &RustProgram) -> String {
         out.push_str(&print_variant(&ctx, v));
         out.push('\n');
     }
+    // PLAN-1168 T-03: the `?int` text-display helper (Some payload / None).
+    if p.coll {
+        for v in &p.variants {
+            if let Some(h) = option_display_helper(v) {
+                out.push_str(&h);
+                out.push('\n');
+            }
+        }
+    }
     if p.coll {
         for r in &p.records {
             out.push_str(&coll_record_helpers(&ctx, r, p));
@@ -849,8 +858,24 @@ fn rt_prelude_into(
 
 /// PLAN-904: one nominal variant enum (arms in declaration order; the arm
 /// INDEX is the runtime discriminant; payloads by value).
-fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {
-    let arms: Vec<String> = v
+/// PLAN-1168 T-03: the `?int` text-display helper. AV's f-string renders the
+/// PAYLOAD of `Some` (`"got: $val"` → `got: 2`) and `None` as `None`.
+fn option_display_helper(v: &crate::lower::RustVariant) -> Option<String> {
+    let names: Vec<&str> = v.arms.iter().map(|(n, _)| n.as_str()).collect();
+    let some_i32 = v
+        .arms
+        .iter()
+        .any(|(n, t)| n == "Some" && matches!(t, Some(Ty::I32)));
+    if !(names == ["Some", "None"] && some_i32) {
+        return None;
+    }
+    Some(format!(
+        "fn a2x_str_display_{n}(v: &{n}) -> A2xResult<A2xStr> {{\n    match v {{\n        {n}::Some(p) => a2x_str_display_i32(*p),\n        {n}::None => a2x_str_from_lit(\"None\"),\n    }}\n}}\n",
+        n = v.name
+    ))
+}
+
+fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {    let arms: Vec<String> = v
         .arms
         .iter()
         .map(|(name, payload)| match payload {

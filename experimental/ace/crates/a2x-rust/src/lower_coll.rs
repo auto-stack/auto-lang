@@ -941,6 +941,28 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         A2xReject::new("a2x.internal", "local index out of range")
                     })?;
                     let ty = self.view.resolve_use_ty(l.ty)?;
+                    // PLAN-1168 T-03: an `is` scrutinee hoisted from a
+                    // whole local that is READ AGAIN (a for-condition /
+                    // loop-carried value) must not move the source: the
+                    // verifier still schedules the source's own free. Deep
+                    // copy the scrutinee instead.
+                    if self
+                        .locals
+                        .get(local.0 as usize)
+                        .is_some_and(|d| d.name.starts_with("__agg_is_scr_"))
+                    {
+                        if let hir::ExprKind::ReadLocal { local: src } =
+                            &self.f.body.exprs[value.0 as usize].kind
+                        {
+                            if self.multi_read_locals.contains(&src.0) {
+                                if let Some(cloned) =
+                                    self.copy_for_live_source(*value, src.0, v.clone())
+                                {
+                                    v = cloned;
+                                }
+                            }
+                        }
+                    }
                     // PLAN-1168 T-03: a DYNAMIC value bound from a dyn
                     // element read is an owned slot receiving the shared
                     // borrow view. The shared handle clones (objects/lists
@@ -3009,24 +3031,56 @@ impl<'a, 'v> CollLower<'a, 'v> {
                 // the wide forms); other channels keep the frozen i32
                 // display.
                 let oty = root_ty_of(self, operand)?;
-                let func = if self.lang_channel {
+                // PLAN-1168 T-03: the ordinary face's `?int` display — AV
+                // renders the PAYLOAD of `Some` (e.g. an f-string `$val`),
+                // never a variant name. Only the Some(i32)/None shape is
+                // synthesized by the printer.
+                let option_display = if self.lang_channel {
                     match oty {
-                        Ty::U64 => "a2x_str_display_u64",
-                        Ty::I64 => "a2x_str_display_i64",
-                        Ty::U32 => "a2x_str_display_u32",
-                        Ty::F64 => "a2x_str_display_f64",
-                        Ty::F32 => "a2x_str_display_f32",
-                        _ => "a2x_str_display_i32",
+                        Ty::Variant(vid) => self.view.variant(vid).and_then(|v| {
+                            let names: Vec<&str> =
+                                v.arms.iter().map(|a| a.name.as_str()).collect();
+                            let some_i32 = v
+                                .arms
+                                .iter()
+                                .any(|a| a.name == "Some" && matches!(a.payload, Some(Ty::I32)));
+                            (names == ["Some", "None"] && some_i32)
+                                .then(|| format!("a2x_str_display_{}", rust_variant_name(&v.name)))
+                        }),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let option_func = option_display.is_some();
+                let func: String = if let Some(f) = option_display {
+                    f
+                } else if self.lang_channel {
+                    match oty {
+                        Ty::U64 => "a2x_str_display_u64".to_string(),
+                        Ty::I64 => "a2x_str_display_i64".to_string(),
+                        Ty::U32 => "a2x_str_display_u32".to_string(),
+                        Ty::F64 => "a2x_str_display_f64".to_string(),
+                        Ty::F32 => "a2x_str_display_f32".to_string(),
+                        _ => "a2x_str_display_i32".to_string(),
                     }
                 } else {
                     if oty == Ty::F32 {
                         return Err(A2xReject::unsupported_expr("Rust f32 text display"));
                     }
-                    "a2x_str_display_i32"
+                    "a2x_str_display_i32".to_string()
                 };
                 // PLAN-968: the scheduler f-string chain renders an i32
                 // into an owned buffer.
                 let o = self.expr(operand, out)?;
+                let o = if option_func {
+                    // the synthesized helper takes the variant by reference
+                    RExpr::Ref {
+                        inner: Box::new(o),
+                    }
+                } else {
+                    o
+                };
                 self.coll_temp(
                     id,
                     "A2xStr".into(),
@@ -4002,7 +4056,15 @@ fn local_read_counts(body: &hir::Body, min_reads: u32) -> std::collections::Hash
 fn multi_project_roots(body: &hir::Body) -> std::collections::HashSet<u32> {
     let mut counts: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
     for e in &body.exprs {
-        if let hir::ExprKind::VariantProject { root, .. } = &e.kind {
+        // PLAN-1168 T-03: a guard TEST after a guard-arm take keeps the
+        // scrutinee live for the following arm even though it does not
+        // project — count it so the take clones first.
+        let root = match &e.kind {
+            hir::ExprKind::VariantProject { root, .. } => Some(*root),
+            hir::ExprKind::VariantGuardTest { root, .. } => Some(*root),
+            _ => None,
+        };
+        if let Some(root) = root {
             if let hir::ExprKind::ReadLocal { local } = &body.exprs[root.0 as usize].kind {
                 *counts.entry(local.0).or_insert(0) += 1;
             }

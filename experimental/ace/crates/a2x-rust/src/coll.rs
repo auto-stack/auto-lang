@@ -889,10 +889,17 @@ pub fn a2x_str_slice<'b>(s: &'b str, start: i32, end: i32) -> A2xResult<&'b str>
             byte_end = Some(b);
         }
     }
-    let byte_start = byte_start.ok_or(AutoTrap::TextIndex)?;
+    let char_count = s.chars().count();
+    let byte_start = match byte_start {
+        Some(b) => b,
+        // PLAN-1168 T-03: the END boundary is a legal empty slice
+        // (`s.slice(len)` / `s.sub(len, len)`), never a text-index trap.
+        None if start == char_count => s.len(),
+        None => return Err(AutoTrap::TextIndex),
+    };
     let byte_end = match byte_end {
         Some(b) => b,
-        None if start <= s.chars().count() && end == s.chars().count() => s.len(),
+        None if end == char_count => s.len(),
         None => return Err(AutoTrap::TextIndex),
     };
     s.get(byte_start..byte_end).ok_or(AutoTrap::TextIndex)
