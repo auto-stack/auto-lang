@@ -6300,14 +6300,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   不能在调用中途盲目冲刷（回滚要靠延迟保活）。
 - **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
 
-## D-1097-18 — `.ranked = []` 重赋值后列表元素型为 `Nil`（OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（载体已落地，**欠定向用例**，2026-11-30 PLAN-1097 T-03b）
 
-- **现象**：028-launcher `ApplyFilter` 里 `var ranked = []`（模型字段）在 handler 内 `.ranked = []` 重赋值后，该列表的
-  HIR 元素型成为 `Nil`；`for item in .ranked` 经 `read_list_place`/`elem_vt_of` 得到 `ListPlace{elem: Nil}`，
-  `PlaceGet` 的结果槽类型为 `Nil`，被 mn 以 `object/dynamic slot type … (Nil) is outside the mn data/owned surface` 拒。
-- **归口**：resolver/HIR 对空列表字面量重赋值的元素型推断（与 D-1097-14 同族：元素型未从后续 push 传播）。AV 面按动态
-  值执行，不受影响。
-- **关闭条件**：028-launcher 越过该槽并继续到下一层；须有"空列表重赋值后元素型仍为元素记录/Dyn"的定向用例。
+- **现象（r71 更正，r70 的"空列表重赋值元素型"归因作废）**：resolver 给 `Dyn` 类型局部生成入口占位值
+  （`agg_lower::dummy_expr_for_vt(VT::Dyn)` ＝ nil→Dyn），HIR 为 `Const Nil` ＋ `DynPack`。stateful 车道原无 `Nil` 槽表示，
+  整个函数被 `object/dynamic slot type … (Nil) is outside the mn data/owned surface` 拒。028 的命中点是页面
+  `command_palette` 包模块的 `palette_commands`（按槽转储确认：该槽只被这两条指令使用）。
+- **已做**（r71，auto-lang `950a81c329`）：wide-carrier 车道上 `Nil` 槽＝零 Cell，`Const Nil` 写零，`DynPack` 源为 `Nil` 时以
+  空 Cell＋Nil 描述符打包（与动态车道 `collections_lower` 同一零字做法）。028 已越过该槽，首错到 D-1097-13 的
+  `auto.json.stringify.v1` 具名边界。
+- **仍欠**：判别性定向用例——三次语言内尝试均未走到占位路径（模型 `Dyn` 列表重置／带文本行的列表／入口单元内 `pub fn`
+  绑定失败）。需要找到一个最小的、含 `Dyn` 局部的包模块函数源形。
+- **关闭条件**：上述定向用例落地并在暂存该修复时为红。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 

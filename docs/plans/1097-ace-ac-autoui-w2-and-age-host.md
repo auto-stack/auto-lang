@@ -1414,3 +1414,24 @@ auto-lang 提交 `3e8a710171`（`plan-1097-dev`）；auto-ui 无改动。
   该变量只在跑测试时设），恢复后三套均回到基线。
 - **未做**：从列表读回带嵌套列表的记录（D-1097-15 缺口 2 的元素读出桥，记录元素在 mn 里是 Cell 镜像而非布局字节）；
   根内记录 cell 的嵌套列表叶形式；treeview/filetree 的元素型/构造层。
+
+### 2026-11-30 r71 · D-1097-18 落地并更正：`Nil` 入口占位值的载体（028 到 AC-HOST 具名边界，WAVE2 仍 84/107）
+
+auto-lang 提交 `950a81c329`（`plan-1097-dev`）；auto-ui 无改动。
+
+- **更正 r70 的归因**：r70 把 028 的 `Nil` 槽记成"`.ranked = []` 重赋值后列表元素型为 `Nil`"，**不对**。实测（按槽转储）该槽只被
+  `Const Nil` → `DynPack` 使用：`Dyn` 类型局部以 resolver 的入口占位值初始化（`agg_lower::dummy_expr_for_vt(VT::Dyn)` ＝
+  nil→Dyn），函数是页面 `command_palette` 包模块的 `palette_commands`。空列表重赋值的元素型推断不是这一层的原因。
+  债务表 D-1097-18 已改写。
+- **实现**（`native/src/lower.rs`）：wide-carrier 车道上 `Nil` 槽＝零 Cell（16B）；`Const Nil` 写零；`DynPack` 的源为 `Nil` 时以空 Cell
+  ＋ Nil 描述符打包——与动态车道（`collections_lower`）既有的零字做法一致。
+- **结果**：WAVE2 **84/107 不变**，p23→p24 逐页无页转红（`wave2-p24-107.json`）。**028-launcher** 越过该槽，
+  `ApplyFilter` 整个 handler 完整通过 lowering；首错现为
+  `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST) and outside this lane`
+  ——与 025 同属 **D-1097-13**（AC-HOST 服务面），是具名边界。即 028 的编译器侧/lowering 侧阻塞已清到宿主服务面。
+- **判别力缺口（如实记录）**：本改动**没有判别性单测**。三次语言内尝试（模型 `Dyn` 列表重置、带文本行的列表、入口单元内的
+  模块函数）都没走到该占位路径（最后一次是入口单元里的 `pub fn` 绑定失败，写法未查清），已删除不具判别力的用例。证据仅为
+  028 的页级前移与下列套件。关闭条件里的定向用例仍欠。
+- **回归**：`cargo t ace-native` 389 run / **366 过** / 23 红 / 19 跳过（基线集）；`ace-core --lib` 126 过 / 2 红（既有）；
+  auto-ui `ace_node_desktop_ac` **20/20**。
+- **未做**：D-1097-18 的定向用例；treeview/filetree（仍在 `mir.clone-type`）；D-1097-17（延迟释放队列）。
