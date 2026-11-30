@@ -313,6 +313,14 @@ exit: 0
 value:42
 ```
 
+#### stderr
+
+```text
+mark_a
+mark_b
+mark_a
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"

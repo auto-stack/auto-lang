@@ -879,15 +879,11 @@ fn coll_family_runtime(
         } else {
             ("b", "2")
         };
-        // PLAN-1168 T-04: the ORDINARY LANGUAGE lane's trace marks are
-        // side-effect free (AV records marks in its trace, never on stderr,
-        // and language rows assert the process streams). The collections
-        // channel keeps its frozen stderr-mark bytes.
-        let body = if language {
-            format!("    {value}\n")
-        } else {
-            format!("    eprintln!(\"mark_{suffix}\");\n    {value}\n")
-        };
+        // PLAN-1168 T-04: the authorized trace marks stay on stderr as the
+        // lane's observation protocol documents (the 1115 conformance test
+        // asserts their execution order); rows whose sources carry them
+        // declare the marks in their stderr oracle.
+        let body = format!("    eprintln!(\"mark_{suffix}\");\n    {value}\n");
         s.push_str(&format!(
             "\npub fn a2x_mark_{suf}() -> i32 {{\n{body}}}\n",
             suf = suffix,

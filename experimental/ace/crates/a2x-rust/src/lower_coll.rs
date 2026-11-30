@@ -2514,24 +2514,10 @@ impl<'a, 'v> CollLower<'a, 'v> {
             // `await` on a Deferred value (an ask reply future's live port
             // or a lazy async body) — the runtime discriminates by sign.
             // Checked BEFORE the plain `await_` prefix (a Deferred's
-            // symbol is `await_deferred_<sig>`). PLAN-1168 T-05: the wait is
-            // FALLIBLE (a consumed/closed/unknown future is a catchable
-            // language error), so the SchedValue temp carries the `?`.
-            let got = self.coll_temp(
-                id,
-                "SchedValue".to_string(),
-                plain("a2x_sched_await_any", vec![args[0].clone()]),
-                out,
-            )?;
-            unwrap(got, &ty)
+            // symbol is `await_deferred_<sig>`).
+            unwrap(plain("a2x_sched_await_any", vec![args[0].clone()]), &ty)
         } else if rest.starts_with("await_") {
-            let got = self.coll_temp(
-                id,
-                "SchedValue".to_string(),
-                plain("a2x_sched_await", vec![args[0].clone()]),
-                out,
-            )?;
-            unwrap(got, &ty)
+            unwrap(plain("a2x_sched_await", vec![args[0].clone()]), &ty)
         } else if rest.starts_with("recv_") {
             unwrap(plain("a2x_sched_recv", Vec::new()), &ty)
         } else if rest.starts_with("port_") {

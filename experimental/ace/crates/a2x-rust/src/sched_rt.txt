@@ -243,24 +243,24 @@ pub fn a2x_sched_reply(value: SchedValue) -> i32 {
     0
 }
 
-pub fn a2x_sched_await(port: i32) -> A2xResult<SchedValue> {
-    // PLAN-1168 T-05: an out-of-range, already-consumed or closed future is a
-    // CATCHABLE language error (the AV lane's `lang.error`), not a process
-    // abort — the ordinary `try`/`catch` chain observes it like any trap.
+pub fn a2x_sched_await(port: i32) -> SchedValue {
+    // PLAN-1067/PLAN-968 frozen contract: an out-of-range, already-consumed or
+    // closed future is a NAMED process-level sched failure (the lane's
+    // conformance tests assert exit 70 + the named stderr cause).
     let rrx = {
         let mut reg = registry().lock().unwrap();
         let idx = (port - 1).max(0) as usize;
         if idx >= reg.awaiters.len() {
-            return Err(AutoTrap::LangError);
+            a2x_sched_fail("sched: await on an unknown future");
         }
         reg.awaiters[idx].take()
     };
     let Some(rrx) = rrx else {
-        return Err(AutoTrap::LangError);
+        a2x_sched_fail("sched: await on an already-consumed future");
     };
     match rrx.recv() {
-        Ok(v) => Ok(v),
-        Err(_) => Err(AutoTrap::LangError),
+        Ok(v) => v,
+        Err(_) => a2x_sched_fail("sched: task closed without replying"),
     }
 }
 
@@ -392,7 +392,7 @@ fn a2x_sched_materialize(handle: i32) -> i32 {
 
 /// PLAN-1116 T-02: `await` on any deferred value (an ask future's live
 /// port or a lazy future's handle).
-pub fn a2x_sched_await_any(handle: i32) -> A2xResult<SchedValue> {
+pub fn a2x_sched_await_any(handle: i32) -> SchedValue {
     a2x_sched_await(a2x_sched_materialize(handle))
 }
 
