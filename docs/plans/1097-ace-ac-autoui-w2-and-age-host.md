@@ -671,3 +671,38 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   转由上述具名能力面承受（List 载体、view-data 物化、注入类型可见性、文本链接）。
 - 1097 的 W2 口径据此更新：T-03 页级复验以本 census 为基线；V-AC-WAVE2 用
   `ui::ac_page_units`（1166 交付的公共解析入口）可直接按页面源产出 units，无需 AV 投影。
+
+### 2026-11-30 r29 · T-03 回填：V-AC-WAVE2 全量页级 oracle 基线（107 输入：70 通／37 具名）
+
+- **oracle 口径**：T-01 的 107 输入清单（`plan-artifacts/plan-1097/t01-probe/results.tsv`：70 widgets
+  页＋37 ui 示例）。app 入口（`ui/*`）按产品链 `ui::ac_page_units` 解析 units 后
+  `AcGuestEngine::load_package` 构建；`widgets/*` 是独立路由页，按单源根车道
+  `AcGuestEngine::load` 构建（不与 `pages/` 兄弟单元一起判）。成功判据＝构建＋装载＋`init`＋
+  state/text 读回全部成立；报告记录每个输入的阶段、首个具名错误与读回事实
+  （`wave2-baseline-05.json`；runner 源码 `plan-artifacts/plan-1097/wave2_oracle.rs`，不入库）。
+- **结果**：**107 输入 70 通、37 具名失败**（65 widgets 页＋5 ui 页；失败全部有码，无 panic、
+  无未知首错）。通项读回示例：001 `theme_name=str:Auto; dark_mode=bool:false; texts=1`、
+  004 三个 str 字段、010 7 字段含 bool/str、ace-node-counter `count=int:0; texts=1`。
+- **失败分类（37）**：
+  | 类 | 页数 | 示例/码 |
+  |---|---|---|
+  | pac 依赖包单元未进 units（`use back.api` / `components.<mod>`） | 11 | 015/019/021/022/023/025/029/031-image（`unknown module back.api`）；027/038/041（`no record type named FileManagerRow/BoardRow/TabsRow`） |
+  | `List` 模型字段无载体（D-1166-01） | 2 | 012 `__age_ev_g_cities`、013 `__age_ev_g_st_todos` |
+  | `component-mir global.type`（"global read into a slot of another type"） | 2 | 014-weather、024-charts（新类，见 D-1097-07） |
+  | 视图绑定不可在事件面执行（`widget-view-unsupported`） | 2 | 003-converter、005-login |
+  | `print` 前导函数不在包程序（`no function named print`） | 3 | 006/008/009 |
+  | 部件视图/结构面（`style-call`、`component-unsupported` 三页、`source.syntax` widget-in-module、`handler-outbound`、`view-escape`、`stdlib text not linked`、`source.unsupported` 返回注解、`source.lex` 反引号） | 12 | 007/016/017/018/020/026/028/030/031-paint/002 等 |
+  | 单源车道：`http.client`、重复 handler、`[ ]` 视图数据 token、文本叶非整数 | 5 | 032、code-editor、filetree/treeview/flow-diagram、menubar |
+- **多页 `pages{}` 前提更正**：027/029/031-image/031-paint/041 **都不声明 `pages{}` 或 `routes{}`**
+  （逐文件核对）；它们在 T-01 时代的 `source.age.slot` 症状是 `use` 前门的表现，1166 后已消失。
+  这五页当前首错分别是 pac 依赖包单元（025/029/031-image）、导入记录可见性（027/041）、
+  stdlib 文本链接（031-paint），**不存在"多页组件选择"缺口**。组件选择本身已由 1166 的
+  "入口模块声明组件即入口"覆盖；多页应用的真实面是 widgets-gallery 的 `routes{}`（70 路由页
+  在该 app 内共享一个包）。
+- **附带修复（1097 分支 `200105eb0`，待合入）**：包事件派生此前不把组件的合成记录
+  （`__age_p_hidden_record_*` 等记录列表元素型）带进合并程序；现在随派生项一起追加 TypeItem。
+  025/026/027/038/041 的 `no record type named __age_p_hidden_record_App_0` 全部消失，首错前移到
+  上表的 pac 依赖/视图类（六页 subsets 实测，`wave2-subset-05.json`）。
+- **下一步**：①pac 依赖包单元进 units（D-1097-06，11 页，最大共用面）；②`component-mir global.type`
+  （D-1097-07，2 页）；③其余视图/结构类按页归属；④`routes{}` 多页宿主（gallery 70 页同包）作为
+  WAVE2 的路由车道切片。

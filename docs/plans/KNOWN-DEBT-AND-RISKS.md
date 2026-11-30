@@ -6148,6 +6148,21 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   this source profile` 归零；16 页 AC 阶段首错全部具名（转 D-1166-01/03/05/06/07 与 native HTTP 面），
   003 转绿并有两实例值级读回。
 
+## D-1097-06 — pac 声明的依赖包单元没有进入 AC 包事件单元的 units（OPEN，2026-11-30 PLAN-1097 T-03 基线登记）
+
+- **现象**：WAVE2 107 输入里 11 页因此首错：8 页 `unknown module back.api`（015/019/021/022/023/025/029/031-image），3 页 `no record type named FileManagerRow/BoardRow/TabsRow`（027/038/041，`use components.<mod>: <Record>`）。
+- **归因**：`ui::ac_page_units`/路由单元链只收集 `front/**` 的直接 `.at`（package `app`）；pac 声明/点分引用指向的兄弟包（`components`、`back`）没有作为 units 交给包绑定器。产品 `load_front_package` 链会补 `append_widget_packages`／`append_contract`，AC 侧的页面单元入口尚未跑同一条链。
+- **影响**：带后端或 `components` 子包的真实 W1 页面在 AC 包车道不可构建（AV 同页可跑）。
+- **owner**：AC 页面单元解析（`ace_route` 的 `ac_page_units` 接入 `load_front_package` 同级单元链）。
+- **关闭条件**：上述 11 页在 WAVE2 oracle 里不再以 `unknown module` / `no record type named` 首错；至少一页的 state 读回进入 oracle 通项。
+
+## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（OPEN，2026-11-30 PLAN-1097 T-03 基线登记）
+
+- **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。
+- **归因**：派生项里对某 cell 的全局读与目标槽位类型不一致（疑似 f32/f64 或 record 叶子），属 lowering 侧形状错误而非门放宽面。
+- **owner**：包事件 lowering（`acmod_state`/`lower` 的 GlobalGet 类型推导）。
+- **关闭条件**：两页构建通过或给出带页面上下文的具名前端诊断；不得以放开校验关闭。
+
 ## D-1148-01 — `legacy.cookbook.asynchronous.002_timeout` 的 AV 检查在 master 基线上即红（OPEN，2026-11-29 PLAN-1148 merge 门观测，基面既有）
 
 - **现象**：`case-av-language-parity` 中 `legacy.cookbook.asynchronous.002_timeout`（check `av`，`ac-av/language-source-run-v1`）FAIL：`completion[outcome] mismatch: expected "success", actual "diag (diag verify.type-mismatch)"`，stdout 期望 `Result: 89
@@ -6339,7 +6354,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC collections cell 载体（与 collections 车道接线同批）。
 - **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
 
-## D-1166-05 — 部件属性注入的隐藏记录类型在入口模块不可见（OPEN，2026-11-30 PLAN-1166 T-07 复审登记）
+## D-1166-05 — 部件属性注入的隐藏记录类型在入口模块不可见（**修复在 1097 分支 `200105eb0`，待合入**，2026-11-30 PLAN-1166 T-07 登记）
 
 - **现象**：025-sys-monitor 等页面的包事件程序里，部件属性注入产生的字段/局部类型写作
   `__age_p_hidden_record_App_0`；该类型是注入它的模块的私有名，入口模块 `app` 绑定期报

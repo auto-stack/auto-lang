@@ -1,0 +1,73 @@
+// PLAN-1104（T-02）platformer-2d 根组件的 AC 组件方言输入——迁移自
+// PLAN-1100 迁移闭包 `av/tests/fixtures_plan1100/main.at`
+// （sha256 3808716cfd0c0988…；上溯 age-examples `ea0fc59`
+// `games/platformer-2d/src/main.at` 01b1ce4d34e6cf68…）。
+//
+// 迁移面（DEC-1104-01 = A 有界交付，agent 默认、待用户确认）：
+//   * 7 行 `use` 不迁（组件面 `source.unsupported: use is not part of this
+//     source profile`）：`textkit` 的两个 HUD 字形函数**函数体逐字**并入本
+//     模块（仅去掉包面 `pub`），其余被导入模块（Hero/Shard/Crawler/Gate/
+//     Brink 实例、17 资源）各自不可达，见计划 §9；
+//   * `view-2d { … }` 整块不迁（只在 age-package 面）；
+//   * `node Game` 的 `model`/`msg`/`view`/`on` 逐字等于 1100 迁移闭包。
+node Game {
+    model {
+        state int = 0
+        coins int = 0
+    }
+    msg {
+        Got(int),
+        Reached(int),
+        Perished(int)
+    }
+    view {
+        text hud_coins_glyphs(coins) {}
+        text hud_phase_glyphs(state) {}
+    }
+    on {
+        .Got(ph) -> {
+            coins = coins + 1
+        }
+        .Reached(ph) -> {
+            if state == 0 {
+                if coins == 3 {
+                    if ph == 1 {
+                        state = 1
+                    }
+                }
+            }
+        }
+        .Perished(ph) -> {
+            if state == 0 {
+                state = 2
+            }
+        }
+    }
+}
+
+// 以下两个函数体逐字等于 age-examples `src/textkit.at`
+// （b570f507fe1748b7…），仅 `pub fn` → `fn`。
+// platformer-2d HUD shaping: branch select over the frozen root fields.
+// ASCII literals only, <=32 visible chars per slot.
+fn hud_coins_glyphs(n int) str {
+    if n == 0 {
+        return "0"
+    }
+    if n == 1 {
+        return "1"
+    }
+    if n == 2 {
+        return "2"
+    }
+    return "3"
+}
+
+fn hud_phase_glyphs(s int) str {
+    if s == 1 {
+        return "Won"
+    }
+    if s == 2 {
+        return "Failed"
+    }
+    return "Playing"
+}
