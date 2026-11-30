@@ -119,6 +119,10 @@ pub fn mismatch_inference() int { return -84 }
 pub fn mismatch_explicit() int { return -85 }
 pub fn mismatch_compare() int { return -86 }
 pub fn not_callable() int { return -87 }
+// A numeric width mismatch between two operands is the oracle's resolve-stage
+// rejection (av.parity.1122.implicit-float-rejected), unlike a comparison
+// mismatch, which it scores at verify.
+pub fn mismatch_numeric() int { return -88 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -477,7 +481,10 @@ fn binary_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts L
     if ((op == "eq" || op == "ne") && left_text && right_text) {
         if (left == right || is_text_literal(pg, ast, links, lhs) || is_text_literal(pg, ast, links, rhs)) { return boolean_type() }
     }
-    if (left != right) { return mismatch_compare() }
+    if (left != right) {
+        if (numeric_type(left) && numeric_type(right)) { return mismatch_numeric() }
+        return mismatch_compare()
+    }
     if (op == "eq" || op == "ne") { return boolean_type() }
     if (op == "andand" || op == "oror") {
         if (left != boolean_type()) { return mismatch_compare() }
