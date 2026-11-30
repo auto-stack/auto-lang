@@ -797,7 +797,9 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                     source: src.clone(),
                     provider: None,
                 }];
-                // Additional modules (fixtures/imports) ride `files`.
+                // Additional modules (fixtures/imports) ride `files`; each
+                // names its PACKAGE (`use <pkg>.<module>...` derived by the
+                // caller) and falls back to the request's package.
                 if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
                     for file in files {
                         let Some(path) = file.get("path").and_then(|p| p.as_str()) else {
@@ -806,17 +808,28 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                         let Some(text) = file.get("text").and_then(|t| t.as_str()) else {
                             continue;
                         };
-                        let Some(id) = std::path::Path::new(path)
-                            .file_stem()
-                            .and_then(|s| s.to_str())
+                        let Some(id) = file
+                            .get("id")
+                            .and_then(|i| i.as_str())
+                            .map(|i| i.to_string())
+                            .or_else(|| {
+                                std::path::Path::new(path)
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .map(|s| s.to_string())
+                            })
                         else {
                             continue;
                         };
                         if id == stem {
                             continue;
                         }
+                        let file_package = file
+                            .get("package")
+                            .and_then(|p| p.as_str())
+                            .unwrap_or(package);
                         inputs.push(ace_core::source::packages::PackageModuleInput {
-                            package: package.to_string(),
+                            package: file_package.to_string(),
                             version: "1.0.0".into(),
                             id: id.to_string(),
                             source: text.to_string(),
@@ -825,11 +838,45 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                     }
                 }
                 let entry_key = format!("{package}::{stem}");
-                match ace_source_query::modules::packages::compile_package_product_auto(
+                // PLAN-1168 T-04: package-side CT demands (`#{...}` in any
+                // module) are served by the same CT service the single-source
+                // path runs, through the package prepare hook.
+                let any_ct = src.contains('#')
+                    || v.get("files")
+                        .and_then(|f| f.as_array())
+                        .map(|files| {
+                            files.iter().any(|f| {
+                                f.get("text")
+                                    .and_then(|t| t.as_str())
+                                    .is_some_and(|t| t.contains('#'))
+                            })
+                        })
+                        .unwrap_or(false);
+                let ct_src = src.clone();
+                let ct_caps = caps.clone();
+                let ct_path = module_path.clone();
+                match ace_source_query::modules::packages::compile_package_product_auto_prepared(
                     &inputs,
                     &entry_key,
                     &caps,
                     ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+                    move |bound| {
+                        if !any_ct {
+                            return Ok(());
+                        }
+                        let mut service = ace_source_cte::CtService::for_auto(
+                            ace_source_cte::MemoryEnvelopeSink::new(),
+                            ct_caps.clone(),
+                        );
+                        let _counters = service.counters();
+                        ace_source_cte::product::prepare_auto_ct(
+                            &mut service,
+                            &mut bound.program,
+                            &ct_src,
+                            &ct_path,
+                            &ct_caps,
+                        )
+                    },
                 ) {
                     Ok(product) => {
                         // PLAN-981's frozen pattern: the binder's global facts

@@ -207,15 +207,91 @@ pub fn run_language_check(
     // PLAN-1168 T-04: module-scope globals and `use` module graphs need the
     // PACKAGE front door (the binder's global graph + init chain). The case's
     // fixture modules (the `#### <file>.at` sections) ride the request as
-    // additional same-package modules.
+    // additional package modules. Each fixture's PACKAGE comes from the
+    // sources' own `use` lines: `use <pkg>.<module>.<item>` (or
+    // `use <pkg>.<module>: ...`) names a foreign package; `use <module>.<item>`
+    // stays in the entry package; a `dir/<module>.at` fixture belongs to the
+    // package named by its directory when an import agrees.
+    let sources: Vec<(String, String)> = case
+        .files
+        .iter()
+        .map(|f| {
+            (
+                f.virtual_path.clone(),
+                String::from_utf8_lossy(&f.bytes).to_string(),
+            )
+        })
+        .collect();
+    let mut uses: Vec<(String, String)> = Vec::new();
+    for (_, text) in &sources {
+        for line in text.lines() {
+            let trimmed = line.trim_start();
+            let Some(rest) = trimmed.strip_prefix("use ") else {
+                continue;
+            };
+            let (path_part, has_colon) = match rest.split_once(':') {
+                Some((path, _)) => (path.trim(), true),
+                None => (rest.split_whitespace().next().unwrap_or(""), false),
+            };
+            let segs: Vec<&str> = path_part
+                .split('.')
+                .filter(|s| !s.is_empty())
+                .collect();
+            let pkg_module = if segs.len() >= 3 {
+                Some((segs[0], segs[1]))
+            } else if segs.len() == 2 && has_colon {
+                Some((segs[0], segs[1]))
+            } else if segs.len() == 2 {
+                Some(("", segs[0]))
+            } else {
+                None
+            };
+            if let Some((pkg, module)) = pkg_module {
+                uses.push((pkg.to_string(), module.to_string()));
+            }
+        }
+    }
     let extra_files: Vec<serde_json::Value> = case
         .files
         .iter()
         .filter(|f| f.virtual_path != case.entry_path)
         .map(|f| {
+            let path = std::path::Path::new(&f.virtual_path);
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            let dir = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str());
+            let mut package: Option<String> = None;
+            if let Some(dir) = dir {
+                if uses
+                    .iter()
+                    .any(|(pkg, module)| pkg == dir && module == stem)
+                {
+                    package = Some(dir.to_string());
+                }
+            }
+            if package.is_none() {
+                let candidates: Vec<&str> = uses
+                    .iter()
+                    .filter(|(_, module)| module == stem)
+                    .map(|(pkg, _)| pkg.as_str())
+                    .collect();
+                if candidates.len() == 1 {
+                    package = Some(if candidates[0].is_empty() {
+                        "app".to_string()
+                    } else {
+                        candidates[0].to_string()
+                    });
+                }
+            }
             serde_json::json!({
                 "path": f.virtual_path,
                 "text": String::from_utf8_lossy(&f.bytes).to_string(),
+                "package": package.unwrap_or_else(|| "app".to_string()),
             })
         })
         .collect();
