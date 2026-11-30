@@ -6962,4 +6962,47 @@ widget App {
         )
         .unwrap_or_else(|ds| panic!("object literal push into a record list: {ds:?}"));
     }
+
+    // PLAN-1097 T-03b: the AGE author face no longer rejects a missing return
+    // annotation at parse time; the package parse runs the Auto signature
+    // completion, so a body returning a typed local infers its result.
+    const INFER_RETURN_ENTRY: &str = r#"
+fn pick(flag bool) {
+    let x int = 1
+    return x
+}
+widget App {
+    model {
+        v int = 0
+    }
+    on {
+        .Init -> {
+            .v = pick(true)
+        }
+    }
+    view {
+        text "x"
+    }
+}
+"#;
+
+    #[test]
+    fn an_unannotated_package_function_infers_its_return_type() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: INFER_RETURN_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("AGE inferred return: {ds:?}"));
+    }
 }

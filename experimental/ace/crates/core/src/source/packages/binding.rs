@@ -626,6 +626,44 @@ fn bind_packages_face_with(
         }
         units.insert(key, syntax);
     }
+    // PLAN-1097 T-03b: complete inferred AGE signatures package-wide. A
+    // return that calls a function declared in another unit needs that unit's
+    // concrete result; the per-unit parse only leaves the `Inferred` marker.
+    if face == Faces::Age {
+        let mut seed: BTreeMap<String, TypeAnn> = BTreeMap::new();
+        for syntax in units.values() {
+            for item in &syntax.program.items {
+                if let Item::Fn(function) = item {
+                    if function.ret.kind != TypeRef::Inferred
+                        && !matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void))
+                    {
+                        seed.entry(function.name.name.clone())
+                            .or_insert_with(|| function.ret.clone());
+                    }
+                }
+            }
+        }
+        for (key, syntax) in units.iter_mut() {
+            let needs = syntax.program.items.iter().any(|item| match item {
+                Item::Fn(function) => {
+                    function.ret.kind == TypeRef::Inferred
+                        || function
+                            .params
+                            .iter()
+                            .any(|param| param.ty.kind == TypeRef::Inferred)
+                }
+                _ => false,
+            });
+            if needs {
+                crate::source::infer::complete_with_seed(&mut syntax.program, &seed).map_err(
+                    |mut ds| PackageDiagnostic {
+                        module: key.clone(),
+                        diagnostic: ds.remove(0),
+                    },
+                )?;
+            }
+        }
+    }
     if let Some(out) = age_out.as_ref() {
         // Each imported Store hands its consumer the referenced imports of its
         // own unit (a Store that calls backend functions keeps them reachable).

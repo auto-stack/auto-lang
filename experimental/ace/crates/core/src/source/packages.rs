@@ -599,7 +599,19 @@ pub(crate) fn parse_package_source_age_with_style_dependencies(
     if let Err(ds) = require_packages_capabilities(capabilities) {
         return Err(ds);
     }
-    super::cst::parse_packages_front_age(src, budget, scenario, node_base, defer_styles, store_imports)
+    let mut syntax = super::cst::parse_packages_front_age(
+        src,
+        budget,
+        scenario,
+        node_base,
+        defer_styles,
+        store_imports,
+    )?;
+    // PLAN-1097 T-03b: the AGE author face marks a missing return annotation
+    // as `Inferred` instead of rejecting at parse time. Completion runs in the
+    // binder, once every unit's concrete signatures are known (a return can
+    // call a function from another unit).
+    Ok(syntax)
 }
 
 mod binding;
@@ -698,6 +710,7 @@ widget Counter {
                 if matches!(body.as_slice(), [ComponentStmt::Assign(_)])
         ));
     }
+
 
     #[test]
     fn age_package_distinguishes_message_sends_from_checked_free_calls() {
