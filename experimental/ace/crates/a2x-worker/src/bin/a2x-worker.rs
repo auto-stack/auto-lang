@@ -2179,7 +2179,27 @@ fn compile_and_run(
     run.current_dir(dir);
     let run = contained(&mut run, std::time::Duration::from_secs(RUN_DEADLINE_SECS));
     if run.exit_code != Some(0) {
-        fail_at("run", &format!("{exe_name} exit non-zero"));
+        // PLAN-1168 T-03: the run-stage failure detail carries the captured
+        // streams (bounded) so a corpus row can assert the CAUSE of the
+        // abort (e.g. the scheduler's named failure message), never just
+        // "exit non-zero".
+        let cap = |s: &[u8]| {
+            let text = String::from_utf8_lossy(s).trim().to_string();
+            if text.chars().count() > 512 {
+                text.chars().take(512).collect::<String>() + " …"
+            } else {
+                text
+            }
+        };
+        fail_at(
+            "run",
+            &format!(
+                "{exe_name} exit {:?}: stdout={:?} stderr={:?}",
+                run.exit_code,
+                cap(&run.stdout),
+                cap(&run.stderr)
+            ),
+        );
     }
     (
         String::from_utf8_lossy(&run.stdout).trim().to_string(),
