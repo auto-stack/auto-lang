@@ -1,0 +1,285 @@
+// PLAN-1142 T-07: compile-time boundaries decidable from the source alone.
+// The compile-time constructs themselves stay deferred (the evaluator is a
+// later slice); what runs here is the refusal layer in front of it, all of
+// it a resolve-stage verdict: a macro or target fact that names nothing, an
+// assembly loop over its iteration budget, a compile-time expression outside
+// the scalar value domain, and a compile-time evaluation that would reach
+// console output. The verdicts that depend on granted capabilities (the
+// compile-time capability itself, the metadata capability) are not decidable
+// here and stay with the evaluator.
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.binding.bind_budget
+use app.binding.direct_callee
+use app.binding.take_step
+use app.digest.utf8_bytes
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.origin_of
+use app.semantic_tree.row_count
+use app.semantic_tree.spelling
+use app.semantic_tree.start_of
+
+pub fn cte_undefined_macro() int { return -65 }
+pub fn cte_in_name() int { return -66 }
+pub fn cte_in_budget() int { return -67 }
+pub fn cte_value_domain() int { return -68 }
+pub fn cte_capability_denied() int { return -69 }
+
+// The compile-time loop budget: 1024 assembly iterations.
+fn loop_budget() int { return 1024 }
+
+// The macros the compile-time surface defines (`#name(args)`).
+fn known_macro(name Str) bool {
+    if (name == "add") { return true }
+    if (name == "debug") { return true }
+    if (name == "info") { return true }
+    if (name == "warn") { return true }
+    if (name == "error") { return true }
+    return false
+}
+
+// The target facts the compile-time context registers (`sys.<fact>`).
+fn known_fact(name Str) bool {
+    if (name == "current") { return true }
+    if (name == "path") { return true }
+    return false
+}
+
+// Every function of the module: its name row and its item row, with a
+// parallel mark for "its evaluation reaches console output".
+fn list_functions(pg List<int>, ast List<List<int>>, links List<List<int>>, names List<List<int>>, owners List<List<int>>, marks List<List<int>>, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        // The name hangs off the fn-tail (the row the binder declares on).
+        if (kind(pg, ast, row) == "fn-tail") {
+            let name = child_with_role(pg, ast, links, row, "name")
+            if (name >= 0) {
+                // The fn-tail's own span holds the parameters and the body.
+                paged_push(names, name)
+                paged_push(owners, row)
+                paged_push(marks, 0)
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
+
+// Mark every function whose body calls the console `print` directly or calls
+// a function that is already marked, until nothing changes.
+fn mark_printing(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, owners List<List<int>>, marks List<List<int>>, fuel List<int>, deadline i64) int {
+    let count = paged_len(owners)
+    var changed = true
+    for (changed) {
+        changed = false
+        var f = 0
+        for (f < count) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            if (paged_get(marks, f) == 0) {
+                let owner = paged_get(owners, f)
+                let finish = end_of(ast, owner)
+                var hit = false
+                var r = owner + 1
+                for (r < row_count(ast) && start_of(ast, r) < finish) {
+                    if (!take_step(fuel, deadline)) { return bind_budget() }
+                    if (!hit && kind(pg, ast, r) == "call") {
+                        let callee = direct_callee(pg, ast, links, r)
+                        if (callee >= 0) {
+                            let callee_name = spelling(src, ast, callee)
+                            if (callee_name == "print") { hit = true }
+                            if (!hit) {
+                                var g = 0
+                                for (g < count) {
+                                    if (paged_get(marks, g) == 1 && spelling(src, ast, paged_get(names, g)) == callee_name) { hit = true }
+                                    g = g + 1
+                                }
+                            }
+                        }
+                    }
+                    r = r + 1
+                }
+                if (hit) {
+                    paged_set(marks, f, 1)
+                    changed = true
+                }
+            }
+            f = f + 1
+        }
+    }
+    return 0
+}
+
+fn prints_by_name(src List<List<int>>, ast List<List<int>>, names List<List<int>>, marks List<List<int>>, name Str) bool {
+    var f = 0
+    for (f < paged_len(names)) {
+        if (paged_get(marks, f) == 1 && spelling(src, ast, paged_get(names, f)) == name) { return true }
+        f = f + 1
+    }
+    return false
+}
+
+// The first target fact under a compile-time condition that names nothing.
+fn unknown_fact(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, condition int, fuel List<int>, deadline i64) int {
+    if (condition < 0) { return -1 }
+    let finish = end_of(ast, condition)
+    var row = condition + 1
+    for (row < row_count(ast) && start_of(ast, row) < finish) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (kind(pg, ast, row) == "ns-ref") {
+            let head = child_with_role(pg, ast, links, row, "head")
+            let member = child_with_role(pg, ast, links, row, "member")
+            if (head >= 0 && member >= 0 && spelling(src, ast, head) == "sys") {
+                if (!known_fact(spelling(src, ast, member))) { return member }
+            }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+// A decimal integer in [from, upto) of the text, or -1 when not plain digits.
+fn parse_digits(text Str, from int, upto int) int {
+    let bytes = utf8_bytes(text)
+    var value = 0
+    var index = from
+    for (index < upto && index < bytes.len()) {
+        let digit = bytes.get(index)
+        if (digit < 48 || digit > 57) { return -1 }
+        value = value * 10 + (digit - 48)
+        index = index + 1
+    }
+    if (index == from) { return -1 }
+    return value
+}
+
+// The iterations an assembly loop's range names, or -1 when the bounds are
+// not plain integer literals (nothing to decide).
+fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, iter int) int {
+    if (iter < 0) { return -1 }
+    let both = child_with_role(pg, ast, links, iter, "both")
+    if (both >= 0) {
+        // A joint range literal (`0..1025`): start, two dots, end.
+        let literal = child_with_role(pg, ast, links, both, "lit")
+        if (literal < 0) { return -1 }
+        let text = spelling(src, ast, literal)
+        let bytes = utf8_bytes(text)
+        var first = -1
+        var index = 0
+        for (index < bytes.len()) {
+            if (bytes.get(index) == 46) {
+                first = index
+                break
+            }
+            index = index + 1
+        }
+        if (first < 0 || first + 1 >= bytes.len() || bytes.get(first + 1) != 46) { return -1 }
+        var end_from = first + 2
+        var inclusive = 0
+        if (end_from < bytes.len() && bytes.get(end_from) == 61) {
+            inclusive = 1
+            end_from = end_from + 1
+        }
+        let low = parse_digits(text, 0, first)
+        let high = parse_digits(text, end_from, bytes.len())
+        if (low < 0 || high < 0 || high <= low) { return -1 }
+        return high - low + inclusive
+    }
+    let start = child_with_role(pg, ast, links, iter, "start")
+    let finish = child_with_role(pg, ast, links, iter, "end")
+    if (start < 0 || finish < 0) { return -1 }
+    let low = parse_digits(spelling(src, ast, start), 0, spelling(src, ast, start).len())
+    let high_text = spelling(src, ast, finish)
+    let high = parse_digits(high_text, 0, high_text.len())
+    if (low < 0 || high < 0 || high <= low) { return -1 }
+    return high - low
+}
+
+// The compile-time expression's terminal node: the first literal or call the
+// wrapper chain leads to (anything else is left alone).
+fn ct_terminal(pg List<int>, ast List<List<int>>, links List<List<int>>, expr int) int {
+    var node = expr
+    var guard = 0
+    for (guard < 16) {
+        if (node < 0) { return -1 }
+        let node_kind = kind(pg, ast, node)
+        if (node_kind == "call" || node_kind == "generic-call" || node_kind == "ctor-expr") { return node }
+        if (node_kind == "str-lit" || node_kind == "array-lit" || node_kind == "auto-array-lit" || node_kind == "object-lit") { return node }
+        if (node_kind == "int-lit" || node_kind == "affix-num" || node_kind == "true-kw" || node_kind == "false-kw" || node_kind == "ident") { return node }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return -1
+}
+
+fn ct_expression_verdict(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, marks List<List<int>>, expr int) int {
+    let terminal = ct_terminal(pg, ast, links, expr)
+    if (terminal < 0) { return 0 }
+    let node_kind = kind(pg, ast, terminal)
+    // The compile-time value domain is scalar: text, list and record values
+    // do not cross it.
+    if (node_kind == "str-lit" || node_kind == "array-lit" || node_kind == "auto-array-lit" || node_kind == "object-lit" || node_kind == "ctor-expr") { return cte_value_domain() }
+    if (node_kind == "call") {
+        let callee = direct_callee(pg, ast, links, terminal)
+        if (callee >= 0 && prints_by_name(src, ast, names, marks, spelling(src, ast, callee))) { return cte_capability_denied() }
+    }
+    return 0
+}
+
+// The refusal layer in front of the deferred compile-time work. Runs over the
+// user's modules only (the appended standard helper has its own origin).
+pub fn verify_compile_time_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var names = paged_new()
+    var owners = paged_new()
+    var marks = paged_new()
+    let listed = list_functions(pg, ast, links, names, owners, marks, fuel, deadline)
+    if (listed != 0) { return listed }
+    let marked = mark_printing(pg, ast, links, src, names, owners, marks, fuel, deadline)
+    if (marked != 0) { return marked }
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
+        if (origin_of(ast, row) == 0) {
+            let node_kind = kind(pg, ast, row)
+            if (node_kind == "hash-macro-stmt") {
+                let name = child_with_role(pg, ast, links, row, "name")
+                if (name >= 0 && !known_macro(spelling(src, ast, name))) {
+                    errors.push(name)
+                    return cte_undefined_macro()
+                }
+            }
+            if (node_kind == "ct-if-item" || node_kind == "hash-if-stmt") {
+                let condition = child_with_role(pg, ast, links, row, "cond")
+                let unknown = unknown_fact(pg, ast, links, src, condition, fuel, deadline)
+                if (unknown >= 0) {
+                    errors.push(unknown)
+                    return cte_in_name()
+                }
+            }
+            if (node_kind == "ct-for-item" || node_kind == "hash-for-stmt") {
+                let iter = child_with_role(pg, ast, links, row, "iter")
+                let iterations = range_iterations(pg, ast, links, src, iter)
+                if (iterations > loop_budget()) {
+                    errors.push(iter)
+                    return cte_in_budget()
+                }
+            }
+            if (node_kind == "hash-expr") {
+                let expr = child_with_role(pg, ast, links, row, "expr")
+                let verdict = ct_expression_verdict(pg, ast, links, src, names, marks, expr)
+                if (verdict != 0) {
+                    errors.push(row)
+                    return verdict
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}

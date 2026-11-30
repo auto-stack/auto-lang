@@ -1440,7 +1440,13 @@ fn stated_diagnostic(code: &str, head: &str) -> Option<(Stage, String)> {
     // ambiguous spec-member candidates) may carry its own stage and message;
     // the judge compares those against the oracle and never looks the stage
     // up by code.
-    if !code.starts_with("source.") && code != "type-mismatch" && code != "ambiguous-candidates" {
+    // PLAN-1142 T-07: the compile-time service's own verdicts (`cte.*`)
+    // state their stage the same way.
+    if !code.starts_with("source.")
+        && !code.starts_with("cte.")
+        && code != "type-mismatch"
+        && code != "ambiguous-candidates"
+    {
         return None;
     }
     let mut parts = head.splitn(6, char::is_whitespace);
@@ -1761,6 +1767,17 @@ mod tests {
             message: None,
         };
         let run = judge_refusal_row(ambiguous, &want, None).unwrap();
+        assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
+        assert!(run.gap.is_none());
+        // PLAN-1142 T-07: the compile-time service's verdicts state their
+        // stage too (value domain, denied capability).
+        let value_domain = "ERROR cte.type/value-domain 0 1..5 resolve the compile-time expression is outside the scalar value domain";
+        let want = Completion::Error {
+            stage: Stage::Resolve,
+            code: Some("cte.type/value-domain".into()),
+            message: None,
+        };
+        let run = judge_refusal_row(value_domain, &want, None).unwrap();
         assert_eq!(run.verdict.status, Status::Pass, "{:?}", run.verdict.detail);
         assert!(run.gap.is_none());
         // A success-oracle refusal keeps the earlier, more specific compiler

@@ -59,6 +59,12 @@ use app.declarations.collect_declaration_inputs
 use app.declarations.deferred_stride
 use app.declarations.pending_foreign
 use app.declarations.verify_with_witnesses
+use app.ct_bounds.cte_capability_denied
+use app.ct_bounds.cte_in_budget
+use app.ct_bounds.cte_in_name
+use app.ct_bounds.cte_undefined_macro
+use app.ct_bounds.cte_value_domain
+use app.ct_bounds.verify_compile_time_bounds
 use app.specs.instances_bound
 use app.specs.spec_witness_missing
 use app.typecheck.mismatch_predicate
@@ -193,6 +199,11 @@ fn diagnostic_stage(code int) Str {
     if (code == mismatch_predicate()) { return " resolve the closure result lane does not match the list method" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
     if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
+    if (code == cte_undefined_macro()) { return " resolve the macro is not one of the known compile-time macros" }
+    if (code == cte_in_name()) { return " resolve the target fact it names is not registered" }
+    if (code == cte_in_budget()) { return " resolve the assembly loop exceeds its iteration budget" }
+    if (code == cte_value_domain()) { return " resolve the compile-time expression is outside the scalar value domain" }
+    if (code == cte_capability_denied()) { return " resolve compile-time evaluation may not reach console output" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
 }
@@ -293,6 +304,11 @@ fn diagnostic_name(code int) Str {
     if (code == undefined_type()) { return "source.undefined" }
     if (code == ambiguous_candidates()) { return "ambiguous-candidates" }
     if (code == instances_unsupported_source()) { return "source.instances-unsupported" }
+    if (code == cte_undefined_macro()) { return "source.undefined" }
+    if (code == cte_in_name()) { return "source.cte.in-name" }
+    if (code == cte_in_budget()) { return "source.cte.in-budget" }
+    if (code == cte_value_domain()) { return "cte.type/value-domain" }
+    if (code == cte_capability_denied()) { return "cte.capability/denied" }
     if (code == instance_unsupported()) { return "instance.unsupported" }
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }
@@ -433,6 +449,12 @@ fn observe(pg List<int>, src List<List<int>>, ast List<List<int>>, bases List<Li
     let witnessed = verify_with_witnesses(pg, ast, links, src, errors, fuel, deadline)
     if (witnessed != 0) {
         return "ERROR " + diagnostic_name(witnessed) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(witnessed) + "\n"
+    }
+    // PLAN-1142 T-07: the compile-time refusal layer runs before the
+    // deferred compile-time work is reported.
+    let bounded = verify_compile_time_bounds(pg, ast, links, src, errors, fuel, deadline)
+    if (bounded != 0) {
+        return "ERROR " + diagnostic_name(bounded) + " " + location(ast, errors.get( 0), bases) + diagnostic_stage(bounded) + "\n"
     }
     var foreign_names = paged_new()
     var foreign_signatures = paged_new()
