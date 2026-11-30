@@ -6334,6 +6334,36 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC collections cell 载体（与 collections 车道接线同批）。
 - **关闭条件**：`List` model 字段在根内有具名载体、可读回/释放，且上述 4+1 页在宿主 AC 引擎上构建并读回。
 
+## D-1166-05 — 部件属性注入的隐藏记录类型在入口模块不可见（OPEN，2026-11-30 PLAN-1166 T-07 复审登记）
+
+- **现象**：025-sys-monitor 等页面的包事件程序里，部件属性注入产生的字段/局部类型写作
+  `__age_p_hidden_record_App_0`；该类型是注入它的模块的私有名，入口模块 `app` 绑定期报
+  `no record type named ... in this module`（具名，不 panic）。
+- **归因**：注入点把模块私有类型名带进合并程序，而派生项重写只映射入口模块可见声明与唯一同名类型
+  （F-01 已加唯一类型兜底）；私有隐藏名不在 `type_origins` 的可见面里，也不该作为程序级类型名出现。
+- **owner**：部件包注入（`ace_widget_packages`/`widget_props`）＋ 包事件派生的类型重写。
+- **关闭条件**：注入的隐藏类型在合并程序里以程序级唯一名出现（或注入处改为不引入新类型名），
+  且 025/026/027/038/041 至少这些页面不再以该诊断首错。
+
+## D-1166-06 — 事件程序里调用的辅助函数含 stdlib 文本方法未链接（OPEN，2026-11-30）
+
+- **现象**：026-database 的 `app::fmt` 辅助函数在事件程序里被调用，绑定期报
+  `the stdlib text method is not linked`（随后 `len`/索引按 `unit` 连锁报错）。
+- **归因**：包事件编译只在 `needs_text_predicates`/`graft_package_integer_parse` 两个 graft 里接
+  文本谓词与整数解析，文本方法的运行时链接面没有随合并程序一起 graft（AV 包车道有独立准备）。
+- **owner**：包事件编译的文本能力 graft（与文本运行时链接面同批）。
+- **关闭条件**：事件程序可达的辅助函数里的 stdlib 文本方法按能力正确链接或具名拒（不再以 `unit` 连锁报错）。
+
+## D-1166-07 — 视图数据列表字面量的 owned 元素要求 `.move`/新建（OPEN，2026-11-30）
+
+- **现象**：029-photo-gallery 报 `an owned element value must be a whole-local .move or a fresh construction`
+  两处（app 534/551），并伴随 `no type named GalleryItem`。
+- **归因**：视图数据（列表字面量）在事件车道按常量物化时，元素是局部借用/字段读而非新建，
+  与 owned 元素准入冲突；类型名同时不在入口模块可见面（与 D-1166-05 同族）。
+- **owner**：事件车道的视图数据物化（D-1166-03 的同一能力面：design/view 绑定与列表字面量物化）。
+- **关闭条件**：视图数据列表元素按 owned 规则物化（`.move` 或新建）或给出页面级具名边界，
+  029 不再以该诊断首错。
+
 ## D-1166-04 — 8 字节整数状态 cell 在 AC 宿主无读回值型（OPEN，2026-11-30 PLAN-1166 T-06 登记）
 
 - **现象**：`cell_readable` 只接受 4 字节整数/`bool`/`float`、8 字节 `double`/`f64` 与 16 字节 `str`；

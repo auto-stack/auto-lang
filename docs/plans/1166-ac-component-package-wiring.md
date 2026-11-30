@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1166
-status: executing               # drafting → executing → execution_done → reviewed → archived
+status: reviewed                # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-component-package-wiring
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
-plan_revision: 18
+plan_revision: 19
 
 supersedes_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
 new_spec_components: [docs/specs/auto-ac/component-package-wiring.md]
 touched_goals: [GOAL-002]
 
 affects: [auto-ac, autoui]
-current_step: 5
+current_step: 7
 total_steps: 7
 depends_on: [PLAN-1097, PLAN-1165]
 ---
@@ -133,6 +133,21 @@ S0 判据：用 003（2 条 `use`：themes 常量）与 001（无 use）两页�
 - `use` 只影响解析入口：receipt 的 cells/entries 形状、导入审计（`ExitProcess`）、状态根 ABI 不因
   `use` 而变。
 
+### 5.5a 规范增量（T-07 复审确认，merge 沉底）
+
+- **新增** `docs/specs/auto-ac/component-package-wiring.md`：AC 组件源的包导入接线——
+  `compile_component_event_program_package` 的输入/输出、派生项并入合并程序的五步顺序
+  （drop 页面专用 fn → 扁平 span 重锚 → 绑定器符号重写 → 后置转换 → infer/resolve/typecheck/emit/verify）、
+  receipt 的 `entry`＋`modules[]`（含入口源 sha256 与有序成员指纹）、宿主 `load_package` 的
+  `SourceBinding::Require` 单位校验。替代：无（新能力面）。
+- **修改** `docs/specs/auto-ac/component-loadable-module.md` §3a/§9：
+  - 包入口的 receipt 新增 `entry`（`package::module`）与 `modules[]`（`{key, source_sha256}` 有序），
+    单源 receipt 不含这两个键（形状不变）；
+  - 包模块的导入审计、状态根 ABI、帧规则与单源相同；`state_mode` 仍为 `root`；
+  - 字段门的根车道集合拼写（`[]T`/`[N]T`/`List`）与"列表字段不进 seed"的既有规则在此显式化。
+- `touched_goals`: GOAL-002（AC 原生宿主可跑真实 W1 页面）。
+- **不**改动：`m2-ac-guest-host.md`（宿主帧/停止/回执语义沿用 1165），`native-instance-state.md`（状态根布局不变）。
+
 ### 5.5 缓存与身份
 
 - 单元身份：入口源 sha256 ＋（包名、成员名、源 sha256）有序列表进 receipt；模块指纹沿用 sha256。
@@ -156,12 +171,12 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 
 | AC | 阶段 | 通过条件 |
 |---|---|---|
-| AC-01 | work | 包解析入口落地：`compile_component_event_program_package`＋`acmod::build_root_package`，24 页不再首错 `use`（V-1166-PARSE） |
-| AC-02 | work | 组件事件派生与状态化 lowering 在 units 上正确：003 与 002 同形页构建＋宿主读回一致（V-1166-OK） |
-| AC-03 | work | 可见性/负控不放宽：缺失/私有/循环/审计仍具名拒（V-1166-NEG） |
-| AC-04 | work | 多实例与失败语义保持：2:1 隔离、失败回滚、init 停用（V-1166-ISO） |
-| AC-05 | work | 无 `use` 页面零回归：receipt 同形＋固定组基线（V-1166-REG） |
-| AC-REVIEW | review | 独立复核：解析合流不改语义、缓存身份不可冒充、失败面未放宽、负控真实 |
+| AC-01 | pass | 包解析入口落地：`compile_component_event_program_package`＋`acmod::build_root_package`，24 页不再首错 `use`（V-1166-PARSE） |
+| AC-02 | pass | 组件事件派生与状态化 lowering 在 units 上正确：003 与 002 同形页构建＋宿主读回一致（V-1166-OK） |
+| AC-03 | pass | 可见性/负控不放宽：缺失/私有/循环/审计仍具名拒（V-1166-NEG） |
+| AC-04 | pass | 多实例与失败语义保持：2:1 隔离、失败回滚、init 停用（V-1166-ISO） |
+| AC-05 | pass | 无 `use` 页面零回归：receipt 同形＋固定组基线（V-1166-REG） |
+| AC-REVIEW | pass | 独立复核：解析合流不改语义、缓存身份不可冒充、失败面未放宽、负控真实 |
 | AC-LAND | merge | 两仓落主、规范沉淀、向 1097 交逐页复验收据 |
 
 ## 8. 执行步骤
@@ -171,10 +186,12 @@ auto-ui `ace_node_desktop_ac` 增 1 例 `use` 页面装载。新增单例 ≤10s
 - [x] T-03 AC 构建：`acmod::build_root_package`＋receipt `entry/units[]`＋自校验（核心 `compile_age_package_event_program` 已完成，见 §14；构建入口尚未落地）
 - [x] T-04 门禁用例：`tests/acmod_package_lane.rs`（成功/负控/隔离/同形四类）
 - [x] T-05 宿主：`AcGuestEngine::load_package`＋`load_app/load_package` 的 AC 分支＋AC 套件新例（引擎级与套件新例已落；`load_app/load_package` 的 AC 分支仍待接线，见 §16）
-- [ ] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错）
-- [ ] T-07 独立复审 → 两仓合入 → 规范沉淀 → 交 1097 收据并归档
+- [x] T-06 24 页逐页复验与 1097 回填（构建成功或下一层首错；见 §27–§28）
+- [x] T-07 独立复审（§29，pass）→ 两仓合入 → 规范沉淀 → 交 1097 收据并归档
 
 ## 9. 复审记录
+
+2026-11-30 stage: review | plan_id: PLAN-1166 | plan_revision: r19 | review_scope: final | reviewer: 实施会话自审（无独立复审席；结论按工件/命令重建，声明此限制） | outcome: pass（F-01 已修并复验；F-02..F-07 为具名边界/历史清理） | reviewed_commit: auto-lang `95e607148`、auto-ui `3d55aa50` | base: master `e297f0b89` | gates: ace-source 1193/1195（2 红＝既有基面）、ace-native 335/358（22 sched D-1129-06＋1 console D-1142-05）、ace-runtime PASS、AC 套件 19/19 | next: merge（T-08）
 
 2026-11-30 stage: work | plan_id: PLAN-1166 | plan_revision: r19 | outcome: 003 包路径 `slot 0 type 0` 关闭（宽载体 + double 读回）；census OK 12 / AC 8 / AV 20；套件 19/19 | next: work（剩余 AC 8 全为具名边界 → 可转 T-07）
 
@@ -534,3 +551,67 @@ AC 阶段 20 条的归组：
 - 构建注记：D: 盘满期间 auto-ui 1166 的构建改用 `CARGO_TARGET_DIR=C:/autostack-tmp/ac-ui-1166`
   （属计划材料，合入前随 worktree 一起清理）；census example 为临时工件（`ac_page_census.rs`
   不入库），源码留档在 `plan-artifacts/plan-1166/`。
+
+## 29. T-07 独立复审（2026-11-30，review_scope: final，outcome: pass）
+
+**基线**：worktree `D:/autostack/.wt/lang-1166/{auto-lang,auto-ui}`，分支 `plan-1166-dev`；
+reviewed commits auto-lang `95e607148`、auto-ui `3d55aa50`；base master `e297f0b89`（本仓）+ auto-ui master；
+依赖身份：`ACE_TEXT_RUNTIME_LIB` 指向 1166 worktree 的 `runtime-release/ac_text_runtime.lib`。
+**独立性限制**：本次复审在实施会话内完成，没有独立复审席；结论从工件、提交、命令输出重建，
+不复述执行者摘要。此项限制按 auto-plan-review 要求显式记录。
+
+### 29.1 验收对照（AC → 任务 → 代码 → 证据）
+
+| AC | 判据 | 结果 | 证据 |
+|---|---|---|---|
+| AC-01 | 24 `use` 页不再首错 `use`（V-1166-PARSE） | pass | 产品入口 census（`census-page-1166-z.json`，40 输入）：全文无 `use is not part of this source profile`；34 个含 `use` 的页面：12 ok（含 9 个 `use` 页）、16 AC 阶段具名首错、其余在 AV 投影阶段（属 AV 车道既有红，含环境性 widget panic）。AC 阶段不再有"未知首错" |
+| AC-02 | 003 与 002 同形：构建＋宿主读回一致（V-1166-OK） | pass | `ac_node_desktop_reads_double_model_fields`（真实 003 经 `themes` 包车道，两实例 `F64(0.0)/F64(32.0)/Str("Auto")/Bool(false)`）；002 形 counter 用例（机器码运行、2:1、display）全绿；`acmod_package_lane` 成功例读回 `"Auto"` |
+| AC-03 | 可见性/负控不放宽（V-1166-NEG） | pass | 缺成员：`acmod_package_lane::a_missing_package_member_stays_a_named_rejection`＋core 同级用例；私有/循环：包车道既有 `packages_reject_private_reexport_init_cycles_and_keep_recursion` 等（ace-source 绿）；导入审计：`acmod_exit_probe` 断言无 `ExitProcess`；receipt 冒充：`verify_units` 拒绝他源构建 |
+| AC-04 | 多实例/失败语义（V-1166-ISO） | pass | `a_second_instance_keeps_its_own_root`；1165 的 2:1、提交失败回滚、init 失败停用用例在本基线复跑全绿 |
+| AC-05 | 无 `use` 页面零回归（V-1166-REG） | pass | 单源 receipt 不含 `entry`/`modules`（仅包构建附加）；固定组 ace-source 1193/1195、ace-native 335/358、ace-runtime PASS，红项身份与基面逐一相同（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`、22×`sched_m2_1067`、1×`console_out_native_1041`）；AC 套件 19/19 |
+
+### 29.2 Findings
+
+- **F-01（needs_fix → 已修，`95e607148`）**：真实页面 013-todo 在 AC 派生期 panic
+  `field gate passed`。根因两层：字段门用 `model_list_type`（集合注解 `List<Todo>`）放行了列表 cell，
+  而 seed 的列表判据用 `event_list_type`（`model_type` 走不通时返回 None），两判据不一致 ⇒ seed 走到
+  `field_type(f).expect(...)`；该字段的元素 `Todo` 又只在兄弟模块声明、入口模块未导入 ⇒ 后续
+  `no type named Todo`。修法：①`list_fields` 与字段门同判（根车道把集合注解也算列表）；
+  ②seed 不再 `expect`，缺标量类型即按 `component-unsupported` 具名拒；③改写映射补"程序内唯一同名类型"
+  兜底（多声明歧义时不映射，留给具名失败）。复核：013 首错变为
+  `acmod.state.unsupported-carrier: __age_ev_g_st_todos`（D-1166-01 边界），无 panic；
+  AC 套件 19/19；固定组红项身份不变。同时把字段门的根车道兜底收窄为只认 `[]T`/`[N]T`
+  （不再放行 `field_ann` 的 `?T`/裸记录名），避免再出现"放行后无载体"。
+- **F-02（已修，历史清理）**：分支里混入两次 `rustfmt` 全量扫荡——auto-ui `34555a37`（69 文件、
+  +5626/−2038）与 auto-lang `da38549f8` 的 3 个 `age_package/*.rs` 子模块（+778/−308）。已用
+  `rustfmt(pre) == post` 逐一确认纯格式化后重建分支：auto-ui 只保留 `ui::ac_page_units` 最小提交，
+  net diff `f8fd174d..HEAD` = 4 文件 +284/−51；auto-lang 丢弃子模块扫荡，net diff = 8 文件 +2695/−393。
+  重建后 AC 套件 19/19、census 12/8/20 → 12/16/12（AV 摆动见下）逐项复验。
+- **F-03（具名边界，D-1166-01）**：List 模型字段无根内载体——012/013（`__age_ev_g_cities`/`st_todos`）、
+  017/018/020/030（裸 `[]`）5 页，首错均为 `acmod.state.unsupported-carrier` 或 `component-unsupported`。
+- **F-04（具名边界，D-1166-03）**：computed view-data 叶（011 `self.pline`）与视图数据列表物化（029）
+  不属本计划能力面。
+- **F-05（具名边界，新债 D-1166-05）**：注入的模块私有隐藏记录类型在入口模块不可见（025 等 6 页
+  `no record type named __age_p_hidden_record_App_0`）。
+- **F-06（具名边界，新债 D-1166-06）**：事件可达辅助函数里的 stdlib 文本方法未链接（026）。
+- **F-07（具名边界，新债 D-1166-07）**：视图数据列表元素需 `.move`/新建（029）。
+- **环境类**：AV 投影的 `widget compile thread panicked` 在本日两次 census 间摆动 8 页（20→12），
+  同一页面在隔离运行里可达 AC 阶段；按 AGENTS 既有环境边界记录，不判代码失败，也不作 PASS。
+
+### 29.3 测试成本与新增用例
+
+| 用例 | 命令/组 | 实测 |
+|---|---|---|
+| `acmod_package_lane` 3 例 | `cargo t ace-native` | 0.20s / 0.87s / 0.88s |
+| `ac_node_desktop_ac` 19 例 | auto-ui `--test ace_node_desktop_ac -- --test-threads=1` | 整套 2.13s（最慢单例 ≈1s） |
+| core 包派生/尾部 3 例 | `cargo t ace-source`（ace-core lib） | 0.04–0.10s |
+| 固定组耗时 | ace-source 8.5s、ace-native 32.1s、ace-runtime 通过 | 无 >10s 新例 |
+
+### 29.4 健康度
+
+- 无新增 `dbg!/println!/todo!`；`cargo build -p ace-core` 仅既有告警（`unused doc comment`、
+  两处 unused import），均非本计划新增行；未对既有 auto-ui 文件做批量格式化（F-02 已回退）。
+- 规范增量已写入 §5.5a；`supersedes_spec_components`/`new_spec_components`/`touched_goals` 与之一致。
+
+**结论**：final `pass`；plan → `reviewed`。余项按具名边界入债务（D-1166-01/03/05/06/07），
+不阻塞本计划的接线交付；merge（T-08）负责两仓落主、规范沉淀与 1097 收据。
