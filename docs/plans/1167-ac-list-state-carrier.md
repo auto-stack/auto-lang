@@ -197,7 +197,9 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       `mn_coll_clone` 共享，布局登记 `object` 元素类（宿主读回具名拒）。套件 8/6/2/13/3 全绿。
       **014 复测**：全部集合/对象 lowering 通过，首错进到代码生成
       `Compilation(CodeTooLarge)`（`d_p3_appm12_weather_data_hourly_for`）——新类：该生成函数的
-      IR/代码体量超限，需按循环/展开分析（记为 D-1167-03）。
+      IR/代码体量超限（记为 D-1167-03）。量测（`dd99a20dba`，`ACE_DUMP_MIR` 前移）：该函数
+      **1327 MIR / 19 块**，MIR 不大——超限来自每条集合操作的代码展开系数（元素 Cell/分支块/
+      16B scratch 槽/逐槽退出清扫）；下一刀是降展开系数。
 - [x] T-03 架构评估（Design 66 §6b）：**委派不在本计划内切换**——集合车道全槽 Cell+frame/globals 纪律
       与状态根类型化槽+epoch ABI 不同，单元级委派需逐参数 Cell↔类型转换，整程序委派则改 `ac.state/1`
       的 cell 与宿主读回契约（L2 设计议题）。计划继续增量移植；实测长尾：012 `av.text.scan/1`、

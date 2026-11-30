@@ -813,3 +813,11 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `Compilation(CodeTooLarge)`（`weather_data_hourly_for`）——生成函数体量超限的新类，登记 D-1167-03。
 - 012/013/024 首错不变（`av.text.scan/1` / `list_field_view`（D-1167-02）/ record 元素 T-02b）。
   WAVE2 仍 70/107。
+
+### 2026-11-30 r39 · T-03 回填：D-1167-03 量测完成（MIR 1327/19，超限来自展开系数）
+
+- `dd99a20dba`：`ACE_DUMP_MIR` 钩子前移到 verify/emit 之前（沙箱只透传 `ACE_*`，原名不可见）。
+  实测 `weather_data_hourly_for` = 1327 条 MIR / 19 块（`daily_for` 897），MIR 体量正常；
+  `CodeTooLarge` 来自本车道集合操作的代码展开系数（元素 Cell、分支块、scratch 槽、逐槽退出清扫）。
+- 下一页动作：降展开系数（共享 scratch、合并 def_element 分支、把退出清扫收敛到函数级一次），
+  而非拆分函数。WAVE2 仍 70/107。
