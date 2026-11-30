@@ -162,16 +162,23 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       `acmod_list_cell_lane` **10/10**（新增 `[]str` 元素视图经 `StrToOwned` 拷出）；013-todo **构建通过**。
 - [x] T-03 D-1167-07 修复（auto-ui `2c1aca54`）：AC 载荷帧扩到 7 字（统一字视图，Win64 槽位对所有
       整数形参同形），013 的 7 参 `St_RequestTodo` 被接纳。AC 套件单线程 20/20。
-- **WAVE2 基线（本分支，四轮四块并行 + 按输入去重）**：**69/107**（本轮前 66/107；014、024、012
+- [x] T-03 D-1167-08 修复（`34d95567d8`）：包导入的 store 记录列表保留元素身份——①`model_type`
+      的动态列表规则只对**无注解**列表生效；②`CallGlobalSet` 携带全局**声明类型**，adapter 不再按
+      赋值值（init 的 `[]` = `List<dyn>`）记账。**013-todo 全项通过**（根 cell `[]Todo`）；
+      `acmod_package_lane` 记录列表用例 4/4 + 负控（换回 `value.vt` 即红）。
+- [x] T-03 文本叶显示扩展（`ea1e22610d`）：`TextDisplay` 支持 `str`/`StrView`（`ac_rt_own_clone`）
+      与 `bool`（新 `ac_rt_own_display_bool`，`true`/`false` 与解释器一致）；**widgets/menubar 全项通过**。
+- **WAVE2 基线（本分支，六轮四块并行 + 按输入去重）**：**71/107**（本轮起点 66/107；012、013、
+      014、024、menubar 转 ok，无回归）。
       由 `build-pkg` 转 ok，无回归）。**更正**：此前把 4 个图表 widget 的失败记为本分支缺少 1097
       包派生提交——实测两分支都已含 `200105eb04`/`470f36fd47`（`0c5b616c3c` 合并），且用 1097
       worktree 运行同一 4 页得到**相同**的 `app::alertdialog: unknown function toast`；故 1167 与
       1097 分支当前差值不是分支差异，09:18 的 70/107 也不可复现，合入 1097 后以新测为准。与 1097 分支的 70/107 差 **4 个图表 widget**（`line/area/bar/donut-chart`
       报 `app::alertdialog: unknown function toast`）——已在 `dd99a20dba`（本轮改动之前）逐页复现，
       归因为本分支缺少 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），不是本轮回归。
-      余下 38 个失败的最大桶仍是包/模块门（17 页 `bind source.undefined` / `module-symbol` /
-      `age.component-unsupported` 等），属 1097 包派生面；本车道面只剩 013 的 `st_todos` 元素
-      退化为 `dyn`（D-1167-08，包派生丢记录身份）与 1 页 `http.client/1`（HTTP 宿主面）。
+      余下 36 个失败里 **34 页是包/模块门**（`bind source.undefined` / `module-symbol` /
+      `age.component-unsupported` / `age.structure` 等，属 1097 包派生面），本车道只剩 1 页
+      `http.client/1`（032，HTTP 宿主面，不属本计划）；另有 1 页属包面 `text source` 诊断。
 - [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
       （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
       `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB` 存在时把 in-process 集合库作为第二支撑库传入。
