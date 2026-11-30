@@ -148,14 +148,24 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       组件面没有 console print（那是 exe 车道），因此"控制台 host-call 桥"对 012 无效——该尝试
       已回退（未入库），只保留上述具名诊断。012 进入 WAVE2 依赖 **AC-HOST**：在进程内为模块提供
       widget-host 服务（storage/router/file）的宿主桥，属 Design 63/AC-HOST 的设计决定项。
-- [ ] T-03 AC-HOST 存储桥（尝试未入库，实测结论）：①`storage.set` 在适配层即被拒——
+- [x] T-03 AC-HOST 存储桥（`e771434ed`）：①`text-record` 描述符补 `eval` 语句与 `unit` 类型词
+      （仅 AGE 包面文本记录域），widget-host `UnitAsI32` 结果在语句位可绑定；②collections 运行时新增
+      模块内存储表（`ac_rt_storage_get/set`，owned 键值，首用安装文本分配器）；③stateful 车道收
+      `auto.widget.storage.get.1/set.v1`（get 经 4KiB 栈缓冲 + `ac_rt_own_from_lit` 得到 owned 文本，
+      缺键返回空串；set 回答 unit status）；④storage 模块在 `support_lib_plan` 里链接 collections 运行时。
+      门禁：`acmod_storage_host` **2/2**（set→get 往返 "hi"、跨调用保持、缺键空串）；
+      `acmod_state_lane` 6/6、`acmod_loadable_module` 13/13、`acmod_package_lane` 3/3、
+      `acmod_list_cell_lane` 5/5、core 包派生 3/3。
+      **实测前提更正**：此前 `ERR_SHIM=-6` 是探针未先调 `init`（状态根未 open），不是存储服务缺陷。
+- [~] T-03 旧观察（保留为历史）：AC-HOST 存储首探①`storage.set` 在适配层即被拒——
       生成的 Atom 文本引用 `unit` 类型（`bind.dangling-type-ref: unit`）与 `eval` 语句，AGE 包面
       未绑定 Unit 结果；②`storage.get` 的 lowering 可达链接（模块只导入 kernel32），但运行期返回
       text runtime `ERR_SHIM=-6`：模块内存储服务的分配器/状态初始化路径不成立（collections 运行时的
       分配器安装纪律需在该调用形状上先建立）。⇒ AC-HOST 存储需要独立设计切片（含 Unit 适配、
       运行时初始化纪律、宿主侧存储语义），不以机会性桥接落地。WIP 已回退，只保留 `81dfa21e9` 诊断。
-- [ ] T-03（续：写回释放/回滚恰一次）与上列首错：AC-HOST 服务桥（012）、Dyn 列表/槽位（013/014）、
-      list-place 链（024）。
+- **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
+      `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
+      下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
 - [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
 

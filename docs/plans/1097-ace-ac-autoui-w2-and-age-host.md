@@ -763,3 +763,13 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
     T-04 负控/WAVE2 → T-05 复核合入），验收 AC-01..05 与 V-1167-*。
 - **1097 口径**：012/013/014/024 在 WAVE2 的"通项"依赖 PLAN-1167 AC-05；1097 T-03 的页级验收
   在这四页上记"待 1167"，不重复计入本计划的实施面。其余 33 条具名失败照旧按能力面跟踪。
+
+### 2026-11-30 r33 · T-03 回填：AC-HOST 存储交付，012 首错前移到 list-place 链
+
+- PLAN-1167 T-03 交付 AC-HOST 存储最小切片（`e771434ed`）：AGE 文本记录描述符补 `eval`/`unit`、
+  collections 运行时加模块内存储表、stateful 车道收 `storage.get/set`、storage 模块链集合运行时。
+  门禁：`acmod_storage_host` 2/2，其余 acmod 套件 6/13/3/5 全绿，core 包派生 3/3。
+- **012-clock 复测**：存储调用不再是首错；本轮首错为 `slot 657 type 6 (Some(Place(List)))`，
+  与 024-charts 同一 **list-place 链**。013 仍为 `List<Dyn>`、014 为 Dyn 槽位。
+- 1097 页级台账：012 状态由"AC-HOST 存储"更新为"list-place 链"，四页的共用阻塞收敛到
+  list-place lowering + Dyn 列表/槽位两个能力面；WAVE2 全量数字待这两刀后重跑。
