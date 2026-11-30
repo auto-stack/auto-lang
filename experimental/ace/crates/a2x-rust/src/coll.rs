@@ -203,8 +203,36 @@ fn assemble_family_file_set(
             "    if let Err(t) = generated::{init}() {{ println!(\"trap:{{}}\", t.name()); return; }}\n"
         ));
     }
+    // PLAN-1168 T-02: a unit-returning ordinary-language entry (the script
+    // corpus' `void` mains) is observed through its prints — no value line.
+    // PLAN-1168 T-02: a unit-returning ordinary-language entry (the script
+    // corpus' `void` mains) is observed through its prints — no value line.
+    // A DYNAMIC entry (a script trailing member/value read) is unwrapped to
+    // an int, exactly the AV lane's observed exit for those rows.
+    let entry_result = if schema == LANG_FILESET_SCHEMA {
+        view.entry_language(entry_source_name)
+            .map(|f| f.result)
+            .ok()
+    } else {
+        None
+    };
+    let unit_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Unit));
+    let dyn_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Dyn));
+    let str_view_entry = matches!(entry_result, Some(ace_a2x_core::Ty::Str));
+    let str_owned_entry = matches!(entry_result, Some(ace_a2x_core::Ty::StrOwned));
     wrapper.push_str(&format!(
-        "    let outcome: A2xResult<i32> = generated::{}();\n",
+        "    let outcome: A2xResult<{}> = generated::{}();\n",
+        if unit_entry {
+            "()"
+        } else if dyn_entry {
+            "a2x_runtime::A2xDyn"
+        } else if str_view_entry {
+            "&'static str"
+        } else if str_owned_entry {
+            "A2xStr"
+        } else {
+            "i32"
+        },
         program.entry
     ));
     // PLAN-968: the orderly scheduler drain runs after the user main
@@ -213,7 +241,22 @@ fn assemble_family_file_set(
         wrapper.push_str("    a2x_runtime::a2x_sched_drain();\n");
     }
     wrapper.push_str("    match outcome {\n");
-    wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    if unit_entry {
+        wrapper.push_str("        Ok(_) => {}\n");
+    } else if dyn_entry {
+        wrapper.push_str(
+            "        Ok(v) => match a2x_runtime::a2x_dyn_entry_text(&v) {\n\
+             \x20           Ok(s) => println!(\"value:{}\", s),\n\
+             \x20           Err(t) => println!(\"trap:{}\", t.name()),\n\
+             \x20       },\n",
+        );
+    } else if str_view_entry {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    } else if str_owned_entry {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v.as_str()),\n");
+    } else {
+        wrapper.push_str("        Ok(v) => println!(\"value:{}\", v),\n");
+    }
     wrapper.push_str("        Err(t) => println!(\"trap:{}\", t.name()),\n");
     wrapper.push_str("    }\n}\n");
 
@@ -314,6 +357,20 @@ pub enum A2xDyn {
 
 pub fn a2x_dyn_nil() -> A2xDyn { A2xDyn::Nil }
 pub fn a2x_dyn_int(v: i32) -> A2xDyn { A2xDyn::Int(v) }
+/// PLAN-1168 T-03: an OWNED dyn value from a borrowed element view — the
+/// shared handle clones (objects/lists keep their identity; scalars copy;
+/// text copies its buffer).
+pub fn a2x_dyn_clone(v: &A2xDyn) -> A2xResult<A2xDyn> {
+    Ok(match v {
+        A2xDyn::Nil => A2xDyn::Nil,
+        A2xDyn::Int(i) => A2xDyn::Int(*i),
+        A2xDyn::Bool(b) => A2xDyn::Bool(*b),
+        A2xDyn::Char(c) => A2xDyn::Char(*c),
+        A2xDyn::Str(s) => A2xDyn::Str(a2x_str_clone(s.as_str())?),
+        A2xDyn::List(l) => A2xDyn::List(std::rc::Rc::clone(l)),
+        A2xDyn::Object(o) => A2xDyn::Object(std::rc::Rc::clone(o)),
+    })
+}
 pub fn a2x_dyn_bool(v: bool) -> A2xDyn { A2xDyn::Bool(v) }
 pub fn a2x_dyn_char(v: char) -> A2xDyn { A2xDyn::Char(v) }
 pub fn a2x_dyn_str(v: A2xStr) -> A2xDyn { A2xDyn::Str(v) }
@@ -375,6 +432,39 @@ pub fn a2x_dyn_pack_list(mut l: A2xList<A2xDyn>) -> A2xResult<A2xDyn> {
         let n = a2x_coll_list_len(&l);
         let v = a2x_coll_list_remove(&mut l, n - 1)?;
         out.insert(0, v);
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+/// PLAN-1168 T-03: pack a TYPED (non-dyn) list into the shared dynamic list —
+/// the script-result position of a list literal with statically typed
+/// elements (`["a", "b"]`, `[1, 2]`). Elements move; the source is consumed.
+pub fn a2x_dyn_pack_list_i32(mut l: A2xList<i32>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Int(v));
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+pub fn a2x_dyn_pack_list_bool(mut l: A2xList<bool>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Bool(v));
+    }
+    a2x_coll_list_free(&mut l);
+    Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
+}
+pub fn a2x_dyn_pack_list_str(mut l: A2xList<A2xStr>) -> A2xResult<A2xDyn> {
+    let mut out: Vec<A2xDyn> = Vec::new();
+    while a2x_coll_list_len(&l) > 0 {
+        let n = a2x_coll_list_len(&l);
+        let v = a2x_coll_list_remove(&mut l, n - 1)?;
+        out.insert(0, A2xDyn::Str(v));
     }
     a2x_coll_list_free(&mut l);
     Ok(A2xDyn::List(std::rc::Rc::new(std::cell::RefCell::new(out))))
@@ -616,8 +706,159 @@ pub fn collections_runtime_source(marks: &[&'static str]) -> String {
 /// substrate with the widened dynamic-surface trap set and the dynamic
 /// value/object runtime appended.
 pub fn language_runtime_source(marks: &[&'static str]) -> String {
-    coll_family_runtime(marks, LANG_TRAPS, DYN_RT, true)
+    let mut s = coll_family_runtime(marks, LANG_TRAPS, DYN_RT, true);
+    // PLAN-1168 T-02 (D-1145-01): the exclusive element view — a nested
+    // index place (`m[0][1] = v`) mutates the real element in place. The
+    // collections/scalar channels keep their frozen bytes (the 904 channel
+    // identity), so this helper rides only the language channel.
+    s.push_str(LANG_MUT_PLACE_RT);
+    // PLAN-1168 T-03: the wide/float display and checked narrow-conversion
+    // helpers — language-channel only (the shared 961 conv matrix and the
+    // 904 channel bytes stay frozen).
+    s.push_str(LANG_NUM_RT);
+    s
 }
+
+/// Language-channel-only numeric surface: display for the wide/float
+/// scalar forms the ordinary corpus prints, and the checked u64 -> i32
+/// narrowing (AV's `av.trap.int-overflow`).
+const LANG_NUM_RT: &str = r#"
+pub fn a2x_str_display_u64(value: u64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_i64(value: i64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_u32(value: u32) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_f64(value: f64) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+pub fn a2x_str_display_f32(value: f32) -> A2xResult<A2xStr> {
+    let rendered = format!("{}", value);
+    a2x_str_from_lit(&rendered)
+}
+/// Checked u64 -> i32 narrowing: a value outside the i32 range traps
+/// Overflow (the AV lane's `av.trap.int-overflow`).
+pub fn a2x_lang_u64_i32(value: u64) -> A2xResult<i32> {
+    i32::try_from(value).map_err(|_| AutoTrap::Overflow)
+}
+// PLAN-1168 T-03: the float element forms (`List<f64>` in the ordinary JSON
+// library) are Copy cells with no owned payload.
+impl A2xCollElem for f64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for f32 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for i64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for u64 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+impl A2xCollElem for u32 {
+    fn a2x_elem_free(&mut self) {}
+    fn a2x_elem_deep_clone(&self) -> A2xResult<Self> {
+        a2x_coll_charge_ctor()?;
+        Ok(*self)
+    }
+    fn a2x_elem_str_bytes(&self) -> u64 { 0 }
+}
+/// The script-entry text rendering of a dynamic value (PLAN-1168 T-03):
+/// scalars render as Display text, containers as the AV lane's literal
+/// rendering (`[a, "b"]`, `{k: 1}`; strings quoted inside containers, bare
+/// at the top level).
+pub fn a2x_dyn_entry_text(v: &A2xDyn) -> A2xResult<String> {
+    Ok(a2x_dyn_render(v, false))
+}
+fn a2x_dyn_render(v: &A2xDyn, quote_str: bool) -> String {
+    match v {
+        A2xDyn::Nil => "null".to_string(),
+        A2xDyn::Int(i) => format!("{}", i),
+        A2xDyn::Bool(b) => format!("{}", b),
+        A2xDyn::Char(c) => c.to_string(),
+        A2xDyn::Str(s) => {
+            if quote_str {
+                format!("\"{}\"", s.as_str())
+            } else {
+                s.as_str().to_string()
+            }
+        }
+        A2xDyn::List(l) => {
+            let items: Vec<String> = l
+                .borrow()
+                .iter()
+                .map(|e| a2x_dyn_render(e, true))
+                .collect();
+            format!("[{}]", items.join(", "))
+        }
+        A2xDyn::Object(o) => {
+            let items: Vec<String> = o
+                .borrow()
+                .iter()
+                .map(|(k, val)| {
+                    let key = match k {
+                        A2xKey::Text(s) => s.clone(),
+                        A2xKey::Int(i) => format!("{}", i),
+                        A2xKey::Bool(b) => format!("{}", b),
+                    };
+                    format!("{}: {}", key, a2x_dyn_render(val, true))
+                })
+                .collect();
+            format!("{{{}}}", items.join(", "))
+        }
+    }
+}
+"#;
+
+
+/// Language-channel-only runtime addition: the checked mutable element
+/// view. The index check traps `ListIndex` (with the language channel's
+/// frame note so `catch e` reports the index) before any access.
+const LANG_MUT_PLACE_RT: &str = r#"
+/// PLAN-1168 T-02: checked EXCLUSIVE view of one owned element (the nested
+/// index-place write). The index check traps ListIndex before any access.
+pub fn a2x_coll_list_borrow_elem_mut<'a, E>(
+    l: &'a mut A2xList<E>,
+    index: i32,
+) -> A2xResult<&'a mut E> {
+    let idx = usize::try_from(index).map_err(|_| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })?;
+    l.buf.get_mut(idx).ok_or_else(|| {
+        a2x_lang_note_index(index);
+        AutoTrap::ListIndex
+    })
+}
+"#;
+
 
 fn coll_family_runtime(
     marks: &[&'static str],
@@ -638,10 +879,15 @@ fn coll_family_runtime(
         } else {
             ("b", "2")
         };
+        // PLAN-1168 T-04: the authorized trace marks stay on stderr as the
+        // lane's observation protocol documents (the 1115 conformance test
+        // asserts their execution order); rows whose sources carry them
+        // declare the marks in their stderr oracle.
+        let body = format!("    eprintln!(\"mark_{suffix}\");\n    {value}\n");
         s.push_str(&format!(
-            "\npub fn a2x_mark_{suf}() -> i32 {{\n    eprintln!(\"mark_{suf}\");\n    {val}\n}}\n",
+            "\npub fn a2x_mark_{suf}() -> i32 {{\n{body}}}\n",
             suf = suffix,
-            val = value
+            body = body
         ));
     }
     // PLAN-972 (T-03): the numeric runtime helpers join the collections
@@ -690,10 +936,17 @@ pub fn a2x_str_slice<'b>(s: &'b str, start: i32, end: i32) -> A2xResult<&'b str>
             byte_end = Some(b);
         }
     }
-    let byte_start = byte_start.ok_or(AutoTrap::TextIndex)?;
+    let char_count = s.chars().count();
+    let byte_start = match byte_start {
+        Some(b) => b,
+        // PLAN-1168 T-03: the END boundary is a legal empty slice
+        // (`s.slice(len)` / `s.sub(len, len)`), never a text-index trap.
+        None if start == char_count => s.len(),
+        None => return Err(AutoTrap::TextIndex),
+    };
     let byte_end = match byte_end {
         Some(b) => b,
-        None if start <= s.chars().count() && end == s.chars().count() => s.len(),
+        None if end == char_count => s.len(),
         None => return Err(AutoTrap::TextIndex),
     };
     s.get(byte_start..byte_end).ok_or(AutoTrap::TextIndex)

@@ -39,6 +39,19 @@ channel: "unit"
 ok
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+ok
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -79,6 +92,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "unit"
+
+#### stdout
+
+```text
+ok
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
 
 #### stdout
 
@@ -533,6 +559,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -564,6 +598,14 @@ fn main() int {
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "verify"
+code: "source.type-mismatch"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "source.type-mismatch"
@@ -642,6 +684,14 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.type-mismatch"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -653,3 +703,53 @@ diagnostics: "source-v1"
 stage: "resolve"
 code: "source.type-mismatch"
 
+
+## Case: 900-closure-shared-capture-counts
+id: "av.parity.1168.closure-shared-capture-counts"
+tags: ["av-language-parity", "plan-1168", "closures"]
+links: ["PLAN-1168"]
+entry-mode: "program"
+
+### Auto
+path: "main.at"
+
+```auto
+fn main() int {
+    var total = 0
+    var reads = 0
+    let xs = [1, 2, 3]
+    let ys = xs.filter(fn(x int) bool {
+        reads = reads + 1
+        total = total + x
+        return total > 2
+    })
+    if ys.len() != 2 { return 0 }
+    return total * 10 + reads
+}
+```
+
+### Probe av
+recipe: "ac-av/language-source-run-v1"
+entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 63
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:63
+```
+
+### Notes
+
+PLAN-1168 T-02 (D-1145-03 closure): the filter predicate writes two
+outer `var`s through the shared cell; the result asserts the exact
+read/write counts (three calls, `total` 6) — a private snapshot per call
+would report 0/1 here.

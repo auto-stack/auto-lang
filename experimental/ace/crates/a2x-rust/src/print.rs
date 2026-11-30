@@ -123,6 +123,15 @@ pub fn print_program(p: &RustProgram) -> String {
         out.push_str(&print_variant(&ctx, v));
         out.push('\n');
     }
+    // PLAN-1168 T-03: the `?int` text-display helper (Some payload / None).
+    if p.coll {
+        for v in &p.variants {
+            if let Some(h) = option_display_helper(v) {
+                out.push_str(&h);
+                out.push('\n');
+            }
+        }
+    }
     if p.coll {
         for r in &p.records {
             out.push_str(&coll_record_helpers(&ctx, r, p));
@@ -333,8 +342,10 @@ fn render_param(ctx: &PrintCtx<'_>, p: &RustParam) -> String {
     // PLAN-1115 (T-05): a by-value owned record param may be exclusively
     // borrowed in its body (1086 consume shapes) — a mut BINDING name
     // (unused-mut is a benign generated-code warning otherwise).
-    if matches!(p.mode, ParamMode::MoveOwn)
-        && matches!(p.ty, Ty::Record(_))
+    // PLAN-1168 T-02 (D-1145-03): a closure param is `impl FnMut`, which
+    // must be called through a mutable binding.
+    if (matches!(p.mode, ParamMode::MoveOwn) && matches!(p.ty, Ty::Record(_))
+        || matches!(p.ty, Ty::Closure(_)))
         && !p.name.trim_start().starts_with("mut ")
     {
         format!("mut {}: {}", p.name, ty)
@@ -610,6 +621,21 @@ fn render_expr(e: &RExpr) -> String {
             let d = &**data;
             let mut frees = String::new();
             for (name, call) in &d.frees {
+                // PLAN-1168 T-03: the propagating-exit cleanup must NOT run on
+                // the CAUGHT path for the caller's own bindings (`l<id>_name`)
+                // — the program continues and still reads them. Only the
+                // call's internal temporaries (`l<id>___agg_*`) are released.
+                let user_local = name
+                    .strip_prefix('l')
+                    .and_then(|rest| rest.split_once('_'))
+                    .is_some_and(|(digits, tail)| {
+                        !digits.is_empty()
+                            && digits.chars().all(|c| c.is_ascii_digit())
+                            && !tail.starts_with('_')
+                    });
+                if user_local {
+                    continue;
+                }
                 frees.push_str(&format!("            {call}(&mut {name});
 "));
             }
@@ -847,8 +873,24 @@ fn rt_prelude_into(
 
 /// PLAN-904: one nominal variant enum (arms in declaration order; the arm
 /// INDEX is the runtime discriminant; payloads by value).
-fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {
-    let arms: Vec<String> = v
+/// PLAN-1168 T-03: the `?int` text-display helper. AV's f-string renders the
+/// PAYLOAD of `Some` (`"got: $val"` → `got: 2`) and `None` as `None`.
+fn option_display_helper(v: &crate::lower::RustVariant) -> Option<String> {
+    let names: Vec<&str> = v.arms.iter().map(|(n, _)| n.as_str()).collect();
+    let some_i32 = v
+        .arms
+        .iter()
+        .any(|(n, t)| n == "Some" && matches!(t, Some(Ty::I32)));
+    if !(names == ["Some", "None"] && some_i32) {
+        return None;
+    }
+    Some(format!(
+        "fn a2x_str_display_{n}(v: &{n}) -> A2xResult<A2xStr> {{\n    match v {{\n        {n}::Some(p) => a2x_str_display_i32(*p),\n        {n}::None => a2x_str_from_lit(\"None\"),\n    }}\n}}\n",
+        n = v.name
+    ))
+}
+
+fn print_variant(ctx: &PrintCtx<'_>, v: &crate::lower::RustVariant) -> String {    let arms: Vec<String> = v
         .arms
         .iter()
         .map(|(name, payload)| match payload {

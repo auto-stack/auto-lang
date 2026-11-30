@@ -221,6 +221,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "auto"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:auto
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
@@ -257,6 +270,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 4
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:4
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -288,6 +314,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 4
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:4
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
@@ -322,6 +361,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "Bob"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:Bob
+```
 
 ### Probe ac-direct
 #ignore
@@ -358,6 +410,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:10
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
@@ -407,6 +472,19 @@ channel: "unit"
 inline_map: all assertions passed
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+inline_map: all assertions passed
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -438,6 +516,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 20
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:20
+```
 
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
@@ -475,6 +566,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "text"
 result: "ClearDiagnosticInformation"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:ClearDiagnosticInformation
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
@@ -510,6 +614,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 channel: "object"
 result: "{a: 1, b: 2}"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:{a: 1, b: 2}
+```
 
 ### Probe ac-direct
 #ignore
@@ -647,6 +764,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:30
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -728,6 +858,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:30
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -761,6 +904,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:10
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -793,6 +949,19 @@ recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:10
+```
 
 ### Probe ac-direct
 #ignore
@@ -831,6 +1000,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 200
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:200
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -864,6 +1046,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 25
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:25
+```
+
 ### Probe ac-direct
 recipe: "ac/mir-native-language-v1"
 entry: "d_main"
@@ -893,6 +1088,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.trap.list-index"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ListIndex
+```
 
 ### Probe ac-direct
 #ignore
@@ -971,6 +1179,19 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.trap.dyn-type"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:DynType
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -1004,6 +1225,19 @@ entry: "d_main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "run"
 code: "av.dyn.object-missing"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ObjectMissing
+```
 
 ### Probe ac-direct
 #ignore
@@ -1048,6 +1282,19 @@ exit: 42
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
 ```
 
 ### Probe ac-direct
@@ -1202,6 +1449,19 @@ code: "av.dyn.object-cycle"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:ObjectCycle
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -1245,6 +1505,14 @@ code: "source.object-key"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.object-key"
 
 ### Probe ac-direct
 #ignore
@@ -1395,6 +1663,14 @@ code: "source.nil-op"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.nil-op"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
@@ -1436,6 +1712,19 @@ message: "TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'"
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
 ```
 
 ### Probe ac-direct
@@ -1487,6 +1776,19 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1532,6 +1834,20 @@ got
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+got
+trap:LangError
 ```
 
 ### Probe ac-direct
@@ -1593,6 +1909,20 @@ TypeError: 'NoneType' object is not iterable
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: 'NoneType' object is not iterable
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1640,6 +1970,20 @@ None
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+None
+None
 ```
 
 ### Probe ac-direct
@@ -1696,6 +2040,20 @@ TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1746,6 +2104,19 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1163-02"
@@ -1783,6 +2154,14 @@ code: "source.object-duplicate"
 
 ```text
 ```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "resolve"
+code: "source.object-duplicate"
 
 ### Probe ac-direct
 #ignore

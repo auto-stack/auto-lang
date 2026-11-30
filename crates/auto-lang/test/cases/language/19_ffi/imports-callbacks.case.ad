@@ -36,6 +36,20 @@ exit: 9
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+exit: 0
+
+#### stdout
+
+```text
+value:9
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -79,6 +93,20 @@ exit: 0
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+exit: 0
+
+#### stdout
+
+```text
+value:0
 ```
 
 ### Probe ac-direct
@@ -157,6 +185,15 @@ fn main() int { return text_byte_len("hi") }
 ### Probe av
 recipe: "ac-av/language-source-run-v1"
 entry: "d_main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+foreign: { kind: "rust", provider: "f0_text" }
+stage: "resolve"
+code: "source.foreign-capability"
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
 caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "f0_text" }
 stage: "resolve"

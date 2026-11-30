@@ -697,6 +697,50 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 .collect()
         })
         .unwrap_or_default();
+    // PLAN-1168 T-05 (review repair): console authorization is verified
+    // BEFORE the program is compiled/scheduled. An async body's `eprint`
+    // without the `console.stderr` grant (or `print` without
+    // `console.stdout`) is the named `verify/host.unauthorized` rejection —
+    // the same obligation the AV lane enforces, never a silent success.
+    if profile == "language" {
+        let mut denied: Option<(&str, usize)> = None;
+        let bytes = src.as_bytes();
+        for (needle, cap) in [("eprint(", "console.stderr"), ("print(", "console.stdout")] {
+            let mut from = 0;
+            while let Some(off) = src[from..].find(needle) {
+                let at = from + off;
+                // `print(` inside `eprint(` is not a stdout call
+                let preceded_by_e = at > 0 && bytes[at - 1] == b'e';
+                if !(needle == "print(" && preceded_by_e)
+                    && !caps.iter().any(|c| c == cap)
+                {
+                    denied = Some((cap, at));
+                    break;
+                }
+                from = at + needle.len();
+            }
+            if denied.is_some() {
+                break;
+            }
+        }
+        if let Some((cap, at)) = denied {
+            let d = ace_core::atom_text::Diagnostic::new(
+                ace_core::atom_text::Stage::Verify,
+                "host.unauthorized",
+                format!("`{cap}` is not granted for this console call"),
+                ace_core::atom_text::Span { start: at, end: at + 1 },
+            );
+            let path = v["source_path"].as_str().unwrap_or("");
+            fail_source_diagnostics(
+                "frontend diagnostics: host.unauthorized",
+                path,
+                &src,
+                &source_sha256,
+                &profile,
+                &[d],
+            );
+        }
+    }
     // PLAN-1116 (T-03): a prepared foreign provider closure rides the
     // request on the language lane only.
     let foreign = if v.get("foreign").is_some() {
@@ -726,30 +770,174 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
         // admitted-foreign front door (the same checked closure the AV
         // lane binds; the run phase never compiles).
         "language" => {
-            match &foreign {
+            // PLAN-1168 T-03: the source file NAME carries the dialect
+            // (`.as` = script mode → script-error semantics); the request's
+            // source_path basename is the compile identity.
+            let module_path = v
+                .get("source_path")
+                .and_then(|p| p.as_str())
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .and_then(|n| n.to_str())
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "a2x-worker".to_string());
+            // PLAN-1168 T-04: the PACKAGE front door (`package` request key).
+            // Module-scope globals and `use` module graphs need the package
+            // binder/init graph — the ordinary Auto resolver + language HIR
+            // (`compile_package_product_auto`), whose checked module feeds the
+            // SAME semantic view the single-source door yields.
+            if let Some(package) = v.get("package").and_then(|p| p.as_str()) {
+                let stem = std::path::Path::new(v["source_path"].as_str().unwrap_or("main.at"))
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("main");
+                let mut inputs = vec![ace_core::source::packages::PackageModuleInput {
+                    package: package.to_string(),
+                    version: "1.0.0".into(),
+                    id: stem.to_string(),
+                    source: src.clone(),
+                    provider: None,
+                }];
+                // Additional modules (fixtures/imports) ride `files`; each
+                // names its PACKAGE (`use <pkg>.<module>...` derived by the
+                // caller) and falls back to the request's package.
+                if let Some(files) = v.get("files").and_then(|f| f.as_array()) {
+                    for file in files {
+                        let Some(path) = file.get("path").and_then(|p| p.as_str()) else {
+                            continue;
+                        };
+                        let Some(text) = file.get("text").and_then(|t| t.as_str()) else {
+                            continue;
+                        };
+                        let Some(id) = file
+                            .get("id")
+                            .and_then(|i| i.as_str())
+                            .map(|i| i.to_string())
+                            .or_else(|| {
+                                std::path::Path::new(path)
+                                    .file_stem()
+                                    .and_then(|s| s.to_str())
+                                    .map(|s| s.to_string())
+                            })
+                        else {
+                            continue;
+                        };
+                        if id == stem {
+                            continue;
+                        }
+                        let file_package = file
+                            .get("package")
+                            .and_then(|p| p.as_str())
+                            .unwrap_or(package);
+                        inputs.push(ace_core::source::packages::PackageModuleInput {
+                            package: file_package.to_string(),
+                            version: "1.0.0".into(),
+                            id: id.to_string(),
+                            source: text.to_string(),
+                            provider: None,
+                        });
+                    }
+                }
+                let entry_key = format!("{package}::{stem}");
+                // PLAN-1168 T-04: package-side CT demands (`#{...}` in any
+                // module) are served by the same CT service the single-source
+                // path runs, through the package prepare hook.
+                let any_ct = src.contains('#')
+                    || v.get("files")
+                        .and_then(|f| f.as_array())
+                        .map(|files| {
+                            files.iter().any(|f| {
+                                f.get("text")
+                                    .and_then(|t| t.as_str())
+                                    .is_some_and(|t| t.contains('#'))
+                            })
+                        })
+                        .unwrap_or(false);
+                let ct_src = src.clone();
+                let ct_caps = caps.clone();
+                let ct_path = module_path.clone();
+                match ace_source_query::modules::packages::compile_package_product_auto_prepared(
+                    &inputs,
+                    &entry_key,
+                    &caps,
+                    ace_core::source::cst::FrontBudget::WORK_OWNED_64MIB,
+                    move |bound| {
+                        if !any_ct {
+                            return Ok(());
+                        }
+                        let mut service = ace_source_cte::CtService::for_auto(
+                            ace_source_cte::MemoryEnvelopeSink::new(),
+                            ct_caps.clone(),
+                        );
+                        let _counters = service.counters();
+                        ace_source_cte::product::prepare_auto_ct(
+                            &mut service,
+                            &mut bound.program,
+                            &ct_src,
+                            &ct_path,
+                            &ct_caps,
+                        )
+                    },
+                ) {
+                    Ok(product) => {
+                        // PLAN-981's frozen pattern: the binder's global facts
+                        // pin the ModuleGlobalsPlan on the checked module; the
+                        // scalar-global representation is the flattened
+                        // single-module program + that plan.
+                        let mut product = product;
+                        let plan = ace_core::verify::ModuleGlobalsPlan {
+                            init_order: product.bound.init_order.clone(),
+                            init_fns: product
+                                .bound
+                                .module_init_order
+                                .iter()
+                                .filter_map(|k| product.bound.module_init_fns.get(k).cloned())
+                                .collect(),
+                            facts: product
+                                .bound
+                                .globals
+                                .iter()
+                                .map(|(sym, decl)| ace_core::verify::GlobalFact {
+                                    symbol: sym.clone(),
+                                    name: decl.name.clone(),
+                                    mutable: decl.mutable,
+                                })
+                                .collect(),
+                        };
+                        product.compiled.checked.set_module_globals(plan);
+                        Ok(product.compiled)
+                    }
+                    Err(ds) => Err(ds.into_iter().map(|d| d.diagnostic).collect()),
+                }
+            } else {
+                match &foreign {
                 Some((admitted, _, _)) => ace_core::source::adapter::compile_language_source_with_foreign(
                     &src,
-                    "a2x-worker",
+                    &module_path,
                     &caps,
                     admitted,
                 ),
                 None => ace_core::source::adapter::compile_language_source_prepared(
                     &src,
-                    "a2x-worker",
+                    &module_path,
                     &caps,
             |program, projected_source, has_instances| {
                 if has_instances {
-                    ace_source_query::instantiate_auto_program(program, "a2x-worker", &caps)?;
+                    ace_source_query::instantiate_auto_program(program, &module_path, &caps)?;
                 }
                 if src.contains('#') {
-                    let mut service =
-                        ace_source_cte::CtService::new(ace_source_cte::MemoryEnvelopeSink::new());
+                    // PLAN-1168 T-03: the CT service carries the request's
+                    // capability axes (the AV lane's own constructor), so
+                    // meta/capability diagnostics match the declared caps.
+                    let mut service = ace_source_cte::CtService::for_auto(
+                        ace_source_cte::MemoryEnvelopeSink::new(),
+                        caps.clone(),
+                    );
                     let _counters = service.counters();
                     ace_source_cte::product::prepare_auto_ct(
                         &mut service,
                         program,
                         projected_source,
-                        "a2x-worker",
+                        &module_path,
                         &caps,
                     )
                 } else {
@@ -757,6 +945,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 }
             },
             ),
+            }
             }
         }
         other => fail(&format!("unknown source profile `{}`", other)),
@@ -2135,6 +2324,17 @@ fn compile_and_run(
     if let Some((lib_dir, _)) = foreign_lib {
         compile.arg("-L").arg(lib_dir);
     }
+    // PLAN-1168 T-05: the provider build lays down BOTH a staticlib and the
+    // cdylib import library under the same base name (`X.lib` vs
+    // `X.dll.lib`); `#[link(name)]` picks the static one and leaves the shim
+    // symbols unresolved (link.exe 1120). Hand the IMPORT library to the
+    // linker explicitly.
+    if let Some((lib_dir, dll)) = foreign_lib {
+        let import = std::path::Path::new(lib_dir).join(format!("{dll}.lib"));
+        if import.is_file() {
+            compile.arg("-C").arg(format!("link-arg={}", import.display()));
+        }
+    }
     let out = contained(
         &mut compile,
         std::time::Duration::from_secs(COMPILE_DEADLINE_SECS),
@@ -2164,7 +2364,27 @@ fn compile_and_run(
     run.current_dir(dir);
     let run = contained(&mut run, std::time::Duration::from_secs(RUN_DEADLINE_SECS));
     if run.exit_code != Some(0) {
-        fail_at("run", &format!("{exe_name} exit non-zero"));
+        // PLAN-1168 T-03: the run-stage failure detail carries the captured
+        // streams (bounded) so a corpus row can assert the CAUSE of the
+        // abort (e.g. the scheduler's named failure message), never just
+        // "exit non-zero".
+        let cap = |s: &[u8]| {
+            let text = String::from_utf8_lossy(s).trim().to_string();
+            if text.chars().count() > 512 {
+                text.chars().take(512).collect::<String>() + " …"
+            } else {
+                text
+            }
+        };
+        fail_at(
+            "run",
+            &format!(
+                "{exe_name} exit {:?}: stdout={:?} stderr={:?}",
+                run.exit_code,
+                cap(&run.stdout),
+                cap(&run.stderr)
+            ),
+        );
     }
     (
         String::from_utf8_lossy(&run.stdout).trim().to_string(),
