@@ -3937,6 +3937,60 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let _ = scratch_cells;
                 self.def_element_from_cell(*dst, current)?;
             }
+            // PLAN-1167 D-1167-02: `rows[i].field` as a BORROWED text view —
+            // the element Cell's (record-walked) TEXT node is exposed as
+            // `(data, len)` without copying; the node stays owned by the
+            // element, so the view lives exactly as long as that owner is
+            // untouched (the borrowed-read rule every `StrView` follows).
+            MirInstr::ListFieldView {
+                dst,
+                base,
+                index,
+                path,
+            } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*base)?;
+                let idx = self.index_i32(*index)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_list_peek",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, bits, idx],
+                )?;
+                self.negative_guard_reason(r, 25)?;
+                let mut current = addr;
+                let mut acquired: Vec<Value> = Vec::new();
+                for step in path {
+                    let step_cell = self.scratch_cell();
+                    let step_addr = self.fb.ins().stack_addr(types::I64, step_cell, 0);
+                    let cur_bits = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                    let index_v = self.fb.ins().iconst(types::I64, i64::from(*step));
+                    let r = self.coll_i32_call(
+                        "mn_coll_field_get",
+                        &[types::I64, types::I64, types::I64],
+                        &[step_addr, cur_bits, index_v],
+                    )?;
+                    self.negative_guard_reason(r, 26)?;
+                    acquired.push(step_addr);
+                    current = step_addr;
+                }
+                let node = self.fb.ins().load(types::I64, MemFlags::new(), current, 0);
+                let pair = self.scratch_cell();
+                let pair_addr = self.fb.ins().stack_addr(types::I64, pair, 0);
+                let r = self.coll_i32_call(
+                    "mn_coll_str_view",
+                    &[types::I64, types::I64],
+                    &[node, pair_addr],
+                )?;
+                self.negative_guard_reason(r, 31)?;
+                let data = self.fb.ins().load(types::I64, MemFlags::new(), pair_addr, 0);
+                let len = self.fb.ins().load(types::I32, MemFlags::new(), pair_addr, 8);
+                for cell_addr in acquired {
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[cell_addr]);
+                }
+                self.def_pair(*dst, data, len)?;
+            }
             // ---- PLAN-1167 T-03: the Object surface -----------------------
             MirInstr::ObjectNew { dst, keys, vals } if self.mode == LowerMode::Stateful => {
                 let staged = self.scratch_cell();

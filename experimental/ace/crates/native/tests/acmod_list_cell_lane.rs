@@ -162,7 +162,13 @@ impl ListLane {
             source,
             &format!("{stem}.at"),
             LegacyWidgetAlias::Accept,
-            &["ac.runtime.text.v1".to_string(), "json.value/1".to_string()],
+            &[
+                "ac.runtime.text.v1".to_string(),
+                "json.value/1".to_string(),
+                // D-1167-02: the front door emits a borrowed element view
+                // (`ListFieldView`) only under this capability.
+                "ac.age.elem-view.v1".to_string(),
+            ],
             &dir,
             &[
                 std::path::PathBuf::from(text),
@@ -256,6 +262,46 @@ impl ListLane {
             let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
             f(root.as_mut_ptr() as i64)
         }
+    }
+
+    /// Read a `str` cell through its field frame.
+    fn read_str(&self, ordinal: usize, root: &mut Vec<u64>) -> String {
+        let symbol = &self.receipt.cell_symbols[ordinal];
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(symbol)
+            .expect("field export");
+        let mut status: i32 = 0;
+        // Safety: the export address is valid for the module's lifetime.
+        let address = unsafe { s.address() };
+        let needed = unsafe {
+            let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(address);
+            f(
+                root.as_mut_ptr() as i64,
+                0,
+                0,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        assert_eq!(status, 0, "str field status");
+        let len = (-needed).max(0) as usize;
+        let mut buf = vec![0u8; len];
+        if len > 0 {
+            let written = unsafe {
+                let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(address);
+                f(
+                    root.as_mut_ptr() as i64,
+                    buf.as_mut_ptr() as i64,
+                    len as i32,
+                    &mut status as *mut i32 as i64,
+                )
+            };
+            assert_eq!(status, 0, "str field status");
+            assert_eq!(written, len as i32);
+        }
+        String::from_utf8(buf).expect("utf8")
     }
 
     /// Read an i32 cell through its field frame.
@@ -519,4 +565,33 @@ fn a_record_element_list_reads_back() {
         "str length word"
     );
     assert_eq!(&packed[28..], b"Jan", "str bytes after the image");
+}
+
+
+const VIEW_SOURCE: &str = r#"
+node ViewProbe {
+    msg { Copy }
+    model {
+        var rows []str = ["Bei", "Jing"]
+        var out str = ""
+    }
+    view { col { text "probe" } }
+    on {
+        .Copy -> { .out = .rows[1] }
+    }
+}
+"#;
+
+/// D-1167-02: `rows[i]` on a `[]str` cell is a borrowed element view
+/// (`ListFieldView`, empty path); it copies out through `StrToOwned`.
+#[test]
+fn a_text_element_view_copies_out() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(VIEW_SOURCE, "elem_view");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.call_msg("Copy", &mut root), 0, "rows[1] view");
+    assert_eq!(lane.read_str(1, &mut root), "Jing", "the view copied out");
 }

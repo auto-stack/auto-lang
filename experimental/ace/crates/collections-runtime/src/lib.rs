@@ -1348,6 +1348,23 @@ pub unsafe extern "system" fn mn_coll_str_len_bytes(bits: u64) -> i32 {
     }
 }
 
+/// `mn_coll_str_view(bits, out) -> i32`: the borrowed view of a TEXT node —
+/// `out` receives (data pointer, byte length) and nothing is allocated or
+/// retained. The node stays owned by whoever holds it (the element/list), so
+/// a view is valid only while that owner is untouched (the same borrowed-read
+/// discipline a `StrView` has on every lane).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_view(bits: u64, out: *mut u64) -> i32 {
+    status((|| {
+        let p = of_kind(bits, TEXT)?;
+        if !out.is_null() {
+            core::ptr::write_volatile(out, (*p).data as u64);
+            core::ptr::write_volatile(out.add(1), (*p).len as u64);
+        }
+        Ok(())
+    })())
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_eq(lhs: u64, rhs: u64) -> i32 {
     let result = (|| {
