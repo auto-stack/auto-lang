@@ -54,16 +54,17 @@ affects: [auto-a2r, auto-test-case, ace-migration]
 
 | 类别 | 数量 | A2R 处置 | 依据 |
 |---|---|---|---|
-| int-main（AV `exit` + 可选 stdout） | 84 | 语言车道 int 入口；本轮 36 绿、48 待 T-03/T-04 | §5 公共正例；观察协议 |
-| unit-main（AV `channel: unit` + stdout） | 97 | 语言车道 void 入口（本轮新增，打印观察、无 value 行）；本轮 83 绿、14 待 | 同上 |
-| diag（AV `stage`/`code`） | 108 | 前端诊断按 stage 映射（text→parse / bind→resolve / type→typecheck）+ 同 code；87 前端行生成，74 绿；21 条 `run` 阶段行待 trap 行 | §5 公共负例 |
+| int-main（AV `exit` + 可选 stdout） | 84 | 语言车道 int 入口；48 绿、36 待 | §5 公共正例；观察协议 |
+| unit-main（AV `channel: unit` + stdout） | 97 | 语言车道 void 入口（打印观察、无 value 行）；83 绿、14 待 | 同上 |
+| diag（AV `stage`/`code`） | 108 | 前端诊断按 stage 映射（text→parse / bind→resolve / type→typecheck）+ 同 code，74 绿；`run` 阶段 21 行改按 A2R `trap:<Name>` 观察，15 绿、5 待、1 未映射 | §5 公共负例 |
+| text-result（`channel: text`/`result`） | 18 | 语言车道标量文本入口（dyn 标量按 Display 文本打印 `value:<text>`）；13 绿、5 待（容器文本渲染） | spec 入口契约 |
 | python（`use.py`/py 互操作） | 67 | 不属 A2R 语言域，归 A2PY 车道（PLAN-1169 owner），具名排除 | spec §边界 |
 | modules（`use` 模块/包） | 29 | T-04 包车道（1116 工程入口）承接 | §5 T-04 |
 | scheduler（task/spawn/ask） | 26 | T-05 / 1116 运行时面；单次 spawn/ask/stop 已有行在 194 基线内 | spec §边界 + 1116 |
-| text-result（`channel: text`/`result`） | 18 | 非 int/void 入口结果协议，目标特有 → 暂列不适用 | spec 入口契约 |
 
 新增 A2R 行以同一 Auto 源为准，A2R oracle 由 AV 行的独立预期按观察协议换算（int：
-`value:<exit>`；void：原 stdout；诊断：同 stage/code），实跑通过后才入语料（本轮 194 行）。
+`value:<exit>`；void：原 stdout；文本结果：`value:<result>`；run 陷阱：`trap:<Name>`；
+诊断：同 stage/code），实跑通过后才入语料（r1 194 行、r2 40 行）。
 
 ### 逐 Case 对账与闭合
 
@@ -161,6 +162,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 1 | from: work | t
   E0308 6 / 其他 5）与 161 条未生成项按台账归入 T-03/T-04/T-05；下一轮以冻结集重估。
 - 证据锚：`D:/autostack/plan-artifacts/plan-1168/`（inventory-baseline.json、run-final2/report.json、
   whitelist-green.json、candidates-pending.json、round1-plan-notes.md）。
+
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 2 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `b013065e51`） | next: work（T-03 续作：list-operand / 脚本全局 / nil 运行时语义）
+
+- T-03 第二批：入口与数值面扩展——dyn 入口（脚本尾值：Int/Bool/Char/Str 按 Display
+  文本打印，容器仍具名 trap）、`Str`/`StrOwned` 文本入口（`value:<text>`）、u64/i64/u32/f64/f32
+  的 `to_str` 显示、u64→i32 checked narrowing（trap `Overflow`，对齐 AV 的
+  `av.trap.int-overflow`）、语言通道 f32/f64 console、生成器状态字段别名在变体构造处的深克隆。
+  全部新增 helper 仅挂 language 通道（coll/scalar 通道字节保持冻结）。
+- 由 AV 同源 oracle 重估全部 AV-only 候选（int/unit/diag/trap/text 五类）：新增 **40 行**实跑绿
+  （int 12 / trap 15 / text 13）；语料 A2R 行 390→**430**，冻结视图
+  **430/430 PASS（exit 0）**（suite 1906 check）。
+- 余 **72 条**候选按族归入后续轮次：modules 脚本全局 10、generator 状态机 8、json/csv 列表操作数 8、
+  nil 运行时语义 5、FFI 诊断 5、CT/元数据诊断 8、异步 6、所有权 8、变体 3、容器文本渲染 5。
+  逐行清单见 `plan-artifacts/plan-1168/candidates-pending-r2.json`。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-all6/report.json`、`run-r2-final/report.json`、
+  `whitelist-cumulative.json`（234 条生成行白名单）。
 
 ## 10. 待澄清事项
 
