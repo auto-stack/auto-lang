@@ -6438,6 +6438,20 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：AC 模块的数学库面（浮点取余为首个，后续可能还有 `pow`/`sqrt`/`floor` 等）。
 - **关闭条件**：024-charts 构建通过（或其他含浮点取余的页）且值与 AV 解释器逐位一致，并有负控。
 
+## D-1167-06 — 文本扫描族在状态根车道无 lowering（**已关闭 2026-11-30**，PLAN-1167 `e1a4fcbee0`）
+
+- **现象**：012-clock 的 `d___age_ev_on_Tick` 被拒 `av.text.scan/1 instructions are outside the
+  native profile`（`StrFind`/`StrTrim` 在 native 车道从未实现）。
+- **修复**：text-runtime 新增 `ac_rt_trim_range`（保留字节长度 + 首字节偏移；两端裁
+  space/tab/LF/CR）与 `ac_rt_str_find`（**标量索引**、miss = -1、错误只出现在 -2 及以下，故
+  命中/未命中/错误三分不撞号）；状态根车道 `StrTrim` 落为 owned 文本（`ac_rt_own_from_lit` 取
+  保留段）或裁剪后的标量计数（`ac_rt_text_scalars`），`StrFind` 与解释器同索引。
+- **证据**：**012-clock 全项通过**（页级 oracle，状态读回齐全）；ace-native 固定组 **361/384**
+  （23 个失败与基线逐项一致）；本分支 WAVE2 **69/107**（本轮唯一变化就是 012）。
+- **覆盖说明**：合成组件/包单测无法触达扫描方法面——该面的 source 绑定受 **auto-language profile**
+  门控（AGE 组件与包模块 profile 不暴露 `trim`/`find` 方法），真实管线（ui 包单元）可达，故页级
+  oracle 是当前证据；若后续要单测该面，需先在组件 profile 开放文本方法或有 MIR 级夹具。
+
 ## D-1167-05 — AC 宿主车道不投递 `Tick`（**已关闭 2026-11-30**，PLAN-1167 auto-ui `b46a5f10`）
 
 - **现象**：024-charts 构建/装载通过后，`AcGuestEngine::load_package` 直接拒：

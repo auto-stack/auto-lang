@@ -152,12 +152,17 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 - [x] T-03 D-1167-05 修复（auto-ui `b46a5f10`）：AC 引擎增 `tick_interval_ms()`/`live_identities()`，
       宿主 Tick 泵覆盖 AC 车道（`Tick` 以 int 载荷走 `acmod.call`），装载期拒绝删除。
       **024-charts 全项通过**（`seed=list:6`、`monthly=list:6`）；AC 套件单线程 20/20。
-- **WAVE2 基线（本分支，两轮四块并行 + 按输入去重）**：**68/107**（本轮前 66/107；014、024 由
-      `build-pkg` 转 ok）。与 1097 分支的 70/107 差 **4 个图表 widget**（`line/area/bar/donut-chart`
+- [x] T-03 D-1167-06 修复（`e1a4fcbee0`）：文本扫描族在状态根车道落地——text-runtime 新增
+      `ac_rt_trim_range`（保留长度 + 首偏移，裁 space/tab/LF/CR）与 `ac_rt_str_find`（标量索引、
+      miss=-1、错误只在 -2 以下）；`StrTrim` 落 owned 文本或标量计数，`StrFind` 与解释器同索引。
+      门禁：**012-clock 全项通过**；ace-native **361/384**（23 失败与基线一致）。
+      覆盖说明：合成组件/包夹具触达不到该面（auto-language profile 门控），页级 oracle 为证据。
+- **WAVE2 基线（本分支，三轮四块并行 + 按输入去重）**：**69/107**（本轮前 66/107；014、024、012
+      由 `build-pkg` 转 ok，无回归）。与 1097 分支的 70/107 差 **4 个图表 widget**（`line/area/bar/donut-chart`
       报 `app::alertdialog: unknown function toast`）——已在 `dd99a20dba`（本轮改动之前）逐页复现，
       归因为本分支缺少 1097 的包派生核心提交（`200105eb04`/`470f36fd47`），不是本轮回归。
-      余下 39 个失败的最大桶仍是包/模块门（16 页 `bind source.undefined` / `unknown function`），
-      属 1097 包派生面；本车道面只剩 012（`av.text.scan/1`）、013（`list_field_view`，D-1167-02）
+      余下 38 个失败的最大桶仍是包/模块门（16 页 `bind source.undefined` / `unknown function`），
+      属 1097 包派生面；本车道面只剩 013（`list_field_view`，D-1167-02，跨车道前端/desugar）
       与 1 页 `http.client/1`（HTTP 宿主面，不属本计划）。
 - [x] T-03（部分，`222e15f52` + auto-ui `cbcb6967`）：List **返回值/参数**按集合 handle 跨私有 ABI
       （返回移动 handle 并置零源 cell；参数按借用 handle 建 `owned=0` 的 Cell 像）；宿主 AC 构建在
