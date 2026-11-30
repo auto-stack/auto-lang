@@ -630,38 +630,73 @@ fn bind_packages_face_with(
     // return that calls a function declared in another unit needs that unit's
     // concrete result; the per-unit parse only leaves the `Inferred` marker.
     if face == Faces::Age {
-        let mut seed: BTreeMap<String, TypeAnn> = BTreeMap::new();
-        for syntax in units.values() {
-            for item in &syntax.program.items {
-                if let Item::Fn(function) = item {
-                    if function.ret.kind != TypeRef::Inferred
-                        && !matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void))
-                    {
-                        seed.entry(function.name.name.clone())
-                            .or_insert_with(|| function.ret.clone());
+        // Fixed point: a unit's inferred result can feed another unit's
+        // completion (016's `days` calls `build_month_grid`), so refresh the
+        // cross-unit seed and retry while the Inferred count drops.
+        let mut last_error: Option<PackageDiagnostic> = None;
+        for _round in 0..(units.len() * 2 + 2) {
+            let mut seed: BTreeMap<String, TypeAnn> = BTreeMap::new();
+            for syntax in units.values() {
+                for item in &syntax.program.items {
+                    if let Item::Fn(function) = item {
+                        if function.ret.kind != TypeRef::Inferred
+                            && !matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void))
+                        {
+                            seed.entry(function.name.name.clone())
+                                .or_insert_with(|| function.ret.clone());
+                        }
                     }
                 }
             }
-        }
-        for (key, syntax) in units.iter_mut() {
-            let needs = syntax.program.items.iter().any(|item| match item {
-                Item::Fn(function) => {
-                    function.ret.kind == TypeRef::Inferred
-                        || function
-                            .params
-                            .iter()
-                            .any(|param| param.ty.kind == TypeRef::Inferred)
+            let before = inferred_signature_count(&units);
+            let mut round_error = None;
+            for (key, syntax) in units.iter_mut() {
+                if !needs_signature_completion(&syntax.program) {
+                    continue;
                 }
-                _ => false,
-            });
-            if needs {
-                crate::source::infer::complete_with_seed(&mut syntax.program, &seed).map_err(
-                    |mut ds| PackageDiagnostic {
+                if let Err(mut ds) =
+                    crate::source::infer::complete_with_seed(&mut syntax.program, &seed)
+                {
+                    round_error = Some(PackageDiagnostic {
                         module: key.clone(),
                         diagnostic: ds.remove(0),
-                    },
-                )?;
+                    });
+                }
             }
+            let after = inferred_signature_count(&units);
+            let had_round_error = round_error.is_some();
+            if let Some(error) = round_error {
+                last_error = Some(error);
+            }
+            if after == 0 {
+                // A completion error is fatal even if the pass left the
+                // program concrete enough to count zero slots (partial write).
+                if !had_round_error {
+                    last_error = None;
+                }
+                break;
+            }
+            if after >= before {
+                if last_error.is_none() {
+                    if let Some((module, name)) = first_inferred_signature(&units) {
+                        last_error = Some(PackageDiagnostic {
+                            module,
+                            diagnostic: crate::atom_text::Diagnostic::new(
+                                crate::atom_text::Stage::Bind,
+                                "source.inference",
+                                format!(
+                                    "the return type of `{name}` cannot be inferred from its body"
+                                ),
+                                zero,
+                            ),
+                        });
+                    }
+                }
+                break;
+            }
+        }
+        if let Some(error) = last_error {
+            return Err(error);
         }
     }
     if let Some(out) = age_out.as_ref() {
@@ -7554,4 +7589,56 @@ mod plan966_tests {
             vec![1, 2]
         );
     }
+}
+
+/// PLAN-1097 T-03b: a unit still carrying an `Inferred` signature slot.
+fn needs_signature_completion(program: &Program) -> bool {
+    program.items.iter().any(|item| match item {
+        Item::Fn(function) => {
+            function.ret.kind == TypeRef::Inferred
+                || function
+                    .params
+                    .iter()
+                    .any(|param| param.ty.kind == TypeRef::Inferred)
+        }
+        _ => false,
+    })
+}
+
+/// How many `Inferred` signature slots remain across the units.
+fn inferred_signature_count(units: &BTreeMap<String, PackageSyntax>) -> usize {
+    units
+        .values()
+        .flat_map(|syntax| syntax.program.items.iter())
+        .map(|item| match item {
+            Item::Fn(function) => {
+                usize::from(function.ret.kind == TypeRef::Inferred)
+                    + function
+                        .params
+                        .iter()
+                        .filter(|param| param.ty.kind == TypeRef::Inferred)
+                        .count()
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The first unit/fn that still carries an `Inferred` signature slot.
+fn first_inferred_signature(units: &BTreeMap<String, PackageSyntax>) -> Option<(String, String)> {
+    for (key, syntax) in units {
+        for item in &syntax.program.items {
+            if let Item::Fn(function) = item {
+                if function.ret.kind == TypeRef::Inferred
+                    || function
+                        .params
+                        .iter()
+                        .any(|param| param.ty.kind == TypeRef::Inferred)
+                {
+                    return Some((key.clone(), function.name.name.clone()));
+                }
+            }
+        }
+    }
+    None
 }
