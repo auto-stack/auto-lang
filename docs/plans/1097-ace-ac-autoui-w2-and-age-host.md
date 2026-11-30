@@ -1332,3 +1332,47 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`——
   对象字面量转记录时嵌套列表字段仍走 `DynPack/DynTake` 聚合路径，需在 lowering 直接构造
   嵌套列表（记 D-1097-16）。两 worktree 干净。
+
+### 2026-11-30 r69 · 事件态车道承接对外消息/focus；028 与 031 首错各前移一层（WAVE2 仍 84/107）
+
+接续上一会话中断处的 WIP（导航队列扩展到 `send`/`ui.focus`，含未清调试打印）。auto-lang 提交 `5d1813e11f`
+（`plan-1097-dev`）；auto-ui 本轮无改动。
+
+- **事件态车道承接对外消息与 focus**（`age_component.rs`）：r66 只把 navigation 请求作为 per-dispatch 隐藏
+  `List<str>` cell 承载；本轮把 `__age_p_hidden_outbound`（`send`）与 `__age_p_hidden_focus`（`ui.focus`）纳入同一
+  机制（根/可装载车道各发一个隐藏 cell，handler 入口清空队列、出口随 model 一起提交；`behavior_check_fn` 与
+  profile 升档同步放行）。**根因更正**：隐藏字段的追加点必须在 handler 集合定稿之后——重复 `on Msg` 的合并
+  与视图 lambda 铸隐藏 handler 都发生在旧追加点之后，028 的对外消息正出自这些 handler，于是追加时
+  `has_messages` 为 false、到 handler 循环才为 true（派发时 `no local named __age_s_0___age_p_hidden_outbound`）。
+- **无类型列表行的文本读取**（`resolve.rs`）：`scored[best].title.slice(0, 1)` 的接收者是擦除值（Dyn），AV 面
+  按运行时值派发；AC 类型车道对 Dyn 接收者无文本方法。文本方法把 Dyn 接收者经**受检 DynTake** 物化为 owned
+  文本（非文本值运行期具名 trap）；`storage.set(key, nr[i])` 的 Dyn 实参在声明形参为文本时同样物化后重查
+  重载。与 r67 的 push 先例同一交叉面。
+- **owned 文本的整局部读按值拷贝**（`lowering/src/hir_adapter.rs`，D-1097-15 缺口 1 落地）：`let label =
+  if c { "x" } else { group }` 在 Let/Assign 走 `Move`，源局部被转移后 `group` 再进对象字面量即
+  `mir.use-after-move: read of moved slot __age_hl_0_0_51_group (dyn-pack source)`。现 dst 为 owned `Str`
+  且源是具名局部槽时发 `Clone`（仅 owned profile；临时值与显式 `.move` 不变）。
+- **结果**：WAVE2 **84/107 不变**，p21→p22 逐页**无页转红**（`wave2-p22-107.json`）。两页首错前移但未转绿：
+  - **028-launcher**：`handler-outbound`／`handler-focus` → 绑定层 12 处 `no local`／`slice on Dyn`／
+    `storage.set (str, Dyn)` → MIR use-after-move → 现
+    `mn.backend.lowering: slot 19: type 2 (Some(List(ListTypeRef { elem: 0 }))) is outside the mn data/owned surface`
+    ——记录字段内嵌套 `List`，mn 布局面（`native/src/layout.rs`）只认标量/文本/嵌套记录。与 **D-1097-16**
+    （嵌套列表字段的构造/载体）同族，记入该债务。
+  - **031-paint**：`mir.use-after-move: read of moved slot ch1` → 现
+    `d_p3_appm11_paint_color_px_node: PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`
+    ——D-1097-15 缺口 2（列表元素读出），r65 的定位成立。
+- **判别力**：新增 `acmod_package_lane::an_event_lane_carries_outbound_and_focus_requests_from_merged_handlers`
+  （两个 `on Set` 合并为一个 handler、第二块含 `send`＋`ui.focus`；断言两个隐藏 cell 入 receipt、handler 唯一、
+  派发返回 0 并提交字段）。负控：暂存该修复后用例**红**（构建被 `verify.ownership-required`/
+  队列缺失拒），恢复后绿。Dyn 文本与值拷贝两处无独立单测，证据为 028/031 两页的首错前移。
+- **回归**：`acmod_package_lane` 5/5；`cargo t ace-native` 388 run / **365 过** / 23 红 / 19 跳过（23 红＝
+  `sched_m2_1067` 22 条 D-1129-06 ＋ `console_out_native_1041` 1 条 D-1142-05，默认工具档既有基线）；
+  `ace-core --lib` 126 过 / 2 红（master 既有）；auto-ui `ace_node_desktop_ac` **20/20**
+  （`--test-threads=1`）。
+- **环境备注**（影响复现）：oracle 与宿主套件需要三个前置——`ACE_TEXT_RUNTIME_LIB`（`target/runtime-release`）、
+  `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB`（**`target-runtime-ip/runtime-release`**，`in-process` feature 构建；
+  误用普通 `target/runtime-release/ace_collections_runtime.lib` 会被导入审计以 `ExitProcess` 拒）、
+  `ace_node_desktop_window --prep-only` ＋ `ACE_NODE_DESKTOP_PREPARED_RUSTC`。本轮首次全跑时三者均缺，
+  已逐一对照确认是环境而非回归（011 在错误库下红、正确库下绿）。
+- **未做**：D-1097-16（嵌套列表字段）与 D-1097-15 缺口 2（列表元素读出）的 lowering 实现；两 worktree 无
+  auto-ui 改动。T-04/T-09 仍按 r49 裁定挂起。
