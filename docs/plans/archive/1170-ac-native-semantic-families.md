@@ -297,6 +297,13 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   `740026286e` 上复跑全量探针（零变化）与 34/34、9/9。对应链：
   `47ad713561`（复审）=树= `bda2f79ccd` → `8dd8a51af4`（变基+冲突解法）→ `47a4fad089`（门）→
   `740026286e`（复验）→ `0072d136d3`（落地）。
+  **`archived`**：`4f7478e850` + `cb3d771bd6`，`docs/plans/archive/1170-ac-native-semantic-families.md`（`status: archived`，
+  8/8 步），债务 `D-1170-01`（collections 运行时 `prepare` 跨进程竞争）入 `KNOWN-DEBT-AND-RISKS.md`。
+  **`cleaned`**：`wt-guard.ps1` 对 `D:/autostack/.wt/lang-1170/auto-lang` 与 `auto-down` 均 clean；两个 worktree、
+  分支 `plan-1170-dev`（顶端 `0072d136d3`，已在 master 历史内）与组目录已删除；`D:/autostack/plan-artifacts/plan-1170/`
+  （16 GB / 33343 文件，全部在 scope 内，未使用 scope 外路径）整目录删除，登记表记 `deleted-at-merge (no holds)`，
+  无持有项。批量回归：1170 非 10 的倍数、无新具名里程碑，不触发。未做部署（不在授权范围内）。
+  `completion_kind: delivered`。
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
