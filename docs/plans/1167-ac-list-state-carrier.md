@@ -173,6 +173,16 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       **D-1167-01 已修（`2995a388f`）**：根因是 place 写回形状 `GlobalSet rows ← 同一列表` 在列表分支
       先 drop 旧像再拷贝，释放了正要写回的节点。修法：同一 bits 不 drop；列表写按 MOVE 清零源像；
       列表读为借用像。门禁：`acmod_list_cell_lane` **8/8**（同调用写后读、跨调用写后读）。
+- [x] T-03 Dyn 面（`cb92290a8e`）：`MirType::Dyn` 槽位按 16B Cell 像；`DynPack/DynIs/DynTake` 经
+      `mn_coll_dyn_pack/is/take`（类型标识取 `collections_layout::descriptors` 的四字）；`List<Dyn>`
+      元素在布局中登记为 `dyn`（宿主读回仍具名拒）；List/Dyn/Place 的 `Clone` 走 `mn_coll_clone`；
+      `auto.widget.time.now-sec.v1` 落到文本运行时 `ac_rt_time_now_sec`。
+      门禁：既有 acmod 套件 8/6/2/13/3 全绿。**逐页实测（首错前移，仍三面未合）**：
+      012 `slot 680 is not an aggregate (slot type 0)`（`DynTake` 的 dst 是类型化槽，需经 scratch Cell +
+      `def_element_from_cell` 回填）；013 `av.collections/1 list/variant instructions…`（未覆盖的
+      ListInsert/Remove/ListField* 之一）；014 `object/dynamic slot type 5`（Object 面）。
+- [ ] T-03 续（架构结论）：按指令逐条移植集合域（Object 面、ListField*/ListRemove、DynTake dst 回填）
+      已呈长尾；建议改为**把含集合指令的单元交给集合车道 lowering**（state 适配层），避免继续逐指令补齐。
 - **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
       `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
       下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。

@@ -780,3 +780,11 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   列表读借用；`acmod_list_cell_lane` 8/8（同调用/跨调用写后读）。D-1167-01 关闭。
 - 012/024 oracle 复跑：首错不变——012 `object/dynamic slot type 7`（Dyn）、024
   `record list elements need the host value model`（T-02b）。WAVE2 仍 70/107。
+
+### 2026-11-30 r35 · T-03 回填：Dyn/Clone/时钟落地，三页首错前移
+
+- 1167 `cb92290a8e`：Dyn 槽位、`DynPack/DynIs/DynTake`、`List<Dyn>` 布局、List/Dyn/Place 的 Clone、
+  widget-host 时钟。acmod 套件 8/6/2/13/3 全绿；D-1167-01 已在前一收据关闭。
+- 三页实测：012 `slot 680 is not an aggregate`（DynTake dst 需 scratch Cell 回填）、013 未覆盖的
+  list/variant 指令、014 Object 面。WAVE2 仍 70/107；逐指令移植呈长尾，建议下一刀改为把含集合指令的
+  单元委派给集合车道 lowering。
