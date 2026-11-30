@@ -120,8 +120,20 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       门禁：三变体探针 **BUILD OK**（`rows:[]int(16)`／`cities:[]str(16)`／`seed:[]Row(16)`）；
       `cargo t ace-native` **375 run / 352 passed / 23 failed（22 sched + 1 console 基线）/ 19 skipped**，
       三个新例在组内 ok（0.54s/0.56s/0.58s）。
-- [ ] T-02 L1 回执与宿主读回（依赖 T-01a/T-01b）：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
-      V-1167-READ。
+- [x] T-02 回执与宿主读回（`10f64748d` + auto-ui `25a4c3a8`，依赖 T-01a/T-01b）：
+      ①模块侧：布局发布 `ListElement{kind,type,width,record_size,offsets}`；字段帧对列表回元素个数
+      （i32@out，cap<4 → -4）；新增 `acmod.list.<n>.elem.v1 (state,index,out,cap,status)` 逐元素帧
+      （标量按宽度、`str` 经新增运行时 `mn_coll_str_copy` 拷字节，record 元素具名拒）；
+      回执 `cells[]` 增 `elements{...}`+`element_entry`，装载器把 `element_entry` 计入导出全集。
+      ②宿主侧：`AceStateValue::List(Vec<AceStateValue>)` 贯通全部消费者（payload/初值/条件/display/evidence
+      对列表按无形式丢弃或确定性渲染，不伪造值）；根模式按 `elements` 采用列表 cell，record 元素具名拒；
+      `read_root_list` 用长度帧+元素帧读回。
+      门禁：`acmod_list_cell_lane` **5/5**（含 `[]int` 长度/元素、`[]str` -len 探测+字节回读）；
+      `acmod_state_lane` 6/6、`acmod_loadable_module` 13/13、`acmod_package_lane` 3/3；
+      auto-ui AC 套件 **20/20**（新例：`[]str` 读回 `List([Str("Bei"),Str("Jing")])`，
+      record 元素列装载期拒 "host value model"）。
+- [ ] T-02b（记录元素宿主值型）：`[]Row` 元素在读回/视图绑定中的宿主表示（T-02 目前具名拒），
+      需 Design 66 §4 增补后实施；013/014/024 的列表状态均依赖它。
 - [ ] T-03 L2 写回与释放：014 `= [...]`；V-1167-WRITE（释放恰一次、回滚复原）。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
 - [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
