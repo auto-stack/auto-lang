@@ -1139,3 +1139,19 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **回归**：WAVE2 **81/107**、无回归（`wave2-p10-107.json`）；`ace-core --lib` 126 过 / 2 红
   （master 既有）；`age_package` 18/18；`ace_node_desktop_ac` 20/20。诊断证据
   `wave2-diag-016g.json`。
+
+### 2026-11-30 r57 · 模块 fn 局部列表推断落地：016 越过 `days` 推断错误
+
+- **实现**（auto-ui `6b612d4a`）：新增 `infer_fn_list_locals`——`var cells = []` + 同构对象字面量
+  push 时，逐字段推断类型（字面量/文本方法/已注解或可递归推断的局部/同单元 fn 返回/整数算术），
+  在首个 item 前合成 `type CellsRow { … }` 并把局部改写为 `var cells []CellsRow = []`；形状不唯一或
+  推不出时保持源码不动。AC 页单元在 style 折叠前逐单元运行。
+- **补全顺序**（auto-lang `0128afb980`）：包级 AGE 签名补全改为**固定点多轮**——每轮刷新跨单元
+  种子，直到 `Inferred` 槽位数不再下降；停滞轮返回具名 `source.inference`（partial write 不再清错）。
+  computed 条件推断保持原 `source.inference` 合同（`age_package_infers_computed_conditional_results` 通过）。
+- **016 结果**：`days` 推断错误 **消除**，首错前移为
+  `bind source.module-symbol: unknown type CellsRow`——page-only computed 求值函数的**跨单元类型可见性**
+  面（运行期该函数会被丢弃，绑定期仍需要类型可见）。证据 `wave2-diag-016k.json`。
+- **回归**：WAVE2 **81/107**、无回归（`wave2-p12-107.json`）；`ace-core --lib` 126 过 / 2 红
+  （master 既有）；`age_package` 18/18；`ace_node_desktop_ac` 20/20；新增单测
+  `plan1097_infers_a_module_fn_local_list_record`。
