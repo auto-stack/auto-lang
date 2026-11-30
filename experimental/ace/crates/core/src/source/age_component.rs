@@ -214,42 +214,72 @@ pub(crate) fn is_http_host_call(e: &Expr) -> bool {
     }
 }
 
+fn is_foreign_call_expr(call: &Expr) -> bool {
+    match &call.kind {
+        ExprKind::MethodCall { recv, name, .. } => {
+            let list_or_conv = matches!(
+                name.name.as_str(),
+                "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
+            );
+            let dotted_host = matches!(
+                &recv.kind,
+                ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
+            );
+            // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
+            // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
+            // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
+            // live 车道拒铸转移（041 的 CloseTab 等）。
+            let store_call = match &recv.kind {
+                ExprKind::Var(id) => id.name == "store",
+                ExprKind::Field { base, name } => {
+                    name.name == "store"
+                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                }
+                _ => false,
+            };
+            !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
+        }
+        ExprKind::Call { callee, .. } => {
+            !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-ComponentStmt::Call { call, .. } => match &call.kind {
-            ExprKind::MethodCall { recv, name, .. } => {
-                let list_or_conv = matches!(
-                    name.name.as_str(),
-                    "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
-                );
-                let dotted_host = matches!(
-                    &recv.kind,
-                    ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
-                );
-                // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
-                // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
-                // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
-                // live 车道拒铸转移（041 的 CloseTab 等）。
-                let store_call = match &recv.kind {
-                    ExprKind::Var(id) => id.name == "store",
-                    ExprKind::Field { base, name } => {
-                        name.name == "store"
-                            && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
-                    }
-                    _ => false,
-                };
-                !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
-            }
-            ExprKind::Call { callee, .. } => {
-                !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
-            }
-            _ => true,
-        },
+        ComponentStmt::Call { call, .. } => is_foreign_call_expr(call),
         ComponentStmt::If { then, els, .. } => {
             has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
         }
         ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => has_foreign_handler_calls(body),
         ComponentStmt::Try { body, catch, .. } => has_foreign_handler_calls(body) || has_foreign_handler_calls(catch),
+        _ => false,
+    })
+}
+
+/// PLAN-1097 T-03b P-04: the named host-effect builtins whose handlers the
+/// AV/Vue contract records as not applicable (m2-autoui D-④-4). They are
+/// projected as unit-valued effects, which `has_foreign_handler_calls`
+/// deliberately leaves alone (an effect-position free call is still a checked
+/// call, resolved at bind). The AC event lane marks only these names absent.
+const FOREIGN_EFFECT_BUILTINS: &[&str] = &["print", "toast"];
+
+pub(crate) fn has_foreign_effect_builtin(stmts: &[ComponentStmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        ComponentStmt::Effect { value, .. } | ComponentStmt::Call { call: value, .. } => {
+            matches!(&value.kind, ExprKind::Call { callee, .. }
+                if FOREIGN_EFFECT_BUILTINS.contains(&callee.name.as_str()))
+        }
+        ComponentStmt::If { then, els, .. } => {
+            has_foreign_effect_builtin(then) || els.as_deref().is_some_and(has_foreign_effect_builtin)
+        }
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+            has_foreign_effect_builtin(body)
+        }
+        ComponentStmt::Try { body, catch, .. } => {
+            has_foreign_effect_builtin(body) || has_foreign_effect_builtin(catch)
+        }
         _ => false,
     })
 }
@@ -9237,6 +9267,23 @@ fn derive_event_items(
     // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
     let mut absent_handlers: Vec<(String, String)> = Vec::new();
     'handler: for (hi, h) in node.handlers.iter().enumerate() {
+        // PLAN-1097 T-03b P-04: a handler whose body is a foreign host effect
+        // is **absent** on this lane — the AV and Vue lanes record the same
+        // rows as "not applicable" (m2-autoui D-④-4, 2026-11-19 ruling).
+        // `print`/`toast` are projected as effects (named explicitly); other
+        // foreign bodies arrive through `body_foreign`. Do not mint an entry
+        // that would call an unknown function; dispatch refuses the message.
+        if h.body_foreign || h.unprojected_body || has_foreign_effect_builtin(&h.stmts) {
+            absent_handlers.push((
+                h.msg.clone(),
+                format!(
+                    "handler `{}` uses a foreign host effect; the event lane leaves it absent \
+                     (the AV/Vue contract records the same row as not applicable)",
+                    h.msg
+                ),
+            ));
+            continue 'handler;
+        }
         let variant = node.messages.iter().find(|v| v.name == h.msg);
         let payload = variant
             .map(|v| v.payload.iter().map(|s| s.to_string()).collect::<Vec<_>>())
