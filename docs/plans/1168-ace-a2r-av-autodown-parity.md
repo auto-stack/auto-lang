@@ -659,6 +659,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 26 | from: work | 
   ffi 2 / t03-residual 4 / t04-package 1）。
 - 证据锚：`scratch/run-r26-b/report.json`、`run-r26-c/report.json`（532 行全绿）、
   `target/test-groups/run-zhn5k1v4/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 27 | from: work | to: work | status: executing | outcome: pass（+1 行：CT 能力撤销） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `c91da755b6`） | next: work（T-03 余 3；调度余 4；生成器债；再复审）
+
+- `1091.capability-revoked` 转绿：生成器不再给「AV oracle 本身是 CT 能力拒绝」的行自动补
+  `ac.source.cte.scalar/v1`（否则负例被补成可运行）；该行保持 AV 的 caps，worker 报
+  `source.cte.capability`（bind→resolve），与 AV 同阶段同码。
+- 语料 A2R 532→**533**；本地全量 **533/533 PASS**；受治理组 **PASS**
+  （`prepared/7eea2b1e6fcb4b0a`、`run-5gysz3_g`、533 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `81b2d279…`）。
+- 记账：429 = **337 已采纳 + 92 待办**（python 67 / modules 9 / scheduler 4 / generator 6 /
+  ffi 2 / t03-residual 3 / t04-package 1）。
+- T-03 余 3：`1124.json-dynamic-tree`（catch 语义：缺键取 int 得到 IndexError 而非 JsonError）、
+  `1086.return-local-view`（局部视图跨返回边界）、`14_borrow.017`（AV MIR mut-conflict 判定）。
+- 证据锚：`scratch/run-r27-a/report.json`、`run-r27-b/report.json`（533 行全绿）、
+  `target/test-groups/run-5gysz3_g/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
