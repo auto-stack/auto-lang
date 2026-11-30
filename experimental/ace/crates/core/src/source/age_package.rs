@@ -962,6 +962,26 @@ fn rewrite_expr(
                 }
             }
         }
+        // The AGE record profile spells the same call as `MethodCall`; a
+        // placeholder receiver (`List<Record>.new()`) or a record constructor
+        // in its arguments is only reachable through this arm.
+        ExprKind::MethodCall { recv, args, .. } => {
+            rewrite_expr(recv, map);
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        rewrite_expr(value, map)
+                    }
+                }
+            }
+        }
+        ExprKind::Field { base, .. } => rewrite_expr(base, map),
+        ExprKind::PySlice { base, bounds } => {
+            rewrite_expr(base, map);
+            for bound in bounds.iter_mut().flatten() {
+                rewrite_expr(bound, map);
+            }
+        }
         ExprKind::Binary { lhs, rhs, .. } => {
             rewrite_expr(lhs, map);
             rewrite_expr(rhs, map);
@@ -1048,6 +1068,17 @@ fn rewrite_expr(
             }
             for field in fields {
                 rewrite_expr(&mut field.value, map);
+            }
+        }
+        // PLAN-1097 T-03b P-03: a list placeholder is emitted as
+        // `List<Record>.new()`; the type name lives in the receiver's type
+        // arguments, which the annotation rewrite alone does not reach.
+        ExprKind::GenericType { name, args } => {
+            if let Some((symbol, _)) = map.get(&name.name) {
+                name.name = symbol.clone();
+            }
+            for arg in args {
+                rewrite_type_ann(arg, map);
             }
         }
         ExprKind::GridLit { rows, .. } => {
@@ -1565,6 +1596,33 @@ pub fn compile_age_package_event_program(
         own_package,
         &synthetic,
     );
+    // PLAN-1097 T-03b P-03: a store-projected model field (`st_board []BoardRow`)
+    // and the injected type declaration are both source-level names. The binder
+    // declared the type under its symbol, but the appended derived items were
+    // never through that pass, so the cell's bare `BoardRow` would not resolve
+    // (`no type named BoardRow in this module`). Map the source names declared
+    // in the entry module (then any module, without overriding) onto the
+    // binder's symbols. Only derived items are rewritten: the bound program is
+    // already mangled, and a duplicate declaration must stay untouched.
+    let mut declared: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    {
+        let (entry_pkg, entry_mod) = entry.split_once("::").unwrap_or((entry, entry));
+        // Only the entry module's own declarations (the store projection has
+        // already injected the store's records into it). A same-named type in
+        // another module is reached through the import map above, never by a
+        // guessed symbol.
+        for (symbol, (package, module, name)) in &product.bound.type_origins {
+            if package == entry_pkg && module == entry_mod {
+                declared.insert(name.clone(), symbol.clone());
+            }
+        }
+        let map: std::collections::BTreeMap<String, (String, bool)> = declared
+            .iter()
+            .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+            .collect();
+        apply_symbol_map(&mut derived.items, &map);
+    }
     // Our generated names are hidden-prefixed; a user item must not squat on
     // them (the binder checked the untouched program, so re-check after the
     // append set is known).
@@ -1600,6 +1658,17 @@ pub fn compile_age_package_event_program(
             .map_err(|d| vec![d])?;
     }
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
+    // P-03: the post-bind transforms (widget properties, record-literal
+    // expansion) author items after the derived rewrite; re-apply the declared
+    // source-name map over the whole merged program so a re-created
+    // `List<BoardRow>.new()` or `BoardRow { … }` names the binder's symbol.
+    if !declared.is_empty() {
+        let map: std::collections::BTreeMap<String, (String, bool)> = declared
+            .iter()
+            .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+            .collect();
+        apply_symbol_map(&mut product.bound.program.items, &map);
+    }
     // The post-bind transforms (widget properties, record-literal expansion)
     // author items after the first normalization; re-apply it over the whole
     // merged program so every synthesized-record reference names the binder's
@@ -6744,5 +6813,49 @@ node Demo {
         assert_eq!(checked.text_leaf_count, 1);
         assert!(!checked.input_hash.is_empty());
         assert!(checked.checked.module_globals().is_some());
+    }
+
+    // PLAN-1097 T-03b P-03: the derived list cell is emitted after binding,
+    // and its placeholder (`List<Record>.new()`) plus a record constructor in
+    // a handler body carry the *source* name. The binder declared the record
+    // under its symbol, so without the declared-name rewrite these appended
+    // items fail `no type named BoardRow in this module`.
+    const STORE_RECORD_ENTRY: &str = r#"
+type BoardRow {
+    x int
+    y int
+}
+widget App {
+    model {
+        st_board []BoardRow = []
+    }
+    on {
+        .Init -> {
+        }
+    }
+    view {
+        text "board"
+    }
+}
+"#;
+
+    #[test]
+    fn a_derived_record_list_cell_names_the_bound_record_symbol() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: STORE_RECORD_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("derived record-list cell: {ds:?}"));
     }
 }
