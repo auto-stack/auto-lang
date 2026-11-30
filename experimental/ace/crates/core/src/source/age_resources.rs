@@ -20,6 +20,10 @@ use super::resolve::VT;
 pub const CAP_AGE2D_RESOURCE: &str = "age2d.resource";
 /// 3D 资源服务的能力键（与 2D 分开：3D 资源有独立的 GLB 身份规则）。
 pub const CAP_AGE3D_RESOURCE: &str = "age3d.resource";
+/// Admission of a content-addressed tile map through the AGE asset host.
+pub const CAP_AGE2D_TILEMAP: &str = "age2d.tilemap.v1";
+pub const TILE_MAP_LOAD_SYMBOL: &str = "age.map2d.load.v1";
+pub const TILE_MAP_PORT: &str = "TileMapAsset";
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +57,7 @@ pub const AGE_PORT_TYPES: &[&str] = &[
     "Sweep2D",
     "Image2D",
     "Frame2D",
+    TILE_MAP_PORT,
 ];
 
 /// 每个端口携带的字段（与构造器实参一一对应；f32 分量）。
@@ -69,6 +74,7 @@ pub const AGE_PORT_FIELDS: &[(&str, &[(&str, &str)])] = &[
     // 规范 `model3d.glb("path.glb")` 的身份 = 完整原始字节 SHA256 + byte_length。
     // 用 `Str` 承载哈希（十六进制）与 `i32` 承载长度，避免把身份伪造为数值。
     ("Model3D", &[("sha256", "Str"), ("byte_length", "i32")]),
+    (TILE_MAP_PORT, &[("sha256", "Str"), ("byte_length", "i32")]),
     // PLAN-981 B-W1（IF-981-GFX-AV-SEAM，UI058 AV 接面）：查询结果与精灵
     // 资源的 typed 承载。Cast2D/Sweep2D 按 021 getter 面（axis 参数的
     // point/normal 在值面展开为分量字段——最终拼写由 UI058 T-02 联冻）；
@@ -351,6 +357,14 @@ pub const AGE_GFX_SERVICE_OPS: &[AgeGfxServiceOp] = &[
         lane: AgeGfxLane::HostIdentity,
     },
     AgeGfxServiceOp {
+        callee: "map2d.load",
+        symbol: TILE_MAP_LOAD_SYMBOL,
+        params: &[GP_STR],
+        result: AgeGfxResult::Port(TILE_MAP_PORT),
+        capability: CAP_AGE2D_TILEMAP,
+        lane: AgeGfxLane::HostIdentity,
+    },
+    AgeGfxServiceOp {
         callee: "frame2d.at",
         symbol: "age.frame2d.at.v1",
         params: &[GP_IMG, GP_I32, GP_I32, GP_I32, GP_I32],
@@ -439,6 +453,8 @@ pub enum AttrValueKind {
     /// ——可见不碰撞层，仅 `shape2d`。按冻结拼写校验（单值），进
     /// `AgeSceneRow.layer` typed 事实；其它元素/其它值具名拒。
     Layer,
+    /// A tile-map scalar projected by the package binder.
+    TileMapScalar,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -468,6 +484,18 @@ pub fn attr_value_kind(key: &str) -> Option<AttrValueKind> {
     }
 }
 
+/// Classify tile-map keys along the same scene-column path as other leaves.
+pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> {
+    if element != "tilemap" {
+        return attr_value_kind(key);
+    }
+    match key {
+        "asset" => Some(AttrValueKind::ResourceRef),
+        "layer" | "order" | "camera_x" => Some(AttrValueKind::TileMapScalar),
+        _ => None,
+    }
+}
+
 /// 该 3D 叶种类拼写是否合法（`cylinder3d`/`model3d`/`group3d`）。
 pub fn is_3d_element(kind: &str) -> bool {
     AGE_3D_ELEMENT_KINDS.contains(&kind)
@@ -485,6 +513,9 @@ pub fn is_3d_element(kind: &str) -> bool {
 /// 实测确认。故现在只有 `shape2d` 与冻结 3D 元素走本表；组件实例一律放行，
 /// 其参数类型由 `check_scene_resource_refs` 按**端口**校验（`tint` 等）。
 pub fn attr_applies_to(element: &str, key: &str) -> bool {
+    if element == "tilemap" {
+        return scene_attr_value_kind(element, key).is_some();
+    }
     let is_2d_leaf = element == "shape2d";
     let is_3d = is_3d_element(element);
     if !is_2d_leaf && !is_3d {
@@ -523,6 +554,7 @@ pub fn attr_port(element: &str, key: &str) -> Option<&'static str> {
         ("shape2d", "frame") => Some("Frame2D"),
         // 3D 叶
         ("model3d", "model") => Some("Model3D"),
+        ("tilemap", "asset") => Some(TILE_MAP_PORT),
         _ => {
             // 组件实例（`Disc red_disc { tint: … }`）的元素名是**组件名**，无法在
             // 本表里逐一列举，所以按属性名兜底：`tint:` 无论出现在哪种元素上，

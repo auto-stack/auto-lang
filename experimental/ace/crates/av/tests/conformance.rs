@@ -405,3 +405,6 @@ mod plan1100_platformer2d_av;
 
 #[path = "cases/plan1101_platformer3d_av.rs"]
 mod plan1101_platformer3d_av;
+
+#[path = "cases/plan099_tilemap.rs"]
+mod plan099_tilemap;
