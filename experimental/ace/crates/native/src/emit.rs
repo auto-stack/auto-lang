@@ -72,6 +72,42 @@ pub fn cranelift_sig_of(module: &MirModule, ty: u32) -> Result<Signature, MnErro
     cranelift_sig_of_for(module, ty, WINCALL)
 }
 
+/// PLAN-1165: the stateful lane's machine frame — the private ABI with a
+/// leading `state: i64` parameter (the caller-owned instance state root).
+/// A status word leads the returns (`0` = success, negative = a named
+/// failure); a text leaf's `(ptr, len)` result is the one exception (three
+/// register returns do not fit, and its failure rides the length channel).
+pub fn cranelift_sig_of_stateful(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+) -> Result<Signature, MnError> {
+    let mut sig = cranelift_sig_of_for(module, ty, conv)?;
+    sig.params
+        .insert(0, AbiParam::new(cranelift_codegen::ir::types::I64));
+    if stateful_carries_status(module, ty) {
+        // PLAN-1165 B-3: the status word leads the returns (`0` = success,
+        // negative = a named failure). The MIR signature is unchanged.
+        sig.returns
+            .insert(0, AbiParam::new(cranelift_codegen::ir::types::I32));
+    }
+    Ok(sig)
+}
+
+/// PLAN-1165 B-3: does this frame carry the status word? Everything except
+/// a text leaf's `(ptr, len)` result, whose failure rides the negative
+/// length channel the thunk already folds into `i32::MIN + code` (three
+/// register returns do not fit the Windows x64 convention).
+pub fn stateful_carries_status(module: &MirModule, ty: u32) -> bool {
+    let Some(signature) = module.sig_of(ty) else {
+        return true;
+    };
+    !matches!(
+        module.types.get(signature.result as usize),
+        Some(MirType::Str | MirType::StrView)
+    )
+}
+
 /// PLAN-1040: the same private-ABI carrier mapping under a target-chosen
 /// call convention (`WindowsFastcall` for the frozen Windows target,
 /// `SystemV` for the Linux ELF target). Value surface is identical.
@@ -627,6 +663,21 @@ pub fn emit_program_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
     .map(|(object, _)| object)
 }
 
+/// PLAN-1165: emit one unit on the stateful lane (cells addressed through
+/// the leading `state` parameter; no module data object for cells).
+pub fn emit_program_unit_stateful(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Stateful,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
     match ty {
         Some(
@@ -641,6 +692,98 @@ pub(crate) fn scalar_global_carrier(ty: Option<&MirType>) -> Option<ir::Type> {
         Some(MirType::I64 | MirType::U64 | MirType::F64) => Some(ir::types::I64),
         _ => None,
     }
+}
+
+/// PLAN-1165: the stateful lane's admission. It supersedes
+/// `admit_program_startup` for this lane: cells are state-root slots
+/// (scalars, owned `str` pairs and records), initializers keep the MIR
+/// zero-argument `I32` rule, and `GlobalTake` is admitted for owned cells.
+/// The stateful closure may not take a function address — a callback would
+/// lose the state word — so `func_addr`/`call_indirect` are refused here.
+pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
+    for global in &module.globals {
+        let cell = module.types.get(global.ty as usize);
+        // B-2: scalars ride a machine word, `str` rides an owned (ptr,len)
+        // pair, records arrive with B-4.
+        let carrier = scalar_global_carrier(cell).is_some()
+            || matches!(
+                cell,
+                Some(MirType::Str | MirType::StrView | MirType::Record(_))
+            )
+            // PLAN-1167 L1: a list cell holds the collections runtime handle
+            // (the element shape is admitted by the root layout).
+            || matches!(cell, Some(MirType::List(_)));
+        if !carrier {
+            return Err(MnError::Unsupported(
+                "acmod.state.unsupported-carrier",
+                format!(
+                    "cell `{}` has no state-root carrier: the lane carries scalars, `str`, records and list handles",
+                    global.name
+                ),
+            ));
+        }
+    }
+    for &initializer in &module.init {
+        let signature = module
+            .funcs
+            .get(initializer as usize)
+            .and_then(|f| module.sig_of(f.sig));
+        if !signature.is_some_and(|sig| {
+            sig.params.is_empty()
+                && matches!(module.types.get(sig.result as usize), Some(MirType::I32))
+        }) {
+            return Err(MnError::Unsupported(
+                "acmod.state.initializer",
+                "a state-root initializer is a zero-argument MIR function returning I32".into(),
+            ));
+        }
+    }
+    // `GlobalTake` moves an owned cell (`str` or record); a scalar take has
+    // no ownership to move.
+    for func in &module.funcs {
+        for block in &func.blocks {
+            for ins in &block.instrs {
+                if let ace_av_core::mir::MirInstr::GlobalTake { global, .. } = ins {
+                    let cell = module
+                        .globals
+                        .get(*global as usize)
+                        .and_then(|g| module.types.get(g.ty as usize));
+                    if !matches!(
+                        cell,
+                        Some(MirType::Str | MirType::StrView | MirType::Record(_))
+                    ) {
+                        return Err(MnError::Unsupported(
+                            "acmod.state.take",
+                            "GlobalTake is defined for an owned cell (`str` or record)".into(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if module
+        .funcs
+        .iter()
+        .flat_map(|func| &func.blocks)
+        .flat_map(|block| &block.instrs)
+        .any(|ins| {
+            // The closure surface is what takes a machine code pointer
+            // (`closures_lower` binds `func_addr` in `CreateClosure` and
+            // calls indirectly in `CallClosure`).
+            matches!(
+                ins,
+                ace_av_core::mir::MirInstr::CreateClosure { .. }
+                    | ace_av_core::mir::MirInstr::CallClosure { .. }
+            )
+        })
+    {
+        return Err(MnError::Unsupported(
+            "acmod.state.function-address",
+            "the stateful closure cannot take a function address: a callback would lose the state word"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn admit_program_startup(module: &MirModule) -> Result<(), MnError> {
@@ -955,8 +1098,12 @@ fn emit_unit_coff_impl(
         let logical = symbols::import_symbol(&unit.owner, &imp.symbol)?;
         // PLAN-1163: the language lane admits the Unit no-return shape on
         // every import signature, exactly like the unit's own entry.
+        // PLAN-1165: the stateful lane threads the leading state word
+        // through every callee signature.
         let sig = if mode == lower::LowerMode::Language {
             cranelift_sig_of_language(unit, imp.sig, conv)?
+        } else if mode == lower::LowerMode::Stateful {
+            cranelift_sig_of_stateful(unit, imp.sig, conv)?
         } else {
             cranelift_sig_of_for(unit, imp.sig, conv)?
         };
@@ -1022,6 +1169,8 @@ fn emit_unit_coff_impl(
 
     let fn_sig = if mode == lower::LowerMode::Language {
         cranelift_sig_of_language(unit, f.sig, conv)?
+    } else if mode == lower::LowerMode::Stateful {
+        cranelift_sig_of_stateful(unit, f.sig, conv)?
     } else {
         cranelift_sig_of_for(unit, f.sig, conv)?
     };
@@ -1087,8 +1236,27 @@ fn emit_unit_coff_impl(
         sched,
     )
     .map_err(|e| MnError::Backend(e))?;
+    // D-1167-03 diagnostic: the CLIF body size before define_function — the
+    // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
+    // count (not MIR instruction count) is the number that matters.
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        let func = &ctx.func;
+        let insts: usize = func
+            .layout
+            .blocks()
+            .map(|b| func.layout.block_insts(b).count())
+            .sum();
+        eprintln!(
+            "ZZCLIF fn {} values={} insts={} blocks={} slots={}",
+            symbol,
+            func.dfg.values().len(),
+            insts,
+            func.layout.blocks().count(),
+            func.sized_stack_slots.len(),
+        );
+    }
     om.define_function(fid, &mut ctx)
-        .map_err(|e| MnError::Backend(format!("define {symbol}: {e}")))?;
+        .map_err(|e| MnError::Backend(format!("define {symbol}: {e:?}")))?;
 
     let product = om.finish();
     let (bytes, reservation) = coff_buffer::emit(&product.object, resources)?;

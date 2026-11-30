@@ -400,3 +400,8 @@ mod plan1153_dynamic_rows;
 mod plan1157_state_carry;
 #[path = "cases/import_fixture_1148.rs"]
 mod import_fixture_1148;
+#[path = "cases/plan1100_platformer2d_av.rs"]
+mod plan1100_platformer2d_av;
+
+#[path = "cases/plan1101_platformer3d_av.rs"]
+mod plan1101_platformer3d_av;

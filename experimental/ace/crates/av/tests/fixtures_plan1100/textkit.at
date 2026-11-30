@@ -1,0 +1,30 @@
+// PLAN-1100（T-02）platformer-2d HUD 字形 helper 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/textkit.at`
+// （sha256 b570f507fe1748b7…）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付）：仅两个 `fn` 提升为 `pub fn`（AGE 包面的
+// 跨模块导入要求公开项，`source.module-private`）；函数体逐字保留原源。
+// platformer-2d HUD shaping: branch select over the frozen root fields.
+// ASCII literals only, <=32 visible chars per slot.
+pub fn hud_coins_glyphs(n int) str {
+    if n == 0 {
+        return "0"
+    }
+    if n == 1 {
+        return "1"
+    }
+    if n == 2 {
+        return "2"
+    }
+    return "3"
+}
+
+pub fn hud_phase_glyphs(s int) str {
+    if s == 1 {
+        return "Won"
+    }
+    if s == 2 {
+        return "Failed"
+    }
+    return "Playing"
+}

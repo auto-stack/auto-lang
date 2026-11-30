@@ -19,12 +19,20 @@ use crate::{acmod, MnError};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// PLAN-1165 B-3: symbols no module of this lane may import. A failure
+/// exit that ends the host process (`ExitProcess`) or a runtime abort
+/// would kill an in-process host instead of returning a status.
+pub const FORBIDDEN_IMPORTS: &[&str] = &["ExitProcess", "mn_exit", "mn_coll_abort"];
+
 /// The only DLLs a loadable module may import (the frozen link set:
 /// `link_dll` links kernel32 + bcrypt and nothing else).
 pub const IMPORT_ALLOWLIST: [&str; 2] = ["KERNEL32.dll", "BCRYPT.dll"];
 
-/// The one state mode this build produces and this loader accepts.
+/// Cells are the module's own data exports (one module copy per instance).
 pub const STATE_MODE_MODULE: &str = "module";
+/// PLAN-1165: cells live in a caller-owned state root and are read back
+/// through per-field entries; one module serves many roots.
+pub const STATE_MODE_ROOT: &str = "root";
 
 /// The PE format's own ceiling for sections.
 const MAX_SECTIONS: usize = 96;
@@ -44,10 +52,27 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// PLAN-1165: the state root a `root`-mode receipt declares. The size and
+/// alignment are all the host needs; the entries name the two state
+/// exports.
+#[derive(Clone, Debug)]
+pub struct StateRoot {
+    pub abi: String,
+    pub size: u32,
+    pub align: u32,
+    pub size_entry: String,
+    pub open_entry: String,
+    pub release_entry: String,
+}
+
 /// The parts of a `.acmod.json` receipt a loader binds to.
 #[derive(Clone, Debug)]
 pub struct Receipt {
     pub module_sha256: String,
+    /// `"module"` (cells are module data exports) or `"root"` (cells live
+    /// in the caller's state root, read back through field entries).
+    pub state_mode: String,
+    pub state: Option<StateRoot>,
     /// Every entry's export, in receipt order.
     pub entry_symbols: Vec<String>,
     /// Every state cell's export, in receipt order.
@@ -124,12 +149,49 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     }
     let state_mode = row_field(module, "module", "state_mode")?
         .as_str()
-        .unwrap_or("");
-    if state_mode != STATE_MODE_MODULE {
+        .unwrap_or("")
+        .to_string();
+    if state_mode != STATE_MODE_MODULE && state_mode != STATE_MODE_ROOT {
         return Err(mismatch(format!(
-            "receipt state mode `{state_mode}` is not `{STATE_MODE_MODULE}`"
+            "receipt state mode `{state_mode}` is neither `{STATE_MODE_MODULE}` nor `{STATE_MODE_ROOT}`"
         )));
     }
+    let root = if state_mode == STATE_MODE_ROOT {
+        let state = value
+            .get("state")
+            .ok_or_else(|| mismatch("receipt `state` is missing in root mode"))?;
+        let abi = row_field(state, "state", "abi")?.as_str().unwrap_or("");
+        if abi != crate::acmod_state::STATE_ABI {
+            return Err(mismatch(format!(
+                "receipt `state.abi` `{abi}` is not `{}`",
+                crate::acmod_state::STATE_ABI
+            )));
+        }
+        let size = row_field(state, "state", "size")?.as_u64().unwrap_or(0);
+        let align = row_field(state, "state", "align")?.as_u64().unwrap_or(0);
+        if size == 0 || !(align == 8 || align == 4) {
+            return Err(mismatch("receipt `state.size`/`state.align` is invalid"));
+        }
+        Some(StateRoot {
+            abi: abi.to_string(),
+            size: size as u32,
+            align: align as u32,
+            size_entry: row_field(state, "state", "size_entry")?
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+            open_entry: row_field(state, "state", "open_entry")?
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+            release_entry: row_field(state, "state", "release_entry")?
+                .as_str()
+                .unwrap_or("")
+                .to_string(),
+        })
+    } else {
+        None
+    };
     let rows = |key: &str| -> Result<&Vec<serde_json::Value>, MnError> {
         value
             .get(key)
@@ -197,13 +259,30 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
         string_list(entry, list, "payload", false)?;
         string_list(entry, list, "params", true)?;
         string_list(entry, list, "result", true)?;
+        // PLAN-1165: in root mode every entry frame leads with the state
+        // word; a receipt that says otherwise is refused before any machine
+        // code runs.
+        if state_mode == STATE_MODE_ROOT
+            && entry["params"].as_array().and_then(|p| p.first())
+                != Some(&serde_json::Value::String("i64".to_string()))
+        {
+            return Err(mismatch(format!(
+                "receipt `entries[{index}].params` does not lead with the state word in root mode"
+            )));
+        }
         entry_symbols.push(entry["symbol"].as_str().unwrap_or("").to_string());
     }
     let cells = rows("cells")?;
     let mut cell_symbols = Vec::with_capacity(cells.len());
+    let mut element_symbols: Vec<String> = Vec::new();
     for (index, cell) in cells.iter().enumerate() {
         let list = "cells";
-        for field in ["name", "type", "symbol"] {
+        let symbol_field = if state_mode == STATE_MODE_ROOT {
+            "field_entry"
+        } else {
+            "symbol"
+        };
+        for field in ["name", "type", symbol_field] {
             if row_field(cell, list, field)?
                 .as_str()
                 .is_none_or(str::is_empty)
@@ -213,17 +292,39 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                 )));
             }
         }
-        if !matches!(row_field(cell, list, "width")?.as_u64(), Some(4 | 8)) {
+        // 4/8 are scalar carriers; root mode also carries the owned str
+        // pair (16) and a record's byte image (a multiple of 4).
+        let width = row_field(cell, list, "width")?.as_u64().unwrap_or(0);
+        let width_ok = if state_mode == STATE_MODE_ROOT {
+            (4..=4096).contains(&width) && width % 4 == 0
+        } else {
+            matches!(width, 4 | 8)
+        };
+        if !width_ok {
             return Err(mismatch(format!(
                 "receipt `cells[{index}].width` is not a scalar carrier width"
             )));
         }
-        cell_symbols.push(cell["symbol"].as_str().unwrap_or("").to_string());
+        let key = if state_mode == STATE_MODE_ROOT {
+            "field_entry"
+        } else {
+            "symbol"
+        };
+        cell_symbols.push(cell[key].as_str().unwrap_or("").to_string());
+        // PLAN-1167 T-02: a list cell also exports its per-element frame.
+        if state_mode == STATE_MODE_ROOT {
+            if let Some(element) = cell.get("element_entry").and_then(|v| v.as_str()) {
+                if !element.is_empty() {
+                    element_symbols.push(element.to_string());
+                }
+            }
+        }
     }
     let mut symbols = BTreeSet::new();
     for symbol in entry_symbols
         .iter()
         .chain(&cell_symbols)
+        .chain(&element_symbols)
         .chain(&thunk_symbols)
     {
         if !symbols.insert(symbol.clone()) {
@@ -232,8 +333,23 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             )));
         }
     }
+    // The two state exports are part of the module's identity in root mode.
+    if let Some(root) = &root {
+        for entry in [&root.size_entry, &root.open_entry, &root.release_entry] {
+            if entry.is_empty() {
+                return Err(mismatch("receipt `state` names an empty state entry"));
+            }
+            if !symbols.insert(entry.clone()) {
+                return Err(mismatch(format!(
+                    "receipt names symbol `{entry}` more than once"
+                )));
+            }
+        }
+    }
     Ok(Receipt {
         module_sha256,
+        state_mode,
+        state: root,
         entry_symbols,
         cell_symbols,
         symbols,
@@ -276,6 +392,23 @@ pub fn verify(receipt: &Receipt, dll_bytes: &[u8]) -> Result<(), MnError> {
                 .collect::<Vec<_>>()
                 .join(", ")
         )));
+    }
+    // The in-process lane is the root lane: its failure exits must return a
+    // status. A module-mode product keeps its frozen process-exit contract
+    // until it adopts the same lane.
+    for name in summary
+        .imports
+        .iter()
+        .filter(|_| receipt.state_mode == STATE_MODE_ROOT)
+    {
+        if FORBIDDEN_IMPORTS.iter().any(|forbidden| forbidden == name) {
+            return Err(MnError::Unsupported(
+                "acmod.module.forbidden-import",
+                format!(
+                    "module imports `{name}`, which ends the in-process host; a failure must return a status"
+                ),
+            ));
+        }
     }
     for dll in summary.import_dlls.iter().chain(&summary.delay_import_dlls) {
         if !IMPORT_ALLOWLIST
@@ -624,6 +757,88 @@ impl<'a> PeImage<'a> {
         }
     }
 
+    /// Imported symbol names (data directory 1). An ordinal import has no
+    /// name; it is reported as `#<ordinal>` so an audit still sees it.
+    pub fn import_symbols(&self) -> Result<Vec<String>, MnError> {
+        let (import_rva, _) = self.directory(1)?;
+        if import_rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut cursor = self.offset_of(import_rva)?;
+        loop {
+            if self.u32(cursor)? == 0 && self.u32(cursor + 12)? == 0 {
+                return Ok(out);
+            }
+            let thunk_rva = self.u32(cursor)?;
+            let names_rva = if thunk_rva != 0 {
+                thunk_rva
+            } else {
+                self.u32(cursor + 16)?
+            };
+            if names_rva != 0 {
+                let mut slot = self.offset_of(names_rva as usize)?;
+                loop {
+                    let lo = self.u32(slot)? as u64;
+                    let hi = self.u32(slot + 4)? as u64;
+                    let entry = (hi << 32) | lo;
+                    if entry == 0 {
+                        break;
+                    }
+                    if entry & (1 << 63) != 0 {
+                        out.push(format!("#{}", entry & 0xffff));
+                    } else {
+                        out.push(self.c_string((entry + 2) as usize)?);
+                    }
+                    slot += 8;
+                }
+            }
+            cursor += 20;
+        }
+    }
+
+    /// Imported symbols of the DELAY-load table (data directory 13): a
+    /// name there is an import the loader will resolve on first use, so the
+    /// forbidden-symbol audit has to see it too.
+    pub fn delay_import_symbols(&self) -> Result<Vec<String>, MnError> {
+        let (delay_rva, _) = self.directory(13)?;
+        if delay_rva == 0 {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        let mut cursor = self.offset_of(delay_rva)?;
+        loop {
+            if self.u32(cursor)? == 0 && self.u32(cursor + 4)? == 0 {
+                return Ok(out);
+            }
+            let attributes = self.u32(cursor)?;
+            if attributes & 1 == 0 {
+                return Err(mismatch(
+                    "module has a VA-based delay-load import table, which is not supported",
+                ));
+            }
+            let names_rva = self.u32(cursor + 16)?;
+            if names_rva != 0 {
+                let mut slot = self.offset_of(names_rva as usize)?;
+                loop {
+                    let lo = self.u32(slot)? as u64;
+                    let hi = self.u32(slot + 4)? as u64;
+                    let entry = (hi << 32) | lo;
+                    if entry == 0 {
+                        break;
+                    }
+                    if entry & (1 << 63) != 0 {
+                        out.push(format!("#{}", entry & 0xffff));
+                    } else {
+                        out.push(self.c_string((entry + 2) as usize)?);
+                    }
+                    slot += 8;
+                }
+            }
+            cursor += 32;
+        }
+    }
+
     /// Names of the DELAY-loaded DLLs (data directory 13). An import audit
     /// that ignored these would let a module name kernel32 and bcrypt while
     /// really loading anything.
@@ -661,6 +876,8 @@ pub struct PeSummary {
     pub exports: Vec<String>,
     pub import_dlls: Vec<String>,
     pub delay_import_dlls: Vec<String>,
+    /// Imported symbol names (only the names matter to the audit).
+    pub imports: Vec<String>,
 }
 
 pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
@@ -669,6 +886,11 @@ pub fn inspect_bytes(bytes: &[u8]) -> Result<PeSummary, MnError> {
         exports: image.exports()?,
         import_dlls: image.import_dlls()?,
         delay_import_dlls: image.delay_import_dlls()?,
+        imports: {
+            let mut all = image.import_symbols()?;
+            all.extend(image.delay_import_symbols()?);
+            all
+        },
     })
 }
 

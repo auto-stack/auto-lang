@@ -1,0 +1,85 @@
+// PLAN-1100（T-02）platformer-2d Hero 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-2d/src/hero.at`
+// （sha256 8eb8fa0acc78b118…）。
+//
+// 迁移面（DEC-1100-01 = A 有界交付）：
+//   * `model { var vy = 0.0 … }` → AGE 类型化字段；
+//   * `let snap = input.snapshot()` → 模型字段 `snap`（输入快照服务在受检
+//     前门外；用例以字段初值替代输入字：held L=bit0、held R=bit1、
+//     pressed Jump=bit8，与原 snap_axis/snap_jump 的位合同一致）；
+//   * `on { Life.Tick(dt) -> {…} }` → 指令形 `on Life.Tick {…}`（带载荷
+//     Tick 不在前门）；
+//   * `sfx.play("leap", 1.0)`、`.vy = .vy - 20.0 * dt`、`let dx = …`、
+//     `refs.form.move_and_slide(...)`、`refs.form.grounded(q)` 四类依赖
+//     dt/物理/音频服务的语句 pending（位移/重力/接地不可达）；
+//   * `character2d form` → `shape2d quad`（出生点静态基线 (2,1)、角色
+//     半宽 (.4,.5)）；
+//   * 保留的语句与原源同序：跳闸（接地才起跳）、朝向、姿态选择。
+//   * 纯 helper（snap_axis/snap_jump/pose_for）逐字保留原源。
+//   * 追加 `view` 观察叶：AV 包观察面对"有 model 字段而无文本叶"的组件具名拒
+//     （cannot surface its state）；原源的可观察面（`visible:` 动态绑定）在
+//     受检前门外，故以绑定文本叶承载字段值，不改玩法。
+node Hero(bx: float, by: float, tint: Material2D) {
+    model {
+        vy float = 0.0
+        grounded int = 0
+        pose int = 0
+        facing int = 1
+        snap int = 0
+    }
+    view-2d {
+        shape2d form {
+            kind: quad
+            position: (2.0, 1.0)
+            size: (0.8, 1.0)
+        }
+    }
+    view {
+        text "0" (text: .pose)
+        text "1" (text: .facing)
+    }
+
+    on Life.Tick {
+        let axis = snap_axis(snap)
+        if snap_jump(snap) == 1 {
+            if grounded == 1 {
+                vy = 8.0
+            }
+        }
+        if axis > 0 {
+            facing = 1
+        }
+        if axis < 0 {
+            facing = -1
+        }
+        pose = pose_for(grounded, vy, axis)
+    }
+}
+
+// held Left = bit 0, held Right = bit 1 of the snapshot word.
+fn snap_axis(snap int) int {
+    let held = snap - ((snap / 64) * 64)
+    let hr = (held / 2) - ((held / 4) * 2)
+    let hl = held - ((held / 2) * 2)
+    return hr - hl
+}
+
+// pressed Jump = bit 8 of the snapshot word (64*4).
+fn snap_jump(snap int) int {
+    let pr = snap / 64
+    return (pr / 4) - ((pr / 8) * 2)
+}
+
+// grounded runs (axis != 0) or idles; airborne rises while vy > 0, falls after.
+fn pose_for(grounded int, vy float, axis int) int {
+    if grounded == 1 {
+        if axis != 0 {
+            return 1
+        }
+        return 0
+    }
+    if vy > 0.0 {
+        return 2
+    }
+    return 3
+}

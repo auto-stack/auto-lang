@@ -2965,7 +2965,12 @@ impl<'a, 'r> Verifier<'a, 'r> {
                     if !self.ty_equiv(dst_ty, g.ty) {
                         return Err(err(
                             "global.type",
-                            "global read into a slot of another type".into(),
+                            format!(
+                                "global read into a slot of another type: slot is {}, global `{}` is {}",
+                                self.type_label(dst_ty),
+                                g.name,
+                                self.type_label(g.ty)
+                            ),
                         ));
                     }
                 }

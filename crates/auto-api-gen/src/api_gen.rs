@@ -109,8 +109,6 @@ fn generate_tauri_api(
     api_module: &auto_lang_core::api::ApiModule,
     root_dir: &Path,
 ) -> AutoResult<()> {
-    use auto_lang_core::api::Target;
-
     let vue_dir = root_dir.join("gen").join("front").join("vue");
     let tauri_src_dir = vue_dir.join("src-tauri").join("src");
 
@@ -118,9 +116,11 @@ fn generate_tauri_api(
     std::fs::create_dir_all(&tauri_src_dir)
         .map_err(|e| format!("Failed to create directory: {}", e))?;
 
-    // Generate Tauri commands
-    let tauri_gen = Target::Tauri.generator();
-    let tauri_code = tauri_gen.generate(api_module);
+    // Generate Tauri commands. PLAN-1073: the contract types come from the
+    // generated backend crate (one definition serves the command signatures
+    // and the backend bodies — no same-name/different-type halves).
+    let tauri_code = auto_lang_core::api::TauriGenerator::new()
+        .generate_with_types(api_module, Some(&tauri_backend_lib_ident(root_dir)));
     std::fs::write(tauri_src_dir.join("commands.rs"), &tauri_code)
         .map_err(|e| format!("Failed to write commands.rs: {}", e))?;
 
@@ -147,10 +147,75 @@ fn generate_tauri_api(
     Ok(())
 }
 
+/// Cargo package name of the generated Tauri backend crate for `root_dir`.
+///
+/// PLAN-1073: single source for both halves of the wire — the backend
+/// generator names the crate, and the Tauri shell's `src-tauri/Cargo.toml`
+/// depends on it by this exact name.
+pub fn tauri_backend_package_name(root_dir: &Path) -> String {
+    let base: String = root_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("myapp")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let base = if base.is_empty() {
+        "app".to_string()
+    } else if base.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        // Plan 328: Cargo rejects package names starting with a digit.
+        format!("app-{base}")
+    } else {
+        base
+    };
+    format!("{base}-back")
+}
+
+/// Rust identifier of the generated backend crate (`-` -> `_`), as used by
+/// `use <ident> as api;` in the Tauri shell and the type re-export.
+pub fn tauri_backend_lib_ident(root_dir: &Path) -> String {
+    tauri_backend_package_name(root_dir).replace('-', "_")
+}
+
+/// `user_id` -> `userId`. Tauri 2 resolves IPC argument keys in camelCase
+/// against snake_case Rust parameters, so the client must send the camelCase
+/// spelling of each contract parameter (PLAN-1073; single-word names are
+/// unchanged).
+fn to_camel_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut upper_next = false;
+    for ch in name.chars() {
+        if ch == '_' {
+            upper_next = true;
+            continue;
+        }
+        if upper_next {
+            out.extend(ch.to_uppercase());
+            upper_next = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Element type of a stream return (`~Stream<Note>` -> `Note`); `None` when
+/// the return type is not a stream.
+fn stream_element_type(return_type: &str) -> Option<&str> {
+    // The extractor records `~Stream<Note>` as `Stream<Note>`; accept both.
+    let t = return_type.trim().trim_start_matches('~');
+    for prefix in ["Stream<", "Iter<"] {
+        if let Some(inner) = t.strip_prefix(prefix) {
+            return Some(inner.strip_suffix('>').unwrap_or(inner).trim());
+        }
+    }
+    None
+}
+
 /// Generate a Tauri IPC TypeScript client using `invoke`
 fn generate_tauri_ts_client(api_module: &auto_lang_core::api::ApiModule) -> String {
     let mut lines = vec![
-        "import { invoke } from '@tauri-apps/api/core';".to_string(),
+        "import { invoke, Channel } from '@tauri-apps/api/core';".to_string(),
         "".to_string(),
     ];
 
@@ -177,6 +242,38 @@ fn generate_tauri_ts_client(api_module: &auto_lang_core::api::ApiModule) -> Stri
             })
             .collect();
 
+        // Stream endpoints: the Rust command takes `on_event: Channel` and
+        // pushes one message per item — the caller owns the Channel.
+        // PLAN-1073: previously the client ignored the stream and sent a bare
+        // `invoke`, which the command rejects (missing required key `onEvent`).
+        if endpoint.response == auto_lang_core::api::contract::ResponseKind::Stream {
+            let item = stream_element_type(&endpoint.return_type).unwrap_or("unknown");
+            let item_ts = auto_type_to_ts(item);
+            let args = if params_ts.is_empty() {
+                format!("onEvent: Channel<{item_ts}>")
+            } else {
+                format!("{}, onEvent: Channel<{item_ts}>", params_ts.join(", "))
+            };
+            lines.push(format!(
+                "export function {}({}): Promise<void> {{",
+                endpoint.fn_name, args
+            ));
+            let mut keys: Vec<String> = endpoint
+                .params
+                .iter()
+                .map(|p| to_camel_case(&p.name))
+                .collect();
+            keys.push("onEvent".to_string());
+            lines.push(format!(
+                "    return invoke('{}', {{ {} }});",
+                endpoint.fn_name,
+                keys.join(", ")
+            ));
+            lines.push("}".to_string());
+            lines.push("".to_string());
+            continue;
+        }
+
         let return_ts = auto_type_to_ts(&endpoint.return_type);
         let args_str = if params_ts.is_empty() {
             "".to_string()
@@ -201,7 +298,7 @@ fn generate_tauri_ts_client(api_module: &auto_lang_core::api::ApiModule) -> Stri
                 endpoint
                     .params
                     .iter()
-                    .map(|p| format!("{}", p.name))
+                    .map(|p| format!("{}: {}", to_camel_case(&p.name), p.name))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
@@ -325,6 +422,71 @@ pub fn echo(n int, tag str) Echo {
             "generator drift vs fixture"
         );
     }
+    /// PLAN-1073: IPC argument keys are camelCase (Tauri 2 resolves them
+    /// against snake_case Rust parameters); stream endpoints hand the caller's
+    /// Channel to the command.
+    #[test]
+    fn plan1073_tauri_client_camel_case_keys_and_channel_streams() {
+        let module = try_full_parse(
+            r#"
+pub type Note = { id: int }
+
+#[api(method = "POST", path = "/api/notes")]
+pub fn update_note(note_id int, note_title str) Note {
+    return Note { id: note_id }
+}
+
+#[api(method = "GET", path = "/api/ticks")]
+pub fn ticks() ~Stream<Note> {
+    return db.ticks()
+}
+"#,
+        )
+        .expect("parse");
+        let ts = generate_tauri_ts_client(&module);
+        // TS parameter names are unchanged; only the IPC argument keys
+        // Tauri resolves are camelCase.
+        assert!(
+            ts.contains("update_note(note_id: number, note_title: string): Promise<Note> {"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("invoke('update_note', { noteId: note_id, noteTitle: note_title })"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("import { invoke, Channel } from '@tauri-apps/api/core';"),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("export function ticks(onEvent: Channel<Note>): Promise<void> {"),
+            "{ts}"
+        );
+        assert!(ts.contains("invoke('ticks', { onEvent })"), "{ts}");
+        assert_eq!(to_camel_case("id"), "id");
+        assert_eq!(to_camel_case("user_id"), "userId");
+    }
+
+    #[test]
+    fn plan1073_tauri_backend_package_name_is_cargo_valid() {
+        let p = |name: &str| {
+            let base = std::env::temp_dir().join(name);
+            (
+                tauri_backend_package_name(&base),
+                tauri_backend_lib_ident(&base),
+            )
+        };
+        assert_eq!(
+            p("todo"),
+            ("todo-back".to_string(), "todo_back".to_string())
+        );
+        assert_eq!(p("013-todo").0, "app-013-todo-back");
+        assert_eq!(p("app-013-todo-back").1, "app_013_todo_back_back");
+        let (odd, ident) = p("my app");
+        assert_eq!(odd, "myapp-back");
+        assert_eq!(ident, "myapp_back");
+    }
+
     #[test]
     fn test_plan730_tauri_upload_unsupported() {
         use auto_lang_core::api::TauriGenerator;

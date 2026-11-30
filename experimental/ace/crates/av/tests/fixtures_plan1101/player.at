@@ -1,0 +1,133 @@
+// PLAN-1101（T-02）platformer-3d Player 的 AGE 标准方言输入——迁移自
+// age-examples `ea0fc59` `games/platformer-3d/src/player.at`
+// （sha256 289942eabf90c5de…）。
+//
+// 迁移面（按 A 有界交付组织；该形态为 agent 默认、未获用户裁定，见计划 §10
+// DEC-1101-01）：原 `.Move(dt)` handler 的纯逻辑面保留在指令形
+// `on Life.Tick` 里，语句序与原源一致；输入/相机/角色服务在受检前门外，
+// 以 model 字段替代（用例以字段初值替代输入字，同 1100 `snap` 先例）：
+//   * `let jump = input.pressed(Jump)` → 字段 `jump`；
+//   * `var mx = input.held(Right) - input.held(Left)` / `mz` → 字段 `mx` / `mz`；
+//   * `camera3d.yaw()` → 字段 `cam_yaw`；`camera3d.forward_x/z`、`right_x/z`
+//     与 `refs.body.move3d(...)` 不迁（位移服务）；
+//   * `refs.body.grounded(q)` → 字段 `support`，`grounded = support` 保留；
+//   * `let q`/`let g` 局部随服务消失；局部 `var speed` 提为 model 字段 `speed`
+//     （可观察；对角归一的真值面）；
+//   * `var clip = clips.hero_glb.<clip>` → model 字段 `clip`，序号 idle=0 /
+//     walk=1 / jump=2（迁移定义的观察序号，不是引擎 clip ID）；
+//     `refs.body.pose(clip, phase, 1, yaw)` 不迁；
+//   * 带载荷 `Life.Tick(dt)` → 指令形 `on Life.Tick`（块形不接受 `Life.*`；指令形
+//     handler 内状态引用不带点前缀），`dt` 取冻结关卡常量
+//     `level.json.tick_dt = 0.016666668`；`.Frozen()`/`.Ended()` 保持原块形；
+//   * `sfx.play("jump"/"land", 1.0)` 不迁（音频服务在前门外）；
+//   * 终局分支（`input.pressed(Restart)` → `round.request()`；提前 `return 0`）
+//     → `if ended == 0 { … }` 包裹，Enter 新局不迁；
+//   * `model3d body { model: resources.hero_glb … }` / `character3d { }` 不迁；
+//   * 追加 `view` 观察叶承载字段值。
+node Player {
+    model {
+        grounded int = 1
+        vy float = 0.0
+        phase float = 0.0
+        yaw float = 0.0
+        moving int = 0
+        was_air int = 0
+        ended int = 0
+        speed float = 4.0
+        clip int = 0
+        jump int = 0
+        mx int = 0
+        mz int = 0
+        cam_yaw float = 0.0
+        support int = 1
+    }
+    msg {
+        Move(float),
+        Frozen,
+        Ended
+    }
+    view {
+        text "vy" (text: .vy)
+        text "yaw" (text: .yaw)
+        text "moving" (text: .moving)
+        text "grounded" (text: .grounded)
+        text "was_air" (text: .was_air)
+        text "ended" (text: .ended)
+        text "speed" (text: .speed)
+        text "clip" (text: .clip)
+        text "phase" (text: .phase)
+    }
+    on {
+        .Frozen() -> {
+            .moving = 0
+        }
+        .Ended() -> {
+            .ended = 1
+        }
+    }
+    on Life.Tick {
+        if ended == 0 {
+            if jump == 1 {
+                if grounded == 1 {
+                    vy = 8.0
+                }
+            }
+            vy = vy - 20.0 * 0.016666668
+            speed = 4.0
+            moving = 0
+            if mx != 0 {
+                moving = 1
+            }
+            if mz != 0 {
+                moving = 1
+            }
+            if mx != 0 {
+                if mz != 0 {
+                    speed = 2.82842712
+                }
+            }
+            if support == 1 {
+                vy = 0.0
+                was_air = 0
+            }
+            if support == 0 {
+                was_air = 1
+            }
+            grounded = support
+            clip = 0
+            if moving == 1 {
+                clip = 1
+                yaw = cam_yaw * 0.01745329252
+                if mz > 0 {
+                    yaw = yaw + 3.14159265359
+                    if mx > 0 {
+                        yaw = yaw - 0.78539816339
+                    }
+                    if mx < 0 {
+                        yaw = yaw + 0.78539816339
+                    }
+                }
+                if mz < 0 {
+                    if mx > 0 {
+                        yaw = yaw + 1.57079632679
+                    }
+                    if mx < 0 {
+                        yaw = yaw - 1.57079632679
+                    }
+                }
+                if mz == 0 {
+                    if mx > 0 {
+                        yaw = yaw + 1.57079632679
+                    }
+                    if mx < 0 {
+                        yaw = yaw - 1.57079632679
+                    }
+                }
+            }
+            if grounded == 0 {
+                clip = 2
+            }
+            phase = phase + 0.016666668
+        }
+    }
+}

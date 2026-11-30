@@ -11,6 +11,7 @@
 
 pub mod acmod;
 pub mod acmod_load;
+pub mod acmod_state;
 pub mod acmod_publish;
 pub mod acmod_thunk;
 pub mod backend;

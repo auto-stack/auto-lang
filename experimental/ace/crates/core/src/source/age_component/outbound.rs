@@ -22,7 +22,10 @@ pub(crate) fn has_navigation(node: &ComponentNode) -> bool {
         })
     }
     node.handlers.iter().any(|handler| requests(&handler.stmts))
-        || node.members.iter().any(|row| row.watch_body.as_deref().is_some_and(requests))
+        || node
+            .members
+            .iter()
+            .any(|row| row.watch_body.as_deref().is_some_and(requests))
 }
 
 pub(crate) fn has_focus(node: &ComponentNode) -> bool {
@@ -34,14 +37,15 @@ pub(crate) fn has_focus(node: &ComponentNode) -> bool {
             }
             ComponentStmt::While { body, .. } => requests(body),
             // PLAN-117（U05 029 真语料）：try 体同样可含 focus 请求。
-            ComponentStmt::Try { body, catch, .. } => {
-                requests(body) || requests(catch)
-            }
+            ComponentStmt::Try { body, catch, .. } => requests(body) || requests(catch),
             _ => false,
         })
     }
     node.handlers.iter().any(|handler| requests(&handler.stmts))
-        || node.members.iter().any(|row| row.watch_body.as_deref().is_some_and(requests))
+        || node
+            .members
+            .iter()
+            .any(|row| row.watch_body.as_deref().is_some_and(requests))
 }
 
 pub(crate) fn has_messages(node: &ComponentNode) -> bool {
@@ -163,7 +167,10 @@ pub(super) fn append_text(field: &str, target: Expr, local: &str, stmts: &mut Ve
 
 fn bind_text(mut target: Expr, local: &str, stmts: &mut Vec<Stmt>) -> Ident {
     let span = target.span;
-    if matches!(target.kind, ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }) {
+    if matches!(
+        target.kind,
+        ExprKind::Var(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+    ) {
         target = clone_handler_value(target, span);
     }
     let name = ident(local, span);
@@ -171,7 +178,12 @@ fn bind_text(mut target: Expr, local: &str, stmts: &mut Vec<Stmt>) -> Ident {
     name
 }
 
-pub(super) fn append_navigation(destination: Option<Expr>, local: &str, span: Span, stmts: &mut Vec<Stmt>) {
+pub(super) fn append_navigation(
+    destination: Option<Expr>,
+    local: &str,
+    span: Span,
+    stmts: &mut Vec<Stmt>,
+) {
     if let Some(destination) = destination {
         let name = bind_text(destination, local, stmts);
         stmts.push(push(NAVIGATION_FIELD, literal("push", span)));
@@ -238,7 +250,7 @@ fn push(field: &str, value: Expr) -> Stmt {
     Stmt::ExprStmt {
         value: Expr {
             kind: ExprKind::Method {
-            recv: Box::new(var(ident(field, span))),
+                recv: Box::new(var(ident(field, span))),
                 name: ident("push", span),
                 args: vec![Arg::Pos(value)],
             },

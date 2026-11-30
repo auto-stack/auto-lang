@@ -1,0 +1,25 @@
+// PLAN-1104（T-02）platformer-2d Shard 的 AC 组件方言输入（逐字 `emit` 形）。
+// 与 `shard_guard.at` 的唯一差别是保留原源的 `emit .Got(1)`。用途是钉住
+// 一条如实边界（不是通过）：AC 模块构建成功（exit 0）但回执里**没有**
+// `Grab` handler 入口——`body_foreign` handler 不铸检查函数，宿主按
+// 「无入口」处理，不执行部分体。
+node Shard {
+    model {
+        present int = 1
+    }
+    msg {
+        Grab(int)
+    }
+    view {
+        text "1" (text: .present)
+    }
+
+    on {
+        .Grab(ph) -> {
+            if present == 1 {
+                present = 0
+                emit .Got(1)
+            }
+        }
+    }
+}

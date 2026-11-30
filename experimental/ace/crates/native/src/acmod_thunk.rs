@@ -51,6 +51,27 @@ pub fn emit_text_thunk_coff(
     leaf_symbol: &str,
     thunk_symbol: &str,
 ) -> Result<Vec<u8>, MnError> {
+    emit_text_thunk_lane(module, leaf, leaf_symbol, thunk_symbol, false)
+}
+
+/// PLAN-1165: the state-root lane's thunk — `(state, out, cap) -> i32`, the
+/// leaf called with the same state word. The old return encoding is kept.
+pub fn emit_text_thunk_coff_stateful(
+    module: &MirModule,
+    leaf: &str,
+    leaf_symbol: &str,
+    thunk_symbol: &str,
+) -> Result<Vec<u8>, MnError> {
+    emit_text_thunk_lane(module, leaf, leaf_symbol, thunk_symbol, true)
+}
+
+fn emit_text_thunk_lane(
+    module: &MirModule,
+    leaf: &str,
+    leaf_symbol: &str,
+    thunk_symbol: &str,
+    stateful: bool,
+) -> Result<Vec<u8>, MnError> {
     let func = module
         .funcs
         .iter()
@@ -61,15 +82,24 @@ pub fn emit_text_thunk_coff(
                 format!("text leaf `{leaf}` is absent from the lowered closure"),
             )
         })?;
-    let leaf_sig = emit::cranelift_sig_of(module, func.sig)?;
+    // The MIR frame is what a text leaf must have (`() -> Str`); the state
+    // word is a machine-ABI addition on top of it.
+    let mir_sig = emit::cranelift_sig_of(module, func.sig)?;
     let returns: Vec<cranelift_codegen::ir::Type> =
-        leaf_sig.returns.iter().map(|r| r.value_type).collect();
-    if !leaf_sig.params.is_empty() || returns != [I64, I32] {
+        mir_sig.returns.iter().map(|r| r.value_type).collect();
+    let leaf_sig = if stateful {
+        emit::cranelift_sig_of_stateful(
+            module,
+            func.sig,
+            cranelift_codegen::isa::CallConv::WindowsFastcall,
+        )?
+    } else {
+        mir_sig.clone()
+    };
+    if !mir_sig.params.is_empty() || returns != [I64, I32] {
         return Err(MnError::Unsupported(
             "component-text-thunk",
-            format!(
-                "text leaf `{leaf}` does not have the `() -> Str` frame a thunk can call"
-            ),
+            format!("text leaf `{leaf}` does not have the `() -> Str` frame a thunk can call"),
         ));
     }
     let isa = emit::make_isa()?;
@@ -89,9 +119,15 @@ pub fn emit_text_thunk_coff(
     let free_id = om
         .declare_function("ac_rt_own_free", Linkage::Import, &free_sig)
         .map_err(|error| MnError::Backend(format!("declare ac_rt_own_free: {error}")))?;
+    let mut sig_params = Vec::new();
+    if stateful {
+        sig_params.push(AbiParam::new(I64));
+    }
+    sig_params.push(AbiParam::new(I64));
+    sig_params.push(AbiParam::new(I32));
     let sig = Signature {
         call_conv: CallConv::WindowsFastcall,
-        params: vec![AbiParam::new(I64), AbiParam::new(I32)],
+        params: sig_params,
         returns: vec![AbiParam::new(I32)],
     };
     let thunk_id = om
@@ -118,10 +154,23 @@ pub fn emit_text_thunk_coff(
         let fits = fb.create_block();
 
         fb.switch_to_block(entry);
-        let out = fb.block_params(entry)[0];
-        let cap = fb.block_params(entry)[1];
+        let (state, out, cap) = if stateful {
+            (
+                Some(fb.block_params(entry)[0]),
+                fb.block_params(entry)[1],
+                fb.block_params(entry)[2],
+            )
+        } else {
+            (None, fb.block_params(entry)[0], fb.block_params(entry)[1])
+        };
         let callee = om.declare_func_in_func(leaf_id, fb.func);
-        let call = fb.ins().call(callee, &[]);
+        let call = match state {
+            Some(state) => fb.ins().call(callee, &[state]),
+            None => fb.ins().call(callee, &[]),
+        };
+        // The leaf frame is `(ptr, len)` in every lane (PLAN-1165 B-3: a
+        // text leaf carries no separate status word — its failure rides the
+        // negative length channel and folds into `i32::MIN + code` below).
         let text = fb.inst_results(call);
         let ptr = text[0];
         let len = text[1];
@@ -152,8 +201,7 @@ pub fn emit_text_thunk_coff(
         // the result back. The two exits differ only in the value returned.
         fb.switch_to_block(copied);
         let overflow = fb.ins().icmp(IntCC::SignedGreaterThan, len, cap);
-        fb.ins()
-            .brif(overflow, too_small_free, &[], fits_free, &[]);
+        fb.ins().brif(overflow, too_small_free, &[], fits_free, &[]);
         let free = om.declare_func_in_func(free_id, fb.func);
         for (free_block, done_block, target) in [
             (too_small_free, too_small_done, too_small),
@@ -176,8 +224,14 @@ pub fn emit_text_thunk_coff(
         fb.ins().return_(&[len]);
 
         fb.switch_to_block(faulted);
-        // `i32::MIN + code`: outside the range any length can spell.
-        let reported = fb.ins().iadd_imm(len, i32::MIN as i64);
+        // `i32::MIN + code`: outside the range any length can spell. A
+        // guard/status failure rides the length channel as a bounded status
+        // (`<= -100`), which folds in as its magnitude; a runtime error code
+        // folds in as the negative value it already is.
+        let is_status = fb.ins().icmp_imm(IntCC::SignedLessThanOrEqual, len, -100);
+        let neg = fb.ins().ineg(len);
+        let code = fb.ins().select(is_status, neg, len);
+        let reported = fb.ins().iadd_imm(code, i32::MIN as i64);
         fb.ins().return_(&[reported]);
         fb.seal_all_blocks();
         fb.finalize();

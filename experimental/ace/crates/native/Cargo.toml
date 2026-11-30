@@ -55,8 +55,28 @@ name = "acmod_loadable_module"
 path = "tests/acmod_loadable_module.rs"
 
 [[test]]
+name = "acmod_state_lane"
+path = "tests/acmod_state_lane.rs"
+[[test]]
+name = "acmod_list_cell_lane"
+path = "tests/acmod_list_cell_lane.rs"
+[[test]]
+name = "acmod_storage_host"
+path = "tests/acmod_storage_host.rs"
+
+
+
+[[test]]
+name = "acmod_package_lane"
+path = "tests/acmod_package_lane.rs"
+
+[[test]]
 name = "acmod_publish"
 path = "tests/acmod_publish.rs"
+
+[[test]]
+name = "acmod_plan1104_game2d"
+path = "tests/acmod_plan1104_game2d.rs"
 
 [[test]]
 name = "conformance"

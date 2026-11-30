@@ -10,7 +10,8 @@
 宿主进程内装载后按事件调用导出入口。**不新造语义**：值面、cell 表、handler 集与文本叶都是
 AV 车道执行的同一套共享 lowering 产物，差别只在产品形状（机器码 + 导出表，而非 ABC + 解释器）。
 
-不做：JIT；改 MIR/ABC 指令集；`Str`/record 类型 model 字段的原生状态 cell（标量车道边界）；
+不做：JIT；改 MIR/ABC 指令集；`Str`/record 类型 model 字段的原生状态 cell（标量车道边界——
+**根模式车道已交，见 [native-instance-state.md](native-instance-state.md)**）；
 跨 ABI 传 `iced::Element`、Rust trait/闭包或 `String` 借用布局；Linux 腿。
 
 ## 2. 产物
@@ -82,6 +83,7 @@ thunk、其它种类不得有，并把 thunk 计入导出集的相等比较。�
 | `module` | `{path, sha256, state_mode}`；`sha256` 是模块字节 SHA-256 |
 | `cells[]` | `{name, type, symbol, width}`，与源 `model` 声明同序同名；`width` ∈ {4, 8} |
 | `entries[]` | `{ordinal, kind, def_id, symbol, msg, payload[], params[], result[], thunk}`；`kind` ∈ `init`/`seed`/`handler`/`text`；`ordinal` 为 0..n 按序 |
+| `entry` / `modules[]` | **仅包构建**（PLAN-1166）：入口 `package::module` 与有序 `{key, source_sha256}` 单元身份；单源回执不含这两个键 |
 
 `params`/`result` 只携带机器字名（`i32`/`i64`）。`params` 是**信息性**的：装载器不按它执行
 arity／类型检查，调用前核对帧是宿主派发面的职责（PLAN-1161）。
@@ -187,7 +189,8 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
   （无 thunk）产出的回执会被装载器以 `acmod.module.mismatch` 拒；模块需用当前编译器重建。
 - 带 `msg` 载荷的 handler：**标量（≤3 个 `i32` 字）已在宿主侧接通并按回执 `params` 校形**；
   `Str` 载荷（借用 ptr+len 的所有权规则）仍被宿主具名拒，无机器读回用例。
-- 多 cell、`f32`/`f64` 字段只有构建期覆盖，无机器读回用例。
+- 多 cell、`f32`/`f64`/`double` 字段已有构建期覆盖与**宿主读回用例**（PLAN-1166：载体重宽定族、
+  源拼写定值；真实 003 页 `F64(0.0)/F64(32.0)`）。
 - 组件源里的 `use`（包导入）不在组件道能力集内；AV 走的是包车道的源准备。AC 侧的包接线
   未做。
 - 宿主侧派发面、实例生命周期、ui980 效果面：PLAN-1161。

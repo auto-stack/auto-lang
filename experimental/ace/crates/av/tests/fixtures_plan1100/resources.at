@@ -1,0 +1,26 @@
+// PLAN-1100（T-02）platformer-2d 资源模块——逐字保留 age-examples `ea0fc59`
+// `games/platformer-2d/src/resources.at`（sha256 16c557a630ed6661…），仅在头部
+// 追加本注释。冻结关卡几何的单一名来源（场景行尺寸取自此处声明值）。
+// platformer-2d resources (frozen binding module name): the frozen level geometry of the original
+// G2 matrix (bounds x[0,30]x[-4,12], three decks with two gaps, a ledge, rim
+// walls, a ceiling cap, collectibles, the foe, the gate and the hidden
+// brink zone) in this project's own naming and palette. Geometry numbers are
+// the frozen level contract (src/assets/level.json cross-checks them); the
+// palette is this game's own.
+let deck_mesh = mesh2d.quad(8.0, 1.0)
+let deck_tint = material2d.color(0.38, 0.52, 0.36, 1.0)
+let deck_far_mesh = mesh2d.quad(10.0, 1.0)
+let ledge_mesh = mesh2d.quad(3.0, 0.25)
+let ledge_tint = material2d.color(0.58, 0.54, 0.42, 1.0)
+let rim_mesh = mesh2d.quad(0.4, 14.0)
+let rim_tint = material2d.color(0.44, 0.4, 0.52, 1.0)
+let cap_mesh = mesh2d.quad(30.8, 0.4)
+let shard_mesh = mesh2d.circle(0.5)
+let shard_tint = material2d.color(0.92, 0.78, 0.16, 1.0)
+let hero_tint = material2d.color(0.16, 0.62, 0.58, 1.0)
+let foe_mesh = mesh2d.quad(0.9, 0.9)
+let foe_tint = material2d.color(0.78, 0.14, 0.22, 1.0)
+let gate_mesh = mesh2d.quad(0.6, 1.0)
+let gate_tint = material2d.color(0.16, 0.72, 0.34, 1.0)
+let brink_mesh = mesh2d.quad(12.0, 0.5)
+let brink_tint = material2d.color(0.08, 0.08, 0.1, 1.0)

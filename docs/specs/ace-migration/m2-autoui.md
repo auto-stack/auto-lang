@@ -299,7 +299,7 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 | RUST(AXR0) | ✅ 落主 | lang `cargo t ace-a2x generated-delivery-controls`；ui `--features ace-bridge --test ace_a2r_axr0`；构建道=`ace_a2r_axr0_build.exe` 一次性（回执 target/ace-a2r-axr0/）；driver=PLAN-792 全量（43/43） | app-a2r.at + "Hello A2R"=9 字节；F0 冻结 provider |
 | NATIVE | ✅ 落主 | `--features ace-bridge --test ace_native_window`（窗口面同 env 门控）；V 行点名=desktop_behavior+image_surface_contract 原样；run 缝=`AUTO_UI_ENGINE=ace` | 001 真源（examples/ui/001-helloworld） |
 | WEB | 待做（976 已归档解锁） | 见 §6 V-B-WEB 行（cargo tu 单进程 + 真实浏览器挂载）；I 冻结 ts provider 消费命令时更新本表 | 待 I 冻结（vue 例程源） |
-| TAURI | 待 WEB | 见 §6 V-B-TAURI | 待 I 冻结 |
+| TAURI | ✅ 落主（PLAN-1073） | 窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`；prep=显式 example `plan1073_tauri_build`；见「Tauri 工程接管」节 | 夹具 `auto-ui/crates/auto-ui-tools/tests/fixtures/plan1073-tauri-notes` |
 | PARITY | 待 NATIVE✓/WEB/TAURI；**源面（V-UI-SOURCE）+NATIVE 腿可先行** | 见 §6 V-B-PARITY + V-UI-SOURCE | 001/002 + 覆盖表（V-UI-SOURCE） |
 
 ### 10.2 模式网格（r11：v0.6=NATIVE/WEB/RUST/TAURI）
@@ -309,7 +309,7 @@ v0.6 面积（29 任务）的分母/来源/命令/oracle 单表——各批实�
 | NATIVE | ✅（001 真窗/状态写主题/关闭重开；交互档=既有手工/环境门控档） |
 | RUST | AXR0 ✅；多文件 emitter 替换待 IF-981-MODULE 消费（已落主 e352e462b） |
 | WEB | 976 provider 已归档（660fe72b5）——适配器切换归本包 WEB 批 |
-| TAURI | 传递依赖 WEB |
+| TAURI | ✅（真实窗 invoke/Channel 事件/撤权/关闭重开；lane 不派生调后端的 handler，见「Tauri 工程接管」边界） |
 | JET/ARK | M3（v0.7）——r11 裁定 |
 
 ### 10.3 共享纪律（冻结）
@@ -1377,3 +1377,59 @@ AV MIR 准入/执行与 A2X TS 发射都读这张表。
   在途峰值 1），冷启动只建一次索引；耗时随目录变大的是冷启动。「输入到帧」是进程内驾驭的口径：
   从投递输入到页面采纳新窗口后第一帧标签发生变化，读数等于窗口采纳时间加至多一步，不含真实
   窗口的绘制与呈现延迟。
+
+## Tauri 工程接管（PLAN-1073，2026-11-30）
+
+Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与失败语义。真实工具链：`tauri 2.13` / `tauri-build 2.8` / `tauri-cli 2.13` / WebView2（Windows）；其余平台未验证。
+
+### 入口序列
+
+- `generate_ui("tauri")`：Vue 增量编译与工程生成（`app.at`、`components/*.at` 在 `AUTO_UI_ACE_VUE=1` 且构建带 `ace-vue` feature 时走 ACE Vue lane，见 §15 边界）→ IPC 客户端与 Tauri 命令（`auto_api_gen::api_gen::generate_api(root, "tauri")`）→ 后端 crate（`tauri_backend::generate_tauri_backend`）。
+- `run_ui("tauri")`：上述生成 → 依赖安装 → `tauri init` → 再生 IPC → `wire_tauri_shell` → `tauri dev`。`build_ui` 不服务 tauri（`tauri dev` 自带构建）。
+- 契约或后端生成失败一律返回错误；不再降级为警告后继续启动。
+
+### 后端 crate（`gen/back/rust`，包名 `<工程目录名>-back`）
+
+无 `api.at` 契约时不生成。有契约时整体先在内存规划，再暂存到 `gen/back/rust.pending` 换入；规划期任何失败都是 `tauri.backend.*` 具名错误且**零写入**，既有 crate 保持不变。重复生成逐字节确定（收据无时间戳）。
+
+| 文件 | 内容 |
+|---|---|
+| `src/types.rs` | 契约类型，`serde` 派生，`int`→`i64`（与 a2r 存储视一致） |
+| `src/api.rs` | 适配层：命令调用的 `api::<fn>`，签名按 IPC 类型映射生成（`auto_lang_core::api::targets::tauri::tauri_ipc_type`，`int`→`i32`、`str`→`String`） |
+| `src/api_impl.rs` | `api.at` 去掉 `#[api(...)]` 行后的 a2r 转译；与契约同形的 struct 提升为 `pub use crate::types::X` |
+| `src/db.rs`、`src/<stem>.rs` | `db.at` 与伴生模块的 a2r 转译（经 `auto_generation_core::shared_generation` 的公开后处理） |
+| `generation.json` | 收据：输入 fnv1a、端点、命令清单、包名 |
+
+契约类型只支持记录：枚举、别名或无字段的类型在写入前具名拒绝（`tauri.backend.type-shape`）。标量 `int` 返回按 IPC 类型 `as i32` 收窄（超过 2^31 会回绕，记录为债务 D-1073-06）。适配层把 IPC 值桥接到转译实现的形状：`i32↔i64` 等整数宽度（含可选与列表元素）、`String→&str`、拥有记录→借用、`Vec<Item>` 或 `impl Stream<Item>` 源；无法桥接的形状在写入前具名拒绝（`tauri.backend.adapter: endpoint …`）。`types`/`api`/`api_impl`/`db` 为生成器保留模块名，伴生 `.at` 不得占用。依赖按生成代码的实际引用添加（`once_cell`、`futures`、`async-stream`、`tokio`、`a2r-std` 等路径依赖）。
+
+两条 a2r 既有缺口由机械后处理兜底（根因仍归 a2r）：被 `for x in &p` 迭代的 `&[T]` 参数改为拥有 `Vec<T>`，其委托调用处补 `.to_vec()`；提升后的公共类型需带 `PartialEq`（`!= None` 比较）。
+
+### IPC 契约（Tauri 2 运行时事实）
+
+- **参数键**：Tauri 2 按 camelCase 解析 IPC 参数到 snake_case 的 Rust 形参。TS 客户端发送 camelCase 键（`{ noteTitle: note_title }`），TS 形参名不变。
+- **流式端点**（`~Stream<T>`）：Rust 命令为 `async fn f(…, on_event: tauri::ipc::Channel<serde_json::Value>)`，以 `futures::StreamExt::next().await` 消费适配层并以 `send` 逐项推送；TS 客户端为 `function f(…, onEvent: Channel<T>)`，Channel 由调用方持有。Channel 的 IPC 线格式是 `__CHANNEL__:<callback id>`，消息信封为 `{ message, index }`，流结束为 `{ end: true, index }`。
+- **可选类型**：Auto 前缀 `?T` 与后缀 `T?` 均映射 `Option<T>`。
+- **类型单源**：接线形态下 `commands.rs` 首行为 `use crate::api;`，契约类型为 `pub use <backend>::types::*`，不再内联定义。默认 `TauriGenerator::generate()` 输出只有两处变化：流式命令（原输出不可编译）与前缀可选类型 `?T`（原样透传为非法 Rust）。
+
+### 壳工程接线（`gen/front/vue/src-tauri`）
+
+- `Cargo.toml`：`<package> = { path = "<相对 gen/back/rust>" }`（可解析；旧 `../../rust` 行被移除），流式命令存在时加 `futures`。
+- `src/lib.rs`：`mod commands;` 与 `use <lib_ident>::api;`，`tauri::Builder::default()` 换成 `commands::register_commands(...)`。
+- `build.rs`：`tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(&[…])))`，命令集取自 `commands.rs` 的 `generate_handler!`。声明 AppManifest 后应用命令**默认被拒**。
+- `capabilities/default.json`：向窗口 `main` 授予 `core:default` 与恰好已注册命令的授权（生成器自有的文件每次按已注册命令重生成）。授权标识由 tauri-build 从命令名派生，`_`→`-`（`list_notes`→`allow-list-notes`；标识符不允许下划线）。用户手写的 capability 保留原内容，只追加缺失授权。
+- 后端 crate 缺失而 `commands.rs` 存在时接线拒绝（`tauri.shell.backend-missing`），不产出编不过的壳。
+
+### 验证入口
+
+- 显式构建车道 `cargo run -p auto-ui-tools --features ace-vue --example plan1073_tauri_build`：生成→安装→`tauri init`→接线→`vite build`→内嵌 dist→`cargo build`，产出 `app-allowed.exe`、撤权变体 `app-denied.exe` 与来源 `stamp.json`。日用测试不触发编译。
+- 真实窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`：invoke 形状、Channel 事件、撤权拒绝、WM_CLOSE 关闭与重开、lane 前端存活，以及 **V-TS-CONSUMER-UI 的 Tauri 格**（生成界面 handler 点击 → 生成客户端 `await add_note(…)` → 页面显示后端返回记录；负控=撤掉该命令授权后同一点击不产生记录）。预备缺失或陈旧为具名失败。门控未设时不执行（条件排除，不充 PASS）。
+
+### 边界
+
+- ACE Vue lane **不派生**在 handler 内调用后端 API 的 body；此类 handler 由**受检旧道体承载**（具名诊断 `ace.vue-lane-carried`，逐名在案，不静默回落）：`use back.api: …` 的契约函数调用与 Http 效应族同等视为承载的有效原因，承载体经旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。其它域外调用仍是具名缺席硬拒。handler body 的 **lane 原生派生**（而非旧道承载）仍归 1072 `#6p` 残余（债务 D-1073-01）。
+- 后端函数体沿既有 a2r 转译道；多文件 ACE A2R 后端闭包归 PLAN-1074，983 的 ACE A2R 腿未接入本面。
+- `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）由终审一次性实跑成立，无永久用例。
+- 契约调用承载只服务**无 store 单元**的前端源。含单元 use（`use <unit>: <Store>`）或包面 use 的源在文件级再加 `use back.api: …` 时，由包面生成器具名拒绝（`ace.vue-lane-error: 包面 SFC 生成失败 …`），而不是逐 handler 缺席——债务 D-1073-08。
+- 模块形态 `use back.api`（无符号清单）+ `api.<fn>(…)` 不进承载判定（具名缺席）——承载只认 `use back.api: <符号清单>` 形态。
+- 存在同名文件级 `fn` 时该名字不参与承载：该文件中的调用保持具名缺席（fail-closed，不静默改调客户端，也不用本地函数顶替）。
+- 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。
