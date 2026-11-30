@@ -6268,7 +6268,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
   两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
   （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
-## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（OPEN，2026-11-30 PLAN-1097 T-03b 探测）
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
 
 - **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
   取得声明元素型后，`mir.clone-type` 消失，但下一关为
@@ -6285,7 +6285,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   关闭条件追加：028-launcher 原页越过该拒绝。
 - **进展（2026-11-30 r70，auto-lang `3e8a710171`）**：**载体/布局层已落地**——`List` 字段按 16B Cell 镜像入 mn 记录布局，
   并以 `list_field_paths` 接入 Str 路径的全部所有权点（清扫/转移/替换/克隆/节点共享）。028 已越过该拒绝（现停在
-  D-1097-18 的 `Nil` 元素型）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
+  D-1097-18 的 `Nil` 元素型；该层已于 r72 关闭）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
   （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
   关闭条件不变：treeview/filetree 原页复验。
 
@@ -6299,6 +6299,9 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
   不能在调用中途盲目冲刷（回滚要靠延迟保活）。
 - **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
+- **进展（2026-12-01 r72）**：**仍 OPEN，按设计不随本计划关闭**——队列容量是 PLAN-1165 的 epoch 队列设计问题（运行期可增长
+  队列，或"仅对快照仍引用的值延迟"判据），不能在调用中途盲目冲刷（回滚靠延迟保活）。本计划的用例继续按单次派发约束
+  （r70/r72 的嵌套列表与 `Dyn` 占位用例都是单次派发，注释里写明）。
 
 ## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
 
