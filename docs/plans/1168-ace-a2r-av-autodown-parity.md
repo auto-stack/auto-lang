@@ -215,6 +215,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 4 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r4b/report.json`、`run-r4-final2/report.json`、
   `whitelist-cumulative.json`（242 条生成行白名单）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 5 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `0327296779`） | next: work（T-03 续作：generator close 语义 / json-csv 接收者可变性 / nil 运行时）
+
+- T-03 第五批：元素读→owned 槽的物化规则——
+  - dyn/object 元素读绑到 owned 槽时按共享句柄克隆（`a2x_dyn_clone`：object/list 保身份、标量拷贝、
+    文本拷贝缓冲），修复 resolver 的 place-operand 临时与 for-in 元素绑定；
+  - record/variant 元素读绑到 owned 槽时经各自的深克隆 helper；
+  - shared-list 实参已是自有 `&mut` 借用（字段 place）时不再二次取 mut，消除 `&mut (&mut self.f)`。
+- 实跑新增 **4 行**绿：`nested_mutation.007`、`nested_mutation.012`、`for_each_object`、
+  `list-elem-method`；语料 A2R 438→**442**，冻结视图 **442/442 PASS（exit 0）**（suite 1918 check）。
+- 余 60 条候选的结构性结论：json/csv 组（8）失败于 stdlib 方法以 `&self` 接收者写 record 的
+  owned 容器字段（A2R 记录字段是结构体内 owned 容器，AV 是共享句柄）——需要接收者可变性/内部
+  可变性设计，转 T-04 决策；其余：generator close/finally 5、nil 运行时 5、FFI 5、CT/元数据 8、
+  async 6、所有权 8、变体 2、其他 4。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r5b/report.json`、`run-r5-final2/report.json`、
+  `whitelist-cumulative.json`（246 条生成行白名单）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
