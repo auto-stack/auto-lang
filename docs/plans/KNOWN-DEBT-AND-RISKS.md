@@ -6168,6 +6168,19 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   记录类型仍以 `expected fn, found widget` / `no type named BoardRow|TabsRow` 失败，components 半边
   仍未关闭。
 
+## D-1097-08 — 裸 `[]` store 字段只有宿主 JSON 赋值，无唯一元素类型（OPEN，2026-11-30 PLAN-1097 T-03b 登记）
+
+- **现象**：017-chat 的 `var contacts = []`（只 `.contacts = Http.get_json("/api/contacts")`）、
+  020/030 的 `var playlist = []`（只 `data.entries ?? []` 整表赋值）经 store 投影后是 `st_contacts`/
+  `st_playlist []`，组件门以 `source.age.component-unsupported: … field `st_contacts` is `[]`` 拒绝。
+- **归因**：`normalize_store_model`/`infer_element_type` 只能从列表字面量或 push 点定型；宿主 JSON 整表
+  赋值是动态元素，视图里的字段访问（`item.title` 等）尚未做 usage-derived 记录形状推断。按用户
+  2026-11-30 裁定，无法唯一推断时不放宽为 `dyn`，保留具名拒绝。
+- **影响**：017/020/030 三页停在组件门；不冒充 PASS，不计入已验证的页级通项。
+- **owner**：AC store 投影／组件门（PLAN-1097 T-03b）。
+- **关闭条件**：由视图字段访问推出唯一元素形状并落到 List cell 读回，或提供可读回的动态列表载体；
+  否则维持具名拒绝并在 W2 分母中按用户裁定具名排除。
+
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
 - **现象**：014-weather 与 024-charts 在包事件编译的 MIR 校验报 `Invalid { code: "global.type", message: "global read into a slot of another type" }`，无具名前端诊断。

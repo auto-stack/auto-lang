@@ -937,3 +937,28 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `wave2-p02-107.json`、`ac-host-p01p02b.log`。
 - **下一步**：P-03 裸 `[]`/record model 字段与 038/041 store 类型身份；P-04 `print`；再逐页清剩余
   具名面。改动在 `D:/autostack/.wt/lang-1097/auto-ui`（分支 `plan-1097-dev`，未提交）。
+
+### 2026-11-30 r45 · T-03b P-03：store 记录身份与类型支撑落地；裸 `[]` 只剩具名边界
+
+- **提交**：auto-ui `885b4905`（P-01/P-02）、`29e07fac`（front 支撑模块）；auto-lang `d3da3ace2a`
+  （P-03 记录符号映射）。三笔分别在两仓 `plan-1097-dev`，master 只含计划簿记。
+- **P-03 store 记录身份**（auto-lang `age_package.rs`）：派生 cell 在绑定之后追加，其源码名
+  （`List<Record>.new()` 占位与 handler 里的 `Record { … }`）需映射到绑定器符号；映射只取**入口模块**
+  自己的 `type_origins`（store 投影已把记录注入入口），跨模块名仍走 import 映射；`rewrite_expr`
+  补齐 `MethodCall`/`Field`/`PySlice`/`GenericType` 的遍历。单测
+  `a_derived_record_list_cell_names_the_bound_record_symbol` 固化形状；`package_event_program` 2/2。
+  **038/041 越过 `no type named BoardRow/TabsRow`**：038 首错前移到
+  `av.collections/1 list_remove outside the mn surface`（1167 车道指令缺口），041 前移到
+  `no function named toggle_id`（部件函数导入）。
+- **P-01 补丁：front 支撑模块**（auto-ui `ace_route.rs`）：`types.at`/`*_store.at` 等只被按名引用、
+  没有 `use` 行；017 的 `Message` 声明在 `types.at` 而 `chat_store.at` 直接用，闭包过滤把它丢掉了。
+  现在保留项目 `front/*.at` 直属支撑（排除 shell `app.at`），只过滤未引用的兄弟**页**。017 因此越过
+  `unknown type Message`，首错前移到裸 `[]` model 字段门（`st_contacts`）。`ace_route::tests` **7/7**。
+- **裸 `[]` 结论（D-1097-08）**：017 `contacts`、020/030 `playlist` 都是 `var x = []`，只有
+  `Http.get_json`/`data.entries` 赋值，**没有唯一元素类型**可推（现有推断只覆盖字面量/push 点）。
+  按用户"无法唯一推断时保留具名诊断"的裁定不做 dyn 兜底；三页记为具名边界，待 usage-derived 形状或
+  动态列表载体。
+- **全量 census**：107 输入 **76 通 / 31 失败**（`wave2-p03b-107.json`，与 P-01/P-02 持平，无回归；
+  失败组成前移：038/041/017 换首错，四图表页仍绿）。auto-ui `ace_node_desktop_ac` **20/20**。
+- **下一步**：P-04 `print`/`toast` 的原例可观察行为核对；038 `list_remove` 与 041 `toggle_id` 的
+  最小复现归能力面；真窗收据与 T-04/T-09。
