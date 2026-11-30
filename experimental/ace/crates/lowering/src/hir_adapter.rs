@@ -745,7 +745,11 @@ fn lower_checked_collection_family(
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
                 } else if auto_language
-                    && symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL
+                    && ace_core::source::age_resources::is_gfx_host_symbol(symbol)
+                    && module.defs.iter().any(|def| {
+                        matches!(&def.kind, hir::DefKind::Intrinsic { symbol, .. }
+                            if symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL)
+                    })
                 {
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
                     let import = out.intern_import(MirImport {

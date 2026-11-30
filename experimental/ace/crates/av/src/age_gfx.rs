@@ -141,8 +141,11 @@ impl AgeGfxSession {
                  `{def_id}` was not executed)"
             ));
         }
-        let mir = lower_checked_owned(checked, def_id, 0x981)
-            .map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
+        let mir = if checked.domain() == ace_core::hir::HirDomain::Closures {
+            ace_lowering::lower_checked_age_package(checked, def_id, 0x981)
+        } else {
+            lower_checked_owned(checked, def_id, 0x981)
+        }.map_err(|e| format!("lower `{def_id}`: {e:?}"))?;
         mir_verify::verify_mir(&mir).map_err(|e| format!("verify MIR `{def_id}`: {e:?}"))?;
         let wire = encode_abc(&mir).map_err(|e| format!("encode `{def_id}`: {e:?}"))?;
         let flat = wire.to_flat();

@@ -2534,8 +2534,10 @@ pub(crate) fn resolve_detailed_in_mode(
     // `program.items` 的 fn 上（它们在领域行里），故仅凭"程序是否用到服务/注解"
     // 会漏掉 `node Disc(…, tint: Material2D)` 这种合法源。AGE 前门本来就把
     // 整份文档交给本函数，所以对它一律登记——这也是与发射器同一判据。
-    // AGE can select the Auto profile for list types without leaving its domain.
-    let uses_age_ports = coll.age_package
+    let tilemaps = capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE2D_TILEMAP);
+    // A map package can select Auto for its collection values without leaving
+    // the AGE domain. Leave the original port set intact for its other callers.
+    let uses_age_ports = (coll.age_package && tilemaps)
         || surface == SourceProfile::AgePackage
         || program.items.iter().any(|it| match it {
             ast::Item::Fn(f) => {
@@ -2548,6 +2550,9 @@ pub(crate) fn resolve_detailed_in_mode(
         });
     if surface == SourceProfile::AgePackage || uses_age_ports {
         for port in crate::source::age_resources::AGE_PORT_TYPES {
+            if *port == super::age_resources::TILE_MAP_PORT && !tilemaps {
+                continue;
+            }
             if !rec_index.contains_key(*port) {
                 rec_index.insert(port.to_string(), records.len());
                 let fields = crate::source::age_resources::AGE_PORT_FIELDS
