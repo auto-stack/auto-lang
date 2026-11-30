@@ -6267,7 +6267,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
   **A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
-## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
+## D-1097-15 — 031-paint 需要的两处 lowering 前置（**已关闭 2026-12-01 r76：两处均已落地**）
 
 - **缺口 1**：Auto profile 的 owned `str` 局部**值拷贝绑定**。`var up1 str = ch1`（whole-local read）
   在 `hir_adapter.rs` 的 Let/Assign 里走 `Move`，源局部被转移，后续读即
@@ -6284,6 +6284,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
   两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
   （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
+- **缺口 2 关闭记录（2026-12-01 r76，auto-lang `cbb1b92ad4`）**：`ListGet` 原先把元素的**裸 bits 字**
+  交给 `def_element`（只认标量），现改为把 `mn_coll_list_get` 写出的完整
+  `Cell { bits, owned }` 交给 `def_element_from_cell`——与 `ListRemove`/`PlaceGet`/`DynTake`/
+  `ListFieldGet` 同一条桥：`str` 元素拷成新 owned 缓冲，`List`/`Dyn` 元素采纳已 retain 的引用；
+  索引也改用 `index_i32` 与其邻居一致。
+  判别性用例 `acmod_package_lane::a_dynamic_list_element_reads_into_an_owned_text_cell` 取**真实形状**：
+  包 fn 收裸 `List` 参数、读一个元素到 owned `Str`（031 的 `paint_color.px_node`）。
+  注：owned `[]str` 元素走 place 路径、**到不了**该臂，所以必须用裸 `List`（元素型 `Dyn`）钉。
+  **双向实测**：撤掉该臂 → 同一用例红在原始 `T-01b2` 拒。
+  页级：028 与 031 都越过 `T-01b2`（首错分别前移到 D-1097-24／D-1097-25），WAVE2 84/107 无回归；
+  `cargo t ace-native` 438/415/23（红集＝基线）。**缺口 2 关闭**；D-1097-15 的缺口 1 已于 r69 关闭，
+  本债务整条关闭（031 的后续首错转由 D-1097-25 承接）。
 ## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（**载体层已落地，构造层与根记录 cell 层仍 OPEN**，2026-11-30 PLAN-1097 T-03b 探测）
 
 - **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
@@ -6387,6 +6399,32 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   当前无已立项计划。
 - **关闭条件**：上述四页在 WAVE2 里越过该语法拒；有定向用例（一个入口单元 + 一个声明组件的兄弟单元）。
 - **现状**：四页在 107 分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+
+## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **现象**：028-launcher 在 D-1097-15 缺口 2 关闭后，首错变为
+  `state cell `ranked` has `dyn` elements; the host value model carries scalar/str/record list elements only`
+  （`acmod_state` 的 state-root 布局拒绝）。
+- **源码**：`var ranked = []` 之后按 `.push({i, name, title, icon, category, …})` 逐条填**异构行对象**；
+  元素型退化为 `Dyn`。运行期 `mn_coll_*` 本来能存 `Dyn`（列表节点就是 Cell 数组），
+  **阻碍在状态根的宿主值模型**：`acmod_state::layout` 只给 scalar/`str`/record 元素建描述符，
+  `dyn` 元素没有可发布的 host 值型（与 D-1097-14 的"动态行列表载体"同族）。
+- **归口**：状态根布局的元素描述符——要么为 `dyn` 元素给出具名宿主值型（与 D-1097-14 合并设计），
+  要么按合同具名排除该页。前者是能力面，需单独排期；当前无已立项计划。
+- **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
+
+## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为
+  `mn.backend.lowering: d___age_ev_on_PaintHit: native text display requires an integer input`
+  （`lower.rs` 的 `TextDisplay` 臂）。
+- **判断**：`TextDisplay` 现在只接受整数（`ac_rt_own_from_int` 一路）。031 的 `PaintHit` handler
+  要把**文本**（含 f-string 拼接出的 owned 文本）送进文本显示叶，而状态车道没有"文本→文本显示"
+  的分支（`TextDisplay` 的源码注释只写了"Render the checked integer lane as decimal owned text；
+  a text input copies (a display leaf of a `str` is the text itself)"，但**代码里没有那个分支**）。
+- **归口**：`TextDisplay` 增加文本输入分支（读 `(p,l)` 直接 `ac_rt_own_from_lit` 拷贝）。
+  体量小，但需先确认它对 031 之后的首错是否足够；当前无已立项计划。
+- **关闭条件**：031 越过该处并复验；有定向用例（文本绑定送进文本叶）。
 
 ## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
 
