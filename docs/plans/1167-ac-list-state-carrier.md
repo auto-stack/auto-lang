@@ -1,0 +1,110 @@
+---
+plan_id: PLAN-1167
+status: drafting               # drafting → executing → execution_done → reviewed → archived
+feature_name: ac-list-state-carrier
+author: [Codex]
+created_at: 2026-11-30
+updated_at: 2026-11-30
+
+# /auto-plan:review 结束时填写：
+supersedes_spec_components: []
+new_spec_components: []
+touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
+
+affects: [auto-ac, autoui]
+current_step: 1
+total_steps: 5
+---
+
+# [PLAN-1167] AC 状态根的 `List` 状态载体
+
+## 变更摘要
+
+2026-11-30 立项，承接 **D-1166-01** 与 **PLAN-1097 T-03** 实测：W1 里 012/013/014/024 四页在
+AC 包车道停在同一处——`acmod.state.unsupported-carrier`（`List` 模型字段无根内载体）。
+设计与口径见 [Design 66](../design/66-ac-list-state-carrier.md)：根 cell 存集合运行时的 `i64`
+handle，cell 拥有一个引用，释放走 epoch 延迟队列；宿主按回执 `cells[].elements` 逐元素读回。
+`ac.state/1` 保持**加法兼容**（不升版）。
+
+不做：嵌套 `List`/可选/variant 元素（具名拒）；Linux 腿；视图渲染改道（视图仍由 AV 投影，
+本计划只承诺 AC 状态读回与 AV 视图取到的值一致）。
+
+## 目标
+
+1. 根车道布局承载 `List` cell（8 字节 handle），`GlobalGet/Set/Take` 的 List 分支与释放语义
+   与 `str`/record 同纪律。
+2. 回执对列表 cell 发布 `elements{kind,width,offsets}`；宿主用长度帧 + 逐元素帧读回
+   （标量/`str`/record 含 `str` 叶）。
+3. 012/024（只读）、013（部件注入）、014（handler `= [...]` 重写）四页在 WAVE2 oracle 进入
+   通项；覆盖释放恰一次、回滚复原、越界/缺 `elements` 具名拒。
+
+## 架构方案
+
+见 Design 66 §3–§5（布局/所有权/读回协议/失败语义）。核心改动点：
+
+- `experimental/ace/crates/native/src/acmod_state.rs`：`layout()` 收 `MirType::List` 为 8 字节
+  handle slot；`emit_state_support_coff` 的 field 帧对列表给出长度，新增
+  `acmod.list.<n>.elem` 元素帧（按元素形状拷贝，record 元素带 `str` 叶偏移）。
+- `experimental/ace/crates/native/src/lower.rs`：`slot_rep` 在状态化/数值车道收 `List`→`Wide(I64)`；
+  `GlobalSet/Take` 的释放接 epoch 队列；元素形状准入具名拒。
+- `experimental/ace/crates/native/src/acmod.rs`：回执 `cells[]` 增 `elements`；导出表加元素帧。
+- 宿主 `auto-ui`：`AceStateValue` 增列表值型（或等价读回面）＋AC 引擎按 `elements` 读回；
+  `ace_ac_guest` 的 cells 描述扩为枚举（标量/str/列表）。
+
+## 需求分析与背景调查
+
+- 现状（1097 r29–r31 实测）：107 输入 70 通 / 37 具名失败；`unsupported-carrier` 4 页
+  （012/013/014/024）是最大共用面；014 的 `hourly`/`daily` 在 handler 内整体重写，
+  012/024 仅视图遍历，013 由部件属性注入。
+- 既有基础：容器按 `i64` handle 过私有 ABI（PLAN-946）；集合运行时（`mn.collections.cell/3`）
+  已有 descriptor/释放/元素访问；`ac.state/1` 根布局（PLAN-1165）只有 scalars/str/record。
+- 结论：不做根内向量复制（Design 66 方案 B），不靠"只读物化"绕过（014 写回 + 静默风险）。
+
+## 详细设计
+
+Design 66。实施顺序：L1 载体（构建/读回/释放门禁）→ L2 写回（014）→ L3 宿主状态面与
+WAVE2 四页→ L4 规范沉淀与 1097 回填。
+
+## 测试设计
+
+| 验证 | 真实输入与判据 |
+|---|---|
+| V-1167-LAYOUT | 012/024 构建：根布局含 8 字节 list cell；回执 `cells[].elements` 与源元素形状一致 |
+| V-1167-READ | 宿主逐元素读回：012 `cities`、024 `seed`（record 元素含 `str` 叶）值与源字面量一致；长度 0 合法 |
+| V-1167-WRITE | 014 `= [ … ]`：覆盖后旧 handle 释放**恰一次**（运行时计数器/轨迹），回滚后旧值仍可读 |
+| V-1167-NEG | 越界 index、缺 `elements`、不支持的 element 形状：`acmod.call.rejected`/构建期具名拒，无 panic、不越界读 |
+| V-1167-WAVE2 | wave2_oracle 四页从失败转为通项；其余 103 输入通项集合不变（无回归） |
+
+固定组：`cargo t ace-native`（`acmod_state_lane` 新例）、`cargo t ace-runtime`；auto-ui
+`ace_node_desktop_ac`；WAVE2 oracle 子集与全量。新增单例 ≤10s。
+
+## 验收标准
+
+| AC | 阶段 | 通过条件 |
+|---|---|---|
+| AC-01 | work | 布局与 lowering：list cell 可构建、可 `GlobalGet/Set/Take`，元素形状具名拒（V-1167-LAYOUT） |
+| AC-02 | work | 宿主读回：长度 + 逐元素（标量/str/record），值级与源一致（V-1167-READ） |
+| AC-03 | work | 写回与释放：014 覆盖释放恰一次、回滚复原（V-1167-WRITE） |
+| AC-04 | work | 负控：越界/缺 elements/不支持形状具名拒（V-1167-NEG） |
+| AC-05 | work | 四页进 WAVE2 通项，其余输入无回归（V-1167-WAVE2） |
+| AC-REVIEW | review | 独立复核：所有权/epoch 纪律、宿主协议 fail-closed、负控真实 |
+| AC-LAND | merge | 两仓落主、规范沉淀（native-instance-state / component-package-wiring）、D-1166-01 关闭、1097 回填 |
+
+## 执行步骤
+
+- [ ] T-01 L1 布局与 lowering：`acmod_state::layout` 收 List handle slot；`lower` 的 slot_rep/
+      Global* 分支；构建期元素形状具名拒。验证：012/024 构建通过（宿主读回暂拒）。
+- [ ] T-02 L1 回执与宿主读回：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
+      V-1167-READ。
+- [ ] T-03 L2 写回与释放：014 `= [...]`；V-1167-WRITE（释放恰一次、回滚复原）。
+- [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
+- [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
+
+## 复审记录
+
+## 待澄清事项
+
+- Q-1167-01：元素 record 的 `str` 叶偏移表随 `cells[].elements.offsets` 发布是否够用，还是需要
+  独立 `elements` 数组键（宿主按列读）？L1 首切片实测后定。
+- Q-1167-02：013 的 `st_todos` 由部件属性注入，是否需要在 AC 侧真的读回（页面源码不引用它），
+  还是可对"无引用注入字段"不建 cell（另一口径，需 Design 66 追加一节）？

@@ -1,0 +1,84 @@
+# 66. AC 状态根的 `List` 状态载体（`ac.state/1` 扩展）
+
+> Status: draft（2026-11-30，L2 设计；承接 PLAN-1097 T-03 实测：012/013/014/024 四页共用面，
+> 登记为 D-1166-01）。本设计冻结"根车道如何承载 `List` 模型字段"的布局、所有权、释放与
+> 宿主读回协议；实施拆分为 PLAN-1167 的切片。
+
+## 1. 问题与实测
+
+- 011/012/013/014/024 一类页面把 `List` 作为 `model` 字段（`var hourly = [ {…} ]`、
+  `var cities [...]`、部件注入的 `st_todos`）。
+- 现状：`ac.state/1` 根布局只承载 scalars（4/8B）、`str`（16B owned pair）与 record（flat + str offsets）；
+  `acmod_state::layout` 对 `MirType::List` 报 `acmod.state.unsupported-carrier`。
+  状态化 lowering 的 `slot_rep` 也把 `List` 归入具名拒绝面。
+- 用途实测（源码级，2026-11-30）：
+  - 012 `cities`：仅 `for c in .cities` 视图遍历（读）；
+  - 024 `seed`：仅 `for d in .seed`（读）；
+  - 013 `st_todos`：页面源码不直接引用（部件属性注入）；
+  - 014 `hourly`/`daily`：视图遍历 + **handler 内 `= [ … ]` 整体重写**（读＋写）。
+  - 元素形状：均为 record，且 record 内含 `str` 叶（如 `{ time, icon, temp, now }`）。
+- 已有基础设施：容器值在私有 ABI 上按 `i64` handle 传递（PLAN-946）；集合运行时
+  （`collections-runtime`，ABI `mn.collections.cell/3`）已有 descriptor/释放/元素访问路径，
+  但**不在** `ac.state/1` 状态化车道的 slot 面内（那条车道只收标量/`str`/record）。
+
+## 2. 备选
+
+| 方案 | 内容 | 结论 |
+|---|---|---|
+| A：handle cell | 根 cell 存一个 `i64` handle（指向集合运行时的 owned 列表），释放走运行时 | **采纳**：元素布局/字符串所有权已有单一所有者，epoch 延迟释放可复用 |
+| B：内联向量 | 根内直接放 `(ptr,len,cap)` 与元素缓冲，元素 `str` 再入 owned-leaf 表 | 否：等于把集合运行时复制进根布局，释放/重分配语义重复 |
+| C：常量物化 | 只读页把列表读物化为初始化字面量，不设 cell | 否：014 在 handler 内整体重写；且"是否只读"是跨模块属性，判错即静默错误 |
+
+## 3. 布局与所有权（方案 A）
+
+- cell slot：8 字节，存 `i64` handle；`0` = 空列表（运行时约定），根零初始化即空。
+- 所有权：cell **拥有一个引用**。`GlobalSet`（含 init/seed）先取新值再释放旧 handle；
+  释放走既有 epoch 延迟队列（回滚未提交的分配、提交后按代次释放），与 `str`/record 叶同一纪律。
+- `GlobalTake`（move 出）：允许，取出后 cell 置空并转移引用。
+- 回滚：本代次内构造的 handle 由 epoch 回滚释放；被覆盖的旧 handle 只在提交点之后释放。
+- 元素所有权由集合运行时统一管理（含元素内 `str`），根不逐元素释放——这是选 A 的核心理由。
+- 元素形状准入：标量、`str`、record（含 `str` 叶）三种；其它形状（嵌套 `List`、可选、
+  variant）**具名拒**（`acmod.state.unsupported-element`），不静默。
+
+## 4. 宿主读回协议
+
+现有 `acmod.field.<ordinal>` 帧只覆盖 4/8/16 字节标量/`str`。列表 cell 新增两条帧（沿用
+`state, out, cap, status` 的 status-first 形状）：
+
+| 帧 | 参数 | 语义 |
+|---|---|---|
+| `acmod.field.<ordinal>`（列表） | `(state, out, cap, status)` + `out` 解释为 `i32` 长度 | `written = -len` 探测、`written = len` 读长度；长度 0 合法 |
+| `acmod.list.<ordinal>.elem` | `(state, index, out, cap, status)` | 拷出第 `index` 个元素：标量 4/8 字节、`str` 为 `(ptr,len)`+字节、record 为 flat 拷贝（`str` 叶按记录内偏移再拷出） |
+
+- 逐元素顺序读，宿主按 `len` 预分配；`index` 越界 = 具名 status（`-3`），不越界读。
+- record 元素携带 `str` 叶时，元素帧一次调用完成"flat + 叶缓冲"两段：`cap` 需 ≥ flat 大小，
+  叶按记录内偏移写入 `out` 后的追加区（偏移表随回执 `cells[].elements.offsets` 发布）。
+- 回执扩展（**加法**）：`cells[]` 行对列表 cell 增 `"elements": { "kind": "scalar|str|record",
+  "width": n, "offsets": [...] }`；`ac.state/1` 不升版，旧宿主忽略未知键，新宿主按 `elements`
+  决定读回帧；无 `elements` 的列表 cell 视为不支持并由宿主具名拒（fail-closed）。
+
+## 5. 失败语义
+
+- 布局：未声明的元素形状 → `acmod.state.unsupported-element`（构建期具名拒）。
+- 读回：缺 `elements`/长度不符/越界 → `acmod.call.rejected` 具名 status，旧值保留。
+- 写回：`= [ … ]` 构造失败（元素分配失败）→ 负 status，cell 保持旧 handle（先释放后失败
+  的回滚由 epoch 队列保证）。
+- 不允许：把列表 cell 当标量读（宽度不符即拒）；把 `0` handle 当非空（空列表语义）。
+
+## 6. 切片（PLAN-1167）
+
+1. **L1 载体**：布局 slot + `GlobalGet/Set/Take` 的 List 分支 + epoch 释放 + 构建期具名拒；
+   门禁：只读页（012/024）构建通过、宿主读回长度与元素（record 元素含 `str` 叶）。
+2. **L2 写回**：`= [ … ]` 整体重写与元素构造（014）；门禁用例覆盖覆盖释放恰一次、回滚复原。
+3. **L3 宿主状态面**：`AceStateValue::List`（或等价）贯通宿主读回与视图绑定；012/013/014/024
+   在 WAVE2 oracle 进入通项；负控（越界、缺 `elements`、元素形状不支持）。
+4. **规范沉淀**：`native-instance-state.md` 布局/ABI 增补、`component-package-wiring.md` §8 更新、
+   D-1166-01 关闭；`ac.state/1` 保持加法兼容。
+
+## 7. 风险
+
+- 跨域 handle 生命周期（集合运行时对象 vs 根 epoch 队列）是唯一的高风险点：L1 必须用
+  "覆盖释放恰一次 + 回滚后旧值仍可读"两条门禁钉住。
+- 元素 record 的 `str` 叶偏移表必须与回执一致，否则宿主读回会越界读；L1 先走标量/`str` 元素，
+  record 元素与偏移表在同一切片内完成（014 需要）。
+- 视图绑定仍由 AV 投影驱动：L3 只承诺"AC 状态读回与 AV 视图取到的值一致"，不承诺在 AC 侧重写渲染。
