@@ -310,6 +310,17 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 **规范影响**：重写 `docs/specs/auto-ac/native-instance-state.md`（§2 布局、§3 帧表、新增 §3a、
 §7 宿主值型/载荷帧/Tick、§8 未交项）。无 GOAL 状态变更（W2 进度记在 1097 账本）。
 
+## 合入记录
+
+2026-11-30：auto-lang `1948b981c4`（merge plan-1167-dev → master）、auto-ui `a357ff57`（同）。
+根计划归档为本文件（`status: archived`）；`plan-1167-dev` 分支已删、`D:/autostack/.wt/lang-1167/`
+组已按 wt-guard（四个 worktree 全 clean）移除、`plan-artifacts/plan-1167/` 已按裁定整目录删除
+（证据摘要已折入本文与 1097 r42）。
+
+**合入后门禁（master）**：`cargo t ace-native` **364/387**（23 个失败与基线逐项一致：22 个
+`sched_m2_1067` 缺 `mn_pio_*` + 1 个 platform-io 审计）；auto-ui `ace_node_desktop_ac`
+**单线程 20/20**（先跑 `ace_node_desktop_window --prep-only`）。
+
 ## 待澄清事项
 
 - Q-1167-01：元素 record 的 `str` 叶偏移表随 `cells[].elements.offsets` 发布是否够用，还是需要

@@ -872,7 +872,9 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **对 1097 的直接影响**：T-03 的车道面（List/Dyn/Object/place/存储/文本扫描/元素视图/载荷帧/
   Tick/文本叶显示）全部落主；WAVE2 四页通项，1097 待办只剩包/模块门 34 页（包派生面，含 4 个
   图表 widget 的 `alertdialog: unknown function toast`）、1 页 `http.client/1` 与真窗帧
-  （V-AC-DESKTOP）。PLAN-1097 的 T-03 全量收尾与 T-04/T-09 仍 OPEN。**更正**：4 个图表 widget 的失败在两分支与 1097 worktree 上
+  （V-AC-DESKTOP）。PLAN-1097 的 T-03 全量收尾与 T-04/T-09 仍 OPEN。
+- **合入后门禁（master 实测）**：`cargo t ace-native` **364/387**（23 个失败与基线一致）；
+  auto-ui `ace_node_desktop_ac` **单线程 20/20**。**更正**：4 个图表 widget 的失败在两分支与 1097 worktree 上
   完全相同（`app::alertdialog: unknown function toast`），此前「本分支缺 1097 核心提交」的
   归因不成立（两分支都含 `200105eb04`/`470f36fd47`）；09:18 的 70/107 不可复现，以合入后新测为准。
   与 1097 分支 70/107 的差恰是 4 个图表 widget（`app::alertdialog: unknown function toast`），
