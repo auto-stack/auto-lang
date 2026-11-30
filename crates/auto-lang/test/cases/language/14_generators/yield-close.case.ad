@@ -47,7 +47,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -106,7 +106,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -165,7 +165,7 @@ abc
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -229,7 +229,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -277,7 +277,7 @@ exit: 6
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -379,7 +379,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -427,7 +427,7 @@ code: "source.yield-outside-generator"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.yield-outside-generator"
 
@@ -512,7 +512,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -556,7 +556,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -644,7 +644,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -747,7 +747,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -796,7 +796,7 @@ message-contains: "used after suspension"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.generator-borrow-param"
 
@@ -843,7 +843,7 @@ message-contains: "direct for-in consumer"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.generator-borrow-escape"
 
@@ -903,7 +903,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -1051,7 +1051,7 @@ twenty-two
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -1107,7 +1107,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -1156,7 +1156,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -1262,7 +1262,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout

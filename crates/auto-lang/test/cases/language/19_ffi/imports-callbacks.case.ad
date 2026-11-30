@@ -40,7 +40,7 @@ exit: 9
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "f0_text" }
 exit: 0
 
@@ -99,7 +99,7 @@ exit: 0
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource"]
+caps: ["ac.source.language.av/v1", "foreign.scalar", "foreign.resource", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "f0_text" }
 exit: 0
 
@@ -194,7 +194,7 @@ code: "source.foreign-capability"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 foreign: { kind: "rust", provider: "f0_text" }
 stage: "resolve"
 code: "source.foreign-capability"

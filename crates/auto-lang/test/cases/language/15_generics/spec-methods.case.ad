@@ -200,7 +200,7 @@ message-contains: "type argument `Plain` does not satisfy `S`"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.instances-bound"
 
@@ -278,7 +278,7 @@ message-contains: "no parameterized type named `Missing`"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.undefined"
 
@@ -320,7 +320,7 @@ code: "ambiguous-candidates"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "ambiguous-candidates"
 
@@ -454,7 +454,7 @@ message-contains: "outside the u32 domain"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.literal-range"
 
@@ -532,7 +532,7 @@ message-contains: "expected list element"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.type-mismatch"
 
@@ -605,7 +605,7 @@ bumped=6
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -667,7 +667,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -897,7 +897,7 @@ code: "type-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "type-mismatch"
 
@@ -1196,7 +1196,7 @@ code: "source.instances-argument-kind"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.instances-argument-kind"
 
@@ -1236,7 +1236,7 @@ code: "type-arity-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "type-arity-mismatch"
 
@@ -1276,7 +1276,7 @@ code: "source.type-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "source.type-mismatch"
 
@@ -1315,7 +1315,7 @@ code: "source.type-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "verify"
 code: "source.type-mismatch"
 
@@ -1697,7 +1697,7 @@ code: "source.mut-receiver-place"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.mut-receiver-place"
 
@@ -1737,7 +1737,7 @@ code: "source.not-callable"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.not-callable"
 
@@ -1777,7 +1777,7 @@ code: "source.instances-unsupported"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.instances-unsupported"
 
@@ -1817,7 +1817,7 @@ code: "source.instances-argument-kind"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.instances-argument-kind"
 
@@ -1922,7 +1922,7 @@ false
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -2232,7 +2232,7 @@ code: "type-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "type-mismatch"
 
@@ -2272,7 +2272,7 @@ code: "type-arity-mismatch"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "type-arity-mismatch"
 
@@ -2312,7 +2312,7 @@ code: "unsolved-variable"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "unsolved-variable"
 
@@ -2353,7 +2353,7 @@ code: "source.pattern-unknown-arm"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.pattern-unknown-arm"
 

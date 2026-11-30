@@ -211,7 +211,7 @@ code: "source.not-callable"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.not-callable"
 
@@ -265,7 +265,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -329,7 +329,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -391,7 +391,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -569,7 +569,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -635,7 +635,7 @@ after
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -696,7 +696,7 @@ code: "source.nested-fn-no-capture"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "resolve"
 code: "source.nested-fn-no-capture"
 

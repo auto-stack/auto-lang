@@ -43,7 +43,7 @@ code: "source.syntax"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 stage: "parse"
 code: "source.syntax"
 
@@ -290,7 +290,7 @@ I won!
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -354,7 +354,7 @@ Hi Charlie
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -461,7 +461,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -605,7 +605,7 @@ result: "[\"osal\", \"al\"]"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout
@@ -665,7 +665,7 @@ second
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 0
 
 #### stdout

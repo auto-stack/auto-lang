@@ -141,7 +141,7 @@ code: "source.cte.in-name"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "source.cte.in-name"
 
@@ -266,7 +266,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout
@@ -341,7 +341,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout
@@ -381,7 +381,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout
@@ -422,7 +422,7 @@ exit: 2
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1", "cte.meta.fields/v1"]
 exit: 0
 
 #### stdout
@@ -482,7 +482,7 @@ channel: "unit"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout
@@ -533,7 +533,7 @@ exit: 9
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout
@@ -571,7 +571,7 @@ code: "source.undefined"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "source.undefined"
 
@@ -642,7 +642,7 @@ code: "cte.capability/denied"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "cte.capability/denied"
 
@@ -682,7 +682,7 @@ code: "cte.resource/Frames"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "cte.resource/Frames"
 
@@ -721,7 +721,7 @@ code: "source.cte.in-budget"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "source.cte.in-budget"
 
@@ -760,7 +760,7 @@ code: "cte.type/value-domain"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "cte.type/value-domain"
 
@@ -799,7 +799,7 @@ code: "cte.type/value-domain"
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 stage: "resolve"
 code: "cte.type/value-domain"
 
@@ -837,7 +837,7 @@ exit: 42
 recipe: "ac-a2r/hir-language-run-v1"
 profile: "language"
 entry: "main"
-caps: ["ac.source.language.av/v1", "ac.source.cte.scalar/v1"]
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr", "ac.source.cte.scalar/v1"]
 exit: 0
 
 #### stdout

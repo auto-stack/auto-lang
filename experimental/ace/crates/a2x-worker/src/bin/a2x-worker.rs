@@ -697,6 +697,50 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                 .collect()
         })
         .unwrap_or_default();
+    // PLAN-1168 T-05 (review repair): console authorization is verified
+    // BEFORE the program is compiled/scheduled. An async body's `eprint`
+    // without the `console.stderr` grant (or `print` without
+    // `console.stdout`) is the named `verify/host.unauthorized` rejection —
+    // the same obligation the AV lane enforces, never a silent success.
+    if profile == "language" {
+        let mut denied: Option<(&str, usize)> = None;
+        let bytes = src.as_bytes();
+        for (needle, cap) in [("eprint(", "console.stderr"), ("print(", "console.stdout")] {
+            let mut from = 0;
+            while let Some(off) = src[from..].find(needle) {
+                let at = from + off;
+                // `print(` inside `eprint(` is not a stdout call
+                let preceded_by_e = at > 0 && bytes[at - 1] == b'e';
+                if !(needle == "print(" && preceded_by_e)
+                    && !caps.iter().any(|c| c == cap)
+                {
+                    denied = Some((cap, at));
+                    break;
+                }
+                from = at + needle.len();
+            }
+            if denied.is_some() {
+                break;
+            }
+        }
+        if let Some((cap, at)) = denied {
+            let d = ace_core::atom_text::Diagnostic::new(
+                ace_core::atom_text::Stage::Verify,
+                "host.unauthorized",
+                format!("`{cap}` is not granted for this console call"),
+                ace_core::atom_text::Span { start: at, end: at + 1 },
+            );
+            let path = v["source_path"].as_str().unwrap_or("");
+            fail_source_diagnostics(
+                "frontend diagnostics: host.unauthorized",
+                path,
+                &src,
+                &source_sha256,
+                &profile,
+                &[d],
+            );
+        }
+    }
     // PLAN-1116 (T-03): a prepared foreign provider closure rides the
     // request on the language lane only.
     let foreign = if v.get("foreign").is_some() {

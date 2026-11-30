@@ -1648,7 +1648,22 @@ impl<'a, 'v> CollLower<'a, 'v> {
             // be mutated through the view (the source discipline already
             // routes mutation through `remove`/push-back).
             hir::ExprKind::ListGet { list, index } => {
-                let l = self.place_ref(*list, false, out)?;
+                // PLAN-1168 T-03 (review repair): a NON-place list operand —
+                // a call result (`xs.filter(p)[0]`) or any materialized
+                // value — is indexed through an owned temp. Reading a temp
+                // is legal; write-through is impossible through a temporary
+                // (AV's value semantics are the same).
+                let l = match &self.f.body.exprs[list.0 as usize].kind {
+                    hir::ExprKind::ReadLocal { .. }
+                    | hir::ExprKind::FieldGet { .. }
+                    | hir::ExprKind::ListGet { .. } => self.place_ref(*list, false, out)?,
+                    _ => {
+                        let temp = self.expr(*list, out)?;
+                        RExpr::Ref {
+                            inner: Box::new(temp),
+                        }
+                    }
+                };
                 let i = self.expr(*index, out)?;
                 let elem = self.list_elem_of(*list)?;
                 let call = RExpr::CollCall {
