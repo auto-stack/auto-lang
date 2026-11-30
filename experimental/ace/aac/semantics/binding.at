@@ -135,9 +135,11 @@ fn decl_scope(pg List<int>, ast List<List<int>>, links List<List<int>>, scopes L
         if (parent_kind == "param-tail" || parent_kind == "type-param-tail" || parent_kind == "lambda-param-tail") { params = parent(ast, params) }
         if (parent_kind == "lambda-params" || kind(pg, ast, params) == "lambda-params") {
             // PLAN-1142 T-06: a lambda parameter scopes to the lambda's own
-            // body block (or expression wrapper).
+            // body block (or expression wrapper); the typed form carries it
+            // as `typed-body`.
             let lambda = parent(ast, params)
-            let body = child_with_role(pg, ast, links, lambda, "body")
+            var body = child_with_role(pg, ast, links, lambda, "body")
+            if (body < 0) { body = child_with_role(pg, ast, links, lambda, "typed-body") }
             return body
         }
         let function = parent(ast, params)

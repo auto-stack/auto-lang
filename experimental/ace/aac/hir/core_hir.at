@@ -1234,6 +1234,11 @@ fn lower_expressions(pg List<int>, ast List<List<int>>, links List<List<int>>, s
             let lambda_row = parent(ast, row)
             if (lambda_row >= 0 && kind(pg, ast, lambda_row) == "lambda-expr") { owner = lambda_row }
         }
+        // The typed closure form carries its block directly on the lambda.
+        if (kind(pg, ast, row) == "block") {
+            let holder = parent(ast, row)
+            if (holder >= 0 && kind(pg, ast, holder) == "lambda-expr") { owner = holder }
+        }
         if (global_category(decl_category(declarations, row))) {
             owner = global_definition(count, row, initializer_mode())
         }
@@ -3835,7 +3840,8 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
         if (is_lambda) {
             // PLAN-1142 T-06: a lambda literal is a function of its own
             // (the closure's callee); its params are its locals.
-            let body = child_with_role(pg, ast, links, row, "body")
+            var body = child_with_role(pg, ast, links, row, "body")
+            if (body < 0) { body = child_with_role(pg, ast, links, row, "typed-body") }
             if (body < 0) { return failed(errors, row, hir_unsupported()) }
             var body_block = body
             if (kind(pg, ast, body_block) == "lambda-body") { body_block = first_child(links, body_block) }

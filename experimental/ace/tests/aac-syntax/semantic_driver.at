@@ -130,6 +130,7 @@ use app.typecheck.mismatch_explicit
 use app.typecheck.mismatch_inference
 use app.typecheck.mismatch_list_element
 use app.typecheck.mismatch_numeric
+use app.typecheck.mismatch_closure
 use app.typecheck.mismatch_option
 use app.typecheck.not_callable
 use app.typecheck.type_argument
@@ -171,6 +172,7 @@ fn diagnostic_stage(code int) Str {
     if (code == not_callable()) { return " resolve the callee is not a function" }
     if (code == mismatch_numeric()) { return " resolve the operand widths differ and no implicit conversion applies" }
     if (code == mismatch_option()) { return " verify the Option lane was not handled" }
+    if (code == mismatch_closure()) { return " verify the declared closure result disagrees with its body" }
     if (code == attribute_unknown()) { return " resolve the attribute is not one of the known attributes" }
     if (code == attribute_position()) { return " resolve the attribute does not apply to this declaration" }
     if (code == attribute_duplicate()) { return " resolve the attribute is repeated on one declaration" }
@@ -213,6 +215,7 @@ fn diagnostic_name(code int) Str {
     if (code == not_callable()) { return "source.not-callable" }
     if (code == mismatch_numeric()) { return "source.type-mismatch" }
     if (code == mismatch_option()) { return "source.type-mismatch" }
+    if (code == mismatch_closure()) { return "source.type-mismatch" }
     if (code == type_branch()) { return "type.branch" }
     if (code == type_condition()) { return "type.condition" }
     if (code == type_member()) { return "type.member" }

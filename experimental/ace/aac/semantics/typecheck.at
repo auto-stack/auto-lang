@@ -126,6 +126,9 @@ pub fn mismatch_numeric() int { return -88 }
 // PLAN-1142 T-06: an Option lane stored where a plain value is expected is
 // the oracle's verify-stage source.type-mismatch (the value needs handling).
 pub fn mismatch_option() int { return -93 }
+// PLAN-1142 T-06: a typed closure's declared result disagrees with its body
+// (verify-stage source.type-mismatch).
+pub fn mismatch_closure() int { return -95 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -1318,6 +1321,13 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
         // PLAN-1142 T-06: a lambda with a single-expression body types as
         // fn(param lanes) -> body lane; a block body has no typing yet.
         var body = child_with_role(pg, ast, links, row, "body")
+        var declared_result = -1
+        if (body < 0) {
+            // The typed form `fn(params) T { .. }` carries its result as a
+            // return annotation and its block as `typed-body`.
+            declared_result = child_with_role(pg, ast, links, row, "ret")
+            body = child_with_role(pg, ast, links, row, "typed-body")
+        }
         if (body < 0) { return 0 }
         var body_kind = kind(pg, ast, body)
         if (body_kind == "lambda-body") {
@@ -1351,6 +1361,11 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             }
         }
         if (body_lane == 0) { return 0 }
+        if (declared_result >= 0) {
+            let wanted = paged_get(facts, declared_result)
+            if (wanted == 0) { return 0 }
+            if (wanted != body_lane) { return mismatch_closure() }
+        }
         let params = child_with_role(pg, ast, links, row, "params")
         var elements = paged_new()
         if (params >= 0) {
