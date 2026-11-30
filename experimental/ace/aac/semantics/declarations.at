@@ -1,4 +1,6 @@
 use app.paged.paged_push
+use app.paged.paged_get
+use app.paged.paged_len
 use app.binding.bind_budget
 use app.binding.take_step
 use app.semantic_tree.child_with_role
@@ -61,6 +63,34 @@ fn attribute_owner(pg List<int>, ast List<List<int>>, links List<List<int>>, ent
     return actual
 }
 
+// PLAN-1142 T-06: the public attribute diagnostics. The known set is the
+// authored surface the corpus and the standard library use; anything else is
+// the oracle's resolve-stage source.attribute-unknown. A known attribute on
+// the wrong owner is source.attribute-position, and a repeated one is
+// source.attribute-duplicate.
+pub fn attribute_unknown() int { return -89 }
+pub fn attribute_position() int { return -90 }
+pub fn attribute_duplicate() int { return -91 }
+
+fn annotation_known(name Str) bool {
+    if (name == "allow") { return true }
+    if (name == "derive") { return true }
+    if (name == "global_allocator") { return true }
+    if (name == "test") { return true }
+    if (name == "ignore") { return true }
+    if (name == "with") { return true }
+    if (name == "api") { return true }
+    if (name == "cfg") { return true }
+    if (name == "link") { return true }
+    if (name == "rs") { return true }
+    if (name == "c") { return true }
+    if (name == "vm") { return true }
+    if (name == "async") { return true }
+    if (name == "attr") { return true }
+    if (name == "single") { return true }
+    return false
+}
+
 fn annotation_allowed(name Str, owner_kind Str) bool {
     if (name == "api") { return owner_kind == "fn-item" }
     if (name == "test") { return owner_kind == "fn-item" }
@@ -96,9 +126,28 @@ pub fn collect_declaration_inputs(pg List<int>, ast List<List<int>>, links List<
                 errors.push(row)
                 return annotation_owner_error()
             }
-            if (!annotation_allowed(spelling(src, ast, name), kind(pg, ast, owner))) {
+            let attribute_name = spelling(src, ast, name)
+            if (!annotation_known(attribute_name.clone())) {
                 errors.push(name)
-                return annotation_owner_error()
+                return attribute_unknown()
+            }
+            if (!annotation_allowed(attribute_name.clone(), kind(pg, ast, owner))) {
+                errors.push(name)
+                return attribute_position()
+            }
+            // A repeated attribute on the same owner is the duplicate
+            // rejection; the metadata table is short so the scan is cheap.
+            var seen = 0
+            for (seen < paged_len(metadata)) {
+                if (!take_step(fuel, deadline)) { errors.push(name); return bind_budget() }
+                if (paged_get(metadata, seen) == owner) {
+                    let prior = paged_get(metadata, seen + 2)
+                    if (spelling(src, ast, prior) == attribute_name) {
+                        errors.push(name)
+                        return attribute_duplicate()
+                    }
+                }
+                seen = seen + 3
             }
             paged_push(metadata, owner)
             paged_push(metadata, row)

@@ -1138,9 +1138,11 @@ fn stable_annotations_point_to_their_declaration_and_reject_a_field_owner() {
     assert!(span(spans[5]).starts_with("api(method"));
     let bad = "type Settings {\n #[api(method = \"GET\")] value int\n}";
     let start = bad.find("api").unwrap();
+    // PLAN-1142 T-06: the public position rejection is the oracle's
+    // resolve-stage source.attribute-position.
     assert_eq!(
         type_report(bad),
-        format!("ERROR type.annotation-owner 0 {start}..{}\n", start + 3)
+        format!("ERROR source.attribute-position 0 {start}..{} resolve the attribute does not apply to this declaration\n", start + 3)
     );
 }
 
