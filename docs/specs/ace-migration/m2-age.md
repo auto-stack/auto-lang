@@ -342,3 +342,12 @@ per-op 诊断消费）。
 - `Life.Tick`、指令形带载荷 handler、置于 `node` 之前的 `fn` 只给 `source.age.structure … at the declared <slot> slot` 结构诊断，未具名到「该构造不在组件面」。
 
 **具名未支持**（计划 §9 T-03 P-01..P-11）：位移/输入快照/物理跳/碰撞、巡逻与触敌、相机、音频 cue 与音画预算、`hud`/`atlas` 槽、`emit` relay 与真销毁、终局 fresh Enter、场景行/实例行/资源（`acmod` 无 AGE 包车道）、G2 根组件真窗口（验收 example 对单文件 `--source` 只走 AV 臂）、AC 游戏发行包、原 `verify_game2d.py --controls`。**本交付不得读作完整 G2-01..09 的原生 AC 接管。**
+
+
+## AGE 图块地图 AV 接口（PLAN-099）
+
+`age2d.tilemap.v1` 在 AGE 包面的共同前门准入 `view-2d` 的 `tilemap` 行。必填 `asset`、`layer`、`camera_x`，`order` 缺省 0。layer 为 0 或 1。camera_x 接受有符号 i32 常量或当前实例的 int 模型字段。受检描述的 `AgeSceneElement::TileMap` 保存这些值与原跨度；资源引用保留模块和声明身份。缺字段、错误层号、错误出口和错绑资源具名拒绝。
+
+`map2d.load(str) -> TileMapAsset` 的资源声明进入普通 `let` 绑定。版本符号 `age.map2d.load.v1` 按宿主身份端口派发，返回原地图 SHA-256 与字节长度，资源文件由图形宿主根目录权限和地图格式准入。缺宿主时按通用图形端口规则拒绝。旧 AGE 包继续注册原端口集合；需要地图与集合的包保留新端口并进入既有集合 AV 车道。
+
+`observe_tilemap_rows` 调用对应实例的受检 AV 状态函数读相机，结合资源绑定结果交付类型化图层行。AutoUI 的渲染和 UI058 查询使用同一世界 Tick 快照。生产方规范与地图预算见 AutoUI 的 `docs/specs/auto-graphics/tilemap-chunks-and-layers.md`。AC 与 A2R 的执行证据由各自后续波次交付。
