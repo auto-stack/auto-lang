@@ -448,8 +448,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 |---|---|---|---|
 | [x] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。 **2026-11-29 r13 完成**：源/入口/SDK/两側 ABI/AV 独立预期于 r6 冻结；逐页 AC 差额表已按 107 页实跑回填首个失败点（r13 重跑后 8 页构建、73 页卡 `str` 状态载体、15 页 `use`、其余前门具名），原始结果在 `plan-artifacts/plan-1097/t01-probe{,-2}/results.tsv`。后续随 T-03 复验。"  |
 | [x] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 **2026-11-29 r12**：宿主侧已交并落主（auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`，复审四轮 pass）；002 Node Counter 真窗机器码执行成立。**仍不勾**：缺"原中文函数"一腿（D-1097-04）与 OWNER 两项 AC 臂单测，`IF-1068-AC-DESKTOP` 未签（Q-1097-05）。 **2026-11-29 r12/r13 已完成**：编译器侧（可加载模块、回执、装载校验、文本 thunk）与宿主侧（AC 臂、实例副本、派发、读回、证据）均已落主并经独立复审；002 Node Counter 与 Hello／`你好 Auto` 都在真实窗口里由机器码执行；OWNER 的帧/回执/载荷/权限/代际/关闭重开/迟到已验。`IF-1068-AC-DESKTOP` 已签（边界见 §0 r13）。 |
-| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r44 基线 31 页，P-01/P-02 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 |
-| [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r44 基线 31 页；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01/P-02 已落地，见 §0 r44）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 |
+| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r46 基线 28 页，P-01～P-04 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 |
+| [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r46 基线 28 页；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01～P-04 已落地，见 §0 r44～r46）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 |
 | [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。 |
 
@@ -962,3 +962,28 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   失败组成前移：038/041/017 换首错，四图表页仍绿）。auto-ui `ace_node_desktop_ac` **20/20**。
 - **下一步**：P-04 `print`/`toast` 的原例可观察行为核对；038 `list_remove` 与 041 `toggle_id` 的
   最小复现归能力面；真窗收据与 T-04/T-09。
+
+### 2026-11-30 r46 · T-03b P-04：`print`/`toast` 按“不适用”合同缺席，WAVE2 79/107
+
+- **合同依据**：W1 台账明记 006/008/009 的 `print` 交互格归 A2Vue、AV 行记「不适用」；
+  `m2-autoui` D-④-4 记载 foreign handler（`print` 等）在 AV/Vue 均具名缺席/零效果。AC 事件车道
+  据此把 `print`/`toast` handler 记为 **absent**（不铸入口，派发按消息名拒绝），而不是铸一个绑定未知
+  函数的入口。
+- **实现**（auto-lang `age_component.rs`，提交 `837fae840d`）：新增 `has_foreign_effect_builtin`
+  （只认具名效果 `print`/`toast`，走 `Effect`/`Call` 两种投影）；`derive_event_items` 在载荷检查前把
+  这类 handler 记入 `absent_handlers` 并跳过。**不收窄为“所有 Effect 裸调用”**——effect 位的
+  free call 仍是受检调用（核心测试
+  `age_package_distinguishes_message_sends_from_checked_free_calls` 守住），其他域外体仍走
+  `body_foreign`。
+- **结果**：**006-hero-section、008-pricing-table、009-article-feed 三页构建/装载/读回通过**；
+  WAVE2 **76 → 79/107**，恰好三处变化、无回归（`wave2-p04b-107.json`）。
+- **回归**：`ace-core --lib` **124 过 / 2 红 / 1 ignore**；两红
+  （`packages_reject_private_access_const_assign_store_export_and_templates`、
+  `age_package_legacy_list_default_types_match_their_elements`）在干净 master stash 上同样红，
+  属基线既有，不归本改动。auto-ui `ace_node_desktop_ac` **20/20**。
+- **剩余 28 页**：裸 `[]`/record model 字段 5（017/020/021/023/030，D-1097-08）；部件/模块 5
+  （018 路由页按 fn 导入、027 `auto.*` provider、041 `toggle_id`、treeview/filetree `mir.clone-type`、
+  code-editor 重复 handler）；视图/语言面 17（003/005、007、011、015、016、019、022、025/031-paint、
+  026、028、029、031-image、002 lex、032 `http.client/1` 原生面外）；038 `list_remove` 车道。
+- **下一步**：按用户裁定为 027 `auto.*`、019 路由宿主、stdlib/future 类做最小复现，确认能否经正确装配
+  接入；否则交对应能力计划。1097 继续持有原页复验与 W2 签发；真窗收据与 T-04/T-09。
