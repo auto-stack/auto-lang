@@ -57,6 +57,9 @@ pub fn bind_import_cycle() int { return -17 }
 // PLAN-1142 T-06: a prototype without a definition is the oracle's
 // resolve-stage source.unresolved.
 pub fn source_unresolved() int { return -92 }
+// PLAN-1142 T-06: a named nested function is not a closure — an outer local
+// is not capturable (source.nested-fn-no-capture).
+pub fn nested_fn_capture() int { return -94 }
 
 // The semantic driver supplies this origin after appending the released
 // standard helper. File-backed project modules use origin zero.
@@ -1068,6 +1071,60 @@ pub fn bind_source(pg List<int>, ast List<List<int>>, links List<List<int>>, src
                     let mapped = map_call(pg, ast, links, src, row, decl, declarations, mappings, note, errors, fuel, deadline)
                     if (mapped != 0) { return mapped }
                 }
+            }
+        }
+        row = row + 1
+    }
+    let captured = reject_nested_captures(pg, ast, links, declarations, uses, errors, fuel, deadline)
+    if (captured != 0) { return captured }
+    return 0
+}
+
+// The nearest enclosing named function item (fn-item or nested-fn-stmt), -1
+// outside any.
+fn enclosing_named_item(pg List<int>, ast List<List<int>>, row int, fuel List<int>, deadline i64) int {
+    var at = parent(ast, row)
+    for (at >= 0) {
+        if (!take_step(fuel, deadline)) { return -100 }
+        let node = kind(pg, ast, at)
+        if (node == "fn-item" || node == "nested-fn-stmt") { return at }
+        at = parent(ast, at)
+    }
+    return -1
+}
+
+// `inner` lies inside `outer`'s subtree.
+fn within_item(ast List<List<int>>, inner int, outer int, fuel List<int>, deadline i64) bool {
+    var at = inner
+    for (at >= 0) {
+        if (!take_step(fuel, deadline)) { return false }
+        if (at == outer) { return true }
+        at = parent(ast, at)
+    }
+    return false
+}
+
+// PLAN-1142 T-06: a named function nested in a body is not a closure; a read
+// of an enclosing function's local (or parameter) is the oracle's
+// resolve-stage source.nested-fn-no-capture. Lambda bodies may capture.
+fn reject_nested_captures(pg List<int>, ast List<List<int>>, links List<List<int>>, declarations List<List<int>>, uses List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return fail(errors, row, bind_budget()) }
+        let decl = paged_get(uses, row)
+        if (decl < 0) { row = row + 1; continue }
+        let category = decl_category(declarations, decl)
+        if (category != local_let_decl() && category != local_var_decl() && category != parameter_decl()) { row = row + 1; continue }
+        let holder = enclosing_named_item(pg, ast, row, fuel, deadline)
+        if (holder == -100) { return fail(errors, row, bind_budget()) }
+        if (holder >= 0 && kind(pg, ast, holder) == "nested-fn-stmt") {
+            // The read is only a capture when the declaration belongs to an
+            // enclosing NAMED function; a script-level binding (module cell)
+            // or a same-item local is not capturable state at all.
+            let declaring_item = enclosing_named_item(pg, ast, decl, fuel, deadline)
+            if (declaring_item == -100) { return fail(errors, row, bind_budget()) }
+            if (declaring_item >= 0 && declaring_item != holder) {
+                return fail(errors, row, nested_fn_capture())
             }
         }
         row = row + 1

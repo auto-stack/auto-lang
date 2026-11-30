@@ -27,6 +27,7 @@ use app.binding.argument_duplicate
 use app.binding.argument_missing
 use app.binding.argument_unknown
 use app.binding.bind_unresolved
+use app.binding.nested_fn_capture
 use app.binding.source_unresolved
 use app.binding.builtin_std_origin
 use app.binding.take_step
@@ -177,6 +178,7 @@ fn diagnostic_stage(code int) Str {
     if (code == bind_private()) { return " resolve the name is private to its module" }
     if (code == bind_import_cycle()) { return " resolve the module imports form a cycle" }
     if (code == source_unresolved()) { return " resolve the declaration has no definition" }
+    if (code == nested_fn_capture()) { return " resolve a nested named function cannot capture an outer local" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
 }
@@ -185,6 +187,7 @@ fn diagnostic_name(code int) Str {
     if (code == bind_duplicate()) { return "bind.duplicate" }
     if (code == bind_unresolved()) { return "bind.unresolved" }
     if (code == source_unresolved()) { return "source.unresolved" }
+    if (code == nested_fn_capture()) { return "source.nested-fn-no-capture" }
     if (code == bind_immutable()) { return "bind.immutable" }
     if (code == bind_budget()) { return "resource.semantic" }
     if (code == bind_arguments()) { return "bind.arguments" }
