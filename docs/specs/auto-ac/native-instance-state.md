@@ -19,7 +19,8 @@
 
 ```text
 +0        epoch 头（64B：magic / 队列长度·容量·偏移 / desc 偏移·长度 / cells 大小·偏移）
-+cells_off cell 表：标量 8B 槽、str 16B 对（ptr i64, len i32）、record = record_layout 字节像（str 叶 12B、align 8）
++cells_off cell 表：标量 8B 槽、str 16B 对（ptr i64, len i32）、record = record_layout 字节像（str 叶 12B、align 8）、
+          List 16B（集合运行时 `Cell { bits, owned }` 像；根持一个引用，释放走 epoch 延迟队列）
 +snap_off 快照（cells_size）
 +queue_off 延迟释放队列（queue_cap × 16B）
 +desc_off 根内 owned 叶偏移表（每个 str cell 一项＋每个 record cell 的每个 str 叶一项；`open` 写、`rollback` 的 keep-set 读，条目数与 `size` 同源）
@@ -37,7 +38,22 @@
 | `acmod.state.release.v1` | `(state) -> i32` | 释放根内全部 owned 叶（str cell＋record 的 str 叶）、清零；幂等 |
 | `acmod.call.<n>.v1` | `(state, 载荷…) -> i32` | 宿主可见入口：`begin → 体 → commit`；负 status 或 commit 中毒则 `rollback` 并返回该 status（中毒 = `-31`） |
 | `acmod.text.<n>.v1`（thunk） | `(state, out, cap) -> i32` | `>= 0` 长度、`-len` 容量不足、`i32::MIN + code` guest 失败；叶内的 guard/status 以**绝对值**折进 `code`（负长度通道承载状态字） |
-| `acmod.field.<n>.v1` | `(state, out, cap, status) -> i32` | 标量写 4/8 字节（cap 不足 → `status = -30`）；`str` 写 len 字节（cap 不足 → 返回 `-len`、status 0）；record 写字节镜像（cap 不足 → `-size`） |
+| `acmod.field.<n>.v1` | `(state, out, cap, status) -> i32` | 标量写 4/8 字节（cap 不足 → `status = -30`）；`str` 写 len 字节（cap 不足 → 返回 `-len`、status 0）；record 写字节镜像（cap 不足 → `-size`）；**List 写元素个数**（`i32`） |
+| `acmod.list.<n>.elem.v1` | `(state, index, out, cap, status) -> i32` | 逐元素读回（PLAN-1167）：标量 4/8 字节、`str` 拷文本节点字节（cap 不足 → `-len`）、record 写打包答案（§3a）；越界/不可读元素具名 status，`index` 不越界读 |
+
+## 3a. List 状态载体与元素读回（PLAN-1167）
+
+回执 `cells[]` 对列表 cell 增 `"elements": {kind, type, width, record_size, offsets, fields[]}`
+与 `element_entry`；`ac.state/1` 加法兼容不升版，缺 `elements` 的列表 cell 由宿主具名拒。
+元素类：`scalar`（4/8B）、`str`、`record`（`fields[]` = name/kind/type/width/offset，声明序）、
+`dyn`/`object`（宿主值型未交 → 装载期具名拒）。
+
+record 元素的答案是 `record_size` 字节镜像（标量按 MIR 偏移）后接每个 `str` 叶的
+`(u32 LE 字节长, UTF-8 字节)`，`needed = record_size + Σ(4+len)`，`cap=0` 探测得 `-needed`。
+元素帧按**模块 global 序号**命名（与 `cells[]` 字段序号不同；D-1167-03）。
+
+`ListFieldView`（`rows[i].field`）落为**零拷贝借用**：`mn_coll_list_peek` + 逐段
+`mn_coll_field_get` + `mn_coll_str_view` 给 `(data, len)`；节点仍由元素/列表持有。
 
 ## 4. 内部机器 ABI
 
@@ -72,6 +88,11 @@
 `acmod.call.status` 错误；析构先逐根 `release` 再卸载。单线程串行派发是当前 epoch 全局指针的
 前提。
 
+宿主值型：`AceStateValue::{Int,Bool,Str,F32,F64,List,Record}`（`Record` 按回执声明序）；
+`List<Record>` 逐元素读回。载荷帧：≤3 字走专用实参形状，更长走**统一字视图**（`u64` 形参，
+Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` + `interval` ⇒ 250ms，
+`acmod.call` 带 int 载荷）。文本叶可显示 `int`/`i64`/`u64`/`str`/`bool`（`true`/`false`）。
+
 ## 8. 未交项
 
 - 组件前门的**嵌套字段写**（`.rec.field = …`）仍被 AGE 视图投影拒；探针用整 record 赋值覆盖。
@@ -79,8 +100,9 @@
 - 宿主多线程派发需重新设计 epoch 绑定（当前仅单线程）。
 - `GlobalTake` 的端到端负控需包访问器产者。
 - 真窗帧渲染证据待交互桌面复跑（本计划在非交互会话只验证装载与 0 错误）。
-- 宿主未接 record cell 读回（`AceStateValue` 无 record 变体）；宿主 `state_mode: module` 路径在
-  本计划后失去自动化覆盖（固定组用例全走根模式）。
+- `dyn`/`object` 列表元素与嵌套 `List`/变体元素仍无宿主值型（装载期具名拒）。
+- 宿主 `state_mode: module` 路径在本计划后失去自动化覆盖（固定组用例全走根模式）。
+- List 写回"释放恰一次"未以运行时计数器直接断言（epoch 队列 + 回滚/重写用例间接覆盖；D-1167-09）。
 - 所有权计数（`invalid_frees`/`live_bytes`）只在非门禁探针的 stderr 轨迹里；门禁用例断言值与隔离，
   不直接读运行时摘要（D-1165-03）。
 - 单源两实例无法制造"仅一个 init 失败"：缺按实例的故障注入通道，宿主用例只能见证两个实例同时停用

@@ -1,18 +1,18 @@
 ---
 plan_id: PLAN-1167
-status: executing              # drafting → executing → execution_done → reviewed → archived
+status: reviewed              # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-list-state-carrier
 author: [Codex]
 created_at: 2026-11-30
 updated_at: 2026-11-30
 
 # /auto-plan:review 结束时填写：
-supersedes_spec_components: []
+supersedes_spec_components: ["auto-ac/native-instance-state.md"]
 new_spec_components: []
-touched_goals: []             # 引用 docs/specs/goals.md 的 GOAL-NNN
+touched_goals: []             # 无 GOAL 状态变更：本计划交付 AC 车道能力，W2 进度记在 1097
 
 affects: [auto-ac, autoui]
-current_step: 1
+current_step: 5
 total_steps: 5
 ---
 
@@ -264,10 +264,51 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 - **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
       `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
       下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。
-- [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
-- [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
+- [x] T-04 L3 负控与 WAVE2（`27f592c1f1` + `34d95567d8`）：V-1167-NEG 由既有具名拒用例承担
+      （元素形状/元素类/`elements` 缺失）；新增回滚用例（写后失败恢复旧列表，`acmod_list_cell_lane`
+      **11/11**）与记录列表身份用例（**负控**：换回 `value.vt` 即红）。四页（012/013/014/024）
+      进 WAVE2 通项，全量 **71/107**（本轮起点 66/107，无回归）。
+      V-1167-WRITE 的"释放恰一次"以 epoch 队列 + 回滚/重写用例间接覆盖，未用运行时计数器直接断言
+      （D-1167-09）。
+- [x] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 回填（见复审记录与 1097 r42）。
 
 ## 复审记录
+
+### 2026-11-30 独立复核（PLAN-1167 T-04/T-05）
+
+**AC 审计（逐条对代码与实测，勾选即断言）**
+
+| AC | 结论 | 证据 |
+|---|---|---|
+| AC-01 布局与 lowering | 通过 | `acmod_list_cell_lane`（scalar/str/record 构建 + 读回 + 写 + 元素视图，**11/11**）；不可承载元素形状在 `list_element_meta` 具名拒（`acmod.state.unsupported-element`）；`acmod_state_lane` **8/8** |
+| AC-02 宿主读回 | 通过 | `ace_node_desktop_ac` **20/20**（单线程；record 断言已翻转）；页级 012/013/014/024 状态读回（`hourly=list:8`、`daily=list:5`、`seed=list:6`、`monthly=list:6`、`st_todos` 7 条记录） |
+| AC-03 写回与释放 | 部分按设计、按记录降级 | 写后读（同调用/跨调用）**2 例绿**；回滚复原 **1 例绿**（写后除零失败 → 旧列表可读、`release` 仍成功）。"释放恰一次"无宿主可达计数器 → **D-1167-09** |
+| AC-04 负控 | 通过 | 越界元素/缺 `elements`/不支持的 element 形状均为具名拒（既有用例）；D-1167-08 的记录列表用例带真负控（回退修复即红） |
+| AC-05 WAVE2 与无回归 | 通过 | 107 输入 **71 通**（起点 66）；逐输入比对仅 012/013/014/024/menubar 由失败转通，无回退 |
+| AC-REVIEW | 通过（含三项记录） | 见下 |
+
+**所有权/epoch 纪律**：List cell 是 16B `Cell` 像，根持一个引用；`GlobalGet` 借用像（`owned=0`）、
+`GlobalSet` 按 MOVE 清零源像、同一 bits 不 drop（D-1167-01）；退出清扫在**失败块一次**执行
+（D-1167-03）；回滚按快照恢复并按 ledger 释放本 epoch 未被引用的分配（回滚用例见证）。
+`ListFieldView` 为零拷贝借用，节点仍由元素/列表持有（与 `StrView` 同纪律）。
+
+**宿主协议 fail-closed**：缺 `elements`、`dyn`/`object` 元素、`record` 无字段描述、payload 超 7 字、
+未知消息一律具名拒；未见静默丢弃路径。
+
+**健康检查**：本分支新增/修改的 auto-lang 文件 `rustfmt` 干净（core `resolve.rs` 保持既有长行风格，
+强格式化会牵动约 1100 行无关代码，故不入）；无游离 `dbg!`/无条件 `println!`（`ACE_DUMP_MIR`/
+`ACE_DEBUG_MODEL_TYPE` 均为环境变量门控的诊断钩，留作量测手段）；`cargo build -p ace-native` 无新警告
+（既有 4 条在基线同样存在）。
+
+**遗漏/延后/Workaround 扫描（均登记，未静默）**
+
+- D-1167-08 已关闭；D-1167-09（"释放恰一次"计数器断言）新登记。
+- `dyn`/`object` 列表元素、嵌套 `List`/variant 元素仍具名拒（Design 66 的"不做"面，非延后）。
+- 包/模块门 34 页、`http.client/1` 1 页属 1097 包派生面与 HTTP 宿主面，不在本计划范围。
+- 真窗帧（V-AC-DESKTOP）需交互式桌面，归 1097。
+
+**规范影响**：重写 `docs/specs/auto-ac/native-instance-state.md`（§2 布局、§3 帧表、新增 §3a、
+§7 宿主值型/载荷帧/Tick、§8 未交项）。无 GOAL 状态变更（W2 进度记在 1097 账本）。
 
 ## 待澄清事项
 
