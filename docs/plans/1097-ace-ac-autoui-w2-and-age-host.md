@@ -1089,3 +1089,13 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   ——即使注解可推，016 仍有 owned 元素所有权面。
 - **结论**：016 需要“AGE 面返回注解推断 + owned 元素所有权”两个面，不是单一接线修复；本轮不加代码，
   WAVE2 保持 **81/107**。诊断证据：`wave2-diag-016.json`；源与 core 探针已回退。
+
+### 2026-11-30 r53 · 重复 `on` handler 合并：code-editor 越过重复门，前移到 AC-HOST
+
+- **实现**（auto-lang `05e92af9ef`）：root 事件车道把同消息的多个 `on Msg` 体按声明序合并
+  （stmts/assigns/channel_calls 顺序拼接；参数形状或 unprojected 体不同仍具名拒）；非 root 面
+  保持单 handler 严格门（plan979 重复用例 30/30 不变）。
+- **结果**：`widgets/code-editor` 越过 `source.age.component-duplicate`，前移到
+  `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1`（需要 AC-HOST widget 服务，
+  能力面 D-1097-13）。WAVE2 仍 **81/107**、无回归（`wave2-p08-107.json`）。
+- **回归**：`ace-core --lib` 124 过 / 2 红（master 既有）；`ace_node_desktop_ac` 20/20。
