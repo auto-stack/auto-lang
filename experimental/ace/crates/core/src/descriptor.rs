@@ -3653,6 +3653,9 @@ impl<'d> Binder<'d> {
                             | Some(hir::HirDomain::HostConsole)
                             | Some(hir::HirDomain::Collections)
                             | Some(hir::HirDomain::Closures)
+                            // PLAN-1167 T-03 (AC-HOST): the AGE package face
+                            // carries widget-host Unit results (`storage.set`).
+                            | Some(hir::HirDomain::TextRecord)
                     ) =>
             {
                 // PLAN-862: the entry-unit result word. PLAN-864: also the

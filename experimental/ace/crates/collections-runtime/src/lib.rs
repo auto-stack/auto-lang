@@ -1230,6 +1230,116 @@ pub unsafe extern "system" fn mn_coll_str_copy(dst: *mut u8, cap: i32, bits: u64
         Err(e) => e,
     }
 }
+// PLAN-1167 T-03 (AC-HOST): the in-module widget-host storage service.
+// A fixed table of owned key/value buffers; `get` copies the value out, `set`
+// replaces or inserts (old buffers are freed through the text runtime).
+const STORAGE_CAP: usize = 64;
+struct StorageEntry {
+    key: *mut u8,
+    key_len: usize,
+    value: *mut u8,
+    value_len: usize,
+}
+const EMPTY_ENTRY: StorageEntry = StorageEntry {
+    key: core::ptr::null_mut(),
+    key_len: 0,
+    value: core::ptr::null_mut(),
+    value_len: 0,
+};
+static mut STORAGE: [StorageEntry; STORAGE_CAP] = [EMPTY_ENTRY; STORAGE_CAP];
+static mut STORAGE_LEN: usize = 0;
+
+unsafe fn storage_find(key: &[u8]) -> Option<usize> {
+    for index in 0..STORAGE_LEN {
+        let entry = &STORAGE[index];
+        if entry.key_len == key.len()
+            && (key.is_empty() || core::slice::from_raw_parts(entry.key, entry.key_len) == key)
+        {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// `ac_rt_storage_get(key, key_len, out, cap) -> i32`: the value's byte length
+/// (`0` when absent), `-len` when the buffer is short, a negative runtime
+/// status on failure.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_storage_get(
+    key: *const u8,
+    key_len: i32,
+    out: *mut u8,
+    cap: i32,
+) -> i32 {
+    if key_len < 0 || cap < 0 {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let key = core::slice::from_raw_parts(key, key_len as usize);
+    let Some(index) = storage_find(key) else {
+        return 0;
+    };
+    let entry = &STORAGE[index];
+    let len = entry.value_len;
+    if (cap as usize) < len {
+        return -(len as i32);
+    }
+    if len > 0 {
+        core::ptr::copy_nonoverlapping(entry.value, out, len);
+    }
+    len as i32
+}
+
+/// `ac_rt_storage_set(key, key_len, value, value_len) -> i32`: `0` on success,
+/// a negative runtime status on failure (table full / allocation).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_storage_set(
+    key: *const u8,
+    key_len: i32,
+    value: *const u8,
+    value_len: i32,
+) -> i32 {
+    if key_len < 0 || value_len < 0 {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let mut actual_value = 0;
+    let new_value = ac_rt_own_from_lit(value, value_len, &mut actual_value);
+    if actual_value < 0 {
+        return actual_value;
+    }
+    let key = core::slice::from_raw_parts(key, key_len as usize);
+    if let Some(index) = storage_find(key) {
+        let entry = &mut STORAGE[index];
+        ac_rt_own_free(entry.value);
+        entry.value = new_value;
+        entry.value_len = actual_value as usize;
+        return 0;
+    }
+    if STORAGE_LEN >= STORAGE_CAP {
+        ac_rt_own_free(new_value);
+        return RESOURCE;
+    }
+    let mut actual_key = 0;
+    let new_key = ac_rt_own_from_lit(key.as_ptr(), key_len, &mut actual_key);
+    if actual_key < 0 {
+        ac_rt_own_free(new_value);
+        return actual_key;
+    }
+    STORAGE[STORAGE_LEN] = StorageEntry {
+        key: new_key,
+        key_len: actual_key as usize,
+        value: new_value,
+        value_len: actual_value as usize,
+    };
+    STORAGE_LEN += 1;
+    0
+}
+
 #[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_len_bytes(bits: u64) -> i32 {
     match of_kind(bits, TEXT) {

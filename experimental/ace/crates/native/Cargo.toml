@@ -60,6 +60,10 @@ path = "tests/acmod_state_lane.rs"
 [[test]]
 name = "acmod_list_cell_lane"
 path = "tests/acmod_list_cell_lane.rs"
+[[test]]
+name = "acmod_storage_host"
+path = "tests/acmod_storage_host.rs"
+
 
 
 [[test]]

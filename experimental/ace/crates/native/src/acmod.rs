@@ -203,7 +203,7 @@ pub fn build(
     // which embeds its own text runtime copy — linking the standalone text
     // lib too would define every `ac_rt_*` twice. A module without list
     // cells keeps the text lib alone.
-    let libs = support_lib_plan(&program, text_lib.as_ref(), support_libs)?;
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
@@ -470,14 +470,22 @@ pub fn build_root(
 /// runtime, so exactly one of them is linked.
 fn support_lib_plan(
     program: &ace_core::source::age_component::ComponentEventProgram,
+    module: &MirModule,
     text_lib: Option<&std::path::PathBuf>,
     support_libs: &[std::path::PathBuf],
 ) -> Result<Vec<std::path::PathBuf>, MnError> {
-    let needs_collections = program
-        .cell_names
+    // A list cell needs the collections runtime; so does the in-module
+    // widget-host storage service (PLAN-1167 T-03 AC-HOST).
+    let needs_storage_service = module
+        .host_imports
         .iter()
-        .enumerate()
-        .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false));
+        .any(|h| h.symbol.starts_with("auto.widget.storage."));
+    let needs_collections = needs_storage_service
+        || program
+            .cell_names
+            .iter()
+            .enumerate()
+            .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false));
     if needs_collections {
         let collections = support_libs.get(1).cloned().ok_or_else(|| {
             MnError::Infra(
@@ -540,7 +548,7 @@ fn build_root_from_program(
     // which embeds its own text runtime copy — linking the standalone text
     // lib too would define every `ac_rt_*` twice. A module without list
     // cells keeps the text lib alone.
-    let libs = support_lib_plan(&program, text_lib.as_ref(), support_libs)?;
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
     let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,

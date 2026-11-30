@@ -1160,6 +1160,88 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(())
     }
 
+    /// PLAN-1167 T-03 (AC-HOST): `storage.get(key)` — read through a 4 KiB
+    /// stack scratch, then an owned text result (absent key = empty).
+    fn emit_storage_get(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let key = args
+            .first()
+            .copied()
+            .ok_or_else(|| "storage.get needs a key argument".to_string())?;
+        let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
+        const SCRATCH: u32 = 4096;
+        let ss = self.fb.create_sized_stack_slot(
+            cranelift_codegen::ir::StackSlotData::new(
+                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                SCRATCH,
+                3,
+            ),
+        );
+        let buf = self.fb.ins().stack_addr(types::I64, ss, 0);
+        let cap = self.fb.ins().iconst(types::I32, i64::from(SCRATCH));
+        let r = self.coll_i32_call(
+            "ac_rt_storage_get",
+            &[types::I64, types::I32, types::I64, types::I32],
+            &[kp, kl, buf, cap],
+        )?;
+        let zero = self.fb.ins().iconst(types::I32, 0);
+        let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
+        let fail = self.ensure_status_fail_block();
+        let pre = self.fb.create_block();
+        let owned = self.fb.create_block();
+        self.fb.append_block_param(owned, types::I32);
+        self.fb.ins().brif(bad, pre, &[], owned, &[r.into()]);
+        self.fb.switch_to_block(pre);
+        self.fb.seal_block(pre);
+        self.emit_exit_sweep(None)?;
+        let minus_one = self.fb.ins().iconst(types::I32, -1);
+        self.fb.ins().jump(fail, &[minus_one.into()]);
+        self.fb.switch_to_block(owned);
+        self.fb.seal_block(owned);
+        let len = self.fb.block_params(owned)[0];
+        let is_empty = self.fb.ins().icmp_imm(IntCC::Equal, len, 0);
+        let ret_empty = self.fb.create_block();
+        let ret_copy = self.fb.create_block();
+        self.fb.ins().brif(is_empty, ret_empty, &[], ret_copy, &[]);
+        self.fb.switch_to_block(ret_empty);
+        self.fb.seal_block(ret_empty);
+        self.zero_pair(dst)?;
+        let join = self.fb.create_block();
+        self.fb.ins().jump(join, &[]);
+        self.fb.switch_to_block(ret_copy);
+        self.fb.seal_block(ret_copy);
+        let (p, l) =
+            self.abic_call("ac_rt_own_from_lit", &[types::I64, types::I32], &[buf, len])?;
+        self.negative_guard(l)?;
+        self.replace_owned_text(dst, p, l)?;
+        self.fb.ins().jump(join, &[]);
+        self.fb.switch_to_block(join);
+        self.fb.seal_block(join);
+        Ok(())
+    }
+
+    /// PLAN-1167 T-03 (AC-HOST): `storage.set(key, value)` answers the unit
+    /// status (`0`/negative).
+    fn emit_storage_set(&mut self, dst: u32, args: &[u32]) -> Result<(), String> {
+        let key = args
+            .first()
+            .copied()
+            .ok_or_else(|| "storage.set needs a key".to_string())?;
+        let value = args
+            .get(1)
+            .copied()
+            .ok_or_else(|| "storage.set needs a value".to_string())?;
+        let (kp, kl) = (self.use_ptr(key)?, self.use_len(key)?);
+        let (vp, vl) = (self.use_ptr(value)?, self.use_len(value)?);
+        let r = self.coll_i32_call(
+            "ac_rt_storage_set",
+            &[types::I64, types::I32, types::I64, types::I32],
+            &[kp, kl, vp, vl],
+        )?;
+        self.negative_guard(r)?;
+        self.def_scalar(dst, r)?;
+        Ok(())
+    }
+
     fn console_write_ref(&mut self) -> Result<FuncRef, String> {
         if let Some(r) = self.console_write {
             return Ok(r);
@@ -3691,6 +3773,26 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::PlatformCall { dst, host, args } if self.mode.allows_host_calls() => {
                 self.emit_console_platform_call(*dst, *host, args)?;
+            }
+            // PLAN-1167 T-03 (AC-HOST): the widget-host storage service is
+            // served in-module by the collections runtime's storage table.
+            MirInstr::PlatformCall { dst, host, args } if self.mode == LowerMode::Stateful => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                match symbol.as_str() {
+                    "auto.widget.storage.get.v1" => self.emit_storage_get(*dst, args)?,
+                    "auto.widget.storage.set.v1" => self.emit_storage_set(*dst, args)?,
+                    _ => {
+                        return Err(format!(
+                            "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host \
+                             service (AC-HOST) and is outside this lane"
+                        ))
+                    }
+                }
             }
             // PLAN-1167 T-03: a widget-host call (`auto.widget.*`, e.g.
             // `storage.get` on the platform-call path) is the hosted service
