@@ -262,9 +262,10 @@ pub fn build(
     // zero-argument I32 function and no owned global moves.
     emit::admit_program_startup(&module)?;
 
-    if std::env::var("AC_DUMP_MIR").is_ok() {
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!("ZZMIR ENTER funcs={}", module.funcs.len());
         for f in &module.funcs {
-            eprintln!("MIR fn {} slots:", f.name);
+            eprintln!("ZZMIR fn {} slots:", f.name);
             for (i, sl) in f.slots.iter().enumerate() {
                 eprintln!("  s{i} ty={} kind={:?}", sl.ty, sl.kind);
             }
@@ -519,7 +520,7 @@ fn build_root_from_program(
     support_libs: &[std::path::PathBuf],
     package: Option<(&str, &[(String, String)])>,
 ) -> Result<AcmodProduct, MnError> {
-    if std::env::var("AC_DUMP_MIR").is_ok() {
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
     }
     let init_names = [program.init_def_id.clone()];
@@ -542,6 +543,15 @@ fn build_root_from_program(
         module
             .capabilities
             .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
+    }
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!("ZZMIR ENTER funcs={}", module.funcs.len());
+        for f in &module.funcs {
+            eprintln!("ZZMIR fn {} blocks={}", f.name, f.blocks.len());
+            for b in &f.blocks {
+                eprintln!("ZZMIR  block insns={}", b.instrs.len());
+            }
+        }
     }
     ace_av_core::mir_verify::verify_mir(&module)
         .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
@@ -656,19 +666,6 @@ fn build_root_from_program(
         });
     }
 
-    if std::env::var("AC_DUMP_MIR").is_ok() {
-        for f in &module.funcs {
-            eprintln!("MIR fn {} slots:", f.name);
-            for (i, sl) in f.slots.iter().enumerate() {
-                eprintln!("  s{i} ty={} kind={:?}", sl.ty, sl.kind);
-            }
-            for b in &f.blocks {
-                for ins in &b.instrs {
-                    eprintln!("  {ins:?}");
-                }
-            }
-        }
-    }
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
@@ -848,7 +845,7 @@ pub fn build_root_package(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
-    if std::env::var("AC_DUMP_MIR").is_ok() {
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
         eprintln!("BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}", units.len());
     }
     let checked = ace_core::source::age_package::compile_age_package_event_program(
