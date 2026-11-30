@@ -780,8 +780,13 @@ fn av_closures_fn_912_accepted_state_export() {
     assert_eq!(f_warm.body_digest, f_cold.body_digest);
     assert_eq!(f_warm.mir_identity, f_cold.mir_identity);
     assert_eq!(f_warm.logical, f_cold.logical);
-    // Producer identity is the live contract set.
-    assert_eq!(warm_state.producer_mir_lowering_version, "5");
+    // Producer identity is the live contract set (the lowering contract
+    // version is compared against the constant, never a frozen literal —
+    // PLAN-1163 T-03 bumped it to v6 with the intrinsic admission).
+    assert_eq!(
+        warm_state.producer_mir_lowering_version,
+        ace_lowering::MIR_LOWERING_VERSION
+    );
     assert_eq!(
         warm_state.producer_closures_schema,
         "auto.mir.av-closures/1"

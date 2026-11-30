@@ -131,6 +131,9 @@ pub(crate) fn admit_layouts(
             | MirType::U32
             | MirType::F32
             | MirType::F64 => {}
+            // PLAN-1163 (T-03): the language lane's Unit token (script
+            // `fn main()` results, print call slots) — kind 0, zero cell.
+            MirType::Unit => {}
             MirType::Dyn | MirType::Nil | MirType::Object { .. } if dynamic => {}
             // PLAN-972 (T-03): capture-free closure VALUES — the inlined
             // unit carries the closure slot type; construction/call instrs
@@ -267,6 +270,9 @@ pub(crate) fn admit_layouts(
                     | MirInstr::ObjectNew { .. }
                     | MirInstr::ObjectGet { .. }
                     | MirInstr::ObjectSet { .. }
+                    // PLAN-1163 (T-03): console/1 print — formatted by the
+                    // runtime helpers above.
+                    | MirInstr::HostCall { .. }
             ) {
                 return Err(unsupported(
                     "instruction",
@@ -1696,6 +1702,59 @@ impl Lower<'_, '_> {
                     .expect("platform status carrier");
                 self.scalar_to(*dst, status);
             }
+            // PLAN-1163 (T-03): the ordinary-language console/1 print face.
+            // The runtime helpers format guest-side (decimal / true-false /
+            // UTF-8 char / raw text + one LF) and write one line per call.
+            MirInstr::HostCall { host, arg } => {
+                let h = self
+                    .m
+                    .host_imports
+                    .get(*host as usize)
+                    .ok_or_else(|| unsupported("host-console", "missing console host declaration"))?;
+                let (arg_ty, stream) = ace_av_core::host::signature(&h.symbol)
+                    .ok_or_else(|| unsupported("host-console", "host symbol is not console/1"))?;
+                let stream = self.i32(if matches!(stream, ace_av_core::host::Stream::Stdout) {
+                    0
+                } else {
+                    1
+                });
+                match arg_ty {
+                    MirType::Str | MirType::StrView => {
+                        let bits = self.bits(*arg);
+                        self.checked(
+                            "mn_coll_console_text",
+                            &[(bits, types::I64), (stream, types::I32)],
+                        )?;
+                    }
+                    MirType::I32 => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_i32",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    MirType::Bool => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_bool",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    MirType::Char => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_char",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    other => {
+                        return Err(unsupported(
+                            "host-console",
+                            format!("console argument type {other:?} is outside the native print helper"),
+                        ))
+                    }
+                }
+            }
             _ => return Err(unsupported("instruction", "unhandled admitted instruction")),
         }
         Ok(())
@@ -2012,7 +2071,26 @@ pub struct WrapperKnobs {
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
 /// i32 process result. No expected value is supplied to the child.
 pub fn emit_wrapper_coff(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, knobs, None, &[], 0)
+    emit_wrapper(entry_symbol, knobs, None, &[], 0, ExitMode::Cell)
+}
+
+/// PLAN-1163 (T-03): the language lane's script entry with a `Dyn` result
+/// — the wrapper unboxes the dynamic cell through `mn_coll_dyn_take` with
+/// the i32 descriptor and exits with the payload (the AV script-exit
+/// contract). A refused take keeps the frozen trap exit (70).
+pub fn emit_wrapper_coff_dyn_entry(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    i32_words: [u64; 4],
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::DynI32(i32_words),
+    )
 }
 
 pub fn emit_wrapper_coff_hosted(
@@ -2020,7 +2098,7 @@ pub fn emit_wrapper_coff_hosted(
     knobs: &WrapperKnobs,
     hosted_caps: Option<(u64, u64)>,
 ) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, knobs, hosted_caps, &[], 0)
+    emit_wrapper(entry_symbol, knobs, hosted_caps, &[], 0, ExitMode::Cell)
 }
 
 pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
@@ -2066,7 +2144,20 @@ pub fn emit_program_wrapper_coff_hosted(
         hosted_caps,
         &initializers,
         module.globals.len(),
+        ExitMode::Cell,
     )
+}
+
+/// PLAN-1163 (T-03): how the wrapper derives the process exit from the
+/// entry's out cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExitMode {
+    /// The out cell IS the i32 result (the frozen cell ABI).
+    #[default]
+    Cell,
+    /// The out cell holds a `Dyn` node; unbox an i32 through
+    /// `mn_coll_dyn_take` (descriptor words carried) and exit with it.
+    DynI32([u64; 4]),
 }
 
 fn emit_wrapper(
@@ -2075,6 +2166,7 @@ fn emit_wrapper(
     hosted_caps: Option<(u64, u64)>,
     initializers: &[String],
     globals: usize,
+    exit_mode: ExitMode,
 ) -> Result<Vec<u8>, MnError> {
     let mut om = ObjectModule::new(
         ObjectBuilder::new(emit::make_isa()?, "mn-coll-start", default_libcall_names())
@@ -2245,7 +2337,79 @@ fn emit_wrapper(
         }
         let r = om.declare_func_in_func(entry, fb.func);
         fb.ins().call(r, &[out]);
-        let result = fb.ins().load(types::I32, MemFlags::new(), out, 0);
+        let result = match exit_mode {
+            ExitMode::Cell => fb.ins().load(types::I32, MemFlags::new(), out, 0),
+            ExitMode::DynI32(words) => {
+                // PLAN-1163: unbox the Dyn result cell into an i32 cell.
+                let slot = fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    16,
+                    3,
+                ));
+                let value_cell = fb.ins().stack_addr(types::I64, slot, 0);
+                let zero = fb.ins().iconst(types::I64, 0);
+                fb.ins().store(MemFlags::new(), zero, value_cell, 0);
+                fb.ins().store(MemFlags::new(), zero, value_cell, 8);
+                let bits = fb.ins().load(types::I64, MemFlags::new(), out, 0);
+                let sig = Signature {
+                    call_conv: CallConv::WindowsFastcall,
+                    params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+                    returns: vec![AbiParam::new(types::I32)],
+                };
+                let mut sig = sig;
+                for _ in 0..4 {
+                    sig.params.push(AbiParam::new(types::I64));
+                }
+                let take = om
+                    .declare_function("mn_coll_dyn_take", Linkage::Import, &sig)
+                    .map_err(backend)?;
+                let take = om.declare_func_in_func(take, fb.func);
+                let mut args = vec![value_cell, bits];
+                for word in words {
+                    args.push(fb.ins().iconst(types::I64, word as i64));
+                }
+                let call = fb.ins().call(take, &args);
+                let status = fb.inst_results(call)[0];
+                // Refusal keeps the frozen trap exit (70) — the unit-level
+                // checked() convention, one layer up.
+                let ok = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
+                let good = fb.create_block();
+                let bad = fb.create_block();
+                fb.ins().brif(ok, good, &[], bad, &[]);
+                fb.switch_to_block(bad);
+                fb.seal_block(bad);
+                let trap_code = fb.ins().iconst(types::I32, 70);
+                let exit_sig = Signature {
+                    call_conv: CallConv::WindowsFastcall,
+                    params: vec![AbiParam::new(types::I32)],
+                    returns: vec![],
+                };
+                let exit = om
+                    .declare_function("ExitProcess", Linkage::Import, &exit_sig)
+                    .map_err(backend)?;
+                let exit = om.declare_func_in_func(exit, fb.func);
+                fb.ins().call(exit, &[trap_code]);
+                fb.ins().return_(&[]);
+                fb.switch_to_block(good);
+                fb.seal_block(good);
+                let value = fb.ins().load(types::I32, MemFlags::new(), value_cell, 0);
+                // Release the entry's moved Dyn cell and the unboxed value
+                // cell — the process is about to exit and the live audit
+                // runs first (mn_coll_summary).
+                let drop_sig = Signature {
+                    call_conv: CallConv::WindowsFastcall,
+                    params: vec![AbiParam::new(types::I64)],
+                    returns: vec![],
+                };
+                let drop = om
+                    .declare_function("mn_coll_drop", Linkage::Import, &drop_sig)
+                    .map_err(backend)?;
+                let drop = om.declare_func_in_func(drop, fb.func);
+                fb.ins().call(drop, &[value_cell]);
+                fb.ins().call(drop, &[out]);
+                value
+            }
+        };
         if let Some(frame) = globals_frame {
             let sig = Signature {
                 call_conv: CallConv::WindowsFastcall,

@@ -80,6 +80,26 @@ pub fn cranelift_sig_of_for(
     ty: u32,
     conv: CallConv,
 ) -> Result<Signature, MnError> {
+    private_signature(module, ty, conv, false)
+}
+
+/// PLAN-1163 (T-03): the language lane's private signature — identical to
+/// [`cranelift_sig_of_for`] except that a `Unit` RESULT is admitted as the
+/// no-return shape (the language lowering's script-body/print call slots).
+pub fn cranelift_sig_of_language(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+) -> Result<Signature, MnError> {
+    private_signature(module, ty, conv, true)
+}
+
+fn private_signature(
+    module: &MirModule,
+    ty: u32,
+    conv: CallConv,
+    unit_result: bool,
+) -> Result<Signature, MnError> {
     let Some(sig) = module.sig_of(ty) else {
         return Err(MnError::Unsupported(
             "fn-sig",
@@ -161,6 +181,8 @@ pub fn cranelift_sig_of_for(
         Some(MirType::List(_)) | Some(MirType::Variant(_)) => {
             vec![AbiParam::new(cranelift_codegen::ir::types::I64)]
         }
+        // PLAN-1163 (T-03): the language lane's Unit result — no value.
+        Some(MirType::Unit) if unit_result => vec![],
         Some(_) => {
             return Err(MnError::Unsupported(
                 "result",
@@ -212,6 +234,79 @@ fn has_foreign(unit: &MirModule) -> bool {
                 .any(|i| matches!(i, ace_av_core::mir::MirInstr::ForeignCall { .. }))
         })
     })
+}
+
+/// PLAN-1163 (T-03): the language lane's host-call admission. The lane
+/// keeps the console/1 host surface (the ordinary Auto source's `print`
+/// spellings) and the frozen platform op table; a HostCall whose declared
+/// symbol is not a console/1 symbol, or a PlatformCall outside the table
+/// (or of the net category), is a named rejection — never a silent drop.
+fn admit_language_host_calls(unit: &MirModule) -> Result<(), MnError> {
+    for f in &unit.funcs {
+        for b in &f.blocks {
+            for i in &b.instrs {
+                match i {
+                    ace_av_core::mir::MirInstr::HostCall { host, .. } => {
+                        let Some(h) = unit.host_imports.get(*host as usize) else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host declaration {host} is missing in the unit"),
+                            ));
+                        };
+                        if ace_av_core::host::signature(&h.symbol).is_none() {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host symbol `{}` is not a console/1 symbol", h.symbol),
+                            ));
+                        }
+                    }
+                    ace_av_core::mir::MirInstr::PlatformCall { host, args, .. } => {
+                        let Some(h) = unit.host_imports.get(*host as usize) else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("host declaration {host} is missing in the unit"),
+                            ));
+                        };
+                        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol)
+                        else {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!(
+                                    "host symbol `{}` is not a supported platform.* symbol",
+                                    h.symbol
+                                ),
+                            ));
+                        };
+                        if spec.category == ace_av_core::platform_io::CATEGORY_NET {
+                            return Err(MnError::Unsupported(
+                                "native.net-unsupported",
+                                format!(
+                                    "platform.net `{}` is outside the native support domain",
+                                    h.symbol
+                                ),
+                            ));
+                        }
+                        if spec.params.len() != args.len() {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("platform symbol `{}` arity mismatch", h.symbol),
+                            ));
+                        }
+                        // The same structural capability/dimension checks the
+                        // console lane applies to a platform declaration.
+                        if let Err(err) = ace_av_core::platform_io::validate_import(unit, h, spec) {
+                            return Err(MnError::Unsupported(
+                                "host-console",
+                                format!("{}: {}", err.code, err.message),
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// PLAN-947: the console-lane admission door. Admits ONLY the host-console
@@ -688,6 +783,24 @@ pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
     .map(|(object, _)| object)
 }
 
+/// PLAN-1163 (T-03): the ordinary-language lane's unit object — the
+/// `Language` emission mode (numeric value surface + console/1 host calls
+/// + the Unit token value), the private ABI with the Unit no-return shape,
+/// and the console/1 host-call door. Link accepts the console shim object
+/// the host calls dispatch to.
+pub fn emit_language_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
+    emit_unit_coff_impl(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        None,
+    )
+    .map(|(object, _)| object)
+}
+
 /// PLAN-1000 F-1000-01 (owner option a): the trap-probe observation build
 /// of one unit — the production `Numeric` lowering with reason-carrying
 /// trap branches (`mn_typed_trap` import, resolved by the typed-entry
@@ -785,6 +898,14 @@ fn emit_unit_coff_impl(
         }
     } else {
         admit_unit(unit)?;
+        // PLAN-1163 (T-03): the language lane's host-call door — every live
+        // HostCall must index a declared console/1 import the shared
+        // av-core host contract knows, and any PlatformCall must resolve
+        // through the frozen platform op table (the platform shim object
+        // is linked by the caller when present).
+        if mode == lower::LowerMode::Language {
+            admit_language_host_calls(unit)?;
+        }
     }
     let mut workspace = match resources {
         Some(resources) => {
@@ -832,7 +953,13 @@ fn emit_unit_coff_impl(
             continue;
         }
         let logical = symbols::import_symbol(&unit.owner, &imp.symbol)?;
-        let sig = cranelift_sig_of_for(unit, imp.sig, conv)?;
+        // PLAN-1163: the language lane admits the Unit no-return shape on
+        // every import signature, exactly like the unit's own entry.
+        let sig = if mode == lower::LowerMode::Language {
+            cranelift_sig_of_language(unit, imp.sig, conv)?
+        } else {
+            cranelift_sig_of_for(unit, imp.sig, conv)?
+        };
         let id = om
             .declare_function(&logical, Linkage::Import, &sig)
             .map_err(|e| MnError::Backend(format!("declare import {}: {e}", logical)))?;
@@ -893,7 +1020,11 @@ fn emit_unit_coff_impl(
         }
     }
 
-    let fn_sig = cranelift_sig_of_for(unit, f.sig, conv)?;
+    let fn_sig = if mode == lower::LowerMode::Language {
+        cranelift_sig_of_language(unit, f.sig, conv)?
+    } else {
+        cranelift_sig_of_for(unit, f.sig, conv)?
+    };
     let symbol = symbols::function_symbol(&unit.owner, &f.name);
     let fid = om
         .declare_function(&symbol, Linkage::Export, &fn_sig)
@@ -901,7 +1032,9 @@ fn emit_unit_coff_impl(
 
     // PLAN-947: console units with a live host call target the console
     // shim import (resolved by the shim object at the console link).
-    let console_write = if console || sched.is_some() {
+    // PLAN-1163: the language lane shares the same host-call emission, so
+    // its units declare the shim under `Language` mode too.
+    let console_write = if console || sched.is_some() || mode == lower::LowerMode::Language {
         let uses_host = f.blocks.iter().any(|b| {
             b.instrs
                 .iter()

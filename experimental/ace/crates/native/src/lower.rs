@@ -75,6 +75,17 @@ pub enum LowerMode {
     /// scheduler profile is an aggregates superset) plus the SCHED_* task
     /// operations and the console/1 host imports scheduler modules carry.
     Sched,
+    /// PLAN-1163 (T-03): the ordinary-language native lane — the `Numeric`
+    /// value surface point for point, plus the two facts the ordinary
+    /// Auto source form needs that the frozen source lanes never carried:
+    /// (a) console/1 `HostCall` emission (the same guest-side formatting +
+    /// `mn_console_write` shim the console lane owns), and (b) the
+    /// language lowering's `Unit` value (script `fn main()` bodies and
+    /// print-intrinsic slots) as a zero-representation token. Everything
+    /// else — wide carriers, checked numerics, the data/owned instruction
+    /// set — is identical to `Numeric`, so the lane cannot silently widen
+    /// the frozen surface.
+    Language,
 }
 
 impl LowerMode {
@@ -85,7 +96,11 @@ impl LowerMode {
     pub fn numeric_lane(self) -> bool {
         matches!(
             self,
-            LowerMode::Numeric | LowerMode::Program | LowerMode::TrapProbe | LowerMode::Sched
+            LowerMode::Numeric
+                | LowerMode::Program
+                | LowerMode::TrapProbe
+                | LowerMode::Sched
+                | LowerMode::Language
         )
     }
 
@@ -98,6 +113,7 @@ impl LowerMode {
                 | LowerMode::Program
                 | LowerMode::TrapProbe
                 | LowerMode::Sched
+                | LowerMode::Language
         )
     }
 
@@ -107,10 +123,14 @@ impl LowerMode {
         matches!(self, LowerMode::Typed | LowerMode::TrapProbe)
     }
 
-    /// The lane admits console/1 host calls (console/1 lane and the
-    /// scheduler modules that print from main and from task drivers).
+    /// The lane admits console/1 host calls (console/1 lane, the scheduler
+    /// modules that print from main and from task drivers, and PLAN-1163's
+    /// ordinary-language lane where `print` is the shared source surface).
     pub fn allows_host_calls(self) -> bool {
-        matches!(self, LowerMode::Console | LowerMode::Sched)
+        matches!(
+            self,
+            LowerMode::Console | LowerMode::Sched | LowerMode::Language
+        )
     }
 }
 
@@ -283,6 +303,12 @@ pub fn emit_function(
             }
             Some(MirType::RecordView(_)) => SlotRep::View(fb.declare_var(types::I64)),
             Some(MirType::MutRef) => SlotRep::Token,
+            // PLAN-1163 (T-03): the language lane's Unit value is a
+            // zero-representation token (script `fn main()` results and the
+            // print intrinsics' call slots). No instruction may READ a
+            // Unit slot — verify already forces every consumer to be
+            // unit-typed; the token simply carries no machine value.
+            Some(MirType::Unit) if mode == LowerMode::Language => SlotRep::Token,
             // PLAN-891 typed carriers: I64/U64/F64 ride I64, F32 rides
             // I32 (low 32 bits, 4-byte storage). Logical kinds stay
             // distinct in admission/fingerprints; the carrier is machine
@@ -2786,8 +2812,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                                 str_args.push(*arg);
                             }
                         }
-                        MirType::Record(_) | MirType::RecordView(_) => {
+                        // PLAN-1163 (T-03): a borrowed record parameter
+                        // crosses as the caller's ADDRESS — a RecordView
+                        // slot already holds that pointer (`View`), while
+                        // an owned Record slot is the aggregate storage.
+                        MirType::Record(_) => {
                             argv.push(self.agg_addr(*arg)?);
+                        }
+                        MirType::RecordView(_) => {
+                            argv.push(self.view_addr(*arg)?);
                         }
                         _ => {
                             return self.reject(
@@ -2833,6 +2866,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     MirType::Record(_) | MirType::RecordView(_) => {
                         let out = self.agg_addr(*dst)?;
                         argv.push(out);
+                        self.fb.ins().call(r, &argv);
+                    }
+                    // PLAN-1163 (T-03): a Unit result is a call with no
+                    // value — the language lane's script-body calls. The
+                    // dst slot is a zero-representation token, so nothing
+                    // is stored; verify keeps every consumer unit-typed.
+                    MirType::Unit if self.mode == LowerMode::Language => {
                         self.fb.ins().call(r, &argv);
                     }
                     _ => {
@@ -4431,6 +4471,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let size = self.record_size_of(ty)?;
                         let src = self.agg_addr(*value)?;
                         self.copy_agg_bytes(out, src, size, ty);
+                        self.fb.ins().return_(&[]);
+                    }
+                    // PLAN-1163 (T-03): a Unit return carries no value —
+                    // the language lane's script bodies return nothing.
+                    MirType::Unit if self.mode == LowerMode::Language => {
                         self.fb.ins().return_(&[]);
                     }
                     other => {

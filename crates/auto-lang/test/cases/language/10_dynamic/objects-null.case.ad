@@ -33,14 +33,9 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -88,14 +83,9 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -135,14 +125,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -191,14 +176,9 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -278,14 +258,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 4
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 4
-
 
 ## Case: 070-object-field-bool-key
 id: "legacy.07_objects.003_object_field_bool_key"
@@ -315,14 +290,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 4
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 4
-
 
 ## Case: 080-obj-set
 id: "legacy.07_objects.004_obj_set"
@@ -390,14 +360,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.type-mismatch on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 10
-
 
 ## Case: 100-inline-map
 id: "legacy.07_objects.006_inline_map"
@@ -443,14 +408,9 @@ inline_map: all assertions passed
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.unsupported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 110-nested-object-y
 id: "legacy.07_objects.006_nested_object_y"
@@ -480,14 +440,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 20
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.type-mismatch on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 20
-
 
 ## Case: 120-json
 id: "legacy.07_objects.007_json"
@@ -596,14 +551,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 600
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.type-mismatch on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 600
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -652,14 +602,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 600
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 600
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -703,14 +648,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.type-mismatch on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 30
-
 
 ## Case: 170-legacy-15-nested-mutation-003-multiple-fields
 id: "legacy.15_nested_mutation.003_multiple_fields"
@@ -743,14 +683,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 600
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at Bind/source.type-mismatch on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 600
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -794,14 +729,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 30
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 30
-
 
 ## Case: 190-legacy-15-nested-mutation-007-array-of-obj-field
 id: "legacy.15_nested_mutation.007_array_of_obj_field"
@@ -832,14 +762,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 10
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 10
-
 
 ## Case: 200-legacy-15-nested-mutation-008-obj-array-element
 id: "legacy.15_nested_mutation.008_obj_array_element"
@@ -871,13 +796,12 @@ exit: 10
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 10
-
 
 ## Case: 210-legacy-15-nested-mutation-011-three-level
 id: "legacy.15_nested_mutation.011_three_level"
@@ -908,14 +832,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 200
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 200
-
 
 ## Case: 220-legacy-15-nested-mutation-012-deep-array-obj
 id: "legacy.15_nested_mutation.012_deep_array_obj"
@@ -946,14 +865,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 25
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 25
-
 
 ## Case: 230-legacy-15-nested-mutation-014-out-of-bounds-error
 id: "legacy.15_nested_mutation.014_out_of_bounds_error"
@@ -1018,14 +932,9 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -1143,13 +1052,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 280-heterogeneous-list
 id: "av.parity.1084.heterogeneous-list"
@@ -1241,13 +1149,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -1385,14 +1292,9 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -1587,13 +1489,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.nil-op: binary `+` cannot mix nil with `i32`"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 370-null-boxed-callee
 id: "av.parity.1084.null-boxed-callee"
@@ -1694,13 +1595,12 @@ TypeError: 'NoneType' object is not iterable
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.iterate-scrutinee: `for` requires a Range, List, or Iter<T>, found `nil`"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Notes
 
@@ -1744,13 +1644,12 @@ None
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Notes
 
@@ -1799,13 +1698,12 @@ TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.nil-op: binary `+` cannot mix nil with `i32`"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Notes
 
@@ -1850,13 +1748,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1163-02"
+skip-reason: "native trap exit 70 vs AV 42 on this shape"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ## Case: 420-duplicate-int-key
 id: "av.parity.1084.duplicate-int-key"

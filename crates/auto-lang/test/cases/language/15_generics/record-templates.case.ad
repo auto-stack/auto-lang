@@ -337,13 +337,12 @@ exit: 42
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.syntax"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d_size_adb6bc050a6d36ea`: mn.unsupported.instruction: owned field extraction must use FieldMove"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 42
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"

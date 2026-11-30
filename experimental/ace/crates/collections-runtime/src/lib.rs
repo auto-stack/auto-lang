@@ -410,6 +410,116 @@ fn write_out(buf: &[u8]) {
     }
 }
 
+/// PLAN-1163 (T-03): the ordinary-language lane's console/1 print face.
+/// The source `print` intrinsic cuts over to `HostCall`, and the
+/// collections/closures cell emitters have no guest-side formatter; these
+/// helpers do the console lane's formatting (decimal / true-false / UTF-8
+/// char / raw text, each with exactly one trailing LF) and one OS write
+/// per line. `stream` is 0 for stdout, 1 for stderr (the console/1
+/// stream ids the emitter passes). Status 0 = written; negative codes are
+/// the runtime's named refusals (never a silent drop).
+fn console_stream(stream: i32) -> isize {
+    let which = if stream == 0 { -11 } else { -12 };
+    unsafe { GetStdHandle(which) }
+}
+
+fn console_write(stream: i32, buf: &[u8]) {
+    let mut done = 0;
+    unsafe {
+        WriteFile(
+            console_stream(stream),
+            buf.as_ptr(),
+            buf.len() as u32,
+            &mut done,
+            null_mut(),
+        );
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_console_text(bits: u64, stream: i32) -> i32 {
+    match of_kind(bits, TEXT) {
+        Ok(p) => {
+            let data = (*p).data;
+            let len = (*p).len;
+            if !data.is_null() && len > 0 {
+                console_write(stream, core::slice::from_raw_parts(data, len));
+            }
+            console_write(stream, b"\n");
+            0
+        }
+        Err(code) => code,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn mn_coll_console_i32(stream: i32, value: i32) -> i32 {
+    let mut buf = [0u8; 16];
+    let mut n = 0usize;
+    let mut v = value.unsigned_abs();
+    let mut digits = [b'0'; 12];
+    let mut k = 0usize;
+    loop {
+        digits[k] = b'0' + (v % 10) as u8;
+        k += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        buf[n] = b'-';
+        n += 1;
+    }
+    while k > 0 {
+        k -= 1;
+        buf[n] = digits[k];
+        n += 1;
+    }
+    buf[n] = b'\n';
+    n += 1;
+    console_write(stream, &buf[..n]);
+    0
+}
+
+#[no_mangle]
+pub extern "system" fn mn_coll_console_bool(stream: i32, value: i32) -> i32 {
+    if value != 0 {
+        console_write(stream, b"true\n");
+    } else {
+        console_write(stream, b"false\n");
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "system" fn mn_coll_console_char(stream: i32, ch: i32) -> i32 {
+    let c = ch as u32;
+    let mut buf = [0u8; 5];
+    let n = if c < 0x80 {
+        buf[0] = c as u8;
+        1
+    } else if c < 0x800 {
+        buf[0] = 0xC0 | (c >> 6) as u8;
+        buf[1] = 0x80 | (c & 0x3F) as u8;
+        2
+    } else if c < 0x10000 {
+        buf[0] = 0xE0 | (c >> 12) as u8;
+        buf[1] = 0x80 | ((c >> 6) & 0x3F) as u8;
+        buf[2] = 0x80 | (c & 0x3F) as u8;
+        3
+    } else {
+        buf[0] = 0xF0 | (c >> 18) as u8;
+        buf[1] = 0x80 | ((c >> 12) & 0x3F) as u8;
+        buf[2] = 0x80 | ((c >> 6) & 0x3F) as u8;
+        buf[3] = 0x80 | (c & 0x3F) as u8;
+        4
+    };
+    buf[n] = b'\n';
+    console_write(stream, &buf[..n + 1]);
+    0
+}
+
 fn evt(segs: &[Seg]) -> bool {
     let s = state();
     if !s.observe || s.ev_capped {

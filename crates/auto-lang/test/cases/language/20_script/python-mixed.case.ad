@@ -58,13 +58,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `repr` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -127,13 +126,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -207,13 +205,12 @@ find
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 0 }) is not supported — the native closure domain is scalars/Str"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -302,13 +299,12 @@ find
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `repr` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
