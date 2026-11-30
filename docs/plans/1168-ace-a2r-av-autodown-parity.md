@@ -78,11 +78,11 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 | 待办族 | Case 数 | 处置与依据 |
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
-| modules（`1085.*`、`11_modules`、`03_numbers` 全局） | 24 | T-04 包车道：多文件/包工程走 a2x-store 冷路径（`ProjectInputs` 单源限制，project-runtime §工程构建「具名边界」）；**单文件脚本全局子集是未闭合实现缺口**（CST 把顶层语句与项包进嵌套函数），不冒充规范边界 |
-| scheduler（`17_async/*`） | 27 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
-| generator（`1089.*`） | 9 | T-05：其中 6 条为规范已记的 **List 视图别名具名债**；`close-finally-once`（模块级 int 捕获）与 2 条邻例是未闭合实现缺口 |
-| ffi（`1093.*`） | 5 | T-05：rust provider 行已采纳；C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 是未补齐的前端诊断 |
-| t04-package（`1088/1091/1092/1095/1124` 模块组合） | 16 | T-04 包车道：跨模块模板/元数据/CT/组合 |
+| modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 15 | T-04 包车道：标量全局已通（round 18/19）；残余为 fixture 包名/嵌套模块路径/CT-in-package 等，见 §5 T-04「phase 2 残余」；非标量全局按规范「标量域」具名边界 |
+| scheduler（`17_async/*`） | 26 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
+| generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
+| ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
+| t04-package（`1092/1095` 组合残余） | 5 | T-04：包内 CT `#{...}` 未服务、跨模块元数据/组合残余 |
 | t03-residual | 5 | `1124.json-dynamic-tree`（17≠42）、`1086.return-local-view`（借用逃逸）、`cookbook.002`（`~uint` 体）、CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧） |
 
 计数规则：边界、具名债、未闭合缺口与他车道行一律**不充 PASS**；收据只把 276 个已采纳
@@ -126,9 +126,19 @@ T-03 残余 5 行按上表逐条定位。
 - **标量域边界**（规范 §模块/全局「标量域」）：非标量全局在 lowering 处具名拒并保持不采纳——
   `Str`/`list`/`variant`/`closure`/`object` 全局 5 行 + 记录全局 `module.global.take` 2 行
   （`owned-global-move`/`reassign-moved-global` 的 `Packet` 值）。
-- **仍开放（phase 2）**：多文件/`use` fixture 行（`1085.*` 12 条 + `1122.legacy-global`）与
-  `t04-package` 16 条——需把多文件输入构造成包图并在多模块 bundle 上取受检 HIR
-  （`SemanticView` 现要求单模块；`single_module`），即 1116 工程入口的多模块视图/模块内联。
+- **phase 2 已落地（round 19）**：A2R adapter 把 Case 的 `#### <file>.at` fixture 作为同包模块
+  （`files`）随请求下发；包面按模块 id 绑定后仍收成单 bundle，`SemanticView` 无需改多模块表示。
+  实跑新增 **19 行**绿（跨模块记录/模板、`1087.module*`、`1089.module-*`、`1092.target-excluded-*`、
+  `1095.module-closure-generic`、`1124.json-csv-packages`、`1085.module-global-once`/`private-import`/
+  `script-import`/`dependency-script-refusal` 等）。语料 A2R 479→**498**。
+- **仍开放（phase 2 残余 8 例）**：
+  - fixture 以 `auto.<mod>` 包名导入（`legacy.17_modules.001_use_fn`、`1091.assembly-namespace-package`、
+    `1091.readonly-module-value`）——需按 `use <pkg>.<mod>` 给 fixture 分配包名；
+  - 嵌套模块路径（`support/lib.at` 的 `dependency-reexport-alias`）——模块 id 需保留子路径；
+  - 包内 CT（`1092.imported-record-metadata` 的 `#{...}` 未服务）——包前门需接 CT prepare；
+  - `1122.legacy-global` 生成码编译错（u64 全局/显示路径待查）；
+  - `diamond-initializer-order` 的 stderr 观察差异与 `same-module-name-in-two-packages`
+    的包身份诊断（`source.module-identity`）。
 ### 逐 Case 对账与闭合
 
 T-01 用现行 suite inventory 与 1096/M2 公共义务重冻。台账每行记录 AV Case/check 和义务、原始源码与项目闭包 digest、A2R check/目标动作、适用平台和旧条件、独立预期、实际运行状态、证据或责任方。新增或移动 Case 须能追溯原义务。对有多个 check 的 Case 按义务对账，避免一个标量通过替代同 Case 的诊断、效果或资源义务。
@@ -519,6 +529,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 18 | from: work | 
 - 待办：多文件/`use` fixture（`1085.*` 12 + `1122.legacy-global`）与 `t04-package` 16 需多模块
   视图/模块内联；T-05 生成器 9、FFI 2、调度 26；T-03 残余 5；AC-04/05/06。
 - 证据锚：`scratch/run-r18-a/report.json`（候选 10 行→3 绿）、`run-r18-b/report.json`（479 行全绿）。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 19 | from: work | to: work | status: executing | outcome: pass（T-04 phase 2：fixture 模块入包图，+19 行） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `a8dc9c2e08`） | next: work（phase 2 残余 8 例；T-05 生成器/FFI；再复审）
+
+- T-04 phase 2 落地：A2R adapter 把 Case 的 `#### <file>.at` fixture 作为**同包模块**
+  （`files` 段）随 `run-language` 下发；包面按模块 id 绑定（`compile_package_product_auto`），
+  产物仍收成单 bundle，`SemanticView` 无需改多模块表示。
+- 实跑新增 **19 行**绿：跨模块记录/模板 6、`1087.module*` 2、`1089.module-*` 2、
+  `1085.module-global-once`/`private-import`/`script-import`/`dependency-script-refusal` 4、
+  `1092.target-excluded-public-function`、`1095.module-closure-generic`、`1124.json-csv-packages` 等。
+  语料 A2R 479→**498**；本地全量 **498/498 PASS**；受治理组 **PASS**（`prepared/e28999972bb0b6c5`、
+  `run-4a0uvjpt`、498 PASS / 520 SKIP / 956 NOT_RUN、exit 0、run sha `022591a8…`）。
+- phase 2 残余 8 例（已在 §5 T-04 列出）：fixture 以 `auto.<mod>` 包名导入 3、嵌套模块路径 1、
+  包内 CT 1、`1122.legacy-global` 生成码编译错 1、stderr 观察差异 1、包身份诊断 1。
+- 记账：429 = **302 已采纳 + 127 待办**（python 67 / modules 15 / scheduler 26 / generator 7 /
+  ffi 2 / t03-residual 5 / t04-package 5）；收据 `parity-receipt.json` 已按实跑重算。
+- 证据锚：`scratch/run-r19-a/report.json`（27 候选→19 绿）、`run-r19-b/report.json`（498 行全绿）、
+  `target/test-groups/run-4a0uvjpt/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
