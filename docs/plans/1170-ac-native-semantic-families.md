@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1170
-status: drafting               # drafting → executing → execution_done → reviewed → archived
+status: executing              # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-native-semantic-families
 author: [Codex]
 created_at: 2026-11-30
@@ -12,7 +12,7 @@ new_spec_components: [docs/specs/auto-ac/native-scheduler-and-unwind.md]
 touched_goals: [GOAL-002, GOAL-016]
 
 affects: [auto-ac, ace-migration, auto-test-case]
-current_step: 0
+current_step: 3
 total_steps: 8
 ---
 
@@ -139,12 +139,12 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
 
 ## 8. 执行步骤
 
-- [ ] T-01 冻结 A 类分母与决策（work）。逐行分类 102 行；出调度臂/错误展开/float 打印/
+- [x] T-01 冻结 A 类分母与决策（work）。逐行分类 102 行；出调度臂/错误展开/float 打印/
   function-kind/D-1163-02 的决策记录；必要时立 Design 65。AC-01、V-01。
-- [ ] T-02 调度臂接线（work）。语言模块 → 调度单元 → 真实 PE；`17_async` 族转 PASS。AC-02、V-02。
+- [x] T-02 调度臂接线（work）。语言模块 → 调度单元 → 真实 PE；`17_async` 族转 PASS。AC-02、V-02。
 - [ ] T-03 错误展开（work）。按 T-01 决策实现 Invoke/Raise 的加法方案；`13_errors`/
   `14_generators` 族验收。AC-02、V-03。
-- [ ] T-04 闭包+容器（work）。closures 单元携带 List/Variant；`07_collections`/`15_generics`
+- [x] T-04 闭包+容器（work）。closures 单元携带 List/Variant；`07_collections`/`15_generics`
   族验收；1163 的 closure 行零回退。AC-03、V-04。
 - [ ] T-05 剩余指令与边界（work）。FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/
   verify；float 打印与 function-kind 裁定落地；`D-1163-02` 裁定。AC-03、V-05。
@@ -157,6 +157,24 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
 - 2026-11-30，`stage: new | plan_id: PLAN-1170 | plan_revision: 1 | outcome: pass | next: work/T-01`。
   依据 1163 归档族表与 359 条具名缺口；明确本计划只承接 A 类 102 行（+C 的裁定），B/E 交
   1171（待立），D 交 1164，验收 owner 仍为 1068。T-01～T-08、AC-01～AC-05 待实施与复验。
+
+- 2026-11-30，T-01/T-02/T-04 进行中记录（`stage: work | plan_revision: 1 | outcome: pass | next: work/T-03`）。
+  专树 `D:/autostack/.wt/lang-1170/auto-lang`，分支 `plan-1170-dev`，基面 master `1791e9abf8`。
+  **T-01 分母（实测）**：623 = 264 非缺口 + 359 具名缺口；逐行按真实 worker 首失败分类，本计划范围 A+C = 131 行
+  （调度 44 / 错误展开 19 / 闭包容器 22 / 指令 28 / float 4 / 准入 9 / D-1163-02 5），前端 178、面域与多文件
+  归 1171/1164。决策记录落 [Design 67](../design/67-ac-native-scheduler-and-unwind.md)（65/66 号已被占用）。
+  **T-02 调度**：语言模块的 `Sched*` 改走 1067 lane 表 + 调度库 + drain 包装层（路由，不新造运行时）；
+  加法新增 `SchedVal` tag 3（宽整数，普通 Auto 的 int 消息是 I64）；21 行真实 PE 通过并翻转语料
+  （`17_async`）。具名边界 15 行：future/deferred/detach 12（运行时无 future 单元）、singleton 1、
+  RecordView 形参 1、未回复 ask 1。
+  **T-04 闭包+容器**：closures 单元移植 collections 车道的 List/Variant/Place/Str 臂；`DefKind::Method` 单元；
+  放宽只对语言路由生效（既有 K06/typed-container 拒绝断言保留）。15 行 PASS 并翻转。剩余：owned 元素 place 7、
+  `ListFieldView` 1、`mn.invoke` 1。
+  **T-05（部分）**：StrFind/StrTrim/StrUpper（全 Unicode 大写）、owned Str 字段读、ListFieldView、console float
+  （AV 规则 + no_std Dragon4）；16 行 PASS 并翻转。未闭合：`Dyn(List)` 动态下标 5、`D-1163-02` 裁定。
+  **基线红核实**：`sched_m2_1067`（基面 28 中 20 红，`mn_pio_state_address`）与 `closures_typed_tier` 3 条
+  （缺 `ACE_COLLECTIONS_RUNTIME_LIB`）在未改动基面同红（临时专树复跑后已清理），非本计划引入。
+  T-03（错误展开 lowering）实施中；T-05 收尾、T-06 冻结门、T-07、T-08 未开始。
 
 ## 10. 待澄清事项
 
