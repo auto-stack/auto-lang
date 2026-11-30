@@ -80,6 +80,8 @@ pub enum ListElemKind {
     Record,
     /// A dynamic (type-erased) element: no host value form yet, a named status.
     Dyn,
+    /// A shared mutable object element: no host value form yet.
+    Object,
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +246,9 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             Ok(meta(ListElemKind::Str, "str", 16, 0, Vec::new()))
         }
         Some(MirType::Dyn) => Ok(meta(ListElemKind::Dyn, "dyn", 16, 0, Vec::new())),
+        Some(MirType::Object { .. }) => {
+            Ok(meta(ListElemKind::Object, "object", 16, 0, Vec::new()))
+        }
         Some(MirType::Record(r)) => {
             let mut cache = std::collections::BTreeMap::new();
             let l = crate::layout::record_layout(module, elem, r, &mut cache)?;
@@ -914,7 +919,7 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         // A short buffer already answers `-len` (status 0).
                         fb.ins().return_(&[answer]);
                     }
-                    ListElemKind::Record | ListElemKind::Dyn => {
+                    ListElemKind::Record | ListElemKind::Dyn | ListElemKind::Object => {
                         let code =
                             fb.ins().iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
                         fb.ins().store(flags, code, status, 0);

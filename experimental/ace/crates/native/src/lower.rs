@@ -309,7 +309,10 @@ pub fn emit_function(
             // PLAN-1167 T-01b1: a list value is the collections runtime's
             // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
             // its address; the root cell uses the same 16-byte image.
-            Some(MirType::List(_)) | Some(MirType::Place(_)) | Some(MirType::Dyn)
+            Some(MirType::List(_))
+            | Some(MirType::Place(_))
+            | Some(MirType::Dyn)
+            | Some(MirType::Object { .. })
                 if mode.wide_carriers() =>
             {
                 let ss = fb.create_sized_stack_slot(StackSlotData::new(
@@ -325,9 +328,14 @@ pub fn emit_function(
             }
             // A list/place slot in the scalar-only lane stays a named
             // rejection (PLAN-1167 admits it only where wide carriers exist).
-            Some(MirType::List(_) | MirType::Place(_) | MirType::Dyn) => {
+            Some(
+                MirType::List(_)
+                | MirType::Place(_)
+                | MirType::Dyn
+                | MirType::Object { .. },
+            ) => {
                 return Err(format!(
-                    "slot {si} type {} (list/place/dyn) needs the wide-carrier lane",
+                    "slot {si} type {} (list/place/dyn/object) needs the wide-carrier lane",
                     s.ty
                 ))
             }
@@ -343,7 +351,8 @@ pub fn emit_function(
                 // fourth profile's value — a named rejection keeps mn's
                 // admitted set frozen at the three shared profiles.
                 | MirType::Unit
-                // PLAN-964: Nil is a zero-width null value; Object is the
+                // PLAN-1167: Object slots are the collections OBJECT image.
+            // PLAN-964: Nil is a zero-width null value; Object is the
                 // shared object cell — both outside the mn data/owned
                 // surface (the instruction gate below already rejects the
                 // object opcodes; these arms keep the type match total).
@@ -747,7 +756,7 @@ fn sweep_order(
             // PLAN-1167: a list/Dyn local owning a collections node drops it
             // at the exit sweep; a borrowed image (`owned = 0`) releases
             // nothing, so sweeping every such slot is safe.
-            Some(MirType::List(_)) | Some(MirType::Dyn) => true,
+            Some(MirType::List(_)) | Some(MirType::Dyn) | Some(MirType::Object { .. }) => true,
             _ => false,
         }
     };
@@ -1798,7 +1807,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.rt_free(bp);
                     }
                 }
-                Some(MirType::List(_)) | Some(MirType::Dyn) => {
+                Some(MirType::List(_)) | Some(MirType::Dyn) | Some(MirType::Object { .. }) => {
                     let addr = self.agg_addr(si)?;
                     let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[addr]);
@@ -3939,6 +3948,55 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let _ = scratch_cells;
                 self.def_element_from_cell(*dst, current)?;
             }
+            // ---- PLAN-1167 T-03: the Object surface -----------------------
+            MirInstr::ObjectNew { dst, keys, vals } if self.mode == LowerMode::Stateful => {
+                let staged = self.scratch_cell();
+                let staged_addr = self.fb.ins().stack_addr(types::I64, staged, 0);
+                let r = self.coll_i32_call("mn_coll_object_new", &[types::I64], &[staged_addr])?;
+                self.negative_guard_reason(r, 27)?;
+                let bits = self.fb.ins().load(types::I64, MemFlags::new(), staged_addr, 0);
+                for (&key, &value) in keys.iter().zip(vals) {
+                    self.emit_object_set(bits, key, value, true)?;
+                }
+                let out = self.agg_addr(*dst)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_move",
+                    &[types::I64, types::I64],
+                    &[out, staged_addr],
+                )?;
+                self.negative_guard_reason(r, 28)?;
+            }
+            MirInstr::ObjectGet {
+                dst,
+                obj,
+                key,
+                elem,
+            } if self.mode == LowerMode::Stateful => {
+                let obj_bits = self.list_bits(*obj)?;
+                let (key_addr, key_tag) = self.object_key(*key)?;
+                let words = self.dyn_words(*elem)?;
+                let cell = self.scratch_cell();
+                let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let tag = self.fb.ins().iconst(types::I64, key_tag);
+                let r = self.coll_i32_call(
+                    "mn_coll_object_get",
+                    &[
+                        types::I64, types::I64, types::I64, types::I64, types::I64,
+                        types::I64, types::I64, types::I64,
+                    ],
+                    &[addr, obj_bits, key_addr, tag, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 29)?;
+                self.def_element_from_cell(*dst, addr)?;
+            }
+            MirInstr::ObjectSet { obj, key, value } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*obj)?;
+                self.emit_object_set(bits, *key, *value, false)?;
+            }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
@@ -5275,7 +5333,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     // A list/Dyn value used as an element is shared, not deep
                     // copied: the element Cell receives a runtime reference.
-                    MirType::List(_) | MirType::Dyn => {
+                    MirType::List(_) | MirType::Dyn | MirType::Object { .. } => {
                         let r = self.coll_i32_call(
                             "mn_coll_clone",
                             &[types::I64, types::I64],
@@ -5293,6 +5351,54 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             _ => Err("PLAN-1167 T-01b2: this list element shape has no node bridge".to_string()),
         }
+    }
+
+    /// PLAN-1167 T-03: the key Cell and the runtime's key tag for an object
+    /// key (`1` text, `2` i32, `3` bool — the frozen object-key mapping).
+    fn object_key(&mut self, slot: u32) -> Result<(Value, i64), String> {
+        let tag = match self.mir_type(self.slot_ty(slot))? {
+            MirType::Str | MirType::StrView => 1,
+            MirType::I32 => 2,
+            MirType::Bool => 3,
+            other => {
+                return Err(format!(
+                    "PLAN-1167: object key type {other:?} is outside the frozen mapping"
+                ))
+            }
+        };
+        let addr = self.element_cell(slot)?;
+        Ok((addr, tag))
+    }
+
+    /// PLAN-1167 T-03: one `mn_coll_object_set` over the value's identity
+    /// words (the `initializing` flag distinguishes construction).
+    fn emit_object_set(
+        &mut self,
+        bits: Value,
+        key: u32,
+        value: u32,
+        initializing: bool,
+    ) -> Result<(), String> {
+        let (key_addr, key_tag) = self.object_key(key)?;
+        let value_ty = self.slot_ty(value);
+        let value_addr = self.element_cell(value)?;
+        let words = self.dyn_words(value_ty)?;
+        let w: Vec<Value> = words
+            .iter()
+            .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+            .collect();
+        let tag = self.fb.ins().iconst(types::I64, key_tag);
+        let init = self.fb.ins().iconst(types::I64, i64::from(initializing));
+        let r = self.coll_i32_call(
+            "mn_coll_object_set",
+            &[
+                types::I64, types::I64, types::I64, types::I64, types::I64, types::I64,
+                types::I64, types::I64, types::I64,
+            ],
+            &[bits, key_addr, tag, w[0], w[1], w[2], w[3], value_addr, init],
+        )?;
+        self.negative_guard_reason(r, 30)?;
+        Ok(())
     }
 
     fn store_cell(&mut self, addr: Value, bits: Value) {
