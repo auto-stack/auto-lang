@@ -79,7 +79,7 @@ r15 收据的族计数混用了「行」与「Case」，独立复审判定 AC-01
 |---|---|---|
 | python（`20_script/*`） | 67 | A2PY 车道（PLAN-1169），A2R 语言域外（spec §边界） |
 | modules（`1085.*` 残余、`11_modules`、`03_numbers` 全局） | 10 | T-04 包车道：标量全局、fixture 包名（`auto.*`/`one.*`/`two.*`）、包身份诊断与包内 CT 已通（round 18–20）；残余 `1122.legacy-global` 生成码编译错、`diamond-initializer-order` 的 stderr 标记、`dependency-reexport-alias` 的 `pub use` 嵌套解析；非标量全局按规范「标量域」具名边界 |
-| scheduler（`17_async/*`） | 26 | T-05 调度/actor：单次 spawn/ask/stop 已在 196 基线内；actor 多会话程序待 1116 运行时面 |
+| scheduler（`17_async/*`） | 5 | T-05 调度/actor：actor `task` 声明、`start`/`on` 消息、`Task.spawn`/`send`、mailbox 容量与关闭发送、跨线程 trap 已通（round 22）；残余为 `late-reply`/`unreplied`/`named-variants`/`external-enum-msg` 与 `~uint` body |
 | generator（`1089.*`） | 7 | T-05：List 视图别名具名债 + `close-finally-once`（模块级 int）等未闭合缺口 |
 | ffi（`1093.*`） | 2 | T-05：C provider 2 条为规范冻结域边界（`a2x.foreign-kind`，rust-only）；`c-header-spelling-rejected` 的前端诊断待包面前门 |
 | t04-package（`1092/1095` 组合残余） | 3 | T-04：包内 CT 已接（round 20），残余为跨模块组合/元数据个别行 |
@@ -580,6 +580,23 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 21 | from: work | 
   ffi 2 / t03-residual 5 / t04-package 3）。非标量全局仍为「标量域」具名边界（不采纳）。
 - 证据锚：`scratch/run-r21-b/report.json`（3 残余全绿）、`run-r21-d/report.json`（505 行全绿）、
   `target/test-groups/run-ell57dk6/results.json`。
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 22 | from: work | to: work | status: executing | outcome: pass（T-05 actor/调度：+21 行） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `ad91bcc0a5`） | next: work（T-05 生成器/FFI 残余；T-03 残余；再复审）
+
+- T-05 actor/调度落地：
+  - `task` 声明 + `start`/`on` 消息分派、`Task.spawn("Name", cap)`/`h.send(v)`/ask/stop 走既有 sched 运行时；
+  - sched 值域新增 64 位消息装/卸（`a2x_v_i64`/`a2x_un_i64`：mailbox 为冻结 int32，64 位消息在边界收窄/放宽）；
+  - 调度失败行按 A2R 的 run-stage 信封表述（`cap-zero`/`closed-send`/`recovery-after-error`：
+    `stage: run` + `message-contains` 具名原因）。
+- 实跑新增 **21 行**绿（18 行为真实 actor/调度语义 + 3 行具名 run-stage 失败）；
+  语料 A2R 505→**526**；本地全量 **526/526 PASS**；受治理组 **PASS**
+  （`prepared/90832fcccb59cf74`、`run-n99r1nai`、526 PASS / 520 SKIP / 956 NOT_RUN、exit 0、
+  run sha `7ee1f6fd…`）。
+- 记账：429 = **330 已采纳 + 99 待办**（python 67 / modules 10 / scheduler 5 / generator 7 /
+  ffi 2 / t03-residual 5 / t04-package 3）。
+- 残余 actor/调度 5：`late-reply`（迟到回复语义）、`unreplied`（无回复挂起）、
+  `named-variants`/`external-enum-msg`（变体消息类型编译）、cookbook `~uint` body。
+- 证据锚：`scratch/run-r22-a/report.json`（26 候选→18 绿）、`run-r22-b/report.json`（526 行全绿）、
+  `target/test-groups/run-n99r1nai/results.json`。
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
