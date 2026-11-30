@@ -246,6 +246,7 @@ pub fn gen1_modules() -> Vec<(String, String)> {
         ("declarations.at".into(), include_str!("../../../aac/semantics/declarations.at").into()),
         ("specs.at".into(), include_str!("../../../aac/semantics/specs.at").into()),
         ("ct_bounds.at".into(), include_str!("../../../aac/semantics/ct_bounds.at").into()),
+        ("ct_expand.at".into(), include_str!("../../../aac/semantics/ct_expand.at").into()),
         ("facts_report.at".into(), include_str!("../../../aac/semantics/facts_report.at").into()),
         ("float_literal.at".into(), include_str!("../../../aac/semantics/float_literal.at").into()),
         ("foreign_contract.at".into(), include_str!("../../../aac/semantics/foreign_contract.at").into()),

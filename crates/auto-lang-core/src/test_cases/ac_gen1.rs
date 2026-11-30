@@ -254,6 +254,13 @@ pub fn run_check_observed(
         "budget_ms": 8000,
         "observe": faces.iter().map(|face| face.as_str()).collect::<Vec<_>>(),
     });
+    // PLAN-1142 T-07: the check's declared capabilities are an INPUT of the
+    // compile — the AV oracle compiles under the same list, so the compile
+    // driver sees them too (the compile-time capability gates the `#`
+    // constructs; without the list a capability verdict cannot be made).
+    if let Some(av) = check.options.probe_av.as_ref() {
+        request["caps"] = serde_json::json!(av.caps);
+    }
     if case.files.len() > 1 {
         request["project"] = serde_json::json!({
             "root": project_dir,

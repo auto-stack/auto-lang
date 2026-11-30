@@ -123,12 +123,22 @@ fn run_request(line: &str) -> String {
             return respond(json!({"kind": "failure", "code": "gen1.request", "detail": detail}));
         }
     };
+    // PLAN-1142 T-07: `caps` (an array of capability strings) is optional;
+    // present means the parent stated the check's capabilities, empty
+    // included. They travel to the compile driver newline-separated.
+    let caps = req.get("caps").and_then(|v| v.as_array()).map(|list| {
+        list.iter()
+            .filter_map(|cap| cap.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
     match run_chain(
         Path::new(prep_dir),
         Path::new(source_path),
         project.as_ref(),
         budget_ms,
         &observe,
+        caps.as_deref(),
     ) {
         Ok(Chain::Ran {
             code,
@@ -513,6 +523,7 @@ fn run_chain(
     project: Option<&ProjectInput>,
     budget_ms: u32,
     observe: &Observe,
+    caps: Option<&str>,
 ) -> Result<Chain, (&'static str, String)> {
     use auto_tool_execution::{run_command_capture, ExitKind, TreeScope};
     let started = std::time::Instant::now();
@@ -624,6 +635,13 @@ fn run_chain(
         .env("AAC1047_HIR", "mir")
         .env("AAC1055_ABC", &abc_path)
         .env("AAC1055_GLOBALS", &globals_path);
+    // PLAN-1142 T-07: the check's declared capabilities are an input of the
+    // compile (the AV oracle compiles under the same list). Present but empty
+    // states "no capability"; absent keeps the caller's legacy behaviour.
+    if let Some(caps) = caps {
+        cmd.env("AAC1147_CAPS", caps);
+        cmd.env("AAC1147_CAPS_STATED", "1");
+    }
     if let Some(project) = project {
         cmd.env("AAC1047_PROJECT", &project.root)
             .env("AAC1047_PACKAGE", "app")

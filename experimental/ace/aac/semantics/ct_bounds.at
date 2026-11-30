@@ -30,6 +30,25 @@ pub fn cte_in_name() int { return -66 }
 pub fn cte_in_budget() int { return -67 }
 pub fn cte_value_domain() int { return -68 }
 pub fn cte_capability_denied() int { return -69 }
+pub fn cte_capability() int { return -78 }
+pub fn cte_meta_capability() int { return -79 }
+
+// Every construct that only exists on the compile-time surface; using one
+// demands the compile-time capability.
+fn compile_time_construct(node_kind Str) bool {
+    if (node_kind == "hash-expr" || node_kind == "hash-macro-stmt") { return true }
+    if (node_kind == "ct-item" || node_kind == "in-item" || node_kind == "ct-if-item" || node_kind == "ct-is-item" || node_kind == "ct-for-item") { return true }
+    if (node_kind == "hash-if-stmt" || node_kind == "hash-is-stmt" || node_kind == "hash-for-stmt") { return true }
+    return false
+}
+
+// The metadata queries (`ct_*`) need the metadata capability on top of the
+// compile-time one.
+fn meta_query(name Str) bool {
+    if (name == "ct_field_count") { return true }
+    if (name == "ct_has_field") { return true }
+    return false
+}
 
 // The compile-time loop budget: 1024 assembly iterations.
 fn loop_budget() int { return 1024 }
@@ -234,7 +253,7 @@ fn ct_expression_verdict(pg List<int>, ast List<List<int>>, links List<List<int>
 
 // The refusal layer in front of the deferred compile-time work. Runs over the
 // user's modules only (the appended standard helper has its own origin).
-pub fn verify_compile_time_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64) int {
+pub fn verify_compile_time_bounds(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, errors List<int>, fuel List<int>, deadline i64, caps_stated bool, ct_cap bool, meta_cap bool) int {
     var names = paged_new()
     var owners = paged_new()
     var marks = paged_new()
@@ -247,6 +266,12 @@ pub fn verify_compile_time_bounds(pg List<int>, ast List<List<int>>, links List<
         if (!take_step(fuel, deadline)) { errors.push(row); return bind_budget() }
         if (origin_of(ast, row) == 0) {
             let node_kind = kind(pg, ast, row)
+            // The compile-time surface is granted by capability; a construct
+            // used without it is refused before any rule about the construct.
+            if (caps_stated && !ct_cap && compile_time_construct(node_kind.clone())) {
+                errors.push(row)
+                return cte_capability()
+            }
             if (node_kind == "hash-macro-stmt") {
                 let name = child_with_role(pg, ast, links, row, "name")
                 if (name >= 0 && !known_macro(spelling(src, ast, name))) {
@@ -272,6 +297,15 @@ pub fn verify_compile_time_bounds(pg List<int>, ast List<List<int>>, links List<
             }
             if (node_kind == "hash-expr") {
                 let expr = child_with_role(pg, ast, links, row, "expr")
+                if (caps_stated && !meta_cap) {
+                    let terminal = ct_terminal(pg, ast, links, expr)
+                    var query = -1
+                    if (terminal >= 0 && kind(pg, ast, terminal) == "call") { query = direct_callee(pg, ast, links, terminal) }
+                    if (query >= 0 && meta_query(spelling(src, ast, query))) {
+                        errors.push(query)
+                        return cte_meta_capability()
+                    }
+                }
                 let verdict = ct_expression_verdict(pg, ast, links, src, names, marks, expr)
                 if (verdict != 0) {
                     errors.push(row)

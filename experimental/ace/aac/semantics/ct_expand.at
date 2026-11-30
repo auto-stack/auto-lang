@@ -1,0 +1,527 @@
+// PLAN-1142 T-07: compile-time expansion of the `#` constructs the compiler
+// can decide on its own, as source edits applied before the semantic passes:
+// a `#{ expr }` whose value is a scalar literal (literals, arithmetic,
+// comparisons, boolean operators and calls of single-return functions), an
+// `#if` on a literal condition, an `#for` over a literal range, and the
+// `#name(args)` call sugar of a declared function. Everything else stays in
+// place for the refusal layer and the deferred-work report. The caller runs
+// this only under the compile-time capability.
+use app.paged.paged_get
+use app.paged.paged_len
+use app.paged.paged_new
+use app.paged.paged_push
+use app.paged.paged_set
+use app.binding.bind_budget
+use app.binding.call_argument
+use app.binding.call_args
+use app.binding.call_parameter_slots
+use app.binding.direct_callee
+use app.binding.take_step
+use app.digest.utf8_bytes
+use app.semantic_tree.child_with_kind
+use app.semantic_tree.child_with_role
+use app.semantic_tree.end_of
+use app.semantic_tree.first_child
+use app.semantic_tree.kind
+use app.semantic_tree.next_sibling
+use app.semantic_tree.origin_of
+use app.semantic_tree.parent
+use app.semantic_tree.row_count
+use app.semantic_tree.spelling
+use app.semantic_tree.span_text
+use app.semantic_tree.start_of
+use std.conv.from_int
+
+fn ct_int() int { return 1 }
+fn ct_bool() int { return 2 }
+
+// An assembly loop is expanded up to the compile-time loop budget; a larger
+// one is left for the refusal layer.
+fn loop_budget() int { return 1024 }
+
+// Evaluation depth (nested function calls) before an expression is left alone.
+fn depth_budget() int { return 64 }
+
+// ---------------------------------------------------------------------------
+// Source edits: (start, end, arena offset, length), kept sorted by start.
+// ---------------------------------------------------------------------------
+
+fn edit_stride() int { return 4 }
+
+fn add_edit(edits List<List<int>>, start int, end int, ofs int, len int, fuel List<int>, deadline i64) int {
+    var at = 0
+    for (at < paged_len(edits)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        if (paged_get(edits, at) > start) { break }
+        at = at + edit_stride()
+    }
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    paged_push(edits, 0)
+    var moving = paged_len(edits) - edit_stride()
+    for (moving > at) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        paged_set(edits, moving, paged_get(edits, moving - edit_stride()))
+        paged_set(edits, moving + 1, paged_get(edits, moving - edit_stride() + 1))
+        paged_set(edits, moving + 2, paged_get(edits, moving - edit_stride() + 2))
+        paged_set(edits, moving + 3, paged_get(edits, moving - edit_stride() + 3))
+        moving = moving - edit_stride()
+    }
+    paged_set(edits, at, start)
+    paged_set(edits, at + 1, end)
+    paged_set(edits, at + 2, ofs)
+    paged_set(edits, at + 3, len)
+    return 0
+}
+
+// Append a text to the arena; the length is the caller's to keep.
+fn arena_text(arena List<List<int>>, text Str) int {
+    let bytes = utf8_bytes(text)
+    let ofs = paged_len(arena)
+    var b = 0
+    for (b < bytes.len()) {
+        paged_push(arena, bytes.get(b))
+        b = b + 1
+    }
+    return ofs
+}
+
+// Replace [start, end) of the source with a text.
+fn replace_with(edits List<List<int>>, arena List<List<int>>, start int, end int, text Str, fuel List<int>, deadline i64) int {
+    let ofs = arena_text(arena, text)
+    let bytes = utf8_bytes(text)
+    return add_edit(edits, start, end, ofs, bytes.len(), fuel, deadline)
+}
+
+// ---------------------------------------------------------------------------
+// Scalar evaluation of a compile-time expression.
+// ---------------------------------------------------------------------------
+
+fn parse_int(text Str) int {
+    let bytes = utf8_bytes(text)
+    var value = 0
+    var index = 0
+    for (index < bytes.len()) {
+        let digit = bytes.get(index)
+        if (digit < 48 || digit > 57) { break }
+        value = value * 10 + (digit - 48)
+        index = index + 1
+    }
+    if (index == 0) { return -1 }
+    return value
+}
+
+fn wrapper_kind(node_kind Str) bool {
+    if (node_kind == "expr" || node_kind == "postfix-expr" || node_kind == "atom-expr") { return true }
+    if (node_kind == "int-literal" || node_kind == "in-ct-expr" || node_kind == "in-ct-unary") { return true }
+    if (node_kind == "condition-expr" || node_kind == "condition-unary" || node_kind == "condition-postfix" || node_kind == "condition-atom") { return true }
+    return false
+}
+
+fn arithmetic_operator(node_kind Str) bool {
+    if (node_kind == "plus" || node_kind == "minus" || node_kind == "star") { return true }
+    if (node_kind == "slash" || node_kind == "percent") { return true }
+    return false
+}
+
+fn comparison_operator(node_kind Str) bool {
+    if (node_kind == "eq" || node_kind == "ne" || node_kind == "lt" || node_kind == "gt") { return true }
+    if (node_kind == "le" || node_kind == "ge" || node_kind == "andand" || node_kind == "oror") { return true }
+    return false
+}
+
+// The function declaration (its fn-tail row) named by an identifier.
+fn function_named(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, name int, fuel List<int>, deadline i64) int {
+    if (name < 0) { return -1 }
+    let wanted = spelling(src, ast, name)
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return -1 }
+        if (kind(pg, ast, row) == "fn-tail") {
+            let candidate = child_with_role(pg, ast, links, row, "name")
+            if (candidate >= 0 && spelling(src, ast, candidate) == wanted) { return row }
+        }
+        row = row + 1
+    }
+    return -1
+}
+
+fn env_lookup(src List<List<int>>, ast List<List<int>>, names List<List<int>>, values List<List<int>>, kinds List<List<int>>, name int) int {
+    if (name < 0) { return 0 }
+    let wanted = spelling(src, ast, name)
+    // The last binding wins (a callee's parameter shadows an outer name).
+    var index = paged_len(names) - 1
+    for (index >= 0) {
+        if (spelling(src, ast, paged_get(names, index)) == wanted) {
+            if (paged_get(kinds, index) == ct_int()) { return ct_int() }
+            return ct_bool()
+        }
+        index = index - 1
+    }
+    return 0
+}
+
+fn env_value(names List<List<int>>, values List<List<int>>, src List<List<int>>, ast List<List<int>>, name int) int {
+    let wanted = spelling(src, ast, name)
+    var index = paged_len(names) - 1
+    for (index >= 0) {
+        if (spelling(src, ast, paged_get(names, index)) == wanted) { return paged_get(values, index) }
+        index = index - 1
+    }
+    return 0
+}
+
+// The call arguments' expression rows, in source order.
+fn call_argument_rows(pg List<int>, ast List<List<int>>, links List<List<int>>, call int, out List<List<int>>, fuel List<int>, deadline i64) int {
+    let args = call_args(pg, ast, links, call)
+    if (args < 0) { return 0 }
+    var child = first_child(links, args)
+    for (child >= 0) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        let argument = call_argument(pg, ast, links, child)
+        if (argument >= 0) {
+            let value = first_child(links, argument)
+            if (value >= 0) { paged_push(out, value) }
+        }
+        child = next_sibling(links, child)
+    }
+    return 0
+}
+
+// Evaluate a compile-time expression to a scalar. Returns 0 when the
+// expression is outside what is expanded here, 1 when `out` holds
+// [kind, value], negative on budget.
+fn ct_eval(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, names List<List<int>>, values List<List<int>>, kinds List<List<int>>, node int, out List<int>, depth int, fuel List<int>, deadline i64) int {
+    if (node < 0 || depth > depth_budget()) { return 0 }
+    if (!take_step(fuel, deadline)) { return bind_budget() }
+    let node_kind = kind(pg, ast, node)
+    if (node_kind == "int-lit" || node_kind == "affix-num") {
+        let value = parse_int(spelling(src, ast, node))
+        if (value < 0) { return 0 }
+        out.push(ct_int())
+        out.push(value)
+        return 1
+    }
+    if (node_kind == "true-kw" || node_kind == "false-kw") {
+        out.push(ct_bool())
+        if (node_kind == "true-kw") { out.push(1) } else { out.push(0) }
+        return 1
+    }
+    // A literal with a sign: `int-literal { minus, value }`.
+    if (node_kind == "int-literal") {
+        let first = first_child(links, node)
+        if (first < 0) { return 0 }
+        if (kind(pg, ast, first) == "minus") {
+            var inner = List<int>.new()
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, next_sibling(links, first), inner, depth, fuel, deadline)
+            if (status != 1) { return status }
+            if (inner.get(0) != ct_int()) { return 0 }
+            out.push(ct_int())
+            out.push(-inner.get(1))
+            return 1
+        }
+        return ct_eval(pg, ast, links, src, names, values, kinds, first, out, depth, fuel, deadline)
+    }
+    // A unary operator node: `unary-expr { minus|bang, operand }`.
+    if (node_kind == "unary-expr") {
+        let first = first_child(links, node)
+        if (first < 0) { return 0 }
+        let first_kind = kind(pg, ast, first)
+        if (first_kind == "minus" || first_kind == "bang") {
+            var inner = List<int>.new()
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, next_sibling(links, first), inner, depth, fuel, deadline)
+            if (status != 1) { return status }
+            if (first_kind == "minus") {
+                if (inner.get(0) != ct_int()) { return 0 }
+                out.push(ct_int())
+                out.push(-inner.get(1))
+                return 1
+            }
+            if (inner.get(0) != ct_bool()) { return 0 }
+            out.push(ct_bool())
+            if (inner.get(1) == 0) { out.push(1) } else { out.push(0) }
+            return 1
+        }
+        return ct_eval(pg, ast, links, src, names, values, kinds, first, out, depth, fuel, deadline)
+    }
+    if (arithmetic_operator(node_kind.clone()) || comparison_operator(node_kind.clone())) {
+        // A binary node has children (lhs, operator token, rhs); the bare
+        // operator token has none.
+        let lhs = first_child(links, node)
+        if (lhs < 0) { return 0 }
+        let rhs = next_sibling(links, next_sibling(links, lhs))
+        if (rhs < 0) { return 0 }
+        var left = List<int>.new()
+        var right = List<int>.new()
+        let left_status = ct_eval(pg, ast, links, src, names, values, kinds, lhs, left, depth, fuel, deadline)
+        if (left_status != 1) { return left_status }
+        let right_status = ct_eval(pg, ast, links, src, names, values, kinds, rhs, right, depth, fuel, deadline)
+        if (right_status != 1) { return right_status }
+        if (left.get(0) != right.get(0)) { return 0 }
+        if (arithmetic_operator(node_kind.clone())) {
+            if (left.get(0) != ct_int()) { return 0 }
+            if ((node_kind == "slash" || node_kind == "percent") && right.get(1) == 0) { return 0 }
+            var value = 0
+            if (node_kind == "plus") { value = left.get(1) + right.get(1) }
+            if (node_kind == "minus") { value = left.get(1) - right.get(1) }
+            if (node_kind == "star") { value = left.get(1) * right.get(1) }
+            if (node_kind == "slash") { value = left.get(1) / right.get(1) }
+            if (node_kind == "percent") { value = left.get(1) % right.get(1) }
+            out.push(ct_int())
+            out.push(value)
+            return 1
+        }
+        out.push(ct_bool())
+        if (left.get(0) == ct_int()) {
+            var holds = 0
+            if (node_kind == "eq" && left.get(1) == right.get(1)) { holds = 1 }
+            if (node_kind == "ne" && left.get(1) != right.get(1)) { holds = 1 }
+            if (node_kind == "lt" && left.get(1) < right.get(1)) { holds = 1 }
+            if (node_kind == "gt" && left.get(1) > right.get(1)) { holds = 1 }
+            if (node_kind == "le" && left.get(1) <= right.get(1)) { holds = 1 }
+            if (node_kind == "ge" && left.get(1) >= right.get(1)) { holds = 1 }
+            out.push(holds)
+            return 1
+        }
+        if (left.get(0) == ct_bool()) {
+            var holds = 0
+            if (node_kind == "andand" && left.get(1) == 1 && right.get(1) == 1) { holds = 1 }
+            if (node_kind == "oror" && (left.get(1) == 1 || right.get(1) == 1)) { holds = 1 }
+            if (node_kind == "eq" && left.get(1) == right.get(1)) { holds = 1 }
+            if (node_kind == "ne" && left.get(1) != right.get(1)) { holds = 1 }
+            out.push(holds)
+            return 1
+        }
+        return 0
+    }
+    if (node_kind == "ident") {
+        let found = env_lookup(src, ast, names, values, kinds, node)
+        if (found == 0) { return 0 }
+        out.push(found)
+        out.push(env_value(names, values, src, ast, node))
+        return 1
+    }
+    if (node_kind == "call") {
+        let callee = direct_callee(pg, ast, links, node)
+        let function = function_named(pg, ast, links, src, callee, fuel, deadline)
+        if (function < 0) { return 0 }
+        let params = call_parameter_slots(pg, ast, links, function)
+        var arguments = paged_new()
+        let collected = call_argument_rows(pg, ast, links, node, arguments, fuel, deadline)
+        if (collected != 0) { return collected }
+        if (paged_len(arguments) != paged_len(params) || paged_len(params) == 0) { return 0 }
+        // The callee's environment: the caller's names plus its parameters.
+        var inner_names = paged_new()
+        var inner_values = paged_new()
+        var inner_kinds = paged_new()
+        var index = 0
+        for (index < paged_len(names)) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            paged_push(inner_names, paged_get(names, index))
+            paged_push(inner_values, paged_get(values, index))
+            paged_push(inner_kinds, paged_get(kinds, index))
+            index = index + 1
+        }
+        index = 0
+        for (index < paged_len(params)) {
+            if (!take_step(fuel, deadline)) { return bind_budget() }
+            let param = paged_get(params, index)
+            let param_name = child_with_role(pg, ast, links, param, "name")
+            var one = List<int>.new()
+            let status = ct_eval(pg, ast, links, src, names, values, kinds, paged_get(arguments, index), one, depth, fuel, deadline)
+            if (status != 1) { return status }
+            paged_push(inner_names, param_name)
+            paged_push(inner_values, one.get(1))
+            paged_push(inner_kinds, one.get(0))
+            index = index + 1
+        }
+        // Only a body that is exactly one `return <expr>` is evaluated.
+        let body = child_with_role(pg, ast, links, function, "body")
+        if (body < 0) { return 0 }
+        var returned = -1
+        var statements = 0
+        var child = first_child(links, body)
+        for (child >= 0) {
+            if (kind(pg, ast, child) == "stmt") {
+                statements = statements + 1
+                let inner = first_child(links, child)
+                if (inner >= 0 && kind(pg, ast, inner) == "return-stmt") { returned = child_with_role(pg, ast, links, inner, "value") }
+            }
+            child = next_sibling(links, child)
+        }
+        if (statements != 1 || returned < 0) { return 0 }
+        return ct_eval(pg, ast, links, src, inner_names, inner_values, inner_kinds, returned, out, depth + 1, fuel, deadline)
+    }
+    if (wrapper_kind(node_kind.clone())) {
+        return ct_eval(pg, ast, links, src, names, values, kinds, first_child(links, node), out, depth, fuel, deadline)
+    }
+    return 0
+}
+
+fn literal_text(out List<int>) Str {
+    if (out.get(0) == ct_bool()) {
+        if (out.get(1) == 0) { return "false" }
+        return "true"
+    }
+    return from_int(out.get(1))
+}
+
+// The iterations of a literal assembly range, or -1 when not decidable.
+fn range_iterations(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, iter int, fuel List<int>, deadline i64) int {
+    if (iter < 0) { return -1 }
+    let start = child_with_role(pg, ast, links, iter, "start")
+    let finish = child_with_role(pg, ast, links, iter, "end")
+    if (start < 0 || finish < 0) { return -1 }
+    var no_names = paged_new()
+    var no_values = paged_new()
+    var no_kinds = paged_new()
+    var low = List<int>.new()
+    var high = List<int>.new()
+    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, start, low, 0, fuel, deadline) != 1) { return -1 }
+    if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, finish, high, 0, fuel, deadline) != 1) { return -1 }
+    if (low.get(0) != ct_int() || high.get(0) != ct_int() || high.get(1) <= low.get(1)) { return -1 }
+    return high.get(1) - low.get(1)
+}
+
+// Whether `text` contains `word` as a whole identifier.
+fn contains_word(text Str, word Str) bool {
+    let bytes = utf8_bytes(text)
+    let wanted = utf8_bytes(word)
+    if (wanted.len() == 0 || bytes.len() < wanted.len()) { return false }
+    var index = 0
+    for (index + wanted.len() <= bytes.len()) {
+        var same = true
+        var w = 0
+        for (w < wanted.len()) {
+            if (bytes.get(index + w) != wanted.get(w)) { same = false }
+            w = w + 1
+        }
+        if (same) {
+            var boundary = true
+            if (index > 0) {
+                let before = bytes.get(index - 1)
+                if ((before >= 97 && before <= 122) || (before >= 65 && before <= 90) || (before >= 48 && before <= 57) || before == 95) { boundary = false }
+            }
+            let after_at = index + wanted.len()
+            if (after_at < bytes.len()) {
+                let after = bytes.get(after_at)
+                if ((after >= 97 && after <= 122) || (after >= 65 && after <= 90) || (after >= 48 && after <= 57) || after == 95) { boundary = false }
+            }
+            if (boundary) { return true }
+        }
+        index = index + 1
+    }
+    return false
+}
+
+// The block (or in-block) whose braces hold the kept statements of a chosen
+// `#if` arm; -1 when the arm is absent.
+fn chosen_arm(pg List<int>, ast List<List<int>>, links List<List<int>>, row int, take_then bool) int {
+    if (take_then) { return child_with_role(pg, ast, links, row, "then") }
+    // The else arm: `in-else { else, in-block }` or `else-block { else, block }`.
+    let holder = child_with_role(pg, ast, links, row, "else")
+    if (holder < 0) { return -1 }
+    let inner = child_with_role(pg, ast, links, holder, "body")
+    if (inner >= 0) { return inner }
+    return child_with_kind(pg, ast, links, holder, "block")
+}
+
+// One expansion round. Returns 0 with `edits` holding the round's source
+// edits (possibly none), negative on budget.
+pub fn run_ct_pass(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, edits List<List<int>>, arena List<List<int>>, fuel List<int>, deadline i64) int {
+    var covered = -1
+    var row = 0
+    for (row < row_count(ast)) {
+        if (!take_step(fuel, deadline)) { return bind_budget() }
+        // A construct already replaced as a whole owns everything inside it.
+        if (origin_of(ast, row) == 0 && (covered < 0 || start_of(ast, row) >= covered)) {
+            let node_kind = kind(pg, ast, row)
+            if (node_kind == "hash-expr") {
+                let expr = child_with_role(pg, ast, links, row, "expr")
+                var no_names = paged_new()
+    var no_values = paged_new()
+    var no_kinds = paged_new()
+                var out = List<int>.new()
+                if (ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, expr, out, 0, fuel, deadline) == 1) {
+                    let status = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), literal_text(out), fuel, deadline)
+                    if (status != 0) { return status }
+                }
+            }
+            if (node_kind == "ct-if-item" || node_kind == "hash-if-stmt") {
+                let condition = child_with_role(pg, ast, links, row, "cond")
+                var no_names = paged_new()
+    var no_values = paged_new()
+    var no_kinds = paged_new()
+                var out = List<int>.new()
+                if (condition >= 0 && ct_eval(pg, ast, links, src, no_names, no_values, no_kinds, condition, out, 0, fuel, deadline) == 1 && out.get(0) == ct_bool()) {
+                    let arm = chosen_arm(pg, ast, links, row, out.get(1) == 1)
+                    var text = ""
+                    if (arm >= 0) {
+                        let inner = start_of(ast, arm) + 1
+                        let stop = end_of(ast, arm) - 1
+                        if (stop > inner) { text = " " + span_text(src, inner, stop) + " " }
+                    }
+                    let status = replace_with(edits, arena, start_of(ast, row), end_of(ast, row), text, fuel, deadline)
+                    if (status != 0) { return status }
+                    covered = end_of(ast, row)
+                }
+            }
+            if (node_kind == "hash-for-stmt" || node_kind == "ct-for-item") {
+                let iter = child_with_role(pg, ast, links, row, "iter")
+                let iterations = range_iterations(pg, ast, links, src, iter, fuel, deadline)
+                let body = child_with_role(pg, ast, links, row, "body")
+                let variable = child_with_role(pg, ast, links, row, "var")
+                if (iterations > 0 && iterations <= loop_budget() && body >= 0 && variable >= 0) {
+                    let inner = start_of(ast, body) + 1
+                    let stop = end_of(ast, body) - 1
+                    // A body that reads the loop variable needs substitution,
+                    // which is not done here: it stays deferred.
+                    if (stop > inner && !contains_word(span_text(src, inner, stop), spelling(src, ast, variable))) {
+                        var text = ""
+                        var round = 0
+                        for (round < iterations) {
+                            if (!take_step(fuel, deadline)) { return bind_budget() }
+                            text = text + span_text(src, inner, stop) + ";\n"
+                            round = round + 1
+                        }
+                        // The statement form is followed by its own `;`, which
+                        // the unrolled statements carry instead.
+                        var finish = end_of(ast, row)
+                        if (node_kind == "hash-for-stmt") {
+                            let statement = parent(ast, row)
+                            if (statement >= 0) {
+                                let semi = next_sibling(links, statement)
+                                if (semi >= 0 && kind(pg, ast, semi) == "semi") { finish = end_of(ast, semi) }
+                            }
+                        }
+                        let status = replace_with(edits, arena, start_of(ast, row), finish, text, fuel, deadline)
+                        if (status != 0) { return status }
+                        covered = finish
+                    }
+                }
+            }
+            if (node_kind == "hash-macro-stmt") {
+                // `#name(args)` is the call sugar of a declared function of
+                // the same arity: dropping the `#` leaves the call.
+                let name = child_with_role(pg, ast, links, row, "name")
+                let function = function_named(pg, ast, links, src, name, fuel, deadline)
+                if (function >= 0) {
+                    var arguments = paged_new()
+                    let collected = call_argument_rows(pg, ast, links, row, arguments, fuel, deadline)
+                    if (collected != 0) { return collected }
+                    let params = call_parameter_slots(pg, ast, links, function)
+                    if (paged_len(arguments) == paged_len(params) && paged_len(arguments) > 0) {
+                        let hash = child_with_kind(pg, ast, links, row, "hash")
+                        if (hash >= 0) {
+                            let status = add_edit(edits, start_of(ast, hash), end_of(ast, hash), 0, 0, fuel, deadline)
+                            if (status != 0) { return status }
+                        }
+                    }
+                }
+            }
+        }
+        row = row + 1
+    }
+    return 0
+}
