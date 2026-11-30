@@ -4842,36 +4842,130 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         Ok(self.fb.ins().load(types::I64, MemFlags::new(), addr, 0))
     }
 
-    /// Fill a scratch Cell with a scalar element (`owned = 0`) and return its
-    /// address. str/record elements are T-01b2 (owned-node interop).
+    /// Fill a scratch Cell for one element and return its address.
+    ///
+    /// Scalars land as `bits = value, owned = 0`; an owned `str` becomes a
+    /// TEXT node through `mn_coll_literal` (the runtime copies the bytes); a
+    /// record becomes a RECORD node whose fields are filled recursively.
     fn element_cell(&mut self, slot: u32) -> Result<Value, String> {
-        let bits = match self.reps[slot as usize] {
+        let cell = self.scratch_cell();
+        let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+        match self.reps[slot as usize] {
             SlotRep::Scalar(v) => {
                 let w = self.fb.use_var(v);
-                self.fb.ins().uextend(types::I64, w)
+                let bits = self.fb.ins().uextend(types::I64, w);
+                self.store_cell(addr, bits);
+                Ok(addr)
             }
             SlotRep::Wide(v) => {
                 let w = self.fb.use_var(v);
-                if self.fb.func.dfg.value_type(w) == types::I32 {
+                let bits = if self.fb.func.dfg.value_type(w) == types::I32 {
                     self.fb.ins().uextend(types::I64, w)
                 } else {
                     w
-                }
+                };
+                self.store_cell(addr, bits);
+                Ok(addr)
             }
-            _ => {
-                return Err(
-                    "PLAN-1167 T-01b2: str/record list elements need the owned-node bridge"
-                        .to_string(),
-                )
+            SlotRep::Pair { .. } => {
+                // An owned `str` element becomes a TEXT node.
+                let ptr = self.use_ptr(slot)?;
+                let len = self.use_len(slot)?;
+                let r = self.coll_i32_call(
+                    "mn_coll_literal",
+                    &[types::I64, types::I64, types::I32],
+                    &[addr, ptr, len],
+                )?;
+                self.negative_guard(r)?;
+                Ok(addr)
             }
-        };
-        let cell = self.scratch_cell();
-        let addr = self.fb.ins().stack_addr(types::I64, cell, 0);
+            SlotRep::Agg { .. } => {
+                let ty = self.slot_ty(slot);
+                let src = self.agg_addr(slot)?;
+                self.fill_record_node(ty, src, addr)?;
+                Ok(addr)
+            }
+            _ => Err("PLAN-1167 T-01b2: this list element shape has no node bridge".to_string()),
+        }
+    }
+
+    fn store_cell(&mut self, addr: Value, bits: Value) {
         let flags = MemFlags::new();
         self.fb.ins().store(flags, bits, addr, 0);
         let zero = self.fb.ins().iconst(types::I64, 0);
         self.fb.ins().store(flags, zero, addr, 8);
-        Ok(addr)
+    }
+
+    /// Fill `addr` with a RECORD node built from the record value at
+    /// `src_addr`: each field is one `mn_coll_record_put`, which takes the
+    /// field Cell (the runtime moves its value into the node).
+    fn fill_record_node(
+        &mut self,
+        ty: u32,
+        src_addr: Value,
+        addr: Value,
+    ) -> Result<(), String> {
+        let r = match self.mir_type(ty)? {
+            MirType::Record(r) | MirType::RecordView(r) => r.clone(),
+            _ => return Err(format!("list element type {ty} is not a record")),
+        };
+        let l = layout::record_layout(self.unit, ty, &r, &mut self.layouts)
+            .map_err(|e| format!("record layout of {ty}: {e:?}"))?;
+        let count = self.fb.ins().iconst(types::I64, r.fields.len() as i64);
+        let status =
+            self.coll_i32_call("mn_coll_record_new", &[types::I64, types::I64], &[addr, count])?;
+        self.negative_guard(status)?;
+        let node = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
+        for (index, field) in r.fields.iter().enumerate() {
+            let off = l.field_off[index] as i32;
+            let field_cell = self.scratch_cell();
+            let field_addr = self.fb.ins().stack_addr(types::I64, field_cell, 0);
+            let flags = MemFlags::new();
+            match self.mir_type(field.ty)?.clone() {
+                MirType::I32
+                | MirType::Bool
+                | MirType::Char
+                | MirType::I8
+                | MirType::U8
+                | MirType::U32
+                | MirType::F32 => {
+                    let w = self.fb.ins().load(types::I32, flags, src_addr, off);
+                    let bits = self.fb.ins().uextend(types::I64, w);
+                    self.store_cell(field_addr, bits);
+                }
+                MirType::I64 | MirType::U64 | MirType::F64 => {
+                    let bits = self.fb.ins().load(types::I64, flags, src_addr, off);
+                    self.store_cell(field_addr, bits);
+                }
+                MirType::Str | MirType::StrView => {
+                    let ptr = self.fb.ins().load(types::I64, flags, src_addr, off);
+                    let len = self.fb.ins().load(types::I32, flags, src_addr, off + 8);
+                    let status = self.coll_i32_call(
+                        "mn_coll_literal",
+                        &[types::I64, types::I64, types::I32],
+                        &[field_addr, ptr, len],
+                    )?;
+                    self.negative_guard(status)?;
+                }
+                MirType::Record(_) => {
+                    let sub = self.fb.ins().iadd_imm(src_addr, i64::from(off));
+                    self.fill_record_node(field.ty, sub, field_addr)?;
+                }
+                other => {
+                    return Err(format!(
+                        "PLAN-1167 T-01b2: record field type {other:?} has no node bridge"
+                    ))
+                }
+            }
+            let index_v = self.fb.ins().iconst(types::I64, index as i64);
+            let status = self.coll_i32_call(
+                "mn_coll_record_put",
+                &[types::I64, types::I64, types::I64],
+                &[node, index_v, field_addr],
+            )?;
+            self.negative_guard(status)?;
+        }
+        Ok(())
     }
 
     /// Land a scalar element's `bits` word into its slot.

@@ -600,7 +600,7 @@ runner = "nextest"
 workspace = "experimental/ace"
 args = ["-p", "ace-native", "--lib", "--tests", "--config-file", "../../.config/nextest-full.toml"]
 expression = "(all()) and not test(/(^|::)performance::/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime", "collections-runtime-inprocess"]
 domain = "ace"
 all = false
 
@@ -1776,7 +1776,7 @@ runner = "nextest"
 workspace = "."
 args = ["-p", "auto-lang-core", "--lib", "--features", "code-editor", "--config-file", ".config/nextest-full.toml"]
 expression = "test(/^test_cases::(ac|abi|sema|ace_)/)"
-tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime"]
+tools = ["case-parent", "av", "ac", "mn", "mn-collections", "cte", "abi", "sema", "a2x", "trace-runtime", "text-runtime", "data-runtime", "native-runtimes", "store-gc", "collections-runtime", "collections-runtime-inprocess"]
 domain = "ace"
 all = false
 

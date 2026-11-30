@@ -57,6 +57,10 @@ path = "tests/acmod_loadable_module.rs"
 [[test]]
 name = "acmod_state_lane"
 path = "tests/acmod_state_lane.rs"
+[[test]]
+name = "acmod_list_cell_lane"
+path = "tests/acmod_list_cell_lane.rs"
+
 
 [[test]]
 name = "acmod_package_lane"
