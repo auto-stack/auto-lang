@@ -6148,13 +6148,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   this source profile` 归零；16 页 AC 阶段首错全部具名（转 D-1166-01/03/05/06/07 与 native HTTP 面），
   003 转绿并有两实例值级读回。
 
-## D-1097-06 — pac 声明的依赖包单元没有进入 AC 包事件单元的 units（OPEN，2026-11-30 PLAN-1097 T-03 基线登记）
+## D-1097-06 — pac 声明的依赖包单元没有进入 AC 包事件单元的 units（**back.api 半边已修 2026-11-30**；components 半边 OPEN）
 
 - **现象**：WAVE2 107 输入里 11 页因此首错：8 页 `unknown module back.api`（015/019/021/022/023/025/029/031-image），3 页 `no record type named FileManagerRow/BoardRow/TabsRow`（027/038/041，`use components.<mod>: <Record>`）。
 - **归因**：`ui::ac_page_units`/路由单元链只收集 `front/**` 的直接 `.at`（package `app`）；pac 声明/点分引用指向的兄弟包（`components`、`back`）没有作为 units 交给包绑定器。产品 `load_front_package` 链会补 `append_widget_packages`／`append_contract`，AC 侧的页面单元入口尚未跑同一条链。
 - **影响**：带后端或 `components` 子包的真实 W1 页面在 AC 包车道不可构建（AV 同页可跑）。
 - **owner**：AC 页面单元解析（`ace_route` 的 `ac_page_units` 接入 `load_front_package` 同级单元链）。
 - **关闭条件**：上述 11 页在 WAVE2 oracle 里不再以 `unknown module` / `no record type named` 首错；至少一页的 state 读回进入 oracle 通项。
+- **进展（2026-11-30 r30）**：`ui::ac_page_units` 已接 `append_contract`（与 `load_front_package` 同链），
+  `unknown module back.api` 8 页归零，8 页首错前移（015 `None` 标注、019 路由宿主、025 文本链接、
+  029 owned 元素、031-image `future`）。**components 半边仍开**：`front/components/*.at` 不能作为普通
+  模块单元加入（`expected fn, found widget`），须走部件包链（`append_widget_packages`），027/038/041
+  的导入记录类型仍在此等待。
 
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（OPEN，2026-11-30 PLAN-1097 T-03 基线登记）
 

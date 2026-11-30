@@ -706,3 +706,23 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - **下一步**：①pac 依赖包单元进 units（D-1097-06，11 页，最大共用面）；②`component-mir global.type`
   （D-1097-07，2 页）；③其余视图/结构类按页归属；④`routes{}` 多页宿主（gallery 70 页同包）作为
   WAVE2 的路由车道切片。
+
+### 2026-11-30 r30 · T-03 续：后端合同进入页单元（`back.api` 8 页首错前移），嵌套 `components/**` 归部件包面
+
+- **改动（1097 分支 `ace_route.rs`，auto-ui）**：`ui::ac_page_units` 在页单元解析后调用
+  `ace_back_api::append_contract(app, …, Scoped)`——与产品 `load_front_package` 同一条链，
+  页的 `use back.api` 合同单元随 units 一起进入包绑定。
+- **效果（`wave2-baseline-07.json`，107 输入）**：总体仍 **70 通 / 37 具名失败**（8 页是首错前移，
+  不是新通项）；`unknown module back.api` **从 8 页降为 0**。8 页各自前移到不同的具名类：
+  015 → `back::api:61 constructor None needs an expected type`；019 → `handler-navigation`
+  （路由导航需 checked widget host）；025 → `app::fmt stdlib text method not linked`（D-1166-06）；
+  029 → `move-required`（D-1166-07）；031-image → `clone` on `future`；021/022/023 同族。
+  失败类分布：`no record type named` 5、`component-unsupported` 5、`no function named print` 3、
+  `widget-view-unsupported` 2、`unsupported-carrier` 2、`component-mir` 2，其余 16 单页类。
+- **嵌套 `components/**` 实验（已回退，不入库）**：把 `front/components/*.at` 直接作为
+  `app::components.<stem>` 单元加入会在 `components/file_icon.at`、`components/package.at` 上
+  报 `expected fn, found widget/name`——这些文件是部件/元数据，不是普通模块单元；正确路径是
+  部件包准备（`append_widget_packages` 的候选/包声明链），不是扩模块清单。027/038/041 的
+  `no record type named FileManagerRow/BoardRow/TabsRow` 因此仍归 D-1097-06 的 components 半边。
+- **下一步**：components 半边走部件包链（D-1097-06）；`back::api` 生成单元的 `None` 标注（015）；
+  `component-mir global.type`（014/024，D-1097-07）；`handler-navigation` 的路由宿主能力（019）。
