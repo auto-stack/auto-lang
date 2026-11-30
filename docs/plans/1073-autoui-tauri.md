@@ -235,3 +235,16 @@ next: work（第 1/3 轮修复）。
 **规范/债务**：`m2-autoui.md` §16 边界改为"契约调用 handler 由受检旧道体承载（具名诊断）"，验证入口补该窗口用例；`KNOWN-DEBT` `D-1073-01` 收窄为残余（lane **原生**派生 handler body 与通用"分支内调用形→通道调用承载"仍归 1072 `#6p`/982；真窗收据已具备）。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 5 | from: work | to: review | status: execution_done | outcome: pass（用户裁定补验闭环）| commits: lang 2014b823c, ui b32841f0 | next: review（定向复审 #3）`
+
+2026-11-30 stage: work（第 2/3 轮修复，终审 #3 的 F-19/F-20/F-21/F-22/F-23）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass（切片交付）| worktree: 同上 | code_commit: auto-ui `8e31cd2d`（基于 `b32841f0`）, auto-lang `d4ac2c48`（文档）。
+
+**闭合行**：
+- F-19（被指"修复引入的回归"）→ **归因更正**：013-todo 注入文件级 `use back.api` 后的失败发生在**包面**生成器（`ace_package_sfc`，`ace.vue-lane-error … model has no field store`），在我的改动之前即存在；真正需防的是"跳过 store 预处理"。已把预处理谓词细化为**只按单元 use 触发**（`use <unit>: …`，排除包形态 `use { … }` 与 `use back.api: …`）：契约客户端导入只在无 store 单元的源里保留（承载成立），store 单元源仍走 prep 内联。永久用例 `p1073_store_unit_source_still_preps_and_generates`（013-todo 原样 → 生成绿）与 `p1073_lane_carries_contract_call_handlers`（夹具 → `@/lib/api` 导入 + `await add_note(`）分别守住两侧。注入契约导入的包面源失败另记 **D-1073-08**（具名拒绝，非静默）。
+- F-21 → ①原始源码扫描只认 `back.api`（`utils.api` 等不再被当契约客户端）；②同名文件级 `fn` 优先：名字从承载集剔除，handler 保持具名缺席（fail-closed，不静默改调客户端）。
+- F-22 → 表达式块/if 体里的契约调用改由语句走查检测（`stmt_contains_contract_call`）。
+- F-23 → 承载体见证拆为独立用例（`p1073_lane_carries_contract_call_handlers`），原合并用例降为 lane 开关见证。
+- F-20（模块形态 `use back.api` + `api.<fn>(…)`）→ 规范边界与债务已写明：不进承载（具名缺席）。F-24（负控只断言状态未变、未取 ACL 错误文本）→ 备注，不改。
+
+**修复后实测（冻结提交 `8e31cd2d` / `d4ac2c48`，两树干净）**：unit 9/9（0.00s）；集成 8/8（1.97s）；接线 **3/3**（12.30s，分三例：lane 开关 ~4.5s / 承载体 ~4s / store 基线 ~3.8s）；`plan980_010_form_short` 1/1（0.57s）、`tool_process` 22/22（9 ignored，1.05s）；预备车道 exit 0（69s）；窗口 `AUTO_UI_TAURI_E2E=1` **5/5**（8.67s；invoke 0.806 / denied 0.688 / reopen 1.757 / frontend 0.938 / ui_handler→backend 0.915 + frontend_denied 1.467）。改动文件 rustfmt 0 漂移。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 6 | from: work | to: review | status: execution_done | outcome: pass（第 2 轮修复交付）| commits: lang d4ac2c48, ui 8e31cd2d | next: review（定向复审 #4）`
