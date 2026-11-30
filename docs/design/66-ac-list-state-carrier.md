@@ -115,6 +115,11 @@
 - **T-03 实测（2026-11-30）**：List 返回/参数已按 handle 跨 ABI；四页在 1167+1097 合并分支上的首错
   分别是控制台 host-call（012）、`List<Dyn>`（013）、Dyn 槽位（014）、`Place(List)` 链（024）——
   都不是 list-carrier 本身，而是三条独立能力面；WAVE2 通项依赖它们。
+- **T-03 更正（2026-11-30）**：012 `on_Init` 的首个 host 调用是 `auto.widget.storage.get.v1`
+  （**PlatformCall**，widget-host 族），不是 console print——组件面根本没有 console print（那是
+  exe 车道）。因此控制台桥对 012 无效并已回退；012 的缺口是 **AC-HOST 进程内 widget-host 服务**
+  （storage/router/file），需在 Design 63 的宿主接缝上设计后再实施。拒绝面现在点名符号，
+  `auto.widget.*` 具名为 AC-HOST 边界。
 - **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
   + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
   的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，

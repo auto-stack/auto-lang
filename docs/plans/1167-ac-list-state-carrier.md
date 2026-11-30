@@ -142,7 +142,14 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       非列表面）；013 `List<Dyn>` 元素（动态元素）；014 `object/dynamic slot type 3`（Dyn）；024
       `slot Place(List)`（list-place 链）。四页进入 WAVE2 通项尚需：控制台 host-call 桥、动态（Dyn）
       列表/槽位、list-place 链——逐项归 T-03 后续切片，不以放宽校验绕过。
-- [ ] T-03（续：写回释放/回滚恰一次）与上列三项能力面。
+- [x] T-03 诊断切片（`81dfa21e9`）：宿主/平台调用的拒绝现在**点名符号**；`auto.widget.*` 的
+      PlatformCall（如 `auto.widget.storage.get.v1`）具名为 `mn.unsupported.widget-host: … AC-HOST`。
+      **012 首错更正**：其 `on_Init` 的 `storage.get` 是 widget-host 平台调用（不是控制台 print）；
+      组件面没有 console print（那是 exe 车道），因此"控制台 host-call 桥"对 012 无效——该尝试
+      已回退（未入库），只保留上述具名诊断。012 进入 WAVE2 依赖 **AC-HOST**：在进程内为模块提供
+      widget-host 服务（storage/router/file）的宿主桥，属 Design 63/AC-HOST 的设计决定项。
+- [ ] T-03（续：写回释放/回滚恰一次）与上列首错：AC-HOST 服务桥（012）、Dyn 列表/槽位（013/014）、
+      list-place 链（024）。
 - [ ] T-04 L3 负控与 WAVE2：V-1167-NEG；四页进通项、全量无回归。
 - [ ] T-05 复核 → 合入 → 规范沉淀 → D-1166-01 关闭 → 1097 r33 回填。
 
