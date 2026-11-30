@@ -179,6 +179,24 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 2 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-all6/report.json`、`run-r2-final/report.json`、
   `whitelist-cumulative.json`（234 条生成行白名单）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 3 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `a6d10b470b`） | next: work（T-03 续作：脚本全局 / generator close 语义 / nil 运行时）
+
+- T-03 生产修正（多数为后续批次的先决条件）：
+  - `list_elem_of` 改按操作数的**解析类型**判定，field 路径、嵌套 place 与调用结果等合法列表操作数
+    不再被误拒为 "whole-local read"；该拒绝消息附操作数 span 便于逐行追溯。
+  - async 体允许返回 unit（`a2x_v_unit`/`a2x_un_unit`；future 完成本身即观察值 0），
+    两个 plan348 行由此推进到下一处 `use-after-move`（仍待）。
+  - 记录字段的 owned 文本在构造处从 Borrowed view（`str` 参数/局部读）拷贝
+    （`a2x_str_to_owned`），`av.parity.1083.str-field-record` 由编译失败转为真跑绿。
+- 由 AV 同源 oracle 复估 71 条待办候选：新增 1 行绿；语料 A2R 行 430→**431**，
+  冻结视图 **431/431 PASS（exit 0）**（suite 1907 check）。
+- 余 71 条按族：modules 脚本全局 10、generator close/finally 语义 5、json/csv stdlib 8、
+  nil 运行时语义 5、FFI 诊断 5、CT/元数据诊断 8、async 6、所有权 8、变体 2、容器文本渲染 5、
+  其他 4；错误已按 span/阶段定位（如 generator `Some(&mut state-field)`、json 的
+  `fn JsonValue_json_encode` 只取 `&self` 却写字段）。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r3b/report.json`、`run-r3-final/report.json`、
+  `tools/recheck_pending.py`（逐 case 快速复评器）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
