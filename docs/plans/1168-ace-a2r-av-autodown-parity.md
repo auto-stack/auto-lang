@@ -263,6 +263,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 7 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r7b/report.json`、`run-r7-final/report.json`、
   `whitelist-cumulative.json`（255 条生成行白名单）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 8 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `9512dca205`） | next: work（T-03 续作：generator finally aliasing / json 接收者 / 所有权）
+
+- T-03 第八批：源方言身份与脚本错误语义——
+  - A2R adapter 以 Case 的 entry 文件名（`main.as` / `main.at`）物化源码，worker 以该文件名作为
+    `module_path`；front door 据此选择 script 模式（`.as` → `resolve_with_source_mode(.., true)`），
+    nil/None 运算、迭代、调用与下标按 AV 同源的 **运行期 TypeError** 语义执行（可被 catch 捕获），
+    不再被静默拒绝为 `source.nil-op`；
+  - 451 行基线无回归（script 方言源在 program 模式下的既有行全部保持绿）。
+- 实跑新增 **7 行**绿（全部为 1084/1087 的 None 语义行，含 boxed nil 算术与 null-through-call）；
+  语料 A2R 451→**458**，冻结视图 **458/458 PASS（exit 0）**（suite 1934 check）。
+- 余 44 条（42 FAIL + 2 ERROR）：generator close/finally aliasing、json 编码器 `&self` 接收者
+  （2 条撞 stderr 输出 cap）、所有权/mut-conflict（1086）、FFI 诊断、CT/元数据诊断、async 余项、
+  1185 家族等。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-r8-base/report.json`（无回归）、
+  `run-pend-r8/report.json`、`run-r8-final/report.json`、`whitelist-cumulative.json`（262 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
