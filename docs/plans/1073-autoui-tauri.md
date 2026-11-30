@@ -248,3 +248,16 @@ next: work（第 1/3 轮修复）。
 **修复后实测（冻结提交 `8e31cd2d` / `d4ac2c48`，两树干净）**：unit 9/9（0.00s）；集成 8/8（1.97s）；接线 **3/3**（12.30s，分三例：lane 开关 ~4.5s / 承载体 ~4s / store 基线 ~3.8s）；`plan980_010_form_short` 1/1（0.57s）、`tool_process` 22/22（9 ignored，1.05s）；预备车道 exit 0（69s）；窗口 `AUTO_UI_TAURI_E2E=1` **5/5**（8.67s；invoke 0.806 / denied 0.688 / reopen 1.757 / frontend 0.938 / ui_handler→backend 0.915 + frontend_denied 1.467）。改动文件 rustfmt 0 漂移。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 6 | from: work | to: review | status: execution_done | outcome: pass（第 2 轮修复交付）| commits: lang d4ac2c48, ui 8e31cd2d | next: review（定向复审 #4）`
+
+2026-11-30 stage: work（第 3/3 轮修复，终审 #4 的 F-25/F-26/F-27）| plan_id: PLAN-1073 | plan_revision: r1 | outcome: pass（切片交付）| worktree: 同上 | code_commit: auto-ui `e3e9e2cd`（基于 `8e31cd2d`）, auto-lang `258cb1f84`（文档）。
+
+**闭合行**：
+- F-25（新用例 >10s，测试纪律硬门）→ store 单元基线用例换为**最小** store 夹具（`store MyStore` + `use mystore: MyStore` 的两文件前端，无 backtick 模板），三次连续单跑 in-test **3.32 / 3.33 / 3.36s**（单测 wall 4.2–6.3s）；它仍见证同一谓词（单元 use 触发 prep，契约导入排除不跳过）。013-todo 叠加文件级契约导入的事实只保留在 D-1073-08，不再作为用例。
+- F-26（规范措辞）→ §16 改为"含单元 use 或包面 use 的源在文件级再加 `use back.api: …` 时由包面生成器具名拒绝（`ace.vue-lane-error: 包面 SFC 生成失败 …`），不是逐 handler 缺席"；同名本地函数行改为"该名字不参与承载，该文件中的调用保持具名缺席（不静默改调客户端，也不用本地函数顶替）"。
+- F-27（债务范围）→ D-1073-08 现象句纳入"store 单元 use"的前端源。
+
+**接线三例实测（单跑，in-test）**：`p1073_generate_ui_tauri_runs_the_ace_vue_lane_with_backend_and_ipc` ≈5.x s；`p1073_lane_carries_contract_call_handlers` ≈3.3s；`p1073_store_unit_source_still_preps_and_generates` 3.32–3.36s（wall 6.3 / 4.2 / 4.3s）。均 <10s。
+
+**修复轮次记账（work↔review 上限 3）**：review#1→修复1（F-1..F-9）、review#2→修复2（用户裁定补验 + lane 承载）、review#3→修复3（F-19/F-21/F-22/F-23 + 规范）、review#4→本次 F-25/F-26/F-27 小修（用户裁定已确认闭合；仅存测试时长与措辞）。已达上限，后续只做定向确认，不再开新一轮全量复审。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 7 | from: work | to: review | status: execution_done | outcome: pass（第 3 轮修复交付）| commits: lang 258cb1f84, ui e3e9e2cd | next: review（定向确认）`
