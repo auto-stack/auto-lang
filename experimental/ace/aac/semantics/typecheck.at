@@ -1270,7 +1270,7 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
             }
         }
         if (callable == 0) { return 0 }
-        if (type_kind(types, callable) != function_kind()) { return type_argument() }
+        if (type_kind(types, callable) != function_kind()) { return not_callable() }
         return type_first(types, callable)
     }
     if (node_kind == "tuple-lit") {
