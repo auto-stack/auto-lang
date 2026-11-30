@@ -295,6 +295,23 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 9 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r9/report.json`、`run-r9-final/report.json`、
   `whitelist-cumulative.json`（268 行）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 10 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `2aba428b32`） | next: work（T-03 收尾：generator aliasing 与 json 接收者的具名边界，或继续实现）
+
+- T-03 第十批：run 阶段失败的可归因化——
+  - worker 的 run 阶段失败 detail 现携带捕获的 stdout/stderr（有界 512 字符），
+    调度/运行时中止可从父端按具名原因断言，而非只有 "exit non-zero"；
+  - AV 的 `stage: run`/`lang.error` 行在 A2R 的调度中止形态下以
+    `stage: run` + `code: a2x.program-exit` + `message-contains` 表达（独立的 A2R 信封，
+    语义义务与 AV 相同：该源是运行期语言失败）。
+- 实跑新增 **2 行**绿：`1090.consumed`（二次 await 已消费 future）、
+  `1090.unhandled-future`（未处理的失败 future）；语料 A2R 464→**466**，
+  冻结视图 **466/466 PASS（exit 0）**（suite 1942 check）。
+- 余 36 条（34 FAIL + 2 ERROR）：modules 脚本全局 10（T-04）、generator finally aliasing 7、
+  json 编码器接收者 5（+2 stderr cap）、所有权/verify 2、async 2（跨线程 catch、`~uint`）、
+  FFI 5、CT capability-revoked 1、其他 2。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-r10-probe/report.json`、`run-r10-final/report.json`、
+  `whitelist-cumulative.json`（270 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
