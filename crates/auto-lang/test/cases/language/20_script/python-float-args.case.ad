@@ -61,7 +61,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -158,7 +158,7 @@ True
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `repr` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `repr` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -260,7 +260,7 @@ rel2
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `isclose` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `isclose` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -346,7 +346,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -442,7 +442,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `isinf` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `isinf` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -517,7 +517,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -586,7 +586,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `Fraction` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `Fraction` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -683,7 +683,7 @@ bfc999999999999a
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -772,7 +772,7 @@ missing
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `dict` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `dict` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -885,7 +885,7 @@ torch.Size([4, 1])
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `manual_seed` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `manual_seed` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -975,7 +975,7 @@ PyException ValueError: expected a nonnegative input, got -4.0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1049,7 +1049,7 @@ error-span: "138..149"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1130,7 +1130,7 @@ PyException ValueError: expected a nonnegative input, got -4.0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1210,7 +1210,7 @@ PyException ValueError: expected a nonnegative input, got -4.0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

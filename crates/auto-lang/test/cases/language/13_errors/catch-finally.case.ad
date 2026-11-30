@@ -90,13 +90,8 @@ message-contains: "parity-error-xyz"
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at stage Resolve on the direct AC scalar face"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
 stage: "run"
 code: "lang.error"
 
@@ -203,13 +198,8 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
 stage: "run"
 code: "lang.error"
 
@@ -403,11 +393,7 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -456,11 +442,7 @@ exit: 42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -499,11 +481,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type Variant(VariantTypeRef { owner_module: 'm_src', name: 't_variant_Option', arms: [VariantA"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -569,11 +547,7 @@ value:42
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -601,11 +575,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -659,13 +629,8 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
 stage: "run"
 code: "lang.error"
 
@@ -692,11 +657,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -845,11 +806,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -907,7 +864,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nil-op: binary `+` cannot mix nil with `i32`"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -997,7 +954,7 @@ code: "source.propagate-incompatible"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.propagate-incompatible: cannot propagate `Option` with `.?` in a function that does not return `?T`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1049,7 +1006,7 @@ code: "source.propagate-incompatible"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.propagate-incompatible: cannot propagate `Option` with `.?` in a function that does not return `?T`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1100,13 +1057,8 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
 stage: "run"
 code: "lang.error"
 
@@ -1142,11 +1094,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.mn.invoke: language-error unwind is supported by AV"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 

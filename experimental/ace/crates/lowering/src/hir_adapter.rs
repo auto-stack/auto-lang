@@ -1057,6 +1057,7 @@ pub fn lower_function_closures_unit(
         capabilities,
         source_snapshot,
         &ModuleScanFacts,
+        false,
     )
 }
 
@@ -1144,6 +1145,7 @@ pub fn lower_function_closures_unit_checked(
         capabilities,
         source_snapshot,
         &checked,
+        false,
     )
 }
 
@@ -1289,12 +1291,52 @@ impl ClosureFacts for CheckedClosureFacts<'_> {
     }
 }
 
+/// PLAN-1170 (T-04): lower ONE `DefKind::Function` OR `DefKind::Method` def
+/// of a checked module to a closures-profile unit — the native language
+/// lane's per-function path. Additive over [`lower_function_closures_unit`]:
+/// a method target lowers as an ordinary function under the owner-qualified
+/// [`mir_name_of_def`] name (the whole-module language path's PLAN-1080
+/// rule) and a referenced method binds as a `fn:<m.<Rec>.<name>>` import.
+/// Function targets and every frozen caller keep byte-identical output
+/// and the frozen credential path (`language = false`). `Ok(None)` = the def is
+/// neither kind.
+pub fn lower_def_closures_unit(
+    bundle: &hir::Bundle,
+    def_id_text: &str,
+    capabilities: &[String],
+    source_snapshot: u64,
+) -> Result<Option<MirModule>, AdapterError> {
+    let module = bundle.modules.first();
+    let lowerable = module.is_some_and(|module| {
+        module.defs.iter().any(|def| {
+            def.id_text == def_id_text
+                && matches!(
+                    def.kind,
+                    hir::DefKind::Function { .. } | hir::DefKind::Method { .. }
+                )
+        })
+    });
+    if !lowerable {
+        return Ok(None);
+    }
+    lower_function_closures_unit_with(
+        bundle,
+        def_id_text,
+        capabilities,
+        source_snapshot,
+        &ModuleScanFacts,
+        true,
+    )
+    .map(Some)
+}
+
 fn lower_function_closures_unit_with(
     bundle: &hir::Bundle,
     def_id_text: &str,
     capabilities: &[String],
     source_snapshot: u64,
     facts: &dyn ClosureFacts,
+    language: bool,
 ) -> Result<MirModule, AdapterError> {
     if bundle.domain != hir::HirDomain::Closures {
         return Err(AdapterError::uns(
@@ -1331,6 +1373,9 @@ fn lower_function_closures_unit_with(
     for def in &module.defs {
         match def.kind {
             hir::DefKind::Function { .. } | hir::DefKind::Intrinsic { .. } => {}
+            // PLAN-1170 (T-04): record language are ordinary units on the
+            // language lane (the whole-module path's PLAN-1080 rule).
+            hir::DefKind::Method { .. } if language => {}
             _ => {
                 return Err(AdapterError::uns(
                     "lower.function-kind",
@@ -1350,10 +1395,22 @@ fn lower_function_closures_unit_with(
             format!("no function named `{}` in module", def_id_text),
         ));
     };
-    let hir::DefKind::Function { ty, body, .. } = &target_def.kind else {
-        unreachable!("the function-kind check above covers every definition");
+    let (ty, body, target_name) = match &target_def.kind {
+        hir::DefKind::Function { ty, body, .. } => (*ty, *body, target_def.id_text.clone()),
+        // PLAN-1170 (T-04): a method unit carries the owner-qualified
+        // `m.<Rec>.<name>` name its callers import.
+        hir::DefKind::Method { ty, body, .. } if language => {
+            (*ty, *body, mir_name_of_def(module, di)?)
+        }
+        hir::DefKind::Method { .. } => {
+            return Err(AdapterError::uns(
+                "lower.function-kind",
+                "closures source units currently require free functions only".to_string(),
+            ))
+        }
+        _ => unreachable!("the function-kind check above covers every definition"),
     };
-    let target_sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+    let target_sig = collections_fn_sig_for_def(module, di as u32, ty, &mut out)?;
     let target_body = module.bodies.get(body.0 as usize).ok_or_else(|| {
         AdapterError::inv("lower.body-ref", format!("body {} out of range", body.0))
     })?;
@@ -1387,11 +1444,35 @@ fn lower_function_closures_unit_with(
                 });
                 def_map.insert(def_index, CalleeRef::Import(import));
             }
+            // PLAN-1170 (T-04): a referenced method binds as a `fn:` import
+            // under the same owner-qualified name its unit exports. A
+            // method is never a closure body (no body creates it), so the
+            // env declaration is `None` by the shared fact provider.
+            hir::DefKind::Method { ty, body, .. } if language => {
+                let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
+                let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
+                let import = out.intern_import(MirImport {
+                    symbol: format!("fn:{}", mir_name_of_def(module, def_index as usize)?),
+                    effect: Effect::Pure,
+                    sig,
+                    env,
+                });
+                def_map.insert(def_index, CalleeRef::Import(import));
+            }
             // PLAN-1163 (T-03): a referenced intrinsic becomes a host
             // import declaration — the call site's host path (HostCall /
             // PlatformCall) resolves it by symbol; no CalleeRef entry.
+            // PLAN-1170 (T-04): on the language lane the text-scan
+            // intrinsics lower to their own MIR at the call site
+            // (`StrFind`/`StrTrim`/… — the whole-module path's rule); no
+            // CalleeRef, no host declaration. The frozen callers
+            // (`language = false`) keep the named host-table rejection.
             hir::DefKind::Intrinsic { symbol, ty, .. } => {
-                closures_unit_declare_intrinsic(module, def_index, *ty, symbol, &mut out)?;
+                let text_scan =
+                    language && ace_core::source::adapter::text_scan_signature(symbol).is_some();
+                if !text_scan {
+                    closures_unit_declare_intrinsic(module, def_index, *ty, symbol, &mut out)?;
+                }
             }
             _ => {
                 return Err(AdapterError::uns(
@@ -1405,11 +1486,11 @@ fn lower_function_closures_unit_with(
         module,
         &mut out,
         di as u32,
-        *body,
+        body,
         target_sig,
         source_snapshot,
         &def_map,
-        target_def.id_text.clone(),
+        target_name,
         false,
         true,
         &BTreeMap::new(),
@@ -1456,7 +1537,9 @@ fn closures_unit_declare_intrinsic(
         // lane keeps its named rejection until T-04 decides the wiring.
         return Err(AdapterError::uns(
             "lower.intrinsic",
-            format!("scheduler intrinsic `{symbol}` belongs to the scheduler lane"),
+            format!(
+                "scheduler intrinsic `{symbol}` needs the native scheduler route, which this module cannot take (it carries closures or try/catch)"
+            ),
         ));
     }
     Err(AdapterError::uns(

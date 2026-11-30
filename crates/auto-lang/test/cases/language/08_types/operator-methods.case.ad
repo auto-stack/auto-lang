@@ -395,7 +395,7 @@ code: "source.operator-unbound"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-unbound: no `+` of `Tensor` takes a right operand of type `i32` (declared for f32)"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -447,7 +447,7 @@ code: "source.operator-unbound"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-unbound: operator `-` is not defined for `Tensor`"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -498,7 +498,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: binary `+` requires same-type numeric operands (f32 vs record); mixed widths need an explicit conversion"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -549,7 +549,7 @@ code: "source.operator-method"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-method: operator method `+` is called by its operator (`a + b`), not by name"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -597,7 +597,7 @@ code: "source.operator-method"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.operator-method: an operator method is a readonly instance method declared in an `ext` block"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -644,7 +644,7 @@ code: "source.unsupported"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.unsupported: `ext` is not part of this source profile"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -697,7 +697,7 @@ code: "source.operator-ambiguous"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.operator-ambiguous: operator `+` of `Tensor` for a right operand of type `f32` is declared more than once"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

@@ -115,7 +115,7 @@ ok
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 4 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -250,7 +250,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 0 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -294,11 +294,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 2 }) is not supported — the native closure domain is scalars/Str"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -342,7 +338,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 5 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -388,7 +384,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 2 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -430,11 +426,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 0 }) is not supported — the native closure domain is scalars/Str"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -470,11 +462,7 @@ caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
 exit: 42
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 2 }) is not supported — the native closure domain is scalars/Str"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 42
 
@@ -517,7 +505,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 3 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -570,7 +558,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: `filter` expects a predicate taking one bool element and returning bool"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -613,7 +601,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected bool, found i32"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -695,7 +683,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: expected list element `i32`, found `bool`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

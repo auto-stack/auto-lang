@@ -62,6 +62,27 @@ pub fn console_compile(src: &str, entry: &str) -> Result<MirModule, ConsoleDiag>
     Ok(loaded.module().clone())
 }
 
+/// PLAN-1170 T-05: a console/1 print of an `f64`/`f32` is formatted by the
+/// text runtime (`ac_rt_own_console_f64` / `ac_rt_own_console_f32`), so a
+/// module printing a float needs the same support lib as a text instruction
+/// even when it carries no text instruction of its own.
+fn console_float_print(i: &ace_av_core::mir::MirInstr, mir: &MirModule) -> bool {
+    let ace_av_core::mir::MirInstr::HostCall { host, arg, .. } = i else {
+        return false;
+    };
+    let console_symbol = mir
+        .host_imports
+        .get(*host as usize)
+        .is_some_and(|h| ace_av_core::host::signature(&h.symbol).is_some());
+    console_symbol
+        && mir.funcs.iter().any(|f| {
+            f.slots
+                .get(*arg as usize)
+                .and_then(|slot| mir.types.get(slot.ty as usize))
+                .is_some_and(|ty| matches!(ty, MirType::F64 | MirType::F32))
+        })
+}
+
 /// Per-run authorization + validation through the shared console/1 host
 /// contract. An unauthorized run is rejected BEFORE any emission or
 /// execution — dispatch count zero, no partial output (AC-02).
@@ -241,6 +262,21 @@ pub fn emit_console_wrapper_coff(
     entry_symbol: &str,
     unit_result: bool,
 ) -> Result<Vec<u8>, MnError> {
+    emit_console_wrapper_coff_with(entry_symbol, unit_result, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): `emit_console_wrapper_coff` for an
+/// ordinary-language program with error edges — the text runtime's
+/// per-operation trace is switched off before the entry runs (the
+/// uncaught-error marker must be the run's first stderr line) and the
+/// wrapper calls `mn_lang_error_report` right after the entry returned: an
+/// uncaught failure prints the marker line and exits 70, a clear record
+/// forwards the entry's result unchanged.
+pub fn emit_console_wrapper_coff_with(
+    entry_symbol: &str,
+    unit_result: bool,
+    lang_error: bool,
+) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn-console-start", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
@@ -271,6 +307,34 @@ pub fn emit_console_wrapper_coff(
         params: vec![],
         returns: vec![],
     };
+    // PLAN-1170 T-03: the language-error helpers of an error-edge program
+    // (the text trace switch + the report).
+    let ops_id = if lang_error {
+        Some(
+            om.declare_function(
+                LANG_TRACE_OPS_SYMBOL,
+                Linkage::Import,
+                &Signature {
+                    call_conv: wincall,
+                    params: vec![AbiParam::new(T_I32)],
+                    returns: vec![],
+                },
+            )
+            .map_err(|e| MnError::Backend(format!("declare {LANG_TRACE_OPS_SYMBOL}: {e}")))?,
+        )
+    } else {
+        None
+    };
+    let report_id = if lang_error {
+        Some(
+            om.declare_function(LANG_ERROR_REPORT_SYMBOL, Linkage::Import, &start_sig)
+                .map_err(|e| {
+                    MnError::Backend(format!("declare {LANG_ERROR_REPORT_SYMBOL}: {e}"))
+                })?,
+        )
+    } else {
+        None
+    };
     let start_id = om
         .declare_function(START_SYMBOL, Linkage::Export, &start_sig)
         .map_err(|e| MnError::Backend(format!("declare {}: {e}", START_SYMBOL)))?;
@@ -284,12 +348,27 @@ pub fn emit_console_wrapper_coff(
         fb.seal_block(blk);
         let entry_ref = om.declare_func_in_func(entry_id, fb.func);
         let exit_ref = om.declare_func_in_func(exit_id, fb.func);
+        let ops_ref = ops_id.map(|id| om.declare_func_in_func(id, fb.func));
+        let report_ref = report_id.map(|id| om.declare_func_in_func(id, fb.func));
+        if let Some(ops_ref) = ops_ref {
+            // The uncaught-error marker must be the run's FIRST stderr line
+            // (the worker's `lang.error` transport reads no further): the
+            // per-operation text trace is off before the entry runs.
+            let off = fb.ins().iconst(T_I32, 0);
+            fb.ins().call(ops_ref, &[off]);
+        }
         if unit_result {
             let call = fb.ins().call(entry_ref, &[]);
             let result = fb.inst_results(call)[0];
+            if let Some(report_ref) = report_ref {
+                fb.ins().call(report_ref, &[]);
+            }
             fb.ins().call(exit_ref, &[result]);
         } else {
             fb.ins().call(entry_ref, &[]);
+            if let Some(report_ref) = report_ref {
+                fb.ins().call(report_ref, &[]);
+            }
             let zero = fb.ins().iconst(T_I32, 0);
             fb.ins().call(exit_ref, &[zero]);
         }
@@ -349,7 +428,7 @@ pub fn console_native_build(
                     ace_av_core::mir::MirInstr::StrCharAt { .. }
                         | ace_av_core::mir::MirInstr::StrSlice { .. }
                         | ace_av_core::mir::MirInstr::StrConcat { .. }
-                )
+                ) || console_float_print(i, mir)
             })
         })
     });
@@ -676,7 +755,7 @@ pub fn console_native_build_elf(
                     ace_av_core::mir::MirInstr::StrCharAt { .. }
                         | ace_av_core::mir::MirInstr::StrSlice { .. }
                         | ace_av_core::mir::MirInstr::StrConcat { .. }
-                )
+                ) || console_float_print(i, mir)
             })
         })
     });
@@ -898,4 +977,472 @@ pub fn console_native_run_elf(
         stdout: run.stdout,
         stderr: run.stderr,
     })
+}
+
+// ---- PLAN-1170 T-03 (D-1170-04): the language-error cell + report shim --
+//
+// A native language program that carries error edges (`Invoke` / `Raise` /
+// `LangFail`) propagates a failure through ONE per-thread 24-byte record
+// `{flag:i32, pad:i32, ptr:i64, len:i32, pad:i32}` reached through the single
+// imported accessor `LANG_ERROR_SYMBOL`. The generic / collections / closures
+// language lanes resolve it to the STATIC record this shim object defines;
+// the scheduler language route resolves the same name to the scheduler
+// runtime's THREAD-LOCAL record (tasks run on OS threads) and the shim
+// forwards to it. `ptr/len` name one text-runtime-owned buffer holding the
+// message bytes. A startup wrapper ends an uncaught failure through one of:
+// - `mn_lang_error_report()` — prints and exits 73 itself (generic lane);
+// - `mn_lang_error_pending()` + `mn_lang_error_print()` — the cell lanes,
+//   which must still run their own exit audit before leaving with 73.
+// Every helper ends with the trailer line `MN-LANG-EXIT <nonce>` as the
+// LAST stderr line, written immediately before the exit 73. `<nonce>` is the
+// worker's PER-REQUEST random nonce (`config::LANG_ERROR_TRAILER_PREFIX`,
+// 16 lowercase hex digits): the object embeds it as a link-time data
+// constant (`emit_lang_error_shim_coff`), the scheduler language route hands
+// it to the runtime through `mn_sched_lang_nonce_set` before the entry runs.
+// The worker's `lang.error` classification needs BOTH the exit
+// (`config::LANG_ERROR_EXIT_CODE`) AND that trailer — for ITS nonce — as
+// the last non-empty stderr line; the message is the stderr line right
+// before the trailer, and guest output BEFORE the message does not break
+// it. The nonce never enters the source, the environment or the command
+// line. It DOES live in the guest's own image (this object / the scheduler
+// wrapper's immediate), so the guarantee holds only for a guest that cannot
+// read its own process or files: a link that embeds the nonce refuses the
+// platform capabilities that could (`admit_lang_error_channel`). Inside that
+// boundary a guest can forge neither the trailer nor the exit channel: one
+// that forges the message line and returns 73 (or traps with 70) stays a
+// plain exit (the wrappers switch the text runtime's per-operation trace off
+// for such a program).
+//
+/// PLAN-1170 (T-07 review round 3): platform capabilities that could read the
+/// link's own image (the nonce is a plaintext constant in it). A link that
+/// embeds the nonce refuses them by name.
+pub const LANG_ERROR_FORBIDDEN_CAPS: &[&str] =
+    &["platform.mem", "platform.file", "platform.process"];
+
+/// Refuse the image-reading platform capabilities on a link that embeds the
+/// language-error nonce. `symbols` are the linked module's host imports.
+pub fn admit_lang_error_channel<'a>(
+    symbols: impl IntoIterator<Item = &'a str>,
+) -> Result<(), crate::MnError> {
+    for symbol in symbols {
+        if let Some(spec) = ace_av_core::platform_io::lookup_symbol(symbol) {
+            if LANG_ERROR_FORBIDDEN_CAPS
+                .iter()
+                .any(|cap| spec.capability.starts_with(cap))
+            {
+                return Err(crate::MnError::Unsupported(
+                    "native.lang-error-channel",
+                    format!(
+                        "`{}` ({}) can read the program's own image, where the uncaught-error                          channel's per-request nonce lives; it is not admitted on a link                          that carries that channel",
+                        symbol, spec.capability
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The accessor: `i64 mn_lang_error()` returns the address of the record.
+pub const LANG_ERROR_SYMBOL: &str = "mn_lang_error";
+/// `void mn_lang_error_report()`: the uncaught-error exit
+/// (`config::LANG_ERROR_EXIT_CODE` + the marker line; a no-op on a clear
+/// record).
+pub const LANG_ERROR_REPORT_SYMBOL: &str = "mn_lang_error_report";
+/// `i32 mn_lang_error_pending()`: 1 when a language error is pending, else 0.
+pub const LANG_ERROR_PENDING_SYMBOL: &str = "mn_lang_error_pending";
+/// `void mn_lang_error_print()`: prints the pending message's marker line
+/// (and releases the buffer); a no-op on a clear record.
+pub const LANG_ERROR_PRINT_SYMBOL: &str = "mn_lang_error_print";
+/// `void mn_lang_error_trailer()`: writes the link's trailer line (the
+/// embedded per-request nonce) to stderr — the cell lanes' wrapper calls it
+/// right before its own `ExitProcess(73)`.
+pub const LANG_ERROR_TRAILER_SYMBOL: &str = "mn_lang_error_trailer";
+/// The scheduler runtime's thread-local record accessor (`i64
+/// mn_sched_lang_error()`; the shim's `mn_lang_error` forwards to it on the
+/// scheduler language route).
+pub const LANG_ERROR_TLS_SYMBOL: &str = "mn_sched_lang_error";
+/// `void mn_sched_lang_report()`: the scheduler runtime's own report over its
+/// thread-local record (`sched: <message>`, `config::LANG_ERROR_EXIT_CODE`) —
+/// the scheduler language route's wrapper and task thunks call it.
+pub const LANG_ERROR_SCHED_REPORT_SYMBOL: &str = "mn_sched_lang_report";
+/// `void mn_sched_lang_nonce_set(u64)`: hands the scheduler runtime the
+/// request's language-error nonce (the scheduler language route's startup
+/// wrapper calls it before the entry runs; the PLAN-1067 lane never does).
+pub const LANG_ERROR_SCHED_NONCE_SYMBOL: &str = "mn_sched_lang_nonce_set";
+/// The message line of an uncaught language error, `MN-LANG-ERROR: <message>`
+/// (the worker strips this prefix; its trailer follows the line).
+pub const LANG_ERROR_PREFIX: &[u8] = b"MN-LANG-ERROR: ";
+/// The unit-cache axis a language-error program adds to every unit's
+/// `flags` identity (the same unit emits differently in such a program).
+pub const LANG_ERROR_CACHE_AXIS: &str = "langerr=1";
+/// `void ac_rt_trace_ops(i32 on)` — the text runtime's per-operation trace
+/// switch (off before a language-error program's entry runs).
+pub const LANG_TRACE_OPS_SYMBOL: &str = "ac_rt_trace_ops";
+/// Byte size of the error record `{flag, pad, ptr, len, pad}`.
+pub const LANG_ERROR_RECORD_BYTES: usize = 24;
+
+/// PLAN-1170 (round-2 review): call the language-error shim's
+/// `LANG_ERROR_TRAILER_SYMBOL` at the builder's current position — it writes
+/// the link's trailer line (the embedded per-request nonce) to stderr; the
+/// cell lanes' wrapper (`collections_lower.rs`) calls this right before its
+/// own `ExitProcess(73)`.
+pub(crate) fn emit_lang_error_trailer(
+    om: &mut ObjectModule,
+    fb: &mut FunctionBuilder,
+) -> Result<(), MnError> {
+    let sig = Signature {
+        call_conv: CallConv::WindowsFastcall,
+        params: vec![],
+        returns: vec![],
+    };
+    let f = lang_import(om, LANG_ERROR_TRAILER_SYMBOL, &sig)?;
+    let f = om.declare_func_in_func(f, fb.func);
+    fb.ins().call(f, &[]);
+    Ok(())
+}
+
+/// One stderr write: `GetStdHandle(-12)` + `WriteFile` (the console shim's
+/// kernel32 pair; no CRT).
+pub(crate) fn write_stderr(
+    om: &mut ObjectModule,
+    fb: &mut FunctionBuilder,
+    gsh: cranelift_module::FuncId,
+    wf: cranelift_module::FuncId,
+    ptr: cranelift_codegen::ir::Value,
+    len: cranelift_codegen::ir::Value,
+) {
+    let err_id = fb.ins().iconst(T_I32, -12);
+    let gsh_ref = om.declare_func_in_func(gsh, fb.func);
+    let call = fb.ins().call(gsh_ref, &[err_id]);
+    let handle = fb.inst_results(call)[0];
+    let written = fb.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 4, 2));
+    let written_addr = fb.ins().stack_addr(T_I64, written, 0);
+    let null = fb.ins().iconst(T_I64, 0);
+    let wf_ref = om.declare_func_in_func(wf, fb.func);
+    fb.ins()
+        .call(wf_ref, &[handle, ptr, len, written_addr, null]);
+}
+
+fn static_bytes(
+    om: &mut ObjectModule,
+    name: &str,
+    bytes: &[u8],
+) -> Result<cranelift_module::DataId, MnError> {
+    let id = om
+        .declare_data(name, Linkage::Local, false, false)
+        .map_err(|e| MnError::Backend(format!("declare {name}: {e}")))?;
+    let mut desc = cranelift_module::DataDescription::new();
+    desc.define(bytes.to_vec().into_boxed_slice());
+    om.define_data(id, &desc)
+        .map_err(|e| MnError::Backend(format!("define {name}: {e}")))?;
+    Ok(id)
+}
+
+fn lang_import(
+    om: &mut ObjectModule,
+    name: &str,
+    sig: &Signature,
+) -> Result<cranelift_module::FuncId, MnError> {
+    om.declare_function(name, Linkage::Import, sig)
+        .map_err(|e| MnError::Backend(format!("declare {name}: {e}")))
+}
+
+fn lang_export(
+    om: &mut ObjectModule,
+    name: &str,
+    sig: &Signature,
+) -> Result<cranelift_module::FuncId, MnError> {
+    om.declare_function(name, Linkage::Export, sig)
+        .map_err(|e| MnError::Backend(format!("declare {name}: {e}")))
+}
+
+/// Emit the language-error shim object: `LANG_ERROR_SYMBOL` (over the static
+/// record, or forwarding to the link's thread-local accessor
+/// `LANG_ERROR_TLS_SYMBOL` when `tls_cell` is set), `LANG_ERROR_REPORT_SYMBOL`,
+/// `LANG_ERROR_PENDING_SYMBOL`, `LANG_ERROR_PRINT_SYMBOL` and
+/// `LANG_ERROR_TRAILER_SYMBOL`. `nonce` is the worker's per-request language-
+/// error nonce: the object embeds the trailer line it names
+/// (`config::lang_error_trailer_line`) as a data constant. A guest that
+/// cannot read its own image cannot know the nonce; the image-reading
+/// platform capabilities are refused on such a link
+/// (`admit_lang_error_channel`).
+pub fn emit_lang_error_shim_coff(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa()?;
+    let builder = ObjectBuilder::new(isa, "mn-lang-error-shim", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let wincall = CallConv::WindowsFastcall;
+    let cell_sig = Signature {
+        call_conv: wincall,
+        params: vec![],
+        returns: vec![AbiParam::new(T_I64)],
+    };
+    let void_sig = Signature {
+        call_conv: wincall,
+        params: vec![],
+        returns: vec![],
+    };
+    let pending_sig = Signature {
+        call_conv: wincall,
+        params: vec![],
+        returns: vec![AbiParam::new(T_I32)],
+    };
+    // HANDLE GetStdHandle(DWORD id)
+    let gsh = lang_import(
+        &mut om,
+        "GetStdHandle",
+        &Signature {
+            call_conv: wincall,
+            params: vec![AbiParam::new(T_I32)],
+            returns: vec![AbiParam::new(T_I64)],
+        },
+    )?;
+    // BOOL WriteFile(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED)
+    let wf = lang_import(
+        &mut om,
+        "WriteFile",
+        &Signature {
+            call_conv: wincall,
+            params: vec![
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I32),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+            ],
+            returns: vec![AbiParam::new(T_I32)],
+        },
+    )?;
+    let exit = lang_import(
+        &mut om,
+        "ExitProcess",
+        &Signature {
+            call_conv: wincall,
+            params: vec![AbiParam::new(T_I32)],
+            returns: vec![],
+        },
+    )?;
+    // The message buffer is a text-runtime owned block (`ac_rt_own_from_lit`)
+    // on every lane: the print path releases it once it is on stderr and
+    // lifts the idle-metadata pin a buffer that outlived the last frame left.
+    let own_free = lang_import(
+        &mut om,
+        "ac_rt_own_free",
+        &Signature {
+            call_conv: wincall,
+            params: vec![AbiParam::new(T_I64)],
+            returns: vec![],
+        },
+    )?;
+    let release_idle = lang_import(&mut om, "ac_rt_release_idle_metadata", &void_sig)?;
+    let record = if tls_cell {
+        None
+    } else {
+        Some(
+            om.declare_data("mn_lang_error_record", Linkage::Local, false, false)
+                .map_err(|e| MnError::Backend(format!("declare lang error record: {e}")))?,
+        )
+    };
+    let cell = lang_export(&mut om, LANG_ERROR_SYMBOL, &cell_sig)?;
+    let pending = lang_export(&mut om, LANG_ERROR_PENDING_SYMBOL, &pending_sig)?;
+    let print = lang_export(&mut om, LANG_ERROR_PRINT_SYMBOL, &void_sig)?;
+    let report = lang_export(&mut om, LANG_ERROR_REPORT_SYMBOL, &void_sig)?;
+    let trailer_func = lang_export(&mut om, LANG_ERROR_TRAILER_SYMBOL, &void_sig)?;
+    let prefix = static_bytes(&mut om, "mn_lang_error_prefix", LANG_ERROR_PREFIX)?;
+    let trailer = static_bytes(
+        &mut om,
+        "mn_lang_error_trailer_bytes",
+        crate::config::lang_error_trailer_line(nonce).as_bytes(),
+    )?;
+    let trailer_len = crate::config::lang_error_trailer_line(nonce).len() as i64;
+    let newline = static_bytes(&mut om, "mn_lang_error_newline", b"\n")?;
+    let backend = |e: cranelift_module::ModuleError| MnError::Backend(format!("{e:?}"));
+
+    // ---- mn_lang_error(): the record address ---------------------------
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = cell_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let addr = match record {
+                Some(record) => {
+                    let gv = om.declare_data_in_func(record, fb.func);
+                    fb.ins().symbol_value(T_I64, gv)
+                }
+                None => {
+                    // The link resolves the thread-local accessor under the
+                    // scheduler runtime's own name.
+                    let tls = lang_import(&mut om, LANG_ERROR_TLS_SYMBOL, &cell_sig)?;
+                    let r = om.declare_func_in_func(tls, fb.func);
+                    let call = fb.ins().call(r, &[]);
+                    fb.inst_results(call)[0]
+                }
+            };
+            fb.ins().return_(&[addr]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(cell, &mut ctx).map_err(backend)?;
+        if let Some(record) = record {
+            let mut init = cranelift_module::DataDescription::new();
+            init.define_zeroinit(LANG_ERROR_RECORD_BYTES);
+            om.define_data(record, &init).map_err(backend)?;
+        }
+    }
+    // ---- mn_lang_error_pending(): is a failure pending? ----------------
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = pending_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let r = om.declare_func_in_func(cell, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let addr = fb.inst_results(call)[0];
+            let flag = fb.ins().load(T_I32, MemFlags::trusted(), addr, 0);
+            let zero = fb.ins().iconst(T_I32, 0);
+            let one = fb.ins().iconst(T_I32, 1);
+            let set = fb.ins().icmp(IntCC::NotEqual, flag, zero);
+            let bit = fb.ins().select(set, one, zero);
+            fb.ins().return_(&[bit]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(pending, &mut ctx).map_err(backend)?;
+    }
+    // ---- mn_lang_error_print(): the marker line ------------------------
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            let set = fb.create_block();
+            let clear = fb.create_block();
+            fb.switch_to_block(entry);
+            let r = om.declare_func_in_func(pending, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let bit = fb.inst_results(call)[0];
+            let zero = fb.ins().iconst(T_I32, 0);
+            let is_set = fb.ins().icmp(IntCC::NotEqual, bit, zero);
+            fb.ins().brif(is_set, set, &[], clear, &[]);
+            fb.switch_to_block(clear);
+            fb.ins().return_(&[]);
+            fb.switch_to_block(set);
+            let r = om.declare_func_in_func(cell, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let addr = fb.inst_results(call)[0];
+            let flags = MemFlags::trusted();
+            let ptr = fb.ins().load(T_I64, flags, addr, 8);
+            let len = fb.ins().load(T_I32, flags, addr, 16);
+            let gv = om.declare_data_in_func(prefix, fb.func);
+            let prefix_addr = fb.ins().symbol_value(T_I64, gv);
+            let prefix_len = fb.ins().iconst(T_I32, LANG_ERROR_PREFIX.len() as i64);
+            write_stderr(&mut om, &mut fb, gsh, wf, prefix_addr, prefix_len);
+            write_stderr(&mut om, &mut fb, gsh, wf, ptr, len);
+            let nl_gv = om.declare_data_in_func(newline, fb.func);
+            let nl_addr = fb.ins().symbol_value(T_I64, nl_gv);
+            let one = fb.ins().iconst(T_I32, 1);
+            write_stderr(&mut om, &mut fb, gsh, wf, nl_addr, one);
+            // The record is spent: release the message buffer (a non-null
+            // one) and clear the record — the cell lanes' exit audit must
+            // stay balanced.
+            let null = fb.ins().iconst(T_I64, 0);
+            let has = fb.ins().icmp(IntCC::NotEqual, ptr, null);
+            let free = fb.create_block();
+            let done = fb.create_block();
+            fb.ins().brif(has, free, &[], done, &[]);
+            fb.switch_to_block(free);
+            let own_free = om.declare_func_in_func(own_free, fb.func);
+            fb.ins().call(own_free, &[ptr]);
+            fb.ins().jump(done, &[]);
+            fb.switch_to_block(done);
+            let zero32 = fb.ins().iconst(T_I32, 0);
+            fb.ins().store(flags, zero32, addr, 0);
+            fb.ins().store(flags, null, addr, 8);
+            fb.ins().store(flags, zero32, addr, 16);
+            let release = om.declare_func_in_func(release_idle, fb.func);
+            fb.ins().call(release, &[]);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(print, &mut ctx).map_err(backend)?;
+    }
+    // ---- mn_lang_error_trailer(): the link's trailer line --------------
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let tr_gv = om.declare_data_in_func(trailer, fb.func);
+            let tr_addr = fb.ins().symbol_value(T_I64, tr_gv);
+            let tr_len = fb.ins().iconst(T_I32, trailer_len);
+            write_stderr(&mut om, &mut fb, gsh, wf, tr_addr, tr_len);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(trailer_func, &mut ctx)
+            .map_err(backend)?;
+    }
+
+    // ---- mn_lang_error_report(): print + trailer + exit 73 --------------
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            let fail = fb.create_block();
+            let clear = fb.create_block();
+            fb.switch_to_block(entry);
+            let r = om.declare_func_in_func(pending, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let bit = fb.inst_results(call)[0];
+            let zero = fb.ins().iconst(T_I32, 0);
+            let is_set = fb.ins().icmp(IntCC::NotEqual, bit, zero);
+            fb.ins().brif(is_set, fail, &[], clear, &[]);
+            fb.switch_to_block(clear);
+            fb.ins().return_(&[]);
+            fb.switch_to_block(fail);
+            let print = om.declare_func_in_func(print, fb.func);
+            fb.ins().call(print, &[]);
+            // Round-2 review: the trailer is the LAST stderr line, written
+            // right before the exit (no guest code runs in between).
+            let trailer = om.declare_func_in_func(trailer_func, fb.func);
+            fb.ins().call(trailer, &[]);
+            let code = fb
+                .ins()
+                .iconst(T_I32, crate::config::LANG_ERROR_EXIT_CODE as i64);
+            let exit = om.declare_func_in_func(exit, fb.func);
+            fb.ins().call(exit, &[code]);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(report, &mut ctx).map_err(backend)?;
+    }
+    let product = om.finish();
+    let bytes = product
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit lang error shim: {e}")))?;
+    if bytes.len() > MAX_COFF_BYTES {
+        return Err(MnError::Resource(
+            "coff-size",
+            "language-error shim object above the frozen cap".into(),
+        ));
+    }
+    Ok(bytes)
 }

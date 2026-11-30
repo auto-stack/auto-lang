@@ -195,11 +195,7 @@ wrote: world
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.instruction: collections native instruction StrUpper { dst: 2, view: 1 } is not supported"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -541,7 +537,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1163-02"
-skip-reason: "native trap exit 70 vs AV 42 on this shape"
+skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): the generator/variant state projects an already-moved payload or a mismatched discriminant and the collections runtime refuses it (MN-COLL-TRAP code=24); AV completes with exit 42. Not reachable through the error-unwind scheme"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -682,7 +678,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at stage Resolve on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected variant, found record"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -728,13 +724,8 @@ trap:LangError
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
-diagnostics: "source-v1"
 stage: "run"
 code: "lang.error"
 
@@ -874,11 +865,7 @@ value: test
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.backend.lowering: `m.Named.value`: mn.unsupported.instruction: owned field extraction must use FieldMove"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -969,10 +956,6 @@ xStraße café ωﬃy
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.backend.lowering: `d_main`: av.text.case/1 instructions are outside the native profile"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0

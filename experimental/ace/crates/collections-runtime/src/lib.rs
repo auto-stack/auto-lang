@@ -1575,6 +1575,18 @@ pub unsafe extern "system" fn mn_coll_str_slice(
         let mut actual = 0i32;
         let data = ac_rt_own_clone(view, view_len, &mut actual);
         if data.is_null() {
+            if actual == 0 {
+                // PLAN-1170 T-05: an EMPTY range answers the allocator's
+                // valid-empty pair (null, 0) — a successful empty slice, the
+                // same case `mn_coll_str_concat` already lands (PLAN-1045
+                // T-02). It used to be reported as a resource refusal.
+                let n = new_node(TEXT, 0, 0)?;
+                (*n).data = core::ptr::null_mut();
+                (*n).len = 0;
+                commit(dst, owner(n));
+                ev_own(dst, false);
+                return Ok(());
+            }
             return Err(if actual == ac_text_runtime::ERR_CANCELLED {
                 CANCELLED
             } else {
@@ -1645,6 +1657,166 @@ pub unsafe extern "system" fn mn_coll_str_concat(dst: *mut Cell, a: u64, b: u64)
         ev_own(dst, false);
         Ok(())
     })())
+}
+
+// ---- PLAN-1170 T-05: the text scan / case / console-float surface -------
+// Every helper is additive; the TEXT cell stays the only text carrier and the
+// byte work rides the delivered text runtime (`ac_rt_*`), so this library's
+// kernel32 import set is untouched.
+
+/// PLAN-1170 T-05: `mn_coll_str_find(text, pattern, start) -> i32`: the
+/// scalar index of the hit, `-1` for a miss, a negative status at `-2` or
+/// below for invalid input (never `-1`, so hit/miss/error split). A non-TEXT
+/// cell answers the ordinary negative status.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_find(text: u64, pattern: u64, start: i32) -> i32 {
+    let result = (|| {
+        let a = of_kind(text, TEXT)?;
+        let b = of_kind(pattern, TEXT)?;
+        Ok(ac_text_runtime::ac_rt_str_find(
+            (*a).data,
+            (*a).len as i32,
+            (*b).data,
+            (*b).len as i32,
+            start,
+        ))
+    })();
+    result.unwrap_or_else(|code| code)
+}
+
+/// PLAN-1170 T-05: `mn_coll_str_trim_range(bits, out_first) -> i32`: the
+/// kept byte length of the space/tab/CR/LF-trimmed view (the answer) and
+/// the first kept byte offset in `*out_first`; a negative status otherwise.
+/// Nothing is allocated — the caller copies the kept range.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_trim_range(bits: u64, out_first: *mut i32) -> i32 {
+    match of_kind(bits, TEXT) {
+        Ok(p) => ac_text_runtime::ac_rt_trim_range((*p).data, (*p).len as i32, out_first),
+        Err(e) => e,
+    }
+}
+
+/// PLAN-1170 T-05: the scalar count of the trimmed view (`str.trim()` whose
+/// destination is an integer slot).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_trim_count(bits: u64) -> i32 {
+    match of_kind(bits, TEXT) {
+        Ok(p) => {
+            let mut first = 0i32;
+            let kept = ac_text_runtime::ac_rt_trim_range((*p).data, (*p).len as i32, &mut first);
+            if kept < 0 {
+                return kept;
+            }
+            ac_text_runtime::ac_rt_text_scalars((*p).data.add(first as usize), kept)
+        }
+        Err(e) => e,
+    }
+}
+
+/// PLAN-1170 T-05: land an already owned text buffer `(data, len)` as the
+/// caller's TEXT cell (the shape `mn_coll_str_slice` uses inline).
+unsafe fn commit_text(dst: *mut Cell, data: *mut u8, len: i32) -> Result<(), i32> {
+    if data.is_null() {
+        return Err(match len {
+            0 => {
+                // `try_alloc(0)`: the valid-empty representation.
+                let n = new_node(TEXT, 0, 0)?;
+                (*n).data = core::ptr::null_mut();
+                (*n).len = 0;
+                commit(dst, owner(n));
+                ev_own(dst, false);
+                return Ok(());
+            }
+            ac_text_runtime::ERR_CANCELLED => CANCELLED,
+            ac_text_runtime::ERR_INVALID_UTF8
+            | ac_text_runtime::ERR_INVALID_SCALAR
+            | ac_text_runtime::ERR_LEN_NEGATIVE => INVALID,
+            _ => RESOURCE,
+        });
+    }
+    if len < 0 {
+        ac_text_runtime::ac_rt_own_free(data);
+        return Err(RESOURCE);
+    }
+    let n = match new_node(TEXT, 0, len as usize) {
+        Ok(n) => n,
+        Err(code) => {
+            ac_text_runtime::ac_rt_own_free(data);
+            return Err(code);
+        }
+    };
+    (*n).data = data;
+    (*n).len = len as usize;
+    commit(dst, owner(n));
+    ev_own(dst, false);
+    Ok(())
+}
+
+/// PLAN-1170 T-05: `mn_coll_str_trim(dst, bits) -> i32`: `str.trim()` as an
+/// owned text (a copy of the kept range; the source keeps its owner).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_trim(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        let p = of_kind(bits, TEXT)?;
+        let mut first = 0i32;
+        let kept = ac_text_runtime::ac_rt_trim_range((*p).data, (*p).len as i32, &mut first);
+        if kept < 0 {
+            return Err(INVALID);
+        }
+        let mut actual = 0i32;
+        // An empty node keeps a null buffer: never offset it (not even by 0).
+        let start = if first == 0 {
+            (*p).data
+        } else {
+            (*p).data.add(first as usize)
+        };
+        let data = ac_text_runtime::ac_rt_own_clone(start, kept, &mut actual);
+        commit_text(dst, data, actual)
+    })())
+}
+
+/// PLAN-1170 T-05: `mn_coll_str_upper(dst, bits) -> i32`: `str.to_upper()`
+/// as an owned text (the full Unicode uppercase mapping of the text
+/// runtime's `av.text.case/1` table).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_upper(dst: *mut Cell, bits: u64) -> i32 {
+    status((|| {
+        let p = of_kind(bits, TEXT)?;
+        let mut out = 0i32;
+        let data = ac_text_runtime::ac_rt_own_upper((*p).data, (*p).len as i32, &mut out);
+        commit_text(dst, data, out)
+    })())
+}
+
+/// PLAN-1170 T-05: `mn_coll_console_f64(stream, bits) -> i32`: print the
+/// f64 whose IEEE bits are `bits` under AV's console rule (NaN/Infinity,
+/// whole numbers as integers, otherwise Rust's shortest form) plus one LF.
+#[no_mangle]
+pub extern "system" fn mn_coll_console_f64(stream: i32, bits: i64) -> i32 {
+    let mut buf = [0u8; 400];
+    match ac_text_runtime::console_into(false, bits as u64, &mut buf) {
+        Some(n) => {
+            console_write(stream, &buf[..n]);
+            console_write(stream, b"\n");
+            0
+        }
+        None => RESOURCE,
+    }
+}
+
+/// PLAN-1170 T-05: `mn_coll_console_f32(stream, bits) -> i32`: the f32 twin
+/// (the rule's constants are the f32 ones: `1e-9f32`, `1e15f32`).
+#[no_mangle]
+pub extern "system" fn mn_coll_console_f32(stream: i32, bits: i32) -> i32 {
+    let mut buf = [0u8; 400];
+    match ac_text_runtime::console_into(true, bits as u32 as u64, &mut buf) {
+        Some(n) => {
+            console_write(stream, &buf[..n]);
+            console_write(stream, b"\n");
+            0
+        }
+        None => RESOURCE,
+    }
 }
 
 #[no_mangle]
@@ -2967,4 +3139,116 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     {
         core::arch::asm!("ud2", options(noreturn));
     }
+}
+
+// ---- PLAN-1170 T-03 (D-1170-04): the language-error record bridge ------
+// Every helper is additive; the kernel32 import set is untouched. The
+// 24-byte record `{flag:i32, pad:i32, ptr:i64, len:i32, pad:i32}` is owned by
+// the link's language-error cell (the emitted shim's static record on the
+// cell lanes): `ptr/len` name ONE text-runtime-owned buffer holding the
+// message bytes — the same allocator `mn_coll_literal` uses, so a taken
+// message becomes an ordinary owned TEXT node and dies in a frame sweep.
+
+/// The link's language-error record (the generated code and the emitted
+/// report shim agree on this layout).
+#[repr(C)]
+struct LangErrRecord {
+    flag: i32,
+    _pad: i32,
+    ptr: *mut u8,
+    len: i32,
+    _pad2: i32,
+}
+
+/// `mn_coll_lang_put(cells, index, record)`: the frame slot `index` must own
+/// a TEXT node (a `fail` message). Its bytes are copied into a fresh owned
+/// buffer written to the record with `flag = 1`; the slot's node is released
+/// (the slot empties — the frame sweep no longer touches it). Status 0 /
+/// negative.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_lang_put(
+    cells: *mut Cell,
+    index: u64,
+    record: *mut u8,
+) -> i32 {
+    status((|| {
+        if record.is_null() || index > i32::MAX as u64 {
+            return Err(INVALID);
+        }
+        let c = cells.add(index as usize);
+        let value = read(c);
+        if value.owned != 1 {
+            return Err(INVALID);
+        }
+        let p = of_kind(value.bits, TEXT)?;
+        let len = (*p).len as i32;
+        let (data, actual) = if len == 0 {
+            (core::ptr::null_mut(), 0)
+        } else {
+            let mut actual = 0i32;
+            let data = ac_rt_own_from_lit((*p).data, len, &mut actual);
+            if actual < 0 {
+                return Err(if actual == ac_text_runtime::ERR_CANCELLED {
+                    CANCELLED
+                } else {
+                    RESOURCE
+                });
+            }
+            (data, actual)
+        };
+        write(
+            record.cast::<LangErrRecord>(),
+            LangErrRecord {
+                flag: 1,
+                _pad: 0,
+                ptr: data,
+                len: actual,
+                _pad2: 0,
+            },
+        );
+        // The record owns the COPY: the slot's node dies here (a leaked
+        // owner would fail the lane's live audit).
+        clear(c);
+        Ok(())
+    })())
+}
+
+/// `mn_coll_lang_take(record, cells, index)`: a set record lands in the frame
+/// slot `index` as a fresh owned TEXT node holding the message bytes (the
+/// node is NOT type-bound — the caller binds its Str descriptor as for any
+/// fresh text), the record is cleared. A clear record is `INVALID` and
+/// changes nothing.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_lang_take(
+    record: *mut u8,
+    cells: *mut Cell,
+    index: u64,
+) -> i32 {
+    status((|| {
+        if record.is_null() || index > i32::MAX as u64 {
+            return Err(INVALID);
+        }
+        let r = record.cast::<LangErrRecord>();
+        let pending = read(r);
+        if pending.flag != 1 || pending.len < 0 || (pending.len == 0) != pending.ptr.is_null() {
+            return Err(INVALID);
+        }
+        let n = new_node(TEXT, 0, pending.len as usize)?;
+        (*n).data = pending.ptr;
+        (*n).len = pending.len as usize;
+        let dst = cells.add(index as usize);
+        commit(dst, owner(n));
+        ev_own(dst, false);
+        write(
+            r,
+            LangErrRecord {
+                flag: 0,
+                _pad: 0,
+                ptr: core::ptr::null_mut(),
+                len: 0,
+                _pad2: 0,
+            },
+        );
+        Ok(())
+    })())
 }

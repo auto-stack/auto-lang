@@ -135,7 +135,7 @@ code: "source.module-missing"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.unsupported: `use` is not part of this source profile"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -466,7 +466,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `packet`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `packet`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -497,7 +497,7 @@ code: "av.trap.global-moved"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `packet`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -571,7 +571,7 @@ exit: 47
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `packet`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `packet`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -599,7 +599,7 @@ exit: 5
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `title` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `title` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -627,7 +627,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `items`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `items`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -655,7 +655,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `state`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `state`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -688,7 +688,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `hit`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `hit`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -721,7 +721,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `obj`; nested fn items are not closures"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nested-fn-no-capture: nested fn `__nested_main_main` cannot capture outer local `obj`; nested fn items are not closures"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -928,7 +928,7 @@ code: "source.module-duplicate-declaration"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.duplicate: function `main` is declared more than once"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -973,7 +973,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `right` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `right` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1011,7 +1011,7 @@ code: "source.module-init-cycle"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `second` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

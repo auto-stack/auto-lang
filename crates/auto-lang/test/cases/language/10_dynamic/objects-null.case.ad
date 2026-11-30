@@ -237,7 +237,7 @@ value:auto
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -378,7 +378,7 @@ value:Bob
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.collections-closure: Dyn entry has no i32 descriptor"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -582,7 +582,7 @@ value:ClearDiagnosticInformation
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -631,7 +631,7 @@ value:{a: 1, b: 2}
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1105,7 +1105,7 @@ trap:ListIndex
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1194,8 +1194,8 @@ trap:DynType
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-issue: "D-1144-04"
+skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1241,8 +1241,8 @@ trap:ObjectMissing
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-issue: "D-1144-04"
+skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1465,7 +1465,7 @@ trap:ObjectCycle
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1517,7 +1517,7 @@ code: "source.object-key"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.object-key: an object key must be `Str`, `int` or `bool`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1674,7 +1674,7 @@ code: "source.nil-op"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1730,7 +1730,7 @@ trap:LangError
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1792,7 +1792,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nil-op: binary `+` cannot mix nil with `i32`"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1853,7 +1853,7 @@ trap:LangError
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.not-callable: `h` is a local, not a function; it cannot be called"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1926,7 +1926,7 @@ TypeError: 'NoneType' object is not iterable
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.iterate-scrutinee: `for` requires a Range, List, or Iter<T>, found `nil`"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.iterate-scrutinee: `for` requires a Range, List, or Iter<T>, found `nil`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2057,7 +2057,7 @@ TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.nil-op: binary `+` cannot mix nil with `i32`"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.nil-op: binary `+` cannot mix nil with `i32`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2120,7 +2120,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1163-02"
-skip-reason: "native trap exit 70 vs AV 42 on this shape"
+skip-reason: "native representation defect, not an exit-code divergence (PLAN-1170 ruling): nil arithmetic on a boxed script value traps in the collections runtime (MN-COLL-TRAP code=30) before any handler; AV catches and exits 42. Not reachable through the error-unwind scheme"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2166,7 +2166,7 @@ code: "source.object-duplicate"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.object-duplicate: duplicate object key Int(1)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

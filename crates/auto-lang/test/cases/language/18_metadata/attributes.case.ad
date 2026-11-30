@@ -110,7 +110,7 @@ code: "source.attribute-unknown"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-unknown: unknown attribute `parity_unknown_attribute`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -152,7 +152,7 @@ code: "source.attribute-duplicate"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-duplicate: duplicate attribute `test`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -193,7 +193,7 @@ code: "source.attribute-position"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-position: `test` marks a function body and takes no arguments"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -242,7 +242,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend verify/source.cte.unserved: a `#{ ... }` compile-time demand was not served — this compile lane carries                      no CT service"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -330,7 +330,7 @@ code: "source.cte.meta-capability"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -466,7 +466,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.backend.lowering: `d___task_Counter`: native.sched-unsupported: the task scheduler surface is not part of the native backend"
+skip-reason: "native language lane named gap mn.backend.lowering: `d_add_first`: lower.sched-singleton: singleton actors require the AV scheduler"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -516,7 +516,7 @@ code: "source.sched-singleton"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.sched-singleton: task `Ordinary` needs `#[single]` for static access"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -548,7 +548,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the schedul"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_future_0` belongs to the scheduler lane' }"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -605,7 +605,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend verify/source.cte.unserved: a `#{ ... }` compile-time demand was not served — this compile lane carries                      no CT service"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -645,7 +645,7 @@ code: "source.instances-bound"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-bound: type argument `Unclaimed` does not satisfy `S` (bound of `T` in `get`)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -784,7 +784,7 @@ code: "source.attribute-duplicate"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.attribute-duplicate: duplicate type parameter `T`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

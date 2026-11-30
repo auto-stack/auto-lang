@@ -133,6 +133,7 @@ plans 记录过程并在收尾时经 `/auto-plan:merge` 把知识沉淀回 specs
 | 66 | [AC 状态根的 `List` 状态载体](66-ac-list-state-carrier.md) | 根车道 `List` 模型字段：handle cell、epoch 释放、宿主长度/逐元素读回协议、元素形状准入 | 2026-11-30 设计草案（L2，待评审；承接 PLAN-1097 T-03 与 D-1166-01，实施见 PLAN-1167） |
 | 65 | [AC 原生模块的实例状态](65-ac-native-instance-state.md) | owned 状态根与状态根作首参入口：`str` 字段的持久化/读写/释放，record 按原页形状；错误出口不结束宿主 | 2026-11-29 设计草案（L2，待评审；承接 Design 63 §8 与 1097 r14） |
 | 67 | [AC-HOST 服务面](67-ac-host-service-face.md) | 状态根车道的宿主服务分两层：模块内值服务（`json.*` → 集合运行时 `mn_json_*`）与宿主态服务（`back.api` Http、部件 action → 受控回调表，与 await 桥合并设计） | 2026-12-01 设计 r2（r1 评审 `needs_revision` 后修订）；**A 层已落地**（PLAN-1097 T-03c，与 AV 逐字节一致）；B 层另立计划、独立评审 |
+| 68 | [AC 原生语义面加法决策](68-ac-native-scheduler-and-unwind.md) | 语言调度路由（lane 表 + 宽整数 tag）、错误展开（失败值 + 显式分支，无 landing pad）与剩余指令族的取舍、分母冻结与具名边界 | 2026-11-30，PLAN-1170 T-01 决策记录；承接 Design 64 与 1163 冻结的 359 条具名缺口 |
 
 专题设计：[ACE原生平台I/O：Windows/Linux无libc基础库](stdlib/native-platform-io.md)——Draft 0.7（2026-11-16）；Zig/Go固定源码、Windows DLL装载/按需加载、直接syscall及Auto算法分层；1039–1043已交，Linux后续分支先实现不测试，1061隔离入口、1063待环境完善后验证。
 

@@ -53,7 +53,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `tensor` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `tensor` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -112,7 +112,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `tensor` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `tensor` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

@@ -127,6 +127,13 @@ pub fn sched_compile(src: &str, entry: &str) -> Result<MirModule, SchedDiag> {
 /// through: one entry per MIR function index, holding the linked unit symbol
 /// and the parameter kinds of its own signature.
 pub fn sched_callees(module: &MirModule) -> Result<lower::SchedCtx, SchedDiag> {
+    sched_callees_for(module, false)
+}
+
+/// PLAN-1170 (T-02): `language` selects the ordinary-language private ABI
+/// for every callee's own unit signature (the Unit no-return shape), so a
+/// script `fn main()` entry and Unit-returning helpers sit in the table.
+pub fn sched_callees_for(module: &MirModule, language: bool) -> Result<lower::SchedCtx, SchedDiag> {
     let mut callees = Vec::with_capacity(module.funcs.len());
     for f in &module.funcs {
         let symbol = symbols::function_symbol(&module.owner, &f.name);
@@ -138,6 +145,11 @@ pub fn sched_callees(module: &MirModule) -> Result<lower::SchedCtx, SchedDiag> {
                         params.push(lower::SchedArgKind::I32)
                     }
                     Some(MirType::Bool) => params.push(lower::SchedArgKind::Bool),
+                    // PLAN-1170 (T-02): the ordinary-language route carries
+                    // wide-integer messages (the I64 handler parameter).
+                    Some(MirType::I64) | Some(MirType::U64) if language => {
+                        params.push(lower::SchedArgKind::I64)
+                    }
                     // PLAN-1067 T-03: owned text crosses the spawn thunk as
                     // an owned (ptr, len) pair materialized by the runtime.
                     Some(MirType::Str) | Some(MirType::StrView) => {
@@ -158,11 +170,12 @@ pub fn sched_callees(module: &MirModule) -> Result<lower::SchedCtx, SchedDiag> {
         }
         // PLAN-1067 review3 T-1067-1: carry the callee own unit signature so
         // the spawn thunk declares exactly the same shape (see `SchedCallee`).
-        let full = emit::cranelift_sig_of_for(
-            module,
-            f.sig,
-            cranelift_codegen::isa::CallConv::WindowsFastcall,
-        )
+        let conv = cranelift_codegen::isa::CallConv::WindowsFastcall;
+        let full = if language {
+            emit::cranelift_sig_of_language(module, f.sig, conv)
+        } else {
+            emit::cranelift_sig_of_for(module, f.sig, conv)
+        }
         .map_err(|e| SchedDiag {
             stage: "lower".into(),
             code: "native.sched-callee".into(),
@@ -200,13 +213,44 @@ fn has_host_call(module: &MirModule) -> bool {
 /// the wrapper (never guest code), so every scheduler program exits through
 /// the orderly close exactly once.
 pub fn emit_sched_wrapper_coff(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, false, false)
+    emit_wrapper(entry_symbol, false, false, false, false, 0)
+}
+
+/// PLAN-1170 (T-02): the same drain-bearing startup wrapper for the
+/// ordinary-language scheduler route; `unit_entry` admits the script
+/// `fn main()` shape (the entry returns nothing, the exit is 0 unless the
+/// drain residue names a leak).
+pub fn emit_sched_language_wrapper_coff(
+    entry_symbol: &str,
+    uses_platform: bool,
+    unit_entry: bool,
+    // PLAN-1170 T-03 (D-1170-04): the program carries language-error edges —
+    // an uncaught failure of the entry is reported before the drain.
+    lang_error: bool,
+    // Round-2 review: the worker's per-request language-error nonce — handed
+    // to the runtime before the entry runs (only when `lang_error`).
+    lang_nonce: u64,
+) -> Result<Vec<u8>, MnError> {
+    // The language route links the scheduler library together with the text
+    // runtime's objects, which drags the library's net module in — the net
+    // drain and its state symbol ride the same link.
+    emit_wrapper(
+        entry_symbol,
+        uses_platform,
+        true,
+        unit_entry,
+        lang_error,
+        lang_nonce,
+    )
 }
 
 fn emit_wrapper(
     entry_symbol: &str,
     uses_platform: bool,
     uses_net: bool,
+    unit_entry: bool,
+    lang_error: bool,
+    lang_nonce: u64,
 ) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-sched-start", default_libcall_names())
@@ -216,7 +260,11 @@ fn emit_wrapper(
     let entry_sig = Signature {
         call_conv: conv,
         params: vec![],
-        returns: vec![AbiParam::new(cranelift_codegen::ir::types::I32)],
+        returns: if unit_entry {
+            vec![]
+        } else {
+            vec![AbiParam::new(cranelift_codegen::ir::types::I32)]
+        },
     };
     let entry_id = om
         .declare_function(entry_symbol, Linkage::Import, &entry_sig)
@@ -273,6 +321,49 @@ fn emit_wrapper(
         params: vec![],
         returns: vec![],
     };
+    let report_id = if lang_error {
+        Some(
+            om.declare_function(
+                crate::console::LANG_ERROR_SCHED_REPORT_SYMBOL,
+                Linkage::Import,
+                &start_sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_ERROR_SCHED_REPORT_SYMBOL
+                ))
+            })?,
+        )
+    } else {
+        None
+    };
+    // Round-2 review: the language route (`uses_net` marks it — the PLAN-1067
+    // wrapper never passes it) ALWAYS hands the runtime its nonce, error
+    // edges or not: the units' named scheduler failures (`go` with capacity
+    // 0, a send on a closed task) leave through `mn_sched_lang_fail` too.
+    let nonce_id = if lang_error || uses_net {
+        let sig = Signature {
+            call_conv: conv,
+            params: vec![AbiParam::new(cranelift_codegen::ir::types::I64)],
+            returns: vec![],
+        };
+        Some(
+            om.declare_function(
+                crate::console::LANG_ERROR_SCHED_NONCE_SYMBOL,
+                Linkage::Import,
+                &sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_ERROR_SCHED_NONCE_SYMBOL
+                ))
+            })?,
+        )
+    } else {
+        None
+    };
     let start_id = om
         .declare_function(START_SYMBOL, Linkage::Export, &start_sig)
         .map_err(|e| MnError::Backend(format!("declare {START_SYMBOL}: {e}")))?;
@@ -290,8 +381,30 @@ fn emit_wrapper(
         let trace_ref = om.declare_func_in_func(trace_id, fb.func);
         let off = fb.ins().iconst(cranelift_codegen::ir::types::I32, 0);
         fb.ins().call(trace_ref, &[off]);
+        // Round-2 review: the runtime learns this request's language-error
+        // nonce BEFORE any guest code runs (task threads included), so only
+        // a real report of this process can write the trailer naming it.
+        if let Some(nonce_id) = nonce_id {
+            let nonce = om.declare_func_in_func(nonce_id, fb.func);
+            let value = fb
+                .ins()
+                .iconst(cranelift_codegen::ir::types::I64, lang_nonce as i64);
+            fb.ins().call(nonce, &[value]);
+        }
         let call = fb.ins().call(entry_ref, &[]);
-        let result = fb.inst_results(call)[0];
+        if let Some(report_id) = report_id {
+            // PLAN-1170 T-03: an uncaught language error of the entry ends
+            // the process here (the runtime's `sched: ` diagnostic line +
+            // exit 73); a clear thread-local record returns.
+            let report = om.declare_func_in_func(report_id, fb.func);
+            fb.ins().call(report, &[]);
+        }
+        let zero_exit = fb.ins().iconst(cranelift_codegen::ir::types::I32, 0);
+        let result = if unit_entry {
+            zero_exit
+        } else {
+            fb.inst_results(call)[0]
+        };
         let drain = fb.ins().call(drain_ref, &[]);
         let mut live = fb.inst_results(drain)[0];
         if let Some(net_drain) = net_drain {
@@ -306,7 +419,7 @@ fn emit_wrapper(
             let platform_live = fb.inst_results(call)[0];
             live = fb.ins().bor(live, platform_live);
         }
-        let zero = fb.ins().iconst(cranelift_codegen::ir::types::I32, 0);
+        let zero = zero_exit;
         let leaked = fb.ins().icmp(
             cranelift_codegen::ir::condcodes::IntCC::NotEqual,
             live,
@@ -486,12 +599,38 @@ fn emit_objects(
             bytes: crate::platform_io::emit_platform_shim_with_net(uses_net)?,
         });
     }
-    let wrapper = emit_wrapper(&entry_symbol, uses_platform, uses_net)?;
+    let wrapper = emit_wrapper(&entry_symbol, uses_platform, uses_net, false, false, 0)?;
     Ok(SchedProgramObjects {
         entry_symbol,
         units: objects,
         wrapper,
         uses_platform,
+    })
+}
+
+/// PLAN-1170 (T-02): does this module carry a scheduler operation?
+pub fn module_has_sched_instructions(module: &MirModule) -> bool {
+    module.funcs.iter().any(|f| {
+        f.blocks.iter().any(|b| {
+            b.instrs.iter().any(|i| {
+                matches!(
+                    i,
+                    MirInstr::SchedSpawn { .. }
+                        | MirInstr::SchedSend { .. }
+                        | MirInstr::SchedAsk { .. }
+                        | MirInstr::SchedReply { .. }
+                        | MirInstr::SchedStop { .. }
+                        | MirInstr::SchedSleep { .. }
+                        | MirInstr::SchedAwait { .. }
+                        | MirInstr::SchedGo { .. }
+                        | MirInstr::SchedRecv { .. }
+                        | MirInstr::SchedPort { .. }
+                        | MirInstr::SchedStopping { .. }
+                        | MirInstr::SchedFuture { .. }
+                        | MirInstr::SchedDetach { .. }
+                )
+            })
+        })
     })
 }
 

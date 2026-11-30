@@ -98,6 +98,18 @@ path = "tests/typed_entry_incremental_tier.rs"
 name = "sched_m2_1067"
 path = "tests/sched_m2_1067.rs"
 
+[[test]]
+name = "plan1170_t05_text"
+path = "tests/plan1170_t05_text.rs"
+
+[[test]]
+name = "closures_t04_1170"
+path = "tests/closures_t04_1170.rs"
+
+[[test]]
+name = "lang_error_t03_1170"
+path = "tests/lang_error_t03_1170.rs"
+
 [dev-dependencies]
 auto-tool-execution = { path = "../../../../crates/auto-tool-execution" }
 

@@ -206,9 +206,17 @@ pub(crate) fn admit_layouts(
                 let ty = m.funcs[0].slots[*src as usize].ty;
                 if !matches!(
                     m.types[ty as usize],
-                    MirType::I8 | MirType::U8 | MirType::I32 | MirType::U32 | MirType::I64 | MirType::U64
+                    MirType::I8
+                        | MirType::U8
+                        | MirType::I32
+                        | MirType::U32
+                        | MirType::I64
+                        | MirType::U64
                 ) {
-                    return Err(unsupported("text-display", "native text display requires an integer input"));
+                    return Err(unsupported(
+                        "text-display",
+                        "native text display requires an integer input",
+                    ));
                 }
                 continue;
             }
@@ -253,6 +261,13 @@ pub(crate) fn admit_layouts(
                     | MirInstr::StrToOwned { .. }
                     | MirInstr::StrFromChar { .. }
                     | MirInstr::StrConcat { .. }
+                    // PLAN-1170 T-05: the text scan/case surface and the
+                    // borrowed element text view (mn_coll_* over the same
+                    // TEXT cells; no new import surface).
+                    | MirInstr::StrFind { .. }
+                    | MirInstr::StrTrim { .. }
+                    | MirInstr::StrUpper { .. }
+                    | MirInstr::ListFieldView { .. }
                     | MirInstr::CharToCodepoint { .. }
                     | MirInstr::CharFromCodepoint { .. }
                     // PLAN-972 (T-03): capture-free closure values — the
@@ -348,19 +363,36 @@ fn signature(count: usize) -> Signature {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa()?)
+    emit_admitted(m, &layouts, emit::make_isa()?, false)
 }
+
+/// PLAN-1170 T-03 (D-1170-04): the ordinary-language route's unit object.
+/// `lang_err` says the PROGRAM carries language-error edges (`Invoke` /
+/// `Raise` / `LangFail`): the unit then propagates failures through the
+/// link's language-error record. `false` is the frozen emission, byte for
+/// byte.
+pub fn emit_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts(m)?;
+    emit_admitted(m, &layouts, emit::make_isa()?, lang_err)
+}
+
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa_speed()?)
+    emit_admitted(m, &layouts, emit::make_isa_speed()?, false)
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
-    emit_admitted(checked.module(), checked.layouts(), emit::make_isa()?)
+    emit_admitted(
+        checked.module(),
+        checked.layouts(),
+        emit::make_isa()?,
+        false,
+    )
 }
 fn emit_admitted(
     m: &MirModule,
     layouts: &[crate::collections_layout::Descriptor],
     isa: cranelift_codegen::isa::OwnedTargetIsa,
+    lang_err: bool,
 ) -> Result<emit::UnitObject, MnError> {
     let mut om = ObjectModule::new(
         ObjectBuilder::new(isa, "mn-collections", default_libcall_names()).map_err(backend)?,
@@ -418,6 +450,9 @@ fn emit_admitted(
         let zero = fb.ins().iconst(types::I64, 0);
         let trap = fb.create_block();
         fb.append_block_param(trap, types::I32);
+        // PLAN-1170 T-03: the failure return of a language-error unit (one
+        // shared block; unused — and unsealed-but-empty-free — otherwise).
+        let lang_fail = fb.create_block();
         let import_refs = import_ids
             .iter()
             .map(|id| om.declare_func_in_func(*id, fb.func))
@@ -435,8 +470,18 @@ fn emit_admitted(
             import_refs,
             scratch: f.slots.len() as u32,
             descriptors: layouts.to_vec(),
+            lang_err: None,
+            lang_fail,
+            lang_invoke: None,
+            lang_lit: 0,
+            lang_invoke_index: None,
+            lang_under_invoke: false,
+            lang_frame: Some(frame),
+            lang_raise: None,
         };
-        let count = lower.i64(f.slots.len() as i64 + 2);
+        // PLAN-1170 T-03: a language-error unit stages the index-error
+        // message in five cells past the frame's own two.
+        let count = lower.i64(f.slots.len() as i64 + 2 + if lang_err { 5 } else { 0 });
         let cells = lower
             .call(
                 "mn_coll_frame_open",
@@ -448,6 +493,9 @@ fn emit_admitted(
         let nonzero = lower.fb.ins().icmp_imm(IntCC::NotEqual, cells, 0);
         let resource = lower.i32(-22);
         lower.guard(nonzero, resource);
+        if lang_err {
+            lower.lang_err = Some(lower.lang_error_address()?);
+        }
         for (i, slot) in f
             .slots
             .iter()
@@ -490,8 +538,23 @@ fn emit_admitted(
             if ordinal != 0 {
                 lower.fb.switch_to_block(lower.blocks[bi]);
             }
+            lower.lang_invoke = lower.lang_invoke_of(bi);
+            // PLAN-1170 T-03: with no `Invoke` guarding this block, a call
+            // that failed leaves the frame immediately.
+            lower.lang_under_invoke = matches!(f.blocks[bi].term, Terminator::Invoke { .. });
             for instruction in &f.blocks[bi].instrs {
+                let is_call = matches!(
+                    instruction,
+                    MirInstr::Call { .. } | MirInstr::CallClosure { .. }
+                );
                 lower.instruction(instruction)?;
+                if is_call && lower.lang_err.is_some() && !lower.lang_under_invoke {
+                    let set = lower.lang_error_set();
+                    let next = lower.fb.create_block();
+                    let raise = lower.lang_raise_block();
+                    lower.fb.ins().brif(set, raise, &[], next, &[]);
+                    lower.fb.switch_to_block(next);
+                }
             }
             match &f.blocks[bi].term {
                 Terminator::Jump { target } => {
@@ -508,6 +571,16 @@ fn emit_admitted(
                     );
                 }
                 Terminator::Return { value } => {
+                    // PLAN-1170 T-03: a pending failure floats through this
+                    // return — the frame is NOT swept here (its message
+                    // already left) and the out cell is zeroed instead.
+                    if lower.lang_err.is_some() {
+                        let set = lower.lang_error_set();
+                        let normal = lower.fb.create_block();
+                        let raise = lower.lang_raise_block();
+                        lower.fb.ins().brif(set, raise, &[], normal, &[]);
+                        lower.fb.switch_to_block(normal);
+                    }
                     lower.check_slot(*value, false)?;
                     let src = lower.addr(*value);
                     let name =
@@ -524,11 +597,64 @@ fn emit_admitted(
                     }
                     lower.fb.ins().return_(&[]);
                 }
-                Terminator::Invoke { .. } | Terminator::Raise { .. } => {
-                    return Err(unsupported(
-                        "mn.invoke",
-                        "language-error unwind is supported by AV",
-                    ));
+                Terminator::Invoke {
+                    normal,
+                    unwind,
+                    message,
+                } => {
+                    // PLAN-1170 T-03: only a language-error unit selects the
+                    // exceptional edge; every other admission stays named.
+                    if lower.lang_err.is_none() {
+                        return Err(unsupported(
+                            "mn.invoke",
+                            "language-error unwind is supported by AV",
+                        ));
+                    }
+                    let result = invoke_result_slot(m, bi).ok_or_else(|| {
+                        unsupported("mn.invoke", "Invoke follows no fallible instruction")
+                    })?;
+                    let set = lower.lang_error_set();
+                    let prep = lower.fb.create_block();
+                    let normal_block = lower.blocks[*normal as usize];
+                    lower.fb.ins().brif(set, prep, &[], normal_block, &[]);
+                    lower.fb.switch_to_block(prep);
+                    // The message lands in the handler slot; the result
+                    // slot looks moved-out.
+                    lower.lang_take(*message)?;
+                    let out = lower.addr(result);
+                    lower.call("mn_coll_drop", &[(out, types::I64)], None)?;
+                    let unwind = lower.blocks[*unwind as usize];
+                    lower.fb.ins().jump(unwind, &[]);
+                }
+                Terminator::Raise {
+                    message,
+                    target,
+                    destination,
+                    ..
+                } => {
+                    if lower.lang_err.is_none() {
+                        return Err(unsupported(
+                            "mn.invoke",
+                            "language-error unwind is supported by AV",
+                        ));
+                    }
+                    // Same-frame delivery: the owned message moves into the
+                    // handler slot (the source empties — no double free).
+                    let dst = lower.addr(*destination);
+                    let src = lower.addr(*message);
+                    lower.checked("mn_coll_move", &[(dst, types::I64), (src, types::I64)])?;
+                    let target = lower.blocks[*target as usize];
+                    lower.fb.ins().jump(target, &[]);
+                }
+                Terminator::LangFail { message, .. } if lower.lang_err.is_some() => {
+                    // PLAN-1170 T-03: the message moves into the link's
+                    // language-error record; the frame is swept without it.
+                    lower.lang_put(*message)?;
+                    if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
+                        lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                    }
+                    let fail = lower.lang_fail;
+                    lower.fb.ins().jump(fail, &[]);
                 }
                 Terminator::LangFail { .. } => {
                     if !TEST_OMIT_FRAME_FREE.with(|flag| flag.get()) {
@@ -538,6 +664,20 @@ fn emit_admitted(
                     lower.fb.ins().jump(trap, &[err.into()]);
                 }
             }
+        }
+        if lang_err {
+            lower.lang_emit_raise_block(TEST_OMIT_FRAME_FREE.with(|flag| flag.get()))?;
+        }
+        if lang_err {
+            // PLAN-1170 T-03: the failure return — zero values for the
+            // unit's own result (the caller's `Invoke` selects its unwind
+            // edge next).
+            lower.fb.switch_to_block(lang_fail);
+            let zero = lower.i64(0);
+            let out = lower.output;
+            lower.fb.ins().store(MemFlags::new(), zero, out, 0);
+            lower.fb.ins().store(MemFlags::new(), zero, out, 8);
+            lower.fb.ins().return_(&[]);
         }
         lower.fb.switch_to_block(trap);
         let error = lower.fb.block_params(trap)[0];
@@ -574,8 +714,282 @@ struct Lower<'a, 'b> {
     import_refs: Vec<FuncRef>,
     scratch: u32,
     descriptors: Vec<crate::collections_layout::Descriptor>,
+    /// PLAN-1170 T-03: the link's language-error record address (`None` on
+    /// every frozen admission — that emission stays byte-identical).
+    lang_err: Option<Value>,
+    /// PLAN-1170 T-03: the shared failure return of a language-error unit.
+    lang_fail: Block,
+    /// PLAN-1170 T-03: the `Invoke` in flight while the current block is
+    /// emitted, `(unwind block, result slot, index slot, message slot)` — set
+    /// only when the block's last instruction is a list access.
+    lang_invoke: Option<(u32, SlotId, SlotId, SlotId)>,
+    /// PLAN-1170 T-03: unique-name counter of the staged message literals.
+    lang_lit: u32,
+    /// PLAN-1170 T-03: the index slot of the list access being emitted.
+    lang_invoke_index: Option<SlotId>,
+    /// PLAN-1170 T-03: is the block being emitted guarded by an `Invoke`?
+    lang_under_invoke: bool,
+    /// PLAN-1170 T-03: the frame header (`mn_coll_frame_leave`) and the
+    /// shared cross-frame raise exit of a language-error unit (created on
+    /// first use): leave the frame, then answer zero values.
+    lang_frame: Option<Value>,
+    lang_raise: Option<Block>,
 }
+
+/// PLAN-1170 T-03: does the (whole) program carry a language-error edge? A
+/// language unit of such a program propagates failures; every other program
+/// keeps its frozen emission byte for byte.
+pub fn module_has_error_edges(module: &MirModule) -> bool {
+    module.funcs.iter().any(|f| {
+        f.blocks.iter().any(|b| {
+            matches!(
+                b.term,
+                Terminator::Invoke { .. } | Terminator::Raise { .. } | Terminator::LangFail { .. }
+            )
+        })
+    })
+}
+
+/// PLAN-1170 T-03: the catchable index refusal of the collections runtime
+/// (`mn_coll_list_get` / `mn_coll_place_mint` answer it for an out-of-range
+/// index).
+const LANG_INDEX_STATUS: i64 = -21;
+
+/// PLAN-1170 T-03: the result slot of the fallible instruction the block
+/// `bi`'s `Invoke` follows (`MirBlock::invoke_result_slot` is av-core-private).
+fn invoke_result_slot(m: &MirModule, bi: usize) -> Option<SlotId> {
+    {
+        match m.funcs[0].blocks[bi].instrs.last()? {
+            MirInstr::Call { dst, .. }
+            | MirInstr::CallClosure { dst, .. }
+            | MirInstr::ListGet { dst, .. }
+            | MirInstr::ListPlace { dst, .. }
+            | MirInstr::ForeignCall { dst, .. }
+            | MirInstr::HttpCall { dst, .. }
+            | MirInstr::SchedAwait { dst, .. } => Some(*dst),
+            _ => None,
+        }
+    }
+}
+
 impl Lower<'_, '_> {
+    /// PLAN-1170 T-03: the catchable list access guarded by the block's
+    /// `Invoke`, if any: `(unwind block, result slot, index slot, message
+    /// slot)`.
+    fn lang_invoke_of(&self, bi: usize) -> Option<(u32, SlotId, SlotId, SlotId)> {
+        if self.lang_err.is_none() {
+            return None;
+        }
+        let block = &self.m.funcs[0].blocks[bi];
+        let Terminator::Invoke {
+            unwind, message, ..
+        } = block.term
+        else {
+            return None;
+        };
+        match block.instrs.last()? {
+            MirInstr::ListGet { dst, index, .. } | MirInstr::ListPlace { dst, index, .. } => {
+                Some((unwind, *dst, *index, message))
+            }
+            _ => None,
+        }
+    }
+    /// The address of the link's language-error record (one accessor call
+    /// per unit, in the entry block — it dominates every later use).
+    fn lang_error_address(&mut self) -> Result<Value, MnError> {
+        self.call("mn_lang_error", &[], Some(types::I64))?
+            .ok_or_else(|| backend("mn_lang_error returned no address"))
+    }
+    /// A `bool` value: is a language error pending in the record?
+    fn lang_error_set(&mut self) -> Value {
+        let record = self.lang_err.expect("language-error unit");
+        let flag = self.fb.ins().load(types::I32, MemFlags::new(), record, 0);
+        self.fb.ins().icmp_imm(IntCC::NotEqual, flag, 0)
+    }
+    /// Move the pending message into the handler slot as a fresh owned TEXT
+    /// node (the record clears); the slot's own descriptor binds it.
+    fn lang_take(&mut self, message: SlotId) -> Result<(), MnError> {
+        let record = self.lang_err.expect("language-error unit");
+        let cells = self.cells;
+        let index = self.i64(i64::from(message));
+        self.checked(
+            "mn_coll_lang_take",
+            &[
+                (record, types::I64),
+                (cells, types::I64),
+                (index, types::I64),
+            ],
+        )?;
+        self.check_slot(message, true)
+    }
+    /// Move an owned TEXT frame slot into the language-error record.
+    fn lang_put(&mut self, message: SlotId) -> Result<(), MnError> {
+        let record = self.lang_err.expect("language-error unit");
+        let cells = self.cells;
+        let index = self.i64(i64::from(message));
+        self.checked(
+            "mn_coll_lang_put",
+            &[
+                (cells, types::I64),
+                (index, types::I64),
+                (record, types::I64),
+            ],
+        )?;
+        Ok(())
+    }
+    /// A fresh owned literal in the staging cell `cell` (descriptor-free
+    /// scratch).
+    fn lang_literal(&mut self, cell: u32, bytes: &'static [u8]) -> Result<(), MnError> {
+        self.lang_lit += 1;
+        let id = self
+            .om
+            .declare_data(
+                &format!("mn_lang_lit_{}", self.lang_lit),
+                Linkage::Local,
+                false,
+                false,
+            )
+            .map_err(backend)?;
+        let mut data = DataDescription::new();
+        data.define(bytes.to_vec().into_boxed_slice());
+        self.om.define_data(id, &data).map_err(backend)?;
+        let global = self.om.declare_data_in_func(id, self.fb.func);
+        let address = self.fb.ins().global_value(types::I64, global);
+        let len = self.i32(bytes.len() as i32);
+        let dst = self.addr(cell);
+        self.checked(
+            "mn_coll_literal",
+            &[(dst, types::I64), (address, types::I64), (len, types::I32)],
+        )?;
+        Ok(())
+    }
+    fn lang_concat(&mut self, cell: u32, lhs: Value, rhs: Value) -> Result<(), MnError> {
+        let dst = self.addr(cell);
+        self.checked(
+            "mn_coll_str_concat",
+            &[(dst, types::I64), (lhs, types::I64), (rhs, types::I64)],
+        )?;
+        Ok(())
+    }
+    /// The cross-frame raise exit: the frame is swept (the message already
+    /// left for the record) and the failure return answers zero values.
+    fn lang_emit_raise_block(&mut self, omit_frame_free: bool) -> Result<(), MnError> {
+        let Some(raise) = self.lang_raise.take() else {
+            return Ok(());
+        };
+        self.fb.switch_to_block(raise);
+        if !omit_frame_free {
+            let frame = self.lang_frame.expect("language-error unit");
+            self.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+        }
+        let fail = self.lang_fail;
+        self.fb.ins().jump(fail, &[]);
+        Ok(())
+    }
+
+    /// Build `IndexError: index {i} out of range` (the AV text) into the
+    /// language-error record.
+    fn lang_index_message(&mut self, index: SlotId) -> Result<(), MnError> {
+        // The staged nodes are scratch: nothing reads them through a typed
+        // slot, so they carry no descriptor binding (a unit's type table
+        // need not hold `Str` at all).
+        // Five staging cells past the frame's own two.
+        let base = self.scratch + 1;
+        self.lang_literal(base, b"IndexError: index ")?;
+        let head = self.bits(base);
+        let shown = self.addr(base + 1);
+        let index = self.scalar(index);
+        let value = self.fb.ins().sextend(types::I64, index);
+        let signed = self.i32(1);
+        self.checked(
+            "mn_coll_str_display",
+            &[
+                (shown, types::I64),
+                (value, types::I64),
+                (signed, types::I32),
+            ],
+        )?;
+        let number = self.bits(base + 1);
+        self.lang_concat(base + 2, head, number)?;
+        self.lang_literal(base + 3, b" out of range")?;
+        let head = self.bits(base + 2);
+        let tail = self.bits(base + 3);
+        self.lang_concat(base + 4, head, tail)?;
+        self.lang_put(base + 4)
+    }
+
+    /// The guarded form: the message for the record, then the result slot
+    /// emptied (it must look moved-out on the exceptional edge).
+    fn lang_index_error(
+        &mut self,
+        index: SlotId,
+        result: SlotId,
+        message: SlotId,
+    ) -> Result<(), MnError> {
+        self.lang_index_message(index)?;
+        self.lang_take(message)?;
+        let out = self.addr(result);
+        self.call("mn_coll_drop", &[(out, types::I64)], None)?;
+        Ok(())
+    }
+    /// PLAN-1170 T-03 (D-1170-04): a list access in a language-error unit.
+    /// The INDEX refusal becomes the AV message
+    /// `IndexError: index {i} out of range` in the language-error record and
+    /// unwinds — to the guarding `Invoke`'s exceptional edge (the result slot
+    /// emptied), or — with none paused in this frame, exactly AV's
+    /// `unwind_to_invoke(from_instruction = true)` — out of the frame toward
+    /// the nearest handler. Every other negative status keeps the frozen
+    /// trap.
+    fn checked_index(&mut self, name: &'static str, args: &[(Value, Type)]) -> Result<(), MnError> {
+        let guarded = self.lang_invoke;
+        let index = self
+            .lang_invoke_index
+            .expect("the index slot of the list access");
+        let status = self.call(name, args, Some(types::I32))?.unwrap();
+        let okay = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
+        let next = self.fb.create_block();
+        let bad = self.fb.create_block();
+        self.fb.ins().brif(okay, next, &[], bad, &[]);
+        self.fb.switch_to_block(bad);
+        let is_index = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::Equal, status, LANG_INDEX_STATUS);
+        let exceptional = self.fb.create_block();
+        let trap = self.trap;
+        self.fb
+            .ins()
+            .brif(is_index, exceptional, &[], trap, &[status.into()]);
+        self.fb.switch_to_block(exceptional);
+        match guarded {
+            Some((unwind, result, _, message)) => {
+                // Same frame: the message is delivered to the handler slot
+                // and the record is spent (exactly the `Invoke` edge below).
+                self.lang_index_error(index, result, message)?;
+                let unwind = self.blocks[unwind as usize];
+                self.fb.ins().jump(unwind, &[]);
+            }
+            None => {
+                self.lang_index_message(index)?;
+                let raise = self.lang_raise_block();
+                self.fb.ins().jump(raise, &[]);
+            }
+        }
+        self.fb.switch_to_block(next);
+        Ok(())
+    }
+
+    fn lang_raise_block(&mut self) -> Block {
+        if let Some(b) = self.lang_raise {
+            return b;
+        }
+        let b = self.fb.create_block();
+        self.lang_raise = Some(b);
+        b
+    }
     fn check_bits(&mut self, bits: Value, ty: TypeIdx, bind: bool) -> Result<(), MnError> {
         let desc = self.descriptors[ty as usize].clone();
         if desc.kind == 0 {
@@ -599,6 +1013,29 @@ impl Lower<'_, '_> {
         }
         Ok(())
     }
+    /// The float value of a cell word — an F32 rides the word's low 32
+    /// bits, so a 64-bit word must be narrowed before the bitcast.
+    /// PLAN-1170 T-03: every F32 site used to bitcast the whole i64 word
+    /// (an invalid instruction the Cranelift verifier rejects).
+    fn float_of(&mut self, fty: Type, bits: Value) -> Value {
+        if fty == types::F32 {
+            let narrow = self.fb.ins().ireduce(types::I32, bits);
+            self.fb.ins().bitcast(types::F32, MemFlags::new(), narrow)
+        } else {
+            self.fb.ins().bitcast(fty, MemFlags::new(), bits)
+        }
+    }
+
+    /// The cell word of a float value (the inverse of `float_of`).
+    fn float_word(&mut self, value: Value, fty: Type) -> Value {
+        if fty == types::F32 {
+            let narrow = self.fb.ins().bitcast(types::I32, MemFlags::new(), value);
+            self.fb.ins().uextend(types::I64, narrow)
+        } else {
+            self.fb.ins().bitcast(types::I64, MemFlags::new(), value)
+        }
+    }
+
     fn i64(&mut self, n: i64) -> Value {
         self.fb.ins().iconst(types::I64, n)
     }
@@ -671,6 +1108,19 @@ impl Lower<'_, '_> {
         self.guard(okay, result);
         Ok(result)
     }
+    /// PLAN-1170 T-05: `find`'s answer — `-1` is an ordinary miss, every
+    /// other negative word is a runtime status (trapped like `checked`).
+    fn checked_find(&mut self, args: &[(Value, Type)]) -> Result<Value, MnError> {
+        let result = self
+            .call("mn_coll_str_find", args, Some(types::I32))?
+            .unwrap();
+        let okay = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::SignedGreaterThanOrEqual, result, -1);
+        self.guard(okay, result);
+        Ok(result)
+    }
     fn transfer_arg(&mut self, s: u32) -> Result<Value, MnError> {
         let ty = self.m.funcs[0].slots[s as usize].ty;
         let src = self.addr(s);
@@ -740,6 +1190,15 @@ impl Lower<'_, '_> {
             | ListInsert { root, value, .. }
             | ListSet { root, value, .. } => vec![*root, *value],
             ListGet { base, .. } | ListFieldGet { base, .. } => vec![*base],
+            // PLAN-1170 T-05
+            StrFind {
+                text,
+                pattern,
+                start,
+                ..
+            } => vec![*text, *pattern, *start],
+            StrTrim { view, .. } | StrUpper { view, .. } => vec![*view],
+            ListFieldView { base, index, .. } => vec![*base, *index],
             ListRemove { root, .. } | VariantProject { root, .. } => vec![*root],
             VariantPack { payload, .. } => payload.iter().copied().collect(),
             // Switch is also used to initialize an uninitialized source local.
@@ -786,7 +1245,12 @@ impl Lower<'_, '_> {
             | StrConcat { dst, .. }
             | StrFromChar { dst, .. }
             | TextDisplay { dst, .. }
-            | StrToOwned { dst, .. } => Some(*dst),
+            | StrToOwned { dst, .. }
+            // PLAN-1170 T-05: trim/upper allocate FRESH nodes; the element
+            // text view lands an already-bound node (the `View` shape).
+            | StrTrim { dst, .. }
+            | StrUpper { dst, .. }
+            | ListFieldView { dst, .. } => Some(*dst),
             VariantSwitch { root, .. } => Some(*root),
             _ => None,
         };
@@ -814,8 +1278,33 @@ impl Lower<'_, '_> {
                     | StrFromChar { .. }
                     | TextDisplay { .. }
                     | StrToOwned { .. }
+                    | StrUpper { .. }
+                    // A scalar-count trim has no descriptor (kind 0), so
+                    // the bind is a no-op for it.
+                    | StrTrim { .. }
             );
-            self.check_slot(dst, bind)?;
+            // PLAN-1170 T-03: a failed callee answers zero values, so its
+            // result cell is not a value to check. Under the block's
+            // `Invoke` the check is skipped (the exceptional edge takes over
+            // right below); with no handler paused in this frame the
+            // failure leaves the frame at once — exactly AV's
+            // `unwind_to_invoke`, which pops a non-paused frame before any
+            // further instruction of it runs.
+            let pending_after_call = self.lang_err.is_some()
+                && matches!(instruction, Call { .. } | CallClosure { .. })
+                && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
+            if pending_after_call {
+                let set = self.lang_error_set();
+                let checked = self.fb.create_block();
+                let skip = self.fb.create_block();
+                self.fb.ins().brif(set, skip, &[], checked, &[]);
+                self.fb.switch_to_block(checked);
+                self.check_slot(dst, bind)?;
+                self.fb.ins().jump(skip, &[]);
+                self.fb.switch_to_block(skip);
+            } else {
+                self.check_slot(dst, bind)?;
+            }
         }
         Ok(())
     }
@@ -1121,6 +1610,96 @@ impl Lower<'_, '_> {
                 let v = self.bits(*view);
                 self.checked("mn_coll_str_to_owned", &[(d, types::I64), (v, types::I64)])?;
             }
+            // PLAN-1170 T-05: `find` — the scalar index of the hit, `-1`
+            // for a miss (not a status; see `checked_find`).
+            StrFind {
+                dst,
+                text,
+                pattern,
+                start,
+            } => {
+                let t = self.bits(*text);
+                let p = self.bits(*pattern);
+                let at = self.scalar(*start);
+                let found =
+                    self.checked_find(&[(t, types::I64), (p, types::I64), (at, types::I32)])?;
+                self.scalar_to(*dst, found);
+            }
+            // PLAN-1170 T-05: `trim` — the owned copy of the kept range, or
+            // the scalar count of its characters (the two result shapes the
+            // interpreter lands).
+            StrTrim { dst, view } => {
+                let v = self.bits(*view);
+                let ty = self.m.funcs[0].slots[*dst as usize].ty;
+                if matches!(self.m.types[ty as usize], MirType::Str) {
+                    let d = self.addr(*dst);
+                    self.checked("mn_coll_str_trim", &[(d, types::I64), (v, types::I64)])?;
+                } else {
+                    let n = self.checked("mn_coll_str_trim_count", &[(v, types::I64)])?;
+                    self.scalar_to(*dst, n);
+                }
+            }
+            // PLAN-1170 T-05: `to_upper()` — a fresh owned node.
+            StrUpper { dst, view } => {
+                let d = self.addr(*dst);
+                let v = self.bits(*view);
+                self.checked("mn_coll_str_upper", &[(d, types::I64), (v, types::I64)])?;
+            }
+            // PLAN-1170 T-05: `rows[i].field` as a BORROWED text view — a
+            // non-owning read of the element's (record-walked) TEXT node.
+            // `mn_coll_list_peek` borrows the element, each path step
+            // retains its node into the scratch cell, and that retain is
+            // released again once the view holds the bits: the list stays
+            // the only owner, exactly as the `View` instruction's cell.
+            ListFieldView {
+                dst,
+                base,
+                index,
+                path,
+            } => {
+                let list = self.bits(*base);
+                let idx = self.scalar(*index);
+                let peek = self.addr(self.scratch);
+                self.checked(
+                    "mn_coll_list_peek",
+                    &[(peek, types::I64), (list, types::I64), (idx, types::I32)],
+                )?;
+                let step = self.addr(self.scratch + 1);
+                let mut current = self.bits(self.scratch);
+                for &field in path {
+                    let f = self.i64(i64::from(field));
+                    self.checked(
+                        "mn_coll_field_get",
+                        &[(step, types::I64), (current, types::I64), (f, types::I64)],
+                    )?;
+                    current = self.bits(self.scratch + 1);
+                }
+                // The peek cell itself is a pure borrow: nothing to release.
+                self.call("mn_coll_drop", &[(peek, types::I64)], None)?;
+                let ty = self.m.funcs[0].slots[*dst as usize].ty;
+                let owned = matches!(self.m.types[ty as usize], MirType::Str);
+                if path.is_empty() {
+                    if owned {
+                        let d = self.addr(*dst);
+                        self.checked(
+                            "mn_coll_str_to_owned",
+                            &[(d, types::I64), (current, types::I64)],
+                        )?;
+                    } else {
+                        let d = self.addr(*dst);
+                        self.call("mn_coll_drop", &[(d, types::I64)], None)?;
+                        self.fb.ins().store(MemFlags::new(), current, d, 0);
+                    }
+                } else if owned {
+                    let d = self.addr(*dst);
+                    self.checked("mn_coll_move", &[(d, types::I64), (step, types::I64)])?;
+                } else {
+                    let d = self.addr(*dst);
+                    self.call("mn_coll_drop", &[(d, types::I64)], None)?;
+                    self.fb.ins().store(MemFlags::new(), current, d, 0);
+                    self.call("mn_coll_drop", &[(step, types::I64)], None)?;
+                }
+            }
             StrFromChar { dst, ch } => {
                 let d = self.addr(*dst);
                 let c = self.scalar(*ch);
@@ -1140,12 +1719,21 @@ impl Lower<'_, '_> {
                     }
                     MirType::I64 => (self.bits(*src), true),
                     MirType::U64 => (self.bits(*src), false),
-                    _ => return Err(unsupported("text-display", "native text display requires an integer input")),
+                    _ => {
+                        return Err(unsupported(
+                            "text-display",
+                            "native text display requires an integer input",
+                        ))
+                    }
                 };
                 let signed = self.fb.ins().iconst(types::I32, i64::from(signed));
                 self.checked(
                     "mn_coll_str_display",
-                    &[(target, types::I64), (word, types::I64), (signed, types::I32)],
+                    &[
+                        (target, types::I64),
+                        (word, types::I64),
+                        (signed, types::I32),
+                    ],
                 )?;
             }
             CharToCodepoint { dst, ch } => {
@@ -1188,7 +1776,7 @@ impl Lower<'_, '_> {
                     float_ty(&self.m.types[to as usize]),
                 ) {
                     let bits = self.bits(*src);
-                    let v = self.fb.ins().bitcast(ffrom, MemFlags::new(), bits);
+                    let v = self.float_of(ffrom, bits);
                     let r = if fto == types::F64 && ffrom == types::F32 {
                         self.fb.ins().fpromote(types::F64, v)
                     } else if fto == types::F32 && ffrom == types::F64 {
@@ -1196,7 +1784,7 @@ impl Lower<'_, '_> {
                     } else {
                         v
                     };
-                    let w = self.fb.ins().bitcast(types::I64, MemFlags::new(), r);
+                    let w = self.float_word(r, fto);
                     self.word_to(*dst, w);
                     return Ok(());
                 }
@@ -1228,10 +1816,10 @@ impl Lower<'_, '_> {
                         let ta = num(&self.m.types[to as usize])?;
                         let bits = self.bits(*src);
                         let fv = if fty == types::F32 {
-                            let f32v = self.fb.ins().bitcast(types::F32, MemFlags::new(), bits);
+                            let f32v = self.float_of(types::F32, bits);
                             self.fb.ins().fpromote(types::F64, f32v)
                         } else {
-                            self.fb.ins().bitcast(types::F64, MemFlags::new(), bits)
+                            self.float_of(types::F64, bits)
                         };
                         let (lo, hi): (f64, f64) = match ta {
                             NumTy::I8 => (i8::MIN as f64, 128.0),
@@ -1283,11 +1871,10 @@ impl Lower<'_, '_> {
                                 }
                             }
                             None => {
-                                if matches!(src_ty, MirType::U64) {
-                                    bits
-                                } else {
-                                    self.fb.ins().sextend(types::I64, bits)
-                                }
+                                // An I64/U64 source already rides the cell
+                                // word (a `sextend` of an i64 value is not a
+                                // valid instruction).
+                                bits
                             }
                         };
                         let f64v = if matches!(src_ty, MirType::U8 | MirType::U32 | MirType::U64) {
@@ -1300,7 +1887,7 @@ impl Lower<'_, '_> {
                         } else {
                             f64v
                         };
-                        let w = self.fb.ins().bitcast(types::I64, MemFlags::new(), r);
+                        let w = self.float_word(r, fty);
                         self.word_to(*dst, w);
                         return Ok(());
                     }
@@ -1507,10 +2094,23 @@ impl Lower<'_, '_> {
                 } else {
                     "mn_coll_list_remove"
                 };
-                self.checked(
-                    name,
-                    &[(dst, types::I64), (bits, types::I64), (i, types::I32)],
-                )?;
+                if let ListGet { index, .. } = instruction {
+                    let guarded = self
+                        .lang_invoke
+                        .is_some_and(|(_, _, slot, _)| slot == *index);
+                    let args = [(dst, types::I64), (bits, types::I64), (i, types::I32)];
+                    if guarded || self.lang_err.is_some() {
+                        self.lang_invoke_index = Some(*index);
+                        self.checked_index(name, &args)?;
+                    } else {
+                        self.checked(name, &args)?;
+                    }
+                } else {
+                    self.checked(
+                        "mn_coll_list_remove",
+                        &[(dst, types::I64), (bits, types::I64), (i, types::I32)],
+                    )?;
+                }
             }
             ListFieldGet {
                 dst,
@@ -1536,10 +2136,16 @@ impl Lower<'_, '_> {
                 let bits = self.bits(*base);
                 let i = self.scalar(*index);
                 let dst = self.addr(*dst);
-                self.checked(
-                    "mn_coll_place_mint",
-                    &[(dst, types::I64), (bits, types::I64), (i, types::I32)],
-                )?;
+                let guarded = self
+                    .lang_invoke
+                    .is_some_and(|(_, _, slot, _)| slot == *index);
+                let args = [(dst, types::I64), (bits, types::I64), (i, types::I32)];
+                if guarded || self.lang_err.is_some() {
+                    self.lang_invoke_index = Some(*index);
+                    self.checked_index("mn_coll_place_mint", &args)?;
+                } else {
+                    self.checked("mn_coll_place_mint", &args)?;
+                }
             }
             PlaceGet { dst, src } => {
                 let bits = self.bits(*src);
@@ -1675,9 +2281,9 @@ impl Lower<'_, '_> {
                             types::F32
                         };
                         let bits = self.bits(*operand);
-                        let v = self.fb.ins().bitcast(fty, MemFlags::new(), bits);
+                        let v = self.float_of(fty, bits);
                         let r = self.fb.ins().fneg(v);
-                        let w = self.fb.ins().bitcast(types::I64, MemFlags::new(), r);
+                        let w = self.float_word(r, fty);
                         self.word_to(*dst, w);
                         return Ok(());
                     }
@@ -1706,11 +2312,9 @@ impl Lower<'_, '_> {
             // The runtime helpers format guest-side (decimal / true-false /
             // UTF-8 char / raw text + one LF) and write one line per call.
             MirInstr::HostCall { host, arg } => {
-                let h = self
-                    .m
-                    .host_imports
-                    .get(*host as usize)
-                    .ok_or_else(|| unsupported("host-console", "missing console host declaration"))?;
+                let h = self.m.host_imports.get(*host as usize).ok_or_else(|| {
+                    unsupported("host-console", "missing console host declaration")
+                })?;
                 let (arg_ty, stream) = ace_av_core::host::signature(&h.symbol)
                     .ok_or_else(|| unsupported("host-console", "host symbol is not console/1"))?;
                 let stream = self.i32(if matches!(stream, ace_av_core::host::Stream::Stdout) {
@@ -1747,10 +2351,29 @@ impl Lower<'_, '_> {
                             &[(stream, types::I32), (v, types::I32)],
                         )?;
                     }
+                    // PLAN-1170 T-05: AV's console float text (NaN/Infinity,
+                    // whole numbers as integers, otherwise Rust's shortest
+                    // form) — formatted by the runtime, one write per line.
+                    MirType::F64 => {
+                        let v = self.bits(*arg);
+                        self.checked(
+                            "mn_coll_console_f64",
+                            &[(stream, types::I32), (v, types::I64)],
+                        )?;
+                    }
+                    MirType::F32 => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_f32",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
                     other => {
                         return Err(unsupported(
                             "host-console",
-                            format!("console argument type {other:?} is outside the native print helper"),
+                            format!(
+                            "console argument type {other:?} is outside the native print helper"
+                        ),
                         ))
                     }
                 }
@@ -1798,8 +2421,8 @@ impl Lower<'_, '_> {
             let fty = if ty == F64 { types::F64 } else { types::F32 };
             let lhs_bits = self.bits(lhs);
             let rhs_bits = self.bits(rhs);
-            let fa = self.fb.ins().bitcast(fty, MemFlags::new(), lhs_bits);
-            let fbv = self.fb.ins().bitcast(fty, MemFlags::new(), rhs_bits);
+            let fa = self.float_of(fty, lhs_bits);
+            let fbv = self.float_of(fty, rhs_bits);
             let fcc = match op {
                 Lt => Some(FloatCC::LessThan),
                 Le => Some(FloatCC::LessThanOrEqual),
@@ -1838,7 +2461,7 @@ impl Lower<'_, '_> {
                 }
                 _ => return Err(unsupported("instruction", "float op mismatch")),
             };
-            let w = self.fb.ins().bitcast(types::I64, MemFlags::new(), value);
+            let w = self.float_word(value, fty);
             self.word_to(dst, w);
             return Ok(());
         }
@@ -2066,6 +2689,10 @@ pub struct WrapperKnobs {
     pub fail_seam: Option<(u32, u64)>,
     pub fail_text_nth: Option<u64>,
     pub fail_ledger_nth: Option<u64>,
+    /// PLAN-1170 T-03: the program carries language-error edges — the
+    /// wrapper reports an uncaught one (`MN-LANG-ERROR: …`, exit 70) right
+    /// after the entry returns, before any drain or audit.
+    pub lang_error: bool,
 }
 
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
@@ -2335,10 +2962,87 @@ fn emit_wrapper(
             let callee = om.declare_func_in_func(callee, fb.func);
             fb.ins().call(callee, &[out]);
         }
+        // PLAN-1170 T-03: the per-operation text trace is off before the
+        // entry runs, so the uncaught-error message line is not buried in
+        // it (the worker reads the transport line nearest before the
+        // trailer).
+        if knobs.lang_error {
+            let sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![AbiParam::new(types::I32)],
+                returns: vec![],
+            };
+            let ops = om
+                .declare_function(crate::console::LANG_TRACE_OPS_SYMBOL, Linkage::Import, &sig)
+                .map_err(backend)?;
+            let ops = om.declare_func_in_func(ops, fb.func);
+            let off = fb.ins().iconst(types::I32, 0);
+            fb.ins().call(ops, &[off]);
+        }
         let r = om.declare_func_in_func(entry, fb.func);
         fb.ins().call(r, &[out]);
+        // PLAN-1170 T-03: an uncaught language error prints its marker line
+        // here (the record clears); the process still leaves through the
+        // lane's own exit audit below, with the language-error exit (73).
+        let pending = if knobs.lang_error {
+            let pending_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![],
+                returns: vec![AbiParam::new(types::I32)],
+            };
+            let pending = om
+                .declare_function(
+                    crate::console::LANG_ERROR_PENDING_SYMBOL,
+                    Linkage::Import,
+                    &pending_sig,
+                )
+                .map_err(backend)?;
+            let pending = om.declare_func_in_func(pending, fb.func);
+            // The pending bit is read FIRST — the print spends the record.
+            let call = fb.ins().call(pending, &[]);
+            let bit = fb.inst_results(call)[0];
+            let pending = fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
+            let void_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![],
+                returns: vec![],
+            };
+            let print = om
+                .declare_function(
+                    crate::console::LANG_ERROR_PRINT_SYMBOL,
+                    Linkage::Import,
+                    &void_sig,
+                )
+                .map_err(backend)?;
+            let print = om.declare_func_in_func(print, fb.func);
+            fb.ins().call(print, &[]);
+            Some(pending)
+        } else {
+            None
+        };
         let result = match exit_mode {
             ExitMode::Cell => fb.ins().load(types::I32, MemFlags::new(), out, 0),
+            ExitMode::DynI32(_words) if pending.is_some() => {
+                // PLAN-1170 T-03: an uncaught failure leaves a zero out cell —
+                // the unbox is skipped (the exit below is 73 anyway).
+                let unbox = fb.create_block();
+                let failed = fb.create_block();
+                fb.ins().brif(pending.unwrap(), failed, &[], unbox, &[]);
+                fb.seal_block(failed);
+                fb.seal_block(unbox);
+                fb.switch_to_block(failed);
+                let drop_sig = Signature {
+                    call_conv: CallConv::WindowsFastcall,
+                    params: vec![AbiParam::new(types::I64)],
+                    returns: vec![],
+                };
+                let drop = om
+                    .declare_function("mn_coll_drop", Linkage::Import, &drop_sig)
+                    .map_err(backend)?;
+                let drop = om.declare_func_in_func(drop, fb.func);
+                fb.ins().call(drop, &[out]);
+                fb.ins().iconst(types::I32, 0)
+            }
             ExitMode::DynI32(words) => {
                 // PLAN-1163: unbox the Dyn result cell into an i32 cell.
                 let slot = fb.create_sized_stack_slot(StackSlotData::new(
@@ -2372,7 +3076,9 @@ fn emit_wrapper(
                 let status = fb.inst_results(call)[0];
                 // Refusal keeps the frozen trap exit (70) — the unit-level
                 // checked() convention, one layer up.
-                let ok = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
+                let ok = fb
+                    .ins()
+                    .icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
                 let good = fb.create_block();
                 let bad = fb.create_block();
                 fb.ins().brif(ok, good, &[], bad, &[]);
@@ -2441,6 +3147,32 @@ fn emit_wrapper(
             .declare_function("ExitProcess", Linkage::Import, &exit_sig)
             .map_err(backend)?;
         let r = om.declare_func_in_func(exit, fb.func);
+        // PLAN-1170 T-03: an uncaught language error is the language-error
+        // exit (73). Round-2 review: the exit alone is guest-reachable, so
+        // a pending failure ALSO writes the worker's trailer line as the
+        // LAST stderr line, right before `ExitProcess` (after the exit
+        // audit, which may print its own summary lines).
+        if let Some(pending) = pending {
+            let failed = fb.create_block();
+            let clean = fb.create_block();
+            fb.ins().brif(pending, failed, &[], clean, &[]);
+            fb.switch_to_block(failed);
+            crate::console::emit_lang_error_trailer(&mut om, &mut fb)?;
+            fb.ins().jump(clean, &[]);
+            fb.seal_block(failed);
+            fb.seal_block(clean);
+            fb.switch_to_block(clean);
+        }
+        let result = match pending {
+            Some(pending) => {
+                let is_pending = fb.ins().icmp_imm(IntCC::NotEqual, pending, 0);
+                let trap = fb
+                    .ins()
+                    .iconst(types::I32, crate::config::LANG_ERROR_EXIT_CODE as i64);
+                fb.ins().select(is_pending, trap, result)
+            }
+            None => result,
+        };
         fb.ins().call(r, &[result]);
         fb.ins().return_(&[]);
         fb.seal_all_blocks();
@@ -2509,15 +3241,30 @@ mod checked_unit_tests {
         let c2 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::I32(1));
         unit.funcs[0].slots = vec![
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
         ];
         unit.funcs[0].blocks[0].instrs = vec![
             MirInstr::Const { dst: 0, value: c1 },
             MirInstr::Const { dst: 1, value: c2 },
             MirInstr::Bin {
-                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::I32 },
+                op: BinOp::Num {
+                    op: NumOp::Shl,
+                    ty: NumTy::I32,
+                },
                 dst: 2,
                 lhs: 0,
                 rhs: 1,
@@ -2527,28 +3274,53 @@ mod checked_unit_tests {
         let coff = emit_unit_coff(&unit).expect("i32 Shl emits COFF");
         assert!(!coff.bytes.is_empty());
         unit.funcs[0].blocks[0].instrs[2] = MirInstr::Bin {
-            op: BinOp::Num { op: NumOp::Shr, ty: NumTy::I32 },
+            op: BinOp::Num {
+                op: NumOp::Shr,
+                ty: NumTy::I32,
+            },
             dst: 2,
             lhs: 0,
             rhs: 1,
         };
-        assert!(!emit_unit_coff(&unit).expect("i32 Shr emits COFF").bytes.is_empty());
+        assert!(!emit_unit_coff(&unit)
+            .expect("i32 Shr emits COFF")
+            .bytes
+            .is_empty());
         let t_u32 = unit.intern_type(MirType::U32);
         let u1 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::U32(21));
         let u2 = unit.consts.len() as u32;
         unit.consts.push(ace_av_core::mir::MirConst::U32(1));
         unit.funcs[0].slots = vec![
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_u32, name: None },
-            ace_av_core::mir::MirSlot { kind: ace_av_core::mir::SlotKind::Temp, ty: t_i32, name: None },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_u32,
+                name: None,
+            },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_u32,
+                name: None,
+            },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_u32,
+                name: None,
+            },
+            ace_av_core::mir::MirSlot {
+                kind: ace_av_core::mir::SlotKind::Temp,
+                ty: t_i32,
+                name: None,
+            },
         ];
         unit.funcs[0].blocks[0].instrs = vec![
             MirInstr::Const { dst: 0, value: u1 },
             MirInstr::Const { dst: 1, value: u2 },
             MirInstr::Bin {
-                op: BinOp::Num { op: NumOp::Shl, ty: NumTy::U32 },
+                op: BinOp::Num {
+                    op: NumOp::Shl,
+                    ty: NumTy::U32,
+                },
                 dst: 2,
                 lhs: 0,
                 rhs: 1,

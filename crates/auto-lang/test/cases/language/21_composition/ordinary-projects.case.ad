@@ -135,7 +135,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.instruction: collections native instruction SchedStopping { dst: 9 } is not supported"
+skip-reason: "native language lane named gap mn.backend.lowering: Unsupported { code: 'lower.intrinsic', message: 'scheduler intrinsic `__sched_port_Q` belongs to the scheduler lane' }"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -197,7 +197,7 @@ value:42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend verify/source.cte.unserved: a `#{ ... }` compile-time demand was not served — this compile lane carries                      no CT service"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.cte.capability: a `#{ ... }` compile-time demand requires the ac.source.cte.scalar/v1 capability (this bind lane was not granted it)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

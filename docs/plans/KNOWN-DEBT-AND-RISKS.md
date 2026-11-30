@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 67；2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 68；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6250,7 +6250,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
-- **进展（2026-12-01 r73，设计草案）**：[Design 67](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+- **进展（2026-12-01 r73，设计草案）**：[Design 68](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
   **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
   不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
   router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
@@ -6493,6 +6493,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择；**PLAN-1170 T-05** 负责 AV 等价判定（修或按已接受差异记档），验收 owner 1068。
 - **关闭条件**：五条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
 
+- **PLAN-1170 T-05 裁定（2026-11-30，记档，仍 OPEN）**：五行都**不是**出口码分歧，而是原生表示缺陷，
+  PLAN-1170 的错误展开（失败值 + 显式分支，`Invoke`/`Raise`/`LangFail`）够不到：四行在生成器/变体状态上
+  投影已 move 的载荷或判别式不符，collections 运行时以 `MN-COLL-TRAP code=24` 拒绝；
+  `boxed-nil-arithmetic-script-catch` 在 boxed 脚本值的 nil 算术上以 code=30 拒绝，先于任何 handler。
+  AV 均以 42 完成。五行保留 `#ignore`，`skip-reason` 已改为实测码。修复归属生成器/变体状态表示的 owner
+  （`ace-native` collections 车道与 `ace-collections-runtime`），关闭条件不变。
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 
 - **现象**：原游戏源（PLAN-032 `components2d` 方言）不能开为 AV 会话：`components2d { audio/cue/hud/trigger/patrol/atlas }` 块、`character2d`/`solid2d`/`camera2d`、带载荷 `Life.Tick(dt)`、`input.snapshot()`、`refs.*.move_and_slide/grounded` 语法拒；动态 `visible`/参数化 `position` 拒 `source.age.scene-value`。PLAN-1100 按用户裁定（DEC-1100-01）只交有界适用集（根回合状态机、HUD 文本、Hero 跳闸/朝向/姿态纯逻辑、场景冻结值）。G2-01 位移/释放停止、G2-02 物理跳、G2-03 碰撞、G2-05 巡逻/触敌、G2-07 相机、G2-09 音频与音画预算、终局 fresh Enter 新 Run 均未交。

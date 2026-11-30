@@ -43,7 +43,7 @@ pub(crate) fn units_from_checked(
     checked: &ace_core::verify::CheckedModule,
     snapshot: u64,
 ) -> Result<Vec<MirModule>, crate::MnError> {
-    units_from_checked_with(checked, snapshot, &[])
+    units_from_checked_with(checked, snapshot, &[], false)
 }
 
 /// PLAN-1163 (T-03): the language lane's per-function units carry the
@@ -54,28 +54,46 @@ pub(crate) fn units_from_checked_with(
     checked: &ace_core::verify::CheckedModule,
     snapshot: u64,
     capabilities: &[String],
+    language: bool,
 ) -> Result<Vec<MirModule>, crate::MnError> {
     let bundle = checked.bundle();
     let module = bundle
         .modules
         .first()
         .ok_or_else(|| bad("bundle carries no module"))?;
+    // PLAN-1170 (T-04): the language lane lowers record methods as units too
+    // (owner-qualified `m.<Rec>.<name>`, the whole-module language path's
+    // rule) so a method callee resolves to a linked unit; the frozen
+    // closures/numeric lanes (empty capabilities) keep functions only.
+    // PLAN-1170 (T-04): `language` is the ROUTE (the driver passes it for
+    // `Arm::Language`) — never a capability heuristic (a pure closures+list
+    // module carries no caps).
+
     let defs: Vec<String> = module
         .defs
         .iter()
-        .filter(|def| matches!(def.kind, DefKind::Function { .. }))
+        .filter(|def| {
+            matches!(def.kind, DefKind::Function { .. })
+                || (language && matches!(def.kind, DefKind::Method { .. }))
+        })
         .map(|def| def.id_text.clone())
         .collect();
     let mut units = Vec::with_capacity(defs.len());
     for def in &defs {
-        let unit = ace_lowering::hir_adapter::lower_function_closures_unit(
-            bundle,
-            def,
-            capabilities,
-            snapshot,
-        )
-        .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?;
-        crate::closures_lower::admit_layouts(&unit)?;
+        let unit = if language {
+            ace_lowering::hir_adapter::lower_def_closures_unit(bundle, def, capabilities, snapshot)
+                .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
+                .ok_or_else(|| bad(format!("def `{def}` is not a function or method")))?
+        } else {
+            ace_lowering::hir_adapter::lower_function_closures_unit(
+                bundle,
+                def,
+                capabilities,
+                snapshot,
+            )
+            .map_err(|e| crate::MnError::Backend(format!("{e:?}")))?
+        };
+        crate::closures_lower::admit_layouts_with(&unit, language)?;
         units.push(unit);
     }
     Ok(units)
@@ -193,11 +211,12 @@ fn check_closures_interfaces(
     units: &[MirModule],
     entry: &str,
     unit_entry: bool,
+    language: bool,
 ) -> Result<Entry, crate::MnError> {
     let mut functions = std::collections::HashMap::new();
     let mut owner = None;
     for unit in units {
-        let shapes = lower::admit_layouts(unit)?;
+        let shapes = lower::admit_layouts_with(unit, language)?;
         let interface = closures_interface_parts(unit, &shapes)?;
         if owner.as_ref().is_some_and(|o| o != &interface.owner)
             || functions
@@ -375,7 +394,7 @@ impl MnDriver {
         execute: bool,
         unit_entry: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
-        let entry_meta = check_closures_interfaces(units, entry, unit_entry)?;
+        let entry_meta = check_closures_interfaces(units, entry, unit_entry, unit_entry)?;
         let mir_bytes: u64 = units.iter().map(|u| u.heap_estimate() as u64).sum();
         if mir_bytes > crate::resources::PARTITION_CAPS[0] {
             return Err(crate::MnError::Resource(
@@ -387,13 +406,45 @@ impl MnDriver {
         let runtime = obs.span("runtime_prepare", |_| runtime::prepare(support))?;
         obs.counter("runtime_cargo_invocations", runtime.cargo_invocations);
         let identity = runtime.identity.clone();
-        let (objects, entries) = self.collect_objects(
+        // PLAN-1170 T-03 (D-1170-04): as in the collections driver — the
+        // language-error axis rides the unit cache identity, the shim object
+        // carries the record, the request's wrapper reports an uncaught one.
+        let lang_err = unit_entry
+            && units
+                .iter()
+                .any(|u| crate::collections_lower::module_has_error_edges(u));
+        self.collections_lang_error = lang_err;
+        let (mut objects, entries) = self.collect_objects(
             units,
-            &|u, fp| CoffMeta::for_closures_unit(u, fp, &identity),
-            &lower::emit_unit_coff,
+            &|u, fp| {
+                let mut meta = CoffMeta::for_closures_unit_with(u, fp, &identity, unit_entry)?;
+                if lang_err {
+                    meta.flags.push(';');
+                    meta.flags.push_str(crate::console::LANG_ERROR_CACHE_AXIS);
+                }
+                Ok(meta)
+            },
+            &|u| {
+                if unit_entry {
+                    lower::emit_unit_coff_language_with(u, lang_err)
+                } else {
+                    lower::emit_unit_coff(u)
+                }
+            },
             obs,
             None,
         )?;
+        if lang_err {
+            crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )?;
+            objects.push(link_driver::ObjectInput {
+                name: "mn-lang-error-shim".into(),
+                bytes: crate::console::emit_lang_error_shim_coff(false, self.lang_nonce)?,
+            });
+        }
         let (lld, sdk, kernel32) = obs.span("link_identity", |_| {
             link_driver::collections_link_identities()
         })?;
@@ -467,10 +518,11 @@ impl MnDriver {
             obs.counter("link_manifests_persisted", 1);
         } else {
             for (unit, object) in units.iter().zip(&objects) {
-                let meta = CoffMeta::for_closures_unit(
+                let meta = CoffMeta::for_closures_unit_with(
                     unit,
                     crate::closures_layout::unit_fp(unit)?,
                     &manifest.runtime,
+                    unit_entry,
                 )?;
                 manifest.units.push(art::Unit {
                     meta: (&meta).into(),
@@ -733,7 +785,9 @@ impl MnDriver {
         execute: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), crate::MnError> {
         self.last_closures_run = None;
-        let knobs = self.resource_knobs;
+        let mut knobs = self.resource_knobs;
+        // PLAN-1170 T-03: consume the request's language-error report flag.
+        knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
             crate::collections_lower::emit_wrapper_coff(symbol, &knobs)

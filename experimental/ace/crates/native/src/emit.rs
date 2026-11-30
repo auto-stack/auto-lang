@@ -303,8 +303,7 @@ fn admit_language_host_calls(unit: &MirModule) -> Result<(), MnError> {
                                 format!("host declaration {host} is missing in the unit"),
                             ));
                         };
-                        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol)
-                        else {
+                        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol) else {
                             return Err(MnError::Unsupported(
                                 "host-console",
                                 format!(
@@ -932,7 +931,18 @@ pub fn emit_console_unit_elf(unit: &MirModule) -> Result<UnitObject, MnError> {
 /// and the console/1 host-call door. Link accepts the console shim object
 /// the host calls dispatch to.
 pub fn emit_language_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> {
-    emit_unit_coff_impl(
+    emit_language_unit_coff_with(unit, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): `emit_language_unit_coff` for a program that
+/// carries language-error edges — the unit then checks the link's
+/// language-error record at every return and implements `Invoke` / `Raise` /
+/// `LangFail`. `lang_err == false` is the frozen language emission.
+pub fn emit_language_unit_coff_with(
+    unit: &MirModule,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
         unit,
         None,
         None,
@@ -940,6 +950,40 @@ pub fn emit_language_unit_coff(unit: &MirModule) -> Result<UnitObject, MnError> 
         false,
         crate::mn_target::MnOsTarget::WinMsvc,
         None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// PLAN-1170 (T-02): one unit of an ordinary-language module that carries
+/// scheduler operations — the `Language` emission mode (Unit token value,
+/// language signatures, console/1 host-call door) plus the PLAN-1067 lane
+/// table, so every SCHED_* operation lowers against the real
+/// `mn.sched.runtime/1` helpers exactly like the scheduler lane.
+pub fn emit_language_sched_unit_coff(
+    unit: &MirModule,
+    sched: &lower::SchedCtx,
+) -> Result<UnitObject, MnError> {
+    emit_language_sched_unit_coff_with(unit, sched, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): `emit_language_sched_unit_coff` for a program
+/// with language-error edges (the record is the scheduler runtime's
+/// thread-local one; a task driver that fails reports it from its thunk).
+pub fn emit_language_sched_unit_coff_with(
+    unit: &MirModule,
+    sched: &lower::SchedCtx,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::WinMsvc,
+        Some(sched),
+        lang_err,
     )
     .map(|(object, _)| object)
 }
@@ -1026,6 +1070,34 @@ fn emit_unit_coff_impl(
     console: bool,
     target: crate::mn_target::MnOsTarget,
     sched: Option<&lower::SchedCtx>,
+) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
+    emit_unit_coff_mode(
+        unit,
+        environment,
+        resources,
+        mode,
+        console,
+        target,
+        sched,
+        false,
+    )
+}
+
+/// `emit_unit_coff_impl` with the language-error flag of PLAN-1170 T-03
+/// (D-1170-04): `lang_err` says the PROGRAM carries error edges and this is
+/// the ordinary-language route — only then does the lowered unit propagate
+/// failures through the link's language-error record. Every frozen door
+/// passes `false` and emits exactly as before.
+#[allow(clippy::too_many_arguments)]
+fn emit_unit_coff_mode(
+    unit: &MirModule,
+    environment: Option<&ace_foreign_contract::manual::AdmittedForeign>,
+    resources: Option<&ace_source_query::resources::Resources>,
+    mode: lower::LowerMode,
+    console: bool,
+    target: crate::mn_target::MnOsTarget,
+    sched: Option<&lower::SchedCtx>,
+    lang_err: bool,
 ) -> Result<(UnitObject, Option<ace_source_query::resources::Reservation>), MnError> {
     if sched.is_some() {
         admit_sched_unit(unit)?;
@@ -1217,7 +1289,7 @@ fn emit_unit_coff_impl(
 
     let mut ctx = om.make_context();
     ctx.func.signature = fn_sig;
-    lower::emit_function(
+    lower::emit_function_with(
         unit,
         &mut om,
         fid,
@@ -1234,6 +1306,7 @@ fn emit_unit_coff_impl(
         console_write,
         conv,
         sched,
+        lang_err,
     )
     .map_err(|e| MnError::Backend(e))?;
     // D-1167-03 diagnostic: the CLIF body size before define_function — the
@@ -1303,6 +1376,17 @@ pub(crate) fn event_symbol(e: ace_av_core::mir::TraceEvent) -> &'static str {
 /// unit artifact (contract-decision §8 note).
 pub fn emit_wrapper_coff(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
     emit_wrapper_coff_impl(entry_symbol, None, None).map(|(bytes, _)| bytes)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): the startup wrapper of an ordinary-language
+/// program that carries error edges — before the entry runs the text
+/// runtime's per-operation trace is switched off (the uncaught-error marker
+/// must be the run's first stderr line), and after the entry returned the
+/// wrapper calls `mn_lang_error_report` (an uncaught failure prints the
+/// marker line and exits 70; a clear record returns) and then forwards the
+/// i32 result as `emit_wrapper_coff` does.
+pub fn emit_wrapper_coff_lang_error(entry_symbol: &str) -> Result<Vec<u8>, MnError> {
+    emit_wrapper_coff_with(entry_symbol, None, None, true).map(|(bytes, _)| bytes)
 }
 
 /// A tiny object resolving the CRT/EH metadata symbols the no_std runtime
@@ -1382,6 +1466,16 @@ fn emit_wrapper_coff_impl(
     resources: Option<&ace_source_query::resources::Resources>,
     program: Option<&MirModule>,
 ) -> Result<(Vec<u8>, Option<ace_source_query::resources::Reservation>), MnError> {
+    emit_wrapper_coff_with(entry_symbol, resources, program, false)
+}
+
+fn emit_wrapper_coff_with(
+    entry_symbol: &str,
+    resources: Option<&ace_source_query::resources::Resources>,
+    program: Option<&MirModule>,
+    // PLAN-1170 T-03: report an uncaught language error after the entry.
+    lang_error: bool,
+) -> Result<(Vec<u8>, Option<ace_source_query::resources::Reservation>), MnError> {
     let mut workspace = match resources {
         Some(resources) => Some(
             resources
@@ -1433,6 +1527,42 @@ fn emit_wrapper_coff_impl(
         params: vec![],
         returns: vec![],
     };
+    // PLAN-1170 T-03: the language-error helpers a wrapper of an error-edge
+    // program links (the text trace switch + the report).
+    let (ops_id, report_id) = if lang_error {
+        let ops_sig = Signature {
+            call_conv: WINCALL,
+            params: vec![AbiParam::new(ir::types::I32)],
+            returns: vec![],
+        };
+        let ops_id = om
+            .declare_function(
+                crate::console::LANG_TRACE_OPS_SYMBOL,
+                Linkage::Import,
+                &ops_sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_TRACE_OPS_SYMBOL
+                ))
+            })?;
+        let report_id = om
+            .declare_function(
+                crate::console::LANG_ERROR_REPORT_SYMBOL,
+                Linkage::Import,
+                &start_sig,
+            )
+            .map_err(|e| {
+                MnError::Backend(format!(
+                    "declare {}: {e}",
+                    crate::console::LANG_ERROR_REPORT_SYMBOL
+                ))
+            })?;
+        (Some(ops_id), Some(report_id))
+    } else {
+        (None, None)
+    };
     let start_id = om
         .declare_function(START_SYMBOL, Linkage::Export, &start_sig)
         .map_err(|e| MnError::Backend(format!("declare {}: {e}", START_SYMBOL)))?;
@@ -1446,12 +1576,26 @@ fn emit_wrapper_coff_impl(
         fb.seal_block(blk);
         let entry_ref = om.declare_func_in_func(entry_id, &mut fb.func);
         let exit_ref = om.declare_func_in_func(exit_id, &mut fb.func);
+        let ops_ref = ops_id.map(|id| om.declare_func_in_func(id, &mut fb.func));
+        let report_ref = report_id.map(|id| om.declare_func_in_func(id, &mut fb.func));
         for initializer in initializers {
             let callee = om.declare_func_in_func(initializer, fb.func);
             fb.ins().call(callee, &[]);
         }
+        if let Some(ops_ref) = ops_ref {
+            // The uncaught-error marker must be the run's FIRST stderr line
+            // (the worker's `lang.error` transport reads no further): the
+            // per-operation text trace is off before the entry runs.
+            let off = fb.ins().iconst(ir::types::I32, 0);
+            fb.ins().call(ops_ref, &[off]);
+        }
         let call = fb.ins().call(entry_ref, &[]);
         let result = fb.inst_results(call)[0];
+        if let Some(report_ref) = report_ref {
+            // An uncaught language error ends the process here (exit 70 +
+            // the marker line); a clear record returns.
+            fb.ins().call(report_ref, &[]);
+        }
         fb.ins().call(exit_ref, &[result]);
         fb.ins().return_(&[]);
         fb.finalize();

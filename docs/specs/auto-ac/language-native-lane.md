@@ -21,9 +21,13 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
   `mn.unsupported.frontend`（`source_error.causes` 载荷），后端缺族以
   `mn.unsupported.backend/<code>`（`mn.unsupported.<kind>`）具名；**语言车道不回退标量面**
   （不同判据）。
-- 三条发射后端的选择（模块级，指令族优先）：closure 指令 → closures 车道；
-  List/Variant/Place 指令或语言模块的 Dyn/Nil/Object 值面 → collections 车道；
-  其余 → generic 车道（`LowerMode::Language`，numeric 值面 + console/1 host calls）。
+- 发射后端的选择（模块级，指令族优先）：`Sched*` 且无 closure/容器指令 → 调度路由
+  （[native-scheduler-and-unwind.md](native-scheduler-and-unwind.md) §1）；closure 指令 →
+  closures 车道（PLAN-1170 起同车携带 List/Variant/Place 与记录方法单元）；List/Variant/Place
+  指令或语言模块的 Dyn/Nil/Object 值面 → collections 车道；其余 → generic 车道
+  （`LowerMode::Language`，numeric 值面 + console/1 host calls）。
+- 放宽的 closures 域（容器/char/`DefKind::Method` 单元）只对语言路由生效，由驱动显式传标志；
+  冻结的 closures tier/增量会话/冷生产者/恢复路径保持 1170 之前的白名单。
 
 ## 2. 值面
 
@@ -35,6 +39,8 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 | List / Variant / Place / Dyn / Object | collections 单元的 cell（详 [source-collections-variants.md](source-collections-variants.md)） |
 | `Unit` | 零表示 token：只出现在 print 内建槽与 script `fn main()` 签名；无机器值 |
 | console/1 `print`/`eprint` | generic 车道走既有 console/1 内联格式化 + `mn_console_write` shim；collections/closures 车道走 `ace-collections-runtime` 的 `mn_coll_console_{text,i32,bool,char}`（十进制/true-false/UTF-8/原文 + 单 LF） |
+| F32/F64 的 console 文案 | AV 的 console 规则（NaN/Infinity/-Infinity；近整数且 <1e15 打印为整数；否则最短 round-trip）：`mn_coll_console_f64/_f32` 与 text-runtime 的 `ac_rt_own_display_f64/_f32`（no_std Dragon4） |
+| `StrFind`/`StrTrim`/`StrUpper` | collections 车道 `mn_coll_str_find`/`_str_trim*`/`_str_upper`（`StrUpper` 为全 Unicode 简单大写，`ac_rt_own_upper`）；generic 车道走 text-runtime 的 `ac_rt_str_find`/`ac_rt_trim_range` |
 
 ## 3. 入口与退出
 
@@ -45,46 +51,39 @@ exit 判定。**零新前端、零新 IR**；AV/A2R/Gen1 车道读取同一份�
 - 能力：语言单元携带 checked 模块的 `required_capabilities`（console/1、文本扫描等）；
   Nil-only 模块同样声明 `av.language-values/1`。
 
-## 4. 族级覆盖（PLAN-1163 T-03 冻结实测，445 条单文件正例）
+## 4. 族级覆盖（PLAN-1170 冻结实测，2026-11-30）
 
-转 PASS = 真实 PE 运行 exit 与行自身 oracle 一致；保留 = 具名后端/前端缺口（含
-`mn.unsupported.backend/<code>`）。行集与命令见 PLAN-1163 §8/§9。
+直接 AC 视图：**337 RUN / 286 SKIP**（PLAN-1163 为 264 / 359；PLAN-1170 翻转 73 行：
+调度 21、闭包容器/方法单元/文本/字段/float 28、错误展开 24）。下表为语料目录的 RUN/SKIP；
+每条保留行的当前实测码写在它自己的 `skip-reason`。其中 5 条（`ops.methods.1136.*`、
+`av.parity.1084.null-check`/`null-display`）是 auto-script 语法源，属 N1 面域（PLAN-1164），
+语言配方只收 `.at` 源。
 
-| 族（语料目录） | 转 PASS | 保留 | 保留主码 |
+| 族 | RUN | SKIP | 保留主码 |
 |---|---|---|---|
-| 01_controls | 10 | 0 | — |
-| 02_basics | 9 | 0 | — |
-| 03_numbers | 5 | 4 | instruction/host-console(out of F32/F64 print)/type |
-| 04_text | 4 | 0 | — |
-| 05_calls | 16 | 0 | — |
-| 06_functions | 10 | 1 | type |
-| 07_collections | 10 | 8 | closures List/Variant |
-| 08_types | 33 | 3 | host-console(F32 print)/backend.lowering |
-| 09_patterns | 12 | 0 | — |
-| 10_dynamic | 23 | 6 | collections-closure(entry)/runtime-value/frontend |
-| 11_modules | 0 | 8 | frontend |
-| 12_ownership | 31 | 10 | instruction(FieldMove/ListFieldView)/backend.lowering |
-| 13_errors | 6 | 9 | mn.invoke(error unwind) |
-| 14_generators | 13 | 11 | mn.invoke |
-| 15_generics | 65 | 14 | closures List/Variant/backend.lowering |
-| 16_comptime | 5 | 6 | frontend(#ct not wired) |
-| 17_async | 0 | 34 | sched-lane（T-04 判定，交 1068） |
-| 18_metadata | 5 | 4 | sched-lane/frontend |
-| 19_ffi | 0 | 3 | frontend（F1 foreign 族，交 PLAN-1164） |
-| 20_script | 1 | 54 | frontend（auto-script 入口域，交 PLAN-1164） |
-| 21_composition | 0 | 3 | frontend/instruction |
+| 01_controls / 02_basics / 04_text / 05_calls / 06_functions / 09_patterns | 68 | 10 | frontend、`mn.admit.*` 观测 |
+| 03_numbers | 9 | 6 | frontend、runtime-value |
+| 07_collections | 18 | 7 | frontend（多文件）、`mn.unsupported.*` |
+| 08_types | 33 | 10 | frontend |
+| 10_dynamic | 21 | 21 | frontend、`runtime-value`、`collections-observation` |
+| 11_modules / 19_ffi | 0 | 28 | frontend（packages / F1，PLAN-1164、1171） |
+| 12_ownership | 39 | 25 | `mn.admit.collections-closure`（Dyn 入口 10）、frontend、`mn.unsupported.mir` |
+| 13_errors | 19 | 5 | frontend |
+| 14_generators | 17 | 12 | frontend、`mn.invoke` 3、`D-1163-02` 3 |
+| 15_generics | 73 | 37 | frontend 24、多文件、owned 元素 place 5 |
+| 16_comptime | 5 | 16 | frontend（CTE 未接入） |
+| 17_async | 21 | 21 | future/deferred/detach（调度运行时无 future 单元） |
+| 18_metadata | 5 | 13 | frontend、调度 future |
+| 20_script | 1 | 69 | frontend（auto-script 入口域，PLAN-1164） |
+| 21_composition / 23_stdlib | 7 | 6 | `mn.admit.mir`、`runtime-value`、frontend |
 | 22_domain | 1 | 0 | — |
-| 23_stdlib | 1 | 7 | instruction/mn.invoke |
-
-语料 `case-ac-language-parity` 直接 AC 视图：**264 PASS / 359 SKIP**（T-02 为 167 PASS）。
-`D-1144-C1/C2` 标量面族清单由本车道逐行接管（转 PASS 或具名搬入）。
 
 ## 5. 具名边界（不承诺）
 
-- AV 运行时语义（trace/取消/预算/错误消息字符串/生成器 iterator 状态机）不要求在原生面
-  等价；`mn.invoke`（Invoke/Raise 错误展开）原生面保持具名拒绝。
-- 调度族（SCHED_*/`__sched_*`）不接入本车道（T-04 判定：调度车道是独立臂，
-  语言 lowering 的调度行归 PLAN-1068/后续计划）。
+- AV 运行时语义（trace/取消/预算/错误消息字符串）不要求在原生面等价。
+- 调度、错误展开、float 打印三条旧边界已由 [native-scheduler-and-unwind.md](native-scheduler-and-unwind.md)
+  取代；该规范 §4 列出新的具名边界（future/detach、singleton、owned 元素 place、`Dyn(List)`
+  动态下标、`D-1163-02` 等）。
 - CT（`#{…}`/`#if`）不接入（CTE 车道独立；行保持 frontend 具名）。
-- auto-script 入口域、文本返回值观测、FFI provider 绑定归 PLAN-1164。
-- float 打印（F32/F64）保持具名拒绝（console/1 文案格式未在原生面定义）。
+- auto-script 入口域、文本返回值观测、FFI provider 绑定归 PLAN-1164；packages/多文件与
+  其余前端面归前端面计划（1171，待立）。

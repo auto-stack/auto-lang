@@ -207,7 +207,7 @@ code: "source.instances-bound"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-bound: type argument `Plain` does not satisfy `S` (bound of `T` in `get`)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -285,7 +285,7 @@ code: "source.undefined"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C4"
-skip-reason: "runtime/observation divergence from the declared oracle (run-exit 42)"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no parameterized type named `Missing` taking 1 type argument(s)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -327,7 +327,7 @@ code: "ambiguous-candidates"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C4"
-skip-reason: "runtime/observation divergence from the declared oracle (run-exit 1)"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/ambiguous-candidates: type `Both` inherits more than one default for `fn value`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -461,7 +461,7 @@ code: "source.literal-range"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at code source.syntax on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Text/source.literal-range: value argument `4294967296` is outside the u32 domain"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -539,7 +539,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: expected list element `i32`, found `bool`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -904,7 +904,7 @@ code: "type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/type-mismatch: conflicting types for `b` at template `first`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1216,7 +1216,7 @@ code: "source.instances-argument-kind"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-argument-kind: argument kind does not match template parameter `N`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1256,7 +1256,7 @@ code: "type-arity-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/type-arity-mismatch: `first` needs 2 type argument(s), found 1"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1296,7 +1296,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected bool, found i32"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1335,7 +1335,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at stage Typecheck on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected i32, found bool"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1717,7 +1717,7 @@ code: "source.mut-receiver-place"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.mut-receiver-place: a mutable method requires a named receiver local"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1757,7 +1757,7 @@ code: "source.not-callable"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.not-callable: `Math.twice` requires a type receiver"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1797,7 +1797,7 @@ code: "source.instances-unsupported"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-unsupported: `add` is not a visible method template on this receiver"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -1837,7 +1837,7 @@ code: "source.instances-argument-kind"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.instances-argument-kind: argument kind does not match template parameter `T`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2265,7 +2265,7 @@ code: "type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/type-mismatch: conflicting payload types for `Pair.Both`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2305,7 +2305,7 @@ code: "type-arity-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/type-arity-mismatch: `Pair` needs 2 type argument(s), found 1"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2345,7 +2345,7 @@ code: "unsolved-variable"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/unsolved-variable: method `take` requires the complete enum type arguments"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -2386,7 +2386,7 @@ code: "source.pattern-unknown-arm"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.pattern-unknown-arm: arm `Other.Hit` does not belong to the scrutinee's variant `Bag_4ea171518bdef7fc`"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

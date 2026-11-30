@@ -166,11 +166,7 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.host-console: console argument type F64 is outside the native print helper"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -240,11 +236,7 @@ value:0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type Variant(VariantTypeRef { owner_module: 'm_src', name: 't_variant_Option', arms: [VariantA"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
 
@@ -505,8 +497,8 @@ trap:Overflow
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-issue: "D-1144-04"
+skip-reason: "run-stage trap observation divergence (PLAN-1170): the program runs on the language lane and the out-of-range/overflow read ends as the native trap exit 70 with an MN-COLL-TRAP line, while the row oracle names the AV run-stage trap kind; the language recipe reports plain exit codes for native traps"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -549,7 +541,7 @@ code: "source.legacy-to-uint"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at code source.undefined on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.legacy-to-uint: use `.parse_u64()` and handle its `?u64` result"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -593,7 +585,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at stage Parse"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: binary `+` requires same-type numeric operands (u64 vs f64); mixed widths need an explicit conversion"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -636,7 +628,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at stage Resolve on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/source.type-mismatch: expected u64, found variant"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

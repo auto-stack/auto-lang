@@ -640,13 +640,38 @@ impl MnDriver {
         let runtime = obs.span("runtime_prepare", |_| runtime::prepare(support))?;
         obs.counter("runtime_cargo_invocations", runtime.cargo_invocations);
         let identity = runtime.identity.clone();
-        let (objects, entries) = self.collect_objects(
+        // PLAN-1170 T-03 (D-1170-04): an ordinary-language program with
+        // error edges propagates failures through the link's language-error
+        // record. The axis rides the unit cache identity (the same unit emits
+        // differently), the shim object carries the record, and the
+        // request's wrapper reports an uncaught failure.
+        let lang_err = unit_entry && units.iter().any(|u| lower::module_has_error_edges(u));
+        self.collections_lang_error = lang_err;
+        let (mut objects, entries) = self.collect_objects(
             units,
-            &|u, fp| CoffMeta::for_collections_unit(u, fp, &identity),
-            &lower::emit_unit_coff,
+            &|u, fp| {
+                let mut meta = CoffMeta::for_collections_unit(u, fp, &identity)?;
+                if lang_err {
+                    meta.flags.push(';');
+                    meta.flags.push_str(crate::console::LANG_ERROR_CACHE_AXIS);
+                }
+                Ok(meta)
+            },
+            &|u| lower::emit_unit_coff_language(u, lang_err),
             obs,
             None,
         )?;
+        if lang_err {
+            crate::console::admit_lang_error_channel(
+                units
+                    .iter()
+                    .flat_map(|u| u.host_imports.iter().map(|h| h.symbol.as_str())),
+            )?;
+            objects.push(ObjectInput {
+                name: "mn-lang-error-shim".into(),
+                bytes: crate::console::emit_lang_error_shim_coff(false, self.lang_nonce)?,
+            });
+        }
         let (lld, sdk, kernel32) = obs.span("link_identity", |_| {
             link_driver::collections_link_identities()
         })?;
@@ -1210,10 +1235,12 @@ impl MnDriver {
         execute: bool,
     ) -> Result<(MnBuild, Option<link_driver::PeRun>), MnError> {
         self.last_collections_run = None;
-        let knobs = self.resource_knobs;
+        let mut knobs = self.resource_knobs;
         // PLAN-1163 (T-03): consume the request's exit derivation (the
         // language lane's Dyn entry); every other path keeps the cell ABI.
         let exit_mode = std::mem::take(&mut self.collections_exit_mode);
+        // PLAN-1170 T-03: consume the request's language-error report flag.
+        knobs.lang_error = std::mem::take(&mut self.collections_lang_error);
         let wrapper = obs.span("codegen", |o| {
             o.counter("codegen_emit_wrappers", 1);
             match exit_mode {

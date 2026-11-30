@@ -2052,7 +2052,7 @@ pub fn run_check(
                 }
             }
             if let Some(d) = resp.get("diagnostic").or_else(|| {
-                if recipe == COLLECTIONS_RECIPE {
+                if recipe == COLLECTIONS_RECIPE || recipe == LANGUAGE_RECIPE {
                     ok.get("diagnostic")
                 } else {
                     None
@@ -2381,6 +2381,10 @@ pub fn run_check(
             || code.starts_with("mn.unsupported.input")
         {
             Stage::Parse
+        } else if recipe == LANGUAGE_RECIPE && code == "lang.error" {
+            // PLAN-1170 (T-03): an uncaught language error the native
+            // language lane reported through its run-stage transport.
+            Stage::Run
         } else {
             Stage::Typecheck
         };
@@ -3360,6 +3364,10 @@ fn run_incremental(
             || code.starts_with("mn.unsupported.input")
         {
             Stage::Parse
+        } else if recipe == LANGUAGE_RECIPE && code == "lang.error" {
+            // PLAN-1170 (T-03): an uncaught language error the native
+            // language lane reported through its run-stage transport.
+            Stage::Run
         } else {
             Stage::Verify
         };

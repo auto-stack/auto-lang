@@ -95,6 +95,76 @@ pub const START_SYMBOL: &str = "ac_start";
 /// Distinct from the frozen trap exit 70; console corpus entry results
 /// keep away from both codes by contract.
 pub const CONSOLE_REJECT_EXIT_CODE: i32 = 71;
+/// PLAN-1170 (T-03 review): exit code of an UNCAUGHT language error on the
+/// language routes. Only the language-error report helpers produce it
+/// (`mn_lang_error_report`, the cell lanes' pending exit,
+/// `mn_sched_lang_report` / `mn_sched_lang_fail`); the guest's own
+/// `ExitProcess`-shaped paths never do, so the worker never has to decide
+/// `lang.error` from stderr text alone (70 stays the frozen trap exit).
+pub const LANG_ERROR_EXIT_CODE: i32 = 73;
+/// PLAN-1170 (round-2 review): the prefix of the trailer line every
+/// language-error exit helper prints as the LAST stderr line, immediately
+/// before `ExitProcess(LANG_ERROR_EXIT_CODE)`. The full line is
+/// `MN-LANG-EXIT <nonce>` with the per-request nonce as 16 lowercase hex
+/// digits (`lang_error_trailer_line`); the worker classifies `lang.error`
+/// only when exit == 73 AND the last non-empty stderr line equals that
+/// line for the nonce IT generated for the request. Twin prefix const of
+/// the no_std scheduler runtime: `LANG_ERROR_TRAILER_PREFIX` in
+/// `ace-sched-runtime/src/lib.rs`.
+pub const LANG_ERROR_TRAILER_PREFIX: &[u8] = b"MN-LANG-EXIT ";
+/// The trailer line (with its line end) a language-error exit writes for
+/// `nonce` — the same bytes for the same nonce on every lane.
+pub fn lang_error_trailer_line(nonce: u64) -> String {
+    let prefix = std::str::from_utf8(LANG_ERROR_TRAILER_PREFIX).unwrap_or_default();
+    format!("{prefix}{nonce:016x}\n")
+}
+
+/// PLAN-1170 (T-03, round-2 review): the message of an uncaught language
+/// error a native language run reported through the language-error
+/// transport, or `None` when the run did not end in it. It lives here (not
+/// in the worker binary) so the native crate's real-PE tests drive the very
+/// classifier the worker uses.
+///
+/// The transport is exit 73 AND the trailer line naming `nonce`
+/// (`MN-LANG-EXIT <16 lowercase hex digits>`, `lang_error_trailer_line`) as
+/// the last non-empty stderr line: every language-error exit helper writes
+/// the message line, then the trailer, then leaves through
+/// `ExitProcess(73)`, so no guest code runs after the trailer. The nonce is
+/// the worker's per-request secret (it exists only in the worker and in the
+/// emitted object / runtime) — a guest can forge neither the trailer nor
+/// the exit, so a forged message line over a returned 73 stays a plain
+/// exit. The message is the NEAREST stderr line before the trailer that
+/// carries a transport prefix, with the prefix removed: the cell lanes
+/// print the message when the entry returns and then run their own exit
+/// audit, whose fixed-format summary lines (`MN-COLL …`, `SUMMARY …`, …)
+/// sit between the message and the trailer; no guest code runs there, so
+/// the nearest transport line is the helper's. Guest output BEFORE the
+/// message is fine; a trailer anywhere but last, a missing or mismatching
+/// trailer, any other exit (70 with a trailer included), a zero nonce or no
+/// transport line before the trailer is a plain exit.
+pub fn language_run_error(exit_code: Option<i32>, stderr: &[u8], nonce: u64) -> Option<String> {
+    const TRANSPORTS: [&[u8]; 2] = [b"MN-LANG-ERROR: ", b"sched: "];
+    if exit_code != Some(LANG_ERROR_EXIT_CODE) || nonce == 0 {
+        return None;
+    }
+    let trailer = lang_error_trailer_line(nonce);
+    let mut lines: Vec<&[u8]> = stderr
+        .split(|b| *b == b'\n')
+        .map(|line| line.trim_ascii_end())
+        .filter(|line| !line.is_empty())
+        .collect();
+    if lines.pop()? != trailer.trim_ascii_end().as_bytes() {
+        return None;
+    }
+    for line in lines.iter().rev() {
+        let Some(prefix) = TRANSPORTS.iter().find(|p| line.starts_with(p)) else {
+            continue;
+        };
+        let body = &line[prefix.len()..];
+        return Some(String::from_utf8_lossy(body.trim_ascii_end()).into_owned());
+    }
+    None
+}
 /// The console shim symbol every console unit's HostCall emission
 /// targets; defined once per console link by the shim object (kernel32
 /// GetStdHandle/WriteFile + the cumulative run-byte counter).

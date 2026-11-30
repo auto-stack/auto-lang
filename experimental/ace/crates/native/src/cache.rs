@@ -126,13 +126,24 @@ impl CoffMeta {
         fp: String,
         runtime: &crate::collections_runtime::Identity,
     ) -> Result<Self, MnError> {
+        Self::for_closures_unit_with(unit, fp, runtime, false)
+    }
+
+    /// PLAN-1170 (T-04): `language` admits the ordinary-language route's
+    /// widened closures domain (container cells next to closures).
+    pub fn for_closures_unit_with(
+        unit: &MirModule,
+        fp: String,
+        runtime: &crate::collections_runtime::Identity,
+        language: bool,
+    ) -> Result<Self, MnError> {
         if runtime.abi != crate::collections_runtime::ABI {
             return Err(MnError::Admit(
                 "runtime-abi",
                 "closures runtime ABI mismatch".into(),
             ));
         }
-        let layouts = crate::closures_lower::admit_layouts(unit)?;
+        let layouts = crate::closures_lower::admit_layouts_with(unit, language)?;
         let mut meta = Self::base(unit, fp)?;
         meta.abi = crate::closures_lower::ABI.into();
         meta.backend = format!(

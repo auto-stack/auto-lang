@@ -40,7 +40,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `int` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -90,7 +90,7 @@ error-span: "51..61"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `int` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -163,7 +163,7 @@ error-span: "45..55"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -223,7 +223,7 @@ error-span: "81..92"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `list` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -278,7 +278,7 @@ exit: 7
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `list` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `list` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -346,7 +346,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `StringIO` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -396,7 +396,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `str` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `str` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -450,7 +450,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -562,7 +562,7 @@ end
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `int` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -622,7 +622,7 @@ end
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `StringIO` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -673,7 +673,7 @@ caught: PyException TypeError: 'int' object is not callable
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no local named `int` in scope"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no local named `int` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -729,7 +729,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `StringIO` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -782,7 +782,7 @@ exit: 42
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `StringIO` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `StringIO` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

@@ -75,7 +75,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `range` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `range` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -185,7 +185,7 @@ step
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `range` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `range` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -264,7 +264,7 @@ PyException ValueError: slice step cannot be zero
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -332,7 +332,7 @@ error-span: "71..79"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -405,7 +405,7 @@ PyException ValueError: step must be greater than zero
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -490,7 +490,7 @@ PyException JSONDecodeError: Expecting property name enclosed in double quotes: 
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -578,7 +578,7 @@ PyException JSONDecodeError: Expecting property name enclosed in double quotes: 
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `arange` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `arange` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

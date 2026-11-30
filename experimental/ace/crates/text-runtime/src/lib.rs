@@ -27,6 +27,8 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering as AtomicOrdering};
 /// wrapper switches it off so that lane's stderr is byte-identical to AV's.
 static TRACE_ON: AtomicBool = AtomicBool::new(true);
 static RESOURCE_DIAGNOSTICS: AtomicU8 = AtomicU8::new(0);
+// PLAN-1170 T-03: the per-operation trace switch (`ac_rt_trace_ops`).
+static TRACE_OPS: AtomicBool = AtomicBool::new(true);
 
 // ---------------------------------------------------------------------------
 // kernel32 surface (the only OS dependency, same as ac-core test-support)
@@ -594,7 +596,17 @@ impl Line {
 
 mod epoch;
 mod freestanding_memory;
+// PLAN-1170 T-05: console float text (AV rule + no_std shortest printer)
+// and the av.text.case/1 uppercase helper.
+mod float_digits;
+mod float_text;
+pub use float_digits::{console_into, rust_display_into};
+pub use float_text::{ac_rt_own_console_f32, ac_rt_own_console_f64};
+mod case_table;
+mod text_case;
+pub use case_table::{next_scalar, upper_into, upper_len};
 pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
+pub use text_case::ac_rt_own_upper;
 
 /// Runtime probes default to resource diagnostics. A PE run can turn those
 /// diagnostics off in its startup environment before the first operation.
@@ -626,9 +638,31 @@ fn emit_line(f: impl FnOnce(&mut Line)) {
 }
 
 fn trace_line(f: impl FnOnce(&mut Line)) {
+    if !TRACE_OPS.load(AtomicOrdering::SeqCst) {
+        return;
+    }
     if resource_diagnostics_enabled() {
         emit_line(f);
     }
+}
+
+// The exit summary lines: resource diagnostics that no per-operation switch
+// silences (the native lanes' exit audit reads them).
+fn summary_line(f: impl FnOnce(&mut Line)) {
+    if resource_diagnostics_enabled() {
+        emit_line(f);
+    }
+}
+
+/// PLAN-1170 T-03: switch the PER-OPERATION trace lines (every
+/// `trace_line`) on or off; the exit summary lines (`emit_line`) are not part
+/// of this switch. A native language program that carries error edges turns
+/// the per-operation trace off, so its uncaught-error marker line is the
+/// run's FIRST stderr line (the worker's `lang.error` transport reads no
+/// further) while the exit audit's summary stays. Additive; default on.
+#[no_mangle]
+pub extern "system" fn ac_rt_trace_ops(on: i32) {
+    TRACE_OPS.store(on != 0, AtomicOrdering::SeqCst);
 }
 
 /// PLAN-770: every negative status return writes one `RT-FAIL code=<n>`
@@ -1430,7 +1464,7 @@ pub extern "system" fn ac_rt_shim_error() -> i32 {
 }
 
 fn emit_summary(c: Counters) {
-    trace_line(|l| {
+    summary_line(|l| {
         l.s("SUMMARY attempts=");
         l.u(c.attempts);
         l.s(" allocs=");
@@ -1444,7 +1478,7 @@ fn emit_summary(c: Counters) {
         l.s(" peak=");
         l.uu(c.peak);
     });
-    trace_line(|l| {
+    summary_line(|l| {
         l.s("FREESTAT free_attempts=");
         l.u(c.free_attempts);
         l.s(" frees_ok=");
@@ -1452,7 +1486,7 @@ fn emit_summary(c: Counters) {
         l.s(" invalid=");
         l.u(c.invalid_frees);
     });
-    trace_line(|l| {
+    summary_line(|l| {
         l.s("EPOCH calls=");
         l.u(c.epoch_calls);
         l.s(" rollbacks=");

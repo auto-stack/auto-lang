@@ -37,54 +37,119 @@ fn backend(e: impl std::fmt::Display) -> MnError {
 /// The value domain a capture/factory operand may carry on the native
 /// closure surface: scalars, owned `Str`, non-recursive owned records
 /// (fields in the same resource domain) and closure values.
-fn capture_value_domain(m: &MirModule, ty: TypeIdx) -> Result<(), MnError> {
+///
+/// PLAN-1170 (T-04): `language` selects the ordinary-language route's
+/// widened domain — a frozen caller (`false`) admits and rejects exactly
+/// the pre-1170 surface.
+fn capture_value_domain(m: &MirModule, ty: TypeIdx, language: bool) -> Result<(), MnError> {
     match m.types.get(ty as usize) {
         Some(MirType::I32)
         | Some(MirType::Bool)
         | Some(MirType::Str)
         | Some(MirType::Record(_)) => Ok(()),
+        // PLAN-1170 (T-04): List/Variant cells capture like any other
+        // runtime cell (env staging is type-generic: validate + retain) —
+        // a Shared capture's one-element List cell included.
+        Some(MirType::List(_)) | Some(MirType::Variant(_)) if language => Ok(()),
         other => Err(unsupported(
             "capture",
             format!(
                 "capture type {other:?} is outside the native closure domain (i32/bool \
-                 by value, explicit move Str, non-recursive owned records; containers, \
-                 closures, dyn and wide scalars stay unsupported (§5.1))"
+                 by value, explicit move Str, non-recursive owned records{}{}",
+                // PLAN-1170 (T-04): the widened route names its extra cells.
+                if language {
+                    ", List \\\n                 and Variant cells"
+                } else {
+                    ""
+                },
+                "; closures, dyn and wide scalars stay \
+                 unsupported (§5.1))"
             ),
         )),
     }
 }
 /// Lambda signatures: i32 params, i32 result (the frozen K02 shape).
-fn lambda_signature_domain(m: &MirModule, sig: &FnSig) -> Result<(), MnError> {
-    for p in &sig.params {
-        if !matches!(m.types.get(*p as usize), Some(MirType::I32)) {
+///
+/// PLAN-1170 (T-04): `language` admits a signature carrying a component
+/// outside that shape when every component sits in the ordinary-fn value
+/// domain (the cells ABI carries a closure's params/result exactly like a
+/// call's); a frozen caller keeps the K02-only rejection.
+fn lambda_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result<(), MnError> {
+    let k02 = !sig.params.is_empty()
+        && sig
+            .params
+            .iter()
+            .all(|p| matches!(m.types.get(*p as usize), Some(MirType::I32)))
+        && matches!(m.types.get(sig.result as usize), Some(MirType::I32));
+    if k02 {
+        return Ok(());
+    }
+    // Round-2 review: `language == false` is the base behavior exactly
+    // (1791e9abf8) — an i32 result over any parameter list, the empty
+    // list included; the non-empty requirement is the K02 shape only.
+    if !language {
+        for p in &sig.params {
+            if !matches!(m.types.get(*p as usize), Some(MirType::I32)) {
+                return Err(unsupported(
+                    "closure-sig",
+                    "native closure lambda parameters must be i32",
+                ));
+            }
+        }
+        if !matches!(m.types.get(sig.result as usize), Some(MirType::I32)) {
             return Err(unsupported(
                 "closure-sig",
-                "native closure lambda parameters must be i32",
+                "native closure lambda results must be i32",
             ));
         }
+        return Ok(());
     }
-    if !matches!(m.types.get(sig.result as usize), Some(MirType::I32)) {
-        return Err(unsupported(
-            "closure-sig",
-            "native closure lambda results must be i32",
-        ));
-    }
-    Ok(())
+    fn_signature_domain(m, sig, language).map_err(|e| match e {
+        MnError::Unsupported(kind, message) => unsupported(
+            if kind == "param" {
+                "closure-sig-param"
+            } else {
+                "closure-sig-result"
+            },
+            format!(
+                "native closure lambda {message} (the frozen K02 shape is i32 params/i32 result)"
+            ),
+        ),
+        other => other,
+    })
 }
 /// Factory/ordinary `fn` signatures on this surface: params/results stay in
 /// the value domain (no container parameters/results).
-fn fn_signature_domain(m: &MirModule, sig: &FnSig) -> Result<(), MnError> {
+///
+/// PLAN-1170 (T-04): `language` widens the value domain to the container /
+/// view / char carriers (a frozen caller keeps "no container
+/// parameters/results").
+fn fn_signature_domain(m: &MirModule, sig: &FnSig, language: bool) -> Result<(), MnError> {
     let check = |t: TypeIdx, face: &'static str| -> Result<(), MnError> {
         match m.types.get(t as usize) {
             Some(MirType::I32)
             | Some(MirType::Bool)
             | Some(MirType::Str)
             | Some(MirType::Record(_))
-            | Some(MirType::Closure(_))
+            | Some(MirType::Closure(_)) => Ok(()),
+            // PLAN-1170 (T-04): container params/results cross on the I64
+            // handle carrier (the collections lane's PLAN-946 admission).
+            Some(MirType::List(_)) | Some(MirType::Variant(_)) | Some(MirType::Place(_))
+                if language =>
+            {
+                Ok(())
+            }
+            // PLAN-1170 (T-04): read-only view params (a method's text
+            // slice argument) and the char scalar ride the same carrier.
+            Some(MirType::StrView) | Some(MirType::RecordView(_)) | Some(MirType::Char)
+                if language =>
+            {
+                Ok(())
+            }
             // PLAN-1163 (T-03): the language lane's Unit signature
             // component (print intrinsics return Unit; script entries are
             // Unit-result) — a value-less shape, never a payload.
-            | Some(MirType::Unit) => Ok(()),
+            Some(MirType::Unit) => Ok(()),
             other => Err(unsupported(
                 face,
                 format!(
@@ -104,6 +169,15 @@ fn fn_signature_domain(m: &MirModule, sig: &FnSig) -> Result<(), MnError> {
 /// rejections — never silent widening of the AV contract), then layout
 /// descriptors.
 pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
+    admit_layouts_with(m, false)
+}
+
+/// PLAN-1170 (T-04): `language` selects the ordinary-language route's
+/// widened domain (container cells next to closures). Every frozen caller —
+/// the closures tiers, the incremental session, the cold producer, the cache
+/// re-admission — keeps the pre-1170 whitelist: a container there is still
+/// the named type-face rejection its suites pin.
+pub fn admit_layouts_with(m: &MirModule, language: bool) -> Result<Vec<Descriptor>, MnError> {
     if m.profile != AV_CLOSURES_PROFILE {
         return Err(unsupported(
             "profile",
@@ -127,6 +201,31 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
             | MirType::RecordView(_)
             | MirType::Fn(_)
             | MirType::Closure(_)
+            // PLAN-1170 (T-04): the char scalar (its codepoint) — the text
+            // arms below read and write it.
+            => {}
+            MirType::Char if language => {}
+            // PLAN-1170 (T-04): the container surface a closures-lane unit
+            // may carry next to its closure vocabulary (ported from the
+            // collections lane's `admit_layouts`; same cells, same
+            // `mn_coll_*` runtime).
+            | MirType::List(_)
+            | MirType::Variant(_)
+                if language => {}
+            MirType::Place(p) if language => {
+                // PLAN-1170 (T-04): stays the collections lane's PLAN-923
+                // rule — Copy elements only. An owned element read through
+                // a place retains into the destination (runtime PLACE_GET);
+                // the scope-end discipline of a view-typed destination has
+                // no release story on this lane yet (measured: the live-node
+                // audit refuses `live=3` on `av.parity.1088.filter-text`).
+                if !matches!(m.types[p.elem as usize], MirType::I32 | MirType::Bool) {
+                    return Err(unsupported(
+                        "place",
+                        "place element must be Copy (i32/bool)",
+                    ));
+                }
+            }
             // PLAN-1163 (T-03): the language lane's Unit token (print call
             // slots, script entry results) — kind 0, no machine value.
             | MirType::Unit => {}
@@ -135,7 +234,13 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     "type",
                     format!(
                         "closures native type {other:?} is not supported — the native \
-                         closure domain is scalars/Str/owned records/closures (§5.1)"
+                         closure domain is scalars/Str/owned records/closures{} (§5.1)",
+                        // PLAN-1170 (T-04): the widened route names its extra cells.
+                        if language {
+                            "/List/Variant/checked places"
+                        } else {
+                            ""
+                        }
                     ),
                 ))
             }
@@ -149,19 +254,54 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
             // closure arm is this family's own named rejection).
             MirType::Record(r) | MirType::RecordView(r) => {
                 for f in &r.fields {
-                    if !matches!(
-                        m.types.get(f.ty as usize),
-                        Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Str)
-                    ) {
+                    // PLAN-1170 (T-04): on the language route a field may
+                    // hold any value the fn domain carries (List/Variant
+                    // cells included — a method's `events` list, an `Option`
+                    // field); closures and places stay out (no destructor
+                    // story in a field). A frozen caller keeps the
+                    // pre-1170 field whitelist and its message.
+                    let widened = language
+                        && matches!(
+                            m.types.get(f.ty as usize),
+                            Some(MirType::StrView)
+                                | Some(MirType::List(_))
+                                | Some(MirType::Variant(_))
+                                | Some(MirType::Record(_))
+                                | Some(MirType::Unit)
+                                | Some(MirType::Char)
+                        );
+                    let ok = widened
+                        || matches!(
+                            m.types.get(f.ty as usize),
+                            Some(MirType::I32) | Some(MirType::Bool) | Some(MirType::Str)
+                        );
+                    if !ok {
                         return Err(unsupported(
                             "record-field",
-                            "native closure record fields must be i32/bool/Str",
+                            if language {
+                                "native closure record fields must be \
+                                 i32/bool/Str/char/List/Variant/records"
+                            } else {
+                                "native closure record fields must be i32/bool/Str"
+                            },
                         ));
                     }
                 }
             }
-            MirType::Fn(s) => fn_signature_domain(m, s)?,
-            MirType::Closure(s) => lambda_signature_domain(m, s)?,
+            MirType::Fn(s) => fn_signature_domain(m, s, language)?,
+            MirType::Closure(s) => lambda_signature_domain(m, s, language)?,
+            MirType::List(l) if language => {
+                let elem = m.types.get(l.elem as usize);
+                if matches!(
+                    elem,
+                    Some(MirType::Place(_)) | Some(MirType::Fn(_)) | Some(MirType::Closure(_))
+                ) {
+                    return Err(unsupported(
+                        "list-element",
+                        "list element must be a value (not a place/fn/closure)",
+                    ));
+                }
+            }
             _ => {}
         }
     }
@@ -170,7 +310,7 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
     // ENTRY shape (zero-param i32, env=None) is the driver's entry check.
     if let Some(env) = &f.env {
         for ty in env {
-            capture_value_domain(m, *ty)?;
+            capture_value_domain(m, *ty, language)?;
         }
     }
     for block in &f.blocks {
@@ -179,7 +319,7 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 for c in captures {
                     match c.kind {
                         CaptureKind::Move | CaptureKind::Clone => {
-                            capture_value_domain(m, f.slots[c.src as usize].ty)?
+                            capture_value_domain(m, f.slots[c.src as usize].ty, language)?
                         }
                         CaptureKind::Borrow | CaptureKind::MoveFromEnv | CaptureKind::Shared => {
                             return Err(unsupported(
@@ -217,7 +357,9 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     ));
                 }
             }
-            if !matches!(
+            // PLAN-1170 (T-04): the frozen instruction whitelist; the
+            // widened arms below ride ONLY the ordinary-language route.
+            let frozen = matches!(
                 i,
                 MirInstr::Const { .. }
                     | MirInstr::Copy { .. }
@@ -238,7 +380,47 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     // PLAN-1163 (T-03): console/1 print — formatted by the
                     // collections runtime helpers.
                     | MirInstr::HostCall { .. }
-            ) {
+            );
+            // PLAN-1170 (T-04): the container arms ported from the
+            // collections lane (List/Variant/Place + the record
+            // FieldMove/FieldSet they read through), the text/char
+            // expression arms (ported from the collections lane; char IS its
+            // codepoint), text scan `find` over text cells, and integer →
+            // owned text (f-strings).
+            let widened = language
+                && matches!(
+                    i,
+                    MirInstr::FieldMove { .. }
+                        | MirInstr::FieldSet { .. }
+                        | MirInstr::ListNew { .. }
+                        | MirInstr::ListLen { .. }
+                        | MirInstr::ListPush { .. }
+                        | MirInstr::ListInsert { .. }
+                        | MirInstr::ListGet { .. }
+                        | MirInstr::ListSet { .. }
+                        | MirInstr::ListRemove { .. }
+                        | MirInstr::ListFieldGet { .. }
+                        | MirInstr::ListPlace { .. }
+                        | MirInstr::PlaceGet { .. }
+                        | MirInstr::PlaceSet { .. }
+                        | MirInstr::VariantPack { .. }
+                        | MirInstr::VariantSwitch { .. }
+                        | MirInstr::VariantGuard { .. }
+                        | MirInstr::VariantProject { .. }
+                        | MirInstr::StrLenBytes { .. }
+                        | MirInstr::StrCmp { .. }
+                        | MirInstr::StrCharAt { .. }
+                        | MirInstr::StrSlice { .. }
+                        | MirInstr::StrToOwned { .. }
+                        | MirInstr::StrFromChar { .. }
+                        | MirInstr::StrConcat { .. }
+                        | MirInstr::CharToCodepoint { .. }
+                        | MirInstr::CharFromCodepoint { .. }
+                        | MirInstr::StrFind { .. }
+                        | MirInstr::StrTrim { .. }
+                        | MirInstr::TextDisplay { .. }
+                );
+            if !frozen && !widened {
                 return Err(unsupported(
                     "instruction",
                     format!("closures native instruction {i:?} is not supported"),
@@ -255,7 +437,7 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
         }
         if let Some(env) = &import.env {
             for ty in env {
-                capture_value_domain(m, *ty)?;
+                capture_value_domain(m, *ty, language)?;
             }
         }
     }
@@ -275,9 +457,34 @@ fn signature(count: usize) -> Signature {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts)
+    emit_admitted(m, &layouts, false, false)
 }
-fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObject, MnError> {
+
+/// PLAN-1170 (T-04): the ordinary-language route's unit object (the widened
+/// container domain).
+pub fn emit_unit_coff_language(m: &MirModule) -> Result<emit::UnitObject, MnError> {
+    emit_unit_coff_language_with(m, false)
+}
+
+/// PLAN-1170 T-03 (D-1170-04): the ordinary-language route's unit object for
+/// a program that carries language-error edges (`lang_err`; see the
+/// collections lowerer's `emit_unit_coff_language`).
+pub fn emit_unit_coff_language_with(
+    m: &MirModule,
+    lang_err: bool,
+) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts_with(m, true)?;
+    emit_admitted(m, &layouts, lang_err, true)
+}
+/// `language` is the route: the ordinary-language route's emission may
+/// carry the widened container/text domain; a frozen caller (`false`) is
+/// emitted exactly as before PLAN-1170.
+fn emit_admitted(
+    m: &MirModule,
+    layouts: &[Descriptor],
+    lang_err: bool,
+    language: bool,
+) -> Result<emit::UnitObject, MnError> {
     let mut om = ObjectModule::new(
         ObjectBuilder::new(emit::make_isa()?, "mn-closures", default_libcall_names())
             .map_err(backend)?,
@@ -333,6 +540,9 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
         let zero = fb.ins().iconst(types::I64, 0);
         let trap = fb.create_block();
         fb.append_block_param(trap, types::I32);
+        // PLAN-1170 T-03: the failure return of a language-error unit (one
+        // shared block, filled below when the unit propagates failures).
+        let lang_fail = fb.create_block();
         let import_refs = imports
             .iter()
             .map(|(_, _, declared)| om.declare_func_in_func(*declared, fb.func))
@@ -352,13 +562,26 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
             import_refs,
             scratch: f.slots.len() as u32,
             descriptors: layouts.to_vec(),
+            language,
+            lang_err: None,
+            lang_fail,
+            lang_invoke: None,
+            lang_lit: 0,
+            lang_invoke_index: None,
+            lang_under_invoke: false,
+            lang_frame: Some(frame),
+            lang_raise: None,
+            lang_env: None,
         };
+        lower.lang_env = lower.env_param;
         // The env pin precedes every fallible prologue step: an in-flight
         // call keeps the environment alive past its last closure owner.
         if let Some(env) = lower.env_param {
             lower.checked("mn_coll_env_pin", &[(env, types::I64)])?;
         }
-        let count = lower.i64(f.slots.len() as i64 + 2);
+        // PLAN-1170 T-03: a language-error unit stages the index-error
+        // message in five cells past the frame's own two.
+        let count = lower.i64(f.slots.len() as i64 + 2 + if lang_err { 5 } else { 0 });
         let cells = lower
             .call(
                 "mn_coll_frame_open",
@@ -370,6 +593,9 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
         let nonzero = lower.fb.ins().icmp_imm(IntCC::NotEqual, cells, 0);
         let resource = lower.i32(-22);
         lower.guard(nonzero, resource);
+        if lang_err {
+            lower.lang_err = Some(lower.lang_error_address()?);
+        }
         for (i, slot) in f
             .slots
             .iter()
@@ -389,10 +615,17 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
                 );
                 lower.fb.ins().store(MemFlags::new(), bits, dst, 0);
             } else {
-                let name = if ace_av_core::ownership::type_is_owned(m, slot.ty) {
-                    "mn_coll_move"
-                } else {
+                // PLAN-1170 (T-04): container (List/Variant) params SHARE —
+                // the collections lane's PLAN-946 rule (the callee's facts
+                // never drop a view param).
+                let container = matches!(
+                    m.types[slot.ty as usize],
+                    MirType::List(_) | MirType::Variant(_)
+                );
+                let name = if container || !ace_av_core::ownership::type_is_owned(m, slot.ty) {
                     "mn_coll_share"
+                } else {
+                    "mn_coll_move"
                 };
                 lower.checked(
                     name,
@@ -411,8 +644,23 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
             if ordinal != 0 {
                 lower.fb.switch_to_block(lower.blocks[bi]);
             }
+            lower.lang_invoke = lower.lang_invoke_of(bi);
+            // PLAN-1170 T-03: with no `Invoke` guarding this block, a call
+            // that failed leaves the frame immediately.
+            lower.lang_under_invoke = matches!(f.blocks[bi].term, Terminator::Invoke { .. });
             for instruction in &f.blocks[bi].instrs {
+                let is_call = matches!(
+                    instruction,
+                    MirInstr::Call { .. } | MirInstr::CallClosure { .. }
+                );
                 lower.instruction(instruction)?;
+                if is_call && lower.lang_err.is_some() && !lower.lang_under_invoke {
+                    let set = lower.lang_error_set();
+                    let next = lower.fb.create_block();
+                    let raise = lower.lang_raise_block();
+                    lower.fb.ins().brif(set, raise, &[], next, &[]);
+                    lower.fb.switch_to_block(next);
+                }
             }
             match &f.blocks[bi].term {
                 Terminator::Jump { target } => {
@@ -429,6 +677,16 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
                     );
                 }
                 Terminator::Return { value } => {
+                    // PLAN-1170 T-03: a pending failure floats through this
+                    // return — the frame is NOT swept here and the out cell
+                    // is zeroed instead.
+                    if lower.lang_err.is_some() {
+                        let set = lower.lang_error_set();
+                        let normal = lower.fb.create_block();
+                        let raise = lower.lang_raise_block();
+                        lower.fb.ins().brif(set, raise, &[], normal, &[]);
+                        lower.fb.switch_to_block(normal);
+                    }
                     lower.check_slot(*value, false)?;
                     let src = lower.addr(*value);
                     let name =
@@ -444,11 +702,65 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
                     lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
                     lower.fb.ins().return_(&[]);
                 }
-                Terminator::Invoke { .. } | Terminator::Raise { .. } => {
-                    return Err(unsupported(
-                        "mn.invoke",
-                        "language-error unwind is supported by AV",
-                    ));
+                Terminator::Invoke {
+                    normal,
+                    unwind,
+                    message,
+                } => {
+                    // PLAN-1170 T-03: only a language-error unit selects the
+                    // exceptional edge; every other admission stays named.
+                    if lower.lang_err.is_none() {
+                        return Err(unsupported(
+                            "mn.invoke",
+                            "language-error unwind is supported by AV",
+                        ));
+                    }
+                    let result = invoke_result_slot(m, bi).ok_or_else(|| {
+                        unsupported("mn.invoke", "Invoke follows no fallible instruction")
+                    })?;
+                    let set = lower.lang_error_set();
+                    let prep = lower.fb.create_block();
+                    let normal_block = lower.blocks[*normal as usize];
+                    lower.fb.ins().brif(set, prep, &[], normal_block, &[]);
+                    lower.fb.switch_to_block(prep);
+                    // The message lands in the handler slot; the result
+                    // slot looks moved-out.
+                    lower.lang_take(*message)?;
+                    let out = lower.addr(result);
+                    lower.call("mn_coll_drop", &[(out, types::I64)], None)?;
+                    let unwind = lower.blocks[*unwind as usize];
+                    lower.fb.ins().jump(unwind, &[]);
+                }
+                Terminator::Raise {
+                    message,
+                    target,
+                    destination,
+                    ..
+                } => {
+                    if lower.lang_err.is_none() {
+                        return Err(unsupported(
+                            "mn.invoke",
+                            "language-error unwind is supported by AV",
+                        ));
+                    }
+                    // Same-frame delivery: the owned message moves into the
+                    // handler slot (the source empties — no double free).
+                    let dst = lower.addr(*destination);
+                    let src = lower.addr(*message);
+                    lower.checked("mn_coll_move", &[(dst, types::I64), (src, types::I64)])?;
+                    let target = lower.blocks[*target as usize];
+                    lower.fb.ins().jump(target, &[]);
+                }
+                Terminator::LangFail { message, .. } if lower.lang_err.is_some() => {
+                    // PLAN-1170 T-03: the message moves into the link's
+                    // language-error record; the frame is swept without it.
+                    lower.lang_put(*message)?;
+                    if let Some(env) = lower.env_param {
+                        lower.checked("mn_coll_env_unpin", &[(env, types::I64)])?;
+                    }
+                    lower.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+                    let fail = lower.lang_fail;
+                    lower.fb.ins().jump(fail, &[]);
                 }
                 Terminator::LangFail { .. } => {
                     if let Some(env) = lower.env_param {
@@ -459,6 +771,20 @@ fn emit_admitted(m: &MirModule, layouts: &[Descriptor]) -> Result<emit::UnitObje
                     lower.fb.ins().jump(trap, &[err.into()]);
                 }
             }
+        }
+        if lang_err {
+            lower.lang_emit_raise_block(false)?;
+        }
+        if lang_err {
+            // PLAN-1170 T-03: the failure return — zero values for the
+            // unit's own result (the caller's `Invoke` selects its unwind
+            // edge next).
+            lower.fb.switch_to_block(lang_fail);
+            let zero = lower.i64(0);
+            let out = lower.output;
+            lower.fb.ins().store(MemFlags::new(), zero, out, 0);
+            lower.fb.ins().store(MemFlags::new(), zero, out, 8);
+            lower.fb.ins().return_(&[]);
         }
         lower.fb.switch_to_block(trap);
         let error = lower.fb.block_params(trap)[0];
@@ -502,8 +828,278 @@ struct Lower<'a, 'b> {
     import_refs: Vec<FuncRef>,
     scratch: u32,
     descriptors: Vec<Descriptor>,
+    /// PLAN-1170 (T-04): is this the ordinary-language route? Gates the
+    /// emission that differs from the frozen admission (`BorrowEnd` drops
+    /// the token cell there instead of only zeroing it).
+    language: bool,
+    /// PLAN-1170 T-03: the link's language-error record address (`None` on
+    /// every frozen admission — that emission stays byte-identical).
+    lang_err: Option<Value>,
+    /// PLAN-1170 T-03: the shared failure return of a language-error unit.
+    lang_fail: Block,
+    /// PLAN-1170 T-03: the `Invoke` in flight while the current block is
+    /// emitted, `(unwind block, result slot, index slot, message slot)` — set
+    /// only when the block's last instruction is a list access.
+    lang_invoke: Option<(u32, SlotId, SlotId, SlotId)>,
+    /// PLAN-1170 T-03: unique-name counter of the staged message literals.
+    lang_lit: u32,
+    /// PLAN-1170 T-03: the index slot of the list access being emitted.
+    lang_invoke_index: Option<SlotId>,
+    /// PLAN-1170 T-03: is the block being emitted guarded by an `Invoke`?
+    lang_under_invoke: bool,
+    /// PLAN-1170 T-03: the frame header (`mn_coll_frame_leave`) and the
+    /// shared cross-frame raise exit of a language-error unit (created on
+    /// first use): leave the frame, then answer zero values.
+    lang_frame: Option<Value>,
+    lang_raise: Option<Block>,
+    /// PLAN-1170 T-03: a closure body's env handle — the raise exit unpins
+    /// it before the frame leaves, exactly like the body's own return.
+    lang_env: Option<Value>,
 }
+
+/// PLAN-1170 T-03: the catchable index refusal of the collections runtime
+/// (`mn_coll_list_get` / `mn_coll_place_mint` answer it for an out-of-range
+/// index).
+const LANG_INDEX_STATUS: i64 = -21;
+
+/// PLAN-1170 T-03: the result slot of the fallible instruction the block
+/// `bi`'s `Invoke` follows (`MirBlock::invoke_result_slot` is av-core-private).
+fn invoke_result_slot(m: &MirModule, bi: usize) -> Option<SlotId> {
+    {
+        match m.funcs[0].blocks[bi].instrs.last()? {
+            MirInstr::Call { dst, .. }
+            | MirInstr::CallClosure { dst, .. }
+            | MirInstr::ListGet { dst, .. }
+            | MirInstr::ListPlace { dst, .. }
+            | MirInstr::ForeignCall { dst, .. }
+            | MirInstr::HttpCall { dst, .. }
+            | MirInstr::SchedAwait { dst, .. } => Some(*dst),
+            _ => None,
+        }
+    }
+}
+
 impl Lower<'_, '_> {
+    /// PLAN-1170 T-03: the catchable list access guarded by the block's
+    /// `Invoke`, if any: `(unwind block, result slot, index slot, message
+    /// slot)`.
+    fn lang_invoke_of(&self, bi: usize) -> Option<(u32, SlotId, SlotId, SlotId)> {
+        if self.lang_err.is_none() {
+            return None;
+        }
+        let block = &self.m.funcs[0].blocks[bi];
+        let Terminator::Invoke {
+            unwind, message, ..
+        } = block.term
+        else {
+            return None;
+        };
+        match block.instrs.last()? {
+            MirInstr::ListGet { dst, index, .. } | MirInstr::ListPlace { dst, index, .. } => {
+                Some((unwind, *dst, *index, message))
+            }
+            _ => None,
+        }
+    }
+    /// The address of the link's language-error record (one accessor call
+    /// per unit, in the entry block — it dominates every later use).
+    fn lang_error_address(&mut self) -> Result<Value, MnError> {
+        self.call("mn_lang_error", &[], Some(types::I64))?
+            .ok_or_else(|| backend("mn_lang_error returned no address"))
+    }
+    /// A `bool` value: is a language error pending in the record?
+    fn lang_error_set(&mut self) -> Value {
+        let record = self.lang_err.expect("language-error unit");
+        let flag = self.fb.ins().load(types::I32, MemFlags::new(), record, 0);
+        self.fb.ins().icmp_imm(IntCC::NotEqual, flag, 0)
+    }
+    /// Move the pending message into the handler slot as a fresh owned TEXT
+    /// node (the record clears); the slot's own descriptor binds it.
+    fn lang_take(&mut self, message: SlotId) -> Result<(), MnError> {
+        let record = self.lang_err.expect("language-error unit");
+        let cells = self.cells;
+        let index = self.i64(i64::from(message));
+        self.checked(
+            "mn_coll_lang_take",
+            &[
+                (record, types::I64),
+                (cells, types::I64),
+                (index, types::I64),
+            ],
+        )?;
+        self.check_slot(message, true)
+    }
+    /// Move an owned TEXT frame slot into the language-error record.
+    fn lang_put(&mut self, message: SlotId) -> Result<(), MnError> {
+        let record = self.lang_err.expect("language-error unit");
+        let cells = self.cells;
+        let index = self.i64(i64::from(message));
+        self.checked(
+            "mn_coll_lang_put",
+            &[
+                (cells, types::I64),
+                (index, types::I64),
+                (record, types::I64),
+            ],
+        )?;
+        Ok(())
+    }
+    /// A fresh owned literal in the staging cell `cell` (descriptor-free
+    /// scratch).
+    fn lang_literal(&mut self, cell: u32, bytes: &'static [u8]) -> Result<(), MnError> {
+        self.lang_lit += 1;
+        let id = self
+            .om
+            .declare_data(
+                &format!("mn_lang_lit_{}", self.lang_lit),
+                Linkage::Local,
+                false,
+                false,
+            )
+            .map_err(backend)?;
+        let mut data = DataDescription::new();
+        data.define(bytes.to_vec().into_boxed_slice());
+        self.om.define_data(id, &data).map_err(backend)?;
+        let global = self.om.declare_data_in_func(id, self.fb.func);
+        let address = self.fb.ins().global_value(types::I64, global);
+        let len = self.i32(bytes.len() as i32);
+        let dst = self.addr(cell);
+        self.checked(
+            "mn_coll_literal",
+            &[(dst, types::I64), (address, types::I64), (len, types::I32)],
+        )?;
+        Ok(())
+    }
+    fn lang_concat(&mut self, cell: u32, lhs: Value, rhs: Value) -> Result<(), MnError> {
+        let dst = self.addr(cell);
+        self.checked(
+            "mn_coll_str_concat",
+            &[(dst, types::I64), (lhs, types::I64), (rhs, types::I64)],
+        )?;
+        Ok(())
+    }
+    /// The cross-frame raise exit: the frame is swept (the message already
+    /// left for the record) and the failure return answers zero values.
+    fn lang_emit_raise_block(&mut self, omit_frame_free: bool) -> Result<(), MnError> {
+        let Some(raise) = self.lang_raise.take() else {
+            return Ok(());
+        };
+        self.fb.switch_to_block(raise);
+        if let Some(env) = self.lang_env {
+            self.checked("mn_coll_env_unpin", &[(env, types::I64)])?;
+        }
+        if !omit_frame_free {
+            let frame = self.lang_frame.expect("language-error unit");
+            self.checked("mn_coll_frame_leave", &[(frame, types::I64)])?;
+        }
+        let fail = self.lang_fail;
+        self.fb.ins().jump(fail, &[]);
+        Ok(())
+    }
+
+    /// Build `IndexError: index {i} out of range` (the AV text) into the
+    /// language-error record.
+    fn lang_index_message(&mut self, index: SlotId) -> Result<(), MnError> {
+        // The staged nodes are scratch: nothing reads them through a typed
+        // slot, so they carry no descriptor binding (a unit's type table
+        // need not hold `Str` at all).
+        // Five staging cells past the frame's own two.
+        let base = self.scratch + 1;
+        self.lang_literal(base, b"IndexError: index ")?;
+        let head = self.bits(base);
+        let shown = self.addr(base + 1);
+        let index = self.scalar(index);
+        let value = self.fb.ins().sextend(types::I64, index);
+        let signed = self.i32(1);
+        self.checked(
+            "mn_coll_str_display",
+            &[
+                (shown, types::I64),
+                (value, types::I64),
+                (signed, types::I32),
+            ],
+        )?;
+        let number = self.bits(base + 1);
+        self.lang_concat(base + 2, head, number)?;
+        self.lang_literal(base + 3, b" out of range")?;
+        let head = self.bits(base + 2);
+        let tail = self.bits(base + 3);
+        self.lang_concat(base + 4, head, tail)?;
+        self.lang_put(base + 4)
+    }
+
+    /// The guarded form: the message for the record, then the result slot
+    /// emptied (it must look moved-out on the exceptional edge).
+    fn lang_index_error(
+        &mut self,
+        index: SlotId,
+        result: SlotId,
+        message: SlotId,
+    ) -> Result<(), MnError> {
+        self.lang_index_message(index)?;
+        self.lang_take(message)?;
+        let out = self.addr(result);
+        self.call("mn_coll_drop", &[(out, types::I64)], None)?;
+        Ok(())
+    }
+    /// PLAN-1170 T-03 (D-1170-04): a list access in a language-error unit.
+    /// The INDEX refusal becomes the AV message
+    /// `IndexError: index {i} out of range` in the language-error record and
+    /// unwinds — to the guarding `Invoke`'s exceptional edge (the result slot
+    /// emptied), or — with none paused in this frame, exactly AV's
+    /// `unwind_to_invoke(from_instruction = true)` — out of the frame toward
+    /// the nearest handler. Every other negative status keeps the frozen
+    /// trap.
+    fn checked_index(&mut self, name: &'static str, args: &[(Value, Type)]) -> Result<(), MnError> {
+        let guarded = self.lang_invoke;
+        let index = self
+            .lang_invoke_index
+            .expect("the index slot of the list access");
+        let status = self.call(name, args, Some(types::I32))?.unwrap();
+        let okay = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::SignedGreaterThanOrEqual, status, 0);
+        let next = self.fb.create_block();
+        let bad = self.fb.create_block();
+        self.fb.ins().brif(okay, next, &[], bad, &[]);
+        self.fb.switch_to_block(bad);
+        let is_index = self
+            .fb
+            .ins()
+            .icmp_imm(IntCC::Equal, status, LANG_INDEX_STATUS);
+        let exceptional = self.fb.create_block();
+        let trap = self.trap;
+        self.fb
+            .ins()
+            .brif(is_index, exceptional, &[], trap, &[status.into()]);
+        self.fb.switch_to_block(exceptional);
+        match guarded {
+            Some((unwind, result, _, message)) => {
+                // Same frame: the message is delivered to the handler slot
+                // and the record is spent (exactly the `Invoke` edge below).
+                self.lang_index_error(index, result, message)?;
+                let unwind = self.blocks[unwind as usize];
+                self.fb.ins().jump(unwind, &[]);
+            }
+            None => {
+                self.lang_index_message(index)?;
+                let raise = self.lang_raise_block();
+                self.fb.ins().jump(raise, &[]);
+            }
+        }
+        self.fb.switch_to_block(next);
+        Ok(())
+    }
+
+    fn lang_raise_block(&mut self) -> Block {
+        if let Some(b) = self.lang_raise {
+            return b;
+        }
+        let b = self.fb.create_block();
+        self.lang_raise = Some(b);
+        b
+    }
     fn check_bits(&mut self, bits: Value, ty: TypeIdx, bind: bool) -> Result<(), MnError> {
         let desc = self.descriptors[ty as usize].clone();
         // kind 0 = scalar, kind 5 = closure env handle: no runtime type
@@ -629,8 +1225,43 @@ impl Lower<'_, '_> {
             }
             BorrowEnd { .. } => vec![],
             Drop { slot } => vec![*slot],
-            StrLen { view, .. } => vec![*view],
-            FieldGet { base, .. } => vec![*base],
+            StrLen { view, .. } | StrLenBytes { view, .. } => vec![*view],
+            StrCmp { lhs, rhs, .. } => vec![*lhs, *rhs],
+            StrCharAt { view, index, .. }
+            | StrSlice {
+                view, start: index, ..
+            } => {
+                vec![*view, *index]
+            }
+            StrToOwned { view, .. } => vec![*view],
+            StrFind {
+                text,
+                pattern,
+                start,
+                ..
+            } => vec![*text, *pattern, *start],
+            StrTrim { view, .. } => vec![*view],
+            TextDisplay { src, .. } => vec![*src],
+            StrConcat { lhs, rhs, .. } => vec![*lhs, *rhs],
+            StrFromChar { ch, .. }
+            | CharToCodepoint { ch, .. }
+            | CharFromCodepoint { code: ch, .. } => {
+                vec![*ch]
+            }
+            FieldGet { base, .. } | FieldMove { root: base, .. } => vec![*base],
+            FieldSet { root, value, .. } => vec![*root, *value],
+            ListLen { src, .. } | VariantGuard { src, .. } => vec![*src],
+            ListPlace { base, index, .. } => vec![*base, *index],
+            PlaceGet { src, .. } => vec![*src],
+            PlaceSet { place, value } => vec![*place, *value],
+            ListPush { root, value }
+            | ListInsert { root, value, .. }
+            | ListSet { root, value, .. } => vec![*root, *value],
+            ListGet { base, .. } | ListFieldGet { base, .. } => vec![*base],
+            ListRemove { root, .. } | VariantProject { root, .. } => vec![*root],
+            VariantPack { payload, .. } | VariantSwitch { payload, .. } => {
+                payload.iter().copied().collect()
+            }
             Aggregate { operands, .. } | Call { args: operands, .. } => operands.clone(),
             CreateClosure { captures, .. } => captures.iter().map(|c| c.src).collect(),
             CallClosure { closure, args, .. } => std::iter::once(*closure)
@@ -650,18 +1281,63 @@ impl Lower<'_, '_> {
             | View { dst, .. }
             | Aggregate { dst, .. }
             | FieldGet { dst, .. }
+            | FieldMove { dst, .. }
+            | ListNew { dst, .. }
+            | ListGet { dst, .. }
+            | ListRemove { dst, .. }
+            | ListFieldGet { dst, .. }
+            | ListPlace { dst, .. }
+            | PlaceGet { dst, .. }
+            | VariantPack { dst, .. }
+            | VariantProject { dst, .. }
+            | StrSlice { dst, .. }
+            | StrConcat { dst, .. }
+            | StrFromChar { dst, .. }
+            | StrToOwned { dst, .. }
+            | StrTrim { dst, .. }
+            | TextDisplay { dst, .. }
             | CreateClosure { dst, .. }
             | CallClosure { dst, .. }
             | EnvGet { dst, .. }
             | Call { dst, .. } => Some(*dst),
+            VariantSwitch { root, .. } => Some(*root),
             _ => None,
         };
         if let Some(dst) = dst {
             let bind = matches!(
                 instruction,
-                Const { .. } | Aggregate { .. } | CreateClosure { .. }
+                Const { .. }
+                    | Aggregate { .. }
+                    | CreateClosure { .. }
+                    | ListNew { .. }
+                    | VariantPack { .. }
+                    | VariantSwitch { .. }
+                    // fresh text allocations bind their type too
+                    | StrSlice { .. }
+                    | StrConcat { .. }
+                    | StrFromChar { .. }
+                    | StrToOwned { .. }
+                    | StrTrim { .. }
+                    | TextDisplay { .. }
             );
-            self.check_slot(dst, bind)?;
+            // PLAN-1170 T-03: a failed callee answers zero values, so its
+            // result cell is not a value to check (see the collections
+            // lowerer's `instruction`).
+            let pending_after_call = self.lang_err.is_some()
+                && matches!(instruction, Call { .. } | CallClosure { .. })
+                && self.descriptors[self.m.funcs[0].slots[dst as usize].ty as usize].kind != 0;
+            if pending_after_call {
+                let set = self.lang_error_set();
+                let checked = self.fb.create_block();
+                let skip = self.fb.create_block();
+                self.fb.ins().brif(set, skip, &[], checked, &[]);
+                self.fb.switch_to_block(checked);
+                self.check_slot(dst, bind)?;
+                self.fb.ins().jump(skip, &[]);
+                self.fb.switch_to_block(skip);
+            } else {
+                self.check_slot(dst, bind)?;
+            }
         }
         Ok(())
     }
@@ -675,6 +1351,11 @@ impl Lower<'_, '_> {
                 }
                 MirConst::Bool(b) => {
                     let v = self.i32(*b as i32);
+                    self.scalar_to(*dst, v);
+                }
+                // PLAN-1170 (T-04): a char constant is its codepoint.
+                MirConst::Char(c) => {
+                    let v = self.i32(*c as u32 as i32);
                     self.scalar_to(*dst, v);
                 }
                 MirConst::Str(bytes) => {
@@ -725,8 +1406,21 @@ impl Lower<'_, '_> {
             }
             BorrowEnd { token } => {
                 let dst = self.addr(*token);
-                let zero = self.i64(0);
-                self.fb.ins().store(MemFlags::new(), zero, dst, 0);
+                if self.language {
+                    // PLAN-1170 (T-04): the collections lane's rule — DROP
+                    // the token cell. A literal-backed operand ended as a
+                    // borrowed view owns its native materialization and must
+                    // release it (measured: a text-scan pattern literal
+                    // ended by BorrowEnd leaked under the old zero-only
+                    // clear → `collections-live`); a true view carries no
+                    // ownership, and the runtime's drop of a non-owned cell
+                    // only writes EMPTY (safe to repeat).
+                    self.call("mn_coll_drop", &[(dst, types::I64)], None)?;
+                } else {
+                    // The frozen emission (byte-identical): zero-only clear.
+                    let zero = self.i64(0);
+                    self.fb.ins().store(MemFlags::new(), zero, dst, 0);
+                }
             }
             Drop { slot } => {
                 let p = self.addr(*slot);
@@ -755,6 +1449,205 @@ impl Lower<'_, '_> {
                 }
             }
             FieldGet { dst, base, path } => self.field(*dst, *base, path)?,
+            // ---- PLAN-1170 (T-04): the container arms, ported from the
+            // collections lane's `collections_lower::Lower::instruction_inner`
+            // (same `mn_coll_*` helpers, same 16-byte cells).
+            FieldMove {
+                dst,
+                root: base,
+                path,
+            } => self.field(*dst, *base, path)?,
+            FieldSet { root, path, value } => {
+                if path.is_empty() {
+                    return Err(unsupported("field", "empty field-set path"));
+                }
+                let val_ptr = self.transfer_arg(*value)?;
+                let mut ty = self.m.funcs[0].slots[*root as usize].ty;
+                let mut bits = self.bits(*root);
+                let last = path.len() - 1;
+                let temp = self.addr(self.scratch);
+                for &index in &path[..last] {
+                    self.check_bits(bits, ty, false)?;
+                    let r = match &self.m.types[ty as usize] {
+                        MirType::Record(r) | MirType::RecordView(r) => r,
+                        _ => return Err(unsupported("field", "non-record field path")),
+                    };
+                    ty = r.fields[index as usize].ty;
+                    let idx = self.i64(index as i64);
+                    self.checked(
+                        "mn_coll_field_get",
+                        &[(temp, types::I64), (bits, types::I64), (idx, types::I64)],
+                    )?;
+                    bits = self.bits(self.scratch);
+                }
+                self.check_bits(bits, ty, false)?;
+                let last_idx = self.i64(path[last] as i64);
+                self.checked(
+                    "mn_coll_record_put",
+                    &[
+                        (bits, types::I64),
+                        (last_idx, types::I64),
+                        (val_ptr, types::I64),
+                    ],
+                )?;
+                if last > 0 {
+                    self.call("mn_coll_drop", &[(temp, types::I64)], None)?;
+                }
+            }
+            ListNew { dst, cap, .. } => {
+                let dst = self.addr(*dst);
+                let cap = self.i64(*cap as i64);
+                self.checked("mn_coll_list_new", &[(dst, types::I64), (cap, types::I64)])?;
+            }
+            ListLen { dst, src } => {
+                let src = self.bits(*src);
+                let n = self.checked("mn_coll_list_len", &[(src, types::I64)])?;
+                self.scalar_to(*dst, n);
+            }
+            ListPush { root, value } | ListInsert { root, value, .. } => {
+                let bits = self.bits(*root);
+                let i = if let ListInsert { index, .. } = instruction {
+                    self.scalar(*index)
+                } else {
+                    self.checked("mn_coll_list_len", &[(bits, types::I64)])?
+                };
+                let src = self.transfer_arg(*value)?;
+                self.checked(
+                    "mn_coll_list_insert",
+                    &[(bits, types::I64), (i, types::I32), (src, types::I64)],
+                )?;
+            }
+            ListSet { root, index, value } => {
+                let bits = self.bits(*root);
+                let i = self.scalar(*index);
+                let src = self.transfer_arg(*value)?;
+                self.checked(
+                    "mn_coll_list_set",
+                    &[(bits, types::I64), (i, types::I32), (src, types::I64)],
+                )?;
+            }
+            ListRemove { dst, root, index }
+            | ListGet {
+                dst,
+                base: root,
+                index,
+            } => {
+                let bits = self.bits(*root);
+                let i = self.scalar(*index);
+                let dst = self.addr(*dst);
+                let name = if matches!(instruction, ListGet { .. }) {
+                    "mn_coll_list_get"
+                } else {
+                    "mn_coll_list_remove"
+                };
+                if let ListGet { index, .. } = instruction {
+                    let guarded = self
+                        .lang_invoke
+                        .is_some_and(|(_, _, slot, _)| slot == *index);
+                    let args = [(dst, types::I64), (bits, types::I64), (i, types::I32)];
+                    if guarded || self.lang_err.is_some() {
+                        self.lang_invoke_index = Some(*index);
+                        self.checked_index(name, &args)?;
+                    } else {
+                        self.checked(name, &args)?;
+                    }
+                } else {
+                    self.checked(
+                        "mn_coll_list_remove",
+                        &[(dst, types::I64), (bits, types::I64), (i, types::I32)],
+                    )?;
+                }
+            }
+            ListFieldGet {
+                dst,
+                base,
+                index,
+                path,
+            } => {
+                let bits = self.bits(*base);
+                let i = self.scalar(*index);
+                let temp = self.addr(self.scratch);
+                self.checked(
+                    "mn_coll_list_peek",
+                    &[(temp, types::I64), (bits, types::I64), (i, types::I32)],
+                )?;
+                let ty = self.m.funcs[0].slots[*base as usize].ty;
+                let MirType::List(l) = &self.m.types[ty as usize] else {
+                    return Err(unsupported("field", "LIST_FIELD_GET over a non-list slot"));
+                };
+                self.field_typed(*dst, self.scratch, l.elem, path)?;
+            }
+            ListPlace { dst, base, index } => {
+                let bits = self.bits(*base);
+                let i = self.scalar(*index);
+                let dst = self.addr(*dst);
+                let guarded = self
+                    .lang_invoke
+                    .is_some_and(|(_, _, slot, _)| slot == *index);
+                let args = [(dst, types::I64), (bits, types::I64), (i, types::I32)];
+                if guarded || self.lang_err.is_some() {
+                    self.lang_invoke_index = Some(*index);
+                    self.checked_index("mn_coll_place_mint", &args)?;
+                } else {
+                    self.checked("mn_coll_place_mint", &args)?;
+                }
+            }
+            PlaceGet { dst, src } => {
+                let bits = self.bits(*src);
+                let dst = self.addr(*dst);
+                self.checked(
+                    "mn_coll_place_get",
+                    &[(dst, types::I64), (bits, types::I64)],
+                )?;
+            }
+            PlaceSet { place, value } => {
+                let p = self.addr(*place);
+                let v = self.addr(*value);
+                self.checked("mn_coll_place_set", &[(p, types::I64), (v, types::I64)])?;
+            }
+            VariantPack {
+                dst, disc, payload, ..
+            }
+            | VariantSwitch {
+                root: dst,
+                disc,
+                payload,
+            } => {
+                let dst = self.addr(*dst);
+                let disc = self.i64(*disc as i64);
+                let src = if let Some(src) = payload {
+                    self.transfer_arg(*src)?
+                } else {
+                    self.i64(0)
+                };
+                self.checked(
+                    "mn_coll_variant_pack",
+                    &[(dst, types::I64), (disc, types::I64), (src, types::I64)],
+                )?;
+            }
+            VariantGuard { dst, src, disc } => {
+                let src = self.bits(*src);
+                let tag = self.checked("mn_coll_variant_disc", &[(src, types::I64)])?;
+                let b = self.fb.ins().icmp_imm(IntCC::Equal, tag, *disc as i64);
+                let b = self.fb.ins().uextend(types::I32, b);
+                self.scalar_to(*dst, b);
+            }
+            VariantProject { dst, root, disc } => {
+                let ty = self.m.funcs[0].slots[*dst as usize].ty;
+                let moving = self.i64(ace_av_core::ownership::type_is_owned(self.m, ty) as i64);
+                let dst = self.addr(*dst);
+                let root = self.bits(*root);
+                let disc = self.i64(*disc as i64);
+                self.checked(
+                    "mn_coll_variant_project",
+                    &[
+                        (dst, types::I64),
+                        (root, types::I64),
+                        (disc, types::I64),
+                        (moving, types::I64),
+                    ],
+                )?;
+            }
             Call { callee, dst, args } => {
                 let CalleeRef::Import(i) = callee else {
                     return Err(unsupported("callee", "unit calls must use imports"));
@@ -910,6 +1803,213 @@ impl Lower<'_, '_> {
                     &[(dstp, types::I64), (env, types::I64), (f, types::I64)],
                 )?;
             }
+            // ---- PLAN-1170 (T-04): text/char, ported from the collections lane
+            // PLAN-1170 (T-04): text scan `find` — the text cells lend
+            // their borrowed (data, len) views through `mn_coll_str_view`
+            // and the text runtime's own `ac_rt_str_find` answers the scalar
+            // index (-1 miss; a status below -1 traps, carrying its code).
+            StrFind {
+                dst,
+                text,
+                pattern,
+                start,
+            } => {
+                let (tp, tl) = self.text_view(*text)?;
+                let (pp, pl) = self.text_view(*pattern)?;
+                let at = self.scalar(*start);
+                let found = self
+                    .call(
+                        "ac_rt_str_find",
+                        &[
+                            (tp, types::I64),
+                            (tl, types::I32),
+                            (pp, types::I64),
+                            (pl, types::I32),
+                            (at, types::I32),
+                        ],
+                        Some(types::I32),
+                    )?
+                    .unwrap();
+                let okay = self
+                    .fb
+                    .ins()
+                    .icmp_imm(IntCC::SignedGreaterThanOrEqual, found, -1);
+                self.guard(okay, found);
+                self.scalar_to(*dst, found);
+            }
+            // PLAN-1170 (T-04): text scan `trim` — the text runtime's
+            // `ac_rt_trim_range` answers the kept byte count and the first
+            // kept offset; a scalar destination reports the kept scalar
+            // count, a text destination slices the kept range.
+            StrTrim { dst, view } => {
+                let (p, l) = self.text_view(*view)?;
+                let first_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    8,
+                    3,
+                ));
+                let first_ptr = self.fb.ins().stack_addr(types::I64, first_slot, 0);
+                let kept = self
+                    .call(
+                        "ac_rt_trim_range",
+                        &[(p, types::I64), (l, types::I32), (first_ptr, types::I64)],
+                        Some(types::I32),
+                    )?
+                    .unwrap();
+                let okay = self
+                    .fb
+                    .ins()
+                    .icmp_imm(IntCC::SignedGreaterThanOrEqual, kept, 0);
+                self.guard(okay, kept);
+                let first_raw = self
+                    .fb
+                    .ins()
+                    .load(types::I32, MemFlags::new(), first_ptr, 0);
+                let dst_ty = self.m.funcs[0].slots[*dst as usize].ty;
+                match &self.m.types[dst_ty as usize] {
+                    MirType::I32 => {
+                        let wide = self.fb.ins().uextend(types::I64, first_raw);
+                        let start = self.fb.ins().iadd(p, wide);
+                        let count = self
+                            .call(
+                                "ac_rt_text_scalars",
+                                &[(start, types::I64), (kept, types::I32)],
+                                Some(types::I32),
+                            )?
+                            .unwrap();
+                        let okay =
+                            self.fb
+                                .ins()
+                                .icmp_imm(IntCC::SignedGreaterThanOrEqual, count, 0);
+                        self.guard(okay, count);
+                        self.scalar_to(*dst, count);
+                    }
+                    MirType::Str | MirType::StrView => {
+                        let v = self.bits(*view);
+                        let end = self.fb.ins().iadd(first_raw, kept);
+                        let d = self.addr(*dst);
+                        self.checked(
+                            "mn_coll_str_slice",
+                            &[
+                                (d, types::I64),
+                                (v, types::I64),
+                                (first_raw, types::I32),
+                                (end, types::I32),
+                            ],
+                        )?;
+                    }
+                    _ => {
+                        return Err(unsupported(
+                            "text-trim",
+                            "trim destination type is outside the native text helpers",
+                        ))
+                    }
+                }
+            }
+            // PLAN-1170 (T-04): integer → owned text, ported from the
+            // collections lane (`mn_coll_str_display` formats guest-side).
+            TextDisplay { dst, src } => {
+                let target = self.addr(*dst);
+                let ty = self.m.funcs[0].slots[*src as usize].ty;
+                let (word, signed) = match self.m.types[ty as usize] {
+                    MirType::I8 | MirType::I32 => {
+                        let value = self.scalar(*src);
+                        (self.fb.ins().sextend(types::I64, value), true)
+                    }
+                    MirType::U8 | MirType::U32 => {
+                        let value = self.scalar(*src);
+                        (self.fb.ins().uextend(types::I64, value), false)
+                    }
+                    MirType::I64 => (self.bits(*src), true),
+                    MirType::U64 => (self.bits(*src), false),
+                    _ => {
+                        return Err(unsupported(
+                            "text-display",
+                            "native text display requires an integer input",
+                        ))
+                    }
+                };
+                let signed = self.fb.ins().iconst(types::I32, i64::from(signed));
+                self.checked(
+                    "mn_coll_str_display",
+                    &[
+                        (target, types::I64),
+                        (word, types::I64),
+                        (signed, types::I32),
+                    ],
+                )?;
+            }
+            StrLenBytes { dst, view } => {
+                let v = self.bits(*view);
+                let n = self.checked("mn_coll_str_len_bytes", &[(v, types::I64)])?;
+                self.scalar_to(*dst, n);
+            }
+            StrCmp { eq, dst, lhs, rhs } => {
+                let left = self.bits(*lhs);
+                let right = self.bits(*rhs);
+                let equal =
+                    self.checked("mn_coll_str_eq", &[(left, types::I64), (right, types::I64)])?;
+                let result = if *eq {
+                    equal
+                } else {
+                    self.fb.ins().bxor_imm(equal, 1)
+                };
+                self.scalar_to(*dst, result);
+            }
+            StrCharAt { dst, view, index } => {
+                let v = self.bits(*view);
+                let i = self.scalar(*index);
+                let c = self.checked("mn_coll_str_char_at", &[(v, types::I64), (i, types::I32)])?;
+                self.scalar_to(*dst, c);
+            }
+            StrSlice {
+                dst,
+                view,
+                start,
+                end,
+            } => {
+                let d = self.addr(*dst);
+                let v = self.bits(*view);
+                let a = self.scalar(*start);
+                let b = self.scalar(*end);
+                self.checked(
+                    "mn_coll_str_slice",
+                    &[
+                        (d, types::I64),
+                        (v, types::I64),
+                        (a, types::I32),
+                        (b, types::I32),
+                    ],
+                )?;
+            }
+            StrConcat { dst, lhs, rhs } => {
+                let d = self.addr(*dst);
+                let a = self.bits(*lhs);
+                let b = self.bits(*rhs);
+                self.checked(
+                    "mn_coll_str_concat",
+                    &[(d, types::I64), (a, types::I64), (b, types::I64)],
+                )?;
+            }
+            StrToOwned { dst, view } => {
+                let d = self.addr(*dst);
+                let v = self.bits(*view);
+                self.checked("mn_coll_str_to_owned", &[(d, types::I64), (v, types::I64)])?;
+            }
+            StrFromChar { dst, ch } => {
+                let d = self.addr(*dst);
+                let c = self.scalar(*ch);
+                self.checked("mn_coll_str_from_char", &[(d, types::I64), (c, types::I32)])?;
+            }
+            CharToCodepoint { dst, ch } => {
+                let v = self.scalar(*ch);
+                self.scalar_to(*dst, v);
+            }
+            CharFromCodepoint { dst, code } => {
+                let c = self.scalar(*code);
+                let v = self.checked("mn_coll_char_from_codepoint", &[(c, types::I32)])?;
+                self.scalar_to(*dst, v);
+            }
             Bin { op, dst, lhs, rhs } => self.binary(*op, *dst, *lhs, *rhs),
             Un { op, dst, operand } => {
                 let v = self.scalar(*operand);
@@ -997,8 +2097,19 @@ impl Lower<'_, '_> {
         Ok(())
     }
     fn field(&mut self, dst: u32, base: u32, path: &[u16]) -> Result<(), MnError> {
+        let ty = self.m.funcs[0].slots[base as usize].ty;
+        self.field_typed(dst, base, ty, path)
+    }
+    /// `ty` is the base cell's type: a peeked List element reads through the
+    /// scratch cell, whose slot type is not the element's.
+    fn field_typed(
+        &mut self,
+        dst: u32,
+        base: u32,
+        mut ty: TypeIdx,
+        path: &[u16],
+    ) -> Result<(), MnError> {
         let temp = self.addr(self.scratch);
-        let mut ty = self.m.funcs[0].slots[base as usize].ty;
         let mut bits = self.bits(base);
         for &index in path {
             self.check_bits(bits, ty, false)?;
@@ -1018,6 +2129,21 @@ impl Lower<'_, '_> {
         let dst = self.addr(dst);
         self.checked("mn_coll_move", &[(dst, types::I64), (temp, types::I64)])?;
         Ok(())
+    }
+    /// The borrowed `(data pointer, byte length)` view of a text cell
+    /// (`mn_coll_str_view`: nothing allocated or retained; the node stays
+    /// with its owner).
+    fn text_view(&mut self, slot: u32) -> Result<(Value, Value), MnError> {
+        let out =
+            self.fb
+                .create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 16, 3));
+        let out = self.fb.ins().stack_addr(types::I64, out, 0);
+        let bits = self.bits(slot);
+        self.checked("mn_coll_str_view", &[(bits, types::I64), (out, types::I64)])?;
+        let data = self.fb.ins().load(types::I64, MemFlags::new(), out, 0);
+        let raw = self.fb.ins().load(types::I64, MemFlags::new(), out, 8);
+        let len = self.fb.ins().ireduce(types::I32, raw);
+        Ok((data, len))
     }
     fn binary(&mut self, op: BinOp, dst: u32, lhs: u32, rhs: u32) {
         // PLAN-1069: the i32 lane is emitted by the family-shared

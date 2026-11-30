@@ -336,7 +336,7 @@ code: "verify.immutable-write"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C2"
-skip-reason: "semantic divergence from the AV reference oracle at stage Typecheck on the direct AC scalar face"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Verify/verify.immutable-write: local `l0` is immutable and cannot be assigned"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

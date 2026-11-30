@@ -303,7 +303,7 @@ value:succ
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.runtime-value: invalid native collection value/layout"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -617,7 +617,7 @@ value:["osal", "al"]
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N3"
-skip-reason: "not applicable: a text/object entry result has no native process-exit observation, so the scalar lane cannot carry this row oracle"
+skip-reason: "native language lane named gap mn.admit.collections-observation: missing resource observation"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"

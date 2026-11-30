@@ -454,3 +454,14 @@ PLAN-1144 冻结轮为 21），其余按行具名保留。
 
 族级判据、值面与具名边界见落点规范 §1–§5；原始证据（探针、矩阵、门禁日志）随
 PLAN-1163 merge 折叠进计划文件后删除。
+
+## delta-2026-11-30b（PLAN-1170 原生语义面：调度路由 / 错误展开 / 闭包容器 / 剩余指令）
+
+来源身份：auto-lang plan-1170-dev worktree（`D:/autostack/.wt/lang-1170/auto-lang`），冻结轮次
+2026-11-30，规范落点 [auto-ac/language-native-lane.md](../auto-ac/language-native-lane.md) §4 与
+[auto-ac/native-scheduler-and-unwind.md](../auto-ac/native-scheduler-and-unwind.md)。本 delta 只登记
+族级覆盖计数与具名归属，不改写任何冻结行：直接 AC 视图 **337 条 RUN**（PLAN-1163 为 264），
+本计划翻转 73 行——调度 21、闭包容器/方法单元/文本/字段/float 28、错误展开 24（5 条 auto-script 行不属本车道，保持 skip）；其余 286 行按行具名
+保留，每行 `skip-reason` 为当前实测码。`D-1163-02` 五行裁定为原生表示缺陷并记档（仍 OPEN）。
+完整族表见落点规范 §4；决策见 [Design 68](../../design/68-ac-native-scheduler-and-unwind.md)。
+

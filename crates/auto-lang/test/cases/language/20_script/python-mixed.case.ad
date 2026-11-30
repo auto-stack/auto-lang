@@ -59,7 +59,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `repr` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `repr` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -127,7 +127,7 @@ exit: 0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `complex` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -230,7 +230,7 @@ value:0
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "native language lane named gap mn.unsupported.type: closures native type List(ListTypeRef { elem: 0 }) is not supported — the native closure domain is scalars/Str"
+skip-reason: "native language lane named gap mn.unsupported.place: place element must be Copy (i32/bool)"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -324,7 +324,7 @@ find
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
-skip-reason: "frontend bind/source.undefined: no function named `repr` in this module"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `repr` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -389,7 +389,7 @@ message-contains: "extract an Auto number"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -430,7 +430,7 @@ message-contains: "extract an Auto number"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -471,7 +471,7 @@ message-contains: "extract an Auto number"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -512,7 +512,7 @@ message-contains: "extract an Auto number"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -553,7 +553,7 @@ message-contains: "extract an Auto number"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.undefined: no function named `complex` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -598,7 +598,7 @@ code: "source.type-mismatch"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: `filter` expects a predicate taking one Str element and returning bool"
 skip-owner: "PLAN-1144"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
@@ -638,7 +638,7 @@ message-contains: "predicate taking one Str element and returning bool"
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-reason: "native language lane named gap mn.unsupported.frontend: Bind/source.type-mismatch: `filter` expects a predicate taking one Str element and returning bool"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
