@@ -3845,11 +3845,26 @@ fn lower_core(pg List<int>, ast List<List<int>>, links List<List<int>>, src List
             if (body < 0) { return failed(errors, row, hir_unsupported()) }
             var body_block = body
             if (kind(pg, ast, body_block) == "lambda-body") { body_block = first_child(links, body_block) }
-            if (body_block < 0 || kind(pg, ast, body_block) != "block") { return failed(errors, row, hir_unsupported()) }
+            if (body_block < 0) { return failed(errors, row, hir_unsupported()) }
+            let body_form = kind(pg, ast, body_block)
             let fn_lane = paged_get(facts, row)
             if (fn_lane == 0) { return failed(errors, row, hir_unsupported()) }
-            let result = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, body_block, row, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
-            if (result != 0) { return result }
+            if (body_form == "expr") {
+                // A single-expression body has no block node of its own: the
+                // lambda's body is one synthesized block that returns the
+                // expression, already lowered by the expression pass.
+                let returned = descendant_expression(links, expressions, body_block)
+                if (returned < 0) { return failed(errors, row, hir_unsupported()) }
+                body_block = row_count(ast) * 22 + row
+                append_block(blocks, body_block, row, return_exit(), -1, returned)
+            } else {
+                if (body_form == "block") {
+                    let result = lower_blocks(pg, ast, links, src, declarations, uses, expressions, records, body_block, row, -1, locals, exprs, expr_pos, args, blocks, statements, fuel, deadline, facts, errors)
+                    if (result != 0) { return result }
+                } else {
+                    return failed(errors, row, hir_unsupported())
+                }
+            }
             paged_push(defs, row)
             paged_push(defs, def_lane_of(records, fn_lane))
             paged_push(defs, row)
