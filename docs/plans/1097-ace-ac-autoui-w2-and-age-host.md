@@ -788,3 +788,11 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
 - 三页实测：012 `slot 680 is not an aggregate`（DynTake dst 需 scratch Cell 回填）、013 未覆盖的
   list/variant 指令、014 Object 面。WAVE2 仍 70/107；逐指令移植呈长尾，建议下一刀改为把含集合指令的
   单元委派给集合车道 lowering。
+
+### 2026-11-30 r36 · T-03 回填：Dyn 正确性修正，012 首错前移到文本扫描族
+
+- 1167 `b83b1d8d3`：`DynPack` 以元素 Cell 打包类型化源、`DynTake` 经 scratch Cell 落回类型化 dst、
+  list/Dyn 槽位纳入退出清扫、list/Dyn 作元素时共享引用。acmod 套件 8/6/2/13/3 全绿。
+- 页级实测：012 `av.text.scan/1`（文本扫描族，未覆盖）、013 `St_ToggleTodo` 的 list/variant 指令、
+  014 Object 面、024 record 元素宿主值型。
+- 架构结论（Design 66 §6b）：委派集合车道需改 ABI/宿主读回契约，不在 1167 切换；WAVE2 仍 70/107。

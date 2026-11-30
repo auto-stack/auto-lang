@@ -134,6 +134,25 @@
   T-01b 必须先翻这些指令（至少 ListNew/ListPush/ListLen/ListGet），并链接集合运行时、扩导入 allowlist，
   构级门禁才能开启。
 
+## 6b. 委派给集合车道 lowering 的可行性评估（2026-11-30，架构转向评估）
+
+**结论：不在本计划内切换，登记为后续 L2 设计议题。** 依据（实测/代码事实）：
+
+- **ABI 形状不同**：集合车道（`collections_lower`）的**所有**槽位都是 16B `Cell`（`addr`/`bits`
+  皆指针），全局经 `mn_coll_globals_open/frame_enter` 打开；状态根车道是**类型化槽位**
+  （I32/I64/Pair/Agg）+ 根偏移 cell + status-first 包裹 + epoch 事务。单元级委派需要在调用边界
+  逐参数/返回值做 Cell↔类型化转换（i32↔Cell、str pair↔text 节点、record 字节↔record 节点），
+  还要为集合单元单独建立 frame/globals 纪律——不是"换一个 emitter"。
+- **整程序委派**（方案 B：事件程序整体走集合车道、把状态根当 collections globals）更统一，但会
+  改变 `ac.state/1` 的 cell 表示与宿主读回协议（cells 全变 Cell），属 ABI 契约变更，需 L2 设计
+  批准，不能作为计划中期的实现替换。
+- **当前增量移植的实测长尾**（每页各暴露一族）：012 → `av.text.scan/1`（文本扫描族）；
+  013 → 未覆盖的 list/variant 指令（`St_ToggleTodo`）；014 → Object 面（`Object{..}` 槽位）；
+  024 → record 元素宿主值型（T-02b）。这些都能逐族补齐，但族数在增加。
+
+**决策**：本计划继续增量移植（已交付 list/place/Dyn/storage/clock 五族），并把"整程序委派"作为
+`ac.state/2`（或集合原生宿主）方向的独立设计议题登记；切换前不得以半委派形态混用两套 ABI。
+
 ## 7. 风险
 
 - 跨域 handle 生命周期（集合运行时对象 vs 根 epoch 队列）是唯一的高风险点：L1 必须用

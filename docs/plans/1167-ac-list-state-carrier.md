@@ -181,8 +181,13 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       012 `slot 680 is not an aggregate (slot type 0)`（`DynTake` 的 dst 是类型化槽，需经 scratch Cell +
       `def_element_from_cell` 回填）；013 `av.collections/1 list/variant instructions…`（未覆盖的
       ListInsert/Remove/ListField* 之一）；014 `object/dynamic slot type 5`（Object 面）。
-- [ ] T-03 续（架构结论）：按指令逐条移植集合域（Object 面、ListField*/ListRemove、DynTake dst 回填）
-      已呈长尾；建议改为**把含集合指令的单元交给集合车道 lowering**（state 适配层），避免继续逐指令补齐。
+- [x] T-03 续（`b83b1d8d3`）：`DynPack` 打包类型化源（经元素 Cell）、`DynTake` 经 scratch Cell 落回类型化
+      dst、list/Dyn 槽位纳入退出清扫（`mn_coll_drop`，借用像 `owned=0` 不释放）、list/Dyn 作为列表元素时
+      走 `mn_coll_clone` 共享。套件 8/6/2/13/3 全绿。
+- [x] T-03 架构评估（Design 66 §6b）：**委派不在本计划内切换**——集合车道全槽 Cell+frame/globals 纪律
+      与状态根类型化槽+epoch ABI 不同，单元级委派需逐参数 Cell↔类型转换，整程序委派则改 `ac.state/1`
+      的 cell 与宿主读回契约（L2 设计议题）。计划继续增量移植；实测长尾：012 `av.text.scan/1`、
+      013 未覆盖 list/variant 指令、014 Object 面、024 record 元素宿主值型。
 - **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
       `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
       下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。
