@@ -1,0 +1,167 @@
+---
+plan_id: PLAN-1168
+status: executing
+feature_name: "ACE A2R 与 AV 同源 AutoDown 用例齐平"
+author: [Codex]
+created_at: 2026-11-30
+updated_at: 2026-11-30
+plan_revision: 1
+current_step: 2
+total_steps: 8
+depends_on: [PLAN-1078, PLAN-1096, PLAN-1115, PLAN-1116, PLAN-1145]
+supersedes_spec_components: [docs/specs/auto-a2r/ordinary-language-and-stdlib.md, docs/specs/auto-test-case/feature-organized-corpus.md, docs/specs/ace-migration/m2-autoui.md]
+new_spec_components: []
+touched_goals: [GOAL-003, GOAL-016]
+affects: [auto-a2r, auto-test-case, ace-migration]
+---
+
+# [PLAN-1168] ACE A2R 与 AV 同源 AutoDown 用例齐平
+
+## 0. 变更摘要
+
+2026-11-30 r1。接续已归档的 1145，补齐 AV 共享 AutoDown 语料中所有适用于 A2R 的公共语言检查，关闭 1145 遗留的三条 A2R 红项。交 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 给 1074 的 W3 正式签收和 1068 的多后端验收。分工见 [ACE Rust 路线](../design/60-ace-rust-route.md)。
+
+## 1. 目标
+
+以 AV 的 canonical Case/check 和 M2 公共语言义务为起点，逐项证明 A2R 的覆盖及结果。每个适用义务都有同源、独立预期和真正的 A2R 运行或规范诊断证据。复用 [1116 工程入口](archive/1116-ace-a2r-foreign-and-project-delivery.md) 等专项证据时，必须给出等价输入、行为判定和产物身份的对应。只缺测试的行补检查，缺普通 A2R 生产能力的行补实现或接具名生产者的已审交付。
+
+本计划范围为普通语言、公共库及语言语料中的实际工程/FFI 组合。图形、GPU、Iced 窗口和产品发布沿 [1074](1074-autoui-w3-a2r.md)、AGE 领域计划、982/986/987 原合同验收。AutoMan 生产命令的接线归 982；本计划的范围止于 A2R 编译、运行与用例证据。
+
+## 2. 架构方案
+
+共享 `language.suite.ad` → 同一份 AutoDown Case 源/项目 → ACE Checked HIR → A2R 普通语言或工程车道 → Rust fileset → rustc/Cargo 编译并链接 → 真实运行 → 父端按该 Case 的独立 oracle 判定。失败行在合同规定的阶段判定具体诊断。检查选择复用 `case-a2r-language-parity`。如必要的工程检查使用既有工程 recipe，扩展该固定视图选到具名的目标动作，并验证原 A2R 行、AV/AC 的选择不漂移。
+
+## 3. 技术栈
+
+在 AutoLang 的 `D:/autostack/.wt/lang-1168/auto-lang` 专树、`plan-1168-dev` 分支实施。复用 `crates/auto-lang-core/src/test_cases/ac_a2r_lang.rs` 与 `mod.rs`、`experimental/ace/crates/{a2x-core,a2x-rust,a2x-worker,a2x-store,m2-build}`、现有 1116 checked Rust shim。运行基线为 Windows x64 MSVC，真实 rustc 与适用链接器。证据统一登记到 `D:/autostack/plan-artifacts/plan-1168/`。
+
+## 4. 需求分析与背景调查
+
+- 以[仓库总览](../specs/overview.md)、[共享语料规范](../specs/auto-test-case/feature-organized-corpus.md)（SHA256 前 16 位 `852366e9442105d7`）、[普通 A2R 规范](../specs/auto-a2r/ordinary-language-and-stdlib.md)（`8e993e73dc45ed54`）与 [M2 分母](../specs/ace-migration/m2-denominator.md)（`c5a315583b0c0740`）为依据。代码和语料取材基面 `58e12bf6bbed51770fbb78a3de7eeb619933b432`。
+- 2026-11-30 用现有 `auto-case inventory --suite crates/auto-lang/test/cases/language.suite.ad` 静态盘点（套件 SHA256 `78c26d5ecacf9dfb70a8c02c59e0d4697c97893a59e8f4e3528d406b2b4750b1`）。共 1668 个 check，按固定组实际 recipe 选中 AV 623 个 Case、A2R 194 个同源 Case，AV 有 429 个 Case 没有匹配的 A2R 检查。盘点执行数为 0。429 是待逐项核对的输入，适用项与等价专项由 T-01 确认，分母以实施冻结版本为准。
+- [1145 归档收据](archive/1145-ace-a2r-language-corpus-parity.md) §7 的最终运行是 191 PASS / 3 FAIL / 0 ERROR。现行 Spec 中 192/195 记录的是前一轮集合，SD-01/02 在实际交付时澄清两者并记录新结果。1145 的三条红项仍列为 D-1145-01～03。[债务表](KNOWN-DEBT-AND-RISKS.md) · [1117 多模块遗留](../specs/auto-a2r/legacy-replacement.md#5-边界与具名缺口)
+- 用户 2026-11-30 批准新立本计划，并要求其交付为 W3 A2R 签收前提。当前授权是建立计划和同步下游验收合同。实施、构建及验证待工作阶段，未指定额外预算或平台。
+- 2026-11-30 goal 授权（round 1）：用户以「完成计划1168」下达端到端交付授权——在专树实施、复审、
+  有界修复、合入；本计划据此进入 `work`，并按 §5 台账逐项闭合（记录于 §9 round 1）。
+
+## 5. 详细设计
+
+### 适用性台账（T-01 冻结，2026-11-30 round 1）
+
+以 `auto-case inventory` 冻结基面（suite `78c26d5e…`、1668 check、623 AV Case、194 A2R、
+429 AV-only）。429 行按 A2R 语言通道的可观察入口/语料义务分类，逐行记录于
+`plan-artifacts/plan-1168/ledger-cats.json`；本轮处置如下：
+
+| 类别 | 数量 | A2R 处置 | 依据 |
+|---|---|---|---|
+| int-main（AV `exit` + 可选 stdout） | 84 | 语言车道 int 入口；本轮 36 绿、48 待 T-03/T-04 | §5 公共正例；观察协议 |
+| unit-main（AV `channel: unit` + stdout） | 97 | 语言车道 void 入口（本轮新增，打印观察、无 value 行）；本轮 83 绿、14 待 | 同上 |
+| diag（AV `stage`/`code`） | 108 | 前端诊断按 stage 映射（text→parse / bind→resolve / type→typecheck）+ 同 code；87 前端行生成，74 绿；21 条 `run` 阶段行待 trap 行 | §5 公共负例 |
+| python（`use.py`/py 互操作） | 67 | 不属 A2R 语言域，归 A2PY 车道（PLAN-1169 owner），具名排除 | spec §边界 |
+| modules（`use` 模块/包） | 29 | T-04 包车道（1116 工程入口）承接 | §5 T-04 |
+| scheduler（task/spawn/ask） | 26 | T-05 / 1116 运行时面；单次 spawn/ask/stop 已有行在 194 基线内 | spec §边界 + 1116 |
+| text-result（`channel: text`/`result`） | 18 | 非 int/void 入口结果协议，目标特有 → 暂列不适用 | spec 入口契约 |
+
+新增 A2R 行以同一 Auto 源为准，A2R oracle 由 AV 行的独立预期按观察协议换算（int：
+`value:<exit>`；void：原 stdout；诊断：同 stage/code），实跑通过后才入语料（本轮 194 行）。
+
+### 逐 Case 对账与闭合
+
+T-01 用现行 suite inventory 与 1096/M2 公共义务重冻。台账每行记录 AV Case/check 和义务、原始源码与项目闭包 digest、A2R check/目标动作、适用平台和旧条件、独立预期、实际运行状态、证据或责任方。新增或移动 Case 须能追溯原义务。对有多个 check 的 Case 按义务对账，避免一个标量通过替代同 Case 的诊断、效果或资源义务。
+
+| 行的类别 | 验收处理 |
+|---|---|
+| 公共正例 | 复用唯一 Auto 源，绑定实际 Rust 生成、编译/链接和执行的结果。A2R 的结果信封和退出协议可与 AV 不同，语义按各自独立 expected 核定。 |
+| 公共负例 | 在该义务规定的阶段断言具体分类、诊断码与适用源码位置。工具缺失、链接错误和出乎预期的生成 Rust 编译错误单列。 |
+| 已有专项 | 按 Case、等价源/输入闭包、目标动作、适用条件、独立 oracle 与交付提交逐项映射。若经其他固定入口真跑，收据保实际命令与结果，由 T-06 核实可追溯。 |
+| 目标特有或平台不同 | 仅以现行规范或明确裁定说明不适用；记录原义务、理由、适用目标和审批来源。实现缺失、#ignore、未选中和未跑保持待办。 |
+
+T-02 逐条关闭 D-1145-01/02/03。D-1145-04/05 是 AV 侧差异，保留 AV owner 和各端 oracle；T-01 核已有裁定或所需生产者，按共同规范决定如何收证。T-03 承接普通表达式、控制/诊断、文本与 console、所有权/闭包、变体/泛型及适用 CT/元数据。T-04 以实际包工程承接 D-1117-2 和多文件语料，复用 1116/982 已交接口，验证模块状态、失败恢复、重新构建和运行。只对适用义务验证缓存行为，记录 D-1117-3 涉及的实际构建身份边界。T-05 承接真实生成器、调度和 Rust FFI 等语言组合；原样脚本和目标特有 provider 的适用性由 T-01 按规范定案。
+
+### 正式收据和下游签收
+
+`IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 绑定计划 revision、落地主线提交、用例集与逐行源/expected digest、配方、compiler/runner、Rust 工具与适用平台、报告和专项来源。汇总列出应验/启用/实跑/通过/条件排除及所有不适用依据。本版适用必需项中的缺检查、未跑、失败及工具错误均清零才可签发，原条件保持。数据以现有 inventory、Case 报告和计划内收据为载体。
+
+1074 的 W3 正式签收同时核此收据与自己的 Iced 工程、真窗口和运行证据。1074 按 1097 W2 开工条件推进图形实现和阶段取证；本计划以已有普通语言/工程链推进。双方共享编译器或测试源变化使相关证据过期时，按实际触面重放并绑定新的生产身份。1068 T-02 可滚动收正式切片，T-06/T-08 收完整签发结果；该交接不依赖 1068 总体验收或 W3 完成。
+
+### 规范增量
+
+| 增量 | 操作 | 目标 | 交付后规则与理由 | 验收 |
+|---|---|---|---|---|
+| SD-01 | 修改 | `docs/specs/auto-a2r/ordinary-language-and-stdlib.md` | 按冻结输入记录已支持域、诊断、语言车道与工程证据，区分 1145 中间与最终分母。 | AC-01–04 |
+| SD-02 | 修改 | `docs/specs/auto-test-case/feature-organized-corpus.md` | 登记 AV/A2R 逐义务对账、A2R 固定选择、具名排除和专项证据复用规则。 | AC-01–04 |
+| SD-03 | 修改 | `docs/specs/ace-migration/m2-autoui.md` | 记录 W3 正式签收所需的语言收据身份及其与图形实证的接收边界。 | AC-04/06 |
+
+## 6. 测试设计
+
+以下是拟执行的验证。T-01 记录当前实跑基线和步骤，已有用例复用原 Case/check ID。独立 review 核实际输入、产物及结果。Windows 上按既定裁定排除 Linux/WSL，Linux 义务沿原 owner 和台账跟踪。
+
+| Case ID | 负责 / 验收 | 真实入口与区别性断言 |
+|---|---|---|
+| V-01 | T-01/T-06 / AC-01/04 | 用现有 `auto-case lint/inventory` 加固定视图对账。试去掉任一必需 check、替换源/预期或将其标成 #ignore，收据对账应报缺失；恢复原合法输入后能接收。 |
+| V-02 | T-02 / AC-02 | 重放 `av.parity.1082.nested-index-place`（真运行 `value:42`，另核相邻索引原值和副作用次数）、`av.parity.1088.filter-order-calls`（保原独立调用顺序预期，近邻证明写穿可见）、`av.parity.1092.singleton-task-reuses-mailbox`（两次 ask 使用同一邮箱，核原独立预期并保单次 ask 近邻）。 |
+| V-03 | T-03 / AC-03 | 用现有语言 recipe 真跑有可区分输出的 console/文本、执行副作用和错误支路，并核合法近邻及具名负例的原始 stage/code/span；故意替换 A2R 产物或判定值能失败。 |
+| V-04 | T-04 / AC-03 | 在真实多模块 A2R 工程验跨模块调用、全局初始化和异常清理；改依赖模块再构建运行，观察结果变化；坏编辑具名失败并可从旧有效根恢复。记录实际包/SDK 入口和出错阶段。 |
+| V-05 | T-05 / AC-03 | 复用已交调度与 `use.rs` 入口，观察正常完成、取消或迟到、生成器关闭及适用的 Rust owner/代次；错误授权在真实 dispatch 前拒绝，正确近邻有独立输出并由原 provider 释放。 |
+| V-06 | T-06/T-07 / AC-04/05 | 对签收所用结果复核源、检查义务、工具、产物和运行凭据。缺行、错版本、仅 emit 或有旧链 dispatch 的结果应被拒；正常真运行/规范负例凭据可签发。 |
+
+拟冻结 `cargo t case-a2r-language-parity case-av-language-parity ace-a2x`。工程/包改动加入 `ace-m2-build`，FFI 改动加入 `ace-abi ace-foreign-contract`，公共库改动加入 `ace-stdlib`，共享语义/解析/降级按触面选 `ace-source ace-semantics ace-lowering ace-comptime` 和必要的 `case-ac-language-parity`，改变 Case 协议时加 `auto-test-case`。最终复审后的冻结提交执行选定完整组和必要集成并集；初次红、环境重放、原条件排除分列。性能压力按仓库独立规则执行。
+
+## 7. 验收标准
+
+- [ ] **AC-01 · owner_stage=work**。适用性台账对冻结 AV 公共 Case/check 和原义务逐项守恒，429 个起始缺检查 Case 均可追溯，新增项及等价专项有来源。V-01。
+- [ ] **AC-02 · owner_stage=work**。D-1145-01～03 各有正式闭合结果，原同源回归与能区分资源、顺序或状态错配的近邻绿。V-02。
+- [ ] **AC-03 · owner_stage=work**。本版所有适用必需行有真实 A2R 运行或预期阶段拒绝，普通/包/异步和外库适用组合通过各自独立 oracle。V-03–05。
+- [ ] **AC-04 · owner_stage=work**。准备完整语言签收证据，义务、源、目标动作、工具及工件可复算，V-01/06 的负控有效。
+- [ ] **AC-05 · owner_stage=review**。独立复审逐族核 AC-01–04、原条件、生产者、等价专项与适用性裁定。复核所有跨包和适用能力的遗留项去向。
+- [ ] **AC-06 · owner_stage=merge**。冻结门通过、已审代码与规范合入后正式签发收据，1074、1068 可按 §5 接收，完成归档、材料和专树清理。
+
+## 8. 执行步骤
+
+开工时在可用任务面板登记以下任务 ID。T-01 从 §4 的基面和现成 Case 工具开始，先核当前主线、正式依赖及写入路径，再进专树。
+
+- [ ] T-01 冻结 AV 与 A2R 逐义务台账
+  - owner_stage=work。复核 1096/1145 已交基线与实际 623/194/429 差额，运行 V-01，核适用来源、专项归属及红项分布；产出 T-02–05 可直接消费的分批台账。AC-01。
+- [ ] T-02 清偿 1145 三条 A2R 残红
+  - owner_stage=work。依 T-01 跟随普通语言与调度运行时修复原检查及 V-02 近邻。AC-02。
+- [ ] T-03 补齐普通语言和诊断检查
+  - owner_stage=work。依 T-01 按语义族补原 Case 的 A2R 检查与缺口，沿 `ac_a2r_lang` 和现有语言配方执行 V-03。AC-03。
+- [ ] T-04 接通多模块与工程组合
+  - owner_stage=work。依 T-01 接 1116 工程入口，补包车道所需能力和同源用例，V-04 实测业务语义、失败与恢复。AC-03。
+- [ ] T-05 补齐调度、生成器及外库组合
+  - owner_stage=work。依 T-01/02 消费已交运行时和 FFI 端口；工程依赖实际取 T-04 已审切片。由 V-05 核原独立预期和生命周期。AC-03。
+- [ ] T-06 核完整覆盖和签收凭据
+  - owner_stage=work。合并 T-02–05 的同版结果，逐行核实必需项通过，准备拟交 `IF-ACE-A2R-AV-LANGUAGE-PARITY/1` 和 V-01/06；按 §6 跑受影响组。AC-01–04。
+- [ ] T-07 独立复审齐平证据
+  - owner_stage=review。核所有适用/不适用与专项复用决定、真实产物、阶段结果和负控，绑定计划 revision 与审阅提交。AC-05。
+- [ ] T-08 冻结验证、签发和归档
+  - owner_stage=merge。按冻结并集复验并实际落主，沉淀已审 Spec，向 1074/1068 交正式收据，折叠证据后按 guard 与路径对账清理。AC-06。
+
+## 9. 复审记录
+
+2026-11-30，stage=new，PLAN-1168 r1，outcome=blocked（计划草案已交，work 待确认），next=确认后执行 T-01。已核 T-01–08、AC-01–06 的职责及 1074/1068 接收关系。§4 有静态盘点，运行结果引用正式来源，拟实施验证待执行。
+
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 1 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，基面 `06bb7b2081`，本轮提交 `d38cb67ac7`） | next: work（T-02 收尾 + T-03 续作）
+
+- T-01：冻结 AV/A2R 账（见 §5 台账表）；逐行账 `plan-artifacts/plan-1168/ledger-cats.json`
+  （429 行：int 84 / unit 97 / diag 108 / python 67 / modules 29 / scheduler 26 / text-result 18）。
+- T-02：三债以真实运行闭合——D-1145-01 嵌套索引 place（语言通道独占元素视图
+  `a2x_coll_list_borrow_elem_mut`，904/892 通道字节不变）→ `av.parity.1082.nested-index-place`
+  `value:42`；D-1145-03 Shared 写穿捕获（`&mut` 环境 + 解引用读写 + FnMut 参数/绑定）→
+  `av.parity.1088.filter-order-calls`；D-1145-02 `#[single]` 单例（运行时注册表
+  `a2x_sched_singleton` + 适配器按块去重）→ `av.parity.1092.singleton-task-reuses-mailbox`。
+  194 基线行复跑 194/194 PASS（0 ERROR）。两条具名近邻行已加入语料并实跑绿：
+  `av.parity.1168.nested-index-place-sequence`（78）、
+  `av.parity.1168.closure-shared-capture-counts`（63）。
+- T-03 首批：void 入口（打印观察、无 value 行）、前端 stage 词汇映射（text→parse /
+  bind→resolve / type→typecheck）、auto-script 方言放行、f32/f64 console、CT 能力声明。
+  由 AV 同源 oracle 生成候选 268 行，按实跑通过集冻结 194 行（int 36 / unit 83 / diag 75）；
+  冻结后 `--target a2r` 视图 **390/390 PASS（exit 0）**（suite 1866 check，A2R 390 行）。
+  余 74 条候选失败（diag 21 / compile-stage 16 / dyn-entry 11 / list-operand 8 / nested-fn 7 /
+  E0308 6 / 其他 5）与 161 条未生成项按台账归入 T-03/T-04/T-05；下一轮以冻结集重估。
+- 证据锚：`D:/autostack/plan-artifacts/plan-1168/`（inventory-baseline.json、run-final2/report.json、
+  whitelist-green.json、candidates-pending.json、round1-plan-notes.md）。
+
+## 10. 待澄清事项
+
+由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
