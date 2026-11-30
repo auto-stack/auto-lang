@@ -717,6 +717,10 @@ fn sweep_order(
         match unit.types.get(ty as usize) {
             Some(MirType::Str) => true,
             Some(MirType::Record(_)) => str_paths.get(&ty).map(|p| !p.is_empty()).unwrap_or(false),
+            // PLAN-1167: a list/Dyn local owning a collections node drops it
+            // at the exit sweep; a borrowed image (`owned = 0`) releases
+            // nothing, so sweeping every such slot is safe.
+            Some(MirType::List(_)) | Some(MirType::Dyn) => true,
             _ => false,
         }
     };
@@ -1766,6 +1770,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let bp = self.fb.ins().load(types::I64, flags, addr, off);
                         self.rt_free(bp);
                     }
+                }
+                Some(MirType::List(_)) | Some(MirType::Dyn) => {
+                    let addr = self.agg_addr(si)?;
+                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    self.fb.ins().call(drop, &[addr]);
                 }
                 _ => {}
             }
@@ -3808,7 +3817,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             // ---- PLAN-1167 T-03: the Dyn surface (packed type identity) ---
             MirInstr::DynPack { dst, src } if self.mode == LowerMode::Stateful => {
-                let (d, sp) = (self.agg_addr(*dst)?, self.agg_addr(*src)?);
+                // `src` is the TYPED value (e.g. an i32 slot): it is packed
+                // through an element Cell, not addressed as an aggregate.
+                let d = self.agg_addr(*dst)?;
+                let sp = self.element_cell(*src)?;
                 let ty = self.slot_ty(*src);
                 let words = self.dyn_words(ty)?;
                 let w: Vec<Value> = words
@@ -3845,7 +3857,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 self.def_scalar(*dst, truth)?;
             }
             MirInstr::DynTake { dst, src, ty } if self.mode == LowerMode::Stateful => {
-                let d = self.agg_addr(*dst)?;
+                // The destination is the TYPED slot, not a Cell: the runtime
+                // writes a scratch Cell, then the value lands per its shape.
+                let cell = self.scratch_cell();
+                let d = self.fb.ins().stack_addr(types::I64, cell, 0);
                 let bits = self.list_bits(*src)?;
                 let words = self.dyn_words(*ty)?;
                 let w: Vec<Value> = words
@@ -3858,6 +3873,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[d, bits, w[0], w[1], w[2], w[3]],
                 )?;
                 self.negative_guard_reason(r, 19)?;
+                self.def_element_from_cell(*dst, d)?;
             }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
@@ -5189,7 +5205,26 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             SlotRep::Agg { .. } => {
                 let ty = self.slot_ty(slot);
                 let src = self.agg_addr(slot)?;
-                self.fill_record_node(ty, src, addr)?;
+                match self.mir_type(ty)? {
+                    MirType::Record(_) | MirType::RecordView(_) => {
+                        self.fill_record_node(ty, src, addr)?
+                    }
+                    // A list/Dyn value used as an element is shared, not deep
+                    // copied: the element Cell receives a runtime reference.
+                    MirType::List(_) | MirType::Dyn => {
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[addr, src],
+                        )?;
+                        self.negative_guard_reason(r, 24)?;
+                    }
+                    other => {
+                        return Err(format!(
+                            "PLAN-1167 T-02b: {other:?} as a list element has no node bridge"
+                        ))
+                    }
+                }
                 Ok(addr)
             }
             _ => Err("PLAN-1167 T-01b2: this list element shape has no node bridge".to_string()),
@@ -5348,6 +5383,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard(l)?;
                 self.replace_owned_text(dst, p, l)?;
+                Ok(())
+            }
+            SlotRep::Agg { .. } => {
+                // A list/Dyn destination takes the runtime Cell image as-is
+                // (DynTake transfers the reference; the exit sweep drops it).
+                let to = self.agg_addr(dst)?;
+                self.copy_cell(cell, to);
                 Ok(())
             }
             _ => Err(
