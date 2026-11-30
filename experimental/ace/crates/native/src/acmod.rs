@@ -93,6 +93,10 @@ pub struct AcmodCell {
     pub symbol: String,
     /// Width in bytes of the scalar carrier.
     pub width: u32,
+    /// Index of the cell's global in the lowered module — the state-root
+    /// layout order the per-cell frames are emitted in (never the program
+    /// field index; the two differ when the module has extra globals).
+    pub ordinal: usize,
 }
 
 /// The product of one build.
@@ -316,13 +320,14 @@ pub fn build(
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
+    // (the state-root layout order), so the export names that ordinal.
     exports.extend(
-        program
-            .list_fields
+        cells
             .iter()
             .enumerate()
-            .filter(|(_, is_list)| **is_list)
-            .map(|(index, _)| crate::acmod_state::list_elem_symbol(index as u32)),
+            .filter(|(index, _)| program.list_fields.get(*index).copied().unwrap_or(false))
+            .map(|(_, cell)| crate::acmod_state::list_elem_symbol(cell.ordinal as u32)),
     );
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
 
@@ -663,6 +668,7 @@ fn build_root_from_program(
             spelling,
             symbol: crate::acmod_state::field_entry_symbol(ordinal as u32),
             width: slot.width,
+            ordinal,
         });
     }
 
@@ -733,13 +739,14 @@ fn build_root_from_program(
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
+    // (the state-root layout order), so the export names that ordinal.
     exports.extend(
-        program
-            .list_fields
+        cells
             .iter()
             .enumerate()
-            .filter(|(_, is_list)| **is_list)
-            .map(|(index, _)| crate::acmod_state::list_elem_symbol(index as u32)),
+            .filter(|(index, _)| program.list_fields.get(*index).copied().unwrap_or(false))
+            .map(|(_, cell)| crate::acmod_state::list_elem_symbol(cell.ordinal as u32)),
     );
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
@@ -985,7 +992,7 @@ fn receipt_json_root(
         let elements = if is_list {
             list_meta
                 .as_ref()
-                .and_then(|layout| layout.cells.get(index))
+                .and_then(|layout| layout.cells.get(cell.ordinal))
                 .and_then(|slot| slot.element.as_ref())
                 .map(|element| {
                     let kind = match element.kind {
@@ -1006,7 +1013,7 @@ fn receipt_json_root(
                             .map(|offset| offset.to_string())
                             .collect::<Vec<_>>()
                             .join(", "),
-                        json_escape(&crate::acmod_state::list_elem_symbol(index as u32))
+                        json_escape(&crate::acmod_state::list_elem_symbol(cell.ordinal as u32))
                     )
                 })
                 .unwrap_or_default()
@@ -1142,6 +1149,7 @@ fn cell_table(
             spelling,
             symbol: symbols::global_symbol(&module.owner, ordinal as u32),
             width: carrier.bytes(),
+            ordinal,
         });
     }
     Ok(cells)

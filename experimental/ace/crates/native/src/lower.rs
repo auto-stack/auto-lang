@@ -608,6 +608,9 @@ pub fn emit_function(
     if let Some(block) = fx.status_fail.take() {
         fx.fb.switch_to_block(block);
         fx.fb.seal_block(block);
+        // PLAN-1167 D-1167-03: the single failure sweep lives here.
+        fx.emit_exit_sweep(None)
+            .map_err(|e| format!("{}: failure sweep: {e}", f.name))?;
         let status = fx.fb.block_params(block)[0];
         // A status-carrying frame leads with the word; a text leaf's
         // `(ptr, len)` frame reports the same word as a negative length.
@@ -1150,15 +1153,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let zero = self.fb.ins().iconst(types::I32, 0);
             let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status, zero);
             let fail = self.ensure_status_fail_block();
-            let pre = self.fb.create_block();
             let cont = self.fb.create_block();
-            self.fb.ins().brif(bad, pre, &[], cont, &[]);
-            self.fb.seal_block(cont);
-            self.fb.seal_block(pre);
-            self.fb.switch_to_block(pre);
-            self.emit_exit_sweep(None)?;
-            self.fb.ins().jump(fail, &[status.into()]);
+            // PLAN-1167 D-1167-03: the failure block owns the one sweep —
+            // a per-site copy made CLIF growth quadratic in the number of
+            // checked calls (regalloc2's vreg ceiling -> CodeTooLarge).
+            self.fb.ins().brif(bad, fail, &[status.into()], cont, &[]);
             self.fb.switch_to_block(cont);
+            self.fb.seal_block(cont);
         }
         Ok(call)
     }
@@ -1229,15 +1230,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let zero = self.fb.ins().iconst(types::I32, 0);
         let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
         let fail = self.ensure_status_fail_block();
-        let pre = self.fb.create_block();
         let owned = self.fb.create_block();
         self.fb.append_block_param(owned, types::I32);
-        self.fb.ins().brif(bad, pre, &[], owned, &[r.into()]);
-        self.fb.switch_to_block(pre);
-        self.fb.seal_block(pre);
-        self.emit_exit_sweep(None)?;
         let minus_one = self.fb.ins().iconst(types::I32, -1);
-        self.fb.ins().jump(fail, &[minus_one.into()]);
+        self.fb.ins().brif(bad, fail, &[minus_one.into()], owned, &[r.into()]);
         self.fb.switch_to_block(owned);
         self.fb.seal_block(owned);
         let len = self.fb.block_params(owned)[0];
@@ -2467,20 +2463,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     fn branch_to_trap_on(&mut self, cond: cranelift_codegen::ir::Value, reason: u32) {
         if self.mode == LowerMode::Stateful {
             let fail = self.ensure_status_fail_block();
-            let pre = self.fb.create_block();
             let cont = self.fb.create_block();
-            self.fb.ins().brif(cond, pre, &[], cont, &[]);
-            self.fb.seal_block(cont);
-            self.fb.seal_block(pre);
-            self.fb.switch_to_block(pre);
-            if self.sweep_live {
-                let _ = self.emit_exit_sweep(None);
-            }
             let code = self.fb.ins().iconst(
                 types::I32,
                 i64::from(crate::config::STATUS_TRAP_BASE) - i64::from(reason),
             );
-            self.fb.ins().jump(fail, &[code.into()]);
+            self.fb.ins().brif(cond, fail, &[code.into()], cont, &[]);
+            self.fb.seal_block(cont);
             self.fb.switch_to_block(cont);
             return;
         }
@@ -5534,15 +5523,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let zero = self.fb.ins().iconst(types::I32, 0);
                 let bad = self.fb.ins().icmp(IntCC::SignedLessThan, len, zero);
                 let fail = self.ensure_status_fail_block();
-                let pre = self.fb.create_block();
                 let owned = self.fb.create_block();
                 self.fb.append_block_param(owned, types::I32);
-                self.fb.ins().brif(bad, pre, &[], owned, &[len.into()]);
-                self.fb.switch_to_block(pre);
-                self.fb.seal_block(pre);
-                self.emit_exit_sweep(None)?;
                 let minus_one = self.fb.ins().iconst(types::I32, -1);
-                self.fb.ins().jump(fail, &[minus_one.into()]);
+                self.fb.ins().brif(bad, fail, &[minus_one.into()], owned, &[len.into()]);
                 self.fb.switch_to_block(owned);
                 self.fb.seal_block(owned);
                 let len = self.fb.block_params(owned)[0];
@@ -5679,7 +5663,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 return Err("mn.invoke: language-error unwind is supported by AV".into())
             }
             Terminator::LangFail { .. } => {
-                self.emit_exit_sweep(None)?;
+                if self.mode != LowerMode::Stateful {
+                    self.emit_exit_sweep(None)?;
+                }
                 if self.mode == LowerMode::Stateful {
                     let fail = self.ensure_status_fail_block();
                     let code = self

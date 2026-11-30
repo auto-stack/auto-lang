@@ -1105,6 +1105,25 @@ fn emit_unit_coff_impl(
         sched,
     )
     .map_err(|e| MnError::Backend(e))?;
+    // D-1167-03 diagnostic: the CLIF body size before define_function — the
+    // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
+    // count (not MIR instruction count) is the number that matters.
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        let func = &ctx.func;
+        let insts: usize = func
+            .layout
+            .blocks()
+            .map(|b| func.layout.block_insts(b).count())
+            .sum();
+        eprintln!(
+            "ZZCLIF fn {} values={} insts={} blocks={} slots={}",
+            symbol,
+            func.dfg.values().len(),
+            insts,
+            func.layout.blocks().count(),
+            func.sized_stack_slots.len(),
+        );
+    }
     om.define_function(fid, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define {symbol}: {e:?}")))?;
 
