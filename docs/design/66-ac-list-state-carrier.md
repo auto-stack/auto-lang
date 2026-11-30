@@ -84,6 +84,24 @@
   `= [ … ]` 的构造、`.len`/索引读、`GlobalSet` 的旧 handle 释放都走该桥。
 - 结论：L1 的实际范围＝"布局 + 集合桥（构造/长度/索引 + 释放）"，不是"只加一个 slot"。
   T-01 拆成 T-01a（slot/布局）与 T-01b（集合桥与链接），T-02 读回协议不变。
+- **Cell 镜像更正（2026-11-30，T-01b 预研）**：集合运行时的 cell 是
+  `Cell { bits: u64, owned: u64 }`（16 字节，`collections-runtime/src/lib.rs:137`），所有
+  `mn_coll_*` 都以 `*mut Cell`/`bits: u64` 为参数。因此根 slot 是 **16 字节 Cell 镜像**，不是
+  8 字节 handle；`is_list` 标记与 `LIST_CELL_BYTES=16` 已落（`28f22bd02`），字段帧在 T-02 前以
+  `LIST_UNSUPPORTED_STATUS` 具名拒（不会按 str/标量误读）。
+- **运行时 ABI（T-01b 端口规格）**：`mn_coll_list_new(dst:*mut Cell, cap:u64)->i32`、
+  `mn_coll_list_len(bits:u64)->i64`、`mn_coll_list_insert(bits:u64, index:i32, src:*mut Cell)->i32`、
+  `mn_coll_list_get(dst:*mut Cell, bits:u64, index:i32)->i32`、`mn_coll_drop(cell)`；全部
+  `extern "system"`（WindowsFastcall），集合车道按 **导入** 声明（`declare_function(Import)`），
+  故 AC 模块要么链 `ace_collections_runtime.lib` 静态解析，要么导入该 DLL 并扩
+  `acmod_load::IMPORT_ALLOWLIST`——T-01b 取静态库（宿主已能传 `support_libs` 数组）。
+  元素 Cell 约定：标量 `bits=值, owned=0`；`owned=1` 表示 `bits` 是受管节点（`mn_coll` 的字符串/记录
+  节点），`owned` 其它值 `INVALID`。状态化车道的标量/`str` 槽位不是 Cell 形状，桥接需要一个
+  临时 Cell 缓冲把元素按上述约定装填后再 `insert`。
+- **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
+  + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
+  的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，
+  所以构级门禁对 012/024 依赖 T-01b2。
 - **T-01a 实测补充（2026-11-30）**：布局/准入/slot 面已收（`MirType::List` → 8B handle slot，
   窄车道具名拒），但最小 list-cell 组件的 init 必然发 `List<T>.new()`，在 `lower.rs` 的集合指令门
   被拒（ListNew/ListLen/ListPush/ListGet/ListSet/ListRemove/ListField*/Place*/Variant* 共 20 条）——
