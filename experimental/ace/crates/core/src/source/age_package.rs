@@ -936,10 +936,11 @@ fn rewrite_expr(
     use crate::source::ast::{Arg, ExprKind};
     match &mut expr.kind {
         ExprKind::Var(name) | ExprKind::Call { callee: name, .. } => {
-            if let Some((symbol, is_type)) = map.get(&name.name) {
-                if !*is_type {
-                    name.name = symbol.clone();
-                }
+            // A type name reaches the expression surface as its constructor
+            // (`HiddenRecord_App_0 { … }`); mapping it is how the bare
+            // synthesized name and its mangled declaration stay one type.
+            if let Some((symbol, _)) = map.get(&name.name) {
+                name.name = symbol.clone();
             }
             if let ExprKind::Call { args, .. } = &mut expr.kind {
                 for arg in args {
@@ -1031,6 +1032,20 @@ fn rewrite_expr(
             rewrite_expr(value, map);
         }
         ExprKind::ObjectLit { fields } => {
+            for field in fields {
+                rewrite_expr(&mut field.value, map);
+            }
+        }
+        // A record-list view-data initializer is projected as a named
+        // constructor of the synthesized record; its type name needs the same
+        // rewrite as the annotation, or bind reports the bare name as unknown.
+        ExprKind::CtorNamed { ty, args, fields } => {
+            if let Some((symbol, _)) = map.get(&ty.name) {
+                ty.name = symbol.clone();
+            }
+            for arg in args {
+                rewrite_type_ann(arg, map);
+            }
             for field in fields {
                 rewrite_expr(&mut field.value, map);
             }
@@ -1400,8 +1415,16 @@ fn rewrite_derived_items(
     bound: &crate::source::packages::BoundPackages,
     entry: &str,
     own_package: &str,
+    synthetic: &std::collections::BTreeMap<String, String>,
 ) {
-    let map = import_symbol_map(imports, bound, entry, own_package);
+    let mut map = import_symbol_map(imports, bound, entry, own_package);
+    for (name, symbol) in synthetic {
+        map.insert(name.clone(), (symbol.clone(), true));
+    }
+    apply_symbol_map(items, &map);
+}
+
+fn apply_symbol_map(items: &mut [Item], map: &std::collections::BTreeMap<String, (String, bool)>) {
     if map.is_empty() {
         return;
     }
@@ -1482,6 +1505,57 @@ pub fn compile_age_package_event_program(
         .bound
         .segment_start(&derived.entry_module)
         .unwrap_or(0);
+    // The component's synthesized records (`__age_p_hidden_record_*` and the
+    // sparse variant) are already declared in the bound program under their
+    // mangled symbol (the widget-property projection authored them there). The
+    // derived cells must name that symbol too; a bare duplicate would become a
+    // second, unequal nominal type and the cell read would fail `global.type`.
+    let mut synthetic: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    {
+        let declared: std::collections::BTreeSet<&str> = product
+            .bound
+            .program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(record) => Some(record.name.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let (package, module) = entry.split_once("::").unwrap_or((entry, entry));
+        let names: Vec<String> = derived
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(record) => Some(record.name.name.clone()),
+                _ => None,
+            })
+            .collect();
+        for name in names {
+            let symbol = crate::source::packages::type_symbol(package, module, &name);
+            if declared.contains(symbol.as_str()) {
+                synthetic.insert(name, symbol);
+            }
+        }
+        if !synthetic.is_empty() {
+            derived
+                .items
+                .retain(|item| match item {
+                    Item::Type(record) => !synthetic.contains_key(&record.name.name),
+                    _ => true,
+                });
+            // The widget-property projection inside the bound program refers to
+            // these records by their source name while declaring them under
+            // the binder's symbol; normalize both sides to one nominal type.
+            let map: std::collections::BTreeMap<String, (String, bool)> = synthetic
+                .iter()
+                .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+                .collect();
+            let items = &mut product.bound.program.items;
+            apply_symbol_map(items, &map);
+        }
+    }
     reanchor_items(&mut derived.items, delta);
     rewrite_derived_items(
         &mut derived.items,
@@ -1489,6 +1563,7 @@ pub fn compile_age_package_event_program(
         &product.bound,
         entry,
         own_package,
+        &synthetic,
     );
     // Our generated names are hidden-prefixed; a user item must not squat on
     // them (the binder checked the untouched program, so re-check after the
@@ -1525,6 +1600,21 @@ pub fn compile_age_package_event_program(
             .map_err(|d| vec![d])?;
     }
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
+    // The post-bind transforms (widget properties, record-literal expansion)
+    // author items after the first normalization; re-apply it over the whole
+    // merged program so every synthesized-record reference names the binder's
+    // symbol and no bare duplicate declaration survives.
+    if !synthetic.is_empty() {
+        let map: std::collections::BTreeMap<String, (String, bool)> = synthetic
+            .iter()
+            .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+            .collect();
+        apply_symbol_map(&mut product.bound.program.items, &map);
+        product.bound.program.items.retain(|item| match item {
+            Item::Type(record) => !synthetic.contains_key(&record.name.name),
+            _ => true,
+        });
+    }
     super::infer::complete(&mut product.bound.program)
         .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     // The profile must follow the MERGED program, exactly like the AV package
