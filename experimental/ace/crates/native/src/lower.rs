@@ -4011,10 +4011,33 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 } else if slot.is_list {
                     // Replace the image; the old one is dropped through the
                     // collections runtime (a zero cell drops as a no-op).
+                    // The write is a MOVE into the cell: the source image is
+                    // zeroed after the copy, so the cell is the single owner
+                    // and the local's exit sweep cannot free the node
+                    // (D-1167-01: a shared image left the root dangling).
                     let src_addr = self.agg_addr(*src)?;
+                    let flags = MemFlags::new();
+                    // Writing the value the cell already holds (the place
+                    // write-back shape) must NOT drop it: the drop would free
+                    // the very node being stored (D-1167-01).
+                    let old_bits = self.fb.ins().load(types::I64, flags, address, 0);
+                    let new_bits = self.fb.ins().load(types::I64, flags, src_addr, 0);
+                    let same = self.fb.ins().icmp(IntCC::Equal, old_bits, new_bits);
+                    let keep = self.fb.create_block();
+                    let drop_old = self.fb.create_block();
+                    self.fb.ins().brif(same, keep, &[], drop_old, &[]);
+                    self.fb.switch_to_block(drop_old);
+                    self.fb.seal_block(drop_old);
                     let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[address]);
+                    self.fb.ins().jump(keep, &[]);
+                    self.fb.switch_to_block(keep);
+                    self.fb.seal_block(keep);
                     self.copy_cell(src_addr, address);
+                    let flags = MemFlags::new();
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.fb.ins().store(flags, zero, src_addr, 0);
+                    self.fb.ins().store(flags, zero, src_addr, 8);
                 } else if slot.is_str {
                     // Write: clone the source first, then replace — the old
                     // cell value is released exactly once, through the epoch

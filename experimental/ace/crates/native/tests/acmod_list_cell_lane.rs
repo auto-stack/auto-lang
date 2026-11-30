@@ -236,6 +236,52 @@ impl ListLane {
         value
     }
 
+    /// Call one handler by its message.
+    fn call_msg(&self, msg: &str, root: &mut Vec<u64>) -> i32 {
+        let symbol = self
+            .product
+            .entries
+            .iter()
+            .find(|e| e.msg.as_deref() == Some(msg))
+            .unwrap_or_else(|| panic!("no {msg} entry"))
+            .symbol
+            .clone();
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(&symbol)
+            .expect("handler export");
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+
+    /// Read an i32 cell through its field frame.
+    fn read_int(&self, ordinal: usize, root: &mut Vec<u64>) -> i32 {
+        let symbol = &self.receipt.cell_symbols[ordinal];
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(symbol)
+            .expect("field export");
+        let mut word: i32 = 0;
+        let mut status: i32 = 0;
+        let written = unsafe {
+            let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                &mut word as *mut i32 as i64,
+                4,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        assert_eq!((written, status), (4, 0), "int field frame");
+        word
+    }
+
     /// The per-element frame: `(state, index, out, cap, status) -> i32`.
     fn elem(&self, ordinal: usize, index: i32, root: &mut Vec<u64>, cap: usize) -> Result<Vec<u8>, i32> {
         let symbol = format!("acmod.list.{ordinal}.elem.v1");
@@ -367,4 +413,55 @@ fn a_list_element_write_builds() {
         "{:?}",
         cells(&product)
     );
+}
+
+
+const PLACE_WRITE_READ: &str = r#"
+node PlaceProbe {
+    msg { WriteThenRead, Read }
+    model {
+        var rows []int = [1, 2]
+        var out int = 0
+    }
+    view { col { text "probe" } }
+    on {
+        .WriteThenRead -> {
+            .rows[0] = 9
+            .out = .rows[0]
+        }
+        .Read -> { .out = .rows[0] }
+    }
+}
+"#;
+
+/// D-1167-01: a list element write is visible to a read in the same call.
+#[test]
+fn a_list_write_then_read_in_one_call_sees_the_value() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(PLACE_WRITE_READ, "place_same_call");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.call_msg("WriteThenRead", &mut root), 0);
+    assert_eq!(lane.read_int(1, &mut root), 9, "`.out` after the read");
+    let elem0 = lane.elem(0, 0, &mut root, 4).expect("element 0");
+    assert_eq!(i32::from_le_bytes([elem0[0], elem0[1], elem0[2], elem0[3]]), 9);
+}
+
+/// D-1167-01: the write survives the call (the root keeps the node); a later
+/// call reads the stored element.
+#[test]
+fn a_list_write_survives_the_call_for_a_later_read() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(PLACE_WRITE_READ, "place_cross_call");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.call_msg("WriteThenRead", &mut root), 0);
+    assert_eq!(lane.call_msg("Read", &mut root), 0, "cross-call read");
+    assert_eq!(lane.read_int(1, &mut root), 9);
+    let elem0 = lane.elem(0, 0, &mut root, 4).expect("element 0");
+    assert_eq!(i32::from_le_bytes([elem0[0], elem0[1], elem0[2], elem0[3]]), 9);
 }

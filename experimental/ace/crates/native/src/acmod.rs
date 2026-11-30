@@ -262,6 +262,19 @@ pub fn build(
     // zero-argument I32 function and no owned global moves.
     emit::admit_program_startup(&module)?;
 
+    if std::env::var("AC_DUMP_MIR").is_ok() {
+        for f in &module.funcs {
+            eprintln!("MIR fn {} slots:", f.name);
+            for (i, sl) in f.slots.iter().enumerate() {
+                eprintln!("  s{i} ty={} kind={:?}", sl.ty, sl.kind);
+            }
+            for b in &f.blocks {
+                for ins in &b.instrs {
+                    eprintln!("  {ins:?}");
+                }
+            }
+        }
+    }
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 1);
@@ -506,6 +519,9 @@ fn build_root_from_program(
     support_libs: &[std::path::PathBuf],
     package: Option<(&str, &[(String, String)])>,
 ) -> Result<AcmodProduct, MnError> {
+    if std::env::var("AC_DUMP_MIR").is_ok() {
+        eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
+    }
     let init_names = [program.init_def_id.clone()];
     let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
         lower_checked_auto_language_with_init(
@@ -640,6 +656,19 @@ fn build_root_from_program(
         });
     }
 
+    if std::env::var("AC_DUMP_MIR").is_ok() {
+        for f in &module.funcs {
+            eprintln!("MIR fn {} slots:", f.name);
+            for (i, sl) in f.slots.iter().enumerate() {
+                eprintln!("  s{i} ty={} kind={:?}", sl.ty, sl.kind);
+            }
+            for b in &f.blocks {
+                for ins in &b.instrs {
+                    eprintln!("  {ins:?}");
+                }
+            }
+        }
+    }
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 3);
