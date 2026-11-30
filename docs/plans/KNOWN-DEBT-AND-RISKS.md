@@ -6209,8 +6209,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
   `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
-- **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
-- **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
+- **归口**：[PLAN-1172](1172-ac-host-stateful-services.md) 负责 AC 事件车道的宿主请求与异步接线，复用已交调度和状态根合同。
+- **关闭条件**：逐条对照受影响原例的 AC 派发、挂起、恢复及读回，能运行的行满足 AV 同源预期，其他已裁定边界具名记录。1097 T-03 核原页结果。
 
 ## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
 
@@ -6241,7 +6241,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
   跨单元类型可见性。
 
-## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 68；2026-11-30 PLAN-1097 T-03b）
+## D-1097-13 — AC-HOST 服务面：json 值族与宿主态服务（**A 层已落地**，B 层 OPEN；Design 67；2026-11-30 PLAN-1097 T-03b）
 
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
@@ -6250,7 +6250,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
   （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
 - **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
-- **进展（2026-12-01 r73，设计草案）**：[Design 68](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
+- **进展（2026-12-01 r73，设计草案）**：[Design 67](../design/67-ac-host-service-face.md) 把 AC-HOST 拆成两层——
   **A 模块内值服务**（`json.parse/stringify/has_key/number_f32` → 集合运行时 `mn_json_*`，与 storage/clock 同纪律，
   不改装载契约；清 028/031 的 json 段与 025 的 json 段）与 **B 宿主态服务**（`back.api` Http、`editor.cursor-*`、
   router/file → 受控回调表；同步取值与 D-1097-11 的 await 桥合并设计）。A 层拟作 PLAN-1097 T-03c，B 层另立计划。
@@ -6264,8 +6264,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
   `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
   031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
-- **仍 OPEN**：B 层（`back.api` Http、`editor.cursor-*`、router/file → 受控回调表，与 D-1097-11 的 await 桥合并设计），
-  另立计划、独立评审。**A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
+- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
+  **A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6369,7 +6369,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
-## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（028 当前首错；OPEN，2026-12-01 PLAN-1097 T-03c）
+## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
 
 - **现象**：WAVE2 p25 起 028-launcher 的首错为
   `palette_search.palette_rank: mn.unsupported.instruction: owned field extraction must use FieldMove`
@@ -6378,6 +6378,35 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：状态车道 `FieldGet` 对 `RecordView` 的 `Str` 叶——应发"借用读＋按值拷贝"（与 r69 给 owned `str` 局部
   补的 `Clone` 同族），而不是要求 `FieldMove`（形参不可移动）。
 - **关闭条件**：028 越过该处并由 WAVE2 普查复验；有定向用例。
+- **关闭记录（2026-12-01，PLAN-1097 r75 复核）**：**不是本计划修的**——PLAN-1170 T-05（master
+  `0072d136d3`）已把该臂改成"读字段对 → `ac_rt_own_clone` → `replace_owned_text`"（代码注释即写
+  "a Str field read that lands in an OWNED Str slot … is a fresh owned copy"），拒绝文案也随之改为
+  "a Str field read must land in an owned Str or a StrView slot"。本轮把 worktree 合到该 master 后复跑
+  WAVE2 107 输入，028 越过 `palette_rank`，首错前移到 `d___age_ev_on_Init` 的
+  `PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`（即 **D-1097-15 缺口 2**）。
+  复验证据：`plan-artifacts/plan-1097/wave2-p30-107.json`（84/107，与 p25 逐页同一失败集合、无新增红）。
+  定向用例由 1170 自己的车道用例承担；本计划不再另建。
+
+## D-1097-22 — `av.text.case/1` 在 AC 状态车道被拒（**已关闭 2026-12-01 r75：PLAN-1097 T-03d 已修**）
+
+- **现象**：D-1097-21 关闭后 028-launcher 的首错变为
+  `mn.backend.lowering: d___age_ev_on_Init: av.text.case/1 instructions are outside the native profile`
+  ——`.q.lower()` 在 handler 里。原 `StrUpper` 只有 `LowerMode::Language` 一支臂，`StrLower` 无臂，
+  且文本运行时只有 `ac_rt_own_upper`、没有小写实现。
+- **修法（auto-lang `48c7f5e4d3`）**：
+  - 运行时：`ac_rt_own_lower`（与 upper 同 ABI 形状）；`case_table::lower_len`/`lower_into` 走
+    `generated/lower_table.inc`（1488 条，按 **AV 自己的参考** `av-core/src/av.rs:6910`
+    = `str::to_lowercase` 全 Unicode 扫描生成）；`generated/sigma_tables.inc` 由 **Final_Sigma 规则本身**
+    反推 `Cased` / `Case_Ignorable` 两个属性集（不是抄 Unicode dump），因此 `ΟΔΟΣ`→`οδος`、`AΣΣ`→`aσς`。
+  - lowering：`StrUpper`/`StrLower` 同时接纳 `LowerMode::Stateful`。
+- **判别力**：`plan1170_t05_text::t03d_lowercase_full_unicode_sweep`（逐 scalar ＋ 22 个整串样本对
+  `str::to_lowercase`，含畸形 UTF-8／短缓冲拒绝与 ASCII-only 负控）；
+  `acmod_state_lane::the_case_instructions_lower_on_the_stateful_lane`（真 PE：`build_root` → 装载 →
+  派发 → 读回模型 cell）。**双向实测**：撤掉 lowering 臂，该用例红在原始
+  `av.text.case/1 instructions are outside the native profile`。
+- **页级**：WAVE2 仍 84/107（无页转红、无页翻转）；028 再前移到 D-1097-15 缺口 2。
+- **写实现时抓到的一个真缺陷（留作教训）**：首版只查"前面有 Cased"就判 final sigma，`AΣΣ` 会错成
+  `aςς`；补上前向 `cased_follows` 才与 `str::to_lowercase` 对齐。这条是测试先红后修，不是事后推断。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
@@ -6448,7 +6477,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
 - **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
-- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待 PLAN-1171 审计/立项；N1/N3/F1（D 类 44）归 PLAN-1164。
+- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待审计立项，保留 **PLAN-1171** 编号；N1/N3/F1（D 类 44）归 PLAN-1164。
 - **PARTIAL（2026-12-01 PLAN-1170）**：原生后端语义族已接线——直接 AC 视图 **337 RUN / 286 SKIP**（1163 为 264 / 359，本计划翻转 73 行：调度 21、闭包容器/方法单元/文本/字段/float 28、错误展开 24）。族表见 [language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4，决策见 [Design 68](../design/68-ac-native-scheduler-and-unwind.md)。**交 PLAN-1164（面域）**：N1 auto-script（含 5 条曾被判`mn.unsupported.param` 的行，实为 auto-script 源）、N3 文本返回值观测（`legacy.14_borrow.*` 的 `Dyn entry has no i32 descriptor` 10 行与 `collections-observation`）、F1 FFI 16 行、运行期 trap 观测（8 行 `D-1144-04`，原生 exit 70 对 AV 的 run 阶段 trap 种类）。**交前端面计划（1171，待立）**：`mn.unsupported.frontend` 约 178 行（`source.undefined`、CTE、nested-fn、nil-op 等）与 packages/多文件行。**仍归原生后端（本计划具名边界，规范 `native-scheduler-and-unwind.md` §4）**：future/deferred/detach 15 行、singleton 1、RecordView 形参 1、未回复 ask 1、closures 车道 owned 元素 place 7、`Dyn(List)` 动态下标 5、`mir.profile-type` 1、`D-1163-02` 五行及同类生成器 3 行。
 
 ## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）

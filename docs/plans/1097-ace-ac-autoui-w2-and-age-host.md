@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 30
+plan_revision: 32
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -18,6 +18,10 @@ affects: [ace, auto-ac, autoui]
 # [PLAN-1097] ACE AutoUI 原生 AC 宿主和 W2 交付
 
 ## 0. 变更摘要
+
+### 2026-12-01 r31 · AC-HOST B 层交接
+
+[PLAN-1172](1172-ac-host-stateful-services.md) 承接 D-1097-13 的宿主态服务及 D-1097-11 的 AC 事件车道异步形态。先独立评审回调绑定、handler 挂起与恢复、取消、关窗后迟到结果和实例隔离，再交付 025 的 HTTP、code-editor 的行列读回及 W2 原页所需的 router/file 操作。1172 取已交的最小宿主和 T-03c A 层能力。1097 继续清其余页，T-03 消费 1172 的正式证据并逐页复验相应行。
 
 ### 2026-11-29 r14 · 原生模块实例状态进入 L2 设计
 
@@ -448,13 +452,19 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 |---|---|---|---|
 | [x] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。 **2026-11-29 r13 完成**：源/入口/SDK/两側 ABI/AV 独立预期于 r6 冻结；逐页 AC 差额表已按 107 页实跑回填首个失败点（r13 重跑后 8 页构建、73 页卡 `str` 状态载体、15 页 `use`、其余前门具名），原始结果在 `plan-artifacts/plan-1097/t01-probe{,-2}/results.tsv`。后续随 T-03 复验。"  |
 | [x] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 **2026-11-29 r12**：宿主侧已交并落主（auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`，复审四轮 pass）；002 Node Counter 真窗机器码执行成立。**仍不勾**：缺"原中文函数"一腿（D-1097-04）与 OWNER 两项 AC 臂单测，`IF-1068-AC-DESKTOP` 未签（Q-1097-05）。 **2026-11-29 r12/r13 已完成**：编译器侧（可加载模块、回执、装载校验、文本 thunk）与宿主侧（AC 臂、实例副本、派发、读回、证据）均已落主并经独立复审；002 Node Counter 与 Hello／`你好 Auto` 都在真实窗口里由机器码执行；OWNER 的帧/回执/载荷/权限/代际/关闭重开/迟到已验。`IF-1068-AC-DESKTOP` 已签（边界见 §0 r13）。 |
-| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r64 基线 21 页待清 + 026/029 按 dyn 列表合同具名排除；P-01～P-04 与 r48/r50/r51/r59/r60/r64 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 |
-| [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r64 基线 21 页待清；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01～P-04 与 r48/r50/r51 的接线修复已落地）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 **2026-11-30 r49 接线面收口（不勾）**：可平权的装配缺口已补（P-01～P-04＋split/imports/promotion），剩 28 页全部归能力/车道面；页面未全绿，本行保持 open。 |
+| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r64 基线 21 页待清 + 026/029 按 dyn 列表合同具名排除；P-01～P-04 与 r48/r50/r51/r59/r60/r64 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 **2026-12-01 r75 重基线（不勾）**：worktree 已合 master `0072d136d3`（PLAN-1170）；WAVE2 p30 **84/107**，与 p25 同一失败集合、无页转红。23 页分类：4 future（D-1097-11）、4 包单元 `widget` 声明、4 组件前门、3 B 层（PLAN-1172）、2 T-01b2（D-1097-15 缺口 2）、2 `mir.clone-type`（D-1097-16）、4 单页。T-03d 已把 `av.text.case/1` 接入状态车道（`48c7f5e4d3`，D-1097-22 关闭）；D-1097-21 由 1170 T-05 关闭。 |
+| [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r64 基线 21 页待清；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01～P-04 与 r48/r50/r51 的接线修复已落地）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 **2026-11-30 r49 接线面收口（不勾）**：可平权的装配缺口已补（P-01～P-04＋split/imports/promotion），剩 28 页全部归能力/车道面；页面未全绿，本行保持 open。 **2026-12-01 r75**：本行剩余 = `T-01b2` 列表元素桥（031-paint、028 当前首错；D-1097-15 缺口 2）＋ `mir.clone-type`（treeview/filetree；D-1097-16 构造层）共 4 页；其余 19 页已归 D-1097-11（4）、包单元 `widget` 声明（4）、组件前门（4）、PLAN-1172 B 层（3）、单页（4）。本行仍 open。 |
 | [x] T-03c AC-HOST A 层 | work | T-03b（D-1097-13） | 模块内 JSON 值服务：`json.parse/stringify/has_key` 由集合运行时在模块内服务（Design 67 §4），与 AV 逐字节一致（`acmod_json_lane` 11/11），输出跨 4 KiB/1 MiB，`core` 浮点实链并通过装载导入审计。页级：028 越过 json 段（首错→D-1097-21），025 越过 json 段（→B 层 HTTP），031 不动；WAVE2 84/107 持平。**边界**：handler 的实际运行受 D-1097-17 约束（解析值的字符串数超过队列估计即在收尾 `-31`）。B 层另立计划。 |
 | [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。**2026-11-30 r49 挂起（用户裁定）**：剩余 28 页全部是能力/车道面（D-1097-08/09/10/11、D-1097-13 AC-HOST（含 025 的 json stringify）、verify 参数提升、view-escape、MIR clone-type 等；f32 文本显示与 1167 `list_remove` 已于 r64 回收），**不启动复核**；待这些面回收后连同真窗收据一起复核。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。**2026-11-30 r49 挂起（用户裁定）**：前置为 T-04 复核通过且能力面回收；当前 79/107 页级结果与代表页真窗不足以签 `UI-W2-AC`，不得提前合入/归档。 |
 
+T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
+
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r32 | scope: T-03d（`av.text.case/1` 进 AC 状态车道；重基线到 master `0072d136d3`） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}`，两仓已 merge master，树 clean（提交 `48c7f5e4d3`） | task_ids: T-03（部分） | 关闭: **D-1097-22**（本轮修）；**D-1097-21**（PLAN-1170 T-05 已修，本轮复验后关闭） | evidence: `t03d_lowercase_full_unicode_sweep`（全 Unicode 对 `str::to_lowercase`，含 Final_Sigma `AΣΣ`／`ΟΔΟΣ`）、`the_case_instructions_lower_on_the_stateful_lane`（真 PE，撤臂即红在原始 `av.text.case/1`）；`cargo t ace-native` 437/414/23 红（红集＝D-1129-06 ×22 + D-1142-05 ×1，无新增）；WAVE2 p30 **84/107**，与 p25 同集合、无转红 | 未交: 剩余 23 页能力面（4 future＝D-1097-11、4 包单元 widget、4 组件前门、3 B 层 PLAN-1172、2 D-1097-15 缺口 2、2 D-1097-16、其余 4）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: T-03 继续清页（先 D-1097-15 缺口 2 / D-1097-17 运行期门槛），或按用户裁定。
+
+2026-12-01 stage: new | plan_id: PLAN-1097 | plan_revision: r31 | scope: B 层专项交接 | PLAN-1172 已立项。T-03 负责全量原页复验，T-04/T-09 待原验收齐。本次更新计划与依赖说明。
 
 2026-12-01 stage: merge | plan_id: PLAN-1097 | plan_revision: r30 | scope: T-03c（AC-HOST A 层，模块内 JSON 值服务）阶段落主，非归档 | outcome: pass | master: auto-lang **`c865bf73e9`**（合并 `plan-1097-dev@0c302a5010`，含 `6ae23f27c5` 实现＋`c63f8d13c1` 修复，auto-ui 无改动） | gate: **合并后 master 树实跑**——`cargo t ace-native` **401 run / 378 过 / 23 红 / 19 skipped**（红集＝基线：22 `sched_m2_1067`＝D-1129-06、1 `console_out_native_1041`＝D-1142-05；`acmod_json_lane` 11/11、`acmod_package_lane` 7/7 在内）；master 代码与门禁验证过的分支尖端逐文件一致。落主前在合并后的分支树上另跑：`cargo t ace-av` 2002/1981/21（20 条外部工具链环境红＋1 条 master 既有红 D-1097-19）、`ace-core --lib` 128 过/2 红（基线对）。冻结提交上另有两条**隔离重放绿**的环境红：`audit1032_ntx_02…`（`拒绝访问 os error 5`，经 prepared 工具环境重放 PASS）与 `sys973_v03…`（wall budget） | 设计: Design 67 r1 评审 `needs_revision`（`core` 浮点优先、`stringify` 容量契约）→ r2 修订 → 用户裁定实施 A 层；实施回填 §4.6 | 复审: 本行为阶段合入门，非 T-04 独立复核（T-04/T-09 仍按 r49 用户裁定挂起） | spec 增量: 无新增（Design 67 §4.6 为实施回填；`native-instance-state.md` 等规范待 B 层或 T-04 时一并沉淀） | 页级: WAVE2 p25 84/107 持平、无页转红；028/025 越过 json 段 | worktree: `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}` 保留，已折叠 master | 未 push | next: D-1097-17（运行期门槛，归 PLAN-1165 的 epoch 队列设计）／D-1097-21（028 当前首错）／B 层设计另立计划。
 
@@ -1551,3 +1561,46 @@ auto-lang 提交 `6ae23f27c5`（实现）＋ `c63f8d13c1`（普查抓到的 lowe
 - **未做**：B 层（`back.api` Http、`editor.cursor-*`、router/file）——另立计划、独立评审；D-1097-21（028 当前首错）；
   D-1097-16 构造层；D-1097-15 缺口 2（031）；D-1097-17 本身（归 PLAN-1165 的 epoch 队列设计）。
   `json.number-f32` 在 AGE 源面没有 callee，lowering 臂已接但无源级用例。T-04/T-09 仍按 r49 挂起。
+
+### 2026-12-01 r75 · T-03d：`av.text.case/1` 进 AC 状态车道；D-1097-21 由 1170 关闭
+
+auto-lang 提交 `48c7f5e4d3`（`plan-1097-dev`，base = 合入 master `0072d136d3` 后的树）；auto-ui 无代码改动。
+
+- **先做重基线（本轮第一件事）**：worktree 落后 master 一个 PLAN-1170 提交（`0072d136d3`，
+  "AC native semantic families"），该提交也改 `native/src/lower.rs`（+518 行）。两仓 `plan-1097-dev`
+  先 `git merge master`（无冲突）再动代码；**未在旧基线上做任何修改**。
+- **D-1097-21 已由 1170 T-05 关闭**：`FieldGet` 的 `Str` 叶现在读字段对 → `ac_rt_own_clone` →
+  `replace_owned_text`，028 越过 `palette_rank`。债务表已改写为关闭（不是本计划修的）。
+- **本轮修的 D-1097-22（`av.text.case/1`）**：
+  - 运行时 `ac_rt_own_lower`（与 upper 同 ABI 形状）。小写表 `generated/lower_table.inc`（1488 条）
+    由 **AV 自己的参考**（`av-core/src/av.rs:6910` = `str::to_lowercase`）逐 scalar 扫描生成；
+    `generated/sigma_tables.inc` 由 **Final_Sigma 规则本身**反推 `Cased`/`Case_Ignorable`，
+    所以 `ΟΔΟΣ`→`οδος`、`AΣΣ`→`aσς`。
+  - lowering 的 `StrUpper`/`StrLower` 接纳 `LowerMode::Stateful`。
+  - **两个测试**：`plan1170_t05_text::t03d_lowercase_full_unicode_sweep`（全 Unicode 逐 scalar ＋
+    22 整串样本对 `str::to_lowercase`，含畸形 UTF-8／短缓冲拒绝、ASCII-only 负控）；
+    `acmod_state_lane::the_case_instructions_lower_on_the_stateful_lane`（真 PE 构建/装载/派发/读回）。
+    撤掉 lowering 臂 → 该用例红在原始 `av.text.case/1` 拒绝（**双向实测**）。
+  - 实现期间测试抓到一处真错：首版 Final_Sigma 只查前向，`AΣΣ` 错成 `aςς`；补 `cased_follows` 后对齐。
+- **页级（WAVE2 p30，107 输入，prepared 运行时）**：**84/107 持平、无页转红、无页翻转**。
+  与 p25 相比只有两页首错前移：028 → `PLAN-1167 T-01b2`（D-1097-15 缺口 2）、041 → 包单元的
+  `expected fn, found widget`。run 口径必须用 **prepared 清单**里的两个 lib
+  （`ACE_TEXT_RUNTIME_LIB` + `ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB`）；用
+  `experimental/ace/target/**` 下的手建 lib 会因 `in-process` feature 缺失而多出 12 页
+  `ExitProcess` 假红（本轮实测过，已排除）。
+- **门禁**（worktree，`cargo t ace-native`，prepared 后）：**437 执行 / 414 过 / 23 红 / 0 ignored**，
+  红集＝基线（22 `sched_m2_1067`＝D-1129-06、1 `console_out_native_1041`＝D-1142-05），
+  **无新增红**；`acmod_state_lane` 8/8、`plan1170_t05_text` 5/5 在内。
+- **剩余 23 页分类（本轮实测，用于 T-03 收尾排序）**：
+  | 类 | 页数 | 归口 |
+  |---|---|---|
+  | model 字段是 `future`（`expected list/record, found future`） | 4 | D-1097-11 await 桥 |
+  | 包单元里的 `widget` 声明（`expected fn, found widget`） | 4 | 包单元组件前门（未立项，见下） |
+  | `widget-view-unsupported` / component slice 形状 | 4 | 组件前门能力面 |
+  | B 层宿主态（`http.client/1` ×2、`editor.cursor-*` ×1） | 3 | PLAN-1172 |
+  | `T-01b2` 列表元素桥（D-1097-15 缺口 2） | 2 | 本计划 T-03b |
+  | `mir.clone-type`（D-1097-16 构造层） | 2 | 本计划 T-03b |
+  | 其余单页（`view-escape`／`module-missing`／`move-required`／`clone`） | 4 | 逐页 |
+- **未做**：上述 23 页的能力面（除已列的 T-03b 两条）；T-04 独立复核与 T-09 签发仍按 r49 用户裁定挂起——
+  **`UI-W2-AC` 未签发**，985 也未签收；107 分母尚未清零，真窗帧与交互证据未齐。
+
