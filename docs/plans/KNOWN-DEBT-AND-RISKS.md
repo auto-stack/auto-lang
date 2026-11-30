@@ -6444,13 +6444,12 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
 - **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
 
-## D-1073-01 — ACE Vue lane 不派生"handler 内调用后端 API"（OPEN，2026-11-30 PLAN-1073 登记）
+## D-1073-01 — 契约调用 handler 无 lane 原生派生（收窄；OPEN，2026-11-30 PLAN-1073 登记，同日按用户裁定部分闭合）
 
-- **现象**：`AUTO_UI_ACE_VUE=1` 下 `app.at` 的 handler 若调用 `use back.api` 的函数，生成报 `ace.vue-lane-unsupported`，缺席如 `App[.Add/.Load/.Rename/.Sum]`，且该键下不回退旧道。
-- **影响**：Tauri（及 WEB）工程的前端无法经 lane 产物调用后端；V-TS-CONSUMER-UI 的 Tauri 格只覆盖 UI 面，前端→`@/lib/api` 仅文本层验证（`p1073_ipc_client_and_commands_match_the_backend_contract`）。
-- **owner**：PLAN-1072 残余（`#6p` 分支内调用形→通道调用承载）/ 982 联合门。
-- **关闭条件**：lane 可派生带后端调用的 handler，真实 Tauri 窗口里由 UI 操作触发 invoke 并渲染结果（永久窗口用例）。
-
+- **已闭（2026-11-30 用户裁定后）**：`use back.api: …` 的契约函数调用被承载判定接受（与 Http 效应族同等），handler 由受检旧道体承载并以具名诊断 `ace.vue-lane-carried` 放行；承载体由旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。真窗收据：`p1073_window_ui_handler_calls_the_backend`（点「Add」→ `Last: 3 from-ui`；撤掉 `allow-add-note` 后同一点击不产生记录）、`p1073_generate_ui_tauri_runs_the_ace_vue_lane_with_backend_and_ipc` ②b（`@/lib/api` 导入 + `await add_note(`）。
+- **残余（OPEN）**：handler body 仍由旧道受检体承载，**不是 lane 原生派生**；通用的"分支内调用形→通道调用承载"（1072 `#6p` 谱系）与 lane 侧对承载体本身的语义重放仍未交。
+- **owner**：ACE Vue lane（1072 残余）/ 982 联合门。
+- **关闭条件**：lane 原生派生契约调用 handler body（不再依赖旧道体），且真窗用例在 lane 原生实现上复跑通过。
 ## D-1073-02 — 983 的 ACE A2R 腿未接入 Tauri 后端面（OPEN，2026-11-30 PLAN-1073 登记，候选）
 
 - **现象**：`AUTO_WEB_A2R_ENGINE=ace` 只作用于 HTTP 服务端生成；Tauri 后端 crate 一律走既有 a2r 转译道。

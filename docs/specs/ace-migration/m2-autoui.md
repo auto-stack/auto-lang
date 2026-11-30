@@ -1422,11 +1422,11 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 ### 验证入口
 
 - 显式构建车道 `cargo run -p auto-ui-tools --features ace-vue --example plan1073_tauri_build`：生成→安装→`tauri init`→接线→`vite build`→内嵌 dist→`cargo build`，产出 `app-allowed.exe`、撤权变体 `app-denied.exe` 与来源 `stamp.json`。日用测试不触发编译。
-- 真实窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`：invoke 形状、Channel 事件、撤权拒绝、WM_CLOSE 关闭与重开、lane 前端存活；预备缺失或陈旧为具名失败。门控未设时不执行（条件排除，不充 PASS）。
+- 真实窗口档 `AUTO_UI_TAURI_E2E=1 cargo test -p auto-ui-tools --features ace-vue --test plan1073_tauri_window -- --test-threads=1`：invoke 形状、Channel 事件、撤权拒绝、WM_CLOSE 关闭与重开、lane 前端存活，以及 **V-TS-CONSUMER-UI 的 Tauri 格**（生成界面 handler 点击 → 生成客户端 `await add_note(…)` → 页面显示后端返回记录；负控=撤掉该命令授权后同一点击不产生记录）。预备缺失或陈旧为具名失败。门控未设时不执行（条件排除，不充 PASS）。
 
 ### 边界
 
-- ACE Vue lane **不派生**在 handler 内调用后端 API 的源（`ace.vue-lane-unsupported`，旧道回退禁用）。Tauri 的前端→`@/lib/api` 这一步只在文本层验证。
+- ACE Vue lane **不派生**在 handler 内调用后端 API 的 body；此类 handler 由**受检旧道体承载**（具名诊断 `ace.vue-lane-carried`，逐名在案，不静默回落）：`use back.api: …` 的契约函数调用与 Http 效应族同等视为承载的有效原因，承载体经旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。其它域外调用仍是具名缺席硬拒。handler body 的 **lane 原生派生**（而非旧道承载）仍归 1072 `#6p` 残余（债务 D-1073-01）。
 - 后端函数体沿既有 a2r 转译道；多文件 ACE A2R 后端闭包归 PLAN-1074，983 的 ACE A2R 腿未接入本面。
 - `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）由终审一次性实跑成立，无永久用例。
 - 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。
