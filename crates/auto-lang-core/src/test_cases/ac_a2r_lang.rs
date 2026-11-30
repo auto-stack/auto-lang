@@ -204,13 +204,28 @@ pub fn run_language_check(
         "nonce": "0".repeat(64),
     });
     let mut request = request;
-    // PLAN-1168 T-04: module-scope globals need the PACKAGE front door (the
-    // binder's global graph + init chain). A row declaring the packages
-    // capability compiles its single file as one package module.
+    // PLAN-1168 T-04: module-scope globals and `use` module graphs need the
+    // PACKAGE front door (the binder's global graph + init chain). The case's
+    // fixture modules (the `#### <file>.at` sections) ride the request as
+    // additional same-package modules.
+    let extra_files: Vec<serde_json::Value> = case
+        .files
+        .iter()
+        .filter(|f| f.virtual_path != case.entry_path)
+        .map(|f| {
+            serde_json::json!({
+                "path": f.virtual_path,
+                "text": String::from_utf8_lossy(&f.bytes).to_string(),
+            })
+        })
+        .collect();
+    if !extra_files.is_empty() {
+        request["files"] = extra_files.into();
+    }
     if caps
         .iter()
         .any(|c| c == "ac.source.modules.packages/v1")
-        && case.files.len() == 1
+        || request.get("files").is_some()
     {
         request["package"] = "app".into();
     }
