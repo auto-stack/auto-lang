@@ -6418,13 +6418,18 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为
   `mn.backend.lowering: d___age_ev_on_PaintHit: native text display requires an integer input`
   （`lower.rs` 的 `TextDisplay` 臂）。
-- **判断**：`TextDisplay` 现在只接受整数（`ac_rt_own_from_int` 一路）。031 的 `PaintHit` handler
-  要把**文本**（含 f-string 拼接出的 owned 文本）送进文本显示叶，而状态车道没有"文本→文本显示"
-  的分支（`TextDisplay` 的源码注释只写了"Render the checked integer lane as decimal owned text；
-  a text input copies (a display leaf of a `str` is the text itself)"，但**代码里没有那个分支**）。
-- **归口**：`TextDisplay` 增加文本输入分支（读 `(p,l)` 直接 `ac_rt_own_from_lit` 拷贝）。
-  体量小，但需先确认它对 031 之后的首错是否足够；当前无已立项计划。
-- **关闭条件**：031 越过该处并复验；有定向用例（文本绑定送进文本叶）。
+- **定位（r76 实查，更正初判）**：`TextDisplay` **确实有**文本分支（`Str|StrView` → `ac_rt_own_clone`），
+  所以不是"缺文本分支"。用 `ACE_DUMP_MIR` 取 `PaintHit` 的 MIR：命中的两条是
+  `ListGet { dst: 216, base: 5, index: 28 }` → `TextDisplay { dst: 217, src: 216 }`，
+  而 216 的槽型是 **`Dyn`**（`ty=1`）——元素的动态值直接送进文本显示叶。
+  其余 4 条 `TextDisplay` 的 src 都是 `ty=5`（文本），本来就能走。
+- **归口**：`TextDisplay`（以及同族的 Dyn 消费点）需要"`Dyn` → 文本"的具名物化——
+  运行期没有可直接用的帮助函数（`mn_coll_str_to_owned`/`mn_coll_str_copy` 都只认 `TEXT` 节点，
+  `mn_coll_dyn_take` 要求精确的 4-word 类型描述符）。这与 **D-1097-24**（状态根 `dyn` 元素没有
+  宿主值型）是同一个能力面：**dyn 元素的具名值型/读取桥**。
+- **归口（合并）**：与 D-1097-24 合并为一个能力计划（"dyn 元素的状态根值型与读取"），
+  当前无已立项计划。不能按"小改"处理。
+- **关闭条件**：031 越过该处并复验；有定向用例（dyn 元素读入文本叶）。
 
 ## D-1097-21 — 从借用的记录形参取 `str` 字段被 lowering 拒（**已关闭 2026-12-01：PLAN-1170 T-05 已修**）
 

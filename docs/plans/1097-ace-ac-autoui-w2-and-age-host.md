@@ -462,7 +462,7 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r33 | scope: T-03e（列表元素读改走 Cell 桥；D-1097-15 缺口 2 关闭） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/auto-lang`，树 clean（提交 `cbb1b92ad4`） | task_ids: T-03（部分） | 关闭: **D-1097-15**（缺口 1 r69 ＋ 缺口 2 本轮） | 新登记: **D-1097-24**（028 状态根 `dyn` 元素，与 D-1097-14 同族）、**D-1097-25**（031 `TextDisplay` 文本输入） | evidence: `acmod_package_lane::a_dynamic_list_element_reads_into_an_owned_text_cell`（包 fn 收裸 `List`，即 031 的 `px_node` 形状；撤臂即红在原始 `T-01b2`——owned `[]str` 夹具到不了该臂，已删）；`cargo t ace-native` **438/415/23**（红集＝基线，无新增）；WAVE2 p33 **84/107**、无页转红、两页首错前移 | 未交: 23 页能力面（4 future＝D-1097-11、4 包单元 widget＝D-1097-23、4 组件前门、3 B 层 PLAN-1172、1 D-1097-24、1 D-1097-25、2 D-1097-16、4 单页）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: D-1097-25（体量小，可直接做）→ D-1097-16 构造层 → 其余能力面立项。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r33 | scope: T-03e（列表元素读改走 Cell 桥；D-1097-15 缺口 2 关闭） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/auto-lang`，树 clean（提交 `cbb1b92ad4`） | task_ids: T-03（部分） | 关闭: **D-1097-15**（缺口 1 r69 ＋ 缺口 2 本轮） | 新登记: **D-1097-24**（028 状态根 `dyn` 元素，与 D-1097-14 同族）、**D-1097-25**（031 `TextDisplay` 遇 `Dyn` 槽；`ACE_DUMP_MIR` 实查，与 24 同面） | evidence: `acmod_package_lane::a_dynamic_list_element_reads_into_an_owned_text_cell`（包 fn 收裸 `List`，即 031 的 `px_node` 形状；撤臂即红在原始 `T-01b2`——owned `[]str` 夹具到不了该臂，已删）；`cargo t ace-native` **438/415/23**（红集＝基线，无新增）；WAVE2 p33 **84/107**、无页转红、两页首错前移 | 未交: 23 页能力面（4 future＝D-1097-11、4 包单元 widget＝D-1097-23、4 组件前门、3 B 层 PLAN-1172、1 D-1097-24、1 D-1097-25、2 D-1097-16、4 单页）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: D-1097-24/25 合并为 dyn 元素能力计划（需立项）→ D-1097-16 构造层 → 其余能力面。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r32 | scope: T-03d（`av.text.case/1` 进 AC 状态车道；重基线到 master `0072d136d3`） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/{auto-lang,auto-ui}`，两仓已 merge master，树 clean（提交 `48c7f5e4d3`） | task_ids: T-03（部分） | 关闭: **D-1097-22**（本轮修）；**D-1097-21**（PLAN-1170 T-05 已修，本轮复验后关闭） | evidence: `t03d_lowercase_full_unicode_sweep`（全 Unicode 对 `str::to_lowercase`，含 Final_Sigma `AΣΣ`／`ΟΔΟΣ`）、`the_case_instructions_lower_on_the_stateful_lane`（真 PE，撤臂即红在原始 `av.text.case/1`）；`cargo t ace-native` 437/414/23 红（红集＝D-1129-06 ×22 + D-1142-05 ×1，无新增）；WAVE2 p30 **84/107**，与 p25 同集合、无转红 | 未交: 剩余 23 页能力面（4 future＝D-1097-11、4 包单元 widget、4 组件前门、3 B 层 PLAN-1172、2 D-1097-15 缺口 2、2 D-1097-16、其余 4）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: T-03 继续清页（先 D-1097-15 缺口 2 / D-1097-17 运行期门槛），或按用户裁定。
 
@@ -1600,7 +1600,7 @@ auto-lang 提交 `48c7f5e4d3`（`plan-1097-dev`，base = 合入 master `0072d136
   | 包单元里的 `widget` 声明（`expected fn, found widget`） | 4 | **D-1097-23**（本轮定位：包单元只持普通包项，多组件派生是能力面，未立项） |
   | `widget-view-unsupported` / component slice 形状 | 4 | 组件前门能力面 |
   | B 层宿主态（`http.client/1` ×2、`editor.cursor-*` ×1） | 3 | PLAN-1172 |
-  | `T-01b2` 列表元素桥（D-1097-15 缺口 2） | 2 | **r76 已关闭**（T-03e）：028→D-1097-24、031→D-1097-25 |
+  | `T-01b2` 列表元素桥（D-1097-15 缺口 2） | 2 | **r76 已关闭**（T-03e）→ 028 转 D-1097-24、031 转 D-1097-25（两者同属 dyn 元素能力面） |
   | `mir.clone-type`（D-1097-16 构造层） | 2 | 本计划 T-03b |
   | 其余单页（`view-escape`／`module-missing`／`move-required`／`clone`） | 4 | 逐页 |
 - **未做**：上述 23 页的能力面（除已列的 T-03b 两条）；T-04 独立复核与 T-09 签发仍按 r49 用户裁定挂起——
@@ -1623,10 +1623,13 @@ auto-lang 提交 `cbb1b92ad4`（`plan-1097-dev`）；auto-ui 无代码改动。
 - **页级（WAVE2 p33，prepared 运行时）**：**84/107，无页转红**，但两页都越过 `T-01b2`：
   - **028-launcher** → `state cell ranked has dyn elements; the host value model carries
     scalar/str/record list elements only`（记 **D-1097-24**）
-  - **031-paint** → `native text display requires an integer input`（记 **D-1097-25**）
+  - **031-paint** → `native text display requires an integer input`（记 **D-1097-25**）。
+    **MIR 实查更正**：`TextDisplay` 的文本分支本来就在；命中的是
+    `ListGet → TextDisplay` 且源槽型为 **`Dyn`**——即 dyn 元素直接进文本叶。
+    与 D-1097-24 同属"dyn 元素具名值型/读取桥"这一能力面，**不是小改**。
 - **门禁**：`cargo t ace-native` **438 run / 415 过 / 23 红**——用例数 +1（新用例），
   红集与基线逐名相同（22 `sched_m2_1067`＝D-1129-06、1 `console_out_native_1041`＝D-1142-05）。
 - **关闭**：D-1097-15 整条关闭（缺口 1 r69、缺口 2 本轮）。031 的后续首错转由 D-1097-25 承接。
-- **未做**：D-1097-24（状态根 `dyn` 元素宿主值型，与 D-1097-14 同族）、D-1097-25（`TextDisplay` 文本输入分支）；
+- **未做**：D-1097-24（状态根 `dyn` 元素宿主值型，与 D-1097-14 同族）、D-1097-25（`TextDisplay` 的 `Dyn` 源，与 24 同面；初判"缺文本分支"已被 MIR 实测推翻）；
   T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
 
