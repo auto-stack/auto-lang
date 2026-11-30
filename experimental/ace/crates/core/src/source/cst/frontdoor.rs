@@ -3904,8 +3904,12 @@ fn replace_style_in_entry_expr(
             }
         }
         crate::source::ast::ExprKind::Call { callee, .. } => {
+            // PLAN-1097 T-03b: only a `style` entry is the style surface. An
+            // imported function call in another entry (a `for` iterable, a
+            // computed value inlined into the tree) is an ordinary call and
+            // must not be reported as a pending style call.
             if lits.contains_key(&callee.name)
-                || imports.contains(&callee.name)
+                || (entry_key == "style" && imports.contains(&callee.name))
                 || (scope == StyleScope::Component && entry_key == "style")
             {
                 return Err(crate::atom_text::Diagnostic::new(
