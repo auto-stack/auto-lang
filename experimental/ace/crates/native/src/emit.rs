@@ -614,12 +614,15 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
             || matches!(
                 cell,
                 Some(MirType::Str | MirType::StrView | MirType::Record(_))
-            );
+            )
+            // PLAN-1167 L1: a list cell holds the collections runtime handle
+            // (the element shape is admitted by the root layout).
+            || matches!(cell, Some(MirType::List(_)));
         if !carrier {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",
                 format!(
-                    "cell `{}` has no state-root carrier: the lane carries scalars, `str` and records",
+                    "cell `{}` has no state-root carrier: the lane carries scalars, `str`, records and list handles",
                     global.name
                 ),
             ));

@@ -306,13 +306,25 @@ pub fn emit_function(
             Some(MirType::F32) if mode.wide_carriers() => {
                 SlotRep::Wide(fb.declare_var(types::I32))
             }
+            // PLAN-1167 L1: a list value rides the collections handle
+            // (PLAN-946 already crosses it as an I64 in the private ABI).
+            Some(MirType::List(_)) if mode.wide_carriers() => {
+                SlotRep::Wide(fb.declare_var(types::I64))
+            }
+            // A list slot in the scalar-only lane stays a named rejection
+            // (PLAN-1167 admits it only where wide carriers exist).
+            Some(MirType::List(_)) => {
+                return Err(format!(
+                    "slot {si} type {} (list) needs the wide-carrier lane",
+                    s.ty
+                ))
+            }
             Some(
                 MirType::I64
                 | MirType::U64
                 | MirType::F32
                 | MirType::F64
                 | MirType::Fn(_)
-                | MirType::List(_)
                 | MirType::Variant(_)
                 | MirType::Place(_)
                 | MirType::Closure(_)

@@ -182,6 +182,35 @@ fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> 
     Ok(offs)
 }
 
+/// Whether a list element shape can cross the root cell and the host
+/// read-back protocol (Design 66 §3/§4): scalar, owned `str`, or a record whose
+/// leaves are those. Anything else is a named rejection.
+fn list_element_shape(module: &MirModule, elem: u32) -> Result<(), MnError> {
+    match module.types.get(elem as usize) {
+        Some(
+            MirType::I32
+            | MirType::Bool
+            | MirType::Char
+            | MirType::I8
+            | MirType::U8
+            | MirType::U32
+            | MirType::F32
+            | MirType::I64
+            | MirType::U64
+            | MirType::F64
+            | MirType::Str
+            | MirType::StrView,
+        ) => Ok(()),
+        Some(MirType::Record(_)) => Ok(()),
+        other => Err(MnError::Unsupported(
+            "acmod.state.unsupported-element",
+            format!(
+                "list element type {other:?} is outside the root/host read-back surface"
+            ),
+        )),
+    }
+}
+
 /// Compute the root layout of `module`.
 pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
     let mut cells = Vec::with_capacity(module.globals.len());
@@ -214,6 +243,22 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
                 str_offsets: str_offsets.into_iter().map(|o| at + o).collect(),
             });
             at += (size + 7) & !7;
+            continue;
+        }
+        if let Some(MirType::List(element)) = mirrored {
+            // PLAN-1167 L1: a list cell holds the collections runtime handle.
+            // The element shape must be one the host read-back can describe;
+            // anything else is refused by name (Design 66 §3).
+            list_element_shape(module, element.elem)?;
+            cells.push(CellSlot {
+                offset: at,
+                width: CELL_STRIDE,
+                carrier: Some(types::I64),
+                is_str: false,
+                record_size: 0,
+                str_offsets: Vec::new(),
+            });
+            at += CELL_STRIDE;
             continue;
         }
         let carrier = emit::scalar_global_carrier(mirrored).ok_or_else(|| {
@@ -714,4 +759,64 @@ pub fn emit_entry_wrapper_coff(
     om.finish()
         .emit()
         .map_err(|e| MnError::Backend(format!("emit {wrapper}: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ace_av_core::contract::MIR_OWNED_SCHEMA;
+    use ace_av_core::mir::{ListTypeRef, MirGlobal, OwnerScope};
+
+    fn module_with(types: Vec<MirType>, globals: Vec<MirGlobal>) -> MirModule {
+        let mut mir = MirModule::new(OwnerScope {
+            schema: MIR_OWNED_SCHEMA.into(),
+            module: "p1167".into(),
+        });
+        mir.types = types;
+        mir.globals = globals;
+        mir
+    }
+
+    /// PLAN-1167 T-01a: a `List` cell takes an 8-byte handle slot in the root.
+    #[test]
+    fn a_list_cell_takes_an_eight_byte_handle_slot() {
+        let mir = module_with(
+            vec![MirType::I32, MirType::List(ListTypeRef { elem: 0 })],
+            vec![MirGlobal {
+                name: "rows".into(),
+                ty: 1,
+                mutable: true,
+            }],
+        );
+        let layout = layout(&mir).expect("a list cell lays out");
+        assert_eq!(layout.cells.len(), 1);
+        assert_eq!(layout.cells[0].width, CELL_STRIDE);
+        assert_eq!(layout.cells[0].offset, HEADER_BYTES);
+        assert!(layout.cells[0].carrier.is_some(), "the handle rides a word");
+        assert!(!layout.cells[0].is_str);
+    }
+
+    /// PLAN-1167 T-01a: an element shape the host cannot read back is refused
+    /// by name, not laid out.
+    #[test]
+    fn an_unsupported_list_element_is_a_named_rejection() {
+        let mir = module_with(
+            vec![
+                MirType::I32,
+                // List<List<int>>: nested containers stay outside the surface.
+                MirType::List(ListTypeRef { elem: 2 }),
+                MirType::List(ListTypeRef { elem: 0 }),
+            ],
+            vec![MirGlobal {
+                name: "grid".into(),
+                ty: 1,
+                mutable: true,
+            }],
+        );
+        let error = layout(&mir).expect_err("nested list elements are refused");
+        assert!(
+            format!("{error}").contains("acmod.state.unsupported-element"),
+            "{error}"
+        );
+    }
 }
