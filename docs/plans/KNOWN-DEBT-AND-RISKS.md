@@ -6301,6 +6301,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
 - **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
+- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待 PLAN-1171 审计/立项；N1/N3/F1（D 类 44）归 PLAN-1164。
 
 ## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
 
@@ -6342,7 +6343,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
 - **影响**：5 行覆盖暂不可判真；不影响其余 260 条已转 PASS 行与 AV 车道（AV 视图 620 PASS 与 3 条具名基面红不变）。
-- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03 交后续计划/1068 台账）。
+- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择；**PLAN-1170 T-05** 负责 AV 等价判定（修或按已接受差异记档），验收 owner 1068。
 - **关闭条件**：五条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）

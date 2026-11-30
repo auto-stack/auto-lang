@@ -1,0 +1,167 @@
+---
+plan_id: PLAN-1170
+status: drafting               # drafting → executing → execution_done → reviewed → archived
+feature_name: ac-native-semantic-families
+author: [Codex]
+created_at: 2026-11-30
+updated_at: 2026-11-30
+
+# /auto-plan:review 结束时填写：
+supersedes_spec_components: [docs/specs/auto-ac/language-native-lane.md]
+new_spec_components: [docs/specs/auto-ac/native-scheduler-and-unwind.md]
+touched_goals: [GOAL-002, GOAL-016]
+
+affects: [auto-ac, ace-migration, auto-test-case]
+current_step: 0
+total_steps: 8
+---
+
+# [PLAN-1170] AC 原生语义面补齐（调度臂 / 错误展开 / 闭包容器 / 剩余指令面）
+
+## 0. 变更摘要
+
+PLAN-1163 把直接 AC 视图从 21 行接到 **264 PASS / 623 行**（语言源原生车道：
+`ac/mir-native-language-v1`），并冻结了 359 条跳过行的逐行归属。剩余缺口按根因分成五类：
+
+| 类 | 行数（ac-direct 视图） | 根因 | owner |
+|---|---|---|---|
+| A 原生后端语义 | **~102** | 调度臂未接 33；`mn.invoke` 错误展开 17；closures+容器（List/Variant）21；其余指令/类型（FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/verify）31 | **本计划** |
+| B 前端面 | 78 | `source.undefined` 58、`source.cte.unserved` 9、nested-fn 7、nil-op 3、iterate 1 | 前端面计划（1171，T-01 后立） |
+| C AV/原生语义分歧 | 5 | `D-1163-02` trap 70 vs AV 42 | 本计划 T-05 裁定或记档 |
+| D 面域/观测 | 44 | N1 auto-script 10、N3 文本返回值 18、F1 FFI 16 | PLAN-1164 |
+| E 未测/原族标签 | ~128 | packages/多文件 C1 113、C2 12、C4 3 | T-01 审计后归 1171/1164 |
+
+**本计划只承接 A（含 C 的裁定）：目标 AC ≈ 366/623（约 59%）**，不承诺单独把 AC 补到 AV 的
+620；完整齐平需要 A+B+C+D+E 四条线合流（D 见 1164，B/E 见 1171，C 见本计划裁定）。这是对
+“1170 能否补齐所有缺口”的明确回答：**不能单独补齐，但它是最大的一块（约 102 行）**。
+
+## 1. 目标
+
+- 在语言原生车道上接通**调度臂**：语言 lowering 产出的 SCHED_*/`__sched_*` 单元按 1167/1067
+  的调度车道契约发射，`17_async` 等族从具名 `sched-lane` 转 PASS。
+- 实现**错误展开**（`Invoke/Raise` 终止子）在原生面的等价执行（失败值分支 / landing pad 的
+  加法方案），`13_errors`/`14_generators` 的 `mn.invoke` 行转 PASS 或按 C 类记档。
+- 接通 **closures + 容器**：闭包单元携带 List/Variant 槽与容器指令（或按能力路由到
+  collections 单元契约），`07_collections`/`15_generics` 的 `mn.unsupported.type` 行转 PASS。
+- 补齐**剩余指令面**：FieldMove/owned 字段提取、ListFieldView、StrFind/StrTrim/StrUpper、
+  float 打印（实现或具名边界）、窄类型运算、`function-kind` 的 Method 单元。
+- 对 `D-1163-02` 五条 trap 语义分歧给出**裁定**（修到 AV 等价或更新行预期并记档），不留悬空。
+- 非目标：不改 AV/A2R/Gen1 判据；不承接 N1/N3/F1（1164）与 frontend/packages 面（1171）；
+  不做第二前端；不改变已转 PASS 的 264 行判据。
+
+## 2. 架构方案
+
+- **调度臂**：`ace-native` 已有 `Arm::Sched`（`sched_native_build`/`emit_sched_unit_coff`/
+  `SchedCtx`）。本计划新增语言 lowering → 调度单元的构建适配（任务序言/`.is_task` 形状与
+  `sched_callees` 表对齐），并按 PLAN-1067 的串行/预算契约链接运行；不新造调度运行时。
+- **错误展开**：`Terminator::Invoke/Raise` 是 AV 的既有语义；原生面需要一个**加法**方案
+  （优先“失败值 + 显式分支”把 Invoke 降为普通控制流，避免引入 SEH/landing pad 平台依赖；
+  若不可行则落具名边界）。T-01 先出决策记录，不在未定案前改 ISA 形状。
+- **闭包+容器**：复用 1163 的 routing；为 closures 单元扩展容器槽/指令的发射（或把带容器的
+  闭包单元交给 collections 单元的 cell 契约），保持既有 264 行不变。
+- **剩余指令**：按族逐个接运行期（collections-runtime / text-runtime）或具名边界；
+  float 打印按 console/1 文案格式决定实现或具名（`language-native-lane.md` §5 记录）。
+- 所有新能力只对 Language 臂生效；AV/标量/数字/Stateful 臂零行为变化。
+
+## 3. 技术栈
+
+Windows x64 MSVC、ACE CST 语言前端 + 共享 Typed MIR、`ace-native`（`LowerMode::Language`、
+closures/collections/sched 发射器）、`ace-collections-runtime`、`ace-sched-runtime`、
+rust-lld、TestCase AutoDown（`--target ac`）。实施专树
+`D:/autostack/.wt/lang-1170/auto-lang`，分支 `plan-1170-dev`，材料目录
+`D:/autostack/plan-artifacts/plan-1170/`。
+
+## 4. 需求分析与背景调查
+
+- 依据 [Design 64](../design/64-cst-language-native-bridge.md)、[归档 PLAN-1163](archive/1163-ace-cst-language-native-bridge.md)
+  的族表与 §9 证据、[language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4/§5、
+  [m2-denominator delta-2026-11-30](../specs/ace-migration/m2-denominator.md)、PLAN-1067（调度臂）、
+  PLAN-1164（面域）与 PLAN-1068（三端验收）。
+- 冻结输入（1163 归档轮）：ac-direct 623 = 264 PASS + 359 SKIP；A 类 102 行的实测消息分布：
+  `sched-lane` 33、`mn.unsupported.type` 21、`mn.invoke` 17、`mn.unsupported.instruction` 13、
+  FieldMove 4、backend.lowering 其余 5、text-scan 2、float 打印 2、function-kind 2、
+  runtime-value 3、admit.mir 1、verify 1。
+- 代码接缝：`driver.rs` 的 Language 臂与 routing；`closures_lower.rs`/`collections_lower.rs`
+  的容器与打印面；`sched.rs` 的 `emit_sched_program_objects`/`sched_callees`；
+  `ace-lowering` 的 `Terminator::Invoke/Raise` 产出；`collections-runtime` 的 `mn_coll_*` 面。
+- 约束：1163 已转 PASS 的 264 行不得回退；AV 视图 620 PASS + 3 条既有基面红不变；固定组与
+  `cargo t` 纪律按仓规；Linux/WSL 腿不在 Windows 执行（2026-11-14 裁定）。
+
+## 5. 详细设计
+
+### 5.1 T-01 缺口审计与决策（先冻结分母）
+
+对 A 类 102 行逐行复核（1163 的诊断证据 + 当前代码），产出：
+1) 每行的**接缝分类**：调度/错误展开/闭包容器/指令/运行期符号/入口；
+2) 调度臂与 Invoke/Raise 的**加法方案决策**（Design 65 或等价决策记录）：失败值分支 vs
+   landing pad；调度单元契约（任务序言、callee 表、预算/串行）；
+3) float 打印与 `function-kind` 的**边界裁定**（实现或具名，理由入规范）；
+4) `D-1163-02` 五条的 AV 等价判定（可修/记档）。
+
+### 5.2 族接线
+
+- **调度**：语言模块出现 `Sched*`/`__sched_*` 时路由 `Arm::Sched`；任务单元构建按 1067
+  的 `sched_callees` 表对齐，console/文本运行期沿用既有链接；每族正例真实 PE、诊断例
+  stage/code。
+- **错误展开**：按 T-01 决策把 `Invoke/Raise` 降为显式控制流（失败值 + 分支/landing
+  块），保持 `catch/finally` 的既有语义；负例（未捕获/重复抛出）按 AV 的判据。
+- **闭包+容器**：扩展 closures 单元槽/指令面或路由到 collections 单元；为 List/Variant
+  槽提供 cell 表示与所有权/借用纪律（资源面按 1167 的 state carrier 对账）。
+- **剩余指令**：FieldMove/ListFieldView/StrFind/StrTrim/StrUpper/窄类型/入口/verify 逐项
+  接运行期或具名；console 打印的 float 分支按裁定落地。
+
+### 5.3 判据与回归
+
+- 每行仍用**自己的 oracle**（exit 或 stage/code），不以“能编译/能退出”代替负例；
+- 反控：改错一行 oracle 必须 FAIL；语法错必须在 parse 面拒绝（沿用 1163 V-02 机制）；
+- 1163 的 264 行与本计划新增行同门：`case-ac-language-parity` 必须全绿（按行计）。
+
+## 6. 测试设计
+
+| ID | 输入、入口和判据 |
+|---|---|
+| V-01 | T-01 对 102 行逐行分类，分类互斥、总数守恒；决策记录落 Design/规范。 |
+| V-02 | 调度族：正例真实 PE exit 与 oracle 一致；`native.sched-unsupported` 不再出现于转 PASS 行；负例按 stage/code。 |
+| V-03 | 错误展开：`13_errors`/`14_generators` 的 `mn.invoke` 行按族给出“转 PASS/记档”两列；catch/finally 正负例成对。 |
+| V-04 | 闭包+容器：`07_collections`/`15_generics` 的 `type` 行转 PASS；既有 closure 行不回退。 |
+| V-05 | 剩余指令/边界：每族正例 + 具名负例；float 打印与 function-kind 有裁定记录。 |
+| V-06 | 冻结门：`case-ac-language-parity`、`case-ac-native`、`case-ac-mn`、`case-ac-cte`、`case-av-language-parity`（620 PASS/3 基面红不变）、`auto-test-case`，按真实修改加 `ace-native`/`ace-lowering`/`ace-av`/`ace-source` 受影响组。 |
+
+## 7. 验收标准
+
+| ID | owner_stage | 可验收结果 |
+|---|---|---|
+| AC-01 | work | A 类 102 行逐行有归属：转 PASS 的行有真实 PE 证据；保留的行有 `mn.unsupported.backend/<code>` 或裁定记录。V-01～V-05。 |
+| AC-02 | work | 调度与错误展开两族按 T-01 决策落地（或按裁定记档），`native.sched-unsupported`/`mn.invoke` 不再作为未经裁定的终态。V-02/V-03。 |
+| AC-03 | work | 闭包+容器与剩余指令族按族接线；1163 的 264 PASS 零回退；`D-1163-02` 有裁定（修或记档）。V-04/V-05。 |
+| AC-04 | review | 独立复审逐项核断言/真实 PE/未覆盖族/AV/Gen1 邻接；规范增量（language-native-lane 更新 + scheduler/unwind 新规范）复核。 |
+| AC-05 | merge | 规范落库、计划归档、材料与专树清理；1171/1164 的族清单更新。 |
+
+## 8. 执行步骤
+
+- [ ] T-01 冻结 A 类分母与决策（work）。逐行分类 102 行；出调度臂/错误展开/float 打印/
+  function-kind/D-1163-02 的决策记录；必要时立 Design 65。AC-01、V-01。
+- [ ] T-02 调度臂接线（work）。语言模块 → 调度单元 → 真实 PE；`17_async` 族转 PASS。AC-02、V-02。
+- [ ] T-03 错误展开（work）。按 T-01 决策实现 Invoke/Raise 的加法方案；`13_errors`/
+  `14_generators` 族验收。AC-02、V-03。
+- [ ] T-04 闭包+容器（work）。closures 单元携带 List/Variant；`07_collections`/`15_generics`
+  族验收；1163 的 closure 行零回退。AC-03、V-04。
+- [ ] T-05 剩余指令与边界（work）。FieldMove/ListFieldView/StrFind/Trim/Upper/窄类型/入口/
+  verify；float 打印与 function-kind 裁定落地；`D-1163-02` 裁定。AC-03、V-05。
+- [ ] T-06 汇总并复验（work）。冻结逐行结果与族表，跑 V-06，准备规范增量。AC-01～03。
+- [ ] T-07 独立复审（review）。AC-04。
+- [ ] T-08 合入并交（merge）。AC-05。
+
+## 9. 复审记录
+
+- 2026-11-30，`stage: new | plan_id: PLAN-1170 | plan_revision: 1 | outcome: pass | next: work/T-01`。
+  依据 1163 归档族表与 359 条具名缺口；明确本计划只承接 A 类 102 行（+C 的裁定），B/E 交
+  1171（待立），D 交 1164，验收 owner 仍为 1068。T-01～T-08、AC-01～AC-05 待实施与复验。
+
+## 10. 待澄清事项
+
+- **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
+  “前端未实现的语言形态”还是“AC 面不适用”；若前者，1171 承接前端扩展（L2，需 Design）。
+- **错误展开的加法方案**：失败值分支 vs landing pad 的平台依赖取舍，T-01 决策后若触及
+  MIR 形状，按 1163 §10 的加法纪律处理（不静默改 ISA）。
+- **float 打印文案格式**：console/1 未定义 float 文本格式，若要转 PASS 需先定格式规范。
