@@ -1429,7 +1429,7 @@ Tauri 桌面工程（`render: "tauri"`）的生成、构建、启动、权限与
 - ACE Vue lane **不派生**在 handler 内调用后端 API 的 body；此类 handler 由**受检旧道体承载**（具名诊断 `ace.vue-lane-carried`，逐名在案，不静默回落）：`use back.api: …` 的契约函数调用与 Http 效应族同等视为承载的有效原因，承载体经旧道基稿发射 `import { … } from '@/lib/api'` 与 `await …`。其它域外调用仍是具名缺席硬拒。handler body 的 **lane 原生派生**（而非旧道承载）仍归 1072 `#6p` 残余（债务 D-1073-01）。
 - 后端函数体沿既有 a2r 转译道；多文件 ACE A2R 后端闭包归 PLAN-1074，983 的 ACE A2R 腿未接入本面。
 - `tauri dev` 的开发服务器支路（`beforeDevCommand` 启动 Vite、`devUrl`）由终审一次性实跑成立，无永久用例。
-- 契约调用承载只服务**无 store 单元**的前端源：属性 `use <unit>: <Store>` 的源仍走组件源 prep（store 内联），prep 会抹掉文件级 `use`，此类源里的契约调用保持具名缺席。包面源（`use { package: … }` / 包内 store）在文件级再加 `use back.api: …` 会由包面生成器具名拒绝（`source.age.component-unsupported: model has no field store`，债务 D-1073-08）。
+- 契约调用承载只服务**无 store 单元**的前端源。含单元 use（`use <unit>: <Store>`）或包面 use 的源在文件级再加 `use back.api: …` 时，由包面生成器具名拒绝（`ace.vue-lane-error: 包面 SFC 生成失败 …`），而不是逐 handler 缺席——债务 D-1073-08。
 - 模块形态 `use back.api`（无符号清单）+ `api.<fn>(…)` 不进承载判定（具名缺席）——承载只认 `use back.api: <符号清单>` 形态。
-- 同名文件级 `fn` 优先于契约函数：存在同名本地函数时该名字不参与承载（fail-closed，不静默改调客户端）。
+- 存在同名文件级 `fn` 时该名字不参与承载：该文件中的调用保持具名缺席（fail-closed，不静默改调客户端，也不用本地函数顶替）。
 - 用户自写的 `src-tauri/build.rs` 会被生成的 AppManifest 版本覆盖（capability 则是合并）。
