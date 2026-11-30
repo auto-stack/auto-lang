@@ -331,6 +331,24 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 11 | from: work | 
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r11/report.json`、`run-r11-final/report.json`、
   `whitelist-cumulative.json`（275 行）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 12 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `cb86c3bc06`） | next: work（T-04 包车道开工；T-05 生成器共享态与 FFI）
+
+- T-03 第十二批：负例按 A2R 车道契约表述——
+  - `1086.use-after-move` 改按 A2R 的**具名 lower 拒绝**（`backend`/`a2x.unsupported-expr` +
+    `message-contains: use-after-move`）表述；AV 的 `verify/mir.use-after-move` 与本行表达同一义务，
+    按 §5「A2R 结果信封与 AV 不同」的裁定各自独立预期。
+- 实跑新增 **1 行**绿；语料 A2R 471→**472**，冻结视图 **472/472 PASS（exit 0）**（suite 1948 check）。
+- 余 30 条按车道归口（T-04 10 / T-05 12 / T-03 余 8）：
+  - T-04：`1085.*` 模块脚本全局与模块初始化诊断 10 条（单文件语言车道不承担模块全局，需 1116 工程入口）；
+  - T-05：generator close/finally 捕获列表别名 7 条（生成器状态字段为 owned 快照，AV 为共享句柄；
+    需生成器状态持借用或共享句柄的表示升级）、FFI `1093.*` 5 条（prepared provider 车道）；
+  - T-03 余：`1124.json-dynamic-tree`（运行值 17≠42 的动态树构造语义）、
+    `1086.return-local-view`（局部视图跨返回边界：AV mir.borrow-escape，A2R 生成码触 rustc
+    借用错误，需具名 reject 或 sound 克隆返回设计）、async 2（跨线程 trap 捕获、`~uint` 体）、
+    CT `capability-revoked` 1、`1085.competing-entries`/`initializer-cycle` 1、`14_borrow.017` 1。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-r12-probe/report.json`、`run-r12-final/report.json`、
+  `whitelist-cumulative.json`（276 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
