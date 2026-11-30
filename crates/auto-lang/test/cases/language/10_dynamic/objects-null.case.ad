@@ -1714,6 +1714,19 @@ message: "TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'"
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+trap:LangError
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-N1"
@@ -1763,6 +1776,19 @@ exit: 42
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -1808,6 +1834,20 @@ got
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+got
+trap:LangError
 ```
 
 ### Probe ac-direct
@@ -1867,6 +1907,20 @@ TypeError: 'NoneType' object is not iterable
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: 'NoneType' object is not iterable
 ```
 
 ### Probe ac-direct
@@ -1986,6 +2040,20 @@ TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
 ```text
 ```
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+caught
+TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'
+```
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-01"
@@ -2034,6 +2102,19 @@ exit: 42
 #### stderr
 
 ```text
+```
+
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1"]
+exit: 0
+
+#### stdout
+
+```text
+value:42
 ```
 
 ### Probe ac-direct

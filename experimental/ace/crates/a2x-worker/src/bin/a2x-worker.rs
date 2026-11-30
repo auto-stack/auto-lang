@@ -726,20 +726,30 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
         // admitted-foreign front door (the same checked closure the AV
         // lane binds; the run phase never compiles).
         "language" => {
+            // PLAN-1168 T-03: the source file NAME carries the dialect
+            // (`.as` = script mode → script-error semantics); the request's
+            // source_path basename is the compile identity.
+            let module_path = v
+                .get("source_path")
+                .and_then(|p| p.as_str())
+                .and_then(|p| std::path::Path::new(p).file_name())
+                .and_then(|n| n.to_str())
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "a2x-worker".to_string());
             match &foreign {
                 Some((admitted, _, _)) => ace_core::source::adapter::compile_language_source_with_foreign(
                     &src,
-                    "a2x-worker",
+                    &module_path,
                     &caps,
                     admitted,
                 ),
                 None => ace_core::source::adapter::compile_language_source_prepared(
                     &src,
-                    "a2x-worker",
+                    &module_path,
                     &caps,
             |program, projected_source, has_instances| {
                 if has_instances {
-                    ace_source_query::instantiate_auto_program(program, "a2x-worker", &caps)?;
+                    ace_source_query::instantiate_auto_program(program, &module_path, &caps)?;
                 }
                 if src.contains('#') {
                     let mut service =
@@ -749,7 +759,7 @@ fn emit(v: &serde_json::Value) -> EmitOutcome {
                         &mut service,
                         program,
                         projected_source,
-                        "a2x-worker",
+                        &module_path,
                         &caps,
                     )
                 } else {

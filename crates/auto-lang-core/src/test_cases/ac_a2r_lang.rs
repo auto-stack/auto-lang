@@ -168,7 +168,16 @@ pub fn run_language_check(
         .find(|f| f.virtual_path == case.entry_path)
         .map(|f| String::from_utf8_lossy(&f.bytes).to_string())
         .ok_or_else(|| format!("entry file {:?} missing", case.entry_path))?;
-    let source_path: PathBuf = run_dir.join("main.at");
+    // PLAN-1168 T-03: the source FILE NAME carries the dialect — `.as`
+    // sources compile in script mode (script-error semantics, the AV lane's
+    // own contract), `.at` sources in program mode.
+    let file_name = case
+        .entry_path
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty() && !n.contains('\\'))
+        .unwrap_or("main.at");
+    let source_path: PathBuf = run_dir.join(file_name);
     std::fs::write(&source_path, &source_text)
         .map_err(|e| format!("materialize source: {e}"))?;
 
