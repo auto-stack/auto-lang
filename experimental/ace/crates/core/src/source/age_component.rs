@@ -8815,15 +8815,19 @@ fn derive_event_items(
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
     // PLAN-1165 B-4: the declared record names the root lane admits as
-    // model fields (empty outside that lane).
+    // model fields (empty outside that lane). The package lane passes the
+    // names across its units; `base_items` carries the single-source ones.
+    // Keep both — recomputing from `base_items` alone dropped every package
+    // record (023's `st_me User`).
     let record_names: Vec<String> = if root_record_fields() {
-        items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Type(t) => Some(t.name.name.clone()),
-                _ => None,
-            })
-            .collect()
+        let mut names = record_names.to_vec();
+        names.extend(items.iter().filter_map(|item| match item {
+            Item::Type(t) => Some(t.name.name.clone()),
+            _ => None,
+        }));
+        names.sort();
+        names.dedup();
+        names
     } else {
         Vec::new()
     };
@@ -9653,17 +9657,13 @@ pub fn derive_component_event_items_for_package(
         .map(|unit| unit.source.clone())
         .unwrap_or_default();
     // 4) The declared record names the root lane admits (across every unit).
+    // Take them from the binder's type origins: a package unit with `use`
+    // lines or a store body does not parse through the single-source item
+    // parser, which silently dropped every record (023's `User` lives in the
+    // back.api contract unit, so `st_me User` was refused).
     let mut record_names: Vec<String> = Vec::new();
     if root_record_fields() {
-        for unit in units {
-            if let Ok(items) = parse_program_items(&unit.source) {
-                for item in items {
-                    if let Item::Type(t) = item {
-                        record_names.push(t.name.name.clone());
-                    }
-                }
-            }
-        }
+        record_names.extend(product.bound.type_origins.values().map(|(_, _, name)| name.clone()));
         record_names.sort();
         record_names.dedup();
     }
