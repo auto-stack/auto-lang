@@ -626,6 +626,140 @@ fn bind_packages_face_with(
         }
         units.insert(key, syntax);
     }
+    // PLAN-1097 T-03b: complete inferred AGE signatures package-wide. A
+    // return that calls a function declared in another unit needs that unit's
+    // concrete result; the per-unit parse only leaves the `Inferred` marker.
+    if face == Faces::Age {
+        // Fixed point: a unit's inferred result can feed another unit's
+        // completion (016's `days` calls `build_month_grid`), so refresh the
+        // cross-unit seed and retry while the Inferred count drops.
+        let mut last_error: Option<PackageDiagnostic> = None;
+        for _round in 0..(units.len() * 2 + 2) {
+            let mut seed: BTreeMap<String, TypeAnn> = BTreeMap::new();
+            for syntax in units.values() {
+                for item in &syntax.program.items {
+                    if let Item::Fn(function) = item {
+                        if function.ret.kind != TypeRef::Inferred
+                            && !matches!(function.ret.kind, TypeRef::Builtin(TypeWord::Void))
+                        {
+                            seed.entry(function.name.name.clone())
+                                .or_insert_with(|| function.ret.clone());
+                        }
+                    }
+                }
+            }
+            let before = inferred_signature_count(&units);
+            let mut round_error = None;
+            for (key, syntax) in units.iter_mut() {
+                if !needs_signature_completion(&syntax.program) {
+                    continue;
+                }
+                if let Err(mut ds) =
+                    crate::source::infer::complete_with_seed(&mut syntax.program, &seed)
+                {
+                    round_error = Some(PackageDiagnostic {
+                        module: key.clone(),
+                        diagnostic: ds.remove(0),
+                    });
+                }
+            }
+            let after = inferred_signature_count(&units);
+            let had_round_error = round_error.is_some();
+            if let Some(error) = round_error {
+                last_error = Some(error);
+            }
+            if after == 0 {
+                // A completion error is fatal even if the pass left the
+                // program concrete enough to count zero slots (partial write).
+                if !had_round_error {
+                    last_error = None;
+                }
+                break;
+            }
+            if after >= before {
+                if last_error.is_none() {
+                    if let Some((module, name)) = first_inferred_signature(&units) {
+                        last_error = Some(PackageDiagnostic {
+                            module,
+                            diagnostic: crate::atom_text::Diagnostic::new(
+                                crate::atom_text::Stage::Bind,
+                                "source.inference",
+                                format!(
+                                    "the return type of `{name}` cannot be inferred from its body"
+                                ),
+                                zero,
+                            ),
+                        });
+                    }
+                }
+                break;
+            }
+        }
+        if let Some(error) = last_error {
+            return Err(error);
+        }
+    }
+    // PLAN-1097 T-03b: page-only computed evaluators may carry an inferred
+    // return that names a record from a sibling unit. The AC event lane drops
+    // those evaluators after binding, so a unit-local copy of the declaration
+    // is enough for the bind; the capability keeps this off the AV lane.
+    if face == Faces::Age
+        && caps.iter().any(|cap| cap == super::PAGE_ONLY_TYPE_BRIDGE_CAPABILITY)
+    {
+        let mut declarations: BTreeMap<String, TypeItem> = BTreeMap::new();
+        for syntax in units.values() {
+            for item in &syntax.program.items {
+                if let Item::Type(ty) = item {
+                    declarations.entry(ty.name.name.clone()).or_insert_with(|| ty.clone());
+                }
+            }
+        }
+        for syntax in units.values_mut() {
+            let mut declared: BTreeSet<String> = syntax
+                .program
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Type(ty) => Some(ty.name.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            // A name the unit already imports is visible through the import
+            // map; a local copy would be a duplicate declaration.
+            let imported: BTreeSet<String> = syntax
+                .imports
+                .iter()
+                .map(|import| import.bound_name().to_string())
+                .collect();
+            let mut needed: BTreeSet<String> = BTreeSet::new();
+            for item in &syntax.program.items {
+                if let Item::Fn(function) = item {
+                    if function.name.name.starts_with(crate::source::age_package::AGE_PACKAGE_HIDDEN_PREFIX) {
+                        collect_record_names(&function.ret, &mut needed);
+                        for param in &function.params {
+                            collect_record_names(&param.ty, &mut needed);
+                        }
+                    }
+                }
+            }
+            for name in needed {
+                if declared.contains(&name) || imported.contains(&name) {
+                    continue;
+                }
+                let Some(ty) = declarations.get(&name) else {
+                    continue;
+                };
+                let ready = ty
+                    .fields
+                    .iter()
+                    .all(|field| type_item_names(&field.ty).iter().all(|dep| declared.contains(dep)));
+                if ready {
+                    syntax.program.items.push(Item::Type(ty.clone()));
+                    declared.insert(name);
+                }
+            }
+        }
+    }
     if let Some(out) = age_out.as_ref() {
         // Each imported Store hands its consumer the referenced imports of its
         // own unit (a Store that calls backend functions keeps them reachable).
@@ -7516,4 +7650,78 @@ mod plan966_tests {
             vec![1, 2]
         );
     }
+}
+
+/// PLAN-1097 T-03b: a unit still carrying an `Inferred` signature slot.
+fn needs_signature_completion(program: &Program) -> bool {
+    program.items.iter().any(|item| match item {
+        Item::Fn(function) => {
+            function.ret.kind == TypeRef::Inferred
+                || function
+                    .params
+                    .iter()
+                    .any(|param| param.ty.kind == TypeRef::Inferred)
+        }
+        _ => false,
+    })
+}
+
+/// How many `Inferred` signature slots remain across the units.
+fn inferred_signature_count(units: &BTreeMap<String, PackageSyntax>) -> usize {
+    units
+        .values()
+        .flat_map(|syntax| syntax.program.items.iter())
+        .map(|item| match item {
+            Item::Fn(function) => {
+                usize::from(function.ret.kind == TypeRef::Inferred)
+                    + function
+                        .params
+                        .iter()
+                        .filter(|param| param.ty.kind == TypeRef::Inferred)
+                        .count()
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The first unit/fn that still carries an `Inferred` signature slot.
+fn first_inferred_signature(units: &BTreeMap<String, PackageSyntax>) -> Option<(String, String)> {
+    for (key, syntax) in units {
+        for item in &syntax.program.items {
+            if let Item::Fn(function) = item {
+                if function.ret.kind == TypeRef::Inferred
+                    || function
+                        .params
+                        .iter()
+                        .any(|param| param.ty.kind == TypeRef::Inferred)
+                {
+                    return Some((key.clone(), function.name.name.clone()));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// PLAN-1097 T-03b: record names referenced by one type annotation.
+fn collect_record_names(ann: &TypeAnn, out: &mut BTreeSet<String>) {
+    match &ann.kind {
+        TypeRef::Record(name) => {
+            out.insert(name.name.clone());
+        }
+        TypeRef::Generic { args, .. } | TypeRef::Tuple(args) => {
+            for arg in args {
+                collect_record_names(arg, out);
+            }
+        }
+        TypeRef::Optional(inner) => collect_record_names(inner, out),
+        _ => {}
+    }
+}
+
+fn type_item_names(ann: &TypeAnn) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    collect_record_names(ann, &mut out);
+    out
 }

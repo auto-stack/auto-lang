@@ -77,6 +77,16 @@ struct Ctx<'p> {
 }
 
 pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
+    complete_with_seed(program, &BTreeMap::new())
+}
+
+/// PLAN-1097 T-03b: the same completion pass with a package-wide signature
+/// seed. The AGE package lane parses units one by one; a return that calls a
+/// function declared in another unit needs that unit's concrete signature.
+pub(crate) fn complete_with_seed(
+    program: &mut Program,
+    seed: &BTreeMap<String, TypeAnn>,
+) -> Result<(), Vec<Diagnostic>> {
     let mut diags = Vec::new();
     normalize_auto_face(program);
     merge_prototypes(program, &mut diags);
@@ -174,6 +184,13 @@ pub(crate) fn complete(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
             }
             _ => {}
         }
+    }
+    // Package-wide signatures from other units take part after the unit's own
+    // declarations (the unit's own items keep precedence).
+    for (name, ret) in seed {
+        ctx.typed_rets
+            .entry(name.clone())
+            .or_insert_with(|| Ty::of_ann(ret));
     }
 
     // Fixed point: alternate site collection and return derivation until

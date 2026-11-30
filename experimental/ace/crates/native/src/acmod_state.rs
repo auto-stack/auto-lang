@@ -148,16 +148,21 @@ pub fn call_entry_symbol(ordinal: u32) -> String {
 /// per-module bound (max over functions) is a safe over-approximation for a
 /// single call.
 fn queue_capacity(module: &MirModule) -> u32 {
-    let str_cells = module
-        .globals
-        .iter()
-        .filter(|g| {
-            matches!(
-                module.types.get(g.ty as usize),
-                Some(MirType::Str | MirType::StrView)
-            )
-        })
-        .count() as u32;
+    // A value's text leaves: one for a text cell, one per `Str` field path
+    // of a record (a record slot is swept path by path, exactly like a
+    // text slot — PLAN-1097 T-03b: counting only text slots under-sized the
+    // queue for handlers that build record temporaries, and the overflow
+    // poisoned the epoch).
+    let text_leaves = |ty: u32| -> u32 {
+        match module.types.get(ty as usize) {
+            Some(MirType::Str | MirType::StrView) => 1,
+            Some(MirType::Record(_)) => crate::layout::str_field_paths(module, ty)
+                .map(|paths| paths.len() as u32)
+                .unwrap_or(0),
+            _ => 0,
+        }
+    };
+    let str_cells = module.globals.iter().map(|g| text_leaves(g.ty)).sum::<u32>();
     let mut worst = 16;
     for func in &module.funcs {
         let mut sites = 0u32;
@@ -171,16 +176,7 @@ fn queue_capacity(module: &MirModule) -> u32 {
                 }
             }
         }
-        let owned = func
-            .slots
-            .iter()
-            .filter(|s| {
-                matches!(
-                    module.types.get(s.ty as usize),
-                    Some(MirType::Str | MirType::StrView)
-                )
-            })
-            .count() as u32;
+        let owned = func.slots.iter().map(|s| text_leaves(s.ty)).sum::<u32>();
         worst = worst.max(str_cells + sites + owned + 4);
     }
     worst
@@ -378,6 +374,20 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             continue;
         }
         if let Some(MirType::Record(r)) = mirrored {
+            // PLAN-1097 T-03b（D-1097-16）: mn lays a nested list field out
+            // as a Cell image inside a record VALUE, but a record CELL in
+            // the root is released and read back leaf by leaf (`str_offsets`)
+            // and has no form for a nested list leaf yet — refuse by name
+            // rather than leak the node on release.
+            if !crate::layout::list_field_paths(module, global.ty)?.is_empty() {
+                return Err(MnError::Unsupported(
+                    "acmod.state.unsupported-carrier",
+                    format!(
+                        "record cell `{}` holds a nested list field, which has no root-cell form",
+                        r.name
+                    ),
+                ));
+            }
             let l = crate::layout::record_layout(module, global.ty, r, &mut record_layouts)?;
             let size = (l.size as u32).max(1);
             let str_offsets = record_str_offsets(module, global.ty)?;

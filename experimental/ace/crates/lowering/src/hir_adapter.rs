@@ -8762,7 +8762,28 @@ fn lower_function_with_emission(
                         .get(lower.slot_ty_cache[dst as usize] as usize)
                         .cloned();
                     let is_closure = matches!(slot_ty, Some(MirType::Closure(_)));
-                    if is_closure {
+                    // PLAN-1097（011 真语料）：`var c str = input.slice(..)` — the
+                    // Auto profile types `str` as OWNED text while a slice read
+                    // yields a StrView. The binding must materialize the view
+                    // (StrToOwned), never MOVE it (`mir.move-type`).
+                    let view_into_owned_str = matches!(slot_ty, Some(MirType::Str))
+                        && matches!(
+                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                            Some(MirType::StrView)
+                        );
+                    // PLAN-1097 T-03b（028/031 真语料）：a whole-local read of
+                    // owned text is a VALUE copy (`let label = if c { "x" }
+                    // else { group }` keeps `group` readable below). Only a
+                    // named local's slot copies — temps and explicit `.move`
+                    // keep the transfer.
+                    let text_local_copy = lower.owned
+                        && slot_ty == Some(MirType::Str)
+                        && lower.slot_of_local.iter().any(|&s| s == v);
+                    if text_local_copy {
+                        lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                    } else if view_into_owned_str {
+                        lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                    } else if is_closure {
                         lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                     } else if lower.owned {
                         // The binding's slot type decides: owned kinds
@@ -8846,13 +8867,27 @@ fn lower_function_with_emission(
                                     .types
                                     .get(lower.slot_ty_cache[dst as usize] as usize)
                                     .cloned();
+                                let view_into_owned_str =
+                                    matches!(slot_ty, Some(MirType::Str))
+                                        && matches!(
+                                            lower.out.types.get(lower.slot_ty_all(v) as usize),
+                                            Some(MirType::StrView)
+                                        );
                                 let is_owned = slot_ty
                                     .as_ref()
                                     .map(|t| {
                                         ace_av_core::ownership::type_is_owned_type_of(lower.out, t)
                                     })
                                     .unwrap_or(false);
-                                if is_owned {
+                                // PLAN-1097 T-03b: the same owned-text value copy
+                                // as the binding arm above (`s = t` keeps `t`).
+                                let text_local_copy = slot_ty == Some(MirType::Str)
+                                    && lower.slot_of_local.iter().any(|&s| s == v);
+                                if text_local_copy {
+                                    lower.emit(MirInstr::Clone { dst, src: v }, sp)?;
+                                } else if view_into_owned_str {
+                                    lower.emit(MirInstr::StrToOwned { dst, view: v }, sp)?;
+                                } else if is_owned {
                                     lower.emit(MirInstr::Move { dst, src: v }, sp)?;
                                 } else {
                                     lower.emit(MirInstr::Copy { dst, src: v }, sp)?;

@@ -214,42 +214,72 @@ pub(crate) fn is_http_host_call(e: &Expr) -> bool {
     }
 }
 
+fn is_foreign_call_expr(call: &Expr) -> bool {
+    match &call.kind {
+        ExprKind::MethodCall { recv, name, .. } => {
+            let list_or_conv = matches!(
+                name.name.as_str(),
+                "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
+            );
+            let dotted_host = matches!(
+                &recv.kind,
+                ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
+            );
+            // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
+            // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
+            // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
+            // live 车道拒铸转移（041 的 CloseTab 等）。
+            let store_call = match &recv.kind {
+                ExprKind::Var(id) => id.name == "store",
+                ExprKind::Field { base, name } => {
+                    name.name == "store"
+                        && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
+                }
+                _ => false,
+            };
+            !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
+        }
+        ExprKind::Call { callee, .. } => {
+            !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn has_foreign_handler_calls(stmts: &[ComponentStmt]) -> bool {
     stmts.iter().any(|stmt| match stmt {
-ComponentStmt::Call { call, .. } => match &call.kind {
-            ExprKind::MethodCall { recv, name, .. } => {
-                let list_or_conv = matches!(
-                    name.name.as_str(),
-                    "push" | "get" | "len" | "pop" | "clear" | "set" | "remove" | "to" | "to_string" | "to_str"
-                );
-                let dotted_host = matches!(
-                    &recv.kind,
-                    ExprKind::Var(id) if super::widget_host_ops::is_callee(&super::widget_host_ops::dotted(&id.name, &name.name))
-                );
-                // PLAN-120（T-14）：`store.Msg(…)` / `.store.Msg(…)` 是受检的
-                // store 消息调用（`inline_store_decl` 会展开成 store 体的语句），
-                // 不是域外调用——否则每个委托 handler 都被记成 body_foreign，
-                // live 车道拒铸转移（041 的 CloseTab 等）。
-                let store_call = match &recv.kind {
-                    ExprKind::Var(id) => id.name == "store",
-                    ExprKind::Field { base, name } => {
-                        name.name == "store"
-                            && matches!(&base.kind, ExprKind::Var(id) if id.name == "self")
-                    }
-                    _ => false,
-                };
-                !(list_or_conv || dotted_host || store_call || is_http_host_call(call))
-            }
-            ExprKind::Call { callee, .. } => {
-                !(super::widget_host_ops::is_bare_callee(&callee.name) || is_http_host_call(call))
-            }
-            _ => true,
-        },
+        ComponentStmt::Call { call, .. } => is_foreign_call_expr(call),
         ComponentStmt::If { then, els, .. } => {
             has_foreign_handler_calls(then) || els.as_deref().is_some_and(has_foreign_handler_calls)
         }
         ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => has_foreign_handler_calls(body),
         ComponentStmt::Try { body, catch, .. } => has_foreign_handler_calls(body) || has_foreign_handler_calls(catch),
+        _ => false,
+    })
+}
+
+/// PLAN-1097 T-03b P-04: the named host-effect builtins whose handlers the
+/// AV/Vue contract records as not applicable (m2-autoui D-④-4). They are
+/// projected as unit-valued effects, which `has_foreign_handler_calls`
+/// deliberately leaves alone (an effect-position free call is still a checked
+/// call, resolved at bind). The AC event lane marks only these names absent.
+const FOREIGN_EFFECT_BUILTINS: &[&str] = &["print", "toast"];
+
+pub(crate) fn has_foreign_effect_builtin(stmts: &[ComponentStmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        ComponentStmt::Effect { value, .. } | ComponentStmt::Call { call: value, .. } => {
+            matches!(&value.kind, ExprKind::Call { callee, .. }
+                if FOREIGN_EFFECT_BUILTINS.contains(&callee.name.as_str()))
+        }
+        ComponentStmt::If { then, els, .. } => {
+            has_foreign_effect_builtin(then) || els.as_deref().is_some_and(has_foreign_effect_builtin)
+        }
+        ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
+            has_foreign_effect_builtin(body)
+        }
+        ComponentStmt::Try { body, catch, .. } => {
+            has_foreign_effect_builtin(body) || has_foreign_effect_builtin(catch)
+        }
         _ => false,
     })
 }
@@ -3733,7 +3763,13 @@ fn compile_component_scenario_full(
             .any(|s| event_stmt_collections(s, &node.view_data))
     });
     let hir_profile =
-        if candidates.iter().any(needs_collections_face) || vd_collections || handler_collections {
+        if candidates.iter().any(needs_collections_face)
+            || vd_collections
+            || handler_collections
+            || outbound::has_navigation(node)
+            || outbound::has_messages(node)
+            || outbound::has_focus(node)
+        {
             SourceProfile::Collections
         } else {
             SourceProfile::TextRecord
@@ -4531,7 +4567,10 @@ fn behavior_check_fn(
         .fields
         .iter()
         .find(|field| package_lists || field_type(field).is_some());
-    let has_navigation = package_lists && outbound::has_navigation(node);
+    // PLAN-1097 T-03b（019/023 真语料）：navigation is a host-effect request,
+    // not a package-list feature; the component face carries it through the
+    // hidden per-dispatch queue just like the package lane.
+    let has_navigation = outbound::has_navigation(node);
     if first_field.is_none() && !has_navigation {
         return None;
     }
@@ -8784,16 +8823,21 @@ fn derive_event_items(
     emit_texts: bool,
 ) -> Result<DerivedEventItems, Vec<Diagnostic>> {
     let items = base_items;
+    let queue_lanes = root_record_fields() || allow_stateless;
     // PLAN-1165 B-4: the declared record names the root lane admits as
-    // model fields (empty outside that lane).
+    // model fields (empty outside that lane). The package lane passes the
+    // names across its units; `base_items` carries the single-source ones.
+    // Keep both — recomputing from `base_items` alone dropped every package
+    // record (023's `st_me User`).
     let record_names: Vec<String> = if root_record_fields() {
-        items
-            .iter()
-            .filter_map(|item| match item {
-                Item::Type(t) => Some(t.name.name.clone()),
-                _ => None,
-            })
-            .collect()
+        let mut names = record_names.to_vec();
+        names.extend(items.iter().filter_map(|item| match item {
+            Item::Type(t) => Some(t.name.name.clone()),
+            _ => None,
+        }));
+        names.sort();
+        names.dedup();
+        names
     } else {
         Vec::new()
     };
@@ -8829,6 +8873,43 @@ fn derive_event_items(
         )]);
     }
     // 重复 `on <Msg>` 具名拒（同场景车道）。
+    // PLAN-1097 T-03b: the root/event lane runs every authored handler in
+    // declaration order, so two `on Msg` blocks mean both bodies run. Merge
+    // them (a silent first-wins would drop behaviour, which is why the
+    // component slice refuses); differing parameter or unprojected shapes
+    // stay a named refusal. Non-root faces keep the strict gate.
+    if root_record_fields() {
+        let mut merged: Vec<ComponentHandler> = Vec::with_capacity(node.handlers.len());
+        for handler in node.handlers.drain(..) {
+            if let Some(existing) = merged.iter_mut().find(|m| m.msg == handler.msg) {
+                if existing.params != handler.params
+                    || existing.param_annotations != handler.param_annotations
+                    || existing.empty_params != handler.empty_params
+                    || existing.unprojected_body
+                    || handler.unprojected_body
+                {
+                    return Err(vec![text_diag(
+                        "source.age.component-duplicate",
+                        format!(
+                            "duplicate `on {}` handler with a different parameter or unprojected \
+                             shape; the event lane cannot merge them",
+                            handler.msg
+                        ),
+                        handler.span,
+                    )]);
+                }
+                existing.stmts.extend(handler.stmts);
+                existing.assigns.extend(handler.assigns);
+                existing.channel_calls.extend(handler.channel_calls);
+                existing.body_foreign |= handler.body_foreign;
+                existing.from_widget &= handler.from_widget;
+                existing.span = existing.span.join(handler.span);
+            } else {
+                merged.push(handler);
+            }
+        }
+        node.handlers = merged;
+    }
     let mut seen_msgs: Vec<String> = Vec::new();
     for h in &node.handlers {
         if seen_msgs.contains(&h.msg) {
@@ -9025,6 +9106,52 @@ fn derive_event_items(
         .collect();
     if !math_used.is_empty() {
         out_items.extend(age_math_graft_items(&math_used)?);
+    }
+    // PLAN-1097 T-03b（019/023 导航、028 组件回调）：the state-root/
+    // loadable-module lanes carry host-effect requests as per-dispatch
+    // queues. Give the node a hidden `List<str>` cell per requested queue so
+    // the host can read the requests back; the event functions commit it
+    // with the rest of the model fields. Appended **after** the handler
+    // set is final (view lambdas become hidden handlers above, and 028's
+    // outbound messages all live in lambda bodies).
+    if queue_lanes {
+        let span = node.span;
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound::has_navigation(node) {
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        if outbound::has_messages(node) {
+            queues.push(outbound::FIELD);
+        }
+        if outbound::has_focus(node) {
+            queues.push(outbound::FOCUS_FIELD);
+        }
+        for queue in queues {
+            node.fields.push(ComponentField {
+                name: queue.to_string(),
+                ty: "List".to_string(),
+                ty_span: span,
+                collection_type: Some(TypeAnn {
+                    kind: TypeRef::Generic {
+                        name: Ident {
+                            name: "List".to_string(),
+                            span,
+                        },
+                        args: vec![TypeAnn {
+                            kind: TypeRef::Builtin(TypeWord::StrOwned),
+                            span,
+                        }],
+                    },
+                    span,
+                }),
+                init: Expr {
+                    kind: ExprKind::ArrayLit(Vec::new()),
+                    span,
+                },
+                mutable: true,
+                span,
+            });
+        }
     }
     // (1) 字段 cell（store 声明只注册访问子伪签名；真实初值由 init 写入，
     //     声明占位值取该类型的零值）。
@@ -9237,6 +9364,23 @@ fn derive_event_items(
     // 的消息与原因进 `absent_handlers`，派发时具名拒绝。
     let mut absent_handlers: Vec<(String, String)> = Vec::new();
     'handler: for (hi, h) in node.handlers.iter().enumerate() {
+        // PLAN-1097 T-03b P-04: a handler whose body is a foreign host effect
+        // is **absent** on this lane — the AV and Vue lanes record the same
+        // rows as "not applicable" (m2-autoui D-④-4, 2026-11-19 ruling).
+        // `print`/`toast` are projected as effects (named explicitly); other
+        // foreign bodies arrive through `body_foreign`. Do not mint an entry
+        // that would call an unknown function; dispatch refuses the message.
+        if h.body_foreign || h.unprojected_body || has_foreign_effect_builtin(&h.stmts) {
+            absent_handlers.push((
+                h.msg.clone(),
+                format!(
+                    "handler `{}` uses a foreign host effect; the event lane leaves it absent \
+                     (the AV/Vue contract records the same row as not applicable)",
+                    h.msg
+                ),
+            ));
+            continue 'handler;
+        }
         let variant = node.messages.iter().find(|v| v.name == h.msg);
         let payload = variant
             .map(|v| v.payload.iter().map(|s| s.to_string()).collect::<Vec<_>>())
@@ -9367,6 +9511,28 @@ fn derive_event_items(
             }
         }
         // 业务语句：与场景重放/检查函数共用同一条脱糖（无第二求值器）。
+        // PLAN-1097 T-03b：navigation requests queue per dispatch; the
+        // hidden model cell is committed with the rest of the fields.
+        let nav_requests = queue_lanes && outbound::has_navigation(node);
+        let outbound_requests = queue_lanes && outbound::has_messages(node);
+        let focus_requests = queue_lanes && outbound::has_focus(node);
+        let mut queues: Vec<&str> = Vec::new();
+        if outbound_requests {
+            queues.push(outbound::FIELD);
+        }
+        if focus_requests {
+            queues.push(outbound::FOCUS_FIELD);
+        }
+        if nav_requests {
+            queues.push(outbound::NAVIGATION_FIELD);
+        }
+        for queue in &queues {
+            stmts.push(outbound::empty_queue(queue, h.span));
+        }
+        let mut hook_locals = HandlerLocals::default();
+        hook_locals.allow_navigation = nav_requests;
+        hook_locals.allow_outbound = outbound_requests;
+        hook_locals.allow_focus = focus_requests;
         hook_handler_lower(
             FieldBinding::Local(0),
             hi,
@@ -9374,8 +9540,29 @@ fn derive_event_items(
             &h.stmts,
             &param_locals,
             &mut stmts,
-            &mut HandlerLocals::default(),
+            &mut hook_locals,
         )?;
+        for queue in &queues {
+            // Copy the per-dispatch queue into the hidden model local; the
+            // commit loop below writes it to the queue cell.
+            stmts.push(Stmt::Assign {
+                target: crate::source::ast::AssignTarget {
+                    base: Ident {
+                        name: event_field_local(queue),
+                        span: h.span,
+                    },
+                    path: Vec::new(),
+                },
+                value: Expr {
+                    kind: ExprKind::Var(Ident {
+                        name: queue.to_string(),
+                        span: h.span,
+                    }),
+                    span: h.span,
+                },
+                span: h.span,
+            });
+        }
         // 提交：全部字段统一写回 cell（业务中途 trap ⇒ 不达此处 ⇒ 旧态保留）。
         for (i, f) in node.fields.iter().enumerate() {
             stmts.push(cell_set_stmt(
@@ -9606,17 +9793,13 @@ pub fn derive_component_event_items_for_package(
         .map(|unit| unit.source.clone())
         .unwrap_or_default();
     // 4) The declared record names the root lane admits (across every unit).
+    // Take them from the binder's type origins: a package unit with `use`
+    // lines or a store body does not parse through the single-source item
+    // parser, which silently dropped every record (023's `User` lives in the
+    // back.api contract unit, so `st_me User` was refused).
     let mut record_names: Vec<String> = Vec::new();
     if root_record_fields() {
-        for unit in units {
-            if let Ok(items) = parse_program_items(&unit.source) {
-                for item in items {
-                    if let Item::Type(t) = item {
-                        record_names.push(t.name.name.clone());
-                    }
-                }
-            }
-        }
+        record_names.extend(product.bound.type_origins.values().map(|(_, _, name)| name.clone()));
         record_names.sort();
         record_names.dedup();
     }

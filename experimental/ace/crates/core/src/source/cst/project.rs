@@ -9269,9 +9269,13 @@ impl<'a> Engine<'a> {
                         kind: TypeRef::Builtin(TypeWord::Void),
                         span,
                     }
-                } else if self.cx.profile.is_auto_language() {
+                } else if self.cx.profile.is_auto_language() || self.cx.age_face {
                     // PLAN-1080（D-04）：auto 面无返回注解 = 推导标记（补全遍
                     // 从体推导；`fn main()` 无尾值时落 Unit）。
+                    // PLAN-1097 T-03b: the AGE package author face admits the
+                    // same marker; `parse_package_source_age` runs the
+                    // completion pass before binding and keeps a named
+                    // diagnostic when the body cannot be inferred.
                     TypeAnn {
                         kind: TypeRef::Inferred,
                         span,

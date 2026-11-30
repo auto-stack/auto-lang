@@ -90,13 +90,18 @@ impl Rooted {
         let dir =
             std::env::temp_dir().join(format!("acmod-package-lane-{}-{stem}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
+        let mut libs = vec![std::path::PathBuf::from(runtime())];
+        if let Ok(collections) = std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB") {
+            // A list-cell module links the in-process collections runtime.
+            libs.push(std::path::PathBuf::from(collections));
+        }
         let product = acmod::build_root_package(
             &units(entry_source),
             "app::app",
             LegacyWidgetAlias::Accept,
             &caps(),
             &dir,
-            &[std::path::PathBuf::from(runtime())],
+            &libs,
         )
         .map_err(|e| e.to_string())?;
         let receipt = acmod_load::parse_receipt(&product.receipt_json)
@@ -126,9 +131,14 @@ impl Rooted {
     }
 
     fn read_name(&self, root: &mut Vec<u64>) -> Vec<u8> {
+        self.read_cell(0, root)
+    }
+
+    /// One state cell's text, by receipt order.
+    fn read_cell(&self, index: usize, root: &mut Vec<u64>) -> Vec<u8> {
         let module = self.module.as_ref().expect("module");
         let s = module
-            .symbol(&self.receipt.cell_symbols[0])
+            .symbol(&self.receipt.cell_symbols[index])
             .expect("field entry");
         let mut buf = vec![0u8; 64];
         let mut status: i32 = 0;
@@ -301,4 +311,254 @@ fn a_package_record_list_keeps_its_element_identity() {
     let receipt = acmod_load::parse_receipt(&product.receipt_json).expect("receipt");
     acmod_load::LoadedModule::load(&product.module_path, &receipt).expect("load");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// PLAN-1097 T-03b（028 真语料）: the root/event lane merges two `on Msg`
+/// blocks into one handler, and the second block's outbound message is only
+/// visible AFTER that merge. The two hidden per-dispatch queues must be
+/// appended once the handler set is final, or the send is refused for want
+/// of a queue (`handler-outbound`) / the handler reads a cell that does not
+/// exist.
+const EVENT_QUEUE_ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Fired(str), Set }
+    model {
+        var name str = "seed"
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = label() }
+        .Set -> {
+            .Fired(.name)
+            ui.focus("name-input")
+        }
+    }
+}
+"#;
+
+#[test]
+fn an_event_lane_carries_outbound_and_focus_requests_from_merged_handlers() {
+    let rooted = Rooted::build(EVENT_QUEUE_ENTRY, "event-queues").unwrap_or_else(|e| panic!("{e}"));
+    let receipt = &rooted.product.receipt_json;
+    assert!(
+        receipt.contains("__age_p_hidden_outbound"),
+        "the outbound queue is a model cell: {}{}",
+        &receipt[receipt.find("\"cells\"").unwrap_or(0)..],
+        rooted.product.entries.iter().map(|e| format!("{}:{}", e.kind.as_str(), e.msg.as_deref().unwrap_or(""))).collect::<Vec<_>>().join(",")
+    );
+    assert!(
+        receipt.contains("__age_p_hidden_focus"),
+        "the focus queue is a model cell"
+    );
+    // Both blocks run from ONE merged handler.
+    let set_handlers = rooted
+        .product
+        .entries
+        .iter()
+        .filter(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .count();
+    assert_eq!(set_handlers, 1);
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // The merged handler commits its queues with the rest of the fields.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(1, &mut root), b"Auto");
+    assert_eq!(rooted.release(&mut root), 0);
+}
+
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, borrowed
+/// for an element read, replaced by a whole-record move (the old node
+/// drops, the new one transfers), and shared into a list node.
+/// Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+/// PLAN-1097 T-03b（D-1097-16）: a record whose field is a nested list. The
+/// field is the collections Cell image inside the record's mn layout — an
+/// owned leaf beside the `Str` fields: built from a list literal, read
+/// through the checked reference copy, replaced by a whole-record move
+/// (the old node drops, the new one transfers), and shared into a list
+/// node. Reading such a record back OUT of a list is the separate element
+/// bridge (D-1097-15 gap 2) and is deliberately not exercised here.
+///
+/// One dispatch: the root's deferred-free queue is sized per call from the
+/// module's text leaves, and a REPEATED dispatch frees the previous
+/// `picked` too (D-1097-17: the per-slot estimate has no slack for a
+/// recycled text local).
+const NESTED_LIST_ENTRY: &str = r#"
+use themes.themes: label
+
+type Tagged {
+    name str
+    tags List<str>
+}
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> {
+            let t Tagged = Tagged { name: "Auto", tags: ["a", "b"] }
+            var u Tagged = Tagged { name: "Solar", tags: ["c"] }
+            u = t.move
+            .picked = u.tags[1]
+            let rows List<Tagged> = []
+            rows.push(Tagged { name: label(), tags: ["c"] })
+            rows.push(u)
+        }
+    }
+}
+"#;
+
+#[test]
+fn a_record_field_holding_a_nested_list_builds_replaces_reads_and_shares() {
+    let rooted = Rooted::build(NESTED_LIST_ENTRY, "nested-list").unwrap_or_else(|e| panic!("{e}"));
+    let init = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "init")
+        .expect("init")
+        .symbol
+        .clone();
+    let set = rooted
+        .product
+        .entries
+        .iter()
+        .find(|e| e.kind.as_str() == "handler" && e.msg.as_deref() == Some("Set"))
+        .expect("Set")
+        .symbol
+        .clone();
+    let mut root = rooted.root();
+    assert_eq!(rooted.call(&init, &mut root), 0);
+    // `u.tags[1]` is `b` after the move replaced `u`'s `["c"]`.
+    assert_eq!(rooted.call(&set, &mut root), 0);
+    assert_eq!(rooted.read_cell(0, &mut root), b"b");
+    assert_eq!(rooted.release(&mut root), 0);
+}
+
+/// PLAN-1097 T-03b（D-1097-18）: a `Dyn`-typed local enters with the
+/// resolver's entry placeholder (`dummy_expr_for_vt(VT::Dyn)` = `Const Nil` +
+/// `DynPack`), not with the value it is later assigned. The stateful lane had
+/// no `Nil` slot representation, so the first such local rejected the whole
+/// function (`object/dynamic slot type … (Nil) is outside the mn data/owned
+/// surface`).
+///
+/// 028-launcher's real shape: a page `command_palette` package-module function
+/// that binds `json.parse(json.stringify(item))` — a `Dyn` local — and then
+/// reads fields off it. The `json` value ops are themselves the AC-HOST
+/// service boundary (D-1097-13), so the module cannot build green in this
+/// lane; the discriminating assertion is that the refusal MOVES off the `Nil`
+/// slot and onto the named host boundary. Without the zero-Cell `Nil` slot the
+/// build stops at the slot, never reaching the service seam.
+///
+/// One dispatch: the root's deferred-free queue is sized per call (D-1097-17).
+const DYN_LOCAL_ENTRY: &str = r#"
+use palette.palette: palette_label
+
+node Demo {
+    msg { Set }
+    model {
+        var picked str = ""
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .picked = palette_label() }
+    }
+}
+"#;
+
+const DYN_LOCAL_PACKAGE: &str = r#"
+pub fn palette_label() Str {
+    let record = json.parse(json.stringify("item"))
+    let id str = if json.has_key(record, "id") { record.id } else { "" }
+    return id + "Auto"
+}
+"#;
+
+#[test]
+fn a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane() {
+    let dir = std::env::temp_dir().join(format!(
+        "acmod-package-lane-{}-dyn-nil",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let units = vec![
+        PackageModuleInput {
+            package: "palette".to_string(),
+            version: "0.1.0".to_string(),
+            id: "palette".to_string(),
+            source: DYN_LOCAL_PACKAGE.to_string(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: DYN_LOCAL_ENTRY.to_string(),
+            provider: None,
+        },
+    ];
+    let mut libs = vec![std::path::PathBuf::from(runtime())];
+    // The `Dyn` value rides the list-cell (collections) surface.
+    libs.push(std::path::PathBuf::from(
+        std::env::var("ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB")
+            .expect("the in-process collections runtime"),
+    ));
+    let error = match acmod::build_root_package(
+        &units,
+        "app::app",
+        LegacyWidgetAlias::Accept,
+        &caps(),
+        &dir,
+        &libs,
+    ) {
+        Ok(_) => panic!("the `json` value ops are the AC-HOST seam: the build must stop there"),
+        Err(error) => error.to_string(),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    // The `Dyn` local's `Nil` entry placeholder no longer rejects the function.
+    assert!(
+        !error.contains("slot type") || !error.contains("outside the mn data/owned surface"),
+        "the `Nil` entry placeholder must lower to the zero Cell, not reject the slot: {error}"
+    );
+    // It stops at the named AC-HOST service seam instead (028's first error).
+    assert!(
+        error.contains("auto.json.stringify.v1") && error.contains("AC-HOST"),
+        "the refusal is the named AC-HOST boundary: {error}"
+    );
 }

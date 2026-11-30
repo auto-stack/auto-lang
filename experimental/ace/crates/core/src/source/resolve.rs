@@ -10285,7 +10285,27 @@ impl<'a, 's> FnResolver<'a, 's> {
             };
             rargs.push(self.expr_iterative(x));
         }
-        let vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        let mut vts: Vec<VT> = rargs.iter().map(|r| r.vt).collect();
+        // PLAN-1097 T-03b（028 真语料）：`storage.set(key, nr[i])` passes an
+        // erased member of an untyped list. The AV face hands the runtime
+        // value to the host; here a declared-text parameter materializes a
+        // `Dyn` argument as owned text through the checked DynTake crossing.
+        if super::widget_host_ops::lookup_callee(&dotted, &vts).is_none() {
+            if let Some(shape) = super::widget_host_ops::WIDGET_HOST_OPS
+                .iter()
+                .find(|op| op.callee == dotted && op.params.len() == rargs.len())
+            {
+                for (arg, want) in rargs.iter_mut().zip(shape.params) {
+                    if arg.vt == VT::Dyn && want.is_text() {
+                        *arg = Self::coerce_dynamic(std::mem::replace(
+                            arg,
+                            instances::pending_expression(e.span),
+                        ), VT::StrOwned);
+                    }
+                }
+                vts = rargs.iter().map(|r| r.vt).collect();
+            }
+        }
         match super::widget_host_ops::lookup_callee(&dotted, &vts) {
             Some(op) => {
                 self.used_intrinsics.insert(op.symbol);
@@ -10657,6 +10677,74 @@ impl<'a, 's> FnResolver<'a, 's> {
                 args: Vec::new(),
             },
         }
+    }
+
+    /// PLAN-1097 T-03b: reinterpret a `{ … }` object literal as a fresh
+    /// construction of the record the target list carries. Every declared
+    /// field must appear exactly once; literals retag to the field type and a
+    /// borrowed `str` value is owned (`.to(Str)`), which keeps the source
+    /// local readable (016's `date: ds` also used in `cell_class`).
+    /// Returns false (leaving `value` untouched) when the shape does not map.
+    fn object_to_record_ctor(&mut self, elem: VT, value: &mut ResolvedExpr) -> bool {
+        let VT::Rec(ri) = elem else {
+            return false;
+        };
+        let RExprKind::ObjectCtor { keys, args } = &value.kind else {
+            return false;
+        };
+        let field_vts: Vec<(String, VT)> = self
+            .records
+            .get(ri)
+            .map(|record| {
+                record
+                    .fields
+                    .iter()
+                    .map(|field| (field.name.clone(), field.vt))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if field_vts.is_empty() || keys.len() != args.len() || field_vts.len() != keys.len() {
+            return false;
+        }
+        let keys = keys.clone();
+        let args = args.clone();
+        let mut resolved: Vec<(String, ResolvedExpr)> = Vec::with_capacity(args.len());
+        let mut seen: Vec<String> = Vec::new();
+        for (key, mut arg) in keys.into_iter().zip(args) {
+            let Some(name) = key.text().map(str::to_string) else {
+                return false;
+            };
+            let Some((field, want)) = field_vts.iter().find(|(field, _)| *field == name) else {
+                return false;
+            };
+            if seen.contains(field) {
+                return false;
+            }
+            seen.push(field.clone());
+            retag_literal(&mut arg, *want);
+            if arg.vt == VT::Dyn {
+                // The AGE execution face erases object-literal values to Dyn;
+                // materialize each at the declared field type (DYN_TAKE).
+                arg = self.coerce_expected_dynamic(arg, *want);
+            }
+            if *want == VT::StrOwned && arg.vt == VT::Str {
+                arg = Self::own_dynamic_text(arg);
+            }
+            if arg.vt != *want {
+                return false;
+            }
+            resolved.push((name, arg));
+        }
+        if seen.len() != field_vts.len() {
+            return false;
+        }
+        let span = value.span;
+        *value = ResolvedExpr {
+            span,
+            vt: elem,
+            kind: RExprKind::CtorNamed { rec: ri, fields: resolved },
+        };
+        true
     }
 
     fn coerce_expected_dynamic(&mut self, value: ResolvedExpr, expected: VT) -> ResolvedExpr {
@@ -16334,6 +16422,20 @@ impl<'a, 's> FnResolver<'a, 's> {
                 _ => borrowed,
             };
         }
+        // PLAN-1097 T-03b（015 真语料）：an owned-`str` element taken from a
+        // loop/element view (or read from an owned local) is a VALUE copy at
+        // an owned-text list push — the same copy the let-binding lane makes.
+        // Explicit `.move` and fresh constructions keep their arms below.
+        if self.coll.age_package && *elem == VT::StrOwned {
+            let original = std::mem::replace(value, instances::pending_expression(value.span));
+            *value = if original.vt == VT::Dyn {
+                // A dynamic JSON member (`req["tag"]`) materializes through
+                // the checked DynTake crossing.
+                Self::coerce_dynamic(original, VT::StrOwned)
+            } else {
+                Self::copy_legacy_text_local(original, Some(VT::StrOwned))
+            };
+        }
         // PLAN-962: storing a whole-element view would alias an owned
         // element into another container.
         self.reject_elem_view_use(value, "the stored value");
@@ -16369,6 +16471,21 @@ impl<'a, 's> FnResolver<'a, 's> {
                     }
                 }
             }
+            // PLAN-1097 T-03b: a `{ … }` literal pushed into a list of a
+            // named record is a fresh construction of that record (016's
+            // `cells.push({ label: …, date: ds, … })`). Map the keys onto the
+            // declared fields and own a borrowed `str` field value; otherwise
+            // keep the named move-required rejection.
+            RExprKind::ObjectCtor { .. } if matches!(*elem, VT::Rec(_)) => {
+                if !self.object_to_record_ctor(*elem, value) {
+                    self.bind_err(
+                        "source.move-required",
+                        "an owned element value must be a whole-local `.move` or a fresh construction"
+                            .to_string(),
+                        span,
+                    );
+                }
+            }
             RExprKind::Method {
                 method: BuiltinMethod::Clone,
                 ..
@@ -16385,7 +16502,10 @@ impl<'a, 's> FnResolver<'a, 's> {
             RExprKind::Binary { .. }
             | RExprKind::StrLit(_)
             | RExprKind::CallFn { .. }
-            | RExprKind::VariantCtor { .. } => {
+            | RExprKind::VariantCtor { .. }
+            // PLAN-1097 T-03b（015 真语料）：a checked dynamic extraction
+            // materializes an owned temp (`req["tag"]` into a text list).
+            | RExprKind::DynCast { .. } => {
                 // a fresh rvalue transfers at commit
                 value.vt = *elem;
             }
@@ -24512,7 +24632,26 @@ impl<'a, 's> FnResolver<'a, 's> {
                 }
             }
         }
-        let Some((method, params, _result)) = builtin_method(recv.vt, &name.name) else {
+        // PLAN-1097 T-03b（028 真语料）：a member of an untyped-list row
+        // (`scored[best].title`) is an erased value; the AV face dispatches
+        // on the runtime value. A text method on it materializes the receiver
+        // as owned text through the checked DynTake crossing (a non-text
+        // value traps by name at run time).
+        let (recv, table) = match builtin_method(recv.vt, &name.name) {
+            Some(table) => (recv, Some(table)),
+            None
+                if self.coll.age_package
+                    && recv.vt == VT::Dyn
+                    && to_word.is_none()
+                    && builtin_method(VT::StrOwned, &name.name).is_some() =>
+            {
+                let recv = Self::coerce_dynamic(recv, VT::StrOwned);
+                let table = builtin_method(recv.vt, &name.name);
+                (recv, table)
+            }
+            None => (recv, None),
+        };
+        let Some((method, params, _result)) = table else {
             self.bind_err(
                 "source.undefined",
                 format!(

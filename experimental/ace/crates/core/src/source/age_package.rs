@@ -860,23 +860,30 @@ fn import_symbol_map(
 ) -> std::collections::BTreeMap<String, (String, bool)> {
     let mut map = std::collections::BTreeMap::new();
     for import in imports {
-        let (package, module, item) = match import.path.as_slice() {
-            [module, item] => (own_package, module.as_str(), item.as_str()),
-            [package, module, item] => (package.as_str(), module.as_str(), item.as_str()),
+        let (package, module, item): (&str, String, &str) = match import.path.as_slice() {
+            [module, item] => (own_package, module.clone(), item.as_str()),
+            [package, module, item] => (package.as_str(), module.clone(), item.as_str()),
+            // PLAN-120（T-14）/ PLAN-1097 P-02: a nested package module
+            // (`bps.navigation.filetree.tree_util: toggle_id`). The binder
+            // joins the middle segments into the dotted module id; the derived
+            // items need the same symbol mapping or the call stays bare.
+            [package, rest @ .., item] if rest.len() >= 2 => {
+                (package.as_str(), rest.join("."), item.as_str())
+            }
             _ => continue,
         };
         let bound_name = import.bound_name().to_string();
-        let fn_sym = crate::source::packages::fn_symbol(package, module, item, entry);
+        let fn_sym = crate::source::packages::fn_symbol(package, &module, item, entry);
         if bound.origins.contains_key(&fn_sym) {
             map.insert(bound_name, (fn_sym, false));
             continue;
         }
-        let global_sym = crate::source::packages::global_symbol(package, module, item);
+        let global_sym = crate::source::packages::global_symbol(package, &module, item);
         if bound.globals.contains_key(&global_sym) {
             map.insert(bound_name, (global_sym, false));
             continue;
         }
-        let type_sym = crate::source::packages::type_symbol(package, module, item);
+        let type_sym = crate::source::packages::type_symbol(package, &module, item);
         if bound.type_origins.contains_key(&type_sym) {
             map.insert(bound_name, (type_sym, true));
         }
@@ -978,6 +985,26 @@ fn rewrite_expr(
                 }
             }
         }
+        // The AGE record profile spells the same call as `MethodCall`; a
+        // placeholder receiver (`List<Record>.new()`) or a record constructor
+        // in its arguments is only reachable through this arm.
+        ExprKind::MethodCall { recv, args, .. } => {
+            rewrite_expr(recv, map);
+            for arg in args {
+                match arg {
+                    Arg::Pos(value) | Arg::MovePos(value) | Arg::Named { value, .. } => {
+                        rewrite_expr(value, map)
+                    }
+                }
+            }
+        }
+        ExprKind::Field { base, .. } => rewrite_expr(base, map),
+        ExprKind::PySlice { base, bounds } => {
+            rewrite_expr(base, map);
+            for bound in bounds.iter_mut().flatten() {
+                rewrite_expr(bound, map);
+            }
+        }
         ExprKind::Binary { lhs, rhs, .. } => {
             rewrite_expr(lhs, map);
             rewrite_expr(rhs, map);
@@ -1064,6 +1091,17 @@ fn rewrite_expr(
             }
             for field in fields {
                 rewrite_expr(&mut field.value, map);
+            }
+        }
+        // PLAN-1097 T-03b P-03: a list placeholder is emitted as
+        // `List<Record>.new()`; the type name lives in the receiver's type
+        // arguments, which the annotation rewrite alone does not reach.
+        ExprKind::GenericType { name, args } => {
+            if let Some((symbol, _)) = map.get(&name.name) {
+                name.name = symbol.clone();
+            }
+            for arg in args {
+                rewrite_type_ann(arg, map);
             }
         }
         ExprKind::GridLit { rows, .. } => {
@@ -1573,14 +1611,51 @@ pub fn compile_age_package_event_program(
         }
     }
     reanchor_items(&mut derived.items, delta);
+    // PLAN-1097 T-03b: the derived bodies can come from a projected store unit
+    // (`sys_store.at` calls `fmt.name_key`), so the entry's imports alone do
+    // not name every callee. Map the union of all bound units' imports; the
+    // entry keeps precedence inside `import_symbol_map`.
+    let derived_imports: Vec<crate::source::packages::PackageImport> = product
+        .bound
+        .units
+        .values()
+        .flat_map(|unit| unit.imports.iter().cloned())
+        .collect();
     rewrite_derived_items(
         &mut derived.items,
-        &derived.entry_imports,
+        &derived_imports,
         &product.bound,
         entry,
         own_package,
         &synthetic,
     );
+    // PLAN-1097 T-03b P-03: a store-projected model field (`st_board []BoardRow`)
+    // and the injected type declaration are both source-level names. The binder
+    // declared the type under its symbol, but the appended derived items were
+    // never through that pass, so the cell's bare `BoardRow` would not resolve
+    // (`no type named BoardRow in this module`). Map the source names declared
+    // in the entry module (then any module, without overriding) onto the
+    // binder's symbols. Only derived items are rewritten: the bound program is
+    // already mangled, and a duplicate declaration must stay untouched.
+    let mut declared: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    {
+        let (entry_pkg, entry_mod) = entry.split_once("::").unwrap_or((entry, entry));
+        // Only the entry module's own declarations (the store projection has
+        // already injected the store's records into it). A same-named type in
+        // another module is reached through the import map above, never by a
+        // guessed symbol.
+        for (symbol, (package, module, name)) in &product.bound.type_origins {
+            if package == entry_pkg && module == entry_mod {
+                declared.insert(name.clone(), symbol.clone());
+            }
+        }
+        let map: std::collections::BTreeMap<String, (String, bool)> = declared
+            .iter()
+            .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+            .collect();
+        apply_symbol_map(&mut derived.items, &map);
+    }
     // Our generated names are hidden-prefixed; a user item must not squat on
     // them (the binder checked the untouched program, so re-check after the
     // append set is known).
@@ -1608,14 +1683,38 @@ pub fn compile_age_package_event_program(
     product.bound.program.items.extend(derived.items);
     expand_model_record_literals(&mut product.bound.program)
         .map_err(|d| vec![product.bound.locate(d).diagnostic])?;
-    if inputs
-        .iter()
-        .any(|unit| super::adapter::needs_text_predicates(&unit.source))
+    // PLAN-1097 T-03b: the AC event program is the same package lane as the AV
+    // package face, so it must link the same text surface. It previously
+    // hard-coded `split: false`, leaving `.split(…)` unresolved ("stdlib text
+    // method is not linked") for 025/031-paint; detect it from the units.
+    let uses_text_split = inputs.iter().any(|unit| {
+        unit.source.match_indices(".split").any(|(index, name)| {
+            unit.source[index + name.len()..]
+                .trim_start()
+                .starts_with('(')
+        })
+    });
+    if uses_text_split
+        || inputs
+            .iter()
+            .any(|unit| super::adapter::needs_text_predicates(&unit.source))
+        || inputs.iter().any(|unit| unit.source.contains(".substr("))
     {
-        super::adapter::graft_package_text_predicates(&mut product.bound, false)
+        super::adapter::graft_package_text_predicates(&mut product.bound, uses_text_split)
             .map_err(|d| vec![d])?;
     }
     super::adapter::graft_package_integer_parse(&mut product.bound).map_err(|d| vec![d])?;
+    // P-03: the post-bind transforms (widget properties, record-literal
+    // expansion) author items after the derived rewrite; re-apply the declared
+    // source-name map over the whole merged program so a re-created
+    // `List<BoardRow>.new()` or `BoardRow { … }` names the binder's symbol.
+    if !declared.is_empty() {
+        let map: std::collections::BTreeMap<String, (String, bool)> = declared
+            .iter()
+            .map(|(name, symbol)| (name.clone(), (symbol.clone(), true)))
+            .collect();
+        apply_symbol_map(&mut product.bound.program.items, &map);
+    }
     // The post-bind transforms (widget properties, record-literal expansion)
     // author items after the first normalization; re-apply it over the whole
     // merged program so every synthesized-record reference names the binder's
@@ -1665,12 +1764,41 @@ pub fn compile_age_package_event_program(
     } else {
         crate::source::SourceProfile::AgePackage
     };
+    // PLAN-1097 T-03b: the AV package lane admits int↔float promotion inside
+    // legacy widget bodies and the store units they inline (PLAN-1134 D-2/C).
+    // The AC event program used empty spans, so a store-derived `f32 >= i32`
+    // was rejected (025/041). Pass the same spans.
+    let legacy_widgets: Vec<Span> = product
+        .age_components
+        .iter()
+        .filter(|component| component.node.legacy_widget)
+        .filter_map(|component| {
+            let offset = product.bound.segment_start(&component.module)?;
+            let span = component.node.span;
+            Some(Span {
+                start: offset + span.start,
+                end: offset + span.end,
+            })
+        })
+        .collect();
+    let mut numeric_promote = legacy_widgets.clone();
+    if !legacy_widgets.is_empty() {
+        for segment in &product.bound.segments {
+            for (start, end) in use_statement_lines(&segment.source) {
+                numeric_promote.push(Span {
+                    start: segment.start + start,
+                    end: segment.start + end,
+                });
+            }
+        }
+    }
+    numeric_promote.sort_unstable_by_key(|span| span.start);
     let (resolved, legacy_numeric_casts) = crate::source::resolve::resolve_age_package(
         &product.bound.program,
         capabilities,
         profile,
-        &[],
-        &[],
+        &legacy_widgets,
+        &numeric_promote,
     )
     .map_err(|ds| relabel_package_diags(locate_all(&product.bound, ds)))?;
     crate::source::typecheck_with(&resolved, crate::source::SourceProfile::AgePackage)
@@ -6853,5 +6981,137 @@ node Demo {
         assert_eq!(checked.text_leaf_count, 1);
         assert!(!checked.input_hash.is_empty());
         assert!(checked.checked.module_globals().is_some());
+    }
+
+    // PLAN-1097 T-03b P-03: the derived list cell is emitted after binding,
+    // and its placeholder (`List<Record>.new()`) plus a record constructor in
+    // a handler body carry the *source* name. The binder declared the record
+    // under its symbol, so without the declared-name rewrite these appended
+    // items fail `no type named BoardRow in this module`.
+    const STORE_RECORD_ENTRY: &str = r#"
+type BoardRow {
+    x int
+    y int
+}
+widget App {
+    model {
+        st_board []BoardRow = []
+    }
+    on {
+        .Init -> {
+        }
+    }
+    view {
+        text "board"
+    }
+}
+"#;
+
+    #[test]
+    fn a_derived_record_list_cell_names_the_bound_record_symbol() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: STORE_RECORD_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("derived record-list cell: {ds:?}"));
+    }
+
+    // PLAN-1097 T-03b: a `{ … }` literal pushed into a `[]Record` model list
+    // is a fresh construction of that record (016's `cells.push({ … })`).
+    // The AGE execution face erases the values to Dyn; each is materialized at
+    // the declared field type and a borrowed `str` is owned.
+    const OBJECT_PUSH_ENTRY: &str = r#"
+type Row {
+    x int
+    label str
+}
+widget App {
+    msg { Add }
+    model {
+        rows []Row = []
+    }
+    on {
+        .Add -> {
+            .rows.push({ x: 1, label: "a" })
+        }
+    }
+    view {
+        text "x"
+    }
+}
+"#;
+
+    #[test]
+    fn an_object_literal_pushed_into_a_record_list_is_a_fresh_construction() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: OBJECT_PUSH_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("object literal push into a record list: {ds:?}"));
+    }
+
+    // PLAN-1097 T-03b: the AGE author face no longer rejects a missing return
+    // annotation at parse time; the package parse runs the Auto signature
+    // completion, so a body returning a typed local infers its result.
+    const INFER_RETURN_ENTRY: &str = r#"
+fn pick(flag bool) {
+    let x int = 1
+    return x
+}
+widget App {
+    model {
+        v int = 0
+    }
+    on {
+        .Init -> {
+            .v = pick(true)
+        }
+    }
+    view {
+        text "x"
+    }
+}
+"#;
+
+    #[test]
+    fn an_unannotated_package_function_infers_its_return_type() {
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "0.1.0".to_string(),
+            id: "app".to_string(),
+            source: INFER_RETURN_ENTRY.to_string(),
+            provider: None,
+        }];
+        compile_age_package_event_program(
+            &units,
+            "app::app",
+            LegacyWidgetAlias::Accept,
+            &caps(),
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("AGE inferred return: {ds:?}"));
     }
 }
