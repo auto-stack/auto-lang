@@ -64,6 +64,7 @@ use app.specs.spec_witness_missing
 use app.typecheck.mismatch_predicate
 use app.typecheck.undefined_type
 use app.typecheck.ambiguous_candidates
+use app.typecheck.instances_unsupported_source
 use app.foreign_contract.admit_foreign_provider
 use app.foreign_contract.foreign_authority_error
 use app.foreign_contract.foreign_callback_error
@@ -191,6 +192,7 @@ fn diagnostic_stage(code int) Str {
     if (code == spec_witness_missing()) { return " verify the argument type does not declare the spec" }
     if (code == mismatch_predicate()) { return " resolve the closure result lane does not match the list method" }
     if (code == ambiguous_candidates()) { return " resolve several claimed specs provide this member" }
+    if (code == instances_unsupported_source()) { return " resolve explicit instance arguments on a member that declares no parameters" }
     if (code == initializer_cycle()) { return " resolve the module initializers form a cycle" }
     return ""
 }
@@ -290,6 +292,7 @@ fn diagnostic_name(code int) Str {
     if (code == mismatch_predicate()) { return "source.type-mismatch" }
     if (code == undefined_type()) { return "source.undefined" }
     if (code == ambiguous_candidates()) { return "ambiguous-candidates" }
+    if (code == instances_unsupported_source()) { return "source.instances-unsupported" }
     if (code == instance_unsupported()) { return "instance.unsupported" }
     if (code == instance_constraint()) { return "instance.constraint" }
     if (code == instance_arity()) { return "instance.arity" }

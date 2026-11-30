@@ -144,6 +144,9 @@ pub fn undefined_type() int { return -75 }
 // PLAN-1142 T-06: two claimed specs provide the same member (the oracle's
 // resolve-stage ambiguous-candidates).
 pub fn ambiguous_candidates() int { return -76 }
+// PLAN-1142 T-06: explicit instance arguments on a member that declares no
+// parameters — the oracle's resolve-stage source.instances-unsupported.
+pub fn instances_unsupported_source() int { return -77 }
 
 // ---------------------------------------------------------------------------
 // PLAN-1142 T-06: explicit type applications. `identity<bool>(42)` names the
@@ -324,6 +327,7 @@ pub fn verify_explicit_applications(pg List<int>, ast List<List<int>>, links Lis
             let args = child_with_role(pg, ast, links, row, "args")
             if (name_token >= 0 && iargs >= 0 && args >= 0) {
                 let callee_name = spelling(src, ast, name_token)
+
                 var callee = -1
                 var t = 0
                 for (t * 2 < paged_len(tnames)) {
@@ -582,6 +586,28 @@ fn conditional_value(pg List<int>, ast List<List<int>>, links List<List<int>>, f
     return when_true
 }
 
+// A conditional list element (`[if c { v }]`) parses as an else-less shared
+// conditional value, which is no value of its own and stays untyped; the
+// element's lane is the guarded value's lane.
+fn conditional_element_lane(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, expr int) int {
+    var node = expr
+    var guard = 0
+    for (guard < 4) {
+        if (node < 0) { return 0 }
+        if (kind(pg, ast, node) == "age-if-expr") {
+            if (child_with_kind(pg, ast, links, node, "age-if-else") >= 0) { return paged_get(facts, node) }
+            let then_row = child_with_role(pg, ast, links, node, "then")
+            if (then_row < 0) { return 0 }
+            let value = child_with_role(pg, ast, links, then_row, "value")
+            if (value < 0) { return 0 }
+            return paged_get(facts, value)
+        }
+        node = first_child(links, node)
+        guard = guard + 1
+    }
+    return 0
+}
+
 fn array_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts List<List<int>>, types List<List<int>>, row int, auto_elements bool, fuel List<int>, deadline i64) int {
     let elements = child_with_role(pg, ast, links, row, "elems")
     if (elements < 0) { return type_empty_list() }
@@ -593,7 +619,8 @@ fn array_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts Li
     }
     let head = child_with_role(pg, ast, links, elements, "head")
     if (head < 0) { return type_empty_list() }
-    let expected = paged_get(facts, head)
+    var expected = paged_get(facts, head)
+    if (expected == 0) { expected = conditional_element_lane(pg, ast, links, facts, head) }
     if (expected == 0) { return 0 }
     var at = next_sibling(links, head)
     for (at >= 0) {
@@ -601,7 +628,8 @@ fn array_type(pg List<int>, ast List<List<int>>, links List<List<int>>, facts Li
         if (kind(pg, ast, at) == tail_name) {
             let element = child_with_kind(pg, ast, links, at, element_name.clone())
             if (element < 0) { return type_value() }
-            let actual = paged_get(facts, element)
+            var actual = paged_get(facts, element)
+            if (actual == 0) { actual = conditional_element_lane(pg, ast, links, facts, element) }
             if (actual == 0) { return 0 }
             if (actual != expected) { return type_value() }
         }
@@ -893,6 +921,21 @@ fn postfix_type(pg List<int>, ast List<List<int>>, links List<List<int>>, src Li
         if (static_receiver && kind(pg, ast, owner) == "enum-item") {
             if (next_sibling(links, step) >= 0) { return type_member() }
             return enum_member_type(pg, ast, links, src, declarations, uses, facts, types, current, token, fuel, deadline)
+        }
+        // PLAN-1142 T-06: a step that carries its own call with explicit
+        // instance arguments (`recv.member<T>(args)`). A member that
+        // declares no parameters is not a template: the application is the
+        // resolve-stage rejection. A parameterized member is left to the
+        // instance pass (this shape is not rewritten yet, so it defers).
+        let explicit = child_with_role(pg, ast, links, part, "iargs")
+        if (explicit >= 0) {
+            let target = member_definition(pg, ast, src, declarations, owner, token, static_receiver, fuel, deadline)
+            if (target >= 0) {
+                var tail = target
+                if (kind(pg, ast, target) != "fn-tail") { tail = child_with_kind(pg, ast, links, target, "fn-tail") }
+                if (tail < 0 || child_with_role(pg, ast, links, tail, "type_params") < 0) { return instances_unsupported_source() }
+                return 0
+            }
         }
         current = member_type(pg, ast, links, src, declarations, uses, facts, types, owner, token, static_receiver, fuel, deadline)
         if (current <= 0) { return current }
@@ -1397,11 +1440,11 @@ fn derive(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<Lis
                 // `expr` child, never the comma.
                 if (item_kind == "array-elem-tail") { expr = child_with_kind(pg, ast, links, item, "expr") }
                 if (expr < 0) { return type_argument() }
-                let lane = paged_get(facts, expr)
-                // PLAN-1142 T-06: an element whose own typing is still in
-                // flight (`[if c { .. }]` is an `array-conditional-elem`)
-                // defers this element check instead of failing the call —
-                // the fixpoint revisits it once the lane lands.
+                var lane = paged_get(facts, expr)
+                // A conditional element names its guarded value's lane; any
+                // other element still in flight defers this check (the
+                // fixpoint revisits it once the lane lands).
+                if (lane == 0) { lane = conditional_element_lane(pg, ast, links, facts, expr) }
                 if (lane == 0) { return 0 }
                 if (lane != element) { return mismatch_list_element() }
                 item = next_sibling(links, item)
