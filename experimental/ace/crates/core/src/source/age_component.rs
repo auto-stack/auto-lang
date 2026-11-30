@@ -7309,7 +7309,13 @@ pub(crate) fn model_type(
     // The package Store projection uses `[]` for untyped mutable lists.
     // Legacy package text lists also keep the dynamic element type used for
     // values from JSON. Other declarations still use their element annotation.
+    // D-1167-08: the dynamic rule is for an UNTYPED mutable list (a bare
+    // `[]`/`List` whose element type the store projection leaves open). A
+    // list with an explicit element annotation (`List<Todo>`) keeps it even
+    // when its initializer is empty — otherwise the store's record list
+    // degrades to `List<dyn>` on the root.
     let empty_dynamic_list = package_lists
+        && field.collection_type.is_none()
         && (matches!(
             field.ty.trim().strip_prefix("[]").map(str::trim),
             Some("" | "str" | "Str")
@@ -9043,7 +9049,9 @@ fn derive_event_items(
     let list_fields: Vec<bool> = node
         .fields
         .iter()
-        .map(|f| event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some()))
+        .map(|f| {
+            event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some())
+        })
         .collect();
     // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
     // is written by the init/handler surface, like a list).
@@ -9621,6 +9629,17 @@ pub fn derive_component_event_items_for_package(
         true,
         emit_texts,
     )?;
+    let mut derived = derived;
+    // The component's synthesized record types (record-list element shapes such
+    // as `__age_p_hidden_record_App_0`) are declared in the same items the
+    // single-source front door extends; the package lane appends the derived
+    // cells/handlers to the bound program instead, so the declarations must
+    // travel with them or resolve reports `no record type named …`.
+    if !node.inferred_records.is_empty() {
+        derived
+            .items
+            .extend(node.inferred_records.iter().cloned().map(Item::Type));
+    }
     Ok(PackageEventDerivation {
         items: derived.items,
         fields: derived.fields,

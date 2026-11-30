@@ -8,5 +8,11 @@ publish = false
 name = "ace_collections_runtime"
 crate-type = ["staticlib"]
 
+[features]
+# PLAN-1167 T-01b1: the in-process (AC module) build. A fatal collections
+# abort must not end the host process; it traps into the host's trap-to-status
+# path instead of `ExitProcess`.
+in-process = []
+
 [dependencies]
 ace-text-runtime = { path = "../text-runtime" }

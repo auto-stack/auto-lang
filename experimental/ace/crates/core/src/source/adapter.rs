@@ -5704,7 +5704,11 @@ impl PlanCtx<'_> {
                 });
                 plan.exprs.len() - 1
             }
-            RExprKind::CallGlobalSet { global, value } => {
+            RExprKind::CallGlobalSet {
+                global,
+                value,
+                declared,
+            } => {
                 let mut v = self.plan_expr(plan, f, value);
                 // PLAN-981：模块常量写回的合成 setter 把一个 **record** 值当参数
                 // 传递，而 verify 要求记录实参以借用包装到达（`plan_arg` 只对已解析
@@ -5721,9 +5725,12 @@ impl PlanCtx<'_> {
                     });
                     v = plan.exprs.len() - 1;
                 }
+                // The global's declared type, never the assigned value's: an
+                // empty `[]` literal is `List<dyn>` and would degrade a
+                // `List<Todo>` cell to `List<dyn>` (D-1167-08).
                 self.global_first_use
                     .entry(format!("module.global.set:{global}"))
-                    .or_insert((true, value.vt, e.span));
+                    .or_insert((true, *declared, e.span));
                 plan.exprs.push(ENode {
                     kind: EKind::GlobalSet(global.clone(), v),
                     vt: VT::I32,

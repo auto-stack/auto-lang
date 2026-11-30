@@ -146,7 +146,7 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
 
         node block {
             slots: [Id]
-            statements: [let, return, if, loop, assign, break, continue, drop]
+            statements: [let, return, if, loop, assign, break, continue, drop, eval]
         }
 
         node let { fields { local: LocalRef; value: ExprRef } }
@@ -157,6 +157,10 @@ descriptor(schema: "auto.hir.text-record.draft", revision: 1u32, profile: "text-
         node break { fields { target: LoopRef } }
         node continue { fields { target: LoopRef } }
         node drop { fields { local: LocalRef } }
+        // PLAN-1167 T-03 (AC-HOST): a unit-typed effect statement — a
+        // widget-host call whose result is Unit (`storage.set`, `File.write_text`)
+        // in statement position.
+        node eval { fields { value: ExprRef } }
     }
 
     branches {

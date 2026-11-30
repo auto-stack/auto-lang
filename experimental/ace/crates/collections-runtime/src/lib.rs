@@ -16,6 +16,7 @@ use core::ptr::{null_mut, read, write};
 extern "system" {
     fn GetStdHandle(which: i32) -> isize;
     fn WriteFile(h: isize, p: *const u8, n: u32, done: *mut u32, over: *mut u8) -> i32;
+    #[cfg(not(feature = "in-process"))]
     fn ExitProcess(code: u32) -> !;
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
@@ -1209,11 +1210,159 @@ pub unsafe extern "system" fn mn_coll_str_len(bits: u64) -> i32 {
 /// shared ac_rt scalar-indexed helpers. Errors are negative statuses —
 /// the emitter's checked() guards turn them into named traps.
 #[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_copy(dst: *mut u8, cap: i32, bits: u64) -> i32 {
+    // PLAN-1167 T-02: the state-root read-back copies a text node's bytes out
+    // (the node stays the owner). A short buffer answers `-len` with no error.
+    match of_kind(bits, TEXT) {
+        Ok(p) => {
+            if cap < 0 {
+                return INVALID;
+            }
+            let len = (*p).len;
+            if (cap as usize) < len {
+                return -(len as i32);
+            }
+            if len > 0 {
+                core::ptr::copy_nonoverlapping((*p).data, dst, len);
+            }
+            len as i32
+        }
+        Err(e) => e,
+    }
+}
+// PLAN-1167 T-03 (AC-HOST): the in-module widget-host storage service.
+// A fixed table of owned key/value buffers; `get` copies the value out, `set`
+// replaces or inserts (old buffers are freed through the text runtime).
+const STORAGE_CAP: usize = 64;
+struct StorageEntry {
+    key: *mut u8,
+    key_len: usize,
+    value: *mut u8,
+    value_len: usize,
+}
+const EMPTY_ENTRY: StorageEntry = StorageEntry {
+    key: core::ptr::null_mut(),
+    key_len: 0,
+    value: core::ptr::null_mut(),
+    value_len: 0,
+};
+static mut STORAGE: [StorageEntry; STORAGE_CAP] = [EMPTY_ENTRY; STORAGE_CAP];
+static mut STORAGE_LEN: usize = 0;
+
+unsafe fn storage_find(key: &[u8]) -> Option<usize> {
+    for index in 0..STORAGE_LEN {
+        let entry = &STORAGE[index];
+        if entry.key_len == key.len()
+            && (key.is_empty() || core::slice::from_raw_parts(entry.key, entry.key_len) == key)
+        {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// `ac_rt_storage_get(key, key_len, out, cap) -> i32`: the value's byte length
+/// (`0` when absent), `-len` when the buffer is short, a negative runtime
+/// status on failure.
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_storage_get(
+    key: *const u8,
+    key_len: i32,
+    out: *mut u8,
+    cap: i32,
+) -> i32 {
+    if key_len < 0 || cap < 0 {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let key = core::slice::from_raw_parts(key, key_len as usize);
+    let Some(index) = storage_find(key) else {
+        return 0;
+    };
+    let entry = &STORAGE[index];
+    let len = entry.value_len;
+    if (cap as usize) < len {
+        return -(len as i32);
+    }
+    if len > 0 {
+        core::ptr::copy_nonoverlapping(entry.value, out, len);
+    }
+    len as i32
+}
+
+/// `ac_rt_storage_set(key, key_len, value, value_len) -> i32`: `0` on success,
+/// a negative runtime status on failure (table full / allocation).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_storage_set(
+    key: *const u8,
+    key_len: i32,
+    value: *const u8,
+    value_len: i32,
+) -> i32 {
+    if key_len < 0 || value_len < 0 {
+        return INVALID;
+    }
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    let mut actual_value = 0;
+    let new_value = ac_rt_own_from_lit(value, value_len, &mut actual_value);
+    if actual_value < 0 {
+        return actual_value;
+    }
+    let key = core::slice::from_raw_parts(key, key_len as usize);
+    if let Some(index) = storage_find(key) {
+        let entry = &mut STORAGE[index];
+        ac_rt_own_free(entry.value);
+        entry.value = new_value;
+        entry.value_len = actual_value as usize;
+        return 0;
+    }
+    if STORAGE_LEN >= STORAGE_CAP {
+        ac_rt_own_free(new_value);
+        return RESOURCE;
+    }
+    let mut actual_key = 0;
+    let new_key = ac_rt_own_from_lit(key.as_ptr(), key_len, &mut actual_key);
+    if actual_key < 0 {
+        ac_rt_own_free(new_value);
+        return actual_key;
+    }
+    STORAGE[STORAGE_LEN] = StorageEntry {
+        key: new_key,
+        key_len: actual_key as usize,
+        value: new_value,
+        value_len: actual_value as usize,
+    };
+    STORAGE_LEN += 1;
+    0
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_len_bytes(bits: u64) -> i32 {
     match of_kind(bits, TEXT) {
         Ok(p) => (*p).len as i32,
         Err(e) => e,
     }
+}
+
+/// `mn_coll_str_view(bits, out) -> i32`: the borrowed view of a TEXT node —
+/// `out` receives (data pointer, byte length) and nothing is allocated or
+/// retained. The node stays owned by whoever holds it (the element/list), so
+/// a view is valid only while that owner is untouched (the same borrowed-read
+/// discipline a `StrView` has on every lane).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_view(bits: u64, out: *mut u64) -> i32 {
+    status((|| {
+        let p = of_kind(bits, TEXT)?;
+        if !out.is_null() {
+            core::ptr::write_volatile(out, (*p).data as u64);
+            core::ptr::write_volatile(out.add(1), (*p).len as u64);
+        }
+        Ok(())
+    })())
 }
 
 #[no_mangle]
@@ -2555,6 +2704,17 @@ pub extern "system" fn mn_coll_set_budget(bytes: u64) {
     let cap = state().guest_cap;
     state().budget = (bytes as usize).min(cap);
 }
+/// PLAN-1167: one-shot hosted initialization for the AC state-root lane: the
+/// text allocator is installed and the budgets opened, so list/place/storage
+/// operations have caps and an allocator before their first call.
+#[no_mangle]
+pub extern "system" fn mn_coll_init_hosted(guest: u64, managed: u64) -> i32 {
+    if let Err(code) = ensure_allocator() {
+        return code;
+    }
+    mn_coll_set_hosted_caps(guest, managed);
+    0
+}
 #[no_mangle]
 pub extern "system" fn mn_coll_set_hosted_caps(guest: u64, managed: u64) {
     let g = (guest as usize).clamp(GUEST_CAP, 2048 << 20);
@@ -2686,5 +2846,14 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     ac_text_runtime::ac_rt_release_idle_metadata();
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
     mn_coll_summary();
-    ExitProcess(70)
+    #[cfg(not(feature = "in-process"))]
+    {
+        ExitProcess(70)
+    }
+    // In-process: a fatal collections abort is a guest trap. The AC wrapper
+    // maps it to a negative status; the host process keeps running.
+    #[cfg(feature = "in-process")]
+    {
+        core::arch::asm!("ud2", options(noreturn));
+    }
 }

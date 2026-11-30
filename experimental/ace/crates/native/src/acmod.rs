@@ -93,6 +93,10 @@ pub struct AcmodCell {
     pub symbol: String,
     /// Width in bytes of the scalar carrier.
     pub width: u32,
+    /// Index of the cell's global in the lowered module — the state-root
+    /// layout order the per-cell frames are emitted in (never the program
+    /// field index; the two differ when the module has extra globals).
+    pub ordinal: usize,
 }
 
 /// The product of one build.
@@ -199,11 +203,15 @@ pub fn build(
         }
         None => None,
     };
-    let text_lib_id = match &text_lib {
+    // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
+    // which embeds its own text runtime copy — linking the standalone text
+    // lib too would define every `ac_rt_*` twice. A module without list
+    // cells keeps the text lib alone.
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
+    let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
     };
-    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
 
     let entry_defs = entry_defs(&program);
     let mut entries = Vec::with_capacity(entry_defs.len());
@@ -258,6 +266,20 @@ pub fn build(
     // zero-argument I32 function and no owned global moves.
     emit::admit_program_startup(&module)?;
 
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!("ZZMIR ENTER funcs={}", module.funcs.len());
+        for f in &module.funcs {
+            eprintln!("ZZMIR fn {} slots:", f.name);
+            for (i, sl) in f.slots.iter().enumerate() {
+                eprintln!("  s{i} ty={} kind={:?}", sl.ty, sl.kind);
+            }
+            for b in &f.blocks {
+                for ins in &b.instrs {
+                    eprintln!("  {ins:?}");
+                }
+            }
+        }
+    }
     let units = ace_av::cache::split_units(&module)
         .map_err(|e| MnError::Unsupported("component-units", e))?;
     let mut objects: Vec<ObjectInput> = Vec::with_capacity(units.len() + 1);
@@ -298,6 +320,15 @@ pub fn build(
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
+    // (the state-root layout order), so the export names that ordinal.
+    exports.extend(
+        cells
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| program.list_fields.get(*index).copied().unwrap_or(false))
+            .map(|(_, cell)| crate::acmod_state::list_elem_symbol(cell.ordinal as u32)),
+    );
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
 
     let stem = Path::new(module_path)
@@ -451,6 +482,41 @@ pub fn build_root(
 /// PLAN-1166 T-03: the shared state-root build tail — everything after a
 /// `ComponentEventProgram` exists (single source or package).
 #[allow(clippy::too_many_arguments)]
+/// PLAN-1167 T-01b1: which support libraries a state-root module links.
+///
+/// The caller passes the text runtime first and (for list-cell programs) the
+/// collections runtime second. The collections staticlib embeds the text
+/// runtime, so exactly one of them is linked.
+fn support_lib_plan(
+    program: &ace_core::source::age_component::ComponentEventProgram,
+    module: &MirModule,
+    text_lib: Option<&std::path::PathBuf>,
+    support_libs: &[std::path::PathBuf],
+) -> Result<Vec<std::path::PathBuf>, MnError> {
+    // A list cell needs the collections runtime; so does the in-module
+    // widget-host storage service (PLAN-1167 T-03 AC-HOST).
+    let needs_storage_service = module
+        .host_imports
+        .iter()
+        .any(|h| h.symbol.starts_with("auto.widget.storage."));
+    let needs_collections = needs_storage_service
+        || program
+            .cell_names
+            .iter()
+            .enumerate()
+            .any(|(index, _)| program.list_fields.get(index).copied().unwrap_or(false));
+    if needs_collections {
+        let collections = support_libs.get(1).cloned().ok_or_else(|| {
+            MnError::Infra(
+                "a list-cell module needs the collections runtime lib as the second support lib"
+                    .to_string(),
+            )
+        })?;
+        return Ok(vec![collections]);
+    }
+    Ok(text_lib.cloned().into_iter().collect())
+}
+
 fn build_root_from_program(
     program: ace_core::source::age_component::ComponentEventProgram,
     source_sha256: &str,
@@ -459,6 +525,9 @@ fn build_root_from_program(
     support_libs: &[std::path::PathBuf],
     package: Option<(&str, &[(String, String)])>,
 ) -> Result<AcmodProduct, MnError> {
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!("BUILD_ROOT_ENTER funcs_hint={}", program.cell_names.len());
+    }
     let init_names = [program.init_def_id.clone()];
     let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
         lower_checked_auto_language_with_init(
@@ -480,6 +549,21 @@ fn build_root_from_program(
             .capabilities
             .push(ace_av_core::contract::AGE_ELEM_VIEW_CAPABILITY.to_string());
     }
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!("ZZMIR ENTER funcs={}", module.funcs.len());
+        for f in &module.funcs {
+            eprintln!("ZZMIR fn {} blocks={}", f.name, f.blocks.len());
+            for (si, sl) in f.slots.iter().enumerate() {
+                eprintln!("ZZMIR  s{si} ty={} kind={:?}", sl.ty, sl.kind);
+            }
+            for b in &f.blocks {
+                eprintln!("ZZMIR  block insns={}", b.instrs.len());
+                for ins in &b.instrs {
+                    eprintln!("ZZMIR   {ins:?}");
+                }
+            }
+        }
+    }
     ace_av_core::mir_verify::verify_mir(&module)
         .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
     // The state-root admission (scalar carriers in this step, MIR zero-arg
@@ -497,11 +581,15 @@ fn build_root_from_program(
         }
         None => None,
     };
-    let text_lib_id = match &text_lib {
+    // PLAN-1167 T-01b1: a list-cell program links the collections runtime,
+    // which embeds its own text runtime copy — linking the standalone text
+    // lib too would define every `ac_rt_*` twice. A module without list
+    // cells keeps the text lib alone.
+    let libs = support_lib_plan(&program, &module, text_lib.as_ref(), support_libs)?;
+    let text_lib_id = match libs.first() {
         Some(p) => Some(link_driver::file_identity(p)?),
         None => None,
     };
-    let libs: Vec<std::path::PathBuf> = text_lib.iter().cloned().collect();
 
     // Entries: the same defs, with the state word leading every frame.
     let entry_defs = entry_defs(&program);
@@ -586,6 +674,7 @@ fn build_root_from_program(
             spelling,
             symbol: crate::acmod_state::field_entry_symbol(ordinal as u32),
             width: slot.width,
+            ordinal,
         });
     }
 
@@ -656,6 +745,15 @@ fn build_root_from_program(
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    // PLAN-1167 D-1167-03: the element frame is emitted per GLOBAL ordinal
+    // (the state-root layout order), so the export names that ordinal.
+    exports.extend(
+        cells
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| program.list_fields.get(*index).copied().unwrap_or(false))
+            .map(|(_, cell)| crate::acmod_state::list_elem_symbol(cell.ordinal as u32)),
+    );
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
@@ -668,7 +766,14 @@ fn build_root_from_program(
         .map_err(|e| MnError::Infra(format!("create {}: {e}", out_dir.display())))?;
     let dll_path = out_dir.join(format!("{stem}.acmod.dll"));
     let receipt_path = out_dir.join(format!("{stem}.acmod.json"));
-    let workdir = out_dir.join(format!(".root-{}", std::process::id()));
+    // A per-call scratch dir: concurrent builders into ONE out dir (the
+    // host's page-adoption tests, parallel cases) must never share it — a
+    // shared name let one build's cleanup delete another's staged objects.
+    let workdir = out_dir.join(format!(
+        ".root-{}-{}",
+        std::process::id(),
+        SCRATCH_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_dir_all(&workdir);
     let staged_dll = workdir.join(format!("{stem}.acmod.dll"));
     if let Err(error) = link_driver::link_dll(&objects, &exports, &staged_dll, &workdir, &libs) {
@@ -760,6 +865,12 @@ pub fn build_root_package(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        eprintln!(
+            "BUILD_ROOT_PACKAGE_ENTER entry={entry} units={}",
+            units.len()
+        );
+    }
     let checked = ace_core::source::age_package::compile_age_package_event_program(
         units,
         entry,
@@ -891,13 +1002,69 @@ fn receipt_json_root(
         crate::acmod_state::STATE_RELEASE_SYMBOL
     ));
     out.push_str("  \"cells\": [\n");
+    let list_meta = crate::acmod_state::layout(module).ok();
     for (index, cell) in cells.iter().enumerate() {
+        let is_list = program.list_fields.get(index).copied().unwrap_or(false);
+        let elements = if is_list {
+            list_meta
+                .as_ref()
+                .and_then(|layout| layout.cells.get(cell.ordinal))
+                .and_then(|slot| slot.element.as_ref())
+                .map(|element| {
+                    let kind = match element.kind {
+                        crate::acmod_state::ListElemKind::Scalar => "scalar",
+                        crate::acmod_state::ListElemKind::Str => "str",
+                        crate::acmod_state::ListElemKind::Record => "record",
+                        crate::acmod_state::ListElemKind::Dyn => "dyn",
+                        crate::acmod_state::ListElemKind::Object => "object",
+                    };
+                    // PLAN-1167 T-02b: a record element publishes its field
+                    // descriptors (name/kind/width/image offset, declaration
+                    // order) so the host can build the record value.
+                    let fields = element
+                        .fields
+                        .iter()
+                        .map(|field| {
+                            let kind = match field.kind {
+                                crate::acmod_state::ListElemKind::Str => "str",
+                                _ => "scalar",
+                            };
+                            format!(
+                                "{{\"name\": \"{}\", \"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"offset\": {}}}",
+                                json_escape(&field.name),
+                                json_escape(field.type_name),
+                                field.width,
+                                field.offset
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(
+                        ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}], \"fields\": [{}]}}, \"element_entry\": \"{}\"",
+                        element.type_name,
+                        element.width,
+                        element.record_size,
+                        element
+                            .str_offsets
+                            .iter()
+                            .map(|offset| offset.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        fields,
+                        json_escape(&crate::acmod_state::list_elem_symbol(cell.ordinal as u32))
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}}}{}\n",
+            "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}{}}}{}\n",
             json_escape(&cell.name),
             json_escape(&cell.spelling),
             json_escape(&cell.symbol),
             cell.width,
+            elements,
             if index + 1 == cells.len() { "" } else { "," }
         ));
     }
@@ -1020,6 +1187,7 @@ fn cell_table(
             spelling,
             symbol: symbols::global_symbol(&module.owner, ordinal as u32),
             width: carrier.bytes(),
+            ordinal,
         });
     }
     Ok(cells)

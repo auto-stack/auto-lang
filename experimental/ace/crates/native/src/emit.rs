@@ -614,12 +614,15 @@ pub fn admit_stateful_module(module: &MirModule) -> Result<(), MnError> {
             || matches!(
                 cell,
                 Some(MirType::Str | MirType::StrView | MirType::Record(_))
-            );
+            )
+            // PLAN-1167 L1: a list cell holds the collections runtime handle
+            // (the element shape is admitted by the root layout).
+            || matches!(cell, Some(MirType::List(_)));
         if !carrier {
             return Err(MnError::Unsupported(
                 "acmod.state.unsupported-carrier",
                 format!(
-                    "cell `{}` has no state-root carrier: the lane carries scalars, `str` and records",
+                    "cell `{}` has no state-root carrier: the lane carries scalars, `str`, records and list handles",
                     global.name
                 ),
             ));
@@ -1102,6 +1105,25 @@ fn emit_unit_coff_impl(
         sched,
     )
     .map_err(|e| MnError::Backend(e))?;
+    // D-1167-03 diagnostic: the CLIF body size before define_function — the
+    // lane's CodeTooLarge is regalloc2's virtual-register ceiling, so value
+    // count (not MIR instruction count) is the number that matters.
+    if std::env::var("ACE_DUMP_MIR").is_ok() {
+        let func = &ctx.func;
+        let insts: usize = func
+            .layout
+            .blocks()
+            .map(|b| func.layout.block_insts(b).count())
+            .sum();
+        eprintln!(
+            "ZZCLIF fn {} values={} insts={} blocks={} slots={}",
+            symbol,
+            func.dfg.values().len(),
+            insts,
+            func.layout.blocks().count(),
+            func.sized_stack_slots.len(),
+        );
+    }
     om.define_function(fid, &mut ctx)
         .map_err(|e| MnError::Backend(format!("define {symbol}: {e:?}")))?;
 

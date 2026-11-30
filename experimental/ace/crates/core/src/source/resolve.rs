@@ -425,6 +425,11 @@ pub enum RExprKind {
     CallGlobalSet {
         global: String,
         value: Box<ResolvedExpr>,
+        /// PLAN-1167 D-1167-08: the global's DECLARED type (the setter's
+        /// parameter type). The assigned value may be a wider dynamic form
+        /// (an empty `[]` literal is `List<dyn>`), so the declared type — not
+        /// the value's — is what the module global and its accessor declare.
+        declared: VT,
     },
     /// PLAN-936（T-04）：`#{ expr }` CT 需求的已绑定形式。inner 是完整
     /// 绑定后的表达式（含 MetaQuery 节点）；HashExpr 的类型 = inner 的
@@ -25405,6 +25410,7 @@ impl<'a, 's> FnResolver<'a, 's> {
                 kind: RExprKind::CallGlobalSet {
                     global: sym.to_string(),
                     value: Box::new(arg.value),
+                    declared: sig.params[0],
                 },
             };
         }
