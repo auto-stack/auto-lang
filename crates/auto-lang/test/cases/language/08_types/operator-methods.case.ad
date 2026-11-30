@@ -59,13 +59,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -135,14 +134,9 @@ exit: 0
 ```
 
 ### Probe ac-direct
-#ignore
-skip-issue: "D-1144-C1"
-skip-reason: "frontend parse/surface coverage: the direct AC scalar face rejects this source at Text/source.lex"
-skip-owner: "PLAN-1068"
-recipe: "ac/mir-native-scalar-v1"
+recipe: "ac/mir-native-language-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2r
 recipe: "ac-a2r/hir-language-run-v1"
@@ -221,13 +215,12 @@ add
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "recipe syntax gate: auto-script sources are outside ac/mir-native-language-v1 (PLAN-1164 domain)"
+skip-owner: "PLAN-1164"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -300,13 +293,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-N1"
-skip-reason: "not applicable: the scalar recipe consumes .at program sources; auto-script is a different source domain"
-skip-owner: "PLAN-1144"
+skip-issue: "D-1144-01"
+skip-reason: "native language lane named gap mn.backend.lowering: `d_main`: mn.unsupported.param: call argument type outside the mn data/owned ABI"
+skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ## Case: 370-operand-without-a-slot
 id: "ops.methods.1136.operand-without-a-slot"

@@ -6083,7 +6083,19 @@ impl<'a> Engine<'a> {
                         // 组件实例 → 一条场景行：kind + name + 属性值表达式。
                         let kind_leaf = self.cx.field_child(c, "kind").expect("component kind");
                         let name_leaf = self.cx.field_child(c, "name").expect("component name");
+                        let is_view_2d = kind == "view-2d";
                         let kind = self.cx.spelling(kind_leaf);
+                        if kind == "tilemap" && !is_view_2d {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.tilemap-exit",
+                                    "tilemap requires a view-2d exit",
+                                    span,
+                                )
+                            });
+                        }
                         let cname = self.cx.spelling(name_leaf);
                         let mut attrs = Vec::new();
                         for a in self.cx.children(c) {

@@ -1452,6 +1452,11 @@ mod case_run {
         if recipe == "ac/mn/console-run-v1" {
             return console_case_run::serve_console(&req, echo);
         }
+        // PLAN-1163: the ordinary language lane (AV language frontend ->
+        // shared auto-language MIR -> the native backend's language arm).
+        if recipe == "ac/mir-native-language-v1" {
+            return serve_language(&req, echo);
+        }
 
         if recipe != "ac/mir-native-scalar-v1" {
             return fail(
@@ -1654,6 +1659,159 @@ mod case_run {
                     attach_source_error(&mut resp, snap);
                 } else {
                     resp["diagnostic"] =
+                        serde_json::json!({"code": e.code(), "message": e.message()});
+                }
+                println!("{resp}");
+                ExitCode::SUCCESS
+            }
+            _ => fail(echo, "mn.worker.internal", "inconsistent result".into()),
+        }
+    }
+
+    pub const LANGUAGE_RECIPE: &str = "ac/mir-native-language-v1";
+
+    /// PLAN-1163: one-shot language-lane serving. Same `mnworker/1` envelope
+    /// and the SAME strict diagnostics channel (`source-v1`) as the scalar
+    /// recipe; the pipeline is the ordinary-language front door
+    /// (`compile_language_source_with_metadata`) plus the native language arm
+    /// (auto-language lowering -> units -> COFF -> link -> real PE -> exit).
+    /// One `run` step; no store/memo yet (the lane's identity axes are still
+    /// being established).
+    pub fn serve_language(req: &serde_json::Value, echo: serde_json::Value) -> ExitCode {
+        use base64::Engine as _;
+        let fail = |echo: serde_json::Value, code: &str, message: String| -> ExitCode {
+            let mut r = echo;
+            r["error"] = serde_json::json!({"code": code, "message": message});
+            println!("{r}");
+            ExitCode::FAILURE
+        };
+        let allowed = [
+            "recipe",
+            "nonce",
+            "request_hash",
+            "source_b64",
+            "entry",
+            "caps",
+            "workdir",
+            "tracelib",
+            "steps",
+            "store_root",
+            "diagnostics",
+        ];
+        if req
+            .as_object()
+            .map(|o| o.keys().any(|k| !allowed.contains(&k.as_str())))
+            == Some(true)
+        {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "unknown language request field".into(),
+            );
+        }
+        // The parent's plain one-shot request carries NO `steps` (only the
+        // rounds/incremental shapes do); when present it must be one run step.
+        if let Some(steps) = req.get("steps") {
+            if steps != &serde_json::json!([{ "op": "run" }]) {
+                return fail(
+                    echo,
+                    "mn.worker.request",
+                    "the language recipe requires exactly one run step".into(),
+                );
+            }
+        }
+        let diag_mode = match parse_diag_mode(req) {
+            Ok(m) => m,
+            Err(e) => return fail(echo, "mn.worker.request", e),
+        };
+        let Some(source_b64) = req.get("source_b64").and_then(|v| v.as_str()) else {
+            return fail(echo, "mn.worker.request", "missing source_b64".into());
+        };
+        let Ok(source) = base64::engine::general_purpose::STANDARD.decode(source_b64) else {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "source_b64 is not valid base64".into(),
+            );
+        };
+        let Ok(source) = String::from_utf8(source) else {
+            return fail(echo, "mn.worker.request", "source is not UTF-8".into());
+        };
+        let entry = req
+            .get("entry")
+            .and_then(|v| v.as_str())
+            .unwrap_or("d_main")
+            .to_string();
+        if entry != "d_main" {
+            return fail(
+                echo,
+                "mn.worker.request",
+                "the language recipe requires d_main".into(),
+            );
+        }
+        let caps: Vec<String> = req
+            .get("caps")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let workdir = req
+            .get("workdir")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if workdir.is_empty() {
+            return fail(echo, "mn.worker.request", "missing workdir".into());
+        }
+        let tracelib = req
+            .get("tracelib")
+            .and_then(|v| v.as_str())
+            .map(PathBuf::from);
+        let mut driver = ace_native::driver::MnDriver::ephemeral();
+        let r = driver.request_language(
+            &source,
+            &entry,
+            &caps,
+            Path::new(&workdir),
+            tracelib.as_deref(),
+        );
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let mut ok = serde_json::json!({
+            "recipe": LANGUAGE_RECIPE,
+            "worker_version": MN_WORKER_VERSION,
+            "mn_abi": ace_native::config::MN_ABI,
+            "mn_target": ace_native::config::MN_TARGET,
+            "counters": {},
+            "spans": {},
+        });
+        for (k, v) in &r.obs.counters {
+            ok["counters"][k] = serde_json::json!(v);
+        }
+        for (k, v) in &r.obs.spans {
+            ok["spans"][k] = serde_json::json!(v);
+        }
+        if let Some(fp) = &r.manifest_fp {
+            ok["manifest_fp"] = serde_json::json!(fp);
+        }
+        echo_mode(&mut ok, diag_mode);
+        let mut resp = echo.clone();
+        resp["ok"] = ok;
+        match (&r.ok, &r.error) {
+            (true, None) => {
+                resp["ok"]["exit_code"] = serde_json::json!(r.exit_code);
+                resp["ok"]["stderr_hex"] = serde_json::json!(hex(&r.stderr));
+                resp["ok"]["stdout_hex"] = serde_json::json!(hex(&r.stdout));
+                println!("{resp}");
+                ExitCode::SUCCESS
+            }
+            (false, Some(e)) => {
+                if let (DiagMode::SourceV1, Some(snap)) = (diag_mode, e.source_diagnostic()) {
+                    attach_source_error(&mut resp, snap);
+                } else {
+                    resp["ok"]["diagnostic"] =
                         serde_json::json!({"code": e.code(), "message": e.message()});
                 }
                 println!("{resp}");

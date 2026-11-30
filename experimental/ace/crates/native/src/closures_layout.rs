@@ -114,6 +114,12 @@ pub fn descriptors(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                 text(&mut h, "bool");
                 (0, 0)
             }
+            // PLAN-1163 (T-03): the language lane's Unit value — kind-0
+            // zero-representation token (never a field/payload).
+            MirType::Unit => {
+                text(&mut h, "unit");
+                (0, 0)
+            }
             MirType::Str | MirType::StrView => {
                 text(&mut h, "utf8");
                 (1, 0)

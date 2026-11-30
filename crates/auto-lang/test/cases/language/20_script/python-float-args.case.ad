@@ -60,13 +60,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -158,13 +157,12 @@ True
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no local named `repr` in scope"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -261,13 +259,12 @@ rel2
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `isclose` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -348,13 +345,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -445,13 +441,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `isinf` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -521,13 +516,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -591,13 +585,12 @@ exit: 0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `Fraction` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -689,13 +682,12 @@ bfc999999999999a
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `pack` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -779,13 +771,12 @@ missing
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `dict` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -893,13 +884,12 @@ torch.Size([4, 1])
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `manual_seed` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -984,13 +974,12 @@ PyException ValueError: expected a nonnegative input, got -4.0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -1140,13 +1129,12 @@ PyException ValueError: expected a nonnegative input, got -4.0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"
@@ -1221,13 +1209,12 @@ PyException ValueError: expected a nonnegative input, got -4.0
 
 ### Probe ac-direct
 #ignore
-skip-issue: "D-1144-F1"
-skip-reason: "foreign provider binding is outside the direct AC scalar profile (the scalar recipe links no prepared provider); the row keeps its AV exit oracle"
+skip-issue: "D-1144-01"
+skip-reason: "frontend bind/source.undefined: no function named `sqrt` in this module"
 skip-owner: "PLAN-1068"
 recipe: "ac/mir-native-scalar-v1"
 entry: "d_main"
 exit: 0
-
 
 ### Probe a2py
 recipe: "ac-a2py/hir-stdlib-run-v1"

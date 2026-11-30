@@ -3318,6 +3318,9 @@ pub const REGISTERED_PROBE_RECIPES: &[&str] = &[
     "cte/scalar-query-v1",
     // PLAN-818: the MIR-native experimental recipe, same seam contract.
     "ac/mir-native-scalar-v1",
+    // PLAN-1163: the ordinary-language native lane (the AV language frontend
+    // plus the shared auto-language lowering on the same native backend).
+    "ac/mir-native-language-v1",
     // PLAN-1053: the Gen1 native AAC corpus runner (whole-subject Auto
     // compiler -> 1051 bridge -> parent-side link -> real PE run; the
     // bounded gen1-worker transport, parent-side judging).

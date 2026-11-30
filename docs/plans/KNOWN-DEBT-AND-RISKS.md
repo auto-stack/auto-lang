@@ -6159,7 +6159,180 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `unknown module back.api` 8 页归零，8 页首错前移（015 `None` 标注、019 路由宿主、025 文本链接、
   029 owned 元素、031-image `future`）。**components 半边仍开**：`front/components/*.at` 不能作为普通
   模块单元加入（`expected fn, found widget`），须走部件包链（`append_widget_packages`），027/038/041
-  的导入记录类型仍在此等待。
+  的导入记录类型仍在此等待。**2026-11-30 r43**：用户裁定该面作为 PLAN-1097 **T-03b** phase
+  （不另开计划）；P-01 页级单元闭包先修 4 图表页的兄弟页串扰，P-02 走 `append_widget_packages`
+  的 `LoadedPackage` 链接 `use components.<mod>`。关闭条件不变。
+  **r44 进展**：`ac_page_component_modules` 已把 `use components.<mod>` 作为同项目 `components` 包单元
+  接入（auto-ui `ace_route.rs`，单测覆盖）。027 首错前移到 `components::native_directory: unknown
+  module auto`（`use auto.fs/file/image/path` 原生 provider）；018 路由页 widget、038/041 store 合成
+  记录类型仍以 `expected fn, found widget` / `no type named BoardRow|TabsRow` 失败，components 半边
+  仍未关闭。
+
+## D-1097-08 — 裸 `[]` store 字段只有宿主 JSON 赋值，无唯一元素类型（OPEN，2026-11-30 PLAN-1097 T-03b 登记）
+
+- **现象**：017-chat 的 `var contacts = []`（只 `.contacts = Http.get_json("/api/contacts")`）、
+  020/030 的 `var playlist = []`（只 `data.entries ?? []` 整表赋值）经 store 投影后是 `st_contacts`/
+  `st_playlist []`，组件门以 `source.age.component-unsupported: … field `st_contacts` is `[]`` 拒绝。
+- **归因**：`normalize_store_model`/`infer_element_type` 只能从列表字面量或 push 点定型；宿主 JSON 整表
+  赋值是动态元素，视图里的字段访问（`item.title` 等）尚未做 usage-derived 记录形状推断。按用户
+  2026-11-30 裁定，无法唯一推断时不放宽为 `dyn`，保留具名拒绝。
+- **影响**：017/020/030 三页停在组件门；不冒充 PASS，不计入已验证的页级通项。
+- **owner**：AC store 投影／组件门（PLAN-1097 T-03b）。
+- **关闭条件**：由视图字段访问推出唯一元素形状并落到 List cell 读回，或提供可读回的动态列表载体；
+  否则维持具名拒绝并在 W2 分母中按用户裁定具名排除。
+
+## D-1097-09 — AC 宿主没有 `auto.*` 原生 provider（fs/file/image/path）（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：027-file-manager 的 `components::native_directory` 报 `unknown module auto`；源码为
+  `use auto.fs/auto.file/auto.image/auto.path`，而 `stdlib/auto/*.at` 的这些函数是 `#[vm]` 宿主
+  原生（无 Auto 体）。
+- **归口**：**能力面**——AC 宿主需要对应的 fs/file/image/path host action（或按验收合同具名排除该页）；
+  不是包单元装配能补的（组件单元已进 units，缺的是原生实现）。
+- **关闭条件**：027 在 AC 包车道构建并在缺失原生面之外完成读回，或该页按合同具名排除并记入 W2 分母说明。
+
+## D-1097-10 — AC 事件车道没有 router navigation 宿主入口（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：019-video-app 报 `source.age.handler-navigation: router navigation requires a checked widget host`；
+  `ace_ac_guest` 无导航/路由代次提交入口。
+- **归口**：**能力面**——AutoUI 路由宿主协议（与 AV 的 checked widget host 导航同语义）。
+- **r66 进展（2026-11-30）**：语言侧拒收已解除（auto-lang `53007345bc`）——事件态车道为
+  navigation 节点追加隐藏 `List<str>` cell `__age_p_hidden_navigation`，每 handler 提交
+  per-dispatch 队列，请求已可从状态读回；019/023 首错前移到 D-1097-11 的 `found future`。
+  剩余缺口收窄为**宿主消费该队列并执行路由/代次提交**（019 原页复验仍待）。
+- **关闭条件**：AC 臂提供受检导航 action 并有 019 的原页复验证据；否则按合同具名排除。
+
+## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
+
+- **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
+- **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
+  023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
+  的首错即落在本条，是当前 AC 事件车道最大的单一面。
+- **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
+  `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
+- **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
+- **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
+
+## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
+
+- **现象**：`app::calendar_util` 的 `pub fn build_month_grid(...)` 缺返回注解，AGE 包面在解析期
+  以 `source.unsupported: function return type annotation … is required` 拒绝。
+- **诊断**：Auto 包面 parser 无法解析同一单元（`[12]int` 局部拼写被拒），`complete_auto_signatures`
+  不可直接复用；临时补 `type CalendarCell`/`[]CalendarCell` 返回与类型化局部后，首错前移到
+  `app::calendar_util:114` 的 `move-required`（owned 元素值），说明注解之外还有所有权墙。
+- **归口**：AGE 包面签名推断（语言面）＋ owned 元素所有权车道；不是 AC 包入口的单点装配。
+- **关闭条件**：AGE 面能对无注解模块 fn 推断返回类型（或作者面显式注解成为语料约定），且
+  `calendar_util` 的 owned 元素读通过；016 在 WAVE2 构建并读回。
+- **r55 进展**：owned 元素归一部分已交付（auto-lang `9c23315cac`，对象字面量推入 `[]Record` 视为
+  fresh 构造、Dyn 字段物化、借用 str 拥有）；临时注解下 `calendar_util:114` 的 move-required 消除，
+  首错前移到 `app::app:67` 的 `self` computed view-data 绑定面。剩余：AGE 返回注解推断 + 视图绑定面。
+- **r58 进展**：page-only 求值器的跨单元类型可见性已交付（auto-lang `b609498c48` + auto-ui `74aec225`
+  的 `ac.source.page-only-type-bridge/1`：未声明且未导入的兄弟记录注入单元本地副本）。016 首错前移到
+  `app::app:67:30: no local named self`（computed view-data 叶求值，D-1166-03）。
+- **关闭记录（2026-11-30 r59）**：AGE 返回注解推断（`e936f57255`/`0128afb980`）、模块 fn 局部列表推断
+  （auto-ui `6b612d4a`）、owned 元素归一（`9c23315cac`）、page-only 类型桥（`b609498c48`/`74aec225`）与
+  computed 叶内联＋集合运行时链接（`394bee8509`）全部落地；**016-calendar 在 WAVE2 构建、装载、读回通过**
+  （81 → 82/107），D-1097-12 关闭。
+- **r57 进展**：模块 fn 局部列表元素类型推断已交付（auto-ui `6b612d4a`：`var cells = []` + 对象字面量
+  push → 合成 `CellsRow` 并重写局部；auto-lang `0128afb980` 包级补全固定点）。016 的 `days` 推断错误
+  消除，首错前移到 `unknown type CellsRow`（page-only computed evaluator 的跨单元类型可见性）。
+- **r56 进展**：AGE 包面返回注解推断已交付（auto-lang `e936f57255`：`Inferred` 标记 + 包级跨单元
+  签名种子补全 + 具名 `source.inference`）。16 原始语料现报 `days` 的名称推断错误（`var cells = []`
+  局部无元素类型）；含 `CalendarCell` 注解时首错为 `unknown type CalendarCell`——page-only computed
+  evaluator 的跨单元记录类型在入口绑定期不可见。剩余：局部列表元素类型推断 + page-only evaluator 的
+  跨单元类型可见性。
+
+## D-1097-13 — code-editor 需要 AC-HOST widget 服务（cursor-line/cursor-col）（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
+  `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
+- **归口**：**能力面**——AC 宿主需要 code-editor 的 widget-host action（cursor line/col 等）。
+- **r64 追加（2026-11-30）**：025-sys-monitor 越过 f32 显示/列表 insert 后，首错前移到
+  `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
+  （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
+- **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
+
+## D-1097-15 — 031-paint 需要的两处 lowering 前置（**试做已验证、按无页转绿回退**；OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **缺口 1**：Auto profile 的 owned `str` 局部**值拷贝绑定**。`var up1 str = ch1`（whole-local read）
+  在 `hir_adapter.rs` 的 Let/Assign 里走 `Move`，源局部被转移，后续读即
+  `mir.use-after-move`（031-paint `paint_color.at:47-51` 最小复现）。实现方向：dst 为 owned `Str`
+  且初值是 `ReadLocal` 时发 `Clone`（不再 `Move`）；试做经 WAVE2 107 无回归（84/107）验证。
+- **缺口 2**：动态/容器元素的 ListGet 出口。`pxs[i]`（`List` 动态元素）dst 为 `Dyn` 或 owned `Str`
+  时 `def_element` 只认标量/宽标量（T-01b2 具名拒）。实现方向：owned `Str` 走
+  `mn_coll_str_copy`→`ac_rt_own_from_lit` 并释放 retained Cell；`Dyn`/`List`/`Place` 采纳 Cell 镜像。
+- **关闭条件**：上述两处随 D-1097-13（AC-HOST，031 末段为 `auto.json.parse.v1`）同批落地并由
+  031-paint 原页复验；单独落地时须有页转绿或其他同族页证据。若最终以合同具名排除 031，
+  两条一并按排除关闭并记录理由。
+- **进展（2026-11-30 r69，auto-lang `5d1813e11f`）**：缺口 1 **已落地**——Let/Assign 的 dst 为 owned `Str`
+  且源是具名局部槽时发 `Clone`（仅 owned profile）。证据：028-launcher 的
+  `mir.use-after-move: read of moved slot __age_hl_0_0_51_group` 消除、031-paint 越过 `ch1`；
+  两页均未转绿（WAVE2 84/107 无回归），031 现停在缺口 2
+  （`PLAN-1167 T-01b2: str/record list elements need the owned-node bridge`）。缺口 2 仍 OPEN。
+## D-1097-16 — 记录字面量的嵌套列表字段走 `DynPack/DynTake` 聚合路径（OPEN，2026-11-30 PLAN-1097 T-03b 探测）
+
+- **现象**：treeview/filetree 的 `tvNodes List<TreeNode> = [ { … children: [ … ] } ]` 在模型初值
+  取得声明元素型后，`mir.clone-type` 消失，但下一关为
+  `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`——对象字面量转记录时，
+  嵌套 `List<Record>` 字段经 `DynPack` + `DynTake` 聚合，非“可擦除闭包”被验据拒。
+- **归口**：lowering 的 aggregate/object→record 构造面——嵌套列表字段应直接 `ListNew`+逐元素
+  `push`（与 016/038 的记录元素构造同路），而不是 Dyn 值域中转。
+- **关闭条件**：上述路径改为直接构造并由 treeview/filetree 原页复验（或按合同具名排除）。
+- **备注**：本次探测改动（声明元素型覆盖 + `List<Record>` 初值规范化）已回退，未入库。
+- **同族命中（2026-11-30 r69）**：028-launcher 清掉事件车道/Dyn 文本/use-after-move 三层后，停在
+  `mn.backend.lowering: slot 19: type 2 (Some(List(ListTypeRef { elem: 0 }))) is outside the mn data/owned surface`
+  ——记录字段内嵌套 `List` 过不了 mn 布局面（`native/src/layout.rs` 只认标量/文本/嵌套记录）。即本债务除了
+  构造路径，还含**载体/布局**一层：记录内的列表字段需按 collections `Cell` 镜像（16B）入 mn 布局。
+  关闭条件追加：028-launcher 原页越过该拒绝。
+- **进展（2026-11-30 r70，auto-lang `3e8a710171`）**：**载体/布局层已落地**——`List` 字段按 16B Cell 镜像入 mn 记录布局，
+  并以 `list_field_paths` 接入 Str 路径的全部所有权点（清扫/转移/替换/克隆/节点共享）。028 已越过该拒绝（现停在
+  D-1097-18 的 `Nil` 元素型）。**仍 OPEN** 的两层：(a) 构造层——treeview/filetree 仍停在更早的 `mir.clone-type`
+  （声明元素型），尚未走到布局；(b) 根内**记录 cell**的嵌套列表叶尚无形式（现具名拒，`acmod.state.unsupported-carrier`）。
+  关闭条件不变：treeview/filetree 原页复验。
+
+## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
+
+- **现象**：`acmod_state::queue_capacity` 以"文本槽数 + GlobalSet/Take 点数 + 4"估计一次派发的文本释放数。临时槽被
+  回收复用时每次写入各释放一次（循环体尤甚），实际释放数无静态上界；溢出即污染 epoch，调用返回 `-31`
+  （`ERR_QUEUE_FULL`）并回滚。实测：一个构造两条嵌套列表记录并读一个元素的 handler，首次派发释放 16、第二次 21，
+  估计值 18（r70 修正前为 14）。
+- **已做**：估计器补记记录槽的 `Str` 路径（原先只数文本槽，记录临时值一律漏计）。
+- **归口**：PLAN-1165 的 epoch 队列设计——需要运行期可增长的队列，或"仅对快照仍引用的值延迟、其余立即释放"的判据；
+  不能在调用中途盲目冲刷（回滚要靠延迟保活）。
+- **关闭条件**：循环内分配 owned 文本的 handler 连续派发不再 `-31`，并有定向用例；在此之前相关单测只做单次派发。
+
+## D-1097-18 — `Dyn` 局部的 `Nil` 入口占位值在 stateful 车道无槽表示（**已关闭 2026-12-01 r72：定向用例落地**）
+
+- **现象（r71 更正，r70 的"空列表重赋值元素型"归因作废）**：resolver 给 `Dyn` 类型局部生成入口占位值
+  （`agg_lower::dummy_expr_for_vt(VT::Dyn)` ＝ nil→Dyn），HIR 为 `Const Nil` ＋ `DynPack`。stateful 车道原无 `Nil` 槽表示，
+  整个函数被 `object/dynamic slot type … (Nil) is outside the mn data/owned surface` 拒。028 的命中点是页面
+  `command_palette` 包模块的 `palette_commands`（按槽转储确认：该槽只被这两条指令使用）。
+- **已做**（r71，auto-lang `950a81c329`）：wide-carrier 车道上 `Nil` 槽＝零 Cell，`Const Nil` 写零，`DynPack` 源为 `Nil` 时以
+  空 Cell＋Nil 描述符打包（与动态车道 `collections_lower` 同一零字做法）。028 已越过该槽，首错到 D-1097-13 的
+  `auto.json.stringify.v1` 具名边界。
+- **关闭记录（2026-12-01 r72，auto-lang `f544af3aca`）**：r70/r71 三次语言内尝试失败是因为没找到真实源形——028 的形状是
+  包模块函数里绑 `json.parse(json.stringify(item))`（`Dyn` 局部）。用例
+  `acmod_package_lane::a_dyn_local_enters_with_the_nil_placeholder_on_the_package_lane` 照此搭（`palette` 包模块
+  `pub fn` 内含该绑定 ＋ 入口 node 调用）。**双向实测**：带 r71 修复时构建停在 AC-HOST 具名边界
+  （`auto.json.stringify.v1`，即 028 的首错）；仅回退 `lower.rs` 的 `Nil` 分支时同一用例红在
+  `object/dynamic slot type 3 is outside the mn data/owned surface`。`json` 值原语本身属 D-1097-13 服务面，本车道内不可能
+  构建成绿模块，"停在具名边界"即本用例的断言形态。关闭条件满足。
+- **余下同族（不在本债务内）**：028/025 的 AC-HOST 服务面仍 OPEN（D-1097-13）；treeview/filetree 的构造层归 D-1097-16。
+
+## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
+
+- **现象**：026-database 的 `var sl = []` + `for r in .customers { sl.push(r) }` 被动态空列表规则定成
+  `List<Str>`，推送记录元素视图报 `source.view-escape`/`source.move-required`；029-photo-gallery 的
+  `dlist.push({ name: d.name, … })`（`d` 来自 JSON `data.dirs`）同样缺元素型，报 `move-required`。
+- **归口**：`infer_fn_list_locals`（auto-ui）的扩展——从 `for <v> in <list>` 的源列表元素型、以及
+  JSON 行字段投影推断局部列表元素；不是新的运行时载体。
+- **r62 试做结论**：循环来源 + 作用域推断可让 `sl.push(r)` 前移，但 026 的同名 `sl` 在 5 个 handler
+  承载**不同列形状**，`.resRows` 等字面量列类型也不一致（`ResRow.col1` i32 vs Str）——正确模型是
+  **动态/异构行列表（Dyn 元素）**，记录合成会制造新型错误；试验已回退。
+- **关闭条件**：提供可读回的动态行列表载体（026/029），或按能力面/合同具名排除这两页。
+- **关闭记录（2026-11-30 r63）**：[native-instance-state.md](../specs/auto-ac/native-instance-state.md) §8 已载明
+  “`dyn`/`object` 列表元素与嵌套 `List`/变体元素仍无宿主值型（装载期具名拒）”。026/029 所需的是
+  动态/异构行列表，正落在该既有边界内；两页登记为 AC W2 的**合同具名排除**（不计 PASS），
+  D-1097-14 关闭，后续如需支持应另立动态行载体能力计划。
 
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
@@ -6213,6 +6386,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：直接 AC 对普通语言语料的能力即 21 行（15 真实 PE + 6 诊断拒绝）；`case-ac-language-parity` 的门绿灯由 604 条具名 skip 维持，真实覆盖不能据此高估。
 - **owner**：PLAN-1068（消费方台账）；根因归属 CST Auto 前端→Typed MIR→原生 的桥接设计（若成立，应另立 L2 设计文档再拆计划）。
 - **关闭条件**：要么把普通语言源的 CST 前端产物接到 `ace-native` 的原生链路，要么按语言族（泛型 1088/枚举 1083/异步 1090/属性 1091-1092/所有权 1086/动态 1084）逐族在标量面补齐并由各 owner 交证据；每关闭一族，对应 `D-1144-C1/C2` 行的 `#ignore` 移除、行转 PASS。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：CST 语言前端已接到原生链路（`ac/mir-native-language-v1`，规范 [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md)），直接 AC 从 21 行扩到 **264 PASS**（445 条单文件正例探针 260 条真实 PE exit 对齐，其余族级具名）。剩余具名族清单与两列计数见 PLAN-1163 §8 T-03 结果与规范 §4：`mn.invoke` 错误展开 17 行（owner 后续计划/1068）、调度族 34 行（独立调度臂）、closures List/Variant 17、frontend 78、float 打印/FieldMove/ListFieldView/text.scan 等 instruction 码；FFI/auto-script（PLAN-1164）。本债仍 OPEN，关闭条件收缩为上述具名族逐族清零或按已接受差异记档。
+- **生产 owner 补充（2026-11-30）**：1068 为**验收** owner（缺实现时回退生产计划）；原生后端语义族（A 类约 102 行：调度 33、`mn.invoke` 17、closures+容器 21、其余指令/类型 31）由 **PLAN-1170** 承接（`docs/plans/1170-ac-native-semantic-families.md`）；frontend/packages 面（B 类 78 + E 类约 128）待 PLAN-1171 审计/立项；N1/N3/F1（D 类 44）归 PLAN-1164。
 
 ## D-1144-02 — 脚本形态主体在原生面缺尾部返回（OPEN，2026-11-29 PLAN-1144 T-03 实测登记）
 
@@ -6221,6 +6396,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：脚本式（无 `fn main` 声明）普通源在直接 AC 面全部不可用；声明式 `fn main() int { return ... }` 不受影响（21 行通过里含显式 `return` 例）。
 - **owner**：标量事实面入口与 `resolve` 入口矩阵（PLAN-1068 跟踪；若与 D-1144-01 同一桥接一并解决）。
 - **关闭条件**：标量面为脚本主体产出与 `is_entry_unit` 同形的尾 `return`（或该面显式拒绝脚本形态并给 `source.*` 具名诊断），8 行转 PASS 或转具名不适用。
+- **CLOSED（2026-11-30 PLAN-1163 T-03）**：语言车道由 CST 语言前端归一化脚本形态（`normalize_script_if`/尾 return），该条具名的脚本尾返回形状（`legacy.03_variables.*`、控制流脚本、`av.parity.1080.named-args-reordered` 等）经 `ac/mir-native-language-v1` 真实 PE exit 与 oracle 一致并按行更新 `ac-direct` 块；标量 recipe 保留为独立入口。
 
 ## D-1144-03 — 直接 AC 运行期观测与声明 oracle 分歧 5 行（OPEN，2026-11-29 PLAN-1144 T-02 实测登记）
 
@@ -6229,6 +6405,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：这 5 行的 AC 义务暂不可判真伪，行保留且 `#ignore` 具名。
 - **owner**：PLAN-1068（trap 出口与资源观测的判定约定）。
 - **关闭条件**：逐行复跑给出与声明 oracle 一致的结果（修实现或按 1067/1096 的既有判定更新该行的独立预期并说明理由），`#ignore` 移除。
+- **PARTIAL（2026-11-30 PLAN-1163 T-03）**：语言车道下 `av.parity.1083.nested-is-shadowing` 与 `av.parity.1087.lazy-defaults` 已转 PASS（行块更新）；其余 3 行（`1079.overflow-is-not-wrap`、`1088.local-record-missing`、`1088.spec-default-ambiguity`）仍与声明 oracle 分歧，保留 `#ignore` 待后续计划。
 
 ## D-1144-04 — 外部 provider 绑定、节点 CPU oracle、文本/对象返回值在标量 AC profile 无观测出口（OPEN，2026-11-29 PLAN-1144 T-02/T-04 登记）
 
@@ -6238,21 +6415,22 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1068（能力取舍）；FFI 面原 owner 为 PLAN-1093/ABI 线。
 - **关闭条件**：要么标量 recipe 声明并实现相应能力（foreign provider 链接、文本返回值出口、节点视图观测）后逐行转 PASS；要么在 `docs/specs/auto-ac/` 里把该族记为不带 AC 义务的不适用面，行保留 `#ignore` 但 issue 转为已裁定。
 
-## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（OPEN，2026-11-29 PLAN-1163 T-01 探针发现）
+## D-1163-01 — 共享前端 `agg_lower` 在一条语料源上算术溢出 panic（CLOSED，2026-11-30 PLAN-1163 T-03 修复）
 
 - **现象**：`av.parity.1089.close-finally-once`（`crates/auto-lang/test/cases/language/14_generators/yield-close.case.ad`）经语言前端 + `lower_checked_auto_language` 时在 `experimental/ace/crates/core/src/source/agg_lower.rs:1463` panic：`attempt to add with overflow`。探针按计划捕获为 `stop=panic`，未中断矩阵（623 行中 1 行）。
 - **归因**：前端/lowering 的某个字节偏移或长度累加在 debug 构建下溢出；不是方言拒绝路径（契约要求诊断而非 panic）。AV 车道走同源代码，若命中同一形状会以 worker panic/捕获形态暴露。
 - **影响**：该行的直接 AC 覆盖不可判定；同一族（生成器 finally）其他行不受影响（矩阵其余 622 行正常）。
 - **owner**：共享前端 aggregates lowering（`ace-core` 的 `agg_lower`）；PLAN-1163 的 T-03 前置修复。
 - **关闭条件**：该源经语言前端得到诊断或成功编译（无 panic），并在 `ace-core` 侧补一条固定溢出形状的负向单测；矩阵该行 stop 转为 `none`/`frontend`。
+- **关闭记录（2026-11-30）**：根因是恢复哨兵未在表达式遍历中跳过——`offset_step_locals_expr` 对 `ReadLocal`/`VariantGuardTest`/`VariantProject`/`BorrowMut` 的局部引用无条件加偏移，遇到 `source.undefined` 恢复节点的 `usize::MAX` 溢出。修复按语句遍历同规则跳过哨兵（`experimental/ace/crates/core/src/source/agg_lower.rs`，PLAN-1163 T-03）。实证：该源现于前端返回 `bind/source.nested-fn-no-capture` 诊断（worker 不再 panic）；`source::resolve::agg_lower::tests::error_recovery_sentinel_survives_the_expr_offset_step` 与 `an_ordinary_local_still_shifts` 两条单测固化溢出面与正常偏移。
 
-## D-1163-02 — 四条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-29 PLAN-1163 T-02 执行探针发现）
+## D-1163-02 — 五条正例在语言原生车道以 trap(70) 结束而 AV 车道返回 42（OPEN，2026-11-30 PLAN-1163 T-03 执行探针更新）
 
-- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods` 经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。四行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
+- **现象**：`av.parity.1084.boxed-nil-arithmetic-script-catch`、`av.parity.1089.owned-list-items`、`av.parity.1089.payload-owner-early-stop`、`av.parity.1088.dispatch-owned-multiple-methods`（T-02）以及 `av.parity.1089.cancel-during-suspension`（T-03 新进入可执行面后暴露，分配器路径）经 `ac/mir-native-language-v1` 真实 PE 退出 70（trap），而同源 AV 车道给出 42。五行因此未翻转，保留具名缺口（原 `D-1144-C2`）。
 - **归因**：语言 lowering 产出的 MIR 在这四条形状上让原生后端选择 trap 分支（未逐条定根因：空值算术、owned 列表元素、早期停止的 owner、多重方法派发各一）。**不是**前端/食谱问题（同样源在前端通过并以 exit 70 结束），归后端/运行期语义分歧。
-- **影响**：4 行覆盖暂不可判真；不影响其余 163 行与 AV 车道。
-- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择（PLAN-1163 T-03）。
-- **关闭条件**：四条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
+- **影响**：5 行覆盖暂不可判真；不影响其余 260 条已转 PASS 行与 AV 车道（AV 视图 620 PASS 与 3 条具名基面红不变）。
+- **owner**：`ace-lowering` 的 auto-language 分支与 `ace-native` 的 trap 选择；**PLAN-1170 T-05** 负责 AV 等价判定（修或按已接受差异记档），验收 owner 1068。
+- **关闭条件**：五条逐一给出 AV 等价结果（42）或明确记录为已接受的原生语义差异（并更新该行独立预期与原因），`#ignore` 移除或有理由保留。
 
 ## D-1100-G2-AV-01 — platformer-2d 完整 G2 玩法面在 AGE 受检前门/AV 服务之外（OPEN，2026-11-29 PLAN-1100 merge 登记）
 

@@ -214,7 +214,10 @@ impl Selection {
                 // native backend (the scalar MIR-native recipe's rows).
                 "ac" => check.adapter == Adapter::Probe
                     && check.action == auto_test_case::contract::Action::Run
-                    && check.options.probe_recipe.as_deref() == Some(ac_mn::MN_RECIPE),
+                    && matches!(
+                        check.options.probe_recipe.as_deref(),
+                        Some(ac_mn::MN_RECIPE) | Some(ac_mn::LANGUAGE_RECIPE)
+                    ),
                 _ => false,
             })
     }
@@ -1303,6 +1306,8 @@ fn dispatch_check(
                     | Some(ac_mn::RESOURCE_EVENTS_RECIPE)
                     | Some(ac_mn::RESOURCE_GUARDS_RECIPE)
                     | Some(ac_mn::CLOSURES_RESOURCE_RECIPE)
+                    // PLAN-1163: the ordinary-language native lane.
+                    | Some(ac_mn::LANGUAGE_RECIPE)
             ) =>
         {
             ac_mn::run_check(

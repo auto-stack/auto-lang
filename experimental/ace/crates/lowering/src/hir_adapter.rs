@@ -102,7 +102,11 @@ fn add_text_scan_capability(capabilities: &mut Vec<String>, scan: bool) {
 }
 
 /// The required capability list plus the text-scan capability the HIR actually uses.
-fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
+/// PLAN-1163 (T-03): the checked module's MIR capability list — the one
+/// source the whole-module lowering seeds units with. Public so the
+/// native language lane can seed its per-function units identically
+/// (console/1 and text-scan requirements included).
+pub fn base_capabilities(checked: &CheckedModule) -> Vec<String> {
     let scan = checked
         .bundle()
         .modules
@@ -663,11 +667,15 @@ fn lower_checked_collection_family(
     for c in extra_caps {
         out.capabilities.push((*c).to_string());
     }
+    // PLAN-1163 (T-03): the language-values capability also rides the
+    // Nil-only face (the ordinary `null` value) — the native dynamic
+    // value lane's suspension admission needs it, and Nil-only modules
+    // otherwise carry no dynamic cell at all.
     if auto_language
         && module
             .types
             .iter()
-            .any(|t| matches!(t.kind, hir::TypeKind::Dyn))
+            .any(|t| matches!(t.kind, hir::TypeKind::Dyn | hir::TypeKind::Nil))
     {
         out.capabilities
             .push(ace_av_core::contract::LANGUAGE_VALUES_CAPABILITY.to_owned());
@@ -744,6 +752,21 @@ fn lower_checked_collection_family(
                         env: None,
                     });
                     def_map.insert(di as u32, CalleeRef::Import(idx));
+                } else if auto_language
+                    && ace_core::source::age_resources::is_gfx_host_symbol(symbol)
+                    && module.defs.iter().any(|def| {
+                        matches!(&def.kind, hir::DefKind::Intrinsic { symbol, .. }
+                            if symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL)
+                    })
+                {
+                    let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
+                    let import = out.intern_import(MirImport {
+                        symbol: symbol.clone(),
+                        effect: Effect::Observable,
+                        sig,
+                        env: None,
+                    });
+                    def_map.insert(di as u32, CalleeRef::Import(import));
                 } else if ace_av_core::http_client::is_http_symbol(symbol) {
                     // PLAN-117（round-35 ②）：PLAN-1106 增量入口把 handler 体
                     // 内联进场景 state fn——http 效应随体进入 collections
@@ -1299,16 +1322,21 @@ fn lower_function_closures_unit_with(
     let mut out = MirModule::closures_unit(owner);
     out.capabilities = capabilities.to_vec();
 
-    // Keep the currently supported whole-module shape check, then find this
-    // unit's body before building imports. Import and env signatures for
-    // unrelated definitions would change this unit's wire fingerprint even
-    // though its body has no dependency on them.
+    // PLAN-1163 (T-03): the ordinary-language bundle declares its
+    // externals (print/… intrinsics) as module defs. The unit lowering
+    // only needs the definitions its body actually references, and an
+    // Intrinsic becomes a host import (the call site's host path handles
+    // it) — so the whole-module scan admits functions and intrinsics,
+    // while every other kind keeps the frozen rejection.
     for def in &module.defs {
-        if !matches!(def.kind, hir::DefKind::Function { .. }) {
-            return Err(AdapterError::uns(
-                "lower.function-kind",
-                "closures source units currently require free functions only".to_string(),
-            ));
+        match def.kind {
+            hir::DefKind::Function { .. } | hir::DefKind::Intrinsic { .. } => {}
+            _ => {
+                return Err(AdapterError::uns(
+                    "lower.function-kind",
+                    "closures source units currently require free functions only".to_string(),
+                ))
+            }
         }
     }
     let Some((di, target_def)) = module
@@ -1347,21 +1375,31 @@ fn lower_function_closures_unit_with(
                 format!("callee def {} out of range", def_index),
             )
         })?;
-        let hir::DefKind::Function { ty, body, .. } = &def.kind else {
-            return Err(AdapterError::uns(
-                "lower.function-kind",
-                "closures source units currently require free functions only".to_string(),
-            ));
-        };
-        let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
-        let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
-        let import = out.intern_import(MirImport {
-            symbol: format!("fn:{}", def.id_text),
-            effect: Effect::Pure,
-            sig,
-            env,
-        });
-        def_map.insert(def_index, CalleeRef::Import(import));
+        match &def.kind {
+            hir::DefKind::Function { ty, body, .. } => {
+                let sig = collections_fn_sig_for_def(module, def_index, *ty, &mut out)?;
+                let env = closures_env_for_def(module, def_index, *body, &mut out, facts)?;
+                let import = out.intern_import(MirImport {
+                    symbol: format!("fn:{}", def.id_text),
+                    effect: Effect::Pure,
+                    sig,
+                    env,
+                });
+                def_map.insert(def_index, CalleeRef::Import(import));
+            }
+            // PLAN-1163 (T-03): a referenced intrinsic becomes a host
+            // import declaration — the call site's host path (HostCall /
+            // PlatformCall) resolves it by symbol; no CalleeRef entry.
+            hir::DefKind::Intrinsic { symbol, ty, .. } => {
+                closures_unit_declare_intrinsic(module, def_index, *ty, symbol, &mut out)?;
+            }
+            _ => {
+                return Err(AdapterError::uns(
+                    "lower.function-kind",
+                    "closures source units currently require free functions only".to_string(),
+                ))
+            }
+        }
     }
     let function = lower_function_with(
         module,
@@ -1380,6 +1418,51 @@ fn lower_function_closures_unit_with(
     out.funcs.push(function);
     out.entry = 0;
     Ok(out)
+}
+
+/// PLAN-1163 (T-03): the host-import declaration one referenced intrinsic
+/// needs in a closures unit. Only the host-table spellings the call site
+/// resolves by symbol are admitted; anything else stays a named rejection.
+fn closures_unit_declare_intrinsic(
+    module: &hir::Module,
+    def_index: u32,
+    ty: hir::TypeId,
+    symbol: &str,
+    out: &mut MirModule,
+) -> Result<(), AdapterError> {
+    if symbol.starts_with("auto.console.") {
+        let sig = owned_fn_sig_for_def(module, def_index, ty, out, &BTreeMap::new())?;
+        let h = ace_av_core::host::declaration(symbol, sig)
+            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+        out.host_imports.push(h);
+        return Ok(());
+    }
+    if symbol.starts_with("auto.platform.")
+        || ace_av_core::config_document::is_config_symbol(symbol)
+        || ace_av_core::json_value::is_json_symbol(symbol)
+        || symbol == ace_av_core::widget_identity::SYMBOL
+        || ace_av_core::widget_host::is_widget_host_symbol(symbol)
+        || ace_av_core::shell_host::is_shell_symbol(symbol)
+    {
+        let sig = owned_fn_sig_for_def(module, def_index, ty, out, &BTreeMap::new())?;
+        let h = ace_av_core::platform_io::declaration(symbol, sig)
+            .map_err(|e| AdapterError::inv(e.code, e.message))?;
+        out.host_imports.push(h);
+        return Ok(());
+    }
+    if symbol.starts_with("__sched_") {
+        // The scheduler intrinsics are rewritten into SCHED_* operations at
+        // call sites on the scheduler lane (PLAN-1067); the closures unit
+        // lane keeps its named rejection until T-04 decides the wiring.
+        return Err(AdapterError::uns(
+            "lower.intrinsic",
+            format!("scheduler intrinsic `{symbol}` belongs to the scheduler lane"),
+        ));
+    }
+    Err(AdapterError::uns(
+        "lower.intrinsic",
+        format!("intrinsic `{symbol}` is outside the closures unit host table"),
+    ))
 }
 
 /// The `fn:` import environment declaration of a referenced def: `None` for

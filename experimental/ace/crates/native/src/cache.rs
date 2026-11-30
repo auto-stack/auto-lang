@@ -1147,6 +1147,20 @@ pub fn unit_fp(unit: &MirModule) -> String {
     fingerprint::unit_fingerprint(unit).expect("verified unit renders")
 }
 
+/// PLAN-1163 (T-03): the profile-aware unit fingerprint. Closures-family
+/// units (the ordinary-language lane's modules and the numeric source
+/// surface) identity on their ABC wire bytes — the same rule
+/// `collect_objects` applies — because the generic render rejects the
+/// console host declarations the language lane now carries. Every other
+/// profile keeps the frozen render.
+pub fn unit_fp_for(unit: &MirModule) -> String {
+    if unit.profile == ace_av_core::contract::AV_CLOSURES_PROFILE {
+        crate::closures_layout::unit_fp(unit).expect("verified closures unit encodes")
+    } else {
+        unit_fp(unit)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PLAN-1017 A17: the source→manifest memo
 // ---------------------------------------------------------------------------

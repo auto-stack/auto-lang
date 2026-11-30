@@ -531,6 +531,8 @@ pub enum AgeRowLayer {
 pub enum AgeSceneElement {
     /// 冻结 2D 叶（`shape2d`）。
     Shape2d,
+    /// A verified tile-map projection with a separately resolved resource reference.
+    TileMap(AgeTileMapProjection),
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -540,6 +542,20 @@ pub enum AgeSceneElement {
         /// 该模块里 node 的源名。
         node: String,
     },
+}
+
+/// The signed world-grid camera coordinate comes from a constant or AV model state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgeTileMapCamera {
+    Constant(i32),
+    ModelField(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgeTileMapProjection {
+    pub layer: u8,
+    pub order: i32,
+    pub camera_x: AgeTileMapCamera,
 }
 
 /// 一个场景属性的 CPU 已解析值。
@@ -6050,6 +6066,23 @@ fn resolve_scene_elements(
         for row in &comp.node.view.scene_components {
             let element = if row.kind == "shape2d" {
                 AgeSceneElement::Shape2d
+            } else if row.kind == "tilemap" {
+                if comp
+                    .node
+                    .view
+                    .scene_components
+                    .iter()
+                    .filter(|other| other.name == row.name)
+                    .count()
+                    != 1
+                {
+                    return Err(vec![text_diag(
+                        "source.age.tilemap-row",
+                        format!("tilemap row `{}` must be unique", row.name),
+                        row.span,
+                    )]);
+                }
+                AgeSceneElement::TileMap(resolve_tilemap_projection(row, &comp.node.fields)?)
             } else if super::age_resources::is_3d_element(&row.kind) {
                 AgeSceneElement::Element3d
             } else if own
@@ -6077,7 +6110,7 @@ fn resolve_scene_elements(
                     "source.age.scene-element",
                     format!(
                         "`{}` is not a node declared in or imported by `{}` \
-                         (2D: `shape2d`; 3D: cylinder3d/model3d/group3d)",
+                         (2D: `shape2d` / `tilemap`; 3D: cylinder3d/model3d/group3d)",
                         row.kind, comp.module
                     ),
                     row.span,
@@ -6088,6 +6121,76 @@ fn resolve_scene_elements(
         out.insert((comp.module.clone(), comp.node.name.name.clone()), rows);
     }
     Ok(out)
+}
+
+fn resolve_tilemap_projection(
+    row: &crate::source::age_component::ComponentSceneInstance,
+    model: &[crate::source::age_component::ComponentField],
+) -> Result<AgeTileMapProjection, Vec<Diagnostic>> {
+    let attr = |key| row.attrs.iter().find(|attr| attr.key == key);
+    let required = |key| {
+        attr(key).ok_or_else(|| {
+            vec![text_diag(
+                "source.age.tilemap-attr",
+                format!("tilemap row `{}` requires `{key}`", row.name),
+                row.span,
+            )]
+        })
+    };
+    let integer = |attr: &crate::source::age_component::ComponentSceneAttr| {
+        scene_value_cpu(&attr.value)
+            .as_int()
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| {
+                vec![text_diag(
+                    "source.age.tilemap-integer",
+                    format!("tilemap `{}` requires a signed 32-bit integer", attr.key),
+                    attr.value.span,
+                )]
+            })
+    };
+
+    required("asset")?;
+    let layer_attr = required("layer")?;
+    let layer = match integer(layer_attr)? {
+        layer @ 0..=1 => layer as u8,
+        _ => {
+            return Err(vec![text_diag(
+                "source.age.tilemap-layer",
+                "tilemap layer must be 0 or 1".to_owned(),
+                layer_attr.value.span,
+            )])
+        }
+    };
+    let order = attr("order").map(integer).transpose()?.unwrap_or_default();
+    let camera = required("camera_x")?;
+    let camera_x = match &camera.value.kind {
+        ExprKind::Field { base, name } if matches!(&base.kind, ExprKind::Var(id) if id.name == "self") =>
+        {
+            let valid = model.iter().any(|field| {
+                field.name == name.name
+                    && matches!(field.ty.as_str(), "int" | "i32")
+                    && field.collection_type.is_none()
+            });
+            if !valid {
+                return Err(vec![text_diag(
+                    "source.age.tilemap-camera",
+                    format!(
+                        "tilemap camera_x requires an int model field, got `.{}`",
+                        name.name
+                    ),
+                    camera.value.span,
+                )]);
+            }
+            AgeTileMapCamera::ModelField(name.name.clone())
+        }
+        _ => AgeTileMapCamera::Constant(integer(camera)?),
+    };
+    Ok(AgeTileMapProjection {
+        layer,
+        order,
+        camera_x,
+    })
 }
 
 /// 从 `module_key` 的导入（可沿 `pub use` 重导出链）找到**真正声明** `name` 的模块。
@@ -6156,7 +6259,7 @@ fn check_scene_resource_refs(
                 // 用**同一张**属性分类表决定哪些属性是资源引用；此前这里硬编码
                 // `material|tint`，于是 3D 的 `model:`/2D 的 `mesh:` 被整段跳过——
                 // 不存在的资源名也因此静默通过（实测）。
-                if super::age_resources::attr_value_kind(&attr.key)
+                if super::age_resources::scene_attr_value_kind(&row.kind, &attr.key)
                     != Some(super::age_resources::AttrValueKind::ResourceRef)
                 {
                     continue;
@@ -6401,8 +6504,14 @@ fn collect_age_resources(bound: &super::packages::BoundPackages) -> Vec<AgeResou
             continue;
         };
         let dotted = format!("{}.{}", ns.name, name.name);
-        let Some(op) = super::age_resources::lookup(&dotted) else {
-            continue;
+        let (port, symbol_id) = match super::age_resources::lookup(&dotted) {
+            Some(op) => (op.result_port, op.symbol),
+            None => match super::age_resources::gfx_lookup(&dotted) {
+                Some(op) if op.symbol == super::age_resources::TILE_MAP_LOAD_SYMBOL => {
+                    (super::age_resources::TILE_MAP_PORT, op.symbol)
+                }
+                _ => continue,
+            },
         };
         // 实参**逐位**解码（轮 46）。
         //
@@ -6445,8 +6554,8 @@ fn collect_age_resources(bound: &super::packages::BoundPackages) -> Vec<AgeResou
         out.push(AgeResource {
             name: decl.name.clone(),
             module: super::packages::unit_key(&decl.package, &decl.module),
-            port: op.result_port.to_string(),
-            op: op.symbol.to_string(),
+            port: port.to_string(),
+            op: symbol_id.to_string(),
             arity,
             args: decoded,
             components,

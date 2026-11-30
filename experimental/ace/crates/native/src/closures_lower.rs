@@ -80,7 +80,11 @@ fn fn_signature_domain(m: &MirModule, sig: &FnSig) -> Result<(), MnError> {
             | Some(MirType::Bool)
             | Some(MirType::Str)
             | Some(MirType::Record(_))
-            | Some(MirType::Closure(_)) => Ok(()),
+            | Some(MirType::Closure(_))
+            // PLAN-1163 (T-03): the language lane's Unit signature
+            // component (print intrinsics return Unit; script entries are
+            // Unit-result) — a value-less shape, never a payload.
+            | Some(MirType::Unit) => Ok(()),
             other => Err(unsupported(
                 face,
                 format!(
@@ -122,7 +126,10 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
             | MirType::Record(_)
             | MirType::RecordView(_)
             | MirType::Fn(_)
-            | MirType::Closure(_) => {}
+            | MirType::Closure(_)
+            // PLAN-1163 (T-03): the language lane's Unit token (print call
+            // slots, script entry results) — kind 0, no machine value.
+            | MirType::Unit => {}
             other => {
                 return Err(unsupported(
                     "type",
@@ -228,6 +235,9 @@ pub fn admit_layouts(m: &MirModule) -> Result<Vec<Descriptor>, MnError> {
                     | MirInstr::CreateClosure { .. }
                     | MirInstr::CallClosure { .. }
                     | MirInstr::EnvGet { .. }
+                    // PLAN-1163 (T-03): console/1 print — formatted by the
+                    // collections runtime helpers.
+                    | MirInstr::HostCall { .. }
             ) {
                 return Err(unsupported(
                     "instruction",
@@ -924,6 +934,58 @@ impl Lower<'_, '_> {
                     }
                 };
                 self.scalar_to(*dst, result);
+            }
+            // PLAN-1163 (T-03): the ordinary-language console/1 print face
+            // (the same runtime helpers the collections lane uses).
+            HostCall { host, arg } => {
+                let h = self.m.host_imports.get(*host as usize).ok_or_else(|| {
+                    unsupported("host-console", "missing console host declaration")
+                })?;
+                let (arg_ty, stream) = ace_av_core::host::signature(&h.symbol)
+                    .ok_or_else(|| unsupported("host-console", "host symbol is not console/1"))?;
+                let stream = self.i32(if matches!(stream, ace_av_core::host::Stream::Stdout) {
+                    0
+                } else {
+                    1
+                });
+                match arg_ty {
+                    MirType::Str | MirType::StrView => {
+                        let bits = self.bits(*arg);
+                        self.checked(
+                            "mn_coll_console_text",
+                            &[(bits, types::I64), (stream, types::I32)],
+                        )?;
+                    }
+                    MirType::I32 => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_i32",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    MirType::Bool => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_bool",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    MirType::Char => {
+                        let v = self.scalar(*arg);
+                        self.checked(
+                            "mn_coll_console_char",
+                            &[(stream, types::I32), (v, types::I32)],
+                        )?;
+                    }
+                    other => {
+                        return Err(unsupported(
+                            "host-console",
+                            format!(
+                                "console argument type {other:?} is outside the native print helper"
+                            ),
+                        ))
+                    }
+                }
             }
             _ => {
                 return Err(unsupported(

@@ -179,6 +179,8 @@ mod plan981_ma_sources;
 mod plan981_members_slot;
 #[path = "cases/plan981_model3d.rs"]
 mod plan981_model3d;
+#[path = "cases/plan099_tilemap.rs"]
+mod plan099_tilemap;
 #[path = "cases/plan981_model_field_types.rs"]
 mod plan981_model_field_types;
 #[path = "cases/plan981_model_handlers.rs"]
