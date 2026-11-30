@@ -1,12 +1,12 @@
 ---
 plan_id: PLAN-1104
-status: reviewed
+status: archived
 feature_name: Platformer 2D 完整项目原生 AC
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-11-30
 plan_revision: 2
-current_step: 4
+current_step: 5
 total_steps: 5
 depends_on: [PLAN-1097, PLAN-1100, PLAN-981, PLAN-978, PLAN-1078, auto-ui/PLAN-072, ag-examples/PLAN-028]
 supersedes_spec_components: [docs/specs/ace-migration/m2-age.md]
@@ -35,7 +35,7 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 
 ## 4. 需求分析与背景调查
 
-授权范围为规划拆分。来源为 [981 归档合同](archive/981-ace-m2-age.md) §5–8、[AGE 当前规范](../specs/ace-migration/m2-age.md) 及 [AGE 交付顺序](../design/strategy/age-m2-three-route-strategy.md)。规划基面 104074a5b。
+授权范围为规划拆分。来源为 [981 归档合同](981-ace-m2-age.md) §5–8、[AGE 当前规范](../specs/ace-migration/m2-age.md) 及 [AGE 交付顺序](../design/strategy/age-m2-three-route-strategy.md)。规划基面 104074a5b。
 
 ## 5. 详细设计
 
@@ -75,6 +75,7 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 - [ ] **T-04｜review｜独立复审（AC-03）**。逐行核原分母、身份、运行路径与负控，发现问题复验后再签。
   [✅ 已完成 2026-11-30] 独立子代理两轮：R1 `needs_fix`（R1-01/02 P2 + 3 条 P3）→ 修复 `836f48a21` → 定向复核 `pass`；R2-01/02（P3，计划文字）已订正，见 §9（复审记录）。
 - [ ] **T-05｜merge｜正式交付（AC-04）**。合入、沉淀、发布具名收据，归档及清理。
+  [✅ 已完成 2026-11-30] DEC-1104-01 = **A**（用户裁定）；auto-lang master `51871125f`（合并提交，父 `bd71ace37` + `836f48a21`）+ m2-age.md §15 + 债务 `D-1104-G2-AC-01..04` + 归档 + 两树/分支/组目录/plan-artifacts 清理，见 §9（merge 收据）。
 
 ## 9. 复审记录
 
@@ -84,7 +85,7 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 
 2026-11-30 stage: work（T-01 冻结输入和验收行）| PLAN-1104 r2 | outcome: pass（AC-01：映射成立；缺口逐项具名到生产方与所需交付）| worktree: `D:/autostack/.wt/lang-1104/auto-lang` @ plan-1104-dev（本步零代码改动，tree clean）| code_commit: 无 | task_ids: T-01
 
-**① 输入身份**。AC 的正式输入取 [1100](archive/1100-age-av-game-2d.md) 已交付的同源迁移闭包 `experimental/ace/crates/av/tests/fixtures_plan1100/`（AGE 标准方言；§5「复用 1100 的 2D 游戏」）：`main.at` `3808716cfd0c0988…`、`hero.at` `53e8f4e89d718347…`、`shard.at` `39cb255493604fc8…`（1100 R1-01 改 `diameter: 0.5` 后的值）、`crawler.at` `ccfff5d4c377f85c…`、`gate.at` `5546f6f370c1feda…`、`brink.at` `08929df96f5c20b1…`、`resources.at` `6393b7ec100bc5d0…`、`textkit.at` `725bbf51a9cebf4e…`。上溯原工程 age-examples 主检出 `ea0fc594b2c85620c75b570cda370c31e18b10f0`（只读消费；`games/platformer-2d`、`engine-locks`、`previews/platformer-2d` 无未提交改动）：`src/main.at` `01b1ce4d34e6cf68…`、`hero.at` `8eb8fa0acc78b118…`、`shard.at` `c50bd09a841cf7e2…`、`crawler.at` `e2b89d0c3d02f13b…`、`gate.at` `8e53c816847ed75e…`、`brink.at` `676f86ba5aa73f7c…`、`resources.at` `16c557a630ed6661…`、`textkit.at` `b570f507fe1748b7…`；原预期 `tools/verify_game2d.py` `ad4d74ed9099d99b…`、`checks/platformer_runtime.rs` `105feff9bcf12d34…`、`tools/package_game2d.py` `7ebe489d876665dc…`。锁 `engine-locks/auto-ui-032.json`（generator/runner 二进制 SHA 逐字节门）沿 1100 收据②，本步复核未变。
+**① 输入身份**。AC 的正式输入取 [1100](1100-age-av-game-2d.md) 已交付的同源迁移闭包 `experimental/ace/crates/av/tests/fixtures_plan1100/`（AGE 标准方言；§5「复用 1100 的 2D 游戏」）：`main.at` `3808716cfd0c0988…`、`hero.at` `53e8f4e89d718347…`、`shard.at` `39cb255493604fc8…`（1100 R1-01 改 `diameter: 0.5` 后的值）、`crawler.at` `ccfff5d4c377f85c…`、`gate.at` `5546f6f370c1feda…`、`brink.at` `08929df96f5c20b1…`、`resources.at` `6393b7ec100bc5d0…`、`textkit.at` `725bbf51a9cebf4e…`。上溯原工程 age-examples 主检出 `ea0fc594b2c85620c75b570cda370c31e18b10f0`（只读消费；`games/platformer-2d`、`engine-locks`、`previews/platformer-2d` 无未提交改动）：`src/main.at` `01b1ce4d34e6cf68…`、`hero.at` `8eb8fa0acc78b118…`、`shard.at` `c50bd09a841cf7e2…`、`crawler.at` `e2b89d0c3d02f13b…`、`gate.at` `8e53c816847ed75e…`、`brink.at` `676f86ba5aa73f7c…`、`resources.at` `16c557a630ed6661…`、`textkit.at` `b570f507fe1748b7…`；原预期 `tools/verify_game2d.py` `ad4d74ed9099d99b…`、`checks/platformer_runtime.rs` `105feff9bcf12d34…`、`tools/package_game2d.py` `7ebe489d876665dc…`。锁 `engine-locks/auto-ui-032.json`（generator/runner 二进制 SHA 逐字节门）沿 1100 收据②，本步复核未变。
 
 **② AC 入口与版本（实核）**。`ac-native build-module <file.at> --output <dir>`（`experimental/ace/crates/native/src/bin/ac-native.rs:63`；本 worktree dev 构建 sha256 `f9275de10a54854c97129bcb…`）→ `acmod::build`（`crates/native/src/acmod.rs:120`，1097/1160 交付）→ 共享组件前门 `compile_component_event_program_allow_stateless`（**age-component profile**，单文件、单 `node`）→ `ac.mod/1` 回执 + `.acmod.dll`；装载/派发面 `acmod_load`（1161）。真窗口宿主：auto-ui 主检出 `9546befe605270ada2eb2e0c9f72759b7749dcdf`（1097 r13 消费的同一提交）`crates/auto-ui-runtime/examples/ace_node_desktop_window.rs`，`AUTO_UI_ENGINE=ac`。1097 已签边界：Windows x64、`state.mode: module`、状态 cell 仅 `i32` 标量、`Str` 载荷与 `str`/record 状态 cell 拒、handler ≤3 个 `i32` 载荷、窗口输入一律铸 `Str`（**无 `int` 载荷的窗口产者**）。
 
@@ -231,6 +232,26 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 
 **pending_closeout_gates（merge 持有）**：**DEC-1104-01 的用户确认（阻 T-05）**；m2-age.md §15 落盘；KNOWN-DEBT 登记 P-01..P-11 与三条债务候选（`acmod` 对 `body_foreign` handler 静默省略、构建期不告警；组件面 `Life.Tick`/指令形载荷/前置 `fn` 只给槽位结构诊断；未赋值的 float cell 出 rc=0 回执而载体为 i32）；归档；wt-guard + 清两树与组目录；plan-artifacts/plan-1104 全删（含 `review-probe/`）。**固定组**：`836f48a21` 上 `cargo t ace-native` 默认档 337/23/19、调试工具档 358/2/19（work 记录，review 未重跑；红项均为已登记既有债，不充 PASS）。**next**: merge（T-05），待用户裁定。
 
+**DEC-1104-01（用户裁定 2026-11-30）= A 有界交付**。用户回复「choose A」。T-02/T-03 期间按 agent 默认 A 推进的实现自此获得确认；AC-02 按「适用集」口径验收。
+
+2026-11-30 stage: merge | plan_id: PLAN-1104 | plan_revision: r2 | scope: final | outcome: pass | delivery: auto-lang master **`51871125f`** | archive: `docs/plans/archive/1104-age-ac-game-2d.md` | next: done
+
+**合入**：`git merge --no-ff plan-1104-dev`（分支 `2ae78e6d0`、`836f48a21`，基面 `a47671c78`）对 master 自动合并无冲突；唯一同时被两侧改动的文件是 `crates/native/Cargo.toml`（本批只加一条 `[[test]]`）。**如实记录**：我停在不提交的合并暂存态做合并后复验时，另一会话（1097 的 agent）在 master 上提交其计划簿记，该次提交连带带走暂存的合并——`51871125f` 的父提交是 `bd71ace37` + `836f48a21`、内容即本合并，但提交说明是 1097 的（`docs(plans): 1097 V-AC-WAVE2 baseline 70/107…`）。代码落点正确、无历史改写；仅提交说明不指向本计划，以本收据与本计划的归档提交为准。
+
+**合并后复验（master 合并树，`cargo test -p ace-native --test acmod_plan1104_game2d`）**：`ACE_TEXT_RUNTIME_LIB` 取绝对路径时 **12/12**（两次，1.16s / 1.33s；同一二进制另直跑 6 次 12/12，1.04–1.33s）。**首次复验红实录（非代码缺陷）**：我把 `ACE_TEXT_RUNTIME_LIB` 设成了相对路径（`cygpath -w` 不补绝对路径；`cargo test` 的工作目录是 crate 目录），10 例在 `acmod::build` 的 `expect("module build")`（`acmod_plan1104_game2d.rs:89`）失败、2 例（不构建模块者）通过；改为相对路径直跑同一二进制可复现同型结果，改绝对路径后全绿。合并后未重跑整个 `ace-native` 组：合并树相对分支冻结提交 `836f48a21` 的差异只有 1097/1166 的文档与 `Cargo.toml` 的无冲突自动合并，固定组证据沿用 work/review 记录（默认档 337/23/19、调试工具档 358/2/19）。
+
+**收据（IF-AGE-GFX-AC / G2，有界）**：
+- **平台**：Windows x64；`ac.mod/1`、`state.mode: module`；后端与 ABI 沿 1097 `IF-1068-AC-DESKTOP`（Windows x64、`i32` 标量 cell、≤3 个 `i32` 载荷）。
+- **源**：`fixtures/plan1104_ac/{root,hero,shard_guard,shard_emit}.at`（哈希见 T-02 收据①）；上溯 PLAN-1100 迁移闭包与 age-examples `ea0fc594b2c85620c75b570cda370c31e18b10f0`。
+- **宿主/编译器**：auto-lang `51871125f`；auto-ui `9546befe605270ada2eb2e0c9f72759b7749dcdf`（只读，零改动）；auto-down `456c86a`（零改动）。
+- **独立预期**：原游戏规则（三枚抵门胜、未齐不胜、危险败、终局冻结）、`textkit.at` 字形、快照位合同；oracle `acmod_plan1104_game2d` 12 例 + 六变异。
+- **支持范围**：`m2-age.md` §15。**下游消费版本**：1102（公共域 AC）、1105（G3 AC）、1068/985/B 取 auto-lang ≥ `51871125f`；不可达格见 `D-1104-G2-AC-01..04`。
+- **未闭合**：P-01..P-11 全部具名为债务；原合同「完整 G2-01..09 在原生 AC 跑通」**未达成**，本交付是 DEC-1104-01 = A 的有界交付。
+
+**清理**：见下条收据。
+
+**merge 清理收据（2026-11-30）**：`pwsh wt-guard` 对 `D:/autostack/.wt/lang-1104/{auto-lang,auto-down}` 均 **clean** → `git worktree remove` ×2 exit 0 → `git branch -d plan-1104-dev`（was `836f48a21`）→ `rmdir D:/autostack/.wt/lang-1104` → `plan-artifacts/plan-1104/`（3.4M）全删（含 `t01-probe/`、`t03/`、`review-probe/`；无具名持有）；`.retention/policy.json` 无本计划条目，无需刷新；系统临时目录的本计划测试残留已清。路径对账：本计划命令/日志用到的输出目录只有 worktree 内 target、`plan-artifacts/plan-1104/` 与系统临时目录三处，无其它盘符/外部目录。证据已折叠进本文件（§9）与 `m2-age.md` §15、`D-1104-G2-AC-01..04`。
+
 ## 10. 待澄清事项
 
 **DEC-1104-01（T-02 形态，与 DEC-1100-01 / DEC-1101-01 同一层面）**：AC 通道（1097 已交的组件可加载模块）是单模块、`int`-only、无场景/资源/`Life.Tick` 的组件前门；1100 迁移闭包 8 文件全部被拒，原完整 G2 在 AC 上 0 行整行可达、5 行部分（G2-02/04/06/08/09 各自的状态机/纯逻辑/文本面）、4 行不可达。可选形态：
@@ -239,4 +260,4 @@ Windows 原生 AC 跑同源 G2 完整游戏，交 G2 的 IF-AGE-GFX-AC/<cap> 和
 - **B（能力先行）**：1104 停在 T-01；另立「AGE 包车道 → AC 可加载模块 + float cell」能力计划，交付后 1104 按 1100 闭包验收。
 - **C（缩面）**：只交 T-01 台账并归档，T-02/T-03 移交后继计划。
 
-**当前口径（agent 默认，非用户裁定）**：T-02/T-03 按 **A** 推进，work 阶段全部落在 `plan-1104-dev` 分支、可逆；AC-02 暂按「适用集」组织证据。**合入（T-05）前须取得用户对该裁定的明确确认**；未确认不 merge、不归档。
+**当前口径（agent 默认，非用户裁定）**：T-02/T-03 按 **A** 推进，work 阶段全部落在 `plan-1104-dev` 分支、可逆；AC-02 暂按「适用集」组织证据。~~**合入（T-05）前须取得用户对该裁定的明确确认**；未确认不 merge、不归档。~~ **2026-11-30：用户裁定 = A，已合入并归档。**

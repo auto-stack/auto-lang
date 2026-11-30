@@ -6407,3 +6407,32 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：EV 车道只有 model cell 与 `view_data` 列表字面量两种物化面，缺少"绑定表达式按 cell 展开"。
 - **owner**：AGE 组件面 / 事件车道（binding materialization）。
 - **关闭条件**：该形态的叶能被物化为读 cell 的表达式并构建/读回（011 在宿主 AC 引擎上装载且文本正确）。
+
+## D-1104-G2-AC-01 — platformer-2d 完整 G2 玩法面在 AC 组件通道之外（OPEN，2026-11-30 PLAN-1104 merge 登记）
+
+- **现象**：AC 通道（`acmod`/`acmod_load`）只收单文件、单 `node`、`int` 状态的组件。原 G2-01..09 中 0 行完整可达、5 行部分（状态机/纯逻辑/文本面）；位移/输入快照/物理跳/碰撞（G2-01/02/03）、巡逻与触敌（G2-05）、相机（G2-07）、音频 cue 与音画预算（G2-09）、`emit` relay 与真销毁（G2-04）、终局 fresh Enter（G2-06）、`hud`/`atlas` 槽、场景行/实例行/17 资源均不可达（计划 §9 T-03 P-01..P-08）。规范：`m2-age.md` §15。
+- **影响**：原合同 IF-AGE-GFX-AC 的 G2 行只以有界形态交付；「漏原玩法行使验收失败」对这些行未闭合。
+- **owner**：能力生产方分三家——(a) AGE 包车道 → AC 可加载模块（`compile_age_package` → `acmod`，`use`/`view-2d`/资源/`Life.Tick`）：AC 宿主线（1097 后继 / 1102 公共域）；(b) float 状态 cell 与 float 运算的机器载体：1160 后继（Design 63）；(c) 物理/输入/巡逻/相机/音频/`components2d` 块/Enter：与 D-1100-G2-AV-01 同源。
+- **关闭条件**：以上能力任一交付后，在 AC 通道按 PLAN-1100 迁移闭包（非 AC 方言再迁移）验收对应 G2 行并有永久 oracle；各行分别具名关闭，不以一行代全。
+
+## D-1104-G2-AC-02 — `acmod` 对 `body_foreign` handler 静默省略，构建期不告警（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+
+- **现象**：含 `emit`（或其它域外调用）的 handler 属 `body_foreign`（PLAN-980 #6o：不铸检查函数）。`ac-native build-module` / `acmod::build` 对这种源 **exit 0**，回执 `entries` 里没有该 handler，产物照常发布；AV 车道对同一派发给的是具名拒 `source.age.component-unsupported`。实测：`fixtures/plan1104_ac/shard_emit.at` 回执 0 个 handler（`shard_guard.at` 1 个）；边界由 `acmod_plan1104_game2d::p1104_shard_with_emit_has_no_machine_entry` 钉住。
+- **影响**：作者看不出 handler 被丢；宿主只能在派发时按「无入口」拒，运行期才暴露。
+- **owner**：`experimental/ace/crates/native/src/acmod.rs` 与组件前门 `handler_check_fn` 的合同持有方（980 #6o / 事件会话线，1106 同源）。
+- **关闭条件**：构建回执逐 handler 标注「省略 + 原因」，或 `emit` 走 host 车道产生真实入口；`p1104_shard_with_emit_has_no_machine_entry` 随之改写为对新行为的断言。
+
+## D-1104-G2-AC-03 — AC 组件面前门的三处弱诊断/弱拒绝（OPEN，2026-11-30 PLAN-1104 merge 登记，债务候选）
+
+- **未赋值的 float cell 出 rc=0 回执**：`vy float = 0.0`（从不赋值/比较）在组件面构建成功，回执 `type: float`、`width: 4`、seed 载体 `i32`——载体与类型不符而不报错；只有被赋值或参与比较时才在 verify 被拒 `source.type-mismatch: expected i32, found f32`。owner：组件前门 model 类型准入（`age-model-ty` 组件面臂）。
+- **结构诊断未具名到构造**：`Life.Tick`、指令形带载荷 handler `on Got(ph) {}`、置于 `node` 之前的 `fn`，都只给 `source.age.structure: expected <X> at the declared <slot> slot`。能定位但不能据码判断「该构造只在 age-package 面」。owner：ace-core 组件面 CST 投影。
+- **PLAN-1100 Hero 的拒因易被误读**：它的结构诊断来自 `view-2d` 块而非 float（PLAN-1104 T-01 初稿即误记，复审 R1-01 订正）。属上一条的同源，单列以免再误判。
+- **关闭条件**：float cell 在类型处即具名拒（或载体与类型一致并有读回）；上述三类构造各给出指明「组件面不支持、见 age-package 面」的具名诊断码，并有永久负控。
+
+## D-1104-G2-AC-04 — G2 根组件真窗口、宿主后端派发与 AC 游戏发行包未验（OPEN，2026-11-30 PLAN-1104 merge 登记）
+
+- **现象**：(a) auto-ui 验收 example `ace_node_desktop_window` 对单文件 `--source` 只走 AV 臂（`NodeDesktopBridge::load`），AC 运行通道吃多单元工程夹具；G2 根组件未在真实窗口里由机器码出帧（计划 P-09）。(b) 宿主后端 `AcGuestEngine`（1161）对 G2 源的派发未单测——语言侧用例的成帧前 arity 检查是测试侧镜像，产品宿主的同类检查只由 1097 的 Adder 用例承担。(c) 无 AC 游戏发行包产物，V-R-PACK / V-R-FAIL 的发行包故障注入未运行（P-10）。
+- **影响**：§6「机器行为、GPU/输入、错 ABI、关闭及仓外冷包」中，GPU 帧、真实输入、发行包三格在 AC 上未实测。
+- **owner**：(a)(b) 1097 宿主线（example 加引擎开关或新增 G2 多单元夹具）；(c) 978/AG SDK 线，依赖 (a)。
+- **关闭条件**：G2 根组件在 `AUTO_UI_ENGINE=ac` 真窗口出帧（`engine=ac`、`frames_rendered≥4`、`errors=[]`）并有宿主侧用例；或发行包路径产出 AC 游戏包并通过 V-R-PACK/V-R-FAIL。
+
