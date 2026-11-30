@@ -6159,7 +6159,14 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `unknown module back.api` 8 页归零，8 页首错前移（015 `None` 标注、019 路由宿主、025 文本链接、
   029 owned 元素、031-image `future`）。**components 半边仍开**：`front/components/*.at` 不能作为普通
   模块单元加入（`expected fn, found widget`），须走部件包链（`append_widget_packages`），027/038/041
-  的导入记录类型仍在此等待。
+  的导入记录类型仍在此等待。**2026-11-30 r43**：用户裁定该面作为 PLAN-1097 **T-03b** phase
+  （不另开计划）；P-01 页级单元闭包先修 4 图表页的兄弟页串扰，P-02 走 `append_widget_packages`
+  的 `LoadedPackage` 链接 `use components.<mod>`。关闭条件不变。
+  **r44 进展**：`ac_page_component_modules` 已把 `use components.<mod>` 作为同项目 `components` 包单元
+  接入（auto-ui `ace_route.rs`，单测覆盖）。027 首错前移到 `components::native_directory: unknown
+  module auto`（`use auto.fs/file/image/path` 原生 provider）；018 路由页 widget、038/041 store 合成
+  记录类型仍以 `expected fn, found widget` / `no type named BoardRow|TabsRow` 失败，components 半边
+  仍未关闭。
 
 ## D-1097-07 — `component-mir` 事件程序 `global.type`：全局读进异型槽位（**已关闭 2026-11-30**，PLAN-1097 T-03 修复 `470f36fd4`）
 
