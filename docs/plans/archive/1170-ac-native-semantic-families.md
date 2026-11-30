@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1170
-status: reviewed                # drafting → executing → execution_done → reviewed → archived
+status: archived               # drafting → executing → execution_done → reviewed → archived
 feature_name: ac-native-semantic-families
 author: [Codex]
 created_at: 2026-11-30
@@ -12,7 +12,7 @@ new_spec_components: [docs/specs/auto-ac/native-scheduler-and-unwind.md]
 touched_goals: [GOAL-002, GOAL-016]
 
 affects: [auto-ac, ace-migration, auto-test-case]
-current_step: 7
+current_step: 8
 total_steps: 8
 ---
 
@@ -150,7 +150,7 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   verify；float 打印与 function-kind 裁定落地；`D-1163-02` 裁定。AC-03、V-05。
 - [x] T-06 汇总并复验（work）。冻结逐行结果与族表，跑 V-06，准备规范增量。AC-01～03。
 - [x] T-07 独立复审（review）。AC-04。
-- [ ] T-08 合入并交（merge）。AC-05。
+- [x] T-08 合入并交（merge）。AC-05。
 
 ## 9. 复审记录
 
@@ -162,7 +162,7 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   专树 `D:/autostack/.wt/lang-1170/auto-lang`，分支 `plan-1170-dev`，基面 master `1791e9abf8`。
   **T-01 分母（实测）**：623 = 264 非缺口 + 359 具名缺口；逐行按真实 worker 首失败分类，本计划范围 A+C = 131 行
   （调度 44 / 错误展开 19 / 闭包容器 22 / 指令 28 / float 4 / 准入 9 / D-1163-02 5），前端 178、面域与多文件
-  归 1171/1164。决策记录落 [Design 67](../design/67-ac-native-scheduler-and-unwind.md)（65/66 号已被占用）。
+  归 1171/1164。决策记录落 [Design 68](../design/68-ac-native-scheduler-and-unwind.md)（65/66 号已被占用）。
   **T-02 调度**：语言模块的 `Sched*` 改走 1067 lane 表 + 调度库 + drain 包装层（路由，不新造运行时）；
   加法新增 `SchedVal` tag 3（宽整数，普通 Auto 的 int 消息是 I64）；21 行真实 PE 通过并翻转语料
   （`17_async`）。具名边界 15 行：future/deferred/detach 12（运行时无 future 单元）、singleton 1、
@@ -277,6 +277,26 @@ rust-lld、TestCase AutoDown（`--target ac`）。实施专树
   拒绝消息里的空格串（已修）、两处过时注释（已修）、collections 车道平台导入本就链接不上（既有缺口，非本计划）。
   四轮合计 3 次 `needs_fix`（5 + 1 + 1 项）全部闭合。T-08 合入开始。
 
+- 2026-12-01，T-08 合入（`stage: merge | plan_revision: 1 | outcome: pass | next: archived`）。
+  **`prepared`**：复审基线 `reviewed_commit` `47ad713561`（25 个提交）。**变基**：逐提交解冲突不可行，
+  先把分支压成单提交 `bda2f79ccd`——树哈希与 `47ad713561` 完全相同（`0b3337e8…57035b`，内容等价证明）——
+  再变基到 master。**合流冲突两处**：(1) Design 68 编号已被 master 的 PLAN-1097 占用，本计划决策记录改号
+  **Design 68**，全部引用同步；(2) git 未报的语义冲突——master（PLAN-1097）在 text-runtime 定义了
+  `ac_rt_own_display_f32`（文本 display 语义），与本计划同名的 console 文案函数冲突，合并后 337 条全挂；
+  保留 master 的名字，本计划的两个函数改名 `ac_rt_own_console_f64/_f32`。合流后复验：全量探针对
+  `probe-fix.json` 逐行零变化（330 PASS）；本计划测试 + worker 单测 34/34；`ace-lowering` 9/9；
+  closures tier 断言 11/11。
+  **V-06 第五次（合流后代码 `47a4fad089`，机器持续有外部构建，准备 792 s）**：`case-ac-language-parity` PASS
+  337（77 s）；`case-ac-native`（27 s）/`case-ac-mn`（6 s）/`case-ac-cte`（10 s）/`auto-test-case`（4 s）/
+  `ace-lowering`（4 s）PASS；`case-av-language-parity` 622 PASS + 同一组 3 条基面红（134 s）；`ace-av`
+  2002 条测试全过、组被运行器判 FAIL（`discovery_complete: false`，并发竞争，81 s）；`ace-source` 1198/1200（12 s）；
+  `ace-native` 377/400，23 条同集基线红（90 s）。语料因 master 新增用例为 625 行（337 RUN / 286 SKIP / 2 行无 ac-direct 探针）。
+  **`landed`**：`--ff-only` 两次被其他会话抢先（master 期间前进到 `6a19729998`），最终交付提交
+  **`0072d136d3`**，master 顶端与之相等，无合并提交。`47a4fad089 → 740026286e → 0072d136d3` 之间只多进了
+  其他计划的提交（PLAN-093 两条 `av/src` 改动、PLAN-1142/1097 的计划文档），与本计划文件无重叠；
+  `740026286e` 上复跑全量探针（零变化）与 34/34、9/9。对应链：
+  `47ad713561`（复审）=树= `bda2f79ccd` → `8dd8a51af4`（变基+冲突解法）→ `47a4fad089`（门）→
+  `740026286e`（复验）→ `0072d136d3`（落地）。
 ## 10. 待澄清事项
 
 - **frontend/packages 面（B 类 78 + E 类 ~128）是否立 1171**：需要 T-01 审计确认这些行是
