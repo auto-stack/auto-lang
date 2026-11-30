@@ -144,3 +144,195 @@ node ListCell {
         cells(&product)
     );
 }
+
+
+/// A state-root lane over a list-cell module, with both prepared runtimes.
+struct ListLane {
+    product: ace_native::acmod::AcmodProduct,
+    receipt: ace_native::acmod_load::Receipt,
+    module: Option<ace_native::acmod_load::LoadedModule>,
+}
+
+impl ListLane {
+    fn build(source: &str, stem: &str) -> Self {
+        let (text, collections) = libs().expect("prepared runtimes");
+        let dir = std::env::temp_dir().join(format!("list-cell-lane-{}-{stem}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let product = ace_native::acmod::build_root(
+            source,
+            &format!("{stem}.at"),
+            LegacyWidgetAlias::Accept,
+            &["ac.runtime.text.v1".to_string(), "json.value/1".to_string()],
+            &dir,
+            &[
+                std::path::PathBuf::from(text),
+                std::path::PathBuf::from(collections),
+            ],
+        )
+        .unwrap_or_else(|e| panic!("build_root {stem}: {e}"));
+        let receipt = ace_native::acmod_load::parse_receipt(&product.receipt_json)
+            .unwrap_or_else(|e| panic!("receipt {stem}: {e}"));
+        let module = ace_native::acmod_load::LoadedModule::load(&product.module_path, &receipt)
+            .unwrap_or_else(|e| panic!("load {stem}: {e}"));
+        Self {
+            product,
+            receipt,
+            module: Some(module),
+        }
+    }
+
+    fn root(&self) -> Vec<u64> {
+        let state = self.receipt.state.as_ref().expect("state block");
+        vec![0u64; (state.size as usize).div_ceil(8)]
+    }
+
+    fn call(&self, symbol: &str, root: &mut Vec<u64>) -> i32 {
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(symbol)
+            .expect("export");
+        unsafe {
+            let f: extern "C" fn(i64) -> i32 = std::mem::transmute(s.address());
+            f(root.as_mut_ptr() as i64)
+        }
+    }
+
+    fn init(&self, root: &mut Vec<u64>) -> i32 {
+        let init = self
+            .product
+            .entries
+            .iter()
+            .find(|e| e.kind.as_str() == "init")
+            .expect("init entry")
+            .symbol
+            .clone();
+        self.call(&init, root)
+    }
+
+    /// The list cell's length frame: `(state, out, cap, status) -> i32`.
+    fn len(&self, ordinal: usize, root: &mut Vec<u64>) -> i32 {
+        let symbol = &self.receipt.cell_symbols[ordinal];
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(symbol)
+            .expect("field export");
+        let mut value: i32 = -1;
+        let mut status: i32 = 0;
+        let written = unsafe {
+            let f: extern "C" fn(i64, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                &mut value as *mut i32 as i64,
+                4,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        assert_eq!(status, 0, "length status");
+        assert_eq!(written, 4, "length frame writes an i32");
+        value
+    }
+
+    /// The per-element frame: `(state, index, out, cap, status) -> i32`.
+    fn elem(&self, ordinal: usize, index: i32, root: &mut Vec<u64>, cap: usize) -> Result<Vec<u8>, i32> {
+        let symbol = format!("acmod.list.{ordinal}.elem.v1");
+        let s = self
+            .module
+            .as_ref()
+            .expect("loaded")
+            .symbol(&symbol)
+            .expect("element export");
+        let mut buf = vec![0u8; cap.max(1)];
+        let mut status: i32 = 0;
+        let written = unsafe {
+            let f: extern "C" fn(i64, i32, i64, i32, i64) -> i32 = std::mem::transmute(s.address());
+            f(
+                root.as_mut_ptr() as i64,
+                index,
+                buf.as_mut_ptr() as i64,
+                cap as i32,
+                &mut status as *mut i32 as i64,
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        if written < 0 {
+            return Err(written);
+        }
+        buf.truncate(written as usize);
+        Ok(buf)
+    }
+}
+
+impl Drop for ListLane {
+    fn drop(&mut self) {
+        drop(self.module.take());
+        if let Some(dir) = self.product.module_path.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+const INT_LIST_READ: &str = r#"
+node ListCell {
+    msg { Tick }
+    model {
+        var rows []int = [7, 8]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on { .Tick -> { .n = .n + 1 } }
+}
+"#;
+
+const STR_LIST_READ: &str = r#"
+node ListCell {
+    msg { Tick }
+    model {
+        var cities []str = ["Bei", "Jing"]
+        var n int = 0
+    }
+    view { col { text "probe" } }
+    on { .Tick -> { .n = .n + 1 } }
+}
+"#;
+
+/// T-02: a scalar list cell reads its length and elements back.
+#[test]
+fn a_scalar_list_cell_reads_back() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(INT_LIST_READ, "list_read_int");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.len(0, &mut root), 2, "two elements");
+    let first = lane.elem(0, 0, &mut root, 4).expect("element 0");
+    assert_eq!(i32::from_le_bytes([first[0], first[1], first[2], first[3]]), 7);
+    let second = lane.elem(0, 1, &mut root, 4).expect("element 1");
+    assert_eq!(i32::from_le_bytes([second[0], second[1], second[2], second[3]]), 8);
+    // Out of range is the runtime's index status, never a silent read.
+    assert!(lane.elem(0, 2, &mut root, 4).is_err());
+}
+
+/// T-02: a `str` element list reads its length and UTF-8 bytes back.
+#[test]
+fn a_str_element_list_cell_reads_back() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let lane = ListLane::build(STR_LIST_READ, "list_read_str");
+    let mut root = lane.root();
+    assert_eq!(lane.init(&mut root), 0, "init");
+    assert_eq!(lane.len(0, &mut root), 2, "two elements");
+    // A zero-capacity probe answers -len (status 0).
+    assert_eq!(lane.elem(0, 0, &mut root, 0), Err(-3));
+    let first = lane.elem(0, 0, &mut root, 8).expect("element 0");
+    assert_eq!(first, b"Bei");
+    let second = lane.elem(0, 1, &mut root, 8).expect("element 1");
+    assert_eq!(second, b"Jing");
+}

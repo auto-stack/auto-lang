@@ -1210,6 +1210,27 @@ pub unsafe extern "system" fn mn_coll_str_len(bits: u64) -> i32 {
 /// shared ac_rt scalar-indexed helpers. Errors are negative statuses —
 /// the emitter's checked() guards turn them into named traps.
 #[no_mangle]
+pub unsafe extern "system" fn mn_coll_str_copy(dst: *mut u8, cap: i32, bits: u64) -> i32 {
+    // PLAN-1167 T-02: the state-root read-back copies a text node's bytes out
+    // (the node stays the owner). A short buffer answers `-len` with no error.
+    match of_kind(bits, TEXT) {
+        Ok(p) => {
+            if cap < 0 {
+                return INVALID;
+            }
+            let len = (*p).len;
+            if (cap as usize) < len {
+                return -(len as i32);
+            }
+            if len > 0 {
+                core::ptr::copy_nonoverlapping((*p).data, dst, len);
+            }
+            len as i32
+        }
+        Err(e) => e,
+    }
+}
+#[no_mangle]
 pub unsafe extern "system" fn mn_coll_str_len_bytes(bits: u64) -> i32 {
     match of_kind(bits, TEXT) {
         Ok(p) => (*p).len as i32,

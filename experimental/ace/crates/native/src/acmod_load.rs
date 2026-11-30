@@ -274,6 +274,7 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
     }
     let cells = rows("cells")?;
     let mut cell_symbols = Vec::with_capacity(cells.len());
+    let mut element_symbols: Vec<String> = Vec::new();
     for (index, cell) in cells.iter().enumerate() {
         let list = "cells";
         let symbol_field = if state_mode == STATE_MODE_ROOT {
@@ -310,11 +311,20 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             "symbol"
         };
         cell_symbols.push(cell[key].as_str().unwrap_or("").to_string());
+        // PLAN-1167 T-02: a list cell also exports its per-element frame.
+        if state_mode == STATE_MODE_ROOT {
+            if let Some(element) = cell.get("element_entry").and_then(|v| v.as_str()) {
+                if !element.is_empty() {
+                    element_symbols.push(element.to_string());
+                }
+            }
+        }
     }
     let mut symbols = BTreeSet::new();
     for symbol in entry_symbols
         .iter()
         .chain(&cell_symbols)
+        .chain(&element_symbols)
         .chain(&thunk_symbols)
     {
         if !symbols.insert(symbol.clone()) {

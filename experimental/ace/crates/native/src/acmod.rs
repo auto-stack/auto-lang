@@ -302,6 +302,14 @@ pub fn build(
 
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    exports.extend(
+        program
+            .list_fields
+            .iter()
+            .enumerate()
+            .filter(|(_, is_list)| **is_list)
+            .map(|(index, _)| crate::acmod_state::list_elem_symbol(index as u32)),
+    );
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
 
     let stem = Path::new(module_path)
@@ -691,6 +699,14 @@ fn build_root_from_program(
     let mut exports: Vec<String> = entries.iter().map(|e| e.symbol.clone()).collect();
     exports.extend(entries.iter().filter_map(|e| e.thunk.clone()));
     exports.extend(cells.iter().map(|c| c.symbol.clone()));
+    exports.extend(
+        program
+            .list_fields
+            .iter()
+            .enumerate()
+            .filter(|(_, is_list)| **is_list)
+            .map(|(index, _)| crate::acmod_state::list_elem_symbol(index as u32)),
+    );
     exports.push(crate::acmod_state::STATE_SIZE_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_OPEN_SYMBOL.to_string());
     exports.push(crate::acmod_state::STATE_RELEASE_SYMBOL.to_string());
@@ -926,13 +942,44 @@ fn receipt_json_root(
         crate::acmod_state::STATE_RELEASE_SYMBOL
     ));
     out.push_str("  \"cells\": [\n");
+    let list_meta = crate::acmod_state::layout(module).ok();
     for (index, cell) in cells.iter().enumerate() {
+        let is_list = program.list_fields.get(index).copied().unwrap_or(false);
+        let elements = if is_list {
+            list_meta
+                .as_ref()
+                .and_then(|layout| layout.cells.get(index))
+                .and_then(|slot| slot.element.as_ref())
+                .map(|element| {
+                    let kind = match element.kind {
+                        crate::acmod_state::ListElemKind::Scalar => "scalar",
+                        crate::acmod_state::ListElemKind::Str => "str",
+                        crate::acmod_state::ListElemKind::Record => "record",
+                    };
+                    format!(
+                        ", \"elements\": {{\"kind\": \"{kind}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}]}}, \"element_entry\": \"{}\"",
+                        element.width,
+                        element.record_size,
+                        element
+                            .str_offsets
+                            .iter()
+                            .map(|offset| offset.to_string())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        json_escape(&crate::acmod_state::list_elem_symbol(index as u32))
+                    )
+                })
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}}}{}\n",
+            "    {{\"name\": \"{}\", \"type\": \"{}\", \"field_entry\": \"{}\", \"width\": {}{}}}{}\n",
             json_escape(&cell.name),
             json_escape(&cell.spelling),
             json_escape(&cell.symbol),
             cell.width,
+            elements,
             if index + 1 == cells.len() { "" } else { "," }
         ));
     }
