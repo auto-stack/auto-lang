@@ -279,6 +279,22 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 8 | from: work | t
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-r8-base/report.json`（无回归）、
   `run-pend-r8/report.json`、`run-r8-final/report.json`、`whitelist-cumulative.json`（262 行）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 9 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `f8498f2540`） | next: work（T-03 续作：generator finally aliasing / json 接收者 / 所有权与 FFI 诊断）
+
+- T-03 第九批：CT 服务能力轴与 AV 能力传播——
+  - worker 的 CT 服务改用 `CtService::for_auto(sink, caps)`（与 AV 车道同一构造），
+    meta/capability 类诊断与声明能力一致；
+  - 候选行生成器把 AV 行的准入能力（模块、CT meta、foreign 等，除去 console 观察 cap）
+    原样带入 A2R 行，行内能力声明与义务一致。
+- 实跑新增 **6 行**绿：`1091.compile-time-io-denied`/`list-boundary`/`text-boundary`/`metadata`、
+  `1092.compile-time-field-metadata`/`field-query-uses-generic-instance`；
+  语料 A2R 458→**464**，冻结视图 **464/464 PASS（exit 0）**（suite 1940 check）。
+- 余 38 条（36 FAIL + 2 ERROR）：modules 脚本全局 10（T-04）、generator finally aliasing 7、
+  json 编码器接收者 5（+2 stderr cap）、所有权/mut 冲突 2、async 4、FFI 5、
+  CT capability-revoked 1、其他 2。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r9/report.json`、`run-r9-final/report.json`、
+  `whitelist-cumulative.json`（268 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
