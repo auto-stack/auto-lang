@@ -1110,6 +1110,47 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     }
                 }
                 hir::Stmt::Return { value } => {
+                    // PLAN-1168 T-03: a VIEW of a frame-local cannot cross
+                    // the return boundary — the local's storage dies with the
+                    // frame. AV rejects this as `mir.borrow-escape`; the A2R
+                    // lane names it `borrow-escape` at lowering (the same
+                    // obligation in this lane's vocabulary). A view rooted in
+                    // a param/capture still returns legally.
+                    if let hir::ExprKind::ReadLocal { local } =
+                        &self.f.body.exprs[value.0 as usize].kind
+                    {
+                        if let Some(d) = self.f.body.locals.get(local.0 as usize) {
+                            let is_view =
+                                matches!(self.view.resolve_use_ty(d.ty), Ok(Ty::Str));
+                            if is_view
+                                && !matches!(
+                                    d.role,
+                                    hir::LocalRole::Param | hir::LocalRole::Capture
+                                )
+                            {
+                                if let Some(root) = self.let_view_root(*local) {
+                                    let rooted_in_frame = self
+                                        .f
+                                        .body
+                                        .locals
+                                        .get(root.0 as usize)
+                                        .is_some_and(|rd| {
+                                            !matches!(
+                                                rd.role,
+                                                hir::LocalRole::Param
+                                                    | hir::LocalRole::Capture
+                                            )
+                                        });
+                                    if rooted_in_frame {
+                                        return Err(A2xReject::unsupported_expr(format!(
+                                            "borrow-escape: a `str` view of local `{}` cannot cross the return boundary",
+                                            d.name
+                                        )));
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // an owned-result literal promotes at the return slot
                     let owned_ret = self
                         .view
@@ -1772,6 +1813,34 @@ impl<'a, 'v> CollLower<'a, 'v> {
         }
     }
 
+    /// PLAN-1168 T-03: the frame-local a view local borrows from — the
+    /// initializer of `let v = s.view` / `s.sub(..)` / a text slice, when that
+    /// initializer is a borrow of a local.
+    fn let_view_root(&self, local: hir::LocalId) -> Option<hir::LocalId> {
+        for block in &self.f.body.blocks {
+            for stmt in &block.stmts {
+                let hir::Stmt::Let { local: bound, value } = stmt else {
+                    continue;
+                };
+                if *bound != local {
+                    continue;
+                }
+                let operand = match &self.f.body.exprs[value.0 as usize].kind {
+                    hir::ExprKind::TextToBorrowed { operand } => Some(*operand),
+                    hir::ExprKind::TextSlice { operand, .. } => Some(*operand),
+                    hir::ExprKind::BorrowView { base } => Some(*base),
+                    _ => None,
+                }?;
+                if let hir::ExprKind::ReadLocal { local: root } =
+                    &self.f.body.exprs[operand.0 as usize].kind
+                {
+                    return Some(*root);
+                }
+                return None;
+            }
+        }
+        None
+    }
     /// Whether an expression node produces an owned value that the facts
     /// model as a pending temp (mirrors `Walker::temp_kind`).
     fn temp_kind_of(&self, e: &hir::Expr) -> Option<OwnedKind> {

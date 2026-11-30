@@ -1644,6 +1644,15 @@ stage: "verify"
 code: "mir.borrow-escape"
 message-contains: "rooted at this frame"
 
+### Probe a2r
+recipe: "ac-a2r/hir-language-run-v1"
+profile: "language"
+entry: "main"
+caps: ["ac.source.language.av/v1", "console.stdout", "console.stderr"]
+stage: "backend"
+code: "a2x.unsupported-expr"
+message-contains: "borrow-escape"
+
 ### Probe ac-direct
 #ignore
 skip-issue: "D-1144-C1"
