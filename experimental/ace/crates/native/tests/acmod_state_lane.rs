@@ -428,3 +428,47 @@ fn a_double_cell_crosses_as_f64() {
     );
     assert_eq!(lane.release(&mut a), 0);
 }
+
+
+const REMAINDER: &str = r#"
+node Remainder {
+    msg { Exact, Zero }
+    model {
+        var r double = 0.0
+        var x double = 7.5
+        var y double = 2.0
+        var z double = 0.0
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Exact -> { .r = .x % .y }
+        .Zero -> { .r = .x % .z }
+    }
+}
+"#;
+
+/// D-1167-04: `%` on a `double` emits an `fmod` import; an AC module links no
+/// CRT, so the text runtime defines it — the exact remainder crosses back
+/// through the f64 cell, and a zero divisor is NaN (never a link failure).
+#[test]
+fn a_float_remainder_resolves_without_the_crt() {
+    let lane = Lane::build(REMAINDER, "remainder");
+    let init = lane.entry("init", None);
+    let exact = lane.entry("handler", Some("Exact"));
+    let zero = lane.entry("handler", Some("Zero"));
+    let mut root = lane.root();
+    assert_eq!(lane.call(&init, &mut root), 0);
+    let read = |lane: &Lane, root: &mut Vec<u64>| -> f64 {
+        let bytes = lane.read(0, root, 8).expect("f64 read");
+        f64::from_le_bytes(bytes.try_into().expect("8 bytes"))
+    };
+    assert_eq!(lane.call(&exact, &mut root), 0);
+    assert_eq!(read(&lane, &mut root), 1.5, "7.5 % 2.0 is exact");
+    assert_eq!(lane.call(&zero, &mut root), 0);
+    assert!(read(&lane, &mut root).is_nan(), "a zero divisor answers NaN");
+    assert_eq!(lane.release(&mut root), 0);
+}
