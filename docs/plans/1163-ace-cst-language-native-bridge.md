@@ -219,24 +219,24 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
     [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4；SD-01（新规范）、
     SD-02（`auto-ac/project.md` 直接 AC 入口改为“语言 lane 优先、标量 lane 保留”）、SD-03
     （[`ace-migration/m2-denominator.md`](../specs/ace-migration/m2-denominator.md) `delta-2026-11-30` 族级覆盖表）已起草于专树。
-    **V-04 冻结门（最终语料 + `D-1163-01` 修复 + 与 master（PLAN-1165/1167）合流 + 版本钉扎后，2026-11-30）**：
-    - `case-ac-language-parity` **PASS**：264 ac-direct PASS / 359 SKIP（final run `run-tiv4f0n5` 同刻；
-      语言视图 `run-5rq3zdu3`）。
-    - `case-ac-mn` **PASS**（executed 3/3）、`case-ac-native` **PASS**（41 PASS + 3 条设计内
-      red-control FAIL）、`case-ac-cte` **PASS**（6/6）、`auto-test-case` **PASS**（165 例，0 红）、
-      `ace-lowering` **PASS**（final 批次 `run-g5u3yhba` 同批）。
+    **V-04 冻结门（最终代码：master `0ac3eabe25`，含 PLAN-1097 P-03；语言语料 + `D-1163-01`
+    修复 + 版本钉扎后，2026-11-30）**：
+    - `case-ac-language-parity` **PASS**：264 ac-direct PASS / 359 SKIP（master `run-amncet_g`；
+      私有专树复跑同数，`run-3cy7onk1` 同刻语料）。
+    - `case-ac-mn` / `case-ac-native` / `case-ac-cte` / `auto-test-case` **PASS**（专树私有 prepared
+      批次 `wt-*`；`case-ac-native` 含 3 条设计内 red-control）。
     - `case-av-language-parity`（消费方）**620 PASS + 3 条基面既有红**：1 FAIL
       `legacy.cookbook.asynchronous.002_timeout` + 2 ERROR（`py.slicing.1127.numpy-torch`、
       `py.float-args.1129.torch-lr-computed`，AV infra failure）——与 T-02 记录的 3 条基面红
-      （D-1148-01、D-1129-04×2）同集，**AV 车道零回归**（`run-tiv4f0n5`）。
-    - 版本钉扎（合流后暴露并由本计划修复）：lowering 合同 bump 到 `MIR_LOWERING_VERSION=6` /
-      `AUTO_LANGUAGE_MIR_LOWERING_VERSION=10`，`auto-lang-core` 三处 pinned 期望
-      （ac_av/ac_mn/ac_cte）同步更新；`closures_fn_912` 的版本断言改为比较常量。
-    - `ace-native`：23 条既有红（sched_m2_1067 的 platform shim 缺符号 `mn_pio_state_address`、
-      console_out_native_1041 的 PE 导入审计），stash 基线复跑同红；`ace-source`：2 条既有红
-      （packages binding/default types），stash 基线复跑同红；`ace-av`：2 条
-      `kv_zip_1064` 在并载下 `ExecutionWall`，隔离重放 4/4 PASS（环境归因）。以上均与本计划
-      改动无关，逐项在 T-06 记录。
+      （D-1148-01、D-1129-04×2）同集，**AV 车道零回归**（专树 `run-3cy7onk1`，master HEAD 同码）。
+    - `ace-lowering` 9/9 PASS；`ace-core`（含 `agg_lower` 修复与新增回归单测）1198/1200，2 条
+      packages 既有红；`ace-native` 保持 sched_m2_1067/platform-shim 与 console 审计同集既有红
+      （stash 基线复跑同红）。
+    - 版本钉扎（合流后暴露、本计划修复）：`MIR_LOWERING_VERSION=6` /
+      `AUTO_LANGUAGE_MIR_LOWERING_VERSION=10`，`auto-lang-core` 三处 pinned 期望同步；
+      `closures_fn_912` 版本断言改为比较常量。
+    - 并发主检出的 prepared 目录会被其他会话清理（AV 首轮出现 `AC_AV_CASE_WORKER` missing-file /
+      `ExecutionWall` 环境失败）；最终 AV/AC 批次在私有专树（已 ff 到 master HEAD）复跑，见上。
     构建/格式：变更文件零新警告、无 debug 打印；`rustfmt --check` 在变更 hunk 上无新增 diff
     （仓库基面存在既有 fmt 漂移，T-06 记录范围）。
 - [x] T-06 独立复审
@@ -317,6 +317,36 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
   lane 保留”；SD-03 m2 `delta-2026-11-30` 族级表 PASS/保留合计 260/185 = 445（探针守恒）。
   **结论**：pass；遗留为具名债务/边界（见 `KNOWN-DEBT-AND-RISKS.md` D-1144-01/-03、D-1163-02），
   无阻断项。
+
+- 2026-11-30，T-07 合入/归档/清理（`stage: merge | plan_revision: 1 | outcome: pass | next: archived`）。
+  **合入**：`plan-1163-dev` 先合入 master（`e2617cbee6`，冲突仅 emit.rs/lower.rs 与 PLAN-1165 `Stateful`
+  车道的签名分支，保留两条分支），随后 master 前进到 `0ac3eabe25`（PLAN-1097 P-03 等）；规范
+  SD-01～03 随分支落库。**最终冻结门（master 同码）**：`case-ac-language-parity` PASS 264/359；
+  `case-ac-mn`/`case-ac-native`/`case-ac-cte`/`auto-test-case` PASS；`case-av-language-parity`
+  620 PASS + 3 条基面既有红（零回归）；`ace-lowering` 9/9；`ace-core` 1198/1200（2 条既有
+  packages 红，agg_lower 两条新回归单测通过）；`ace-native` 保持既有 sched/console 红集；
+  `ace-av` 的 2 条 `kv_zip` ExecutionWall 隔离重放 4/4 PASS（负载环境归因）。共享主检出的
+  prepared 目录被并发会话清理导致 AV 首轮 missing-file 环境失败，最终 AV/AC 批次在私有专树
+  （ff 到 master HEAD）复跑。
+  **证据折叠（原始目录已删除）**：
+  - 输入身份：`probe/cases.json` sha256 `d00063ff…16c01c81`（623 行）；`probe/matrix.json`
+    `53598630…369df917f`；`probe/exec-all.json` `b85925de…237f7d74`（T-02：159/281/4/1）；
+    `exec-t03i.json` `61dc20ab…523d973c`（T-03 终轮：260/180/5/0）；`diag-final.json`
+    `83ef2f75…4b807415`（180 行含 frontend causes）。
+  - 探针命令：`python -I plan-artifacts/plan-1163/exec_probe.py probe/cases.json exec-t03i.json`
+    （4 worker 并行、单例 ≤600 s）；`diag_probe.py probe/cases.json exec-t03i.json diag-final.json`；
+    语料转换 `convert_rows.py`（101 行新转 PASS，4 条 auto-script 回退）；保留行命名
+    `name_kept_rows.py`（187 行写入实测码）。
+  - 门禁命令与结果：`cargo t case-ac-language-parity|case-ac-mn|case-ac-native|case-ac-cte|
+    auto-test-case|case-av-language-parity|ace-lowering|ace-native|ace-source|ace-av`（逐组
+    `Results:` JSON 已随目录删除；计数见上及 §8 T-05）；`cargo nextest -p ace-core --lib --tests
+    --no-fail-fast` 1198/1200；`cargo nextest -p ace-native --lib --tests --no-fail-fast`
+    sched/console 同集既有红。
+  - 清理：`wt-guard.ps1` 对 `D:/autostack/.wt/lang-1163/auto-lang` 与 `auto-down` 均输出 clean；
+    auto-lang worktree 与分支 `plan-1163-dev` 已删除；auto-down 兄弟 worktree 的注册项删除后
+    残留目录（无 `.git`、guard clean）已删除；组目录 `D:/autostack/.wt/lang-1163` 已删除；
+    `D:/autostack/plan-artifacts/plan-1163/`（55 文件，1.4 MB）在折叠本节后整目录删除；
+    `.retention/policy.json` 登记为 `deleted-at-merge`，无持有项。
 
 ## 10. 待澄清事项
 
