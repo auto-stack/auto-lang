@@ -1170,3 +1170,18 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   摆动），015/021/027/028/029 回到各自原首错，无 duplicate 回归（`wave2-p14-107.json`）；
   `ace-core --lib` 126 过 / 2 红（master 既有）；`ace_node_desktop_ac` 20/20。
 - **016 剩余**：computed view-data 叶在事件车道的求值（`self` 绑定物化），属 D-1166-03 视图数据面。
+
+### 2026-11-30 r59 · 016-calendar 转绿（WAVE2 82/107）：computed 叶内联 + 集合运行时链接
+
+- **computed 叶内联**（auto-lang `394bee8509`）：包 AGE 投影此前只把 `computed` 成员内联进 handler
+  （`inline_package_handler_computed_members`），文本叶/视图项沿用单源路径的
+  `inline_computed_members` 补上——事件车道不再看到 `self.month_label` 读。
+- **集合运行时链接**：`support_lib_plan` 原来只在 list 状态 cell 或 AC-HOST 存储时链 collections；
+  内联后的 computed 表达式可以在**无 list cell** 的情况下构造/返回列表（`build_month_grid`），
+  现按 lowered MIR 指令判定（`module_needs_collections`）。
+- **结果**：**016-calendar 构建、装载、读回全通过**；WAVE2 **81 → 82/107**。首错前移：
+  011 → `mir.move-type`，026/027/029 → `style-call`；无任何页由绿转红（`wave2-p15-107.json`）。
+- **回归**：`ace-core --lib` 126 过 / 2 红（master 既有）；`age_package` 18/18；
+  `ace_node_desktop_ac` 20/20。
+- **D-1097-12 关闭**：AGE 返回注解推断、模块 fn 局部列表推断、owned 元素归一、page-only 类型桥与
+  computed 叶求值均已交付，016 在 WAVE2 构建并读回。

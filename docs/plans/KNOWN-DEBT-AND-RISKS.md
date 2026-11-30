@@ -6203,7 +6203,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：**能力面**——A2R/调度车道的 async/future 语义；不是包派生装配。
 - **关闭条件**：两页在 AC 车道按 AV 同源预期完成读回，或按合同具名排除。
 
-## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（OPEN，2026-11-30 PLAN-1097 T-03b 诊断）
+## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
 
 - **现象**：`app::calendar_util` 的 `pub fn build_month_grid(...)` 缺返回注解，AGE 包面在解析期
   以 `source.unsupported: function return type annotation … is required` 拒绝。
@@ -6219,6 +6219,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **r58 进展**：page-only 求值器的跨单元类型可见性已交付（auto-lang `b609498c48` + auto-ui `74aec225`
   的 `ac.source.page-only-type-bridge/1`：未声明且未导入的兄弟记录注入单元本地副本）。016 首错前移到
   `app::app:67:30: no local named self`（computed view-data 叶求值，D-1166-03）。
+- **关闭记录（2026-11-30 r59）**：AGE 返回注解推断（`e936f57255`/`0128afb980`）、模块 fn 局部列表推断
+  （auto-ui `6b612d4a`）、owned 元素归一（`9c23315cac`）、page-only 类型桥（`b609498c48`/`74aec225`）与
+  computed 叶内联＋集合运行时链接（`394bee8509`）全部落地；**016-calendar 在 WAVE2 构建、装载、读回通过**
+  （81 → 82/107），D-1097-12 关闭。
 - **r57 进展**：模块 fn 局部列表元素类型推断已交付（auto-ui `6b612d4a`：`var cells = []` + 对象字面量
   push → 合成 `CellsRow` 并重写局部；auto-lang `0128afb980` 包级补全固定点）。016 的 `days` 推断错误
   消除，首错前移到 `unknown type CellsRow`（page-only computed evaluator 的跨单元类型可见性）。
