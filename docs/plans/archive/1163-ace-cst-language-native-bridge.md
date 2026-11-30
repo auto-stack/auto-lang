@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1163
-status: reviewed
+status: archived
 feature_name: ACE 语言源直达原生 PE（CST 语言前端 → 共享 Typed MIR → ace-native）
 author: [Codex]
 created_at: 2026-11-29
