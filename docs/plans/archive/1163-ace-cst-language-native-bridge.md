@@ -218,11 +218,11 @@ Windows x64 MSVC、ACE Rust 前端（CST 语言面）、共享 lowering（`AUTO_
   - 结果（2026-11-30）：逐行结果、族表与命令冻结于 T-03 结果段与规范
     [auto-ac/language-native-lane.md](../specs/auto-ac/language-native-lane.md) §4；SD-01（新规范）、
     SD-02（`auto-ac/project.md` 直接 AC 入口改为“语言 lane 优先、标量 lane 保留”）、SD-03
-    （[`ace-migration/m2-denominator.md`](../specs/ace-migration/m2-denominator.md) `delta-2026-11-30` 族级覆盖表）已起草于专树。
+    （[`ace-migration/m2-denominator.md`](../specs/ace-migration/m2-denominator.md) `delta-2026-11-30` 族级覆盖表）已随分支落库。
     **V-04 冻结门（最终代码：master `0ac3eabe25`，含 PLAN-1097 P-03；语言语料 + `D-1163-01`
     修复 + 版本钉扎后，2026-11-30）**：
-    - `case-ac-language-parity` **PASS**：264 ac-direct PASS / 359 SKIP（master `run-amncet_g`；
-      私有专树复跑同数，`run-3cy7onk1` 同刻语料）。
+    - `case-ac-language-parity` **PASS**：264 ac-direct PASS / 359 SKIP（master `run-amncet_g`，
+      与私有专树同码）。
     - `case-ac-mn` / `case-ac-native` / `case-ac-cte` / `auto-test-case` **PASS**（专树私有 prepared
       批次 `wt-*`；`case-ac-native` 含 3 条设计内 red-control）。
     - `case-av-language-parity`（消费方）**620 PASS + 3 条基面既有红**：1 FAIL
