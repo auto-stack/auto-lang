@@ -1665,11 +1665,34 @@ fn decode_one_case(
                             }
                             _ => return err(p.section_line, "Python 异常检查需要 python-script 运行 profile 及 error-type、error-kind、error-span"),
                         };
+                        let foreign = match &p.foreign {
+                            None => None,
+                            Some(CVal::Obj(pairs)) => {
+                                // PLAN-1168 T-05: the A2R language run binds
+                                // the same prepared provider as the AV row.
+                                obj_keys_ok(pairs, &["kind", "provider"], "foreign", p.section_line)?;
+                                Some(ProbeAvForeignSpec {
+                                    kind: obj_str(pairs, "kind", p.section_line)?.ok_or_else(
+                                        || AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 kind".into(),
+                                        },
+                                    )?,
+                                    provider: obj_str(pairs, "provider", p.section_line)?
+                                        .ok_or_else(|| AuthorError {
+                                            line: p.section_line,
+                                            message: "foreign 需要 provider".into(),
+                                        })?,
+                                })
+                            }
+                            Some(_) => return err(p.section_line, "foreign 需要对象值"),
+                        };
                         options.probe_a2x_hir = Some(ProbeA2xHirSpec {
                             profile: profile.0.clone(),
                             entry: p.entry.clone(),
                             caps: p.caps.clone(),
                             python_error,
+                            foreign,
                         });
                     }
                 }

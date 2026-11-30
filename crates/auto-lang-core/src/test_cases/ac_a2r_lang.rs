@@ -203,6 +203,26 @@ pub fn run_language_check(
         "caps": caps,
         "nonce": "0".repeat(64),
     });
+    // PLAN-1168 T-05: a row that declares a prepared foreign provider binds
+    // the SAME closure the AV language-source recipe binds; the harness
+    // forwards its root through `ACE_AV_PROVIDER_ROOT`.
+    let mut request = request;
+    if let Some(foreign) = check
+        .options
+        .probe_a2x_hir
+        .as_ref()
+        .and_then(|a| a.foreign.as_ref())
+    {
+        let root = std::env::var("ACE_AV_PROVIDER_ROOT").map_err(|_| {
+            "the row declares a foreign provider but ACE_AV_PROVIDER_ROOT is not set (run the provider prepare lane)"
+                .to_string()
+        })?;
+        request["foreign"] = serde_json::json!({
+            "kind": foreign.kind,
+            "provider": foreign.provider,
+            "artifact_root": root,
+        });
+    }
     let request_json = serde_json::to_string(&request).map_err(|e| e.to_string())?;
     let _ = artifact_dir;
 

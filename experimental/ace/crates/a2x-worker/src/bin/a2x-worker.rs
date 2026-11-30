@@ -2150,6 +2150,17 @@ fn compile_and_run(
     if let Some((lib_dir, _)) = foreign_lib {
         compile.arg("-L").arg(lib_dir);
     }
+    // PLAN-1168 T-05: the provider build lays down BOTH a staticlib and the
+    // cdylib import library under the same base name (`X.lib` vs
+    // `X.dll.lib`); `#[link(name)]` picks the static one and leaves the shim
+    // symbols unresolved (link.exe 1120). Hand the IMPORT library to the
+    // linker explicitly.
+    if let Some((lib_dir, dll)) = foreign_lib {
+        let import = std::path::Path::new(lib_dir).join(format!("{dll}.lib"));
+        if import.is_file() {
+            compile.arg("-C").arg(format!("link-arg={}", import.display()));
+        }
+    }
     let out = contained(
         &mut compile,
         std::time::Duration::from_secs(COMPILE_DEADLINE_SECS),
