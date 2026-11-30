@@ -941,6 +941,66 @@ impl<'a, 'v> CollLower<'a, 'v> {
                         A2xReject::new("a2x.internal", "local index out of range")
                     })?;
                     let ty = self.view.resolve_use_ty(l.ty)?;
+                    // PLAN-1168 T-03: a DYNAMIC value bound from a dyn
+                    // element read is an owned slot receiving the shared
+                    // borrow view. The shared handle clones (objects/lists
+                    // keep identity, so later field writes reach the
+                    // element's object); the resolver's place-operand temp
+                    // and a for-in element binding both take this path.
+                    let dyn_elem_read = matches!(
+                        &self.f.body.exprs[value.0 as usize].kind,
+                        hir::ExprKind::ListGet { list, .. }
+                            if matches!(
+                                self.list_elem_of(*list),
+                                Ok(Ty::Dyn | Ty::Object(_) | Ty::Nil)
+                            )
+                    );
+                    if matches!(ty, Ty::Dyn | Ty::Object(_))
+                        && dyn_elem_read
+                        && matches!(&v, RExpr::Local(_))
+                    {
+                        v = self.wrap(
+                            *value,
+                            RExpr::Call {
+                                func: "a2x_dyn_clone".into(),
+                                args: vec![v],
+                            },
+                        );
+                    }
+                    // PLAN-1168 T-03: an OWNED record/variant slot bound from
+                    // a list-element READ receives the borrow view — clone
+                    // through the record/variant deep-clone helper.
+                    if matches!(ty, Ty::Record(_) | Ty::Variant(_))
+                        && matches!(&v, RExpr::Local(_))
+                    {
+                        if let hir::ExprKind::ListGet { list, .. } =
+                            &self.f.body.exprs[value.0 as usize].kind
+                        {
+                            if matches!(self.list_elem_of(*list), Ok(e) if e == ty) {
+                                let helper = match ty {
+                                    Ty::Record(id) => self.view.record(id).map(|r| {
+                                        format!(
+                                            "a2x_coll_clone_{}",
+                                            rust_record_name(&r.name)
+                                        )
+                                    }),
+                                    Ty::Variant(id) => self.view.variant(id).map(|x| {
+                                        format!(
+                                            "a2x_coll_clone_{}",
+                                            rust_variant_name(&x.name)
+                                        )
+                                    }),
+                                    _ => None,
+                                };
+                                if let Some(func) = helper {
+                                    v = self.wrap(
+                                        *value,
+                                        RExpr::Call { func, args: vec![v] },
+                                    );
+                                }
+                            }
+                        }
+                    }
                     // PLAN-1115 (T-03): the ordinary face's whole-root
                     // move is a PLAIN local-to-local binding (`.move` or
                     // implicit) — an owned source dies here; later reads
@@ -2750,7 +2810,12 @@ impl<'a, 'v> CollLower<'a, 'v> {
                                 &self.f.body.exprs[a.0 as usize].kind,
                                 hir::ExprKind::ReadLocal { local }
                                     if self.borrow_list_locals.contains(&local.0)
-                            );
+                            )
+                            // PLAN-1168 T-03: a FIELD place already lowered
+                            // to an exclusive borrow (`&mut self.tags`) is
+                            // the list operand itself — wrapping it again
+                            // produced `&mut (&mut ...)` behind `&self`.
+                            || matches!(&v, RExpr::RefMut { .. });
                         if !bare_param {
                             args.push(RExpr::RefMut { inner: Box::new(v) });
                         } else {

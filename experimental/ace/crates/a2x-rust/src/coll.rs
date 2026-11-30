@@ -357,6 +357,20 @@ pub enum A2xDyn {
 
 pub fn a2x_dyn_nil() -> A2xDyn { A2xDyn::Nil }
 pub fn a2x_dyn_int(v: i32) -> A2xDyn { A2xDyn::Int(v) }
+/// PLAN-1168 T-03: an OWNED dyn value from a borrowed element view — the
+/// shared handle clones (objects/lists keep their identity; scalars copy;
+/// text copies its buffer).
+pub fn a2x_dyn_clone(v: &A2xDyn) -> A2xResult<A2xDyn> {
+    Ok(match v {
+        A2xDyn::Nil => A2xDyn::Nil,
+        A2xDyn::Int(i) => A2xDyn::Int(*i),
+        A2xDyn::Bool(b) => A2xDyn::Bool(*b),
+        A2xDyn::Char(c) => A2xDyn::Char(*c),
+        A2xDyn::Str(s) => A2xDyn::Str(a2x_str_clone(s.as_str())?),
+        A2xDyn::List(l) => A2xDyn::List(std::rc::Rc::clone(l)),
+        A2xDyn::Object(o) => A2xDyn::Object(std::rc::Rc::clone(o)),
+    })
+}
 pub fn a2x_dyn_bool(v: bool) -> A2xDyn { A2xDyn::Bool(v) }
 pub fn a2x_dyn_char(v: char) -> A2xDyn { A2xDyn::Char(v) }
 pub fn a2x_dyn_str(v: A2xStr) -> A2xDyn { A2xDyn::Str(v) }
