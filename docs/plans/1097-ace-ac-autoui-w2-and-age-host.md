@@ -773,3 +773,10 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   与 024-charts 同一 **list-place 链**。013 仍为 `List<Dyn>`、014 为 Dyn 槽位。
 - 1097 页级台账：012 状态由"AC-HOST 存储"更新为"list-place 链"，四页的共用阻塞收敛到
   list-place lowering + Dyn 列表/槽位两个能力面；WAVE2 全量数字待这两刀后重跑。
+
+### 2026-11-30 r34 · T-03 回填：D-1167-01 写后读关闭，012/024 首错保持
+
+- 1167 `2995a388f`：place 写回形状的列表自写不再 drop 节点（同 bits 跳过 drop）、列表写 MOVE 清零源、
+  列表读借用；`acmod_list_cell_lane` 8/8（同调用/跨调用写后读）。D-1167-01 关闭。
+- 012/024 oracle 复跑：首错不变——012 `object/dynamic slot type 7`（Dyn）、024
+  `record list elements need the host value model`（T-02b）。WAVE2 仍 70/107。

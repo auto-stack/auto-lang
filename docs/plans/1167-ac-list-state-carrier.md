@@ -170,9 +170,9 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
       上先跑一次——此前 `precheck` 预算为 0 会让 place mint 失败。
       门禁：`acmod_list_cell_lane` **6/6**（新增 `rows[0] = 9` 构级门禁）、`acmod_state_lane` 6/6、
       `acmod_storage_host` 2/2、`acmod_loadable_module` 13/13、`acmod_package_lane` 3/3。
-      **运行期实测遗留**：`.rows[0] = 9` 写入成功（ListSet=0），随后 `.rows[0]` 读回报
-      `-1014`（`mn_coll_list_get` 返回 INVALID=-23：句柄不是 LIST 节点）——疑似 ListSet 后列表节点
-      身份被替换/失效，需与 collections 车道作者核对 place/epoch 纪律（记为 D-1167-01）。
+      **D-1167-01 已修（`2995a388f`）**：根因是 place 写回形状 `GlobalSet rows ← 同一列表` 在列表分支
+      先 drop 旧像再拷贝，释放了正要写回的节点。修法：同一 bits 不 drop；列表写按 MOVE 清零源像；
+      列表读为借用像。门禁：`acmod_list_cell_lane` **8/8**（同调用写后读、跨调用写后读）。
 - **012 复测（`wave2-list-pages.json`）**：存储不再是首错；012 现停在
       `slot 657 type 6 (Some(Place(List)))` —— 与 024 同一 **list-place 链**（`ListPlace/PlaceGet/PlaceSet`）。
       下一刀：list-place lowering；随后 Dyn 列表/槽位（013/014）与写回释放/回滚。
