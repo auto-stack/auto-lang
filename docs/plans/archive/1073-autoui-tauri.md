@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1073
-status: reviewed
+status: archived
 feature_name: AutoUI Tauri 工程接管
 author: [Codex]
 created_at: 2026-11-19
@@ -269,3 +269,12 @@ next: work（第 1/3 轮修复）。
 **终审结论**：用户裁定的收据独立复现（生成界面点击 → `await add_note` → 后端记录渲染；撤权反控非空：同一断言在断链下失败，ACL 错误文本被复审者实测捕获）；AC-01/AC-02/AC-03 全 pass；F-19/F-21/F-22/F-25/F-26/F-27 闭合；剩余项皆"备注"级或已入债务（D-1073-01..08）。复审明示：F-29 修正后 **PLAN-1073 可合入**。
 
 `stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 8 | from: review | to: merge | status: reviewed | outcome: pass | reviewed_commit: ui b3519b82 + e3e9e2cd, lang 11a5882ba + 258cb1f84 | next: merge`
+
+2026-11-30 stage: merge（PLAN-1073:r1，checkpoints: `prepared` → `landed` → `canonical_verified` → `archived`）| outcome: pass | completion_kind: delivered。
+- **`prepared`**：复审 pass 绑定 `reviewed_commit` ui `b3519b82`/`e3e9e2cd` + lang `258cb1f84`；规范增量=`m2-autoui.md` §10.1/§10.2 TAURI 行 + 新增「Tauri 工程接管（PLAN-1073，2026-11-30）」节；债务 `D-1073-01..08`；交付提交=rebase 后 `ui 3e357cd3` / `lang 1fcffacd1`。两 worktree `wt-guard` clean（auto-ui 的 326 个 pnpm 链接在守卫前按"只删链接"规则清除，目标全在树内）。
+- **`landed`**：rebase 到当时 master（ui `acbd90a0`（master 侧 1165/1166 只改 `ace_ac_guest`/`ace_node_desktop`/`ace_route`/`mod.rs`，与本面零重叠）、lang 仅 `KNOWN-DEBT` 尾部冲突，按"master 全文 + 本计划 D-1073 块"解决）；`git range-diff` ui 7/7 `=`；lang 5/7 `=`，两处 `!` 仅为 `KNOWN-DEBT` 尾部 hunk 上下文（`git diff master..HEAD` 删除行数=0，纯追加）；master `--ff-only` 落地：lang `1fcffacd160517352dd7b3153b4a605f99227bc8`（旧 `6e8c6dd48…258cb1f84` → 新 `f52f65261…1fcffacd1`），ui `3e357cd382005cc1dfeb78a96ba8ad1eea441ca4`（旧 `0a03ffb0…b3519b82` → 新 `5167297a…3e357cd3`），无 merge commit。
+- **`canonical_verified`**：`docs/specs/ace-migration/m2-autoui.md`（含 §16，sha256 `d5ee7abe79a8176aba1076262529f302e1dcbe3bb042b7c6aefeab3aa1bdd5e2`）+ `docs/plans/KNOWN-DEBT-AND-RISKS.md`（D-1073-01..08 八块）均在落地提交内。
+- **合入基面验证**（rebase 后冻结提交，本会话实测）：lang `cargo t auto-lang-core auto-api-gen` → `auto-api-gen` PASS，`auto-lang-core` 1689/1678 通过、11 个既有红（`aac_baseline::v01..v06`、`obligation_ledger::p985_*`，与基面同形且与改面无关），358s；ui `--lib tauri_backend` 9/9（0.00s）、`--test plan1073_tauri_backend` 8/8（1.96s）、`--test plan1073_tauri_wiring` 3/3（15.41s）、`plan980_010_form_short` 1/1、`tool_process` 22/22（9 ignored），ui 套件合计 149s；预备车道 exit 0（75s）；窗口 `AUTO_UI_TAURI_E2E=1` **5/5**（9.44s；invoke 0.702 / denied 0.746 / reopen 1.849 / frontend 0.977 / ui_handler→backend 0.946 + frontend_denied 1.505）。两处既有红（`plan124` 相册、`plan980` `fp_editor`）未变（早前在主检出复现）。
+- **`archived`**：本文件 `git mv` 至 `docs/plans/archive/`，frontmatter `status: archived`，与主检出簿记一并提交；相对链接从新父目录校验（`../../specs/overview.md`、`980-ace-m2-autoui.md#0-变更摘要`）。
+
+`stage: goal | plan_id: PLAN-1073 | plan_revision: r1 | round: 9 | from: merge | to: done | status: archived | outcome: pass | landed_master: lang 1fcffacd1, ui 3e357cd3 | next: done`
