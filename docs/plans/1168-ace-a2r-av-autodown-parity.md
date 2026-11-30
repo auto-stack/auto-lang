@@ -312,6 +312,25 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 10 | from: work | 
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-r10-probe/report.json`、`run-r10-final/report.json`、
   `whitelist-cumulative.json`（270 行）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 11 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮提交 `db01dec81c`） | next: work（T-03 收尾：generator aliasing 具名边界 / 动态 JSON 语义）
+
+- T-03 第十一批：记录 `&self` 接收者的字段读与标量元素单元——
+  - View 记录形参（`&self`）的容器字段读在 `expr` 层克隆（只读契约下安全），字段不再被
+    `&mut` 借用（消除 `&self` 背后的 E0596/E0502 组合）；
+  - 调用实参侧的共享 list 克隆改为强制 `mut` 临时绑定（`coll_temp_mut`），
+    克隆结果可直接作 `&mut` 实参；
+  - 运行期补齐标量 `A2xCollElem` 单元（f32/f64/i64/u64/u32，语言车道追加），
+    `List<f64>`/`List<i64>` 等 JSON 数值容器可编译运行；
+  - 元素读的 `is_copy` 扩到全部数值标量（读=复制，不再借视图）。
+- 实跑新增 **5 行**绿：`1124.pretty-bytes`、`numbers-exact`、`override-list`、
+  `graft-own-names`、`json-encodable-schema`；语料 A2R 466→**471**，
+  冻结视图 **471/471 PASS（exit 0）**（suite 1947 check）。
+- 余 31 条：modules 脚本全局 10（T-04）、generator finally aliasing 7、动态 JSON 语义 1
+  （`json-dynamic-tree` 运行值 17≠42）、所有权/verify 2、async 2、FFI 5、CT revoked 1、
+  其他 3。
+- 证据锚：`plan-artifacts/plan-1168/scratch/run-pend-r11/report.json`、`run-r11-final/report.json`、
+  `whitelist-cumulative.json`（275 行）。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
