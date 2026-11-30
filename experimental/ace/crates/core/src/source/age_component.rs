@@ -7589,6 +7589,59 @@ pub(super) fn rewrite_package_handler_view_data_reads(node: &mut ComponentNode) 
     node.view_data = vd;
 }
 
+/// PLAN-1166 T-06: the first `self.<vd>` reference inside `expr` that names a
+/// view-data binding the model does not declare (a computed binding, not a
+/// list literal the event lane can materialize).
+fn computed_view_data_leaf(expr: &Expr, node: &ComponentNode) -> Option<String> {
+    use super::ast::ExprKind;
+    fn walk(e: &Expr, node: &ComponentNode, out: &mut Option<String>) {
+        if out.is_some() {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Field { base, name } => {
+                if matches!(base.kind, ExprKind::Var(ref v) if v.name == "self")
+                    && node.view_data.iter().any(|vd| vd.name == name.name)
+                    && !node.fields.iter().any(|f| f.name == name.name)
+                {
+                    *out = Some(name.name.clone());
+                    return;
+                }
+                walk(base, node, out);
+            }
+            ExprKind::Call { args, .. } | ExprKind::ConstCall { args, .. } => {
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Method { recv, args, .. } => {
+                walk(recv, node, out);
+                for arg in args {
+                    match arg {
+                        super::ast::Arg::Pos(v)
+                        | super::ast::Arg::MovePos(v)
+                        | super::ast::Arg::Named { value: v, .. } => walk(v, node, out),
+                    }
+                }
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                walk(lhs, node, out);
+                walk(rhs, node, out);
+            }
+            ExprKind::Unary { operand, .. } => walk(operand, node, out),
+            ExprKind::TextDisplay(inner) => walk(inner, node, out),
+            _ => {}
+        }
+    }
+    let mut out = None;
+    walk(expr, node, &mut out);
+    out
+}
+
 fn rewrite_view_data_reads(stmts: &mut [ComponentStmt], vd: &[ComponentViewDataField]) {
     rewrite_view_data_reads_in(stmts, vd, false)
 }
@@ -8447,6 +8500,39 @@ fn event_cell_type(f: &ComponentField, records: &[String]) -> Option<TypeAnn> {
             span: f.ty_span,
         })
         .or_else(|| event_list_type(f))
+        // Package-backed pages carry their list model spellings (`[]T`/`[N]T`
+        // via the collection annotation) through the same component fields.
+        .or_else(|| {
+            // Only the state-root lane (single source or package) takes the
+            // collection spellings; the AV component slice keeps its gate.
+            if root_record_fields() {
+                model_list_type(f)
+                    .map(|kind| TypeAnn {
+                        kind,
+                        span: f.ty_span,
+                    })
+                    // `[]T`/`[N]T` only: `field_ann` also answers `?T`/`Option<T>`
+                    // and bare record names, which this lane does not carry (an
+                    // admitted optional has no cell carrier and no seed value).
+                    .or_else(|| root_list_ann(f))
+            } else {
+                None
+            }
+        })
+}
+
+/// The `[]T`/`[N]T` spellings only, as `List<T>` — the part of `field_ann` the
+/// state-root lane can materialize (PLAN-1166). `?T`/`Option<T>` and bare
+/// record names stay outside the gate so they refuse by name.
+fn root_list_ann(f: &ComponentField) -> Option<TypeAnn> {
+    let ty = f.ty.trim();
+    let collection = ty.starts_with("[]")
+        || (ty.starts_with('[') && ty[1..].contains(']') && !ty[1..].starts_with(']'));
+    if collection {
+        field_ann(f)
+    } else {
+        None
+    }
 }
 
 /// `List<T>` 的元素类型；借用 `str` 元素在 collections 域按 owned `Str` 承载。
@@ -8631,6 +8717,10 @@ fn with_root_record_fields<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+pub(crate) fn with_root_lane<T>(f: impl FnOnce() -> T) -> T {
+    with_root_record_fields(f)
+}
+
 fn root_record_fields() -> bool {
     ROOT_RECORD_FIELDS.with(|flag| flag.get())
 }
@@ -8658,65 +8748,36 @@ pub fn compile_component_event_program_root(
     })
 }
 
-fn compile_component_event_program_inner(
+/// PLAN-1166 T-02: the component event derivation over ONE component node.
+///
+/// Pure AST work: it generates the cell `store` declarations, the
+/// `__age_ev_init`/`__age_ev_seed` entries, one entry per handler and the
+/// text-leaf functions, then hands the items back. Name resolution,
+/// visibility and module mangling belong to the caller that produced
+/// `node` — the single-source lane parses one module, the package lane
+/// appends the result to its bound, merged program.
+struct DerivedEventItems {
+    items: Vec<Item>,
+    fields: Vec<(String, String)>,
+    handlers: Vec<ComponentEventHandlerOut>,
+    text_def_ids: Vec<String>,
+    cell_names: Vec<String>,
+    text_leaf_count: usize,
+    list_fields: Vec<bool>,
+    absent_handlers: Vec<(String, String)>,
+    hir_profile: SourceProfile,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_event_items(
+    node: &mut ComponentNode,
+    base_items: Vec<Item>,
     src: &str,
-    module_path: &str,
-    alias: LegacyWidgetAlias,
-    capabilities: &[String],
-    node_index: Option<usize>,
-    emit_texts: bool,
+    record_names: &[String],
     allow_stateless: bool,
-) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
-    let src = &desugar_widget_src(src)?;
-    let mut candidates = project_component_candidates(src)?;
-    if !alias.is_accept() {
-        if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {
-            return Err(vec![text_diag(
-                "source.age.legacy-widget",
-                "legacy `widget` declarations require the AGE legacy-widget compat config; \
-                 write `node` or enable the compat config explicitly",
-                n.head_span,
-            )]);
-        }
-    }
-    if node_index.is_none() && candidates.len() != 1 {
-        let span = candidates
-            .first()
-            .map(|n| n.span)
-            .unwrap_or(Span { start: 0, end: 0 });
-        return Err(vec![text_diag(
-            "source.age.component-shape",
-            format!(
-                "the component slice holds exactly one node definition; found {}",
-                candidates.len()
-            ),
-            span,
-        )]);
-    }
-    let node = match node_index {
-        Some(i) => {
-            if i >= candidates.len() {
-                let span = candidates
-                    .first()
-                    .map(|n| n.span)
-                    .unwrap_or(Span { start: 0, end: 0 });
-                return Err(vec![text_diag(
-                    "source.age.component-shape",
-                    format!(
-                        "node index {i} is out of range; the source declares {} node(s)",
-                        candidates.len()
-                    ),
-                    span,
-                )]);
-            }
-            &mut candidates[i]
-        }
-        None => &mut candidates[0],
-    };
-    let items = parse_program_items(src)?;
-    if let Some(d) = hidden_name_conflict(&items) {
-        return Err(vec![d]);
-    }
+    emit_texts: bool,
+) -> Result<DerivedEventItems, Vec<Diagnostic>> {
+    let items = base_items;
     // PLAN-1165 B-4: the declared record names the root lane admits as
     // model fields (empty outside that lane).
     let record_names: Vec<String> = if root_record_fields() {
@@ -8812,6 +8873,13 @@ fn compile_component_event_program_inner(
             find(items, span, &mut stmts);
         }
         let Some(mut stmts) = stmts else { continue };
+        // A view lambda's body may read view-data (`self.<vd>`); the widget
+        // projection leaves those as `self.` references, so rewrite them the
+        // same way the ordinary handlers are rewritten.
+        if !node.view_data.is_empty() {
+            let vd = node.view_data.clone();
+            rewrite_view_data_reads(&mut stmts, &vd);
+        }
         let spelling = match field
             .as_deref()
             .and_then(|f| node.fields.iter().find(|c| c.name == f))
@@ -8967,10 +9035,15 @@ fn compile_component_event_program_inner(
             span: f.span,
         }));
     }
+    // A list cell is any list the gate admitted: `List<T>` through
+    // `model_type`, or (state-root lane) the `[]T`/`[N]T`/`List` spellings the
+    // package page carries in its collection annotation. Both must skip the
+    // seed: the collection has no scalar parameter, and a half-detected list
+    // (admitted cell, missing seed value) would be a gate/seed disagreement.
     let list_fields: Vec<bool> = node
         .fields
         .iter()
-        .map(|f| event_list_type(f).is_some())
+        .map(|f| event_list_type(f).is_some() || (root_record_fields() && model_list_type(f).is_some()))
         .collect();
     // PLAN-1165 B-4: a record field is not a seed parameter (the whole record
     // is written by the init/handler surface, like a list).
@@ -9057,7 +9130,18 @@ fn compile_component_event_program_inner(
             if list_fields[i] || record_fields[i] {
                 continue;
             }
-            let ty = field_type(f).expect("field gate passed");
+            // The gate above admits exactly the scalar cells; a field that
+            // reaches here without one is refused by name, never panicked on.
+            let Some(ty) = field_type(f) else {
+                return Err(vec![text_diag(
+                    "source.age.component-unsupported",
+                    format!(
+                        "the component slice supports `int`/`i32`/`bool`/`str`/`f32`/`f64` and `[]T`/`[N]T`/`List` model fields; field `{}` is `{}`",
+                        f.name, f.ty
+                    ),
+                    f.ty_span,
+                )]);
+            };
             // PLAN-1106：str 字段种子同样按借用 `str` 形参 + 一次 clone 落
             // owned 局部（入口准入同 handler 载荷）。
             let borrowed_str = matches!(ty, TypeWord::StrOwned);
@@ -9365,6 +9449,19 @@ fn compile_component_event_program_inner(
     if emit_texts {
         for (ti, leaf) in node.view.texts.iter().enumerate() {
             let fn_name = format!("__age_ev_text_{ti}");
+            // A text leaf over a COMPUTED view-data binding (`pline =>
+            // pline_calc(...)`) has no event-lane materialization: the plain
+            // handlers get a prologue local, leaves do not. Refuse it by name
+            // instead of letting the resolver report `no local named self`.
+            if let Some(name) = computed_view_data_leaf(&leaf.expr, node) {
+                return Err(vec![text_diag(
+                    "source.age.view-data-leaf",
+                    format!(
+                        "the text leaf reads computed view-data `{name}`; the event lane has no materialization for it yet (boundary)"
+                    ),
+                    leaf.expr.span,
+                )]);
+            }
             let bound = rename_expr(&leaf.expr, FieldBinding::GlobalCell, &node.fields)?;
             // PLAN-131 T-20：叶按静态类型选承载，与场景车道同一判——`int` 字段叶
             // 走 `TextDisplay`（此前一律 clone，`view mini` 的 `text .count` 让
@@ -9380,6 +9477,250 @@ fn compile_component_event_program_inner(
             text_def_ids.push(super::adapter::free_fn_def_id(&fn_name));
         }
     }
+    Ok(DerivedEventItems {
+        fields: node
+            .fields
+            .iter()
+            .map(|f| (f.name.clone(), f.ty.clone()))
+            .collect(),
+        cell_names: node
+            .fields
+            .iter()
+            .map(|f| event_cell_name(&f.name))
+            .collect(),
+        text_leaf_count: node.view.texts.len(),
+        items: out_items,
+        handlers: handlers_out,
+        text_def_ids,
+        list_fields,
+        absent_handlers,
+        hir_profile,
+    })
+}
+
+/// PLAN-1166 T-02: the event derivation over a **package-bound** entry
+/// component.
+///
+/// The package lane binds the entry and every `use` module first (visibility,
+/// member binding and mangling all happen there); this function then takes the
+/// bound entry component — whose references are already rewritten — and runs
+/// the SAME derivation the single-source lane uses. The returned items are
+/// appended to the bound program by the package tail (`acmod::build_root_package`).
+///
+/// `units` are the host-resolved module inputs (entry included); `entry` names
+/// the entry module key. Returns the derived items, the bound product (its
+/// merged program is the base the caller appends to) and the derivation parts.
+pub struct PackageEventDerivation {
+    pub items: Vec<Item>,
+    pub fields: Vec<(String, String)>,
+    pub handlers: Vec<ComponentEventHandlerOut>,
+    pub text_def_ids: Vec<String>,
+    pub cell_names: Vec<String>,
+    pub text_leaf_count: usize,
+    pub list_fields: Vec<bool>,
+    pub absent_handlers: Vec<(String, String)>,
+    pub hir_profile: SourceProfile,
+    /// The bound product (merged program WITHOUT the derived items yet).
+    pub product: crate::source::packages::PackagedAge,
+    /// The entry module's source text (span re-anchoring / literal rewrite).
+    pub entry_src: String,
+    /// The bound entry component, kept for callers that need its text fns.
+    pub entry_module: String,
+    /// The entry module's `use` imports (bind name -> package member).
+    pub entry_imports: Vec<crate::source::packages::PackageImport>,
+}
+
+pub fn derive_component_event_items_for_package(
+    units: &[crate::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+) -> Result<PackageEventDerivation, Vec<Diagnostic>> {
+    // 1) Bind exactly as the package lane does (one parse/visibility/mangle).
+    let scenario = ComponentScenario {
+        instances: 1,
+        ops: Vec::new(),
+    };
+    let mut product = crate::source::packages::bind_packages_age_mode(
+        units,
+        entry,
+        capabilities,
+        FrontBudget::WORK_OWNED_64MIB,
+        &scenario,
+        false,
+    )
+    .map_err(|failure| {
+        let mut diagnostic = failure.diagnostic;
+        if failure.module != entry {
+            diagnostic.message = format!("module `{}`: {}", failure.module, diagnostic.message);
+        }
+        vec![diagnostic]
+    })?;
+    // 2) The compat gate, over the bound components.
+    if !alias.is_accept() {
+        if let Some(c) = product.age_components.iter().find(|c| c.node.legacy_widget) {
+            return Err(vec![text_diag(
+                "source.age.legacy-widget",
+                "legacy `widget` declarations require the AGE legacy-widget compat config;                  write `node` or enable the compat config explicitly",
+                c.node.head_span,
+            )]);
+        }
+    }
+    // 3) Pick the entry component (the entry module's node, by index).
+    let entry_index = product
+        .age_components
+        .iter()
+        .position(|c| c.module == entry)
+        .ok_or_else(|| {
+            vec![text_diag(
+                "source.age.component-shape",
+                format!("the entry module `{entry}` declares no component"),
+                Span { start: 0, end: 0 },
+            )]
+        })?;
+    let mut node = product.age_components[entry_index].node.clone();
+    if let Some(index) = node_index {
+        if index != 0 {
+            return Err(vec![text_diag(
+                "source.age.component-shape",
+                format!("node index {index} is out of range; the entry module declares one node"),
+                node.span,
+            )]);
+        }
+    }
+    let entry_module = product.age_components[entry_index].module.clone();
+    let entry_imports = product.age_components[entry_index].module_imports.clone();
+    let entry_src = units
+        .iter()
+        .find(|unit| unit.id == entry)
+        .map(|unit| unit.source.clone())
+        .unwrap_or_default();
+    // 4) The declared record names the root lane admits (across every unit).
+    let mut record_names: Vec<String> = Vec::new();
+    if root_record_fields() {
+        for unit in units {
+            if let Ok(items) = parse_program_items(&unit.source) {
+                for item in items {
+                    if let Item::Type(t) = item {
+                        record_names.push(t.name.name.clone());
+                    }
+                }
+            }
+        }
+        record_names.sort();
+        record_names.dedup();
+    }
+    // 5) Derive on the bound node (its references are already mangled).
+    let derived = derive_event_items(
+        &mut node,
+        Vec::new(),
+        &entry_src,
+        &record_names,
+        true,
+        emit_texts,
+    )?;
+    Ok(PackageEventDerivation {
+        items: derived.items,
+        fields: derived.fields,
+        handlers: derived.handlers,
+        text_def_ids: derived.text_def_ids,
+        cell_names: derived.cell_names,
+        text_leaf_count: derived.text_leaf_count,
+        list_fields: derived.list_fields,
+        absent_handlers: derived.absent_handlers,
+        hir_profile: derived.hir_profile,
+        product,
+        entry_src,
+        entry_module,
+        entry_imports,
+    })
+}
+
+fn compile_component_event_program_inner(
+    src: &str,
+    module_path: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    node_index: Option<usize>,
+    emit_texts: bool,
+    allow_stateless: bool,
+) -> Result<ComponentEventProgram, Vec<Diagnostic>> {
+    let src = &desugar_widget_src(src)?;
+    let mut candidates = project_component_candidates(src)?;
+    if !alias.is_accept() {
+        if let Some(n) = candidates.iter().find(|n| n.legacy_widget) {
+            return Err(vec![text_diag(
+                "source.age.legacy-widget",
+                "legacy `widget` declarations require the AGE legacy-widget compat config; \
+                 write `node` or enable the compat config explicitly",
+                n.head_span,
+            )]);
+        }
+    }
+    if node_index.is_none() && candidates.len() != 1 {
+        let span = candidates
+            .first()
+            .map(|n| n.span)
+            .unwrap_or(Span { start: 0, end: 0 });
+        return Err(vec![text_diag(
+            "source.age.component-shape",
+            format!(
+                "the component slice holds exactly one node definition; found {}",
+                candidates.len()
+            ),
+            span,
+        )]);
+    }
+    let node = match node_index {
+        Some(i) => {
+            if i >= candidates.len() {
+                let span = candidates
+                    .first()
+                    .map(|n| n.span)
+                    .unwrap_or(Span { start: 0, end: 0 });
+                return Err(vec![text_diag(
+                    "source.age.component-shape",
+                    format!(
+                        "node index {i} is out of range; the source declares {} node(s)",
+                        candidates.len()
+                    ),
+                    span,
+                )]);
+            }
+            &mut candidates[i]
+        }
+        None => &mut candidates[0],
+    };
+    let items = parse_program_items(src)?;
+    if let Some(d) = hidden_name_conflict(&items) {
+        return Err(vec![d]);
+    }
+    // PLAN-1165 B-4: the declared record names the root lane admits as
+    // model fields (empty outside that lane).
+    let record_names: Vec<String> = if root_record_fields() {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Type(t) => Some(t.name.name.clone()),
+                _ => None,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let DerivedEventItems {
+        items: out_items,
+        fields,
+        handlers: handlers_out,
+        text_def_ids,
+        cell_names,
+        text_leaf_count,
+        list_fields,
+        absent_handlers,
+        hir_profile,
+    } = derive_event_items(node, items, src, &record_names, allow_stateless, emit_texts)?;
     let desugared = Program { items: out_items };
     let parts = with_f64_literal_texts(src, || {
         super::adapter::compile_program_parts_age_elem_view(
@@ -9409,23 +9750,151 @@ fn compile_component_event_program_inner(
     };
     Ok(ComponentEventProgram {
         checked,
-        fields: node
-            .fields
-            .iter()
-            .map(|f| (f.name.clone(), f.ty.clone()))
-            .collect(),
+        fields,
         handlers: handlers_out,
         text_def_ids,
         init_def_id: super::adapter::free_fn_def_id("__age_ev_init"),
         seed_def_id: super::adapter::free_fn_def_id("__age_ev_seed"),
-        cell_names: node
-            .fields
-            .iter()
-            .map(|f| event_cell_name(&f.name))
-            .collect(),
-        text_leaf_count: node.view.texts.len(),
+        cell_names,
+        text_leaf_count,
         list_fields,
         absent_handlers,
         hir_profile,
     })
+}
+
+#[cfg(test)]
+mod package_event_derivation_tests {
+    use super::*;
+    use crate::source::packages::PackageModuleInput;
+
+    const THEMES: &str = r#"
+pub fn label() str {
+    return "Auto"
+}
+"#;
+
+    const ENTRY: &str = r#"
+use themes.themes: label
+
+node Demo {
+    msg { Set }
+    model {
+        var name str = label()
+    }
+    view {
+        col {
+            text "probe"
+        }
+    }
+    on {
+        .Set -> { .name = label() }
+    }
+}
+"#;
+
+    fn test_caps() -> Vec<String> {
+        [
+            "ac.runtime.text.v1",
+            "json.value/1",
+            crate::source::packages::PACKAGES_CAPABILITY,
+        ]
+        .iter()
+        .map(|c| c.to_string())
+        .collect()
+    }
+
+    const ENTRY_KEY: &str = "app::app";
+
+    fn units() -> Vec<PackageModuleInput> {
+        vec![
+            PackageModuleInput {
+                package: "themes".to_string(),
+                version: "0.1.0".to_string(),
+                id: "themes".to_string(),
+                source: THEMES.to_string(),
+                provider: None,
+            },
+            PackageModuleInput {
+                package: "app".to_string(),
+                version: "0.1.0".to_string(),
+                id: "app".to_string(),
+                source: ENTRY.to_string(),
+                provider: None,
+            },
+        ]
+    }
+
+    #[test]
+    fn the_event_items_derive_over_a_bound_entry_component() {
+        let caps = test_caps();
+        let derived = derive_component_event_items_for_package(
+            &units(),
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+        )
+        .unwrap_or_else(|ds| panic!("derivation: {ds:?}"));
+        let names: Vec<String> = derived
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) => Some(f.name.name.clone()),
+                Item::Store(s) => Some(s.name.name.clone()),
+                _ => None,
+            })
+            .collect();
+        for expected in ["__age_ev_init", "__age_ev_seed", "__age_ev_on_Set"] {
+            assert!(
+                names.iter().any(|n| n == expected),
+                "missing {expected} in {names:?}"
+            );
+        }
+        assert!(
+            names.iter().any(|n| n.starts_with("__age_ev_g_")),
+            "missing the model cell store: {names:?}"
+        );
+        assert_eq!(derived.fields.len(), 1);
+        assert_eq!(derived.cell_names.len(), 1);
+        // The bound program knows both modules (the entry's `use` resolved).
+        let modules: Vec<&str> = derived
+            .product
+            .bound
+            .segments
+            .iter()
+            .map(|s| s.module.as_str())
+            .collect();
+        assert!(modules.contains(&"app"), "{modules:?}");
+        assert!(modules.contains(&"themes"), "{modules:?}");
+    }
+
+    #[test]
+    fn a_missing_package_member_stays_a_named_rejection() {
+        let mut broken = units();
+        broken[1].source = ENTRY
+            .replace("label()", "missing()")
+            .replace("label", "missing");
+        let caps = test_caps();
+        let error = match derive_component_event_items_for_package(
+            &broken,
+            ENTRY_KEY,
+            LegacyWidgetAlias::Accept,
+            &caps,
+            None,
+            true,
+        ) {
+            Ok(_) => panic!("a missing member must be refused"),
+            Err(error) => error,
+        };
+        let text = format!("{error:?}");
+        assert!(
+            text.contains("missing")
+                || text.contains("unknown declaration")
+                || text.contains("undefined")
+                || text.contains("no local"),
+            "{text}"
+        );
+    }
 }

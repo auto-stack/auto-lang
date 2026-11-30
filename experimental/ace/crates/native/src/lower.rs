@@ -91,7 +91,11 @@ impl LowerMode {
     pub fn numeric_lane(self) -> bool {
         matches!(
             self,
-            LowerMode::Numeric | LowerMode::Program | LowerMode::TrapProbe | LowerMode::Sched
+            LowerMode::Numeric
+                | LowerMode::Program
+                | LowerMode::TrapProbe
+                | LowerMode::Sched
+                | LowerMode::Stateful
         )
     }
 
@@ -104,6 +108,7 @@ impl LowerMode {
                 | LowerMode::Program
                 | LowerMode::TrapProbe
                 | LowerMode::Sched
+                | LowerMode::Stateful
         )
     }
 
@@ -337,8 +342,9 @@ pub fn emit_function(
                     ));
                 }
                 return Err(format!(
-                    "slot {si} type {} is outside the mn data/owned surface",
-                    s.ty
+                    "slot {si} type {} ({:?}) is outside the mn data/owned surface",
+                    s.ty,
+                    unit.types.get(s.ty as usize)
                 ))
             }
             None => return Err(format!("slot {si} type {} is missing", s.ty)),
@@ -2795,11 +2801,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     // PLAN-891: a wide copy moves the carrier — bitwise,
                     // no float round trip, sNaN payloads intact.
-                    MirType::I64 | MirType::U64 | MirType::F64 if self.mode == LowerMode::Typed => {
+                    MirType::I64 | MirType::U64 | MirType::F64 if self.mode.wide_carriers() => {
                         let v = self.fb.use_var(self.v_wide(*src)?);
                         self.def_wide(*dst, v)?;
                     }
-                    MirType::F32 if self.mode == LowerMode::Typed => {
+                    MirType::F32 if self.mode.wide_carriers() => {
                         let v = self.fb.use_var(self.v_wide(*src)?);
                         self.def_wide(*dst, v)?;
                     }
@@ -2958,7 +2964,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         // PLAN-891: wide arguments cross on their integer
                         // bit carrier — one machine value per argument.
                         MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
-                            if self.mode == LowerMode::Typed =>
+                            if self.mode.wide_carriers() =>
                         {
                             argv.push(self.fb.use_var(self.v_wide(*arg)?));
                         }
@@ -3001,7 +3007,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     }
                     // PLAN-891: a wide result lands on its carrier slot.
                     MirType::I64 | MirType::U64 | MirType::F32 | MirType::F64
-                        if self.mode == LowerMode::Typed =>
+                        if self.mode.wide_carriers() =>
                     {
                         let call = self.emit_checked_call(r, &argv, channel)?;
                         let v = self.call_results(call, channel)[0];

@@ -437,6 +437,28 @@ pub fn build_root(
     let program =
         compile_component_event_program_root(source, module_path, alias, capabilities, None, true)
             .map_err(|ds| front_door_error(&ds))?;
+    let source_sha256 = sha256_hex(source.as_bytes());
+    build_root_from_program(
+        program,
+        &source_sha256,
+        module_path,
+        out_dir,
+        support_libs,
+        None,
+    )
+}
+
+/// PLAN-1166 T-03: the shared state-root build tail — everything after a
+/// `ComponentEventProgram` exists (single source or package).
+#[allow(clippy::too_many_arguments)]
+fn build_root_from_program(
+    program: ace_core::source::age_component::ComponentEventProgram,
+    source_sha256: &str,
+    module_path: &str,
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+    package: Option<(&str, &[(String, String)])>,
+) -> Result<AcmodProduct, MnError> {
     let init_names = [program.init_def_id.clone()];
     let mut module = if program.hir_profile == ace_core::source::SourceProfile::Auto {
         lower_checked_auto_language_with_init(
@@ -674,8 +696,9 @@ pub fn build_root(
         &dll_sha,
         units.len(),
         text_lib_id.as_deref(),
-        &sha256_hex(source.as_bytes()),
+        source_sha256,
         size,
+        package,
     );
     let verified = crate::acmod_load::parse_receipt(&receipt)
         .and_then(|parsed| crate::acmod_load::verify(&parsed, &staged_bytes));
@@ -722,6 +745,70 @@ pub fn build_root(
     })
 }
 
+/// PLAN-1166 T-03: build the state-root module of a **package** entry.
+///
+/// `units` are the host-resolved module inputs (the entry included, keyed
+/// `package::module`); the package lane binds them, the event derivation runs
+/// over the bound entry component, and the same state-root tail emits the
+/// module. The receipt's `source_sha256` is the **entry** module's source; the
+/// package graph identity is published beside it (`entry`, `units[]`).
+pub fn build_root_package(
+    units: &[ace_core::source::packages::PackageModuleInput],
+    entry: &str,
+    alias: LegacyWidgetAlias,
+    capabilities: &[String],
+    out_dir: &Path,
+    support_libs: &[std::path::PathBuf],
+) -> Result<AcmodProduct, MnError> {
+    let checked = ace_core::source::age_package::compile_age_package_event_program(
+        units,
+        entry,
+        alias,
+        capabilities,
+        None,
+        true,
+    )
+    .map_err(|ds| front_door_error(&ds))?;
+    let entry_src = units
+        .iter()
+        .find(|unit| format!("{}::{}", unit.package, unit.id) == entry)
+        .map(|unit| unit.source.clone())
+        .unwrap_or_default();
+    let source_sha256 = sha256_hex(entry_src.as_bytes());
+    let manifest: Vec<(String, String)> = units
+        .iter()
+        .map(|unit| {
+            (
+                format!("{}::{}", unit.package, unit.id),
+                sha256_hex(unit.source.as_bytes()),
+            )
+        })
+        .collect();
+    let program = ace_core::source::age_component::ComponentEventProgram {
+        checked: checked.checked,
+        fields: checked.fields,
+        handlers: checked.handlers,
+        text_def_ids: checked.text_def_ids,
+        init_def_id: "d___age_ev_init".to_string(),
+        seed_def_id: "d___age_ev_seed".to_string(),
+        cell_names: checked.cell_names,
+        text_leaf_count: checked.text_leaf_count,
+        list_fields: checked.list_fields,
+        absent_handlers: checked.absent_handlers,
+        hir_profile: checked.hir_profile,
+    };
+    // The product's own file stem cannot carry the `::` of a module key.
+    let stem_path = entry.rsplit("::").next().unwrap_or(entry);
+    build_root_from_program(
+        program,
+        &source_sha256,
+        stem_path,
+        out_dir,
+        support_libs,
+        Some((entry, &manifest)),
+    )
+}
+
 /// The state-root receipt: `module.state_mode: "root"` plus a `state` block
 /// (abi, size, align, the two state entries); `cells[]` name their read
 /// entry and carry no offsets.
@@ -737,6 +824,7 @@ fn receipt_json_root(
     text_lib_id: Option<&str>,
     source_sha256: &str,
     size: u32,
+    package: Option<(&str, &[(String, String)])>,
 ) -> String {
     let mut out = String::new();
     out.push_str("{\n");
@@ -759,6 +847,19 @@ fn receipt_json_root(
         json_escape(&module.profile)
     ));
     out.push_str(&format!("  \"source_sha256\": \"{source_sha256}\",\n"));
+    if let Some((entry, manifest)) = package {
+        out.push_str(&format!("  \"entry\": \"{}\",\n", json_escape(entry)));
+        out.push_str("  \"modules\": [\n");
+        for (index, (key, sha)) in manifest.iter().enumerate() {
+            out.push_str(&format!(
+                "    {{\"key\": \"{}\", \"source_sha256\": \"{}\"}}{}\n",
+                json_escape(key),
+                sha,
+                if index + 1 == manifest.len() { "" } else { "," }
+            ));
+        }
+        out.push_str("  ],\n");
+    }
     out.push_str(&format!("  \"units\": {unit_count},\n"));
     out.push_str(&format!(
         "  \"capabilities\": [{}],\n",
