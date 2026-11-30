@@ -370,6 +370,20 @@ stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 12 | from: work | 
 - 证据锚：`plan-artifacts/plan-1168/scratch/run-r12-probe/report.json`、`run-r12-final/report.json`、
   `whitelist-cumulative.json`（276 行）。
 
+stage: goal | plan_id: PLAN-1168 | plan_revision: r1 | round: 13 | from: work | to: work | status: executing | outcome: pass（checkpoint） | worktree: `D:/autostack/.wt/lang-1168/auto-lang`（`plan-1168-dev`，本轮无代码提交；计划簿记 `795dda6a9f`） | next: work（T-05 FFI 接线 + T-03 残余 5 行定位 + T-06 收据）
+
+- T-01 复核：按**现行规范**（1116 已审落主的 `auto-a2r/project-runtime-and-distribution.md`）
+  逐族判定 r12 余额 30 条——
+  - **具名边界**：模块脚本全局/模块初始化诊断 10（包工程 `ProjectInputs` 单源限制，§工程构建
+    「具名边界」）；async 跨线程陷阱传播 1（§调度「具名债」）；
+  - **具名债（owner：生成器状态表示）**：生成器 close/finally 捕获 List 视图 7（跨挂起捕获
+    需真共享句柄别名，`A2xList` 为 904 冻结拥有式 Vec）；
+  - **T-05 接线**：Rust FFI 5（车道已支持 prepared `foreign`，缺 A2R 语料行的 provider 准备/传递）；
+  - **T-03 残余 5**：`json-dynamic-tree`（17≠42）、`return-local-view`（借用逃逸）、`~uint` 体、
+    CT `capability-revoked`、`14_borrow.017`（mut-conflict 仅 AV MIR 侧）。
+- 未新增语料行（本轮为边界/债务定案与规范对账）；冻结视图保持 **472/472 PASS**。
+- 证据锚：`plan-artifacts/plan-1168/ledger-cats.json`、本文件 §5 具名边界表；规范引用见上。
+
 ## 10. 待澄清事项
 
 由 T-01 按最新渠道收据和当前规范裁定普通脚本及外部 provider 的逐行适用性、现有专项是否等价。仍有未裁定的共同行时登记具体义务、owner 和待决点，保持签收待办。
