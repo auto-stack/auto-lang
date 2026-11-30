@@ -47,6 +47,8 @@ extern "system" {
     fn GetProcessHeap() -> isize;
     fn HeapAlloc(h_heap: isize, dw_flags: u32, dw_bytes: usize) -> *mut core::ffi::c_void;
     fn HeapFree(h_heap: isize, dw_flags: u32, lp_mem: *mut core::ffi::c_void) -> i32;
+    // PLAN-1167 T-03: the widget-host clock service (`Time.now_sec`).
+    fn GetSystemTimeAsFileTime(out: *mut u64);
 }
 
 // ---------------------------------------------------------------------------
@@ -686,6 +688,16 @@ pub extern "system" fn ac_rt_own_make(seed: i32, len: i32, out_len: *mut i32) ->
             core::ptr::null_mut()
         }
     }
+}
+
+/// PLAN-1167 T-03: `auto.widget.time.now-sec.v1` — seconds since the Unix
+/// epoch (the 1601-based FILETIME shifted by the documented offset).
+#[no_mangle]
+pub unsafe extern "system" fn ac_rt_time_now_sec() -> i32 {
+    let mut filetime: u64 = 0;
+    GetSystemTimeAsFileTime(&mut filetime);
+    let secs = (filetime / 10_000_000).saturating_sub(11_644_473_600);
+    secs as i32
 }
 
 #[no_mangle]

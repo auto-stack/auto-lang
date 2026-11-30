@@ -309,7 +309,9 @@ pub fn emit_function(
             // PLAN-1167 T-01b1: a list value is the collections runtime's
             // `Cell { bits, owned }` image (16 bytes), so `mn_coll_*` can take
             // its address; the root cell uses the same 16-byte image.
-            Some(MirType::List(_)) | Some(MirType::Place(_)) if mode.wide_carriers() => {
+            Some(MirType::List(_)) | Some(MirType::Place(_)) | Some(MirType::Dyn)
+                if mode.wide_carriers() =>
+            {
                 let ss = fb.create_sized_stack_slot(StackSlotData::new(
                     cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
                     16,
@@ -323,9 +325,9 @@ pub fn emit_function(
             }
             // A list/place slot in the scalar-only lane stays a named
             // rejection (PLAN-1167 admits it only where wide carriers exist).
-            Some(MirType::List(_) | MirType::Place(_)) => {
+            Some(MirType::List(_) | MirType::Place(_) | MirType::Dyn) => {
                 return Err(format!(
-                    "slot {si} type {} (list/place) needs the wide-carrier lane",
+                    "slot {si} type {} (list/place/dyn) needs the wide-carrier lane",
                     s.ty
                 ))
             }
@@ -337,7 +339,6 @@ pub fn emit_function(
                 | MirType::Fn(_)
                 | MirType::Variant(_)
                 | MirType::Closure(_)
-                | MirType::Dyn
                 // PLAN-862's entry-unit Unit type (av.entry-unit/1) is a
                 // fourth profile's value — a named rejection keeps mn's
                 // admitted set frozen at the three shared profiles.
@@ -404,6 +405,7 @@ pub fn emit_function(
         trap_block: None,
         status_fail: None,
         status_channel: false,
+        type_descriptors: None,
         typed_trap_block: None,
         console_write: None,
         console_scratch: None,
@@ -766,6 +768,8 @@ struct FnLowerer<'a, 'b> {
     unit: &'a MirModule,
     exit_id: cranelift_module::FuncId,
     mode: LowerMode,
+    /// PLAN-1167: the module's collections descriptors (built on first Dyn use).
+    type_descriptors: Option<Vec<crate::collections_layout::Descriptor>>,
     /// PLAN-1165: the instance state root of the function being lowered
     /// (the leading machine parameter; `None` outside the stateful lane).
     state: Option<Value>,
@@ -3398,6 +3402,18 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                             self.fb.ins().store(flags, nl, d, off + 8);
                         }
                     }
+                    // PLAN-1167 T-03: a list/Dyn/place clone is the
+                    // collections runtime's checked reference copy.
+                    MirType::List(_) | MirType::Dyn | MirType::Place(_) => {
+                        let d = self.agg_addr(*dst)?;
+                        let sp = self.agg_addr(*src)?;
+                        let r = self.coll_i32_call(
+                            "mn_coll_clone",
+                            &[types::I64, types::I64],
+                            &[d, sp],
+                        )?;
+                        self.negative_guard_reason(r, 23)?;
+                    }
                     _ => {
                         return self.reject(
                             "mn.unsupported.instruction",
@@ -3790,6 +3806,59 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 )?;
                 self.negative_guard_reason(r, 17)?;
             }
+            // ---- PLAN-1167 T-03: the Dyn surface (packed type identity) ---
+            MirInstr::DynPack { dst, src } if self.mode == LowerMode::Stateful => {
+                let (d, sp) = (self.agg_addr(*dst)?, self.agg_addr(*src)?);
+                let ty = self.slot_ty(*src);
+                let words = self.dyn_words(ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_pack",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[d, sp, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 18)?;
+            }
+            MirInstr::DynIs { dst, src, ty } if self.mode == LowerMode::Stateful => {
+                let bits = self.list_bits(*src)?;
+                let words = self.dyn_words(*ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_is",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[bits, w[0], w[1], w[2], w[3]],
+                )?;
+                let zero = self.fb.ins().iconst(types::I32, 0);
+                let bad = self.fb.ins().icmp(IntCC::SignedLessThan, r, zero);
+                let fail = self.ensure_status_fail_block();
+                let cont = self.fb.create_block();
+                self.fb.ins().brif(bad, fail, &[r.into()], cont, &[]);
+                self.fb.switch_to_block(cont);
+                self.fb.seal_block(cont);
+                let truth = self.fb.ins().icmp_imm(IntCC::NotEqual, r, 0);
+                self.def_scalar(*dst, truth)?;
+            }
+            MirInstr::DynTake { dst, src, ty } if self.mode == LowerMode::Stateful => {
+                let d = self.agg_addr(*dst)?;
+                let bits = self.list_bits(*src)?;
+                let words = self.dyn_words(*ty)?;
+                let w: Vec<Value> = words
+                    .iter()
+                    .map(|word| self.fb.ins().iconst(types::I64, *word as i64))
+                    .collect();
+                let r = self.coll_i32_call(
+                    "mn_coll_dyn_take",
+                    &[types::I64, types::I64, types::I64, types::I64, types::I64, types::I64],
+                    &[d, bits, w[0], w[1], w[2], w[3]],
+                )?;
+                self.negative_guard_reason(r, 19)?;
+            }
             // ---- controlled rejections (outside this Plan) -----------
             MirInstr::ListNew { .. }
             | MirInstr::ListLen { .. }
@@ -3840,6 +3909,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 match symbol.as_str() {
                     "auto.widget.storage.get.v1" => self.emit_storage_get(*dst, args)?,
                     "auto.widget.storage.set.v1" => self.emit_storage_set(*dst, args)?,
+                    "auto.widget.time.now-sec.v1" => {
+                        let now = self.rt_i32_call("ac_rt_time_now_sec", &[], &[])?;
+                        self.def_scalar(*dst, now)?;
+                    }
                     _ => {
                         return Err(format!(
                             "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host \
@@ -5200,6 +5273,20 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             self.negative_guard(status)?;
         }
         Ok(())
+    }
+
+    /// The packed type-identity words of `ty` (the collections descriptor).
+    fn dyn_words(&mut self, ty: u32) -> Result<[u64; 4], String> {
+        if self.type_descriptors.is_none() {
+            let descs = crate::collections_layout::descriptors(self.unit)
+                .map_err(|e| format!("type descriptors: {e}"))?;
+            self.type_descriptors = Some(descs);
+        }
+        let descs = self.type_descriptors.as_ref().expect("descriptors");
+        descs
+            .get(ty as usize)
+            .map(|d| d.words())
+            .ok_or_else(|| format!("no type descriptor for {ty}"))
     }
 
     /// A list index slot as the runtime's `i32`.

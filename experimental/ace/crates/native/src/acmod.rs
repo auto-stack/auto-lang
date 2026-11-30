@@ -848,6 +848,9 @@ pub fn build_root_package(
     out_dir: &Path,
     support_libs: &[std::path::PathBuf],
 ) -> Result<AcmodProduct, MnError> {
+    if std::env::var("AC_DUMP_MIR").is_ok() {
+        eprintln!("BUILD_ROOT_PACKAGE_ENTER entry={entry}");
+    }
     let checked = ace_core::source::age_package::compile_age_package_event_program(
         units,
         entry,
@@ -992,6 +995,7 @@ fn receipt_json_root(
                         crate::acmod_state::ListElemKind::Scalar => "scalar",
                         crate::acmod_state::ListElemKind::Str => "str",
                         crate::acmod_state::ListElemKind::Record => "record",
+                        crate::acmod_state::ListElemKind::Dyn => "dyn",
                     };
                     format!(
                         ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}]}}, \"element_entry\": \"{}\"",
