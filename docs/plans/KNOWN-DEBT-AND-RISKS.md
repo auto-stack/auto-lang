@@ -6237,7 +6237,10 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：重复 `on` handler 合并后，`widgets/code-editor` 首错为
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1 needs the hosted widget-host service (AC-HOST)`。
 - **归口**：**能力面**——AC 宿主需要 code-editor 的 widget-host action（cursor line/col 等）。
-- **关闭条件**：AC 臂提供对应 host action 并有 code-editor 原页复验；否则按合同具名排除。
+- **r64 追加（2026-11-30）**：025-sys-monitor 越过 f32 显示/列表 insert 后，首错前移到
+  `mn.unsupported.widget-host: auto.json.stringify.v1 needs the hosted widget-host service (AC-HOST)`
+  （`api_kill_process`）——同一 AC-HOST 服务面的另一 action，归入本条范围（025 未转绿）。
+- **关闭条件**：AC 臂提供对应 host action（cursor line/col、json stringify 等）并有原页复验；否则按合同具名排除。
 
 ## D-1097-14 — fn 局部列表的元素型未从循环/JSON 元素传播（**已关闭 2026-11-30 r63：合同边界**）
 
