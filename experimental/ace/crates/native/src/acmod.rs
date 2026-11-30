@@ -957,7 +957,8 @@ fn receipt_json_root(
                         crate::acmod_state::ListElemKind::Record => "record",
                     };
                     format!(
-                        ", \"elements\": {{\"kind\": \"{kind}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}]}}, \"element_entry\": \"{}\"",
+                        ", \"elements\": {{\"kind\": \"{kind}\", \"type\": \"{}\", \"width\": {}, \"record_size\": {}, \"offsets\": [{}]}}, \"element_entry\": \"{}\"",
+                        element.type_name,
                         element.width,
                         element.record_size,
                         element

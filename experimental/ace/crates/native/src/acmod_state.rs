@@ -83,6 +83,9 @@ pub enum ListElemKind {
 #[derive(Clone, Debug)]
 pub struct ListElement {
     pub kind: ListElemKind,
+    /// The element's source-level type name (`int`/`bool`/`float`/`f64`/
+    /// `str`/`i64`/`u64`/…), so the host value model can pick its value.
+    pub type_name: &'static str,
     pub width: u32,
     pub record_size: u32,
     pub str_offsets: Vec<u32>,
@@ -214,8 +217,9 @@ fn record_str_offsets(module: &MirModule, ty: u32) -> Result<Vec<u32>, MnError> 
 /// read-back protocol (Design 66 §3/§4): scalar, owned `str`, or a record whose
 /// leaves are those. Anything else is a named rejection.
 fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnError> {
-    let meta = |kind, width, record_size, str_offsets| ListElement {
+    let meta = |kind, type_name, width, record_size, str_offsets| ListElement {
         kind,
+        type_name,
         width,
         record_size,
         str_offsets,
@@ -227,19 +231,23 @@ fn list_element_meta(module: &MirModule, elem: u32) -> Result<ListElement, MnErr
             | MirType::Char
             | MirType::I8
             | MirType::U8
-            | MirType::U32
-            | MirType::F32,
-        ) => Ok(meta(ListElemKind::Scalar, 4, 0, Vec::new())),
-        Some(MirType::I64 | MirType::U64 | MirType::F64) => {
-            Ok(meta(ListElemKind::Scalar, 8, 0, Vec::new()))
+            | MirType::U32,
+        ) => Ok(meta(ListElemKind::Scalar, "int", 4, 0, Vec::new())),
+        Some(MirType::I64) => Ok(meta(ListElemKind::Scalar, "i64", 8, 0, Vec::new())),
+        Some(MirType::U64) => Ok(meta(ListElemKind::Scalar, "u64", 8, 0, Vec::new())),
+        Some(MirType::F64) => Ok(meta(ListElemKind::Scalar, "f64", 8, 0, Vec::new())),
+        Some(MirType::F32) => Ok(meta(ListElemKind::Scalar, "float", 4, 0, Vec::new())),
+        Some(MirType::Bool) => Ok(meta(ListElemKind::Scalar, "bool", 4, 0, Vec::new())),
+        Some(MirType::Str | MirType::StrView) => {
+            Ok(meta(ListElemKind::Str, "str", 16, 0, Vec::new()))
         }
-        Some(MirType::Str | MirType::StrView) => Ok(meta(ListElemKind::Str, 16, 0, Vec::new())),
         Some(MirType::Record(r)) => {
             let mut cache = std::collections::BTreeMap::new();
             let l = crate::layout::record_layout(module, elem, r, &mut cache)?;
             let offs = record_str_offsets(module, elem)?;
             Ok(meta(
                 ListElemKind::Record,
+                "record",
                 (l.size as u32).max(1),
                 (l.size as u32).max(1),
                 offs,
