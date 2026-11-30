@@ -1099,3 +1099,12 @@ PLAN-1166 T-06 定位：追加事件项的 span 是模块内偏移、合并程�
   `mn.unsupported.widget-host: auto.widget.editor.cursor-line.v1`（需要 AC-HOST widget 服务，
   能力面 D-1097-13）。WAVE2 仍 **81/107**、无回归（`wave2-p08-107.json`）。
 - **回归**：`ace-core --lib` 124 过 / 2 红（master 既有）；`ace_node_desktop_ac` 20/20。
+
+### 2026-11-30 r54 · 016 所有权墙定位：模块 fn 的 push 元素复用借用文本
+
+- 注解后首错 `app::calendar_util:114:15` 的具体行：
+  `cells.push({ label: d.to_string(), date: ds, is_other_month: true, cell_class: day_style(ds == today, ds == selected, true) })`。
+  `ds` 是借用的 `str` 局部，被放进 owned 元素字段后同一字面量里又复用（`ds == today`）——需要
+  clone/move 归一。store 体已有 `normalize_store_element_ownership`，**普通模块 fn** 没有对应归一。
+- 结论：016 = AGE 返回注解推断 + 模块 fn 的 owned 元素归一（两处语言/所有权面）；本轮仅诊断，
+  源已回退，WAVE2 保持 81/107。
