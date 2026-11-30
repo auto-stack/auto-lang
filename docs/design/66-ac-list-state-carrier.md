@@ -98,6 +98,10 @@
   元素 Cell 约定：标量 `bits=值, owned=0`；`owned=1` 表示 `bits` 是受管节点（`mn_coll` 的字符串/记录
   节点），`owned` 其它值 `INVALID`。状态化车道的标量/`str` 槽位不是 Cell 形状，桥接需要一个
   临时 Cell 缓冲把元素按上述约定装填后再 `insert`。
+- **T-01b1 实测（2026-11-30，`757ede258`）**：标量元素桥已通。落地要点：①`in-process` feature 把
+  `mn_coll_abort` 的 `ExitProcess` 改为 `ud2`（AC 包裹层映射为负 status，宿主不死）；②collections
+  静态库**内嵌** text runtime，因此 list-cell 模块只链 collections 库（正文库二选一），否则
+  `ac_rt_*` 重复定义；③回执 `text_lib_blake3` 记录实际链接的支撑库身份。
 - **T-01b 分组**：T-01b1 只做标量元素（`[]int`/`[]bool`/`[]float`）：ListNew/ListLen/ListPush/ListGet
   + 链接 + 释放；T-01b2 做 `str`/record 元素（`[]str`、`[]Row`）：元素装填需要文本/记录节点
   的 `owned` 互操作（与 T-02 的逐元素读回同构）——012 是 `[]str`、024 是 record 元素，

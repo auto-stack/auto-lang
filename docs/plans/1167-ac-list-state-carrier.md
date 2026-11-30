@@ -103,9 +103,14 @@ WAVE2 四页→ L4 规范沉淀与 1097 回填。
 - [x] T-01b 预研（`28f22bd02`）：列表 cell 更正为集合运行时 `Cell{bits,owned}` 16 字节镜像；
       字段帧在 T-02 前以 `LIST_UNSUPPORTED_STATUS` 具名拒；`acmod_state` 2/2、`state_lane` 6/6。
       Cell/运行时 ABI 与分组已写入 Design 66 §6a。
-- [ ] T-01b1 集合桥（标量元素）：`lower.rs` 收 ListNew/ListLen/ListPush/ListGet（临时 Cell 装填
-      标量、`mn_coll_*` Fastcall 调用与 status 传播），`acmod` 链 `ace_collections_runtime.lib`；
-      门禁：`[]int` 最小组件过 `build_root`。
+- [x] T-01b1 集合桥（标量元素，`757ede258`）：`lower.rs` 收 ListNew/ListLen/ListPush/ListGet
+      （16B Cell 缓冲、标量元素临时 Cell 装填、`mn_coll_*` 调用 + status 传播），List 槽位
+      `GlobalGet/Set/Take` 与 `Move` 按 Cell 镜像处理（覆盖先 `mn_coll_drop`）；
+      `collections-runtime` 增 `in-process` feature（fatal abort 改 `ud2` 陷阱，去掉 `ExitProcess`
+      导入）；`acmod` 按程序是否含 list cell 只链接**一个**运行时（collections 静态库内嵌
+      text runtime，避免 `ac_rt_*` 重复定义），回执身份跟随实际链接库。
+      门禁：`[]int` 最小组件 `build_root` → **BUILD OK cells=["rows:[]int(16)", "n:int(4)"]**；
+      `acmod_state` 2/2、`acmod_state_lane` 6/6、`acmod_loadable_module` 13/13。
 - [ ] T-01b2 集合桥（`str`/record 元素）：元素装填走文本/记录节点 `owned` 互操作；门禁：012
       `[]str` 与 024 record 元素组件过 `build_root`（构级门禁对这两页在此打开）。
 - [ ] T-02 L1 回执与宿主读回（依赖 T-01a/T-01b）：`cells[].elements` + 长度/元素帧；`ace_ac_guest` 读回；
