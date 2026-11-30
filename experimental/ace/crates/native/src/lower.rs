@@ -3692,8 +3692,48 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             MirInstr::PlatformCall { dst, host, args } if self.mode.allows_host_calls() => {
                 self.emit_console_platform_call(*dst, *host, args)?;
             }
-            MirInstr::HostCall { .. } | MirInstr::PlatformCall { .. } => {
-                return Err("av.host-console/1 calls are outside the native surface".into())
+            // PLAN-1167 T-03: a widget-host call (`auto.widget.*`, e.g.
+            // `storage.get` on the platform-call path) is the hosted service
+            // seam — it needs the in-process widget-host bridge (AC-HOST).
+            // Name it as such instead of reporting a console refusal.
+            MirInstr::PlatformCall { host, .. }
+                if self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .is_some_and(|h| h.symbol.starts_with("auto.widget.")) =>
+            {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host service                      (AC-HOST) and is outside this lane"
+                ));
+            }
+            MirInstr::HostCall { host, .. } => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "av.host-console/1 call `{symbol}` is outside the native surface"
+                ));
+            }
+            MirInstr::PlatformCall { host, .. } => {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                return Err(format!(
+                    "platform call `{symbol}` is outside the native surface"
+                ));
             }
             // PLAN-108（T-03b M1）：Http 效应不在 native 面（组件事件程序由
             // AV 执行器直链；具名拒绝）。
