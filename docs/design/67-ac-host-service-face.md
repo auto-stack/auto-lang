@@ -56,21 +56,31 @@ A 层不需要宿主参与，可先做并独立清页（028 整页、031 的 jso
 ### 4.1 运行时接口（集合运行时，`extern "system"`，与 `mn_coll_*` 同调用约定）
 
 ```text
-mn_json_parse(src: *const u8, len: i32, dst: *mut Cell) -> i32
-mn_json_stringify(bits: u64, out: *mut u8, cap: i32) -> i32     // 返回写入字节数
-mn_json_has_key(bits: u64, key: *const u8, key_len: i32) -> i32  // 0/1
-mn_json_number_f32(bits: u64, a: u64, b: u64, c: u64, d: u64, out: *mut f32) -> i32
+mn_json_parse(src: *const u8, len: i32, dst: *mut Cell, words: *const JsonWords) -> i32
+mn_json_stringify(bits: u64, names: *const u8, names_len: u32,
+                   out_ptr: *mut u64, out_len: *mut i32) -> i32
+mn_json_has_key(bits: u64, key: *const u8, key_len: i32) -> i32     // 0 / 1
+mn_json_number_f32(bits: u64, out: *mut f32) -> i32
 ```
 
-- **`mn_json_parse`**：`dst` 收一个 owned `Dyn` Cell（描述符按值形同构构造，与 `mn_coll_dyn_pack` 的铸造
-  纪律一致）。失败时 `dst` 保持调用前的值（不半写），返回负状态码。
-- **`mn_json_stringify`**：`bits` 是 Dyn/List/Object/Record 的节点 handle；`out/cap` 是调用方栈缓冲。
-  容量不足返回所需长度（正数）且不写入——生成代码据此走"具名容量状态"而不是截断（与
-  `mn_coll_str_copy`、字段读回的既有合同一致）。
+- **描述符由 lowering 传入，运行时不自造**（实测约束，2026-12-01）。native 的 Dyn 值是带
+  `[u64; 4]` 描述符的 DYNAMIC 节点，描述符是 `collections_layout::descriptors` 按模块类型表算出的
+  结构指纹，生成代码以**常量**发射；`mn_coll_dyn_take` / `mn_coll_object_get` 都做描述符**精确匹配**。
+  实测 028 的 MIR：读 `record.id` 是 `DynTake{ty: Object(Dyn)}` 再 `ObjectGet{elem: Dyn}`，读叶子是
+  `DynTake{ty: Str}`。所以 `mn_json_parse` 收一张 `JsonWords`（`Dyn`、`Object{Dyn}`、`List{Dyn}`、
+  `Str`、`I32`、`F64`、`Bool`、`Nil` 各四字），按**值的具体类型**给每个节点打标：顶层对象打
+  `Object{Dyn}`，对象条目的 `value_type` 打 `Dyn`，条目值自身是打具体类型的 DYNAMIC 节点，叶子 payload
+  是即时 Cell（标量）或 TEXT/LIST/OBJECT 节点。运行时没有任何模块类型信息，也不可能自己重算指纹。
+- **`mn_json_parse`**：`dst` 收一个 owned `Dyn` Cell。失败时 `dst` 保持调用前的值，已建的节点图全部释放。
+- **`mn_json_stringify`**：`bits` 是 Dyn 的节点 handle；输出是**运行时定长的 owned 文本缓冲**
+  （文本运行时分配器，与状态车道的 `str` 对同一所有权），经 `out_ptr/out_len` 交回——见 §4.5 的容量契约。
+  `names` 是模块只读数据里的**记录字段名表**（按记录描述符四字索引）：mn 的 RECORD 节点只存 `type_fp`
+  与按序的 Cell，**不带字段名**，而 AV 的 stringify 按描述符输出字段名；没有表项的记录具名拒（不猜名）。
 - **所有权**：parse 产出的节点归 `dst` 槽所有，随槽的既有路径释放（`mn_coll_drop`/出口清扫/epoch 延迟队列），
-  **不新增**释放点；stringify 只读，不改变 `bits` 的引用计数。
+  **不新增**释放点；stringify/has_key/number_f32 只读，不改变 `bits` 的引用计数。
 - **初始化**：与集合族共用 `mn_coll_init_hosted`——模块 touches 到任一 `mn_json_*` 即
-  `needs_collections(module)` 为真（判定表需把新符号加进去，`acmod_state.rs`）。
+  `needs_collections(module)` 为真（判定表需把 `auto.json.` 加进去，`acmod_state.rs`）。
+  链接面不变：新符号在已链接的集合静态库内，模块的 DLL 导入仍只有 kernel32/bcrypt（装载审计不变）。
 
 ### 4.2 行为合同（与 AV 逐项对齐，差异必须在此具名）
 
@@ -82,35 +92,76 @@ mn_json_number_f32(bits: u64, a: u64, b: u64, c: u64, d: u64, out: *mut f32) -> 
 | `null` | Nil | Nil 描述符 | 复用 r71 的零 Cell 形式 |
 | 字符串 | detached Str | 文本运行时 owned 节点（`ac_rt_own_from_lit`） | 须校验 UTF-8；非法即具名错 |
 | 转义 | `serde_json::to_writer` | 按同一规则手写：`"` `\` 用短转义，`<0x20` 用 `\b\f\n\r\t` 或 `\u00XX`，其余原样（含非 ASCII） | 见风险 R3 |
-| 浮点拼写 | `format!("{x}")`（Rust 最短 round-trip） | **须逐字节一致** | 见风险 R2——no_std 无浮点 Display |
-| 深度/节点/文本/调用预算 | 256 / 65 536 / 1 MiB / 64 KiB | 同值；超限＝资源错（负状态码），与 `-31 ERR_QUEUE_FULL` 一族 | 预算计数归属当前 hosted 实例 |
+| 浮点拼写 | `format!("{x}")`（Rust 最短 round-trip） | **同一个 `core::fmt` 的 `Display`** | 集合运行时是 `no_std`，`core` 本身就有 `f32/f64` 的 `Display`/`FromStr`；`text-runtime` 已用 `core::fmt::Write` 格式化 `f32`（`ac_rt_own_display_f32`）并链接进通过导入审计的模块。**不引入外部实现** |
+| 浮点解析 | `text.parse::<f64>()` | **`core::str::FromStr`** | 同上 |
+| 深度/节点/文本预算 | 256 / 65 536 / 1 MiB | 同值；超限＝资源错（负状态码） | AV 对 json 的 `max_call_bytes`（64 KiB）只是准入声明，执行点**不**强制——A 层也不设每调用的字节上限 |
 | 尾随内容 | 具名错 `trailing content` | 具名拒 | |
 | `has_key` 非 Object | false | 0 | |
 | 未知符号 | `json.unknown-symbol` | lowering 具名拒（不进运行时） | |
 
 ### 4.3 Lowering（`native/src/lower.rs`，Stateful 的 `PlatformCall` 分支）
 
-- 四个符号加入 Stateful 匹配臂，与 `emit_storage_get/set` 并列：
-  - `parse`：源文本取 `(ptr,len)`；`dst` 是 `Dyn` 的 Agg 槽 → `mn_coll_dyn_pack` 的"零占位"先落，
-    再 `mn_json_parse(p, l, agg_addr(dst))`；负返回走 `ensure_status_fail_block`（回滚靠既有事务）。
-  - `stringify`：源取 `list_bits`/Dyn handle；栈缓冲初值与 storage 同款（4096）；返回正数且 `> cap`
-    时按容量状态失败（**不**自动二跑——避免无上界的栈分配；需要更大输出的页面具名登记）。
-  - `has_key`：返回值 `icmp != 0` 归一到 bool 载体。
-  - `number-f32`：返回写到 F32 载体。
-- **只对 `VT::Dyn` 源放行**：stringify 的参数在调用点已 `coerce_dynamic` 成 Dyn；若到达 lowering 的是
-  静态 Record（未擦除），沿用 AV 的"记录须带 checked 字段描述符"规则——mn 侧的记录节点带
-  `mn_coll_record_put` 的字段名，可按名输出；无描述符则具名拒。
-- **准入**：`json.value/1` capability 已在 `caps()` 里；装载侧不变（支持库导入已允许集合运行时）。
+实测 MIR 形状（028 的 `palette_commands`，`ACE_DUMP_MIR`）：`json.stringify(x)` 是
+`DynPack x` → `PlatformCall(dst: Str)`；`json.parse(s)` 是 `View s` → `PlatformCall(dst: Dyn)`；
+`json.has_key(v, k)` 是 `DynPack v`、`DynPack k` → `PlatformCall(dst: Bool)`。即**四个符号的实参都已是
+Dyn 节点或文本视图**，lowering 不需要再做类型桥：
+
+- `parse`：实参是文本视图 `(ptr, len)`；`dst` 是 `Dyn` 的 Agg 槽。发
+  `mn_json_parse(p, l, agg_addr(dst), words)`，`words` 指向模块只读的 `JsonWords` 块（按 `dyn_words` 取，
+  缺的类型按同一叶指纹配方补，见下）。负返回走既有状态失败块（回滚靠既有事务）。
+- `stringify`：`bits = list_bits(arg)`；发 `mn_json_stringify(bits, names, names_len, &ptr_slot, &len_slot)`，
+  成功后 `def_pair(dst, ptr, len)`。失败时 `dst` 不被写入（槽保持入口占位，由出口清扫回收）。
+- `has_key`：实参两个 Dyn 节点；键是 TEXT 节点 → 取其 `(data, len)`；返回 `icmp != 0` 归一到 bool 载体。
+- `number-f32`：`bits` 取 Dyn 节点，返回写到 F32 载体。
+- **`JsonWords`**：`collections_layout` 新增 `json_words(unit)`，八组描述符各取模块类型表里的现成项；
+  类型表里没有的（如模块从不出现 F64）按 `descriptors` 的同一叶配方算（`i32`/`bool`/`nil`/
+  `dynamic/cell16`/`utf8`，以及 F64 的 `f64` 或 `numeric-immediate`，取决于同一个 `exact_values` 条件）。
+  取到现成项时 `debug_assert` 与叶配方相等——两处配方一旦漂移即在测试里暴露。
+- **记录字段名表**：每个模块一张只读数据块（与字符串字面量同一 `declare_data` 路径），条目
+  `[描述符 4×u64][字段数 u32][名字节数 u32][逐字段 NUL 结尾的 UTF-8 名]`，覆盖该模块类型表里的**全部**
+  record 类型（线性扫描，记录很少；不依赖实参的静态类型，列表里的记录元素也能查到）。
+- **准入**：`json.value/1` capability 已在 `caps()` 里；装载侧不变。
 
 ### 4.4 判别力要求
 
 每个符号至少一条定向用例，且**回退运行时实现时必须红**：
 
-1. `parse` 往返：`parse(stringify({a:1,b:[true,null,"x"]}))` 后 `has_key`、成员读、元素读逐一断言；
-2. `stringify` 字节对照：同一输入在 AV（`av-core::json_value::dispatch`）与 A 层产出的字节**逐字节相等**
-   （含浮点 `1.5`/`2`、转义 `"a\"b\n"`、非 ASCII、空对象/空数组）——这是 A 层与 AV 一致的唯一硬证据；
-3. 负控：尾随内容、坏转义、深度 257、未知符号各一条具名拒；
-4. 页级：028 与 031 在 WAVE2 oracle 上首错前移（不要求转绿——025 还卡 B 层）。
+1. **字节对照（硬证据）**：同一输入在 AV（`ace_av_core::json_value::dispatch`，在测试进程里直接调）与 A 层
+   （经完整 lowering + 机器码）产出的 `stringify` 字节**逐字节相等**。语料至少覆盖：
+   `-0.0`、`f32` 与 `f64` 的精度差（如 `0.1`、`1.5`、`2`）、超出 `i32` 的整数（`2147483648`、`-2147483649`、
+   `9007199254740993`）、极端指数（`1e308`、`5e-324`、`1e-400`→`0`）、转义（`"`、`\`、`\n`、`\u0001`、非 ASCII）、
+   空对象/空数组/嵌套、记录字段名与顺序。
+2. **往返**：`parse` 后 `has_key`、成员读、标量叶子读逐一断言；`stringify(parse(t)) == t'`（AV 同一函数的输出）。
+3. **容量（见 §4.5）**：输出**跨过 4 KiB**（约 300 KiB）且跨过 1 MiB 的用例必须成功——否则就是草案里的
+   固定缓冲回归；超预算的用例必须以**资源**状态失败，且输出参数不被写入。
+4. **负控**：尾随内容、坏转义、深度 257、无字段名表的记录、未知符号各一条具名拒；parse 失败后 `dst` 保持原值，
+   失败路径上每个错误分支都释放已 retain 的节点（用例证据：失败派发之后，同一根上的成功派发与 `release` 均返回 0）。
+5. **失败无副作用**：handler 因 json 失败而返回负状态时，状态根回滚到上次提交（沿用状态车道的既有事务用例）。
+6. 页级：028 与 031 在 WAVE2 oracle 上首错前移（不要求转绿——025 还卡 B 层）。
+
+### 4.5 `stringify` 的容量契约
+
+草案 r1 的 **4 KiB 固定栈缓冲是错的**：AV 的 `stringify` 没有输出上限（只有深度 256 与可用内存），
+固定缓冲会让一部分 AV 能序列化的值在 AC 提早失败。r2 改为：
+
+- **输出由运行时定长**：`mn_json_stringify` 先做一遍**只计数的序列化**（同一个序列化函数配一个计数 sink，
+   无分配、无临时值），得到总字节数 `n`；再向文本运行时要一块 `n` 字节的 owned 缓冲，做第二遍写入。
+   调用方不提供缓冲，所以**不存在"容量不足"这一类调用方可见的状态**——输出永远要么完整，要么没有。
+- **三类结果互不混淆**：
+
+  | 结果 | 返回 | `out_ptr` / `out_len` | 语义 |
+  |---|---|---|---|
+  | 写入成功 | `0` | 非空指针 / `n ≥ 0` | 缓冲归调用方槽所有，走 `str` 的既有释放 |
+  | 预算不足 | `RESOURCE (-22)` | **不写** | 计数超过预算，或分配被既有资源预算拒绝（`precheck`/文本运行时预算） |
+  | 其他错误 | `INVALID (-23)`、`DYN_TYPE (-30)`、`CANCELLED (-26)`、`INJECTED (-25)` | **不写** | 非值节点、无字段名表的记录、深度超限、取消、注入 |
+
+  状态码与集合运行时既有的一族（`mn.collections.runtime/4`）同一取值空间，生成代码用既有的负状态守卫分流。
+- **预算取既有资源预算，不另设更小的数**：节点与缓冲经 `new_node(TEXT, 0, guest)` 的 `precheck`
+  （hosted 实例的 guest/managed 上限）；深度上限 256 与 AV 同。即"受现有资源预算约束的输出缓冲"。
+- **失败无副作用**：第一遍计数失败时不分配，`out_*` 不动；第二遍不会失败（同一输入、同一函数、缓冲已到位）。
+  序列化只读：源 `bits` 的引用计数不变，没有临时值需要回收。parse 的失败路径相反会建到一半——
+  已建节点全部 `release`，`dst` 不动（§4.4 第 4 条以 `mn_coll_live_nodes` 钉住）。
+- **对照用例跨过 4 KiB**（§4.4 第 3 条）：这是能验出 r1 与 r2 差异的那条用例。
 
 ## 5. B 层设计方向（宿主态服务，另评审后实施）
 
@@ -124,24 +175,32 @@ mn_json_number_f32(bits: u64, a: u64, b: u64, c: u64, d: u64, out: *mut f32) -> 
   "挂起当前 handler 帧、恢复后继续"的能力，这与 **D-1097-11 的 await 桥是同一机制**，两者合并设计。
 - **首批服务**（按页面盘点）：`back.api` 的 `get/post/put/patch/delete`（025）、
   `auto.widget.editor.cursor-line/col`（code-editor）、router、file。逐族登记符号与签名后再实施。
-- **本设计不冻结 B 层细节**：§5 只是方向，实施前需独立评审（涉及装载契约、回执字段与宿主桥两侧）。
+- **B 层必须定清的四件事（2026-12-01 评审意见）**：HTTP 回调与 `await` 可以共用同一服务接口，但仍要在 B 层的
+  独立设计里逐项定清——① handler 帧的**挂起与恢复**（帧内 owned 槽在挂起期间归谁、恢复时如何重绑）；
+  ② **取消**（挂起中被取消/超时后，迟到结果如何丢弃、已发生的副作用如何具名）；③ **关窗后的迟到结果**
+  （实例已销毁时回调不得落任何槽）；④ **实例隔离**（两个实例的挂起请求互不可见、预算互不挤占）。
+  未定清这四项之前不开工。
+- **交付分工**：A 层有自己的交付出口，不依赖 B 层——先复验 028／031 的 JSON 路径；025 的 HTTP 行为仍由 B 层补齐
+  （025 在 A 层之后只会越过 `json.stringify` 这一段，不会转绿）。
+- **本设计不冻结 B 层细节**：§5 只是方向；B 层**另立计划、独立评审**（涉及装载契约、回执字段与宿主桥两侧）。
 
 ## 6. 阶段与计划拆分
 
 | 切片 | 内容 | 前置 | 清页预期 |
 |---|---|---|---|
-| **S1** | A 层运行时：`mn_json_*` 四函数 ＋ 预算 ＋ 字节对照用例 | 本设计评审通过 | 无（仅运行时） |
-| **S2** | A 层 lowering ＋ 装载判定 ＋ 定向用例 ＋ 负控 | S1 | 028 首错越过 json；031 前移到 D-1097-15 缺口 2 |
-| **S3** | B 层细化设计（回调表 ＋ await 桥合并） | 独立评审 | — |
+| **S1** | A 层运行时：`mn_json_*` 四函数 ＋ 预算；**第一步**是 Windows in-process 模块实链 `core` 的 `f64` `Display`/`FromStr` 并核对导入审计 | 本设计 r2 | 无（仅运行时） |
+| **S2** | A 层 lowering（`JsonWords` ＋ 记录字段名表）＋ `needs_collections` 判定 ＋ 定向用例 ＋ 负控 ＋ 容量用例 | S1 | 028、031 首错越过 json 段；025 越过 `json.stringify` 段（HTTP 仍卡 B 层） |
+| **S3** | B 层独立设计（回调表 ＋ await 桥合并 ＋ §5 的四件事） | **另立计划、独立评审** | — |
 | **S4** | B 层实施：装载绑定 ＋ `back.api` Http ＋ editor action | S3 | 025、code-editor |
 
-S1/S2 体量小、无契约变更，可作为 PLAN-1097 的 T-03c 在本计划内完成（沿用 r43"T-03b 不另开计划"的裁定口径）；
-S3/S4 改装载契约，**另立计划**。
+**2026-12-01 用户裁定**：保留浮点支持；Design 67 修订（r2）后**立即在 PLAN-1097 的 T-03c 实施 A 层**；
+B 层另立计划、独立评审。
 
 ## 7. 边界与不做
 
 - 不做 JSON5/注释/尾逗号（AV 不做，A 层不做）。
-- stringify 不做自动扩容二跑；需要更大输出的页面具名登记，另行决定栈预算。
+- stringify 不设调用方缓冲，也不设独立的输出上限（§4.5）；预算只取既有资源预算。
+- A 层不扩展 native 的 `DYN_TAKE` 物化（R2b）：解析出的列表被取成具体 `List<T>` 仍得到 `DYN_TYPE`，另行立项。
 - B 层不让模块直接导入宿主 DLL（B2 否决理由见 §3）。
 - 不改变 `ac.state/1` 的 cell 表示与宿主读回协议（Design 66 §6b 的约束继续有效）。
 
@@ -149,10 +208,17 @@ S3/S4 改装载契约，**另立计划**。
 
 - **R1 所有权/释放**：parse 产出的节点图必须恰好释放一次。门禁：往返用例在 release 后无泄漏
   （与 Design 66 L1 同款"覆盖释放恰一次"）。
-- **R2 浮点拼写一致性**：集合运行时是 no_std，`core` 无浮点 `Display`/`FromStr`。要逐字节对齐 AV 的
-  `{x}` 与 `parse::<f64>()`，需引入 no_std 的最短 round-trip 格式化与解析实现（如 ryu 类算法的 vendored
-  移植）。**决策点（评审时定）**：vendored 移植 vs. 把"非 i32 数值"降级为具名拒（后者会让含小数的 JSON
-  页面不通，只作兜底）。推荐前者。
+- **R2 浮点拼写一致性（r2 更正）**：草案 r1 写"no_std 无浮点 `Display`/`FromStr`，须引入外部实现"——**前提有误**。
+  `core` 本身就有 `f32/f64` 的 `Display` 与 `FromStr`；`text-runtime`（同为 `no_std` + `no_builtins`）已经用
+  `core::fmt::Write` 格式化 `f32` 并链接进通过导入审计的模块。r2 的纪律是**先用 `core`**：实施时第一步就在
+  Windows in-process 模块里实链 `f64` 的 `Display`/`FromStr`，核对模块导入仍只有 kernel32/bcrypt；
+  再以 AV 的实际输出做逐字节对照，语料覆盖 `-0.0`、`f32`/`f64` 精度差、超出 `i32` 的整数、极端指数。
+  只有实链证明 `core` 有具体障碍，才评估引入外部实现。
+- **R2b 与 native Dyn 面的既有边界**：AV 的 `DYN_TAKE` 有**物化**语义（`List(Dyn)` 逐元素转 `List(elem)`），
+  native 的 `mn_coll_dyn_take` 只做描述符精确匹配。所以解析出来的**列表**被当作具体 `List<T>` 取出时会得到
+  `DYN_TYPE` 状态——这不是 A 层引入的，也不在 A 层关闭；A 层把标量叶子（`Str/I32/F64/Bool/Nil`）与对象读通，
+  列表物化登记为 native Dyn 面的后续项。同理，非精确值 profile 下 `F64` 与 `I64` 共用 `numeric-immediate`
+  指纹，是既有性质。
 - **R3 转义差异**：手写转义须与 `serde_json` 的默认（非 ASCII 原样、不转义 0x7F）一致；以 §4.4(2) 的字节对照钉住。
 - **R4 预算归属**：hosted 实例的预算计数是进程级还是实例级须与 `mn_coll_init_hosted` 现状一致，否则两实例互相挤占。
 - **R5 与 D-1097-17 的叠加**：parse 一次可能产出大量文本节点，加剧延迟释放队列的容量压力；
@@ -160,4 +226,17 @@ S3/S4 改装载契约，**另立计划**。
 
 ## 9. 评审记录
 
-（草案，待评审。）
+**r1（2026-12-01，用户评审）：`needs_revision`。** 结论：A/B 拆分合理；保留浮点支持。两条必改：
+
+1. **浮点前提有误**——`no_std` 可以用 `core` 的 `f32/f64` `Display`/`FromStr`，`text-runtime` 已在用。应先用同一工具链
+   实链验证，再以 AV 实际输出逐字节对照；只有实链证明 `core` 有具体障碍才评估外部实现。测试须覆盖 `-0.0`、
+   `f32`/`f64` 精度差、超出 `i32` 的整数、极端指数。（→ §4.2、§8 R2）
+2. **`stringify` 容量契约未写清**——4 KiB 固定缓冲会让一部分 AV 能序列化的值在 AC 提早失败。应改用受既有资源预算
+   约束的输出，明确区分写入成功／容量不足／其他错误，验证失败时无部分输出、无状态改写、暂存值可回收；
+   对照用例要跨过 4 KiB。（→ §4.5）
+
+另：B 层另立计划、独立评审，须定清挂起/恢复、取消、关窗后迟到结果、实例隔离；A 层有独立交付出口，先复验 028/031，
+025 的 HTTP 由 B 层补齐。（→ §5、§6）
+
+**r2（2026-12-01）：按 r1 修订完毕，随修订实施 A 层（PLAN-1097 T-03c）。** 实施中实测并回填的两条结构事实：
+Dyn 描述符须由 lowering 传入（§4.1）、RECORD 节点不带字段名故需字段名表（§4.1/§4.3）。
