@@ -162,13 +162,15 @@ fn lower_coll_functions_channel(
     // owned/record globals stay the compute lane's named boundary.
     let mut statics = Vec::new();
     for g in view.globals_model()? {
-        let init = match g.ty {
-            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => "0",
-            Ty::F32 | Ty::F64 => "0.0",
-            Ty::Bool => "false",
+        let (init, storage) = match g.ty {
+            Ty::I32 | Ty::I8 | Ty::U8 | Ty::U32 | Ty::I64 | Ty::U64 => ("0", None),
+            Ty::F32 | Ty::F64 => ("0.0", None),
+            Ty::Bool => ("false", None),
+            Ty::Str | Ty::StrOwned => ("A2xStr::empty()", Some("A2xStr".to_string())),
+            Ty::List(_) => ("A2xList::empty()", Some(rust_ty_str(view, g.ty))),
             other => {
                 return Err(A2xReject::unsupported_expr(format!(
-                    "module global `{}` has type `{}` — only compute-surface scalar globals lower to Rust statics in this slice",
+                    "module global `{}` has type `{}` — only scalar/str/list globals lower to Rust statics in this slice",
                     g.name,
                     other.as_str()
                 )))
@@ -178,6 +180,7 @@ fn lower_coll_functions_channel(
             name: crate::lower::global_static_name(&g.symbol),
             ty: g.ty,
             init,
+            storage,
         });
     }
     let init_fns = view
@@ -2877,15 +2880,17 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             )
                         })?;
                         let v = self.expr(value, out)?;
-                        let str_cell = self
+                        let global_ty = self
                             .view
                             .globals_model()?
                             .into_iter()
                             .find(|g| g.symbol == sym)
-                            .map(|g| {
-                                matches!(g.ty, ace_a2x_core::Ty::Str | ace_a2x_core::Ty::StrOwned)
-                            })
-                            .unwrap_or(false);
+                            .map(|g| g.ty);
+                        let str_cell = matches!(
+                            global_ty,
+                            Some(ace_a2x_core::Ty::Str | ace_a2x_core::Ty::StrOwned)
+                        );
+                        let list_cell = matches!(global_ty, Some(ace_a2x_core::Ty::List(_)));
                         // the setter contract yields i32 (the write expr
                         // renders as an assignment producing 0) — the
                         // compute lane's shape.
@@ -2893,6 +2898,7 @@ impl<'a, 'v> CollLower<'a, 'v> {
                             name,
                             value: Box::new(v),
                             str_cell,
+                            list_cell,
                             convert_from_borrowed: false,
                         });
                     }
@@ -2907,10 +2913,15 @@ impl<'a, 'v> CollLower<'a, 'v> {
                     // global read must not be typed i32.
                     let ty = self.view.resolve_use_ty(e.ty)?;
                     let owned_clone = matches!(ty, ace_a2x_core::Ty::StrOwned);
+                    let list_clone = matches!(ty, ace_a2x_core::Ty::List(_));
                     return self.coll_temp_plain(
                         id,
                         rust_ty_str(self.view, ty),
-                        RExpr::GlobalRead { name, owned_clone },
+                        RExpr::GlobalRead {
+                            name,
+                            owned_clone,
+                            list_clone,
+                        },
                         out,
                     );
                 }

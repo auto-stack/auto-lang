@@ -184,7 +184,8 @@ fn assemble_family_file_set(
         );
     }
     if !foreign_bridge.is_empty() {
-        runtime.push_str("\n\n// PLAN-1116: generated foreign bridge — the checked shim exports.\n");
+        runtime
+            .push_str("\n\n// PLAN-1116: generated foreign bridge — the checked shim exports.\n");
         runtime.push_str(&foreign_bridge);
     }
 
@@ -837,7 +838,6 @@ fn a2x_dyn_render(v: &A2xDyn, quote_str: bool) -> String {
 }
 "#;
 
-
 /// Language-channel-only runtime addition: the checked mutable element
 /// view. The index check traps `ListIndex` (with the language channel's
 /// frame note so `catch e` reports the index) before any access.
@@ -859,13 +859,7 @@ pub fn a2x_coll_list_borrow_elem_mut<'a, E>(
 }
 "#;
 
-
-fn coll_family_runtime(
-    marks: &[&'static str],
-    traps: &str,
-    extra: &str,
-    language: bool,
-) -> String {
+fn coll_family_runtime(marks: &[&'static str], traps: &str, extra: &str, language: bool) -> String {
     let mut s = String::new();
     s.push_str("// AUTO-GENERATED typed collections runtime (PLAN-904 AX-C) — DO NOT EDIT.\n");
     s.push_str("#![allow(dead_code)]\n\n");
@@ -1021,11 +1015,15 @@ fn coll_core(traps: &str, language: bool) -> String {
         // PLAN-1116 (T-03): the language channel adds the foreign
         // fallible-status trap (the checked shim's named trap);
         // the collections channel keeps its frozen byte identity.
-        names.push_str("            AutoTrap::Foreign(_) => \"Foreign\",
-");
+        names.push_str(
+            "            AutoTrap::Foreign(_) => \"Foreign\",
+",
+        );
         for name in ["ObjectMissing", "DynType", "ObjectCycle"] {
-            names.push_str(&format!("            AutoTrap::{name} => \"{name}\",
-"));
+            names.push_str(&format!(
+                "            AutoTrap::{name} => \"{name}\",
+"
+            ));
         }
     }
     let core = format!("{COLL_TRAP_HEAD}{traps}{COLL_TRAP_MID}{names}{COLL_TRAP_TAIL}{COLL_REST}");
@@ -1368,6 +1366,16 @@ pub const LIST_MAX_ELEMS: usize = 65536;
 
 fn list_cap_bytes<E>(cap: usize) -> usize {
     cap.saturating_mul(std::mem::size_of::<E>())
+}
+
+impl<E> A2xList<E> {
+    /// PLAN-1074: the zero value a module-global list cell starts from; the
+    /// init chain replaces it with the authored value.
+    pub const fn empty() -> Self {
+        A2xList {
+            buf: std::mem::ManuallyDrop::new(Vec::new()),
+        }
+    }
 }
 
 impl<E: A2xCollElem> A2xList<E> {

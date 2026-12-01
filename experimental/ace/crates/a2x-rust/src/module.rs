@@ -157,7 +157,23 @@ pub fn assemble_event_program_module(
     input_hash: &str,
 ) -> Result<EventModuleSource, A2xReject> {
     let view = SemanticView::from_checked_event_program(&program.checked)?;
-    let lowered = lower_functions(&view)?;
+    // Package/view-data selectors (`__age_state_<i>_<field>`) carry the list
+    // values the host projects from the authored view; the scalar module lane
+    // skips them (and the container globals only they read) instead of
+    // rejecting the whole page.
+    let has_view_data_lists = program.list_fields.iter().any(|is_list| *is_list);
+    let lowered = if has_view_data_lists {
+        // The collections lane carries the list/record initializers and
+        // operations the view-data pages need; the scalar lane would reject
+        // `ListNew` before the module could build.
+        let entry = program
+            .init_def_id
+            .strip_prefix("d_")
+            .unwrap_or(&program.init_def_id);
+        crate::lower_coll::lower_collections_program(&view, entry)?
+    } else {
+        lower_functions(&view)?
+    };
 
     let mut cells = Vec::with_capacity(program.cell_names.len());
     for (ordinal, (_symbol, spelling)) in program
@@ -166,6 +182,12 @@ pub fn assemble_event_program_module(
         .zip(program.fields.iter())
         .enumerate()
     {
+        // List/record view data is projected by the host from the authored
+        // view tree; the module's scalar cell surface skips it (its
+        // collections lowering still initializes the module-side value).
+        if program.list_fields.get(ordinal).copied().unwrap_or(false) {
+            continue;
+        }
         let width = cell_width(&spelling.1).ok_or_else(|| {
             reject(
                 "a2r.module.cell-type",
@@ -317,7 +339,13 @@ pub fn assemble_event_program_module(
          // source: a2r-event-program | input hash: {input_hash} | source sha256: {source_sha256}\n\n",
         A2R_MODULE_ABI
     ));
-    lib.push_str(&record_text_runtime_source(&lowered.marks));
+    if lowered.coll {
+        // The language channel's runtime carries the dynamic/object surface
+        // the package view-data records use, on top of the collections one.
+        lib.push_str(&crate::coll::language_runtime_source(&lowered.marks));
+    } else {
+        lib.push_str(&record_text_runtime_source(&lowered.marks));
+    }
     lib.push('\n');
     lib.push_str(&print_program(&lowered));
     lib.push('\n');

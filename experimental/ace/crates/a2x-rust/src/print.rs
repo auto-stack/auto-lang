@@ -104,10 +104,10 @@ pub fn print_program(p: &RustProgram) -> String {
     for st in &p.statics {
         // PLAN-1074: a model `str` cell is stored owned (`A2xStr`); the read
         // side renders a borrowed view.
-        let storage_ty = match st.ty {
+        let storage_ty = st.storage.as_deref().unwrap_or_else(|| match st.ty {
             Ty::Str | Ty::StrOwned => "A2xStr",
             other => other.as_str(),
-        };
+        });
         out.push_str(&format!(
             "static mut {}: {} = {};
 ",
@@ -348,7 +348,7 @@ fn render_param(ctx: &PrintCtx<'_>, p: &RustParam) -> String {
     // (unused-mut is a benign generated-code warning otherwise).
     // PLAN-1168 T-02 (D-1145-03): a closure param is `impl FnMut`, which
     // must be called through a mutable binding.
-    if (matches!(p.mode, ParamMode::MoveOwn) && matches!(p.ty, Ty::Record(_))
+    if (matches!(p.mode, ParamMode::MoveOwn) && matches!(p.ty, Ty::Record(_) | Ty::StrOwned)
         || matches!(p.ty, Ty::Closure(_)))
         && !p.name.trim_start().starts_with("mut ")
     {
@@ -565,10 +565,16 @@ fn render_expr(e: &RExpr) -> String {
         }
         RExpr::BoolLit(b) => format!("{}", b),
         // PLAN-981：static 读/写——unsafe 块内按值拷贝/直写（不取引用）。
-        RExpr::GlobalRead { name, owned_clone } => {
+        RExpr::GlobalRead {
+            name,
+            owned_clone,
+            list_clone,
+        } => {
             if *owned_clone {
                 // An owned copy: the caller's free schedule owns it.
                 format!("a2x_str_clone(unsafe {{ {name}.as_str() }})?")
+            } else if *list_clone {
+                format!("a2x_coll_list_clone(unsafe {{ &{name} }})?")
             } else {
                 format!("unsafe {{ {name} }}")
             }
@@ -577,6 +583,7 @@ fn render_expr(e: &RExpr) -> String {
             name,
             value,
             str_cell,
+            list_cell,
             convert_from_borrowed,
         } => {
             if *str_cell {
@@ -595,6 +602,15 @@ fn render_expr(e: &RExpr) -> String {
                 };
                 format!(
                     "{{ let __a2x_gw = {new_value}; unsafe {{ a2x_str_free(&mut {name}); {name} = __a2x_gw; }} 0 }}"
+                )
+            } else if *list_cell {
+                let new_value = if matches!(value.as_ref(), RExpr::Local(_)) {
+                    format!("a2x_coll_list_clone(&{})?", render_val(value))
+                } else {
+                    render_val(value)
+                };
+                format!(
+                    "{{ let __a2x_gw = {new_value}; unsafe {{ a2x_coll_list_free(&mut {name}); {name} = __a2x_gw; }} 0 }}"
                 )
             } else {
                 format!("{{ unsafe {{ {name} = {}; }} 0 }}", render_val(value))

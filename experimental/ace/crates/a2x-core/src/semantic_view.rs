@@ -1365,6 +1365,10 @@ impl<'a> SemanticView<'a> {
                 // PLAN-904: the collections node surface.
                 if let Some(family) = self.text_record_family(self.domain) {
                     if kind_in_family(other, family)
+                        // PLAN-1074: the event-program view also admits the
+                        // collections kinds its view-data selectors carry;
+                        // the module lane filters those selectors out.
+                        || (self.event_text_display && kind_in_family(other, Family::Collections))
                         || ((self.age_package || self.event_text_display)
                             && matches!(other, hir::ExprKind::TextDisplay { .. }))
                     {

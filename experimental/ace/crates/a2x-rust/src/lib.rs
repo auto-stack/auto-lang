@@ -45,8 +45,8 @@ pub use coll::{
     LANG_CERT_SCHEMA, LANG_FILESET_SCHEMA, LANG_RECIPE,
 };
 pub use lower::{
-    lower_functions, lower_program, CmpOp, RBlock, RExpr, RStmt, RustFn, RustParam, RustProgram,
-    RustRecord,
+    lower_functions, lower_functions_filtered, lower_program, CmpOp, RBlock, RExpr, RStmt, RustFn,
+    RustParam, RustProgram, RustRecord,
 };
 pub use lower_coll::{lower_collections_program, lower_language_program, rust_ty_str};
 pub use module::{
