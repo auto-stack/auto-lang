@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 47
+plan_revision: 48
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r47 | scope: 71 页产品窗口全量跑 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 命令: `ace_node_desktop_window --source <page> --script "5:click:0:0" --min-frames 2 --hold-ms 12000`，逐页 71 个 `ok_ac` 页 | 结果（`plan-artifacts/plan-1097/product-window/`）: **68 页有证据（engine=ac、frames>=2）**、**11 页真跑机器派发**、57 页报 `event target 0 has no button/input binding`、3 页 load exit4 | 结论1: 57 页的报错**不是产品缺陷**，是我的脚本一律点 `target 0` 而页面无 button → 交互取样须按页取目标；通道本身已被 11 页证实 | 结论2（3 页入口更严，**只在产品窗口出现**，页级 census 里是通过的）: 011 `expected spacer at bare-tag slot`、024 `no local named self`、038 `view-escape: whole owned element is a view` → 与「W1 已收 ≠ AC 包车道可装载」同性质 | 未做: 57 页按页取目标重跑、3 页入口差异处置、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、真交互 11/71）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r48 | scope: 更正 r47（57 页源码无交互） | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **更正**: r47 说"57 页报错是我的脚本点 target 0 的盲点"不准确 | 证据链: ①证据 JSON 的 `buttons`/`inputs` 两字段都在，**只有 11 页非空且这 11 页 `machine_dispatches` 全为 1**；报无绑定的 57 页两者确为 `[]`；②源码直查 `widgets/{absolute,alignment,spacing,accordion,alert}.at` 与 `ui/001-helloworld` 的 **`onclick`/`oninput` 计数均为 0** → 纯展示页 | 结论: 57 页的 `event target 0 has no button/input binding` 是**正确且具名**的行为，不是脚本/产品缺陷 | 对 `V-AC-WAVE2` 的准确理解: 这 57 页**没有交互面**，"逐页交互证据"对其不适用——应按"该页实际有无交互"分档（它们收渲染+生命周期+错误），有交互面的 11 页已全部真派发 | 未做: 3 页入口差异处置、错误/生命周期逐页、11 页交互的详细断言、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、真窗 68/71、有交互面 11 页全真派发）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r47 | scope: 71 页产品窗口全量跑 | outcome: **pass**（实证，**非** T-04；结论1 已被 r48 更正） | 无产品代码改动 | 命令: `ace_node_desktop_window --source <page> --script "5:click:0:0" --min-frames 2 --hold-ms 12000`，逐页 71 个 `ok_ac` 页 | 结果（`plan-artifacts/plan-1097/product-window/`）: **68 页有证据（engine=ac、frames>=2）**、**11 页真跑机器派发**、57 页报 `event target 0 has no button/input binding`、3 页 load exit4 | 结论2（3 页入口更严，**只在产品窗口出现**，页级 census 里是通过的）: 011 `expected spacer at bare-tag slot`、024 `no local named self`、038 `view-escape: whole owned element is a view` → 与「W1 已收 ≠ AC 包车道可装载」同性质 | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r46 | scope: 真实产品窗口驱动交互 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **实测（产品窗口 `--script`，即 W1 收据同一路径）**: 012-clock → `engine=ac`、**`machine_dispatches=2`**、**`frames_rendered=42`**、`applies=177`，证据 `plan-artifacts/plan-1097/w12.json`（含 `module_sha256`）| 20 条错误全为 `the handler takes 0 value(s), the event carries 1`＝点了带 `str` 载荷的 `SelectTab`，而 **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据已具名边界**（§0 r13）→ 边界内行为，非回归 | **更正 r43/r44/r45**: "交互证据产不出来／需重建视图→动作索引"**不成立**——产品窗口带脚本即可驱动；我自造普查工具失败是因为没走产品窗口的事件泵 | **`UI-W2-AC` 未签发**。
 
@@ -2032,4 +2035,24 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   的证据，**但 57 页的交互仍缺**（需要按页取目标重跑），且 3 页在产品窗口入口被拒。
 - **未做**：57 页按页取目标重跑交互；3 页入口差异的归因/处置；错误/生命周期逐页；
   T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、真交互 11/71。
+
+### 2026-12-01 r48 · 更正 r47：57 页**源码里没有交互**，不是脚本盲点
+
+无产品代码改动。**更正 r47 的"我的脚本一律点 target 0 是盲点"——这个判断不准确。**
+
+- **证据链（本轮查实）**：
+  1. 证据 JSON 里 `buttons` 与 `inputs` 两个字段都在；**只有 11 页非空，且这 11 页的
+     `machine_dispatches` 全部 `=1`（成功派发）**，报"无绑定"的 57 页 `buttons`/`inputs`
+     也确实是 `[]`。
+  2. 直接查源码：`widgets/{absolute,alignment,spacing,accordion,alert}.at` 与
+     `ui/001-helloworld` 的 **`onclick`/`oninput` 计数都是 0**——这些是**纯展示页**，
+     没有可交互的目标。
+- **所以**：57 页的 `event target 0 has no button/input binding` 是**正确且具名的行为**，
+  不是脚本缺陷、也不是产品缺陷。我的脚本点 `target 0` 作为探测是合理的——页面本就无目标可点。
+- **对 `V-AC-WAVE2` 的准确理解**：这 57 页的"交互"证据**在语义上是空的**（页面没有交互面），
+  它们能收的是**渲染 + 生命周期 + 错误**；有交互面的只有 11 页 + 3 页产品窗口被拒的页。
+  → **"逐页交互证据"这个要求对这 57 页不适用**，应按"该页实际有无交互"分档记录，
+  而不是强行给每页造一次点击。
+- **未做**：3 页入口差异的处置；错误/生命周期逐页；11 页交互的详细断言（当前只记派发计数）；
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、有交互面的 11 页全部真派发。
 
