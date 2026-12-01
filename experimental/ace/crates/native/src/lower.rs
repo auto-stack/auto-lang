@@ -1358,7 +1358,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     }
 
     fn emit_entry_zeroing(&mut self) -> Result<(), String> {
-        if !self.sweep_live {
+        if !self.sweep_live && !self.mode.wide_carriers() {
             return Ok(());
         }
         let n = self.unit.funcs[0].slots.len();
@@ -1392,6 +1392,19 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.ins().store(flags, zero, addr, off);
                     }
                     self.zero_list_paths(addr, ty)?;
+                }
+                Some(
+                    MirType::List(_)
+                    | MirType::Place(_)
+                    | MirType::Dyn
+                    | MirType::Object { .. }
+                    | MirType::Nil,
+                ) if self.mode.wide_carriers() => {
+                    // These Cell slots can be overwritten through a runtime
+                    // call before the first owning write or exit sweep.
+                    let addr = self.agg_addr(si)?;
+                    let zero = self.fb.ins().iconst(types::I64, 0);
+                    self.store_cell(addr, zero);
                 }
                 _ => {}
             }
