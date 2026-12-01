@@ -411,3 +411,6 @@ mod plan099_tilemap;
 
 #[path = "cases/io_seam_1147.rs"]
 mod io_seam_1147;
+
+#[path = "cases/buffer_1147.rs"]
+mod buffer_1147;

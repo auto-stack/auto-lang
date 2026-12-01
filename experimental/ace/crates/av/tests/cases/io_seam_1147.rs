@@ -92,9 +92,13 @@ fn net_grants() -> Vec<String> {
     ]
 }
 
+// PLAN-1147 T-03: a pid-less scratch directory (recreated at every test
+// entry). The directory path is part of the Auto source text of the file
+// legs, so a stable path keeps the source — and with it the A2X store
+// identity — identical between runs.
 fn scratch(tag: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../target/io1147/{tag}-{}", std::process::id()));
+        .join(format!("../../target/io1147/{tag}"));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -154,14 +158,31 @@ fn rustc_available() -> bool {
         .unwrap_or(false)
 }
 
-/// Real `rustc` leg. Output: `exit=.. stdout=.. stderr=.. phases[lower=..s
-/// rustc=..s run=..s]`, or the first hard `rustc` errors.
+/// PLAN-1147 T-03: the A2X store root for one (backend, program) pair.
+/// The store is the target layer's content-addressed fragment cache — a
+/// lowered function is keyed by its semantic fingerprint together with the
+/// runtime hash — so a root that survives between runs only turns a cold
+/// lowering into a store HIT of the identical fragment (never an unbound
+/// reuse). The root is bound to the product's input hash, so two different
+/// programs never share it. `IO1147_COLD=1` forces a throw-away root (the
+/// genuine cold-start evidence).
+fn a2x_store(tag: &str, backend: &str, prod: &PackageProduct) -> PathBuf {
+    if std::env::var_os("IO1147_COLD").is_some() {
+        return scratch(&format!("{tag}_coldstore"));
+    }
+    let hash = &prod.bound.input_hash;
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/io1147")
+        .join(format!("store-{backend}-{}", &hash[..16]))
+}
+
+/// Real `rustc` leg. Output: `exit=.. stdout=.. stderr=.. phases[lower=..s/// rustc=..s run=..s]`, or the first hard `rustc` errors.
 #[cfg(feature = "test-toolchain")]
 fn run_a2r(prod: &PackageProduct, tag: &str) -> Result<String, String> {
     use ace_a2x_rust::RustTargetProvider;
     use ace_a2x_store::modules::packages::PackageA2xTarget;
     let t_lower = Instant::now();
-    let store = scratch(&format!("{tag}_store"));
+    let store = a2x_store(tag, "a2r", prod);
     let r_t = PackageA2xTarget::cold_aggregates(&store, tag, "app", 16 << 20, RustTargetProvider::v1(), prod)
         .map_err(|e| format!("a2r lower: {e}"))?;
     let bdir = scratch(&format!("{tag}_build"));
@@ -193,7 +214,6 @@ fn run_a2r(prod: &PackageProduct, tag: &str) -> Result<String, String> {
             .map(|l| l.trim().to_string())
             .take(6)
             .collect();
-        let _ = std::fs::remove_dir_all(&store);
         let _ = std::fs::remove_dir_all(&bdir);
         return Err(format!("A2R rustc failed ({rustc_s:.2}s): {}", errors.join(" / ")));
     }
@@ -206,7 +226,6 @@ fn run_a2r(prod: &PackageProduct, tag: &str) -> Result<String, String> {
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
-    let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&bdir);
     Ok(out)
 }
@@ -217,7 +236,7 @@ fn run_a2py(prod: &PackageProduct, tag: &str) -> Result<String, String> {
     use ace_a2x_python::PythonTargetProvider;
     use ace_a2x_store::modules::packages::PackageA2xTarget;
     let t_lower = Instant::now();
-    let store = scratch(&format!("{tag}_store"));
+    let store = a2x_store(tag, "a2py", prod);
     let py_t = PackageA2xTarget::cold_aggregates(&store, tag, "app", 16 << 20, PythonTargetProvider, prod)
         .map_err(|e| format!("a2py lower: {e}"))?;
     let pdir = scratch(&format!("{tag}_build"));
@@ -239,7 +258,6 @@ fn run_a2py(prod: &PackageProduct, tag: &str) -> Result<String, String> {
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
-    let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&pdir);
     Ok(out)
 }
