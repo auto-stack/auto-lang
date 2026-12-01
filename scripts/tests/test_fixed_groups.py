@@ -397,6 +397,173 @@ class FixedGroups(unittest.TestCase):
         self.assertNotIn('daily', [g['name'] for g in selected])
         self.assertNotIn('ace-workspace', [g['name'] for g in fixed.select([], self.value, self.groups)])
 
+    def test_linux_language_plan_rejects_empty_missing_cell_hash_drift_and_wrong_elf(self):
+        import hashlib
+        import struct
+        import ace_linux_suite as suite
+
+        def static_elf64():
+            hdr = bytearray(64 + 56)
+            hdr[:7] = b'\x7fELF\x02\x01\x01'
+            struct.pack_into('<HH', hdr, 16, 2, 62)
+            struct.pack_into('<Q', hdr, 32, 64)
+            struct.pack_into('<HH', hdr, 54, 56, 1)
+            struct.pack_into('<I', hdr, 64, 1)  # PT_LOAD
+            return bytes(hdr)
+
+        src = 'fn main() int { return 2 + 3 * 4 }\n'
+        src_sha = hashlib.sha256(src.encode('utf-8')).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp).resolve() / 'bundle'
+            bundle.mkdir()
+            elf_bytes = static_elf64()
+            elf_path = bundle / 'lang-000-ac.elf'
+            elf_path.write_bytes(elf_bytes)
+            elf_sha = hashlib.sha256(elf_bytes).hexdigest()
+            base_plan = {
+                'schema': 'ace-linux-language-plan/1',
+                'suite': 'language',
+                'suite_sha256': '0' * 64,
+                'modules': ['02_basics'],
+                'case_files': {'02_basics': '1' * 64},
+                'expected_cells': [['av.parity.1078.baseline-value', 'ac-direct', 'ac-direct']],
+                'rows': [{
+                    'case': 'av.parity.1078.baseline-value',
+                    'check': 'ac-direct',
+                    'backend': 'ac-direct',
+                    'module': '02_basics',
+                    'recipe': 'ac/mir-native-language-v1',
+                    'entry': 'd_main',
+                    'caps': [],
+                    'state': 'RUN',
+                    'skip': None,
+                    'virtual_path': 'main.at',
+                    'source_text': src,
+                    'source_sha256': src_sha,
+                    'origin_source_sha256': src_sha,
+                    'oracle_sha256': '2' * 64,
+                    'expect': {'completion': {'kind': 'success'}, 'exit': 14, 'stdout': None, 'stderr': None},
+                    'prepared': {'status': 'ready', 'artifact': 'lang-000-ac.elf', 'artifact_sha256': elf_sha},
+                }],
+            }
+            manifest = {'files': {'lang-000-ac.elf': elf_sha}}
+            plan_file = bundle / suite.LANGUAGE_PLAN
+            # Valid plan passes admission.
+            plan_file.write_text(json.dumps(base_plan), encoding='utf-8')
+            self.assertEqual(len(suite.admit_language_plan(bundle, manifest)['rows']), 1)
+
+            # Missing expected grid cell fails admission.
+            bad_missing = copy.deepcopy(base_plan)
+            bad_missing['expected_cells'].append(['av.parity.1078.baseline-value', 'av', 'av'])
+            plan_file.write_text(json.dumps(bad_missing), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'grid mismatch'):
+                suite.admit_language_plan(bundle, manifest)
+
+            # Empty plan fails admission.
+            bad_empty = copy.deepcopy(base_plan)
+            bad_empty['rows'] = []
+            bad_empty['expected_cells'] = []
+            plan_file.write_text(json.dumps(bad_empty), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'empty language corpus plan'):
+                suite.admit_language_plan(bundle, manifest)
+
+            # Source hash drift fails admission.
+            bad_src = copy.deepcopy(base_plan)
+            bad_src['rows'][0]['source_text'] = src + '// mutated\n'
+            plan_file.write_text(json.dumps(bad_src), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'source SHA-256 drift'):
+                suite.admit_language_plan(bundle, manifest)
+
+            # Artifact hash drift fails admission.
+            plan_file.write_text(json.dumps(base_plan), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'artifact hash drift'):
+                suite.admit_language_plan(bundle, {'files': {'lang-000-ac.elf': 'f' * 64}})
+
+            # Non-ELF (COFF/MZ) or wrong-arch ELF fails admission.
+            elf_path.write_bytes(b'MZ' + b'\x00' * 120)
+            with self.assertRaisesRegex(ValueError, 'not a little-endian ELF64'):
+                suite.admit_language_plan(bundle, manifest)
+
+    def test_linux_language_oracle_rejects_mutated_exit_stdout_and_diagnostic(self):
+        import hashlib
+        import ace_linux_suite as suite
+
+        src = '1..5\n'
+        src_sha = hashlib.sha256(src.encode('utf-8')).hexdigest()
+        # Diagnostic check: original passes, mutated code fails.
+        ac_diag_row = {
+            'case': 'legacy.05_loops.003_range_literal',
+            'check': 'ac-direct',
+            'backend': 'ac-direct',
+            'source_sha256': src_sha,
+            'expect': {'completion': {'kind': 'error', 'stage': 'parse', 'code': 'source.syntax', 'message': None}},
+            'prepared': {
+                'status': 'diagnosed',
+                'source_error': {
+                    'schema': 'mn.source-diagnostic/1',
+                    'source_sha256': src_sha,
+                    'primary': 0,
+                    'causes': [{'stage': 'parse', 'code': 'source.syntax', 'message': 'bad'}],
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            ok = suite.judge_language_ac(ac_diag_row, out, out, out, {}, 't0')
+            self.assertEqual(ok['result'], 'PASS')
+            mutated = copy.deepcopy(ac_diag_row)
+            mutated['expect']['completion']['code'] = 'source.other'
+            bad = suite.judge_language_ac(mutated, out, out, out, {}, 't1')
+            self.assertEqual(bad['result'], 'FAIL')
+            self.assertTrue(any('code mismatch' in m for m in bad['mismatches']))
+
+            # A2R diagnostic check: maps `text` -> `parse` and rejects mutated code.
+            a2r_diag_row = {
+                'case': 'legacy.05_loops.003_range_literal',
+                'check': 'a2r',
+                'backend': 'a2r',
+                'source_sha256': src_sha,
+                'expect': {'completion': {'kind': 'error', 'stage': 'parse', 'code': 'source.syntax', 'message': None}},
+                'prepared': {
+                    'status': 'diagnosed',
+                    'diagnostics': {
+                        'schema': 'a2x.source-diagnostic/1',
+                        'source_sha256': src_sha,
+                        'primary': 0,
+                        'causes': [{'stage': 'text', 'code': 'source.syntax', 'message': 'bad'}],
+                    },
+                },
+            }
+            self.assertEqual(suite.judge_language_a2r(a2r_diag_row, out, out, out, {}, 't2')['result'], 'PASS')
+            mut_a2r = copy.deepcopy(a2r_diag_row)
+            mut_a2r['expect']['completion']['stage'] = 'verify'
+            bad_a2r = suite.judge_language_a2r(mut_a2r, out, out, out, {}, 't3')
+            self.assertEqual(bad_a2r['result'], 'FAIL')
+            self.assertTrue(any('stage mismatch' in m for m in bad_a2r['mismatches']))
+
+            # Runnable AC & A2R: mutated exit / stdout must fail (mock invoke).
+            ac_run_row = {
+                'case': 'av.parity.1078.baseline-value', 'check': 'ac-direct', 'backend': 'ac-direct',
+                'source_sha256': src_sha,
+                'expect': {'completion': {'kind': 'success'}, 'exit': 15, 'stdout': None, 'stderr': None},
+                'prepared': {'status': 'ready', 'artifact': 'x.elf', 'arm': 'generic', 'lang_error': False},
+            }
+            with mock.patch.object(suite, 'invoke', return_value=(14, b'', b'', 0.01)):
+                res = suite.judge_language_ac(ac_run_row, out, out, out, {}, 't4')
+                self.assertEqual(res['result'], 'FAIL')
+                self.assertTrue(any('exit mismatch' in m for m in res['mismatches']))
+            a2r_run_row = {
+                'case': 'av.parity.1078.baseline-value', 'check': 'a2r', 'backend': 'a2r',
+                'source_sha256': src_sha,
+                'expect': {'completion': {'kind': 'success'}, 'exit': 0, 'stdout': {'text': 'value:15\n'}, 'stderr': None},
+                'prepared': {'status': 'ready', 'artifact': 'y.elf'},
+            }
+            with mock.patch.object(suite, 'invoke', return_value=(0, b'value:14\n', b'', 0.01)):
+                res = suite.judge_language_a2r(a2r_run_row, out, out, out, {}, 't5')
+                self.assertEqual(res['result'], 'FAIL')
+                self.assertTrue(any('stdout mismatch' in m for m in res['mismatches']))
+
+
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
 

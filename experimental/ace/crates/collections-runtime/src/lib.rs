@@ -18,6 +18,7 @@ mod pio_net;
 
 use core::ptr::{null_mut, read, write};
 
+#[cfg(windows)]
 extern "system" {
     fn GetStdHandle(which: i32) -> isize;
     fn WriteFile(h: isize, p: *const u8, n: u32, done: *mut u32, over: *mut u8) -> i32;
@@ -25,6 +26,164 @@ extern "system" {
     fn ExitProcess(code: u32) -> !;
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod linux_os {
+    use core::arch::asm;
+
+    const SYS_READ: isize = 0;
+    const SYS_WRITE: isize = 1;
+    const SYS_CLOSE: isize = 3;
+    const SYS_MMAP: isize = 9;
+    const SYS_MPROTECT: isize = 10;
+    const SYS_MUNMAP: isize = 11;
+    const SYS_MADVISE: isize = 28;
+    const SYS_EXIT_GROUP: isize = 231;
+    const SYS_OPENAT: isize = 257;
+    const AT_FDCWD: usize = (-100isize) as usize;
+
+    #[inline(always)]
+    unsafe fn sc1(nr: isize, a1: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc4(nr: isize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc6(
+        nr: isize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+    ) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            in("r9") a6,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    pub unsafe fn write_fd(fd: usize, buf: &[u8]) {
+        let mut off = 0usize;
+        while off < buf.len() {
+            let n = sc3(SYS_WRITE, fd, buf.as_ptr().add(off) as usize, buf.len() - off);
+            if n == -4 {
+                continue;
+            }
+            if n <= 0 {
+                break;
+            }
+            off += n as usize;
+        }
+    }
+
+    #[cfg(not(feature = "in-process"))]
+    pub unsafe fn exit_group(code: u32) -> ! {
+        asm!(
+            "syscall",
+            in("rax") SYS_EXIT_GROUP,
+            in("rdi") code as usize,
+            options(noreturn),
+        );
+    }
+
+    pub unsafe fn mmap(addr: usize, len: usize, prot: usize, flags: usize) -> isize {
+        sc6(SYS_MMAP, addr, len, prot, flags, (-1isize) as usize, 0)
+    }
+
+    pub unsafe fn mprotect(addr: usize, len: usize, prot: usize) -> isize {
+        sc3(SYS_MPROTECT, addr, len, prot)
+    }
+
+    pub unsafe fn munmap(addr: usize, len: usize) -> isize {
+        sc2(SYS_MUNMAP, addr, len)
+    }
+
+    pub unsafe fn madvise(addr: usize, len: usize, advice: usize) -> isize {
+        sc3(SYS_MADVISE, addr, len, advice)
+    }
+
+    pub unsafe fn read_proc_file(path_nul: &[u8], out: &mut [u8]) -> isize {
+        let fd = sc4(SYS_OPENAT, AT_FDCWD, path_nul.as_ptr() as usize, 0, 0);
+        if fd < 0 {
+            return fd;
+        }
+        let n = sc3(SYS_READ, fd as usize, out.as_mut_ptr() as usize, out.len());
+        let _ = sc1(SYS_CLOSE, fd as usize);
+        n
+    }
+}
+
+extern "system" {
     fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_clone(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_free(p: *mut u8);
@@ -406,15 +565,22 @@ fn buf_put_num(buf: &mut [u8], n: &mut usize, v: u64) {
 }
 
 fn write_out(buf: &[u8]) {
-    let mut done = 0;
+    #[cfg(windows)]
+    {
+        let mut done = 0;
+        unsafe {
+            WriteFile(
+                GetStdHandle(-12),
+                buf.as_ptr(),
+                buf.len() as u32,
+                &mut done,
+                null_mut(),
+            );
+        }
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     unsafe {
-        WriteFile(
-            GetStdHandle(-12),
-            buf.as_ptr(),
-            buf.len() as u32,
-            &mut done,
-            null_mut(),
-        );
+        linux_os::write_fd(2, buf);
     }
 }
 
@@ -426,21 +592,30 @@ fn write_out(buf: &[u8]) {
 /// per line. `stream` is 0 for stdout, 1 for stderr (the console/1
 /// stream ids the emitter passes). Status 0 = written; negative codes are
 /// the runtime's named refusals (never a silent drop).
+#[cfg(windows)]
 fn console_stream(stream: i32) -> isize {
     let which = if stream == 0 { -11 } else { -12 };
     unsafe { GetStdHandle(which) }
 }
 
 fn console_write(stream: i32, buf: &[u8]) {
-    let mut done = 0;
+    #[cfg(windows)]
+    {
+        let mut done = 0;
+        unsafe {
+            WriteFile(
+                console_stream(stream),
+                buf.as_ptr(),
+                buf.len() as u32,
+                &mut done,
+                null_mut(),
+            );
+        }
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     unsafe {
-        WriteFile(
-            console_stream(stream),
-            buf.as_ptr(),
-            buf.len() as u32,
-            &mut done,
-            null_mut(),
-        );
+        let fd = if stream == 0 { 1 } else { 2 };
+        linux_os::write_fd(fd, buf);
     }
 }
 
@@ -676,7 +851,17 @@ unsafe fn node_table_grow() {
     let old_cap = s.node_cap;
     let new_cap = if old_cap == 0 { 2048 } else { old_cap * 2 };
     let bytes = new_cap * core::mem::size_of::<*mut Node>();
+    #[cfg(windows)]
     let raw = VirtualAlloc(null_mut(), bytes, 0x3000, 4);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let raw = {
+        let r = linux_os::mmap(0, bytes, 3, 0x22);
+        if (-4095..=-1).contains(&r) {
+            null_mut()
+        } else {
+            r as *mut u8
+        }
+    };
     if raw.is_null() {
         mn_coll_abort(RESOURCE);
     }
@@ -693,7 +878,13 @@ unsafe fn node_table_grow() {
                 *new_table.add(idx) = p;
             }
         }
+        #[cfg(windows)]
         VirtualFree(old_table.cast(), 0, 0x8000);
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            let old_bytes = old_cap * core::mem::size_of::<*mut Node>();
+            let _ = linux_os::munmap(old_table as usize, old_bytes);
+        }
     }
     s.node_table = new_table;
     s.node_cap = new_cap;
@@ -3358,16 +3549,7 @@ fn line(prefix: &[u8], value: u64) {
         write(buf.as_mut_ptr().add(n), b'\n');
     }
     n += 1;
-    let mut done = 0;
-    unsafe {
-        WriteFile(
-            GetStdHandle(-12),
-            buf.as_ptr(),
-            n as u32,
-            &mut done,
-            null_mut(),
-        );
-    }
+    write_out(&buf[..n]);
 }
 #[no_mangle]
 pub extern "system" fn mn_coll_summary() {
@@ -3431,9 +3613,13 @@ pub unsafe extern "system" fn mn_coll_abort(code: i32) -> ! {
     ac_text_runtime::ac_rt_release_idle_metadata();
     line(b"MN-COLL-TRAP code=", code.unsigned_abs() as u64);
     mn_coll_summary();
-    #[cfg(not(feature = "in-process"))]
+    #[cfg(all(not(feature = "in-process"), windows))]
     {
         ExitProcess(70)
+    }
+    #[cfg(all(not(feature = "in-process"), target_os = "linux", target_arch = "x86_64"))]
+    {
+        linux_os::exit_group(70)
     }
     // In-process: a fatal collections abort is a guest trap. The AC wrapper
     // maps it to a negative status; the host process keeps running.

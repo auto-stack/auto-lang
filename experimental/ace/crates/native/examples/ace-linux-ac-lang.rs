@@ -1,0 +1,50 @@
+//! PLAN-1181: Windows-side cross-builder for direct AC ordinary-language Linux ELF cases.
+//! Reads one JSON request on stdin and emits one JSON outcome on stdout.
+
+use ace_native::linux_lang::build_direct_ac_linux;
+use serde::Deserialize;
+use std::io::Read as _;
+use std::path::PathBuf;
+
+#[derive(Deserialize)]
+struct Request {
+    recipe: String,
+    source_path: PathBuf,
+    entry: String,
+    #[serde(default)]
+    caps: Vec<String>,
+    workdir: PathBuf,
+    out_elf: PathBuf,
+    text_lib_linux: PathBuf,
+    collections_lib_linux: PathBuf,
+    #[serde(default = "default_nonce")]
+    lang_nonce: u64,
+}
+
+fn default_nonce() -> u64 {
+    0x1181_a55a_c33c_9669
+}
+
+fn main() {
+    let mut input = String::new();
+    std::io::stdin()
+        .read_to_string(&mut input)
+        .expect("read request JSON from stdin");
+    let req: Request = serde_json::from_str(&input).expect("parse request JSON");
+    let src = std::fs::read_to_string(&req.source_path).expect("read Auto source");
+    let outcome = build_direct_ac_linux(
+        &req.recipe,
+        &src,
+        &req.entry,
+        &req.caps,
+        &req.workdir,
+        &req.out_elf,
+        &req.text_lib_linux,
+        &req.collections_lib_linux,
+        req.lang_nonce,
+    );
+    println!(
+        "{}",
+        serde_json::to_string(&outcome).expect("serialize LinuxAcBuildOutcome")
+    );
+}

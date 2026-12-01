@@ -937,12 +937,13 @@ pub const LANG_ERROR_RECORD_BYTES: usize = 24;
 /// the link's trailer line (the embedded per-request nonce) to stderr; the
 /// cell lanes' wrapper (`collections_lower.rs`) calls this right before its
 /// own `ExitProcess(73)`.
-pub(crate) fn emit_lang_error_trailer(
+pub(crate) fn emit_lang_error_trailer_for(
     om: &mut ObjectModule,
     fb: &mut FunctionBuilder,
+    call_conv: CallConv,
 ) -> Result<(), MnError> {
     let sig = Signature {
-        call_conv: CallConv::WindowsFastcall,
+        call_conv,
         params: vec![],
         returns: vec![],
     };
@@ -1292,6 +1293,274 @@ pub fn emit_lang_error_shim_coff(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, 
         return Err(MnError::Resource(
             "coff-size",
             "language-error shim object above the frozen cap".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
+/// PLAN-1181: Linux System V ELF counterpart of `emit_lang_error_shim_coff`.
+/// Writes stderr through `mn_syscall3(SYS_WRITE, 2, ptr, len)` and exits via
+/// `mn_exit(73)` with zero libc imports.
+pub fn emit_lang_error_shim_elf(tls_cell: bool, nonce: u64) -> Result<Vec<u8>, MnError> {
+    let isa = emit::make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let builder = ObjectBuilder::new(isa, "mn-lang-error-shim-elf", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let sysv = CallConv::SystemV;
+    let cell_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![AbiParam::new(T_I64)],
+    };
+    let void_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![],
+    };
+    let pending_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![AbiParam::new(T_I32)],
+    };
+    let sc3 = lang_import(
+        &mut om,
+        "mn_syscall3",
+        &Signature {
+            call_conv: sysv,
+            params: vec![
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+                AbiParam::new(T_I64),
+            ],
+            returns: vec![AbiParam::new(T_I64)],
+        },
+    )?;
+    let exit = lang_import(
+        &mut om,
+        crate::config::LINUX_EXIT_SYMBOL,
+        &Signature {
+            call_conv: sysv,
+            params: vec![AbiParam::new(T_I32)],
+            returns: vec![],
+        },
+    )?;
+    let own_free = lang_import(
+        &mut om,
+        "ac_rt_own_free",
+        &Signature {
+            call_conv: sysv,
+            params: vec![AbiParam::new(T_I64)],
+            returns: vec![],
+        },
+    )?;
+    let release_idle = lang_import(&mut om, "ac_rt_release_idle_metadata", &void_sig)?;
+    let record = if tls_cell {
+        None
+    } else {
+        Some(
+            om.declare_data("mn_lang_error_record", Linkage::Local, false, false)
+                .map_err(|e| MnError::Backend(format!("declare lang error record: {e}")))?,
+        )
+    };
+    let cell = lang_export(&mut om, LANG_ERROR_SYMBOL, &cell_sig)?;
+    let pending = lang_export(&mut om, LANG_ERROR_PENDING_SYMBOL, &pending_sig)?;
+    let print = lang_export(&mut om, LANG_ERROR_PRINT_SYMBOL, &void_sig)?;
+    let report = lang_export(&mut om, LANG_ERROR_REPORT_SYMBOL, &void_sig)?;
+    let trailer_func = lang_export(&mut om, LANG_ERROR_TRAILER_SYMBOL, &void_sig)?;
+    let prefix = static_bytes(&mut om, "mn_lang_error_prefix", LANG_ERROR_PREFIX)?;
+    let trailer = static_bytes(
+        &mut om,
+        "mn_lang_error_trailer_bytes",
+        crate::config::lang_error_trailer_line(nonce).as_bytes(),
+    )?;
+    let trailer_len = crate::config::lang_error_trailer_line(nonce).len() as i64;
+    let newline = static_bytes(&mut om, "mn_lang_error_newline", b"\n")?;
+    let backend = |e: cranelift_module::ModuleError| MnError::Backend(format!("{e:?}"));
+
+    let write_stderr_elf = |om: &mut ObjectModule,
+                            fb: &mut FunctionBuilder,
+                            ptr: cranelift_codegen::ir::Value,
+                            len_i32: cranelift_codegen::ir::Value| {
+        let nr = fb
+            .ins()
+            .iconst(T_I64, ace_av_core::platform_io::linux_sysno::WRITE as i64);
+        let fd = fb.ins().iconst(T_I64, 2);
+        let len64 = fb.ins().uextend(T_I64, len_i32);
+        let r = om.declare_func_in_func(sc3, fb.func);
+        fb.ins().call(r, &[nr, fd, ptr, len64]);
+    };
+
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = cell_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let addr = match record {
+                Some(record) => {
+                    let gv = om.declare_data_in_func(record, fb.func);
+                    fb.ins().symbol_value(T_I64, gv)
+                }
+                None => {
+                    let tls = lang_import(&mut om, LANG_ERROR_TLS_SYMBOL, &cell_sig)?;
+                    let r = om.declare_func_in_func(tls, fb.func);
+                    let call = fb.ins().call(r, &[]);
+                    fb.inst_results(call)[0]
+                }
+            };
+            fb.ins().return_(&[addr]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(cell, &mut ctx).map_err(backend)?;
+        if let Some(record) = record {
+            let mut init = cranelift_module::DataDescription::new();
+            init.define_zeroinit(LANG_ERROR_RECORD_BYTES);
+            om.define_data(record, &init).map_err(backend)?;
+        }
+    }
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = pending_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let r = om.declare_func_in_func(cell, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let addr = fb.inst_results(call)[0];
+            let flag = fb.ins().load(T_I32, MemFlags::trusted(), addr, 0);
+            let zero = fb.ins().iconst(T_I32, 0);
+            let one = fb.ins().iconst(T_I32, 1);
+            let set = fb.ins().icmp(IntCC::NotEqual, flag, zero);
+            let bit = fb.ins().select(set, one, zero);
+            fb.ins().return_(&[bit]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(pending, &mut ctx).map_err(backend)?;
+    }
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            let set = fb.create_block();
+            let clear = fb.create_block();
+            fb.switch_to_block(entry);
+            let r = om.declare_func_in_func(pending, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let bit = fb.inst_results(call)[0];
+            let zero = fb.ins().iconst(T_I32, 0);
+            let is_set = fb.ins().icmp(IntCC::NotEqual, bit, zero);
+            fb.ins().brif(is_set, set, &[], clear, &[]);
+            fb.switch_to_block(clear);
+            fb.ins().return_(&[]);
+            fb.switch_to_block(set);
+            let r = om.declare_func_in_func(cell, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let addr = fb.inst_results(call)[0];
+            let flags = MemFlags::trusted();
+            let ptr = fb.ins().load(T_I64, flags, addr, 8);
+            let len = fb.ins().load(T_I32, flags, addr, 16);
+            let gv = om.declare_data_in_func(prefix, fb.func);
+            let prefix_addr = fb.ins().symbol_value(T_I64, gv);
+            let prefix_len = fb.ins().iconst(T_I32, LANG_ERROR_PREFIX.len() as i64);
+            write_stderr_elf(&mut om, &mut fb, prefix_addr, prefix_len);
+            write_stderr_elf(&mut om, &mut fb, ptr, len);
+            let nl_gv = om.declare_data_in_func(newline, fb.func);
+            let nl_addr = fb.ins().symbol_value(T_I64, nl_gv);
+            let one = fb.ins().iconst(T_I32, 1);
+            write_stderr_elf(&mut om, &mut fb, nl_addr, one);
+            let null = fb.ins().iconst(T_I64, 0);
+            let has = fb.ins().icmp(IntCC::NotEqual, ptr, null);
+            let free = fb.create_block();
+            let done = fb.create_block();
+            fb.ins().brif(has, free, &[], done, &[]);
+            fb.switch_to_block(free);
+            let own_free = om.declare_func_in_func(own_free, fb.func);
+            fb.ins().call(own_free, &[ptr]);
+            fb.ins().jump(done, &[]);
+            fb.switch_to_block(done);
+            let zero32 = fb.ins().iconst(T_I32, 0);
+            fb.ins().store(flags, zero32, addr, 0);
+            fb.ins().store(flags, null, addr, 8);
+            fb.ins().store(flags, zero32, addr, 16);
+            let release = om.declare_func_in_func(release_idle, fb.func);
+            fb.ins().call(release, &[]);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(print, &mut ctx).map_err(backend)?;
+    }
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let blk = fb.create_block();
+            fb.switch_to_block(blk);
+            let tr_gv = om.declare_data_in_func(trailer, fb.func);
+            let tr_addr = fb.ins().symbol_value(T_I64, tr_gv);
+            let tr_len = fb.ins().iconst(T_I32, trailer_len);
+            write_stderr_elf(&mut om, &mut fb, tr_addr, tr_len);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(trailer_func, &mut ctx)
+            .map_err(backend)?;
+    }
+    {
+        let mut ctx = om.make_context();
+        ctx.func.signature = void_sig.clone();
+        {
+            let mut fbc = FunctionBuilderContext::new();
+            let mut fb = FunctionBuilder::new(&mut ctx.func, &mut fbc);
+            let entry = fb.create_block();
+            let fail = fb.create_block();
+            let clear = fb.create_block();
+            fb.switch_to_block(entry);
+            let r = om.declare_func_in_func(pending, fb.func);
+            let call = fb.ins().call(r, &[]);
+            let bit = fb.inst_results(call)[0];
+            let zero = fb.ins().iconst(T_I32, 0);
+            let is_set = fb.ins().icmp(IntCC::NotEqual, bit, zero);
+            fb.ins().brif(is_set, fail, &[], clear, &[]);
+            fb.switch_to_block(clear);
+            fb.ins().return_(&[]);
+            fb.switch_to_block(fail);
+            let print = om.declare_func_in_func(print, fb.func);
+            fb.ins().call(print, &[]);
+            let trailer = om.declare_func_in_func(trailer_func, fb.func);
+            fb.ins().call(trailer, &[]);
+            let code = fb
+                .ins()
+                .iconst(T_I32, crate::config::LANG_ERROR_EXIT_CODE as i64);
+            let exit = om.declare_func_in_func(exit, fb.func);
+            fb.ins().call(exit, &[code]);
+            fb.ins().return_(&[]);
+            fb.seal_all_blocks();
+            fb.finalize();
+        }
+        om.define_function(report, &mut ctx).map_err(backend)?;
+    }
+    let product = om.finish();
+    let bytes = product
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit lang error shim elf: {e}")))?;
+    if bytes.len() > MAX_COFF_BYTES {
+        return Err(MnError::Resource(
+            "coff-size",
+            "language-error elf shim object above the frozen cap".into(),
         ));
     }
     Ok(bytes)

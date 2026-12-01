@@ -4,9 +4,51 @@
 use core::ptr::{null_mut, write, write_volatile};
 const PAGE: usize = 4096;
 pub const LIMIT: usize = 32 << 20;
+#[cfg(windows)]
 extern "system" {
     fn VirtualAlloc(address: *mut u8, bytes: usize, kind: u32, protect: u32) -> *mut u8;
     fn VirtualFree(address: *mut u8, bytes: usize, kind: u32) -> i32;
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn os_reserve(bytes: usize) -> *mut u8 {
+    let r = crate::linux_os::mmap(0, bytes, 0, 0x22);
+    if (-4095..=-1).contains(&r) {
+        null_mut()
+    } else {
+        r as *mut u8
+    }
+}
+
+#[cfg(windows)]
+unsafe fn os_reserve(bytes: usize) -> *mut u8 {
+    VirtualAlloc(null_mut(), bytes, 0x2000, 4)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn os_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
+    if crate::linux_os::mprotect(addr as usize, bytes, 3) == 0 {
+        addr
+    } else {
+        null_mut()
+    }
+}
+
+#[cfg(windows)]
+unsafe fn os_commit(addr: *mut u8, bytes: usize) -> *mut u8 {
+    VirtualAlloc(addr, bytes, 0x1000, 4)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn os_decommit(addr: *mut u8, bytes: usize) -> bool {
+    let a = crate::linux_os::madvise(addr as usize, bytes, 4);
+    let p = crate::linux_os::mprotect(addr as usize, bytes, 0);
+    a == 0 && p == 0
+}
+
+#[cfg(windows)]
+unsafe fn os_decommit(addr: *mut u8, bytes: usize) -> bool {
+    VirtualFree(addr, bytes, 0x4000) != 0
 }
 const NUM_BINS: usize = 36;
 #[repr(C)]
@@ -160,7 +202,7 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
         return null_mut();
     }
     if arena().base.is_null() {
-        let base = VirtualAlloc(null_mut(), arena().reserve_limit, 0x2000, 4);
+        let base = os_reserve(arena().reserve_limit);
         if base.is_null() {
             return null_mut();
         }
@@ -202,11 +244,9 @@ pub unsafe fn allocate(bytes: usize) -> *mut u8 {
             return null_mut();
         }
         if commit > arena().committed {
-            let fresh = VirtualAlloc(
+            let fresh = os_commit(
                 arena().base.add(arena().committed),
                 commit - arena().committed,
-                0x1000,
-                4,
             );
             if fresh.is_null() {
                 return null_mut();
@@ -284,7 +324,7 @@ pub unsafe fn release(data: *mut u8) -> bool {
         arena().used = used;
         let commit = (used + PAGE - 1) & !(PAGE - 1);
         if commit < arena().committed {
-            if VirtualFree(arena().base.add(commit), arena().committed - commit, 0x4000) == 0 {
+            if !os_decommit(arena().base.add(commit), arena().committed - commit) {
                 arena().invalid += 1;
             } else {
                 arena().committed = commit;

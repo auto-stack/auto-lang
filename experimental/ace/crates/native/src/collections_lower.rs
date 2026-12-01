@@ -433,9 +433,9 @@ pub(crate) fn scalar_platform_import_with_net(
     Ok(spec)
 }
 
-fn signature(count: usize) -> Signature {
+fn signature_for(count: usize, call_conv: CallConv) -> Signature {
     Signature {
-        call_conv: CallConv::WindowsFastcall,
+        call_conv,
         params: (0..count + 1).map(|_| AbiParam::new(types::I64)).collect(),
         returns: vec![],
     }
@@ -443,7 +443,7 @@ fn signature(count: usize) -> Signature {
 
 pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa()?, false)
+    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, false)
 }
 
 /// PLAN-1170 T-03 (D-1170-04): the ordinary-language route's unit object.
@@ -453,18 +453,26 @@ pub fn emit_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
 /// byte.
 pub fn emit_unit_coff_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts(m)?;
-    emit_admitted(m, &layouts, emit::make_isa()?, lang_err)
+    emit_admitted(m, &layouts, emit::make_isa()?, crate::mn_target::MnOsTarget::WinMsvc, lang_err)
+}
+
+/// PLAN-1181: Linux System V ELF counterpart of `emit_unit_coff_language`.
+pub fn emit_unit_elf_language(m: &MirModule, lang_err: bool) -> Result<emit::UnitObject, MnError> {
+    let layouts = admit_layouts(m)?;
+    let target = crate::mn_target::MnOsTarget::LinuxGnu;
+    emit_admitted(m, &layouts, emit::make_isa_for(target)?, target, lang_err)
 }
 
 pub fn emit_hosted_unit_coff(m: &MirModule) -> Result<emit::UnitObject, MnError> {
     let layouts = admit_layouts_lane(m, true)?;
-    emit_admitted(m, &layouts, emit::make_isa_speed()?, false)
+    emit_admitted(m, &layouts, emit::make_isa_speed()?, crate::mn_target::MnOsTarget::WinMsvc, false)
 }
 pub(crate) fn emit_checked(checked: &CheckedCollectionUnit) -> Result<emit::UnitObject, MnError> {
     emit_admitted(
         checked.module(),
         checked.layouts(),
         emit::make_isa()?,
+        crate::mn_target::MnOsTarget::WinMsvc,
         false,
     )
 }
@@ -472,17 +480,20 @@ fn emit_admitted(
     m: &MirModule,
     layouts: &[crate::collections_layout::Descriptor],
     isa: cranelift_codegen::isa::OwnedTargetIsa,
+    target: crate::mn_target::MnOsTarget,
     lang_err: bool,
 ) -> Result<emit::UnitObject, MnError> {
+    let call_conv = target.call_conv();
     let mut om = ObjectModule::new(
         ObjectBuilder::new(isa, "mn-collections", default_libcall_names()).map_err(backend)?,
     );
     let f = &m.funcs[0];
-    let sig = signature(
+    let sig = signature_for(
         m.sig_of(f.sig)
             .ok_or_else(|| unsupported("fn-sig", "missing signature"))?
             .params
             .len(),
+        call_conv,
     );
     let symbol = symbols::function_symbol(&m.owner, &f.name);
     let id = om
@@ -494,11 +505,12 @@ fn emit_admitted(
     let mut import_ids = Vec::new();
     for import in &m.imports {
         let name = symbols::import_symbol(&m.owner, &import.symbol)?;
-        let sig = signature(
+        let sig = signature_for(
             m.sig_of(import.sig)
                 .ok_or_else(|| unsupported("fn-sig", "missing import signature"))?
                 .params
                 .len(),
+            call_conv,
         );
         import_ids.push(
             om.declare_function(&name, Linkage::Import, &sig)
@@ -541,6 +553,7 @@ fn emit_admitted(
             fb,
             om: &mut om,
             m,
+            call_conv,
             blocks,
             trap,
             cells: zero,
@@ -787,6 +800,7 @@ struct Lower<'a, 'b> {
     fb: FunctionBuilder<'a>,
     om: &'b mut ObjectModule,
     m: &'b MirModule,
+    call_conv: CallConv,
     blocks: Vec<Block>,
     trap: Block,
     cells: Value,
@@ -1156,7 +1170,7 @@ impl Lower<'_, '_> {
             *r
         } else {
             let sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv: self.call_conv,
                 params: args.iter().map(|(_, ty)| AbiParam::new(*ty)).collect(),
                 returns: result.into_iter().map(AbiParam::new).collect(),
             };
@@ -2319,7 +2333,7 @@ impl Lower<'_, '_> {
                 let ptr = self.bits(*closure);
                 let mut pointers: Vec<_> = args.iter().map(|s| self.addr(*s)).collect();
                 pointers.push(self.addr(*dst));
-                let sig = signature(args.len());
+                let sig = signature_for(args.len(), self.call_conv);
                 let sigref = self.fb.func.import_signature(sig);
                 self.fb.ins().call_indirect(sigref, ptr, &pointers);
             }
@@ -2799,7 +2813,28 @@ pub struct WrapperKnobs {
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
 /// i32 process result. No expected value is supplied to the child.
 pub fn emit_wrapper_coff(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, knobs, None, &[], 0, ExitMode::Cell)
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::Cell,
+        crate::mn_target::MnOsTarget::WinMsvc,
+    )
+}
+
+/// PLAN-1181: Linux System V ELF counterpart of `emit_wrapper_coff`.
+pub fn emit_wrapper_elf(entry_symbol: &str, knobs: &WrapperKnobs) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::Cell,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+    )
 }
 
 /// PLAN-1163 (T-03): the language lane's script entry with a `Dyn` result
@@ -2818,6 +2853,24 @@ pub fn emit_wrapper_coff_dyn_entry(
         &[],
         0,
         ExitMode::DynI32(i32_words),
+        crate::mn_target::MnOsTarget::WinMsvc,
+    )
+}
+
+/// PLAN-1181: Linux System V ELF counterpart of `emit_wrapper_coff_dyn_entry`.
+pub fn emit_wrapper_elf_dyn_entry(
+    entry_symbol: &str,
+    knobs: &WrapperKnobs,
+    i32_words: [u64; 4],
+) -> Result<Vec<u8>, MnError> {
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        None,
+        &[],
+        0,
+        ExitMode::DynI32(i32_words),
+        crate::mn_target::MnOsTarget::LinuxGnu,
     )
 }
 
@@ -2826,7 +2879,15 @@ pub fn emit_wrapper_coff_hosted(
     knobs: &WrapperKnobs,
     hosted_caps: Option<(u64, u64)>,
 ) -> Result<Vec<u8>, MnError> {
-    emit_wrapper(entry_symbol, knobs, hosted_caps, &[], 0, ExitMode::Cell)
+    emit_wrapper(
+        entry_symbol,
+        knobs,
+        hosted_caps,
+        &[],
+        0,
+        ExitMode::Cell,
+        crate::mn_target::MnOsTarget::WinMsvc,
+    )
 }
 
 pub fn emit_program_wrapper_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
@@ -2873,6 +2934,7 @@ pub fn emit_program_wrapper_coff_hosted(
         &initializers,
         module.globals.len(),
         ExitMode::Cell,
+        crate::mn_target::MnOsTarget::WinMsvc,
     )
 }
 
@@ -2895,16 +2957,23 @@ fn emit_wrapper(
     initializers: &[String],
     globals: usize,
     exit_mode: ExitMode,
+    target: crate::mn_target::MnOsTarget,
 ) -> Result<Vec<u8>, MnError> {
+    let call_conv = target.call_conv();
+    let exit_symbol = target.exit_import();
     let mut om = ObjectModule::new(
-        ObjectBuilder::new(emit::make_isa()?, "mn-coll-start", default_libcall_names())
-            .map_err(backend)?,
+        ObjectBuilder::new(
+            emit::make_isa_for(target)?,
+            "mn-coll-start",
+            default_libcall_names(),
+        )
+        .map_err(backend)?,
     );
     let entry = om
-        .declare_function(entry_symbol, Linkage::Import, &signature(0))
+        .declare_function(entry_symbol, Linkage::Import, &signature_for(0, call_conv))
         .map_err(backend)?;
     let start_sig = Signature {
-        call_conv: CallConv::WindowsFastcall,
+        call_conv,
         params: vec![],
         returns: vec![],
     };
@@ -2930,11 +2999,12 @@ fn emit_wrapper(
             fn knob_u64(
                 om: &mut ObjectModule,
                 fb: &mut FunctionBuilder,
+                call_conv: CallConv,
                 name: &str,
                 value: u64,
             ) -> Result<(), MnError> {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I64)],
                     returns: vec![],
                 };
@@ -2948,7 +3018,7 @@ fn emit_wrapper(
             }
             if knobs.observe {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![],
                     returns: vec![],
                 };
@@ -2960,7 +3030,7 @@ fn emit_wrapper(
             }
             if knobs.quiet_text {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I32)],
                     returns: vec![],
                 };
@@ -2973,7 +3043,7 @@ fn emit_wrapper(
             }
             if let Some((guest, managed)) = hosted_caps {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
                     returns: vec![],
                 };
@@ -2986,17 +3056,17 @@ fn emit_wrapper(
                 fb.ins().call(r, &[g, m]);
             }
             if let Some(b) = knobs.budget_bytes {
-                knob_u64(&mut om, &mut fb, "mn_coll_set_budget", b)?;
+                knob_u64(&mut om, &mut fb, call_conv, "mn_coll_set_budget", b)?;
             }
             if let Some(w) = knobs.cancel_after_work {
-                knob_u64(&mut om, &mut fb, "mn_coll_cancel_after_work", w)?;
+                knob_u64(&mut om, &mut fb, call_conv, "mn_coll_cancel_after_work", w)?;
             }
             if let Some(n) = knobs.fail_nth {
-                knob_u64(&mut om, &mut fb, "mn_coll_fail_nth", n)?;
+                knob_u64(&mut om, &mut fb, call_conv, "mn_coll_fail_nth", n)?;
             }
             if let Some((seam, n)) = knobs.fail_seam {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I32), AbiParam::new(types::I64)],
                     returns: vec![],
                 };
@@ -3012,7 +3082,7 @@ fn emit_wrapper(
             // ledger-metadata injection (i32 channels).
             if let Some(n) = knobs.fail_text_nth {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I32)],
                     returns: vec![],
                 };
@@ -3025,7 +3095,7 @@ fn emit_wrapper(
             }
             if let Some(n) = knobs.fail_ledger_nth {
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I32)],
                     returns: vec![],
                 };
@@ -3042,7 +3112,7 @@ fn emit_wrapper(
                 fb.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 40, 3));
             let frame = fb.ins().stack_addr(types::I64, slot, 0);
             let sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
                 returns: vec![],
             };
@@ -3058,7 +3128,7 @@ fn emit_wrapper(
         };
         for symbol in initializers {
             let callee = om
-                .declare_function(symbol, Linkage::Import, &signature(0))
+                .declare_function(symbol, Linkage::Import, &signature_for(0, call_conv))
                 .map_err(backend)?;
             let callee = om.declare_func_in_func(callee, fb.func);
             fb.ins().call(callee, &[out]);
@@ -3069,7 +3139,7 @@ fn emit_wrapper(
         // trailer).
         if knobs.lang_error {
             let sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![AbiParam::new(types::I32)],
                 returns: vec![],
             };
@@ -3082,17 +3152,17 @@ fn emit_wrapper(
         }
         if knobs.bind_platform_ledger {
             let fn_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![],
                 returns: vec![AbiParam::new(types::I64)],
             };
             let find_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![AbiParam::new(types::I32), AbiParam::new(types::I32)],
                 returns: vec![AbiParam::new(types::I64)],
             };
             let alloc_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![
                     AbiParam::new(types::I32),
                     AbiParam::new(types::I64),
@@ -3103,7 +3173,7 @@ fn emit_wrapper(
                 returns: vec![AbiParam::new(types::I32)],
             };
             let bind_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![
                     AbiParam::new(types::I64),
                     AbiParam::new(types::I64),
@@ -3146,7 +3216,7 @@ fn emit_wrapper(
         // lane's own exit audit below, with the language-error exit (73).
         let pending = if knobs.lang_error {
             let pending_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![],
                 returns: vec![AbiParam::new(types::I32)],
             };
@@ -3163,7 +3233,7 @@ fn emit_wrapper(
             let bit = fb.inst_results(call)[0];
             let pending = fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
             let void_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![],
                 returns: vec![],
             };
@@ -3192,7 +3262,7 @@ fn emit_wrapper(
                 fb.seal_block(unbox);
                 fb.switch_to_block(failed);
                 let drop_sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I64)],
                     returns: vec![],
                 };
@@ -3216,7 +3286,7 @@ fn emit_wrapper(
                 fb.ins().store(MemFlags::new(), zero, value_cell, 8);
                 let bits = fb.ins().load(types::I64, MemFlags::new(), out, 0);
                 let sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
                     returns: vec![AbiParam::new(types::I32)],
                 };
@@ -3246,12 +3316,12 @@ fn emit_wrapper(
                 fb.seal_block(bad);
                 let trap_code = fb.ins().iconst(types::I32, 70);
                 let exit_sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I32)],
                     returns: vec![],
                 };
                 let exit = om
-                    .declare_function("ExitProcess", Linkage::Import, &exit_sig)
+                    .declare_function(exit_symbol, Linkage::Import, &exit_sig)
                     .map_err(backend)?;
                 let exit = om.declare_func_in_func(exit, fb.func);
                 fb.ins().call(exit, &[trap_code]);
@@ -3263,7 +3333,7 @@ fn emit_wrapper(
                 // cell — the process is about to exit and the live audit
                 // runs first (mn_coll_summary).
                 let drop_sig = Signature {
-                    call_conv: CallConv::WindowsFastcall,
+                    call_conv,
                     params: vec![AbiParam::new(types::I64)],
                     returns: vec![],
                 };
@@ -3278,7 +3348,7 @@ fn emit_wrapper(
         };
         if let Some(frame) = globals_frame {
             let sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![AbiParam::new(types::I64)],
                 returns: vec![],
             };
@@ -3290,7 +3360,7 @@ fn emit_wrapper(
         }
         if knobs.net_drain {
             let drain_sig = Signature {
-                call_conv: CallConv::WindowsFastcall,
+                call_conv,
                 params: vec![],
                 returns: vec![AbiParam::new(types::I32)],
             };
@@ -3301,7 +3371,7 @@ fn emit_wrapper(
             fb.ins().call(drain_ref, &[]);
         }
         let summary_sig = Signature {
-            call_conv: CallConv::WindowsFastcall,
+            call_conv,
             params: vec![],
             returns: vec![],
         };
@@ -3311,12 +3381,12 @@ fn emit_wrapper(
         let r = om.declare_func_in_func(summary, fb.func);
         fb.ins().call(r, &[]);
         let exit_sig = Signature {
-            call_conv: CallConv::WindowsFastcall,
+            call_conv,
             params: vec![AbiParam::new(types::I32)],
             returns: vec![],
         };
         let exit = om
-            .declare_function("ExitProcess", Linkage::Import, &exit_sig)
+            .declare_function(exit_symbol, Linkage::Import, &exit_sig)
             .map_err(backend)?;
         let r = om.declare_func_in_func(exit, fb.func);
         // PLAN-1170 T-03: an uncaught language error is the language-error
@@ -3329,7 +3399,7 @@ fn emit_wrapper(
             let clean = fb.create_block();
             fb.ins().brif(pending, failed, &[], clean, &[]);
             fb.switch_to_block(failed);
-            crate::console::emit_lang_error_trailer(&mut om, &mut fb)?;
+            crate::console::emit_lang_error_trailer_for(&mut om, &mut fb, call_conv)?;
             fb.ins().jump(clean, &[]);
             fb.seal_block(failed);
             fb.seal_block(clean);

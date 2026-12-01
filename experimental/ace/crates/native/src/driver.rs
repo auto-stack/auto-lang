@@ -27,7 +27,7 @@ pub(crate) mod collections;
 /// profile, so B* sources keep their `av.core-i32/1` unit identity while
 /// T*/R* sources reach `av.owned/1`/`av.data/1` through the SAME shared
 /// frontend stack AV uses (diagnostics included).
-enum Domain {
+pub(crate) enum Domain {
     Scalar(ace_core::source::CompiledSource),
     /// PLAN-999 (T-03): the core-i32 fact-lane compile (`while`/`loop`
     /// sources); its Core-domain bundle lowers through the scalar arm.
@@ -73,7 +73,7 @@ fn is_surface_rejection(ds: &[ace_core::atom_text::Diagnostic]) -> bool {
 /// the surface rejections consumed only to escalate — the terminal
 /// diagnostics are never a surface rejection re-read from an earlier
 /// domain, and nothing here re-runs a compile to learn "where it failed".
-fn compile_escalating(
+pub(crate) fn compile_escalating(
     src: &str,
     caps: &[String],
 ) -> std::result::Result<Domain, sd::CompileFailure> {
@@ -224,7 +224,7 @@ impl Domain {
             Domain::LanguageAuto(_) => Arm::Language,
         }
     }
-    fn checked(&self) -> &ace_core::verify::CheckedModule {
+    pub(crate) fn checked(&self) -> &ace_core::verify::CheckedModule {
         match self {
             Domain::Scalar(c)
             | Domain::Core(c)

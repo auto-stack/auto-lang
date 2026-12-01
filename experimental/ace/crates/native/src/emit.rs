@@ -970,6 +970,125 @@ pub fn emit_language_unit_coff_with(
     .map(|(object, _)| object)
 }
 
+/// PLAN-1181: the Linux System V ELF counterpart of `emit_language_unit_coff_with`.
+/// Same admission door and language lowering, targeting `MnOsTarget::LinuxGnu`.
+pub fn emit_language_unit_elf_with(
+    unit: &MirModule,
+    lang_err: bool,
+) -> Result<UnitObject, MnError> {
+    emit_unit_coff_mode(
+        unit,
+        None,
+        None,
+        lower::LowerMode::Language,
+        false,
+        crate::mn_target::MnOsTarget::LinuxGnu,
+        None,
+        lang_err,
+    )
+    .map(|(object, _)| object)
+}
+
+/// PLAN-1181: Linux System V startup wrapper (`ac_start`) for the generic
+/// ordinary-language ELF lane: optional `ac_rt_trace_ops(0)` and
+/// `mn_lang_error_report()` when `lang_error` is set, calling `entry_symbol`
+/// (with `i32` or `unit` result) and exiting via `mn_exit`.
+pub fn emit_language_wrapper_elf(
+    entry_symbol: &str,
+    unit_entry: bool,
+    lang_error: bool,
+) -> Result<Vec<u8>, MnError> {
+    use cranelift_codegen::ir::InstBuilder as _;
+    let isa = make_isa_for(crate::mn_target::MnOsTarget::LinuxGnu)?;
+    let builder = ObjectBuilder::new(isa, "mn-lang-start-elf", default_libcall_names())
+        .map_err(|e| MnError::Backend(format!("object builder: {e}")))?;
+    let mut om = ObjectModule::new(builder);
+    let sysv = CallConv::SystemV;
+    let entry_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: if unit_entry {
+            vec![]
+        } else {
+            vec![AbiParam::new(ir::types::I32)]
+        },
+    };
+    let entry_id = om
+        .declare_function(entry_symbol, Linkage::Import, &entry_sig)
+        .map_err(|e| MnError::Backend(format!("declare entry {entry_symbol}: {e}")))?;
+    let exit_sig = Signature {
+        call_conv: sysv,
+        params: vec![AbiParam::new(ir::types::I32)],
+        returns: vec![],
+    };
+    let exit_id = om
+        .declare_function(crate::config::LINUX_EXIT_SYMBOL, Linkage::Import, &exit_sig)
+        .map_err(|e| MnError::Backend(format!("declare mn_exit: {e}")))?;
+    let start_sig = Signature {
+        call_conv: sysv,
+        params: vec![],
+        returns: vec![],
+    };
+    let (ops_id, report_id) = if lang_error {
+        let ops_sig = Signature {
+            call_conv: sysv,
+            params: vec![AbiParam::new(ir::types::I32)],
+            returns: vec![],
+        };
+        let ops = om
+            .declare_function(crate::console::LANG_TRACE_OPS_SYMBOL, Linkage::Import, &ops_sig)
+            .map_err(|e| MnError::Backend(format!("declare trace ops: {e}")))?;
+        let rep = om
+            .declare_function(
+                crate::console::LANG_ERROR_REPORT_SYMBOL,
+                Linkage::Import,
+                &start_sig,
+            )
+            .map_err(|e| MnError::Backend(format!("declare lang error report: {e}")))?;
+        (Some(ops), Some(rep))
+    } else {
+        (None, None)
+    };
+    let start_id = om
+        .declare_function(crate::config::START_SYMBOL, Linkage::Export, &start_sig)
+        .map_err(|e| MnError::Backend(format!("declare start: {e}")))?;
+    let mut ctx = om.make_context();
+    ctx.func.signature = start_sig;
+    {
+        let mut fbc = cranelift_frontend::FunctionBuilderContext::new();
+        let mut fb = cranelift_frontend::FunctionBuilder::new(&mut ctx.func, &mut fbc);
+        let blk = fb.create_block();
+        fb.switch_to_block(blk);
+        fb.seal_block(blk);
+        if let Some(ops) = ops_id {
+            let ops_ref = om.declare_func_in_func(ops, fb.func);
+            let off = fb.ins().iconst(ir::types::I32, 0);
+            fb.ins().call(ops_ref, &[off]);
+        }
+        let entry_ref = om.declare_func_in_func(entry_id, fb.func);
+        let exit_ref = om.declare_func_in_func(exit_id, fb.func);
+        let result = if unit_entry {
+            fb.ins().call(entry_ref, &[]);
+            fb.ins().iconst(ir::types::I32, 0)
+        } else {
+            let call = fb.ins().call(entry_ref, &[]);
+            fb.inst_results(call)[0]
+        };
+        if let Some(rep) = report_id {
+            let rep_ref = om.declare_func_in_func(rep, fb.func);
+            fb.ins().call(rep_ref, &[]);
+        }
+        fb.ins().call(exit_ref, &[result]);
+        fb.ins().return_(&[]);
+        fb.finalize();
+    }
+    om.define_function(start_id, &mut ctx)
+        .map_err(|e| MnError::Backend(format!("define start: {e}")))?;
+    om.finish()
+        .emit()
+        .map_err(|e| MnError::Backend(format!("emit language elf wrapper: {e}")))
+}
+
 /// PLAN-1170 (T-02): one unit of an ordinary-language module that carries
 /// scheduler operations — the `Language` emission mode (Unit token value,
 /// language signatures, console/1 host-call door) plus the PLAN-1067 lane

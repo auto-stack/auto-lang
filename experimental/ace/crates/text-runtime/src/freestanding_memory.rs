@@ -55,3 +55,14 @@ pub unsafe extern "C" fn memcmp(a: *const c_void, b: *const c_void, n: usize) ->
     }
     0
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn bcmp(a: *const c_void, b: *const c_void, n: usize) -> i32 {
+    memcmp(a, b, n)
+}
+
+// Prebuilt `core` rlib references `rust_eh_personality` from `.eh_frame`
+// metadata on Linux targets; under `panic=abort` it is never invoked.
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub extern "C" fn rust_eh_personality() {}

@@ -2,6 +2,7 @@
 """Cross-build the ACE Linux debug/test bundle from a clean Windows checkout."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,12 +11,31 @@ import shutil
 import subprocess
 import time
 
-from ace_linux_suite import CONFIG, REPL_BINARY, SCHEMA, TARGET, check_elf, load_group, sha256
+from ace_linux_suite import (
+    AV_WORKER_BINARY,
+    CONFIG,
+    LANGUAGE_PLAN,
+    LANGUAGE_SCHEMA,
+    REPL_BINARY,
+    SCHEMA,
+    TARGET,
+    check_elf,
+    load_group,
+    sha256,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 ACE = ROOT / 'experimental' / 'ace'
 NATIVE = ACE / 'crates' / 'native'
+LANGUAGE_SUITE = ROOT / 'crates' / 'auto-lang' / 'test' / 'cases' / 'language.suite.ad'
 ZIG_TARGET = 'x86_64-linux-musl'
+LANGUAGE_RECIPES = {
+    'ac-av/language-source-run-v1': 'av',
+    'ac/mir-native-scalar-v1': 'ac-direct',
+    'ac/mir-native-language-v1': 'ac-direct',
+    'ac-a2r/hir-language-run-v1': 'a2r',
+}
+LANGUAGE_BACKENDS = ('av', 'ac-direct', 'a2r')
 
 
 class Preparation:
@@ -23,10 +43,10 @@ class Preparation:
         self.work = work
         self.commands = []
 
-    def run(self, argv, *, env=None, payload=None):
+    def run(self, argv, *, cwd=ACE, env=None, payload=None):
         argv = [str(item) for item in argv]
         started = time.monotonic()
-        process = subprocess.run(argv, cwd=ACE, env=env, input=payload, text=True,
+        process = subprocess.run(argv, cwd=cwd, env=env, input=payload, text=True,
                                  encoding='utf-8', errors='replace', capture_output=True,
                                  timeout=900)
         number = len(self.commands)
@@ -43,8 +63,12 @@ class Preparation:
                              f'see {self.work / f"{len(self.commands)-1:02}.stderr"}')
         return process.stdout.strip()
 
-    def cargo(self, args, target_name, *, env=None):
-        output = self.checked(['cargo', *args, '--locked', '--target-dir', ACE / 'target', '--message-format=json'], env=env)
+    def cargo(self, args, target_name, *, cwd=ACE, target_dir=None, env=None):
+        td = target_dir or (ACE / 'target')
+        output = self.checked(
+            ['cargo', *args, '--locked', '--target-dir', td, '--message-format=json'],
+            cwd=cwd, env=env,
+        )
         document = [json.loads(line) for line in output.splitlines()]
         paths = [Path(row['executable']) for row in document
                  if row.get('reason') == 'compiler-artifact' and row.get('executable')
@@ -116,7 +140,271 @@ def generate(route, worker, source, bundle, prep, zig, cc, env):
     return {'status': 'ready', 'fileset_sha256': sha256(out / 'manifest.json')}
 
 
-def prepare(output, zig, elf_linker):
+def _module_of(case_file):
+    normalized = case_file.replace('\\', '/')
+    match = re.search(r'/language/([^/]+)/', normalized)
+    return match.group(1) if match else ''
+
+
+def _prepare_language_corpus(output, prep, *, modules, cases, win_lld, worker, cc, env):
+    t_start = time.monotonic()
+    auto_case = prep.cargo(
+        ['build', '-p', 'auto-lang', '--bin', 'auto-case'],
+        'auto-case', cwd=ROOT, target_dir=ROOT / 'target',
+    )
+    inv_text = prep.checked(
+        [auto_case, 'migration-inventory', '--schema-version', '2', '--suite', LANGUAGE_SUITE],
+        cwd=ROOT,
+    )
+    inv = json.loads(inv_text)
+    selected_raw = []
+    for row in inv['checks']:
+        check_id = row['semantic']['check']['id']
+        if check_id not in LANGUAGE_BACKENDS:
+            continue
+        mod = _module_of(row['origin']['case_file'])
+        cid = row['semantic']['case']['id']
+        if modules and mod not in modules:
+            continue
+        if cases and cid not in cases:
+            continue
+        selected_raw.append((mod, row))
+    if not selected_raw:
+        raise ValueError('language corpus selection matched zero checks')
+
+    av_worker = prep.cargo(
+        ['build', '--target', TARGET, '-p', 'ace-av', '--bin', AV_WORKER_BINARY],
+        AV_WORKER_BINARY, env=env,
+    )
+    shutil.copyfile(av_worker, output / AV_WORKER_BINARY)
+    check_elf(output / AV_WORKER_BINARY)
+
+    prep.checked(
+        ['cargo', 'build', '--locked', '--target', TARGET, '--profile', 'runtime-dev',
+         '-p', 'ace-text-runtime', '-p', 'ace-collections-runtime', '--target-dir', ACE / 'target'],
+    )
+    rt_dir = ACE / 'target' / TARGET / 'runtime-dev'
+    text_lib_linux = rt_dir / 'libac_text_runtime.a'
+    coll_lib_linux = rt_dir / 'libace_collections_runtime.a'
+    if not text_lib_linux.is_file() or not coll_lib_linux.is_file():
+        raise ValueError('missing prepared Linux no_std runtime staticlibs')
+
+    ac_lang_builder = prep.cargo(
+        ['build', '-p', 'ace-native', '--example', 'ace-linux-ac-lang'],
+        'ace-linux-ac-lang',
+    )
+
+    lang_work = prep.work / 'language-corpus'
+    lang_work.mkdir(parents=True, exist_ok=True)
+    ac_env = {**os.environ, 'AC741_RUST_LLD': str(win_lld)}
+
+    plan_rows = []
+    expected_cells = []
+    case_files = {}
+    phase_timings = {'av_prep_seconds': 0.0, 'ac_build_seconds': 0.0,
+                     'a2r_emit_seconds': 0.0, 'a2r_compile_seconds': 0.0}
+
+    for idx, (mod, raw) in enumerate(selected_raw):
+        sem = raw['semantic']
+        origin = raw['origin']
+        case = sem['case']
+        check = sem['check']
+        recipe = sem['options'].get('probe_recipe') or ''
+        backend = LANGUAGE_RECIPES[recipe]
+        bindings = sem['options']['probe_bindings']
+        av_b = bindings.get('av') or {}
+        nat_b = bindings.get('native') or {}
+        a2x_b = bindings.get('a2x_hir') or {}
+        entry_name = av_b.get('entry') or nat_b.get('entry') or a2x_b.get('entry') or 'd_main'
+        caps = av_b.get('caps') or nat_b.get('caps') or a2x_b.get('caps') or []
+        state = 'SKIP' if check['skip'] is not None else 'RUN'
+        case_files[mod] = origin['case_file_sha256']
+        expected_cells.append([case['id'], check['id'], backend])
+
+        row_entry = {
+            'case': case['id'],
+            'check': check['id'],
+            'backend': backend,
+            'module': mod,
+            'recipe': recipe,
+            'entry': entry_name,
+            'caps': caps,
+            'state': state,
+            'skip': check['skip'],
+            'virtual_path': case['source']['virtual_path'],
+            'source_text': case['source']['text'],
+            'source_sha256': case['source']['sha256'],
+            'origin_source_sha256': origin['source_sha256'],
+            'oracle_sha256': origin['oracle_sha256'],
+            'expect': sem['expect'],
+        }
+        if state == 'SKIP':
+            row_entry['prepared'] = {'status': 'skipped'}
+            plan_rows.append(row_entry)
+            continue
+
+        cdir = lang_work / f'{idx:03d}-{backend}'
+        cdir.mkdir(parents=True, exist_ok=True)
+        src_path = cdir / case['source']['virtual_path']
+        src_path.write_text(case['source']['text'], encoding='utf-8')
+
+        if backend == 'av':
+            row_entry['prepared'] = {'status': 'native_worker', 'worker': AV_WORKER_BINARY}
+        elif backend == 'ac-direct':
+            t0 = time.monotonic()
+            artifact_name = f'lang-{idx:03d}-ac.elf'
+            out_elf = output / artifact_name
+            nonce_int = int.from_bytes(
+                hashlib.sha256(f'plan1181|{case["id"]}|{idx}'.encode('utf-8')).digest()[:8],
+                'little',
+            ) | (1 << 63)
+            ac_req = {
+                'recipe': recipe,
+                'source_path': str(src_path),
+                'entry': entry_name,
+                'caps': caps,
+                'workdir': str(cdir / 'work'),
+                'out_elf': str(out_elf),
+                'text_lib_linux': str(text_lib_linux),
+                'collections_lib_linux': str(coll_lib_linux),
+                'lang_nonce': nonce_int,
+            }
+            proc = prep.run([ac_lang_builder], env=ac_env, payload=json.dumps(ac_req))
+            dt = time.monotonic() - t0
+            phase_timings['ac_build_seconds'] += dt
+            if proc.returncode:
+                row_entry['prepared'] = {
+                    'status': 'build_error', 'code': 'ac.builder-exit',
+                    'message': proc.stderr[-1500:] or f'exit {proc.returncode}',
+                    'build_seconds': dt,
+                }
+            else:
+                res = json.loads(proc.stdout.strip().splitlines()[-1])
+                if res['status'] == 'ready':
+                    check_elf(out_elf)
+                    row_entry['prepared'] = {
+                        'status': 'ready',
+                        'arm': res['arm'],
+                        'artifact': artifact_name,
+                        'artifact_sha256': sha256(out_elf),
+                        'artifact_bytes': out_elf.stat().st_size,
+                        'lang_error': res['lang_error'],
+                        'lang_nonce_hex': res['lang_nonce_hex'],
+                        'target': res['target'],
+                        'abi': res['abi'],
+                        'build_seconds': dt,
+                    }
+                elif res['status'] == 'diagnosed':
+                    row_entry['prepared'] = {
+                        'status': 'diagnosed',
+                        'code': res['code'],
+                        'message': res['message'],
+                        'source_error': res['source_error'],
+                        'build_seconds': dt,
+                    }
+                else:
+                    row_entry['prepared'] = {
+                        'status': 'build_error',
+                        'code': res.get('code'),
+                        'message': res.get('message'),
+                        'build_seconds': dt,
+                    }
+        elif backend == 'a2r':
+            t0 = time.monotonic()
+            emit_dir = cdir / 'emit'
+            req = {
+                'op': 'daily-emit',
+                'profile': 'language',
+                'entry': entry_name,
+                'caps': list(dict.fromkeys(['ac.source.language.av/v1', *caps])),
+                'source_path': str(src_path),
+                'out_dir': str(emit_dir),
+            }
+            proc = prep.run([worker], payload=json.dumps(req))
+            t_emit = time.monotonic() - t0
+            phase_timings['a2r_emit_seconds'] += t_emit
+            parsed = None
+            try:
+                parsed = json.loads(proc.stdout.strip())
+            except ValueError:
+                parsed = None
+            if proc.returncode != 0:
+                diag = None
+                if isinstance(parsed, dict):
+                    if isinstance(parsed.get('diagnostics'), dict) and parsed['diagnostics'].get('schema') == 'a2x.source-diagnostic/1':
+                        diag = parsed['diagnostics']
+                    elif parsed.get('schema') == 'a2x.source-diagnostic/1':
+                        diag = parsed
+                if diag is not None:
+                    row_entry['prepared'] = {
+                        'status': 'diagnosed',
+                        'diagnostics': diag,
+                        'detail': parsed.get('detail', ''),
+                        'emit_seconds': t_emit,
+                    }
+                else:
+                    row_entry['prepared'] = {
+                        'status': 'build_error',
+                        'stage': (parsed or {}).get('stage', 'emit'),
+                        'detail': (parsed or {}).get('detail', proc.stderr[-1500:]),
+                        'emit_seconds': t_emit,
+                    }
+            else:
+                if parsed['source_sha256'] != case['source']['sha256']:
+                    raise ValueError(f"a2r source SHA-256 drift for {case['id']}")
+                t1 = time.monotonic()
+                artifact_name = f'lang-{idx:03d}-a2r.elf'
+                out_elf = output / artifact_name
+                cproc = prep.run(
+                    ['rustc', '--edition', '2021', '--target', TARGET,
+                     '-C', f'linker={cc}', '-C', 'linker-flavor=gcc', '-C', 'link-self-contained=no',
+                     '-o', out_elf, emit_dir / 'main.rs'],
+                    env=env,
+                )
+                t_comp = time.monotonic() - t1
+                phase_timings['a2r_compile_seconds'] += t_comp
+                if cproc.returncode != 0:
+                    row_entry['prepared'] = {
+                        'status': 'build_error', 'stage': 'compile',
+                        'detail': cproc.stderr[-1500:],
+                        'emit_seconds': t_emit, 'compile_seconds': t_comp,
+                    }
+                else:
+                    check_elf(out_elf)
+                    row_entry['prepared'] = {
+                        'status': 'ready',
+                        'artifact': artifact_name,
+                        'artifact_sha256': sha256(out_elf),
+                        'artifact_bytes': out_elf.stat().st_size,
+                        'fileset_sha256': sha256(emit_dir / 'manifest.json'),
+                        'emit_seconds': t_emit,
+                        'compile_seconds': t_comp,
+                    }
+        plan_rows.append(row_entry)
+
+    plan_doc = {
+        'schema': 'ace-linux-language-plan/1',
+        'suite': inv['suite'],
+        'suite_sha256': inv['suite_sha256'],
+        'modules': sorted(set(modules) if modules else set(case_files)),
+        'cases_filter': list(cases or []),
+        'case_files': case_files,
+        'expected_cells': expected_cells,
+        'timings': {**phase_timings, 'total_prep_seconds': time.monotonic() - t_start},
+        'rows': plan_rows,
+    }
+    (output / LANGUAGE_PLAN).write_text(json.dumps(plan_doc, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    return {
+        'modules': plan_doc['modules'],
+        'cases_filter': plan_doc['cases_filter'],
+        'selected_checks': len(plan_rows),
+        'active_checks': sum(1 for r in plan_rows if r['state'] == 'RUN'),
+        'skipped_checks': sum(1 for r in plan_rows if r['state'] == 'SKIP'),
+        'timings': plan_doc['timings'],
+    }
+
+
+def prepare(output, zig, elf_linker, *, language_modules=None, language_cases=None):
     if os.name != 'nt':
         raise ValueError('prepare the cross-build on native Windows')
     if not output.is_absolute() or output.resolve().is_relative_to(ROOT):
@@ -169,6 +457,17 @@ def prepare(output, zig, elf_linker):
         tests = prep.cargo(['test', '--target', TARGET, '--no-run', *group['args']],
                            'linux', env=env)
         shutil.copyfile(tests, output / 'ace-native-linux')
+
+        language_summary = None
+        schema = SCHEMA
+        if language_modules or language_cases:
+            language_summary = _prepare_language_corpus(
+                output, prep,
+                modules=language_modules, cases=language_cases,
+                win_lld=win_lld, worker=worker, cc=cc, env=env,
+            )
+            schema = LANGUAGE_SCHEMA
+
         for path in output.glob('*.elf'):
             check_elf(path)
         for name in ('ace-native-linux', 'mn-linux-av-runner', REPL_BINARY):
@@ -177,11 +476,13 @@ def prepare(output, zig, elf_linker):
         if (prep.checked(['git', 'rev-parse', 'HEAD']) != revision
                 or prep.checked(['git', 'status', '--porcelain'])):
             raise ValueError('source changed during bundle preparation')
-        manifest = {'schema': SCHEMA, 'revision': revision, 'target': TARGET,
+        manifest = {'schema': schema, 'revision': revision, 'target': TARGET,
                     'profile': 'debug/test', 'lock_sha256': sha256(ACE / 'Cargo.lock'),
                     'tools': versions, 'generated': generated, 'tests': expected_tests(),
                     'commands': prep.commands,
                     'files': {path.name: sha256(path) for path in sorted(output.iterdir())}}
+        if language_summary is not None:
+            manifest['language_corpus'] = language_summary
         receipt = output / 'manifest.json'
         receipt.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
         print(f'bundle {output}\nrevision {revision}\nmanifest SHA-256 {sha256(receipt)}')
@@ -194,9 +495,12 @@ def main():
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--zig', required=True, type=Path)
     parser.add_argument('--elf-linker', required=True, type=Path, help='native Linux ELF linker staged for the VM')
+    parser.add_argument('--language-modules', nargs='+', help='canonical language corpus module dirs (e.g. 01_controls 02_basics)')
+    parser.add_argument('--language-cases', nargs='+', help='specific canonical language corpus case IDs')
     args = parser.parse_args()
     try:
-        prepare(args.out, args.zig.resolve(strict=True), args.elf_linker.resolve(strict=True))
+        prepare(args.out, args.zig.resolve(strict=True), args.elf_linker.resolve(strict=True),
+                language_modules=args.language_modules, language_cases=args.language_cases)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(2, f'ace-linux prepare: {error}\n')
 

@@ -42,6 +42,7 @@ pub mod layout;
 pub mod link_driver;
 #[cfg(target_os = "linux")]
 pub mod linux_exec;
+pub mod linux_lang;
 pub mod linux_support;
 pub mod lower;
 mod lower_arith;

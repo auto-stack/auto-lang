@@ -31,11 +31,13 @@ static RESOURCE_DIAGNOSTICS: AtomicU8 = AtomicU8::new(0);
 static TRACE_OPS: AtomicBool = AtomicBool::new(true);
 
 // ---------------------------------------------------------------------------
-// kernel32 surface (the only OS dependency, same as ac-core test-support)
+// OS surface: kernel32 on Windows; raw x86-64 Linux syscalls on Linux (zero libc)
 // ---------------------------------------------------------------------------
 
+#[cfg(windows)]
 const STD_ERROR_HANDLE: i32 = -12;
 
+#[cfg(windows)]
 extern "system" {
     fn GetStdHandle(n_std_handle: i32) -> isize;
     fn GetEnvironmentVariableA(name: *const u8, buffer: *mut u8, size: u32) -> u32;
@@ -51,6 +53,136 @@ extern "system" {
     fn HeapFree(h_heap: isize, dw_flags: u32, lp_mem: *mut core::ffi::c_void) -> i32;
     // PLAN-1167 T-03: the widget-host clock service (`Time.now_sec`).
     fn GetSystemTimeAsFileTime(out: *mut u64);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux_os {
+    use core::arch::asm;
+
+    const SYS_WRITE: isize = 1;
+    const SYS_MMAP: isize = 9;
+    const SYS_MUNMAP: isize = 11;
+    const SYS_CLOCK_GETTIME: isize = 228;
+    const PROT_READ_WRITE: usize = 3;
+    const MAP_PRIVATE_ANON: usize = 0x22;
+    const PAGE: usize = 4096;
+
+    #[inline(always)]
+    unsafe fn sc2(nr: isize, a1: usize, a2: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc3(nr: isize, a1: usize, a2: usize, a3: usize) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    #[inline(always)]
+    unsafe fn sc6(
+        nr: isize,
+        a1: usize,
+        a2: usize,
+        a3: usize,
+        a4: usize,
+        a5: usize,
+        a6: usize,
+    ) -> isize {
+        let ret: isize;
+        asm!(
+            "syscall",
+            inlateout("rax") nr => ret,
+            in("rdi") a1,
+            in("rsi") a2,
+            in("rdx") a3,
+            in("r10") a4,
+            in("r8") a5,
+            in("r9") a6,
+            lateout("rcx") _,
+            lateout("r11") _,
+            options(nostack),
+        );
+        ret
+    }
+
+    pub unsafe fn write_stderr(ptr: *const u8, len: usize) {
+        let mut off = 0usize;
+        while off < len {
+            let n = sc3(SYS_WRITE, 2, ptr.add(off) as usize, len - off);
+            if n == -4 {
+                continue;
+            }
+            if n <= 0 {
+                break;
+            }
+            off += n as usize;
+        }
+    }
+
+    pub unsafe fn alloc(bytes: usize) -> *mut core::ffi::c_void {
+        let Some(total) = bytes
+            .checked_add(16)
+            .and_then(|n| n.checked_add(PAGE - 1))
+            .map(|n| n & !(PAGE - 1))
+        else {
+            return core::ptr::null_mut();
+        };
+        let r = sc6(
+            SYS_MMAP,
+            0,
+            total,
+            PROT_READ_WRITE,
+            MAP_PRIVATE_ANON,
+            (-1isize) as usize,
+            0,
+        );
+        if (-4095..=-1).contains(&r) {
+            return core::ptr::null_mut();
+        }
+        let base = r as *mut u8;
+        core::ptr::write(base.cast::<usize>(), total);
+        base.add(16).cast()
+    }
+
+    pub unsafe fn free(ptr: *mut core::ffi::c_void) -> i32 {
+        if ptr.is_null() {
+            return 1;
+        }
+        let base = ptr.cast::<u8>().sub(16);
+        let total = core::ptr::read(base.cast::<usize>());
+        let r = sc2(SYS_MUNMAP, base as usize, total);
+        if r == 0 {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub unsafe fn clock_realtime_sec() -> i32 {
+        let mut ts = [0i64; 2];
+        let _ = sc2(SYS_CLOCK_GETTIME, 0, ts.as_mut_ptr() as usize);
+        ts[0] as i32
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -99,13 +231,31 @@ pub extern "system" fn ac_rt_install_allocator(
 unsafe fn memory_alloc(bytes: usize) -> *mut core::ffi::c_void {
     match ALLOC_HOOK {
         Some(f) => f(bytes),
-        None => HeapAlloc(GetProcessHeap(), 0, bytes),
+        None => {
+            #[cfg(windows)]
+            {
+                HeapAlloc(GetProcessHeap(), 0, bytes)
+            }
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                linux_os::alloc(bytes)
+            }
+        }
     }
 }
 unsafe fn memory_free(ptr: *mut core::ffi::c_void) -> i32 {
     match FREE_HOOK {
         Some(f) => f(ptr),
-        None => HeapFree(GetProcessHeap(), 0, ptr),
+        None => {
+            #[cfg(windows)]
+            {
+                HeapFree(GetProcessHeap(), 0, ptr)
+            }
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                linux_os::free(ptr)
+            }
+        }
     }
 }
 #[no_mangle]
@@ -581,15 +731,22 @@ impl Line {
         }
         let Line(buf, len) = self;
         unsafe {
-            let handle = GetStdHandle(STD_ERROR_HANDLE);
-            let mut written: u32 = 0;
-            WriteFile(
-                handle,
-                buf.as_ptr(),
-                *len as u32,
-                &mut written as *mut u32,
-                core::ptr::null_mut(),
-            );
+            #[cfg(windows)]
+            {
+                let handle = GetStdHandle(STD_ERROR_HANDLE);
+                let mut written: u32 = 0;
+                WriteFile(
+                    handle,
+                    buf.as_ptr(),
+                    *len as u32,
+                    &mut written as *mut u32,
+                    core::ptr::null_mut(),
+                );
+            }
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            {
+                linux_os::write_stderr(buf.as_ptr(), *len);
+            }
         }
     }
 }
@@ -605,7 +762,7 @@ pub use float_text::{ac_rt_own_console_f32, ac_rt_own_console_f64};
 mod case_table;
 mod text_case;
 pub use case_table::{lower_into, lower_len, next_scalar, upper_into, upper_len};
-pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
+pub use freestanding_memory::{bcmp, memcmp, memcpy, memmove, memset};
 pub use text_case::{ac_rt_own_lower, ac_rt_own_upper};
 
 /// Runtime probes default to resource diagnostics. A PE run can turn those
@@ -615,15 +772,20 @@ pub fn resource_diagnostics_enabled() -> bool {
         1 => true,
         2 => false,
         _ => {
-            let mut value = [0u8; 2];
-            let written = unsafe {
-                GetEnvironmentVariableA(
-                    b"ACE_NATIVE_RESOURCE_DIAGNOSTICS\0".as_ptr(),
-                    value.as_mut_ptr(),
-                    value.len() as u32,
-                )
+            #[cfg(windows)]
+            let enabled = {
+                let mut value = [0u8; 2];
+                let written = unsafe {
+                    GetEnvironmentVariableA(
+                        b"ACE_NATIVE_RESOURCE_DIAGNOSTICS\0".as_ptr(),
+                        value.as_mut_ptr(),
+                        value.len() as u32,
+                    )
+                };
+                written != 1 || value[0] != b'0'
             };
-            let enabled = written != 1 || value[0] != b'0';
+            #[cfg(not(windows))]
+            let enabled = true;
             RESOURCE_DIAGNOSTICS.store(if enabled { 1 } else { 2 }, AtomicOrdering::Relaxed);
             enabled
         }
@@ -728,10 +890,17 @@ pub extern "system" fn ac_rt_own_make(seed: i32, len: i32, out_len: *mut i32) ->
 /// epoch (the 1601-based FILETIME shifted by the documented offset).
 #[no_mangle]
 pub unsafe extern "system" fn ac_rt_time_now_sec() -> i32 {
-    let mut filetime: u64 = 0;
-    GetSystemTimeAsFileTime(&mut filetime);
-    let secs = (filetime / 10_000_000).saturating_sub(11_644_473_600);
-    secs as i32
+    #[cfg(windows)]
+    {
+        let mut filetime: u64 = 0;
+        GetSystemTimeAsFileTime(&mut filetime);
+        let secs = (filetime / 10_000_000).saturating_sub(11_644_473_600);
+        secs as i32
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        linux_os::clock_realtime_sec()
+    }
 }
 
 #[no_mangle]
