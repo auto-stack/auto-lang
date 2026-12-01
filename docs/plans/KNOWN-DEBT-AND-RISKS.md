@@ -6487,6 +6487,11 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：[1176](1176-ac-w2-inline-view-events.md) 接 003/005 的视图内事件；[1177](1177-ac-w2-owned-view-elements.md) 接 026/029 的借用视图与 move；[1173](1173-ac-w2-page-await-wiring.md) 的 T-01 负责 031-image 的 future 归因与后续接线。
 - **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：五页自 AC W2 分母转出；`native-instance-state.md` §8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
 - **关闭条件**：五页在 AC 入口越过各自首错；有定向用例（视图内 lambda 派发、借用 whole-element 读、future 接收者方法）。
+- **1177 交付（2026-12-01）**：显式 owned 拼写已交——AGE 面 `rows[i].clone()` / `row.clone()` 绑成
+  `RecordClone`，状态根车道记录元素读按字段解包；`ace-core::plan1177_owned_view_elements` 7/7、
+  `acmod_state_lane` 元素视图副本真 PE 正例绿。026/029 原页仍未越过首错：029 = JSON 动态行 →
+  裸 `List<Str>` 的 `move-required`（D-1177-01，归 PLAN-1175）；026 = 组件包前门
+  `source.syntax: expected fn, found widget`（D-1177-02，先于 1177，未改动主检出同错）。
 
 ## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
 
@@ -7229,3 +7234,48 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`ace-a2c-abi` 的 `admitted_text::tests::runtime_admission_preserves_bytes_and_the_certification_pin` 冻结组 8/9，阶段前主分支 `b3f3faf9b9` 单项重放同样失败。实际哈希 `0a4f68e30d7c445f2772ba480b4ac828c9dc6e27489e39af27ba40dc5a440299`，认证固定值 `bd260a8b7d62f2b2956488fdeabffcf027605da89608ff81865cf8a8151de12d`。原 scalar runtime、准入测试和 ABI 固定值文件在 T-06 Linux 控制台阶段逐字节一致。
 - **owner**：A2C/ABI 认证，供 [PLAN-1068](1068-ace-m2b-three-backend-parity-and-aac-proof.md) 总体验收追踪。最近 scalar runtime 变更来自 PLAN-972。
 - **关闭条件**：复核旧认证适用的 runtime 和来源版本，重新取得有效认证及 oracle，`cargo t ace-a2c-abi` 全绿。
+
+## D-1177-01 — 029 AC 入口仍卡在动态行列表的 move-required（OPEN，2026-12-01 PLAN-1177 实查）
+
+- **现象**：`AUTO_UI_ENGINE=ac … ace_node_desktop_window --project examples/ui/029-photo-gallery/src/front/app.at` 首错
+  `bind source.move-required: app::app:534:27 / 551:27 / 1177:22`（另有 `source.type-mismatch … found Str`，`749:51` 等）。
+  三个点都是 handler 内 `var dlist/plist/rows = []` ＋ 记录字面量 push，来源是 JSON 动态值（`data.dirs ?? []`）。
+- **归因**：AC 事件前门把裸 `List` model 字段按 `model_list_type` 定成 `List<Str>`；029 的 `dirs/photos/gal_records`
+  是行列表，行字段来自动态 JSON，落 `List<Str>` 即同时触发元素型与所有权拒。这是**动态元素载体**面
+  （D-1097-24/25 同族），不是 PLAN-1177 的显式 owned 拼写面（该面已修复：`rows[i].clone()`）。
+- **owner**：[PLAN-1175](1175-ac-w2-dyn-state-and-text-readback.md)（dyn 元素状态根值型与读回）。
+- **关闭条件**：029 在 AC 入口越过 `534/551/1177` 三处 `source.move-required`（或按合同具名排除）；有定向用例。
+- **重放**：`AUTO_UI_ENGINE=ac ACE_TEXT_RUNTIME_LIB=<prepared>/ac_text_runtime.lib ACE_COLLECTIONS_RUNTIME_INPROCESS_LIB=<prepared>/ace_collections_runtime.lib ace_node_desktop_window --project examples/ui/029-photo-gallery/src/front/app.at --instances 1 --min-frames 1`。
+
+## D-1177-02 — 026 AC 产品入口的组件包前门拒绝（OPEN，2026-12-01 PLAN-1177 实查，先于本计划）
+
+- **现象**：`--project examples/ui/026-database/src/front/app.at`（`AUTO_UI_ENGINE=ac` 与默认引擎同）报
+  `source.syntax: expected fn, found widget`；`ac_page_units` 单元闭包车道前移到
+  `source.module-symbol module components::browse_data: unknown type Val`。
+- **先于本计划**：用 2026-12-01 13:02 由**未改动主检出**建出的 `ace_node_desktop_window.exe`
+  （sha256 `a9e73e3534ba5dfc…`）重放同为 `expected fn, found widget`，与本计划改动无关；007/026 的组件包单元素面属
+  PLAN-1097 T-03b P-02 之后的包前门工作。
+- **owner**：AutoUI/AutoLang 组件包前门（待立项）；985 的 AC W2 026 行保留待交。
+- **关闭条件**：026 产品入口越过该结构/单元面到达借用与所有权面（或按合同具名排除）；有定向用例。
+- **重放**：同上命令，`--project examples/ui/026-database/src/front/app.at`（如需 `--sqlite-db <path>`）。
+
+## D-1177-03 — 状态根车道的记录列表元素读仍是 Cell 映像（**已关闭 2026-12-01：PLAN-1177 T-02 记录元素读桥**）
+
+- **现象**：`let one Item = .rows[0].clone()` 在 AC 状态根真 PE 上可构建且不报错，但副本是坏的：
+  读回 `.rows[0].name` 得 `249`（1 字节垃圾）、`count` 得 0，源元素 `remove` 后副本文本悬空。
+  MIR 为 `ListPlace → PlaceGet { dst: Record } → Clone { src: Record }`；`PlaceGet` 的 Stateful
+  降级把元素 Cell 映像（bits/owned）直接写进记录槽（`def_element_from_cell` 的 `SlotRep::Agg`
+  分支 `copy_cell`），随后的 Record `Clone` 按记录布局深拷贝，复制到的是 Cell 头而非记录字节。
+- **归因**：状态根车道缺**类型化记录元素读桥**（与 D-1097-15 的文本元素桥同族）。`mn_coll_field_get`
+  已能把记录节点的字段取出成 Cell，但 lowering 尚未按目标记录类型逐字段物化。
+- **owner**：AC 状态车道元素读桥（待立项；与 [PLAN-1175](1175-ac-w2-dyn-state-and-text-readback.md) 的
+  dyn 值型面相邻但不同：这里是**有类型记录**元素）。
+- **关闭条件**：`rows[i].clone()`（及只读字段投影）在状态根真 PE 上得到正确副本；`acmod_state_lane`
+  定向正例由当前 `a_record_clone_binds_as_an_independent_copy`（记录值路径，已绿）扩到元素视图路径。
+- **重放**：`ace-native` 组内以 `Item { name, count }` + `var rows []Item` 的 `.Dup` 臂
+  `let one Item = .rows[0].clone(); .kept = one.name` 构建 `acmod::build_root` 并读回。
+- **关闭记录**：`lower.rs::def_record_node` 在 `def_element_from_cell` 的 `SlotRep::Agg` 分支按
+  MIR `Record` 类型逐字段解包（`mn_coll_field_get` → 标量直拷／owned 文本 `mn_coll_str_copy`＋
+  `ac_rt_own_from_lit`／嵌套记录递归／嵌套列表 `mn_coll_clone`），并释放每个保留的字段 Cell。
+  定向用例 `acmod_state_lane::a_whole_element_record_view_clone_is_an_independent_copy` 由红转绿
+  （撤掉该分支时副本读到 `249` 垃圾、`count=0`）。
