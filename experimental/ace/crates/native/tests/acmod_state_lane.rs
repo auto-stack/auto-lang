@@ -924,3 +924,105 @@ widget App {
     assert_eq!(lane.release(&mut root_a), 0);
     assert_eq!(lane.release(&mut root_b), 0);
 }
+
+/// PLAN-1175 (V-01/V-02 real native PE): a Dyn-element list state cell
+/// (`var ranked = []` filled with heterogeneous JSON rows) and a Dyn text
+/// display leaf.
+/// - Empty list reads back length 0.
+/// - After `Fill`, the list reads back as JSON: each element keeps its real
+///   leaf types (text, int, float), and the display leaf renders the actual
+///   boxed kind (raw text, not a quoted JSON string).
+/// - A second state root stays untouched (instance isolation).
+/// - A non-displayable Dyn (a list) in a text leaf is a controlled refusal
+///   (reason 34 = `-1034`), never a masked integer.
+#[test]
+fn a_dyn_list_cell_and_dyn_text_display_read_back_on_the_stateful_lane() {
+    let src = r#"
+widget App {
+    msg { Fill, Replace, ShowBad }
+    model {
+        var ranked List = []
+        var label str = "(empty)"
+    }
+    view { text "probe" {} }
+    on {
+        .Fill -> {
+            let parsed List = json.parse("[\"alpha\", 42, true, {\"i\":7,\"name\":\"beta\"}]")
+            .ranked = parsed
+            let s0 str = __fstr(.ranked[0])
+            let s1 str = __fstr(.ranked[1])
+            let s2 str = __fstr(.ranked[2])
+            .label = s0 + "|" + s1 + "|" + s2
+        }
+        .Replace -> {
+            let next List = json.parse("[{\"i\":9,\"name\":\"gamma\"}]")
+            .ranked = next
+            .label = __fstr(.ranked[0].name)
+        }
+        .ShowBad -> {
+            .label = __fstr(.ranked[0])
+        }
+    }
+}
+"#;
+    let units = vec![ace_core::source::packages::PackageModuleInput {
+        package: "app".into(),
+        version: "1.0.0".into(),
+        id: "app".into(),
+        source: src.into(),
+        provider: None,
+    }];
+    let lane = Lane::build_package(&units, "app::app", "dyn-list-probe");
+    let init = lane.entry("init", None);
+    let fill = lane.entry("handler", Some("Fill"));
+    let replace = lane.entry("handler", Some("Replace"));
+    let show_bad = lane.entry("handler", Some("ShowBad"));
+    let ranked = lane.ordinal("ranked");
+    let label = lane.ordinal("label");
+    let mut root_a = lane.root();
+    let mut root_b = lane.root();
+    assert_eq!(lane.call(&init, &mut root_a), 0);
+    assert_eq!(lane.call(&init, &mut root_b), 0);
+    assert_eq!(lane.read_int(ranked, &mut root_a), 0, "empty dyn list");
+    assert_eq!(lane.read_int(ranked, &mut root_b), 0, "empty dyn list on B");
+
+    let text = |lane: &Lane, root: &mut Vec<u64>| -> String {
+        String::from_utf8(lane.read(label, root, 256).expect("label read")).expect("UTF-8")
+    };
+    let elem_json = |idx: i32, root: &mut Vec<u64>| -> serde_json::Value {
+        let bytes = lane
+            .read_elem(ranked, idx, root, 1024)
+            .expect("dyn element read");
+        serde_json::from_slice(&bytes).expect("valid JSON element")
+    };
+
+    // 1) Fill with mixed Dyn leaves (str, int, bool, object); TextDisplay renders raw leaf values.
+    assert_eq!(lane.call(&fill, &mut root_a), 0);
+    assert_eq!(lane.read_int(ranked, &mut root_a), 4);
+    assert_eq!(
+        text(&lane, &mut root_a),
+        "alpha|42|true",
+        "Dyn TextDisplay renders actual leaf kinds without masking as int"
+    );
+    assert_eq!(elem_json(0, &mut root_a), serde_json::json!("alpha"));
+    assert_eq!(elem_json(1, &mut root_a), serde_json::json!(42));
+    assert_eq!(elem_json(2, &mut root_a), serde_json::json!(true));
+    assert_eq!(elem_json(3, &mut root_a), serde_json::json!({"i": 7, "name": "beta"}));
+    assert_eq!(lane.read_int(ranked, &mut root_b), 0, "instance B isolated");
+
+    // 2) Replace the list with an object row and read back both element and object-field TextDisplay.
+    assert_eq!(lane.call(&replace, &mut root_a), 0);
+    assert_eq!(lane.read_int(ranked, &mut root_a), 1);
+    assert_eq!(text(&lane, &mut root_a), "gamma");
+    assert_eq!(elem_json(0, &mut root_a), serde_json::json!({"i": 9, "name": "gamma"}));
+    assert_eq!(lane.read_int(ranked, &mut root_b), 0, "instance B still isolated");
+
+    // 3) Negative control: TextDisplay on a non-displayable Dyn object traps with -1034 and rolls back.
+    let bad = lane.call(&show_bad, &mut root_a);
+    assert_eq!(bad, -1034, "non-displayable Dyn object must trap reason 34: {bad}");
+    assert_eq!(text(&lane, &mut root_a), "gamma", "failed dispatch rolled back");
+    assert_eq!(lane.read_int(ranked, &mut root_a), 1);
+
+    assert_eq!(lane.release(&mut root_a), 0);
+    assert_eq!(lane.release(&mut root_b), 0);
+}

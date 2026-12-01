@@ -4264,6 +4264,43 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.replace_owned_text(*dst, np, nl)?;
                     return Ok(());
                 }
+                // PLAN-1175 (V-02, D-1097-25): `Dyn` text display on the
+                // stateful lane reads the actual boxed leaf kind (raw text,
+                // int, float, f32, bool) through `mn_json_display` and traps
+                // with reason 34 (`-1034`) on non-displayable aggregates / bad
+                // descriptors — never masking the leaf as a fake integer.
+                if self.mode == LowerMode::Stateful
+                    && matches!(
+                        self.unit.types.get(self.slot_ty(*src) as usize),
+                        Some(MirType::Dyn)
+                    )
+                {
+                    let bits = self.list_bits(*src)?;
+                    let (words, _, _) = self.json_statics()?;
+                    let ptr_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                        8,
+                        3,
+                    ));
+                    let len_slot = self.fb.create_sized_stack_slot(StackSlotData::new(
+                        cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                        4,
+                        2,
+                    ));
+                    let out_ptr = self.fb.ins().stack_addr(types::I64, ptr_slot, 0);
+                    let out_len = self.fb.ins().stack_addr(types::I64, len_slot, 0);
+                    let r = self.coll_i32_call(
+                        "mn_json_display",
+                        &[types::I64, types::I64, types::I64, types::I64],
+                        &[bits, out_ptr, out_len, words],
+                    )?;
+                    self.negative_guard_reason(r, 34)?;
+                    let flags = MemFlags::new();
+                    let np = self.fb.ins().load(types::I64, flags, out_ptr, 0);
+                    let nl = self.fb.ins().load(types::I32, flags, out_len, 0);
+                    self.replace_owned_text(*dst, np, nl)?;
+                    return Ok(());
+                }
                 let (symbol, ty, value) = match self.unit.types.get(self.slot_ty(*src) as usize) {
                     Some(MirType::I32) => {
                         let value = self.v_scalar(*src)?;

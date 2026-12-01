@@ -8676,7 +8676,26 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
         records: &[String],
         inferred: &mut Option<String>,
         ambiguous: &mut bool,
+        dyn_assigned: &mut bool,
     ) {
+        fn dynamic_source(e: &Expr) -> bool {
+            // PLAN-1175: a whole-list assignment whose RHS is a dynamic
+            // producer (`json.parse(..)`, `Http.get_json(..)`, a `Dyn`/`List`
+            // local that came from one) carries `Dyn` elements.
+            match &e.kind {
+                ExprKind::Await(inner) => dynamic_source(inner),
+                ExprKind::Call { callee, .. } => {
+                    let name = callee.name.as_str();
+                    name == "json.parse"
+                        || name.starts_with("json.parse:")
+                        || name == "Http.get_json"
+                        || name.starts_with("Http.get_json:")
+                        || name == "Http.get"
+                        || name.starts_with("Http.get:")
+                }
+                _ => false,
+            }
+        }
         for st in stmts {
             if *ambiguous {
                 return;
@@ -8724,20 +8743,39 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                             }
                         }
                     }
+                    // PLAN-1175 (D-1097-24): a whole-list assignment from a
+                    // dynamic producer marks the field `Dyn`-elemented unless
+                    // a concrete push already proved an element type.
+                    _ if dynamic_source(&a.rhs) => {
+                        if inferred.is_some() {
+                            *ambiguous = true;
+                        } else {
+                            *dyn_assigned = true;
+                        }
+                    }
+                    // A bare `List` local fed by a dynamic producer
+                    // (`.ranked = data` where `let data List = json.parse(..)`).
+                    ExprKind::Var(v) => {
+                        if inferred.is_some() {
+                            *ambiguous = true;
+                        } else {
+                            *dyn_assigned = v.name != "self";
+                        }
+                    }
                     _ => *ambiguous = true,
                 },
                 ComponentStmt::If { then, els, .. } => {
-                    walk_stmts(then, field, params, records, inferred, ambiguous);
+                    walk_stmts(then, field, params, records, inferred, ambiguous, dyn_assigned);
                     if let Some(e) = els {
-                        walk_stmts(e, field, params, records, inferred, ambiguous);
+                        walk_stmts(e, field, params, records, inferred, ambiguous, dyn_assigned);
                     }
                 }
                 ComponentStmt::For { body, .. } | ComponentStmt::While { body, .. } => {
-                    walk_stmts(body, field, params, records, inferred, ambiguous);
+                    walk_stmts(body, field, params, records, inferred, ambiguous, dyn_assigned);
                 }
                 ComponentStmt::Try { body, catch, .. } => {
-                    walk_stmts(body, field, params, records, inferred, ambiguous);
-                    walk_stmts(catch, field, params, records, inferred, ambiguous);
+                    walk_stmts(body, field, params, records, inferred, ambiguous, dyn_assigned);
+                    walk_stmts(catch, field, params, records, inferred, ambiguous, dyn_assigned);
                 }
                 _ => {}
             }
@@ -8745,13 +8783,15 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
     }
     let handlers = node.handlers.clone();
     for f in &mut node.fields {
-        if f.ty.trim() != "[]"
-            || !matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty())
-        {
+        let bare_empty = matches!(&f.init.kind, ExprKind::ArrayLit(items) if items.is_empty());
+        let is_bare = f.ty.trim() == "[]"
+            || (f.ty.trim() == "List" && f.collection_type.is_none() && bare_empty);
+        if !is_bare {
             continue;
         }
         let mut inferred: Option<String> = None;
         let mut ambiguous = false;
+        let mut dyn_assigned = false;
         for h in &handlers {
             let params: Vec<(String, String)> = h
                 .params
@@ -8761,11 +8801,31 @@ fn infer_bare_list_fields(node: &mut ComponentNode, records: &[String]) {
                     ann.as_ref().map(|(ty, _)| (name.clone(), ty.trim().to_string()))
                 })
                 .collect();
-            walk_stmts(&h.stmts, &f.name, &params, records, &mut inferred, &mut ambiguous);
+            walk_stmts(
+                &h.stmts,
+                &f.name,
+                &params,
+                records,
+                &mut inferred,
+                &mut ambiguous,
+                &mut dyn_assigned,
+            );
         }
         if !ambiguous {
             if let Some(elem) = inferred {
                 f.ty = format!("[]{elem}");
+            } else if dyn_assigned {
+                // PLAN-1175: a `Dyn`-elemented state cell (`TypeRef::Record("List")`
+                // resolves to `List<Dyn>`). The host reads it back as typed JSON
+                // values via `acmod.list.<n>.elem.v1` (`ListElemKind::Dyn`).
+                f.ty = "List".to_string();
+                f.collection_type = Some(TypeAnn {
+                    kind: TypeRef::Record(Ident {
+                        name: "List".to_string(),
+                        span: f.ty_span,
+                    }),
+                    span: f.ty_span,
+                });
             }
         }
     }

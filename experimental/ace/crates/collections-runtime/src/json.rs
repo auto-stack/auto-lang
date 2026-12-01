@@ -922,6 +922,147 @@ pub unsafe extern "system" fn mn_json_stringify(
     })())
 }
 
+/// PLAN-1175 (V-01): serialize a runtime `Cell` (a `List<Dyn>` or `List<Object>`
+/// element) into an owned UTF-8 JSON string via `ac_rt_own_from_lit`.
+/// Unknown/bad descriptors or non-JSON values return a negative status.
+#[no_mangle]
+pub unsafe extern "system" fn mn_json_stringify_cell(
+    cell: *const Cell,
+    table: *const u8,
+    table_len: u32,
+    out_ptr: *mut u64,
+    out_len: *mut i32,
+    words: *const JsonWords,
+) -> i32 {
+    status((|| {
+        if cell.is_null() || table_len == 0 || table.is_null() || words.is_null() {
+            return Err(INVALID);
+        }
+        let table = core::slice::from_raw_parts(table, table_len as usize);
+        let w = &*words;
+        let value = value_of(read(cell), None, w)?;
+        let mut count = Counter(0);
+        serialize(&value, w, table, 1, &mut count)?;
+        if count.0 > i32::MAX as usize {
+            return Err(RESOURCE);
+        }
+        precheck(count.0, count.0)?;
+        if count.0 == 0 {
+            write(out_ptr, 0u64);
+            write(out_len, 0i32);
+            return Ok(());
+        }
+        let buffer = allocate(count.0, SEAM_DATA)?;
+        charge(count.0, count.0);
+        let second = {
+            let out = core::slice::from_raw_parts_mut(buffer, count.0);
+            let mut writer = Writer { out, at: 0 };
+            serialize(&value, w, table, 1, &mut writer)
+        };
+        if let Err(code) = second {
+            free(buffer);
+            uncharge(count.0, count.0);
+            return Err(code);
+        }
+        let mut actual = 0;
+        let data = ac_rt_own_from_lit(buffer, count.0 as i32, &mut actual);
+        free(buffer);
+        uncharge(count.0, count.0);
+        if actual < 0 {
+            return Err(if actual == ac_text_runtime::ERR_CANCELLED {
+                CANCELLED
+            } else {
+                RESOURCE
+            });
+        }
+        write(out_ptr, data as u64);
+        write(out_len, actual);
+        Ok(())
+    })())
+}
+
+/// PLAN-1175 (V-02, D-1097-25): render a displayable `Dyn` leaf (text, int,
+/// float, f32, bool) to an owned UTF-8 `Str` matching AV `MirInstr::TextDisplay`
+/// (raw text without JSON quotes; non-displayable aggregates / null / bad
+/// descriptors fail with `DYN_TYPE`, never masked as an integer default).
+#[no_mangle]
+pub unsafe extern "system" fn mn_json_display(
+    bits: u64,
+    out_ptr: *mut u64,
+    out_len: *mut i32,
+    words: *const JsonWords,
+) -> i32 {
+    use core::fmt::Write as _;
+    struct StackBuf {
+        buf: [u8; 64],
+        len: usize,
+    }
+    impl core::fmt::Write for StackBuf {
+        fn write_str(&mut self, s: &str) -> core::fmt::Result {
+            let b = s.as_bytes();
+            if self.len + b.len() > self.buf.len() {
+                return Err(core::fmt::Error);
+            }
+            self.buf[self.len..self.len + b.len()].copy_from_slice(b);
+            self.len += b.len();
+            Ok(())
+        }
+    }
+    status((|| {
+        if words.is_null() {
+            return Err(INVALID);
+        }
+        let w = &*words;
+        let value = dynamic_value(bits, w)?;
+        let mut stack = StackBuf {
+            buf: [0u8; 64],
+            len: 0,
+        };
+        let bytes: &[u8] = match value {
+            Val::Text(p) => node_bytes(p),
+            Val::Int(v) => {
+                let _ = write!(&mut stack, "{v}");
+                &stack.buf[..stack.len]
+            }
+            Val::Bool(v) => {
+                if v {
+                    b"true"
+                } else {
+                    b"false"
+                }
+            }
+            Val::Float32(v) => {
+                let _ = write!(&mut stack, "{v}");
+                &stack.buf[..stack.len]
+            }
+            Val::Float(v) => {
+                if v.is_finite() && v == (v as i64 as f64) && v.abs() < 1e15 {
+                    let _ = write!(&mut stack, "{}", v as i64);
+                } else {
+                    let _ = write!(&mut stack, "{v}");
+                }
+                &stack.buf[..stack.len]
+            }
+            Val::Null | Val::List(_) | Val::Object(_) | Val::Record(_) => return Err(DYN_TYPE),
+        };
+        if bytes.len() > MAX_TEXT {
+            return Err(RESOURCE);
+        }
+        let mut actual = 0;
+        let data = ac_rt_own_from_lit(bytes.as_ptr(), bytes.len() as i32, &mut actual);
+        if actual < 0 {
+            return Err(if actual == ac_text_runtime::ERR_CANCELLED {
+                CANCELLED
+            } else {
+                RESOURCE
+            });
+        }
+        write(out_ptr, data as u64);
+        write(out_len, actual);
+        Ok(())
+    })())
+}
+
 /// `mn_json_has_key(bits, key) -> i32`: `1` or `0`; a negative status when
 /// the arguments are not a dynamic value and a dynamic text. A dynamic
 /// value that is not an object answers `0`, as the interpreter's `false`.

@@ -46,7 +46,11 @@
 回执 `cells[]` 对列表 cell 增 `"elements": {kind, type, width, record_size, offsets, fields[]}`
 与 `element_entry`；`ac.state/1` 加法兼容不升版，缺 `elements` 的列表 cell 由宿主具名拒。
 元素类：`scalar`（4/8B）、`str`、`record`（`fields[]` = name/kind/type/width/offset，声明序）、
-`dyn`/`object`（宿主值型未交 → 装载期具名拒）。
+`dyn`/`object`（PLAN-1175 已交：经 `mn_json_stringify_cell` 按既有短缓冲 `-len` 协议序列化为 UTF-8 JSON，宿主 `AcGuestEngine` 按 JSON 叶型解码为 `AceStateValue::{Int,F64,Bool,Str,List,Record}`；坏描述符或不可序列化节点经负 status 具名拒绝；不改变既有 `scalar`/`str`/`record` 回执格式）。
+
+**Dyn 文本叶显示（PLAN-1175，D-1097-25）**：stateful 车道的 `MirInstr::TextDisplay` 对 `MirType::Dyn` 输入调用 `mn_json_display`，按装箱值的真实叶型渲染无引号文本（`Str` 原样字节、`Int` 十进制、`Bool` `true`/`false`、`F32`/`F64` 数值格式，与 AV `av-core` 语义一致）；对不可显示的 `Null`/`List`/`Object`/`Record` 或坏描述符返回负状态并经 reason 34（`-1034`）回滚，绝不以整数默认值掩盖叶型。
+状态根裸 `List` 若无具体 push 推导且全部赋值为动态来源（如 `json.parse` / `Http.get_json`），由 `age_component::infer_bare_list_fields` 保留为 `List<Dyn>` 状态 cell。
+回归绑定：`ace-native::acmod_state_lane::a_dyn_list_cell_and_dyn_text_display_read_back_on_the_stateful_lane`、`auto-ui-runtime::ace_node_desktop_ac::ac_node_desktop_reads_dyn_list_elements_and_text_display_with_two_instances`。
 
 record 元素的答案是 `record_size` 字节镜像（标量按 MIR 偏移）后接每个 `str` 叶的
 `(u32 LE 字节长, UTF-8 字节)`，`needed = record_size + Σ(4+len)`，`cap=0` 探测得 `-needed`。

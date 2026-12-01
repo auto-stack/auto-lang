@@ -997,7 +997,62 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     } else {
         None
     };
-    let needs_memcpy = layout.cells.iter().any(|c| c.is_str || c.record_size > 0);
+    let has_dyn_elem = layout.cells.iter().any(|c| {
+        c.element
+            .as_ref()
+            .is_some_and(|e| matches!(e.kind, ListElemKind::Dyn | ListElemKind::Object))
+    });
+    let dyn_runtime = if has_dyn_elem {
+        let words_bytes = crate::collections_layout::json_words(module)?.bytes();
+        let words_id = om
+            .declare_data("mn_state_json_words", Linkage::Local, false, false)
+            .map_err(|e| MnError::Backend(format!("declare mn_state_json_words: {e}")))?;
+        let mut wdesc = cranelift_module::DataDescription::new();
+        wdesc.define(words_bytes.into_boxed_slice());
+        wdesc.set_align(8);
+        om.define_data(words_id, &wdesc)
+            .map_err(|e| MnError::Backend(format!("define mn_state_json_words: {e}")))?;
+
+        let table_bytes = crate::collections_layout::json_type_table(module)?;
+        let table_len = table_bytes.len() as u32;
+        let table_id = om
+            .declare_data("mn_state_json_table", Linkage::Local, false, false)
+            .map_err(|e| MnError::Backend(format!("declare mn_state_json_table: {e}")))?;
+        let mut tdesc = cranelift_module::DataDescription::new();
+        tdesc.define(table_bytes.into_boxed_slice());
+        tdesc.set_align(8);
+        om.define_data(table_id, &tdesc)
+            .map_err(|e| MnError::Backend(format!("define mn_state_json_table: {e}")))?;
+
+        let stringify_cell = om
+            .declare_function(
+                "mn_json_stringify_cell",
+                Linkage::Import,
+                &sig(
+                    vec![
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I32),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                        AbiParam::new(types::I64),
+                    ],
+                    vec![AbiParam::new(types::I32)],
+                ),
+            )
+            .map_err(|e| MnError::Backend(format!("declare mn_json_stringify_cell: {e}")))?;
+        let own_free = om
+            .declare_function(
+                "ac_rt_own_free",
+                Linkage::Import,
+                &sig(vec![AbiParam::new(types::I64)], vec![]),
+            )
+            .map_err(|e| MnError::Backend(format!("declare ac_rt_own_free: {e}")))?;
+        Some((words_id, table_id, table_len, stringify_cell, own_free))
+    } else {
+        None
+    };
+    let needs_memcpy = has_dyn_elem || layout.cells.iter().any(|c| c.is_str || c.record_size > 0);
     let memcpy_id = if needs_memcpy {
         Some(
             om.declare_function(
@@ -1400,13 +1455,89 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         let neg = fb.ins().iconst(types::I32, -1);
                         fb.ins().return_(&[neg]);
                     }
+                    // PLAN-1175 (V-01, D-1097-24): serialize `Dyn`/`Object`
+                    // elements as JSON UTF-8 through `mn_json_stringify_cell`,
+                    // honoring the standard short-buffer `-len` probe and
+                    // returning negative status on bad/unsupported descriptors.
                     ListElemKind::Dyn | ListElemKind::Object => {
-                        let code = fb
-                            .ins()
-                            .iconst(types::I32, i64::from(LIST_UNSUPPORTED_STATUS));
-                        fb.ins().store(flags, code, status, 0);
+                        let (words_id, table_id, table_len, stringify_id, own_free_id) =
+                            dyn_runtime.expect("dyn element implies json stringify imports");
+                        let stringify_fn = om.declare_func_in_func(stringify_id, fb.func);
+                        let own_free_fn = om.declare_func_in_func(own_free_id, fb.func);
+                        let drop_fn = om.declare_func_in_func(drop_id, fb.func);
+                        let memcpy_fn = om.declare_func_in_func(
+                            memcpy_id.expect("dyn element implies memcpy"),
+                            fb.func,
+                        );
+                        let words_gv = om.declare_data_in_func(words_id, fb.func);
+                        let words_addr = fb.ins().symbol_value(types::I64, words_gv);
+                        let table_gv = om.declare_data_in_func(table_id, fb.func);
+                        let table_addr = fb.ins().symbol_value(types::I64, table_gv);
+                        let table_len_v = fb.ins().iconst(types::I32, i64::from(table_len));
+                        let ptr_slot = fb.create_sized_stack_slot(
+                            cranelift_codegen::ir::StackSlotData::new(
+                                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                                8,
+                                3,
+                            ),
+                        );
+                        let len_slot = fb.create_sized_stack_slot(
+                            cranelift_codegen::ir::StackSlotData::new(
+                                cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                                4,
+                                2,
+                            ),
+                        );
+                        let out_ptr = fb.ins().stack_addr(types::I64, ptr_slot, 0);
+                        let out_len = fb.ins().stack_addr(types::I64, len_slot, 0);
+                        let zero64 = fb.ins().iconst(types::I64, 0);
+                        let zero32 = fb.ins().iconst(types::I32, 0);
+                        fb.ins().store(flags, zero64, out_ptr, 0);
+                        fb.ins().store(flags, zero32, out_len, 0);
+                        let call = fb.ins().call(
+                            stringify_fn,
+                            &[
+                                scratch_addr,
+                                table_addr,
+                                table_len_v,
+                                out_ptr,
+                                out_len,
+                                words_addr,
+                            ],
+                        );
+                        let st = fb.inst_results(call)[0];
+                        fb.ins().call(drop_fn, &[scratch_addr]);
+                        let ok = fb.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, st, 0);
+                        let err_blk = fb.create_block();
+                        let got_blk = fb.create_block();
+                        fb.ins().brif(ok, got_blk, &[], err_blk, &[]);
+                        fb.switch_to_block(err_blk);
+                        fb.ins().store(flags, st, status, 0);
                         let neg = fb.ins().iconst(types::I32, -1);
                         fb.ins().return_(&[neg]);
+                        fb.switch_to_block(got_blk);
+                        let buf_ptr = fb.ins().load(types::I64, flags, out_ptr, 0);
+                        let buf_len = fb.ins().load(types::I32, flags, out_len, 0);
+                        let fits = fb.ins().icmp(IntCC::SignedGreaterThanOrEqual, cap, buf_len);
+                        let short_blk = fb.create_block();
+                        let copy_blk = fb.create_block();
+                        fb.ins().brif(fits, copy_blk, &[], short_blk, &[]);
+                        fb.switch_to_block(short_blk);
+                        fb.ins().call(own_free_fn, &[buf_ptr]);
+                        let need = fb.ins().ineg(buf_len);
+                        fb.ins().return_(&[need]);
+                        fb.switch_to_block(copy_blk);
+                        let non_empty = fb.ins().icmp_imm(IntCC::SignedGreaterThan, buf_len, 0);
+                        let do_copy = fb.create_block();
+                        let done_blk = fb.create_block();
+                        fb.ins().brif(non_empty, do_copy, &[], done_blk, &[]);
+                        fb.switch_to_block(do_copy);
+                        let len64 = fb.ins().uextend(types::I64, buf_len);
+                        fb.ins().call(memcpy_fn, &[out, buf_ptr, len64]);
+                        fb.ins().jump(done_blk, &[]);
+                        fb.switch_to_block(done_blk);
+                        fb.ins().call(own_free_fn, &[buf_ptr]);
+                        fb.ins().return_(&[buf_len]);
                     }
                 }
             }
