@@ -149,12 +149,55 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
 - [x] T-10 接替旧用例并定稿交付矩阵（C-01…C-04 源审计与映射、四组回放 48/50、SD-01…SD-04 差量已整理）
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
-- [ ] T-11 独立复审
+- [x] T-11 独立复审（清单审计、遗漏扫描、健康检查、冻结组门禁与 1147 白名单重跑；结论 pass-with-named-open-items）
   - `owner_stage=review`，依赖 T-10。AC-07。
 - [ ] T-12 合并、沉淀与清理
   - `owner_stage=merge`，依赖 T-11。运行冻结候选门，落主、核对规范与交接、归档和清理材料。移除工作树前执行 `wt-guard.ps1`。AC-08。
 
 ## 9. 复审记录
+
+### T-11 独立复审记录（2026-12-01；代码冻结 `01791c2d9c`）
+
+**清单审计（逐条对代码与证据，不看已勾选的框）**
+
+| 验收 | 结论 | 证据/缺口 |
+| --- | --- | --- |
+| AC-01 | 满足 | `buffer_1147`（AV/A2R/A2PY）：不透明句柄、受检区间、换代/释放/错实例/越界的具名失败与零修改、64 KiB NUL/0xFF/坏 UTF-8、端序与 varint |
+| AC-02 | **部分** | 暂未就绪（-10）/I/O 错误/不支持三态可区分（`wait_1147` 5 例）；**超时与取消不可区分**，"发布前取消清 staging/发布后迟到取消按已提交"无实现载体——待 §10 A/B/C 裁定，登记 D-1147-03 |
+| AC-03 | 满足 | T-02b：授权普通包生成并运行真实 PE、文件写/关/重开/读回逐字节一致；缺授权无 PE 无副作用；无关授权被拒（`io_seam_1147_file_roundtrip_ac_explicit_capabilities_roundtrip` 等 4 例） |
+| AC-04 | 满足 | `xfer_1147` 7 例：12 MiB 三端通过、1 MiB 三端具名拒绝、旧入口仍 1 MiB；收据把协议头/体分开（D-1147-02 记读侧按请求量计费） |
+| AC-05 | 满足 | `publish_1147` 7 例：overwrite / fail-if-exists / 跨目录拒绝 / 并发同目标至多一成功且失败方清 staging |
+| AC-06 | **部分** | AV/A2R/A2PY 的下载、续传（含 If-Range）、raw/multipart 上传、chunked/EOF 分帧、C-01…C-04 与差异映射、A2PY 代表用例均满足；**AC 网络体**待 §10 ws2_32 裁定；Linux 具名 NOT_RUN |
+| AC-07 | 本记录 |
+| AC-08 | 待合并 |
+
+**遗漏/延后/Workaround 扫描**
+
+- V-03 的"受控缺转义"负例未做（SD-04 已具名，四项旧用例退役登记须等它补齐）。
+- `206 + chunked` 不接受（缺 Content-Length 即 1601）；分帧下载的收据总量取解帧后长度。
+- 兼容 C-02 不带 If-Range（旧合同同形）；强验证器只在 `resume_checked`。
+- 上传响应声明 >64 KiB 直接 `-35`（不读丢弃）；无长度响应按 EOF 读到关闭。
+- `dl_class` 以"收据里已解析到 HTTP 状态"判类 1——这是对"续传失败码为正值"的显式归类，代码注释已写明，不是隐式兜底。
+- 下载失败时收据 `bytes=0`（事务已回滚，不报半截进度）。
+- `std.http` 只接受 `http://` + ASCII host，无百分号解码/IPv6；重定向/TLS/代理/连接池不在本包。
+- URL 走查与 host 构造遵守"派生 Str 只在父值存活期内有效"：单次走查写 List，最后 `decode_utf8` 造独立 host（早先的 -8 连接失败即此因）。
+
+**健康检查**：本计划改动的文件无调试残留（临时 `debug_*`/diag 打印已删）；`cargo check` 无本文件新警告；仓不强制 rustfmt（未改动的 `same_1147.rs` 同样不通过检查），改动沿用周边风格。
+
+**冻结组门禁**（prepared，10 组 5080 例）：ace-stdlib、stdlib、ace-semantics、ace-lowering **4 组 PASS**。其余 6 组的红/横幅**全部为基面既有或组级环境**，逐条对账：
+- ace-source 2 红 = D-1154 记录的既有 2 红（`packages_reject_private_access…`、`age_package_legacy_list_default_types…`）。
+- ace-av 3 红 = D-1147-01 的 2 条 console 车道（已证明与本计划无关）＋ D-1097-19 的 `p107_chart…`（干净 master 可复现）；组横幅 FAIL 是 `vctip.exe` 残留（D-1108-01 同款，策略不放行工作负载例外）。
+- ace-native 23 红 = PLAN-1142 记录的基面存量（22 条 `sched_m2_1067` 的 `mn_pio_state_address` 链接红 + 1 条 `console_out_native_1041::out01…`）。
+- ace-runtime 19 红 = spec §7 记录的 master 既有 19（rust-lld CRT 符号）。
+- ace-abi 29 红 = D-1068-C-RUNTIME-PIN（`0a4f68…` vs 预期 `bd260a…`，PLAN-1068/985 已在 master 独立复现）。
+- ace-a2x 组超时 exit 124，已执行的 421 例全 `ok`（无测试红，是组预算/环境）。
+结论：**没有一条红可归因于本计划的代码改动**；与触面直接相关的组与 1147 白名单全绿。
+
+**1147 白名单重跑（冻结提交，`--features test-toolchain`）**：`io_seam_1147`、`buffer_1147`、`wait_1147`、`io_1147`、`xfer_1147`、`publish_1147`、`same_1147`、`httpwire_1147`、`httpfile_1147`、`http_1147_c*` 共 **97 例：95 绿**，仅 D-1147-01 的两条 console 车道既存红。
+
+**规格影响**：`supersedes_spec_components`/`new_spec_components`/`touched_goals` 已在 frontmatter；SD-01…SD-04 已按 T-10 差量沉淀（提交 `17e7438102`）。
+
+**复审结论**：`pass-with-named-open-items`——交付范围内无未披露的遗漏或 workaround；AC-02 与 AC-06 的部分性由两个具名待裁定项（取消/超时 A/B/C、AC 普通车道 ws2_32 审计）造成，已在 §10 与 KNOWN-DEBT（D-1147-01/02/03）登记，不阻塞本计划归档。
 
 - `stage: new | PLAN-1147 | revision: 1 | outcome: blocked | next: 用户审阅并确认草案后，work / T-01`。已对照既有规范、源码、旧夹具及固定组；实施尚未开始，无独立实现复审或运行收据。
 
