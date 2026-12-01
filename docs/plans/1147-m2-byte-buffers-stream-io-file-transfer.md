@@ -276,7 +276,7 @@ T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_
 
 T-05 剩余范围：
 
-2. **AC 普通车道**仍没有网络体。授权路由链接的是 `emit_platform_shim_coff()`（`uses_net=false`）；带网络体的变体是 `emit_platform_shim_with_net(true)`。已核实的第二道墙是 **PE 导入审计**：`audit_pe_imports_with` 只允许 `kernel32.dll` 与 `bcrypt.dll` 两个 DLL，遇到 `ws2_32.dll` 直接 `pe.audit.forbidden-dll`（`platform_io.rs:2060-2135`）；调度器车道的审计同样是 kernel32-only（`SCHED_KERNEL32_IMPORTS`），需要先查清它的网络 PE 今天如何通过审计（是否走延迟导入或未审计路径）。允许第三个 DLL 属安全相关契约变更，需单独裁定，不擅自放宽。
+2. **AC 普通车道**仍没有网络体。授权路由链接的是 `emit_platform_shim_coff()`（`uses_net=false`）；带网络体的变体是 `emit_platform_shim_with_net(true)`。已核实的第二道墙是 **PE 导入审计**：`audit_pe_imports_with` 只允许 `kernel32.dll` 与 `bcrypt.dll` 两个 DLL，遇到 `ws2_32.dll` 直接 `pe.audit.forbidden-dll`（`platform_io.rs:2060-2135`）；调度器车道的审计同样是 kernel32-only（`SCHED_KERNEL32_IMPORTS`），**已查明（2026-12-01，选项 (b) 的调查结果）**：调度器车道的网络 PE **今天没有任何导入审计**——`sched-runtime/src/net.rs` 直接使用 WinSock（`WSAStartup`/`WSAPoll` 等），但 `crates/native/tests` 里没有任何用例把网络 PE 送进 `audit_sched_pe_imports`；而该审计只允许 kernel32/bcrypt，真送进去会 `pe.audit.forbidden-dll: ws2_32.dll`。因此不存在可复用的既有策略，(a) 是一项**新的**车道级安全契约（允许 `ws2_32.dll` 及其最小符号集），需要用户裁定；本计划不擅自放宽。T-05 的 AC 网络腿保持未闭合。
 3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
