@@ -134,7 +134,7 @@ total_steps: 1
   - `owner_stage=work`。给 `MnDriver::build_checked` 增加能力入口（`native/src/driver.rs`），把能力传到 lowering 与执行期授权；用同一普通工程做文件往返正控与缺授权反控（无文件副作用）。AC-03。
 - [x] T-03 实现缓冲、受检区间与批量写入
   - `owner_stage=work`，依赖 T-01。不透明缓冲句柄、游标、端序与 varint、批量写入入口；换代后旧区间具名失败。V-01，含 64 KiB NUL 与无效 UTF-8。同时把 A2R/A2PY 探针的装配成本降到 10 秒门内或转入 `ace-toolchain`。AC-01。
-- [ ] T-04 取消与超时探针（探针与决策记录完成；流协定与 `copy` 待实现，见 §9 T-04 记录）
+- [x] T-04 取消与超时探针
   - 注：T-03 完成后的证据见 §9 的 T-03 记录。
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
 - [ ] T-05 交付各后端 TCP
@@ -251,7 +251,15 @@ r2 无待裁定项。若接缝要求改变全局授权模型或 MIR/ABI 所有�
   - (C) 规范裁定取消只在宿主层可观察，Auto 层只需区分"暂未就绪/超时/I/O 错误"，取消由运行终态与发布事务（T-07）保证。
 - 探针本身留下的边界：A2R 腿 9.4s 贴 10 秒门；取消探针只覆盖 AV（其他车道没有取消输入，作为缺口记录而不是跳过）。
 
-下一步（本任务内）：按可用面实现流协定与 `copy`（-10 暂未就绪、-4/-2/-8 错误、EOF、短写、零进展有界等待），把 (A)/(B)/(C) 作为待裁定项交回；T-07 的发布事务再补"发布前取消保目标、发布后迟到取消按已提交处理"。
+T-04 实现（提交 `7d84f3ae7f`）：`stdlib/ace/sys/bytestream.at` 的 `copy_stream(read_h, write_h, region, chunk, limit)`。一个循环跨平台端口：读 0 为 EOF；负状态是该侧的具名码；`-10` 有界重试后报 `-24 STALLED`；短写保留偏移继续；零进展的写同样报 STALLED 不忙等；`chunk`/`limit` 越界为 `-4 BAD_ARG`；`limit` 0 表示读到 EOF。全局运行预算不动。
+
+端口：A2R 新增 `a2x_mem_logical_len`（区域已分配长度，与 AV 台账 `logical_len` 同形）；A2PY 新增 `mem.logical_len` 端口（lowering 映射、运行时表与实现、目录）。
+
+证据（`io_1147.rs`）：4 KiB 文件拷贝，宿主逐字节回读一致——AV 2.5s、A2R 真实 rustc 12.9s、A2PY 真实 Python 11.5s；`limit` 300 截断到 300 字节；70000 的 chunk 返回 BAD_ARG。两个真实工具链腿已入 `ace-toolchain` 白名单。
+
+回归：`ace-native` lib 25/25、`infra-fixed` PASS。`ace-core` lib 有一条基面既有红 `packages_reject_private_access_const_assign_store_export_and_templates`（期望 `source.module-path`、实得 `source.module-missing`），已在 master `d48d169745` 上复现同样失败，与本改动无关。
+
+仍未解决、待裁定：取消在 Auto 层不可观察（(A) 新增取消轮询端口 / (B) 带调用方期限的读写 / (C) 规范裁定取消只作运行终态）。T-07 的发布事务再补"发布前取消保目标、发布后迟到取消按已提交处理"。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
