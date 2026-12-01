@@ -77,6 +77,13 @@ pub struct HostBinding {
     pub services: Vec<crate::acmod_host::HostServiceReceipt>,
 }
 
+impl HostBinding {
+    /// A resource constructor runs inside the module initializer.
+    pub fn bind_before_init(&self) -> bool {
+        self.table_abi == crate::acmod_host::ASSET_TABLE_ABI_NAME
+    }
+}
+
 /// The parts of a `.acmod.json` receipt a loader binds to.
 #[derive(Clone, Debug)]
 pub struct Receipt {
@@ -400,6 +407,12 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                         "receipt `host_services[]` names `{symbol}`, which is not a catalog service"
                     )));
                 }
+                if let Some(id) = crate::acmod_host::asset_service_id(symbol) {
+                    let spec = &crate::acmod_host::SERVICES[id as usize];
+                    if (sig, capability, suspend) != (spec.sig, spec.capability, spec.suspend) {
+                        return Err(mismatch(format!("invalid host signature for `{symbol}`")));
+                    }
+                }
                 if !seen.insert(symbol.to_string()) {
                     return Err(mismatch(format!(
                         "receipt `host_services[]` names `{symbol}` twice"
@@ -414,6 +427,19 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             }
             if list.is_empty() {
                 return Err(mismatch("receipt `host_services` is empty"));
+            }
+            let uses_assets = list
+                .iter()
+                .any(|service| crate::acmod_host::asset_service_id(&service.symbol).is_some());
+            let expected_abi = if uses_assets {
+                crate::acmod_host::ASSET_TABLE_ABI_NAME
+            } else {
+                crate::acmod_host::LEGACY_TABLE_ABI_NAME
+            };
+            if table_abi != expected_abi {
+                return Err(mismatch(format!(
+                    "receipt host services require `{expected_abi}`"
+                )));
             }
             if !symbols.insert(bind_entry.to_string()) {
                 return Err(mismatch(format!(

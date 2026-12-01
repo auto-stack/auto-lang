@@ -17,7 +17,13 @@ use ace_av_core::mir::{CalleeRef, MirInstr, MirModule};
 
 /// The table ABI tag a host writes into [`HostTable::abi`].
 pub const TABLE_ABI: u32 = 1;
-/// The export the host calls once per instance, after `init`.
+/// Same frame layout with the AGE identity services appended to the catalog.
+pub const ASSET_TABLE_ABI: u32 = 2;
+/// The frozen v1 prefix. Extending the catalog cannot change this count.
+pub const LEGACY_SERVICE_COUNT: u32 = 27;
+pub const LEGACY_TABLE_ABI_NAME: &str = "ac.host.table/1";
+pub const ASSET_TABLE_ABI_NAME: &str = "ac.host.table/2";
+/// One binding per instance. An AGE resource initializer needs it before init.
 pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
 /// The entry's answer when the attempt suspended (rolled back, replayable).
 pub const SUSPENDED: i32 = 1;
@@ -77,7 +83,14 @@ pub enum Shape {
     TextIntText,
     /// `(Str, I32) -> Bool`
     TextIntBool,
+    /// A confined AGE loader returning the nominal (SHA-256, byte length) port.
+    AssetIdentity { port: &'static str },
 }
+
+/// Asset result: `a` borrows exactly 64 hex bytes through the call, and `b`
+/// is the nonnegative file/closure byte count. The guest copies the digest.
+pub const ASSET_IDENTITY_RESULT: u32 = 5;
+pub const ASSET_DIGEST_BYTES: u32 = 64;
 
 /// One host service: symbol, signature and capability declared together.
 #[derive(Debug)]
@@ -345,6 +358,26 @@ pub const SERVICES: &[ServiceSpec] = &[
         false,
         Shape::TextIntText,
     ),
+    s(
+        ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL,
+        "(str)->TileMapAsset",
+        ace_core::source::age_resources::CAP_AGE2D_TILEMAP,
+        false,
+        false,
+        Shape::AssetIdentity {
+            port: ace_core::source::age_resources::TILE_MAP_PORT,
+        },
+    ),
+    s(
+        ace_core::source::age_resources::SCENE_ASSET_LOAD_SYMBOL,
+        "(str)->SceneAsset",
+        ace_core::source::age_resources::CAP_AGE3D_SCENE_ASSET,
+        false,
+        false,
+        Shape::AssetIdentity {
+            port: ace_core::source::age_resources::SCENE_ASSET_PORT,
+        },
+    ),
 ];
 
 /// The id of a host service symbol, or `None` when it is not one.
@@ -355,11 +388,19 @@ pub fn service_id(symbol: &str) -> Option<u32> {
         .map(|i| i as u32)
 }
 
+/// These calls already lower as typed logical imports for the AGE host lane.
+/// The AC state-root emitter binds them through its table, without DLL imports.
+pub(crate) fn asset_service_id(symbol: &str) -> Option<u32> {
+    service_id(symbol)
+        .filter(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
+}
+
 /// One argument or result word of a frame.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HostArg {
-    /// 0 empty, 1 borrowed text `(ptr, len)`, 2 `i64`, 3 `f64`, 4 `bool`.
+    /// 0 empty, 1 borrowed text `(ptr, len)`, 2 `i64`, 3 `f64`, 4 `bool`,
+    /// 5 borrowed AGE asset identity (64 hex bytes, resource length).
     pub kind: u32,
     pub a: u64,
     pub b: u64,
@@ -412,6 +453,16 @@ impl HostTable {
             call: Some(call),
         }
     }
+
+    pub fn with_assets(
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        Self {
+            abi: ASSET_TABLE_ABI,
+            ..Self::new(SERVICES.len() as u32, ctx, call)
+        }
+    }
 }
 
 /// What a module needs from the host, derived from its MIR.
@@ -428,6 +479,11 @@ pub struct Profile {
 impl Profile {
     pub fn uses_host(&self) -> bool {
         !self.services.is_empty()
+    }
+    pub fn uses_assets(&self) -> bool {
+        self.services
+            .iter()
+            .any(|&id| matches!(SERVICES[id as usize].shape, Shape::AssetIdentity { .. }))
     }
     pub fn suspends(&self) -> bool {
         !self.suspend_symbols.is_empty()
@@ -474,8 +530,18 @@ pub fn profile(module: &MirModule) -> Profile {
     for (fi, f) in module.funcs.iter().enumerate() {
         for b in &f.blocks {
             for i in &b.instrs {
-                let host = match i {
-                    MirInstr::HttpCall { host, .. } | MirInstr::PlatformCall { host, .. } => *host,
+                let service = match i {
+                    MirInstr::HttpCall { host, .. } | MirInstr::PlatformCall { host, .. } => module
+                        .host_imports
+                        .get(*host as usize)
+                        .and_then(|spec| service_id(&spec.symbol)),
+                    MirInstr::Call {
+                        callee: CalleeRef::Import(import),
+                        ..
+                    } => module
+                        .imports
+                        .get(*import as usize)
+                        .and_then(|spec| asset_service_id(&spec.symbol)),
                     MirInstr::Call { callee, .. } | MirInstr::CreateClosure { callee, .. } => {
                         if let CalleeRef::Func(t) = callee {
                             callers.push((fi, *t as usize));
@@ -484,10 +550,7 @@ pub fn profile(module: &MirModule) -> Profile {
                     }
                     _ => continue,
                 };
-                let Some(spec) = module.host_imports.get(host as usize) else {
-                    continue;
-                };
-                if let Some(id) = service_id(&spec.symbol) {
+                if let Some(id) = service {
                     services.insert(id);
                     if SERVICES[id as usize].suspend {
                         direct.insert(name_of(fi));

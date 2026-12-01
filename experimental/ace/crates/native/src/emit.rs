@@ -252,7 +252,11 @@ fn exit_sig_for(conv: CallConv) -> Signature {
 /// controlled rejection. Rejected here with codegen count 0 — never NOP'd
 /// past.
 pub fn admit_unit(unit: &MirModule) -> Result<(), MnError> {
-    admit_unit_shape(unit)?;
+    admit_unit_in_mode(unit, lower::LowerMode::Legacy)
+}
+
+fn admit_unit_in_mode(unit: &MirModule, mode: lower::LowerMode) -> Result<(), MnError> {
+    admit_unit_shape(unit, mode)?;
     if has_foreign(unit) {
         return Err(MnError::Unsupported(
             "foreign.authority",
@@ -539,7 +543,7 @@ pub fn admit_sched_unit(unit: &MirModule) -> Result<(), MnError> {
     Ok(())
 }
 
-fn admit_unit_shape(unit: &MirModule) -> Result<(), MnError> {
+fn admit_unit_shape(unit: &MirModule, mode: lower::LowerMode) -> Result<(), MnError> {
     // PLAN-961: the closures profile (the numeric source surface's MIR
     // family) joins the admitted set — its numeric emission rides the
     // same object lane.
@@ -606,6 +610,9 @@ fn admit_unit_shape(unit: &MirModule) -> Result<(), MnError> {
         }
     }
     for imp in &unit.imports {
+        if stateful_asset_import(mode, &imp.symbol) {
+            continue;
+        }
         symbols::import_symbol(&unit.owner, &imp.symbol)?;
     }
     // Touched wide CONSTANTS (freeze §4/§7): R2-N stays closed — a Const
@@ -623,6 +630,12 @@ fn admit_unit_shape(unit: &MirModule) -> Result<(), MnError> {
         }
     }
     Ok(())
+}
+
+fn stateful_asset_import(mode: lower::LowerMode, symbol: &str) -> bool {
+    mode == lower::LowerMode::Stateful
+        && crate::acmod_host::host_present()
+        && crate::acmod_host::asset_service_id(symbol).is_some()
 }
 
 /// One emitted unit object: the COFF bytes plus the declared identities
@@ -1104,7 +1117,7 @@ fn emit_unit_coff_mode(
     } else if console {
         admit_console_unit(unit)?;
     } else if let Some(environment) = environment {
-        admit_unit_shape(unit)?;
+        admit_unit_shape(unit, mode)?;
         if let Some(resources) = resources {
             crate::foreign_lower::admit_reserved(unit, environment, resources)?;
         } else {
@@ -1112,7 +1125,7 @@ fn emit_unit_coff_mode(
                 .map_err(|e| MnError::Unsupported("foreign.authority", e))?;
         }
     } else {
-        admit_unit(unit)?;
+        admit_unit_in_mode(unit, mode)?;
         // PLAN-1163 (T-03): the language lane's host-call door — every live
         // HostCall must index a declared console/1 import the shared
         // av-core host contract knows, and any PlatformCall must resolve
@@ -1155,16 +1168,18 @@ fn emit_unit_coff_mode(
     let mut import_ids = Vec::with_capacity(unit.imports.len());
     let mut import_syms = Vec::with_capacity(unit.imports.len());
     for (ii, imp) in unit.imports.iter().enumerate() {
-        // PLAN-1067: the scheduler intrinsics are lowered into SCHED_*
-        // operations, so their declared import entries are INERT — they are
-        // never called and never resolve to a guest unit symbol. The slot
-        // stays index-aligned with `unit.imports` (Call indices never move).
+        // A table call has no imported object symbol. Leave its MIR index
+        // reserved so other call indices remain unchanged.
+        if stateful_asset_import(mode, &imp.symbol) {
+            import_ids.push(None);
+            continue;
+        }
         if sched.is_some() && imp.symbol.starts_with("__sched_") {
             let inert = format!("mn.sched.inert.{ii}");
             let id = om
                 .declare_function(&inert, Linkage::Import, &Signature::new(conv))
                 .map_err(|e| MnError::Backend(format!("declare inert import {ii}: {e}")))?;
-            import_ids.push(id);
+            import_ids.push(Some(id));
             continue;
         }
         let logical = symbols::import_symbol(&unit.owner, &imp.symbol)?;
@@ -1182,7 +1197,7 @@ fn emit_unit_coff_mode(
         let id = om
             .declare_function(&logical, Linkage::Import, &sig)
             .map_err(|e| MnError::Backend(format!("declare import {}: {e}", logical)))?;
-        import_ids.push(id);
+        import_ids.push(Some(id));
         import_syms.push((imp.symbol.clone(), logical));
     }
     for block in &f.blocks {

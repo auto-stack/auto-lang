@@ -785,9 +785,21 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
     }
 
     // PLAN-1172: `acmod.host.bind.v1 (state, table) -> i32`. The host calls
-    // it once per instance after `init`: the table's shape is checked, then
-    // its pointer is written into the root's host region.
+    // it once per opened instance: the table's shape is checked, then its
+    // pointer is written into the root's host region.
     if layout.host_off != 0 {
+        let uses_assets = crate::acmod_host::profile(module).uses_assets();
+        let (table_abi, service_count) = if uses_assets {
+            (
+                crate::acmod_host::ASSET_TABLE_ABI,
+                crate::acmod_host::SERVICES.len() as u32,
+            )
+        } else {
+            (
+                crate::acmod_host::TABLE_ABI,
+                crate::acmod_host::LEGACY_SERVICE_COUNT,
+            )
+        };
         define_export!(
             om,
             crate::acmod_host::BIND_SYMBOL,
@@ -813,18 +825,14 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 }
                 // `abi`, `count` and `call` must describe this catalog.
                 let abi = fb.ins().load(types::I32, flags, table, 0);
-                let wrong_abi = fb.ins().icmp_imm(
-                    IntCC::NotEqual,
-                    abi,
-                    i64::from(crate::acmod_host::TABLE_ABI),
-                );
+                let wrong_abi = fb
+                    .ins()
+                    .icmp_imm(IntCC::NotEqual, abi, i64::from(table_abi));
                 refuse_unless!(wrong_abi, crate::acmod_host::ST_FRAME);
                 let count = fb.ins().load(types::I32, flags, table, 4);
-                let wrong_count = fb.ins().icmp_imm(
-                    IntCC::NotEqual,
-                    count,
-                    i64::from(crate::acmod_host::SERVICES.len() as u32),
-                );
+                let wrong_count =
+                    fb.ins()
+                        .icmp_imm(IntCC::NotEqual, count, i64::from(service_count));
                 refuse_unless!(wrong_count, crate::acmod_host::ST_FRAME);
                 let call = fb.ins().load(types::I64, flags, table, 16);
                 let no_call = fb.ins().icmp_imm(IntCC::Equal, call, 0);
@@ -1310,6 +1318,8 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
 /// PLAN-1172: what an entry's transaction needs beyond the text epoch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EntryHost {
+    /// The host opens and binds an AGE asset root before this init wrapper.
+    pub bind_before_init: bool,
     /// The body can reach a pending host call (it may answer `SUSPENDED`).
     pub suspend: bool,
     /// Suspend-capable and the root holds list cells: snapshot them.
@@ -1367,6 +1377,22 @@ pub fn emit_entry_wrapper_coff(
     let begin_id = i32_fn(&mut om, "ac_rt_epoch_begin", vec![types::I64])?;
     let commit_id = i32_fn(&mut om, "ac_rt_epoch_commit", no_args.clone())?;
     let rollback_id = i32_fn(&mut om, "ac_rt_epoch_rollback", no_args.clone())?;
+    let mut package_init = Vec::new();
+    if host.bind_before_init {
+        for &ordinal in &module.init {
+            let function = &module.funcs[ordinal as usize];
+            let symbol = crate::symbols::function_symbol(&module.owner, &function.name);
+            if symbol != target {
+                let signature = emit::cranelift_sig_of_stateful(module, function.sig, conv())?;
+                let id = om
+                    .declare_function(&symbol, Linkage::Import, &signature)
+                    .map_err(|error| {
+                        MnError::Backend(format!("declare initializer {symbol}: {error}"))
+                    })?;
+                package_init.push(id);
+            }
+        }
+    }
     let layout = layout(module)?;
     let lists = host.lists.then(|| {
         (
@@ -1472,7 +1498,23 @@ pub fn emit_entry_wrapper_coff(
                     }
                 };
             }
-            if is_init {
+            if host.bind_before_init {
+                let flags = MemFlags::new();
+                let table = fb.ins().load(
+                    types::I64,
+                    flags,
+                    state,
+                    layout.host_off as i32 + HOST_TABLE_OFF,
+                );
+                let unbound = fb.ins().icmp_imm(IntCC::Equal, table, 0);
+                let status = fb
+                    .ins()
+                    .iconst(types::I32, i64::from(crate::acmod_host::ST_UNBOUND));
+                let bound = fb.create_block();
+                fb.ins()
+                    .brif(unbound, pre_fail, &[status.into()], bound, &[]);
+                fb.switch_to_block(bound);
+            } else if is_init {
                 let open = om.declare_func_in_func(open_id, fb.func);
                 let call = fb.ins().call(open, &[state]);
                 negative!(fb.inst_results(call)[0], pre_fail);
@@ -1508,6 +1550,11 @@ pub fn emit_entry_wrapper_coff(
                 let begin = om.declare_func_in_func(begin, fb.func);
                 let call = fb.ins().call(begin, &[]);
                 open_failed!(fb.inst_results(call)[0], None);
+            }
+            for &id in &package_init {
+                let initializer = om.declare_func_in_func(id, fb.func);
+                let call = fb.ins().call(initializer, &[state]);
+                negative!(fb.inst_results(call)[0], post_fail);
             }
             let body = om.declare_func_in_func(target_id, fb.func);
             // The body's leading return is its status word: a negative

@@ -129,12 +129,12 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     pub(super) fn emit_host_call(
         &mut self,
         service: u32,
-        shape: Shape,
-        host_import: u32,
+        sig: u32,
         args: &[u32],
         dst: u32,
     ) -> Result<(), String> {
         let spec = &host::SERVICES[service as usize];
+        let shape = spec.shape;
         let state = self
             .state
             .ok_or_else(|| "host service call without a state root".to_string())?;
@@ -197,10 +197,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
         let sig = self
             .unit
-            .host_imports
-            .get(host_import as usize)
-            .and_then(|h| self.unit.sig_of(h.sig))
-            .ok_or_else(|| format!("host import {host_import} signature missing"))?;
+            .sig_of(sig)
+            .ok_or_else(|| format!("host service `{}` signature missing", spec.symbol))?;
+        let result_type = sig.result;
         // The catalog's shape and the call's MIR signature must agree.
         let wants_text = matches!(
             shape,
@@ -347,7 +346,86 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let zero = self.fb.ins().iconst(types::I32, 0);
                 self.def_scalar(dst, zero)?;
             }
+            Shape::AssetIdentity { port } => {
+                self.emit_asset_identity(dst, result_type, port, status, out, a)?;
+            }
         }
+        Ok(())
+    }
+
+    fn emit_asset_identity(
+        &mut self,
+        dst: u32,
+        result_type: u32,
+        port: &str,
+        status: Value,
+        out: Value,
+        digest: Value,
+    ) -> Result<(), String> {
+        let MirType::Record(record) = self.mir_type(result_type)?.clone() else {
+            return Err(format!(
+                "ac.host.shape: {port} must return a nominal record"
+            ));
+        };
+        let [sha, byte_length] = record.fields.as_slice() else {
+            return Err(format!(
+                "ac.host.shape: {port} must return exactly two fields"
+            ));
+        };
+        if record.name != format!("t_rec_{port}")
+            || sha.name != "sha256"
+            || byte_length.name != "byte_length"
+            || !matches!(self.mir_type(sha.ty)?, MirType::Str)
+            || !matches!(self.mir_type(byte_length.ty)?, MirType::I32)
+        {
+            return Err(format!("ac.host.shape: invalid {port} result {record:?}"));
+        }
+        let flags = MemFlags::new();
+        let kind = self.fb.ins().load(types::I32, flags, out, A_KIND);
+        let length = self.fb.ins().load(types::I64, flags, out, A_B);
+        let bad_kind = self.fb.ins().icmp_imm(
+            IntCC::NotEqual,
+            kind,
+            i64::from(host::ASSET_IDENTITY_RESULT),
+        );
+        let null_digest = self.fb.ins().icmp_imm(IntCC::Equal, digest, 0);
+        let bad_length =
+            self.fb
+                .ins()
+                .icmp_imm(IntCC::UnsignedGreaterThan, length, i64::from(i32::MAX));
+        let bad_status = self.fb.ins().icmp_imm(IntCC::NotEqual, status, 0);
+        let invalid = self.fb.ins().bor(bad_kind, null_digest);
+        let invalid = self.fb.ins().bor(invalid, bad_length);
+        let invalid = self.fb.ins().bor(invalid, bad_status);
+        let fail = self.ensure_status_fail_block();
+        let valid = self.fb.create_block();
+        let reason = self.fb.ins().iconst(types::I32, i64::from(host::ST_FRAME));
+        self.fb
+            .ins()
+            .brif(invalid, fail, &[reason.into()], valid, &[]);
+        self.fb.seal_block(valid);
+        self.fb.switch_to_block(valid);
+
+        let digest_len = self
+            .fb
+            .ins()
+            .iconst(types::I32, i64::from(host::ASSET_DIGEST_BYTES));
+        let (owned_digest, owned_len) = self.abic_call(
+            "ac_rt_own_from_lit",
+            &[types::I64, types::I32],
+            &[digest, digest_len],
+        )?;
+        self.negative_guard(owned_len)?;
+        let layout = layout::record_layout(self.unit, result_type, &record, &mut self.layouts)
+            .map_err(|error| format!("asset identity layout: {error:?}"))?;
+        let address = self.agg_addr(dst)?;
+        let len32 = self.fb.ins().ireduce(types::I32, length);
+        let hash_off = layout.field_off[0] as i32;
+        self.fb.ins().store(flags, owned_digest, address, hash_off);
+        self.fb.ins().store(flags, owned_len, address, hash_off + 8);
+        self.fb
+            .ins()
+            .store(flags, len32, address, layout.field_off[1] as i32);
         Ok(())
     }
 }

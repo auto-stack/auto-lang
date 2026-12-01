@@ -215,7 +215,7 @@ pub fn emit_function(
         unit,
         om,
         fid,
-        import_ids,
+        &import_ids.iter().copied().map(Some).collect::<Vec<_>>(),
         trace_ids,
         exit_id,
         ctx,
@@ -236,7 +236,7 @@ pub fn emit_function_with(
     unit: &MirModule,
     om: &mut cranelift_object::ObjectModule,
     _fid: cranelift_module::FuncId,
-    import_ids: &[cranelift_module::FuncId],
+    import_ids: &[Option<cranelift_module::FuncId>],
     trace_ids: &[(String, cranelift_module::FuncId)],
     exit_id: cranelift_module::FuncId,
     ctx: &mut cranelift_codegen::Context,
@@ -534,8 +534,10 @@ pub fn emit_function_with(
 
     // Function refs for imports.
     for (i, id) in import_ids.iter().enumerate() {
-        let r = fx.om.declare_func_in_func(*id, fx.fb.func);
-        fx.import_refs.insert(i as u32, r);
+        if let Some(id) = id {
+            let r = fx.om.declare_func_in_func(*id, fx.fb.func);
+            fx.import_refs.insert(i as u32, r);
+        }
     }
     for (sym, id) in trace_ids {
         let r = fx.om.declare_func_in_func(*id, fx.fb.func);
@@ -3510,6 +3512,11 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .imports
                     .get(*ii as usize)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
+                if let Some(service) = crate::acmod_host::asset_service_id(&imp.symbol)
+                    .filter(|_| self.mode == LowerMode::Stateful)
+                {
+                    return self.emit_host_call(service, imp.sig, args, *dst);
+                }
                 // PLAN-1172: checked after each `emit_checked_call` below.
                 self.call_suspends = self.mode == LowerMode::Stateful
                     && crate::acmod_host::symbol_suspends(&imp.symbol);
@@ -4734,8 +4741,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                                      widget-host service (AC-HOST) and is outside this lane"
                                 )
                             })?;
-                        let shape = crate::acmod_host::SERVICES[service as usize].shape;
-                        self.emit_host_call(service, shape, *host, args, *dst)?
+                        let sig = self.unit.host_imports[*host as usize].sig;
+                        self.emit_host_call(service, sig, args, *dst)?
                     }
                     _ => {
                         return Err(format!(
@@ -4802,8 +4809,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 let service = crate::acmod_host::service_id(&symbol).ok_or_else(|| {
                     format!("http.client/1 call `{symbol}` is not a host service of this lane")
                 })?;
-                let shape = crate::acmod_host::SERVICES[service as usize].shape;
-                self.emit_host_call(service, shape, *host, args, *dst)?
+                let sig = self.unit.host_imports[*host as usize].sig;
+                self.emit_host_call(service, sig, args, *dst)?
             }
             // PLAN-108（T-03b M1）：Http 效应不在 native 面（组件事件程序由
             // AV 执行器直链；具名拒绝）。

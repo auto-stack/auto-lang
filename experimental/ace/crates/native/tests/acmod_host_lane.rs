@@ -367,7 +367,11 @@ impl Lane {
             receipt,
             module: Some(module),
             root,
-            table: Box::new(HostTable::new(SERVICES.len() as u32, 0, table_call)),
+            table: Box::new(HostTable::new(
+                acmod_host::LEGACY_SERVICE_COUNT,
+                0,
+                table_call,
+            )),
             in_flight: None,
         })
     }
@@ -610,13 +614,13 @@ fn bind_refuses_a_foreign_table_and_a_second_binding() {
     }
     let mut lane = Lane::built(IMMEDIATE, "bind_shape");
     assert_eq!(lane.init(), 0);
-    let mut wrong_abi = HostTable::new(SERVICES.len() as u32, 0, table_call);
+    let mut wrong_abi = HostTable::new(acmod_host::LEGACY_SERVICE_COUNT, 0, table_call);
     wrong_abi.abi = 2;
     assert_eq!(lane.bind_with(&wrong_abi), acmod_host::ST_FRAME);
-    let mut short = HostTable::new(SERVICES.len() as u32, 0, table_call);
+    let mut short = HostTable::new(acmod_host::LEGACY_SERVICE_COUNT, 0, table_call);
     short.count = 3;
     assert_eq!(lane.bind_with(&short), acmod_host::ST_FRAME);
-    let mut no_call = HostTable::new(SERVICES.len() as u32, 0, table_call);
+    let mut no_call = HostTable::new(acmod_host::LEGACY_SERVICE_COUNT, 0, table_call);
     no_call.call = None;
     assert_eq!(lane.bind_with(&no_call), acmod_host::ST_FRAME);
     assert_eq!(lane.call("Line"), acmod_host::ST_UNBOUND, "still unbound");

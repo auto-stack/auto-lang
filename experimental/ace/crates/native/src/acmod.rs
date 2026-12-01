@@ -568,14 +568,36 @@ fn build_root_from_program(
             }
         }
     }
+    let host = crate::acmod_host::profile(&module);
+    if host.uses_assets() {
+        let globals = program.checked.module_globals().ok_or_else(|| {
+            MnError::Unsupported(
+                "acmod.state.asset-initializer",
+                "AGE asset calls require a checked package initialization order".into(),
+            )
+        })?;
+        let mut package_init = Vec::with_capacity(globals.init_fns.len());
+        for name in &globals.init_fns {
+            let name = format!("d_{name}");
+            let index = module
+                .funcs
+                .iter()
+                .position(|function| function.name == name)
+                .ok_or_else(|| {
+                    MnError::Unsupported(
+                        "acmod.state.asset-initializer",
+                        format!("missing checked package initializer `{name}`"),
+                    )
+                })?;
+            package_init.push(index as u32);
+        }
+        module.init.splice(..0, package_init);
+    }
     ace_av_core::mir_verify::verify_mir(&module)
         .map_err(|e| MnError::Unsupported("component-mir", format!("{e:?}")))?;
     // The state-root admission (scalar carriers in this step, MIR zero-arg
     // initializers, no closure surface).
     emit::admit_stateful_module(&module)?;
-    // PLAN-1172: the host services this module touches decide the host
-    // region, the bind export and which entries can suspend.
-    let host = crate::acmod_host::profile(&module);
 
     // The root lane's entry wrappers and state support import the call epoch
     // (`ac_rt_epoch_*`) and the owned-value release, both of which live in
@@ -1109,8 +1131,13 @@ fn receipt_json_root(
                 })
                 .collect();
             out.push_str(&format!(
-                "  \"host\": {{\"bind_entry\": \"{}\", \"table_abi\": \"ac.host.table/1\", \"suspend_status\": {}}},\n",
+                "  \"host\": {{\"bind_entry\": \"{}\", \"table_abi\": \"{}\", \"suspend_status\": {}}},\n",
                 crate::acmod_host::BIND_SYMBOL,
+                if host.uses_assets() {
+                    crate::acmod_host::ASSET_TABLE_ABI_NAME
+                } else {
+                    crate::acmod_host::LEGACY_TABLE_ABI_NAME
+                },
                 crate::acmod_host::SUSPENDED
             ));
             out.push_str(&format!("  \"host_services\": [{}],\n", rows.join(", ")));
@@ -1168,7 +1195,10 @@ fn entry_host(
     def_id: &str,
     kind: AcmodEntryKind,
 ) -> Result<crate::acmod_state::EntryHost, MnError> {
-    let mut out = crate::acmod_state::EntryHost::default();
+    let mut out = crate::acmod_state::EntryHost {
+        bind_before_init: kind == AcmodEntryKind::Init && host.uses_assets(),
+        ..Default::default()
+    };
     if !host
         .suspend_symbols
         .contains(&symbols::function_symbol(&module.owner, def_id))
