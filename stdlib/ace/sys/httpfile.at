@@ -3,6 +3,7 @@ use std.httpwire.head_end_of
 use std.httpwire.status_of
 use std.httpwire.content_length_of
 use std.httpwire.content_range_start
+use std.httpwire.chunked_of
 use std.httpwire.if_range_state
 use std.sysplat_win.pf_open
 use std.sysplat_win.pf_read_some
@@ -192,26 +193,38 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str, r
     }
     let head = hprops
     let len = content_length_of(window, have)
-    let r1 = receipt_progress(receipt, status, len, ro, head)
-    if (len < 0) {
+    let chunked = chunked_of(window, have)
+    if (len < -1) {
         let c5 = net_tcp_close(sock)
         return 1600 - len
     }
-    let avail = have - head
+    let r1 = receipt_progress(receipt, status, len, ro, head)
 
     let h = pf_open(staging, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
     if (h < 0) {
         let c6 = net_tcp_close(sock)
         return 1700 - h
     }
-    let body_rc = pump_body(h, sock, window, head, tmp, len, 0, avail)
+    var body_err = 0
+    var body_len = len
+    if (chunked == 1) {
+        let r = chunk_size(h, sock, window, have, head, 0, tmp, 8192, 0, 0)
+        if (r < 0) { body_err = r } else { body_len = r }
+    } else {
+        if (len >= 0) {
+            body_err = pump_body(h, sock, window, head, tmp, len, 0, have - head)
+        } else {
+            let r = pump_to_eof(h, sock, window, have, head, tmp, 0)
+            if (r < 0) { body_err = r } else { body_len = r }
+        }
+    }
     let fl = pf_flush(h)
     let ch = pf_close(h)
     let c7 = net_tcp_close(sock)
     let frees = mem_free(window)
     let free2 = mem_free(tmp)
-    if (body_rc != 0) {
-        return 1800 - body_rc
+    if (body_err != 0) {
+        return 1800 - body_err
     }
     if (fl != 0) {
         return 2000 - fl
@@ -222,7 +235,12 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str, r
     if (c7 != 0) {
         return 2200 - c7
     }
-    let rb = receipt_body(receipt, len, len)
+    if (len >= 0) {
+        let rb0 = receipt_body(receipt, len, len)
+    } else {
+        let r1b = receipt_progress(receipt, status, body_len, ro, head)
+        let rb1 = receipt_body(receipt, body_len, body_len)
+    }
     return 0
 }
 
@@ -754,4 +772,187 @@ pub fn upload_file(host Str, port int, path Str, head List<int>, part List<int>,
         return 0
     }
     return ERR_UPLOAD_STATUS()
+}
+
+// ---- response framing: chunked and EOF-delimited bodies (T-09) ------------
+//
+// A `Content-Length` body is the plain path above. `Transfer-Encoding:
+// chunked` is decoded here (size lines, CRLF per chunk, trailers) and a
+// response with neither header is accepted as an EOF-delimited body because
+// every request this library sends carries `Connection: close`.
+//
+//   -25 truncated/malformed framing (reused)
+
+fn hex_digit(b int) int {
+    if (b >= 48 && b <= 57) {
+        return b - 48
+    }
+    if (b >= 65 && b <= 70) {
+        return b - 55
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87
+    }
+    return -1
+}
+
+// Pulls more bytes into `window`; returns the new valid length or a negative
+// status (0 from the socket = peer closed).
+fn refill(sock int, window int, cap int, tmp int, tmp_size int) int {
+    let got = read_retry(sock, tmp, tmp_size, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return ERR_TRUNCATED()
+    }
+    if (got > cap) {
+        return ERR_TRUNCATED()
+    }
+    let moved = copy_slot(window, 0, tmp, got, 0)
+    return got
+}
+
+// Writes `left` chunk bytes from the window first, then from the socket.
+fn chunk_data(h int, sock int, window int, have int, pos int, left int, total int, tmp int, cap int) int {
+    if (left <= 0) {
+        return chunk_crlf(h, sock, window, have, pos, total, tmp, cap)
+    }
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_data(h, sock, window, more, 0, left, total, tmp, cap)
+    }
+    var n = have - pos
+    if (n > left) {
+        n = left
+    }
+    let w = pf_write_some(h, window, pos, n)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return chunk_data(h, sock, window, have, pos + w, left - w, total + w, tmp, cap)
+}
+
+// The CRLF that closes a chunk's data.
+fn chunk_crlf(h int, sock int, window int, have int, pos int, total int, tmp int, cap int) int {
+    if (have - pos < 2) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_crlf(h, sock, window, more, 0, total, tmp, cap)
+    }
+    if (mem_read_u8(window, pos) != 13 || mem_read_u8(window, pos + 1) != 10) {
+        return ERR_TRUNCATED()
+    }
+    return chunk_size(h, sock, window, have, pos + 2, total, tmp, cap, 0, 0)
+}
+
+// Skips trailer lines up to (and including) the empty line.
+fn chunk_trailers(sock int, window int, have int, pos int, tmp int, cap int, rounds int) int {
+    if (rounds >= 32) {
+        return ERR_TRUNCATED()
+    }
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_trailers(sock, window, more, 0, tmp, cap, rounds)
+    }
+    let b = mem_read_u8(window, pos)
+    if (b == 13) {
+        if (have - pos < 2) {
+            let more = refill(sock, window, cap, tmp, 4096)
+            if (more < 0) {
+                return more
+            }
+            return chunk_trailers(sock, window, more, 0, tmp, cap, rounds)
+        }
+        if (mem_read_u8(window, pos + 1) != 10) {
+            return ERR_TRUNCATED()
+        }
+        return 0
+    }
+    return skip_line(sock, window, have, pos, tmp, cap, rounds)
+}
+
+fn skip_line(sock int, window int, have int, pos int, tmp int, cap int, rounds int) int {
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return skip_line(sock, window, more, 0, tmp, cap, rounds)
+    }
+    if (mem_read_u8(window, pos) == 13) {
+        return chunk_trailers(sock, window, have, pos, tmp, cap, rounds + 1)
+    }
+    return skip_line(sock, window, have, pos + 1, tmp, cap, rounds)
+}
+
+// A hex size line; `acc` is the size so far, `digits` how many digits seen.
+fn chunk_size(h int, sock int, window int, have int, pos int, total int, tmp int, cap int, acc int, digits int) int {
+    if (pos >= have) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_size(h, sock, window, more, 0, total, tmp, cap, acc, digits)
+    }
+    let b = mem_read_u8(window, pos)
+    let d = hex_digit(b)
+    if (d >= 0) {
+        if (digits >= 8) {
+            return ERR_TRUNCATED()
+        }
+        return chunk_size(h, sock, window, have, pos + 1, total, tmp, cap, acc * 16 + d, digits + 1)
+    }
+    if (b != 13 || digits == 0) {
+        return ERR_TRUNCATED()
+    }
+    if (have - pos < 2) {
+        let more = refill(sock, window, cap, tmp, 4096)
+        if (more < 0) {
+            return more
+        }
+        return chunk_size(h, sock, window, more, 0, total, tmp, cap, acc, digits)
+    }
+    if (mem_read_u8(window, pos + 1) != 10) {
+        return ERR_TRUNCATED()
+    }
+    if (acc == 0) {
+        let t = chunk_trailers(sock, window, have, pos + 2, tmp, cap, 0)
+        if (t != 0) {
+            return t
+        }
+        return total
+    }
+    return chunk_data(h, sock, window, have, pos + 2, acc, total, tmp, cap)
+}
+
+// Writes everything still in the window, then every byte until EOF.
+fn pump_to_eof(h int, sock int, window int, have int, pos int, tmp int, total int) int {
+    if (pos < have) {
+        let w = pf_write_some(h, window, pos, have - pos)
+        if (w <= 0) {
+            return ERR_BODY_WRITE()
+        }
+        return pump_to_eof(h, sock, window, have, pos + w, tmp, total + w)
+    }
+    let got = read_retry(sock, tmp, 4096, 0)
+    if (got < 0) {
+        return got
+    }
+    if (got == 0) {
+        return total
+    }
+    let w = pf_write_some(h, tmp, 0, got)
+    if (w <= 0) {
+        return ERR_BODY_WRITE()
+    }
+    return pump_to_eof(h, sock, window, have, pos, tmp, total + w)
 }

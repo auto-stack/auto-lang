@@ -1267,3 +1267,142 @@ fn http_1147_c03_upload_a2py() {
     let body_start = req.windows(4).position(|w| w == [13, 10, 13, 10]).unwrap() + 4;
     assert!(req[body_start..].windows(300).any(|w| w == &full[..]), "A2PY part carries the file");
 }
+
+// ---- response framing: chunked and EOF-delimited bodies ------------------
+
+/// A chunked peer: `Transfer-Encoding: chunked`, chunks of `chunk` bytes.
+fn http_peer_chunked(
+    full: Vec<u8>,
+    chunk: usize,
+) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        let mut head: Vec<u8> = Vec::new();
+        head.extend_from_slice(b"HTTP/1.1 200 OK");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Transfer-Encoding: chunked");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Connection: close");
+        head.extend_from_slice(&[13, 10, 13, 10]);
+        let _ = conn.write_all(&head);
+        for part in full.chunks(chunk) {
+            let mut line = format!("{:x}", part.len()).into_bytes();
+            line.extend_from_slice(&[13, 10]);
+            let _ = conn.write_all(&line);
+            let _ = conn.write_all(part);
+            let _ = conn.write_all(&[13, 10]);
+        }
+        let _ = conn.write_all(b"0\r\n\r\n");
+        let _ = conn.flush();
+        full.len()
+    });
+    (addr, handle)
+}
+
+/// An EOF-delimited peer: no Content-Length, no Transfer-Encoding, close.
+fn http_peer_eof(full: Vec<u8>) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        let mut head: Vec<u8> = Vec::new();
+        head.extend_from_slice(b"HTTP/1.1 200 OK");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Connection: close");
+        head.extend_from_slice(&[13, 10, 13, 10]);
+        let _ = conn.write_all(&head);
+        let _ = conn.write_all(&full);
+        let _ = conn.flush();
+        full.len()
+    });
+    (addr, handle)
+}
+
+#[test]
+fn httpfile_1147_get_chunked_body_commits_av() {
+    let dir = scratch("chunked");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    let (addr, peer) = http_peer_chunked(full.clone(), 100);
+    let prod = compile(&src(addr.port(), &fwd(&staging), &fwd(&dst), 0));
+    let v = run_av(&prod, "chunked_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] chunked v={v:?} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "a chunked body commits");
+    assert_eq!(disk, full, "the de-chunked payload is the target");
+    assert!(!staged, "staging consumed");
+}
+
+#[test]
+fn httpfile_1147_get_eof_body_commits_av() {
+    let dir = scratch("eof");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    let (addr, peer) = http_peer_eof(full.clone());
+    let prod = compile(&src(addr.port(), &fwd(&staging), &fwd(&dst), 0));
+    let v = run_av(&prod, "eof_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] eof v={v:?} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "an EOF-delimited body commits");
+    assert_eq!(disk, full, "the target is the whole body");
+}
+
+#[test]
+fn http_1147_c04_chunked_totals_av() {
+    let dir = scratch("c04_chunked");
+    let dst = dir.join("c04.bin");
+    let full = body(300);
+    let (addr, peer) = http_peer_chunked(full.clone(), 64);
+    let prod = compile(&compat_c04_src(addr.port(), &fwd(&dst), 200, 300, 0, 0));
+    let v = run_av(&prod, "c04_chunked_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] C-04 chunked v={v:?} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "C-04 reports the de-chunked payload as bytes/total");
+    assert_eq!(disk, full, "the target is the de-chunked body");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_get_chunked_body_a2r() {
+    let dir = scratch("a2r_chunked");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    let (addr, peer) = http_peer_chunked(full.clone(), 100);
+    let text = run_a2r(&src(addr.port(), &fwd(&staging), &fwd(&dst), 0), "a2r_chunked");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] A2R chunked {text} served={served} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2R chunked commit: {text}");
+    assert_eq!(disk, full, "A2R de-chunked target");
+}
