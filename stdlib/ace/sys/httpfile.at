@@ -2,13 +2,17 @@ use std.bytes.byte_at
 use std.httpwire.head_end_of
 use std.httpwire.status_of
 use std.httpwire.content_length_of
+use std.httpwire.content_range_start
 use std.sysplat_win.pf_open
+use std.sysplat_win.pf_read_some
 use std.sysplat_win.pf_write_some
 use std.sysplat_win.pf_delete
 use std.sysplat_win.pf_publish
 use std.sysplat_win.pf_flush
 use std.sysplat_win.pf_close
+use std.sysplat_win.OPEN_READ
 use std.sysplat_win.OPEN_WRITE
+use std.sysplat_win.OPEN_APPEND
 use std.sysplat_win.OPEN_CREATE
 use std.sysplat_win.OPEN_TRUNCATE
 use std.time.sleep_ms
@@ -206,4 +210,148 @@ pub fn download_to_staging(host Str, port int, request List<int>, staging Str) i
         return 2200 - c7
     }
     return 0
+}
+
+// ---- positive-offset resume (PLAN-1147 T-09, slice 4) --------------------
+//
+//   -28  the server answered 200 instead of 206 (the caller must re-download)
+//   -29  the 206 range does not start at the requested offset
+
+pub fn ERR_NOT_PARTIAL() int {
+    return -28
+}
+
+pub fn ERR_BAD_RANGE() int {
+    return -29
+}
+
+/// Copies the first `n` bytes of `src` into `dst` (the staging prefix).
+/// `src`/`dst` are used once each; `n` 0 is allowed (an empty prefix).
+pub fn copy_prefix(src Str, dst Str, n int) int {
+    let hs = pf_open(src, OPEN_READ())
+    if (hs < 0) {
+        return 1000 - hs
+    }
+    let hd = pf_open(dst, OPEN_CREATE() + OPEN_TRUNCATE() + OPEN_WRITE())
+    if (hd < 0) {
+        let c0 = pf_close(hs)
+        return 1100 - hd
+    }
+    let r = mem_alloc(4096)
+    if (r < 0) {
+        let c1 = pf_close(hs)
+        let c2 = pf_close(hd)
+        return 1200 - r
+    }
+    var moved = 0
+    var rc = 0
+    for (rc == 0 && moved < n) {
+        var want = 4096
+        if (n - moved < want) {
+            want = n - moved
+        }
+        let got = pf_read_some(hs, r, 0, want)
+        if (got < 0) {
+            rc = got
+        } else {
+            if (got == 0) {
+                rc = ERR_TRUNCATED()
+            } else {
+                var off = 0
+                for (rc == 0 && off < got) {
+                    let w = pf_write_some(hd, r, off, got - off)
+                    if (w <= 0) {
+                        rc = ERR_BODY_WRITE()
+                    } else {
+                        off = off + w
+                    }
+                }
+                if (rc == 0) {
+                    moved = moved + got
+                }
+            }
+        }
+    }
+    let f1 = mem_free(r)
+    let c3 = pf_flush(hd)
+    let c4 = pf_close(hd)
+    let c5 = pf_close(hs)
+    if (rc != 0) {
+        return 1300 - rc
+    }
+    if (c3 != 0 || c4 != 0 || c5 != 0) {
+        return 1400
+    }
+    return moved
+}
+
+/// Appends the 206 body of `request` to `staging`, requiring the range to
+/// start at `offset`. Returns the appended length (>= 0) or a named status.
+pub fn resume_into_staging(host Str, port int, request List<int>, staging Str, offset int) int {
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        return 1000 - sock
+    }
+    let req = mem_alloc(2048)
+    if (req < 0) {
+        let c0 = net_tcp_close(sock)
+        return 1100 - req
+    }
+    let ro = put_request(req, request)
+    let wsn = net_tcp_write_region(sock, req, 0, ro)
+    let frq = mem_free(req)
+    if (wsn != ro) {
+        let c1 = net_tcp_close(sock)
+        return 1200 + wsn
+    }
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c2 = net_tcp_close(sock)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c3 = net_tcp_close(sock)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    if (status == 200) {
+        let c4 = net_tcp_close(sock)
+        return ERR_NOT_PARTIAL()
+    }
+    if (status != 206) {
+        let c5 = net_tcp_close(sock)
+        return 1500 + status
+    }
+    let start = content_range_start(window, have)
+    if (start != offset) {
+        let c6 = net_tcp_close(sock)
+        return ERR_BAD_RANGE()
+    }
+    let head = head_end_of(window, have)
+    let len = content_length_of(window, have)
+    if (len < 0) {
+        let c7 = net_tcp_close(sock)
+        return 1600 - len
+    }
+    let avail = have - head
+    let h = pf_open(staging, OPEN_APPEND())
+    if (h < 0) {
+        let c8 = net_tcp_close(sock)
+        return 1700 - h
+    }
+    let body_rc = pump_body(h, sock, window, head, tmp, len, 0, avail)
+    let fl = pf_flush(h)
+    let ch = pf_close(h)
+    let c9 = net_tcp_close(sock)
+    let frees = mem_free(window)
+    let free2 = mem_free(tmp)
+    if (body_rc != 0) {
+        return 1800 - body_rc
+    }
+    if (fl != 0 || ch != 0 || c9 != 0) {
+        return 2100
+    }
+    return len
 }

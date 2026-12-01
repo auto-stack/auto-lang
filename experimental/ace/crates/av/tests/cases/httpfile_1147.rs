@@ -99,6 +99,85 @@ fn http_peer(
     (addr, handle)
 }
 
+/// A 206 peer: serves `full[start..]` with Content-Range and Content-Length.
+fn http_peer_range(
+    full: Vec<u8>,
+    start: usize,
+) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        // The response head is built numerically: CRLF written as a Rust
+        // string escape is normalised away by the source.
+        let body = full[start..].to_vec();
+        let mut head: Vec<u8> = Vec::new();
+        head.extend_from_slice(b"HTTP/1.1 206 Partial Content");
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Content-Length: ");
+        head.extend_from_slice(body.len().to_string().as_bytes());
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Content-Range: bytes ");
+        head.extend_from_slice(start.to_string().as_bytes());
+        head.extend_from_slice(b"-");
+        head.extend_from_slice((full.len() - 1).to_string().as_bytes());
+        head.extend_from_slice(b"/");
+        head.extend_from_slice(full.len().to_string().as_bytes());
+        head.extend_from_slice(&[13, 10]);
+        head.extend_from_slice(b"Connection: close");
+        head.extend_from_slice(&[13, 10, 13, 10]);
+        let _ = conn.write_all(&head);
+        let _ = conn.write_all(&body);
+        let _ = conn.flush();
+        body.len()
+    });
+    (addr, handle)
+}
+
+/// The resume program: copy the target prefix into staging, resume the rest,
+/// then commit. Every path is its own literal (the face moves Str on use).
+fn resume_src(port: u16, staging: &str, dst: &str, offset: i32) -> String {
+    let mut request: Vec<u8> = Vec::new();
+    request.extend_from_slice(b"GET /f HTTP/1.1");
+    request.extend_from_slice(&[13, 10]);
+    request.extend_from_slice(b"Host: 127.0.0.1:");
+    request.extend_from_slice(port.to_string().as_bytes());
+    request.extend_from_slice(&[13, 10]);
+    request.extend_from_slice(b"Range: bytes=");
+    request.extend_from_slice(offset.to_string().as_bytes());
+    request.extend_from_slice(b"-");
+    request.extend_from_slice(&[13, 10]);
+    request.extend_from_slice(b"Accept-Encoding: identity");
+    request.extend_from_slice(&[13, 10, 13, 10]);
+    let mut pushes = String::new();
+    for b in &request {
+        pushes.push_str(&format!("    req.push({b})
+"));
+    }
+    format!(
+        "use std.httpfile.copy_prefix
+use std.httpfile.resume_into_staging
+use std.sysplat_win.pf_publish
+fn main() int {{
+    let pre = copy_prefix(\"{dst}\", \"{staging}\", {offset})
+    if (pre != {offset}) {{ return 1000 + pre }}
+    let req = List<int>.new()
+{pushes}    let got = resume_into_staging(\"127.0.0.1\", {port}, req, \"{staging}\", {offset})
+    if (got < 0) {{ return 3000 - got }}
+    return pf_publish(\"{staging}\", \"{dst}\", 0)
+}}"
+    )
+}
+
 fn compile(src: &str) -> PackageProduct {
     let mut ctx =
         PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
@@ -343,4 +422,63 @@ fn httpfile_1147_get_download_a2py() {
     assert_eq!(served, 300);
     assert_eq!(disk, body(300), "A2PY target byte-exact");
     assert!(!staged, "A2PY staging consumed");
+}
+
+#[test]
+fn httpfile_1147_resume_206_commits_the_complete_file_av() {
+    let dir = scratch("resume");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    let (addr, peer) = http_peer_range(full.clone(), 100);
+    let prod = compile(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100));
+    let v = run_av(&prod, "resume_store");
+    let served = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    let staged = staging.exists();
+    eprintln!("[httpfile_1147] resume v={v:?} served={served} disk={} staged={staged}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "206 resume commits");
+    assert_eq!(served, 200, "the peer served the remaining bytes");
+    assert_eq!(disk, full, "the target is the complete file, byte-exact");
+    assert!(!staged, "the staging file is consumed");
+}
+
+#[test]
+fn httpfile_1147_resume_200_is_not_partial_av() {
+    let dir = scratch("resume200");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    // A 200 response must NOT be spliced onto the prefix.
+    let (addr, peer) = http_peer(Some(full.clone()));
+    let prod = compile(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100));
+    let v = run_av(&prod, "resume200_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] resume-200 v={v:?} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 28), "200 is NOT_PARTIAL (-28), wrapped");
+    assert_eq!(disk, full[..100].to_vec(), "the existing target is untouched");
+}
+
+#[test]
+fn httpfile_1147_resume_wrong_range_start_is_refused_av() {
+    let dir = scratch("resumerange");
+    let dst = dir.join("target.bin");
+    let staging = dir.join("target.bin.part");
+    let full = body(300);
+    std::fs::write(&dst, &full[..100]).unwrap();
+    // The server answers a range that starts elsewhere: not spliceable.
+    let (addr, peer) = http_peer_range(full.clone(), 50);
+    let prod = compile(&resume_src(addr.port(), &fwd(&staging), &fwd(&dst), 100));
+    let v = run_av(&prod, "resumerange_store");
+    let _ = peer.join().unwrap();
+    let disk = std::fs::read(&dst).unwrap_or_default();
+    eprintln!("[httpfile_1147] resume-bad-range v={v:?} disk={}", disk.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 29), "a wrong range start is BAD_RANGE (-29)");
+    assert_eq!(disk, full[..100].to_vec(), "the existing target is untouched");
 }

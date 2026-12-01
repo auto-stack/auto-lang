@@ -120,6 +120,10 @@ fn grants() -> Vec<String> {
         "platform.clock".into(),
         "platform.entropy".into(),
         "platform.process".into(),
+        "platform.net.connect".into(),
+        "platform.net.write".into(),
+        "platform.net.read".into(),
+        "platform.net.close".into(),
     ]
 }
 
@@ -222,4 +226,66 @@ fn httpwire_1147_parses_heads_a2py() {
     let _ = std::fs::remove_dir_all(&store);
     let _ = std::fs::remove_dir_all(&pdir);
     assert!(text.contains("value:0"), "A2PY parses every head shape: {text}");
+}
+
+#[test]
+fn httpwire_1147_parses_content_range_av() {
+    let mut head: Vec<u8> = Vec::new();
+    head.extend_from_slice(b"HTTP/1.1 206 Partial Content");
+    head.extend_from_slice(&[13, 10]);
+    head.extend_from_slice(b"Content-Length: 200");
+    head.extend_from_slice(&[13, 10]);
+    head.extend_from_slice(b"Content-Range: bytes 100-299/300");
+    head.extend_from_slice(&[13, 10, 13, 10]);
+    let mut pushes = String::new();
+    for b in &head {
+        pushes.push_str(&format!("    hd.push({b})
+"));
+    }
+    let src = format!(
+        "use std.httpwire.content_range_start
+use std.httpwire.content_length_of
+fn main() int {{
+    let hd = List<int>.new()
+{pushes}    let r = mem_alloc(256)
+    var k = 0
+    for k < hd.len() {{
+        let w = mem_write_u8(r, k, hd.get(k))
+        k = k + 1
+    }}
+    if (content_range_start(r, hd.len()) != 100) {{ return 701 }}
+    if (content_length_of(r, hd.len()) != 200) {{ return 702 }}
+    return 0
+}}
+"
+    );
+    let prod = compile_src(&src);
+    let store = scratch("range_store");
+    let target = PackageAvTarget::cold(&store, &prod).expect("av cold");
+    let mut backend = Win32PlatformIo::default();
+    let out = target.run_platform_value_with(
+        &ace_av_core::ExecLimits::default(),
+        &ace_av_core::CancelFlag::default(),
+        None,
+        &grants(),
+        &mut backend,
+    );
+    let _ = std::fs::remove_dir_all(&store);
+    let value = match out {
+        Ok((ace_av_core::ExecOutcome::Success { value, .. }, _)) => value,
+        Ok((other, _)) => panic!("av outcome {other:?}"),
+        Err(e) => panic!("av run: {e}"),
+    };
+    eprintln!("[httpwire_1147] range AV {value:?}");
+    assert_eq!(value, Value::I32(0), "Content-Range start and length parse");
+}
+
+fn compile_src(src: &str) -> PackageProduct {
+    let mut ctx =
+        PackageAssemblyContext::new(AssemblyBackend::Av, ProviderChoice::Auto, TargetOs::Windows);
+    let inputs =
+        assemble_stdlib_sys_inputs(&[("main.at".to_string(), src.to_string())], "app::main", &mut ctx)
+            .unwrap();
+    compile_assembled_aggregates_inputs(&inputs, "app::main", FrontBudget::WORK_OWNED_64MIB, &ctx)
+        .unwrap_or_else(|ds| panic!("compile: {} {}", ds[0].module, ds[0].diagnostic.message))
 }
