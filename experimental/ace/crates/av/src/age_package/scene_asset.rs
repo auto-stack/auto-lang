@@ -1,3 +1,5 @@
+use ace_av_core::contract::StrViewSrc;
+use ace_av_core::owned_text::view_bytes;
 use ace_core::atom_text::Span;
 use ace_core::source::age_package::{AgePackageCompilation, AgeResourceTarget, AgeSceneElement};
 use ace_core::source::age_resources::{SCENE_ASSET_LOAD_SYMBOL, SCENE_ASSET_PORT};
@@ -66,6 +68,33 @@ pub fn observe_scene_asset_rows(
             let path_span = asset
                 .path_span
                 .ok_or_else(|| error("missing path source span"))?;
+            let selector = component
+                .scene_values
+                .iter()
+                .find(|value| value.row == row.name && value.attr == "instance")
+                .ok_or_else(|| error("missing checked instance selector"))?;
+            let symbol = resolve_symbol(compiled, &component.module, &selector.fn_name)?;
+            let result = execute_value(&compiled.checked, &format!("d_{symbol}"))?;
+            let bytes = match &result {
+                Value::Str(text) => text.bytes(),
+                Value::StrView(view) => {
+                    let bytes = match &view.src {
+                        StrViewSrc::Share(text) => text.bytes(),
+                        StrViewSrc::Static { buf } => buf,
+                    };
+                    view_bytes(bytes, view)
+                        .map_err(|_| error("invalid AV instance selector range"))?
+                }
+                _ => return Err(error("AV instance selector did not return text")),
+            };
+            let instance = std::str::from_utf8(bytes)
+                .map_err(|_| error("AV instance selector is not UTF-8"))?
+                .to_owned();
+            if instance != selection.instance {
+                return Err(error(
+                    "AV instance selector diverged from its checked source",
+                ));
+            }
             let mut position = [0.0; 3];
             if selection.has_position {
                 for (axis, coordinate) in position.iter_mut().enumerate() {
@@ -96,7 +125,7 @@ pub fn observe_scene_asset_rows(
                 asset_name: name.clone(),
                 path: path.clone(),
                 path_span,
-                instance: selection.instance.clone(),
+                instance,
                 instance_span: selection.instance_span,
                 position,
             })

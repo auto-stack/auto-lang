@@ -2310,8 +2310,17 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // 裁定（`age_package::check_scene_resource_refs`）；这里
                                 // 不伪造值类型，也不降级成函数（目标声明决定其类型）。
                             }
-                            AttrValueKind::TileMapScalar | AttrValueKind::SceneAssetSelection => {}
-                            AttrValueKind::Value => {
+                            AttrValueKind::TileMapScalar => {}
+                            AttrValueKind::SceneAssetSelection
+                                if !matches!(&attr.value.kind, crate::source::ast::ExprKind::StrLit(_)) =>
+                            {
+                                return Err(vec![crate::source::age_h0::text_diag(
+                                    "source.age.scene-asset-instance",
+                                    "instance requires a nonempty literal node label",
+                                    attr.value.span,
+                                )]);
+                            }
+                            AttrValueKind::Value | AttrValueKind::SceneAssetSelection => {
                                 match crate::source::age_package::hidden_fns_scene_value(
                                     &name,
                                     &attr.value,

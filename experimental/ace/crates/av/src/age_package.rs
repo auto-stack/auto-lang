@@ -301,6 +301,12 @@ fn observe_scene_values(
 ) -> Result<Vec<ObservedSceneValue>, String> {
     let mut out = Vec::new();
     for f in &c.scene_values {
+        // The versioned scene asset projection consumes the typed node label.
+        if f.attr == "instance" && c.scene.iter().any(|row| {
+            f.row == row.name && matches!(row.element, ace_core::source::age_package::AgeSceneElement::SceneAsset(_))
+        }) {
+            continue;
+        }
         let value = if f.params > 0 {
             SceneObserved::Parametric
         } else {
