@@ -12070,7 +12070,9 @@ impl<'a> Engine<'a> {
             let name = ident_of(&mut self.cx, name_leaf);
             self.enter_place_assign_like(inner, name, None);
             return;
-        } else if kind == self.cx.k.return_stmt {
+        } else if kind == self.cx.k.return_stmt
+            || Some(kind) == self.rule_kind_of("auto-package-return-stmt")
+        {
             let kw = self
                 .cx
                 .child_of_kind(inner, self.cx.k.tok_return)
@@ -12086,9 +12088,18 @@ impl<'a> Engine<'a> {
                     )
                 });
             }
-            let value_n = self.cx.field_child(inner, "value").expect("return value");
-            self.stack.push(Frame::ReturnFinish { kw });
-            self.stack.push(Frame::ExprEnter(value_n));
+            if let Some(value_n) = self.cx.field_child(inner, "value") {
+                self.stack.push(Frame::ReturnFinish { kw });
+                self.stack.push(Frame::ExprEnter(value_n));
+            } else {
+                self.vals.push(Val::S(Stmt::Return {
+                    value: Expr {
+                        kind: ExprKind::TupleLit(Vec::new()),
+                        span: kw,
+                    },
+                    span: kw,
+                }));
+            }
         } else if self.cx.profile.is_auto_language() && kind == self.cx.k.block {
             self.stack.push(Frame::ScopeFinish);
             self.enter_block(inner);

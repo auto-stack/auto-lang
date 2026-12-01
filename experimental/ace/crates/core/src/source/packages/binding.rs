@@ -4619,6 +4619,25 @@ mod tests {
         crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
     }
 
+    #[test]
+    fn auto_packages_types_an_early_empty_return_as_unit() {
+        let caps = [PACKAGES_CAPABILITY.to_owned()];
+        let check = |text| {
+            let source = input("app", "main", text);
+            let bound = bind_packages_auto(
+                &[source],
+                "app::main",
+                &caps,
+                FrontBudget::WORK_OWNED_64MIB,
+            )
+            .unwrap();
+            let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps)?;
+            crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto)
+        };
+        check("var total = 0\nfn maybe_add(skip bool) {\nif skip { return }\ntotal = total + 1\n}\nfn main() int { maybe_add(true); return total }").unwrap();
+        assert!(check("fn main() int { return }").is_err());
+    }
+
     /// PLAN-1150: the shell host catalog takes part in the package face only
     /// when the embedder requested `shell.host/1`. Its callees are bare,
     /// ordinary-looking names, so with the capability off an undefined

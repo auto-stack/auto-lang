@@ -18295,7 +18295,17 @@ impl<'a, 's> FnResolver<'a, 's> {
                             continue;
                         }
                         self.expr_diverged = false;
-                        let mut value = self.expr_with_expect(value, Some(self.fn_result));
+                        let mut value = if self.profile.is_auto_language()
+                            && matches!(&value.kind, ExprKind::TupleLit(items) if items.is_empty())
+                        {
+                            ResolvedExpr {
+                                kind: RExprKind::Unit,
+                                span: value.span,
+                                vt: VT::Unit,
+                            }
+                        } else {
+                            self.expr_with_expect(value, Some(self.fn_result))
+                        };
                         if self.expr_diverged {
                             if self.coll.script_errors {
                                 let frame = stack.last_mut().expect("resolve frame");

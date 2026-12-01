@@ -562,7 +562,9 @@ fn returns_value(b: &Block) -> bool {
 
 fn has_return(b: &Block) -> bool {
     b.stmts.iter().any(|s| match s {
-        Stmt::Return { .. } => true,
+        Stmt::Return { value, .. } => {
+            !matches!(&value.kind, ExprKind::TupleLit(items) if items.is_empty())
+        }
         Stmt::If { then, els, .. } => has_return(then) || els.as_ref().is_some_and(has_return),
         Stmt::While { body, .. } | Stmt::Loop { body, .. } => has_return(body),
         _ => false,
@@ -693,6 +695,9 @@ fn estimate(
         ExprKind::StrLit(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::StrOwned)),
         ExprKind::CharLit(_) => Ty::Concrete(TypeRef::Builtin(TypeWord::Char)),
         ExprKind::TypedLit { ty, .. } => Ty::Concrete(TypeRef::Builtin(*ty)),
+        ExprKind::TupleLit(items) if items.is_empty() => {
+            Ty::Concrete(TypeRef::Builtin(TypeWord::Void))
+        }
         ExprKind::Var(id) => env.0.get(&id.name).cloned().unwrap_or(Ty::Unknown),
         ExprKind::Binary { op, lhs, rhs } => {
             let lt = estimate(lhs, env, ctx, sites);
