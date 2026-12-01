@@ -132,7 +132,7 @@ impl LowerMode {
     }
 
     pub(crate) fn allows_unit_result(self, conv: cranelift_codegen::isa::CallConv) -> bool {
-        self == LowerMode::Language
+        matches!(self, LowerMode::Language | LowerMode::Stateful)
             || (self == LowerMode::Console && conv == cranelift_codegen::isa::CallConv::SystemV)
     }
 
@@ -3641,12 +3641,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         let one = self.fb.ins().iconst(types::I64, 1);
                         self.fb.ins().store(flags, one, addr, 8);
                     }
-                    // PLAN-1163 (T-03): a Unit result is a call with no
-                    // value — the language lane's script-body calls. The
-                    // dst slot is a zero-representation token, so nothing
-                    // is stored; verify keeps every consumer unit-typed.
+                    // Unit has no value carrier. A stateful call still
+                    // returns status, which must be checked before continuing.
                     MirType::Unit if self.mode.allows_unit_result(self.conv) => {
-                        self.fb.ins().call(r, &argv);
+                        self.emit_checked_call(r, &argv, channel)?;
                     }
                     _ => {
                         return self.reject(
@@ -7034,10 +7032,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                         self.fb.ins().store(flags, zero, addr, 8);
                         self.ret(&[bits]);
                     }
-                    // PLAN-1163 (T-03): a Unit return carries no value —
-                    // the language lane's script bodies return nothing.
                     MirType::Unit if self.mode.allows_unit_result(self.conv) => {
-                        self.fb.ins().return_(&[]);
+                        self.ret(&[]);
                     }
                     other => {
                         return Err(format!(

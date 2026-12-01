@@ -82,7 +82,7 @@ pub fn cranelift_sig_of_stateful(
     ty: u32,
     conv: CallConv,
 ) -> Result<Signature, MnError> {
-    let mut sig = cranelift_sig_of_for(module, ty, conv)?;
+    let mut sig = cranelift_sig_of_language(module, ty, conv)?;
     sig.params
         .insert(0, AbiParam::new(cranelift_codegen::ir::types::I64));
     if stateful_carries_status(module, ty) {
@@ -1187,10 +1187,10 @@ fn emit_unit_coff_mode(
         // every import signature, exactly like the unit's own entry.
         // PLAN-1165: the stateful lane threads the leading state word
         // through every callee signature.
-        let sig = if mode.allows_unit_result(conv) {
-            cranelift_sig_of_language(unit, imp.sig, conv)?
-        } else if mode == lower::LowerMode::Stateful {
+        let sig = if mode == lower::LowerMode::Stateful {
             cranelift_sig_of_stateful(unit, imp.sig, conv)?
+        } else if mode.allows_unit_result(conv) {
+            cranelift_sig_of_language(unit, imp.sig, conv)?
         } else {
             cranelift_sig_of_for(unit, imp.sig, conv)?
         };
@@ -1254,10 +1254,10 @@ fn emit_unit_coff_mode(
         }
     }
 
-    let fn_sig = if mode.allows_unit_result(conv) {
-        cranelift_sig_of_language(unit, f.sig, conv)?
-    } else if mode == lower::LowerMode::Stateful {
+    let fn_sig = if mode == lower::LowerMode::Stateful {
         cranelift_sig_of_stateful(unit, f.sig, conv)?
+    } else if mode.allows_unit_result(conv) {
+        cranelift_sig_of_language(unit, f.sig, conv)?
     } else {
         cranelift_sig_of_for(unit, f.sig, conv)?
     };
