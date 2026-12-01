@@ -126,6 +126,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r10 W3 台账（2026-12-01）**：分母取 1097 `UI-W2-AC` 的 82 通（15 示例 ＋ 67 Widgets）。**A2R 真窗 72/82**：示例 **10/15**（001/002/004/006/007/008/009/010/014/016；005 为转出页不计），Widgets **62/67**（70 页减 treeview/filetree/code-editor）。证据：示例 `sweep-windows.json` sha256 `8bb86d60c31dddc46326cd667d0508453d306cb97ccd51c5f88d65f98f31b37d`（12/13 宽口径通过，仅 024 load_fail）；Widgets `sweep-widgets-windows.json` sha256 `e74ffe6c68f4ecf3f400eb1061cb83abc699d5ae286935d65b0da618770a3908`（62 ok / 4 load_fail / 4 no_module）。Widgets 模块普查：70 页 **66 产模块**，拒：code-editor（重复 on）、filetree/treeview（model 结构）、flow-diagram（视图数据记录列表语法）；menubar 已由 bool FStr display 转绿。
 - **r10 未通 10 页（W3 分母内，保持 pending）**：011（视图 prop 条件/裸标签）、012/013（`[]str`/`[]int` 列表 cell）、024 与 area/bar/donut/line 图表（record 列表视图数据）、038（view-escape/列表）、flow-diagram（视图数据记录列表语法）。这些页在 W2 计入 82 通，W3 不得用 AV/AC 结果回填；需 List/record cell 与视图文法面交付后复验。
 - **r10 已闭合**：010 的 loop-expanded 文本叶由宿主展开文本权威（A2R 仍供 init/state/handlers），真窗 8 行 FAQ 文本、41 帧、errors 0；menubar 的 bool 文本插值走 `a2x_str_display_bool`，真窗 41 帧、errors 0。
+- **r10 语言组重放（bool display 后冻结）**：`cargo t case-a2r-language-parity ace-a2x`（run `run-zm25qere`）→ 两替 PASS。parity **2009 = 533 PASS / 447 SKIP / 1029 NOT_RUN**（exit 0）；`ace-a2x` **421/421 PASS，9 skipped**（wall 61.4s）。SKIP/NOT_RUN 与 1168 归档的 73 行分类漂移仍在，T-04 复核。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
