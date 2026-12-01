@@ -1155,6 +1155,7 @@ pub struct CollTables {
     legacy_age_widgets: Vec<Span>,
     /// PLAN-1134（D-1134-2/C）：数值提升跨度（legacy widget ∪ legacy 包 store 体）。
     numeric_promote_spans: Vec<Span>,
+    generated_world_numeric_promotion: bool,
     /// PLAN-1134（T-02）：AGE 两面接受 `~T`/`Future<T>` 声明与 `.await`——
     /// `VT::Deferred(sig)` 只作**文档类型**（调用点必须 `.await` 才能得到
     /// payload；运行时该值仍是 payload，不用 scheduler 的 future id）。
@@ -1220,7 +1221,7 @@ impl CollTables {
     /// PLAN-1134（D-1134-2/C）：数值提升跨度 = legacy `widget` 跨度 ∪（legacy
     /// 包内的）store 声明体。只放宽 int↔float 提升，不改文本/所有权语义。
     fn numeric_promotion_at(&self, span: Span) -> bool {
-        legacy_span_at(&self.numeric_promote_spans, span)
+        self.generated_world_numeric_promotion || legacy_span_at(&self.numeric_promote_spans, span)
     }
 
     fn age_widget_numeric_cast(&self, value: ResolvedExpr, to: VT) -> ResolvedExpr {
@@ -2473,6 +2474,8 @@ pub(crate) fn resolve_detailed_in_mode(
         .or(legacy_widgets)
         .unwrap_or_default()
         .to_vec();
+    coll.generated_world_numeric_promotion = surface.is_auto_language()
+        && capabilities.iter().any(|cap| cap == super::packages::GENERATED_WORLD_CAPABILITY);
     if let Some(probe) = instance_probe {
         probe.register_enum_types(&mut coll);
     }

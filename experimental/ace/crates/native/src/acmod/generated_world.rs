@@ -6,9 +6,10 @@ use crate::{acmod_state as state, emit, link_driver::ObjectInput, symbols, MnErr
 use ace_av_core::mir::{CalleeRef, MirInstr, MirModule, MirType};
 use ace_core::source::{
     adapter::{emit_resolved_packages_parts_profile, resolve_auto_package},
+    ast::TypeWord,
     cst::FrontBudget,
     packages::{
-        bind_packages_auto, fn_symbol, PackageModuleInput, GENERATED_WORLD_CAPABILITY,
+        bind_generated_world, fn_symbol, PackageModuleInput, GENERATED_WORLD_CAPABILITY,
         PACKAGES_CAPABILITY,
     },
     typecheck_with, SourceProfile,
@@ -22,6 +23,35 @@ use std::{
 pub const WORLD_ENTRY: &str = "world::generated";
 pub const WORLD_ABI: &str = "ac.generated-world/1";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScalarKind {
+    Int,
+    Float,
+}
+
+impl ScalarKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Int => "int",
+            Self::Float => "float",
+        }
+    }
+
+    fn mir(self) -> MirType {
+        match self {
+            Self::Int => MirType::I32,
+            Self::Float => MirType::F32,
+        }
+    }
+
+    fn source(self) -> TypeWord {
+        match self {
+            Self::Int => TypeWord::Int,
+            Self::Float => TypeWord::Float,
+        }
+    }
+}
+
 /// The original host uses integer arguments for instance and text indices.
 /// Update takes a single f32's exact bits on the i32 native carrier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,18 +60,44 @@ pub enum Frame {
     CallInt,
     CallFloat,
     Read(usize),
+    Scalar {
+        args: &'static [ScalarKind],
+        result: Option<ScalarKind>,
+    },
 }
 
 impl Frame {
-    pub fn carriers(self) -> Vec<&'static str> {
+    fn args(self) -> Option<&'static [ScalarKind]> {
+        const INT_ARGS: [ScalarKind; 3] = [ScalarKind::Int; 3];
         match self {
-            Self::Call => vec!["i64"],
-            Self::CallInt | Self::CallFloat => vec!["i64", "i32"],
-            Self::Read(count) => std::iter::once("i64")
-                .chain(std::iter::repeat_n("i32", count))
-                .chain(["i64", "i32"])
-                .collect(),
+            Self::Call => Some(&[]),
+            Self::CallInt => Some(&[ScalarKind::Int]),
+            Self::CallFloat => Some(&[ScalarKind::Float]),
+            Self::Read(count) => INT_ARGS.get(..count),
+            Self::Scalar { args, result } if args.len() <= if result.is_some() { 3 } else { 4 } => {
+                Some(args)
+            }
+            Self::Scalar { .. } => None,
         }
+    }
+
+    fn result(self) -> Option<ScalarKind> {
+        match self {
+            Self::Read(_) => Some(ScalarKind::Int),
+            Self::Scalar { result, .. } => result,
+            _ => None,
+        }
+    }
+
+    pub fn carriers(self) -> Vec<&'static str> {
+        let mut params = vec!["i64"];
+        if let Some(args) = self.args() {
+            params.extend(std::iter::repeat_n("i32", args.len()));
+        }
+        if self.result().is_some() {
+            params.extend(["i64", "i32"]);
+        }
+        params
     }
 
     pub fn contract_name(self) -> String {
@@ -50,6 +106,14 @@ impl Frame {
             Self::CallInt => "call.int".into(),
             Self::CallFloat => "call.float".into(),
             Self::Read(count) => format!("read.{count}"),
+            Self::Scalar { args, result } => format!(
+                "scalar({})->{}",
+                args.iter()
+                    .map(|kind| kind.name())
+                    .collect::<Vec<_>>()
+                    .join(","),
+                result.map_or("unit", ScalarKind::name),
+            ),
         }
     }
 }
@@ -66,6 +130,26 @@ pub fn build(
     frames: &BTreeMap<String, Frame>,
     out: &Path,
     collections_lib: &Path,
+) -> Result<(), MnError> {
+    build_with_tables(sources, frames, out, collections_lib, &BTreeMap::new())
+}
+
+fn table_identity(tables: &BTreeMap<String, ScalarKind>) -> serde_json::Value {
+    serde_json::to_value(
+        tables
+            .iter()
+            .map(|(name, ty)| (name, ty.name()))
+            .collect::<BTreeMap<_, _>>(),
+    )
+    .expect("table identity contains only strings")
+}
+
+pub fn build_with_tables(
+    sources: &[(String, &str)],
+    frames: &BTreeMap<String, Frame>,
+    out: &Path,
+    collections_lib: &Path,
+    tables: &BTreeMap<String, ScalarKind>,
 ) -> Result<(), MnError> {
     let world = sources
         .iter()
@@ -84,17 +168,22 @@ pub fn build(
         "ac.runtime.text.v1",
     ]
     .map(str::to_owned);
-    let bound = bind_packages_auto(
-        &[PackageModuleInput {
+    let table_types = tables
+        .iter()
+        .map(|(name, ty)| (name.clone(), ty.source()))
+        .collect();
+    let bound = bind_generated_world(
+        PackageModuleInput {
             package: "world".into(),
             version: "1.0.0".into(),
             id: "generated".into(),
             source: world.into(),
             provider: None,
-        }],
+        },
         WORLD_ENTRY,
         &caps,
         FrontBudget::WORK_OWNED_64MIB,
+        &table_types,
     )
     .map_err(|error| front_door_error(&[error.diagnostic]))?;
     let resolved =
@@ -178,12 +267,17 @@ pub fn build(
         }
         let target = symbols::function_symbol(&module.owner, &def);
         let symbol = format!("acmod.world.{ordinal}");
-        let bytes = match frame {
-            Frame::Read(arity) => {
-                verify_read_only(&module, index, name)?;
-                state::emit_scalar_read_coff(&module, &target, function.sig, &symbol, arity)?
-            }
-            _ => state::emit_entry_wrapper_coff(
+        let bytes = if frame.result().is_some() {
+            verify_read_only(&module, index, name)?;
+            state::emit_scalar_read_coff(
+                &module,
+                &target,
+                function.sig,
+                &symbol,
+                frame.args().expect("verified arity").len(),
+            )?
+        } else {
+            state::emit_entry_wrapper_coff(
                 &module,
                 &target,
                 &symbol,
@@ -193,7 +287,7 @@ pub fn build(
                     lists: true,
                     ..Default::default()
                 },
-            )?,
+            )?
         };
         entries.push(json!({
             "ordinal": ordinal, "kind": if is_init { "init" } else { "handler" },
@@ -221,6 +315,7 @@ pub fn build(
         |file, sha| {
             json!({
                 "abi": ACMOD_ABI, "world_abi": WORLD_ABI, "entry": WORLD_ENTRY,
+                "managed_tables": table_identity(tables),
                 "source_sha256": source_sha, "modules": manifest,
                 "module": {"file": file, "sha256": sha, "state_mode": "root"},
                 "state": {
@@ -240,19 +335,16 @@ fn verify_frame(module: &MirModule, id: u32, name: &str, frame: Frame) -> Result
     let signature = module
         .sig_of(id)
         .ok_or_else(|| unsupported("missing function type"))?;
-    let (result, params) = match frame {
-        Frame::Call => (MirType::Unit, vec![]),
-        Frame::CallInt => (MirType::Unit, vec![MirType::I32]),
-        Frame::CallFloat => (MirType::Unit, vec![MirType::F32]),
-        Frame::Read(count @ 0..=3) => (MirType::I32, vec![MirType::I32; count]),
-        Frame::Read(_) => return Err(unsupported("too many inputs for scalar getter")),
-    };
+    let params = frame
+        .args()
+        .ok_or_else(|| unsupported("too many inputs for a generated scalar frame"))?;
+    let result = frame.result().map_or(MirType::Unit, ScalarKind::mir);
     if module.types.get(signature.result as usize) != Some(&result)
         || !signature
             .params
             .iter()
-            .map(|id| &module.types[*id as usize])
-            .eq(params.iter())
+            .map(|id| module.types[*id as usize].clone())
+            .eq(params.iter().copied().map(ScalarKind::mir))
     {
         return Err(unsupported(format!(
             "incorrect generated signature for {name:?}"
@@ -305,6 +397,23 @@ pub enum Argument {
     Float(f32),
 }
 
+#[cfg(windows)]
+impl Argument {
+    fn kind(self) -> ScalarKind {
+        match self {
+            Self::Int(_) => ScalarKind::Int,
+            Self::Float(_) => ScalarKind::Float,
+        }
+    }
+
+    fn bits(self) -> u32 {
+        match self {
+            Self::Int(value) => value as u32,
+            Self::Float(value) => value.to_bits(),
+        }
+    }
+}
+
 /// Loaded behavior and its one caller-owned root. The original presentation
 /// host owns this on its dispatch thread and reads from it after each event.
 #[cfg(windows)]
@@ -322,6 +431,15 @@ impl World {
         sources: &[(String, &str)],
         frames: &BTreeMap<String, Frame>,
     ) -> Result<Self, MnError> {
+        Self::open_with_tables(dir, sources, frames, &BTreeMap::new())
+    }
+
+    pub fn open_with_tables(
+        dir: &Path,
+        sources: &[(String, &str)],
+        frames: &BTreeMap<String, Frame>,
+        tables: &BTreeMap<String, ScalarKind>,
+    ) -> Result<Self, MnError> {
         use crate::acmod_load::{mismatch, parse_receipt, LoadedModule};
 
         let read = |file: &str| {
@@ -338,6 +456,8 @@ impl World {
             .as_ref()
             .ok_or_else(|| mismatch("generated world receipt must own a state root"))?;
         if value["world_abi"] != WORLD_ABI
+            || !(tables.is_empty() && value["managed_tables"].is_null()
+                || value["managed_tables"] == table_identity(tables))
             || state.align != 8
             || state.size_entry != state::STATE_SIZE_SYMBOL
             || state.open_entry != state::STATE_OPEN_SYMBOL
@@ -357,7 +477,7 @@ impl World {
             } else {
                 super::AcmodEntryKind::Handler
             };
-            if matches!(frame, Frame::Read(4..))
+            if frame.args().is_none()
                 || entry.kind != kind
                 || entry.message.as_deref() != Some(name)
                 || entry.symbol != format!("acmod.world.{ordinal}")
@@ -392,6 +512,35 @@ impl World {
     }
 
     pub fn command(&mut self, name: &str, arg: Option<Argument>) -> Result<(), MnError> {
+        if self.result_kind(name)?.is_some() {
+            return Err(unsupported(format!(
+                "generated callback {name:?} returns a value"
+            )));
+        }
+        self.invoke(name, arg.as_slice()).map(|_| ())
+    }
+
+    pub fn read(&mut self, name: &str, args: &[i32]) -> Result<i32, MnError> {
+        if self.result_kind(name)? != Some(ScalarKind::Int) {
+            return Err(unsupported(format!(
+                "generated getter {name:?} does not return Int"
+            )));
+        }
+        let args: Vec<_> = args.iter().copied().map(Argument::Int).collect();
+        let Some(Argument::Int(value)) = self.invoke(name, &args)? else {
+            unreachable!()
+        };
+        Ok(value)
+    }
+
+    pub fn result_kind(&self, name: &str) -> Result<Option<ScalarKind>, MnError> {
+        self.calls
+            .get(name)
+            .map(|(frame, _)| frame.result())
+            .ok_or_else(|| unsupported(format!("unknown generated entry {name:?}")))
+    }
+
+    pub fn invoke(&mut self, name: &str, args: &[Argument]) -> Result<Option<Argument>, MnError> {
         let is_init = name == "main";
         if is_init == self.initialized {
             return Err(unsupported("generated world requires main exactly once"));
@@ -399,80 +548,87 @@ impl World {
         let (frame, symbol) = self
             .calls
             .get(name)
-            .ok_or_else(|| unsupported(format!("unknown generated callback {name:?}")))?;
+            .ok_or_else(|| unsupported(format!("unknown generated entry {name:?}")))?;
+        let params = frame.args().expect("receipt checked frame arity");
+        if !args.iter().map(|arg| arg.kind()).eq(params.iter().copied()) {
+            return Err(unsupported(format!("incorrect arguments for {name:?}")));
+        }
+        let mut words = [0; 4];
+        for (word, arg) in words.iter_mut().zip(args) {
+            *word = arg.bits();
+        }
+        let words = &words[..args.len()];
         let symbol = self.loaded.symbol(symbol)?;
-        // The checked frame matches the receipt and the borrowed loaded image.
+        // The declared scalar kinds differ only in bit interpretation. The
+        // receipt and the checked signatures bind every argument to an i32 word.
         let address = unsafe { symbol.address() };
         let root = self.root.as_mut_ptr() as i64;
-        let status = match (frame, arg) {
-            (Frame::Call, None) => {
-                let call: extern "C" fn(i64) -> i32 = unsafe { std::mem::transmute(address) };
-                call(root)
-            }
-            (Frame::CallInt, Some(Argument::Int(value))) => {
-                let call: extern "C" fn(i64, i32) -> i32 = unsafe { std::mem::transmute(address) };
-                call(root, value)
-            }
-            (Frame::CallFloat, Some(Argument::Float(value))) => {
-                let call: extern "C" fn(i64, u32) -> i32 = unsafe { std::mem::transmute(address) };
-                call(root, value.to_bits())
-            }
-            _ => return Err(unsupported(format!("incorrect arguments for {name:?}"))),
+        let mut value = 0u32;
+        let (status, expected) = if frame.result().is_some() {
+            (unsafe { read_words(address, root, words, &mut value) }, 4)
+        } else {
+            (unsafe { call_words(address, root, words) }, 0)
         };
-        if status != 0 {
+        if status != expected {
             return Err(unsupported(format!(
-                "generated callback {name:?} returned {status}"
+                "generated entry {name:?} returned {status}"
             )));
         }
         self.initialized = true;
-        Ok(())
+        Ok(frame.result().map(|kind| match kind {
+            ScalarKind::Int => Argument::Int(value as i32),
+            ScalarKind::Float => Argument::Float(f32::from_bits(value)),
+        }))
     }
+}
 
-    pub fn read(&mut self, name: &str, args: &[i32]) -> Result<i32, MnError> {
-        if !self.initialized {
-            return Err(unsupported("generated world is not initialized"));
-        }
-        let (frame, symbol) = self
-            .calls
-            .get(name)
-            .ok_or_else(|| unsupported(format!("unknown generated getter {name:?}")))?;
-        if *frame != Frame::Read(args.len()) {
-            return Err(unsupported(format!("incorrect indices for {name:?}")));
-        }
-        let symbol = self.loaded.symbol(symbol)?;
-        let address = unsafe { symbol.address() };
-        let root = self.root.as_mut_ptr() as i64;
-        let mut result = 0i32;
-        let out = (&raw mut result) as i64;
-        let status = match args {
-            [] => {
-                let read: extern "C" fn(i64, i64, i32) -> i32 =
-                    unsafe { std::mem::transmute(address) };
-                read(root, out, 4)
-            }
-            [a] => {
-                let read: extern "C" fn(i64, i32, i64, i32) -> i32 =
-                    unsafe { std::mem::transmute(address) };
-                read(root, *a, out, 4)
-            }
-            [a, b] => {
-                let read: extern "C" fn(i64, i32, i32, i64, i32) -> i32 =
-                    unsafe { std::mem::transmute(address) };
-                read(root, *a, *b, out, 4)
-            }
-            [a, b, c] => {
-                let read: extern "C" fn(i64, i32, i32, i32, i64, i32) -> i32 =
-                    unsafe { std::mem::transmute(address) };
-                read(root, *a, *b, *c, out, 4)
-            }
-            _ => return Err(unsupported("too many inputs for scalar getter")),
-        };
-        if status != 4 {
-            return Err(unsupported(format!(
-                "generated getter {name:?} returned {status}"
-            )));
-        }
-        Ok(result)
+#[cfg(windows)]
+unsafe fn call_words(address: *const (), root: i64, args: &[u32]) -> i32 {
+    match args {
+        [] => unsafe { std::mem::transmute::<_, extern "C" fn(i64) -> i32>(address)(root) },
+        [a] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32) -> i32>(address)(root, *a)
+        },
+        [a, b] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, u32) -> i32>(address)(root, *a, *b)
+        },
+        [a, b, c] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, u32, u32) -> i32>(address)(
+                root, *a, *b, *c,
+            )
+        },
+        [a, b, c, d] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, u32, u32, u32) -> i32>(address)(
+                root, *a, *b, *c, *d,
+            )
+        },
+        _ => unreachable!(),
+    }
+}
+
+#[cfg(windows)]
+unsafe fn read_words(address: *const (), root: i64, args: &[u32], value: &mut u32) -> i32 {
+    let out = (value as *mut u32) as i64;
+    match args {
+        [] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, i64, i32) -> i32>(address)(root, out, 4)
+        },
+        [a] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, i64, i32) -> i32>(address)(
+                root, *a, out, 4,
+            )
+        },
+        [a, b] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, u32, i64, i32) -> i32>(address)(
+                root, *a, *b, out, 4,
+            )
+        },
+        [a, b, c] => unsafe {
+            std::mem::transmute::<_, extern "C" fn(i64, u32, u32, u32, i64, i32) -> i32>(address)(
+                root, *a, *b, *c, out, 4,
+            )
+        },
+        _ => unreachable!(),
     }
 }
 

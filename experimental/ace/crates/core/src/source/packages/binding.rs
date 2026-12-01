@@ -368,6 +368,40 @@ pub fn bind_packages_auto_with_context(
         },
         None,
         Some(context),
+        None,
+    )
+}
+
+/// Bind the compiler-generated world with the types of its managed empty
+/// module tables. The declaration and reset expressions keep their source spans.
+pub fn bind_generated_world(
+    input: PackageModuleInput,
+    entry: &str,
+    caps: &[String],
+    budget: FrontBudget,
+    tables: &BTreeMap<String, TypeWord>,
+) -> Result<BoundPackages, PackageDiagnostic> {
+    if !caps.iter().any(|cap| cap == GENERATED_WORLD_CAPABILITY) {
+        return Err(fail(
+            entry,
+            "source.generated-tables",
+            "missing generated world capability",
+            Span { start: 0, end: 0 },
+        ));
+    }
+    bind_packages_face_with(
+        &[input],
+        entry,
+        caps,
+        budget,
+        Faces::Auto,
+        &crate::source::age_component::ComponentScenario {
+            instances: 0,
+            ops: Vec::new(),
+        },
+        None,
+        Some(&super::PackageAssemblyContext::local_av()),
+        Some(tables),
     )
 }
 
@@ -409,6 +443,7 @@ pub(crate) fn bind_packages_age_mode(
             widget_refs: &mut widget_refs,
             runtime_components: runtime_state.then_some(&mut runtime_components),
         }),
+        None,
         None,
     )?;
     let sources = bound
@@ -476,6 +511,7 @@ fn bind_packages_face(
         },
         None,
         None,
+        None,
     )
 }
 
@@ -500,6 +536,7 @@ fn bind_packages_face_with(
     scenario: &crate::source::age_component::ComponentScenario,
     mut age_out: Option<AgeBindingOutput<'_>>,
     context: Option<&super::PackageAssemblyContext>,
+    generated_tables: Option<&BTreeMap<String, TypeWord>>,
 ) -> Result<BoundPackages, PackageDiagnostic> {
     let zero = Span { start: 0, end: 0 };
     let mut units = BTreeMap::new();
@@ -608,10 +645,13 @@ fn bind_packages_face_with(
             Faces::Plain => parse_package_source(&input.source, caps, budget),
             Faces::Auto => crate::source::cst::parse_packages_front_auto(&input.source, budget),
         };
-        let syntax = parsed.map_err(|mut ds| PackageDiagnostic {
+        let mut syntax = parsed.map_err(|mut ds| PackageDiagnostic {
             module: key.clone(),
             diagnostic: ds.remove(0),
         })?;
+        if let Some(tables) = generated_tables {
+            bind_generated_tables(&key, &mut syntax.program, tables)?;
+        }
         // PLAN-981：本模块的 AGE 候选（未受信）+ 其隐藏函数源名，收进产物。
         if let Some(out) = age_out.as_mut() {
             for (node, text_fns, scene_fns) in &syntax.age_components {
@@ -978,6 +1018,82 @@ fn bind_packages_face_with(
     } else {
         bind_package_syntax(inputs, entry, caps, budget, units)
     }
+}
+
+fn bind_generated_tables(
+    module: &str,
+    program: &mut Program,
+    tables: &BTreeMap<String, TypeWord>,
+) -> Result<(), PackageDiagnostic> {
+    let mut declared = BTreeSet::new();
+    for item in &mut program.items {
+        let Item::Store(store) = item else {
+            continue;
+        };
+        let Some(&element) = tables.get(&store.name.name) else {
+            continue;
+        };
+        if !matches!(store.ty.kind, TypeRef::Inferred)
+            || !matches!(&store.value.kind, ExprKind::ArrayLit(values) if values.is_empty())
+            || !declared.insert(store.name.name.as_str())
+        {
+            return Err(fail(
+                module,
+                "source.generated-tables",
+                format!("expected one untyped empty store for {}", store.name.name),
+                store.span,
+            ));
+        }
+        let span = store.value.span;
+        store.ty = TypeAnn {
+            kind: TypeRef::Generic {
+                name: Ident {
+                    name: "List".into(),
+                    span,
+                },
+                args: vec![TypeAnn {
+                    kind: TypeRef::Builtin(element),
+                    span,
+                }],
+            },
+            span,
+        };
+        type_empty_list(&mut store.value, &store.ty);
+    }
+    if let Some(missing) = tables.keys().find(|name| !declared.contains(name.as_str())) {
+        return Err(fail(
+            module,
+            "source.generated-tables",
+            format!("missing managed table {missing}"),
+            Span { start: 0, end: 0 },
+        ));
+    }
+    Ok(())
+}
+
+fn type_empty_list(value: &mut Expr, ty: &TypeAnn) {
+    let TypeRef::Generic { name, args } = &ty.kind else {
+        return;
+    };
+    if name.name != "List" || !matches!(&value.kind, ExprKind::ArrayLit(values) if values.is_empty()) {
+        return;
+    }
+    let span = value.span;
+    value.kind = ExprKind::MethodCall {
+        recv: Box::new(Expr {
+            kind: ExprKind::GenericType {
+                name: name.clone(),
+                args: args.clone(),
+            },
+            span,
+        }),
+        name: Ident {
+            name: "new".into(),
+            span,
+        },
+        args: Vec::new(),
+        instance: None,
+    };
 }
 
 fn age_style_literals(units: &BTreeMap<String, PackageSyntax>) -> BTreeMap<String, String> {
@@ -3637,6 +3753,11 @@ impl<'a> Walker<'a> {
                                     span: *span,
                                 },
                             );
+                            if self.generated_world {
+                                if let Some(global) = self.globals.get(&sym) {
+                                    type_empty_list(&mut v, &global.ty);
+                                }
+                            }
                             self.walk_expr(&mut v, &locals)?;
                             let span = *span;
                             let name_span = target.base.span;
@@ -4675,6 +4796,25 @@ mod tests {
         .unwrap();
         let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
         crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+    }
+
+    #[test]
+    fn generated_world_declares_and_resets_managed_empty_lists() {
+        let source = input("app", "main", "var table=[]\nfn main() float {\nlet n = table.len()\ntable=[]\ntable.push(n * 1.5)\nreturn table[0]\n}");
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let tables = BTreeMap::from([("table".to_owned(), TypeWord::Float)]);
+        let bound = bind_generated_world(
+            source.clone(), "app::main", &caps, FrontBudget::WORK_OWNED_64MIB, &tables,
+        )
+        .unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+        let other = BTreeMap::from([("absent".to_owned(), TypeWord::Float)]);
+        let error = bind_generated_world(
+            source, "app::main", &caps, FrontBudget::WORK_OWNED_64MIB, &other,
+        )
+        .unwrap_err();
+        assert_eq!(error.diagnostic.code, "source.generated-tables");
     }
 
     #[test]
