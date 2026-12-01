@@ -7039,6 +7039,22 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **owner**：PLAN-1116（工程入口）/ PLAN-1168 T-04 后续。
 - **关闭条件**：`#in sys` 死臂的模块解析补齐（或规范把两臂选择后的模块解析列为具名边界）；列表全局按标量域边界记录，不需额外实现。
 
+## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
+
+- **现象**：prepared 路径下 `ace-aac-host` 22 例全部 `ok`、nextest 退出 0，驱动按进程树计量判 FAIL：`descendants live after workload exit`，存活进程为 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/vctip.exe`，Job 回收完成（`cleanup_complete=true`、`remaining_active=0`）。
+- **归因**：基面 `9ff9c8078c` 既有，与 PLAN-1108 的配置改动无关。同一 archive 重放 6/6 复现：带 `--config-file`（峰值并发 4）3 次、不带（峰值并发 20）3 次，全部出现。PLAN-1142 在其自身分支上记录该组 PASS，差异未定位。
+- **影响**：`cargo t ace-aac-host` 的组横幅在这棵树上恒为 FAIL，只能按名对账判定回归。该组既有的 `v05_host_diag_scenario` 本次为 16.68s，一并留档。
+- **owner**：`ace-aac-host` 原生腿（PLAN-1045，测试体内链接真实 PE）与进程树计量策略的维护者。
+- **关闭条件**：该组运行段不再留下编译器辅助进程且横幅转绿；或者由用户裁定把"仅准备阶段"的辅助进程放行扩到测试体内含编译的运行段并同步修改 `compiler-auxiliaries.json` 的"Never a workload exception"。
+
+## D-1108-02 — prepared 输入清单在没有有效收据的树上于运行期触发真实构建（OPEN，2026-12-01 PLAN-1108 work 登记）
+
+- **现象**：包装器族的只读输入清单（`input_inventory.discover_inputs`）开头调用 `prepare(ROOT, ["case-parent"], …, set())`，传入的是全新集合，只在存在有效收据时复用。冷 worktree 的首次普通运行在此处执行了 `cargo build`（本树实测 83.7s）。使用包装器的固定组（`auto-lang`、`corpus` 等）声明 `tools: []`，准备阶段并不准备 `case-parent`。
+- **归因**：PLAN-1098 准备/执行分离的遗留：prepared 路径要求运行段零构建，但这条发现路径仍按有界收据懒构建。PLAN-1108 未改这条路径。
+- **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
+- **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
+- **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
+
 ## 相关既有债
 
 - **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。

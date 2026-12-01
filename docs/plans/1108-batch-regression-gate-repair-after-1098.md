@@ -1,17 +1,17 @@
 ---
 plan_id: PLAN-1108
-status: drafting
+status: execution_done
 feature_name: PLAN-1098 后续批量回归门恢复
 author: [Codex]
 created_at: 2026-11-20
-updated_at: 2026-11-20
+updated_at: 2026-12-01
 plan_revision: 1
 depends_on: [PLAN-1098, PLAN-1056, PLAN-1045]
 supersedes_spec_components: [docs/specs/auto-test-case/module-selection.md, docs/specs/auto-test-case/ace-regular-test-budget.md]
 new_spec_components: []
 touched_goals: []
 affects: [auto-test-case, auto-lang-tests, auto-ac]
-current_step: 0
+current_step: 5
 total_steps: 7
 ---
 
@@ -71,6 +71,25 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 
 1045 所记 v05 真实工具链腿入显式认证组仍归 AAC owner。[954](archive/954-batch-fixture-path-and-readiness.md) 的 HTTP 路径验证由 [ACE 接替用例](../specs/stdlib/design/http-file-transfer.md#ace-http-文件路径接替验收)承接，stdin 就绪问题由 [auto-tool-execution 债务](KNOWN-DEBT-AND-RISKS.md#d-954-2--auto-tool-execution-非拥有后代就绪证据)跟踪。
 
+**实施授权（2026-12-01）**：用户 `/goal 完成计划1108，接着完成计划1147`（auto-plan-goal，一次授权贯穿 work、review、merge）。实施树 `D:/autostack/.wt/lang-1108/auto-lang`，分支 `plan-1108-dev`，基面 `master@9ff9c8078c`，冻结提交 `7c4348b6b7`；材料 `D:/autostack/plan-artifacts/plan-1108/`。未改目标、验收、阈值和兼容承诺。
+
+### 4.4 T-01 重冻（基面 9ff9c8078c）
+
+计划撰写后主线已变，§4.2 的问题形态部分不再成立。下表以 1162 批次收据（`D:/autostack/plan-artifacts/batch-regression-1100/`）和本树实跑为准：
+
+| 项 | 计划撰写时 | 重冻时的事实 | 来源 |
+|---|---|---|---|
+| G-01 | `nextest list` exit 96，两个 AAC `package()` 在 root 包图无匹配 | 无匹配错误已由 PLAN-1119 的联合成员消除。真实缺陷是：**批量自 1100 批次起走 `--prepare-only` → `--run-prepared`，而 archive 不内嵌配置文件，prepared 的 `list`/`run --archive-file` 未传 `--config-file`，全部资源规则静默失效**（1100 批次 auto-lang-core `max_parallel_tests_observed=20`） | d4f54ff7cb、6e6e478442；驱动 `run_rust` |
+| auto-lang | G-01 | 两个叠加的原因。(a) prepared 列表的 `binary-path` 指向 nextest 临时解压目录，输入清单运行它即 `[WinError 2]`；驱动缺陷，本计划修。(b) `inventory_vm_cache_read_only` 自身 panic，已登记 D-1148-02，基面既有 | 1100 批次 `run/9/inputs`；`vm_file_tests.rs:198` |
+| auto-lang-core | G-01 | 真实执行 1689，11 个内容 pin 断言红：`aac_baseline` v01–v06、`obligation_ledger` p985 ×5，与 1100 批次同一身份集合 | `m2-certification.md`、`m2-numbers.md`、design 59 的 pin |
+| auto-playground | G-04 E0004 | PASS 16 | 1100 批次；本树复核 |
+| infra-fixed | G-03 | 另有一个既有红，记为 **G-05**：`ace-aac-bridge` 是唯一 `all = true` 的 ACE 域组，违反 PLAN-898 裁定和 `test_all_is_explicit_language_only`，并使 `cargo t all` 在无覆盖清单时整批中止 | a2849cf3d6 |
+| aavm | G-01 | 真实发现成功；原 ignore 条件下 NOT_APPLICABLE（130 例） | 本树实跑 |
+
+nextest 0.9.138 实测（微型工作区探测，材料已删）：任一 `package()` 算子在工作区包图无匹配即整体报 `operator didn't match any packages`、退出 96，与 `-p` 选择无关，处于 `not` 之下亦然；archive 不含配置，不带 `--config-file` 的 archive 运行无告警地按默认配置执行（3×600ms 用例：不带配置 826ms 并行，带配置 2106ms 串行）。配置 SHA256：`scripts/test-groups.toml` 改动前 `8f68dfda75db1298`，`.config/nextest-full.toml` `27736e2a0092a016`。
+
+普通、archive 与 prepared 运行的实际接口（写入 SD-01）：普通段 `cargo nextest list/run` 带组自带的 `--config-file`；archive 由 `cargo nextest archive` 构建并携带同一配置参数；prepared 的发现与运行两段现在都带 `--config-file`，清单以 `nextest_config`（绝对路径 + SHA256）绑定其字节。
+
 ## 5. 详细设计
 
 | 事项 | 修改面与必须保留的义务 |
@@ -79,6 +98,9 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 | G-02 pin | scripts/tests/test_native_meter.py 验证 env、工具行和收据引用同一身份域内的 pin，字节和 SHA256 与合法构件相同。旧路径已存在且有后代泄漏时仍失败，记录回收且不产生成功准备。干净重跑后共享路径改写不影响有效 pin，真实 pin 缺失或被改写应拒绝复用 |
 | G-03 租约 | scripts/tests/test_fixed_groups.py 让实际缺准备测试使用独立临时根的租约。父进程持有批量根租约时，子测试仍得到 PREPARATION_REQUIRED 和正确准备指引，且未调用准备/执行。保同根第二请求拒绝、owner 文档完整、合法 prepared 入口正对照 |
 | G-04 复验 | 冻结 64e518f52 与当前渲染入口来源，实跑 auto-playground 后取真实终态。新失败按具体阶段和 owner 归属 |
+| prepared 配置（T-01 新增） | `run_rust` 的 archive 分支：发现与运行两段带组自带的 `--config-file`；`prepare_plan` 条目记 `config_file` 与 `nextest_config`，`verify_prepared` 核对当前字节，`plan_from_manifest` 带回 `config_file`。缺键的旧清单一律拒绝。不带配置的组（auto-playground）保持 nextest 默认 |
+| prepared 输入清单（T-01 新增） | 包装器族的只读输入清单在 prepared 运行时经 nextest 从同一已校验 archive 运行 `inventory_vm_cache_read_only`（`discover_inputs(…, inventory_runner)`），零构建；普通路径不变 |
+| G-05 显式组 | `ace-aac-bridge` 置 `all = false`，与其他 ACE 域组一致；它仍由 `ace-workspace` 的显式入口覆盖 |
 | 记录 | 新收据附旧误归因的原始诊断依据。核实际默认/聚合选择，不以 1098 表中混进的显式 ace-toolchain 推导日常分母，ase-m0 按真实入口归属单列。持有债务直到实测关闭 |
 
 ### 规范增量
@@ -116,16 +138,35 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 
 ## 8. 执行步骤
 
-- [ ] T-01 重冻六组和配置实际路径
-  - owner_stage work。后续授权实施后开始，核源码、配置、依赖、nextest 版本和 G-04 的修复来源。为 V-01/02 写下普通、archive 和 archive 运行的实际接口与身份边界。AC-01/04。
-- [ ] T-02 限定 AAC 资源规则作用域
-  - owner_stage work，依赖 T-01。修 G-01，复用现有配置机制，运行 V-01/02。AC-01。
-- [ ] T-03 恢复 meter 的 pin 与回收验证
-  - owner_stage work，依赖 T-01。修 G-02，运行完整 infra-meter 与 V-03。AC-02。
-- [ ] T-04 隔离缺准备测试的租约
-  - owner_stage work，依赖 T-01。修 G-03，运行完整 infra-fixed 与 V-04。AC-03。
-- [ ] T-05 验证六组及受影响消费者
-  - owner_stage work，依赖 T-02…04。实跑既有 G-04 修复与其余原失败组，确认两个 AAC 的真实结果，补逐模块耗时、归因和 SD。AC-01…04。
+- [x] T-01 重冻六组和配置实际路径
+  - owner_stage work。证据见 §4.4。基面 `9ff9c8078c`，nextest 0.9.138。三个工作区自身的包图分别为 29、45、1 个包（`cargo metadata --no-deps --offline`，各约 0.04s）。普通、archive 与 prepared 的实际接口已写入 SD-01。AC-01/04。
+- [x] T-02 限定 AAC 资源规则作用域
+  - owner_stage work，依赖 T-01。G-01 的无匹配错误在基面已不存在，选择器未改。修改面见 §5 的 prepared 配置与 prepared 输入清单两行。AC-01。
+  - V-01：`cargo t auto-lang auto-lang-core --prepare-only`（8s，增量）后 `--run-prepared`（55s）。auto-lang-core 执行 1689，发现与运行命令都含 `--config-file .config/nextest-full.toml`，执行段 36.5s，与普通段的 36.9s 一致，无补构建。auto-lang 在 prepared 路径到达与普通路径相同的产品侧终态（D-1148-02），不再是 `[WinError 2]`。
+  - V-02：`cargo t ace-aac ace-aac-host --prepare-only`（86s，冷）后 `--run-prepared`（58s）。ace-aac PASS 26/26，`max_parallel_tests_observed=4`，逐例最大 9.55s；运行命令含 `--config-file ../../.config/nextest-full.toml`。对照：同一 archive 去掉 `--config-file` 后峰值并发 20。
+  - 旧收据失效：以 1162 批次的真实清单执行 `--run-prepared`，得到 `PREPARATION_REQUIRED: fixed configuration changed since preparation`，退出码 2，未创建输出目录。
+  - 守卫（infra-fixed）：`test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it` 以修复前的选择器作负控，在 ase-m0 工作区命中两个算子；`test_aac_groups_keep_their_bounded_group_and_its_binding` 对四个 AAC 组各核 `(4, 1)`，并演示去掉限额或绑定后的偏离；`test_prepared_segments_load_the_ordinary_nextest_configuration` 核 prepared 两段的 argv；`test_prepared_manifest_binds_the_nextest_configuration` 区分 predates、缺身份、路径不符与字节变化；`test_prepared_input_inventory_runs_out_of_the_archive_not_the_extraction_dir` 核输入清单的两个路径。
+- [x] T-03 恢复 meter 的 pin 与回收验证
+  - owner_stage work，依赖 T-01。`scripts/tests/test_native_meter.py` 的同名用例改为核 pin：env、工具行与收据同指 pin，字节与 SHA256 等于构建产物，收据的 identity 等于 `tool_identity`。泄漏段要求不发布收据和 pin、共享路径不被改写、计量记录 `cleanup_complete`。新增 `test_pin_survives_shared_path_rewrite_but_pin_rewrite_refuses_reuse`：共享路径改写后零构建复用，pin 改写后重建且不复用。infra-meter 完整组 11/11 PASS，14.4s。AC-02。
+- [x] T-04 隔离缺准备测试的租约
+  - owner_stage work，依赖 T-01。`execution_lease(root=None)` 接受根目录，默认仍为本检出；`_reclaim_dead_lease(active, root)` 以该根判定归属。缺准备测试在独立临时根上走真实租约。V-04：新增 `test_same_root_lease_collision_is_refused_and_keeps_the_holder_intact`（同根第二申请被拒，持有者文档完整，退出后释放）与 `test_verified_preparation_enters_execution_and_releases_the_lease`（合法收据进入执行并释放租约）。同根碰撞负控还抓到了实现里的一处变量遮蔽（owner 根覆盖了入参），已修。G-05：`ace-aac-bridge` 置 `all = false`。infra-fixed 完整组 99/99 PASS，10.0s。AC-03。
+- [x] T-05 验证六组及受影响消费者
+  - owner_stage work，依赖 T-02…04。冻结提交 `7c4348b6b7` 上 `cargo t aavm auto-lang auto-lang-core auto-playground infra-meter infra-fixed`，一次调用 87.6s，退出码 1（两组为基面既有的产品红）。AC-01…04。
+
+    | 组（普通路径） | 终态 | 执行/选中/排除 | 发现 | 运行 | 说明 |
+    |---|---|---|---|---|---|
+    | aavm | NOT_APPLICABLE | 0/0/130 | 1.4s | — | 原 ignore 条件，G-01 的 exit 96 已消失 |
+    | auto-lang | FAIL | 输入清单阶段 | 3.6s | — | `inventory_vm_cache_read_only` panic，D-1148-02，基面既有 |
+    | auto-lang-core | FAIL | 1689/1689/11 | 1.2s | 35.2s | 11 个内容 pin 断言红，与 1162 批次同一身份集合 |
+    | auto-playground | PASS | 16/16/0 | 1.3s | 2.2s | G-04 的 E0004 已消失 |
+    | infra-meter | PASS | 11 | 0.2s | 14.4s | |
+    | infra-fixed | PASS | 99 | 0.3s | 10.0s | |
+
+  - G-04 对账：1100 批次已是 PASS 16，本树两次实跑一致，无其他错误。
+  - AAC 真实结果：ace-aac PASS 26。ace-aac-host 22 例全部 `ok`、nextest 退出 0，但组横幅 FAIL：nextest 退出后 `vctip.exe` 仍存活（计量 `descendants live after workload exit`，回收完成）。归因重放 6/6 复现，带配置峰值并发 4、不带配置峰值并发 20 都出现，与本次改动无关，基面既有。策略文件明文"Never a workload exception"，所以没有放宽运行段门禁，登记为 D-1108-01。该组既有的 `v05_host_diag_scenario` 本次为 16.68s，按既有身份受组预算约束，留档。
+  - 新增与改动用例逐例耗时（含准备与清理，单独运行，均 ≤10s）：`test_preparation_rejects_leak_despite_existing_artifact_then_accepts_clean_build` 3.083s；`test_pin_survives_shared_path_rewrite_but_pin_rewrite_refuses_reuse` 1.059s；`test_ordinary_ace_entry_requires_preparation_before_any_run` 0.574s；`test_same_root_lease_collision_is_refused_and_keeps_the_holder_intact` 0.672s；`test_verified_preparation_enters_execution_and_releases_the_lease` 0.973s；`test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it` 0.385s；`test_aac_groups_keep_their_bounded_group_and_its_binding` 0.259s；`test_prepared_segments_load_the_ordinary_nextest_configuration` 0.265s；`test_prepared_manifest_binds_the_nextest_configuration` 1.865s；`test_prepared_input_inventory_runs_out_of_the_archive_not_the_extraction_dir` 0.255s。
+  - 等待与占用：07:32 起有另一会话在 lang-1097 构建（`cargo test -p ace-native --test acmod_state_lane`），期间只做只读调查与编辑，未启动构建；07:41 机器空闲后开始。每次运行前复核 cargo/rustc 进程数为 0。
+  - 预算分母：日常 28 组（27 个 `experimental/ace` 模块组加 `ase-m0`），显式 3 组与聚合 4 组另报，写入 SD-02。
 - [ ] T-06 独立复审
   - owner_stage review，依赖 T-05。核有效配置、原选择、pin 与租约负控、分母和证据身份。AC-05。
 - [ ] T-07 主检出周期复验与归档
@@ -135,6 +176,44 @@ Python 固定驱动与治理测试、Cargo/nextest、Windows Job 和现有租约
 
 2026-11-20，stage=new，PLAN-1108 r1，outcome=pass（规划自检），next=T-01（实施授权后）。使用两份历史运行原始日志、配置、实际用例及现有主线修复形成合同。进度 0/7，本次验证为文档静态核对。
 
+2026-12-01，stage=work，PLAN-1108 r1，outcome=pass，next=review（T-06）。
+
+`stage: work | plan_id: PLAN-1108 | plan_revision: 1 | outcome: pass | worktree_path: D:/autostack/.wt/lang-1108/auto-lang | branch: plan-1108-dev | base_commit: 9ff9c8078c093fa5bbcea42f81fe43194911f447 | code_commit: 7c4348b6b7 | dependency_revisions: auto-down 456c86a（组内兄弟树，未使用未修改） | task_ids: T-01…T-05 完成，T-06/T-07 未做 | evidence: 见 §8 各任务；原始收据 `D:/autostack/plan-artifacts/plan-1108/`（f1-final-ordinary、v7-root-prepared、v8-aac-prepared、attrib-vctip.json） | blockers: 无阻断；四项基面既有问题具名归属，见 §10 | next_responsible_role: review`
+
+work 归属的验收结果：
+
+- AC-01 通过。三个 root 组与两个 AAC 组的实际收据齐全。V-01/02 区分了旧错误（无匹配 exit 96 已不在基面）、限额丢失（不带配置峰值 20）与配置失效（旧清单被拒）。
+- AC-02 通过。infra-meter 11/11；V-03 区分真实泄漏、回收、正确 pin 与错误 pin。
+- AC-03 通过。infra-fixed 99/99；V-04 区分缺准备、租约碰撞与合法准备。
+- AC-04 通过。Playground 复验 PASS 16，与历史归因（64e518f52）对账一致；新增用例最大 3.083s；分母写入 SD-02。
+
+合同内的未决发现、覆盖缺口与未决裁定：work 范围内为空。以下四项是基面既有的产品侧问题，不属于本计划的修改面，按真实阶段具名归属：
+
+1. auto-lang 在两条路径上都停在 D-1148-02（`17_cffi` 清单 panic）。驱动侧的 `[WinError 2]` 已修，但该组在 D-1148-02 关闭前不会转绿，`corpus` 等包装器组同理。
+2. auto-lang-core 的 11 个内容 pin 断言红，需要三份文档的 owner 重新钉定。
+3. ace-aac-host 的 `vctip.exe` 存活使组横幅 FAIL（D-1108-01）。
+4. prepared 输入清单开头的 `prepare(case-parent)` 在没有有效收据的树上会在运行期触发真实构建（本树冷态 83.7s），与"运行段零构建"不符（D-1108-02）。
+
+当前身份：冻结提交 `7c4348b6b7`，`source_state f78eac6e41437131`，`config_sha256 04d6c3191a613fe9`，rustc 标记 `1fb10dcd2dd6`。本次会话实际运行的模块：
+
+| 模块/范围 | 结果与执行数 | 准备 | 发现 | 运行 | 总墙钟 |
+|---|---|---|---|---|---|
+| 普通路径 aavm、auto-lang、auto-lang-core、auto-playground、infra-meter、infra-fixed（一次调用） | 3 PASS、2 FAIL（既有红）、1 N/A；1689+16+11+99 执行，131 条件排除 | 含于发现 | 8.0s 合计 | 61.8s 合计 | 87.6s |
+| prepared auto-lang、auto-lang-core | auto-lang-core 执行 1689；auto-lang 停在输入清单 | 8s（增量） | 4.5s | 36.6s | 准备 8s + 运行 55s |
+| prepared ace-aac、ace-aac-host | 26 + 22 执行，全部 `ok`；ace-aac-host 横幅 FAIL（vctip） | 86s（冷） | 1.6s | 56.6s | 准备 86s + 运行 58s |
+| vctip 归因重放（同一 archive） | 6 次各 22 `ok` | — | — | 每次 24.8–32.2s | 约 3 分钟 |
+
+冷预热：根组测试二进制 `cargo test --no-run` 约 2 分钟，nextest 首次 `list` 另有部分冷编译（aavm 发现 125s，auto-lang-core 66s），均单列为 T_cold，不计入日常判据。复用的证据：无。统一回归（冻结提交上六组并集）已由 work 执行，上表第一行即其结果；merge 归属的 V-06（主检出 `cargo t all`）仍待执行。
+
+`stage: goal | plan_id: PLAN-1108 | plan_revision: r1 | round: 1 | from: drafting | to: execution_done | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1108/auto-lang | commit: 7c4348b6b7 | next: review`
+
 ## 10. 待澄清事项
 
 规划阶段无阻塞。T-01 验证安装版 nextest 的配置与 archive 消费接口。T-05 核 Playground 当前结果与源码漂移。后续 ace-batch、红项归属和工具 profile 优化各按§4.3 排程。
+
+2026-12-01 work 之后待用户裁定（都不阻断本计划复审与合并）：
+
+1. **D-1148-02 阻断 auto-lang 与包装器组转绿。** `legacy-map.tsv` 把 `17_cffi/001_strlen` 标为已迁移到 `legacy.17_cffi.001_strlen.strlen`，但语言套件里没有文档定义该 id。关闭条件二选一：补齐规范用例，或从清单移除并说明。这是内容裁定，归 VM 缓存输入清单与迁移映射的维护者。本计划修掉的只是驱动侧的 `[WinError 2]`；批量收据里 auto-lang 仍会是 FAIL，直到该项关闭。
+2. **auto-lang-core 的 11 个内容 pin 红**需要 `m2-certification.md`、`m2-numbers.md`、design 59 的 owner 重新钉定。重新钉定是确认行为，本计划没有代为改写。
+3. **ace-aac-host 的 `vctip.exe` 存活（D-1108-01）。** 22 例全过而横幅 FAIL。可走的两条路：让该组原生腿的编译步骤不留下编译器辅助进程，或由用户裁定是否把"仅准备阶段"的辅助进程放行扩到测试体内含编译的运行段。后者与策略文件现行的"Never a workload exception"相抵触，本计划没有自行放宽。
+4. **T-07 / V-06 需要在主检出跑一次 `cargo t all`。** 基于上面第 1、2 项，预期 auto-lang、auto-lang-core 仍红；收据将如实记录。
