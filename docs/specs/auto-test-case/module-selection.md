@@ -219,3 +219,34 @@ CTE常规小修订使用8fn/3修订验证相同值、居民generation与未修�
 - **feature 门控**：认证用例由 `test-toolchain` feature 逐测试门控；`ace-batch` 由
   `test-case-batch` 门控；未开 feature 的组既编译不到也选不到这些身份。
 
+## 组专属资源配置的作用域与 prepared 等价（PLAN-1108 SD-01）
+
+nextest 的 `[test-groups]` 限流只在加载了声明它的配置文件时生效，且配置里的每个 `package()`
+算子必须在该工作区的包图里至少命中一个包：任一算子无匹配，nextest 对整次 `list` 报
+`operator didn't match any packages` 并以 96 退出，与它是否处于 `not` 之下、是否被 `-p` 选中无关
+（0.9.138 实测）。
+
+- **共享配置的每个 `package()` 算子，对加载它的每个工作区都必须有命中成员。** AAC 四组的选择器以
+  联合成员满足这一点（root 命中 `auto-lang`，ACE 命中 `ace-core`，`ase-m0` 命中自身），再减去这些
+  成员，只留下各自的 conformance 包。固定组 `infra-fixed` 的
+  `test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it` 按各工作区自身的
+  包图逐算子核对，并以修复前的选择器作负控。不得靠扩大 Cargo 包图或关闭配置检查消除无匹配错误。
+- **限额由两半组成，缺一不生效**：`[test-groups].<名>.max-threads`，加一条把它绑定到目标包的
+  `profile.default.overrides`。`test_aac_groups_keep_their_bounded_group_and_its_binding` 对 `ace-aac`、
+  `ace-aac-host`、`ace-aac-incremental`、`ace-aac-gen1` 各核 `(4, 1)`。限额只约束组内并发，不改输入、
+  断言和预算；`-j` 仍由固定组驱动拥有。
+- **archive 不内嵌配置文件。** `cargo nextest archive` 只打包二进制与元数据；`list`/`run
+  --archive-file` 不带 `--config-file` 时按 nextest 默认配置执行，且没有任何告警，组限流、内存分档、
+  slow-timeout 全部失效（实测 3×600ms 用例：不带配置 826ms 并行，带配置 2106ms 串行）。驱动在
+  prepared 的发现与运行两段都传入与普通段相同的 `--config-file`，普通、准备与 prepared 运行因此
+  使用等价的有效配置。
+- **配置进入准备身份**：`prepared.json` 的每个 nextest 条目记录 `config_file`（相对工作区；无配置的
+  组为 `null`）与 `nextest_config`（绝对路径与 SHA256）。`--run-prepared` 先核对当前文件字节，不一致
+  即 `PREPARATION_REQUIRED`（`predates the nextest configuration binding`、
+  `missing nextest configuration identity` 或 `nextest configuration changed since preparation`），
+  退出码 2，不回落、不重建。早于该绑定的旧清单一律失效。
+- **prepared 输入清单**：包装器族（`vm_file_tests` 等）的只读输入清单运行 `auto-lang` 的 lib 测试
+  二进制，而 prepared 列表给出的路径位于 nextest 的临时解压目录，`list` 结束即消失。prepared 运行
+  改为经 nextest 从同一已校验的 archive 运行该清单用例（`--run-ignored only -E test(=…)`），零构建；
+  普通路径仍直接运行列表给出的二进制。
+

@@ -7,7 +7,13 @@ import subprocess
 from governance_io import ROOT,load
 
 
-def discover_inputs(output,language):
+def discover_inputs(output,language,inventory_runner=None):
+    """Read-only input inventories of the Auto VM wrapper families.
+
+    `inventory_runner` is `(argv, cwd)` for the VM cache inventory of a prepared
+    run: its listing names the lib test binary inside nextest's short-lived
+    archive extraction, so the same source-bound binary is run out of the
+    verified archive instead (nextest extracts, runs and removes it)."""
     from prepare_tools import prepare
     prepare(ROOT.resolve(),["case-parent"],output/"tools",set())
     output=output.resolve()
@@ -15,16 +21,20 @@ def discover_inputs(output,language):
             "legacy-inventory","--test-root",str(ROOT/"crates/auto-lang/test")]
     binary=language["rust-suites"]["auto-lang"]["binary-path"]
     vm=[binary,"--exact","tests::vm_file_tests::inventory_vm_cache_read_only","--ignored"]
+    commands=[("legacy-inputs",legacy,"test-legacy-inventory/1",ROOT),
+              ("vm-cache-inputs",vm,"test-vm-cache-inventory/1",ROOT)]
+    if inventory_runner is not None:
+        vm_cwd=inventory_runner[1]
+        commands[1]=("vm-cache-inputs",inventory_runner[0],"test-vm-cache-inventory/1",vm_cwd)
     records=[]
-    for name,command,schema in [("legacy-inputs",legacy,"test-legacy-inventory/1"),
-                                ("vm-cache-inputs",vm,"test-vm-cache-inventory/1")]:
+    for name,command,schema,run_cwd in commands:
         path=output/(name+".json")
         from process_capture import capture
         import json
         env = dict(os.environ)
         if name != "legacy-inputs":
             env["AUTO_TEST_INVENTORY_OUT"] = str(path)
-        result = capture(command, cwd=ROOT, env=env, timeout=120)
+        result = capture(command, cwd=run_cwd, env=env, timeout=120)
         if name == "legacy-inputs":
             path.write_bytes(result.stdout)
         (output/(name+".log")).write_bytes(result.stderr if name == "legacy-inputs" else result.stdout+result.stderr)

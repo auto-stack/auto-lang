@@ -80,7 +80,7 @@ def invocations(groups, test_name=None):
                g.get('file'), g.get('suite'), g.get('check'), g.get('target'),
                bool(g.get('respect_default_filter')), g.get('timeout_seconds'))
         if key not in merged:
-            merged[key] = {**g, 'groups': [], 'expressions': []}
+            merged[key] = {**g, 'groups': [], 'expressions': [], 'config_file': config_file(g)}
         merged[key]['groups'].append(g['name'])
         merged[key]['expressions'].append(g['expression'])
     for g in merged.values():
@@ -104,6 +104,20 @@ def owned_target_override():
     if not target.is_relative_to(ROOT):
         raise ValueError('CARGO_TARGET_DIR must stay inside this checkout')
     return target
+
+
+def config_file(group):
+    """The nextest configuration a nextest group loads (None: nextest defaults)."""
+    args = group['args']
+    return args[args.index('--config-file') + 1] if '--config-file' in args else None
+
+
+def nextest_config_identity(group):
+    """Path and bytes of the configuration the prepared segments must load."""
+    if group['runner'] != 'nextest' or not group.get('config_file'):
+        return None
+    path = (ROOT / group['workspace'] / group['config_file']).resolve()
+    return {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
 def nextest_args(group, ignored=False):
@@ -207,7 +221,7 @@ def invoke(argv, cwd, env, output, label, timeout=1800, preparation=False):
     return result, record
 
 
-def source_bindings(document, expected, output):
+def source_bindings(document, expected, output, inventory_runner=None):
     """Current selected wrappers' original input/check contract, shared by admission."""
     bound = [dict(r, recipe='language') for r in expected.values()]
     wrapper_names = ('tests::vm_file_tests::', 'tests::a2r_tests::', 'tests::a2c_tests::',
@@ -216,7 +230,7 @@ def source_bindings(document, expected, output):
     if needs_bindings:
         from input_inventory import discover_inputs, attach_inputs, verify_inputs
         inventories = output / 'inputs'; inventories.mkdir(parents=True)
-        records = discover_inputs(inventories, document)
+        records = discover_inputs(inventories, document, inventory_runner)
         binding_set = {'obligations': bound}
         attach_inputs(binding_set, {'inputs': records}, inventories)
         # PLAN-1066 T-08: the document-identity cross-check is an ACTIVE gate
@@ -238,14 +252,26 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
     if archive is not None and env.get('ACE_FIXED_TEST_RUNTIME_MODE') == 'run-debug':
         nextest = ['cargo-nextest', 'nextest']
     if archive is not None:
+        # A nextest archive carries binaries and metadata, never the config file:
+        # without it a prepared run silently drops every resource rule (group
+        # bounds, memory tiers, slow-timeout) that the ordinary run applies.
+        config = ['--config-file', group['config_file']] if group.get('config_file') else []
+        # The read-only input inventory runs one lib test binary. A prepared
+        # listing names it inside nextest's short-lived archive extraction, so
+        # the inventory runs the same source-bound binary out of the archive.
+        inventory_runner = ([*nextest, 'run', '--archive-file', archive['path'],
+                             '--workspace-remap', str(cwd), *config,
+                             '--run-ignored', 'only', '-E',
+                             'test(=tests::vm_file_tests::inventory_vm_cache_read_only)'], cwd)
         listing_argv = [*nextest, 'list', '--archive-file', archive['path'],
-                        '--workspace-remap', str(cwd), '--ignore-default-filter',
+                        '--workspace-remap', str(cwd), *config, '--ignore-default-filter',
                         '-E', group['expression'], '--run-ignored', 'all', '--message-format', 'json']
     else:
         args = nextest_args(group, ignored)
         # One real enumeration per compatible Cargo configuration, not per leaf.
         listing_args = args[:-2] if ignored else args
         listing_argv = ['cargo', 'nextest', 'list', *listing_args, '--run-ignored', 'all', '--message-format', 'json']
+        inventory_runner = None
     listing, prep = invoke(listing_argv, cwd, env, output, 'discovery', preparation=True)
     if listing.returncode:
         raise ValueError('selected Cargo target discovery/build failed')
@@ -265,7 +291,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         raise ValueError('fixed group selected zero actual tests')
     # Preserve original wrapper child identities using their existing read-only
     # inventories, only when selected tests actually consume those wrappers.
-    bound = source_bindings(document, expected, output)
+    bound = source_bindings(document, expected, output, inventory_runner)
     trace = output / 'trace'; trace.mkdir()
     trace_id = 'fixed-invocation'
     env = {**env, 'AUTO_TEST_TRACE_DIR': str(trace.resolve()), 'AUTO_TEST_TRACE_MODULE': trace_id}
@@ -274,7 +300,7 @@ def run_rust(group, output, env, ignored=False, discover_only=False, archive=Non
         # Prepared run: no build inputs are supplied to nextest, only the
         # source-bound archive plus the run-time expression.
         argv = [*nextest, 'run', '--archive-file', archive['path'],
-                '--workspace-remap', str(cwd), '--archive-format', 'tar-zst',
+                '--workspace-remap', str(cwd), '--archive-format', 'tar-zst', *config,
                 '--ignore-default-filter', '-E', group['expression'],
                 '--no-fail-fast', '--no-tests', 'fail',
                 '--message-format', 'libtest-json-plus', '--message-format-version', '0.1']
@@ -451,8 +477,10 @@ def checkout_state():
 
 
 @contextlib.contextmanager
-def execution_lease():
-    active = ROOT / 'target/test-groups/active'
+def execution_lease(root=None):
+    """One execution lease per tree; `root` defaults to this checkout (ROOT)."""
+    root = ROOT if root is None else Path(root).resolve()
+    active = root / 'target/test-groups/active'
     # PLAN-1014 T-05（B-07，D-1001-R3）：获取=原子独占 mkdir；遇存量租约先验
     # 证归属/身份，仅本树+确认死亡才在互斥重验下恢复；活/未知/外树一律拒绝。
     while True:
@@ -460,9 +488,9 @@ def execution_lease():
             active.mkdir(parents=True, exist_ok=False)
             break
         except FileExistsError:
-            _reclaim_dead_lease(active)
+            _reclaim_dead_lease(active, root)
     try:
-        (active / 'owner.json').write_text(json.dumps({'pid': os.getpid(), 'root': str(ROOT)}))
+        (active / 'owner.json').write_text(json.dumps({'pid': os.getpid(), 'root': str(root)}))
     except BaseException:
         with contextlib.suppress(OSError):
             active.rmdir()
@@ -488,15 +516,15 @@ def _lease_owner(path):
             f'runner is active, then remove manually): {path}') from error
 
 
-def _reclaim_dead_lease(active):
-    """Validate an existing lease and recover it only when it belongs to this
-    tree and its owner pid is confirmed dead (mutual exclusion via the atomic
+def _reclaim_dead_lease(active, root):
+    """Validate an existing lease and recover it only when it belongs to `root`
+    and its owner pid is confirmed dead (mutual exclusion via the atomic
     rename itself, re-validated inside the quarantine)."""
     from build_storage import process_alive
-    pid, root = _lease_owner(active / 'owner.json')
-    if Path(root).resolve() != ROOT:
+    pid, owner_root = _lease_owner(active / 'owner.json')
+    if Path(owner_root).resolve() != root:
         raise ValueError(
-            f'existing execution lease belongs to another tree ({root}); refusing to touch it')
+            f'existing execution lease belongs to another tree ({owner_root}); refusing to touch it')
     if process_alive(pid):
         raise ValueError(
             f'fixed-test execution lease held by live pid {pid} (root {root}); not reclaiming')
@@ -516,7 +544,7 @@ def _reclaim_dead_lease(active):
         # A racing new owner may have taken the directory between the read and
         # the rename; restore it untouched and let the retry loop re-validate.
         reclaimed_pid, reclaimed_root = _lease_owner(quarantine / 'owner.json')
-        if (reclaimed_pid, Path(reclaimed_root).resolve()) != (pid, ROOT):
+        if (reclaimed_pid, Path(reclaimed_root).resolve()) != (pid, root):
             os.rename(quarantine, active)
             return
     except BaseException:
@@ -605,6 +633,8 @@ def prepare_plan(plan, output, summary, args):
         entry = {'index': index, 'groups': group['groups'], 'runner': group['runner'],
                  'workspace': group['workspace'], 'domain': group['domain'],
                  'expression': group['expression'],
+                 'config_file': group.get('config_file'),
+                 'nextest_config': nextest_config_identity(group),
                  'expressions': group.get('expressions') or [group['expression']],
                  'tools': group['tools'], 'tool_env': {},
                  'file': group.get('file'), 'suite': group.get('suite'),
@@ -694,6 +724,18 @@ def verify_prepared(manifest):
                 if binding and (name not in artifacts or entry['tool_env'].get(binding) != artifacts[name]):
                     raise ValueError('PREPARATION_REQUIRED: unbound debug tool environment: ' + name)
         if archive:
+            # The prepared segments load this configuration; it must be the one
+            # the preparation was bound to, byte for byte.
+            if 'config_file' not in entry:
+                raise ValueError('PREPARATION_REQUIRED: prepared entry predates the nextest configuration binding')
+            config = entry['config_file']
+            if config:
+                path = (ROOT / entry['workspace'] / config).resolve()
+                bound = entry.get('nextest_config') or {}
+                if bound.get('path') != str(path):
+                    raise ValueError('PREPARATION_REQUIRED: missing nextest configuration identity: ' + str(path))
+                if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != bound.get('sha256'):
+                    raise ValueError('PREPARATION_REQUIRED: nextest configuration changed since preparation: ' + str(path))
             path = Path(archive['path'])
             if not path.is_file():
                 raise ValueError('PREPARATION_REQUIRED: archive missing: ' + str(path))
@@ -710,7 +752,8 @@ def plan_from_manifest(manifest):
                  'expression': entry['expression'],
                  'expressions': entry.get('expressions') or [entry['expression']],
                  'tools': entry.get('tools', []), 'file': entry.get('file'),
-                 'suite': entry.get('suite'), 'check': entry.get('check'), 'target': entry.get('target')}
+                 'suite': entry.get('suite'), 'check': entry.get('check'), 'target': entry.get('target'),
+                 'config_file': entry.get('config_file')}
         if entry.get('timeout_seconds'):
             group['timeout_seconds'] = entry['timeout_seconds']
         plan.append(group)

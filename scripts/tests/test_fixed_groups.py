@@ -1,5 +1,7 @@
 """Controls for fixed native scope, truthful results, and owned cache cleanup."""
 import contextlib
+import copy
+import functools
 import hashlib
 import importlib.util
 import io
@@ -8,8 +10,10 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+import re
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -19,6 +23,54 @@ fixed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixed)
 sys.path.insert(0, str(ROOT / 'scripts/test-governance'))
 import build_storage
+
+# The real per-tree lease; PreparedRunGate binds it to a temporary tree.
+REAL_LEASE = fixed.execution_lease
+
+
+def workspace_members(workspace):
+    """Package names of a workspace's own graph: manifest reading only
+    (`--no-deps` neither resolves the lockfile nor compiles anything)."""
+    metadata = subprocess.check_output(
+        ['cargo', 'metadata', '--no-deps', '--format-version', '1', '--offline',
+         '--manifest-path', str(ROOT / workspace / 'Cargo.toml')], cwd=ROOT)
+    return [package['name'] for package in json.loads(metadata)['packages']]
+
+
+def unmatched_package_operators(document, members):
+    """package() operators of a parsed nextest config that match no package.
+
+    nextest rejects the whole listing (exit 96, "operator didn't match any
+    packages") for such an operator wherever it stands in the expression."""
+    operators = []
+
+    def package_bodies(expression):
+        """Slash-delimited regex bodies of the package(...) operators."""
+        bodies, index = [], 0
+        while True:
+            index = expression.find('package(', index)
+            if index < 0:
+                return bodies
+            start = index + len('package(')
+            end = start + 1
+            while expression[end] != '/' or expression[end - 1] == '\\':
+                end += 1
+            bodies.append(expression[start + 1:end])
+            index = end + 1
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == 'filter' and isinstance(value, str):
+                    operators.extend(package_bodies(value))
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+    walk(document)
+    return [body for body in operators
+            if not any(re.search(body, name) for name in members)]
 
 
 class FixedGroups(unittest.TestCase):
@@ -298,6 +350,66 @@ class FixedGroups(unittest.TestCase):
 
     def test_incompatible_packages_remain_separate(self):
         self.assertEqual(len(fixed.invocations(fixed.select(['lexer', 'parser'], self.value, self.groups))), 2)
+
+    def test_shared_nextest_config_package_operators_match_every_workspace_that_loads_it(self):
+        # PLAN-1108 G-01: the AAC selectors added by PLAN-1056/1045 matched no
+        # package of the root workspace, so aavm/auto-lang/auto-lang-core (and
+        # with them the batch gate) failed at `nextest list` before any test ran.
+        loading = {}
+        for group in self.groups.values():
+            config = fixed.config_file(group)
+            if group['runner'] == 'nextest' and config:
+                loading.setdefault((group['workspace'], config), []).append(group['name'])
+        self.assertIn(('experimental/ase-m0', '../../.config/nextest-full.toml'), loading)
+        members = {workspace: workspace_members(workspace) for workspace, _ in loading}
+        for (workspace, config), names in loading.items():
+            # The oracle sees the graph nextest sees: each group's own packages are in it.
+            for name in names:
+                args = self.groups[name]['args']
+                for package in [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '-p']:
+                    self.assertIn(package, members[workspace], (workspace, name, package))
+            document = tomllib.loads((ROOT / workspace / config).read_text(encoding='utf-8'))
+            with self.subTest(workspace=workspace, config=config):
+                self.assertEqual(unmatched_package_operators(document, members[workspace]), [], names)
+        # A selector is valid per workspace: what it needs is one match for each
+        # of its operators in that graph, whichever workspace it is.
+        original = {'profile': {'default': {'overrides': [
+            {'filter': 'package(/^(ace-aac-support-conformance)$/) and not package(/^(auto-lang)$/)',
+             'test-group': 'ace-aac'}]}}}
+        # The pre-PLAN-1119 selectors: neither the package nor the member exists
+        # in the standalone ase-m0 workspace, and the package exists in neither
+        # the root nor... the ACE workspace has the package but lacks the member.
+        self.assertEqual(unmatched_package_operators(original, members['experimental/ase-m0']),
+                         ['^(ace-aac-support-conformance)$', '^(auto-lang)$'])
+        self.assertEqual(unmatched_package_operators(original, members['.']), ['^(ace-aac-support-conformance)$'])
+        self.assertEqual(unmatched_package_operators(original, members['experimental/ace']), ['^(auto-lang)$'])
+
+    def test_aac_groups_keep_their_bounded_group_and_its_binding(self):
+        # PLAN-1108 V-02: each AAC family runs at most four cases at once; the
+        # limit lives in the shared full config as a group plus one binding
+        # override. Both halves are required for the limit to take effect.
+        config = tomllib.loads((ROOT / '.config/nextest-full.toml').read_text(encoding='utf-8'))
+
+        def bound(document, name, package):
+            limits = document['test-groups']
+            return (limits[name]['max-threads'] if name in limits else None,
+                    len([row for row in document['profile']['default']['overrides']
+                         if row.get('test-group') == name and package in row['filter']]))
+        for name in ('ace-aac', 'ace-aac-host', 'ace-aac-incremental', 'ace-aac-gen1'):
+            args = self.groups[name]['args']
+            package = args[args.index('-p') + 1]
+            with self.subTest(group=name):
+                self.assertEqual(self.groups[name]['workspace'], 'experimental/ace')
+                self.assertEqual(fixed.config_file(self.groups[name]), '../../.config/nextest-full.toml')
+                self.assertEqual(bound(config, name, package), (4, 1))
+                without_limit = copy.deepcopy(config)
+                del without_limit['test-groups'][name]
+                self.assertEqual(bound(without_limit, name, package), (None, 1))
+                without_binding = copy.deepcopy(config)
+                without_binding['profile']['default']['overrides'] = [
+                    row for row in without_binding['profile']['default']['overrides']
+                    if row.get('test-group') != name]
+                self.assertEqual(bound(without_binding, name, package), (4, 0))
 
     def test_all_is_explicit_language_only(self):
         names = {r['name'] for r in fixed.select(['all'], self.value, self.groups)}
@@ -1135,6 +1247,9 @@ class PreparedRunGate(unittest.TestCase):
                 'workspace': 'experimental/ace', 'domain': 'ace',
                 'expression': 'all()', 'expressions': ['all()'],
                 'tools': [], 'tool_env': {}, 'receipts': [],
+                'config_file': '../../.config/nextest-full.toml',
+                'nextest_config': fixed.nextest_config_identity(
+                    fixed.invocations([fixed.configuration()[1]['ace-lowering']])[0]),
                 'archive': {'path': str(archive),
                             'sha256': hashlib.sha256(self.PAYLOAD).hexdigest(),
                             'bytes': len(self.PAYLOAD)},
@@ -1142,6 +1257,110 @@ class PreparedRunGate(unittest.TestCase):
         }
         manifest.update(overrides)
         return manifest
+
+    def test_prepared_segments_load_the_ordinary_nextest_configuration(self):
+        # PLAN-1108 G-01: a nextest archive carries binaries and metadata but
+        # not the config file, so a prepared run without --config-file silently
+        # lost every resource rule of the ordinary run (the AAC bounds first).
+        _, groups = fixed.configuration()
+        document = {'rust-suites': {'p': {'package-name': 'p', 'binary-name': 'p', 'status': 'listed', 'testcases': {
+            'a': {'ignored': False, 'filter-match': {'status': 'matches'}}}}}}
+        terminal = {'type': 'test', 'event': 'ok', 'name': 'p::p$a'}
+
+        def segments(group):
+            listing = subprocess.CompletedProcess([], 0, json.dumps(document).encode(), b'')
+            execution = subprocess.CompletedProcess([], 0, (json.dumps(terminal) + '\n').encode(), b'')
+            with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+                    fixed, 'invoke', side_effect=[(listing, {}), (execution, {})]) as invoke:
+                result = fixed.run_rust(group, Path(temp), {}, archive={'path': 'prepared-0.tar.zst'})
+            self.assertEqual(result['outcome'], 'PASS', result['errors'])
+            return [call.args[0] for call in invoke.call_args_list]
+        bounded = fixed.invocations([groups['ace-aac']])[0]
+        ordinary = fixed.nextest_args(bounded)
+        self.assertEqual(bounded['config_file'], ordinary[ordinary.index('--config-file') + 1])
+        argvs = segments(bounded)
+        self.assertEqual(len(argvs), 2)
+        for argv in argvs:
+            self.assertIn('--archive-file', argv)
+            self.assertEqual(argv[argv.index('--config-file') + 1], bounded['config_file'])
+            self.assertLess(argv.index('--config-file'), argv.index('-E'))
+        plain = fixed.invocations([groups['auto-playground']])[0]
+        self.assertIsNone(plain['config_file'])
+        self.assertNotIn('--config-file', fixed.nextest_args(plain))
+        for argv in segments(plain):
+            self.assertIn('--archive-file', argv)
+            self.assertNotIn('--config-file', argv)
+
+    def test_prepared_manifest_binds_the_nextest_configuration(self):
+        path = (fixed.ROOT / 'experimental/ace/../../.config/nextest-full.toml').resolve()
+        with tempfile.TemporaryDirectory() as temp:
+            manifest = self._manifest(temp)
+            entry = manifest['invocations'][0]
+            self.assertEqual(entry['nextest_config'],
+                             {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
+            fixed.verify_prepared(manifest)
+            # A group that uses nextest defaults declares no configuration: legitimate.
+            plain = self._manifest(temp)
+            plain['invocations'][0].update({'config_file': None, 'nextest_config': None})
+            fixed.verify_prepared(plain)
+            # An entry written before the binding existed names none: refused.
+            stale = self._manifest(temp)
+            del stale['invocations'][0]['config_file']
+            with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: prepared entry predates'):
+                fixed.verify_prepared(stale)
+            for overrides, reason in (
+                    ({'nextest_config': None}, 'missing nextest configuration identity'),
+                    ({'nextest_config': dict(entry['nextest_config'], path=str(path) + '.other')},
+                     'missing nextest configuration identity'),
+                    ({'nextest_config': dict(entry['nextest_config'], sha256='0' * 64)},
+                     'nextest configuration changed since preparation')):
+                with self.subTest(overrides=overrides):
+                    bad = self._manifest(temp)
+                    bad['invocations'][0].update(overrides)
+                    with self.assertRaisesRegex(ValueError, 'PREPARATION_REQUIRED: ' + reason):
+                        fixed.verify_prepared(bad)
+
+    def test_prepared_input_inventory_runs_out_of_the_archive_not_the_extraction_dir(self):
+        # PLAN-1108: a prepared listing names the lib test binary inside
+        # nextest's short-lived archive extraction. Running that path failed
+        # every wrapper group (auto-lang, corpus, ...) before any test ran.
+        import input_inventory
+        import prepare_tools
+        import process_capture
+        extracted = ('C:/runner/AppData/Local/Temp/nextest-archive-tVCaAr/target/debug/deps/'
+                     'auto_lang-448df51db6d204e4.exe')
+        language = {'rust-suites': {'auto-lang': {'binary-path': extracted}}}
+        legacy = {'schema': 'test-legacy-inventory/1', 'scope': 'discovery', 'executed': 0}
+        cache = {'schema': 'test-vm-cache-inventory/1', 'scope': 'discovery', 'executed': 0}
+        seen = {}
+
+        def capture(command, **kwargs):
+            name = 'legacy' if 'legacy-inventory' in command else 'vm'
+            seen[name] = (command, kwargs['cwd'])
+            stdout = json.dumps(legacy).encode()
+            if name == 'vm':
+                # The inventory test writes its own file and prints nothing.
+                Path(kwargs['env']['AUTO_TEST_INVENTORY_OUT']).write_bytes(json.dumps(cache).encode())
+                stdout = b''
+            return mock.Mock(stdout=stdout, stderr=b'', returncode=0, measurement=None)
+        runner = (['cargo', 'nextest', 'run', '--archive-file', 'prepared-0.tar.zst',
+                   '--run-ignored', 'only', '-E', 'test(=tests::vm_file_tests::inventory_vm_cache_read_only)'],
+                  ROOT)
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(prepare_tools, 'prepare', return_value=({}, [])), \
+                mock.patch.object(process_capture, 'capture', side_effect=capture):
+            for case, directory in ((runner, 'prepared'), (None, 'ordinary')):
+                output = Path(temp) / directory
+                output.mkdir()
+                records = input_inventory.discover_inputs(output, language, case)
+                self.assertEqual([r['name'] for r in records], ['legacy-inputs', 'vm-cache-inputs'])
+                self.assertEqual({r['path'] for r in records}, {p.name for p in output.glob('*.json')})
+                command, cwd = seen['vm']
+                self.assertEqual(command[0:1] == [extracted], case is None)
+                self.assertEqual(cwd, ROOT)
+                if case is not None:
+                    self.assertEqual(command, runner[0])
+                self.assertEqual(seen['legacy'][1], ROOT)
 
     def test_verified_manifest_passes(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1217,13 +1436,54 @@ class PreparedRunGate(unittest.TestCase):
                 self.assertIsNone(fixed.find_matching_manifest(['ace-lowering', 'ace-source']))
 
     def test_ordinary_ace_entry_requires_preparation_before_any_run(self):
-        with mock.patch.object(fixed, 'find_matching_manifest', return_value=None), \
+        # PLAN-1108 G-03: the missing-preparation branch must be reached through
+        # the real lease mechanism on an isolated tree. The production lease of
+        # this checkout may be held by the batch that runs this very file, and
+        # sharing it turned this branch into a lease-collision error.
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'execution_lease', functools.partial(REAL_LEASE, Path(temp))), \
+                mock.patch.object(fixed, 'find_matching_manifest', return_value=None), \
                 mock.patch.object(fixed, 'execute_plan') as execute:
             with self.assertRaises(ValueError) as caught:
                 fixed.main(['ace-lowering'])
             self.assertIn('PREPARATION_REQUIRED', str(caught.exception))
             self.assertIn('--prepare-only', str(caught.exception))
             execute.assert_not_called()
+            self.assertFalse((Path(temp) / 'target/test-groups/active').exists(),
+                             'a named failure must release its lease')
+
+    def test_same_root_lease_collision_is_refused_and_keeps_the_holder_intact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            active = root / 'target/test-groups/active'
+            with fixed.execution_lease(root):
+                owner = json.loads((active / 'owner.json').read_text())
+                self.assertEqual(owner, {'pid': os.getpid(), 'root': str(root)})
+                with self.assertRaisesRegex(ValueError, 'lease held by live pid %d' % os.getpid()):
+                    with fixed.execution_lease(root):
+                        self.fail('a second holder must never enter')
+                self.assertEqual(json.loads((active / 'owner.json').read_text()), owner,
+                                 'the refusal leaves the holder document untouched')
+                self.assertEqual([p.name for p in active.iterdir()], ['owner.json'])
+            self.assertFalse(active.exists(), 'the holder releases its lease on exit')
+
+    def test_verified_preparation_enters_execution_and_releases_the_lease(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(fixed, 'execution_lease', functools.partial(REAL_LEASE, Path(temp))), \
+                mock.patch.object(fixed, 'execute_plan', return_value=0) as execute:
+            home = Path(temp) / 'prepared'
+            home.mkdir()
+            path = home / 'prepared.json'
+            path.write_text(json.dumps(self._manifest(temp)), encoding='utf-8')
+            with mock.patch.object(fixed, 'find_matching_manifest', return_value=path):
+                self.assertEqual(fixed.main(['ace-lowering']), 0)
+            execute.assert_called_once()
+            summary = execute.call_args.args[2]
+            self.assertEqual(summary['prepared_from'], str(path))
+            self.assertEqual([g['groups'] for g in execute.call_args.args[0]], [['ace-lowering']])
+            self.assertTrue(execute.call_args.args[4][0]['archive'])
+            self.assertFalse((Path(temp) / 'target/test-groups/active').exists(),
+                             'a consumed preparation must release its lease')
 
 class PerformanceSelection(unittest.TestCase):
     """PLAN-1098 T-03: formal timing cases are selected by ace-perf only."""
