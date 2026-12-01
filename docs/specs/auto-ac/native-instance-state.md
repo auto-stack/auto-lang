@@ -122,7 +122,7 @@ Win64 整数槽同形，state + 7 字）。`Tick` 由宿主泵派发（`.Tick` +
   | `future` 值（await 桥） | 015/019/022/023 | `expected list/record, found future` | D-1097-11 → [1173](../../plans/1173-ac-w2-page-await-wiring.md) |
   | store 投影的裸 `[]` / `?T` | 017/021/018 | `field st_contacts is []`、`field st_current is ?Article`、`field st_books is []` | D-1097-27 → [1174](../../plans/1174-ac-w2-store-field-projection.md) |
   | `dyn` 元素的状态根值型 / `Dyn` 进文本叶 | 028/031-paint | `state cell ranked has dyn elements`、`native text display requires an integer input` | D-1097-24/25 → [1175](../../plans/1175-ac-w2-dyn-state-and-text-readback.md) |
-  | 视图内事件 / view-escape / move-required / `clone` on future | 003/005/026/029/031-image | `widget-view-unsupported`、`source.view-escape`、`source.move-required`、`no builtin method clone on receiver future` | 003/005 → [1176](../../plans/1176-ac-w2-inline-view-events.md)；026/029 → [1177](../../plans/1177-ac-w2-owned-view-elements.md)；031-image → 1173 归因 |
+  | 视图内事件 / view-escape / move-required / `clone` on future | 003/005/026/029/031-image | `widget-view-unsupported`、`source.view-escape`、`source.move-required`、`no builtin method clone on receiver future` | 003/005 → [1176](../../plans/1176-ac-w2-inline-view-events.md)；026/029 → [1177](../../plans/archive/1177-ac-w2-owned-view-elements.md)；031-image → 1173 归因 |
 
   **计数说明**：025 已移出 104 分母，1172 保留该页的宿主 HTTP 验证。
 

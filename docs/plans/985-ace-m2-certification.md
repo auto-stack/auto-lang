@@ -33,7 +33,7 @@ r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主
 | 017／018／021 | [1174](1174-ac-w2-store-field-projection.md) 承接 D-1097-27。Store 投影可並行，017 原頁 HTTP 另核 1172。 |
 | 028／031-paint | [1175](1175-ac-w2-dyn-state-and-text-readback.md) 合併承接 D-1097-24／25。實測值表示與讀回，原例再次碰到延遲釋放容量時保留 D-1097-17 的既有責任。 |
 | 003／005 | [1176](1176-ac-w2-inline-view-events.md) 承接 D-1097-28 的視圖內事件，按原頁證明實際機器派發與業務讀回。 |
-| 026／029 | [1177](1177-ac-w2-owned-view-elements.md) 承接 D-1097-28 的借用視圖與 owned 消費；保留真正外逃和移動後使用的拒絕。 |
+| 026／029 | [1177](archive/1177-ac-w2-owned-view-elements.md) 承接 D-1097-28 的借用視圖與 owned 消費；保留真正外逃和移動後使用的拒絕。 |
 | D-1097-20 | [1178](1178-ac-w2-hidden-cell-rollback.md) 承接隱藏 cell 的回滾缺陷，由 985 在 B 期債務賬接收。工作前核 1172 的快照修復與實際寫入範圍。 |
 | treeview／filetree | 保留 r43 合同排除。若後續恢復這兩行，依 [Design 69](../design/69-age-object-value-domain-and-recursive-records.md) 承接遞迴記錄設計與產品實證。 |
 

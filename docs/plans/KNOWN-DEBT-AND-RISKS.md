@@ -6484,7 +6484,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 ## D-1097-28 — 视图内事件绑定 / view-escape / move-required / `clone` on future（003/005/026/029/031-image；**AC W2 转出 2026-12-01 r58**）
 
 - **现象**（WAVE2 逐页首错）：003/005 = `source.age.widget-view-unsupported: cannot execute this event binding in a widget view`（`oninput: () => { … }` 内联事件 lambda）；026 = `source.view-escape` ＋ `source.move-required`；029 = `source.move-required`×3；031-image = `no builtin method clone on receiver type future`。
-- **归口**：[1176](1176-ac-w2-inline-view-events.md) 接 003/005 的视图内事件；[1177](1177-ac-w2-owned-view-elements.md) 接 026/029 的借用视图与 move；[1173](1173-ac-w2-page-await-wiring.md) 的 T-01 负责 031-image 的 future 归因与后续接线。
+- **归口**：[1176](1176-ac-w2-inline-view-events.md) 接 003/005 的视图内事件；[1177](archive/1177-ac-w2-owned-view-elements.md) 接 026/029 的借用视图与 move；[1173](1173-ac-w2-page-await-wiring.md) 的 T-01 负责 031-image 的 future 归因与后续接线。
 - **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：五页自 AC W2 分母转出；`native-instance-state.md` §8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
 - **关闭条件**：五页在 AC 入口越过各自首错；有定向用例（视图内 lambda 派发、借用 whole-element 读、future 接收者方法）。
 - **1177 交付（2026-12-01）**：显式 owned 拼写已交——AGE 面 `rows[i].clone()` / `row.clone()` 绑成

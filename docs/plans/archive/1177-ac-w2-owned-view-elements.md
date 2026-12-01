@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1177
-status: reviewed
+status: archived
 feature_name: AC W2 受檢元素視圖與所有權
 author: [Codex]
 created_at: 2026-12-01
@@ -36,11 +36,11 @@ AutoLang 共用視圖／所有權檢查與 AC lowering，AutoUI 用於原頁驗�
 ## 4. 需求分析与背景调查
 
 - 026 首錯包含 `source.view-escape` 與 `source.move-required`。029 有三處 `source.move-required`。兩者列在 D-1097-28，與 003／005 的事件綁定是可分別驗收的路徑。
-- 既有真實 W1 窗口線見 [1153](archive/1153-age-w1-source-parsing-and-binding.md)、[1156](archive/1156-age-029-checked-gallery-dual-lane.md)、[1159](archive/1159-w1-av-final-regressions-and-receipts.md)；AC 缺口見 [債務帳](KNOWN-DEBT-AND-RISKS.md)。
+- 既有真實 W1 窗口線見 [1153](1153-age-w1-source-parsing-and-binding.md)、[1156](1156-age-029-checked-gallery-dual-lane.md)、[1159](1159-w1-av-final-regressions-and-receipts.md)；AC 缺口見 [債務帳](../KNOWN-DEBT-AND-RISKS.md)。
 - 取材基面 auto-lang `de357f06d0`、AutoUI `3db70f9d`。工作階段重釘配對提交、原頁來源與產物身份。2026-12-01 的授權為立項、修訂與排程。本輪交草案。
 - **2026-12-01 r2 實查（worktree `D:/autostack/.wt/lang-1177/auto-lang`，基面 master `073d326b29`，source/resolve 與 age_component 自 `de357f06d0` 起無改動）**：
   - **029 原頁**（`AUTO_UI_ENGINE=ac … --project examples/ui/029-photo-gallery/src/front/app.at`）：首錯為 `bind source.move-required: app::app:534:27`（另 `551:27`、`1177:22` 同碼），以及 `source.type-mismatch … field access requires a record-typed value, found Str`（`749:51` 等）。三個 push 點是 handler 內的 `var dlist = []`／`var plist = []`／`var rows = []` 配記錄字面量，來源是 JSON 動態值（`data.dirs ?? []`）。
-  - **根因**：AC 事件車道（`compile_age_package_event_program` → 狀態根前門）把裸 `List` model 欄位按 `model_list_type` 定成 `List<Str>`；029 的 `dirs`／`photos`／`gal_records` 是列列表。元素來源 `data.dirs` 是 JSON 動態值，記錄欄位是動態投影，落到 `List<Str>` 便同時失敗。此面是 **動態元素載體**（D-1097-24/25 同族），歸 [PLAN-1175](1175-ac-w2-dyn-state-and-text-readback.md)，不是本計畫的所有權面。
+  - **根因**：AC 事件車道（`compile_age_package_event_program` → 狀態根前門）把裸 `List` model 欄位按 `model_list_type` 定成 `List<Str>`；029 的 `dirs`／`photos`／`gal_records` 是列列表。元素來源 `data.dirs` 是 JSON 動態值，記錄欄位是動態投影，落到 `List<Str>` 便同時失敗。此面是 **動態元素載體**（D-1097-24/25 同族），歸 [PLAN-1175](../1175-ac-w2-dyn-state-and-text-readback.md)，不是本計畫的所有權面。
   - **026 原頁**（同入口）：`source.syntax: expected fn, found widget`；以 2026-12-01 13:02 由**未改動主檢出**建出的 `ace_node_desktop_window.exe`（sha256 `a9e73e3534ba5dfc…`）重放亦同錯，故為先於本計畫的元件包／單元面；`ac_page_units` 車道則前移到 `source.module-symbol module components::browse_data: unknown type Val`。與借用／所有權無關。
   - **本計畫可獨立承接的所有權面**：整元素記錄視圖的**顯式 owned 拼寫**缺席——`rows[i].clone()` 在 AGE 面報 `source.undefined: type Item has no method named clone`（`PLAN-782` 只把記錄 `.clone()` 綁在 TextRecord 面），`.to(Item)` 只收 str/Str，`.move` 只收具名局部；只有 `remove` 能取得 owned 元素。另一方面，**隱式**把整元素視圖當值綁定仍按 PLAN-1146 具名拒（`source.view-escape`），文字列表槽仍拒（`view-escape` ＋ `move-required`）。故 V-01 以顯式 `.clone()` 取得獨立副本，V-02 以隱式綁定／文字槽／return／異型槽為負控。
 
@@ -119,3 +119,5 @@ T-01 以當前源和最小復現核對歸因、逐頁上游與現有支援邊界
 2026-12-01 stage: work | plan_id: PLAN-1177 | plan_revision: r2 | outcome: pass | worktree: `D:/autostack/.wt/lang-1177/auto-lang` | branch: `plan-1177-dev` | base_commit: `073d326b29` | code_commit: `72afffe86a` | dependency_revisions: AutoUI/AutoWeb 只作同组兄弟树構建，无提交 | task_ids: T-01, T-02, T-03 | scope: AGE 面显式记录 `.clone()` → `RecordClone`；隐式消費与真外逃保持具名拒 | evidence: `ace-core::plan1177_owned_view_elements` 7/7；`acmod_state_lane` 新 3 例绿；`cargo t ace-source` 1211/1206/5（基线）；`cargo t ace-native` 454/431/23（基线）；`cargo t ace-lowering` PASS；`cargo t ace-av` 2002/1979/23（基线，20 provider 环境红具名排除）| blockers: 029 页首错（D-1177-01→1175）、026 页首错（D-1177-02 先于本计划）| next: review/T-04。
 
 2026-12-01 stage: review | plan_id: PLAN-1177 | plan_revision: r2 | round: 1 | object: `plan-1177-dev@1d1462fd8d`（相对 `073d326b29`）| outcome: **pass**（附具名待交）| ①清單: AC-01/02/03 逐條核對——`plan1177_owned_view_elements` 7/7、`acmod_state_lane` 新 3 例綠、**變異檢查**（把記錄 `.clone()` 臂改為 false → 4 例紅：2 正例 + 2 依賴 clone 可用的負控）、頁面證據與四組門禁見 §9 work 行；AC-04 本行；AC-05 待 T-05 | ②掃描: 無 `eprintln`/`dbg!`/TODO/FIXME/`#[ignore]`；無未經批准的延後——129/026 兩頁首錯具名為 D-1177-01/02（owner+重放+關閉條件），元素讀橋缺口 D-1177-03 已在本計畫內修復並關閉；無 workaround | ③健康: 觸碰檔案無新增警告（`ace-core` 既有 25 條不在本 diff）；本計畫 hunk 風格與周邊一致；全域 rustfmt 基線本就不潔（未觸碰檔案亦有 diff），未做整檔重排 | ④spec-impact: frontmatter `supersedes_spec_components` 已填，`m2-dynamic.md` 增量隨 `1d1462fd8d` 提交 | 門禁（`1d1462fd8d`）: `ace-source` **1211 跑 / 1206 過 / 5 紅**（＝基線：2 lib＋p1072＋2 grammar）、`ace-native` **454 / 431 / 23**（＝基線：22 D-1129-06＋1 D-1142-05）、`ace-lowering` **PASS**、`ace-av` **2002 / 1977 / 25**（23 基線＋2 條 wall-budget 環境紅，隔離重放皆 PASS）| 限制: 本複審與實作同一會話（非獨立 agent），判決由產物重建並以變異檢查、隔離重放、未改動主檢出基線比對自證 | next: T-05 merge。
+
+2026-12-01 stage: merge | plan_id: PLAN-1177 | plan_revision: r2 | outcome: **pass** | master: auto-lang **`29f8706704`**（`--no-ff` 合入 `plan-1177-dev@1d1462fd8d`，6 文件 +595/−1；計 29f 前另有 docs 簿記 `ac220088cd`）| 合併後樹門禁（worktree 已同步 master `29f8706704`）: `ace-source` **1211/1206/5**（＝基線）、`ace-native` **454/431/23**（＝基線）、`ace-lowering` **PASS**、`ace-av` **2002/1979/23**（＝基線：20 provider 環境＋p107/p1100/p1101）| spec: `m2-dynamic.md` 增量隨 `1d1462fd8d` 落主 | 985: 依實測移交——026/029 兩行保留待交（D-1177-01/02），能力面與定向用例已交 | 清理: worktree/分支/組目錄與 `plan-artifacts/plan-1177/` 已刪（registry 記錄）| 未 push | next: 歸檔完成。
