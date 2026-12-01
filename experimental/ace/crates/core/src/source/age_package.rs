@@ -533,6 +533,8 @@ pub enum AgeSceneElement {
     Shape2d,
     /// A verified tile-map projection with a separately resolved resource reference.
     TileMap(AgeTileMapProjection),
+    /// A checked selection of a named node in a static scene asset.
+    SceneAsset(AgeSceneAssetProjection),
     /// 冻结 3D 叶（`cylinder3d` / `model3d` / `group3d`）。
     Element3d,
     /// 作者定义的 AGE node 实例化，已解析到声明模块。
@@ -556,6 +558,13 @@ pub struct AgeTileMapProjection {
     pub layer: u8,
     pub order: i32,
     pub camera_x: AgeTileMapCamera,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgeSceneAssetProjection {
+    pub instance: String,
+    pub instance_span: Span,
+    pub has_position: bool,
 }
 
 /// 一个场景属性的 CPU 已解析值。
@@ -628,6 +637,8 @@ pub struct AgePackageDescription {
 /// 一个具名 AGE 资源：`let red_alpha = material2d.color(0.9, 0.3, 0.2, 0.5)`。
 #[derive(Clone, Debug)]
 pub struct AgeResource {
+    /// Location of the single path literal in its own source module, if present.
+    pub path_span: Option<Span>,
     /// 资源名（`red_alpha`）。
     pub name: String,
     /// 声明所在模块键。
@@ -1942,7 +1953,8 @@ fn compile_age_package_mode(
     // 3b) 场景元素种类 + 资源引用：元素必须解析到**真实的** node 声明（冻结叶
     //     除外），`material:`/`tint:` 必须指向**已声明的 AGE 端口**资源。
     //     缺失或不符类型都具名拒绝——实测过"不存在的资源名静默通过"的缺口。
-    let resolved_elements = resolve_scene_elements(&product.age_components, &product.bound)?;
+    let resolved_elements =
+        resolve_scene_elements(&product.age_components, &product.bound, capabilities)?;
     let resolved_resource_refs =
         check_scene_resource_refs(&product.bound, &product.age_components)?;
 
@@ -6050,6 +6062,7 @@ fn scene_value_type(
 fn resolve_scene_elements(
     packaged: &[PackagedAgeComponent],
     bound: &super::packages::BoundPackages,
+    capabilities: &[String],
 ) -> Result<std::collections::BTreeMap<(String, String), Vec<AgeSceneElement>>, Vec<Diagnostic>> {
     // 每个模块**自己**声明的 node 名（同模块引用天然可见）。
     let mut own: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
@@ -6083,6 +6096,29 @@ fn resolve_scene_elements(
                     )]);
                 }
                 AgeSceneElement::TileMap(resolve_tilemap_projection(row, &comp.node.fields)?)
+            } else if row.kind == "model3d"
+                && row.attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance"))
+            {
+                if !capabilities.iter().any(|cap| cap == super::age_resources::CAP_AGE3D_SCENE_ASSET) {
+                    return Err(vec![text_diag(
+                        "source.age.scene-asset-capability",
+                        "model3d scene assets require the age3d.scene-asset.v1 capability",
+                        flat_to_module(&bound_sources(bound), row.span),
+                    )]);
+                }
+                if comp.node.view.scene_components.iter().filter(|other| other.name == row.name).count() != 1 {
+                    return Err(vec![text_diag(
+                        "source.age.scene-asset-row",
+                        format!("scene asset row `{}` must be unique", row.name),
+                        flat_to_module(&bound_sources(bound), row.span),
+                    )]);
+                }
+                let mut projection = resolve_scene_asset_projection(row).map_err(|mut diagnostic| {
+                    diagnostic.span = flat_to_module(&bound_sources(bound), diagnostic.span);
+                    vec![diagnostic]
+                })?;
+                projection.instance_span = flat_to_module(&bound_sources(bound), projection.instance_span);
+                AgeSceneElement::SceneAsset(projection)
             } else if super::age_resources::is_3d_element(&row.kind) {
                 AgeSceneElement::Element3d
             } else if own
@@ -6121,6 +6157,55 @@ fn resolve_scene_elements(
         out.insert((comp.module.clone(), comp.node.name.name.clone()), rows);
     }
     Ok(out)
+}
+
+fn resolve_scene_asset_projection(
+    row: &crate::source::age_component::ComponentSceneInstance,
+) -> Result<AgeSceneAssetProjection, Diagnostic> {
+    let mut instance = None;
+    let mut has_asset = false;
+    let mut has_position = false;
+    for attr in &row.attrs {
+        match attr.key.as_str() {
+            "asset" if !has_asset => has_asset = true,
+            "instance" if instance.is_none() => {
+                let ExprKind::StrLit(name) = &attr.value.kind else {
+                    return Err(text_diag("source.age.scene-asset-instance", "instance requires a nonempty literal node label", attr.value.span));
+                };
+                if name.is_empty() {
+                    return Err(text_diag("source.age.scene-asset-instance", "instance requires a nonempty literal node label", attr.value.span));
+                }
+                instance = Some((name.clone(), attr.value.span));
+            }
+            "position" if !has_position => {
+                if !matches!(&attr.value.kind, ExprKind::TupleLit(parts) if parts.len() == 3 &&
+                    parts.iter().all(|part| f32_literal(part).is_some_and(f32::is_finite)))
+                {
+                    return Err(text_diag("source.age.scene-asset-position", "position requires three finite Float literals", attr.value.span));
+                }
+                has_position = true;
+            }
+            other => {
+                return Err(text_diag(
+                    "source.age.scene-asset-attr",
+                    format!("`{other}` is repeated or unavailable on a scene asset row"),
+                    attr.span,
+                ));
+            }
+        }
+    }
+    match (has_asset, instance) {
+        (true, Some((instance, instance_span))) => Ok(AgeSceneAssetProjection {
+            instance,
+            instance_span,
+            has_position,
+        }),
+        _ => Err(text_diag(
+            "source.age.scene-asset-attr",
+            "a scene asset row requires asset and instance",
+            row.span,
+        )),
+    }
 }
 
 fn resolve_tilemap_projection(
@@ -6319,7 +6404,18 @@ fn check_scene_resource_refs(
                 // 模块全局资源，但它**仍然必须**是该位置期望的端口类型。此前这里
                 // 无条件 `continue`，于是 `node Disc(tint: int)` 把一个整数塞进
                 // `Material2D` 位也无人过问（复审 B4）。
-                if let Some(param) = comp.node.params.iter().find(|p| p.name == symbol_spelling) {
+                let is_scene_asset = super::age_resources::attr_port(&row.kind, &attr.key)
+                    == Some(super::age_resources::SCENE_ASSET_PORT);
+                if let Some(param) = comp.node.params.iter().find(|p| {
+                    p.name == symbol_spelling && (!is_scene_asset || module_spelling.is_none())
+                }) {
+                    if is_scene_asset {
+                        return Err(vec![text_diag(
+                            "source.age.scene-asset-binding",
+                            "asset requires a module scene3d.load declaration",
+                            flat_to_module(&bound_sources(bound), attr.value.span),
+                        )]);
+                    }
                     if let Some(want) =
                         super::age_resources::attr_port(row.kind.as_str(), &attr.key)
                     {
@@ -6404,7 +6500,8 @@ fn check_scene_resource_refs(
                         }
                     }
                     // 可见性：本模块自有的资源，或**本模块确实从该来源导入**的名字。
-                    decl.module == this_short || decl.module == this_module || visible
+                    decl.module == this_short || decl.module == this_module
+                        || (visible && (!is_scene_asset || imported_from(&decl.module, &symbol_spelling)))
                 });
                 let Some((_sym, decl)) = found else {
                     // 区分"根本不存在"与"存在但本模块没导入"——979 V-10 要求两类
@@ -6471,6 +6568,26 @@ fn check_scene_resource_refs(
                         )]);
                     }
                 }
+                if ty_name == super::age_resources::SCENE_ASSET_PORT {
+                    let valid = decl.init.as_ref().is_some_and(|init| {
+                        matches!(&init.kind, ExprKind::MethodCall { recv, name, args, .. }
+                            if matches!(&recv.kind, ExprKind::Var(namespace) if namespace.name == "scene3d")
+                                && name.name == "load"
+                                && matches!(args.as_slice(), [arg] if matches!(
+                                    arg,
+                                    super::ast::Arg::Pos(Expr { kind: ExprKind::StrLit(path), .. })
+                                    | super::ast::Arg::MovePos(Expr { kind: ExprKind::StrLit(path), .. })
+                                    | super::ast::Arg::Named { value: Expr { kind: ExprKind::StrLit(path), .. }, .. }
+                                    if !path.is_empty())))
+                    });
+                    if !valid {
+                        return Err(vec![text_diag(
+                            "source.age.scene-asset-binding",
+                            "asset requires a direct scene3d.load with one nonempty path literal",
+                            flat_to_module(&bound_sources(bound), attr.value.span),
+                        )]);
+                    }
+                }
                 push_ref(AgeResourceTarget::Resource {
                     module: super::packages::unit_key(&decl.package, &decl.module),
                     name: decl.name.clone(),
@@ -6507,9 +6624,8 @@ fn collect_age_resources(bound: &super::packages::BoundPackages) -> Vec<AgeResou
         let (port, symbol_id) = match super::age_resources::lookup(&dotted) {
             Some(op) => (op.result_port, op.symbol),
             None => match super::age_resources::gfx_lookup(&dotted) {
-                Some(op) if op.symbol == super::age_resources::TILE_MAP_LOAD_SYMBOL => {
-                    (super::age_resources::TILE_MAP_PORT, op.symbol)
-                }
+                Some(op) if matches!(op.symbol, super::age_resources::TILE_MAP_LOAD_SYMBOL | super::age_resources::SCENE_ASSET_LOAD_SYMBOL) =>
+                    (op.result_port_name().expect("asset constructors return a port"), op.symbol),
                 _ => continue,
             },
         };
@@ -6550,8 +6666,20 @@ fn collect_age_resources(bound: &super::packages::BoundPackages) -> Vec<AgeResou
             [AgeResourceArg::Str(s)] => Some(s.clone()),
             _ => None,
         };
+        let path_span = if symbol.is_some() {
+            args.first().map(|arg| {
+                let value = match arg {
+                    super::ast::Arg::Pos(value) | super::ast::Arg::MovePos(value) => value,
+                    super::ast::Arg::Named { value, .. } => value,
+                };
+                flat_to_module(&bound_sources(bound), value.span)
+            })
+        } else {
+            None
+        };
         let arity = decoded.len();
         out.push(AgeResource {
+            path_span,
             name: decl.name.clone(),
             module: super::packages::unit_key(&decl.package, &decl.module),
             port: port.to_string(),

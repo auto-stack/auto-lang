@@ -106,7 +106,7 @@ pub struct AgeGfxCall<'a> {
 /// HostIdentity 16 op）镜像同一集合；两边任何一表变更须同步（a2x 车道按
 /// 受检表收符号面）。
 pub fn is_host_symbol(symbol: &str) -> bool {
-    if symbol == "age.map2d.load.v1" {
+    if matches!(symbol, "age.map2d.load.v1" | "age.scene3d.load.v1") {
         return true;
     }
     let Some(rest) = symbol.strip_prefix("age.") else {
@@ -184,6 +184,8 @@ mod tests {
         assert!(is_host_symbol("age.image2d.png.v1"));
         assert!(is_host_symbol("age.map2d.load.v1"));
         assert!(!is_host_symbol("age.map2d.load.v2"));
+        assert!(is_host_symbol("age.scene3d.load.v1"));
+        assert!(!is_host_symbol("age.scene3d.load.v2"));
         // 值构造/资源身份不是宿主派发（lowering 另有面）。
         assert!(!is_host_symbol("age.frame2d.at.v1"));
         assert!(!is_host_symbol("age.material2d.color.v1"));

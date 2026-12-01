@@ -408,3 +408,5 @@ mod plan1101_platformer3d_av;
 
 #[path = "cases/plan099_tilemap.rs"]
 mod plan099_tilemap;
+#[path = "cases/plan100_scene_asset.rs"]
+mod plan100_scene_asset;

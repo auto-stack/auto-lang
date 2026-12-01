@@ -2310,7 +2310,7 @@ pub(crate) fn project_packages_front_with_widget_lists(
                                 // 裁定（`age_package::check_scene_resource_refs`）；这里
                                 // 不伪造值类型，也不降级成函数（目标声明决定其类型）。
                             }
-                            AttrValueKind::TileMapScalar => {}
+                            AttrValueKind::TileMapScalar | AttrValueKind::SceneAssetSelection => {}
                             AttrValueKind::Value => {
                                 match crate::source::age_package::hidden_fns_scene_value(
                                     &name,

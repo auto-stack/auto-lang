@@ -24,7 +24,9 @@ use ace_core::source::age_package::{
 };
 
 mod live_view;
+mod scene_asset;
 mod tilemap;
+pub use scene_asset::{observe_scene_asset_rows, ObservedSceneAssetRow};
 pub use tilemap::{observe_tilemap_rows, ObservedTileMapRow};
 pub mod live_session;
 pub use live_view::{WidgetElement, WidgetEvent, WidgetTimer, WidgetViewItem};

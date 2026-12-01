@@ -24,6 +24,9 @@ pub const CAP_AGE3D_RESOURCE: &str = "age3d.resource";
 pub const CAP_AGE2D_TILEMAP: &str = "age2d.tilemap.v1";
 pub const TILE_MAP_LOAD_SYMBOL: &str = "age.map2d.load.v1";
 pub const TILE_MAP_PORT: &str = "TileMapAsset";
+pub const CAP_AGE3D_SCENE_ASSET: &str = "age3d.scene-asset.v1";
+pub const SCENE_ASSET_LOAD_SYMBOL: &str = "age.scene3d.load.v1";
+pub const SCENE_ASSET_PORT: &str = "SceneAsset";
 
 /// 一条 AGE 资源服务声明。
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +61,7 @@ pub const AGE_PORT_TYPES: &[&str] = &[
     "Image2D",
     "Frame2D",
     TILE_MAP_PORT,
+    SCENE_ASSET_PORT,
 ];
 
 /// 每个端口携带的字段（与构造器实参一一对应；f32 分量）。
@@ -75,6 +79,7 @@ pub const AGE_PORT_FIELDS: &[(&str, &[(&str, &str)])] = &[
     // 用 `Str` 承载哈希（十六进制）与 `i32` 承载长度，避免把身份伪造为数值。
     ("Model3D", &[("sha256", "Str"), ("byte_length", "i32")]),
     (TILE_MAP_PORT, &[("sha256", "Str"), ("byte_length", "i32")]),
+    (SCENE_ASSET_PORT, &[("sha256", "Str"), ("byte_length", "i32")]),
     // PLAN-981 B-W1（IF-981-GFX-AV-SEAM，UI058 AV 接面）：查询结果与精灵
     // 资源的 typed 承载。Cast2D/Sweep2D 按 021 getter 面（axis 参数的
     // point/normal 在值面展开为分量字段——最终拼写由 UI058 T-02 联冻）；
@@ -365,6 +370,14 @@ pub const AGE_GFX_SERVICE_OPS: &[AgeGfxServiceOp] = &[
         lane: AgeGfxLane::HostIdentity,
     },
     AgeGfxServiceOp {
+        callee: "scene3d.load",
+        symbol: SCENE_ASSET_LOAD_SYMBOL,
+        params: &[GP_STR],
+        result: AgeGfxResult::Port(SCENE_ASSET_PORT),
+        capability: CAP_AGE3D_SCENE_ASSET,
+        lane: AgeGfxLane::HostIdentity,
+    },
+    AgeGfxServiceOp {
         callee: "frame2d.at",
         symbol: "age.frame2d.at.v1",
         params: &[GP_IMG, GP_I32, GP_I32, GP_I32, GP_I32],
@@ -455,6 +468,7 @@ pub enum AttrValueKind {
     Layer,
     /// A tile-map scalar projected by the package binder.
     TileMapScalar,
+    SceneAssetSelection,
 }
 
 /// PLAN-981（G1）：`layer:` 的唯一冻结值拼写。
@@ -486,6 +500,13 @@ pub fn attr_value_kind(key: &str) -> Option<AttrValueKind> {
 
 /// Classify tile-map keys along the same scene-column path as other leaves.
 pub fn scene_attr_value_kind(element: &str, key: &str) -> Option<AttrValueKind> {
+    if element == "model3d" {
+        match key {
+            "asset" => return Some(AttrValueKind::ResourceRef),
+            "instance" => return Some(AttrValueKind::SceneAssetSelection),
+            _ => {}
+        }
+    }
     if element != "tilemap" {
         return attr_value_kind(key);
     }
@@ -524,6 +545,7 @@ pub fn attr_applies_to(element: &str, key: &str) -> bool {
     }
     match key {
         "kind" => is_2d_leaf,
+        "asset" | "instance" => element == "model3d",
         // 3D 专属
         "yaw" | "pitch" | "model" | "scale" => is_3d,
         // 2D 专属（`image`/`frame`/`flip`/`layer` 是 2D 作者面属性，不进 3D）
@@ -554,6 +576,7 @@ pub fn attr_port(element: &str, key: &str) -> Option<&'static str> {
         ("shape2d", "frame") => Some("Frame2D"),
         // 3D 叶
         ("model3d", "model") => Some("Model3D"),
+        ("model3d", "asset") => Some(SCENE_ASSET_PORT),
         ("tilemap", "asset") => Some(TILE_MAP_PORT),
         _ => {
             // 组件实例（`Disc red_disc { tint: … }`）的元素名是**组件名**，无法在

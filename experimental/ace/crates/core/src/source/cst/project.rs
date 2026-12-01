@@ -6084,6 +6084,7 @@ impl<'a> Engine<'a> {
                         let kind_leaf = self.cx.field_child(c, "kind").expect("component kind");
                         let name_leaf = self.cx.field_child(c, "name").expect("component name");
                         let is_view_2d = kind == "view-2d";
+                        let is_view_3d = kind == "view-3d";
                         let kind = self.cx.spelling(kind_leaf);
                         if kind == "tilemap" && !is_view_2d {
                             let span = self.cx.span_of(kind_leaf);
@@ -6145,6 +6146,19 @@ impl<'a> Engine<'a> {
                                 key,
                                 value,
                                 span: self.cx.span_of(a),
+                            });
+                        }
+                        if !is_view_3d && kind == "model3d"
+                            && attrs.iter().any(|attr| matches!(attr.key.as_str(), "asset" | "instance"))
+                        {
+                            let span = self.cx.span_of(kind_leaf);
+                            self.cx.reject(span, move || {
+                                Diagnostic::new(
+                                    Stage::Text,
+                                    "source.age.scene-asset-exit",
+                                    "model3d scene assets require a view-3d exit",
+                                    span,
+                                )
                             });
                         }
                         scene_components.push(

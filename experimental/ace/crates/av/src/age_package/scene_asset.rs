@@ -1,0 +1,105 @@
+use ace_core::atom_text::Span;
+use ace_core::source::age_package::{AgePackageCompilation, AgeResourceTarget, AgeSceneElement};
+use ace_core::source::age_resources::{SCENE_ASSET_LOAD_SYMBOL, SCENE_ASSET_PORT};
+
+use super::{execute_value, resolve_symbol, Value};
+
+/// A checked scene row with the original paths and the actual AV offset.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObservedSceneAssetRow {
+    pub name: String,
+    pub asset_module: String,
+    pub asset_name: String,
+    pub path: String,
+    pub path_span: Span,
+    pub instance: String,
+    pub instance_span: Span,
+    pub position: [f32; 3],
+}
+
+pub fn observe_scene_asset_rows(
+    compiled: &AgePackageCompilation,
+    component_index: usize,
+) -> Result<Vec<ObservedSceneAssetRow>, String> {
+    let component = compiled
+        .description
+        .components
+        .get(component_index)
+        .ok_or("source.age.scene-asset-component: unknown package component")?;
+    component
+        .scene
+        .iter()
+        .filter_map(|row| match &row.element {
+            AgeSceneElement::SceneAsset(selection) => Some((row, selection)),
+            _ => None,
+        })
+        .map(|(row, selection)| {
+            let error = |detail| {
+                format!(
+                    "source.age.scene-asset-binding @{}..{}: {detail}",
+                    row.span.start, row.span.end
+                )
+            };
+            let reference = component
+                .resource_refs
+                .iter()
+                .find(|reference| reference.row == row.name && reference.attr == "asset")
+                .ok_or_else(|| error("missing checked asset binding"))?;
+            let AgeResourceTarget::Resource { module, name, port } = &reference.target else {
+                return Err(error("asset must resolve to a module resource"));
+            };
+            let asset = compiled
+                .description
+                .resources
+                .iter()
+                .find(|asset| {
+                    &asset.module == module
+                        && &asset.name == name
+                        && port == SCENE_ASSET_PORT
+                        && asset.op == SCENE_ASSET_LOAD_SYMBOL
+                })
+                .ok_or_else(|| error("missing checked scene3d.load declaration"))?;
+            let path = asset
+                .symbol
+                .as_ref()
+                .ok_or_else(|| error("missing checked scene asset path"))?;
+            let path_span = asset
+                .path_span
+                .ok_or_else(|| error("missing path source span"))?;
+            let mut position = [0.0; 3];
+            if selection.has_position {
+                for (axis, coordinate) in position.iter_mut().enumerate() {
+                    let evaluator = component
+                        .scene_values
+                        .iter()
+                        .find(|value| {
+                            value.row == row.name
+                                && value.attr == "position"
+                                && value.component == Some(axis)
+                        })
+                        .ok_or_else(|| error("missing checked position component"))?;
+                    let symbol = resolve_symbol(compiled, &component.module, &evaluator.fn_name)?;
+                    let Value::F32(value) =
+                        execute_value(&compiled.checked, &format!("d_{symbol}"))?
+                    else {
+                        return Err(error("AV position did not return Float"));
+                    };
+                    if !value.is_finite() {
+                        return Err(error("AV position returned a non-finite Float"));
+                    }
+                    *coordinate = value;
+                }
+            }
+            Ok(ObservedSceneAssetRow {
+                name: row.name.clone(),
+                asset_module: module.clone(),
+                asset_name: name.clone(),
+                path: path.clone(),
+                path_span,
+                instance: selection.instance.clone(),
+                instance_span: selection.instance_span,
+                position,
+            })
+        })
+        .collect()
+}

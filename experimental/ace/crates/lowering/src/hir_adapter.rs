@@ -756,7 +756,9 @@ fn lower_checked_collection_family(
                     && ace_core::source::age_resources::is_gfx_host_symbol(symbol)
                     && module.defs.iter().any(|def| {
                         matches!(&def.kind, hir::DefKind::Intrinsic { symbol, .. }
-                            if symbol == ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL)
+                            if matches!(symbol.as_str(),
+                                ace_core::source::age_resources::TILE_MAP_LOAD_SYMBOL
+                                | ace_core::source::age_resources::SCENE_ASSET_LOAD_SYMBOL))
                     })
                 {
                     let sig = collections_fn_sig_for_def(module, di as u32, *ty, &mut out)?;
