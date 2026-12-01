@@ -573,6 +573,8 @@ T-14 的 HIR 面完成：char/owned_text 纳入 `core_value_type`、op 23/24 的
 - [ ] **T-04｜work｜AC-02/03**：消费 1097 正式宿主/W2、1102/1104/1105 的 AGE AC 和各端域来源，核真机器 guest、UI/Widgets 全分母、生命周期与资源，保 V-03、V-AC-DESKTOP* 和 NOCYCLE。
 - [ ] **T-05｜work｜AC-03**：消费 1044/1045 及所用正式 AAC 模块，复跑实际宿主和源码/模块处理链，按 V-04 验预期与来源；独立核源码矫正后恢复。
 - [ ] **T-06｜work｜AC-01/02/04**：收齐 1144/1145 的正式结果和 1168 齐平收据后，在同一候选上按原适用范围验 AV/AC/A2R/A2C/A2PY 和 AV provider。保 AAC 自身未用的语言、库、FFI 与组合，图形并集接 W3 和各自领域证据。生成、构建、运行逐类取证，缺 required 行按归属回交。
+
+  - 依赖接收 PLAN-1061 V-HELLO。2026-12-01 用户裁定由本计划原后端 owner 接收 A2C Linux 普通语言控制台缺口，修复后回交 1061 复跑。使用 [PLAN-1061 §7](1061-ace-linux-suite-isolation.md) 的同一份 linux_hello.at。源 SHA-256 为 b29d31de6b066fec63858623e53343cf9eb66d0353188ad281a55f74cf192721。提交 73e454f50a3b55b8ad98340f296aa46373e14722 的 Windows 调试 a2x-worker 对 daily-emit-c 和 language profile 返回 exit 2 / a2x.domain，旧 text/core 对同源 void 返回 source.unsupported。已有 C wrapper 使用 Windows io.h、_setmode，Aunix 目标需要可用的 Linux C 构建入口。回交需注明生成入口与修订、生成 C/ELF 摘要、Windows 目标编译命令与工具版本，并在 Aunix 验证 stdout 为 Hello, world! 加一个 LF、空 stderr、exit 0。保留现有 C profiles 的适用范围和已有验证。AV/AC/A2R 已通过，A2C 为 NOT_RUN。
 - [ ] **T-07｜work｜AC-04**：用 978 同版候选 SDK 在仓外复验真实构建/运行、依赖、ABI/配置变化、坏输入、旧产物和恢复。图形含真实 Windows AC 产品；Linux 记 1063 NOT_RUN。
 - [ ] **T-08｜work｜AC-01..04**：核 V-01..05、1096 分母、1144/1145、1168 齐平收据与各后端适用的实际结果、W1/W2/W3 与领域证据。原 required 差额为 0 后冻结五后端支持范围、同版身份及正式结果，交 985/B。
 - [ ] **T-09｜review｜AC-REVIEW**：独立核五后端适用范围、生产证据、真实运行与逐行 oracle，复核分母、AAC 子集、fallback、领域与资源观察边界。
