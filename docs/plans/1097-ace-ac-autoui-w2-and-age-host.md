@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 34
+plan_revision: 35
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r35 | scope: D-1097-26 根因实测 + L2 设计（Design 69 r1） | outcome: blocked（等用户裁定） | 无代码改动 | 实测: `ACE_DUMP_MIR` 链 `ListNew(40)` → `DynPack(19)` → `ObjectNew` → `DynPack(20)` → `DynTake(ty=7)` → `Aggregate`，拒在最后一跳；两处根因＝resolver 的 `Object(Dyn)` 单元素型 ＋ 运行期 `DynType` 有限物化树 | 设计: Design 69（已登记 `00-intro.md`），A/B/C 三路线，建议 B 另立计划 | 裁定: 已问用户「立项 or 具名排除」，**未获答复**（不视为拒绝，未臆造偏好） | 合同事实: §8 现有边界不含递归记录，排除须扩写 §8（合同变更）；treeview/filetree 在已签发 W1 的 70 Widgets 分母内 | 未做: 排除、§8 扩写、任何分母调整；T-04/T-09 仍挂起 | **`UI-W2-AC` 未签发**（84/107） | next: user（裁定 D-1097-26 走立项还是排除）。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r34 | scope: T-03f（`List<T>` 模型字段解析；D-1097-16 构造层关闭） | outcome: pass（切片就绪，**非** T-04 复核） | worktree: `D:/autostack/.wt/lang-1097/auto-lang`，树 clean（提交 `e3a29da70a`） | task_ids: T-03（部分） | 关闭: **D-1097-16 构造层**（载体层 r70） | 新登记: **D-1097-26**（递归记录经 `List` 自引用不在 Dyn 可擦除闭包内） | evidence: `ace-core::a_list_generic_model_field_keeps_its_declared_element`（`List<Row>`/`List<int>` 正例＋`field_ann`/`model_list_type` 都不解析该拼写的负控；撤分支即具名拒）；`cargo t ace-native` **438/415/23**（红集＝基线）；`ace-core --lib` **129/2**（+1 新用例，2 红为既有 6021/6071）；WAVE2 p34 **84/107**、无页转红、treeview+filetree 首错前移 | 未交: 23 页能力面（4 future＝D-1097-11、4 包单元 widget＝D-1097-23、4 组件前门、3 B 层 PLAN-1172、1 D-1097-24、1 D-1097-25、2 D-1097-26、4 单页）；T-04/T-09 | **`UI-W2-AC` 未签发** | next: D-1097-26 需先出设计（Dyn 承载的递归值型），是 L2 级决策；其后 D-1097-24/25 同面合并；D-1097-17 归 PLAN-1165。
 
@@ -1664,4 +1666,29 @@ auto-lang 提交 `e3a29da70a`（`plan-1097-dev`）；auto-ui 无代码改动。
 - **关闭**：D-1097-16 **构造层**关闭；(b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
 - **未做**：D-1097-26（递归记录经容器的值型）、D-1097-24/25、D-1097-17（epoch 队列）；
   T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
+
+### 2026-12-01 r78 · D-1097-26 根因实测与 L2 设计（Design 69）；取裁定未获答复
+
+无代码改动；新增 [Design 69](../design/69-age-object-value-domain-and-recursive-records.md)
+（L2 草案 r1，已登记 `00-intro.md`）。
+
+- **实测根因（与 r77 初判不同，两处叠加）**：`ACE_DUMP_MIR` 取 `d___age_ev_init` 得到完整链
+  `ListNew list_ty=40` → `DynPack src=19` → `ObjectNew` → `DynPack src=20` → **`DynTake ty=7`
+  （TreeNode）** → `Aggregate`，拒在最后一跳。两处独立边界：
+  1. **resolver**：对象字面量值域是 `Object(Dyn)`（源码注释自认"单元素型，heterogeneous 装载是
+     S1 后续件"），`children` 在 HIR 里已被 `DynCast`，**lowering 无从自救**；
+  2. **运行期**：`DynType`（`av-core/src/dynamic.rs:197`）是有限物化树，递归无有限展开。
+- **三条路线（Design 69 §4）**：A 对象值域改声明型（缺口：整条构造链要一起改，碰 026/029
+  动态行语义）；B `DynType` 引入句柄节点（唯一同时满足递归与既有语义）；C 状态根 record-cell
+  镜像（依赖 D-1097-16 (b) 层，最终仍回到 B）。**建议 B，另立计划**——1097 在收 W2 收据，
+  不应开新的运行时能力。
+- **取裁定未获答复**：就问「D-1097-26 立项出 L2 设计，还是按合同具名排除」向用户提了问，
+  未得到回答（按会话规约**不视为拒绝**，也未臆造偏好）。因此本轮**只出设计与实测**，
+  未做任何排除、未扩写 §8、未改分母。
+- **一个必须点明的合同事实**：`native-instance-state.md` §8 现有边界是"`dyn`/`object` 列表元素
+  与嵌套 `List`/变体元素仍无宿主值型"——**递归记录不在其射程内**。若最终以排除收尾，必须
+  **扩写 §8**（合同变更），不能只援引 D-1097-14 先例。
+- **另需注意**：treeview/filetree 都在已签发 `UI-W1-AV` 的 70 Widgets 分母内。若排除，
+  是在 W2 层对 W1 已收页开例外——这一层语义要在裁定里说清。
+- **未做**：任何代码改动；T-04/T-09 仍按 r49 挂起。**`UI-W2-AC` 仍未签发**——107 分母尚有 23 页。
 

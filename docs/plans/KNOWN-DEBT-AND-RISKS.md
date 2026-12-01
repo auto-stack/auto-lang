@@ -6344,8 +6344,25 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：Dyn 承载形态的能力决策（"递归记录经容器的值型"）。与 D-1097-24/25 的 dyn 元素面相邻
   但**不同**——那两条是"dyn 元素没有宿主值型"，本條是"有值型但无法物化"。属 L2 级设计，
   需先出设计文档再立项；当前无已立项计划。
-- **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由）；
-  有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
+- **根因实测（2026-12-01 r78，`ACE_DUMP_MIR` 取 `d___age_ev_init`）**：**两处**独立边界叠加，
+  缺一不可：
+  1. **resolver 侧**——对象字面量的值域是 `Object(Dyn)`（`resolve.rs` 自注"AGE 对象字面量仍是
+     单元素型，heterogeneous 装载是 S1 后续件"），所以 `children: [ … ]` 在 HIR 里已被 `DynCast`
+     成 `Dyn`，lowering 只能照发 `DynPack`。到了 `ObjectNew` 时字段类型已不在，**lowering 无从自救**。
+  2. **运行期侧**——`DynType`（`av-core/src/dynamic.rs:197`）是**有限物化树**，递归记录没有
+     有限展开。
+  MIR 实证链：`ListNew list_ty=40`（`List<TreeNode>`）→ `DynPack src=19` →
+  `ObjectNew` → `DynPack src=20` → `DynTake ty=7`（`TreeNode` 递归）→ `Aggregate`；拒在最后一跳。
+- **设计已出**：[Design 69](../design/69-age-object-value-domain-and-recursive-records.md)
+  （L2 草案 r1，已登记 `00-intro.md`）。三条路线：A 对象值域改声明型（缺口：要把整条构造链
+  一起改，碰 026/029 动态行语义）、B `DynType` 引入句柄节点（唯一同时满足递归与既有语义）、
+  C 状态根 record-cell 镜像（依赖 D-1097-16 (b) 层，最终仍回到 B）。**建议 B，且另立计划**——
+  1097 在收 W2 收据，不宜开新的运行时能力。
+- **关键裁定点（需用户）**：`native-instance-state.md` §8 现有边界写的是"`dyn`/`object` 列表元素
+  与嵌套 `List`/变体元素仍无宿主值型"，**递归记录不在其射程内**。若要以排除收尾，必须**扩写
+  §8** 把"递归记录经容器"写成具名边界（合同变更），不能只援引既有条款。
+- **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由，
+  且 §8 已扩写）；有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 
