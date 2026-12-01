@@ -644,15 +644,36 @@ pub fn assemble_stdlib_sys_inputs(
     ctx: &mut PackageAssemblyContext,
 ) -> Result<Vec<AsmInput>, String> {
     let mut inputs = assemble_stdlib_aggregates_inputs(app_files, entry, ctx)?;
-    for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+    let mut push = |name: &str, content: &str| {
         let base = name.trim_end_matches(".at").to_string();
         inputs.push(AsmInput {
             package: ace_core::source::packages::STDLIB_PACKAGE.to_string(),
             version: ace_core::source::packages::STDLIB_VERSION.to_string(),
-            id: base.clone(),
-            source: content.clone(),
+            id: base,
+            source: content.to_string(),
             provider: None,
         });
+    };
+    for (name, content) in ace_core::source::packages::stdlib_sys_files() {
+        push(&name, &content);
+    }
+    // The HTTP modules carry `platform.net.*` host imports; only a consumer
+    // that names them may inherit those requirements (every import of an
+    // assembled package is authorized before execution).
+    let mentions = |needle: &str| app_files.iter().any(|(_, src)| src.contains(needle));
+    let uses_wire = mentions("std.httpwire");
+    let uses_file = mentions("std.httpfile");
+    let uses_http = mentions("std.http.");
+    for (name, content) in ace_core::source::packages::stdlib_http_files() {
+        let needed = match name.as_str() {
+            "httpwire.at" => uses_wire || uses_file || uses_http,
+            "httpfile.at" => uses_file || uses_http,
+            "http.at" => uses_http,
+            _ => true,
+        };
+        if needed {
+            push(&name, &content);
+        }
     }
     Ok(inputs)
 }

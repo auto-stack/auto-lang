@@ -280,6 +280,15 @@ pub fn stdlib_sys_files() -> Vec<(String, String)> {
         ("zip.at".to_string(), SYS_ZIP.to_string()),
         ("buffer.at".to_string(), SYS_BUFFER.to_string()),
         ("bytestream.at".to_string(), SYS_BYTESTREAM.to_string()),
+    ]
+}
+
+/// The network-facing sys modules (PLAN-1147 T-09) are assembled only for
+/// consumers that name them: every platform call in an assembled package is
+/// authorized up front, so a file-only sys program must not inherit
+/// `platform.net.*` host imports from modules it never uses.
+pub fn stdlib_http_files() -> Vec<(String, String)> {
+    vec![
         ("httpwire.at".to_string(), SYS_HTTPWIRE.to_string()),
         ("httpfile.at".to_string(), SYS_HTTPFILE.to_string()),
         ("http.at".to_string(), SYS_HTTP.to_string()),
