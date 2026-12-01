@@ -1,6 +1,6 @@
 # AV 与 AutoVM 语言齐平：差距设计、AutoDown 验证与执行路线
 
-2026-11-24 更新。PLAN-1078～1096 的语言路线和 PLAN-1120～1125 的扩展批次已归档，普通工程迁移的收尾计划及归属见[第 9 节](#9-av-迁移剩余差额与实施顺序)。下文第 1～8 节记录 2026-11-19 的立项基线。
+2026-11-25 更新。PLAN-1078～1096 的语言路线、PLAN-1120～1125 的扩展批次及 PLAN-1131～1133 的收尾批次已归档，后续稳定性计划及归属见[第 9 节](#9-av-迁移剩余差额与实施顺序)。下文第 1～8 节记录 2026-11-19 的立项基线。
 
 2026-11-19，规划r3。用户决定先推进AV语言路线；依据当前工作区源码/Specs/原AutoDown作者源。本文与19个计划均**仅规划，没有修改实现、创建实施树或运行任何代码/用例**。原审计见[能力与示例审计](ace-capability-gap-audit-2026-11-19.md)；本文在语言侧继续下钻，不能把原审计中的最小缺口表当全分母。
 
@@ -277,10 +277,11 @@ AVP-00新增`SourceProfile::Auto`（拟名）、源码准入键`ac.source.langua
 
 ### 9.1 收尾计划
 
-| 计划 | 交付边界 | 顺序 |
+| 计划 | 交付边界 | 状态 |
 | --- | --- | --- |
-| [1131 AV 标准库公共类型与旧导入兼容](../../plans/1131-av-stdlib-public-types-and-legacy-imports.md) | `HashMap` / `HashSet` 的普通项目签名和跨模块传递；核对并补齐旧 `StrBldr`、字符串方法及 Result 导入。 | 首选。 |
-| [1132 AV Unicode 文本扫描性能](../../plans/1132-av-unicode-text-scan-performance.md) | 修复反复物化文本和重复定位；验证 131,071 标量规模、Unicode 边界与 JSON/CSV 近邻。 | 可并行。 |
-| [1133 AV/Python 混合程序兼容](../../plans/1133-av-python-mixed-program-compatibility.md) | 运行期负整数帧、Python 对象取负诊断、`use.py` 与纯 Auto List 闭包的组合；AV 与 A2PY 同源验收。 | 可并行，触及同一绑定器时与 1131 协调。 |
+| [1131 AV 标准库公共类型与旧导入兼容](../../plans/archive/1131-av-stdlib-public-types-and-legacy-imports.md) | `HashMap` / `HashSet` 的普通项目签名和跨模块传递，核对旧 `StrBldr`、字符串方法及 Result 导入。 | 已归档 |
+| [1132 AV Unicode 文本扫描性能](../../plans/archive/1132-av-unicode-text-scan-performance.md) | 修复反复物化文本和重复定位，验证 131,071 标量规模和 JSON/CSV 近邻。 | 已归档 |
+| [1133 AV/Python 混合程序兼容](../../plans/archive/1133-av-python-mixed-program-compatibility.md) | 运行期负整数帧、Python 对象取负诊断和 `use.py` 与纯 Auto List 闭包的组合，AV 与 A2PY 同源验收。 | 已归档 |
+| [1139 AV 稳定性收尾与存量回归修复](../../plans/1139-av-stabilization-and-regression-repair.md) | 复验并修复 Windows AV 存量失败，先恢复标准库装配，再收口字符串视图索引和 JSON 长字符串性能。 | 草案 |
 
-三项当前均为 `drafting`。主干回归优先由 [已知债务](../../plans/KNOWN-DEBT-AND-RISKS.md) 列明的责任方处理，固定组治理仍归 [1108](../../plans/1108-batch-regression-gate-repair-after-1098.md)。[982/EXEC](../../plans/982-ace-m2-man-gen.md) 已完成 Windows 脚本默认入口切换，继续承接原 [03_image_scraper.at](../../../examples/a2rs/03_image_scraper.at) 整支迁移与 HTTP/文件装配。[1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md) 承接 Linux 标准库实跑。已裁定的语言差异沿 [AV 语言规范](../../specs/auto-av/language-parity.md) 验收，批准的迁移改写保留原源诊断及映射。
+1139 按 [已知债务](../../plans/KNOWN-DEBT-AND-RISKS.md) 的现有分工统一收口 AV 消费面，整仓批量驱动治理由 [1108](../../plans/1108-batch-regression-gate-repair-after-1098.md) 承接。[982/EXEC](../../plans/982-ace-m2-man-gen.md) 已完成 Windows 脚本默认入口切换，继续承接原 [03_image_scraper.at](../../../examples/a2rs/03_image_scraper.at) 整支迁移与 HTTP/文件装配。[1063](../../plans/1063-ace-stdlib-linux-deferred-validation.md) 承接 Linux 标准库实跑。已裁定的语言差异沿 [AV 语言规范](../../specs/auto-av/language-parity.md) 验收，批准的迁移改写保留原源诊断及映射。

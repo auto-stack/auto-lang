@@ -1,6 +1,6 @@
 # Design 61 · AGE UI 事件调度、异步 API 与按需查询
 
-**r1 待审 · 2026-11-24。** 本文定义目标架构。现行支持范围见各模块规范。验收与交付由 [PLAN-1134](../plans/1134-age-ui-suspendable-events-and-api.md) 和 [PLAN-1135](../plans/1135-age-ui-viewport-query-photo-gallery.md) 依序记录。
+**r1 待审 · 2026-11-24。** 本文定义目标架构。现行支持范围见各模块规范。验收与交付由 [PLAN-1134](../plans/archive/1134-age-ui-suspendable-events-and-api.md) 和 [PLAN-1135](../plans/archive/1135-age-ui-viewport-query-photo-gallery.md) 依序记录。
 
 ## 1. 背景与适用范围
 
@@ -8,7 +8,7 @@
 |---|---|
 | 025 的旧 VM/Iced 真窗从同步派发的 8/8 挂起降为切片派发的 0/8。同一条线上 merged 宿主桥仍可同步调用后端，组件只有一个待收尾槽。 | 应分别验证运行时让出 UI、后端离开 UI 调用栈、每个事件独立收尾。025 的旧证据用作基线。 [PLAN-112](../../../auto-ui/docs/plans/archived/112-autoui-sys-monitor-av-vue.md) · [VM 派发规范](../../../auto-ui/docs/specs/runtime/handler-dispatch-async.md) |
 | ACE 已有组件 HTTP 的挂起/续跑及世代校验。受检包也有按实例派发的 HTTP 后台工作。 | 复用现有 continuation、会话身份和唤醒机制，把合并部署、多个在途事件及状态提交写入共同契约。 [组件事件会话](../specs/ace-migration/component-event-sessions.md) · [受检包桥](../../../auto-ui/crates/auto-ui-runtime/src/ui/ace_package_bridge.rs) |
-| PLAN-126 的动态 VM 样本在 1,000 和 10,000 行上各读取和构建 31 行，数据已驻留。029 取得整个目录的结果后在应用端筛选、排序、分页。 | 窗口化构建和后端查询各有独立的计数与验收。 [PLAN-126](../../../auto-ui/docs/plans/126-autoui-virtualized-list-render.md) · [029 现行入口](../../../auto-ui/examples/ui/029-photo-gallery/src/front/app.at) |
+| PLAN-126 的动态 VM 样本在 1,000 和 10,000 行上各读取和构建 31 行，数据已驻留。029 取得整个目录的结果后在应用端筛选、排序、分页。 | 窗口化构建和后端查询各有独立的计数与验收。 [PLAN-126](../../../auto-ui/docs/plans/archived/126-autoui-virtualized-list-render.md) · [029 现行入口](../../../auto-ui/examples/ui/029-photo-gallery/src/front/app.at) |
 
 首期目标是 Windows 上的 ACE/AV + Iced，以及有明确用例的受检 A2Vue + Chrome。旧 VM 是兼容性与性能对照。AC/A2R 的调度、地图和 Graph 的数据面，以及其他应用的迁移按各自后续计划推进。
 
@@ -62,7 +62,8 @@ VList -> 应用数据源        demand(instance, queryGeneration, start, end)
 
 ## 5. 实施顺序与复审要点
 
-1. [PLAN-1134 · 025 事件调度与异步 API](../plans/1134-age-ui-suspendable-events-and-api.md) 验证同源 merged/split 的实际执行路径、等待期间的可响应性、同实例交错和资源终态。原 025 的受检 AV 历史缺口在 T-01 绑定当前版本重现，须有可行的正式入口和范围内接线方案。旧 VM 的整页回放提供基线，受检 A2Vue 用实际生成的 split 客户端验证。
-2. [PLAN-1135 · 029 视口到后端查询](../plans/1135-age-ui-viewport-query-photo-gallery.md) 使用第一计划已交付的客户端合同。保留 029 现有可直接跳页的交互，将视口映射到当前页之内的范围。用原相册、已知有序数据和实际照片后端，分别量测冷扫描、热查询、传输、驻留和构建。动态 VM 的窗口计算是可复用依据，受检 AV 和 A2Vue 均须以正式消费链验证。
+1. [PLAN-1134 · 025 事件调度与异步 API](../plans/archive/1134-age-ui-suspendable-events-and-api.md) 验证同源 merged/split 的实际执行路径、等待期间的可响应性、同实例交错和资源终态。原 025 的受检 AV 历史缺口在 T-01 绑定当前版本重现，须有可行的正式入口和范围内接线方案。旧 VM 的整页回放提供基线，受检 A2Vue 用实际生成的 split 客户端验证。
+2. [PLAN-1135 · 029 视口到后端查询](../plans/archive/1135-age-ui-viewport-query-photo-gallery.md) 使用第一计划已交付的客户端合同。保留 029 现有可直接跳页的交互，将视口映射到当前页之内的范围。用原相册、已知有序数据和实际照片后端，分别量测冷扫描、热查询、传输、驻留和构建。动态 VM 的窗口计算是可复用依据，受检 AV 和 A2Vue 均须以正式消费链验证。
+3. [PLAN-1156 · 029 整页装载与双端验收](../plans/1156-age-029-checked-gallery-dual-lane.md) 接 1135 具名移交的原项目双端验收。处理 Unicode 记录字面量与受检所有权验证两处阻塞，完成真实原页交互、产品回归和 1,000／10,000 项计量。A2Vue 键盘导航沿 D-1135-15 单列。
 
 本轮审阅涵盖事件交错的字段增量和冲突处理、025 原项目在受检 AV/Iced 的两种部署验证，以及 029 页码与视口窗口的配合。029 的目录索引允许一次冷构建。具体规模和判据见两份计划 §6–7。

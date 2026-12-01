@@ -333,6 +333,10 @@ python3 "$bundle/ace_linux_suite.py" --bundle "$bundle" --revision "$revision" -
 
 2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 1 | from: work | to: work | status: executing | outcome: blocked | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 交付 A2C 后复跑。
 
+2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 2 | from: work | to: work | status: executing | outcome: waiting | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 交付 A2C 后复跑。master 与 plan-1068-dev 的 C 控制台入口仍缺 language，Aunix 冻结清单及收据 SHA-256 一致。
+
+2026-12-01 | stage: goal | plan_id: PLAN-1061 | plan_revision: r4 | round: 3 | from: work | to: work | status: executing | outcome: blocked | worktree: D:/autostack/.wt/lang-1061/auto-lang | commit: 73e454f50a3b55b8ad98340f296aa46373e14722 | next: PLAN-1068 T-06 回交可用 A2C Linux Hello。已连续三轮核到同一依赖，master 与 plan-1068-dev 的 C 入口仍拒绝 language，Aunix 未有 A2C ELF，已有冻结收据摘要一致。
+
 ## 10. 待澄清事项
 
 用户 2026-12-01 裁定按现有计划把 A2C 缺口交给 [PLAN-1068 T-06](1068-ace-m2b-three-backend-parity-and-aac-proof.md)，修复后恢复本计划 V-HELLO。解除条件为同一 linux_hello.at 从正式 A2C 入口生成 C，由 Windows 目标工具链交叉构建，在 Aunix 真 ELF 运行后得到 stdout 为 Hello, world! 加单个 LF、空 stderr、exit 0。保留 AC-06、T-05 的 A2C 子阶段、T-07/08/09 待验。现有工作树、冻结提交和两端材料保留以供复跑。

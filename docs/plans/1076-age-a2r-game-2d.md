@@ -18,7 +18,7 @@ touched_goals: [GOAL-002]
 
 ## 0. 变更摘要
 
-2026-11-19。具名接 [1100](1100-age-av-game-2d.md) 同源 AV、[1104](1104-age-ac-game-2d.md) 对应原生 AC 和 [1074](1074-autoui-w3-a2r.md) 的 W3/公共构建宿主。[1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 的端口按本工程实际消费范围接收。
+2026-11-19。具名接 [1100](archive/1100-age-av-game-2d.md) 同源 AV、[1104](archive/1104-age-ac-game-2d.md) 对应原生 AC 和 [1074](1074-autoui-w3-a2r.md) 的 W3/公共构建宿主。[1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 的端口按本工程实际消费范围接收。
 
 2026-11-19，用户批准按交付拆分 980/981。本计划接手原义务及可复用输入，按交付来源身份匹配后计验收。
 
@@ -40,7 +40,7 @@ age-examples 2D 产品与发行 owner，消费 auto-ui 与公共 A2R 交付。�
 
 ## 5. 详细设计
 
-**前置**。消费 [1100](1100-age-av-game-2d.md) 的同源 2D AV、[1104](1104-age-ac-game-2d.md) 对应 AC 域证据和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R 与公共生成/宿主。实际用到 [1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 的 AGE A2R 端口时，接相应正式接口。复用已交 AG028 工具、UI072 player 和本游戏源资产。完整游戏排在小 demo 与混合场景之后，按本游戏正式输入独立开工和验收。
+**前置**。消费 [1100](archive/1100-age-av-game-2d.md) 的同源 2D AV、[1104](archive/1104-age-ac-game-2d.md) 对应 AC 域证据和 [1074](1074-autoui-w3-a2r.md) 的 UI-W3-A2R 与公共生成/宿主。实际用到 [1103](1103-age-a2r-gallery-fusion-and-capabilities.md) 的 AGE A2R 端口时，接相应正式接口。复用已交 AG028 工具、UI072 player 和本游戏源资产。完整游戏排在小 demo 与混合场景之后，按本游戏正式输入独立开工和验收。
 
 **接手范围**。接 981 B-RUST2D 的全部 G2-01..09、失败与独立可发行义务。自身以真实构建和试玩交付，公共工程链由 1074 持有，公共 AGE 图形 A2R 接线及域证据由 1103 持有。
 

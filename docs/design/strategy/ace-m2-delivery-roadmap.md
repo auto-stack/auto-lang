@@ -1,6 +1,6 @@
 # ACE M2执行路线：完整语言到全部产品替换
 
-2026-11-24，AutoUI U04–U06 的 17 项中已归档 7 项，剩余 10 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。117 已双端交付归档，118 已接其正式版本，继续 Paint 的 list.join 和画布验收；112 按裁定走原样 025 的 VM 桌面验收。116 仍阻塞，先按 117 后基线复测原样 AV 包。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
+2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
 [983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。982 整包继续执行，图形 CLI 按所用宿主和工程接口联验。
 

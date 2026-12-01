@@ -801,6 +801,16 @@ stage: new/revision | outcome: pass（规划合同预检） | 本轮用户仅授
 
 本轮规划静态预检：14份计划/设计/路线文档，8份Plan共230个当前任务；仅980新增B-AV-I/V/R三项并按完整W3范围重开原RUST三项，旧AXR0收据保留；981仅核正原SOURCE三项已交的滞后计数。全部原任务ID/其余勾选、各Plan状态与整包依赖列表保留；新增本地链接/锚点15处、章节/表格/元数据计数/验收任务映射及行尾检查通过，A最小→A出口→W1→W2独立交接→W3→OS→候选/安装/退役阶段图16节点18边无环。原GUI/Widgets/Notes-Clock/语言/库/产品义务有具名阶段与原owner，不以延期冒PASS。仅文档预检，未实施/建树/运行测试或窗口/签阶段/合入/清理/恢复目标，未写源码、测试资产、canonical Specs或取号计数器；他会话并发修改不由本轮回退。
 
+### 2026-12-01 A2C Linux 控制台阶段执行记录
+
+用户授权在本会话完成 T-06 的 A2C Linux 控制台切片、合入 master 后复跑 PLAN-1061。该切片复用普通语言 Checked HIR 与 C record/text lowering，新增独立的 portable C11 fileset 身份。原 C 产物、认证和缓存适用范围沿用。PLAN-1068 原 T-06 总体、状态和进度保持原合同。
+
+工作树 D:/autostack/.wt/lang-1068/auto-lang，阶段分支 codex/plan-1068-a2c-linux，初始合入基面 a823be2584。为隔离原 plan-1068-dev 已有 AAC 提交，只评审阶段分支，预先按文件保全原 core_hir.at 工作区改动。Aunix 阶段目录 /home/visus/plan-artifacts/plan-1068/a2c-linux，Windows 材料 D:/autostack/plan-artifacts/plan-1068/a2c-linux。
+
+生成端 daily-emit-c / language，源码 SHA-256 b29d31de6b066fec63858623e53343cf9eb66d0353188ad281a55f74cf192721，Hello C 清单 SHA-256 9d272d5d3f524f4e0fb54a65c284a72e143cda0bdfc6487dc34f7b23987e7723，generated.c SHA-256 4ff75e8872c298e1294eb1739af6111205ce85991a4c7ec8104ff89cc72c4459。Windows 调试 worker→Zig 0.15.1 cc -target x86_64-linux-musl -std=c11→SCP→Aunix x86_64 6.18.57 本机直接运行。额外告警门使用 -Wall -Wextra -Werror 和 -Wno-unused-function（既有共享 runtime 会声明本个产物未使用的静态函数）。首次严格门只触发该既有类别。冷 C 工具准备 21.103 秒，暖编译补充件 0.108/0.121 秒。Hello ELF SHA-256 9a128061b7e59bd96e69cfa9555167cf5e1996399dd0bff24cb1b44b828dc3f7，运行 0.021081 秒，exit 0，stdout 48656c6c6f2c20776f726c64210a，stderr 空。补充 native 两案分别验证中文/NUL/双流与 emoji/i32，运行 0.002562/0.000530 秒。回传 Aunix 收据 SHA-256 2c16beef84101f038b0c06ecb9a2551541a4c93a127416560c412bb575f08f9e。
+
+新增 Nextest 用例 emits_console_calls_from_checked_language_and_binds_the_fileset 和 missing_console_grant_rejects_checked_calls_before_writing，调试档分别 0.094 和 0.088 秒，验证受检调用与产物绑定及缺权限时不生成文件。第一次跑发现旧 compute 语义指纹不接收 Unit。新 fileset 以明确的 fragment_sha256 字段记录生成 C 片段摘要，旧通道保留原 sem_fp。阶段复核以同一实施会话中冻结后的代码和产物为依据。固定组门与 landing 收据另记。
+
 ## 10. 待澄清事项
 
 2026-11-25（T-17）：分页前端已并入 `eeed69aca`，Gen1 完整工具集在 `c5d58295e` 可备。85 模块 project 首拒 `source.syntax` 已缩为 `return 4 | 1`，由 `aac` 的 AGE 行文本与按位或共用单字符 `|` 引起。Auto 投影已对照 `aac` 的 `age-line-text` 25..29 与 `auto` 的 `vbar` 25..26。保留 `age-text-line` 的同一行组件语法并回归 `|` / `||` / `|>` 分流，确认共享 Rust oracle 与 Auto 词法消费者一致后，再跑完整 V-17。另保留 T-16 `json.at` 第 976 行文本转换、独立 `char.from_codepoint` HIR 缺口。外部 G2 验证门沿用既有归属。

@@ -1,6 +1,6 @@
 # ACE 各路线计划总览与执行顺序
 
-2026-11-24，AutoUI U04–U06 的 17 项中已归档 7 项，剩余 10 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。117 已双端交付归档，118 已接其正式版本，继续 Paint 的 list.join 和画布验收；112 按裁定走原样 025 的 VM 桌面验收。116 仍阻塞，先按 117 后基线复测原样 AV 包。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
+2026-11-26，AutoUI U04–U06 的 17 项中已归档 16 项，剩余 1 项按 [AutoUI 当前执行顺序](../../../../auto-ui/docs/plans/README.md#当前执行顺序) 接续。110、111、115、121 已双端交付归档，只剩 120 Auto Edit。120 的 AV/Iced 阶段收据已落主，A2Vue 浏览器仍待收口。W1 的 AV 矩阵可独立对账。完整 W1 汇齐 1071 的适用交付和 U02–U06 的原例 AV 收据后，[1097](../../plans/1097-ace-ac-autoui-w2-and-age-host.md) 交 W2，[1074](../../plans/1074-autoui-w3-a2r.md) 交 W3。1068 接收三端正式证据，AGE 领域按 [AGE 交付表](age-m2-three-route-strategy.md#后继交付与消费) 推进。普通 AC 修复按 [AAC 与现 AC 实施归属](../59-aac-native-bootstrap-and-compiler-subject.md#现有-ac-差额的实施归属) 进入实际任务。
 
 [983 Web](../../plans/archive/983-ace-m2-web.md) r28 已终审并于 2026-11-19 四仓落主归档。980/WEB、982/EXEC 与 Vue U0 的已交来源见 [Web 与 UI 交接顺序](../../../../auto-ui/docs/plans/README.md#web-与-983-交接)。982 整包继续执行，图形 CLI 按所用宿主和工程接口联验。
 
@@ -93,13 +93,16 @@ flowchart TD
 | [961 完整数值源码与四端一致语义](../../plans/archive/961-ace-m2-numbers.md) | 已归档 | 数值基础；供962及完整库 |
 | [962 组合数据结构与递归拥有资源](../../plans/archive/962-ace-m2-aggregates.md) | 已归档 | 组合数据/拥有资源基础；供963/964/967 |
 | [963 通用泛型spec与方法实例化](../../plans/archive/963-ace-m2-generics.md) | 已归档 | 泛型/spec基础；供964/966/967/979 |
+| [1136 共享前端算术操作符重载](../../plans/1136-ace-arithmetic-operator-overloads.md) | 草案，0/6 r1 | 复用 961 数值与 963 扩展方法。首版只做二元 `+ - * /`，基础类型沿内建，Auto 自定义 Tensor 走扩展方法，同源 PyTorch 梯度覆盖现有 Python 路径 |
 | [964 动态值对象反射与通用闭包](../../plans/archive/964-ace-m2-dynamic.md) | 已归档 | 已交动态值/对象/反射与闭包能力，后继按965/966及消费方合同复用 |
 | [965 完整控制流错误传播与生成器](../../plans/archive/965-ace-m2-control-effects.md) | 已归档 | 已交控制流、错误传播与生成器；frontmatter仍7/8，最终交付/清理收据与8项勾选已闭，不重开 |
 | [966 完整编译期执行宏与领域生成](../../plans/archive/966-ace-m2-metaprogramming.md) | 已归档 | 已交完整CT/宏与领域生成，979与978消费正式成果 |
 | [967 完整C/Rust FFI、自动binding与通用宿主资源](../../plans/archive/967-ace-m2-host.md) | 已归档 | 19/19已归档；正式merge收据绑定d9439e32a，自动binding/shim、资源与F0均按已交范围复用 |
 | [968 任务async actor与事件调度](../../plans/archive/968-ace-m2-scheduler.md) | 已归档 | 调度/async/actor已正式交付，落主2fe30f52f；970/973/976等消费其实际合同 |
 | [1067 AC原生Future异步与Task调度补齐](../../plans/archive/1067-ace-ac-native-async-and-task-parity.md) | 草案 0/10 | M2-B消费A基础收据，补968的native拒绝；不反置985/A前置，Linux代码/原例移交1063 |
-| [1068 三端能力对齐与AAC实证收口](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) | 草案 0/10 | 收生产任务的差额证据及 AAC 实证，复验 AV/AC/A2R，交 985/B |
+| [1144 直接 AC 同源用例对账与修复](../../plans/1144-ace-ac-language-corpus-parity.md) | 草案 | 核现有 AC 专项，补共享检查和直接 AC 的原生执行缺口，逐项交 1068 |
+| [1145 A2R 同源用例对账与修复](../../plans/1145-ace-a2r-language-corpus-parity.md) | 草案 | 与 1144 并行，重建 A2R 基线、补检查并修语义，逐项交 1068 |
+| [1068 多后端总体验收与 AAC 实证收口](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) | 执行中 | 收 1144/1145 及现有证据，在同一候选上验 AV/AC/A2R/A2C/A2PY 的适用范围，交 985/B |
 | [969 ACE 产品执行配置与嵌入前门](../../plans/archive/969-ace-m2-facade.md) | 已归档 | 完整执行前门及E0已正式交付，最终落主6fd48b4f1；970续行，978/B0与980/HELLO消费公开入口 |
 | [970 REPL持久会话daemon与在线更新](../../plans/archive/970-ace-m2-sessions.md) | 已归档 | 8/8已归档，交付900ba5ba9在主线、原树已清；供971/A及981/SESSION消费 |
 | [971 调试LSP测试与Playground接管](../../plans/971-ace-m2-tools.md) | 实施中 4/11 r7 | A/PROOF正式来源lang 2f1eed27f、ui c1561d94；B与整包收口仍等M2A-08 |
@@ -172,7 +175,7 @@ AAC专需精确摘要/codec是1056，归AAC，不反加为本标准库M2-A新前
 
 1002已正式交付归档（70a680dba）；`G1002`仍只按实际触面约束迁入新作者格式或document/IR/adapter相关接线重构；原Rust测试、旧case反例和核心修复不必等1002。1002的试点不包括自动搬迁全部用例，985仍须按每条旧义务映射和新增反例汇总。正式压力显式走`cargo t ace-perf`，不附加为所有Plan收尾门。
 
-## 5 Python：ACE AV＋A2PY（2026-11-24）
+## 5 Python：ACE AV＋A2PY（2026-11-25）
 
 本版优先支持日常 Auto 代码经 ACE AV＋PyO3 直接调用 Python，以快速运行、定位错误和迭代为交付重点。A2PY 继续提供同源运行和兼容性验证。§5.1 和 §5.2 登记未来两条优化路线，按后续版本单独立项。
 
@@ -187,6 +190,7 @@ AAC专需精确摘要/codec是1056，归AAC，不反加为本标准库M2-A新前
 | [1126 NumPy 与 json 同源验收](../../plans/archive/1126-ace-python-numpy-json-parity.md) | 已归档，6/6 r1 | AV/A2PY 实测同源 NumPy 与 json、对象键 `slice` 及两类异常，并与原生 Python 参考对照 |
 | [1127 Python 对象的冒号切片](../../plans/archive/1127-ace-python-object-slice-syntax.md) | 已归档，6/6 r1 | AV/A2PY 实测单轴读切片、默认槽、负/零步长及原始异常位置，同源 NumPy/PyTorch 对照原生 Python |
 | [1129 Python 运行时浮点实参](../../plans/archive/1129-ace-python-runtime-float-arguments.md) | 已归档，6/6 r4 | AV/A2PY 支持运行时 `f32/f64` 实参，含 `SGD(..., lr: rate)` 同源及原生 Python 对照 |
+| [1137 Python 反向算术](../../plans/1137-ace-python-reflected-arithmetic.md) | 草案，0/6 r1 | 在 1136 正式合入后接手。支持右侧 Python 对象，按真实 Python 数值协议处理反向方法、`NotImplemented` 和子类优先级 |
 
 AV 经 1026/967 的 shim、Rust/PyO3 和 CPython 调用 Python。A2PY 在生成程序的解释器中直接调用 Python 库。`1107 ＋ 1094 所需正式切片 → 1110 → 1126 → 1127 → 1129` 已交，作为现有生态使用、迁移过渡和独立对照的基础。
 
@@ -200,9 +204,15 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 
 同一份 Auto 源在开发时经 AV＋PyO3 调用 Python。发布时先 AOT 编译 Auto 胶水逻辑，把有明确语义映射的库操作接到 967 的 C/C++ FFI，后续按热点评估 JIT 特化。原生发布以端到端原生表示消除 Python 封送，构建时定位缺少映射的调用。首个候选可与 §5.1 共用 LibTorch provider 和训练用例，分别验同源配置切换、无 Python 装配和手写 C++ 基线。[Design 58 §11](../58-python-standard-syntax-interop.md#11-同源开发与原生发布)
 
-## 5a Rust 路线（2026-11-20）
+### 5.3 算术操作符与 Python 反向运算
 
-[Design 60](../60-ace-rust-route.md) 规划五批，先 [1113 AV/RS 工程与 FFI](../../plans/1113-ace-av-rs-foreign-projects.md) → [1114 `*.rs.at` 标准库](../../plans/1114-ace-av-rs-stdlib-providers.md)，再 [1115 A2R 语言与库](../../plans/1115-ace-a2r-language-and-stdlib.md) → [1116 A2R 外库、运行时与工程](../../plans/1116-ace-a2r-foreign-and-project-delivery.md) → [1117 v0.5 接管候选](../../plans/1117-ace-a2r-v05-replacement-readiness.md)。1093 提供公共 AV FFI 切片，1078–1096 保各自 AV 验收。1068 收真 A2R 与原领域证据，985/B 接三端结果与 1117 的兼容证据，986/987 承接默认切换和退役。五批均为草案。
+共享算术绑定由 [PLAN-1136](../../plans/1136-ace-arithmetic-operator-overloads.md) 承接，主责在 §2 的语言路线。PyTorch 梯度例是 AV/A2PY 真实回归，Auto 自定义 Tensor 另验扩展方法。1136 按原准入独立验收并合入，1137 之后接手右侧 Python 对象和反向协议。两端用同一份 Auto 源与原生 Python 对照，重点核减法、除法的操作数和求值顺序。[Design 58 §12.1](../58-python-standard-syntax-interop.md#121-python-反向算术)
+
+## 5a Rust 路线（2026-11-30）
+
+[Design 60](../60-ace-rust-route.md) 的原五批 1113–1117 已归档，依次交付 AV/RS 工程与 FFI、`*.rs.at` 标准库、A2R 语言与库、运行时/外库/工程，以及 v0.5 接管候选。985/B 接多后端结果与 1117 的兼容证据，986/987 承接默认切换和退役。
+
+[1145](../../plans/archive/1145-ace-a2r-language-corpus-parity.md) 已交首批同源用例。[1168](../../plans/1168-ace-a2r-av-autodown-parity.md) 补齐适用的 AV/A2R 公共语料，正式收据供 [1074](../../plans/1074-autoui-w3-a2r.md) W3 签收及 [1068](../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md) 最终验收。1074 图形实施按正式 W2 和实际接口推进。
 
 ## 6 ROS2 SDK
 
@@ -282,16 +292,22 @@ Auto 定义张量 API、模型、优化器和训练流程。首版经 967 的 C 
 | [1047 AAC名字绑定、类型推导与受检HIR核心](../../plans/archive/1047-aac-binding-types-and-checked-hir.md) | 已交付归档，T-08 已收尾 | `7bd65c763` 已交 Auto 名字绑定、版本化类型事实及基础受检 HIR；归档收据确认 9 项已完成 |
 | [1051 AAC native后端与CTE执行服务桥](../../plans/archive/1051-aac-native-backend-and-cte-bridges.md) | 已交付归档 8/9，材料清理待办 | `1d949f30b` 已交 Windows x64 原生对象和 AV 编译期执行服务，可供 1055 消费；只剩 T-08 材料清理 |
 | [1055 AAC基础Typed MIR与CT启动闭环](../../plans/archive/1055-aac-early-typed-mir-and-ct-bootstrap.md) | 已交付归档 8/8 | `8483384ce` 已交基础 Typed MIR 降级、字面量 CT 调用工厂及 AV/原生执行接线，供 1048 消费 |
-| [1048 AAC泛型、meta与编译期执行编排](../../plans/1048-aac-generics-meta-and-cte.md) | 草案 0/9，工作树已建 | 1047、1051、1055 已交，可进入 T-01；复用基础 LowerCt 与 CT 执行服务，完整高级 CT 组合交 1050 |
-| [1049 AAC控制流、dynamic、效果与资源语义扩面](../../plans/1049-aac-control-dynamic-and-resource-semantics.md) | 草案 0/9 | 1047+1048；控制/dynamic/资源与领域语义 |
-| [1050 AAC共享Typed MIR lowering与资源保真](../../plans/1050-aac-shared-typed-mir-lowering.md) | 草案 0/9 | 1048/1049+1051/1055；扩同一MIR并关闭高阶CT/资源组合 |
-| [1052 AAC增量查询、持久缓存与编译发布驱动](../../plans/1052-aac-incremental-driver-and-artifacts.md) | 草案 0/9 | 含完整1050/1051/1056在内的前序接口；增量/缓存/包与构建发布 |
-| [1053 AAC Gen1完整语言闭环与主体迁移核验](../../plans/1053-aac-gen1-full-language-parity.md) | 草案 0/9 | 所有必要主体/支撑结果；Gen1完整CL及无Rust源语义回落核验 |
-| [1054 AAC同源代际自编译与独立认证发行](../../plans/1054-aac-generations-and-independent-certification.md) | 草案 0/9 | 1053；同源Gen2/Gen3、独立oracle/包/确定性，review与落主身份齐后独立签AAC |
+| [1048 AAC泛型、meta与编译期执行编排](../../plans/archive/1048-aac-generics-meta-and-cte.md) | 已归档 | 已交泛型/meta 与 CT 编排，余下真实语料差额看后继计划 |
+| [1049 AAC控制流、dynamic、效果与资源语义扩面](../../plans/archive/1049-aac-control-dynamic-and-resource-semantics.md) | 已归档 | 已交控制、dynamic、效果与资源语义切片 |
+| [1050 AAC共享Typed MIR lowering与资源保真](../../plans/archive/1050-aac-shared-typed-mir-lowering.md) | 已归档 | 已交共享 Typed MIR 降级；具名规模回归进入 1142 |
+| [1052 AAC增量查询、持久缓存与编译发布驱动](../../plans/archive/1052-aac-incremental-driver-and-artifacts.md) | 已归档 | 已交增量驱动与工件切片 |
+| [1053 AAC Gen1完整语言闭环与主体迁移核验](../../plans/archive/1053-aac-gen1-full-language-parity.md) | 已归档 | Gen1 主体与语料入口已交，真实全量 CL 见 1054 后继计划 |
+| [1054 AAC同源代际自编译与独立认证发行](../../plans/archive/1054-aac-generations-and-independent-certification.md) | 已归档，分阶段交付 | Windows x64 全主体同源 Gen1→Gen2→Gen3 和 PE 有界确定性已交，T-14 完整 CL 和正式认证由后继承接 |
 
-2026-11-21 状态核对。13 个计划中 7 项已交付归档，余下 6 项均为草案。剩余顺序为 **1048 → 1049 → 1050 → 1052 → 1053 → 1054**。1048 工作树已建，下一步是 T-01。1051 仅有材料清理待办，其已交服务可由下游消费。1052 可先准备通用缓存与事务，完整构建验收依赖 1050。各包依赖、验收基线和原始规划见 [AAC 路线](aac-delivery-roadmap.md)。
+2026-11-26 核对归档和债务清单。原 AAC 路线的 13 个计划已归档，各计划交付边界以归档收据为准。1054 首次完整 CL 跑了 551 项，通过 31 项，正式认证仍由后继计划承接。
 
-AV 的 1078–1093 已归档。1048 可复用 1088 的泛型、1091 的编译期执行和 1092 的标注/元数据用例，并记录真实 AC 结果。[1096](../../plans/1096-av-parity-full-language-certification.md) 交付后统一核对尚缺用例，1068 接阶段实证及 M2 三端验收。
+| 后继计划 | 状态 | 依赖与交接 |
+|---|---|---|
+| [1141](../../plans/archive/1141-aac-cl-corpus-oracles-and-replay.md) CL 语料入口、Oracle 与复跑 | 已归档 6/6，r3 | 2026-11-26 落主 `a3fc7bcf5`，冻结 599 项 required，34 PASS，0 adapter_error，逐项台账交 1142 |
+| [1142](../../plans/1142-aac-cl-compiler-implementation-and-hir-verification.md) CL 编译能力与 HIR 验证 | 执行中，当前步骤 4/12，r4 | 已接 1141。2026-11-27 工作收据 `cl-res28`：599 required，81 PASS、76 FAIL、442 具名缺口、0 adapter_error。继续补语言能力并收口 HIR 规模验证 |
+| [1143](../../plans/1143-aac-cl-three-generation-certification.md) 三代完整语言回放与独立认证 | 草案 0/6，r2 | 1141 已交。待 1142 正式交付，接适用的 1068 同版本证据后重建三代、实测 CL/CS 并认证 |
+
+执行顺序为 **1141 → 1142 → 1143**。1142 所辖的实现与 HIR 工作在同一专树内分批复验和交接。1068/T-11–T-17 继续负责已承接的 AAC 生产任务，按用例对账后交换适用证据。M2 三端最终验收与 AAC 独立签章各按原合同推进。原阶段设计见 [AAC 路线](aac-delivery-roadmap.md)，历史结果和关闭条件见 [债务清单](../../plans/KNOWN-DEBT-AND-RISKS.md)。
 
 ## 10 另一个消费支线 ASE M0
 

@@ -4,8 +4,8 @@ status: executing
 feature_name: AGE Gallery、混合场景与扩展能力 AC
 author: [Codex]
 created_at: 2026-11-19
-updated_at: 2026-11-30
-plan_revision: 1
+updated_at: 2026-12-01
+plan_revision: 2
 current_step: 0
 total_steps: 5
 depends_on: [PLAN-1097, PLAN-1075, PLAN-1099, PLAN-981, PLAN-978, PLAN-1078]
@@ -20,6 +20,8 @@ affects: [ace, age]
 ## 0. 变更摘要
 
 2026-11-19。用户要求将 1075、1097、1074 的交付按实际依赖拆分。继承原输入、行为预期、负控和资源约束。
+
+2026-12-01 r2。1097 正式 W2 与 AutoUI 099 的 MAP AV 已交。同步 T-01 来源与 §10 分能力入口，保留原 AV 有界缺口、所用 typed 端口和原验收范围。進度 0/5。
 
 ## 1. 目标
 
@@ -80,10 +82,10 @@ affects: [ace, age]
 
 | 范围 | 已核对的正式输入及原独立预期 | AC 开工条件及状态 |
 |---|---|---|
-| 共同宿主与 SDK | 1097 T-02 已签 `IF-1068-AC-DESKTOP`，落地 auto-lang `d8f2eec80` / auto-ui `9546befe`，均为当前主分支祖先。Windows x64 的 `ac-native build-module` → DLL + `ac.mod/1` 回执 → `NodeDesktopBridge::load_ac` / `AUTO_UI_ENGINE=ac` → 同一 Iced 窗口，基础机器派发计数与读回见 [宿主规范](../specs/ace-migration/m2-ac-guest-host.md) §6。978 的构建合同落点 `b8f80afcf`；当前 driver 原 AV SDK 身份为 681 文件基座 `932ad487` + 1435 文件 overlay `0a167f611`，AC 产品实跑须另钉实际产物和 ABI。 | **B-01**。1097 T-03/T-04/T-09 尚未完成，最新已读 WAVE2 记录为 1167 基线 69/107，另列 1097 分支 70/107；当前只有最小宿主收据。待正式 `UI-W2-AC` 及各行实际 typed AGE 端口。 |
-| Gallery G01–G12 | 1075 r2 落点 auto-ui `95401c108` / auto-lang `a01c5020e`。age-examples `ea0fc594b2c85620c75b570cda370c31e18b10f0` 的 `catalog/index.json` 钉 22 入口；1075 §9 钉 47 变体、`tools/gallery.py launch <id> --engine <exe>`、各 `verify_*.py` 和 G04 编辑教程入口。逐目录核 `previews/<slug>/acceptance-node*.json` 的原始 oracle 和消费哈希，见 §9。现有 `AgeSession::open_modules` / `update_module` 的 AV 会话证据为 8 用例及 6/56 闭包开会话。 | **B-01**；完整 Gallery 还有 `D-1075-GALLERY-AV-01` 的 50 个闭包（45 嵌套语法、5 场景元素），以及原 AV 未签的真实窗口/GPU/输入/音频格。分行追踪同源正式输入和 AGE 端口。 |
-| 混合 Showcase | 1099 r1 落点 auto-lang `b9c805879` / auto-ui `9ccd2ee4`，原工程 `showcases/ui-2d-3d` @ age-examples `ea0fc59`，Schema `autographics.node-ui-mixed-regions/2`。原 `tools/verify.py --controls --engine-root <auto-ui@9c13cca4> --generator <node2d-lower.exe> --engine <mixed_regions_window.exe>`、`tools/run.py`、`tools/package.py` A→B 和 `previews/ui-2d-3d/acceptance.json`；已验 AV 迁移输入见两仓 `fixtures_plan1099`。独立 CPU 轨迹 `Inc×2/Pick2/Pick3/Tick×3 → 2/2/20/5/3`、Reset 全零、Dial 两实例 2:1，原窗、ROI 与资源验收沿原工程。 | **B-01**；保留 `D-1099-MIXED-AV-01..04`（区域组合、054 作者方言、动态属性和 SDK 状态派发）为相应行的待核输入。原引擎入口和 CPU 轨迹用于对照，AC 仍须证明机器派发进入真实场景。 |
-| MAP | auto-ui/099 §6 的 `V-MAP-{CPU,DRAW,QUERY,FAIL,LIFE,SOURCE}`。原负坐标/跨块、255/256/257 完整元素、两层独立 ROI/查询、坏块恢复、最后 pin 与原 source/binding 负控。 | **B-02**。auto-ui/099 正式 MAP AV 收据、同源资源及 oracle 版本待交。 |
+| 共同宿主与 SDK | 1097 T-02 已签 `IF-1068-AC-DESKTOP`，落地 auto-lang `d8f2eec80` / auto-ui `9546befe`，均为当前主分支祖先。Windows x64 的 `ac-native build-module` → DLL + `ac.mod/1` 回执 → `NodeDesktopBridge::load_ac` / `AUTO_UI_ENGINE=ac` → 同一 Iced 窗口，基础机器派发计数与读回见 [宿主规范](../specs/ace-migration/m2-ac-guest-host.md) §6。978 的构建合同落点 `b8f80afcf`；当前 driver 原 AV SDK 身份为 681 文件基座 `932ad487` + 1435 文件 overlay `0a167f611`，AC 产品实跑须另钉实际产物和 ABI。 | **W2 已交**。[985 r43](985-ace-m2-certification.md) 接收 1097 正式 `UI-W2-AC`，配对提交 auto-lang `36f19bdbe9`／AutoUI `3db70f9d`。回 T-01 核同行实际 typed AGE 端口、SDK/ABI 及原入口。 |
+| Gallery G01–G12 | 1075 r2 落点 auto-ui `95401c108` / auto-lang `a01c5020e`。age-examples `ea0fc594b2c85620c75b570cda370c31e18b10f0` 的 `catalog/index.json` 钉 22 入口；1075 §9 钉 47 变体、`tools/gallery.py launch <id> --engine <exe>`、各 `verify_*.py` 和 G04 编辑教程入口。逐目录核 `previews/<slug>/acceptance-node*.json` 的原始 oracle 和消费哈希，见 §9。现有 `AgeSession::open_modules` / `update_module` 的 AV 会话证据为 8 用例及 6/56 闭包开会话。 | W2 已交；完整 Gallery 还有 `D-1075-GALLERY-AV-01` 的 50 个闭包（45 嵌套语法、5 场景元素），以及原 AV 未签的真实窗口/GPU/输入/音频格。分行追踪同源正式输入和 AGE 端口。 |
+| 混合 Showcase | 1099 r1 落点 auto-lang `b9c805879` / auto-ui `9ccd2ee4`，原工程 `showcases/ui-2d-3d` @ age-examples `ea0fc59`，Schema `autographics.node-ui-mixed-regions/2`。原 `tools/verify.py --controls --engine-root <auto-ui@9c13cca4> --generator <node2d-lower.exe> --engine <mixed_regions_window.exe>`、`tools/run.py`、`tools/package.py` A→B 和 `previews/ui-2d-3d/acceptance.json`；已验 AV 迁移输入见两仓 `fixtures_plan1099`。独立 CPU 轨迹 `Inc×2/Pick2/Pick3/Tick×3 → 2/2/20/5/3`、Reset 全零、Dial 两实例 2:1，原窗、ROI 与资源验收沿原工程。 | W2 已交；保留 `D-1099-MIXED-AV-01..04`（区域组合、054 作者方言、动态属性和 SDK 状态派发）为相应行的待核输入。原引擎入口和 CPU 轨迹用于对照，AC 仍须证明机器派发进入真实场景。 |
+| MAP | auto-ui/099 §6 的 `V-MAP-{CPU,DRAW,QUERY,FAIL,LIFE,SOURCE}`。原负坐标/跨块、255/256/257 完整元素、两层独立 ROI/查询、坏块恢复、最后 pin 与原 source/binding 负控。 | **MAP AV 已交**。[099 歸檔](../../../auto-ui/docs/plans/archived/099-age-m2-tilemap-chunks-and-layers.md) 的正式 `IF-AGE-GFX-AV/MAP`，配对 auto-lang `cf81a50014`／AutoUI `983848e48c`。T-01 按其原样 `main.at`／`resources.at`、资产和 oracle 核 AC 所用端口。 |
 | ASSET | auto-ui/100 §6 的 `V-ASSET-{GRAPH,GPU,ADMIT,CLOSURE,RESTORE,LIFE}`。原 GLB/glTF 闭包、共享 mesh 的两实例 ROI/上传、非法依赖与准入、真实下一次 read、最后 pin 释放。 | **B-02**。auto-ui/100 正式 ASSET AV 收据、同源资源及 oracle 版本待交。 |
 | PBR | auto-ui/101 §6 的 `V-PBR-{BRDF,LIGHT,SOURCE,REJECT,COMPAT,LIFE}`。原 CPU BRDF 与 GPU ROI、1/2/4 灯与唯一 shadow caster、删绑定/禁 shadow 负控、拒绝后恢复、旧 profile 和资源收支。 | **B-02**。auto-ui/101 正式 PBR AV 收据、同源资源及 oracle 版本待交。 |
 | CLIP | auto-ui/102 §6 的 `V-CLIP-{SAMPLE,CLOCK,SOURCE,IMPORT,RECOVER,COMPAT}`。原独立采样 2.5/7.5 和 GPU 姿态、单 world Tick、Idle/Move 源变异、坏轨道与更新恢复、原动画兼容。 | **B-02**。auto-ui/102 正式 CLIP AV 收据、同源资源及 oracle 版本待交。 |
@@ -91,6 +93,8 @@ affects: [ace, age]
 | PROOF / FUSION / AUDIT | 981 的 `V-A-PROOF`、`V-B-FUSION`、`V-DESKTOP-AC`、`V-DESKTOP-AUDIT`、`V-AGE-WAVE`、`V-AGE-TRANSFER` 和 `V-AGE-CAP-HANDOFF`。原 1097 T-05/T-06 的公共 `V-AC-DESKTOP-PRODUCT`、`V-AGE-CAP` 对账用同一窗口的输入/焦点/IME、2:1、单 Tick、GPU/资源轨迹及仓外冷包；删除机器派发、错误 ABI/代际、AV 冒 AC、删除 required 行必须可区分。 | T-02 钉各原入口的实际 AC 接线和参数，T-03 实跑正例、反例与修复重开；逐能力绑定源、资产、宿主、实测结果与消费者。 |
 
 ## 9. 复审记录
+
+2026-12-01 stage: new/revision | PLAN-1102 r2 | outcome: pass（依赖账刷新） | next: work/T-01，从已具来源的 Gallery／Showcase 行及 MAP 核实际 AC 端口和原输入。其余扩展按 §10 各自等待。
 
 2026-11-19 stage: new。拆分规划；实现、运行与独立复审待执行。
 
@@ -112,5 +116,5 @@ affects: [ace, age]
 
 ## 10. 待澄清事项
 
-- **B-01（全部 AC 产品行）**。PLAN-1097 签发并合入 `UI-W2-AC` 后，回 T-01 绑定正式宿主、SDK/ABI、该行的 typed AGE 端口及原入口参数。Gallery 与 Showcase 各自按 §8 消费表继续，逐行检查其有界 AV 来源和已登记缺口。
-- **B-02（四个扩展行）**。auto-ui/099（MAP）、100（ASSET）、101（PBR）、102（CLIP）截至本轮均为 drafting 0/10。哪个生产方先合入并签发绑定原源码、资源、端口和独立 oracle 的正式 AV 收据，即可在 B-01 满足后独立推进该 cap；完整归档须四项及 Gallery、Showcase 都满足 r1。
+- **B-01 的 W2 前置已解除**。T-01 綁 1097／985 正式来源、实际宿主 SDK/ABI、该行的 typed AGE 端口及原入口。Gallery／Showcase 保留各自已登记的有界 AV 缺口，按具备的原行推进。
+- **B-02 余三项**。099 MAP 已具正式 AV 输入，可先接 MAP 的 AC 路径。100（ASSET）、101（PBR）、102（CLIP）各等自己的正式 AV 来源。逐 cap 交付，完整归档仍以 Gallery、Showcase 及四项原合同为准。
