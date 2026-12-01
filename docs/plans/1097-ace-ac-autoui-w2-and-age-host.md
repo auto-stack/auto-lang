@@ -2223,6 +2223,10 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   | GAP-B 软关键字对象键（表达式位） | 041 的 `app.at` + `packages/dock-layout/dock_layout.at` | **041** |
 
   → 两个缺口**合计只影响 2 页**，且各自封闭、不牵连其它 W1 页。
+- **GAP-A 修掉后 018 无后续语法阻塞（已验证）**：把 `var book = null` 整行删掉再解析，错误从
+  `source.syntax` 变成 `source.age.component-event: on Init assigns undeclared model field book`
+  ——后者是**我删字段造成的**（`on Init` 仍在赋值它），不是新阻塞。即 018 在前门只卡 GAP-A 一处；
+  修好后能否完整 lowering 是另一层问题，本轮未验。
 - **修复代价评估（未实施）**：
   - 两处都在 `auto-source.at`——**跨 profile 共享的文法**，改动影响 `age-component`（AV 车道也用）
     与 `age-package`，须跑全量 grammar 集回归，不是本计划内的接线修复。
