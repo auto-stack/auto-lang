@@ -7196,6 +7196,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：引擎级装载与该页的游标读回用例不受影响（不经该投影）；真窗只能以去掉重复项的净化副本运行，且游标移动需真实输入、脚本无法合成。
 - **归口**：页面自身问题（owner：widgets-gallery 页维护）。去掉那个空的重复 handler 即可让真窗装载通过。
 
+## D-1074-01 — 隐藏 view-model 记录的 free 生成泛型 no-op（OPEN，2026-12-01 PLAN-1074 r18 复审登记）
+
+- **现象**：模块 codegen 对未解析的 `T<id>` free 调用生成 `fn a2x_coll_free_T<id><T>(_: &mut T) {}`；038-minesweeper 的 DFS 栈因此通过。隐藏记录不在 `SemanticView` 的公开 record 表中。
+- **影响**：若隐藏记录含 owned 叶（str/record/list），这些值不会被释放，形成泄漏；当前 038 的隐藏栈记录为标量形状，未观察到错误。
+- **owner**：`ace-a2x-rust` module 车道的维护方。
+- **关闭条件**：隐藏记录进入可解析记录表并生成实名 free helper；删除泛型兜底，重跑 038 与 W3 页级台账。
+
+## D-1074-02 — package 页的整页视图/文本/列表仍由 package 引擎承载（OPEN，2026-12-01 PLAN-1074 r13 复审登记）
+
+- **现象**：`a2r_overlay` 保留 package 引擎的 view/text/list 投影，A2R 模块只接管 state/handlers；文档类页面的子组件和列表数据不在 A2R 内计算。
+- **影响**：W3 的 A2R 证据对这类页面是“A2R 状态 ＋ 宿主视图”，不是纯 A2R 视图；若后续要求 A2R 承担视图/列表值，需要新的状态导出与读回。
+- **owner**：`auto-ui` A2R 宿主与 A2R List/record 状态面。
+- **关闭条件**：A2R 模块导出 list/record 状态并由宿主读回，package 视图依赖移除；按 80 页台账复验。
+
+## D-1074-03 — `012-clock`/`013-todo` 转出 PLAN-1172 线（OPEN，2026-12-01 用户裁定）
+
+- **现象**：012 需 `auto.widget.storage.get.v1` 宿主 storage；013 需 `ace.desktop.todo-binding` 本地 Todo 服务。A2R 模块本身可构建，卡在 B 层宿主服务。
+- **裁定**：2026-12-01 用户裁定按 W2 先例自 W3 分母转出到 **PLAN-1172 线**；W3 以 **80 通 ＋ 2 转出**签收。
+- **owner**：PLAN-1172 线（归档计划的历史 owner；按新 host-service 计划接收）。
+- **关闭条件**：A2R/宿主接通 storage 与 Todo 服务，两页在原产品入口真窗通过（帧、交互、错误、资源），按 W1/W2 原行回补并更新 W3 收据；在此之前不计 PASS。
+
 ## 相关既有债
 
 - **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。
