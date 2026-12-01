@@ -1274,10 +1274,37 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_begin(
         return INVALID;
     }
     RETIRED_LEN = 0;
+    // The snapshot is taken per NODE, not per cell. Two root cells can name
+    // one list (`.b = .a` leaves `b` a borrowed handle): they must share one
+    // clone, each holding a real reference — a restore that gave the owning
+    // cell a fresh clone and the borrowing cell its old handle would leave a
+    // dangling alias behind. A borrowed image is cloned through an owned
+    // view (the clone only reads it). The first 64 cells remember which node
+    // they came from; beyond that a cell is cloned on its own.
+    let mut origins = [0u64; 64];
     for index in 0..count as usize {
         let entry = snap.add(index * SNAP_ENTRY);
-        let cell = state.add(read_u64(entry.add(16)) as usize) as *mut Cell;
-        let status = mn_coll_clone(entry.cast(), cell.cast_const());
+        let cell = state.add(read_u64(entry.add(16)) as usize) as *const Cell;
+        let image = read(cell);
+        let tracked = index < origins.len();
+        if tracked {
+            origins[index] = image.bits;
+        }
+        let status = if image.bits == 0 {
+            write(entry.cast(), EMPTY);
+            0
+        } else if let Some(first) = tracked
+            .then(|| (0..index).find(|taken| origins[*taken] == image.bits))
+            .flatten()
+        {
+            mn_coll_share(entry.cast(), snap.add(first * SNAP_ENTRY).cast::<Cell>())
+        } else {
+            let owned = Cell {
+                bits: image.bits,
+                owned: 1,
+            };
+            mn_coll_clone(entry.cast(), &owned)
+        };
         if status < 0 {
             for taken in 0..index {
                 release(read(snap.add(taken * SNAP_ENTRY).cast()));

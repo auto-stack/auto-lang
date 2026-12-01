@@ -80,6 +80,45 @@ widget TxProbe {
 }
 "#;
 
+/// Two root cells naming one list (review r2 R-15c): after `.b = .a`, `b`
+/// holds a borrowed handle to `a`'s node.
+const ALIAS: &str = r#"
+widget AliasProbe {
+    msg { Alias, Go }
+    model {
+        var a []str = ["p", "q"]
+        var b []str = ["r"]
+        var s str = ""
+    }
+    view { col { text "alias" } }
+    on {
+        .Alias -> { .b = .a }
+        .Go -> {
+            .a.push("x")
+            .s = Http.get("auto:back:/alias")
+        }
+    }
+}
+"#;
+
+/// An in-place element replace before the pending call (review r2 R-15b).
+const SET: &str = r#"
+widget SetProbe {
+    msg { Go }
+    model {
+        var rows []str = ["seed"]
+        var s str = ""
+    }
+    view { col { text "set" } }
+    on {
+        .Go -> {
+            .rows[0] = "new"
+            .s = Http.get("auto:back:/set")
+        }
+    }
+}
+"#;
+
 /// A list cell in a module that names no host service.
 const PLAIN_LIST: &str = r#"
 widget PlainList {
@@ -458,6 +497,39 @@ impl Lane {
         String::from_utf8(buf).expect("utf8")
     }
 
+    /// One `str` element of a list cell, through its element frame
+    /// `(state, index, out, cap, status) -> i32`.
+    fn elem(&mut self, name: &str, index: i32) -> String {
+        let ordinal = self.product.cells[self.cell(name)].ordinal as u32;
+        let address = unsafe { self.symbol(&ace_native::acmod_state::list_elem_symbol(ordinal)) };
+        let mut status = 0;
+        // Safety: the element frame of a `str` element copies its text.
+        unsafe {
+            let f: extern "C" fn(i64, i32, i64, i32, i64) -> i32 = std::mem::transmute(address);
+            let needed = f(
+                self.root.as_mut_ptr() as i64,
+                index,
+                0,
+                0,
+                &mut status as *mut i32 as i64,
+            );
+            assert_eq!(status, 0, "{name}[{index}] status");
+            let len = (-needed).max(0) as usize;
+            let mut buf = vec![0u8; len];
+            if len > 0 {
+                let written = f(
+                    self.root.as_mut_ptr() as i64,
+                    index,
+                    buf.as_mut_ptr() as i64,
+                    len as i32,
+                    &mut status as *mut i32 as i64,
+                );
+                assert_eq!(written, len as i32, "{name}[{index}] text");
+            }
+            String::from_utf8(buf).expect("utf8")
+        }
+    }
+
     /// A list cell's field frame writes its element count as an `i32`.
     fn list_len(&mut self, name: &str) -> i32 {
         self.read_int(name) as i32
@@ -798,4 +870,59 @@ fn an_await_and_a_text_helper_suspend_through_the_callee() {
     });
     assert_eq!(lane.call("Plain"), 0);
     assert_eq!(lane.read_str("s"), "title");
+}
+
+/// Review r2 R-15c: two root cells name one list. A suspended attempt that
+/// changed it must restore BOTH cells to the entry-time list, and the
+/// alias must survive as a valid handle (a restore that gave the owning
+/// cell a fresh clone and the borrowing cell its old node would leave a
+/// dangling handle here).
+#[test]
+fn a_suspended_attempt_restores_two_cells_naming_one_list() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let mut lane = Lane::built(ALIAS, "alias");
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.bind(), 0);
+    assert_eq!(lane.call("Alias"), 0, ".b = .a commits");
+    assert_eq!((lane.list_len("a"), lane.list_len("b")), (2, 2));
+    assert_eq!(lane.call("Go"), acmod_host::SUSPENDED);
+    assert_eq!(lane.list_len("a"), 2, "the push was rolled back");
+    assert_eq!(
+        lane.list_len("b"),
+        2,
+        "the borrowing cell is a valid handle"
+    );
+    assert_eq!(lane.elem("b", 0), "p");
+    assert_eq!(lane.elem("b", 1), "q");
+    with_host(|h| {
+        h.journal.insert((2, 1), 0);
+        h.results.insert((2, 1), "done".to_string());
+    });
+    assert_eq!(lane.call("Go"), 0, "the replay commits");
+    assert_eq!(lane.list_len("a"), 3);
+    assert_eq!(lane.list_len("b"), 3, "still one list");
+    assert_eq!(lane.elem("b", 2), "x");
+}
+
+/// Review r2 R-15b: an element replaced in place before the pending call.
+/// The rollback restores the entry-time text and leaves nothing dangling.
+#[test]
+fn an_in_place_element_replace_before_a_pending_call_is_rolled_back() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let mut lane = Lane::built(SET, "set");
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.bind(), 0);
+    assert_eq!(lane.elem("rows", 0), "seed");
+    assert_eq!(lane.call("Go"), acmod_host::SUSPENDED);
+    assert_eq!(lane.elem("rows", 0), "seed", "the replace was rolled back");
+    with_host(|h| {
+        h.journal.insert((1, 1), 0);
+        h.results.insert((1, 1), "done".to_string());
+    });
+    assert_eq!(lane.call("Go"), 0, "the replay commits");
+    assert_eq!(lane.elem("rows", 0), "new");
 }

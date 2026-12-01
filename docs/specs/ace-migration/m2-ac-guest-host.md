@@ -149,7 +149,8 @@ provider 与授予集。
 - **与 AV 一致**：挂起期间同实例其它派发照常提交；每实例 1 个在途挂起派发，第二个在其下一个
   **可挂起或有外部副作用**（目录 `effect`）的调用处让位——`Dropped(HttpBusy)`，静默，且不向 provider
   发出该调用（纯读仍应答）。即时副作用不在事务内（见 `native-instance-state` §9.5 L11）。
-- 取消的 job 线程无法中止：其应答在结束后被丢弃，槽位随之回收。
+- 取消的 job 线程无法中止：其应答在结束后被丢弃，槽位由下一次泵回收（`settle` 先调 provider 的 `reap`）。
+- AC 臂的文件服务比 AV 臂的 `File.*` 内建更严：后者没有任何授权。
 - 撤权 `revoke_ac_host(instance?)`：在途派发丢弃、job 取消，后续调用 `-1103`，直至 `grant_ac_host`。
 - 关窗 `close_lane`：取消全部在途；旧会话的迟到应答无日志可落，不写状态不发布。引擎释放同理。
 - AC 臂合成 Tick 的载荷按 handler 帧决定（不收载荷的 Tick handler 此前每拍被拒）。
