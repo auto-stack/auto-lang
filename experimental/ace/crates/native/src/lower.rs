@@ -2413,7 +2413,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     };
                     let bz = self.fb.ins().fcmp(Equal, rf, z);
                     let bz_w = self.fb.ins().uextend(types::I32, bz);
-                    self.num_trap_on(bz_w);
+                    self.branch_to_trap_on(bz_w, crate::typed_entry::TRAP_DIV_ZERO);
                     self.fb.ins().fdiv(lf, rf)
                 }
                 Rem => {

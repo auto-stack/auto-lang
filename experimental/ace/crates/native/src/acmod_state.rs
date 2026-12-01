@@ -52,6 +52,15 @@ pub const LIST_UNSUPPORTED_STATUS: i32 = i32::MIN + 2;
 /// `acmod.field.*` status: the scalar host buffer is smaller than the carrier.
 pub const FIELD_CAPACITY_STATUS: i32 = -30;
 
+pub fn status_name(status: i32) -> Option<&'static str> {
+    const DIVIDE_BY_ZERO: i32 =
+        crate::config::STATUS_TRAP_BASE - crate::typed_entry::TRAP_DIV_ZERO as i32;
+    match status {
+        DIVIDE_BY_ZERO => Some("DivByZero"),
+        _ => crate::acmod_host::status_name(status),
+    }
+}
+
 pub const STATE_SIZE_SYMBOL: &str = "acmod.state.size.v1";
 pub const STATE_OPEN_SYMBOL: &str = "acmod.state.open.v1";
 pub const STATE_RELEASE_SYMBOL: &str = "acmod.state.release.v1";
