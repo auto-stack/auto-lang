@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 43
+plan_revision: 44
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r43 | scope: 取样规则据 W1 先例确定 ＋ tick 驱动尝试作废 | outcome: pass（口径确定）／**失败**（tick 证据无效） | 无产品代码改动 | **好**: 第 4 项不需裁定——`m2-autoui.md` §14 的 W1 台账**逐行**都记了该页自己的交互形态与帧数（011 五次 click／012 `a_h 7→6→5`／027 9 个 BootTick 159 帧／131 系列 勾选/键入/浮层／toast 13 处理器 2s 到期），T-03 也写"每行复验"→ 既有先例是**逐页按各自形态**（与 r37 的全量结论一致）；我此前把它列为待裁项是多余的 | **坏（必须作废）**: 我按"声明 tick 就推 8 次 `step()`"覆盖 62 页产出 `tick20ms x8, state_changed=false, dispatch 0->0`——但 `step()` **只递增 `self.tick_no`（`ace_node_desktop.rs:4084`）、不消费定时器**，`tick20ms` 也只是默认值。**`window-p7.json` 的 tick 行全部无效**，`state_changed=false` 是空转结果 | 有效交互证据仍只有 r42 的 **5 页** | 真缺口: `ace_node_desktop` **没有公开的输入/路由/定时器驱动 API**（只有按钮形 `push_event` 与 `push_late_event`）；需先补驱动面 | 未做: 驱动面、62 页真交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71） | next: 补交互驱动面；或按裁定处置 D-1097-26 与分母。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r44 | scope: 交互驱动面复核 | outcome: 证据（**非** T-04） | 无产品代码改动 | **更正 r43**: "没有公开的输入驱动 API"错误——`install_script` + `ScriptStep{Click,ClickPage,ClickMessage,Edit,Navigate,Tap}` 是公开的，产品窗口的 `--script` 用的就是它 | 实测: 接到 `install_script` 后，`buttons()`/`inputs()` 在 71 页 `ok_ac` 里**仅 9 页非空**；011-calculator（源码 8 处真实 `onclick`）用 `ClickMessage{"Copy"}` **未命中**、`machine_dispatches` 仍 0 | 根因: `push_script_click_message`（`ace_node_desktop.rs:912`）只在 **package frame** 的动作表查名、依赖 `session.package_frame`；单源组件页没有那份扁平动作表（AC `adopt_engine` 不重建）→ 动作表空 → 静默不派发 | 结论: 逐页交互证据当前**产不出来**；要么让 AC 臂重建动作表，要么把交互证据限定在包车道页面（会改变分母口径）——两者都需先定是否算 T-03 范围 | 未做: AC 动作表重建、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r43 | scope: 取样规则据 W1 先例确定 ＋ tick 驱动尝试作废 | outcome: pass（口径确定）／**失败**（tick 证据无效） | 无产品代码改动 | **好**: 第 4 项不需裁定——W1 台账**逐行**都记了该页自己的交互形态与帧数，T-03 也写"每行复验"→ 先例是**逐页按各自形态** | **坏（作废）**: "声明 tick 就推 8 次 `step()`"产出 `tick20ms x8, state_changed=false`——`step()` **只递增 `self.tick_no`**、不消费定时器，**`window-p7.json` 的 tick 行全部无效** | 有效交互仍只有 r42 的 **5 页** | **待更正项**: "没有公开驱动 API"（r44 已更正） | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r42 | scope: 交互证据首测 | outcome: pass（证据，**非** T-04 复核） | 无产品代码改动 | 方法: 每页 `push_event(0,0)` + 2×`step()`，比较 `machine_dispatches` | 结果 `window-p6.json`（71 `ok_ac`）: 声明按钮 **9** 页；点击后 `0→1` 真跑机器码 **5** 页（ace-node-counter／alertdialog／combobox／datatable／sidebar）；`0→0` 文档页 4 页；**无按钮 62 页** | 暴露: 多数 W1 页的交互不在按钮上，"点第一个按钮"只覆盖 9/71 | 边界: 5 页是真实交互证据，但**不能代表 71 页** | 未做: 62 页交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
 
@@ -1919,4 +1922,29 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **未做**：输入/路由/定时器的公开驱动面；62 页真交互；错误/生命周期逐页；36 页拒绝归口；
   T-04/T-09。**`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、
   交互 5/71（且这 5 页是唯一有效交互证据）。
+
+### 2026-12-01 r44 · 交互驱动面**已经存在**（W1 的 `--script`），但单页 AC 车道的动作表是空的
+
+无产品代码改动。**更正 r43 的一个判断：不需要"补驱动面"，驱动面本来就有。**
+
+- **既有驱动面（r43 说"没有公开的输入驱动 API"是错的）**：
+  `NodeDesktopBridge::install_script(Vec<(usize, ScriptStep)>)` 是公开的，
+  `ScriptStep` 提供 `Click` / `ClickPage` / `ClickMessage` / `Edit` / `Navigate` / `Tap`；
+  产品窗口 example 用 `--script "3:click:0:2,…"` 驱动的就是这一套。**我不该另造。**
+- **实测（本轮）**：把普查改接到 `install_script`，按"按钮 → `Edit` 输入 → `ClickMessage`
+  （取页面第一个 `.Msg` 处理器名）"的顺序尝试。结果：
+  - `buttons()` / `inputs()` 在 **71 页 `ok_ac` 里只有 9 页非空**，其余 62 页都空；
+  - 对 011-calculator（源码确有 `onclick: .SetMode("basic")` 等 8 处真实绑定），
+    `ClickMessage { message: "Copy" }`（已正确取到处理器名）**没有命中**，
+    `machine_dispatches` 仍 `0`。
+- **根因（读码确认）**：`push_script_click_message`（`ace_node_desktop.rs:912`）只在
+  **package frame** 的动作表里查消息名，且依赖 `session.package_frame(instance)`；
+  而 62 页里绝大多数是**单源组件页**（`buttons()` 由 AV 投影填充，AC `adopt_engine` 不重建
+  那份扁平表）。所以动作表为空 → 命中不到 → 静默不派发。
+- **这意味着什么**：`V-AC-WAVE2` 要求的逐页交互证据，当前**产不出来**——不是因为没有脚本 API，
+  而是因为**单源 AC 车道没有可供脚本寻址的动作表**。要么让 AC 臂重建动作表，要么把逐页交互
+  证据限定在包车道页面（那会改变分母口径）。
+- **未做**：AC 臂的动作表重建（属产品改动，需先定它算不算 T-03 范围）；62 页真交互；
+  错误/生命周期逐页；T-04/T-09。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
 
