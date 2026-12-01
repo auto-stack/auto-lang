@@ -351,3 +351,20 @@ per-op 诊断消费）。
 `map2d.load(str) -> TileMapAsset` 的资源声明进入普通 `let` 绑定。版本符号 `age.map2d.load.v1` 按宿主身份端口派发，返回原地图 SHA-256 与字节长度，资源文件由图形宿主根目录权限和地图格式准入。缺宿主时按通用图形端口规则拒绝。旧 AGE 包继续注册原端口集合；需要地图与集合的包保留新端口并进入既有集合 AV 车道。
 
 `observe_tilemap_rows` 调用对应实例的受检 AV 状态函数读相机，结合资源绑定结果交付类型化图层行。AutoUI 的渲染和 UI058 查询使用同一世界 Tick 快照。生产方规范与地图预算见 AutoUI 的 `docs/specs/auto-graphics/tilemap-chunks-and-layers.md`。AC 与 A2R 的执行证据由各自后续波次交付。
+
+## 16. 原生 AC Gallery、混合 Showcase 与图形扩展（PLAN-1102）
+
+Windows x64 的 AC 交付消费 [UI-W2-AC](../../plans/archive/1097-ace-ac-autoui-w2-and-age-host.md) 和各能力的正式 AV 来源。原 Gallery 与 Showcase 内容取 age-examples `ea0fc594b2`。机器模块、作者闭包和运行器绑定由 PLAN-1102 的逐行收据记录。
+
+| 交接接口 | 正式入口 | 已观察的执行范围 |
+|---|---|---|
+| `IF-AGE-GFX-AC/Gallery` | age-examples `tools/gallery.py package/launch --ac-release`，AutoUI `autographics-authoring` | G01–G12 的 12 包、22 入口、47 变体。14 个静态变体经根状态、同源场景和资产回执装载。33 个动态变体经 `ac.generated-world/1` 帧进原 Host Play。专项验证覆盖规则、查询信用、摄像机、属主与代次、资源、GPU、原生 PCM 和故障恢复。 |
+| `IF-AGE-GFX-AC/Showcase` | age-examples 原 `showcases/ui-2d-3d/tools/{run,package}.py --ac-release`，AutoUI `mixed_regions_window --ac-load` | 054 原生成世界和 `autographics.node-ui-mixed-regions/2`。同窗四区域，两个同定义实例的定向动作、挂卸/重挂、显式 Tick、组合 ROI、旧代拒绝及 A→B。 |
+| `IF-AGE-GFX-AC/MAP` | AutoUI 099 `age-map-player --ac-load` 及 `--gfx-tick` | `age.map2d.load.v1` 向原图块宿主准入原始地图/图集。机器读取相机行，作者图形回调保 Tick、调用序号、query epoch、资源与信用，非法候选可回退。 |
+| `IF-AGE-GFX-AC/ASSET` | AutoUI 100 `age-scene-player --ac-load` | `age.scene3d.load.v1` 向原三维图形宿主准入原 GLB/glTF 闭包。绑定模型内容身份、共享几何、双实例像素、错误依赖、再次读取和末次 pin 释放。 |
+| `IF-AGE-GFX-AC/PBR` | AutoUI 101 `age-scene-player --pbr --ac-load` | 机器事件改变灯与材质的受检状态，原投影保持两实例与静态资源身份。拒绝时保上一接受状态和 GPU 帧，合法后续事件恢复。 |
+| `IF-AGE-GFX-AC/CLIP` | AutoUI 102 `age-scene-player --clips --ac-load` | 状态/停播/step/seek 经机器回调，原动画宿主按受检行投影。坏候选回滚、重开及冷包保原轨迹和渲染。 |
+
+生成世界的调用帧绑定到原入口的标量载体与签名。读帧经递归效果核验。效果型标量输出先完成根状态和集合事务再复制。HUD 的整数行留在机器状态内，通过受检查询读回。静态根包通过 `ac.mod/1` 和逐资产回执验证同一闭包，发布器校验 DLL、机器回执、入口和素材清单。发布锁同时校验运行器和被选中的原变体，冷启动用仓外包内模块和经锁绑定的 Windows 运行器。
+
+原上游具名 HOLD 保留 `AG018 D-02` 编辑器真实 OS、`AG021 D-02` 混合场景真实 SendInput/焦点/DPI 和 `AutoUI/034 HOLD①` 三个共享贴图离屏像素。真实系统输入与可出像素设备复验分别由原 owner 接续。原公开行为、GPU、音频取证、格式和负控见 [PLAN-1102 §9](../../plans/archive/1102-age-ac-gallery-fusion-and-capabilities.md)。
