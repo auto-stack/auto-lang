@@ -366,6 +366,18 @@ pub(crate) fn scalar_platform_import(
     host: u32,
     argc: usize,
 ) -> Result<&'static ace_av_core::platform_io::PlatformOpSpec, MnError> {
+    scalar_platform_import_with_net(module, host, argc, false)
+}
+
+/// PLAN-1180 T-02: same checked platform-import resolution with an explicit
+/// `allow_net` gate. Only the authorized ordinary AC closures route enables
+/// `allow_net`, and `module.capabilities` still enforces per-op authorization.
+pub(crate) fn scalar_platform_import_with_net(
+    module: &MirModule,
+    host: u32,
+    argc: usize,
+    allow_net: bool,
+) -> Result<&'static ace_av_core::platform_io::PlatformOpSpec, MnError> {
     use ace_av_core::mir::MirType;
     let decl = module
         .host_imports
@@ -395,7 +407,7 @@ pub(crate) fn scalar_platform_import(
             .iter()
             .zip(carriers.iter())
             .all(|(abi, expected)| abi.value_type == *expected);
-    if spec.category == ace_av_core::platform_io::CATEGORY_NET
+    if (!allow_net && spec.category == ace_av_core::platform_io::CATEGORY_NET)
         || spec.params.len() != argc
         || !carriers_match
         || shim.returns.len() != 1
@@ -2776,6 +2788,9 @@ pub struct WrapperKnobs {
     /// wrapper reports an uncaught one (`MN-LANG-ERROR: …`, exit 70) right
     /// after the entry returns, before any drain or audit.
     pub lang_error: bool,
+    /// PLAN-1180 T-02: the ordinary AC build uses authorized WinSock calls —
+    /// drain open sockets and call `WSACleanup` before `ExitProcess`.
+    pub net_drain: bool,
 }
 
 /// Adapt the collection internal out-cell ABI to the unchanged zero-argument
@@ -3210,6 +3225,18 @@ fn emit_wrapper(
                 .map_err(backend)?;
             let close = om.declare_func_in_func(close, fb.func);
             fb.ins().call(close, &[frame]);
+        }
+        if knobs.net_drain {
+            let drain_sig = Signature {
+                call_conv: CallConv::WindowsFastcall,
+                params: vec![],
+                returns: vec![AbiParam::new(types::I32)],
+            };
+            let drain = om
+                .declare_function("mn_pio_net_drain", Linkage::Import, &drain_sig)
+                .map_err(backend)?;
+            let drain_ref = om.declare_func_in_func(drain, fb.func);
+            fb.ins().call(drain_ref, &[]);
         }
         let summary_sig = Signature {
             call_conv: CallConv::WindowsFastcall,

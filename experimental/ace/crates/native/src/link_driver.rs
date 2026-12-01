@@ -508,6 +508,29 @@ pub fn link_only(
     support_libs: &[PathBuf],
     link_receipt_extra: &str,
 ) -> Result<PeLink, MnError> {
+    link_only_with_net(
+        objects,
+        entry_wrapper,
+        entry_symbol,
+        workdir,
+        support_libs,
+        link_receipt_extra,
+        false,
+    )
+}
+
+/// PLAN-1180 T-02 (D-1147-04 ruling (a)): `ws2_32.lib` is passed to `rust-lld`
+/// ONLY when `link_ws2_32` is true (an explicitly authorized, net-reachable
+/// ordinary AC build). Default and file-only builds never link `ws2_32.lib`.
+pub fn link_only_with_net(
+    objects: &[ObjectInput],
+    entry_wrapper: &[u8],
+    entry_symbol: &str,
+    workdir: &Path,
+    support_libs: &[PathBuf],
+    link_receipt_extra: &str,
+    link_ws2_32: bool,
+) -> Result<PeLink, MnError> {
     let total: usize = objects.iter().map(|o| o.bytes.len()).sum::<usize>() + entry_wrapper.len();
     if total > MAX_LINK_INPUT_BYTES {
         return Err(MnError::Resource(
@@ -629,6 +652,10 @@ pub fn link_only(
     // bcrypt.lib — the only extra system import lib; unreferenced links
     // pull in no bcrypt.dll import.
     cmd.arg("bcrypt.lib");
+    // PLAN-1180 T-02: ws2_32.lib is admitted ONLY on authorized net builds.
+    if link_ws2_32 {
+        cmd.arg("ws2_32.lib");
+    }
     // PLAN-870: the link line carries every support library (the trace
     // lib, the text runtime lib) in the given order.
     for lib in support_libs {

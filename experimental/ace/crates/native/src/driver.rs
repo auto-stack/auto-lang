@@ -1102,8 +1102,16 @@ impl MnDriver {
         // every platform import against them. No grants = the default: the
         // check stays where it was (MIR admission, exact T-01 diagnostic).
         let capability_lane = matches!(arm, Arm::Numeric | Arm::Language) && !grants.is_empty();
+        let closures_platform_candidate = matches!(arm, Arm::Numeric | Arm::Language)
+            && (closures::module_has_closure_instructions(&module)
+                || closures::module_has_container_instructions(&module)
+                || (arm == Arm::Numeric && capability_lane && !module.host_imports.is_empty()));
         let granted_caps: Vec<String> = if capability_lane {
-            authorize_platform_imports(&module, grants)?
+            if arm == Arm::Numeric && closures_platform_candidate {
+                authorize_reachable_platform_imports(&module, entry, grants)?
+            } else {
+                authorize_platform_imports(&module, grants)?
+            }
         } else {
             Vec::new()
         };
@@ -1118,10 +1126,7 @@ impl MnDriver {
         // that vocabulary; the generic lane keeps its frozen
         // scalar/data/owned admission (a closure-source build otherwise
         // dies in the slot plan).
-        if matches!(arm, Arm::Numeric | Arm::Language)
-            && (closures::module_has_closure_instructions(&module)
-                || closures::module_has_container_instructions(&module))
-        {
+        if closures_platform_candidate {
             let units = if arm == Arm::Language {
                 let mut caps = ace_lowering::hir_adapter::base_capabilities(checked);
                 caps.extend(granted_caps.iter().cloned());
@@ -1856,6 +1861,120 @@ impl MnDriver {
             &mut obs,
         )
     }
+}
+
+/// PLAN-1180 T-02 (D-1147-04 ruling (a)): authorize only the platform imports
+/// actually reachable from `entry` (plus module initializers) via `Call` /
+/// `CreateClosure`. Unused declarations (for example an uncalled network
+/// helper or stdlib declaration) never force network capabilities or enlarge
+/// the linked PE's import table; any reachable ungranted platform op is still
+/// refused with `host.unauthorized` before codegen or linking.
+fn authorize_reachable_platform_imports(
+    module: &MirModule,
+    entry: &str,
+    grants: &[String],
+) -> Result<Vec<String>, MnError> {
+    use ace_av_core::mir::{CalleeRef, MirInstr};
+    if module.funcs.is_empty() {
+        return authorize_platform_imports(module, grants);
+    }
+    let grant_set: std::collections::BTreeSet<String> = grants.iter().cloned().collect();
+    let mut stack: Vec<usize> = Vec::new();
+    for (idx, func) in module.funcs.iter().enumerate() {
+        let is_entry = func.name == entry
+            || func.name.ends_with(&format!("_{entry}"))
+            || func.name.ends_with(&format!(".{entry}"))
+            || func.name.ends_with(&format!("::{entry}"));
+        if is_entry {
+            stack.push(idx);
+        }
+    }
+    for &init_idx in &module.init {
+        let i = init_idx as usize;
+        if i < module.funcs.len() {
+            stack.push(i);
+        }
+    }
+    if stack.is_empty() {
+        return authorize_platform_imports(module, grants);
+    }
+    let mut seen = vec![false; module.funcs.len()];
+    let mut reachable_hosts: Vec<u32> = Vec::new();
+    while let Some(idx) = stack.pop() {
+        if seen[idx] {
+            continue;
+        }
+        seen[idx] = true;
+        for block in &module.funcs[idx].blocks {
+            for instr in &block.instrs {
+                match instr {
+                    MirInstr::PlatformCall { host, .. } => {
+                        if !reachable_hosts.contains(host) {
+                            reachable_hosts.push(*host);
+                        }
+                    }
+                    MirInstr::Call {
+                        callee: CalleeRef::Func(target),
+                        ..
+                    }
+                    | MirInstr::CreateClosure {
+                        callee: CalleeRef::Func(target),
+                        ..
+                    } => {
+                        let t = *target as usize;
+                        if t < module.funcs.len() && !seen[t] {
+                            stack.push(t);
+                        }
+                    }
+                    MirInstr::Call {
+                        callee: CalleeRef::Import(imp_idx),
+                        ..
+                    }
+                    | MirInstr::CreateClosure {
+                        callee: CalleeRef::Import(imp_idx),
+                        ..
+                    } => {
+                        if let Some(imp) = module.imports.get(*imp_idx as usize) {
+                            let bare = imp.symbol.strip_prefix("fn:").unwrap_or(&imp.symbol);
+                            for (j, f) in module.funcs.iter().enumerate() {
+                                if !seen[j]
+                                    && !f.name.is_empty()
+                                    && (bare == f.name
+                                        || bare.ends_with(&format!("_{}", f.name))
+                                        || bare.ends_with(&format!(".{}", f.name)))
+                                {
+                                    stack.push(j);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut needed: Vec<String> = Vec::new();
+    for host in reachable_hosts {
+        let Some(h) = module.host_imports.get(host as usize) else {
+            continue;
+        };
+        let Some(spec) = ace_av_core::platform_io::lookup_symbol(&h.symbol) else {
+            continue;
+        };
+        if !ace_av_core::platform_io::capability_satisfied(&grant_set, spec.capability, &h.symbol) {
+            return Err(MnError::Unsupported(
+                "host.unauthorized",
+                format!(
+                    "platform capability `{}` (for `{}`) is not granted",
+                    spec.capability, h.symbol
+                ),
+            ));
+        }
+        if !needed.iter().any(|c| c == spec.capability) {
+            needed.push(spec.capability.to_string());
+        }
+    }
+    Ok(needed)
 }
 
 /// PLAN-1147 T-02: the ordinary native lane's authorization check. Returns

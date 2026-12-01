@@ -610,21 +610,33 @@ pub(crate) fn declare_fn(
 /// Emit the standalone checked Win64 platform shim COFF (`mn-platform-shim`).
 /// Zero C runtime, zero `msvcrt`/`ucrtbase`, zero `malloc`/`free`, zero `std::io`.
 pub fn emit_platform_shim_coff() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_inner(false, MAX_PLATFORM_RUN_BYTES as i64)
+    emit_platform_shim_inner(false, false, MAX_PLATFORM_RUN_BYTES as i64)
 }
 
 /// Hosted compiler tier platform shim (PLAN-1054 T-13): keeps identical handle,
 /// origin, per-call and live-region safety invariants while sizing cumulative
 /// per-run read/write byte budget (`64 MiB`) for compiling the whole subject S.
 pub fn emit_hosted_platform_shim_coff() -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_inner(false, 64 << 20)
+    emit_platform_shim_inner(false, false, 64 << 20)
 }
 
 pub(crate) fn emit_platform_shim_with_net(uses_net: bool) -> Result<Vec<u8>, MnError> {
-    emit_platform_shim_inner(uses_net, MAX_PLATFORM_RUN_BYTES as i64)
+    emit_platform_shim_inner(uses_net, false, MAX_PLATFORM_RUN_BYTES as i64)
 }
 
-fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8>, MnError> {
+/// PLAN-1180 T-02: ordinary AC package lane platform shim. Exports ledger and
+/// transfer-budget helpers for `ace-collections-runtime` (which supplies the
+/// real `MemBuf*`/`MemView*`/`Transfer*`/`FilePublishW16` bodies, and when
+/// `uses_net` is true, the WinSock `mn_pio_net_*` bodies).
+pub(crate) fn emit_platform_shim_ordinary(uses_net: bool) -> Result<Vec<u8>, MnError> {
+    emit_platform_shim_inner(uses_net, true, MAX_PLATFORM_RUN_BYTES as i64)
+}
+
+fn emit_platform_shim_inner(
+    uses_net: bool,
+    ordinary_runtime: bool,
+    run_bytes_cap: i64,
+) -> Result<Vec<u8>, MnError> {
     let isa = make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn-platform-shim", default_libcall_names())
         .map_err(|e| MnError::Backend(format!("platform shim builder: {e}")))?;
@@ -638,6 +650,17 @@ fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8
     dd.set_align(8);
     om.define_data(state, &dd)
         .map_err(|e| MnError::Backend(format!("define mn_pio_state: {e}")))?;
+
+    // PLAN-1180 T-02: 16-byte per-transfer budget state `{active, limit, file_bytes, net_bytes}`
+    // kept separate from `mn_pio_state` so `Header` stays exactly 64 bytes for sched-runtime.
+    let xfer_state = om
+        .declare_data("mn_pio_xfer_state", Linkage::Local, true, false)
+        .map_err(|e| MnError::Backend(format!("declare mn_pio_xfer_state: {e}")))?;
+    let mut xdd = DataDescription::new();
+    xdd.define_zeroinit(16);
+    xdd.set_align(8);
+    om.define_data(xfer_state, &xdd)
+        .map_err(|e| MnError::Backend(format!("define mn_pio_xfer_state: {e}")))?;
 
     let win = Win32Ids {
         get_std_handle: declare_fn(
@@ -710,7 +733,7 @@ fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8
         Some(types::I32),
     );
 
-    let ledger_linkage = if uses_net {
+    let ledger_linkage = if uses_net || ordinary_runtime {
         Linkage::Export
     } else {
         Linkage::Local
@@ -1685,23 +1708,38 @@ fn emit_platform_shim_inner(uses_net: bool, run_bytes_cap: i64) -> Result<Vec<u8
     for kind in SYS973_WINDOWS_N_KINDS {
         emit_sys973_stub(&mut om, *kind, WINCALL)?;
     }
-    // PLAN-1147 T-03: byte-buffer ops — named-unsupported stubs on AC.
-    for kind in BUF_1147_KINDS {
-        emit_sys973_stub(&mut om, *kind, WINCALL)?;
+    // PLAN-1147 T-03: byte-buffer / publish ops — named-unsupported stubs on
+    // frozen console/sched lanes; ordinary AC links real bodies from
+    // `ace-collections-runtime`.
+    if !ordinary_runtime {
+        for kind in BUF_1147_KINDS {
+            emit_sys973_stub(&mut om, *kind, WINCALL)?;
+        }
     }
     crate::platform_io_sys973::emit_sys973_win_bodies(
         &mut om,
         state,
+        xfer_state,
         &loc,
         WINCALL,
         run_bytes_cap,
     )?;
-    if uses_net {
+    if uses_net || ordinary_runtime {
         let state_sig = sig(&[], Some(types::I64));
         let state_address =
             declare_fn(&mut om, "mn_pio_state_address", Linkage::Export, &state_sig)?;
-        define_fn(&mut om, state_address, state_sig, |om, fb, _| {
+        define_fn(&mut om, state_address, state_sig.clone(), |om, fb, _| {
             let ptr = state_ptr(om, state, fb);
+            fb.ins().return_(&[ptr]);
+        })?;
+        let xfer_address = declare_fn(
+            &mut om,
+            "mn_pio_xfer_state_address",
+            Linkage::Export,
+            &state_sig,
+        )?;
+        define_fn(&mut om, xfer_address, state_sig, |om, fb, _| {
+            let ptr = state_ptr(om, xfer_state, fb);
             fb.ins().return_(&[ptr]);
         })?;
     }
@@ -2023,6 +2061,83 @@ pub const ALLOWED_KERNEL32_IMPORTS: &[&str] = &[
 /// system DLL the lane may depend on, exactly this symbol and nothing else.
 pub const ALLOWED_BCRYPT_IMPORTS: &[&str] = &["BCryptGenRandom"];
 
+/// PLAN-1180 T-02: kernel32 allowlist for the ordinary AC package lane
+/// (`ace-collections-runtime` adds `GetCurrentProcess` and
+/// `K32GetProcessMemoryInfo` for physical commit observation).
+pub const ALLOWED_ORDINARY_KERNEL32_IMPORTS: &[&str] = &[
+    "ExitProcess",
+    "GetStdHandle",
+    "WriteFile",
+    "GetLastError",
+    "GetSystemInfo",
+    "VirtualAlloc",
+    "VirtualFree",
+    "GetConsoleMode",
+    "WriteConsoleW",
+    "CloseHandle",
+    "CreateDirectoryW",
+    "CreateFileW",
+    "CreateJobObjectW",
+    "CreatePipe",
+    "CreateProcessW",
+    "DeleteFileW",
+    "FindClose",
+    "FindFirstFileW",
+    "FindNextFileW",
+    "FlushFileBuffers",
+    "GetCommandLineW",
+    "GetCurrentDirectoryW",
+    "GetCurrentProcess",
+    "GetEnvironmentVariableA",
+    "GetEnvironmentVariableW",
+    "GetExitCodeProcess",
+    "GetFileAttributesW",
+    "GetFileInformationByHandle",
+    "GetFileSizeEx",
+    "GetFinalPathNameByHandleW",
+    "GetProcessHeap",
+    "GetSystemTimeAsFileTime",
+    "HeapAlloc",
+    "HeapFree",
+    "K32GetProcessMemoryInfo",
+    "MoveFileExW",
+    "PeekNamedPipe",
+    "QueryPerformanceCounter",
+    "QueryPerformanceFrequency",
+    "ReadFile",
+    "RemoveDirectoryW",
+    "SetCurrentDirectoryW",
+    "SetEnvironmentVariableW",
+    "SetFilePointerEx",
+    "SetHandleInformation",
+    "SetInformationJobObject",
+    "SetLastError",
+    "SleepEx",
+    "WaitForSingleObject",
+    "AssignProcessToJobObject",
+    "TerminateJobObject",
+];
+
+/// PLAN-1180 T-02 (D-1147-04 ruling (a)): minimal named `ws2_32.dll` client
+/// symbol set verified on the real linked ordinary AC TCP/HTTP PE. Extra
+/// WinSock symbols (e.g. `bind`/`listen`/`accept`/`WSASocketW`) and ordinal
+/// imports are rejected.
+pub const ALLOWED_ORDINARY_WS2_32_IMPORTS: &[&str] = &[
+    "WSAStartup",
+    "WSACleanup",
+    "WSAGetLastError",
+    "WSAPoll",
+    "GetAddrInfoW",
+    "FreeAddrInfoW",
+    "socket",
+    "connect",
+    "getsockopt",
+    "ioctlsocket",
+    "send",
+    "recv",
+    "closesocket",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeImportReport {
     pub dlls: Vec<String>,
@@ -2043,15 +2158,61 @@ pub fn audit_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {
     )
 }
 
+/// PLAN-1180 T-02: audit an ordinary AC package PE that does NOT have a
+/// reachable authorized network call. `ws2_32.dll` is forbidden.
+pub fn audit_ordinary_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {
+    audit_pe_imports_table(
+        pe_bytes,
+        &[
+            ("kernel32.dll", ALLOWED_ORDINARY_KERNEL32_IMPORTS),
+            ("bcrypt.dll", ALLOWED_BCRYPT_IMPORTS),
+        ],
+        "ordinary platform-io",
+    )
+}
+
+/// PLAN-1180 T-02 (D-1147-04 ruling (a)): audit an ordinary AC package PE that
+/// has reachable AND explicitly authorized network calls. Only the minimal
+/// named `ws2_32.dll` symbol set is admitted alongside kernel32/bcrypt.
+pub fn audit_ordinary_net_pe_imports(pe_bytes: &[u8]) -> Result<PeImportReport, MnError> {
+    audit_pe_imports_table(
+        pe_bytes,
+        &[
+            ("kernel32.dll", ALLOWED_ORDINARY_KERNEL32_IMPORTS),
+            ("bcrypt.dll", ALLOWED_BCRYPT_IMPORTS),
+            ("ws2_32.dll", ALLOWED_ORDINARY_WS2_32_IMPORTS),
+        ],
+        "ordinary platform-net",
+    )
+}
+
 /// PLAN-1067 T-07: the same audit over a LANE-SPECIFIC allowlist, so a lane
 /// that legitimately needs a different OS surface (the task-scheduler
 /// runtime's threads, locks and TLS) can be audited without loosening the
-/// frozen platform-io contract above. Everything else is unchanged: exactly
-/// one DLL, no ordinals, no symbol outside the supplied list.
+/// frozen platform-io contract above. Everything else is unchanged: no
+/// unexpected DLLs, no ordinals, no symbol outside the supplied list.
 pub fn audit_pe_imports_with(
     pe_bytes: &[u8],
     kernel32: &[&str],
     extra_dll_symbols: &[&str],
+    lane: &str,
+) -> Result<PeImportReport, MnError> {
+    audit_pe_imports_table(
+        pe_bytes,
+        &[
+            ("kernel32.dll", kernel32),
+            ("bcrypt.dll", extra_dll_symbols),
+        ],
+        lane,
+    )
+}
+
+/// Table-driven Win64 PE import audit: every imported DLL must appear in
+/// `allowed` (case-insensitive), ordinal imports are forbidden, and every
+/// named symbol must appear in that DLL's allowlist.
+pub fn audit_pe_imports_table(
+    pe_bytes: &[u8],
+    allowed: &[(&str, &[&str])],
     lane: &str,
 ) -> Result<PeImportReport, MnError> {
     use cranelift_object::object::pe::{ImageNtHeaders64, IMAGE_DIRECTORY_ENTRY_IMPORT};
@@ -2085,16 +2246,13 @@ pub fn audit_pe_imports_with(
             .name(desc.name.get(LE))
             .map_err(|e| MnError::Infra(format!("pe.audit.dll-name: {e}")))?;
         let dll = String::from_utf8_lossy(raw_dll).into_owned();
-        let allowed_syms: &[&str] = if dll.eq_ignore_ascii_case("kernel32.dll") {
-            kernel32
-        } else if dll.eq_ignore_ascii_case("bcrypt.dll") {
-            extra_dll_symbols
-        } else {
+        let Some((_, allowed_syms)) = allowed
+            .iter()
+            .find(|(name, _)| dll.eq_ignore_ascii_case(name))
+        else {
             return Err(MnError::Unsupported(
                 "pe.audit.forbidden-dll",
-                format!(
-                    "unexpected DLL `{dll}` in the {lane} executable (expected kernel32.dll only)"
-                ),
+                format!("unexpected DLL `{dll}` in the {lane} executable"),
             ));
         };
         dlls.push(dll.clone());
@@ -2132,4 +2290,111 @@ pub fn audit_pe_imports_with(
         }
     }
     Ok(PeImportReport { dlls, symbols })
+}
+
+#[cfg(all(test, windows, target_arch = "x86_64"))]
+mod plan1180_pe_audit_tests {
+    use super::*;
+    use crate::link_driver::{link_only_with_net, ObjectInput};
+    use crate::sched::audit_sched_pe_imports;
+
+    #[test]
+    fn v02_real_pe_forbidden_winsock_symbol_dll_and_ordinal_rejected() {
+        let link_probe = |tag: &str, sym: &str, params: &[types::Type]| -> Vec<u8> {
+            let isa = crate::emit::make_isa().unwrap();
+            let builder = ObjectBuilder::new(isa, tag, default_libcall_names()).unwrap();
+            let mut om = ObjectModule::new(builder);
+            let sym_sig = sig(params, Some(types::I64));
+            let exit_sig = sig(&[types::I32], None);
+            let start_sig = sig(&[], None);
+            let sym_id = declare_fn(&mut om, sym, Linkage::Import, &sym_sig).unwrap();
+            let exit_id = declare_fn(&mut om, "ExitProcess", Linkage::Import, &exit_sig).unwrap();
+            let start_id = declare_fn(&mut om, "v02_entry", Linkage::Export, &start_sig).unwrap();
+            define_fn(&mut om, start_id, start_sig, |om, fb, _| {
+                let sym_ref = om.declare_func_in_func(sym_id, fb.func);
+                let exit_ref = om.declare_func_in_func(exit_id, fb.func);
+                let args: Vec<Value> = params
+                    .iter()
+                    .map(|t| fb.ins().iconst(*t, 0))
+                    .collect();
+                let _c = fb.ins().call(sym_ref, &args);
+                let z32 = fb.ins().iconst(types::I32, 0);
+                fb.ins().call(exit_ref, &[z32]);
+                fb.ins().return_(&[]);
+            })
+            .unwrap();
+            let obj_bytes = om.finish().emit().unwrap();
+
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../target/acnet1180/{tag}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let linked = link_only_with_net(
+                &[] as &[ObjectInput],
+                &obj_bytes,
+                "v02_entry",
+                &dir,
+                &[],
+                "v02 pe audit test\n",
+                true,
+            )
+            .expect("link real PE");
+            let pe_bytes = std::fs::read(&linked.exe_path).expect("read linked PE");
+            let _ = std::fs::remove_dir_all(&dir);
+            pe_bytes
+        };
+
+        // (a) Real linked PE importing one forbidden NAMED WinSock symbol
+        // (`WSASocketW`) -> rejected as `pe.audit.forbidden-symbol`.
+        let wsasock_pe = link_probe(
+            "v02_wsasock_pe",
+            "WSASocketW",
+            &[types::I32, types::I32, types::I32, types::I64, types::I32, types::I32],
+        );
+        let res = audit_ordinary_net_pe_imports(&wsasock_pe);
+        assert!(
+            matches!(
+                &res,
+                Err(MnError::Unsupported("pe.audit.forbidden-symbol", msg))
+                    if msg.contains("WSASocketW") && msg.to_ascii_lowercase().contains("ws2_32.dll")
+            ),
+            "real PE with ws2_32!WSASocketW must be rejected: {res:?}"
+        );
+
+        // (b) Default, file-only, and scheduler audits all reject `ws2_32.dll`.
+        for (name, r) in [
+            ("audit_pe_imports", audit_pe_imports(&wsasock_pe)),
+            ("audit_ordinary_pe_imports", audit_ordinary_pe_imports(&wsasock_pe)),
+            ("audit_sched_pe_imports", audit_sched_pe_imports(&wsasock_pe)),
+            (
+                "kernel32-only table",
+                audit_pe_imports_table(
+                    &wsasock_pe,
+                    &[("kernel32.dll", ALLOWED_ORDINARY_KERNEL32_IMPORTS)],
+                    "kernel32-only control",
+                ),
+            ),
+        ] {
+            assert!(
+                matches!(
+                    &r,
+                    Err(MnError::Unsupported("pe.audit.forbidden-dll", msg))
+                        if msg.to_ascii_lowercase().contains("ws2_32.dll")
+                ),
+                "{name} must reject ws2_32.dll: {r:?}"
+            );
+        }
+
+        // (c) Real linked PE importing a Windows SDK ordinal WinSock entry
+        // (`bind` from `ws2_32.lib`) -> rejected as `pe.audit.ordinal-import`.
+        let ordinal_pe = link_probe("v02_ordinal_pe", "bind", &[types::I64, types::I64, types::I32]);
+        let ord_res = audit_ordinary_net_pe_imports(&ordinal_pe);
+        assert!(
+            matches!(
+                &ord_res,
+                Err(MnError::Unsupported("pe.audit.ordinal-import", _))
+            ),
+            "ordinal import from ws2_32.lib must be rejected: {ord_res:?}"
+        );
+    }
 }

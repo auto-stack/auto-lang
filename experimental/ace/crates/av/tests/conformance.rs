@@ -441,3 +441,6 @@ mod httpwire_1147;
 
 #[path = "cases/httpfile_1147.rs"]
 mod httpfile_1147;
+
+#[path = "cases/ac_net_1180.rs"]
+mod ac_net_1180;
