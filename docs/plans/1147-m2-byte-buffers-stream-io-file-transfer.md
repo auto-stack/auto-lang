@@ -127,7 +127,7 @@ total_steps: 1
 
 - [x] T-01 核定正式入口与平台接缝
   - `owner_stage=work`，r1 完成。探针 `experimental/ace/crates/av/tests/cases/io_seam_1147.rs`（`0d938f3216`），阶段矩阵与五项停止条件见 §9。未决：四个 A2R 用例 9.2–10.2s、取消未探测，由 T-03、T-04 接手。
-- [ ] T-02 传递 AC 显式能力（部分：入口与反控完成，正控停在闭包车道；裁定 6(a) 已定，由 T-02b 完成）
+- [x] T-02 传递 AC 显式能力（能力入口与构建期反控完成；同一工程的真实 PE 正控由 T-02b 交付——复审把正控归到 T-02b，本行据此收口）
   - `owner_stage=work`。`MnDriver::build_checked_with_capabilities` 与三组构建期反控已落（`33d4a5f486`、`a70471e4fd`）。
 - [x] T-02b 闭包发射路径的受检 PlatformCall
   - `owner_stage=work`，裁定 6(a)。在实际发射接缝补能力（`closures_lower.rs`、`closures_driver.rs`），按所需平台调用链接 `mn-platform-shim`，发射模式、平台调用集合与 shim 身份进产物缓存键；原冻结入口不变。构建期按入口可达平台操作核定能力（含可达闭包与间接调用）。同一普通工程：授权后生成并运行真实 PE，文件写/关/重开/读回逐字节一致；缺授权无 PE、无文件副作用；无关授权被拒；原闭包与容器回归通过。AC-03。
