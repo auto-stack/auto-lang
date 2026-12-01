@@ -13,6 +13,7 @@ members = [
   "crates/artifacts",
   "crates/av",
   "crates/av-core",
+  "crates/ace-session-host",
   "crates/case-worker",
   "crates/collections-runtime",
   "crates/comptime",

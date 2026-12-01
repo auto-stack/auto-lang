@@ -34,6 +34,7 @@ members = [
     # NOT a dependency of auto-lang/auto-lang-core — ordinary daily groups
     # never build it; its tests run in the explicit ace-facade group.
     "crates/auto-lang-ace-host",
+    "crates/auto-ace-session",
     # PLAN-807: text foundation crate (persistent rope, file-backed paging,
     # snapshots, diff engine), extracted verbatim from auto-lang's
     # ui/code_editor; auto-lang keeps thin re-export facades at the old

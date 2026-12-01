@@ -3072,6 +3072,7 @@ impl PlatformIoBackend for Win32PlatformIo {
         Ok(())
     }
 
+    #[cfg(windows)]
     fn file_publish_w16(&mut self, src: &[u16], dst: &[u16], mode: u32) -> Result<(), u32> {
         self.dispatches.sys += 1;
         let mut s = src.to_vec();
