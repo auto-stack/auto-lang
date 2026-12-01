@@ -60,7 +60,8 @@ fn plan1074_event_module_builds_and_loads() {
         true,
     )
     .expect("counter event program compiles");
-    let module = assemble_event_program_module(&program, "probe", "probe").expect("module assembles");
+    let module =
+        assemble_event_program_module(&program, "probe", "probe").expect("module assembles");
     eprintln!("entries: {:?}", module.entries);
     eprintln!("cells: {:?}", module.cells);
     let dir = scratch();
@@ -87,8 +88,7 @@ fn plan1074_event_module_builds_and_loads() {
         let inc: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.call.2.v1").unwrap();
         let reset: Symbol<extern "C" fn() -> i32> = lib.get(b"a2r.call.4.v1").unwrap();
         let count: Symbol<extern "C" fn() -> i64> = lib.get(b"a2r.cell.0.v1").unwrap();
-        let text: Symbol<extern "C" fn(*mut u8, i32) -> i32> =
-            lib.get(b"a2r.text.5.v1").unwrap();
+        let text: Symbol<extern "C" fn(*mut u8, i32) -> i32> = lib.get(b"a2r.text.5.v1").unwrap();
         assert_eq!(init(), 0, "init status");
         assert_eq!(count(), 0, "initial count");
         assert_eq!(inc(), 0, "inc status");
