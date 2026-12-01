@@ -1,6 +1,6 @@
 ---
 plan_id: PLAN-1172
-status: reviewed
+status: archived
 feature_name: AC 模块宿主态服务与异步执行（AC-HOST B 层）
 author: [Codex]
 created_at: 2026-12-01
@@ -399,3 +399,16 @@ T-01 的待澄清项（事件队列与事务的可复用程度、可取消与已
 具名限制（规范 `native-instance-state.md` §9.5）：L1 重放重读挂起点前的状态、L2 `time.now` 重读、L3 路径或实参不符即 `journal-mismatch`、L7 `GlobalTake` 后回滚使 `invalid` 计数上升、L8 共享列表节点回滚后失去别名、L9 storage 提交失败时根已提交、L10 带列表的单源 `node` 不接纳宿主原语、L11 即时副作用不在事务内、L12 列表快照／退役表／暂存表为进程级静态。
 
 候选债务（既有，非本计划引入；merge 时记入 KNOWN-DEBT）：F1/F2（§9 T-01 记录）；`ace_ac_guest.rs` 两条既有编译警告（`root_mut` 未使用、`let mut engine`）。
+
+## 12. 完成摘要
+
+**已交付（2026-12-01）。** AC 机器码经宿主注入的受控回调表调用宿主态服务，并在真实 Iced 宿主里完成请求、返回值读回与状态发布；宿主按实例与世代管理挂起、恢复、取消与迟到结果。
+
+- 契约（加法，`ac.mod/1`／`ac.state/1` 不升版）：回执 `host`／`host_services[]`、导出 `acmod.host.bind.v1`、表 `ac.host.table/1`、入口状态 `1`＝挂起、宿主状态字 `-1101..-1112`。
+- 恢复模型：重放式（不做帧挂起）。每次服务调用取尝试内递增 `seq`，遇 PENDING 回滚并以 `1` 退出；宿主结果就绪后从入口重放，日志命中不再执行 ⇒ 已发出的外部副作用恰一次、状态写入恰一次；重放少发或多改调用都具名拒（`ac.host.journal-mismatch`）。
+- 事务扩展：可挂起入口对列表按**节点**深快照（先于文本 epoch，多 cell 指向同一列表时共享克隆、别名保留）、`GlobalSet` 旧节点退役引用、`storage.set` epoch 内暂存、回滚补释放进入 epoch 前分配的缓冲、退役表溢出毒化。
+- 宿主侧：`AcHostProvider`／`HostRuntime`、按派发日志、逐实例绑定与世代、AV busy 规则（第二个挂起派发在下一个可挂起或有副作用的调用处让位且不发请求）、撤权、关窗取消、取消 job 回收；默认 `UiAcHostProvider` 经既有 `UiHttpProvider`（受检超时）与共享 `UiWidgetHostProvider`，文件按实例 `FileSession` 授权（创建与替换都需 `create`）。
+- 证据：`acmod_host_lane` 11 例、`ace_node_desktop_ac_host` 12 例、`ace_node_desktop_ac_http` 3 例、库内单测 5 例，全部 ≤1.11s；原异步探针页 `032` 与 `code-editor` 页在真实桥与真窗中实跑；全量页面普查 84 → 86/107 无回退。
+- 三轮独立复审后 `pass`；两仓快进落地、规范逐字节校验、守卫 clean、材料已对账删除。
+
+**未覆盖／转出**：025 真页首错前移至 D-1097-15 缺口 2（归属不变）；带 `await` 的四页（015/019/022/023）仍停在前门（D-1097-11），本计划的 await 通路以同形夹具验证；`code-editor` 游标移动需真实输入，真窗只验到装载与按钮派发；router 在 W2 走隐藏 navigation cell，无需服务；文件服务在 027/041 两页因更早的其它债务未到调用点。债务登记见 KNOWN-DEBT `D-1172-01..03`。
