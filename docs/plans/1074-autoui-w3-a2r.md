@@ -5,7 +5,7 @@ feature_name: AutoUI W3 与公共 A2R 工程宿主链
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 8
+plan_revision: 9
 current_step: 1
 total_steps: 5
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1097, PLAN-1078, PLAN-1168]
@@ -17,6 +17,10 @@ touched_goals: [GOAL-002]
 # [PLAN-1074] AutoUI W3 与公共 A2R 工程宿主链
 
 ## 0. 变更摘要
+
+### 2026-12-01 r9 · 原样 001/002 经 A2R 真窗通过 + 38 页模块普查
+
+在 r8 首切片上补齐：`str`/`bool` model cell（clone-on-read、写前释放、`A2xStr` 静态）、text f-string 的 `TextDisplay` 视图准入、handler 按**实际** lowering 形参生成 C frame、inline-lambda 按钮绑定（002 的 `-`/`Reset`/`+`）、以及包入口（`<entry>_pkg` stem + 逐 unit SHA 收据）。**原样 001/002 均经 A2R 生成 Rust、真 rustc cdylib、真 Iced 窗口与按钮派发通过**：001 `Hello, World!`/theme 状态；002 `Counter: 0→2→0`、f-string 回读、ToggleMode/Solarized 主题状态、6 次 guest dispatch、42 帧、errors 0、关闭重开。**38 页模块普查**：13 页产出模块、其中 **11 页真窗通过**（001/002/004/005/006/007/008/009/014/016/ace-base-style-parity），010 因 loop-expanded 文本叶、024 因源 `self` 未定义在**装载期具名拒**；其余 25 页模块期具名拒（list/record/store/http/视图结构等）。**T-02/T-03 仍未勾**：82 页 W3 分母、列表/记录/props/route/侧车/宿主服务与 AC-W2 转出项未覆盖。
 
 ### 2026-12-01 r8 · T-01 冻结与 T-02 首切片交付
 
@@ -109,7 +113,9 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 ### T-02 首切片进度（2026-12-01，未勾）
 
 - **已交**：`ace-core` 事件程序前门把已决定的 model 字段事实钉成 `ModuleGlobalsPlan`（AC 车道忽略该元数据）；`ace-a2x-rust::module` 把同一 `ComponentEventProgram` 经 `SemanticView`/`lower_functions` 打印为 **cdylib**，导出 `a2r.init.v1`/`a2r.seed.v1`/`a2r.call.<ord>.v1`/`a2r.text.<ord>.v1`/`a2r.cell.<ord>.v1`，源/模块 SHA-256 与 entry/cell 表入 `a2r.mod/1` 收据；auto-ui `AceA2rGuestEngine` 按每实例一份 DLL 副本装载、init/seed/handler/状态/文本回读、`guest_dispatches` 计数；`NodeDesktopBridge::load_a2r`、`AUTO_UI_ENGINE=a2r`、evidence `engine=a2r`/`module_sha256`/`guest_dispatches`。
-- **具名边界（本切片拒或未接）**：`str`/`List`/record model cell（`a2r.module.cell-type`）；`int` 之外的 handler payload（`a2r.module.payload`）；root/package lane、props/route/侧车/宿主服务（`a2r.module.host-services`）；Tick 合成；无 model 的静态面。原样 001/002 与 82 页分母未验，AC W2 收据不自动计 PASS。
+- **r9 已闭（2026-12-01）**：①`str`/`bool`/`Str`/`text` model cell（`A2xStr` 存储、读克隆入调用方 free 计划、写前释放、旧值分配失败保留）；②f-string `TextDisplay` 在事件程序视图准入（`from_checked_event_program`）；③handler C frame 取 lowering 的**实际形参**（声明 payload 与函数形参不一致时以实际为准，002 的 view-lambda 不再误拒）；④inline-lambda 按钮绑定（`view_lambda_message(lambda_base+pos)`，002 计数按钮可派发）；⑤包入口 module（`<entry>_pkg` stem、receipt `units[]` 逐 unit SHA-256 校验）。证据：`a2r-window-001.json`（sha256 `0ad931c55adf80af6e7eaad75a8b0c5490e25a64b1296fc71fd22eca2a189595`，`guest_dispatches=0`、`Hello, World!`、frames 41、errors 0）；`a2r-window-002.json`（sha256 `33713ae6b9a04e0e804f13037f5b15aaf542d3d93b599d432d04d1150526f7e8`，`guest_dispatches=5`、count 0、theme `Solarized`、dark true、`Counter: 0`、frames 41、errors 0）；module sha：001 `5a6042484962c4c6d7b6c5844408c252ef34a2d721d5851a66c7e7e8bd4b6b1a`、002 `ec9a2bc57ed8a38b11b4bf1659156e240268d10418f070642b52476cba9c069a`。
+- **r9 普查（`plan1074_page_census`，38 页）**：模块产出 **13** 页（001/002/004/005/006/007/008/009/010/014/016/024/ace-base-style-parity）；真窗 **11** 页通过（上列除 010/024），汇总 `sweep-windows.json` sha256 `4d8c39209e64f457e64f964ecd1bfad92d98591bd9eb8f20afc5aef54fb4a291`。010 装载期拒 `the view's text leaves are expanded from loop bodies`；024 源拒 `no local named self`。其余 25 页模块期具名拒，主族：`List`/record/store model 字段与列表操作（012/013/015/018/021/022/023/025/026/027/029/031-paint/038）、`sparse`/`node`/bare-tag 视图结构（011/020/026/027/029/030/031-image/041）、跨 unit store/类型/函数（019/022/023）、HTTP intrinsic（032）、f-string 数学常量（003）、record 字面量（017）、view-escape（038）。这些是 **T-02/T-03 的具名缺口**，不是通过。
+- **具名边界（仍未接）**：`List`/record model cell 与列表读回；root lane/props seed 的宿主接线；route/侧车/宿主服务（`a2r.module.host-services`）；Tick 合成；loop-expanded 文本叶；`int` 之外的复杂 payload（f64/u64 等未逐项验）；82 页 W3 分母与 AC W2 转出 20 页。
 
 ## 6. 测试设计
 
@@ -139,7 +145,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 - [x] **T-01｜work｜核公共源与发行链**。核 980 AXR0 与已交 981 的多模块源、原 API、source/SDK/ABI、978 构建及 AGE typed 宿主接口；在 `auto-lang/experimental/ace/crates/a2x-rust` 与 `auto-ui/experimental/autographics-auto-driver/tests/standalone_game_player.rs` 核正式 W2 来源与现有运行入口；逐行对账 1097 转出项和 1168 待办族对本案的实际影响，冻结首个原样工程、原业务 oracle、构建命令与两端对照。 [✅ 2026-12-01：来源/源哈希/oracle/命令/首切片实测见 §5「T-01 冻结」；原样 001/002 的包面输入与 82 页分母留 T-02/T-03]
 
-- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 首切片：A2R 事件模块 `a2r.mod/1` + A2R guest arm + 真窗计数轨迹通过（§5「T-02 首切片进度」）；包面/str/List/record/props/route/服务与 82 页分母待续]
+- [ ] **T-02｜work｜完成 UI A2R 和公共工程宿主**。统一生成/编译/调度、侧车、props/msg/route、direct/RQ 及资源；在已有 provider 写面实现并向 982 和 AGE 能力计划交可消费接口。 [▶ 2026-12-01 r9：A2R 事件模块 `a2r.mod/1` + guest arm + **原样 001/002 真窗**通过、11/38 页真窗通过；List/record/props/route/侧车/宿主服务与 82 页 W3 分母仍待续（§5 r9 普查）]
 
 - [ ] **T-03｜work｜验收 W3 与工程运行**。沿原 V-UI-W3 和 V-B-RUST 的 UI/通用工程格真构建、真运行逐条对证，分别记录 W3 和 Iced 工程输入/产物/宿主的正式交付，由 982 用于真实 CLI 联验。
 
@@ -153,6 +159,8 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 2026-12-01 stage: work | PLAN-1074 r8 | outcome: partial（T-01 冻结完成；T-02 首切片实跑，未勾） | next: T-02 续（包面与 001/002 原样输入）→ T-03 分母。首切片证据见 §5；T-04 的语言收据重放待冻结提交。
 
+2026-12-01 stage: work | PLAN-1074 r9 | outcome: partial（原样 001/002 A2R 真窗通过；11/38 页真窗，25 页具名缺口；T-02/T-03 未勾） | next: List/record/props/route/服务与 82 页分母。
+
 - 2026-11-30 r6，stage=new/revision。按用户裁定增加 W3 签收前提，更新 AC-03、T-04/T-05 和 V-W3-LANGUAGE-RECEIPT。outcome=pass（合同预检），next=按原前置实施，正式签收取 1168 落主收据。
 
 - 2026-11-19 r4规划交接：明确AV路线只选AV，非AV#ignore由本目标实施阶段逐项恢复；原任务/状态/进度、完整门与原预期保持，本轮没有实现或运行。
@@ -165,4 +173,6 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 
 由 T-01 核实原用例位置、实际依赖接口与待冻结的生产入口。
 
-2026-12-01 T-01/T-02 首切片后待决：①原样 001/002 的 `use themes.themes` 包面与设计块（theme/mode 绑定）如何进入 W3 A2R 宿主；②`str`/`bool` model cell 的状态回读与生命周期（首切片只开标量 `int`/数值与 `bool` 宽度，`str` 拒）；③List/record、props/seed、route/侧车/宿主服务的接线顺序；④82 页分母（1097 收据 82 通＋2 排除＋20 转出）逐页 A2R 复验归属。
+2026-12-01 T-01/T-02 首切片后待决：①原样 001/002 的 `use themes.themes` 包面与设计块（theme/mode 绑定）如何进入 W3 A2R 宿主；②`str`/`bool` model cell 的状态回读与生命周期；③List/record、props/seed、route/侧车/宿主服务的接线顺序；④82 页分母（1097 收据 82 通＋2 排除＋20 转出）逐页 A2R 复验归属。
+
+2026-12-01 r9 更新：①②已闭（001/002 真窗通过；str/bool 回读与释放路径实测）。余：③（List/record/props/route/服务/Tick/loop-expanded 文本叶）与 ④；另 024 的源 `self` 拒与 010 的 loop-expanded 文本叶需在 T-03 逐页归因。
