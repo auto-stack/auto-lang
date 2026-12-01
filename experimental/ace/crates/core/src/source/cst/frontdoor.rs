@@ -366,6 +366,104 @@ pub(crate) fn parse_packages_front_auto(
     )
 }
 
+/// Older numeric generators used a local named move before the ownership
+/// keyword was reserved. Retain its lexical scope and source bytes.
+pub(crate) fn parse_packages_front_generated_world(
+    src: &str,
+    budget: FrontBudget,
+) -> Result<crate::source::packages::PackageSyntax, Vec<Diagnostic>> {
+    if !src.contains("move") {
+        return parse_packages_front_auto(src, budget);
+    }
+    let cached = auto_packages_grammar().map_err(infra_err)?;
+    let pages = std::rc::Rc::new(PageStore::new());
+    let snap = Snapshot::from_text(&pages, src);
+    let mut lexed = ace_syntax_runtime::lexer::lex_all(&cached.program, &cached.scanner, &snap)
+        .map_err(package_parse_error)?;
+    if !bind_generated_move_alias(cached, &mut lexed.tokens) {
+        return parse_packages_front_auto(src, budget);
+    }
+    crate::source::parser::note_tokenize(crate::atom_text::Span {
+        start: 0,
+        end: src.len(),
+    });
+    crate::body_work::record_whole(crate::body_work::Stage::WholeParse);
+    let context = SnapshotTokenText { snap: &snap };
+    let parsed = ace_syntax_runtime::parse::parse_tokens_with_context(
+        &cached.program,
+        lexed.tokens,
+        lexed.diags,
+        &Budget::from(budget),
+        &context,
+    )
+    .map_err(package_parse_error)?;
+    project_packages_front_with_widget_lists(
+        src,
+        vec![parsed.tree],
+        Some(parsed.tokens),
+        PackagesFace::Auto,
+        &crate::source::age_component::ComponentScenario {
+            instances: 0,
+            ops: Vec::new(),
+        },
+        0,
+        None,
+        None,
+    )
+}
+
+fn bind_generated_move_alias(
+    cached: &CachedGrammar,
+    tokens: &mut [ace_syntax_runtime::lexer::Token],
+) -> bool {
+    use ace_syntax_runtime::program::TOKEN_KIND_BASE;
+    let trivia: std::collections::BTreeSet<_> = cached
+        .program
+        .scanner
+        .rules
+        .iter()
+        .filter(|rule| rule.trivia)
+        .map(|rule| rule.token)
+        .collect();
+    let k = &cached.kinds;
+    let mut scopes = vec![false];
+    let mut active = 0;
+    let mut previous = None;
+    let mut changed = false;
+    for index in 0..tokens.len() {
+        let token = tokens[index];
+        if trivia.contains(&token.token) {
+            continue;
+        }
+        let kind = TOKEN_KIND_BASE + token.token;
+        if kind == k.tok_lbrace {
+            scopes.push(false);
+        } else if kind == k.tok_rbrace && scopes.len() > 1 {
+            active -= usize::from(scopes.pop().unwrap_or(false));
+        } else if kind == k.tok_r_move {
+            let next = tokens[index + 1..]
+                .iter()
+                .find(|next| !trivia.contains(&next.token));
+            let next_kind = next.map(|next| TOKEN_KIND_BASE + next.token);
+            let declaration = previous == Some(k.tok_var) && next_kind == Some(k.tok_assign);
+            if declaration {
+                if let Some(declared) = scopes.last_mut() {
+                    active += usize::from(!*declared);
+                    *declared = true;
+                }
+            }
+            let ownership_prefix = next.is_some_and(|next| next.line == token.line)
+                && next_kind == Some(k.tok_ident);
+            if declaration || (active > 0 && previous != Some(k.tok_dot) && !ownership_prefix) {
+                tokens[index].token = k.tok_ident - TOKEN_KIND_BASE;
+                changed = true;
+            }
+        }
+        previous = Some(kind);
+    }
+    changed
+}
+
 fn capability_grammar(
     cell: &'static OnceLock<OnceLock<CachedGrammar>>,
     slug: &str,
@@ -852,9 +950,7 @@ fn parse_package_tree(
     source_len: usize,
     budget: FrontBudget,
 ) -> Result<ace_syntax_runtime::parse::ParseOutput, Vec<Diagnostic>> {
-    use crate::atom_text::{Span, Stage};
-    let err = |code, message: String, span| vec![Diagnostic::new(Stage::Text, code, message, span)];
-    let zero = Span { start: 0, end: 0 };
+    use crate::atom_text::Span;
     crate::source::parser::note_tokenize(Span {
         start: 0,
         end: source_len,
@@ -880,14 +976,19 @@ fn parse_package_tree(
             &Budget::from(budget),
         )
     }
-    .map_err(|e| match e {
-        ace_syntax_runtime::program::RtError::ResourceExhausted { what, limit } => err(
+    .map_err(package_parse_error)
+}
+
+fn package_parse_error(error: ace_syntax_runtime::program::RtError) -> Vec<Diagnostic> {
+    use crate::atom_text::{Span, Stage};
+    let (code, message) = match error {
+        ace_syntax_runtime::program::RtError::ResourceExhausted { what, limit } => (
             "source.resource",
             format!("resource exhausted: {what} (limit {limit})"),
-            zero,
         ),
-        other => err("source.infra", format!("parse: {other}"), zero),
-    })
+        other => ("source.infra", format!("parse: {other}")),
+    };
+    vec![Diagnostic::new(Stage::Text, code, message, Span { start: 0, end: 0 })]
 }
 fn parse_module_syntax_range(
     src: &str,

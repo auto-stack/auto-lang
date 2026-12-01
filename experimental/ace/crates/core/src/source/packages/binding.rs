@@ -643,6 +643,9 @@ fn bind_packages_face_with(
                 )
             }
             Faces::Plain => parse_package_source(&input.source, caps, budget),
+            Faces::Auto if generated_tables.is_some() => {
+                crate::source::cst::parse_packages_front_generated_world(&input.source, budget)
+            }
             Faces::Auto => crate::source::cst::parse_packages_front_auto(&input.source, budget),
         };
         let mut syntax = parsed.map_err(|mut ds| PackageDiagnostic {
@@ -650,6 +653,7 @@ fn bind_packages_face_with(
             diagnostic: ds.remove(0),
         })?;
         if let Some(tables) = generated_tables {
+            fold_generated_startup(&key, &mut syntax.program)?;
             bind_generated_tables(&key, &mut syntax.program, tables)?;
         }
         // PLAN-981：本模块的 AGE 候选（未受信）+ 其隐藏函数源名，收进产物。
@@ -1018,6 +1022,94 @@ fn bind_packages_face_with(
     } else {
         bind_package_syntax(inputs, entry, caps, budget, units)
     }
+}
+
+/// A trusted numeric generator can interleave a literal overwrite with its
+/// module declarations. The ordinary front door projects the remaining
+/// declarations as a script tail. Restore the package shape after checking
+/// that folding the overwrite cannot change any initializer evaluation.
+fn fold_generated_startup(module: &str, program: &mut Program) -> Result<(), PackageDiagnostic> {
+    let Some(index) = program
+        .items
+        .iter()
+        .position(|item| matches!(item, Item::Fn(function) if function.script))
+    else {
+        return Ok(());
+    };
+    let Item::Fn(mut script) = program.items.remove(index) else {
+        unreachable!();
+    };
+    let failure = |span| {
+        fail(
+            module,
+            "source.generated-startup",
+            "expected declarations and literal startup overwrites in a generated world",
+            span,
+        )
+    };
+    fn independent(value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::IntLit(_) | ExprKind::BoolLit(_) | ExprKind::TypedLit { .. } => true,
+            ExprKind::ArrayLit(values) => values.iter().all(independent),
+            _ => false,
+        }
+    }
+    for item in &program.items {
+        match item {
+            Item::Store(store) if !independent(&store.value) => return Err(failure(store.span)),
+            Item::Const(item) if !independent(&item.value) => return Err(failure(item.span)),
+            _ => {}
+        }
+    }
+    let mut stores: BTreeMap<String, usize> = program
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| match item {
+            Item::Store(store) => Some((store.name.name.clone(), index)),
+            _ => None,
+        })
+        .collect();
+    for stmt in std::mem::take(&mut script.body.stmts) {
+        match stmt {
+            Stmt::Let {
+                name,
+                ann,
+                mutable: true,
+                value,
+                span,
+                ..
+            } if independent(&value) => {
+                if stores.insert(name.name.clone(), program.items.len()).is_some() {
+                    return Err(failure(span));
+                }
+                let ty = ann.unwrap_or(TypeAnn {
+                    kind: TypeRef::Inferred,
+                    span: name.span,
+                });
+                program.items.push(Item::Store(StoreItem { name, ty, value, span }));
+            }
+            Stmt::Assign { target, value, span }
+                if target.path.is_empty() && matches!(value.kind, ExprKind::IntLit(_)) =>
+            {
+                let Some(&index) = stores.get(&target.base.name) else {
+                    return Err(failure(span));
+                };
+                let Item::Store(store) = &mut program.items[index] else {
+                    unreachable!();
+                };
+                if !matches!(store.value.kind, ExprKind::IntLit(_)) {
+                    return Err(failure(span));
+                }
+                store.value = value;
+            }
+            Stmt::NestedFn { item } if item.name.name != "main" || item.body.stmts.is_empty() => {
+                program.items.push(Item::Fn(item));
+            }
+            other => return Err(failure(stmt_span(&other))),
+        }
+    }
+    Ok(())
 }
 
 fn bind_generated_tables(
@@ -4815,6 +4907,57 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.diagnostic.code, "source.generated-tables");
+    }
+
+    #[test]
+    fn generated_world_folds_literal_startup_overrides() {
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bind = |text| {
+            bind_generated_world(
+                input("app", "main", text),
+                "app::main",
+                &caps,
+                FrontBudget::WORK_OWNED_64MIB,
+                &BTreeMap::new(),
+            )
+        };
+        let bound = bind(
+            "var mode = 0\nmode = 1\nvar suffix = 2\nfn value() int { return mode + suffix }\nfn main() {}",
+        )
+        .unwrap();
+        let items = &bound.units["app::main"].program.items;
+        assert!(items.iter().any(|item| matches!(
+            item,
+            Item::Store(store) if store.name.name == "mode" && matches!(store.value.kind, ExprKind::IntLit(1))
+        )));
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+        let error = bind(
+            "var mode = 0\nvar captured = mode\nmode = 1\nfn main() {}",
+        )
+        .unwrap_err();
+        assert_eq!(error.diagnostic.code, "source.generated-startup");
+    }
+
+    #[test]
+    fn generated_world_can_bind_legacy_move_as_a_local() {
+        let text = "fn main() int {\nvar move = 4\nif true { move = move + 1 }\nreturn move\n}";
+        let source = input("app", "main", text);
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bound = bind_generated_world(
+            source.clone(),
+            "app::main",
+            &caps,
+            FrontBudget::WORK_OWNED_64MIB,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+        assert!(
+            bind_packages_auto(&[source], "app::main", &caps, FrontBudget::WORK_OWNED_64MIB)
+                .is_err()
+        );
     }
 
     #[test]

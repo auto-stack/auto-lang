@@ -67,7 +67,7 @@ pub(crate) use frontdoor::{
     auto_packages_grammar, module_grammar, parse_config_document_front, parse_domain_whole_module,
     parse_module_fragment, parse_module_front, parse_packages_front, parse_packages_front_age,
     parse_packages_front_aggregates, parse_packages_front_aggregates_ct, parse_packages_front_auto,
-    parse_packages_front_ct, project_module_front, project_packages_front,
+    parse_packages_front_ct, parse_packages_front_generated_world, project_module_front, project_packages_front,
     project_packages_front_with_widget_lists, PackagesFace,
 };
 

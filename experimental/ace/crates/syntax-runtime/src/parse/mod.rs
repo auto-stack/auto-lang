@@ -151,6 +151,16 @@ pub fn parse_tokens(
     parse_tokens_with_graft(p, toks, lex_diags, budget, None)
 }
 
+pub fn parse_tokens_with_context(
+    p: &GrammarProgram,
+    toks: Vec<Token>,
+    lex_diags: Vec<LexDiag>,
+    budget: &Budget,
+    context: &dyn CtxTokenText,
+) -> Result<ParseOutput, RtError> {
+    parse_tokens_full(p, toks, lex_diags, budget, None, Some(context))
+}
+
 /// 嫁接候选：旧声明子树（**整块共享采纳**——不复制节点；相对跨度零改写）。
 pub struct GraftCandidate {
     pub decl: crate::cst::DeclUnit,
