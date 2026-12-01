@@ -133,6 +133,7 @@ AC 的轉出與真窗補證按 [985 r44](985-ace-m2-certification.md) 並行追�
 - **r10 语言组重放（bool display 后冻结）**：`cargo t case-a2r-language-parity ace-a2x`（run `run-zm25qere`）→ 两替 PASS。parity **2009 = 533 PASS / 447 SKIP / 1029 NOT_RUN**（exit 0）；`ace-a2x` **421/421 PASS，9 skipped**（wall 61.4s）。SKIP/NOT_RUN 与 1168 归档的 73 行分类漂移仍在，T-04 复核。
 - **r11 flow-diagram 语法**：`grammars/auto-source.at` `object-key` 增 `r-to` 备选（`to` 在键位是数据）；新增 `p1074_range_keyword_object_key_parses`（age-component/age-package 双 profile）；`cargo test -p ace-syntax-grammar` **56/56**。flow-diagram 模块构建通过，窗口装载仍拒 `ListNew`（package 状态函数 `sf_…_flowNodes`）——列入 List 缺口。Widgets 模块普查据此为 **67/70**（原 66）。
 - **r11 W3 台账**：保持 **72/82**（示例 10/15、Widgets 62/67）。余 10 页 = List/record 状态面 7（012/013/024/area/bar/donut/line-chart/flow-diagram）＋ 011（视图 prop 条件/裸标签）＋ 038（view-escape）＋ …（按 r10 清单逐页核）。
+- **r11 语言组重放（grammar 后）**：`cargo t case-a2r-language-parity ace-a2x` → 两替 PASS（parity 533 PASS；ace-a2x 421/421）。
 - **分支提交（追加）**：auto-lang `bc100e197c`；auto-ui `886a4709`。
 
 ## 6. 测试设计
