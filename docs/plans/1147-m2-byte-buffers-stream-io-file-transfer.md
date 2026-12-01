@@ -145,7 +145,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [x] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
-- [ ] T-09 实现 HTTP 文件事务与兼容入口（报文解析与 GET→staging→发布三端通过；续传 AV 通过、A2R/A2PY 与 If-Range 未做；上传/C-01…C-04/协议级计费未做）
+- [x] T-09 实现 HTTP 文件事务与兼容入口（报文解析、GET/续传/chunked/EOF 下载、raw/multipart 上传、C-01…C-04、协议级收据三端通过；examples 工程已编译钉住）
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
 - [ ] T-10 接替旧用例并定稿交付矩阵
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
@@ -327,6 +327,30 @@ T-09 剩余：正偏移续传（Range/206/If-Range）；raw 与 multipart 上传
 调试记录（均为探针/实现细节）：请求与响应头里的 CRLF 必须用数字字节（源码会规范化转义的 CRLF）；该面不支持 `else if`；Range 数字以 `-`/`/` 结尾，需要单独的区间小数解析；续传体必须以 APPEND 打开 staging，否则覆盖前缀。
 
 未完成：A2R/A2PY 的续传腿；If-Range（当前请求不发 If-Range，弱 ETag 拒绝无从验证，如实记录为缺口）。
+
+2026-12-01，T-09 第五片（提交 `b03026fdcf`）：续传腿扩到 A2R/A2PY（同一程序、同一 206 对端），并补 200-not-partial 的 A2R 反控。三端 12/12：206 拼接后目标逐字节完整、staging 被消耗；200 时目标保持原前缀（-28）；错起点（-29）不提交。`ace-toolchain` 白名单加三条续传腿。
+
+2026-12-01，T-09 第六片（提交 `3b2d98b705`）：If-Range。`std.httpwire.if_range_state` 区分缺失/强/弱（`W/`）验证器；`std.httpfile.resume_checked` 在**打开 socket 之前**检查请求字节：无 If-Range 返回 `-31`、弱 ETag 返回 `-30`，因此弱验证器永远不可能被拼接提交。`resume_into_staging` 保留为不带验证器检查的原语（旧 C-02 入口用它）。共享的 `resume_core` 保证两条入口走同一事务。
+
+证据：强 `If-Range: "v1"` + 206 → 提交（对端确认请求确实带该头）；弱 `W/"v1"` → `-30`（无对端也立即返回，证明未连接）；无验证器 → `-31`；强验证器但服务端 200（不匹配）→ `-28` 且旧目标不动；A2R/A2PY 强验证器 206 各一条。23/23 全过。
+
+2026-12-01，T-09 第七片（提交 `cac0582f9d`）＋收据统一：流式 raw/multipart 上传。`std.httpfile.upload_file(host, port, path, head, part, tail, receipt)` 由库计算 `Content-Length = part + 文件 + tail`，按 ≤16 KiB 块流式发送，响应体上限 64 KiB；具名失败 -32…-36。收据统一为 8×u32：状态、载荷字节、总量、错误类、done、请求头/响应头/响应体字节；下载在解析头时写入事实、成功时写载荷字节。
+
+新增 `std.sysplat_win.pf_size32`（高 32 位非零即 -1），因为该源码面没有可用的 i64→int 转换（`.to(i32)` 只在旧前端可达函数里成立；`.as` 与 `??`/`is` 表达式在 packages 面不可用）。
+
+证据（AV 3 条 + A2R/A2PY 2 条，全过）：raw 上传请求末尾 300 字节与文件逐字节一致、收据 done=1/bytes=total=300/响应体=2；multipart 体的 `part + file + tail` 逐字节一致且带 `filename="payload.bin"`；500 → `-34`。程序内还断言 Auto 层载荷计数与平台 `transfer_stat(2)` 的关系：平台按**请求量**计读，故 net 可大于交付字节至多一个读窗口，绝不小于。
+
+2026-12-01，T-09 第八片（提交 `b98834d82c`）：C-01…C-04 兼容入口落在新模块 `std.http`（`stdlib/ace/sys/http.at`，随 system 集装配并进冻结身份表）。`download`/`download_resume` 返回 bool；`upload`/`transfer_download` 返回错误类并填收据；`transfer_wait` 同步返回终态类。URL 只支持 `http://host[:port]/path`（ASCII）。续传保持旧合同：目标必须恰为 offset 字节，206 拼接、200 整体重下、其他状态失败。上传固定 `ACE1147BND` 边界与默认 `file` part（基名作 filename）。
+
+调试记录（重要）：该面**派生的 Str 切片只在父值存活期内有效**——早先实现把 `substr` 结果跨多次分配持有，`net_tcp_connect` 因此拿到被覆盖的 host 字节（-8）；改为一次走查把 host 字节与请求写进 List，最后用 `decode_utf8` 造出独立 host；`?Str` 解包用 `var out` + `is` 语句（`return is …`/`is` 表达式在 packages 面不可用，A2R 还会生成类型不匹配）；`push` 的 unit 返回值不能 `let` 绑定。
+
+证据（AV 8 条 + 工具链 3 条）：C-01 200 提交/404 false 且不留文件；C-02 206 提交、200 重下（对端两次连接，第二次无 Range）、offset 不符不发请求、416 失败；C-03 multipart 请求体逐字节一致且收据状态/字节/总量/done 正确；C-04 终态 0 且既有目标被逐字节替换、404 时保持旧目标且不收据假成功；Unicode 目标路径（`数据-1147.bin`）提交成功。A2R/A2PY 各跑 C-01，A2PY 另跑 C-03。
+
+2026-12-01，T-09 第九片（提交 `42618b64d2`）：响应分帧补齐——`Transfer-Encoding: chunked`（十六进制长度行、块尾 CRLF、trailer 跳过）与无长度响应的 EOF 结束（每个请求都发 `Connection: close`，所以允许）。修一处记账错误：分帧路径把"已写字节数"当错误码判断（`1800 - 300` 误判），改为错误码与字节数分开。证据：chunked 300（3×100 块）与非分帧 300 都逐字节提交；C-04 对 chunked 报告 bytes=total=300；A2R chunked 腿入白名单。
+
+2026-12-01，T-09 第十片（提交 `4f479d279b`，另含 416 修复 `427e58d459`）：`examples/stdlib/file-transfer/` 真实客户端工程（download/resume/upload 三程序 + README，含收据字段表）；新增编译钉住用例，防止示例腐烂。另加 Unicode 目标路径用例。416 用例暴露一个真实缺陷：续传成功返回的是"追加字节数"（正数），兼容层把 `1500+416` 也当成功——改为成功返回 0、收据里记字节数；416 现在失败且目标/staging 均不留。
+
+T-09 收束说明：V-03 的"受控缺转义"（旧合同里对不完整转义路径的容错）未做具名用例；下载禁止重定向/TLS/代理/连接池仍按包边界保留（见计划 §2 范围）。规模档（12 MiB 上传/下载流）由 T-06 的传输预算用例承载，T-09 不重复。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
