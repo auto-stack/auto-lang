@@ -14,23 +14,39 @@ const ERR_INVALID_BOUNDS: i32 = -4;
 const ERR_BORROWED: i32 = -5;
 const ERR_INVALID_VALUE: i32 = -7;
 const ERR_OS_FAILED: i32 = -8;
+const ERR_BUDGET: i32 = -9;
+const ERR_TIMEOUT: i32 = -11;
 const ERR_STALE: i32 = -12;
 
 const KIND_MEM: i32 = 2;
+const KIND_FILE: i32 = 3;
 const MAX_NATIVE_SLOTS: usize = 1024;
+const MAX_PLATFORM_CALL_BYTES: i32 = 65_536;
+const MAX_PLATFORM_RUN_BYTES: i64 = 1_048_576;
 const DEFAULT_TRANSFER_LIMIT: i32 = 16 * 1024 * 1024;
 const MAX_PATH_UNITS: usize = 32_768;
 
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001;
 const MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008;
+const FILE_APPEND_DATA: u32 = 0x0000_0004;
+const FILE_SHARE_READ_WRITE_DEL: u32 = 0x0000_0007;
+const OPEN_ALWAYS: u32 = 4;
+const FILE_ATTRIBUTE_NORMAL: u32 = 0x0000_0080;
+const INVALID_HANDLE_VALUE: isize = -1;
 
 #[repr(C)]
 pub(crate) struct PioHeader {
     pub(crate) next_gen: i32,
     pub(crate) last_os_error: i32,
-    pub(crate) accounting: [u8; 24],
+    pub(crate) page_size: i32,
+    pub(crate) alloc_granularity: i32,
+    pub(crate) written_total: i64,
+    pub(crate) live_mapped: i64,
     pub(crate) initialized_slots: i32,
-    pub(crate) padding: [u8; 28],
+    pub(crate) bytes_written_tmp: i32,
+    pub(crate) read_total: i64,
+    pub(crate) last_clock_hi: i32,
+    pub(crate) padding: [u8; 12],
 }
 
 #[repr(C)]
@@ -67,6 +83,43 @@ extern "system" {
     pub(crate) fn mn_pio_local_find_slot(handle: i32, kind: i32) -> isize;
     fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
     fn GetLastError() -> u32;
+    fn ReadFile(
+        h: isize,
+        buf: *mut u8,
+        len: u32,
+        read: *mut u32,
+        overlapped: *mut u8,
+    ) -> i32;
+    fn WriteFile(
+        h: isize,
+        buf: *const u8,
+        len: u32,
+        written: *mut u32,
+        overlapped: *mut u8,
+    ) -> i32;
+    fn PeekNamedPipe(
+        h: isize,
+        buf: *mut u8,
+        buf_len: u32,
+        read: *mut u32,
+        avail: *mut u32,
+        left: *mut u32,
+    ) -> i32;
+    fn SleepEx(ms: u32, alertable: i32) -> u32;
+    fn QueryPerformanceCounter(out: *mut i64) -> i32;
+    fn QueryPerformanceFrequency(out: *mut i64) -> i32;
+    fn GetEnvironmentVariableW(name: *const u16, buf: *mut u16, size: u32) -> u32;
+    fn CreateFileW(
+        name: *const u16,
+        access: u32,
+        share: u32,
+        sec: *mut u8,
+        disp: u32,
+        attrs: u32,
+        template: isize,
+    ) -> isize;
+    fn FlushFileBuffers(h: isize) -> i32;
+    fn CloseHandle(h: isize) -> i32;
 }
 
 #[derive(Clone, Copy)]
@@ -416,6 +469,306 @@ pub unsafe extern "system" fn mn_pio_file_publish_w16(
         (*header).last_os_error = if code == 0 { 1 } else { code as i32 };
         return ERR_OS_FAILED;
     }
+    append_stage_journal(b"COMMIT ", &src_buf[..src_len]);
     (*header).last_os_error = 0;
     0
+}
+
+// ---- Staging journal & deadline file I/O (PLAN-1180 T-03) -------------------
+
+static mut JOURNAL_PATH: [u16; 1024] = [0u16; 1024];
+static mut JOURNAL_LINE: [u8; 4096] = [0u8; 4096];
+
+pub(crate) unsafe fn mono_ms_now() -> i64 {
+    let mut freq: i64 = 0;
+    let mut count: i64 = 0;
+    if QueryPerformanceFrequency(&mut freq) == 0 || freq <= 0 {
+        return 0;
+    }
+    if QueryPerformanceCounter(&mut count) == 0 {
+        return 0;
+    }
+    ((count as i128 * 1000) / (freq as i128)) as i64
+}
+
+pub(crate) fn combine_deadline_ms(lo: i32, hi: i32) -> i64 {
+    (((hi as u32) as u64) << 32 | ((lo as u32) as u64)) as i64
+}
+
+/// Append `<tag><utf8_path>\n` to the host-configured `ACE_STAGE_JOURNAL` file
+/// (if set) and flush it immediately so post-cancel host teardown can observe
+/// exact pre-commit vs post-commit state.
+unsafe fn append_stage_journal(tag: &[u8], path_w16: &[u16]) {
+    // "ACE_STAGE_JOURNAL\0"
+    const VAR_NAME: [u16; 18] = [
+        b'A' as u16, b'C' as u16, b'E' as u16, b'_' as u16, b'S' as u16, b'T' as u16,
+        b'A' as u16, b'G' as u16, b'E' as u16, b'_' as u16, b'J' as u16, b'O' as u16,
+        b'U' as u16, b'R' as u16, b'N' as u16, b'A' as u16, b'L' as u16, 0,
+    ];
+    let jpath = &mut *addr_of_mut!(JOURNAL_PATH);
+    let n = GetEnvironmentVariableW(VAR_NAME.as_ptr(), jpath.as_mut_ptr(), jpath.len() as u32);
+    if n == 0 || (n as usize) >= jpath.len() {
+        return;
+    }
+    let line = &mut *addr_of_mut!(JOURNAL_LINE);
+    let mut pos = 0usize;
+    for &b in tag {
+        if pos + 4 < line.len() {
+            line[pos] = b;
+            pos += 1;
+        }
+    }
+    for ch in core::char::decode_utf16(path_w16.iter().copied()) {
+        let c = ch.unwrap_or('\u{FFFD}');
+        let mut tmp = [0u8; 4];
+        let enc = c.encode_utf8(&mut tmp).as_bytes();
+        if pos + enc.len() + 1 < line.len() {
+            for &b in enc {
+                line[pos] = b;
+                pos += 1;
+            }
+        }
+    }
+    if pos < line.len() {
+        line[pos] = b'\n';
+        pos += 1;
+    }
+    let h = CreateFileW(
+        jpath.as_ptr(),
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ_WRITE_DEL,
+        core::ptr::null_mut(),
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        0,
+    );
+    if h == 0 || h == INVALID_HANDLE_VALUE {
+        return;
+    }
+    let mut written: u32 = 0;
+    let _ = WriteFile(
+        h,
+        line.as_ptr(),
+        pos as u32,
+        &mut written,
+        core::ptr::null_mut(),
+    );
+    let _ = FlushFileBuffers(h);
+    let _ = CloseHandle(h);
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_file_stage_register_w16(
+    region: i32,
+    off: i32,
+    units: i32,
+) -> i32 {
+    let src_buf = &mut *addr_of_mut!(W16_SRC);
+    let len = match read_w16_path(region, off, units, src_buf) {
+        Ok(n) => n,
+        Err(e) => return e,
+    };
+    append_stage_journal(b"STAGE ", &src_buf[..len]);
+    0
+}
+
+unsafe fn charge_file_budget(len: i32, is_write: bool) -> Result<bool, i32> {
+    if !(0..=MAX_PLATFORM_CALL_BYTES).contains(&len) {
+        return Err(ERR_BUDGET);
+    }
+    let xfer = mn_pio_xfer_state_address();
+    if (*xfer).active != 0 {
+        if (*xfer).file_bytes > (*xfer).limit - len {
+            return Err(ERR_BUDGET);
+        }
+        (*xfer).file_bytes += len;
+        return Ok(true);
+    }
+    let header = mn_pio_state_address();
+    if is_write {
+        if (*header).written_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+            return Err(ERR_BUDGET);
+        }
+    } else if (*header).read_total + (len as i64) > MAX_PLATFORM_RUN_BYTES {
+        return Err(ERR_BUDGET);
+    }
+    Ok(false)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_file_read_some_deadline(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return ERR_INVALID_VALUE;
+    }
+    if !(0..=MAX_PLATFORM_CALL_BYTES).contains(&len) {
+        return ERR_BUDGET;
+    }
+    let fslot = mn_pio_local_find_slot(handle, KIND_FILE);
+    if fslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let os_h = (*(fslot as *const PioRecord)).address as isize;
+    let (mslot, _) = match find_mem_slot(region) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if off < 0 || len < 0 || (off as u64) + (len as u64) > (*mslot).logical_len {
+        return ERR_INVALID_BOUNDS;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_ms_now() >= deadline_ms {
+        return ERR_TIMEOUT;
+    }
+    let in_xfer = match charge_file_budget(len, false) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let buf = ((*mslot).address as *mut u8).add(off as usize);
+    let header = mn_pio_state_address();
+    // Pipe-aware bounded wait via PeekNamedPipe (regular files fall through immediately).
+    loop {
+        let mut avail: u32 = 0;
+        let peek_ok = PeekNamedPipe(
+            os_h,
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null_mut(),
+            &mut avail,
+            core::ptr::null_mut(),
+        );
+        if peek_ok != 0 {
+            if avail > 0 {
+                let want = (len as u32).min(avail);
+                let mut read: u32 = 0;
+                let ok = ReadFile(os_h, buf, want, &mut read, core::ptr::null_mut());
+                if ok == 0 {
+                    let err = GetLastError();
+                    if err == 109 || err == 232 {
+                        return 0;
+                    }
+                    (*header).last_os_error = if err == 0 { 6 } else { err as i32 };
+                    return ERR_OS_FAILED;
+                }
+                let n = read.min(want) as i32;
+                if !in_xfer {
+                    (*header).read_total += n as i64;
+                }
+                (*header).last_os_error = 0;
+                return n;
+            }
+            let cur = mono_ms_now();
+            if cur >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+            let step = (deadline_ms - cur).min(5).max(1) as u32;
+            SleepEx(step, 0);
+            continue;
+        }
+        let err = GetLastError();
+        if err == 109 {
+            return 0;
+        }
+        break;
+    }
+    let mut read: u32 = 0;
+    let ok = ReadFile(os_h, buf, len as u32, &mut read, core::ptr::null_mut());
+    if ok == 0 {
+        let err = GetLastError();
+        if err == 109 || err == 232 {
+            return 0;
+        }
+        (*header).last_os_error = if err == 0 { 6 } else { err as i32 };
+        return ERR_OS_FAILED;
+    }
+    let n = read.min(len as u32) as i32;
+    if !in_xfer {
+        (*header).read_total += n as i64;
+    }
+    (*header).last_os_error = 0;
+    n
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_file_write_some_deadline(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return ERR_INVALID_VALUE;
+    }
+    if !(0..=MAX_PLATFORM_CALL_BYTES).contains(&len) {
+        return ERR_BUDGET;
+    }
+    let fslot = mn_pio_local_find_slot(handle, KIND_FILE);
+    if fslot <= 0 {
+        return ERR_INVALID_HANDLE;
+    }
+    let os_h = (*(fslot as *const PioRecord)).address as isize;
+    let (mslot, _) = match find_mem_slot(region) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if off < 0 || len < 0 || (off as u64) + (len as u64) > (*mslot).logical_len {
+        return ERR_INVALID_BOUNDS;
+    }
+    if len == 0 {
+        return 0;
+    }
+    if mono_ms_now() >= deadline_ms {
+        return ERR_TIMEOUT;
+    }
+    let in_xfer = match charge_file_budget(len, true) {
+        Ok(b) => b,
+        Err(e) => return e,
+    };
+    let buf = ((*mslot).address as *const u8).add(off as usize);
+    let header = mn_pio_state_address();
+    loop {
+        let mut written: u32 = 0;
+        let ok = WriteFile(os_h, buf, len as u32, &mut written, core::ptr::null_mut());
+        if ok != 0 {
+            if written > 0 {
+                let n = written.min(len as u32) as i32;
+                if !in_xfer {
+                    (*header).written_total += n as i64;
+                }
+                (*header).last_os_error = 0;
+                return n;
+            }
+            let cur = mono_ms_now();
+            if cur >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+            let step = (deadline_ms - cur).min(5).max(1) as u32;
+            SleepEx(step, 0);
+            continue;
+        }
+        let err = GetLastError();
+        if err == 232 || err == 231 {
+            let cur = mono_ms_now();
+            if cur >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+            let step = (deadline_ms - cur).min(5).max(1) as u32;
+            SleepEx(step, 0);
+            continue;
+        }
+        (*header).last_os_error = if err == 0 { 5 } else { err as i32 };
+        return ERR_OS_FAILED;
+    }
 }

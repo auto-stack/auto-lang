@@ -254,6 +254,14 @@ pub enum PlatformOpKind {
     TransferStat,
     // PLAN-1147 T-07: the publish operation (fail-if-exists / overwrite).
     FilePublishW16,
+    // PLAN-1180 T-03 (D-1147-03 ruling B): absolute monotonic-clock deadline
+    // I/O primitives (`(deadline_lo, deadline_hi)` in monotonic ms -> -11 on
+    // expiry) and staging registration for post-run / cancel cleanup.
+    FileReadSomeDeadline,
+    FileWriteSomeDeadline,
+    NetTcpReadIntoDeadline,
+    NetTcpWriteRegionDeadline,
+    FileStageRegisterW16,
     /// PLAN-1040 probe seam: raw `openat(dirfd, path, flags, mode)` —
     /// returns a raw positive fd or the raw negative Linux errno.
     ProbeOpenat,
@@ -1223,6 +1231,66 @@ pub const PLATFORM_OPS: &[PlatformOpSpec] = &[
         max_call_bytes: 0,
     },
     PlatformOpSpec {
+        kind: PlatformOpKind::FileReadSomeDeadline,
+        callee: "file_read_some_deadline",
+        symbol: "auto.platform.file.read_some_deadline.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FILE,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsFile,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FileWriteSomeDeadline,
+        callee: "file_write_some_deadline",
+        symbol: "auto.platform.file.write_some_deadline.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_FILE,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::OsFile,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTcpReadIntoDeadline,
+        callee: "net_tcp_read_into_deadline",
+        symbol: "auto.platform.net.tcp_read_into_deadline.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_READ,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::NetTcpWriteRegionDeadline,
+        callee: "net_tcp_write_region_deadline",
+        symbol: "auto.platform.net.tcp_write_region_deadline.v1",
+        category: CATEGORY_NET,
+        capability: CAP_NET_WRITE,
+        params: P_6I32,
+        param_dirs: D_6,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::NetSocket,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
+        kind: PlatformOpKind::FileStageRegisterW16,
+        callee: "file_stage_register_w16",
+        symbol: "auto.platform.file.stage_register_w16.v1",
+        category: CATEGORY_FILE,
+        capability: CAP_PATH,
+        params: P_3I32,
+        param_dirs: D_3,
+        len_unit: LenUnit::None,
+        origin: HandleOrigin::None,
+        max_call_bytes: 0,
+    },
+    PlatformOpSpec {
         kind: PlatformOpKind::FileReplaceBytes,
         callee: "file_replace_bytes",
         symbol: "auto.platform.file.replace_bytes.v1",
@@ -1870,6 +1938,51 @@ pub trait PlatformIoBackend {
     fn file_publish_w16(&mut self, _src: &[u16], _dst: &[u16], _mode: u32) -> Result<(), u32> {
         Err(PROBE_UNSUPPORTED)
     }
+    /// PLAN-1180 T-03: file read bounded by a monotonic-clock absolute deadline
+    /// (`deadline_ms`, same epoch as `clock_mono_ms`). Returns `Err(u32::MAX - 1)`
+    /// on deadline expiry (`ERR_TIMEOUT = -11`), `Err(995)`/`Err(125)` on cancel.
+    fn file_read_some_deadline(
+        &mut self,
+        _os_handle: usize,
+        _buf: &mut [u8],
+        _deadline_ms: i64,
+        _cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    /// PLAN-1180 T-03: file write bounded by a monotonic-clock absolute deadline.
+    fn file_write_some_deadline(
+        &mut self,
+        _os_handle: usize,
+        _bytes: &[u8],
+        _deadline_ms: i64,
+        _cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        Err(PROBE_UNSUPPORTED)
+    }
+    /// PLAN-1180 T-03: TCP read bounded by a monotonic-clock absolute deadline.
+    fn net_read_some_deadline(
+        &mut self,
+        _socket: u64,
+        _buf: &mut [u8],
+        _deadline_ms: i64,
+        _cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        Err(NET_TCP_UNSUPPORTED)
+    }
+    /// PLAN-1180 T-03: TCP write bounded by a monotonic-clock absolute deadline.
+    fn net_write_some_deadline(
+        &mut self,
+        _socket: u64,
+        _bytes: &[u8],
+        _deadline_ms: i64,
+        _cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        Err(NET_TCP_UNSUPPORTED)
+    }
+    /// PLAN-1180 T-03: record a staging-file cleanup failure observed during
+    /// post-run teardown so hosts can inspect the exact path and OS error code.
+    fn record_staging_cleanup_error(&mut self, _path_w16: &[u16], _os_err: u32) {}
     fn file_replace_bytes(&mut self, _src: &[u8], _dst: &[u8]) -> Result<(), u32> {
         Err(PROBE_UNSUPPORTED)
     }
@@ -2394,6 +2507,9 @@ pub struct Win32PlatformIo {
     /// standalone context → the Auto layer falls back to the process
     /// command line).
     pub run_argv_w16: Option<Vec<u16>>,
+    /// PLAN-1180 T-03: traceable `(path, os_err)` pairs for any uncommitted
+    /// staging file whose post-run/cancel cleanup failed.
+    pub staging_cleanup_errors: std::cell::RefCell<Vec<(String, u32)>>,
 }
 
 impl Win32PlatformIo {
@@ -2547,8 +2663,312 @@ impl PlatformIoBackend for Win32PlatformIo {
         if idx >= slots.len() || slots[idx].is_none() {
             return Err(6); // ERROR_INVALID_HANDLE
         }
-        slots[idx] = None; // drop closes the socket
+        slots[idx] = None;
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn net_read_some_deadline(
+        &mut self,
+        socket: u64,
+        buf: &mut [u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.net_read += 1;
+        use std::io::Read as _;
+        if CancelCheck::poll(cancel) {
+            return Err(995);
+        }
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let now = win32_qpc_mono_ms().unwrap_or(0);
+        if now >= deadline_ms {
+            return Err(u32::MAX - 1);
+        }
+        let mut slots = self.net_sockets.borrow_mut();
+        let Some(stream) = slots.get_mut(socket as usize - 1).and_then(|s| s.as_mut()) else {
+            return Err(6);
+        };
+        let _ = stream.set_nonblocking(true);
+        loop {
+            if CancelCheck::poll(cancel) {
+                let _ = stream.set_nonblocking(false);
+                return Err(995);
+            }
+            match stream.read(buf) {
+                Ok(n) => {
+                    let _ = stream.set_nonblocking(false);
+                    return Ok(n);
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    let cur = win32_qpc_mono_ms().unwrap_or(deadline_ms);
+                    if cur >= deadline_ms {
+                        let _ = stream.set_nonblocking(false);
+                        return Err(u32::MAX - 1);
+                    }
+                    let step = (deadline_ms - cur).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(e) => {
+                    let _ = stream.set_nonblocking(false);
+                    return Err(io_err_code(e));
+                }
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn net_write_some_deadline(
+        &mut self,
+        socket: u64,
+        bytes: &[u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        self.dispatches.net_write += 1;
+        use std::io::Write as _;
+        if CancelCheck::poll(cancel) {
+            return Err(995);
+        }
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let now = win32_qpc_mono_ms().unwrap_or(0);
+        if now >= deadline_ms {
+            return Err(u32::MAX - 1);
+        }
+        let mut slots = self.net_sockets.borrow_mut();
+        let Some(stream) = slots.get_mut(socket as usize - 1).and_then(|s| s.as_mut()) else {
+            return Err(6);
+        };
+        let _ = stream.set_nonblocking(true);
+        let mut written = 0usize;
+        loop {
+            if CancelCheck::poll(cancel) {
+                let _ = stream.set_nonblocking(false);
+                return Err(995);
+            }
+            match stream.write(&bytes[written..]) {
+                Ok(0) => {
+                    let _ = stream.set_nonblocking(false);
+                    return if written > 0 { Ok(written) } else { Err(232) };
+                }
+                Ok(n) => {
+                    written += n;
+                    if written >= bytes.len() {
+                        let _ = stream.set_nonblocking(false);
+                        return Ok(written);
+                    }
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock
+                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                {
+                    let cur = win32_qpc_mono_ms().unwrap_or(deadline_ms);
+                    if cur >= deadline_ms {
+                        let _ = stream.set_nonblocking(false);
+                        return if written > 0 {
+                            Ok(written)
+                        } else {
+                            Err(u32::MAX - 1)
+                        };
+                    }
+                    let step = (deadline_ms - cur).min(5).max(1) as u64;
+                    std::thread::sleep(std::time::Duration::from_millis(step));
+                }
+                Err(e) => {
+                    let _ = stream.set_nonblocking(false);
+                    return if written > 0 {
+                        Ok(written)
+                    } else {
+                        Err(io_err_code(e))
+                    };
+                }
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn file_read_some_deadline(
+        &mut self,
+        os_handle: usize,
+        buf: &mut [u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        if CancelCheck::poll(cancel) {
+            return Err(995);
+        }
+        self.dispatches.sys += 1;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let now = self.clock_mono_ms().unwrap_or(0);
+        if now >= deadline_ms {
+            return Err(u32::MAX - 1);
+        }
+        // Check if this OS handle is a pipe (e.g., Windows named/anonymous pipe):
+        // PeekNamedPipe succeeds on pipes so we can genuinely bound the wait to
+        // `deadline_ms` without blocking indefinitely in ReadFile. On ordinary
+        // disk files PeekNamedPipe fails immediately with ERROR_INVALID_FUNCTION/
+        // ERROR_INVALID_HANDLE/ERROR_NOT_SUPPORTED and we fall straight through.
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(995);
+            }
+            let mut avail: u32 = 0;
+            let peek_ok = unsafe {
+                win32::PeekNamedPipe(
+                    os_handle as isize,
+                    core::ptr::null_mut(),
+                    0,
+                    core::ptr::null_mut(),
+                    &mut avail,
+                    core::ptr::null_mut(),
+                )
+            };
+            if peek_ok != 0 {
+                if avail > 0 {
+                    let want = (buf.len()).min(avail as usize);
+                    let mut read: u32 = 0;
+                    let ok = unsafe {
+                        win32::ReadFile(
+                            os_handle as isize,
+                            buf.as_mut_ptr(),
+                            want as u32,
+                            &mut read,
+                            core::ptr::null_mut(),
+                        )
+                    };
+                    if ok == 0 {
+                        let err = unsafe { win32::GetLastError() };
+                        if err == 109 || err == 232 {
+                            return Ok(0);
+                        }
+                        return Err(if err == 0 { 6 } else { err });
+                    }
+                    return Ok(read as usize);
+                }
+                let cur = self.clock_mono_ms().unwrap_or(deadline_ms);
+                if cur >= deadline_ms {
+                    return Err(u32::MAX - 1);
+                }
+                let step = (deadline_ms - cur).min(5).max(1) as u64;
+                std::thread::sleep(std::time::Duration::from_millis(step));
+                continue;
+            }
+            let err = unsafe { win32::GetLastError() };
+            if err == 109 {
+                return Ok(0); // ERROR_BROKEN_PIPE => EOF
+            }
+            break;
+        }
+        let mut read: u32 = 0;
+        let chunk = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+        let ok = unsafe {
+            win32::ReadFile(
+                os_handle as isize,
+                buf.as_mut_ptr(),
+                chunk,
+                &mut read,
+                core::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            let err = unsafe { win32::GetLastError() };
+            if err == 109 || err == 232 {
+                return Ok(0);
+            }
+            return Err(if err == 0 { 6 } else { err });
+        }
+        Ok(read as usize)
+    }
+
+    #[cfg(windows)]
+    fn file_write_some_deadline(
+        &mut self,
+        os_handle: usize,
+        bytes: &[u8],
+        deadline_ms: i64,
+        cancel: &CancelFlag,
+    ) -> Result<usize, u32> {
+        if CancelCheck::poll(cancel) {
+            return Err(995);
+        }
+        self.dispatches.sys += 1;
+        if bytes.is_empty() {
+            return Ok(0);
+        }
+        let now = self.clock_mono_ms().unwrap_or(0);
+        if now >= deadline_ms {
+            return Err(u32::MAX - 1);
+        }
+        let mut written_total = 0usize;
+        loop {
+            if CancelCheck::poll(cancel) {
+                return Err(995);
+            }
+            let mut written: u32 = 0;
+            let chunk = u32::try_from(bytes.len() - written_total).unwrap_or(u32::MAX);
+            let ok = unsafe {
+                win32::WriteFile(
+                    os_handle as isize,
+                    bytes[written_total..].as_ptr(),
+                    chunk,
+                    &mut written,
+                    core::ptr::null_mut(),
+                )
+            };
+            if ok != 0 {
+                if written > 0 {
+                    written_total += written as usize;
+                    return Ok(written_total);
+                }
+                let cur = self.clock_mono_ms().unwrap_or(deadline_ms);
+                if cur >= deadline_ms {
+                    return if written_total > 0 {
+                        Ok(written_total)
+                    } else {
+                        Err(u32::MAX - 1)
+                    };
+                }
+                let step = (deadline_ms - cur).min(5).max(1) as u64;
+                std::thread::sleep(std::time::Duration::from_millis(step));
+                continue;
+            }
+            let err = unsafe { win32::GetLastError() };
+            // On a PIPE_NOWAIT full pipe Windows returns ERROR_NO_DATA (232) or
+            // ERROR_PIPE_BUSY (231) or WSAEWOULDBLOCK; retry until deadline_ms.
+            if err == 232 || err == 231 {
+                let cur = self.clock_mono_ms().unwrap_or(deadline_ms);
+                if cur >= deadline_ms {
+                    return if written_total > 0 {
+                        Ok(written_total)
+                    } else {
+                        Err(u32::MAX - 1)
+                    };
+                }
+                let step = (deadline_ms - cur).min(5).max(1) as u64;
+                std::thread::sleep(std::time::Duration::from_millis(step));
+                continue;
+            }
+            return if written_total > 0 {
+                Ok(written_total)
+            } else {
+                Err(if err == 0 { 5 } else { err })
+            };
+        }
+    }
+
+    fn record_staging_cleanup_error(&mut self, path_w16: &[u16], os_err: u32) {
+        let end = path_w16.iter().position(|&u| u == 0).unwrap_or(path_w16.len());
+        let path = String::from_utf16_lossy(&path_w16[..end]);
+        self.staging_cleanup_errors.borrow_mut().push((path, os_err));
     }
 
     #[cfg(windows)]
@@ -5318,6 +5738,11 @@ pub struct PlatformResourceLedger {
     /// instead of the frozen 1 MiB run budget; the global totals stay
     /// observable. No transfer open = exactly the old behavior.
     transfer: Option<TransferBudget>,
+    /// PLAN-1180 T-03: UTF-16LE staging paths registered before publish.
+    /// Removed on atomic `file_publish_w16` success or explicit delete; any
+    /// remaining entry is unlinked during `cleanup()` AFTER all file/socket
+    /// handles are closed, with failures reported to the backend.
+    staged_paths: Vec<Vec<u16>>,
 }
 
 /// PLAN-1147 T-06 (ruling 1): one transfer instance — the default payload
@@ -5351,6 +5776,7 @@ impl PlatformResourceLedger {
             read_total_bytes: 0,
             last_clock_hi: 0,
             transfer: None,
+            staged_paths: Vec::new(),
         }
     }
 
@@ -5443,6 +5869,10 @@ impl PlatformResourceLedger {
     ) -> Result<i32, HostError> {
         let _scope = ProviderScope::enter()
             .ok_or_else(|| HostError::Io("host.reentry: reentrant platform host call".into()))?;
+        // PLAN-1180 T-03: stop any new platform dispatch once host cancel fires.
+        if CancelCheck::poll(cancel) {
+            return Err(HostError::Cancelled);
+        }
         if !capability_satisfied(&self.grants, spec.capability, spec.symbol) {
             return Ok(ERR_UNAUTHORIZED);
         }
@@ -5526,6 +5956,51 @@ impl PlatformResourceLedger {
                 as_i32(&args[5])?,
                 as_i32(&args[6])?,
             ),
+            PlatformOpKind::FileReadSomeDeadline => self.op_file_read_some_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::FileWriteSomeDeadline => self.op_file_write_some_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::NetTcpReadIntoDeadline => self.op_net_read_into_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::NetTcpWriteRegionDeadline => self.op_net_write_region_deadline(
+                backend,
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+                as_i32(&args[3])?,
+                as_i32(&args[4])?,
+                as_i32(&args[5])?,
+                cancel,
+            ),
+            PlatformOpKind::FileStageRegisterW16 => self.op_file_stage_register_w16(
+                as_i32(&args[0])?,
+                as_i32(&args[1])?,
+                as_i32(&args[2])?,
+            ),
             PlatformOpKind::TransferBegin => self.op_transfer_begin(as_i32(&args[0])?),
             PlatformOpKind::TransferEnd => self.op_transfer_end(),
             PlatformOpKind::TransferStat => self.op_transfer_stat(as_i32(&args[0])?),
@@ -5587,6 +6062,7 @@ impl PlatformResourceLedger {
                 as_i32(&args[1])?,
                 as_i32(&args[2])?,
                 as_i32(&args[3])?,
+                cancel,
             ),
             PlatformOpKind::FileOpenBytes => {
                 self.op_file_open_bytes(backend, as_str_bytes(&args[0])?, as_i32(&args[1])?)
@@ -5823,6 +6299,15 @@ impl PlatformResourceLedger {
             ),
             PlatformOpKind::ProcChdirBytes => self.op_chdir_bytes(backend, as_str_bytes(&args[0])?),
         };
+        // PLAN-1180 T-03: propagate in-flight backend cancel (Win32 995 / Linux
+        // 125) as `HostError::Cancelled` so AV terminates with `Cancelled`
+        // immediately instead of handing `-8` back to guest code.
+        if CancelCheck::poll(cancel)
+            && code == ERR_OS_FAILED
+            && (self.last_os_error == 995 || self.last_os_error == 125)
+        {
+            return Err(HostError::Cancelled);
+        }
         Ok(code)
     }
 
@@ -6069,6 +6554,7 @@ impl PlatformResourceLedger {
         region_handle: i32,
         byte_off: i32,
         byte_len: i32,
+        cancel: &CancelFlag,
     ) -> i32 {
         if byte_off < 0 || byte_len < 0 {
             return ERR_INVALID_BOUNDS;
@@ -6103,11 +6589,153 @@ impl PlatformResourceLedger {
         }
         // SAFETY: region stays mapped and session-owned for the call.
         let buf = unsafe { std::slice::from_raw_parts(base.add(off), end - off) };
-        match backend.net_write_some(socket, buf, &CancelFlag::new(false)) {
+        match backend.net_write_some(socket, buf, cancel) {
             Ok(written) => {
                 self.net_bytes_total += written;
                 i32::try_from(written).unwrap_or(i32::MAX)
             }
+            Err(err) => {
+                self.last_os_error = err;
+                ERR_OS_FAILED
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_net_read_into_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        socket_handle: i32,
+        region_handle: i32,
+        byte_off: i32,
+        byte_len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if byte_off < 0 || byte_len < 0 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let socket = match self.net_socket_of(socket_handle) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let Ok((ridx, _)) = self.decode_handle(region_handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, logical_len) = match &self.entries[ridx].payload {
+            LedgerPayload::OsMemRegion {
+                base,
+                logical_len,
+                released: false,
+                ..
+            } => (*base, *logical_len),
+            LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let (off, len) = (byte_off as usize, byte_len as usize);
+        let end = match off.checked_add(len) {
+            Some(e) if e <= logical_len => e,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        if len == 0 {
+            return 0;
+        }
+        if let Ok(now) = backend.clock_mono_ms() {
+            if now >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { std::slice::from_raw_parts_mut(base.add(off), end - off) };
+        match backend.net_read_some_deadline(socket, buf, deadline_ms, cancel) {
+            Ok(read) => {
+                self.net_bytes_total += read;
+                i32::try_from(read).unwrap_or(i32::MAX)
+            }
+            Err(e) if e == u32::MAX - 1 => ERR_TIMEOUT,
+            Err(u32::MAX) => ERR_WOULDB_BLOCK,
+            Err(err) => {
+                self.last_os_error = err;
+                ERR_OS_FAILED
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_net_write_region_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        socket_handle: i32,
+        region_handle: i32,
+        byte_off: i32,
+        byte_len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if byte_off < 0 || byte_len < 0 {
+            return ERR_INVALID_BOUNDS;
+        }
+        let socket = match self.net_socket_of(socket_handle) {
+            Ok(s) => s,
+            Err(e) => return e,
+        };
+        let Ok((ridx, _)) = self.decode_handle(region_handle) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, logical_len) = match &self.entries[ridx].payload {
+            LedgerPayload::OsMemRegion {
+                base,
+                logical_len,
+                released: false,
+                ..
+            } => (*base, *logical_len),
+            LedgerPayload::OsMemRegion { released: true, .. } => return ERR_ALREADY_RELEASED,
+            _ => return ERR_WRONG_ORIGIN,
+        };
+        let (off, len) = (byte_off as usize, byte_len as usize);
+        let end = match off.checked_add(len) {
+            Some(e) if e <= logical_len => e,
+            _ => return ERR_INVALID_BOUNDS,
+        };
+        if len == 0 {
+            return 0;
+        }
+        if let Ok(now) = backend.clock_mono_ms() {
+            if now >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(2, len) {
+                return err;
+            }
+        } else if self.net_bytes_total.saturating_add(len) > MAX_NET_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { std::slice::from_raw_parts(base.add(off), end - off) };
+        match backend.net_write_some_deadline(socket, buf, deadline_ms, cancel) {
+            Ok(written) => {
+                self.net_bytes_total += written;
+                i32::try_from(written).unwrap_or(i32::MAX)
+            }
+            Err(e) if e == u32::MAX - 1 => ERR_TIMEOUT,
+            Err(u32::MAX) => ERR_WOULDB_BLOCK,
             Err(err) => {
                 self.last_os_error = err;
                 ERR_OS_FAILED
@@ -7351,7 +7979,10 @@ impl PlatformResourceLedger {
         }
         let result = match op {
             PathUnitOp::Attrs => backend.path_attrs_w16(&units).map(|v| v as u64),
-            PathUnitOp::Delete => backend.file_delete_w16(&units).map(|_| 0),
+            PathUnitOp::Delete => backend.file_delete_w16(&units).map(|_| {
+                self.unmark_staged_w16(&units);
+                0
+            }),
             PathUnitOp::DirCreate => backend.dir_create_w16(&units).map(|_| 0),
             PathUnitOp::DirDelete => backend.dir_delete_w16(&units).map(|_| 0),
         };
@@ -7466,9 +8097,151 @@ impl PlatformResourceLedger {
         }
         match backend.file_publish_w16(&src, &dst, mode as u32) {
             Ok(()) => {
+                self.unmark_staged_w16(&src);
                 self.last_os_error = 0;
                 0
             }
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    /// PLAN-1180 T-03: register a staging path before writing so post-run /
+    /// cancel teardown unlinks it if atomic publish never succeeded.
+    fn op_file_stage_register_w16(&mut self, region: i32, uoff: i32, ulen: i32) -> i32 {
+        let Ok(units) = self.units_from_region(region, uoff, ulen, true) else {
+            return ERR_INVALID_BOUNDS;
+        };
+        if !self.check_path_units(&units) {
+            return ERR_INVALID_BOUNDS;
+        }
+        let key = w16_norm_key(&units);
+        if !self.staged_paths.iter().any(|p| w16_norm_key(p) == key) {
+            self.staged_paths.push(units);
+        }
+        0
+    }
+
+    fn unmark_staged_w16(&mut self, units: &[u16]) {
+        let key = w16_norm_key(units);
+        self.staged_paths.retain(|p| w16_norm_key(p) != key);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_file_read_some_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        region: i32,
+        off: i32,
+        len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if len < 0 || len as usize > MAX_PLATFORM_CALL_BYTES {
+            return ERR_BUDGET;
+        }
+        let Ok((os_h, _)) = self.file_target(handle, false) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, cap) = match self.region_base(region) {
+            Ok(v) => v,
+            Err(code) => return code,
+        };
+        if off < 0 || (off as usize).saturating_add(len as usize) > cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        let rlen = len as usize;
+        if rlen == 0 {
+            return 0;
+        }
+        if let Ok(now) = backend.clock_mono_ms() {
+            if now >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(0, rlen) {
+                return err;
+            }
+        } else if self.read_total_bytes.saturating_add(rlen) > MAX_PLATFORM_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { core::slice::from_raw_parts_mut(base.add(off as usize), rlen) };
+        match backend.file_read_some_deadline(os_h, buf, deadline_ms, cancel) {
+            Ok(n) => {
+                let n = n.min(rlen);
+                if self.transfer.is_none() {
+                    self.read_total_bytes += n;
+                }
+                self.last_os_error = 0;
+                n as i32
+            }
+            Err(e) if e == u32::MAX - 1 => ERR_TIMEOUT,
+            Err(err) => self.os_fail(err),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn op_file_write_some_deadline(
+        &mut self,
+        backend: &mut dyn PlatformIoBackend,
+        handle: i32,
+        region: i32,
+        off: i32,
+        len: i32,
+        deadline_lo: i32,
+        deadline_hi: i32,
+        cancel: &CancelFlag,
+    ) -> i32 {
+        let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+        if deadline_ms < 0 {
+            return ERR_INVALID_VALUE;
+        }
+        if len < 0 || len as usize > MAX_PLATFORM_CALL_BYTES {
+            return ERR_BUDGET;
+        }
+        let Ok((os_h, _)) = self.file_target(handle, true) else {
+            return ERR_INVALID_HANDLE;
+        };
+        let (base, cap) = match self.region_base(region) {
+            Ok(v) => v,
+            Err(code) => return code,
+        };
+        if off < 0 || (off as usize).saturating_add(len as usize) > cap {
+            return ERR_INVALID_BOUNDS;
+        }
+        let rlen = len as usize;
+        if rlen == 0 {
+            return 0;
+        }
+        if let Ok(now) = backend.clock_mono_ms() {
+            if now >= deadline_ms {
+                return ERR_TIMEOUT;
+            }
+        }
+        if self.transfer.is_some() {
+            if let Some(err) = self.transfer_charge(1, rlen) {
+                return err;
+            }
+        } else if self.written_total_bytes.saturating_add(rlen) > MAX_PLATFORM_RUN_BYTES {
+            return ERR_BUDGET;
+        }
+        let buf = unsafe { core::slice::from_raw_parts(base.add(off as usize), rlen) };
+        match backend.file_write_some_deadline(os_h, buf, deadline_ms, cancel) {
+            Ok(n) => {
+                let n = n.min(rlen);
+                if self.transfer.is_none() {
+                    self.written_total_bytes += n;
+                }
+                self.last_os_error = 0;
+                n as i32
+            }
+            Err(e) if e == u32::MAX - 1 => ERR_TIMEOUT,
             Err(err) => self.os_fail(err),
         }
     }
@@ -8286,14 +9059,51 @@ impl PlatformResourceLedger {
                     }
                 }
                 LedgerPayload::StdStream { .. } => {}
-                // PLAN-974 net payloads: release stays explicit
-                // (`net_tcp_close`); the master teardown does not
-                // force-close sockets/listeners — no-op arms keep that
-                // behavior while the 973 exhaustive cleanup stands.
-                LedgerPayload::NetSocket { .. } | LedgerPayload::NetListener { .. } => {}
+                LedgerPayload::NetSocket { socket, released } => {
+                    if !*released {
+                        let _ = backend.net_close(*socket);
+                        *released = true;
+                    }
+                }
+                LedgerPayload::NetListener { .. } => {}
+            }
+        }
+        // PLAN-1180 T-03: AFTER every file and socket handle is closed, unlink
+        // any registered staging path whose atomic publish did not succeed.
+        // Record any non-ENOENT cleanup failure with its traceable path.
+        let pending = std::mem::take(&mut self.staged_paths);
+        for path_w16 in pending {
+            if let Err(err) = backend.file_delete_w16(&path_w16) {
+                if err != 2 && err != 3 && err != PROBE_UNSUPPORTED {
+                    backend.record_staging_cleanup_error(&path_w16, err);
+                }
             }
         }
     }
+}
+
+#[cfg(windows)]
+fn win32_qpc_mono_ms() -> Option<i64> {
+    let mut freq: i64 = 0;
+    let mut count: i64 = 0;
+    if unsafe { win32::QueryPerformanceFrequency(&mut freq) } == 0 || freq <= 0 {
+        return None;
+    }
+    if unsafe { win32::QueryPerformanceCounter(&mut count) } == 0 {
+        return None;
+    }
+    Some(((count as i128 * 1000) / (freq as i128)) as i64)
+}
+
+fn combine_deadline_ms(lo: i32, hi: i32) -> i64 {
+    (((hi as u32) as u64) << 32 | ((lo as u32) as u64)) as i64
+}
+
+fn w16_norm_key(units: &[u16]) -> String {
+    let end = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+    String::from_utf16_lossy(&units[..end])
+        .replace('\\', "/")
+        .to_lowercase()
 }
 
 impl Drop for PlatformResourceLedger {

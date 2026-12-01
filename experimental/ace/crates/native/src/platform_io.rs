@@ -182,6 +182,8 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::NetTcpWriteSome => "mn_pio_net_write_some",
         PlatformOpKind::NetTcpWriteRegion => "mn_pio_net_write_region",
         PlatformOpKind::NetTcpReadInto => "mn_pio_net_read_into",
+        PlatformOpKind::NetTcpReadIntoDeadline => "mn_pio_net_read_into_deadline",
+        PlatformOpKind::NetTcpWriteRegionDeadline => "mn_pio_net_write_region_deadline",
         PlatformOpKind::NetTcpClose => "mn_pio_net_close",
         PlatformOpKind::NetTcpListen => "mn_pio_net_listen",
         PlatformOpKind::NetTcpAccept => "mn_pio_net_accept",
@@ -192,6 +194,9 @@ pub fn shim_symbol_for(kind: PlatformOpKind) -> &'static str {
         PlatformOpKind::FileOpenBytes => "mn_pio_file_open_bytes",
         PlatformOpKind::FileReadSome => "mn_pio_file_read_some",
         PlatformOpKind::FileWriteSome => "mn_pio_file_write_some",
+        PlatformOpKind::FileReadSomeDeadline => "mn_pio_file_read_some_deadline",
+        PlatformOpKind::FileWriteSomeDeadline => "mn_pio_file_write_some_deadline",
+        PlatformOpKind::FileStageRegisterW16 => "mn_pio_file_stage_register_w16",
         PlatformOpKind::FileSeek => "mn_pio_file_seek",
         PlatformOpKind::FileTell => "mn_pio_file_tell",
         PlatformOpKind::FileHi => "mn_pio_file_hi",
@@ -407,6 +412,11 @@ pub const BUF_1147_KINDS: &[PlatformOpKind] = &[
     PlatformOpKind::MemViewWriteU8,
     // PLAN-1147 T-07: named-unsupported stub until the lane carries it.
     PlatformOpKind::FilePublishW16,
+    // PLAN-1180 T-03: real bodies supplied by `ace-collections-runtime` on the
+    // ordinary AC package lane; console/sched lanes keep honest stubs.
+    PlatformOpKind::FileReadSomeDeadline,
+    PlatformOpKind::FileWriteSomeDeadline,
+    PlatformOpKind::FileStageRegisterW16,
 ];
 
 /// PLAN-973: the shim signature for a sys973 kind, derived from the

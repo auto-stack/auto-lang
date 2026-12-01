@@ -1241,6 +1241,47 @@ pub fn default_stdlib_port_catalog(runtime_source: &str) -> StdlibPortCatalog {
                 "int",
                 "None",
             ),
+            // PLAN-1180 T-03: absolute monotonic deadline I/O + staging register.
+            mk(
+                "file.read_some_deadline",
+                "std.platform",
+                "file_read_some_deadline",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                "int",
+                "None",
+            ),
+            mk(
+                "file.write_some_deadline",
+                "std.platform",
+                "file_write_some_deadline",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_read_into_deadline",
+                "std.platform",
+                "net_tcp_read_into_deadline",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                "int",
+                "None",
+            ),
+            mk(
+                "net.tcp_write_region_deadline",
+                "std.platform",
+                "net_tcp_write_region_deadline",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 6],
+                "int",
+                "None",
+            ),
+            mk(
+                "file.stage_register_w16",
+                "std.platform",
+                "file_stage_register_w16",
+                vec![PortParamSpec { ty: "int", direction: ParamDirection::View }; 3],
+                "int",
+                "None",
+            ),
             // PLAN-1147 T-06: the transfer budget (ledger state).
             mk(
                 "transfer.begin",

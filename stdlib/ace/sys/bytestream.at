@@ -1,5 +1,7 @@
 use std.sysplat_win.pf_read_some
 use std.sysplat_win.pf_write_some
+use std.sysplat_win.pf_read_some_deadline
+use std.sysplat_win.pf_write_some_deadline
 use std.time.sleep_ms
 
 // ACE system library — streaming I/O contract (PLAN-1147 T-04, ruling 5).
@@ -21,6 +23,11 @@ use std.time.sleep_ms
 // WOULD-BLOCK: the port cannot make progress right now (retryable).
 pub fn ERR_WOULD() int {
     return -10
+}
+
+// Absolute monotonic deadline expired (distinct from -10 would-block and I/O errors).
+pub fn ERR_TIMEOUT() int {
+    return -11
 }
 
 // No progress: bounded retries or zero-byte writes exhausted (distinct from
@@ -130,6 +137,77 @@ fn write_block(write_h int, region int, n int) int {
             }
         } else {
             zeros = 0
+            written = written + w
+        }
+    }
+    return n
+}
+
+// PLAN-1180 T-03 (D-1147-03 ruling B): stream copy bounded by ONE caller-given
+// monotonic absolute deadline `(deadline_lo, deadline_hi)`. Short reads, short
+// writes, and retries reuse the same deadline without refreshing it; confirmed
+// progress is preserved and expiry returns ERR_TIMEOUT (-11).
+pub fn copy_stream_deadline(read_h int, write_h int, region int, chunk int, limit int, deadline_lo int, deadline_hi int) int {
+    if (chunk <= 0 || chunk > 65536 || limit < 0) {
+        return ERR_BAD_ARG()
+    }
+    var region_len = mem_logical_len(region)
+    if (region_len < chunk) {
+        return ERR_BAD_ARG()
+    }
+    var total = 0
+    var done = 0
+    for (done == 0) {
+        var want = chunk
+        if (limit > 0 && limit - total < want) {
+            want = limit - total
+        }
+        if (want == 0) {
+            done = 1
+        } else {
+            let n = pf_read_some_deadline(read_h, region, 0, want, deadline_lo, deadline_hi)
+            if (n < 0) {
+                if (n == -10) {
+                    let s = sleep_ms(1)
+                    if (s != 0) {
+                        return s
+                    }
+                } else {
+                    return n
+                }
+            } else {
+                if (n == 0) {
+                    done = 1
+                } else {
+                    let w = write_block_deadline(write_h, region, n, deadline_lo, deadline_hi)
+                    if (w != n) {
+                        return w
+                    }
+                    total = total + n
+                }
+            }
+        }
+    }
+    return total
+}
+
+fn write_block_deadline(write_h int, region int, n int, deadline_lo int, deadline_hi int) int {
+    var written = 0
+    for (written < n) {
+        let w = pf_write_some_deadline(write_h, region, written, n - written, deadline_lo, deadline_hi)
+        if (w <= 0) {
+            if (w == -10) {
+                let s = sleep_ms(1)
+                if (s != 0) {
+                    return s
+                }
+            } else {
+                if (w == 0) {
+                    return ERR_STALLED()
+                }
+                return w
+            }
+        } else {
             written = written + w
         }
     }

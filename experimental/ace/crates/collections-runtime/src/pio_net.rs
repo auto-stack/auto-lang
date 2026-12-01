@@ -5,7 +5,8 @@
 //! for an authorized, net-reachable build.
 
 use crate::pio_1147::{
-    mn_pio_local_find_slot, mn_pio_state_address, mn_pio_xfer_state_address, PioRecord,
+    combine_deadline_ms, mn_pio_local_find_slot, mn_pio_state_address, mn_pio_xfer_state_address,
+    PioRecord,
 };
 use core::mem::size_of;
 use core::ptr::{addr_of_mut, null, null_mut};
@@ -15,6 +16,7 @@ const INVALID_VALUE: i32 = -7;
 const OS_FAILED: i32 = -8;
 const BUDGET: i32 = -9;
 const RETRY: i32 = -10;
+const TIMEOUT: i32 = -11;
 
 const MAX_SOCKETS: u32 = 16;
 const MAX_CALL_BYTES: i32 = 65_536;
@@ -458,6 +460,134 @@ pub unsafe extern "system" fn mn_pio_net_write_region(
         return code;
     }
     write_bytes(sock, buf, len)
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_read_into_deadline(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return INVALID_VALUE;
+    }
+    if off < 0 || len < 0 {
+        return INVALID_BOUNDS;
+    }
+    let sock = match record(handle, KIND_SOCKET) {
+        Ok(slot) => (*slot).address,
+        Err(code) => return code,
+    };
+    let buf = match region_buffer(region, off, len) {
+        Ok(ptr) => ptr,
+        Err(code) => return code,
+    };
+    if len == 0 {
+        return 0;
+    }
+    if mono_ms_now() >= deadline_ms {
+        return TIMEOUT;
+    }
+    if let Err(code) = charge_net_budget(len) {
+        return code;
+    }
+    loop {
+        let received = recv(sock, buf, len, 0);
+        if received >= 0 {
+            return received;
+        }
+        let code = WSAGetLastError();
+        if code != WSAEWOULDBLOCK {
+            return os_error(code);
+        }
+        let left = deadline_ms - mono_ms_now();
+        if left <= 0 {
+            return TIMEOUT;
+        }
+        let step = left.min(25) as i32;
+        match ready(sock, POLLRDNORM, step) {
+            Ok(()) | Err(RETRY) => {
+                if mono_ms_now() >= deadline_ms {
+                    let last = recv(sock, buf, len, 0);
+                    if last >= 0 {
+                        return last;
+                    }
+                    let c2 = WSAGetLastError();
+                    return if c2 == WSAEWOULDBLOCK {
+                        TIMEOUT
+                    } else {
+                        os_error(c2)
+                    };
+                }
+            }
+            Err(err) => return err,
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn mn_pio_net_write_region_deadline(
+    handle: i32,
+    region: i32,
+    off: i32,
+    len: i32,
+    deadline_lo: i32,
+    deadline_hi: i32,
+) -> i32 {
+    let deadline_ms = combine_deadline_ms(deadline_lo, deadline_hi);
+    if deadline_ms < 0 {
+        return INVALID_VALUE;
+    }
+    if off < 0 || len < 0 {
+        return INVALID_BOUNDS;
+    }
+    let sock = match record(handle, KIND_SOCKET) {
+        Ok(slot) => (*slot).address,
+        Err(code) => return code,
+    };
+    let buf = match region_buffer(region, off, len) {
+        Ok(ptr) => ptr,
+        Err(code) => return code,
+    };
+    if len == 0 {
+        return 0;
+    }
+    if mono_ms_now() >= deadline_ms {
+        return TIMEOUT;
+    }
+    if let Err(code) = charge_net_budget(len) {
+        return code;
+    }
+    let mut total = 0;
+    while total < len {
+        let sent = send(sock, buf.add(total as usize), len - total, 0);
+        if sent > 0 {
+            total += sent;
+            continue;
+        }
+        let code = if sent == 0 {
+            WSAECONNRESET
+        } else {
+            WSAGetLastError()
+        };
+        if code != WSAEWOULDBLOCK {
+            return if total > 0 { total } else { os_error(code) };
+        }
+        let left = deadline_ms - mono_ms_now();
+        if left <= 0 {
+            return if total > 0 { total } else { TIMEOUT };
+        }
+        let step = left.min(25) as i32;
+        match ready(sock, POLLWRNORM, step) {
+            Ok(()) | Err(RETRY) => {}
+            Err(err) => return if total > 0 { total } else { err },
+        }
+    }
+    total
 }
 
 #[no_mangle]

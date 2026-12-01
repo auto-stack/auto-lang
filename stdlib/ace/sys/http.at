@@ -1,6 +1,7 @@
 use std.text.char_code_at
 use std.bytes.decode_utf8
 use std.httpfile.download_to_staging
+use std.httpfile.download_to_staging_deadline
 use std.httpfile.resume_into_staging
 use std.httpfile.upload_file
 use std.httpfile.copy_prefix
@@ -12,6 +13,9 @@ use std.sysplat_win.pf_size32
 use std.sysplat_win.pf_close
 use std.sysplat_win.pf_delete
 use std.sysplat_win.pf_publish
+use std.sysplat_win.pf_stage_register
+use std.sysplat_win.pf_deadline_add_lo
+use std.sysplat_win.pf_deadline_add_hi
 use std.sysplat_win.OPEN_READ
 
 // ACE system library — HTTP file transfer compatibility entries (PLAN-1147
@@ -321,13 +325,53 @@ fn download_into(url Str, path Str, receipt int) int {
     if (host.len() == 0) {
         return -1
     }
+    let _reg = pf_stage_register(staging.clone())
     let rc = download_to_staging(host, port, req, staging.clone(), receipt)
     if (rc != 0) {
         let d = pf_delete(staging.clone())
         return dl_class(rc, receipt)
     }
-    let done_ok = pf_publish(staging, path, 0)
+    let done_ok = pf_publish(staging.clone(), path, 0)
     if (done_ok != 0) {
+        let _d2 = pf_delete(staging)
+        return 4
+    }
+    return 0
+}
+
+/// PLAN-1180 T-03: deadline-bounded download (`timeout_ms` converted once into
+/// an absolute monotonic deadline reused across all reads/writes). Returns 0 on
+/// published success, `-11` on timeout, or positive error class on other failures.
+pub fn download_deadline(url Str, path Str, timeout_ms int) int {
+    if (timeout_ms < 0) {
+        return -7
+    }
+    let req = List<int>.new()
+    let hostb = List<int>.new()
+    let port = get_request(url, req, hostb)
+    if (port <= 0) {
+        return 4
+    }
+    let host = str_or(decode_utf8(hostb), "")
+    if (host.len() == 0) {
+        return 4
+    }
+    let now_lo = clock_mono_ms()
+    let now_hi = clock_hi()
+    let dlo = pf_deadline_add_lo(now_lo, timeout_ms)
+    let dhi = pf_deadline_add_hi(now_lo, now_hi, timeout_ms)
+    let staging = path.clone() + ".part"
+    let rc = download_to_staging_deadline(host, port, req, staging.clone(), 0, dlo, dhi)
+    if (rc != 0) {
+        let _d = pf_delete(staging)
+        if (rc == -11) {
+            return -11
+        }
+        return dl_class(rc, 0)
+    }
+    let done_ok = pf_publish(staging.clone(), path, 0)
+    if (done_ok != 0) {
+        let _d2 = pf_delete(staging)
         return 4
     }
     return 0
@@ -369,13 +413,15 @@ fn restart_download(url Str, path Str, staging Str, receipt int) int {
         return -1
     }
     let host = str_or(decode_utf8(hostb), "")
+    let _reg = pf_stage_register(staging.clone())
     let rc = download_to_staging(host, port, req, staging.clone(), receipt)
     if (rc != 0) {
         let d = pf_delete(staging.clone())
         return dl_class(rc, receipt)
     }
-    let done_ok = pf_publish(staging, path, 0)
+    let done_ok = pf_publish(staging.clone(), path, 0)
     if (done_ok != 0) {
+        let _d2 = pf_delete(staging)
         return 4
     }
     return 0
@@ -400,6 +446,7 @@ pub fn download_resume(url Str, path Str, offset int) bool {
         return false
     }
     let staging = path.clone() + ".part"
+    let _reg = pf_stage_register(staging.clone())
     let pre = copy_prefix(path.clone(), staging.clone(), offset)
     if (pre != offset) {
         let d0 = pf_delete(staging.clone())
@@ -416,8 +463,12 @@ pub fn download_resume(url Str, path Str, offset int) bool {
         let d2 = pf_delete(staging.clone())
         return false
     }
-    let done_ok = pf_publish(staging, path, 0)
-    return done_ok == 0
+    let done_ok = pf_publish(staging.clone(), path, 0)
+    if (done_ok != 0) {
+        let _d3 = pf_delete(staging)
+        return false
+    }
+    return true
 }
 
 // ---- C-03: multipart upload ---------------------------------------------

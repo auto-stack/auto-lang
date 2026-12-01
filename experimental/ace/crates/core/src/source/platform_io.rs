@@ -501,6 +501,44 @@ pub const PLATFORM_SOURCE_OPS: &[PlatformSourceOp] = &[
         result: VT::I32,
         capability: CAP_PATH,
     },
+    // PLAN-1180 T-03 (D-1147-03 ruling B): absolute monotonic-clock deadline
+    // I/O primitives (deadline_lo, deadline_hi in monotonic ms -> -11 on
+    // expiry) and staging registration for post-run / cancel cleanup.
+    PlatformSourceOp {
+        callee: "file_read_some_deadline",
+        symbol: "auto.platform.file.read_some_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_FILE,
+    },
+    PlatformSourceOp {
+        callee: "file_write_some_deadline",
+        symbol: "auto.platform.file.write_some_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_FILE,
+    },
+    PlatformSourceOp {
+        callee: "net_tcp_read_into_deadline",
+        symbol: "auto.platform.net.tcp_read_into_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_READ,
+    },
+    PlatformSourceOp {
+        callee: "net_tcp_write_region_deadline",
+        symbol: "auto.platform.net.tcp_write_region_deadline.v1",
+        params: P_6I32,
+        result: VT::I32,
+        capability: CAP_NET_WRITE,
+    },
+    PlatformSourceOp {
+        callee: "file_stage_register_w16",
+        symbol: "auto.platform.file.stage_register_w16.v1",
+        params: P_3I32,
+        result: VT::I32,
+        capability: CAP_PATH,
+    },
     PlatformSourceOp {
         callee: "file_replace_bytes",
         symbol: "auto.platform.file.replace_bytes.v1",
