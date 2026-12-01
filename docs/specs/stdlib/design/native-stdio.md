@@ -28,11 +28,13 @@ EAGAIN（11）立即返错不忙等；write 成功 0 且有剩余→有界重试
 | 路径 | 状态 | 证据/边界 |
 |---|---|---|
 | AV/native | implemented | Win32 backend（1039 增量 console_kind/console_write16）；AV console lane run_platform；OUT-01/03 捕获 oracle |
-| AC | implemented | COFF/ELF shim 同操作（kernel32 GetConsoleMode/WriteConsoleW + Linux write）；真实 PE/WSL ELF 运行；导入闭包审计 |
+| AC | implemented | COFF/ELF shim 同操作（kernel32 GetConsoleMode/WriteConsoleW + Linux write）；Windows 原生 PE 与独立 Linux VM 原生 ELF 运行；导入闭包审计 |
 | A2R | implemented | 生成工程 Rust runtime 桩（`a2x_*`；extern system WriteConsoleW）；rustc 真跑 |
 | A2PY | implemented | Python 端口（PEP 528 控制台路径；buffer.write 字节 sink）；真 OS Python 真跑 |
 | 原 A2C | implemented | C runtime 桩（static inline；cl 真跑）；与 AV/C 共享 C 来源的装配位就绪 |
 | AV/C、AV/Rust | pending | 具名阻塞：包装配面拒绝 use.rs（binding.rs "belongs to the single-module source surface"）+ 967 F0 已纳帧仅单 &str→i32/bool/Option；解锁=967 包级 foreign 准入+富帧 |
+
+Linux 验收按 [ACE Linux 原生专组](../../auto-test-case/ace-linux-suite.md) 执行。Windows 交叉构建与 VM 实跑分账。AV runner 与 AC ELF 分别核对双流 UTF-8/NUL 原始字节，AC 断管控制核对默认 SIGPIPE（信号 13）。1041 的 WSL 回执留作历史来源。
 
 **共享算法**：UTF-8→UTF-16LE 转换、分块（4096 UTF-8 字节/块，提交块不拆代理对，
 OS 停在代理对内时保留剩余单元续发、只确认完整标量）、EINTR/WriteZero 循环全部

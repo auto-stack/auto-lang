@@ -46,19 +46,14 @@
   dirfd、路径界（≤4096、拒内嵌 NUL）、每次/累计字节预算。路径 NUL 终止只在 OS 边界。
 - 边界：完整公共 File/path 合同归 973；本缝不注册公共 provider，不冻结 Storage。
 
-## 4. 验收环境（WSL2，2026-11-14 用户约束）
+## 4. 验收环境（原生 Linux x86-64）
 
-- 当前唯一 Linux 验收渠道为 **WSL2**（T-01 冻结：Ubuntu-22.04、kernel
-  6.18.58.1-microsoft-standard-WSL2、x86_64；`wsl.exe --exec` 传播子退出码、`wslpath`
-  运行时解析、`/mnt/*` 为 9p——DrvFs 语义不外推完整 POSIX）。
-- **AC 执行**：测试内 `wsl.exe --distribution <显式发行版> --exec`；目标进程经
-  `/bin/sh -c 'echo $$ > pid; exec ...'` 定点记录；截止时杀 wsl.exe 侧后按记录 PID
-  精确清理（绝不 `wsl --shutdown`/终止整发行版）；stdout/stderr 原始字节保真（UTF-8/NUL）。
-- **AV Linux**：静态 musl 二进制 `mn-linux-av-runner`（`x86_64-unknown-linux-musl`，
-  rust-lld 链接，无外部 Linux 工具链）在 WSL 内重验证 console ABC 后以真 Linux 后端执行；
-  入口结果经 summary 文件回传（runner exit 0 = infra OK，guest 失败不与 runner 混淆）。
-- **回归**：Windows 腿独立通过；构建 host 与执行 target 分账。证据限定该 WSL2 环境，
-  不冒裸机/全部发行版/GUI/性能认证；WSL1 不可替代（其时按 Infra/pending 记录）。
+- Linux 专项通过 [ACE Linux 原生专组](../auto-test-case/ace-linux-suite.md) 在独立 Aunix VM 验收。
+  Windows 交叉构建调试产物并交付。VM 校验清单、源身份与目标 ABI 后用本地绝对路径直接执行。
+- AC 目标是 freestanding 静态 ELF。实跑记录双流原始字节、退出/信号与单独受管的进程组清理。
+  Windows PE twin 独立保留。
+- AV 的静态 musl `mn-linux-av-runner` 执行同源 console ABC。宿主退出与 summary 的 guest 结果分别核对。
+- 1040 的 Ubuntu-22.04/WSL2 回执保留历史来源。当前专组在 WSL 上于任何准备前拒绝。
 
 ## 5. 边界与未交项
 

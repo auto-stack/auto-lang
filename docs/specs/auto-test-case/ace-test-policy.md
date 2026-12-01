@@ -62,6 +62,8 @@ source-bound 准备+运行分账。纯 Python 回合/干扰核算（2 例）留 
 13项历史清单保持13项，并非所有PERF的白名单；新增归类的正式压力通过命名空间自动纳入。
 源CT服务包ace-source-cte已显式加入正式套件Cargo目标，防止只依赖编译而漏跑其原规模CT见证。
 
+平台是独立的选择轴。Windows 常规与 PERF 入口均排除 Linux 专项命名空间。Linux 测试在专用原生 Linux 环境显式跑，Linux 性能用例归原专项 owner 按其冻结样本、阈值及平台条件组织。分组与交付约定见 [ACE Linux 原生专组](ace-linux-suite.md)。
+
 
 ## 成本验收与优化边界（PLAN-1017 r5）
 
@@ -79,7 +81,7 @@ ACE M2 完成后的后继包。守恒口径=效果守恒（逐例记录覆盖不
 
 - **逐模块预算**见 [ace-regular-test-budget.md](ace-regular-test-budget.md)：21 个 ACE 职责组的
   完整单组调用以 `T_warm ≤120s` 验收、`≤60s` 为目标；`::performance::` 排除，正式只用
-  `cargo t ace-perf`；Linux/WSL 腿归 PLAN-1061。
+  `cargo t ace-perf`。Linux 项目由原生 Linux 独立验收。
 - **正式迁移实际发生**：`source_foreign::performance::source_foreign_warm_body_edit_p90_gate`
   与 `av_closures_incremental::performance::av_closures_incremental_warm_edit_p90` 迁入既有
   `mod performance`，`cargo t ace-perf` 发现集合 94 → **96**，普通集合 286→285 / 1126→1125
