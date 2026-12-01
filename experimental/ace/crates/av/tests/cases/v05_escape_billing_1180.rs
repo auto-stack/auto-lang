@@ -249,6 +249,53 @@ fn v05_1180_path_escape_rnt_segments_av() {
     run_path_escape_pair("rnt_segments", &["run", "notes", "transfer", "payload.bin"]);
 }
 
+/// V-05 / 1147 V-03 silent-escape control: the prefix directory IS properly
+/// escaped, and ONLY the `\run\notes\transfer` tail is missing one escape
+/// layer — so `\r`, `\n`, `\t` pass Auto's escape whitelist as CR/LF/TAB and
+/// compile cleanly! Verifies the mangled path fails at runtime and the true
+/// target path `root\run\notes\transfer\payload.bin` is NEVER committed.
+#[test]
+fn v05_1180_path_escape_rnt_silent_mangle_av() {
+    let t0 = Instant::now();
+    let root = scratch("esc_rnt_silent");
+    let dst = root
+        .join("run")
+        .join("notes")
+        .join("transfer")
+        .join("payload.bin");
+    std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+    let body = sample_body(180);
+    let prefix_escaped = escape_auto_str_literal(&raw_windows_path(&root));
+    // Prefix is valid `\\`; ONLY `\run\notes\transfer` drops one escape layer
+    // (`\r`, `\n`, `\t` are valid Auto escapes -> CR, LF, TAB!).
+    let mangled_literal = format!("{prefix_escaped}\\run\\notes\\transfer\\\\payload.bin");
+    let (addr, peer) = http_200_peer(body);
+    let src = compat_download_with_literal(addr.port(), &mangled_literal);
+    let prod = try_compile_av(&src)
+        .expect("prefix-escaped + raw \\r/\\n/\\t tail must compile (proving silent mis-concatenation)");
+    let v = run_av(&prod, "esc_rnt_silent_run");
+    let _ = std::net::TcpStream::connect(addr);
+    let _ = peer.join().unwrap();
+    assert_ne!(
+        v,
+        Value::I32(0),
+        "mangled CR/LF/TAB path must fail at runtime (never report download=true): {v:?}"
+    );
+    assert!(
+        !dst.exists(),
+        "real target must NOT be committed by mangled path"
+    );
+    assert!(
+        !PathBuf::from(format!("{}.part", dst.display())).exists(),
+        "no staging file under real target dir"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    eprintln!(
+        "[v05_1180] silent \\r/\\n/\\t mangle control PASS elapsed={:.3}s v={v:?}",
+        t0.elapsed().as_secs_f64()
+    );
+}
+
 /// Slow fragmented HTTP peer: sends the response header in two pieces with a
 /// 600ms pause (longer than AV's 500ms silent window, guaranteeing at least
 /// one retried `-10` read) and then splits the 300-byte body into three short
