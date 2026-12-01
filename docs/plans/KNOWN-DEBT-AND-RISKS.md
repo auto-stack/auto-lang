@@ -7161,34 +7161,37 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 
 
-## D-1147-03 — 带期限的 I/O 与发布事务取消（OPEN，2026-12-01 PLAN-1147 T-11 复审登记）
+## D-1147-03 — 带期限的 I/O 与发布事务取消（CLOSED，2026-12-02 PLAN-1180 交付 `ba3dd8e1e7`）
 
 - **现象**：`-10` 只表示"暂未就绪"（静默窗），文件与网络读没有调用方期限，Auto 层看不到取消（只表现为整次运行终止）；因此 AC-02 要求的"暂未就绪/超时/取消/I/O 错误/不支持"五态里，超时与取消两态不可区分，"发布前取消保住目标并清理 staging、发布成功后迟到取消按已提交处理"也没有实现载体。
 - **候选项**（详见计划 §10 T-04 决策记录）：(A) 新增 `platform.cancel.poll.v1` 并给被取消操作一个与旧码不同的具名状态；(B) 新增带调用方期限的读写（超时返回 `-11`），取消维持运行终止语义；(C) 规范裁定取消只在宿主层可观察，Auto 层只需区分暂未就绪/超时/I/O 错误。
 - **裁定**：选 B。带期限的读写用单调时钟绝对期限，重试复用同一截止点。暂未就绪仍为 `-10`，期限到期为 `-11`，I/O 错误和不支持沿原码区分。宿主取消仍表现为本次运行的具名终态。历史异步句柄的取消合同沿原规范。
-- **owner**：[PLAN-1180 T-03/T-05](1180-m2-ac-network-and-transfer-completion.md) 的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
+- **owner**：[PLAN-1180 T-03/T-05](archive/1180-m2-ac-network-and-transfer-completion.md) 的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
 - **关闭条件**：慢源及分块读写测得暂未就绪、到期和 I/O 错误各自的终态；逾期重试不能刷新截止点。提交前取消保留旧目标，等待在途写结束并清理 staging，清理失败报告可追踪路径。原子发布成功后的迟到取消保留已提交结果。到期与取消均有独立时序用例及资源回收证据。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：四端（AV/AC 真实 PE/A2R 真 `rustc`/A2PY 真 Python）交付 `file_{read,write}_some_deadline`、`net_tcp_{read_into,write_region}_deadline`、`file_stage_register_w16` 与 `bytestream.copy_stream_deadline`/`http.download_deadline`；`deadline_cancel_1180`（10/10）与 `ac_http_1180` V-03/V-04（2/2）全过，慢 TCP/真命名管道/慢 sink/HTTP 期限 `-11` 与提交前后取消及受控清理失败报路径（AV Win32 err 32、AC/A2R/A2PY `staging.cleanup-failed`）均已验证。
 
-## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（OPEN，2026-12-01 PLAN-1147 T-10 回放登记，基面既有）
+## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（CLOSED，2026-12-02 PLAN-1180 T-06 交付 `ba3dd8e1e7`）
 
 - **现象**：`io_seam_1147_av_console_lane_tcp_region_roundtrip` 与 `io_seam_1147_ac_console_lane_controls` 在 `ace_av::console_host::compile` 处报 ``source.syntax: expected statement, found `use` ``（stage text），来自前门准入的 Scalar profile 扫描；探针 `tcp_raw_src` 首行是 `use std.time.sleep_ms`（T-05 为非阻塞读重试加的），而 console 前门不接受模块导入。
 - **已排除**：把 HTTP 模块临时放回常驻 sys 集后两条仍红；`io_seam_1147.rs` 自 `c0ec7035f4` 起未改动，core 的 `adapter.rs`/`cst/project.rs`/grammar 在同期无提交。故与 T-09/T-10 的改动无关，是 T-05 探针与 console 前门 profile 的既存冲突。
-- **owner**：console 车道维护者 / 1147 T-05 探针作者，在 [PLAN-1180 T-06](1180-m2-ac-network-and-transfer-completion.md) 跟踪两例处置。
+- **owner**：console 车道维护者 / 1147 T-05 探针作者，在 [PLAN-1180 T-06](archive/1180-m2-ac-network-and-transfer-completion.md) 跟踪两例处置。
 - **关闭条件**：两条用例按预期通过（AV 侧 exit 6、AC 侧 `native.net-unsupported`），或按裁定把 console TCP 诊断从用例中移除并具名说明。AC 普通车道网络体归 D-1147-04。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：`tcp_raw_src` 改用内置 `sleep_ms` 平台原语并在 `net_grants()` 补入 `platform.clock`，保留全部 TCP 字节与关闭断言；冻结提交复跑 `io_seam_1147_av_console_lane_tcp_region_roundtrip`（0.246s PASS exit 6）与 `io_seam_1147_ac_console_lane_controls`（1.677s PASS `native.net-unsupported`）双绿。
 
-## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记）
+## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记；2026-12-02 PLAN-1180 T-04 回归已核）
 
 - **现象**：`platform_io.rs::transfer_charge` 在 net 读点按**请求长度**记账，一次 `read` 请求 4096 而只交付 58 字节时，`transfer_stat(2)` 仍记 4096。该次差额为 4038，单次差额受请求窗口约束，多次短读或已计费的重试会累积。
-- **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。
-- **owner**：平台 I/O 账本维护者。[PLAN-1180 T-04](1180-m2-ac-network-and-transfer-completion.md) 验证现行计费合同。
+- **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。**PLAN-1180 T-04（`ba3dd8e1e7`）实证复核**：`v05_1180_d1147_02_short_read_and_retry_billing_av` 实测分段短读+`-10` 重试累积 `slack=12529` 字节且收据精确记头/体/载荷，`v05_1180_d1147_02_tight_budget_refuses_dispatch_av` 验证 4096 紧限额在读派发前以 `-9`（91409）拒出；维持现行合同 OPEN，等待精确 wire 计费的另案触发条件。
+- **owner**：平台 I/O 账本维护者。[PLAN-1180 T-04](archive/1180-m2-ac-network-and-transfer-completion.md) 已完成现行计费合同回归。
 - **关闭条件**：若将来要求 wire 精确账，改为按实际交付记账并同时提供“请求量”指标；关闭前保持现状与现有断言。
 
-## D-1147-04 — AC 普通车道的 WinSock 链接与导入审计（OPEN，2026-12-01 PLAN-1147 后继）
+## D-1147-04 — AC 普通车道的 WinSock 链接与导入审计（CLOSED，2026-12-02 PLAN-1180 交付 `ba3dd8e1e7`）
 
 - **现象**：同一普通包的授权文件正控已在真实 Windows PE 上通过。网络 shim 未接入该路由，现行 PE 导入审计会拒绝 `ws2_32.dll`。诊断和基面见 [1147 §9](archive/1147-m2-byte-buffers-stream-io-file-transfer.md)。
 - **裁定**：选 (a)。只有实际可达且已显式授权的网络平台调用才选择普通 AC 的网络链接与审计策略。由链接后的真实 PE 核定 `ws2_32.dll` 所需的最小实名符号集，按既有审计纪律拒绝额外 DLL、符号和序号导入。默认及仅文件路由继续使用原策略。
-- **owner**：[PLAN-1180 T-02/T-05](1180-m2-ac-network-and-transfer-completion.md) 的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
+- **owner**：[PLAN-1180 T-02/T-05](archive/1180-m2-ac-network-and-transfer-completion.md) 的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
 - **关闭条件**：同一普通包在明确授权下构建并审计真实 PE，先通过 TCP 回环，再验证 1147 的同源 HTTP 下载、续传、上传和提交失败负例。无授权或仅文件授权时在执行前拒绝网络能力，未使用的声明不扩大导入集，额外 WinSock 符号触发审计失败。归档时将实际支持范围写进 stdlib 规范。
+- **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：`ace-collections-runtime/src/{pio_1147,pio_net}.rs` 通过 `raw-dylib` 实名导入 13 个最小客户端 `ws2_32.dll` 符号（无序号导入），`closures_driver.rs` 按可达且受权网络调用自动选 `audit_ordinary_net_pe_imports` / `audit_ordinary_pe_imports`；`ac_net_1180`（2/2）、`ac_http_1180`（5/5）与 `platform_io::plan1180_pe_audit_tests`（实链 `WSASocketW` 禁止符号与 SDK `bind` 序号导入拒测）全过，规范已沉淀至 `ace-byte-stream-io.md`/`m2-stdlib-network.md`/`http-file-transfer.md`。
 
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
 
