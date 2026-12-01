@@ -18,6 +18,7 @@ use std::sync::Mutex;
 
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_native::acmod_host::{HostArg, HostFrame, HostTable, SERVICES};
+use ace_core::source::packages::PackageModuleInput;
 use ace_native::{acmod, acmod_host, acmod_load};
 
 const IMMEDIATE: &str = r#"
@@ -108,8 +109,10 @@ fn caps() -> Vec<String> {
         "json.value/1".to_string(),
         "http.client/1".to_string(),
         "widget.editor/1".to_string(),
-        // The page bridge the AutoUI host grants (lists on the root lane).
+        "widget.host/1".to_string(),
+        // The page bridge the AutoUI host grants.
         "ac.source.page-only-type-bridge/1".to_string(),
+        ace_core::source::packages::PACKAGES_CAPABILITY.to_string(),
     ]
 }
 
@@ -212,9 +215,19 @@ impl Lane {
         let (text, collections) = libs().expect("prepared runtimes");
         let dir = std::env::temp_dir().join(format!("acmod-host-lane-{}-{stem}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let product = acmod::build_root(
-            source,
-            &format!("{stem}.at"),
+        // The package lane, as the pages reach the root builder: a `node`
+        // with a list cell flips the single-source lane to the `Auto`
+        // profile, where the host primitives are not admitted.
+        let units = vec![PackageModuleInput {
+            package: "app".to_string(),
+            version: "1.0.0".to_string(),
+            id: "app".to_string(),
+            source: source.to_string(),
+            provider: None,
+        }];
+        let product = acmod::build_root_package(
+            &units,
+            "app::app",
             LegacyWidgetAlias::Accept,
             &caps(),
             &dir,
@@ -360,10 +373,9 @@ impl Lane {
         String::from_utf8(buf).expect("utf8")
     }
 
-    /// A list cell's field frame answers its element count.
+    /// A list cell's field frame writes its element count as an `i32`.
     fn list_len(&mut self, name: &str) -> i32 {
-        let mut status = 0;
-        self.field(name, std::ptr::null_mut(), 0, &mut status)
+        self.read_int(name) as i32
     }
 }
 
