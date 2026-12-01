@@ -1324,11 +1324,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let off = self.path_offset_of(ty, p)? as i32;
             let d = self.addr_plus(dst, off);
             let sp = self.addr_plus(src, off);
-            let r = self.coll_i32_call(
-                "mn_coll_clone",
-                &[types::I64, types::I64],
-                &[d, sp],
-            )?;
+            let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
             let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
             self.negative_guard_reason(r, 23)?;
         }

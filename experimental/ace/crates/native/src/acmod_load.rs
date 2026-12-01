@@ -389,7 +389,9 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
                     .ok_or_else(|| mismatch("receipt `host_services[].sig` is not a string"))?;
                 let capability = row_field(row, "host_services", "capability")?
                     .as_str()
-                    .ok_or_else(|| mismatch("receipt `host_services[].capability` is not a string"))?;
+                    .ok_or_else(|| {
+                        mismatch("receipt `host_services[].capability` is not a string")
+                    })?;
                 let suspend = row_field(row, "host_services", "suspend")?
                     .as_bool()
                     .ok_or_else(|| mismatch("receipt `host_services[].suspend` is not a bool"))?;

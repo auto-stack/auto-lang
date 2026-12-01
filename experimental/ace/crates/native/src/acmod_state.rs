@@ -185,7 +185,11 @@ fn queue_capacity(module: &MirModule) -> u32 {
             _ => 0,
         }
     };
-    let str_cells = module.globals.iter().map(|g| text_leaves(g.ty)).sum::<u32>();
+    let str_cells = module
+        .globals
+        .iter()
+        .map(|g| text_leaves(g.ty))
+        .sum::<u32>();
     let mut worst = 16;
     for func in &module.funcs {
         let mut sites = 0u32;
@@ -688,8 +692,12 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                     let host = fb.ins().iadd_imm(state, i64::from(layout.host_off));
                     fb.ins().store(flags, zero, host, 0);
                     fb.ins().store(flags, zero, host, 8);
-                    let list_offsets: Vec<u32> =
-                        layout.cells.iter().filter(|c| c.is_list).map(|c| c.offset).collect();
+                    let list_offsets: Vec<u32> = layout
+                        .cells
+                        .iter()
+                        .filter(|c| c.is_list)
+                        .map(|c| c.offset)
+                        .collect();
                     for index in 0..layout.list_count {
                         let entry = fb.ins().iadd_imm(
                             state,
@@ -698,8 +706,9 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         );
                         fb.ins().store(flags, zero, entry, 0);
                         fb.ins().store(flags, zero, entry, 8);
-                        let offset =
-                            fb.ins().iconst(types::I64, i64::from(list_offsets[index as usize]));
+                        let offset = fb
+                            .ins()
+                            .iconst(types::I64, i64::from(list_offsets[index as usize]));
                         fb.ins().store(flags, offset, entry, 16);
                     }
                 }
@@ -804,8 +813,11 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 }
                 // `abi`, `count` and `call` must describe this catalog.
                 let abi = fb.ins().load(types::I32, flags, table, 0);
-                let wrong_abi =
-                    fb.ins().icmp_imm(IntCC::NotEqual, abi, i64::from(crate::acmod_host::TABLE_ABI));
+                let wrong_abi = fb.ins().icmp_imm(
+                    IntCC::NotEqual,
+                    abi,
+                    i64::from(crate::acmod_host::TABLE_ABI),
+                );
                 refuse_unless!(wrong_abi, crate::acmod_host::ST_FRAME);
                 let count = fb.ins().load(types::I32, flags, table, 4);
                 let wrong_count = fb.ins().icmp_imm(
@@ -1508,7 +1520,9 @@ pub fn emit_entry_wrapper_coff(
                 let status = fb.inst_results(call)[0];
                 body_status = Some(status);
                 if host.suspend {
-                    let one = fb.ins().iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
+                    let one = fb
+                        .ins()
+                        .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
                     let suspended = fb.ins().icmp(IntCC::Equal, status, one);
                     let after = fb.create_block();
                     fb.ins().brif(suspended, post_suspend, &[], after, &[]);
@@ -1530,7 +1544,8 @@ pub fn emit_entry_wrapper_coff(
             let commit_status = call0!(commit_id);
             let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, commit_status, 0);
             let done = fb.create_block();
-            fb.ins().brif(bad, post_fail, &[commit_status.into()], done, &[]);
+            fb.ins()
+                .brif(bad, post_fail, &[commit_status.into()], done, &[]);
             fb.switch_to_block(done);
             // The epoch is closed: the snapshots and the staged writes settle.
             if let Some((_, commit, _)) = lists {
@@ -1545,7 +1560,8 @@ pub fn emit_entry_wrapper_coff(
                 let status = call0!(commit);
                 let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
                 let keep = fb.create_block();
-                fb.ins().brif(bad, committed_fail, &[status.into()], keep, &[]);
+                fb.ins()
+                    .brif(bad, committed_fail, &[status.into()], keep, &[]);
                 fb.switch_to_block(keep);
             }
             let ok = fb.ins().iconst(types::I32, 0);
@@ -1581,7 +1597,9 @@ pub fn emit_entry_wrapper_coff(
             if let Some(id) = storage_rollback!() {
                 call0!(id);
             }
-            let one = fb.ins().iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
+            let one = fb
+                .ins()
+                .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
             fb.ins().return_(&[one]);
         }
     )?;

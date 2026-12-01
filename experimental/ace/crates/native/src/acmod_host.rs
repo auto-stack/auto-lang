@@ -104,33 +104,195 @@ macro_rules! service {
 /// The catalog. A service's id is its index here, so ids are stable across
 /// module builds and both sides derive them from the same list.
 pub const SERVICES: &[ServiceSpec] = &[
-    service!("auto.http.get.v1", "(str)->str", "http.client/1", true, TextText),
-    service!("auto.http.get-json.v1", "(str)->json", "http.client/1", true, TextJson),
-    service!("auto.http.post.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.post-json.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.put.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.put-json.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.patch.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.patch-json.v1", "(str,str)->str", "http.client/1", true, Text2Text),
-    service!("auto.http.delete.v1", "(str)->str", "http.client/1", true, TextText),
-    service!("auto.widget.editor.cursor-line.v1", "(str)->i32", "widget.editor/1", false, TextInt),
-    service!("auto.widget.editor.cursor-col.v1", "(str)->i32", "widget.editor/1", false, TextInt),
-    service!("auto.widget.editor.text.v1", "(str)->str", "widget.editor/1", false, TextText),
-    service!("auto.widget.editor.set-text.v1", "(str,str)->bool", "widget.editor/1", false, Text2Unit),
-    service!("auto.widget.editor.selection-len.v1", "(str)->i32", "widget.editor/1", false, TextInt),
-    service!("auto.widget.editor.undo.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.redo.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.select-all.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.cut.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.copy.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.paste.v1", "(str)->bool", "widget.editor/1", false, TextBool),
-    service!("auto.widget.editor.fold-toggle.v1", "(str,i32)->bool", "widget.editor/1", false, TextIntBool),
-    service!("auto.widget.editor.fold-hidden-count.v1", "(str)->i32", "widget.editor/1", false, TextInt),
-    service!("auto.widget.file.exists.v1", "(str)->bool", "widget.host/1", false, TextBool),
-    service!("auto.widget.file.read-text.v1", "(str)->str", "widget.host/1", false, TextText),
-    service!("auto.widget.file.write-text.v1", "(str,str)->unit", "widget.host/1", false, Text2Unit),
-    service!("auto.widget.fs.join.v1", "(str,str)->str", "widget.host/1", false, Text2Text),
-    service!("auto.widget.fs.tree.v1", "(str,i32)->str", "widget.host/1", false, TextIntText),
+    service!(
+        "auto.http.get.v1",
+        "(str)->str",
+        "http.client/1",
+        true,
+        TextText
+    ),
+    service!(
+        "auto.http.get-json.v1",
+        "(str)->json",
+        "http.client/1",
+        true,
+        TextJson
+    ),
+    service!(
+        "auto.http.post.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.post-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.put.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.put-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.patch.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.patch-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        Text2Text
+    ),
+    service!(
+        "auto.http.delete.v1",
+        "(str)->str",
+        "http.client/1",
+        true,
+        TextText
+    ),
+    service!(
+        "auto.widget.editor.cursor-line.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        TextInt
+    ),
+    service!(
+        "auto.widget.editor.cursor-col.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        TextInt
+    ),
+    service!(
+        "auto.widget.editor.text.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        TextText
+    ),
+    service!(
+        "auto.widget.editor.set-text.v1",
+        "(str,str)->bool",
+        "widget.editor/1",
+        false,
+        Text2Unit
+    ),
+    service!(
+        "auto.widget.editor.selection-len.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        TextInt
+    ),
+    service!(
+        "auto.widget.editor.undo.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.redo.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.select-all.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.cut.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.copy.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.paste.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.editor.fold-toggle.v1",
+        "(str,i32)->bool",
+        "widget.editor/1",
+        false,
+        TextIntBool
+    ),
+    service!(
+        "auto.widget.editor.fold-hidden-count.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        TextInt
+    ),
+    service!(
+        "auto.widget.file.exists.v1",
+        "(str)->bool",
+        "widget.host/1",
+        false,
+        TextBool
+    ),
+    service!(
+        "auto.widget.file.read-text.v1",
+        "(str)->str",
+        "widget.host/1",
+        false,
+        TextText
+    ),
+    service!(
+        "auto.widget.file.write-text.v1",
+        "(str,str)->unit",
+        "widget.host/1",
+        false,
+        Text2Unit
+    ),
+    service!(
+        "auto.widget.fs.join.v1",
+        "(str,str)->str",
+        "widget.host/1",
+        false,
+        Text2Text
+    ),
+    service!(
+        "auto.widget.fs.tree.v1",
+        "(str,i32)->str",
+        "widget.host/1",
+        false,
+        TextIntText
+    ),
 ];
 
 /// The id of a host service symbol, or `None` when it is not one.
@@ -186,7 +348,11 @@ pub struct HostTable {
 }
 
 impl HostTable {
-    pub fn new(count: u32, ctx: i64, call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32) -> Self {
+    pub fn new(
+        count: u32,
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
         HostTable {
             abi: TABLE_ABI,
             count,
@@ -251,7 +417,8 @@ pub fn profile(module: &MirModule) -> Profile {
     let mut services = BTreeSet::new();
     let mut direct = BTreeSet::new();
     let mut callers: Vec<(usize, usize)> = Vec::new();
-    let name_of = |target: usize| crate::symbols::function_symbol(&module.owner, &module.funcs[target].name);
+    let name_of =
+        |target: usize| crate::symbols::function_symbol(&module.owner, &module.funcs[target].name);
     for (fi, f) in module.funcs.iter().enumerate() {
         for b in &f.blocks {
             for i in &b.instrs {
@@ -296,7 +463,18 @@ pub fn profile(module: &MirModule) -> Profile {
     let by_name: Vec<(String, String)> = module
         .funcs
         .iter()
-        .map(|f| (name_of(module.funcs.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0)), f.name.clone()))
+        .map(|f| {
+            (
+                name_of(
+                    module
+                        .funcs
+                        .iter()
+                        .position(|g| std::ptr::eq(g, f))
+                        .unwrap_or(0),
+                ),
+                f.name.clone(),
+            )
+        })
         .collect();
     for (symbol, name) in by_name {
         if suspend.contains(&symbol) {

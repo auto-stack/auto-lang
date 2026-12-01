@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::acmod_host::{self as host, Shape};
-use crate::acmod_state::{HOST_FLAGS_OFF, HOST_SEQ_OFF, HOST_TABLE_OFF, HOST_FLAG_SUSPEND};
+use crate::acmod_state::{HOST_FLAGS_OFF, HOST_FLAG_SUSPEND, HOST_SEQ_OFF, HOST_TABLE_OFF};
 
 const KIND_TEXT: u64 = 1;
 const KIND_I64: u64 = 2;
@@ -37,9 +37,8 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .ok_or_else(|| "host service call without a state root".to_string())?;
         // The region's offset comes from the root build (the MODULE's
         // layout), never from this unit's.
-        let offset = crate::acmod_host::host_offset().ok_or_else(|| {
-            "ac.host.no-table: the module declares no host service".to_string()
-        })?;
+        let offset = crate::acmod_host::host_offset()
+            .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
         Ok(self.fb.ins().iadd_imm(state, i64::from(offset)))
     }
 
@@ -54,10 +53,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         self.fb.ins().store(flags, marked, at, 0);
         if self.status_channel {
             let fail = self.ensure_status_fail_block();
-            let one = self
-                .fb
-                .ins()
-                .iconst(types::I32, i64::from(host::SUSPENDED));
+            let one = self.fb.ins().iconst(types::I32, i64::from(host::SUSPENDED));
             self.fb.ins().jump(fail, &[one.into()]);
         } else {
             let exit = *self
@@ -81,10 +77,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             return Ok(());
         };
         let flags = MemFlags::new();
-        let at = self
-            .fb
-            .ins()
-            .iadd_imm(
+        let at = self.fb.ins().iadd_imm(
             self.state.unwrap(),
             i64::from(offset) + i64::from(HOST_FLAGS_OFF),
         );
@@ -145,11 +138,13 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let state = self
             .state
             .ok_or_else(|| "host service call without a state root".to_string())?;
-        let host_offset = crate::acmod_host::host_offset().ok_or_else(|| {
-            "ac.host.no-table: the module declares no host service".to_string()
-        })?;
+        let host_offset = crate::acmod_host::host_offset()
+            .ok_or_else(|| "ac.host.no-table: the module declares no host service".to_string())?;
         if args.len() > 4 {
-            return Err(format!("ac.host.frame: `{}` takes at most four arguments", spec.symbol));
+            return Err(format!(
+                "ac.host.frame: `{}` takes at most four arguments",
+                spec.symbol
+            ));
         }
         let flags = MemFlags::new();
         let host_region = self.fb.ins().iadd_imm(state, i64::from(host_offset));
@@ -174,7 +169,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
 
         // The service id must be inside the bound catalog.
         let count = self.fb.ins().load(types::I32, flags, table, T_COUNT as i32);
-        let outside = self.fb.ins().icmp_imm(IntCC::UnsignedLessThanOrEqual, count, i64::from(service));
+        let outside =
+            self.fb
+                .ins()
+                .icmp_imm(IntCC::UnsignedLessThanOrEqual, count, i64::from(service));
         let in_range = self.fb.create_block();
         let unsupported = self
             .fb
@@ -195,9 +193,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let frame = self.fb.ins().stack_addr(types::I64, frame_slot, 0);
         let zero64 = self.fb.ins().iconst(types::I64, 0);
         for word in 0..(host::FRAME_BYTES / 8) {
-            self.fb
-                .ins()
-                .store(flags, zero64, frame, (word * 8) as i32);
+            self.fb.ins().store(flags, zero64, frame, (word * 8) as i32);
         }
         let sig = self
             .unit
@@ -206,8 +202,14 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .and_then(|h| self.unit.sig_of(h.sig))
             .ok_or_else(|| format!("host import {host_import} signature missing"))?;
         // The catalog's shape and the call's MIR signature must agree.
-        let wants_text = matches!(shape, Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson);
-        let is_text = matches!(self.mir_type(sig.result)?, MirType::Str | MirType::StrView | MirType::Dyn);
+        let wants_text = matches!(
+            shape,
+            Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson
+        );
+        let is_text = matches!(
+            self.mir_type(sig.result)?,
+            MirType::Str | MirType::StrView | MirType::Dyn
+        );
         if wants_text != is_text {
             return Err(format!(
                 "ac.host.shape: `{}` is {} in the catalog but its result slot is {:?}",
@@ -227,10 +229,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         let argc = self.fb.ins().iconst(types::I32, args.len() as i64);
         self.fb.ins().store(flags, argc, frame, F_ARGC);
         for (index, (arg, pty)) in args.iter().zip(sig.params.iter()).enumerate() {
-            let at = self
-                .fb
-                .ins()
-                .iadd_imm(frame, i64::from(F_ARGS + index as i32 * host::ARG_BYTES as i32));
+            let at = self.fb.ins().iadd_imm(
+                frame,
+                i64::from(F_ARGS + index as i32 * host::ARG_BYTES as i32),
+            );
             let mir = self.mir_type(*pty)?.clone();
             let (kind, a, b): (u64, Value, Option<Value>) = match mir {
                 MirType::Str | MirType::StrView => {
@@ -240,7 +242,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     let v = self.fb.use_var(self.v_scalar(*arg)?);
                     (KIND_I64, self.fb.ins().uextend(types::I64, v), None)
                 }
-                MirType::I64 | MirType::U64 => (KIND_I64, self.fb.use_var(self.v_wide(*arg)?), None),
+                MirType::I64 | MirType::U64 => {
+                    (KIND_I64, self.fb.use_var(self.v_wide(*arg)?), None)
+                }
                 MirType::F64 => (KIND_F64, self.fb.use_var(self.v_wide(*arg)?), None),
                 other => {
                     return Err(format!(
@@ -258,10 +262,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         }
 
         // Every call takes the next sequence number of this attempt.
-        let seq_at = self
-            .fb
-            .ins()
-            .iadd_imm(host_region, i64::from(HOST_SEQ_OFF));
+        let seq_at = self.fb.ins().iadd_imm(host_region, i64::from(HOST_SEQ_OFF));
         let seq = self.fb.ins().load(types::I32, flags, seq_at, 0);
         let next = self.fb.ins().iadd_imm(seq, 1);
         self.fb.ins().store(flags, next, seq_at, 0);
@@ -290,10 +291,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
 
         // `1` is pending: the attempt suspends here.
         if spec.suspend {
-            let pending = self
-                .fb
-                .ins()
-                .icmp_imm(IntCC::Equal, status, i64::from(host::HOST_PENDING));
+            let pending =
+                self.fb
+                    .ins()
+                    .icmp_imm(IntCC::Equal, status, i64::from(host::HOST_PENDING));
             let answered = self.fb.create_block();
             let gone = self.fb.create_block();
             self.fb.ins().brif(pending, gone, &[], answered, &[]);
@@ -306,10 +307,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         // A negative answer is the call's named failure.
         let fail = self.ensure_status_fail_block();
         let ok = self.fb.create_block();
-        let failed = self
-            .fb
-            .ins()
-            .icmp_imm(IntCC::SignedLessThan, status, 0);
+        let failed = self.fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
         self.fb.ins().brif(failed, fail, &[status.into()], ok, &[]);
         self.fb.seal_block(ok);
         self.fb.switch_to_block(ok);

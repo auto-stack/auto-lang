@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use ace_core::source::age_h0::LegacyWidgetAlias;
-use ace_native::acmod_host::{HostArg, HostFrame, HostTable, SERVICES};
 use ace_core::source::packages::PackageModuleInput;
+use ace_native::acmod_host::{HostArg, HostFrame, HostTable, SERVICES};
 use ace_native::{acmod, acmod_host, acmod_load};
 
 const IMMEDIATE: &str = r#"
@@ -243,7 +243,8 @@ struct Lane {
 impl Lane {
     fn build(source: &str, stem: &str) -> Result<Self, String> {
         let (text, collections) = libs().expect("prepared runtimes");
-        let dir = std::env::temp_dir().join(format!("acmod-host-lane-{}-{stem}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("acmod-host-lane-{}-{stem}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // The package lane, as the pages reach the root builder: a `node`
         // with a list cell flips the single-source lane to the `Auto`
@@ -349,7 +350,10 @@ impl Lane {
         let address = unsafe { self.symbol(acmod_host::BIND_SYMBOL) };
         unsafe {
             let f: extern "C" fn(i64, i64) -> i32 = std::mem::transmute(address);
-            f(self.root.as_mut_ptr() as i64, table as *const HostTable as i64)
+            f(
+                self.root.as_mut_ptr() as i64,
+                table as *const HostTable as i64,
+            )
         }
     }
 
@@ -435,13 +439,19 @@ fn an_immediate_service_crosses_the_bound_table() {
     let symbols: Vec<&str> = host.services.iter().map(|s| s.symbol.as_str()).collect();
     assert_eq!(
         symbols,
-        ["auto.widget.editor.cursor-line.v1", "auto.widget.editor.cursor-col.v1"]
+        [
+            "auto.widget.editor.cursor-line.v1",
+            "auto.widget.editor.cursor-col.v1"
+        ]
     );
     assert!(host.services.iter().all(|s| !s.suspend));
     assert_eq!(lane.init(), 0, "init");
     assert_eq!(lane.call("Line"), acmod_host::ST_UNBOUND, "unbound");
     assert_eq!(lane.read_int("n"), 0, "no state change while unbound");
-    assert!(with_host(|h| h.calls.is_empty()), "no host effect while unbound");
+    assert!(
+        with_host(|h| h.calls.is_empty()),
+        "no host effect while unbound"
+    );
     with_host(|h| h.lines = 41);
     assert_eq!(lane.bind(), 0, "bind");
     assert_eq!(lane.call("Line"), 0);
@@ -498,7 +508,14 @@ fn a_pending_call_suspends_the_attempt_and_the_replay_commits() {
         return;
     }
     let mut lane = Lane::built(FETCH, "fetch");
-    assert!(lane.receipt.host.as_ref().unwrap().services.iter().all(|s| s.suspend));
+    assert!(lane
+        .receipt
+        .host
+        .as_ref()
+        .unwrap()
+        .services
+        .iter()
+        .all(|s| s.suspend));
     assert_eq!(lane.init(), 0);
     assert_eq!(lane.bind(), 0);
     let get = acmod_host::service_id("auto.http.get.v1").unwrap();
@@ -516,7 +533,11 @@ fn a_pending_call_suspends_the_attempt_and_the_replay_commits() {
     });
     assert_eq!(lane.call("Fetch"), 0, "replay commits");
     assert_eq!(lane.read_str("s"), "snapshot");
-    assert_eq!(with_host(|h| h.calls.len()), 2, "the replay asked the journal");
+    assert_eq!(
+        with_host(|h| h.calls.len()),
+        2,
+        "the replay asked the journal"
+    );
     // A fresh dispatch starts its own journal.
     assert_eq!(lane.call("Post"), acmod_host::SUSPENDED);
     assert_eq!(
@@ -528,7 +549,11 @@ fn a_pending_call_suspends_the_attempt_and_the_replay_commits() {
         h.journal.insert((2, 1), acmod_host::ST_DENIED);
     });
     assert_eq!(lane.call("Post"), acmod_host::ST_DENIED);
-    assert_eq!(lane.read_str("s"), "snapshot", "a failed attempt changes nothing");
+    assert_eq!(
+        lane.read_str("s"),
+        "snapshot",
+        "a failed attempt changes nothing"
+    );
 }
 
 /// An `Init` message handler is an ordinary entry: it may suspend, and
@@ -623,7 +648,11 @@ fn an_await_and_a_text_helper_suspend_through_the_callee() {
         h.results.insert((1, 1), "12345".to_string());
     });
     assert_eq!(lane.call("Load"), 0, "the replay commits");
-    assert_eq!(lane.read_int("n"), 5, "the awaited value reached the handler");
+    assert_eq!(
+        lane.read_int("n"),
+        5,
+        "the awaited value reached the handler"
+    );
 
     // Two awaits in one expression: two sequence numbers, two suspensions.
     assert_eq!(lane.call("Double"), acmod_host::SUSPENDED);
@@ -631,7 +660,11 @@ fn an_await_and_a_text_helper_suspend_through_the_callee() {
         h.journal.insert((2, 1), 0);
         h.results.insert((2, 1), "a".to_string());
     });
-    assert_eq!(lane.call("Double"), acmod_host::SUSPENDED, "the second await is new");
+    assert_eq!(
+        lane.call("Double"),
+        acmod_host::SUSPENDED,
+        "the second await is new"
+    );
     assert_eq!(lane.read_int("n"), 5, "still the last committed value");
     with_host(|h| {
         h.journal.insert((2, 2), 0);
@@ -650,7 +683,11 @@ fn an_await_and_a_text_helper_suspend_through_the_callee() {
     // The text-returning helper has no status channel: the flag carries
     // the suspension and the handler adopts nothing.
     assert_eq!(lane.call("Plain"), acmod_host::SUSPENDED);
-    assert_eq!(lane.read_str("s"), "", "the helper's zero value was not adopted");
+    assert_eq!(
+        lane.read_str("s"),
+        "",
+        "the helper's zero value was not adopted"
+    );
     with_host(|h| {
         h.journal.insert((3, 1), 0);
         h.results.insert((3, 1), "title".to_string());
