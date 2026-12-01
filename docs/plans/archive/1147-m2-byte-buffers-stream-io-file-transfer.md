@@ -199,7 +199,7 @@ total_steps: 1
 
 2026-12-01，T-12 合并与清理：分支 `plan-1147-dev` 合入 master（合并提交 `7b0e43b2a6`；两处冲突：`av/tests/conformance.rs` 取两侧并集，`native/src/collections_lower.rs` 取 master 的 PLAN-1142 T-04 正文（文本载体）并保留本计划需要的 `pub(crate)` 可见性）。合并树重跑 1147 白名单 **97 例：95 绿**，仅 D-1147-01 的两条 console 既存红；规划的五项交付（缓冲/流、传输预算、原子发布、三端 HTTP 事务、兼容入口）在冻结提交与合并树上都复现同一结果。SD-01…SD-04 已沉淀（`17e7438102`）。计划材料 `D:/autostack/plan-artifacts/plan-1147/` 的要点已折叠进本文件 §9，目录随后整删；工作树移除前跑 `wt-guard.ps1`（clean）。
 
-**复审结论**：`pass-with-named-open-items`——交付范围内无未披露的遗漏或 workaround；AC-02 与 AC-06 的部分性由两个具名待裁定项（取消/超时 A/B/C、AC 普通车道 ws2_32 审计）造成，已在 §10 与 KNOWN-DEBT（D-1147-01/02/03）登记，不阻塞本计划归档。
+**复审结论**：`pass-with-named-open-items`——交付范围内无未披露的遗漏或 workaround；AC-02 与 AC-06 的部分性由两个具名待裁定项（取消/超时 A/B/C、AC 普通车道 ws2_32 审计）造成，已在 §10 与 KNOWN-DEBT（D-1147-01/02/03）登记，不阻塞本计划归档。**后续（2026-12-01）**：两项已由用户裁定——取消/超时选 B、AC 网络选 (a)，缺口转后继承接（D-1147-03/-04），见 §10 裁定 8；本复审表作为当时快照保留。
 
 - `stage: new | PLAN-1147 | revision: 1 | outcome: blocked | next: 用户审阅并确认草案后，work / T-01`。已对照既有规范、源码、旧夹具及固定组；实施尚未开始，无独立实现复审或运行收据。
 
