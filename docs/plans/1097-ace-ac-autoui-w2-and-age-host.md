@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 50
+plan_revision: 51
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r50 | scope: 生命周期证据打通 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 方法: 产品窗口 `--script "4:click:0:0,8:close,12:reopen,16:late"` | 实测 3 页（012-clock／ace-node-counter／widgets/alertdialog）结果一致: `engine=ac`、`machine_dispatches=1`、**会话 gen1 `closed=true late_dropped=1`；重开得 gen2 `closed=false`** | 这三条正是 `V-AC-WAVE2` 要的生命周期: 关窗后旧代次停用、迟到事件被丢弃（非静默成功）、重开新代次且旧状态不复活 | T-03 证据面: 页级 82/104、真窗 68/71、交互 11/11（有交互面页）、错误零非预期、**生命周期 3 页代表页通道成立** | 仍未做: 生命周期逐页、3 页入口差异、11 页完整业务断言、T-04/T-09 | **`UI-W2-AC` 未签发**——合同分母 82/104 未清零，这是唯一硬阻塞。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r51 | scope: 再归因 027 | outcome: **blocked**（22 页无可接线修复项） | 无产品代码改动 | 027-file-manager 首错 `module components::native_directory: unknown module auto`；实查该文件开头是 `use auto.fs/file/image/path`——**`auto.*` 是后端会话命名空间**（`back_provision`/`append_contract` 提供），文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding." | 归口: **B 层宿主态服务（PLAN-1172）**，与 025 `http.client/1`、032 `Http.get_json` 同族；**非接线缺口，本计划内不可修** | 印证: 027 的 W1 收据走 `--project` 已收 → W1 与 AC 的差距正是后端服务面 | **本轮结论**: 我逐一找"接线缺口就能转绿"的页面，**22 页里没有**——前六轮结论一致: 剩余页面无一能靠本计划内接线修复转绿 | 未做: T-04/T-09、各能力面立项（待裁定） | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r50 | scope: 生命周期证据打通 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 实测 3 页（012-clock／ace-node-counter／widgets/alertdialog）结果一致: `engine=ac`、`machine_dispatches=1`、**会话 gen1 `closed=true late_dropped=1`；重开得 gen2 `closed=false`** | 这三条正是 `V-AC-WAVE2` 要的生命周期 | T-03 证据面: 页级 82/104、真窗 68/71、交互 11/11、错误零非预期、生命周期代表页通道成立 | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r49 | scope: 错误证据统计 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 全量统计 68 个 `engine=ac` 证据: `errors` 全为"无绑定" **67** 页（我的探测行为，非产品错误）、仅 `Str` 载荷拒 **1** 页（已签收据边界）、**其它错误 0** | 11 个交互页: `machine_dispatches=1` 且 **`errors=[]`** | **`UI-W2-AC` 未签发**。
 
@@ -2111,4 +2114,24 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   | **生命周期** | **3 页实测通过（close/reopen/late），代表页足证通道成立** |
 - **仍未做/仍未定**：生命周期**逐页**（当前 3 页代表页）、3 页入口差异、11 页完整业务断言、
   T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104 未清零，这是唯一的硬阻塞。
+
+### 2026-12-01 r51 · 再归因一页（027）：`auto.*` 后端命名空间属 B 层，非接线缺口
+
+无产品代码改动。本轮继续做"让页面转绿"的尝试，挑了一个看起来最像接线问题的：
+
+- **027-file-manager** 的首错是
+  `bind source.module-missing: module \`components::native_directory\`: unknown module \`auto\``。
+- **实查**：`front/components/native_directory.at` 开头是
+  `use auto.fs` / `use auto.file` / `use auto.image` / `use auto.path`——**`auto.*` 是后端
+  会话命名空间**（由 `back_provision` / `append_contract` 提供），不是普通包单元。
+  该文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding."
+- **归口**：这是 **B 层宿主态服务**（PLAN-1172）的范围，与 025 的 `http.client/1`、032 的
+  `Http.get_json` 同族。**不是接线缺口，本计划内不可修。**
+- **另一个印证**：027 的 W1 收据走 `--project`（包车道）且已收（"9 个 `BootTick`、159 帧"），
+  说明 W1 与 AC 车道的差距正是后端服务面。
+- **本轮结论**：我试图找"接线缺口就能转绿"的页面，**22 页里没有**——逐条查过的都属于
+  能力面或已裁定的边界。这与前六轮的结论一致：**剩余 22 页没有任何一页能靠本计划内的
+  接线修复转绿。**
+- **未做**：T-04/T-09；所有能力面的立项（待裁定）。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
 
