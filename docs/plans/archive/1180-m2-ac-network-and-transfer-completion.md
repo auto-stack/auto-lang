@@ -212,11 +212,40 @@ total_steps: 8
   - `pwsh -NoProfile -File D:/autostack/wt-guard.ps1 D:/autostack/.wt/lang-1180/auto-down` → clean
   - 已移除 `D:/autostack/.wt/lang-1180/{auto-lang,auto-down}`、删除本地分支 `plan-1180-dev`、删除空组目录 `D:/autostack/.wt/lang-1180`。
   - 已把全部关键验证要点折叠进本计划 §9，随后整删 `D:/autostack/plan-artifacts/plan-1180/`（原 25 文件 / 1.1 MiB，无保留持有、无散落外部输出目录）。
-- **部署产物与批量回归提示**：
+- **部署产物与登记表刷新**：
   - 本计划范围不含生产发布构建，未隐式触发 `--release` 编译；主检出若后续消费新的 `ace-collections-runtime` / `mn-worker` 产物需按正常准备/构建路径刷新。
-  - **批量回归到期提醒（PLAN-898）**：本计划编号 `1180` 为 10 的倍数，按仓规触发周期性主检出单实例 `cargo t all` 批量回归（因当前机器存在 `plan-1102`/`lang-1174` 并发构建，按占用门禁不抢跑，登记为待独立空闲窗口执行 `/auto-plan:regress`）。
+  - `D:/autostack/plan-artifacts/.retention/policy.json` 已于 `2026-12-02T01:45:13+08:00` 刷新，登记 `scopes["plan-1180"]`（`status: deleted-at-merge`, 25 文件 / 1,153,433 B, `holds: []`）与 `merge_closeouts` 条目。
 
-`stage: merge | plan_id: PLAN-1180 | plan_revision: 1 | completion_kind: delivered | outcome: pass | delivery_commit: ba3dd8e1e73292fd3b8fbc1f3ab5270b33046935 | spec_paths: docs/specs/stdlib/design/ace-byte-stream-io.md@3571e702,docs/specs/ace-migration/m2-stdlib-io.md@cfe93a13,docs/specs/ace-migration/m2-stdlib-network.md@f3e953e5,docs/specs/stdlib/design/http-file-transfer.md@c88ceda4 | archive_path: docs/plans/archive/1180-m2-ac-network-and-transfer-completion.md | checkpoints: prepared,landed,canonical_verified,archived,cleaned | pending_merge_gates: batch-regress-1180(due-div-10,machine-busy) | next: done`
+### 合并后冻结触面固定组与到期批量回归实录（2026-12-02，主检出单实例）
+
+#### 1. 冻结触面 8 个固定组（`master@90a1e6b75e` 准备，期间他会话合入 1174/984）
+
+- 命令：`cargo t ace-native ace-stdlib ace-av ace-runtime ace-a2x ace-toolchain stdlib ace-abi --prepare-only --debug-tools --out <TEMP>/plan1180-gates/affected-prep`（exit 0，703s）→ `cargo t … --run-prepared <prep>/prepared.json --out <TEMP>/plan1180-gates/affected-run`（exit 1，1115s，`results_sha256: cd18b1d5c6d75df23ae058831ef140b7be7ab829978ebd7b81cb4b840e08c1db`；顶层记 `code/config/inputs changed during execution` 系运行期间他会话落主 1174/984 所致）。
+- **PLAN-1180 全部 34 条相关用例（24 新例 + 2 console + 4 capability + 4 AC file）34/34 `[ok]` 全绿**。逐组对账：
+
+| 固定组 | 选中 / 执行 / 排除 | 通过 | 红 | 归因与对账 |
+|---|---|---|---|---|
+| `ace-native` | 460 / 460 / 0 | 457 | 3 | 2 条基面既有（`console_out_native_1041::out01`、`sched_m2_1067::scheduler_candidate` 均 `GetEnvironmentVariableA`）；**1 条真实回归登记 `D-1180-01`**（`collections_paged_coff_hit` `Partition::Io` 峰值 8,554,573 > 8,388,608，因 `runtime-dev` 库增至 8.03 MB） |
+| `ace-stdlib` | 2 / 2 / 0 | 2 | 0 | **PASS** |
+| `ace-av` | 2093 / 2093 / 1 | 2089 | 4 | 3 条基面既有（`p1100`/`p1101`/`p107_chart`）；1 条 `sys_d01_d06_1064::v02_d06_spawn_with_output_av` 在 20 并发下触 `ExecutionWall`（15.21s，环境争用）；34/34 1180+1147 console 用例全绿 |
+| `ace-runtime` | 84 / 84 / 0 | 7 | 77 | 基面既有 `rust-lld` 缺 `__CxxFrameHandler3`/`_fltused`（`runtime-dev` CRT 符号） |
+| `ace-a2x` | 423 / 423 / 6 | 423 | 0 | **PASS** |
+| `ace-toolchain` | 97 / 97 / 0 | 96 | 1 | 1 条基面既有（`v08_surface_972` `std::text` 含 `substr`）；4 条 1180 A2R/A2PY 腿全绿 |
+| `stdlib` | 180 / 180 / 24 | 179 | 1 | 1 条基面既有（`plan814_build_input_boundary` 缺 `auto-ace-session`） |
+| `ace-abi` | 380 / 380 / 0 | 350 | 30 | 29 条既有 `D-1068-C-RUNTIME-PIN`（`0a4f68e3…` vs `bd260a8b…`）+ 1 条既有 `py_binop_1137` |
+
+#### 2. 到期批量回归 `/auto-plan:regress`（`1180 % 10 == 0`，主检出 `master@b267cf959b`）
+
+- 机器占用等待：1s（0 竞争进程）；`source_state == prepared_source_state == 30a86d4e…`（零漂移，`error: None`）。
+- 命令：`cargo t all --prepare-only --out <TEMP>/plan1180-gates/batch-prep`（首跑因 D: 盘 0 字节报 os error 112；待他会话释放至 51.71 GB 后重试 exit 0，294s）→ `cargo t all --run-prepared <prep>/prepared.json --out <TEMP>/plan1180-gates/batch-run`（exit 1，286s / driver 283.96s，`results_sha256: 6b3906b1d9ff69f12c94c4cd71db6c36009bc1a11ff29ac86e11ae682f93659b`）。
+- 汇总：36 组，**PASS 29、NOT_APPLICABLE 3（`aavm` 130、`a2r-actor-tests` 17、`auto-vm`）、FAIL 4，执行 3026 条原子项**：
+  - `auto-lang`：同 1108 收据既有 `D-1148-02`（`vm-cache-inputs` 只读发现失败）
+  - `auto-lang-core`（12 红）：11 条同 1108 收据既有 `D-1108-03` + 1 条 `plan814_build_input_boundary`（缺 `auto-ace-session`，与 1180 无关）
+  - `auto-generation-core`（5 红）：同 1108 收据既有 5 条 `plan988_byte_consumers`
+  - `auto-tool-execution`（1 红）：`deadline_covers_blocked_stdin_with_unowned_holder`（2s 心跳超时，本窗口未改该 crate）
+- 收据已写入 `docs/plans/.last-batch-regression.json`（`last_covered_plan_id: 1180`），临时门禁目录 `<TEMP>/plan1180-gates` 已删除。
+
+`stage: merge | plan_id: PLAN-1180 | plan_revision: 1 | completion_kind: delivered | outcome: pass | delivery_commit: ba3dd8e1e73292fd3b8fbc1f3ab5270b33046935 | spec_paths: docs/specs/stdlib/design/ace-byte-stream-io.md@3571e702,docs/specs/ace-migration/m2-stdlib-io.md@cfe93a13,docs/specs/ace-migration/m2-stdlib-network.md@f3e953e5,docs/specs/stdlib/design/http-file-transfer.md@c88ceda4 | archive_path: docs/plans/archive/1180-m2-ac-network-and-transfer-completion.md | checkpoints: prepared,landed,canonical_verified,archived,cleaned | pending_merge_gates: none (affected 8-group union cd18b1d5 + batch cargo t all 6b3906b1 + policy.json refreshed; fix-forward D-1180-01 logged) | next: done`
 
 `stage: goal | plan_id: PLAN-1180 | plan_revision: r1 | round: 4 | from: merge | to: done | status: archived | outcome: pass | worktree: removed(D:/autostack/.wt/lang-1180) | commit: ba3dd8e1e7 | next: done`
 

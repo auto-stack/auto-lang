@@ -7194,6 +7194,13 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：同一普通包在明确授权下构建并审计真实 PE，先通过 TCP 回环，再验证 1147 的同源 HTTP 下载、续传、上传和提交失败负例。无授权或仅文件授权时在执行前拒绝网络能力，未使用的声明不扩大导入集，额外 WinSock 符号触发审计失败。归档时将实际支持范围写进 stdlib 规范。
 - **关闭实证（2026-12-02，PLAN-1180 `ba3dd8e1e7`）**：`ace-collections-runtime/src/{pio_1147,pio_net}.rs` 通过 `raw-dylib` 实名导入 13 个最小客户端 `ws2_32.dll` 符号（无序号导入），`closures_driver.rs` 按可达且受权网络调用自动选 `audit_ordinary_net_pe_imports` / `audit_ordinary_pe_imports`；`ac_net_1180`（2/2）、`ac_http_1180`（5/5）与 `platform_io::plan1180_pe_audit_tests`（实链 `WSASocketW` 禁止符号与 SDK `bind` 序号导入拒测）全过，规范已沉淀至 `ace-byte-stream-io.md`/`m2-stdlib-network.md`/`http-file-transfer.md`。
 
+## D-1180-01 — `ace-native::collections_paged_coff_hit` 在 `runtime-dev` 下 `Partition::Io` 峰值超 8 MiB 上限 165 KiB（OPEN，2026-12-02 PLAN-1180 合并后固定组门禁发现，fix-forward）
+
+- **现象**：主检出跑冻结触面固定组 `cargo t ace-native … --run-prepared` 时，`collections_driver_tier::collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 报 `mn.resource.managed-memory: partition 'io' peak 8554573 > cap 8388608`（超 165 KiB）。
+- **归因**：`ace_collections_runtime.lib`（`runtime-dev` 带调试信息）随 PLAN-1180 新增 `pio_1147.rs`/`pio_net.rs` 增至 **8,030,272 B**（7.66 MiB）；该用例同时在 `Partition::Io` 持有 524,301 B 的分页 COFF 缓冲，峰值合计 `8,554,573 B` 略越 8 MiB 冻结上限。
+- **owner**：`ace-collections-runtime` / `collections_driver` 维护方（fix-forward）。
+- **关闭条件**：通过流式分块哈希/读取 `runtime.library`（不在 `Partition::Io` 一次性持有整份 8 MiB `.lib`）或缩减 `runtime-dev` 静态库体积，使 `collections_paged_coff_hit_keeps_required_closure_and_bounds_page_reads` 与 `ace-native` 对应门禁复绿。
+
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
 
 - **现象**：prepared 路径下 `ace-aac-host` 22 例全部 `ok`、nextest 退出 0，驱动按进程树计量判 FAIL：`descendants live after workload exit`，存活进程为 `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/vctip.exe`，Job 回收完成（`cleanup_complete=true`、`remaining_active=0`）。
