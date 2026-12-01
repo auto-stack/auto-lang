@@ -65,9 +65,22 @@ pub struct StateRoot {
     pub release_entry: String,
 }
 
+/// PLAN-1172: the host binding a receipt declares. Present only for a
+/// module whose code touches a host service; the table's shape and the
+/// suspend word travel with it so a host refuses what it cannot serve.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostBinding {
+    pub bind_entry: String,
+    pub table_abi: String,
+    pub suspend_status: i32,
+    /// The services the code calls: symbol, signature id, capability.
+    pub services: Vec<crate::acmod_host::HostServiceReceipt>,
+}
+
 /// The parts of a `.acmod.json` receipt a loader binds to.
 #[derive(Clone, Debug)]
 pub struct Receipt {
+    pub host: Option<HostBinding>,
     pub module_sha256: String,
     /// `"module"` (cells are module data exports) or `"root"` (cells live
     /// in the caller's state root, read back through field entries).
@@ -346,7 +359,80 @@ pub fn parse_receipt(json: &str) -> Result<Receipt, MnError> {
             }
         }
     }
+    // PLAN-1172: `host` and `host_services` come together or not at all;
+    // the bind entry is part of the module's export identity.
+    let host = match (value.get("host"), value.get("host_services")) {
+        (None, None) => None,
+        (Some(host), Some(services)) => {
+            let bind_entry = row_field(host, "host", "bind_entry")?
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| mismatch("receipt `host.bind_entry` is not a name"))?;
+            let table_abi = row_field(host, "host", "table_abi")?
+                .as_str()
+                .ok_or_else(|| mismatch("receipt `host.table_abi` is not a string"))?;
+            let suspend_status = row_field(host, "host", "suspend_status")?
+                .as_i64()
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| mismatch("receipt `host.suspend_status` is not an i32"))?;
+            let rows = services
+                .as_array()
+                .ok_or_else(|| mismatch("receipt `host_services` is not an array"))?;
+            let mut seen = BTreeSet::new();
+            let mut list = Vec::with_capacity(rows.len());
+            for row in rows {
+                let symbol = row_field(row, "host_services", "symbol")?
+                    .as_str()
+                    .ok_or_else(|| mismatch("receipt `host_services[].symbol` is not a string"))?;
+                let sig = row_field(row, "host_services", "sig")?
+                    .as_str()
+                    .ok_or_else(|| mismatch("receipt `host_services[].sig` is not a string"))?;
+                let capability = row_field(row, "host_services", "capability")?
+                    .as_str()
+                    .ok_or_else(|| mismatch("receipt `host_services[].capability` is not a string"))?;
+                let suspend = row_field(row, "host_services", "suspend")?
+                    .as_bool()
+                    .ok_or_else(|| mismatch("receipt `host_services[].suspend` is not a bool"))?;
+                if crate::acmod_host::service_id(symbol).is_none() {
+                    return Err(mismatch(format!(
+                        "receipt `host_services[]` names `{symbol}`, which is not a catalog service"
+                    )));
+                }
+                if !seen.insert(symbol.to_string()) {
+                    return Err(mismatch(format!(
+                        "receipt `host_services[]` names `{symbol}` twice"
+                    )));
+                }
+                list.push(crate::acmod_host::HostServiceReceipt {
+                    symbol: symbol.to_string(),
+                    sig: sig.to_string(),
+                    capability: capability.to_string(),
+                    suspend,
+                });
+            }
+            if list.is_empty() {
+                return Err(mismatch("receipt `host_services` is empty"));
+            }
+            if !symbols.insert(bind_entry.to_string()) {
+                return Err(mismatch(format!(
+                    "receipt names symbol `{bind_entry}` more than once"
+                )));
+            }
+            Some(HostBinding {
+                bind_entry: bind_entry.to_string(),
+                table_abi: table_abi.to_string(),
+                suspend_status,
+                services: list,
+            })
+        }
+        _ => {
+            return Err(mismatch(
+                "receipt carries only one of `host` and `host_services`",
+            ))
+        }
+    };
     Ok(Receipt {
+        host,
         module_sha256,
         state_mode,
         state: root,
