@@ -20,7 +20,7 @@ touched_goals: [GOAL-002]
 
 ### 2026-12-01 r9 · 原样 001/002 经 A2R 真窗通过 + 38 页模块普查
 
-在 r8 首切片上补齐：`str`/`bool` model cell（clone-on-read、写前释放、`A2xStr` 静态）、text f-string 的 `TextDisplay` 视图准入、handler 按**实际** lowering 形参生成 C frame、inline-lambda 按钮绑定（002 的 `-`/`Reset`/`+`）、以及包入口（`<entry>_pkg` stem + 逐 unit SHA 收据）。**原样 001/002 均经 A2R 生成 Rust、真 rustc cdylib、真 Iced 窗口与按钮派发通过**：001 `Hello, World!`/theme 状态；002 `Counter: 0→2→0`、f-string 回读、ToggleMode/Solarized 主题状态、6 次 guest dispatch、42 帧、errors 0、关闭重开。**38 页模块普查**：13 页产出模块、其中 **11 页真窗通过**（001/002/004/005/006/007/008/009/014/016/ace-base-style-parity），010 因 loop-expanded 文本叶、024 因源 `self` 未定义在**装载期具名拒**；其余 25 页模块期具名拒（list/record/store/http/视图结构等）。**T-02/T-03 仍未勾**：82 页 W3 分母、列表/记录/props/route/侧车/宿主服务与 AC-W2 转出项未覆盖。
+在 r8 首切片上补齐：`str`/`bool` model cell（clone-on-read、写前释放、`A2xStr` 静态）、text f-string 的 `TextDisplay` 视图准入、handler 按**实际** lowering 形参生成 C frame、inline-lambda 按钮绑定（002 的 `-`/`Reset`/`+`）、以及包入口（`<entry>_pkg` stem + 逐 unit SHA 收据）。**原样 001/002 均经 A2R 生成 Rust、真 rustc cdylib、真 Iced 窗口与按钮派发通过**：001 `Hello, World!`/theme 状态；002 `Counter: 0→2→0`、f-string 回读、ToggleMode/Solarized 主题状态、5 次 guest dispatch、41 帧、errors 0、关闭。**38 页模块普查**：13 页产出模块、其中 **11 页真窗通过**（001/002/004/005/006/007/008/009/014/016/ace-base-style-parity），010 因 loop-expanded 文本叶、024 因源 `self` 未定义在**装载期具名拒**；其余 25 页模块期具名拒（list/record/store/http/视图结构等）。**T-02/T-03 仍未勾**：82 页 W3 分母、列表/记录/props/route/侧车/宿主服务与 AC-W2 转出项未覆盖。
 
 ### 2026-12-01 r8 · T-01 冻结与 T-02 首切片交付
 
