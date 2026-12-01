@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 39
+plan_revision: 40
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r39 | scope: 8 页"组件前门"逐条取完整首错 | outcome: blocked（验收边界待裁定） | 无代码改动 | **新事实**: 017=`st_contacts is []`、021=`st_current is ?Article`——`model_type` 的 `empty_dynamic_list` 要求 `package_lists=true`（这两页是组件车道）且只认字面 `List`，`?T` 三支全不覆盖；**与 T-03f 的 `List<T>` 同族（拼写缺口，非能力不足）**，但修它要放宽元素型为 `dyn`，而 P-03 明写"不放宽为 dyn"→ 属合同边界，未擅自修，记 **D-1097-27** | 另 6 页完整首错: 003/005 `widget-view-unsupported`、026 `view-escape`+`move-required`、027 `unknown module auto`、029 `move-required`×3、031-image `clone on future`——均为视图/未来值能力面 | 影响: 8 页拆成 **2 页拼写缺口 ＋ 6 页能力面**；需裁仍是 20 页，但其中 2 页已有明确依据 | 未做: D-1097-27（待 P-03 边界）、分母正式改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26、D-1097-27 与其余 18 页归属；分母是否按 104 记账）。
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r40 | scope: 更正 r39 归因（017/021 是 store 字段） | outcome: blocked（验收边界待裁定） | 无代码改动 | **更正**: `st_contacts`/`st_current` 来自 `chat_store.at:14` 的 `store ChatStore { model { var contacts = [] } }` 与 `blog_store.at:8` 的 `var current ?Article = None`——是 **store 的 model 字段**，缺口在 **store 投影面**（PLAN-1166 线），不在组件 `model_type`；r39 的"组件车道拼写缺口"归因作废 | 017 另叠 B 层: `contacts` 由 `Http.get_json(...)` 填充 → 即便 store 修好仍停 `http.client/1`（PLAN-1172），**不会因 D-1097-27 转绿** | 附带核实: 003 在 W1 台账**已收**（`--source` 入口）但 AC 包车道报 `widget-view-unsupported`（`oninput: () => {…}` 内联 lambda）→ **W1 已收 ≠ AC 包车道可装载**，W2 须按 AC 入口重收 | 修正后拆分: 8 页 = **2 store 投影（D-1097-27，017 另需 B 层）＋ 6 视图/未来值能力面** | 未做: store 投影修法、分母改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26、D-1097-27、其余 16 页归属、分母是否按 104 记账）。
+
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r39 | scope: 8 页"组件前门"逐条取完整首错 | outcome: blocked（验收边界待裁定，**归因已被 r40 更正**） | 无代码改动 | 完整首错: 017=`st_contacts is []`、021=`st_current is ?Article`、003/005 `widget-view-unsupported`、026 `view-escape`+`move-required`、027 `unknown module auto`、029 `move-required`×3、031-image `clone on future` | 影响: 8 页拆成 2 ＋ 6（**r40 更正为 store 投影面**）| 未做: D-1097-27 修法、分母正式改写；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
+
 
 2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r38 | scope: 分母口径更正（107 → 104） | outcome: blocked（验收边界待裁定） | 无代码改动 | **更正**: 合同分母是 **104**（35 示例 ＋ 70 页，`025-sys-monitor` 按 2026-11-27 用户裁定具名移出——见 `m2-autoui.md` §14 台账与 985 §0 r42「36 示例按 35 计」）；census 的 107 多算了 3 个：`ace-hello-minimal`/`ace-node-counter` 是 **AC 线 fixture**（非 W1 示例）＋ 025 已裁定移出 | **真实进度 82/104**（非 84/107）：两 fixture 都过 → 分子多算 2；025 本就失败 → 移出不改变分子 | 22 页未通过归口: 组件前门 8（003/005/017/021/026/027/029/031-image）、D-1097-11 4（015/019/022/023）、D-1097-23 4（018/020/030/041）、PLAN-1172 2（032/code-editor）、D-1097-26 2（filetree/treeview）、D-1097-24 1（028）、D-1097-25 1（031-paint） | 口径: 分母正式改写属验收边界，未擅自改；T-04/T-09 挂起 | **`UI-W2-AC` 未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0） | next: user（裁定 D-1097-26 立项/排除、其余 20 页归属、分母是否按 104 记账）。
 
@@ -1810,5 +1813,28 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **对裁定的细化**：8 页"组件前门"拆成 **2 页拼写缺口（D-1097-27）＋ 6 页能力面**。
   需你裁的仍是 20 页，但其中 2 页的处置现在有了明确依据（P-03 的既有约束）。
 - **未做**：D-1097-27 的修法（待 P-03 边界确认）；T-04/T-09 仍挂起。
+  **`UI-W2-AC` 仍未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
+
+### 2026-12-01 r40 · 更正 r39 的归因：017/021 是 **store 字段**，不是组件 model 字段
+
+无代码改动。**r39 把 017/021 记成"组件车道 model 拼写缺口"是不准确的，本轮读源码更正。**
+
+- **017-chat**：`st_contacts` 来自 `front/chat_store.at:14` 的 `store ChatStore { model { var contacts = [] … } }`
+  ——是**裸 `[]` 的 store 字段**；`st_` 前缀是 store 字段注入后的投影名。
+  且该字段随后被 `.contacts = Http.get_json("/api/contacts")` 赋值。
+- **021-blog-viewer**：`st_current` 来自 `front/blog_store.at:8` 的
+  `store BlogStore { model { var current ?Article = None … } }`——是 **`?T` 的可选记录 store 字段**
+  （同文件的 `articles []Article` 是显式元素型，本已支持）。
+- **所以缺口在 store 投影面**（D-1097-03 / PLAN-1166 交付的 store→cell 链），
+  **不在组件 `model_type`**。D-1097-27 已按此改写。
+- **017 还叠加 B 层**：`contacts`/`messages` 由 `Http.get_json(...)` 填充，即使 store 投影修好，
+  该页仍停在 `http.client/1`（PLAN-1172），与 032/025 同族。**即便 D-1097-27 立项，017 也不会因此转绿。**
+- **附带核实 003/005 的入口差异**：003 在 `m2-autoui.md` §14 台账里是**已收**（"真窗双向编辑七组脚本"），
+  但其 W1 收据走 `--source` 入口；AC 包车道报 `widget-view-unsupported: cannot execute this event binding
+  in a widget view`（源码是 `oninput: () => { … }` 内联事件 lambda）。这印证了 r36/r37 的结论——
+  **W1 已收不等于 AC 包车道能装载**，两者是不同入口，W2 必须按 AC 入口重收。
+- **对裁定的修正**：8 页"组件前门"的正确拆分是 **2 页 store 投影（D-1097-27，其中 017 另需 B 层）
+  ＋ 6 页视图/未来值能力面**。D-1097-26 的 2 页不受影响。
+- **未做**：store 投影修法；T-04/T-09 仍挂起。
   **`UI-W2-AC` 仍未签发**（合同分母 82/104、AC 装载层 71/107、真帧 0）。
 
