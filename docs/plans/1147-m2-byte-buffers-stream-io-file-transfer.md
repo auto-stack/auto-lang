@@ -139,7 +139,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-01。先用可控等待的探针查清单调时钟、取消信号与等待接口可复用到哪一步，产出决策记录；再决定是否追加平台操作。验收口径按 AC-02。实现流协定与 `copy`。AC-02。
 - [ ] T-05 交付各后端 TCP（A2R 完成；A2PY 与 AC 普通车道未闭合，见 §9）
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
-- [ ] T-06 实现按传输计费的预算路径
+- [x] T-06 实现按传输计费的预算路径
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
 - [ ] T-07 实现原子发布
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
@@ -278,6 +278,12 @@ T-05 剩余范围：
 
 2. **AC 普通车道**仍没有网络体。授权路由链接的是 `emit_platform_shim_coff()`（`uses_net=false`）；带网络体的变体是 `emit_platform_shim_with_net(true)`。已核实的第二道墙是 **PE 导入审计**：`audit_pe_imports_with` 只允许 `kernel32.dll` 与 `bcrypt.dll` 两个 DLL，遇到 `ws2_32.dll` 直接 `pe.audit.forbidden-dll`（`platform_io.rs:2060-2135`）；调度器车道的审计同样是 kernel32-only（`SCHED_KERNEL32_IMPORTS`），**已查明（2026-12-01，选项 (b) 的调查结果）**：调度器车道的网络 PE **今天没有任何导入审计**——`sched-runtime/src/net.rs` 直接使用 WinSock（`WSAStartup`/`WSAPoll` 等），但 `crates/native/tests` 里没有任何用例把网络 PE 送进 `audit_sched_pe_imports`；而该审计只允许 kernel32/bcrypt，真送进去会 `pe.audit.forbidden-dll: ws2_32.dll`。因此不存在可复用的既有策略，(a) 是一项**新的**车道级安全契约（允许 `ws2_32.dll` 及其最小符号集），需要用户裁定；本计划不擅自放宽。T-05 的 AC 网络腿保持未闭合。
 3. AV 已由 T-01/现有证据覆盖（packages 面回环 PASS）。
+
+2026-12-01，T-06 记录（提交 `eec92dac69`）：新增 `transfer_begin(limit)`（0 = 默认 16 MiB；负值或嵌套为 -7）、`transfer_stat(0|1|2)`（limit / 文件字节 / 网络字节）、`transfer_end`。打开期间，文件与网络的读写端口把请求记到**该传输的限额**上（单次仍 ≤64 KiB，因此在途最多两个 64 KiB 载荷块），全局运行总量不被传输路径消耗；不打开传输时，所有端口保持原 1 MiB 行为。计费点落在真实派发处：AV 台账（文件/网络读写四处）、A2R 运行时槽位、A2PY 端口处理器（文件读写与网络收发）。AC 保留具名不支持的符号臂，等其车道接通。
+
+证据（`xfer_1147`，7/7）：12 MiB 经一个传输写入且宿主看到完整 12 MiB——AV 2.6s、A2R 13.3s、A2PY 11.8s；1 MiB 限额在 AV/A2R/A2PY 都以 `-9` 拒绝并恰好停在 1,048,576 字节；不打开传输时同一程序仍在 1 MiB 拒绝（AV）。四个工具链腿已入 `ace-toolchain` 白名单。
+
+未覆盖：Auto 层的协议级有效载荷计算（HTTP 头/体分开计）随 T-09 落地；AC 的传输端口随其网络车道。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
