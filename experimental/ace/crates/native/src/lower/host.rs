@@ -206,6 +206,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             .get(host_import as usize)
             .and_then(|h| self.unit.sig_of(h.sig))
             .ok_or_else(|| format!("host import {host_import} signature missing"))?;
+        // The catalog's shape and the call's MIR signature must agree.
+        let wants_text = matches!(shape, Shape::TextText | Shape::Text2Text | Shape::TextIntText | Shape::TextJson);
+        let is_text = matches!(self.mir_type(sig.result)?, MirType::Str | MirType::StrView | MirType::Dyn);
+        if wants_text != is_text {
+            return Err(format!(
+                "ac.host.shape: `{}` is {} in the catalog but its result slot is {:?}",
+                spec.symbol,
+                if wants_text { "text" } else { "scalar" },
+                self.mir_type(sig.result)?
+            ));
+        }
         if sig.params.len() != args.len() {
             return Err(format!(
                 "ac.host.frame: `{}` takes {} arguments, the call has {}",

@@ -4703,6 +4703,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     // services are pure value functions — served in-module by
                     // the collections runtime, like storage, with no host.
                     "auto.json.parse.v1" => self.emit_json_parse(*dst, args)?,
+
                     "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
                     "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
                     "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
@@ -6590,8 +6591,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             &[bits, out_addr, words],
         )?;
         self.negative_guard_reason(r, 35)?;
+        // The result is an `f32` on its wide carrier, not a bool/int scalar
+        // (PLAN-1172: the arm had never been reached by a real page).
         let v = self.fb.ins().load(types::I32, MemFlags::new(), out_addr, 0);
-        self.def_scalar(dst, v)
+        self.def_wide(dst, v)
     }
 
     /// The packed type-identity words of `ty` (the collections descriptor).
