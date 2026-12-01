@@ -6428,24 +6428,35 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
-## D-1097-23 — 非入口包单元里的 `widget` 声明在 AC 包车道被拒（OPEN，2026-12-01 PLAN-1097 r75 定位）
+## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（OPEN，2026-12-01 PLAN-1097 r75 定位 → **r54 推翻并重分**）
 
 - **现象**：018/020/030/041 四页在 WAVE2 里报
-  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``
-  （041 是入口单元自己的 `widget App`，其余三页是 `use <module>: <Widget>` 引到的手写部件单元）。
-- **定位**：`age-package` 文法里**包单元只能持普通包项**（`fn`/`type`/`store`/`use`），
-  AGE 组件声明只在**入口模块**经 `derive_component_event_items_for_package` 取出；
-  `project_age_package_unit` → `parse_packages_front_age` 对每个非入口单元的全文按包项解析，
-  于是任何 `widget`/`node` 声明都先被语法拒在 `expected fn, found widget`，走不到组件前门。
-  多层路由页（018 的 `pages/book_detail.at` 等）与多部件页（020/030/041 的手写部件）都落在这一条。
-- **不是接线缺口**：P-01～P-04（r49）已把可达闭包、兄弟部件包、类型推断、前导函数接完；
-  本条的阻碍是**"一个 AC 模块承载多个组件"**这个能力面的缺失——`age_component` 的
-  `candidates.len() != 1` 约束（`age_component.rs:3412/9864`）也印证同一形状。
-- **归口**：AC 包车道的多组件派生（每单元一个组件实例，或按路由表逐页派生模块）。
-  体量属能力面而非接线修复，需与 D-1097-11（await 桥）/PLAN-1172（B 层）一并排期；
-  当前无已立项计划。
-- **关闭条件**：上述四页在 WAVE2 里越过该语法拒；有定向用例（一个入口单元 + 一个声明组件的兄弟单元）。
-- **现状**：四页在 107 分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``。
+- **r75 的定位已作废**。r75 把它归为"包单元只持普通包项，`widget` 声明被语法拒，
+  是'一个 AC 模块承载多个组件'的能力面"。**r53/r54 用探针逐层二分证明这不成立**：
+  - **文法本就收 `widget`**：`age-node-head` 无条件含 `age-widget-head` 备选，且 profiles 含
+    `age-package`（`auto-source.at:314-315, 545-548`）；最小 `widget Detail { … }` 单元经
+    `project_age_package_unit` **解析通过**（`components=1`）。
+  - **真因在 `widget` 块内部**，四页分三种，**互不相同**：
+
+  | 页 | 根因 | 证据 |
+  |---|---|---|
+  | **018** | **GAP-A：无类型注解的 model 字段初值不是列表字面量**。`age-model-field`（`auto-source.at:1212`）只有两备选——`var? name 类型 = pratt` 与 `var? name = [ … ]`（仅列表）。`var book = null` 两条都不匹配 → 整块回退。实测 `= null`／`= 0`／`= "s"`／`= true`／`= {…}` **全部失败**，只有 `= […]` 可以。命中文件：`pages/book_detail.at`（`= null`）、`pages/reading.at`（`= {…}`） | 最小用例矩阵 + 全 front `.at` 扫描 |
+  | **041** | **GAP-B：对象字面量的键是软关键字**。`let command = {type: operation, …}`（第 318 行）与 `dock_apply(…, {type: "restore", …})`（320–322）。`{type: 1}`／`{fn: 1}`／`{if: 1}`／`{let: 1}` 全崩，`{kind: 1}`／`{id: 1}` 正常，`{a: 1, type: 2}` 非首位也崩。命中文件：`app.at` + `packages/dock-layout/dock_layout.at` | 逐臂（`.ActConsole`）→ 逐语句 → 最小用例 |
+  | **020/030** | **`auto.*` 后端命名空间**。首错指向 `media_player::transport_controls`，该单元在外部包 `packages/media-player/`，首行 `use auto.json` —— 与 027 同族，属 **B 层（PLAN-1172）** | 源码直查 |
+
+- **影响面（r54 精确扫描，收紧正则避免把 view 项 `{style: …}` 误判成对象字面量）**：
+  GAP-A 仅 2 文件（都在 018）、GAP-B 仅 2 文件（041 + 其 dock-layout 包）。
+  **两缺口合计只影响 2 页，各自封闭，不牵连其它 W1 页。**
+- **报错文案严重误导**：`expected fn, found widget` 指向"包单元只持普通包项"，真因是块内
+  一个字段初值或一个对象键。修文法时应同时给出**具名**诊断（指向块内那一行）。
+- **归口与代价**：两处都在 `auto-source.at`——**跨 profile 共享的文法**，改动同时影响
+  `age-component`（AV 车道也用）与 `age-package`，须跑全量 grammar 集回归；**不是本计划内的
+  接线修复**。GAP-A 除文法外还要**投影决策**（`var book = null` 的声明类型是 `Nil` 还是 `Dyn`？），
+  属设计问题。GAP-B 相对干净（键位应与 `ident` 同列），但仍需确认投影层把 `type` 当键名。
+- **关闭条件**：018 越过 GAP-A、041 越过 GAP-B（各由原页复验）；020/030 按 B 层归属。
+  有定向用例（GAP-A：`var x = null` 等五种非列表初值；GAP-B：软关键字对象键）。
+- **现状**：四页在分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
 
 ## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
 

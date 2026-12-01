@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 53
+plan_revision: 54
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,8 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r54 | scope: 041 定位 + 两缺口影响面 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 方法更正: r53 逐块隔离有缺陷（各块单测各有语义失败），改用「前缀+累加真实块」→ `+on` 触发语法错 → 逐臂 `.ActConsole` → 逐语句第 318 行 | **041 根因 GAP-B**: 对象字面量键是软关键字 （`{type:…}`/`{fn:…}`/`{if:…}`/`{let:…}` 全崩，`{kind:…}`/`{id:…}` 正常，非首位也崩）| **018 缺口精化 GAP-A**: `age-model-field`（`auto-source.at:1212`）只收「带类型注解」或「= […]」，无类型非列表初值（`= null`/`= 0`/`= "s"`/`= true`/`= {…}`）**全部失败** | **影响面**: GAP-A 仅 018 的 2 文件、GAP-B 仅 041 + dock-layout 包 2 文件 → **合计只影响 2 页，各自封闭** | **最终更正**: D-1097-23 四页=三种独立根因（018 GAP-A／041 GAP-B／020+030 `auto.*` B 层），「多组件派生」定性对 4 页**都不成立**，债务条目已重写 | 代价: 两处都在跨 profile 共享文法，须全量 grammar 回归；GAP-A 还需投影决策（`= null` 的声明类型）| 未做: 两处文法修复、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r53 | scope: D-1097-23 矛盾定位 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 探针 `widget_unit_probe.rs`（包车道同一入口 `project_age_package_unit`）逐层二分: 最小 `widget` 体 OK、+use OK、+前导 fn OK、真实文件前 21 行 OK、**`var book = null` → ERR `expected fn, found widget`**、`var chapters = []` OK、全文 ERR | **结论（确凿）**: 018 失败是 **model 字段裸 null 初值**让 widget 块备选匹配失败后整块回退，**与多组件派生无关**；报错文案严重误导 | **推翻**: r51「22 页无一能靠接线修复转绿」对 **018 不成立** | 未做: 修裸 null 初值（文法/投影缺陷，需评估影响面）、020/030/041 是否同因（**未验证**）、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
 
@@ -2193,5 +2195,44 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   ——**又是 `auto.*` 后端命名空间**（与 027 同族、B 层）。018 的裸 `null` 与它们无关。
 - **041 仍未验证**（未查其首错的触发点），**不得假定**同因。
 - **未做**：修裸 `null` 初值的解析（文法/投影层缺陷，需单独评估影响面）；041 归因；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r54 · 041 定位到第三个根因（软关键字对象键）＋ 两个缺口的精确影响面
+
+无产品代码改动。探针 `probe_041.rs`、扫描 `scan_untyped_init.py`，均归档 `plan-artifacts/plan-1097/`。
+
+- **041 不是 018 同因，是第三个根因**。方法更正：r53 的逐块隔离法有缺陷——每块单测各有各的
+  语义失败（`actions` 缺 `on`、`view` 缺 `model`），互不依赖，**不能**用来定位语法错。
+  改用"前缀 + 累加真实块"：`(none)`→OK、`+use`→OK、`+model`→OK、`+design`→OK、
+  `+actions`→语义错（`action-handler`，预期）、**`+on`→语法错**。再在 `on` 内逐臂隔离：
+  **`.ActConsole` 臂（306–329 行）**。再逐语句：**第 318 行**
+  `let command = {type: operation, panelId: "console", …}`。
+- **根因**：对象字面量的**键是软关键字**。最小用例矩阵：
+  `{kind: 1}` OK、`{id: 1}` OK、**`{type: 1}` ERR**、**`{fn: 1}` ERR**、**`{if: 1}` ERR**、
+  **`{let: 1}` ERR**、`{a: 1, type: 2}` ERR（非首位也崩）。`type` 开头让解析器当成
+  type 声明，失败后整块回退。320–322 行的 `dock_apply(…, {type: "restore", …})` 同因。
+- **同时把 018 的缺口从"裸 `null`"精化到文法规则**：`auto-source.at:1212 age-model-field`
+  只有两备选——`var? name 类型 = pratt` 与 `var? name = [ … ]`（仅列表字面量）。
+  所以**无类型注解的非列表初值全都不收**：实测 `= null`／`= 0`／`= "s"`／`= true`／`= {…}`
+  **全部语法失败**，只有 `= […]` 可以。这不是 `null` 特有，是整类缺口。
+- **精确影响面（扫描全部 front `.at`，收紧正则避免把 view 项 `{style: …}` 误判成对象字面量）**：
+
+  | 缺口 | 文件 | 页 |
+  |---|---|---|
+  | GAP-A 无类型非列表 model 初值 | 018 的 `pages/book_detail.at`（`= null`）与 `pages/reading.at`（`= {…}`） | **018** |
+  | GAP-B 软关键字对象键（表达式位） | 041 的 `app.at` + `packages/dock-layout/dock_layout.at` | **041** |
+
+  → 两个缺口**合计只影响 2 页**，且各自封闭、不牵连其它 W1 页。
+- **修复代价评估（未实施）**：
+  - 两处都在 `auto-source.at`——**跨 profile 共享的文法**，改动影响 `age-component`（AV 车道也用）
+    与 `age-package`，须跑全量 grammar 集回归，不是本计划内的接线修复。
+  - GAP-A 除文法外还要**投影决策**：`var book = null` 的声明类型是什么（`Nil`/`Dyn`？）——
+    `age-model-ty` 那条备选靠类型注解，无注解时需推断。属设计问题。
+  - GAP-B 相对干净：对象字面量键位应接受软关键字（与 `ident` 同列），但仍需确认投影层
+    把 `type` 当键名而非声明。
+- **对 r51/r75 定性的最终更正**：D-1097-23 的 4 页**三种不同根因**——
+  018＝GAP-A、041＝GAP-B、020/030＝`auto.*` B 层。**"多组件派生"这个定性对 4 页都不成立**，
+  应作废，改按三个独立缺口登记。
+- **未做**：两处文法修复（需设计/回归评估，非本计划切片）；T-04/T-09。
   **`UI-W2-AC` 未签发**——合同分母 82/104。
 
