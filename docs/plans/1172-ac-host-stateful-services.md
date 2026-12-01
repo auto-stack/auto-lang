@@ -208,6 +208,9 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 复用的未变证据：统一回归之后仅做了 rustfmt（`2aa277c6bc`／`f4130ddf`），ace-source／ace-abi 未触及故沿用 `run-8cqt912y`；ace-native 与 auto-ui 三套件在格式化后†重跑全绿。既有编译警告两条（`ace_ac_guest.rs` 的 `root_mut` 未使用、`let mut engine`）在基线 `28203cea` 已存在，非本计划引入。
 
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 2 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 2aa277c6bc / auto-ui f4130ddf | next: review`
+
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
 配对版本：auto-lang `a25314c8a7`（代码）＋`ef59cb6b93`（规范）；auto-ui `5e1381c2`。产物 `ac.mod/1`＋`ac.state/1`
