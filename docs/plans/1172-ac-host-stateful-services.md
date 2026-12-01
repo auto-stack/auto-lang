@@ -313,6 +313,20 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 回归：native 车道 11／7／11／11／2／7／13／3 全绿；auto-ui `ace_node_desktop_ac_host` 12/12、`ace_node_desktop_ac_http` 3/3、`ace_node_desktop_ac` 20/20、库内单测 5/5；无新增编译警告；三固定组在 `5c270ee518` 上的重跑见下一条记录。
 
+**回归（冻结 auto-lang `5c270ee518`，`run-bo_7ne26`）**：`cargo t ace-native ace-source ace-abi` 447／424／23／19、1203／1201／2／1、380／351／29／8（测试 60.0s／9.8s／58.4s）；对 master 基线逐名 **0 新增失败**；多出的 12 条为 `acmod_host_lane` 11 条＋单测 1 条，全绿，单条 0.08–0.81s。起跑前机器被他人作业占用，等待 33 轮（约 11 分钟）后空闲才起。
+
+**两次终审未过后的诊断（送 r3 前）。**
+
+| 遗留项 | 之前的检查为何漏掉 | 受影响路径 | 这次的调整与验证 |
+|---|---|---|---|
+| R-08 符号门控 | r1 时我用"模块字节里搜符号名"作判据——运行时是静态链接的，该判据不可能判别；单测只测了纯函数，没有核对传给它的谓词在真实构建里取什么值 | `lower.rs` 列表 `GlobalSet` 臂；`acmod.rs` 的上下文安装 | 谓词改为 `host_present()`；在 `ACE_DUMP_MIR` 下输出实际选择的符号，用一次性构建实测 `host_table=false symbol=mn_coll_drop`，模块大小回到与 master 相同 |
+| R-12 回收 | 修复只把条目挪了位置，没有为它建立任何轮询路径 | provider 的待回收表 | `settle()` 每拍先 `reap()`；真实本机连接的单测证明取消后被回收 |
+| R-15 三项 | 从未被任何人实测，只停留在推理 | 列表快照与回滚 | (c) 实测为真缺陷（借用句柄悬垂），已按节点拍快照修复，并用"换回旧写法即变红"的突变检查证明用例能判别；(b) 实测良性并写入 L7；(a) 读码确认构建期已拒 |
+
+自查每一闭包行现在都有一条"去掉修复就会红"的检查：R-01、R-02 的用例以复审者的探针 P1／P2 为蓝本（修复前必红）；R-03 的单测断言精确清单；R-08 有实测追踪；R-12、R-15(b)(c) 有新增用例。
+
+`stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: work | to: review | status: execution_done | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: review`
+
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
 配对版本：auto-lang `5c270ee518`、auto-ui `9a9e442d`。产物 `ac.mod/1`＋`ac.state/1`
