@@ -146,7 +146,7 @@ fn main() int {
         .args(["--edition", "2021", "main.rs", "-o"])
         .arg(&rust_exe)
         .current_dir(&rust_dir);
-    let rust_build = rust_cmd.output().expect("rustc spawn");
+    let rust_build = auto_tool_execution::run_command_output(rust_cmd).expect("rustc spawn");
     assert!(
         rust_build.status.success(),
         "{}",
