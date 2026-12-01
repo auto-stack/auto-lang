@@ -68,10 +68,6 @@ pub const LINUX_SYSCALL_SYMBOLS: [&str; 6] = [
 ];
 /// The Linux exit stub (`exit_group` via `mn_syscall1`; never returns).
 pub const LINUX_EXIT_SYMBOL: &str = "mn_exit";
-/// The default WSL distribution of the current acceptance environment
-/// (2026-11-14 T-01 freeze: Windows host + WSL2 Ubuntu-22.04). Env
-/// override: `AC1040_WSL_DISTRO`; never auto-installed or switched.
-pub const WSL_DEFAULT_DISTRO: &str = "Ubuntu-22.04";
 /// A09' ELF layer schema: per-function relocatable ELF64 objects
 /// (distinct schema string from the COFF layer — restore can never mix).
 pub const ELF_UNIT_SCHEMA: &str = "ac1040/a09-elf/v1";

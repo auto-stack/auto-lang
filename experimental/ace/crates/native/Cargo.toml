@@ -114,6 +114,13 @@ path = "tests/closures_t04_1170.rs"
 name = "lang_error_t03_1170"
 path = "tests/lang_error_t03_1170.rs"
 
+[[test]]
+name = "linux"
+path = "tests/linux.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+auto-tool-execution = { path = "../../../../crates/auto-tool-execution" }
+
 [dev-dependencies]
 auto-tool-execution = { path = "../../../../crates/auto-tool-execution" }
 

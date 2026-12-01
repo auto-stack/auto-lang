@@ -104,12 +104,8 @@ mod owned_text_performance;
 // PLAN-919: per-owner lifecycle events (R01/R04/R06 ac cells).
 #[path = "cases/collections_resource_events_919.rs"]
 mod collections_resource_events_919;
-#[path = "cases/console_out_linux_1041.rs"]
-mod console_out_linux_1041;
 #[path = "cases/console_out_native_1041.rs"]
 mod console_out_native_1041;
-#[path = "cases/linux_elf_1040.rs"]
-mod linux_elf_1040;
 #[path = "cases/observation_scope_1028.rs"]
 mod observation_scope_1028;
 #[path = "cases/stdlib_sys_973.rs"]
@@ -117,3 +113,7 @@ mod stdlib_sys_973;
 
 #[path = "cases/platform_io_1039.rs"]
 mod platform_io_1039;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[path = "cases/linux_elf_1040_windows.rs"]
+mod linux_elf_1040_windows;

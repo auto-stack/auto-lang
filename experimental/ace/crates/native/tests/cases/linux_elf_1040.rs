@@ -1,30 +1,15 @@
 //! PLAN-1040: ACE Linux x64 native ELF startup and direct syscalls.
-//!
-//! Acceptance environment (frozen by T-01, 2026-11-14): Windows host +
-//! WSL2 `Ubuntu-22.04` (kernel 6.18.58.1-microsoft-standard-WSL2,
-//! x86-64). Every Linux run in this file executes a REAL linked ELF in
-//! that distribution through the `wsl.exe --exec` channel; when the
-//! environment is missing the tests fail with the recorded Infra gap —
-//! they never fake a Linux result.
-//!
-//! 2026-11-14 user ruling: Windows fixed groups/full/batch regression no longer
-//! execute Linux/WSL legs; they are recorded as "Linux leg = ruling exclusion,
-//! owned by the dedicated Linux environment" (never red, never PASS). Loading
-//! this module only in a Linux environment keeps the coverage for that later
-//! environment; the removal task is scheduled separately (PLAN-1060 T-04 ledger).
-#![cfg(target_os = "linux")]
 
 use ace_native::cache::CoffMeta;
 use ace_native::config::{
     MN_ABI, MN_ABI_LINUX, MN_RUNTIME_TAG, MN_RUNTIME_TAG_LINUX, MN_TARGET, MN_TARGET_LINUX,
 };
-use ace_native::console::{
-    console_authorize, console_compile, console_native_build, console_native_build_elf,
-};
+use ace_native::console::{console_authorize, console_compile, console_native_build_elf};
 use ace_native::link_driver::{link_elf, ObjectInput};
-use ace_native::linux_exec::{run_elf_console_lane, run_wsl_argv, wsl_distro, wsl_resolve_path};
+use ace_native::linux_exec::{run_elf_console_lane, run_linux_argv};
 use ace_native::mn_target::MnOsTarget;
 use ace_native::platform_io_linux::audit_elf_dependencies;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 fn linux_grants() -> Vec<String> {
@@ -48,12 +33,11 @@ fn temp_workdir(tag: &str) -> PathBuf {
             .unwrap()
             .as_nanos()
     ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir(&dir).unwrap();
     dir
 }
 
-/// ELF-01: one ordinary Auto source → real ELF → real WSL2 Linux run.
+/// ELF-01: one ordinary Auto source → real ELF → native Linux run.
 /// Hand-set UTF-8 (incl. CJK/emoji) + NUL bytes on stdout/stderr and a
 /// non-zero exit; the oracle is the actual captured bytes/exit, never a
 /// script echo. Also audits the linked ELF dependency closure (no
@@ -86,7 +70,7 @@ fn main() int {
     assert!(!report.has_dynamic);
     assert!(report.undefined_symbols.is_empty());
 
-    let run = run_elf_console_lane(&linked.exe_path).expect("wsl run");
+    let run = run_elf_console_lane(&linked.exe_path).expect("Linux run");
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(
         run.exit_code,
@@ -100,20 +84,25 @@ fn main() int {
     assert_eq!(run.stderr, b"err!\n\n");
 }
 
-/// V-WSL entry check: the environment resolution is explicit — a bogus
-/// distribution is an Infra error, never a silent default.
+/// The retired distribution check is replaced by fail-closed local argv admission.
 #[test]
-fn elf00_wsl_environment_resolution_negative_control() {
-    let probe = std::env::temp_dir().join("ac1040-probe-exists.txt");
+fn elf00_linux_argv_admission() {
+    let dir = temp_workdir("elf00");
+    let missing = dir.join("missing");
+    let probe = dir.join("not-executable");
     std::fs::write(&probe, b"x").unwrap();
-    // The real distro resolves.
-    let env = wsl_resolve_path(&probe, &wsl_distro()).expect("resolve real distro");
-    assert!(env.linux_path.starts_with('/'));
-    // A nonexistent distribution fails closed.
-    let bad = wsl_resolve_path(&probe, "no-such-distro-1040");
-    assert!(bad.is_err(), "bogus distro must not resolve: {bad:?}");
-    let _ = std::fs::remove_file(&probe);
-    let _ = MnOsTarget::LinuxGnu; // target model linked
+    for path in [
+        Path::new("relative-elf"),
+        missing.as_path(),
+        probe.as_path(),
+    ] {
+        let failure = run_elf_console_lane(path).unwrap_err();
+        assert!(
+            matches!(failure, ace_native::MnError::Infra(_)),
+            "{failure:?}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// ELF-02: the raw-syscall marshalling witness — the FOURTH argument and
@@ -125,15 +114,11 @@ fn elf00_wsl_environment_resolution_negative_control() {
 /// the distro's own `stat`/`cat`, not the guest's claim.
 #[test]
 fn elf02_syscall_fourth_arg_openat_mode_and_errno_classification() {
-    let unique = format!(
-        "ac1040-e02-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    );
-    let linux_path = format!("/tmp/{unique}.txt");
+    let dir = temp_workdir("elf02");
+    let file = dir.join("probe.txt");
+    let linux_path = file.to_str().unwrap();
+    let missing = dir.join("missing").join("x.txt");
+    let missing_path = missing.to_str().unwrap();
     // O_WRONLY|O_CREAT|O_TRUNC = 577, mode 0640 = 416, O_RDONLY-missing-open = 1.
     let src = format!(
         r#"
@@ -144,7 +129,7 @@ fn main() int {{
     if w != 5 {{ return -2 }}
     let c = probe_close(fd)
     if c != 0 {{ return -3 }}
-    let missing = probe_openat(-100, "/tmp/no-such-1040-dir/x.txt", 1, 0)
+    let missing = probe_openat(-100, "{missing_path}", 1, 0)
     if missing != -2 {{ return -4 }}
     let badw = probe_write_fd(999, "x")
     if badw != -9 {{ return -5 }}
@@ -162,9 +147,7 @@ fn main() int {{
     );
     let mir = console_compile(&src, "d_main").expect("compile");
     console_authorize(&mir, &linux_grants()).expect("authorize");
-    let dir = temp_workdir("elf02");
     let run = ace_native::console::console_native_run_elf(&mir, "d_main", &dir).expect("elf run");
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(
         run.exit_code,
         Some(60),
@@ -174,12 +157,8 @@ fn main() int {{
         String::from_utf8_lossy(&run.stderr)
     );
 
-    // Independent OS oracle: the created file's mode and content.
-    let mode = wsl_capture(&["/usr/bin/stat", "-c", "%a", &linux_path]);
-    assert_eq!(mode.trim(), "640", "created mode must carry the 4th arg");
-    let content = wsl_capture(&["/usr/bin/cat", &linux_path]);
-    assert_eq!(content, "hello");
-    let _ = wsl_capture(&["/bin/rm", "-f", &linux_path]);
+    assert_file(&file, b"hello");
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// V-MEM AC leg: the anonymous private RW region source (mmap/munmap via
@@ -253,35 +232,24 @@ fn main() int {
 /// tampered axis (wrong fp) is a controlled admission rejection.
 #[test]
 fn elf03_cross_target_cache_identity_and_restore_admission() {
-    let src = r#"
-fn main() int {
-    let out = io_stdout()
-    let _w = io_write_some(out, "twin\n")
-    return 7
-}
-"#;
+    let src = include_str!("elf03_twin.at");
     let mir = console_compile(src, "d_main").expect("compile");
     console_authorize(&mir, &linux_grants()).expect("authorize");
 
-    // Windows twin — still links and runs on this host (regression leg).
-    let dir_w = temp_workdir("elf03-win");
-    let pe = console_native_build(&mir, "d_main", &dir_w).expect("windows build");
-    let pe_run = std::process::Command::new(&pe.exe_path)
-        .output()
-        .expect("run pe");
-    let pe_bytes = std::fs::read(&pe.exe_path).unwrap();
-    let _ = std::fs::remove_dir_all(&dir_w);
-    assert_eq!(pe_run.status.code(), Some(7));
-    assert_eq!(pe_run.stdout, b"twin\n");
-    assert!(pe_bytes.starts_with(b"MZ"));
-
-    // Linux twin — ELF, no PE bytes in sight.
+    // Linux twin exercises the same program natively.
     let dir_l = temp_workdir("elf03-linux");
     let elf = console_native_build_elf(&mir, "d_main", &dir_l).expect("elf build");
     let elf_bytes = std::fs::read(&elf.exe_path).unwrap();
-    let _ = std::fs::remove_dir_all(&dir_l);
-    assert_eq!(&elf_bytes[0..4], &[0x7F, b'E', b'L', b'F']);
-    assert!(!elf_bytes.windows(2).any(|w| w == b"MZ") || true);
+    let run = run_elf_console_lane(&elf.exe_path).expect("run ELF twin");
+    assert_eq!(run.exit_code, Some(7));
+    assert_eq!(run.stdout, b"twin\n");
+    assert!(run.stderr.is_empty());
+    assert!(
+        audit_elf_dependencies(&elf_bytes)
+            .unwrap()
+            .elf64_x86_64_exec
+    );
+    std::fs::remove_dir_all(&dir_l).unwrap();
 
     // ---- A09-ELF cache round-trip + cross-format rejection -----------
     let store_dir = temp_workdir("elf03-store");
@@ -321,6 +289,8 @@ fn main() int {
     // store's own key-conflict guard refuses overwriting the genuine
     // artifact, so the polluted payload goes into a FRESH store.
     let coff_object = ace_native::emit::emit_console_unit_coff(unit).expect("emit coff unit");
+    assert!(coff_object.bytes.starts_with(&[0x64, 0x86]));
+    assert!(!coff_object.bytes.starts_with(b"\x7fELF"));
     let pollute_dir = temp_workdir("elf03-pollute");
     let pstore =
         ace_artifacts::store::ManagedStore::open(&pollute_dir).expect("open pollute store");
@@ -499,42 +469,11 @@ fn elf04_undefined_external_symbol_link_red_control() {
     );
 }
 
-/// ELF-05 + V-MEM AV legs: the SAME Auto sources executed by a REAL Linux
-/// AV process (the static musl runner) inside WSL — the checked ABC is
-/// re-verified from bytes by the runner, platform ops go through the raw
-/// syscall backend, console bytes reach the real stdout/stderr fds, and
-/// cancellation/budget surfaces in the summary. One test owns the whole
-/// AV suite so the musl cross-build runs exactly once (no cargo races).
+/// ELF-05 + V-MEM AV legs: the same Auto sources execute in the prepared
+/// Linux AV runner, with real syscalls, console bytes, cancellation and caps.
 #[test]
 fn elf05_av_linux_same_sources_cancel_and_caps() {
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap();
-    let runner = workspace.join("target/x86_64-unknown-linux-musl/debug/mn-linux-av-runner");
-    {
-        // Build (cargo is incremental — a fresh tree no-ops); rust-lld
-        // links, no external Linux toolchain needed.
-        let out = std::process::Command::new(env!("CARGO"))
-            .current_dir(&workspace)
-            .env("RUSTFLAGS", "-C linker=rust-lld")
-            .args([
-                "build",
-                "-p",
-                "ace-av-core",
-                "--bin",
-                "mn-linux-av-runner",
-                "--target",
-                "x86_64-unknown-linux-musl",
-            ])
-            .output()
-            .expect("cargo build runner");
-        assert!(
-            out.status.success(),
-            "musl runner build failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    }
+    let runner = super::av_runner();
 
     // ---- (a) same-source console + platform run ------------------------
     let src = r#"
@@ -551,7 +490,7 @@ fn main() int {
     return 33 + v - 77
 }
 "#;
-    let summary = run_av_in_wsl(&workspace, &runner, src, "d_main", &linux_grants(), 10_000);
+    let summary = run_av_on_linux(&runner, src, "d_main", &linux_grants(), 10_000);
     assert_eq!(summary["outcome"], "success", "{summary:?}");
     assert_eq!(summary["entry_value"], 33, "{summary:?}");
     assert_eq!(summary["platform_live_mapped_at_exit"], 0, "{summary:?}");
@@ -560,15 +499,11 @@ fn main() int {
     assert_eq!(out, "av-linux 你好\ndone\n\n");
 
     // ---- (b) probe seam on the AV Linux backend (same raw contract) ---
-    let unique = format!(
-        "ac1040-e05-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    );
-    let linux_path = format!("/tmp/{unique}.txt");
+    let dir = temp_workdir("elf05-probe");
+    let file = dir.join("probe.txt");
+    let linux_path = file.to_str().unwrap();
+    let missing = dir.join("missing").join("y.txt");
+    let missing_path = missing.to_str().unwrap();
     let src = format!(
         r#"
 fn main() int {{
@@ -576,21 +511,18 @@ fn main() int {{
     if fd <= 2 {{ return -1 }}
     if probe_write_fd(fd, "AV") != 2 {{ return -2 }}
     if probe_close(fd) != 0 {{ return -3 }}
-    if probe_openat(-100, "/tmp/no-such-1040-dir/y.txt", 1, 0) != -2 {{ return -4 }}
-    if probe_openat(-100, "/tmp/no-such-1040-dir/y.txt", 0, 416) != -7 {{ return -5 }}
-    if probe_openat(-100, "/tmp/no-such-1040-dir/y.txt", 577, -1) != -7 {{ return -6 }}
+    if probe_openat(-100, "{missing_path}", 1, 0) != -2 {{ return -4 }}
+    if probe_openat(-100, "{missing_path}", 0, 416) != -7 {{ return -5 }}
+    if probe_openat(-100, "{missing_path}", 577, -1) != -7 {{ return -6 }}
     return 5
 }}
 "#
     );
-    let summary = run_av_in_wsl(&workspace, &runner, &src, "d_main", &linux_grants(), 10_000);
+    let summary = run_av_on_linux(&runner, &src, "d_main", &linux_grants(), 10_000);
     assert_eq!(summary["outcome"], "success", "{summary:?}");
     assert_eq!(summary["entry_value"], 5, "{summary:?}");
-    let mode = wsl_capture(&["/usr/bin/stat", "-c", "%a", &linux_path]);
-    assert_eq!(mode.trim(), "640");
-    let content = wsl_capture(&["/usr/bin/cat", &linux_path]);
-    assert_eq!(content, "AV");
-    let _ = wsl_capture(&["/bin/rm", "-f", &linux_path]);
+    assert_file(&file, b"AV");
+    std::fs::remove_dir_all(dir).unwrap();
 
     // ---- (c) cancellation: platform ops in a loop observe the flag ----
     let src = r#"
@@ -604,7 +536,7 @@ fn main() int {
     return i
 }
 "#;
-    let summary = run_av_in_wsl(&workspace, &runner, src, "d_main", &linux_grants(), 400);
+    let summary = run_av_on_linux(&runner, src, "d_main", &linux_grants(), 400);
     assert!(
         summary["outcome"] == "cancelled" || summary["outcome"] == "resource",
         "long loop must be bounded: {summary:?}"
@@ -617,14 +549,7 @@ fn main() int {
     let src = format!(
         "fn main() int {{\n    var i = 0\n    for i < 300 {{\n        print(\"{long_line}\")\n        i = i + 1\n    }}\n    return 0\n}}\n"
     );
-    let summary = run_av_in_wsl(
-        &workspace,
-        &runner,
-        &src,
-        "d_main",
-        &["console.stdout".into()],
-        60_000,
-    );
+    let summary = run_av_on_linux(&runner, &src, "d_main", &["console.stdout".into()], 60_000);
     assert_ne!(
         summary["outcome"], "success",
         "1MiB+ output must be bounded: {summary:?}"
@@ -632,12 +557,10 @@ fn main() int {
     assert!(summary["console_run_bytes"].as_u64().unwrap() <= 1_048_576);
 }
 
-/// V-WSL AC-side deadline control (review F1): a long-running ELF must
-/// be stopped by the wrapper's deadline, the failure is a controlled
-/// Infra error (never a silent success), and cleanup kills ONLY this
-/// run's Linux process (the recorded PID), leaving no survivor behind.
+/// A real ELf exceeds its deadline. Both its parent and child identities
+/// disappear, while a separate neighboring process remains alive.
 #[test]
-fn elf06_ac_wsl_deadline_targeted_kill() {
+fn elf06_linux_deadline_targeted_cleanup() {
     // Syscall-bound long run: one raw close(999)=EBADF syscall per
     // iteration (probe ops have no slot budget), guaranteed to outlive
     // the 1.5s deadline.
@@ -654,63 +577,71 @@ fn elf06_ac_wsl_deadline_targeted_kill() {
     console_authorize(&mir, &linux_grants()).expect("authorize");
     let dir = temp_workdir("elf06");
     let linked = console_native_build_elf(&mir, "d_main", &dir).expect("build");
-    let distro = wsl_distro();
-    let linux_path = wsl_resolve_path(&linked.exe_path, &distro)
-        .expect("resolve")
-        .linux_path;
-
+    let pid_file = dir.join("owned.pids");
+    let mut neighbor = std::process::Command::new("/bin/sh")
+        .args(["-c", "while :; do :; done"])
+        .spawn()
+        .expect("independent process");
     let started = std::time::Instant::now();
-    let err = match ace_native::linux_exec::run_elf_via_wsl(
-        &linked.exe_path,
-        &[],
+    let result = run_linux_argv(
+        Path::new("/bin/sh"),
+        &[
+            std::ffi::OsStr::new("-c"),
+            std::ffi::OsStr::new(
+                r#""$1" & child=$!; printf '%s %s\n' "$$" "$child" > "$2"; wait "$child""#,
+            ),
+            std::ffi::OsStr::new("ace-linux-deadline"),
+            linked.exe_path.as_os_str(),
+            pid_file.as_os_str(),
+        ],
         std::time::Duration::from_millis(1500),
         ace_core::link::CaptureCaps {
             stdout_max: 1024,
             stderr_max: 1024,
         },
-    ) {
-        Err(e) => e,
-        Ok(run) => panic!("deadline must fail the run; got exit {:?}", run.exit_code),
-    };
-    let elapsed = started.elapsed();
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(
-        matches!(err, ace_native::MnError::Infra(_)),
-        "deadline breach must surface as Infra: {err:?}"
     );
+    let neighbor_alive = neighbor.try_wait().unwrap().is_none();
+    if neighbor_alive {
+        neighbor.kill().unwrap();
+    }
+    let _ = neighbor.wait();
+    assert!(neighbor_alive, "deadline reached an independent process");
+    let err = result.unwrap_err();
     assert!(
-        elapsed < std::time::Duration::from_secs(20),
-        "deadline must actually bound the run: {elapsed:?}"
+        matches!(&err, ace_native::MnError::Infra(message)
+        if message.contains("exec deadline exceeded") && message.contains("cleanup completed=true")),
+        "{err:?}"
     );
+    assert!(started.elapsed() < std::time::Duration::from_secs(20));
 
-    // Targeted cleanup: no surviving process whose /proc/<pid>/exe is this
-    // binary (scan by exact executable identity, never by name/distro).
-    std::thread::sleep(std::time::Duration::from_millis(800));
-    let scan = format!(
-        "found=0; for d in /proc/[0-9]*; do if [ \"$(readlink \"$d/exe\" 2>/dev/null)\" = \"{linux_path}\" ]; then found=1; echo \"$d\"; fi; done; exit $found"
-    );
-    let out = std::process::Command::new("wsl.exe")
-        .arg("--distribution")
-        .arg(&distro)
-        .arg("--exec")
-        .arg("/bin/sh")
-        .arg("-c")
-        .arg(scan)
-        .output()
-        .expect("scan survivors");
-    // The scan exits 0 when no survivor matches (found=0) — the pass
-    // condition; any matching PID would print and exit 1.
-    assert!(
-        out.status.success(),
-        "no Linux process for this exe may survive the deadline kill: {}",
-        String::from_utf8_lossy(&out.stdout)
-    );
+    let pids = std::fs::read_to_string(&pid_file).unwrap();
+    let pids: Vec<u32> = pids
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2, "both parent and child were observed");
+    for pid in pids {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+        match stat {
+            Ok(stat) => {
+                let state = stat.rsplit_once(") ").unwrap().1.as_bytes()[0];
+                assert_eq!(state, b'Z', "owned process still running: {stat}");
+            }
+            Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound),
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Run one source through the Linux AV runner inside WSL and return the
+fn assert_file(path: &Path, expected: &[u8]) {
+    let mode = std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640, "created mode must carry the fourth argument");
+    assert_eq!(std::fs::read(path).unwrap(), expected);
+}
+
+/// Run one source through the native Linux AV runner and return the
 /// summary JSON with the captured stdout embedded under `__stdout__`.
-fn run_av_in_wsl(
-    workspace: &Path,
+fn run_av_on_linux(
     runner: &Path,
     src: &str,
     entry: &str,
@@ -724,21 +655,16 @@ fn run_av_in_wsl(
     std::fs::write(&wire_path, program.wire()).unwrap();
     std::fs::write(&summary_path, b"").unwrap();
 
-    let wire_linux = wsl_resolve_path(&wire_path, &wsl_distro()).expect("wire path");
-    let summary_linux = wsl_resolve_path(&summary_path, &wsl_distro()).expect("summary path");
-    let argv = vec![
-        wire_linux.linux_path.clone(),
-        program.reference.owner.clone(),
-        entry.to_string(),
-        grants.join(","),
-        summary_linux.linux_path.clone(),
-        budget_ms.to_string(),
+    let argv: Vec<std::ffi::OsString> = vec![
+        wire_path.into_os_string(),
+        program.reference.owner.clone().into(),
+        entry.into(),
+        grants.join(",").into(),
+        summary_path.clone().into_os_string(),
+        budget_ms.to_string().into(),
     ];
-    // The runner's WINDOWS path — run_wsl_argv resolves the Linux side
-    // itself (double resolution produced /mnt/d/mnt/d/...).
-    let runner_win = runner.to_string_lossy().into_owned();
-    let run = run_wsl_argv(
-        &runner_win,
+    let run = run_linux_argv(
+        runner,
         &argv,
         std::time::Duration::from_secs(60),
         ace_core::link::CaptureCaps {
@@ -776,22 +702,4 @@ fn run_av_in_wsl(
         );
     }
     value
-}
-
-/// Capture a WSL command's stdout as text (test-side OS oracle).
-fn wsl_capture(args: &[&str]) -> String {
-    let out = std::process::Command::new("wsl.exe")
-        .arg("--distribution")
-        .arg(wsl_distro())
-        .arg("--exec")
-        .args(args)
-        .output()
-        .expect("wsl oracle command");
-    assert!(
-        out.status.success(),
-        "wsl oracle failed ({:?}): {}",
-        args,
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).into_owned()
 }

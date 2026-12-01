@@ -1,0 +1,5 @@
+fn main() int {
+    let out = io_stdout()
+    let _w = io_write_some(out, "twin\n")
+    return 7
+}

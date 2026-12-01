@@ -1028,9 +1028,27 @@ pub fn link_elf_with_libs(
         err
     };
 
-    // Same rust-lld binary as the Windows lane (identity = its content
-    // hash); the Linux link needs no SDK, no import libs, no CRT files.
-    let (lld, _sdk) = located_tools()?;
+    // Native Linux uses the admitted GNU-style linker directly. A Windows
+    // cross-link uses the rust-lld driver without probing the Windows SDK.
+    let (lld, generic_driver) = match std::env::var_os("ACE_LINUX_ELF_LINKER") {
+        Some(path) => (PathBuf::from(path), false),
+        None if cfg!(target_os = "linux") => {
+            return Err(fail(
+                MnError::Infra("PREPARATION_REQUIRED: ACE_LINUX_ELF_LINKER is unset".into()),
+                owned,
+            ));
+        }
+        None => match find_rust_lld() {
+            Ok(path) => (path, true),
+            Err(error) => return Err(fail(MnError::Infra(error.message), owned)),
+        },
+    };
+    if !lld.is_absolute() || !lld.is_file() {
+        return Err(fail(
+            MnError::Infra(format!("missing or nonabsolute ELF linker: {}", lld.display())),
+            owned,
+        ));
+    }
     let tmp_exe = workdir.join(format!(".tmp-mn8-elf-{tag}"));
     owned.push(tmp_exe.clone());
     let tmp_receipt = workdir.join(format!(".tmp-mn8-elf-link-{tag}.txt"));
@@ -1040,34 +1058,36 @@ pub fn link_elf_with_libs(
     let backup = workdir.join(format!(".tmp-mn8-old-elf-{tag}.elf"));
 
     let mut cmd = Command::new(&lld);
-    cmd.args(["-flavor", "ld"]);
+    if generic_driver {
+        cmd.args(["-flavor", "ld"]);
+    }
     cmd.arg(format!("--entry={entry_symbol}"));
-    cmd.arg("-o").arg(tmp_exe.display().to_string());
-    for obj in &stage {
-        cmd.arg(obj.display().to_string());
-    }
-    // PLAN-1041: support libraries (musl static archives) join the link
-    // line after the objects.
-    for lib in support_libs {
-        cmd.arg(lib.display().to_string());
-    }
-    let linked = match run_deadlined_captured(
-        &mut cmd,
-        link_wall(),
-        CaptureCaps {
-            stdout_max: STREAM_CAP,
-            stderr_max: STREAM_CAP,
-        },
-    ) {
-        Ok(r) => r,
-        Err(e) => return Err(fail(MnError::Infra(format!("rust-lld(elf): {e:?}")), owned)),
+    cmd.arg("-o").arg(&tmp_exe).args(&stage).args(support_libs);
+    let caps = CaptureCaps {
+        stdout_max: STREAM_CAP,
+        stderr_max: STREAM_CAP,
     };
-    if linked.exit_code != Some(0) {
+    #[cfg(target_os = "linux")]
+    let launched = crate::linux_exec::run_linux_argv(
+        &lld,
+        &cmd.get_args().collect::<Vec<_>>(),
+        link_wall(),
+        caps,
+    )
+    .map(|run| (run.exit_code, run.stderr));
+    #[cfg(not(target_os = "linux"))]
+    let launched = run_deadlined_captured(&mut cmd, link_wall(), caps)
+        .map(|run| (run.exit_code, run.stderr))
+        .map_err(|error| MnError::Infra(format!("ELF linker: {error:?}")));
+    let (exit, stderr) = match launched {
+        Ok(output) => output,
+        Err(error) => return Err(fail(error, owned)),
+    };
+    if exit != Some(0) {
         return Err(fail(
             MnError::Infra(format!(
-                "rust-lld(elf) exit {:?}: {}",
-                linked.exit_code,
-                String::from_utf8_lossy(&linked.stderr).trim()
+                "ELF linker exit {exit:?}: {}",
+                String::from_utf8_lossy(&stderr).trim()
             )),
             owned,
         ));
