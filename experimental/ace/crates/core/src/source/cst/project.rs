@@ -8501,9 +8501,17 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        if self.cx.profile == SourceProfile::AgePackage && matches!(call.kind, ExprKind::Call { .. }) {
-            // Free functions in a checked handler use the same binding and
-            // result lifetime rules as a call assigned to a local.
+        let is_free_call = matches!(
+            &call.kind,
+            ExprKind::Call { .. }
+        ) || matches!(
+            &call.kind,
+            ExprKind::Await(inner) if matches!(inner.kind, ExprKind::Call { .. })
+        );
+        if self.cx.profile == SourceProfile::AgePackage && is_free_call {
+            // Free functions (including explicitly `.await`ed calls, PLAN-1173)
+            // in a checked handler use the same binding and result lifetime
+            // rules as a call assigned to a local.
             return ComponentStmt::Effect { value: call, span };
         }
         ComponentStmt::Call { call, span }

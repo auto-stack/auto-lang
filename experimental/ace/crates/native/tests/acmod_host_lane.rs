@@ -325,10 +325,6 @@ struct Lane {
 
 impl Lane {
     fn build(source: &str, stem: &str) -> Result<Self, String> {
-        let (text, collections) = libs().expect("prepared runtimes");
-        let dir =
-            std::env::temp_dir().join(format!("acmod-host-lane-{}-{stem}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         // The package lane, as the pages reach the root builder: a `node`
         // with a list cell flips the single-source lane to the `Auto`
         // profile, where the host primitives are not admitted.
@@ -339,8 +335,16 @@ impl Lane {
             source: source.to_string(),
             provider: None,
         }];
+        Self::build_units(&units, stem)
+    }
+
+    fn build_units(units: &[PackageModuleInput], stem: &str) -> Result<Self, String> {
+        let (text, collections) = libs().expect("prepared runtimes");
+        let dir =
+            std::env::temp_dir().join(format!("acmod-host-lane-{}-{stem}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let product = acmod::build_root_package(
-            &units,
+            units,
             "app::app",
             LegacyWidgetAlias::Accept,
             &caps(),
@@ -926,3 +930,135 @@ fn an_in_place_element_replace_before_a_pending_call_is_rolled_back() {
     assert_eq!(lane.call("Go"), 0, "the replay commits");
     assert_eq!(lane.elem("rows", 0), "new");
 }
+
+/// PLAN-1173 (V-01/V-02 native PE): a multi-unit `back::api` + `store` + `app`
+/// page with both a bare awaited statement (`create_card(...).await`) and an
+/// awaited value read (`latest_title().await`).
+/// - Suspends on the bare awaited statement without committing `.status`.
+/// - Replays after the first journaled answer and suspends on the second await.
+/// - Commits once when the second answer arrives.
+/// - A failing host reply (`ST_HOST_FAILURE`) rolls back and never publishes
+///   the pending optimistic status.
+#[test]
+fn a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt() {
+    if skip_if_unprepared() {
+        return;
+    }
+    let back_api = r#"
+pub fn create_card(title str) ~Str {
+    return Http.post_json("auto:back:/api/cards", title)
+}
+
+pub fn latest_title() ~Str {
+    return Http.get("auto:back:/api/cards/latest")
+}
+"#;
+    let store = r#"
+use back.api: create_card, latest_title
+
+store BoardStore {
+    model {
+        var latest str = "(empty)"
+        var commits int = 0
+    }
+    msg { Add }
+    on {
+        .Add -> {
+            .latest = "(saving)"
+            create_card("draft").await
+            .latest = latest_title().await
+            .commits = .commits + 1
+        }
+    }
+}
+"#;
+    let app = r#"
+use board_store: BoardStore
+use back.api: create_card, latest_title
+
+widget App {
+    msg { Add }
+    model {
+        var ready bool = true
+    }
+    view { text "board" {} }
+    on {
+        .Add -> { store.Add() }
+    }
+}
+"#;
+    let units = vec![
+        PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "app".into(),
+            source: app.into(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "app".into(),
+            version: "1.0.0".into(),
+            id: "board_store".into(),
+            source: store.into(),
+            provider: None,
+        },
+        PackageModuleInput {
+            package: "back".into(),
+            version: "1.0.0".into(),
+            id: "api".into(),
+            source: back_api.into(),
+            provider: None,
+        },
+    ];
+    let mut lane = Lane::build_units(&units, "p1173-pkg-await").expect("build package module");
+    assert_eq!(lane.init(), 0);
+    assert_eq!(lane.bind(), 0);
+    assert_eq!(lane.read_str("st_latest"), "(empty)");
+    assert_eq!(lane.read_int("st_commits"), 0);
+
+    // 1) First attempt suspends at the bare awaited `create_card("draft").await`.
+    assert_eq!(lane.call("Add"), acmod_host::SUSPENDED);
+    assert_eq!(
+        lane.read_str("st_latest"),
+        "(empty)",
+        "optimistic write rolled back while pending"
+    );
+    assert_eq!(lane.read_int("st_commits"), 0);
+
+    // Journal the bare statement reply; replay reaches `latest_title().await` and suspends.
+    with_host(|h| {
+        h.journal.insert((1, 1), 0);
+        h.results.insert((1, 1), "ok".to_string());
+    });
+    assert_eq!(lane.call("Add"), acmod_host::SUSPENDED);
+    assert_eq!(
+        lane.read_str("st_latest"),
+        "(empty)",
+        "still rolled back until the second await settles"
+    );
+
+    // Journal the second reply; replay commits once.
+    with_host(|h| {
+        h.journal.insert((1, 2), 0);
+        h.results.insert((1, 2), "card-alpha".to_string());
+    });
+    assert_eq!(lane.call("Add"), 0);
+    assert_eq!(lane.read_str("st_latest"), "card-alpha");
+    assert_eq!(lane.read_int("st_commits"), 1);
+
+    // 2) Negative control: an error reply on a fresh dispatch never publishes
+    // "(saving)" or increments `st_commits`.
+    assert_eq!(lane.call("Add"), acmod_host::SUSPENDED);
+    with_host(|h| {
+        h.journal.insert((2, 1), acmod_host::ST_HOST_FAILURE);
+    });
+    let status = lane.call("Add");
+    assert!(status < 0, "error reply must fail the dispatch: {status}");
+    assert_eq!(
+        lane.read_str("st_latest"),
+        "card-alpha",
+        "previous committed value survives a failed await"
+    );
+    assert_eq!(lane.read_int("st_commits"), 1);
+}
+

@@ -1459,16 +1459,31 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
         status: bool,
     ) -> Result<cranelift_codegen::ir::Inst, String> {
         let call = self.fb.ins().call(callee, argv);
-        if status {
-            let status = self.fb.func.dfg.inst_results(call)[0];
+        // PLAN-1173: on the stateful lane, a `Str`/`StrView`-returning callee
+        // carries no leading status word (`status == false`); its `status_fail`
+        // block returns `(ptr = 0, len = negative_status)` (`lower.rs:800`).
+        // Check `results[1] < 0` as well so host/trap errors in `~Str` helpers
+        // propagate instead of being silently swallowed.
+        let status_word = if status {
+            Some(self.fb.func.dfg.inst_results(call)[0])
+        } else if self.mode == LowerMode::Stateful {
+            let results = self.fb.func.dfg.inst_results(call);
+            (results.len() == 2 && self.fb.func.dfg.value_type(results[1]) == types::I32)
+                .then(|| results[1])
+        } else {
+            None
+        };
+        if let Some(status_word) = status_word {
             let zero = self.fb.ins().iconst(types::I32, 0);
-            let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status, zero);
+            let bad = self.fb.ins().icmp(IntCC::SignedLessThan, status_word, zero);
             let fail = self.ensure_status_fail_block();
             let cont = self.fb.create_block();
             // PLAN-1167 D-1167-03: the failure block owns the one sweep —
             // a per-site copy made CLIF growth quadratic in the number of
             // checked calls (regalloc2's vreg ceiling -> CodeTooLarge).
-            self.fb.ins().brif(bad, fail, &[status.into()], cont, &[]);
+            self.fb
+                .ins()
+                .brif(bad, fail, &[status_word.into()], cont, &[]);
             self.fb.switch_to_block(cont);
             self.fb.seal_block(cont);
         }

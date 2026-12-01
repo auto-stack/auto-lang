@@ -2567,7 +2567,9 @@ fn expr_refs_store(e: &Expr) -> bool {
         ExprKind::Method { recv, .. } | ExprKind::MethodCall { recv, .. } => {
             is_store_base(recv) || expr_refs_store(recv)
         }
-        ExprKind::TextDisplay(inner) => expr_refs_store(inner),
+        ExprKind::TextDisplay(inner) | ExprKind::Await(inner) | ExprKind::Go(inner) => {
+            expr_refs_store(inner)
+        }
         ExprKind::Binary { lhs, rhs, .. } => expr_refs_store(lhs) || expr_refs_store(rhs),
         ExprKind::Call { args, .. } => args.iter().any(|a| match a {
             crate::source::ast::Arg::Pos(e) | crate::source::ast::Arg::MovePos(e) => {
@@ -2932,7 +2934,10 @@ pub(crate) fn collect_expr_names(e: &Expr) -> Vec<String> {
                 }
             }
             ExprKind::TupleLit(items) => items.iter().for_each(|i| walk(i, out)),
-            ExprKind::Unary { operand, .. } => walk(operand, out),
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Await(operand)
+            | ExprKind::Go(operand)
+            | ExprKind::TextDisplay(operand) => walk(operand, out),
             ExprKind::Binary { lhs, rhs, .. } => {
                 walk(lhs, out);
                 walk(rhs, out);
@@ -4278,7 +4283,10 @@ fn expr_uses_channel_value(expr: &Expr, channels: &[String]) -> bool {
         | ExprKind::StrLit(_)
         | ExprKind::CharLit(_)
         | ExprKind::NilLit => false,
-        ExprKind::Unary { operand, .. } => expr_uses_channel_value(operand, channels),
+        ExprKind::Unary { operand, .. }
+        | ExprKind::Await(operand)
+        | ExprKind::Go(operand)
+        | ExprKind::TextDisplay(operand) => expr_uses_channel_value(operand, channels),
         ExprKind::Binary { lhs, rhs, .. } => {
             expr_uses_channel_value(lhs, channels) || expr_uses_channel_value(rhs, channels)
         }
@@ -7741,7 +7749,9 @@ fn computed_view_data_leaf(expr: &Expr, node: &ComponentNode) -> Option<String> 
                 walk(lhs, node, out);
                 walk(rhs, node, out);
             }
-            ExprKind::Unary { operand, .. } => walk(operand, node, out),
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Await(operand)
+            | ExprKind::Go(operand) => walk(operand, node, out),
             ExprKind::TextDisplay(inner) => walk(inner, node, out),
             _ => {}
         }

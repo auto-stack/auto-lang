@@ -298,3 +298,5 @@ mod plan1162_text_attrs_literal_body;
 
 #[path = "cases/plan1177_owned_view_elements.rs"]
 mod plan1177_owned_view_elements;
+#[path = "cases/plan1173_page_await_wiring.rs"]
+mod plan1173_page_await_wiring;

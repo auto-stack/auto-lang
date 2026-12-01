@@ -18410,6 +18410,19 @@ impl<'a, 's> FnResolver<'a, 's> {
                             if symbol.starts_with("__sched_send_")
                                 || symbol.starts_with("__sched_go_")
                                 || matches!(*symbol, "__sched_stop" | "__sched_sleep" | "__sched_detach"));
+                    // PLAN-1173: on the AGE surface, discarding a `~T` deferred
+                    // call as a bare expression statement without `.await` is a
+                    // named front-door rejection (never silently accepted).
+                    if self.coll.age_future
+                        && !is_root_tail
+                        && matches!(value.vt, VT::Deferred(_))
+                    {
+                        self.bind_err(
+                            "source.age.await",
+                            "a deferred `~T` value must be explicitly `.await`ed; do not discard an unawaited future",
+                            *span,
+                        );
+                    }
                     let stmt = if is_iter_close || sched_effect {
                         let local = self.agg_temp("it_close", VT::I32, false, *span);
                         RStmt::Let {

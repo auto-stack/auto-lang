@@ -1,7 +1,7 @@
 # ace-migration: m2-ac-guest-host — Node 桌面桥的 AC 宿主臂
 
 > Status: active（2026-11-29 PLAN-1097 T-02 交付，PLAN-1161 范围；Design 63 阶段 2；
-> 2026-12-01 PLAN-1172 增补 §8 宿主服务与异步派发）。
+> 2026-12-01 PLAN-1172 增补 §8 宿主服务与异步派发；PLAN-1173 增补 §8.4 页面派生 `.await` 接线与后端会话）。
 > 同一份 Node 源在同一个 Iced 窗口里由 **AC 机器码**执行计数类业务：窗口、会话、代际、
 > UI 提交与证据记录沿用 980/981 已交的宿主面，AV 臂本身不改。本文只记录已实现并有回归
 > 绑定的事实；§7 列明未交项。
@@ -163,3 +163,12 @@ provider 与授予集。
 恰一次提交、受检超时、关窗迟到）；auto-lang `acmod_host_lane`（绑定、即时、挂起重放、事务回滚、
 `Init` 消息、显式 `await` 与文本 helper 的两级传播、无服务模块不变）。
 全量普查（装载+init）：84 → 86/107，新增 `widgets/code-editor`、`ui/032-handler-async-probe`，零回退。
+
+### 8.4 受检页面派生 `.await` 接线与 `back.api` 复用边界（PLAN-1173）
+
+- **显式 `.await` 跨包派生**：`ace_back_api` 为所有 `use back.api` 端点生成单层延迟返回 `~T`（`VT::Deferred`）。在 AGE 包面（`SourceProfile::AgePackage`），handler 内的显式 `.await` 同时支持赋值/值位（`.cards = all_cards().await`、`let s = open_file(...).await`）与裸语句位（`create_card(...).await`）：`cst/project.rs::project_handler_call` 将 `ExprKind::Await(Call { .. })` 投影为 `ComponentStmt::Effect`（不落 `body_foreign`），`age_component.rs` 的表达式遍历统一穿透 `ExprKind::Await`。
+- **遗失 `.await` 的前门拒绝**：在 `age_future` 面上，赋值位遗漏 `.await` 报 `source.type-mismatch`（`found future`；如 `031-image` 的 `let session = open_file(...); .session_id = session` 因 `wrap_owned_transfer` 自动包 `.clone()` 报 `no builtin method clone on receiver type future`），裸语句位丢弃未等待的 `~T` 报 `source.age.await`（`resolve.rs` 不再静默丢弃），对非 `~T` 值写 `.await` 报 `source.age.await`。
+- **Store 准备与 `Str` 辅助函数错误传播**：AutoUI `ace_source_prep::clone_store_handler_field_reads` 为 `.str` 字段实参补 `.clone()` 时保留 `)` 后的尾缀（如 `.await`）；`ace-native` stateful 车道 `emit_checked_call_inner` 对无前置 `status_channel` 的 `Str`/`StrView` 返回值调用方同样检查 `results[1] < 0`，确保 `~Str` 辅助函数的宿主/trap 负状态传播并回滚，不再静默吞错。
+- **AC 进程内受检后端**：`NodeDesktopBridge::load_front_package` 在 merged 拓扑下同时支持 `BridgeEngine::Ac`，经 `AcGuestEngine::set_app_backend` → `UiAcHostProvider::set_app_backend` 将进程内 `FileBackendSession` 挂到共享 `UiHttpProvider`，复用 1172 的日志、挂起/重放、超时与关窗取消契约。
+- **回归绑定**：`ace-core::plan1173_page_await_wiring`（5 例）、`ace-native::acmod_host_lane::a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt`、`auto-ui-runtime::ace_source_prep::plan1173_clone_store_field_reads_preserves_trailing_await`、`auto-ui-runtime::ace_node_desktop_ac_http::a_back_api_package_page_awaits_through_the_ac_host_and_drops_late_replies_after_close`。原页 `031-image-viewer` 在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`）；`015`/`019`/`022`/`023` 均越过 `found future` 首错，后续卡点为非 await 面（`D-1173-02`～`04`）。
+
