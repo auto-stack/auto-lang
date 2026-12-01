@@ -50,10 +50,23 @@ r2 合同的显式可选 provider 道由 AV/Rust 标准库的 `tls` 层承接
 | 部署依赖 | provider DLL 的真实 PE 导入(12 个系统库:advapi32、api-ms-win-core-synch-l1-2-0、api-ms-win-crt-{heap,runtime,string}-l1-1-0、bcrypt、bcryptprimitives、crypt32、kernel32、ntdll、vcruntime140、ws2_32)由 SDK 打包记为 `system-lib` 运行依赖;`trust system` 读取当前用户的 ROOT 证书库,经 Crypt32——已是上述 12 个静态导入之一;单元不引用任何 SSPI 接口(TLS 由 rustls 完成)。运行期 Windows 仍会按需映射若干操作系统自带的辅助库(getaddrinfo 侧的 mswsock/DNSAPI/NSI/rasadhlp/fwpuclnt/DSPARSE/IPHLPAPI,`trust system` 侧另有 MSASN1;panic 回溯路径另有 dbghelp),均无需随 SDK 声明或分发。12 个库中 vcruntime140.dll 属 VC++ 运行库而非操作系统组件,目标机须已安装 | `tls_project_1123` |
 | 分发 | 普通工程 build→run→SDK pack→重定位→删除开发缓存→自迁出 SDK 运行,同一退出码;对端记录两次(各直连+隧道)请求与两次 CONNECT | `tls_project_1123::p1123_tls_project_builds_runs_and_sdk_relocates_from_the_prepared_closure` |
 
+## ACE 字节流切片：A2R/A2PY TCP 端口与 HTTP 文件事务（PLAN-1147，2026-12-01）
+
+同一 `platform.net/1` 词汇在 A2R/A2PY 目标端口落地，配额与错误语义与 AV 一致：
+
+| 面 | 事实 | 来源 |
+|---|---|---|
+| A2R 端口 | `a2x_net_tcp_connect`（有界 5s 连接后非阻塞，静默读 `-10`）、`a2x_net_tcp_write_region` / `a2x_net_tcp_read_into`（PIO 槽位，短写保留调用方偏移，逻辑长度随读增长）、`a2x_net_tcp_close`（二次关闭为已释放 `-6`） | `a2x-rust/src/rt.rs` |
+| A2PY 端口 | 同四端口；文本参数 ABI 声明为 `ty:"str"`、方向 View，语义版本 1；处理器用 `a2x_as_bytes` 严格解码 | `a2x-python/src/{ports,runtime}.rs` |
+| 证据 | 同一源码在三端回环写 5 读 5、`close` 0、二次 `close` `-6`，`value:6` | `io_seam_1147`、`same_1147` |
+| HTTP 文件事务 | 共享纯 Auto `std.httpwire`（头/状态/Content-Length/chunked/Content-Range/If-Range）+ `std.httpfile`（GET→同目录 staging→原子发布；206 续传；chunked 与 EOF 分帧；流式上传）+ `std.http`（C-01…C-04 兼容入口）；AV/A2R/A2PY 全链，AC 网络体待裁定 | `ace-byte-stream-io.md`、`httpfile_1147` |
+| 计费 | 传输实例预算的 net 侧按**请求量**记账（保守，D-1147-02）；Auto 层收据把请求头/响应头/响应体/载荷分开计数 | 同上 |
+| 边界 | AC 普通车道网络体待 `ws2_32` 导入审计裁定；取消/超时在 Auto 层不可区分（A/B/C 裁定未决）；HTTP 切片不跟随重定向、无 TLS/代理/连接池；URL 只接受 `http://` ASCII host | 同上 §8 |
+
 ## 边界(具名开放项,非静默)
 
 - **TLS/proxy**:Windows AV 由显式 `tls` 层交付(上节);**Linux 实跑归 1063**(同一源码臂,Windows 环境不执行);代理认证、TLS 客户端证书、更广旧 HTTP API 按旧消费者证据另列,不从本节测试输出推定。
 - **子串物化核心决定**:`url_decode`/query 族/HTTP header 值提取需 slice view→owned 促升或 char→str 内建(一个核心决定,未裁)。
-- 973 阻塞腿:upload/download 文件体、io.* port 消费。
+- ~~973 阻塞腿:upload/download 文件体、io.* port 消费~~ — **文件体上传/下载已由 PLAN-1147 在 AV/A2R/A2PY 交付**（HTTP 切片,见上节）；AC 网络体与取消/超时语义仍开放。
 - 长流慢消费者持续背压、WS ping/pong/close/分片/大帧/并发、多跳 redirect、可配置 timeout API、Response 全存取组/表单/JSON 体。
 - 方言事实(console 面):字面量左拼拒/字面量实参不 retag/借用参数不可直返 owned/`^` 仅 numeric 面/裸调用语句仅脚本尾。

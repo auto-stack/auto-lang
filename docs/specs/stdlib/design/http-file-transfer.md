@@ -116,9 +116,9 @@ If-Range/416/12MiB/chunked/队列饱和回基线）+ VM 腿（plan727_http_trans
 
 [PLAN-954](../../../plans/archive/954-batch-fixture-path-and-readiness.md) 的 Windows 路径验证由
 [ACE 网络标准库](../../ace-migration/m2-stdlib-network.md)的文件传输用例接替。
-网络标准库维护方负责用例和真实文件结果。AV 接入沿用 [ACE 网络用例](../../../../experimental/ace/crates/av/tests/cases/net_974.rs) 的真实回环测试，
-[PLAN-1068 T-03](../../../plans/1068-ace-m2b-three-backend-parity-and-aac-proof.md)
-收各适用 ACE 后端的库与文件组合运行证据。当前待验。
+**2026-12-01 已接替（PLAN-1147 T-09/T-10）**：四项义务各有新入口与真实文件/报文结果，
+AV/A2R/A2PY 三端真跑；AC 端网络体待 `ws2_32` 导入审计裁定（文件正控已在授权普通车道交付）。
+完整字节流合同见 [ace-byte-stream-io](ace-byte-stream-io.md)，兼容入口见其 §6。
 
 | 旧测试义务 | ACE 接替用例应观察的结果 |
 |---|---|
@@ -127,7 +127,14 @@ If-Range/416/12MiB/chunked/队列饱和回基线）+ VM 腿（plan727_http_trans
 | `plan349_tests::test_multipart_file_functional` | 从真实路径读取待上传文件，回环服务收到含文件内容的 multipart 请求 |
 | `plan727_vm_transfer_download_wait_success` | 等待返回成功收据，目标文件的旧内容被响应字节替换 |
 
-四项覆盖 Windows 含反斜杠的真实临时路径，至少包含以 `r`、`n`、`t` 开头的
-路径段，并保留 Unicode 和普通路径对照。若夹具生成 Auto 源，验证路径字面量逐字符往返，
-用去掉必要转义的负例证明能检出旧误拼接。通过后在迁移记录中逐项链接新用例和运行结果，
-在旧 VM 测试退役清单中记录四项验证已由新用例覆盖。
+| 义务 | 新用例（`experimental/ace/crates/av/tests/cases/httpfile_1147.rs`） | 差异 |
+|---|---|---|
+| `test_http_download` | `http_1147_c01_download_true_and_file_exact_av`、`http_1147_c01_download_a2r`、`http_1147_c01_download_a2py`、`http_1147_c01_unicode_target_path_av`、`http_1147_c01_rnt_segments_path_av`、`http_1147_c01_download_404_is_false_av` | 新入口多 staging + 原子发布；旧车道仍直写 |
+| `test_http_download_resume` | `http_1147_c02_resume_206_completes_av`、`http_1147_c02_resume_200_restarts_whole_av`、`http_1147_c02_offset_mismatch_is_false_av`、`http_1147_c02_resume_416_is_false_and_keeps_target_av` | 目标须恰为 offset 字节；200 改为整体重下 |
+| `test_multipart_file_functional` | `http_1147_c03_upload_multipart_and_status_av`、`http_1147_c03_upload_a2py` | 返回类型化收据，不给旧 `Response` 方法族 |
+| `plan727_vm_transfer_download_wait_success` | `http_1147_c04_transfer_download_and_wait_av`、`http_1147_c04_failure_keeps_the_existing_target_av`、`http_1147_c04_chunked_totals_av` | **同步终态 + 8×u32 收据**，不是非阻塞提交/options JSON/进度/future；这些义务仍保留在 §1–§6 |
+
+四项覆盖 Windows 真实临时路径，含以 `r`、`n`、`t` 开头的路径段与 Unicode 对照
+（`http_1147_c01_rnt_segments_path_av`）。**仍待**：夹具生成 Auto 源时"去掉必要转义的负例"
+（证明能检出旧误拼接）未做具名用例，登记为开放项；四项旧用例在其 legacy 车道继续运行，
+退役清单须等该负例补齐后再登记"已由新用例覆盖"。

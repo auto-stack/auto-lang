@@ -49,6 +49,16 @@ sys 模块经 packages-aggregates 装配集冻结：`stdlib_sys_files()` + `is_f
 未登记 storage 动词仍 `source.age.handler-effect` 具名拒。完整规则见
 [m2-autoui](m2-autoui.md)「受检通知通道与包面宿主存储/时钟（PLAN-1155）」。
 
+## 5.2 PLAN-1147 增补（2026-12-01）
+
+| 面 | 事实 | 来源 |
+|---|---|---|
+| staging 原子发布 | `pf_publish(src,dst,mode)`：`mode 0` 覆盖、`mode 1` fail-if-exists；只从**目标同目录**的 staging 提交（跨目录具名拒），Win32 用 `MOVEFILE_REPLACE_EXISTING + MOVEFILE_WRITE_THROUGH`；并发同目标 `fail-if-exists` 至多一个成功，失败方清理 staging、已有目标内容完整 | `stdlib/ace/sys/sysplat_win.at`、`av-core/src/platform_io.rs`、`publish_1147` |
+| 传输预算 | `transfer_begin(limit)`/`stat`/`end`：默认 16 MiB、单次 ≤64 KiB、至多两个载荷块；未打开传输时旧 1 MiB 冻结预算继续生效；12 MiB 三端通过、1 MiB 三端具名拒绝 | `av-core`、`xfer_1147` |
+| `pf_size32` | 32 位文件长度（高 32 位非零即 `-1`），供流式载荷计数；该源码面没有 i64→int 转换 | `sysplat_win.at` |
+| 装配范围 | HTTP 模块移出常驻 `stdlib_sys_files()`，由 `stdlib_http_files()` 按消费者源码选择性装配——装配包的每个平台导入都会在执行前授权，常驻会迫使所有文件程序继承 `platform.net.*`（D-1147-01 的相关回放回归） | `packages/stdlib.rs`、`source-query/modules/packages.rs` |
+| 字节流规范 | 缓冲句柄/受检区间、`copy_stream`、传输计费、HTTP 报文与文件事务的完整合同见 [ace-byte-stream-io](../stdlib/design/ace-byte-stream-io.md) | PLAN-1147 |
+
 ## 6. 覆盖矩阵（SD-COVERAGE，2026-11-16 实跑）
 
 | 路径 | 状态 | 证据 |
