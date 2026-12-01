@@ -6212,7 +6212,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
   `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
-- **归口**：[1172](archive/1172-ac-host-stateful-services.md) 负责原生宿主请求协议及异步生命周期。[1173](1173-ac-w2-page-await-wiring.md) 负责 015/019/022/023 的页面派生与显式 await；以 1172 落地版本实跑，并核 031-image 的 future 接收者语义。
+- **归口**：[1172](archive/1172-ac-host-stateful-services.md) 负责原生宿主请求协议及异步生命周期。[1173](archive/1173-ac-w2-page-await-wiring.md) 负责 015/019/022/023 的页面派生与显式 await；以 1172 落地版本实跑，并核 031-image 的 future 接收者语义。
+- **1173 交付（2026-12-01）**：页面派生显式 `.await` 接线、裸语句 `.await` 投影、`resolve.rs` 拒未等待丢弃、`lower.rs` `Str` 辅助函数负状态传播、AutoUI `clone_store_handler_field_reads` 保留 `.await` 与 `BridgeEngine::Ac` 进程内后端会话全部落主（`auto-lang@b25b51df21`、`auto-ui@2e7eecba`）。**031-image-viewer** 越过 `future.clone` 首错并在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`、`applies=23`）；**015/019/022/023** 全部清除 `found future` 首错，推进到各自后续非 await 卡点（见 `D-1173-02`～`04`）。
 - **关闭条件**：逐条对照受影响原例的 AC 派发、挂起、恢复及读回，能运行的行满足 AV 同源预期，其他已裁定边界具名记录。1097 T-03 核原页结果。
 
 ## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
@@ -7165,28 +7166,28 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **现象**：`-10` 只表示"暂未就绪"（静默窗），文件与网络读没有调用方期限，Auto 层看不到取消（只表现为整次运行终止）；因此 AC-02 要求的"暂未就绪/超时/取消/I/O 错误/不支持"五态里，超时与取消两态不可区分，"发布前取消保住目标并清理 staging、发布成功后迟到取消按已提交处理"也没有实现载体。
 - **候选项**（详见计划 §10 T-04 决策记录）：(A) 新增 `platform.cancel.poll.v1` 并给被取消操作一个与旧码不同的具名状态；(B) 新增带调用方期限的读写（超时返回 `-11`），取消维持运行终止语义；(C) 规范裁定取消只在宿主层可观察，Auto 层只需区分暂未就绪/超时/I/O 错误。
 - **裁定**：选 B。带期限的读写用单调时钟绝对期限，重试复用同一截止点。暂未就绪仍为 `-10`，期限到期为 `-11`，I/O 错误和不支持沿原码区分。宿主取消仍表现为本次运行的具名终态。历史异步句柄的取消合同沿原规范。
-- **owner**：1147 后继的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
+- **owner**：[PLAN-1180 T-03/T-05](1180-m2-ac-network-and-transfer-completion.md) 的流式 I/O 与传输事务交付，按 AV/AC/A2R/A2PY 对应实现接线。宿主或执行器负责运行结束后仍需要完成的 staging 清理。
 - **关闭条件**：慢源及分块读写测得暂未就绪、到期和 I/O 错误各自的终态；逾期重试不能刷新截止点。提交前取消保留旧目标，等待在途写结束并清理 staging，清理失败报告可追踪路径。原子发布成功后的迟到取消保留已提交结果。到期与取消均有独立时序用例及资源回收证据。
 
 ## D-1147-01 — HostConsole 前门拒绝模块 `use`，console 车道两条 TCP 诊断用例红（OPEN，2026-12-01 PLAN-1147 T-10 回放登记，基面既有）
 
 - **现象**：`io_seam_1147_av_console_lane_tcp_region_roundtrip` 与 `io_seam_1147_ac_console_lane_controls` 在 `ace_av::console_host::compile` 处报 ``source.syntax: expected statement, found `use` ``（stage text），来自前门准入的 Scalar profile 扫描；探针 `tcp_raw_src` 首行是 `use std.time.sleep_ms`（T-05 为非阻塞读重试加的），而 console 前门不接受模块导入。
 - **已排除**：把 HTTP 模块临时放回常驻 sys 集后两条仍红；`io_seam_1147.rs` 自 `c0ec7035f4` 起未改动，core 的 `adapter.rs`/`cst/project.rs`/grammar 在同期无提交。故与 T-09/T-10 的改动无关，是 T-05 探针与 console 前门 profile 的既存冲突。
-- **owner**：console 车道维护者 / T-05 探针作者。
+- **owner**：console 车道维护者 / 1147 T-05 探针作者，在 [PLAN-1180 T-06](1180-m2-ac-network-and-transfer-completion.md) 跟踪两例处置。
 - **关闭条件**：两条用例按预期通过（AV 侧 exit 6、AC 侧 `native.net-unsupported`），或按裁定把 console TCP 诊断从用例中移除并具名说明。AC 普通车道网络体归 D-1147-04。
 
 ## D-1147-02 — 传输预算的读侧按“请求量”计费，等于/大于交付字节（OPEN，2026-12-01 PLAN-1147 T-09 登记）
 
 - **现象**：`platform_io.rs::transfer_charge` 在 net 读点按**请求长度**记账，一次 `read` 请求 4096 而只交付 58 字节时，`transfer_stat(2)` 仍记 4096。该次差额为 4038，单次差额受请求窗口约束，多次短读或已计费的重试会累积。
 - **判定**：这是保守计费（上限不会低估 I/O 量），T-09 用例据此断言 `net ≥ head+body` 且差额 ≤ 8192，不改为按交付字节计。
-- **owner**：平台 I/O 账本维护者。
+- **owner**：平台 I/O 账本维护者。[PLAN-1180 T-04](1180-m2-ac-network-and-transfer-completion.md) 验证现行计费合同。
 - **关闭条件**：若将来要求 wire 精确账，改为按实际交付记账并同时提供“请求量”指标；关闭前保持现状与现有断言。
 
 ## D-1147-04 — AC 普通车道的 WinSock 链接与导入审计（OPEN，2026-12-01 PLAN-1147 后继）
 
 - **现象**：同一普通包的授权文件正控已在真实 Windows PE 上通过。网络 shim 未接入该路由，现行 PE 导入审计会拒绝 `ws2_32.dll`。诊断和基面见 [1147 §9](archive/1147-m2-byte-buffers-stream-io-file-transfer.md)。
 - **裁定**：选 (a)。只有实际可达且已显式授权的网络平台调用才选择普通 AC 的网络链接与审计策略。由链接后的真实 PE 核定 `ws2_32.dll` 所需的最小实名符号集，按既有审计纪律拒绝额外 DLL、符号和序号导入。默认及仅文件路由继续使用原策略。
-- **owner**：1147 后继的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
+- **owner**：[PLAN-1180 T-02/T-05](1180-m2-ac-network-and-transfer-completion.md) 的普通 AC 平台 I/O 生产方。同一普通工程验收文件与网络体，console 归 D-1147-01 的诊断用例。
 - **关闭条件**：同一普通包在明确授权下构建并审计真实 PE，先通过 TCP 回环，再验证 1147 的同源 HTTP 下载、续传、上传和提交失败负例。无授权或仅文件授权时在执行前拒绝网络能力，未使用的声明不扩大导入集，额外 WinSock 符号触发审计失败。归档时将实际支持范围写进 stdlib 规范。
 
 ## D-1108-01 — `ace-aac-host` 的 nextest 退出后 `vctip.exe` 仍存活，组横幅 FAIL（OPEN，2026-12-01 PLAN-1108 T-05 登记，基面既有）
@@ -7310,3 +7311,27 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   `ac_rt_own_from_lit`／嵌套记录递归／嵌套列表 `mn_coll_clone`），并释放每个保留的字段 Cell。
   定向用例 `acmod_state_lane::a_whole_element_record_view_clone_is_an_independent_copy` 由红转绿
   （撤掉该分支时副本读到 `249` 垃圾、`count=0`）。
+
+## D-1173-01 — 同一 AC handler 内连续两次 JSON 记录/列表解码重放触发 `-1019`/`-1029`（OPEN，2026-12-01 PLAN-1173 实测）
+
+- **现象**：单 handler 内先 `create_card(.draft).await`（POST JSON 解码 `Card`）再 `.cards = all_cards().await`（GET JSON 解码 `[{"id":1,"title":"alpha"}]`）时，第三次尝试（两条都在 journal 命中）在 `all_cards` 的 `DynTake`/`ObjectGet` 返回 `-1019`/`-1029` 并回滚；同一源拆成两个独立 handler（`Create` + `Load`）或 `all_cards` 返回 `[]` 或纯文本两段 await（`acmod_host_lane::a_package_derived_page_suspends_on_explicit_await_and_bare_await_stmt`）均正常通过。
+- **owner**：AC JSON/DynTake 多段重放（待立项）。
+- **关闭条件**：单 handler 内连续两次带 JSON 记录/列表解码的 `.await` 端到端通过并入 `ace_node_desktop_ac_http`。
+
+## D-1173-02 — 015-notes AC 后续卡点：列表记录元素含嵌套 `List<Str>` 字段 `Note.tags`（OPEN，2026-12-01 PLAN-1173 T-03 实测）
+
+- **现象**：015-notes 清除 `found future` 首错后，AC 入口（`AUTO_UI_ENGINE=ac ace_node_desktop_window --project examples/ui/015-notes/src/front/app.at`）推进到 `mn.unsupported.acmod.state.unsupported-element: field 'tags' of list element record 't_rec_t4_backm3_api_Note' has type List<Str>, which has no host value form`。
+- **owner**：AC 状态根嵌套列表值模型（待立项）；985 的 AC W2 015 行保留待交。
+- **关闭条件**：状态根 `List<Record>` 元素读回支持嵌套 `List<Str>` 字段或按合同具名排除，015 原页复验通过。
+
+## D-1173-03 — 019-video-app / 023-realworld AC 后续卡点：`Option<T>` native lowering（OPEN，2026-12-01 PLAN-1173 T-03 实测）
+
+- **现象**：019-video-app 与 023-realworld 清除 `found future` 首错后，AC 入口推进到 `mn.backend.lowering: slot 3 type 8 (Variant Option) is outside the mn data/owned surface`。
+- **owner**：AC 可选记录 lowering 面（与 [PLAN-1174](1174-ac-w2-store-field-projection.md) 相邻）；985 的 AC W2 019/023 行保留待交。
+- **关闭条件**：stateful 车道支持 `Option<T>` 变体槽或原页经受检等价投影落地，019/023 原页复验通过。
+
+## D-1173-04 — 022-kanban AC 后续卡点：路由壳件条件视图 `view-cond-unsupported`（OPEN，2026-12-01 PLAN-1173 T-03 实测）
+
+- **现象**：022-kanban 清除 `found future` 首错后，AC 模块已完成构建、导入审计、装载与 `init`（零泄漏），随后 AutoUI 路由壳件检查报 `ace.desktop.view-cond-unsupported: conditional routed shell at byte 2281`（`app.at` 标题栏 `if .dark_mode { text "🌙" } else { text "☀️" }`）。
+- **owner**：AutoUI 路由壳件视图投影（待立项）；985 的 AC W2 022 行保留待交。
+- **关闭条件**：路由壳件视图支持条件文本节点，022 原页复验通过。

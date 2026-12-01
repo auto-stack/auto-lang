@@ -29,7 +29,7 @@ r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主
 | 原 W2 賬項 | 交付責任與最小前置 |
 |---|---|
 | 020／030／032／027／code-editor／041 | [1172](archive/1172-ac-host-stateful-services.md) 完成複審與落主後，接實際已交宿主能力逐頁對帳。032 的已實跑真窗可核身份後接收。027／041 等仍遇前門、部件包或供應者差額的，保留原行待辦，按首個可證根因派給實際責任方。 |
-| 015／019／022／023、031-image | [1173](1173-ac-w2-page-await-wiring.md) 承接 D-1097-11 及 D-1097-28 的 031-image 歸因。原頁 await 接線正式驗收取 1172 落主版；先核生成源、獨立預期和 031-image 的 future 所有權。 |
+| 015／019／022／023、031-image | [1173](archive/1173-ac-w2-page-await-wiring.md) 承接 D-1097-11 及 D-1097-28 的 031-image 歸因。**2026-12-01 已交付**（auto-lang `b25b51df21`、auto-ui `2e7eecba`）：顯式 `.await` 接線能力面已交；031-image AC 入口 `exit=0`，015／019／022／023 全清 `found future` 首錯，後續非 await 卡點轉 D-1173-01～04 保留待交。 |
 | 017／018／021 | [1174](1174-ac-w2-store-field-projection.md) 承接 D-1097-27。Store 投影可並行，017 原頁 HTTP 另核 1172。 |
 | 028／031-paint | [1175](1175-ac-w2-dyn-state-and-text-readback.md) 合併承接 D-1097-24／25。實測值表示與讀回，原例再次碰到延遲釋放容量時保留 D-1097-17 的既有責任。 |
 | 003／005 | [1176](1176-ac-w2-inline-view-events.md) 承接 D-1097-28 的視圖內事件，按原頁證明實際機器派發與業務讀回。 |
@@ -37,6 +37,7 @@ r43 簽收維持 **104 = 82 頁級通過 + 2 合同排除 + 20 轉出**。宿主
 | D-1097-20 | [1178](1178-ac-w2-hidden-cell-rollback.md) 承接隱藏 cell 的回滾缺陷，由 985 在 B 期債務賬接收。工作前核 1172 的快照修復與實際寫入範圍。 |
 | treeview／filetree | 保留 r43 合同排除。若後續恢復這兩行，依 [Design 69](../design/69-age-object-value-domain-and-recursive-records.md) 承接遞迴記錄設計與產品實證。 |
 
+- **1173 交付（2026-12-01）**：受檢頁面派生顯式 `.await` 接線（裸語句 `.await` 投影、`resolve` 拒未等待丟棄、`lower` `Str` 輔助函數負狀態傳播、AutoUI `clone_store_handler_field_reads` 保留 `.await`、`BridgeEngine::Ac` 進程內受檢後端會話、5 頁補顯式 `.await`）落主（auto-lang `b25b51df21`、auto-ui `2e7eecba`）。**031-image-viewer** 證實 `future.clone` 同根因並在 AC 入口 `exit=0`（`engine=ac`、`errors=[]`、`applies=23`）；**015／019／022／023** 全清 `found future` 首錯，後續非 await 卡點保留待交：015 `Note.tags` 嵌套列表（D-1173-02）、019／023 `Option<T>` lowering（D-1173-03）、022 路由殼條件視圖（D-1173-04）；另記單 handler 連兩次 JSON 解碼重放（D-1173-01）。規範 `m2-ac-guest-host.md` §8.4 落主。
 - **1177 交付（2026-12-01）**：owned 視圖能力面已交（AGE 面 `rows[i].clone()` → `RecordClone`；狀態根車道記錄元素讀橋；真 PE 定向正例與前門負控）。026／029 原頁行仍保留待交：026 卡組件包前門 `source.syntax: expected fn, found widget`（D-1177-02，先於 1177，未改動主檢出同錯）；029 卡 JSON 動態行 → 裸 `List<Str>` 的 `move-required`（D-1177-01，歸 PLAN-1175）。合併 `29f8706704`，歸檔 `d492540e7f`。
 
 - **真窗三頁與收據身份**：011／024／038 先按原 W1 登記入口復放，綁同版配對產物，分別記錄頁級、Iced 真帧、機器派發、應變狀態與錯誤。原失敗來自 1097 的產品探測，T-08[B] 按實際根因接正式修復或另列責任。68/71 的真帧和 11/11 的派發計數各保留原口徑；完整業務判據、已記的三頁代表性生命週期與需補的驗收行逐一對帳。
