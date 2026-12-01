@@ -147,7 +147,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
 - [x] T-09 实现 HTTP 文件事务与兼容入口（报文解析、GET/续传/chunked/EOF 下载、raw/multipart 上传、C-01…C-04、协议级收据三端通过；examples 工程已编译钉住）
   - `owner_stage=work`，依赖 T-08。HTTP 报文、raw/multipart、续传、原子提交，`download`/`download_resume`/`upload`/同步 `transfer` 入口；`examples/stdlib/file-transfer/` 作为真实客户端工程。V-03、V-04，规模档进 `::performance::`。AC-06。
-- [ ] T-10 接替旧用例并定稿交付矩阵
+- [x] T-10 接替旧用例并定稿交付矩阵（C-01…C-04 源审计与映射、四组回放 48/50、SD-01…SD-04 差量已整理）
   - `owner_stage=work`，依赖 T-09。C-01 至 C-04 的映射，V-06 来源审计，回放 `bstr_1064`、`stdlib_sys_973`、`net_974` 与 `io_seam_1147`，把真实 `rustc`/Python 产品用例接入 `ace-toolchain`，整理 SD-01…SD-04 差量。AC-06。
 - [ ] T-11 独立复审
   - `owner_stage=review`，依赖 T-10。AC-07。
@@ -349,6 +349,29 @@ T-09 剩余：正偏移续传（Range/206/If-Range）；raw 与 multipart 上传
 2026-12-01，T-09 第九片（提交 `42618b64d2`）：响应分帧补齐——`Transfer-Encoding: chunked`（十六进制长度行、块尾 CRLF、trailer 跳过）与无长度响应的 EOF 结束（每个请求都发 `Connection: close`，所以允许）。修一处记账错误：分帧路径把"已写字节数"当错误码判断（`1800 - 300` 误判），改为错误码与字节数分开。证据：chunked 300（3×100 块）与非分帧 300 都逐字节提交；C-04 对 chunked 报告 bytes=total=300；A2R chunked 腿入白名单。
 
 2026-12-01，T-09 第十片（提交 `4f479d279b`，另含 416 修复 `427e58d459`）：`examples/stdlib/file-transfer/` 真实客户端工程（download/resume/upload 三程序 + README，含收据字段表）；新增编译钉住用例，防止示例腐烂。另加 Unicode 目标路径用例。416 用例暴露一个真实缺陷：续传成功返回的是"追加字节数"（正数），兼容层把 `1500+416` 也当成功——改为成功返回 0、收据里记字节数；416 现在失败且目标/staging 均不留。
+
+T-10 记录（V-06 源审计 + 四组回放 + 交付矩阵），2026-12-01。
+
+**旧用例源审计**（四条都在 legacy `auto.http` 脚本车道，经 `run_with_capture`，与 ACE packages 面不是同一前门）：
+
+| 旧用例 | 位置 | 旧期望 | 新入口与证据 | 差异（如实登记） |
+| --- | --- | --- | --- | --- |
+| `test_http_download` | `crates/auto-lang/src/tests/plan349_tests.rs:84` | `http.download(url,path)` 成功打印 `true`、文件含响应体 | C-01 `std.http.download(url,path)->bool`；`http_1147_c01_*` 5 例（200/404/覆盖/Unicode 路径/工具链 C-01） | 新入口多 staging + 原子发布；旧车道仍按原样直写 |
+| `test_http_download_resume` | 同文件 `:116` | 预置前 10 字节，`download_resume(url,path,10)` 返回 `true` 且拼成完整文件 | C-02；`http_1147_c02_*` 5 例（206/200 重下/offset 不符/416/工具链腿） | 新入口要求目标实长恰为 offset（旧版只给 offset）；200 由"拼接"改为"整体重下" |
+| `test_multipart_file_functional` | 同文件 `:220` | 对端收到 `multipart/form-data` | C-03 `std.http.upload(url,path,receipt)->int`；`http_1147_c03_*` 2 例（AV/A2PY），对端逐字节核对 part+文件+tail 与 `filename` | 新入口返回类型化收据，不给旧 `Response` 方法族/构造链/Rust `u32` 门面 |
+| `plan727_vm_transfer_download_wait_success` | `crates/auto-lang/src/tests/plan727_http_transfer_tests.rs:163` | `transfer_download(url,path,options_json)` 返回句柄、`transfer_wait` 返回 `kind:success` JSON、旧目标被替换 | C-04 `std.http.transfer_download(url,path,receipt)` + `transfer_wait(receipt)`；`http_1147_c04_*` 3 例（成功替换/404 保旧/chunked 总量） | **不是**非阻塞提交：同步终态 + 8×u32 收据，无 options JSON、无进度交付、无 future/句柄 Drop；这些义务继续登记，不用同步结果冒充 |
+
+四条旧用例本身仍在其车道运行，本计划不改写它们；C-01…C-04 只声明"新入口行为等价 + 差异清单"。
+
+**四组回放**（`--features test-toolchain`）：`bstr_1064`、`stdlib_sys_973`、`net_974`、`io_seam_1147` 共 50 例，48 绿；2 红均为 console 车道既存问题（`io_seam_1147_av_console_lane_tcp_region_roundtrip`、`io_seam_1147_ac_console_lane_controls`，D-1147-01；已用"把 HTTP 模块临时放回常驻 sys 集仍红"排除与本计划改动相关）。逐端 TCP/文件/缓冲穿缝（含 A2R/A2PY 真实工具链）全绿。
+
+**回放发现并修复的真实回归**：HTTP 模块原先常驻 `stdlib_sys_files()`，而装配包的每个平台导入都会在执行前被授权——于是任何用系统集的程序（哪怕只读写文件）都继承了 `platform.net.*`，`io_seam_1147_file_roundtrip_av` 与 `bstr_1064_v_d09_file_read_bytes_cross_end` 因此报 `host.unauthorized: platform capability platform.net.read … not granted`（提交 `439d7c7bbb`）。改为 `stdlib_http_files()` + 按消费者源码选择性装配（httpwire：任一 HTTP 模块被点名；httpfile：httpfile/http；http：仅 http），两条回放与全部 HTTP 用例复绿。这正是"授读拒写"类能力范围问题，落在本计划自己的装配接缝上。
+
+**SD-01…SD-04 差量（合并时沉淀）**：
+- SD-01 新增 `docs/specs/stdlib/design/ace-byte-stream-io.md`：不透明缓冲句柄 + 受检区间与换代语义（T-03，错误码 -2/-3/-4/-6/-7/-12/-21/-22/-23）、`copy_stream` 的 -10/-24/-4（T-04）、按传输实例计费与旧 1 MiB 边界（T-06）、HTTP/1.x 头解析与 Content-Range（-21/-22/-23）、下载/续传/chunked/EOF/上传事务与具名错误（-24…-36）、8×u32 协议收据（头/体分开）。
+- SD-02 修改 `docs/specs/ace-migration/m2-stdlib-io.md`：真实文件端口 + staging 原子发布（同目录检查、`fail-if-exists`/`overwrite`、跨进程竞态）、传输预算账本、逐端来源；删掉对应 pending。
+- SD-03 修改 `docs/specs/ace-migration/m2-stdlib-network.md`：三端 TCP 端口（非阻塞 -10、重试纪律）、回环证据、HTTP 文件传输切片；保留缺口：AC 普通车道网络体待 §10 ws2_32 审计裁定、取消/超时不可区分待 A/B/C 裁定、重定向/TLS/代理/连接池不在本包。
+- SD-04 修改 `docs/specs/stdlib/design/http-file-transfer.md`：四项旧合同逐条引用新证据与差异，保留未接替 API（旧 `Response` 方法族、builder、options JSON、异步句柄），允许后续按覆盖讨论退役。
 
 T-09 收束说明：V-03 的"受控缺转义"（旧合同里对不完整转义路径的容错）未做具名用例；下载禁止重定向/TLS/代理/连接池仍按包边界保留（见计划 §2 范围）。规模档（12 MiB 上传/下载流）由 T-06 的传输预算用例承载，T-09 不重复。
 
