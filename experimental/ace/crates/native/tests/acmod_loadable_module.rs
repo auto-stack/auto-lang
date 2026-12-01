@@ -174,6 +174,7 @@ fn replace(slot int) {
 }
 fn len(slot int) int { return rows[slot].len() }
 fn code(slot int, i int) int { return rows[slot][i] }
+fn impure_reader() int { rows[0].push(99); return 0 }
 "#;
     let scratch = Scratch::new("generated-integer-rows");
     let runtime = PathBuf::from(
@@ -192,6 +193,17 @@ fn code(slot int, i int) int { return rows[slot][i] }
         ("rows".into(), ScalarKind::Int),
         ("replace::codes".into(), ScalarKind::Int),
     ]);
+    let mut impure_frames = frames.clone();
+    impure_frames.insert("impure_reader".into(), Frame::Read(0));
+    let error = generated_world::build_with_tables(
+        &sources,
+        &impure_frames,
+        scratch.path(),
+        &runtime,
+        &tables,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("generated getter \"impure_reader\" has effects"));
     generated_world::build_with_tables(&sources, &frames, scratch.path(), &runtime, &tables)
         .unwrap();
     let open = || {

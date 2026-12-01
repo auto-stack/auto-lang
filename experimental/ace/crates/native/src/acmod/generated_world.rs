@@ -407,6 +407,13 @@ fn verify_read_only(module: &MirModule, start: usize, name: &str) -> Result<(), 
                 }
                 MirInstr::GlobalSet { .. }
                 | MirInstr::GlobalTake { .. }
+                | MirInstr::ListPush { .. }
+                | MirInstr::ListInsert { .. }
+                | MirInstr::ListSet { .. }
+                | MirInstr::ListRemove { .. }
+                | MirInstr::ListFieldSet { .. }
+                | MirInstr::PlaceSet { .. }
+                | MirInstr::ObjectSet { .. }
                 | MirInstr::Call {
                     callee: CalleeRef::Import(_),
                     ..
