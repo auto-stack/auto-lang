@@ -6211,7 +6211,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   的首错即落在本条，是当前 AC 事件车道最大的单一面。
 - **r67 追加（2026-11-30）**：015-notes 的 owned 文本 push 解除后，32 处
   `expected list, found future` 同落本条——015/019/023 由 future 面共同阻塞。
-- **归口**：[PLAN-1172](1172-ac-host-stateful-services.md) 负责 AC 事件车道的宿主请求与异步接线，复用已交调度和状态根合同。
+- **归口**：[PLAN-1172](archive/1172-ac-host-stateful-services.md) 负责 AC 事件车道的宿主请求与异步接线，复用已交调度和状态根合同。
 - **关闭条件**：逐条对照受影响原例的 AC 派发、挂起、恢复及读回，能运行的行满足 AV 同源预期，其他已裁定边界具名记录。1097 T-03 核原页结果。
 
 ## D-1097-12 — 016-calendar 需要 AGE 面返回注解推断与 owned 元素所有权（**已关闭 2026-11-30 r59**，PLAN-1097 T-03b）
@@ -6266,7 +6266,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **页级实测（WAVE2 p25）**：84/107 持平、无页转红。028 的 `palette_commands` 越过 json 段，首错前移到
   `palette_rank` 的 `FieldGet`（**D-1097-21**）；025 越过 `json.stringify`，停在 `http.client/1`（B 层）；
   031 不动（首错本就是 D-1097-15 缺口 2，在 `json.parse` 之前）。
-- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
+- **仍 OPEN**：B 层（`back.api` HTTP、`editor.cursor-*`、原页所需 router/file）由 [PLAN-1172](archive/1172-ac-host-stateful-services.md) 独立评审实施，和 D-1097-11 的 await 桥一并交付。1097 复验对应原页。
   **A 层在 handler 里的实际可用性受 D-1097-17 约束**（见该条）。
 
 ## D-1097-15 — 031-paint 需要的两处 lowering 前置（**已关闭 2026-12-01 r76：两处均已落地**）
