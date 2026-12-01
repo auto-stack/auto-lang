@@ -6578,6 +6578,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：`corpus` 组（VM/Cookbook/书稿完整语料）当前无法作为回归门使用。
 - **owner**：VM 缓存输入清单（`vm_file_tests` inventory）与语言语料迁移映射的维护者。
 - **关闭条件**：`inventory_vm_cache_read_only` 在 master 上通过（缺失条目补齐或从清单移除并说明），`cargo t corpus` 进入执行并给出逐用例结果。
+- **用户裁定（2026-12-01）**：补 canonical 用例，保留映射。仓内有原 `crates/auto-lang/test/vm/17_cffi/001_strlen/strlen.case.ad`，映射已登记同一 ID；交语料维护方保留原 VM 检查与适用条件，顺查 `17_cffi` 相邻条目，最后复跑 `corpus` 与 `auto-lang`。
 
 ## D-1097-04 — 无 `model` 的静态组件进不了组件前门，AC 桌面缺"原中文函数"一腿（**已关闭 2026-11-29 r13**，PLAN-1097 T-02 登记）
 
@@ -7111,7 +7112,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归因**：基面 `9ff9c8078c` 既有，与 PLAN-1108 的配置改动无关。同一 archive 重放 6/6 复现：带 `--config-file`（峰值并发 4）3 次、不带（峰值并发 20）3 次，全部出现。PLAN-1142 在其自身分支上记录该组 PASS，差异未定位。
 - **影响**：`cargo t ace-aac-host` 的组横幅在这棵树上恒为 FAIL，只能按名对账判定回归。该组既有的 `v05_host_diag_scenario` 本次为 16.68s，一并留档。
 - **owner**：`ace-aac-host` 原生腿（PLAN-1045，测试体内链接真实 PE）与进程树计量策略的维护者。
-- **关闭条件**：该组运行段不再留下编译器辅助进程且横幅转绿；或者由用户裁定把"仅准备阶段"的辅助进程放行扩到测试体内含编译的运行段并同步修改 `compiler-auxiliaries.json` 的"Never a workload exception"。
+- **用户裁定（2026-12-01）**：由 `ace-aac-host` 原生测试维护方修复 `vctip.exe` 残留，运行段门禁保持，不扩大辅助进程放行。优先确认能否在保留真实 PE 链接验收的前提下把编译移到受控准备阶段；必须在运行段编译的用例，由该步骤负责辅助进程的生命周期。
+- **关闭条件**：该组用例与组横幅均绿，nextest 退出后无编译器辅助进程存活。
 
 ## D-1108-02 — prepared 输入清单在没有有效收据的树上于运行期触发真实构建（OPEN，2026-12-01 PLAN-1108 work 登记）
 
@@ -7120,6 +7122,15 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **影响**：prepared 运行在冷树或收据失效时会在执行段编译，墙钟与"零 lazy build"的合同不符；热树上是复用，不触发。
 - **owner**：`scripts/fixed-tests.py` 与 `input_inventory.py` 的维护者。
 - **关闭条件**：使用包装器的固定组在准备阶段显式准备 `case-parent`，发现路径只消费已备产物；缺件时给出具名准备错误而不是构建。
+
+## D-1108-03 — `auto-lang-core` 的 11 个内容 pin 断言红（OPEN，2026-12-01 PLAN-1108 merge 记录，基面既有）
+
+- **现象**：`aac_baseline::tests::v01`–`v06` 与 `obligation_ledger::tests::p985_*` ×5 失败：`docs/specs/ace-migration/m2-certification.md`、`docs/design/59-aac-native-bootstrap-and-compiler-subject.md`、`docs/specs/ace-migration/m2-numbers.md` 的 sha256 与 pin 不符。1162 批次、PLAN-1108 的普通与 prepared 运行身份集合相同。
+- **归因**：基面既有。三份文档被改动后未重新钉定；PLAN-1108 未触及这些文档与 pin。
+- **影响**：`auto-lang-core` 组横幅恒为 FAIL（1689 执行、11 红），周期批量随之恒红。
+- **owner**：`aac_baseline`/`obligation_ledger` 维护方。
+- **用户裁定（2026-12-01）**：由维护方统一重钉。先请 985、1096 与 Design 59 的文档维护方确认三份文档的变更，再更新对应 pin。
+- **关闭条件**：11 条断言与完整 `auto-lang-core` 复跑通过。
 
 ## 相关既有债
 
