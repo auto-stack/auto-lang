@@ -6429,7 +6429,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
-## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（OPEN，2026-12-01 PLAN-1097 r75 定位 → **r54 推翻并重分**）
+## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（GAP-A/GAP-B **已于 r56 修复**；两页各自转入下一阻塞；020/030 归 B 层）
 
 - **现象**：018/020/030/041 四页在 WAVE2 里报
   `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``。
@@ -6458,6 +6458,24 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：018 越过 GAP-A、041 越过 GAP-B（各由原页复验）；020/030 按 B 层归属。
   有定向用例（GAP-A：`var x = null` 等五种非列表初值；GAP-B：软关键字对象键）。
 - **现状**：四页在分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+- **修复记录（2026-12-01 r56，auto-lang `083f8d661d`，用户裁定「立项修文法」）**：
+  - **GAP-A**：`age-model-field` 新增第三备选 `var? name = <pratt>`，**排在列表臂之后**
+    （`[ … ]` 保持 view-data 投影）。覆盖整个无类型非列表初值族，不只是 `null`。
+    附带核实：**AV `--project` 车道不带本修复也能装载 018**——所以这是让 AC 包车道
+    与 AV 一致，不是新准入。
+  - **GAP-B**：`object-key` 新增 11 个核心声明关键字备选（`type`/`fn`/`let`/`var`/`if`/
+    `else`/`while`/`for`/`return`/`true`/`false`）。注释明写**不是穷举**。
+  - **判别力（双向实测）**：`syntax-grammar/cases/plan979_age_grammar.rs` 新增 3 例；
+    撤 GAP-A 臂 → 2 例红、GAP-B 例仍绿；撤 GAP-B 臂 → 1 例红、GAP-A 两例仍绿。
+  - **门禁**：`ace-syntax-grammar` **55/55**（52 基线 + 3）；`ace-core --lib` 129/2（既有
+    `source::packages::*` 两条红）；`cargo t ace-native` **438/415/23**（红集＝基线）。
+    **跨 profile 文法改动零回归**。
+  - **页级（WAVE2 p35）**：**84/107 持平、零回归、零转绿**。两页都越过语法门，
+    各自转入真实下一阻塞：**018 → store 裸 `[]`（D-1097-27）**；
+    **041 → `packages/dock-layout` 的 `use auto.json`（B 层）**。
+    → 修复是**必要的，不是充分的**。
+  - **仍未关闭**：018 待 D-1097-27；041 待 B 层（且其 W1 收据因源漂移已陈旧）；
+    020/030 待 B 层。四页仍不计 PASS——**`UI-W2-AC` 不得签发**。
 
 ## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
 

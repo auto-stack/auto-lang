@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 54
+plan_revision: 56
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -461,6 +461,9 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r56 | scope: GAP-A/GAP-B 文法修复 | outcome: **pass**（产品修复，**非** T-04） | auto-lang `083f8d661d` | 用户裁定「立项修文法」| GAP-A: `age-model-field` +第三备选 `var? name = <pratt>`（排在列表臂后）| GAP-B: `object-key` +11 核心关键字备选 | 判别力: `plan979_age_grammar.rs` +3 例，双向负控（撤 A→2红1绿；撤 B→1红2绿）| 门禁: `ace-syntax-grammar` **55/55**、`ace-core --lib` 129/2、`ace-native` **438/415/23**——**跨 profile 零回归** | 页级 p35: **84/107 持平、零回归、零转绿**；018/041 越过语法门 → 018 转 D-1097-27（store 裸 `[]`）、041 转 B 层（dock-layout `use auto.json`）| 附带核实: AV `--project` 不带修复也能装载 018 → 修复是让 AC 与 AV 一致，非新准入 | 未交: 018 待 D-1097-27、041/020/030 待 B 层；T-04/T-09 | **`UI-W2-AC` 未签发**（82/104）
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r55 | scope: D-1097-26 排除 | outcome: **pass**（合同变更，**非** T-04） | auto-lang `822d2a6921` | 用户裁定「扩写 §8 后排除」| `native-instance-state.md` §8 +「经容器自引用的递归记录仍无 Dyn 承载」（形状/根因/影响面/排除性质）| D-1097-26 关闭（treeview/filetree 转 AC W2 合同具名排除，不计 PASS，与 D-1097-14 同族）| 三路线留 Design 69 | 未交: 其余 20 页归属；T-04/T-09 | **`UI-W2-AC` 未签发**（82/104）
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r54 | scope: 041 定位 + 两缺口影响面 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 方法更正: r53 逐块隔离有缺陷（各块单测各有语义失败），改用「前缀+累加真实块」→ `+on` 触发语法错 → 逐臂 `.ActConsole` → 逐语句第 318 行 | **041 根因 GAP-B**: 对象字面量键是软关键字 （`{type:…}`/`{fn:…}`/`{if:…}`/`{let:…}` 全崩，`{kind:…}`/`{id:…}` 正常，非首位也崩）| **018 缺口精化 GAP-A**: `age-model-field`（`auto-source.at:1212`）只收「带类型注解」或「= […]」，无类型非列表初值（`= null`/`= 0`/`= "s"`/`= true`/`= {…}`）**全部失败** | **影响面**: GAP-A 仅 018 的 2 文件、GAP-B 仅 041 + dock-layout 包 2 文件 → **合计只影响 2 页，各自封闭** | **最终更正**: D-1097-23 四页=三种独立根因（018 GAP-A／041 GAP-B／020+030 `auto.*` B 层），「多组件派生」定性对 4 页**都不成立**，债务条目已重写 | 代价: 两处都在跨 profile 共享文法，须全量 grammar 回归；GAP-A 还需投影决策（`= null` 的声明类型）| 未做: 两处文法修复、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
 
@@ -2195,6 +2198,39 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   ——**又是 `auto.*` 后端命名空间**（与 027 同族、B 层）。018 的裸 `null` 与它们无关。
 - **041 仍未验证**（未查其首错的触发点），**不得假定**同因。
 - **未做**：修裸 `null` 初值的解析（文法/投影层缺陷，需单独评估影响面）；041 归因；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r55 · 用户裁定落地：D-1097-26 按 §8 扩写后排除
+
+auto-lang `822d2a6921`。用户经 `AskUserQuestion` 裁定「扩写 §8 后排除」。
+
+- `native-instance-state.md` §8 新增条目「**经容器自引用的递归记录仍无 Dyn 承载**」：
+  写明形状（`TreeNode { … children List<TreeNode> }`）、根因（`DynType` 有限物化树 ＋
+  `dyn_whitelisted` 路径环检测拒回边）、影响面（treeview/filetree，均在已签发 `UI-W1-AV`
+  的 70 Widgets 分母内）与排除性质（**AC W2 合同具名排除，不计 PASS**，与 D-1097-14 同族）。
+- D-1097-26 改写为已关闭（关闭条件以「按合同具名排除并记录理由，且 §8 已扩写」一支满足）。
+  三条候选路线留在 Design 69，后续如需支持按该设计另立计划。
+
+### 2026-12-01 r56 · 用户裁定落地：GAP-A/GAP-B 立项修文法（必要不充分）
+
+auto-lang `083f8d661d`。用户裁定「立项修文法」。**这是本会话第一次动产品代码去清页。**
+
+- **GAP-A**：`age-model-field` 新增第三备选 `var? name = <pratt>`，排在列表臂之后
+  （`[ … ]` 保持 view-data 投影）。覆盖整个无类型非列表初值族。
+- **GAP-B**：`object-key` 新增 11 个核心声明关键字备选，注释明写不是穷举。
+- `syntax_grammar_data.at` 经 `aac-syntax generate-grammar` 重生成。
+- **判别力（双向）**：`plan979_age_grammar.rs` 新增 3 例；撤 GAP-A 臂 → 2 红 1 绿；
+  撤 GAP-B 臂 → 1 红 2 绿。每组负控只红自己的用例。
+- **门禁**：`ace-syntax-grammar` **55/55**；`ace-core --lib` 129/2（既有两条红）；
+  `cargo t ace-native` **438/415/23**（红集＝基线：22 `sched_m2_1067` + 1 `console_out_native_1041`）。
+  **跨 profile 文法改动零回归。**
+- **页级（WAVE2 p35）**：**84/107 持平、零回归、零转绿。** 两页都越过语法门，
+  各自转入真实下一阻塞：**018 → store 裸 `[]`（D-1097-27）**；**041 → `packages/dock-layout`
+  的 `use auto.json`（B 层，且其 W1 收据因源漂移已陈旧）**。
+- **一个必须记下的事实**：AV `--project` 车道**不带本修复也能装载 018**（负控实测）。
+  所以 GAP-A 修复是让 **AC 包车道与 AV 一致**，不是新准入——这提高了修复的正当性，
+  但也说明 AV 走的路径与 AC 包车道不同（本轮未追到机制）。
+- **仍未关闭**：018 待 D-1097-27；041 待 B 层；020/030 待 B 层。四页仍不计 PASS。
   **`UI-W2-AC` 未签发**——合同分母 82/104。
 
 ### 2026-12-01 r54 · 041 定位到第三个根因（软关键字对象键）＋ 两个缺口的精确影响面
