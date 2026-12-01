@@ -1159,8 +1159,8 @@ fn receipt_json_root(
 }
 
 /// PLAN-1172: one entry's host transaction. An entry suspends when its body
-/// reaches a pending call; the root initializer and text leaves are
-/// refused by name (nothing replays them).
+/// reaches a pending call; every other entry kind (the root initializer,
+/// seeds, text leaves) is refused by name — nothing replays them.
 fn entry_host(
     module: &MirModule,
     host: &crate::acmod_host::Profile,
@@ -1177,7 +1177,7 @@ fn entry_host(
     }
     // The generated root initializer and a text leaf have no replay path;
     // an `Init` *message* handler is an ordinary entry and may suspend.
-    if kind == AcmodEntryKind::Text || kind == AcmodEntryKind::Init {
+    if kind != AcmodEntryKind::Handler {
         return Err(MnError::Unsupported(
             if kind == AcmodEntryKind::Init {
                 "ac.host.suspend-in-init"
@@ -1192,7 +1192,9 @@ fn entry_host(
     }
     out.suspend = true;
     out.lists = layout.cells.iter().any(|c| c.is_list);
-    out.storage = crate::acmod_host::suspend_reaches_storage_set(module, host);
+    // Any function of the entry's call closure may write storage; the
+    // staging lives in the collections runtime, linked only when touched.
+    out.storage = out.suspend && crate::acmod_state::needs_collections(module);
     Ok(out)
 }
 

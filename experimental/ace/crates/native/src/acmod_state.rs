@@ -342,7 +342,7 @@ pub fn list_elem_symbol(ordinal: u32) -> String {
 
 /// Whether this module's code touches the collections runtime (list/place
 /// cells, the list-place chain or the in-module storage service).
-fn needs_collections(module: &MirModule) -> bool {
+pub(crate) fn needs_collections(module: &MirModule) -> bool {
     let list_global = module.globals.iter().any(|g| {
         matches!(
             module.types.get(g.ty as usize),
@@ -1363,7 +1363,11 @@ pub fn emit_entry_wrapper_coff(
                 "mn_coll_epoch_lists_begin",
                 vec![types::I64, types::I64, types::I32],
             ),
-            i32_fn(&mut om, "mn_coll_epoch_lists_commit", no_args.clone()),
+            i32_fn(
+                &mut om,
+                "mn_coll_epoch_lists_commit",
+                vec![types::I64, types::I64, types::I32],
+            ),
             i32_fn(
                 &mut om,
                 "mn_coll_epoch_lists_rollback",
@@ -1419,7 +1423,7 @@ pub fn emit_entry_wrapper_coff(
             }
             // Restore on a failed open of the extended transaction.
             macro_rules! open_failed {
-                ($status:expr, $lists_rollback:expr, $storage_rollback:expr) => {{
+                ($status:expr, $storage_rollback:expr) => {{
                     let status = $status;
                     let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
                     let ready = fb.create_block();
@@ -1470,26 +1474,26 @@ pub fn emit_entry_wrapper_coff(
                 let zero = fb.ins().iconst(types::I32, 0);
                 fb.ins().store(flags, zero, host_at, HOST_SEQ_OFF as i32);
             }
+            // The list snapshot opens BEFORE the text epoch: its clones
+            // then predate the epoch's start id, so the rollback sweep
+            // never frees what the restore is about to write back.
+            if let Some((begin, _, _)) = lists {
+                let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
+                let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
+                let begin = om.declare_func_in_func(begin, fb.func);
+                let call = fb.ins().call(begin, &[state, snap, count]);
+                // Nothing is open yet: a failed snapshot is a plain answer.
+                negative!(fb.inst_results(call)[0], pre_fail);
+            }
             {
                 let begin = om.declare_func_in_func(begin_id, fb.func);
                 let call = fb.ins().call(begin, &[state]);
                 negative!(fb.inst_results(call)[0], pre_fail);
             }
-            if let Some((begin, _, _)) = lists {
-                let begin = om.declare_func_in_func(begin, fb.func);
-                let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
-                let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
-                let call = fb.ins().call(begin, &[state, snap, count]);
-                open_failed!(fb.inst_results(call)[0], None, None);
-            }
             if let Some((begin, _, _)) = storage {
                 let begin = om.declare_func_in_func(begin, fb.func);
                 let call = fb.ins().call(begin, &[]);
-                open_failed!(
-                    fb.inst_results(call)[0],
-                    (),
-                    None
-                );
+                open_failed!(fb.inst_results(call)[0], None);
             }
             let body = om.declare_func_in_func(target_id, fb.func);
             // The body's leading return is its status word: a negative
@@ -1528,7 +1532,10 @@ pub fn emit_entry_wrapper_coff(
             fb.switch_to_block(done);
             // The epoch is closed: the snapshots and the staged writes settle.
             if let Some((_, commit, _)) = lists {
-                call0!(commit);
+                let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
+                let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
+                let commit = om.declare_func_in_func(commit, fb.func);
+                fb.ins().call(commit, &[state, snap, count]);
             }
             if let Some((_, commit, _)) = storage {
                 let status = call0!(commit);

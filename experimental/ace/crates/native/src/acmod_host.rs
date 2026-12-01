@@ -296,30 +296,6 @@ pub fn profile(module: &MirModule) -> Profile {
     }
 }
 
-/// Whether a suspend-capable function calls `storage.set`: such an entry
-/// stages its storage writes with the epoch.
-pub fn suspend_reaches_storage_set(module: &MirModule, profile: &Profile) -> bool {
-    module
-        .funcs
-        .iter()
-        .filter(|f| {
-            profile
-                .suspend_symbols
-                .contains(&crate::symbols::function_symbol(&module.owner, &f.name))
-        })
-        .any(|f| {
-            f.blocks.iter().any(|b| {
-                b.instrs.iter().any(|i| match i {
-                    MirInstr::PlatformCall { host, .. } => module
-                        .host_imports
-                        .get(*host as usize)
-                        .is_some_and(|h| h.symbol == "auto.widget.storage.set.v1"),
-                    _ => false,
-                })
-            })
-        })
-}
-
 thread_local! {
     // The root build sets it for the duration of unit emission: the
     // lowering of one function-unit cannot see the other units.

@@ -24,6 +24,8 @@ extern "system" {
     fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_clone(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_free(p: *mut u8);
+    #[link_name = "ac_rt_epoch_poison"]
+    fn ac_rt_epoch_poison();
     fn ac_rt_text_scalars(p: *const u8, len: i32) -> i32;
     fn ac_rt_char_at(p: *const u8, len: i32, idx: i32) -> i32;
     fn ac_rt_text_slice(
@@ -1238,7 +1240,10 @@ pub unsafe extern "system" fn mn_coll_drop_deferred(c: *mut Cell) {
         return;
     }
     if RETIRED_LEN >= RETIRED_CAP || retain(old).is_err() {
+        // The restore could not keep this node: fail the attempt instead
+        // of leaving the root a dangling pointer on a rollback.
         clear(c);
+        ac_rt_epoch_poison();
         return;
     }
     RETIRED[RETIRED_LEN] = old.bits;
@@ -1286,10 +1291,20 @@ pub unsafe extern "system" fn mn_coll_epoch_lists_begin(
 }
 
 /// The epoch committed: the snapshots and the retired nodes are surplus.
+/// The text epoch is closed, so every release is immediate.
 #[no_mangle]
-pub unsafe extern "system" fn mn_coll_epoch_lists_commit() -> i32 {
+pub unsafe extern "system" fn mn_coll_epoch_lists_commit(
+    _state: *mut u8,
+    snap: *mut u8,
+    count: i32,
+) -> i32 {
     let open = LISTS_OPEN;
     LISTS_OPEN = false;
+    for index in 0..count.max(0) as usize {
+        let entry = snap.add(index * SNAP_ENTRY).cast::<Cell>();
+        release(read(entry));
+        write(entry, EMPTY);
+    }
     release_retired();
     i32::from(!open)
 }
@@ -1623,6 +1638,9 @@ unsafe fn staged_find(key: &[u8]) -> Option<usize> {
 /// (a replaced staged value stays for the epoch sweep).
 unsafe fn storage_stage(key: &[u8], value: *mut u8, value_len: usize) -> i32 {
     if let Some(index) = staged_find(key) {
+        // The replaced value is an allocation of this epoch: the deferred
+        // free releases it at the commit, the sweep at a rollback.
+        ac_rt_own_free(STAGED[index].value);
         STAGED[index].value = value;
         STAGED[index].value_len = value_len;
         return 0;
