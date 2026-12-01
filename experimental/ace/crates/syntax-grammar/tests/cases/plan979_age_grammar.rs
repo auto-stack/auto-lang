@@ -349,7 +349,10 @@ fn p1097_an_untyped_non_list_model_initializer_parses() {
         let g = Grammar::load(profile);
         let out = g.parse(source);
         assert!(out.tree.diags.is_empty(), "{profile}: {:?}", out.tree.diags);
-        assert!(!out.tree.has_errors(), "{profile}: `var x = null` must parse");
+        assert!(
+            !out.tree.has_errors(),
+            "{profile}: `var x = null` must parse"
+        );
     }
 }
 
@@ -369,7 +372,9 @@ fn p1097_every_untyped_non_list_model_initializer_parses() {
 /// GAP-B：对象字面量的键是硬关键字（041 `.ActConsole` 的 `{type: operation, …}`）。
 #[test]
 fn p1097_a_hard_keyword_object_key_parses() {
-    for key in ["type", "fn", "let", "var", "if", "else", "while", "for", "return", "true", "false"] {
+    for key in [
+        "type", "fn", "let", "var", "if", "else", "while", "for", "return", "true", "false",
+    ] {
         let source = format!(
             "widget App {{\n    on {{\n        .Go -> {{\n            let x = {{{key}: 1}}\n        }}\n    }}\n}}\n"
         );

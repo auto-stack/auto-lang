@@ -176,7 +176,8 @@ fn lowercase_at(cp: u32, before: Option<u32>, cased_after: bool, scratch: &mut [
     if cp == SIGMA {
         // Final_Sigma = preceded by Cased (skipping Case_Ignorable) AND NOT
         // followed by Cased (skipping Case_Ignorable).
-        let is_final = before.is_some_and(|prev| in_table(&sigma_table::CASED, prev)) && !cased_after;
+        let is_final =
+            before.is_some_and(|prev| in_table(&sigma_table::CASED, prev)) && !cased_after;
         return if is_final {
             &FINAL_SIGMA_UTF8
         } else {
