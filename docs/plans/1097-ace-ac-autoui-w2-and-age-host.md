@@ -5,7 +5,7 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 45
+plan_revision: 46
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
@@ -462,7 +462,10 @@ T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-state
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r45 | scope: 交互缺口细化到 button 元素过滤 | outcome: 证据（**非** T-04） | 无产品代码改动 | 实测反证: 012-clock 有 **41 处 onclick**（前 3 处在 `button "时钟" { … }` 上）但 `buttons()` 仍空 | 机制（读码）: `shape.buttons.push` 只在 `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）发生——**只有 button 元素进扁平表**；`push_script_click_message` 又只查 package frame → **两条路都不通** | 结论: "重建动作表" = 让 AC 臂把视图树全部事件绑定投影成可寻址动作行，属产品改动，需先定是否算 T-03 | 诚实边界: 本轮补报 counts 的补丁未生效、已复原，**无新数据**；结论来自读码+既有实测 | 未做: 视图→动作索引、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r46 | scope: 真实产品窗口驱动交互 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **实测（产品窗口 `--script`，即 W1 收据同一路径）**: 012-clock → `engine=ac`、**`machine_dispatches=2`**、**`frames_rendered=42`**、`applies=177`，证据 `plan-artifacts/plan-1097/w12.json`（含 `module_sha256`）| 20 条错误全为 `the handler takes 0 value(s), the event carries 1`＝点了带 `str` 载荷的 `SelectTab`，而 **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据已具名边界**（§0 r13）→ 边界内行为，非回归 | **更正 r43/r44/r45**: "交互证据产不出来／需重建视图→动作索引"**不成立**——产品窗口带脚本即可驱动；我自造普查工具失败是因为没走产品窗口的事件泵 | 新问题: 024-charts 走产品窗口 `load failed: no local named self`（与 r39 六页同族，入口更严）→ 逐页跑会暴露与 census 不同的一层拒绝，需逐页归因 | 未做: 71/107 全量逐页跑产品窗口 + 归因（**可做，不依赖裁定**）、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互实测 1 页可达） | next: 逐页跑产品窗口建交互证据。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r45 | scope: 交互缺口细化到 button 元素过滤（**结论已被 r46 推翻**） | outcome: 证据（**非** T-04） | 无产品代码改动 | 实测反证: 012-clock 有 41 处 onclick 但 `buttons()` 仍空 | 机制（读码）: `shape.buttons.push` 只在 `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）发生——只有 button 元素进扁平表；`push_script_click_message` 又只查 package frame | 结论（**r46 推翻**）: "需重建视图→动作索引"——实际产品窗口脚本可驱动 | 诚实边界: 本轮补报 counts 的补丁未生效、已复原，无新数据 | **`UI-W2-AC` 未签发**。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r44 | scope: 交互驱动面复核 | outcome: 证据（**非** T-04） | 无产品代码改动 | **更正 r43**: "没有公开的输入驱动 API"错误——`install_script` + `ScriptStep{Click,ClickPage,ClickMessage,Edit,Navigate,Tap}` 是公开的，产品窗口的 `--script` 用的就是它 | 实测: 接到 `install_script` 后，`buttons()`/`inputs()` 在 71 页 `ok_ac` 里**仅 9 页非空**；011-calculator（源码 8 处真实 `onclick`）用 `ClickMessage{"Copy"}` **未命中**、`machine_dispatches` 仍 0 | 根因: `push_script_click_message`（`ace_node_desktop.rs:912`）只在 **package frame** 的动作表查名、依赖 `session.package_frame`；单源组件页没有那份扁平动作表（AC `adopt_engine` 不重建）→ 动作表空 → 静默不派发 | 结论: 逐页交互证据当前**产不出来**；要么让 AC 臂重建动作表，要么把交互证据限定在包车道页面（会改变分母口径）——两者都需先定是否算 T-03 范围 | 未做: AC 动作表重建、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
 
@@ -1969,4 +1972,32 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
   不含猜测。
 - **未做**：视图→动作索引的重建；62 页真交互；错误/生命周期逐页；T-04/T-09。
   **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
+
+### 2026-12-01 r46 · 真实产品窗口能驱动交互——我此前的普查工具走错了路
+
+无产品代码改动。**这是本轮最重要的更正：前几轮我用自造普查工具判"交互跑不动"，而产品窗口本来就能跑。**
+
+- **实测（`ace_node_desktop_window --script`，即 W1 收据用的同一条产品路径）**：
+
+  | 页 | 命令要点 | engine | machine_dispatches | frames | applies |
+  |---|---|---|---|---|---|
+  | 012-clock | `--script "5:click:0:0,9:click:0:1"` | **ac** | **2** | **42** | 177 |
+
+  证据 `plan-artifacts/plan-1097/w12.json`（47 KB，含 `module_sha256=2d7356cd…`）。
+  **这是真正的交互证据**：两次点击真的进了 AC 机器码，窗口渲染 42 帧。
+- **20 条错误不是新缺陷**：全部是
+  `acmod.call.rejected: the handler takes 0 value(s), the event carries 1`——
+  我点的 `button "时钟" { onclick: .SelectTab("clock") }` 带 `str` 载荷，而
+  **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据里已具名记录的边界**（`§0 r13`："`Str` 载荷与
+  `str`/record 状态 cell 拒"）。所以这是边界内行为，不是回归。
+- **更正 r43/r44/r45 的结论**：我说"逐页交互证据产不出来 / 需要重建视图→动作索引"——
+  **不成立**。产品窗口带脚本就能驱动；我自造的普查工具之所以失败，是因为它走
+  `load_ac` + `install_script` 而没有产品窗口的事件泵（`--hold-ms` / tick 循环）。
+  **62 页的交互证据应当用产品窗口逐页跑，而不是我那个工具。**
+- **仍待确认的实际问题**：024-charts 走产品窗口直接 `load failed: source.undefined:
+  no local named self`（与 r39 的 6 页同族，属入口更严），说明**逐页跑产品窗口会暴露
+  与 census 不同的一层拒绝**，需要逐页归因。
+- **未做**：用产品窗口逐页跑 71/107 页并归因（这是可以做的，不依赖裁定）；错误/生命周期
+  逐页；T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、装载+渲染 71/107、
+  交互实测 1 页已验证可达（012），全量未跑。
 
