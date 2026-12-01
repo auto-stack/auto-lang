@@ -429,3 +429,6 @@ mod publish_1147;
 
 #[path = "cases/same_1147.rs"]
 mod same_1147;
+
+#[path = "cases/httpwire_1147.rs"]
+mod httpwire_1147;
