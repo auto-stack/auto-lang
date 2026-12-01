@@ -1,4 +1,4 @@
-use ace_av::age_package::{observe_tilemap_rows, ExecLimits};
+use ace_av::age_package::{observe_tilemap_rows, project_tilemap_rows, ExecLimits};
 use ace_core::source::age_component::{ComponentScenario, ScenarioOp};
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::compile_age_package_with_scenario;
@@ -76,6 +76,27 @@ fn tilemap_camera_is_read_from_the_scheduled_av_instance() {
     assert_eq!(first[0].asset_module, "app::resources");
     assert_eq!(first[0].asset_name, "grid");
     assert_eq!(first[0].path, "assets/level.json");
+
+    let projected = project_tilemap_rows(&compiled.description, 0, |field| {
+        assert_eq!(field, "x");
+        Ok(-17)
+    })
+    .expect("read camera through the supplied instance");
+    assert_eq!(
+        projected,
+        first
+            .into_iter()
+            .map(|row| ace_av::age_package::ObservedTileMapRow {
+                camera_x: -17,
+                ..row
+            })
+            .collect::<Vec<_>>()
+    );
+    assert!(project_tilemap_rows(&compiled.description, 0, |_| Err(
+        "guest camera unavailable".into()
+    ))
+    .unwrap_err()
+    .contains("source.age.tilemap-binding @"));
 }
 
 #[test]

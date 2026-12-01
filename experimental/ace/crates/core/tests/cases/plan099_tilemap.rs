@@ -1,8 +1,8 @@
 use ace_core::atom_text::Diagnostic;
 use ace_core::source::age_h0::LegacyWidgetAlias;
 use ace_core::source::age_package::{
-    compile_age_package, AgePackageCompilation, AgeResourceTarget, AgeSceneElement,
-    AgeTileMapCamera, AgeTileMapProjection,
+    compile_age_package, compile_age_package_event_program, AgePackageCompilation,
+    AgeResourceTarget, AgeSceneElement, AgeTileMapCamera, AgeTileMapProjection,
 };
 use ace_core::source::age_resources::{CAP_AGE2D_TILEMAP, TILE_MAP_LOAD_SYMBOL, TILE_MAP_PORT};
 use ace_core::source::packages::{PackageModuleInput, PACKAGES_CAPABILITY};
@@ -33,19 +33,53 @@ node MapDemo {
 "#;
 
 fn compile(source: &str, resource: &str) -> Result<AgePackageCompilation, Vec<Diagnostic>> {
-    let input = |id: &str, source: &str| PackageModuleInput {
+    compile_age_package(
+        &inputs(source, resource),
+        "app::main",
+        LegacyWidgetAlias::Reject,
+        &[PACKAGES_CAPABILITY.into(), CAP_AGE2D_TILEMAP.into()],
+    )
+}
+
+fn inputs(source: &str, resource: &str) -> [PackageModuleInput; 2] {
+    [("main", source), ("resources", resource)].map(|(id, source)| PackageModuleInput {
         package: "app".into(),
         version: "1.0.0".into(),
         id: id.into(),
         source: source.into(),
         provider: None,
-    };
-    compile_age_package(
-        &[input("main", source), input("resources", resource)],
+    })
+}
+
+#[test]
+fn tilemap_event_program_keeps_lifecycle_and_author_message_distinct() {
+    let source = MAP.replace(
+        "    on Life.Tick {",
+        "    msg { Life_Tick }\n    on Life_Tick {\n        x = 0\n    }\n    on Life.Tick {",
+    );
+    let program = compile_age_package_event_program(
+        &inputs(&source, RESOURCE),
         "app::main",
         LegacyWidgetAlias::Reject,
         &[PACKAGES_CAPABILITY.into(), CAP_AGE2D_TILEMAP.into()],
+        None,
+        true,
     )
+    .expect("both handlers must bind in the event program");
+    assert!(program.absent_handlers.is_empty());
+    let dotted = program
+        .handlers
+        .iter()
+        .find(|h| h.msg == "Life.Tick")
+        .unwrap();
+    let plain = program
+        .handlers
+        .iter()
+        .find(|h| h.msg == "Life_Tick")
+        .unwrap();
+    assert!(!dotted.def_id.contains('.'));
+    assert_eq!(plain.def_id, "d___age_ev_on_Life_Tick");
+    assert_ne!(dotted.def_id, plain.def_id);
 }
 
 #[test]

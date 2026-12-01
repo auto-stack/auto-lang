@@ -9656,7 +9656,14 @@ fn derive_event_items(
             value: zero_literal(TypeWord::I32, h.span),
             span: h.span,
         });
-        let fn_name = format!("__age_ev_on_{}", h.msg);
+        // Lifecycle messages keep their dotted source spelling in the receipt.
+        // Generated Atom identifiers cannot contain dots, and a user message
+        // such as Life_Tick must remain distinct from Life.Tick.
+        let fn_name = if h.msg.contains('.') {
+            format!("__age_ev_lifecycle_{hi}")
+        } else {
+            format!("__age_ev_on_{}", h.msg)
+        };
         out_items.push(Item::Fn(FnItem {
             name: Ident {
                 name: fn_name.clone(),
