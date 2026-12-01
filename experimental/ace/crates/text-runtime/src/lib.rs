@@ -604,9 +604,9 @@ pub use float_digits::{console_into, rust_display_into};
 pub use float_text::{ac_rt_own_console_f32, ac_rt_own_console_f64};
 mod case_table;
 mod text_case;
-pub use case_table::{next_scalar, upper_into, upper_len};
+pub use case_table::{lower_into, lower_len, next_scalar, upper_into, upper_len};
 pub use freestanding_memory::{memcmp, memcpy, memmove, memset};
-pub use text_case::ac_rt_own_upper;
+pub use text_case::{ac_rt_own_lower, ac_rt_own_upper};
 
 /// Runtime probes default to resource diagnostics. A PE run can turn those
 /// diagnostics off in its startup environment before the first operation.

@@ -335,3 +335,59 @@ fn p111_a_hard_keyword_still_cannot_name_a_view_loop_value() {
         "a hard keyword must not bind a view loop value"
     );
 }
+
+/// PLAN-1097 T-03i（D-1097-23 GAP-A / GAP-B）：两处 `age-model-field` /
+/// `object-key` 的真实语料形状，修前整个 `widget` 块回退成
+/// `expected fn, found widget`（报错文案指向包项，真因在块内）。
+///
+/// 判别力：撤掉任一备选，对应用例即红——本组只钉形状，不钉产品运行。
+#[test]
+fn p1097_an_untyped_non_list_model_initializer_parses() {
+    // 018 `pages/book_detail.at` 的 `var book = null`。
+    let source = "widget Detail {\n    model {\n        var book = null\n    }\n    view {\n        col {\n            text \"probe\"\n        }\n    }\n}\n";
+    for profile in ["age-component", "age-package"] {
+        let g = Grammar::load(profile);
+        let out = g.parse(source);
+        assert!(out.tree.diags.is_empty(), "{profile}: {:?}", out.tree.diags);
+        assert!(
+            !out.tree.has_errors(),
+            "{profile}: `var x = null` must parse"
+        );
+    }
+}
+
+/// GAP-A 覆盖整个无类型非列表初值族（`null`/数字/字符串/布尔/对象），不只是 `null`。
+#[test]
+fn p1097_every_untyped_non_list_model_initializer_parses() {
+    for init in ["null", "0", "\"s\"", "true", "{a: 1}"] {
+        let source = format!(
+            "widget Detail {{\n    model {{\n        var x = {init}\n    }}\n    view {{\n        col {{\n            text \"probe\"\n        }}\n    }}\n}}\n"
+        );
+        let g = Grammar::load("age-package");
+        let out = g.parse(&source);
+        assert!(!out.tree.has_errors(), "`var x = {init}` must parse");
+    }
+}
+
+/// GAP-B：对象字面量的键是硬关键字（041 `.ActConsole` 的 `{type: operation, …}`）。
+#[test]
+fn p1097_a_hard_keyword_object_key_parses() {
+    for key in [
+        "type", "fn", "let", "var", "if", "else", "while", "for", "return", "true", "false",
+    ] {
+        let source = format!(
+            "widget App {{\n    on {{\n        .Go -> {{\n            let x = {{{key}: 1}}\n        }}\n    }}\n}}\n"
+        );
+        let g = Grammar::load("age-package");
+        let out = g.parse(&source);
+        assert!(
+            out.tree.diags.is_empty(),
+            "`{{{key}: 1}}` must parse: {:?}",
+            out.tree.diags
+        );
+    }
+    // 非首位也必须通过（041 的 `{a: 1, type: 2}` 形）。
+    let g = Grammar::load("age-package");
+    let out = g.parse("widget App {\n    on {\n        .Go -> {\n            let x = {a: 1, type: 2}\n        }\n    }\n}\n");
+    assert!(out.tree.diags.is_empty(), "{:?}", out.tree.diags);
+}

@@ -6203,6 +6203,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 
 ## D-1097-11 — future/调度面在 AC 事件车道不可承载（OPEN，2026-11-30 PLAN-1097 T-03b 最小复现）
 
+- **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：015/019/022/023 四页自 AC W2 分母转出至本债务的后续计划；§8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
+
 - **现象**：022-kanban `expected list, found future`；031-image `future.clone` 未实现。
 - **r66 追加（2026-11-30）**：019-video-app（7 处 `expected list, found future`）与
   023-realworld（20 处 `expected list/record, found future`）在导航语言面解除后（D-1097-10）
@@ -6329,7 +6331,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   **D-1097-26**。`cargo t ace-native` 438/415/23（红集＝基线）。
   (b) 根内记录 cell 的嵌套列表叶仍 OPEN，未在本层触及。
 
-## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（treeview/filetree 当前首错；OPEN，2026-12-01 PLAN-1097 r77）
+## D-1097-26 — 递归记录（经 `List` 自引用）不在 Dyn 可擦除闭包内（**已关闭 2026-12-01 r55：合同具名排除**）
 
 - **现象**：treeview/filetree 在 D-1097-16 构造层关闭后，首错变为
   `mir.dyn.whitelist: DYN_TAKE type operand 7 is outside the erasable closure`
@@ -6363,6 +6365,7 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
   §8** 把"递归记录经容器"写成具名边界（合同变更），不能只援引既有条款。
 - **关闭条件**：treeview/filetree 越过该拒并在 WAVE2 转绿（或按合同具名排除并记录理由，
   且 §8 已扩写）；有定向用例（一个经 List 自引用的记录，构造+读取均成立）。
+- **关闭记录（2026-12-01 r55，用户裁定「扩写 §8 后排除」）**：`native-instance-state.md` §8 已新增条目「**经容器自引用的递归记录仍无 Dyn 承载**」，写明形状（`TreeNode { … children List<TreeNode> }`）、根因（`DynType` 有限物化树 ＋ `dyn_whitelisted` 路径环检测拒回边）、影响面（treeview/filetree，均在已签发 `UI-W1-AV` 的 70 Widgets 分母内）与排除性质（**AC W2 合同具名排除，不计 PASS**，与 D-1097-14 同族）。三条候选路线与取舍留在 Design 69，后续如需支持按该设计另立计划。treeview/filetree 在 104 分母内转为例外，不再计为未通过；关闭条件以「按合同具名排除并记录理由，且 §8 已扩写」一支满足。
 
 ## D-1097-17 — 状态根延迟释放队列的容量估计按槽计数，回收的文本局部会超出（OPEN，2026-11-30 PLAN-1097 T-03b）
 
@@ -6428,26 +6431,65 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **归口**：`acmod_state` 的回滚路径——隐藏 cell 不应走文本克隆分支。
 - **关闭条件**：带载荷 handler 失败后隐藏 cell 与快照一致，且无 `RT-FAIL`；有定向用例。
 
-## D-1097-23 — 非入口包单元里的 `widget` 声明在 AC 包车道被拒（OPEN，2026-12-01 PLAN-1097 r75 定位）
+## D-1097-23 — 018/020/030/041 的 `expected fn, found widget`：**三种独立根因，"多组件派生"定性作废**（GAP-A/GAP-B **已于 r56 修复**；两页各自转入下一阻塞；020/030 归 B 层）
 
 - **现象**：018/020/030/041 四页在 WAVE2 里报
-  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``
-  （041 是入口单元自己的 `widget App`，其余三页是 `use <module>: <Widget>` 引到的手写部件单元）。
-- **定位**：`age-package` 文法里**包单元只能持普通包项**（`fn`/`type`/`store`/`use`），
-  AGE 组件声明只在**入口模块**经 `derive_component_event_items_for_package` 取出；
-  `project_age_package_unit` → `parse_packages_front_age` 对每个非入口单元的全文按包项解析，
-  于是任何 `widget`/`node` 声明都先被语法拒在 `expected fn, found widget`，走不到组件前门。
-  多层路由页（018 的 `pages/book_detail.at` 等）与多部件页（020/030/041 的手写部件）都落在这一条。
-- **不是接线缺口**：P-01～P-04（r49）已把可达闭包、兄弟部件包、类型推断、前导函数接完；
-  本条的阻碍是**"一个 AC 模块承载多个组件"**这个能力面的缺失——`age_component` 的
-  `candidates.len() != 1` 约束（`age_component.rs:3412/9864`）也印证同一形状。
-- **归口**：AC 包车道的多组件派生（每单元一个组件实例，或按路由表逐页派生模块）。
-  体量属能力面而非接线修复，需与 D-1097-11（await 桥）/PLAN-1172（B 层）一并排期；
-  当前无已立项计划。
-- **关闭条件**：上述四页在 WAVE2 里越过该语法拒；有定向用例（一个入口单元 + 一个声明组件的兄弟单元）。
-- **现状**：四页在 107 分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+  `mn.unsupported.component-frontdoor: text source.syntax: module `app::<id>`: expected `fn`, found `widget``。
+- **r75 的定位已作废**。r75 把它归为"包单元只持普通包项，`widget` 声明被语法拒，
+  是'一个 AC 模块承载多个组件'的能力面"。**r53/r54 用探针逐层二分证明这不成立**：
+  - **文法本就收 `widget`**：`age-node-head` 无条件含 `age-widget-head` 备选，且 profiles 含
+    `age-package`（`auto-source.at:314-315, 545-548`）；最小 `widget Detail { … }` 单元经
+    `project_age_package_unit` **解析通过**（`components=1`）。
+  - **真因在 `widget` 块内部**，四页分三种，**互不相同**：
+
+  | 页 | 根因 | 证据 |
+  |---|---|---|
+  | **018** | **GAP-A：无类型注解的 model 字段初值不是列表字面量**。`age-model-field`（`auto-source.at:1212`）只有两备选——`var? name 类型 = pratt` 与 `var? name = [ … ]`（仅列表）。`var book = null` 两条都不匹配 → 整块回退。实测 `= null`／`= 0`／`= "s"`／`= true`／`= {…}` **全部失败**，只有 `= […]` 可以。命中文件：`pages/book_detail.at`（`= null`）、`pages/reading.at`（`= {…}`） | 最小用例矩阵 + 全 front `.at` 扫描 |
+  | **041** | **GAP-B：对象字面量的键是软关键字**。`let command = {type: operation, …}`（第 318 行）与 `dock_apply(…, {type: "restore", …})`（320–322）。`{type: 1}`／`{fn: 1}`／`{if: 1}`／`{let: 1}` 全崩，`{kind: 1}`／`{id: 1}` 正常，`{a: 1, type: 2}` 非首位也崩。命中文件：`app.at` + `packages/dock-layout/dock_layout.at` | 逐臂（`.ActConsole`）→ 逐语句 → 最小用例 |
+  | **020/030** | **`auto.*` 后端命名空间**。首错指向 `media_player::transport_controls`，该单元在外部包 `packages/media-player/`，首行 `use auto.json` —— 与 027 同族，属 **B 层（PLAN-1172）** | 源码直查 |
+
+- **影响面（r54 精确扫描，收紧正则避免把 view 项 `{style: …}` 误判成对象字面量）**：
+  GAP-A 仅 2 文件（都在 018）、GAP-B 仅 2 文件（041 + 其 dock-layout 包）。
+  **两缺口合计只影响 2 页，各自封闭，不牵连其它 W1 页。**
+- **报错文案严重误导**：`expected fn, found widget` 指向"包单元只持普通包项"，真因是块内
+  一个字段初值或一个对象键。修文法时应同时给出**具名**诊断（指向块内那一行）。
+- **归口与代价**：两处都在 `auto-source.at`——**跨 profile 共享的文法**，改动同时影响
+  `age-component`（AV 车道也用）与 `age-package`，须跑全量 grammar 集回归；**不是本计划内的
+  接线修复**。GAP-A 除文法外还要**投影决策**（`var book = null` 的声明类型是 `Nil` 还是 `Dyn`？），
+  属设计问题。GAP-B 相对干净（键位应与 `ident` 同列），但仍需确认投影层把 `type` 当键名。
+- **关闭条件**：018 越过 GAP-A、041 越过 GAP-B（各由原页复验）；020/030 按 B 层归属。
+  有定向用例（GAP-A：`var x = null` 等五种非列表初值；GAP-B：软关键字对象键）。
+- **现状**：四页在分母内计为未通过，不充 PASS，也未按合同排除——**`UI-W2-AC` 不得签发**。
+- **修复记录（2026-12-01 r56，auto-lang `083f8d661d`，用户裁定「立项修文法」）**：
+  - **GAP-A**：`age-model-field` 新增第三备选 `var? name = <pratt>`，**排在列表臂之后**
+    （`[ … ]` 保持 view-data 投影）。覆盖整个无类型非列表初值族，不只是 `null`。
+    附带核实：**AV `--project` 车道不带本修复也能装载 018**——所以这是让 AC 包车道
+    与 AV 一致，不是新准入。
+  - **GAP-B**：`object-key` 新增 11 个核心声明关键字备选（`type`/`fn`/`let`/`var`/`if`/
+    `else`/`while`/`for`/`return`/`true`/`false`）。注释明写**不是穷举**。
+  - **判别力（双向实测）**：`syntax-grammar/cases/plan979_age_grammar.rs` 新增 3 例；
+    撤 GAP-A 臂 → 2 例红、GAP-B 例仍绿；撤 GAP-B 臂 → 1 例红、GAP-A 两例仍绿。
+  - **门禁**：`ace-syntax-grammar` **55/55**（52 基线 + 3）；`ace-core --lib` 129/2（既有
+    `source::packages::*` 两条红）；`cargo t ace-native` **438/415/23**（红集＝基线）。
+    **跨 profile 文法改动零回归**。
+  - **页级（WAVE2 p35）**：**84/107 持平、零回归、零转绿**。两页都越过语法门，
+    各自转入真实下一阻塞：**018 → store 裸 `[]`（D-1097-27）**；
+    **041 → `packages/dock-layout` 的 `use auto.json`（B 层）**。
+    → 修复是**必要的，不是充分的**。
+  - **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：四页全部转出——
+    018 → D-1097-27（store 投影）；041 → PLAN-1172（`auto.*` B 层，且其 W1 收据因源漂移
+    已陈旧，需 985 核对）；020/030 → PLAN-1172。§8 已载明为具名边界。不计 PASS、不充红。
+
+## D-1097-28 — 视图内事件绑定 / view-escape / move-required / `clone` on future（003/005/026/029/031-image；**AC W2 转出 2026-12-01 r58**）
+
+- **现象**（WAVE2 逐页首错）：003/005 = `source.age.widget-view-unsupported: cannot execute this event binding in a widget view`（`oninput: () => { … }` 内联事件 lambda）；026 = `source.view-escape` ＋ `source.move-required`；029 = `source.move-required`×3；031-image = `no builtin method clone on receiver type future`。
+- **归口**：组件前门能力面——视图内事件绑定的执行面、借用视图的 whole-element 读、以及 `future` 接收者上的方法（与 D-1097-11 相邻）。本计划内不可修；需新计划。
+- **AC W2 转出（2026-12-01 r58，用户裁定「全部转出、按现状结项」）**：五页自 AC W2 分母转出；`native-instance-state.md` §8 已载明为具名边界。不计 PASS、不充红；交付时按原 W1 行在 AC 入口复验后回补。
+- **关闭条件**：五页在 AC 入口越过各自首错；有定向用例（视图内 lambda 派发、借用 whole-element 读、future 接收者方法）。
 
 ## D-1097-24 — 状态根不接受 `dyn` 元素的状态 cell（028 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **AC W2 转出（2026-12-01 r58）**：028 自 AC W2 分母转出至 dyn 值型后续计划；§8 已载明。不计 PASS、不充红。
 
 - **现象**：028-launcher 在 D-1097-15 缺口 2 关闭后，首错变为
   `state cell `ranked` has `dyn` elements; the host value model carries scalar/str/record list elements only`
@@ -6461,6 +6503,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：028 越过该拒绝并在 WAVE2 里转绿（或按合同具名排除并记录理由）；有定向用例。
 
 ## D-1097-27 — store 的裸 `[]` 与 `?T` model 字段被 store 投影拒（017/021；OPEN，2026-12-01 PLAN-1097 r39，r40 更正归因）
+
+- **AC W2 转出（2026-12-01 r58）**：017/021/018 三页自 AC W2 分母转出至本债务的后续计划；§8 已载明。018 在 r56 GAP-A 修复后转入本条。
 
 - **现象**（完整首错，此前 census 只截到前半句）：
   - **017-chat**：`source.age.component-unsupported: … field `st_contacts` is `[]``
@@ -6480,6 +6524,8 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **关闭条件**：017/021 越过该拒并复验（017 还需 B 层），或按合同具名排除并记录理由；有定向用例。
 
 ## D-1097-25 — `native text display requires an integer input`（031-paint 当前首错；OPEN，2026-12-01 PLAN-1097 r76）
+
+- **AC W2 转出（2026-12-01 r58）**：031-paint 自 AC W2 分母转出至 dyn 值型后续计划；§8 已载明。不计 PASS、不充红。
 
 - **现象**：031-paint 在 D-1097-15 缺口 2 关闭后，首错变为
   `mn.backend.lowering: d___age_ev_on_PaintHit: native text display requires an integer input`

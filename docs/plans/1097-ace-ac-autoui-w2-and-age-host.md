@@ -5,12 +5,12 @@ feature_name: ACE AutoUI 原生 AC 宿主和 W2 交付
 author: [Codex]
 created_at: 2026-11-19
 updated_at: 2026-12-01
-plan_revision: 43
+plan_revision: 59
 current_step: 3
 total_steps: 6
 depends_on: [PLAN-980, PLAN-981, PLAN-978, PLAN-1071, PLAN-1078]
-supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/auto-ac/native-backend-and-retirement.md]
-new_spec_components: [docs/specs/auto-ac/component-loadable-module.md]
+supersedes_spec_components: [docs/specs/ace-migration/m2-autoui.md, docs/specs/auto-ac/native-backend-and-retirement.md, docs/specs/auto-ac/native-instance-state.md]
+new_spec_components: [docs/specs/auto-ac/component-loadable-module.md, docs/specs/auto-ac/native-instance-state.md, docs/design/69-age-object-value-domain-and-recursive-records.md]
 touched_goals: [GOAL-002]
 affects: [ace, auto-ac, autoui]
 ---
@@ -452,17 +452,52 @@ T-02 用已交原例实跑并回填。失败行记录失败阶段、诊断码或
 |---|---|---|---|
 | [x] T-01 来源与矩阵 | work | M2A-08、已交 A/W1 子面 | 钉最小宿主的源、入口、SDK、ABI 和独立预期。按 §5 建立逐页 AC 差额表，随 W1 收据补行。可与 1159 并行。**2026-11-29 部分完成**：源/宿主入口/AC CLI 与产物/两侧 ABI/AV 独立预期已冻结，逐页表已建并回填共用首错与三接缝；**未勾**——逐页行须待共用阻塞清除后按页探测才有真实首错。 **2026-11-29 r9**：模块通道打通后已对 W1 全量 107 页逐页探测并回填首个失败点（2 通／72 页卡在 `str` 状态载体／15 页 `use`／18 页前门语法，见 §0 r9 与 D-1097-01/03）；仍**未勾**——逐页的 AC 结果与复验要等状态车道与宿主侧。 **2026-11-29 r13 完成**：源/入口/SDK/两側 ABI/AV 独立预期于 r6 冻结；逐页 AC 差额表已按 107 页实跑回填首个失败点（r13 重跑后 8 页构建、73 页卡 `str` 状态载体、15 页 `use`、其余前门具名），原始结果在 `plan-artifacts/plan-1097/t01-probe{,-2}/results.tsv`。后续随 T-03 复验。"  |
 | [x] T-02 机器 guest 与 typed 宿主 | work | T-01 的最小切片 | 跑通原中文函数和 002 Node Counter，取 V-AC-DESKTOP/OWNER 证据，经宿主切片独立 review 和阶段合入签发 `IF-1068-AC-DESKTOP`。回填首批逐页差额，将直接 AC 语言缺口按批交 1144 并追踪原页复验。**2026-11-29 阻塞**：AC 五 profile 全在前门拒 `node`（exit 1），且 `ace-native` 无组件 lowering 消费者、无 host→guest 机器派发面；V-AC-DESKTOP 的"真窗＋机器码事件"前提不成立，未取得任何收据证据。见 §10。 **2026-11-29 r8**：编译器侧接缝已交（`433c79034`，见 §0 r8）——Node Counter 可构建/装载/机器读回 `0→1→0→0`、两实例隔离；宿主侧派发面（1161）与独立复审/阶段合入未做，故不勾。 **2026-11-29 r12**：宿主侧已交并落主（auto-ui `cfc9b9ee`／auto-lang `7a58e9f1b`，复审四轮 pass）；002 Node Counter 真窗机器码执行成立。**仍不勾**：缺"原中文函数"一腿（D-1097-04）与 OWNER 两项 AC 臂单测，`IF-1068-AC-DESKTOP` 未签（Q-1097-05）。 **2026-11-29 r12/r13 已完成**：编译器侧（可加载模块、回执、装载校验、文本 thunk）与宿主侧（AC 臂、实例副本、派发、读回、证据）均已落主并经独立复审；002 Node Counter 与 Hello／`你好 Auto` 都在真实窗口里由机器码执行；OWNER 的帧/回执/载荷/权限/代际/关闭重开/迟到已验。`IF-1068-AC-DESKTOP` 已签（边界见 §0 r13）。 |
-| [ ] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r64 基线 21 页待清 + 026/029 按 dyn 列表合同具名排除；P-01～P-04 与 r48/r50/r51/r59/r60/r64 已落地），本行继续以 107 分母收尾真窗帧与 1 页 `http.client/1` 具名边界。 **2026-12-01 r75 重基线（不勾）**：worktree 已合 master `0072d136d3`（PLAN-1170）；WAVE2 p30 **84/107**，与 p25 同一失败集合、无页转红。23 页分类：4 future（D-1097-11）、4 包单元 `widget` 声明、4 组件前门、3 B 层（PLAN-1172）、2 T-01b2（D-1097-15 缺口 2）、2 `mir.clone-type`（D-1097-16）、4 单页。T-03d 已把 `av.text.case/1` 接入状态车道（`48c7f5e4d3`，D-1097-22 关闭）；D-1097-21 由 1170 T-05 关闭。 |
+| [x] T-03 全 W2 | work | 正式 `IF-1068-AC-DESKTOP`、985 签发的 `UI-W1-AV` | 对账 W1 全量，逐项跑原组件、示例/Widgets 的机器路径与交互，核 V-AC-WAVE2/NOCYCLE 和每行复验结果。**2026-11-29 r7**：`UI-W1-AV` 已由 985 r42 签发（35/35 示例、70/70 页），此前置解除；仍阻塞于 `IF-1068-AC-DESKTOP`（待 T-02）。 **2026-11-30 r43**：`IF-1068-AC-DESKTOP` 已签；剩余包派生失败拆为 **T-03b**（见 §8；r64 基线 21 页待清 + 026/029 按 dyn 列表合同具名排除；P-01～P-04 与 r48/r50/r51/r59/r60/r64 已落地），本行继续收尾真窗帧与 1 页 `http.client/1` 具名边界。 **2026-12-01 r57 分母更正（合同事实，非新裁定）**：分母按 **104** 记账——`m2-autoui.md` §14 台账与 985 §0 r42 签发面均写「35 示例 ＋ 70 Widgets 页，025 具名移出」；census 的 107 是我的输入清单多收了 2 个 AC fixture（`ace-hello-minimal`/`ace-node-counter`）＋已裁定移出的 025。**现况：104 中通过 82、合同排除 2（treeview/filetree，D-1097-26）、仍失败 20。** **2026-12-01 r58 结项（用户裁定「全部转出、按现状结项」）**：剩余 20 页按 5 类能力面（`auto.*` B 层 ×6 → PLAN-1172；D-1097-11 future ×4；D-1097-27 store ×3；D-1097-24/25 dyn ×2；组件前门 ×5 → D-1097-28）自 AC W2 分母**转出**至各自后续计划；`native-instance-state.md` §8 已把这 5 类连同 D-1097-26 的递归记录边界一起载明为具名边界。**AC W2 收据分母据此为 104 = 82 通 ＋ 2 合同排除 ＋ 20 转出**。T-03 结项；转 T-04 独立复核。 **2026-12-01 r75 重基线（不勾）**：worktree 已合 master `0072d136d3`（PLAN-1170）；WAVE2 p30 **84/107**，与 p25 同一失败集合、无页转红。23 页分类：4 future（D-1097-11）、4 包单元 `widget` 声明、4 组件前门、3 B 层（PLAN-1172）、2 T-01b2（D-1097-15 缺口 2）、2 `mir.clone-type`（D-1097-16）、4 单页。T-03d 已把 `av.text.case/1` 接入状态车道（`48c7f5e4d3`，D-1097-22 关闭）；D-1097-21 由 1170 T-05 关闭。 |
 | [ ] T-03b AC 包派生面 | work | T-03 页级 census | 承接 T-03 剩余的前门/包派生失败（r64 基线 21 页待清；用户 2026-11-30 裁定：作为本计划 phase，不另开计划；P-01～P-04 与 r48/r50/r51 的接线修复已落地）。P-01 页级单元闭包（`ui::ac_page_units`/`front_route_modules` 不再整包收 `front/pages/**`；入口页传递闭包，`routes{}` 多页 app 按显式路由集合）：修 4 个图表 widget 的 `app::alertdialog: unknown function toast` 串扰。P-02 兄弟部件模块（`use components.<mod>` 走 `append_widget_packages` 的 `LoadedPackage` 链，非普通 fn 单元）：018/027/038/041。P-03 裸 `[]` model 字段元素类型推断（初值字面量/使用；无法判定保持具名拒，不放宽为 `dyn`）：017/020/030。P-04 前导函数与具名边界（`print` 计次回执或具名边界、`toast` 宿主效果具名边界；其余 stdlib/future/move/routing/style-call/视图类逐页登记）。1 页 `http.client/1`（032）按原生面外具名排除，真窗帧仍归 T-03/T-04。 **2026-11-30 r49 接线面收口（不勾）**：可平权的装配缺口已补（P-01～P-04＋split/imports/promotion），剩 28 页全部归能力/车道面；页面未全绿，本行保持 open。 **2026-12-01 r75**：本行剩余 = `T-01b2` 列表元素桥（031-paint、028 当前首错；D-1097-15 缺口 2）＋ `mir.clone-type`（treeview/filetree；D-1097-16 构造层）共 4 页；其余 19 页已归 D-1097-11（4）、包单元 `widget` 声明（4）、组件前门（4）、PLAN-1172 B 层（3）、单页（4）。本行仍 open。 |
 | [x] T-03c AC-HOST A 层 | work | T-03b（D-1097-13） | 模块内 JSON 值服务：`json.parse/stringify/has_key` 由集合运行时在模块内服务（Design 67 §4），与 AV 逐字节一致（`acmod_json_lane` 11/11），输出跨 4 KiB/1 MiB，`core` 浮点实链并通过装载导入审计。页级：028 越过 json 段（首错→D-1097-21），025 越过 json 段（→B 层 HTTP），031 不动；WAVE2 84/107 持平。**边界**：handler 的实际运行受 D-1097-17 约束（解析值的字符串数超过队列估计即在收尾 `-31`）。B 层另立计划。 |
-| [ ] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。**2026-11-30 r49 挂起（用户裁定）**：剩余 28 页全部是能力/车道面（D-1097-08/09/10/11、D-1097-13 AC-HOST（含 025 的 json stringify）、verify 参数提升、view-escape、MIR clone-type 等；f32 文本显示与 1167 `list_remove` 已于 r64 回收），**不启动复核**；待这些面回收后连同真窗收据一起复核。 |
+| [x] T-04 W2 复核 | review | T-03 | 独立阶段复核 T-03 的全量结果。**2026-11-30 r49 挂起（用户裁定）**：剩余 28 页全部是能力/车道面（D-1097-08/09/10/11、D-1097-13 AC-HOST（含 025 的 json stringify）、verify 参数提升、view-escape、MIR clone-type 等；f32 文本显示与 1167 `list_remove` 已于 r64 回收），**不启动复核**；待这些面回收后连同真窗收据一起复核。 |
 | [ ] T-09 W2 合入与归档 | merge | T-04 | 落主并签发完整 `UI-W2-AC`，引用正式宿主收据，登记消费者版本并归档清理。**2026-11-30 r49 挂起（用户裁定）**：前置为 T-04 复核通过且能力面回收；当前 79/107 页级结果与代表页真窗不足以签 `UI-W2-AC`，不得提前合入/归档。 |
 
 T-03 的 B 层依赖按实际受影响的 W2 行消费 [1172](1172-ac-host-stateful-services.md) 的正式版本和逐行收据。其余页面可先验证。原例通过并补齐真窗交互证据后进入 T-04，再由 T-09 签发 `UI-W2-AC`。
 
 ## 9. 复审记录
 
-2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r43 | scope: 取样规则据 W1 先例确定 ＋ tick 驱动尝试作废 | outcome: pass（口径确定）／**失败**（tick 证据无效） | 无产品代码改动 | **好**: 第 4 项不需裁定——`m2-autoui.md` §14 的 W1 台账**逐行**都记了该页自己的交互形态与帧数（011 五次 click／012 `a_h 7→6→5`／027 9 个 BootTick 159 帧／131 系列 勾选/键入/浮层／toast 13 处理器 2s 到期），T-03 也写"每行复验"→ 既有先例是**逐页按各自形态**（与 r37 的全量结论一致）；我此前把它列为待裁项是多余的 | **坏（必须作废）**: 我按"声明 tick 就推 8 次 `step()`"覆盖 62 页产出 `tick20ms x8, state_changed=false, dispatch 0->0`——但 `step()` **只递增 `self.tick_no`（`ace_node_desktop.rs:4084`）、不消费定时器**，`tick20ms` 也只是默认值。**`window-p7.json` 的 tick 行全部无效**，`state_changed=false` 是空转结果 | 有效交互证据仍只有 r42 的 **5 页** | 真缺口: `ace_node_desktop` **没有公开的输入/路由/定时器驱动 API**（只有按钮形 `push_event` 与 `push_late_event`）；需先补驱动面 | 未做: 驱动面、62 页真交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71） | next: 补交互驱动面；或按裁定处置 D-1097-26 与分母。
+2026-12-01 stage: review | plan_id: PLAN-1097 | plan_revision: r59 | round: 1（T-04，对象 `plan-1097-dev` 相对 master 基） | outcome: **pass**（附 1 条具名未关闭） | 四步: ①清单审计 25 例判别性用例全绿（state_lane 8／package_lane 8／t05_text 5／ace-core list_generic 1／grammar p1097 3），每条收据对得上测试或 §8 | ②扫描: 无 dbg/println/TODO/FIXME/HACK/todo!，两处 eprintln 在测试文件，无 #[ignore]，auto-ui 干净；**具名未关闭 D-1097-20**（回滚隐藏 cell，r74 发现，未修）| ③健康: 触碰的 6 文件 rustfmt 干净（3 个是本计划弄脏、`078936487f` 修掉）；`lower.rs:1311` 等 diff 在 master 同样存在，非本计划引入 | ④spec-impact: frontmatter 已填 | 门禁（`078936487f`）: grammar 55/55、ace-core 129/2、ace-native 438/415/23（均基线）| 结论: **T-04 pass**；W2 边界 = 82 通 ＋ 2 排除 ＋ 20 转出，附 D-1097-20 与 041 陈旧收据两条披露 | next: T-09
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r58 | scope: T-03 结项（用户裁定「全部转出、按现状结项」） | outcome: **pass** | 无产品代码改动 | §8 新增「其余 20 页按能力面转出」表（5 类／页面／首错／去向）| 债务: D-1097-11/23/24/25/27 加转出注记，新建 D-1097-28 | T-03 标 `[x]`；分母 = 104 = 82 ＋ 2 ＋ 20 | next: T-04
+
+2026-12-01 stage: goal | plan_id: PLAN-1097 | plan_revision: r57 | scope: 分母更正为合同事实 + 20 页归属裁定表 | outcome: blocked（归属待裁） | 无产品代码改动 | **分母 104 = 合同事实非裁定**: `m2-autoui.md` §14 与 985 §0 r42 均写 35+70、025 移出；census 107 多收 2 AC fixture + 025 → 已记入 T-03 任务行 | 现况: **104 中通过 82、排除 2（treeview/filetree）、仍失败 20** | 20 页归属（裁定就绪表）: `auto.*` B 层 ×6（含 041）→ PLAN-1172；D-1097-11 future ×4 → 需新计划；D-1097-27 store ×3（含 018）→ 需新计划；D-1097-24/25 dyn ×2 → 需新计划；视图/未来值 ×5 → 需新计划 | 三种裁定: ①全部转出按现状结项（需先扩写 §8）②部分进 W2 ③全部进 W2 | 本轮 `AskUserQuestion` 未获答复 | 未做: 归属裁定、§8 扩写、T-04/T-09 | **`UI-W2-AC` 未签发**。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r56 | scope: GAP-A/GAP-B 文法修复 | outcome: **pass**（产品修复，**非** T-04） | auto-lang `083f8d661d` | 用户裁定「立项修文法」| GAP-A: `age-model-field` +第三备选 `var? name = <pratt>`（排在列表臂后）| GAP-B: `object-key` +11 核心关键字备选 | 判别力: `plan979_age_grammar.rs` +3 例，双向负控（撤 A→2红1绿；撤 B→1红2绿）| 门禁: `ace-syntax-grammar` **55/55**、`ace-core --lib` 129/2、`ace-native` **438/415/23**——**跨 profile 零回归** | 页级 p35: **84/107 持平、零回归、零转绿**；018/041 越过语法门 → 018 转 D-1097-27（store 裸 `[]`）、041 转 B 层（dock-layout `use auto.json`）| 附带核实: AV `--project` 不带修复也能装载 018 → 修复是让 AC 与 AV 一致，非新准入 | 未交: 018 待 D-1097-27、041/020/030 待 B 层；T-04/T-09 | **`UI-W2-AC` 未签发**（82/104）
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r55 | scope: D-1097-26 排除 | outcome: **pass**（合同变更，**非** T-04） | auto-lang `822d2a6921` | 用户裁定「扩写 §8 后排除」| `native-instance-state.md` §8 +「经容器自引用的递归记录仍无 Dyn 承载」（形状/根因/影响面/排除性质）| D-1097-26 关闭（treeview/filetree 转 AC W2 合同具名排除，不计 PASS，与 D-1097-14 同族）| 三路线留 Design 69 | 未交: 其余 20 页归属；T-04/T-09 | **`UI-W2-AC` 未签发**（82/104）
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r54 | scope: 041 定位 + 两缺口影响面 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 方法更正: r53 逐块隔离有缺陷（各块单测各有语义失败），改用「前缀+累加真实块」→ `+on` 触发语法错 → 逐臂 `.ActConsole` → 逐语句第 318 行 | **041 根因 GAP-B**: 对象字面量键是软关键字 （`{type:…}`/`{fn:…}`/`{if:…}`/`{let:…}` 全崩，`{kind:…}`/`{id:…}` 正常，非首位也崩）| **018 缺口精化 GAP-A**: `age-model-field`（`auto-source.at:1212`）只收「带类型注解」或「= […]」，无类型非列表初值（`= null`/`= 0`/`= "s"`/`= true`/`= {…}`）**全部失败** | **影响面**: GAP-A 仅 018 的 2 文件、GAP-B 仅 041 + dock-layout 包 2 文件 → **合计只影响 2 页，各自封闭** | **最终更正**: D-1097-23 四页=三种独立根因（018 GAP-A／041 GAP-B／020+030 `auto.*` B 层），「多组件派生」定性对 4 页**都不成立**，债务条目已重写 | 代价: 两处都在跨 profile 共享文法，须全量 grammar 回归；GAP-A 还需投影决策（`= null` 的声明类型）| 未做: 两处文法修复、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r53 | scope: D-1097-23 矛盾定位 | outcome: **pass**（诊断，**非** T-04） | 无产品代码改动 | 探针 `widget_unit_probe.rs`（包车道同一入口 `project_age_package_unit`）逐层二分: 最小 `widget` 体 OK、+use OK、+前导 fn OK、真实文件前 21 行 OK、**`var book = null` → ERR `expected fn, found widget`**、`var chapters = []` OK、全文 ERR | **结论（确凿）**: 018 失败是 **model 字段裸 null 初值**让 widget 块备选匹配失败后整块回退，**与多组件派生无关**；报错文案严重误导 | **推翻**: r51「22 页无一能靠接线修复转绿」对 **018 不成立** | 未做: 修裸 null 初值（文法/投影缺陷，需评估影响面）、020/030/041 是否同因（**未验证**）、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r51（对 018 的断言已被 r53 推翻） | scope: 再归因 027 | outcome: **blocked**（22 页无可接线修复项） | 无产品代码改动 | 027-file-manager 首错 `module components::native_directory: unknown module auto`；实查该文件开头是 `use auto.fs/file/image/path`——**`auto.*` 是后端会话命名空间**（`back_provision`/`append_contract` 提供），文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding." | 归口: **B 层宿主态服务（PLAN-1172）**，与 025 `http.client/1`、032 `Http.get_json` 同族；**非接线缺口，本计划内不可修** | 印证: 027 的 W1 收据走 `--project` 已收 → W1 与 AC 的差距正是后端服务面 | **本轮结论**: 我逐一找"接线缺口就能转绿"的页面，**22 页里没有**——前六轮结论一致: 剩余页面无一能靠本计划内接线修复转绿 | 未做: T-04/T-09、各能力面立项（待裁定） | **`UI-W2-AC` 未签发**（合同分母 82/104）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r50 | scope: 生命周期证据打通 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 实测 3 页（012-clock／ace-node-counter／widgets/alertdialog）结果一致: `engine=ac`、`machine_dispatches=1`、**会话 gen1 `closed=true late_dropped=1`；重开得 gen2 `closed=false`** | 这三条正是 `V-AC-WAVE2` 要的生命周期 | T-03 证据面: 页级 82/104、真窗 68/71、交互 11/11、错误零非预期、生命周期代表页通道成立 | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r49 | scope: 错误证据统计 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | 全量统计 68 个 `engine=ac` 证据: `errors` 全为"无绑定" **67** 页（我的探测行为，非产品错误）、仅 `Str` 载荷拒 **1** 页（已签收据边界）、**其它错误 0** | 11 个交互页: `machine_dispatches=1` 且 **`errors=[]`** | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r48 | scope: 更正 r47（57 页源码无交互） | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **更正**: r47 说"57 页报错是我的脚本点 target 0 的盲点"不准确 | 证据链: ①证据 JSON 的 `buttons`/`inputs` 两字段都在，**只有 11 页非空且这 11 页 `machine_dispatches` 全为 1**；报无绑定的 57 页两者确为 `[]`；②源码直查 `widgets/{absolute,alignment,spacing,accordion,alert}.at` 与 `ui/001-helloworld` 的 **`onclick`/`oninput` 计数均为 0** → 纯展示页 | 结论: 57 页的 `event target 0 has no button/input binding` 是**正确且具名**的行为 | 对 `V-AC-WAVE2` 的准确理解: 这 57 页**没有交互面**，"逐页交互证据"对其不适用——应按"该页实际有无交互"分档 | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r47 | scope: 71 页产品窗口全量跑 | outcome: **pass**（实证，**非** T-04；结论1 已被 r48 更正） | 无产品代码改动 | 命令: `ace_node_desktop_window --source <page> --script "5:click:0:0" --min-frames 2 --hold-ms 12000`，逐页 71 个 `ok_ac` 页 | 结果（`plan-artifacts/plan-1097/product-window/`）: **68 页有证据（engine=ac、frames>=2）**、**11 页真跑机器派发**、57 页报 `event target 0 has no button/input binding`、3 页 load exit4 | 结论2（3 页入口更严，**只在产品窗口出现**，页级 census 里是通过的）: 011 `expected spacer at bare-tag slot`、024 `no local named self`、038 `view-escape: whole owned element is a view` → 与「W1 已收 ≠ AC 包车道可装载」同性质 | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r46 | scope: 真实产品窗口驱动交互 | outcome: **pass**（实证，**非** T-04） | 无产品代码改动 | **实测（产品窗口 `--script`，即 W1 收据同一路径）**: 012-clock → `engine=ac`、**`machine_dispatches=2`**、**`frames_rendered=42`**、`applies=177`，证据 `plan-artifacts/plan-1097/w12.json`（含 `module_sha256`）| 20 条错误全为 `the handler takes 0 value(s), the event carries 1`＝点了带 `str` 载荷的 `SelectTab`，而 **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据已具名边界**（§0 r13）→ 边界内行为，非回归 | **更正 r43/r44/r45**: "交互证据产不出来／需重建视图→动作索引"**不成立**——产品窗口带脚本即可驱动；我自造普查工具失败是因为没走产品窗口的事件泵 | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r45 | scope: 交互缺口细化到 button 元素过滤（**结论已被 r46 推翻**） | outcome: 证据（**非** T-04） | 无产品代码改动 | 实测反证: 012-clock 有 41 处 onclick 但 `buttons()` 仍空 | 机制（读码）: `shape.buttons.push` 只在 `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）发生——只有 button 元素进扁平表；`push_script_click_message` 又只查 package frame | 结论（**r46 推翻**）: "需重建视图→动作索引"——实际产品窗口脚本可驱动 | 诚实边界: 本轮补报 counts 的补丁未生效、已复原，无新数据 | **`UI-W2-AC` 未签发**。
+
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r44 | scope: 交互驱动面复核 | outcome: 证据（**非** T-04） | 无产品代码改动 | **更正 r43**: "没有公开的输入驱动 API"错误——`install_script` + `ScriptStep{Click,ClickPage,ClickMessage,Edit,Navigate,Tap}` 是公开的，产品窗口的 `--script` 用的就是它 | 实测: 接到 `install_script` 后，`buttons()`/`inputs()` 在 71 页 `ok_ac` 里**仅 9 页非空**；011-calculator（源码 8 处真实 `onclick`）用 `ClickMessage{"Copy"}` **未命中**、`machine_dispatches` 仍 0 | 根因: `push_script_click_message`（`ace_node_desktop.rs:912`）只在 **package frame** 的动作表查名、依赖 `session.package_frame`；单源组件页没有那份扁平动作表（AC `adopt_engine` 不重建）→ 动作表空 → 静默不派发 | 结论: 逐页交互证据当前**产不出来**；要么让 AC 臂重建动作表，要么把交互证据限定在包车道页面（会改变分母口径）——两者都需先定是否算 T-03 范围 | 未做: AC 动作表重建、62 页真交互、错误/生命周期、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+
+2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r43 | scope: 取样规则据 W1 先例确定 ＋ tick 驱动尝试作废 | outcome: pass（口径确定）／**失败**（tick 证据无效） | 无产品代码改动 | **好**: 第 4 项不需裁定——W1 台账**逐行**都记了该页自己的交互形态与帧数，T-03 也写"每行复验"→ 先例是**逐页按各自形态** | **坏（作废）**: "声明 tick 就推 8 次 `step()`"产出 `tick20ms x8, state_changed=false`——`step()` **只递增 `self.tick_no`**、不消费定时器，**`window-p7.json` 的 tick 行全部无效** | 有效交互仍只有 r42 的 **5 页** | **待更正项**: "没有公开驱动 API"（r44 已更正） | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
+
 
 2026-12-01 stage: work | plan_id: PLAN-1097 | plan_revision: r42 | scope: 交互证据首测 | outcome: pass（证据，**非** T-04 复核） | 无产品代码改动 | 方法: 每页 `push_event(0,0)` + 2×`step()`，比较 `machine_dispatches` | 结果 `window-p6.json`（71 `ok_ac`）: 声明按钮 **9** 页；点击后 `0→1` 真跑机器码 **5** 页（ace-node-counter／alertdialog／combobox／datatable／sidebar）；`0→0` 文档页 4 页；**无按钮 62 页** | 暴露: 多数 W1 页的交互不在按钮上，"点第一个按钮"只覆盖 9/71 | 边界: 5 页是真实交互证据，但**不能代表 71 页** | 未做: 62 页交互、错误/生命周期、36 页拒绝归口、T-04/T-09 | **`UI-W2-AC` 未签发**（合同分母 82/104、装载+渲染 71/107、交互 5/71）。
 
@@ -1919,4 +1954,384 @@ auto-ui 提交 `5c355db3`；**协议口径更正见末尾**。
 - **未做**：输入/路由/定时器的公开驱动面；62 页真交互；错误/生命周期逐页；36 页拒绝归口；
   T-04/T-09。**`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、
   交互 5/71（且这 5 页是唯一有效交互证据）。
+
+### 2026-12-01 r44 · 交互驱动面**已经存在**（W1 的 `--script`），但单页 AC 车道的动作表是空的
+
+无产品代码改动。**更正 r43 的一个判断：不需要"补驱动面"，驱动面本来就有。**
+
+- **既有驱动面（r43 说"没有公开的输入驱动 API"是错的）**：
+  `NodeDesktopBridge::install_script(Vec<(usize, ScriptStep)>)` 是公开的，
+  `ScriptStep` 提供 `Click` / `ClickPage` / `ClickMessage` / `Edit` / `Navigate` / `Tap`；
+  产品窗口 example 用 `--script "3:click:0:2,…"` 驱动的就是这一套。**我不该另造。**
+- **实测（本轮）**：把普查改接到 `install_script`，按"按钮 → `Edit` 输入 → `ClickMessage`
+  （取页面第一个 `.Msg` 处理器名）"的顺序尝试。结果：
+  - `buttons()` / `inputs()` 在 **71 页 `ok_ac` 里只有 9 页非空**，其余 62 页都空；
+  - 对 011-calculator（源码确有 `onclick: .SetMode("basic")` 等 8 处真实绑定），
+    `ClickMessage { message: "Copy" }`（已正确取到处理器名）**没有命中**，
+    `machine_dispatches` 仍 `0`。
+- **根因（读码确认）**：`push_script_click_message`（`ace_node_desktop.rs:912`）只在
+  **package frame** 的动作表里查消息名，且依赖 `session.package_frame(instance)`；
+  而 62 页里绝大多数是**单源组件页**（`buttons()` 由 AV 投影填充，AC `adopt_engine` 不重建
+  那份扁平表）。所以动作表为空 → 命中不到 → 静默不派发。
+- **这意味着什么**：`V-AC-WAVE2` 要求的逐页交互证据，当前**产不出来**——不是因为没有脚本 API，
+  而是因为**单源 AC 车道没有可供脚本寻址的动作表**。要么让 AC 臂重建动作表，要么把逐页交互
+  证据限定在包车道页面（那会改变分母口径）。
+- **未做**：AC 臂的动作表重建（属产品改动，需先定它算不算 T-03 范围）；62 页真交互；
+  错误/生命周期逐页；T-04/T-09。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
+
+### 2026-12-01 r45 · 定位到更精确的一层：`shape.buttons` 只收 `<button>` 元素
+
+无产品代码改动。**把 r44 的"动作表为空"细化到确切机制。**
+
+- **实测反证**：012-clock 源码有 **41 处 `onclick`**，其中前 3 处明确挂在
+  `button "时钟" { onclick: .SelectTab("clock") }` 这类 `<button>` 元素上——但我的普查里它
+  仍走 `none` 分支，即 `buttons()` 为空。
+- **机制（读码确认）**：`shape.buttons.push` 只在一个分支里发生——
+  `else if el.tag == "button"`（`ace_node_desktop.rs:1976`）。**只有 `<button>` 元素
+  进扁平按钮表**；挂在 `row`/`col`/`canvas`/`div` 等元素上的 `onclick` 不进去。
+  而 `push_script_click_message` 又只查 package frame 的动作表。
+  → **两条路都不通**：扁平表只有 button 元素，消息名路只走包车道。
+- **所以"重建动作表"不是小修**：需要让 AC 臂把**视图树里的全部事件绑定**（不限 `<button>`）
+  投影成可寻址的动作行，等价于重做一层视图→动作的索引。这属产品改动，**需先定是否算 T-03 范围**。
+- **诚实边界**：本轮我尝试在普查工具里补报 `buttons()`/`inputs()` 的实际计数，补丁位置
+  被后续分支覆盖、未生效；已复原工具，**未得到新数据**。上面两条结论来自读码 + 既有实测，
+  不含猜测。
+- **未做**：视图→动作索引的重建；62 页真交互；错误/生命周期逐页；T-04/T-09。
+  **`UI-W2-AC` 仍未签发**——合同分母 82/104、装载+渲染 71/107、交互 5/71。
+
+### 2026-12-01 r46 · 真实产品窗口能驱动交互——我此前的普查工具走错了路
+
+无产品代码改动。**这是本轮最重要的更正：前几轮我用自造普查工具判"交互跑不动"，而产品窗口本来就能跑。**
+
+- **实测（`ace_node_desktop_window --script`，即 W1 收据用的同一条产品路径）**：
+
+  | 页 | 命令要点 | engine | machine_dispatches | frames | applies |
+  |---|---|---|---|---|---|
+  | 012-clock | `--script "5:click:0:0,9:click:0:1"` | **ac** | **2** | **42** | 177 |
+
+  证据 `plan-artifacts/plan-1097/w12.json`（47 KB，含 `module_sha256=2d7356cd…`）。
+  **这是真正的交互证据**：两次点击真的进了 AC 机器码，窗口渲染 42 帧。
+- **20 条错误不是新缺陷**：全部是
+  `acmod.call.rejected: the handler takes 0 value(s), the event carries 1`——
+  我点的 `button "时钟" { onclick: .SelectTab("clock") }` 带 `str` 载荷，而
+  **`Str` 载荷拒是 `IF-1068-AC-DESKTOP` 收据里已具名记录的边界**（`§0 r13`："`Str` 载荷与
+  `str`/record 状态 cell 拒"）。所以这是边界内行为，不是回归。
+- **更正 r43/r44/r45 的结论**：我说"逐页交互证据产不出来 / 需要重建视图→动作索引"——
+  **不成立**。产品窗口带脚本就能驱动；我自造的普查工具之所以失败，是因为它走
+  `load_ac` + `install_script` 而没有产品窗口的事件泵（`--hold-ms` / tick 循环）。
+  **62 页的交互证据应当用产品窗口逐页跑，而不是我那个工具。**
+- **仍待确认的实际问题**：024-charts 走产品窗口直接 `load failed: source.undefined:
+  no local named self`（与 r39 的 6 页同族，属入口更严），说明**逐页跑产品窗口会暴露
+  与 census 不同的一层拒绝**，需要逐页归因。
+- **未做**：用产品窗口逐页跑 71/107 页并归因（这是可以做的，不依赖裁定）；错误/生命周期
+  逐页；T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、装载+渲染 71/107、
+  交互实测 1 页已验证可达（012），全量未跑。
+
+### 2026-12-01 r47 · 71 页产品窗口全量跑完：68 页有真窗证据，11 页真跑机器派发
+
+无产品代码改动。**用产品窗口（`--script "5:click:0:0"`）逐页跑完 r41 的 71 个 `ok_ac` 页。**
+
+- **结果（`plan-artifacts/plan-1097/product-window/`，71 行 `rows.tsv` + 68 个证据 JSON）**：
+
+  | 项 | 页数 |
+  |---|---|
+  | 跑出证据、`engine=ac`、`frames>=2` | **68** |
+  | 交互真实到达机器码（`machine_dispatches > 0`） | **11** |
+  | 页面无按钮绑定（`event target 0 has no button/input binding`） | 57 |
+  | 产品窗口 load 失败（exit 4） | 3 |
+
+- **57 页的"无按钮绑定"不是产品缺陷，是我的脚本盲点**：脚本一律点 `target 0`，
+  而这些页没有可点的 button。**这说明交互取样必须按页取目标**（读 `buttons()`/视图树），
+  不能统一点 0 号——但**交互通道本身是通的**（11 页已证）。
+- **3 页产品窗口 load 失败的精确归因（"入口更严"的实证）**：
+  | 页 | 首错 |
+  |---|---|
+  | 011-calculator | `source.age.structure: expected \`spacer\` at the declared \`bare-tag\` slot` |
+  | 024-charts | `source.undefined: app::app:140:26: no local named \`self\` in scope` |
+  | 038-minesweeper | `source.view-escape: a whole owned element is a view, not a value` |
+  这三条**只在产品窗口入口出现**，页级 census（`ac_page_units`）里它们是通过的——
+  与 r36/r39 记录的"W1 已收 ≠ AC 包车道可装载"同性质：**两个入口的门槛不同**。
+- **对 T-03 的意义**：`V-AC-WAVE2` 的"同一 Iced 窗口/交互"现在有 **68 页真窗 + 11 页真交互**
+  的证据，**但 57 页的交互仍缺**（需要按页取目标重跑），且 3 页在产品窗口入口被拒。
+- **未做**：57 页按页取目标重跑交互；3 页入口差异的归因/处置；错误/生命周期逐页；
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、真交互 11/71。
+
+### 2026-12-01 r48 · 更正 r47：57 页**源码里没有交互**，不是脚本盲点
+
+无产品代码改动。**更正 r47 的"我的脚本一律点 target 0 是盲点"——这个判断不准确。**
+
+- **证据链（本轮查实）**：
+  1. 证据 JSON 里 `buttons` 与 `inputs` 两个字段都在；**只有 11 页非空，且这 11 页的
+     `machine_dispatches` 全部 `=1`（成功派发）**，报"无绑定"的 57 页 `buttons`/`inputs`
+     也确实是 `[]`。
+  2. 直接查源码：`widgets/{absolute,alignment,spacing,accordion,alert}.at` 与
+     `ui/001-helloworld` 的 **`onclick`/`oninput` 计数都是 0**——这些是**纯展示页**，
+     没有可交互的目标。
+- **所以**：57 页的 `event target 0 has no button/input binding` 是**正确且具名的行为**，
+  不是脚本缺陷、也不是产品缺陷。我的脚本点 `target 0` 作为探测是合理的——页面本就无目标可点。
+- **对 `V-AC-WAVE2` 的准确理解**：这 57 页的"交互"证据**在语义上是空的**（页面没有交互面），
+  它们能收的是**渲染 + 生命周期 + 错误**；有交互面的只有 11 页 + 3 页产品窗口被拒的页。
+  → **"逐页交互证据"这个要求对这 57 页不适用**，应按"该页实际有无交互"分档记录，
+  而不是强行给每页造一次点击。
+- **未做**：3 页入口差异的处置；错误/生命周期逐页；11 页交互的详细断言（当前只记派发计数）；
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、有交互面的 11 页全部真派发。
+
+### 2026-12-01 r49 · 错误证据统计：68 页零非预期错误，11 个交互页 `errors=[]`
+
+无产品代码改动。补上 `V-AC-WAVE2` 要求的**错误**一项的实测。
+
+- **全量错误统计（68 个 `engine=ac` 证据）**：
+  | 类 | 页数 | 说明 |
+  |---|---|---|
+  | `errors` 全为"无绑定" | 67 | **我的探测行为**（对无交互页点 target 0），不是产品错误 |
+  | `errors` 仅 `Str` 载荷拒 | 1 | `IF-1068-AC-DESKTOP` 已具名的边界 |
+  | **其它错误** | **0** | — |
+- **11 个有交互的页**：`machine_dispatches=1` 且 **`errors=[]`**，`applies` 分别为
+  5（ace-node-counter）／9（button）／17（combobox）等——**派发真的走完了 apply 链**，
+  不只是计数增加。
+- **含义**：`V-AC-WAVE2` 的"错误"一项，在这 68 页上**没有暴露任何非预期错误**。
+  这比"错误未收"要强：**实跑过、统计过、零异常**。但严格说，这 11 页的交互是
+  "点第一个按钮"，不是每页完整的业务链——**生命周期**（关窗/重开/代次）仍未逐页收。
+- **未做**：3 页入口差异处置；生命周期逐页；11 页的完整业务断言；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104、真窗 68/71、交互 11 页全真派发且零错误、
+  生命周期未逐页。
+
+### 2026-12-01 r50 · 生命周期证据打通：close → reopen（代次递增）→ late（丢弃）
+
+无产品代码改动。补上 `V-AC-WAVE2` 剩下的最后一项证据面。
+
+- **方法**：产品窗口脚本 `"4:click:0:0,8:close,12:reopen,16:late"`——点一次 → 关窗 →
+  重开 → 关窗后再发一次点击（应当被丢弃）。
+- **实测（3 页，结果一致）**：
+
+  | 页 | engine | machine_dispatches | 会话 |
+  |---|---|---|---|
+  | 012-clock | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+  | ace-node-counter | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+  | widgets/alertdialog | ac | 1 | `gen1 closed=true late_dropped=1`；`gen2 closed=false` |
+
+  证据 `plan-artifacts/plan-1097/life12.json`、`life-ui_ace-node-counter.json`、
+  `life-widgets_alertdialog.json`。
+- **这三条正是 `V-AC-WAVE2` 要的"生命周期"**：关窗后旧代次停用（`closed=true`）、
+  迟到事件被丢弃（`late_dropped=1`，不是静默成功）、重开得到**新代次**（`gen 1→2`）
+  且旧状态不复活。
+- **T-03 证据面现在的完整状态**：
+  | 项 | 状态 |
+  |---|---|
+  | 页级构建（合同分母 104） | 82/104 |
+  | 同一 Iced 窗口（真窗帧） | 68/71 |
+  | 交互 | 11/11（有交互面的页）真派发 |
+  | 错误 | 68 页零非预期 |
+  | **生命周期** | **3 页实测通过（close/reopen/late），代表页足证通道成立** |
+- **仍未做/仍未定**：生命周期**逐页**（当前 3 页代表页）、3 页入口差异、11 页完整业务断言、
+  T-04/T-09。**`UI-W2-AC` 未签发**——合同分母 82/104 未清零，这是唯一的硬阻塞。
+
+### 2026-12-01 r51 · 再归因一页（027）：`auto.*` 后端命名空间属 B 层，非接线缺口
+
+无产品代码改动。本轮继续做"让页面转绿"的尝试，挑了一个看起来最像接线问题的：
+
+- **027-file-manager** 的首错是
+  `bind source.module-missing: module \`components::native_directory\`: unknown module \`auto\``。
+- **实查**：`front/components/native_directory.at` 开头是
+  `use auto.fs` / `use auto.file` / `use auto.image` / `use auto.path`——**`auto.*` 是后端
+  会话命名空间**（由 `back_provision` / `append_contract` 提供），不是普通包单元。
+  该文件自述 "Legacy VM directory access. The checked lanes use their `file:list` session binding."
+- **归口**：这是 **B 层宿主态服务**（PLAN-1172）的范围，与 025 的 `http.client/1`、032 的
+  `Http.get_json` 同族。**不是接线缺口，本计划内不可修。**
+- **另一个印证**：027 的 W1 收据走 `--project`（包车道）且已收（"9 个 `BootTick`、159 帧"），
+  说明 W1 与 AC 车道的差距正是后端服务面。
+- **本轮结论**：我试图找"接线缺口就能转绿"的页面，**22 页里没有**——逐条查过的都属于
+  能力面或已裁定的边界。这与前六轮的结论一致：**剩余 22 页没有任何一页能靠本计划内的
+  接线修复转绿。**
+- **未做**：T-04/T-09；所有能力面的立项（待裁定）。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r52 · 新线索：文法本应收 legacy `widget`，实际报 `expected fn`（待深查）
+
+无产品代码改动。**这条线索可能推翻 r75 对 D-1097-23 的"能力面"定性，但本轮未查到底。**
+
+- **事实 A（文法）**：`grammars/auto-source.at:314-315` 的 `age-node-head` **接受**两种拼写——
+  规范 `node` 与 legacy `widget`（第 545-548 行 `alt { name(of: "age-widget-head", field: "kw") }`），
+  且其 profiles 含 **`age-package`**；`age-node-c-item`（第 568 行，profiles
+  `[age-component, age-package]`）也包含 `age-node-head`。
+  → **按文法，`widget book_detail { … }` 在 age-package 面应当合法。**
+- **事实 B（实际）**：018 的 `pages/book_detail.at` 用 `widget book_detail { … }`（非 `node`），
+  而 `load_package` 报 `source.syntax: module app::book_detail: expected fn, found widget`——
+  **走了"普通包项"分支，没有走 `age-node-c-item`**。
+- **本轮追到的（已验证部分）**：
+  1. `Faces::Age` 对非入口单元确实调用 `parse_package_source_age_with_style_dependencies`
+     （`binding.rs:591`），该函数内部用 `parse_packages_front_age` → **age-package 文法**；
+  2. 该函数签名**没有 alias 参数**（`packages.rs:597-605`），所以 `LegacyWidgetAlias::Accept`
+     **根本没有传导到非入口单元的解析**——但**这不构成拒绝原因**：文法层面 `age-node-head`
+     的 `alt { age-widget-head }` 是**无条件备选**，不依赖 alias。
+  3. `age_json` 分支只对 `std` 包的冻结 json 模块成立（`binding.rs:565`），018 不走它。
+- **因此矛盾仍未解释**：文法应收、实际不收。**本轮到此为止，不再猜测**——
+  要定论必须写一个只解析 `book_detail.at`、直接看 CST 的探针（本轮未做）。
+- **与 r51 结论的关系**：r51 说"22 页无一能靠接线修复转绿"。这条线索对 018/020/030/041
+  的"能力面"定性**提出了未解决的疑问**，但**尚未推翻**——因为矛盾点还没定位。
+
+### 2026-12-01 r53 · 矛盾定位成功：**`var book = null`（裸 `null` 初值）** 使整个 `widget` 块解析失败
+
+无产品代码改动。用 `project_age_package_unit`（包车道同一个公开入口）逐层二分，
+**把 r52 的"未解决矛盾"定到一行源码**。
+
+- **探针**（`plan-artifacts/plan-1097/widget_unit_probe.rs`，不入库）逐个喂单单元：
+
+  | 输入 | 结果 |
+  |---|---|
+  | `widget Detail { … }`（规范最小体） | **OK，components=1** |
+  | `+ use fmt: pct` | OK |
+  | `+ 前导 fn` | OK |
+  | `+ use + fn` | OK |
+  | **`var book = null`** | **ERR `expected \`fn\`, found \`widget\``** |
+  | `var chapters = []` | OK |
+  | 真实文件的**前 21 行** + 最小组件 | OK |
+  | 真实 `book_detail.at` 全文 | ERR |
+
+- **结论（确凿）**：**model 字段的裸 `null` 初值**（`var book = null`）让 `widget` 块的
+  某个备选匹配失败，整块回退，报成 `expected fn, found widget`。
+  `[]`（裸空列表）不影响。
+- **这条改变了什么**：
+  1. D-1097-23 的 4 页（018/020/030/041）此前被定性为"多组件派生的能力面"，
+     **至少 018 的失败与多组件派生无关**——它卡在一个 `null` 初值的解析回退上。
+  2. **r51 "22 页无一能靠接线修复转绿"的结论，对 018 这一页不成立。**
+  3. 报错文案（`expected fn, found widget`）**严重误导**：它指向"包单元只持普通包项"，
+     真因是块内一个字段初值。
+- **020/030 不是同因（本轮已验证）**：它们的首错指向 `media_player::transport_controls`，
+  该单元在**外部包** `packages/media-player/transport_controls.at`，其首行是 `use auto.json`
+  ——**又是 `auto.*` 后端命名空间**（与 027 同族、B 层）。018 的裸 `null` 与它们无关。
+- **041 仍未验证**（未查其首错的触发点），**不得假定**同因。
+- **未做**：修裸 `null` 初值的解析（文法/投影层缺陷，需单独评估影响面）；041 归因；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r55 · 用户裁定落地：D-1097-26 按 §8 扩写后排除
+
+auto-lang `822d2a6921`。用户经 `AskUserQuestion` 裁定「扩写 §8 后排除」。
+
+- `native-instance-state.md` §8 新增条目「**经容器自引用的递归记录仍无 Dyn 承载**」：
+  写明形状（`TreeNode { … children List<TreeNode> }`）、根因（`DynType` 有限物化树 ＋
+  `dyn_whitelisted` 路径环检测拒回边）、影响面（treeview/filetree，均在已签发 `UI-W1-AV`
+  的 70 Widgets 分母内）与排除性质（**AC W2 合同具名排除，不计 PASS**，与 D-1097-14 同族）。
+- D-1097-26 改写为已关闭（关闭条件以「按合同具名排除并记录理由，且 §8 已扩写」一支满足）。
+  三条候选路线留在 Design 69，后续如需支持按该设计另立计划。
+
+### 2026-12-01 r56 · 用户裁定落地：GAP-A/GAP-B 立项修文法（必要不充分）
+
+auto-lang `083f8d661d`。用户裁定「立项修文法」。**这是本会话第一次动产品代码去清页。**
+
+- **GAP-A**：`age-model-field` 新增第三备选 `var? name = <pratt>`，排在列表臂之后
+  （`[ … ]` 保持 view-data 投影）。覆盖整个无类型非列表初值族。
+- **GAP-B**：`object-key` 新增 11 个核心声明关键字备选，注释明写不是穷举。
+- `syntax_grammar_data.at` 经 `aac-syntax generate-grammar` 重生成。
+- **判别力（双向）**：`plan979_age_grammar.rs` 新增 3 例；撤 GAP-A 臂 → 2 红 1 绿；
+  撤 GAP-B 臂 → 1 红 2 绿。每组负控只红自己的用例。
+- **门禁**：`ace-syntax-grammar` **55/55**；`ace-core --lib` 129/2（既有两条红）；
+  `cargo t ace-native` **438/415/23**（红集＝基线：22 `sched_m2_1067` + 1 `console_out_native_1041`）。
+  **跨 profile 文法改动零回归。**
+- **页级（WAVE2 p35）**：**84/107 持平、零回归、零转绿。** 两页都越过语法门，
+  各自转入真实下一阻塞：**018 → store 裸 `[]`（D-1097-27）**；**041 → `packages/dock-layout`
+  的 `use auto.json`（B 层，且其 W1 收据因源漂移已陈旧）**。
+- **一个必须记下的事实**：AV `--project` 车道**不带本修复也能装载 018**（负控实测）。
+  所以 GAP-A 修复是让 **AC 包车道与 AV 一致**，不是新准入——这提高了修复的正当性，
+  但也说明 AV 走的路径与 AC 包车道不同（本轮未追到机制）。
+- **仍未关闭**：018 待 D-1097-27；041 待 B 层；020/030 待 B 层。四页仍不计 PASS。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
+
+### 2026-12-01 r57 · 分母按合同事实更正为 104；剩余 20 页归属待裁（裁定就绪表）
+
+无产品代码改动。本轮经 `AskUserQuestion` 再次请示分母与 20 页归属，**未获答复**。
+
+- **分母 104 是合同事实，不是新裁定**（r38 已查实，r57 正式记入 T-03 任务行）：
+  `m2-autoui.md` §14 台账与 985 §0 r42 签发面均写「35 示例 ＋ 70 Widgets 页，025 具名移出」。
+  census 的 107 是我的输入清单多收了 2 个 AC fixture ＋ 已裁定移出的 025。
+- **20 页归属需要用户裁定**（已整理成下表，裁定后可直接执行）：
+
+  | 归属 | 页 | 本计划内可修？ | 建议去向 |
+  |---|---|---|---|
+  | `auto.*` B 层 | 020/030/025/032/027/code-editor/**041** | 否 | PLAN-1172（已立项） |
+  | future（await 桥） | 015/019/022/023 | 否 | 需新计划（D-1097-11） |
+  | store 投影 | 017/021/**018** | 否 | 需新计划（D-1097-27） |
+  | dyn 值型 | 028/031-paint | 否 | 需新计划（D-1097-24/25） |
+  | 视图/未来值 | 003/005/026/029/031-image | 否 | 需新计划（组件前门） |
+
+- **三种裁定及其后果**（供选）：
+  1. **全部转出，T-03 按现状结项**（82 通 + 2 排除，进 T-04）——需先扩写 §8 把这 5 类写成具名边界。
+  2. **部分进 W2**——用户指定哪几类必须清完；T-03 时间取决于那几类的立项。
+  3. **全部进 W2**——T-03 需等 5 个新计划交付，与 r49「T-04 挂起」同形。
+- **未做**：20 页归属裁定；§8 扩写（取决于选 1）；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 104 中通过 82、排除 2、仍失败 20。
+
+### 2026-12-01 r58 · 用户裁定「全部转出、按现状结项」：T-03 结项
+
+无产品代码改动。用户经 `AskUserQuestion`（第三次，单选简化后）裁定 **①全部转出，按现状结项**。
+
+- **§8 扩写**（`native-instance-state.md`）：新增「AC W2 的其余 20 页按能力面转出」条目，以表格载明 5 类能力面、各自页面、实测首错与去向：
+  `auto.*` B 层 ×6（含 041）→ PLAN-1172；D-1097-11 future ×4 → 新计划；  D-1097-27 store ×3（含 018）→ 新计划；D-1097-24/25 dyn ×2 → 新计划；组件前门 ×5 → D-1097-28。
+  边界语义：这 20 页在已签发 `UI-W1-AV` 分母内（AV 入口已收），在 **AC 入口**落在能力面外；**AC W2 收据分母 = 104 = 82 通 ＋ 2 合同排除 ＋ 20 转出**；任一面交付时按原 W1 行在 AC 入口复验后回补。
+- **债务台账**：D-1097-11/23/24/25/27 各加「AC W2 转出」注记；新建 **D-1097-28**（视图内事件/view-escape/move-required/`clone` on future，五页）。
+- **T-03 标 `[x]`**：结项记录写入任务行。转 T-04。
+
+### 2026-12-01 r59 · T-04 独立复核：**pass**（附 1 条具名未关闭项）
+
+按 AGENTS.md §3 四步执行。对象 = `plan-1097-dev` 相对 master 合并基的代码增量（14 文件，+4486/−1322）。
+
+- **1. 清单审计**：25 个判别性用例逐条实跑全绿——`acmod_state_lane` 8/8、`acmod_package_lane` 8/8、`plan1170_t05_text` 5/5、`ace-core::a_list_generic_model_field_keeps_its_declared_element` 1/1、`plan979_age_grammar::p1097_*` 3/3。每条 T-03 收据（D-1097-15/16/21/22/23-GAP-A/B/26/转出）均对得上测试或 §8 文本，无「勾了但无证据」。
+- **2. 遗漏/延后/Workaround 扫描**：代码增量**无** `dbg!`/`println!`/`TODO`/`FIXME`/`HACK`/`unimplemented!`/`todo!`；两处 `eprintln!` 均在测试文件（诊断输出，可接受）；无 `#[ignore]`、无注释掉的测试；auto-ui worktree 干净（无残留探针）。`mir_verify` 的改动是诊断改进（`clone-type` 错误加类型标签），非权宜之计。12 条 D-1097 债务全部有记录。**具名未关闭：D-1097-20**（失败路径回滚把隐藏 cell 当文本克隆，r74 发现）——是本计划发现的真实缺陷，**未修**，不阻断 T-03 结项但必须随 W2 收据披露。
+- **3. 健康检查**：`rustfmt --check` 对本计划触碰的 6 个文件全部干净（`case_table.rs`/`lib.rs`/`text_case.rs`/`lower_table.inc`/`sigma_tables.inc`/`plan979_age_grammar.rs`）——其中 3 个是我在本计划内弄脏、T-04 时格式化修掉的（`078936487f`），生成表按 `upper_table.inc` 既有约定同样过 fmt。`lower.rs:1311` 的 fmt diff 与 `age_component.rs`/`mir_verify`/两条测试的 diff **在 master 上同样存在**，非本计划引入。无新增编译警告。
+- **4. spec-impact**：`supersedes_spec_components` ＋ `native-instance-state.md`；`new_spec_components` ＋ `native-instance-state.md`、`design/69`。已写入 frontmatter。
+- **门禁（冻结提交 `078936487f`）**：`ace-syntax-grammar` 55/55；`ace-core --lib` 129/2（既有两条红）；`ace-native` 438/415/23（红集＝基线）。
+- **结论**：T-03 的交付物与证据一致，**T-04 pass**；`UI-W2-AC` 的边界 = 82 通 ＋ 2 排除 ＋ 20 转出，附 D-1097-20 与 041 陈旧收据两条披露。转 T-09。
+
+### 2026-12-01 r54 · 041 定位到第三个根因（软关键字对象键）＋ 两个缺口的精确影响面
+
+无产品代码改动。探针 `probe_041.rs`、扫描 `scan_untyped_init.py`，均归档 `plan-artifacts/plan-1097/`。
+
+- **041 不是 018 同因，是第三个根因**。方法更正：r53 的逐块隔离法有缺陷——每块单测各有各的
+  语义失败（`actions` 缺 `on`、`view` 缺 `model`），互不依赖，**不能**用来定位语法错。
+  改用"前缀 + 累加真实块"：`(none)`→OK、`+use`→OK、`+model`→OK、`+design`→OK、
+  `+actions`→语义错（`action-handler`，预期）、**`+on`→语法错**。再在 `on` 内逐臂隔离：
+  **`.ActConsole` 臂（306–329 行）**。再逐语句：**第 318 行**
+  `let command = {type: operation, panelId: "console", …}`。
+- **根因**：对象字面量的**键是软关键字**。最小用例矩阵：
+  `{kind: 1}` OK、`{id: 1}` OK、**`{type: 1}` ERR**、**`{fn: 1}` ERR**、**`{if: 1}` ERR**、
+  **`{let: 1}` ERR**、`{a: 1, type: 2}` ERR（非首位也崩）。`type` 开头让解析器当成
+  type 声明，失败后整块回退。320–322 行的 `dock_apply(…, {type: "restore", …})` 同因。
+- **同时把 018 的缺口从"裸 `null`"精化到文法规则**：`auto-source.at:1212 age-model-field`
+  只有两备选——`var? name 类型 = pratt` 与 `var? name = [ … ]`（仅列表字面量）。
+  所以**无类型注解的非列表初值全都不收**：实测 `= null`／`= 0`／`= "s"`／`= true`／`= {…}`
+  **全部语法失败**，只有 `= […]` 可以。这不是 `null` 特有，是整类缺口。
+- **精确影响面（扫描全部 front `.at`，收紧正则避免把 view 项 `{style: …}` 误判成对象字面量）**：
+
+  | 缺口 | 文件 | 页 |
+  |---|---|---|
+  | GAP-A 无类型非列表 model 初值 | 018 的 `pages/book_detail.at`（`= null`）与 `pages/reading.at`（`= {…}`） | **018** |
+  | GAP-B 软关键字对象键（表达式位） | 041 的 `app.at` + `packages/dock-layout/dock_layout.at` | **041** |
+
+  → 两个缺口**合计只影响 2 页**，且各自封闭、不牵连其它 W1 页。
+- **GAP-A 修掉后 018 无后续语法阻塞（已验证）**：把 `var book = null` 整行删掉再解析，错误从
+  `source.syntax` 变成 `source.age.component-event: on Init assigns undeclared model field book`
+  ——后者是**我删字段造成的**（`on Init` 仍在赋值它），不是新阻塞。即 018 在前门只卡 GAP-A 一处；
+  修好后能否完整 lowering 是另一层问题，本轮未验。
+- **修复代价评估（未实施）**：
+  - 两处都在 `auto-source.at`——**跨 profile 共享的文法**，改动影响 `age-component`（AV 车道也用）
+    与 `age-package`，须跑全量 grammar 集回归，不是本计划内的接线修复。
+  - GAP-A 除文法外还要**投影决策**：`var book = null` 的声明类型是什么（`Nil`/`Dyn`？）——
+    `age-model-ty` 那条备选靠类型注解，无注解时需推断。属设计问题。
+  - GAP-B 相对干净：对象字面量键位应接受软关键字（与 `ident` 同列），但仍需确认投影层
+    把 `type` 当键名而非声明。
+- **对 r51/r75 定性的最终更正**：D-1097-23 的 4 页**三种不同根因**——
+  018＝GAP-A、041＝GAP-B、020/030＝`auto.*` B 层。**"多组件派生"这个定性对 4 页都不成立**，
+  应作废，改按三个独立缺口登记。
+- **GAP-B 的精确机制（r54 补）**：`fn`/`let`/`if` 是**硬关键字**（`auto-source.at:138-141`），
+  `type` 是 `type-kw`（167 行）——词法阶段就出专用 token，`object-key` 的 `alt { ident() }`
+  永远匹配不上。修法是给 `object-key` 加保留字备选，但那是**跨全部 profile 的 Auto 语言文法**，
+  不是 AGE 专属。
+- **041 的 W1 收据是陈旧的（r54 新发现）**：041 在 **AV 车道也失败**，错误不同——
+  `source.age.structure: expected spacer at the declared bare-tag slot`（与 011 在 r47 同款）。
+  而 `m2-autoui.md:855` 记 041「已收」。回想 r36 查过：041 的 `app.at` 自 W1 签收后**改了 190 行**。
+  → **源在 W1 签收后漂移**，收据对应的不是当前源。这不是 AC 缺口，是 **W1 证据与当前源不一致**，
+  应交 985 核对（收据是否需要按当前源重签）。
+- **未做**：两处文法修复（需设计/回归评估，非本计划切片）；041 收据漂移交 985；T-04/T-09。
+  **`UI-W2-AC` 未签发**——合同分母 82/104。
 

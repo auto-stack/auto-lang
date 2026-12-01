@@ -4341,12 +4341,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             }
             MirInstr::ListGet { dst, base, index } if self.mode == LowerMode::Stateful => {
                 let bits = self.list_bits(*base)?;
-                let idx = self.v_num(*index)?;
-                let idx = if self.fb.func.dfg.value_type(idx) == types::I64 {
-                    self.fb.ins().ireduce(types::I32, idx)
-                } else {
-                    idx
-                };
+                let idx = self.index_i32(*index)?;
                 let out = self.scratch_cell();
                 let addr = self.fb.ins().stack_addr(types::I64, out, 0);
                 let r = self.coll_i32_call(
@@ -4355,8 +4350,15 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     &[addr, bits, idx],
                 )?;
                 self.negative_guard_reason(r, 14)?;
-                let value = self.fb.ins().load(types::I64, MemFlags::new(), addr, 0);
-                self.def_element(*dst, value)?;
+                // PLAN-1097 T-03e（D-1097-15 缺口 2）: the element Cell is
+                // read-backed, not word-backed. `mn_coll_list_get` retains the
+                // element (the copy is the borrow), so a `str` element copies
+                // its bytes into a fresh owned buffer and a `List`/`Dyn`
+                // element adopts the retained reference — `def_element`'s
+                // raw-word view could only answer scalars and refused every
+                // `str`/record element by name (`T-01b2`). 031-paint's
+                // `pxs[i]` is exactly this read.
+                self.def_element_from_cell(*dst, addr)?;
             }
             MirInstr::ListRemove { dst, root, index } if self.mode == LowerMode::Stateful => {
                 // PLAN-1097 T-03b: `remove` transfers the element out of the
@@ -5037,12 +5039,27 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 }
             }
             // PLAN-1170 T-05: `to_upper()` is the text runtime's owned
-            // uppercase copy (full Unicode mapping) in an owned Str slot —
-            // the ordinary-language route only.
-            MirInstr::StrUpper { dst, view } if self.mode == LowerMode::Language => {
+            // uppercase copy (full Unicode mapping) in an owned Str slot.
+            // PLAN-1097 T-03d: the stateful lane admits it too — a component
+            // handler on `.lower()` (028-launcher) is the same owned copy.
+            MirInstr::StrUpper { dst, view }
+                if self.mode == LowerMode::Language || self.mode == LowerMode::Stateful =>
+            {
                 let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
                 let (owned, owned_len) =
                     self.abic_call("ac_rt_own_upper", &[types::I64, types::I32], &[p, l])?;
+                self.negative_guard(owned_len)?;
+                self.replace_owned_text(*dst, owned, owned_len)?;
+            }
+            // PLAN-1097 T-03d: the lowercase mirror. `lower_len` ignores the
+            // Final_Sigma distinction (both sigma forms are 2 bytes), so the
+            // size pass matches the fill pass exactly.
+            MirInstr::StrLower { dst, view }
+                if self.mode == LowerMode::Language || self.mode == LowerMode::Stateful =>
+            {
+                let (p, l) = (self.use_ptr(*view)?, self.use_len(*view)?);
+                let (owned, owned_len) =
+                    self.abic_call("ac_rt_own_lower", &[types::I64, types::I32], &[p, l])?;
                 self.negative_guard(owned_len)?;
                 self.replace_owned_text(*dst, owned, owned_len)?;
             }

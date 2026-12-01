@@ -7319,6 +7319,61 @@ fn text_list_args(span: Span) -> Vec<TypeAnn> {
     }]
 }
 
+/// PLAN-1097 T-03f（D-1097-16 构造层）：`List<T>` 泛型拼写的元素注解。
+///
+/// 组件面的模型字段有三种列表拼写：`[]T` / `[N]T`（`field_ann` 认识）、
+/// 裸 `List`（`model_list_type` 归 `List<Str>`）、以及 **`List<T>`**——
+/// 最后一种此前三个分支都不认，字段因此不被当作列表：初值保持推断出的
+/// `List<Object>`，与全局 cell 声明的 `List<TreeNode>` 撞在 `mir.clone-type`。
+///
+/// 元素位沿用 `field_ann` 的同一映射（标量 → builtin，其余合法类型名 →
+/// record），不新开一条注解语义。
+fn list_generic_ann(field: &ComponentField) -> Option<TypeRef> {
+    let span = field.ty_span;
+    let rest = field.ty.trim().strip_prefix("List<")?;
+    let elem = rest.strip_suffix('>')?.trim();
+    if elem.is_empty() {
+        return None;
+    }
+    let inner = match elem {
+        "int" | "i32" => TypeWord::I32,
+        "bool" => TypeWord::Bool,
+        "str" | "Str" => TypeWord::StrOwned,
+        "f32" | "float" => TypeWord::Float,
+        "f64" | "double" => TypeWord::Double,
+        name => {
+            // 其余必须是包内声明的 record 名；不猜别的（`List<dyn>` 已有
+            // 裸 `List` 拼写承担）。
+            if !is_record_name(name) {
+                return None;
+            }
+            return Some(TypeRef::Generic {
+                name: Ident {
+                    name: "List".to_string(),
+                    span,
+                },
+                args: vec![TypeAnn {
+                    kind: TypeRef::Record(Ident {
+                        name: name.to_string(),
+                        span,
+                    }),
+                    span,
+                }],
+            });
+        }
+    };
+    Some(TypeRef::Generic {
+        name: Ident {
+            name: "List".to_string(),
+            span,
+        },
+        args: vec![TypeAnn {
+            kind: TypeRef::Builtin(inner),
+            span,
+        }],
+    })
+}
+
 fn model_list_type(field: &ComponentField) -> Option<TypeRef> {
     let span = field.ty_span;
     if field.ty == "List" && field.collection_type.is_none() {
@@ -7375,6 +7430,15 @@ pub(crate) fn model_type(
                 .then(|| model_list_type(field))
                 .flatten()
         })
+        // PLAN-1097 T-03f（D-1097-16 构造层）: the `List<T>` generic spelling
+        // with an explicit element annotation (treeview's
+        // `var tvNodes List<TreeNode> = [ … ]`). Neither `field_type` (scalars
+        // only) nor `model_list_type` (bare `List` / `collection_type`) covers
+        // it, so the field fell through to `field_ann` → `None` → the field was
+        // not treated as a list at all and its initializer kept the inferred
+        // `List<Object>` type, which the global cell's declared
+        // `List<TreeNode>` then rejected as `mir.clone-type`.
+        .or_else(|| list_generic_ann(field))
         .or_else(|| field_ann(field).map(|ty| ty.kind))
         .ok_or_else(|| {
             vec![text_diag(
@@ -10100,3 +10164,68 @@ node Demo {
         );
     }
 }
+
+    /// D-1097-16 构造层: the `List<T>` model-field spelling (treeview's
+    /// `var tvNodes List<TreeNode> = [ … ]`) must resolve to a list type with
+    /// the DECLARED element, not fall through to the scalar/record arm.
+    ///
+    /// Before T-03f `model_type` covered `[]T`/`[N]T` (`field_ann`), the bare
+    /// `List` (`model_list_type`), and scalar/record names. `List<Row>` matched
+    /// none, so the field was not a list: its initializer kept the inferred
+    /// `List<Object>` type and the declared `List<Row>` cell rejected it as
+    /// `mir.clone-type` (treeview/filetree's first error).
+    #[test]
+    fn a_list_generic_model_field_keeps_its_declared_element() {
+        use crate::source::ast::TypeRef;
+
+        let field = |ty: &str| ComponentField {
+            name: "rows".to_string(),
+            ty: ty.to_string(),
+            ty_span: Span { start: 0, end: ty.len() },
+            collection_type: None,
+            mutable: true,
+            span: Span { start: 0, end: 0 },
+            init: Expr {
+                kind: ExprKind::ArrayLit(Vec::new()),
+                span: Span { start: 0, end: 0 },
+            },
+        };
+
+        // A record element.
+        match model_type(&field("List<Row>"), false).expect("List<Row>").kind {
+            TypeRef::Generic { name, args } => {
+                assert_eq!(name.name, "List");
+                assert_eq!(args.len(), 1);
+                assert!(
+                    matches!(&args[0].kind, TypeRef::Record(r) if r.name == "Row"),
+                    "declared element must survive: {:?}",
+                    args[0].kind
+                );
+            }
+            other => panic!("expected a List generic, got {other:?}"),
+        }
+
+        // A scalar element keeps the same mapping as `[]T`.
+        match model_type(&field("List<int>"), false).expect("List<int>").kind {
+            TypeRef::Generic { args, .. } => assert!(
+                matches!(args[0].kind, TypeRef::Builtin(TypeWord::I32)),
+                "{:?}",
+                args[0].kind
+            ),
+            other => panic!("expected a List generic, got {other:?}"),
+        }
+
+        // The negative control: the generic spelling is exactly what the other
+        // arms do NOT know. `field_ann` answers nothing for it, and
+        // `model_list_type` (bare `List` / `collection_type`) is `None` because
+        // `collection_type` is unset — so without `list_generic_ann` the field
+        // falls through to `field_ann` = None and `model_type` refuses it.
+        assert!(
+            field_ann(&field("List<Row>")).is_none(),
+            "field_ann must not resolve the generic spelling"
+        );
+        assert!(
+            model_list_type(&field("List<Row>")).is_none(),
+            "model_list_type must not resolve the generic spelling"
+        );
+    }
