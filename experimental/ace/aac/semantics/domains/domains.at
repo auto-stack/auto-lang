@@ -117,6 +117,9 @@ pub fn project_sys_imports(pg List<int>, src List<List<int>>, ast List<List<int>
             if (arms >= 0) {
                 let status = record_sys_cuts(pg, src, ast, links, target, row, arms, cuts, error)
                 if (status < 0) { return status }
+            } else {
+                let blocked = record_sys_block(pg, src, ast, links, target, row, cuts, error)
+                if (blocked < 0) { return blocked }
             }
         }
         row = row + 1
@@ -124,6 +127,91 @@ pub fn project_sys_imports(pg List<int>, src List<List<int>>, ast List<List<int>
     if (paged_len(cuts) == 0) { return 0 }
     copy_with_cuts(src, cuts, projected)
     return 1
+}
+
+// `#in sys { if current == X { use .. } else-use .. }`: the statements are
+// literal target tests, so which ones hold is a property of `target`. A test
+// that holds keeps its uses; the `#in sys` head, every `if` head and the
+// braces are cut. `copy_with_cuts` blanks a cut with spaces at the original
+// byte positions, so the surviving uses stay exactly where they were.
+pub fn record_sys_block(pg List<int>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, target int, row int, cuts List<List<int>>, error List<int>) int {
+    let tail = child_with_role(pg, ast, links, row, "tail")
+    if (tail < 0) { return 0 }
+    let block = child_with_role(pg, ast, links, tail, "block")
+    if (block < 0) { return 0 }
+    let open = child_with_kind(pg, ast, links, block, "lbrace")
+    let close = child_with_kind(pg, ast, links, block, "rbrace")
+    if (open < 0 || close < 0) { return 0 }
+    var any = false
+    var stmt = first_child(links, block)
+    for (stmt >= 0) {
+        if (kind(pg, ast, stmt) == "in-stmt") {
+            let branch = child_with_role(pg, ast, links, stmt, "if")
+            if (branch >= 0) {
+                let condition = child_with_role(pg, ast, links, branch, "cond")
+                let verdict = sys_test(pg, ast, links, src, condition, target)
+                if (verdict == 0) { return 0 }
+                any = true
+                let then_block = child_with_role(pg, ast, links, branch, "then")
+                var lb = -1
+                var rb = -1
+                if (then_block >= 0) {
+                    lb = child_with_kind(pg, ast, links, then_block, "lbrace")
+                    rb = child_with_kind(pg, ast, links, then_block, "rbrace")
+                }
+                if (verdict > 0 && lb >= 0 && rb >= 0) {
+                    add_cut(cuts, start_of(ast, stmt), start_of(ast, lb) + 1)
+                    add_cut(cuts, end_of(ast, lb) - 1, end_of(ast, rb))
+                } else {
+                    add_cut(cuts, start_of(ast, stmt), end_of(ast, stmt))
+                }
+            } else {
+                let direct = child_with_role(pg, ast, links, stmt, "use")
+                if (direct < 0) { return 0 }
+                any = true
+            }
+        }
+        stmt = next_sibling(links, stmt)
+    }
+    if (!any) { return 0 }
+    add_cut(cuts, start_of(ast, row), start_of(ast, open) + 1)
+    add_cut(cuts, end_of(ast, close) - 1, end_of(ast, row))
+    return 1
+}
+
+// The first platform word under a condition, and whether the condition is an
+// equality or a difference test. Returns 1 when the test holds for `target`,
+// -1 when it does not, 0 when the shape is not a literal target test.
+fn sys_test(pg List<int>, ast List<List<int>>, links List<List<int>>, src List<List<int>>, condition int, target int) int {
+    if (condition < 0) { return 0 }
+    var operator = 0
+    var platform = 0
+    var pending = paged_new()
+    paged_push(pending, condition)
+    var cursor = 0
+    // The queue grows as children are found, so a forward cursor drains it.
+    for (cursor < paged_len(pending)) {
+        let node = paged_get(pending, cursor)
+        cursor = cursor + 1
+        if (node >= 0) {
+            let node_kind = kind(pg, ast, node)
+            if (node_kind == "eq") { operator = 1 }
+            if (node_kind == "ne") { operator = 2 }
+            if (node_kind == "ident" && platform == 0) {
+                let named = system_target(spelling(src, ast, node))
+                if (named != 0) { platform = named }
+            }
+            var child = first_child(links, node)
+            for (child >= 0) {
+                paged_push(pending, child)
+                child = next_sibling(links, child)
+            }
+        }
+    }
+    if (operator == 0 || platform == 0) { return 0 }
+    if (operator == 1) { if (platform == target) { return 1 } else { return -1 } }
+    if (platform != target) { return 1 }
+    return -1
 }
 
 fn record_sys_cuts(pg List<int>, src List<List<int>>, ast List<List<int>>, links List<List<int>>, target int, row int, arms int, cuts List<List<int>>, error List<int>) int {
