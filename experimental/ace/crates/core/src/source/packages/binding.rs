@@ -1127,7 +1127,7 @@ fn bind_generated_tables(
         };
         if !matches!(store.ty.kind, TypeRef::Inferred)
             || !matches!(&store.value.kind, ExprKind::ArrayLit(values) if values.is_empty())
-            || !declared.insert(store.name.name.as_str())
+            || !declared.insert(store.name.name.clone())
         {
             return Err(fail(
                 module,
@@ -1136,23 +1136,54 @@ fn bind_generated_tables(
                 store.span,
             ));
         }
-        let span = store.value.span;
-        store.ty = TypeAnn {
-            kind: TypeRef::Generic {
-                name: Ident {
-                    name: "List".into(),
-                    span,
-                },
-                args: vec![TypeAnn {
-                    kind: TypeRef::Builtin(element),
-                    span,
-                }],
-            },
-            span,
-        };
+        store.ty = generated_list_type(element, store.value.span);
         type_empty_list(&mut store.value, &store.ty);
     }
-    if let Some(missing) = tables.keys().find(|name| !declared.contains(name.as_str())) {
+    // Function-qualified entries bind an outer local in that function only.
+    // Nested declarations and same-named locals in other functions keep their own types.
+    for (key, &element) in tables {
+        let Some((owner, local)) = key.split_once("::") else {
+            continue;
+        };
+        let Some(body) = program.items.iter_mut().find_map(|item| match item {
+            Item::Fn(function) if function.name.name == owner => Some(&mut function.body),
+            _ => None,
+        }) else {
+            continue;
+        };
+        for stmt in &mut body.stmts {
+            let Stmt::Let {
+                name,
+                ann,
+                mutable,
+                value,
+                span,
+                ..
+            } = stmt
+            else {
+                continue;
+            };
+            if name.name != local {
+                continue;
+            }
+            if !*mutable
+                || ann.is_some()
+                || !matches!(&value.kind, ExprKind::ArrayLit(values) if values.is_empty())
+                || !declared.insert(key.clone())
+            {
+                return Err(fail(
+                    module,
+                    "source.generated-tables",
+                    format!("expected one untyped empty local for {key}"),
+                    *span,
+                ));
+            }
+            let ty = generated_list_type(element, value.span);
+            type_empty_list(value, &ty);
+            *ann = Some(ty);
+        }
+    }
+    if let Some(missing) = tables.keys().find(|name| !declared.contains(*name)) {
         return Err(fail(
             module,
             "source.generated-tables",
@@ -1161,6 +1192,22 @@ fn bind_generated_tables(
         ));
     }
     Ok(())
+}
+
+fn generated_list_type(element: TypeWord, span: Span) -> TypeAnn {
+    TypeAnn {
+        kind: TypeRef::Generic {
+            name: Ident {
+                name: "List".into(),
+                span,
+            },
+            args: vec![TypeAnn {
+                kind: TypeRef::Builtin(element),
+                span,
+            }],
+        },
+        span,
+    }
 }
 
 fn type_empty_list(value: &mut Expr, ty: &TypeAnn) {
@@ -4907,6 +4954,31 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.diagnostic.code, "source.generated-tables");
+    }
+
+    #[test]
+    fn generated_world_types_an_empty_list_in_its_named_function() {
+        let source = input(
+            "app",
+            "main",
+            "fn contacts() int {\n var rows = []\n rows.push(7)\n return rows[0]\n}\nfn main() float { let rows = [1.5]; return rows[0] + contacts() }",
+        );
+        let caps = [PACKAGES_CAPABILITY, GENERATED_WORLD_CAPABILITY].map(str::to_owned);
+        let bind = |selector: &str| {
+            bind_generated_world(
+                source.clone(),
+                "app::main",
+                &caps,
+                FrontBudget::WORK_OWNED_64MIB,
+                &BTreeMap::from([(selector.to_owned(), TypeWord::Int)]),
+            )
+        };
+        let bound = bind("contacts::rows").unwrap();
+        let resolved = crate::source::adapter::resolve_auto_package(&bound.program, &caps).unwrap();
+        crate::source::typecheck_with(&resolved, crate::source::SourceProfile::Auto).unwrap();
+        for selector in ["rows", "main::rows", "missing::rows"] {
+            assert_eq!(bind(selector).unwrap_err().diagnostic.code, "source.generated-tables");
+        }
     }
 
     #[test]
