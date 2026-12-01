@@ -141,7 +141,7 @@ total_steps: 1
   - `owner_stage=work`，依赖 T-02。把现有 AC TCP 能力接入普通工程；补 A2R、A2PY 端口。AV 先交阶段证据。AC-06。
 - [x] T-06 实现按传输计费的预算路径
   - `owner_stage=work`，依赖 T-02、T-05。显式授权的传输实例计数器接进四端实际平台端口；旧入口 1 MiB 不变。V-05 的 12 MiB 与低限额正反控。AC-04。
-- [ ] T-07 实现原子发布
+- [ ] T-07 实现原子发布（AV 闭环；A2R/A2PY 端口已接但发布正确性未验证，见 §9）
   - `owner_stage=work`，依赖 T-02。新增发布操作与 `std.file` 包装；并发同目标 `fail-if-exists` 用例。AC-05。
 - [ ] T-08 闭合最小同源工程
   - `owner_stage=work`，依赖 T-03…T-07。一个普通多文件工程经同一正式包入口在三端完成缓冲 → 文件 → TCP → 关闭的往返，磁盘与回环数据由独立对端核对。AC-02…AC-05。
@@ -284,6 +284,15 @@ T-05 剩余范围：
 证据（`xfer_1147`，7/7）：12 MiB 经一个传输写入且宿主看到完整 12 MiB——AV 2.6s、A2R 13.3s、A2PY 11.8s；1 MiB 限额在 AV/A2R/A2PY 都以 `-9` 拒绝并恰好停在 1,048,576 字节；不打开传输时同一程序仍在 1 MiB 拒绝（AV）。四个工具链腿已入 `ace-toolchain` 白名单。
 
 未覆盖：Auto 层的协议级有效载荷计算（HTTP 头/体分开计）随 T-09 落地；AC 的传输端口随其网络车道。
+
+2026-12-01，T-07 记录（提交 `e9ff124549`、`fd6001627d`）：新增 `file_publish_w16(src窗口, dst窗口, mode)`——0 = 覆盖（原子替换 + OS write-through），1 = fail-if-exists（原子不覆盖提交）。AV 台账拒绝跨目录的 staging（-7），提交因此是同文件系统的一次 rename；A2R 用 rename / hard-link-then-unlink 镜像，A2PY 用 `os.replace` / `os.link+unlink`；AC 保留具名不支持符号、7×i32 shim 签名与桩。`std.sysplat_win` 增加 `pf_publish` 包装。
+
+证据（`publish_1147`，5/5，AV）：覆盖把既有目标替换为 staging 字节并消耗 staging；fail-if-exists 对既有目标返回 `-8`、目标逐字节不变、staging 保留给调用方清理；目标缺失时提交成功；跨目录 staging 返回 `-7` 且不产生目标；**并发对照用两个真实进程**同时向同一目标做 fail-if-exists——恰好一个提交成功、目标为胜者载荷逐字节一致、恰好一个 staging 存活（另一个被提交消耗）。并发用例用 `#[ignore]` 的 helper + `--exact` 子进程实现（AV 执行器不是 `Send`）。
+
+未验证（如实记录）：
+
+- **A2R 的发布正确性**：初版用例里 fail-if-exists 对既有目标返回 0 且无效果（目标仍为旧内容、staging 仍在），未定位；相关腿已从套件移除，避免红/假绿。A2PY 的发布端口同样只有实现、无用例。
+- Auto 层 `std.file.publish` 包装因局部名 `pub` 为保留字与模块导入问题暂时只保留 `pf_publish`；`file.at` 已导入 `pf_publish`，包装函数待补。
 
 ### 裁定 7（2026-12-01 T-02b 停点）——用户裁定：选 (b)，限定在 1147 的显式授权路由，只裁剪布局输入
 
