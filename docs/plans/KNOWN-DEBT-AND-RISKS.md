@@ -7178,6 +7178,24 @@ value:0`）。残留 3 条已具名转 D-1145-01～03。
 - **用户裁定（2026-12-01）**：由维护方统一重钉。先请 985、1096 与 Design 59 的文档维护方确认三份文档的变更，再更新对应 pin。
 - **关闭条件**：11 条断言与完整 `auto-lang-core` 复跑通过。
 
+## D-1172-01 — 列表快照的别名去重只覆盖前 64 个列表 cell（OPEN，2026-12-01 PLAN-1172 r3 复审登记）
+
+- **现象**：`mn_coll_epoch_lists_begin` 用栈上 `[u64; 64]` 记每个列表 cell 的原节点位，以同一节点只深克隆一次、其余 `mn_coll_share`。第 65 个及以后的列表 cell 各自克隆。
+- **影响**：这些 cell 若与靠前的 cell 指向同一节点，回滚后各自持有一份克隆、别名关系丢失（不会悬垂，也不会重复释放）。当前 W2 原页的根列表 cell 远少于 64。
+- **归口**：PLAN-1172 merge 后如出现超过 64 个根列表 cell 的页面，按需把去重改成堆上表或按节点号散列。规范 `auto-ac/native-instance-state.md` §9.4 已写明该上限。
+
+## D-1172-02 — `invalid`／`invalid_frees` 计数在挂起重放路径上会上升（OPEN，2026-12-01 PLAN-1172 r3 复审登记）
+
+- **现象**：回滚时集合节点内**本 epoch 分配**的文本先被文本清扫释放，节点随后释放时对同一缓冲再调一次释放；`GlobalTake` 之后同理。文本运行时对未知指针只计 `invalid_frees` 并忽略，集合运行时对已释放节点只计 `invalid`。
+- **影响**：无二次释放、无泄漏，但这两个计数因此上升——**不能**把 `invalid == 0` 当作这些路径的判据。
+- **归口**：规范 `auto-ac/native-instance-state.md` §9.5 L7 已具名。若今后要以计数作门禁，需先把清扫与节点释放改为不重叠的记账。
+
+## D-1172-03 — `code-editor` 原页有两个 `CursorMoved` handler，真窗视图投影拒装（OPEN，2026-12-01 PLAN-1172 T-07）
+
+- **现象**：`examples`/widgets 的 `code-editor.at` 里 `on` 块出现两次 `.CursorMoved`（其一为空体）。组件前门对同一消息只容一个 handler，真窗工具在视图投影处报 `source.age.component-duplicate`。
+- **影响**：引擎级装载与该页的游标读回用例不受影响（不经该投影）；真窗只能以去掉重复项的净化副本运行，且游标移动需真实输入、脚本无法合成。
+- **归口**：页面自身问题（owner：widgets-gallery 页维护）。去掉那个空的重复 handler 即可让真窗装载通过。
+
 ## 相关既有债
 
 - **D-1145-04**（AV `verify/mir.ownership-required` vs A2R 真实运行）：`1145.move-transfer-value`、`1145.repeat-move-keeps-source-live` 在 A2R 视图为值运行、AV 视图为拒；本计划未重新裁定，SD-01 需引用。

@@ -1,0 +1,581 @@
+//! PLAN-1172 (AC-HOST B layer): the host service table.
+//!
+//! A state-root module that touches a host-stateful service (HTTP, the
+//! editor, files) calls it through a table the host injects per instance
+//! (`acmod.host.bind.v1`), never through a DLL import (the import audit
+//! stays kernel32/bcrypt). Every service call goes through the host's
+//! journal with a per-attempt sequence number, so a handler that meets an
+//! unfinished call can end its attempt with [`SUSPENDED`] and be replayed
+//! from its entry once the result is in.
+//!
+//! The contract in one place: the catalog ([`SERVICES`]), the frame
+//! ([`HostFrame`]), the table ([`HostTable`]) and the status words.
+
+use std::collections::BTreeSet;
+
+use ace_av_core::mir::{CalleeRef, MirInstr, MirModule};
+
+/// The table ABI tag a host writes into [`HostTable::abi`].
+pub const TABLE_ABI: u32 = 1;
+/// The export the host calls once per instance, after `init`.
+pub const BIND_SYMBOL: &str = "acmod.host.bind.v1";
+/// The entry's answer when the attempt suspended (rolled back, replayable).
+pub const SUSPENDED: i32 = 1;
+/// The table call's answer when the request was registered and is pending.
+pub const HOST_PENDING: i32 = 1;
+
+pub const ST_UNBOUND: i32 = -1101;
+pub const ST_UNSUPPORTED: i32 = -1102;
+pub const ST_DENIED: i32 = -1103;
+pub const ST_REENTRY: i32 = -1104;
+pub const ST_DEADLINE: i32 = -1105;
+pub const ST_CANCELLED: i32 = -1106;
+pub const ST_HOST_FAILURE: i32 = -1107;
+pub const ST_FRAME: i32 = -1108;
+pub const ST_BUDGET: i32 = -1109;
+pub const ST_JOURNAL_MISMATCH: i32 = -1110;
+pub const ST_ATTEMPT_LIMIT: i32 = -1111;
+pub const ST_ALREADY_BOUND: i32 = -1112;
+
+/// The name of a host status word (hosts spell it in their error text).
+pub fn status_name(status: i32) -> Option<&'static str> {
+    Some(match status {
+        ST_UNBOUND => "ac.host.unbound",
+        ST_UNSUPPORTED => "ac.host.unsupported-service",
+        ST_DENIED => "ac.host.denied",
+        ST_REENTRY => "ac.host.reentry",
+        ST_DEADLINE => "ac.host.deadline",
+        ST_CANCELLED => "ac.host.cancelled",
+        ST_HOST_FAILURE => "ac.host.failure",
+        ST_FRAME => "ac.host.frame",
+        ST_BUDGET => "ac.host.budget",
+        ST_JOURNAL_MISMATCH => "ac.host.journal-mismatch",
+        ST_ATTEMPT_LIMIT => "ac.host.attempt-limit",
+        ST_ALREADY_BOUND => "ac.host.already-bound",
+        _ => return None,
+    })
+}
+
+/// How a service's arguments and result cross the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// `(Str) -> Str`
+    TextText,
+    /// `(Str, Str) -> Str`
+    Text2Text,
+    /// `(Str) -> Dyn` (the module parses the host's text)
+    TextJson,
+    /// `(Str) -> I32`
+    TextInt,
+    /// `(Str) -> Bool`
+    TextBool,
+    /// `(Str, Str) -> Bool`
+    Text2Bool,
+    /// `(Str, Str) -> Unit` (status only)
+    Text2Unit,
+    /// `(Str, I32) -> Str`
+    TextIntText,
+    /// `(Str, I32) -> Bool`
+    TextIntBool,
+}
+
+/// One host service: symbol, signature and capability declared together.
+#[derive(Debug)]
+pub struct ServiceSpec {
+    pub symbol: &'static str,
+    /// The signature id the receipt carries and the host matches.
+    pub sig: &'static str,
+    pub capability: &'static str,
+    /// The call may come back pending (the attempt suspends).
+    pub suspend: bool,
+    /// The call changes something outside the state root (a request, a
+    /// file, the editor). A rollback does not undo it, so a dispatch that
+    /// has to give way must not issue it.
+    pub effect: bool,
+    pub shape: Shape,
+}
+
+impl ServiceSpec {
+    const fn new(
+        symbol: &'static str,
+        sig: &'static str,
+        capability: &'static str,
+        suspend: bool,
+        effect: bool,
+        shape: Shape,
+    ) -> Self {
+        ServiceSpec {
+            symbol,
+            sig,
+            capability,
+            suspend,
+            effect,
+            shape,
+        }
+    }
+}
+
+const fn s(
+    symbol: &'static str,
+    sig: &'static str,
+    capability: &'static str,
+    suspend: bool,
+    effect: bool,
+    shape: Shape,
+) -> ServiceSpec {
+    ServiceSpec::new(symbol, sig, capability, suspend, effect, shape)
+}
+
+/// The catalog. A service's id is its index here, so ids are stable across
+/// module builds and both sides derive them from the same list.
+pub const SERVICES: &[ServiceSpec] = &[
+    s(
+        "auto.http.get.v1",
+        "(str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::TextText,
+    ),
+    s(
+        "auto.http.get-json.v1",
+        "(str)->json",
+        "http.client/1",
+        true,
+        true,
+        Shape::TextJson,
+    ),
+    s(
+        "auto.http.post.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.post-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.put.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.put-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.patch.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.patch-json.v1",
+        "(str,str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.http.delete.v1",
+        "(str)->str",
+        "http.client/1",
+        true,
+        true,
+        Shape::TextText,
+    ),
+    s(
+        "auto.widget.editor.cursor-line.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextInt,
+    ),
+    s(
+        "auto.widget.editor.cursor-col.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextInt,
+    ),
+    s(
+        "auto.widget.editor.text.v1",
+        "(str)->str",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextText,
+    ),
+    s(
+        "auto.widget.editor.set-text.v1",
+        "(str,str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::Text2Bool,
+    ),
+    s(
+        "auto.widget.editor.selection-len.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextInt,
+    ),
+    s(
+        "auto.widget.editor.undo.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.redo.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.select-all.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.cut.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.copy.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.paste.v1",
+        "(str)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.editor.fold-toggle.v1",
+        "(str,i32)->bool",
+        "widget.editor/1",
+        false,
+        true,
+        Shape::TextIntBool,
+    ),
+    s(
+        "auto.widget.editor.fold-hidden-count.v1",
+        "(str)->i32",
+        "widget.editor/1",
+        false,
+        false,
+        Shape::TextInt,
+    ),
+    s(
+        "auto.widget.file.exists.v1",
+        "(str)->bool",
+        "widget.host/1",
+        false,
+        false,
+        Shape::TextBool,
+    ),
+    s(
+        "auto.widget.file.read-text.v1",
+        "(str)->str",
+        "widget.host/1",
+        false,
+        false,
+        Shape::TextText,
+    ),
+    s(
+        "auto.widget.file.write-text.v1",
+        "(str,str)->unit",
+        "widget.host/1",
+        false,
+        true,
+        Shape::Text2Unit,
+    ),
+    s(
+        "auto.widget.fs.join.v1",
+        "(str,str)->str",
+        "widget.host/1",
+        false,
+        false,
+        Shape::Text2Text,
+    ),
+    s(
+        "auto.widget.fs.tree.v1",
+        "(str,i32)->str",
+        "widget.host/1",
+        false,
+        false,
+        Shape::TextIntText,
+    ),
+];
+
+/// The id of a host service symbol, or `None` when it is not one.
+pub fn service_id(symbol: &str) -> Option<u32> {
+    SERVICES
+        .iter()
+        .position(|s| s.symbol == symbol)
+        .map(|i| i as u32)
+}
+
+/// One argument or result word of a frame.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostArg {
+    /// 0 empty, 1 borrowed text `(ptr, len)`, 2 `i64`, 3 `f64`, 4 `bool`.
+    pub kind: u32,
+    pub a: u64,
+    pub b: u64,
+}
+
+/// The call frame: the module fills `argc`/`args`, the host answers
+/// `status`/`out`. A borrowed text in `out` lives until the call returns.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct HostFrame {
+    pub argc: u32,
+    pub status: i32,
+    pub args: [HostArg; 4],
+    pub out: HostArg,
+}
+
+// The lowering stores into the frame by offset; keep them tied to `repr(C)`.
+const _: () = {
+    assert!(std::mem::offset_of!(HostFrame, argc) == 0);
+    assert!(std::mem::offset_of!(HostFrame, status) == 4);
+    assert!(std::mem::offset_of!(HostFrame, args) == 8);
+    assert!(std::mem::size_of::<HostArg>() == 24);
+    assert!(std::mem::offset_of!(HostFrame, out) == 8 + 4 * 24);
+    assert!(std::mem::size_of::<HostFrame>() == 8 + 5 * 24);
+};
+/// `HostFrame`'s size in bytes (the lowering's stack slot).
+pub const FRAME_BYTES: u32 = 8 + 5 * 24;
+/// `HostArg`'s size in bytes.
+pub const ARG_BYTES: u32 = 24;
+
+/// The table the host injects: `call(ctx, service, seq, frame)`.
+#[repr(C)]
+pub struct HostTable {
+    pub abi: u32,
+    pub count: u32,
+    pub ctx: i64,
+    pub call: Option<unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32>,
+}
+
+impl HostTable {
+    pub fn new(
+        count: u32,
+        ctx: i64,
+        call: unsafe extern "system" fn(i64, u32, u32, *mut HostFrame) -> i32,
+    ) -> Self {
+        HostTable {
+            abi: TABLE_ABI,
+            count,
+            ctx,
+            call: Some(call),
+        }
+    }
+}
+
+/// What a module needs from the host, derived from its MIR.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    /// Catalog ids of the services the module's code touches, ascending.
+    pub services: Vec<u32>,
+    /// The functions that can reach a pending call, each under every name
+    /// a call site can import it by: the export symbol (`ac8.<axis>.<name>`)
+    /// and the link name (`fn:<name>`).
+    pub suspend_symbols: BTreeSet<String>,
+}
+
+impl Profile {
+    pub fn uses_host(&self) -> bool {
+        !self.services.is_empty()
+    }
+    pub fn suspends(&self) -> bool {
+        !self.suspend_symbols.is_empty()
+    }
+    /// The receipt's `host_services[]`.
+    pub fn receipt_services(&self, module: &MirModule) -> Vec<HostServiceReceipt> {
+        self.services
+            .iter()
+            .map(|id| {
+                let spec = &SERVICES[*id as usize];
+                HostServiceReceipt {
+                    symbol: spec.symbol.to_string(),
+                    sig: spec.sig.to_string(),
+                    capability: module
+                        .host_imports
+                        .iter()
+                        .find(|h| h.symbol == spec.symbol)
+                        .map(|h| h.capability.clone())
+                        .unwrap_or_else(|| spec.capability.to_string()),
+                    suspend: spec.suspend,
+                }
+            })
+            .collect()
+    }
+}
+
+/// One `host_services[]` receipt row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostServiceReceipt {
+    pub symbol: String,
+    pub sig: String,
+    pub capability: String,
+    pub suspend: bool,
+}
+
+/// Derive the profile: the touched services, and the functions that reach
+/// a suspendable call (directly, or through a chain of calls).
+pub fn profile(module: &MirModule) -> Profile {
+    let mut services = BTreeSet::new();
+    let mut direct = BTreeSet::new();
+    let mut callers: Vec<(usize, usize)> = Vec::new();
+    let name_of =
+        |target: usize| crate::symbols::function_symbol(&module.owner, &module.funcs[target].name);
+    for (fi, f) in module.funcs.iter().enumerate() {
+        for b in &f.blocks {
+            for i in &b.instrs {
+                let host = match i {
+                    MirInstr::HttpCall { host, .. } | MirInstr::PlatformCall { host, .. } => *host,
+                    MirInstr::Call { callee, .. } | MirInstr::CreateClosure { callee, .. } => {
+                        if let CalleeRef::Func(t) = callee {
+                            callers.push((fi, *t as usize));
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
+                let Some(spec) = module.host_imports.get(host as usize) else {
+                    continue;
+                };
+                if let Some(id) = service_id(&spec.symbol) {
+                    services.insert(id);
+                    if SERVICES[id as usize].suspend {
+                        direct.insert(name_of(fi));
+                    }
+                }
+            }
+        }
+    }
+    // Reverse reachability from the direct suspenders.
+    let mut suspend = direct.clone();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for &(caller, callee) in &callers {
+            let callee_symbol = name_of(callee);
+            if suspend.contains(&callee_symbol) {
+                let caller_symbol = name_of(caller);
+                if suspend.insert(caller_symbol) {
+                    changed = true;
+                }
+            }
+        }
+    }
+    // The call sites of a split unit import a callee by its link name.
+    let by_name: Vec<(String, String)> = module
+        .funcs
+        .iter()
+        .map(|f| {
+            (
+                name_of(
+                    module
+                        .funcs
+                        .iter()
+                        .position(|g| std::ptr::eq(g, f))
+                        .unwrap_or(0),
+                ),
+                f.name.clone(),
+            )
+        })
+        .collect();
+    for (symbol, name) in by_name {
+        if suspend.contains(&symbol) {
+            suspend.insert(format!("fn:{name}"));
+        }
+    }
+    Profile {
+        services: services.into_iter().collect(),
+        suspend_symbols: suspend,
+    }
+}
+
+thread_local! {
+    // The root build sets it for the duration of unit emission: the
+    // lowering of one function-unit cannot see the other units.
+    static CONTEXT: std::cell::RefCell<Option<(Profile, u32)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `profile` as the host context of the stateful lowering.
+///
+/// `host_off` is the host region's offset in the MODULE's root layout (0
+/// when the module has no table). The lowering of one function-unit must
+/// not derive it from the unit: a unit holds one function, so its queue
+/// capacity — and everything placed after the queue — can differ.
+pub fn with_context<R>(profile: &Profile, host_off: u32, f: impl FnOnce() -> R) -> R {
+    CONTEXT.with(|c| c.replace(Some((profile.clone(), host_off))));
+    let out = f();
+    CONTEXT.with(|c| c.borrow_mut().take());
+    out
+}
+
+/// Whether the export `symbol` can reach a pending call under the current
+/// context (false outside a root build, where no table exists).
+pub fn symbol_suspends(symbol: &str) -> bool {
+    CONTEXT.with(|c| {
+        c.borrow()
+            .as_ref()
+            .is_some_and(|(p, _)| p.suspend_symbols.contains(symbol))
+    })
+}
+
+/// Whether the current context carries a host table at all.
+pub fn host_present() -> bool {
+    CONTEXT.with(|c| c.borrow().as_ref().is_some_and(|(p, _)| p.uses_host()))
+}
+
+/// The host region's offset in the module's root layout under the current
+/// context (`None` outside a root build).
+pub fn host_offset() -> Option<u32> {
+    CONTEXT.with(|c| c.borrow().as_ref().map(|(_, offset)| *offset))
+}

@@ -337,6 +337,14 @@ T-01 设计评审。设计稿 r1/r2/r3 在 `plan-artifacts/plan-1172/t01-design-
 
 `stage: goal | plan_id: PLAN-1172 | plan_revision: r1 | round: 4 | from: review | to: merge | status: reviewed | outcome: pass | worktree: D:/autostack/.wt/lang-1172/auto-lang | commit: auto-lang 5c270ee518 / auto-ui 9a9e442d | next: merge`
 
+**2026-12-01 T-07 合并（进行中）。**
+
+`stage: merge | plan_id: PLAN-1172 | plan_revision: r1 | outcome: 进行中 | worktree_path: D:/autostack/.wt/lang-1172/{auto-lang,auto-ui}`
+
+- `prepared`：复审基线 auto-lang `5c270ee518`／auto-ui `9a9e442d`；规范增量三文件的哈希 `285398e2b1d41b54`／`c5bf5ccc523bdade`／`3e0a66006b59929b`。master 自基点起分别前进 142／10 个提交（auto-lang 侧含 PLAN-1097 T-03 W2 落地，触及 `lower.rs`、`collections-runtime/src/lib.rs`、`native-instance-state.md`）。
+- 变基：两仓 `git rebase master` 均无冲突；`git range-diff` auto-lang 11/11、auto-ui 10/10 提交全等（`=`）。变基后尖端 auto-lang `165997aa7f`、auto-ui `a47d2615`（旧→新：`5c270ee518`→`165997aa7f`，`9a9e442d`→`a47d2615`）。
+- 合并方门禁（变基后尖端；起跑前机器空闲）：`cargo t ace-native ace-source ace-abi`（`run-eutxifzb`，测试 82.8s／17.1s／83.9s）450／427／23／19、1204／1199／5／1、380／351／29／8。ace-native 与 ace-abi 的失败集合与 master 基线逐名相同（0 新增）；ace-source 的 5 条红与**当前 master** 的新基线（`run-u7chpqk6`，1204／1199／5）逐名相同——多出的 3 条（`p1072_untyped_scalar_field_stays_rejected`、`p981_age_package_grammar_id_is_frozen`、`p981_grammar_ids_match_the_recorded_frozen_values`）是 master 前进中带来的，本分支未触及 `ace-core`。auto-ui（`a47d2615`，链接变基后的 auto-lang）：`ace_node_desktop_ac` 20/20（2.5s）、`ace_node_desktop_ac_host` 12/12（2.0s）、`ace_node_desktop_ac_http` 3/3（1.7s）、库内 `ace_ac_host::tests` 5/5（0.02s）——032 原页与 code-editor 夹具页经真实桥在变基后的配对上通过。
+
 ## 11. 交接矩阵（向 1097 移交，2026-12-01）
 
 配对版本：auto-lang `5c270ee518`、auto-ui `9a9e442d`。产物 `ac.mod/1`＋`ac.state/1`

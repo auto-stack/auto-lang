@@ -10,6 +10,7 @@
 //! NOT the public AutoABI of PLAN-797.
 
 pub mod acmod;
+pub mod acmod_host;
 pub mod acmod_load;
 pub mod acmod_state;
 pub mod acmod_publish;

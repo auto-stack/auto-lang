@@ -503,6 +503,8 @@ pub fn emit_function_with(
         trap_block: None,
         status_fail: None,
         status_channel: false,
+        suspend_exit: None,
+        call_suspends: false,
         type_descriptors: None,
         json_words: None,
         json_table: None,
@@ -803,6 +805,9 @@ pub fn emit_function_with(
         }
         fx.fb.ins().return_(&rets);
     }
+    // PLAN-1172: the zero-value exit of a suspended frame that carries no
+    // status word.
+    fx.finalize_suspend_exit(f)?;
     // PLAN-1170 T-03: the pending-failure exit. A frame whose error record
     // is set at a `Return` releases its own buffers here (AV's callee-frame
     // pop) and answers zero values; a `LangFail` already swept (minus its
@@ -1003,6 +1008,8 @@ fn sweep_order(
     ids
 }
 
+mod host;
+
 struct FnLowerer<'a, 'b> {
     fb: &'a mut FunctionBuilder<'b>,
     om: &'a mut cranelift_object::ObjectModule,
@@ -1052,6 +1059,12 @@ struct FnLowerer<'a, 'b> {
     /// PLAN-1165 B-3: does this frame lead its returns with the status
     /// word? Every stateful frame except a text leaf's `(ptr, len)`.
     status_channel: bool,
+    /// PLAN-1172: the zero-return exit of a frame without a status
+    /// channel whose attempt suspended (created on first use).
+    suspend_exit: Option<cranelift_codegen::ir::Block>,
+    /// PLAN-1172: whether the `Call` being emitted targets a function
+    /// that can suspend (read by `emit_checked_call`).
+    call_suspends: bool,
     /// Typed trap block (one i32 param = bounded reason; typed mode only).
     typed_trap_block: Option<(cranelift_codegen::ir::Block, FuncRef)>,
     /// PLAN-947: console shim call ref (console mode only).
@@ -1311,11 +1324,7 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             let off = self.path_offset_of(ty, p)? as i32;
             let d = self.addr_plus(dst, off);
             let sp = self.addr_plus(src, off);
-            let r = self.coll_i32_call(
-                "mn_coll_clone",
-                &[types::I64, types::I64],
-                &[d, sp],
-            )?;
+            let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
             let r = self.coll_i32_call("mn_coll_clone", &[types::I64, types::I64], &[d, sp])?;
             self.negative_guard_reason(r, 23)?;
         }
@@ -1423,6 +1432,22 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
     /// Emit one call and, on the stateful lane, propagate a negative
     /// status: sweep the owned slots and leave through the failure block.
     fn emit_checked_call(
+        &mut self,
+        callee: FuncRef,
+        argv: &[Value],
+        status: bool,
+    ) -> Result<cranelift_codegen::ir::Inst, String> {
+        let call = self.emit_checked_call_inner(callee, argv, status)?;
+        // PLAN-1172: a suspend-capable callee may have suspended the
+        // attempt; the caller must not adopt its zero values.
+        if self.call_suspends {
+            self.call_suspends = false;
+            self.emit_suspend_check()?;
+        }
+        Ok(call)
+    }
+
+    fn emit_checked_call_inner(
         &mut self,
         callee: FuncRef,
         argv: &[Value],
@@ -3465,6 +3490,9 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     .imports
                     .get(*ii as usize)
                     .ok_or_else(|| format!("out-of-range import {ii}"))?;
+                // PLAN-1172: checked after each `emit_checked_call` below.
+                self.call_suspends = self.mode == LowerMode::Stateful
+                    && crate::acmod_host::symbol_suspends(&imp.symbol);
                 let sig = self
                     .unit
                     .sig_of(imp.sig)
@@ -4671,9 +4699,24 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     // services are pure value functions — served in-module by
                     // the collections runtime, like storage, with no host.
                     "auto.json.parse.v1" => self.emit_json_parse(*dst, args)?,
+
                     "auto.json.stringify.v1" => self.emit_json_stringify(*dst, args)?,
                     "auto.json.has-key.v1" => self.emit_json_has_key(*dst, args)?,
                     "auto.json.number-f32.v1" => self.emit_json_number_f32(*dst, args)?,
+                    // PLAN-1172: an immediate host service on the catalog
+                    // goes through the bound table when this module has one.
+                    _ if crate::acmod_host::host_present() => {
+                        let service = crate::acmod_host::service_id(&symbol)
+                            .filter(|id| !crate::acmod_host::SERVICES[*id as usize].suspend)
+                            .ok_or_else(|| {
+                                format!(
+                                    "mn.unsupported.widget-host: `{symbol}` needs the hosted \
+                                     widget-host service (AC-HOST) and is outside this lane"
+                                )
+                            })?;
+                        let shape = crate::acmod_host::SERVICES[service as usize].shape;
+                        self.emit_host_call(service, shape, *host, args, *dst)?
+                    }
                     _ => {
                         return Err(format!(
                             "mn.unsupported.widget-host: `{symbol}` needs the hosted widget-host \
@@ -4724,6 +4767,23 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                 return Err(format!(
                     "platform call `{symbol}` is outside the native surface"
                 ));
+            }
+            // PLAN-1172: on the stateful lane of a module with a host
+            // table, a catalog HTTP service is a suspendable host call.
+            MirInstr::HttpCall { dst, host, args }
+                if self.mode == LowerMode::Stateful && crate::acmod_host::host_present() =>
+            {
+                let symbol = self
+                    .unit
+                    .host_imports
+                    .get(*host as usize)
+                    .map(|h| h.symbol.clone())
+                    .unwrap_or_default();
+                let service = crate::acmod_host::service_id(&symbol).ok_or_else(|| {
+                    format!("http.client/1 call `{symbol}` is not a host service of this lane")
+                })?;
+                let shape = crate::acmod_host::SERVICES[service as usize].shape;
+                self.emit_host_call(service, shape, *host, args, *dst)?
             }
             // PLAN-108（T-03b M1）：Http 效应不在 native 面（组件事件程序由
             // AV 执行器直链；具名拒绝）。
@@ -4862,7 +4922,17 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
                     self.fb.ins().brif(same, keep, &[], drop_old, &[]);
                     self.fb.switch_to_block(drop_old);
                     self.fb.seal_block(drop_old);
-                    let drop = self.rt_ref("mn_coll_drop", &[types::I64], &[])?;
+                    // PLAN-1172: under an open list snapshot the old node
+                    // is retired, not freed. Only a module with a host table
+                    // opens one; every other module keeps its exact imports.
+                    let host_table = crate::acmod_host::host_present();
+                    if std::env::var("ACE_DUMP_MIR").is_ok() {
+                        eprintln!(
+                            "LIST-DROP host_table={host_table} symbol={}",
+                            list_drop_symbol(host_table)
+                        );
+                    }
+                    let drop = self.rt_ref(list_drop_symbol(host_table), &[types::I64], &[])?;
                     self.fb.ins().call(drop, &[address]);
                     self.fb.ins().jump(keep, &[]);
                     self.fb.switch_to_block(keep);
@@ -6525,8 +6595,10 @@ impl<'a, 'b> FnLowerer<'a, 'b> {
             &[bits, out_addr, words],
         )?;
         self.negative_guard_reason(r, 35)?;
+        // The result is an `f32` on its wide carrier, not a bool/int scalar
+        // (PLAN-1172: the arm had never been reached by a real page).
         let v = self.fb.ins().load(types::I32, MemFlags::new(), out_addr, 0);
-        self.def_scalar(dst, v)
+        self.def_wide(dst, v)
     }
 
     /// The packed type-identity words of `ty` (the collections descriptor).
@@ -6933,5 +7005,28 @@ fn trace_call_sig(conv: cranelift_codegen::isa::CallConv) -> cranelift_codegen::
         call_conv: conv,
         params: vec![],
         returns: vec![cranelift_codegen::ir::AbiParam::new(types::I32)],
+    }
+}
+
+/// PLAN-1172: the runtime entry a root list's replaced node is dropped
+/// through. Only a module with a host table opens list snapshots (its
+/// suspend-capable entries), so only such a module retires the node; every
+/// other module keeps the drop it always had. (The build installs its
+/// context for EVERY module, with offset 0 when there is no table — so the
+/// test is `host_present`, never `host_offset().is_some()`.)
+pub(crate) fn list_drop_symbol(host_table: bool) -> &'static str {
+    if host_table {
+        "mn_coll_drop_deferred"
+    } else {
+        "mn_coll_drop"
+    }
+}
+
+#[cfg(test)]
+mod plan1172_tests {
+    #[test]
+    fn the_deferred_drop_is_chosen_only_for_a_module_with_a_host_table() {
+        assert_eq!(super::list_drop_symbol(false), "mn_coll_drop");
+        assert_eq!(super::list_drop_symbol(true), "mn_coll_drop_deferred");
     }
 }

@@ -24,6 +24,8 @@ extern "system" {
     fn ac_rt_own_from_lit(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_clone(p: *const u8, len: i32, out: *mut i32) -> *mut u8;
     fn ac_rt_own_free(p: *mut u8);
+    #[link_name = "ac_rt_epoch_poison"]
+    fn ac_rt_epoch_poison();
     fn ac_rt_text_scalars(p: *const u8, len: i32) -> i32;
     fn ac_rt_char_at(p: *const u8, len: i32, idx: i32) -> i32;
     fn ac_rt_text_slice(
@@ -1211,6 +1213,159 @@ pub unsafe extern "system" fn mn_coll_drop(c: *mut Cell) {
     clear(c);
 }
 
+// PLAN-1172 (AC-HOST B layer): list cells inside the call epoch. A
+// suspend-capable entry snapshots every list cell of its root when the
+// epoch opens (`mn_coll_epoch_lists_begin`). A `GlobalSet` that replaces a
+// root list goes through `mn_coll_drop_deferred`: under an open snapshot
+// the old node keeps one reference in the retired table until the commit
+// or the restore releases it, so the restore never meets a freed node. An
+// in-place change through a borrowed handle reaches the live node only.
+const RETIRED_CAP: usize = 4096;
+static mut RETIRED: [u64; RETIRED_CAP] = [0; RETIRED_CAP];
+static mut RETIRED_LEN: usize = 0;
+static mut LISTS_OPEN: bool = false;
+/// One snapshot entry: the 16-byte `Cell` image, then the cell's root offset.
+const SNAP_ENTRY: usize = 24;
+
+unsafe fn lists_open() -> bool {
+    LISTS_OPEN
+}
+
+/// `GlobalSet` of a root list cell: drop now, or retire under a snapshot.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_drop_deferred(c: *mut Cell) {
+    let old = read(c);
+    if !lists_open() || old.owned == 0 || old.bits == 0 {
+        clear(c);
+        return;
+    }
+    if RETIRED_LEN >= RETIRED_CAP || retain(old).is_err() {
+        // The restore could not keep this node: fail the attempt instead
+        // of leaving the root a dangling pointer on a rollback.
+        clear(c);
+        ac_rt_epoch_poison();
+        return;
+    }
+    RETIRED[RETIRED_LEN] = old.bits;
+    RETIRED_LEN += 1;
+    write(c, EMPTY);
+}
+
+unsafe fn release_retired() {
+    for index in 0..RETIRED_LEN {
+        release(Cell {
+            bits: RETIRED[index],
+            owned: 1,
+        });
+    }
+    RETIRED_LEN = 0;
+}
+
+/// Snapshot `count` list cells of `state`: entry `i` names its cell by the
+/// root offset stored at `snap + i*24 + 16`. A failed clone releases the
+/// ones already taken and opens nothing.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_epoch_lists_begin(
+    state: *mut u8,
+    snap: *mut u8,
+    count: i32,
+) -> i32 {
+    if count < 0 || LISTS_OPEN {
+        return INVALID;
+    }
+    RETIRED_LEN = 0;
+    // The snapshot is taken per NODE, not per cell. Two root cells can name
+    // one list (`.b = .a` leaves `b` a borrowed handle): they must share one
+    // clone, each holding a real reference — a restore that gave the owning
+    // cell a fresh clone and the borrowing cell its old handle would leave a
+    // dangling alias behind. A borrowed image is cloned through an owned
+    // view (the clone only reads it). The first 64 cells remember which node
+    // they came from; beyond that a cell is cloned on its own.
+    let mut origins = [0u64; 64];
+    for index in 0..count as usize {
+        let entry = snap.add(index * SNAP_ENTRY);
+        let cell = state.add(read_u64(entry.add(16)) as usize) as *const Cell;
+        let image = read(cell);
+        let tracked = index < origins.len();
+        if tracked {
+            origins[index] = image.bits;
+        }
+        let status = if image.bits == 0 {
+            write(entry.cast(), EMPTY);
+            0
+        } else if let Some(first) = tracked
+            .then(|| (0..index).find(|taken| origins[*taken] == image.bits))
+            .flatten()
+        {
+            mn_coll_share(entry.cast(), snap.add(first * SNAP_ENTRY).cast::<Cell>())
+        } else {
+            let owned = Cell {
+                bits: image.bits,
+                owned: 1,
+            };
+            mn_coll_clone(entry.cast(), &owned)
+        };
+        if status < 0 {
+            for taken in 0..index {
+                release(read(snap.add(taken * SNAP_ENTRY).cast()));
+                write(snap.add(taken * SNAP_ENTRY).cast(), EMPTY);
+            }
+            return status;
+        }
+    }
+    LISTS_OPEN = true;
+    0
+}
+
+/// The epoch committed: the snapshots and the retired nodes are surplus.
+/// The text epoch is closed, so every release is immediate.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_epoch_lists_commit(
+    _state: *mut u8,
+    snap: *mut u8,
+    count: i32,
+) -> i32 {
+    let open = LISTS_OPEN;
+    LISTS_OPEN = false;
+    for index in 0..count.max(0) as usize {
+        let entry = snap.add(index * SNAP_ENTRY).cast::<Cell>();
+        release(read(entry));
+        write(entry, EMPTY);
+    }
+    release_retired();
+    i32::from(!open)
+}
+
+/// The epoch rolled back (its cell bytes are already restored): each cell
+/// drops the node it holds and takes its snapshot back.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_epoch_lists_rollback(
+    state: *mut u8,
+    snap: *mut u8,
+    count: i32,
+) -> i32 {
+    let open = LISTS_OPEN;
+    LISTS_OPEN = false;
+    // Without an open snapshot the cells are not restored: a second call
+    // after a commit would write emptied slots over live cells.
+    if !open {
+        return INVALID;
+    }
+    for index in 0..count.max(0) as usize {
+        let entry = snap.add(index * SNAP_ENTRY).cast::<Cell>();
+        let cell = state.add(read_u64(entry.cast::<u8>().add(16)) as usize) as *mut Cell;
+        release(read(cell));
+        write(cell, read(entry));
+        write(entry, EMPTY);
+    }
+    release_retired();
+    i32::from(!open)
+}
+
+unsafe fn read_u64(at: *mut u8) -> u64 {
+    core::ptr::read_volatile(at as *const u64)
+}
+
 // The program startup owns these cells as its bottom registered frame.
 // Consequently the same trap cleanup sweeps globals and local frames.
 // A second Cell per global records the moved bit without changing Cell ABI.
@@ -1389,6 +1544,18 @@ pub unsafe extern "system" fn ac_rt_storage_get(
         return code;
     }
     let key = core::slice::from_raw_parts(key, key_len as usize);
+    // PLAN-1172: a staged write of this epoch reads back first.
+    if let Some(index) = staged_find(key) {
+        let entry = &STAGED[index];
+        let len = entry.value_len;
+        if (cap as usize) < len {
+            return -(len as i32);
+        }
+        if len > 0 {
+            core::ptr::copy_nonoverlapping(entry.value, out, len);
+        }
+        return len as i32;
+    }
     let Some(index) = storage_find(key) else {
         return 0;
     };
@@ -1424,11 +1591,21 @@ pub unsafe extern "system" fn ac_rt_storage_set(
         return actual_value;
     }
     let key = core::slice::from_raw_parts(key, key_len as usize);
+    // PLAN-1172: inside a staged epoch the write waits for the commit.
+    if storage_staging_active() {
+        return storage_stage(key, new_value, actual_value as usize);
+    }
+    storage_apply(key, new_value, actual_value as usize)
+}
+
+/// Put one `(key, value)` into the table, replacing an present entry.
+/// `value` is adopted on success and freed on failure.
+unsafe fn storage_apply(key: &[u8], new_value: *mut u8, value_len: usize) -> i32 {
     if let Some(index) = storage_find(key) {
         let entry = &mut STORAGE[index];
         ac_rt_own_free(entry.value);
         entry.value = new_value;
-        entry.value_len = actual_value as usize;
+        entry.value_len = value_len;
         return 0;
     }
     if STORAGE_LEN >= STORAGE_CAP {
@@ -1436,7 +1613,7 @@ pub unsafe extern "system" fn ac_rt_storage_set(
         return RESOURCE;
     }
     let mut actual_key = 0;
-    let new_key = ac_rt_own_from_lit(key.as_ptr(), key_len, &mut actual_key);
+    let new_key = ac_rt_own_from_lit(key.as_ptr(), key.len() as i32, &mut actual_key);
     if actual_key < 0 {
         ac_rt_own_free(new_value);
         return actual_key;
@@ -1445,9 +1622,117 @@ pub unsafe extern "system" fn ac_rt_storage_set(
         key: new_key,
         key_len: actual_key as usize,
         value: new_value,
-        value_len: actual_value as usize,
+        value_len: value_len,
     };
     STORAGE_LEN += 1;
+    0
+}
+
+// PLAN-1172 (AC-HOST B layer): storage writes staged inside an epoch. A
+// suspend-capable entry opens the staging with its epoch; a `storage.set`
+// then only records the write, and the commit applies the records in
+// order. A rolled-back (suspended) attempt leaves the table untouched —
+// the sweep frees the staged values, which the table never referenced.
+const STAGED_CAP: usize = 64;
+const EMPTY_STAGED: StagedEntry = StagedEntry {
+    key: core::ptr::null_mut(),
+    key_len: 0,
+    value: core::ptr::null_mut(),
+    value_len: 0,
+};
+struct StagedEntry {
+    key: *mut u8,
+    key_len: usize,
+    value: *mut u8,
+    value_len: usize,
+}
+static mut STAGED: [StagedEntry; STAGED_CAP] = [EMPTY_STAGED; STAGED_CAP];
+static mut STAGED_LEN: usize = 0;
+static mut STAGING: bool = false;
+
+unsafe fn storage_staging_active() -> bool {
+    STAGING
+}
+
+unsafe fn staged_find(key: &[u8]) -> Option<usize> {
+    for index in 0..STAGED_LEN {
+        let entry = &STAGED[index];
+        if entry.key_len == key.len()
+            && (key.is_empty() || core::slice::from_raw_parts(entry.key, entry.key_len) == key)
+        {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// Record one write for the commit. The key is copied; `value` is adopted
+/// (a replaced staged value stays for the epoch sweep).
+unsafe fn storage_stage(key: &[u8], value: *mut u8, value_len: usize) -> i32 {
+    if let Some(index) = staged_find(key) {
+        // The replaced value is an allocation of this epoch: the deferred
+        // free releases it at the commit, the sweep at a rollback.
+        ac_rt_own_free(STAGED[index].value);
+        STAGED[index].value = value;
+        STAGED[index].value_len = value_len;
+        return 0;
+    }
+    if STAGED_LEN >= STAGED_CAP {
+        ac_rt_own_free(value);
+        return RESOURCE;
+    }
+    let mut actual_key = 0;
+    let key_copy = ac_rt_own_from_lit(key.as_ptr(), key.len() as i32, &mut actual_key);
+    if actual_key < 0 {
+        ac_rt_own_free(value);
+        return actual_key;
+    }
+    STAGED[STAGED_LEN] = StagedEntry {
+        key: key_copy,
+        key_len: actual_key as usize,
+        value,
+        value_len,
+    };
+    STAGED_LEN += 1;
+    0
+}
+
+/// Open the staging for one epoch.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_storage_begin() -> i32 {
+    if STAGING {
+        return INVALID;
+    }
+    STAGED_LEN = 0;
+    STAGING = true;
+    0
+}
+
+/// Apply every staged write, in order. The epoch is closed: a replaced
+/// value is released at once.
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_storage_commit() -> i32 {
+    let mut result = 0;
+    for index in 0..STAGED_LEN {
+        let entry = &STAGED[index];
+        let key = core::slice::from_raw_parts(entry.key, entry.key_len);
+        // The apply adopts the staged value; on failure it freed it.
+        let status = storage_apply(key, entry.value, entry.value_len);
+        ac_rt_own_free(entry.key);
+        if status < 0 && result == 0 {
+            result = status;
+        }
+    }
+    STAGED_LEN = 0;
+    STAGING = false;
+    result
+}
+
+/// Drop the staged writes (the epoch sweep frees their values).
+#[no_mangle]
+pub unsafe extern "system" fn mn_coll_storage_rollback() -> i32 {
+    STAGED_LEN = 0;
+    STAGING = false;
     0
 }
 

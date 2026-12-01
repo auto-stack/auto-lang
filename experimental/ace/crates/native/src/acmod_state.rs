@@ -129,8 +129,31 @@ pub struct Layout {
     pub queue_cap: u32,
     pub desc_off: u32,
     pub desc_len: u32,
+    /// PLAN-1172: root-relative offset of the host region (the bound
+    /// table pointer, flags and the attempt's sequence number); present
+    /// only in a module that touches a host service.
+    pub host_off: u32,
+    /// PLAN-1172: the list-cell snapshot region (one 16-byte image per
+    /// list cell) and its offset table; present only with a host table.
+    pub list_snap_off: u32,
+    pub list_count: u32,
     pub total: u32,
 }
+
+/// PLAN-1172: the host region of a root module (`layout().host_off`).
+pub const HOST_TABLE_OFF: i32 = 0;
+pub const HOST_FLAGS_OFF: i32 = 8;
+pub const HOST_SEQ_OFF: i32 = 12;
+/// `flags` bit 0: a table is bound. Bit 1: this attempt is suspending.
+pub const HOST_FLAG_BOUND: u32 = 1;
+pub const HOST_FLAG_SUSPEND: u32 = 2;
+pub const HOST_REGION_BYTES: u32 = 16;
+/// One list snapshot entry: the 16-byte `Cell` image, then the cell's root offset.
+pub const LIST_SNAP_ENTRY: u32 = 24;
+/// The bit layout of the host region, read by the lowering.
+pub const ST_UNBOUND_WORD: i32 = crate::acmod_host::ST_UNBOUND;
+pub const ST_FRAME_WORD: i32 = crate::acmod_host::ST_FRAME;
+pub const ST_UNSUPPORTED_WORD: i32 = crate::acmod_host::ST_UNSUPPORTED;
 
 /// The field-read export of cell `ordinal`.
 pub fn field_entry_symbol(ordinal: u32) -> String {
@@ -162,7 +185,11 @@ fn queue_capacity(module: &MirModule) -> u32 {
             _ => 0,
         }
     };
-    let str_cells = module.globals.iter().map(|g| text_leaves(g.ty)).sum::<u32>();
+    let str_cells = module
+        .globals
+        .iter()
+        .map(|g| text_leaves(g.ty))
+        .sum::<u32>();
     let mut worst = 16;
     for func in &module.funcs {
         let mut sites = 0u32;
@@ -319,7 +346,7 @@ pub fn list_elem_symbol(ordinal: u32) -> String {
 
 /// Whether this module's code touches the collections runtime (list/place
 /// cells, the list-place chain or the in-module storage service).
-fn needs_collections(module: &MirModule) -> bool {
+pub(crate) fn needs_collections(module: &MirModule) -> bool {
     let list_global = module.globals.iter().any(|g| {
         matches!(
             module.types.get(g.ty as usize),
@@ -468,7 +495,18 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
             }
         })
         .sum::<u32>();
-    let total = (desc_off + desc_len * 8).max(CELL_STRIDE);
+    // PLAN-1172: only a module that touches a host service carries the
+    // host region, so every other root keeps its exact layout.
+    let host = crate::acmod_host::profile(module);
+    let (host_off, list_snap_off, list_count, total) = if host.uses_host() {
+        let host_off = desc_off + desc_len * 8;
+        let list_count = cells.iter().filter(|c| c.is_list).count() as u32;
+        let list_snap_off = host_off + HOST_REGION_BYTES;
+        let end = list_snap_off + list_count * (LIST_CELL_BYTES + 8);
+        (host_off, list_snap_off, list_count, end.max(CELL_STRIDE))
+    } else {
+        (0, 0, 0, (desc_off + desc_len * 8).max(CELL_STRIDE))
+    };
     Ok(Layout {
         cells,
         cells_size,
@@ -479,6 +517,9 @@ pub fn layout(module: &MirModule) -> Result<Layout, MnError> {
         queue_cap,
         desc_off,
         desc_len,
+        host_off,
+        list_snap_off,
+        list_count,
         total,
     })
 }
@@ -645,6 +686,32 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                         .iadd_imm(state, i64::from(desc_off) + (index as i64) * 8);
                     fb.ins().store(flags, bits, at, 0);
                 }
+                // PLAN-1172: the host region starts unbound and every
+                // list snapshot slot empty.
+                if layout.host_off != 0 {
+                    let host = fb.ins().iadd_imm(state, i64::from(layout.host_off));
+                    fb.ins().store(flags, zero, host, 0);
+                    fb.ins().store(flags, zero, host, 8);
+                    let list_offsets: Vec<u32> = layout
+                        .cells
+                        .iter()
+                        .filter(|c| c.is_list)
+                        .map(|c| c.offset)
+                        .collect();
+                    for index in 0..layout.list_count {
+                        let entry = fb.ins().iadd_imm(
+                            state,
+                            i64::from(layout.list_snap_off)
+                                + i64::from(index) * i64::from(LIST_SNAP_ENTRY),
+                        );
+                        fb.ins().store(flags, zero, entry, 0);
+                        fb.ins().store(flags, zero, entry, 8);
+                        let offset = fb
+                            .ins()
+                            .iconst(types::I64, i64::from(list_offsets[index as usize]));
+                        fb.ins().store(flags, offset, entry, 16);
+                    }
+                }
                 let _ = header;
                 let ok = fb.ins().iconst(types::I32, 0);
                 fb.ins().return_(&[ok]);
@@ -701,8 +768,81 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
                 }
                 let at = fb.ins().iadd_imm(state, i64::from(header + H_QLEN));
                 fb.ins().store(flags, zero, at, 0);
+                // PLAN-1172: no table survives the instance.
+                if layout.host_off != 0 {
+                    let words = 2 + layout.list_count * 3;
+                    for index in 0..words {
+                        let at = fb
+                            .ins()
+                            .iadd_imm(state, i64::from(layout.host_off + index * 8));
+                        fb.ins().store(flags, zero, at, 0);
+                    }
+                }
                 let ok = fb.ins().iconst(types::I32, 0);
                 fb.ins().return_(&[ok]);
+            }
+        )?;
+    }
+
+    // PLAN-1172: `acmod.host.bind.v1 (state, table) -> i32`. The host calls
+    // it once per instance after `init`: the table's shape is checked, then
+    // its pointer is written into the root's host region.
+    if layout.host_off != 0 {
+        define_export!(
+            om,
+            crate::acmod_host::BIND_SYMBOL,
+            vec![AbiParam::new(types::I64), AbiParam::new(types::I64)],
+            vec![AbiParam::new(types::I32)],
+            |fb| {
+                let state = entry_params(&fb)[0];
+                let table = entry_params(&fb)[1];
+                let flags = MemFlags::new();
+                let host = fb.ins().iadd_imm(state, i64::from(layout.host_off));
+                let fail = fb.create_block();
+                fb.append_block_param(fail, types::I32);
+                let step = fb.create_block();
+                fb.ins().jump(step, &[]);
+                fb.switch_to_block(step);
+                macro_rules! refuse_unless {
+                    ($cond:expr, $code:expr) => {{
+                        let next = fb.create_block();
+                        let code = fb.ins().iconst(types::I32, i64::from($code));
+                        fb.ins().brif($cond, fail, &[code.into()], next, &[]);
+                        fb.switch_to_block(next);
+                    }};
+                }
+                // `abi`, `count` and `call` must describe this catalog.
+                let abi = fb.ins().load(types::I32, flags, table, 0);
+                let wrong_abi = fb.ins().icmp_imm(
+                    IntCC::NotEqual,
+                    abi,
+                    i64::from(crate::acmod_host::TABLE_ABI),
+                );
+                refuse_unless!(wrong_abi, crate::acmod_host::ST_FRAME);
+                let count = fb.ins().load(types::I32, flags, table, 4);
+                let wrong_count = fb.ins().icmp_imm(
+                    IntCC::NotEqual,
+                    count,
+                    i64::from(crate::acmod_host::SERVICES.len() as u32),
+                );
+                refuse_unless!(wrong_count, crate::acmod_host::ST_FRAME);
+                let call = fb.ins().load(types::I64, flags, table, 16);
+                let no_call = fb.ins().icmp_imm(IntCC::Equal, call, 0);
+                refuse_unless!(no_call, crate::acmod_host::ST_FRAME);
+                // One binding per instance.
+                let word = fb.ins().load(types::I32, flags, host, HOST_FLAGS_OFF);
+                let is_bound = fb.ins().band_imm(word, i64::from(HOST_FLAG_BOUND));
+                let already = fb.ins().icmp_imm(IntCC::NotEqual, is_bound, 0);
+                refuse_unless!(already, crate::acmod_host::ST_ALREADY_BOUND);
+                fb.ins().store(flags, table, host, HOST_TABLE_OFF);
+                let marked = fb.ins().bor_imm(word, i64::from(HOST_FLAG_BOUND));
+                fb.ins().store(flags, marked, host, HOST_FLAGS_OFF);
+                let ok = fb.ins().iconst(types::I32, 0);
+                fb.ins().return_(&[ok]);
+                fb.switch_to_block(fail);
+                fb.seal_block(fail);
+                let code = fb.block_params(fail)[0];
+                fb.ins().return_(&[code]);
             }
         )?;
     }
@@ -1167,6 +1307,17 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
         .map_err(|e| MnError::Backend(format!("emit state support: {e}")))
 }
 
+/// PLAN-1172: what an entry's transaction needs beyond the text epoch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryHost {
+    /// The body can reach a pending host call (it may answer `SUSPENDED`).
+    pub suspend: bool,
+    /// Suspend-capable and the root holds list cells: snapshot them.
+    pub lists: bool,
+    /// Suspend-capable and the body can call `storage.set`: stage it.
+    pub storage: bool,
+}
+
 /// Emit the host-visible entry `wrapper` around the MIR function `target`.
 ///
 /// Frame: `(state, payload…) -> i32`. The wrapper opens the epoch (for
@@ -1175,12 +1326,17 @@ pub fn emit_state_support_coff(module: &MirModule) -> Result<Vec<u8>, MnError> {
 /// body commits, and a poisoned commit (`ERR_QUEUE_FULL`) rolls back and
 /// returns that status. The body's own `i32` result is its status word — a
 /// non-negative result is a success and the wrapper returns 0.
+///
+/// PLAN-1172: a suspend-capable entry also opens the list snapshot and the
+/// storage staging with the epoch, and answers [`crate::acmod_host::SUSPENDED`]
+/// (`1`, rolled back) when the body met a pending host call.
 pub fn emit_entry_wrapper_coff(
     module: &MirModule,
     target: &str,
     wrapper: &str,
     ty: u32,
     is_init: bool,
+    host: &EntryHost,
 ) -> Result<Vec<u8>, MnError> {
     let isa = emit::make_isa()?;
     let builder = ObjectBuilder::new(isa, "mn8-state-call", default_libcall_names())
@@ -1192,43 +1348,60 @@ pub fn emit_entry_wrapper_coff(
         params: target_sig.params.clone(),
         returns: vec![AbiParam::new(types::I32)],
     };
+    let i32_fn = |om: &mut ObjectModule, name: &'static str, params: Vec<types::Type>| {
+        om.declare_function(
+            name,
+            Linkage::Import,
+            &sig(
+                params.into_iter().map(AbiParam::new).collect(),
+                vec![AbiParam::new(types::I32)],
+            ),
+        )
+        .map_err(|e| MnError::Backend(format!("declare {name}: {e}")))
+    };
+    let no_args = vec![];
     let target_id = om
         .declare_function(target, Linkage::Import, &target_sig)
         .map_err(|e| MnError::Backend(format!("declare {target}: {e}")))?;
-    let open_id = om
-        .declare_function(
-            STATE_OPEN_SYMBOL,
-            Linkage::Import,
-            &sig(
-                vec![AbiParam::new(types::I64)],
-                vec![AbiParam::new(types::I32)],
+    let open_id = i32_fn(&mut om, STATE_OPEN_SYMBOL, vec![types::I64])?;
+    let begin_id = i32_fn(&mut om, "ac_rt_epoch_begin", vec![types::I64])?;
+    let commit_id = i32_fn(&mut om, "ac_rt_epoch_commit", no_args.clone())?;
+    let rollback_id = i32_fn(&mut om, "ac_rt_epoch_rollback", no_args.clone())?;
+    let layout = layout(module)?;
+    let lists = host.lists.then(|| {
+        (
+            i32_fn(
+                &mut om,
+                "mn_coll_epoch_lists_begin",
+                vec![types::I64, types::I64, types::I32],
+            ),
+            i32_fn(
+                &mut om,
+                "mn_coll_epoch_lists_commit",
+                vec![types::I64, types::I64, types::I32],
+            ),
+            i32_fn(
+                &mut om,
+                "mn_coll_epoch_lists_rollback",
+                vec![types::I64, types::I64, types::I32],
             ),
         )
-        .map_err(|e| MnError::Backend(format!("declare {STATE_OPEN_SYMBOL}: {e}")))?;
-    let begin_id = om
-        .declare_function(
-            "ac_rt_epoch_begin",
-            Linkage::Import,
-            &sig(
-                vec![AbiParam::new(types::I64)],
-                vec![AbiParam::new(types::I32)],
-            ),
+    });
+    let storage = host.storage.then(|| {
+        (
+            i32_fn(&mut om, "mn_coll_storage_begin", no_args.clone()),
+            i32_fn(&mut om, "mn_coll_storage_commit", no_args.clone()),
+            i32_fn(&mut om, "mn_coll_storage_rollback", no_args.clone()),
         )
-        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_begin: {e}")))?;
-    let commit_id = om
-        .declare_function(
-            "ac_rt_epoch_commit",
-            Linkage::Import,
-            &sig(vec![], vec![AbiParam::new(types::I32)]),
-        )
-        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_commit: {e}")))?;
-    let rollback_id = om
-        .declare_function(
-            "ac_rt_epoch_rollback",
-            Linkage::Import,
-            &sig(vec![], vec![AbiParam::new(types::I32)]),
-        )
-        .map_err(|e| MnError::Backend(format!("declare ac_rt_epoch_rollback: {e}")))?;
+    });
+    let lists = match lists {
+        Some((a, b, c)) => Some((a?, b?, c?)),
+        None => None,
+    };
+    let storage = match storage {
+        Some((a, b, c)) => Some((a?, b?, c?)),
+        None => None,
+    };
 
     define_export!(
         om,
@@ -1238,50 +1411,159 @@ pub fn emit_entry_wrapper_coff(
         |fb| {
             let args = entry_params(&fb);
             let state = args[0];
-            // Both failure blocks take the status word as their only param.
+            // The failure exits take the status word as their only param.
             let pre_fail = fb.create_block();
             fb.append_block_param(pre_fail, types::I32);
             let post_fail = fb.create_block();
             fb.append_block_param(post_fail, types::I32);
+            let post_suspend = fb.create_block();
+            let committed_fail = fb.create_block();
+            fb.append_block_param(committed_fail, types::I32);
+            macro_rules! call0 {
+                ($id:expr) => {{
+                    let f = om.declare_func_in_func($id, fb.func);
+                    let c = fb.ins().call(f, &[]);
+                    fb.inst_results(c)[0]
+                }};
+            }
+            macro_rules! negative {
+                ($status:expr, $to:expr) => {{
+                    let status = $status;
+                    let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                    let ready = fb.create_block();
+                    fb.ins().brif(bad, $to, &[status.into()], ready, &[]);
+                    fb.switch_to_block(ready);
+                }};
+            }
+            // Restore on a failed open of the extended transaction.
+            macro_rules! open_failed {
+                ($status:expr, $storage_rollback:expr) => {{
+                    let status = $status;
+                    let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                    let ready = fb.create_block();
+                    let clear = fb.create_block();
+                    fb.append_block_param(clear, types::I32);
+                    fb.ins().brif(bad, clear, &[status.into()], ready, &[]);
+                    fb.switch_to_block(clear);
+                    fb.seal_block(clear);
+                    call0!(rollback_id);
+                    lists_restore!();
+                    if let Some(id) = $storage_rollback {
+                        call0!(id);
+                    }
+                    let code = fb.block_params(clear)[0];
+                    fb.ins().return_(&[code]);
+                    fb.switch_to_block(ready);
+                }};
+            }
+            macro_rules! storage_rollback {
+                () => {
+                    storage.map(|(_, _, rollback)| rollback)
+                };
+            }
+            // The restore names the root, the snapshot and the count.
+            macro_rules! lists_restore {
+                () => {
+                    if let Some((_, _, rollback)) = lists {
+                        let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
+                        let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
+                        let rollback = om.declare_func_in_func(rollback, fb.func);
+                        fb.ins().call(rollback, &[state, snap, count]);
+                    }
+                };
+            }
             if is_init {
                 let open = om.declare_func_in_func(open_id, fb.func);
                 let call = fb.ins().call(open, &[state]);
-                let status = fb.inst_results(call)[0];
-                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
-                let ready = fb.create_block();
-                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
-                fb.switch_to_block(ready);
-                fb.seal_block(ready);
+                negative!(fb.inst_results(call)[0], pre_fail);
+            }
+            if layout.host_off != 0 {
+                // Every attempt of every entry starts its journal sequence
+                // over; the binding itself survives.
+                let flags = MemFlags::new();
+                let host_at = fb.ins().iadd_imm(state, i64::from(layout.host_off));
+                let word = fb.ins().load(types::I32, flags, host_at, HOST_FLAGS_OFF);
+                let kept = fb.ins().band_imm(word, i64::from(HOST_FLAG_BOUND));
+                fb.ins().store(flags, kept, host_at, HOST_FLAGS_OFF);
+                let zero = fb.ins().iconst(types::I32, 0);
+                fb.ins().store(flags, zero, host_at, HOST_SEQ_OFF as i32);
+            }
+            // The list snapshot opens BEFORE the text epoch: its clones
+            // then predate the epoch's start id, so the rollback sweep
+            // never frees what the restore is about to write back.
+            if let Some((begin, _, _)) = lists {
+                let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
+                let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
+                let begin = om.declare_func_in_func(begin, fb.func);
+                let call = fb.ins().call(begin, &[state, snap, count]);
+                // Nothing is open yet: a failed snapshot is a plain answer.
+                negative!(fb.inst_results(call)[0], pre_fail);
             }
             {
                 let begin = om.declare_func_in_func(begin_id, fb.func);
                 let call = fb.ins().call(begin, &[state]);
-                let status = fb.inst_results(call)[0];
-                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
-                let ready = fb.create_block();
-                fb.ins().brif(bad, pre_fail, &[status.into()], ready, &[]);
-                fb.switch_to_block(ready);
+                open_failed!(fb.inst_results(call)[0], None);
+            }
+            if let Some((begin, _, _)) = storage {
+                let begin = om.declare_func_in_func(begin, fb.func);
+                let call = fb.ins().call(begin, &[]);
+                open_failed!(fb.inst_results(call)[0], None);
             }
             let body = om.declare_func_in_func(target_id, fb.func);
             // The body's leading return is its status word: a negative
-            // status rolls the call back and is the entry's answer. A body
-            // whose MIR result is a text pair carries no status word.
+            // status rolls the call back and is the entry's answer; the
+            // suspend word rolls back and answers `1`. A body whose MIR
+            // result is a text pair carries no status word.
             let call = fb.ins().call(body, &args);
+            let mut body_status = None;
             if crate::emit::stateful_carries_status(module, ty) {
-                let body_status = fb.inst_results(call)[0];
-                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, body_status, 0);
+                let status = fb.inst_results(call)[0];
+                body_status = Some(status);
+                if host.suspend {
+                    let one = fb
+                        .ins()
+                        .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
+                    let suspended = fb.ins().icmp(IntCC::Equal, status, one);
+                    let after = fb.create_block();
+                    fb.ins().brif(suspended, post_suspend, &[], after, &[]);
+                    fb.switch_to_block(after);
+                }
+                negative!(status, post_fail);
+            } else if host.suspend {
+                // A text-leaf frame reports its suspension through the flag.
+                let flags = MemFlags::new();
+                let host_at = fb.ins().iadd_imm(state, i64::from(layout.host_off));
+                let word = fb.ins().load(types::I32, flags, host_at, HOST_FLAGS_OFF);
+                let bit = fb.ins().band_imm(word, i64::from(HOST_FLAG_SUSPEND));
+                let suspended = fb.ins().icmp_imm(IntCC::NotEqual, bit, 0);
                 let after = fb.create_block();
-                fb.ins()
-                    .brif(bad, post_fail, &[body_status.into()], after, &[]);
+                fb.ins().brif(suspended, post_suspend, &[], after, &[]);
                 fb.switch_to_block(after);
             }
-            let commit = om.declare_func_in_func(commit_id, fb.func);
-            let call = fb.ins().call(commit, &[]);
-            let status = fb.inst_results(call)[0];
-            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+            let _ = body_status;
+            let commit_status = call0!(commit_id);
+            let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, commit_status, 0);
             let done = fb.create_block();
-            fb.ins().brif(bad, post_fail, &[status.into()], done, &[]);
+            fb.ins()
+                .brif(bad, post_fail, &[commit_status.into()], done, &[]);
             fb.switch_to_block(done);
+            // The epoch is closed: the snapshots and the staged writes settle.
+            if let Some((_, commit, _)) = lists {
+                let snap = fb.ins().iadd_imm(state, i64::from(layout.list_snap_off));
+                let count = fb.ins().iconst(types::I32, i64::from(layout.list_count));
+                let commit = om.declare_func_in_func(commit, fb.func);
+                fb.ins().call(commit, &[state, snap, count]);
+            }
+            if let Some((_, commit, _)) = storage {
+                // The root is committed by now: a failed apply (a full
+                // table) is answered as-is and never restores anything.
+                let status = call0!(commit);
+                let bad = fb.ins().icmp_imm(IntCC::SignedLessThan, status, 0);
+                let keep = fb.create_block();
+                fb.ins()
+                    .brif(bad, committed_fail, &[status.into()], keep, &[]);
+                fb.switch_to_block(keep);
+            }
             let ok = fb.ins().iconst(types::I32, 0);
             fb.ins().return_(&[ok]);
             // Before `begin` there is no epoch to roll back.
@@ -1290,10 +1572,35 @@ pub fn emit_entry_wrapper_coff(
             fb.ins().return_(&[status]);
             // After `begin` a failure restores the snapshot first.
             fb.switch_to_block(post_fail);
+            fb.seal_block(post_fail);
             let status = fb.block_params(post_fail)[0];
-            let rollback = om.declare_func_in_func(rollback_id, fb.func);
-            fb.ins().call(rollback, &[]);
+            // The text rollback restores the cell bytes first; the list
+            // restore then reads the entry-time nodes from the cells.
+            call0!(rollback_id);
+            lists_restore!();
+            if let Some(id) = storage_rollback!() {
+                call0!(id);
+            }
             fb.ins().return_(&[status]);
+            // After a commit nothing is restored: the status is the answer.
+            fb.switch_to_block(committed_fail);
+            fb.seal_block(committed_fail);
+            let status = fb.block_params(committed_fail)[0];
+            fb.ins().return_(&[status]);
+            // A suspension restores like a failure and answers `1`.
+            fb.switch_to_block(post_suspend);
+            fb.seal_block(post_suspend);
+            // The text rollback restores the cell bytes first; the list
+            // restore then reads the entry-time nodes from the cells.
+            call0!(rollback_id);
+            lists_restore!();
+            if let Some(id) = storage_rollback!() {
+                call0!(id);
+            }
+            let one = fb
+                .ins()
+                .iconst(types::I32, i64::from(crate::acmod_host::SUSPENDED));
+            fb.ins().return_(&[one]);
         }
     )?;
     om.finish()

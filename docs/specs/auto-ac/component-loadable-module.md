@@ -1,6 +1,7 @@
 # auto-ac 组件可加载模块（ac.mod/1）
 
-> Status: active（2026-11-29 PLAN-1097 T-02 交付，Design 63 阶段 1）。AutoUI/`node` 组件程序
+> Status: active（2026-11-29 PLAN-1097 T-02 交付，Design 63 阶段 1；2026-12-01 PLAN-1172 增补 §10
+> 宿主服务声明与绑定入口）。AutoUI/`node` 组件程序
 > 的 AC 机器模块形态：产物、导出表、回执、状态模式与拒绝面。宿主侧装载后的派发/实例/代际
 > 不在本文件（PLAN-1161）。本文只记录已实现并有回归绑定的事实；§9 列明未交项。
 
@@ -194,3 +195,48 @@ Design 63 的"状态根作首参"（B1）未实现：它要求闭包内所有函
 - 组件源里的 `use`（包导入）不在组件道能力集内；AV 走的是包车道的源准备。AC 侧的包接线
   未做。
 - 宿主侧派发面、实例生命周期、ui980 效果面：PLAN-1161。
+
+## 10. 宿主服务声明与绑定入口（`ac.mod/1` 加法，PLAN-1172）
+
+模块代码触面宿主态服务（HTTP、编辑器、文件）时，回执与导出各加法扩展；**不触面的模块回执结构不变**
+（不新增字段、不新增导出，既有装载方按缺席处理），其行为不变。模块**字节**不作判等承诺：构建不可按摘要复现，且文本运行时的改动
+（回滚补释放、`ac_rt_epoch_poison`）会链接进每个模块。无宿主服务的模块保持原有导入——根列表的替换仍走
+`mn_coll_drop`（同一不带宿主服务的列表源，模块在 master 与本计划下同为 55808 字节）。`ac.mod/1`、
+`ac.state/1` 均不升版。
+
+| 项 | 契约 |
+|---|---|
+| `host` | `{"bind_entry": "acmod.host.bind.v1", "table_abi": "ac.host.table/1", "suspend_status": 1}` |
+| `host_services[]` | 代码实际调用的服务，按**目录序**（即服务 id 升序）：`{symbol, sig, capability, suspend}`；`sig` 取自下表目录（一处声明）；`capability` 取自模块的宿主导入声明，通常不带版本后缀（`http.client`），导入声明缺席时回退为目录能力的带版本形式 |
+| 导出 | `acmod.host.bind.v1`，帧 `(state, table: i64) -> i32`；进导出名录，受装载期导出集精确匹配约束 |
+| 解析 | `acmod_load::parse_receipt`：`host` 与 `host_services` 必须同在或同缺；符号必须是目录项且不重复；`bind_entry` 进符号集 |
+| 表 | `HostTable { abi=1, count=27, ctx: i64, call: extern "system" fn(ctx, service: u32, seq: u32, *mut HostFrame) -> i32 }`，宿主分配、宿主所有 |
+| 帧 | `HostFrame { argc: u32, status: i32, args: [HostArg; 4], out: HostArg }`，`HostArg { kind: u32, a: u64, b: u64 }`：`kind` 1 借用文本 `(ptr,len)`、2 `i64`、3 `f64`、4 `bool`、0 空。`out` 的借用文本在 `call` 返回前有效，模块立即拷成 owned |
+
+目录（`native/src/acmod_host.rs::SERVICES`，**服务 id 即目录下标**，两侧同一来源）：
+
+| 族 | 符号 | 签名 | 能力 | 可挂起 |
+|---|---|---|---|---|
+| HTTP | `auto.http.{get,delete}.v1` | `(str)->str` | `http.client` | 是 |
+| | `auto.http.get-json.v1` | `(str)->json`（模块对结果文本 `mn_json_parse`） | `http.client` | 是 |
+| | `auto.http.{post,put,patch}[-json].v1` | `(str,str)->str` | `http.client` | 是 |
+| 编辑器 | `auto.widget.editor.cursor-line.v1`、`cursor-col.v1`、`selection-len.v1`、`fold-hidden-count.v1` | `(str)->i32` | `widget.editor` | 否 |
+| | `auto.widget.editor.text.v1` | `(str)->str` | `widget.editor` | 否 |
+| | `auto.widget.editor.set-text.v1` | `(str,str)->bool` | `widget.editor` | 否 |
+| | `auto.widget.editor.{undo,redo,select-all,cut,copy,paste}.v1` | `(str)->bool` | `widget.editor` | 否 |
+| | `auto.widget.editor.fold-toggle.v1` | `(str,i32)->bool` | `widget.editor` | 否 |
+| 文件 | `auto.widget.file.exists.v1`、`read-text.v1`、`write-text.v1` | `(str)->bool`／`(str)->str`／`(str,str)->unit` | `widget.host` | 否 |
+| | `auto.widget.fs.join.v1`、`fs.tree.v1` | `(str,str)->str`／`(str,i32)->str` | `widget.host` | 否 |
+
+目录每项另记 `effect`：该调用有**外部副作用**（全部 HTTP、`file.write-text`、会改动编辑器的编辑器服务）。
+`HttpCall`（`back.api` 客户端体内的挂起点）与上表的 `PlatformCall` 在 Stateful 车道落为同一类宿主调用点；
+同步取值与显式 `await`（AGE 的 `.await` 是解析器层类型改写，不发 MIR）在机器层无差别。
+
+### 10.1 构建期具名拒绝（新增）
+
+| 码 | 条件 |
+|---|---|
+| `ac.host.suspend-in-init`／`ac.host.suspend-in-seed`／`ac.host.suspend-in-text-leaf` | 根初始化入口、seed、文本叶可到达挂起点（它们没有重放路径；`.Init ->` 是普通消息 handler，可挂起） |
+| `ac.host.shape` | 目录声明的结果形状与调用的 MIR 签名不一致（两侧行将漂移） |
+| `ac.host.frame` | 实参数超过 4，或目录项的参数个数与调用不符 |
+
