@@ -10,6 +10,7 @@ use std.sysplat_win.pf_write_some
 use std.sysplat_win.pf_delete
 use std.sysplat_win.pf_publish
 use std.sysplat_win.pf_flush
+use std.sysplat_win.pf_size32
 use std.sysplat_win.pf_close
 use std.sysplat_win.OPEN_READ
 use std.sysplat_win.OPEN_WRITE
@@ -128,14 +129,19 @@ fn pump_body(h int, sock int, body int, body_off int, tmp int, len int, written 
     return pump_body(h, sock, body, body_off, tmp, len, written + w, avail)
 }
 
-// Copies the caller-built request bytes into the region; returns the length.
-fn put_request(region int, req List<int>) int {
+// Copies `data` into `region` at `off`; returns the offset just past it.
+fn put_at(region int, off int, data List<int>) int {
     var k = 0
-    for k < req.len() {
-        let w = mem_write_u8(region, k, req.get(k))
+    for k < data.len() {
+        let w = mem_write_u8(region, off + k, data.get(k))
         k = k + 1
     }
-    return req.len()
+    return off + data.len()
+}
+
+// Copies the caller-built request bytes into the region; returns the length.
+fn put_request(region int, req List<int>) int {
+    return put_at(region, 0, req)
 }
 
 /// GET the resource described by `request` (the caller builds the full
@@ -396,4 +402,307 @@ pub fn resume_checked(host Str, port int, request List<int>, staging Str, offset
     let rc = resume_core(host, port, req, ro, staging, offset)
     let frq = mem_free(req)
     return rc
+}
+
+// ---- streaming upload with a protocol receipt (PLAN-1147 T-09) ------------
+//
+//   -32  the response head did not arrive inside the window
+//   -33  the source file could not be read
+//   -34  the server answered a non-2xx status
+//   -35  the response body exceeded the 64 KiB upload cap
+//   -36  the source file is larger than a 32-bit payload count
+//
+// The caller supplies the request line and every header except
+// `Content-Length` (the library computes it as part + file + tail), the
+// optional multipart part head, and the tail. Each `List` is used once, so
+// the face's move rule is satisfied without splitting the transaction.
+//
+// Receipt (six little-endian u32 at `receipt`, skipped when 0):
+//   0 status, 4 request head bytes, 8 request payload bytes (file only),
+//   12 response head bytes, 16 response body bytes, 20 reserved 0.
+
+pub fn ERR_UPLOAD_HEAD() int {
+    return -32
+}
+
+pub fn ERR_UPLOAD_SOURCE() int {
+    return -33
+}
+
+pub fn ERR_UPLOAD_STATUS() int {
+    return -34
+}
+
+pub fn ERR_UPLOAD_RESPONSE_OVER() int {
+    return -35
+}
+
+pub fn ERR_UPLOAD_SIZE() int {
+    return -36
+}
+
+pub fn UPLOAD_CHUNK() int {
+    return 16384
+}
+
+pub fn UPLOAD_RESPONSE_CAP() int {
+    return 65536
+}
+
+fn put_le32(region int, off int, v int) int {
+    let a = mem_write_u8(region, off, v % 256)
+    let b = mem_write_u8(region, off + 1, (v / 256) % 256)
+    let c = mem_write_u8(region, off + 2, (v / 65536) % 256)
+    let d = mem_write_u8(region, off + 3, (v / 16777216) % 256)
+    return 0
+}
+
+fn receipt_put(receipt int, status int, ho int, bo int, hi int, bi int) int {
+    if (receipt == 0) {
+        return 0
+    }
+    let a = put_le32(receipt, 0, status)
+    let b = put_le32(receipt, 4, ho)
+    let c = put_le32(receipt, 8, bo)
+    let d = put_le32(receipt, 12, hi)
+    let e = put_le32(receipt, 16, bi)
+    let f = put_le32(receipt, 20, 0)
+    return 0
+}
+
+fn put_decimal(region int, off int, v int) int {
+    if (v >= 10) {
+        let o = put_decimal(region, off, v / 10)
+        let w = mem_write_u8(region, o, 48 + v % 10)
+        return o + 1
+    }
+    let w = mem_write_u8(region, off, 48 + v)
+    return off + 1
+}
+
+// "Content-Length: " — a fixed ASCII run, written byte by byte.
+fn put_content_length_label(region int, off int) int {
+    var p = off
+    p = p + put_c(region, p, 67)
+    p = p + put_c(region, p, 111)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 101)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 45)
+    p = p + put_c(region, p, 76)
+    p = p + put_c(region, p, 101)
+    p = p + put_c(region, p, 110)
+    p = p + put_c(region, p, 103)
+    p = p + put_c(region, p, 116)
+    p = p + put_c(region, p, 104)
+    p = p + put_c(region, p, 58)
+    p = p + put_c(region, p, 32)
+    return p
+}
+
+fn put_c(region int, off int, b int) int {
+    let w = mem_write_u8(region, off, b)
+    return 1
+}
+
+fn put_crlf(region int, off int) int {
+    let a = put_c(region, off, 13)
+    let b = put_c(region, off + 1, 10)
+    return off + 2
+}
+
+fn sock_write_all(sock int, region int, off int, len int) int {
+    if (len <= 0) {
+        return 0
+    }
+    let w = net_tcp_write_region(sock, region, off, len)
+    if (w <= 0) {
+        return -10
+    }
+    return sock_write_all(sock, region, off + w, len - w)
+}
+
+fn stream_file(h int, sock int, left int, region int) int {
+    if (left <= 0) {
+        return 0
+    }
+    var want = UPLOAD_CHUNK()
+    if (left < want) {
+        want = left
+    }
+    let got = pf_read_some(h, region, 0, want)
+    if (got <= 0) {
+        return ERR_UPLOAD_SOURCE()
+    }
+    let w = sock_write_all(sock, region, 0, got)
+    if (w != 0) {
+        return w
+    }
+    return stream_file(h, sock, left - got, region)
+}
+
+// Counts the response body up to `want`; `have - head` bytes already sit in
+// the window. A short body is not an upload failure — the request is already
+// committed — so the count reflects what actually arrived.
+fn drain_body(sock int, tmp int, want int, got int, round int) int {
+    if (got >= want) {
+        return got
+    }
+    if (round >= 200) {
+        return got
+    }
+    var ask = want - got
+    if (ask > 4096) {
+        ask = 4096
+    }
+    let n = read_retry(sock, tmp, ask, 0)
+    if (n <= 0) {
+        return got
+    }
+    return drain_body(sock, tmp, want, got + n, round + 1)
+}
+
+fn drain_to_eof(sock int, tmp int, total int, round int) int {
+    if (total > UPLOAD_RESPONSE_CAP()) {
+        return ERR_UPLOAD_RESPONSE_OVER()
+    }
+    if (round >= 4000) {
+        return total
+    }
+    let n = read_retry(sock, tmp, 4096, 0)
+    if (n <= 0) {
+        return total
+    }
+    return drain_to_eof(sock, tmp, total + n, round + 1)
+}
+
+/// Streams `path` to `host:port` as one HTTP request. `head` carries the
+/// request line and connection header (it must end with CRLF); `part` is the
+/// optional multipart part head; `tail` is the closing delimiter. Returns 0
+/// on a 2xx answer, a named status otherwise, and fills `receipt` (0 = none).
+pub fn upload_file(host Str, port int, path Str, head List<int>, part List<int>, tail List<int>, receipt int) int {
+    let h = pf_open(path, OPEN_READ())
+    if (h < 0) {
+        return 1000 - h
+    }
+    let size = pf_size32(h)
+    if (size < 0) {
+        let c0 = pf_close(h)
+        return ERR_UPLOAD_SOURCE()
+    }
+    var payload = part.len() + size + tail.len()
+    // One region carries the head and then the streamed payload (the head is
+    // already on the wire when the file bytes start landing there).
+    var cap = head.len() + 64
+    if (cap < UPLOAD_CHUNK()) {
+        cap = UPLOAD_CHUNK()
+    }
+    let req = mem_alloc(cap)
+    if (req < 0) {
+        let c2 = pf_close(h)
+        return 1020 - req
+    }
+    let tailreg = mem_alloc(tail.len() + 8)
+    if (tailreg < 0) {
+        let c3 = pf_close(h)
+        let f0 = mem_free(req)
+        return 1030 - tailreg
+    }
+    var ro = put_at(req, 0, head)
+    var p = put_content_length_label(req, ro)
+    p = put_decimal(req, p, payload)
+    p = put_crlf(req, p)
+    p = put_crlf(req, p)
+    ro = put_at(req, p, part)
+    let tl = put_at(tailreg, 0, tail)
+
+    let sock = net_tcp_connect(host, port)
+    if (sock <= 0) {
+        let c4 = pf_close(h)
+        let f1 = mem_free(req)
+        let f2 = mem_free(tailreg)
+        return 1100 - sock
+    }
+    let wh = sock_write_all(sock, req, 0, ro)
+    var body_rc = 0
+    if (wh == 0) {
+        body_rc = stream_file(h, sock, size, req)
+    } else {
+        body_rc = wh
+    }
+    if (body_rc == 0) {
+        let wt = sock_write_all(sock, tailreg, 0, tl)
+        body_rc = wt
+    }
+    let c5 = pf_close(h)
+    let f3 = mem_free(tailreg)
+    if (body_rc != 0) {
+        let c6 = net_tcp_close(sock)
+        let f4 = mem_free(req)
+        return 1200 - body_rc
+    }
+
+    let window = mem_alloc(8192)
+    let tmp = mem_alloc(4096)
+    if (window < 0 || tmp < 0) {
+        let c7 = net_tcp_close(sock)
+        let f5 = mem_free(req)
+        return 1300
+    }
+    let have = read_head(sock, window, 8192, tmp, 4096, 0, 0)
+    if (have < 0) {
+        let c8 = net_tcp_close(sock)
+        let f6 = mem_free(req)
+        let f7 = mem_free(window)
+        let f8 = mem_free(tmp)
+        return 1400 - have
+    }
+    let status = status_of(window, have)
+    let head_in = head_end_of(window, have)
+    if (status < 0 || head_in < 0) {
+        let c9 = net_tcp_close(sock)
+        let f9 = mem_free(req)
+        let f10 = mem_free(window)
+        let f11 = mem_free(tmp)
+        return 1500
+    }
+    let declared = content_length_of(window, have)
+    var body_in = 0
+    if (declared > UPLOAD_RESPONSE_CAP()) {
+        let c10 = net_tcp_close(sock)
+        let f12 = mem_free(req)
+        let f13 = mem_free(window)
+        let f14 = mem_free(tmp)
+        return ERR_UPLOAD_RESPONSE_OVER()
+    }
+    if (declared >= 0) {
+        var have_body = have - head_in
+        if (have_body < 0) {
+            have_body = 0
+        }
+        if (have_body > declared) {
+            have_body = declared
+        }
+        body_in = drain_body(sock, tmp, declared, have_body, 0)
+    } else {
+        var have_body = have - head_in
+        if (have_body < 0) {
+            have_body = 0
+        }
+        body_in = drain_to_eof(sock, tmp, have_body, 0)
+    }
+    let c11 = net_tcp_close(sock)
+    let f15 = mem_free(req)
+    let f16 = mem_free(window)
+    let f17 = mem_free(tmp)
+    if (body_in == ERR_UPLOAD_RESPONSE_OVER()) {
+        return body_in
+    }
+    let rp = receipt_put(receipt, status, ro, size, head_in, body_in)
+    if (status >= 200 && status < 300) {
+        return 0
+    }
+    return ERR_UPLOAD_STATUS()
 }

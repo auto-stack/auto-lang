@@ -728,3 +728,226 @@ fn httpfile_1147_resume_if_range_strong_a2py() {
     assert_eq!(disk, full, "A2PY target is the complete file");
     assert!(!staged, "A2PY staging consumed");
 }
+
+// ---- streaming upload: raw and multipart, with a protocol receipt ---------
+
+/// Builds a byte-list literal push block for `bytes`.
+fn pushes(name: &str, bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for b in bytes {
+        out.push_str(&format!("    {name}.push({b})\n"));
+    }
+    out
+}
+
+/// The upload program. `part`/`tail` are empty for raw. The probe reads the
+/// receipt back and only returns 0 when the counts are the expected ones.
+fn upload_src(
+    port: u16,
+    path: &str,
+    file_len: i32,
+    part: &[u8],
+    tail: &[u8],
+    receipt_status: i32,
+    entry: &str,
+) -> String {
+    let mut head: Vec<u8> = Vec::new();
+    head.extend_from_slice(b"PUT /up HTTP/1.1");
+    head.extend_from_slice(&[13, 10]);
+    head.extend_from_slice(b"Host: 127.0.0.1:");
+    head.extend_from_slice(port.to_string().as_bytes());
+    head.extend_from_slice(&[13, 10]);
+    head.extend_from_slice(b"Connection: close");
+    head.extend_from_slice(&[13, 10]);
+    format!(
+        "use std.httpfile.{entry}
+fn rd32(r int, off int) int {{
+    let a = mem_read_u8(r, off)
+    let b = mem_read_u8(r, off + 1)
+    let c = mem_read_u8(r, off + 2)
+    let d = mem_read_u8(r, off + 3)
+    if (a < 0 || b < 0 || c < 0 || d < 0) {{ return -1 }}
+    return a + b * 256 + c * 65536 + d * 16777216
+}}
+fn main() int {{
+    let rec = mem_alloc(32)
+    if (rec < 0) {{ return 100 - rec }}
+    let head = List<int>.new()
+{head_pushes}    let part = List<int>.new()
+{part_pushes}    let tail = List<int>.new()
+{tail_pushes}    let b = transfer_begin(16777216)
+    if (b != 0) {{ return 200 - b }}
+    let rc = upload_file(\"127.0.0.1\", {port}, \"{path}\", head, part, tail, rec)
+    let net = transfer_stat(2)
+    let e = transfer_end()
+    if (e != 0) {{ return 300 - e }}
+    if (rc != 0) {{ return 3000 - rc }}
+    let status = rd32(rec, 0)
+    let ho = rd32(rec, 4)
+    let bo = rd32(rec, 8)
+    let hi = rd32(rec, 12)
+    let bi = rd32(rec, 16)
+    if (status != {receipt_status}) {{ return 4000 + status }}
+    if (bo != {file_len}) {{ return 4100 + bo }}
+    if (ho <= 0) {{ return 4200 }}
+    if (hi <= 0) {{ return 4300 }}
+    if (bi != 2) {{ return 4400 + bi }}
+    // The Auto-computed payload must match the platform's wire counter: the
+    // platform charges a read by its request size, so `net` may exceed the
+    // delivered bytes by at most one read window, never fall short.
+    let sum = ho + bo + hi + bi
+    let slack = net - sum
+    if (slack < 0 || slack > 8192) {{ return 5000 + slack }}
+    return 0
+}}
+",
+        head_pushes = pushes("head", &head),
+        part_pushes = pushes("part", part),
+        tail_pushes = pushes("tail", tail),
+    )
+}
+
+/// One upload peer: reads the whole request (head + Content-Length body),
+/// records it, and answers `status` with a two-byte body.
+fn upload_peer(
+    status: u16,
+) -> (std::net::SocketAddr, std::thread::JoinHandle<(Vec<u8>, usize)>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !req.windows(4).any(|w| w == [13, 10, 13, 10]) {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        let head_end = req
+            .windows(4)
+            .position(|w| w == [13, 10, 13, 10])
+            .map(|p| p + 4)
+            .unwrap_or(req.len());
+        let head_text = String::from_utf8_lossy(&req[..head_end]).to_ascii_lowercase();
+        let mut declared = 0usize;
+        for line in head_text.split("\r\n") {
+            if let Some(v) = line.strip_prefix("content-length:") {
+                declared = v.trim().parse().unwrap_or(0);
+            }
+        }
+        while req.len() < head_end + declared {
+            match conn.read(&mut buf) {
+                Ok(0) => break,
+                Ok(k) => req.extend_from_slice(&buf[..k]),
+                Err(_) => break,
+            }
+        }
+        let body_len = req.len().saturating_sub(head_end);
+        let head = format!(
+            "HTTP/1.1 {status} X\r\nContent-Length: 2\r\nConnection: close\r\n\r\n",
+        );
+        let _ = conn.write_all(head.as_bytes());
+        let _ = conn.write_all(b"ok");
+        let _ = conn.flush();
+        (req, body_len)
+    });
+    (addr, handle)
+}
+
+#[test]
+fn httpfile_1147_upload_raw_streams_the_file_av() {
+    let dir = scratch("upload_raw");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let (addr, peer) = upload_peer(201);
+    let prog = upload_src(addr.port(), &fwd(&src), 300, &[], &[], 201, "upload_file");
+    let prod = compile(&prog);
+    let v = run_av(&prod, "upload_raw_store");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] raw upload v={v:?} wire={} body={body_len}", req.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "raw upload: receipt counts and net agree");
+    assert!(req.starts_with(b"PUT /up HTTP/1.1\r\n"));
+    assert_eq!(&req[req.len() - 300..], &full[..], "the wire body is the file byte-exact");
+    assert_eq!(body_len, 300);
+}
+
+#[test]
+fn httpfile_1147_upload_multipart_keeps_the_part_av() {
+    let dir = scratch("upload_mp");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let part: Vec<u8> = b"--BND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"payload.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n".to_vec();
+    let tail: Vec<u8> = b"\r\n--BND--\r\n".to_vec();
+    let (addr, peer) = upload_peer(201);
+    let prog = upload_src(addr.port(), &fwd(&src), 300, &part, &tail, 201, "upload_file");
+    let prod = compile(&prog);
+    let v = run_av(&prod, "upload_mp_store");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] multipart upload v={v:?} wire={} body={body_len}", req.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(0), "multipart upload: receipt counts and net agree");
+    let mut expected = part.clone();
+    expected.extend_from_slice(&full);
+    expected.extend_from_slice(&tail);
+    assert_eq!(body_len, expected.len());
+    assert_eq!(&req[req.len() - expected.len()..], &expected[..], "part + file + tail byte-exact");
+}
+
+#[test]
+fn httpfile_1147_upload_500_is_a_named_failure_av() {
+    let dir = scratch("upload_500");
+    let src = dir.join("payload.bin");
+    std::fs::write(&src, body(120)).unwrap();
+    let (addr, peer) = upload_peer(500);
+    let prog = upload_src(addr.port(), &fwd(&src), 120, &[], &[], 500, "upload_file");
+    let prod = compile(&prog);
+    let v = run_av(&prod, "upload_500_store");
+    let (_req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] upload 500 v={v:?} body={body_len}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(v, Value::I32(3000 + 34), "a non-2xx answer is UPLOAD_STATUS (-34)");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_upload_raw_a2r() {
+    let dir = scratch("a2r_upload");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let (addr, peer) = upload_peer(201);
+    let prog = upload_src(addr.port(), &fwd(&src), 300, &[], &[], 201, "upload_file");
+    let text = run_a2r(&prog, "a2r_upload");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] A2R upload {text} wire={} body={body_len}", req.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2R raw upload: {text}");
+    assert_eq!(&req[req.len() - 300..], &full[..], "A2R wire body byte-exact");
+}
+
+#[cfg(feature = "test-toolchain")]
+#[test]
+fn httpfile_1147_upload_multipart_a2py() {
+    let dir = scratch("a2py_upload");
+    let src = dir.join("payload.bin");
+    let full = body(300);
+    std::fs::write(&src, &full).unwrap();
+    let part: Vec<u8> = b"--BND\r\nContent-Disposition: form-data; name=\"file\"; filename=\"payload.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n".to_vec();
+    let tail: Vec<u8> = b"\r\n--BND--\r\n".to_vec();
+    let (addr, peer) = upload_peer(201);
+    let prog = upload_src(addr.port(), &fwd(&src), 300, &part, &tail, 201, "upload_file");
+    let text = run_a2py(&prog, "a2py_upload");
+    let (req, body_len) = peer.join().unwrap();
+    eprintln!("[httpfile_1147] A2PY upload {text} wire={} body={body_len}", req.len());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(text.contains("value:0"), "A2PY multipart upload: {text}");
+    let mut expected = part.clone();
+    expected.extend_from_slice(&full);
+    expected.extend_from_slice(&tail);
+    assert_eq!(&req[req.len() - expected.len()..], &expected[..], "A2PY part + file + tail");
+}

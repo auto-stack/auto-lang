@@ -199,6 +199,15 @@ pub fn pf_size(h int) i64 {
     return join64(hi, lo)
 }
 
+// PLAN-1147: a 32-bit size for streaming payloads; a file whose high word is
+// non-zero is out of range for a 32-bit payload count, and -1 says so.
+pub fn pf_size32(h int) int {
+    if (file_hi(h) != 0) {
+        return -1
+    }
+    return file_size(h)
+}
+
 pub fn pf_mtime_ms(h int) i64 {
     let lo = file_mtime_ms(h)
     let hi = file_hi(h)
